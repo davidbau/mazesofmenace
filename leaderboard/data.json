@@ -1,17 +1,17 @@
 {
-  "timestamp": "2026-11-28T13:36:13.277Z",
+  "timestamp": "2026-11-28T20:05:27.544Z",
   "contestPhase": "open",
   "teams": [
     {
       "name": "NoahBPeterson",
       "fork": "NoahBPeterson/teleport-contest",
       "category": "transpiled",
-      "lastScored": "2026-11-28T13:05:14.658Z",
+      "lastScored": "2026-11-28T19:21:23.597Z",
       "speed": {
-        "startup_ms": 1271.3,
-        "per_move_ms": 2.016,
-        "r2": 0.588,
-        "label": "1271+2.02/turn",
+        "startup_ms": 1853.5,
+        "per_move_ms": 2.9245,
+        "r2": 0.585,
+        "label": "1854+2.92/turn",
         "sessions": 100
       },
       "playability": {
@@ -21,7 +21,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 4.926,
+        "ms_per_move": 7.264,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -32,9 +32,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 101284,
+        "total_cumulative_ms": 149348,
         "total_startup_moves": 0,
-        "total_startup_ms": 115933
+        "total_startup_ms": 169672
       },
       "public": {
         "points": 11405,
@@ -59,15 +59,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:28:57.471Z",
-          "points": 11405,
-          "maxPoints": 11405,
-          "passing": 44,
-          "heldPoints": 11264,
-          "heldMaxPoints": 11265,
-          "heldPassing": 43
-        },
         {
           "ts": "2026-10-09T07:05:56.380Z",
           "points": 11405,
@@ -1858,6 +1849,15 @@
           "heldPoints": 13121,
           "heldMaxPoints": 13126,
           "heldPassing": 55
+        },
+        {
+          "ts": "2026-11-28T19:21:23.597Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 13121,
+          "heldMaxPoints": 13126,
+          "heldPassing": 55
         }
       ],
       "sessions": [
@@ -3100,12 +3100,12 @@
       "name": "Teoman21",
       "fork": "Teoman21/teleport-contest",
       "category": "transpiled",
-      "lastScored": "2026-11-28T12:37:19.897Z",
+      "lastScored": "2026-11-28T18:41:32.609Z",
       "speed": {
-        "startup_ms": 628.5,
-        "per_move_ms": 0.936,
-        "r2": 0.673,
-        "label": "628+0.94/turn",
+        "startup_ms": 871.9,
+        "per_move_ms": 1.4083,
+        "r2": 0.677,
+        "label": "872+1.41/turn",
         "sessions": 100
       },
       "playability": {
@@ -3115,7 +3115,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 2.33,
+        "ms_per_move": 3.448,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -3126,9 +3126,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 47898,
+        "total_cumulative_ms": 70900,
         "total_startup_moves": 0,
-        "total_startup_ms": 56092
+        "total_startup_ms": 80942
       },
       "public": {
         "points": 11405,
@@ -3704,6 +3704,15 @@
         },
         {
           "ts": "2026-11-28T12:37:19.897Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 13126,
+          "heldMaxPoints": 13126,
+          "heldPassing": 56
+        },
+        {
+          "ts": "2026-11-28T18:41:32.609Z",
           "points": 11405,
           "maxPoints": 11405,
           "passing": 44,
@@ -4952,12 +4961,12 @@
       "name": "asriniva",
       "fork": "asriniva/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T12:46:48.747Z",
+      "lastScored": "2026-11-28T18:55:16.827Z",
       "speed": {
-        "startup_ms": 3429.2,
-        "per_move_ms": 8.4021,
-        "r2": 0.679,
-        "label": "3429+8.40/turn",
+        "startup_ms": 4959.6,
+        "per_move_ms": 12.324,
+        "r2": 0.681,
+        "label": "4960+12.32/turn",
         "sessions": 100
       },
       "playability": {
@@ -4967,7 +4976,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.212,
+        "ms_per_move": 0.315,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -4978,9 +4987,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 4354,
+        "total_cumulative_ms": 6480,
         "total_startup_moves": 0,
-        "total_startup_ms": 1069
+        "total_startup_ms": 1611
       },
       "public": {
         "points": 11405,
@@ -5385,6 +5394,15 @@
         },
         {
           "ts": "2026-11-28T12:46:48.747Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 13126,
+          "heldMaxPoints": 13126,
+          "heldPassing": 56
+        },
+        {
+          "ts": "2026-11-28T18:55:16.827Z",
           "points": 11405,
           "maxPoints": 11405,
           "passing": 44,
@@ -6633,12 +6651,12 @@
       "name": "daoa0601",
       "fork": "daoa0601/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T13:15:50.137Z",
+      "lastScored": "2026-11-28T19:36:33.168Z",
       "speed": {
-        "startup_ms": 595.4,
-        "per_move_ms": 2.1621,
-        "r2": 0.69,
-        "label": "595+2.16/turn",
+        "startup_ms": 868.3,
+        "per_move_ms": 3.1524,
+        "r2": 0.691,
+        "label": "868+3.15/turn",
         "sessions": 100
       },
       "playability": {
@@ -6648,7 +6666,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 2.945,
+        "ms_per_move": 4.317,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -6659,9 +6677,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20449,
-        "total_cumulative_ms": 60221,
+        "total_cumulative_ms": 88278,
         "total_startup_moves": 0,
-        "total_startup_ms": 11142
+        "total_startup_ms": 16301
       },
       "public": {
         "points": 11405,
@@ -6686,15 +6704,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:39:50.666Z",
-          "points": 8709,
-          "maxPoints": 11405,
-          "passing": 27,
-          "heldPoints": 3156,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T07:16:33.578Z",
           "points": 8709,
@@ -8485,6 +8494,15 @@
           "heldPoints": 12839,
           "heldMaxPoints": 13126,
           "heldPassing": 45
+        },
+        {
+          "ts": "2026-11-28T19:36:33.168Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 12839,
+          "heldMaxPoints": 13126,
+          "heldPassing": 45
         }
       ],
       "sessions": [
@@ -9727,12 +9745,12 @@
       "name": "jon-bell",
       "fork": "jon-bell/teleport-contest-soln",
       "category": "agentic",
-      "lastScored": "2026-11-28T12:53:37.272Z",
+      "lastScored": "2026-11-28T19:04:44.858Z",
       "speed": {
-        "startup_ms": 235.3,
-        "per_move_ms": 8.7111,
-        "r2": 0.593,
-        "label": "235+8.71/turn",
+        "startup_ms": 511.7,
+        "per_move_ms": 11.2487,
+        "r2": 0.608,
+        "label": "512+11.25/turn",
         "sessions": 100
       },
       "playability": {
@@ -9742,7 +9760,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 4.191,
+        "ms_per_move": 5.965,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -9753,9 +9771,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 19716,
-        "total_cumulative_ms": 82635,
+        "total_cumulative_ms": 117598,
         "total_startup_moves": 479,
-        "total_startup_ms": 15990
+        "total_startup_ms": 23256
       },
       "public": {
         "points": 11405,
@@ -9780,15 +9798,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:13:00.979Z",
-          "points": 11405,
-          "maxPoints": 11405,
-          "passing": 44,
-          "heldPoints": 10173,
-          "heldMaxPoints": 11265,
-          "heldPassing": 38
-        },
         {
           "ts": "2026-10-09T06:50:12.484Z",
           "points": 11405,
@@ -11579,6 +11588,15 @@
           "heldPoints": 13123,
           "heldMaxPoints": 13126,
           "heldPassing": 55
+        },
+        {
+          "ts": "2026-11-28T19:04:44.858Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 13123,
+          "heldMaxPoints": 13126,
+          "heldPassing": 55
         }
       ],
       "sessions": [
@@ -12821,12 +12839,12 @@
       "name": "jrqc",
       "fork": "jrqc/teleport-contest",
       "category": "transpiled",
-      "lastScored": "2026-11-28T12:30:51.748Z",
+      "lastScored": "2026-11-28T18:32:20.122Z",
       "speed": {
-        "startup_ms": 1821.4,
-        "per_move_ms": 2.7031,
-        "r2": 0.603,
-        "label": "1821+2.70/turn",
+        "startup_ms": 2750.3,
+        "per_move_ms": 3.9724,
+        "r2": 0.562,
+        "label": "2750+3.97/turn",
         "sessions": 100
       },
       "playability": {
@@ -12836,7 +12854,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 4.418,
+        "ms_per_move": 6.595,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -12847,9 +12865,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 90834,
+        "total_cumulative_ms": 135594,
         "total_startup_moves": 0,
-        "total_startup_ms": 82178
+        "total_startup_ms": 121939
       },
       "public": {
         "points": 11405,
@@ -13236,6 +13254,15 @@
         },
         {
           "ts": "2026-11-28T12:30:51.748Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 13126,
+          "heldMaxPoints": 13126,
+          "heldPassing": 56
+        },
+        {
+          "ts": "2026-11-28T18:32:20.122Z",
           "points": 11405,
           "maxPoints": 11405,
           "passing": 44,
@@ -17578,12 +17605,12 @@
       "name": "lockwo",
       "fork": "lockwo/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T12:57:54.865Z",
+      "lastScored": "2026-11-28T19:10:46.955Z",
       "speed": {
-        "startup_ms": 502.9,
-        "per_move_ms": 2.2411,
-        "r2": 0.706,
-        "label": "503+2.24/turn",
+        "startup_ms": 746.9,
+        "per_move_ms": 3.0827,
+        "r2": 0.699,
+        "label": "747+3.08/turn",
         "sessions": 100
       },
       "playability": {
@@ -17593,7 +17620,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 2.606,
+        "ms_per_move": 3.737,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -17604,9 +17631,9 @@
         "timing_error": "NetHackGameOver: game over | at NethackGame.start (file:///home/runner/work/teleport-judge/teleport-judge/play/lockwo/js/jsmain.js:538:19)",
         "aborted_early": false,
         "total_moves": 20073,
-        "total_cumulative_ms": 52309,
+        "total_cumulative_ms": 75021,
         "total_startup_moves": 454,
-        "total_startup_ms": 6335
+        "total_startup_ms": 9068
       },
       "public": {
         "points": 11405,
@@ -17631,15 +17658,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:18:04.932Z",
-          "points": 11405,
-          "maxPoints": 11405,
-          "passing": 44,
-          "heldPoints": 7852,
-          "heldMaxPoints": 11265,
-          "heldPassing": 19
-        },
         {
           "ts": "2026-10-09T06:55:17.206Z",
           "points": 11405,
@@ -19430,6 +19448,15 @@
           "heldPoints": 12977,
           "heldMaxPoints": 13126,
           "heldPassing": 54
+        },
+        {
+          "ts": "2026-11-28T19:10:46.955Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 12977,
+          "heldMaxPoints": 13126,
+          "heldPassing": 54
         }
       ],
       "sessions": [
@@ -20672,12 +20699,12 @@
       "name": "richie3366",
       "fork": "richie3366/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T13:19:49.706Z",
+      "lastScored": "2026-11-28T19:42:14.093Z",
       "speed": {
-        "startup_ms": 630.3,
-        "per_move_ms": 1.8116,
-        "r2": 0.709,
-        "label": "630+1.81/turn",
+        "startup_ms": 920.3,
+        "per_move_ms": 2.5549,
+        "r2": 0.704,
+        "label": "920+2.55/turn",
         "sessions": 100
       },
       "playability": {
@@ -20687,7 +20714,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 2.489,
+        "ms_per_move": 3.597,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -20698,9 +20725,9 @@
         "timing_error": "NhTerminate: nh_terminate | at really_done (file:///home/runner/work/teleport-judge/teleport-judge/play/richie3366/js/end.js:1427:11)",
         "aborted_early": false,
         "total_moves": 19203,
-        "total_cumulative_ms": 47794,
+        "total_cumulative_ms": 69064,
         "total_startup_moves": 415,
-        "total_startup_ms": 14361
+        "total_startup_ms": 20765
       },
       "public": {
         "points": 11405,
@@ -20725,15 +20752,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:46:26.581Z",
-          "points": 11405,
-          "maxPoints": 11405,
-          "passing": 44,
-          "heldPoints": 8498,
-          "heldMaxPoints": 11265,
-          "heldPassing": 18
-        },
         {
           "ts": "2026-10-09T07:22:59.766Z",
           "points": 11405,
@@ -22524,6 +22542,15 @@
           "heldPoints": 12775,
           "heldMaxPoints": 13126,
           "heldPassing": 39
+        },
+        {
+          "ts": "2026-11-28T19:42:14.093Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 12775,
+          "heldMaxPoints": 13126,
+          "heldPassing": 39
         }
       ],
       "sessions": [
@@ -23766,12 +23793,12 @@
       "name": "rohitgandikota",
       "fork": "rohitgandikota/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T13:08:36.745Z",
+      "lastScored": "2026-11-28T19:26:11.320Z",
       "speed": {
-        "startup_ms": 601.5,
-        "per_move_ms": 1.7016,
-        "r2": 0.656,
-        "label": "602+1.70/turn",
+        "startup_ms": 853.2,
+        "per_move_ms": 2.4579,
+        "r2": 0.651,
+        "label": "853+2.46/turn",
         "sessions": 100
       },
       "playability": {
@@ -23781,7 +23808,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 2.253,
+        "ms_per_move": 3.33,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -23792,9 +23819,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20074,
-        "total_cumulative_ms": 45221,
+        "total_cumulative_ms": 66841,
         "total_startup_moves": 486,
-        "total_startup_ms": 18991
+        "total_startup_ms": 27260
       },
       "public": {
         "points": 11405,
@@ -23819,15 +23846,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:33:25.096Z",
-          "points": 11405,
-          "maxPoints": 11405,
-          "passing": 44,
-          "heldPoints": 10499,
-          "heldMaxPoints": 11265,
-          "heldPassing": 35
-        },
         {
           "ts": "2026-10-09T07:10:17.257Z",
           "points": 11405,
@@ -25618,6 +25636,15 @@
           "heldPoints": 12471,
           "heldMaxPoints": 13126,
           "heldPassing": 44
+        },
+        {
+          "ts": "2026-11-28T19:26:11.320Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 12471,
+          "heldMaxPoints": 13126,
+          "heldPassing": 44
         }
       ],
       "sessions": [
@@ -26860,12 +26887,12 @@
       "name": "serteal",
       "fork": "serteal/teleport-contest",
       "category": "transpiled",
-      "lastScored": "2026-11-28T13:31:52.740Z",
+      "lastScored": "2026-11-28T19:59:25.234Z",
       "speed": {
-        "startup_ms": 1535.7,
-        "per_move_ms": 2.1961,
-        "r2": 0.642,
-        "label": "1536+2.20/turn",
+        "startup_ms": 2155.2,
+        "per_move_ms": 3.3098,
+        "r2": 0.633,
+        "label": "2155+3.31/turn",
         "sessions": 100
       },
       "playability": {
@@ -26875,7 +26902,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 3.988,
+        "ms_per_move": 5.96,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -26886,9 +26913,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 82002,
+        "total_cumulative_ms": 122539,
         "total_startup_moves": 0,
-        "total_startup_ms": 102143
+        "total_startup_ms": 143043
       },
       "public": {
         "points": 11405,
@@ -26913,15 +26940,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T02:07:09.528Z",
-          "points": 11405,
-          "maxPoints": 11405,
-          "passing": 44,
-          "heldPoints": 10424,
-          "heldMaxPoints": 11265,
-          "heldPassing": 43
-        },
         {
           "ts": "2026-10-09T07:43:31.173Z",
           "points": 11405,
@@ -28712,6 +28730,15 @@
           "heldPoints": 13126,
           "heldMaxPoints": 13126,
           "heldPassing": 56
+        },
+        {
+          "ts": "2026-11-28T19:59:25.234Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 13126,
+          "heldMaxPoints": 13126,
+          "heldPassing": 56
         }
       ],
       "sessions": [
@@ -29954,12 +29981,12 @@
       "name": "vtjeng",
       "fork": "vtjeng/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T13:12:04.831Z",
+      "lastScored": "2026-11-28T19:31:07.575Z",
       "speed": {
-        "startup_ms": 616.1,
-        "per_move_ms": 1.7586,
-        "r2": 0.633,
-        "label": "616+1.76/turn",
+        "startup_ms": 874.7,
+        "per_move_ms": 2.5173,
+        "r2": 0.641,
+        "label": "875+2.52/turn",
         "sessions": 100
       },
       "playability": {
@@ -29969,7 +29996,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 2.281,
+        "ms_per_move": 3.366,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -29980,9 +30007,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20073,
-        "total_cumulative_ms": 45777,
+        "total_cumulative_ms": 67568,
         "total_startup_moves": 487,
-        "total_startup_ms": 9353
+        "total_startup_ms": 13687
       },
       "public": {
         "points": 11405,
@@ -30007,15 +30034,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:37:30.925Z",
-          "points": 11405,
-          "maxPoints": 11405,
-          "passing": 44,
-          "heldPoints": 6010,
-          "heldMaxPoints": 11265,
-          "heldPassing": 20
-        },
         {
           "ts": "2026-10-09T07:14:21.916Z",
           "points": 11405,
@@ -31806,6 +31824,15 @@
           "heldPoints": 13124,
           "heldMaxPoints": 13126,
           "heldPassing": 55
+        },
+        {
+          "ts": "2026-11-28T19:31:07.575Z",
+          "points": 11405,
+          "maxPoints": 11405,
+          "passing": 44,
+          "heldPoints": 13124,
+          "heldMaxPoints": 13126,
+          "heldPassing": 55
         }
       ],
       "sessions": [
@@ -33048,12 +33075,12 @@
       "name": "JadenZhou",
       "fork": "JadenZhou/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T12:33:43.899Z",
+      "lastScored": "2026-11-28T18:36:25.985Z",
       "speed": {
-        "startup_ms": 462.9,
-        "per_move_ms": 1.6054,
-        "r2": 0.572,
-        "label": "463+1.61/turn",
+        "startup_ms": 681.2,
+        "per_move_ms": 2.2932,
+        "r2": 0.57,
+        "label": "681+2.29/turn",
         "sessions": 100
       },
       "playability": {
@@ -33063,20 +33090,20 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 2.648,
+        "ms_per_move": 3.842,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
         "sessions_killed": 0,
-        "sessions_failed": 19,
-        "session_failure_rate": 0.19,
+        "sessions_failed": 17,
+        "session_failure_rate": 0.17,
         "max_session_failure_rate": 0.25,
         "timing_error": "Error: optfn_o_autopickup_exceptions(): do_handler not ported yet | at optfn_do_handler (file:///home/runner/work/teleport-judge/teleport-judge/play/JadenZhou/js/options.js:2465:15)",
         "aborted_early": false,
-        "total_moves": 13755,
-        "total_cumulative_ms": 36428,
-        "total_startup_moves": 356,
-        "total_startup_ms": 6637
+        "total_moves": 14867,
+        "total_cumulative_ms": 57115,
+        "total_startup_moves": 378,
+        "total_startup_ms": 9844
       },
       "public": {
         "points": 11396,
@@ -33090,13 +33117,13 @@
         "animTotal": 1483
       },
       "heldOut": {
-        "points": 9568,
+        "points": 9763,
         "maxPoints": 13126,
-        "passing": 32,
+        "passing": 33,
         "total": 56,
-        "rngPct": 81.98038505869086,
-        "rngStepsPct": 92.51275801660447,
-        "screenPct": 72.8934938290416,
+        "rngPct": 85.09541166826865,
+        "rngStepsPct": 92.75649325919719,
+        "screenPct": 74.37909492610086,
         "animMatched": 0,
         "animTotal": 3006
       },
@@ -33658,6 +33685,15 @@
           "heldPoints": 9568,
           "heldMaxPoints": 13126,
           "heldPassing": 32
+        },
+        {
+          "ts": "2026-11-28T18:36:25.985Z",
+          "points": 11396,
+          "maxPoints": 11405,
+          "passing": 43,
+          "heldPoints": 9763,
+          "heldMaxPoints": 13126,
+          "heldPassing": 33
         }
       ],
       "sessions": [
@@ -34900,12 +34936,12 @@
       "name": "Hoimar",
       "fork": "Hoimar/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T13:21:43.334Z",
+      "lastScored": "2026-11-28T19:44:55.681Z",
       "speed": {
-        "startup_ms": 176.8,
-        "per_move_ms": 0.9916,
-        "r2": 0.729,
-        "label": "177+0.99/turn",
+        "startup_ms": 264.9,
+        "per_move_ms": 1.4019,
+        "r2": 0.727,
+        "label": "265+1.40/turn",
         "sessions": 100
       },
       "playability": {
@@ -34915,7 +34951,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 1.221,
+        "ms_per_move": 1.785,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -34926,9 +34962,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20286,
-        "total_cumulative_ms": 24771,
+        "total_cumulative_ms": 36206,
         "total_startup_moves": 274,
-        "total_startup_ms": 3109
+        "total_startup_ms": 4487
       },
       "public": {
         "points": 11379,
@@ -34953,15 +34989,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:49:10.467Z",
-          "points": 11405,
-          "maxPoints": 11405,
-          "passing": 44,
-          "heldPoints": 2524,
-          "heldMaxPoints": 11265,
-          "heldPassing": 2
-        },
         {
           "ts": "2026-10-09T07:25:43.127Z",
           "points": 11405,
@@ -36752,6 +36779,15 @@
           "heldPoints": 2810,
           "heldMaxPoints": 13126,
           "heldPassing": 2
+        },
+        {
+          "ts": "2026-11-28T19:44:55.681Z",
+          "points": 11379,
+          "maxPoints": 11405,
+          "passing": 41,
+          "heldPoints": 2810,
+          "heldMaxPoints": 13126,
+          "heldPassing": 2
         }
       ],
       "sessions": [
@@ -37994,12 +38030,12 @@
       "name": "xeophon",
       "fork": "xeophon/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T13:24:05.508Z",
+      "lastScored": "2026-11-28T19:48:19.988Z",
       "speed": {
-        "startup_ms": 302.5,
-        "per_move_ms": 1.8402,
-        "r2": 0.765,
-        "label": "302+1.84/turn",
+        "startup_ms": 457.7,
+        "per_move_ms": 2.5929,
+        "r2": 0.75,
+        "label": "458+2.59/turn",
         "sessions": 100
       },
       "playability": {
@@ -38009,7 +38045,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 1.84,
+        "ms_per_move": 2.706,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -38020,9 +38056,9 @@
         "timing_error": "TypeError: Cannot read properties of undefined (reading 'ranks') | at questPagerText (file:///home/runner/work/teleport-judge/teleport-judge/play/xeophon/js/cmd.js:5564:23)",
         "aborted_early": false,
         "total_moves": 19839,
-        "total_cumulative_ms": 36512,
+        "total_cumulative_ms": 53678,
         "total_startup_moves": 0,
-        "total_startup_ms": 3785
+        "total_startup_ms": 5561
       },
       "public": {
         "points": 10559,
@@ -38047,15 +38083,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:52:38.782Z",
-          "points": 10591,
-          "maxPoints": 11405,
-          "passing": 43,
-          "heldPoints": 3218,
-          "heldMaxPoints": 11265,
-          "heldPassing": 1
-        },
         {
           "ts": "2026-10-09T07:29:08.205Z",
           "points": 10591,
@@ -39846,6 +39873,15 @@
           "heldPoints": 3544,
           "heldMaxPoints": 13126,
           "heldPassing": 1
+        },
+        {
+          "ts": "2026-11-28T19:48:19.988Z",
+          "points": 10559,
+          "maxPoints": 11405,
+          "passing": 38,
+          "heldPoints": 3544,
+          "heldMaxPoints": 13126,
+          "heldPassing": 1
         }
       ],
       "sessions": [
@@ -41088,12 +41124,12 @@
       "name": "chanting-monks",
       "fork": "chanting-monks/teleport-contest",
       "category": "transpiled",
-      "lastScored": "2026-11-28T13:36:13.059Z",
+      "lastScored": "2026-11-28T20:05:27.390Z",
       "speed": {
-        "startup_ms": 666.8,
-        "per_move_ms": 1.4575,
-        "r2": 0.58,
-        "label": "667+1.46/turn",
+        "startup_ms": 974.6,
+        "per_move_ms": 1.9681,
+        "r2": 0.544,
+        "label": "975+1.97/turn",
         "sessions": 100
       },
       "playability": {
@@ -41103,7 +41139,7 @@
         "interaction_checked": true,
         "error_class": "script_error",
         "error_message": "/: Invalid left-hand side in assignment",
-        "ms_per_move": 2.02,
+        "ms_per_move": 2.913,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -41114,9 +41150,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 19672,
-        "total_cumulative_ms": 39736,
+        "total_cumulative_ms": 57306,
         "total_startup_moves": 564,
-        "total_startup_ms": 16143
+        "total_startup_ms": 22960
       },
       "public": {
         "points": 1957,
@@ -41141,15 +41177,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T02:13:37.642Z",
-          "points": 2073,
-          "maxPoints": 11405,
-          "passing": 15,
-          "heldPoints": 1201,
-          "heldMaxPoints": 11265,
-          "heldPassing": 2
-        },
         {
           "ts": "2026-10-09T07:49:50.032Z",
           "points": 2073,
@@ -42940,6 +42967,15 @@
           "heldPoints": 1256,
           "heldMaxPoints": 13126,
           "heldPassing": 2
+        },
+        {
+          "ts": "2026-11-28T20:05:27.390Z",
+          "points": 1957,
+          "maxPoints": 11405,
+          "passing": 11,
+          "heldPoints": 1256,
+          "heldMaxPoints": 13126,
+          "heldPassing": 2
         }
       ],
       "sessions": [
@@ -44182,12 +44218,12 @@
       "name": "aganders3",
       "fork": "aganders3/teleport-contest",
       "category": "transpiled",
-      "lastScored": "2026-11-28T13:20:15.908Z",
+      "lastScored": "2026-11-28T19:42:51.179Z",
       "speed": {
-        "startup_ms": 70.8,
-        "per_move_ms": 0.1224,
-        "r2": 0.875,
-        "label": "71+0.12/turn",
+        "startup_ms": 104.9,
+        "per_move_ms": 0.1823,
+        "r2": 0.873,
+        "label": "105+0.18/turn",
         "sessions": 100
       },
       "playability": {
@@ -44197,7 +44233,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.142,
+        "ms_per_move": 0.208,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -44208,9 +44244,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20475,
-        "total_cumulative_ms": 2905,
+        "total_cumulative_ms": 4262,
         "total_startup_moves": 85,
-        "total_startup_ms": 1600
+        "total_startup_ms": 2367
       },
       "public": {
         "points": 169,
@@ -44235,15 +44271,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:47:03.125Z",
-          "points": 169,
-          "maxPoints": 11405,
-          "passing": 1,
-          "heldPoints": 52,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T07:23:36.671Z",
           "points": 169,
@@ -46034,6 +46061,15 @@
           "heldPoints": 69,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T19:42:51.179Z",
+          "points": 169,
+          "maxPoints": 11405,
+          "passing": 1,
+          "heldPoints": 69,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -47276,12 +47312,12 @@
       "name": "jburnhams",
       "fork": "jburnhams/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T13:24:34.530Z",
+      "lastScored": "2026-11-28T19:49:00.919Z",
       "speed": {
-        "startup_ms": 75.2,
-        "per_move_ms": 0.1554,
+        "startup_ms": 112.8,
+        "per_move_ms": 0.2253,
         "r2": 0.917,
-        "label": "75+0.16/turn",
+        "label": "113+0.23/turn",
         "sessions": 100
       },
       "playability": {
@@ -47291,7 +47327,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.231,
+        "ms_per_move": 0.341,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -47302,9 +47338,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20360,
-        "total_cumulative_ms": 4712,
+        "total_cumulative_ms": 6938,
         "total_startup_moves": 200,
-        "total_startup_ms": 1151
+        "total_startup_ms": 1689
       },
       "public": {
         "points": 21,
@@ -47329,15 +47365,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:53:19.597Z",
-          "points": 21,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T07:29:48.883Z",
           "points": 21,
@@ -49128,6 +49155,15 @@
           "heldPoints": 0,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T19:49:00.919Z",
+          "points": 21,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -50370,12 +50406,12 @@
       "name": "JadenFiotto-Kaufman",
       "fork": "JadenFiotto-Kaufman/teleport-contest",
       "category": "none",
-      "lastScored": "2026-11-28T12:54:31.372Z",
+      "lastScored": "2026-11-28T19:05:58.881Z",
       "speed": {
-        "startup_ms": 67.7,
-        "per_move_ms": 0.1544,
-        "r2": 0.926,
-        "label": "68+0.15/turn",
+        "startup_ms": 98.5,
+        "per_move_ms": 0.2122,
+        "r2": 0.954,
+        "label": "98+0.21/turn",
         "sessions": 100
       },
       "playability": {
@@ -50385,7 +50421,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.223,
+        "ms_per_move": 0.306,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -50396,9 +50432,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 4578,
+        "total_cumulative_ms": 6283,
         "total_startup_moves": 0,
-        "total_startup_ms": 1109
+        "total_startup_ms": 1519
       },
       "public": {
         "points": 15,
@@ -50423,15 +50459,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:14:15.582Z",
-          "points": 15,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T06:51:25.974Z",
           "points": 15,
@@ -52222,6 +52249,15 @@
           "heldPoints": 0,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T19:05:58.881Z",
+          "points": 15,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -53464,12 +53500,12 @@
       "name": "alazarteka",
       "fork": "alazarteka/teleport-contest",
       "category": "none",
-      "lastScored": "2026-11-28T12:58:22.622Z",
+      "lastScored": "2026-11-28T19:11:24.190Z",
       "speed": {
-        "startup_ms": 70.3,
-        "per_move_ms": 0.1618,
-        "r2": 0.952,
-        "label": "70+0.16/turn",
+        "startup_ms": 101.3,
+        "per_move_ms": 0.208,
+        "r2": 0.938,
+        "label": "101+0.21/turn",
         "sessions": 100
       },
       "playability": {
@@ -53479,7 +53515,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.214,
+        "ms_per_move": 0.311,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -53490,9 +53526,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 4399,
+        "total_cumulative_ms": 6399,
         "total_startup_moves": 0,
-        "total_startup_ms": 1086
+        "total_startup_ms": 1560
       },
       "public": {
         "points": 15,
@@ -53517,15 +53553,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:18:41.360Z",
-          "points": 15,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T06:55:54.015Z",
           "points": 15,
@@ -55316,6 +55343,15 @@
           "heldPoints": 0,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T19:11:24.190Z",
+          "points": 15,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -56558,12 +56594,12 @@
       "name": "holonicbio",
       "fork": "holonicbio/teleport-contest",
       "category": "none",
-      "lastScored": "2026-11-28T13:25:00.793Z",
+      "lastScored": "2026-11-28T19:49:38.224Z",
       "speed": {
-        "startup_ms": 67.5,
-        "per_move_ms": 0.1451,
-        "r2": 0.949,
-        "label": "68+0.15/turn",
+        "startup_ms": 101.2,
+        "per_move_ms": 0.2098,
+        "r2": 0.947,
+        "label": "101+0.21/turn",
         "sessions": 100
       },
       "playability": {
@@ -56573,7 +56609,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.211,
+        "ms_per_move": 0.313,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -56584,9 +56620,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 4346,
+        "total_cumulative_ms": 6432,
         "total_startup_moves": 0,
-        "total_startup_ms": 1062
+        "total_startup_ms": 1571
       },
       "public": {
         "points": 15,
@@ -56611,15 +56647,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:53:56.833Z",
-          "points": 15,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T07:30:25.248Z",
           "points": 15,
@@ -58410,6 +58437,15 @@
           "heldPoints": 0,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T19:49:38.224Z",
+          "points": 15,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -59652,12 +59688,12 @@
       "name": "khaiwang",
       "fork": "khaiwang/teleport-contest",
       "category": "none",
-      "lastScored": "2026-11-28T12:54:04.237Z",
+      "lastScored": "2026-11-28T19:05:22.066Z",
       "speed": {
-        "startup_ms": 68.1,
-        "per_move_ms": 0.1455,
-        "r2": 0.949,
-        "label": "68+0.15/turn",
+        "startup_ms": 102,
+        "per_move_ms": 0.2082,
+        "r2": 0.928,
+        "label": "102+0.21/turn",
         "sessions": 100
       },
       "playability": {
@@ -59667,7 +59703,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.223,
+        "ms_per_move": 0.308,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -59678,9 +59714,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 4580,
+        "total_cumulative_ms": 6341,
         "total_startup_moves": 0,
-        "total_startup_ms": 1118
+        "total_startup_ms": 1562
       },
       "public": {
         "points": 15,
@@ -59705,15 +59741,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:13:37.351Z",
-          "points": 15,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T06:50:49.207Z",
           "points": 15,
@@ -61504,6 +61531,15 @@
           "heldPoints": 0,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T19:05:22.066Z",
+          "points": 15,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -62746,12 +62782,12 @@
       "name": "sldas",
       "fork": "sldas/teleport-contest",
       "category": "agentic",
-      "lastScored": "2026-11-28T12:47:15.921Z",
+      "lastScored": "2026-11-28T18:55:54.524Z",
       "speed": {
-        "startup_ms": 68.3,
-        "per_move_ms": 0.1437,
-        "r2": 0.945,
-        "label": "68+0.14/turn",
+        "startup_ms": 101.3,
+        "per_move_ms": 0.2126,
+        "r2": 0.946,
+        "label": "101+0.21/turn",
         "sessions": 100
       },
       "playability": {
@@ -62761,7 +62797,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.219,
+        "ms_per_move": 0.312,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -62772,9 +62808,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 4506,
+        "total_cumulative_ms": 6416,
         "total_startup_moves": 0,
-        "total_startup_ms": 1141
+        "total_startup_ms": 1629
       },
       "public": {
         "points": 15,
@@ -62799,15 +62835,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:08:36.111Z",
-          "points": 15,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T06:45:48.682Z",
           "points": 15,
@@ -64598,6 +64625,15 @@
           "heldPoints": 0,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T18:55:54.524Z",
+          "points": 15,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -65840,12 +65876,12 @@
       "name": "venkatasg",
       "fork": "venkatasg/teleport-contest",
       "category": "none",
-      "lastScored": "2026-11-28T13:32:20.054Z",
+      "lastScored": "2026-11-28T20:00:02.033Z",
       "speed": {
-        "startup_ms": 69.2,
-        "per_move_ms": 0.1478,
-        "r2": 0.944,
-        "label": "69+0.15/turn",
+        "startup_ms": 99.8,
+        "per_move_ms": 0.2085,
+        "r2": 0.946,
+        "label": "100+0.21/turn",
         "sessions": 100
       },
       "playability": {
@@ -65855,7 +65891,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.217,
+        "ms_per_move": 0.307,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -65866,9 +65902,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 4469,
+        "total_cumulative_ms": 6310,
         "total_startup_moves": 0,
-        "total_startup_ms": 1094
+        "total_startup_ms": 1556
       },
       "public": {
         "points": 15,
@@ -65893,15 +65929,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T02:07:46.234Z",
-          "points": 15,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T07:44:07.597Z",
           "points": 15,
@@ -67692,6 +67719,15 @@
           "heldPoints": 0,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T20:00:02.033Z",
+          "points": 15,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -68934,12 +68970,12 @@
       "name": "vtomnet",
       "fork": "vtomnet/teleport-contest",
       "category": "none",
-      "lastScored": "2026-11-28T13:16:17.367Z",
+      "lastScored": "2026-11-28T19:37:10.670Z",
       "speed": {
-        "startup_ms": 69.3,
-        "per_move_ms": 0.1488,
-        "r2": 0.944,
-        "label": "69+0.15/turn",
+        "startup_ms": 100.7,
+        "per_move_ms": 0.2107,
+        "r2": 0.942,
+        "label": "101+0.21/turn",
         "sessions": 100
       },
       "playability": {
@@ -68949,7 +68985,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.215,
+        "ms_per_move": 0.312,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -68960,9 +68996,9 @@
         "timing_error": null,
         "aborted_early": false,
         "total_moves": 20560,
-        "total_cumulative_ms": 4417,
+        "total_cumulative_ms": 6423,
         "total_startup_moves": 0,
-        "total_startup_ms": 1084
+        "total_startup_ms": 1578
       },
       "public": {
         "points": 15,
@@ -68987,15 +69023,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T01:40:28.374Z",
-          "points": 15,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T07:17:10.465Z",
           "points": 15,
@@ -70786,6 +70813,15 @@
           "heldPoints": 0,
           "heldMaxPoints": 13126,
           "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T19:37:10.670Z",
+          "points": 15,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
         }
       ],
       "sessions": [
@@ -72028,12 +72064,12 @@
       "name": "jolly-borg",
       "fork": "jolly-borg/teleport-contest",
       "category": "none",
-      "lastScored": "2026-11-28T13:32:47.513Z",
+      "lastScored": "2026-11-28T20:00:39.378Z",
       "speed": {
-        "startup_ms": 83.1,
-        "per_move_ms": 0.1038,
-        "r2": 0.501,
-        "label": "83+0.10/turn",
+        "startup_ms": 115.3,
+        "per_move_ms": 0.1443,
+        "r2": 0.516,
+        "label": "115+0.14/turn",
         "sessions": 100
       },
       "playability": {
@@ -72043,7 +72079,7 @@
         "interaction_checked": true,
         "error_class": null,
         "error_message": null,
-        "ms_per_move": 0.206,
+        "ms_per_move": 0.297,
         "threshold_ms_per_move": 25,
         "sessions": 100,
         "sessions_skipped": 0,
@@ -72054,9 +72090,9 @@
         "timing_error": "Error: Access to this API has been restricted. Use --allow-fs-read to manage permissions. | at readFileSync (node:fs:440:20)",
         "aborted_early": false,
         "total_moves": 18991,
-        "total_cumulative_ms": 3915,
+        "total_cumulative_ms": 5636,
         "total_startup_moves": 261,
-        "total_startup_ms": 1268
+        "total_startup_ms": 1833
       },
       "public": {
         "points": 3,
@@ -72081,15 +72117,6 @@
         "animTotal": 3006
       },
       "history": [
-        {
-          "ts": "2026-10-09T02:08:23.876Z",
-          "points": 3,
-          "maxPoints": 11405,
-          "passing": 0,
-          "heldPoints": 0,
-          "heldMaxPoints": 11265,
-          "heldPassing": 0
-        },
         {
           "ts": "2026-10-09T07:44:45.431Z",
           "points": 3,
@@ -73874,6 +73901,15 @@
         },
         {
           "ts": "2026-11-28T13:32:47.513Z",
+          "points": 3,
+          "maxPoints": 11405,
+          "passing": 0,
+          "heldPoints": 0,
+          "heldMaxPoints": 13126,
+          "heldPassing": 0
+        },
+        {
+          "ts": "2026-11-28T20:00:39.378Z",
           "points": 3,
           "maxPoints": 11405,
           "passing": 0,

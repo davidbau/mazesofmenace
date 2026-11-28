@@ -94,7 +94,7 @@ import { Resists_Elem } from './mondata.js';
 import { PIT, SPIKED_PIT, STONE_RES, PLNMSG_HIDE_UNDER, Is_juiblex_level,
          SEE_INVIS, HOLE, TRAPDOOR, ALL_TRAPS } from './const.js';
 import { mon_learns_traps } from './mondata.js';
-import { set_apparxy, dochugw, m_in_air } from './monmove.js';
+import { set_apparxy, dochugw, dochugw_sync, m_in_air } from './monmove.js';
 import { is_exclusion_zone } from './mklev.js';
 import { LR_MONGEN } from './const.js';
 import { noteleport_level } from './teleport.js';
@@ -1656,52 +1656,30 @@ export function makemon(ptr, x, y, mmflags) {
         deliver_obj_to_mon(mtmp, 1, DF_NONE); /* in case of waiting items */
 
     if (!game.in_mklev) {
-        newsym(mtmp.mx, mtmp.my); /* make sure the mon shows up */
-        if (!(mmflags & MM_NOMSG)) {
-            let what = null;
-            /* MM_NOEXCLAM is used for #wizgenesis (^G) */
-            let exclaim = !(mmflags & MM_NOEXCLAM);
-            const ap_type = mtmp.m_ap_type || M_AP_NOTHING;
-
-            if ((canseemon(mtmp) && (ap_type === M_AP_NOTHING
-                                     || ap_type === M_AP_MONSTER))
-                || sensemon(mtmp)) {
-                what = Amonnam(mtmp);
-                if (ap_type === M_AP_MONSTER)
-                    exclaim = true;
-            } else if (canseemon(mtmp)) {
-                /* mimic masquerading as furniture or object and not sensed */
-                const mbuf = mhidden_description(mtmp, MHID_ARTICLE | MHID_ALTMON);
-                what = mbuf ? mbuf[0].toUpperCase() + mbuf.slice(1) : mbuf; /* upstart() */
-            }
-            if (what) {
-                set_msg_xy(mtmp.mx, mtmp.my);
-                const msg = `${what}${exclaim ? " suddenly" : ""} `
-                    /* 'what' might be "gold pieces" so need plural verb */
-                    + `${vtense(what, "appear")}`
-                    + `${next2u(x, y)
-                         ? " next to you"
-                         : (dist2(x, y, game.u.ux, game.u.uy) <= (BOLT_LIM * BOLT_LIM))
-                           ? " close by" : ""}`
-                    + `${exclaim ? '!' : '.'}`;
-                /* Norep(): pline() waits at --More-- and so is async in this
-                   port while makemon() is not; the message is handed to the
-                   caller, which prints it with makemon_flush_msg().  Only
-                   create_particular() does so far; for other callers the
-                   message is not ported yet */
-                if (game.makemon_want_msg)
-                    (game.makemon_pending ||= []).push({ msg });
-            }
-        }
+        /* C: newsym(mtmp->mx, mtmp->my); then the "<mon> appears" Norep().
+           pline() waits at --More-- and so is async in this port while
+           makemon() is not: a caller that takes the message (by setting
+           game.makemon_want_msg) gets both queued and runs them, in C's
+           order, with makemon_flush_msg() once makemon() returns; so each
+           monster of a group shows up only after the previous one's message
+           has been shown, as in C.  For other callers the message is not
+           ported yet; the monster is shown (and, like C, named) now */
+        if (game.makemon_want_msg)
+            (game.makemon_pending ||= []).push({ appear: mtmp, x, y, mmflags });
+        else
+            makemon_appears(mtmp, x, y, mmflags);
         /* if discernable and a threat, stop fiddling while Rome burns */
         if (game.occupation) {
-            /* (void) dochugw(mtmp, FALSE): async (stop_occupation() prints),
-               so like the message above it is handed to the caller, which
-               runs it right after the message in makemon_flush_msg() */
+            /* (void) dochugw(mtmp, FALSE): async (stop_occupation() prints).
+               A caller that takes the message above gets it queued, to run
+               right after the message in makemon_flush_msg(); for any other
+               caller dochugw_sync() decides now, without a roll, stops the
+               occupation at once as C does, and defers only the "You stop
+               <occtxt>." line to the next message or key read */
             if (game.makemon_want_msg)
                 (game.makemon_pending ||= []).push({ mtmp });
             else
-                throw new Error('makemon(): dochugw() for an occupied hero not ported yet');
+                dochugw_sync(mtmp);
         }
 
         /* TODO: unify with teleport appears msg */
@@ -1713,6 +1691,43 @@ export function makemon(ptr, x, y, mmflags) {
 /* C ref: zap.c BOLT_LIM */
 const BOLT_LIM = 8;
 
+// C ref: makemon.c makemon() -- the tail for !in_mklev: show the new
+// monster, then build its "<mon> appears" message (returned for the caller
+// to print with Norep(); null when there is none)
+function makemon_appears(mtmp, x, y, mmflags) {
+    newsym(mtmp.mx, mtmp.my); /* make sure the mon shows up */
+    if (!(mmflags & MM_NOMSG)) {
+        let what = null;
+        /* MM_NOEXCLAM is used for #wizgenesis (^G) */
+        let exclaim = !(mmflags & MM_NOEXCLAM);
+        const ap_type = mtmp.m_ap_type || M_AP_NOTHING;
+
+        if ((canseemon(mtmp) && (ap_type === M_AP_NOTHING
+                                 || ap_type === M_AP_MONSTER))
+            || sensemon(mtmp)) {
+            what = Amonnam(mtmp);
+            if (ap_type === M_AP_MONSTER)
+                exclaim = true;
+        } else if (canseemon(mtmp)) {
+            /* mimic masquerading as furniture or object and not sensed */
+            const mbuf = mhidden_description(mtmp, MHID_ARTICLE | MHID_ALTMON);
+            what = mbuf ? mbuf[0].toUpperCase() + mbuf.slice(1) : mbuf; /* upstart() */
+        }
+        if (what) {
+            set_msg_xy(mtmp.mx, mtmp.my);
+            return `${what}${exclaim ? " suddenly" : ""} `
+                /* 'what' might be "gold pieces" so need plural verb */
+                + `${vtense(what, "appear")}`
+                + `${next2u(x, y)
+                     ? " next to you"
+                     : (dist2(x, y, game.u.ux, game.u.uy) <= (BOLT_LIM * BOLT_LIM))
+                       ? " close by" : ""}`
+                + `${exclaim ? '!' : '.'}`;
+        }
+    }
+    return null;
+}
+
 // makemon()'s "<mon> appears" messages and its dochugw(mtmp, FALSE) calls
 // for an occupied hero, run by the caller once makemon() returns (see the
 // Norep() comment in makemon()); kept in C's order, so the members of a
@@ -1721,9 +1736,11 @@ export async function makemon_flush_msg() {
     const pending = game.makemon_pending || [];
     game.makemon_pending = [];
     for (const p of pending) {
-        if (p.msg)
-            await Norep(p.msg); /* C: Norep("%s%s %s%s%c", ...) */
-        else
+        if (p.appear) {
+            const msg = makemon_appears(p.appear, p.x, p.y, p.mmflags);
+            if (msg)
+                await Norep(msg); /* C: Norep("%s%s %s%s%c", ...) */
+        } else
             await dochugw(p.mtmp, false);
     }
 }

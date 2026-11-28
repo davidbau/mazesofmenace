@@ -2741,6 +2741,14 @@ async function _run_pickinv_menu(windowLines, lineItems, selectables, opts) {
         await docrt(false, g._screen_output);
         g._statusBlankAfterDocrt = true;
     } else {
+        /* wintty.c:982,3684-3688: docorner's cl_end erases row 0 from offx-1,
+         * so an EMPTY message window's physical residue (a getpos autodescribe
+         * line, getpos.c:1151-1156) keeps only its prefix, as js/tty_menu.js
+         * does for the other corner menus. */
+        if (g._topl_empty_sticky && g._topl_sticky === g._topl_empty_sticky) {
+            g._topl_sticky = String(g._topl_sticky).slice(0, Math.max(0, WIN_COL - 2)).trimEnd();
+            g._topl_empty_sticky = g._topl_sticky;
+        }
         /* wintty.c:982,3684-3687: clear the corner before row_refresh(). */
         docorner_blank_utf8_captures(WIN_COL - 1, endRow + 2);
     }

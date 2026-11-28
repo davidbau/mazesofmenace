@@ -36,7 +36,7 @@ import { config_line_error, config_statement, choose_random_part, config_error_n
 import { menucolor_row, menucolor_text, add_menu_coloring, add_menu_coloring_parsed, free_one_menu_coloring, count_menucolors, match_str2clr, match_str2attr, attr2attrname, attrnames, color_attr_parse_str, check_enhanced_colors, wc_color_name } from './coloratt.js';
 import { TtyMenu, tty_menu_text, PICK_NONE, PICK_ONE, PICK_ANY, ATR_NONE } from './tty_menu.js';
 import { getlin, menuitem_invert_test, choose_windows } from './windows.js';
-import { c_eos, mungspaces, fuzzymatch, str_end_is } from './hacklib.js';
+import { c_eos, mungspaces, fuzzymatch, str_end_is, lowc } from './hacklib.js';
 import { nh_sprintf, docorner_status_rows, docorner_blank_utf8_captures, _threeStatusLines } from './display.js';
 import { pline } from './pline.js';
 import { optfn_sortdiscoveries_set, get_sortdisco } from './o_init.js';
@@ -389,7 +389,7 @@ export function hilite_status_config_error(op) {
             : "Unknown behavior '%s'", t];
     };
     for (const ch of op) {
-        const c = ch.toLowerCase();
+        const c = lowc(ch); /* botl.c:2606 lowc(): ASCII only, a byte >= 0x80 is kept */
         if (c === ' ') {
             if (fldnum >= 1) {
                 if (fldnum === 1 && hsbuf[0] === 'title') { hsbuf[fldnum] += c; raw += c; continue; }
@@ -969,14 +969,17 @@ export function parseNethackrc(rc) {
         // comma-separated key:command pairs; each -> bind_key (options.c:7687).
         const bindMatch = line.match(/^(?:BIND|BINDI|BINDIN|BINDING|BINDINGS)=([\s\S]*)/i);
         if (bindMatch) {
-            parsebindings(bindMatch[1]);
+            /* C reads the FILE's bytes: txt2key sees "\xc3\x91..." (a key name of
+             * several bytes, so 0), and "Unknown key binding key '%s'" quotes
+             * those bytes (options.c:7645-7648; Mac arm oc2-rcerr-0194 'Ñandú'). */
+            parsebindings(rc_bytes(bindMatch[1]));
             continue;
         }
 
         /* C cfgfiles.c:627 cnf_line_AUTOCOMPLETE (CNFL_N(AUTOCOMPLETE, 5)) */
         const acMatch = line.match(/^(AUTOC[A-Z]*)=([\s\S]*)$/i);
         if (acMatch && 'AUTOCOMPLETE'.startsWith(acMatch[1].toUpperCase())) {
-            parseautocomplete(acMatch[2], true);
+            parseautocomplete(rc_bytes(acMatch[2]), true); /* the FILE's bytes, as for BIND */
             continue;
         }
 
@@ -1003,7 +1006,10 @@ export function parseNethackrc(rc) {
                     }
                 }
             } else config_error_add("Error in %s definition '%s'",
-                rogue ? 'ROGUESYMBOLS' : 'SYMBOLS', buffer.value);
+                rogue ? 'ROGUESYMBOLS' : 'SYMBOLS',
+                /* cfgfiles.c:1197,1209 quote the line buffer, i.e. the FILE's
+                 * bytes (Mac arm oc2-rcerr-0195 'S_Çağrı') */
+                rc_bytes(buffer.value));
             continue;
         }
 
@@ -1033,7 +1039,9 @@ export function parseNethackrc(rc) {
          * HILITE) uses the same status-rule parser as OPTIONS=hilite_status. */
         const hlMatch = line.match(/^(HILITE[A-Z_]*)\s*[:=]\s*(.*)$/i);
         if (hlMatch && 'HILITE_STATUS'.startsWith(hlMatch[1].toUpperCase())) {
-            const hlop = hlMatch[2].trim();
+            /* the FILE's bytes: botl.c parse_status_hl1 lowercases with C
+             * tolower() (bytes >= 0x80 unchanged) and botl.c:2859 quotes them */
+            const hlop = rc_bytes(hlMatch[2]).replace(C_SPACE_EDGES, '');
             const hlerr = hilite_status_config_error(hlop);
             if (hlerr?.accepted?.includes('/')) store_status_hilite(hlerr.accepted);
             if (hlerr) {
@@ -2735,7 +2743,7 @@ function store_status_hilite(op) {
         tok = ''; fldnum = 0;
     };
     for (const ch of op) {
-        const c = ch.toLowerCase(); /* botl.c:2606 c = lowc(*op) */
+        const c = lowc(ch); /* botl.c:2606 c = lowc(*op) */
         if (c === ' ') {
             if (fldnum === 1 && tok.split('/')[0].toLowerCase() === 'title') { tok += c; continue; }
             flush();

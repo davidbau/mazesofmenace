@@ -111,6 +111,7 @@ export class NethackGame {
         this._cursors = [];
         this._rngSlices = [];
         this._animByStep = [];
+        this._blankFrames = [];
         this._lastRngIdx = 0;
         this._nhgetchCount = 0;
     }
@@ -365,10 +366,13 @@ export class NethackGame {
             /* tty_askname's bail("Giving up after 10 tries.\n"): settty()
              * puts() it, so the message row is followed by a blank one. */
             exit_nhwindows(bail);
-            if (bail) {
+            if (bail)
                 raw_print('');
-                await g._preNhgetchHook?.();   // as for 'Until next time then...' above
-            }
+            /* nh_terminate's input marker (patch 006, end.c) fires for
+             * bail(NULL) too (wintty.c:639 tty_player_selection, a quit at
+             * "Shall I pick"): the screen is blank, cursor [0,0] -- an
+             * unscored frame, but C does emit it. */
+            await g._preNhgetchHook?.();   // as for 'Until next time then...' above
             await nh_terminate(0);
         };
         const tryRestore = async (probeName, bannerShown) => {
@@ -448,6 +452,8 @@ export class NethackGame {
             const c = await game._base_topline.yn('Start a new game instead?', 'yn\x1bq', 'n');
             if (c !== 'y') {
                 exit_nhwindows(null);
+                /* unixunix.c:289 nh_terminate: its final input marker. */
+                await g._preNhgetchHook?.();
                 await nh_terminate(0);
             }
         }
@@ -658,7 +664,11 @@ export class NethackGame {
                 if (cap.screen !== fr.screen || cap.cursor)
                     animFrames[f] = { ...fr, screen: cap.screen, cursor: cap.cursor || fr.cursor };
             }
-            if (!blankFrame) {
+            if (blankFrame) {
+                nhGame._blankFrames.push({ at: nhGame._screens.length,
+                    cursor: game._rawCursorFrozen ? game._rawCursorFrozen.slice()
+                        : disp ? [disp.cursorCol ?? 0, disp.cursorRow ?? 0, 1] : null });
+            } else {
                 const last = nhGame._screens.length - 1;
                 const cap = nomuxCapture(nhGame._nomuxSpill, nhGame._screens[last], nhGame._cursors[last],
                     'input', keyIdx + 1, nhGame._nomuxAnim | 0);
@@ -701,6 +711,15 @@ export class NethackGame {
     }
     getScreens() { return this._judgeFrames(this._screens, this._trailingEmptyCaptures(), (this._screensDec ||= { raw: [], dec: [] })); }
     getCursors() { const n = this._trailingEmptyCaptures(); return n === this._cursors.length ? this._cursors : this._cursors.slice(0, n); }
+    getRawFrames() {
+        const out = [], b = this._blankFrames;
+        let k = 0;
+        for (let i = 0; i <= this._screens.length; i++) {
+            while (k < b.length && b[k].at === i) out.push({ screen: '', cursor: b[k++].cursor });
+            if (i < this._screens.length) out.push({ screen: this._screens[i], cursor: this._cursors[i] });
+        }
+        return out;
+    }
     getRngLog() { return getRngLog(); }
     getAnimationFramesByStep() {
         return this._animByStep.map((fs) => (fs || []).map((f) => {

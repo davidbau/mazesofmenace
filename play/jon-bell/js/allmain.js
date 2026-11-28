@@ -4575,7 +4575,7 @@ async function moveloop_core_faithful() {
             await moveloop_status_paint(); // C allmain.c:474
             g.context = g.context || {};
             g.context.move = 1; // allmain.c:483
-            await flush_screen(1);
+            await flush_screen(1, false);
             const r = await take_off_occ();
             // C allmain.c:483-509 does not overwrite context.move after the
             // callback. savelife() can leave move=0, multi=-1 (end.c:728-730);
@@ -4602,7 +4602,7 @@ async function moveloop_core_faithful() {
                 g.vision_full_recalc = 0;
             }
             await moveloop_status_paint();
-            await flush_screen(1);
+            await flush_screen(1, false);
         }
         g.context = g.context || {};
         g.context.move = 0;

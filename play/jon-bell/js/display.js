@@ -4694,6 +4694,9 @@ async function _docrt_body(pageTopl, physicalScreen) {
         clear_glyph_buffer();
     }
     game._epyxPhys = null;
+    /* docrt_flags' cls() (display.c:1748) blanks the physical terminal: under
+     * delay_flushing it stays blank, whatever a docorner printed before. */
+    _PHYS_BLANK.cells.clear();
     game._map_blanked = false;
     game._map_corner = null;
     game._statusCornerClips = null; /* docrt's cls() clears the physical screen */
@@ -4810,7 +4813,7 @@ function _capture_cell_rogue_color(cell, x, y, hero, clear) {
     return out;
 }
 function _capture_painted_cells() {
-    if (game?._physBlankToDocrt) return new Map();
+    if (game?._physBlankToDocrt) return new Map(_PHYS_BLANK.cells);
     const frz = _levelgen_paint_frame();
     if (frz && frz.cells) return new Map(frz.cells);
     const rogueClear = rogue_graphics() && !rogue_ibm_color();
@@ -5838,7 +5841,21 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
                 loc.disp_flush_epoch = _flush_epoch;
                 if (_fc.ch !== ROGUE_HERO_CH)
                     (game._epyxPhys ??= new Map()).set(key, _fc);
-            }
+                /* While delay_flushing holds a cls()ed terminal blank (goto_level,
+                 * do.c:1720-1841), row_refresh still prints gbuf onto the rows it
+                 * covers (display.c:2172-2185): a hero killed by drag_down's
+                 * "iron ball smacks into you" (ball.c:1004-1019) has its gbuf
+                 * written by placebc's newsym (end.c:892-894, ball.c:142), and
+                 * each disclosure overlay's dismissal prints that '@' alone on
+                 * the blank map.  Mac o41-savechain-005 steps 46-58. */
+                if (game._physBlankToDocrt) {
+                    if (loc.disp_cls !== GLYPHCLS_UNEXPLORED)
+                        _PHYS_BLANK.cells.set(key, { ..._fc });
+                    else
+                        _PHYS_BLANK.cells.delete(key);
+                }
+            } else if (game._physBlankToDocrt)
+                _PHYS_BLANK.cells.delete(key);
         }
 }
 function _snapCellAt(x, y) {
@@ -9630,7 +9647,16 @@ export function topl_stale_cells(writing = null) {
      * redotoplin() the same way (topl.c:121-139).  Mac macx2 intel w24g-009
      * step 155: "This homely creature is called Bj" + C3 B6 + "rn ..." keeps
      * "nt" of "...you want to name:" under the dropped bytes. */
+    /* ...but only while that line fits on row 0.  A standing line of CO or
+     * more bytes was wrapped by update_topl (topl.c:284-297), leaving the
+     * message window's cury > 0, and the next update_topl that does not
+     * more() first clears rows 0..cury (topl.c:275-277 docorner(1,
+     * cury + 1, 0)), so the bytes it drops show blanks.  Mac arm
+     * t24-h-nonasciib-v075 step 443: the farlook result over a two-row
+     * autodescribe "tame little dog called Ren" C3 A9 "e Bj" C3 B6 "rk caf..."
+     * reads "Ren  e Bj  rk" in C. */
     const sticky = game._topl_sticky != null && String(game._topl_sticky) !== String(writing ?? '')
+        && String(game._topl_sticky).length < (game.nhDisplay?.cols || 80)
         ? _toplStr(game._topl_sticky) : null;
     const src = game._topl_stale_row0 ?? sticky;
     if (src == null) return null;
@@ -14554,6 +14580,7 @@ export async function cls() {
      * followed by a full repaint left the previous map standing in the glyph
      * buffer — which is every detection caller. */
     clear_glyph_buffer();
+    _PHYS_BLANK.cells.clear(); /* the physical terminal is blank again */
     game._epyxPhys = null;
     game._r1wipe = null; /* physical status row 1 is rebuilt after the clear */
     game._r1clean = null;

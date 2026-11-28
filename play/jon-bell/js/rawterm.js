@@ -83,10 +83,27 @@ export function raw_print(str) {
             st.rows[r] = row;
         }
     } else if (st.row >= 0 && st.row < RAWTERM_ROWS)
-        st.rows[st.row] = s;
+        st.rows[st.row] = raw_row_cut(s);
     st.row++;
     if (game._nomuxRawEmitHook) game._nomuxRawEmitHook(s);
     _publish();
+}
+
+function raw_row_cut(s) {
+    let out = '', n = 0;
+    for (let i = 0; i < s.length; i++) {
+        if (s.charCodeAt(i) === 27 && s[i + 1] === '[') {
+            let j = i + 2;
+            while (j < s.length && !/[A-Za-z]/.test(s[j])) j++;
+            out += s.slice(i, j + 1);
+            i = j;
+            continue;
+        }
+        if (n >= 80) continue;
+        out += s[i];
+        n++;
+    }
+    return out;
 }
 
 export function raw_term_screen() {

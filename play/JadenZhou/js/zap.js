@@ -127,6 +127,7 @@ import {
 } from './const.js';
 import { simpleonames } from './iactions.js';
 import { Sleep_resistance, Antimagic, Blind, Hallucination, Deaf, Reflecting } from './youprop.js';
+import { Hallucination as Hallucination_ci } from './youprop.js';
 import { Luck } from './const.js';
 import { breaks as breaks_zb, hero_breaks as hero_breaks_zb } from './dothrow.js';
 import { newsym_force as newsym_force_zb } from './display.js';
@@ -3798,7 +3799,7 @@ export async function destroy_items(
            result in setting bypass bits on whole chain--we would skip
            the rest as already processed once control returns here */
         if (u_carry
-            && ((obj.owornmask !== 0
+            && ((obj.owornmask /* != 0L; unset (undefined) is 0 */
                  && (objects[obj.otyp].oc_oprop === LEVITATION_ZP
                      || objects[obj.otyp].oc_oprop === FLYING_ZP))
                 /* destroyed wands and potions of polymorph don't trigger

@@ -35,7 +35,7 @@ import { mons, PM_GUARD, PM_CROESUS } from './monsters.js';
 import { GOLD_PIECE, ROCK, BOULDER, TIN_WHISTLE, objects } from './objects.js';
 import { makemon, set_malign, place_monster, sobj_at, m_at, makemon_flush_msg } from './makemon.js';
 import { rloc, mnexto, enexto } from './teleport.js';
-import { mongone, setmangry, m_into_limbo } from './mon.js';
+import { mongone, mongone_async, setmangry, m_into_limbo } from './mon.js';
 import { yelp } from './sounds.js';
 import { deltrap, t_at } from './trap.js';
 import { del_engr_at } from './engrave.js';
@@ -57,7 +57,7 @@ import { is_fainted } from './eat.js';
 import { mon_track_clear } from './monmove.js';
 import { on_level } from './dungeon.js';
 import { Deaf, Strangled, Blind } from './youprop.js';
-import { u_at } from './const.js';
+import { u_at, VAULT_GUARD_TIME } from './const.js';
 import { noit_mhis } from './mhitu.js';
 import { m_carrying } from './mthrowu.js';
 
@@ -294,6 +294,13 @@ export function vault_occupied(array) {
     return 0;
 }
 
+// C ref: vault.c vault_summon_gd()
+/* called when hero blows a cursed whistle: summon a guard if in a vault */
+export function vault_summon_gd() {
+    if (vault_occupied(game.u.urooms) && !findgd())
+        game.u.uinvault = (VAULT_GUARD_TIME - 1);
+}
+
 // C ref: vault.c uleftvault()
 /* hero has teleported out of vault while a guard is active */
 export async function uleftvault(grd) {
@@ -518,7 +525,7 @@ export async function invault() {
             }
             if (!spotted)
                 await pline_The("other presence vanishes.");
-            mongone(guard);
+            await mongone_async(guard);
             return;
         }
         const U_AP_TYPE = (u.umonnum !== u.umonster) ? (g.youmonst.m_ap_type || 0) : 0;
@@ -535,7 +542,7 @@ export async function invault() {
                 /* SetVoice(guard, 0, 80, 0) */
                 await verbalize("I'll be back when you're ready to speak to me!");
             }
-            mongone(guard);
+            await mongone_async(guard);
             return;
         }
 
@@ -571,7 +578,7 @@ export async function invault() {
                     await verbalize(
                          "Oh, yes, of course.  Sorry to have disturbed you.");
                 }
-                mongone(guard);
+                await mongone_async(guard);
             } else {
                 await setmangry(guard, false);
                 if (Deaf()) {
