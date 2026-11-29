@@ -41,12 +41,14 @@ function row(team,rank,max){
   const provisional=team.maintainability.status==="provisional",assumed=provisional&&team.readability.latest===null,
     reading=team.readability.status==="current"?score(team.readability.score):team.readability.status,
     maint=["current","provisional"].includes(team.maintainability.status)?`${score(team.maintainability.score)}${team.maintainability.capped?" (capped)":""}${provisional?" (provisional)":""}`:team.maintainability.status,
-    correctness=team.correctness.score===null?(team.correctness.status==="ineligible"?"failed":team.correctness.status):`${score(team.correctness.score)}/100`,
+    notYet=team.correctness.status==="ineligible"&&team.codeDelta?.status==="pending",
+    correctness=team.correctness.score===null?(notYet?"not yet submitted":team.correctness.status==="ineligible"?"failed":team.correctness.status):`${score(team.correctness.score)}/100`,
     prior=team.lastFullyEvaluated&&team.composite===null?`<p class="prior">Last matched revision: ${escape(team.lastFullyEvaluated.commit.slice(0,10))}, composite ${score(team.lastFullyEvaluated.composite)}</p>`:"",
     diff=team.codeDelta?.diffStat?` <small title="Informational, not scored">${team.codeDelta.diffStat.filesChanged} files, +${team.codeDelta.diffStat.linesAdded}/−${team.codeDelta.diffStat.linesDeleted}</small>`:"";
   const readNote=assumed?"<span>Diff readability not yet measured; assumed 50% until the first weekly measurement"
     :provisional?`<span>Diff readability carried from <code>${escape(team.readability.latest.commit.slice(0,10))}</code>, measured ${date(team.readability.latest.measuredAt)}; it is remeasured weekly`
-    :`<span>Diff readability measured ${date(team.readability.measuredAt)}`;
+    :team.readability.measuredAt?`<span>Diff readability measured ${date(team.readability.measuredAt)}`
+    :"<span>Diff readability not yet measured";
   return `<article class="team"><header><span class="rank">${team.rankEligible?rank:"—"}</span><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · <code>${escape(team.commit.slice(0,10))}</code></p></div>`
     +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
     +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50 (${assumed?"assumed":"provisional"})`:escape(reading)}</b></span>`
