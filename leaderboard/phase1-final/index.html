@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Phase One Final Standings</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
+<style>
+:root {
+    --color-bg: #f9f7f1; --color-text: #333; --color-text-muted: #888;
+    --color-accent: #6b2c2c; --color-accent-dark: #4a2020; --color-border: #d0c8b8;
+    --color-row-hover: #f0ece3; --color-gold: #a8862b;
+    --font-serif: 'EB Garamond', Georgia, serif;
+    --font-mono: 'DejaVu Sans Mono', 'Consolas', monospace;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: var(--color-bg); color: var(--color-text); font-family: var(--font-serif);
+    display: flex; flex-direction: column; align-items: center; padding: 2em 1em; min-height: 100vh; }
+.container { max-width: 52em; width: 100%; }
+.nav { display: flex; gap: 1.5em; margin-bottom: 1.5em; }
+.nav a { color: var(--color-accent); text-decoration: none; font-weight: 500; }
+.nav a:hover { text-decoration: underline; }
+h1 { font-size: 2em; font-weight: 700; color: var(--color-accent-dark); margin-bottom: 0.2em; text-wrap: balance; }
+.subtitle { font-size: 1.1em; font-style: italic; color: var(--color-text-muted); margin-bottom: 1em; }
+.lede { font-size: 1.15em; line-height: 1.5; margin-bottom: 0.8em; max-width: 40em; }
+.next { border-left: 3px solid var(--color-accent); padding: 0.6em 1em; margin: 1.2em 0 1.6em;
+    background: #f3eee2; font-size: 1.05em; line-height: 1.5; }
+h2 { font-size: 1.35em; color: var(--color-accent-dark); margin: 1.6em 0 0.3em; }
+.section-note { color: var(--color-text-muted); font-style: italic; margin-bottom: 0.5em; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 1.02em; }
+th { text-align: left; font-weight: 600; color: var(--color-text-muted); font-size: 0.85em;
+    letter-spacing: 0.04em; text-transform: uppercase; border-bottom: 2px solid var(--color-border); padding: 0.4em 0.5em; white-space: nowrap; }
+td { padding: 0.45em 0.5em; border-bottom: 1px solid var(--color-border); }
+tbody tr:hover { background: var(--color-row-hover); }
+td.rank { font-weight: 700; color: var(--color-accent); width: 2.5em; }
+.winners td.rank { color: var(--color-gold); }
+td.num { font-family: var(--font-mono); font-size: 0.85em; text-align: right; white-space: nowrap; }
+th.num { text-align: right; }
+td a { color: var(--color-accent-dark); text-decoration: none; font-weight: 600; }
+td a:hover { text-decoration: underline; }
+.approach { font-style: italic; }
+.updated { color: var(--color-text-muted); font-size: 0.9em; margin-top: 2em; }
+@media (max-width: 600px) { .hide-narrow { display: none; } h1 { font-size: 1.6em; } }
+</style>
+</head>
+<body>
+<div class="container">
+<div class="nav">
+    <a href="/">Home</a>
+    <a href="/leaderboard/">Leaderboard</a>
+</div>
+
+<h1>Phase One Final Standings</h1>
+<div class="subtitle">Port NetHack 5.0 C &rarr; JavaScript with bit-exact parity</div>
+
+<p class="lede">Phase One closed at midnight UTC on November 29, 2026. Congratulations to every team, and especially to our ten winners, on a remarkable Phase One: ports that reproduce NetHack's screens and random-number stream move for move, on sessions none of them had seen.</p>
+<p class="lede">The ten winners and two wildcard entries go on to Phase Two.</p>
+<div class="next"><strong>Phase Two begins shortly.</strong> Finalists will receive the Phase Two kit, which asks each port to absorb an updated NetHack and add save-anywhere state, undo, and a new adventure, while keeping its code easy to change.</div>
+
+<h2>Winners</h2>
+<p class="section-note">The top ten, in score order.</p>
+<div class="table-wrap"><table class="winners"><thead id="head-winners"></thead><tbody id="winners"></tbody></table></div>
+
+<h2>Wildcard entries</h2>
+<p class="section-note">Also advancing to Phase Two.</p>
+<div class="table-wrap"><table><thead id="head-wildcards"></thead><tbody id="wildcards"></tbody></table></div>
+
+<h2>All other entrants</h2>
+<p class="section-note">Thank you for taking part.</p>
+<div class="table-wrap"><table><thead id="head-others"></thead><tbody id="others"></tbody></table></div>
+
+<p class="updated" id="updated">Loading&hellip;</p>
+</div>
+<script>
+// Final Phase One results, frozen beside this page from the last scoring run
+// of the deadline commits.
+const WILDCARDS = ['rohitgandikota', 'JadenZhou'];
+const FINALISTS = ['asriniva', 'daoa0601', 'jon-bell', 'jrqc', 'lockwo', 'NoahBPeterson',
+    'richie3366', 'serteal', 'Teoman21', 'vtjeng'];
+const pts = t => (t.public?.points || 0) + (t.heldOut?.points || 0);
+const maxPts = t => (t.public?.maxPoints || 0) + (t.heldOut?.maxPoints || 0);
+const passing = t => (t.public?.passing || 0) + (t.heldOut?.passing || 0);
+const sessions = t => (t.public?.total || 0) + (t.heldOut?.total || 0);
+const REACHED_AT = t => {
+    const now = pts(t);
+    const hit = (t.history || []).find(h => ((h.points || 0) + (h.heldPoints || 0)) >= now);
+    return hit ? Date.parse(hit.ts) : Infinity;
+};
+// The official Phase One order: points, then sessions passed, then PRNG match,
+// then whoever reached the score first.
+const SCORE_SORT = (a, b) => (pts(b) - pts(a)) || (passing(b) - passing(a))
+    || ((b.public?.rngPct || 0) - (a.public?.rngPct || 0)) || (REACHED_AT(a) - REACHED_AT(b));
+const TEMPLATE_PUBLIC_POINTS = 15;
+const isUndeclaredTemplate = t => (t.category || 'none') === 'none'
+    && (t.public?.points || 0) === TEMPLATE_PUBLIC_POINTS && !(t.public?.passing) && !(t.heldOut?.points);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const owner = t => (t.fork || t.name || '').split('/')[0];
+const approach = c => c === 'transpiled' ? 'Transpiled' : c === 'agentic' ? 'Agentic' : '—';
+const fmt = n => Number(n).toLocaleString('en-US');
+const HEAD = '<tr><th>#</th><th>Team</th><th>Approach</th><th class="num">Screens matched</th>'
+    + '<th class="num hide-narrow">Unmatched</th><th class="num hide-narrow">Sessions</th></tr>';
+function rows(list, numbered) {
+    return list.map((t, i) => {
+        const max = maxPts(t), pct = max ? (100 * pts(t) / max) : 0;
+        const repo = t.fork ? `https://github.com/${t.fork}` : null;
+        const name = repo ? `<a href="${esc(repo)}">${esc(owner(t))}</a>` : esc(owner(t));
+        return `<tr><td class="rank">${numbered ? i + 1 : ''}</td><td>${name}</td>`
+            + `<td class="approach">${approach(t.category)}</td>`
+            + `<td class="num">${pct.toFixed(2)}%</td><td class="num hide-narrow">${fmt(max - pts(t))}</td>`
+            + `<td class="num hide-narrow">${passing(t)}/${sessions(t)}</td></tr>`;
+    }).join('');
+}
+fetch('data.json', {cache: 'no-store'}).then(r => r.json()).then(data => {
+    const teams = (data.teams || []).filter(t => !isUndeclaredTemplate(t)).sort(SCORE_SORT);
+    const lower = s => s.toLowerCase();
+    const isIn = (list, t) => list.map(lower).includes(lower(owner(t)));
+    const winners = teams.filter(t => isIn(FINALISTS, t));
+    const wildcards = teams.filter(t => isIn(WILDCARDS, t));
+    const others = teams.filter(t => !isIn(FINALISTS, t) && !isIn(WILDCARDS, t));
+    for (const id of ['head-winners', 'head-wildcards', 'head-others']) document.getElementById(id).innerHTML = HEAD;
+    document.getElementById('winners').innerHTML = rows(winners, true);
+    document.getElementById('wildcards').innerHTML = rows(wildcards, false);
+    document.getElementById('others').innerHTML = rows(others, false);
+    document.getElementById('updated').textContent = 'Final scoring run: '
+        + (data.timestamp ? new Date(data.timestamp).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '—')
+        + '. Screens matched counts public and held-out sessions together.';
+}).catch(() => { document.getElementById('updated').textContent = 'Final results are not yet available.'; });
+</script>
+</body>
+</html>
