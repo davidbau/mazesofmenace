@@ -1838,12 +1838,29 @@ async function _goto_level_docrt(g) {
     }
 }
 
+/* A pline raised inside mklev()/getlev() before do.c:1720's flush_screen(-1)
+ * (getbones' "Get bones?" / "Unlink bones?", bones.c:671/740) takes the
+ * pline.c:273-274 flush, which prints gbuf -- keepdogs' newsyms and
+ * vision_recalc(2)'s erasures (do.c:1631) included.  From then on THAT is the
+ * physical terminal the rest of goto_level's delayed window shows, so the
+ * old-level paint later frames freeze on is this flush, not the one taken
+ * before the level was left. */
+function _oldPaint_take_window_flush(oldPaint, lffBefore) {
+    const lf = game._lastFlushFrame;
+    if (oldPaint && lf && lf !== lffBefore && lf.cells) {
+        oldPaint.cells = new Map(lf.cells);
+        /* that flush's bot() (display.c:2236-2237) painted the NEW u.uz too */
+        oldPaint.windowFlushUz = { dnum: game.u?.uz?.dnum | 0, dlevel: game.u?.uz?.dlevel | 0 };
+    }
+}
+
 export async function goto_level(newlevel, at_stairs, falling, portal) {
     const g = game;
     const u = g.u || (g.u = {});
     const oldUz = { dnum: u.uz?.dnum | 0, dlevel: u.uz?.dlevel | 0 };
     const newdungeon = (oldUz.dnum !== (newlevel.dnum | 0));
     let leavingTutorial = false; // C do.c:1491; endgame entry bypasses tutorial exit.
+    g._delayFlushing = false;
     // C ref: do.c:1489 — `up = (depth(newlevel) < depth(&u.uz))`, evaluated at
     // goto_level entry while u.uz is still the level being left.
     let up = depth(newlevel) < depth(oldUz);
@@ -2162,6 +2179,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         // delay makes these flushes early-return.  DISPLAY-ONLY; no RNG.
         g._levelgenWindowOpen = true;
         if (oldUz) g._levelgenFreezeUz = { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
+        const _lffPreMklev = g._lastFlushFrame;
         try {
             if (newInfo.flags & VISITED) {
                 await real_impossible('goto_level: returning to discarded level?');
@@ -2173,6 +2191,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             g._levelgenWindowOpen = false;
             g._levelgenFreezeUz = null;
         }
+        _oldPaint_take_window_flush(_oldPaint, _lffPreMklev);
         newInfo.flags |= LFILE_EXISTS;
         newInfo.flags &= ~VISITED;
         // C do.c:1701 — mklev() may have loaded a bones file (getbones); if the
@@ -2208,12 +2227,14 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
          * like a getbones prompt on the mklev arm above. */
         g._levelgenPaintFreeze = _preSavelevPaint;
         g._levelgenWindowOpen = true;
+        const _lffPreGetlev = g._lastFlushFrame;
         try {
             await getlev(newLedger);
         } finally {
             g._levelgenPaintFreeze = null;
             g._levelgenWindowOpen = false;
         }
+        _oldPaint_take_window_flush(_oldPaint, _lffPreGetlev);
         // C do.c:1723 oinit() — o_init.c:322, `setgemprobs(&u.uz)`.  Level-dependent
         // gem probabilities are reassigned for the level we just reloaded.  RNG-free.
         await oinit();
@@ -2229,7 +2250,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
                 const o = gbufLevel.at(x, y), n = g.level.at(x, y);
                 if (!o || !n) continue;
                 for (const k of ['disp_ch', 'disp_color', 'disp_glyph_color', 'disp_decgfx',
-                                 'disp_glyph_ch', 'disp_glyph_decgfx',
+                                 'disp_glyph_ch', 'disp_glyph_decgfx', 'disp_glyphmap_color',
                                  'disp_attr', 'disp_cls', 'disp_cmap', 'disp_is_warning', 'disp_warning_level',
                                  'disp_mon_pm', 'disp_mon_kind', 'disp_mon_female',
                                  'disp_obj_corpsenm', 'disp_obj_otyp',
@@ -2258,6 +2279,11 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // viz_clear.  RNG-free.
     vision_reset();
     g.vision_full_recalc = 0;
+    /* C do.c:1720 flush_screen(-1): display.c:2223-2226 toggles the static
+     * delay_flushing ON; every flush_screen() returns at once (no bot(), no
+     * gnew print) until do.c:1841 toggles it off again.  A death in between
+     * (done() never returns) keeps it on for the whole of really_done(). */
+    g._delayFlushing = true;
     // C do.c:1760-1816 — at_stairs && !In_endgame && down: place the hero on the
     // new level's UPstairs (the stairway leading back up).  u_on_upstairs()
     // finds it (or falls back).  RNG-neutral on this path.
@@ -2382,7 +2408,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
              * monster displaced from the arrival square (montelecontrol) flushes
              * nothing, so the terminal still holds the OLD level's last flush. */
             g._levelgenPaintFreeze = _oldPaint || _preSavelevPaint;
-            if (oldUz) g._botlUzFrozen = { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
+            if (oldUz) g._botlUzFrozen = _oldPaint?.windowFlushUz ? { ..._oldPaint.windowFlushUz } : { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
             try { await u_on_rndspot((up ? 1 : 0) | (was_in_W_tower ? 2 : 0)); }
             finally { g._botlPaintHeld = _heldRnd; g._levelgenPaintFreeze = null; g._botlUzFrozen = null; }
             if (_blankHere && g._pending_message === _pend0) g._status_blanked = false;
@@ -2398,7 +2424,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
                  * docrt() (do.c:1840); ballfall's plines/--More-- frames
                  * must show it, not the half-arrived new level. */
                 g._levelgenPaintFreeze = _oldPaint || _preSavelevPaint;
-                if (oldUz) g._botlUzFrozen = { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
+                if (oldUz) g._botlUzFrozen = _oldPaint?.windowFlushUz ? { ..._oldPaint.windowFlushUz } : { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
                 g._botlPaintHeld = true; /* do.c:1717 delay_flushing: bot() deferred */
                 /* Held until the losedogs block below clears it: the --More--
                  * for ballfall's last pline is raised by docrt()'s cls()
@@ -2408,7 +2434,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             {
                 const _heldFall = g._botlPaintHeld, _punBall = _st_Punished() && !welded(g.u.uball);
                 g._levelgenPaintFreeze = _oldPaint || _preSavelevPaint;
-                if (oldUz) g._botlUzFrozen = { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
+                if (oldUz) g._botlUzFrozen = _oldPaint?.windowFlushUz ? { ..._oldPaint.windowFlushUz } : { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
                 g._botlPaintHeld = true; /* do.c:1720 delay_flushing: map + bot() deferred */
                 const _botSeq0 = g._botlPaintSeq | 0;
                 try {
@@ -2595,7 +2621,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     {
         const _heldDeliv = g._botlPaintHeld;
         g._botlPaintHeld = true;
-        if (oldUz) g._botlUzFrozen = { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
+        if (oldUz) g._botlUzFrozen = _oldPaint?.windowFlushUz ? { ..._oldPaint.windowFlushUz } : { dnum: oldUz.dnum, dlevel: oldUz.dlevel };
         /* do.c:1717 flush_screen(-1): delay_flushing makes the flush_screen(1)
          * in docall (do_name.c:644, via breakobj -> potionbreathe) a no-op, so
          * the terminal still holds the OLD level's last flush. */
@@ -2835,6 +2861,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         g.vision_full_recalc = 0;
     }
     g._botlPaintHeld = false; /* docrt's more() above was the last frozen frame */
+    g._delayFlushing = false; /* do.c:1841 flush_screen(-1) toggles delay_flushing off */
     g._rndspotHeldBotl = null;
     g._paintedSnapshot = null;
     /* flush_screen(-1)'s bot() runs BEFORE the gnew loop (display.c:2236-2250),

@@ -38,7 +38,7 @@ import { Shk_Your as Shk_Your_to } from './shk.js';
 import { weight as weight_to, obj_extract_self as obj_extract_self_to } from './mkobj.js';
 import { m_at as m_at_to } from './makemon.js';
 import { obfree as obfree_to, useupall as useupall_to } from './invent.js';
-import { maybe_unhide_at as maybe_unhide_at_to } from './mon.js';
+import { maybe_unhide_at as maybe_unhide_at_to, restartcham } from './mon.js';
 import { LS_OBJECT, CONTAINED_TOO, BURIED_TOO } from './const.js';
 import { MAGIC_LAMP as O_MAGIC_LAMP, POT_OIL as O_POT_OIL, BRASS_LANTERN as O_BRASS_LANTERN,
          OIL_LAMP as O_OIL_LAMP, CANDELABRUM_OF_INVOCATION as O_CANDELABRUM_OF_INVOCATION,
@@ -61,7 +61,8 @@ import { set_itimeout, make_confused, make_stunned, make_blinded, make_deaf,
          make_hallucinated, make_glib, set_mimic_blocking } from './potion.js';
 import {
     Fire_resistance, Stunned, Confusion, Blind, Halluc_resistance, Hallucination, Deaf,
-    See_invisible, Invis, HWwalking, EWwalking, Breathless
+    See_invisible, Invis, HWwalking, EWwalking, Breathless, Protection_from_shape_changers,
+    Acid_resistance, Stone_resistance, Unaware, Displaced, Warn_of_mon
 } from './youprop.js';
 import { Role_if } from './const.js';
 
@@ -73,7 +74,8 @@ import { carrying } from './invent.js';
 import { heal_legs, unconscious } from './trap.js';
 import { stop_occupation } from './allmain.js';
 import { nomul } from './hack.js';
-import { Popeye, morehungry, vomit } from './eat.js';
+import { Popeye, morehungry, vomit, eating_dangerous_corpse } from './eat.js';
+import { wielding_corpse, toggle_displacement } from './do_wear.js';
 import { make_vomiting, make_slimed, make_stoned, incr_itimeout } from './potion.js';
 import { exercise } from './attrib.js';
 import { A_DEX, A_CON, A_STR, NECK, FAINTING, SICK_NONVOMITABLE, M_AP_MONSTER,
@@ -841,15 +843,61 @@ export async function nh_timeout() {
                     await pline("Your temporary ability to walk on liquid has ended.");
                 break;
             case ACID_RES:
+                if (!Acid_resistance()) {
+                    if (eating_dangerous_corpse(ACID_RES)) {
+                        /* extend temporary acid resistance if in midst
+                           of eating an acidic corpse; this will repeat
+                           until eating is finished or interrupted */
+                        set_itimeout(ACID_RES, 1);
+                        break;
+                    }
+                    if (!Unaware())
+                        await You("no longer feel safe from acid.");
+                }
+                break;
             case STONE_RES:
+                if (!Stone_resistance()) {
+                    if (eating_dangerous_corpse(STONE_RES)) {
+                        /* extend temporary stoning resistance if in midst
+                           of eating a stoning corpse; this will repeat
+                           until eating is finished or interrupted */
+                        set_itimeout(STONE_RES, 1);
+                        break;
+                    }
+                    if (!Unaware())
+                        await You("no longer feel secure from petrification.");
+                    /* no-op if not wielding a cockatrice corpse;
+                       uswapwep case is always a no-op because two-weapon
+                       combat is only possible with two one-handed weapons
+                       or weapon tools, not corpses */
+                    wielding_corpse(game.uwep, null, false);
+                    wielding_corpse(game.uswapwep, null, false);
+                }
+                break;
             case DISPLACED:
+                if (!Displaced()) /* give a message */
+                    await toggle_displacement(null, 0, false);
+                break;
             case WARN_OF_MON:
-            case PROT_FROM_SHAPE_CHANGERS:
-                /* eating_dangerous_corpse(), wielding_corpse(),
-                   toggle_displacement(), restartcham() */
-                throw new Error(`nh_timeout(): timeout of property ${idx} not ported yet`);
+                /* timed Warn_of_mon is via #wizintrinsic only */
+                if (!Warn_of_mon()) {
+                    const wt = game.context.warntype = game.context.warntype || {};
+                    const wptr = wt.species || null;
+
+                    wt.species = null;
+                    wt.speciesidx = NON_PM_HE;
+                    if (wptr)
+                        await You(`are no longer warned about ${makeplural(wptr.pmnames[NEUTRAL])}.`);
+                }
+                break;
             case DETECT_MONSTERS:
                 see_monsters();
+                break;
+            case PROT_FROM_SHAPE_CHANGERS:
+                /* timed Protection_from_shape_changers is via
+                   #wizintrinsic only */
+                if (!Protection_from_shape_changers())
+                    restartcham();
                 break;
             case GLIB:
                 make_glib(0); /* might update persistent inventory */

@@ -37,7 +37,7 @@ import { yn_function_menu, randomkey, readchar, keyhelp_compress_str } from './c
 import { bot } from './botl.js';
 import { pline, urgent_pline } from './pline.js';
 import { topl_park_cursor, canspotmon, _threeStatusLines, remember_stopped_toplines } from './display.js';
-import { rebuild_screen_output, putmsghistory, Unaware, pline_flush_point, msgtype_suppressed } from './display.js';
+import { rebuild_screen_output, putmsghistory, Unaware, pline_flush_point, msgtype_suppressed, delay_flushing_hold_terminal } from './display.js';
 import { livelog_printf } from './pline.js';
 import { LL_LIFESAVE, LL_DUMP, BUFSZ } from './const.js';
 import { cmdq_pop, cmdq_clear, cmdq_add_key, cmdq_add_ec, key2txt, Role_if } from './cmd.js';
@@ -1839,7 +1839,11 @@ async function disclose(how, taken) {
          * the prompt's own flush paints the HP-zero done() requested at
          * end.c:1075.  A death with no later pline (eat.c:715 brainlessness)
          * otherwise leaves the frozen pre-death HP up. */
-        if (ask && g.u && (g.u.uhp | 0) === 0 && (g._botlHeldEat || g._botlFrozenDeath)) {
+        /* ... but not under goto_level's delay_flushing (do.c:1720-1841): that
+         * flush returns before its bot() (display.c:2225-2226), so the status
+         * keeps done()'s own paint (end.c:1045-1046, before u.uhp = 0). */
+        if (ask && g.u && (g.u.uhp | 0) === 0 && (g._botlHeldEat || g._botlFrozenDeath)
+            && !g._delayFlushing) {
             g._botlFrozenDeath = false;
             g._botlHeldEat = false;
             await bot();
@@ -2146,6 +2150,7 @@ export function artifact_score(list, counting, endwin) {
 
 async function really_done(how) {
     const g = game;
+    delay_flushing_hold_terminal();
     const have_windows = g.iflags.window_inited;
     g._endHow = how;
     // C end.c:1145-1152 — game over is established before cleanup or any

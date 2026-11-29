@@ -250,7 +250,7 @@ import { Sick_resistance, Sick } from './youprop.js';
 import { AT_BREA, AT_GAZE, AT_BOOM, AT_EXPL, AT_TENT, AD_SPEL, AD_DRIN } from './monsters.js';
 import { STRAT_WAITFORU, NO_MM_FLAGS, MON_EXPLODE } from './const.js';
 import { impossible } from './hack.js';
-import { makemon, ndemon } from './makemon.js';
+import { makemon, makemon_flush_msg, ndemon } from './makemon.js';
 import { tamedog } from './dog.js';
 import { adtyp_to_expltype } from './explode.js';
 import { silver_sears } from './weapon.js';
@@ -3041,6 +3041,19 @@ function is_longworm(ptr) {
     return ptr === mons[PM_LONG_WORM] || ptr === mons[PM_LONG_WORM_TAIL];
 }
 
+// C ref: uhitm.c force_attack()
+/* force a hostile or peaceful monster to be attacked, maybe a pet too */
+export async function force_attack(mtmp, pets_too) {
+    let attacked, save_Forcefight;
+
+    save_Forcefight = game.context.forcefight;
+    /* always set forcefight On for hostiles and peacefuls, maybe for pets */
+    if (pets_too || !mtmp.mtame)
+        game.context.forcefight = true;
+    attacked = await do_attack(mtmp);
+    game.context.forcefight = save_Forcefight;
+    return attacked;
+}
 
 // C ref: uhitm.c do_attack()
 /* try to attack; return False if monster evaded;
@@ -5239,7 +5252,14 @@ async function demonpet() {
     await pline("Some hell-p has arrived!");
     i = !rn2(6) ? ndemon(u.ualign.type) : NON_PM;
     pm = i !== NON_PM ? mons[i] : game.youmonst.data;
-    if ((dtmp = makemon(pm, u.ux, u.uy, NO_MM_FLAGS)) != null)
+    game.makemon_want_msg = true; /* see makemon()'s Norep() comment */
+    try {
+        dtmp = makemon(pm, u.ux, u.uy, NO_MM_FLAGS);
+    } finally {
+        game.makemon_want_msg = false;
+    }
+    await makemon_flush_msg();
+    if (dtmp != null)
         await tamedog(dtmp, null, false);
     await exercise(A_WIS, true);
 }

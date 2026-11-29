@@ -65,7 +65,7 @@ import { STEALTH, DISPLACED, INVIS, SEE_INVIS, DETECT_MONSTERS, FLYING,
          P_SHORT_SWORD, P_SABER } from './const.js';
 import { objects, ARM_SUIT, ARM_SHIELD, ARM_HELM, ARM_GLOVES, ARM_BOOTS,
          ARM_CLOAK, ARM_SHIRT } from './objects.js';
-import { PM_ARCHEOLOGIST, PM_COCKATRICE, PM_CHICKATRICE, PM_CLERIC } from './monsters.js';
+import { PM_ARCHEOLOGIST, PM_COCKATRICE, PM_CHICKATRICE, PM_CLERIC, mons } from './monsters.js';
 import { WARN_OF_MON } from './const.js';
 import { addinv_core2 } from './invent.js';
 import { You_cant } from './display.js';
@@ -83,12 +83,20 @@ import { find_ac } from './u_init.js';
 import { remove_worn_item } from './steal.js';
 import { float_vs_flight } from './polyself.js';
 import { unmul } from './allmain.js';
-import { monsndx } from './mondata.js';
+import { monsndx, touch_petrifies } from './mondata.js';
 import { rnd } from './rng.js';
 import { region_danger } from './region.js';
 import { Blind, Glib, Invisible, Levitation, Flying } from './youprop.js';
 import { Upolyd, Role_if, ParanoidRemove } from './const.js';
-import { uprop } from './youprop.js';
+import { uprop, Stone_resistance } from './youprop.js';
+import { Invis as Invis_rg, HSee_invisible as HSee_invisible_rg, HInvis as HInvis_rg,
+         BInvis as BInvis_rg, HLevitation as HLevitation_rg,
+         BLevitation as BLevitation_rg, See_invisible as See_invisible_rg,
+         Protection_from_shape_changers as Protection_from_shape_changers_rg } from './youprop.js';
+import { set_mimic_blocking as set_mimic_blocking_rg,
+         self_invis_message as self_invis_message_rg } from './potion.js';
+import { extremeattr } from './attrib.js';
+import { A_STR as A_STR_RG, A_CON as A_CON_RG } from './const.js';
 import { setnotworn as setnotworn_dw } from './worn.js';
 import { arti_light_description } from './light.js';
 import { Yname2, otense } from './objnam.js';
@@ -143,6 +151,7 @@ import { AKLYS } from './objects.js';
 import { LEFT_HANDED, RIGHT_HANDED } from './const.js';
 import { float_up as float_up_dw } from './trap.js';
 import { gulp_blnd_check } from './mhitu.js';
+import { rescham, restartcham } from './mon.js';
 
 /* C ref: decl.c c_armor ... c_that_ */
 const c_armor = "armor", c_suit = "suit", c_shirt = "shirt",
@@ -315,7 +324,7 @@ async function toggle_stealth(obj,
 
 // C ref: do_wear.c toggle_displacement() -- putting on or taking off an
 // item which confers displacement
-async function toggle_displacement(obj,
+export async function toggle_displacement(obj,
                                    oldprop, /* prop[].extrinsic, with obj->owornmask
                                                stripped by caller */
                                    on) {
@@ -1001,9 +1010,31 @@ export async function Blindf_off(otmp) {
     }
 }
 
-// C ref: do_wear.c Ring_on() -- rings whose effect is only the
-// extrinsic property so far
-export function Ring_on(obj) {
+// C ref: do_wear.c adjust_attrib()
+/* for ring of gain strength/gain constitution/adornment */
+function adjust_attrib(obj, which, val) {
+    let old_attrib;
+    let observable;
+
+    old_attrib = ACURR(which);
+    game.u.abon.a[which] += val; /* ABON(which) += val */
+    observable = (old_attrib !== ACURR(which));
+    /* if didn't change, usually means ring is +0 but might
+        be because nonzero couldn't go below min or above max;
+        learn +0 enchantment if attribute value is not stuck
+        at a limit [and ring has been seen and its type is
+        already discovered, both handled by learnring()] */
+    if (observable || !extremeattr(which))
+        learnring(obj, observable);
+    game.disp_botl = true; /* disp.botl = TRUE */
+}
+
+// C ref: do_wear.c Ring_on()
+export async function Ring_on(obj) {
+    const u = game.u;
+    let oldprop = uprop(objects[obj.otyp].oc_oprop).extrinsic;
+    let observable;
+
     /* make sure ring isn't wielded; can't use remove_worn_item()
        here because it has already been set worn in a ring slot */
     if (obj === game.uwep)
@@ -1012,6 +1043,11 @@ export function Ring_on(obj) {
         setuswapwep(null);
     else if (obj === game.uquiver)
         setuqwep(null);
+
+    /* only mask out W_RING when we don't have both
+       left and right rings of the same type */
+    if ((oldprop & W_RING) !== W_RING)
+        oldprop &= ~W_RING;
 
     switch (obj.otyp) {
     case O.RIN_TELEPORTATION:
@@ -1034,8 +1070,68 @@ export function Ring_on(obj) {
     case O.MEAT_RING:
         /* wearing a meat ring does not affect vegan conduct */
         break;
-    default:
-        throw new Error('Ring_on(): this ring\'s effect is not ported yet');
+    case O.RIN_STEALTH:
+        await toggle_stealth(obj, oldprop, true);
+        break;
+    case O.RIN_WARNING:
+        see_monsters();
+        break;
+    case O.RIN_SEE_INVISIBLE:
+        /* can now see invisible monsters */
+        set_mimic_blocking_rg(); /* do special mimic handling */
+        see_monsters();
+
+        if (Invis_rg() && !oldprop && !HSee_invisible_rg() && !Blind()) {
+            newsym(u.ux, u.uy);
+            await pline("Suddenly you are transparent, but there!");
+            learnring(obj, true);
+        }
+        break;
+    case O.RIN_INVISIBILITY:
+        if (!oldprop && !HInvis_rg() && !BInvis_rg() && !Blind()) {
+            learnring(obj, true);
+            newsym(u.ux, u.uy);
+            await self_invis_message_rg();
+        }
+        break;
+    case O.RIN_LEVITATION:
+        if (!oldprop && !HLevitation_rg()
+            && !((BLevitation_rg() || 0) & FROMOUTSIDE_BO)) {
+            await float_up_dw();
+            learnring(obj, true);
+            if (Levitation())
+                await spoteffects_bo(false); /* for sinks */
+        } else {
+            float_vs_flight(); /* maybe toggle (BFlying & I_SPECIAL) */
+        }
+        break;
+    case O.RIN_GAIN_STRENGTH:
+        adjust_attrib(obj, A_STR_RG, obj.spe);
+        break;
+    case O.RIN_GAIN_CONSTITUTION:
+        adjust_attrib(obj, A_CON_RG, obj.spe);
+        break;
+    case O.RIN_ADORNMENT:
+        adjust_attrib(obj, A_CHA, obj.spe);
+        break;
+    case O.RIN_INCREASE_ACCURACY: /* KMH */
+        u.uhitinc += obj.spe;
+        break;
+    case O.RIN_INCREASE_DAMAGE:
+        u.udaminc += obj.spe;
+        break;
+    case O.RIN_PROTECTION_FROM_SHAPE_CHAN:
+        await rescham();
+        break;
+    case O.RIN_PROTECTION:
+        /* usually learn enchantment and discover type;
+           won't happen if ring is unseen or if it's +0
+           and the type hasn't been discovered yet */
+        observable = (obj.spe !== 0);
+        learnring(obj, observable);
+        if (obj.spe)
+            find_ac(); /* updates botl */
+        break;
     }
 }
 
@@ -1077,6 +1173,48 @@ async function Ring_off_or_gone(obj, gone) {
         await toggle_stealth(obj, ((st ? st.extrinsic : 0) & ~mask), false);
         break;
     }
+    case O.RIN_WARNING:
+        see_monsters();
+        break;
+    case O.RIN_SEE_INVISIBLE:
+        /* Make invisible monsters go away */
+        if (!See_invisible_rg()) {
+            set_mimic_blocking_rg(); /* do special mimic handling */
+            see_monsters();
+        }
+
+        if (Invisible() && !Blind()) {
+            newsym(g.u.ux, g.u.uy);
+            await pline("Suddenly you cannot see yourself.");
+            learnring(obj, true);
+        }
+        break;
+    case O.RIN_INVISIBILITY:
+        if (!Invis_rg() && !BInvis_rg() && !Blind()) {
+            newsym(g.u.ux, g.u.uy);
+            await Your(`body seems to unfade${
+                See_invisible_rg() ? " completely" : ".."}.`);
+            learnring(obj, true);
+        }
+        break;
+    case O.RIN_LEVITATION:
+        if (!((BLevitation_rg() || 0) & FROMOUTSIDE_BO)) {
+            /* (void) */ await float_down_bo(0, 0);
+            if (!Levitation())
+                learnring(obj, true);
+        } else {
+            float_vs_flight(); /* maybe toggle (BFlying & I_SPECIAL) */
+        }
+        break;
+    case O.RIN_GAIN_STRENGTH:
+        adjust_attrib(obj, A_STR_RG, -obj.spe);
+        break;
+    case O.RIN_GAIN_CONSTITUTION:
+        adjust_attrib(obj, A_CON_RG, -obj.spe);
+        break;
+    case O.RIN_ADORNMENT:
+        adjust_attrib(obj, A_CHA, -obj.spe);
+        break;
     case O.RIN_INCREASE_ACCURACY: /* KMH */
         g.u.uhitinc -= obj.spe;
         break;
@@ -1092,9 +1230,34 @@ async function Ring_off_or_gone(obj, gone) {
             find_ac(); /* updates botl */
         break;
     }
-    default:
-        throw new Error('Ring_off_or_gone(): this ring\'s effect is not ported yet');
+    case O.RIN_PROTECTION_FROM_SHAPE_CHAN:
+        /* if you're no longer protected, let the chameleons change
+           shape again; however, might still be protected if wearing
+           2nd ring of this type (or via #wizintrinsic) */
+        if (!Protection_from_shape_changers_rg())
+            restartcham();
+        break;
     }
+}
+
+// C ref: do_wear.c wielding_corpse()
+/* check for wielding cockatrice corpse after taking off gloves or yellow
+   dragon scales/mail or having temporary stoning resistance time out */
+export function wielding_corpse(obj,       /* uwep, potentially a wielded cockatrice corpse */
+                                how,       /* gloves or dragon armor or Null (resist timeout) */
+                                voluntary) /* True: taking protective armor off on purpose */
+{
+    const g = game;
+
+    if (!obj || obj.otyp !== O.CORPSE || g.uarmg)
+        return;
+    /* note: can't dual-wield with non-weapons/weapon-tools so u.twoweap
+       will always be false if uswapwep happens to be a corpse */
+    if (obj !== g.uwep && (obj !== g.uswapwep || !g.u.twoweap))
+        return;
+
+    if (touch_petrifies(mons[obj.corpsenm]) && !Stone_resistance())
+        throw new Error('wielding_corpse(): petrification (instapetrify()) not ported yet');
 }
 
 // C ref: do_wear.c Ring_off()
@@ -1117,9 +1280,9 @@ export async function set_wear(obj) { /* if Null, do all worn items; otherwise j
     if (!obj ? !!g.ublindf : (obj === g.ublindf))
         await Blindf_on(g.ublindf);
     if (!obj ? !!g.uright : (obj === g.uright))
-        Ring_on(g.uright);
+        await Ring_on(g.uright);
     if (!obj ? !!g.uleft : (obj === g.uleft))
-        Ring_on(g.uleft);
+        await Ring_on(g.uleft);
     if (!obj ? !!g.uamul : (obj === g.uamul))
         await Amulet_on(g.uamul);
 
@@ -1519,7 +1682,7 @@ async function accessory_or_armor_on(obj) {
         if (ring) {
             /* Ring_on() expects ring to already be worn as uleft or uright */
             setworn(obj, mask);
-            Ring_on(obj);
+            await Ring_on(obj);
             /* is_worn(): 'obj' will always be worn here except when putting
                on a ring of levitation while at a sink location */
             if (obj.owornmask & (W_ARMOR | W_ACCESSORY | W_SADDLE | W_WEAPONS))
@@ -1713,8 +1876,10 @@ export async function Helmet_off() {
 export async function Gloves_off() {
     const g = game;
     const tk = takeoff_ctx();
+    const gloves = g.uarmg; /* needed after uarmg has been set to Null */
     const oldprop =
         uprop(objects[g.uarmg.otyp].oc_oprop).extrinsic & ~W_ARMG; /* WORN_GLOVES */
+    const on_purpose = !g.context.mon_moving && !g.uarmg.in_use;
     tk.mask &= ~W_ARMG;
 
     switch (g.uarmg.otyp) {
@@ -1748,9 +1913,12 @@ export async function Gloves_off() {
         make_glib(0); /* for update_inventory() */
 
     /* prevent wielding cockatrice when not wearing gloves */
-    if ((g.uwep && g.uwep.otyp === O.CORPSE)
-        || (g.u.twoweap && g.uswapwep && g.uswapwep.otyp === O.CORPSE))
-        throw new Error('Gloves_off(): wielding_corpse() not ported yet');
+    if (g.uwep && g.uwep.otyp === O.CORPSE)
+        wielding_corpse(g.uwep, gloves, on_purpose);
+    /* KMH -- ...or your secondary weapon when you're wielding it
+       [This case can't actually happen; see C] */
+    if (g.u.twoweap && g.uswapwep && g.uswapwep.otyp === O.CORPSE)
+        wielding_corpse(g.uswapwep, gloves, on_purpose);
 
     /* condtests[bl_bareh].enabled: the bareh status condition isn't
        ported (off by default) */
@@ -1862,7 +2030,6 @@ async function dragon_armor_handling(otmp,   /* armor being put on or taken off 
                                      puton,  /* True: on, False: off */
                                      on_purpose) { /* voluntary removal; not applicable for putting on */
     const g = game;
-    void on_purpose;
     if (!otmp)
         return;
 
@@ -1932,9 +2099,8 @@ async function dragon_armor_handling(otmp,   /* armor being put on or taken off 
 
             /* prevent wielding cockatrice after losing stoning resistance
                when not wearing gloves; the uswapwep case is always a no-op */
-            if (!g.uarmg && ((g.uwep && g.uwep.otyp === O.CORPSE)
-                             || (g.uswapwep && g.uswapwep.otyp === O.CORPSE)))
-                throw new Error('dragon_armor_handling(): wielding_corpse() not ported yet');
+            wielding_corpse(g.uwep, otmp, on_purpose);
+            wielding_corpse(g.uswapwep, otmp, on_purpose);
         }
         break;
     case O.WHITE_DRAGON_SCALES:

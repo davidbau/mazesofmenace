@@ -5688,6 +5688,22 @@ function _buffered_capture_cell(loc, x, y) {
     return loc[_CAPTURE_CELL_CACHE] = { ch, color, dec, attr,
         unexplored: loc.disp_cls === GLYPHCLS_UNEXPLORED ? {} : null };
 }
+/* C end.c:1128 really_done() reached inside goto_level's delay_flushing window
+ * (do.c:1720-1841; done() never returns, so it never closes): every flush the
+ * disclosure makes is a no-op (display.c:2225-2226), and the terminal changes
+ * only where C writes to it directly -- docorner's row_refresh prints gbuf
+ * (display.c:2172-2185) and a full-screen window's docrt() cls()es it
+ * (wintty.c:971-979, display.c:1748).  Hold the terminal as last painted in
+ * _PHYS_BLANK, which both of those already maintain while _physBlankToDocrt
+ * is set (a cls() under drag_down sets it first, ball.c:1004). */
+export function delay_flushing_hold_terminal() {
+    if (!game?._delayFlushing || game._physBlankToDocrt) return;
+    const cells = _capture_painted_cells();
+    _PHYS_BLANK.cells.clear();
+    for (const [k, c] of cells) _PHYS_BLANK.cells.set(k, c);
+    game._physBlankToDocrt = true;
+    game._levelgenPaintFreeze = null;
+}
 /* The terminal's frozen paint while goto_level's mklev()/losedogs span holds
  * the old flush (see _levelgen_paint_frame); null when no freeze is active. */
 export function levelgen_frozen_cell(x, y) {
@@ -11077,7 +11093,13 @@ export function _pline_flush_frame_record(off, msg) {
          * monpolycontrol prompt during the first mklev) no bot() has run, so
          * the physical status rows are still blank when more() blocks. */
         statusBlankAfterDocrt: g._statusBlankAfterDocrt === true
-            || (!g._lastPaintedBotl && !g.u?.ux),
+            || (!g._lastPaintedBotl && !g.u?.ux)
+            /* drag_down's cls() (ball.c:1004) under goto_level's delay_flushing
+             * (do.c:1720): this flush painted no status, so a page the NEXT
+             * pline raises still shows the blank rows, even when done()'s
+             * direct bot() (end.c:1045-1046) has repainted them by the time
+             * this port drains that page. */
+            || (!!g._status_blanked && !!g._delayFlushing),
         botl: _botl,
         statusSeq: g._statusPaintSeq | 0,
         runFlush: g._runFlushSeq | 0,

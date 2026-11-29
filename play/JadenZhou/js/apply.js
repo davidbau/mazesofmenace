@@ -147,12 +147,12 @@ import { zappable as zappable_bw, release_hold as release_hold_bw,
          zapsetup as zapsetup_bw, zapwrapup as zapwrapup_bw, bhitm as bhitm_bw,
          bhitpile as bhitpile_bw, bhito as bhito_bw } from './zap.js';
 import { explode as explode_bw } from './explode.js';
-import { makemon as makemon_bw } from './makemon.js';
+import { makemon as makemon_bw, makemon_flush_msg } from './makemon.js';
 import { bot as bot_bw } from './display.js';
 import { pay_for_damage as pay_for_damage_bw } from './shk.js';
 import { litroom as litroom_bw } from './read.js';
 import { M_AP_TYPE as M_AP_TYPE_AP, M_AP_OBJECT as M_AP_OBJECT_AP,
-         M_AP_MONSTER as M_AP_MONSTER_AP,
+         M_AP_MONSTER as M_AP_MONSTER_AP, M_AP_NOTHING as M_AP_NOTHING_AP,
          M_AP_FURNITURE as M_AP_FURNITURE_AP } from './const.js';
 import { simple_typename } from './objnam.js';
 import { pmname as pmname_ap, Mgender as Mgender_ap } from './do_name.js';
@@ -314,6 +314,20 @@ import { Yobjnam2 } from './objnam.js';
 import { y_monnam } from './do_name.js';
 import { change_luck } from './attrib.js';
 import { mintrap, Trap_Killed_Mon } from './trap.js';
+import { MON_WEP } from './worn.js';
+import { cxname } from './objnam.js';
+import { bimanual } from './objects.js';
+import { mwelded, possibly_unwield, setmnotwielded } from './weapon.js';
+import { place_object } from './mkobj.js';
+import { stackobj } from './invent.js';
+import { obj_no_longer_held } from './do.js';
+import { stumble_onto_mimic, force_attack } from './uhitm.js';
+import { wakeup } from './mon.js';
+import { Amonnam } from './do_name.js';
+import { instapetrify } from './trap.js';
+import { touch_petrifies, poly_when_stoned } from './mondata.js';
+import { polymon } from './polyself.js';
+import { Stone_resistance, Protection_from_shape_changers } from './youprop.js';
 import { is_flyer, is_floater } from './mondata.js';
 import { Flying, Wwalking } from './youprop.js';
 import { is_pool } from './makemon.js';
@@ -1113,7 +1127,13 @@ async function do_break_wand(obj) {
             continue;
         } else if (obj.otyp === O.WAN_CREATE_MONSTER) {
             /* u.ux,u.uy creates it near you--x,y might create it in rock */
-            makemon_bw(null, u.ux, u.uy, NO_MM_FLAGS_BW);
+            game.makemon_want_msg = true; /* see makemon()'s Norep() comment */
+            try {
+                makemon_bw(null, u.ux, u.uy, NO_MM_FLAGS_BW);
+            } finally {
+                game.makemon_want_msg = false;
+            }
+            await makemon_flush_msg();
             continue;
         } else if (x !== u.ux || y !== u.uy) {
             /*
@@ -1405,7 +1425,8 @@ export async function doapply() {
         res = await use_container(obj, true, false);
         break;
     case O.BAG_OF_TRICKS:
-        throw new Error('doapply(): bagotricks() not ported yet');
+        await bagotricks(obj, false, null);
+        break;
     case O.CAN_OF_GREASE:
         throw new Error('doapply(): use_grease() not ported yet');
     case O.LOCK_PICK:
@@ -2927,7 +2948,119 @@ export async function use_whip(obj) {
         throw new Error('use_whip(): whipping out of a pit not ported yet');
     } else if (mtmp) {
         /* whipattack: */
-        throw new Error('use_whip(): whipping a monster not ported yet');
+        otmp = null; /* if monster is unseen, can't attempt to disarm it */
+        if (!canspotmon(mtmp)) {
+            let spotitnow;
+
+            mtmp.mundetected = 0; /* bring non-mimic hider out of hiding */
+            /* check visibility again after mundetected=0 in case being
+               brought out of hiding has exposed it (might not if hero is
+               blind or formerly hidden monster is also invisible) */
+            spotitnow = canspotmon(mtmp);
+            if (spotitnow
+                || !glyph_is_invisible_ls(g.level.at(rx, ry).remembered_glyph)) {
+                await pline(`${!spotitnow ? "A monster" : Amonnam(mtmp)} is there that you ${
+                    !Blind() ? "couldn't see" : "hadn't noticed"}.`);
+                if (!spotitnow)
+                    map_invisible(rx, ry);
+                else
+                    newsym(rx, ry);
+            }
+        } else {
+            /* monster is known so if it is wielding something, try to
+               disarm it rather than make a direct attack */
+            otmp = MON_WEP(mtmp);
+        }
+
+        if (otmp) {
+            let onambuf;
+            let mon_hand;
+            let gotit = !!(proficient && (!Fumbling || !rn2(10)));
+
+            onambuf = cxname(otmp);
+            if (gotit) {
+                mon_hand = mbodypart_cam(mtmp, HAND);
+                if (bimanual(otmp))
+                    mon_hand = makeplural_ap(mon_hand);
+            } else
+                mon_hand = null; /* lint suppression */
+
+            await You(`wrap your bullwhip around ${yname_lp(otmp)}.`);
+            if (gotit && mwelded(otmp)) {
+                await pline(`${(otmp.quan === 1) ? "It is" : "They are"} welded to ${
+                    mhis(mtmp)} ${mon_hand}${!otmp.bknown ? '!' : '.'}`);
+                otmp.bknown = 1; /* set_bknown(otmp, 1): not in invent */
+                gotit = false; /* can't pull it free */
+            }
+            if (gotit) {
+                obj_extract_self(otmp);
+                await possibly_unwield(mtmp, false);
+                setmnotwielded(mtmp, otmp);
+
+                switch (rn2(proficient + 1)) {
+                case 2:
+                    /* to floor near you */
+                    await You(`yank ${yname_lp(otmp)} to the ${
+                        surface(u.ux, u.uy)}!`);
+                    place_object(otmp, u.ux, u.uy);
+                    stackobj(otmp);
+                    break;
+                case 3:
+                    /* [#if 0 "right to you" thitu() variant omitted, as in C] */
+                    /* right into your inventory */
+                    await You(`snatch ${yname_lp(otmp)}!`);
+                    if (otmp.otyp === O.CORPSE
+                        && touch_petrifies(mons[otmp.corpsenm]) && !g.uarmg
+                        && !Stone_resistance()
+                        && !(poly_when_stoned(g.youmonst.data)
+                             && (await polymon(MM_bl.PM_STONE_GOLEM)))) {
+                        let kbuf;
+
+                        kbuf = (otmp.quan === 1) ? an(onambuf) : onambuf;
+                        await pline(`Snatching ${kbuf} is a fatal mistake.`);
+                        /* corpse probably has a rot timer but is now
+                           OBJ_FREE; end of game cleanup will panic if
+                           it isn't part of current level; plus it would
+                           be missing from bones, so put it on the floor */
+                        place_object(otmp, u.ux, u.uy); /* but don't stack */
+
+                        await instapetrify(kbuf);
+                        /* life-saved; free the corpse again */
+                        obj_extract_self(otmp);
+                    }
+                    await hold_another_object(otmp, "You drop %s!",
+                                              doname(otmp), null);
+                    break;
+                default:
+                    /* to floor beneath mon */
+                    await You(`yank ${the_ap(onambuf)} from ${
+                        s_suffix(mon_nam_cam(mtmp))} ${mon_hand}!`);
+                    obj_no_longer_held(otmp);
+                    place_object(otmp, mtmp.mx, mtmp.my);
+                    stackobj(otmp);
+                    break;
+                }
+            } else {
+                await pline(msg_slipsfree);
+            }
+        } else { /* mtmp isn't wielding a weapon; attack it */
+            let do_snap = true;
+
+            if (M_AP_TYPE_AP(mtmp) && !Protection_from_shape_changers()
+                && !sensemon(mtmp)) {
+                await stumble_onto_mimic(mtmp);
+                do_snap = false;
+            } else {
+                await You(`flick your bullwhip towards ${mon_nam_cam(mtmp)}.`);
+            }
+            if (proficient && (await force_attack(mtmp, false)))
+                return ECMD_TIME;
+            if (do_snap)
+                await pline(msg_snap);
+        }
+        /* regardless of mtmp's weapon or hero's proficiency */
+        await wakeup(mtmp, true);
+
     } else if (Is_airlevel(u.uz) || Is_waterlevel(u.uz)) {
         /* it must be air -- water checked above */
         await You("snap your whip through thin air.");
@@ -2935,8 +3068,6 @@ export async function use_whip(obj) {
     } else {
         await pline(msg_snap);
     }
-    void msg_slipsfree;
-    void otmp;
     return ECMD_TIME;
 }
 
@@ -3604,6 +3735,65 @@ async function flip_coin(obj) {
         await pline(`It comes up ${rn2(2) ? "heads" : "tails"}.`);
     }
     return ECMD_TIME;
+}
+
+// C ref: makemon.c bagotricks()
+/* release monster from bag of tricks; return number of monsters created */
+export async function bagotricks(
+    bag,
+    tipping,   /* caller emptying entirely; affects shop handling */
+    seencount) /* secondary output ({ n }) */
+{
+    const u = game.u;
+    let moncount = 0;
+
+    if (!bag || bag.otyp !== O.BAG_OF_TRICKS) {
+        /* impossible("bad bag o' tricks") */
+        throw new Error('bagotricks(): impossible() bad bag not ported yet');
+    } else if (bag.spe < 1) {
+        /* if tipping known empty bag, give normal empty container message */
+        await pline((tipping && bag.cknown) ? "It's empty." : nothing_happens_ap); /* pline1 */
+        /* now known to be empty if sufficiently discovered */
+        if (bag.dknown && O.objects[bag.otyp].oc_name_known) {
+            bag.cknown = 1;
+            /* update_inventory(): no perm_invent */
+        }
+    } else {
+        let mtmp;
+        let creatcnt = 1, seecount = 0;
+
+        consume_obj_charge(bag, !tipping);
+
+        if (!rn2(23))
+            creatcnt += rnd(7);
+        do {
+            game.makemon_want_msg = true; /* see makemon()'s Norep() comment */
+            try {
+                mtmp = makemon_bw(null, u.ux, u.uy, NO_MM_FLAGS_BW);
+            } finally {
+                game.makemon_want_msg = false;
+            }
+            await makemon_flush_msg();
+            if (mtmp) {
+                ++moncount;
+                if ((canseemon(mtmp) && (M_AP_TYPE_AP(mtmp) === M_AP_NOTHING_AP
+                                         || M_AP_TYPE_AP(mtmp) === M_AP_MONSTER_AP))
+                    || sensemon(mtmp))
+                    ++seecount;
+            }
+        } while (--creatcnt > 0);
+        if (seecount) {
+            if (seencount)
+                seencount.n += seecount;
+            if (bag.dknown) {
+                makeknown(O.BAG_OF_TRICKS);
+                /* update_inventory(): no perm_invent */
+            }
+        } else if (!tipping) {
+            await pline(!moncount ? nothing_happens_ap : nothing_seems_to_happen_lp); /* pline1 */
+        }
+    }
+    return moncount;
 }
 
 // C ref: mkobj.c hornoplenty()
