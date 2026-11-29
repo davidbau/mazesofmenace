@@ -2719,7 +2719,7 @@ export async function setmangry(mtmp, via_attack) {
 // photographs. Tourists receive ordinary monster experience for a first
 // photograph, except for their unchanged starting pet.
 export async function see_monster_closeup(mtmp, photo) {
-    if (Hallucination() || (Blind() && !sensemon(mtmp)))
+    if (Hallucination() || (Blind() && !Blind_telepat()))
         return;
 
     let mndx = mtmp.mnum;
@@ -2758,6 +2758,35 @@ export async function see_monster_closeup(mtmp, photo) {
         more_experienced(experience(mtmp, 0), 0);
         await newexplevel();
     }
+}
+
+
+// src/mon.c:6025 see_nearby_monsters(), record adjacent close sightings.
+export async function see_nearby_monsters() {
+    if (Hallucination() || (Blind() && !Blind_telepat()))
+        return;
+
+    for (let x = game.u.ux - 1; x <= game.u.ux + 1; x++)
+        for (let y = game.u.uy - 1; y <= game.u.uy + 1; y++) {
+            if (!isok(x, y))
+                continue;
+            const mtmp = m_at(x, y);
+            if (!mtmp)
+                continue;
+            let mndx = mtmp.mnum;
+            if (M_AP_TYPE(mtmp) === M_AP_MONSTER)
+                mndx = mtmp.mappearance;
+            // C prechecks the head/appearance species before closeup handling.
+            if (game.mvitals?.[mndx]?.seen_close)
+                continue;
+            if (canseemon(mtmp) || (mtmp.mundetected && sensemon(mtmp))) {
+                game.bhitpos ||= {};
+                game.bhitpos.x = x;
+                game.bhitpos.y = y;
+                game.notonhead = (x !== mtmp.mx || y !== mtmp.my);
+                await see_monster_closeup(mtmp, false);
+            }
+        }
 }
 
 

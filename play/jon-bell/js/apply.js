@@ -3268,6 +3268,13 @@ export async function doapply() {
                 under_ground(0);
             const _cannedSurvived = !!cmdq_peek(CQ_CANNED);
             cmdq_clear(CQ_CANNED);
+            /* C allmain.c:515-531: when a counted apply (`2a`) wields the tool on
+             * pass 1 (dig.c:1102-1106 queues CQ_CANNED doapply and returns
+             * ECMD_TIME), the next moveloop_core iteration takes `if (gm.multi > 0)`
+             * -> `--gm.multi; rhack(gc.cmd_key)`, which pops the canned doapply
+             * (cmd.c:3642).  So the folded second pass consumes one count. */
+            if (_cannedSurvived && (g.multi | 0) > 0)
+                g.multi = (g.multi | 0) - 1;
             if (!_cannedSurvived) {
                 /* the interrupted wield turn: no second pass, no getdir prompt */
                 /* C allmain.c:453-471: the folded world turn still reaches

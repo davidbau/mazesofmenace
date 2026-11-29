@@ -382,7 +382,10 @@ export async function ohitmon(mtmp, otmp, range, verbose) {
         /* blinding venom and cream pie do 0 damage, but verify
            that the target is still alive anyway */
         if (!DEADMONSTER(mtmp)
-            && can_blnd_mt(otmp)) {
+            && can_blnd(null, mtmp,
+                        otmp.otyp === ONAMES.BLINDING_VENOM
+                            ? ATTKS.AT_SPIT : ATTKS.AT_WEAP,
+                        otmp)) {
             if (vis && mtmp.mcansee)
                 await pline(`${Monnam(mtmp)} is blinded by `
                     + `${the((otmp.oclass === OCLASSES.VENOM_CLASS)
@@ -408,14 +411,6 @@ export async function ohitmon(mtmp, otmp, range, verbose) {
         return 1;
     }
     return 0;
-}
-
-/* src/uhitm.c can_blnd() reduced to the arms ohitmon can reach: blinding
-   venom (AT_SPIT) and cream pie always can, anything else cannot blind
-   through a thrown hit. The full can_blnd matrix arrives with mhitu. */
-function can_blnd_mt(otmp) {
-    return otmp.otyp === ONAMES.BLINDING_VENOM
-           || otmp.otyp === ONAMES.CREAM_PIE;
 }
 
 /* src/mthrowu.c:552 MT_FLIGHTCHECK — can the missile enter the next square?

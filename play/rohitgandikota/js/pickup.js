@@ -6,6 +6,7 @@
 // explicit recorded gaps.
 
 import { self_lookat } from './pager.js';
+import { tiphat } from './sounds.js';
 import { digests } from './mondata.js';
 import { engulfing_u } from './const.js';
 import { PICK_ANY } from './const.js';
@@ -1625,6 +1626,8 @@ export async function dotip() {
 
     if (cobj.oclass === OCLASSES.POTION_CLASS) {
         await pline(`${The(xname(cobj))} ${otense(cobj, 'are')} securely sealed.`);
+    } else if (game.u.uarmh && cobj === game.u.uarmh) {
+        return await tiphat() ? ECMD_TIME : ECMD_OK;
     } else if (cobj.otyp === ONAMES.STATUE) {
         await pline('Nothing interesting happens.');
     } else {

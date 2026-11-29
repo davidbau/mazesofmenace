@@ -1,13 +1,9 @@
 // wizard.js — Wizard of Yendor strategy and the nasty-summons table.
 // C ref: src/wizard.c
-//
-// Only pick_nasty() is live so far: select_newcham_form() uses it for
-// sandestin and doppelganger shapes. The Wizard's own strategy engine
-// (tactics, intervene, resurrection) is not ported.
-
+import { def_monsyms } from './drawing_data.js';
 import { newsym } from './display.js';
-import { M_AP_MONSTER, MM_NOWAIT } from './const.js';
-import { Protection_from_shape_changers } from './youprop.js';
+import { M_AP_MONSTER, MM_NOWAIT, Is_astralevel, NH_BLACK } from './const.js';
+import { Protection_from_shape_changers, Blind } from './youprop.js';
 import { mksobj, add_to_minv } from './mkobj.js';
 import { makemon } from './makemon.js';
 import { game } from './gstate.js';
@@ -24,7 +20,7 @@ import { ONAMES } from './objects_data.js';
 import { any_quest_artifact } from './questpgr.js';
 import { attacktype, is_covetous } from './mondata.js';
 import { inhishop, inhistemple } from './monmove.js';
-import { builds_up } from './dungeon.js';
+import { builds_up, In_W_tower } from './dungeon.js';
 import { DEADMONSTER, helpless } from './monst.js';
 import { rn1 } from './rng.js';
 import { mon_aligntyp } from './priest.js';
@@ -342,7 +338,7 @@ export async function tactics(mtmp) {
         choose_stairs(sxy, ((mtmp.m_id | 0) % 2) !== 0);
         sx = sxy.sx; sy = sxy.sy;
         mtmp.mavenge = 1; /* covetous monsters attack while fleeing */
-        if (In_W_tower_w(mx, my)
+        if (In_W_tower(mx, my, game.u.uz)
             || (mtmp.iswiz && !sx && !mon_has_amulet(mtmp))) {
             if (!noteleport_level(mtmp) && !rn2(3 + Math.trunc(mtmp.mhp / 10)))
                 await rloc(mtmp, RLOC_MSG);
@@ -432,20 +428,13 @@ export async function tactics(mtmp) {
     } /* switch */
 }
 
-/* include/dungeon.h In_W_tower() — the Wizard's tower footprint; absent
-   until dungeon.js publishes the tower region, and no covetous monster on
-   the planes is inside it. */
-function In_W_tower_w(/* x, y */) {
-    return false;
-}
-
 // src/wizard.c:494 aggravate()
 export function aggravate() {
-    const hero_in_tower = In_W_tower_w(game.u.ux, game.u.uy);
+    const hero_in_tower = In_W_tower(game.u.ux, game.u.uy, game.u.uz);
 
     for (const mtmp of game.level?.monsters || []) {
         if (DEADMONSTER(mtmp)
-            || hero_in_tower !== In_W_tower_w(mtmp.mx, mtmp.my))
+            || hero_in_tower !== In_W_tower(mtmp.mx, mtmp.my, game.u.uz))
             continue;
         mtmp.mstrategy = (mtmp.mstrategy | 0)
             & ~(STRAT_WAITFORU | STRAT_APPEARMSG);
@@ -545,6 +534,36 @@ const random_malediction = [
     'Thy fate is sealed,',
     'Verily, thou shalt be one dead',
 ];
+
+// src/wizard.c:785 intervene()
+export async function intervene() {
+    const { You, You_feel } = await import('./pline.js');
+    const { hcolor } = await import('./do_name.js');
+    const { rndcurse } = await import('./sit.js');
+    const which = Is_astralevel(game.u.uz) ? rnd(4) : rn2(6);
+
+    /* Cases 0 and 5 do not apply on the Astral level. */
+    switch (which) {
+    case 0:
+    case 1:
+        await You_feel('vaguely nervous.');
+        break;
+    case 2:
+        if (!Blind())
+            await You(`notice a ${hcolor(NH_BLACK)} glow surrounding you.`);
+        await rndcurse();
+        break;
+    case 3:
+        aggravate();
+        break;
+    case 4:
+        await nasty(null);
+        break;
+    case 5:
+        await resurrect();
+        break;
+    }
+}
 
 // src/wizard.c:815 wizdeadorgone() — the Wizard of Yendor died or left:
 // one fewer Wizard about, and the demigod harassment clock starts.
@@ -654,11 +673,11 @@ export function pick_nasty(difcap) {
 
     /* prefer uppercase on the rogue level, one retry only */
     if (Is_rogue_level(game.u?.uz)) {
-        const sym = game.mons[res]?.mlet;
-        /* monsym A-Z test approximated by def_monsyms — the rogue level
-           is unreachable in any recorded session; the retry still rolls */
-        void sym;
-        res = nasties[rn2(nasties.length)];
+        const sym = def_monsyms[game.mons[res].mlet];
+        /* C checks the initial selection's default symbol before
+           the difficulty, genocide, and Gehennom substitutions. */
+        if (!('A' <= sym && sym <= 'Z'))
+            res = nasties[rn2(nasties.length)];
     }
 
     let alt = res;

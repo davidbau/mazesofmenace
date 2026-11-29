@@ -6014,13 +6014,15 @@ export async function bhit(ddx, ddy, range,  /* direction and range */
             }
             /* tmp_at(x, y); nh_delay_output(); */
             if (weapon === FLASHED_LIGHT) {
-                display_cmap_at(cmap_names.S_flashbeam, x, y, CLR_WHITE,
-                                'camera-flash');
-                flashCells.push([x, y]);
-                if (game.animationFrame) {
+                /* src/display.c:1256 tmp_at(DISP_BEAM) respects vision. */
+                if (cansee(x, y)) {
+                    display_cmap_at(cmap_names.S_flashbeam, x, y, CLR_WHITE,
+                                    'camera-flash');
+                    flashCells.push([x, y]);
                     await flush_screen(0);
-                    await game.animationFrame();
                 }
+                if (game.animationFrame)
+                    await game.animationFrame();
             } else if (tethered_weapon) {
                 if (tetherCells.length) {
                     const prev = tetherCells[tetherCells.length - 1];

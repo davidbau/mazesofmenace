@@ -9,21 +9,24 @@
 
 import { game } from './gstate.js';
 import { MFLAGS, MONSYMS, PMNAMES } from './monst_data.js';
-import { canseemon, map_invisible, vobj_at } from './display.js';
+import { canseemon, map_invisible, vobj_at, glyph_at } from './display.js';
 import { helpless, DEADMONSTER } from './monst.js';
-import { rn2 } from './rng.js';
+import { rn2, rn1 } from './rng.js';
 import { ECMD_OK, ECMD_TIME, ECMD_CANCEL, IS_WALL, SDOOR, isok, M_AP_TYPE,
-         M_AP_FURNITURE, M_AP_OBJECT, STRAT_WAITMASK,
+         M_AP_FURNITURE, M_AP_OBJECT, STRAT_WAITMASK, BOLT_LIM, IRONBARS, nothing_happens,
          ANY_SHOP, ROOMOFFSET, VAULT, COURT, PLNMSG_GROWL,
          BEEHIVE, MORGUE, BARRACKS, ZOO, TEMPLE, W_ARMH, HAIR, NECK, HEAD,
          BLOOD, Upolyd, In_endgame, Is_astralevel, Is_sanctum,
          A_LAWFUL, MALE, FEMALE } from './const.js';
 import { is_animal, is_undead, is_flyer, is_elf, is_dwarf, is_gnome,
-         is_lord, is_prince, is_mplayer, mhis, carnivorous, herbivorous, is_silent } from './mondata.js';
+         is_lord, is_prince, is_mplayer, mhis, carnivorous, herbivorous, is_silent, haseyes, perceives } from './mondata.js';
 import { is_vampshifter } from './monst.js';
 import { get_iter_mons, m_at, t_at, wake_nearto } from './mon.js';
 import { body_part } from './polyself.js';
-import { worn } from './do_wear.js';
+import { worn, cursed, helm_simple_name } from './do_wear.js';
+import { which_armor } from './worn.js';
+import { accessible } from './monmove.js';
+import { next2u } from './hacklib.js';
 import { OCLASSES, ONAMES } from './objects_data.js';
 import { is_weptool } from './mkobj.js';
 import { search_special } from './mkroom.js';
@@ -31,7 +34,7 @@ import { tended_shop, noisy_shop } from './shk.js';
 import { MSOUND } from './monst_data.js';
 import { canspotmon } from './display.js';
 import { getdir } from './cmd.js';
-import { Deaf, Hallucination, Underwater } from './youprop.js';
+import { Deaf, Hallucination, Underwater, Invis, Conflict } from './youprop.js';
 import { pline_The, You, Your, You_cant, You_hear, verbalize } from './pline.js';
 import { pline } from './display.js';
 import { Monnam, noveltitle, pmname, mon_nam, rndmonnam } from './do_name.js';
@@ -39,7 +42,7 @@ import { an, vtense } from './objnam.js';
 import { nomul } from './hack.js';
 import { poly_gender } from './polyself.js';
 import { midnight, night } from './calendar.js';
-import { cansee } from './vision.js';
+import { cansee, couldsee } from './vision.js';
 import { Blind } from './youprop.js';
 import { shk_chat, shop_object, price_quote } from './shk.js';
 import { demon_talk } from './minion.js';
@@ -322,6 +325,111 @@ export async function dochat() {
     }
 
     return await domonnoise(mtmp);
+}
+
+// src/sounds.c:1413 responsive_mon_at()
+function responsive_mon_at(x, y) {
+    let mtmp = isok(x, y) ? m_at(x, y) : null;
+    if (mtmp && (helpless(mtmp)
+                 || !mtmp.mcansee || !haseyes(game.mons[mtmp.mnum])
+                 || (Invis() && !perceives(game.mons[mtmp.mnum]))
+                 || x !== mtmp.mx || y !== mtmp.my))
+        mtmp = null;
+    return mtmp;
+}
+
+// src/sounds.c:1428 tiphat()
+export async function tiphat() {
+    const u = game.u;
+    let mtmp, otmp;
+    if (!u.uarmh)
+        return 0;
+
+    let res = u.uarmh.bknown ? 0 : 1;
+    if (await cursed(u.uarmh))
+        return res;
+    if (!await getdir('At whom? (in what direction)'))
+        return res;
+    res = 1;
+    await You(`briefly doff your ${helm_simple_name(u.uarmh)}.`);
+
+    if (!u.dx && !u.dy) {
+        if (u.usteed && u.dz > 0) {
+            if (helpless(u.usteed))
+                await pline(`${Monnam(u.usteed)} doesn't notice.`);
+            else
+                await domonnoise(u.usteed);
+        } else if (u.dz) {
+            await pline(`There's no one ${u.dz < 0 ? 'up' : 'down'} there.`);
+        } else {
+            await pline_The("lout here doesn't acknowledge you...");
+        }
+        return res;
+    }
+
+    mtmp = null;
+    let vismon = false, unseen = false, statue = false, glyph;
+    let x = u.ux, y = u.uy;
+    for (let range = 1; range <= BOLT_LIM + 1; ++range) {
+        x += u.dx;
+        y += u.dy;
+        if (!isok(x, y) || (range > 1 && !couldsee(x, y))) {
+            x -= u.dx;
+            y -= u.dy;
+            break;
+        }
+        mtmp = m_at(x, y);
+        vismon = !!(mtmp && canseemon(mtmp));
+        glyph = glyph_at(x, y);
+        unseen = glyph.kind === 'invis';
+        statue = (glyph.kind === 'obj' && !!glyph.statue)
+            || (!vismon && !unseen && (otmp = vobj_at(x, y))
+                && otmp.otyp === ONAMES.STATUE);
+        if (vismon && (M_AP_TYPE(mtmp) === M_AP_FURNITURE
+                       || M_AP_TYPE(mtmp) === M_AP_OBJECT)) {
+            vismon = false;
+            mtmp = null;
+        }
+        if (vismon || unseen || (statue && Hallucination())
+            || (range === 1 && mtmp && responsive_mon_at(x, y)
+                && !is_silent(game.mons[mtmp.mnum]))
+            || !(accessible(x, y) || game.level.at(x, y).typ === IRONBARS))
+            break;
+    }
+
+    if (unseen || (statue && Hallucination())) {
+        await pline(`That ${unseen ? 'unseen ' : ''}creature is ignoring you!`);
+    } else if (!mtmp || !responsive_mon_at(x, y)) {
+        if (vismon)
+            await pline(`${Monnam(mtmp)} seems not to notice you.`);
+        else
+            await pline(nothing_happens);
+    } else {
+        mtmp.mstrategy &= ~STRAT_WAITMASK;
+        if (vismon && humanoid(game.mons[mtmp.mnum]) && mtmp.mpeaceful && !Conflict()) {
+            if (!(otmp = which_armor(mtmp, W_ARMH))) {
+                await pline(`${Monnam(mtmp)} waves.`);
+            } else if (otmp.cursed) {
+                await pline(`${Monnam(mtmp)} grasps ${mhis(mtmp)} ${helm_simple_name(otmp)} but can't remove it.`);
+                otmp.bknown = 1;
+            } else {
+                await pline(`${Monnam(mtmp)} tips ${mhis(mtmp)} ${helm_simple_name(otmp)} in response.`);
+            }
+        } else if (vismon && humanoid(game.mons[mtmp.mnum])) {
+            const reaction = ['curses', 'gestures rudely', 'gestures offensively'];
+            const which = !Deaf() ? rn2(3) : rn1(2, 1);
+            const twice = (Deaf() || which > 0 || rn2(3)) ? 0 : rn1(2, 1);
+            await pline(`${Monnam(mtmp)} ${reaction[which]}${twice ? ' and ' : ''}${twice ? reaction[twice] : ''} at you...`);
+        } else if (next2u(x, y) && !Deaf() && await domonnoise(mtmp)) {
+            if (!vismon)
+                map_invisible(x, y);
+        } else if (vismon) {
+            await pline(`${Monnam(mtmp)} doesn't respond.`);
+        } else {
+            await pline(nothing_happens);
+        }
+    }
+    return res;
 }
 
 // src/sounds.c:519 beg() — a hungry pet asks for food

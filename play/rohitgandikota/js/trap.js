@@ -2,14 +2,14 @@
 // C ref: src/trap.c
 
 import { Is_box, stone_missile } from './obj.js';
-import { Confusion, Stunned, Acid_resistance, Hate_silver } from './youprop.js';
+import { Confusion, Stunned, Acid_resistance, Hate_silver, Drain_resistance } from './youprop.js';
 import { has_magic_key, u_wield_art, attacks } from './artifact.js';
 import { ART_STING } from './artilist_data.js';
 import { test_move, bad_rock, check_capacity } from './hack.js';
 import { getdir } from './cmd.js';
 import { u_on_newpos, random_teleport_level, rloco } from './teleport.js';
 import { check_leash, consume_obj_charge, catch_lit } from './apply.js';
-import { inv_weight, weight_cap, calc_capacity, adjalign } from './attrib.js';
+import { inv_weight, weight_cap, calc_capacity, adjalign, minuhpmax } from './attrib.js';
 import { bigmonst, unique_corpstat } from './mondata.js';
 import { is_blade, killed } from './mon.js';
 import { P_SKILL } from './weapon.js';
@@ -60,7 +60,7 @@ import { bimanual } from './obj.js';
 import { can_reach_floor } from './pickup.js';
 import { tty_yn_function } from './tty/topl.js';
 import { Fumbling } from './youprop.js';
-import { more_experienced, newexplevel } from './exper.js';
+import { more_experienced, newexplevel, losexp, setuhpmax } from './exper.js';
 import { MAXULEV, HVY_ENCUMBER, HAND, FINGER, A_WIS } from './const.js';
 import { welded } from './wield.js';
 import { buried_ball, digging_context, clear_digging_context } from './dig.js';
@@ -436,16 +436,22 @@ async function dofiretrap(box) {
         }
         monstunseesu(M_SEEN_FIRE);
     } else {
+        const uhpmin = minuhpmax(1), olduhpmax = game.u.uhpmax;
+
         num = d(2, 4);
-        const minHp = Math.max(game.u.ulevel | 0, 1);
-        if (game.u.uhpmax > minHp) {
+        if (game.u.uhpmax > uhpmin) {
             game.u.uhpmax -= rn2(Math.min(game.u.uhpmax, num + 1));
             (game.disp ||= {}).botl = true;
         }
-        if (game.u.uhpmax < minHp)
-            game.u.uhpmax = minHp;
-        if (game.u.uhp > game.u.uhpmax)
+        if (game.u.uhpmax < uhpmin) {
+            setuhpmax(Math.min(olduhpmax, uhpmin), false);
+            if (!Drain_resistance())
+                await losexp(null);
+        }
+        if (game.u.uhp > game.u.uhpmax) {
             game.u.uhp = game.u.uhpmax;
+            (game.disp ||= {}).botl = true;
+        }
         monstunseesu(M_SEEN_FIRE);
     }
 

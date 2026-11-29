@@ -2487,7 +2487,7 @@ export async function check_capacity(str) {
 
 // src/hack.c:3040 overexert_hp() — HP loss or passing out from overexerting
 // yourself
-async function overexert_hp() {
+export async function overexert_hp() {
     const u = game.u;
     const hp = !Upolyd(u) ? 'uhp' : 'mh';
 
@@ -2496,7 +2496,7 @@ async function overexert_hp() {
         (game.disp ||= {}).botl = true;
     } else {
         await You('pass out from exertion!');
-        exercise(A_CON, false);
+        await exercise(A_CON, false);
         await fall_asleep(-10, false);
     }
 }

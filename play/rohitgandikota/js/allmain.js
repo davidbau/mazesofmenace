@@ -75,7 +75,7 @@ import { rhack, domove, enter_explore_mode, dolookaround, cmdq_clear } from './c
 import { clear_bypasses } from './worn.js';
 import { dobjsfree } from './mkobj.js';
 import { lookaround, end_running, unmul, nomul,
-         monster_nearby, in_rooms, runmode_delay_output, check_special_room } from './hack.js';
+         monster_nearby, in_rooms, runmode_delay_output, check_special_room, overexert_hp } from './hack.js';
 import { deferred_goto, hellish_smoke_mesg } from './do.js';
 import { You, livelog_printf } from './pline.js';
 import {
@@ -113,7 +113,8 @@ function init_sound_disp_gamewindows() {
 
 // include/you.h:441-442
 const RIGHT_HANDED = 0x00, LEFT_HANDED = 0x01;
-import { mcalcmove, mcalcdistress, movemon, NORMAL_SPEED, is_pool, m_at, mnexto } from './mon.js';
+import { mcalcmove, mcalcdistress, movemon, NORMAL_SPEED, is_pool, m_at, mnexto,
+         see_nearby_monsters } from './mon.js';
 import { MONSYMS } from './monst_data.js';
 import { m_everyturn_effect } from './monmove.js';
 import { u_wipe_engr } from './engrave.js';
@@ -866,17 +867,23 @@ async function moveloop_core_turn() {
                 /* src/allmain.c:287 — heal check. The guard matters for the
                    stream: a hero at full HP never reaches regen_hp(), so the
                    rn2(100) only starts once the hero has been hurt. */
-                if (!g.u.uinvulnerable
-                    && (!Upolyd(g.u) ? (g.u.uhp < g.u.uhpmax)
-                                     : (g.u.mh < g.u.mhmax
-                                        || g.youmonst.data.mlet === MONSYMS.S_EEL)))
-                    await regen_hp(near_capacity());
+                if (g.u.uinvulnerable) {
+                    g.mvl_wtcap = UNENCUMBERED;
+                } else if (!Upolyd(g.u) ? (g.u.uhp < g.u.uhpmax)
+                           : (g.u.mh < g.u.mhmax
+                              || g.youmonst.data.mlet === MONSYMS.S_EEL)) {
+                    await regen_hp(g.mvl_wtcap);
+                }
 
-                /* src/allmain.c:298 — overexert_hp when heavily encumbered
-                   and moving; no session gets that loaded yet */
+                /* src/allmain.c:298 moving around while encumbered is hard work */
+                if (g.mvl_wtcap > MOD_ENCUMBER && g.u.umoved) {
+                    if (!(g.mvl_wtcap < EXT_ENCUMBER ? g.moves % 30
+                          : g.moves % 10)) {
+                        await overexert_hp();
+                    }
+                }
 
-                /* src/allmain.c:305 — regen_pw runs unconditionally */
-                await regen_pw(near_capacity());
+                await regen_pw(g.mvl_wtcap);
 
                 /* src/allmain.c:307: innate or equipped teleportation can
                    fire once per turn.  Form-derived teleportation lives in
@@ -977,6 +984,17 @@ async function moveloop_core_turn() {
                 if (!rn2(40 + (ACURR(A_DEX) * 3)))
                     u_wipe_engr(rnd(3));
 
+                // src/allmain.c:362 demigod intervention countdown.
+                if (g.u.uevent?.udemigod && !g.u.uinvulnerable) {
+                    if (g.u.udg_cnt)
+                        g.u.udg_cnt--;
+                    if (!g.u.udg_cnt) {
+                        const { intervene } = await import('./wizard.js');
+                        await intervene();
+                        g.u.udg_cnt = rn1(200, 50);
+                    }
+                }
+
                 /* src/allmain.c:374 — vision will be updated as bubbles
                    move: the Planes of Water and Air redraw their bubbles
                    and clouds every turn, and a fumaroles level (Plane of
@@ -1036,6 +1054,9 @@ async function moveloop_core_turn() {
             const { under_water } = await import('./display.js');
             await under_water(0);
         }
+
+        // src/allmain.c:436, after post-move vision and before per-input work.
+        await see_nearby_monsters();
 
         /* the move flag is CONSUMED by the turn block above. C's blocking
            input reads a whole command before control returns here, so the

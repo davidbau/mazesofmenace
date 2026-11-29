@@ -1244,7 +1244,7 @@ async function mind_blast(mtmp) {
     }
 
     for (const mon of [...(game.level?.monsters || [])]) {
-        if (DEADMONSTER(mon) || mon.mpeaceful === mtmp.mpeaceful
+        if (DEADMONSTER(mon) || !!mon.mpeaceful === !!mtmp.mpeaceful
             || mindless(game.mons[mon.mnum]) || mon === mtmp)
             continue;
         const ptr = game.mons[mon.mnum];
