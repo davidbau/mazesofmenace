@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Phase One is complete. Phase Two asks the finalists to maintain their NetHack ports: absorb an updated NetHack, add undo and portable saves, and host the Land of Quendor, a tribute to Adventure and Zork.">
+<meta name="theme-color" content="#f3e9cf">
+<title>Phase Two: The Land of Quendor — Mazes of Menace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&display=swap" rel="stylesheet">
+<style>
+:root {
+    --parchment:        #f9f7f1;
+    --parchment-dark:   #f0ece3;
+    --parchment-edge:   #d0c8b8;
+    --ink:              #2b2114;
+    --ink-soft:         #555;
+    --ink-faint:        #888;
+    --accent:           #6b2c2c;
+    --accent-dark:      #4a2020;
+    --rule:             #d0c8b8;
+    --font-serif:       'EB Garamond', 'Adobe Garamond Pro', Garamond, Georgia, serif;
+    --font-mono:        'DejaVu Sans Mono', 'Consolas', monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { background: var(--parchment); }
+
+body {
+    color: var(--ink);
+    font-family: var(--font-serif);
+    font-size: 19px;
+    line-height: 1.62;
+    background: var(--parchment);
+    min-height: 100vh;
+    padding: 0;
+}
+
+main {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 4em 1.5em 6em;
+    position: relative;
+}
+
+/* Top nav */
+.topnav {
+    max-width: 42em;
+    margin: 0 auto;
+    padding: 1.4em 1.5em 0;
+    font-size: 0.92em;
+    color: var(--ink-faint);
+    font-style: italic;
+}
+.topnav a {
+    color: var(--accent);
+    text-decoration: none;
+}
+.topnav a:hover { text-decoration: underline; }
+
+/* Header */
+header.post-header {
+    text-align: center;
+    margin-bottom: 2.6em;
+    padding-bottom: 1.6em;
+    border-bottom: 1px solid var(--rule);
+    position: relative;
+}
+header.post-header::after {
+    content: "";
+    display: block;
+    width: 40px;
+    height: 18px;
+    margin: 0.9em auto -1.7em;
+    background: var(--parchment);
+    /* fleuron-ish ornament: three dots */
+    background-image:
+        radial-gradient(circle at 8px 9px, var(--accent) 2px, transparent 2.5px),
+        radial-gradient(circle at 20px 9px, var(--accent) 2.5px, transparent 3px),
+        radial-gradient(circle at 32px 9px, var(--accent) 2px, transparent 2.5px);
+}
+header.post-header h1 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 2.4em;
+    line-height: 1.15;
+    color: var(--accent-dark);
+    letter-spacing: 0.005em;
+    margin-bottom: 0.45em;
+}
+header.post-header .byline {
+    font-style: italic;
+    color: var(--ink-soft);
+    font-size: 1.02em;
+}
+header.post-header .byline a { color: var(--ink-soft); }
+header.post-header .byline a:hover { color: var(--accent); }
+
+/* Body text */
+article p {
+    margin-bottom: 1.05em;
+    text-align: left;
+    hyphens: auto;
+}
+article p.lead {
+    font-size: 1.08em;
+    color: var(--ink-soft);
+    font-style: italic;
+}
+
+/* Headings */
+article h2 {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    font-size: 1.55em;
+    color: var(--accent-dark);
+    margin: 2.2em 0 0.55em;
+    padding-bottom: 0.18em;
+    border-bottom: 1px solid var(--rule);
+    letter-spacing: 0.01em;
+}
+article h2 small {
+    font-style: italic;
+    font-weight: 400;
+    color: var(--ink-faint);
+    font-size: 0.7em;
+    margin-left: 0.4em;
+}
+
+/* Links */
+article a {
+    color: var(--accent);
+    text-decoration: none;
+    border-bottom: 1px dotted rgba(107,44,44,0.45);
+    transition: border-color 0.15s, background 0.15s;
+}
+article a:hover {
+    border-bottom-color: var(--accent);
+    background: rgba(107,44,44,0.06);
+}
+
+/* Emphasis */
+article strong { color: var(--ink); font-weight: 600; }
+article em { font-style: italic; }
+
+/* Blockquote */
+article blockquote {
+    margin: 1.4em 0;
+    padding: 0.8em 1.2em 0.8em 1.4em;
+    border-left: 3px solid var(--accent);
+    background: var(--parchment-dark);
+    color: var(--ink-soft);
+    font-style: italic;
+    font-size: 0.96em;
+}
+article blockquote p { margin-bottom: 0.6em; }
+article blockquote p:last-child { margin-bottom: 0; }
+article blockquote code { font-style: normal; }
+
+/* Inline + block code */
+article code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--accent-dark);
+    background: var(--parchment-dark);
+    padding: 0.05em 0.35em;
+    border-radius: 2px;
+}
+article pre {
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--parchment-dark);
+    border: 1px solid var(--parchment-edge);
+    border-radius: 2px;
+    padding: 1em 1.2em;
+    margin: 1.5em 0 1.7em;
+    overflow-x: auto;
+}
+article pre code {
+    background: transparent;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+}
+article pre b { font-weight: 600; }
+
+/* Lists */
+article ul, article ol {
+    margin: 0.6em 0 1.2em 1.4em;
+    padding-left: 0.4em;
+}
+article li { margin-bottom: 0.35em; }
+article ul li::marker { color: var(--accent); }
+
+/* Figures */
+article figure {
+    margin: 1.6em 0 1.8em;
+    text-align: center;
+}
+article figure img {
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--parchment-edge);
+    box-shadow:
+        0 1px 0 rgba(255,255,255,0.5) inset,
+        0 6px 18px rgba(80, 50, 10, 0.18);
+    background: #fff;
+    border-radius: 2px;
+}
+article figure figcaption {
+    margin-top: 0.7em;
+    font-size: 0.92em;
+    font-style: italic;
+    color: var(--ink-faint);
+}
+
+/* Footer */
+footer.post-footer {
+    margin-top: 4em;
+    padding-top: 1.5em;
+    border-top: 1px solid var(--rule);
+    text-align: center;
+    font-style: italic;
+    color: var(--ink-faint);
+    font-size: 0.95em;
+}
+footer.post-footer a {
+    color: var(--accent);
+    text-decoration: none;
+}
+footer.post-footer a:hover { text-decoration: underline; }
+
+@media (max-width: 600px) {
+    body { font-size: 17px; }
+    header.post-header h1 { font-size: 1.9em; }
+    header.post-header-small h1 { font-size: 1.5em; }
+    main { padding: 2em 1em 4em; }
+}
+
+/* Smaller header for blog-post-scale articles (this one) */
+header.post-header-small {
+    margin-bottom: 1.8em;
+    padding-bottom: 1.0em;
+}
+header.post-header-small h1 {
+    font-size: 1.7em;
+    margin-bottom: 0.3em;
+}
+header.post-header-small::after {
+    margin: 0.6em auto -1.2em;
+}
+
+article figure { margin: 1.6em 0; }
+article figure img { width: 100%; height: auto; display: block; }
+article h3 { font-family: var(--font-serif); font-weight: 600; font-size: 1.2em; color: var(--accent-dark); margin: 1.8em 0 0.4em; }
+.tablewrap { overflow-x: auto; margin: 1.4em 0 1.6em; }
+article table { border-collapse: collapse; font-size: 0.82em; line-height: 1.35; margin: 0 auto; }
+article th, article td { padding: 0.35em 0.7em; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+article th:first-child, article td:first-child { text-align: left; }
+article th { color: var(--accent-dark); font-weight: 600; border-bottom: 2px solid var(--parchment-edge); white-space: normal; }
+article ul.options { list-style: none; margin: 0.4em 0 1em 1em; }
+article ul.options li { margin-bottom: 0.15em; }
+</style>
+</head>
+<body>
+<nav class="topnav">
+    <a href="/">← Mazes of Menace</a>
+</nav>
+<main>
+<header class="post-header post-header-small">
+    <h1>Phase Two: The Land of Quendor</h1>
+    <div class="byline">By <a href="https://davidbau.com/">David Bau</a> · November 29, 2026</div>
+</header>
+<article>
+<p>We live in an amazing time. A single programmer, working with an AI
+assistant, can now shape hundreds of thousands of lines of intricate
+computer code the way an artist works with clay. It is the programming
+equivalent of one person building a house on their own.</p>
+<p>Congratulations to the <a href="/phase1-winners/">ten Phase One winners and the two wildcard
+contestants</a> on showing how it can be done. Using a variety of techniques,
+you have ported NetHack's 400,000 lines of C to JavaScript with near-perfect
+fidelity to the original. Several of you reached 100% parity on more than
+13,000 screens, proving that your code is faithful enough to fully match dozens
+of secret testing runs that you have never seen. You have created new ways to
+test and validate a massive codebase, and several of you have invented novel
+ways to transpile code into readable results.</p>
+<p>But a program like NetHack is not a statue cast in stone. It is a living
+work that changes from day to day, reflecting the changing ideas of the
+people who make it and the people who play it. So in Phase Two you will test
+your ports for <em>maintainability</em>. With AI assistance, you will absorb several
+big new ideas into your codebase, and I will rank the results on two things:
+how complete your implementation is, and how clean your architecture is.
+If you have a good Phase One design, in Phase Two you will be able to add
+the new features with relatively little code, in a diff that is small and
+readable.</p>
+<p>The Phase Two score is correctness times maintainability. Correctness (0 to
+100) gives 25 points each to base NetHack parity, a Quendor extension API,
+portable Livesnap save files, and interactive Undo/Redo. Maintainability is
+a number from 0 to 1, calculated from the size of your diff against your
+Phase One submission and from how readable that diff is, using a
+reader-with-a-budget test like the one in <a href="/reading-readability/">Reading
+Readability</a>, but aimed at understanding your diff.</p>
+<h2>Reviving a 50-year-old tradition</h2>
+<p>In 1976 Will Crowther wrote <em>Adventure</em>, a text game based on his caving in
+Kentucky's Mammoth Cave, and in 1977 Don Woods at Stanford extended it into
+<em>Colossal Cave Adventure</em>: the well house, the plover room, the "maze of
+twisty little passages, all alike," and a pirate who steals your treasure
+and hides it in the dark. It was the first game of its kind, and as it
+spread across the fledgling ARPANET, people were obsessed, staying up all
+night to explore the puzzling world that existed only inside the computer.</p>
+<p>That same year, four people at MIT's Laboratory for Computer Science, Tim
+Anderson, Marc Blank, Bruce Daniels and Dave Lebling, took MDL, a descendant
+of Lisp, the language of AI research, and used it to write a game of their
+own on a PDP-10. They called it <em>Zork</em>. It contained a Great Underground
+Empire with more than 100 rooms, a Royal Puzzle whose pushable walls would
+change its shape, and heaps of treasures that you could bring back up to a
+trophy case in the living room of a white house in an open field. <em>Zork</em>
+became the flagship product of Infocom.</p>
+<figure style="margin: 1.5em auto; text-align: center;">
+<img src="img/zork-ad.jpg" alt="Many are the doors that lead to the underground. ZORK. The top prose adventure bestsellers, ZORK I and ZORK II. Now available for Apple II, Atari 400/800, IBM Personal Computer, NEC PC-8000, CP/M, and PDP-11." style="display: block; margin: 0 auto; max-width: 100%; height: auto;">
+<figcaption>Infocom's ad for <em>Zork</em>, early 1980s</figcaption>
+</figure>
+
+<p><em>Adventure</em> and <em>Zork</em> shaped the imagined worlds of the games that followed
+them. When Jay Fenlason and his high-school classmates put Hack on the 1982
+USENIX tape, they tucked in a joke: a tiny program called dungeon that
+borrowed <em>Zork</em>'s own parser variables, only to have a wraithlike figure
+announce that the dungeon cannot be found. Hack's final treasure was the
+Amulet of Frobozz, and NetHack, its descendant, still prices everything in
+zorkmids.</p>
+<p>At the end of 2026, the Teleport Coding Challenge coincides with the
+fiftieth anniversaries of <em>Adventure</em> and <em>Zork</em>, so I would like our Phase
+Two challenge to mark the moment with a tribute.</p>
+<h2>The Land of Quendor</h2>
+<p>In Phase Two you will add a new branch to NetHack's dungeon called Quendor,
+the old name of the empire before Lord Dimwit Flathead renamed it the Great
+Underground Empire. In Quendor you will find the white house, with a note in
+the mailbox welcoming adventurers into the newly built Colossal Cave. Unlike
+the one in <em>Zork</em>, its front door is not boarded up: you (and any monster)
+can walk straight in. But as in <em>Adventure</em>, a pirate roams the land,
+stealing from adventurers who are not careful. In Quendor you will find:</p>
+<ul>
+<li>a maze of twisty little passages, all alike, as in <em>Adventure</em> and <em>Zork</em>;</li>
+<li>the Colossal Cave, still being built by the Frobozz Magic Cave Company;</li>
+<li>the Royal Puzzle, a room of pushable sandstone blocks;</li>
+<li>Flood Control Dam #3, a triumph of hydraulic engineering;</li>
+<li>and, high in the branches of a tree, the Jewel-Encrusted Egg.</li>
+</ul>
+<p>The quest for the Jewel-Encrusted Egg also addresses several playability
+problems in NetHack.</p>
+<p>NetHack's four-level Sokoban branch can be quite tedious to play. Quendor
+replaces it with a series of simple puzzles with more variety. Naturally
+Sokoban does make an appearance in Quendor, but there is just one level. I
+have also introduced a maze of twisty little passages that will invite a bit
+of pencil-and-paper deduction, just like the classic adventure games, and I
+have reenacted a few other puzzles from <em>Zork</em> that require a bit of careful
+observation.</p>
+<p>Sokoban's best prize is a Bag of Holding, but half the time it serves up an
+amulet of reflection instead. Quendor replaces it with a guaranteed bag: the
+masked pirate who robs you carries a Bag of Holding, and it is yours if you
+can defeat them.</p>
+<p>Quendor also provides a treasure-stashing mechanism missing from NetHack:
+you can use its trophy case to stash items you would rather not carry in
+your inventory. And the game will disclose and count items in the trophy
+case toward your final score, if you care about that sort of thing.</p>
+<iframe src="img/quendor-playback.html" title="A playthrough of a customized NetHack" loading="lazy" style="display: block; width: 100%; aspect-ratio: 820 / 520; border: 0; margin: 1.5em auto;"></iframe>
+
+<p>Hosting Quendor, by supporting its API, is the centerpiece of Phase Two, but
+it is only one of four programming tasks.</p>
+<h2>Four problems</h2>
+<p>Each of the four tasks for Phase Two stands for a problem faced by real
+software. Useful software must be more than merely correct: it must be
+designed to tolerate human errors, conform to human standards, and evolve to
+support changing human needs. So the challenge asks you to implement four
+improvements on top of your Phase One code:</p>
+<p><strong>1. Merge hundreds of changes.</strong> Since the NetHack 5.0 release, the
+official repository has accumulated more than a thousand commits. Your first
+task is to match a snapshot that includes 1,197 upstream commits, up to
+November 7, plus <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/BUGFIXES.md">45 more bug-fix commits</a>, written and curated by me from
+reported and unreported bugs.</p>
+<p><strong>2. Undo.</strong> Undo is the classic software feature for accommodating human
+error. You will <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/UNDO.md">add it to NetHack</a>, implementing <code>^Z</code>, <code>#undo</code> and <code>#redo</code>,
+so that at any command you can roll back, or redo, up to 100 moves. Undo
+changes the nature of the game, so you will add an option to turn it off,
+and a conduct for a game played without it. Importantly, your implementation
+of undo must be fast enough to use interactively.</p>
+<p><strong>3. Conform to a specification.</strong> Much of the work in real software is not
+writing the code but agreeing on the behavior the code must have, and
+writing it down as a specification. Your third task is to conform to a
+<a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/state/FIELDS.md">detailed
+specification</a>
+for Livesnap, a portable save format: a single JSON record holding the
+complete state of a NetHack game at a command boundary, including the map,
+monsters, objects, the hero, the random number generators, and the state of
+any extension.</p>
+<p><strong>4. Host someone else's code.</strong> Not every part of a complex system needs
+to maintain the same quality: real systems keep a small, stable, heavily
+tested core, and put the parts that change quickly into modules that plug
+into it. We are providing Quendor as a plug-in module that extends NetHack
+through a JavaScript extension API. Your fourth task is to implement <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/extensions/API.md">this
+mod API</a> correctly so that it can host Quendor faithfully.</p>
+<p>I do not provide reference C code implementing undo, the JSON save format,
+or the extension API. Instead I provide <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md">English-language
+specifications</a> that you are free to implement on your own. Your challenge is to match the
+reference behavior exactly, screen for screen.</p>
+<h2>How to play Phase Two</h2>
+<p>The Phase Two kit is a <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md"><code>phase2</code> branch of
+teleport-contest</a>. Merge it
+into your Phase One repository, connect your engine through
+<code>phase2-adapter.mjs</code>, and run <code>node phase2/run-example.mjs</code>. Push to your
+repository's default branch and the judge will check each new revision about
+every eight hours. I will keep the <a href="/leaderboard/">leaderboard</a> updated with
+scores. Readability is measured weekly, and a revision's score is
+provisional until its own readability result arrives. The contest ends at
+midnight UTC as January 1, 2027 begins (7pm Eastern time on December 31,
+2026).</p>
+<p>Although there are no cash prizes, I would like to send a token of
+appreciation to the winners, so please add your name, email and mailing
+address to <code>phase2-participant.json</code> in your repository, or use the private
+form linked in the kit.</p>
+<p>I would also like to recognize the best method. To help me, send a short
+reflection, <code>REFLECTION.md</code>, by the end of the contest. In your reflection,
+tell me how you built your port and what you learned. Share any cool
+methods, anecdotes or perspectives about the future of coding. It can be one
+paragraph or many pages (I am not looking for a slop write-up); I would like
+to hear your thoughts.</p>
+<p>You may also submit your own custom extension with your repository: a
+creative variation that you think improves the fun and playability of
+NetHack. It earns no points, and the judge always runs the supplied Quendor.
+I have reserved the "frobozz" extension name if you would like to make one.</p>
+<p>Welcome to Phase Two. I look forward to seeing your submissions.</p>
+</article>
+<footer class="post-footer">
+    <a href="/">Mazes of Menace</a> · <a href="/leaderboard/">Leaderboard</a> · <a href="https://github.com/davidbau/teleport-contest">teleport-contest</a>
+</footer>
+
+</main>
+
+</body>
+</html>
