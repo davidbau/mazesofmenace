@@ -15,7 +15,7 @@
 <header class="page">
 <p class="eyebrow"><a href="/">The Teleport Coding Challenge</a></p>
 <h1>Phase II standings</h1>
-<p class="lede">Total score (0-100) multiplies Correctness (0-100: Base 25, Extension 25, Livesnap 25, Undo 25) by Maintainability / 100 (0-100: 50 Delta Efficiency + 50 Diff Readability).</p>
+<p class="lede">Total = Correctness × Maintainability / 100. Each gameplay component earns up to 25 points. Delta Efficiency and Diff Readability each earn up to 50. An asterisk marks a provisional total.</p>
 <p class="meta" id="meta">Loading…</p>
 <p class="meta">Phase One is complete: see the <a href="/phase1-winners/">Phase One winners</a> and the <a href="/leaderboard/phase1/">final Phase One leaderboard</a>.</p>
 </header>
@@ -30,6 +30,34 @@ const FINALISTS=[{"owner":"asriniva","repository":"asriniva/teleport-contest"},{
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
 const score=value=>value===null||value===undefined?"—":Number(value).toFixed(1);
 const date=value=>value?new Date(value).toISOString().slice(0,10):"—";
+
+function scoreTable(rows) {
+    const labels = ['Rank', 'Team', 'Total', 'Correctness', 'Base', 'Extension', 'Livesnap', 'Undo', 'Maintainability', 'Delta', 'Readability'];
+    return '<div class="table-wrap"><table class="scores" aria-label="Phase II standings"><thead><tr>'
+        + labels.map(label => `<th scope="col">${label}</th>`).join('')
+        + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+}
+
+function scoreRow(team, rank, detail) {
+    const panel = 'detail-' + escape(team.owner);
+    const provisional = team.maintainability?.status === 'provisional';
+    const correctness = team.correctness;
+    const unsubmitted = correctness?.status === 'ineligible' && team.codeDelta?.status === 'pending';
+    const cell = value => `<td>${score(value ?? null)}</td>`;
+    const component = id => correctness?.components.find(c => c.id === id)?.pointsEarned;
+    const reading = provisional ? team.maintainability.diffReadabilityPoints
+        : team.readability?.status === 'current' ? team.readability.score / 2 : null;
+    const body = !correctness || unsubmitted
+        ? `<td class="status" colspan="9">${unsubmitted ? 'Not yet submitted' : 'Awaiting first score'}</td>`
+        : `<td class="total">${score(team.composite)}${provisional ? '<sup title="Provisional total">*</sup>' : ''}</td>`
+          + (correctness.score === null ? `<td>${escape(correctness.status === 'ineligible' ? 'failed' : correctness.status)}</td>` : cell(correctness.score))
+          + ['base','extension','livesnap','undo'].map(id => cell(component(id))).join('')
+          + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading);
+    return `<tr><td><span class="rank">${team.rankEligible ? rank : '—'}</span></td>`
+        + `<th scope="row"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button>`
+        + `<div class="score-detail" popover id="${panel}"><button class="close-detail" popovertarget="${panel}" popovertargetaction="hide">Close</button>${detail}</div></th>${body}</tr>`;
+}
+
 function meter(value,label,kind="correctness",max=100){
   if(value===null)return `<span class="missing">${escape(label)} pending</span>`;
   const pct=Math.max(0,Math.min(100,100*value/max));
@@ -53,11 +81,11 @@ function row(team,rank,max){
     :provisional?`<span>Diff readability carried from <code>${escape(team.readability.latest.commit.slice(0,10))}</code>, measured ${date(team.readability.latest.measuredAt)}; it is remeasured weekly`
     :team.readability.measuredAt?`<span>Diff readability measured ${date(team.readability.measuredAt)}`
     :"<span>Diff readability not yet measured";
-  return `<article class="team"><header><span class="rank">${team.rankEligible?rank:"—"}</span><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · <code>${escape(team.commit.slice(0,10))}</code></p></div>`
+  return scoreRow(team, rank, `<article class="team"><header><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · <code>${escape(team.commit.slice(0,10))}</code></p></div>`
     +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
     +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50 (${assumed?"assumed":"provisional"})`:escape(reading)}</b></span>`
     +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}/${max}</b></span></div></header>`
-    +`${componentGrid(team)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}/100`:""}</span>${prior}</footer></article>`;
+    +`${componentGrid(team)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}/100`:""}</span>${prior}</footer></article>`);
 }
 function scatter(teams){
   const current=teams.filter(t=>t.correctness.score!==null&&t.maintainability.status==="current"&&t.maintainability.score!==null);
@@ -69,14 +97,14 @@ function scatter(teams){
 }
 function awaiting(){
   document.getElementById("meta").textContent="Phase II scoring has not run yet. The judge starts shortly after the kit release and then checks new revisions every eight hours.";
-  document.getElementById("standings").innerHTML=FINALISTS.map(f=>`<article class="team"><header><span class="rank">—</span><div><h2>${escape(f.owner)}</h2><p>${escape(f.repository)}</p></div><div class="summary"><span class="muted">Awaiting first score</span></div></header></article>`).join("");
+  document.getElementById("standings").innerHTML=scoreTable(FINALISTS.map(f=>scoreRow(f,null,`<h2>${escape(f.owner)}</h2><p>${escape(f.repository)} · Awaiting first score</p>`)).join(""));
 }
 fetch("phase2/data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null).then(board=>{
   if(!board||!Array.isArray(board.teams)){awaiting();return;}
   let rank=0;
   const rows=board.teams.map((t,i)=>{if(t.rankEligible&&t.composite!==board.teams[i-1]?.composite)rank=i+1;return row(t,rank,board.maximumScore);}).join("");
   document.getElementById("meta").textContent=`Kit ${board.kit?.version??"—"} · updated ${board.generatedAt?new Date(board.generatedAt).toISOString().replace("T"," ").slice(0,16)+" UTC":"—"}`;
-  document.getElementById("standings").innerHTML=rows||"<p>No submissions have been scored.</p>";
+  document.getElementById("standings").innerHTML=rows?scoreTable(rows):"<p>No submissions have been scored.</p>";
   document.getElementById("scatter").innerHTML=scatter(board.teams);
 });
 </script>
