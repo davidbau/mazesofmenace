@@ -99,6 +99,9 @@ const isUndeclaredTemplate = t => (t.category || 'none') === 'none'
     && (t.public?.points || 0) === TEMPLATE_PUBLIC_POINTS && !(t.public?.passing) && !(t.heldOut?.points);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const owner = t => (t.fork || t.name || '').split('/')[0];
+// Organizer-confirmed approach for an entrant that never declared one.
+const CATEGORY_OVERRIDES = {'jolly-borg': 'agentic'};
+const category = t => CATEGORY_OVERRIDES[owner(t)] ?? t.category;
 const approach = c => c === 'transpiled' ? 'Transpiled' : c === 'agentic' ? 'Agentic' : '—';
 const fmt = n => Number(n).toLocaleString('en-US');
 const HEAD = '<tr><th>#</th><th>Team</th><th>Approach</th><th class="num">Screens matched</th>'
@@ -109,7 +112,7 @@ function rows(list, numbered) {
         const repo = t.fork ? `https://github.com/${t.fork}` : null;
         const name = repo ? `<a href="${esc(repo)}">${esc(owner(t))}</a>` : esc(owner(t));
         return `<tr><td class="rank">${numbered ? i + 1 : ''}</td><td>${name}</td>`
-            + `<td class="approach">${approach(t.category)}</td>`
+            + `<td class="approach">${approach(category(t))}</td>`
             + `<td class="num">${pct.toFixed(2)}%</td><td class="num hide-narrow">${fmt(max - pts(t))}</td>`
             + `<td class="num hide-narrow">${passing(t)}/${sessions(t)}</td></tr>`;
     }).join('');
