@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Phase II standings</title>
+<style>:root{color-scheme:dark;--ink:#f4ecd8;--muted:#a9a28f;--panel:#191d20;--line:#3a403e;--gold:#d4a657;--green:#6fb98f;--blue:#669bbc}*{box-sizing:border-box}body{margin:0;background:#0e1113;color:var(--ink);font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}main{max-width:1100px;min-width:0;margin:auto;padding:48px 24px}.page{border-bottom:1px solid var(--line);margin-bottom:28px}.eyebrow{color:var(--gold);letter-spacing:.12em;text-transform:uppercase}h1{font:700 clamp(2.2rem,6vw,4.8rem)/.95 Georgia,serif;max-width:780px;margin:.25em 0}.lede{max-width:760px;color:#d8d1bf}.meta,.muted,.team header p,.component small,.page-footer{color:var(--muted)}.meta,.team header p{overflow-wrap:anywhere}.team{min-width:0;background:var(--panel);border:1px solid var(--line);margin:18px 0;padding:20px}.team header{display:grid;grid-template-columns:48px 1fr auto;gap:14px;align-items:center}.team header>div{min-width:0}.rank{font:700 1.7rem Georgia,serif;color:var(--gold)}h2{margin:0}.summary{display:flex;gap:18px;flex-wrap:wrap}.summary span{display:grid}.summary b{font-size:1.25rem}.components{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}.component{min-width:0;display:grid;gap:6px}.meter{height:27px;position:relative;display:block;background:#272d2f;border:1px solid var(--line);min-width:120px}.fill{display:block;height:100%;background:var(--blue)}.fill.composite{background:var(--green)}.meter-label{position:absolute;inset:2px 7px;text-align:right;font-weight:bold}.missing{color:var(--muted)}.team footer{display:flex;gap:18px;align-items:center;flex-wrap:wrap}.team footer .meter{width:220px}.prior{margin:0;color:var(--gold)}section>h2{margin-top:48px}.scatter,.progress,.rollback-chart{width:min(100%,650px);height:auto;background:var(--panel);border:1px solid var(--line)}.scatter path,.progress .axis,.rollback-chart .axis{fill:none;stroke:var(--muted);stroke-width:2}.rollback-chart .target{stroke:var(--gold);stroke-width:1;stroke-dasharray:5 4}.rollback-chart .target-label{fill:var(--gold)}.scatter circle,.rollback-chart circle{fill:var(--gold);stroke:var(--ink)}.scatter text,.progress text,.rollback-chart text{fill:var(--ink);font-size:12px}.scatter .tick text,.progress .tick-label,.rollback-chart .tick-label{fill:var(--muted);font-size:10px}.progress .progress-line{fill:none;stroke-width:2}.progress circle{stroke:var(--ink)}.progress .kit-change path{stroke:var(--muted);stroke-width:1;stroke-dasharray:4 3}.progress .kit-change text{fill:var(--muted);font-size:9px}.performance{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}.performance article{background:var(--panel);border:1px solid var(--line);padding:16px}.performance article>div{display:grid;grid-template-columns:repeat(2,1fr);gap:4px 12px;border-top:1px solid var(--line);padding:10px 0}.performance b,.performance small{grid-column:1/-1}.performance small{color:var(--muted)}.page-footer{border-top:1px solid var(--line);margin-top:45px;padding-top:18px}@media(max-width:780px){.team header{grid-template-columns:36px minmax(0,1fr)}.summary{grid-column:2}.components{grid-template-columns:1fr 1fr}}@media(max-width:600px){main{padding:32px 16px}.components{grid-template-columns:1fr}.summary{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px}.team footer .meter{width:100%}.performance{grid-template-columns:1fr}}</style>
+</head>
+<body>
+<main>
+<header class="page">
+<p class="eyebrow">Mazes of Menace · Phase II</p>
+<h1>Porting challenge standings</h1>
+<p class="lede">Total score (0-100) multiplies Correctness (0-100: Base 25, Extension 25, Livesnap 25, Undo 25) by Maintainability / 100 (0-100: 50 Delta Efficiency + 50 Diff Readability).</p>
+<p class="meta" id="meta">Loading…</p>
+</header>
+<section aria-label="Standings" id="standings"></section>
+<div id="scatter"></div>
+<footer class="page-footer">Aggregate results only. Correctness and Delta Efficiency are measured for every revision; Diff Readability is measured weekly, and until then a changed revision&#39;s total uses its newest readability measurement (50% before a team&#39;s first measurement) and is marked provisional. The judge checks new revisions every eight hours. The final submission is the last revision pushed before midnight UTC as January 1, 2027 begins.</footer>
+</main>
+<script>
+// Renders ./data.json, the aggregate leaderboard the Phase II judge mirrors
+// here, with the same markup as phase2/site/render.mjs.
+const FINALISTS=[{"owner":"asriniva","repository":"asriniva/teleport-contest"},{"owner":"daoa0601","repository":"daoa0601/teleport-contest"},{"owner":"JadenZhou","repository":"JadenZhou/teleport-contest"},{"owner":"jon-bell","repository":"jon-bell/teleport-contest-soln"},{"owner":"jrqc","repository":"jrqc/teleport-contest"},{"owner":"lockwo","repository":"lockwo/teleport-contest"},{"owner":"NoahBPeterson","repository":"NoahBPeterson/teleport-contest"},{"owner":"richie3366","repository":"richie3366/teleport-contest"},{"owner":"rohitgandikota","repository":"rohitgandikota/teleport-contest"},{"owner":"serteal","repository":"serteal/teleport-contest"},{"owner":"Teoman21","repository":"Teoman21/teleport-contest"},{"owner":"vtjeng","repository":"vtjeng/teleport-contest"}];
+const escape=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
+const score=value=>value===null||value===undefined?"—":Number(value).toFixed(1);
+const date=value=>value?new Date(value).toISOString().slice(0,10):"—";
+function meter(value,label,kind="correctness",max=100){
+  if(value===null)return `<span class="missing">${escape(label)} pending</span>`;
+  const pct=Math.max(0,Math.min(100,100*value/max));
+  return `<span class="meter" role="img" aria-label="${escape(label)} ${score(value)} out of ${max}"><span class="fill ${kind}" style="width:${pct}%"></span><span class="meter-label">${score(value)}/${max}</span></span>`;
+}
+function componentGrid(team){
+  const list=team.correctness?.components??[];
+  if(!list.length)return "<p class=\"muted\">Correctness has not run for this revision.</p>";
+  return `<div class="components">${list.map(c=>{const v=c.fraction===null?null:100*c.fraction;
+    return `<div class="component"><span>${escape(c.label)}</span>${v===null?"<span class=\"missing\">pending</span>":meter(v,c.label)}<small>${c.passing}/${c.cases} complete cases · ${score(c.pointsEarned)}/${c.points} points</small></div>`;}).join("")}</div>`;
+}
+function row(team,rank,max){
+  const provisional=team.maintainability.status==="provisional",assumed=provisional&&team.readability.latest===null,
+    reading=team.readability.status==="current"?score(team.readability.score):team.readability.status,
+    maint=["current","provisional"].includes(team.maintainability.status)?`${score(team.maintainability.score)}${team.maintainability.capped?" (capped)":""}${provisional?" (provisional)":""}`:team.maintainability.status,
+    correctness=team.correctness.score===null?(team.correctness.status==="ineligible"?"failed":team.correctness.status):`${score(team.correctness.score)}/100`,
+    prior=team.lastFullyEvaluated&&team.composite===null?`<p class="prior">Last matched revision: ${escape(team.lastFullyEvaluated.commit.slice(0,10))}, composite ${score(team.lastFullyEvaluated.composite)}</p>`:"",
+    diff=team.codeDelta?.diffStat?` <small title="Informational, not scored">${team.codeDelta.diffStat.filesChanged} files, +${team.codeDelta.diffStat.linesAdded}/−${team.codeDelta.diffStat.linesDeleted}</small>`:"";
+  const readNote=assumed?"<span>Diff readability not yet measured; assumed 50% until the first weekly measurement"
+    :provisional?`<span>Diff readability carried from <code>${escape(team.readability.latest.commit.slice(0,10))}</code>, measured ${date(team.readability.latest.measuredAt)}; it is remeasured weekly`
+    :`<span>Diff readability measured ${date(team.readability.measuredAt)}`;
+  return `<article class="team"><header><span class="rank">${team.rankEligible?rank:"—"}</span><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · <code>${escape(team.commit.slice(0,10))}</code></p></div>`
+    +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
+    +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50 (${assumed?"assumed":"provisional"})`:escape(reading)}</b></span>`
+    +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}/${max}</b></span></div></header>`
+    +`${componentGrid(team)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}/100`:""}</span>${prior}</footer></article>`;
+}
+function scatter(teams){
+  const current=teams.filter(t=>t.correctness.score!==null&&t.maintainability.status==="current"&&t.maintainability.score!==null);
+  if(!current.length)return "";
+  const pts=current.map(t=>{const x=44+4.8*t.correctness.score,y=516-4.6*t.maintainability.score;
+    return `<g><circle cx="${x}" cy="${y}" r="7"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}/100, maintainability ${score(t.maintainability.score)}/100</title></circle><text x="${x+10}" y="${y+4}">${escape(t.owner)}</text></g>`;}).join("");
+  return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 560 550" role="img" aria-label="Correctness versus Maintainability"><path d="M44 56V516H524"/><text x="220" y="545">Correctness (0-100)</text><text x="15" y="340" transform="rotate(-90 15 340)">Maintainability (0-100)</text>`
+    +[0,25,50,75,100].map(v=>`<g class="tick"><text x="${38+4.8*v}" y="533">${v}</text><text x="22" y="${521-4.6*v}">${v}</text></g>`).join("")+pts+"</svg></section>";
+}
+function awaiting(){
+  document.getElementById("meta").textContent="Phase II scoring has not run yet. The judge starts shortly after the kit release and then checks new revisions every eight hours.";
+  document.getElementById("standings").innerHTML=FINALISTS.map(f=>`<article class="team"><header><span class="rank">—</span><div><h2>${escape(f.owner)}</h2><p>${escape(f.repository)}</p></div><div class="summary"><span class="muted">Awaiting first score</span></div></header></article>`).join("");
+}
+fetch("data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null).then(board=>{
+  if(!board||!Array.isArray(board.teams)){awaiting();return;}
+  let rank=0;
+  const rows=board.teams.map((t,i)=>{if(t.rankEligible&&t.composite!==board.teams[i-1]?.composite)rank=i+1;return row(t,rank,board.maximumScore);}).join("");
+  document.getElementById("meta").textContent=`Kit ${board.kit?.version??"—"} · updated ${board.generatedAt?new Date(board.generatedAt).toISOString().replace("T"," ").slice(0,16)+" UTC":"—"}`;
+  document.getElementById("standings").innerHTML=rows||"<p>No submissions have been scored.</p>";
+  document.getElementById("scatter").innerHTML=scatter(board.teams);
+});
+</script>
+</body>
+</html>
