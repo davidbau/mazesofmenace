@@ -425,11 +425,14 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
         const n = typeof v === 'number' ? v : v?.score;
         return Number.isFinite(n) ? `${n.toFixed(1)}%` : '&mdash;';
     };
-    const HEAD = '<tr><th class="rank">#</th><th class="team">Team</th><th class="actions" colspan="2"></th>'
+    const HEAD = withRead => '<tr><th class="rank">#</th><th class="team">Team</th><th class="actions" colspan="2"></th>'
         + '<th>Approach</th><th class="pct">Screens</th><th class="pts hide-narrow">Unmatched</th>'
         + '<th class="pct hide-narrow">Sessions</th>'
-        + '<th class="read" title="Code readability, measured separately; not part of the Phase One ranking.">Readability&dagger;</th></tr>';
-    function rows(list, numbered) {
+        + (withRead ? '<th class="read" title="Code readability, measured separately; not part of the Phase One ranking.">Readability&dagger;</th>'
+            : '<th class="read"></th>') + '</tr>';
+    // Readability is measured only for the finalists; the other table keeps
+    // an empty column so all three tables line up.
+    function rows(list, numbered, withRead = true) {
         return list.map((t, i) => {
             const name = t.name || owner(t);
             const pct = maxPts(t) ? 100 * pts(t) / maxPts(t) : 0;
@@ -445,7 +448,7 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
                 + `<td class="pct">${pct.toFixed(2)}%</td>`
                 + `<td class="pts hide-narrow">${fmt(maxPts(t) - pts(t))}</td>`
                 + `<td class="pct hide-narrow">${passing(t)}/${sessions(t)}</td>`
-                + `<td class="read">${readability(t)}</td></tr>`;
+                + `<td class="read">${withRead ? readability(t) : ''}</td></tr>`;
         }).join('');
     }
     Promise.all([
@@ -455,11 +458,12 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
         READ = read && typeof read === 'object' ? read : {};
         const teams = (data.teams || []).filter(t => !isUndeclaredTemplate(t)).sort(order);
         const has = (list, t) => list.map(s => s.toLowerCase()).includes(owner(t).toLowerCase());
-        for (const id of ['head-winners', 'head-wildcards', 'head-others'])
-            document.getElementById(id).innerHTML = HEAD;
+        document.getElementById('head-winners').innerHTML = HEAD(true);
+        document.getElementById('head-wildcards').innerHTML = HEAD(true);
+        document.getElementById('head-others').innerHTML = HEAD(false);
         document.getElementById('winners').innerHTML = rows(teams.filter(t => has(WINNERS, t)), true);
         document.getElementById('wildcards').innerHTML = rows(teams.filter(t => has(WILDCARDS, t)), false);
-        document.getElementById('others').innerHTML = rows(teams.filter(t => !has(WINNERS, t) && !has(WILDCARDS, t)), false);
+        document.getElementById('others').innerHTML = rows(teams.filter(t => !has(WINNERS, t) && !has(WILDCARDS, t)), false, false);
         document.getElementById('lb-updated').textContent = 'Final scoring run of the deadline commits: '
             + (data.timestamp ? new Date(data.timestamp).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '\u2014')
             + '. \u2020 Readability is not part of the ranking.';
