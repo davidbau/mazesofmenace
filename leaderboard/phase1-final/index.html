@@ -105,7 +105,16 @@ const category = t => CATEGORY_OVERRIDES[owner(t)] ?? t.category;
 const approach = c => c === 'transpiled' ? 'Transpiled' : c === 'agentic' ? 'Agentic' : '—';
 const fmt = n => Number(n).toLocaleString('en-US');
 const HEAD = '<tr><th>#</th><th>Team</th><th>Approach</th><th class="num">Screens matched</th>'
-    + '<th class="num hide-narrow">Unmatched</th><th class="num hide-narrow">Sessions</th></tr>';
+    + '<th class="num hide-narrow">Unmatched</th><th class="num hide-narrow">Sessions</th>'
+    + '<th class="num" title="Code readability, measured separately. Not part of the Phase One ranking.">Readability&dagger;</th></tr>';
+// Readability scores (0-100) by GitHub handle, from readability.json beside
+// this page: { "owner": 74.5 } or { "owner": { "score": 74.5 } }. Unscored.
+let READABILITY = {};
+const readability = t => {
+    const v = READABILITY[owner(t)] ?? READABILITY[owner(t).toLowerCase()];
+    const n = typeof v === 'number' ? v : v?.score;
+    return Number.isFinite(n) ? `${n.toFixed(1)}%` : '—';
+};
 function rows(list, numbered) {
     return list.map((t, i) => {
         const max = maxPts(t), pct = max ? (100 * pts(t) / max) : 0;
@@ -114,10 +123,15 @@ function rows(list, numbered) {
         return `<tr><td class="rank">${numbered ? i + 1 : ''}</td><td>${name}</td>`
             + `<td class="approach">${approach(category(t))}</td>`
             + `<td class="num">${pct.toFixed(2)}%</td><td class="num hide-narrow">${fmt(max - pts(t))}</td>`
-            + `<td class="num hide-narrow">${passing(t)}/${sessions(t)}</td></tr>`;
+            + `<td class="num hide-narrow">${passing(t)}/${sessions(t)}</td>`
+            + `<td class="num">${readability(t)}</td></tr>`;
     }).join('');
 }
-fetch('data.json', {cache: 'no-store'}).then(r => r.json()).then(data => {
+Promise.all([
+    fetch('data.json', {cache: 'no-store'}).then(r => r.json()),
+    fetch('readability.json', {cache: 'no-store'}).then(r => r.ok ? r.json() : {}).catch(() => ({})),
+]).then(([data, scores]) => {
+    READABILITY = scores && typeof scores === 'object' ? scores : {};
     const teams = (data.teams || []).filter(t => !isUndeclaredTemplate(t)).sort(SCORE_SORT);
     const lower = s => s.toLowerCase();
     const isIn = (list, t) => list.map(lower).includes(lower(owner(t)));
@@ -130,7 +144,8 @@ fetch('data.json', {cache: 'no-store'}).then(r => r.json()).then(data => {
     document.getElementById('others').innerHTML = rows(others, false);
     document.getElementById('updated').textContent = 'Final scoring run: '
         + (data.timestamp ? new Date(data.timestamp).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '—')
-        + '. Screens matched counts public and held-out sessions together.';
+        + '. Screens matched counts public and held-out sessions together. '
+        + '\u2020 Readability is shown for interest only and is not part of the Phase One ranking.';
 }).catch(() => { document.getElementById('updated').textContent = 'Final results are not yet available.'; });
 </script>
 </body>
