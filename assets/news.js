@@ -12,6 +12,12 @@
 
 const NEWS_ITEMS = [
     {
+        date: '2026-11-29',
+        dateText: 'November 29, 2026',
+        href: '/phase-two/',
+        html: `<strong>Phase Two: The Land of Quendor</strong> &mdash; Phase One is complete: congratulations to the ten winners and the two wildcard contestants. Phase Two asks the finalists to keep their ports maintainable as they absorb an updated NetHack, add undo and portable saves, and host Quendor, a new branch of the dungeon in tribute to the fiftieth anniversaries of <em>Adventure</em> and <em>Zork</em>.`,
+    },
+    {
         date: '2026-11-26',
         dateText: 'November 26, 2026',
         href: '/thanksgiving-threshold/',
