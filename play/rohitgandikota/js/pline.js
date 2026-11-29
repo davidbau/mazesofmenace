@@ -144,12 +144,6 @@ export async function Norep(line) {
 }
 
 
-// src/pline.c:531 gamelog_add() / :509 livelog_printf() — the #chronicle
-// event list. Turn stamps come from svm.moves.
-export function livelog_add(text) {
-    (game.gamelog ||= []).push({ turn: game.moves | 0, text });
-}
-
 // src/pline.c:531 gamelog_add()
 export function gamelog_add(glflags, gltime, msg) {
     (game.gamelog ||= []).push({ flags: glflags, turn: gltime, text: msg });
@@ -158,7 +152,7 @@ export function gamelog_add(glflags, gltime, msg) {
 // src/pline.c:514 livelog_printf(); the #chronicle entry and the LIVELOG
 // file line
 export function livelog_printf(ll_type, line) {
-    gamelog_add(ll_type, game.moves | 0, line);
+    gamelog_add(ll_type, game.moves, line);
     /* livelog_add(ll_type, line) writes the livelog file; no screen effect */
 }
 

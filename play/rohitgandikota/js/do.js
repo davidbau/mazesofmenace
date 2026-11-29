@@ -119,7 +119,7 @@ import { next_to_u } from './apply.js';
 import { stucksteed } from './steed.js';
 import { rnz } from './rng.js';
 import { cmap_names } from './drawing_data.js';
-import { tty_yn_function } from './tty/topl.js';
+import { tty_yn_function, remember_topl } from './tty/topl.js';
 import { floating_above } from './fountain.js';
 import { artifact_has_invprop } from './artifact.js';
 import { set_levltyp } from './mkmaze.js';
@@ -1561,6 +1561,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             game.visited_ledgers.add(ledger);
             const { save_engravings } = await import('./engrave.js');
             save_engravings();
+            remember_topl(true); // save_msghistory() keeps the pending insurance copy.
         }
     }
 

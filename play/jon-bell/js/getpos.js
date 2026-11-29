@@ -464,11 +464,16 @@ export async function getpos(ccp, force, goal) {
     for (;;) {
         if (show_goal_msg) {            /* getpos.c:860-865 */
             const _goalLine = `Move cursor to ${goal}:`;
+            /* pline.c:246-262: a MSGTYPE-hidden goal line never reaches the
+             * terminal, so nothing of it survives getpos's exit either. */
+            const _goalHidden = msgtype_suppressed(_goalLine);
             await pline(_goalLine);
             await flush_screen(0);
             tty_cliparound(cx, cy), set_cursor(cx - 1, map_curs_row(cy));
             show_goal_msg = false;
-            g._getpos_last_autodescribe = _goalLine;
+            /* the PHYSICAL row: the goal line may have joined the instructions
+             * line (update_topl), and that whole row is what stays standing */
+            if (!_goalHidden) g._getpos_last_autodescribe = g._pending_message || _goalLine;
         } else if (_autodescribe() && !msg_given) {
             await auto_describe(cx, cy);
         }

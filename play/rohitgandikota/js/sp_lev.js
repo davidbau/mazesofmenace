@@ -11,6 +11,8 @@
 import { create_drawbridge } from './dbridge.js';
 import { bury_an_obj } from './dig.js';
 import { game } from './gstate.js';
+import { buildExtensionLevel } from './extension-host.js';
+import { MM_NOTAIL, MM_NOGRP, MM_ADJACENTOK, MM_IGNOREWATER } from './const.js';
 import { vision_reset, does_block, block_point } from './vision.js';
 import { select_newcham_form, validvamp, mgender_from_permonst } from './mon.js';
 import { is_vampshifter } from './monst.js';
@@ -1517,6 +1519,8 @@ function spo_pop_container() {
 
 // src/sp_lev.c find_objtype() — an object name to its index.
 export function find_objtype(name) {
+    const custom = game.extensionHost?.types.objects.find(type => type.id === name);
+    if (custom) return custom.index;
     let want = String(name).toLowerCase();
 
     /* src/sp_lev.c:3480 — class prefixes disambiguate names like
@@ -1859,6 +1863,26 @@ export function create_monster(m, croom) {
         }
         if (m.asleep > BOOL_RANDOM)
             mtmp.msleeping = m.asleep;
+        // src/sp_lev.c:2157-2190, explicit level-designer attributes.
+        if (m.seentraps) mtmp.mtrapseen = m.seentraps;
+        if (m.cancelled) mtmp.mcan = 1;
+        if (m.revived) mtmp.mrevived = 1;
+        if (m.avenge) mtmp.mavenge = 1;
+        if (m.stunned) mtmp.mstun = 1;
+        if (m.confused) mtmp.mconf = 1;
+        if (m.invis) mtmp.minvis = mtmp.perminvis = 1;
+        if (m.blinded) {
+            mtmp.mcansee = 0;
+            mtmp.mblinded = m.blinded % 127;
+        }
+        if (m.paralyzed) {
+            mtmp.mcanmove = 0;
+            mtmp.mfrozen = m.paralyzed % 127;
+        }
+        if (m.fleeing) {
+            mtmp.mflee = 1;
+            mtmp.mfleetim = m.fleeing % 127;
+        }
         if (m.waiting) {
             mtmp.mstrategy = (mtmp.mstrategy || 0) | STRAT_WAITFORU;
             if (is_vampshifter(mtmp) && mtmp.data.mlet !== MONSYMS.S_VAMPIRE
@@ -1927,9 +1951,10 @@ function find_montype(s, mgender) {
        settles the gender without the rn2(2); the roll only fires when the
        name matched a neuter slot of a two-gendered species. */
     const gv = { v: NEUTRAL };
-    const i = name_to_mon(s, gv);
+    const custom = game.extensionHost?.types.monsters.find(type => type.id === s);
+    const i = custom ? custom.index : name_to_mon(s, gv);
     let mgend = gv.v;
-    if (i >= LOW_PM && i < NUMMONS) {
+    if (i >= LOW_PM && (i < NUMMONS || custom)) {
         const ptr = game.mons[i];
         if (is_male(ptr) || is_female(ptr))
             mgend = is_female(ptr) ? FEMALE : MALE;
@@ -2018,6 +2043,19 @@ export function lspo_monster(idOrClass, x, y, opts) {
        MM_NOCOUNTBIRTH through mm_flags) */
     if (opts?.countbirth === false)
         m.mm_flags |= MM_NOCOUNTBIRTH;
+    if (opts?.tail === false) m.mm_flags |= MM_NOTAIL;
+    if (opts?.group === false) m.mm_flags |= MM_NOGRP;
+    if (opts?.adjacentok) m.mm_flags |= MM_ADJACENTOK;
+    if (opts?.ignorewater) m.mm_flags |= MM_IGNOREWATER;
+    m.invis = !!opts?.invisible;
+    m.cancelled = !!opts?.cancelled;
+    m.revived = !!opts?.revived;
+    m.avenge = !!opts?.avenge;
+    m.stunned = !!opts?.stunned;
+    m.confused = !!opts?.confused;
+    m.fleeing = opts?.fleeing ?? 0;
+    m.blinded = opts?.blinded ?? 0;
+    m.paralyzed = opts?.paralyzed ?? 0;
 
     if (table_form) {
         /* src/sp_lev.c:3300 female option, :3348 the mgend merge: the
@@ -2054,7 +2092,7 @@ export function lspo_monster(idOrClass, x, y, opts) {
         /* The closure runs even when creation failed; its objects then
            stay on the floor. Keep the carrier until the closure finishes. */
         if ((m.has_invent & CUSTOM_INVENT) && typeof opts?.inventory === 'function') {
-            const inventory = opts.inventory();
+            const inventory = opts.inventory(mtmp);
             if (inventory instanceof Promise)
                 return inventory.then(() => { spo_end_moninvent(); return mtmp; });
             spo_end_moninvent();
@@ -3301,7 +3339,9 @@ export async function load_special(name) {
     const { SPECIAL_LEVELS } = await import('./dat/levels.js');
     /* the C opens "<name>.lua" from the dlb; the scripts are keyed here by
        their base name */
-    const script = SPECIAL_LEVELS[name.replace(/\.lua$/, '')];
+    const id = name.replace(/\.lua$/, '');
+    const script = game.extensionHost?.builders?.has(id)
+        ? () => buildExtensionLevel(id) : SPECIAL_LEVELS[id];
     if (!script) {
         /* nhlua.c:2200 nhl_loadlua(): "(%s)" since it doesn't know whether
            the name is inside a dlb container */
@@ -3966,7 +4006,26 @@ const is_hole_sp = (t) => t === 13 /* HOLE */ || t === 14 /* TRAPDOOR */;
 // the per-cell test is sel_set_wall_property()'s (sp_lev.c:986):
 //     IS_STWALL(typ) || IS_TREE(typ) || typ == IRONBARS
 // Draws nothing.
+// src/sp_lev.c:5940 set_wallprop_in_selection(). Native scripts also retain
+// their existing positional rectangle form below.
+function set_wallprop_in_selection(sel, prop) {
+    create_des_coder();
+    if (sel === undefined) {
+        sel = selection_new();
+        selection_clear(sel, 1);
+    }
+    selection_iterate(sel, (x, y) => {
+        const loc = game.level.at(x, y);
+        if (loc && (IS_STWALL(loc.typ) || IS_TREE(loc.typ) || loc.typ === IRONBARS))
+            loc.wall_info = (loc.wall_info | 0) | prop;
+    });
+}
+
 export function lspo_non_passwall(x1, y1, x2, y2) {
+    if (x1 === undefined || typeof x1 === 'object') {
+        set_wallprop_in_selection(x1, W_NONPASSWALL);
+        return;
+    }
     for (let x = x1 + game.xstart; x <= x2 + game.xstart; x++)
         for (let y = y1 + game.ystart; y <= y2 + game.ystart; y++) {
             const loc = game.level.at(x, y);
@@ -3995,6 +4054,10 @@ export function lspo_exclusion(opts) {
 // src/sp_lev.c lspo_non_diggable() — W_NONDIGGABLE on every wall in the area
 // (absolute selection).
 export function lspo_non_diggable(x1, y1, x2, y2) {
+    if (x1 === undefined || typeof x1 === 'object') {
+        set_wallprop_in_selection(x1, W_NONDIGGABLE);
+        return;
+    }
     /* src/sp_lev.c:986 sel_set_wall_property() — stone/walls, trees and
        iron bars take the flag; doors (secret ones included) do not. */
     const flagit = (x, y) => {
@@ -4003,14 +4066,6 @@ export function lspo_non_diggable(x1, y1, x2, y2) {
                     || loc.typ === IRONBARS))
             loc.wall_info = (loc.wall_info | 0) | W_NONDIGGABLE;
     };
-    /* C with no selection argument stamps the whole map (selection_clear
-       with value 1), raw coordinates, no xstart shift. */
-    if (x1 === undefined) {
-        for (let x = 1; x < COLNO; x++)
-            for (let y = 0; y < ROWNO; y++)
-                flagit(x, y);
-        return;
-    }
     for (let x = x1 + game.xstart; x <= x2 + game.xstart; x++)
         for (let y = y1 + game.ystart; y <= y2 + game.ystart; y++)
             flagit(x, y);
@@ -4019,6 +4074,7 @@ export function lspo_non_diggable(x1, y1, x2, y2) {
 // src/sp_lev.c:5584 lspo_region(), the two castle forms: a plain lit/unlit
 // area, or a typed room record with a fill mode.
 export function lspo_region_full(opts) {
+    create_des_coder();
     if (Array.isArray(opts.area)) {
         /* region(selection.area(...), "lit"/"unlit") */
         const [ax1, ay1, ax2, ay2] = opts.area;
@@ -4065,7 +4121,9 @@ export function lspo_region_full(opts) {
     /* src/sp_lev.c:5652 — room_not_needed: a plain rectangle only needs its
        lighting set, but special rooms, irregular regions, and arrival rooms
        all get a real room record */
-    if (rtype === 0 && !opts.irregular && !opts.arrival_room) {
+    const room_not_needed = rtype === 0 && !opts.irregular && !opts.arrival_room
+        && !game.in_mk_themerooms;
+    if (room_not_needed || game.level.nroom >= MAXNROFROOMS) {
         /* light_region() */
         let lowx = dx1, hix = dx2, lowy = dy1, hiy = dy2;
         if (rlit) {

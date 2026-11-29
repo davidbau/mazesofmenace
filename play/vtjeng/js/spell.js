@@ -190,7 +190,6 @@ import { iter_mons_async, wakeup, xkilled } from './mon.js';
 import { monflee, monfleeMessage, youHear } from './monmove.js';
 import { noveltitle, hcolor, hliquid, mon_nam, Monnam } from './do_name.js';
 import { find_ac } from './u_init_inventory_attrs.js';
-import { note_unported } from './unported.js';
 // C spell.c:spelleffects() passes scroll-duplicate fake spellbooks to
 // read.c:seffects(). read.js imports study_book() from this module; both
 // bindings are used only inside function bodies, so the cycle is deferred
@@ -211,6 +210,7 @@ import {
     Sleep_resistance, Slimed, Stunned,
 } from './youprop.js';
 import { sync_impossible } from './source_steps.js';
+import { monster_attack_allowed } from './extension_api.js';
 
 // C ref: spell.c's spellmenu arguments. 0..MAXSPELL-1 double as svs.spl_book[]
 // indices while swapping two spells.
@@ -305,12 +305,9 @@ export function force_learn_spell(otyp, state = game) {
 // C ref: spell.c tport_spell() (1704-1756). The function-local static
 // save_tport keeps one temporarily hidden/added spell and its original slot
 // while teleport.c dotelecmd() runs dotele(). C's static storage starts with
-// a zeroed spell and index 0; the index is reset to MAXSPELL when the saved
-// slot is no longer available for a matching inverse operation.
-const save_tport = {
-    savespell: { sp_id: NO_SPELL, sp_lev: 0, sp_know: 0 },
-    tport_indx: 0,
-};
+// a zeroed spell and index 0 (state.save_tport, js/gstate.js); the index is
+// reset to MAXSPELL when the saved slot is no longer available for a matching
+// inverse operation.
 
 // teleport.c and spell.c define these action macros independently with the
 // same values. Keep the source mapping beside this helper for its caller.
@@ -324,6 +321,7 @@ export const TPORT_SPELL_ACTION = Object.freeze({
 
 export function tport_spell(what, state = game) {
     const { NOOP, HIDE, ADD, UNHIDE, REMOVE } = TPORT_SPELL_ACTION;
+    const save_tport = state.save_tport;
     state.svs ??= {};
     const spells = state.svs.spl_book ??= [];
     let index;
@@ -783,8 +781,10 @@ export async function learn(state = game, env = {}) {
     const random = randomSource(env);
     const spbook = state.context?.spbook ?? {};
     const book = spbook.book;
+    // the book can be destroyed mid-study without interrupting the hero
     if (!book) {
-        if (state === game) note_unported('pline.c impossible');
+        spbook.delay = 0;
+        spbook.o_id = 0;
         return 0;
     }
 
@@ -1995,7 +1995,8 @@ export async function cast_chain_lightning(state = game, env = {}) {
         while (clq.head < delay_tail) {
             const zap = { ...clq.q[clq.head++] };
             const mon = m_at(zap.x, zap.y, state);
-            if (mon) {
+            // phase2/extensions/API.md, `attack_monster` "magic:lightning".
+            if (mon && await monster_attack_allowed(mon, 'magic:lightning', false, state)) {
                 state.gn.notonhead = mon.mx !== state.gb.bhitpos.x
                     || mon.my !== state.gb.bhitpos.y;
                 // C BZ_U_SPELL(AD_ELEC - 1) = 10 + AD_ELEC - 1.

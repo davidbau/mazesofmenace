@@ -155,7 +155,7 @@ import { MONSYMS } from './monst_data.js';
 import { mon_adjust_speed } from './worn.js';
 import { G_GONE } from './const.js';
 import { Something } from './const.js';
-import { obj_merge_light_sources } from './light.js';
+import { obj_merge_light_sources, transient_light_cleanup } from './light.js';
 import { shk_your } from './shk.js';
 import { Role_if } from './attrib.js';
 import { glyph_at } from './display.js';
@@ -2271,8 +2271,10 @@ export async function do_blinding_ray(obj) {
     if (mtmp) {
         const { flash_hits_mon } = await import('./uhitm.js');
         await flash_hits_mon(mtmp, obj);
-        await see_monster_closeup(mtmp, true);
+        if (obj.otyp === ONAMES.EXPENSIVE_CAMERA)
+            await see_monster_closeup(mtmp, true);
     }
+    await transient_light_cleanup();
 }
 
 async function use_camera(obj) {

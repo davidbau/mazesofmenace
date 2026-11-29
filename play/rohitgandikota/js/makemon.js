@@ -511,6 +511,9 @@ export function reset_mvitals() {
         born: 0,
         died: 0,
     }));
+    // Phase2 API: each appended species starts with its own birth/death row.
+    const additions = game.extensionHost?.types.monsters ?? [];
+    game.mvitals.splice(NUMMONS, 0, ...additions.map(type => ({ ...type.vitality })));
 }
 
 // src/makemon.c:1542 mbirth_limit()

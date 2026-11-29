@@ -225,33 +225,24 @@ function read_mkroom(slot, record) {
     Object.assign(slot, record, { sbrooms: [...record.sbrooms] });
 }
 
-// C ref: mkroom.c rest_room() (875-886). `records` holds the rooms in the
-// order mkroom.c save_room() writes them: each room, then its subrooms,
-// recursively. Each subroom is read into the next gs.subrooms[] slot, and
-// the slot's room number comes from its index, as C derives it from the
-// slot's address. C reads a subroom's own subrooms into that same slot,
-// because gn.nsubroom only advances after the inner read returns; the
-// slot then holds the innermost record, the loop re-reads the overwritten
-// nsubrooms, and the skipped slot after it keeps its zero record. Themed
-// rooms nest subrooms this way, so the port follows C here. The map still
-// gives the skipped slot's room number to the inner subroom's squares, and
-// js/dungeon.js mapseen_room() reads that slot as C reads svr.rooms[].
+// C ref: mkroom.c rest_room(). `records` holds the rooms in the order
+// mkroom.c save_room() writes them: each room, then its subrooms,
+// recursively. Each subroom goes back into the gs.subrooms[] slot it was
+// created in, which its roomnoidx names, since levl[][].roomno refers to a
+// subroom by its slot and sort_rooms() can change the save order.
 function rest_room(slot, records, state) {
     read_mkroom(slot, records.next().value);
     for (let i = 0; i < (slot.nsubrooms ?? 0); i++) {
-        const n = state.nsubroom;
-        // An empty slot takes the record's own room object (the saved link),
-        // so a level without nested subrooms keeps its room objects.
-        state.subrooms[n] ??= slot.sbrooms[i] ?? zero_room();
-        slot.sbrooms[i] = state.subrooms[n];
-        rest_room(state.subrooms[n], records, state);
-        // Each slot gn.nsubroom advances past gets its slot number for
-        // js/dungeon.js ROOM_INDEX(): slot n, or after a nested read the
-        // skipped slot past it.
-        const advanced = state.nsubroom++;
-        state.subrooms[advanced] ??= zero_room();
-        state.subrooms[advanced].roomnoidx = MAXNROFROOMS + 1 + advanced;
-        state.subrooms[advanced].resident = null;
+        const tmproom = zero_room();
+        rest_room(tmproom, records, state);
+        let sidx = tmproom.roomnoidx - (MAXNROFROOMS + 1);
+        if (!(sidx >= 0 && sidx < MAXNROFROOMS)) {
+            sync_impossible(`rest_room: bad subroom index ${sidx}`, state);
+            sidx = state.nsubroom;
+        }
+        tmproom.resident = null;
+        state.subrooms[sidx] = slot.sbrooms[i] = tmproom;
+        state.nsubroom++;
     }
 }
 
@@ -1112,7 +1103,13 @@ function shrine_pos(roomno, state, random) {
     let deltaY = troom.hy - troom.ly;
     let y = troom.ly + Math.trunc(deltaY / 2);
     if ((deltaY % 2) && random.rn2(2)) y++;
-    return { x, y };
+    const buf = { x, y };
+    // irregular room or the location is blocked
+    const loc = state.level.at(x, y);
+    if (roomno !== loc.roomno
+        || (loc.typ !== ROOM && loc.typ !== ICE && loc.typ !== CLOUD))
+        somexyspace(troom, buf, { state, random });
+    return buf;
 }
 
 // C ref: mkroom.c mktemple(). Picks an ordinary room, marks it as a temple,

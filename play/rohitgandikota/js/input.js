@@ -27,14 +27,14 @@ export function pushKeys(keys) {
    whichever feed mechanism (input queue or display.readKey) is in use. */
 let _readChain = Promise.resolve();
 
-export function nhgetch() {
-    const link = _readChain.then(() => nhgetch_core());
+export function nhgetch(kind = 'prompt') {
+    const link = _readChain.then(() => nhgetch_core(kind));
     /* keep the chain alive whether or not this read succeeds */
     _readChain = link.then(() => {}, () => {});
     return link;
 }
 
-async function nhgetch_core() {
+async function nhgetch_core(kind) {
     /* win/tty/wintty.c:4066 (tty_nhgetch) — reading a fresh key lifts the
        ESC message suppression. The order matters: more() sets WIN_STOP
        AFTER its dismissing read returns, so the flag survives exactly until
@@ -42,7 +42,7 @@ async function nhgetch_core() {
     game._win_stop = false;
     // Fire the capture hook before reading the next key
     const hook = game._preNhgetchHook;
-    if (hook) await hook();
+    if (hook) await hook(kind);
 
     let key;
     if (_inputQueue.length > 0) {

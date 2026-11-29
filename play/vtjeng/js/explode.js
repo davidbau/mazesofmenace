@@ -49,6 +49,8 @@ import {
     engulfing_u,
     u_at,
     uhim,
+    ismnum,
+    NON_PM,
 } from './const.js';
 import { isok } from './cmd_isok.js';
 import { exercise } from './attrib.js';
@@ -107,6 +109,7 @@ import {
     resists_magm,
     sticks,
     hides_under,
+    is_shapeshifter,
 } from './mondata.js';
 import {
     BOULDER,
@@ -176,7 +179,7 @@ import {
     shop_keeper,
 } from './shk.js';
 import { deltrap, t_at } from './trap.js';
-import { Tobjnam } from './objnam.js';
+import { an, Tobjnam } from './objnam.js';
 
 import { cansee } from './vision.js';
 import { destroy_items } from './zap_destroy_items.js';
@@ -187,7 +190,7 @@ import {
     zap_over_floor,
 } from './zap.js';
 import { breaks } from './dothrow.js';
-import { mon_pmname, Monnam, rndmonnam } from './do_name.js';
+import { Mgender, mon_pmname, Monnam, pmname, rndmonnam } from './do_name.js';
 import { done } from './end.js';
 import { encumber_msg } from './pickup.js';
 import {
@@ -204,6 +207,7 @@ import {
     Poison_resistance, Shock_resistance,
 } from './youprop.js';
 import { sync_impossible } from './source_steps.js';
+import { monster_attack_allowed } from './extension_api.js';
 
 // Note: C's table is column first while the screen is row first.  These are
 // the cmap indices for S_expl_tl through S_expl_br in C's explosion[3][3].
@@ -387,6 +391,7 @@ export async function explode(
     const shopdamage = { value: false };
     let generic = false;
     let doHallu = false;
+    let unmorphed = null;
     // C compares str with its hallu_buf by address; this marks that str
     // holds the hallucinatory text rather than the killer-name copy.
     let strIsHallu = false;
@@ -450,8 +455,13 @@ export async function explode(
 
     if (olet === MON_EXPLODE && type < 0) {
         str = state.killer?.name ?? '';
+        // mon_explodes() names a shape changer "explosion of <form>
+        // morphed into <other form>"; messages name the original form
+        const morphed = str.match(/morphed into an? (.*)$/u);
+        unmorphed = morphed ? `${s_suffix(morphed[1])} explosion` : null;
         doHallu = Hallucination(state.u)
-            && (str.includes("'s explosion") || str.includes("s' explosion"));
+            && (str.includes("'s explosion") || str.includes("s' explosion")
+                || str.includes('explosion of a'));
     }
 
     let adtyp;
@@ -577,12 +587,17 @@ export async function explode(
                         && type >= 0) uhurt = 0;
                 } else if (insideEngulfer) continue;
 
+                // phase2/extensions/API.md, `attack_monster` "magic:blast":
+                // a module monster that evades it is not hurt; the floor is.
+                const target = targetAt(xx, yy, state);
+                const evaded = target
+                    && !await monster_attack_allowed(target, 'magic:blast', false, state);
                 if (!(state.u?.uswallow && !state.context?.mon_moving)) {
                     await zap_over_floor(xx, yy, type, shopdamage,
                         false, explodingWandTyp, state, random, env);
                 }
                 const monster = targetAt(xx, yy, state);
-                if (!monster) continue;
+                if (!monster || (evaded && monster === target)) continue;
 
                 if (doHallu) {
                     str = hallucinatoryExplosion(state, env);
@@ -592,7 +607,7 @@ export async function explode(
                     await engulfer_explosion_msg(adtyp, olet, state, env);
                 } else if (cansee(xx, yy, state)) {
                     if (monster.m_ap_type) await seemimic_async(monster, state);
-                    await messageLine(`${Monnam(monster, state, env)} is caught in the ${str}!`,
+                    await messageLine(`${Monnam(monster, state, env)} is caught in the ${unmorphed ?? str}!`,
                         state, env);
                 }
 
@@ -610,7 +625,7 @@ export async function explode(
                     let mdam = dam;
                     if (await resist(monster, olet, 0, false, state, random)) {
                         if (cansee(xx, yy, state) || insideEngulfer)
-                            await messageLine(`${Monnam(monster, state, env)} resists the ${str}!`,
+                            await messageLine(`${Monnam(monster, state, env)} resists the ${unmorphed ?? str}!`,
                                 state, env);
                         mdam = Math.trunc((dam + 1) / 2);
                     }
@@ -672,7 +687,7 @@ export async function explode(
                 str = hallucinatoryExplosion(state, env);
                 strIsHallu = true;
             }
-            await messageLine(`You are caught in the ${str}!`, state, env);
+            await messageLine(`You are caught in the ${unmorphed ?? str}!`, state, env);
             state.iflags ??= {};
             state.iflags.last_msg = PLNMSG_CAUGHT_IN_EXPLOSION;
         }
@@ -709,11 +724,14 @@ export async function explode(
             else {
                 state.killer ??= { name: '', format: KILLED_BY };
                 if (olet === MON_EXPLODE) {
-                    // C explode.c:645-650. An unseen blast keeps the
-                    // caller's killer name ("gas spore's explosion") while
-                    // str says only "explosion"; otherwise the name is
-                    // restored from str unless str is the hallucinatory text.
-                    if (!generic && !strIsHallu) state.killer.name = str;
+                    // C explode.c:667-674. An unseen blast whose str is
+                    // "explosion" names that as the killer, not the
+                    // caller's "gas spore's explosion"; otherwise the name
+                    // is restored from str unless str is the hallucinatory
+                    // text.
+                    if (generic) {
+                        if (str === 'explosion') state.killer.name = str;
+                    } else if (!strIsHallu) state.killer.name = str;
                     state.killer.format = KILLED_BY_AN;
                 } else if (olet === TRAP_EXPLODE) {
                     // C explode.c:651-655 attributes a magical trap's fatal
@@ -809,9 +827,14 @@ export async function mon_explodes(mon, mattk, state = game, rawEnv = {}) {
             `unknown type for mon_explode ${mattk.adtyp}`, state, rawEnv);
         return;
     }
+    const recent_altform = ismnum(mon.cham) && is_shapeshifter(state.mons[mon.cham])
+        ? mon.data.pmidx : NON_PM;
     if (mon.mhp > 0) await mondead(mon, state, env);
     state.killer ??= { name: '', format: KILLED_BY };
-    state.killer.name = `${s_suffix(mon_pmname(mon, state))} explosion`;
+    state.killer.name = recent_altform !== NON_PM && is_shapeshifter(mon.data)
+        ? `explosion of ${an(mon_pmname(mon, state), state)} morphed into ${
+            an(pmname(state.mons[recent_altform], Mgender(mon, state)), state)}`
+        : `${s_suffix(mon_pmname(mon, state))} explosion`;
     state.killer.format = KILLED_BY_AN;
     await explode(mon.mx, mon.my, type, damage, MON_EXPLODE,
         adtyp_to_expltype(mattk.adtyp), state, env);

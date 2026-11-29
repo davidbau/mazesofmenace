@@ -44,6 +44,7 @@ import {
     NHW_MENU, ATR_NONE, tty_select_menu } from './tty/wintty.js';
 import { tty_cl_end_base } from './tty/wintty.js';
 import { NO_COLOR } from './terminal.js';
+import { selectGameExtensions } from './extension-menu.js';
 
 const ROWS = 24;
 
@@ -96,6 +97,10 @@ async function tty_askname() {
         for (;;) {
             tty_base_cursor();
             let c = String.fromCharCode(await nhgetch());
+            if (c === '?' && !name && game.extensionChoices?.length) {
+                await selectGameExtensions(game.extensionChoices);
+                continue;
+            }
             if (c === '\n' || c === '\r') break;
             if (c === '\x1b') { name = ''; break; } /* continue outer loop */
             if (c === '\b' || c === '\x7f') {
@@ -569,6 +574,10 @@ async function genl_player_setup(screenheight) {
                                                       f.initgend, f.initalign)));
         for (;;) {
             const c = String.fromCharCode(await nhgetch()).toLowerCase();
+            if (c === '?' && game.extensionChoices?.length) {
+                await selectGameExtensions(game.extensionChoices, '?');
+                continue;
+            }
             if (c === '\x1b' || c === 'q') return false;
             if (c === ' ' || c === '\n' || c === '\r') { pick4u = 'y'; break; }
             if (c === '@' || c === '*') { pick4u = 'a'; break; }

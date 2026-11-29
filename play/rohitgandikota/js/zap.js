@@ -87,7 +87,7 @@ import { MINV_ALL } from './const.js';
 import { MIM_OMIT_WAIT } from './const.js';
 import { MIM_REVEAL } from './const.js';
 import { TELL } from './const.js';
-import { LL_CONDUCT } from './const.js';
+import { LL_CONDUCT, LL_WISH, LL_ARTIFACT } from './const.js';
 import { G_GENOD } from './const.js';
 import { LARGEST_INT } from './const.js';
 import { W_SADDLE } from './const.js';
@@ -313,7 +313,7 @@ import { STONE, WATER, LAVAWALL, IRONBARS, IS_SINK, POOL, MOAT, WEB, u_at,
          NO_TRAP_FLAGS, FORCETRAP, ENGRAVE, FACE, FOOT, LEG,
          COST_DRAIN, TIMEOUT, INTRINSIC,
          ANIMATE_SPELL, In_sokoban, Upolyd } from './const.js';
-import { mungspaces } from './hacklib.js';
+import { mungspaces, strncmpi } from './hacklib.js';
 import { display_binventory, hands_obj, hold_another_object } from './invent.js';
 import { force_decor, u_safe_from_fatal_corpse } from './pickup.js';
 import { an, aobjnam, doname } from './objnam.js';
@@ -346,7 +346,7 @@ import { losexp, more_experienced } from './exper.js';
 import { encumber_msg, exercise, Fast, Very_fast } from './attrib.js';
 import { A_WIS } from './const.js';
 import { rn1 } from './rng.js';
-import { livelog_add, Norep, pline_The, You, Your, You_feel,
+import { Norep, pline_The, You, Your, You_feel,
          You_hear } from './pline.js';
 import { pline } from './display.js';
 import { An, The, distant_name, vtense, xname, Yname2, yname, makeplural,
@@ -1951,18 +1951,33 @@ async function wishcmdassist(triesleft) {
     await tty_destroy_nhwindow(win);
 }
 
-/* src/zap.c:6221 MAX_WISH_HISTORY / wish_history[] — the wish history is
-   DEBUG-only and the contest build does not define DEBUG, so the list
-   stays empty and the add/menu bodies compile away. */
+// src/zap.c:6267-6355. The Phase Two recorder enables DEBUG. Keep the
+// ring in chronological order so its owner also supports continuous saves.
 const MAX_WISH_HISTORY = 20;
-const wish_history = new Array(MAX_WISH_HISTORY).fill(null);
 
-// src/zap.c:6227 wish_history_add() — body is #ifdef DEBUG; no-op here.
-function wish_history_add(buf) {
+export function wish_history_add(buf) {
+    if (!game.wizard) return;
+    const history = (game.wish_history ||= []);
+    if (history.some(entry => strncmpi(entry, buf, entry.length) === 0)) return;
+    history.push(buf);
+    if (history.length > MAX_WISH_HISTORY) history.shift();
 }
 
-// src/zap.c:6275 wish_history_menu() — body is #ifdef DEBUG; no-op here.
-function wish_history_menu(buf) {
+async function wish_history_menu(buf) {
+    const { tty_start_menu, tty_add_menu, tty_end_menu, tty_select_menu,
+        NHW_MENU, ATR_NONE } = await import('./tty/wintty.js');
+    const { MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, PICK_ONE } = await import('./const.js');
+    const { NO_COLOR } = await import('./terminal.js');
+    const history = game.wish_history;
+    const win = tty_create_nhwindow(NHW_MENU);
+    tty_start_menu(win, MENU_BEHAVE_STANDARD);
+    for (let i = history.length - 1; i >= 0; i--)
+        tty_add_menu(win, null, i + 1, 0, 0, ATR_NONE, NO_COLOR,
+                     history[i], MENU_ITEMFLAGS_NONE);
+    tty_end_menu(win, 'Wish what?');
+    const picks = await tty_select_menu(win, PICK_ONE);
+    tty_destroy_nhwindow(win);
+    return picks.length ? history[picks[0] - 1] : buf;
 }
 
 // src/zap.c:6314 makewish() — grant one wish.
@@ -1985,10 +2000,8 @@ export async function makewish() {
             promptbuf += " (enter 'help' for assistance)";
         promptbuf += '?';
 
-        /* iflags.menu_requested && wish_history[0]: the DEBUG-only history
-           menu; the list is always empty here so getlin always runs */
-        if (game.iflags?.menu_requested && wish_history[0] && (tries === 0))
-            wish_history_menu(buf);
+        if (game.iflags?.menu_requested && game.wish_history?.length && tries === 0)
+            buf = await wish_history_menu(buf);
         else
             buf = await getlin(promptbuf, null);
 
@@ -2026,7 +2039,7 @@ export async function makewish() {
         } else if (otmp === nothing) {
             /* explicitly wished for "nothing", presumably attempting
                to retain wishless conduct */
-            livelog_add('declined to make a wish');
+            livelog_printf(LL_WISH, 'declined to make a wish');
             return;
         } else if (otmp === hands_obj) {
             wish_history_add(bufcpy);
@@ -2046,14 +2059,17 @@ export async function makewish() {
        result before the object is placed, matching src/zap.c:6387. */
     const wish = `"${bufcpy}", got "${doname(otmp)}"`;
     const oldwishes = game.u.uconduct.wishes || 0;
+    const artifactFlag = oldwisharti < (game.u.uconduct.wisharti || 0) ? LL_ARTIFACT : 0;
     const possessive = game.flags?.female ? 'her' : 'his';
     game.u.uconduct.wishes = oldwishes + 1; /* KMH */
     if (!oldwishes) {
-        livelog_add(`made ${possessive} first wish - ${wish}`);
+        livelog_printf(LL_CONDUCT | LL_WISH | artifactFlag,
+                       `made ${possessive} first wish - ${wish}`);
     } else if (!oldwisharti && game.u.uconduct.wisharti) {
-        livelog_add(`made ${possessive} first artifact wish - ${wish}`);
+        livelog_printf(LL_CONDUCT | LL_WISH | LL_ARTIFACT,
+                       `made ${possessive} first artifact wish - ${wish}`);
     } else {
-        livelog_add(`wished for ${wish}`);
+        livelog_printf(LL_WISH | artifactFlag, `wished for ${wish}`);
     }
 
     if (otmp.otyp === ONAMES.CORPSE

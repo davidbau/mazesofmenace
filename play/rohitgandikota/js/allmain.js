@@ -99,11 +99,14 @@ import { makedog } from './dog.js';
 import { init_attr, vary_init_attr, adjabil, Fast, Very_fast } from './attrib.js';
 import { com_pager } from './questpgr.js';
 import { player_selection, plnamesuffix, tty_init_nhwindows } from './plselect.js';
-import { adjust_menu_promptstyle, ATR_INVERSE } from './tty/wintty.js';
+import { adjust_menu_promptstyle, ATR_INVERSE, tty_create_nhwindow, NHW_MESSAGE } from './tty/wintty.js';
+import { remember_topl } from './tty/topl.js';
+import { installGameExtensions } from './extension-host.js';
 import { NO_COLOR } from './terminal.js';
 
 // src/allmain.c:698 init_sound_disp_gamewindows(), before character selection.
 function init_sound_disp_gamewindows() {
+    tty_create_nhwindow(NHW_MESSAGE);
     /* src/options.c:7188 — the default heading style */
     adjust_menu_promptstyle(game.iflags?.menu_headings
                             ?? { color: NO_COLOR, attr: ATR_INVERSE });
@@ -242,6 +245,10 @@ export async function newgame() {
             }
         }
     }
+
+    // Module selection is final. Register code and types before any native
+    // table reset or saved-state installation.
+    await installGameExtensions();
 
     /* sys/unix/unixmain.c — after the name is final, try to restore a
        saved game. A successful recover reinstalls the whole game state;
@@ -511,6 +518,7 @@ export async function newgame() {
         g.visited_ledgers.add(`${g.u.uz.dnum}:${g.u.uz.dlevel}`);
         const { save_engravings } = await import('./engrave.js');
         save_engravings();
+        remember_topl(true); // save_msghistory() keeps the pending insurance copy.
     }
 
     await welcome(true);
@@ -731,11 +739,14 @@ async function maybe_generate_rnd_mon() {
 //
 // The last one is a useful self-check: seed8000 records rn2(82), and 82 is
 // 40 + 14 * 3, so it only comes out right if the hero's Dexterity does.
-export async function moveloop_core() {
+export async function moveloop_core(resumeAtCommand = false) {
     if (game.program_state?.gameover)
         return;
     try {
-        await moveloop_core_turn();
+        if (resumeAtCommand)
+            await moveloop_command(true);
+        else
+            await moveloop_core_turn();
     } catch (error) {
         if (!error?.__nh_gameover)
             throw error;
@@ -1208,12 +1219,19 @@ async function moveloop_core_turn() {
         return;
     }
 
+    await moveloop_command();
+}
+
+// A restored command boundary has already run the turn preamble. Re-enter
+// the same command and post-command owners without repeating those effects.
+async function moveloop_command(resumeAtInput = false) {
+    const g = game;
     // Read and execute one command. The frame captured inside nhgetch shows
     // the message produced by the PREVIOUS command, which is why the message
     // must not be cleared here — rhack() clears it after reading the key and
     // before dispatching, so each message survives exactly until the frame
     // that displays it has been captured.
-    await rhack(0);
+    await rhack(0, resumeAtInput);
     await notice_all_mons_flush(); /* notices queued by a window erase's docrt */
 
     /* src/allmain.c:538 — a command that scheduled a level change takes it

@@ -25,7 +25,7 @@ import { setuhpmax } from './exper.js';
 import { minuhpmax, adjuhploss, losestr, ACURR } from './attrib.js';
 import { healmon } from './mon.js';
 import { monstseesu, monstunseesu, nonliving, is_demon, type_is_pname, pronoun_gender, eyecount } from './mondata.js';
-import { Antimagic, Free_action, Fire_resistance, Cold_resistance, Shock_resistance, Unaware, Blind } from './youprop.js';
+import { Antimagic, Free_action, Fire_resistance, Cold_resistance, Shock_resistance, Unaware, Blind, Blinded } from './youprop.js';
 import { pline_mon, verbalize, pline_The, set_msg_xy, You_feel, Norep } from './pline.js';
 import { MONSYMS } from './monst_data.js';
 import { KILLED_BY, DIED, EYE, A_DEX, TIMEOUT, MM_ANGRY, MM_NOMSG, PRONOUN_HALLU, ismnum, Mgender, Upolyd, plur, u_at, M_SEEN_REFL } from './const.js';
@@ -182,7 +182,7 @@ function spell_would_be_useless(mtmp, spellnum) {
     case MCAST_CURE_SELF:
         return mtmp.mhp === mtmp.mhpmax;
     case MCAST_BLIND_YOU:
-        return !!game.u.ublind;
+        return Blinded();
     default:
         return false;
     }

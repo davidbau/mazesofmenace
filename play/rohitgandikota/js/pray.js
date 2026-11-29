@@ -738,8 +738,7 @@ export async function doturn() {
 
     game.u.uconduct ||= {};
     if (!game.u.uconduct.gnostic) {
-        const { livelog_add } = await import('./pline.js');
-        livelog_add('rejected atheism by turning undead');
+        livelog_printf(LL_CONDUCT, 'rejected atheism by turning undead');
     }
     game.u.uconduct.gnostic = (game.u.uconduct.gnostic || 0) + 1;
 
@@ -2196,8 +2195,7 @@ export async function dopray() {
     game.u.uconduct ||= {};
     /* src/pray.c:2227 — first prayer logs the broken conduct */
     if (!game.u.uconduct.gnostic) {
-        const { livelog_add } = await import('./pline.js');
-        livelog_add('rejected atheism with a prayer');
+        livelog_printf(LL_CONDUCT, 'rejected atheism with a prayer');
     }
     game.u.uconduct.gnostic = (game.u.uconduct.gnostic || 0) + 1;
 

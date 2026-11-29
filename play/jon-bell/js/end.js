@@ -1426,8 +1426,8 @@ async function _yn_prompt(query, choices, defchoice, opts = {}) {
                 // painted. A NUL default has no following result message;
                 // nhgetch already cleared _pending_message, so the finally
                 // block's equality test cannot preserve this frame.
-                if (c === '\0')
-                    g._topl_sticky = wrapRow > 0 ? null : qbuf;
+                if (wrapRow > 0) g._topl_sticky = null;
+                else g._topl_sticky = g._topl_sticky_prompt = qbuf;
                 return c;
             };
             /* C topl.c:432-460 — ^P recalls message history.  msg_window:single
@@ -1850,7 +1850,12 @@ async function disclose(how, taken) {
         }
         c = ask ? await yn_function(qbuf, 'ynq', defquery, true) : defquery;
         if (c === 'y') {
-            g.iflags.force_invmenu = false; const _toplUnderMenu = g._topl_sticky; /* tty_dismiss_nhwindow docorner(offx) clears from offx-1 (wintty.c:3684), so row 0 survives only left of offx-1 */
+            g.iflags.force_invmenu = false;
+            /* wintty.c:1938-1940: the menu's tty_clear_nhwindow(WIN_MESSAGE)
+             * erases an answered prompt (toplin TOPLINE_NON_EMPTY, topl.c:544)
+             * -- only text left with toplin EMPTY survives beside the menu. */
+            if (g._topl_sticky && g._topl_sticky === g._topl_sticky_prompt) g._topl_sticky = null;
+            const _toplUnderMenu = g._topl_sticky; /* tty_dismiss_nhwindow docorner(offx) clears from offx-1 (wintty.c:3684), so row 0 survives only left of offx-1 */
             g._menu_search_row0_erased = false;
             const pendingBefore = !!g._pending_message;
             await display_inventory(null, true);
@@ -2237,8 +2242,10 @@ async function really_done(how) {
         /* end.c:1247 -> wintty.c:1880-1882: an already-seen prompt makes
          * WIN_MESSAGE EMPTY without erasing its physical text. Subsequent
          * menu input must retain that residue until something paints over it. */
-        if (have_windows && !g._topl_win_stop)
+        if (have_windows && !g._topl_win_stop) {
             g._topl_empty_sticky = g._topl_sticky;
+            g._topl_sticky_prompt = null; /* EMPTY, no longer an answered NON_EMPTY prompt */
+        }
         if (how !== PANICKED) {
             for (let obj = g.invent, nextobj = null; obj; obj = nextobj) {
                 nextobj = obj.nobj;

@@ -2108,10 +2108,12 @@ export async function do_gamelog() {
         tty_putstr(win, 0, 'Logged events:');
         let eventcnt = 0;
         for (const e of game.gamelog) {
+            if (!game.wizard && (e.flags & LL_SPOILER)) continue;
             if (!eventcnt++)
                 tty_putstr(win, 0, ' Turn');
             tty_putstr(win, 0, `${String(e.turn).padStart(5)}: ${e.text}`);
         }
+        if (!eventcnt) tty_putstr(win, 0, ' none');
         await tty_display_nhwindow(win);
         await tty_destroy_nhwindow(win);
         await notice_all_mons_flush();

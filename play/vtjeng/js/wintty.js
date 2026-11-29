@@ -485,6 +485,15 @@ export function term_clear_screen(state = game) {
     const display = state.nhDisplay;
     if (!display) return;
     display.clearScreen();
+    // Patch 006 nomux_reset_raw_mode(): the game has taken the screen, so
+    // raw output printed before the windows were up (configuration-file
+    // errors) is over and the cursor is the windows' again.
+    const raw = display.nomuxRaw;
+    if (raw?.active) {
+        raw.lastRow = raw.row;
+        raw.lastCol = raw.col;
+    }
+    Object.assign(raw ?? {}, { active: false, row: 0, col: 0 });
     for (const row of tty_status_state(state).screen) row.fill(null);
     erase_tty_screen(state);
 }
@@ -543,6 +552,21 @@ function erase_tty_screen(state) {
 // has switched on around the call. Returns the terminal cursor's zero-based
 // column after the call, or null when x or y is outside the window and the
 // cursor does not move.
+// The status cells are values that nothing writes in place: one frozen cell
+// per content serves every column, so that redrawing an unchanged status
+// line stores the cells already there (see js/display.js sharedOwner()).
+const STATUS_CELLS = new Map();
+function statusCell(ch, color, attr, owner) {
+    // Only an owner that is itself shared keys the table.
+    if (owner !== null && !Object.isFrozen(owner)) return { ch, color, attr, owner };
+    let byOwner = STATUS_CELLS.get(owner);
+    if (!byOwner) STATUS_CELLS.set(owner, byOwner = new Map());
+    const key = `${ch}\u0000${color}\u0000${attr}`;
+    let cell = byOwner.get(key);
+    if (!cell) byOwner.set(key, cell = Object.freeze({ ch, color, attr, owner }));
+    return cell;
+}
+
 function tty_putstatusfield(state, text, x, y, style = null, owner = null) {
     const tty = tty_status_state(state);
     const ncols = COLNO; // cw->cols
@@ -555,12 +579,8 @@ function tty_putstatusfield(state, text, x, y, style = null, owner = null) {
         const n = i + x;
         if (n >= ncols) continue;
         tty.data[y][n - 1] = text[i];
-        tty.screen[y][n - 1] = {
-            ch: text[i],
-            color: style?.color ?? NO_COLOR,
-            attr: style?.attr ?? 0,
-            owner,
-        };
+        tty.screen[y][n - 1] = statusCell(text[i], style?.color ?? NO_COLOR,
+            style?.attr ?? 0, owner);
         if (screenRow !== null) dropStatusOverlay(state, screenRow, n - 1);
         ++cursor;
     }
@@ -644,19 +664,22 @@ function render_status(state, rows, truncation_expected) {
             const column = tty_putstatusfield(state, text, x, y, style, owner);
             if (column !== null) cursor = [column, y];
         };
-        let finalxNow = null;
-        for (const field of rows[row]) {
+        // Recorder patch 007: finalx[row][NOW] starts at 0 and tracks the
+        // row's rightmost painted column as a maximum.
+        let finalxNow = 0;
+        for (const [i, field] of rows[row].entries()) {
             let x = field.x;
             const tlth = field.lth;
             if (field.redraw) {
                 if (field.kind === 'condition') {
-                    // 5036-5069: on the third row, line the conditions up
+                    // 5134-5168: on the third row, line the conditions up
                     // with BL_HUNGER on the row above, else right justify
-                    // them, else leave them where check_fields() put them.
-                    // fieldorder[row][i + 1] is BL_WEAPON, never BL_VERS, so
-                    // last_col stays cw->cols.
+                    // them, else leave them where check_fields() put them,
+                    // keeping room for a BL_VERS that follows them.
                     if (row === MAX_STATUS_ROWS - 1 && field.parts.length) {
-                        const last_col = cols;
+                        const next = rows[row][i + 1];
+                        const last_col = cols
+                            - (next?.kind === 'version' ? next.lth : 0);
                         const hunger = tty.before.get('hunger')
                             ?? { x: 0, y: 0 };
                         let cstart;
@@ -694,10 +717,16 @@ function render_status(state, rows, truncation_expected) {
                     if (x > cols) x = cols;
                 } else {
                     if (field.kind === 'version') {
-                        // 5185-5210: BL_VERS ends its row in both orders, so
-                        // it is right justified. fieldorder[row][i - 1] is
-                        // BL_TERRAIN, never BL_CONDITION, so x is not moved
-                        // to the conditions' end first.
+                        // 5287-5312: BL_VERS ends its row in both orders, so
+                        // it is right justified, starting where an indented
+                        // BL_CONDITION before it ended.
+                        const cond = tty.before.get('condition');
+                        if (i > 0 && rows[row][i - 1].kind === 'condition'
+                            && x !== cond.x + cond.lth) {
+                            x = cond.x + cond.lth;
+                            // tty_curs(WIN_STATUS, x, y)
+                            cursor = [x - 1, y];
+                        }
                         const vstart = cols - field.lth;
                         if (x < vstart) {
                             do {
@@ -718,14 +747,13 @@ function render_status(state, rows, truncation_expected) {
                 // not rendered => same text as before
                 x += tlth;
             }
-            finalxNow = x - 1;
+            if (x - 1 > finalxNow) finalxNow = x - 1;
             tty.before.set(field.key, {
                 x: field.x, y: field.y, lth: field.lth, style: field.style,
                 // The port's own: display.js _statusFlush() compares it.
                 text: field.text,
             });
         }
-        if (finalxNow === null) continue;
         const x = finalxNow;
         if ((x < tty.finalx[row] || !tty.finalx[row]) && x + 1 < cols) {
             // tty_curs(WIN_STATUS, x + 1, y); cl_end();

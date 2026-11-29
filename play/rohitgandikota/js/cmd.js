@@ -756,6 +756,7 @@ export async function hooked_tty_getlin(query, hook, suppress_history = false) {
         /* Strcat(strcat(strcpy(gt.toplines, query), " "), obufp): the
            prompt and the answer so far are what ^P recalls */
         game._toplines = `${query} ${buf}`;
+        game._topline_move = null; // FIELDS.md: prompt lines have no origin move.
         const c = String.fromCharCode(await nhgetch());
 
         if (c === '\x1b' || c === '\xff') {
@@ -2310,7 +2311,7 @@ async function rhack_movement_after(tlist, firsttime) {
     return false;
 }
 
-export async function rhack(key) {
+export async function rhack(key, resumeAtInput = false) {
     const firsttime = key === 0;
     /* src/cmd.c:3635 — every command begins with the menu-request and
        no-pickup markers cleared; set_move_cmd() re-raises nopick from
@@ -2318,15 +2319,16 @@ export async function rhack(key) {
        rhack() call (goto got_prefix_input) so the reset runs once per
        command; ours span two rhack() calls, so a pending prefix skips it. */
     const continuedPrefix = !!game._cmd_prefix_pending;
-    if (!continuedPrefix) {
+    if (!continuedPrefix && !resumeAtInput) {
         game.iflags.menu_requested = false;
         game.context.nopick = 0;
     }
-    game._cmd_prefix_pending = false;
+    if (!resumeAtInput)
+        game._cmd_prefix_pending = false;
     // src/cmd.c rhack(): a queued command keeps its identity and passes
     // through the same permission and prefix checks as a keyboard command.
     let queuedCommand = false, queuedEntry = null, queuedFunction = null;
-    const cmdq = cmdq_pop();
+    const cmdq = resumeAtInput ? null : cmdq_pop();
     if (cmdq) {
         queuedCommand = true;
         if (cmdq.typ === CMDQ_EXTCMD && cmdq.ec_entry) {
@@ -2341,8 +2343,10 @@ export async function rhack(key) {
     if (key === 0 && !queuedCommand) {
         // Read key from input
         live_input = true;
-        await flush_screen(1);
-        key = await nhgetch();
+        if (!resumeAtInput)
+            await flush_screen(1);
+        // phase2/README.md: only parse's first read is a save boundary.
+        key = await nhgetch(continuedPrefix ? 'prompt' : 'command');
         game.command_count = 0;
         /* NOTE: the pre-dispatch topline clear happens BELOW, after the
            count-prefix digits are collected — a digit key leaves the
@@ -2367,7 +2371,7 @@ export async function rhack(key) {
         && (num_pad_count ? ch0 === 'n' : (ch0 >= '0' && ch0 <= '9'))) {
         let cnt = 0;
         if (num_pad_count) {
-            key = await nhgetch();
+            key = await nhgetch('count');
             ch0 = String.fromCharCode(key);
         }
         while (ch0 >= '0' && ch0 <= '9') {
@@ -2388,7 +2392,7 @@ export async function rhack(key) {
                     display.setCursor(
                         Math.min(ctext.length, (display.cols ?? 80) - 1), 0);
             }
-            key = await nhgetch();
+            key = await nhgetch('count');
             ch0 = String.fromCharCode(key);
         }
         if (ch0 === '\x1b') {          /* esc cancels count (TH) */

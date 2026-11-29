@@ -398,10 +398,10 @@ export class TtyMenu {
         let fresh = true;
         let finished = false;
         /* C wintty.c:1334-1399 counting/count/reset_count */
-        let counting = false, count = 0, reset_count = true;
+        let counting = false, count = 0, countBig = 0n, reset_count = true;
 
         while (!finished) {
-            if (reset_count) { counting = false; count = 0; }
+            if (reset_count) { counting = false; count = 0; countBig = 0n; }
             else reset_count = true;
             if (fresh) { this._renderPage(curr_page); fresh = false; }
             else this._publish();
@@ -450,10 +450,13 @@ export class TtyMenu {
              * choice even when it is a digit (menu_objsyms uses '0'..'5'). */
             if (morc >= '0' && morc <= '9'
                 && !this.mlist.slice(from, to).some((c) => c.aInt && c.selector === morc)) {
-                /* C wintty.c:1570-1602: digits build a count; leading zeros
-                 * are ignored. */
-                count = count * 10 + (key - 48);
-                if (count !== 0) { counting = true; reset_count = false; }
+                /* C wintty.c:1570-1602: digits build a count via AppendLongDigit;
+                 * on 64-bit signed long overflow it returns -1L and continues
+                 * with reset_count still TRUE.  Leading zeros are ignored. */
+                countBig = countBig * 10n + BigInt(key - 48);
+                if (countBig > 0x7fffffffffffffffn) continue;
+                count = Number(countBig);
+                if (countBig !== 0n) { counting = true; reset_count = false; }
             } else if (key === 27 && counting) {
                 /* C: ESC only stops the count. */
             } else if (key === 27 /* '\033' */) {

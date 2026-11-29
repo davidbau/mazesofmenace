@@ -1790,13 +1790,31 @@ export async function get_count(allowchars, inkey, maxcount, count, gc_flags) {
                 // Current windowport spelling of clear_nhwindow(WIN_MESSAGE),
                 // custompline(SUPPRESS_HISTORY) and mark_synch(). The last echo
                 // is display bookkeeping, not an extra command-count value.
+                /* clear_nhwindow erases (and homes to) row 0 only when it holds
+                 * something (toplin not EMPTY, wintty.c:1047-1057) */
+                const _row0Held = String(g._screen_output || '').split('\n')[0].replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim() !== '';
                 g._pending_message = '';
                 g._resultMessage = null;
                 g._topl_suppress_history = true;
+                const _hidden = msgtype_suppressed(qbuf);
                 await pline(qbuf);
-                await flush_screen(1);
-                set_cursor(qbuf.length, 0);
-                count.echo = qbuf;
+                if (_hidden) {
+                    if (_row0Held) {
+                        g._topl_sticky = null;
+                        g._topl_empty_sticky = null;
+                        await flush_screen(1);
+                        set_cursor(0, 0);
+                    }
+                } else if (msgtype_is_stop(qbuf)) {
+                    /* a MSGTYPE=stop echo was paged by its own more()
+                     * (pline.c:283-284), which leaves the cursor home
+                     * (topl.c:240-246) for the next key read. */
+                    set_cursor(0, 0);
+                } else {
+                    await flush_screen(1);
+                    set_cursor(qbuf.length, 0);
+                    count.echo = qbuf;
+                }
             }
         }
         if (historicmsg || (conditionalmsg && BigInt(count.value) !== first))
@@ -6717,8 +6735,12 @@ export async function getObjFromGetobj(word, okfn, ctrlflags) {
                     if (cnt < 0 || (cntgiven && BigInt(o.quan) < BigInt(cnt))) {
                         // C invent.c:2064 You() flushes the pending getobj status
                         // update (2049), including status erased by its menu.
-                        pline_flush_point();
-                        await force_more(`You don't have that many!  You have only ${o.quan}.`);
+                        /* pline.c:246-262: a MSGTYPE hide/norep rule drops it unpaged. */
+                        const _many = `You don't have that many!  You have only ${o.quan}.`;
+                        if (!msgtype_suppressed(_many)) {
+                            pline_flush_point();
+                            await force_more(_many);
+                        }
                         g._pending_message = prompt;
                         g._prevmsg = prompt + ' ';
                         await flush_screen(1);
@@ -11435,6 +11457,10 @@ async function _look_here_pile(objCnt = null, pickedSome = false, skipDfeature =
         g._resultMessage = '';
         g._resultMessageJoins = null;
     }
+    if (g._topl_sticky && g._topl_sticky === g._topl_sticky_prompt) {
+        g._topl_empty_sticky = g._topl_sticky;
+        g._topl_sticky_prompt = null;
+    }
     /* C invent.c:4299-4306 — one shared namer per object, in nexthere
      * order.  A feelable cockatrice uses doname without the price flag and
      * ends the list; all other entries use doname_with_price.  doname_base
@@ -15844,7 +15870,7 @@ async function _do_look_lookat(x, y) {
     /* pager.c:741-795 lookat() switches on glyph_at(): a secret door PAINTED as
      * a closed/open door cmap reads that door's defsym explanation ("closed
      * door"), not "wall" -- leave it to the cmap-default arm below. */
-    const _sdoorPaintedDoor = !!cell && (cell.typ | 0) === SDOOR
+    const _sdoorPaintedDoor = !!cell && ((cell.typ | 0) === SDOOR || (IS_WALL(cell.typ) && cell.typ !== DBWALL))
         && dglyph?.cls === GLYPHCLS_CMAP && _is_cmap_door(dglyph.cmap | 0);
     if (cell && !_wallPaintedCorr && !_sdoorPaintedDoor && ((IS_WALL(cell.typ) && cell.typ !== DBWALL) || (cell.typ | 0) === SDOOR || _doorAsWall)) {
         /* pager.c:707 lookat() dispatches on the PAINTED glyph.  A reveal_terrain

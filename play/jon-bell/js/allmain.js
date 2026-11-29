@@ -970,7 +970,7 @@ export async function newgame() {
                 standing = '';
             }
         }
-        if (standing !== '') await topl_more_page(standing, g.u?.uac ?? 0);
+        if (standing !== '' && !g._topl_win_stop) await topl_more_page(standing, g.u?.uac ?? 0);
     }
     g.disp = g.disp || { botl: 0, botlx: 0, time_botl: 0, toplin: 0, inmore: 0 };
     g.disp.botlx = 1;

@@ -64,11 +64,7 @@ export const is_door_mappear = (mon) =>
     && (mon.mappearance === MONSYMS.S_hcdoor
         || mon.mappearance === MONSYMS.S_vcdoor);
 
-// include/monst.h:255 mon_offmap() — ((mon)->mstate != MON_FLOOR).
-//
-// mstate is not tracked yet, so `| 0` makes an absent value read as MON_FLOOR
-// (0) and the monster counts as on the map. Without that coercion `undefined
-// !== 0` is true and EVERY monster reads as off-map, which would make
-// movemon skip the entire level.
-import { MON_FLOOR } from './const.js';
-export const mon_offmap = (mon) => (mon.mstate | 0) !== MON_FLOOR;
+// f08 include/monst.h:266-269. Arrival and terrain-effect flags can coexist
+// with a floor monster; only the placement bits take it off the map.
+import { MON_OFF_MAP_BITS } from './const.js';
+export const mon_offmap = (mon) => (mon.mstate & MON_OFF_MAP_BITS) !== 0;

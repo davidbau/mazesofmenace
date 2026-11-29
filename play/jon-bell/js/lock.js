@@ -42,7 +42,7 @@ import { CQ_REPEAT, CQ_CANNED, CMDQ_DIR, CMDQ_KEY, CMDQ_USER_INPUT, NHKF_GETDIR_
 import { impossible, pline, pline_The, You_hear, You_cant, There } from './pline.js';
 import { force_more, newsym, feel_newsym, flush_screen, docrt_flags, _darken_room_floor, show_glyph_cell, canseemon, Unaware, Deaf } from './display.js';
 import { mb_trapped } from './monmove.js';
-import { capture_pre_movemon_botl, _topl_joins_snapshot, commit_force_messages } from './display.js';
+import { capture_pre_movemon_botl, _topl_joins_snapshot, commit_force_messages, msgtype_suppressed } from './display.js';
 import { topl_park_cursor, pline_flush_point, putmsghistory, feel_location, flush_pending_messages, _topl_stash_result } from './display.js';
 import { block_point, recalc_block_point, vision_recalc, unblock_point } from './vision.js';
 import { nhgetch } from './input.js';
@@ -632,7 +632,7 @@ async function _ynq(query) {
         }
         if (ch === 'y' || ch === 'n' || ch === 'q') {
             g._pending_message = '';
-            if (ch !== 'y') g._topl_sticky = prompt;
+            g._topl_sticky = g._topl_sticky_prompt = prompt;
             _filed(ch);
             return ch;
         }
@@ -891,6 +891,7 @@ function _forceEmit(msg, botl = capture_pre_movemon_botl()) {
 }
 
 async function _forceEmitPaged(msg) {
+    if (msgtype_suppressed(msg)) return;
     const botl = capture_pre_movemon_botl();
     /* C topl.c:262-276 update_topl: after ESC at a --More-- (WIN_STOP) a pline
      * that fits is appended to toplines but never drawn; the live pline path

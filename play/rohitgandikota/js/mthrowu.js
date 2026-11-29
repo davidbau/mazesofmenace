@@ -755,9 +755,6 @@ export async function m_throw(mon, x, y, dx, dy, range, obj) {
     game.thrownobj = null;
 }
 
-/* src/mthrowu.c:889 — static long do_not_annoy in return_from_mtoss() */
-let do_not_annoy = 0;
-
 // src/mthrowu.c:851 return_from_mtoss() — an autoreturn weapon flies back to
 // the monster that threw it.
 async function return_from_mtoss(magr, otmp, tethered_weapon) {
@@ -790,10 +787,10 @@ async function return_from_mtoss(magr, otmp, tethered_weapon) {
         x = magr.mx;
         y = magr.my;
         if (!impaired && rn2(100)) {
-            if (!do_not_annoy || (game.moves - do_not_annoy) > 500) {
+            if (!game.do_not_annoy || (game.moves - game.do_not_annoy) > 500) {
                 await pline(`${Tobjnam(otmp, 'return')} to ${
                     s_suffix(mon_nam(magr))} ${mbodypart(magr, HAND)}!`);
-                do_not_annoy = game.moves;
+                game.do_not_annoy = game.moves;
             }
             if (otmp) {
                 add_to_minv(magr, otmp);

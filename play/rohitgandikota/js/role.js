@@ -16,7 +16,7 @@ import { ROLE_CHAOTIC, ROLE_LAWFUL, ROLE_NEUTRAL, ROLE_MALE, ROLE_FEMALE, ROLE_N
 import { s_suffix, strsubst, strkitten, strstri } from './hacklib.js';
 import { rn2 } from './rng.js';
 import { roles, races, genders, aligns } from './role_data.js';
-import { mons as MONS_INIT, PMNAMES, MSOUND, MFLAGS } from './monst_data.js';
+import { mons as MONS_INIT, NUMMONS, PMNAMES, MSOUND, MFLAGS } from './monst_data.js';
 import { ONAMES, SKILLS } from './objects_data.js';
 
 // include/monflag.h — msound is a number in the generated table. Assigning the
@@ -365,6 +365,10 @@ const is_neuter = (pm) => !!(pm.mflags2 & M2_NEUTER);
 // the shared generated one.
 export function reset_mons() {
     game.mons = MONS_INIT.map(m => ({ ...m }));
+    // Phase2 API: native indexes and random-generation bounds stay fixed.
+    const additions = game.extensionHost?.types.monsters ?? [];
+    game.mons.splice(NUMMONS, 0,
+                     ...additions.map(type => structuredClone(type.data)));
     return game.mons;
 }
 
@@ -458,6 +462,12 @@ export function role_init(initrole, initalign) {
                 if (roles[i].lgod) { game.pantheon = i; break; }
         }
     }
+
+    // src/role.c:2084-2085: deity gender follows the chosen pantheon and
+    // starting alignment. A leading underscore marks a goddess.
+    const pantheon = urole.lgod ? urole : roles[game.pantheon];
+    const deity = [pantheon.lgod, pantheon.ngod, pantheon.cgod][initalign];
+    game.quest_godgend = deity?.startsWith('_') ? 1 : 0;
 
     if (pmIndex(urole.mnum) === PMNAMES.PM_CLERIC) {
         game.objects[ONAMES.SPE_LIGHT].oc_skill = SKILLS.P_CLERIC_SPELL;

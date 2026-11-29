@@ -9,7 +9,8 @@
 // Nothing here draws.
 
 import { game } from './gstate.js';
-import { OCLASSES, ONAMES, MATERIALS, SKILLS, objects } from './objects_data.js';
+import { OCLASSES, ONAMES, MATERIALS, SKILLS } from './objects_data.js';
+import { extensionObjectType } from './extension-types.js';
 import { MFLAGS, PMNAMES, MONSYMS } from './monst_data.js';
 import { humanoid, noncorporeal, dmgtype } from './mondata.js';
 import { pm_to_cham } from './mon.js';
@@ -85,7 +86,7 @@ export const Is_pudding = (o) =>
 
 // include/obj.h:337 Is_container()
 export const Is_container = (o) =>
-    o.otyp >= ONAMES.LARGE_BOX && o.otyp <= ONAMES.BAG_OF_TRICKS;
+    (o.otyp >= ONAMES.LARGE_BOX && o.otyp <= ONAMES.BAG_OF_TRICKS) || Is_box(o);
 
 // include/obj.h:340 SchroedingersBox()
 export const SchroedingersBox = (o) => o.otyp === ONAMES.LARGE_BOX && o.spe === 1;
@@ -150,22 +151,26 @@ export const pair_of = (o) =>
 export const is_axe = (otmp) =>
     (otmp.oclass === OCLASSES.WEAPON_CLASS
      || otmp.oclass === OCLASSES.TOOL_CLASS)
-    && objects[otmp.otyp].oc_skill === SKILLS.P_AXE;
+    && game.objects[otmp.otyp].oc_skill === SKILLS.P_AXE;
 
 // include/obj.h:274 stone_missile() — gemstone/mineral thing that can be
 // launched; rings are excluded even when made of gemstone.
 export const stone_missile = (o) =>
-    (objects[o.otyp].oc_material === MATERIALS.GEMSTONE
-     || objects[o.otyp].oc_material === MATERIALS.MINERAL)
+    (game.objects[o.otyp].oc_material === MATERIALS.GEMSTONE
+     || game.objects[o.otyp].oc_material === MATERIALS.MINERAL)
     && o.oclass !== OCLASSES.RING_CLASS;
 
 // include/obj.h:264 is_poisonable() — launcher ammo, plus the permanently
 // poisoned artifact (Grimtooth).
 export const is_poisonable = (otmp) =>
     (otmp.oclass === OCLASSES.WEAPON_CLASS
-     && objects[otmp.otyp].oc_skill >= -SKILLS.P_SHURIKEN
-     && objects[otmp.otyp].oc_skill <= -SKILLS.P_BOW)
+     && game.objects[otmp.otyp].oc_skill >= -SKILLS.P_SHURIKEN
+     && game.objects[otmp.otyp].oc_skill <= -SKILLS.P_BOW)
     || permapoisoned(otmp);
 
 // include/obj.h Is_box()
-export const Is_box = (otmp) => (otmp.otyp === ONAMES.LARGE_BOX || otmp.otyp === ONAMES.CHEST);
+export function Is_box(otmp) {
+    // Phase2 API: only box prototypes confer container identity.
+    const like = extensionObjectType(otmp.otyp)?.like ?? otmp.otyp;
+    return like === ONAMES.LARGE_BOX || like === ONAMES.CHEST;
+}

@@ -73,6 +73,7 @@ import {
     obj_extract_self,
     add_to_minv,
     add_to_container,
+    delete_contents,
 } from './invent.js';
 import { y_n } from './cmd.js';
 import { dmonsfree, makemon, mongets } from './makemon_create.js';
@@ -104,6 +105,7 @@ import {
     objectType,
     obj_no_longer_held,
     place_object,
+    dealloc_obj,
     weight,
     curse,
     free_omonst,
@@ -309,11 +311,17 @@ function cloneBonesRooms(rooms) {
 // 65-100) does the artifact bookkeeping for the new game and marks partly
 // eaten food in a tended shop as not for sale.
 function resetobjs(ochain, restore, state) {
-    for (let otmp = ochain; otmp; otmp = otmp.nobj) {
+    for (let otmp = ochain, nobj; otmp; otmp = nobj) {
+        nobj = otmp.nobj;
         if (otmp.cobj) resetobjs(otmp.cobj, restore, state);
-        // in_use objects: C calls obj_extract_self and dealloc_obj. The port
-        // skips extraction (no dealloc equivalent) and leaves them in place.
-        // They should not appear in normal play at this point.
+        if (otmp.in_use) {
+            // a bag of holding that was blowing up when the hero died takes
+            // what it still holds with it
+            if (otmp.cobj) delete_contents(otmp, { state });
+            obj_extract_self(otmp, { state });
+            dealloc_obj(otmp, { state });
+            continue;
+        }
 
         if (restore) {
             // artifact bookkeeping needs to be done during restore; other
@@ -1083,9 +1091,8 @@ function restobjchn_ghostly(ochain, frozen, ghost, state) {
 
 // C ref: restore.c find_lev_obj() (71-107). The restored fobj chain is
 // reversed and every object freed, then each is put back with
-// place_object(), so the head of the saved chain ends on top of its pile,
-// boulders stay above other objects, and obj_no_longer_held() gives a
-// crysknife its chance to revert. Rooms have no resident yet (set_residency()
+// place_object(), so the head of the saved chain ends on top of its pile and
+// boulders stay above other objects. Rooms have no resident yet (set_residency()
 // comes later in getlev()), so place_object() clears every no_charge and
 // costly_alteration() finds no shopkeeper. The ball and chain fixup applies
 // only to the hero's own level in a saved game, never to bones.
@@ -1101,9 +1108,15 @@ async function find_lev_obj(state) {
         fobjtmp = otmp;
     }
     const env = { state };
-    while ((otmp = fobjtmp) != null) {
-        fobjtmp = otmp.nobj;
-        await place_object(otmp, otmp.ox, otmp.oy, env);
+    // getlev() runs with program_state.in_getlev set
+    state.program_state.in_getlev = 1;
+    try {
+        while ((otmp = fobjtmp) != null) {
+            fobjtmp = otmp.nobj;
+            await place_object(otmp, otmp.ox, otmp.oy, env);
+        }
+    } finally {
+        state.program_state.in_getlev = 0;
     }
 }
 
@@ -1141,6 +1154,8 @@ async function purgeDefunctBonesMonsters(state) {
 export async function ghostly_getlev_monsters(state) {
     const { hide_monst } = await import('./restore.js');
     for (let mtmp = state.level?.monlist; mtmp; mtmp = mtmp.nmon) {
+        // getlev()'s placement loop: a bones monster banks no movement.
+        mtmp.movement = 0;
         if (!mtmp.isshk) {
             mtmp.mpeaceful = (is_unicorn(mtmp.data)
                 && Math.sign(state.u.ualign.type)

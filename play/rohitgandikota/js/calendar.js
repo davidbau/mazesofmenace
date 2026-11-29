@@ -64,13 +64,14 @@ export function getnow() {
                   d.getHours(), d.getMinutes(), d.getSeconds());
 }
 
-// C's time_t form of getnow(), used for the saved ubirthday value. The
-// contest recordings use UTC-4 when converting their fixed wall time.
+// C's time_t form of getnow(), used for the saved ubirthday value.
+// Phase Two supplies minutes west of UTC. Legacy recordings used UTC-4.
 export function getnow_seconds() {
     const t = time_from_yyyymmddhhmmss(game.fixed_datetime);
     if (t)
         return Date.UTC(t.tm_year + 1900, t.tm_mon, t.tm_mday,
-                        t.tm_hour, t.tm_min, t.tm_sec) / 1000 + 4 * 60 * 60;
+                        t.tm_hour, t.tm_min, t.tm_sec) / 1000
+            + (game.fixed_tzOffset ?? 240) * 60;
     return Math.floor(Date.now() / 1000);
 }
 

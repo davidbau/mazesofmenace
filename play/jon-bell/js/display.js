@@ -2566,8 +2566,9 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     /* C symbols.c:238-240 and display.c:2653: decoded cmap overrides
      * apply with every primary symset, including default ASCII and DEC.
      * Resolve by glyph identity so remembered terrain uses the same override. */
-    const cmapOverride = cls === GLYPHCLS_CMAP && !rogue_graphics()
-        && game.go?.ov_primary_syms?.[cmap ?? _default_cmap_at(loc, ch, loc.disp_glyph_color)];
+    const _overrideCmap = cls === GLYPHCLS_CMAP && !rogue_graphics() && game.go?.ov_primary_syms
+        ? (cmap ?? _default_cmap_at(loc, ch, loc.disp_glyph_color)) : null;
+    const cmapOverride = _overrideCmap != null && game.go.ov_primary_syms[_overrideCmap];
     /* C display.c:2653,2864: stomach cells use showsyms for every set,
      * including the hand-modelled IBM/DEC sets and SYMBOLS overrides. */
     const rogueOverride = rogue_graphics() && (gs.symset?.[1]?.name
@@ -2692,7 +2693,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_cls = cls;
     loc.disp_unmapped = undefined; // painted on this level; see goto_level's gbuf carry
     // C's gbuf retains glyph identity even when colors are disabled.
-    loc.disp_cmap = cls === GLYPHCLS_CMAP ? cmap
+    loc.disp_cmap = cls === GLYPHCLS_CMAP ? (cmap ?? (cmapOverride ? _overrideCmap : null))
         : cls === GLYPHCLS_ENGR ? (loc.typ === CORR ? 24 : 21) : null;
     loc.disp_mon_pm = null; // C gbuf's species; filled by monster glyph producers.
     loc.disp_mon_female = null;
@@ -13401,7 +13402,7 @@ function _topl_stop_clear_after_more() {
 
 // Keep the complete MSGTYP_STOP operation available to an asynchronous
 // caller that must wait for a synchronous helper's un-awaited pline().
-async function _pline_stop() {
+export async function _pline_stop() {
     const g = game;
     if (g && (g._topl_win_stop || g._topl_win_stop_armed))
         return;
@@ -13550,9 +13551,9 @@ export async function await_menu_key(rerender, selectors, gacc, how, onToggle, s
     /* C wintty.c:1334-1399,1565-1612 counting/count/reset_count: digits build
      * a count; ESC while counting only stops the count (the next loop turn
      * clears `counting`), so a second ESC is needed to cancel. */
-    let counting = false, count = 0, reset_count = true;
+    let counting = false, count = 0, countBig = 0n, reset_count = true;
     for (;;) {
-        if (reset_count) { counting = false; count = 0; }
+        if (reset_count) { counting = false; count = 0; countBig = 0n; }
         else reset_count = true;
         const raw = await nhgetch();
         const rawc = typeof raw === 'number' ? raw : (raw?.charCodeAt(0) ?? 0);
@@ -13580,8 +13581,15 @@ export async function await_menu_key(rerender, selectors, gacc, how, onToggle, s
             return c;
         if (c >= 48 && c <= 57 && (counting || !(grp.includes(String.fromCharCode(c))
                                                    || sel.includes(String.fromCharCode(c))))) {
-            count = count * 10 + (c - 48);
-            if (count !== 0) { counting = true; reset_count = false; }
+            /* C wintty.c:1583-1602: AppendLongDigit returns -1L on 64-bit signed
+             * long overflow and continues with reset_count still TRUE. */
+            countBig = countBig * 10n + BigInt(c - 48);
+            if (countBig > 0x7fffffffffffffffn) {
+                if (rerender) await rerender();
+                continue;
+            }
+            count = Number(countBig);
+            if (countBig !== 0n) { counting = true; reset_count = false; }
             if (rerender) await rerender();
             continue;
         }
@@ -14616,8 +14624,7 @@ export async function cls() {
      * describes what a later more() shows: C's gbuf holds only what was
      * painted since (you_aggravate's engineer + hero, display.c:2196-2201). */
     game._paintedSnapshot = null;
-    if (game._topl_sticky === game._topl_empty_sticky)
-        game._topl_sticky = null;
+    game._topl_sticky = null;
     game._topl_empty_sticky = null;
 }
 export function status_r1_docorner(fromX, toStatusEnd = false) {

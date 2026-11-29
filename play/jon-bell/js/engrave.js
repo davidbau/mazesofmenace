@@ -1541,7 +1541,9 @@ export async function read_engr_at(x, y, redrawPending = false) {
              * on the topline: nothing to join, so nothing pages for the pair. */
             const _joins = !msg || msgtype_suppressed(msg) || msgtype_suppressed(_reveal_text(ep))
                 || (_reveal_text(ep).length + msg.length + 3) < (80 - 8);
-            const _arrivalPages = redrawPending && !_joins;
+            const _revHidden = msgtype_suppressed(_reveal_text(ep));
+            const _arrivalPages = redrawPending && !!msg
+                && (_reveal_text(ep).length + msg.length + 3) >= (80 - 8);
             if (msg) {
                 const _committed = (game && (game._pending_message || game._resultMessage)) || '';
                 const _directPline = (_committed.length > 0)
@@ -1550,7 +1552,7 @@ export async function read_engr_at(x, y, redrawPending = false) {
                 if (ep.engr_type === ENGR_BLOOD && _directPline)
                     await You_see('a message scrawled in blood here.');
                 else
-                    await _pline_paged(msg, _joins || !_arrivalPages, _arrivalPages);
+                    await _pline_paged(msg, _revHidden || _joins || !_arrivalPages, _arrivalPages);
             }
             /* C ref: engrave.c:397 — SECOND pline of read_engr_at:
              * the literal text reveal.  You("%s: \"%s\"%s",

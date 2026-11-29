@@ -14,21 +14,15 @@ export function check_gold_symbol(state = game) {
     state.iflags.invis_goldsym = goldch <= ' '.charCodeAt(0);
 }
 
-// DEC line-drawing characters that the scorer's screen-decode.mjs renderCell()
-// translates when decgfx=1. The scorer's DEC_MAP omits several VT100 entries
-// (backtick/diamond, degree, plus-minus, less-equal, greater-equal, not-equal,
-// scan lines, pi) that DEC_TO_UNICODE in terminal.js includes.  For the
-// headless scoring terminal, translate only the subset the scorer recognises;
-// characters outside this map stay as raw ASCII so both sides agree.
-export const SCORER_DEC_MAP = {
-    l: '┌', q: '─', k: '┐',
-    x: '│', m: '└', j: '┘',
-    t: '├', u: '┤', w: '┬',
-    v: '┴', n: '┼', a: '▒',
-    '~': '·',
-};
+// DEC line-drawing characters as Unicode, which a Phase II observation
+// requires (phase2/README.md, "DECgraphics decoded to Unicode"): every VT100
+// special-graphics character, including the altar's pi, the tree's
+// plus-or-minus and the water's diamond.
+export const SCORER_DEC_MAP = DEC_TO_UNICODE;
 
 import { game } from './gstate.js';
+import { extension_presentation, refresh_reflections } from './extension_api.js';
+import { extension_branch_definition } from './extensions.js';
 import { glyphmap_use_color } from './display_glyphmap.js';
 import { select_menu, getlin, ttyMenuColorAttribute } from './windows.js';
 import { query_color, query_attr, clr2colorname } from './coloratt.js';
@@ -873,10 +867,12 @@ function mapColorEnabled(state) {
 function recorderMapColor(color, state) {
     if (!mapColorEnabled(state)) return NO_COLOR;
     // Recorder patch 006 serializes terminal-default gray as NO_COLOR. Black
-    // also decodes as NO_COLOR: use_darkgray remaps it to wire color 8, while
-    // !use_darkgray leaves zero in the shadow cell and the serializer treats
-    // that zero as its terminal-default sentinel.
-    if (color === CLR_GRAY || color === CLR_BLACK) return NO_COLOR;
+    // stays CLR_BLACK: use_darkgray remaps it to wire color 8 (bright black),
+    // while !use_darkgray leaves zero in the shadow cell, which the
+    // serializer treats as its terminal-default sentinel. GameDisplay
+    // serializes either as the default, as the Phase I decoder reads SGR 90;
+    // phase2-adapter.mjs tells them apart.
+    if (color === CLR_GRAY) return NO_COLOR;
     return color;
 }
 
@@ -1026,7 +1022,12 @@ function withGlyphflags(presentation, glyphflags) {
     return presentation;
 }
 
+// An extension module's species has no glyphs of its own: it is drawn
+// with the glyph of the native type it is `like` (phase2/extensions/API.md,
+// `color`), whose index js/extension_api.js keeps as data.mod.like. Every
+// monster glyph is made here, so no module index reaches a glyph number.
 function genderedMonsterGlyph(mnum, female, maleOffset, femaleOffset) {
+    if (mnum >= NUMMONS) mnum = game.mons[mnum]?.mod?.like ?? mnum;
     return Number.isInteger(mnum)
         ? mnum + (female ? femaleOffset : maleOffset)
         : undefined;
@@ -2510,6 +2511,12 @@ export function map_glyphinfo(glyph, state = game, options = undefined) {
             glyphflags = MG_MALE;
         }
         color = monsterGlyphColor(glyph, color, state);
+        // phase2/extensions/API.md, `color`: a module monster standing here
+        // whose type declares a color, drawn with its `like` type's glyph.
+        const mon = x !== undefined && !isYou && !rogueColor && !Hallucination(state.u)
+            ? m_at(x, y, state) : null;
+        if (mon?.data.mod?.color && mon.data.mod.like === species.pmidx)
+            color = monsterGlyphColor(glyph, mon.data.mcolor, state);
     } else if ((offset = glyph - GLYPH_STATUE_FEM_PILETOP_OFF) >= 0) {
         symbol = statueSymbol(offset, state);
         color = rogueColor ? CLR_RED : statueColor(state);
@@ -3100,6 +3107,25 @@ function glyphPresentationChanged(prior, next) {
         || priorRgb !== nextRgb;
 }
 
+// One frozen buffered presentation per distinct content: nothing writes a
+// gbuf glyphinfo in place, so equal ones can be the same object, and a
+// redraw of an unchanged map (^R, or cls() and docrt()) then stores the
+// objects already there, which undo (js/undo.js) need not record again. A
+// presentation whose accessibility subject refers to a live object (a
+// monster) stays its own.
+const SHARED_PRESENTATIONS = new Map();
+function sharedPresentation(p) {
+    const subject = p.a11ySubject;
+    if (subject && Object.values(subject).some((v) => v !== null && typeof v === 'object'))
+        return p;
+    const key = [p.ch, p.color, p.dec, p.displayCh, p.displayColor, p.a11yKind,
+        p.a11yDescription, p.rgb?.join(), p.glyph, p.glyphflags, p.a11yIdentity,
+        subject && JSON.stringify(subject)].join('\u0000');
+    let shared = SHARED_PRESENTATIONS.get(key);
+    if (!shared) SHARED_PRESENTATIONS.set(key, shared = Object.freeze(p));
+    return shared;
+}
+
 // ── show_glyph_cell ──
 export function show_glyph_cell(x, y, glyph) {
     if (!glyph || typeof glyph !== 'object'
@@ -3108,6 +3134,11 @@ export function show_glyph_cell(x, y, glyph) {
             'show_glyph_cell requires a glyph-presentation record',
         );
     }
+    // phase2/extensions/API.md, `api.map.reflect` and
+    // `api.des.map_description`, "Drawing": a reflection target shows its
+    // source, and a described square shown as its own background draws its
+    // described glyph and color.
+    if (game.extensionRuntime?.installed.length) glyph = extension_presentation(x, y, glyph, game);
     const {
         ch,
         color = NO_COLOR,
@@ -3126,7 +3157,7 @@ export function show_glyph_cell(x, y, glyph) {
     const entry = glyph_buffer_at(x, y);
     const cell = tty_map_cell_at(x, y);
     const shadow = nomux_cell_at(x, y);
-    const logicalPresentation = {
+    let logicalPresentation = {
         ch,
         color,
         dec: !!decgfx,
@@ -3146,6 +3177,7 @@ export function show_glyph_cell(x, y, glyph) {
             });
         }
     }
+    logicalPresentation = sharedPresentation(logicalPresentation);
     // display.c show_glyph() (2031-2044) leaves an entry alone when the new
     // glyphinfo equals the buffered one. An entry with no glyphinfo holds
     // nul_gbuf, so writing GLYPH_UNEXPLORED there is a no-op only while the
@@ -3439,11 +3471,21 @@ export function glyph_at(x, y, state = game) {
  * its snapshots. They stay non-enumerable so that every existing copy of a
  * remembered record keeps the shape it already had.
  */
+const REMEMBERED_GLYPHS = new Map();
 export function remembered_glyph_from_presentation(glyph) {
     if (!Number.isInteger(glyph?.glyph)) {
         throw new TypeError(
             'remembered glyph conversion requires a resolved glyph number',
         );
+    }
+    // Without sidecars the record is the glyph number alone, so one frozen
+    // record per number serves every square: nothing writes a remembered
+    // record in place, and a redraw that leaves a square's memory as it was
+    // then stores the same object (which undo, js/undo.js, need not record).
+    if (glyph.a11yIdentity === undefined && glyph.a11ySubject === undefined) {
+        let shared = REMEMBERED_GLYPHS.get(glyph.glyph);
+        if (!shared) REMEMBERED_GLYPHS.set(glyph.glyph, shared = Object.freeze({ glyph: glyph.glyph }));
+        return shared;
     }
     const remembered = { glyph: glyph.glyph };
     for (const field of ['a11yIdentity', 'a11ySubject']) {
@@ -3470,9 +3512,9 @@ export function remembered_glyph_presentation(remembered, state = game) {
 /**
  * C ref: lock.c pick_lock() (579, 584), which holds `int oldglyph =
  * door->glyph` across a feel_location() call and asks whether it changed. C
- * compares two glyph numbers with `!=`; this port wraps each number in a fresh
- * record on every map-memory write, so `!==` would answer "changed" for a
- * square feel_location() left exactly as it found it.
+ * compares two glyph numbers with `!=`; this port wraps each number in a
+ * record, fresh whenever it carries accessibility sidecars, so `!==` could
+ * answer "changed" for a square feel_location() left exactly as it found it.
  *
  * Compare the numbers instead, which is C's own comparison.
  */
@@ -4602,7 +4644,8 @@ export function see_monsters(state = game, env = {}) {
     });
     const scan = (first) => {
         for (let mon = first; mon; mon = mon.nmon) {
-            if (mon.mhp < 1) continue; /* DEADMONSTER() */
+            /* DEADMONSTER() || PARKEDMONSTER(), a vault guard parked at 0,0 */
+            if (mon.mhp < 1 || (mon.isgd && mon.mx === 0)) continue;
             if ((mon.mstate & MON_STILL_ARRIVING) !== 0) continue;
             if (newsymReportsOffMap(mon.mx, mon.my)) {
                 // A vault guard parked at <0,0> by vault.c parkguard() stays
@@ -4977,6 +5020,7 @@ export async function tmp_at(x, y, state = game) {
         throw new Error('tmp_at: tglyph not initialized');
     }
     const tglyph = stack[0];
+    let suppress_show = false;
 
     switch (x) {
     case DISP_CHANGE:
@@ -4994,19 +5038,28 @@ export async function tmp_at(x, y, state = game) {
                 // display.c:1247-1258. Retrace the tether one square at a
                 // time, repainting the glyph behind the missile before the
                 // final cleanup erases the saved path.
+                // f08b2abe tracks shown_on_map[] so that squares the hero
+                // cannot see are neither drawn nor erased.
                 for (let i = tglyph.saved.length - 1; i > 0; i--) {
                     const current = tglyph.saved[i];
                     const previous = tglyph.saved[i - 1];
-                    await newsym_async(current.x, current.y);
-                    await printQueued(show_glyph_cell(
-                        previous.x, previous.y, tglyph.glyph,
-                    ));
-                    await flush_screen(0);
-                    await nh_delay_output(state);
+                    if (current.shown) {
+                        await newsym_async(current.x, current.y);
+                        current.shown = false;
+                    }
+                    if (cansee(previous.x, previous.y, state)) {
+                        previous.shown = true;
+                        await printQueued(show_glyph_cell(
+                            previous.x, previous.y, tglyph.glyph,
+                        ));
+                        await flush_screen(0);
+                        await nh_delay_output(state);
+                    }
                 }
                 tglyph.saved.length = 1;
             }
-            for (const spot of tglyph.saved) await newsym_async(spot.x, spot.y);
+            for (const spot of tglyph.saved)
+                if (spot.shown) await newsym_async(spot.x, spot.y);
         } else { /* DISP_FLASH or DISP_ALWAYS */
             if (tglyph.saved.length) /* been called at least once */
                 await newsym_async(tglyph.saved[0].x, tglyph.saved[0].y);
@@ -5027,12 +5080,19 @@ export async function tmp_at(x, y, state = game) {
                 break; /* too many locations */
             if (tglyph.saved.length) {
                 const prev = tglyph.saved[tglyph.saved.length - 1];
-                await printQueued(show_glyph_cell(
-                    prev.x, prev.y, tether_glyph(prev.x, prev.y, state),
-                ));
+                prev.shown = cansee(prev.x, prev.y, state);
+                if (prev.shown) {
+                    await printQueued(show_glyph_cell(
+                        prev.x, prev.y, tether_glyph(prev.x, prev.y, state),
+                    ));
+                } else {
+                    suppress_show = true;
+                }
             }
             /* save pos for later use or erasure */
-            tglyph.saved.push({ x, y });
+            const shown = cansee(x, y, state);
+            if (!shown) suppress_show = true;
+            tglyph.saved.push({ x, y, shown });
         } else { /* DISP_FLASH/ALWAYS */
             if (tglyph.saved.length) {
                 /* not first call, so reset previous pos */
@@ -5043,7 +5103,8 @@ export async function tmp_at(x, y, state = game) {
             tglyph.saved.push({ x, y });
         }
 
-        await printQueued(show_glyph_cell(x, y, tglyph.glyph)); /* show it */
+        if (!suppress_show)
+            await printQueued(show_glyph_cell(x, y, tglyph.glyph)); /* show it */
         await flush_screen(0);               /* make sure it shows up */
         break;
     }
@@ -5711,7 +5772,9 @@ export function describe_level(dflgs = 0, state = game) {
             : `level ${depth(level, state)}`;
     }
     if (addBranch) {
-        result += `, ${dungeon?.dname ?? ''}`;
+        // phase2/extensions/API.md, "Branch name in game text".
+        result += `, ${(level?.dnum === state.sokoban_dnum && extension_branch_definition(state)
+            ?.displayName) || (dungeon?.dname ?? '')}`;
         // hacklib.c strsubst() replaces only the first matching prefix.
         result = result.replace('The ', 'the ');
     }
@@ -5961,18 +6024,30 @@ function _newStatusRow() {
     return { clear, finish, write };
 }
 
+// A status cell's owner is a value. Each distinct one is a single frozen
+// object, so that a redrawn status line stores the owners, and the cells
+// (js/wintty.js tty_putstatusfield()), it already held; undo (js/undo.js)
+// then has nothing new to record.
+const STATUS_OWNERS = new Map();
+function sharedOwner(owner) {
+    const key = JSON.stringify(owner);
+    let shared = STATUS_OWNERS.get(key);
+    if (!shared) STATUS_OWNERS.set(key, shared = Object.freeze(owner));
+    return shared;
+}
+
 function _fieldOwner(field, value = null) {
-    return value === null
+    return sharedOwner(value === null
         ? { kind: 'field', field }
-        : { kind: 'field', field, value };
+        : { kind: 'field', field, value });
 }
 
 function _conditionOwner(option) {
-    return { kind: 'condition', option };
+    return sharedOwner({ kind: 'condition', option });
 }
 
 function _hpBarOwner() {
-    return { kind: 'hitpoint-bar' };
+    return sharedOwner({ kind: 'hitpoint-bar' });
 }
 
 function _writeConditions(row, start, entries) {
@@ -6053,22 +6128,20 @@ function _vitalStatusFields(u) {
 // field on a different row; `x` below is C's one-based
 // tty_status[NOW][BL_CONDITION].x; and the return is zero-based.
 //
-// C's last_col equals cw->cols here. It drops BL_VERS's width only when
-// fieldorder[row][i + 1] is BL_VERS, and threelineorder[]'s entry after
-// BL_CONDITION is BL_WEAPON.
-function _conditionIndent(nominal, length, hungerX) {
+// C's last_col is cw->cols less BL_VERS's width when fieldorder[row][i + 1]
+// is BL_VERS, as it is in threelineorder[]: `versionLength`.
+function _conditionIndent(nominal, length, hungerX, versionLength) {
     const x = nominal + 1; // tty columns are one-based
-    const lastColumn = TTY_STATUS_WIDTH + 1; // cw->cols
+    const lastColumn = TTY_STATUS_WIDTH + 1 - versionLength; // last_col
     if (hungerX !== null && x < hungerX
         && hungerX + length < lastColumn - 1) return hungerX - 1;
     if (x + length < TTY_STATUS_WIDTH) return lastColumn - length - 1;
     return nominal;
 }
 
-// C ref: wintty.c render_status() (5185-5210). BL_VERS pads with spaces from
-// its nominal column to vstart = cw->cols - lth and draws there. The padding
-// erases whatever stands between, which on a three-row status line is the
-// indented BL_CONDITION; wintty.c:5194-5196 records that as a FIXME.
+// C ref: wintty.c render_status() (5287-5312). BL_VERS pads with spaces from
+// its column to vstart = cw->cols - lth and draws there. After BL_CONDITION
+// that column is where the conditions ended, indented or not.
 function _writeVersion(row, nominal, field) {
     const start = Math.max(nominal, TTY_STATUS_WIDTH - field.text.length);
     row.clear(nominal, start);
@@ -6089,16 +6162,22 @@ function _writeVersion(row, nominal, field) {
 function _renderStatusFields(fields, hungerX = null) {
     const row = _newStatusRow();
     let nominal = 0;
-    for (const field of fields) {
+    let conditionEnd = null;
+    for (const [i, field] of fields.entries()) {
         if (field.kind === 'condition') {
-            if (field.entries.length) {
-                const start = field.indent
-                    ? _conditionIndent(nominal, field.text.length, hungerX)
-                    : nominal;
-                _writeConditions(row, start, field.entries);
+            let start = nominal;
+            if (field.entries.length && field.indent) {
+                const next = fields[i + 1];
+                start = _conditionIndent(nominal, field.text.length, hungerX,
+                    next?.kind === 'version' ? next.text.length : 0);
             }
+            if (field.entries.length)
+                _writeConditions(row, start, field.entries);
+            conditionEnd = start + field.text.length;
         } else if (field.kind === 'version') {
-            _writeVersion(row, nominal, field);
+            _writeVersion(row,
+                fields[i - 1]?.kind === 'condition' ? conditionEnd : nominal,
+                field);
         } else if (field.kind === 'title-bar') {
             let column = nominal;
             for (const { text, owner } of field.parts)
@@ -6282,11 +6361,13 @@ function _statusLine3DetailsFields() {
             _statusField(time.slice(1), _fieldOwner('time')),
         );
     }
+    // f08b2abe threelineorder[] puts the conditions after weapon, armor and
+    // terrain, so that only the version can follow them.
+    fields.push(..._optionalStatusFieldList());
     fields.push(_conditionStatusField(
         _statusConditionEntries(u, conditionLevel),
         true,
     ));
-    fields.push(..._optionalStatusFieldList());
     if (version) fields.push(_versionStatusField(version));
     return {
         fields,
@@ -6400,6 +6481,14 @@ function _statusFlush(layouts, forced) {
 // row as the terminal now shows it ({text, owners} and one {color, attr} per
 // column), with the field list the row was last laid out from, which
 // _stat_update_time() lays out again.
+const STATUS_STYLES = new Map();
+function sharedStyle(color, attr) {
+    const key = `${color},${attr}`;
+    let shared = STATUS_STYLES.get(key);
+    if (!shared) STATUS_STYLES.set(key, shared = Object.freeze({ color, attr }));
+    return shared;
+}
+
 function _recordRenderedStatus(layouts) {
     const tty = tty_status_state(game);
     const rendered = [];
@@ -6420,9 +6509,8 @@ function _recordRenderedStatus(layouts) {
             fields: layout.fields,
             hungerX: layout.hungerX,
         });
-        styles.push(shown.map((cell) => ({
-            color: cell?.color ?? NO_COLOR, attr: cell?.attr ?? ATR_NONE,
-        })));
+        styles.push(shown.map((cell) => sharedStyle(
+            cell?.color ?? NO_COLOR, cell?.attr ?? ATR_NONE)));
     });
     game._renderedStatusLayouts = rendered;
     game._renderedStatusStyles = styles;
@@ -6615,10 +6703,9 @@ function _statusFieldData(field, valueSnapshot = null) {
         return botl_vital(raw);
     }
     case 'experience-level':
-        return {
-            value: u?.ulevel ?? 1,
-            percent: _statusExperiencePercentage(u),
-        };
+        // f08b2abe initblstats[]: Xp's idxmax is BL_XP itself, so its
+        // percentage is percentage(Xp, Xp), 100.
+        return { value: u?.ulevel ?? 1, percent: 100 };
     case 'armor-class': return { value: u?.uac ?? 10 };
     // C ref: botl.c line 1086: `Upolyd ? (int) mons[u.umonnum].mlevel : 0`.
     case 'hd': return {
@@ -6648,16 +6735,11 @@ function _statusFieldData(field, valueSnapshot = null) {
             value: u?.uexp ?? 0,
             percent: _statusExperiencePercentage(u),
         };
-    case 'version':
-        // compare_blstats() compares this row by flags.versinfo, not by its
-        // text; see the BL_TERRAIN note in _collectStatusHilites().
-        return {
-            text: status_version(game.flags),
-            compareValue: game.flags.versinfo,
-        };
+    case 'version': return { text: status_version(game.flags) };
     case 'weapon': return { text: weapon_status(game) };
     case 'armor': return { text: armor_status(game) };
-    case 'terrain': return { text: _terrainStatus(game) };
+    // compare_blstats() compares BL_TERRAIN by its a_int, terrain_typ.
+    case 'terrain': return { text: _terrainStatus(game), compareValue: game.bl_terrain.a_int };
     default: return { text: '' };
     }
 }
@@ -7111,21 +7193,7 @@ function _collectStatusHilites(layouts, onlyField = null) {
         // code-unit order is strcmp()'s unsigned byte order. The sign of a
         // string change is not visible: parse_status_hl2() makes 'up' and
         // 'down' on a string field 'changed' rules, and tty_status_update()
-        // ignores chg. BL_TERRAIN compares as a string too, though
-        // compare_blstats() (botl.c 1828-1831) means to compare its
-        // terrain_typ number: init_blstats() (1774) copies initblstats[j]
-        // into blstats[][j], and initblstats[] (703-741) lists version,
-        // weapon, armor, terrain where the enum has weapon, armor, terrain,
-        // version, so blstats[][BL_TERRAIN] is the armor entry, its fld is
-        // BL_ARMOR and the cheat never fires. Moving between wall types,
-        // which all read "Wall", is therefore no change
-        // (recordings/botl.c/terrain-wall-change;
-        // scripts/terrain-status-compare.test.mjs). The same shift puts
-        // terrain's entry, fld BL_TERRAIN, in blstats[][BL_VERS], so the
-        // cheat fires there instead: the version compares flags.versinfo
-        // as an int, and a versinfo change that leaves the text alone, such
-        // as adding the unavailable branch bit, is still a change
-        // (recordings/botl.c/version-change-same-text).
+        // ignores chg. BL_TERRAIN compares its terrain_typ number instead.
         let change = previousCompareValue == null || compareValue == null
             ? 0 : Math.sign(compareValue - previousCompareValue);
         if (compareValue == null && text != null && previousText != null
@@ -7409,12 +7477,10 @@ function _recorderStatusAttribute(attrib) {
 function _recorderStatusStyle(style) {
     if (!style) return { color: NO_COLOR, attr: ATR_NONE };
     // Recorder patch 006 begins with terminal-default gray active. Selecting
-    // CLR_GRAY emits no observable transition. CLR_BLACK also decodes as the
-    // default whether use_darkgray remaps it to wire color 8 or leaves zero,
-    // which the serializer uses as its terminal-default sentinel.
+    // CLR_GRAY emits no observable transition. CLR_BLACK stays, as
+    // recorderMapColor() keeps it.
     return {
-        color: style.color === CLR_GRAY || style.color === CLR_BLACK
-            ? NO_COLOR : style.color,
+        color: style.color === CLR_GRAY ? NO_COLOR : style.color,
         attr: _recorderStatusAttribute(style.attrib),
     };
 }
@@ -7990,6 +8056,9 @@ export async function flush_screen(mode) {
         } else if (game.disp?.time_botl) {
             await timebot();
         }
+        // phase2/extensions/API.md, `api.map.reflect`: every flush shows
+        // each reflection target's source as it is now.
+        if (game.extensionRuntime?.reflections?.size) refresh_reflections(game);
         // C ref: display.c flush_screen() (2261-2263). A zero mode leaves the
         // existing cursor in place; all other modes select the hero.
         _buildScreenOutput(mode === 0 ? false : true);
@@ -8811,7 +8880,8 @@ export async function status_hilite_menu(state = game, helpers) {
         for (const row of STATUS_FIELDS) {
             const count = status_hilite_linestr_countfield(state, row.fld);
             if (row.fld === BL_SCORE && !count) continue;
-            items.push(hiliteItem(row.name.padEnd(18) + (count ? ` (${count} defined)` : ''), row.fld + 1));
+            items.push(hiliteItem((state.iflags?.menu_tab_sep ? `${row.name}\t` : `${row.name.padEnd(18)} `)
+                + (count ? `(${count} defined)` : ''), row.fld + 1));
         }
         const picks = hilitePicks(await hiliteMenu(state, { items, title: 'Status hilites:', how: PICK_ONE }, helpers));
         let redo = false;

@@ -4,7 +4,7 @@
 
 import { check_gold_symbol } from './botl.js';
 import { game } from './gstate.js';
-import { choose_random_part, free_config_sections, handle_config_section } from './cfgfiles.js';
+import { choose_random_part, free_config_sections, handle_config_section, get_configfile } from './cfgfiles.js';
 import { parse_status_hl1, clear_status_hilites, reset_status_hilites, status_initialize } from './botl.js';
 import { new_status_window } from './tty/wintty.js';
 import { notice_all_mons_flush } from './hack.js';
@@ -31,6 +31,7 @@ import {
 } from './const.js';
 import { NO_COLOR } from './terminal.js';
 import { allopt, findOption } from './optlist.js';
+import { parseMods, moduleOptionValue } from './extensions.js';
 import { ECMD_OK as ECMD_OK_, ECMD_FAIL as ECMD_FAIL_ } from './const.js';
 import { condtests, status_hilite_menu, count_status_hilites } from './botl.js';
 import {
@@ -244,6 +245,17 @@ export function parseoptions(opts, tinitial, tfrom_file, result) {
     const value = sep < 0 ? null : opts.slice(sep + 1)
         .replace(/^[ \t\r\n\f\v]+|[ \t\r\n\f\v]+$/g, '');
 
+    // extensions/API.md:323-379. This host option is configuration-only and
+    // does not enter the generated native table or either in-game menu.
+    if (name.toLowerCase() === 'mods') {
+        if (!tinitial) return false;
+        const errors = parseMods(game.extensionChoices || [], value ?? '', negated);
+        for (const error of errors) config_error_add(error);
+        (result.optSetInConfig ||= {}).mods = true;
+        result.opts.mods = moduleOptionValue(game.extensionChoices || []) ?? 'none';
+        return retval && errors.length === 0;
+    }
+
     let opt = findOption(name);
     // src/options.c:6703 determine_ambiguities(): at least three letters,
     // enough to distinguish a prefix from every other canonical name.
@@ -304,6 +316,7 @@ export function parseoptions(opts, tinitial, tfrom_file, result) {
         && !(opt.name === 'paranoid_confirmation' && negated)
         && !(opt.name === 'number_pad' && (opts.length <= 10 || negated || tinitial))
         && !(opt.name === 'fruit' && negated)
+        && !(opt.name === 'msghistory' && negated)
         && opt.name !== 'hilite_status' && opt.name !== 'menu_headings'
         && opt.name !== 'petattr' && opt.name !== 'msg_window') {
         config_error_add(`Missing value for '${opt.name}'`);
@@ -573,6 +586,16 @@ export function parseoptions(opts, tinitial, tfrom_file, result) {
         }
         result.opts.menu_style = style;
         result.opts.menustyle = menutype[style];
+    } else if (opt.name === 'msghistory') {
+        // src/options.c:2525: the option stores unsigned atoi(); the tty
+        // clamps its supported capacity when the message window is created.
+        const op = value ?? '';
+        if (negated && op) {
+            config_error_add('The msghistory option may not both have a value and be negated.');
+            return false;
+        }
+        (game.iflags ||= {}).msg_history = negated ? 0 : (parseInt(op, 10) || 0) >>> 0;
+        (result.optSetInConfig ||= {}).msghistory = true;
     } else if (opt.name === 'msg_window') {
         // src/options.c:2456 optfn_msg_window(), tty do_set arm.
         const op = sep < 0 ? '' : opts.slice(sep + 1);
@@ -989,6 +1012,7 @@ export function parseNethackrc(rc) {
     (game.iflags ||= {}).wc2_petattr = ATR_INVERSE;
     // src/options.c:7181 initoptions_init(): tty message-history default.
     game.iflags.prevmsg_window = 's';
+    game.iflags.msg_history = 20;
     // src/options.c:7181 initoptions_init(), before any fruit statements.
     game.iflags.wc_eight_bit_input = false;
     (game.svp ||= {}).pl_fruit = 'slime mold';
@@ -1246,6 +1270,8 @@ export function optSet(result, name) {
 }
 
 export function optValue(result, name) {
+    if (name.toLowerCase() === 'mods')
+        return moduleOptionValue(game.extensionChoices || []) ?? null;
     const opt = findOption(name);
     return opt ? (result.opts[opt.name] ?? null) : null;
 }
@@ -1349,17 +1375,11 @@ export function set_playmode() {
 
 /* ---- the '?g' options help window (src/options.c:9429-9560) ---- */
 
-/* src/options.c:9429 opt_intro[] — CONFIG_SLOT is filled at run time with
-   "Set options as OPTIONS=<options> in <configfile>". get_configfile() in
-   the reference recorder build resolves to the path below; the tty renderer
-   clips it at 80 columns, so the clipped form is all that can ever show. */
-const OPT_INTRO_CONFIG =
-    'Set options as OPTIONS=<options> in '
-    + '/Users/davidbau/git/mazesofmenace/teleport/maud/test/comparison/c-harness/resul';
+/* src/options.c:9472 opt_intro[]: CONFIG_SLOT is filled at run time. */
 const opt_intro = [
     '',
     '                 NetHack Options Help:', '',
-    OPT_INTRO_CONFIG,
+    null,
     'or use `NETHACKOPTIONS="<options>"\' in your environment',
     '(<options> is a list of options separated by commas)',
     'or press "O" while playing and use the menu.',
@@ -1501,7 +1521,7 @@ export function option_help_lines() {
     const wizard = !!game.wizard;
 
     for (const line of opt_intro)
-        putline(line);
+        putline(line ?? `Set options as OPTIONS=<options> in ${get_configfile()}`.slice(0, BUFSZ - 1));
 
     /* Boolean options; consecutive duplicate names come from the header's
        set_in_game/set_in_config paired declarations (C compiles only one) */

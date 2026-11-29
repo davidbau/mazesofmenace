@@ -2620,7 +2620,7 @@ async function study_book_already_known(spellName, booktype) {
      * passes addcmdq = TRUE) so a later #repeat/^A replay of this command
      * consumes it with no prompt. */
     cmdq_add_key(CQ_REPEAT, ansChar);
-    if (refresh) return true;   /* spell.c:571-573: 'y' falls through to the study below */
+    if (refresh) { g._topl_sticky = g._topl_sticky_prompt = ynPrompt; return true; }
     g._pending_message = ynPrompt;
     return false;
 }

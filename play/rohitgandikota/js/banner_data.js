@@ -11,6 +11,9 @@
 export const COPYRIGHT_BANNER = [
  "NetHack, Copyright 1985-2026",
  "         By Stichting Mathematisch Centrum and M. Stephenson.",
- "         Version 5.0.0 MacOS, built May  2 2026 12:00:00.",
+ "         Version 5.0.1-0 Teleport Work-in-progress, built May  2 2026 12:00:00.",
  "         See license for details."
 ];
+
+export const VERSION_STRING = "5.0.1-0";
+export const VERSION_BANNER_LINE = "Teleport NetHack Version 5.0.1-0 Work-in-progress - last build May  2 2026 12:00:00.";

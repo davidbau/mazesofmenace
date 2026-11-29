@@ -46,12 +46,18 @@ export function savefruitchn(release = false) {
 export const SAVE_SKIP_KEYS = new Set([
     'nhDisplay', 'coreCtx', 'dispCtx', 'storage',
     '_preNhgetchHook', '_pendingDisplay', 'coder', 'rc', 'unported',
-    'currentSeed', 'fixed_datetime', 'animationFrame',
-    'program_state', 'luacore', 'wportal',
+    'currentSeed', 'fixed_datetime', 'fixed_tzOffset', 'configfile_path', 'animationFrame',
+    'program_state', 'luacore', 'questlua', 'wportal',
     // include/decl.h:536: lastinvnr is never saved or restored.
     'lastinvnr',
     // include/decl.h:586: instance counter, not part of savegamestate().
     'mkot_trap_warn_count',
+    // Traditional C save files omit these function-static message gates.
+    // Continuous saves and undo retain them through their per-game owners.
+    'do_not_annoy', 'elemental_clog_msgmv',
+    'wish_history', '_lua_ver_known',
+    // Extension APIs and callbacks are rebuilt from configured source files.
+    'extensionHost',
     // C rebuilds command bindings from this process's configuration. Command
     // queues and the one-time key-help message also start fresh after restore.
     'Cmd', 'cmd_bind', 'command_queue', 'dowhatdoes_once',
@@ -61,7 +67,9 @@ export const SAVE_SKIP_KEYS = new Set([
     /* transient topline machinery: C never saves the message window's
        state, and restoring a mid-'Saving...' pending line replayed a
        stale --More-- on the welcome-back boot */
-    '_pending_message', '_toplin', '_toplines', '_topl_cury',
+    '_pending_message', '_toplin', '_toplines', '_topl_cury', '_topline_move',
+    // Traditional C history stores strings only, so restored moves are null.
+    '_msg_history_moves',
 ]);
 
 /* keys whose values are static tables rebuilt from data files; saving them
@@ -257,6 +265,7 @@ function save_checkpoint() {
         remember(engraving);
     remember(game.light_sources); // discard_flashes splices this array.
     remember(game._msg_history); // Dormant held/hiding feedback can append.
+    remember(game._msg_history_moves);
     for (const rng of [game.coreCtx, game.dispCtx]) {
         remember(rng);
         remember(rng?.r);

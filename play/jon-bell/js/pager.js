@@ -21,7 +21,7 @@ import { checkfile_entries, checkfile_lookup, dbase_entry_lines } from './data_b
 import { is_lava, is_pool } from './dbridge.js'; // relocate-fns
 import { DEFSYM_EXPLANATION } from './defsym_data.js'; // relocate-fns
 import { HELP, HISTORY, KEYHELP, LICENSE, OPTIONFILE, OPTMENUHELP, SHELP, USAGEHELP, dlb_file_lines } from './dispfile.js'; // relocate-fns
-import { GLYPHCLS_CMAP, _threeStatusLines, _topline_more_pending, await_menu_key, await_topl_more_dismiss, canspotself, collectScreenDescriptionClasses, dec_mode, docorner_blank_utf8_captures, docrt, flush_screen, force_more, glyph_is_warning_at, msgtype_suppressed, pager_boulder_symbol, pager_glyph_prefix, pager_mixed_text, pager_showsyms, pager_text_glyph, use_last_flush_snapshot } from './display.js'; // relocate-fns
+import { GLYPHCLS_CMAP, _threeStatusLines, _topline_more_pending, await_menu_key, await_topl_more_dismiss, canspotself, collectScreenDescriptionClasses, dec_mode, docorner_blank_utf8_captures, docrt, flush_screen, force_more, glyph_is_warning_at, msgtype_suppressed, msgtype_is_stop, pager_boulder_symbol, pager_glyph_prefix, pager_mixed_text, pager_showsyms, pager_text_glyph, use_last_flush_snapshot } from './display.js'; // relocate-fns
 import { sticks } from './dog.js'; // relocate-fns
 import { getpos_refresh } from './getpos.js'; // relocate-fns
 import { wizard } from './gstate.js'; // relocate-fns
@@ -1734,10 +1734,12 @@ async function _do_look_from_screen(quick) {
         const tipShown = await handle_tip(TIP_GETPOS);
 
         /* C ref: getpos.c:843-847 verbose instructions line. */
-        const instrMsg = g.flags.verbose ? `(For instructions type a '${visctrl(spkey_of(25))}')` : '';
+        const _instr0 = g.flags.verbose ? `(For instructions type a '${visctrl(spkey_of(25))}')` : '';
+        const instrMsg = _instr0 && !msgtype_suppressed(_instr0) ? _instr0 : '';
         /* C ref: getpos.c:838-839,860-864 — show_goal_msg only if the tip
          * was shown just now. */
-        const goalMsg = tipShown ? 'Move cursor to a monster, object or location:' : '';
+        const _goal0 = tipShown ? 'Move cursor to a monster, object or location:' : '';
+        const goalMsg = _goal0 && !msgtype_suppressed(_goal0) ? _goal0 : '';
         if (instrMsg && goalMsg && g.iflags?.debug_fuzzer) {
             await pline(instrMsg);
             await pline(goalMsg);
@@ -1762,10 +1764,13 @@ async function _do_look_from_screen(quick) {
             g._prevmsg = goalMsg; // getpos.c:861 pline -> pline.c:282.
             g._pending_message = goalMsg;
             await flush_screen(1);
+            /* pline.c:283-284: a MSGTYPE=stop goal line pages itself. */
+            if (msgtype_is_stop(goalMsg)) { await force_more(goalMsg); g._pending_message = ''; await flush_screen(1); }
         } else if (instrMsg && !winStopLive) {
             g._prevmsg = instrMsg; // getpos.c:845 pline -> pline.c:282.
             g._pending_message = instrMsg;
             await flush_screen(1);
+            if (msgtype_is_stop(instrMsg)) { await force_more(instrMsg); g._pending_message = ''; await flush_screen(1); }
         } else if (instrMsg) {
             /* winStopLive and no tip read happened (goalMsg empty), so
              * nothing cleared WIN_STOP: getpos.c:845's pline takes the
@@ -1793,6 +1798,8 @@ async function _do_look_from_screen(quick) {
          * map here, every round, regardless of which pline(s) fired above
          * (any goalMsg curs() inside the loop below lands on this same
          * cx,cy so this single set covers both cases). */
+        /* getpos.c:853 flush_screen(0) runs whatever was (or was not) plined. */
+        if (!instrMsg && !goalMsg) await flush_screen(0);
         tty_cliparound(cx, cy), set_cursor(cx - 1, map_curs_row(cy));
 
         let picked = false, ans = 0;

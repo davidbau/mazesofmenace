@@ -1498,11 +1498,11 @@ async function themeroom_contents(pick, mf) {
             const itm = themeroom_obj_new(escape_items[rn2(4)]);
             const itm_is_glass = game.objects[itm.otyp].oc_material
                                  === MATERIALS.GLASS;
-            /* The pinned script spells this `olocked`, while lspo_object()
-               reads `locked`; C therefore keeps the generated lock state. */
+            // dat/themerms.lua:817-820: glass escape items must be accessible
+            // without kicking the chest and risking their destruction.
             const [bx, by] = chest_spots[0];
             const box = lspo_object('chest', bx, by,
-                                    itm_is_glass ? { olocked: 'no' } : null);
+                                    itm_is_glass ? { locked: false } : null);
             obj_extract_self(itm);
             add_to_container(box, itm);
             box.owt = weight(box);

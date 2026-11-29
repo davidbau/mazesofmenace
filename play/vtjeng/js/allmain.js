@@ -6,6 +6,9 @@
 // unsupported branch of the elapsed turn stops the segment where the turn
 // reaches it; UUID, notice, and glyph-map setup remain to be ported.
 
+import {
+    build_extension_types, extension_hook, has_extension_listeners,
+} from './extensions.js';
 import { cliparound } from './wintty.js';
 import { getnow, night } from './calendar.js';
 import { game } from './gstate.js';
@@ -50,6 +53,7 @@ import {
     mcalcmove,
     mnexto,
     movemon,
+    terrain_effects,
     were_change,
 } from './mon.js';
 import { makemon_runtime } from './makemon_create.js';
@@ -198,6 +202,8 @@ export async function newgame_pre_mklev(g = game) {
     await role_init(g);
     init_dungeons(g);
     init_artifacts(g);
+    // phase2/extensions/API.md, "Where types go".
+    await build_extension_types(g);
     await u_init_misc(g);
     l_nhcore_init(g);
     // allmain.c:797 reset_glyphmap(gm_newgame).
@@ -947,6 +953,11 @@ async function advanceElapsedTurn(state) {
     do {
         await encumber_msg(state);
         state.context.mon_moving = true;
+        // call terrain_effects during mon_moving phase
+        if (state.gp.pending_terrain_effects) {
+            await terrain_effects(state);
+            state.gp.pending_terrain_effects = 0;
+        }
         let monstersCanMove;
         try {
             do {
@@ -1241,6 +1252,28 @@ async function moveloop_core_body() {
     } else if ((g.multi ?? 0) === 0) {
         await rhack(0, g);
     }
+    await moveloop_after_command(g);
+}
+
+// The entry point for a game whose whole state was put back at a top-level
+// command boundary: an undo or redo (js/undo.js) or a Livesnap import. Such
+// a boundary is the wait inside rhack(0)'s parse() for a command's first
+// key, and the restored state already holds everything moveloop_core() did
+// before that call. The call stack parked in the old wait is abandoned,
+// since its locals belong to another state (a count get_count() has read,
+// the number_pad branch parse() took), so the chain starts again here at
+// rhack(0), which reads the key afresh, and runs the rest of
+// moveloop_core(). Raced with termination as moveloop_core() is.
+export async function moveloop_resume_command() {
+    const g = game;
+    await raceTermination((async () => {
+        await rhack(0, g);
+        await moveloop_after_command(g);
+    })());
+}
+
+// C ref: allmain.c moveloop_core() after rhack() (538-563).
+async function moveloop_after_command(g) {
     // C ref: save.c dosave():65 calls nh_terminate(EXIT_SUCCESS) and never
     // returns to moveloop_core(). The JS port returns normally with
     // program_state.gameover set. Skip every post-command effect so the
@@ -1284,6 +1317,13 @@ async function moveloop_core_body() {
     await emitGlyphUpdateNotices(g, { pline: ttyPline });
     // C ref: allmain.c moveloop_core() (558-563), the end_turn callbacks.
     await run_end_turn_callbacks(g);
+    // phase2/extensions/API.md, `end_turn` and "The end of a command": the
+    // extension listeners follow NetHack's own callbacks, then a
+    // flush_screen(1) that C, having no listeners, does not make.
+    if (has_extension_listeners('end_turn', g)) {
+        await extension_hook('end_turn', { timeSpent: Boolean(g.context.move) }, g);
+        await flush_screen(1);
+    }
 }
 
 // C ref: allmain.c moveloop()

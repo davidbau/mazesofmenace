@@ -23,7 +23,7 @@ import { isok } from './const.js';
 import { selection_getbounds, selection_getpoint } from './selvar.js';
 import { m_at } from './uhitm.js';
 import { cansee, Blind, block_point, unblock_point, does_block, vision_recalc } from './vision.js';
-import { newsym, _m_at, mon_overrides_region, Unaware, impossible_sync, impossible_sync as impossible, nh_sprintf, pline_flush_point, _pline_flush_frame_record, _topl_record_join, _topl_merge_result, _topl_joins_snapshot } from './display.js';
+import { newsym, _m_at, mon_overrides_region, Unaware, impossible_sync, impossible_sync as impossible, nh_sprintf, pline_flush_point, _pline_flush_frame_record, _topl_record_join, _topl_merge_result, _topl_joins_snapshot, msgtype_suppressed, msgtype_is_stop, _pline_stop } from './display.js';
 import { You_feel, pline } from './pline.js';
 import { m_poisongas_ok } from './mon.js';
 import { is_pool_or_lava } from './dbridge.js';
@@ -145,6 +145,7 @@ function u_at(x, y) {
 function region_pline_sync(msg) {
     const g = game;
     if (!g || !msg) return;
+    if (msgtype_suppressed(msg)) return;
     if (g.vision_full_recalc)
         vision_recalc(0);
     pline_flush_point();
@@ -742,6 +743,7 @@ async function region_pline_vision_first(msg) {
     while (game._mentionMapPending)
         await game._mentionMapPending;
     region_pline_sync(msg);
+    if (msgtype_is_stop(msg) && !msgtype_suppressed(msg)) await _pline_stop();
 }
 export async function run_regions() {
     let i, j, k;

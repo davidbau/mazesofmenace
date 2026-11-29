@@ -1,6 +1,7 @@
 import { game } from './gstate.js';
 import { ECMD_OK } from './const.js';
-import { VI_NUMBER, VI_NAME, VI_BRANCH, VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL } from './const.js';
+import { VI_NUMBER, VI_NAME, VI_BRANCH } from './const.js';
+import { VERSION_STRING } from './banner_data.js';
 // version.js — Build version info
 export const VERSION = '0.1.0';
 export const BUILD_DATE = '2026-04-18';
@@ -48,8 +49,8 @@ export function status_version(indent) {
         indentation = ' ';
     }
     if (shownum) {
-        /* x.y.z version number */
-        buf += `${indentation}${VERSION_MAJOR}.${VERSION_MINOR}.${PATCHLEVEL}`;
+        /* nomakedefs.version_string includes the development edit level. */
+        buf += `${indentation}${VERSION_STRING}`;
     }
     return buf;
 }

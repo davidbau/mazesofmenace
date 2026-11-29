@@ -1270,6 +1270,79 @@ export function checkpoint_waterlevel() {
     };
 }
 
+// phase2/state/FIELDS.md:9.10. Continuous restoration preserves the steering
+// identity and global traversal direction, which traditional saves omit.
+// Capture only after movebubbles has returned all carried contents to the map.
+export function capture_bubble_state() {
+    const traversal = movebubbles_up ? 'forward' : 'reverse';
+    if (!bbubbles)
+        return { traversal, waterLevel: null };
+    const water = Is_waterlevel(game.u.uz);
+    if (!water && !Is_airlevel(game.u.uz))
+        throw new Error('Bubble state requires an active Plane of Water or Air');
+    const bubbles = {}, order = [], ids = new Map();
+    for (let b = bbubbles; b; b = b.next) {
+        if (ids.has(b) || b.cons.length)
+            throw new Error('Bubble state is not at a completed movement boundary');
+        const id = `bubble:${order.length + 1}`;
+        ids.set(b, id);
+        order.push(id);
+        bubbles[id] = { id, origin: [b.x, b.y], velocity: { dx: b.dx, dy: b.dy },
+            width: b.bm[0], height: b.bm[1], rows: b.bm.slice(2),
+            extensions: structuredClone(b.extensions || {}) };
+    }
+    if (water && hero_bubble && !ids.has(hero_bubble))
+        throw new Error('Hero steering bubble is outside the active list');
+    return { traversal, waterLevel: {
+        kind: water ? 'water bubbles' : 'air clouds',
+        bounds: { lowX: gbxmin(), lowY: gbymin(), highX: gbxmax(), highY: gbymax() },
+        bubbles, order, heroSteeringBubble: water ? ids.get(hero_bubble) || null : null,
+    } };
+}
+
+// The document decoder validates scalar fields. Stage links before installing
+// them, without mv_bubble(), map writes, presentation work, or RNG calls.
+export function install_bubble_state({ traversal, waterLevel }) {
+    if (traversal !== 'forward' && traversal !== 'reverse')
+        throw new Error('Invalid bubble traversal direction');
+    const nodes = new Map();
+    let first = null, last = null, hero = null;
+    let bounds = [0, 0, 0, 0];
+    if (waterLevel) {
+        const { order, bubbles, heroSteeringBubble, kind } = waterLevel;
+        if (kind !== 'water bubbles' && kind !== 'air clouds')
+            throw new Error('Invalid plane bubble kind');
+        for (const id of order) {
+            const b = bubbles[id];
+            if (!b || b.id !== id || nodes.has(id))
+                throw new Error('Invalid plane bubble order');
+            const node = { x: b.origin[0], y: b.origin[1],
+                dx: b.velocity.dx, dy: b.velocity.dy,
+                bm: [b.width, b.height, ...b.rows], cons: [],
+                extensions: structuredClone(b.extensions || {}),
+                prev: last, next: null };
+            nodes.set(id, node);
+            if (last) last.next = node;
+            else first = node;
+            last = node;
+        }
+        if (nodes.size !== Object.keys(bubbles).length)
+            throw new Error('Plane bubble order omits an entry');
+        if (heroSteeringBubble != null) {
+            hero = nodes.get(heroSteeringBubble);
+            if (kind !== 'water bubbles' || !hero)
+                throw new Error('Invalid hero steering bubble');
+        }
+        const { lowX, lowY, highX, highY } = waterLevel.bounds;
+        bounds = [lowX - 1, lowY - 1, highX + 1, highY + 1];
+    }
+    [wlev_xmin, wlev_ymin, wlev_xmax, wlev_ymax] = bounds;
+    bbubbles = first;
+    ebubbles = last;
+    hero_bubble = hero;
+    movebubbles_up = traversal === 'forward';
+}
+
 // src/mkmaze.c:1751 restore_waterlevel() — restoring air bubbles on the
 // Plane of Water or clouds on the Plane of Air: rebuild the list and
 // mv_bubble(b, 0, 0, TRUE) each one (on the Air level that DRAWS the

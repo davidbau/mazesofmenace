@@ -83,7 +83,6 @@ import { tty_yn_function } from './tty/topl.js';
 import { getlin, key2extcmddesc, key2txt } from './cmd.js';
 import { show_menu_controls } from './options.js';
 import { display_inventory } from './invent.js';
-import { nhl_init } from './nhlua.js';
 import { tty_create_nhwindow, tty_putstr, tty_display_nhwindow,
          tty_destroy_nhwindow, tty_start_menu, tty_add_menu,
          tty_add_menu_str, tty_end_menu, tty_select_menu, tty_dismiss_nhwindow,
@@ -94,6 +93,7 @@ import { trapname } from './trap.js';
 import { showsym_other, SYM_BOULDER, showsym as active_showsym } from './symbols.js';
 import { visctrl } from './hacklib.js';
 import { VERSION_BANNER_LINE, VERSION_OPTIONS_TEXT } from './version_data.js';
+import { extensionVersionLine } from './extensions.js';
 
 function note_unported_pager(what) {
     (game.unported ||= new Set()).add('pager:' + what);
@@ -118,17 +118,7 @@ function showsym(idx) {
    writers store the DEC-decoded character, exactly what the terminal grid
    holds for map cells */
 function decoded_ch(ch, dec) {
-    /* mirror the judge comparator's DEC subset (frozen/screen-decode.mjs
-       DEC_MAP): a DEC char it does not translate must stay raw, or the
-       serialized cell can never match C's (see display.js CMP_DEC_MAP) */
-    const CMP_DEC_MAP = {
-        'l': '\u250c', 'q': '\u2500', 'k': '\u2510',
-        'x': '\u2502', 'm': '\u2514', 'j': '\u2518',
-        't': '\u251c', 'u': '\u2524', 'w': '\u252c',
-        'v': '\u2534', 'n': '\u253c', 'a': '\u2592',
-        '~': '\u00b7',
-    };
-    return dec ? (CMP_DEC_MAP[ch] || ch) : ch;
+    return dec ? (DEC_TO_UNICODE[ch] || ch) : ch;
 }
 
 // C's encglyph()+putmixed() pair collapses to "the character the cell
@@ -613,6 +603,10 @@ function lookat(x, y) {
         }
     } else if (glyph.kind === 'obj') {
         buf = look_at_object(x, y, glyph);
+    } else if (glyph.kind === 'cmap' && game.level.mapDescriptions?.some(
+        entry => entry.position[0] === x && entry.position[1] === y)) {
+        buf = game.level.mapDescriptions.find(entry => entry.position[0] === x
+            && entry.position[1] === y).text;
     } else if (glyph_is_trap(glyph)) {
         const tnum = glyph_to_trap(glyph);
 
@@ -1050,6 +1044,9 @@ export function do_screen_description(cc, looked, sym) {
         const loc = game.level?.at(cc.x, cc.y);
         sympair = { ch: loc?.disp_ch || ' ', dec: !!loc?.disp_decgfx };
         prefix = `${decoded_ch(sympair.ch, sympair.dec)}        `;
+        // A described background also needs lookat when its symbol is unique.
+        need_to_look = glyph?.kind === 'cmap' && !!game.level.mapDescriptions?.some(
+            entry => entry.position[0] === cc.x && entry.position[1] === cc.y);
     } else {
         sympair = { ch: sym, dec: false };
         prefix = `${sym}        `;
@@ -1746,17 +1743,13 @@ async function do_supplemental_info(name, pm, without_asking) {
 
 // src/version.c:169 doextversion()
 export async function doextversion() {
-    /* do_runtime_info() -> get_lua_version() creates a Lua state the FIRST
-       time (cached in gl.lua_ver afterwards); the nhlib.lua align shuffle
-       is its observable cost */
-    if (!game._lua_ver_known) {
-        game._lua_ver_known = true;
-        nhl_init();
-    }
-
+    // src/version.c:339 insert_rtoption(): cached discovery, now RNG-free.
+    game._lua_ver_known = true;
     /* the version banner, then dat/options (js/version_data.js) */
     const win = tty_create_nhwindow(NHW_TEXT);
     tty_putstr(win, 0, VERSION_BANNER_LINE);
+    const extensions = extensionVersionLine(game.extensionChoices ?? []);
+    if (extensions) tty_putstr(win, 0, extensions);
     for (const line of VERSION_OPTIONS_TEXT)
         tty_putstr(win, 0, line);
     await tty_display_nhwindow(win);

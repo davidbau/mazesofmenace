@@ -48,7 +48,6 @@ import {
 import { isok } from './cmd_isok.js';
 import {
     ACID_RES,
-    ARTICLE_THE,
     A_INT,
     A_STR,
     A_DEX,
@@ -284,7 +283,7 @@ import {
     zapdir_to_glyph,
 } from './display.js';
 import {
-    christen_monst, free_oname, hliquid, a_monnam, noit_Monnam, Monnam, mon_nam, mon_pmname, noname_monnam, rndmonnam, } from './do_name.js';
+    christen_monst, free_oname, hliquid, a_monnam, noit_Monnam, Monnam, mon_nam, mon_pmname, noit_mon_nam, YMonnam, rndmonnam, } from './do_name.js';
 import { get_mtraits } from './corpstat.js';
 import {
     cant_finish_meal, eaten_stat, fix_petrification, vegetarian,
@@ -666,6 +665,7 @@ import {
     set_ustuck,
     unstuck,
     mimic_hit_msg,
+    copy_mextra,
 } from './mon.js';
 import { dmgval } from './weapon.js';
 import { expels, u_slow_down } from './mhitu.js';
@@ -784,6 +784,7 @@ import { boxlock, doorlock, picking_at, reset_pick } from './lock.js';
 import { breaks, breakobj, hero_breaks, mhurtle } from './dothrow.js';
 import { canseemon, canspotmon } from './display.js';
 import { setuwep } from './wield.js';
+import { magic_kind, monster_attack_allowed, ray_kind } from './extension_api.js';
 import {
     Acid_resistance, Antimagic, BInvis, Blind, Cold_resistance, Deaf,
     Disint_resistance, Drain_resistance, EInvis, Fire_resistance, Fumbling,
@@ -1090,6 +1091,7 @@ export async function revive(corpse, byHero = false, rawEnv = {}) {
     const env = revivalEnv(rawEnv);
     const { state } = env;
     const message = env.message ?? ttyPline;
+    let useCorpseName = true;
     if (!corpse) return null;
     if (corpse.otyp !== CORPSE) {
         await impossible(`Attempting to revive ${xname(corpse, state)}?`,
@@ -1263,6 +1265,13 @@ export async function revive(corpse, byHero = false, rawEnv = {}) {
                 if (await tamedog(monster, null, false, env))
                     monster.mtame = ghost.mtame;
             }
+            // the revived hero takes the ghost's name and struct ebones,
+            // not a name given to the corpse
+            if (ghost.mextra?.mgivenname) {
+                monster = christen_monst(monster, ghost.mextra.mgivenname, { state });
+                useCorpseName = false;
+            }
+            copy_mextra(monster, ghost);
             monster.mconf = true;
             const { mongone } = await import('./mon.js');
             await mongone(ghost, env);
@@ -1270,7 +1279,7 @@ export async function revive(corpse, byHero = false, rawEnv = {}) {
         free_omid(corpse);
     }
 
-    if (corpse.oextra?.oname && !unique_corpstat(monster.data)) {
+    if (useCorpseName && corpse.oextra?.oname && !unique_corpstat(monster.data)) {
         monster = christen_monst(monster, corpse.oextra.oname, {
             state,
         });
@@ -1424,7 +1433,7 @@ export async function dozap(state = game) {
     }
     if (await check_capacity(null, state))
         return ECMD_OK;
-    const obj = await getobj('zap', zap_ok, GETOBJ_NOFLAGS, state);
+    let obj = await getobj('zap', zap_ok, GETOBJ_NOFLAGS, state);
     if (!obj)
         return ECMD_CANCEL;
 
@@ -1453,10 +1462,15 @@ export async function dozap(state = game) {
             );
         /* make him pay for knowing !NODIR */
     } else if (need_dir && !state.u.dx && !state.u.dy && !state.u.dz) {
+        // the effect might use up the wand, so name it first and track it
+        // through current_wand, which dealloc_obj() clears
+        const reason = `zapped ${uhim(state)}self with `
+            + killer_xname(obj, state);
+        state.current_wand = obj;
         const damage = await zapyourself(obj, true, state);
+        obj = state.current_wand;
+        state.current_wand = null;
         if (damage !== 0) {
-            const reason = `zapped ${uhim(state)}self with `
-                + killer_xname(obj, state);
             await losehp(
                 Maybe_Half_Phys(damage, state.u), reason,
                 NO_KILLER_PREFIX, state,
@@ -1470,20 +1484,11 @@ export async function dozap(state = game) {
          * useup -> obfree -> dealloc_obj -> free(obj)
          */
         // That chain is why C reloads `obj` from gc.current_wand afterwards
-        // and tests it for NULL below: weffects() can free the wand. Nothing
-        // this port reaches inside weffects() frees it -- the priest whose
-        // temple the chain names is behind the monster arm dobuzz() refuses --
-        // so the wand below is still the one getobj() answered and C's
-        // `obj &&` term has no reachable false case.
-        //
-        // gc.current_wand is what makes the wand reachable from the bottom of
-        // that chain without being passed down it. zhitu():4563 is this port's
-        // one reader, telling a wand's "zapped" from a horn's "played" in the
-        // killer it builds. muse.c, music.c, priest.c and apply.c are C's
-        // other writers, and none of them is ported.
+        // and tests it for NULL below: dealloc_obj() clears it.
         state.current_wand = obj;
         try {
             await weffects(obj, state);
+            obj = state.current_wand;
         } finally {
             // JavaScript's fail-closed boundaries unwind where C's call would
             // complete. Do not let that artificial exit retain the transient
@@ -1494,7 +1499,7 @@ export async function dozap(state = game) {
     // end.c done() is NORETURN in C: a fatal self-zap or ray never reaches
     // this tail, and done_object_cleanup() has already freed the wand.
     if (state.program_state?.gameover) return ECMD_TIME;
-    if (obj.spe < 0) {
+    if (obj && obj.spe < 0) {
         await ttyPline(`${Tobjnam(obj, 'turn', state)} to dust.`, state);
         await useupall(obj, { state }); /* calls freeinv() -> update_inventory() */
     } else {
@@ -1567,7 +1572,7 @@ function probe_objchain(head, state = game) {
             // lock.c SchroedingersBox is LARGE_BOX with spe==1.
             if (!(item.otyp === LARGE_BOX && item.spe === 1))
                 item.cknown = true;
-        } else if (item.otyp === TIN) {
+        } else if (item.otyp === TIN || item.otyp === EGG) {
             item.known = true;
         }
     }
@@ -1674,6 +1679,8 @@ export async function unturn_you(state = game, rawEnv = {}) {
 // no valid object type is routed through an artificial Unsupported error.
 export async function zapyourself(obj, ordinary, state = game) {
     let learn_it = false;
+    // dozap() tracks the wand being zapped through current_wand
+    const tracked = obj === state.current_wand;
     let damage = 0;
     let orig_dmg = 0;
     const random = coreRandom;
@@ -2024,6 +2031,8 @@ export async function zapyourself(obj, ordinary, state = game) {
     // polyself()). C's done() never returns to learnwand(); JS marks
     // gameover instead.
     if (state.program_state?.gameover) return damage;
+    // the effect might have used up the wand
+    if (tracked && !state.current_wand) learn_it = false;
     if (learn_it) learnwand(obj, state);
     return damage;
 }
@@ -2064,7 +2073,7 @@ export async function miss(str, mtmp, state = game, env = {}) {
         + `${((cansee(state.gb.bhitpos.x, state.gb.bhitpos.y, state)
                || canspotmon(mtmp, state))
               && state.flags?.verbose)
-            ? mon_nam(mtmp, state, env) : 'it'}.`,
+            ? (mtmp.mtame ? noit_mon_nam : mon_nam)(mtmp, state, env) : 'it'}.`,
         state,
         env,
     );
@@ -3788,7 +3797,7 @@ export async function bhito(obj, wand, state = game,
                 } else {
                     if (cansee(ox, oy, state)) {
                         if (canspotmon(monster, state)) {
-                            await message(`${upstart(noname_monnam(monster, ARTICLE_THE, state))} is resurrected!`, state, rawEnv);
+                            await message(`${(monster.mtame ? YMonnam : Monnam)(monster, state)} is resurrected!`, state, rawEnv);
                             learn_it = byHero ? true : Boolean(state.gz?.zap_oseen);
                         } else {
                             const species = state.mons?.[corpsenm];
@@ -3888,6 +3897,9 @@ function bhitmRelocationEnv(state, random, rawEnv = {}) {
 
 export async function bhitm(monster, wand, state = game,
     random = coreRandom, rawEnv = {}) {
+    // phase2/extensions/API.md, `attack_monster` and
+    // `hero_attack_monster` "magic:<name>": a refused effect passes by.
+    if (!await monster_attack_allowed(monster, magic_kind(wand, state), true, state)) return 0;
     // bhit() consumes the callback's return value while walking the ray.
     state.gn ??= {};
     state.gn.notonhead = monster.mx !== state.gb.bhitpos.x
@@ -3897,6 +3909,7 @@ export async function bhitm(monster, wand, state = game,
     let wake = true;
     let ret = 0;
     let helpful_gesture = false;
+    const tracked = wand === state.current_wand;
     const otyp = wand.otyp;
     const forceBolt = otyp === WAN_STRIKING || otyp === SPE_FORCE_BOLT;
     const slowMonster = otyp === WAN_SLOW_MONSTER
@@ -4357,6 +4370,8 @@ export async function bhitm(monster, wand, state = game,
         if (monster.isshk && !state.u?.ushops?.[0])
             hot_pursuit(monster, state);
     }
+    // angering a temple priest might have destroyed the wand
+    if (tracked && !state.current_wand) learn_it = false;
     if (reveal_invis && monster.mhp >= 1
         && cansee(state.gb.bhitpos.x, state.gb.bhitpos.y, state)
         && !canspotmon(monster, state))
@@ -4677,6 +4692,7 @@ export async function bhit(
 
     const tetheredWeapon = weapon === THROWN_TETHERED_WEAPON && Boolean(obj);
     const zapped = weapon === ZAPPED_WAND;
+    const tracked = zapped && obj === state.current_wand;
     const flashed = weapon === FLASHED_LIGHT;
     const invisBeam = weapon === INVIS_BEAM;
     const kicked = weapon === KICKED_WEAPON;
@@ -4885,6 +4901,12 @@ export async function bhit(
             } else if (zapped) {
                 if (fhitm && await fhitm(mtmp, obj, state, random, rawEnv))
                     return mtmp;
+                // angering a temple priest brings down his god's lightning,
+                // which might have destroyed the wand
+                if (tracked && !state.current_wand) {
+                    pobj.obj = null;
+                    break;
+                }
                 range -= 3;
             } else {
                 state.gn ??= {};
@@ -6409,10 +6431,13 @@ export async function dobuzz(
                     mon.mstrategy &= ~STRAT_WAITMASK;
                 // C ref: zap.c dobuzz() (4864-4956), the shared
                 // `buzzmonst:` arm (the steed path jumps to this same label).
-                const monsterResult = await buzzmonst(
-                    mon, type, nd, fltyp, damgtype, spellType,
-                    sayhit, saymiss, forcemiss, state, random, env,
-                );
+                // phase2/extensions/API.md, `attack_monster` and (a hero's
+                // ray) `hero_attack_monster`: a refused ray passes through.
+                const monsterResult = await monster_attack_allowed(mon, ray_kind(type),
+                    type >= 0, state) ? await buzzmonst(
+                        mon, type, nd, fltyp, damgtype, spellType,
+                        sayhit, saymiss, forcemiss, state, random, env,
+                    ) : { hit: false, reflected: false, clearGas: false, stop: false };
                 // A killed gas spore can terminate the hero inside xkilled.
                 // C never resumes the ray or its animation after final done().
                 if (state.program_state?.gameover) return;
@@ -7021,6 +7046,7 @@ export async function weffects(
     const otyp = obj.otyp;
     let disclose = false;
     const was_unkn = !objectType(obj, state).oc_name_known;
+    const tracked = obj === state.current_wand;
     const oc_dir = objectType(obj, state).oc_dir;
 
     await exercise(A_WIS, true, state, random);
@@ -7078,6 +7104,8 @@ export async function weffects(
         }
         disclose = true;
     }
+    // a temple priest's god's lightning might have destroyed the wand
+    if (tracked && !state.current_wand) disclose = false;
     if (disclose) {
         learnwand(obj, state);
         if (was_unkn)

@@ -1180,6 +1180,13 @@ export function parseNethackrc(rc) {
                         = menunegated ? (wincapNum.name === 'scroll_amount' ? 1 : 5) : c_atoi(menuval);
                 continue;
             }
+            const needsValue = !menunegated && !menuval && option_state().allopt.find(r =>
+                ['align_message', 'align_status', 'tile_height', 'tile_width', 'crash_email', 'crash_name', 'soundlib'].includes(r.name)
+                && ((menuname.length >= r.minmatch && r.name.startsWith(menuname)) || menuname === r.alias));
+            if (needsValue) {
+                config_error_add("Missing parameter for '%s'", menuopts);
+                continue;
+            }
             /* C options.c optfn_term_cols / optfn_term_rows (do_set): atol()
              * (LP64 long, saturating) and `ltmp <= 0L || ltmp >= (long)
              * LARGEST_INT` (32767) -> "Invalid %s: %ld"
@@ -1666,9 +1673,24 @@ export function parseNethackrc(rc) {
                 if (bool_dup_seen.has(boolRow[0]))
                     config_error_add(`boolean option specified multiple times: ${boolRow[0]}`);
                 bool_dup_seen.add(boolRow[0]);
-                if (boolRow[0] === 'timed_delay') {
-                    if (menunegated) config_error_add('The timed_delay option may not both have a value and be negated.');
+                const boolDef = OPTION_DEFINITIONS.find(d => d.type === 'B' && d.name === boolRow[0]);
+                if (boolDef && !boolDef.negateok) {
+                    if (menunegated) config_error_add('The %s option may not %sbe negated.', boolDef.name, 'both have a value and ');
                     continue;
+                }
+                if (boolDef && boolDef.addr && boolDef.setwhere !== 'set_wiznofuz' && menuval) {
+                    const op = menuval.toLowerCase();
+                    const numeric = /^\d/.test(op) ? c_atoi(op) : NaN;
+                    if (menunegated) {
+                        config_error_add("Negated boolean '%s' should not have a parameter", boolDef.name);
+                        continue;
+                    }
+                    if (!('true'.startsWith(op) || 'yes'.startsWith(op) || op === 'on' || numeric === 1
+                          || 'false'.startsWith(op) || 'no'.startsWith(op) || op === 'off' || numeric === 0)
+                        && !boolDef.valok) {
+                        config_error_add("'%s' is not valid for a boolean", menuopts);
+                        continue;
+                    }
                 }
                 /* C options.c:5315-5320 optfn_boolean(): no IDLECHECKPOINT
                  * build, so this plines before any window exists (raw_print,
@@ -2287,6 +2309,7 @@ export async function handler_autopickup_exception(preserveStatus = false) {
 // "Other settings" names, then the epilog — and display_nhwindow()s it.
 // GENERALCMD, display channel only: no turn, no RNG.
 import { ALLOPT } from './optlist.js';
+import { OPTION_DEFINITIONS } from './options_data.js';
 import { get_configfile } from './cfgfiles.js';
 import { game } from './gstate.js';
 import { display_text_window } from './com_pager.js';
@@ -3698,7 +3721,7 @@ export async function doset_simple() {
     let titleErased = false;
     /* C wintty.c:1334-1399,1565-1612 counting/count/reset_count: digits build
      * a count and ESC while counting only stops the count. */
-    let counting = false, count = 0, reset_count = true;
+    let counting = false, count = 0n, reset_count = true;
     /* C options.c:8644-8648 doset_simple_menu() clears the pending-redraw flags
      * before select_menu(), so what startup parsing left set (a config symset)
      * is not acted on by the first reset_needed_visuals() (options.c:8727). */
@@ -3706,7 +3729,7 @@ export async function doset_simple() {
     g.go.opt_need_redraw = g.go.opt_need_glyph_reset = g.go.opt_reset_customcolors
         = g.go.opt_reset_customsymbols = g.go.opt_update_basic_palette = false;
     while (true) {
-        if (reset_count) { counting = false; count = 0; }
+        if (reset_count) { counting = false; count = 0n; }
         else reset_count = true;
         /* C options.c:8725-8730: `flush = go.opt_need_redraw; reset_needed_visuals();
          * if (flush) flush_screen(1);` — the flush prints (and clears the gnew of)
@@ -3734,8 +3757,12 @@ export async function doset_simple() {
             ? rawKey : map_menu_cmd(rawKey);
         const ch = String.fromCharCode(key);
         if (key >= 48 && key <= 57) {
-            count = count * 10 + (key - 48);
-            if (count !== 0) { counting = true; reset_count = false; }
+            /* C wintty.c:1583-1602: AppendLongDigit returns -1L on 64-bit signed
+             * long overflow and continues with reset_count still TRUE. */
+            const next = BigInt(count) * 10n + BigInt(key - 48);
+            if (next > 0x7fffffffffffffffn) continue;
+            count = next;
+            if (count !== 0n) { counting = true; reset_count = false; }
             continue;
         }
         if (key === 27 /* ESC */) g._ttyDismissMore = 1; /* getline.c:245-247 */
@@ -4783,6 +4810,7 @@ export async function doset() {
                         g.go.opt_need_redraw = true;
                         needVisuals = true;
                     }
+                    let _toggleHidden = false;
                     /* C ref: options.c:5438-5440 — give_opt_msg is TRUE on the
                      * doset() path (only doset_simple clears it). */
                     if (ent.row.name === 'idlecheckpoint') {
@@ -4793,9 +4821,12 @@ export async function doset() {
                         /* give_opt_msg is a file static that only doset_simple restores
                          * (options.c:8733): full doset leaves it FALSE for good. */
                         option_state().give_opt_msg = false;
-                    } else if (option_state().give_opt_msg)
-                    await pline(`'${ent.row.name}' option toggled ${!negated ? 'on' : 'off'}.`);
-                    if (option_state().give_opt_msg || ent.row.name === 'idlecheckpoint') {
+                    } else if (option_state().give_opt_msg) {
+                        const _tm = `'${ent.row.name}' option toggled ${!negated ? 'on' : 'off'}.`;
+                        _toggleHidden = msgtype_suppressed(_tm);
+                        await pline(_tm);
+                    }
+                    if ((option_state().give_opt_msg && !_toggleHidden) || ent.row.name === 'idlecheckpoint') {
                         await flush_screen(1);
                         statusRefreshed = true;
                     }

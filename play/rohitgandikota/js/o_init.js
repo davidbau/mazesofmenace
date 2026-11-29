@@ -71,6 +71,10 @@ export function reset_objects() {
     // src/options.c:7341 initoptions_finish(), before object use. The table
     // is per game here; the preferred fruit remains in the separate list.
     game.obj_descr[ONAMES.SLIME_MOLD].oc_name = 'fruit';
+    // Phase2 API: append declared types before the native terminator.
+    const additions = game.extensionHost?.types.objects ?? [];
+    game.objects.splice(NUM_OBJECTS, 0, ...additions.map(type => ({ ...type.data })));
+    game.obj_descr.splice(NUM_OBJECTS, 0, ...additions.map(type => ({ ...type.descr })));
     game.bases = new Array(MAXOCLASSES + 2).fill(0);
     game.oclass_prob_totals = new Array(MAXOCLASSES).fill(0);
     return game.objects;

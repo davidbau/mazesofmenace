@@ -23,7 +23,8 @@ import { rn2, rnd, rn1 } from './rng.js';
 import { mksobj, mkobj, rnd_class, curse, set_corpsenm, zombie_form,
          set_tin_variety,
          dead_species, can_be_hatched, erosion_matters } from './mkobj.js';
-import { Is_candle, Is_container } from './obj.js';
+import { Is_candle, Is_container, Is_box } from './obj.js';
+import { extensionObjectType, extensionArtifactType } from './extension-types.js';
 import { is_ammo, is_missile } from './wield.js';
 import { is_weptool, is_rustprone, is_corrodeable, is_flammable,
          is_crackable, is_rottable } from './mkobj.js';
@@ -516,7 +517,8 @@ export function xname_flags(obj, cxn_flags) {
             buf = `${dn} wand`;
         break;
     case SPBOOK_CLASS:
-        if (obj.otyp === ONAMES.SPE_NOVEL) { /* 3.6 tribute */
+        if (obj.otyp === ONAMES.SPE_NOVEL
+            || extensionObjectType(obj.otyp)?.like === ONAMES.SPE_NOVEL) {
             if (!dknown)
                 buf = 'book';
             else if (nn)
@@ -999,8 +1001,12 @@ const has_oname = (obj) => obj.oname != null;
 export function obj_is_pname(obj) {
     if (!obj.oartifact || !has_oname(obj))
         return false;
+    // Phase2 API: an identified module artifact need not reveal BUC or lock.
+    const identified = extensionArtifactType(obj.oartifact)?.identified;
+    const knowledge = identified
+        ? { ...obj, bknown: 1, lknown: Is_box(obj) ? 1 : obj.lknown } : obj;
     if (!game.program_state_gameover && !game.iflags?.override_ID
-        && not_fully_identified(obj))
+        && not_fully_identified(knowledge))
         return false;
     return true;
 }
@@ -1187,9 +1193,6 @@ function tin_details(obj) {
 // or enchantment is KNOWN and which is oc_charged — unless it is armour or a
 // ring. That is why a +2 dart and an expensive camera show no BUC while a
 // credit card and a food ration do.
-/* include/obj.h:338 Is_box() */
-const Is_box = (o) => o.otyp === ONAMES.LARGE_BOX || o.otyp === ONAMES.CHEST;
-
 // src/objnam.c is_unpaid() plus unpaid_cost(..., COST_CONTENTS). A carried
 // container's price suffix includes every billed object nested inside it.
 function billed_cost(obj) {
@@ -1284,7 +1287,7 @@ export function doname(obj, vague_quan = false) {
     /* src/objnam.c:1300 — "empty" goes at the beginning: a container known
        to have no contents (bag of tricks and horn of plenty key on charges
        instead and are recorded with the charge subsystem) */
-    if (cknown
+    if (cknown && extensionObjectType(obj.otyp)?.holds !== false
         && ((obj.otyp === ONAMES.BAG_OF_TRICKS
              || obj.otyp === ONAMES.HORN_OF_PLENTY)
             ? (obj.spe === 0 && !known)

@@ -23,6 +23,7 @@ import { OCLASSES, ONAMES } from './objects_data.js';
 import { ART_OGRESMASHER } from './artilist_data.js';
 import { rn2, rn1, rnd, d } from './rng.js';
 import { role_abil, race_abil } from './role_data.js';
+import { add_weapon_skill, lose_weapon_skill } from './weapon.js';
 import { You_feel } from './pline.js';
 import {
     A_STR, A_INT, A_WIS, A_DEX, A_CON, A_CHA,
@@ -565,6 +566,13 @@ export async function adjabil(oldlevel, newlevel) {
     await grant((raceNoun === 'elf' || raceNoun === 'orc')
                     ? race_abil(game.flags.initrace ?? 0) : [],
                 FROMRACE);
+
+    if (oldlevel > 0) {
+        if (newlevel > oldlevel)
+            await add_weapon_skill(newlevel - oldlevel);
+        else
+            lose_weapon_skill(oldlevel - newlevel);
+    }
 }
 
 // src/attrib.c:815 check_innate_abil() — would the role/race table have

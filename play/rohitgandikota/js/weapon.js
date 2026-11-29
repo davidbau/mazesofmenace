@@ -1324,6 +1324,26 @@ export async function add_weapon_skill(n) {
         await give_may_advance_msg(P_NONE);
 }
 
+// src/weapon.c:1453 lose_weapon_skill()
+export function lose_weapon_skill(n) {
+    const u = game.u;
+    let skill;
+
+    while (--n >= 0) {
+        /* Deduct unused slots first, then the last placed one. */
+        if (u.weapon_slots) {
+            u.weapon_slots--;
+        } else if (u.skills_advanced) {
+            skill = u.skill_record[--u.skills_advanced];
+            if (P_SKILL(skill) <= P_UNSKILLED)
+                throw new Error(`lose_weapon_skill (${skill})`); /* panic() */
+            u.weapon_skills[skill].skill--;
+            /* Refund at the downgraded rank; leave the history tail intact. */
+            u.weapon_slots = slots_required(skill) - 1;
+        }
+    }
+}
+
 export { uwep_skill_type };
 
 // src/weapon.c:1173 could_advance() — advanceable if more slots existed.

@@ -407,6 +407,20 @@ export function fill_teleportation_hub(rm) {
     }
 }
 
+// dat/themerms.lua:281 "Meat"
+export async function fill_meat(rm) {
+    const meats = ['meatball', 'meatball', 'meat ring',
+                   'meat stick', 'enormous meatball'];
+    let i = lua_d(5, 5);
+    while (i > 0) {
+        const meatidx = nh_random(1, meats.length);
+        await lspo_object({ id: meats[meatidx - 1] });
+        i -= meatidx;
+    }
+    if (level_difficulty() > 8 && percent(75))
+        await lspo_monster({ id: 'flesh golem', waiting: true });
+}
+
 // dat/themerms.lua themeroom_fills[] — name to contents, in table order.
 //
 // The reservoir sample in themeroom_fill() picks by name; this is the dispatch
@@ -430,6 +444,7 @@ export const themeroom_fill_contents = {
     'Ghost of an Adventurer': fill_ghost_of_an_adventurer,
     'Storeroom':              fill_storeroom,
     'Teleportation hub':      fill_teleportation_hub,
+    'Meat':                   fill_meat,
 };
 
 // dat/themerms.lua:42 postprocess — handlers queued DURING level generation and

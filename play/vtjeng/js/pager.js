@@ -161,7 +161,6 @@ import {
 } from './display.js';
 import { DATA_BASE_ENTRIES } from './data_base_data.js';
 import { engr_at } from './engrave.js';
-import { NH_abort } from './end.js';
 import { fruit_from_name, makeplural, makesingular } from './fruit.js';
 import {
     LOOK_ONCE, LOOK_QUICK, LOOK_VERBOSE, coord_desc, getpos,
@@ -297,6 +296,7 @@ import {
 import { dungeon_at } from './dungeon_table.js';
 import { impossible } from './pline.js';
 import { sync_impossible } from './source_steps.js';
+import { extension_runtime, extension_water_name } from './extensions.js';
 
 export const WHAT_IS_A_LOCATION = 'a monster, object or location';
 
@@ -1068,9 +1068,11 @@ export async function look_engrs(nearby, state = game) {
             let glyph = glyph_at(x, y, state);
             const symbol = glyph_is_cmap(glyph)
                 ? glyph_to_cmap(glyph) : null;
+            // pager.c obscbuf: kept apart so that cutting the engraving
+            // text cannot cut the encoded glyph in half
+            let obscbuf = '';
             if (!isCmapEngraving(symbol) && symbol !== S_grave) {
-                description += `, obscured by ${encglyph(glyph, state)}`;
-                description = description.slice(0, BUFSZ - 1);
+                obscbuf = `, obscured by ${encglyph(glyph, state)}`;
                 glyph = headstone
                     ? cmap_to_glyph(S_grave, state)
                     : engraving_to_glyph(engraving, state);
@@ -1089,8 +1091,8 @@ export async function look_engrs(nearby, state = game) {
                 prefix = prefix.padStart(mode === GPCOORDS_MAP ? 8 : 12);
             const outbuf = `${prefix}  ${encglyph(glyph, state)} `;
             /* guard against potential overflow */
-            description = description.slice(0, BUFSZ - 1 - outbuf.length);
-            lines.push(ttyPutmixedLine(outbuf + description, state));
+            description = description.slice(0, BUFSZ - 1 - outbuf.length - obscbuf.length);
+            lines.push(ttyPutmixedLine(outbuf + description + obscbuf, state));
         }
     }
     if (lines.length) {
@@ -1162,7 +1164,7 @@ export function waterbody_name(x, y, state = game, env = {}) {
         if (on_level(level, state.juiblex_level)) return 'swamp';
         if (state.urole?.mnum === PM_SAMURAI
             && on_level(level, state.qstart_level)) return 'pond';
-        return 'moat';
+        return extension_water_name(x, y, state) ?? 'moat';
     }
     if (typ === WATER) {
         return on_level(state.u?.uz, state.water_level)
@@ -1209,6 +1211,10 @@ export function ice_descr(x, y, state = game) {
 // canonical function owns the other glyph families and this helper only keeps
 // the context-sensitive terrain descriptions in the pager source owner.
 function lookatOrdinaryTerrain(x, y, glyph, state) {
+    // phase2/extensions/API.md, `api.des.map_description`, "Farlook": a
+    // described square reads as its description, and nothing else is asked.
+    const described = state.level?.mapDescriptions?.[`${x},${y}`]?.text;
+    if (described != null) return described;
     if (glyph_is_trap(glyph)) {
         return trap_description(glyph_to_trap(glyph), x, y, state);
     }
@@ -1710,31 +1716,17 @@ export function do_screen_description(cc, looked, sym, state = game) {
         // detail, then appends only when that retained value is nonempty.
         if (detail !== '') firstmatch = detail;
         if (firstmatch) {
-            // pager.c 1611-1613 builds this in the BUFSZ-byte temp_buf:
-            // Sprintf(" (%s", *firstmatch), add_quoted_engraving(), then
-            // Strcat(temp_buf, ")"). add_quoted_engraving() can leave
-            // BUFSZ - 1 characters there, for a remembered text of 219 or
-            // more characters (221 on a headstone), and then the ")" and its
-            // NUL do not fit. The judge's recordings come from macOS, whose
-            // checked sprintf() and strcat() (__sprintf_chk, __strcat_chk)
-            // call abort() when the destination is too small, so the process
-            // ends there with nothing printed; a Linux build overflows and
-            // carries on. Every caller passes `aborted` to end.js NH_abort();
-            // scripts/pager-engraving-look-abort.test.mjs pins the boundary
-            // and checks the callers, and the macOS recording
-            // recordings/pager.c/do_screen_description-engraving-text-226-aborts
-            // ends a segment at getpos.js auto_describe().
-            let tempBuf = ` (${firstmatch}`;
-            if (tempBuf.length > BUFSZ - 1)
-                return { found, out, firstmatch, aborted: true };
+            // pager.c 1611-1624 builds this in the BUFSZ-byte temp_buf. A
+            // long engraving can fill it; it is cut to leave room for ')'
+            // within what out_str can still take.
+            let tempBuf = ` (${firstmatch}`.slice(0, BUFSZ - 1);
             tempBuf = add_quoted_engraving(
                 cc.x, cc.y, tempBuf, false, state,
             );
-            if (tempBuf.length + 1 > BUFSZ - 1)
-                return { found, out, firstmatch, aborted: true };
+            const room = BUFSZ - 2 - out.length;
+            if (tempBuf.length > room) tempBuf = tempBuf.slice(0, Math.max(room, 0));
             tempBuf += ')';
-            const room = BUFSZ - 1 - out.length;
-            if (room > 0) out += tempBuf.slice(0, room);
+            out += tempBuf.slice(0, Math.max(BUFSZ - out.length - 1, 0));
             found = 1;
         }
         if (info.monbuf) {
@@ -2026,7 +2018,6 @@ export async function do_look(mode, clickCc = null, state = game) {
             const description = do_screen_description(
                 { x: 0, y: 0 }, false, sym, state,
             );
-            if (description.aborted) await NH_abort(state);
             if (description.found) {
                 // The typed symbol is a plain byte, not an encglyph()
                 // sequence, so decode_mixed() drops a typed backslash.
@@ -2097,7 +2088,6 @@ export async function do_look(mode, clickCc = null, state = game) {
             }
 
             const description = do_screen_description(cc, true, 0, state);
-            if (description.aborted) await NH_abort(state);
             const lookedCell = tty_map_cell_at(cc.x, cc.y, state);
             const lookedGlyph = glyph_at(cc.x, cc.y, state);
             // pager.c do_look() 1920-1923 shows every explanation with
@@ -2430,9 +2420,14 @@ const HELP_MENU_SOURCE = Object.freeze([
 ]);
 
 export function helpMenuItems(state = game) {
+    // phase2/extensions/API.md, `export const notices`: the enabled
+    // modules' notices follow the license, in load order.
+    const notices = (extension_runtime(state)?.notices ?? [])
+        .map((notice, i) => ({ value: `notice:${i}`, label: notice.title }));
     return HELP_MENU_SOURCE
         .filter((item) => !(item.debug && !state.wizard)
             && !(item.value === 13 && state.sysopt?.hideusage))
+        .flatMap((item) => (item.value === 14 ? [item, ...notices] : [item]))
         .map((item, visibleIndex) => ({
             value: item.value,
             selector: String.fromCharCode('a'.charCodeAt(0) + visibleIndex),
@@ -2523,6 +2518,15 @@ export async function dohelp(state = game) {
     }
     if (choice === 14) {
         await dispfile_license(state);
+        return ECMD_OK;
+    }
+    if (String(choice).startsWith('notice:')) {
+        // Shown as display_file() shows the license, a line per line.
+        const { text } = extension_runtime(state).notices[Number(choice.slice(7))];
+        await emitQueuedNotices(state);
+        clearTtyMessageWindow(state);
+        await displayTtyTextWindow(state, text.replace(/\n$/, '').split('\n')
+            .map((line) => ({ text: line })));
         return ECMD_OK;
     }
     if (choice === 15) {

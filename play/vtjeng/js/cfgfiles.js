@@ -18,22 +18,37 @@ import {
     ECMD_OK,
     FEATURE_NOTICE_VER,
     PREFIX_COUNT,
+    STONE,
     WARNCOUNT,
     WIZKIT_MAX,
 } from './const.js';
 import { add_menu_coloring } from './coloratt.js';
 import { rn2 } from './rng.js';
 
+// C ref: cfgfiles.c rcfile_only_this_option(opt_mention_decor), the one
+// option options.c initoptions_finish() disregards during the startup read
+// (f08b2abe). Re-reading the options file for that option alone applies the
+// value the file gave, which jsmain.js keeps as rcfileMentionDecor (null
+// when the file never names it); setting it resets iflags.prev_decor, as
+// optfn_boolean() does.
+export function rcfile_only_this_option(state = game) {
+    // Each OPTIONS line of the re-read reaches parseoptions(..., TRUE), which
+    // sets go.opt_initial, disregarded or not.
+    if (state.rcfileHasOptions) (state.go ??= {}).opt_initial = true;
+    if (state.rcfileMentionDecor == null) return;
+    state.flags.mention_decor = state.rcfileMentionDecor;
+    state.iflags.prev_decor = STONE;
+}
+
 // C ref: cfgfiles.c default_configfile (126-139), the UNIX arm.
 export const DEFAULT_CONFIGFILE = '.nethackrc';
 
-// The recorder's documented HOME (docs/recording-environment.md) is the
-// process environment used by the C harness.  cfgfiles.c fopen_config_file()
-// stores HOME/.nethackrc in its configfile buffer; keep this one global
+// cfgfiles.c fopen_config_file() stores HOME/.nethackrc in its configfile
+// buffer.  The Phase II judge's default configfile_path is
+// /home/rodney/.nethackrc (phase2/README.md); keep this one global
 // environment value in the source-owned cfgfiles module so startup and every
 // diagnostic reader use the same path.
-export const RECORDER_HOME =
-    '/Users/davidbau/git/mazesofmenace/teleport/maud/test/comparison/c-harness/results';
+export const RECORDER_HOME = '/home/rodney';
 export const RECORDER_CONFIGFILE = `${RECORDER_HOME}/${DEFAULT_CONFIGFILE}`;
 
 // cfgfiles.c:178 compares with the macro. This module must not import

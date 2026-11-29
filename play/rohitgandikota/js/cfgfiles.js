@@ -2,6 +2,20 @@ import {game} from './gstate.js';
 import {trimspaces} from './hacklib.js';
 import {rn2} from './rng.js';
 import {config_error_add} from './options.js';
+import {BUFSZ} from './const.js';
+
+// src/cfgfiles.c:147 get_configfile()
+export function get_configfile() {
+    return game.configfile_path ?? '';
+}
+
+// src/cfgfiles.c:220 set_configfile_name(): the Unix pathname is UTF-8 bytes
+// in a NUL-terminated BUFSZ buffer, like the options file's other C strings.
+export function set_configfile_name(fname) {
+    const bytes = new TextEncoder().encode(fname.split('\0', 1)[0]);
+    game.configfile_path = Array.from(bytes.subarray(0, BUFSZ - 1),
+        byte => String.fromCharCode(byte)).join('');
+}
 
 // src/cfgfiles.c:464 choose_random_part()
 export function choose_random_part(str, sep) {

@@ -25,7 +25,7 @@ import { picking_at } from './lock.js';
 import { m_canseeu } from './dochug.js';
 import { dochug } from './monmove.js';
 import { newobj } from './game.js';
-import { topl_park_cursor, force_more, impossible_sync } from './display.js';
+import { topl_park_cursor, force_more, impossible_sync, msgtype_suppressed, nh_sprintf } from './display.js';
 import { pline, You_hear, Norep, pline_The, There, You_cant, Your } from './pline.js';
 /* C pline.c You/Your — use the shared async formatters.  Sale settlement
  * awaits these message boundaries; older unrelated callers retain their
@@ -3567,8 +3567,7 @@ export async function inherits(shkp, numsk, croaked, silently) {
                  * numeric HEAD=8 bodypart_types enum value, which the throw-
                  * away stub masked (it ignored its part argument entirely). */
                 takes = `, shakes ${noit_mhis(shkp)} ${mbodypart(shkp, HEAD)},`;
-            await _shk_vpline_flush();
-            await pline("%s %slooks at your corpse%s and %s.", Shknam(shkp),
+            await _shk_pline("%s %slooks at your corpse%s and %s.", Shknam(shkp),
                   helpless(shkp) ? 'wakes up, ' : '',
                   takes, !inhishop(shkp) ? 'disappears' : 'sighs');
         }
@@ -3583,8 +3582,7 @@ export async function inherits(shkp, numsk, croaked, silently) {
         && !eshkp.following && (u.ugrave_arise | 0) < LOW_PM_SHK) {
         taken = !!g.invent;
         if (taken && !silently) {
-            await _shk_vpline_flush();
-            await pline('%s gratefully inherits all your possessions.', Shknam(shkp));
+            await _shk_pline('%s gratefully inherits all your possessions.', Shknam(shkp));
         }
         return await _inherits_clear(shkp, taken);
     }
@@ -3619,16 +3617,14 @@ export async function inherits(shkp, numsk, croaked, silently) {
                 if (game.disp) game.disp.botl = true;
             }
             if (!silently) {
-                await _shk_vpline_flush();
-                await pline('%s %s all your possessions.', Shknam(shkp), takes);
+                await _shk_pline('%s %s all your possessions.', Shknam(shkp), takes);
             }
             taken = true;
         } else {
             await money2mon(shkp, loss);
             if (game.disp) game.disp.botl = true;
             if (!silently) {
-                await _shk_vpline_flush();
-                await pline('%s %s the %ld %s %sowed %s.', Shknam(shkp), takes, loss,
+                await _shk_pline('%s %s the %ld %s %sowed %s.', Shknam(shkp), takes, loss,
                       currency(loss),
                       (String(eshkp.customer || '').slice(0, PL_NSIZ)
                        !== String(g.plname ?? g.u?.plname ?? '').slice(0, PL_NSIZ))
@@ -3659,6 +3655,11 @@ async function _inherits_clear(shkp, taken) {
     if (taken)
         set_repo_loc(shkp);
     return taken;
+}
+async function _shk_pline(fmt, ...args) {
+    if (!msgtype_suppressed(nh_sprintf(fmt, ...args)))
+        await _shk_vpline_flush();
+    await pline(fmt, ...args);
 }
 async function _shk_vpline_flush() {
     const d = game.disp;

@@ -166,12 +166,30 @@ const arti_otyp = artifact_otyps.map((k) => ONAMES[k] ?? 0);
 /* NROFARTIFACTS — artilist entries minus the index-0 dummy */
 const NROFARTIFACTS = artifact_names.length - 1;
 
+// Phase2 API: appended artifact records belong to this game's enabled modules.
+// Keep native random-gift bounds at NROFARTIFACTS.
+function module_artifact(index) {
+    return game.extensionHost?.types.artifacts[index - NROFARTIFACTS - 1];
+}
+
+function artifact_count() {
+    return NROFARTIFACTS + (game.extensionHost?.types.artifacts.length ?? 0);
+}
+
+function artifact_otyp(index) {
+    return arti_otyp[index] ?? module_artifact(index)?.otyp;
+}
+
+function artifact_record(index) {
+    return artifact_records[index] ?? module_artifact(index)?.data;
+}
+
 /* src/decl.c artiexist[] / zero_artiexist — creation tracking. Lives on
    game so save/restore can carry it once that machinery covers it. */
 function artiexist() {
     if (!game.artiexist) {
         game.artiexist = [];
-        for (let i = 0; i <= NROFARTIFACTS; i++)
+        for (let i = 0; i <= artifact_count(); i++)
             game.artiexist.push({ exists: 0, found: 0, gift: 0, wish: 0,
                                   named: 0, viadip: 0, lvldef: 0, bones: 0,
                                   rndm: 0 });
@@ -265,15 +283,15 @@ export function artifact_name(name, otyp_p, fuzzy) {
     if (name.toLowerCase().startsWith('the '))
         name = name.slice(4);
 
-    for (let m = 1; m <= NROFARTIFACTS; m++) {
-        aname = artifact_names[m];
+    for (let m = 1; m <= artifact_count(); m++) {
+        aname = artiname(m);
         if (aname.toLowerCase().startsWith('the '))
             aname = aname.slice(4);
         if (!fuzzy ? name.toLowerCase() === aname.toLowerCase()
                    : fuzzymatch(name, aname, ' -', true)) {
             if (otyp_p)
-                otyp_p.v = arti_otyp[m];
-            return artifact_names[m];
+                otyp_p.v = artifact_otyp(m);
+            return artiname(m);
         }
     }
 
@@ -283,8 +301,8 @@ export function artifact_name(name, otyp_p, fuzzy) {
 // src/artifact.c exist_artifact()
 export function exist_artifact(otyp, name) {
     if (otyp && name)
-        for (let m = 1; m <= NROFARTIFACTS; m++)
-            if (arti_otyp[m] === otyp && artifact_names[m] === name)
+        for (let m = 1; m <= artifact_count(); m++)
+            if (artifact_otyp(m) === otyp && artiname(m) === name)
                 return artiexist()[m].exists ? true : false;
     return false;
 }
@@ -298,13 +316,14 @@ export function discover_artifact(art) {
 
 // src/artifact.c:151 artiname().
 export function artiname(artinum) {
-    return artinum <= 0 || artinum > NROFARTIFACTS ? '' : artifact_names[artinum];
+    return artinum <= 0 || artinum > artifact_count()
+        ? '' : artifact_names[artinum] ?? module_artifact(artinum).name;
 }
 
 // src/artifact.c:1149 disp_artifact_discoveries(). WIN_ERR only counts.
 export function disp_artifact_discoveries(tmpwin) {
     let i;
-    for (i = 0; i < NROFARTIFACTS; i++) {
+    for (i = 0; i < artifact_count(); i++) {
         const m = game.artidisco?.[i];
         if (!m)
             break;
@@ -313,11 +332,11 @@ export function disp_artifact_discoveries(tmpwin) {
         if (i === 0)
             tty_putstr(tmpwin, game.iflags?.menu_headings?.attr ?? ATR_INVERSE,
                        'Artifacts');
-        let algnstr = align_str(artifact_alignment(artifact_records[m], m));
+        let algnstr = align_str(artifact_alignment(artifact_record(m), m));
         if (algnstr === 'unaligned')
             algnstr = 'non-aligned';
         tty_putstr(tmpwin, 0, `  ${artiname(m)} [${algnstr} ${
-            simple_typename(arti_otyp[m])}]`);
+            simple_typename(artifact_otyp(m))}]`);
     }
     return i;
 }
@@ -326,7 +345,7 @@ export function disp_artifact_discoveries(tmpwin) {
 export function dump_artifact_info(tmpwin) {
     tty_putstr(tmpwin, game.iflags?.menu_headings?.attr ?? ATR_INVERSE,
                'Artifacts');
-    for (let m = 1; m <= NROFARTIFACTS; m++) {
+    for (let m = 1; m <= artifact_count(); m++) {
         const a = artiexist()[m];
         const flags = (a.exists ? 'exists;' : '')
             + (a.found ? ' hero knows;' : '')
@@ -342,8 +361,8 @@ export function dump_artifact_info(tmpwin) {
 // being "un-created" for a chance to be created again later.
 export function artifact_exists(otmp, name, mod, flgs) {
     if (otmp && name)
-        for (let m = 1; m <= NROFARTIFACTS; m++)
-            if (arti_otyp[m] === otmp.otyp && artifact_names[m] === name) {
+        for (let m = 1; m <= artifact_count(); m++)
+            if (artifact_otyp(m) === otmp.otyp && artiname(m) === name) {
                 otmp.oartifact = mod ? m : 0;
                 otmp.age = 0;
                 if (otmp.otyp === ONAMES.RIN_INCREASE_DAMAGE)
@@ -372,7 +391,7 @@ export function nartifact_exist() {
 
     if (!game.artiexist)
         return 0;
-    for (let i = 1; i <= NROFARTIFACTS; ++i)
+    for (let i = 1; i <= artifact_count(); ++i)
         if (game.artiexist[i].exists)
             ++a;
 
@@ -565,8 +584,8 @@ export function artifact_has_invprop(otmp, inv_prop) {
 
 export function get_artifact(obj) {
     const n = obj?.oartifact ?? 0;
-    return (n > 0 && n < artifact_records.length) ? artifact_records[n]
-                                                  : artifact_records[0];
+    return (n > 0 && n <= artifact_count()) ? artifact_record(n)
+                                           : artifact_records[0];
 }
 
 // include/obj.h:441 u_wield_art() -> is_art(uwep, art)
@@ -1976,16 +1995,16 @@ export function restrict_name(otmp, name) {
        us much to do the string comparison before the spfx check.
        Bug fix:  don't name multiple elven daggers "Sting".
      */
-    for (let a = 1; a < artifact_records.length; a++) {
-        if (!artifact_otyps[a])
+    for (let a = 1; a <= artifact_count(); a++) {
+        if (!artifact_otyp(a))
             break;
-        if (!sametype[arti_otyp[a]])
+        if (!sametype[artifact_otyp(a)])
             continue;
-        let aname = artifact_names[a];
+        let aname = artiname(a);
         if (aname.toLowerCase().startsWith('the '))
             aname = aname.slice(4);
         if (aname === name)
-            return ((artifact_records[a].spfx & (SPFX_NOGEN | SPFX_RESTR)) !== 0
+            return ((artifact_record(a).spfx & (SPFX_NOGEN | SPFX_RESTR)) !== 0
                     || otmp.quan > 1);
     }
 

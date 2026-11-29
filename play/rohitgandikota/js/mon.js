@@ -3836,19 +3836,17 @@ function ok_to_obliterate(mtmp) {
 // monsters that a monster with no place to go obliterates a less important
 // one and takes its spot: an off-plane elemental first, then a home
 // elemental, the weakest ordinary hostile, any other hostile, then a pet.
-let elemental_clog_msgmv = 0;       /* static long msgmv = 0L */
-
 export async function elemental_clog(mon) {
     let m_lev = 0;
     let m1 = null, m2 = null, m3 = null, m4 = null, m5 = null;
     const zm = null;
 
     if (In_endgame(game.u.uz)) {
-        if (!elemental_clog_msgmv
-            || (game.moves - elemental_clog_msgmv) > 200) {
-            if (!elemental_clog_msgmv || rn2(2))
+        if (!game.elemental_clog_msgmv
+            || (game.moves - game.elemental_clog_msgmv) > 200) {
+            if (!game.elemental_clog_msgmv || rn2(2))
                 await You_feel('besieged.');
-            elemental_clog_msgmv = game.moves;
+            game.elemental_clog_msgmv = game.moves;
         }
         /*
          * m1 an elemental from another plane.

@@ -26,6 +26,8 @@ import { MON_STILL_ARRIVING } from './const.js';
 import { see_wsegs } from './worm.js';
 
 import { game } from './gstate.js';
+import { colors as extensionColors } from './extension-types.js';
+import { extensionObjectType } from './extension-types.js';
 import { mapxy_valid } from './getpos.js';
 
 import { bot as botl_bot, timebot as botl_timebot } from './botl.js';
@@ -1034,6 +1036,15 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     if (x === 0) return;
     const loc = game.level?.at(x, y);
     if (!loc) return;
+    // Phase2 API: module monsters keep their native type identity but use
+    // their prototype's glyph slot. Hallucinated and hero glyphs stay native.
+    const moduleMonster = glyph?.kind === 'mon' && !Hallucination()
+        ? game.extensionHost?.types.monsters[glyph.mnum - NUMMONS] : null;
+    if (moduleMonster) {
+        glyph = { ...glyph, mnum: moduleMonster.like,
+            glyphnum: glyph.glyphnum === undefined ? undefined
+                : glyph.glyphnum - glyph.mnum + moduleMonster.like };
+    }
     // src/display.c:2739 reset_glyphmap(), Rogue colors and active symbols.
     if (Is_rogue_level(game.u?.uz)) {
         const has_rogue_color = gc_currentgraphics.set === ROGUESET
@@ -1098,6 +1109,25 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
         ch = showsym_other(index);
         color = NO_COLOR;
         decgfx = false;
+    }
+    // phase2/extensions/API.md:1581-1611. Only the actual background takes
+    // a landmark's painted glyph. Traps, objects and monsters retain priority.
+    const landmark = glyph?.kind === 'cmap' && loc.seenv
+        ? game.level.mapDescriptions?.find(entry => entry.position[0] === x
+            && entry.position[1] === y) : null;
+    if (landmark) {
+        const background = back_to_glyph(loc, x, y).cmap;
+        if (glyph.cmap === background
+            || (background === CM.S_room && glyph.cmap === CM.S_darkroom)) {
+            if (landmark.glyph !== undefined) {
+                const index = defsyms.findIndex(symbol => symbol.name === landmark.glyph);
+                const symbol = index >= 0 ? showsym(index) : null;
+                ch = symbol ? symbol.ch : landmark.glyph;
+                decgfx = symbol ? !!symbol.dec : false;
+            }
+            if (landmark.color !== undefined && use_color())
+                color = extensionColors[landmark.color] ?? NO_COLOR;
+        }
     }
     /* Debug-only cell watch (never set during scoring): log who writes a
        watched map cell. globalThis.__cell_watch = {cells: [[x,y],...]} */
@@ -1318,13 +1348,16 @@ function floor_object_glyph(obj, x, y, piletop = true,
     }
     generic = obj_is_generic(obj);
     glyphOtyp = generic ? (obj.oclass ?? OCLASSES.RANDOM_CLASS) : obj.otyp;
+    // Phase2 API: custom types have native prototype glyphs, separate identities.
+    if (!generic)
+        glyphOtyp = extensionObjectType(obj.otyp)?.like ?? glyphOtyp;
     const oc = game.objects?.[glyphOtyp];
     const glyphClass = oc?.oc_class ?? obj.oclass;
     let color = oc?.oc_color ?? NO_COLOR;
     let sym = showsym_oc(glyphClass) || '?';
     /* src/display.c:2806 map_glyphinfo(). A configured boulder symbol
        replaces the ordinary rock-class symbol for boulders only. */
-    if (obj.otyp === ONAMES.BOULDER)
+    if (glyphOtyp === ONAMES.BOULDER)
         sym = showsym_other(SYM_BOULDER) || sym;
     /* the glyph descriptor mirrors C's obj_to_glyph(): a statue and a corpse
        get their own glyph ranges (GLYPH_STATUE_OFF / GLYPH_BODY_OFF), which
@@ -2195,19 +2228,6 @@ export function serialize_terminal_grid(display) {
 }
 
 // ── Build screen output ──
-/* frozen/screen-decode.mjs DEC_MAP — the judge's cell comparator translates
-   ONLY these DEC letters to Unicode before diffing. A DEC char outside this
-   set (S_pool's '`', the ▒/°/± family beyond 'a') is compared by its raw
-   byte, so the grid must store the raw byte for it: a literal '◆' can never
-   match C's '`'. Do NOT widen this to terminal.js's full DEC_TO_UNICODE. */
-export const CMP_DEC_MAP = {
-    'l': '┌', 'q': '─', 'k': '┐',
-    'x': '│', 'm': '└', 'j': '┘',
-    't': '├', 'u': '┤', 'w': '┬',
-    'v': '┴', 'n': '┼', 'a': '▒',
-    '~': '·',
-};
-
 /* Paint one gbuf cell to the terminal grid. The DEC→Unicode translation
    is for the browser-facing grid; the frozen serializer re-encodes it. */
 function _paint_map_cell(display, x, y, g = gbuf_at(x, y), background = null) {
@@ -2240,7 +2260,7 @@ function _paint_map_cell(display, x, y, g = gbuf_at(x, y), background = null) {
     // win/tty/termcap.c:755 nomux_putch() ignores control bytes.
     if (raw.charCodeAt(0) < 0x20)
         return;
-    const ch = dec ? (CMP_DEC_MAP[raw] || raw) : raw;
+    const ch = dec ? (DEC_TO_UNICODE[raw] || raw) : raw;
     // win/tty/wintty.c:3923 frame highlighting precedes pet and inverse.
     // term_start_bgcolor's escape bypasses nomux; its attribute precedence does not.
     const frame = use_color() && background && background.framecolor !== NO_COLOR;

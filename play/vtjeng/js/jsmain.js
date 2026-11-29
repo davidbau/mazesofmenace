@@ -10,6 +10,11 @@
 // For browser play, index.html constructs NethackGame directly.
 
 import {
+    apply_mods_option,
+    begin_extension_game,
+    load_enabled_extensions,
+} from './extensions.js';
+import {
     game,
     recordedArgumentMisuses,
     resetGame,
@@ -45,6 +50,7 @@ import {
 } from './options.js';
 import {
     config_error_done,
+    rcfile_only_this_option,
     RECORDER_CONFIGFILE,
     set_configfile_name,
 } from './cfgfiles.js';
@@ -81,6 +87,7 @@ import {
 } from './wintty.js';
 import { LL_NONE, NHW_MESSAGE, REST_CURRENT_LEVEL, Upolyd } from './const.js';
 import { dorestore } from './restore.js';
+import { import_livesnap } from './livesnap_import.js';
 import {
     check_panic_save, chmod_savefile, delete_savefile, playgroundReadFile,
     playgroundWriteFile, restore_saved_game,
@@ -102,6 +109,7 @@ import {
     vision_reset,
 } from './vision.js';
 import { initUnported } from './unported.js';
+import { lcase } from './hacklib.js';
 import { initial_instance_globals } from './decl.js';
 import { zero_context_info } from './context.js';
 import { process_options, recorderArguments } from './unixmain.js';
@@ -118,11 +126,10 @@ function isUnportedBoundary(error) {
 
 const RECORDER_SYSTEM_OPTIONS = Object.freeze({
     // nethack-c/upstream/sys/unix/sysconf, which nethack-c/build-recorder.sh
-    // installs into the recorder's HACKDIR.  A local recorder may append its
-    // own user to the installed WIZARDS line, so the value below is the
-    // committed upstream list rather than whatever one checkout happens to
-    // have installed.
-    wizards: 'root games',
+    // installs into the recorder's HACKDIR and edits to WIZARDS=*, so any
+    // account, a Phase II launch's unix_username among them, may enter
+    // debug mode.
+    wizards: '*',
     explorers: '*',
     // GENERICUSERS: role.c plnamesuffix() asks "Who are you?" in place of
     // each of these names. The recorder's installed sysconf has the same
@@ -136,10 +143,10 @@ const RECORDER_SYSTEM_OPTIONS = Object.freeze({
 // than from any game input, so like the pinned seed and date it belongs to the
 // fixed recorder environment.
 //
-// The one requirement on this constant is that RECORDER_SYSTEM_OPTIONS.wizards
-// lists it.  Changing either value alone flips every playmode:debug session
-// into explore mode, so a test in scripts/runtime-foundation.test.mjs pins the
-// pair through the same predicate set_playmode() uses.
+// A launch's unixUsername (game.loginName) replaces it. Under the Phase II
+// recorder's WIZARDS=* no account changes the outcome, and a test in
+// scripts/runtime-foundation.test.mjs pins that through the same predicate
+// set_playmode() uses.
 //
 // Recorded evidence that the recorder's own account is authorized: no
 // playmode:debug session carries the "Only users root or games may access
@@ -159,8 +166,8 @@ function buildEnglishList(value) {
 
 // C refs: options.c:set_playmode() and unixmain.c:check_user_string().
 // This runs after tty initialization and before plnamesuffix(), matching the
-// Unix startup owner.  The account comes from exactly one place: the optional
-// loginName argument, defaulting to RECORDER_ACCOUNT.  Passing another name
+// Unix startup owner.  The account is the optional loginName argument, else
+// state.loginName (a launch's unixUsername), else RECORDER_ACCOUNT.  Passing another name
 // exercises the denied branch, and passing '' stands for check_user_string()
 // finding an empty pw_name (unixmain.c:709), which it rejects before scanning
 // the option string.
@@ -183,7 +190,7 @@ export function set_playmode(state = game, { loginName } = {}) {
     sysopt.explorers ??= RECORDER_SYSTEM_OPTIONS.explorers;
     sysopt.genericusers ??= RECORDER_SYSTEM_OPTIONS.genericusers;
 
-    const username = String(loginName ?? RECORDER_ACCOUNT);
+    const username = String(loginName ?? state.loginName ?? RECORDER_ACCOUNT);
     const authorized = (configuredUsers) => {
         const text = String(configuredUsers ?? '');
         if (text.startsWith('*')) return true;
@@ -277,6 +284,20 @@ export class NethackGame {
         // another.
         this._recorderIsDst = opts.recorderIsDst ?? JUDGE_RECORDER_IS_DST;
         this._nethackrc = opts.nethackrc || '';
+        // Phase II launch settings (phase2/README.md, "Launch config"), which
+        // Phase I callers leave out: tzOffset fixes the time zone
+        // (js/calendar.js), unixUsername is the account that sysconf's user
+        // lists check, and configfilePath is the options file's name as
+        // NetHack prints it.
+        this._tzOffset = opts.tzOffset;
+        this._loginName = opts.unixUsername;
+        this._configfile = opts.configfilePath ?? RECORDER_CONFIGFILE;
+        // The extension modules configured for the game, as
+        // js/extensions.js list_extension_modules() checked them.
+        this._extensionListing = opts.extensionListing ?? [];
+        // A Livesnap record to restore in place of a new game
+        // (phase2-adapter.mjs importLivesnap(), js/livesnap_import.js).
+        this._livesnap = opts.livesnap ?? null;
         // Cross-segment persistence handle. The judge sandbox passes a
         // shared Web-Storage-shaped object here so save / record /
         // bones survive across segments of a session; the browser
@@ -365,6 +386,9 @@ export class NethackGame {
     async _startGame() {
         const g = resetGame();
         initUnported();
+        // phase2/extensions/API.md, "Loading", step 1: the listing exists
+        // before the .nethackrc's `mods` option is read.
+        begin_extension_game(g, this._extensionListing);
         // C ref: allmain.c early_init() — clone both mutable source catalogs
         // before options and role initialization; per-game resets run later.
         objects_globals_init(g);
@@ -382,6 +406,8 @@ export class NethackGame {
         // YYYYMMDDHHMMSS value and leaks its current tm_isdst bit.
         g.fixedDatetime = this._datetime;
         g.recorderIsDst = this._recorderIsDst;
+        g.tzOffset = this._tzOffset;
+        g.loginName = this._loginName;
 
         // C initializes the game RNG before reading the configuration file.
         initRng(this._seed);
@@ -405,11 +431,16 @@ export class NethackGame {
         // path. The recorder HOME is a documented global environment value;
         // keep it in cfgfiles.js and use the canonical setter here so the
         // fixed BUFSZ truncation contract remains in one place.
-        set_configfile_name(RECORDER_CONFIGFILE, g);
+        set_configfile_name(this._configfile, g);
         // Parse nethackrc after the source-owned config buffer is initialized.
         const opts = parseNethackrc(this._nethackrc);
         g.plname = opts.name ?? '';
         g.flags = { ...opts.flags };
+        // options.c initoptions_finish() disregards mention_decor during
+        // this read; cfgfiles.js rcfile_only_this_option() applies it later.
+        g.rcfileMentionDecor = opts.mention_decor_set ? g.flags.mention_decor : null;
+        g.rcfileHasOptions = /^[ \t]*options[ \t]*=/mu.test(lcase(this._nethackrc ?? ''));
+        g.flags.mention_decor = false;
         // options.c initoptions() writes the process's zeroed iflags;
         // js/options.js parseNethackrc() builds that result from the same
         // zero_instance_flags() js/gstate.js created at process start, which
@@ -460,6 +491,7 @@ export class NethackGame {
         // (docs/recording-environment.md).  initoptions() has read it; files.c
         // fopen_wizkit_file() can open it again when WIZKIT names it.
         g.homeConfigText = this._nethackrc;
+        if (Object.hasOwn(opts, 'modsEnabled')) apply_mods_option(g, opts.modsEnabled);
         g.gameplayBindings = opts.gameplayBindings.map((binding) => ({
             ...binding,
         }));
@@ -486,7 +518,8 @@ export class NethackGame {
         // vpline()'s raw_print() arm (pline.c:239) because
         // iflags.window_inited is still FALSE; a raw_print() or raw_printf()
         // prints directly.
-        for (const event of opts.startupEvents) {
+        // An import shows the record's screen instead, and reads no key.
+        for (const event of this._livesnap ? [] : opts.startupEvents) {
             if (event.pline) await ttyPline(event.text, g);
             else tty_raw_print(g, event.text);
             // raw_printf() and its vraw_printf() each add one (pline.c:557,
@@ -494,7 +527,7 @@ export class NethackGame {
             if (event.raw_printf) g.ge.early_raw_messages += 2;
             if (event.wait) await tty_wait_synch(g);
         }
-        if (configErrors) await tty_wait_synch(g);
+        if (configErrors && !this._livesnap) await tty_wait_synch(g);
 
         // The rc parser owns roleplay options until u_init_misc() preserves
         // them across its source memset boundary.
@@ -603,7 +636,7 @@ export class NethackGame {
         // unixmain.c:196-198: strip role,race,&c suffix; calls askname() if
         // plname[] is empty or holds a generic user name like "player" or
         // "games".
-        await plnamesuffix(g);
+        if (!this._livesnap) await plnamesuffix(g);
 
         // C ref: unixmain.c nethack_main() calls
         // init_sound_disp_gamewindows() after plnamesuffix() and before
@@ -622,6 +655,9 @@ export class NethackGame {
         // display of the new message window: wintty.c:1883 raises
         // iflags.window_inited, so pline() stops raw_print()ing from here.
         await displayPendingTtyMessageWindow(g);
+
+        // A Livesnap import takes the place of the branch below.
+        if (this._livesnap) return import_livesnap(this._livesnap, g);
 
         // ── Branch: restore saved game or start new one ──
         // C ref: unixmain.c nethack_main() checks for a save file between
@@ -661,6 +697,7 @@ export class NethackGame {
                 // picks up the current segment's calendar.
                 g.fixedDatetime = this._datetime;
                 g.recorderIsDst = this._recorderIsDst;
+                g.tzOffset = this._tzOffset;
 
                 // C ref: dorecover():926-927 reglyph_darkroom(), vision_reset().
                 // Vision globals were not saved; rebuild them from the restored
@@ -771,6 +808,8 @@ export class NethackGame {
                 // resuming=true applies new date-dependent effects (moon phase,
                 // Friday the 13th) but skips gear-equip, pickup, and seer_turn.
                 await runMoveloopPreambleAtStartupBoundary(true, g);
+                // allmain.c moveloop(): the one deferred option.
+                rcfile_only_this_option(g);
                 return true;
             }
 
@@ -798,6 +837,11 @@ export class NethackGame {
         if (check_panic_save(g))
             await ask_about_panic_save(g);
 
+        // phase2/extensions/API.md, "Loading", step 3: the selection is
+        // final once character creation is done, and the enabled modules
+        // are loaded before newgame() sets up the dungeon.
+        await load_enabled_extensions(g);
+
         // Run game startup
         await newgame();
         // C ref: sys/unix/unixmain.c nethack_main().  This boundary must
@@ -810,6 +854,8 @@ export class NethackGame {
         // the segment on.
         await runMoveloopPreambleAtStartupBoundary(false, g);
         await maybe_do_tutorial(g);
+        // allmain.c moveloop(): the one deferred option, after the tutorial.
+        rcfile_only_this_option(g);
         return true;
     }
 

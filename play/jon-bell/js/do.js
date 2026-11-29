@@ -942,7 +942,7 @@ async function dodrop_body() {
                      * concatenates with "You drop ..." (no --More--). */
                     if (dropForce)
                         await pline(`You don't have that many!  You have only ${obj.quan}.`);
-                    else
+                    else if (!msgtype_suppressed(`You don't have that many!  You have only ${obj.quan}.`)) /* pline.c:246-262 */
                         await force_more(`You don't have that many!  You have only ${obj.quan}.`);
                     obj = null;
                     continue;
@@ -2514,7 +2514,9 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             _arrivalMsg = `You ${g.at_ladder ? 'climb down the ladder' : 'descend the stairs'}.`;
         }
     }
-    if (_arrivalMsg)
+    if (_arrivalMsg && !(_fellDownstairs && !_st_Punished()) && msgtype_suppressed(_arrivalMsg))
+        _arrivalMsg = null;
+    if (_arrivalMsg && !(_fellDownstairs && !_st_Punished()))
         g._prevmsg = _arrivalMsg;
     /* C ball.c:998-1001 — drag_down's first two statements run BEFORE its cls(),
      * so the rn2(3) they may draw and the "You lose your grip on the iron ball."
@@ -2522,8 +2524,8 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     let _dragPre = null;
     if (_fellDownstairs && _st_Punished()) {
         _dragPre = _drag_down_pre();
-        if (_dragPre.gripMsg) {
-            _arrivalMsg = `${_arrivalMsg}  ${_dragPre.gripMsg}`;
+        if (_dragPre.gripMsg && !msgtype_suppressed(_dragPre.gripMsg)) {
+            _arrivalMsg = _arrivalMsg ? `${_arrivalMsg}  ${_dragPre.gripMsg}` : _dragPre.gripMsg;
             /* C ball.c:1000 — the grip message is the LAST pline before cls(),
              * so it is the one gp.prevmsg ends up holding (pline.c:282), not the
              * merged two-line page the pager shows. */
@@ -2574,15 +2576,18 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         g._pending_message = msg;
     }
     const _pageArrival = async () => {
-        if (!_arrivalPaged) return;
+        const _dragOnly = !_arrivalPaged && _fellDownstairs && _st_Punished();
+        if (!_arrivalPaged && !_dragOnly) return;
         const msg = g._pending_message;
         /* C's cls() inside drag_down (ball.c:1004) or docrt() (do.c:1840)
          * more()s an unacknowledged topline BEFORE clearing, which is why the
          * recorded "You fall down the stairs.--More--" frame still shows the
          * OLD level's map — exactly what _oldPaint holds. */
-        await level_transition_arrival_more(msg, _oldPaint);
-        g._resultMessage = null;
-        g._resultMessageJoins = null;
+        if (!_dragOnly) await level_transition_arrival_more(msg, _oldPaint);
+        if (!_dragOnly) {
+            g._resultMessage = null;
+            g._resultMessageJoins = null;
+        }
         if (_fellDownstairs && _st_Punished()) {
             await display_cls();
             /* C display.c flush_screen(): with flush_screen(-1) having toggled

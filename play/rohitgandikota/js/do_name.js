@@ -21,6 +21,8 @@ import { NHW_MENU, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE,
          ONAME_KNOW_ARTI, GETOBJ_NOFLAGS, OBJ_INVENT, OBJ_FREE, Upolyd } from './const.js';
 import { ATR_NONE, NO_COLOR } from './terminal.js';
 import { game } from './gstate.js';
+import { extensionArtifactType } from './extension-types.js';
+import { fully_identify_obj } from './invent.js';
 import { untwoweapon } from './wield.js';
 import { set_artifact_intrinsic } from './artifact.js';
 import { alter_cost } from './shk.js';
@@ -608,6 +610,12 @@ export function oname(obj, name, oflgs) {
 
     if (lth)
         artifact_exists(obj, name, true, oflgs);
+    // Phase2 API: every creation route identifies this artifact except BUC.
+    if (extensionArtifactType(obj.oartifact)?.identified) {
+        const bknown = obj.bknown;
+        fully_identify_obj(obj);
+        obj.bknown = bknown;
+    }
     let pending;
     if (obj.oartifact) {
         /* can't dual-wield with artifact as secondary weapon */

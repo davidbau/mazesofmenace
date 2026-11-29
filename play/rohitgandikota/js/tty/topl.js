@@ -69,7 +69,7 @@ export async function update_topl(bp) {
     let skip = !!game._win_stop && !game._win_nostop;
 
     if ((game._toplin === TOPLINE_NEED_MORE || skip)
-        && cury === 0
+        && cury === 0 && toplines.length > 0
         && n0 + toplines.length + 3 < CO - 8   /* room for --More-- */
         && (notdied = bp.slice(0, 7) !== 'You die')) {
         game._toplines = toplines + '  ' + bp;
@@ -108,6 +108,8 @@ export async function update_topl(bp) {
     const out = wrap_topline(bp.slice(0, TBUFSZ - 1), CO);
 
     game._toplines = out;   /* gt.toplines after strncpy() and wrapping */
+    // FIELDS.md MessageEntry: joined text keeps the original line's move.
+    game._topline_move = String(game.moves ?? 0);
     /* "You die" is urgent and lifts an earlier ESC suppression. */
     if (!notdied) {
         game._win_stop = false;
@@ -186,7 +188,7 @@ function removetopl(n) {
 // update_topl() banks it immediately before installing a replacement.
 //
 // Draws nothing.
-export function remember_topl() {
+export function remember_topl(checkpoint = game.program_state?.in_checkpoint) {
     const rows = game.iflags?.msg_history || 20;
     const idx = game._msg_maxrow || 0;
     const toplines = game._toplines || '';
@@ -196,10 +198,69 @@ export function remember_topl() {
         return;
 
     (game._msg_history ||= [])[idx] = toplines;
+    (game._msg_history_moves ||= [])[idx] = game._topline_move ?? null;
 
-    /* program_state.in_checkpoint is never set on this path */
-    game._toplines = '';
-    game._msg_maxcol = game._msg_maxrow = (idx + 1) % rows;
+    // Insurance snapshots copy the pending line without advancing the ring.
+    if (!checkpoint) {
+        game._toplines = '';
+        game._topline_move = null;
+        game._msg_maxcol = game._msg_maxrow = (idx + 1) % rows;
+    }
+}
+
+// FIELDS.md 12.2: portable history uses chronological entries and a recall
+// distance. Capturing it must not flush the pending line into the ring.
+export function capture_message_history() {
+    const rows = game.iflags?.msg_history || 20;
+    const next = game._msg_maxrow || 0;
+    const recall = game._msg_maxcol ?? next;
+    const data = game._msg_history || [], moves = game._msg_history_moves || [];
+    const slots = [];
+    for (let i = 0; i < rows; i++) {
+        const slot = (next + i) % rows;
+        if (data[slot]) slots.push(slot);
+    }
+    const distance = recall === next ? 0 : slots.length - slots.indexOf(recall);
+    if (distance > slots.length)
+        throw new Error('Message recall cursor points to an empty history slot');
+    return {
+        messages: slots.map(slot => ({ text: data[slot], move: moves[slot] ?? null })),
+        pendingMessage: game._toplines
+            ? { text: game._toplines, move: game._topline_move ?? null } : null,
+        messageRecallOffset: distance,
+        oldestAtNextWrite: !!data[next],
+    };
+}
+
+// The document decoder validates fields; this owner checks ring relationships.
+// Rebuild the C ring without displaying messages or acknowledging the top line.
+export function install_message_history({ messages, pendingMessage = null,
+    messageRecallOffset = 0, oldestAtNextWrite = false }) {
+    const rows = game.iflags?.msg_history || 20, count = messages.length;
+    if (count > rows || messageRecallOffset < 0 || messageRecallOffset > count
+        || (oldestAtNextWrite && !count)
+        || (!oldestAtNextWrite && count === rows))
+        throw new Error('Message history does not fit its native ring');
+    // This cursor value cannot arise in C: the next-write slot selects the
+    // pending line, even when an insurance copy or a full ring occupies it.
+    if (oldestAtNextWrite && messageRecallOffset === count)
+        throw new Error('Message recall aliases the pending line in the native ring');
+    const data = [], moves = [], slots = [];
+    for (let i = 0; i < count; i++) {
+        if (!messages[i].text)
+            throw new Error('A committed native history entry cannot be empty');
+        const slot = oldestAtNextWrite ? (i ? rows - count + i : 0) : i;
+        slots.push(slot);
+        data[slot] = messages[i].text;
+        moves[slot] = messages[i].move ?? null;
+    }
+    const next = oldestAtNextWrite ? 0 : count;
+    game._msg_history = data;
+    game._msg_history_moves = moves;
+    game._msg_maxrow = next;
+    game._msg_maxcol = messageRecallOffset ? slots[count - messageRecallOffset] : next;
+    game._toplines = pendingMessage?.text ?? '';
+    game._topline_move = pendingMessage?.move ?? null;
 }
 
 // win/tty/topl.c:129 redotoplin() — repaint the line and set the flag that
@@ -341,8 +402,8 @@ export async function doprev_message() {
 }
 
 // tty_putstr(..., ATR_NOHISTORY) takes the show_topl() path.  The displayed
-// text is deliberately absent from gt.toplines, so a later ordinary message
-// can append logically while the no-history prefix remains painted.
+// text is deliberately absent from gt.toplines. The next ordinary message
+// starts its own line instead of appending to this physical prompt.
 export async function show_topl_nohistory(str) {
     remember_topl();
     if (game._win_stop && !game._win_nostop)
@@ -443,6 +504,7 @@ export async function tty_yn_function(query, resp, def, addcmdq = false) {
        "%s", prompt): src/pline.c:282 vpline() records the prompt as the
        previous message, so a Norep() of the message shown before the
        prompt is no longer a repeat */
+    remember_topl(); // tty_putstr(ATR_NOHISTORY) banks the preceding message.
     game._prevmsg = promptText;
     const promptWidth = columns - 1;
     const promptLines = [];
@@ -473,6 +535,7 @@ export async function tty_yn_function(query, resp, def, addcmdq = false) {
         const vis = game.yn_number ? `#${game.yn_number}`
             : (q >= ' ' && q !== '\x7f') ? q : '';
         game._toplines = promptText + vis;   /* gt.toplines: ^P recall buffer */
+        game._topline_move = null;
         game._pending_message = '';
         game._toplin = TOPLINE_NON_EMPTY;
         /* win/tty/topl.c clears the message window here when the prompt
@@ -587,5 +650,6 @@ export function putmsghistory(msg) {
         /* move most recent message to history, make this become most recent */
         remember_topl();
         game._toplines = msg;
+        game._topline_move = null;
     }
 }

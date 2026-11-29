@@ -11,6 +11,10 @@ export function resetGame() {
         lastinvnr: 51,
         // src/decl.c:495,1097: this instance counter starts fresh each game.
         mkot_trap_warn_count: 0,
+        // Function-static message gates are per-game facts for continuous
+        // saves and undo. A fresh C process starts both at zero.
+        do_not_annoy: 0,
+        elemental_clog_msgmv: 0,
         // src/decl.c:411: each process starts with an empty inventory chain.
         invent: [],
         // src/decl.c:534-535,560: ordered menu aliases, fresh per process.

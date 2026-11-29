@@ -40,6 +40,7 @@ import { rn2, rn1 } from './rng.js';
 import { A_NONE, AM_NONE, A_LAWFUL, AM_LAWFUL, PICK_ONE,
          MENU_BEHAVE_STANDARD } from './const.js';
 import { dungeon as DUNGEON_DATA } from './dungeon_data.js';
+import { extensionDungeonData } from './extension-host.js';
 import { roles } from './role_data.js';
 import { tty_create_nhwindow, tty_start_menu, tty_add_menu, tty_end_menu,
          tty_select_menu, tty_destroy_nhwindow, tty_display_nhwindow,
@@ -591,13 +592,14 @@ export function init_dungeons() {
     game.sp_levchn = [];
     game.branches = [];
     game.branch_id = 0;
-    game.n_dgns = DUNGEON_DATA.length;
+    const dungeonData = extensionDungeonData(DUNGEON_DATA);
+    game.n_dgns = dungeonData.length;
 
     if (game.n_dgns >= MAXDUNGEON)
         throw new Error('init_dungeons: too many dungeons');
 
     let i = 0, cl = 0;
-    for (const entry of DUNGEON_DATA) {
+    for (const entry of dungeonData) {
         if (init_dungeon_dungeons(entry, pd, i)) {
             for (; cl < pd.n_levs; cl++) {
                 init_level(i, cl, pd);
@@ -642,6 +644,14 @@ export function init_dungeons() {
         }
     }
     game.oracle_level = game.special_levels.oracle_level ?? null;
+    // Phase2 API: the last declared level has the native sokoend role.
+    const replacement = game.extensionHost?.registry.definitions.find(
+        item => item.definition.nativeRole === 'sokoban');
+    if (replacement) {
+        const top = find_level(replacement.definition.levels.at(-1).id);
+        game.special_levels.sokoend_level = { ...top.dlevel };
+        game.sokoend_level = game.special_levels.sokoend_level;
+    }
 
     /* src/dungeon.c:1142-1157 — kludge to allow floating Knox entrance. A
        floating entrance is specified by giving end1 the bogus dnum n_dgns;
@@ -1140,8 +1150,23 @@ function chr_u_on_lvl(dlev) {
            ? '*' : ' ';
 }
 
-// src/dungeon.c:2263 print_branch() — print all branches out of dungeon
-// dnum with entry level in (lower_bound, upper_bound].
+// Phase Two display names leave native branch and level identities intact.
+export function dungeon_display_name(dnum) {
+    const replacement = dnum === game.sokoban_dnum
+        ? game.extensionHost?.registry.definitions.find(item => item.definition.nativeRole === 'sokoban')
+        : null;
+    return replacement?.definition.displayName ?? game.dungeons?.[dnum]?.dname ?? 'unknown dungeon';
+}
+
+export function special_level_display_name(slev) {
+    for (const { definition } of game.extensionHost?.registry.definitions ?? []) {
+        const level = definition.levels.find(level => level.id === slev.proto);
+        if (level) return level.displayName ?? level.id;
+    }
+    return slev.proto;
+}
+
+// src/dungeon.c:2263 print_branch(): branches in (lower_bound, upper_bound].
 function print_branch(win, dnum, lower_bound, upper_bound, bymenu, lchoices) {
     /* This assumes that end1 is the "parent". */
     for (const br of (game.branches || [])) {
@@ -1149,7 +1174,7 @@ function print_branch(win, dnum, lower_bound, upper_bound, bymenu, lchoices) {
             && br.end1.dlevel <= upper_bound) {
             const buf = `${bymenu ? chr_u_on_lvl(br.end1) : ' '} ${
                 br_string(br.type)} to ${
-                game.dungeons[br.end2.dnum].dname}: ${depth(br.end1)}`;
+                dungeon_display_name(br.end2.dnum)}: ${depth(br.end1)}`;
             if (bymenu)
                 tport_menu(win, buf, lchoices, br.end1,
                            unreachable_level(br.end1, false));
@@ -1198,10 +1223,10 @@ export async function print_dungeon(bymenu, out) {
         const nlev = dptr.num_dunlevs;
         let buf;
         if (nlev > 1)
-            buf = `${dptr.dname}: ${makeplural(descr)} ${dptr.depth_start
+            buf = `${dungeon_display_name(i)}: ${makeplural(descr)} ${dptr.depth_start
                   } to ${dptr.depth_start + nlev - 1}`;
         else
-            buf = `${dptr.dname}: ${descr} ${dptr.depth_start}`;
+            buf = `${dungeon_display_name(i)}: ${descr} ${dptr.depth_start}`;
 
         /* Most entrances are uninteresting. */
         if (dptr.entry_lev !== 1) {
@@ -1231,7 +1256,7 @@ export async function print_dungeon(bymenu, out) {
             print_branch(win, i, last_level, slev.dlevel.dlevel, bymenu,
                          lchoices);
 
-            let sbuf = `${chr_u_on_lvl(slev.dlevel)} ${slev.proto}: ${
+            let sbuf = `${chr_u_on_lvl(slev.dlevel)} ${special_level_display_name(slev)}: ${
                 depth(slev.dlevel)}`;
             const stronghold = game.special_levels?.stronghold_level;
             if (stronghold && slev.dlevel.dnum === stronghold.dnum
@@ -1275,7 +1300,7 @@ export async function print_dungeon(bymenu, out) {
                 first = false;
             }
             tty_putstr(win, 0, `   ${br_string(br.type)} to ${
-                game.dungeons[br.end2.dnum].dname}`);
+                dungeon_display_name(br.end2.dnum)}`);
         }
     }
 
@@ -1782,7 +1807,8 @@ export async function show_overview(why, reason) {
             const hattr = game.program_state_gameover ? 0
                           : 7 /* NH ATR_INVERSE */;
             const dptr = game.dungeons[m.dnum];
-            let dname = `${dptr.dname}:`;
+            const displayName = dungeon_display_name(m.dnum);
+            let dname = `${displayName}:`;
             if ((dptr.dunlev_ureached ?? 0) !== dptr.entry_lev
                 && !In_endgame(m)) {
                 const knoxdnum = game.special_levels?.knox_level?.dnum
@@ -1792,8 +1818,8 @@ export async function show_overview(why, reason) {
                     ? 1 : dptr.depth_start;
                 const reached = depthstart + dptr.dunlev_ureached - 1;
                 dname = builds_up(m)
-                    ? `${dptr.dname}: levels ${depthstart + dptr.entry_lev - 1} up to ${reached}`
-                    : `${dptr.dname}: levels ${depthstart} to ${reached}`;
+                    ? `${displayName}: levels ${depthstart + dptr.entry_lev - 1} up to ${reached}`
+                    : `${displayName}: levels ${depthstart} to ${reached}`;
             }
             tty_add_menu(win, null, 0, 0, 0, hattr, NO_COLOR,
                          dname, 0);
@@ -1806,7 +1832,7 @@ export async function show_overview(why, reason) {
         if (game.wizard) {
             const slev = Is_special({ dnum: m.dnum, dlevel: m.dlevel });
             if (slev)
-                buf += ` [${slev.proto}]`;
+                buf += ` [${special_level_display_name(slev)}]`;
         }
         if (m.custom)
             buf += ` "${m.custom}"`;
@@ -1911,7 +1937,7 @@ export async function show_overview(why, reason) {
             else
                 descr = '(unknown)';
             let branch = `${PREFIX}${descr} to ${
-                game.dungeons?.[br.end2.dnum]?.dname || 'unknown dungeon'}`;
+                dungeon_display_name(br.end2.dnum)}`;
             if (br.end1_up && !In_endgame(br.end2))
                 branch += `, level ${depth(br.end2)}`;
             tty_add_menu(win, null, 0, 0, 0, 0, NO_COLOR,

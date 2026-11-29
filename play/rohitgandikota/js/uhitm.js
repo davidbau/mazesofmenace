@@ -92,7 +92,7 @@ import { A_DEX, A_STR, A_INT, A_WIS, ERODE_NONE, ERODE_BURN, ERODE_RUST,
 // explicit markers so coverage work can find them.
 
 import { game } from './gstate.js';
-import { RIGHT_SIDE, LEFT_SIDE } from './const.js';
+import { RIGHT_SIDE, LEFT_SIDE, LL_CONDUCT } from './const.js';
 import { set_wounded_legs } from './do.js';
 import { helpless, MON_WEP } from './monst.js';
 import { rn1 } from './rng.js';
@@ -104,7 +104,7 @@ import { delayed_killer } from './end.js';
 import { SLIMED, NC_SHOW_MSG } from './const.js';
 import { which_armor, extract_from_minvent, mon_adjust_speed } from './worn.js';
 import { hitmsg, magic_negation, mdamageu, mpoisons_subj, mhis } from './mhitu.js';
-import { You, Your, You_feel, You_hear, livelog_add, pline_The,
+import { You, Your, You_feel, You_hear, livelog_printf, pline_The,
          pline_mon, verbalize } from './pline.js';
 import { end_running } from './hack.js';
 import { Adjmonnam, mon_nam, Monnam, y_monnam, m_monnam, upstart, a_monnam,
@@ -250,7 +250,7 @@ export function first_weapon_hit(weapon) {
                 name += ` named ${artifactName.replace(/^The /, 'the ')}`;
         }
     }
-    livelog_add(
+    livelog_printf(LL_CONDUCT,
         `hit with a wielded weapon (${name}) for the first time`);
 }
 

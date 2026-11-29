@@ -33,16 +33,16 @@ import { critically_low_hp } from './../pray.js';
 import { impossible } from './../pline.js';
 import { TOPLINE_EMPTY, TOPLINE_NEED_MORE, TOPLINE_SPECIAL_PROMPT, more, display_nhwindow_message } from './../display.js';
 import { tty_clear_nhwindow_message, row_refresh, bot,
-         docrt, flush_screen, CMP_DEC_MAP } from './../display.js';
+         docrt, flush_screen } from './../display.js';
 import { nhgetch } from './../input.js';
 import { xwaitforspace } from './getline.js';
 import { update_topl } from './topl.js';
-import { NO_COLOR, ATR_INVERSE as TERM_INVERSE, ATR_BOLD as TERM_BOLD,
+import { NO_COLOR, DEC_TO_UNICODE, ATR_INVERSE as TERM_INVERSE, ATR_BOLD as TERM_BOLD,
          ATR_UNDERLINE as TERM_UNDERLINE } from './../terminal.js';
 import { MENU_ITEMFLAGS_NONE, MENU_ITEMFLAGS_SELECTED,
          MENU_ITEMFLAGS_SKIPMENUCOLORS,
          MENU_ITEMFLAGS_SKIPINVERT, MENU_NEXT_PAGE, MENU_PREVIOUS_PAGE,
-         MENU_SEARCH, PICK_ONE, PICK_ANY, GOLD_SYM, ROWNO, COLNO } from './../const.js';
+         MENU_SEARCH, PICK_ONE, PICK_ANY, GOLD_SYM, ROWNO, COLNO, MAX_MSG_HISTORY } from './../const.js';
 import { pmatchi } from './../hacklib.js';
 import { map_menu_cmd } from './../options.js';
 import { get_menu_coloring } from './../windows.js';
@@ -182,9 +182,13 @@ export function tty_create_nhwindow(type) {
         npages: 0,
         cancelled: false,
     };
-    /* win/tty/wintty.c:1206 the NHW_STATUS arm: status window, 2 or 3
-       lines long, full width, bottom of screen */
-    if (type === NHW_STATUS) {
+    if (type === NHW_MESSAGE) {
+        // win/tty/wintty.c:931-935: this also updates the option's live value.
+        const iflags = (game.iflags ||= {});
+        iflags.msg_history = Math.max(20, Math.min(MAX_MSG_HISTORY, iflags.msg_history ?? 20));
+        win.rows = win.maxrow = iflags.msg_history;
+    } else if (type === NHW_STATUS) {
+        /* Status window, 2 or 3 lines long, full width, bottom of screen. */
         const iflags = (game.iflags ||= {});
         if ((iflags.wc2_statuslines | 0) < 2 || (iflags.wc2_statuslines | 0) > 3)
             iflags.wc2_statuslines = 2;
@@ -682,7 +686,7 @@ async function process_text_window(cw) {
                 const ch = String.fromCharCode(byte);
                 if (byte >= 32)
                     display.setCell(glyph ? col : col - 1, row,
-                                    dec ? (CMP_DEC_MAP[ch] || ch) : ch, NO_COLOR, attr);
+                                    dec ? (DEC_TO_UNICODE[ch] || ch) : ch, NO_COLOR, attr);
             }
             display.setCursor(col, row);
         }

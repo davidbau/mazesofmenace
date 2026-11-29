@@ -1060,7 +1060,7 @@ import { float_vs_flight } from './polyself.js'; // relocate-fns
 import { make_deaf, make_glib, make_hallucinated, make_sick, make_slimed, make_stoned, make_stunned, make_vomiting } from './potion.js'; // relocate-fns
 import { do_mapping } from './detect.js'; // relocate-fns
 import { TtyMenu, menu_heading_text } from './tty_menu.js'; // relocate-fns
-import { menucolor_text } from './coloratt.js';
+import { menucolor_text, menucolor_row } from './coloratt.js';
 import { get_feature_notice_ver } from './version.js'; // relocate-fns
 import { make_blinded } from './zap.js'; // relocate-fns
 import { makewish } from './zap.js'; // relocate-fns
@@ -2039,10 +2039,12 @@ async function tty_menu_pick_any(mlist, prompt, opts = {}) {
      * function of `selected` alone. */
     const set_item_state = (it) => {
         it.mark = !it.selected ? '-' : (it.count === -1 ? '+' : '#');
+        it.markPainted = true; /* wintty.c:1186-1193: drawn in the item's attr/color */
         searchPaint.marker(pageOf(curr_page).indexOf(it), () => it.mark);
     };
     const draw_item_state = (it) => {
         it.mark = !it.selected ? (it.glyphTxt ?? '-') : (it.count === -1 ? '*' : '#');
+        it.markPainted = false;
     };
     /* C process_menu_window's per-line paint: putchar(' ') then the item's str,
      * with the attribute starting at str[0] for a header/prompt line and at
@@ -2060,8 +2062,10 @@ async function tty_menu_pick_any(mlist, prompt, opts = {}) {
              * sync by adjust_menu_promptstyle (allmain.c:728, options.c:5790),
              * so style them with it, not a literal SGR 7.  Byte-identical to
              * \x1b[7m under the default {NO_COLOR, ATR_INVERSE}. */
+            if (opts.menucolors && !it.inverse) return ` ${menucolor_row(it.str)}`;
             return it.inverse ? ` ${menu_heading_text(it.str)}` : ` ${it.str}`;
         }
+        if (opts.menucolors) return ` ${menucolor_row(`${it.selector} ${it.markPainted ? '\x01' : ''}${it.mark} ${it.str}`)}`;
         return ` ${it.selector} ${it.mark} ${it.str}`;
     };
     /* C ref: getline.c:213 — a MENU_SEARCH's tty_getlin ends with
@@ -2341,7 +2345,7 @@ export async function wiz_intrinsic() {
             : propname;
         mlist.push({ str: buf, selectable: true, propIdx: i, prop: p });
     }
-    const picks = await tty_menu_pick_any(mlist, 'Which intrinsics?');
+    const picks = await tty_menu_pick_any(mlist, 'Which intrinsics?', { menucolors: true });
     /* C: destroy_nhwindow(win) — the tty dismisses a full-screen menu by
      * redrawing the map underneath it. */
     /* windows.c:1859-1863 keeps bot disabled during select_menu's dismissal;
