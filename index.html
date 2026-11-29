@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="The Teleport Coding Challenge — port NetHack 5.0 from C to JavaScript with bit-exact parity. Live leaderboard.">
+<meta name="description" content="The Teleport Coding Challenge — port NetHack 5.0 from C to JavaScript with bit-exact parity. Phase One final standings; Phase Two begins shortly.">
 <meta name="theme-color" content="#f9f7f1">
 <title>Mazes of Menace — The Teleport Coding Challenge</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -288,11 +288,21 @@ footer {
     text-align: center;
 }
 footer a { color: var(--color-text-muted); }
+
+.lb-table.winners td.rank { color: var(--color-accent); font-weight: 700; }
+.lb-table td.approach { font-style: italic; }
+.lb-table td.read { font-family: var(--font-mono); font-size: 0.92em; text-align: right; }
+.lb-table th.read { text-align: right; }
+.next { border-left: 3px solid var(--color-accent); padding: 0.7em 1em; margin: 1em 0 1.4em; background: var(--color-row-hover); line-height: 1.5; }
+h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
+.section-note { color: var(--color-text-muted); font-style: italic; margin: 0 0 0.3em; }
+.phase .done { color: var(--color-pass); font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+@media (max-width: 640px) { .lb-table .hide-narrow { display: none; } }
 </style>
 </head>
 <body>
 <main>
-
 <header class="hero">
     <h1>The Teleport Coding Challenge</h1>
     <p class="tagline">Port NetHack 5.0 from C to JavaScript. Bit-exact parity. Highest score wins.</p>
@@ -305,88 +315,69 @@ footer a { color: var(--color-text-muted); }
        create hundreds of thousands of lines of code that humans would actually want to own
        afterwards?</p>
     <p class="hero-about"><a href="/announcement/">About the contest &rarr;</a> &nbsp; <a href="/spoilers/">About NetHack &rarr;</a></p>
-    <div class="cta">
-        <a class="btn" href="https://github.com/davidbau/teleport-contest#readme">Enter the contest &rarr;</a>
-    </div>
 </header>
-
 <section id="leaderboard">
     <section class="news-feed" aria-label="News feed" data-news data-heading="h3"></section>
     <script src="/assets/news.js"></script>
-    <h2>Leaderboard</h2>
-    <p class="lb-meta">
-        Re-scored every six hours &middot;
-        <a href="/leaderboard/">Full view &rarr;</a>
-    </p>
-    <table class="lb-table" id="lb-table" hidden>
-        <thead>
-            <tr>
-                <th class="rank">#</th>
-                <th class="team">Team</th>
-                <th class="actions" colspan="2"></th>
-                <th class="pts" title="Screens that do not yet match C (public + held-out). Lower is better; 0 means every screen matches.">Unmatched <span class="pts-max">/ <span id="lb-pts-total">22,670</span></span></th>
-                <th class="pct">PRNG</th>
-                <th class="pct">Screen</th>
-                <th class="pct">Sessions <span class="pts-max">/ <span id="lb-sess-total">100</span></span></th>
-            </tr>
-        </thead>
-        <tbody id="lb-tbody"></tbody>
-    </table>
+    <h2>Phase One final standings</h2>
+    <p>Phase One closed at midnight UTC on November 29, 2026. Congratulations to every team, and
+       especially to our ten winners, on a remarkable Phase One: ports that reproduce NetHack&rsquo;s
+       screens and random-number stream move for move, on sessions none of them had seen. The ten
+       winners and two wildcard entries go on to Phase Two.</p>
+    <div class="next"><strong>Phase Two begins shortly.</strong> Finalists will receive the Phase Two
+       kit, which asks each port to absorb an updated NetHack and add save-anywhere state, undo, and a
+       new adventure, while keeping its code easy to change.</div>
+
+    <h3 class="standings">Winners</h3>
+    <p class="section-note">The top ten, in score order.</p>
+    <div class="table-wrap"><table class="lb-table winners"><thead id="head-winners"></thead><tbody id="winners"></tbody></table></div>
+
+    <h3 class="standings">Wildcard entries</h3>
+    <p class="section-note">Also advancing to Phase Two.</p>
+    <div class="table-wrap"><table class="lb-table"><thead id="head-wildcards"></thead><tbody id="wildcards"></tbody></table></div>
+
+    <h3 class="standings">All other entrants</h3>
+    <p class="section-note">Thank you for taking part.</p>
+    <div class="table-wrap"><table class="lb-table"><thead id="head-others"></thead><tbody id="others"></tbody></table></div>
+
     <p class="lb-updated-caption" id="lb-updated">Loading&hellip;</p>
-    <p class="lb-empty" id="lb-empty" hidden>
-        No contestants yet. <a href="https://github.com/davidbau/teleport-contest#readme">Be the first &rarr;</a>
-    </p>
     <p class="lb-hint">
-        <strong>Category</strong> is based on how the team plans to
-        produce most (over 50%) of the code. <strong>Agentic</strong>
-        codebases are mostly produced by generating code with an LLM
-        and <strong>Transpiled</strong> codebases rely mostly on
-        transpiling the C sources with tools.
-        <strong>Unmatched</strong> shown as <em>public + held-out</em>:
-        the 80&times;24 screens, one per recorded step, where the
-        fork&rsquo;s render does not yet match C exactly. Lower is
-        better; a fork that matches everything shows 0. The 100 sessions
-        split 44 public and 56 held-out; the held-out set is kept
-        private until contest end. <strong>PRNG</strong> is shown as
-        advisory progress &mdash; it&rsquo;s the structural prerequisite
-        for screens to match. The <strong>Sessions</strong> column
-        tallies sessions where every screen and PRNG call matched
-        (public + held-out).
-        <strong>Play</strong> opens the build in your browser;
-        <strong>Tests</strong> opens the Session Viewer scoped to it.
+        <strong>Approach</strong> is how the team produced most of its code: <strong>Agentic</strong>
+        codebases are mostly generated with an LLM; <strong>Transpiled</strong> codebases rely mostly on
+        transpiling the C sources with tools. <strong>Screens matched</strong> counts the public and
+        held-out sessions together; the ranking is by matched screens, then fully matched sessions, then
+        PRNG match, then who reached the score first. <strong>Readability</strong> is shown for interest
+        only and is not part of the Phase One ranking.
+        <strong>Play</strong> opens a build in your browser; <strong>Tests</strong> opens the Session
+        Viewer scoped to it. <a href="/leaderboard/">Full leaderboard &rarr;</a>
     </p>
 </section>
-
 <section id="play">
     <h2>Play it in your browser</h2>
-    <p>Hit any <strong>Play</strong> button on the leaderboard above to open
-       that contestant&rsquo;s port directly in your browser &mdash; running
-       entirely client-side, no install. <strong>Tests</strong> opens the
-       Session Viewer scoped to that same fork: scrub through any of the 44
-       public sessions and see, frame by frame, where the JS port diverges
-       from the official C trace.</p>
+    <p>Hit any <strong>Play</strong> button above to open that contestant&rsquo;s port directly in your
+       browser &mdash; running entirely client-side, no install. <strong>Tests</strong> opens the
+       Session Viewer scoped to that same fork: scrub through any of the 44 public sessions and see,
+       frame by frame, where the JS port diverges from the official C trace.</p>
 </section>
-
 <section id="phases">
     <h2>Two phases</h2>
     <div class="phases">
         <div class="phase">
             <h3>Phase 1 &mdash; Foundation</h3>
-            <div class="when">Opens May 2026 &middot; Ends 00:00 UTC Nov 29 (7pm ET Sat Nov 28), 2026</div>
-            <p>Standard parity contest against NetHack 5.0. Score against 100 sessions
-               (44 public and 56 held-out). Top 10 teams qualify for Phase 2.</p>
+            <div class="when">May 2026 &ndash; 00:00 UTC Nov 29 (7pm ET Sat Nov 28), 2026 &middot; <span class="done">Complete</span></div>
+            <p>Standard parity contest against NetHack 5.0, scored on 100 sessions (44 public and 56
+               held-out). The top ten teams, plus two wildcard entries, qualify for Phase 2.</p>
         </div>
         <div class="phase">
-            <h3>Phase 2 &mdash; Generalization</h3>
-            <div class="when">Begins soon after Phase 1 ends &middot; Deadline Dec 31, 2026</div>
-            <p>Judges pick a &ldquo;5.1&rdquo; target &mdash; selected changes to the baseline
-               codebase. Phase 2 score is parity against 5.1, divided by a penalty proportional
-               to how much you changed your <code>js/</code> from your Phase 1 submission. Ports
-               with maintainable code win.</p>
+            <h3>Phase 2 &mdash; Maintainability</h3>
+            <div class="when">Begins 9pm ET Nov 28 &middot; Deadline 00:00 UTC Jan 1, 2027 (7pm ET Dec 31)</div>
+            <p>Finalists update their ports to a newer NetHack and add portable saves, undo, and an
+               extension host that runs a new five-level adventure. The score multiplies correctness
+               by maintainability: how small and how readable each team&rsquo;s changes to its Phase 1
+               code are. Ports with maintainable code win.</p>
         </div>
     </div>
 </section>
-
 <section id="best-method">
     <h2>Best Method award</h2>
     <p>Throughout both phases, judges spotlight team writeups on the leaderboard. After Phase 2,
@@ -394,211 +385,86 @@ footer a { color: var(--color-text-muted); }
        of the writeup &mdash; independent of where you placed in the parity ranking. The goal:
        capture and share the actual techniques that worked.</p>
 </section>
-
 <footer>
     <p><a href="https://github.com/davidbau/teleport-contest">teleport-contest</a> &middot;
        <a href="https://github.com/davidbau/mazesofmenace">site source</a></p>
 </footer>
-
 </main>
-
 <script>
-// Inline leaderboard renderer. Fetches /leaderboard/data.json (which the
-// judge mirrors here every 6 hours) and paints the table above. Each row
-// links to /play/<owner>/ for the playable build and to the Session
-// Viewer for per-session inspection — both are mirrored from each fork
-// at scoring time. See judge/scripts/score-fork.sh.
-(async function () {
-    const CATEGORY_ORDER = ['transpiled', 'agentic', 'other', 'none'];
-    // Teams at or above this combined screen match go in the top sections.
-    const TOP_PCT = 90;
-    // An entrant still on the unmodified contest template (it scores 15 public
-    // points and nothing else) who has not declared a category is not shown.
-    const TEMPLATE_PUBLIC_POINTS = 15;
-    const isUndeclaredTemplate = (team, cat) => cat === 'none'
-        && (team.public?.points || 0) === TEMPLATE_PUBLIC_POINTS
-        && !(team.public?.passing) && !(team.heldOut?.points);
-    const PCT_CLASS = (pct) => pct >= 100 ? 'pass' : (pct >= 50 ? 'partial' : 'fail');
-    const TIME_AGO = (ts) => {
-        const m = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
-        if (m < 1)  return 'just now';
-        if (m < 60) return m + 'm ago';
-        const h = Math.floor(m / 60);
-        if (h < 24) return h + 'h ago';
-        return Math.floor(h / 24) + 'd ago';
-    };
-
-    let data;
-    let grandfathered = {};
-    try {
-        const [dataResp, gfResp] = await Promise.all([
-            fetch('/leaderboard/data.json?t=' + Date.now(), { cache: 'no-store' }),
-            fetch('/leaderboard/grandfathered.json?t=' + Date.now(), { cache: 'no-store' }),
-        ]);
-        data = await dataResp.json();
-        if (gfResp.ok) grandfathered = await gfResp.json();
-    } catch (e) {
-        document.getElementById('lb-updated').textContent = 'Failed to load leaderboard';
-        return;
-    }
-
-    document.getElementById('lb-updated').textContent =
-        'Updated ' + TIME_AGO(data.timestamp);
-
-    const REACHED_AT = (t) => {
-        // When the team first reached its current combined score (earlier wins a tie).
-        const now = (t.public?.points || 0) + (t.heldOut?.points || 0);
+// Phase One final standings, from the final scoring run of the deadline
+// commits (frozen at /leaderboard/phase1-final/data.json). Readability scores,
+// when published, come from /leaderboard/phase1-final/readability.json.
+(function () {
+    const WILDCARDS = ['rohitgandikota', 'JadenZhou'];
+    const WINNERS = ['asriniva', 'daoa0601', 'jon-bell', 'jrqc', 'lockwo', 'NoahBPeterson',
+        'richie3366', 'serteal', 'Teoman21', 'vtjeng'];
+    // Organizer-confirmed approach for an entrant that never declared one.
+    const CATEGORY_OVERRIDES = { 'jolly-borg': 'agentic' };
+    const pts = t => (t.public?.points || 0) + (t.heldOut?.points || 0);
+    const maxPts = t => (t.public?.maxPoints || 0) + (t.heldOut?.maxPoints || 0);
+    const passing = t => (t.public?.passing || 0) + (t.heldOut?.passing || 0);
+    const sessions = t => (t.public?.total || 0) + (t.heldOut?.total || 0);
+    const reachedAt = t => {
+        const now = pts(t);
         const hit = (t.history || []).find(h => ((h.points || 0) + (h.heldPoints || 0)) >= now);
         return hit ? Date.parse(hit.ts) : Infinity;
     };
-
-    const SCORE_SORT = (a, b) =>
-        (((b.public?.points || 0) + (b.heldOut?.points || 0)) - ((a.public?.points || 0) + (a.heldOut?.points || 0)))
-        || (((b.public?.passing || 0) + (b.heldOut?.passing || 0)) - ((a.public?.passing || 0) + (a.heldOut?.passing || 0)))
-        || ((b.public?.rngPct  || 0) - (a.public?.rngPct  || 0))
-        || (REACHED_AT(a) - REACHED_AT(b))
-    ;
-
-    const resolveCategory = (team) => {
-        let cat = (typeof team.category === 'string' ? team.category : 'none');
-        if (!CATEGORY_ORDER.includes(cat)) cat = 'none';
-        if (cat === 'none') {
-            const gf = grandfathered && team && team.name ? grandfathered[team.name] : null;
-            if (typeof gf === 'string' && CATEGORY_ORDER.includes(gf)) cat = gf;
-        }
-        return cat;
+    // The official Phase One order.
+    const order = (a, b) => (pts(b) - pts(a)) || (passing(b) - passing(a))
+        || ((b.public?.rngPct || 0) - (a.public?.rngPct || 0)) || (reachedAt(a) - reachedAt(b));
+    const isUndeclaredTemplate = t => (t.category || 'none') === 'none'
+        && (t.public?.points || 0) === 15 && !(t.public?.passing) && !(t.heldOut?.points);
+    const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+    const owner = t => (t.fork || t.name || '').split('/')[0];
+    const category = t => CATEGORY_OVERRIDES[owner(t)] ?? t.category;
+    const approach = c => c === 'transpiled' ? 'Transpiled' : c === 'agentic' ? 'Agentic' : '&mdash;';
+    const fmt = n => Number(n).toLocaleString('en-US');
+    let READ = {};
+    const readability = t => {
+        const v = READ[owner(t)] ?? READ[owner(t).toLowerCase()];
+        const n = typeof v === 'number' ? v : v?.score;
+        return Number.isFinite(n) ? `${n.toFixed(1)}%` : '&mdash;';
     };
-
-    const allTeams = (data.teams || []).slice().sort(SCORE_SORT);
-    // Combined (public + held-out) screen match, the headline percentage.
-    const screenPct = (t) => {
-        const max = (t.public?.maxPoints || 0) + (t.heldOut?.maxPoints || 0);
-        const got = (t.public?.points || 0) + (t.heldOut?.points || 0);
-        return max > 0 ? got / max * 100 : 0;
-    };
-    // Four ranked sections: transpiled and agentic at or above TOP_PCT, then
-    // transpiled and agentic below it.  Other categories follow.
-    const sections = [];
-    for (const [top, word] of [[true, 'OVER'], [false, 'UNDER']])
-        for (const cat of ['transpiled', 'agentic'])
-            sections.push({ label: `${cat.toUpperCase()} ${word} ${TOP_PCT}%`, teams: [],
-                match: (c, t) => c === cat && (screenPct(t) >= TOP_PCT) === top });
-    for (const cat of CATEGORY_ORDER.filter((c) => c !== 'transpiled' && c !== 'agentic'))
-        sections.push({ label: cat === 'none' ? 'NOT REPORTED' : cat.toUpperCase(),
-            teams: [], match: (c) => c === cat });
-    allTeams.forEach((t) => {
-        const cat = resolveCategory(t);
-        if (isUndeclaredTemplate(t, cat)) return;
-        sections.find((sec) => sec.match(cat, t)).teams.push(t);
-    });
-
-    const tbody = document.getElementById('lb-tbody');
-    const table = document.getElementById('lb-table');
-    const empty = document.getElementById('lb-empty');
-
-    if (allTeams.length === 0) {
-        empty.hidden = false;
-        return;
+    const HEAD = '<tr><th class="rank">#</th><th class="team">Team</th><th class="actions" colspan="2"></th>'
+        + '<th>Approach</th><th class="pct">Screens</th><th class="pts hide-narrow">Unmatched</th>'
+        + '<th class="pct hide-narrow">Sessions</th>'
+        + '<th class="read" title="Code readability, measured separately; not part of the Phase One ranking.">Readability&dagger;</th></tr>';
+    function rows(list, numbered) {
+        return list.map((t, i) => {
+            const name = t.name || owner(t);
+            const pct = maxPts(t) ? 100 * pts(t) / maxPts(t) : 0;
+            const playable = !(t.playability && t.playability.playable === false);
+            const play = playable
+                ? `<a class="lb-btn play" href="/play/${encodeURIComponent(name)}/" title="Play this build in your browser">Play</a>`
+                : '<span class="lb-btn play disabled" title="This build does not pass the browser playability check">Play</span>';
+            return `<tr><td class="rank">${numbered ? i + 1 : ''}</td>`
+                + `<td class="team"><a href="https://github.com/${esc(t.fork)}" target="_blank" rel="noopener">${esc(owner(t))}</a></td>`
+                + `<td class="action">${play}</td>`
+                + `<td class="action"><a class="lb-btn tests" href="/sessions-viewer/?fork=${encodeURIComponent(name)}" title="Open the Session Viewer for this fork">Tests</a></td>`
+                + `<td class="approach">${approach(category(t))}</td>`
+                + `<td class="pct">${pct.toFixed(2)}%</td>`
+                + `<td class="pts hide-narrow">${fmt(maxPts(t) - pts(t))}</td>`
+                + `<td class="pct hide-narrow">${passing(t)}/${sessions(t)}</td>`
+                + `<td class="read">${readability(t)}</td></tr>`;
+        }).join('');
     }
-    table.hidden = false;
-
-    const fmt = (n) => Number(n || 0).toLocaleString();
-    // Round a percentage DOWN to `digits` decimals: never report 100% while
-    // divergences remain, so 99.96% shows as 99.9% (same as the full leaderboard).
-    const pctFloor = (pct, digits) => {
-        const f = 10 ** digits;
-        let v = Math.floor(pct * f + 1e-9) / f;
-        if (pct < 100 && v >= 100) v = 100 - 1 / f;
-        return v.toFixed(digits);
-    };
-
-    // Lift per-row denominators into the header. All forks score against the
-    // same pool, so any team's max values are the totals.
-    const ref = allTeams[0] || { public: {}, heldOut: {} };
-    const totalMax  = (ref.public.maxPoints || 0) + ((ref.heldOut && ref.heldOut.maxPoints) || 0);
-    const totalSess = (ref.public.total     || 0) + ((ref.heldOut && ref.heldOut.total)     || 0);
-    if (totalMax  > 0) document.getElementById('lb-pts-total').textContent  = fmt(totalMax);
-    if (totalSess > 0) document.getElementById('lb-sess-total').textContent = fmt(totalSess);
-
-    const appendCategoryRow = (label) => {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `<th colspan="8">CATEGORY: ${label}</th>`;
-        tbody.appendChild(tr);
-    };
-
-        sections.forEach((section) => {
-            const teams = section.teams;
-            if (teams.length === 0) return;
-
-        appendCategoryRow(section.label);
-        teams.forEach((team, i) => {
-            const pub = team.public;
-            const held = team.heldOut || {};
-
-            const pubPoints    = pub.points    || 0;
-            const pubMaxPoints = pub.maxPoints || 0;
-            const heldPoints    = held.points    || 0;
-            const heldMaxPoints = held.maxPoints || 0;
-            const totalPoints    = pubPoints + heldPoints;
-            const totalMaxPoints = pubMaxPoints + heldMaxPoints;
-            const combinedPct    = totalMaxPoints > 0 ? (totalPoints / totalMaxPoints * 100) : 0;
-
-            // Combined PRNG + Screen across pools (PRNG weighted by recorded steps).
-            // scrPct == combinedPct by definition (points = matched screens).
-            const pubRngPct  = pub.rngPct  || 0;
-            const heldRngPct = held.rngPct || 0;
-            const rngPct = totalMaxPoints > 0
-                ? ((pubRngPct * pubMaxPoints) + (heldRngPct * heldMaxPoints)) / totalMaxPoints
-                : 0;
-            const scrPct = combinedPct;
-
-            const heldPassing = held.passing || 0;
-            const heldTotal   = held.total   || 0;
-            const combinedPass    = (pub.passing || 0) + heldPassing;
-            const combinedTotal   = (pub.total   || 0) + heldTotal;
-            const combinedSessPct = combinedTotal > 0 ? (combinedPass / combinedTotal * 100) : 0;
-
-            const playUrl   = '/play/' + team.name + '/';
-            const viewerUrl = '/sessions-viewer/?fork=' + encodeURIComponent(team.name);
-            const playable  = !(team.playability && team.playability.playable === false);
-            const playCell  = playable
-                ? `<a class="lb-btn play" href="${playUrl}" title="Play this build in your browser">Play</a>`
-                : `<span class="lb-btn play disabled" title="Play disabled: this build does not currently pass the browser playability check (see the full leaderboard for details)">Play</span>`;
-
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td class="rank">${i + 1}</td>
-                <td class="team"><a href="https://github.com/${team.fork}" target="_blank" rel="noopener">${team.name}</a></td>
-                <td class="action">${playCell}</td>
-                <td class="action"><a class="lb-btn tests" href="${viewerUrl}" title="Open the Session Viewer for this fork">Tests</a></td>
-                <td class="pts" title="${fmt(totalMaxPoints - totalPoints)} of ${fmt(totalMaxPoints)} screens unmatched; ${pctFloor(combinedPct, 2)}% matched (public + held-out).">
-                    <span class="pts-pub">${fmt(pubMaxPoints - pubPoints)} +</span>
-                    <span class="${PCT_CLASS(heldMaxPoints > 0 ? heldPoints / heldMaxPoints * 100 : 0)}">${fmt(heldMaxPoints - heldPoints)}</span>
-                </td>
-                <td class="pct" title="PRNG match across public + held-out sessions (weighted)."><span class="${PCT_CLASS(rngPct)}">${pctFloor(rngPct, 1)}%</span></td>
-                <td class="pct" title="Screen match across public + held-out sessions."><span class="${PCT_CLASS(scrPct)}">${pctFloor(scrPct, 1)}%</span></td>
-                <td class="pct" title="Sessions fully matched (public + held-out).">
-                    <span class="pts-pub">${pub.passing || 0} +</span>
-                    <span class="${PCT_CLASS(heldTotal > 0 ? heldPassing / heldTotal * 100 : 0)}">${heldPassing}</span>
-                </td>
-            `;
-            tbody.appendChild(tr);
-        });
-    });
-
-    appendCategoryRow('NEXT PLAYER');
-
-    const youTr = document.createElement('tr');
-    youTr.innerHTML = `
-        <td class="rank"></td>
-        <td class="team"><a href="https://github.com/davidbau/teleport-contest/fork">you</a></td>
-        <td class="action"><a class="lb-btn play" href="/play/skeleton/" title="Play the contest skeleton in your browser">Play</a></td>
-        <td class="action"><a class="lb-btn tests" href="https://github.com/davidbau/teleport-contest#readme" title="Read the contest rules">Rules</a></td>
-        <td class="you-cta" colspan="4"><a href="https://github.com/davidbau/teleport-contest/fork">Create your fork on GitHub &rarr;</a></td>
-    `;
-    tbody.appendChild(youTr);
+    Promise.all([
+        fetch('/leaderboard/phase1-final/data.json', { cache: 'no-store' }).then(r => r.json()),
+        fetch('/leaderboard/phase1-final/readability.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
+    ]).then(([data, read]) => {
+        READ = read && typeof read === 'object' ? read : {};
+        const teams = (data.teams || []).filter(t => !isUndeclaredTemplate(t)).sort(order);
+        const has = (list, t) => list.map(s => s.toLowerCase()).includes(owner(t).toLowerCase());
+        for (const id of ['head-winners', 'head-wildcards', 'head-others'])
+            document.getElementById(id).innerHTML = HEAD;
+        document.getElementById('winners').innerHTML = rows(teams.filter(t => has(WINNERS, t)), true);
+        document.getElementById('wildcards').innerHTML = rows(teams.filter(t => has(WILDCARDS, t)), false);
+        document.getElementById('others').innerHTML = rows(teams.filter(t => !has(WINNERS, t) && !has(WILDCARDS, t)), false);
+        document.getElementById('lb-updated').textContent = 'Final scoring run of the deadline commits: '
+            + (data.timestamp ? new Date(data.timestamp).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '\u2014')
+            + '. \u2020 Readability is not part of the ranking.';
+    }).catch(() => { document.getElementById('lb-updated').textContent = 'Final standings are loading\u2026'; });
 })();
 </script>
-
 </body>
 </html>
