@@ -246,8 +246,6 @@ a:hover { text-decoration: underline; }
     border-radius: 4px;
 }
 .lb-full { margin: 0.2em 0 0.4em; }
-.lb-table td.spark { width: 110px; padding-top: 0.2em; padding-bottom: 0.2em; }
-.lb-table td.spark svg { display: inline-block; vertical-align: middle; width: 100px; height: 20px; }
 .lb-hint {
     color: var(--color-text-muted);
     font-size: 0.92em;
@@ -326,20 +324,16 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
     <h2>Phase Two leaderboard</h2>
     <p>Phase Two is under way. The ten Phase One winners and two wildcard entries are competing on
        maintainability: each team&rsquo;s Total multiplies its Correctness (0&ndash;100) by its
-       Maintainability (0&ndash;100) divided by 100, where Maintainability is half Delta Efficiency and
-       half Diff Readability. Contestants should refer to the
-       <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md">phase2 branch</a>
-       for the programming challenge. The final submission is the last revision pushed before midnight UTC
-       as January 1, 2027 begins.</p>
-    <p class="lb-full"><a href="/leaderboard/"><strong>Full Phase Two leaderboard &rarr;</strong></a> &nbsp; per-component scores, charts and revision details</p>
+       Maintainability (0&ndash;100) divided by 100.</p>
     <div class="table-wrap"><table class="lb-table"><thead id="head-p2"></thead><tbody id="p2"></tbody></table></div>
     <p class="lb-updated-caption" id="lb-updated">Loading&hellip;</p>
     <p class="lb-hint">
-        <strong>Correctness</strong> is the share of Base, Extension, Livesnap and Undo cases matched.
-        <strong>Delta Efficiency</strong> and <strong>Diff Readability</strong> are each worth 50 points of
-        Maintainability. Correctness and Delta Efficiency are measured for every revision; Diff Readability is
-        measured weekly, and until then a changed revision&rsquo;s Total is provisional. The judge checks new
-        revisions every eight hours.
+        Base, Extension, Livesnap and Undo each contribute up to 25 points to <strong>Correctness</strong>.
+        Delta Efficiency and Diff Readability each contribute up to 50 points to <strong>Maintainability</strong>.
+        The judge checks new revisions every eight hours and measures readability weekly.
+        Until a revision has its own readability result, its Total is provisional.
+        The <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md">Phase Two kit</a>
+        describes the challenge. The final submission is the last revision pushed before 00:00 UTC on January 1, 2027.
         <a href="/leaderboard/">Full Phase Two leaderboard &rarr;</a>
         &nbsp; <a href="/phase1-winners/">Phase One final standings &rarr;</a>
     </p>
@@ -394,15 +388,14 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
     const HEAD = '<tr><th class="rank">#</th><th class="team">Team</th>'
         + '<th class="pct">Correctness</th><th class="pct hide-narrow">Delta Eff.</th>'
         + '<th class="pct hide-narrow">Diff Read.</th><th class="pct hide-narrow">Maintainability</th>'
-        + '<th class="pct">Total</th>'
-        + '<th class="spark hide-narrow" title="Total score at each judge scoring run. Scaled to each team\'s own range.">Progress</th></tr>';
+        + '<th class="pct">Total</th></tr>';
     const head = document.getElementById('head-p2'), body = document.getElementById('p2'),
           caption = document.getElementById('lb-updated');
     head.innerHTML = HEAD;
     function awaiting() {
         body.innerHTML = FINALISTS.map(o =>
             `<tr><td class="rank"></td><td class="team"><a href="https://github.com/${esc(o)}" target="_blank" rel="noopener">${esc(o)}</a></td>`
-            + '<td class="pct" colspan="6"><em>Awaiting first score</em></td></tr>').join('');
+            + '<td class="pct" colspan="5"><em>Awaiting first score</em></td></tr>').join('');
         caption.textContent = 'Phase Two scoring has not run yet. The judge checks new revisions every eight hours.';
     }
     function readability(t) {
@@ -410,19 +403,6 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
         if (r.status === 'current') return num(0.5 * r.score) + '/50';
         if (m.status === 'provisional') return num(m.diffReadabilityPoints) + '/50*';
         return esc(r.status || '\u2014');
-    }
-    let HISTORY = [];
-    // Thumbnail of a team's Total across judge scoring runs (history.json),
-    // scaled to its own range; blank until there are two scored runs.
-    function spark(owner) {
-        const vals = HISTORY.map(p => p.teams && p.teams[owner]).filter(v => typeof v === 'number');
-        if (vals.length < 2) return '';
-        const W = 100, H = 20, padR = 4, padV = 2.5;
-        const lo = Math.min(...vals), hi = Math.max(...vals, lo + 5);
-        const y = v => H - padV - ((v - lo) / (hi - lo)) * (H - 2 * padV);
-        const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * (W - padR)).toFixed(2)},${y(v).toFixed(2)}`).join(' ');
-        return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="var(--color-accent-dark)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`
-            + `<circle cx="${W - padR}" cy="${y(vals[vals.length - 1]).toFixed(2)}" r="2.5" fill="var(--color-accent-dark)"/></svg>`;
     }
     function row(t, rank, max) {
         const c = t.correctness || {}, m = t.maintainability || {}, d = t.codeDelta || {};
@@ -438,18 +418,16 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
             + `<td class="pct hide-narrow">${readability(t)}</td>`
             + `<td class="pct hide-narrow">${maint}</td>`
             + `<td class="pct"><strong>${num(t.composite)}/${max || 100}</strong></td>`
-            + `<td class="spark hide-narrow">${spark(owner)}</td></tr>`;
+            + `</tr>`;
     }
     const getJson = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
-    Promise.all([getJson('/leaderboard/phase2/data.json'), getJson('/leaderboard/phase2/history.json')])
-        .then(([board, hist]) => {
-            HISTORY = hist && Array.isArray(hist.points) ? hist.points : [];
+    getJson('/leaderboard/phase2/data.json').then(board => {
             if (!board || !Array.isArray(board.teams)) { awaiting(); return; }
             let rank = 0;
             body.innerHTML = board.teams.map((t, i) => {
                 if (t.rankEligible && t.composite !== board.teams[i - 1]?.composite) rank = i + 1;
                 return row(t, rank, board.maximumScore);
-            }).join('') || '<tr><td colspan="8"><em>No submissions have been scored.</em></td></tr>';
+            }).join('') || '<tr><td colspan="7"><em>No submissions have been scored.</em></td></tr>';
             caption.textContent = 'Kit ' + (board.kit?.version ?? '\u2014') + ' \u00b7 updated '
                 + (board.generatedAt ? new Date(board.generatedAt).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '\u2014')
                 + ' \u00b7 * provisional: uses the newest earlier Diff Readability measurement.';

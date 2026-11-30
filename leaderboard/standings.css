@@ -86,3 +86,4 @@ section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding
     .scores th, .scores td { padding: .35em 7px; }
     .scores th[scope=row] { position: sticky; left: 0; background: var(--paper); }
 }
+.scores .spark svg { display: inline-block; width: 64px; height: 18px; vertical-align: middle; }
