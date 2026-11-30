@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // @ts-nocheck
 /* js/sit.js — Throne sit effects.
  * C ref: nethack-c/src/sit.c:38  throne_sit_effect()
@@ -1205,7 +1206,7 @@ export async function dosit() {
                 await useupf(obj, obj.quan | 0);
             } else if (!(_Is_box(obj)
                          /* C sit.c:462 — objects[otyp].oc_material == CLOTH (6) */
-                         || _oc_material(obj.otyp | 0) === 6)) {
+                         || object_material(obj) === 6)) {
                 await pline("It's not very comfortable...");
             }
         }

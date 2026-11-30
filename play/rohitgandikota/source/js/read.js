@@ -1,3 +1,5 @@
+import { extensionObjectType } from './extension-types.js';
+import { objectView } from './extension-objects.js';
 import { extension_attack_monster } from './extension-combat.js';
 // read.js — the 'r' command.
 // C ref: src/read.c
@@ -542,8 +544,17 @@ export async function doread(read_ok) {
         game.u.uconduct.literate = (game.u.uconduct.literate || 0) + 1;
     }
 
-    if (scroll.oclass === OCLASSES.SPBOOK_CLASS)
+    if (scroll.oclass === OCLASSES.SPBOOK_CLASS) {
+        // phase2/extensions/API.md:1326-1330,1345, after refusal and conduct.
+        if (extensionObjectType(otyp)) {
+            const handled = await game.extensionHost.dispatch('object_used',
+                { ...objectView(scroll), how: 'read' });
+            if (handled === 'used_up') await useup(scroll);
+            else if (handled !== true) await strange_feeling(null, null);
+            return ECMD_TIME;
+        }
         return (await study_book(scroll)) ? ECMD_TIME : ECMD_OK;
+    }
 
     /* src/read.c:617 — the scroll path. Blind and confused readings need
        state no session reaches yet. */
@@ -1238,6 +1249,15 @@ export async function seffects(sobj) {
        wisdom before its effect, the same dispatcher prologue weffects has */
     if (game.objects[otyp].oc_magic)
         exercise(A_WIS, true);
+
+    // phase2/extensions/API.md:1329-1330,1345. doread owns scroll consumption.
+    if (sobj.oclass === OCLASSES.SCROLL_CLASS && extensionObjectType(otyp)) {
+        const handled = await game.extensionHost.dispatch('object_used',
+            { ...objectView(sobj), how: 'read' });
+        if (handled !== true && handled !== 'used_up')
+            await strange_feeling(null, null);
+        return false;
+    }
 
     switch (otyp) {
     case ONAMES.SCR_MAGIC_MAPPING:

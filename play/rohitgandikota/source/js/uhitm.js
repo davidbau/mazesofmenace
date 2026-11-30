@@ -4809,12 +4809,12 @@ export async function mhitm_ad_blnd(magr, mattk, mdef, mhm) {
         mhm.damage = 0;
     } else if (mdef === game.youmonst) {
         if (can_blnd_u(magr, mattk)) {
-            if (!game.u.ublind)
+            if (!Blind())
                 await pline(`${Monnam(magr)} blinds you!`);
             const intr = (game.u.intrinsic ||= {});
             const { make_blinded } = await import('./potion.js');
             await make_blinded((intr.HBlinded | 0) + mhm.damage, false);
-            if (!game.u.ublind)
+            if (!Blind())
                 await Your('vision clears.');
         }
         mhm.damage = 0;

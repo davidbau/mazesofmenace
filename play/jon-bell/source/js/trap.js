@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { ext_branch_name, Is_container as _wd_Is_container, Is_box as _wd_Is_box } from './ext_host.js';
 import { M1_ANIMAL, M1_MINDLESS } from './mhitm.js';
 import { nh_delay_output } from './animframes.js';
@@ -3145,7 +3146,7 @@ function Blind_thitu() {
  * artifact, no CORPSE, no SLIME_MOLD.  `xname` plus the article rule at the
  * end of that function. */
 function _thitu_stone_missile(o) { /* obj.h:274 */
-    const m = MKOBJ_OC_MATERIAL[o.otyp | 0] | 0;
+    const m = object_material(o) | 0;
     return (m === 20 || m === 21) && (o.oclass | 0) !== 4;
 }
 /* C hacklib.c upstart — capitalise first letter in place. */
@@ -3640,7 +3641,7 @@ async function _set_wounded_legs(side, timex) {
 }
 function _wearing_iron_shoes(mtmp) {
     const armf = which_armor(mtmp, W_ARMF);
-    return !!armf && (MKOBJ_OC_MATERIAL[armf.otyp | 0] | 0) === _IMM_MAT_IRON;
+    return !!armf && (object_material(armf) | 0) === _IMM_MAT_IRON;
 }
 function _body_part(_part) { return body_part_real(FOOT); }
 function _mbodypart(mon, _part) { return mbodypart_real(mon, FOOT); }
@@ -3851,7 +3852,7 @@ function _tr_passes_rocks(pm) {
  * for the HERO, whose W_ARMF slot is u.uarmf. */
 function _u_wearing_iron_shoes() {
     const armf = game.u?.uarmf;
-    return !!armf && (MKOBJ_OC_MATERIAL[armf.otyp | 0] | 0) === _IMM_MAT_IRON;
+    return !!armf && (object_material(armf) | 0) === _IMM_MAT_IRON;
 }
 function _tr_Role_if(pm) {
     return ((game.urole && game.urole.mnum) | 0) === (pm | 0);
@@ -4553,7 +4554,7 @@ async function trapeffect_poly_trap_mon(mtmp, trap) {
 
     /* C trap.c:1098 wearing_iron_shoes: which_armor(W_ARMF) material == IRON */
     const armf_ps = which_armor(mtmp, W_ARMF);
-    if (armf_ps && (MKOBJ_OC_MATERIAL[armf_ps.otyp | 0] | 0) === 11 /* IRON */) {
+    if (armf_ps && (object_material(armf_ps) | 0) === 11 /* IRON */) {
         /* C trap.c:2496-2515: remove and readd the shoes to forcibly unwear
          * them, poly_obj them (IRON_SHOES <-> KICKING_BOOTS), re-equip */
         let shoes = armf_ps;
@@ -5641,7 +5642,6 @@ const _DWARVISH_CLOAK_OTYP = 141;
 const _W_ARMOR = W_ARM | W_ARMC | W_ARMH | W_ARMS | W_ARMG | W_ARMF | W_ARMU;
 const _W_ACCESSORY = W_RINGL | W_RINGR | W_AMUL | W_TOOL;
 const _W_WEP = W_WEP, _W_ART = 0x00001000;
-function _erode_material(otyp) { return MKOBJ_OC_MATERIAL[otyp | 0] | 0; }
 function _is_weptool(otmp) {
     /* C obj.h is_weptool: TOOL_CLASS && oc_skill != P_NONE (0). */
     return (otmp.oclass | 0) === _ERODE_TOOL_CLASS
@@ -5658,20 +5658,20 @@ function _is_flammable(otmp) {
     const otyp = otmp.otyp | 0;
     if (otyp === _TALLOW_CANDLE || otyp === _WAX_CANDLE) return false;
     if (otyp === _WAN_FIRE_OTYP) return false;
-    const omat = _erode_material(otyp);
+    const omat = object_material(otmp);
     return (omat <= _MAT_WOOD && omat !== _MAT_LIQUID) || omat === _MAT_PLASTIC;
 }
-function _is_rustprone(otmp) { return _erode_material(otmp.otyp) === _MAT_IRON; }
+function _is_rustprone(otmp) { return object_material(otmp) === _MAT_IRON; }
 function _is_rottable(otmp) {
-    const omat = _erode_material(otmp.otyp);
+    const omat = object_material(otmp);
     return (omat <= _MAT_WOOD && omat !== _MAT_LIQUID) || omat === _MAT_DRAGON_HIDE;
 }
 function _is_corrodeable(otmp) {
-    const m = _erode_material(otmp.otyp);
+    const m = object_material(otmp);
     return m === _MAT_COPPER || m === _MAT_IRON;
 }
 function _is_crackable(otmp) {
-    return _erode_material(otmp.otyp) === _MAT_GLASS && (otmp.oclass | 0) === _ERODE_ARMOR_CLASS;
+    return object_material(otmp) === _MAT_GLASS && (otmp.oclass | 0) === _ERODE_ARMOR_CLASS;
 }
 function _erode_vtense(subj, verb) {
     return vtense(subj, verb);
@@ -5831,7 +5831,7 @@ export async function burnarmor(victim) {
             const item = hitting_u ? _hero_worn(W_ARMH, u.uarmh) : _which_armor(victim, W_ARMH);
             let nm = 'helmet';
             /* C trap.c:117-119: "%s %s" of materialnm[oc_material], helm_simple_name */
-            if (item) nm = `${_MATERIALNM_FT[MKOBJ_OC_MATERIAL[item.otyp | 0] | 0]} ${helm_simple_name(item)}`;
+            if (item) nm = `${_MATERIALNM_FT[object_material(item) | 0]} ${helm_simple_name(item)}`;
             if (!(await burn_dmg(item, item ? nm : 'helmet')))
                 continue;
             break;
@@ -5930,7 +5930,7 @@ const _IMM_AT_MAGC = 255, _IMM_AT_BREA = 12;
  * the mismatched IRON=7 kept by this file's own erode_obj helpers). */
 const _IMM_MAT_IRON = 11;
 /* C ref: objclass.h:200 is_rustprone(otmp) := objects[otmp->otyp].oc_material == IRON. */
-function _imm_is_rustprone(otmp) { return (MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) === _IMM_MAT_IRON; }
+function _imm_is_rustprone(otmp) { return (object_material(otmp) | 0) === _IMM_MAT_IRON; }
 function _imm_is_floater(pm) { return pm.mlet === _IMM_S_EYE || pm.mlet === _IMM_S_LIGHT; }
 const is_floater = _imm_is_floater;
 function is_animal(ptr) { return !!((ptr?.mflags1 | 0) & M1_ANIMAL); }

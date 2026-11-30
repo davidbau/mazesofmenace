@@ -11,7 +11,9 @@
 // turn. The Mirror Box's six-slot groove is a row of such rectangles.
 
 import { game } from './gstate.js';
-import { COLNO, ROWNO, STONE } from './const.js';
+import {
+    COLNO, MELT_ICE_AWAY, ROLLING_BOULDER_TRAP, ROWNO, STONE, TIMER_LEVEL,
+} from './const.js';
 import { extension_runtime } from './extensions.js';
 import {
     cmap_to_glyph, docrt, flush_screen, glyph_buffer_at, map_glyphinfo, set_wall_state,
@@ -23,7 +25,6 @@ import { nh_delay_output } from './hack.js';
 import { fix_wall_spines } from './mklev.js';
 import { mapseen_room } from './dungeon.js';
 import { vision_recalc_async, vision_reset } from './vision.js';
-import { note_unported } from './unported.js';
 
 const RECT_KEYS = 'height,width,x,y';
 
@@ -82,9 +83,35 @@ function split_reason(state, moves) {
                 return 'split_room';
         }
     }
-    if (state.level.traps.some((t) => t.launch?.x || t.dst?.dnum !== undefined))
-        note_unported('API.md permuteRectangles split_trap and teledest/launch endpoints');
+    // A trap is split when one of its endpoints (a rolling boulder trap's
+    // launch points, a teleportation trap's fixed destination) would not
+    // move with it.
+    const moveAt = (x, y) => moves.find(({ from }) => inside(from, x, y)) ?? null;
+    for (const trap of state.level.traps) {
+        const own = moveAt(trap.tx, trap.ty);
+        if (trap_endpoints(trap).some(({ x, y }) => moveAt(x, y) !== own)) return 'split_trap';
+    }
+    // A long worm is split when its placed segments (worm.c wtails through
+    // wheads, the head's hidden one included) would not all move together.
+    for (const segments of placed_worms(state)) {
+        const own = moveAt(segments[0].x, segments[0].y);
+        if (segments.some(({ x, y }) => moveAt(x, y) !== own)) return 'split_worm';
+    }
     return null;
+}
+
+// Each long worm's segments on the map (a segment off it has x 0).
+const placed_worms = (state) => (state.level.worms ?? []).filter(Boolean)
+    .map(({ segments }) => segments.filter(({ x }) => x)).filter((segments) => segments.length);
+
+// A trap's map endpoints: launch (C's launch, and teledest, which trap.h
+// aliases to it; js/trap.js makes trap.teledest the same object, but a copy
+// made apart from it is moved too) when it is on the map, and a rolling
+// boulder trap's launch2.
+function trap_endpoints(trap) {
+    return [trap.launch, trap.teledest !== trap.launch ? trap.teledest : null,
+        trap.ttyp === ROLLING_BOULDER_TRAP ? trap.launch2 : null]
+        .filter((p) => p && p.x >= 1);
 }
 
 // Each frame's displacement of a move of `d` squares along one axis.
@@ -139,8 +166,11 @@ function commit(state, moves) {
         const squares = [];
         for (let x = from.x; x < from.x + from.width; x++)
             for (let y = from.y; y < from.y + from.height; y++)
+                // A long worm's tail squares hold the worm too; only its
+                // own square (mx, my) moves its position.
                 squares.push({ x, y, loc: level.locations[x][y], objects: level.objects[x][y],
-                    monster: level.monsters[x][y],
+                    monster: level.monsters[x][y], own: level.monsters[x][y]?.mx === x
+                        && level.monsters[x][y]?.my === y,
                     description: level.mapDescriptions?.[`${x},${y}`] });
         return squares;
     });
@@ -151,7 +181,7 @@ function commit(state, moves) {
             level.objects[x][y] = square.objects;
             for (let obj = square.objects; obj; obj = obj.nexthere) [obj.ox, obj.oy] = [x, y];
             level.monsters[x][y] = square.monster;
-            if (square.monster) [square.monster.mx, square.monster.my] = [x, y];
+            if (square.own) [square.monster.mx, square.monster.my] = [x, y];
         }
     });
     if (level.mapDescriptions) {
@@ -170,6 +200,17 @@ function commit(state, moves) {
     for (const trap of level.traps) {
         const at = shift(trap.tx, trap.ty);
         if (at) [trap.tx, trap.ty] = at;
+        // Its endpoints move with it (split_reason() refused any that
+        // would not).
+        for (const p of trap_endpoints(trap)) {
+            const to = shift(p.x, p.y);
+            if (to) [p.x, p.y] = to;
+        }
+    }
+    // A worm's segments ride with the squares that hold it.
+    for (const segments of placed_worms(state)) for (const p of segments) {
+        const to = shift(p.x, p.y);
+        if (to) [p.x, p.y] = to;
     }
     for (let engr = state.head_engr; engr; engr = engr.nxt_engr) {
         const at = shift(engr.engr_x, engr.engr_y);
@@ -178,6 +219,18 @@ function commit(state, moves) {
     for (let stway = state.stairs; stway; stway = stway.next) {
         const at = shift(stway.sx, stway.sy);
         if (at) [stway.sx, stway.sy] = at;
+    }
+    // API.md, `permuteRectangles`: rooms move with their rectangle. A room
+    // that is not split lies wholly inside one moving rectangle, so its
+    // bounds, and its subrooms', shift by that rectangle's move.
+    for (let i = 0; i < (level.nroom ?? 0); i++) {
+        const room = level.rooms[i];
+        const move = moves.find(({ from }) => inside(from, room.lx, room.ly));
+        if (!move) continue;
+        for (const r of [room, ...(room.sbrooms ?? []).slice(0, room.nsubrooms ?? Infinity)]) {
+            r.lx += move.dx; r.hx += move.dx;
+            r.ly += move.dy; r.hy += move.dy;
+        }
     }
     for (const door of level.doors ?? []) {
         const at = door && shift(door.x, door.y);
@@ -204,7 +257,14 @@ function commit(state, moves) {
         }
     }
     state.exclusion_zones = zones.reduceRight((next, zone) => ({ ...zone, next }), null);
-    if (state.gt?.timer_base) note_unported('API.md permuteRectangles ice-melt timers');
+    // A melting ice square's timer moves with it: a level timer's argument
+    // is the square packed as x * 0x10000 + y (zap.c
+    // start_melt_ice_timeout()).
+    for (let timer = state.gt?.timer_base; timer; timer = timer.next) {
+        if (timer.func_index !== MELT_ICE_AWAY || timer.kind !== TIMER_LEVEL) continue;
+        const to = shift(Math.trunc(timer.arg / 0x10000), timer.arg % 0x10000);
+        if (to) timer.arg = to[0] * 0x10000 + to[1];
+    }
 }
 
 // API.md, `permuteRectangles`: { ok: true }, or { ok: false, reason }

@@ -1737,6 +1737,17 @@ export async function dooverview() {
     return ECMD_OK;
 }
 
+// API.md:891-893. Completion is live module state, not the native boulder flag.
+function overview_level_solved(m) {
+    const proto = Is_special(m)?.proto;
+    for (const { owner, definition } of game.extensionHost?.registry.definitions ?? []) {
+        const level = definition.levels.find(level => level.id === proto);
+        if (level)
+            return game.extensionHost.states.get(owner).api.get(level.completionState) === true;
+    }
+    return !!m.flags?.sokosolved;
+}
+
 function interest_mapseen(m) {
     if (game.u.uz.dnum === m.dnum && game.u.uz.dlevel === m.dlevel)
         return true;
@@ -1751,7 +1762,7 @@ function interest_mapseen(m) {
         || m.flags?.vibrating_square || m.flags?.quest_summons
         || m.flags?.questing)
         return true;
-    if (In_sokoban(m) && (In_sokoban(game.u.uz) || !m.flags?.sokosolved))
+    if (In_sokoban(m) && (In_sokoban(game.u.uz) || !overview_level_solved(m)))
         return true;
     if (In_endgame(game.u.uz))
         return In_endgame(m);
@@ -1895,7 +1906,7 @@ export async function show_overview(why, reason) {
         if (flags.oracle)
             annotation = 'Oracle of Delphi.';
         else if (In_sokoban(m))
-            annotation = flags.sokosolved ? 'Solved.' : 'Unsolved.';
+            annotation = overview_level_solved(m) ? 'Solved.' : 'Unsolved.';
         else if (flags.bigroom)
             annotation = 'A very big room.';
         else if (flags.roguelevel)

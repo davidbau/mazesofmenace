@@ -8,7 +8,7 @@
 import { lspo_level_flags, lspo_level_init, lspo_map_full,
          lspo_region_full, lspo_door, lspo_object, lspo_trap, lspo_monster,
          lspo_non_diggable, lspo_terrain, lspo_gold, lspo_levregion,
-         lspo_teleport_region, l_selection_fillrect,
+         lspo_teleport_region, lspo_exclusion, l_selection_fillrect,
          l_selection_setpoint } from '../sp_lev.js';
 import { selection_new, l_selection_iterate } from '../selvar.js';
 import { rn2 } from '../rng.js';
@@ -60,6 +60,7 @@ export async function knox_level() {
         gold: lspo_gold,
         levregion: lspo_levregion,
         teleport_region: lspo_teleport_region,
+        exclusion: lspo_exclusion,
     };
     const selection = { area: (x1, y1, x2, y2) => [x1, y1, x2, y2] };
 
@@ -119,6 +120,12 @@ export async function knox_level() {
     des.region(selection.area(46, 6, 48, 6), 'lit');
     des.region(selection.area(19, 13, 21, 13), 'lit');
     des.region(selection.area(46, 13, 48, 13), 'lit');
+    /* Monsters are not allowed to spawn in the vault and treasuries. */
+    des.exclusion({ type: 'monster-generation', region: [21, 8, 35, 11] });
+    des.exclusion({ type: 'monster-generation', region: [19, 6, 21, 6] });
+    des.exclusion({ type: 'monster-generation', region: [19, 13, 21, 13] });
+    des.exclusion({ type: 'monster-generation', region: [46, 6, 48, 6] });
+    des.exclusion({ type: 'monster-generation', region: [46, 13, 48, 13] });
     /* A welcoming committee */
     des.region({ region: [3, 10, 7, 13], lit: 1, type: 'zoo', filled: 1,
                  irregular: 1 });

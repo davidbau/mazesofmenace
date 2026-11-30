@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // @ts-nocheck
 // muse.js — monsters using objects: the OFFENSIVE half of muse.c.
 // C ref: nethack-c-v5/upstream/src/muse.c
@@ -1763,7 +1764,7 @@ export function find_misc(mtmp) {
                          * material == IRON (objclass.h IRON = 11) */
                         const armf_ws = which_armor(mtmp, W_ARMF);
                         if (t.ttyp === POLY_TRAP
-                            && !(armf_ws && (MKOBJ_OC_MATERIAL[armf_ws.otyp | 0] | 0) === 11)) {
+                            && !(armf_ws && (object_material(armf_ws) | 0) === 11)) {
                             game.trapx = xx;
                             game.trapy = yy;
                             game.has_misc = MUSE_POLY_TRAP;
@@ -3085,7 +3086,7 @@ export async function use_misc(mtmp) {
                 await pline_The("whip slips free.");
                 return 1;
             } else if (where_to === 3 && mon_hates_silver(mtmp)
-                       && (MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0) === SILVER) {
+                       && (object_material(obj) | 0) === SILVER) {
                 where_to = 2;
             }
             await remove_worn_item(obj, false);

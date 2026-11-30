@@ -30,6 +30,7 @@ import { COST_DEGRD, COST_CONTENTS, A_NONE, MAX_EGG_HATCH_TIME } from './const.j
 import { picked_container, set_residency } from './shk.js';
 import { Has_contents, MAX_NUM_WORMS, W_ARMS } from './const.js';
 import { game } from './gstate.js';
+import { extension_stashes } from './extension-stash.js';
 import { discard_minvent } from './mkobj.js';
 import { del_light_source, LS_MONSTER } from './light.js';
 import { OBJ_FREE } from './obj.js';
@@ -2692,6 +2693,7 @@ export async function migrate_to_level(mtmp, tolev, xyloc, cc) {
 // scheduled to migrate to levels which can no longer be reached
 export function discard_migrations() {
     const dest = { dnum: 0, dlevel: 0 };
+    const stashes = new Set(extension_stashes().map(({ box }) => box));
 
     for (const mtmp of [...(game.migrating_mons || [])]) {
         dest.dnum = mtmp.mux;
@@ -2720,7 +2722,7 @@ export function discard_migrations() {
            which triggers the call to this routine); again we don't
            expect any objects to be migrating to the endgame but will
            keep any we find so that they could be delivered */
-        if (In_endgame(dest)) {
+        if (In_endgame(dest) || stashes.has(otmp)) {
             ; /* keep otmp on migrating_objs */
         } else {
             /* bypass obj_extract_self() */

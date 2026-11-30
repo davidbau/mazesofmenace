@@ -13,7 +13,7 @@
 
 import { game } from './gstate.js';
 import { rn2 } from './rng.js';
-import { rumors, engrave, epitaph, bogusmon, oracles, tribute, RUMOR_RANGES } from './dat_files.js';
+import { rumors, engrave, epitaph, bogusmon, oracles, tribute, RUMOR_RANGES } from './dat_updates.js';
 import { pline } from './display.js';
 import { exercise } from './attrib.js';
 import { A_WIS, BY_ORACLE, BY_COOKIE, BY_PAPER } from './const.js';

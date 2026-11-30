@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { ext_level_name } from './ext_host.js';
 import { menuitem_invert_test } from './windows.js';
 import { MENU_ITEMFLAGS_SKIPINVERT, TERRAIN_FALLOUT_MASK } from './const.js';
@@ -427,7 +428,7 @@ export async function touch_artifact_youmonst(otmp) {
         /* C artifact.c:953 */
         let dmg = d(_ta_Antimagic() ? 2 : 4, self_willed ? 10 : 4);
         /* C artifact.c:955-956 — half (maybe quarter) of the silver bonus. */
-        if (MKOBJ_OC_MATERIAL[otmp.otyp | 0] === SILVER_MATERIAL && _ta_Hate_silver()) {
+        if (object_material(otmp) === SILVER_MATERIAL && _ta_Hate_silver()) {
             const tmp = rnd(10);
             dmg += _ta_Maybe_Half_Phys(tmp);
         }

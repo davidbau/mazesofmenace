@@ -14,6 +14,7 @@ import { lspo_level_flags, lspo_level_init, lspo_map_full,
 import { percent } from '../nhlua.js';
 import { rn2 } from '../rng.js';
 import { game } from '../gstate.js';
+import { cmd_from_ecname } from '../cmd.js';
 
 const TUT1_MAP = `
 ---------------------------------------------------------------------------
@@ -251,6 +252,10 @@ export async function tut1_level() {
     des.trap({ type: 'magic portal', coord: [66, 2], seen: true });
 
     burn(69, 12, "Can't get through?  You're carrying too much.");
+    /* dat/tut-1.lua tut_key(): this hint follows the final tut_key_help. */
+    const dropkey = cmd_from_ecname('droptype')
+        .replace(/^\^([A-Z])$/, 'Ctrl-$1').replace(/^M-([A-Z])$/, 'Alt-$1');
+    burn(70, 13, `Drop multiple items with '${dropkey}'`);
 
     des.object({ id: 'boulder', coord: [71, 16] });
     des.object({ id: 'boulder', coord: [72, 16] });

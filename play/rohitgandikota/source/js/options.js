@@ -9,7 +9,7 @@ import { parse_status_hl1, clear_status_hilites, reset_status_hilites, status_in
 import { new_status_window } from './tty/wintty.js';
 import { notice_all_mons_flush } from './hack.js';
 import { display_file } from './pager.js';
-import { optmenu } from './dat_files.js';
+import { optmenu } from './dat_updates.js';
 import { status_version } from './version.js';
 import { reset_commands, bind_key, count_bind_keys, update_rest_on_space } from './cmd.js';
 import { set_vanq_order } from './insight.js';
@@ -203,6 +203,8 @@ export function fruitadd(str, replace_fruit) {
 //      "!notime" is time set true.
 //
 // `opts` is one line's worth of option text with the OPTIONS= prefix removed.
+const configuredOptions = new Set();
+
 export function parseoptions(opts, tinitial, tfrom_file, result) {
     let retval = true;
     const fromBytes = opts instanceof Uint8Array;
@@ -281,6 +283,16 @@ export function parseoptions(opts, tinitial, tfrom_file, result) {
         return false;
     }
 
+    // options.c:623,6798: count file occurrences before validating the value.
+    const duplicate = tinitial && tfrom_file && configuredOptions.has(opt.name);
+    if (tinitial && tfrom_file) configuredOptions.add(opt.name);
+    if (duplicate && opt.dupok === 'No') {
+        const prefixMatches = allopt.filter(o => o.name.toLowerCase().startsWith(name.toLowerCase()));
+        const usingAlias = opt.alias?.toLowerCase() === name.toLowerCase()
+            && !(name.length >= 3 && prefixMatches.length === 1 && prefixMatches[0] === opt);
+        config_error_add(`${opt.type === 'CompOpt' ? 'compound' : 'boolean'} option specified multiple times: ${opt.name}${usingAlias ? ` (via alias: ${opt.alias})` : ''}`);
+    }
+
     if (default_menu_cmd_info.some(entry => entry.name === opt.name)) {
         // src/options.c:628,2051: these config-only options share one setter.
         if (negated) {
@@ -325,7 +337,18 @@ export function parseoptions(opts, tinitial, tfrom_file, result) {
         return false;
     }
 
-    if (opt.name === 'fruit') {
+    if (opt.name === 'playmode') {
+        // optfn_playmode(): unlike ordinary options, the first occurrence wins.
+        if (duplicate) return false;
+        const mode = value?.toLowerCase() ?? '';
+        if (mode.startsWith('normal') || mode === 'play') result.opts.playmode = 'normal';
+        else if (mode.startsWith('explore') || mode.startsWith('discovery')) result.opts.playmode = 'explore';
+        else if (mode.startsWith('debug') || mode.startsWith('wizard')) result.opts.playmode = 'debug';
+        else {
+            config_error_add(`Invalid value for "playmode":${value}`);
+            return false;
+        }
+    } else if (opt.name === 'fruit') {
         // src/options.c:1706 optfn_fruit(), sanitize at this statement.
         const op = sep < 0 ? '' : opts.slice(sep + 1);
         if (negated && op) {
@@ -1013,6 +1036,13 @@ async function config_erradd(buf) {
         return;
     }
     config_error_data.errors.push(buf);
+    if (config_error_data.diagnostics) {
+        if (!config_error_data.lineShown) {
+            config_error_data.diagnostics.push(`\n${config_error_data.lineText}`);
+            config_error_data.lineShown = true;
+        }
+        config_error_data.diagnostics.push(` * Line ${config_error_data.lineNumber}: ${buf}${punct}`);
+    }
 }
 
 // src/cfgfiles.c:1865 config_error_add()
@@ -1039,12 +1069,14 @@ const config_line_stmt = [
 export function parseNethackrc(rc) {
     // src/cfgfiles.c:1844 parse_conf_file(), shared state is cleared per read.
     free_config_sections();
+    configuredOptions.clear();
     const result = {
         opts: {},        // option name -> boolean | string | null
         symbols: [],     // pending SYMBOLS= directives
         bindings: [],    // pending BIND= directives
         unhandled: [],   // recognised directives with no implementation yet
         errors: [],
+        diagnostics: [],
     };
     // src/options.c:7264 initoptions_init(): the attribute precedes the rc.
     (game.iflags ||= {}).wc2_petattr = ATR_INVERSE;
@@ -1055,7 +1087,8 @@ export function parseNethackrc(rc) {
     game.iflags.wc_eight_bit_input = false;
     (game.svp ||= {}).pl_fruit = 'slime mold';
     if (!rc) return result;
-    config_error_data = result; /* src/cfgfiles.c config_error_init() */
+    config_error_data = { errors: result.errors, diagnostics: result.diagnostics,
+        lineNumber: 0 }; /* src/cfgfiles.c config_error_init() */
 
     // src/cfgfiles.c:1844 parse_conf_file(): EOF is not an extra empty line.
     // The recorder writes UTF8. Use C byte units before joining fragments,
@@ -1073,6 +1106,9 @@ export function parseNethackrc(rc) {
         // NUL, so spaces before it survive into the merged statement.
         const morelines = inbuf.endsWith('\\');
         inbuf = morelines ? inbuf.slice(0, -1) : inbuf.replace(/[ \t\r]+$/, '');
+        config_error_data.lineNumber++;
+        config_error_data.lineText = inbuf.slice(0, 4 * BUFSZ - 1);
+        config_error_data.lineShown = false;
         inbuf = inbuf.replace(/^[ \t]+/, '');
         const ignoreline = !inbuf || inbuf[0] === '#';
         const oldline = buf !== null;
@@ -1106,7 +1142,7 @@ export function parseNethackrc(rc) {
             continue;
         }
         if (eq < 0) {
-            result.errors.push(`Bad config line '${line}'`);
+            config_error_add(`Bad config line '${line}'`);
             continue;
         }
         const keyword = line.slice(0, eq).trim();

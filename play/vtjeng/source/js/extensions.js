@@ -494,6 +494,9 @@ export function begin_extension_game(state, listing) {
             branch: null,
             notices: [],
             loaded: false,
+            // Set while a resumed command chain has not yet repeated its
+            // boundary's flush (js/allmain.js moveloop_resume_command()).
+            resumed: false,
         },
         enumerable: false,
         configurable: true,
@@ -529,10 +532,16 @@ export async function extension_selector(state = game) {
     const { PICK_ANY } = await import('./const.js');
     const display = state.nhDisplay;
     const listing = extension_listing(state);
+    const { messageWindow } = await import('./tty_message.js');
+    const cw = messageWindow(state);
+    // The message window's cursor is screen state too: a "Shall I pick"
+    // prompt that wrapped leaves cw->cury on row 1, and the answer's
+    // clear_nhwindow(WIN_MESSAGE) erases down to it (wintty.c:1052-1055).
     const saved = {
         cells: display.grid.map((row) => row.map((cell) => ({ ...cell }))),
         cursor: [display.cursorCol, display.cursorRow],
         toplin: display.toplin,
+        message: cw && [cw.curx, cw.cury],
     };
     display.clearScreen();
     const items = [
@@ -573,6 +582,7 @@ export async function extension_selector(state = game) {
             display.restoreCell(col, row, saved.cells[row][col]);
     display.setCursor(...saved.cursor);
     display.toplin = saved.toplin;
+    if (cw) [cw.curx, cw.cury] = saved.message;
 }
 
 // ── Loading the enabled modules (API.md, "Loading", section 2) ──
@@ -792,12 +802,21 @@ export function has_extension_listeners(event, state = game) {
     return (extension_runtime(state)?.listeners?.[event]?.length ?? 0) > 0;
 }
 
-// Run `event`'s listeners in installed order, then registration order,
-// each on its own copy of the payload, and answer what ended the loop:
-// false (or 'handled' for cmd_before) for an admission hook, true (or
-// 'used_up' for object_used) for a first-true hook, the replacement line
-// for door_message, or undefined when no listener ended it. The host
-// awaits each listener before the next.
+// Run `event`'s listeners in installed order (config.jsModules order),
+// then registration order, each on its own copy of the payload, and answer
+// what ended the loop: false (or 'handled' for cmd_before) for an
+// admission hook, true (or 'used_up' for object_used) for a first-true
+// hook, the replacement line for door_message, or undefined when no
+// listener ended it. The host awaits each listener before the next.
+//
+// The answer is used only at the hook site, which acts on it as API.md,
+// section 3, gives each hook's "Returns": for example a false from
+// hero_step cancels the step with no time spent (js/hack.js), a false
+// from hero_kick replaces the kick but keeps its one-turn cost, a
+// 'handled' from cmd_before skips the command and spends one turn
+// (js/cmd.js), and a door_message string replaces NetHack's line. An "every" hook's answers
+// are ignored. object_used is first-true for "apply", "dip", "invoke" and
+// "read" but "every" for "loot" and "broken" (API.md, section 3).
 export async function extension_hook(event, payload, state = game) {
     const listeners = extension_runtime(state)?.listeners?.[event];
     if (!listeners?.length) return undefined;
@@ -885,6 +904,18 @@ export async function run_extension_builder(builder, des, state = game) {
 export function extension_level_id(uz, state = game) {
     if (!extension_runtime(state)?.branch || uz?.dnum !== state.sokoban_dnum) return null;
     return Is_special(uz, state)?.proto ?? null;
+}
+
+// API.md, "`definition.displayName` and `level.completionState`": whether
+// #overview calls the branch level `uz` solved, which is its module's
+// api.state value of the level's completionState being true, read without
+// running module code; null for a level outside the branch.
+export function extension_level_solved(uz, state = game) {
+    const id = extension_level_id(uz, state);
+    const { branch } = extension_runtime(state) ?? {};
+    const level = id && branch.namespace.definition.levels.find((l) => l.id === id);
+    if (!level) return null;
+    return state.extensions.moduleState[branch.module.id]?.[level.completionState] === true;
 }
 
 // API.md, "Branch name in game text" and `level.displayName`: the name the

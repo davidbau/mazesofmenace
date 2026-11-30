@@ -18,9 +18,9 @@ const TOU_STRT_MAP = `.......}}....---------..----------------------------------
 .............}}.........|.|----S-|--S---|S----------S-|---S--|------|...|...
 ..............}}}.......|...............................................|...
 ................}}}.....----S------++--S----------S----------S-----------...
-..................}}...........    ..    ...................................
+..................}}...........   ....   ...................................
 ......-------......}}}}........}}}}..}}}}..}}}}..}}}}.......................
-......|.....|.......}}}}}}..}}}}   ..   }}}}..}}}}..}}}.....................
+......|.....|.......}}}}}}..}}}}  ....  }}}}..}}}}..}}}.....................
 ......|.....+...........}}}}}}........................}}}..}}}}..}}}..}}}...
 ......|.....|...........................................}}}}..}}}..}}}}.}}}}
 ......-------...............................................................
@@ -133,14 +133,23 @@ export async function toustrt_level() {
     await des.monster('guide', 62, 4);
     await des.monster('guide', 66, 4);
     /* path guards */
-    await des.monster('watchman', 35, 8);
-    await des.monster('watchman', 36, 8);
+    await des.monster({ id: 'watchman', x: 35, y: 8, name: 'Sergeant Colon', female: 0 });
+    await des.monster({ id: 'watchman', x: 36, y: 8, name: 'Corporal Nobbs', female: 0 });
     /* river monsters */
     await des.monster('giant eel', 62, 12);
     await des.monster('piranha', 47, 10);
     await des.monster('piranha', 29, 11);
     await des.monster('kraken', 34, 9);
     await des.monster('kraken', 37, 9);
+    /* Discworld citizens and the Brass Bridge's historic 'hippos'. */
+    await des.monster({ id: 'barbarian', peaceful: 1, name: 'Bravd', female: 0, keep_default_invent: false });
+    await des.monster({ id: 'rogue', peaceful: 1, name: 'the Weasel', female: 0, keep_default_invent: false });
+    await des.monster({ id: 'werewolf', peaceful: 1, name: 'Angua', female: 1 });
+    await des.monster({ id: 'rock troll', peaceful: 1, name: 'Detritus', female: 0 });
+    des.object({ id: 'statue', montype: 'wumpus', x: 34, y: 8, historic: 1, contents: 0 });
+    des.object({ id: 'statue', montype: 'wumpus', x: 37, y: 8, historic: 1, contents: 0 });
+    des.object({ id: 'statue', montype: 'wumpus', x: 34, y: 10, historic: 1, contents: 0 });
+    des.object({ id: 'statue', montype: 'wumpus', x: 37, y: 10, historic: 1, contents: 0 });
     /* Random traps */
     await des.trap();
     await des.trap();

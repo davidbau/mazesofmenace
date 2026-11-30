@@ -1,3 +1,5 @@
+import { extensionObjectType } from './extension-types.js';
+import { objectView } from './extension-objects.js';
 // artifact.js — artifact bookkeeping.
 // C ref: src/artifact.c
 //
@@ -17,7 +19,7 @@ import { NECK } from './const.js';
 import { Upolyd } from './const.js';
 import { engulfing_u } from './const.js';
 import { losehp, nomul, notice_all_mons_flush } from './hack.js';
-import { nxtobj, obj_extract_self, obfree } from './invent.js';
+import { nxtobj, obj_extract_self, obfree, useup } from './invent.js';
 import { ART_MASTER_KEY_OF_THIEVERY } from './artilist_data.js';
 import { exercise, Role_if } from './attrib.js';
 import { pline, see_monsters, newsym, glyph_at, glyph_is_trap } from './display.js';
@@ -1823,7 +1825,8 @@ export async function doinvoke() {
     const invoke_ok = (obj) => {
         if (!obj)
             return GETOBJ_EXCLUDE;
-        if (obj.oartifact || game.objects[obj.otyp]?.oc_unique
+        if (extensionObjectType(obj.otyp)?.invokable
+            || obj.oartifact || game.objects[obj.otyp]?.oc_unique
             || (obj.otyp === ONAMES.FAKE_AMULET_OF_YENDOR && !obj.known)
             || obj.otyp === ONAMES.CRYSTAL_BALL)
             return GETOBJ_SUGGEST;
@@ -1835,6 +1838,19 @@ export async function doinvoke() {
         return ECMD_CANCEL;
     if (!await retouch_object(obj, false))
         return ECMD_TIME;
+
+    return await arti_invoke(obj);
+}
+
+// src/artifact.c:2131 arti_invoke(); phase2/extensions/API.md:1319-1322,1345.
+async function arti_invoke(obj) {
+    if (extensionObjectType(obj.otyp)?.invokable) {
+        const handled = await game.extensionHost.dispatch('object_used',
+            { ...objectView(obj), how: 'invoke' });
+        if (handled === 'used_up') await useup(obj);
+        else if (handled !== true) await pline(nothing_happens);
+        return ECMD_TIME;
+    }
 
     const oart = get_artifact(obj);
     if (!obj.oartifact || !oart.inv_prop) {

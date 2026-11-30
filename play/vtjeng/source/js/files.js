@@ -140,12 +140,12 @@ export function nh_basename(fname, keepSuffix) {
 // gs.SAVEF, the name of the save file every files.c save-file call opens,
 // creates or deletes. It is state of its own, not a function of svp.plname:
 // only set_savefile_name(), set_error_savefile() and plname_from_file() write
-// it. A hero renamed by role_init()'s plnamesuffix() (role.c:1988) is
-// therefore saved under the name that restore_saved_game() and
-// check_panic_save() gave the file before newgame(), and a saved-games menu
-// shown by that same call leaves gs.SAVEF at the last file it listed. A new
-// process starts with it empty (decl.c). Only the functions below read or
-// write it.
+// it. Between startup and a save it can name another hero's file: a
+// saved-games menu leaves it at the last file it listed, and role_init()'s
+// plnamesuffix() (role.c:1988) can rename the hero. save.c dosave0() calls
+// set_savefile_name() first, so a save always lands in the current hero's
+// file. A new process starts with it empty (decl.c). Only the functions
+// below read or write it.
 function SAVEF(state) {
     return (state.gs ??= {}).SAVEF ?? '';
 }
@@ -724,9 +724,9 @@ async function wizkit_raw_printf(state, message) {
 // environment variable is not part of a session's input, and the recorder
 // does not set it. access() resolves the name in the playground, C's working
 // directory; when it fails, C reports its errno and tries $HOME/<name>, and
-// reports any failure there other than ENOENT. The message names the
-// judge's HOME, which recorder patch 010 shows in place of the local
-// recorder's temporary one.
+// reports any failure there other than ENOENT. HOME is the directory of
+// the options file, which the recorder writes there and a segment names as
+// configfile_path (phase2/README.md).
 //
 // Answers the text C's stream reads, or null where C returns NULL. A
 // directory opens for reading and its first fgets() fails, so it reads as
@@ -747,8 +747,9 @@ async function fopen_wizkit_file(state) {
         return null;
     }
     await wizkit_raw_printf(state, `Access to ${name} denied (${target.errno}).`);
-    const { DEFAULT_CONFIGFILE, RECORDER_HOME } = await import('./cfgfiles.js');
-    const home = resolveRecorderHomePath(name, DEFAULT_CONFIGFILE);
+    const { get_configfile } = await import('./cfgfiles.js');
+    const rc = get_configfile(state);
+    const home = resolveRecorderHomePath(name, nh_basename(rc, true));
     if (home.kind === 'file') return state.homeConfigText ?? '';
     if (home.kind === 'directory') return '';
     if (home.kind !== 'absent') {
@@ -757,7 +758,7 @@ async function fopen_wizkit_file(state) {
     }
     if (home.errno !== ENOENT) {
         await wizkit_raw_printf(state, "Couldn't open default gw.wizkit file "
-            + `${RECORDER_HOME}/${name} (${home.errno}).`);
+            + `${rc.slice(0, rc.lastIndexOf('/'))}/${name} (${home.errno}).`);
     }
     return null;
 }

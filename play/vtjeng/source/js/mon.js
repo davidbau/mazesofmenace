@@ -86,7 +86,6 @@ import {
     LEAVESTATUE,
     is_pit,
     ismnum,
-    ismnum_or_module,
     LL_CONDUCT,
     LL_ACHIEVE,
     LL_UMONST,
@@ -572,7 +571,6 @@ import {
     S_VAMPIRE,
     S_VORTEX,
     S_ZOMBIE,
-    HIGH_PM,
     LOW_PM,
     MR_STONE,
     MZ_TINY,
@@ -1085,7 +1083,7 @@ export async function sanity_check_single_mon(
     let mx = mtmp.mx, my = mtmp.my;
     const mndx = monsndx(mptr);
     const legal = Number.isInteger(mndx)
-        && mndx >= LOW_PM && mndx <= HIGH_PM && state.mons?.[mndx] === mptr;
+        && ismnum(mndx, state) && state.mons?.[mndx] === mptr;
 
     if (!legal) {
         /* most sanity checks issue warnings if they detect a problem,
@@ -1628,7 +1626,7 @@ export async function m_consume_obj(mtmp, otmp, rawEnv = {}) {
     // contents' species there, or a non-index value such as NON_PM.
     const ofood = otmp.otyp === CORPSE || otmp.otyp === EGG
         || otmp.otyp === TIN;
-    const foodSpecies = ofood && ismnum_or_module(otmp.corpsenm, state)
+    const foodSpecies = ofood && ismnum(otmp.corpsenm, state)
         ? state.mons?.[otmp.corpsenm] : null;
     const poly = ofood && otmp.corpsenm >= LOW_PM
         && (pm_to_cham(otmp.corpsenm, state) !== NON_PM
@@ -1818,7 +1816,7 @@ export async function meatobj(mtmp, rawEnv = {}) {
         }
 
         const stoning = obj.otyp === CORPSE
-            && ismnum_or_module(obj.corpsenm, state)
+            && ismnum(obj.corpsenm, state)
             && flesh_petrifies(state.mons[obj.corpsenm]);
         const engulf = !isOrganic(obj, state)
             || obj_resists(obj, 5, 95, rawEnv)
@@ -5667,8 +5665,10 @@ function safe_oname(obj) {
 }
 
 // C ref: mon.c make_corpse() (563-941). Creates a monster corpse, a special
-// object, or nothing if that species leaves no corpse. The release build
-// excludes the development-only PM roster; dragons, unicorns and long worms
+// object, or nothing if that species leaves no corpse. The work-in-progress
+// f08b2abe build lists every remaining species by name (mon.c:735-888)
+// instead of `default:`; the list names all 382 PM_ values, so the port's
+// default arm is equivalent. Dragons, unicorns and long worms
 // create their special drops before jumping to `default_1`, while the undead
 // and golem cases break out of the switch with their own objects.
 async function make_corpse(mtmp, corpseflags, state, env) {

@@ -68,6 +68,7 @@ import {
 import { coreRandom, rn2, rnd, rn1 } from './rng.js';
 import { l_selection_setpoint } from './nhlsel.js';
 import {
+    ismnum,
     COLNO,
     ROWNO,
     DB_DIR,
@@ -1744,11 +1745,14 @@ export async function load_special(name, state, callerEnv = null) {
     // The port registers each level program under its name without ".lua";
     // nhl_loadlua() runs it in a protected call, and a Lua error prints
     // impossible() and fails the load.
-    if (!loaded || (loaded.kind === 'level'
+    const failed = !loaded || (loaded.kind === 'level'
         && await nhl_pcall_handle(lua, () => (builder
             ? run_extension_builder(builder, specialLevelApi, state)
             : runLevelLoader(name, loaded.file, lua, specialLevelApi, state)),
-        name, state))) {
+        name, state));
+    // load_lua() ends in nhl_done(), which clears iflags.in_lua.
+    (state.iflags ??= {}).in_lua = false;
+    if (failed) {
         state.gc.coder = null; // C: give_up: Free(gc.coder)
         return false;
     }
@@ -1954,9 +1958,8 @@ export function find_montype(s, env, parsedGender = NEUTRAL) {
         i = s;
         mgend = parsedGender;
     }
-    // An extension module's type follows the native ones
-    // (js/extension_api.js register_extension_content()).
-    if (i >= LOW_PM && (i < NUMMONS || state.mons[i]?.mod_id)) {
+    // ismnum() admits an extension module's type too.
+    if (ismnum(i, state)) {
         const ptr = state.mons[i];
         if (is_male(ptr) || is_female(ptr))
             mgend = is_female(ptr) ? FEMALE : MALE;

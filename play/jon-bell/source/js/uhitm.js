@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { Your, pline_The, verbalize, pline_mon, You } from './pline.js';
 import { stateRoot } from './state.js';
 import { ext_attack_refused } from './ext_host.js';
@@ -1094,6 +1095,11 @@ export function hmon_hitmon_knockback(mon) {
  * at every process start (each restored segment), never saved. */
 let _cleave_clockwise = false;
 stateRoot(() => _cleave_clockwise, saved => { _cleave_clockwise = saved; });
+/* The static above, for a Livesnap record; given a value, that becomes the static. */
+export const cleave_clockwise = (saved = _cleave_clockwise) => (_cleave_clockwise = saved);
+export function hitum_cleave_reset_process_state() {
+    _cleave_clockwise = false;
+}
 
 /* C uhitm.c:431-443 force_attack — temporarily override 'safepet' (fake the
  * 'F' prefix) for hostiles/peacefuls, and for pets only when pets_too. */
@@ -7294,7 +7300,7 @@ const ART_OGRESMASHER = 16; /* artilist.h */
 const LEATHER = 7;          /* objclass.h:20 */
 
 /* obj.h is_flimsy(): oc_material <= LEATHER or RUBBER_HOSE (otyp 78) */
-const is_flimsy_dm = (otmp) => (MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) <= LEATHER
+const is_flimsy_dm = (otmp) => (object_material(otmp) | 0) <= LEATHER
     || (otmp.otyp | 0) === 78 /* RUBBER_HOSE */;
 
 export async function mhitm_knockback(magr, mdef, mattk, mhm, weapon_used) {

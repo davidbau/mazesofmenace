@@ -1,3 +1,4 @@
+import { ext_stashes } from './ext_host.js';
 // @ts-nocheck
 import { pline_mon } from './pline.js';
 import { ledger_no } from './dungeon.js';
@@ -514,7 +515,7 @@ export async function discard_migrations() {
     otmp = game.migrating_objs;
     while (otmp != null) {
         dest = { dnum: otmp.ox, dlevel: otmp.oy };
-        if (In_endgame(dest)) {
+        if (In_endgame(dest) || ext_stashes().some(({ obj }) => obj === otmp)) {
             prevObj = otmp;
             otmp = otmp.nobj;
         } else {

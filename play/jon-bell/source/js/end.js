@@ -26,14 +26,13 @@
 // command-read boundary (cmd.js rhack).  This preserves both the RNG order (the
 // prompt draws nothing) and the message order (the fatal hit is the last message-
 // keystrokes be consumed by the prompt instead of leaking to rhack.
-import { ext_mon, ext_stash_oids } from './ext_host.js';
+import { ext_mon, ext_stashes } from './ext_host.js';
 import { contained_gold } from './shk.js';
 import { upstart } from './hacklib.js';
 import { game, wizard, discover } from './gstate.js';
 import { rcfile_mention_decor } from './allmain.js';
 import { clong, nowrap_add } from './integer.js';
 import { savebones, no_bones_level } from './bones.js';
-import { ledger_no } from './dungeon.js';
 import { launch_in_progress, force_launch_placement } from './trap.js';
 import { force_more, force_more_lone_frame, flush_screen, _topl_joins_committed, _topl_more_pages, _topline_more_pending, capture_painted_frame_with_status, capture_flushed_cells, impossible_sync } from './display.js';
 import { yn_function_menu, randomkey, readchar, keyhelp_compress_str } from './cmd.js';
@@ -148,7 +147,7 @@ import { the } from './objnam.js'; // relocate-fns
 import { Is_container, _Upstart, _sortloot, set_cursor } from './pickup_container.js'; // relocate-fns
 import { dlb_cleanup } from './dlb.js'; // relocate-fns
 import { perm_invent_toggled } from './invent.js'; // relocate-fns
-import { freedynamicdata, stored_level } from './save.js'; // relocate-fns
+import { freedynamicdata } from './save.js'; // relocate-fns
 export { yn_function } from './cmd.js'; // relocate-fns
 export { _yn_prompt }; // relocate-fns
 export { ynq };
@@ -1834,18 +1833,7 @@ function should_query_disclose_option(category) {
 /* The containers an extension branch names as its end-of-game stashes: not
  * carried, on the floor of this level or of a saved level of the branch, or
  * buried there. */
-function stashes() {
-    const oids = ext_stash_oids(), chains = [game.fobj, game.level?.buriedobjlist];
-    for (let dlevel = oids.length && game.dungeons[game.sokoban_dnum].num_dunlevs; dlevel > 0; dlevel--) {
-        const lev = ledger_no({ dnum: game.sokoban_dnum, dlevel }), saved = lev !== ledger_no(game.u.uz) && stored_level(lev);
-        if (saved) chains.push(saved.fobj, saved.level?.buriedobjlist);
-    }
-    return chains.flatMap((first) => {
-        const found = [];
-        for (let obj = first; obj; obj = obj.nobj) if (oids.includes(obj.o_id) && Is_container(obj)) found.push(obj);
-        return found;
-    });
-}
+const stashes = () => ext_stashes().map(({ obj }) => obj);
 
 async function disclose(how, taken) {
     const g = game;
@@ -2441,6 +2429,7 @@ async function really_done(how) {
                         val.list[i].count = 0n;
                 }
                 get_valuables(g.invent);
+                for (const box of stashes()) get_valuables({ ...box, nobj: null });
                 for (const val of g.gv.valuables) {
                     if (!val.list) break;
                     for (let i = 0; i < val.size; i++) {
@@ -2451,6 +2440,7 @@ async function really_done(how) {
                     }
                 }
                 artifact_score(g.invent, true, lines);
+                for (const box of stashes()) artifact_score({ ...box, nobj: null }, true, lines);
                 g.viz_array[0][0] |= IN_SIGHT;
                 const companions = [];
                 // keepdogs/relmon own C's gm.mydogs at game.mydogs.
@@ -2470,8 +2460,10 @@ async function really_done(how) {
                 const score = clong(u.urexp);
                 if (!done_stopprint())
                     lines.push(`${companions.length ? '' : 'You '}${ending} with ${score} point${score === 1n ? '' : 's'},`);
-                if (!done_stopprint())
+                if (!done_stopprint()) {
                     artifact_score(g.invent, false, lines);
+                    for (const box of stashes()) artifact_score({ ...box, nobj: null }, false, lines);
+                }
                 for (const val of g.gv.valuables) {
                     if (!val.list) break;
                     sort_valuables(val.list, val.size);

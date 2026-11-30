@@ -221,6 +221,12 @@ const HiliteNormalMap = 0, HiliteGoodposSymbol = 1, HiliteBackground = 2;
 let getpos_hilite_state = HiliteNormalMap,
     defaultHiliteState = HiliteNormalMap;
 
+// src/getpos.c:27-38 static initialization, repeated for each fresh host.
+export function reset_getpos() {
+    getpos_hilitefunc = getpos_getvalid = null;
+    getpos_hilite_state = defaultHiliteState = HiliteNormalMap;
+}
+
 // src/getpos.c:45 getpos_sethilite()
 export async function getpos_sethilite(gp_hilitefunc, gp_getvalidfunc) {
     const old_getvalid = getpos_getvalid;

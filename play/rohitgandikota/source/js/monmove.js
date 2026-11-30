@@ -2388,7 +2388,9 @@ async function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs,
             await u_on_newpos(mtmp.mx, mtmp.my);
             await swallowed(0);
         } else {
-            await newsym(mtmp.mx, mtmp.my);
+            /* src/monmove.c:1657, a vault guard can move to <0,0>. */
+            if (mtmp.mx)
+                await newsym(mtmp.mx, mtmp.my);
         }
     }
 

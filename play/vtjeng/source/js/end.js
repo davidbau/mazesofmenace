@@ -118,7 +118,8 @@ import { deepest_lev_reached } from './dungeon.js';
 import { game } from './gstate.js';
 import { make_grave } from './grave.js';
 import { clearpriests } from './priest.js';
-import { finish_paybill, paybill } from './shk.js';
+import { contained_gold, finish_paybill, paybill } from './shk.js';
+import { extension_stashes } from './extension_api.js';
 import { paygd } from './vault.js';
 import { curs_on_u, nomul } from './hack.js';
 import { unstuck, zombie_maker } from './mon.js';
@@ -632,7 +633,7 @@ export async function done2(state = game) {
         }
         if (abandonTutorial) {
             // mention_decor can be processed now
-            rcfile_only_this_option(state);
+            await rcfile_only_this_option(state);
             schedule_goto(
                 state.u.ucamefrom,
                 UTOTYPE_ATSTAIRS,
@@ -907,7 +908,11 @@ function discloseStop(state) {
 
 // C ref: end.c disclose() (619-699). Walks each disclosure category in order.
 async function disclose(how, taken, state) {
-    if (state.invent && !disclosureStopprint(state)) {
+    // phase2/extensions/API.md, `level.stashState`: a stash with contents
+    // asks the possessions question too, and its contents follow the
+    // inventory's.
+    const stashes = extension_stashes(state).filter((box) => box.cobj);
+    if ((state.invent || stashes.length) && !disclosureStopprint(state)) {
         const { ask, defquery } = should_query_disclose_option('i', state);
         const query = taken
             ? `Do you want to see what you had when you ${how === QUIT ? 'quit' : 'died'}?`
@@ -929,6 +934,13 @@ async function disclose(how, taken, state) {
                     }),
             });
             await container_contents(state.invent, true, true, false, state);
+            // Each stash alone, cut off from its siblings' nobj chain.
+            for (const box of stashes) {
+                const next = box.nobj;
+                box.nobj = null;
+                await container_contents(box, true, true, false, state);
+                box.nobj = next;
+            }
         }
         if (c === 'q') discloseStop(state);
     }
@@ -1055,7 +1067,24 @@ export async function done_object_cleanup(state) {
 }
 
 async function identifyInventoryForDisclosure(state) {
-    for (let obj = state.invent; obj; obj = obj.nobj) {
+    await identifyChainForDisclosure(state.invent, state);
+    // phase2/extensions/API.md, `level.stashState`: each end-of-game stash
+    // and everything nested in it is identified right after the inventory.
+    const nested = async (box) => {
+        await identifyChainForDisclosure(box.cobj, state);
+        for (let obj = box.cobj; obj; obj = obj.nobj) if (obj.cobj) await nested(obj);
+    };
+    for (const box of extension_stashes(state)) {
+        const next = box.nobj;
+        box.nobj = null;
+        await identifyChainForDisclosure(box, state);
+        box.nobj = next;
+        await nested(box);
+    }
+}
+
+async function identifyChainForDisclosure(chain, state) {
+    for (let obj = chain; obj; obj = obj.nobj) {
         discover_object(obj.otyp, true, true, false, state);
         obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
         set_cknown_lknown(obj); /* set flags when applicable */
@@ -1077,6 +1106,25 @@ async function identifyInventoryForDisclosure(state) {
             }
         }
     }
+}
+
+// phase2/extensions/API.md, `level.stashState`: on ESCAPED and ASCENDED the
+// stashes' real gems, non-artifact amulets and artifacts count as the pack's
+// (get_valuables, artifact_score), after it. Each stash is walked alone, cut
+// from the objects beside it on its floor.
+function each_stash(state, visit) {
+    for (const box of extension_stashes(state)) {
+        const next = box.nobj;
+        box.nobj = null;
+        visit(box);
+        box.nobj = next;
+    }
+}
+
+// phase2/extensions/API.md, `level.stashState`: the gold in the end-of-game
+// stashes counts as the hero's (contained_gold(box, TRUE)).
+function stash_gold(state) {
+    return extension_stashes(state).reduce((sum, box) => sum + contained_gold(box, true), 0);
 }
 
 // C ref: end.c fixup_death() (366-381).  The multi-reason string is kept in
@@ -1141,8 +1189,9 @@ export async function panic(str, state = game) {
         else
             tty_raw_print(state, `Report error to "wizard"${maybe_rebuild}`);
     }
-    // set_error_savefile() points gs.SAVEF at the ".e" panic save file, which
-    // the next segment's unixmain.c finds through check_panic_save().
+    // set_error_savefile() points gs.SAVEF at the ".e" panic save file, but
+    // dosave0()'s set_savefile_name() (save.c:102) resets it, so the panic
+    // save is written as the hero's regular save file.
     if (state.program_state.something_worth_saving
         && !state.iflags?.debug_fuzzer) {
         // Loaded on use: js/save.js imports this module.
@@ -1435,7 +1484,7 @@ async function really_done(how, state) {
         const deepest = deepest_lev_reached(state);
         let umoney = money_cnt(state.invent);
         let tmp = state.u.umoney0;
-        umoney += hidden_gold(true, state);
+        umoney += hidden_gold(true, state) + stash_gold(state);
         tmp = umoney - tmp; // net gain
         if (tmp < 0) tmp = 0;
         if (how < PANICKED) tmp -= Math.trunc(tmp / 10);
@@ -1480,7 +1529,7 @@ async function really_done(how, state) {
     // C ref: end.c:1326 — compute done_money before savebones drains
     // the inventory. C stores done_money at end.c:1373 but reads the
     // inventory at end.c:1326, before the savebones call at 1363.
-    let umoney = money_cnt(state.invent) + hidden_gold(true, state);
+    let umoney = money_cnt(state.invent) + hidden_gold(true, state) + stash_gold(state);
 
     // -- Bones saving (C ref: end.c:1363-1369) --
     if (bonesOk) {
@@ -1573,6 +1622,7 @@ async function really_done(how, state) {
             entry.typ = 0;
         }
         get_valuables(state.invent, state);
+        each_stash(state, (box) => get_valuables(box, state));
         for (const entry of [...values.gems, ...values.amulets]) {
             if (entry.count) {
                 const type = state.objects?.[entry.typ];
@@ -1583,6 +1633,7 @@ async function really_done(how, state) {
             }
         }
         artifact_score(state.invent, true, state);
+        each_stash(state, (box) => artifact_score(box, true, state));
 
         // C marks the origin cell visible before mon_nam() names pets.
         if (state.viz_array?.[0])
@@ -1613,6 +1664,7 @@ async function really_done(how, state) {
                 + ` with ${state.u.urexp} point${plur(state.u.urexp)},`,
         });
         artifact_score(state.invent, false, state, textLines);
+        each_stash(state, (box) => artifact_score(box, false, state, textLines));
         for (const list of [values.gems, values.amulets]) {
             sort_valuables(list);
             for (const entry of list) {

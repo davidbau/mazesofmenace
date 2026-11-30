@@ -3515,6 +3515,14 @@ export function create_particular_parse(str, state = game) {
     } else {
         d.fem = named.gender;
     }
+    // phase2/extensions/API.md, "Never random, never genocided, no bones":
+    // wizard mode's ^G makes a module monster by its name, which
+    // name_to_monplus(), stopping at NUMMONS like C's, never finds. The
+    // same lookup run on through the module types reads it as it reads a
+    // native name ("a grue", "2 grues"). The gender stays the native
+    // lookup's, so makemon() still draws a module monster's sex.
+    if (d.which === NON_PM)
+        d.which = name_to_monplus(bufp, { state, modules: true }).mnum;
     if (ismnum(d.which)) return d;
 
     const mndxRef = { value: d.which };

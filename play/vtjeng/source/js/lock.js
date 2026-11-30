@@ -171,7 +171,9 @@ import {
 } from './tty_message.js';
 import { canseemon, canspotmon } from './display.js';
 import { extension_hook, has_extension_listeners } from './extensions.js';
-import { door_line, is_module_object, object_hook, object_view } from './extension_api.js';
+import {
+    door_line, extension_artifact_of, is_module_object, object_hook, object_view,
+} from './extension_api.js';
 import {
     BBlinded, Blind, Confusion, Deaf, HBlinded, Levitation, Passes_walls,
     Protection_from_shape_changers, Stunned, Unaware,
@@ -493,7 +495,11 @@ async function forcelock(state = game) {
     // breakchestlock() might destroy xlock.box; if so, xlock context will
     // be cleared (delobj -> obfree -> maybe_reset_pick); but it might not,
     // so explicitly clear that manually.
-    const destroyit = !xlock.picktyp && !rn2(3);
+    // phase2/extensions/API.md, `content.artifacts`: a module artifact on a
+    // box type is never destroyed by #force; the blunt weapon's !rn2(3) is
+    // still drawn, and breakchestlock() gets destroyit = FALSE for it.
+    const destroyit = !xlock.picktyp && !rn2(3)
+        && !extension_artifact_of(xlock.box, state);
     await breakchestlock(xlock.box, destroyit, state);
     reset_pick(state);
 
@@ -617,7 +623,8 @@ async function picklock(state = game) {
     `You succeed in ${lock_action(state)}.`);
     if (xlock.door) {
         if (doorMask(xlock.door) & D_TRAPPED) {
-            await b_trapped('door', FINGER, state);
+            await b_trapped('door', FINGER, state,
+                { door: { x: u.ux + u.dx, y: u.uy + u.dy, command: 'lock' } });
             setDoorMask(xlock.door, D_NODOOR);
             unblock_point(u.ux + u.dx, u.uy + u.dy, state);
             if (in_rooms(u.ux + u.dx, u.uy + u.dy, SHOPBASE, state).length)
@@ -1245,7 +1252,8 @@ export async function doopen_indir(x, y, state = game, env = {}) {
         await message(messageAt(await door_line(cc.x, cc.y, 'opened', 'open',
             'The door opens.', state), cc.x, cc.y, state), state);
         if (doorMask(door) & D_TRAPPED) {
-            await b_trapped('door', FINGER, state, { ...env, random, message });
+            await b_trapped('door', FINGER, state, { ...env, random, message,
+                door: { x: cc.x, y: cc.y, command: 'open' } });
             setDoorMask(door, D_NODOOR);
             if (in_rooms(cc.x, cc.y, SHOPBASE, state).length)
                 add_damage(cc.x, cc.y, SHOP_DOOR_COST, state);

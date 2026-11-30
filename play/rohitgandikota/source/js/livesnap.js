@@ -4,6 +4,7 @@
 // Installing those records into the C-shaped owners is a separate operation.
 
 import { createModuleState } from './extensions.js';
+import { defsyms } from './drawing_data.js';
 
 const SESSION = 'mazes-phase2-session-3';
 const BUNDLE = 'nethack-livesnap-bundle-1';
@@ -348,8 +349,13 @@ function validateModules(state, registry) {
 }
 
 function validateMapDescriptions(state, registry) {
-    const symbols = new Set(registry.enums.mapSymbol.map(v => v.cToken));
-    const colors = new Set(registry.enums.color.map(v => v.key));
+    // FIELDS 4.1.1 uses defsym.h names. Registry cToken aliases can belong
+    // to object classes with the same C numeric value (S_bars -> S_venom).
+    const symbols = new Set(defsyms.map(v => v.name));
+    // coloratt.c colornames includes input names absent from registry keys.
+    const colors = new Set([...registry.enums.color.map(v => v.key),
+        'light green', 'light blue', 'light magenta', 'light cyan', 'transparent',
+        'purple', 'light purple', 'bright purple', 'grey', 'bright red']);
     for (const level of state.levels.values()) {
         const extension = level.extensions[MAP_DESCRIPTIONS];
         if (!extension) continue;
@@ -454,7 +460,7 @@ function entityGraph(state, refKinds, registry) {
         }
         for (const child of Object.values(value)) visit(child, partId);
     }
-    for (const part of parts) visit(part, part.partId);
+    if (refKinds) for (const part of parts) visit(part, part.partId);
     const claim = (node, owner) => {
         requireValue(node.owner === null, node.id, 'multiple ownership chains');
         node.owner = owner;
@@ -668,6 +674,12 @@ function rngStates(value, decode) {
     const result = {};
     for (const [key, child] of Object.entries(value)) put(result, key, rngStates(child, decode));
     return result;
+}
+
+// Captured native records already have semantic scalar values. Internal
+// history needs their identity graph without serializing and decoding JSON.
+export function linkCapturedEntities(state, registry) {
+    return entityGraph(state, null, registry);
 }
 
 /** Decode all normative owner records, exact ISAAC states, and shared identity

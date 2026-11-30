@@ -3,7 +3,7 @@
 import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { game } from './gstate.js';
-import { encodeLivesnap, decodeLivesnap, resolveLivesnapConfig } from './livesnap.js';
+import { encodeLivesnap, decodeLivesnap, resolveLivesnapConfig, linkCapturedEntities } from './livesnap.js';
 import { captureGameplayState, projectGameplayState } from './livesnap_gameplay.js';
 import { captureHistoryState, installHistoryState } from './livesnap_history.js';
 import { captureTutorialState, projectTutorialState } from './livesnap_tutorial.js';
@@ -35,7 +35,13 @@ function captureModules(tables) {
 }
 
 export function captureSessionRecord(launch, inputSequence, generation) {
-    const captured = captureGameplayState(game, registry, capture_bubble_state(), game.gmst?.invent || []);
+    return JSON.parse(encodeLivesnap(captureSessionState(launch, inputSequence, generation), { schema, registry }));
+}
+
+// Internal history retains native-width RNG words and detached semantic
+// owners. JSON conversion and public document validation happen only on export.
+export function captureSessionState(launch, inputSequence, generation, root = game) {
+    const captured = captureGameplayState(root, registry, capture_bubble_state(), game.gmst?.invent || []);
     const global = { ...part('global', 'global'), schemaVersion: 1, ruleset,
         ...captured.global, history: captureHistoryState(registry),
         tutorial: captureTutorialState(game, captured.tables, captured.entities),
@@ -61,20 +67,31 @@ export function captureSessionRecord(launch, inputSequence, generation) {
     const state = { config, settings: { historyEnabled: game.iflags.undo ?? true },
         manifest, global, levels,
         presentation: capturePresentation(game, captured.tables, levelWallSet(game, game.u.uz)) };
-    return JSON.parse(encodeLivesnap(state, { schema, registry }));
+    return state;
 }
 
 export function readSessionRecord(input, config) {
     const state = decodeLivesnap(input, { schema, registry });
     const launch = resolveLivesnapConfig(state.config, config);
-    check(state.presentation && state.presentation.drawnGlyphs !== null,
-        'presentation.drawnGlyphs', 'restoration without a saved glyph buffer is not implemented');
+    // include/youprop.h:116-120. Missing historical random images cannot be
+    // reconstructed under the Livesnap import's no-RNG contract.
+    const props = state.global.hero.properties, resistance = props['hallucination resistance'];
+    const hallucinating = BigInt(props.hallucination.intrinsic) !== 0n
+        && BigInt(resistance.intrinsic) === 0n && BigInt(resistance.extrinsic) === 0n;
+    check(state.presentation?.drawnGlyphs != null || !hallucinating,
+        'presentation.drawnGlyphs', 'hallucinated restoration requires a saved glyph list');
     return { state, launch };
 }
 
 // The fresh host has loaded definitions and reset static tables, but has not
 // parsed the RC or generated a game. Saved semantic owners supply those facts.
 export function installSessionRecord(state) {
+    // Internal history keeps only detached owner records. Build the derived
+    // identity graph for this installation without adding it to saved history.
+    if (!state.entities) {
+        state = { ...state };
+        state.entities = linkCapturedEntities(state, registry);
+    }
     const player = state.global.player;
     const launch = { ...game, currentSeed: state.config.seed,
         preferred_pet: { 'little dog': 'd', kitten: 'c', pony: 'h' }[player.preferredPet] || '\0',

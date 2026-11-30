@@ -109,7 +109,7 @@ import { GP_CHECKSCARY, STRAT_WAITFORU, BOLT_LIM, NC_SHOW_MSG, ismnum,
          SUPPRESS_IT, SUPPRESS_NAME, AUGMENT_IT, EXACT_NAME, PRONOUN_HALLU, NO_NC_FLAGS,
          NC_VIA_WAND_OR_SPELL } from './const.js';
 import { G_UNIQ } from './const.js';
-import { MON_DETACH, P_DAGGER, P_SABER, M_AP_TYPE, M_AP_NOTHING, M_AP_MONSTER, STRAT_WAITMASK, XKILL_GIVEMSG,
+import { MON_DETACH, TERRAIN_FALLOUT_MASK, P_DAGGER, P_SABER, M_AP_TYPE, M_AP_NOTHING, M_AP_MONSTER, STRAT_WAITMASK, XKILL_GIVEMSG,
          M_AP_FURNITURE, M_AP_OBJECT, ROOM, is_pit, I_SPECIAL,
          XKILL_NOMSG, XKILL_NOCORPSE, MON_EXPLODE,
          PLNMSG_UNKNOWN, PLNMSG_GROWL } from './const.js';
@@ -2281,6 +2281,7 @@ export async function m_detach(mtmp, mptr, due_to_death) {
         shkgone(mtmp);
     if (mtmp.wormno)
         wormgone(mtmp);
+    mtmp.mstate = (mtmp.mstate | 0) & ~TERRAIN_FALLOUT_MASK;
     if (In_endgame(game.u.uz))
         mtmp.mstate = (mtmp.mstate | 0) | MON_ENDGAME_FREE;
     if (((mtmp.mstate | 0) & MON_DETACH) !== 0) {
@@ -2315,21 +2316,8 @@ export async function mongone(mdef) {
        whose freshly made monsters never do */
     if (game.u.ustuck === mdef)
         await unstuck(mdef);
-    /* src/mon.c mdrop_special_objs() checks every carried object. Ordinary
-       objects fail obj_resists(obj, 0, 0), but each check still draws
-       rn2(100). Orcus-town removes its two shopkeepers after stocking their
-       shops, so omitting these checks shifts the rest of level generation. */
-    for (const obj of [...(mdef.minvent || [])]) {
-        const protected_ = obj_resists(obj, 0, 0)
-            || ((obj.oartifact ?? 0) === game.urole.questarti);
-        if (!protected_)
-            continue;
-        obj_extract_self(obj);
-        const placement = place_object(obj, mdef.mx, mdef.my);
-        if (placement)
-            await placement;
-        stackobj(obj);
-    }
+    /* Rescue protected items through native extraction and floor effects. */
+    await mdrop_special_objs(mdef);
 
     /* discard_minvent(mdef, FALSE) — the pack leaves the game entirely */
     discard_minvent(mdef, false);

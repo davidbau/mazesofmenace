@@ -5,6 +5,7 @@ import { A_WIS } from './const.js';
 import { rumor_file_open, rumor_rnd_line } from './display.js';
 import { is_fainted } from './eat.js';
 import { game } from './gstate.js';
+import { stateShared } from './state.js';
 import { BY_COOKIE, BY_ORACLE, BY_PAPER, _Blind_mk } from './mklev.js';
 import { impossible as lifecycle_impossible, pline } from './pline.js';
 import { rn2, rnd } from './rnd.js';
@@ -229,6 +230,20 @@ const SPECIAL_ORACLE = [
     'currently available will not suffice for proving that P != NP or' + '          ',
     'that P == NP."  [Garey and Johnson, p. 185.]',
 ];
+
+// The oracle texts are immutable; saves and undo retain their identities.
+stateShared(SPECIAL_ORACLE, ...ORACLE_RECORDS);
+
+/** FIELDS.md 11.3: semantic keys of the remaining oracle records, in delivery order. */
+export function oracle_keys(saved) {
+    if (saved) {
+        game.oracle_loc = saved.map(key => key === 'scornful oracle' ? SPECIAL_ORACLE : ORACLE_RECORDS[Number(key.slice(7)) - 1]);
+        game.oracle_cnt = saved.length;
+        game.oracle_flg = saved.length ? 1 : 0;
+    }
+    return game.oracle_flg > 0 ? game.oracle_loc.slice(0, game.oracle_cnt)
+        .map(lines => lines === SPECIAL_ORACLE ? 'scornful oracle' : `oracle ${ORACLE_RECORDS.indexOf(lines) + 1}`) : [];
+}
 
 export async function outoracle(special, delphi) {
     const g = game;

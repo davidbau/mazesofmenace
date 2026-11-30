@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // @ts-nocheck
 // mkobj.js — Container-fill helpers that mirror nethack-c/src/mklev.c and
 // nethack-c/src/mkobj.c logic that mklev.js cannot carry without merge conflicts.
@@ -1654,12 +1655,12 @@ export function is_flammable(otmp) {
         return false;
     if (obj_oc_oprop(otyp) === FIRE_RES || otyp === WAN_FIRE)
         return false;
-    const omat = obj_oc_material(otyp);
+    const omat = object_material(otmp);
     return (omat <= WOOD && omat !== LIQUID) || omat === PLASTIC;
 }
 
 export function is_rottable(otmp) {
-    const omat = obj_oc_material(otmp.otyp | 0);
+    const omat = object_material(otmp);
     return (omat <= WOOD && omat !== LIQUID) || omat === DRAGON_HIDE;
 }
 

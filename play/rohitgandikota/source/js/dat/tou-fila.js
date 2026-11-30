@@ -6,6 +6,7 @@
 
 import { lspo_level_flags, lspo_level_init, lspo_stair,
          lspo_object, lspo_trap, lspo_monster } from '../sp_lev.js';
+import { percent } from '../nhlua.js';
 
 export async function toufila_level() {
     const des = {
@@ -47,4 +48,14 @@ export async function toufila_level() {
     await des.monster({ id: 'soldier', peaceful: 0 });
     await des.monster({ class: 'H', peaceful: 0 });
     await des.monster({ class: 'C', peaceful: 0 });
+    /* Ankh-Morpork citizens. */
+    await des.monster({ id: 'dwarf', peaceful: 1 });
+    if (percent(50)) {
+        await des.monster({ id: 'dwarf', peaceful: 1 });
+        await des.monster({ id: 'dwarf', peaceful: 1 });
+    }
+    if (percent(50)) {
+        await des.monster({ id: 'rock troll', peaceful: 1 });
+        await des.monster({ id: 'rock troll', peaceful: 1 });
+    }
 }

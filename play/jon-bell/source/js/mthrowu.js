@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // mthrowu.js — C ref: mthrowu.c.
 import { nh_delay_output } from './animframes.js';
 import { stateRoot } from './state.js';
@@ -164,7 +165,7 @@ export async function thitu(tlev, dam, otmp, name) {
         otmp = null; /* C mthrowu.c:138 *objp = obj = 0; scatter() caller in js/explode.js:1048 clears stmp.obj */
         return 1;
     }
-    if (otmp && (MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) === SILVER) {
+    if (otmp && (object_material(otmp) | 0) === SILVER) {
         const hs = ((u.ulycn ?? -1) | 0) >= 0
             || (game.youmonst && game.youmonst.data
                 && !!hates_silver_thitu(game.youmonst.data));
@@ -497,6 +498,8 @@ import { BlindedTimeout as BlindedTimeout_mu, dobuzz, exclam as exclam_mu, hit a
  * throttles the "returns to <its> hand!" message to once per 500 moves.  It is
  * process lifetime in C, so it is module state here. */
 let _mtoss_do_not_annoy = 0;
+/* The static above, for a Livesnap record; given a value, that becomes the static. */
+export const mtoss_annoy_move = (saved = _mtoss_do_not_annoy) => (_mtoss_do_not_annoy = saved);
 /* Each recorded segment is a fresh C process (statics.js), so the static
  * starts again at its initialiser of 0. */
 stateRoot(() => _mtoss_do_not_annoy, saved => { _mtoss_do_not_annoy = saved; });
@@ -1155,7 +1158,7 @@ export async function ohitmon(mtmp, otmp, range, verbose) {
         return true;
     } else {
         /* ── HIT ── C:371-500 */
-        const material = MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0;
+        const material = object_material(otmp) | 0;
         const harmless = (stone_missile_mu(otmp) && passes_rocks_mu(mtmp.data));
 
         damage = dmgval(otmp, mtmp);
@@ -1330,7 +1333,7 @@ function passes_rocks_mu(ptr) {
  * material, and defsym.h:470 RING_CLASS 4. */
 function stone_missile_mu(o) {
     const GEMSTONE = 20, MINERAL = 21, RING_CLASS = 4;
-    const m = MKOBJ_OC_MATERIAL[o.otyp | 0] | 0;
+    const m = object_material(o) | 0;
     return (m === GEMSTONE || m === MINERAL) && (o.oclass | 0) !== RING_CLASS;
 }
 

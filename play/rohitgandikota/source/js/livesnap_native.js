@@ -20,6 +20,7 @@ export function nativeText(value) {
 }
 export function wireText(value, path) {
     if (value == null) return null;
+    if (typeof value === 'string' && !/[^\x00-\x7f]/.test(value)) return value;
     requireNative([...value].every(c => c.charCodeAt(0) <= 255), path, 'native text is not a C byte string');
     try { return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(value, c => c.charCodeAt(0))); }
     catch { throw new LivesnapError(path, 'native text is not valid UTF-8'); }
@@ -37,6 +38,14 @@ export function nativeTables(registry, { objects, mons, dungeons, dungeonKeys, e
             enums[kind].set(added.key, { ...like, key: added.key, cIndex: added.index });
         }
     }
+    // Build after extension overlays, preserving the first row for aliases.
+    // This index belongs to this table set, not to mutable game state.
+    const byIndex = {};
+    for (const [kind, rows] of Object.entries(enums)) {
+        const index = byIndex[kind] = new Map();
+        for (const row of rows.values())
+            if (!index.has(row.cIndex)) index.set(row.cIndex, row);
+    }
     const lookup = (kind, key) => {
         const row = enums[kind]?.get(key);
         requireNative(row, `${kind}.${key}`, 'type is not registered'); return row;
@@ -48,8 +57,8 @@ export function nativeTables(registry, { objects, mons, dungeons, dungeonKeys, e
             requireNative(Number.isInteger(row.cIndex), key, 'type has no native index'); return row.cIndex;
         },
         key(kind, index) {
-            const row = [...enums[kind].values()].find(row => row.cIndex === index);
-            requireNative(row, `${kind}.${index}`, 'native type is not registered'); return row.key;
+            const row = byIndex[kind].get(index);
+            requireNative(row && row.cIndex === index, `${kind}.${index}`, 'native type is not registered'); return row.key;
         } };
 }
 

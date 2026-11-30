@@ -621,9 +621,16 @@ export function menu_page_items(window, page) {
 
 // win/tty/wintty.c tty_wait_synch()
 export async function tty_wait_synch() {
+    // Startup configuration precedes cbreak(), so getret() accepts Return.
+    if (!game.iflags?.window_inited && game.iflags?.raw_printed) {
+        for (;;) {
+            const key = await nhgetch();
+            if (key === 10 || key === '\n') break;
+        }
+        game.iflags.raw_printed = 0;
+        return;
+    }
     /* we just need to make sure all windows are synch'd */
-    /* the `!ttyDisplay || ttyDisplay->rawprint` arm calls getret(): raw
-       printing is not used once the game is up, and it is not modelled */
     /* tty_display_nhwindow(WIN_MAP, FALSE): the NHW_MAP arm only ends any
        pending glyph output, and this port never buffers map writes */
     if (game.ttyDisplay?.inmore) {
@@ -1229,6 +1236,27 @@ export function reset_windows() {
 // win/tty/wintty.c tty_raw_print() — text straight to the terminal, used
 // before the windows exist or after they are gone.
 export function tty_raw_print(str) {
+    if (!game.iflags?.window_inited && !game.ttyDisplay && game.nhDisplay) {
+        // Recorder patch 006 nomux_raw_putch: newlines advance, long raw
+        // lines clip at the right edge, and other control bytes are ignored.
+        const display = game.nhDisplay;
+        if (!game.rawPrintPosition) {
+            game.rawPrintPosition = { row: 0, col: 0 };
+            display.clearScreen();
+        }
+        const pos = game.rawPrintPosition;
+        for (const ch of String(str ?? '') + '\n') {
+            if (ch === '\n') { pos.row++; pos.col = 0; }
+            else if (ch.charCodeAt(0) >= 32) {
+                if (pos.row < 24 && pos.col < 80)
+                    display.setCell(pos.col, pos.row, ch, NO_COLOR, 0);
+                pos.col++;
+            }
+        }
+        display.setCursor(pos.col, pos.row);
+        game.iflags.raw_printed = (game.iflags.raw_printed || 0) + 1;
+        return;
+    }
     tty_putstr_base(str ?? '');
 }
 

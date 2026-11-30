@@ -1,9 +1,39 @@
 // phase2-adapter.mjs — the Phase II judge's entry to the port (phase2/README.md).
 //
-// One game runs as a single long-lived async call chain (NethackGame.start(), then
-// moveloop_core() for ever).  It parks whenever NetHack asks the terminal for a key
-// with none queued; step(key) supplies one key and waits for the next park (or for
-// the game to end), then reports what the terminal shows.
+// Exports (phase2/README.md, "Launch config and observation"):
+//   createSession(config, context?)          start a new game, return { session, observation }
+//   importLivesnap(record, config?, context?) validate and resume a Livesnap record
+//
+// Execution model (async park & resume):
+//   One game runs as a single long-lived async call chain: begin() -> for (;;) moveloop_core().
+//   Whenever NetHack reads a key via display.readKey(), it parks a Promise (`awaitedKey`) and
+//   signals `parked()`.  session.step(key) resolves `awaitedKey`, waits for the next park (or
+//   termination), and returns { phase, turn, screen, rng, animationFrames }.  Only one live
+//   session exists per ES module graph (`liveSession`), closed cleanly before the next launch.
+//
+// How Undo and Redo route (phase2/UNDO.md, paired with js/undo.js and js/state.js):
+//   - Keyframes: play() calls history.atLoopTop() between moveloop_core() calls (empty stack)
+//     to capture sparse snapshots ({ state: captureState(), atPrompt }) every 64 moves.
+//   - ^Z / ^Y + count: undoMoves() intercepts the undo key at a command boundary (or after
+//     raw count digits) before it reaches NetHack, calls history.seek(-N), and returns
+//     show(point) immediately with rng: [] and animationFrames: [].
+//   - #undo / #redo / cancelled '#': handled in js/cmd.js via requestHistory(); arrive()
+//     consumes takeHistoryRequest() and calls history.seek() or history.join().
+//   - Lazy catch-up replay: after seek(), `history.live` is false.  On the next real key (or
+//     exportLivesnap()), catchUp() unwinds the parked call chain, installs the nearest earlier
+//     keyframe via applyState(), re-enters moveloop_core(), and silently replays the logged
+//     keys — incrementing u.uconduct.reserved1 before any branch mark in `marked`.
+//   - Storage rollback: journalled() wraps context.storage and registers a stateRoot so
+//     applyState() automatically takes back any virtual storage writes made past the keyframe.
+//
+// How Livesnap routes (phase2/state/FIELDS.md, paired with js/livesnap.js):
+//   - Export: exportLivesnap() checks `this.count === ''` (command boundary), catches up if
+//     needed, extracts row 0 (`topLine`), and delegates to exportRecord(config, topLine).
+//   - Import: importLivesnap() runs checkRecord() first (refusing before closing any live
+//     session), launches a bootstrap NethackGame with `beforeChargen: () => prepareImport()`
+//     while `building = true` auto-answers startup pauses with Enter, overwrites the game via
+//     importRecord(), and defers PRNG + ^P recall installation to `this.atPrompt` so it runs
+//     after moveloop_core() parks at the command boundary (guaranteeing rng: []).
 import { NethackGame } from './js/jsmain.js';
 import { GameDisplay } from './js/game_display.js';
 import { moveloop_core } from './js/allmain.js';
@@ -38,13 +68,6 @@ function decodeScreen(text, cursor) {
         else if (code >= 90 && code <= 97) color = code - 90 + 8;
         else attr |= SGR_ATTR[code] ?? 0;
     };
-    // The kit recorder writes a run of five or more blanks as ESC[nC, whatever
-    // their colour and attributes; a shorter ESC[nC only moves the cursor.
-    const skipBlanks = count => {
-        const painted = false;
-        for (const end = Math.min(col + count, COLS); row < ROWS && col < end; col++)
-            if (painted) cells[row][col] = { ch: ' ', color, attr };
-    };
     text = frameTextUtf8(text);
     for (let i = 0; i < text.length; i++) {
         const ch = String.fromCodePoint(text.codePointAt(i));
@@ -54,7 +77,7 @@ function decodeScreen(text, cursor) {
         else if (ch === '\x1b') {
             CSI.lastIndex = i;
             const [sequence, params, final] = CSI.exec(text) ?? [ch];
-            if (final === 'C') skipBlanks(Number(params) || 1);
+            if (final === 'C') col = Math.min(col + (Number(params) || 1), COLS);
             else if (final === 'm') (params || '0').split(';').forEach(code => selectGraphicRendition(Number(code)));
             i += sequence.length - 1;
         } else {
@@ -72,7 +95,6 @@ function decodeScreen(text, cursor) {
 // The message the port's replay path uses, and tolerates, when its keys run out.
 const END_OF_INPUT = 'Input queue empty';
 
-const ESC = 0x1b;
 
 let liveSession = null;
 
@@ -112,7 +134,7 @@ function journalled(storage, journal) {
 
 class Session {
     // With a Livesnap `record`, the game is first built as a new game of the
-    // record's character, answering its own startup questions with ESC, and
+    // record's character, acknowledging its own startup messages with Enter, and
     // then overwritten from the record (js/livesnap.js importRecord).
     constructor(config, storage, record = null) {
         this.config = config;
@@ -135,7 +157,7 @@ class Session {
         // the one a replay that ran out of keys gets, which ends its call chain.
         display.readKey = () => new Promise((resolve, reject) => {
             if (this.unwinding) return reject(new Error(END_OF_INPUT));
-            if (this.building) return resolve(ESC);
+            if (this.building) return resolve(10);
             this.awaitedKey = { resolve, reject };
             this.parked();
         });
@@ -169,6 +191,9 @@ class Session {
         try {
             await begin();
             for (;;) {
+                // Capture `atPrompt` alongside `state`: for an imported game, the base
+                // frame is taken BEFORE the first moveloop_core() parks and runs
+                // `installRng()`, so catchUp() to frame 0 must re-run `atPrompt`.
                 this.history.atLoopTop(() => ({ state: captureState(), atPrompt: this.atPrompt }));
                 await moveloop_core();
             }
@@ -244,10 +269,7 @@ class Session {
         this.rngSeen = log.length;
         const phase = this.ended ? 'terminal'
             : game.program_state?.command_boundary ? 'command' : 'prompt';
-        // A --More-- page the port shows after the turn went on still belongs to
-        // the turn it was raised in, which its frozen frame (_paintedSnapshot) kept.
-        const heldPage = game._inMovemonMore ? game._paintedSnapshot : null;
-        const turn = Math.max((heldPage?.moves ?? game.moves) | 0, 0);
+        const turn = Math.max(game.moves | 0, 0);
         return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
     }
 
@@ -306,16 +328,21 @@ class Session {
         const undone = this.undoMoves(code);
         if (undone) return this.show(history.seek(-undone));
         if (!history.live) await this.catchUp();
+        // UNDO.md "Undo conduct": bump reserved1 before the first key of a branching
+        // move.  If that move turns out to be #undo/#redo or a cancelled '#' prompt,
+        // arrive() calls seek() and discards the live state, taking this bump back.
         if (!history.pending.length && history.hasTail) {
             game.u.uconduct.reserved1++;
             this.branched = true;
         }
+        // Normalize CR to LF so replays match NetHack's tty Enter handling.
         history.pending.push(code === 0x0d ? 0x0a : code);
         await this.advance(() => this.awaitedKey.resolve(history.pending.at(-1)));
         return this.arrive();
     }
 
     async exportLivesnap() {
+        // `count` is '' only at a settled command boundary before any key/count digit.
         if (this.count !== '') throw new Error('phase2-adapter: not at a command boundary');
         if (!this.history.live) await this.catchUp();
         const topLine = decodeScreen(this.history.point.text).cells[0].map(cell => cell.ch).join('').trimEnd();

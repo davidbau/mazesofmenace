@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { msgtype_type } from './options.js';
 import { stateRoot } from './state.js';
 import { nh_delay_output } from './animframes.js';
@@ -1139,7 +1140,7 @@ async function maybe_destroy_item_elec(obj, dmgtyp) {
  * the destruction roll at zap.c:5897. */
 const MAT_IRON_ZP = 11, MAT_MITHRIL_ZP = 17;
 function _is_metallic(obj) {
-    const m = MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0;
+    const m = object_material(obj) | 0;
     return m >= MAT_IRON_ZP && m <= MAT_MITHRIL_ZP;
 }
 /* ---------------------------------------------------------------------------
@@ -4031,7 +4032,7 @@ async function do_osshock(obj) {
         /* some may metamorphose */
         for (let i = obj.quan | 0; i; i--) {
             if (!rn2(_zp_Luck() + 45)) {
-                g._poly_zapped = MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0;
+                g._poly_zapped = object_material(obj) | 0;
                 break;
             }
         }
@@ -4203,8 +4204,8 @@ export async function poly_obj(obj, id) {
         break;
     case ZP_GEM_CLASS:
         if ((otmp.quan | 0) > rnd(4)
-            && (MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0) === ZP_MINERAL
-            && (MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) !== ZP_MINERAL) {
+            && (object_material(obj) | 0) === ZP_MINERAL
+            && (object_material(otmp) | 0) !== ZP_MINERAL) {
             otmp.otyp = ZP_ROCK;           /* transmutation backfired */
             otmp.quan = Math.trunc((otmp.quan | 0) / 2);
         }
@@ -4436,7 +4437,7 @@ const STF_S_GOLEM = 55; /* defsym.h S_GOLEM */
 async function stone_to_flesh_obj(obj) {
     let res = 1; /* affected object by default */
 
-    const material = MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0;
+    const material = object_material(obj) | 0;
     if (material !== STF_MINERAL && material !== GEMSTONE)
         return 0;
     /* Heart of Ahriman usually resists; ordinary items rarely do */
@@ -4803,7 +4804,7 @@ async function polyuse(objhdr, mat, minwt) {
             continue; /* preserve unique objects */
         if (otmp.otyp === 364 /* SCR_MAIL; C zap.c:1517, MAIL_STRUCTURES */)
             continue;
-        if (((MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) === mat) === (rn2(minwt + 1) !== 0)) {
+        if (((object_material(otmp) | 0) === mat) === (rn2(minwt + 1) !== 0)) {
             /* appropriately add damage to bill */
             if (costly_spot(otmp.ox | 0, otmp.oy | 0)) {
                 if (g.u.ushops && g.u.ushops[0])
@@ -6344,6 +6345,14 @@ const wish_history = new Array(MAX_WISH_HISTORY).fill(null);
 let wish_history_idx = 0;
 stateRoot(() => [wish_history.slice(), wish_history_idx],
     saved => { wish_history.splice(0, MAX_WISH_HISTORY, ...saved[0]); wish_history_idx = saved[1]; });
+/* The ring oldest first, for a Livesnap record; given such a list, the ring holds it. */
+export function wish_history_list(saved) {
+    if (saved) {
+        wish_history.fill(null).splice(0, saved.length, ...saved);
+        wish_history_idx = saved.length % MAX_WISH_HISTORY;
+    }
+    return wish_history.map((unused, i) => wish_history[(wish_history_idx + i) % MAX_WISH_HISTORY]).filter((wish) => wish !== null);
+}
 
 /* C zap.c:6226-6256 wish_history_add (DEBUG is defined in patchlevel.h:36). */
 export function wish_history_add(buf) {

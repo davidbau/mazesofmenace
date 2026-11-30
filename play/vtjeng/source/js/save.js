@@ -56,7 +56,7 @@ import { maybe_write_timer, save_timers } from './timeout.js';
 import { initrack } from './track.js';
 import {
     create_savefile, delete_savefile, have_savefile_name, open_savefile,
-    savefile_creatable,
+    savefile_creatable, set_savefile_name,
 } from './files.js';
 import { docrt } from './display.js';
 import { clearTtyMessageWindow, displayPendingTtyMessageWindow, ttyPline } from './tty_message.js';
@@ -443,10 +443,12 @@ export async function dosave0(state = game) {
     // engulfer, so the saved level holds them as floor objects.
     await done_object_cleanup(state);
 
-    // C ref: save.c:100-101. program_state.something_worth_saving is always
-    // set in the port. gs.SAVEF (js/files.js) is the name unixmain.c's
-    // restore_saved_game() and check_panic_save() left before newgame(), or
-    // for end.c panic() that name with set_error_savefile()'s ".e" appended.
+    // C ref: save.c:100-103. set_savefile_name(TRUE) rebuilds gs.SAVEF
+    // (js/files.js) from the hero's current name, so a hero renamed since
+    // startup is saved under the new name, and end.c panic()'s
+    // set_error_savefile() ".e" is overwritten: a panic save is a regular
+    // one. program_state.something_worth_saving is always set in the port.
+    set_savefile_name(state);
     if (!have_savefile_name(state)) return 0;
 
     // C ref: save.c:111-124, under HUP (no hangup has arrived) and
@@ -668,6 +670,13 @@ function serializeGameState(state) {
         // C save.c:save_gamelog() serializes each gg.gamelog_line before
         // releasing the linked list. Preserve order, turn, flags, and text;
         // the restore path recreates the canonical in-memory list.
+        // phase2/extensions/API.md, "Loading" and "Persistence": the save
+        // names the modules enabled in the game, which a restore loads
+        // before it reads the rest, and keeps each one's api.state map.
+        extensions: {
+            enabled: [...(state.extensions?.enabled ?? [])],
+            moduleState: structuredClone(state.extensions?.moduleState ?? {}),
+        },
         gamelog: state.gamelog?.map((entry) => ({
             turn: entry.turn,
             flags: entry.flags,

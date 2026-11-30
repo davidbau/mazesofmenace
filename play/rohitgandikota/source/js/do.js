@@ -4,6 +4,7 @@ import { extension_water_support_at } from './extension-queries.js';
 import { ACCESSIBLE } from './const.js';
 import { nh_callback_run } from './nhlua.js';
 import { savelev } from './save.js';
+import { retainSavedLevel } from './livesnap_retained.js';
 import { assign_graphics, PRIMARYSET, ROGUESET } from './symbols.js';
 import { check_gold_symbol } from './botl.js';
 import { allow_all } from './pickup.js';
@@ -61,6 +62,7 @@ import { obfree, stackobj, useupf } from './invent.js';
 // the first draw the new level makes; the missing piece is everything above it.
 
 import { game } from './gstate.js';
+import { retain_extension_stashes } from './extension-stash.js';
 import { paranoid_ynq, reset_occupations, reset_trapset, set_move_cmd } from './cmd.js';
 import { welded } from './wield.js';
 import { ONAMES } from './objects_data.js';
@@ -110,7 +112,7 @@ import { mpickobj } from './steal.js';
 import { newcham, healmon, mcureblindness, delobj } from './mon.js';
 import { minstapetrify } from './trap.js';
 import { grow_up } from './makemon.js';
-import { ledger_no, dunlevs_in_dungeon } from './dungeon.js';
+import { ledger_no, dunlevs_in_dungeon, dungeon_display_name } from './dungeon.js';
 import { notice_mon_off, notice_mon_on, notice_all_mons, notice_all_mons_flush } from './hack.js';
 import { Is_airlevel, Upolyd, Is_stronghold, LADDER, STAIRS, TT_PIT } from './const.js';
 import { surface, Can_fall_thru, on_level, goto_hell } from './dungeon.js';
@@ -1163,10 +1165,13 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
            is freed rather than saved: entering the endgame from another
            dungeon, or leaving the tutorial */
         const cant_go_back = (newdungeon && In_endgame(newlevel)) || leaving_tutorial;
+        if (newdungeon && In_endgame(newlevel))
+            retain_extension_stashes();
         (game.saved_levels ||= new Map());
         const record = savelev(ledger_no(game.u.uz), true);
         if (!cant_go_back)
-            game.saved_levels.set(`${game.u.uz.dnum}:${game.u.uz.dlevel}`, record);
+            game.saved_levels.set(`${game.u.uz.dnum}:${game.u.uz.dlevel}`,
+                retainSavedLevel(record, game.u.uz));
         (game.visited_ledgers ||= new Set())
             .add(`${game.u.uz.dnum}:${game.u.uz.dlevel}`);
         if (cant_go_back) {
@@ -1537,7 +1542,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
 
         /* src/botl.c describe_level(dloc, 2) */
         if (Is_knox_level(uz)) {
-            dloc = game.dungeons[uz.dnum].dname;
+            dloc = dungeon_display_name(uz.dnum);
             addbranch = false;
         } else if (In_quest(uz)) {
             dloc = `Home ${uz.dlevel}`;
@@ -1548,7 +1553,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             dloc = `level ${depth_do(uz)}`;
         }
         if (addbranch) {
-            dloc += `, ${game.dungeons[uz.dnum].dname}`;
+            dloc += `, ${dungeon_display_name(uz.dnum)}`;
             dloc = dloc.replace('The ', 'the ');
         }
 

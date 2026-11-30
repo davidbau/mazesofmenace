@@ -15,6 +15,15 @@
 //    '#' prompt (js/getline.js tty_get_ext_cmd()) and the #undo and #redo rows
 //    (js/cmd.js).
 //
+// In short: at each boundary (UndoHistory.reached()) a capture records every
+// object reachable from snapshotRoots() (the game and the vision.c buffers)
+// that changed since the last point; it leaves out the host plumbing in
+// HOST_FIELDS and every non-enumerable property (game.extensionRuntime among
+// them), and the host's storage writes are journalled beside it
+// (UndoHistory.journal()). A travel writes the recorded slots back into the
+// same objects, puts storage back and rebuilds the extension reflection
+// overlays; the adapter then restarts the command chain.
+//
 // Why a restore restarts the command chain. When the player undoes, the game is
 // parked in an await deep in the engine (moveloop_core -> rhack -> parse ->
 // readchar -> nhgetch -> readKey), and that call stack's locals are not game
@@ -92,6 +101,15 @@ import { liveVisionBufferViews, transparencyIndexViews } from './vision.js';
 // record, and at a travel the record at the current point. A copy is taken
 // once its root has stayed unchanged for a capture, so that an object that
 // changes at every move makes none, and none is kept under a parked level.
+//
+// A copy that no longer matches is not dropped whole (scanCopy()): a move
+// changes a few cells of a display row, or u.ux and u.uy but not u.uprops.
+// The walk passes over the members that match and visits only those that
+// changed. At the end of a capture each changed member's new record is
+// written into the copy in place (patchCopies()) when it keeps the member's
+// keys and the objects it holds; otherwise the copy is dropped and taken
+// again at the next capture. A revert writes the changed members back, which
+// drops the copy as any write does.
 
 // Module state that undo must restore beyond `game`: the vision.c file buffers.
 // Every other module-level binding in js/ is registered as a session value or a
@@ -306,7 +324,7 @@ class Holder {
         this.ids = [];
         this.recs = [];
         this.frozen = frozen;
-        // The copy of the tree at this object (copyMatches()) and the
+        // The copy of the tree at this object (copyChanges()) and the
         // capture serial it is good for, 0 when it is not; the record at
         // which no copy could be taken; the holder whose copy holds this
         // object; and whether an array holds it.
@@ -340,8 +358,8 @@ const NO_KIDS = Object.freeze([]);
 // re-walks a bounded tree and a failed copy costs little.
 const COPY_LIMIT = 2048;
 
-// A copy lists, per object of its tree, depth first, a tag, the object, and
-// its slots: an object's key count and then each key and value, or an
+// A copy lists, per object of its tree, depth first, a tag, the object's
+// holder, and its slots: an object's key count and then each key and value, or an
 // array's length and then its elements. The tag names the function that
 // compares it: 0 for an object an array holds (a map location, a display
 // cell, a catalogue entry), 1 for any other object, 2 for an array. Separate
@@ -374,14 +392,22 @@ function arrayMatches(o, c, p) {
     for (let j = 0; j < n; j++) if (differ(o[j], c[p++])) return -1;
     return p;
 }
-function copyMatches(c) {
+// Compare each member of copy `c` with its slots. Returns null when all
+// match, else the positions of the members that differ.
+function copyChanges(c) {
+    let changed = null;
     for (let p = 0; p < c.length;) {
-        const o = c[p + 1];
-        p = c[p] === 0 ? elementMatches(o, c, p + 2)
-            : c[p] === 1 ? objectMatches(o, c, p + 2) : arrayMatches(o, c, p + 2);
-        if (p < 0) return false;
+        const tag = c[p];
+        const o = c[p + 1].obj;
+        const q = tag === 0 ? elementMatches(o, c, p + 2)
+            : tag === 1 ? objectMatches(o, c, p + 2) : arrayMatches(o, c, p + 2);
+        if (q >= 0) p = q;
+        else {
+            (changed ??= []).push(p);
+            p += 3 + (tag === 2 ? c[p + 2] : 2 * c[p + 2]);
+        }
     }
-    return true;
+    return changed;
 }
 
 // The object no longer matches the copies that hold it.
@@ -461,7 +487,7 @@ export class Snapshots {
         const k = this.holderOf(obj);
         if (k.frozen || (k.owner && k.owner !== h && k.owner.copyAt === serial)) return false;
         members.push(k);
-        c.push(kind === ARRAY ? 2 : inArray ? 0 : 1, obj);
+        c.push(kind === ARRAY ? 2 : inArray ? 0 : 1, k);
         const start = c.length;
         c.push(0);
         if (kind === ARRAY) {
@@ -515,13 +541,14 @@ export class Snapshots {
     // Walk the graph from the roots, calling visit(h, parking) once on each
     // holder and following the children it returns, but passing over a
     // child whose copy is good for capture `prev` and still matches, which
-    // then is good for capture `now`. Parked levels go last, so that an
-    // object a parked level shares with the live game is reached through the
+    // then is good for capture `now`, or, when some of its members changed,
+    // over the members that did not (scanCopy(); `patches` as there).
+    // Parked levels go last, so that an object a parked level shares with the live game is reached through the
     // live game. A parked entry is marked as reached but walked only when
     // `walkParked` (a list for the entries walked) is given and no earlier
     // capture walked it; `parking` is true while one is walked, which passes
     // over no copy.
-    walk(visit, walkParked, prev, now) {
+    walk(visit, walkParked, prev, now, patches = null) {
         const epoch = ++this.epoch;
         const stack = [];
         const parked = [];
@@ -543,7 +570,7 @@ export class Snapshots {
                     const k = kids[i];
                     if (k.seen !== epoch) {
                         k.seen = epoch;
-                        if (!parking && k.copyAt === prev && copyMatches(k.copy)) k.copyAt = now;
+                        if (!parking && k.copyAt === prev) this.scanCopy(k, epoch, now, stack, patches);
                         else stack.push(k);
                     }
                 }
@@ -561,6 +588,71 @@ export class Snapshots {
         }
     }
 
+    // Check the copy of k, good for capture `prev`, against the game. When
+    // every member matches, the copy is good for capture `now`. Otherwise
+    // the walk passes over the members that match, which equal their latest
+    // records, and visits just those that differ (the root among them, when
+    // it does), pushed on `stack`; a capture then patches the copy
+    // (`patches` collects k and the positions, for patchCopies()), and a
+    // revert, which writes the members back, drops it.
+    scanCopy(k, epoch, now, stack, patches) {
+        const c = k.copy;
+        const changed = copyChanges(c);
+        if (!changed) {
+            k.copyAt = now;
+            return;
+        }
+        for (let p = 0, next = 0; p < c.length; p += 3 + (c[p] === 2 ? c[p + 2] : 2 * c[p + 2])) {
+            const m = c[p + 1];
+            m.seen = epoch;
+            if (p === changed[next]) {
+                next++;
+                stack.push(m);
+            }
+        }
+        if (patches) {
+            k.copyAt = now;
+            patches.push(k, changed);
+        } else k.copyAt = 0;
+    }
+
+    // After a capture's walk: write into each copy in which scanCopy() found
+    // changed members (the root among them or not) their new records, or drop the
+    // copy when a record no longer fits it: other keys, another length, or
+    // another object in a slot, unless both are frozen objects with no
+    // children (shared display presentations), which a copy holds as values.
+    patchCopies(patches) {
+        const leaf = (v) => v === null || typeof v !== 'object'
+            || this.holderOf(v).frozen?.kids === NO_KIDS;
+        for (let i = 0; i < patches.length; i += 2) {
+            const k = patches[i];
+            const c = k.copy;
+            if (k.copyAt !== this.serial) continue;
+            for (const p of patches[i + 1]) {
+                const m = c[p + 1];
+                const rec = m.recs[m.recs.length - 1];
+                const n = c[p + 2];
+                const array = c[p] === 2;
+                if (rec.vals.length !== n) {
+                    k.copyAt = 0;
+                    break;
+                }
+                let fits = true;
+                for (let j = 0; j < n && fits; j++) {
+                    const at = array ? p + 3 + j : p + 4 + 2 * j;
+                    const v = rec.vals[j];
+                    if (!array && rec.keys[j] !== c[at - 1]) fits = false;
+                    else if (v !== c[at] && !(leaf(v) && leaf(c[at]))) fits = false;
+                    else c[at] = v;
+                }
+                if (!fits) {
+                    k.copyAt = 0;
+                    break;
+                }
+            }
+        }
+    }
+
     // Record the game as the point after the current one. Only the tip can
     // be extended: a move made after an undo calls truncate() first.
     capture() {
@@ -569,6 +661,7 @@ export class Snapshots {
         const id = this.lastId + 1;
         const changed = [];
         const parked = [];
+        const patches = [];
         const serial = ++this.serial;
         this.walk((h, parking) => {
             if (h.frozen) return h.frozen.kids;
@@ -588,7 +681,8 @@ export class Snapshots {
                 changed.push(h);
             }
             return rec.kids;
-        }, parked, serial - 1, serial);
+        }, parked, serial - 1, serial, patches);
+        this.patchCopies(patches);
         // Dropped: an object the current point reached and this capture did
         // not. A move can change an object and then let go of it, and an
         // undo that reattaches it must still write it back, so it joins this
@@ -755,6 +849,16 @@ export class UndoHistory {
     // The error that stopped history, if a capture failed. Play goes on
     // without undo: the undo key and #undo then reach the game.
     error = null;
+    // Storage writes. UNDO.md: undo rolls back all gameplay, so "A B C D,
+    // undo 3, B C" plays as "A B C"; a move that consumes a bones file
+    // (js/bones.js getbones() deletes it) must find it again when it is
+    // replayed. Storage is the host's, outside the snapshot, so journal()
+    // logs each write as { key, before, after }: per point in #writes, the
+    // writes of the move that reached it, and in #pending those made since
+    // the current point. travel() writes them back or forward.
+    #storage = null;
+    #writes = new Map();
+    #pending = [];
 
     // `limit` is config.historyLimit, the moves kept behind the current
     // point (phase2/README.md: 1 to 250, default 100).
@@ -768,7 +872,9 @@ export class UndoHistory {
 
     // Play reached a command boundary; the game is parked there. A move
     // ended here, unless a travel brought the game here, or a cancelled
-    // prompt makes its keys part of the previous move.
+    // prompt makes its keys part of the previous move. UNDO.md, "Moves"
+    // (the point), "Redo and branching" (truncate() drops the redo tail)
+    // and "Retention" (prune() keeps config.historyLimit moves).
     reached() {
         this.#prefix = '';
         if (this.#traveling) {
@@ -778,21 +884,64 @@ export class UndoHistory {
         if (this.error) return;
         const s = this.#snapshots;
         try {
-            if (this.#amend && s.current >= s.firstId) s.recapture();
-            else {
+            let writes = this.#pending;
+            this.#pending = [];
+            if (this.#amend && s.current >= s.firstId) {
+                s.recapture();
+                // The amended point keeps its earlier writes ahead of these.
+                writes = [...this.#writes.get(s.current) ?? [], ...writes];
+            } else {
                 // A new move discards every move waiting to be redone.
+                for (const id of this.#writes.keys()) if (id > s.current) this.#writes.delete(id);
                 s.truncate();
                 s.capture();
             }
+            if (writes.length) this.#writes.set(s.current, writes);
             s.prune(s.current - this.#limit);
+            for (const id of this.#writes.keys()) if (id <= s.firstId) this.#writes.delete(id);
         } catch (error) {
             this.error = error;
         }
         this.#amend = false;
     }
 
+    // The game's view of the host's `storage`, which logs each write for
+    // travel() (see #writes).
+    journal(storage) {
+        this.#storage = storage;
+        const log = (key, after) => this.#pending.push({ key: String(key), before: storage.getItem(key), after });
+        return Object.freeze({
+            getItem: (key) => storage.getItem(key),
+            setItem: (key, value) => {
+                log(key, String(value));
+                storage.setItem(key, value);
+            },
+            removeItem: (key) => {
+                log(key, null);
+                storage.removeItem(key);
+            },
+            key: (index) => storage.key(index),
+            get length() { return storage.length; },
+        });
+    }
+
+    // Put storage back as it was at point `to`, from point `from`: undo the
+    // writes made since `from`, then those of each move back to `to`, or
+    // make again those of each move forward to `to`.
+    #travelStorage(from, to) {
+        const storage = this.#storage;
+        const put = ({ key }, value) => (value === null ? storage.removeItem(key) : storage.setItem(key, value));
+        const back = (writes) => { for (let i = writes.length - 1; i >= 0; i--) put(writes[i], writes[i].before); };
+        back(this.#pending);
+        this.#pending = [];
+        for (let id = from; id > to; id--) back(this.#writes.get(id) ?? []);
+        for (let id = from + 1; id <= to; id++) for (const w of this.#writes.get(id) ?? []) put(w, w.after);
+    }
+
     // Called with each key before the game reads it. Returns the undo the
-    // key asks for, or null when it is the game's. A key that starts a move
+    // key asks for, or null when it is the game's (UNDO.md, "`^Z`": the
+    // undo key, with any count typed before it, at a command boundary).
+    // u.uconduct.reserved1 is the undo conduct (UNDO.md, "Undo conduct"). A key that starts a move
     // while undone moves wait to be redone marks the undo conduct first, at
     // no time or PRNG cost; if the "move" turns out to be a travel or a
     // cancelled prompt instead, the travel puts the count back down.
@@ -807,7 +956,8 @@ export class UndoHistory {
         return null;
     }
 
-    // The point a request travels to, or null when it does not travel.
+    // The point a request travels to, or null when it does not travel
+    // (UNDO.md, "`#undo` and `#redo`", "Cancelling", "The `undo` option").
     // { kind: 'undo' | 'redo', count } goes as far as it can. With the undo
     // option off, bare #undo and #redo are no-ops that only put the screen
     // back as it was before '#'. { kind: 'cancel' } is the
@@ -833,8 +983,10 @@ export class UndoHistory {
     // reaches is this point again, not a new move.
     travel(id) {
         this.#traveling = true;
+        const from = this.#snapshots.current;
         this.#snapshots.revert();
         this.#snapshots.restore(id);
+        if (this.#storage) this.#travelStorage(from, id);
         // A restore rebuilds the reflection overlays from the module state
         // (js/extensions.js), with no module code run and no PRNG call.
         restore_extension_reflections(game);

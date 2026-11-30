@@ -96,7 +96,7 @@ export class NethackGame {
         this._chargenRng = opts.chargenRng ?? [];
         this._roleInitRng = opts.roleInitRng ?? null;
         this._playChargen = opts.playChargen ?? false;
-        this._beforeChargen = opts.beforeChargen ?? null;   /* a Livesnap import names its character here */
+        this._beforeChargen = opts.beforeChargen ?? null;   /* a Livesnap import names its character and modules here */
         // the hook has to be the one it already reads — resolves it through
         // game.mockStorage, which resetGame() clears; start() re-links it
         // immediately afterwards, exactly as the InMemoryStorage note at the
@@ -208,7 +208,6 @@ export class NethackGame {
         g.flags.initrace = raceOptionToIndex(opts.race);
         g.flags.initgend = genderOptionToIndex(opts.gender);
         g.flags.initalign = alignOptionToIndex(opts.align);
-        this._beforeChargen?.();
         g.iflags = {
             suppress_price: 0,
             wc_color: true,
@@ -483,6 +482,7 @@ export class NethackGame {
                 return;
             game._screen_output = '';
         }
+        this._beforeChargen?.();
         await ext_load();
         // Run game startup
         await newgame();

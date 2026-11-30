@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // explode.js — C ref: explode.c.
 import { nh_delay_output } from './animframes.js';
 import { ext_attack_refused } from './ext_host.js';
@@ -970,7 +971,7 @@ export async function scatter(sx, sy, blastforce, scflags, obj) {
          * exceptions, even when either exception guarantees a break test. */
         const destroy_roll = (scflags & MAY_DESTROY)
             && (!rn2(10)
-                || (MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) === _KO_GLASS_MATERIAL
+                || (object_material(otmp) | 0) === _KO_GLASS_MATERIAL
                 || (otmp.otyp | 0) === _KO_EGG_OTYP);
         if (destroy_roll) {
             if (await breaks(otmp, sx, sy))

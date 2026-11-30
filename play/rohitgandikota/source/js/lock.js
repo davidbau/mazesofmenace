@@ -1,3 +1,6 @@
+import { Is_box } from './obj.js';
+import { extensionObjectType } from './extension-types.js';
+import { objectView } from './extension-objects.js';
 // lock.js — locks, doors and the commands that operate on them.
 // C ref: src/lock.c
 //
@@ -694,6 +697,12 @@ export async function pick_lock(pick, rx, ry, container) {
             } else if (autounlock && !await touch_artifact(pick, game.youmonst)) {
                 return PICKLOCK_DID_SOMETHING;
             }
+            // phase2/extensions/API.md:1347-1350, after native admission.
+            if (await game.extensionHost?.dispatch('pick_lock', {
+                tool: pick === dummypick ? null : objectView(pick),
+                target: 'box', x: cc.x, y: cc.y, object: objectView(otmp),
+            }) === false)
+                return PICKLOCK_DID_NOTHING;
             switch (picktyp) {
             case ONAMES.CREDIT_CARD:
                 ch = ACURR(A_DEX) + 20 * (Role_if_rogue() ? 1 : 0);
@@ -805,6 +814,12 @@ export async function pick_lock(pick, rx, ry, container) {
         if (autounlock && !await touch_artifact(pick, game.youmonst))
             return PICKLOCK_DID_SOMETHING;
 
+        // phase2/extensions/API.md:1347-1350, before chance and occupation.
+        if (await game.extensionHost?.dispatch('pick_lock', {
+            tool: pick === dummypick ? null : objectView(pick),
+            target: 'door', x: cc.x, y: cc.y,
+        }) === false)
+            return PICKLOCK_DID_NOTHING;
         switch (picktyp) {
         case ONAMES.CREDIT_CARD:
             ch = 2 * ACURR(A_DEX) + 20 * (Role_if_rogue() ? 1 : 0);
@@ -845,9 +860,6 @@ function Role_if_rogue() {
    above doopen_indir(). This file was started from doopen_indir() and is
    already out of C's order; these go at the end rather than reshuffling
    working code. */
-
-/* include/obj.h:338 Is_box() */
-const Is_box = (o) => o.otyp === ONAMES.LARGE_BOX || o.otyp === ONAMES.CHEST;
 
 /* include/skills.h — the ranks u_have_forceable_weapon() compares against. */
 
@@ -961,6 +973,10 @@ export async function breakchestlock(box, destroyit) {
         box.olocked = 0;
         box.obroken = 1;
         box.lknown = 1;
+        // phase2/extensions/API.md:1336-1345: observation, no admission result.
+        if (Is_box(box) && extensionObjectType(box.otyp))
+            await game.extensionHost.dispatch('object_used',
+                { ...objectView(box), how: 'broken' });
     } else { /* #force has destroyed this box (at <u.ux,u.uy>) */
         let otmp;
         const shkp = (game.u.ushops && costly_spot(game.u.ux, game.u.uy))

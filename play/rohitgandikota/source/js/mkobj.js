@@ -1565,17 +1565,17 @@ export function remove_object(obj) {
 }
 
 // src/mkobj.c:2623 extract_nexthere(). Does not change obj.where.
-export function extract_nexthere(obj) {
+export function extract_nexthere(obj, level = game.level) {
     const key = `${obj.ox},${obj.oy}`;
-    let curr = game.level.objAt.get(key), prev = null;
+    let curr = level.objAt.get(key), prev = null;
     for (; curr; prev = curr, curr = curr.nexthere) {
         if (curr === obj) {
             if (prev)
                 prev.nexthere = curr.nexthere;
             else if (curr.nexthere)
-                game.level.objAt.set(key, curr.nexthere);
+                level.objAt.set(key, curr.nexthere);
             else
-                game.level.objAt.delete(key);
+                level.objAt.delete(key);
             break;
         }
     }

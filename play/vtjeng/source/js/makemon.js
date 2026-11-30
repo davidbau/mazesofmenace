@@ -7,6 +7,7 @@
 // mkobj.c rndmonnum_adj(); questpgr.c qt_montype().
 
 import {
+    ismnum,
     A_NONE,
     A_NEUTRAL,
     ALIGNWEIGHT,
@@ -710,10 +711,8 @@ export async function create_critters(cnt, mptr, neverask, state = game,
 // is gone; ghostly restoration alone suppresses a tally which cannot live.
 export function propagate(mndx, tally, ghostly, env = {}) {
     const state = generationState(env);
-    // An extension module's species follows the native ones
-    // (js/extension_api.js register_extension_content()).
-    if (!Number.isInteger(mndx) || mndx < LOW_PM
-        || (mndx >= NUMMONS && !state.mons[mndx]?.mod_id))
+    // ismnum() admits an extension module's species too.
+    if (!ismnum(mndx, state))
         throw new RangeError(`propagate: invalid monster index ${mndx}`);
 
     const monster = state.mons[mndx];
@@ -805,8 +804,7 @@ export function* newmonhp_steps(mon, mndx, env = {}) {
     const { random, state } = hitPointEnv(env);
     if (!mon || typeof mon !== 'object')
         throw new TypeError('newmonhp requires a monster instance');
-    if (!Number.isInteger(mndx) || mndx < LOW_PM
-        || (mndx >= NUMMONS && !state.mons[mndx]?.mod_id))
+    if (!ismnum(mndx, state))
         throw new RangeError(`newmonhp: invalid monster index ${mndx}`);
 
     const ptr = state.mons[mndx];
@@ -952,10 +950,10 @@ function cmp_init_mongen_order(i1, i2, mons) {
 }
 
 // C ref: makemon.c check_mongen_order(). Debug validation of sorted order,
-// compiled only when NH_DEVEL_STATUS != NH_STATUS_RELEASED. The released
-// build (NH_DEVEL_STATUS == NH_STATUS_RELEASED) omits this function entirely.
+// compiled when NH_DEVEL_STATUS != NH_STATUS_RELEASED, as in f08b2abe. It
+// only writes debugpline() lines, which the recorder's sysconf does not
+// enable (DEBUGFILES is commented out), so it has no visible effect.
 function check_mongen_order() {
-    // No-op in the released build.
 }
 
 // C ref: makemon.c init_mongen_order(). Initializes the monster generation

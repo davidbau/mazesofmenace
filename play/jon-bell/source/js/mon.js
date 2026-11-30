@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { discard_minvent, obj_nexto } from './mkobj.js';
 import { stateRoot } from './state.js';
 // mon.js — C ref: mon.c.
@@ -5005,7 +5006,7 @@ export async function mpickgold(grd) {
     const gold = g_at(grd.mx | 0, grd.my | 0);
     if (!gold)
         return;
-    const mat_idx = game._objMaterials?.[gold.otyp] ?? MKOBJ_OC_MATERIAL[gold.otyp];
+    const mat_idx = game._objMaterials?.[gold.otyp] ?? object_material(gold);
     obj_extract_self(gold);
     await add_to_minv(grd, gold);
     if (cansee(grd.mx | 0, grd.my | 0)) {

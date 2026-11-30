@@ -1,5 +1,6 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // dothrow.js — C ref: dothrow.c.
-import { ext_float_at } from './ext_host.js';
+import { ext_float_at, ext_obj } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';
 import { ext_attack_refused } from './ext_host.js';
 import { stop_occupation } from './allmain.js';
@@ -1493,7 +1494,7 @@ async function thit_gem_accept(mon, obj) {
     const known = !!(obj.dknown && game._oc_name_known?.[obj.otyp | 0]);
     const guessed = has_oname(obj)
         || !!(game._oc_uname && game._oc_uname[obj.otyp | 0]);
-    const is_gem = (MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0) === 20 /* GEMSTONE */;
+    const is_gem = (object_material(obj) | 0) === 20 /* GEMSTONE */;
     const buddy = Math.sign(mon.data?.maligntyp | 0) === Math.sign(u.ualign?.type | 0);
     /* C dothrow.c:2322 Strcpy(buf, Monnam(mon)) — the name is taken before the
      * luck rolls and mpickobj (a hallucinated name draws the display RNG). */
@@ -1708,7 +1709,7 @@ export async function thitmonst(mon, obj) {
      * stones as attacks rather than like glass, and gems or glass shot via a
      * sling as attacks (the MINERAL and uslinging() guards). */
     if ((obj.oclass | 0) === OCLASS_GEM && thit_is_unicorn(mdata)
-        && (MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0) !== _MAT_MINERAL
+        && (object_material(obj) | 0) !== _MAT_MINERAL
         && !thit_uslinging(u)) {
         if (thit_helpless(mon)) {
             await tmiss(obj, mon, false);
@@ -3133,12 +3134,12 @@ export function breaktest(obj) {
     /* this may need to be changed if actual glass armor gets added someday;
        for now, it affects crystal plate mail and helm of brilliance;
        either of them will have to be cracked 4 times before breaking */
-    if ((obj.oclass | 0) === ARMOR_CLASS && (MKOBJ_OC_MATERIAL[obj.otyp] | 0) === _MAT_GLASS)
+    if ((obj.oclass | 0) === ARMOR_CLASS && (object_material(obj) | 0) === _MAT_GLASS)
         nonbreakchance = 90;
 
     if (obj_resists(obj, nonbreakchance, 99))
         return false;
-    if ((MKOBJ_OC_MATERIAL[obj.otyp] | 0) === _MAT_GLASS && !obj.oartifact
+    if ((object_material(obj) | 0) === _MAT_GLASS && !obj.oartifact
         && (obj.oclass | 0) !== GEM_CLASS)
         return true;
     switch ((obj.oclass | 0) === POTION_CLASS ? POT_WATER : obj.otyp) {
@@ -3394,7 +3395,7 @@ const passesRocks = ptr => !!ptr && !!((ptr.mflags1 | 0) & 0x00000008)
     && !((ptr.mflags1 | 0) & 0x00100000);
 
 const stoneMissile = obj => {
-    const material = MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0;
+    const material = object_material(obj) | 0;
     return (material === 20 || material === 21) && (obj.oclass | 0) !== 4;
 };
 
@@ -3406,11 +3407,13 @@ const SLING = 87, RUBBER_HOSE = 78, SACK = 217, OILSKIN_SACK = 218, BAG_OF_HOLDI
 /* C dothrow.c:1220-1250 harmless_missile() */
 export function harmless_missile(obj) {
     const t = obj.otyp | 0;
-    if ([SLING, EUCALYPTUS_LEAF, KELP_FROND, SPRIG_OF_WOLFSBANE,
-         FORTUNE_COOKIE, PANCAKE].includes(t)) return true;
-    if (t === RUBBER_HOSE || t === BAG_OF_TRICKS) return (obj.spe | 0) < 1;
-    if (t === SACK || t === OILSKIN_SACK || t === BAG_OF_HOLDING) return !Has_contents(obj);
-    return (obj.oclass | 0) === SCROLL_CLASS || (MKOBJ_OC_MATERIAL[t] | 0) === CLOTH;
+    if (!ext_obj(obj)) {
+        if ([SLING, EUCALYPTUS_LEAF, KELP_FROND, SPRIG_OF_WOLFSBANE,
+             FORTUNE_COOKIE, PANCAKE].includes(t)) return true;
+        if (t === RUBBER_HOSE || t === BAG_OF_TRICKS) return (obj.spe | 0) < 1;
+        if (t === SACK || t === OILSKIN_SACK || t === BAG_OF_HOLDING) return !Has_contents(obj);
+    }
+    return (obj.oclass | 0) === SCROLL_CLASS || object_material(obj) === CLOTH;
 }
 
 async function petrify(obj) {

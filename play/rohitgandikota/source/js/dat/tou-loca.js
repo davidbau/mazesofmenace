@@ -11,6 +11,7 @@ import { lspo_level_flags, lspo_level_init, lspo_map_full,
          l_selection_filter_mapchar, l_selection_or,
          l_selection_sub } from '../sp_lev.js';
 import { selection_rndcoord } from '../selvar.js';
+import { percent } from '../nhlua.js';
 
 const TOU_LOCA_MAP = `----------------------------------------------------------------------------
 |....|......|..........|......|......|...|....|.....|......|...............|
@@ -189,4 +190,25 @@ export async function touloca_level() {
     await des.monster('giant spider');
     await des.monster('s');
     await des.monster('s');
+    /* Each Discworld visitor has an independent chance, in C script order. */
+    if (percent(10))
+        await des.monster({ id: 'wizard', name: 'Rincewind', female: 0, peaceful: 1, keep_default_invent: false });
+    if (percent(10))
+        await des.monster({ id: 'barbarian', name: 'Cohen', female: 0, peaceful: 1, keep_default_invent: false });
+    if (percent(10))
+        await des.monster({ id: 'barbarian', name: 'Hrun', female: 0, peaceful: 1, keep_default_invent: false });
+    if (percent(10))
+        await des.monster({ id: 'wizard', name: 'Ridcully', female: 0, peaceful: 1, keep_default_invent: false });
+    if (percent(10))
+        await des.monster({ id: 'wizard', name: 'the Bursar', female: 0, peaceful: 1, keep_default_invent: false });
+    if (percent(10))
+        await des.monster({ id: 'cleric', name: 'Mightily Oats', female: 0, peaceful: 1, keep_default_invent: false });
+    if (percent(10))
+        await des.monster({ id: 'watch captain', name: 'Vimes', female: 0, peaceful: 1 });
+    if (percent(10))
+        await des.monster({ id: 'dwarf', name: 'Cheery', female: 1, peaceful: 1, keep_default_invent: false });
+    if (percent(10))
+        await des.monster({ id: 'clay golem', name: 'Dorfl', female: 0, peaceful: 1, keep_default_invent: false });
+    if (percent(10))
+        await des.monster({ id: 'clay golem', name: 'Gladys', female: 1, peaceful: 1, keep_default_invent: false });
 }

@@ -469,6 +469,11 @@ let alignShiftLev = null;
 stateRoot(() => [mongenOrder, mclassMaxf, alignShiftOldmoves, alignShiftLev], saved => {
     [mongenOrder, mclassMaxf, alignShiftOldmoves, alignShiftLev] = saved;
 });
+/* align_shift()'s cache as [oldmoves, lev], for a Livesnap record; given such a pair, it becomes the cache. */
+export function align_shift_cache(saved) {
+    if (saved) [alignShiftOldmoves, alignShiftLev] = saved;
+    return [alignShiftOldmoves, alignShiftLev];
+}
 /** @param {MonRow} row */
 function alignShift(row) {
     const moves = game.moves ?? 0;

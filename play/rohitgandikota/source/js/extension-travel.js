@@ -24,15 +24,9 @@ export async function teleport(x, y) {
     return true;
 }
 
-export async function transfer(owner, levelId, message, at) {
-    if (game.context.extensionTransfer) return false;
-    if (typeof levelId !== 'string' || typeof message !== 'string')
-        throw new TypeError('transfer requires a level id and message');
-    if (at !== undefined) {
-        if (!Array.isArray(at) || at.length !== 2)
-            throw new TypeError('transfer landing must be a coordinate pair');
-        mapPoint(at[0], at[1]);
-    }
+// API hero and monster transfers accept the same owned level IDs and places.
+export function transferDestination(owner, levelId) {
+    if (typeof levelId !== 'string') throw new TypeError('transfer requires a level id');
     const place = /^dungeon:(\d+):(\d+)$/.exec(levelId);
     let to;
     if (place) {
@@ -47,6 +41,19 @@ export async function transfer(owner, levelId, message, at) {
             to = find_level(levelId)?.dlevel;
         if (!to) throw new TypeError(`unknown transfer level '${levelId}'`);
     }
+    return to;
+}
+
+export async function transfer(owner, levelId, message, at) {
+    if (game.context.extensionTransfer) return false;
+    if (typeof levelId !== 'string' || typeof message !== 'string')
+        throw new TypeError('transfer requires a level id and message');
+    if (at !== undefined) {
+        if (!Array.isArray(at) || at.length !== 2)
+            throw new TypeError('transfer landing must be a coordinate pair');
+        mapPoint(at[0], at[1]);
+    }
+    const to = transferDestination(owner, levelId);
     if (on_level(to, game.u.uz)) throw new TypeError('transfer destination is the current level');
     game.context.extensionTransfer = { dnum: to.dnum, dlevel: to.dlevel,
         at: at === undefined ? null : [...at] };

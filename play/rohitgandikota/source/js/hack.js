@@ -135,7 +135,7 @@ import { D_CLOSED, D_LOCKED } from './const.js';
 import { done } from './end.js';
 import { DIED } from './const.js';
 import { ONAMES, OCLASSES } from './objects_data.js';
-import { In_sokoban } from './dungeon.js';
+import { In_sokoban, dungeon_display_name } from './dungeon.js';
 import { inside_room } from './sp_lev.js';
 import { cmap_names } from './drawing_data.js';
 import { tunnels, needspick, passes_walls, passes_bars, dmgtype,
@@ -659,7 +659,8 @@ export async function test_move(ux, uy, dx, dy, mode) {
                 } else if (Passes_walls() && !may_passwall(x, y)
                            && In_sokoban(game.u.uz)) {
                     /* soko restriction stays even after puzzle is solved */
-                    await pline_The('Sokoban walls resist your ability.');
+                    const name = dungeon_display_name(game.u.uz.dnum).replace(/^The /, '');
+                    await pline_The(`${name} walls resist your ability.`);
                 } else if (game.flags?.mention_walls) {
                     /* back_to_glyph() here yields a cmap glyph descriptor;
                        glyph_is_cmap(glyph) ? glyph_to_cmap(glyph) : -1 */

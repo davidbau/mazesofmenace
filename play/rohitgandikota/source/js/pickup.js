@@ -20,6 +20,9 @@ import { MAY_HIT, MAY_DESTROY } from './const.js';
 import { scatter } from './explode.js';
 import { def_oc_syms } from './drawing_data.js';
 import { game } from './gstate.js';
+import { extensionObjectType } from './extension-types.js';
+import { objectView } from './extension-objects.js';
+import { OBJ_FREE, OBJ_DELETED } from './const.js';
 import { back_on_ground } from './trap.js';
 import { remote_burglary } from './shk.js';
 import { PLNMSG_BACK_ON_GROUND } from './const.js';
@@ -1016,6 +1019,9 @@ export async function pickup_object(obj, count, telekinesis) {
         obj = splitobj(obj, count);
     obj = await pick_obj(obj);
     await pickup_prinv(obj, count, 'lifting');
+    // The inventory stack may have merged; report only the amount just lifted.
+    await game.extensionHost?.dispatch('pickup',
+        { ...objectView(obj), quantity: count });
     if (obj.ghostly) {
         const { fix_ghostly_obj } = await import('./bones.js');
         await fix_ghostly_obj(obj);
@@ -1369,28 +1375,47 @@ const TIPCHECK_OK = 0, TIPCHECK_LOCKED = 1, TIPCHECK_TRAPPED = 2,
 
 // src/pickup.c:3871 tipcontainer_gettarget(), including a deselected floor
 // entry, which still means floor rather than cancellation.
-export async function tipcontainer_gettarget(box, cancelled) {
+export async function tipcontainer_gettarget(box, cancelled, onlyCountTargets = null) {
     const { tty_start_menu, tty_add_menu, tty_add_menu_str, tty_end_menu,
             tty_select_menu, ATR_NONE } = await import('./tty/wintty.js');
     const { MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE,
             MENU_ITEMFLAGS_SELECTED, PICK_ONE } = await import('./const.js');
-    const win = tty_create_nhwindow(NHW_MENU), dummyobj = {};
-    tty_start_menu(win, MENU_BEHAVE_STANDARD);
-    tty_add_menu(win, null, dummyobj, '-', 0, ATR_NONE, NO_COLOR,
-                 'on the floor', MENU_ITEMFLAGS_SELECTED);
-    tty_add_menu_str(win, '');
-    let n_conts = 0, hands_available = true;
-    for (const otmp of game.invent || []) {
-        if (otmp === box || !Is_container(otmp)
-            || (otmp.otyp === ONAMES.BAG_OF_TRICKS && otmp.dknown
-                && game.objects[otmp.otyp].oc_name_known))
-            continue;
-        if (!n_conts++)
-            hands_available = await u_handsy();
-        const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
-        tty_add_menu(win, null, exclude_it ? 0 : otmp,
-                     exclude_it ? 0 : otmp.invlet, 0, ATR_NONE, NO_COLOR,
-                     `${exclude_it ? '    ' : ''}${doname(otmp)}`, MENU_ITEMFLAGS_NONE);
+    let win, targetCount = 0;
+    const dummyobj = {};
+    // C counts usable targets before deciding whether to display a menu.
+    for (let pass = 0; pass < 2; pass++) {
+        if (pass === 1) {
+            if (onlyCountTargets)
+                onlyCountTargets.v = targetCount;
+            if (onlyCountTargets || targetCount === 0) {
+                cancelled.v = false;
+                return null;
+            }
+            win = tty_create_nhwindow(NHW_MENU);
+            tty_start_menu(win, MENU_BEHAVE_STANDARD);
+            tty_add_menu(win, null, dummyobj, '-', 0, ATR_NONE, NO_COLOR,
+                         `on the ${surface(game.u.ux, game.u.uy)}`, MENU_ITEMFLAGS_SELECTED);
+            tty_add_menu_str(win, '');
+        }
+        let n_conts = 0, hands_available = true;
+        for (const otmp of game.invent || []) {
+            if (otmp === box || !Is_container(otmp)
+                || (otmp.otyp === ONAMES.BAG_OF_TRICKS && otmp.dknown
+                    && game.objects[otmp.otyp].oc_name_known))
+                continue;
+            if (!n_conts++)
+                hands_available = await u_handsy();
+            const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
+            if (pass === 0) {
+                if (!exclude_it) targetCount++;
+            } else {
+                const text = `${exclude_it ? '    ' : ''}${doname(otmp)}`;
+                const glyph = temporary_object_glyph(otmp);
+                tty_add_menu(win, glyph, exclude_it ? 0 : otmp,
+                             exclude_it ? 0 : otmp.invlet, 0, ATR_NONE, NO_COLOR,
+                             text, MENU_ITEMFLAGS_NONE);
+            }
+        }
     }
     tty_end_menu(win, `Where to tip the contents of ${doname(box)}`);
     const picks = await tty_select_menu(win, PICK_ONE);
@@ -1402,6 +1427,13 @@ export async function tipcontainer_gettarget(box, cancelled) {
         otmp = null;
     cancelled.v = !!picks.cancelled;
     return otmp;
+}
+
+// API.md:1331-1345. Loot events observe surviving module containers only.
+async function notify_container_loot(box) {
+    if (box && box.where !== OBJ_FREE && box.where !== OBJ_DELETED
+        && extensionObjectType(box.otyp))
+        await game.extensionHost.dispatch('object_used', { ...objectView(box), how: 'loot' });
 }
 
 // src/pickup.c:3954 tipcontainer_checks(), shared by source and destination.
@@ -1473,6 +1505,7 @@ export async function tipcontainer_checks(box, targetbox, allowempty) {
     } else if (!allowempty && !Has_contents(box)) {
         box.cknown = 1;
         await pline(`${upstart(thesimpleoname(box))} is empty.`);
+        await notify_container_loot(box);
         return TIPCHECK_EMPTY;
     }
     return TIPCHECK_OK;
@@ -1573,6 +1606,7 @@ export async function tipcontainer(box) {
         await encumber_msg();
         update_inventory();
     }
+    await notify_container_loot(box);
 }
 
 // src/pickup.c:3562 dotip(): floor-container selection and carried horn of
@@ -1581,8 +1615,13 @@ export async function dotip() {
     const here = game.level.objectsAt(game.u.ux, game.u.uy).filter(o => Is_container(o));
     if (here.length === 1) {
         const { tty_yn_function } = await import('./tty/topl.js');
+        const targets = { v: 0 };
+        await tipcontainer_gettarget(here[0], { v: false }, targets);
+        const suffix = ` here, tip it${targets.v ? ''
+            : ` onto the ${surface(here[0].ox, here[0].oy)}`}?`;
         const c = await tty_yn_function(
-            `There is ${doname(here[0])} here, tip it?`, 'ynq', 'q');
+            safe_qbuf('There is ', suffix, here[0], doname, ansimpleoname, 'container'),
+            'ynq', 'q');
         if (c === 'q')
             return ECMD_OK;
         if (c === 'y') {
@@ -2267,6 +2306,7 @@ function stash_ok(obj) {
 export async function use_container(objp, held, more_containers) {
     const obj = objp.o;
     let used = ECMD_OK, emptymsg = '';
+    let inspected = false;
     game.abort_looting = false;
     game.sellobj_first = true;
     if (!await u_handsy()) return ECMD_OK;
@@ -2338,6 +2378,7 @@ export async function use_container(objp, held, more_containers) {
         if (c === '?') {
             await explain_container_prompt(more_containers);
         } else if (c === ':') {
+            inspected = true;
             if (!game.current_container.cknown) used = ECMD_TIME;
             await container_contents([game.current_container], false, false, true);
         } else break;
@@ -2404,6 +2445,7 @@ export async function use_container(objp, held, more_containers) {
     objp.o = game.current_container;
     if (game.current_container) game.current_container = null;
     else game.abort_looting = true;
+    if (used || inspected) await notify_container_loot(objp.o);
     return used;
 }
 

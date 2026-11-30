@@ -12,7 +12,7 @@
 import { def_r_oc_syms } from './drawing.js';
 import { defsyms, def_oc_syms, def_monsyms, cmap_names } from './drawing_data.js';
 import { mungspaces, fuzzymatch } from './hacklib.js';
-import { symbols as symbols_file } from './dat_files.js';
+import { symbols as symbols_file } from './dat_updates.js';
 import { match_glyph, glyphrep_to_custom_map_entries, purge_custom_entries,
          apply_customizations, clear_all_glyphmap_colors, gs_sym_customizations } from './glyphs.js';
 import { free_all_glyphmap_u } from './utf8map.js';
@@ -736,39 +736,34 @@ export function set_symhandling(handling, which_set) {
     }
 }
 
+// Only the fixed file's syntax is retained. Selection, defaults, glyph
+// expansion and live customizations are evaluated on every read.
+let symbol_file_lines, symbol_file_parts;
+function symbol_line_parts(line) {
+    let buf = mungspaces(String(line));
+    const comment = buf.lastIndexOf('#');
+    if (comment > 0 && buf[comment - 1] === ' ')
+        buf = buf.slice(0, comment - 1);
+    let separator = buf.indexOf('=');
+    const colon = buf.indexOf(':');
+    if (separator < 0 || (colon >= 0 && colon < separator)) separator = colon;
+    if (separator < 0) return { buf, separator };
+    const keyword = buf.slice(0, separator);
+    let value = separator + 1;
+    if (buf[value] === ' ') value++;
+    return { buf, separator, keyword, valstr: buf.slice(value), symp: match_sym(buf) };
+}
+
 // src/symbols.c:438 parse_sym_line() — one line of dat/symbols for
 // 'which_set'; returns 1 to keep reading, 0 on a bad line. With no symset
 // name set the C only builds a pick-list; that list is primary_symsets[]
 // here, so such a call is a no-op.
 export function parse_sym_line(line, which_set) {
-    let val, i;
-    let symp = null;
-    let bufp, commentp, altp;
-    let is_glyph = false;
-    let buf = String(line);
-
-    /* convert each instance of whitespace (tabs, consecutive spaces)
-       into a single space; leading and trailing spaces are stripped */
-    buf = mungspaces(buf);
-
-    /* remove trailing comment, if any (this isn't strictly needed for
-       individual symbols, and it won't matter if "X#comment" without
-       separating space slips through; for handling or set description,
-       symbol set creator is responsible for preceding '#' with a space
-       and that comment itself doesn't contain " #") */
-    if ((commentp = buf.lastIndexOf('#')) > 0 && buf[commentp - 1] === ' ')
-        buf = buf.slice(0, commentp - 1);
-
-    /* find the '=' or ':' */
-    bufp = buf.indexOf('=');
-    altp = buf.indexOf(':');
-
-    if (bufp < 0 || (altp >= 0 && altp < bufp))
-        bufp = altp;
-
-    if (bufp < 0) {
+    const text = String(line);
+    const { buf, separator, keyword, valstr, symp } = symbol_file_parts?.get(text) || symbol_line_parts(text);
+    let val, is_glyph = false;
+    if (separator < 0) {
         if (buf.slice(0, 6).toLowerCase() === 'finish') {
-            /* end current graphics set */
             if (gc_chosen_symset.start)
                 gc_chosen_symset.end = true;
             gc_chosen_symset.start = false;
@@ -777,14 +772,6 @@ export function parse_sym_line(line, which_set) {
         config_error_add('No "finish"');
         return 0;
     }
-    const keyword = buf.slice(0, bufp);
-    /* skip '=' and space which follows, if any */
-    ++bufp;
-    if (buf[bufp] === ' ')
-        ++bufp;
-    let valstr = buf.slice(bufp);
-
-    symp = match_sym(buf);
     if (!symp && buf[0] === 'G' && buf[1] === '_') {
         if (gc_chosen_symset.start) {
             is_glyph = !!match_glyph(buf);
@@ -883,7 +870,7 @@ export function parse_sym_line(line, which_set) {
 }
 
 // src/files.c:2631 read_sym_file() — read the chosen symset's entries out
-// of dat/symbols (embedded as js/dat_files.js `symbols`); returns 1 on
+// of dat/symbols (exported as js/dat_updates.js `symbols`); returns 1 on
 // success (the default set counts), 0 when the named set isn't there
 export function read_sym_file(which_set, resetSections = true) {
     const ss = (gs_symset[which_set] ||= { name: null, handling: H_UNK });
@@ -897,10 +884,12 @@ export function read_sym_file(which_set, resetSections = true) {
     const wasReading = reading_symbol_definition;
     reading_symbol_definition = true;
     try {
-    for (const raw of symbols_file.split('\n')) {
-        const line = raw.replace(/\r$/, '');
-        if (!line.trim() || line.trimStart()[0] === '#')
-            continue;
+    if (!symbol_file_lines) {
+        symbol_file_lines = symbols_file.split('\n').map(line => line.replace(/\r$/, ''))
+            .filter(line => line.trim() && line.trimStart()[0] !== '#');
+        symbol_file_parts = new Map(symbol_file_lines.map(line => [line, Object.freeze(symbol_line_parts(line))]));
+    }
+    for (const line of symbol_file_lines) {
         if (!parse_sym_line(line, which_set))
             break;
     }

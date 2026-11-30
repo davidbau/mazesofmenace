@@ -5,10 +5,10 @@ import { loadModules } from './extension-loader.js';
 import { createExtensionRegistry, registerExtensionModule } from './extension-declarations.js';
 import { buildExtensionTypes } from './extension-types.js';
 import * as core from './extension-core.js';
-import { createObject, objects_at, moveObject } from './extension-objects.js';
+import { createObject, objects_at, moveObject, setLock, consume, sendObject, markPrize } from './extension-objects.js';
 import { hero, monsters, monsterAt, currentExtensionLevel } from './extension-queries.js';
 import { createBuilders } from './extension-builders.js';
-import { getmap, canSee, isLit, setStructure, reflect, unreflect } from './extension-map.js';
+import { getmap, canSee, isLit, reveal, setDescription, setStructure, setTerrain, reflect, unreflect } from './extension-map.js';
 import { createMonsterAPI, step, shove } from './extension-actors.js';
 import { permuteRectangles } from './extension-permutation.js';
 import { hurtle } from './dothrow.js';
@@ -29,8 +29,11 @@ export async function installGameExtensions() {
         const state = createModuleState(choice.id, choice.version);
         const api = { ...core, state: state.api,
             on: (event, callback) => hooks.on(choice.id, event, callback),
-            hero, monsters, monsterAt, createObject, objects_at, moveObject, ...createBuilders(),
-            map: { getmap, canSee, isLit, setStructure, reflect, unreflect, permuteRectangles },
+            hero, monsters, monsterAt, createObject, objects_at, moveObject, consume, ...createBuilders(),
+            map: { getmap, canSee, isLit, reveal, setDescription, setStructure, setTerrain, reflect, unreflect, permuteRectangles },
+            setLock: (oid, lock, known) => setLock(choice.id, oid, lock, known),
+            sendObject: (oid, levelId) => sendObject(choice.id, oid, levelId),
+            markPrize: oid => markPrize(choice.id, oid),
             monster: createMonsterAPI(choice.id), step, shove, teleport,
             transfer: (levelId, message, at) => transfer(choice.id, levelId, message, at),
             hurtle: (dx, dy, distance) => hurtle(dx, dy, distance, false) };

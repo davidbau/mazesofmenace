@@ -8,14 +8,15 @@
 // swallowed and the next segment starts a fresh game.
 
 import { game } from './gstate.js';
+import { extension_stashes } from './extension-stash.js';
 import { notice_all_mons_flush } from './hack.js';
 import { shkname, shkname_is_pname } from './shknam.js';
 import { m_monnam } from './do_name.js';
 import { In_tutorial, UTOTYPE_ATSTAIRS, has_ebones } from './const.js';
 import { pline, canspotmon, tty_clear_nhwindow_message } from './display.js';
 import { You, Your, You_feel, pline_The } from './pline.js';
-import { carrying, hidden_gold, money_cnt, useup, obfree, currency } from './invent.js';
-import { depth, dunlevs_in_dungeon, single_level_branch } from './dungeon.js';
+import { carrying, hidden_gold, contained_gold, money_cnt, useup, obfree, currency, set_cknown_lknown } from './invent.js';
+import { depth, dunlevs_in_dungeon, single_level_branch, dungeon_display_name } from './dungeon.js';
 import { G_GENOD, G_UNIQ, In_endgame, In_quest, Is_astralevel,
          KILLED_BY_AN, KILLED_BY, A_CURRENT, A_ORIGINAL,
          LOW_PM, M_AP_MONSTER, M_AP_TYPE, MGIVENNAME, NHW_TEXT, NHW_MENU,
@@ -608,6 +609,40 @@ function deepest_lev_reached() {
     return deepest;
 }
 
+// src/end.c:1250-1279, shared by inventory and API.md stash disclosure.
+async function identify_end_object(obj) {
+    discover_object(obj.otyp, true, true, false);
+    obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
+    if (Is_container(obj))
+        obj.cknown = 1;
+    if (obj.otyp === ONAMES.TIN)
+        obj.cknown = 1;
+    if (obj.otyp === ONAMES.LARGE_BOX || obj.otyp === ONAMES.CHEST)
+        obj.lknown = 1;
+    /* we resolve Schroedinger's cat now in case of both
+       disclosure and dumplog, where the 50:50 chance for
+       live cat has to be the same both times */
+    if (SchroedingersBox(obj)) {
+        if (!Schroedingers_cat) {
+            /* tell observe_quantum_cat() not to create a cat; if it
+               chooses live cat in this situation, it will leave the
+               SchroedingersBox flag set (for container_contents()) */
+            const { observe_quantum_cat } = await import('./pickup.js');
+            await observe_quantum_cat(obj, false, false);
+            if (SchroedingersBox(obj))
+                Schroedingers_cat = true;
+        } else
+            obj.spe = 0; /* ordinary box with cat corpse in it */
+    }
+}
+
+// API.md:979-985 includes nested stash contents even when disclosure is declined.
+async function identify_stash(obj) {
+    await identify_end_object(obj);
+    set_cknown_lknown(obj);
+    for (const child of obj.cobj || []) await identify_stash(child);
+}
+
 // src/end.c:1135 really_done() — the part after the point of no return.
 async function really_done(how) {
     const u = game.u;
@@ -685,37 +720,12 @@ async function really_done(how) {
     const { display_nhwindow_message } = await import('./display.js');
     await display_nhwindow_message();
 
+    const stashes = how === PANICKED ? [] : extension_stashes().map(({ box }) => box);
     /* discover everything in inventory for disclosure and dumplog */
-    const { discover_object } = await import('./o_init.js');
-    const { Is_container } = await import('./obj.js');
-    const { ONAMES: END_ONAMES } = await import('./objects_data.js');
-    for (const obj of game.invent || []) {
-        discover_object(obj.otyp, true, true, false);
-        obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
-        if (Is_container(obj))
-            obj.cknown = 1;
-        if (obj.otyp === END_ONAMES.TIN)
-            obj.cknown = 1;
-        if (obj.otyp === END_ONAMES.LARGE_BOX || obj.otyp === END_ONAMES.CHEST)
-            obj.lknown = 1;
-        /* we resolve Schroedinger's cat now in case of both
-           disclosure and dumplog, where the 50:50 chance for
-           live cat has to be the same both times */
-        if (SchroedingersBox(obj)) {
-            if (!Schroedingers_cat) {
-                /* tell observe_quantum_cat() not to create a cat; if it
-                   chooses live cat in this situation, it will leave the
-                   SchroedingersBox flag set (for container_contents()) */
-                const { observe_quantum_cat } = await import('./pickup.js');
-                await observe_quantum_cat(obj, false, false);
-                if (SchroedingersBox(obj))
-                    Schroedingers_cat = true;
-            } else
-                obj.spe = 0; /* ordinary box with cat corpse in it */
-        }
-    }
+    for (const obj of game.invent || []) await identify_end_object(obj);
+    for (const box of stashes) await identify_stash(box);
 
-    await disclose(how, taken);
+    await disclose(how, taken, stashes);
 
     /* dump_everything: dumplog disabled */
 
@@ -753,6 +763,7 @@ async function really_done(how) {
         game.deepest_lev_reached_depth = deepest;
         umoney = money_cnt(game.invent || []);
         umoney += hidden_gold(game.invent || [], true);
+        for (const box of stashes) umoney += contained_gold(box, true);
         let tmp = u.umoney0 ?? 0;
         tmp = umoney - tmp;            /* net gain */
         if (tmp < 0)
@@ -831,6 +842,7 @@ async function really_done(how) {
                 for (let i = 0; i < val.size; i++)
                     val.list[i].count = 0;
             get_valuables(game.invent || []);
+            for (const box of stashes) get_valuables([box]);
 
             /* add points for collected valuables */
             for (const val of valuables)
@@ -843,6 +855,7 @@ async function really_done(how) {
 
             /* count the points for artifacts */
             artifact_score(game.invent || [], true, endwin);
+            for (const box of stashes) artifact_score([box], true, endwin);
 
             if (game.viz_array?.[0])
                 game.viz_array[0][0] |= IN_SIGHT; /* need visibility for naming */
@@ -873,8 +886,10 @@ async function really_done(how) {
                         u.urexp} point${plur(u.urexp)},`;
             tty_putstr(endwin, 0, pbuf);
 
-            if (!game.done_stopprint)
+            if (!game.done_stopprint) {
                 artifact_score(game.invent || [], false, endwin); /* list artifacts */
+                for (const box of stashes) artifact_score([box], false, endwin);
+            }
 
             /* list valuables here */
             for (const val of valuables) {
@@ -914,7 +929,7 @@ async function really_done(how) {
                        + ' beyond the confines of the dungeon';
             } else {
                 const where = Is_astralevel(u.uz) ? 'The Astral Plane'
-                    : game.dungeons[u.uz.dnum].dname;
+                    : dungeon_display_name(u.uz.dnum);
                 pbuf = `You ${ends[how]} in ${where}`;
                 if (!In_endgame(u.uz) && !single_level_branch(u.uz))
                     pbuf += ` on dungeon level ${
@@ -1019,14 +1034,14 @@ function should_query_disclose_option(category) {
 // src/end.c:2010 disclose() — end of game disclosure. Every category in the
 // tourist rc is '-' (never); prompted categories would need the i/a/v/g/c/o
 // menus, which are recorded until a session actually reaches one.
-async function disclose(how, taken) {
+async function disclose(how, taken, stashes) {
     /* src/end.c:557 should_query_disclose_option() — the default spec is
        DISCLOSE_PROMPT_DEFAULT_NO for every category: ask, defaulting 'n'.
        No public rc sets disclose:, so the ask path is the ported one. */
     const { tty_yn_function } = await import('./tty/topl.js');
     let c;
 
-    if ((game.invent || []).length && !game.done_stopprint) {
+    if (((game.invent || []).length || stashes.some(Has_contents)) && !game.done_stopprint) {
         const { ask, defquery } = should_query_disclose_option('i');
         const qbuf = taken
             ? `Do you want to see what you had when you ${
@@ -1040,6 +1055,8 @@ async function disclose(how, taken) {
             const { display_inventory } = await import('./invent.js');
             await display_inventory(null, true);
             await container_contents(game.invent, true, true, false);
+            for (const box of stashes)
+                await container_contents([box], true, true, false);
         }
         if (c === 'q')
             game.done_stopprint = (game.done_stopprint | 0) + 1;

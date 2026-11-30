@@ -9,8 +9,10 @@ const nullFlags = ['wallMode', 'doorState', 'drawbridgeDirection', 'drawbridgeSu
 const booleanFlags = ['wallNonDiggable', 'wallNonPassable', 'doorTrapped', 'sinkLootedPudding',
     'sinkLootedDishwasher', 'sinkLootedRing', 'treeLooted', 'treeSwarmReleased', 'throneLooted',
     'fountainLooted', 'fountainWarned', 'graveEmpty', 'altarShrine', 'altarSanctum'];
-const columnDefaults = { terrain: 'stone', ...Object.fromEntries(nullFlags.map(k => [k, null])),
-    ...Object.fromEntries(booleanFlags.map(k => [k, false])), terrainTransitionResidue: 0,
+const terrainDefaults = { terrain: 'stone', ...Object.fromEntries(nullFlags.map(k => [k, null])),
+    ...Object.fromEntries(booleanFlags.map(k => [k, false])), terrainTransitionResidue: 0 };
+const terrainColumns = Object.keys(terrainDefaults);
+const columnDefaults = { ...terrainDefaults,
     orientation: null, fountainBlessed: false, graveDisturbed: false, digDownAllowed: false,
     arborealSecretDoor: false, lit: false, wasLit: false, seenDirections: 0,
     roomMembershipSearch: null, room: null, roomEdge: false };
@@ -22,7 +24,6 @@ const reverse = (map, value, path) => {
     const key = Object.keys(map).find(k => map[k] === value);
     check(key !== undefined, path, 'native terrain flags have no semantic value'); return key;
 };
-const type = (loc, tables) => tables.lookup('terrain', tables.key('terrain', loc.typ)).cToken;
 const wall = t => wallTypes.has(t);
 const oriented = t => wall(t) || ['SDOOR', 'DOOR', 'IRONBARS', 'DRAWBRIDGE_UP', 'DRAWBRIDGE_DOWN'].includes(t);
 function alias(t) {
@@ -62,16 +63,14 @@ export function projectTerrainFlags(r, tables) {
 }
 
 export function captureTerrainFlags(loc, tables, savedWord = false) {
-    const t = type(loc, tables);
+    const terrain = tables.key('terrain', loc.typ), t = tables.lookup('terrain', terrain).cToken;
     let bits = Number((savedWord ? loc.flags : loc[alias(t)]) ?? loc.flags ?? 0);
     // These terrains have two active JS aliases for disjoint portions of
     // C's one word: wall angle versus lock, and tree loot versus dig flags.
     if (!savedWord && t === 'SDOOR') bits = (bits & 24) | ((loc.wall_info ?? bits) & 7);
     if (!savedWord && t === 'TREE') bits = (bits & 7) | ((loc.wall_info ?? bits) & 24);
     check(Number.isInteger(bits) && bits >= 0 && bits <= 31, 'terrain.flags', 'native terrain word exceeds five bits');
-    const r = { terrain: tables.key('terrain', loc.typ),
-        ...Object.fromEntries(nullFlags.map(k => [k, null])),
-        ...Object.fromEntries(booleanFlags.map(k => [k, false])), terrainTransitionResidue: bits & ~namedMask(t) };
+    const r = { ...terrainDefaults, terrain, terrainTransitionResidue: bits & ~namedMask(t) };
     if (wall(t) || t === 'SDOOR') {
         r.wallMode = bits & 7; check(r.wallMode <= 6, 'wallMode', 'native wall mode is outside the format');
     }
@@ -102,41 +101,63 @@ export function captureTerrainFlags(loc, tables, savedWord = false) {
 export function projectLevelMap(record, level, tables, symbols) {
     const { width, height, columns: c, memory: m } = record;
     check(width === 80 && height === 21, 'map', 'native map dimensions differ');
+    const columns = Object.entries(c), r = { ...columnDefaults };
+    const decomposed = [['background', 'unexplored'], ['object', null], ['objectColor', null], ['trap', null], ['invisibleMonster', false]];
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-        const i = y * width + x, r = { ...columnDefaults, ...Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v[i]])) };
+        const i = y * width + x;
+        for (const [key, values] of columns) r[key] = values[i];
         const loc = level.at(x, y), t = tables.lookup('terrain', r.terrain).cToken;
-        Object.assign(loc, projectTerrainFlags(r, tables), {
-            horizontal: t === 'FOUNTAIN' ? r.fountainBlessed : t === 'GRAVE' ? r.graveDisturbed : r.orientation === 'horizontal',
-            candig: t === 'SDOOR' ? r.arborealSecretDoor : r.digDownAllowed,
-            lit: r.lit, waslit: r.wasLit, seenv: r.seenDirections, edge: r.roomEdge,
-            roomno: r.room ? Number(r.room.slice(5)) + 3 : r.roomMembershipSearch === 'diagonal neighbors' ? 1
-                : r.roomMembershipSearch === 'all neighbors' ? 2 : 0,
-            lastseentyp: tables.index('terrain', m.lastSeenTerrain?.[i] ?? 'stone'),
-            remembered_glyph: projectRememberedGlyph(m.rememberedGlyph?.[i] ?? { kind: 'unexplored' }, tables, symbols),
-        });
+        const terrain = projectTerrainFlags(r, tables);
+        const roomno = r.room ? Number(r.room.slice(5)) + 3 : r.roomMembershipSearch === 'diagonal neighbors' ? 1
+            : r.roomMembershipSearch === 'all neighbors' ? 2 : 0;
+        const lastseentyp = tables.index('terrain', m.lastSeenTerrain?.[i] ?? 'stone');
+        const remembered_glyph = projectRememberedGlyph(m.rememberedGlyph?.[i] ?? { kind: 'unexplored' }, tables, symbols);
+        // Finish projection before writing this cell, including all glyph checks.
+        loc.typ = terrain.typ;
+        loc.flags = terrain.flags;
+        loc.doormask = terrain.doormask;
+        loc.wall_info = terrain.wall_info;
+        loc.drawbridgemask = terrain.drawbridgemask;
+        loc.looted = terrain.looted;
+        loc.altarmask = terrain.altarmask;
+        loc.ladder = terrain.ladder;
+        loc.icedpool = terrain.icedpool;
+        loc.emptygrave = terrain.emptygrave;
+        loc.horizontal = t === 'FOUNTAIN' ? r.fountainBlessed : t === 'GRAVE' ? r.graveDisturbed : r.orientation === 'horizontal';
+        loc.candig = t === 'SDOOR' ? r.arborealSecretDoor : r.digDownAllowed;
+        loc.lit = r.lit; loc.waslit = r.wasLit; loc.seenv = r.seenDirections; loc.edge = r.roomEdge;
+        loc.roomno = roomno;
+        loc.lastseentyp = lastseentyp;
+        loc.remembered_glyph = remembered_glyph;
         if (t === 'FOUNTAIN') loc.blessedftn = Number(r.fountainBlessed);
         if (t === 'GRAVE') loc.disturbed = Number(r.graveDisturbed);
         if (t === 'SDOOR') loc.arboreal_sdoor = Number(r.arborealSecretDoor);
-        for (const [k, neutral] of [['background', 'unexplored'], ['object', null], ['objectColor', null], ['trap', null], ['invisibleMonster', false]])
-            check((m[k]?.[i] ?? neutral) === neutral, `map.memory.${k}[${i}]`, 'decomposed memory has no native owner');
+        for (const [k, neutral] of decomposed)
+            if ((m[k]?.[i] ?? neutral) !== neutral)
+                check(false, `map.memory.${k}[${i}]`, 'decomposed memory has no native owner');
     }
     return level;
 }
 
 export function captureLevelMap(level, tables, wallSet) {
-    const columns = {}, memory = { rememberedGlyph: [], lastSeenTerrain: [], background: [], object: [], objectColor: [], trap: [], invisibleMonster: [] };
+    const columns = Object.fromEntries(Object.keys(columnDefaults).map(k => [k, []]));
+    const memory = { rememberedGlyph: [], lastSeenTerrain: [], background: [], object: [], objectColor: [], trap: [], invisibleMonster: [] };
     for (let y = 0; y < 21; y++) for (let x = 0; x < 80; x++) {
-        const loc = level.at(x, y), t = type(loc, tables), horizontal = t === 'FOUNTAIN'
+        const loc = level.at(x, y), flags = captureTerrainFlags(loc, tables);
+        const t = tables.lookup('terrain', flags.terrain).cToken, horizontal = t === 'FOUNTAIN'
             ? loc.blessedftn ?? loc.horizontal : t === 'GRAVE' ? loc.disturbed ?? loc.horizontal : loc.horizontal;
-        const r = { ...captureTerrainFlags(loc, tables), orientation: ['FOUNTAIN', 'GRAVE'].includes(t) ? null
-            : horizontal ? 'horizontal' : oriented(t) ? 'vertical' : null,
-            fountainBlessed: t === 'FOUNTAIN' && !!horizontal, graveDisturbed: t === 'GRAVE' && !!horizontal,
-            digDownAllowed: t !== 'SDOOR' && !!loc.candig,
-            arborealSecretDoor: t === 'SDOOR' && !!(loc.arboreal_sdoor ?? loc.candig),
-            lit: !!loc.lit, wasLit: !!loc.waslit, seenDirections: loc.seenv ?? 0,
-            roomMembershipSearch: loc.roomno === 1 ? 'diagonal neighbors' : loc.roomno === 2 ? 'all neighbors' : null,
-            room: loc.roomno >= 3 ? `room:${loc.roomno - 3}` : null, roomEdge: !!loc.edge };
-        for (const [k, value] of Object.entries(r)) (columns[k] ||= []).push(value);
+        for (const key of terrainColumns) columns[key].push(flags[key]);
+        columns.orientation.push(['FOUNTAIN', 'GRAVE'].includes(t) ? null
+            : horizontal ? 'horizontal' : oriented(t) ? 'vertical' : null);
+        columns.fountainBlessed.push(t === 'FOUNTAIN' && !!horizontal);
+        columns.graveDisturbed.push(t === 'GRAVE' && !!horizontal);
+        columns.digDownAllowed.push(t !== 'SDOOR' && !!loc.candig);
+        columns.arborealSecretDoor.push(t === 'SDOOR' && !!(loc.arboreal_sdoor ?? loc.candig));
+        columns.lit.push(!!loc.lit); columns.wasLit.push(!!loc.waslit);
+        columns.seenDirections.push(loc.seenv ?? 0);
+        columns.roomMembershipSearch.push(loc.roomno === 1 ? 'diagonal neighbors' : loc.roomno === 2 ? 'all neighbors' : null);
+        columns.room.push(loc.roomno >= 3 ? `room:${loc.roomno - 3}` : null);
+        columns.roomEdge.push(!!loc.edge);
         memory.rememberedGlyph.push(captureRememberedGlyph(loc.remembered_glyph, tables, wallSet));
         memory.lastSeenTerrain.push(tables.key('terrain', loc.lastseentyp ?? 0));
         memory.background.push('unexplored'); memory.object.push(null); memory.objectColor.push(null);

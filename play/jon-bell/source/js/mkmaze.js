@@ -843,6 +843,21 @@ let _hero_bubble = null;
 stateRoot(() => [_wl_xmin, _wl_ymin, _wl_xmax, _wl_ymax, _bbubbles, _ebubbles, _wportal, _bubbles_up, _hero_bubble],
     saved => { [_wl_xmin, _wl_ymin, _wl_xmax, _wl_ymax, _bbubbles, _ebubbles, _wportal, _bubbles_up, _hero_bubble] = saved; });
 
+/* The bubbles of the level in play for a Livesnap record: the bounds, the bubbles in list order and the place
+ * of hero_bubble among them.  Given such a state, the bubbles become it; unlike a level load, none moves. */
+export function bubbles_state(saved) {
+    if (saved) {
+        [_wl_xmin, _wl_ymin, _wl_xmax, _wl_ymax] = saved.bounds;
+        saved.bubbles.forEach((b, i) => Object.assign(b, { cons: null, prev: saved.bubbles[i - 1] ?? null, next: saved.bubbles[i + 1] ?? null }));
+        [_bbubbles = null] = saved.bubbles;
+        _ebubbles = saved.bubbles.at(-1) ?? null;
+        _hero_bubble = saved.bubbles[saved.hero] ?? null;
+    }
+    const bubbles = [];
+    for (let b = _bbubbles; b; b = b.next) bubbles.push(b);
+    return { bounds: [_wl_xmin, _wl_ymin, _wl_xmax, _wl_ymax], bubbles, hero: bubbles.indexOf(_hero_bubble) };
+}
+
 export function bubbles_clear_level() {
     _bbubbles = _ebubbles = null;
     _hero_bubble = null;

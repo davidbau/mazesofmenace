@@ -4046,7 +4046,7 @@ export function lspo_non_passwall(x1, y1, x2, y2) {
         }
 }
 
-/* src/sp_lev.c:1090 lspo_exclusion() — record an exclusion zone. C keeps these
+/* src/sp_lev.c:5527 lspo_exclusion() — record an exclusion zone. C keeps these
    on sve.exclusion_zones and consults them when placing monsters, teleport
    destinations and so on (sp_lev.c:877). Draws nothing; the region corners go
    through get_location_coord, i.e. the map's xstart/ystart offset. */
@@ -4055,7 +4055,7 @@ const EZ_TYPES = { teleport: LR_TELE, 'teleport-up': LR_UPTELE,
 
 export function lspo_exclusion(opts) {
     const r = opts.region || [];
-    (game.exclusion_zones ||= []).push({
+    (game.exclusion_zones ||= []).unshift({
         zonetype: EZ_TYPES[opts.type ?? 'teleport'] ?? 0,
         lx: r[0] + game.xstart, ly: r[1] + game.ystart,
         hx: r[2] + game.xstart, hy: r[3] + game.ystart,

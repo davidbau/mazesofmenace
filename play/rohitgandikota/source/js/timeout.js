@@ -806,14 +806,15 @@ export function peek_timer(func_index, arg) {
 
 // src/timeout.c:2377 obj_stop_timers(). Remove every timer attached to an
 // object before changing the object type or corpse species.
-export function obj_stop_timers(obj) {
-    const base = (game.timer_base ||= []);
+export function obj_stop_timers(obj, owner = game) {
+    const base = (owner.timer_base ||= []);
     for (let i = 0; i < base.length;) {
         const timer = base[i];
-        if (timer.kind === TIMER_OBJECT && timer.arg === obj) {
+        if (timer.kind === TIMER_OBJECT && (timer.arg === obj
+            || (timer.needs_fixup && timer.arg === obj.o_id))) {
             base.splice(i, 1);
             if (timer.func_index === BURN_OBJECT)
-                cleanup_burn(obj, timer.timeout);
+                cleanup_burn(obj, timer.timeout, owner);
         } else {
             i++;
         }
@@ -958,10 +959,10 @@ export function end_burn(obj, timer_attached) {
 }
 
 // src/timeout.c:1829 cleanup_burn(), also used by direct stop_timer callers.
-function cleanup_burn(obj, expire_time) {
+function cleanup_burn(obj, expire_time, owner = game) {
     if (!obj.lamplit)
         return impossible(`cleanup_burn: obj ${xname(obj)} not lit`);
-    del_light_source(LS_OBJECT, obj.o_id);
+    del_light_source(LS_OBJECT, obj.o_id, owner);
     obj.age += expire_time - game.moves;
     obj.lamplit = 0;
     if (obj.where === OBJ_INVENT)

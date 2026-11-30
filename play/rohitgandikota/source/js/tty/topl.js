@@ -11,10 +11,12 @@
 // more() is too, and both are really topl.c functions that should live here.
 
 import { game } from '../gstate.js';
-import { NHW_MENU, QBUFSZ } from '../const.js';
-import { tty_create_nhwindow, tty_putstr, tty_display_nhwindow, tty_destroy_nhwindow } from './wintty.js';
+import { NHW_MENU, QBUFSZ, MENU_BEHAVE_STANDARD, PICK_ONE, ATR_NONE,
+         MENU_ITEMFLAGS_SELECTED, MENU_ITEMFLAGS_NONE } from '../const.js';
+import { tty_create_nhwindow, tty_putstr, tty_display_nhwindow, tty_destroy_nhwindow,
+         tty_start_menu, tty_add_menu, tty_end_menu, tty_select_menu } from './wintty.js';
 import { more, TOPLINE_EMPTY, TOPLINE_NEED_MORE, TOPLINE_NON_EMPTY, TOPLINE_SPECIAL_PROMPT,
-         paint_topline, tty_clear_nhwindow_message } from '../display.js';
+         paint_topline, tty_clear_nhwindow_message, pline } from '../display.js';
 import { nhgetch } from '../input.js';
 import { NO_COLOR } from '../terminal.js';
 
@@ -425,6 +427,53 @@ export async function show_topl_nohistory(str) {
 // include/decl.h TBUFSZ
 const TBUFSZ = 300;
 
+// src/cmd.c:5439 yn_menuable_resp(). This module also owns the yn wrapper.
+async function yn_menuable_resp(resp) {
+    if (!game.iflags?.window_inited
+        || !['yn', 'ynq', 'ynaq', 'rl', 'hsq'].includes(resp))
+        return false;
+    const { boolean_option } = await import('../options.js');
+    return boolean_option('query_menu');
+}
+
+// src/cmd.c:5447 yn_func_menu_opt().
+function yn_func_menu_opt(win, key, text, def) {
+    tty_add_menu(win, null, key, key, 0, ATR_NONE, NO_COLOR, text,
+                 def === key ? MENU_ITEMFLAGS_SELECTED : MENU_ITEMFLAGS_NONE);
+}
+
+// src/cmd.c:5464 yn_function_menu(). null means use the ordinary tty prompt.
+async function yn_function_menu(query, resp, def) {
+    if (!await yn_menuable_resp(resp))
+        return null;
+    const win = tty_create_nhwindow(NHW_MENU);
+    tty_start_menu(win, MENU_BEHAVE_STANDARD);
+    if (resp === 'rl') {
+        yn_func_menu_opt(win, 'r', 'Right', def);
+        yn_func_menu_opt(win, 'l', 'Left', def);
+    } else if (resp === 'hsq') {
+        yn_func_menu_opt(win, 'h', 'Hide', def);
+        yn_func_menu_opt(win, 's', 'Spin a web', def);
+    } else {
+        yn_func_menu_opt(win, 'y', 'Yes', def);
+        yn_func_menu_opt(win, 'n', 'No', def);
+    }
+    if (resp === 'ynaq')
+        yn_func_menu_opt(win, 'a', 'All', def);
+    if (resp === 'ynq' || resp === 'ynaq' || resp === 'hsq')
+        yn_func_menu_opt(win, 'q', 'Quit', def);
+    tty_end_menu(win, query);
+    const selected = await tty_select_menu(win, PICK_ONE);
+    await tty_destroy_nhwindow(win);
+    let answer = selected.length ? selected[0] : def;
+    if (selected.length > 1 && answer === def)
+        answer = selected[1];
+    const { key2txt } = await import('../cmd.js');
+    await pline(`${query} ${key2txt(answer.charCodeAt(0))}`);
+    await tty_clear_nhwindow_message();
+    return answer;
+}
+
 // win/tty/topl.c:365 tty_yn_function() — the generic prompt-and-read-a-key.
 //
 // A pending message is
@@ -433,7 +482,8 @@ const TBUFSZ = 300;
 // what stops the next message from joining onto the prompt text.
 // The response filter and numeric '#' input are ported. The Ctrl-P history
 // interaction is not yet ported.
-export async function tty_yn_function(query, resp, def, addcmdq = false) {
+export async function tty_yn_function(query, resp, def, addcmdq = false,
+                                      canonicalResponse = true) {
     /* src/cmd.c:5489 yn_function(): bound the query before queued answers
        or the window port append response choices and a default. */
     if (query.length >= QBUFSZ)
@@ -458,6 +508,19 @@ export async function tty_yn_function(query, resp, def, addcmdq = false) {
                 ch = (def && def !== '\0') ? def : '\x1b';
             return ch;
         }
+    }
+
+    /* C checks response-array identity, not its contents. Callers with
+       copied or literal response text pass canonicalResponse=false. */
+    const menuAnswer = canonicalResponse
+        ? await yn_function_menu(query, resp, def) : null;
+    if (menuAnswer !== null) {
+        if (addcmdq && !game.in_doagain) {
+            const { cmdq_add_key } = await import('../cmd.js');
+            const { CQ_REPEAT } = await import('../const.js');
+            cmdq_add_key(CQ_REPEAT, menuAnswer);
+        }
+        return menuAnswer;
     }
 
     game.yn_number = 0;

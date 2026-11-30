@@ -1,3 +1,5 @@
+import { extensionObjectType } from './extension-types.js';
+import { objectView } from './extension-objects.js';
 // apply.js — the 'a' command.
 // C ref: src/apply.c
 
@@ -92,7 +94,7 @@ import { Amonnam, Monnam, a_monnam, hcolor, l_monnam, mon_nam,
     from './do_name.js';
 import { defsyms } from './drawing_data.js';
 import { bimanual, carried, Is_candle, is_boots, is_gloves, ignitable, age_is_relative,
-         is_flimsy } from './obj.js';
+         is_flimsy, Is_box } from './obj.js';
 import { clear_splitobjs, mkobj, mksobj, place_object, hornoplenty, set_bknown,
          splitobj, set_tin_variety, unbless } from './mkobj.js';
 import { attacktype_fordmg, can_blow, can_blnd, has_head, haseyes, nohands, nolimbs,
@@ -3559,6 +3561,22 @@ export async function doapply() {
     if (!await retouch_object(obj, false))
         return ECMD_TIME; /* evading your grasp costs a turn; just be
                              grateful that you don't drop it as well */
+
+    // phase2/extensions/API.md:1314-1318,1345, after retouch and before class handling.
+    const handled = await game.extensionHost?.dispatch('object_used',
+        { ...objectView(obj), how: 'apply' });
+    if (handled === true || handled === 'used_up') {
+        if (handled === 'used_up') await useup(obj);
+        return ECMD_TIME;
+    }
+    if (extensionObjectType(obj.otyp)) {
+        if (Is_box(obj)) {
+            const { use_container } = await import('./pickup.js');
+            return await use_container({ o: obj }, true, false);
+        }
+        await pline("Sorry, I don't know how to use that.");
+        return ECMD_OK;
+    }
 
     if (obj.oclass === OCLASSES.WAND_CLASS)
         return await do_break_wand(obj);

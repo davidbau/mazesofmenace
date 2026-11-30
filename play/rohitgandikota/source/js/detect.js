@@ -654,7 +654,7 @@ export function show_map_spot(x, y, cnf) {
 
 // src/detect.c:2124 skip_premap_detect() — areas outside the Sokoban map:
 // solid stone that solidify_map() marked nondiggable/nonpasswall.
-function skip_premap_detect(x, y) {
+export function skip_premap_detect(x, y) {
     const loc = game.level?.at(x, y);
     return !!loc && loc.typ === STONE
            && ((loc.wall_info ?? 0) & (W_NONDIGGABLE | W_NONPASSWALL)) !== 0;

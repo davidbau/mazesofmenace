@@ -16,7 +16,7 @@ import { P_SKILL } from './weapon.js';
 import { rider_cant_reach } from './steed.js';
 import { abuse_dog } from './dog.js';
 import { maketrap } from './mklev.js';
-import { There, You_cant } from './pline.js';
+import { There, You_cant, livelog_printf } from './pline.js';
 import { bare_artifactname, safe_qbuf, ansimpleoname, killer_xname, obj_is_pname } from './objnam.js';
 import { mon_pmname } from './do_name.js';
 import { getobj, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GETOBJ_DOWNPLAY, GETOBJ_PROMPT } from './invent.js';
@@ -28,7 +28,7 @@ import { ECMD_TIME, TEST_MOVE, WT_TOOMUCH_DIAGONAL, P_RIDING, P_BASIC,
          A_LAWFUL, M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT,
          D_NODOOR, D_ISOPEN, D_TRAPPED, DISP_FLASH, DISP_END, POTHIT_OTHER_THROW, M_SEEN_ACID } from './const.js';
 import { IS_OBSTRUCTED } from './const.js';
-import { ALL_TRAPS } from './const.js';
+import { ALL_TRAPS, LL_MINORAC, LL_DUMP } from './const.js';
 import { t_at, mon_to_stone, maybe_unhide_at } from './mon.js';
 import { mon_adjust_speed } from './worn.js';
 import { pline_mon, pline_xy, set_msg_xy } from './pline.js';
@@ -116,7 +116,7 @@ import { unleash_all } from './apply.js';
 import { COST_BURN, COST_RUST, COST_ROT, COST_CORRODE, COST_CRACK, COST_DECHNT } from './const.js';
 import { mcarried } from './obj.js';
 import { costly_alteration } from './shk.js';
-import { s_suffix } from './hacklib.js';
+import { s_suffix, ordin } from './hacklib.js';
 import { Yobjnam2 } from './objnam.js';
 import { plur } from './const.js';
 import { ER_GREASED, CONTAINED_TOO, BURIED_TOO } from './const.js';
@@ -235,7 +235,7 @@ import { is_pool, is_lava } from './mon.js';
 import { encumber_msg } from './attrib.js';
 import { nomul } from './hack.js';
 import { pickup } from './pickup.js';
-import { surface, In_sokoban } from './dungeon.js';
+import { surface, In_sokoban, dungeon_display_name } from './dungeon.js';
 import { Is_airlevel, Is_waterlevel, In_endgame } from './const.js';
 import { count_wsegs } from './worm.js';
 import { defends_when_carried } from './artifact.js';
@@ -6263,7 +6263,7 @@ export function maybe_finish_sokoban() {
         if (!t) {
             /* for livelog to report the sokoban depth in the way that
                players tend to think about it: 1 for entry level, 4 for top */
-            /* int sokonum = svd.dungeons[u.uz.dnum].entry_lev - u.uz.dlevel + 1; */
+            const sokonum = game.dungeons[game.u.uz.dnum].entry_lev - game.u.uz.dlevel + 1;
 
             /* we've passed the last trap without finding a pit or hole;
                clear the sokoban_rules flag so that luck penalties for
@@ -6277,7 +6277,9 @@ export function maybe_finish_sokoban() {
 
             /* log the completion event regardless of whether or not
                any normal in-game feedback has just been given */
-            /* livelog_printf(LL_MINORAC | LL_DUMP, "completed %d%s Sokoban level", ...) */
+            const name = dungeon_display_name(game.u.uz.dnum).replace(/^The /, '');
+            livelog_printf(LL_MINORAC | LL_DUMP,
+                `completed ${sokonum}${ordin(sokonum)} ${name} level`);
         }
     }
 }

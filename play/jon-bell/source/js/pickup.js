@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { ext_obj, Is_box, Is_container as isContainer } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';
 import { set_cursor } from './read.js';
@@ -1266,7 +1267,7 @@ function _pu_loot_subclass(obj, discovered) {
     }
     if ((obj.oclass | 0) === 13 /* GEM_CLASS */) {
         const seen = !!obj.dknown;
-        switch (MKOBJ_OC_MATERIAL[obj.otyp | 0]) {
+        switch (object_material(obj)) {
         case 20: return !seen ? 1 : !discovered ? 2 : 3; // GEMSTONE
         case 19: return !seen ? 1 : !discovered ? 2 : 4; // GLASS
         default: return !seen ? 5 : obj.otyp !== 474 ? (!discovered ? 6 : 7) : 8;

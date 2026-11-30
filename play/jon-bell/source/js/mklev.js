@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot } from './state.js';
 import { xname } from './do_wear.js';
@@ -486,18 +487,18 @@ function obj_oc_material(otyp) {
     return MKOBJ_OC_MATERIAL[otyp | 0] | 0;
 }
 export function is_rustprone(otmp) {
-    return obj_oc_material(otmp.otyp) === IRON;
+    return object_material(otmp) === IRON;
 }
 export function is_crackable(otmp) {
-    return obj_oc_material(otmp.otyp) === GLASS && (otmp.oclass | 0) === ARMOR_CLASS;
+    return object_material(otmp) === GLASS && (otmp.oclass | 0) === ARMOR_CLASS;
 }
 export function is_corrodeable(otmp) {
-    const m = obj_oc_material(otmp.otyp);
+    const m = object_material(otmp);
     return m === COPPER || m === IRON;
 }
 /* C objclass.h:193 — is_organic(otmp) := objects[otmp->otyp].oc_material <= WOOD */
 function is_organic(otmp) {
-    return obj_oc_material(otmp.otyp | 0) <= WOOD;
+    return object_material(otmp) <= WOOD;
 }
 export function is_damageable(otmp) {
     return is_rustprone(otmp) || is_flammable(otmp) || is_rottable(otmp)

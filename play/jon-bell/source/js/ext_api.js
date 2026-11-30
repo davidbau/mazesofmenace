@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // ext_api.js — the operations an extension module calls on the game
 // (phase2/extensions/API.md, sections 1, 4 and 5).
 //
@@ -41,13 +42,12 @@ import { stairway_at } from './stairs.js';
 import { levltyp } from './wizcmds.js';
 import { isok, IS_DOOR, IS_WALL, ACCESSIBLE, TEMP_LIT, In_endgame, In_sokoban, A_DEX, A_CHA, OBJ_FLOOR, OBJ_FREE,
     STONE, VWALL, HWALL, DBWALL, TREE, SDOOR, SCORR, POOL, MOAT, IRONBARS, DOOR, CORR, ROOM, STAIRS, LADDER,
-    FOUNTAIN, THRONE, SINK, ALTAR, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED } from './const.js';
+    FOUNTAIN, THRONE, SINK, ALTAR, LAVAPOOL, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED } from './const.js';
 import * as SPLEV from './sp_lev.js';
 import { l_selection_fillrect } from './nhlsel.js';
 import { LuaTable } from './lua/interp.js';
 import { OC_NAME } from './oc_name_data.js';
 import { def_oc_syms_chars } from './drawing.js';
-import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 import { ONAME, MGIVENNAME, COLNO, ROWNO, OBJ_INVENT, W_WEP, W_SWAPWEP, W_QUIVER, ONAME_LEVEL_DEF,
     ONAME_KNOW_ARTI, MIGR_RANDOM, MIGR_NOBREAK, MIGR_EXACT_XY, LR_UPTELE, NO_MINVENT, MM_NOMSG, MM_ANGRY,
     GP_AVOID_MONPOS, SVALL, W_NONDIGGABLE, W_NONPASSWALL, BOULDER, ACH_SOKO_PRIZE } from './const.js';
@@ -60,7 +60,7 @@ function object_view(obj) {
     return {
         oid: obj.o_id, id: type?.name ?? OC_NAME[obj.otyp], type: type?.id ?? OC_NAME[obj.otyp],
         quantity: obj.quan, class: def_oc_syms_chars[obj.oclass],
-        material: MATERIAL_NAMES[type?.material ?? MKOBJ_OC_MATERIAL[obj.otyp]],
+        material: MATERIAL_NAMES[object_material(obj)],
         called: ONAME(obj) || null, eroded: obj.oeroded | 0,
         artifact: ext_artifact(obj)?.id ?? null,
         locked: !!obj.olocked, broken: !!obj.obroken,
@@ -87,7 +87,7 @@ const on_map = (x, y) => {
 
 // The special-level map character of a terrain type (nhlua.c nhl_getmap).
 const MAPCHR = { [STONE]: ' ', [VWALL]: '|', [SDOOR]: 'S', [SCORR]: 'H', [POOL]: 'P', [MOAT]: '}', [TREE]: 'T',
-    [IRONBARS]: 'F', [DOOR]: '+', [CORR]: '#', [ROOM]: '.', [FOUNTAIN]: '{' };
+    [LAVAPOOL]: 'L', [IRONBARS]: 'F', [DOOR]: '+', [CORR]: '#', [ROOM]: '.', [FOUNTAIN]: '{' };
 const mapchr = (typ) => MAPCHR[typ] ?? (typ >= HWALL && typ <= DBWALL ? '-' : 'x');
 // The flags table of nhl_getmap, by terrain: each name with its bit of the
 // square's flags (stairs and ladders report their stairway instead).

@@ -58,7 +58,7 @@ import { Blind, Deaf, Levitation, Flying } from './youprop.js';
 
 import { Is_knox_level, In_quest, In_endgame, In_tutorial } from './const.js';
 
-import { depth, endgamelevelname } from './dungeon.js';
+import { depth, endgamelevelname, dungeon_display_name } from './dungeon.js';
 
 import { BL_TITLE, BL_STR, BL_DX, BL_CO, BL_IN, BL_WI, BL_CH, BL_ALIGN,
          BL_SCORE, BL_CAP, BL_GOLD, BL_ENE, BL_ENEMAX, BL_XP, BL_AC, BL_HD,
@@ -126,7 +126,7 @@ export function describe_level(dflgs, lev = game.u.uz) {
     const addspace = !!(dflgs & 1);
     let addbranch = !!(dflgs & 2), text, special = 1;
     if (Is_knox_level(lev)) {
-        text = game.dungeons[lev.dnum].dname;
+        text = dungeon_display_name(lev.dnum);
         addbranch = false;
     } else if (In_quest(lev)) {
         text = `Home ${lev.dlevel}`;
@@ -141,7 +141,7 @@ export function describe_level(dflgs, lev = game.u.uz) {
         special = 0;
     }
     if (addbranch)
-        text = `${text}, ${game.dungeons[lev.dnum].dname}`.replace('The ', 'the ');
+        text = `${text}, ${dungeon_display_name(lev.dnum)}`.replace('The ', 'the ');
     if (addspace)
         text += ' ';
     return { text, special };

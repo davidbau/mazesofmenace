@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { free_oname } from './do_name.js';
 import { nh_delay_output } from './animframes.js';
 import { disturb_grave, u_wipe_engr } from './engrave.js';
@@ -1233,7 +1234,7 @@ export async function container_impact_dmg(obj, x, y) {
     while (otmp) {
         const otmp2 = otmp.nobj;
         let result = null;
-        if (MKOBJ_OC_MATERIAL[otmp.otyp | 0] === _KO_GLASS_MATERIAL
+        if (object_material(otmp) === _KO_GLASS_MATERIAL
             && (otmp.oclass | 0) !== _KO_GEM_CLASS
             && !obj_resists(otmp, 33, 100)) {
             result = 'shatter';
@@ -2222,7 +2223,7 @@ export async function ship_object(otmp, x, y, shop_floor_obj) {
 
     if (breaktest(otmp)) {
         let result;
-        if ((MKOBJ_OC_MATERIAL[otmp.otyp] | 0) === GLASS
+        if ((object_material(otmp) | 0) === GLASS
             || otmp.otyp === EXPENSIVE_CAMERA) {
             if (otmp.otyp === MIRROR)
                 change_luck(-2);

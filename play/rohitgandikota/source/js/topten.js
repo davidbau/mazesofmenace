@@ -12,7 +12,7 @@ import { COLNO } from './const.js';
 import { tty_raw_print, tty_raw_print_bold, tty_base_cursor } from './tty/wintty.js';
 import { rn1, rn2, rnd } from './rng.js';
 import { PMNAMES } from './monst_data.js';
-import { depth } from './dungeon.js';
+import { depth, dungeon_display_name } from './dungeon.js';
 
 const RECORD_KEY = 'record:topten';
 
@@ -132,7 +132,7 @@ function outentry(rank, t1, so) {
             }
             linebuf += fmt.replace('%s', arg);
         } else {
-            linebuf += ` in ${game.dungeons[t1.deathdnum].dname}`;
+            linebuf += ` in ${dungeon_display_name(t1.deathdnum)}`;
             if (!game.knox_level || t1.deathdnum !== game.knox_level.dnum)
                 linebuf += ` on level ${t1.deathlev}`;
             if (t1.deathlev !== t1.maxlvl)

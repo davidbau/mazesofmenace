@@ -1,3 +1,5 @@
+import { extensionObjectType } from './extension-types.js';
+import { objectView } from './extension-objects.js';
 // potion.js — potion effects.
 // C ref: src/potion.c
 //
@@ -2478,6 +2480,16 @@ export async function dodip() {
 
     if (await inaccessible_equipment(obj, 'dip', false))
         return ECMD_OK;
+
+    // phase2/extensions/API.md:1323-1325,1345, before the medium questions.
+    if (extensionObjectType(obj.otyp)) {
+        const handled = await game.extensionHost.dispatch('object_used',
+            { ...objectView(obj), how: 'dip' });
+        if (handled === true || handled === 'used_up') {
+            if (handled === 'used_up') await useup(obj);
+            return ECMD_TIME;
+        }
+    }
 
     const is_hands = obj === hands_obj;
     const shortestname = is_hands || is_plural(obj) || pair_of(obj) ? 'them' : 'it';

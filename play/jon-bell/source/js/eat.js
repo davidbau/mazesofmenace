@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // @ts-nocheck
 // eat.ts — Hunger and digestion.
 // C ref: nethack-c/src/eat.c — gethungry (line 3163), newuhs (line 3363).
@@ -294,7 +295,7 @@ export { getrumor };
  * Returns 0 for safe food, 1 to stop, or 2 to eat despite the warning. */
 async function _edibility_prompts(otmp) {
     const cadaver = (otmp.otyp | 0) === CORPSE_OTYP;
-    const material = MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0;
+    const material = object_material(otmp) | 0;
     const mnum = otmp.corpsenm | 0;
     let stoneorslime = false, rotted = 0;
     const foodsmell = Tobjnam_eat(otmp, 'smell');
@@ -516,7 +517,7 @@ async function eatspecial() {
         vault_gd_watching(GD_EATGOLD);
         return;
     }
-    if (MKOBJ_OC_MATERIAL[otmp.otyp] === PAPER) {
+    if (object_material(otmp) === PAPER) {
         // C eat.c:2434-2440; v5 global.h always enables MAIL_STRUCTURES.
         if (otmp.otyp === 364 /* SCR_MAIL */)
             await pline('This junk mail is less than satisfying.');
@@ -599,7 +600,7 @@ async function doeat_nonfood(otmp) {
         livelog_printf(LL_CONDUCT, 'ate for the first time (%s)', await _food_xname(otmp, false));
     }
     conduct.food = (conduct.food | 0) + 1;
-    const material = MKOBJ_OC_MATERIAL[otmp.otyp];
+    const material = object_material(otmp);
     if (material === LEATHER || material === BONE
         || material === DRAGON_HIDE || material === WAX) {
         if (!(conduct.unvegan | 0) && !ll_conduct) {
@@ -1502,6 +1503,8 @@ export function Popeye(threat) {
 }
 let _ate_brains = 0;
 stateRoot(() => _ate_brains, saved => { _ate_brains = saved; });
+/* The static above, for a Livesnap record; given a value, that becomes the static. */
+export const cannibal_check_move = (saved = _ate_brains) => (_ate_brains = saved);
 /* C eat.c CANNIBAL_ALLOWED(): Caveman role or Orc race. */
 function _cannibal_allowed() {
     const g = game;
@@ -2142,10 +2145,10 @@ function _foodword(otmp) {
      * corpse (FLESH, which would read "meat") is called "food". */
     if ((otmp.oclass | 0) === FOOD_CLASS) return 'food';
     /* C eat.c:2502-2504. */
-    if ((otmp.oclass | 0) === GEM_CLASS && (MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) === GLASS
+    if ((otmp.oclass | 0) === GEM_CLASS && (object_material(otmp) | 0) === GLASS
         && otmp.dknown)
         discover_object(otmp.otyp | 0, true, true, true);
-    return FOODWORDS[MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0] ?? 'stuff';
+    return FOODWORDS[object_material(otmp) | 0] ?? 'stuff';
 }
 
 /* Prop accessors mirroring the validated ones in js/zap.js (_Blind) and
@@ -4025,13 +4028,13 @@ function _is_edible_metallivorous(mondata) {
 
 function _is_edible_metallic(obj) {
     const IRON = 11, MITHRIL = 17;
-    const omat = MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0;
+    const omat = object_material(obj) | 0;
     return ((omat | 0) >= IRON && (omat | 0) <= MITHRIL);
 }
 
 function _is_edible_rustprone(obj) {
     const IRON = 11;
-    const omat = MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0;
+    const omat = object_material(obj) | 0;
     return ((omat | 0) === IRON);
 }
 
@@ -4042,7 +4045,7 @@ function _is_edible_rustprone(obj) {
 
 function _is_edible_organic(obj) {
     const WOOD = 8;
-    const omat = MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0;
+    const omat = object_material(obj) | 0;
     return ((omat | 0) <= WOOD);
 }
 

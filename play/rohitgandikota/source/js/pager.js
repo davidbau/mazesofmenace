@@ -76,8 +76,8 @@ import { observe_object } from './o_init.js';
 import { Blind, Hallucination, Invisible, Infravision, Unblind_telepat,
          Detect_monsters } from './youprop.js';
 import { pmatch, tabexpand, mungspaces, isok, strstri } from './hacklib.js';
-import { data as DATAFILE } from './dat_files.js';
-import * as DAT from './dat_files.js';
+import { data as DATAFILE } from './dat_updates.js';
+import * as DAT from './dat_updates.js';
 import { getpos, coord_desc, LOOK_QUICK, LOOK_ONCE, LOOK_VERBOSE } from './getpos.js';
 import { tty_yn_function } from './tty/topl.js';
 import { getlin, key2extcmddesc, key2txt } from './cmd.js';
@@ -94,6 +94,7 @@ import { showsym_other, SYM_BOULDER, showsym as active_showsym } from './symbols
 import { visctrl } from './hacklib.js';
 import { VERSION_BANNER_LINE, VERSION_OPTIONS_TEXT } from './version_data.js';
 import { extensionVersionLine } from './extensions.js';
+import { currentExtensionLevel } from './extension-queries.js';
 
 function note_unported_pager(what) {
     (game.unported ||= new Set()).add('pager:' + what);
@@ -379,6 +380,9 @@ function waterbody_name_typ(ltyp, x, y) {
     if (ltyp === MOAT) {
         if (hallucinate)
             return `deep ${hliquid('water')}`;
+        const named = currentExtensionLevel()?.level.waterNames?.find(({ area }) =>
+            !area || (x >= area[0] && y >= area[1] && x <= area[2] && y <= area[3]));
+        if (named) return named.name;
         const on_level = (a, b) => !!a && !!b
             && a.dnum === b.dnum && a.dlevel === b.dlevel;
         if (on_level(game.u?.uz, game.medusa_level))

@@ -97,7 +97,9 @@ export function gamestate_encode(root) {
     let n = 0;
 
     function enc(v, depth) {
-        if (v === null || v === undefined) return v ?? null;
+        // Unexplored map memory uses undefined; null means remembered stone.
+        if (v === undefined) return { $undefined: true };
+        if (v === null) return null;
         const t = typeof v;
         if (t === 'function') return undefined;
         if (t !== 'object') {
@@ -143,6 +145,7 @@ export function gamestate_decode(node) {
 
     function dec(v) {
         if (v === null || typeof v !== 'object') return v;
+        if (v.$undefined === true) return undefined;
         if ('$ref' in v) {
             const hit = byId.get(v.$ref);
             if (hit !== undefined) return hit;

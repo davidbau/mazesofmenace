@@ -118,12 +118,13 @@ function new_light_core(x, y, range, type, id) {
 // src/light.c:117 del_light_source() — find the (type, id) source and unlink
 // it. C impossible()s when it is missing; the port stays quiet because the
 // makemon arm that would have created it may predate this file in old saves.
-export function del_light_source(type, id) {
-    const ls = lights();
+export function del_light_source(type, id, owner = game) {
+    const ls = (owner.light_sources ||= []);
     const i = ls.findIndex((s) => s.type === type && s.id === id);
     if (i >= 0) {
         ls.splice(i, 1);
-        game.vision_full_recalc = 1; // src/light.c:160 delete_ls()
+        if (owner === game)
+            game.vision_full_recalc = 1; // src/light.c:160 delete_ls()
     }
 }
 

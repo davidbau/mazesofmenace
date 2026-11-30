@@ -6,16 +6,56 @@ import { GameDisplay } from './game_display.js';
 import { NO_COLOR, CLR_GRAY, CLR_BLACK } from './terminal.js';
 import { getRngLog } from './rng.js';
 import { resetInputState } from './input.js';
-import { captureSessionRecord, readSessionRecord, installSessionRecord } from './livesnap_session.js';
+import { captureSessionRecord, captureSessionState, readSessionRecord, installSessionRecord } from './livesnap_session.js';
 
 let activeSession = null;
 let nextGameId = 1;
 const closed = new Error('Session closed');
+class HistoryCommand extends Error {
+    constructor(action, count) { super(action); this.action = action; this.count = count; }
+}
 
 function deferred() {
     let resolve, reject;
     const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
     return { promise, resolve, reject };
+}
+
+// History records are detached and read-only after capture. Reuse unchanged
+// values between adjacent points so inactive levels do not fill the heap.
+function shareHistoryValue(previous, next) {
+    if (Object.is(previous, next)) return previous;
+    if (!previous || !next || typeof previous !== 'object' || typeof next !== 'object') return next;
+    if (Array.isArray(next)) {
+        if (!Array.isArray(previous)) return next;
+        let same = previous.length === next.length;
+        for (let i = 0; i < next.length; i++) {
+            if (Object.is(previous[i], next[i])) continue;
+            next[i] = shareHistoryValue(previous[i], next[i]);
+            if (!Object.is(next[i], previous[i])) same = false;
+        }
+        return same ? previous : next;
+    }
+    if (next instanceof Map) {
+        if (!(previous instanceof Map)) return next;
+        let same = previous.size === next.size;
+        for (const [key, value] of next) {
+            const shared = shareHistoryValue(previous.get(key), value);
+            next.set(key, shared);
+            if (!previous.has(key) || shared !== previous.get(key)) same = false;
+        }
+        return same ? previous : next;
+    }
+    if (Object.getPrototypeOf(next) !== Object.prototype
+        || Object.getPrototypeOf(previous) !== Object.prototype) return next;
+    const keys = Object.keys(next);
+    let same = keys.length === Object.keys(previous).length;
+    for (const key of keys) {
+        if (Object.hasOwn(previous, key) && Object.is(previous[key], next[key])) continue;
+        next[key] = shareHistoryValue(previous[key], next[key]);
+        if (!Object.hasOwn(previous, key) || !Object.is(next[key], previous[key])) same = false;
+    }
+    return same ? previous : next;
 }
 
 // The engine grid uses NetHack colors. Gray has an empty tty hilite string,
@@ -44,6 +84,13 @@ export class PhaseTwoSession extends NethackGame {
         this._gameId = `game:js-${nextGameId++}`;
         this._inputSequence = 0n;
         this._generation = 0n;
+        this._historyLimit = config.historyLimit ?? 100;
+        if (!Number.isInteger(this._historyLimit) || this._historyLimit < 1 || this._historyLimit > 250)
+            throw new TypeError('historyLimit must be an integer from 1 to 250');
+        this._history = [];
+        this._historyIndex = -1;
+        this._moveStarted = false;
+        this._countPrefix = null;
         this._result = deferred();
         this._input = null;
         this._inputKind = 'prompt';
@@ -62,6 +109,8 @@ export class PhaseTwoSession extends NethackGame {
     _installCaptureHook() {
         game.gameId ??= this._gameId;
         game._preNhgetchHook = (kind = 'prompt') => { this._inputKind = kind; };
+        game._historyCommand = (action, count) => { throw new HistoryCommand(action, count); };
+        game._historyCancel = () => { this._cancelledExtended = true; };
     }
 
     async animationFrame() {
@@ -82,6 +131,24 @@ export class PhaseTwoSession extends NethackGame {
             animationFrames: this._pendingAnimFrames,
         };
         this._pendingAnimFrames = [];
+        if (phase === 'command' && !this._restoringHistory) {
+            if (this._cancelledExtended && this._branching) {
+                this._result.resolve(new HistoryCommand('cancel', 0));
+                return;
+            }
+            if (this._cancelledExtended || (!this._moveStarted && this._historyIndex >= 0)) {
+                this._history[this._historyIndex] = this._captureHistory();
+            } else {
+                this._history.splice(this._historyIndex + 1);
+                this._history.push(this._captureHistory());
+                if (this._history.length > this._historyLimit + 1) this._history.shift();
+                this._historyIndex = this._history.length - 1;
+            }
+            this._moveStarted = false;
+            this._branching = false;
+            this._cancelledExtended = false;
+            this._countPrefix = null;
+        }
         this._result.resolve(observation);
     }
 
@@ -99,6 +166,8 @@ export class PhaseTwoSession extends NethackGame {
             if (error?.__nh_gameover) {
                 this._terminal = true;
                 this._publish('terminal');
+            } else if (error instanceof HistoryCommand) {
+                this._result.resolve(error);
             } else if (error !== closed) {
                 this._error = error;
                 this._result.reject(error);
@@ -114,12 +183,81 @@ export class PhaseTwoSession extends NethackGame {
             throw new TypeError('step requires one character');
         if (!this._input)
             throw new Error('A step is already in progress');
+        const undoKey = !game.Cmd?.num_pad && game.iflags?.num_pad_mode === 1 ? '\x19' : '\x1a';
+        const command = this._inputKind === 'command';
+        const count = this._inputKind === 'count' ? this._countPrefix : null;
+        if (this._historyIndex >= 0 && game.iflags.undo !== false && key === undoKey
+            && (command || (count && (count.value > 0 || !count.digits))))
+            return this._restoreHistory('undo', command ? 1 : count.value || 1);
+        if (command && this._historyIndex >= 0) {
+            this._moveStarted = true;
+            this._branching = this._historyIndex < this._history.length - 1;
+            if (this._branching) {
+                const conduct = game.u.uconduct ||= {};
+                conduct.reserved1 = (conduct.reserved1 || 0) + 1;
+            }
+            this._countPrefix = game.Cmd?.num_pad
+                ? (key === 'n' ? { value: 0, digits: 0 } : null)
+                : (/^[0-9]$/.test(key) ? { value: Number(key), digits: 1 } : null);
+        } else if (count) {
+            if (/^[0-9]$/.test(key)) {
+                count.value = Math.min(this._historyLimit, count.value * 10 + Number(key));
+                count.digits++;
+            } else this._countPrefix = null;
+        }
         this._result = deferred();
         const input = this._input;
         this._input = null;
         this._inputSequence++;
         input.resolve(key.codePointAt(0));
-        return this._result.promise;
+        const result = await this._result.promise;
+        return result instanceof HistoryCommand ? this._restoreHistory(result.action, result.count) : result;
+    }
+
+    _captureHistory() {
+        // Pending extension landings have no portable wire owner yet. Internal
+        // history keeps them explicitly; public export still rejects them.
+        const pending = game.context?.extensionTransfer;
+        const root = pending ? { ...game, context: { ...game.context, extensionTransfer: null } } : game;
+        const point = { state: captureSessionState(this.config, this._inputSequence, this._generation + 1n, root),
+            transfer: structuredClone(pending ?? null),
+            preMessage: game.dfr_pre_msg ?? null, postMessage: game.dfr_post_msg ?? null,
+            grid: structuredClone(this._display.grid),
+            cursor: [this._display.cursorCol, this._display.cursorRow] };
+        return shareHistoryValue(this._history[this._historyIndex], point);
+    }
+
+    async _restoreHistory(action, count) {
+        const distance = game.iflags.undo === false ? 0 : Number(count);
+        let index = this._historyIndex;
+        if (action === 'undo') index = Math.max(0, index - distance);
+        if (action === 'redo') index = Math.min(this._history.length - 1, index + distance);
+        const point = this._history[index];
+        const input = this._input;
+        this._input = null;
+        input?.reject(closed);
+        await this._driver;
+        this._historyIndex = index;
+        this._moveStarted = false;
+        this._branching = false;
+        this._cancelledExtended = false;
+        this._countPrefix = null;
+        this._inputSequence = BigInt(point.state.manifest.checkpoint.inputSequence);
+        this._restoringHistory = true;
+        try {
+            return await this._resumeAtCommand(async () => {
+                const host = game.extensionHost;
+                await this.bootstrapHost((point.state.config.jsModules || []).map(module => module.id), host);
+                this._display.clearScreen();
+                installSessionRecord(point.state);
+                game.context.extensionTransfer = structuredClone(point.transfer);
+                game.dfr_pre_msg = point.preMessage; game.dfr_post_msg = point.postMessage;
+                for (const [row, cells] of point.grid.entries())
+                    for (const [col, cell] of cells.entries())
+                        this._display.setCell(col, row, cell.ch, cell.color, cell.attr);
+                this._display.setCursor(...point.cursor);
+            });
+        } finally { this._restoringHistory = false; }
     }
 
     async exportLivesnap() {
@@ -144,6 +282,10 @@ export class PhaseTwoSession extends NethackGame {
         this._input = null;
         input?.reject(closed);
         await this._driver;
+        return this._resumeAtCommand(install);
+    }
+
+    async _resumeAtCommand(install) {
         try {
             await install(this._display);
         } catch (error) {
@@ -169,6 +311,8 @@ export class PhaseTwoSession extends NethackGame {
         await this._driver;
         game.extensionHost?.close?.();
         this._input = null;
+        this._history = [];
+        this._historyIndex = -1;
         if (activeSession === this) activeSession = null;
     }
 }

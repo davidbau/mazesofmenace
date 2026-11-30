@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { spoteffects } from './hack.js';
 import { gulp_blnd_check } from './mhitu.js';
 import { is_pool } from './look.js';
@@ -2093,7 +2094,7 @@ export function bimanual(otmp) {
 const LEATHER_MAT_DW = 7;
 export function is_flimsy(otmp) {
     if (!otmp) return false;
-    return ((MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) <= LEATHER_MAT_DW)
+    return ((object_material(otmp) | 0) <= LEATHER_MAT_DW)
         || (otmp.otyp | 0) === RUBBER_HOSE_DW;
 }
 /* C ref: youprop.h:112 Glib — u.uprops[GLIB].intrinsic. */

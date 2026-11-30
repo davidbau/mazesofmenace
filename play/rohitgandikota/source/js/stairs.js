@@ -5,7 +5,7 @@
 // before this file existed.
 
 import { game } from './gstate.js';
-import { on_level } from './dungeon.js';
+import { on_level, dungeon_display_name } from './dungeon.js';
 
 // src/stairs.c:40 stairway_at()
 // src/stairs.c:50 stairway_find() — the stairway leading to fromdlev
@@ -108,7 +108,7 @@ export function stairs_description(sway, stcase) {
         }
     } else {
         /* known branch stairs; destination dungeon name */
-        let dname = game.dungeons?.[tolev.dnum]?.dname || 'unknown dungeon';
+        let dname = dungeon_display_name(tolev.dnum);
         if (dname.startsWith('The '))
             dname = `the ${dname.slice(4)}`;
         outbuf = `branch ${stairs} ${updown} to ${dname}`;

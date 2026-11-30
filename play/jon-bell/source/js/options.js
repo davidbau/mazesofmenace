@@ -2751,7 +2751,7 @@ export function optfn_fruit_set(op) {
 }
 
 
-function store_status_hilite(op) {
+export function store_status_hilite(op) {
     /* C botl.c:2605-2639 parse_status_hl1(): a space ends one rule and starts
      * the next ("hitpoints/always/red&bold condition/blind/blue"), except in
      * a title's second field; a token without a slash (fldnum 0) is

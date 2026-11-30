@@ -18,7 +18,7 @@ import { IS_FOUNTAIN } from './const.js';
 import { ATTKS, MSOUND } from './monst_data.js';
 import { is_were } from './were.js';
 import { webmaker, can_breathe, attacktype, is_mind_flayer, is_unicorn, is_vampire } from './mondata.js';
-import { PICK_ONE, CMD_M_PREFIX, CMD_gGF_PREFIX, PREFIXCMD, AUTOCOMPLETE, CMD_NOT_AVAILABLE, INTERNALCMD, WIZMODECMD, GENERALCMD, QBUFSZ, CMD_PARAM } from './const.js';
+import { PICK_ONE, CMD_M_PREFIX, CMD_gGF_PREFIX, PREFIXCMD, AUTOCOMPLETE, CMD_NOT_AVAILABLE, INTERNALCMD, WIZMODECMD, GENERALCMD, QBUFSZ, CMD_PARAM, LARGEST_INT } from './const.js';
 import { add_menu_heading, config_error_add } from './options.js';
 import { pmatchi, visctrl, strstri, strsubst, strcmpi } from './hacklib.js';
 import { seemimic } from './mon.js';
@@ -80,7 +80,7 @@ import { mintrap, Trap_Effect_Finished, Trap_Caught_Mon, Trap_Moved_Mon,
          Trap_Killed_Mon } from './trap.js';
 import { experience, more_experienced, newexplevel } from './exper.js';
 import { LL_CONDUCT } from './const.js';
-import { Blind, Flying, Hallucination, Levitation, Stealth }
+import { Blind, Flying, Hallucination, Jumping, Levitation, Stealth }
     from './youprop.js';
 import { u_on_newpos } from './teleport.js';
 import { in_out_region } from './region.js';
@@ -113,7 +113,7 @@ import { worn, ia_dotakeoff, remarm_swapwep, reset_remarm } from './do_wear.js';
 import { name_ok, call_ok } from './do_name.js';
 import { wearmask_to_obj, armcat_to_wornmask } from './worn.js';
 import { doorganize, adjust_split } from './invent.js';
-import { dosacrifice } from './pray.js';
+import { dopray, dosacrifice } from './pray.js';
 import { dorub } from './apply.js';
 import { doinvoke } from './artifact.js';
 import { dip_into } from './potion.js';
@@ -942,6 +942,9 @@ export function extcmds_match(findstr, ecmflags) {
             continue;
         if (!ignoreac && !(e.flags & F.AUTOCOMPLETE))
             continue;
+        // UNDO.md: history commands never autocomplete, even if configured.
+        if (!ignoreac && (e.ef_txt === 'undo' || e.ef_txt === 'redo'))
+            continue;
         if (no1charcmd && e.ef_txt.length === 1)
             continue;
         if (findstr === null || findstr === undefined) {
@@ -969,19 +972,30 @@ function ext_cmd_getlin_hook(base) {
 // win/tty/getline.c:292 tty_get_ext_cmd() — read an extended command name and
 // match it against extcmdlist.
 async function get_ext_cmd() {
+    if (boolean_option('extmenu')) {
+        const name = await extcmd_via_menu();
+        if (name === null) game._historyCancel?.();
+        return name === null ? null : { name, count: 1 };
+    }
     const initiator = game.Cmd.extcmd_char;
     const hook = game.in_doagain ? null : ext_cmd_getlin_hook;
     // The prompt is excluded from message history, including canceled input.
     const buf = mungspaces(await hooked_tty_getlin(initiator, hook, true));
-    if (buf === '' || buf === '\x1b')
+    if (buf === '' || buf === '\x1b') {
+        game._historyCancel?.();
         return null;
+    }
+    // UNDO.md extends exact matching only while the history option is on.
+    const history = /^(undo|redo) ([0-9]+)$/i.exec(buf);
+    if (boolean_option('undo') && history && Number(history[2]) > 0)
+        return { name: history[1].toLowerCase(), count: Number(history[2]) };
     const matches = extcmds_match(buf,
         EXTCMD_FLAGS.ECM_IGNOREAC | EXTCMD_FLAGS.ECM_EXACTMATCH);
     if (matches.length !== 1) {
         await pline(`${visctrl(initiator)}${buf.slice(0, 60)}: unknown extended command.`);
         return null;
     }
-    return extcmdlist[matches[0]].ef_txt;
+    return { name: extcmdlist[matches[0]].ef_txt, count: 1 };
 }
 
 /* src/read.c:315 read_ok() — scrolls and spellbooks. Note the else arm is
@@ -1185,9 +1199,14 @@ export async function doextcmd() {
 
     /* keep repeating until we don't run help or quit */
     do {
-        name = await get_ext_cmd();
-        if (name === null)
+        const command = await get_ext_cmd();
+        if (command === null)
             return ECMD_OK; /* quit */
+        name = command.name;
+        // The host unwinds this stack before restoring. Do not await it or
+        // admit the history action to native/module command hooks.
+        if (name === 'undo') return doundo(command.count);
+        if (name === 'redo') return doredo(command.count);
         const entry = extcmdlist.find(e => e.ef_txt === name);
         const admission = await can_do_extcmd(entry);
         if (admission === false) {
@@ -1340,6 +1359,7 @@ const EXTCMD_FUNCS = {
     quit: ['./end.js', 'done2'],
     quiver: ['./wield.js', 'dowieldquiver'],
     read: () => doread(read_ok),
+    redo: doredo,
     redraw: doredraw,
     remove: ['./do_wear.js', 'doremring'],
     repeat: do_repeat,
@@ -1377,6 +1397,7 @@ const EXTCMD_FUNCS = {
     travel: dotravel,
     turn: ['./pray.js', 'doturn'],
     twoweapon: dotwoweapon,
+    undo: doundo,
     untrap: ['./trap.js', 'dountrap'],
     up: doup,
     vanquished: ['./insight.js', 'dovanquished'],
@@ -1643,10 +1664,12 @@ const MCMD_NOTHING = 0,
     MCMD_DOWN = 19, MCMD_DISMOUNT = 20, MCMD_MONABILITY = 21,
     MCMD_PICKUP = 22, MCMD_LOOT = 23, MCMD_TIP = 24, MCMD_EAT = 25,
     MCMD_DROP = 26, MCMD_REST = 27, MCMD_LOOK_HERE = 28, MCMD_LOOK_AT = 29,
-    MCMD_ATTACK_NEXT2U = 30, MCMD_UNTRAP_HERE = 31, MCMD_OFFER = 32,
-    MCMD_INVENTORY = 33, MCMD_CAST_SPELL = 34,
+    MCMD_PRAY = 30, MCMD_ENGRAVE = 31, MCMD_ATTRIBUTES = 32,
+    MCMD_PREVIOUS_MESSAGES = 33,
+    MCMD_ATTACK_NEXT2U = 34, MCMD_UNTRAP_HERE = 35, MCMD_OFFER = 36,
+    MCMD_INVENTORY = 37, MCMD_CAST_SPELL = 38, MCMD_JUMP = 39,
 
-    MCMD_THROW_OBJ = 35, MCMD_TRAVEL = 36;
+    MCMD_THROW_OBJ = 40, MCMD_TRAVEL = 41;
 
 // src/cmd.c:4422 mcmd_addmenu() — the act is the entry's identifier
 function mcmd_addmenu(win, act, txt) {
@@ -1723,6 +1746,10 @@ function there_cmd_menu_self(win, x, y, act) {
     mcmd_addmenu(win, MCMD_REST, 'Rest one turn'), ++K;
     mcmd_addmenu(win, MCMD_SEARCH, 'Search around you'), ++K;
     mcmd_addmenu(win, MCMD_LOOK_HERE, 'Look at what is here'), ++K;
+    mcmd_addmenu(win, MCMD_PRAY, 'Pray here'), ++K;
+    mcmd_addmenu(win, MCMD_ENGRAVE, 'Engrave here'), ++K;
+    mcmd_addmenu(win, MCMD_ATTRIBUTES, 'View attributes'), ++K;
+    mcmd_addmenu(win, MCMD_PREVIOUS_MESSAGES, 'Access memories'), ++K;
 
     if (num_spells() > 0)
         mcmd_addmenu(win, MCMD_CAST_SPELL, 'Cast a spell'), ++K;
@@ -1732,6 +1759,8 @@ function there_cmd_menu_self(win, x, y, act) {
             mcmd_addmenu(win, MCMD_UNTRAP_HERE,
                          'Attempt to disarm trap'), ++K;
     }
+    if (Jumping())
+        mcmd_addmenu(win, MCMD_JUMP, 'Jump'), ++K;
     return K;
 }
 
@@ -2037,12 +2066,27 @@ async function act_on_act(act, dx, dy) {
         cmdq_add_ec(CQ_CANNED, dountrap);
         cmdq_add_dir(CQ_CANNED, 0, 0, 1);
         break;
+    case MCMD_PRAY:
+        cmdq_add_ec(CQ_CANNED, dopray);
+        break;
+    case MCMD_ENGRAVE:
+        cmdq_add_ec(CQ_CANNED, doengrave);
+        break;
+    case MCMD_ATTRIBUTES:
+        cmdq_add_ec(CQ_CANNED, doattributes);
+        break;
+    case MCMD_PREVIOUS_MESSAGES:
+        cmdq_add_key(CQ_CANNED, '\x10');
+        break;
     case MCMD_OFFER:
         cmdq_add_ec(CQ_CANNED, dosacrifice);
         cmdq_add_userinput(CQ_CANNED);
         break;
     case MCMD_CAST_SPELL:
         cmdq_add_ec(CQ_CANNED, docast);
+        break;
+    case MCMD_JUMP:
+        cmdq_add_ec(CQ_CANNED, dojump);
         break;
     default:
         break;
@@ -2123,6 +2167,18 @@ async function doclicklook() {
     game.context.move = 0;
     await auto_describe(cc.x, cc.y);
 
+    return ECMD_OK;
+}
+
+// Recorder patch 007 lists these native no-op handlers. UNDO.md gives the
+// port's host responsibility for history; a synchronous signal unwinds here.
+function doundo(count = 1) {
+    game._historyCommand?.('undo', count);
+    return ECMD_OK;
+}
+
+function doredo(count = 1) {
+    game._historyCommand?.('redo', count);
     return ECMD_OK;
 }
 
@@ -2377,21 +2433,35 @@ export async function rhack(key, resumeAtInput = false) {
     const num_pad_count = !!game.Cmd?.num_pad;
     if (live_input && !game.in_doagain
         && (num_pad_count ? ch0 === 'n' : (ch0 >= '0' && ch0 <= '9'))) {
-        let cnt = 0;
+        let cnt = 0, backspaced = false, showzero = true;
         if (num_pad_count) {
             key = await nhgetch('count');
             ch0 = String.fromCharCode(key);
         }
-        while (ch0 >= '0' && ch0 <= '9') {
-            cnt = 10 * cnt + (ch0.charCodeAt(0) - 48);
-            if (cnt > 9) {
+        for (;;) {
+            if (ch0 >= '0' && ch0 <= '9') {
+                cnt = Math.min(LARGEST_INT, 10 * cnt + ch0.charCodeAt(0) - 48);
+                showzero = ch0 === '0';
+            } else if (ch0 === '\b' || ch0 === '\x7f') {
+                // src/cmd.c:5099 get_count(): erase a digit without leaving
+                // the count reader; another erase at zero ends the count.
+                if (!cnt) break;
+                showzero = false;
+                cnt = Math.trunc(cnt / 10);
+                backspaced = true;
+            } else {
+                break;
+            }
+            if (cnt > 9 || backspaced) {
                 /* src/cmd.c:5070 — clear_nhwindow(WIN_MESSAGE) then
                    custompline(SUPPRESS_HISTORY, "Count: %ld"). The cursor
                    parks at the end of the text (recorded cursor [9,0] for
                    "Count: 20"), the same shape as the other topline
                    prompts. */
                 await tty_clear_nhwindow_message(game._topl_cury || 0);
-                const ctext = `Count: ${cnt}`;
+                const ctext = backspaced && !cnt && !showzero
+                    ? 'Count: ' : `Count: ${cnt}`;
+                if (ctext !== 'Count: ') backspaced = false;
                 game._pending_message = ctext;
                 game._toplin = TOPLINE_SPECIAL_PROMPT;
                 paint_topline();
@@ -4372,6 +4442,17 @@ export function cmd_from_func(name, owner = game) {
     return ret;
 }
 
+// src/cmd.c:3087 cmd_from_ecname()
+export function cmd_from_ecname(ecname) {
+    for (const extcmd of extcmdlist) {
+        if (extcmd.ef_txt === ecname) {
+            const key = cmd_from_func(extcmd.ef_txt);
+            return key !== '\0' ? visctrl(key) : `#${ecname}`;
+        }
+    }
+    return '';
+}
+
 // src/cmd.c:985 makemap_prepost() — the work before (pre) and after
 // replacing the current level in place: #wizmakemap, and the des-file test
 // loader (sp_lev.c lspo_reset_level()/lspo_finalize_level())
@@ -4946,4 +5027,70 @@ export async function doextlist() {
     }
     tty_destroy_nhwindow(menuwin);
     return ECMD_OK;
+}
+
+// src/cmd.c:758 extcmd_via_menu(); choose successive command-name letters.
+async function extcmd_via_menu() {
+    const MAX_EXT_CMD = 200;
+    let cbuf = '', biggest = 0;
+    for (;;) {
+        const choices = extcmds_match(cbuf, EXTCMD_FLAGS.ECM_NOFLAGS)
+            .map(index => extcmdlist[index]);
+        for (const choice of choices)
+            biggest = Math.max(biggest, choice.ef_desc.length);
+        if (choices.length > MAX_EXT_CMD) {
+            await impossible(`Exceeded ${MAX_EXT_CMD} extended commands in doextcmd() menu; 'extmenu' disabled.`);
+            game.flags.extmenu = false;
+            return null;
+        }
+        if (choices.length <= 1)
+            return choices.length ? choices[0].ef_txt : null;
+
+        const win = tty_create_nhwindow(NHW_MENU);
+        tty_start_menu(win, MENU_BEHAVE_STANDARD);
+        let prompt = '', wastoolong = false, prevaccelerator = '', acount = 0;
+        const one_per_line = choices.length < ROWNO - 3;
+        for (let i = 0; i < choices.length; ++i) {
+            const accelerator = choices[i].ef_txt[cbuf.length];
+            if (accelerator !== prevaccelerator || one_per_line)
+                wastoolong = false;
+            if (accelerator !== prevaccelerator || one_per_line
+                || (acount >= 2 && prompt.length + 4 + choices[i].ef_txt.length
+                    >= Math.min(QBUFSZ, COLNO - 6))) {
+                if (acount) {
+                    tty_add_menu(win, null, prevaccelerator, prevaccelerator,
+                        0, ATR_NONE, NO_COLOR, prompt.padEnd(biggest + 15), MENU_ITEMFLAGS_NONE);
+                    acount = 0;
+                    if (accelerator === prevaccelerator && !one_per_line)
+                        wastoolong = true;
+                }
+            }
+            prevaccelerator = accelerator;
+            if (!acount || one_per_line) {
+                prompt = `${wastoolong ? 'or ' : ''}${choices[i].ef_txt} [${choices[i].ef_desc}]`;
+            } else if (acount === 1) {
+                prompt = `${wastoolong ? 'or ' : ''}${choices[i - 1].ef_txt} or ${choices[i].ef_txt}`;
+            } else {
+                prompt += ' or ' + choices[i].ef_txt;
+            }
+            ++acount;
+        }
+        if (acount)
+            tty_add_menu(win, null, prevaccelerator, prevaccelerator,
+                0, ATR_NONE, NO_COLOR, prompt.padEnd(biggest + 15), MENU_ITEMFLAGS_NONE);
+        tty_end_menu(win, `Extended Command: ${cbuf}`.slice(0, QBUFSZ - 1));
+        const picks = await tty_select_menu(win, PICK_ONE);
+        await tty_destroy_nhwindow(win);
+        if (picks.length === 1) {
+            if (cbuf.length > QBUFSZ - 2) {
+                await impossible(`Too many chars (${cbuf.length}) entered in extcmd_via_menu()`);
+                return null;
+            }
+            cbuf += picks[0];
+        } else if (cbuf) {
+            cbuf = '';
+        } else {
+            return null;
+        }
+    }
 }

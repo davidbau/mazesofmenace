@@ -938,6 +938,7 @@ export async function breakchestlock(box, destroyit) {
         box.olocked = 0;
         box.obroken = 1;
         box.lknown = 1;
+        if (ext_obj(box)) commit_force_messages();
         await ext_own_object_hook('object_used', box, { how: 'broken' });
         return;
     }

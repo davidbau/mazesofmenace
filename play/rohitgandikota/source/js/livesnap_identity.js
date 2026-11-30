@@ -163,10 +163,9 @@ export function projectIdentityState(global, registry, launch) {
         root.flags[field] = enumIndex(registry, wire === 'initialGender' ? 'gender' : wire, player[wire]);
     check(['male', 'female'].includes(player.gender), 'player.gender', 'native female flag is binary');
     check(root.flags.initgend < 2, 'player.initialGender', 'native starting gender is binary');
+    // polyself.c:polymon changes flags.female while parking human gender in
+    // u.mfemale, which the separate hero projection restores.
     root.flags.female = player.gender === 'female';
-    const poly = global.hero?.polymorph;
-    if (poly && poly.currentSpecies !== poly.baseSpecies)
-        check(poly.savedHumanGender === player.gender, 'player.gender', 'distinct active polymorph gender has no unambiguous wire field');
     root.pantheon = enumIndex(registry, 'pantheon', saved.selectedPantheon);
     root.urole = { ...roles[root.flags.initrole] }; root.urace = races[root.flags.initrace];
     check(root.urole.name && root.urace, 'player', 'native role/race is unavailable');
@@ -317,8 +316,6 @@ export function captureIdentityState(root, registry, gameId = root.gameId) {
     check(role, 'player.role', 'selected role is missing');
     check(['d', 'c', 'h', 'n', '\0', undefined, ''].includes(root.preferred_pet),
           'player.preferredPet', 'unknown native pet preference');
-    if (root.u && root.u.umonnum !== root.u.umonster)
-        check(!!root.u.mfemale === !!f.female, 'player.gender', 'distinct active polymorph gender has no unambiguous wire field');
     const player = { name: wireText(root.plname, 'player.name'), role: enumKey(registry, 'role', f.initrole),
         race: enumKey(registry, 'race', f.initrace), gender: f.female ? 'female' : 'male',
         initialGender: enumKey(registry, 'gender', f.initgend), alignment: enumKey(registry, 'alignment', f.initalign),

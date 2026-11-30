@@ -1949,10 +1949,6 @@ export async function doeat() {
 
 // src/eat.c:2099 fprefx() — the "start to eat" feedback for ordinary food.
 // Returns false when the meal is aborted (a pyrolisk egg explodes).
-//
-// The recording pins the build flags: seed0016's apple prints "Delicious!
-// Must be a Macintosh!", which is the #if MACOS arm, so the reference build
-// defines MACOS (and, being macOS, UNIX — the PEAR fallthrough).
 async function fprefx(otmp) {
     const give_feedback = async () => {
         await pline(`This ${singular(otmp, xname)} is ${
@@ -2046,13 +2042,8 @@ async function fprefx(otmp) {
         } else if (otmp.otyp === ONAMES.APPLE && otmp.cursed && !Sleep_resistance()) {
             ; /* skip core joke; feedback deferred til fpostfx() */
 
-        /* KMH -- Why should Unix have all the fun?
-           We check MACOS before UNIX to get the Apple-specific apple
-           message; the '#if UNIX' code will still kick in for pear.
-           (the reference build defines MACOS and UNIX) */
-        } else if (otmp.otyp === ONAMES.APPLE) {
-            await pline('Delicious!  Must be a Macintosh!');
-        } else if (otmp.otyp === ONAMES.PEAR) {
+        /* Recorder patch 008 uses the UNIX joke on every build host. */
+        } else if (otmp.otyp === ONAMES.APPLE || otmp.otyp === ONAMES.PEAR) {
             if (!Hallucination()) {
                 await pline('Core dumped.');
             } else {

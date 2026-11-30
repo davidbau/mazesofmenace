@@ -37,6 +37,28 @@
 // so explicit and elided defaults compare equal. Only members marked
 // "O, absent", fields that an object's type does not select, and all-default
 // map columns are left out.
+//
+// Call and order. phase2-adapter.mjs session.exportLivesnap() calls
+// exportLivesnap() only when the last observation's phase is 'command'
+// (phase2/README.md, `exportLivesnap()`). The export runs in four passes:
+//
+//   1. prepareWriter(): list the retained levels (retainedLevels()) and give
+//      every object and monster its owning part (FIELDS 10.1), so that each
+//      reference can be written with its part scope;
+//   2. globalDocument(): the global part (FIELDS 4.1 GlobalDocument), from
+//      IdentityState to the Phase II module extension (FIELDS 4.1.1);
+//   3. levelDocument() for each retained level (FIELDS 8.1 LevelDocument),
+//      then presentationDocument() (FIELDS 14);
+//   4. the manifest (FIELDS 2.1), which lists the parts and the
+//      `requirements` the module and map-description extensions add.
+//
+// Known gaps, each listed with its evidence in docs/testing.md, "Deliberate
+// gaps": two live timers with one `tid` (a bones level's timers keep their
+// ids) are written as one `timer:<tid>` entry, since FIELDS 0 allows no
+// other timer id; and the screen state FIELDS 14 cannot carry (top-line
+// text C has marked empty, which status fields are still highlighted, an
+// attribute change C has not redrawn, raw-printed WIZKIT errors, a UTF-8
+// symbol the recorder did not capture) is not written.
 
 import SCHEMA from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import { KEYS, OBJECT_CONDITION, OBJECT_STATE, VALUES } from './livesnap_registry.js';
@@ -45,6 +67,7 @@ import {
 } from './dungeon.js';
 import { dungeon_at } from './dungeon_table.js';
 import { menuOverlay } from './tty_menu.js';
+import { status_hilite_linestr_done, status_hilite_linestr_gather } from './display.js';
 import { isaac64_init } from './isaac64.js';
 import { messageWindow } from './tty_message.js';
 import { game } from './gstate.js';
@@ -52,10 +75,12 @@ import { enabled_extension_records, extension_save_identity } from './extensions
 import { init_oracles } from './rumors.js';
 import { RANDOM_TEXT_FILES } from './random_text_data.js';
 import { lcase } from './hacklib.js';
+import { changed_key_binds, key2txt } from './cmd.js';
+import { AUTOCOMP_ADJ, AUTOCOMPLETE, extcmdlist } from './extcmdlist_data.js';
 import {
     ALTAR, DBWALL, DOOR, DRAWBRIDGE_DOWN, DRAWBRIDGE_UP, FOUNTAIN, G_EXTINCT, G_GENOD,
     GRAVE, I_SPECIAL, ICE, IRONBARS, LADDER, LS_OBJECT, MGIVENNAME, MV_KNOWS_EGG,
-    NON_PM, OBJ_BURIED, OBJ_CONTAINED, OBJ_DELETED, OBJ_FLOOR, OBJ_INVENT, OBJ_MIGRATING,
+    NHCORE_ENTER_TUTORIAL, NON_PM, OBJ_BURIED, OBJ_CONTAINED, OBJ_DELETED, OBJ_FLOOR, OBJ_INVENT, OBJ_MIGRATING,
     OBJ_MINVENT, OBJ_ONBILL, ORACLEFILE, ROOMOFFSET, SDOOR, SHOPBASE, SINK, STONE,
     THRONE, TIMER_LEVEL, TOPLINE_EMPTY, TOPLINE_NEED_MORE, TREE, VISITED,
 } from './const.js';
@@ -79,11 +104,16 @@ export function int64(value) {
 // monster type an extension module appended to the game's tables
 // (js/extension_api.js build_object_type(), build_monster_type()) carries
 // its content id as mod_id, and its key is `mod:<content id>` (FIELDS
-// 4.1.1, "Added types").
+// 4.1.1, "Added types"). So is a module artifact's, whose index the host
+// keeps in its artifact registry (js/extension_api.js make_artifact()).
+const moduleArtifact = (index) => {
+    for (const [id, a] of game.extensionRuntime?.types?.artifacts ?? []) if (a.index === index) return { mod_id: id };
+    return null;
+};
 export function key(table, index) {
     const keys = KEYS[table] ?? VALUES[table];
     const added = table === 'object' ? game.objects?.[index]
-        : table === 'monster' ? game.mons?.[index] : null;
+        : table === 'monster' ? game.mons?.[index] : table === 'artifact' ? moduleArtifact(index) : null;
     return keys?.[index] ?? (added?.mod_id ? `mod:${added.mod_id}` : null);
 }
 
@@ -245,7 +275,7 @@ export function prepareWriter(state) {
 
 // ── Global part: identity, time, RNG, player, flags (FIELDS 4.2-4.6) ──
 
-// FIELDS 4.2. nextEntity is C's context.ident, the one m_id/o_id counter;
+// IdentityState (FIELDS 4.2). nextEntity is C's context.ident, the one m_id/o_id counter;
 // nextTimer is svt.timer_id; dungeon.c add_branch()'s static branch_id is
 // the branch count, since every branch is made at dungeon set-up;
 // heroSequence is C's hero_seq. No light is anonymous in 5.0, so
@@ -262,13 +292,13 @@ function identityState(w, gameId) {
     };
 }
 
-// FIELDS 4.3. The clock is pinned, so both elapsed counters are 0; the
-// birth instant is config.datetime as local time shifted by tzOffset.
-function timeState(w, launch, turns) {
-    const d = launch.datetime;
-    const local = Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8),
-        +d.slice(8, 10), +d.slice(10, 12), +d.slice(12, 14));
-    const birth = new Date(local + (launch.tzOffset ?? 0) * 60000);
+// TimeState (FIELDS 4.3). The clock is pinned, so both elapsed counters are 0. The
+// birth instant is u.ubirthday, a time_t: in a new game it is
+// config.datetime read as local time and shifted by tzOffset, but a game
+// restored from a save keeps the birthday its save holds (restore.c
+// restgamestate()), which shirt designs (read.c hawaiian_design()) read.
+function timeState(w, turns) {
+    const birth = new Date(w.state.ubirthday * 1000);
     return {
         moves: int64(w.state.moves),
         turnSequence: int64(turns),
@@ -278,10 +308,12 @@ function timeState(w, launch, turns) {
     };
 }
 
-// FIELDS 4.4. js/isaac64.js keeps C's ISAAC64 state as BigInts:
+// RngState (FIELDS 4.4). js/isaac64.js keeps C's ISAAC64 state as BigInts:
 // a (accumulator), b (lastResult), c (counter), n (remaining), m (memory),
 // r (results). state.coreCtx is the core stream, state.displayCtx the
-// display one; `lua` is a fresh, never-advanced stream from the seed.
+// display one; `lua` is a fresh, never-advanced stream from the seed, since
+// FIELDS 4.4 reserves it and Lua's random calls draw from core. The streams
+// are copied word for word, so an import continues the same sequences.
 const hex64 = (v) => BigInt.asUintN(64, BigInt(v)).toString(16).padStart(16, '0');
 
 function rngStream(ctx) {
@@ -300,7 +332,7 @@ function seededStream(seed) {
     return rngStream(isaac64_init(bytes));
 }
 
-// FIELDS 4.5. plname, the role/race/alignment of u_init, flags.female and
+// PlayerIdentity (FIELDS 4.5). plname, the role/race/alignment of u_init, flags.female and
 // flags.initgend (the gender chosen at start), pl_character, the rc file's
 // pettype (gp.preferred_pet), pet names and gp.pl_fruit.
 const PREFERRED_PET = { d: 'little dog', c: 'kitten', h: 'pony' };
@@ -397,6 +429,9 @@ function directionKeyLayout(iflags) {
 const MENU_INVERT = ['toggle every row', 'skip protected rows when selecting',
     'never toggle protected rows'];
 const PREVMSG = { s: 'single message', c: 'combination', f: 'full history', r: 'reversed history' };
+// MSGTYP_NORMAL 0, NOREP 1, NOSHOW 2, STOP 3 (hack.h). A rule is negative
+// only inside hide_unhide_msgtypes()'s bracket, never at a command boundary.
+export const MSGTYPE_ACTIONS = ['show', 'suppress repeats', 'hide', 'stop for acknowledgement'];
 
 function gameplayFlags(w) {
     const s = w.state;
@@ -434,13 +469,24 @@ function gameplayFlags(w) {
         directionKeyLayout: directionKeyLayout(s.iflags),
         menuInvertBehavior: MENU_INVERT[s.iflags.menuinvertmode],
         previousMessageDisplay: PREVMSG[s.iflags.prevmsg_window] ?? 'single message',
-        // The rule chains and key bindings: options.c apelist, the MSGTYPE
-        // chain and non-default BIND/AUTOCOMPLETE entries. Not yet mapped
-        // from the port's tables; empty means no per-game overrides.
-        autopickupExceptions: [],
-        messageRules: [],
-        commandBindings: [],
-        commandAutocompletions: [],
+        // ga.apelist (AUTOPICKUP_EXCEPTION, options.c): C prepends each new
+        // exception and check_autopickup_exceptions() takes the first match
+        // from the head, so list order is FIELDS 4.6's rule-test order.
+        autopickupExceptions: chain(s.ga?.apelist, 'next').map((ape) => ({
+            pattern: ape.pattern, action: ape.grab ? 'always pick up' : 'never pick up' })),
+        // gp.plinemsg_types (MSGTYPE): likewise prepended, and msgtype_type()
+        // returns the first match from the head, FIELDS 4.6's first-match order.
+        messageRules: chain(s.gp?.plinemsg_types, 'next').map((rule) => ({
+            pattern: rule.pattern, action: MSGTYPE_ACTIONS[Math.abs(rule.msgtype)] })),
+        // The non-default bindings exactly as cmd.c get_changed_key_binds()
+        // lists them for #saveoptions: the player's BINDs off their
+        // compiled-in key, then `nothing` for each unbound default key. The
+        // key is cmd.c key2txt()'s spelling, which is FIELDS 4.6's.
+        commandBindings: changed_key_binds(s).map(([k, command]) => ({ key: key2txt(k), command })),
+        // cmd.c all_options_autocomplete(): every extcmdlist[] row whose
+        // autocompletion the player changed (AUTOCOMP_ADJ), in table order.
+        commandAutocompletions: (s.extcmdFlags ?? []).flatMap((fl, i) => (fl & AUTOCOMP_ADJ
+            ? [{ command: extcmdlist[i].ef_txt, enabled: Boolean(fl & AUTOCOMPLETE) }] : [])),
     });
 }
 
@@ -655,6 +701,17 @@ const traits = (mask) => Object.entries(VALUES.migrationTrait)
     .filter(([bit]) => mask & bit).map(([, k]) => k);
 const historicalId = (kind, n) => (n ? `${kind}:${n}` : null);
 
+// The coordinate of a square's location record (js/game.js holds them in
+// level.locations[x][y] and they carry no coordinate of their own), as C's
+// gx.xlock.door is a pointer into levl[][].
+function squareOf(state, loc) {
+    for (const [x, col] of state.level.locations.entries()) {
+        const y = col.indexOf(loc);
+        if (y >= 0) return [x, y];
+    }
+    return null;
+}
+
 function lockAttempt(w) {
     // gx.xlock (js/lock.js state.xlock): picktyp is the tool's otyp while
     // picking, or is_blade (1) / 0 while forcing.
@@ -666,7 +723,7 @@ function lockAttempt(w) {
         method: tool ? { kind: 'picking', tool }
             : { kind: 'forcing', force: x.picktyp ? 'blade' : 'blunt' },
         magicKey: Boolean(x.magic_key), box: w.objectRef(x.box),
-        door: x.door ? [x.door.x, x.door.y] : null,
+        door: x.door ? squareOf(w.state, x.door) : null,
     };
 }
 
@@ -722,24 +779,30 @@ function commandContext(w) {
             warned: Boolean(c.digging.warned), quiet: Boolean(c.digging.quiet),
         },
         lockAttempt: lockAttempt(w),
-        tin: { object: w.objectRef(c.tin.tin), usedTurns: c.tin.usedtime,
+        tin: { object: w.objectRef(c.tin.tin ?? leftBehind(w, 'o_id', c.tin.o_id)), usedTurns: c.tin.usedtime,
             requiredTurns: c.tin.reqtime },
-        spellbook: { object: w.objectRef(c.spbook.book), remainingDelay: c.spbook.delay },
+        spellbook: { object: w.objectRef(c.spbook.book ?? leftBehind(w, 'o_id', c.spbook.o_id)), remainingDelay: c.spbook.delay },
         takeoff: { remainingMask: int64(c.takeoff.mask), currentMask: int64(c.takeoff.what),
             remainingDelay: c.takeoff.delay, cancelledPuttingOn: Boolean(c.takeoff.cancelled_don),
             verb: c.takeoff.disrobing ?? '' },
-        meal: { object: w.objectRef(v.piece), usedTurns: v.usedtime, requiredTurns: v.reqtime,
+        meal: { object: w.objectRef(v.piece ?? leftBehind(w, 'o_id', v.o_id)), usedTurns: v.usedtime, requiredTurns: v.reqtime,
             nutritionPerTurnCode: v.nmod, couldChoke: Boolean(v.canchoke),
             fullWarningGiven: Boolean(v.fullwarn), eating: Boolean(v.eating),
             resetAtTurnEnd: Boolean(v.doreset) },
         // context.engraving.nextc points into text; the port holds its index.
+        // A reference must name an entity of the record, and a bare finger
+        // is C's &hands_obj, which is none (a restored game holds a copy of
+        // it), so a stylus outside the record is written as null (FIELDS
+        // 12.1, nullable `stylus`); the import reads a null stylus with text
+        // left to engrave as the finger again.
         engraving: { text: c.engraving.text, nextCharacterIndex: c.engraving.nextc ?? 0,
-            stylus: w.objectRef(c.engraving.stylus), type: ENGRAVING_TYPE[c.engraving.type],
+            stylus: w.owner.has(c.engraving.stylus) ? w.objectRef(c.engraving.stylus) : null, type: ENGRAVING_TYPE[c.engraving.type],
             position: xy(c.engraving.pos), actionCount: c.engraving.actionct },
         warningTarget: { objectTraits: traits(c.warntype.obj),
             polymorphedTraits: traits(c.warntype.polyd),
             species: species(c.warntype.speciesidx) },
-        polearm: { lastTarget: w.monsterRef(c.polearm.hitmon) },
+        // A target on a level the hero left is known by its m_id alone.
+        polearm: { lastTarget: w.monsterRef(c.polearm.hitmon ?? leftBehind(w, 'm_id', c.polearm.m_id)) },
         splitObjects: { parent: historicalId('object', c.objsplit.parent_oid),
             child: historicalId('object', c.objsplit.child_oid) },
         tribute: { enabled: Boolean(c.tribute.enabled), bookStocked: Boolean(c.tribute.bookstock),
@@ -764,8 +827,7 @@ function commandContext(w) {
         lastMonsterCombatNoiseWasFar: Boolean(s.gf?.far_noise),
         lastWarningWailMove: int64(s.wailmsg),
         lastShopkeeperFollowMessageMove: int64(s.gf?.followmsg),
-        // shk.c's static pickmovetime, which branch p2-undo moves from a
-        // js/shk.js binding to state.shk_pickmovetime; 0 until then.
+        // shk.c pick_pick()'s static pickmovetime (js/shk.js).
         lastShopkeeperPickComplaintMove: int64(s.shk_pickmovetime),
         deferredDecorPending: Boolean(s.iflags.defer_decor),
         monsterAlignmentCacheMove: int64(align?.oldmoves),
@@ -774,9 +836,12 @@ function commandContext(w) {
         inventoryLetterCursor: s.lastinvnr,
         // iflags.travelcc; x 0 is C's "no remembered target".
         rememberedTravelTarget: travelcc?.x ? xy(travelcc) : null,
-        // No such counters in the port's C source.
-        unsafeWaitWarningCount: 0,
-        unsafeSearchWarningCount: 0,
+        // The int counters do.c cmd_safety_prevention() bumps while
+        // cmdassist is off and a monster or danger refuses the command:
+        // gd.did_nothing_flag for donull(), ga.already_found_flag for
+        // dosearch() (js/cmd.js cmdSafetyPrevention()).
+        unsafeWaitWarningCount: s.did_nothing_flag ?? 0,
+        unsafeSearchWarningCount: s.already_found_flag ?? 0,
         lastHitPosition: [s.gb.bhitpos.x, s.gb.bhitpos.y],
         lastMonsterCorpseDestroyed: Boolean(s.gd?.disintegested),
         // eat.c's statics save_hs / saved_hs.
@@ -861,7 +926,9 @@ function scriptState(w) {
                 levelEnter: [], levelLeave: [],
                 endTurn: cb?.end_turn ? ['tutorial turn'] : [],
             },
-            tutorialTransitionAvailable: true,
+            // nhlua.c tutorial() clears both nhcore_call_available[] gates
+            // on leaving the tutorial (js/nhlua.js tutorial()).
+            tutorialTransitionAvailable: w.state.gl?.nhcore_call_available?.[NHCORE_ENTER_TUTORIAL] !== false,
             // The quest pager's cached script state (js/questpgr.js
             // initializeQuestPagerLua() keeps it in state.questlua).
             questTextLoaded: Boolean(w.state.questlua),
@@ -1194,10 +1261,11 @@ export function progressState(w) {
     KEYS.artifact.forEach((name, i) => {
         if (name) artifacts[name] = bools(state.artiexist?.[i], ARTIFACT_ROWS);
     });
-    // A module's artifacts follow, with the same flags; the host keeps no
-    // artiexist[] entry for them yet (js/extension_api.js), so all are false.
-    for (const id of state.extensionRuntime?.types?.artifacts.keys() ?? [])
-        artifacts[`mod:${id}`] = bools(undefined, ARTIFACT_ROWS);
+    // A module's artifacts follow, with the same flags (FIELDS 4.1.1,
+    // "Added artifacts"), from the artiexist[] entry at the index the host
+    // gave each (js/extension_api.js make_artifact()).
+    for (const [id, a] of state.extensionRuntime?.types?.artifacts ?? [])
+        artifacts[`mod:${id}`] = bools(state.artiexist?.[a.index], ARTIFACT_ROWS);
     const monsterVitality = vitality(state, state.mvitals);
     // svk.killer: the head is the immediate killer, `next` the delayed
     // ones, newest first (end.c delayed_killer()).
@@ -1220,7 +1288,7 @@ export function progressState(w) {
         },
         artifacts,
         // svd.artidisco[], 0-terminated discovery order of artifact indexes.
-        artifactDiscoveryOrder: (state.artidisco ?? []).filter(Boolean).map((i) => KEYS.artifact[i]),
+        artifactDiscoveryOrder: (state.artidisco ?? []).filter(Boolean).map((i) => key('artifact', i)),
         monsterVitality,
         remainingOracles: oracles,
         castleTune: state.svt?.tune ?? state.tune ?? '',   // svt.tune
@@ -1301,6 +1369,17 @@ const alignment = (value) => key('alignment', value);
 
 // The part that owns an entity: its claimed part, or the part being written.
 const ownerOf = (w, entity) => w.owner.get(entity) ?? w.part;
+
+// save.c saveobjchn() and savemonchn() keep a context pointer to an entity
+// on a level the hero leaves by its id alone (victual, tin and spbook by
+// o_id, polearm by m_id), and restore.c points it back when that level is
+// read again: the entity with that id on such a level, or null.
+function leftBehind(w, key, id) {
+    if (!id) return null;
+    for (const [entity, part] of w.owner)
+        if (entity[key] === id && part !== w.currentLevel.id && part !== 'global') return entity;
+    return null;
+}
 
 // Lookups built once per export, kept on the writer (never on game state):
 // monsters by m_id, the shopkeeper whose bill names an o_id, and the timer
@@ -1814,6 +1893,9 @@ function allTimers(w) {
         : lev.timers ?? []).map((timer) => ({ timer, level: lev.id })));
 }
 
+// Timer (FIELDS 9.5). Its id is `timer:<tid>` (FIELDS 0); a bones level's
+// timer can share a tid with a live one, and the two then write one id
+// (docs/testing.md, "Deliberate gaps").
 // struct timer: timeout is the absolute move it fires, tid its id,
 // func_index its timeout_funcs[] row, arg the object (TIMER_OBJECT) or, for
 // melt_ice_away (TIMER_LEVEL), the square packed as (x << 16) | y.
@@ -1830,7 +1912,8 @@ export function timerRecord(w, timer, level = w.currentLevel.id) {
     };
 }
 
-// ── Global collections (FIELDS 10) ──
+// ── Global collections (FIELDS 10.1 GlobalEntities, 10.2 GlobalOrdering,
+// 10.3 Scheduler) ──
 
 // Every light, in order: the live chain (gl.light_base, the current level's
 // and the global lights together), then each level the hero left, in
@@ -2102,14 +2185,16 @@ const arrival = (d = {}) => ({ area: rect(d.lx, d.ly, d.hx, d.hy),
 //
 // svr.rooms[0..nroom) then gs.subrooms[] in slot order; room:<n> is the
 // rooms[] slot, a subroom's from MAXNROFROOMS + 1, which the port keeps in
-// roomnoidx (js/dungeon.js ROOM_INDEX()). A saved level keeps no subroom
-// array of its own, so its subrooms are gathered from the rooms' sbrooms.
+// roomnoidx (js/dungeon.js ROOM_INDEX()). Every level's subrooms are
+// gathered from its rooms' sbrooms: a saved level keeps no subroom array,
+// and state.subrooms is not rebuilt when a level is loaded from bones
+// (recordings/bones.c/bones-artifact-recorded-on-restore, where it held none
+// while a room had one, so the record named an undefined subroom).
 function roomList(state, lev) {
     const main = lev.level.rooms.slice(0, lev.level.nroom);
     // A subroom can hold subrooms of its own, so gather them all.
     const nested = (r) => (r.sbrooms ?? []).slice(0, r.nsubrooms).flatMap((sub) => [sub, ...nested(sub)]);
-    const subs = lev.current ? (state.subrooms ?? []).slice(0, state.nsubroom ?? 0)
-        : main.flatMap(nested).sort((a, b) => ROOM_INDEX(a) - ROOM_INDEX(b));
+    const subs = main.flatMap(nested).sort((a, b) => ROOM_INDEX(a) - ROOM_INDEX(b));
     return [...main.map((r, i) => [`room:${i}`, r]),
         ...subs.map((r) => [`room:${ROOM_INDEX(r)}`, r])];
 }
@@ -2136,7 +2221,8 @@ function roomRecord(w, id, r, ids) {
     };
 }
 
-// ── Entities (FIELDS 9.1-9.7) ──
+// ── Level entities (FIELDS 9.1 Trap, 9.2 Engraving, 9.3 Stairway, 9.7
+// Region, 9.10 WaterLevelState; LongWorm (9.6) is in levelDocument()) ──
 
 const ENGRAVING_TYPES = [null, 'dust', 'engraving', 'burn', 'mark', 'blood', 'headstone'];
 
@@ -2245,7 +2331,8 @@ export function levelDocument(w, lev) {
     // light_base entries whose target this level owns, in chain order.
     const lights = lev.lights.filter((ls) => w.owner.get(ls.id) === lev.id)
         .map((ls, i) => lightRecord(w, ls, i + 1));
-    // worm.c wtails..wheads per wormno (level.worms[n].segments) and wgrowtime.
+    // LongWorm (FIELDS 9.6): worm.c wtails..wheads per wormno
+    // (level.worms[n].segments) and wgrowtime.
     const worms = [];
     (level.worms ?? []).forEach((worm, n) => {
         const m = worm && monsters.find((x) => x.wormno === n);
@@ -2388,8 +2475,10 @@ export function presentationDocument(w) {
             skipSimilarTerrain: Boolean(i.getloc_moveskip),
             petHighlightAttribute: ATTRS[i.wc2_petattr] ?? 'inverse',
         },
-        // Symbol, custom-glyph, status-highlight and menu-color overrides are
-        // left at their defaults (see the report in the commit message).
+        // Symbol and custom-glyph overrides are left at their defaults: the
+        // options menu cannot change them, and an import reads them again
+        // from the record's own rc file (SYMBOLS). Status highlights and
+        // menu colours, which the menu can add and remove, are written.
         displayOptions: {
             useColor: Boolean(i.wc_color), useInverse: Boolean(i.wc_inverse),
             customColors: Boolean(i.customcolors), customSymbols: Boolean(i.customsymbols),
@@ -2407,6 +2496,8 @@ export function presentationDocument(w) {
             menuOverlay: menuOverlay(state),
             useMenuColor: Boolean(i.use_menu_color),
             topScoresWindow: Boolean(i.toptenwin),
+            statusHighlightRules: statusHighlightRules(state),
+            menuColorRules: menuColorRules(state),
         },
         drawnGlyphs: drawn,
         // The status line's time (status_vals[BL_TIME], state._statusTimeShown)
@@ -2417,7 +2508,30 @@ export function presentationDocument(w) {
     };
 }
 
-// ── Global part (FIELDS 4.1) ──
+// FIELDS 14 statusHighlightRules: botl.c status_hilite_linestr_gather()'s
+// rule strings, which are in the order FIELDS names (fields in status-field
+// order, each field's rules in add order, then the condition rules grouped
+// by colour and attributes), as the options menu lists them.
+// The list is a scratch one that C frees after each use, as done() does.
+function statusHighlightRules(state) {
+    status_hilite_linestr_gather(state);
+    const rules = state.gb.status_hilite_str.map((row) => row.str);
+    status_hilite_linestr_done(state);
+    return rules;
+}
+
+// FIELDS 14 menuColorRules, in declaration order: coloratt.c
+// add_menu_coloring_parsed() prepends each rule to gm.menu_colorings.
+function menuColorRules(state) {
+    const rules = [];
+    for (let rule = state.gm?.menu_colorings; rule; rule = rule.next) {
+        rules.push({ pattern: rule.origstr,
+            colorSpec: MENU_COLORS[rule.color] + (rule.attr ? `&${ATTRS[rule.attr]}` : '') });
+    }
+    return rules.reverse();
+}
+
+// ── Global part (FIELDS 4.1 GlobalDocument) ──
 
 const RULESET = { name: 'NetHack', version: '5.0.0', variant: 'upstream' };
 
@@ -2427,7 +2541,7 @@ function globalDocument(w, launch, counters) {
         format: 'nethack-livesnap-global-1', schemaVersion: 1, ruleset: { ...RULESET },
         partId: 'global',
         identity: identityState(w, counters.gameId),
-        time: timeState(w, launch, counters.turns),
+        time: timeState(w, counters.turns),
         rng: { core: rngStream(w.state.coreCtx), display: rngStream(w.state.displayCtx),
             lua: seededStream(launch.seed) },
         player: playerIdentity(w, launch),
@@ -2474,7 +2588,8 @@ function moduleExtensions(w) {
     } };
 }
 
-// ── Manifest and envelope (FIELDS 0, 2) ──
+// ── Manifest and envelope (FIELDS 0 session record; FIELDS 2.1 Manifest,
+// 2.4 Checkpoint, 2.5 PartReference) ──
 
 // `launch` is the createSession() config; `counters` holds the
 // process-local facts the judge ignores (gameId, generation, inputSequence)
@@ -2508,8 +2623,8 @@ export function exportLivesnap(state, launch, counters) {
     return {
         format: 'mazes-phase2-session-3',
         config,
-        // The `undo` option (phase2/README.md), iflags.undo on branch
-        // p2-undo; on by default, so on while the option does not exist.
+        // The `undo` option (phase2/UNDO.md, "The `undo` option";
+        // js/optlist_data.js), iflags.undo, which is on by default.
         settings: { historyEnabled: state.iflags.undo !== false },
         game: {
             format: 'nethack-livesnap-bundle-1', schemaVersion: 1,

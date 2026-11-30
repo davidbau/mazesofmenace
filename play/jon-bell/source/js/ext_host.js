@@ -227,6 +227,9 @@ function check_definition(mod) {
         throw new Error(`its definition replaces ${definition.nativeRole}, but module.json says ${mod.replaces}`);
 }
 
+// The modules this game plays with, as loaded: listing fields and exports.
+export const ext_loaded = () => loaded;
+
 // The loaded module that replaces Sokoban, or undefined.
 export const ext_branch = () => loaded.find((mod) => mod.definition);
 
@@ -272,9 +275,22 @@ export const ext_branch_name = (beforeNoun) =>
 export const ext_rules_name = () => ext_branch()?.definition.rulesName;
 export const ext_conducts = () => (ext_branch()?.definition.conducts ?? [])
     .filter(({ state }) => branch_state(state) !== true).map(({ text }) => text);
-// The objects a branch's levels name as their end-of-game stashes (level.stashState).
-export const ext_stash_oids = () => (ext_branch()?.definition.levels ?? [])
-    .map((level) => branch_state(level.stashState)).filter((oid) => Number.isSafeInteger(oid) && oid >= 1);
+// Resolve each stash only on its declared level, or retained in migration.
+export function ext_stashes() {
+    const result = [], branch = ext_branch()?.definition, dnum = game.sokoban_dnum;
+    for (const [i, level] of (branch?.levels ?? []).entries()) {
+        const oid = branch_state(level.stashState), dlevel = branch.levels.length - i;
+        if (!Number.isSafeInteger(oid) || oid < 1) continue;
+        const current = game.u.uz.dnum === dnum && game.u.uz.dlevel === dlevel;
+        const owner = current ? game : game.levelStore?.get(game.dungeons[dnum].ledger_start + dlevel);
+        for (const [root, field] of [[owner, 'fobj'], [owner?.level, 'buriedobjlist'], [game, 'migrating_objs']])
+            for (let obj = root?.[field]; obj; obj = obj.nobj)
+                if (obj.o_id === oid && Is_container(obj)
+                    && (field !== 'migrating_objs' || (obj.ox === dnum && obj.oy === dlevel)))
+                    result.push({ obj, level: { dnum, dlevel }, owner: root, field, current });
+    }
+    return result;
+}
 // Whether the branch level at dungeon level `dlevel` is solved: its completionState is true.
 export function ext_level_solved(dlevel) {
     const levels = ext_branch()?.definition.levels;

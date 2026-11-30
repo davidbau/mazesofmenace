@@ -3,7 +3,7 @@
 import { requireNative as check, nativeInteger, nativeText, wireText } from './livesnap_native.js';
 import { G_GENOD, G_EXTINCT, MV_KNOWS_EGG } from './const.js';
 import { MFLAGS } from './monst_data.js';
-import { oracles } from './dat_files.js';
+import { oracles } from './dat_updates.js';
 
 const questFlags = { firstHomeReached: 'first_start', metLeader: 'met_leader', leaderAngry: 'pissed_off',
     questAssigned: 'got_quest', leaderKilled: 'killed_leader', firstLocateReached: 'first_locate',

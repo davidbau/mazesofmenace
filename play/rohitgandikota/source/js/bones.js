@@ -712,6 +712,8 @@ export async function getbones_load() {
     const { restore_cham, hide_monst } = await import('./mon.js');
     const { sgn } = await import('./hacklib.js');
     for (const m of lvl.monsters) {
+        // src/restore.c:1257 getlev(), bones monsters start without movement.
+        m.movement = 0;
         if (m.isshk)
             set_residency(m, false);
         if (!m.isshk) {

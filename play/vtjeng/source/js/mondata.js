@@ -5,6 +5,7 @@
 
 import {
     A_CHA,
+    ismnum,
     ALL_TRAPS,
     ACID_RES,
     ANTIMAGIC,
@@ -1132,10 +1133,14 @@ export function name_to_monplus(in_str, env = {}) {
     let matchedLength = 0;
     let matchedGender = -1;
 
+    // C's loop stops at NUMMONS. With `env.modules` (wizard ^G alone) it runs
+    // on through the module types after the terminator: API.md, "Never
+    // random, never genocided, no bones", makes them by name there.
+    const end = env?.modules ? mons.length : M.NUMMONS;
     canonical:
-    for (let index = M.LOW_PM; index < M.NUMMONS; ++index) {
+    for (let index = M.LOW_PM; index < end; ++index) {
         for (let gender = MALE; gender < NUM_MGENDERS; ++gender) {
-            const name = mons[index].pmnames[gender];
+            const name = mons[index].pmnames?.[gender];
             if (!name || name.length <= matchedLength
                 || !asciiStartsWith(input, name)) {
                 continue;
@@ -1474,7 +1479,7 @@ export function can_be_hatched(mnum, env = {}) {
 
     // These two exceptions do not consult mons[] or consume BREEDER_EGG.
     if (mnum === M.PM_KILLER_BEE || mnum === M.PM_GARGOYLE) return mnum;
-    if (mnum < M.LOW_PM || mnum >= M.NUMMONS) return M.NON_PM;
+    if (!ismnum(mnum, env.state ?? game)) return M.NON_PM;
 
     const monster = initializedMonster(env.state ?? game, mnum,
         'can_be_hatched');
@@ -1496,7 +1501,7 @@ export function dead_species(m_idx, egg = false, env = {}) {
     m_idx = monsterIndexOrNonPm(m_idx);
     // Generic and malformed species are not viable; this also avoids looking
     // through mvitals with the NON_PM sentinel used by generic eggs.
-    if (m_idx < M.LOW_PM || m_idx >= M.NUMMONS) return true;
+    if (!ismnum(m_idx, env.state ?? game)) return true;
 
     const state = env.state ?? game;
     const mvitals = state?.svm?.mvitals;

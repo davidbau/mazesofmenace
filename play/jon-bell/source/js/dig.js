@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 import { in_rooms } from './hack.js';
 import { cmd_from_dir, movecmd, dxdy_moveok, revive_nasty } from './cmd.js';
 import { obj_to_any } from './hack.js';
@@ -1765,7 +1766,7 @@ function findBallChain() {
 
 // C objclass.h:193 is_organic(otmp) := objects[otmp->otyp].oc_material <= WOOD.
 function is_organic(otmp) {
-    return (ext_obj(otmp)?.material ?? MKOBJ_OC_MATERIAL[otmp.otyp | 0] | 0) <= WOOD;
+    return (ext_obj(otmp)?.material ?? object_material(otmp) | 0) <= WOOD;
 }
 
 

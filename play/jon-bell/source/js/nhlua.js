@@ -27,6 +27,8 @@ import { setnotworn, setworn } from './worn.js'; // relocate-fns
 
 // C nhlua.c get_lua_version(): the bundled Lua's version, without starting an interpreter.
 let lua_ver = '', lua_copyright = '';
+/* Whether get_lua_version() has run in this game, for a Livesnap record. */
+export const lua_version_known = () => !!lua_ver;
 export function get_lua_version() {
     if (!lua_ver) {
         lua_ver = '5.5.1';
@@ -386,6 +388,13 @@ export function get_table_mapchr(args, name) {
     if (typ === INVALID_TYPE)
         throw new Error('Erroneous map char');
     return typ;
+}
+
+// The tutorial's sole removable global event has one semantic completion flag.
+export function tutorial_hunger_completed(completed) {
+    const events = game.gl?.luacore?.getGlobal('tutorial_turn')?.env?.get('tutorial_events');
+    if (completed) events?.set(1, null);
+    return !!events && events.get(1) === null;
 }
 
 // C nhlua.c:1722. Save by value only what C stores by value. Inventory and

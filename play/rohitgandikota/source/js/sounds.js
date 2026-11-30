@@ -52,6 +52,7 @@ import { Death_quote } from './files.js';
 import { BUFSZ } from './const.js';
 import { gd_sound, vault_occupied } from './vault.js';
 import { mon_aligntyp } from './priest.js';
+import { monsterView } from './extension-queries.js';
 
 
 // src/sounds.c:202 dosounds()
@@ -324,6 +325,9 @@ export async function dochat() {
         return ECMD_OK;
     }
 
+    // API.md:1394-1401, after all native chat refusals; steed chat returns above.
+    if (await game.extensionHost?.dispatch('chat', monsterView(mtmp)) === true)
+        return ECMD_TIME;
     return await domonnoise(mtmp);
 }
 

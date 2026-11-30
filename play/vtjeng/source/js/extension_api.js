@@ -10,6 +10,40 @@
 // module (API.md, "Semantic Entity Views"). Every operation names its
 // engine state through `state` (the game), so nothing here keeps state of
 // its own between games.
+//
+// Entry points: make_extension_api() builds the `api` object a module's
+// install(api) receives (js/extensions.js load_enabled_extensions());
+// register_extension_content() builds the modules' types (js/extensions.js
+// build_extension_types()); hook sites call the payload helpers
+// monster_hook(), object_hook() and door_line(); js/display.js calls
+// extension_presentation() for map descriptions and reflections.
+//
+// How the operations map onto native code. Each is a call into the engine
+// function C would use for the same effect, so messages, PRNG draws and
+// screen updates follow NetHack's own paths:
+//
+//   api.rn2 / api.displayRn2   rn2() on the core stream / rn2_on_display_rng()
+//   api.pline / api.yn         ttyPline() / yn_function(q, "yn", 'n')
+//   api.createObject           mksobj(), then place_object() or
+//                              hold_another_object(); oname() for an artifact
+//   api.consume                useup() / useupf() for a carried or floor
+//                              object; inside a container, one fewer or
+//                              extract_object() and obfree()
+//   api.sendObject             add_to_migration() to the named level
+//   api.transfer               schedule_goto(), run by deferred_goto()
+//   api.teleport / api.hurtle  teleds() / dothrow.c hurtle()
+//   api.map.setTerrain,        set_levltyp(), recalc_block_point(), newsym()
+//     setStructure             and a vision recalculation
+//   api.map.reveal             map_background(), map_trap(), map_object()
+//   api.map.reflect            a display overlay (extensionRuntime.reflections)
+//                              drawn at each show_glyph() and flush
+//   api.monster.create         makemon() (js/makemon_create.js
+//                              makemon_runtime()) with NO_MINVENT | MM_NOMSG,
+//                              then tamedog() for a tame one
+//   api.monster.remove / flee  mongone() (relobj() first to drop) / monflee()
+//   api.monster.transfer       migrate_to_level() with MIGR_EXACT_XY
+//   api.des.*                  js/sp_lev.js, the level coder that runs .lua
+//                              level programs (createSpecialLevelApi())
 
 import { game } from './gstate.js';
 import { rn2, rn2_on_display_rng } from './rng.js';
@@ -19,7 +53,6 @@ import {
     ExtensionModuleError, extension_hook, extension_level_id,
     extension_runtime, has_extension_listeners, is_extension_hook,
 } from './extensions.js';
-import { note_unported } from './unported.js';
 import { COLOR_NAMES } from './color_data.js';
 import { materialnm } from './const.js';
 import {
@@ -34,6 +67,8 @@ import { mstrength } from './mondata.js';
 import { DEFAULT_PRIMARY_SYMBOLS, SYMBOL_INDEX_BY_NAME, SYM_OFF_O } from './symbol_data.js';
 import { MAXPCHARS, S_darkroom, S_room } from './symbols.js';
 import {
+    ALTAR, AM_SHRINE, F_LOOTED, F_WARNED, S_LDWASHER, S_LPUDDING, S_LRING, T_LOOTED,
+    TREE_LOOTED, TREE_SWARM,
     A_CHA, A_DEX, In_endgame, In_sokoban, MGIVENNAME, ONAME, has_mgivenname,
     has_oname,
 } from './const.js';
@@ -61,6 +96,7 @@ import {
 } from './display.js';
 import { lcase } from './hacklib.js';
 import { obj_extract_self } from './invent.js';
+import { obj_stop_timers } from './timeout.js';
 import { place_object } from './mkobj.js';
 import { levltyp_to_name } from './cmd.js';
 import { t_at } from './trap.js';
@@ -75,6 +111,7 @@ import {
     ACH_SOKO_PRIZE, GP_AVOID_MONPOS, LR_UPTELE, MIGR_EXACT_XY, MIGR_NOBREAK, MIGR_RANDOM,
     MM_ANGRY, MM_NOMSG, NO_MINVENT, OBJ_CONTAINED, OBJ_INVENT, ONAME_KNOW_ARTI, ONAME_LEVEL_DEF,
     SVALL, TEMP_LIT, UTOTYPE_NONE, W_NONDIGGABLE, W_NONPASSWALL, W_QUIVER, W_SWAPWEP, W_WEP,
+    OBJ_BURIED, OBJ_MIGRATING, TIMER_OBJECT,
 } from './const.js';
 import { BAG_OF_TRICKS } from './objects.js';
 import { The, aobjnam } from './objnam.js';
@@ -83,11 +120,15 @@ import {
     add_to_container, freeinv, hold_another_object, obfree, sobj_at,
     update_inventory, useup, useupf,
 } from './invent.js';
-import { add_to_migration, bless, curse, isContainer, mksobj, uncurse, weight } from './mkobj.js';
+import {
+    add_to_migration, bless, curse, extract_nexthere, extract_nobj, isContainer, mksobj, uncurse, weight,
+} from './mkobj.js';
 import { christen_monst, oname } from './do_name.js';
 import { createSpecialLevelApi, create_des_coder, sp_lev_frame } from './sp_lev.js';
 import { displayTtyMenuTextWindow } from './tty_menu.js';
-import { dunlevs_in_dungeon, find_level, ledger_no, u_on_newpos } from './dungeon.js';
+import {
+    dunlevs_in_dungeon, find_level, ledger_no, ledger_to_dlev, ledger_to_dnum, u_on_newpos,
+} from './dungeon.js';
 import { enexto } from './teleport.js';
 import { impossible } from './pline.js';
 import { liquid_flow } from './dig.js';
@@ -190,11 +231,88 @@ export function object_view(obj, state = game) {
 }
 
 // The module artifact id of `obj`, or null for a native artifact or none.
-function extension_artifact_of(obj, state) {
+export function extension_artifact_of(obj, state = game) {
     for (const [id, artifact] of extension_runtime(state)?.types?.artifacts ?? [])
         if (obj.oartifact && artifact.index === obj.oartifact) return id;
     return null;
 }
+
+// API.md, `level.stashState`: the end-of-game stashes. Each branch level
+// with a stashState key designates, while that key holds a positive safe
+// integer oid, the uncarried container of that oid lying on that level's
+// floor or buried there (the current level or a level kept in memory), or
+// on migrating_objs. Anything else resolves to no stash. No module code
+// runs and nothing is drawn.
+export function extension_stashes(state = game) {
+    const branch = extension_runtime(state)?.branch;
+    if (!branch) return [];
+    const moduleState = state.extensions.moduleState[branch.module.id] ?? {};
+    const levels = [[state.level, state.u.uz]];
+    for (const [ledger, saved] of Object.entries(state._savedLevels ?? {})) {
+        const n = Number(ledger);
+        levels.push([saved.level, { dnum: ledger_to_dnum(n, state), dlevel: ledger_to_dlev(n, state) }]);
+    }
+    const stashes = [];
+    for (const { id, stashState } of branch.namespace.definition.levels) {
+        const oid = stashState && moduleState[stashState];
+        if (!Number.isSafeInteger(oid) || oid < 1) continue;
+        const lists = levels.filter(([, uz]) => extension_level_id(uz, state) === id)
+            .flatMap(([level]) => [level.objlist, level.buriedobjlist]);
+        lists.push(state.gm?.migrating_objs);
+        for (const list of lists) {
+            let box = list;
+            while (box && box.o_id !== oid) box = box.nobj;
+            if (box && isContainer(box)) { stashes.push(box); break; }
+        }
+    }
+    return stashes;
+}
+
+// API.md, `level.stashState`, "Endgame retention (do.c cant_go_back)":
+// entering the endgame, before the other levels and the migrations are
+// discarded, each stash on the departing level or a saved one leaves its
+// level for migrating_objs, bound for its own branch level (MIGR_RANDOM,
+// with that level as its origin too). Every timer on it and in it stops.
+// discard_migrations() keeps it (extension_stash_kept), so the end of the
+// game still finds it; no endgame level is its destination, so it never
+// lands on one.
+export function extension_retain_stashes(state = game) {
+    const branch = extension_runtime(state)?.branch;
+    const moduleState = branch && state.extensions.moduleState[branch.module.id];
+    for (const box of extension_stashes(state)) {
+        if (box.where === OBJ_MIGRATING) continue;
+        const nested = [];
+        const walk = (obj) => { for (; obj; obj = obj.nobj) { nested.push(obj); walk(obj.cobj); } };
+        nested.push(box);
+        walk(box.cobj);
+        const holds = (level) => [level.objlist, level.buriedobjlist]
+            .some((list) => { for (let o = list; o; o = o.nobj) if (o === box) return true; return false; });
+        const saved = holds(state.level) ? null
+            : Object.values(state._savedLevels ?? {}).find(({ level }) => holds(level));
+        // A saved level's timers are kept with it; the live ones are global.
+        if (saved) saved.timers = saved.timers.filter((t) => t.kind !== TIMER_OBJECT || !nested.includes(t.arg));
+        else for (const obj of nested) obj_stop_timers(obj, state);
+        for (const obj of nested) obj.timed = 0;
+        // obj_extract_self() works on the current level; a saved level's
+        // floor pile and chains are unlinked as remove_object() does.
+        const level = saved?.level;
+        if (!level) obj_extract_self(box, { state });
+        else if (box.where === OBJ_BURIED) level.buriedobjlist = extract_nobj(box, level.buriedobjlist);
+        else {
+            level.objects[box.ox][box.oy] = extract_nexthere(box, level.objects[box.ox][box.oy]);
+            level.objlist = extract_nobj(box, level.objlist);
+        }
+        add_to_migration(box, state);
+        const { id } = branch.namespace.definition.levels
+            .find(({ stashState }) => stashState && moduleState[stashState] === box.o_id);
+        const dest = branch_level(state, id);
+        [box.ox, box.oy, box.omigr_from_dnum, box.omigr_from_dlevel] = [dest.dnum, dest.dlevel, dest.dnum, dest.dlevel];
+        box.owornmask = MIGR_RANDOM;
+    }
+}
+
+// Whether discard_migrations() keeps migrating `obj`: an end-of-game stash.
+export const extension_stash_kept = (obj, state = game) => extension_stashes(state).includes(obj);
 
 // API.md, `api.createObject`'s `artifact` and `api.consume`: an artifact
 // its module keeps (one api.consume used up) still exists, with no origin.
@@ -551,8 +669,17 @@ function getmap(state, x, y) {
     } else if (loc.typ === STAIRS || loc.typ === LADDER) {
         const stway = stairway_at(x, y, state);
         if (stway) flags.up = Boolean(stway.up);
-    } else if (loc.typ !== ROOM && loc.typ !== CORR && loc.typ !== STONE && !IS_WALL(loc.typ)) {
-        note_unported('nhlua.c nhl_getmap flags of altars, thrones, trees, fountains and sinks');
+    } else {
+        // nhlua.c nhl_getmap: the other terrains' bits of levl[x][y].flags
+        // (an altar's altarmask is the same field).
+        const bits = loc.flags ?? 0;
+        const named = {
+            [ALTAR]: { shrine: AM_SHRINE }, [THRONE]: { looted: T_LOOTED },
+            [TREE]: { looted: TREE_LOOTED, swarm: TREE_SWARM },
+            [FOUNTAIN]: { looted: F_LOOTED, warned: F_WARNED },
+            [SINK]: { pudding: S_LPUDDING, dishwasher: S_LDWASHER, ring: S_LRING },
+        }[loc.typ] ?? {};
+        for (const [name, bit] of Object.entries(named)) flags[name] = Boolean(bits & bit);
     }
     return {
         glyph: loc.remembered_glyph?.glyph ?? cmap_to_glyph(S_stone, state),
@@ -613,7 +740,12 @@ async function set_structure(state, x, y, kind) {
 // there, else the top floor object, as a glyph presentation; or null.
 function reflected_glyph(state, sx, sy) {
     const shown = (value) => (typeof value === 'number' ? map_glyphinfo(value, state) : value);
-    if (u_at(sx, sy, state)) return shown(hero_glyph_info(state));
+    // API.md, `reflect`: "Hallucination substitutes random monsters or
+    // objects from the display PRNG, the hero included": mon_to_glyph() and
+    // obj_to_glyph() draw them so, and the hero is drawn as a monster then.
+    if (u_at(sx, sy, state))
+        return shown(Hallucination(state.u) ? mon_to_glyph(state.youmonst, state)
+            : hero_glyph_info(state));
     const mon = m_at(sx, sy, state);
     if (mon) return shown(mon_to_glyph(mon, state));
     const top = state.level.objects[sx]?.[sy];
@@ -624,7 +756,6 @@ function reflected_glyph(state, sx, sy) {
 export function reflected_presentation(x, y, presentation, state = game) {
     const source = extension_runtime(state)?.reflections?.get(`${x},${y}`);
     if (!source) return presentation;
-    if (Hallucination(state.u)) note_unported('API.md api.map.reflect hallucinated reflection');
     return reflected_glyph(state, ...source) ?? presentation;
 }
 
@@ -865,13 +996,15 @@ function level_by_name(state, name) {
 }
 
 // API.md, `level.floatState`: whether the current level's float square,
-// [x, y] in its module's state, is (x, y).
+// [x, y] in its module's state, is (x, y). Only a pair supports: "Any other
+// value (null, undefined, non-pair) provides no support." (x, y) is a map
+// square, so a pair equal to it is in range.
 export function extension_water_support_at(x, y, state = game) {
     const runtime = extension_runtime(state);
     const id = runtime?.branch && extension_level_id(state.u.uz, state);
     const key = id && runtime.branch.namespace.definition.levels.find((l) => l.id === id)?.floatState;
     const at = key && state.extensions.moduleState[runtime.branch.module.id]?.[key];
-    return Array.isArray(at) && at[0] === x && at[1] === y;
+    return Array.isArray(at) && at.length === 2 && at[0] === x && at[1] === y;
 }
 
 // A hero landing square API.md's teleport and transfer accept: open
@@ -947,7 +1080,9 @@ async function reveal(state, x1, y1, x2, y2) {
             const boulder = sobj_at(BOULDER, x, y, state);
             if (boulder) map_object(boulder, 1, state);
         }
-    for (let trap = state.level.traps; trap; trap = trap.ntrap)
+    // level.traps is C's ftrap chain in order, as js/mklev.js premap_detect()
+    // walks it.
+    for (const trap of state.level.traps)
         if (trap.tx >= x1 && trap.tx <= x2 && trap.ty >= y1 && trap.ty <= y2) {
             trap.tseen = 1;
             map_trap(trap, 1, state);
@@ -1465,6 +1600,10 @@ function build_monster_type(state, module, spec) {
     state.mons.push(record);
     // mvitals: born and died 0, mvflags geno & G_NOCORPSE (API.md, "Never
     // random, never genocided, no bones").
+    // The native terminator's slot, NUMMONS, gets an empty row, so the
+    // table has no hole for a save's JSON to turn into null.
+    while (state.mvitals.length < record.pmidx)
+        state.mvitals.push({ born: 0, died: 0, seen_close: 0, mvflags: 0 });
     state.mvitals[record.pmidx] = { born: 0, died: 0, seen_close: 0,
         mvflags: record.geno & G_NOCORPSE };
     return record.pmidx;

@@ -1,6 +1,8 @@
 // FIELDS.md PresentationDocument. Options, map buffers and visible messages
 // are native state; HistoryState alone owns the logical pending message.
 import { game } from './gstate.js';
+import { Hallucination } from './youprop.js';
+import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import { requireNative as check, nativeInteger, wireInteger, nativeText, wireText } from './livesnap_native.js';
 import { projectRememberedGlyph, projectGlyphNumber, captureGlyphNumber, captureRememberedGlyph } from './livesnap_glyph.js';
 import { loadsyms, SYM_CONTROL, SYM_MAX, SYM_OFF_X, SYM_BOULDER,
@@ -16,7 +18,8 @@ import { condtests, project_status_hilites, capture_status_hilites, install_stat
 import { adjust_menu_promptstyle, new_status_window } from './tty/wintty.js';
 import { addtopl } from './tty/topl.js';
 import { stored_glyph_image, show_glyph_image, paint_saved_glyphs, glyphmap,
-    map_description_style, update_darkroom_symbol } from './display.js';
+    map_description_style, update_darkroom_symbol, reconstructed_glyph, reconstructed_reflection,
+    restore_underwater_view, restore_swallowed_view } from './display.js';
 import { cmap_names as S } from './drawing_data.js';
 import { COLNO, ROWNO, BL_TIME, GLYPH_SWALLOW_OFF, GLYPH_MON_FEM_OFF, GLYPH_MON_MALE_OFF,
     GLYPH_UNEXPLORED_OFF, custom_ureps, custom_nhcolor, NH_BASIC_COLOR,
@@ -135,8 +138,25 @@ function drawnRecord(n, tables) {
 
 // Input is the schema-expanded PresentationDocument from decodeLivesnap.
 // The caller chooses the current graphics slot from the staged dungeon owner.
+function drawnCell(n, tables) {
+    const r = drawnRecord(n, tables);
+    if (r.kind !== 'swallow') return projectRememberedGlyph(r, tables, gs_showsyms);
+    const cmap = tables.index('mapSymbol', r.symbol), sym = gs_showsyms.P[cmap];
+    return { ch: sym.ch, decgfx: !!sym.dec, color: glyphmap()[n].sym.color,
+        glyph: { kind: 'swallow', cmap, mnum: tables.index('monster', r.species), glyphnum: n } };
+}
+
 export function projectPresentation(record, tables, rogue = false) {
-    if (record === null) return null;
+    if (record === null) {
+        // No saved presentation: use the schema's neutral options, never the
+        // preceding game's settings or a replay of the saved RC.
+        const defaults = name => Object.fromEntries(Object.entries(schema.$defs[name].properties)
+            .map(([key, field]) => [key, structuredClone(field.default)]));
+        record = { terminal: { columns: COLNO, rows: ROWNO + 3 }, extensions: {},
+            mapWindow: defaults('mapWindowPresentation'), displayOptions: defaults('displayOptionsPresentation'),
+            messageWindow: { currentMessages: [], requiresAcknowledgement: false },
+            drawnGlyphs: null, statusTimeShown: null };
+    }
     check(!Object.keys(record.extensions).length, 'presentation.extensions', 'no registered presentation extension');
     const d = record.displayOptions, m = record.mapWindow, root = { flags: {}, iflags: {} };
     for (const [values, fields] of [[d, displayBooleans], [m, mapBooleans]])
@@ -194,26 +214,33 @@ export function installPresentationOptions(stage) {
     adjust_menu_promptstyle(game.iflags.menu_headings);
 }
 
-// Invoke after the parent's map/status rebuild, or use paintStatus to rebuild
-// native status here. A null drawn list asks the parent for its RNG-free map
-// rebuild; it never licenses choosing new hallucination images here.
+// FIELDS drawnGlyphs: a list is authoritative, including an empty list. Without
+// one, reconstruct the view from installed owners without observing or drawing
+// RNG. Hallucinated records require their authoritative historical glyph list.
 export function installPresentationWindow(stage, tables, { paintStatus = true, wallSet = 'main' } = {}) {
     if (!stage) return { needsRedraw: true };
+    check(stage.drawn !== null || !Hallucination(), 'presentation.drawnGlyphs',
+        'hallucinated restoration requires a saved glyph list');
     const display = game.nhDisplay;
     check(display?.cols === stage.terminal.columns && display?.rows === stage.terminal.rows,
         'presentation.terminal', 'parent must prepare the declared terminal dimensions');
-    if (stage.drawn !== null) {
-        const overrides = new Map(stage.drawn.map(r => [`${r.x},${r.y}`, r.number]));
+    {
+        const overrides = new Map((stage.drawn ?? []).map(r => [`${r.x},${r.y}`, r.number]));
         game.gbuf = []; game.gbuf_start = new Array(ROWNO).fill(COLNO - 1); game.gbuf_stop = new Array(ROWNO).fill(0);
         for (let y = 0; y < ROWNO; y++) for (let x = 1; x < COLNO; x++) {
             const memory = captureRememberedGlyph(game.level.at(x, y).remembered_glyph, tables, wallSet);
-            const n = overrides.get(`${x},${y}`) ?? projectGlyphNumber(memory, tables), r = drawnRecord(n, tables);
-            let cell;
-            if (r.kind === 'swallow') {
-                const cmap = tables.index('mapSymbol', r.symbol), sym = gs_showsyms.P[cmap];
-                cell = { ch: sym.ch, decgfx: !!sym.dec, color: glyphmap()[n].sym.color,
-                    glyph: { kind: 'swallow', cmap, mnum: tables.index('monster', r.species), glyphnum: n } };
-            } else cell = projectRememberedGlyph(r, tables, gs_showsyms);
+            const remembered = projectGlyphNumber(memory, tables);
+            let n = stage.drawn === null ? reconstructed_glyph(x, y, remembered)
+                : overrides.get(`${x},${y}`) ?? remembered;
+            const reflection = stage.drawn === null && game.extensionHost?.reflections.get(`${x},${y}`);
+            if (reflection) {
+                const base = drawnCell(n, tables);
+                reflection.base = [base.ch, base.color, base.decgfx, 0, base.glyph];
+                const reflected = reconstructed_reflection(reflection.sx, reflection.sy);
+                reflection.present = reflected !== null;
+                if (reflected !== null) n = reflected;
+            }
+            const cell = drawnCell(n, tables);
             const image = stored_glyph_image(cell);
             image.disp_color = game.flags.color !== false ? glyphmap()[n].sym.color : NO_COLOR;
             const style = map_description_style(x, y, cell.glyph);
@@ -234,6 +261,8 @@ export function installPresentationWindow(stage, tables, { paintStatus = true, w
             show_glyph_image(x, y, image);
         }
         paint_saved_glyphs();
+        restore_underwater_view();
+        restore_swallowed_view();
     }
     if (paintStatus) {
         if (game.blinit) new_status_window(); else status_initialize(false);
@@ -253,7 +282,7 @@ export function installPresentationWindow(stage, tables, { paintStatus = true, w
         game._toplin = TOPLINE_EMPTY;
     }
     display.setCursor(game.u.ux - 1, game.u.uy + 1);
-    return { needsRedraw: stage.drawn === null };
+    return { needsRedraw: false };
 }
 
 export function capturePresentation(root, tables, wallSet = 'main') {
@@ -293,7 +322,8 @@ export function capturePresentation(root, tables, wallSet = 'main') {
     return { format: 'nethack-livesnap-presentation-1', schemaVersion: 1, partId: 'presentation',
         terminal: { columns: display.cols, rows: display.rows }, mapWindow: m, displayOptions: d,
         messageWindow: { currentMessages, requiresAcknowledgement: root._toplin === TOPLINE_NEED_MORE,
-            stagedMessages: root._toplines ? [wireText(root._toplines, 'presentation.stagedMessages')] : [] }, drawnGlyphs,
+            // FIELDS: repeat pendingMessage.text, including decoded mixed glyphs.
+            stagedMessages: root._toplines ? [root._toplines] : [] }, drawnGlyphs,
         statusTimeShown: root.flags?.time && shown !== undefined && shown !== root.moves ? wireInteger(shown, 'statusTimeShown') : null,
         extensions: {} };
 }

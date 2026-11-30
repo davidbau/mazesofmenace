@@ -1,5 +1,11 @@
 // terminal.js -- Shared Terminal base class for all apps (NetHack, Hack, Rogue, Logo, BASIC).
 // Provides a character-cell grid with optional DOM rendering.
+import { IMMUTABLE } from './state.js';
+
+// Cells are marked IMMUTABLE so js/state.js cloneGraph() shares them by reference
+// across undo keyframes instead of cloning rows*cols cell objects per snapshot.
+// Never mutate a cell object in place — always replace the grid slot.
+const makeCell = (ch, color, attr) => ({ [IMMUTABLE]: true, ch, color, attr });
 
 // --- Color constants ---
 export const CLR_BLACK = 0;
@@ -24,6 +30,7 @@ export const ATR_NONE = 0;
 export const ATR_INVERSE = 1;
 export const ATR_BOLD = 2;
 export const ATR_UNDERLINE = 4;
+const BLANK_CELL = makeCell(' ', CLR_GRAY, 0);
 
 // --- Highlight aliases ---
 // HI_METAL, HI_WOOD, HI_GOLD, HI_ZAP moved to const.js (game-specific)
@@ -122,15 +129,9 @@ export class Terminal {
         this.rows = rows;
         this.cols = cols;
 
-        // The character grid: [row][col] = {ch, color, attr}
+        // The character grid: [row][col] = immutable TermCell {ch, color, attr}
         // attr: 0=normal, 1=inverse, 2=bold, 4=underline (can be OR'd)
-        this.grid = [];
-        for (let r = 0; r < this.rows; r++) {
-            this.grid[r] = [];
-            for (let c = 0; c < this.cols; c++) {
-                this.grid[r][c] = { ch: ' ', color: CLR_GRAY, attr: 0 };
-            }
-        }
+        this.grid = Array.from({ length: this.rows }, () => Array(this.cols).fill(BLANK_CELL));
 
         // Cursor state
         this.cursorCol = 0;
@@ -422,9 +423,8 @@ span.terminal-cursor {
         // only at DOM rendering time (colorToCss), not in the grid data.
         const cell = this.grid[row][col];
         if (cell.ch === ch && cell.color === color && cell.attr === attr) return;
-        cell.ch = ch;
-        cell.color = color;
-        cell.attr = attr;
+        this.grid[row][col] = ch === ' ' && color === CLR_GRAY && attr === 0
+            ? BLANK_CELL : makeCell(ch, color, attr);
 
         if (!this.spans) return;
 
@@ -559,22 +559,9 @@ span.terminal-cursor {
 
     /** Scroll all rows up by one; clear the bottom row. */
     scrollUp() {
-        // Shift grid data up
-        for (let r = 0; r < this.rows - 1; r++) {
-            for (let c = 0; c < this.cols; c++) {
-                const src = this.grid[r + 1][c];
-                this.grid[r][c].ch = src.ch;
-                this.grid[r][c].color = src.color;
-                this.grid[r][c].attr = src.attr;
-            }
-        }
-        // Clear bottom row
-        for (let c = 0; c < this.cols; c++) {
-            const cell = this.grid[this.rows - 1][c];
-            cell.ch = ' ';
-            cell.color = CLR_GRAY;
-            cell.attr = 0;
-        }
+        // Shift grid data up and clear bottom row
+        this.grid.shift();
+        this.grid.push(Array(this.cols).fill(BLANK_CELL));
         // Repaint spans if present
         if (this.spans) {
             for (let r = 0; r < this.rows; r++) {

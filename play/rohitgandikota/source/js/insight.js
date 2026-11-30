@@ -33,7 +33,7 @@ import { MONSYMS } from './monst_data.js';
 
 import { You, livelog_printf } from './pline.js';
 
-import { ceiling, surface, Is_bigroom } from './dungeon.js';
+import { ceiling, surface, Is_bigroom, dungeon_display_name } from './dungeon.js';
 
 import { hides_under, is_clinger } from './mondata.js';
 
@@ -305,10 +305,10 @@ function show_achievements_into(put, cmsg, have_X, final) {
             have_X('read from a Discworld novel');
             break;
         case ACH_SOKO:
-            have_X('entered Sokoban');
+            have_X(`entered ${dungeon_display_name(game.sokoban_dnum)}`);
             break;
         case ACH_SOKO_PRIZE: /* hard to reach guaranteed bag or amulet */
-            have_X('completed Sokoban');
+            have_X(`completed ${dungeon_display_name(game.sokoban_dnum)}`);
             break;
         case ACH_MINE_PRIZE: /* hidden guaranteed luckstone */
             have_X('completed the Gnomish Mines');
@@ -431,10 +431,20 @@ export function record_achievement(achidx) {
         const achieveo = game.context.achieveo;
         const otyp = achidx === ACH_SOKO_PRIZE
             ? achieveo.soko_prize_otyp : achieveo.mines_prize_otyp;
-        livelog_printf(achieve_msg[achidx][0],
-                       `${achieve_msg[achidx][1]} ${OBJ_NAME(game.objects[otyp])}`);
+        const msg = achidx === ACH_SOKO_PRIZE
+            ? `acquired the ${dungeon_display_name(game.sokoban_dnum)}`
+            : achieve_msg[achidx][1];
+        const branch = achidx === ACH_SOKO_PRIZE
+            && game.extensionHost?.registry.definitions.find(
+                item => item.definition.nativeRole === 'sokoban');
+        // phase2/extensions/API.md:1728-1730. The module's prize precedes its branch.
+        livelog_printf(achieve_msg[achidx][0], branch
+            ? `acquired the ${OBJ_NAME(game.objects[otyp])} of ${branch.definition.displayName}`
+            : `${msg} ${OBJ_NAME(game.objects[otyp])}`);
     } else {
-        livelog_printf(achieve_msg[absidx][0], achieve_msg[absidx][1]);
+        livelog_printf(achieve_msg[absidx][0], absidx === ACH_SOKO
+                       ? `entered ${dungeon_display_name(game.sokoban_dnum)}`
+                       : achieve_msg[absidx][1]);
     }
 }
 
@@ -636,7 +646,7 @@ function background_enlightenment() {
         /* "in %s, on %s" — dungeon name with a leading "The " LOWERCASED,
            not stripped, so the sentence reads "in the Dungeons of Doom"
            (src/insight.c:152) */
-        let dgnbuf = game.dungeons[u.uz.dnum].dname;
+        let dgnbuf = dungeon_display_name(u.uz.dnum);
         if (/^the /i.test(dgnbuf))
             dgnbuf = dgnbuf[0].toLowerCase() + dgnbuf.slice(1);
         let tmpbuf = `level ${In_quest(u.uz) ? dunlev(u.uz) : depth(u.uz)}`;
@@ -2238,18 +2248,29 @@ export async function show_conduct(final) {
 
     /* only report Sokoban conduct if the Sokoban branch has been entered */
     if (sokoban_in_play()) {
+        // phase2/extensions/API.md:905-918, replacement rules and challenges.
+        const branch = game.extensionHost?.registry.definitions.find(
+            item => item.definition.nativeRole === 'sokoban');
+        const rulesName = branch?.definition.rulesName;
         let presentverb = 'have violated', pastverb = 'violated';
         let buf;
 
         if (!c.sokocheat) {
             presentverb = 'have not violated';
             pastverb = 'did not violate';
-            buf = 'any of the special Sokoban rules';
+            buf = rulesName ? `any ${rulesName} rules` : 'any of the special Sokoban rules';
         } else {
-            buf = 'the special Sokoban rules ' + N_times(c.sokocheat);
+            buf = `the ${rulesName ?? 'special Sokoban'} rules ` + N_times(c.sokocheat);
         }
         cmsg(presentverb + ' ', pastverb + ' ', buf);
+        for (const conduct of branch?.definition.conducts ?? [])
+            if (game.extensionHost.states.get(branch.owner).api.get(conduct.state) !== true)
+                have_been(conduct.text);
     }
+
+    // phase2/UNDO.md: the branch marker is the last voluntary conduct.
+    if (c.reserved1)
+        have_X(`used undo ${N_times(c.reserved1)}`);
 
     show_achievements_into(put, cmsg, have_X, fin);
 
@@ -2516,7 +2537,7 @@ export async function list_vanquished(defquery, ask) {
                     defquery = 'y';
             }
             c = await tty_yn_function('Do you want an account of creatures vanquished?',
-                                      allow_yn, defquery, true);
+                                      allow_yn, defquery, true, false);
         } else {
             c = defquery;
         }
@@ -2692,7 +2713,7 @@ export async function list_genocided(defquery, ask) {
             (ngenocided) ? ' genocided' : ''}${
             (nextinct && ngenocided) ? ' and extinct' : ''}?`;
         c = ask ? await tty_yn_function(buf, (ngone > 1) ? 'ynaq' : 'ynq\x1ba',
-                                        defquery, true)
+                                        defquery, true, false)
                 : defquery;
         if (c === 'q')
             game.done_stopprint = (game.done_stopprint | 0) + 1;

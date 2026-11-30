@@ -134,7 +134,7 @@ export async function medusa1_level() {
     await des.monster('giant eel', 11, 6);
     await des.monster('giant eel', 23, 13);
     await des.monster('giant eel', 29, 2);
-    await des.monster('jellyfish', 2, 2);
+    await des.monster('jellyfish', 3, 2);
     await des.monster('jellyfish', 0, 8);
     await des.monster('jellyfish', 4, 18);
     await des.monster('water troll', 51, 3);

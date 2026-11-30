@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // @ts-nocheck
 /* js/mhitm.js — passive() hero-side passive counterattack dispatcher.
  * C ref: nethack-c/src/uhitm.c:5866-6121 passive()
@@ -1739,7 +1740,7 @@ async function hitmm(magr, mdef, mattk, mwep, dieroll) {
         const weaponhit = ((mattk.aatyp | 0) === AT_WEAP
                            || ((mattk.aatyp | 0) === AT_CLAW && mwep));
         const silverhit = weaponhit && mwep
-            && ((MKOBJ_OC_MATERIAL[mwep.otyp | 0] | 0) === SILVER_DM);
+            && ((object_material(mwep) | 0) === SILVER_DM);
         if (mon_hates_silver(mdef) && silverhit) {
             let mdef_name = mon_nam_too(mdef, magr);
             const dndx = (mdef.mndx ?? mdef.mnum ?? 0) | 0;

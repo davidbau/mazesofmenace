@@ -1,3 +1,5 @@
+import { is_flammable as _is_flammable, is_rottable as _is_rottable } from './mkobj.js';
+import { is_rustprone as _is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable, is_damageable as _is_damageable } from './mklev.js';
 import { ARMOR_CLASS, TOOL_CLASS, WEAPON_CLASS } from './const.js';
 import { stateRoot } from './state.js';
 import { ext_obj, ext_types, ext_artifact, Is_box, Is_container } from './ext_host.js';
@@ -4678,44 +4680,9 @@ function _bimanual(otmp) {
     return (oc === WEAPON_CLASS || oc === TOOL_CLASS)
         && _DONAME_BIMANUAL.has(otmp.otyp | 0);
 }
-/* objclass.h enum obj_material_types.  MKOBJ_OC_MATERIAL carries the C ids
- * (its own table runs up to MINERAL=21), so these must be the C ids too. */
-const _MAT_LIQUID = 1, _MAT_WOOD = 8, _MAT_IRON = 11, _MAT_COPPER = 13,
-      _MAT_GLASS = 19, _MAT_PLASTIC = 18, _MAT_DRAGON_HIDE = 10;
-/* prop.h:15 FIRE_RES = 1.  WAN_FIRE: OC_NAME[430] is the WAND_CLASS "fire"
- * (the SCROLL of fire is otyp 339 and is NOT what mkobj.c means here). */
-const FIRE_RES_OBJNAM = 1, WAN_FIRE_OTYP = 430;
-function _mat(otyp) { return MKOBJ_OC_MATERIAL[otyp] | 0; }
-function _is_rustprone(o) { return _mat(o.otyp | 0) === _MAT_IRON; }
-function _is_corrodeable(o) {
-    const m = _mat(o.otyp | 0);
-    return m === _MAT_COPPER || m === _MAT_IRON;
-}
-function _is_crackable(o) {
-    return _mat(o.otyp | 0) === _MAT_GLASS && (o.oclass | 0) === ARMOR_CLASS;
-}
-function _is_flammable(o) {
-    const t = o.otyp | 0;
-    if (_Is_candle(t))
-        return false;
-    if ((MKOBJ_OC_OPROP[t] | 0) === FIRE_RES_OBJNAM || t === WAN_FIRE_OTYP)
-        return false;
-    const m = _mat(t);
-    return (m <= _MAT_WOOD && m !== _MAT_LIQUID) || m === _MAT_PLASTIC;
-}
-function _is_rottable(o) {
-    const m = _mat(o.otyp | 0);
-    return (m <= _MAT_WOOD && m !== _MAT_LIQUID) || m === _MAT_DRAGON_HIDE;
-}
-function _is_damageable(o) {
-    return _is_rustprone(o) || _is_flammable(o) || _is_rottable(o)
-        || _is_corrodeable(o) || _is_crackable(o);
-}
 /* C objnam.c:1195-1211 erosion_matters(obj) — the class filter in front of every
  * erosion write.  js/mklev.js:1089 already exports this exact body; it is
- * re-stated here rather than imported because js/objnam.js and js/mklev.js are
- * already a circular import pair and this file keeps its own copies of the five
- * is_* predicates directly above.  is_weptool (obj.h) is
+ * retained here for naming's class filter. is_weptool (obj.h) is
  * `oclass == TOOL_CLASS && objects[otyp].oc_skill != P_NONE`. */
 const CRYSKNIFE_OTYP = 43;
 function _erosion_matters(o) {

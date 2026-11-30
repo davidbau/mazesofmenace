@@ -1915,13 +1915,13 @@ export async function playChargen(ctx) {
             const prompt = buildPickPrompt(st);
             const key = await read(ctx.baseWindow ? (prompt.length > 79 && (ctx.baseWindow[1] = prompt.slice(79)), tty_base_window_prompt(ctx.baseWindow, 0, prompt.slice(0, 79), []).screen)
                 : (asknameRetried ? withAsknameRetryLine(buildShallIPickFrame(asknameText, prompt), ASKNAME_ROW) : buildShallIPickFrame(asknameText, prompt)), promptCursor(prompt.length));
-            if (key === K_SELECTOR && await extSelector(read)) continue;
             let a = String.fromCharCode(key).toLowerCase();
             /* topl.c tty_yn_function: the answered question is remembered in the
              * ^P history as "<prompt> <answer>" (role.c:2257 yn_function). */
             /* topl.c:534-537 clean_up: gt.toplines = prompt + key2txt(q)
              * (cmd.c:3225), so <enter>/<space>/^P are spelled out. */
             if (key !== K_ESC) putmsghistory(prompt + ' ' + _yn_key2txt(key), false);
+            if (key === K_SELECTOR && await extSelector(read)) continue;
             if (key === K_ESC || a === 'q') return quit();
             if (a === ' ' || a === '\n' || a === '\r') a = 'y';
             else if (a === '@' || a === '*') a = 'a';

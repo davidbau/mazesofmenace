@@ -1,6 +1,14 @@
 {
   "fork": "lockwo/teleport-contest",
   "owner": "lockwo",
-  "commit": "5d493445a519bfd5d44eab74eff304d848026f35",
-  "snapshotAt": "2026-11-29T13:17:33Z"
+  "commit": "6395cfba9f215c49d839ee5ebb1e91134440ada1",
+  "snapshotAt": "2026-11-30T11:44:49.762Z",
+  "sourceSha256": "04d8ec1b0ab13b9d6ee81df942d3448ab9e4233ea9ca79fcdea88a34a2bf9bfb",
+  "sourcePaths": [
+    "js",
+    "package.json",
+    "phase2",
+    "phase2-adapter.mjs"
+  ],
+  "adapter": "phase2-adapter.mjs"
 }

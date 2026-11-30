@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // apply.js — C ref: apply.c.
 import { BOULDER } from './dig.js';
 import { boulder_hits_pool } from './do.js';
@@ -971,8 +972,8 @@ async function use_stone(tstone) {
     let oclass = obj.oclass | 0;
     /* prevent non-gemstone rings from being treated like gems */
     if (oclass === _RING_CLASS
-        && MKOBJ_OC_MATERIAL[obj.otyp | 0] !== _MAT_GEMSTONE
-        && MKOBJ_OC_MATERIAL[obj.otyp | 0] !== _MAT_MINERAL)
+        && object_material(obj) !== _MAT_GEMSTONE
+        && object_material(obj) !== _MAT_MINERAL)
         oclass = _RANDOM_CLASS;
 
     switch (oclass) {
@@ -990,7 +991,7 @@ async function use_stone(tstone) {
             return ECMD_TIME;
         } else {
             /* either a ring or the touchstone was not effective */
-            if (MKOBJ_OC_MATERIAL[obj.otyp | 0] === _MAT_GLASS) {
+            if (object_material(obj) === _MAT_GLASS) {
                 do_scratch = true;
                 break;
             }
@@ -1001,7 +1002,7 @@ async function use_stone(tstone) {
         break; /* gem or ring */
 
     default:
-        switch (MKOBJ_OC_MATERIAL[obj.otyp | 0]) {
+        switch (object_material(obj)) {
         case _MAT_CLOTH:
             await pline(`${Tobjnam(tstone, 'look')} a little more polished now.`);
             return ECMD_TIME;

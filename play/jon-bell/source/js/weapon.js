@@ -1,3 +1,4 @@
+import { object_material } from './mkobj_erosion_meta.js';
 // weapon.js — C ref: weapon.c.
 import { Monnam, mon_nam } from './do_name.js';
 import { stateRoot } from './state.js';
@@ -1904,7 +1905,7 @@ export function special_dmgval(magr, mdef, armask, silverhit_p) {
     if (obj) {
         if ((obj.blessed | 0) && mon_hates_blessings(mdef))
             bonus += rnd(4);
-        if ((MKOBJ_OC_MATERIAL[obj.otyp | 0] | 0) === SPD_SILVER
+        if ((object_material(obj) | 0) === SPD_SILVER
             && mon_hates_silver(mdef)) {
             bonus += rnd(20);
             silverhit |= armask;
@@ -1912,14 +1913,14 @@ export function special_dmgval(magr, mdef, armask, silverhit_p) {
     } else if ((left_ring || right_ring) && _spd_is_you(magr)) {
         const u = game.u;
         if (left_ring && u.uleft) {
-            if ((MKOBJ_OC_MATERIAL[u.uleft.otyp | 0] | 0) === SPD_SILVER
+            if ((object_material(u.uleft) | 0) === SPD_SILVER
                 && mon_hates_silver(mdef)) {
                 bonus += rnd(20);
                 silverhit |= W_RINGL;
             }
         }
         if (right_ring && u.uright) {
-            if ((MKOBJ_OC_MATERIAL[u.uright.otyp | 0] | 0) === SPD_SILVER
+            if ((object_material(u.uright) | 0) === SPD_SILVER
                 && mon_hates_silver(mdef)) {
                 if (!(silverhit & W_RINGL))
                     bonus += rnd(20);

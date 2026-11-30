@@ -1059,6 +1059,15 @@ export function map_description_style(x, y, glyph) {
     return style;
 }
 
+// Phase2 API: custom monsters draw their native prototype's glyph slot.
+function native_monster_glyph(glyph) {
+    const type = glyph?.kind === 'mon' && !Hallucination()
+        ? game.extensionHost?.types.monsters[glyph.mnum - NUMMONS] : null;
+    return type ? { ...glyph, mnum: type.like,
+        glyphnum: glyph.glyphnum === undefined ? undefined
+            : glyph.glyphnum - glyph.mnum + type.like } : glyph;
+}
+
 export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr = 0, glyph = undefined) {
     // src/display.c:1933 show_glyph(): column zero is never a map display.
     if (x === 0) return;
@@ -1066,15 +1075,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     if (!loc) return;
     const reflection = game.extensionHost?.reflections?.get(`${x},${y}`);
     if (reflection) reflection.base = [ch, color, decgfx, attr, glyph];
-    // Phase2 API: module monsters keep their native type identity but use
-    // their prototype's glyph slot. Hallucinated and hero glyphs stay native.
-    const moduleMonster = glyph?.kind === 'mon' && !Hallucination()
-        ? game.extensionHost?.types.monsters[glyph.mnum - NUMMONS] : null;
-    if (moduleMonster) {
-        glyph = { ...glyph, mnum: moduleMonster.like,
-            glyphnum: glyph.glyphnum === undefined ? undefined
-                : glyph.glyphnum - glyph.mnum + moduleMonster.like };
-    }
+    glyph = native_monster_glyph(glyph);
     // src/display.c:2739 reset_glyphmap(), Rogue colors and active symbols.
     if (Is_rogue_level(game.u?.uz)) {
         const has_rogue_color = gc_currentgraphics.set === ROGUESET
@@ -1389,6 +1390,66 @@ export function show_glyph_image(x, y, image) {
     loc.gnew = 1;
 }
 
+// FIELDS PresentationDocument: sober reconstruction without observation.
+// The import owner rejects hallucinated records without a saved glyph list.
+export function reconstructed_glyph(x, y, memory) {
+    const u = game.u, self = x === u.ux && y === u.uy;
+    if (u.uswallow) {
+        if (self) return stored_glyph_image(self_glyph()).disp_glyphnum;
+        const dx = x - u.ux, dy = y - u.uy;
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+            const slot = (dy + 1) * 3 + dx + 1;
+            const n = game.extensionHost?.types.monsters[u.ustuck.mnum - NUMMONS]?.like ?? u.ustuck.mnum;
+            return GLYPH_SWALLOW_OFF + (n << 3) + (slot > 4 ? slot - 1 : slot);
+        }
+        return GLYPH_UNEXPLORED_OFF;
+    }
+    // display.c under_ground(1) clears the map without a hero update.
+    if (u.uburied) return GLYPH_UNEXPLORED_OFF;
+    if (Underwater() && !Is_waterlevel(u.uz)
+        && (!(is_pool_or_lava(x, y) || is_ice(x, y)) || !next2u(x, y)
+            || (Blind() && !self))) return GLYPH_UNEXPLORED_OFF;
+
+    const seen = cansee(x, y), loc = game.level.at(x, y);
+    const found = m_at(x, y), mon = found?.mhp > 0 && !found.msleeping_hidden ? found : null;
+    const tail = !!mon && (mon.mx !== x || mon.my !== y);
+    if (seen) {
+        const reg = visible_region_at(x, y);
+        if (reg && (ACCESSIBLE(loc.typ) || (reg.visible && is_pool_or_lava(x, y)))
+            && !mon_overrides_region(mon, x, y))
+            return cmap_to_glyph(reg.glyph_cmap ?? CM.S_cloud);
+    }
+    if (self && canspotself()) return stored_glyph_image(self_glyph()).disp_glyphnum;
+    const sightflags = monster_sightflags(mon, seen, tail);
+    if (sightflags !== null && !self) {
+        const appearance = M_AP_TYPE(mon);
+        if (appearance !== M_AP_NOTHING && !(Protection_from_shape_changers() || sensemon(mon))) {
+            if (sightflags !== PHYSICALLY_SEEN) return memory;
+            if (appearance === M_AP_FURNITURE) return cmap_to_glyph(mon.mappearance);
+            if (appearance === M_AP_OBJECT)
+                return floor_object_glyph(mimic_object(mon, x, y), x, y, false, false, false).glyph.glyphnum;
+            if (appearance === M_AP_MONSTER)
+                return mon.mappearance + (mon.female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF);
+        }
+        const n = tail ? PMNAMES.PM_LONG_WORM_TAIL : monsndx(mon.data);
+        return native_monster_glyph(monster_glyph(mon, sightflags, n).glyph).glyphnum;
+    }
+    if (mon && !tail && mon_warning(mon)) return GLYPH_WARNING_OFF + warning_of(mon);
+    if (!seen || glyph_is_invisible_at(x, y)) return memory;
+    const obj = covers_objects(x, y) ? null : vobj_at(x, y);
+    if (obj) return floor_object_glyph(obj, x, y, true, false, false).glyph.glyphnum;
+    const trap = t_at(x, y);
+    if (trap?.tseen && !covers_traps(x, y)) return cmap_to_glyph(trap_glyph(trap).cmap);
+    const engraving = engraving_image(loc, engr_at(x, y));
+    return engraving ? cmap_to_glyph(engraving.cmap) : terrain_glyph(loc, x, y).glyph.glyphnum;
+}
+
+// A restored overlay follows its real source, not another displayed reflection.
+export function reconstructed_reflection(x, y) {
+    const image = reflection_glyph(x, y);
+    return image?.glyph.glyphnum ?? null;
+}
+
 // ── newsym ──
 /* include/display.h:894 obj_to_glyph() — a CORPSE does NOT become an object
    glyph. It becomes `corpsenm + GLYPH_BODY_OFF`, a BODY glyph, and a body
@@ -1602,6 +1663,15 @@ function mapped_object_glyphs(obj, x, y, piletop = true) {
 /* swallowed() state: last drawn position (C statics) */
 let swallowed_lastx = 0, swallowed_lasty = 0;
 
+// FIELDS drawnGlyphs: install the position saved by swallowed(1), without
+// redrawing the box or advancing display RNG during portable restoration.
+export function restore_swallowed_view() {
+    if (game.u.uswallow) {
+        swallowed_lastx = game.u.ux;
+        swallowed_lasty = game.u.uy;
+    }
+}
+
 // src/display.c:1332 swallowed() — display the hero surrounded by the
 // engulfer's interior. first=1 clears the screen and redraws the status
 // line; later calls just erase the old 3x3 patch.
@@ -1663,6 +1733,16 @@ export async function swallowed(first) {
    when a swimming-only form first enters a pool. */
 let underwater_lastx = 0, underwater_lasty = 0;
 let underwater_delayed = false;
+
+// FIELDS drawnGlyphs: restore the cache set by display.c under_water(1),
+// without redrawing, changing remembered state, or consuming display RNG.
+export function restore_underwater_view() {
+    if (Underwater() && !Is_waterlevel(game.u.uz) && !game.u.uswallow) {
+        underwater_lastx = game.u.ux;
+        underwater_lasty = game.u.uy;
+        underwater_delayed = false;
+    }
+}
 
 // src/display.c:1490 under_ground() — very restricted display: you can
 // only see yourself. Swallowing has a higher precedence than under ground.
@@ -1768,6 +1848,37 @@ function show_mon_or_warn(x, y, monglyph) {
                     monglyph.attr, monglyph.glyph);
 }
 
+// src/display.c:970-974,1047-1053: no observation or random draw.
+function monster_sightflags(mon, seen, worm_tail) {
+    if (!mon) return null;
+    const visible = seen
+        ? mon_visible(mon) || (!worm_tail && (tp_sensemon(mon) || match_warn_of_mon(mon)))
+        : tp_sensemon(mon) || match_warn_of_mon(mon) || (see_with_infrared(mon) && mon_visible(mon));
+    if (visible) return seen ? PHYSICALLY_SEEN : 0;
+    return Detect_monsters() && !worm_tail ? DETECTED : null;
+}
+
+// src/display.c:599-619. The caller selects any random species first.
+function monster_glyph(mon, sightflags, mnum) {
+    const female = !!mon.female, pet = mon.mtame && !Hallucination();
+    const detected = !pet && sightflags === DETECTED;
+    const glyphnum = mnum + (pet ? (female ? GLYPH_PET_FEM_OFF : GLYPH_PET_MALE_OFF)
+        : detected ? (female ? GLYPH_DETECT_FEM_OFF : GLYPH_DETECT_MALE_OFF)
+        : female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF);
+    const shown = game.mons[mnum];
+    return { ch: showsym_mon(shown.mlet), color: shown.mcolor, decgfx: false,
+        attr: detected && game.flags?.use_inverse !== false ? TERM_INVERSE : 0,
+        glyph: { kind: 'mon', mon, mnum, female, detected, glyphnum } };
+}
+
+// src/display.c:564-575: the zeroobj disguise passed to map_object().
+function mimic_object(mon, x, y) {
+    const corpsenm = mon.mcorpsenm ?? mon.mextra?.mcorpsenm ?? NON_PM;
+    return { ox: x, oy: y, otyp: mon.mappearance,
+        corpsenm: corpsenm !== NON_PM ? corpsenm : PMNAMES.PM_TENGU,
+        oclass: OCLASSES.RANDOM_CLASS, quan: 0, spe: 0, dknown: 0 };
+}
+
 // src/display.c:514 display_monster(), including an overridden mimic glyph.
 function display_monster(x, y, mon, sightflags, worm_tail) {
     const mon_mimic = M_AP_TYPE(mon) !== M_AP_NOTHING;
@@ -1800,11 +1911,7 @@ function display_monster(x, y, mon, sightflags, worm_tail) {
             break;
         }
         case M_AP_OBJECT: {
-            // C starts with zeroobj, including a zero object class and gender.
-            const mcorpsenm = mon.mcorpsenm ?? mon.mextra?.mcorpsenm ?? NON_PM;
-            const obj = { ox: x, oy: y, otyp: mon.mappearance,
-                corpsenm: mcorpsenm !== NON_PM ? mcorpsenm : PMNAMES.PM_TENGU,
-                oclass: OCLASSES.RANDOM_CLASS, quan: 0, spe: 0, dknown: 0 };
+            const obj = mimic_object(mon, x, y);
             map_object(obj, !sensed);
             break;
         }
@@ -1820,26 +1927,9 @@ function display_monster(x, y, mon, sightflags, worm_tail) {
     }
 
     if (!mon_mimic || sensed) {
-        let mnum, glyphnum, detected = false;
-        // Pet glyphs take priority over detection, except during hallucination.
-        if (mon.mtame && !Hallucination()) {
-            mnum = worm_tail ? PMNAMES.PM_LONG_WORM_TAIL : monsndx(mon.data);
-            glyphnum = mnum + (female ? GLYPH_PET_FEM_OFF : GLYPH_PET_MALE_OFF);
-        } else if (sightflags === DETECTED) {
-            mnum = Hallucination() ? rn2_on_display_rng(NUMMONS)
-                : worm_tail ? PMNAMES.PM_LONG_WORM_TAIL : monsndx(mon.data);
-            glyphnum = mnum + (female ? GLYPH_DETECT_FEM_OFF : GLYPH_DETECT_MALE_OFF);
-            detected = true;
-        } else {
-            mnum = Hallucination() ? rn2_on_display_rng(NUMMONS)
-                : worm_tail ? PMNAMES.PM_LONG_WORM_TAIL : monsndx(mon.data);
-            glyphnum = mnum + (female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF);
-        }
-        const shown = game.mons[mnum];
-        const attr = detected && game.flags?.use_inverse !== false ? TERM_INVERSE : 0;
-        show_mon_or_warn(x, y, { ch: showsym_mon(shown.mlet), color: shown.mcolor,
-            decgfx: false, attr,
-            glyph: { kind: 'mon', mon, mnum, female, detected, glyphnum } });
+        const mnum = Hallucination() ? rn2_on_display_rng(NUMMONS)
+            : worm_tail ? PMNAMES.PM_LONG_WORM_TAIL : monsndx(mon.data);
+        show_mon_or_warn(x, y, monster_glyph(mon, sightflags, mnum));
         mon.meverseen = 1;
     }
 }
@@ -1978,9 +2068,8 @@ export function newsym(x, y) {
            square is visible, mon_visible() is enough to see the tail; using
            canspotmon() would incorrectly test cansee() at the distant head. */
         const wormTail = !!(mon && (mon.mx !== x || mon.my !== y));
-        const see_it = !!(mon && (mon_visible(mon)
-            || (!wormTail && (tp_sensemon(mon) || match_warn_of_mon(mon)))));
-        const spotMon = !!(mon && (see_it || (!wormTail && Detect_monsters())));
+        const sightflags = monster_sightflags(mon, true, wormTail);
+        const spotMon = sightflags !== null;
         /* src/display.c:1029, a warning glyph takes precedence over a
            remembered invisible-monster marker. */
         if (!spotMon && mon && mon_warning(mon) && !wormTail) {
@@ -2023,8 +2112,7 @@ export function newsym(x, y) {
         update_lastseentyp(x, y);   /* _map_location(x, y, 1) */
 
         if (spotMon) {
-            display_monster(x, y, mon, see_it ? PHYSICALLY_SEEN : DETECTED,
-                            wormTail);
+            display_monster(x, y, mon, sightflags, wormTail);
             return;
         }
 
@@ -2039,10 +2127,9 @@ export function newsym(x, y) {
            specific warning; monster detection alone shows only the head. */
         const mon = m_at(x, y);
         const wormTail = !!(mon && (mon.mx !== x || mon.my !== y));
-        const see_it = !!(mon && (tp_sensemon(mon) || match_warn_of_mon(mon)
-            || (see_with_infrared(mon) && mon_visible(mon))));
-        if (mon && (see_it || (Detect_monsters() && !wormTail))) {
-            display_monster(x, y, mon, see_it ? 0 : DETECTED, wormTail);
+        const sightflags = monster_sightflags(mon, false, wormTail);
+        if (sightflags !== null) {
+            display_monster(x, y, mon, sightflags, wormTail);
             return;
         }
     }
@@ -2195,23 +2282,18 @@ game._newsym_ref = newsym;
 // S_engroom and S_engrcorr are both CLR_BRIGHT_BLUE; only the character
 // differs, and it is picked from the terrain the engraving sits on.
 function engraving_glyph(loc, x, y) {
+    const ep = engr_at(x, y), image = engraving_image(loc, ep);
+    if (image && cansee(x, y)) ep.erevealed = 1;
+    return image;
+}
+
+function engraving_image(loc, ep) {
     const typ = loc?.typ;
-    if (!(typ === CORR || typ === ICE || typ === ROOM))
-        return null;
-
-    const ep = engr_at(x, y);
-    if (!ep)
-        return null;
-
-    /* covers_traps() needs the trap-covering objects; nothing generated on an
-       early level covers an engraving. */
-    if (cansee(x, y))
-        ep.erevealed = 1;
-
+    if (!(typ === CORR || typ === ICE || typ === ROOM) || !ep) return null;
     const cmap = typ === CORR ? CM.S_engrcorr : CM.S_engroom;
     const sym = showsym(cmap) || defsyms[cmap];
     return { ch: sym?.ch ?? sym?.sym ?? (typ === CORR ? '#' : '`'),
-             color: CLR_BRIGHT_BLUE, dec: !!sym?.dec, cmap };
+        color: CLR_BRIGHT_BLUE, dec: !!sym?.dec, cmap };
 }
 
 // src/display.c:1702 docrt(), the ordinary full redraw.
@@ -3698,55 +3780,47 @@ export async function flash_glyph_at(x, y, tg, rpt) {
 // include/display.h:251 display_self(), draw the hero (or the steed the
 // hero is riding, or the hero's disguise) without touching map memory.
 export function display_self() {
-    const x = game.u.ux, y = game.u.uy;
     const steed = game.u.usteed;
-    const aptype = M_AP_TYPE(game.youmonst);
+    const mnum = steed && mon_visible(steed) && Hallucination()
+        ? rn2_on_display_rng(NUMMONS) : undefined;
+    const g = self_glyph(mnum);
+    show_glyph_cell(game.u.ux, game.u.uy, g.ch, g.color, g.decgfx, 0, g.glyph);
+}
 
-    /* include/display.h:246, :560, the visible steed uses a ridden glyph. */
+// include/display.h:246-260,654-656. Select only; no random draw or paint.
+function self_glyph(steed_mnum) {
+    const steed = game.u.usteed, aptype = M_AP_TYPE(game.youmonst);
+    const female = !!(Upolyd(game.u) ? game.u.mfemale : game.flags.female);
     if (steed && mon_visible(steed)) {
-        const mnum = Hallucination() ? rn2_on_display_rng(NUMMONS)
-            : monsndx(steed.data);
-        const female = !!steed.female;
-        const shown = game.mons[mnum];
-        show_glyph_cell(x, y, showsym_mon(shown.mlet) || '?',
-                        shown.mcolor ?? NO_COLOR, false, 0,
-                        { kind: 'hero', mon: steed, mnum, female,
-                          glyphnum: mnum + (female
-                              ? GLYPH_RIDDEN_FEM_OFF : GLYPH_RIDDEN_MALE_OFF) });
-    } else if (aptype === M_AP_FURNITURE) {
-        const s = showsym(game.youmonst.mappearance);
-        show_glyph_cell(x, y, s ? s.ch : '?',
-                        defsyms[game.youmonst.mappearance]?.color ?? NO_COLOR,
-                        s ? s.dec : false, 0,
-                        { kind: 'cmap', cmap: game.youmonst.mappearance });
-    } else if (aptype === M_AP_OBJECT) {
-        // objnum_to_glyph() keeps the exact object type, even while
-        // hallucinating. A disguise is not a floor corpse or statue.
-        const otyp = game.youmonst.mappearance;
-        const oclass = game.objects[otyp].oc_class;
-        show_glyph_cell(x, y, showsym_oc(oclass),
-                        game.objects[otyp].oc_color, false, 0,
-                        { kind: 'obj', otyp, oclass,
-                          glyphnum: GLYPH_OBJ_OFF + otyp });
-    } else if (aptype === M_AP_MONSTER) {
-        const shown = game.mons[game.youmonst.mappearance];
-        show_glyph_cell(x, y, showsym_mon(shown.mlet) || '?',
-                        shown.mcolor ?? NO_COLOR, false, 0,
-                        { kind: 'hero', glyphnum: game.youmonst.mappearance
-                            + ((Upolyd(game.u) ? game.u.mfemale : game.flags.female)
-                                ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) });
-    } else {
-        const self = game.youmonst?.data;
-        show_glyph_cell(x, y,
-                        showsym_mon((!Upolyd(game.u) && game.flags.showrace
-                            ? game.mons[game.urace.mnum] : self).mlet) || '?',
-                        Upolyd(game.u) ? self.mcolor : CLR_WHITE,
-                        false, 0, { kind: 'hero',
-                            glyphnum: (Upolyd(game.u) || !game.flags.showrace
-                                ? game.u.umonnum : game.urace.mnum)
-                                + ((Upolyd(game.u) ? game.u.mfemale : game.flags.female)
-                                    ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) });
+        const mnum = steed_mnum ?? monsndx(steed.data), shown = game.mons[mnum];
+        return { ch: showsym_mon(shown.mlet) || '?', color: shown.mcolor ?? NO_COLOR,
+            decgfx: false, glyph: { kind: 'hero', mon: steed, mnum, female: !!steed.female,
+                glyphnum: mnum + (steed.female ? GLYPH_RIDDEN_FEM_OFF : GLYPH_RIDDEN_MALE_OFF) } };
     }
+    const appearance = game.youmonst.mappearance;
+    if (aptype === M_AP_FURNITURE) {
+        const sym = showsym(appearance);
+        return { ch: sym ? sym.ch : '?', color: defsyms[appearance]?.color ?? NO_COLOR,
+            decgfx: sym ? sym.dec : false, glyph: { kind: 'cmap', cmap: appearance } };
+    }
+    if (aptype === M_AP_OBJECT) {
+        const obj = game.objects[appearance];
+        return { ch: showsym_oc(obj.oc_class), color: obj.oc_color, decgfx: false,
+            glyph: { kind: 'obj', otyp: appearance, oclass: obj.oc_class,
+                glyphnum: GLYPH_OBJ_OFF + appearance } };
+    }
+    if (aptype === M_AP_MONSTER) {
+        const shown = game.mons[appearance];
+        return { ch: showsym_mon(shown.mlet) || '?', color: shown.mcolor ?? NO_COLOR,
+            decgfx: false, glyph: { kind: 'hero',
+                glyphnum: appearance + (female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) } };
+    }
+    const self = game.youmonst?.data;
+    const mnum = Upolyd(game.u) || !game.flags.showrace ? game.u.umonnum : game.urace.mnum;
+    return { ch: showsym_mon((!Upolyd(game.u) && game.flags.showrace
+                ? game.mons[game.urace.mnum] : self).mlet) || '?',
+        color: Upolyd(game.u) ? self.mcolor : CLR_WHITE, decgfx: false,
+        glyph: { kind: 'hero', glyphnum: mnum + (female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) } };
 }
 
 /* ---------------------------------------------------------------------------
