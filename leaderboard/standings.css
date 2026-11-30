@@ -16,7 +16,7 @@ h1 { margin: .25em 0; font-size: 2.4em; }
 h2 { margin: 0; font-size: 1.45em; }
 a { color: var(--accent); text-underline-offset: .15em; }
 a:hover { color: var(--heading); }
-.eyebrow, .lede { margin: .45em 0; }
+.lede { margin: .45em 0; }
 .lede { font-size: 1.15em; }
 .meta, .muted, .missing, .team header p, .component small, .page-footer, .prior { color: var(--muted); }
 .meta, .team header p { overflow-wrap: anywhere; }
@@ -49,7 +49,8 @@ section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding
 .performance article { padding: 1em; background: var(--wash); }
 .performance article > div { display: grid; grid-template-columns: repeat(2,1fr); border-top: 1px solid var(--line); padding: .5em 0; }
 .performance b, .performance small { grid-column: 1/-1; }
-.page-footer { border-top: 1px solid var(--line); margin-top: 2em; padding-top: 1em; }
+.page-footer p { margin: .4em 0; }
+.page-footer { font-size: .92em; border-top: 1px solid var(--line); margin-top: 2em; padding-top: 1em; }
 @media (max-width: 600px) {
     .components { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .summary { grid-column: 1/-1; }
