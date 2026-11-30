@@ -61,6 +61,7 @@ section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding
 .table-wrap { width: 100%; overflow-x: auto; }
 .scores { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; line-height: 1.25; }
 .scores th, .scores td { padding: .38em .3em; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.scores tr > :nth-child(4), .scores tr > :nth-child(9) { border-inline-start: 1px solid var(--line); }
 .scores thead th { font-size: .9em; color: var(--heading); border-bottom: 2px solid var(--line); }
 .scores th:nth-child(2), .scores th[scope=row], .scores .status { text-align: left; }
 .scores tbody tr:hover { background: var(--wash); }

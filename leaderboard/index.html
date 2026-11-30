@@ -15,7 +15,7 @@
 <header class="page">
 <p class="eyebrow"><a href="/">The Teleport Coding Challenge</a></p>
 <h1>Phase II standings</h1>
-<p class="lede">Total = Correctness × Maintainability / 100. Each gameplay component earns up to 25 points. Delta Efficiency and Diff Readability each earn up to 50. An asterisk marks a provisional total.</p>
+<p class="lede">Total = Correctness × Maintainability / 100. Each gameplay component earns up to 25 points. Delta Efficiency and Diff Readability each earn up to 50. * Provisional total. † Readability is assumed or carried forward until this revision is measured.</p>
 <p class="meta" id="meta">Loading…</p>
 <p class="meta">Phase One is complete: see the <a href="/phase1-winners/">Phase One winners</a> and the <a href="/leaderboard/phase1/">final Phase One leaderboard</a>.</p>
 </header>
@@ -43,7 +43,7 @@ function scoreRow(team, rank, detail) {
     const provisional = team.maintainability?.status === 'provisional';
     const correctness = team.correctness;
     const unsubmitted = correctness?.status === 'ineligible' && team.codeDelta?.status === 'pending';
-    const cell = value => `<td>${score(value ?? null)}</td>`;
+    const cell = (value, marker = '') => `<td>${score(value ?? null)}${marker}</td>`;
     const component = id => correctness?.components.find(c => c.id === id)?.pointsEarned;
     const reading = provisional ? team.maintainability.diffReadabilityPoints
         : team.readability?.status === 'current' ? team.readability.score / 2 : null;
@@ -52,7 +52,7 @@ function scoreRow(team, rank, detail) {
         : `<td class="total">${score(team.composite)}${provisional ? '<sup title="Provisional total">*</sup>' : ''}</td>`
           + (correctness.score === null ? `<td>${escape(correctness.status === 'ineligible' ? 'failed' : correctness.status)}</td>` : cell(correctness.score))
           + ['base','extension','livesnap','undo'].map(id => cell(component(id))).join('')
-          + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading);
+          + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading, provisional && reading != null ? '<sup title="Provisional readability">†</sup>' : '');
     return `<tr><td><span class="rank">${team.rankEligible ? rank : '—'}</span></td>`
         + `<th scope="row"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button>`
         + `<div class="score-detail" popover id="${panel}"><button class="close-detail" popovertarget="${panel}" popovertargetaction="hide">Close</button>${detail}</div></th>${body}</tr>`;
