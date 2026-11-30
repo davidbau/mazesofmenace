@@ -7,12 +7,12 @@ OPTIONS=undo
 OPTIONS=playmode:debug
 
 OPTIONS=!tutorial,!cmdassist
-OPTIONS=color,hilite_pile,sortpack,sortloot:full
+OPTIONS=color,hilite_pile,sortpack,sortloot:f
 OPTIONS=showexp,showscore,time
 OPTIONS=mention_walls,autodescribe
 OPTIONS=perm_invent:true
 OPTIONS=perminv_mode:all
-OPTIONS=symset:DECGraphics
+OPTIONS=symset:DECgraphics
 OPTIONS=pickup_types:$"=/?!(%
 OPTIONS=pickup_burden:unencumbered
 
