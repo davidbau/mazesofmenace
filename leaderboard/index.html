@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Phase II standings — The Teleport Coding Challenge</title>
+<title>Phase II leaderboard — The Teleport Coding Challenge</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap" rel="stylesheet">
@@ -14,12 +14,12 @@
 <main>
 <header class="page">
 <p class="eyebrow"><a href="/">The Teleport Coding Challenge</a></p>
-<h1>Phase II standings</h1>
+<h1>Phase II leaderboard</h1>
 <p class="lede">Total = Correctness × Maintainability / 100. Each gameplay component earns up to 25 points. Delta Efficiency and Diff Readability each earn up to 50. * Provisional total. † Readability is assumed or carried forward until this revision is measured.</p>
 <p class="meta" id="meta">Loading…</p>
 <p class="meta">Phase One is complete: see the <a href="/phase1-winners/">Phase One winners</a> and the <a href="/leaderboard/phase1/">final Phase One leaderboard</a>.</p>
 </header>
-<section aria-label="Standings" id="standings"></section>
+<section aria-label="Scores" id="standings"></section>
 <div id="scatter"></div>
 <footer class="page-footer">Aggregate results only. Correctness and Delta Efficiency are measured for every revision; Diff Readability is measured weekly, and until then a changed revision&#39;s total uses its newest readability measurement (50% before a team&#39;s first measurement) and is marked provisional. The judge checks new revisions every eight hours. The final submission is the last revision pushed before midnight UTC as January 1, 2027 begins.</footer>
 </main>
@@ -33,7 +33,7 @@ const date=value=>value?new Date(value).toISOString().slice(0,10):"—";
 
 function scoreTable(rows) {
     const labels = ['Rank', 'Team', 'Total', 'Correctness', 'Base', 'Extension', 'Livesnap', 'Undo', 'Maintainability', 'Delta', 'Readability'];
-    return '<div class="table-wrap"><table class="scores" aria-label="Phase II standings"><thead><tr>'
+    return '<div class="table-wrap"><table class="scores" aria-label="Phase II leaderboard"><thead><tr>'
         + labels.map(label => `<th scope="col">${label}</th>`).join('')
         + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
