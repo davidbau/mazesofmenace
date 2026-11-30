@@ -408,12 +408,12 @@ import { lastRunTime } from "/assets/last-run.js";
         if (m.status === 'provisional') return num(m.diffReadabilityPoints) + '/50*';
         return esc(r.status || '\u2014');
     }
-    function row(t, rank, max) {
+    function row(t, rank) {
         const c = t.correctness || {}, m = t.maintainability || {}, d = t.codeDelta || {};
         const maint = ['current', 'provisional'].includes(m.status)
             ? num(m.score) + (m.status === 'provisional' ? '*' : '') : esc(m.status || '\u2014');
         const corr = c.score === null || c.score === undefined
-            ? esc(c.status === 'ineligible' ? 'failed' : (c.status || '\u2014')) : num(c.score) + '/100';
+            ? esc(c.status === 'ineligible' ? 'N/A' : (c.status || '\u2014')) : num(c.score);
         const owner = t.owner || (t.repository || '').split('/')[0];
         return `<tr><td class="rank">${t.rankEligible ? rank : ''}</td>`
             + `<td class="team"><span class="team-actions"><a href="https://github.com/${esc(t.repository || owner)}" target="_blank" rel="noopener">${esc(owner)}</a> ${playLink(owner)}</span></td>`
@@ -421,7 +421,7 @@ import { lastRunTime } from "/assets/last-run.js";
             + `<td class="pct hide-narrow">${num(d.rawPoints)}/50</td>`
             + `<td class="pct hide-narrow">${readability(t)}</td>`
             + `<td class="pct hide-narrow">${maint}</td>`
-            + `<td class="pct"><strong>${num(t.composite)}/${max || 100}</strong></td>`
+            + `<td class="pct"><strong>${num(t.composite)}</strong></td>`
             + `</tr>`;
     }
     const getJson = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
@@ -430,7 +430,7 @@ import { lastRunTime } from "/assets/last-run.js";
             let rank = 0;
             body.innerHTML = board.teams.map((t, i) => {
                 if (t.rankEligible && t.composite !== board.teams[i - 1]?.composite) rank = i + 1;
-                return row(t, rank, board.maximumScore);
+                return row(t, rank);
             }).join('') || '<tr><td colspan="7"><em>No submissions have been scored.</em></td></tr>';
             caption.replaceChildren(lastRunTime(board.generatedAt), ' · Kit ' + (board.kit?.version ?? '—')
                 + ' · * provisional: uses the newest earlier Diff Readability measurement.');

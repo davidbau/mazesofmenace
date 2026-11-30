@@ -54,7 +54,7 @@ function scoreRow(team, rank, detail) {
     const body = !correctness || unsubmitted
         ? `<td class="status" colspan="9">${unsubmitted ? 'Not yet submitted' : 'Awaiting first score'}</td>`
         : `<td class="total">${score(team.composite)}${provisional ? '<sup title="Provisional total">*</sup>' : ''}</td>`
-          + (correctness.score === null ? `<td>${escape(correctness.status === 'ineligible' ? 'failed' : correctness.status)}</td>` : cell(correctness.score))
+          + (correctness.score === null ? `<td>${escape(correctness.status === 'ineligible' ? 'N/A' : correctness.status)}</td>` : cell(correctness.score))
           + ['base','extension','livesnap','undo'].map(id => cell(component(id))).join('')
           + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading, provisional && reading != null ? '<sup title="Provisional readability">†</sup>' : '');
     return `<tr><td><span class="rank">${team.rankEligible ? rank : '—'}</span></td>`
@@ -65,7 +65,7 @@ function scoreRow(team, rank, detail) {
 function meter(value,label,kind="correctness",max=100){
   if(value===null)return `<span class="missing">${escape(label)} pending</span>`;
   const pct=Math.max(0,Math.min(100,100*value/max));
-  return `<span class="meter" role="img" aria-label="${escape(label)} ${score(value)} out of ${max}"><span class="fill ${kind}" style="width:${pct}%"></span><span class="meter-label">${score(value)}/${max}</span></span>`;
+  return `<span class="meter" role="img" aria-label="${escape(label)} ${score(value)} out of ${max}"><span class="fill ${kind}" style="width:${pct}%"></span><span class="meter-label">${score(value)}${max === 100 ? '' : '/' + max}</span></span>`;
 }
 function componentGrid(team){
   const list=team.correctness?.components??[];
@@ -78,7 +78,7 @@ function row(team,rank,max){
     reading=team.readability.status==="current"?score(team.readability.score):team.readability.status,
     maint=["current","provisional"].includes(team.maintainability.status)?`${score(team.maintainability.score)}${team.maintainability.capped?" (capped)":""}${provisional?" (provisional)":""}`:team.maintainability.status,
     notYet=team.correctness.status==="ineligible"&&team.codeDelta?.status==="pending",
-    correctness=team.correctness.score===null?(notYet?"not yet submitted":team.correctness.status==="ineligible"?"failed":team.correctness.status):`${score(team.correctness.score)}/100`,
+    correctness=team.correctness.score===null?(notYet?"not yet submitted":team.correctness.status==="ineligible"?"N/A":team.correctness.status):score(team.correctness.score),
     prior=team.lastFullyEvaluated&&team.composite===null?`<p class="prior">Last matched revision: ${escape(team.lastFullyEvaluated.commit.slice(0,10))}, composite ${score(team.lastFullyEvaluated.composite)}</p>`:"",
     diff=team.codeDelta?.diffStat?` <small title="Files and lines changed in the judged source since Phase One; informational, not scored">${team.codeDelta.diffStat.filesChanged} files, +${team.codeDelta.diffStat.linesAdded}/−${team.codeDelta.diffStat.linesDeleted}</small>`:"";
   const readNote=assumed?"<span>Diff readability not yet measured; assumed 50% until the first weekly measurement"
@@ -88,14 +88,14 @@ function row(team,rank,max){
   return scoreRow(team, rank, `<article class="team"><header><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · <code>${escape(team.commit.slice(0,10))}</code></p></div>`
     +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
     +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50 (${assumed?"assumed":"provisional"})`:escape(reading)}</b></span>`
-    +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}/${max}</b></span></div></header>`
-    +`${componentGrid(team)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}/100`:""}</span>${prior}</footer></article>`);
+    +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}</b></span></div></header>`
+    +`${componentGrid(team)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}`:""}</span>${prior}</footer></article>`);
 }
 function scatter(teams){
   const current=teams.filter(t=>t.correctness.score!==null&&t.maintainability.status==="current"&&t.maintainability.score!==null);
   if(!current.length)return "";
   const pts=current.map(t=>{const x=44+4.8*t.correctness.score,y=516-4.6*t.maintainability.score;
-    return `<g><circle cx="${x}" cy="${y}" r="7"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}/100, maintainability ${score(t.maintainability.score)}/100</title></circle><text x="${x+10}" y="${y+4}">${escape(t.owner)}</text></g>`;}).join("");
+    return `<g><circle cx="${x}" cy="${y}" r="7"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}</title></circle><text x="${x+10}" y="${y+4}">${escape(t.owner)}</text></g>`;}).join("");
   return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 560 550" role="img" aria-label="Correctness versus Maintainability"><path d="M44 56V516H524"/><text x="220" y="545">Correctness (0-100)</text><text x="15" y="340" transform="rotate(-90 15 340)">Maintainability (0-100)</text>`
     +[0,25,50,75,100].map(v=>`<g class="tick"><text x="${38+4.8*v}" y="533">${v}</text><text x="22" y="${521-4.6*v}">${v}</text></g>`).join("")+pts+"</svg></section>";
 }
