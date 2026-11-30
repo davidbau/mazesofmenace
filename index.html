@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="The Teleport Coding Challenge — port NetHack 5.0 from C to JavaScript with bit-exact parity. Phase Two standings; Phase One winners.">
+<meta name="description" content="The Teleport Coding Challenge — port NetHack 5.0 from C to JavaScript with bit-exact parity. Phase Two leaderboard; Phase One winners.">
 <meta name="theme-color" content="#f9f7f1">
 <title>Mazes of Menace — The Teleport Coding Challenge</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -323,7 +323,7 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
 <section id="leaderboard">
     <section class="news-feed" aria-label="News feed" data-news data-heading="h3"></section>
     <script src="/assets/news.js"></script>
-    <h2>Phase Two standings</h2>
+    <h2>Phase Two leaderboard</h2>
     <p>Phase Two is under way. The ten Phase One winners and two wildcard entries are competing on
        maintainability: each team&rsquo;s Total multiplies its Correctness (0&ndash;100) by its
        Maintainability (0&ndash;100) divided by 100, where Maintainability is half Delta Efficiency and
@@ -331,7 +331,7 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
        <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md">phase2 branch</a>
        for the programming challenge. The final submission is the last revision pushed before midnight UTC
        as January 1, 2027 begins.</p>
-    <p class="lb-full"><a href="/leaderboard/phase2/"><strong>Full Phase Two leaderboard &rarr;</strong></a> &nbsp; per-component scores, charts and revision details</p>
+    <p class="lb-full"><a href="/leaderboard/"><strong>Full Phase Two leaderboard &rarr;</strong></a> &nbsp; per-component scores, charts and revision details</p>
     <div class="table-wrap"><table class="lb-table"><thead id="head-p2"></thead><tbody id="p2"></tbody></table></div>
     <p class="lb-updated-caption" id="lb-updated">Loading&hellip;</p>
     <p class="lb-hint">
@@ -340,44 +340,13 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
         Maintainability. Correctness and Delta Efficiency are measured for every revision; Diff Readability is
         measured weekly, and until then a changed revision&rsquo;s Total is provisional. The judge checks new
         revisions every eight hours.
-        <a href="/leaderboard/phase2/">Full Phase Two leaderboard &rarr;</a>
+        <a href="/leaderboard/">Full Phase Two leaderboard &rarr;</a>
         &nbsp; <a href="/phase1-winners/">Phase One final standings &rarr;</a>
-    </p>
-</section>
-    <script src="/assets/news.js"></script>
-    <h2>Phase One final standings</h2>
-    <p>Phase One closed at midnight UTC on November 29, 2026. Congratulations to every team, and
-       especially to our ten winners, on a remarkable Phase One: ports that reproduce NetHack&rsquo;s
-       screens and random-number stream move for move, on sessions none of them had seen. The ten
-       winners and two wildcard entries go on to Phase Two.</p>
-
-    <h3 class="standings">Winners</h3>
-    <p class="section-note">The top ten, in score order.</p>
-    <div class="table-wrap"><table class="lb-table winners"><thead id="head-winners"></thead><tbody id="winners"></tbody></table></div>
-
-    <h3 class="standings">Wildcard entries</h3>
-    <p class="section-note">Also advancing to Phase Two.</p>
-    <div class="table-wrap"><table class="lb-table"><thead id="head-wildcards"></thead><tbody id="wildcards"></tbody></table></div>
-
-    <h3 class="standings">All other entrants</h3>
-    <p class="section-note">Thank you for taking part.</p>
-    <div class="table-wrap"><table class="lb-table"><thead id="head-others"></thead><tbody id="others"></tbody></table></div>
-
-    <p class="lb-updated-caption" id="lb-updated">Loading&hellip;</p>
-    <p class="lb-hint">
-        <strong>Approach</strong> is how the team produced most of its code: <strong>Agentic</strong>
-        codebases are mostly generated with an LLM; <strong>Transpiled</strong> codebases rely mostly on
-        transpiling the C sources with tools. <strong>Screens matched</strong> counts the public and
-        held-out sessions together; the ranking is by matched screens, then fully matched sessions, then
-        PRNG match, then who reached the score first. <strong>Readability</strong> is shown for interest
-        only and is not part of the Phase One ranking.
-        <strong>Play</strong> opens a build in your browser; <strong>Tests</strong> opens the Session
-        Viewer scoped to it. <a href="/leaderboard/phase1/">Full Phase One leaderboard &rarr;</a>
     </p>
 </section>
 <section id="play">
     <h2>Play it in your browser</h2>
-    <p>Hit any <strong>Play</strong> button above to open that contestant&rsquo;s port directly in your
+    <p>Use a <strong>Play</strong> button on the <a href="/leaderboard/phase1/">Phase One leaderboard</a> to open that contestant&rsquo;s port directly in your
        browser &mdash; running entirely client-side, no install. <strong>Tests</strong> opens the
        Session Viewer scoped to that same fork: scrub through any of the 44 public sessions and see,
        frame by frame, where the JS port diverges from the official C trace.</p>
@@ -414,7 +383,7 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
 </footer>
 </main>
 <script>
-// Phase Two standings, from the aggregate board the Phase II judge mirrors at
+// Phase Two leaderboard, from the aggregate board the Phase II judge mirrors at
 // /leaderboard/phase2/data.json. Until the first scoring run exists, the twelve
 // finalists are listed as awaiting their first score.
 (function () {
