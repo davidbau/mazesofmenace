@@ -340,8 +340,8 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
 </section>
 <section id="play">
     <h2>Play it in your browser</h2>
-    <p>Use a <strong>Play</strong> button on the <a href="/leaderboard/phase1/">Phase One leaderboard</a> to open that contestant&rsquo;s port directly in your
-       browser &mdash; running entirely client-side, no install. <strong>Tests</strong> opens the
+    <p>Use a <strong>Play</strong> button above to open that contestant&rsquo;s port directly in your
+       browser &mdash; running entirely client-side, no install. <strong>Tests</strong> on the <a href="/leaderboard/phase1/">Phase One leaderboard</a> opens the
        Session Viewer scoped to that same fork: scrub through any of the 44 public sessions and see,
        frame by frame, where the JS port diverges from the official C trace.</p>
 </section>
@@ -377,6 +377,7 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
 </footer>
 </main>
 <script type="module">
+import { playLink } from "/assets/play-link.js";
 import { lastRunTime } from "/assets/last-run.js";
 // Phase Two leaderboard, from the aggregate board the Phase II judge mirrors at
 // /leaderboard/phase2/data.json. Until the first scoring run exists, the twelve
@@ -395,7 +396,7 @@ import { lastRunTime } from "/assets/last-run.js";
     head.innerHTML = HEAD;
     function awaiting() {
         body.innerHTML = FINALISTS.map(o =>
-            `<tr><td class="rank"></td><td class="team"><a href="https://github.com/${esc(o)}" target="_blank" rel="noopener">${esc(o)}</a></td>`
+            `<tr><td class="rank"></td><td class="team"><a href="https://github.com/${esc(o)}" target="_blank" rel="noopener">${esc(o)}</a> ${playLink(o)}</td>`
             + '<td class="pct" colspan="5"><em>Awaiting first score</em></td></tr>').join('');
         caption.textContent = 'Phase Two scoring has not run yet. The judge checks new revisions every eight hours.';
     }
@@ -413,7 +414,7 @@ import { lastRunTime } from "/assets/last-run.js";
             ? esc(c.status === 'ineligible' ? 'failed' : (c.status || '\u2014')) : num(c.score) + '/100';
         const owner = t.owner || (t.repository || '').split('/')[0];
         return `<tr><td class="rank">${t.rankEligible ? rank : ''}</td>`
-            + `<td class="team"><a href="https://github.com/${esc(t.repository || owner)}" target="_blank" rel="noopener">${esc(owner)}</a></td>`
+            + `<td class="team"><a href="https://github.com/${esc(t.repository || owner)}" target="_blank" rel="noopener">${esc(owner)}</a> ${playLink(owner)}</td>`
             + `<td class="pct">${corr}</td>`
             + `<td class="pct hide-narrow">${num(d.rawPoints)}/50</td>`
             + `<td class="pct hide-narrow">${readability(t)}</td>`

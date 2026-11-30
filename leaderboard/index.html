@@ -26,6 +26,7 @@
 </footer>
 </main>
 <script type="module">
+import { playLink } from "/assets/play-link.js";
 import { lastRunTime } from "/assets/last-run.js";
 // Renders ./phase2/data.json, the aggregate leaderboard the Phase II judge
 // mirrors there, with the same markup as phase2/site/render.mjs.
@@ -57,7 +58,7 @@ function scoreRow(team, rank, detail) {
           + ['base','extension','livesnap','undo'].map(id => cell(component(id))).join('')
           + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading, provisional && reading != null ? '<sup title="Provisional readability">†</sup>' : '');
     return `<tr><td><span class="rank">${team.rankEligible ? rank : '—'}</span></td>`
-        + `<th scope="row"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button>`
+        + `<th scope="row"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button> ${playLink(team.owner)}`
         + `<div class="score-detail" popover id="${panel}"><button class="close-detail" popovertarget="${panel}" popovertargetaction="hide">Close</button>${detail}</div></th>${body}<td class="spark" data-owner="${escape(team.owner)}"></td></tr>`;
 }
 
