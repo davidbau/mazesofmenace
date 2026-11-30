@@ -2,12 +2,85 @@ import { playLink } from "/assets/play-link.js";
 import { lastRunTime } from "/assets/last-run.js";
 // Renders ./phase2/data.json, the aggregate leaderboard the Phase II judge
 // mirrors there, with the same markup as phase2/site/render.mjs.
-const FINALISTS=[{"owner":"asriniva","repository":"asriniva/teleport-contest"},{"owner":"daoa0601","repository":"daoa0601/teleport-contest"},{"owner":"JadenZhou","repository":"JadenZhou/teleport-contest"},{"owner":"jon-bell","repository":"jon-bell/teleport-contest-soln"},{"owner":"jrqc","repository":"jrqc/teleport-contest"},{"owner":"lockwo","repository":"lockwo/teleport-contest"},{"owner":"NoahBPeterson","repository":"NoahBPeterson/teleport-contest"},{"owner":"richie3366","repository":"richie3366/teleport-contest"},{"owner":"rohitgandikota","repository":"rohitgandikota/teleport-contest"},{"owner":"serteal","repository":"serteal/teleport-contest"},{"owner":"Teoman21","repository":"Teoman21/teleport-contest"},{"owner":"vtjeng","repository":"vtjeng/teleport-contest"}];
+const FINALISTS = [
+    {
+        "owner": "asriniva",
+        "repository": "asriniva/teleport-contest",
+        "phase1Baseline": "87baf07bb45d5d94efb018ffa5d25d59640a7229"
+    },
+    {
+        "owner": "daoa0601",
+        "repository": "daoa0601/teleport-contest",
+        "phase1Baseline": "30c119a3fdfc4847c02570ade790cd6100e744aa"
+    },
+    {
+        "owner": "JadenZhou",
+        "repository": "JadenZhou/teleport-contest",
+        "phase1Baseline": "96ceafcb1a01ecd73f26e31d67e55da5bbe10070"
+    },
+    {
+        "owner": "jon-bell",
+        "repository": "jon-bell/teleport-contest-soln",
+        "phase1Baseline": "19ab5666b124e041c5d8f32974ae697bc3eb165b"
+    },
+    {
+        "owner": "jrqc",
+        "repository": "jrqc/teleport-contest",
+        "phase1Baseline": "8e69e35b2b9c4d262c62e4c7070f360c8aeefddc"
+    },
+    {
+        "owner": "lockwo",
+        "repository": "lockwo/teleport-contest",
+        "phase1Baseline": "5d493445a519bfd5d44eab74eff304d848026f35"
+    },
+    {
+        "owner": "NoahBPeterson",
+        "repository": "NoahBPeterson/teleport-contest",
+        "phase1Baseline": "748bd548d025462855f717185cad12cb8ab421e5"
+    },
+    {
+        "owner": "richie3366",
+        "repository": "richie3366/teleport-contest",
+        "phase1Baseline": "89829cd37e62cb44043a2a52db19821d65d1071a"
+    },
+    {
+        "owner": "rohitgandikota",
+        "repository": "rohitgandikota/teleport-contest",
+        "phase1Baseline": "e036e6c0350a61c5ee04d01756c0f50356e9f2e9"
+    },
+    {
+        "owner": "serteal",
+        "repository": "serteal/teleport-contest",
+        "phase1Baseline": "f8a96adb7fb406f50104b8a6ce7be8a1cbbf5553"
+    },
+    {
+        "owner": "Teoman21",
+        "repository": "Teoman21/teleport-contest",
+        "phase1Baseline": "552da2833656157b233e8243a325ae86def01457"
+    },
+    {
+        "owner": "vtjeng",
+        "repository": "vtjeng/teleport-contest",
+        "phase1Baseline": "1d9090a0b2a217932c32bb0ed9bde36c33c5149b"
+    }
+];
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
-const score=value=>value===null||value===undefined?"—":Number(value).toFixed(1);
+const scoreFormat = new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: 1, maximumFractionDigits: 1, roundingMode: 'floor',
+});
+const score = value => value == null ? '—' : scoreFormat.format(value);
 const date=value=>value?new Date(value).toISOString().slice(0,10):"—";
 
 const graphs = document.getElementById("scatter");
+
+function revisionLink(team) {
+    const repo = 'https://github.com/' + team.repository.split('/').map(encodeURIComponent).join('/');
+    const base = FINALISTS.find(entry => entry.repository === team.repository)?.phase1Baseline;
+    const changed = base && base !== team.commit;
+    const path = changed ? `compare/${base}...${team.commit}` : `commit/${team.commit}`;
+    const title = changed ? 'View changes since the Phase I checkpoint on GitHub' : 'View this commit on GitHub';
+    return `<a href="${escape(repo + '/' + path)}" title="${title}"><code>${escape(team.commit.slice(0,10))}</code></a>`;
+}
 
 function scoreTable(rows) {
     const labels = ['Rank', 'Team', 'Total', 'Correctness', 'Base', 'Extension', 'Livesnap', 'Undo', 'Maintainability', 'Delta', 'Readability'];
@@ -23,14 +96,20 @@ function scoreRow(team, rank, detail) {
     const correctness = team.correctness;
     const unsubmitted = correctness?.status === 'ineligible' && team.codeDelta?.status === 'pending';
     const cell = (value, marker = '') => `<td>${score(value ?? null)}${marker}</td>`;
-    const component = id => correctness?.components.find(c => c.id === id)?.pointsEarned;
+    function componentCell(id) {
+        const component = correctness?.components.find(c => c.id === id);
+        if (!graphs || component?.status !== 'complete') return cell(component?.pointsEarned);
+        const unmatched = component.cases - component.passing;
+        const label = `${unmatched} of ${component.cases} cases unmatched`;
+        return cell(component.pointsEarned, `<small class="case-count" title="${label}" aria-label="${label}">${unmatched}/${component.cases}</small>`);
+    }
     const reading = provisional ? team.maintainability.diffReadabilityPoints
         : team.readability?.status === 'current' ? team.readability.score / 2 : null;
     const body = !correctness || unsubmitted
         ? `<td class="status" colspan="9">${unsubmitted ? 'Not yet submitted' : 'Awaiting first score'}</td>`
         : `<td class="total">${score(team.composite)}${provisional ? '<sup title="Provisional total">*</sup>' : ''}</td>`
           + (correctness.score === null ? `<td>${escape(correctness.status === 'ineligible' ? 'N/A' : correctness.status)}</td>` : cell(correctness.score))
-          + ['base','extension','livesnap','undo'].map(id => cell(component(id))).join('')
+          + ['base','extension','livesnap','undo'].map(componentCell).join('')
           + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading, provisional && reading != null ? '<sup title="Provisional readability">†</sup>' : '');
     return `<tr><td><span class="rank">${team.rankEligible ? rank : '—'}</span></td>`
         + `<th scope="row"><span class="team-actions"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button> ${playLink(team.owner)}</span>`
@@ -60,7 +139,7 @@ function row(team,rank,max){
     :provisional?`<span>Diff readability carried from <code>${escape(team.readability.latest.commit.slice(0,10))}</code>, measured ${date(team.readability.latest.measuredAt)}; it is remeasured weekly`
     :team.readability.measuredAt?`<span>Diff readability measured ${date(team.readability.measuredAt)}`
     :"<span>Diff readability not yet measured";
-  return scoreRow(team, rank, `<article class="team"><header><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · <code>${escape(team.commit.slice(0,10))}</code></p></div>`
+  return scoreRow(team, rank, `<article class="team"><header><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · ${revisionLink(team)}</p></div>`
     +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
     +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50 (${assumed?"assumed":"provisional"})`:escape(reading)}</b></span>`
     +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}</b></span></div></header>`
