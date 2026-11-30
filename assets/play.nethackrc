@@ -1,0 +1,145 @@
+# .nethackrc — Teleport
+OPTIONS=name:Hero
+OPTIONS=role:random,race:random,gender:random,align:random
+OPTIONS=reroll
+OPTIONS=mods:quendor
+OPTIONS=undo
+OPTIONS=playmode:debug
+
+OPTIONS=!tutorial,!cmdassist
+OPTIONS=color,hilite_pile,sortpack,sortloot:full
+OPTIONS=showexp,showscore,time
+OPTIONS=mention_walls,autodescribe
+OPTIONS=perm_invent:true
+OPTIONS=perminv_mode:all
+OPTIONS=symset:DECGraphics
+OPTIONS=pickup_types:$"=/?!(%
+OPTIONS=pickup_burden:unencumbered
+
+SYMBOLS=S_boulder:0
+SYMBOLS=S_altar:_
+OPTIONS=runmode:run
+OPTIONS=disclose:+i +a +v +g +c +o
+
+OPTIONS=autopickup
+AUTOPICKUP_EXCEPTION=">.*chest"
+AUTOPICKUP_EXCEPTION=">.*box"
+AUTOPICKUP_EXCEPTION=">scroll .* scare monster"
+AUTOPICKUP_EXCEPTION=">:0)"
+AUTOPICKUP_EXCEPTION="> named empty"
+AUTOPICKUP_EXCEPTION="> nothing"
+AUTOPICKUP_EXCEPTION="> corpse"
+AUTOPICKUP_EXCEPTION="<lichen corpse"
+AUTOPICKUP_EXCEPTION="<lizard corpse"
+AUTOPICKUP_EXCEPTION="<newt corpse"
+AUTOPICKUP_EXCEPTION="<floating eye corpse"
+AUTOPICKUP_EXCEPTION="<wraith corpse"
+AUTOPICKUP_EXCEPTION="<wand .* wish"
+AUTOPICKUP_EXCEPTION="<wand .* create monster"
+AUTOPICKUP_EXCEPTION="<wand .* tele"
+#AUTOPICKUP_EXCEPTION="<wand .* poly"
+AUTOPICKUP_EXCEPTION="<wand .* fire"
+AUTOPICKUP_EXCEPTION="<wand .* lightning"
+AUTOPICKUP_EXCEPTION="<wand .* death"
+#AUTOPICKUP_EXCEPTION=">wand .* cold$" # For Juiblex's swamp
+AUTOPICKUP_EXCEPTION="<magic marker"
+AUTOPICKUP_EXCEPTION="< lamp"
+AUTOPICKUP_EXCEPTION="> oil lamp"
+AUTOPICKUP_EXCEPTION="> lamp .* oil"
+AUTOPICKUP_EXCEPTION="<amulet .* life"
+AUTOPICKUP_EXCEPTION="<athame"
+AUTOPICKUP_EXCEPTION=">helmet"
+AUTOPICKUP_EXCEPTION="<conical hat"
+AUTOPICKUP_EXCEPTION="<plumed helmet"
+AUTOPICKUP_EXCEPTION="<etched helmet"
+AUTOPICKUP_EXCEPTION="<crested helmet"
+AUTOPICKUP_EXCEPTION="<visored helmet"
+AUTOPICKUP_EXCEPTION=">cloak"
+AUTOPICKUP_EXCEPTION="<tattered cape"
+AUTOPICKUP_EXCEPTION="<opera cloak"
+AUTOPICKUP_EXCEPTION="<ornamental cope"
+AUTOPICKUP_EXCEPTION="<piece of cloth"
+AUTOPICKUP_EXCEPTION=">gloves"
+AUTOPICKUP_EXCEPTION="<old gloves"
+AUTOPICKUP_EXCEPTION="<padded gloves"
+AUTOPICKUP_EXCEPTION="<riding gloves"
+AUTOPICKUP_EXCEPTION="<fencing gloves"
+AUTOPICKUP_EXCEPTION=">boots"
+AUTOPICKUP_EXCEPTION="<combat boots"
+AUTOPICKUP_EXCEPTION="<jungle boots"
+AUTOPICKUP_EXCEPTION="<hiking boots"
+AUTOPICKUP_EXCEPTION="<mud boots"
+AUTOPICKUP_EXCEPTION="<buckled boots"
+AUTOPICKUP_EXCEPTION="<riding boots"
+AUTOPICKUP_EXCEPTION="<snow boots"
+AUTOPICKUP_EXCEPTION="> loadstone"
+AUTOPICKUP_EXCEPTION="<stone called luck"
+AUTOPICKUP_EXCEPTION="< luckstone"
+#AUTOPICKUP_EXCEPTION="< touchstone"
+AUTOPICKUP_EXCEPTION="> rock"
+AUTOPICKUP_EXCEPTION="> gray stone"
+
+# Required: turn on menu color matching (default off)
+OPTIONS=menucolors
+
+# So "uncursed" actually appears in menu text (default elides it)
+OPTIONS=!implicit_uncursed
+
+# BUC status — the bread and butter of menu coloring
+MENUCOLOR=" blessed "=cyan
+MENUCOLOR=" uncursed "=gray
+MENUCOLOR=" cursed "=red
+
+# Holy / unholy water specifically
+MENUCOLOR=" holy water"=cyan&bold
+MENUCOLOR=" unholy water"=red&bold
+
+# Worn / wielded / quivered equipment — the parens are literal,
+# so escape them with backslashes (POSIX ERE)
+MENUCOLOR=" \\(being worn\\)"=green
+MENUCOLOR=" \\(weapon in hand\\)"=green
+MENUCOLOR=" \\(wielded in other hand\\)"=green
+MENUCOLOR=" \\(in quiver\\)"=green
+
+# Cursed item being worn — bigger warning (later rule overrides earlier)
+MENUCOLOR=" cursed .* \\(being worn\\)"=red&underline
+MENUCOLOR=" cursed .* \\(weapon in hand\\)"=red&underline
+
+# Artifacts: "the X" or "named X" — usually a capitalized proper noun
+MENUCOLOR=" the [A-Z]"=yellow&bold
+MENUCOLOR=" named [A-Z]"=yellow&bold
+
+# Food highlights
+MENUCOLOR=" food ration"=green
+MENUCOLOR=" tripe ration"=brown
+MENUCOLOR=" corpse"=brown
+MENUCOLOR=" royal jelly"=yellow&bold
+
+
+# status hilite
+OPTIONS=statushilites=1
+# Critical conditions — red/inverse (terminal illness, food poisoning, slime)
+OPTIONS=hilite_status:condition/termIll+foodPois+slime/red&inverse
+# Hunger states (5.0 uses capitalized text values)
+OPTIONS=hilite_status:hunger/Satiated/yellow
+OPTIONS=hilite_status:hunger/Hungry/orange
+OPTIONS=hilite_status:hunger/Weak/red&bold
+OPTIONS=hilite_status:hunger/Fainting/red&inverse
+OPTIONS=hilite_status:hunger/Fainted/red&inverse+blink
+# Encumbrance
+OPTIONS=hilite_status:cap/burdened/yellow
+OPTIONS=hilite_status:cap/stressed/orange
+OPTIONS=hilite_status:cap/strained/red&bold
+OPTIONS=hilite_status:cap/overtaxed/red&inverse
+OPTIONS=hilite_status:cap/overloaded/red&inverse+blink
+# Sensory conditions
+OPTIONS=hilite_status:condition/hallu/yellow
+OPTIONS=hilite_status:condition/conf/orange
+OPTIONS=hilite_status:condition/stun/red&bold
+# HP — thresholds cascade, most-critical last
+OPTIONS=hilite_status:hitpoints/<66%/yellow
+OPTIONS=hilite_status:hitpoints/<50%/orange
+OPTIONS=hilite_status:hitpoints/<33%/red&bold
+OPTIONS=hilite_status:hitpoints/<15%/red&inverse
+# Power — same idea
+OPTIONS=hilite_status:power/<66%/yellow/<50%/orange/<33%/red&bold

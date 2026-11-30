@@ -88,43 +88,9 @@ function rcDirectiveSpan(line) {
     return 0;
 }
 
-// Sensible hardfought-flavored defaults: line-drawing walls, autopickup
-// only for gold, status line shows XP/score/turn, full end-of-game disclosure.
-// Identity options are commented out so players can uncomment what they want.
-//
-// SYMBOLS override: NetHack 5.0 defaults sink and fountain both to '{',
-// which collides at travel-selection time. We restore the classic '#'
-// for sink so the symbols disambiguate.
-//
-// KEEP IN SYNC with the inline DEFAULT_RC fallback in
-// contest/template/index.html (the player applies the same defaults
-// when localStorage['teleport:nethackrc'] is unset).
-const DEFAULT_RC = `# .nethackrc — Teleport Coding Challenge
-#
-# These options apply to every fork in /play/.
-# Edit and they autosave; reload any fork in /play/ to use them.
-
-# Uncomment any of these to fix your character; otherwise NetHack
-# prompts at the start of each game.
-# OPTIONS=name:Hero
-# OPTIONS=role:random
-# OPTIONS=race:random
-# OPTIONS=gender:random
-# OPTIONS=align:random
-
-OPTIONS=!tutorial
-OPTIONS=color,hilite_pet,sortpack
-OPTIONS=showexp,showscore,time
-OPTIONS=mention_walls,autodescribe
-OPTIONS=symset:DECGraphics
-# Restore travel-friendly glyphs that DECgraphics overrides:
-# sink defaults to '{' (collides with fountain); altar defaults to 'π'.
-SYMBOLS=S_sink:#
-SYMBOLS=S_altar:_
-OPTIONS=pickup_types:$
-OPTIONS=runmode:walk
-OPTIONS=disclose:+i +a +v +g +c +o
-`;
+const response = await fetch('/assets/play.nethackrc');
+if (!response.ok) throw new Error('Could not load Play options');
+const DEFAULT_RC = await response.text();
 
 
 class Editor {

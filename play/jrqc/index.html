@@ -243,37 +243,9 @@ kbd {
 
 const NETHACKRC_KEY = 'teleport:nethackrc';
 
-// Fallback applied when localStorage['teleport:nethackrc'] is unset —
-// so a first-time visitor gets sensible options without needing to
-// stop by /nethackrc/ first. KEEP IN SYNC with mazesofmenace/nethackrc/
-// editor.js DEFAULT_RC; the editor saves the same string to localStorage
-// on first visit.
-const DEFAULT_RC = `# .nethackrc — Teleport Coding Challenge
-#
-# These options apply to every fork in /play/.
-# Visit /nethackrc/ to edit.
-
-# Uncomment any of these to fix your character; otherwise NetHack
-# prompts at the start of each game.
-# OPTIONS=name:Hero
-# OPTIONS=role:random
-# OPTIONS=race:random
-# OPTIONS=gender:random
-# OPTIONS=align:random
-
-OPTIONS=!tutorial
-OPTIONS=color,hilite_pet,sortpack
-OPTIONS=showexp,showscore,time
-OPTIONS=mention_walls,autodescribe
-OPTIONS=symset:DECGraphics
-# Restore travel-friendly glyphs that DECgraphics overrides:
-# sink defaults to '{' (collides with fountain); altar defaults to 'π'.
-SYMBOLS=S_sink:#
-SYMBOLS=S_altar:_
-OPTIONS=pickup_types:$
-OPTIONS=runmode:walk
-OPTIONS=disclose:+i +a +v +g +c +o
-`;
+const response = await fetch('/assets/play.nethackrc');
+if (!response.ok) throw new Error('Could not load Play options');
+const DEFAULT_RC = await response.text();
 
 const snap = await fetch('./snapshot.json', { cache: 'no-store' })
     .then(r => r.ok ? r.json() : null)
@@ -287,26 +259,13 @@ if (snap?.owner && snap?.fork) {
         'JavaScript port of NetHack 5.0 submitted by ' +
         '<a href="https://github.com/' + snap.fork + '"><strong>' +
         snap.owner + '</strong></a>.<br>' +
-        '<a href="https://github.com/' + snap.fork + '">GitHub source</a> &middot; ' +
+        '<a href="https://github.com/' + snap.fork + '/tree/' + snap.commit + '">Source at ' + snap.commit.slice(0, 7) + '</a> &middot; ' +
         '<a href="https://mazesofmenace.ai/guidebook/">NetHack Guidebook</a> &middot; ' +
         '<a href="https://mazesofmenace.ai/spoilers/">Traveler&rsquo;s Companion to NetHack</a> &middot; ' +
         '<a href="https://mazesofmenace.ai/nethackrc/">Edit nethackrc options</a>';
 }
 
-const [
-    { GameDisplay },
-    { NethackGame },
-    { game },
-    { moveloop_core },
-    { vfsReadFile },
-] = await Promise.all([
-    import('./js/game_display.js'),
-    import('./js/jsmain.js'),
-    import('./js/gstate.js'),
-    import('./js/allmain.js'),
-    import('./js/storage.js'),
-]);
-
+let GameDisplay, NethackGame, game, moveloop_core, vfsReadFile;
 function loadNethackrc() {
     try {
         const stored = localStorage.getItem(NETHACKRC_KEY);
@@ -393,6 +352,25 @@ class FrontalLocalStorage {
 }
 
 async function main() {
+    if (snap?.adapter) {
+        const { play } = await import('/assets/phase2-player.js');
+        await play(snap, loadNethackrc(), new FrontalLocalStorage(window.__TELEPORT_VFS_PREFIX));
+        return;
+    }
+    [
+    { GameDisplay },
+    { NethackGame },
+    { game },
+    { moveloop_core },
+    { vfsReadFile },
+] = await Promise.all([
+    import('./js/game_display.js'),
+    import('./js/jsmain.js'),
+    import('./js/gstate.js'),
+    import('./js/allmain.js'),
+    import('./js/storage.js'),
+]);
+
     const display = new GameDisplay('game-container');
     display.flags = { color: true };
 
