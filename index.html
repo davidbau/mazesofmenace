@@ -246,6 +246,8 @@ a:hover { text-decoration: underline; }
     border-radius: 4px;
 }
 .lb-full { margin: 0.2em 0 0.4em; }
+.lb-table td.spark { width: 110px; padding-top: 0.2em; padding-bottom: 0.2em; }
+.lb-table td.spark svg { display: inline-block; vertical-align: middle; width: 100px; height: 20px; }
 .lb-hint {
     color: var(--color-text-muted);
     font-size: 0.92em;
@@ -423,14 +425,15 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
     const HEAD = '<tr><th class="rank">#</th><th class="team">Team</th>'
         + '<th class="pct">Correctness</th><th class="pct hide-narrow">Delta Eff.</th>'
         + '<th class="pct hide-narrow">Diff Read.</th><th class="pct hide-narrow">Maintainability</th>'
-        + '<th class="pct">Total</th></tr>';
+        + '<th class="pct">Total</th>'
+        + '<th class="spark hide-narrow" title="Total score at each judge scoring run. Scaled to each team\'s own range.">Progress</th></tr>';
     const head = document.getElementById('head-p2'), body = document.getElementById('p2'),
           caption = document.getElementById('lb-updated');
     head.innerHTML = HEAD;
     function awaiting() {
         body.innerHTML = FINALISTS.map(o =>
             `<tr><td class="rank"></td><td class="team"><a href="https://github.com/${esc(o)}" target="_blank" rel="noopener">${esc(o)}</a></td>`
-            + '<td class="pct" colspan="5"><em>Awaiting first score</em></td></tr>').join('');
+            + '<td class="pct" colspan="6"><em>Awaiting first score</em></td></tr>').join('');
         caption.textContent = 'Phase Two scoring has not run yet. The judge checks new revisions every eight hours.';
     }
     function readability(t) {
@@ -438,6 +441,19 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
         if (r.status === 'current') return num(0.5 * r.score) + '/50';
         if (m.status === 'provisional') return num(m.diffReadabilityPoints) + '/50*';
         return esc(r.status || '\u2014');
+    }
+    let HISTORY = [];
+    // Thumbnail of a team's Total across judge scoring runs (history.json),
+    // scaled to its own range; blank until there are two scored runs.
+    function spark(owner) {
+        const vals = HISTORY.map(p => p.teams && p.teams[owner]).filter(v => typeof v === 'number');
+        if (vals.length < 2) return '';
+        const W = 100, H = 20, padR = 4, padV = 2.5;
+        const lo = Math.min(...vals), hi = Math.max(...vals, lo + 5);
+        const y = v => H - padV - ((v - lo) / (hi - lo)) * (H - 2 * padV);
+        const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * (W - padR)).toFixed(2)},${y(v).toFixed(2)}`).join(' ');
+        return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline fill="none" stroke="var(--color-accent-dark)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/>`
+            + `<circle cx="${W - padR}" cy="${y(vals[vals.length - 1]).toFixed(2)}" r="2.5" fill="var(--color-accent-dark)"/></svg>`;
     }
     function row(t, rank, max) {
         const c = t.correctness || {}, m = t.maintainability || {}, d = t.codeDelta || {};
@@ -452,17 +468,19 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
             + `<td class="pct hide-narrow">${num(d.rawPoints)}/50</td>`
             + `<td class="pct hide-narrow">${readability(t)}</td>`
             + `<td class="pct hide-narrow">${maint}</td>`
-            + `<td class="pct"><strong>${num(t.composite)}/${max || 100}</strong></td></tr>`;
+            + `<td class="pct"><strong>${num(t.composite)}/${max || 100}</strong></td>`
+            + `<td class="spark hide-narrow">${spark(owner)}</td></tr>`;
     }
-    fetch('/leaderboard/phase2/data.json', { cache: 'no-store' })
-        .then(r => r.ok ? r.json() : null).catch(() => null)
-        .then(board => {
+    const getJson = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    Promise.all([getJson('/leaderboard/phase2/data.json'), getJson('/leaderboard/phase2/history.json')])
+        .then(([board, hist]) => {
+            HISTORY = hist && Array.isArray(hist.points) ? hist.points : [];
             if (!board || !Array.isArray(board.teams)) { awaiting(); return; }
             let rank = 0;
             body.innerHTML = board.teams.map((t, i) => {
                 if (t.rankEligible && t.composite !== board.teams[i - 1]?.composite) rank = i + 1;
                 return row(t, rank, board.maximumScore);
-            }).join('') || '<tr><td colspan="7"><em>No submissions have been scored.</em></td></tr>';
+            }).join('') || '<tr><td colspan="8"><em>No submissions have been scored.</em></td></tr>';
             caption.textContent = 'Kit ' + (board.kit?.version ?? '\u2014') + ' \u00b7 updated '
                 + (board.generatedAt ? new Date(board.generatedAt).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '\u2014')
                 + ' \u00b7 * provisional: uses the newest earlier Diff Readability measurement.';
