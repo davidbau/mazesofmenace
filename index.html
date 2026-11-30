@@ -282,7 +282,7 @@ a:hover { text-decoration: underline; }
     .hero h1 { font-size: 2em; }
 }
 
-footer {
+main > footer {
     margin-top: 4em;
     padding-top: 1.5em;
     border-top: 1px solid var(--color-border);
@@ -303,6 +303,7 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
 .table-wrap { overflow-x: auto; }
 @media (max-width: 640px) { .lb-table .hide-narrow { display: none; } }
 </style>
+<link rel="stylesheet" href="/assets/phase2-table.css">
 </head>
 <body>
 <main>
@@ -328,13 +329,13 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
        maintainability: each team&rsquo;s Total multiplies its Correctness (0&ndash;100) by its
        Maintainability (0&ndash;100) divided by 100.
        <a href="/leaderboard/">Full Phase Two leaderboard &rarr;</a></p>
-    <div class="table-wrap"><table class="lb-table"><thead id="head-p2"></thead><tbody id="p2"></tbody></table></div>
-    <p class="lb-updated-caption" id="lb-updated">Loading&hellip;</p>
+    <div id="standings" aria-label="Scores"></div>
+    <p class="lb-updated-caption" id="meta">Loading&hellip;</p>
     <p class="lb-hint">
         Base, Extension, Livesnap and Undo each contribute up to 25 points to <strong>Correctness</strong>.
         Delta Efficiency and Diff Readability each contribute up to 50 points to <strong>Maintainability</strong>.
         The judge checks new revisions every eight hours and measures readability weekly.
-        Until a revision has its own readability result, its Total is provisional.
+        * marks a provisional total. † marks a provisional readability score.
         The <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md">Phase Two kit</a>
         describes the challenge. The final submission is the last revision pushed before 00:00 UTC on January 1, 2027.
         <a href="/phase1-winners/">Phase One final standings &rarr;</a>
@@ -378,64 +379,6 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
        <a href="https://github.com/davidbau/mazesofmenace">site source</a></p>
 </footer>
 </main>
-<script type="module">
-import { playLink } from "/assets/play-link.js";
-import { lastRunTime } from "/assets/last-run.js";
-// Phase Two leaderboard, from the aggregate board the Phase II judge mirrors at
-// /leaderboard/phase2/data.json. Until the first scoring run exists, the twelve
-// finalists are listed as awaiting their first score.
-(function () {
-    const FINALISTS = ['asriniva', 'daoa0601', 'JadenZhou', 'jon-bell', 'jrqc', 'lockwo', 'NoahBPeterson',
-        'richie3366', 'rohitgandikota', 'serteal', 'Teoman21', 'vtjeng'];
-    const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-    const num = v => v === null || v === undefined ? '&mdash;' : Number(v).toFixed(1);
-    const HEAD = '<tr><th class="rank">#</th><th class="team">Team</th>'
-        + '<th class="pct">Correctness</th><th class="pct hide-narrow">Delta Eff.</th>'
-        + '<th class="pct hide-narrow">Diff Read.</th><th class="pct hide-narrow">Maintainability</th>'
-        + '<th class="pct">Total</th></tr>';
-    const head = document.getElementById('head-p2'), body = document.getElementById('p2'),
-          caption = document.getElementById('lb-updated');
-    head.innerHTML = HEAD;
-    function awaiting() {
-        body.innerHTML = FINALISTS.map(o =>
-            `<tr><td class="rank"></td><td class="team"><span class="team-actions"><a href="https://github.com/${esc(o)}" target="_blank" rel="noopener">${esc(o)}</a> ${playLink(o)}</span></td>`
-            + '<td class="pct" colspan="5"><em>Awaiting first score</em></td></tr>').join('');
-        caption.textContent = 'Phase Two scoring has not run yet. The judge checks new revisions every eight hours.';
-    }
-    function readability(t) {
-        const r = t.readability || {}, m = t.maintainability || {};
-        if (r.status === 'current') return num(0.5 * r.score) + '/50';
-        if (m.status === 'provisional') return num(m.diffReadabilityPoints) + '/50*';
-        return esc(r.status || '\u2014');
-    }
-    function row(t, rank) {
-        const c = t.correctness || {}, m = t.maintainability || {}, d = t.codeDelta || {};
-        const maint = ['current', 'provisional'].includes(m.status)
-            ? num(m.score) + (m.status === 'provisional' ? '*' : '') : esc(m.status || '\u2014');
-        const corr = c.score === null || c.score === undefined
-            ? esc(c.status === 'ineligible' ? 'N/A' : (c.status || '\u2014')) : num(c.score);
-        const owner = t.owner || (t.repository || '').split('/')[0];
-        return `<tr><td class="rank">${t.rankEligible ? rank : ''}</td>`
-            + `<td class="team"><span class="team-actions"><a href="https://github.com/${esc(t.repository || owner)}" target="_blank" rel="noopener">${esc(owner)}</a> ${playLink(owner)}</span></td>`
-            + `<td class="pct">${corr}</td>`
-            + `<td class="pct hide-narrow">${num(d.rawPoints)}/50</td>`
-            + `<td class="pct hide-narrow">${readability(t)}</td>`
-            + `<td class="pct hide-narrow">${maint}</td>`
-            + `<td class="pct"><strong>${num(t.composite)}</strong></td>`
-            + `</tr>`;
-    }
-    const getJson = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
-    getJson('/leaderboard/phase2/data.json').then(board => {
-            if (!board || !Array.isArray(board.teams)) { awaiting(); return; }
-            let rank = 0;
-            body.innerHTML = board.teams.map((t, i) => {
-                if (t.rankEligible && t.composite !== board.teams[i - 1]?.composite) rank = i + 1;
-                return row(t, rank);
-            }).join('') || '<tr><td colspan="7"><em>No submissions have been scored.</em></td></tr>';
-            caption.replaceChildren(lastRunTime(board.generatedAt), ' · Kit ' + (board.kit?.version ?? '—')
-                + ' · * provisional: uses the newest earlier Diff Readability measurement.');
-        });
-})();
-</script>
+<script type="module" src="/assets/phase2-table.js"></script>
 </body>
 </html>
