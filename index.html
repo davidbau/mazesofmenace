@@ -194,6 +194,8 @@ a:hover { text-decoration: underline; }
     letter-spacing: 0.04em;
 }
 .lb-table td.rank { width: 2.4em; color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.team-actions { display: flex; align-items: center; justify-content: space-between; gap: .6em; }
+.team-actions .play { text-align: center; }
 .lb-table td.team a { font-weight: 600; }
 .lb-table td.action { width: 4em; text-align: center; padding-left: 0.3em; padding-right: 0.3em; }
 .lb-table .pts, .lb-table .pct { text-align: right; }
@@ -324,7 +326,8 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
     <h2>Phase Two leaderboard</h2>
     <p>Phase Two is under way. The ten Phase One winners and two wildcard entries are competing on
        maintainability: each team&rsquo;s Total multiplies its Correctness (0&ndash;100) by its
-       Maintainability (0&ndash;100) divided by 100.</p>
+       Maintainability (0&ndash;100) divided by 100.
+       <a href="/leaderboard/">Full Phase Two leaderboard &rarr;</a></p>
     <div class="table-wrap"><table class="lb-table"><thead id="head-p2"></thead><tbody id="p2"></tbody></table></div>
     <p class="lb-updated-caption" id="lb-updated">Loading&hellip;</p>
     <p class="lb-hint">
@@ -334,8 +337,7 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
         Until a revision has its own readability result, its Total is provisional.
         The <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md">Phase Two kit</a>
         describes the challenge. The final submission is the last revision pushed before 00:00 UTC on January 1, 2027.
-        <a href="/leaderboard/">Full Phase Two leaderboard &rarr;</a>
-        &nbsp; <a href="/phase1-winners/">Phase One final standings &rarr;</a>
+        <a href="/phase1-winners/">Phase One final standings &rarr;</a>
     </p>
 </section>
 <section id="play">
@@ -396,7 +398,7 @@ import { lastRunTime } from "/assets/last-run.js";
     head.innerHTML = HEAD;
     function awaiting() {
         body.innerHTML = FINALISTS.map(o =>
-            `<tr><td class="rank"></td><td class="team"><a href="https://github.com/${esc(o)}" target="_blank" rel="noopener">${esc(o)}</a> ${playLink(o)}</td>`
+            `<tr><td class="rank"></td><td class="team"><span class="team-actions"><a href="https://github.com/${esc(o)}" target="_blank" rel="noopener">${esc(o)}</a> ${playLink(o)}</span></td>`
             + '<td class="pct" colspan="5"><em>Awaiting first score</em></td></tr>').join('');
         caption.textContent = 'Phase Two scoring has not run yet. The judge checks new revisions every eight hours.';
     }
@@ -414,7 +416,7 @@ import { lastRunTime } from "/assets/last-run.js";
             ? esc(c.status === 'ineligible' ? 'failed' : (c.status || '\u2014')) : num(c.score) + '/100';
         const owner = t.owner || (t.repository || '').split('/')[0];
         return `<tr><td class="rank">${t.rankEligible ? rank : ''}</td>`
-            + `<td class="team"><a href="https://github.com/${esc(t.repository || owner)}" target="_blank" rel="noopener">${esc(owner)}</a> ${playLink(owner)}</td>`
+            + `<td class="team"><span class="team-actions"><a href="https://github.com/${esc(t.repository || owner)}" target="_blank" rel="noopener">${esc(owner)}</a> ${playLink(owner)}</span></td>`
             + `<td class="pct">${corr}</td>`
             + `<td class="pct hide-narrow">${num(d.rawPoints)}/50</td>`
             + `<td class="pct hide-narrow">${readability(t)}</td>`

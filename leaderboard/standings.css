@@ -87,5 +87,6 @@ section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding
     .scores th[scope=row] { position: sticky; left: 0; background: var(--paper); }
 }
 .scores .spark svg { display: inline-block; width: 64px; height: 18px; vertical-align: middle; }
-.scores .play { display: inline-block; margin-inline-start: .35em; padding: .1em .45em; border-radius: 3px; background: var(--accent); color: var(--paper); font-size: .85em; font-weight: normal; text-decoration: none; }
+.team-actions { display: flex; align-items: center; justify-content: space-between; gap: .6em; }
+.scores .play { display: inline-block; padding: .1em .45em; border-radius: 3px; background: var(--accent); color: var(--paper); font-size: .85em; font-weight: normal; text-decoration: none; }
 .scores .play:hover, .scores .play:focus-visible { background: var(--heading); }
