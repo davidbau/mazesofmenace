@@ -25,7 +25,8 @@
 <p><a href="/">The Teleport Coding Challenge</a> · <a href="/phase1-winners/">Phase One winners</a> · <a href="/leaderboard/phase1/">Final Phase One leaderboard</a></p>
 </footer>
 </main>
-<script>
+<script type="module">
+import { lastRunTime } from "/assets/last-run.js";
 // Renders ./phase2/data.json, the aggregate leaderboard the Phase II judge
 // mirrors there, with the same markup as phase2/site/render.mjs.
 const FINALISTS=[{"owner":"asriniva","repository":"asriniva/teleport-contest"},{"owner":"daoa0601","repository":"daoa0601/teleport-contest"},{"owner":"JadenZhou","repository":"JadenZhou/teleport-contest"},{"owner":"jon-bell","repository":"jon-bell/teleport-contest-soln"},{"owner":"jrqc","repository":"jrqc/teleport-contest"},{"owner":"lockwo","repository":"lockwo/teleport-contest"},{"owner":"NoahBPeterson","repository":"NoahBPeterson/teleport-contest"},{"owner":"richie3366","repository":"richie3366/teleport-contest"},{"owner":"rohitgandikota","repository":"rohitgandikota/teleport-contest"},{"owner":"serteal","repository":"serteal/teleport-contest"},{"owner":"Teoman21","repository":"Teoman21/teleport-contest"},{"owner":"vtjeng","repository":"vtjeng/teleport-contest"}];
@@ -115,7 +116,7 @@ fetch("phase2/data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch((
   if(!board||!Array.isArray(board.teams)){awaiting();return;}
   let rank=0;
   const rows=board.teams.map((t,i)=>{if(t.rankEligible&&t.composite!==board.teams[i-1]?.composite)rank=i+1;return row(t,rank,board.maximumScore);}).join("");
-  document.getElementById("meta").textContent=`Kit ${board.kit?.version??"—"} · updated ${board.generatedAt?new Date(board.generatedAt).toISOString().replace("T"," ").slice(0,16)+" UTC":"—"}`;
+  document.getElementById("meta").replaceChildren(lastRunTime(board.generatedAt), ` · Kit ${board.kit?.version??"—"}`);
   document.getElementById("standings").innerHTML=rows?scoreTable(rows):"<p>No submissions have been scored.</p>";
   document.getElementById("scatter").innerHTML=scatter(board.teams);
   fetch("phase2/history.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(history=>{

@@ -376,7 +376,8 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
        <a href="https://github.com/davidbau/mazesofmenace">site source</a></p>
 </footer>
 </main>
-<script>
+<script type="module">
+import { lastRunTime } from "/assets/last-run.js";
 // Phase Two leaderboard, from the aggregate board the Phase II judge mirrors at
 // /leaderboard/phase2/data.json. Until the first scoring run exists, the twelve
 // finalists are listed as awaiting their first score.
@@ -428,9 +429,8 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
                 if (t.rankEligible && t.composite !== board.teams[i - 1]?.composite) rank = i + 1;
                 return row(t, rank, board.maximumScore);
             }).join('') || '<tr><td colspan="7"><em>No submissions have been scored.</em></td></tr>';
-            caption.textContent = 'Kit ' + (board.kit?.version ?? '\u2014') + ' \u00b7 updated '
-                + (board.generatedAt ? new Date(board.generatedAt).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '\u2014')
-                + ' \u00b7 * provisional: uses the newest earlier Diff Readability measurement.';
+            caption.replaceChildren(lastRunTime(board.generatedAt), ' · Kit ' + (board.kit?.version ?? '—')
+                + ' · * provisional: uses the newest earlier Diff Readability measurement.');
         });
 })();
 </script>
