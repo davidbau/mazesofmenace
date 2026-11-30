@@ -1,15 +1,35 @@
-// ext_permute.js — api.map.permuteRectangles: slide equal rectangles of the
-// level to one another's places, everything on them included, after showing
-// the slide as animation frames (phase2/extensions/API.md, "Map Operations").
+// ext_permute.js — implements `api.map.permuteRectangles(rectangles, order, options)`
+// (phase2/extensions/API.md Section 5, "Map Operations"): atomically permutes
+// equal-sized disjoint map rectangles and everything on them, preceded by
+// frame-by-frame sliding animation, with 0 turns and 0 RNG.
 //
-// Moved with a rectangle: its squares (terrain, lighting and the hero's memory
-// of them), object piles, buried objects, monsters, the hero, traps and their
-// launch or destination squares, stairs, doors, rooms, arrival regions,
-// engravings, map descriptions, exclusion zones and ice-melt timers.  Refused:
-// a move that would split a room, an arrival region, a long worm, joined pits,
-// a drawbridge from its portcullis, or a trap from its launch or destination
-// square.
-// The terrain the hero last saw on a square stays with the place.
+// Four-stage pipeline:
+//   1. Argument validation (`check_arguments`): equal-sized, disjoint, in-bounds
+//      `{ x, y, width, height }` rectangles; 1-based bijection `order` where
+//      rectangle `i` moves to the slot of `rectangles[order[i] - 1]`; options
+//      holding exactly one of `animationStep` (default 1) or `animationWeights`.
+//   2. Atomic refusal check (`structures`): before mutating anything, checks
+//      every indivisible structure (room, up/down arrival region, trap +
+//      launch/teledest endpoints, conjoined pits, long worm, drawbridge +
+//      portcullis) so every cell of a structure receives the same displacement
+//      vector; otherwise returns `{ ok: false, reason }` untouched.
+//   3. Sliding animation (`frame_offsets` + `animate`): captures displayed
+//      cells of non-stone moving rectangles, settles unseen messages (`--More--`
+//      matching wintty display_nhwindow(WIN_MESSAGE, FALSE)), and paints each
+//      frame in 3 passes (clear old footprints -> still open-ground endpoints ->
+//      moving open-ground then non-ground, hero's image last), flushing +
+//      emitting one animation frame (`nh_delay_output()`) per step.
+//   4. Atomic commit (`permute_rectangles`): disables vision (`vision_recalc(2)`),
+//      lifts & lands `level.locations` and `level.levelObjects` (preserving
+//      `lastseentyp` at the original map square), shifts floor/buried objects,
+//      worm segments + monsters, hero (snapping `ux0`/`uy0` so no trail stays),
+//      traps + deduplicated endpoints, stairs, doors, `MELT_ICE_AWAY` timers,
+//      rooms/arrival regions, engravings, `level.mapdesc`, and `exclusion_zones`
+//      (re-packed via `row_runs()`), then calls `fix_wall_spines()`,
+//      `set_wall_state()`, `vision_reset()`, and `docrt()`.
+//
+// Undo / import: permutes only plain state inside `game` and `game.level`, so
+// undo snapshots and Livesnap capture the result automatically.
 import { game } from './gstate.js';
 import { COLNO, ROWNO, STONE, isok, is_pit, IS_DRAWBRIDGE, DB_DIR, TIMER_LEVEL, MELT_ICE_AWAY,
     xdir, ydir } from './const.js';
@@ -51,6 +71,7 @@ function frame_offsets(moves, { animationStep, animationWeights }) {
         let passed = 0;
         return animationWeights.map((weight) => {
             passed += weight;
+            // Integer round-half-up of |d| * P_k / T (API.md Section 5 formula).
             return moves.map((move) => move.map((d) => sign(d) * Math.floor((abs(d) * passed * 2 + total) / (2 * total))));
         });
     }
@@ -121,8 +142,11 @@ async function animate(rectangles, moves, offsets) {
         paint(square, cell);
     };
     const moving = images.filter((image) => !image.still).sort((a, b) => a.hero - b.hero);
+    // Hide mapdesc during frame painting: captured `shown` cells already hold
+    // each square's landmark glyph/color, so show_glyph_cell() must not overlay
+    // the destination square's old mapdesc on top of a passing image.
     const descriptions = game.level.mapdesc;
-    game.level.mapdesc = undefined;         // the images carry their own landmarks
+    game.level.mapdesc = undefined;
     for (const offset of offsets) {
         // 1. clear the moving images where they were drawn last
         for (const image of moving)
@@ -178,6 +202,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     // Commit: everything that has a square moves through `shift`.
     const moved = [...index.keys()].map((key) => key.split(',').map(Number));
     const lift = (grid) => moved.map(([x, y]) => grid[x]?.[y]);
+    // Remembered `lastseentyp` belongs to the map coordinate, not the sliding cell.
     const lastSeen = moved.map(([x, y]) => level.locations[x][y].lastseentyp);
     const land = (grid, lifted) => moved.forEach((square, k) => { const [x, y] = shift(square); (grid[x] ??= [])[y] = lifted[k]; });
     for (const grid of [level.locations, level.levelObjects]) land(grid, lift(grid));
@@ -195,11 +220,13 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     relocate([u], 'ux', 'uy');
     if (hero_moved) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
     relocate(level.traps ?? [], 'tx', 'ty');
+    // Deduplicate trap endpoint objects via Set so aliased records shift once.
     relocate(new Set((level.traps ?? []).flatMap((trap) => [trap.launch, trap.launch2, trap.teledest]).filter((end) => end?.x > 0)), 'x', 'y');
     relocate(chain(game.stairs, 'next'), 'sx', 'sy');
     relocate(level.doors ?? [], 'x', 'y');
     for (const timer of chain(game.gt?.timer_base, 'next')) {
         if (timer.kind !== TIMER_LEVEL || timer.func_index !== MELT_ICE_AWAY) continue;
+        // MELT_ICE_AWAY packs (x, y) into a_long as (x << 16) | y.
         const [x, y] = shift([timer.arg.a_long >> 16, timer.arg.a_long & 0xffff]);
         timer.arg.a_long = (x << 16) | y;
     }
@@ -208,11 +235,13 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         [area.lx, area.ly] = shift([area.lx, area.ly]);
         [area.hx, area.hy] = shift([area.hx, area.hy]);
     }
+    // Snapshot engravings before relocating so swapping rectangles cannot clobber each other.
     const engravings = moved.map((square) => engr_at(...square));
     engravings.forEach((engraving, k) => engraving && rloc_engr(engraving, ...shift(moved[k])));
     if (level.mapdesc)
         level.mapdesc = Object.fromEntries(Object.entries(level.mapdesc)
             .map(([key, description]) => [String(shift(key.split(',').map(Number))), description]));
+    // A permutation can split an exclusion rectangle; shift every square and re-pack rows.
     game.exclusion_zones = (game.exclusion_zones ?? []).flatMap((zone) => row_runs(
         cells({ x: zone.lx, y: zone.ly, width: zone.hx - zone.lx + 1, height: zone.hy - zone.ly + 1 }).map(shift),
     ).map((run) => ({ ...zone, ...run })));

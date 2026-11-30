@@ -1,38 +1,78 @@
-// ext_host.js — the Phase II extension host: which modules a game has, which
-// of them it plays with, and how the engine reaches their code
+// ext_host.js — the Phase II extension host: module lifecycle, branch metadata,
+// api.state validation, hook dispatch, and Livesnap/undo state boundary
 // (phase2/extensions/API.md).
 //
-// Where things live, and why:
-//   - `listing` is the launch configuration: every configured module's record
-//     and module.json.  It never changes during a game.
-//   - `game.ext` holds everything a game decides or a module stores:
-//       enabled   ids of the modules enabled in this game, in listing order
-//       state     each enabled module's api.state map, by module id
-//       reflect   the current level's reflection overlays: "x,y" of the
-//                 target -> [sourceX, sourceY] (api.map.reflect)
-//     and each level carries its map descriptions in `level.mapdesc`
-//     ("x,y" -> { text, glyph?, color? }).  An object of a module type names
-//     it in `obj.mod_id`; a monster of a module species has that species'
-//     index (383 and up) like any monster.  All of this is plain data inside
-//     `game`, so a save, a Livesnap record and an undo snapshot carry it.
-//   - `loaded` is what loading the enabled modules makes: their exports,
-//     listeners and api objects, and (in ext_types) their types.  These are
-//     functions and tables derived from the module files, so they stay
-//     outside `game`.
+// Spec sections implemented here:
+//   - "Module identity and loading", "Several modules for one branch",
+//     "The `mods` option": ext_configure(), ext_new_game(), ext_mods_option(),
+//     ext_selector_accept(), module_url(), ext_load()
+//   - Section 1 ("Persistent State"): ext_storable(), ext_restore()
+//   - Section 2 ("export const notices", "export const definition",
+//     "Replacing Sokoban during dungeon setup"): check_definition(),
+//     ext_builder(), ext_level_id(), ext_float_at(), ext_water_name(),
+//     ext_branch_name(), ext_rules_name(), ext_conducts(), ext_stashes(),
+//     ext_level_solved(), ext_level_name(), ext_dungeon_table(), ext_notices()
+//   - Section 3 ("Event Hooks"): HOOKS, ext_listen(), ext_hook(),
+//     ext_monster_hook(), ext_object_hook(), ext_own_*_hook(),
+//     ext_attack_refused(), ext_pick_lock(), ext_door(), ext_door_message()
+//   - Section 5 ("Map Operations" — reflect): ext_reflection(), ext_reflections()
 //
-// After an undo or redo nothing here needs rebuilding: `loaded` belongs to
-// the session, and the rolled-back `game` brings its own `game.ext`.
+// Lifecycle flow:
+//   1. Listing & validation (before chargen, 0 JS run, 0 RNG):
+//      phase2-adapter.mjs calls ext_configure(config.jsModules) to validate
+//      each { id, entry, files } record, module-tree paths, and module.json.
+//      jsmain.js calls ext_new_game() to apply defaultEnabled; options.js
+//      (OPTIONS=mods:) and chargen_ui.js ('?' selector) update game.ext.enabled
+//      through select(), enforcing at most one module per replaced branch.
+//   2. Loading module graph from in-memory files (after chargen, before
+//      init_dungeons(), 0 RNG): jsmain.js calls ext_load().  For each enabled
+//      module in listing order: preflight-checks every api.<op> reference via
+//      ext_provides(), compiles its in-memory ES module DAG into base64 data:
+//      URLs (module_url()), validates definition/levels, initializes
+//      game.ext.state[id] = { __host_enabled: true }, binds ext_api(mod), runs
+//      mod.install(api) synchronously, and validates notices.
+//   3. Registering types (after all enabled modules finish install(), 0 RNG):
+//      ext_build_types(loaded) in ext_types.js registers objects, monsters,
+//      and artifacts in listing order (or resets tables when 0 modules load).
+//   4. Gameplay dispatch: engine sites call ext_hook() / ext_door() / helpers;
+//      listeners run in listing order then registration order on cloned
+//      payloads, stopping according to HOOKS[event]'s rule (see below).
 //
-// A restored game (Livesnap import; ext_restore below is the seam for it)
-// must, before it reads the save: ext_configure() the launch modules, set
-// `game.ext.enabled` to the save's modules, and ext_load() them, which runs
-// each install(api) and rebuilds the types.  Then it replaces each module's
-// `game.ext.state` entry with the saved one, and sets `game.ext.reflect`
-// from the active level's reflectionState.
+// Data structures (what lives inside `game` vs outside it):
+//   - `listing` (module-level): validated launch records + module.json;
+//     immutable for the session.
+//   - `loaded` (module-level): loaded module namespaces, listeners, and bound
+//     api objects; functions/closures stay outside `game` so undo snapshots do
+//     not clone them.
+//   - `ext_types` (module-level, populated by ext_types.js): { objects,
+//     monsters, artifacts } derived statically from `loaded`.
+//   - `doorLine` (module-level, transient): one-shot context linking ext_door()
+//     call sites to pline.js's ext_door_message() on the next pline().
+//   - `game.ext` (inside `game`, snapshotted by undo and saved by Livesnap):
+//       enabled   ids of enabled modules, always in listing order
+//       state     per-module api.state JSON maps (keyed by module id)
+//       reflect   active level's reflection overlays: "tx,ty" -> [sx, sy]
+//       making    transient mod_id set during mksobj() / des.object()
+//       transfer  transient { at } landing for a pending api.transfer()
+//     Each level also stores map descriptions in `level.mapdesc` ("x,y" ->
+//     { text, glyph?, color? }).  Module objects carry `obj.mod_id` with their
+//     `like` otyp; module monsters carry real species indexes >= NUMMONS.
 //
-// This file imports nothing of the engine, so any engine file may import it.
-// The operations a module calls (ext_api.js) and its types (ext_types.js) are
-// imported only when a game loads a module; an ordinary game never does.
+// What is rebuilt after undo vs Livesnap import:
+//   - Undo / redo: NOTHING here needs rebuilding.  `loaded`, listeners, `api`,
+//     and `ext_types` belong to the session; the rolled-back `game` brings its
+//     own `game.ext` (`enabled`, `state`, `reflect`) and `level.mapdesc`.
+//   - Livesnap import: checkRecord() verifies configured modules match byte-for-
+//     byte in order; phase2-adapter.mjs calls ext_configure(); livesnap.js
+//     prepareImport() sets `game.ext.enabled` from record.config.jsModules;
+//     jsmain.js calls ext_load() (re-running install(api) and rebuilding types
+//     and listeners); then importRecord() calls ext_restore(moduleState) to
+//     check schema_version, replace each `game.ext.state[id]` wholesale (no
+//     default merging), and rebuild `game.ext.reflect` from reflectionState.
+//
+// This file imports nothing of the engine except gstate.js, so any engine file
+// may import it.  ext_api.js and ext_types.js are dynamically imported only
+// when a game enables modules; ordinary NetHack never loads them.
 import { game } from './gstate.js';
 
 const MODULE_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\/-]+\.mjs$/;
@@ -63,11 +103,15 @@ export const ext_obj = (obj) => ext_types.objects[obj?.mod_id];
 export const ext_mon = (mndx) => ext_types.monsters[mndx];
 // The module artifact an object is, if it is one.
 export const ext_artifact = (obj) => Object.values(ext_types.artifacts).find((artifact) => artifact.index === obj?.oartifact);
-// obj.h Is_box() and Is_container() for any object: one of a module type is a
-// box, and a container, only when its type is like a box.
+// obj.h Is_box() and Is_container() for any object: a module type made like
+// "large box" or "chest" has box=true; one made like "sack" (e.g. Quendor's
+// folded raft) has box=false so it is NOT treated as a container despite
+// sharing SACK's otyp (API.md Section 2, "Types made like a native one").
 const LARGE_BOX = 214, CHEST = 215, BAG_OF_TRICKS = 220;
 export const Is_box = (obj) => ext_obj(obj)?.box ?? (obj.otyp === LARGE_BOX || obj.otyp === CHEST);
 export const Is_container = (obj) => ext_obj(obj)?.box ?? (obj.otyp >= LARGE_BOX && obj.otyp <= BAG_OF_TRICKS);
+// Tracks whether a prior session in this process added types to static tables,
+// so a subsequent ordinary game still truncates them back to vanilla in ext_load().
 let typesBuilt = false;
 
 // A refusal of a module, at launch or when it is loaded; it names the module.
@@ -110,7 +154,8 @@ export const ext_listing = () => listing.map((mod) => ({ ...mod, enabled: game.e
 export const ext_enabled = () => ext_listing().filter((mod) => mod.enabled);
 
 // Enable `ids`, earlier ones first: a module that replaces the same branch as
-// one already chosen stays off and is reported.
+// one already chosen stays off and is reported.  `game.ext.enabled` is always
+// stored in `listing` (config.jsModules) order, never the caller's `ids` order.
 function select(ids, conflict = () => {}) {
     const chosen = [];
     for (const id of ids) {
@@ -140,11 +185,15 @@ export function ext_selector_accept(ids) {
     select([...ids.filter((id) => !was.includes(id)), ...ids.filter((id) => was.includes(id))]);
 }
 
-// ── Loading ───────────────────────────────────────────────────────────────
-// A module tree is imported from memory: each file becomes a data: URL whose
-// relative imports are rewritten to the URLs of the files they name, so the
-// tree can import nothing but itself.  Equal text gives equal URLs, hence one
-// instance of each file, shared by every game of this process.
+// ── Loading (API.md, "Module identity and loading") ───────────────────────
+// A module tree is imported from in-memory `files`: each file becomes a base64
+// data: URL whose static relative `import`/`export ... from` specifiers are
+// recursively rewritten to the data: URLs of their targets.  Virtual resolution
+// via `new URL(specifier, "module:/" + path)` normalizes `./` and `../` while
+// MODULE_PATH + `files[target]` confine imports strictly to the module tree
+// (forbidding bare specifiers, dynamic `import()`, and cycles, which data: URLs
+// cannot represent).  Equal text yields equal URLs, so Node's ESM cache shares
+// one module instance across games in this process without retaining 4.5 MB/run.
 const IMPORT_FROM = /^[ \t]*(?:import|export)\b[^'"`;]*?\bfrom\s*(['"])(.+?)\1|^[ \t]*import\s*(['"])(.+?)\3/gm;
 function module_url(files, path, urls = new Map(), importers = []) {
     if (importers.includes(path)) throw new Error(`${path} imports itself`);
@@ -169,7 +218,8 @@ export async function ext_load() {
     for (const listed of ext_enabled()) {
         try {
             const { ext_api, ext_provides } = await import('./ext_api.js');
-            // Every operation the module's source names must be one this host provides.
+            // Static preflight: API.md requires refusing a module before gameplay
+            // starts if any file references an api.<op> this host does not provide.
             for (const [, name] of Object.values(listed.files).join('\n').matchAll(/\bapi\.((?:(?:des|map|monster|selection|state)\.)?\w+)/g))
                 if (!ext_provides(name)) throw new Error(`it uses api.${name}, which this host does not provide`);
             const mod = { ...listed, ...await import(module_url(listed.files, listed.entry)), listeners: {} };
@@ -177,6 +227,8 @@ export async function ext_load() {
             if (mod.definition) check_definition(mod);
             for (const [name, build] of Object.entries(mod.levels ?? {}))
                 if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') throw new Error(`its levels export has a bad level "${name}"`);
+            // Seed state and push to `loaded` before install(api) so install can
+            // call api.state.set() and api.on() synchronously.
             game.ext.state[mod.id] = { __host_enabled: true };
             loaded.push(mod);
             mod.api = ext_api(mod);
@@ -188,7 +240,8 @@ export async function ext_load() {
             throw new ExtensionError(`extension ${listed.id}: ${error.message}`);
         }
     }
-    // The types exist once every module is installed; the previous game's go.
+    // Build all custom types once every enabled module's install(api) has run
+    // (API.md Section 2); if no modules loaded after a prior modded game, reset.
     if (loaded.length || typesBuilt) {
         const { ext_build_types } = await import('./ext_types.js');
         try { ext_build_types(loaded); } catch (error) { throw new ExtensionError(`extension: ${error.message}`); }
@@ -243,8 +296,9 @@ export function ext_builder(file) {
     }
 }
 
-// The id of the branch level the hero is on, or null outside the branch.  The
-// branch is entered at its bottom, so its first level has the highest dlevel.
+// The id of the branch level the hero is on, or null outside the branch.
+// Sokoban climbs upward from its entry level (levels[0] at dlevel = n) to its
+// top level (levels[n-1] at dlevel = 1), hence `levels[levels.length - dlevel]`.
 export function ext_level_id() {
     const levels = ext_branch()?.definition.levels, { dnum, dlevel } = game.u.uz;
     return (levels && dnum === game.sokoban_dnum && levels[levels.length - dlevel]?.id) || null;
@@ -275,7 +329,10 @@ export const ext_branch_name = (beforeNoun) =>
 export const ext_rules_name = () => ext_branch()?.definition.rulesName;
 export const ext_conducts = () => (ext_branch()?.definition.conducts ?? [])
     .filter(({ state }) => branch_state(state) !== true).map(({ text }) => text);
-// Resolve each stash only on its declared level, or retained in migration.
+// Resolve each level's stashState container (API.md Section 2, level.stashState):
+// checks floor (`fobj`) and buried (`buriedobjlist`) on that level (live or in
+// levelStore), plus `migrating_objs` tagged with `(ox=dnum, oy=dlevel)` after
+// endgame retention (do.js cant_go_back).  Uncarried containers only; 0 RNG.
 export function ext_stashes() {
     const result = [], branch = ext_branch()?.definition, dnum = game.sokoban_dnum;
     for (const [i, level] of (branch?.levels ?? []).entries()) {
@@ -303,7 +360,8 @@ export const ext_level_name = (id) =>
 
 // dat/dungeon.lua as the game reads it: with a replacement branch, Sokoban's
 // entry lists that branch's levels, entry level first, and nothing else
-// (API.md, "Replacing Sokoban during dungeon setup").
+// (API.md, "Replacing Sokoban during dungeon setup").  Omitting `nlevels`
+// drops native Sokoban's rnd(2) variant roll; omitting `bonetag` disables bones.
 export function ext_dungeon_table(table) {
     const levels = ext_branch()?.definition.levels;
     return !levels ? table : table.map((dungeon) => (dungeon.name !== 'Sokoban' ? dungeon : {
@@ -316,13 +374,17 @@ export function ext_dungeon_table(table) {
 export const ext_notices = () => loaded.flatMap((mod) => mod.notices ?? [])
     .map(({ title, text }) => ({ text: title, lines: text.replace(/\n$/, '').split('\n') }));
 
-// ── Module state (api.state) ──────────────────────────────────────────────
+// ── Module state (API.md Section 1, "Persistent State") ───────────────────
+// In a Livesnap global part, a stored value lives at depth 5:
+// global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
+// Limits: <= 256 total nesting levels, <= 1,048,576 Unicode code points/string.
 const STATE_DEPTH = 256, VALUE_DEPTH = 5, STRING_LIMIT = 1048576;
 
 // The JSON clone of `value` that a save can hold, or a throw.
 export function ext_storable(key, value) {
     const clone = value === undefined ? null : JSON.parse(JSON.stringify(value));
     const check = (name, member, depth) => {
+        // Fast-path UTF-16 length <= STRING_LIMIT before counting code points.
         if (name === '__proto__' || depth > STATE_DEPTH
             || (typeof member === 'string' && member.length > STRING_LIMIT && [...member].length > STRING_LIMIT)
             || (name === 'constructor' && member && Object.hasOwn(member, 'prototype')))
@@ -334,19 +396,27 @@ export function ext_storable(key, value) {
     return clone;
 }
 
-// ── Hooks (api.on) ────────────────────────────────────────────────────────
-// Each event, with the test that says whether a listener's answer ends the
-// loop; the stopping answer is what the engine's call site receives.
+// ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────
+// Each event maps to its stop predicate: returning true ends the listener loop
+// and forwards that answer to the engine call site.  Four stop rules:
+//   1. First `false` (admission; cmd_before also stops on 'handled')
+//   2. First `true` (object_used also stops on 'used_up', except loot/broken)
+//   3. First non-empty string (door_message)
+//   4. Observation-only: every listener runs, return values ignored
 const answers = (...stopping) => (answer) => stopping.includes(answer);
 const observed = () => false;
 const HOOKS = {
+    // 1. Admission (first `false` stops; cmd_before also stops on 'handled')
     cmd_before: answers(false, 'handled'),
     hero_step: answers(false), hero_kick: answers(false), hero_climb: answers(false),
     pick_lock: answers(false), monster_action: answers(false), monster_attack_hero: answers(false),
     attack_monster: answers(false), hero_attack_monster: answers(false),
+    // 2. Handled (first `true` stops; object_used loot/broken are observation-only)
     monster_lifesave: answers(true), chat: answers(true),
     object_used: (answer, { how }) => how !== 'loot' && how !== 'broken' && answers(true, 'used_up')(answer),
+    // 3. Message replacement (first non-empty string stops)
     door_message: (answer) => typeof answer === 'string' && answer !== '',
+    // 4. Observation-only (every listener runs)
     hero_bump: observed, pickup: observed, monster_killed: observed, level_leave: observed,
     level_travel: observed, end_turn: observed,
 };
@@ -381,9 +451,11 @@ export function ext_listen(mod, event, listener) {
     (mod.listeners[event] ??= []).push(listener);
 }
 
-// Run `event`'s listeners in module order, then registration order, each on
-// its own copy of the payload.  Returns the answer that stopped the loop, or
-// undefined; with no listener it returns at once, without a promise.
+// Run `event`'s listeners in module listing order, then `api.on` registration
+// order, each on its own `structuredClone(payload)`.  Returns the answer that
+// stopped the loop, or undefined; with no listener it returns undefined
+// synchronously (no Promise) so unhooked paths pay zero microtask cost and
+// allmain.js can test `if (listening)` to know whether to call flush_screen(1).
 export function ext_hook(event, payload) {
     const listeners = loaded.flatMap((mod) => mod.listeners[event] ?? []);
     if (listeners.length) return (async () => {
@@ -394,10 +466,12 @@ export function ext_hook(event, payload) {
     })();
 }
 
-// door_message: `print(...args)` prints one of NetHack's door lines about
-// (x, y), or starts a booby trap's blast, whose first line is the door line.
-// pline() hands that line to ext_door_message(), which gives the listeners'
-// replacement for it.  A line about a box's lock (no x) is not a door line.
+// door_message (API.md Section 3): `print(...args)` prints one of NetHack's
+// door lines about (x, y), or starts a booby trap's blast (b_trapped), whose
+// first pline() is the door line.  pline.js checks ext_door_pending() and calls
+// ext_door_message(), which clears `doorLine` immediately so only that first
+// line is intercepted (leaving later blast/damage lines native).  Passing
+// `x === undefined` (e.g., a box lock or non-door dig line) disarms the hook.
 let doorLine = null;
 export async function ext_door(x, y, action, command, print, ...args) {
     doorLine = loaded.length && x !== undefined ? { x, y, level: ext_level_id(), action, command } : null;
@@ -410,17 +484,19 @@ export function ext_door_message(message) {
     return ext_hook('door_message', event);
 }
 
-// ── Reflection overlays (api.map.reflect) ─────────────────────────────────
+// ── Reflection overlays (API.md Section 5, api.map.reflect) ───────────────
 // The source square reflected onto (x, y), if any; and every overlay of the
 // current level as [[targetX, targetY], [sourceX, sourceY]].
 export const ext_reflection = (x, y) => (loaded.length ? game.ext.reflect[`${x},${y}`] : undefined);
 export const ext_reflections = () => (!loaded.length ? []
     : Object.entries(game.ext.reflect).map(([target, source]) => [target.split(',').map(Number), source]));
 
-// ── Restoring (the Livesnap seam) ─────────────────────────────────────────
+// ── Restoring (API.md Section 1, "On import" / "Versioning", & reflectionState)
 // Put back the module state of a saved game whose modules ext_load() has just
-// loaded: each saved api.state map replaces the installed one whole, and the
-// current level's reflection overlays are read from its reflectionState.
+// loaded: each saved api.state map replaces the installed one wholesale (keys
+// install(api) wrote that are absent from `saved` do not survive; no default
+// merging), and the active level's transient reflection overlays are rebuilt
+// directly from its `reflectionState` ([sx, sy, tx, ty] -> "tx,ty": [sx, sy]).
 export function ext_restore(moduleState) {
     for (const mod of loaded) {
         const saved = moduleState[mod.id];

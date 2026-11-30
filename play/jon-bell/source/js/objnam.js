@@ -30,7 +30,8 @@ import { glow_color, glow_verb } from './artifact.js';
 import { pline, livelog_printf } from './pline.js'; /* was an undeclared global: every pline() call in this file threw ReferenceError when reached */
 import { weight } from './weight.js';
 import { yn_function } from './cmd.js';
-import { WT_IRON_BALL_INCR, LL_CONDUCT, LL_ARTIFACT, CXN_ADDGNDR } from './const.js';
+import { WT_IRON_BALL_INCR, LL_CONDUCT, LL_ARTIFACT } from './const.js';
+import { CXN_ADDGNDR } from './const.js';
 import { rn2, rnd } from './rnd.js';
 import { game, wizard, discover } from './gstate.js';
 import { clong } from './integer.js';

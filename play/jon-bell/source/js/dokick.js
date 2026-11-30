@@ -1840,6 +1840,9 @@ export async function dokick_resolve() {
         return ECMD_TIME;
     }
     const maploc = g.level?.at(x, y);
+    /* C dokick.c:1393 / API.md Section 3: hero_kick runs after direction,
+     * wake_nearby(), and u_wipe_engr(2) and before target tests; a false
+     * return replaces native resolution while keeping the 1-turn cost. */
     if (await ext_hook('hero_kick', { from: { x: u.ux, y: u.uy }, to: { x, y }, level: ext_level_id() }) === false)
         return ECMD_TIME;
     /* C dokick.c:1404-1442 -- the first of the five ordered tests: monsters. */

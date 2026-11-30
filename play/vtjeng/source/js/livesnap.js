@@ -38,6 +38,27 @@
 // "O, absent", fields that an object's type does not select, and all-default
 // map columns are left out.
 //
+// Export facts at a glance (each line stands alone):
+// - Export is refused (throws) unless the last observation's phase is
+//   'command'; it is a pure read with no PRNG draw.
+// - manifest.gameId is always "game:phase2-session"; manifest.generation
+//   counts this session's exports from 1; checkpoint.inputSequence counts
+//   the keys step() passed on to the game in this session (an undo key
+//   that travels does not count; an imported game starts at 0);
+//   checkpoint.turnSequence and TimeState.turnSequence are game.moves.
+// - Every export includes the presentation part; manifest.levels is in
+//   string order of levelId; requirements are sorted.
+// - RNG streams: core and display are the live ISAAC64 states; lua is a
+//   fresh stream seeded from config.seed, never advanced (seededStream()).
+// - Fields equal to their schema default are written explicitly, not
+//   elided.
+// - Extension state: the global part's modules.v1 extension holds
+//   `modules` (id, version, namespace in installed order) and
+//   `moduleState` (each module's api.state map, with __host_enabled), and
+//   the modules' objectTypes, monsterTypes and artifactTypes; with
+//   no module enabled, global.extensions is {} and config.jsModules is
+//   omitted.
+//
 // Call and order. phase2-adapter.mjs session.exportLivesnap() calls
 // exportLivesnap() only when the last observation's phase is 'command'
 // (phase2/README.md, `exportLivesnap()`). The export runs in four passes:
@@ -86,6 +107,7 @@ import {
 } from './const.js';
 import { SADDLE, SPBOOK_CLASS, WAND_CLASS } from './objects.js';
 import { WORN_SLOTS } from './worn.js';
+import { bc_order } from './ball.js';
 import {
     S_altar, S_arrow_trap, S_digbeam, S_expl_tl, S_grave, S_ndoor, S_sw_tl, S_vbeam,
     S_vwall,
@@ -301,7 +323,7 @@ function timeState(w, turns) {
     const birth = new Date(w.state.ubirthday * 1000);
     return {
         moves: int64(w.state.moves),
-        turnSequence: int64(turns),
+        turnSequence: int64(turns), // game.moves again (see exportLivesnap())
         elapsedSimulationSeconds: '0',
         birthDatetime: birth.toISOString().replace(/\.\d{3}Z$/, 'Z'),
         realTimeSeconds: '0',
@@ -566,8 +588,12 @@ function heroRecord(w) {
         achievements.push({ achievement: key('achievement', Math.abs(a)),
             gender: rank ? (a < 0 ? 'female' : 'male') : null });
     }
-    // BCPOS_DIFFER 0, BCPOS_CHAIN 1 (chain on top), BCPOS_BALL 2 (ball on top).
-    const displayOrder = [[], ['ball', 'chain'], ['chain', 'ball']][u.bc_order] ?? [];
+    // FIELDS 5.1 PunishmentState: displayOrder is where the two lie now,
+    // which ball.c bc_order() computes (BCPOS_DIFFER 0, BCPOS_CHAIN 1: chain
+    // on top, BCPOS_BALL 2: ball on top). u.bc_order is not it: C refreshes
+    // that only while the hero is blind, and reads it only then.
+    const displayOrder = s.uball && s.uchain
+        ? [[], ['ball', 'chain'], ['chain', 'ball']][bc_order(s)] : [];
     const self = { kind: 'self', value: null };
     return {
         position: [u.ux, u.uy],
@@ -637,7 +663,7 @@ function heroRecord(w) {
             totalRidingTurns: int64(u.urideturns) },
         punishment: {
             ball: ent(s.uball), chain: ent(s.uchain), feltMask: u.bc_felt,
-            displayOrder: s.uball && s.uchain ? displayOrder : [],
+            displayOrder,
             ballUnderlyingGlyph: rememberedGlyph(u.bglyph),
             chainUnderlyingGlyph: rememberedGlyph(u.cglyph),
         },
@@ -695,7 +721,6 @@ function heroRecord(w) {
 
 const ENGRAVING_TYPE = ['none', 'dust', 'engraving', 'burn', 'mark', 'blood',
     'headstone']; // context.engraving.type: 0, DUST..HEADSTONE
-const LOCK_TOOL = { skeleton: 'skeleton key', 'lock pick': 'lock pick', 'credit card': 'credit card' };
 // A ruleset monster-trait mask (M2_* bits) as its ordered trait keys.
 const traits = (mask) => Object.entries(VALUES.migrationTrait)
     .filter(([bit]) => mask & bit).map(([, k]) => k);
@@ -717,7 +742,9 @@ function lockAttempt(w) {
     // picking, or is_blade (1) / 0 while forcing.
     const x = w.state.xlock;
     if (!x || (!x.box && !x.door && !x.usedtime)) return null;
-    const tool = x.picktyp > 1 ? LOCK_TOOL[key('object', x.picktyp)] : null;
+    // FIELDS 12.1: a picking method's `tool` (`skeleton key`, `lock pick`
+    // or `credit card`) is the tool's own ruleset object key.
+    const tool = x.picktyp > 1 ? key('object', x.picktyp) : null;
     return {
         usedTurns: x.usedtime, successChance: x.chance,
         method: tool ? { kind: 'picking', tool }
@@ -1440,11 +1467,15 @@ const SPEEDS = ['normal', 'slowed', 'fast']; // mspeed 0, MSLOW 1, MFAST 2
 // placement (FIELDS 6.1) from the chain and mstate: C's limbo is
 // MON_LIMBO | MON_MIGRATING; a monster on gm.mydogs travels with the hero;
 // one dead on its level's list (DEADMONSTER, mhp < 1) awaits dmonsfree().
-function monsterPlacement(w, mon) {
+// An object's embedded remnant (OMONST) is no such node (FIELDS 6.1:
+// "Embedded remnants inside objects are nested records"): save_mtraits()
+// zeroes a dead monster's hit points and clears MON_DETACH, so its state
+// word, and thus its placement, is `floor`.
+function monsterPlacement(w, mon, remnant) {
     if (hasBits(mon.mstate, 0x08)) return 'limbo';
     if (hasBits(mon.mstate, 0x04)) return 'migrating';
     if (chain(w.state.gm?.mydogs, 'nmon').includes(mon)) return 'following';
-    if (mon.mhp < 1) return 'deleted';
+    if (mon.mhp < 1 && !remnant) return 'deleted';
     if (hasBits(mon.mstate, 0x02)) return 'detached';
     return 'floor';
 }
@@ -1482,8 +1513,8 @@ export function monsterAppearance(w, mon) {
 
 // `part` is the part whose chains hold the monster; an embedded remnant
 // (OMONST) takes its object's part.
-export function monsterRecord(w, mon, part = ownerOf(w, mon)) {
-    const placement = monsterPlacement(w, mon);
+export function monsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
+    const placement = monsterPlacement(w, mon, remnant);
     const migrating = placement === 'migrating' || placement === 'limbo';
     // A level the hero left keeps pet times relative to the move it was left
     // (js/save.js shift_level_edog_times()); the wire holds absolute moves.
@@ -1800,7 +1831,7 @@ export function objectRecord(w, obj) {
             ? [obj.ox, obj.oy] : null,
         quantity: int64(obj.quan),
         weight: obj.owt,
-        inventoryLetter: obj.invlet || '',
+        inventoryLetter: obj.invlet || '', // C invlet, which a dropped object keeps
         artifact: obj.oartifact ? key('artifact', obj.oartifact) : null,
         age: int64(obj.age),
         // A migrating object's owornmask holds its arrival (placement above).
@@ -1827,7 +1858,7 @@ export function objectRecord(w, obj) {
             givenName: oextra.oname || null, // ONAME
             // OMONST: the remembered monster of a corpse, statue or figurine,
             // a nested record in this object's part.
-            attachedMonster: oextra.omonst ? monsterRecord(w, oextra.omonst, ownerOf(w, obj)) : null,
+            attachedMonster: oextra.omonst ? monsterRecord(w, oextra.omonst, ownerOf(w, obj), true) : null,
             // OMID: a glob's billing weight, otherwise a ghost's m_id.
             associatedIdentity: !obj.globby && oextra.omid ? `monster:${oextra.omid}` : null,
             billingWeight: obj.globby && oextra.omid ? oextra.omid : null,
@@ -2113,6 +2144,8 @@ const COLUMNS = ['terrain', 'orientation', 'wallMode', 'wallNonDiggable', 'wallN
 const NULLABLE = new Set(['orientation', 'wallMode', 'doorState', 'drawbridgeDirection',
     'drawbridgeSubstrate', 'ladderDirection', 'iceOrigin', 'altarAlignment',
     'roomMembershipSearch', 'room']);
+// The value a FIELDS 8.2 map column takes when it is left out; the importer
+// fills absent columns with it.
 const columnDefault = (name) => (name === 'terrain' ? 'stone'
     : name === 'terrainTransitionResidue' || name === 'seenDirections' ? 0
         : NULLABLE.has(name) ? null : false);
@@ -2285,8 +2318,13 @@ function regionRecord(w, lev, r, n, byId) {
     };
 }
 
+// WaterLevelState (FIELDS 9.10; LevelDocument.waterLevel, FIELDS 8.1) for
+// the Planes of Water and Air:
 // mkmaze.c bubbles (state.air_bubbles, or the saved level's waterlevel):
-// x, y, dx, dy, mask { width, height, rows }; bounds are gbxmin..gbymax.
+// x, y, dx, dy, mask { width, height, rows }. bounds are C's
+// gbxmin..gbymax, which setup_waterlevel() sets on the 80x21 map to
+// lowX 4, lowY 2, highX 77, highY 19 (js/mkmaze.js). heroSteeringBubble is
+// non-null only on the current level when it is the Plane of Water.
 function waterLevelRecord(state, lev) {
     const saved = lev.current ? (state.air_bubbles?.length
         ? { bounds: state.waterlevel_bounds ?? { xmin: 4, ymin: 2, xmax: 77, ymax: 19 },
@@ -2372,9 +2410,7 @@ export function levelDocument(w, lev) {
             lightSources: byKey(lights),
             worms: byKey(worms),
             // level.bonesinfo chain: who, how, when, frpx/frpy, bonesknown.
-            cemetery: chain(level.bonesinfo, 'next').map((b) => ({ who: b.who,
-                deathReason: b.how, deathDatetime: b.when, position: [b.frpx, b.frpy],
-                known: Boolean(b.bonesknown) })),
+            cemetery: chain(level.bonesinfo, 'next').map(cemeteryEntry),
             // level.damagelist chain: when, cost, place, typ + flags.
             shopDamage: chain(level.damagelist, 'next').map((d) => ({ createdMove: int64(d.when),
                 repairCost: int64(d.cost), position: xy(d.place),
@@ -2593,7 +2629,16 @@ function moduleExtensions(w) {
 
 // `launch` is the createSession() config; `counters` holds the
 // process-local facts the judge ignores (gameId, generation, inputSequence)
-// and turns, the completed engine turns.
+// and turns. phase2-adapter.mjs session.exportLivesnap() passes:
+//   gameId         always the fixed string 'game:phase2-session';
+//   generation     this session's export count, 1 for its first export;
+//   inputSequence  keys step() passed on to the game in this session: not
+//                  an undo key that travels, nor a key after the game
+//                  ended; an imported game's session starts again at 0;
+//   turns          game.moves, the move counter (C svm.moves), written as both
+//                  checkpoint.turnSequence and TimeState.turnSequence.
+// Every export writes all three part kinds: global, one level part per
+// retained level, and the presentation part (never optional here).
 export function exportLivesnap(state, launch, counters) {
     const w = prepareWriter(state);
     const global = globalDocument(w, launch, counters);
@@ -2606,9 +2651,16 @@ export function exportLivesnap(state, launch, counters) {
             part: { partId: lev.id, format: 'nethack-livesnap-level-1' },
             roomOrder: doc.roomOrder });
     }
+    // The presentation part is written in every export (FIELDS 14).
     w.part = 'presentation';
     parts.presentation = presentationDocument(w);
+    // manifest.levels: string order of levelId, so "level:10" sorts before
+    // "level:2" (not numeric ledger order).
     levels.sort((a, b) => (a.levelId < b.levelId ? -1 : a.levelId > b.levelId ? 1 : 0));
+    // manifest.requirements: the modules.v1 id when the global part carries
+    // the module extension (some module enabled), and the
+    // map-descriptions.v1 id when any part, current level or not, carries
+    // map descriptions; sorted.
     const requirements = [];
     if (Object.keys(global.extensions).length)
         requirements.push('ai.mazesofmenace.phase2.modules.v1');
@@ -2658,9 +2710,9 @@ export function exportLivesnap(state, launch, counters) {
 export {
     FLAG_BOOLEANS, DISCLOSE, DISCO_SORT, LOOT_SORT, VANQUISHED_SORT, MENU_INVERT, PREVMSG,
     PREFERRED_PET, ATTRIBUTES, HUNGER, HERO_TRAP, EQUIPMENT, CONDUCT, EVENTS, ENGRAVING_TYPE,
-    LOCK_TOOL, MESSAGE_KIND, LEVEL_FLAG_ROWS, BRANCH_TYPES, ANCHORS, LUA_ALIGN, AMASK, FEATURE_ROWS,
+    MESSAGE_KIND, LEVEL_FLAG_ROWS, BRANCH_TYPES, ANCHORS, LUA_ALIGN, AMASK, FEATURE_ROWS,
     MSALIGN, MAPSEEN_FLAG_ROWS, QUEST_ROWS, ARTIFACT_ROWS, KILLER_FORMATS, RAY_DIRS, STRIKE_DIRS,
     MONSTER_STATUSES, TRANSIT_BITS, SPEEDS, OBJECT_FLAGS, LOSS_REASONS, CORPSE_GENDERS, COLUMNS,
-    NULLABLE, LEVEL_FLAGS, ENGRAVING_TYPES, EXCLUSION_TYPES, ATTRS, MENU_COLORS, COORDS, PERMINV,
-    MENU_OBJSYMS, CONDITIONS, oracleKeys,
+    LEVEL_FLAGS, ENGRAVING_TYPES, EXCLUSION_TYPES, ATTRS, MENU_COLORS, COORDS, PERMINV,
+    MENU_OBJSYMS, CONDITIONS, oracleKeys, columnDefault,
 };

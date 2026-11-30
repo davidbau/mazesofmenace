@@ -118,7 +118,8 @@ import { near_capacity, weight_cap } from './hack.js';
 import { setnotworn } from './worn.js';
 import { BlindedTimeout, HBlinded, incr_HBlinded, make_blinded, obj_resists, set_HBlinded } from './zap.js';
 import { finesse_ahriman } from './artifact.js'; // relocate-fns
-import { ACCESSIBLE, ALTAR, AM_NONE, Align2amask, FOUNTAIN, GRAVE, SINK, THRONE, T_LOOTED } from './const.js'; // relocate-fns
+import { ALTAR, AM_NONE, Align2amask, FOUNTAIN, GRAVE, SINK, THRONE, T_LOOTED } from './const.js'; // relocate-fns
+import { ACCESSIBLE } from './const.js';
 import { make_grave } from './engrave.js'; // relocate-fns
 import { set_levltyp } from './mkmaze.js'; // relocate-fns
 import { next_level, prev_level, print_level_annotation, recbranch_mapseen } from './dungeon.js'; // relocate-fns

@@ -95,7 +95,8 @@ import { On_stairs } from './stairs.js';
 import { nh_snprintf, strNsubst, fuzzymatch, upstart, highc } from './hacklib.js';
 import { Inhell } from './makemon.js';
 import { glyph_to_cmap, glyphmap } from './glyphs.js';
-import { symbol_name, primary_showsym, primary_unicode_symbol, rogue_showsyms, symset_cell, defsym_char, SYM_OFFSETS, LOADSYMS } from './symbols.js';
+import { symbol_name, primary_showsym, primary_unicode_symbol, rogue_showsyms, symset_cell, defsym_char, SYM_OFFSETS } from './symbols.js';
+import { LOADSYMS } from './symbols.js';
 import { see_wsegs, worm_seg_at, worm_known, detect_wsegs } from './worm.js';
 import { cansee, couldsee, vision_recalc, Blind, unblock_point } from './vision.js';
 import { rloc } from './teleport.js';
@@ -1099,6 +1100,7 @@ function _default_cmap_at(loc, ch, color) {
  * custom_ureps entry (OPTIONS=glyph:G_name:U+xxxx) to glyphmap[].u. */
 let _pendingMonGlyph = -1;
 let _pendingObjFemale = false;
+let _pendingObjModId = null;
 
 function _monster_glyph_id(mndx, female, kind) {
     const offset = kind === 'pet' ? (female ? GLYPH_PET_FEM_OFF : GLYPH_PET_MALE_OFF)
@@ -1839,7 +1841,7 @@ function _terrain_glyph_base(loc, x, y, assumeVisible) {
             // C ref: defsym.h S_room = '.' (ASCII); DECgraphics S_room = \xfe → DEC '~' (centered dot)
             const roomOverride = _sym_override('S_room');
             if (roomOverride)
-                return { ch: roomOverride, color: NO_COLOR, dec: false };
+                return { ch: roomOverride, color: NO_COLOR, dec: false, cmap: 19 };
             if (ibmMode) {
                 return { ch: 'z', color: NO_COLOR, dec: false };
             }
@@ -2414,7 +2416,7 @@ export function carry_gbuf_across_level_rebuild(oldLevel, newLevel) {
                              'disp_attr', 'disp_cls', 'disp_cmap', 'disp_is_warning',
                              'disp_warning_level', 'disp_mon_pm', 'disp_mon_kind',
                              'disp_mon_female', 'disp_obj_corpsenm', 'disp_obj_otyp',
-                             'disp_obj_pile', 'disp_obj_female', 'disp_trap_type',
+                             'disp_obj_pile', 'disp_obj_female', 'disp_obj_mod_id', 'disp_trap_type',
                              'disp_ttychar', 'disp_framed', 'disp_nul_gbuf',
                              'disp_gnew_epoch', 'gnew'])
                 n[k] = o[k];
@@ -2456,8 +2458,10 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
                                 cmap = null, objpile = false, warningLevel = null) {
     const monGlyph = _pendingMonGlyph;
     const objFemale = _pendingObjFemale;
+    const objModId = _pendingObjModId;
     _pendingMonGlyph = -1;
     _pendingObjFemale = false;
+    _pendingObjModId = null;
     // C display.c:1885-1887: resolved cells use the same output guard as glyph IDs.
     if (suppress_map_output())
         return;
@@ -2742,6 +2746,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
      * objnum_to_glyph(BOULDER) only. */
     loc.disp_obj_pile = loc.disp_obj_otyp !== null && !!objpile;
     loc.disp_obj_female = (loc.disp_obj_otyp === STATUE) ? !!objFemale : false;
+    loc.disp_obj_mod_id = loc.disp_obj_otyp !== null ? objModId : null;
     loc.disp_is_warning = !!isWarning;
     loc.disp_warning_level = warningLevel;
     loc.gnew = 1;
@@ -3149,7 +3154,7 @@ function _obj_to_glyph(obj, raw = false) {
      * above returns random_obj_to_glyph() before this point, which is why the
      * `!Hallucination` term this condition used to carry is gone rather than
      * rewritten: C's obj_is_generic() has no Hallucination term either. */
-    if (otyp !== CORPSE && !(obj.dknown | 0)
+    if (otyp !== CORPSE && !(obj.dknown | 0) && !obj.mod_id
         && _obj_is_generic(otyp, obj.oclass | 0)) {
         /* generic_obj_to_glyph uses the object's stored class as an object
          * index. A mimic's zeroobj deliberately has oclass=0 even when its
@@ -3171,6 +3176,7 @@ function _obj_to_glyph(obj, raw = false) {
                 : (OCLASS_COLOR[oc] ?? 7)));
     return { ch: och, color: ocol, decgfx: false, objpile: pileTop,
              cls: GLYPHCLS_OBJ, otyp,
+             ...(obj.mod_id && { mod_id: obj.mod_id }),
              corpsenm: isCorpse ? corpsenm : undefined };
 }
 
@@ -3473,6 +3479,8 @@ export function map_object(obj, show) {
             _pendingMonGlyph = glyph.glyph;
         if (glyph.cls === GLYPHCLS_OBJ && glyph.otyp === STATUE)
             _pendingObjFemale = !!glyph.female;
+        if (glyph.cls === GLYPHCLS_OBJ && glyph.mod_id)
+            _pendingObjModId = glyph.mod_id;
         show_glyph_cell(x, y, glyph.ch, glyph.color, glyph.decgfx,
                         _glyph_attr(glyph), glyph.cls, false, glyph.otyp,
                         glyph.corpsenm, null, null, glyph.objpile);
@@ -4791,7 +4799,7 @@ async function _docrt_body(pageTopl, physicalScreen) {
                     if (loc.disp_flush_epoch !== _flush_epoch) { loc.disp_flushed_cell = unexpCell; loc.disp_flush_epoch = _flush_epoch; }
                     loc.disp_ttychar = unexpSc ? unexpSc.ttychar : null;
                     loc.disp_nul_gbuf = loc.disp_framed = loc.disp_obj_pile = loc.disp_obj_female = false;
-                    loc.disp_mon_pm = loc.disp_mon_female = loc.disp_mon_kind = loc.disp_trap_type = loc.disp_obj_otyp = loc.disp_obj_corpsenm = null;
+                    loc.disp_mon_pm = loc.disp_mon_female = loc.disp_mon_kind = loc.disp_trap_type = loc.disp_obj_otyp = loc.disp_obj_corpsenm = loc.disp_obj_mod_id = null;
                     continue;
                 }
                 /* C docrt_flags show_glyph(x,y,lev->glyph): GLYPH_UNEXPLORED
@@ -5734,6 +5742,7 @@ function _map_paint_cache(level) {
     return cache;
 }
 export function invalidate_map_row(y) {
+    game._redrawClean = false;
     const cache = game.level && _MAP_PAINT_CACHE.get(game.level);
     if (cache) cache.versions[y]++;
 }
@@ -5742,7 +5751,7 @@ export function displayed_glyph_descriptor(loc) {
     return {
         [IMMUTABLE]: true,
         cls: loc.disp_is_warning ? 'warning' : loc.disp_cls, color: loc.disp_color,
-        cmap: loc.disp_cmap, ttyp: loc.disp_trap_type, otyp: loc.disp_obj_otyp,
+        cmap: loc.disp_cmap, ttyp: loc.disp_trap_type, otyp: loc.disp_obj_otyp, mod_id: loc.disp_obj_mod_id,
         corpsenm: loc.disp_obj_corpsenm, female: loc.disp_cls === 'mon' ? loc.disp_mon_female : loc.disp_obj_female,
         objpile: loc.disp_obj_pile, pm: loc.disp_mon_pm, kind: loc.disp_mon_kind,
         level: loc.disp_warning_level, swallowSymbol: loc.disp_swallow_sym,
@@ -7192,6 +7201,12 @@ function _locate_extra_tfields(row) {
     found.reverse();
     return { dlm, desc, plain, extras: found };
 }
+const statusLabelPatterns = new Map();
+function status_label_match(label, row) {
+    let pattern = statusLabelPatterns.get(label);
+    if (!pattern) statusLabelPatterns.set(label, pattern = new RegExp(`(?:^| )(${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\S*)`));
+    return pattern.exec(row);
+}
 function _status_field_hilites(row) {
     /* C botl.c:1525-1544,1575-1582: a field re-sent only because its
      * temporary rule expired (reset, chg 0) gets pc 0, so get_hilite()
@@ -7221,7 +7236,7 @@ function _status_field_hilites(row) {
         const maxLabel = { 'hitpoints-max': 'HP:', 'power-max': 'Pw:', experience: 'Xp:' }[fname];
         const label = maxLabel ?? labels[fname];
         if (!label) continue;
-        const fm = new RegExp(`(?:^| )(${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\S*)`).exec(row);
+        const fm = status_label_match(label, row);
         if (!fm) continue;
         let text = fm[1];
         let start = fm.index + fm[0].length - text.length;
@@ -7325,7 +7340,7 @@ function _status_field_hilites(row) {
     const result = new Map();
     const fieldLabels = { ...labels, 'hitpoints-max': 'HP:', 'power-max': 'Pw:', experience: 'Xp:' };
     for (const [field, label] of Object.entries(fieldLabels)) {
-        const fm = new RegExp(`(?:^| )(${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\S*)`).exec(row);
+        const fm = status_label_match(label, row);
         if (!fm) continue;
         let text = fm[1], start = fm.index + fm[0].length - text.length;
         /* botl.c:715-726: maxima and experience points are delivered
@@ -10105,6 +10120,12 @@ function _buildScreenOutput() {
     const display = game?.nhDisplay;
     if (!display)
         return;
+    if (game._pending_message || game._topl_sticky) game._redrawClean = false;
+    if (typeof game._redrawClean === 'string') {
+        game._screen_output = game._redrawClean;
+        display.setCursor(game.u.ux - 1, map_curs_row(game.u.uy));
+        return;
+    }
     /* A getlin/extcmd prompt echo that has run past column 79 occupies more
      * than one physical row (topl_putsym's hard wrap).  Lay it out the way the
      * multi-row --More-- frame does, minus the indicator. */
@@ -14469,6 +14490,17 @@ async function _flush_screen_body(mode, repaint = true) {
     if (repaint) _flush_screen_repaint(mode);
 }
 function _flush_screen_repaint(mode) {
+    // A settled consecutive redraw has no new glyphs or status to deliver.
+    if (mode === 1 && typeof game._redrawClean === 'string'
+        && !game._pending_message && !game._topl_sticky && !_forced_gnew
+        && !game.disp?.botl && !game.disp?.botlx && !game.disp?.time_botl) {
+        _buildScreenOutput();
+        _flush_ran_bot = _last_flush_forced_cursor = false;
+        _last_flush_status_end = null;
+        _cursor_moved_topl_seq = game._toplShownSeq | 0;
+        _cursor_homed = _cursor_after_pline = _topline_up_at_map_cursor = false;
+        return;
+    }
     /* Reflection overlays follow what their source squares hold now. */
     for (const [target, source] of ext_reflections())
         if (!show_reflection(...target, source)) native_newsym(...target);
@@ -16251,6 +16283,8 @@ function _show_remembered_glyph(x, y, rg) {
     const glyph = _remembered_glyph_cell(rg);
     if (glyph.cls === GLYPHCLS_OBJ && glyph.otyp === STATUE)
         _pendingObjFemale = !!glyph.female;
+    if (glyph.cls === GLYPHCLS_OBJ && glyph.mod_id)
+        _pendingObjModId = glyph.mod_id;
     show_glyph_cell(x, y, glyph.ch, glyph.color, glyph.decgfx,
                     _glyph_attr(glyph),
                     glyph.nothing ? GLYPHCLS_NOTHING : glyph.cls ?? GLYPHCLS_CMAP,
@@ -17688,11 +17722,13 @@ export function redraw_map(cursor_on_u) {
                  * gbuf's monster identity (pet/detected/ridden glyph range,
                  * species, gender) survives the repaint. */
                 const monPm = loc.disp_mon_pm, monFemale = loc.disp_mon_female,
-                    monKind = loc.disp_mon_kind, objFemale = loc.disp_obj_female;
+                    monKind = loc.disp_mon_kind, objFemale = loc.disp_obj_female, objModId = loc.disp_obj_mod_id;
                 if (loc.disp_cls === GLYPHCLS_MON && Number.isInteger(monPm) && monPm >= 0)
                     _pendingMonGlyph = _monster_glyph_id(monPm, !!monFemale, monKind || 'normal');
                 if (loc.disp_cls === GLYPHCLS_OBJ && loc.disp_obj_otyp === STATUE)
                     _pendingObjFemale = !!objFemale;
+                if (loc.disp_cls === GLYPHCLS_OBJ && objModId)
+                    _pendingObjModId = objModId;
                 show_glyph_cell(x, y, loc.disp_ch, loc.disp_color,
                                 loc.disp_decgfx, loc.disp_attr, loc.disp_cls,
                                 loc.disp_is_warning, loc.disp_obj_otyp,

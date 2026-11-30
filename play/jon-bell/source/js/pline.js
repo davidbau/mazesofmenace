@@ -154,6 +154,9 @@ export async function pline(msg, ...args) {
         game._topl_urgent_next = false;
         return await game._base_topline.put(args.length ? nh_sprintf(String(msg), args) : String(msg), urgent);
     }
+    /* API.md Section 3 door_message: armed one-shot by ext_door() (ext_host.js);
+     * ext_door_message() disarms immediately so only a door's first line
+     * (e.g. b_trapped()'s opening blast line) can be replaced by a listener. */
     if (ext_door_pending()) {
         const instead = await ext_door_message(args.length ? nh_sprintf(String(msg), args) : String(msg));
         if (instead) [msg, args] = [instead, []];

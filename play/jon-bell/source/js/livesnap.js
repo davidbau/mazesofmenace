@@ -27,15 +27,20 @@
 //
 // Import & game re-entry flow (`checkRecord` -> `prepareImport` -> `importRecord`):
 //   1. `checkRecord()` validates format, ruleset 5.0.x, no boundaryReseeding, exact launch
-//      config (ignoring historyLimit), and byte-identical ordered modules BEFORE touching
-//      game state (FIELDS.md 0).
+//      config (ignoring historyLimit, normalizing tzOffset), byte-identical ordered modules,
+//      non-empty `modules.v1` / `moduleState` membership, and `nextLightSource` bounds
+//      BEFORE touching game state (FIELDS.md 0, 4.1.1, 4.2).
 //   2. phase2-adapter.mjs starts a bootstrap NethackGame with `beforeChargen: () => prepareImport()`
 //      so newgame() builds all port tables/caches and loads enabled modules without prompts.
-//   3. `importRecord()` expands schema defaults, overwrites global/dungeon/hero/entities/levels,
-//      switches the active level out of levelStore, rebuilds worms/regions/schedules/Lua
-//      callbacks/module state, sets `context.move = 0` and `resumed_at_prompt = true`, runs
-//      `docrt()` (preserving mspotted/bc_felt), and overlays saved map memory, drawnGlyphs,
-//      statusTimeShown, and message history.
+//   3. `importRecord()` expands schema defaults, preserves `manifest.gameId`, overwrites
+//      global/dungeon/hero/entities/levels (rebuilding command bindings/autocompletions from
+//      ruleset defaults + direction layout + restOnSpace), switches the active level out of
+//      levelStore, applies derivations.json rebuilds (Monk `tux_penalty`, prize `nomerge`,
+//      off-map monster `_mapRemoved`, `purge_monsters`, `pending_terrain_effects`, worms,
+//      regions, schedules, Lua callbacks, module state), sets `context.move = 0` and
+//      `resumed_at_prompt = true`, applies display options (symsets, boulder/symbol/warning
+//      overrides, menuColorRules, status highlights), runs `docrt()` (preserving mspotted /
+//      bc_felt), and overlays saved map memory, drawnGlyphs, statusTimeShown, and history.
 //   4. `importRecord()` returns an `installRng` callback that phase2-adapter.mjs runs once
 //      moveloop_core() parks at the command boundary — installing the saved ISAAC64 contexts
 //      and ^P recall cursor LAST so import reports `rng: []` regardless of bootstrap draws.
@@ -43,6 +48,7 @@ import { game } from './gstate.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
 import { COLNO, ROWNO, MAXNROFROOMS, MAX_NUM_WORMS, VISITED, LFILE_EXISTS, MV_KNOWS_EGG, NHCORE_ENTER_TUTORIAL, In_mines, In_sokoban, Is_knox_level, Is_waterlevel, Is_airlevel, Is_rogue_level } from './const.js';
+import { PM_MONK } from './pm.generated.js';
 import { GameMap, newobj, copy_you } from './game.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import { permonstTemplate, align_shift_cache } from './makemon.js';
@@ -58,7 +64,7 @@ import { adj_erinys } from './mon.js';
 import { oracle_keys } from './rumors.js';
 import { nhl_callback, nhcb_name, tutorial_hunger_completed } from './nhlua.js';
 import {
-    encode, decode, schema, registry, int64, orNull, ledgerLevel, dungeonName, point, chain, ref, entityId, objectSlot, objectKey, monsterKey,
+    encode, decode, members, schema, registry, int64, orNull, ledgerLevel, dungeonName, point, chain, ref, entityId, objectSlot, objectKey, monsterKey,
     artifactKey, moduleKey, mapSymbol, enumOf,
 } from './livesnap_codecs.js';
 import { MKOBJ_OC_PROB, MKOBJ_OC_CLASS, MKOBJ_OC_COLOR, MKOBJ_OCLASS_PROB_TOTALS } from './mkobj_data.js';
@@ -154,7 +160,6 @@ function levelViews() {
     });
 }
 
-const members = (head, next) => { const list = []; for (let at = head; at; at = at[next]) list.push(at); return list; };
 /** Every object of a chain with everything inside it, each mapped to its owning part. */
 function ownObjects(ctx, part, head) {
     for (const obj of members(head, 'nobj')) {
@@ -257,7 +262,8 @@ function levelDocument(ledger, view, base) {
         },
         exclusions: (view.exclusion_zones ?? []).map(zone => encode(EXCLUSION_ZONE, zone, ctx)),
         heroTrack: encode(HERO_TRACK, view.track, ctx),
-        waterLevel: !view.stored && (Is_waterlevel(uz) || Is_airlevel(uz)) ? waterLevel.enc(Is_waterlevel(uz)) : null,
+        waterLevel: (Is_waterlevel(uz) || Is_airlevel(uz)) && (!view.stored || view.bubbles)
+            ? waterLevel.enc(Is_waterlevel(uz), view.stored ? view.bubbles : null) : null,
         specialState: { kind: 'none', data: {} },
         extensions: mapDescriptions(level),
     };
@@ -317,9 +323,10 @@ function dungeonState(views, ctx) {
 const objectRow = otyp => new Proxy(game, { get: (g, column) => g[column]?.[otyp] });
 // The port keeps mapseen's fields in per-level tables, keyed by dungeon and depth.
 const OVERVIEW_FLAGS = {
-    unreachable: 'notreachable', sokosolved: 'soko_solved', bigroom: 'bigroom', castle: 'castle',
-    castletune: 'castletune', valley: 'valley', msanctum: 'msanctum', ludios: 'ludios',
-    roguelevel: 'roguelevel', quest_summons: 'quest_summons', vibrating_square: 'vibrating_square',
+    unreachable: 'notreachable', forgot: 'forgot', knownbones: 'knownbones', sokosolved: 'soko_solved',
+    bigroom: 'bigroom', castle: 'castle', castletune: 'castletune', valley: 'valley', msanctum: 'msanctum',
+    ludios: 'ludios', roguelevel: 'roguelevel', quest_summons: 'quest_summons', questing: 'questing',
+    vibrating_square: 'vibrating_square',
 };
 function overviewMemory(seen) {
     const key = `${seen.dnum}:${seen.dlevel}`;
@@ -327,7 +334,7 @@ function overviewMemory(seen) {
     return {
         ...seen, feat, custom: game._level_custom?.[key], msrooms: game._level_msrooms?.[key],
         flags: { ...seen.flags, oracle: feat.oracle, ...Object.fromEntries(Object.entries(OVERVIEW_FLAGS)
-            .map(([flag, table]) => [flag, game[`_level_${table}`]?.[key]])) },
+            .map(([flag, table]) => [flag, game[`_level_${table}`]?.[key] ?? seen.flags?.[flag]])) },
     };
 }
 function knowledgeState(ctx) {
@@ -432,11 +439,15 @@ function staticOverlays() {
         objectDefinitions: Object.fromEntries([
             ...registry.enums.object.map(entry => [entry.key, objectDefinition(entry)]),
             // 4.1.1: a module type is its `like` type's slot with its own material, never generated
-            ...Object.values(ext_types.objects).map(type => [moduleKey(type), {
-                ...objectDefinition(registry.enums.object.find(entry => entry.cIndex === type.like)),
-                unidentifiedDescription: null, generationProbability: 0,
-                ...type.material !== undefined && { material: enumOf('material').enc(type.material) },
-            }]),
+            ...Object.values(ext_types.objects).map(type => {
+                const like = registry.enums.object.find(entry => entry.cIndex === type.like);
+                return [moduleKey(type), {
+                    ...objectDefinition(like),
+                    unidentifiedDescription: null, descriptionSource: null, generationProbability: 0,
+                    ...like.class === 'wand' && { directionBehavior: 'non-directional' },
+                    ...type.material !== undefined && { material: enumOf('material').enc(type.material) },
+                }];
+            }),
         ]),
         appearanceDefinitions: Object.fromEntries(registry.enums.objectAppearance.map(entry => {
             const { generationProbability, directionBehavior, ...overlay } = objectDefinition(entry);
@@ -466,10 +477,10 @@ function historyState(ctx) {
     topline_started();
     const filed = (game._msg_history ?? []).map((text, i) => ({ text, move: orNull(int64, null).enc(game._msg_moves[i]) }));
     const standing = game._toplEmptyAfterSuppress ? null : filed.pop() ?? null;
-    const capacity = game.iflags.msg_history, messages = filed.slice(-capacity);
+    const capacity = game.iflags.msg_history | 0, messages = capacity ? filed.slice(-capacity) : [];
     // topl.c:186 remember_topl() under a level change's checkpoint copies the standing line into the ring's
     // next slot without advancing (do.js goto_level, _ckptToplSlot): until a message replaces it, it is the oldest
-    const copied = !!standing && game._ckptToplSlot === standing.text;
+    const copied = capacity > 0 && !!standing && game._ckptToplSlot === standing.text;
     if (copied) messages.splice(0, messages.length === capacity ? 1 : 0, standing);
     const recalling = game._prevmsg_next != null && game._prevmsg_history_length === game._msg_history.length;
     const offset = !recalling ? 0 : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
@@ -552,7 +563,7 @@ function presentationDocument(level, topline, ctx) {
 /** The record of the running game, which must stand at a command boundary. */
 export function exportRecord(config, topline) {
     const currentLevel = `level:${ledger_no(game.u.uz)}`;
-    const ctx = { game, part: 'global', partOf: new Map(), gameId: `game:${config.seed}:${config.datetime}` };
+    const ctx = { game, part: 'global', partOf: new Map(), gameId: game._livesnapGameId ?? `game:${config.seed}:${config.datetime}` };
     const views = ctx.views = levelViews();
     ownObjects(ctx, 'global', game.invent);
     ownObjects(ctx, 'global', game.gg.gmst_invent);
@@ -572,7 +583,7 @@ export function exportRecord(config, topline) {
     const monsters = new Map([...ctx.partOf.keys()].filter(entity => 'm_id' in entity).map(mon => [mon.m_id, mon]));
     ctx.monsterById = mid => monsters.get(mid);
     const shopkeepers = [...monsters.values()].filter(mon => mon.mextra?.eshk);
-    ctx.billOwner = obj => shopkeepers.find(shk => shk.mextra.eshk.bill?.some(entry => entry.bo_id === obj.o_id));
+    ctx.billOwner = obj => shopkeepers.find(shk => shk.mextra.eshk.bill?.slice(0, shk.mextra.eshk.billct | 0).some(entry => entry.bo_id === obj.o_id));
     ctx.billObjects = batches.flatMap(([, view]) => chain('object', 'nobj').enc(view.billobjs));
     const timerLevels = new Map(batches.flatMap(([ledger, view]) => (view.timers ?? []).map(timer => [timer, `level:${ledger}`])));
     ctx.levelOfTimer = timer => timerLevels.get(timer);
@@ -603,12 +614,12 @@ export function exportRecord(config, topline) {
         requirements: [
             ...Object.values(parts).some(part => part.extensions?.[MAP_DESCRIPTIONS]) ? [MAP_DESCRIPTIONS] : [],
             ...Object.keys(parts.global.extensions),
-        ],
+        ].sort(),
     };
     const record = {
         format: 'mazes-phase2-session-3',
         config: {
-            tzOffset: 0, ...Object.fromEntries(CONFIG_KEYS.filter(key => key in config).map(key => [key, config[key]])),
+            tzOffset: 0, ...Object.fromEntries(CONFIG_KEYS.filter(key => config[key] !== undefined).map(key => [key, config[key]])),
             ...ext_loaded().length && { jsModules: config.jsModules.filter(module => game.ext.enabled.includes(module.id)) },
         },
         settings: { historyEnabled: game.iflags.undo !== false },
@@ -635,18 +646,32 @@ const rngContext = stream => ({
 export function checkRecord(record, config) {
     const refuse = why => { throw new Error(`livesnap: ${why}`); };
     if (record?.format !== 'mazes-phase2-session-3') refuse('not a mazes-phase2-session-3 record');
-    if (!/^5\.0\./.test(record.game?.manifest?.ruleset?.version ?? '')) refuse('unsupported ruleset');
-    if (record.game.parts.global.rng.boundaryReseeding) refuse('boundary reseeding is not supported');
-    const launch = { tzOffset: 0, ...config };
+    const global = record.game?.parts?.global;
+    if (!global || !/^5\.0\./.test(record.game?.manifest?.ruleset?.version ?? '')) refuse('unsupported ruleset');
+    if (global.rng?.boundaryReseeding) refuse('boundary reseeding is not supported');
+    const norm = c => ({ ...c, tzOffset: c?.tzOffset ?? 0 }), launch = norm(config), saved = norm(record.config);
     for (const key of CONFIG_KEYS)
-        if (record.config[key] !== launch[key]) refuse(`launch setting ${key} differs from the record`);
+        if (saved[key] !== launch[key]) refuse(`launch setting ${key} differs from the record`);
+    if (Array.isArray(record.config?.jsModules) && !record.config.jsModules.length) refuse('empty jsModules must be omitted');
     // the record's modules must be configured, in the same order, with the same bytes
-    const bytes = ({ id, entry, files }) => JSON.stringify([id, entry, Object.entries(files).sort()]);
-    const configured = (config.jsModules ?? []).map(bytes);
+    const bytes = ({ id, entry, files }) => JSON.stringify([id, entry, Object.entries(files ?? {}).sort()]);
+    const configured = (config?.jsModules ?? []).map(bytes);
     let after = 0;
-    for (const module of record.config.jsModules ?? []) {
+    for (const module of record.config?.jsModules ?? []) {
         after = configured.indexOf(bytes(module), after) + 1;
         if (!after) refuse(`module ${module.id} is not configured as the record has it`);
+    }
+    const modExt = global.extensions?.[MODULES];
+    if (modExt) {
+        const ids = new Set((modExt.modules ?? []).map(m => m.id));
+        if (!ids.size) refuse('modules extension cannot be empty');
+        for (const id of Object.keys(modExt.moduleState ?? {}))
+            if (!ids.has(id)) refuse(`moduleState names unlisted module ${id}`);
+    }
+    const nextLight = Number(global.identity?.nextLightSource ?? 0);
+    for (const { $ref } of global.ordering?.lightSources ?? []) {
+        const m = /\/light:(\d+)$/.exec($ref);
+        if (m && Number(m[1]) >= nextLight) refuse('nextLightSource not above live light');
     }
 }
 
@@ -661,10 +686,11 @@ export function prepareImport(record) {
 
 const OBJECT_SHELL = { nobj: null, nexthere: null, cobj: null, oextra: null, lua_ref_cnt: 0, in_use: 0, nomerge: 0, named_how: 0, usecount: 0, ox: 0, oy: 0 };
 const MONSTER_SHELL = { nmon: null, minvent: null, mw: null, mextra: null, mtrack: null };
+const MON_DETACH = 0x02, MON_LIMBO = 0x08;
 function importContext() {
     const made = new Map();
     return {
-        game, following: new Set(), partOfEntity: new Map(),
+        game, following: new Set(), partOfEntity: new Map(), made,
         entity: (kind, id) => made.get(id) ?? made.set(id, kind === 'object' ? newobj(OBJECT_SHELL) : { ...MONSTER_SHELL }).get(id),
         command: name => EXTCMDLIST.find(entry => entry.name === name),
     };
@@ -672,7 +698,7 @@ function importContext() {
 
 function importDungeon(dungeon, knowledge, ctx) {
     const records = game.dungeons.map((record, dnum) => decode(DUNGEON, record, dungeon.dungeons[dungeonName(dnum)], ctx) && dungeon.dungeons[dungeonName(dnum)]);
-    const themed = records[0].themedRoomsAlignmentOrder;
+    const themed = records.find(r => r.themedRoomsAlignmentOrder)?.themedRoomsAlignmentOrder;
     game._luathemes_loaded = Object.fromEntries(records.flatMap((record, dnum) => record.themedRoomsAlignmentOrder ? [[dnum, true]] : []));
     if (themed) game._themedAlign = themed.map(name => Object.keys(THEME_ALIGNMENTS).find(lua => THEME_ALIGNMENTS[lua] === name));
     game._dungeon_branches = dungeon.branchOrder.map(id => decode(BRANCH, {}, dungeon.branches[id], ctx));
@@ -746,19 +772,20 @@ function importLevel(part, base) {
     level.traps = traps.toReversed();   // the port's array is in creation order, the chain newest first
     const stairs = part.ordering.stairs.map(id => decode(STAIRWAY, { tolev: {} }, part.entities.stairs[id], ctx));
     stairs.forEach((stair, i) => { stair.next = stairs[i + 1] ?? null; });
+    const fmon = chain('monster', 'nmon').dec(part.ordering.monsters, ctx);
+    for (const mon of members(fmon, 'nmon')) if (mon.mstate & (MON_LIMBO | MON_DETACH)) mon._mapRemoved = true;
     return {
-        level, omoves: Number(part.lastActiveMove), stairs: stairs[0] ?? null,
-        fmon: chain('monster', 'nmon').dec(part.ordering.monsters, ctx),
+        level, omoves: Number(part.lastActiveMove), stairs: stairs[0] ?? null, fmon,
         fobj: chain('object', 'nobj').dec(part.ordering.floorObjects, ctx),
         ftrap: traps[0] ?? null, exclusion_zones: part.exclusions.map(zone => decode(EXCLUSION_ZONE, {}, zone, ctx)),
         engravings: new Map(part.ordering.engravings.map(id => decode(ENGRAVING, { off: 0, remembered_off: 0 }, part.entities.engravings[id], ctx))
             .reverse().map(engr => [`${engr.engr_x},${engr.engr_y}`, engr])),
-        worms: importWorms(part), timers: [], light_sources: [],
+        worms: importWorms(part), bubbles: part.waterLevel ? waterLevel.toSnapshot(part.waterLevel) : null, timers: [], light_sources: [],
         regions: (list => ({ regions: list, n_regions: list.length, max_regions: part.regionAllocationCapacity ?? list.length }))(
             part.ordering.regions.map(id => region.dec(part.entities.regions[id], { ...ctx, lastActive: Number(part.lastActiveMove) }))),
         // the bill objects whose shopkeeper lives here, in the global order (10.2)
         billobjs: chain('object', 'nobj').dec(ctx.billObjects.filter(id =>
-            ctx.global.entities.objects[id].placement.shopkeeper.$ref.startsWith(part.partId)), ctx),
+            ctx.global.entities.objects[id].placement.shopkeeper.$ref.startsWith(`${part.partId}#`)), ctx),
         updest: arrivalDestination.dec(part.arrival.upDestination, ctx, {}),
         dndest: arrivalDestination.dec(part.arrival.downDestination, ctx, {}),
         track: decode(HERO_TRACK.slice(1), {}, part.heroTrack, ctx),
@@ -799,6 +826,7 @@ export async function importRecord(record) {
     learnModuleTypes(record.game);
     const { manifest, parts } = withDefaults(record.game, schema.$defs.bundle, true);
     const { global } = parts, ctx = importContext();
+    game._livesnapGameId = manifest.gameId;
     game.iflags.undo = record.settings?.historyEnabled !== false;
     Object.assign(ctx, { global, billObjects: global.ordering.billObjects });
     importDungeon(global.dungeon, global.knowledge, ctx);
@@ -815,6 +843,12 @@ export async function importRecord(record) {
     // The port reads punishment through both the global and hero worn-slot views.
     game.uball = game.u.uball;
     game.uchain = game.u.uchain;
+    // derivations.json: Monk body-armor penalty and prize nomerge (FIELDS.md 7.1)
+    game.iflags.tux_penalty = !!(game.u.uarm && game.urole?.mnum === PM_MONK && game.urole.spelarmr);
+    for (const oid of [game.context.achieveo?.mines_prize_oid, game.context.achieveo?.soko_prize_oid]) {
+        const prize = oid > 0 && ctx.made.get(`object:${oid}`);
+        if (prize) prize.nomerge = 1;
+    }
     importKnowledge(global, ctx);
     importTutorial(global.tutorial, ctx);
     game.levelStore = new Map(manifest.levels.map(({ levelId: id }) => [Number(id.slice(6)), importLevel(parts[id], ctx)]));
@@ -833,6 +867,9 @@ export async function importRecord(record) {
     regions_rest_snapshot(view.regions, 0, true);
     for (const mon of members(game.fmon, 'nmon')) if (mon.wormno) await place_wsegs(mon, null);
     if (game.u.usteed) game.u.usteed._mapRemoved = true;   // a steed is on the chain but not on the map
+    const activeMons = members(game.fmon, 'nmon');
+    game.iflags.purge_monsters = activeMons.filter(mon => (mon.mstate & MON_DETACH) && mon.mhp <= 0).length;
+    game.pending_terrain_effects = activeMons.reduce((mask, mon) => mask | (mon.mstate & 0x30000000), 0);
     importSchedules(parts, game.levelStore, manifest.currentLevel, ctx);
     // derivations.json monster-template-from-species, for the hero's current form
     Object.assign(game.youmonst, { mnum: game.u.umonnum, data_mndx: game.u.umonnum, data: permonstTemplate(game.u.umonnum) });
@@ -1008,7 +1045,7 @@ function importHistory(history, messageWindow) {
     const filedAtNextKey = standing?.text === shown || answered;
     // a ring that is not full yet has an oldest-at-next-write entry only as a checkpoint's copy of the standing line
     const copied = history.oldestAtNextWrite && history.messages.length < game.iflags.msg_history;
-    game._ckptToplSlot = copied ? standing.text : null;
+    game._ckptToplSlot = copied ? standing?.text ?? null : null;
     const lines = [...history.messages.slice(copied ? 1 : 0), ...standing && !filedAtNextKey ? [standing] : []];
     game._msg_history = lines.map(line => line.text);
     game._msg_moves = lines.map(line => orNull(int64, null).dec(line.move));

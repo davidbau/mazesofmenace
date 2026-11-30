@@ -5,10 +5,12 @@ import { FINGER, GETOBJ_SUGGEST, HAND, IA_ADJUST_OBJ, IA_ADJUST_STACK, IA_APPLY_
 import { carrying, check_invent_gold } from './invent.js';
 import { surface } from './dungeon.js';
 import { build_window_screen, menu_search_case } from './com_pager.js';
-import { CQ_CANNED, ECMD_OK, FM_FMON, HANDS_SYM, Has_contents, IS_ALTAR, ONAME, PICK_ONE, ROOMOFFSET, SHOPBASE, has_oname } from './const.js';
+import { CQ_CANNED, ECMD_OK, HANDS_SYM, Has_contents, IS_ALTAR, ONAME, PICK_ONE, ROOMOFFSET, SHOPBASE, has_oname } from './const.js';
+import { FM_FMON } from './const.js';
 import { ia_checkfile } from './pager.js';
 import { _threeStatusLines, await_menu_key, docorner_blank_utf8_captures, docrt, flush_screen, force_more } from './display.js';
-import { call_ok, name_ok, some_mon_nam } from './do_name.js';
+import { call_ok, name_ok } from './do_name.js';
+import { some_mon_nam } from './do_name.js';
 import { find_mid } from './light.js';
 import { is_edible } from './eat.js';
 import { game } from './gstate.js';

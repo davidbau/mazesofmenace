@@ -50,7 +50,8 @@ import { is_lava, is_pool } from './dbridge.js'; // relocate-fns
 import { DEFSYM_EXPLANATION } from './defsym_data.js'; // relocate-fns
 import { findit, openit, use_crystal_ball } from './detect.js'; // relocate-fns
 import { buried_ball_to_freedom, dig_check_, dig_dirsyms, digactualhole_, fillholetyp_, is_pick, liquid_flow_, use_pick_axe, watch_dig } from './dig.js'; // relocate-fns
-import { DISP_BEAM, DISP_END, GLYPHCLS_INVIS, GLYPHCLS_MON, GLYPHCLS_OBJ, TOPL_LIMIT, _topl_joins_snapshot, _topl_more_pages, _topl_stash_result, await_topl_more_dismiss, feel_newsym, flush_pending_messages, flush_screen, force_more, getobj_never_mind, glyph_is_invisible_at, map_invisible, map_object, pline_flush_point, putmsghistory, retouch_object_hero, sensemon, time_botl_moves_incremented, tmp_at, topl_park_cursor, under_ground, under_water, unmap_invisible, unmap_object, use_last_flush_snapshot } from './display.js'; // relocate-fns
+import { DISP_BEAM, DISP_END, GLYPHCLS_INVIS, GLYPHCLS_MON, GLYPHCLS_OBJ, TOPL_LIMIT, _topl_joins_snapshot, _topl_more_pages, _topl_stash_result, await_topl_more_dismiss, feel_newsym, flush_screen, force_more, getobj_never_mind, glyph_is_invisible_at, map_invisible, map_object, pline_flush_point, putmsghistory, retouch_object_hero, sensemon, time_botl_moves_incremented, tmp_at, topl_park_cursor, under_ground, under_water, unmap_invisible, unmap_object, use_last_flush_snapshot } from './display.js'; // relocate-fns
+import { flush_pending_messages } from './display.js';
 import { dropx, legs_in_no_shape, obj_no_longer_held, set_wounded_legs } from './do.js'; // relocate-fns
 import { Amonnam, YMonnam, l_monnam as _l_monnam, hliquid, mon_nam_too, noit_mon_nam, pmname, x_monnam } from './do_name.js'; // relocate-fns
 import { Blindf_off, Blindf_on, bimanual, cursed_dw, find_ac, fingers_or_gloves, inaccessible_equipment, xname } from './do_wear.js'; // relocate-fns

@@ -11,7 +11,8 @@ import { nh_delay_output } from './animframes.js';
 import { DEFAULT_MENU_CMDS, glyph_matches_monster_at, glyph_matches_hero_at, menu_entry_page } from './display.js';
 import { glow_color, glow_verb } from './artifact.js';
 import { pline_The, There as There_real, You_cant as You_cant_real, Your as Your_real, verbalize as verbalize_real, pline_The as pline_The_real, You_cant, Your, verbalize } from './pline.js';
-import { delobj, assigninvlet, o_on } from './invent.js';
+import { delobj, assigninvlet } from './invent.js';
+import { o_on } from './invent.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { unpunish as unpunish_invent } from './read.js';
 import { noveltitle, bogusmon, Mgender, Monnam } from './do_name.js';
@@ -237,7 +238,8 @@ import { RLOC_MSG, RLOC_ERR } from './const.js';
 import { ERODE_CRACK, ERODE_BURN, EF_DESTROY, EF_VERBOSE, CONTAINED_TOO } from './const.js';
 import { see_with_infrared, obj_to_glyph, tmp_at, DISP_END, DISP_FLASH, DISP_BEAM, DISP_TETHER, docrt_flags, show_travel_debug } from './display.js';
 import { bot, check_gold_symbol } from './botl.js';
-import { tty_repaint, tty_cliparound, topline_erased_by_parse } from './display.js';
+import { tty_repaint, tty_cliparound } from './display.js';
+import { topline_erased_by_parse } from './display.js';
 import { ECMD_TIME, ECMD_OK, ECMD_CANCEL, ECMD_FAIL, WT_TOOMUCH_DIAGONAL, DIR_W, DIR_NW, DIR_N, DIR_NE, DIR_E, DIR_SE, DIR_S, DIR_SW, DIR_UP, DIR_DOWN, SLT_ENCUMBER, MOD_ENCUMBER, OVERLOADED, TT_PIT, SPIKED_PIT, TT_BEARTRAP, TT_WEB, TT_LAVA, TT_INFLOOR, TT_BURIEDBALL, LADDER, CXN_ARTICLE, CXN_NOCORPSE } from './const.js';
 import { In_endgame, Is_stronghold, Is_knox_level, Is_botlevel, In_sokoban, IS_POOL, DB_MOAT, Is_firelevel as Is_firelevel_cmd } from './const.js';
 import { dunlev, builds_up, endgamelevelname, at_dgn_entrance, describe_level_buf, In_tutorial, on_level } from './dungeon.js';
@@ -310,7 +312,8 @@ import { closed_door, accessible } from './monmove.js';
 import { lookaround, end_running, avoid_moving_on_trap, avoid_moving_on_liquid, may_dig, movobj } from './hack.js';
 import { floorfood, corpse_floor_xname, doeat, morehungry, is_fainted, reset_faint, init_uhunger, start_tin, opentin, use_tin_opener, set_tin_variety, food_disappears, is_edible } from './eat.js';
 import { tinnable } from './apply.js';
-import { feel_cockatrice, getobj, check_for_puzzling_nonmerge } from './invent.js';
+import { feel_cockatrice, getobj } from './invent.js';
+import { check_for_puzzling_nonmerge } from './invent.js';
 import { doname_with_cgender, doname_with_price_and_cgender } from './objnam.js';
 import { Align2amask } from "./const.js";
 import { eaten_stat } from './eat.js';
@@ -7001,6 +7004,11 @@ async function readchar_core(cc) {
     }
     /* Leave the command boundary as soon as a key is read so mid-command prompts
      * report phase 'prompt' (phase2-adapter.mjs observe()). */
+    // _redrawClean is false after a change, true after docrt, then the settled
+    // frame on a consecutive bare redraw. It is part of the snapshotted game.
+    g._redrawClean = sym === 18 && g.program_state.command_boundary && g._redrawClean
+        && g._screen_output?.startsWith('\n')
+        ? g._screen_output : false;
     g.program_state.command_boundary = false;
     if (sym === -1)
         throw new Error('readchar: end_of_input/hangup is not ported');
@@ -12912,6 +12920,7 @@ export async function dolookaround_cmd() {
 }
 
 async function dispatch_command(command, outcome = {}, queued = false) {
+    if (command.func !== 'doredraw') game._redrawClean = false;
     const control = COMMAND_CONTROL_FUNCTIONS[command.func];
     if (control) {
         outcome.value = await control();
@@ -13453,7 +13462,14 @@ async function dispatch_command(command, outcome = {}, queued = false) {
         // every monster vision_recalc(2) un-spotted ("You see a newt."), which
         // C leaves standing on the redrawn topline.
         game._pending_message = '';
-        await docrt();
+        // Consecutive redraws of an unchanged ordinary game need no map paint.
+        // Keep the command itself: parse/repeat state and undo history still advance.
+        const cacheable = !_cmd_Hallucination() && !g.a11y?.mon_notices && !g.iflags.debug_fuzzer
+            && !g.ext?.enabled?.length && !g.u.uswallow && !g.u.uinwater && !g.u.uburied;
+        if (!cacheable || !g._redrawClean) {
+            await docrt();
+            g._redrawClean = cacheable;
+        }
         outcome.value = _rhack_cmd_move(ECMD_OK);
     }
         return true;
@@ -19067,6 +19083,14 @@ export function recalc_mapseen_rooms() {
               ? ((!(mtmp = findpriest(uroom)) || !inhistemple(mtmp)) ? 1 : 0)
               : 0;
     }
+    // Refresh cached room features after ms[ridx] updates, plus forgot/questing/knownbones (dungeon.c:3166-3313).
+    _mapseen_feat(u.uz.dnum, u.uz.dlevel);
+    (g._level_forgot ||= {})[levelKey] = false;
+    (g._level_questing ||= {})[levelKey] = !!(on_level(u.uz, g.qstart_level) && g.quest_status?.got_quest);
+    let knownBones = false;
+    for (let bp = mptr?.final_resting_place; bp; bp = bp.next)
+        if (g.level?.at(bp.frpx, bp.frpy)?.lastseentyp) { bp.bonesknown = true; knownBones = true; }
+    (g._level_knownbones ||= {})[levelKey] = knownBones;
 }
 import { Unaware as wizard_Unaware } from './display.js';
 import { nasty } from './wizard.js';

@@ -27,7 +27,8 @@ import { picking_at } from './lock.js';
 import { m_canseeu } from './dochug.js';
 import { dochug } from './monmove.js';
 import { newobj } from './game.js';
-import { topl_park_cursor, force_more, impossible_sync, msgtype_suppressed, nh_sprintf } from './display.js';
+import { topl_park_cursor, force_more, impossible_sync } from './display.js';
+import { msgtype_suppressed, nh_sprintf } from './display.js';
 import { pline, You_hear, Norep, pline_The, There, You_cant, Your } from './pline.js';
 /* C pline.c You/Your — use the shared async formatters.  Sale settlement
  * awaits these message boundaries; older unrelated callers retain their
@@ -51,7 +52,8 @@ import { has_mgivenname, MGIVENNAME } from './const.js';
 import { goodpos } from './teleport.js';
 import { t_at, deltrap } from './trap.js';
 import { block_point } from './vision.js';
-import { newsym, map_invisible, obj_to_glyph, menu_item_marker } from './display.js';
+import { newsym, map_invisible } from './display.js';
+import { obj_to_glyph, menu_item_marker } from './display.js';
 import { weight } from './weight.js';
 import { OC_WEIGHT } from './oc_weight.generated.js';
 import { trapname } from './trap.js';
@@ -78,7 +80,8 @@ import { mbodypart as mbodypart_real, body_part as body_part_real } from './cmd.
 import { inv_cnt, check_special_room } from './hack.js';
 import { getpos } from './getpos.js';
 import { um_dist } from './apply.js';
-import { carrying, count_unpaid, currency, merge_choice, getobj } from './invent.js';
+import { carrying, count_unpaid, currency, merge_choice } from './invent.js';
+import { getobj } from './invent.js';
 import { GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, GETOBJ_SUGGEST } from './const.js';
 import { record_achievement } from './insight.js';
 import { dropy, obj_no_longer_held } from './do.js';

@@ -76,7 +76,8 @@ import { m_is_steadfast } from './uhitm.js';
 import { select_rwep } from './weapon.js';
 import { ammo_and_launcher as ammo_and_launcher_dm } from './hold_another_object.js';
 import { nomul as nomul_dm } from './hack.js';
-import { x_monnam, hliquid, noit_Monnam, noit_or_your_Monnam, some_mon_nam } from './do_name.js';
+import { x_monnam, hliquid, noit_Monnam, some_mon_nam } from './do_name.js';
+import { noit_or_your_Monnam } from './do_name.js';
 import { game, wizard } from './gstate.js';
 /* C do_name.c Mgender()/pmname(): the real bodies, not file-local copies. */
 import { Mgender as Mgender_dm, pmname as pmname_dm } from './do_name.js';

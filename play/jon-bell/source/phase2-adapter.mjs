@@ -54,12 +54,12 @@ const CSI = /\x1b\[([\d;]*)(.)/y;
 const ATTR_INVERSE = 1, ATTR_BOLD = 2, ATTR_UNDERLINE = 4;
 const SGR_ATTR = { 1: ATTR_BOLD, 4: ATTR_UNDERLINE, 7: ATTR_INVERSE };
 const CTRL_Y = 0x19, CTRL_Z = 0x1a;
+const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
 
 // The port keeps the terminal as text: rows separated by '\n', SGR colour and
 // attribute changes, ESC[nC to skip columns, and SO/SI around DECgraphics bytes.
-function decodeScreen(text, cursor) {
-    const cells = Array.from({ length: ROWS }, () =>
-        Array.from({ length: COLS }, () => ({ ch: ' ', color: 'default', attr: 0 })));
+function decodeCells(text) {
+    const cells = Array.from({ length: ROWS }, () => Array(COLS).fill(BLANK_CELL));
     let row = 0, col = 0, color = 'default', attr = 0, graphics = false;
     const selectGraphicRendition = code => {
         if (code === 0) { color = 'default'; attr = 0; }
@@ -82,14 +82,24 @@ function decodeScreen(text, cursor) {
             i += sequence.length - 1;
         } else {
             const shown = graphics ? DEC_GRAPHICS[ch.charCodeAt(0) - DEC_FIRST] ?? ch : ch;
-            if (row < ROWS && col < COLS) cells[row][col] = { ch: shown, color, attr };
+            if (row < ROWS && col < COLS) cells[row][col] = Object.freeze({ ch: shown, color, attr });
             col++;
             i += ch.length - 1;
         }
     }
+    return cells;
+}
+
+// Only the latest text is cached; callers get their own rows and cursor.
+let decodedText, decodedCells;
+function decodeScreen(text, cursor) {
+    if (text !== decodedText) {
+        decodedCells = decodeCells(text);
+        decodedText = text;
+    }
     const [cursorCol, cursorRow] = cursor ?? [0, 0];
     const clamp = (value, size) => Math.min(Math.max(value | 0, 0), size - 1);
-    return { cells, cursor: { row: clamp(cursorRow, ROWS), col: clamp(cursorCol, COLS), visible: true } };
+    return { cells: decodedCells.map(row => row.slice()), cursor: { row: clamp(cursorRow, ROWS), col: clamp(cursorCol, COLS), visible: true } };
 }
 
 // The message the port's replay path uses, and tolerates, when its keys run out.

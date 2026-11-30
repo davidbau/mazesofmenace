@@ -83,7 +83,8 @@ import { hliquid, x_monnam } from './do_name.js';
 /* pickup()'s own guard cascade (pickup.c:690-735) — real, already-ported
  * bodies from their owning files, imported read-only. */
 import { is_pool } from './dbridge.js';
-import { will_feel_cockatrice, look_here, check_for_puzzling_nonmerge } from './invent.js';
+import { will_feel_cockatrice, look_here } from './invent.js';
+import { check_for_puzzling_nonmerge } from './invent.js';
 import { doname_with_price_and_cgender } from './objnam.js';
 import { t_at } from './trap.js';
 import { extract_from_minvent } from './worn.js';

@@ -31,7 +31,8 @@ import * as PROPS from './const.js';
 import { mklev, l_nhcore_init, engr_reset_text_pointers } from './mklev.js';
 import { u_on_upstairs } from './stairs.js';
 import { upstart } from './hacklib.js';
-import { mon_sanity_check, restartcham, dmonsfree, run_pending_terrain_effects } from './mon.js';
+import { mon_sanity_check, restartcham, dmonsfree } from './mon.js';
+import { run_pending_terrain_effects } from './mon.js';
 import { l_nhcore_call, NHCORE_START_NEW_GAME, NHCORE_MOVELOOP_TURN,
     nh_callback_run, NHCB_END_TURN } from './nhlua.js';
 import { sink_into_lava } from './trap.js';

@@ -1,5 +1,6 @@
 // calendar.js — C ref: calendar.c.
-import { recorder_localtime, recorder_time_from_yyyymmddhhmmss, session_tz_seconds } from './display.js';
+import { recorder_localtime, recorder_time_from_yyyymmddhhmmss } from './display.js';
+import { session_tz_seconds } from './display.js';
 import { game } from './gstate.js';
 
 // Parse NETHACK_FIXED_DATETIME → {tm_year (years since 1900), tm_mon (0-based),

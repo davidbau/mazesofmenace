@@ -1,19 +1,42 @@
-// ext_types.js — the object, monster and artifact types a module declares in
-// its `content` export (phase2/extensions/API.md, "Types made like a native
-// one").
+// ext_types.js — builds the object, monster, and artifact types declared in
+// each enabled module's `content` export (phase2/extensions/API.md Section 2:
+// "`export const content`: objects and monsters", "`content.artifacts`", and
+// "Types made `like` a native one").
 //
-// A monster type is a real new species: one row appended to every per-species
-// table (MONSTER_COLUMNS), numbered from NUMMONS, so NetHack's tests on a
-// species' fields see it and its tests that name one species never match it.
-// It has no glyphs of its own; display.js draws it as its `like` species.
+// How the three type kinds are represented (and why they differ):
+//   - Monsters -> REAL species indexes starting at NUMMONS (383), appended to
+//     every per-species parallel table in MONSTER_COLUMNS (plus any external
+//     tables registered via ext_monster_column()) and indexed in
+//     `ext_types.monsters[mndx]`.  Appending gives NetHack's field/flag tests
+//     the overridden stats automatically while ensuring species-equality checks
+//     (e.g. touch_petrifies, gremlin water-split) never match a module type.
+//     G_NOGEN is set and G_GENO cleared so random spawns and genocide skip it.
+//     Difficulty is recomputed via mstrength(mndx) after columns are populated.
+//     Module species have no custom glyphs; display.js maps them through `like`
+//     and applies `type.mcolor` when declared.
+//   - Objects -> NOT new otyps.  Instances carry the otyp of their `like`
+//     native template (inheriting class, glyph, and class-level behaviour) and
+//     record their module type id in `obj.mod_id` (stamped in mkobj.js when
+//     `game.ext.making` is set).  Engine sites read overrides (name, weight,
+//     cost, material, invokable, fixed, holds, box) through `ext_obj(obj)` and
+//     `Is_box()`/`Is_container()` (ext_host.js).  This avoids resizing ~30
+//     per-otyp tables (12 of them fixed-length TypedArrays).  Stored by id in
+//     `ext_types.objects[spec.id]`.
+//   - Artifacts -> appended to objnam.js `ARTILIST` (1-based `oartifact` index
+//     after NROFARTIFACTS) and added to `ARTI_NOGEN` (`SPFX_NOGEN | SPFX_RESTR`)
+//     with `mod_id` linking back to the module object type.  Stored by id in
+//     `ext_types.artifacts[spec.id]`.
 //
-// An object type is not a new otyp.  Its objects carry the otyp of the type
-// they are `like` (which gives them that type's class, glyph and behaviour)
-// and name their module type in `obj.mod_id`; the few fields a module may
-// declare (name, weight, cost, material) are read through ext_obj().  Giving
-// them otyps of their own would mean growing some thirty per-otyp tables,
-// twelve of them typed arrays that cannot grow, and teaching every Is_box()
-// in the port about them.
+// Lifecycle (0 RNG):
+//   - ext_build_types(loaded) is called once from ext_host.js ext_load(), after
+//     every enabled module's install(api) has finished.  It first calls
+//     ext_forget_types() to truncate MONSTER_COLUMNS back to NUMMONS and pop
+//     custom ARTILIST/ARTI_NOGEN entries from any prior game in this process,
+//     then registers each module's objects -> monsters -> artifacts in
+//     config.jsModules order so indexes are deterministic across saves.
+//   - Undo / redo: types are static for the session and need no rebuild.
+//   - Livesnap import: ext_load() rebuilds the exact same indexes before
+//     importRecord() decodes monster/artifact keys (livesnap_codecs.js).
 import monsPack from './makemon_mons.json' with { type: 'json' };
 import monArmedPack from './makemon_mons_armed.json' with { type: 'json' };
 import monMsizePack from './makemon_msize.json' with { type: 'json' };
@@ -52,13 +75,17 @@ export const MATERIAL_NAMES = ('mysterious liquid wax organic flesh paper cloth 
     + ' metal copper silver gold platinum mithril plastic glass gemstone stone').split(' ');
 const MATERIAL = ordinals(MATERIAL_NAMES.join(' '));
 const BALL_CLASS = 15, CHAIN_CLASS = 16, VENOM_CLASS = 17;   // objclass.h
+// C bitmasks (monflag.h) and tuple indexes inside makemon_mons.json rows.
+// DIET occupies the top 3 bits of mflags1 (0xe0000000), so writes use `>>> 0`.
 const G_UNIQ = 0x1000, G_NOGEN = 0x0200, G_GENO = 0x0020, G_NOCORPSE = 0x0010;
 const M1_FLY = 0x1, M1_BREATHLESS = 0x400, M1_DIET = 0xe0000000;
 const DIET = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
 const MONS_ROW = { mlevel: 1, difficulty: 2, geno: 3, maligntyp: 4, mresists: 5, mflags1: 6, mmove: 9 };
 
-// Every per-species table, with the row a module type adds to it; `type` is
-// the finished type and `like` the index of the species it copies.
+// Every per-species parallel table, with the row builder for a module species;
+// `type` is the finished spec and `like` is the native template's mndx.
+// Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
+// for every gender; has_weap_atk is derived from the overridden `mattk`.
 const MONSTER_COLUMNS = [
     [monsPack.mons, (type) => type.row],
     [monAcPack.ac, (type, like) => type.ac ?? monAcPack.ac[like]],
@@ -87,6 +114,7 @@ const color_of = (name) => colornames.find((entry) => entry.name === name && ent
     ?? named({}, name, 'color');
 
 function monster_type(mod, spec) {
+    // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
     const like = monPmnamesPack.pmnames.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
     const row = [...(monsPack.mons[like] ?? named({}, spec.like, 'monster'))];
     const type = { ...spec, mod_id: spec.id, mod, like, name: spec.name ?? default_name(spec.id), row };
@@ -129,6 +157,8 @@ function object_type(mod, spec) {
     const like = find_objtype(spec.like, 0) || named({}, spec.like, 'object');
     const oclass = MKOBJ_OC_CLASS[like];
     const type = { ...spec, mod, like, name: spec.name ?? default_name(spec.id) };
+    // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom;
+    // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
     if ((oclass === SPBOOK_CLASS && spec.like !== 'novel') || [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
         throw new Error(`${spec.id} may not be like ${spec.like}`);
     type.box = ['large box', 'chest'].includes(spec.like);
@@ -141,7 +171,8 @@ function object_type(mod, spec) {
 }
 
 // An artifact follows NetHack's own in artilist[]: never generated, never
-// made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.
+// made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
+// 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
 function artifact_type(mod, spec, objects) {
     const object = objects[spec.object] ?? named({}, spec.object, 'object type of the module');
     const type = { ...spec, mod, object, index: ARTILIST.length + 1 };
@@ -168,6 +199,7 @@ export function ext_build_types(loaded) {
         for (const spec of monsters) {
             const mndx = monsPack.mons.length, type = { ...monster_type(mod.id, owned(spec)), mndx };
             for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);
+            // Recompute monster difficulty after all MONSTER_COLUMNS rows exist (API.md Section 2).
             type.row[MONS_ROW.difficulty] = mstrength(mndx);
             ext_types.monsters[mndx] = type;
         }

@@ -226,13 +226,15 @@ export const ref = kind => ({
     dec: (w, ctx) => w === null ? null : ctx.entity(kind, w.$ref.slice(w.$ref.lastIndexOf('/') + 1)),
 });
 export const entityId = (kind, entity) => `${kind}:${kind === 'object' ? entity.o_id : entity.m_id}`;
+/** Nodes of a linked list in head-first order. */
+export function members(head, next = 'next') {
+    const nodes = [];
+    for (let node = head; node; node = node[next]) nodes.push(node);
+    return nodes;
+}
 /** A chain of entities (nobj, nmon, ...) as an array of ids, head first. */
 export const chain = (kind, next) => ({
-    enc: head => {
-        const ids = [];
-        for (let at = head; at; at = at[next]) ids.push(entityId(kind, at));
-        return ids;
-    },
+    enc: head => members(head, next).map(node => entityId(kind, node)),
     dec: (w, ctx) => {
         const members = w.map(id => ctx.entity(kind, id));
         members.forEach((member, i) => { member[next] = members[i + 1] ?? null; });

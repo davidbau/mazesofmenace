@@ -1,11 +1,41 @@
 import { object_material } from './mkobj_erosion_meta.js';
-// ext_api.js — the operations an extension module calls on the game
-// (phase2/extensions/API.md, sections 1, 4 and 5).
+// ext_api.js — the bound `api` surface that extension modules call during
+// install(api), build(api), and gameplay hooks (phase2/extensions/API.md).
 //
-// OPERATIONS is the whole interface: one entry per operation, keyed by its
-// name under `api` ("map.getmap" is api.map.getmap).  Each takes the calling
-// module first, then the module's own arguments.  ext_api() binds the table
-// to one module.
+// Spec sections implemented here:
+//   - Section 1 ("Execution, State, and Data Views"): api.on, api.state.{get,set},
+//     and plain-copy semantic views `object_view` / `monster_view` (registered on
+//     `ext_views` so ext_host.js hook dispatchers never leak engine structs).
+//   - Section 4 ("Level Construction"): api.des.* (19 operations) and
+//     api.selection.area, bridged to sp_lev.js via `to_lua()` and `des()`.
+//     Coordinates are origin-relative inside build(api) (`game.gc.coder` active)
+//     and absolute (0, 0) at runtime (temporary coder with saved level.flags).
+//   - Section 5 ("Runtime Queries and Effects"):
+//       Core & Inventory: hero, moves, monsters, monsterAt, objects_at, rn2,
+//         displayRn2, pline, yn, passage, createObject, setLock, markPrize,
+//         consume, step, shove, moveObject, sendObject, hurtle, teleport, transfer
+//       Map (api.map.*): getmap, canSee, isLit, reveal, setDescription,
+//         setStructure, setTerrain, reflect, unreflect, permuteRectangles
+//         (implemented in ext_permute.js)
+//       Monster (api.monster.*): current, create, take, stow, transfer,
+//         inventory, name, anger, flee, remove (all scoped via `own_monster()`
+//         to species declared by the calling module).
+//
+// Data structures & host bridges:
+//   - `OPERATIONS`: flat table keyed by dotted path ("map.getmap" -> api.map.getmap);
+//     every handler receives `(mod, ...args)`.  `ext_api(mod)` binds it into a
+//     nested object per module; `ext_provides(name)` lets ext_host.js statically
+//     refuse modules referencing unsupported operations before game start.
+//   - `selections` (WeakSet): marks opaque l_selection_fillrect handles from
+//     api.selection.area so `to_lua()` passes them straight to sp_lev.js.
+//   - `game.ext.making`: temporary module type id read by mkobj.js during
+//     mksobj() / des.object() so newly created `like` objects receive `obj.mod_id`.
+//   - `game.ext.transfer`: `{ at }` landing paired with schedule_goto() so
+//     do.js deferred_goto() relocates the hero after level_travel hooks run.
+//
+// Lifecycle: dynamically imported by ext_host.js ext_load() only when at least
+// one module is enabled.  Bound `api` objects stay on `loaded` outside `game`
+// (surviving undo/redo unchanged; rebuilt by ext_load() on Livesnap import).
 import { game } from './gstate.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import { pline } from './pline.js';
@@ -134,7 +164,8 @@ function locate(first, oid, within = []) {
 // floor, buried, or with a monster.
 const locate_anywhere = (oid) => [game.invent, game.fobj, game.level.buriedobjlist,
     ...live_monsters().map((mon) => mon.minvent)].reduce((found, first) => found ?? locate(first, oid), undefined);
-// Take a located object out of whatever holds it; its containers' weights follow.
+// Take a located object out of whatever holds it; recompute enclosing
+// containers' weights innermost-first so outer containers see updated `owt`.
 function extract({ obj, within }) {
     if (obj.where === OBJ_INVENT) freeinv(obj); else obj_extract_self(obj);
     for (const box of [...within].reverse()) box.owt = weight(box);
@@ -153,8 +184,9 @@ function level_named(mod, id, branchOnly) {
 const map_pair = (at) => Array.isArray(at) && at.length === 2 && at.every(Number.isInteger) && isok(...at);
 
 // A new object as a module names it (`id` is a loaded module's type or a
-// NetHack object name): mksobj(otyp, FALSE, FALSE), then the given quantity,
-// enchantment and curse state.
+// NetHack object name): mksobj(otyp, FALSE, FALSE) skips random BUC/enchant/
+// box-init rolls, while `game.ext.making` tells mkobj.js to stamp `obj.mod_id`
+// onto the new instance before quantity, spe, and BUC overrides are applied.
 const BUC = { blessed: bless, cursed: curse, uncursed: async (obj) => { await unbless(obj); await uncurse(obj); } };
 function object_otyp({ id, buc }) {
     const type = ext_types.objects[id], otyp = type ? type.like : SPLEV.find_objtype(id, 0);
@@ -172,7 +204,10 @@ async function make_object(spec) {
     return obj;
 }
 
-// An artifact its module keeps after api.consume: it exists, with no origin.
+// "Kept artifact" protocol (API.md Section 5, api.consume & api.createObject):
+// api.consume() zeroes every origin bit while keeping `exists: 1` so wishes
+// still see the artifact as existing; api.createObject() recognizes `is_kept()`
+// so the owning module can recreate it later (e.g. egg <-> canary in Quendor).
 const NO_ORIGIN = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
 const is_kept = (record) => !!record?.exists && Object.keys(NO_ORIGIN).every((bit) => !record[bit]);
 
@@ -263,14 +298,17 @@ const OPERATIONS = {
         const mon = isok(x, y) && m_at(x, y);
         return mon ? monster_view(mon) : null;
     },
+    // Floor objects oldest-placed first (game.fobj is prepended newest-first).
     objects_at: (mod, x, y) => chain(game.fobj, 'nobj').filter((obj) => obj.ox === x && obj.oy === y)
         .reverse().map(object_view),
     'monster.current': (mod, mid) => {
         const mon = own_monster(mod, mid);
         return mon ? { ...monster_view(mon), hp: mon.mhp, max_hp: mon.mhpmax } : null;
     },
-    // One step toward (x, y): the first neighbour, scanned row by row, that
-    // the monster can stand on and that is strictly nearer than any before.
+    // One step toward (x, y) (API.md Section 5, api.step, 0 RNG): scan neighbors
+    // in exact row-major order (dy outer, dx inner), breaking ties in favor of
+    // the earlier neighbor (`< bestDist`), forbidding diagonal doorway moves,
+    // and leaving `mtrack` / traps / liquids untouched.
     step: (mod, mid, x, y) => {
         const mon = monster_by_id(mid);
         if (!mon || mon.wormno || mon.mtrapped || mon === game.u.usteed || mon === game.u.ustuck) return false;
@@ -307,8 +345,10 @@ const OPERATIONS = {
         return true;
     },
     hurtle: (mod, dx, dy, distance) => hurtle(dx, dy, distance, false),
-    // To (x, y); or, with no square, to where an arrival from below would
-    // land: place_lregion() chooses it, and teleds() moves the hero there.
+    // To (x, y); or, with no square, to where an arrival from below would land.
+    // place_lregion() writes its chosen spot into u.ux/u.uy, so we restore
+    // `from` before teleds() so teleds() redraws the old square and handles
+    // trap/ball/vision teardown cleanly (API.md Section 5, api.teleport).
     teleport: async (mod, x, y) => {
         const { u } = game;
         if (x === undefined && y === undefined) {
@@ -342,6 +382,8 @@ const OPERATIONS = {
         if (x !== undefined) on_map(x, y);
         const artifact = ext_types.artifacts[spec.artifact];
         if (spec.artifact !== undefined && artifact?.object.id !== spec.id) throw new TypeError(`no artifact "${spec.artifact}" of ${spec.id}`);
+        // API.md Section 5: allocate via mksobj() BEFORE checking exist_artifact
+        // so o_id still advances when an already-existing artifact returns null.
         let obj = await make_object(spec);
         if (artifact) {
             const existence = _artiexist();
@@ -349,6 +391,7 @@ const OPERATIONS = {
                 await obfree(obj, null);
                 return null;
             }
+            // Clear a kept-artifact entry so oname() accepts and stamps ONAME_LEVEL_DEF.
             delete existence[artifact.index];
             await oname(obj, artifact.name, ONAME_LEVEL_DEF | ONAME_KNOW_ARTI);
             obj.dknown = obj.known = obj.rknown = 1;
@@ -362,8 +405,9 @@ const OPERATIONS = {
         obj = await hold_another_object(obj, 'Oops!  %s out of your grasp!', The(aobjnam(obj, 'slip')), null);
         return obj?.where === OBJ_INVENT ? object_view(obj) : null;
     },
-    // Use up one of an object the hero carries unworn, or that is on this
-    // level's floor, or in a container in either place.
+    // Use up one of an object the hero carries unworn (wielded/quivered items
+    // are unwielded by useup()), or on this level's floor, or inside a container
+    // in either place.  A consumed module artifact becomes "kept" (NO_ORIGIN).
     consume: async (mod, oid) => {
         const held = locate(game.invent, oid), found = held ?? locate(game.fobj, oid);
         if (!found) return false;
@@ -410,6 +454,8 @@ const OPERATIONS = {
         return true;
     },
 
+    // Validate owned type, coordinates, and inventory specs before goodpos()
+    // so blocked squares return null with 0 RNG; tamedog() runs before inventory.
     'monster.create': async (mod, { id, peaceful, tame, inventory = [] }, x, y) => {
         const mndx = monster_named(id)?.mndx;
         if (ext_mon(mndx)?.mod !== mod.id) throw new TypeError(`api.monster.create: ${id} is not a monster of ${mod.id}`);
@@ -453,8 +499,9 @@ const OPERATIONS = {
         newsym(mon.mx, mon.my);
         return true;
     },
-    // Send the monster to (x, y) of another level; one already on its way
-    // between levels is redirected there.
+    // Send the monster to (x, y) of another level via migrate_to_level(); if it
+    // is already in migrating_mons, redirect its destination and exact landing
+    // slot (mtrack[0].x = MIGR_EXACT_XY, mtrack[1] = { x, y }) in place.
     'monster.transfer': async (mod, mid, levelId, x, y) => {
         const level = level_named(mod, levelId), mon = own_monster(mod, mid);
         const migrating = chain(game.migrating_mons, 'nmon').find((each) => each.m_id === mid && ext_mon(each.mnum)?.mod === mod.id);
@@ -505,7 +552,10 @@ const OPERATIONS = {
         newsym(x, y);
         return true;
     },
-    // Rebuild a square as a wall, bars or a door, unless something is in the way.
+    // Rebuild a square as a wall, bars or a door (API.md Section 5, setStructure).
+    // Refusal order: (1) non-convertible terrain, (2) water holding hero/monster/
+    // object/floatState, (3) already matching typ+doormask, (4) non-open-door
+    // with hero or obstructed(x, y, true).  0 RNG.
     'map.setStructure': async (mod, x, y, kind) => {
         const loc = on_map(x, y), { u } = game;
         if (!(kind in STRUCTURES)) throw new TypeError(`api.map.setStructure: no kind "${kind}"`);
@@ -535,6 +585,7 @@ const OPERATIONS = {
         each((x, y, loc) => {
             if (loc.typ === STONE && (loc.wall_info & (W_NONDIGGABLE | W_NONPASSWALL))) return;
             loc.seenv = SVALL;
+            // Keep live `waslit` on currently visible squares so save/restore vision agrees.
             if (!cansee(x, y)) loc.waslit = true;
             if (loc.typ === SDOOR) loc.wall_info = 0;
             map_background(x, y, 1);
@@ -594,8 +645,9 @@ const OPERATIONS = {
         selections.add(selection);
         return selection;
     },
-    // An object of a module type is made as the type it is like, named for
-    // its own; `contents` then fills it, as a Lua contents function would.
+    // An object of a module type is created through its `like` native name while
+    // `game.ext.making` stamps `obj.mod_id`; `contents` runs while sp_lev's
+    // container frame is pushed, then spo_pop_container() closes it.
     'des.object': async (mod, spec) => {
         const type = ext_types.objects[spec?.id];
         game.ext.making = type?.id;
@@ -606,6 +658,8 @@ const OPERATIONS = {
         if (made.isContainer) SPLEV.spo_pop_container();
         return view;
     },
+    // A module monster resolves by its registered pmnames name; `inventory` runs
+    // before spo_end_moninvent() (which calls m_dowear).
     'des.monster': async (mod, spec) => {
         const made = await des('monster', native_spec(spec, monster_named(spec?.id)?.name));
         const view = made.mtmp && monster_view(made.mtmp);
