@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="The Teleport Coding Challenge — port NetHack 5.0 from C to JavaScript with bit-exact parity. Phase One final standings; Phase Two has begun.">
+<meta name="description" content="The Teleport Coding Challenge — port NetHack 5.0 from C to JavaScript with bit-exact parity. Phase Two standings; Phase One winners.">
 <meta name="theme-color" content="#f9f7f1">
 <title>Mazes of Menace — The Teleport Coding Challenge</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -315,10 +315,31 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
        a single person to work with a program of this scale and complexity?</strong> Can agents
        create hundreds of thousands of lines of code that humans would actually want to own
        afterwards?</p>
-    <p class="hero-about"><a href="/announcement/">About the contest &rarr;</a> &nbsp; <a href="/spoilers/">About NetHack &rarr;</a></p>
+    <p class="hero-about"><a href="/announcement/">About the contest &rarr;</a> &nbsp; <a href="/spoilers/">About NetHack &rarr;</a> &nbsp; <a href="/phase1-winners/">Phase One winners &rarr;</a></p>
 </header>
 <section id="leaderboard">
     <section class="news-feed" aria-label="News feed" data-news data-heading="h3"></section>
+    <script src="/assets/news.js"></script>
+    <h2>Phase Two standings</h2>
+    <p>Phase Two is under way. The ten Phase One winners and two wildcard entries are competing on
+       maintainability: each team&rsquo;s Total multiplies its Correctness (0&ndash;100) by its
+       Maintainability (0&ndash;100) divided by 100, where Maintainability is half Delta Efficiency and
+       half Diff Readability. Contestants should refer to the
+       <a href="https://github.com/davidbau/teleport-contest/blob/phase2/phase2/README.md">phase2 branch</a>
+       for the programming challenge. The final submission is the last revision pushed before midnight UTC
+       as January 1, 2027 begins.</p>
+    <div class="table-wrap"><table class="lb-table"><thead id="head-p2"></thead><tbody id="p2"></tbody></table></div>
+    <p class="lb-updated-caption" id="lb-updated">Loading&hellip;</p>
+    <p class="lb-hint">
+        <strong>Correctness</strong> is the share of Base, Extension, Livesnap and Undo cases matched.
+        <strong>Delta Efficiency</strong> and <strong>Diff Readability</strong> are each worth 50 points of
+        Maintainability. Correctness and Delta Efficiency are measured for every revision; Diff Readability is
+        measured weekly, and until then a changed revision&rsquo;s Total is provisional. The judge checks new
+        revisions every eight hours.
+        <a href="/leaderboard/phase2/">Full Phase Two standings &rarr;</a>
+        &nbsp; <a href="/phase1-winners/">Phase One final standings &rarr;</a>
+    </p>
+</section>
     <script src="/assets/news.js"></script>
     <h2>Phase One final standings</h2>
     <p>Phase One closed at midnight UTC on November 29, 2026. Congratulations to every team, and
@@ -389,83 +410,61 @@ h3.standings { margin: 1.3em 0 0.2em; color: var(--color-accent-dark); }
 </footer>
 </main>
 <script>
-// Phase One final standings, from the final scoring run of the deadline
-// commits (frozen at /leaderboard/phase1-final/data.json). Readability scores,
-// when published, come from /leaderboard/phase1-final/readability.json.
+// Phase Two standings, from the aggregate board the Phase II judge mirrors at
+// /leaderboard/phase2/data.json. Until the first scoring run exists, the twelve
+// finalists are listed as awaiting their first score.
 (function () {
-    const WILDCARDS = ['rohitgandikota', 'JadenZhou'];
-    const WINNERS = ['asriniva', 'daoa0601', 'jon-bell', 'jrqc', 'lockwo', 'NoahBPeterson',
-        'richie3366', 'serteal', 'Teoman21', 'vtjeng'];
-    // Organizer-confirmed approach for an entrant that never declared one.
-    const CATEGORY_OVERRIDES = { 'jolly-borg': 'agentic' };
-    const pts = t => (t.public?.points || 0) + (t.heldOut?.points || 0);
-    const maxPts = t => (t.public?.maxPoints || 0) + (t.heldOut?.maxPoints || 0);
-    const passing = t => (t.public?.passing || 0) + (t.heldOut?.passing || 0);
-    const sessions = t => (t.public?.total || 0) + (t.heldOut?.total || 0);
-    const reachedAt = t => {
-        const now = pts(t);
-        const hit = (t.history || []).find(h => ((h.points || 0) + (h.heldPoints || 0)) >= now);
-        return hit ? Date.parse(hit.ts) : Infinity;
-    };
-    // The official Phase One order.
-    const order = (a, b) => (pts(b) - pts(a)) || (passing(b) - passing(a))
-        || ((b.public?.rngPct || 0) - (a.public?.rngPct || 0)) || (reachedAt(a) - reachedAt(b));
-    const isUndeclaredTemplate = t => (t.category || 'none') === 'none'
-        && (t.public?.points || 0) === 15 && !(t.public?.passing) && !(t.heldOut?.points);
+    const FINALISTS = ['asriniva', 'daoa0601', 'JadenZhou', 'jon-bell', 'jrqc', 'lockwo', 'NoahBPeterson',
+        'richie3366', 'rohitgandikota', 'serteal', 'Teoman21', 'vtjeng'];
     const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-    const owner = t => (t.fork || t.name || '').split('/')[0];
-    const category = t => CATEGORY_OVERRIDES[owner(t)] ?? t.category;
-    const approach = c => c === 'transpiled' ? 'Transpiled' : c === 'agentic' ? 'Agentic' : '&mdash;';
-    const fmt = n => Number(n).toLocaleString('en-US');
-    let READ = {};
-    const readability = t => {
-        const v = READ[owner(t)] ?? READ[owner(t).toLowerCase()];
-        const n = typeof v === 'number' ? v : v?.score;
-        return Number.isFinite(n) ? `${n.toFixed(1)}%` : '&mdash;';
-    };
-    const HEAD = withRead => '<tr><th class="rank">#</th><th class="team">Team</th><th class="actions" colspan="2"></th>'
-        + '<th>Approach</th><th class="pct">Screens</th><th class="pts hide-narrow">Unmatched</th>'
-        + '<th class="pct hide-narrow">Sessions</th>'
-        + (withRead ? '<th class="read" title="Code readability, measured separately; not part of the Phase One ranking.">Readability&dagger;</th>'
-            : '<th class="read"></th>') + '</tr>';
-    // Readability is measured only for the finalists; the other table keeps
-    // an empty column so all three tables line up.
-    function rows(list, numbered, withRead = true) {
-        return list.map((t, i) => {
-            const name = t.name || owner(t);
-            const pct = maxPts(t) ? 100 * pts(t) / maxPts(t) : 0;
-            const playable = !(t.playability && t.playability.playable === false);
-            const play = playable
-                ? `<a class="lb-btn play" href="/play/${encodeURIComponent(name)}/" title="Play this build in your browser">Play</a>`
-                : '<span class="lb-btn play disabled" title="This build does not pass the browser playability check">Play</span>';
-            return `<tr><td class="rank">${numbered ? i + 1 : ''}</td>`
-                + `<td class="team"><a href="https://github.com/${esc(t.fork)}" target="_blank" rel="noopener">${esc(owner(t))}</a></td>`
-                + `<td class="action">${play}</td>`
-                + `<td class="action"><a class="lb-btn tests" href="/sessions-viewer/?fork=${encodeURIComponent(name)}" title="Open the Session Viewer for this fork">Tests</a></td>`
-                + `<td class="approach">${approach(category(t))}</td>`
-                + `<td class="pct">${pct.toFixed(2)}%</td>`
-                + `<td class="pts hide-narrow">${fmt(maxPts(t) - pts(t))}</td>`
-                + `<td class="pct hide-narrow">${passing(t)}/${sessions(t)}</td>`
-                + `<td class="read">${withRead ? readability(t) : ''}</td></tr>`;
-        }).join('');
+    const num = v => v === null || v === undefined ? '&mdash;' : Number(v).toFixed(1);
+    const HEAD = '<tr><th class="rank">#</th><th class="team">Team</th>'
+        + '<th class="pct">Correctness</th><th class="pct hide-narrow">Delta Eff.</th>'
+        + '<th class="pct hide-narrow">Diff Read.</th><th class="pct hide-narrow">Maintainability</th>'
+        + '<th class="pct">Total</th></tr>';
+    const head = document.getElementById('head-p2'), body = document.getElementById('p2'),
+          caption = document.getElementById('lb-updated');
+    head.innerHTML = HEAD;
+    function awaiting() {
+        body.innerHTML = FINALISTS.map(o =>
+            `<tr><td class="rank"></td><td class="team"><a href="https://github.com/${esc(o)}" target="_blank" rel="noopener">${esc(o)}</a></td>`
+            + '<td class="pct" colspan="5"><em>Awaiting first score</em></td></tr>').join('');
+        caption.textContent = 'Phase Two scoring has not run yet. The judge checks new revisions every eight hours.';
     }
-    Promise.all([
-        fetch('/leaderboard/phase1-final/data.json', { cache: 'no-store' }).then(r => r.json()),
-        fetch('/leaderboard/phase1-final/readability.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).catch(() => ({})),
-    ]).then(([data, read]) => {
-        READ = read && typeof read === 'object' ? read : {};
-        const teams = (data.teams || []).filter(t => !isUndeclaredTemplate(t)).sort(order);
-        const has = (list, t) => list.map(s => s.toLowerCase()).includes(owner(t).toLowerCase());
-        document.getElementById('head-winners').innerHTML = HEAD(true);
-        document.getElementById('head-wildcards').innerHTML = HEAD(true);
-        document.getElementById('head-others').innerHTML = HEAD(false);
-        document.getElementById('winners').innerHTML = rows(teams.filter(t => has(WINNERS, t)), true);
-        document.getElementById('wildcards').innerHTML = rows(teams.filter(t => has(WILDCARDS, t)), false);
-        document.getElementById('others').innerHTML = rows(teams.filter(t => !has(WINNERS, t) && !has(WILDCARDS, t)), false, false);
-        document.getElementById('lb-updated').textContent = 'Final scoring run of the deadline commits: '
-            + (data.timestamp ? new Date(data.timestamp).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '\u2014')
-            + '. \u2020 Readability is not part of the ranking.';
-    }).catch(() => { document.getElementById('lb-updated').textContent = 'Final standings are loading\u2026'; });
+    function readability(t) {
+        const r = t.readability || {}, m = t.maintainability || {};
+        if (r.status === 'current') return num(0.5 * r.score) + '/50';
+        if (m.status === 'provisional') return num(m.diffReadabilityPoints) + '/50*';
+        return esc(r.status || '\u2014');
+    }
+    function row(t, rank, max) {
+        const c = t.correctness || {}, m = t.maintainability || {}, d = t.codeDelta || {};
+        const maint = ['current', 'provisional'].includes(m.status)
+            ? num(m.score) + (m.status === 'provisional' ? '*' : '') : esc(m.status || '\u2014');
+        const corr = c.score === null || c.score === undefined
+            ? esc(c.status === 'ineligible' ? 'failed' : (c.status || '\u2014')) : num(c.score) + '/100';
+        const owner = t.owner || (t.repository || '').split('/')[0];
+        return `<tr><td class="rank">${t.rankEligible ? rank : ''}</td>`
+            + `<td class="team"><a href="https://github.com/${esc(t.repository || owner)}" target="_blank" rel="noopener">${esc(owner)}</a></td>`
+            + `<td class="pct">${corr}</td>`
+            + `<td class="pct hide-narrow">${num(d.rawPoints)}/50</td>`
+            + `<td class="pct hide-narrow">${readability(t)}</td>`
+            + `<td class="pct hide-narrow">${maint}</td>`
+            + `<td class="pct"><strong>${num(t.composite)}/${max || 100}</strong></td></tr>`;
+    }
+    fetch('/leaderboard/phase2/data.json', { cache: 'no-store' })
+        .then(r => r.ok ? r.json() : null).catch(() => null)
+        .then(board => {
+            if (!board || !Array.isArray(board.teams)) { awaiting(); return; }
+            let rank = 0;
+            body.innerHTML = board.teams.map((t, i) => {
+                if (t.rankEligible && t.composite !== board.teams[i - 1]?.composite) rank = i + 1;
+                return row(t, rank, board.maximumScore);
+            }).join('') || '<tr><td colspan="7"><em>No submissions have been scored.</em></td></tr>';
+            caption.textContent = 'Kit ' + (board.kit?.version ?? '\u2014') + ' \u00b7 updated '
+                + (board.generatedAt ? new Date(board.generatedAt).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : '\u2014')
+                + ' \u00b7 * provisional: uses the newest earlier Diff Readability measurement.';
+        });
 })();
 </script>
 </body>
