@@ -1,4 +1,8 @@
 // calendar.js — C ref: calendar.c.
+// Phase II clock / Livesnap TimeState (FIELDS.md 4.3, README.md):
+//   - `getnow()` converts `NETHACK_FIXED_DATETIME` (local YYYYMMDDhhmmss) + `tzOffset`
+//     (via `session_tz_seconds()` in js/display.js) into UTC epoch seconds stored in
+//     `u.ubirthday`, which js/livesnap_fields.js `TIME.birthDatetime` formats as UTC ISO-8601.
 import { recorder_localtime, recorder_time_from_yyyymmddhhmmss } from './display.js';
 import { session_tz_seconds } from './display.js';
 import { game } from './gstate.js';

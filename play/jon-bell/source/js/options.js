@@ -1,6 +1,12 @@
 // @ts-nocheck
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
+// Phase II options (API.md "The mods option", UNDO.md "The undo option", README.md):
+//   - `OPTIONS=mods:<ids>`: routes to ext_mods_option() (js/ext_host.js), reporting unknown
+//     or branch-conflicting ids via config_error_add().
+//   - `OPTIONS=undo` / `!undo`: boolean `iflags.undo` (default true, js/doset_data.js), saved
+//     in Livesnap `settings.historyEnabled`.
+//   - `perm_invent` / `perminv_mode`: tty options menu + Livesnap presentation.displayOptions.
 /* C ref: decl.c:54 `const char disclosure_options[] = "iavgco";` — inventory,
  * attribs, vanquished, genocided, conduct, overview, in THAT order.  end_disclose
  * is indexed by position in this string, so the order is load-bearing. */

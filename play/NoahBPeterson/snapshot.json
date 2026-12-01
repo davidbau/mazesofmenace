@@ -1,6 +1,23 @@
 {
   "fork": "NoahBPeterson/teleport-contest",
   "owner": "NoahBPeterson",
-  "commit": "748bd548d025462855f717185cad12cb8ab421e5",
-  "snapshotAt": "2026-11-29T13:25:48Z"
+  "commit": "ab9bf1d2e174ba87d0be04cd72f2c85eb51dfb50",
+  "snapshotAt": "2026-12-01T02:12:24.865Z",
+  "sourceSha256": "20a21ed64a608c35507248d104a5ede7eb42c934019a6561aa50ffe7b8513d76",
+  "sourcePaths": [
+    "js/boot",
+    "js/cjmp.js",
+    "js/cmachine.js",
+    "js/cptr.js",
+    "js/data-nethackdir",
+    "js/generated-y",
+    "js/isaac64.js",
+    "js/libc",
+    "js/phase2",
+    "js/yield-rt.js",
+    "package.json",
+    "phase2",
+    "phase2-adapter.mjs"
+  ],
+  "adapter": "phase2-adapter.mjs"
 }

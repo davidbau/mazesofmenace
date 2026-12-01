@@ -1,6 +1,15 @@
 // @ts-nocheck
 // end.js — C ref: nethack-c/src/end.c
 //
+// Phase II hooks (API.md Section 2, UNDO.md):
+//   - Module monster `killer` override: done_in_by() replaces killer name with
+//     `ext_mon(mndx).killer` (KILLED_BY_AN) when declared.
+//   - `level.stashState` end-of-game handling: `stashes()` reads ext_stashes() (js/ext_host.js);
+//     really_done() recursively identifies stashes and contents (with Schroedinger's box check)
+//     and adds contained_gold / get_valuables / artifact_score; disclose() prompts when invent OR
+//     any stash has contents and calls container_contents({ ...box, nobj: null }, ...).
+//   - Undo conduct past-tense disclosure ("You used undo ..."): via show_conduct(true) (js/insight.js).
+//
 // Hero death and the wizard/explore-mode "Die? [yn]" savelife path.
 //
 // twice.  C runs, per lethal hit:
@@ -483,8 +492,10 @@ export function done_in_by(mtmp, how) {
         if (has_mgivenname(mtmp))
             buf += ` ${has_ebones(mtmp) ? 'of' : 'called'} ${MGIVENNAME(mtmp)}`;
     }
-    /* C end.c:284; an extension species' `killer` is the whole name */
-    g.svk.killer.name = ext_mon(mptr?.pmidx)?.killer ?? buf;
+    /* C end.c:284; an extension species' `killer` is the whole name with KILLED_BY_AN */
+    const modKiller = ext_mon(mptr?.pmidx)?.killer;
+    if (modKiller) { g.svk.killer.name = modKiller; g.svk.killer.format = KILLED_BY_AN; }
+    else g.svk.killer.name = buf;
     /* C end.c:286-313 — multireasonbuf holds "m_id:reason" and multi_reason
      * points past the colon; when the killer caused the helplessness, cut the
      * reason at its first space ("paralyzed by a ghoul" -> "paralyzed"). */
@@ -1866,7 +1877,7 @@ async function disclose(how, taken) {
             const _toplUnderMenu = g._topl_sticky; /* tty_dismiss_nhwindow docorner(offx) clears from offx-1 (wintty.c:3684), so row 0 survives only left of offx-1 */
             g._menu_search_row0_erased = false;
             const pendingBefore = !!g._pending_message;
-            await display_inventory(null, true);
+            if (g.invent) await display_inventory(null, true);
             const _discloseInv = g._pickinv_window;
             /* A pending pline was on the physical topline, so its --More--
              * acknowledgement (xwaitforspace, topl.c more()) erased the older
@@ -2147,7 +2158,7 @@ export function artifact_score(list, counting, endwin) {
             if (counting) {
                 game.u.urexp = nowrap_add(game.u.urexp, points);
             } else {
-                discover_object(otmp.otyp, true, true, false);
+                if (!otmp.mod_id) discover_object(otmp.otyp, true, true, false);
                 otmp.known = otmp.dknown = otmp.bknown = otmp.rknown = 1;
                 // Evaluate format arguments in the retained C build's order.
                 const unit = currency(value);
@@ -2256,31 +2267,30 @@ async function really_done(how) {
             g._topl_sticky_prompt = null; /* EMPTY, no longer an answered NON_EMPTY prompt */
         }
         if (how !== PANICKED) {
+            const checkQuantum = async (obj) => {
+                if (!SchroedingersBox(obj)) return;
+                if (!g._schroedingers_cat) {
+                    await observe_quantum_cat(obj, false, false);
+                    if (SchroedingersBox(obj)) g._schroedingers_cat = true;
+                } else obj.spe = 0;
+            };
             for (let obj = g.invent, nextobj = null; obj; obj = nextobj) {
                 nextobj = obj.nobj;
-                discover_object(obj.otyp | 0, true, true, false);
+                if (!obj.mod_id) discover_object(obj.otyp | 0, true, true, false);
                 obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
                 set_cknown_lknown(obj);
-                if (SchroedingersBox(obj)) {
-                    if (!g._schroedingers_cat) {
-                        await observe_quantum_cat(obj, false, false);
-                        if (SchroedingersBox(obj))
-                            g._schroedingers_cat = true;
-                    } else {
-                        obj.spe = 0;
-                    }
-                }
+                await checkQuantum(obj);
             }
+            /* an extension branch's stash, and all it holds, is identified too */
+            const identify = async (obj) => {
+                if (!obj.mod_id) discover_object(obj.otyp | 0, true, true, false);
+                obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
+                set_cknown_lknown(obj);
+                await checkQuantum(obj);
+                for (let held = obj.cobj; held; held = held.nobj) await identify(held);
+            };
+            for (const box of stashes()) await identify(box);
         }
-        /* an extension branch's stash, and all it holds, is identified too */
-        const identify = async (obj) => {
-            if (!obj.mod_id) discover_object(obj.otyp | 0, true, true, false);
-            obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
-            set_cknown_lknown(obj);
-            if (SchroedingersBox(obj)) await observe_quantum_cat(obj, false, false);
-            for (let held = obj.cobj; held; held = held.nobj) await identify(held);
-        };
-        if (how !== PANICKED) for (const box of stashes()) await identify(box);
         if (how !== PANICKED && _end_disclose() !== 'none')
             await disclose(how, taken);
         // C end.c:1285-1288: log before the late Amulet suffixes are added.
@@ -2473,7 +2483,7 @@ async function really_done(how) {
                         let pbuf;
                         if (MKOBJ_OC_CLASS[typ] !== GEM_CLASS || typ <= LAST_REAL_GEM) {
                             const otmp = await mksobj(typ, false, false);
-                            discover_object(otmp.otyp, true, true, false);
+                            if (!otmp.mod_id) discover_object(otmp.otyp, true, true, false);
                             otmp.dknown = 1;
                             otmp.known = 1;
                             if (has_oname(otmp)) free_oname(otmp);

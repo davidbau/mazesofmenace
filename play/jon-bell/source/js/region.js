@@ -1,4 +1,9 @@
 // region.js — port of nethack-c/src/region.c (scaffold: functions are added here
+// Phase II Livesnap & undo hooks (FIELDS.md 9.7):
+//   - `stateRoot()` snapshots `[svn, gr, gm, svm, gg]` for undo/resetState.
+//   - `regions_save_snapshot()` / `regions_rest_snapshot(saved, 0, true)` (continuous mode
+//     preserving `max_regions` and `ttl=0`) are called by js/livesnap.js levelViews() & importRecord().
+//   - `cmap_to_glyph()` is exported for js/livesnap_fields.js `region` codec.
 
 import { NHF_BONESFILE, DOOR, MAGICAL_BREATHING, TELEDS_NO_FLAGS, PLNMSG_ENVELOPED_IN_GAS, HALF_PHDAM, COLNO, ROWNO } from './const.js';
 import { stateRoot } from './state.js';

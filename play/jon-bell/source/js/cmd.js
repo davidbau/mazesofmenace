@@ -1,8 +1,19 @@
+// Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
+//   - Observation phase 'command': parse() sets `game.program_state.command_boundary = starts_command`;
+//     readchar_core() clears `command_boundary = false` on the first key read.
+//   - Undo/Redo extended commands (#undo [N], #redo [N], cancelled '#'):
+//     un-autocompleted in EXTCMDLIST; tty_get_ext_cmd_inner() parses counted forms when
+//     `iflags.undo !== false` and queues via requestHistory() (js/undo.js); doextcmd()
+//     signals cancelled '#' via requestHistory(); dispatch_command() handles doundo/doredo.
+//   - Extension hooks: can_do_extcmd() dispatches `cmd_before` ('handled' = 1 turn, false = veto);
+//     _pickup_lift_list() dispatches `pickup`; _tree_class_description() reads `level.mapdesc["x,y"]`
+//     for farlook; _drop_doname()/doname_body()/_weapon_prinv_line() suppress "empty " when
+//     `ext_obj(obj)?.holds === false` and use `Is_box`/`Is_container`.
 import { object_material } from './mkobj_erosion_meta.js';
 import { _IA_EXPENSIVE_CAMERA_OTYP } from './const.js';
 import { stateRoot, stateShared } from './state.js';
-import { requestHistory, takeHistoryRequest } from './undo.js';
-import { ext_hook, ext_obj, Is_container } from './ext_host.js';
+import { requestHistory } from './undo.js';
+import { ext_hook, ext_obj, Is_box, Is_container } from './ext_host.js';
 import { encumber_msg } from './pickup.js';
 export { _interesting_to_discover, _disco_typename, _disco_append_price_quote, _sortloot_classify, OCLASS_NAME, INV_ORDER };
 import { finish_quest, MS_NEMESIS } from './quest.js';
@@ -582,6 +593,10 @@ import { ext_cmd_from_key, visctrl as _binds_visctrl, set_binding_config_error_h
 set_binding_config_error_handler(config_error_add_cmd);
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 stateShared(...EXTCMDLIST);
+stateRoot(() => Uint32Array.from(EXTCMDLIST, e => e.flags), saved => {
+    for (let i = 0; i < EXTCMDLIST.length; i++) EXTCMDLIST[i].flags = saved[i];
+});
+let extHistoryCount = 1;
 import { toggle_bool_option } from './options.js';
 import { reassign, update_inventory, NOINVSYM } from './invent.js';
 import { skill_name, skill_level_name, P_SKILL } from './skills.js';
@@ -1448,7 +1463,7 @@ async function tty_get_ext_cmd_inner() {
      * forms while the undo option is on; doundo()/doredo() pick the count up. */
     const [, counted, count] = /^(undo|redo) (\d+)$/i.exec(buf) ?? [];
     const n = g.iflags.undo !== false && Number(count);
-    if (n > 0) requestHistory(n);
+    extHistoryCount = n > 0 ? n : 1;
     const cmdName = n > 0 ? counted : buf;
     if (!extcmd_exact_match(cmdName)) {
         if (buf === '') return -1;
@@ -5495,12 +5510,11 @@ export async function doname_body(obj, hand, with_price) {
         theArticle = true;
     }
     const _EMPTY_BAG_OF_TRICKS = 220, _EMPTY_HORN_OF_PLENTY = 252, _EMPTY_STATUE = 476;
-    const _isContainerOtyp = otyp !== null && otyp >= 214 && otyp <= 220;
     if (obj.isEmptyContainer
         || (_cknown
             && ((otyp === _EMPTY_BAG_OF_TRICKS || otyp === _EMPTY_HORN_OF_PLENTY)
                 ? (spe === 0 && !known)
-                : ((_isContainerOtyp || otyp === _EMPTY_STATUE) && !obj.cobj))))
+                : ((Is_container(obj) || otyp === _EMPTY_STATUE) && !obj.cobj && ext_obj(obj)?.holds !== false))))
         prefix += 'empty ';
     /* is_weptool(obj) — TOOL_CLASS weapon-skill items (pick-axe/grappling hook/
      * unicorn horn).  objnam.c:1382 names them via the WEAPON_CLASS branch. */
@@ -7826,7 +7840,7 @@ async function _weapon_prinv_line(obj, wornMsg) {
         if (obj.cknown
             && ((_ot === 220 /* BAG_OF_TRICKS */ || _ot === 252 /* HORN_OF_PLENTY */)
                 ? (spe === 0 && !obj.known)
-                : (((_ot >= 214 && _ot <= 220) || _ot === 476 /* STATUE */) && !obj.cobj)))
+                : ((Is_container(obj) || _ot === 476 /* STATUE */) && !obj.cobj && ext_obj(obj)?.holds !== false)))
             emptyWord = 'empty ';
     }
     /* C objnam.c:1374-1381 — " containing N item[s]" tail, appended to bp before
@@ -10133,7 +10147,7 @@ function _Punished() {
 /* mondata.h ismnum(mnum) — a valid monster index (LOW_PM <= mnum < NUMMONS).
  * u.ulycn is NON_PM (-1) when the hero is not a lycanthrope. */
 function _ismnum(mnum) {
-    return (mnum | 0) >= LOW_PM && (mnum | 0) < NUMMONS;
+    return (mnum | 0) >= LOW_PM && (mnum | 0) < monsPack.mons.length;
 }
 
 
@@ -11704,7 +11718,7 @@ async function _dolook() {
              * self_lookat().  The text UI doesn't retain that menu glyph, but
              * hallucination still consumes random_monster's display draw. */
             if (_cmd_Hallucination())
-                rn2_on_display_rng(monsPack.mons.length);
+                rn2_on_display_rng(NUMMONS);
             /* pickup.c query_objlist(INCLUDE_HERO): an(self_lookat(buf)).
              * windows.c:1803 add_menu menucolors this row like any item. */
             windowLines.push(menucolor_row(`> - ${an(await self_lookat())}`));
@@ -11924,18 +11938,18 @@ function _sortloot_classify_core(obj, discovered) {
         break;
     }
     case _SL_TOOL_CLASS:
-        if (seen && discovered && (otyp === 220 /*BAG_OF_TRICKS*/ || otyp === 252 /*HORN_OF_PLENTY*/))
+        if (seen && discovered && !obj.mod_id && (otyp === 220 /*BAG_OF_TRICKS*/ || otyp === 252 /*HORN_OF_PLENTY*/))
             k = 2; /* known pseudo-container */
         else if (Is_container(obj))
             k = 1; /* regular container or unknown bag of tricks */
         else
-            k = _SL_INSTRUMENTS.has(otyp) ? 3 : 4;
+            k = (!obj.mod_id && _SL_INSTRUMENTS.has(otyp)) ? 3 : 4;
         break;
     case _SORTLOOT_FOOD_CLASS:
         k = _sortloot_food_subclass(obj);
         break;
     case _SL_GEM_CLASS:
-        switch (MKOBJ_OC_MATERIAL[otyp] | 0) {
+        switch (object_material(obj) | 0) {
         case _SL_GEMSTONE: k = !seen ? 1 : !discovered ? 2 : 3; break;
         case _SL_GLASS:    k = !seen ? 1 : !discovered ? 2 : 4; break;
         default:           k = !seen ? 5 : (otyp !== _SL_ROCK) ? (!discovered ? 6 : 7) : 8; break;
@@ -11947,9 +11961,9 @@ function _sortloot_classify_core(obj, discovered) {
     }
     const subclass = k;
     /* C invent.c:300-304 — discovery status. */
-    const un = (game._oc_uname && game._oc_uname[otyp] != null) ? game._oc_uname[otyp] : null;
+    const un = !obj.mod_id && (game._oc_uname && game._oc_uname[otyp] != null) ? game._oc_uname[otyp] : null;
     const disco = !seen ? 1
-        : (discovered || !getObjDescr(otyp)) ? 4
+        : (discovered || obj.mod_id || !getObjDescr(otyp)) ? 4
           : un ? 3
             : 2;
     return { subclass, disco };
@@ -11969,7 +11983,7 @@ const _SL_VENOM_CLASS = 17;
  * disco; observe_object() first unless Blind (invent.c:170). */
 function _sl_loot_classify(sli) {
     const obj = sli.obj, otyp = obj.otyp | 0, oclass = obj.oclass | 0;
-    const discovered = !!(game._oc_name_known && game._oc_name_known[otyp]);
+    const discovered = !!(game._oc_name_known && game._oc_name_known[otyp]) || !!obj.mod_id;
     if (!_uprop_active('BLINDED'))
         observe_object(obj);
     const classorder = game.flags?.sortpack !== false
@@ -12525,7 +12539,7 @@ async function _pickup_lift_list(pickOrder, _oldcap) {
                  * prefix + the load-change encumber_msg are emitted after the
                  * loop (the container prinv must use near_capacity computed
                  * AFTER all of this pickup's items land). */
-                const isContainer = ((obj.otyp | 0) >= 214 && (obj.otyp | 0) <= 220);
+                const isContainer = Is_container(obj);
                 if (isContainer) {
                     _pickedContainer = obj;
                     /* C invent.c:2924: xprname uses doname, including the BUC
@@ -12591,7 +12605,8 @@ async function _pickup_lift_list(pickOrder, _oldcap) {
                     }
                 }
             }
-            await ext_object_hook('pickup', _mergeStack || _addedInvNode, { quantity: _liftCount.v });
+            await ext_object_hook('pickup', _mergeStack || _addedInvNode, { quantity: _liftCount.v || (_mergeStack || _addedInvNode).quan });
+            if (game._pending_message) _topl_stash_result();
             // C pickup.c:1884-1885: fix the surviving object's handedness after prinv.
             if ((_mergeStack || _addedInvNode).ghostly) {
                 await fix_ghostly_obj(_mergeStack || _addedInvNode);
@@ -12959,7 +12974,8 @@ async function dispatch_command(command, outcome = {}, queued = false) {
          * (phase2-adapter.mjs) to step through its history once this command
          * is back at the prompt: by the count, by 1, or with the undo option
          * off not at all, which still restores the screen from before '#'. */
-        const moves = g.iflags.undo === false ? 0 : takeHistoryRequest()?.moves ?? 1;
+        const moves = g.iflags.undo === false ? 0 : extHistoryCount;
+        extHistoryCount = 1;
         requestHistory(command.func === 'doundo' ? -moves : moves);
         outcome.value = _rhack_cmd_move(ECMD_OK);
         return true;
@@ -15322,11 +15338,12 @@ function _tree_class_description(tg, dglyph) {
  * API.md, api.des.map_description): where a map symbol is shown, the module's
  * text stands in place of the symbol's own explanation. */
 const NOT_MAP_SYMBOLS = ['self', 'monster', 'object', 'invisible', 'warning', 'swallowed-interior',
-    'unexplored', 'unreconnoitered', 'nothing'];
+    'unexplored', 'unreconnoitered', 'trap', 'engraving', 'cmap-effect'];
 async function _do_look_lookat(x, y) {
     const target = await native_lookat(x, y);
     const text = game.level.mapdesc?.[`${x},${y}`]?.text;
-    return !text || !target || NOT_MAP_SYMBOLS.includes(target.kind) ? target
+    const isNothing = target?.kind === 'nothing' && game.level.at(x, y)?.remembered_glyph?.cmap !== 20;
+    return !text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind) ? target
         : { ...target, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null };
 }
 
@@ -17739,8 +17756,7 @@ async function doherecmdmenu() {
     if (pileTop) {
         items.push({ act: 'PICKUP',
                      txt: `Pick up ${pileTop.nexthere ? 'items' : (await doname(pileTop))}` });
-        const potyp = pileTop.otyp | 0;
-        if (potyp >= 214 && potyp <= 220) {  /* obj.h Is_container */
+        if (Is_container(pileTop)) {  /* obj.h Is_container */
             items.push({ act: 'LOOT', txt: `Loot ${(await doname(pileTop))}` });
             items.push({ act: 'TIP', txt: `Tip ${(await doname(pileTop))}` });
         }
@@ -19154,9 +19170,6 @@ function SetVoice(mtmp, a, b, c) { /* not yet ported */ }
 // obj.h:338 Is_box(o) — (o)->otyp == LARGE_BOX || (o)->otyp == CHEST.
 const CMD_LARGE_BOX = 214;
 const CMD_CHEST = 215;
-function Is_box(o) {
-    return o.otyp === CMD_LARGE_BOX || o.otyp === CMD_CHEST;
-}
 
 
 // ── pooleffects (hack.c:3151) ──
@@ -19563,7 +19576,7 @@ export function is_mines_prize(obj) {
 export function is_soko_prize(obj) {
     const ctx = game.context || (game.context = {});
     const achieveo = ctx.achieveo || (ctx.achieveo = {});
-    return (obj.o_id | 0) === (achieveo.soko_prize_oid | 0);
+    return (obj.o_id | 0) > 0 && (obj.o_id | 0) === (achieveo.soko_prize_oid | 0);
 }
 
 
@@ -20692,7 +20705,7 @@ const MOVE_FUNCS = [
 ];
 
 // Pinned v5 hack.h indices; the frozen JS enum has a different tail order.
-const spkeys_binds = [
+export const spkeys_binds = [
     { nhkf: 0, key: 27, name: null },
     { nhkf: 1, key: 46, name: 'getdir.self' },
     { nhkf: 2, key: 115, name: 'getdir.self2' },

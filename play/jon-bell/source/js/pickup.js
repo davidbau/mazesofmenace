@@ -1,3 +1,10 @@
+// Phase II extension object rules (API.md Section 2):
+//   - `fixed: "<line>"`: lift_object() prints the refusal line and returns -1 (before weight
+//     checks, like Sokoban boulders); autopick_testobj() returns false before pickup_thrown/stolen.
+//   - `holds: false`: in_container() refuses placing any item inside a `holds === false` box
+//     while allowing that box to be placed inside other containers; tipcontainer_gettarget()
+//     skips `holds === false` boxes as `#tip` targets.
+//   - Box/container checks use Is_box / Is_container (js/ext_host.js).
 import { object_material } from './mkobj_erosion_meta.js';
 import { ext_obj, Is_box, Is_container as isContainer } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';
@@ -1618,7 +1625,7 @@ export async function lift_object(obj, container, cnt, telekinesis) {
         return -1;
     }
     if (ext_obj(obj)?.fixed) {
-        await pline(ext_obj(obj).fixed);
+        await pline('%s', ext_obj(obj).fixed);
         return -1;
     }
     const throwsRocks = throws_rocks(g.youmonst?.data);
@@ -1859,7 +1866,7 @@ export async function pickup_object(obj, count, telekinesis) {
     if (g.u?.uwep && g.u.uwep === picked)
         (g.gm || (g.gm = {})).mrg_to_wielded = true; // C pickup.c:1882
     await pickup_prinv(picked, cnt.v, 'lifting');
-    await ext_object_hook('pickup', picked, { quantity: cnt.v });
+    await ext_object_hook('pickup', picked, { quantity: cnt.v || picked.quan });
     if (picked.ghostly)
         await fix_ghostly_obj(picked); // C pickup.c:1884-1885
     if (g.gm) g.gm.mrg_to_wielded = false; // C pickup.c:1886

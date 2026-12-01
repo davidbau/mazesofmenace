@@ -139,15 +139,25 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere 
         const pair = twin.get(value);
         if (pair && useTwins) return pair.other;
         if (pair) thaw(pair.entry);
-        if (ArrayBuffer.isView(value)) return copies.set(value, copy = value.slice()), copy;
         let src = null;
         if (Array.isArray(value)) copy = value.slice();
-        else if (value instanceof Map) copy = new Map(value);
-        else if (value instanceof Set) copy = new Set(value);
         else {
             const proto = Object.getPrototypeOf(value);
-            copy = proto === Object.prototype ? {} : Object.create(proto);
-            src = value;
+            if (proto === Object.prototype) { copy = {}; src = value; }
+            else if (value instanceof Map) copy = new Map(value);
+            else if (value instanceof Set) copy = new Set(value);
+            else if (ArrayBuffer.isView(value)) {
+                copy = value instanceof DataView
+                    ? new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
+                    : value.slice();
+                return copies.set(value, copy), copy;
+            } else if (value instanceof RegExp) {
+                copy = new RegExp(value.source, value.flags);
+                copy.lastIndex = value.lastIndex;
+                return copies.set(value, copy), copy;
+            } else if (value instanceof Date) return copies.set(value, copy = new Date(value.getTime())), copy;
+            else if (value instanceof ArrayBuffer) return copies.set(value, copy = value.slice(0)), copy;
+            else { copy = Object.create(proto); src = value; }
         }
         copies.set(value, copy);
         pending.push(src, copy);

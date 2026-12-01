@@ -3,7 +3,7 @@ import { object_material } from './mkobj_erosion_meta.js';
 // shk.js — Shopkeeper AI and commerce.
 // C ref: nethack-c/src/shk.c
 
-import { ext_obj } from './ext_host.js';
+import { ext_obj, Is_container } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';
 import { nh_delay_output } from './animframes.js';
 import { verbalize } from './pline.js';
@@ -12,6 +12,7 @@ import { y_monnam as y_monnam_shk, a_monnam } from './do_name.js';
 import { growl, yelp } from './sounds.js';
 import { pronoun_gender } from './mondata.js';
 import { game } from './gstate.js';
+import { stateRoot } from './state.js';
 import { x_monnam as x_monnam_shk } from './do_name.js';
 import { locomotion } from './mondata.js';
 import { ARTICLE_THE as ARTICLE_THE_SHK, ANY_SHOP, Upolyd } from './const.js';
@@ -1499,6 +1500,7 @@ export function sellobj_state(deliberate) {
 
 /* C shk.c:722 deserted_shop(): message when entering an untended shop. */
 let empty_shops = ''; /* C shk.c static char empty_shops[5] */
+stateRoot(() => empty_shops, saved => { empty_shops = saved; });
 function _shk_prop(p) {
     const bp = game.u?.uprops?.[p];
     return !!bp && !!((bp.intrinsic | 0) || (bp.extrinsic | 0)) && !(bp.blocked | 0);
@@ -1902,7 +1904,6 @@ export function contained_cost(obj, shkp, price, usell, unpaid_only) {
     return price;
 }
 
-function Is_container(o) { return o.otyp >= 214 && o.otyp <= 220; }
 function Has_contents_local(o) { return Is_container(o) && o.cobj != null; }
 
 export function contained_gold(obj, even_if_unknown) {
@@ -4649,7 +4650,7 @@ export function getprice(obj, shk_buying) {
 export function get_pricing_units(obj) {
     let units = obj.quan | 0;
     if (obj.globby) {
-        const unit_weight = OC_WEIGHT[obj.otyp | 0] | 0;
+        const unit_weight = ext_obj(obj)?.weight ?? (OC_WEIGHT[obj.otyp | 0] | 0);
         const wt = obj.owt > 0 ? obj.owt : weight(obj);
         if (unit_weight)
             units = Math.trunc((wt + unit_weight - 1) / unit_weight);
@@ -5021,7 +5022,7 @@ function append_honorific(buf) {
 }
 
 /* C obj.h:340 SchroedingersBox(o) = ((o)->otyp == LARGE_BOX && (o)->spe == 1) */
-function SchroedingersBox_shk(o) { return (o.otyp | 0) === 214 && (o.spe | 0) === 1; }
+function SchroedingersBox_shk(o) { return !o.mod_id && (o.otyp | 0) === 214 && (o.spe | 0) === 1; }
 
 /* C shk.c:3389 bill_box_content(obj, ininv, dummy, shkp) — recursive billing of
  * a container's contents, reached when a container is lifted inside a shop.

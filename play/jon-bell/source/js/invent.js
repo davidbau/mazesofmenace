@@ -95,6 +95,7 @@ import { ing_suffix, letter } from './hacklib.js'; // relocate-fns
 import { itemactions } from './iactions.js'; // relocate-fns
 import { align_str, record_achievement } from './insight.js'; // relocate-fns
 import { makeknown, permonstTemplate } from './makemon.js'; // relocate-fns
+import { NUMMONS } from './pm.generated.js';
 import monsPack from './makemon_mons.json' with { type: 'json' }; // relocate-fns
 import { in_rooms, shtype_name } from './mklev.js';
 import { erosion_matters } from './objnam.js'; // relocate-fns
@@ -1350,7 +1351,7 @@ export function perm_invent_toggled(negated) {
 
 export function u_have_novel() {
     for (let o = game.invent; o; o = o.nobj)
-        if (o.otyp === SPE_NOVEL_OTYP) return o;
+        if (o.otyp === SPE_NOVEL_OTYP && !o.mod_id) return o;
     return null;
 }
 
@@ -2127,7 +2128,7 @@ export async function display_minventory(mon, title) {
     }
     if (engulfing_u(mon)) {
         if (items.length) { windowLines.push(menu_heading_text(`${_digests(mon.data) ? 'Swallowed' : 'Engulfed'} Creatures`)); lineItems.push(null); }
-        if (_cmd_Hallucination()) rn2_on_display_rng(monsPack.mons.length);
+        if (_cmd_Hallucination()) rn2_on_display_rng(NUMMONS);
         /* pickup.c query_objlist(INCLUDE_HERO) hero row; windows.c:1803
          * add_menu menucolors it like any item (no SKIPMENUCOLORS). */
         windowLines.push(menucolor_row(`> - ${an(await self_lookat())}`)); lineItems.push(null);
@@ -3302,7 +3303,7 @@ async function _same_price(obj1, obj2) {
 export async function mergable(otmp, obj) {
     /* C 4386-4390: same object, different type, explicit nomerge, or not
        mergable in general */
-    if (obj === otmp || (obj.otyp | 0) !== (otmp.otyp | 0)
+    if (obj === otmp || (obj.otyp | 0) !== (otmp.otyp | 0) || obj.mod_id !== otmp.mod_id
         || obj.nomerge || otmp.nomerge
         || !oc_merge(obj.otyp | 0))
         return false;

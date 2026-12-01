@@ -134,6 +134,12 @@ Object.defineProperty(rmProto, 'disturbed', {
     set(v) { this.horizontal = v; },
     enumerable: true,
 });
+// C rm.h: fountains use the same horizontal bit as graves and walls.
+Object.defineProperty(rmProto, 'blessedftn', {
+    get() { return Number(this.horizontal); },
+    set(v) { this.horizontal = v; },
+    enumerable: true,
+});
 // C rm.h:224 aliases arboreal_sdoor to candig, including writes during discovery.
 Object.defineProperty(rmProto, 'arboreal_sdoor', {
     get() { return this.candig; },

@@ -24,8 +24,9 @@ import { object_material } from './mkobj_erosion_meta.js';
 // Data structures & host bridges:
 //   - `OPERATIONS`: flat table keyed by dotted path ("map.getmap" -> api.map.getmap);
 //     every handler receives `(mod, ...args)`.  `ext_api(mod)` binds it into a
-//     nested object per module; `ext_provides(name)` lets ext_host.js statically
-//     refuse modules referencing unsupported operations before game start.
+//     nested Proxy-guarded object per module (throwing ExtensionError on any
+//     unprovided property access); `ext_provides(name)` lets ext_host.js
+//     statically refuse modules referencing unsupported operations before start.
 //   - `selections` (WeakSet): marks opaque l_selection_fillrect handles from
 //     api.selection.area so `to_lua()` passes them straight to sp_lev.js.
 //   - `game.ext.making`: temporary module type id read by mkobj.js during
@@ -39,7 +40,7 @@ import { object_material } from './mkobj_erosion_meta.js';
 import { game } from './gstate.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import { pline } from './pline.js';
-import { ext_listen, ext_storable, ext_types, ext_obj, ext_mon, ext_level_id, ext_branch, ext_views, ext_float_at, ext_artifact, Is_container } from './ext_host.js';
+import { ext_listen, ext_storable, ext_types, ext_obj, ext_mon, ext_level_id, ext_branch, ext_views, ext_float_at, ext_artifact, Is_container, ExtensionError } from './ext_host.js';
 import { set_malign, makemon, permonstTemplate, monPmname } from './makemon.js';
 import { monflee } from './monmove.js';
 import { relobj, mpickobj } from './steal.js';
@@ -63,7 +64,10 @@ import { _obstructed_stub as obstructed } from './lock.js';
 import { liquid_flow_ } from './dig.js';
 import { tamedog, migrate_to_level } from './dog.js';
 import { dunlevs_in_dungeon, ledger_no, on_level } from './dungeon.js';
-import { map_background, map_object, map_trap, canspotmon, Hallucination, newsym } from './display.js';
+import { map_background, map_object, map_trap, canspotmon, Hallucination, newsym, show_reflection } from './display.js';
+import { LOADSYMS } from './symbols.js';
+import { colornames } from './coloratt.js';
+import { NO_COLOR } from './terminal.js';
 import { cansee, Blind, recalc_block_point, vision_recalc } from './vision.js';
 import { acurr } from './attrib.js';
 import { dist2 } from './hacklib.js';
@@ -80,7 +84,7 @@ import { OC_NAME } from './oc_name_data.js';
 import { def_oc_syms_chars } from './drawing.js';
 import { ONAME, MGIVENNAME, COLNO, ROWNO, OBJ_INVENT, W_WEP, W_SWAPWEP, W_QUIVER, ONAME_LEVEL_DEF,
     ONAME_KNOW_ARTI, MIGR_RANDOM, MIGR_NOBREAK, MIGR_EXACT_XY, LR_UPTELE, NO_MINVENT, MM_NOMSG, MM_ANGRY,
-    GP_AVOID_MONPOS, SVALL, W_NONDIGGABLE, W_NONPASSWALL, BOULDER, ACH_SOKO_PRIZE } from './const.js';
+    GP_AVOID_MONPOS, SVALL, W_NONDIGGABLE, W_NONPASSWALL, BOULDER, ACH_SOKO_PRIZE, SYM_PCHAR } from './const.js';
 import { MATERIAL_NAMES } from './ext_types.js';
 import { permute_rectangles, chain } from './ext_permute.js';
 
@@ -108,7 +112,7 @@ const monster_by_id = (mid) => live_monsters().find((mon) => mon.m_id === mid);
 // A live monster of one of the calling module's own species.
 const own_monster = (mod, mid) => {
     const mon = monster_by_id(mid);
-    return ext_mon(mon?.mnum)?.mod === mod.id ? mon : undefined;
+    return ext_mon(mon?.mnum)?.mods.has(mod.id) ? mon : undefined;
 };
 const on_map = (x, y) => {
     if (!Number.isInteger(x) || !Number.isInteger(y) || !isok(x, y)) throw new TypeError(`(${x}, ${y}) is off the map`);
@@ -270,6 +274,12 @@ const DES_PLAIN = ['door', 'engraving', 'exclusion', 'feature', 'ladder', 'level
 // A map description as a level keeps it: { text, glyph?, color? }, or a throw.
 function ext_description(text, color, glyph) {
     if (typeof text !== 'string' || !/^[^\0\r\n]{1,160}$/.test(text)) throw new TypeError('map description: bad text');
+    if (glyph != null && (typeof glyph !== 'string' || (!/^[!-~]$/.test(glyph)
+        && !LOADSYMS.some((s) => s.range === SYM_PCHAR && s.name === glyph))))
+        throw new TypeError(`map description: bad glyph "${glyph}"`);
+    if (color != null && (typeof color !== 'string'
+        || !colornames.some((c) => c.name === color && c.color !== NO_COLOR)))
+        throw new TypeError(`map description: bad color "${color}"`);
     return { text, ...(glyph != null && { glyph }), ...(color != null && { color }) };
 }
 
@@ -358,7 +368,10 @@ const OPERATIONS = {
             [x, y] = [u.ux, u.uy];
             [u.ux, u.uy] = from;
             if (!placed) return false;
-        } else if ((!ACCESSIBLE(on_map(x, y).typ) && !ext_float_at(x, y)) || m_at(x, y)) return false;
+        } else {
+            const typ = on_map(x, y).typ;
+            if ((!ACCESSIBLE(typ) && !((typ === POOL || typ === MOAT) && ext_float_at(x, y))) || m_at(x, y)) return false;
+        }
         await teleds(x, y, 0);
         return true;
     },
@@ -387,7 +400,7 @@ const OPERATIONS = {
         let obj = await make_object(spec);
         if (artifact) {
             const existence = _artiexist();
-            if (exist_artifact(obj.otyp, artifact.name) && !is_kept(existence[artifact.index])) {
+            if (exist_artifact(obj.otyp, artifact.name, obj.mod_id) && !is_kept(existence[artifact.index])) {
                 await obfree(obj, null);
                 return null;
             }
@@ -427,7 +440,7 @@ const OPERATIONS = {
     setLock: (mod, oid, lock, known) => {
         if (!LOCKS[lock] || ![undefined, null, true, false].includes(known)) throw new TypeError(`api.setLock: no lock state "${lock}"`);
         const obj = locate_anywhere(oid)?.obj, type = ext_obj(obj);
-        if (!type?.box || type.mod !== mod.id) return false;
+        if (!type?.box || !type.mods.has(mod.id)) return false;
         Object.assign(obj, LOCKS[lock], known != null && { lknown: known ? 1 : 0 });
         if (obj.where === OBJ_INVENT) update_inventory();
         else if (obj.where === OBJ_FLOOR) newsym(obj.ox, obj.oy);
@@ -458,7 +471,7 @@ const OPERATIONS = {
     // so blocked squares return null with 0 RNG; tamedog() runs before inventory.
     'monster.create': async (mod, { id, peaceful, tame, inventory = [] }, x, y) => {
         const mndx = monster_named(id)?.mndx;
-        if (ext_mon(mndx)?.mod !== mod.id) throw new TypeError(`api.monster.create: ${id} is not a monster of ${mod.id}`);
+        if (!ext_mon(mndx)?.mods.has(mod.id)) throw new TypeError(`api.monster.create: ${id} is not a monster of ${mod.id}`);
         on_map(x, y);
         inventory.forEach(object_otyp);
         if (!goodpos(x, y, { data: permonstTemplate(mndx), mnum: mndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
@@ -504,7 +517,7 @@ const OPERATIONS = {
     // slot (mtrack[0].x = MIGR_EXACT_XY, mtrack[1] = { x, y }) in place.
     'monster.transfer': async (mod, mid, levelId, x, y) => {
         const level = level_named(mod, levelId), mon = own_monster(mod, mid);
-        const migrating = chain(game.migrating_mons, 'nmon').find((each) => each.m_id === mid && ext_mon(each.mnum)?.mod === mod.id);
+        const migrating = chain(game.migrating_mons, 'nmon').find((each) => each.m_id === mid && ext_mon(each.mnum)?.mods.has(mod.id));
         if (!map_pair([x, y]) || !(mon ?? migrating)) return false;
         if (mon) await migrate_to_level(mon, ledger_no(level), MIGR_EXACT_XY, { x, y });
         else Object.assign(migrating, { mux: level.dnum, muy: level.dlevel,
@@ -542,6 +555,11 @@ const OPERATIONS = {
 
     'map.getmap': (mod, x, y) => getmap(x, y),
     'map.isLit': (mod, x, y) => !!on_map(x, y).lit || !!(game.viz_array[y][x] & TEMP_LIT),
+    // Set, replace, or clear (text === null) the farlook/landmark map_description
+    // at absolute (x, y) in `game.level.mapdesc["x,y"]`, then redraw via newsym (0 RNG).
+    // Consumers: js/display.js show_glyph_cell()/map_landmark() (glyph/color override),
+    // js/cmd.js _tree_class_description() (farlook `;` reads level.mapdesc["x,y"]?.text),
+    // and js/ext_permute.js (hides mapdesc during slide animation, shifts keys on commit).
     'map.setDescription': (mod, x, y, text, color, glyph) => {
         on_map(x, y);
         if (text === null && (color != null || glyph != null)) throw new TypeError('api.map.setDescription: clearing takes no color or glyph');
@@ -628,7 +646,7 @@ const OPERATIONS = {
         on_map(sx, sy);
         on_map(tx, ty);
         game.ext.reflect[`${tx},${ty}`] = [sx, sy];
-        newsym(tx, ty);
+        if (!show_reflection(tx, ty, [sx, sy])) newsym(tx, ty);
         return (sx === game.u.ux && sy === game.u.uy) || !!m_at(sx, sy) || !!game.level.levelObjects[sx]?.[sy];
     },
     'map.permuteRectangles': (mod, ...args) => permute_rectangles(...args),
@@ -675,7 +693,9 @@ const OPERATIONS = {
         if (!building) newsym(...(spec.coord ?? [spec.x, spec.y]));
     },
     'des.map_description': (mod, { x, y, text, glyph, color }) => {
-        const key = `${x + game.gx.xstart},${y + game.gy.ystart}`;
+        const ax = x + game.gx.xstart, ay = y + game.gy.ystart;
+        on_map(ax, ay);
+        const key = `${ax},${ay}`;
         if ((game.level.mapdesc ??= {})[key]) throw new Error(`api.des.map_description: ${key} is described already`);
         game.level.mapdesc[key] = ext_description(text, color, glyph);
     },
@@ -684,11 +704,25 @@ const OPERATIONS = {
 // Whether `name` is an operation, or a group of operations (api.map).
 export const ext_provides = (name) => Object.keys(OPERATIONS).some((known) => known === name || known.startsWith(`${name}.`));
 
+// Wrap `api` and each sub-namespace in a Proxy so accessing an unprovided
+// operation (even through an alias or destructuring) throws ExtensionError.
+function guard_api(target, prefix, modId) {
+    return new Proxy(target, {
+        get(obj, prop, receiver) {
+            if (typeof prop === 'string' && prop !== 'then' && !(prop in obj))
+                throw new ExtensionError(`extension ${modId}: it uses ${prefix}.${prop}, which this host does not provide`);
+            return Reflect.get(obj, prop, receiver);
+        },
+    });
+}
+
 export function ext_api(mod) {
     const api = {};
     for (const [name, operation] of Object.entries(OPERATIONS)) {
         const path = name.split('.'), last = path.pop();
         path.reduce((group, part) => (group[part] ??= {}), api)[last] = (...args) => operation(mod, ...args);
     }
-    return api;
+    for (const [key, value] of Object.entries(api))
+        if (typeof value === 'object') api[key] = guard_api(value, `api.${key}`, mod.id);
+    return guard_api(api, 'api', mod.id);
 }

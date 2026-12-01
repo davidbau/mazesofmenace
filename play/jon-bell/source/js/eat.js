@@ -1,4 +1,5 @@
 import { object_material } from './mkobj_erosion_meta.js';
+import { ext_obj } from './ext_host.js';
 // @ts-nocheck
 // eat.ts — Hunger and digestion.
 // C ref: nethack-c/src/eat.c — gethungry (line 3163), newuhs (line 3363).
@@ -563,7 +564,7 @@ function nonfood_nutrition(otmp) {
     switch (otmp.oclass) {
     case 4: return 15; // RING
     case 5: return typ === FAKE_AMULET_OF_YENDOR ? 1 : 20;
-    case 6: return typ === 262 ? 200 : typ === 263 ? 50 : OC_WEIGHT[typ] | 0;
+    case 6: return (!otmp.mod_id && typ === 262) ? 200 : (!otmp.mod_id && typ === 263) ? 50 : (ext_obj(otmp)?.weight ?? (OC_WEIGHT[typ] | 0));
     case 8: return 10; // POTION
     case 9: return 6; // SCROLL
     case 10: return 20; // SPBOOK
@@ -573,7 +574,7 @@ function nonfood_nutrition(otmp) {
     case 14: return typ === 475 ? 2000 : 2500; // boulder/statue
     case 15: case 16: return 200; // BALL, CHAIN
     case 17: return 0; // VENOM
-    default: return OC_WEIGHT[typ] | 0;
+    default: return ext_obj(otmp)?.weight ?? (OC_WEIGHT[typ] | 0);
     }
 }
 

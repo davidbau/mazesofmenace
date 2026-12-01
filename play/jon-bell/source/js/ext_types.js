@@ -27,6 +27,10 @@
 //     with `mod_id` linking back to the module object type.  Stored by id in
 //     `ext_types.artifacts[spec.id]`.
 //
+//   - Shared content across modules: a type with the same id and identical
+//     canonical JSON in two enabled modules is registered once with both module
+//     ids in `type.mods`; the same id with different text refuses the module.
+//
 // Lifecycle (0 RNG):
 //   - ext_build_types(loaded) is called once from ext_host.js ext_load(), after
 //     every enabled module's install(api) has finished.  It first calls
@@ -104,7 +108,11 @@ const MONSTER_COLUMNS = [
 export const ext_monster_column = (table, row) => { MONSTER_COLUMNS.push([table, row]); };
 
 const PLAIN_NAME = /^[ -9;-~]{1,40}$/;   // 1 to 40 printable characters, no ':'
+const isPlain = (s) => typeof s === 'string' && PLAIN_NAME.test(s);
 const within = (value, low, high) => value === undefined || (Number.isInteger(value) && value >= low && value <= high);
+const intRange = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
+const canonical = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
+    ? Object.fromEntries(Object.entries(x).sort()) : x));
 const named = (table, word, what) => {
     if (!(word in table)) throw new Error(`no ${what} "${word}"`);
     return table[word];
@@ -113,16 +121,17 @@ const default_name = (id) => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
 const color_of = (name) => colornames.find((entry) => entry.name === name && entry.color !== NO_COLOR)?.color
     ?? named({}, name, 'color');
 
-function monster_type(mod, spec) {
+function monster_type(mod, spec, specText) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
     const like = monPmnamesPack.pmnames.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
     const row = [...(monsPack.mons[like] ?? named({}, spec.like, 'monster'))];
-    const type = { ...spec, mod_id: spec.id, mod, like, name: spec.name ?? default_name(spec.id), row };
+    const type = { ...spec, mod_id: spec.id, mod, mods: new Set([mod]), specText, like,
+        name: spec.name ?? default_name(spec.id), row };
     if (row[MONS_ROW.geno] & G_UNIQ) throw new Error(`${spec.id} is like a unique monster`);
     if (!within(spec.level, 0, 49) || !within(spec.speed, 0, 60) || !within(spec.ac, -40, 10)
         || !within(spec.magic_resistance, 0, 100) || !within(spec.alignment, -20, 20)
         || !within(spec.weight, 0, 30000) || !within(spec.nutrition, 0, 30000)
-        || !PLAIN_NAME.test(type.name) || !PLAIN_NAME.test(spec.killer ?? 'x')
+        || !isPlain(type.name) || (spec.killer !== undefined && !isPlain(spec.killer))
         || monPmnamesPack.pmnames.some((names) => names.includes(type.name)))
         throw new Error(`${spec.id} has a field out of range or a name in use`);
     row[MONS_ROW.mlevel] = spec.level ?? row[MONS_ROW.mlevel];
@@ -133,17 +142,20 @@ function monster_type(mod, spec) {
     set(MONS_ROW.geno, G_NOCORPSE, spec.no_corpse);
     set(MONS_ROW.mflags1, M1_FLY, spec.flying);
     set(MONS_ROW.mflags1, M1_BREATHLESS, spec.breathless);
-    if (spec.diet) row[MONS_ROW.mflags1] = ((row[MONS_ROW.mflags1] & ~M1_DIET) | named(DIET, spec.diet, 'diet')) >>> 0;
-    if (spec.resistances) {
-        if (new Set(spec.resistances).size !== spec.resistances.length) throw new Error(`${spec.id} repeats a resistance`);
+    if (spec.diet !== undefined) row[MONS_ROW.mflags1] = ((row[MONS_ROW.mflags1] & ~M1_DIET) | named(DIET, spec.diet, 'diet')) >>> 0;
+    if (spec.resistances !== undefined) {
+        if (!Array.isArray(spec.resistances) || new Set(spec.resistances).size !== spec.resistances.length)
+            throw new Error(`${spec.id} repeats a resistance`);
         row[MONS_ROW.mresists] = spec.resistances.reduce((bits, word) => bits | (1 << named(RESISTANCE, word, 'resistance')), 0);
     }
-    if (spec.sound) named(SOUND, spec.sound, 'sound');
-    if (spec.color) type.mcolor = color_of(spec.color);
+    if (spec.sound !== undefined) named(SOUND, spec.sound, 'sound');
+    if (spec.color !== undefined) type.mcolor = color_of(spec.color);
     const none = { aatyp: 0, adtyp: 0, damn: 0, damd: 0 };
+    if (spec.attacks !== undefined && (!Array.isArray(spec.attacks) || spec.attacks.length > NATTK))
+        throw new Error(`${spec.id} has too many attacks`);
     type.mattk = !spec.attacks ? monMattkPack.mattk[like] : Array.from({ length: NATTK }, (unused, slot) => {
         const attack = spec.attacks[slot];
-        if (attack && (!within(attack.dice, 0, 100) || !within(attack.sides, 0, 100)))
+        if (attack && (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100)))
             throw new Error(`${spec.id} has an attack out of range`);
         return !attack ? none : { aatyp: named(ATTACK_TYPE, attack.type, 'attack type'),
             adtyp: named(DAMAGE_TYPE, attack.damage ?? 'physical', 'damage type'), damn: attack.dice, damd: attack.sides };
@@ -153,30 +165,32 @@ function monster_type(mod, spec) {
 
 // An object type is `like` one of NetHack's own, written as the game prints
 // it: its oc_name, or "<class word> of <oc_name>".
-function object_type(mod, spec) {
+function object_type(mod, spec, specText) {
     const like = find_objtype(spec.like, 0) || named({}, spec.like, 'object');
     const oclass = MKOBJ_OC_CLASS[like];
-    const type = { ...spec, mod, like, name: spec.name ?? default_name(spec.id) };
+    const type = { ...spec, mod, mods: new Set([mod]), specText, like, name: spec.name ?? default_name(spec.id) };
     // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom;
     // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
     if ((oclass === SPBOOK_CLASS && spec.like !== 'novel') || [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
         throw new Error(`${spec.id} may not be like ${spec.like}`);
     type.box = ['large box', 'chest'].includes(spec.like);
-    if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !PLAIN_NAME.test(type.name)
-        || OC_NAME.includes(type.name) || (spec.holds === false && !type.box)
-        || !/^[ -~]{1,80}$/.test(spec.fixed ?? 'x'))
+    if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
+        || OC_NAME.includes(type.name) || Object.values(ext_types.objects).some((other) => other.name === type.name)
+        || (spec.holds === false && !type.box)
+        || (spec.fixed !== undefined && (typeof spec.fixed !== 'string' || !/^[ -~]{1,80}$/.test(spec.fixed))))
         throw new Error(`${spec.id} has a field out of range or a name in use`);
-    if (spec.material) type.material = named(MATERIAL, spec.material, 'material');
+    if (spec.material !== undefined) type.material = named(MATERIAL, spec.material, 'material');
     return type;
 }
 
 // An artifact follows NetHack's own in artilist[]: never generated, never
 // made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
 // 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
-function artifact_type(mod, spec, objects) {
-    const object = objects[spec.object] ?? named({}, spec.object, 'object type of the module');
-    const type = { ...spec, mod, object, index: ARTILIST.length + 1 };
-    if (!PLAIN_NAME.test(spec.name) || !within(spec.cost, 0, 100000)
+function artifact_type(mod, spec, objects, specText) {
+    const object = objects[spec.object];
+    if (!object?.mods.has(mod)) named({}, spec.object, 'object type of the module');
+    const type = { ...spec, mod, mods: new Set([mod]), specText, object, index: ARTILIST.length + 1 };
+    if (!isPlain(spec.name) || !within(spec.cost, 0, 100000)
         || ARTILIST.some((other) => other.name.toLowerCase() === spec.name.toLowerCase()))
         throw new Error(`${spec.id} has a field out of range or a name in use`);
     ARTILIST.push({ name: spec.name, otyp: object.like, mod_id: object.id,
@@ -186,24 +200,43 @@ function artifact_type(mod, spec, objects) {
 }
 
 // Build every loaded module's types, in module order: objects, then monsters,
-// then artifacts.  No RNG.
+// then artifacts.  Identical specs with the same id across modules share one
+// type owned by each; differing text for the same id refuses the second module.
+// No RNG.
 export function ext_build_types(loaded) {
     ext_forget_types();
+    const share = (existing, specText, modId, id) => {
+        if (!existing) return false;
+        if (existing.specText !== specText) throw new Error(`${id} conflicts with another module's definition`);
+        existing.mods.add(modId);
+        return true;
+    };
     for (const mod of loaded) {
         const { namespace, objects = [], monsters = [], artifacts = [] } = mod.content ?? {};
         const owned = (spec) => {
             if (!String(spec.id).startsWith(`${namespace}:`)) throw new Error(`${spec.id} is outside the namespace ${namespace}`);
-            return spec;
+            return [spec, canonical(spec)];
         };
-        for (const spec of objects) ext_types.objects[spec.id] = object_type(mod.id, owned(spec));
-        for (const spec of monsters) {
-            const mndx = monsPack.mons.length, type = { ...monster_type(mod.id, owned(spec)), mndx };
+        for (const raw of objects) {
+            const [spec, text] = owned(raw);
+            if (!share(ext_types.objects[spec.id], text, mod.id, spec.id))
+                ext_types.objects[spec.id] = object_type(mod.id, spec, text);
+        }
+        for (const raw of monsters) {
+            const [spec, text] = owned(raw);
+            const prev = Object.values(ext_types.monsters).find((t) => t.id === spec.id);
+            if (share(prev, text, mod.id, spec.id)) continue;
+            const mndx = monsPack.mons.length, type = { ...monster_type(mod.id, spec, text), mndx };
             for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);
             // Recompute monster difficulty after all MONSTER_COLUMNS rows exist (API.md Section 2).
             type.row[MONS_ROW.difficulty] = mstrength(mndx);
             ext_types.monsters[mndx] = type;
         }
-        for (const spec of artifacts) ext_types.artifacts[spec.id] = artifact_type(mod.id, owned(spec), ext_types.objects);
+        for (const raw of artifacts) {
+            const [spec, text] = owned(raw);
+            if (!share(ext_types.artifacts[spec.id], text, mod.id, spec.id))
+                ext_types.artifacts[spec.id] = artifact_type(mod.id, spec, ext_types.objects, text);
+        }
     }
 }
 

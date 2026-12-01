@@ -8,12 +8,15 @@
 //       * `parts.global`       — identity, time, RNG streams (core, display, unused lua),
 //                                player, tutorial, flags, hero, dungeon, knowledge, progress,
 //                                overlays, Lua scriptState, commandContext, history, global
-//                                entity/transit chains, timers, light ordering, `modules.v1`.
+//                                entity/transit chains, timers, light ordering, `modules.v1`,
+//                                and enabled wizard switches absent from the core schema.
 //       * `parts['level:<N>']` — one per retained level (active level via levelViews()
 //                                plus inactive levels in game.levelStore), with MapColumns,
 //                                rooms, entities, chains, waterLevel, and `map-descriptions.v1`.
 //       * `parts.presentation` — messageWindow, mapWindow, displayOptions, sparse drawnGlyphs
-//                                diff against remembered glyphs, and statusTimeShown.
+//                                diff against remembered glyphs, statusTimeShown, and
+//                                a port tty extension for transient status, the physical frame,
+//                                buffered glyphs, and window controls.
 //   - Schema defaults (FIELDS.md 1): `withDefaults()` walks livesnap.schema.json to elide
 //     defaults on export (canonical JSON) and expand them on import before decoding.
 //
@@ -39,22 +42,26 @@
 //      off-map monster `_mapRemoved`, `purge_monsters`, `pending_terrain_effects`, worms,
 //      regions, schedules, Lua callbacks, module state), sets `context.move = 0` and
 //      `resumed_at_prompt = true`, applies display options (symsets, boulder/symbol/warning
-//      overrides, menuColorRules, status highlights), runs `docrt()` (preserving mspotted /
-//      bc_felt), and overlays saved map memory, drawnGlyphs, statusTimeShown, and history.
+//      overrides, menuColorRules, status highlights), runs `docrt()` without learning new
+//      objects, spotting monsters or revealing engravings, and restores map columns/memory,
+//      drawnGlyphs, statusTimeShown, and history.
 //   4. `importRecord()` returns an `installRng` callback that phase2-adapter.mjs runs once
 //      moveloop_core() parks at the command boundary — installing the saved ISAAC64 contexts
 //      and ^P recall cursor LAST so import reports `rng: []` regardless of bootstrap draws.
+//      For our own saves it also restores the tty extension after the re-entry paint;
+//      the adapter replaces that initial captured screen with the restored physical paint.
 import { game } from './gstate.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
 import { COLNO, ROWNO, MAXNROFROOMS, MAX_NUM_WORMS, VISITED, LFILE_EXISTS, MV_KNOWS_EGG, NHCORE_ENTER_TUTORIAL, In_mines, In_sokoban, Is_knox_level, Is_waterlevel, Is_airlevel, Is_rogue_level } from './const.js';
 import { PM_MONK } from './pm.generated.js';
+import { role_init } from './role.js';
 import { GameMap, newobj, copy_you } from './game.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import { permonstTemplate, align_shift_cache } from './makemon.js';
 import { clear_level_structures, _engr_map } from './mklev.js';
 import { vision_reset } from './vision.js';
-import { docrt, _show_remembered_glyph, show_glyph_cell, show_detected_monster_glyph, show_warning_glyph, _show_swallow_sym, capture_painted_frame, reglyph_darkroom } from './display.js';
+import { docrt, _show_remembered_glyph, show_glyph_cell, show_detected_monster_glyph, show_warning_glyph, _show_swallow_sym, capture_painted_frame, reglyph_darkroom, invalidate_map_row } from './display.js';
 import { timebot, check_gold_symbol } from './botl.js';
 import { assign_graphics } from './symbols.js';
 import { reset_customsymbols } from './utf8map.js';
@@ -91,8 +98,10 @@ import {
 const SUBROOM_BASE = MAXNROFROOMS + 1;
 const RULESET = registry.ruleset;
 const CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
-/** The two Phase II extensions (FIELDS.md 4.1.1): a game's modules, a level's farlook descriptions. */
+/** The two kit extensions (FIELDS.md 4.1.1): a game's modules, a level's farlook descriptions. */
 const MODULES = 'ai.mazesofmenace.phase2.modules.v1', MAP_DESCRIPTIONS = 'ai.mazesofmenace.phase2.map-descriptions.v1';
+// Wizard switches have no core schema fields; preserve enabled switches for our own saves.
+const WIZARD_OPTIONS = 'org.mazesofmenace.wizard-options.v1';
 
 // ── schema defaults ────────────────────────────────────────────────────────
 // The schema marks every defaultable property; canonical JSON leaves those
@@ -394,7 +403,11 @@ function tutorialState(ctx) {
 function importTutorial(tutorial, ctx) {
     tutorial_hunger_completed(tutorial.hungerWarningCompleted);
     const saved = tutorial.suspension;
-    if (!saved) return;
+    if (!saved) {
+        game.gg.gmst_stored = false;
+        game.gg.gmst_invent = null;
+        return;
+    }
     const parked = suspendedHero();
     decode(HERO, parked, saved.hero, { ...ctx, game: parked });
     Object.assign(game.gg, { gmst_stored: true, gmst_moves: Number(saved.moves),
@@ -483,7 +496,7 @@ function historyState(ctx) {
     const copied = capacity > 0 && !!standing && game._ckptToplSlot === standing.text;
     if (copied) messages.splice(0, messages.length === capacity ? 1 : 0, standing);
     const recalling = game._prevmsg_next != null && game._prevmsg_history_length === game._msg_history.length;
-    const offset = !recalling ? 0 : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
+    const offset = !recalling || game._prevmsg_next === -1 ? 0 : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
         : game._msg_history.length - Number(!!standing) - game._prevmsg_next;
     return {
         messageRecallOffset: Math.max(0, Math.min(messages.length, offset)),
@@ -528,14 +541,26 @@ function globalDocument(ctx) {
             lightSources: ctx.lights.map(light => ({ $ref: `${light.part === 'global' ? '' : light.part}#/entities/lightSources/${light.record.id}` })),
         },
         scheduler: { timerQueue: ids(ctx.timers) },
-        extensions: modulesExtension(),
+        extensions: { ...modulesExtension(),
+            ...(game.iflags.debug_hunger || game.iflags.debug_mongen) && { [WIZARD_OPTIONS]: {
+                noHunger: !!game.iflags.debug_hunger, noMonsterGeneration: !!game.iflags.debug_mongen,
+            } },
+        },
     };
 }
 
 /** 14: what the terminal shows that the game state does not say. `topline` is screen row 0. */
+// botl.c retains alternating field values and temporary highlight expiry between paints.
+// The tty also retains physical paint separately from glyph identity (nul_gbuf,
+// deferred flushes, and symset changes). These caches have no core wire fields;
+// the optional presentation extension preserves them for self reloads. Reference
+// records without it use the specified docrt + drawnGlyphs reconstruction.
+const TTY_FIELDS = '_blTemp bl_hilite_moves _blTimeBank _blPctSlots _blExpPercent _blOldGoldSym _blRndencodeNew _goldLabelCache _statusFieldColors _hpbarPlain _hpbarTitleHl _statusHiliteHeld _statusHeldUhs _statusHeldRow _ttyDismissMore'.split(' ');
+const TTY_OPTIONS = '_blTerrain sounds getloc_travelmode'.split(' ');
+const TTY_EXTENSION = 'org.mazesofmenace.tty.v1';
 function presentationDocument(level, topline, ctx) {
     const painted = (game._inMovemonMore ? game._paintedSnapshot : capture_painted_frame())?.cells;
-    const drawnGlyphs = [], standing = game._toplEmptyAfterSuppress ? null : game._msg_history?.at(-1);
+    const drawnGlyphs = [], buffer = [], standing = game._toplEmptyAfterSuppress ? null : game._msg_history?.at(-1);
     for (let y = 0; y < ROWNO; y++) {
         for (let x = 1; x < COLNO; x++) {
             const loc = level.locations[x][y], cell = { ...ctx, loc };
@@ -543,6 +568,8 @@ function presentationDocument(level, topline, ctx) {
             // A blank stone glyph still has an identity for look and travel, even though it paints no cell.
             const drawn = held ? drawnDescriptor(held.glyph, cell)
                 : (!painted || loc.disp_ch === ' ') ? drawnGlyph(loc, cell) : { kind: 'unexplored' };
+            const buffered = drawnGlyph(loc, cell);
+            if (JSON.stringify(buffered) !== JSON.stringify(drawn)) buffer.push({ x, y, glyph: buffered });
             if (JSON.stringify(drawn) !== JSON.stringify(glyph.enc(loc.remembered_glyph, cell))) drawnGlyphs.push({ x, y, glyph: drawn });
         }
     }
@@ -557,6 +584,15 @@ function presentationDocument(level, topline, ctx) {
         displayOptions: encode(DISPLAY_OPTIONS, game, ctx),
         drawnGlyphs,
         statusTimeShown: game.flags.time && game._botlPaintedMoves != null && game._botlPaintedMoves !== game.moves ? int64.enc(game._botlPaintedMoves) : null,
+        // A glyph can still occupy nul_gbuf's literal blank, or have paint from an earlier
+        // symset/colour option. Glyph identity alone cannot describe these tty cells.
+        extensions: { [TTY_EXTENSION]: structuredClone({
+            screen: game._screen_output,
+            fields: Object.fromEntries(TTY_FIELDS.filter(key => game[key] !== undefined).map(key => [key, game[key]])),
+            options: Object.fromEntries(TTY_OPTIONS.filter(key => game.iflags[key] !== undefined).map(key => [key, game.iflags[key]])),
+            paint: [...painted ?? []].map(([at, cell]) => [at, cell.ch, cell.color, cell.dec, cell.attr]),
+            buffer,
+        }) },
     };
 }
 
@@ -705,6 +741,7 @@ function importDungeon(dungeon, knowledge, ctx) {
     game._sp_levchn = dungeon.specialLevelOrder.map(id => decode(SPECIAL_LEVEL, { flags: {} }, dungeon.specialLevels[id], ctx));
     decode(LEVEL_ANCHORS, game, dungeon.levelAnchors, ctx);
     decode(DUNGEON_NUMBERS, game, dungeon, ctx);
+    (game.svi ??= {}).inv_pos = dungeon.invocationPosition ? point.dec(dungeon.invocationPosition) : { x: 0, y: 0 };
     bubbles_up(dungeon.planeBubbleTraversal === 'forward');
     quest_text_loaded(ctx.global.scriptState.data.questTextLoaded);
     game.level_info = Object.fromEntries(Object.values(dungeon.generatedLevels)
@@ -833,6 +870,14 @@ export async function importRecord(record) {
     for (const table of [[IDENTITY, global.identity], [TIME, global.time], [PLAYER, global.player],
         [GAMEPLAY_FLAGS, global.gameplayFlags], [HERO, global.hero], [COMMAND_CONTEXT, global.commandContext]])
         decode(table[0], game, table[1], ctx);
+    role_init();   // restore.c rebuilds the role/race and borrowed pantheon from the saved flags
+    const wizardOptions = global.extensions[WIZARD_OPTIONS];
+    if (wizardOptions) {
+        game.iflags.debug_hunger = wizardOptions.noHunger;
+        game.iflags.debug_mongen = wizardOptions.noMonsterGeneration;
+    }
+    // zap.c makewish defers only after getlin reports a gone terminal.
+    if (game.context.resume_wish) game.iflags.term_gone = 1;
     adj_erinys(game.u.ualign.abuse);
     const { monsterAlignmentCacheMove: cachedOn, monsterAlignmentCacheSpecialLevel: special } = global.commandContext;
     align_shift_cache([Number(cachedOn), game._sp_levchn.find(lev => special && `level:${ledger_no(lev.dlevel)}` === special) ?? null]);
@@ -875,8 +920,10 @@ export async function importRecord(record) {
     Object.assign(game.youmonst, { mnum: game.u.umonnum, data_mndx: game.u.umonnum, data: permonstTemplate(game.u.umonnum) });
     // 11.5: each registered callback is the tutorial's one Lua function for that event (dat/nhlib.lua)
     game.nhcore_call_available[NHCORE_ENTER_TUTORIAL] = global.scriptState.data.tutorialTransitionAvailable;
-    for (const [i, name] of CALLBACKS.entries())
-        if (global.scriptState.data.callbacks[name].length) await nhl_callback(nhcb_name[i], TUTORIAL_FUNCTIONS[i]);
+    for (const [i, name] of CALLBACKS.entries()) {
+        const enabled = !!global.scriptState.data.callbacks[name].length;
+        if (!!game.nhcb_counts[i] !== enabled) await nhl_callback(nhcb_name[i], TUTORIAL_FUNCTIONS[i], !enabled);
+    }
     if (global.extensions[MODULES]) ext_restore(global.extensions[MODULES].moduleState);
     game.context.move = 0;   // allmain.c:94 moveloop_preamble(): no time passes before the first command
     game.program_state.resumed_at_prompt = true;   // nor is the map redrawn for it (allmain.js faithful_input_redraw)
@@ -891,7 +938,9 @@ export async function importRecord(record) {
     // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
     for (const key of Object.keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(key)) delete game[key];
     // Redraw rebuilds visibility, but notice_all_mons must not rewrite the saved spotting history.
-    const spotted = members(game.fmon, 'nmon').map(mon => [mon, mon.mspotted]);
+    const spotted = members(game.fmon, 'nmon').map(mon => [mon, mon.mspotted, mon.meverseen]);
+    const observed = [...ctx.made.values()].filter(obj => 'o_id' in obj).map(obj => [obj, obj.dknown]);
+    const revealed = [..._engr_map.values()].map(engr => [engr, engr.erevealed]);
     const felt = game.u.bc_felt;
     // restore.c selects Rogue graphics; do.c's level-change check derives the gold fallback.
     assign_graphics(Is_rogue_level(game.u.uz) ? 1 : 0);
@@ -902,12 +951,15 @@ export async function importRecord(record) {
     reglyph_darkroom();
     vision_reset();
     await docrt();
-    for (const [mon, wasSpotted] of spotted) mon.mspotted = wasSpotted;
+    for (const [obj, dknown] of observed) obj.dknown = dknown;
+    for (const [engr, wasRevealed] of revealed) engr.erevealed = wasRevealed;
+    importKnowledge(global, ctx);
+    for (const [mon, wasSpotted, everSeen] of spotted) Object.assign(mon, { mspotted: wasSpotted, meverseen: everSeen });
     game.u.bc_felt = felt;
     // Applying saved glyphs is part of the redraw, not newly discovered terrain to announce.
     game.program_state.in_docrt = true;
     try {
-        restoreMap(parts[manifest.currentLevel].map.memory, presentation?.drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) });
+        restoreMap(parts[manifest.currentLevel].map, presentation?.drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) });
     } finally { game.program_state.in_docrt = false; }
     if (presentation?.statusTimeShown != null) await showStatusTime(Number(presentation.statusTimeShown));
     importHistory(global.history, presentation?.messageWindow);
@@ -929,6 +981,34 @@ export async function importRecord(record) {
             game._msg_moves[length - 1] = Number(pending.move);
         game.coreCtx = rngContext(global.rng.core);
         game.dispCtx = rngContext(global.rng.display);
+        // Re-entry can paint bot() once more, including over map row 20. Restore the
+        // delivered fields and physical frame after that paint; do not evaluate bot() again.
+        const tty = structuredClone(presentation?.extensions[TTY_EXTENSION]);
+        if (tty) {
+            for (const key of TTY_FIELDS) {
+                if (key in tty.fields) game[key] = tty.fields[key];
+                else delete game[key];
+            }
+            for (const key of TTY_OPTIONS) {
+                if (key in tty.options) game.iflags[key] = tty.options[key];
+                else delete game.iflags[key];
+            }
+            game.program_state.in_docrt = true;
+            try {
+                for (const { x, y, glyph: wire } of tty.buffer) drawGlyph(x, y, game.level.locations[x][y], wire, ctx);
+            } finally { game.program_state.in_docrt = false; }
+            const paint = new Map(tty.paint.map(([at, ...cell]) => [at, cell]));
+            for (let y = 0; y < ROWNO; y++) {
+                for (let x = 1; x < COLNO; x++) {
+                    const loc = game.level.locations[x][y];
+                    [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint.get(y * COLNO + x) ?? [' ', 8 /* NO_COLOR */, false, 0];
+                    loc.disp_capture_cell = loc.disp_capture_cache = null;
+                }
+                invalidate_map_row(y);
+            }
+            game._screen_output = tty.screen;
+            return game._screen_output;
+        }
     };
 }
 
@@ -938,11 +1018,12 @@ export async function importRecord(record) {
 // window becomes the exporter's too: each square shows its entry, or else
 // its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
 // list keeps the redraw.
-function restoreMap(memory, drawnGlyphs, ctx) {
+function restoreMap({ memory, columns }, drawnGlyphs, ctx) {
     const drawn = new Map(drawnGlyphs?.map(entry => [entry.y * COLNO + entry.x, entry.glyph]));
     for (let y = 0; y < ROWNO; y++) {
         for (let x = 1; x < COLNO; x++) {
             const at = y * COLNO + x, loc = game.level.locations[x][y];
+            mapCell.dec({ terrain: 'stone', ...Object.fromEntries(Object.entries(columns).map(([key, values]) => [key, values[at]])) }, ctx, loc);
             loc.remembered_glyph = glyph.dec(memory.rememberedGlyph?.[at] ?? { kind: 'unexplored' }, ctx);
             loc.lastseentyp = mapCell.terrainCode(memory.lastSeenTerrain?.[at] ?? 'stone');
             if (!drawnGlyphs) continue;

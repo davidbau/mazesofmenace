@@ -1814,6 +1814,7 @@ export async function thitmonst(mon, obj) {
                 && (MKOBJ_OC_SKILL[obj.otyp | 0] | 0) === 3;
 
             if (hmode === HMON_APPLIED) {
+                if (await ext_attack_refused(mon, 'projectile', false)) return 1; /* dothrow.c:2257 */
                 u.uconduct = u.uconduct || {};
                 u.uconduct.weaphit = (u.uconduct.weaphit | 0) + 1;
             }

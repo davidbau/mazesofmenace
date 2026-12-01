@@ -120,7 +120,7 @@ function Has_contents(obj) {
 /* C obj.h SchroedingersBox: the special flag survives a live observation
  * when no monster can be created, including final disclosure. */
 export function SchroedingersBox(obj) {
-    return !!obj && obj.otyp === 214 && obj.spe === 1;
+    return !!obj && !obj.mod_id && obj.otyp === 214 && obj.spe === 1;
 }
 
 

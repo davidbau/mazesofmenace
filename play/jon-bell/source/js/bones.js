@@ -76,6 +76,7 @@ import { yyyymmddhhmmss } from './calendar.js';
 import { age_is_relative } from './timeout.js';
 import { permonstTemplate } from './makemon.js';
 import { safe_oname } from './do_name.js';
+import { ext_loaded, ext_mon, ext_obj, ext_artifact } from './ext_host.js';
 
 /* monflag.h G_UNIQ — the geno bit unique_corpstat() tests (see resetobjs). */
 const G_UNIQ = 0x1000;
@@ -936,6 +937,19 @@ export function can_make_bones() {
         for (let t = g.ftrap; t; t = t.ntrap)
             if (t.ttyp === MAGIC_PORTAL)
                 return false;
+    }
+    if (ext_loaded().length) {
+        const hasModObj = (chain) => {
+            for (let o = chain; o; o = o.nobj)
+                if (ext_obj(o) || ext_artifact(o) || ext_mon(o.corpsenm) || hasModObj(o.cobj))
+                    return true;
+            return false;
+        };
+        for (let m = g.fmon; m; m = m.nmon)
+            if (ext_mon(m.mnum) || hasModObj(m.minvent))
+                return false;
+        if (hasModObj(g.invent) || hasModObj(g.fobj) || hasModObj(g.level?.buriedobjlist) || hasModObj(g.billobjs))
+            return false;
     }
     const udepth = depth(u.uz);
     if (udepth <= 0)

@@ -1,3 +1,6 @@
+// Phase II extension UI hook (API.md, "Module identity and loading"):
+//   - `#version` (doextversion()): appends `'Extensions: ' + ext_enabled().map(m => `${m.name} ${m.version}`).join(', ')`
+//     right below the version banner when at least one extension module is enabled.
 import { strip_newline, tabexpand } from './hacklib.js'; // relocate-fns
 import { do_runtime_info, mdlib_version_string } from './mdlib.js'; // relocate-fns
 import { get_lua_version, nhl_lua_copyright, nhl_lua_ver } from './nhlua.js'; // relocate-fns

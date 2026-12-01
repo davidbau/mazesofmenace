@@ -1148,7 +1148,7 @@ export async function doread() {
             return ECMD_OK;
         }
     }
-    if (scroll && (scroll.otyp | 0) === SCR_MAIL) {
+    if (scroll && !ext_obj(scroll) && (scroll.otyp | 0) === SCR_MAIL) {
         scroll._mail_confusion_override = true;   /* C read.c:581 confused = FALSE */
         const _lit = (game.u?.uconduct?.literate) | 0;
         if (!_lit && !(scroll.spe | 0)) {
@@ -1525,9 +1525,10 @@ async function read_scroll(scroll) {
     const confused = !scroll._mail_confusion_override && (_Confusion() !== 0);
     scroll.in_use = true; /* C read.c:611 */
     /* C read.c:612-634 */
-    if (otyp !== SCR_BLANK_PAPER) {
+    const isMod = !!ext_obj(scroll);
+    if (isMod || otyp !== SCR_BLANK_PAPER) {
         const silently = !_can_chant();
-        const nodisappear = (otyp === SCR_FIRE
+        const nodisappear = !isMod && (otyp === SCR_FIRE
                              || (otyp === SCR_REMOVE_CURSE && !!scroll.cursed));
         if (_Blind())
             await pline(nodisappear
@@ -1556,7 +1557,7 @@ async function read_scroll(scroll) {
             else await trycall(scroll);
         }
         scroll.in_use = false;
-        if (otyp !== SCR_BLANK_PAPER) await useup_cmd(scroll);
+        if (isMod || otyp !== SCR_BLANK_PAPER) await useup_cmd(scroll);
     }
 }
 

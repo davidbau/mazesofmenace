@@ -388,7 +388,7 @@ export async function arti_invoke(obj) {
     const inv_prop = ARTI_INV_PROP[arti] | 0;
 
     if (!arti || !inv_prop) {
-        if ((obj.otyp | 0) === CRYSTAL_BALL_OTYP) {
+        if ((obj.otyp | 0) === CRYSTAL_BALL_OTYP && !ext_obj(obj)) {
             /* C artifact.c:2143 use_crystal_ball(&obj) (detect.c:1078). */
             await use_crystal_ball(obj);
         } else {
@@ -888,10 +888,10 @@ export function artiname(artinum) {
 export function arti_cost(otmp) {
     if (!otmp.oartifact)
         return BigInt(ext_obj(otmp)?.cost ?? OC_COST[otmp.otyp]);
-    else if (ARTILIST[otmp.oartifact - 1].cost)
-        return ARTILIST[otmp.oartifact - 1].cost;
-    else
-        return 100n * BigInt(OC_COST[otmp.otyp]);
+    const a = ARTILIST[otmp.oartifact - 1];
+    if (a.cost || a.mod_id)
+        return a.cost;
+    return 100n * BigInt(OC_COST[otmp.otyp]);
 }
 
 // ── artifact_name (nethack-c/src/artifact.c:328-353) ─────────────────────────
@@ -933,10 +933,11 @@ export function nartifact_exist() {
 /* C artifact.c:340-352 exist_artifact(int otyp, const char *name) — has the
  * artifact with this EXACT name and base type already been created?  Note C
  * uses strcmp, not the fuzzy/"the "-stripping match artifact_name() uses. */
-export function exist_artifact(otyp, name) {
+export function exist_artifact(otyp, name, mod_id) {
     if (otyp && name) {
         for (let m = 0; m < ARTILIST.length; m++)
-            if (ARTILIST[m].otyp === otyp && ARTILIST[m].name === name)
+            if (ARTILIST[m].otyp === otyp && ARTILIST[m].name === name
+                && (mod_id === undefined || ARTILIST[m].mod_id === mod_id))
                 return _arti_exists_bit(m + 1);
     }
     return false;

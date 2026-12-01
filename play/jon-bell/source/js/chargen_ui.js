@@ -1734,21 +1734,28 @@ const K_BS = 8, K_LF = 10, K_CR = 13, K_ESC = 27, K_DEL = 127;
 const K_SELECTOR = 63;   // '?'
 async function extSelector(read) {
     const items = ext_listing().map((mod, index) => ({ ...mod, mark: mod.enabled ? '*' : '-',
-        letter: index < 26 ? String.fromCharCode(97 + index) : ' ' }));
+        letter: index < 26 ? String.fromCharCode(97 + index) : (index < 52 ? String.fromCharCode(65 + index - 26) : '') }));
     while (items.length) {
         const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
         for (const item of items) {
-            lines.push({ content: `${item.letter} ${item.mark} ${item.name}` });
-            if (item.description) lines.push({ content: '    ' + item.description });
+            lines.push({ content: `${item.letter || ' '} ${item.mark} ${item.name}` });
+            let desc = item.description || '';
+            while (desc.length > 72) {
+                const sp = desc.lastIndexOf(' ', 72), cut = sp > 0 ? sp : 72;
+                lines.push({ content: '    ' + desc.slice(0, cut) });
+                desc = desc.slice(sp > 0 ? cut + 1 : cut);
+            }
+            if (desc) lines.push({ content: '    ' + desc });
         }
         lines.push({ content: '(end)' });
         const menu = renderMenu('Enable which game extensions?', lines, true);
         const key = await read(menu.screen, menu.cursor);
-        const item = items.find((candidate) => candidate.letter === String.fromCharCode(key));
+        const ch = String.fromCharCode(key);
+        const item = ch && items.find((candidate) => candidate.letter === ch);
         if (item) {
             item.enabled = !item.enabled;
             item.mark = item.enabled ? '+' : '-';   // wintty.c:1182 set_item_state
-        } else if (key === K_LF || key === K_CR) {
+        } else if (key === K_LF || key === K_CR || key === 32) {
             ext_selector_accept(items.filter((candidate) => candidate.enabled).map((candidate) => candidate.id));
             break;
         } else if (key === K_ESC) break;

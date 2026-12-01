@@ -1,3 +1,16 @@
+// Phase II display integration (API.md, FIELDS.md 14, UNDO.md):
+//   - Extension map_description landmarks: map_landmark() overrides background
+//     glyph/color from `game.level.mapdesc["x,y"]` inside show_glyph_cell().
+//   - Extension custom monster color: _mon_mlet()/_mon_mcolor(), _render_monster_glyph(),
+//     show_detected_monster_glyph(), flash_glyph_at() draw module species using
+//     `ext_mon(mndx).like` glyph and declared `mcolor`.
+//   - Extension reflections (api.map.reflect): show_reflection() paints hero >
+//     monster > top floor object from source square without updating map memory;
+//     re-applied by newsym() (ext_reflection) and _flush_screen_repaint() (ext_reflections).
+//   - Livesnap drawnGlyphs & history: capture_painted_frame() / _capture_painted_cells()
+//     and displayed_glyph_descriptor(loc) feed presentationDocument() in js/livesnap.js;
+//     painted_blank() marks colored/inverse blanks; topline_started() stamps message moves.
+//   - Undo perf: cached paint cells carry `IMMUTABLE` (js/state.js) for reference sharing.
 import { object_material } from './mkobj_erosion_meta.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot, IMMUTABLE } from './state.js';
@@ -2441,13 +2454,13 @@ export function carry_gbuf_across_level_rebuild(oldLevel, newLevel) {
  * terrain, it is drawn with the description's symbol, and in its colour if it
  * names one.  `cmap` is the map symbol about to be drawn there, when the
  * caller knows it.  Returns the cell to draw instead, or undefined. */
-export function map_landmark(loc, x, y, ch, cmap) {
+export function map_landmark(loc, x, y, ch, cmap, decgfx = false) {
     const { glyph, color } = game.level.mapdesc?.[`${x},${y}`] ?? {};
     if (!glyph && !color) return undefined;
     const own = terrain_glyph(loc, x, y, true);
-    const shown = cmap ?? (ch === own.ch ? own.cmap : S_DARKROOM_C);
+    const shown = cmap ?? (ch === own.ch ? own.cmap : own.cmap === S_ROOM_C && ch === cmap_glyph(S_DARKROOM_C).ch ? S_DARKROOM_C : -1);
     if (shown !== own.cmap && !(own.cmap === S_ROOM_C && shown === S_DARKROOM_C)) return undefined;
-    const symbol = !glyph ? { ch, dec: own.dec } : glyph.length === 1 ? { ch: glyph, dec: false }
+    const symbol = !glyph ? { ch, dec: decgfx } : glyph.length === 1 ? { ch: glyph, dec: false }
         : cmap_glyph(LOADSYMS.find((sym) => sym.range === SYM_PCHAR && sym.name === glyph).idx);
     return { ch: symbol.ch, decgfx: symbol.dec, color: color ? match_str2clr(color, true) : undefined };
 }
@@ -2468,7 +2481,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     const loc = game.level?.at(x, y);
     if (!loc)
         return;
-    const landmark = cls === GLYPHCLS_CMAP && trapType == null && !isWarning && map_landmark(loc, x, y, ch, cmap);
+    const landmark = cls === GLYPHCLS_CMAP && trapType == null && !isWarning && map_landmark(loc, x, y, ch, cmap, decgfx);
     if (landmark) { ch = landmark.ch; decgfx = landmark.decgfx; color = landmark.color ?? color; }
     /* display.h: warning_to_glyph()/glyph_to_warning() retain the level even
      * when several warnings use the same symbol or the symbol is not a digit.
@@ -2722,12 +2735,15 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     // C's gbuf retains glyph identity even when colors are disabled.
     loc.disp_cmap = cls === GLYPHCLS_CMAP ? (cmap ?? (cmapOverride ? _overrideCmap : null))
         : cls === GLYPHCLS_ENGR ? (loc.typ === CORR ? 24 : 21) : null;
-    loc.disp_mon_pm = cls === GLYPHCLS_SWALLOW ? monGlyph : null;
+    loc.disp_mon_pm = cls === GLYPHCLS_SWALLOW ? monGlyph
+        : cls === GLYPHCLS_MON && monGlyph >= 0 ? glyph_to_mon(monGlyph) : null;
     if (cls === GLYPHCLS_SWALLOW) loc.disp_swallow_sym = cmap; // C's gbuf names the species and stomach symbol.
-    loc.disp_mon_female = null;
+    const monOffset = monGlyph - loc.disp_mon_pm;
+    loc.disp_mon_female = cls === GLYPHCLS_MON && [GLYPH_MON_FEM_OFF, GLYPH_PET_FEM_OFF, GLYPH_DETECT_FEM_OFF, GLYPH_RIDDEN_FEM_OFF].includes(monOffset);
     // display.h:554-565: normal, pet, detected and ridden glyphs have
     // distinct offsets even when their terminal symbol and color agree.
-    loc.disp_mon_kind = cls === GLYPHCLS_MON ? 'normal' : null;
+    loc.disp_mon_kind = cls !== GLYPHCLS_MON ? null : monOffset >= GLYPH_RIDDEN_MALE_OFF ? 'ridden'
+        : monOffset >= GLYPH_DETECT_MALE_OFF ? 'detected' : monOffset >= GLYPH_PET_MALE_OFF ? 'pet' : 'normal';
     // C gbuf keeps the trap identity even when no ftrap node exists.
     loc.disp_trap_type = cls === GLYPHCLS_TRAP ? trapType : null;
     /* C's display buffer retains the full glyph number.  Object farlook needs
@@ -3127,6 +3143,8 @@ export function bw_terrain_inverse_at(loc) {
         loc.disp_cmap ?? _default_cmap_at(loc, loc.disp_ch,
                                           loc.disp_glyph_color)) === 1;
 }
+const _mon_mlet = (mndx) => { const m = ext_mon(mndx)?.like ?? mndx; return (m >= 0 && m < MON_MLET.length) ? MON_MLET[m] : 53; };
+const _mon_mcolor = (mndx, fallback = 7) => { const t = ext_mon(mndx), m = t?.like ?? mndx; return t?.mcolor ?? ((m >= 0 && m < MON_MCOLOR.length) ? MON_MCOLOR[m] : fallback); };
 function _obj_to_glyph(obj, raw = false) {
     const otyp = (obj.otyp | 0);
     /* C display.c:2788-2821 — MG_OBJPILE, applied by the tty as ATR_INVERSE. */
@@ -3135,7 +3153,7 @@ function _obj_to_glyph(obj, raw = false) {
         return _hallucinated_obj_glyph(obj);
     if (otyp === STATUE) {
         const scnm = (obj.corpsenm | 0);
-        const smlet = (scnm >= 0 && scnm < MON_MLET.length) ? MON_MLET[scnm] : 53;
+        const smlet = _mon_mlet(scnm);
         /* display.h:950-961 encodes gender in the statue glyph; display.c:
          * 2782-2788,2822-2828 retains MG_FEMALE for tty's wizmgender highlight. */
         const female = ((obj.spe | 0) & CORPSTAT_GENDER) === CORPSTAT_FEMALE;
@@ -3166,9 +3184,9 @@ function _obj_to_glyph(obj, raw = false) {
     }
     const isCorpse = (otyp === CORPSE);
     const corpsenm = (obj.corpsenm | 0);
-    const shufCol = game._objColors?.[otyp];
+    const shufCol = obj.mod_id ? undefined : game._objColors?.[otyp];
     const ocol = isCorpse
-        ? ((corpsenm >= 0 && corpsenm < MON_MCOLOR.length) ? MON_MCOLOR[corpsenm] : 7)
+        ? _mon_mcolor(corpsenm, 7)
         : (shufCol !== undefined
             ? shufCol
             : ((otyp >= 0 && otyp < MKOBJ_OC_COLOR.length)
@@ -3426,11 +3444,12 @@ export function flash_glyph_at(x, y, glyph, repeatcount) {
 /* C display.h:554 mon_to_glyph(mon, rn2_on_display_rng): a plain monster,
  * including for pets and mimics, with one display draw while hallucinating. */
 export function mon_to_glyph(mon) {
-    const mndx = _hallucinating_dsp() ? random_monster()
-        : (mon.data?.pmidx ?? mon.mnum ?? mon.mndx);
+    const hallu = _hallucinating_dsp(), raw = mon.data?.pmidx ?? mon.mnum ?? mon.mndx;
+    const modType = hallu ? undefined : ext_mon(raw);
+    const mndx = hallu ? random_monster() : (modType ? modType.like : raw);
     const color = rogue_ibm_color() ? (mon.female ? NO_COLOR : CLR_YELLOW)
-        : MON_MCOLOR[mndx];
-    return { ch: monster_symbol(MON_MLET[mndx]), color, decgfx: false,
+        : (modType?.mcolor ?? MON_MCOLOR[mndx]);
+    return { ch: monster_symbol(_mon_mlet(mndx)), color, decgfx: false,
              cls: GLYPHCLS_MON, attr: _wizmgender_attr(mon.female),
              glyph: mndx + (mon.female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) };
 }
@@ -3606,7 +3625,7 @@ function _map_location_glyph(x, y, loc, tg) {
         const pileTop = _obj_is_piletop(obj);
         if (otyp === STATUE) {
             const scnm = (obj.corpsenm | 0);
-            const smlet = (scnm >= 0 && scnm < MON_MLET.length) ? MON_MLET[scnm] : 53;
+            const smlet = _mon_mlet(scnm);
             return { ch: monster_symbol(smlet), color: CLR_WHITE, decgfx: false,
                      objpile: pileTop, cls: GLYPHCLS_OBJ, otyp,
                      female: ((obj.spe | 0) & CORPSTAT_GENDER) === CORPSTAT_FEMALE,
@@ -3619,13 +3638,13 @@ function _map_location_glyph(x, y, loc, tg) {
         const corpsenm = (obj.corpsenm | 0);
         // C ref: display.h:966 obj_to_glyph — generic (undiscovered) potion/gem/
         // spellbook uses objects[oclass].oc_color = CLR_GRAY (generic glyph).
-        const isGeneric = !isCorpse && !(obj.dknown | 0) && !_display_hallucinating()
+        const isGeneric = !isCorpse && !(obj.dknown | 0) && !obj.mod_id && !_display_hallucinating()
             && _obj_is_generic(otyp, oc);
-        const shufCol = game._objColors?.[otyp];
+        const shufCol = obj.mod_id ? undefined : game._objColors?.[otyp];
         const ocol = isGeneric
             ? (MKOBJ_OC_COLOR[oc] ?? CLR_GRAY)
             : (isCorpse
-                ? ((corpsenm >= 0 && corpsenm < MON_MCOLOR.length) ? MON_MCOLOR[corpsenm] : 7)
+                ? _mon_mcolor(corpsenm, 7)
                 : (shufCol !== undefined
                     ? shufCol
                     : ((otyp >= 0 && otyp < MKOBJ_OC_COLOR.length)
@@ -3633,6 +3652,7 @@ function _map_location_glyph(x, y, loc, tg) {
                         : (OCLASS_COLOR[oc] ?? 7))));
         return { ch: och, color: ocol, decgfx: false, objpile: pileTop,
                  cls: GLYPHCLS_OBJ, otyp,
+                 ...(obj.mod_id && { mod_id: obj.mod_id }),
                  corpsenm: isCorpse ? corpsenm : undefined };
     }
     const trap = t_at(x, y);
@@ -3826,8 +3846,8 @@ function _oos_sensed_monster(x, y, loc) {
 /* C worm.c:511-518 glyph selection; display.c:3010-3068 and tty glyph attrs. */
 export function show_detected_monster_glyph(x, y, mndx, mon, detected) {
     if (suppress_map_output() || !isok(x, y)) return;
-    const pet = !detected && !!mon.mtame;
-    let color = MON_MCOLOR[mndx];
+    const pet = !detected && !!mon.mtame, modType = ext_mon(mndx), like = modType?.like ?? mndx;
+    let color = modType?.mcolor ?? MON_MCOLOR[like];
     if (rogue_ibm_color())
         color = (detected || pet || mon.female) ? NO_COLOR : CLR_YELLOW;
     let attr = detected && game.iflags?.wc_inverse !== false
@@ -3836,11 +3856,11 @@ export function show_detected_monster_glyph(x, y, mndx, mon, detected) {
         const pa = game.iflags.wc2_petattr ?? 7;
         attr = pa === 7 ? 1 : pa === 1 ? 2 : pa === 4 ? 4 : 0;
     }
-    _pendingMonGlyph = _monster_glyph_id(mndx, !!mon.female, detected ? 'detected' : pet ? 'pet' : 'normal');
-    show_glyph_cell(x, y, monster_symbol(MON_MLET[mndx]), color, false, attr, GLYPHCLS_MON);
+    _pendingMonGlyph = _monster_glyph_id(like, !!mon.female, detected ? 'detected' : pet ? 'pet' : 'normal');
+    show_glyph_cell(x, y, monster_symbol(_mon_mlet(mndx)), color, false, attr, GLYPHCLS_MON);
     const loc = game.level?.at(x, y);
     if (loc) {
-        loc.disp_mon_pm = mndx;
+        loc.disp_mon_pm = like;
         loc.disp_mon_female = !!mon.female;
         loc.disp_mon_kind = detected ? 'detected' : pet ? 'pet' : 'normal';
     }
@@ -3955,13 +3975,12 @@ function _maybe_display_usteed() {
         const mndx = _hallucinating_dsp()
             ? rn2_on_display_rng(MON_MCOLOR.length)
             : (steed.mnum ?? steed.mndx) | 0;
-        const mlet = (mndx >= 0 && mndx < MON_MLET.length) ? MON_MLET[mndx] : 53;
+        const mlet = _mon_mlet(mndx);
         return {
-            mndx,
+            mndx: ext_mon(mndx)?.like ?? mndx,
             ch: monster_symbol(mlet),
             /* C display.c:2986-3003: GLYPH_RIDDEN_*_OFF has NO_COLOR under has_rogue_color */
-            color: rogue_ibm_color() ? NO_COLOR
-                : (mndx >= 0 && mndx < MON_MCOLOR.length) ? MON_MCOLOR[mndx] : 7,
+            color: rogue_ibm_color() ? NO_COLOR : _mon_mcolor(mndx, 7),
         };
     }
     return _hero_glyph();
@@ -3982,12 +4001,12 @@ function _hero_glyph() {
     if (!Upolyd && _race < 0)
         return { ch: monster_symbol(53), color: CLR_WHITE, mndx: u.umonnum | 0 };
     const mndx = Upolyd ? (u.umonnum | 0) : _race;
-    const mlet = (mndx >= 0 && mndx < MON_MLET.length) ? MON_MLET[mndx] : 53;
+    const mlet = _mon_mlet(mndx);
     return {
-        mndx,
+        mndx: ext_mon(mndx)?.like ?? mndx,
         ch: monster_symbol(mlet),
         /* showrace: recorded hero cell is white, not the race monster's colour */
-        color: !Upolyd ? CLR_WHITE : (mndx >= 0 && mndx < MON_MCOLOR.length) ? MON_MCOLOR[mndx] : CLR_WHITE,
+        color: !Upolyd ? CLR_WHITE : _mon_mcolor(mndx, CLR_WHITE),
     };
 }
 /* Read one u.uprops[] triple.  The port writes some properties through the
@@ -4072,13 +4091,29 @@ export function mon_overrides_region(mon, mx, my) {
  * api.map.reflect): the target square (x, y) shows whoever or whatever is on
  * its source square (the hero, else a monster, else the top object), painted
  * over what the square shows and never remembered. */
-function show_reflection(x, y, [sx, sy]) {
-    const hero = sx === game.u.ux && sy === game.u.uy && game.level.at(sx, sy);
-    const mon = !hero && _m_at(sx, sy), obj = game.level.levelObjects[sx]?.[sy];
+export function show_reflection(x, y, [sx, sy]) {
+    const isHero = sx === game.u.ux && sy === game.u.uy;
+    const mon = !isHero && _m_at(sx, sy), obj = game.level.levelObjects[sx]?.[sy];
     /* a hallucinating hero sees a random monster for himself there too */
-    const cell = hero && !_hallucinating_dsp() ? { ch: hero.disp_ch, color: hero.disp_color, decgfx: hero.disp_decgfx, cls: hero.disp_cls }
-        : hero || mon ? mon_to_glyph(mon || game.youmonst) : obj ? _obj_to_glyph(obj) : null;
-    if (cell) show_glyph_cell(x, y, cell.ch, cell.color, cell.decgfx, 0, cell.cls);
+    let cell = null;
+    if (isHero && !_hallucinating_dsp()) {
+        const hg = _hero_glyph(), female = !!game.flags?.female;
+        const color = rogue_ibm_color() ? (female ? NO_COLOR : CLR_YELLOW) : hg.color;
+        cell = { ch: hg.ch, color, decgfx: false, cls: GLYPHCLS_MON,
+                 attr: _wizmgender_attr(female), glyph: _monster_glyph_id(hg.mndx, female, 'normal') };
+    } else if (isHero || mon) {
+        cell = mon_to_glyph(mon || { ...game.youmonst, female: !!game.flags?.female });
+    } else if (obj) {
+        cell = _obj_to_glyph(obj);
+    }
+    if (cell) {
+        // Carry the selected identity into gbuf without rerolling hallucinations.
+        _pendingObjFemale = !!cell.female;
+        _pendingObjModId = cell.mod_id;
+        if (cell.cls === GLYPHCLS_MON) _pendingMonGlyph = cell.glyph;
+        show_glyph_cell(x, y, cell.ch, cell.color, cell.decgfx, cell.attr | 0, cell.cls,
+                        false, cell.otyp, cell.corpsenm, cell.ttyp, cell.cmap, cell.objpile);
+    }
     return !!cell;
 }
 export function newsym(x, y, waitForDiagnostic = false) {
@@ -5715,6 +5750,7 @@ export async function level_transition_arrival_more(msg, oldPaint) {
 // snapshot cell (the C-flushed physical paint); otherwise the live disp_* cell.
 const ROGUE_HERO_CH = '\x01';
 const _PHYS_BLANK = { cells: new Map() };
+stateRoot(() => _PHYS_BLANK.cells);
 // Cell descriptions are immutable: each change publishes a new value so
 // saved physical frames can retain the previous paint. Validate the scalar
 // fields on reads too, since buffer clears also write them directly.
@@ -14493,7 +14529,8 @@ function _flush_screen_repaint(mode) {
     // A settled consecutive redraw has no new glyphs or status to deliver.
     if (mode === 1 && typeof game._redrawClean === 'string'
         && !game._pending_message && !game._topl_sticky && !_forced_gnew
-        && !game.disp?.botl && !game.disp?.botlx && !game.disp?.time_botl) {
+        && !game.disp?.botl && !game.disp?.botlx && !game.disp?.time_botl
+        && !ext_reflections().length) {
         _buildScreenOutput();
         _flush_ran_bot = _last_flush_forced_cursor = false;
         _last_flush_status_end = null;
@@ -14501,9 +14538,6 @@ function _flush_screen_repaint(mode) {
         _cursor_homed = _cursor_after_pline = _topline_up_at_map_cursor = false;
         return;
     }
-    /* Reflection overlays follow what their source squares hold now. */
-    for (const [target, source] of ext_reflections())
-        if (!show_reflection(...target, source)) native_newsym(...target);
     /* C display.c:2220-2221 returns before bot(), the gnew walk and curs()
      * during level creation or save/restore.  We still materialize the UI's
      * pending topline, but keep the physical cursor and pending glyph epoch.
@@ -14520,6 +14554,9 @@ function _flush_screen_repaint(mode) {
         _last_flush_status_end = null;
         return;
     }
+    /* Reflection overlays follow what their source squares hold now. */
+    for (const [target, source] of ext_reflections())
+        if (!show_reflection(...target, source)) native_newsym(...target);
     _flush_ran_bot = false;
     let _mapPrinted = false;
     /* A text-window dismissal only prints docrt's map after bot() if no
@@ -16302,7 +16339,7 @@ function _remembered_glyph_cell(rg) {
     /* C display.h random_obj_to_glyph() can roll STATUE as a plain object
      * glyph (GLYPH_OBJ_OFF + STATUE, the rock-class '`'), distinct from a real
      * statue glyph, which carries a species.  Only the latter has corpsenm. */
-    if (rg.cls === GLYPHCLS_OBJ && rg.otyp === STATUE && rg.corpsenm === undefined)
+    if (rg.cls === GLYPHCLS_OBJ && rg.otyp === STATUE && rg.corpsenm === undefined && !Number.isInteger(rg.glyph))
         return rg;
     if (rg.cls === GLYPHCLS_OBJ && Number.isInteger(rg.otyp)) {
         if (Number.isInteger(rg.glyph)) {
@@ -16474,6 +16511,7 @@ function _cmap_to_roguecolor(cmap) {
 
 /* C display.c:2739-3092. Rebuild only the derived symbol/color/flags;
  * customcolor, color256idx, Unicode and tile metadata survive a reset. */
+let _gmSeq = 0, _gmVer = 0;
 export function reset_glyphmap(trigger) {
     const current = game.gc?.currentgraphics ?? (Is_rogue_level(game.u?.uz) ? 1 : 0);
     const symset = (game.gs?.symset ?? gs.symset)?.[current];
@@ -16616,7 +16654,19 @@ export function reset_glyphmap(trigger) {
     }
     gg.glyph_reset_timestamp = game.moves ?? 0;
     game._gm_use_color = game._gm_corner = undefined;
+    _gmVer = ++_gmSeq;
 }
+stateRoot(() => _gmVer, saved => {
+    if (saved === _gmVer) return;
+    if (saved > 0) {
+        const ts = game.gg?.glyph_reset_timestamp;
+        const uc = game._gm_use_color, cr = game._gm_corner;
+        reset_glyphmap(0);
+        if (game.gg) game.gg.glyph_reset_timestamp = ts;
+        game._gm_use_color = uc; game._gm_corner = cr;
+    }
+    _gmVer = saved;
+});
 
 /* show_glyph(x, y, mon_to_glyph(...)) for a plain monster glyph, rendered
  * through the same disp_* cell buffer newsym()'s monster arm writes (the

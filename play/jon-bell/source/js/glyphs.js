@@ -2,6 +2,7 @@
 // @ts-nocheck
 
 import { game } from './gstate.js';
+import { stateRoot, IMMUTABLE } from './state.js';
 import { config_error_add } from './cfgfiles.js';
 import { gs, H_UTF8, SYM_PCHAR, SYM_OC, SYM_MON } from './const.js';
 import { glyphid_table, glyph_is_monster, glyph_to_mon, glyph_is_object, glyph_to_obj, glyph_to_explosion, NUM_OBJECTS, MON_MLET, GLYPH_OBJ_OFF, GLYPH_OBJ_PILETOP_OFF } from './display.js';
@@ -37,7 +38,10 @@ export const glyphmap = Array.from({ length: MAX_GLYPH }, () => ({
  * }
  */
 // WIRE_PENDING: port-gen-clear_all_glyphmap_colors-001
+let _glyphCustomCache = null;
+export function dirty_glyphmap() { _glyphCustomCache = null; }
 export function clear_all_glyphmap_colors() {
+    dirty_glyphmap();
     for (let glyph = 0; glyph < MAX_GLYPH; ++glyph) {
         if (glyphmap[glyph].customcolor)
             glyphmap[glyph].customcolor = 0;
@@ -482,6 +486,7 @@ export function apply_customizations(which_set, docustomize) {
             }
         }
     }
+    dirty_glyphmap();
     game.iflags.pending_customizations = at_least_one;
 }
 
@@ -544,6 +549,7 @@ function shuffle_customizations() {
         for (let i = 0; i < NUM_OBJECTS; i++)
             Object.assign(glyphmap[offset + i], tmp[i]);
     }
+    dirty_glyphmap();
 }
 
 /* ── glyphrep_to_custom_map_entries ────────────────────────────── */
@@ -619,6 +625,28 @@ export function find_matching_customization(name, custtype, which_set) {
 }
 /* C glyphs.c:53-105; ENHANCED_SYMBOLS is enabled in v5 config.h:368. */
 let colornag = 0, glyphnag = 0;
+stateRoot(() => {
+    if (!_glyphCustomCache) {
+        const rows = [];
+        for (let i = 0; i < MAX_GLYPH; i++) {
+            const g = glyphmap[i];
+            if (g.customcolor || g.color256idx || g.u)
+                rows.push([i, g.customcolor, g.color256idx, g.u ? { ...g.u } : null]);
+        }
+        _glyphCustomCache = { [IMMUTABLE]: true, rows };
+    }
+    return [_glyphCustomCache, colornag, glyphnag];
+}, ([saved, cn, gn]) => {
+    colornag = cn; glyphnag = gn;
+    if (saved === _glyphCustomCache) return;
+    for (let i = 0; i < MAX_GLYPH; i++) {
+        const g = glyphmap[i];
+        g.customcolor = g.color256idx = 0; g.u = null;
+    }
+    for (const [i, cc, idx, u] of saved.rows)
+        Object.assign(glyphmap[i], { customcolor: cc, color256idx: idx, u: u ? { ...u } : null });
+    _glyphCustomCache = saved;
+});
 function to_custom_symset_entry_callback(glyph, findwhat) {
     const idx = gs.symset_which_set | 0;
     if (findwhat.extraval) findwhat.extraval.value = glyph;

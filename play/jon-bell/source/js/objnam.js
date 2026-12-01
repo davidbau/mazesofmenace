@@ -1,3 +1,9 @@
+// Phase II extension rules (API.md Section 2):
+//   - `identified: true` artifacts: obj_is_pname() exempts `bknown` and (for Is_box) `lknown`
+//     when testing not_fully_identified(), keeping proper-name formatting without revealing curse/lock.
+//   - `holds: false` boxes: doname_base() omits the "empty " prefix when `ext_obj(obj)?.holds === false`.
+//   - Custom objects & artifacts: ARTILIST / ARTI_NOGEN are extended by js/ext_types.js; wishes and
+//     xname() resolve module names (`ext_obj(obj)`) and `like: "novel"` book naming.
 import { is_flammable as _is_flammable, is_rottable as _is_rottable } from './mkobj.js';
 import { is_rustprone as _is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable, is_damageable as _is_damageable } from './mklev.js';
 import { ARMOR_CLASS, TOOL_CLASS, WEAPON_CLASS } from './const.js';
@@ -2355,7 +2361,7 @@ export async function readobjnam(bp, no_wish) {
     if (result === 4 && !d.oclass) d.oclass = WRP_CLASSES[rn2(SIZEOF_WRPSYM)];
     // C typfnd: common creation/finalization for every resolved wish.
     if (d.typ) d.oclass = MKOBJ_OC_CLASS[d.typ];
-    if (d.typ && !wizard()) {
+    if (d.typ && !d.mod_id && !wizard()) {
         if (d.typ === AMULET_OF_YENDOR) d.typ = FAKE_AMULET_OF_YENDOR;
         else if (d.typ === _otypByName('candelabrum of invocation')) d.typ = rnd_class(224, 225);
         else if (d.typ === _otypByName('bell of opening')) d.typ = _otypByName('bell');
@@ -2675,7 +2681,7 @@ async function _finalize_wish(otmp, blessed, iscursed, uncursed, spe, spesgn, cn
         const arti = artifact_name(dx.name, true);
         const wisharti = arti && arti.otyp === otmp.otyp && arti.mod_id === otmp.mod_id;
         if (wisharti) dx.name = arti.name;
-        if (otmp.otyp === SPE_NOVEL) {
+        if (otmp.otyp === SPE_NOVEL && !otmp.mod_id) {
             const idx = { value: otmp.novelidx };
             const title = lookup_novel(dx.name, idx);
             if (title) { dx.name = title; otmp.novelidx = idx.value; }
@@ -4195,7 +4201,7 @@ function _xn_ctx(obj, cxn_flags, side_effects) {
     const modType = ext_obj(obj);
     if (modType) Object.assign(c, { nn: true, actualn: modType.name, dn: null, un: null });
     /* C:605-609 */
-    if (_Role_if(ROLE_IDX_SAMURAI)) {
+    if (!modType && _Role_if(ROLE_IDX_SAMURAI)) {
         const j = Japanese_item_name(typ);
         if (j != null)
             c.actualn = j;

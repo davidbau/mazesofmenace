@@ -146,7 +146,16 @@ export async function urgent_pline(msg, ...args) {
     await pline(msg);
 }
 
-export async function pline(msg, ...args) {
+// Synchronous helpers (e.g. adjattrib) may call pline() without awaiting it
+// while async callers await game._blockingPline; mark such parked promises
+// handled so Session.unwind() does not trigger unhandledRejection.
+export function pline(msg, ...args) {
+    const p = _pline(msg, ...args);
+    if (game._blockingPline) p.catch(() => {});
+    return p;
+}
+
+async function _pline(msg, ...args) {
     /* Before dorecover()'s docrt() there is no map window yet: the topline
      * pages over the base window (js/jsmain.js restore path). */
     if (game._base_topline) {
@@ -177,12 +186,12 @@ export async function pline(msg, ...args) {
     }
 }
 
-export async function Norep(msg, ...args) {
+export function Norep(msg, ...args) {
     // The flag belongs to vpline, whose origin reset, prefix and truncation
     // precede its no-repeat test. Do not suppress at this wrapper boundary.
     const line = new String(msg);
     line._plineFlags = PLINE_NOREPEAT;
-    await pline(line, ...args);
+    return pline(line, ...args);
 }
 
 /* C pline.c:364-385,414-424: prefix the format before vpline formats it. */
@@ -223,15 +232,15 @@ export function pline_mon(mon, line, ...args) {
 }
 
 /* C pline.c:388-400 You_feel(): sensations use dream wording while unaware. */
-export async function You_feel(line, ...args) {
+export function You_feel(line, ...args) {
     const prefix = Unaware() ? 'You dream that you feel ' : 'You feel ';
     return pline(you_buf_message(prefix, line), ...args);
 }
 
-export async function You_hear(line, ...args) {
+export function You_hear(line, ...args) {
     const unaware = Unaware();
     if ((_live_deaf() && !unaware) || !(game.flags?.acoustics ?? true))
-        return;
+        return Promise.resolve();
     const prefix = game.u?.uinwater ? 'You barely hear '
                  : unaware ? 'You dream that you hear '
                  : 'You hear ';
@@ -243,7 +252,7 @@ export async function You_hear(line, ...args) {
  *     else if (Blind)  YouPrefix(tmp, "You sense ", line);
  *     else             YouPrefix(tmp, "You see ", line);
  * C's own comment on the Blind arm is "caller should have caught this...". */
-export async function You_see(line, ...args) {
+export function You_see(line, ...args) {
     const prefix = Unaware() ? 'You dream that you see '
                  : _disp_Blind() ? 'You sense '
                  : 'You see ';

@@ -39,12 +39,12 @@ import { DOSET_BOOLS } from './doset_data.js';
 import { ext_types, ext_obj } from './ext_host.js';
 import { def_oc_syms_chars } from './drawing.js';
 import { depth, ledger_no } from './dungeon.js';
-import { remembered_glyph_cell, displayed_glyph_descriptor } from './display.js';
+import { remembered_glyph_cell, displayed_glyph_descriptor, GLYPH_OBJ_OFF } from './display.js';
 import { cmap_to_glyph } from './region.js';
 import { align_shift_cache, permonstTemplate } from './makemon.js';
 import { regcomp } from './posixregex.js';
 import { bubbles_state } from './mkmaze.js';
-import { key2txt, bind_key, parseautocomplete, reset_commands } from './cmd.js';
+import { key2txt, bind_key, bind_specialkey, spkeys_binds, parseautocomplete, reset_commands } from './cmd.js';
 import { txt2key, store_status_hilite, CONDTESTS, cond_enabled_arr } from './options.js';
 import { status_hilite_linestr_gather } from './botl.js';
 import { load_symset, clear_symsetentry, init_primary_symbols, init_rogue_symbols, init_ov_primary_symbols, init_ov_rogue_symbols, LOADSYMS, SYM_OFFSETS } from './symbols.js';
@@ -416,13 +416,16 @@ const commandBindings = {
             ...list.filter(b => b.userbind && b.cmd && b.cmd.key !== b.key)
                 .map(b => [b.key, b.cmd.name + (b.cmd.flags & 0x4000 ? `(${b.param})` : '')]),
             ...EXTCMDLIST.filter(ec => ec.key && !keys.has(ec.key)).map(ec => [ec.key, 'nothing']),
+            ...spkeys_binds.filter(b => b.name && g.Cmd.spkeys[b.nhkf] !== b.key)
+                .map(b => [g.Cmd.spkeys[b.nhkf], b.name]),
         ].sort((a, b) => a[0] - b[0]).map(([key, command]) => ({ key: key2txt(key), command }));
     },
     dec: w => {
         // derivations.json: rebuild command table from ruleset defaults + directionKeyLayout + restOnSpace first
         reset_commands(true);
         reset_commands(false);
-        for (const { key, command } of w) bind_key(txt2key(key), command, true);
+        for (const { key, command } of w)
+            if (!bind_specialkey(txt2key(key), command)) bind_key(txt2key(key), command, true);
     },
 };
 /** AUTOCOMPLETE lines: the extended commands whose autocompletion is not the default (cmd.js parseautocomplete). */
@@ -829,7 +832,9 @@ const typeState = {
     },
     dec: (w, ctx, obj) => {
         const { stateKind } = objectType(obj);
-        if (!(obj.where === OBJ_MIGRATING && (obj.owornmask & MIGR_TO_SPECIES))) obj.corpsenm = -1;
+        if (!(obj.where === OBJ_MIGRATING && (obj.owornmask & MIGR_TO_SPECIES)))
+            obj.corpsenm = obj.globby ? monsterKey.dec(objectKey.enc(obj.otyp).slice(8))
+                : obj.otyp === objectKey.dec('boulder') ? 0 : -1;
         if (stateKind === 'tin') tin.dec(w, ctx, obj);
         else decode(STATE_KINDS[stateKind], obj, w, ctx);
     },
@@ -980,9 +985,9 @@ const TERRAIN_FLAGS = {
     'tree': [['treeLooted', 1, bool], ['treeSwarmReleased', 2, bool], ...WALL_BITS],
     'secret door': [['wallMode', 7, same], ['doorState', 8, masked(choice(['locked'], [8]))], ['doorTrapped', 16, bool]],
     'door': [['doorState', 15, doorState], ['doorTrapped', 16, bool]],
-    'drawbridge up': [['drawbridgeDirection', 3, enumOf('drawbridgeDirection')],
-        ['drawbridgeSubstrate', 0x1c, enumOf('drawbridgeSubstrate')]],
-    'altar': [['altarAlignment', 7, alignMask], ['altarShrine', 8, bool], ['altarSanctum', 16, bool]],
+    'drawbridge up': [['drawbridgeDirection', 3, masked(enumOf('drawbridgeDirection'))],
+        ['drawbridgeSubstrate', 0x1c, masked(enumOf('drawbridgeSubstrate'))]],
+    'altar': [['altarAlignment', 7, masked(alignMask)], ['altarShrine', 8, bool], ['altarSanctum', 16, bool]],
     'sink': [['sinkLootedPudding', 1, bool], ['sinkLootedDishwasher', 2, bool], ['sinkLootedRing', 4, bool]],
     'fountain': [['fountainLooted', 1, bool], ['fountainWarned', 2, bool]],
     'ladder': [['ladderDirection', 3, masked(enumOf('ladderDirection'))]],
@@ -996,9 +1001,9 @@ for (const { key } of registry.enums.terrain) if (key.endsWith(' wall') && key !
 export const terrainFlags = {
     enc: (typ, flags) => {
         const key = terrain.enc(typ), rows = TERRAIN_FLAGS[key] ?? [];
-        const named = rows.reduce((mask, [, bits]) => mask | bits, 0);
+        const named = rows.reduce((mask, [, bits, codec]) => codec.enc(flags & bits) == null ? mask : mask | bits, 0);
         return {
-            terrain: key, terrainTransitionResidue: flags & ~named,
+            terrain: key, terrainTransitionResidue: flags & 31 & ~named,
             ...Object.fromEntries(rows.map(([field, bits, codec]) => [field, codec.enc(flags & bits)])),
         };
     },
@@ -1059,7 +1064,7 @@ const altarGlyphAlignment = (color, loc) => color === CLR_RED ? 'unaligned' : co
 const STATUE = objectKey.dec('statue'), CORPSE = objectKey.dec('corpse');
 const sex = female => female ? 'female' : 'male';
 const objectDetail = glyph => glyph.mod_id ? { kind: 'object', object: `mod:${glyph.mod_id}` }
-    : glyph.otyp === STATUE
+    : glyph.otyp === STATUE && glyph.corpsenm != null
     ? { kind: 'statue', species: monsterKey.enc(glyph.corpsenm), gender: sex(glyph.female) }
     : glyph.otyp === CORPSE ? { kind: 'corpse', species: monsterKey.enc(glyph.corpsenm) }
     : glyph.otyp < FIRST_OBJECT ? { kind: 'object class', objectClass: objectType(glyph).class }
@@ -1106,6 +1111,7 @@ export const glyph = {
                 : detail.kind === 'object class' ? registry.enums.object.find(entry => entry.class === detail.objectClass && entry.cIndex < FIRST_OBJECT).cIndex
                 : objectSlot.dec(detail.object ?? detail.appearance);
             return remembered_glyph_cell({ cls: 'obj', otyp, objpile: w.pileTop, female: detail.gender === 'female',
+                ...otyp === STATUE && detail.kind === 'object' && { glyph: GLYPH_OBJ_OFF + otyp },
                 ...modObj && { mod_id: modObj.id }, ...detail.species && { corpsenm: monsterKey.dec(detail.species) } });
         }
         case 'monster': return { cls: 'mon', pm: monsterKey.dec(w.species), female: w.gender === 'female', kind: w.presentation };
@@ -1326,7 +1332,9 @@ const TAKEOFF = mapped('takeoffContext', {
 });
 const traits = bitNames('migrationTrait');
 const WARNING_TARGET = [['objectTraits', 'obj', traits], ['polymorphedTraits', 'polyd', traits],
-    ['species', '', { enc: w => w.species ? monsterKey.enc(w.speciesidx) : null, dec: (w, ctx, warn) => { warn.speciesidx = species.dec(w); } }]];
+    ['species', '', { enc: w => w.species ? monsterKey.enc(w.speciesidx) : null, dec: (w, ctx, warn) => {
+        warn.speciesidx = species.dec(w); warn.species = w ? permonstTemplate(warn.speciesidx) : null;
+    } }]];
 const historicObject = historic('object');
 const prizeType = (oidField, otypField, modField) => ({
     enc: a => !a?.[oidField] ? null : modField && a[modField] ? `mod:${a[modField]}` : orNull(objectKey).enc(a[otypField]),
@@ -1359,12 +1367,12 @@ const lockAttempt = {
     enc: (xlock, ctx) => !xlock || !(xlock.box || xlock.door || xlock.usedtime) ? null : {
         usedTurns: xlock.usedtime | 0, successChance: xlock.chance | 0, magicKey: !!xlock.magic_key,
         method: xlock.picktyp > 1 ? { kind: 'picking', tool: objectKey.enc(xlock.picktyp) }
-            : { kind: 'forcing', weapon: xlock.picktyp ? 'blade' : 'blunt' },
+            : { kind: 'forcing', force: xlock.picktyp ? 'blade' : 'blunt' },
         box: objectRef.enc(xlock.box, ctx), door: xlock.door ? point.enc(xlock.door) : null,
     },
     dec: (w, ctx) => w && {
         usedtime: w.usedTurns, chance: w.successChance, magic_key: w.magicKey,
-        picktyp: w.method.tool ? objectKey.dec(w.method.tool) : Number(w.method.weapon === 'blade'),
+        picktyp: w.method.tool ? objectKey.dec(w.method.tool) : Number(w.method.force === 'blade'),
         box: objectRef.dec(w.box ?? (w.target?.kind === 'box' ? w.target.object : null), ctx),
         door: (w.door ?? (w.target?.kind === 'door' ? w.target.position : null))
             && point.dec(w.door ?? w.target.position),

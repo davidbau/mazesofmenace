@@ -1,4 +1,11 @@
 // hack.js — C ref: hack.c.
+// Phase II extension hooks (API.md Section 2 & 3):
+//   - `hero_step` / `hero_bump`: domove_core() dispatches `hero_step` after test_move()
+//     admits a step (false cancels; hero relocated returns immediately spending 1 turn) and
+//     `hero_bump` when test_move() refuses a step.
+//   - `level.floatState` (ext_float_at): domove() skips swim_move_danger() on a supported
+//     water square; pooleffects() clears uinwater and skips immersion/drowning/water damage.
+//   - Branch name text: passwall refusal in a replacement branch uses ext_branch_name(true).
 import { ext_hook, ext_level_id, ext_float_at, ext_branch_name } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot } from './state.js';
@@ -4697,7 +4704,7 @@ async function domove_core(dx, dy) {
         return;
     }
     if (u.ux !== from.x || u.uy !== from.y) return;
-    if (!ext_float_at(newx, newy) && await swim_move_danger(newx, newy)) {
+    if (!(pooleffects_is_pool(newx, newy) && ext_float_at(newx, newy)) && await swim_move_danger(newx, newy)) {
         game.context.move = 0;
         nomul(0);
         return;

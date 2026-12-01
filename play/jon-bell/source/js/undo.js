@@ -46,6 +46,7 @@ const KEYFRAME_EVERY = 64;
 let request = null;
 export const requestHistory = moves => { request = { moves }; };
 export const takeHistoryRequest = () => { const r = request; request = null; return r; };
+export const hasHistorySeek = hasTail => request !== null && (request.moves !== undefined || hasTail);
 
 export class History {
     log = [];

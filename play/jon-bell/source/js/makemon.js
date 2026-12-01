@@ -1,3 +1,8 @@
+// Phase II Livesnap & undo hooks (FIELDS.md 12.1):
+//   - `align_shift_cache()` exposes the module-level `[move, specialLevel]` cache
+//     for `commandContext.monsterAlignmentCacheMove` / `monsterAlignmentCacheSpecialLevel`
+//     (backed by `stateRoot()` in this file; read in js/livesnap_fields.js and restored in
+//     js/livesnap.js importRecord()).
 import { nh_qsort } from './nhsort.js';
 import { stateRoot, stateShared } from './state.js';
 import { S_HUMAN_MLET } from './const.js';

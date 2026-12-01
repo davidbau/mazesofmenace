@@ -1,3 +1,8 @@
+// Phase II extension & Livesnap hooks (API.md Section 2 & 3, FIELDS.md):
+//   - `fixed` module objects: can_carry() returns 0 and meatobj() skips `ext_obj(otmp)?.fixed`.
+//   - `monster_lifesave` / `monster_killed`: lifesaved_monster() invokes `ext_monster_hook('monster_lifesave', mon)`
+//     when mlifesaver() finds no amulet; mondead() / xkilled() invoke `monster_killed`.
+//   - Livesnap derivation: adj_erinys(abuse) is called by js/livesnap.js importRecord().
 import { object_material } from './mkobj_erosion_meta.js';
 import { discard_minvent, obj_nexto } from './mkobj.js';
 import { stateRoot } from './state.js';
@@ -1832,7 +1837,7 @@ export async function m_consume_obj(mtmp, otmp) {
 
     /* C: non-pets heal by the raw objects[].oc_weight column. */
     if (!ispet && (mtmp.mhp | 0) < (mtmp.mhpmax | 0))
-        healmon(mtmp, OC_WEIGHT[otmp.otyp | 0] | 0, 0);
+        healmon(mtmp, ext_obj(otmp)?.weight ?? (OC_WEIGHT[otmp.otyp | 0] | 0), 0);
 
     if (Has_contents(otmp))
         await meatbox_consume(mtmp, otmp);
@@ -5128,7 +5133,7 @@ export function can_carry(mtmp, otmp) {
     /* objects[otyp].oc_material: MKOBJ_OC_MATERIAL is the RUNTIME table --
      * o_init.js shuffle writes the swapped materials back into it
      * (C o_init.c:141-146), so a shuffled silver appearance is seen here. */
-    if (((MKOBJ_OC_MATERIAL[otyp] | 0) === SILVER_DM) && mon_hates_silver(mtmp)
+    if (((object_material(otmp) | 0) === SILVER_DM) && mon_hates_silver(mtmp)
         && (otyp !== BELL_OF_OPENING_DM
             || (((mtmp.data?.mflags3 | 0) & M3_COVETOUS_DM) === 0 /* !is_covetous */)))
         return 0;

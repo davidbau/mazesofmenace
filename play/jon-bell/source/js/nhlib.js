@@ -1,6 +1,8 @@
 // @ts-nocheck
 // nhlib.lua — Lua library loaded into themes (nethack-c/dat/nhlib.lua).
 // RNG paths here use the game's Lua/core PRNG (rng.c lua context parity: core ISAAC).
+// Phase II Livesnap hook (FIELDS.md 11.5): `quest_text_loaded()` gets/sets
+// `global.scriptState.data.questTextLoaded` (read in scriptState(), restored in importDungeon()).
 // @ts-nocheck — sibling import from hand-maintained js/rng.js.
 import { rn2, rnz } from './rnd.js';
 import { stateRoot } from './state.js';

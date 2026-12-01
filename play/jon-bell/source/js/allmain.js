@@ -1,5 +1,13 @@
+// Phase II game-loop hooks (FIELDS.md, API.md Section 3):
+//   - Livesnap resume guards: js/livesnap.js importRecord() sets `game.context.move = 0` and
+//     `game.program_state.resumed_at_prompt = true`; faithful_input_redraw() immediately clears
+//     and returns without redrawing the imported screen, and moveloop_core_impl() skips
+//     `resume_wish` while `resumed_at_prompt` is true.
+//   - Extension `end_turn` hook: end_turn_callbacks() calls `ext_hook('end_turn', { timeSpent })`
+//     and flushes the screen (`flush_screen(1)`) only when at least one listener is registered.
 import { reroll_menu } from './invent.js';
 import { ext_hook } from './ext_host.js';
+import { hasHistorySeek } from './undo.js';
 import { tty_cliparound, topline_started } from './display.js';
 import { u_init_inventory_attrs } from './u_init.js';
 import { nhlib_com_pager_rng } from './nhlib.js';
@@ -2773,6 +2781,7 @@ async function _faithful_turn_over_stale_yn() {
  * modules' end_turn listeners; with any such listener, the screen is then
  * brought up to date (phase2/extensions/API.md, "The end of a command"). */
 async function end_turn_callbacks() {
+    if (game._pendingDeath || game.program_state?.gameover || hasHistorySeek(false)) return;
     await nh_callback_run(NHCB_END_TURN);
     const listening = ext_hook('end_turn', { timeSpent: !!game.context.move });
     if (listening) {
@@ -3485,7 +3494,8 @@ async function moveloop_core_faithful() {
     // ===================== go.occupation DRIVER — DIG (faithful) =====================
     // C allmain.c:558: end-turn callbacks follow command and vision effects,
     // before the next invocation's occupation/world block.
-    await end_turn_callbacks();
+    if (!_occInsteadOfRhack && !_countRepeatInsteadOfRhack)
+        await end_turn_callbacks();
     // C ref: allmain.c:543-558 — when gm.multi>=0 and go.occupation is set, C's
     // outer for(;;) re-enters moveloop_core, runs the FULL per-turn world block,
     // then calls (*go.occupation)()  and RETURNS before rhack — NO key is read

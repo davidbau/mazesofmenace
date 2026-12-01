@@ -2833,21 +2833,23 @@ export async function cast_chain_lightning() {
                 const bhitpos = game.gb?.bhitpos || game.bhitpos || { x: 0, y: 0 };
                 (game.gn ||= {}).notonhead = (mon.mx !== bhitpos.x || mon.my !== bhitpos.y);
                 /* C spell.c:1041 BZ_U_SPELL(AD_ELEC - 1) */
-                const dmg = !await ext_attack_refused(mon, 'magic:lightning', false) && await _zhitm(mon, BZ_U_SPELL(AD_ELEC - 1), 2);
-                if (dmg) {
-                    /* C spell.c:1049 xkilled(mon, XKILL_GIVEMSG) */
-                    if ((mon.mhp | 0) < 1) await xkilled(mon, XKILL_GIVEMSG);
-                    else {
-                        await pline(`You shock ${mon_nam(mon)}${exclam(dmg)}`);
-                        if (!canseemon(mon) && !game.gn.notonhead) map_invisible(zap.x, zap.y);
+                if (!await ext_attack_refused(mon, 'magic:lightning', false)) {
+                    const dmg = await _zhitm(mon, BZ_U_SPELL(AD_ELEC - 1), 2);
+                    if (dmg) {
+                        /* C spell.c:1049 xkilled(mon, XKILL_GIVEMSG) */
+                        if ((mon.mhp | 0) < 1) await xkilled(mon, XKILL_GIVEMSG);
+                        else {
+                            await pline(`You shock ${mon_nam(mon)}${exclam(dmg)}`);
+                            if (!canseemon(mon) && !game.gn.notonhead) map_invisible(zap.x, zap.y);
+                        }
+                    } else if (canseemon(mon)) {
+                        await pline(`${upstart(mon_nam(mon))} resists.`);
                     }
-                } else if (canseemon(mon)) {
-                    await pline(`${upstart(mon_nam(mon))} resists.`);
-                }
-                if ((mon.mhp | 0) >= 1) {
-                    game.context.forcefight = (game.context.forcefight | 0) + 1;
-                    await wakeup(mon, false);
-                    game.context.forcefight--;
+                    if ((mon.mhp | 0) >= 1) {
+                        game.context.forcefight = (game.context.forcefight | 0) + 1;
+                        await wakeup(mon, false);
+                        game.context.forcefight--;
+                    }
                 }
             }
             if (!zap.strength) continue;

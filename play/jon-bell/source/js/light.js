@@ -1,4 +1,9 @@
 // light.js — port of nethack-c-v5/upstream/src/light.c.
+// Phase II Livesnap & undo hooks (FIELDS.md 10.3):
+//   - `light_chain()` exposes the live light-source linked list (`light_base`) for
+//     js/livesnap.js levelViews(); `lights_rest_snapshot()` restores active lights on
+//     import (js/livesnap.js importSchedules() passes `active.lights.reverse()` because
+//     lights_rest_snapshot() prepends each entry); `stateRoot()` snapshots `light_base`.
 //
 // C ref (light.c:14-38, the file's own header): light sources are kept on a
 // singly linked list rooted at gl.light_base.  The major working function is

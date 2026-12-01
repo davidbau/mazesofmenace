@@ -1,3 +1,4 @@
+import { ext_obj } from './ext_host.js';
 import { xname } from './do_wear.js'; // re-export of objnam.js
 import { Monnam, mon_nam } from './do_name.js';
 import { You_feel, You, pline_mon } from './pline.js';
@@ -328,7 +329,7 @@ const LARGEST_INT  = 32767;
 function obj_weight(obj) {
     const otyp = obj.otyp | 0;
     const quan = Math.max(1, (obj.quan ?? 1) | 0);
-    let wt = (otyp >= 0 && otyp < OC_WEIGHT.length) ? (OC_WEIGHT[otyp] | 0) : 0;
+    let wt = ext_obj(obj)?.weight ?? ((otyp >= 0 && otyp < OC_WEIGHT.length) ? (OC_WEIGHT[otyp] | 0) : 0);
 
     if (Object.hasOwn(obj, 'globby') && obj.globby)
         return (obj.owt | 0);
@@ -998,7 +999,7 @@ function _oc_nutrition_nonfood(obj) {
     const otyp = obj.otyp | 0;
     switch (obj.oclass | 0) {
     case 2: case 3: case 6: /* WEAPON, ARMOR, TOOL */
-        return OC_WEIGHT[otyp] | 0;
+        return ext_obj(obj)?.weight ?? (OC_WEIGHT[otyp] | 0);
     case 4: return 15;  /* RING */
     case 5: return 20;  /* AMULET */
     case 8: return 10;  /* POTION */

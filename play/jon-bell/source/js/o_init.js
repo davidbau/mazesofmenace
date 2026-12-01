@@ -1,5 +1,11 @@
 // @ts-nocheck
 // o_init.c — object init (partial port).
+// Phase II Livesnap StaticOverlays hooks (FIELDS.md 11.4):
+//   - `isWanNothingNodir()` & `object_tough()` supply `staticOverlays.objectDefinitions`
+//     on export (js/livesnap.js staticOverlays()).
+//   - `object_runtime_rest_snapshot({ wandNothingDirection, probabilities, classTotals })`
+//     restores wand-of-nothing direction and object generation probabilities on import
+//     (js/livesnap.js importObjectTable()).
 // @ts-nocheck — sibling imports from hand-maintained js/*.js (see zap.ts).
 // C ref: NetHack 3.7 o_init.c randomize_gem_colors(83-109), setgemprobs(54-81),
 //        oinit(369-372), init_objects preamble.
@@ -54,6 +60,7 @@ import { A_NONE, A_LAWFUL, A_NEUTRAL, A_CHAOTIC, BUFSZ } from './const.js';
 import { update_inventory } from './invent.js';
 import { _interesting_to_discover, _disco_typename, _disco_append_price_quote, _sortloot_classify, OCLASS_NAME, INV_ORDER } from './cmd.js';
 import { align_str } from './insight.js';
+import { ext_types } from './ext_host.js';
 
 /* C ref: include/objects.h:80-108 — MARKER(FIRST_OBJECT, LAST_GENERIC + 1),
  * with LAST_GENERIC == GENERIC_VENOM, the seventeenth and last GENERIC() row.
@@ -513,7 +520,7 @@ export function observe_object(obj) {
      * only STRANGE_OBJECT, not the sixteen other generic markers 2..17). */
     if (oindx >= FIRST_OBJECT && !_observe_hallucinating()) {
         obj.dknown = 1;
-        discover_object(oindx, false, true, false);
+        if (!obj.mod_id) discover_object(oindx, false, true, false);
     }
 }
 function _observe_hallucinating() {
@@ -743,12 +750,12 @@ export async function show_special_discoveries(key) {
         }
     } else {
         for (const art of game.artidisco || []) {
-            const { name, otyp } = ARTILIST[art - 1];
-            let al = ARTI_PROPS[art].al;
+            const { name, otyp, mod_id } = ARTILIST[art - 1];
+            let al = ARTI_PROPS[art]?.al ?? A_NONE;
             if ((al !== A_NONE && ARTI_GIFT_ROLE[art] === game.flags.initrole)
                 || art === quest_info(0))
                 al = [A_LAWFUL, A_NEUTRAL, A_CHAOTIC][game.flags.initalign];
-            lines.push(`  ${name} [${al === A_NONE ? 'non-aligned' : align_str(al)} ${simple_typename(otyp)}]`);
+            lines.push(`  ${name} [${al === A_NONE ? 'non-aligned' : align_str(al)} ${ext_types.objects[mod_id]?.name ?? simple_typename(otyp)}]`);
         }
     }
     if (lines.length > 1) {
@@ -809,13 +816,13 @@ export async function dodiscovered() {
     /* C o_init.c:814; artifact.c:1147-1176, with hack_artifacts():88-105. */
     for (const [i, art] of (g.artidisco || []).entries()) {
         if (i === 0) lines.push(menu_heading_attr_text('Artifacts'));
-        const { name, otyp } = ARTILIST[art - 1];
-        let al = ARTI_PROPS[art].al;
+        const { name, otyp, mod_id } = ARTILIST[art - 1];
+        let al = ARTI_PROPS[art]?.al ?? A_NONE;
         if ((al !== A_NONE && ARTI_GIFT_ROLE[art] === g.flags.initrole)
             || art === quest_info(0))
             al = [A_LAWFUL, A_NEUTRAL, A_CHAOTIC][g.flags.initalign];
         const algnstr = al === A_NONE ? 'non-aligned' : align_str(al);
-        lines.push(`  ${name} [${algnstr} ${simple_typename(otyp)}]`);
+        lines.push(`  ${name} [${algnstr} ${ext_types.objects[mod_id]?.name ?? simple_typename(otyp)}]`);
         ct++;
     }
     /* C o_init.c:782-784 */

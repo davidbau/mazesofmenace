@@ -1,6 +1,10 @@
 // @ts-nocheck
 // dungeon_rng.js — RNG parity for dungeon.c prototype init (excluding init_castle_tune).
 // init_dungeon_dungeons / init_level / place_level / parent_dlevel / add_branch
+// Phase II Extension Sokoban replacement (API.md Section 2, "Replacing Sokoban during dungeon setup"):
+//   - `consumeDungeonInitRng()` passes `DUNGEON_LUA_TABLE` through `ext_dungeon_table()`
+//     (js/ext_host.js), rewriting Sokoban's entry with the replacement branch's levels
+//     (entry level first, `base = levels.length - i`, no `nlevels` variant roll, no `bonetag`).
 import { game } from './gstate.js';
 import { rn1 } from './rng.js';
 import { rn2 } from './rnd.js';

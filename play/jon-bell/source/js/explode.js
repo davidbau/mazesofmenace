@@ -529,8 +529,9 @@ export async function explode(x, y, type, dam, olet, expltype) {
                     continue; /* only <u.ux,u.uy> is affected */
                 }
 
+                const target = m_at(xx, yy) || (u_at(xx, yy) ? u.usteed : null);
                 /* attack_monster "magic:blast": a module monster may evade; the floor is still hit */
-                const evaded = m_at(xx, yy) && await ext_attack_refused(m_at(xx, yy), 'magic:blast', false);
+                const evaded = target && await ext_attack_refused(target, 'magic:blast', false);
                 if (!(u.uswallow && !_expl_mon_moving()))
                     await zap_over_floor(xx, yy, type, expl_shopdamage, false,
                                          exploding_wand_typ);

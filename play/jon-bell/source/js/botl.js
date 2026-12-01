@@ -1,4 +1,10 @@
 // botl.js — C ref: botl.c.
+// Phase II Livesnap presentation hooks (FIELDS.md 14):
+//   - `statusTimeShown`: painting the status line records `game._botlPaintedMoves`;
+//     js/livesnap.js presentationDocument() exports it when it differs from `game.moves`,
+//     and showStatusTime() temporarily swaps `game.moves` and calls `timebot()` on import.
+//   - `status_hilite_linestr_gather()` exports `displayOptions.statusHighlightRules`;
+//     `check_gold_symbol()` derives the gold symbol on Livesnap import.
 import { nh_qsort } from './nhsort.js';
 import { money_cnt } from './hack.js';
 import { CONFUSION, Is_rogue_level, OVERLOADED, P_LANCE, P_MORNING_STAR, P_POLEARMS, P_QUARTERSTAFF, P_UNICORN_HORN, SATIATED, SICK, SLIMED, SLT_ENCUMBER, STARVED, TT_LAVA, gs } from './const.js';

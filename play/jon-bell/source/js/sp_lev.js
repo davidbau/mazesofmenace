@@ -2,6 +2,11 @@
 // sp_lev.ts — Special-level placement helpers.
 // C ref: nethack-c/src/sp_lev.c
 //
+// Phase II Extension level builders (API.md Section 2 & 4):
+//   - `load_special()` checks `ext_builder(name)` (js/ext_host.js) right after `nhl_init()`
+//     and invokes the module's `build(mod.api)` in place of a `.lua` special-level script,
+//     with the active origin-relative level coder (`game.gc.coder`) running `api.des.*`.
+//
 // This file contains the faithful TypeScript port of create_door() and its
 // direct helpers (rnddoor).  The full lspo_door dispatcher and other opcode
 // handlers live elsewhere; this file is scoped to the placement primitive.
@@ -2566,7 +2571,7 @@ async function create_object(o, croom) {
      * the Discworld title table and store the matching novel index. */
     if (named) {
         otmp = await oname(otmp, o.name, ONAME_LEVEL_DEF);
-        if (otmp.otyp === SPE_NOVEL_OTYP) {
+        if (otmp.otyp === SPE_NOVEL_OTYP && !otmp.mod_id) {
             const idx = { value: otmp.novelidx ?? otmp.corpsenm ?? -1 };
             const canonical = lookup_novel(o.name, idx);
             if (canonical != null) {
@@ -3041,7 +3046,7 @@ const NUM_OBJECTS = OC_NAME.length - 1;
 
 /* C monst.h:285 ismnum(x) */
 function ismnum(x) {
-    return x != null && x >= LOW_PM && x < NUMMONS;
+    return x != null && x >= LOW_PM && x < MONS_ROWS.length;
 }
 
 /* mtmp->data->mlet, via the generated mons table this file already uses. */

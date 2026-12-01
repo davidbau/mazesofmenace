@@ -6656,7 +6656,7 @@ export async function hmon(mon, obj, thrown, dieroll) {
      * (uhitm.c:826); an applied polearm only attack_monster (dothrow.c:2257).
      * A refused hit does no damage. */
     const missile = thrown === HMON_THROWN || thrown === HMON_KICKED;
-    if ((missile || thrown === HMON_APPLIED) && await ext_attack_refused(mon, 'projectile', missile)) return true;
+    if (missile && await ext_attack_refused(mon, 'projectile', true)) return true;
     const anger_guards = (mon.mpeaceful
         && (mon.ispriest || mon.isshk
             || mon.data?.pmidx === PM_WATCHMAN || mon.data?.pmidx === PM_WATCH_CAPTAIN));

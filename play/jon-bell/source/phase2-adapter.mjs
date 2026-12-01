@@ -1,39 +1,151 @@
-// phase2-adapter.mjs — the Phase II judge's entry to the port (phase2/README.md).
+// phase2-adapter.mjs — Phase II judge entry point and feature map (phase2/README.md).
 //
-// Exports (phase2/README.md, "Launch config and observation"):
-//   createSession(config, context?)          start a new game, return { session, observation }
+// Exports:
+//   createSession(config, context?)           start a new game -> { session, observation }
 //   importLivesnap(record, config?, context?) validate and resume a Livesnap record
 //
-// Execution model (async park & resume):
-//   One game runs as a single long-lived async call chain: begin() -> for (;;) moveloop_core().
-//   Whenever NetHack reads a key via display.readKey(), it parks a Promise (`awaitedKey`) and
-//   signals `parked()`.  session.step(key) resolves `awaitedKey`, waits for the next park (or
-//   termination), and returns { phase, turn, screen, rng, animationFrames }.  Only one live
-//   session exists per ES module graph (`liveSession`), closed cleanly before the next launch.
+// ── Execution Model & Session Isolation ─────────────────────────────────────
+//   One game runs as an async park-and-resume chain: begin() -> for (;;) moveloop_core().
+//   display.readKey() parks `awaitedKey` and fires `parked()`; step(key) resolves it and returns:
+//     - phase (observe()): 'terminal' if ended; 'command' if game.program_state.command_boundary
+//       (set in js/cmd.js parse(), cleared in readchar_core()); else 'prompt'.
+//     - screen (decodeCells/decodeScreen): VT100/ANSI stream -> 24x80 { ch, color, attr } + cursor
+//       (DEC_GRAPHICS via SO/SI, CSI C/m SGR colors & 1/2/4 attr bits, visible: true).
+//     - rng (observe()): getRngLog() (js/rng.js) slice from rngSeen matching RNG_CALL.
+//     - animationFrames (observe()): nhGame._animByStep slice from framesSeen (js/animframes.js).
+//   Process isolation: single `liveSession` closed via unwind() before next launch;
+//   js/jsmain.js NethackGame.start() calls js/state.js resetState() (restores `game` + all
+//   stateRoot()s from `pristine`); js/ext_host.js ext_load() calls ext_forget_types() when needed.
 //
-// How Undo and Redo route (phase2/UNDO.md, paired with js/undo.js and js/state.js):
-//   - Keyframes: play() calls history.atLoopTop() between moveloop_core() calls (empty stack)
-//     to capture sparse snapshots ({ state: captureState(), atPrompt }) every 64 moves.
-//   - ^Z / ^Y + count: undoMoves() intercepts the undo key at a command boundary (or after
-//     raw count digits) before it reaches NetHack, calls history.seek(-N), and returns
-//     show(point) immediately with rng: [] and animationFrames: [].
-//   - #undo / #redo / cancelled '#': handled in js/cmd.js via requestHistory(); arrive()
-//     consumes takeHistoryRequest() and calls history.seek() or history.join().
-//   - Lazy catch-up replay: after seek(), `history.live` is false.  On the next real key (or
-//     exportLivesnap()), catchUp() unwinds the parked call chain, installs the nearest earlier
-//     keyframe via applyState(), re-enters moveloop_core(), and silently replays the logged
-//     keys — incrementing u.uconduct.reserved1 before any branch mark in `marked`.
-//   - Storage rollback: journalled() wraps context.storage and registers a stateRoot so
-//     applyState() automatically takes back any virtual storage writes made past the keyframe.
+// ── Feature Map 1: Livesnap (phase2/state/FIELDS.md & phase2/README.md) ─────
+//   Core files: js/livesnap.js (orchestration), js/livesnap_codecs.js (symmetric encode/decode
+//   walkers, schema/registry codecs, $ref), js/livesnap_fields.js (declarative record tables).
+//   Adapter flow (phase2-adapter.mjs):
+//     - Export (exportLivesnap()): requires count === '' (settled command boundary), runs catchUp()
+//       if !history.live, extracts trimmed row 0 (`topLine`), calls exportRecord(config, topLine).
+//     - Validation (importLivesnap()): calls js/livesnap.js checkRecord(record, config) BEFORE
+//       closing liveSession (format, 5.0.*, no boundaryReseeding, CONFIG_KEYS w/ tzOffset ?? 0,
+//       no empty jsModules:[], byte-identical ordered modules, modules.v1/moduleState, nextLightSource).
+//     - Bootstrap (Session constructor / begin()): playChargen: !record, beforeChargen: prepareImport()
+//       (decodes role/race/initialGender/name/alignment, tutorial_set_in_config, game.ext.enabled;
+//       rc-only options like `legacy`/`pettype` come from config.nethackrc).  While `building = true`,
+//       readKey() auto-sends Enter (10).  After importRecord(), begin() clears _screens/_cursors/
+//       _blankFrames/_animByStep and stores returned `installRng` on `this.atPrompt`; advance() runs
+//       it AFTER moveloop_core() parks (installing coreCtx/dispCtx via rngContext(), restoring ^P
+//       recall offsets, advancing rngSeen -> rng: []).
+//     - Loop guards: importRecord() sets context.move = 0 & program_state.resumed_at_prompt = true;
+//       js/allmain.js faithful_input_redraw() skips redraw and moveloop_core_impl() skips resume_wish.
+//   Key functions in js/livesnap.js (search by name):
+//     - Defaults: withDefaults(value, node, expand); learnModuleTypes()/likeTypes/inArm() (`like` arms).
+//     - Ownership/order: levelViews() (LEVEL_PIECES + levelStore); ownObjects()/ownMonsters() ->
+//       ctx.partOf; `batches` (current level first, then ascending ledger) for billObjects/timers/
+//       lights vs `manifest.levels` (lexicographic levelId string sort, "level:10" < "level:2").
+//     - Reserved rng.lua: globalDocument() -> rngStream(isaac64_init(seedBytes(currentSeed))).
+//     - Map/presentation: mapDocument() (drops constant MapColumns); presentationDocument()
+//       (drawnGlyphs via js/display.js capture_painted_frame()/displayed_glyph_descriptor(),
+//       statusTimeShown via js/botl.js _botlPaintedMoves); importRecord() preserves mspotted/bc_felt,
+//       skips unchanged reset_customsymbols()/reset_customcolors(), runs docrt() -> restoreMap()
+//       (drawGlyph/showGlyph under in_docrt) -> showStatusTime() (swaps moves around timebot()).
+//     - Subsystems: dungeonState()/importDungeon() (themedRoomsAlignmentOrder, branchOrder unplaced
+//       last, _level_custom, _mapseen_entries); knowledgeState()/importKnowledge()/eggKnowledge()/
+//       vitalityState()/restoreVitality(); staticOverlays()/importObjectTable() (+ js/o_init.js);
+//       tutorialState()/suspendedHero()/importTutorial() (+ js/worn.js, js/nhlua.js); scriptState()
+//       (CALLBACKS/TUTORIAL_FUNCTIONS + js/nhlua.js nhl_callback + js/nhlib.js quest_text_loaded);
+//       historyState()/importHistory() (_ckptToplSlot, js/display.js topline_started); levelDocument()/
+//       importLevel() (stasis_until +/- omoves, reversed engravings & traps, mapDescriptions());
+//       importWorms() (+ js/worm.js); regions (+ js/region.js); importSchedules() (+ js/light.js
+//       lights_rest_snapshot reversed); modulesExtension() & manifest.requirements / config.jsModules.
+//     - Derivations & engine accessors: tux_penalty, prize nomerge, _mapRemoved (MON_LIMBO|MON_DETACH
+//       & usteed), purge_monsters, pending_terrain_effects, youmonst, adj_erinys (js/mon.js),
+//       align_shift_cache (js/makemon.js), bubbles_up (js/mkmaze.js), oracle_keys (js/rumors.js),
+//       js/calendar.js (NETHACK_FIXED_DATETIME/tzOffset -> u.ubirthday); js/livesnap_fields.js
+//       (TIME.birthDatetime, PLAYER.preferredPet, properties HDeaf split, DISPLAY_OPTIONS, COMMAND_CONTEXT).
+//   Codecs (js/livesnap_codecs.js): symmetric [wireName, ownerPath, codec] tables walked only by
+//     encode()/decode() (decode row order matters); mapped()/enumOf()/bitNames()/extended()/ref().
 //
-// How Livesnap routes (phase2/state/FIELDS.md, paired with js/livesnap.js):
-//   - Export: exportLivesnap() checks `this.count === ''` (command boundary), catches up if
-//     needed, extracts row 0 (`topLine`), and delegates to exportRecord(config, topLine).
-//   - Import: importLivesnap() runs checkRecord() first (refusing before closing any live
-//     session), launches a bootstrap NethackGame with `beforeChargen: () => prepareImport()`
-//     while `building = true` auto-answers startup pauses with Enter, overwrites the game via
-//     importRecord(), and defers PRNG + ^P recall installation to `this.atPrompt` so it runs
-//     after moveloop_core() parks at the command boundary (guaranteeing rng: []).
+// ── Feature Map 2: JavaScript Extension API (phase2/extensions/API.md) ──────
+//   Core files: js/ext_host.js (lifecycle, validation, branch metadata, hook dispatch, api.state
+//   validation/restore), js/ext_api.js (OPERATIONS, Proxy-guarded api, views, des/map/monster ops),
+//   js/ext_types.js (object/monster/artifact type builders), js/ext_permute.js (permuteRectangles).
+//   Lifecycle, loading & selection:
+//     - Validation & selection: ext_configure() (called in Session constructor, 0 JS/0 RNG),
+//       ext_new_game() (defaultEnabled), ext_mods_option() (js/options.js OPTIONS=mods:),
+//       ext_selector_accept() (js/chargen_ui.js playChargen() '?' / extSelector()), all routing
+//       through select() (at most one module per replaced branch, stored in listing order).
+//     - In-memory loading: ext_load() (js/jsmain.js after chargen) runs static check_api_uses()
+//       against ext_provides() (plus runtime guard_api Proxy in js/ext_api.js), compiles files into
+//       base64 data: URLs via module_url() (blocking path escapes, cycles, dynamic import()), runs
+//       install(api), validates definition/levels/notices, then calls ext_build_types(loaded).
+//   Custom types (js/ext_types.js):
+//     - Objects: NOT new otyps — reuse `like` otyp + `obj.mod_id` (stamped in js/mkobj.js via
+//       game.ext.making), read via ext_obj()/Is_box()/Is_container() (js/ext_host.js).
+//     - Monsters: appended as real species indexes >= NUMMONS (383) across MONSTER_COLUMNS
+//       (G_NOGEN, ~G_GENO, recomputed difficulty via mstrength); drawn with `like` glyph + custom
+//       `mcolor` in js/display.js (_mon_mcolor, _render_monster_glyph, show_detected_monster_glyph).
+//     - Artifacts: appended to objnam.js ARTILIST (1-based index after NROFARTIFACTS) + ARTI_NOGEN.
+//     - Bones blocked when any module entity is present: js/bones.js can_make_bones().
+//   Sokoban replacement, object/artifact rules, & branch features across engine files:
+//     - Sokoban rewrite & builders: ext_dungeon_table() (js/dungeon_rng.js, omits nlevels/bonetag),
+//       ext_level_id() (`levels[levels.length - dlevel]`), ext_builder() (js/sp_lev.js load_special),
+//       api.des.* / to_lua() / des() (js/ext_api.js: origin-relative in build, temp (0,0) at runtime).
+//     - `fixed`: js/pickup.js (lift_object, autopick_testobj), js/mon.js (can_carry, meatobj).
+//     - `holds: false`: js/pickup.js (in_container, tipcontainer_gettarget),
+//       js/cmd.js (_drop_doname/doname_body/_weapon_prinv_line), js/objnam.js (doname_base),
+//       js/ext_api.js (monster.stow).
+//     - `identified: true` & `#force`: js/do_name.js (oname -> fully_identify_obj preserving bknown),
+//       js/objnam.js (obj_is_pname exempting bknown/lknown), js/lock.js (forcelock -> breakchestlock).
+//     - Kept artifacts: js/ext_api.js (consume sets NO_ORIGIN in _artiexist; createObject checks is_kept).
+//     - `level.floatState` (ext_float_at): js/hack.js (pooleffects, domove), js/dothrow.js
+//       (hurtle_step), js/ext_api.js (map.setStructure, teleport), js/do.js (transfer_landing).
+//     - `level.stashState` (ext_stashes): js/do.js (cant_go_back endgame retention / discard_migrations),
+//       js/end.js (really_done identify, disclose container_contents, artifact_score/contained_gold).
+//     - `api.map.reflect` / `reflectionState`: js/ext_api.js (game.ext.reflect), js/display.js
+//       (show_reflection, newsym, _flush_screen_repaint), js/do.js (goto_level clears after
+//       level_leave), js/ext_host.js (ext_restore rebuilds from reflectionState on import).
+//     - `map_description` / `setDescription`: js/ext_api.js (level.mapdesc), js/display.js
+//       (map_landmark), js/cmd.js (_tree_class_description farlook), js/ext_permute.js (animate
+//       hides mapdesc while sliding, permute_rectangles shifts keys).
+//     - `permuteRectangles`: js/ext_permute.js (check_arguments, structures atomic refusal,
+//       frame_offsets, animate, permute_rectangles).
+//     - `api.transfer` & `api.monster.transfer`: js/ext_api.js, js/do.js (deferred_goto /
+//       transfer_landing with enexto_out fallback), js/dog.js (migrate_to_level / migrating_mons).
+//     - UI integration: #version in js/version.js (doextversion), '?' notices in js/pager.js,
+//       #conduct rulesName/conducts in js/insight.js (show_conduct), waterNames in js/pager.js
+//       (waterbody_name), monster `killer` in js/end.js (done_in_by).
+//   Event hooks (`ext_hook` / `HOOKS` in js/ext_host.js — listing then registration order,
+//   structuredClone payload, 4 stop rules, sync undefined when no listeners):
+//     - cmd_before: js/cmd.js can_do_extcmd()            | hero_step / hero_bump: js/hack.js domove_core()
+//     - hero_kick: js/dokick.js dokick()                 | hero_climb: js/do.js doup()
+//     - pick_lock: js/lock.js pick_lock() (ext_pick_lock)| pickup: js/cmd.js _pickup_lift_list()
+//     - monster_lifesave/killed: js/mon.js               | monster_action/attack_hero: monmove.js/mhitu.js
+//     - object_used: js/invent.js ext_object_used()      | chat: js/sounds.js
+//     - level_leave/level_travel: js/do.js goto_level()  | end_turn: js/allmain.js end_turn_callbacks()
+//     - door_message: ext_door()/ext_door_message() (js/ext_host.js) + js/pline.js pline() (one-shot
+//       disarm; box locks pass x=undefined; called from lock.js/dokick.js/dig.js/zap.js/monmove.js)
+//     - attack_monster / hero_attack_monster: ext_attack_refused() (js/ext_host.js; called from
+//       uhitm.js/dothrow.js/mthrowu.js/zap.js/explode.js/muse.js/read.js/mhitm.js/mhitu.js)
+//
+// ── Feature Map 3: Undo and Redo (phase2/UNDO.md) ───────────────────────────
+//   Core files: phase2-adapter.mjs, js/undo.js (History, requestHistory/takeHistoryRequest),
+//   js/state.js (captureState/applyState/resetState, stateRoot, frozen/twin structural sharing,
+//   IMMUTABLE).  UI & options: js/cmd.js, js/options.js / js/doset_data.js, js/insight.js, js/end.js.
+//     - Sparse keyframes & O(1) seek: play() calls history.atLoopTop() between moveloop_core()
+//       calls (empty async stack) to snapshot `{ state: captureState(), atPrompt }` every 64 moves.
+//       api.state lives in `game.ext.state` inside `game` (snapshotted automatically) while
+//       `loaded`/listeners/`ext_types` live outside `game` (no rebuild needed on undo).
+//     - ^Z / ^Y + count & OPTIONS=!undo: arrive() sets `undoKey = game.iflags.undo === false ? null :
+//       (Cmd.swap_yz ? CTRL_Y : CTRL_Z)`; undoMoves() intercepts at command boundary or after raw
+//       count digits (preceded by 'n' when Cmd.num_pad; 0^Z passes through), calling history.seek(-N)
+//       and returning show(point) immediately with rng: [] and animationFrames: [].
+//     - #undo / #redo / cancelled '#': un-autocompleted in js/cmd.js (tty_get_ext_cmd_inner /
+//       doextcmd / dispatch_command doundo/doredo) calling requestHistory(); arrive() consumes
+//       takeHistoryRequest() and calls history.seek() or history.join().
+//     - Lazy catch-up & undo conduct: on the next real key (or exportLivesnap()), catchUp() unwinds
+//       the parked chain, applies the nearest earlier keyframe via applyState(), and silently replays
+//       logged keys from history.route() — bumping game.u.uconduct.reserved1 before branch marks in
+//       `marked` (disclosed in js/insight.js show_conduct() and js/end.js).
+//     - Storage rollback: journalled() wraps context.storage and registers a stateRoot() recording
+//       journal.length so applyState() calls storage.takeBack() to revert writes past the keyframe.
 import { NethackGame } from './js/jsmain.js';
 import { GameDisplay } from './js/game_display.js';
 import { moveloop_core } from './js/allmain.js';
@@ -43,7 +155,7 @@ import { frameTextUtf8 } from './js/frame_utf8.js';
 import { exportRecord, checkRecord, prepareImport, importRecord } from './js/livesnap.js';
 import { ext_configure, ExtensionError } from './js/ext_host.js';
 import { applyState, captureState, stateRoot } from './js/state.js';
-import { History, takeHistoryRequest } from './js/undo.js';
+import { History, hasHistorySeek, takeHistoryRequest } from './js/undo.js';
 
 const ROWS = 24, COLS = 80;
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
@@ -171,12 +283,11 @@ class Session {
             this.awaitedKey = { resolve, reject };
             this.parked();
         });
-        this.nhGame._pendingDisplay = display;
+        this.display = this.nhGame._pendingDisplay = display;
         this.history = new History(config.historyLimit);
         this.count = null;       // keys typed at a command boundary so far, while they form a count
         this.branched = false;   // the move being typed began by discarding waiting moves
         this.rngSeen = 0;
-        this.framesSeen = 0;
         this.ended = false;
     }
 
@@ -206,6 +317,13 @@ class Session {
                 // `installRng()`, so catchUp() to frame 0 must re-run `atPrompt`.
                 this.history.atLoopTop(() => ({ state: captureState(), atPrompt: this.atPrompt }));
                 await moveloop_core();
+                // #undo, #redo, and a cancelled '#' with a redo tail seek immediately
+                // without entering the next moveloop_core() (which could fire deferred
+                // prompts like resume_wish before returning to parse()).
+                if (this.history.live && hasHistorySeek(this.history.hasTail)) {
+                    game.program_state.command_boundary = true;
+                    await this.display.readKey();
+                }
             }
         } catch (error) {
             // NetHack leaves through nh_terminate(); anything else is a defect in the
@@ -226,11 +344,12 @@ class Session {
         if (!this.record) return;
         const installRng = await importRecord(this.record);
         this.atPrompt = () => {
-            installRng();
+            const screen = installRng();
+            if (screen !== undefined) this.nhGame._screens[this.nhGame._screens.length - 1] = screen.replace(/[\x80-\xff]/g, '\x1b[1C');
             this.rngSeen = getRngLog().length;
         };
         this.building = false;
-        for (const captured of ['_screens', '_cursors', '_blankFrames', '_animByStep']) this.nhGame[captured].length = 0;
+        for (const captured of ['_screens', '_cursors', '_blankFrames', '_animByStep', '_rngSlices']) this.nhGame[captured].length = 0;
     }
 
     // Abandon the game's call chain where it waits for a key.
@@ -239,6 +358,22 @@ class Session {
         this.awaitedKey?.reject(new Error(END_OF_INPUT));
         await this.running;
         this.unwinding = false;
+    }
+
+    // Retain only the latest captured screen/cursor (jsmain.js reads _cursors.at(-1))
+    // so long sessions and catchUp() replays do not pile up per-keystroke frames.
+    trimCapture() {
+        const g = this.nhGame;
+        const blank = g._blankFrames.at(-1);
+        const isBlank = blank?.at === g._screens.length;
+        if (g._screens.length > 1) {
+            g._screens[0] = g._screens.at(-1); g._screens.length = 1;
+            g._cursors[0] = g._cursors.at(-1); g._cursors.length = 1;
+        }
+        g._blankFrames.length = 0;
+        if (isBlank) g._blankFrames.push({ at: g._screens.length, cursor: blank.cursor });
+        g._animByStep.length = 0;
+        g._rngSlices.length = 0;
     }
 
     // Bring the game to the history cursor after undo or redo: restore the
@@ -252,10 +387,11 @@ class Session {
         for (const [i, key] of keys.entries()) {
             if (marked.has(i)) game.u.uconduct.reserved1++;
             await this.advance(() => this.awaitedKey.resolve(key));
+            this.trimCapture();
         }
         takeHistoryRequest();   // a replayed '#' prompt asks for nothing
         this.rngSeen = getRngLog().length;
-        this.framesSeen = this.nhGame._animByStep.length;
+        this.trimCapture();
         this.history.live = true;
     }
 
@@ -270,10 +406,9 @@ class Session {
 
     observe() {
         const { text, cursor } = this.shot();
-        const { _animByStep } = this.nhGame;
-        const animationFrames = _animByStep.slice(this.framesSeen).flat()
+        const animationFrames = this.nhGame._animByStep.flat()
             .map(frame => decodeScreen(frame.screen, frame.cursor));
-        this.framesSeen = _animByStep.length;
+        this.trimCapture();
         const log = getRngLog();
         const rng = log.slice(this.rngSeen).filter(call => RNG_CALL.test(call));
         this.rngSeen = log.length;
@@ -362,6 +497,7 @@ class Session {
     async close() {
         if (liveSession === this) liveSession = null;
         await this.unwind();
+        takeHistoryRequest();
     }
 }
 

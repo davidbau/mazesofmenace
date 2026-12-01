@@ -1,5 +1,10 @@
 // js/do_name.js — port of nethack-c/src/do_name.c
 //
+// Phase II extension rules (API.md Section 2, content.artifacts):
+//   - `identified: true` module artifacts: right after artifact_exists() in oname(),
+//     if `ext_artifact(obj)?.identified` is set, saves `obj.bknown`, calls fully_identify_obj(obj)
+//     (0 RNG), and restores `obj.bknown` so everything except curse status is known.
+//   - Module objects are excluded from `#call` (call_ok) and matched by `mod_id` in do_oname()/oname().
 
 import { ext_artifact } from './ext_host.js';
 import { fully_identify_obj } from './invent.js';
@@ -595,7 +600,7 @@ async function do_oname(obj) {
      * allowed through to oname(), which creates the artifact just as C does. */
     const candidate = artifact_name_exported(buf, true);
     if (candidate && (_restrict_name(obj, candidate.name)
-                      || exist_artifact(obj.otyp, candidate.name))) {
+                      || exist_artifact(obj.otyp, candidate.name, obj.mod_id))) {
         const canonical = candidate.name;   /* C:333 Strcpy(buf, aname) */
         /* for "the Foo of Bar", only scuff the "Foo of Bar" part */
         const pre = !strncmpi(canonical, 'the ', 4) ? canonical.slice(0, 4) : '';
@@ -617,7 +622,7 @@ async function do_oname(obj) {
         const conduct = (game.u.uconduct ||= {});
         conduct.literate = (conduct.literate | 0) + 1; /* C do_name.c:356 */
         buf = slipped;
-    } else if (candidate && (obj.otyp | 0) === candidate.otyp) {
+    } else if (candidate && (obj.otyp | 0) === candidate.otyp && obj.mod_id === candidate.mod_id) {
         buf = candidate.name; /* C do_name.c:356-363: canonical Sting/Orcrist */
     }
     await oname(obj, buf, ONAME_VIA_NAMING | ONAME_KNOW_ARTI);
@@ -805,7 +810,7 @@ function minimal_monnam_body(mon, ckloc) {
     if (!mon.data) return '[Null mon->data]';
     const mndx = mon.data.pmidx | 0;
     if (mndx < 0) return `[Invalid mon->data ${mndx} < 0]`;
-    if (mndx >= NUMMONS) return `[Invalid mon->data ${mndx} >= ${NUMMONS}]`;
+    if (!ismnum(mndx)) return `[Invalid mon->data ${mndx}]`;
     if (ckloc && mndx === PM_LONG_WORM && mon.mx
         && monster_at(mon.mx, mon.my) !== mon)
         return `${pmname(permonstTemplate(PM_LONG_WORM_TAIL), Mgender(mon))} <${mon.mx | 0},${mon.my | 0}>`;
@@ -917,7 +922,7 @@ export async function oname(obj, name, oflgs) {
        Also trying to create an artifact shouldn't de-artifact
        it (e.g. Excalibur from prayer). In this case the object
        will retain its current name. */
-    if ((obj.oartifact | 0) || (lth && exist_artifact(obj.otyp, nm)))
+    if ((obj.oartifact | 0) || (lth && exist_artifact(obj.otyp, nm, obj.mod_id)))
         return obj;
 
     new_oname(obj, lth); /* C do_name.c:395: removes the previous name. */

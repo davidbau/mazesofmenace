@@ -1932,6 +1932,7 @@ export async function zapyourself(obj, ordinary) {
 
 
 export async function zapnodir(obj) {
+    if (obj?.mod_id) return;
     const g = game;
     const otyp = obj ? (obj.otyp | 0) : 0;
     let known = false;
@@ -2571,7 +2572,9 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
                  * exactly as the jump does. */
                 const steed = u.usteed;
                 g.notonhead = (steed.mx !== g.bhitpos.x || steed.my !== g.bhitpos.y);
-                if (!forcemiss && zap_hit(find_mac(steed), spell_type)) {
+                if (await ext_attack_refused(steed, `magic:${RAY_KIND[damgtype]}`, false)) {
+                    /* evaded by module-owned steed */
+                } else if (!forcemiss && zap_hit(find_mac(steed), spell_type)) {
                     if (await _buzz_hit_monster(steed, type, nd, fltyp, sayhit))
                         break;
                     range -= 2;
@@ -5384,7 +5387,7 @@ export async function weffects(obj) {
      * directional RAY/spell else-branch); IMMEDIATE and NODIR do NOT disclose. */
     let disclose = false;
     /* C zap.c:3437-3439: a steed zapped from above (dz > 0) is hit via zap_steed. */
-    const dir = oc_dir_of(otyp);
+    const dir = (obj?.mod_id && (obj.oclass | 0) === WAND_CLASS) ? NODIR : oc_dir_of(otyp);
     if (g.u.usteed && dir !== NODIR && !(g.u.dx | 0) && !(g.u.dy | 0)
         && (g.u.dz | 0) > 0 && await zap_steed(obj)) {
         disclose = true;
@@ -6221,7 +6224,7 @@ export async function dozap() {
     /* C zap.c:2642; shk.c:5739 — bill normal use before zappable(). */
     check_unpaid_usage(obj, false);
     /* C zap.c:2639: need_dir = objects[obj->otyp].oc_dir != NODIR */
-    const need_dir = (oc_dir_of(obj.otyp | 0) !== NODIR);
+    const need_dir = !(obj.mod_id && (obj.oclass | 0) === WAND_CLASS) && (oc_dir_of(obj.otyp | 0) !== NODIR);
     /* C zap.c:2640: zappable(obj) — consume a charge (rn2(121) only when spe==0). */
     /* C zap.c:2645-2646: the !zappable arm is the HEAD of dozap's else-if
      * chain, not an early return: control still reaches the shared tail
@@ -6531,7 +6534,7 @@ async function cancel_item(obj) {
         || otyp === CI_POT_SICKNESS
         || (otyp === CI_POT_WATER && (!!obj.blessed || !!obj.cursed))
         /* not magic; cancels to blank spellbook */
-        || otyp === CI_SPE_NOVEL) {
+        || (otyp === CI_SPE_NOVEL && !obj.mod_id)) {
         const cancelled_spe = ((obj.oclass | 0) === CI_WAND_CLASS
                                || otyp === CI_CRYSTAL_BALL) ? -1 : 0;
 

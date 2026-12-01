@@ -2985,7 +2985,7 @@ function touch_artifact_mv(_otmp, _mtmp) {
 async function _m_consume_metal_obj_mv(mtmp, otmp) {
     const ispet = !!(mtmp.mtame | 0);
     if (!ispet && (mtmp.mhp | 0) < (mtmp.mhpmax | 0))
-        healmon(mtmp, OC_WEIGHT[otmp.otyp | 0] | 0, 0);
+        healmon(mtmp, ext_obj(otmp)?.weight ?? (OC_WEIGHT[otmp.otyp | 0] | 0), 0);
     /* C:1401-1402 `if (Has_contents(otmp)) meatbox(mtmp, otmp);` — Has_contents
      * is `otmp->cobj != 0` (obj.h:334).  No vanilla container is metallic
      * (LARGE_BOX/CHEST are WOOD, ICE_BOX PLASTIC, the bags CLOTH), so this arm
@@ -3173,9 +3173,9 @@ export async function dochugw(mtmp, chug) {
      * turn in place of NetHack's AI. */
     const owned = chug && ext_mon(mtmp.mnum);
     const replaced = owned && await ext_monster_hook('monster_action', mtmp, { phase: 'before' }) === false;
-    /* a monster its "before" listener let die has had its turn (dochug() returns 1) */
-    const rd = !chug || replaced ? 0 : owned && mtmp.mhp < 1 ? 1 : await dochug(mtmp);
-    if (owned && !replaced && mtmp.mhp > 0 && mtmp.mx)
+    /* a monster its "before" listener let die or leave has had its turn (dochug() returns 1) */
+    const rd = !chug || replaced ? 0 : owned && (mtmp.mhp < 1 || mon_offmap(mtmp)) ? 1 : await dochug(mtmp);
+    if (owned && !replaced && mtmp.mhp > 0 && !mon_offmap(mtmp))
         await ext_monster_hook('monster_action', mtmp, { phase: 'after' });
 
     /* Check whether hero notices monster and stops current activity.
@@ -3298,7 +3298,7 @@ export function stuff_prevents_passage(mtmp) {
             && typ !== SPP_LUMP_OF_ROYAL_JELLY
             && (obj.oclass | 0) !== SPP_AMULET_CLASS
             && (obj.oclass | 0) !== SPP_RING_CLASS
-            && (obj.oclass | 0) !== SPP_VENOM_CLASS && typ !== SPP_SACK
+            && (obj.oclass | 0) !== SPP_VENOM_CLASS && (!!obj.mod_id || (typ !== SPP_SACK
             && typ !== SPP_BAG_OF_HOLDING && typ !== SPP_BAG_OF_TRICKS
             && !(typ === SPP_TALLOW_CANDLE || typ === SPP_WAX_CANDLE)
             && typ !== SPP_OILSKIN_SACK && typ !== SPP_LEASH
@@ -3306,7 +3306,7 @@ export function stuff_prevents_passage(mtmp) {
             && typ !== SPP_TOWEL
             && typ !== SPP_TIN_WHISTLE && typ !== SPP_MAGIC_WHISTLE
             && typ !== SPP_MAGIC_MARKER && typ !== SPP_TIN_OPENER
-            && typ !== SPP_SKELETON_KEY && typ !== SPP_LOCK_PICK)
+            && typ !== SPP_SKELETON_KEY && typ !== SPP_LOCK_PICK)))
             return true;
         if (_spp_is_container(obj) && obj.cobj)
             return true;

@@ -1,8 +1,12 @@
 // Core Lua lifetime and callbacks: frozen v5 src/nhlua.c and decl.c.
 // Lua execution belongs to the authored interpreter; callback bodies remain
 // the actual dat/nhcore.lua / nhlib.lua functions, not JS approximations.
+// Phase II Livesnap & undo hooks (FIELDS.md 4.1, 11.5):
+//   - `nhl_callback()` re-registers tutorial Lua callbacks (`tutorial_cmd_before`,
+//     `tutorial_enter`, `tutorial_leave`, `tutorial_turn`) on Livesnap import (js/livesnap.js).
+//   - `tutorial_hunger_completed()` gets/sets `global.tutorial.hungerWarningCompleted`.
 import { game } from './gstate.js';
-import { stateRoot } from './state.js';
+import { stateRoot, IMMUTABLE } from './state.js';
 import { createLevelLuaState } from './lua/nh_state.js';
 import { LuaTable } from './lua/interp.js';
 import { tokenize } from './lua/lexer.js';
@@ -396,6 +400,30 @@ export function tutorial_hunger_completed(completed) {
     if (completed) events?.set(1, null);
     return !!events && events.get(1) === null;
 }
+
+// Snapshot mutable luacore tables (luacore itself is shared outside cloneGraph):
+// nh_lua_variables holds registered callbacks (_CB_*) and persistent Lua vars;
+// tutorial_events holds the tutorial's removable hunger event.
+function snapLuaTable(t) {
+    return t instanceof LuaTable ? [...t.entries()].map(([k, v]) => [k, v instanceof LuaTable ? snapLuaTable(v) : v]) : null;
+}
+function restoreLuaTable(t, saved) {
+    if (!(t instanceof LuaTable) || !saved) return;
+    for (const [k] of [...t.entries()]) t.set(k, null);
+    for (const [k, v] of saved) {
+        if (Array.isArray(v)) { const sub = new LuaTable(); restoreLuaTable(sub, v); t.set(k, sub); }
+        else t.set(k, v);
+    }
+}
+stateRoot(() => {
+    const L = game.gl?.luacore;
+    return L ? { [IMMUTABLE]: true, vars: snapLuaTable(L.getGlobal('nh_lua_variables')), events: snapLuaTable(L.getGlobal('tutorial_events')) } : null;
+}, saved => {
+    const L = game.gl?.luacore;
+    if (!L || !saved) return;
+    restoreLuaTable(L.getGlobal('nh_lua_variables'), saved.vars);
+    restoreLuaTable(L.getGlobal('tutorial_events'), saved.events);
+});
 
 // C nhlua.c:1722. Save by value only what C stores by value. Inventory and
 // monster pointers retain their identity; all inventory effects use the
