@@ -10,9 +10,9 @@
 //     - screen (decodeScreen/decodeCells/decodeRow): per-row cached VT100/ANSI decoder -> 24x80
 //       frozen { ch, color, attr } + clamped cursor (visible: true); SO/SI (0x0e/0x0f) DEC_GRAPHICS,
 //       CSI C skip, CSI m SGR (0/39 default, 30..37->0..7, 90..97->8..15, 1=bold=2, 4=ul=4, 7=inv=1).
-//     - rng & animationFrames (observe()): nhGame._animByStep.flat().map(decodeScreen) + trimCapture()
-//       (trims _screens/_cursors to 1, clears _animByStep/_rngSlices); getRngLog() (js/rng.js) slice
-//       from rngSeen filtered by RNG_CALL.
+//     - rng & animationFrames (observe()): decode intermediate frames, then trimCapture()
+//       (trims _screens/_cursors to 1, clears _animByStep/_rngSlices); filter getRngLog()
+//       (js/rng.js) from rngSeen, without an intermediate log slice.
 //   Clock: Session passes env: { NETHACK_FIXED_DATETIME: config.datetime, tzOffset: config.tzOffset ?? 0 }
 //     to NethackGame -> js/calendar.js getnow() (+ js/display.js session_tz_seconds()) -> u.ubirthday.
 //   Isolation: single `liveSession` closed via unwind() before next launch; js/jsmain.js start()
@@ -119,7 +119,7 @@
 //   Core files: phase2-adapter.mjs, js/undo.js (History, requestHistory/takeHistoryRequest/hasHistorySeek),
 //   js/state.js (captureState/applyState/resetState, stateRoot, frozen/twin sharing, IMMUTABLE, CLONE).
 //     - Sparse keyframes & O(1) seek: play() calls history.atLoopTop() between moveloop_core() calls
-//       to snapshot `{ state: captureState(), atPrompt }` every KEYFRAME_EVERY = 40 moves.  api.state
+//       to snapshot `{ state: captureState(), atPrompt }` every KEYFRAME_EVERY = 64 moves.  api.state
 //       lives in `game.ext.state` (snapshotted automatically); `loaded`/listeners/`ext_types` stay outside `game`.
 //     - ^Z / ^Y + count & OPTIONS=!undo: arrive() sets `undoKey = iflags.undo === false ? null :
 //       (Cmd.swap_yz ? CTRL_Y : CTRL_Z)`; undoMoves() intercepts at command boundary or after raw
@@ -153,10 +153,10 @@ const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
 
 // The port keeps the terminal as text: rows separated by '\n', SGR colour and
 // attribute changes, ESC[nC to skip columns, and SO/SI around DECgraphics bytes.
-// Only the latest text and its per-row decodes are cached; callers get their own rows.
+// Decoded screens are immutable, so observations and history can share their rows.
 const HIGH_BYTE = /[\x80-\xff]/;
-const BLANK_ROW = Array(COLS).fill(BLANK_CELL);
-let decodedText, decodedCells;
+const BLANK_ROW = Object.freeze(Array(COLS).fill(BLANK_CELL));
+let decodedText, decodedCells, decodedScreen;
 const rowCacheText = Array(ROWS), rowCacheIn = Int32Array.from({ length: ROWS }, () => -1);
 const rowCacheOut = new Int32Array(ROWS), rowCacheCells = Array(ROWS);
 
@@ -165,7 +165,7 @@ function decodeRow(line, state) {
     let color = (state >>> 4) === 256 ? 'default' : (state >>> 4);
     let attr = (state >>> 1) & 7, graphics = (state & 1) !== 0;
     if (HIGH_BYTE.test(line)) line = frameTextUtf8(line);
-    const cells = Array(COLS).fill(BLANK_CELL);
+    const cells = Array(COLS).fill(BLANK_CELL), modes = [];
     let col = 0;
     for (let i = 0; i < line.length; i++) {
         const c = line.charCodeAt(i);
@@ -194,13 +194,26 @@ function decodeRow(line, state) {
             if (c < 0x80) shown = graphics ? DEC_GRAPHICS[c - DEC_FIRST] ?? line[i] : line[i];
             else { shown = String.fromCodePoint(line.codePointAt(i)); i += shown.length - 1; }
             if (col < COLS) {
+                modes[col] = graphics;
                 cells[col] = shown === ' ' && color === 'default' && !attr
                     ? BLANK_CELL : Object.freeze({ ch: shown, color, attr });
             }
             col++;
         }
     }
-    return { cells, out: (graphics ? 1 : 0) | (attr << 1) | ((color === 'default' ? 256 : color) << 4) };
+    // The kit RLE replaces five identical styled blanks with a cursor skip.
+    // Coalesce redundant SGR wrappers too, as C's cell serializer does.
+    for (let start = 0; start < COLS;) {
+        const a = cells[start];
+        let end = start + 1;
+        if (a.ch === ' ' && (a.attr || a.color !== 'default')) {
+            while (end < COLS && cells[end].ch === ' ' && cells[end].attr === a.attr
+                && cells[end].color === a.color && modes[end] === modes[start]) end++;
+            if (end - start >= 5) cells.fill(BLANK_CELL, start, end);
+        }
+        start = end;
+    }
+    return { cells: Object.freeze(cells), out: (graphics ? 1 : 0) | (attr << 1) | ((color === 'default' ? 256 : color) << 4) };
 }
 
 // decodeRow() unpacks (color<<4 | attr<<1 | graphics), converts high bytes via frameTextUtf8(),
@@ -223,7 +236,7 @@ function decodeCells(text) {
             cells[r] = rowCacheCells[r] = decoded.cells;
         }
     }
-    return cells;
+    return Object.freeze(cells);
 }
 
 function decodeScreen(text, cursor) {
@@ -233,7 +246,10 @@ function decodeScreen(text, cursor) {
     }
     const [cursorCol, cursorRow] = cursor ?? [0, 0];
     const clamp = (value, size) => Math.min(Math.max(value | 0, 0), size - 1);
-    return { cells: decodedCells.map(row => row.slice()), cursor: { row: clamp(cursorRow, ROWS), col: clamp(cursorCol, COLS), visible: true } };
+    const row = clamp(cursorRow, ROWS), col = clamp(cursorCol, COLS);
+    if (decodedScreen?.cells !== decodedCells || decodedScreen.cursor.row !== row || decodedScreen.cursor.col !== col)
+        decodedScreen = Object.freeze({ cells: decodedCells, cursor: Object.freeze({ row, col, visible: true }) });
+    return decodedScreen;
 }
 
 // The message the port's replay path uses, and tolerates, when its keys run out.
@@ -297,6 +313,8 @@ class Session {
             playChargen: !record,
             beforeChargen: record && (() => prepareImport(record)),
         });
+        // observe() consumes the canonical log directly, without per-input log copies.
+        this.nhGame._captureRngSlices = false;
         const display = new GameDisplay(null);
         // The game asks for every key here.  While it is being unwound the answer is
         // the one a replay that ran out of keys gets, which ends its call chain.
@@ -319,7 +337,7 @@ class Session {
     async advance(go) {
         const parked = new Promise(resolve => { this.parked = resolve; });
         go();
-        await Promise.race([parked, this.running]);
+        await parked;
         this.atPrompt?.();
         this.atPrompt = null;
     }
@@ -329,6 +347,8 @@ class Session {
     // the history takes its state frames.
     launch(begin) {
         this.running = this.play(begin);
+        // Wake the current advance on termination without retaining a handler for every key.
+        this.running.then(() => this.parked());
     }
 
     async play(begin) {
@@ -425,11 +445,13 @@ class Session {
 
     observe() {
         const { text, cursor } = this.shot();
-        const animationFrames = this.nhGame._animByStep.flat()
-            .map(frame => decodeScreen(frame.screen, frame.cursor));
+        const animationFrames = [];
+        for (const frames of this.nhGame._animByStep)
+            for (const frame of frames) animationFrames.push(decodeScreen(frame.screen, frame.cursor));
         this.trimCapture();
         const log = getRngLog();
-        const rng = log.slice(this.rngSeen).filter(call => RNG_CALL.test(call));
+        const rng = [];
+        for (let i = this.rngSeen; i < log.length; i++) if (RNG_CALL.test(log[i])) rng.push(log[i]);
         this.rngSeen = log.length;
         const phase = this.ended ? 'terminal'
             : game.program_state?.command_boundary ? 'command' : 'prompt';
@@ -441,7 +463,7 @@ class Session {
     show(point) {
         this.count = '';
         this.branched = false;
-        return { phase: 'command', turn: point.turn, screen: decodeScreen(point.text, point.cursor), rng: [], animationFrames: [] };
+        return { phase: 'command', turn: point.turn, screen: point.screen, rng: [], animationFrames: [] };
     }
 
     // The game has stopped.  At a command boundary the keys typed since the last
@@ -456,7 +478,7 @@ class Session {
             return this.show(history.seek(request.moves ?? 0));
         }
         const point = {
-            ...this.shot(),
+            screen: observation.screen,
             turn: observation.turn,
             undoKey: game.iflags.undo === false ? null : game.Cmd.swap_yz ? CTRL_Y : CTRL_Z,
             numberPad: game.Cmd.num_pad,
@@ -490,12 +512,8 @@ class Session {
         const { history } = this;
         const code = String(key).charCodeAt(0) & 0xff;
         const undone = this.undoMoves(code);
-        if (undone) {
-            const atTip = !history.hasTail;
-            const point = history.seek(-undone);
-            if (atTip && !history.live) await this.catchUp();
-            return this.show(point);
-        }
+        // Seek reports the saved boundary; replay waits for the next real key.
+        if (undone) return this.show(history.seek(-undone));
         if (!history.live) await this.catchUp();
         // UNDO.md "Undo conduct": bump reserved1 before the first key of a branching
         // move.  If that move turns out to be #undo/#redo or a cancelled '#' prompt,
@@ -514,7 +532,7 @@ class Session {
         // `count` is '' only at a settled command boundary before any key/count digit.
         if (this.count !== '') throw new Error('phase2-adapter: not at a command boundary');
         if (!this.history.live) await this.catchUp();
-        const topLine = decodeScreen(this.history.point.text).cells[0].map(cell => cell.ch).join('').trimEnd();
+        const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
         return exportRecord(this.config, topLine);
     }
 

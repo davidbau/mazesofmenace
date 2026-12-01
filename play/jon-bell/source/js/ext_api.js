@@ -308,12 +308,17 @@ const OPERATIONS = {
     pline: (_, text) => pline('%s', text),
     yn: (_, q) => yn_function(q, 'yn', 'n', false),
     hero: (_, oid) => {
-        const { u } = game;
+        const { u } = game, inventory = [];
+        for (let obj = game.invent; obj; obj = obj.nobj) {
+            const view = object_view(obj);
+            view.lit = !!obj.lamplit;
+            inventory.push(view);
+        }
         return {
             ...(oid != null && { carries: !!locate(game.invent, oid) }),
             x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
             dex: acurr(u, A_DEX), cha: acurr(u, A_CHA), female: !!game.flags.female, role: game.urole.name.m,
-            inventory: obj_chain(game.invent).map((obj) => ({ ...object_view(obj), lit: !!obj.lamplit })),
+            inventory,
             amulet: !!u.uhave?.amulet, dungeon: game.dungeons[u.uz.dnum].dname, level: ext_level_id(),
             place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`, zone: hero_zone(),
         };

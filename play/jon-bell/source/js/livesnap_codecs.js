@@ -150,7 +150,7 @@ export const nativeText = {
     dec: w => w?.bytes ?? String.fromCharCode(...new TextEncoder().encode(w ?? '')),
 };
 /** A C long or unsigned long, as a decimal string. */
-export const int64 = { enc: v => String(BigInt(Math.trunc(Number(v ?? 0)))), dec: v => Number(v) };
+export const int64 = { enc: v => String(BigInt(Math.trunc(Number(v ?? 0)))), dec: v => Number(v ?? 0) };
 /** A value the port keeps as-is and the wire keeps as-is. */
 export const same = { enc: v => v, dec: v => v };
 export const constant = value => ({ enc: () => value, dec: () => undefined });

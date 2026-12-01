@@ -96,6 +96,7 @@ const MODULE_JSON = {
 
 let listing = [];
 let loaded = [];
+let hookCache = {};
 
 // The loaded modules' types (ext_types.js builds them): object and artifact
 // types by id, monster types by species index.
@@ -105,7 +106,7 @@ export const ext_types = { objects: {}, monsters: {}, artifacts: {} };
 export const ext_obj = (obj) => ext_types.objects[obj?.mod_id];
 export const ext_mon = (mndx) => ext_types.monsters[mndx];
 // The module artifact an object is, if it is one.
-export const ext_artifact = (obj) => Object.values(ext_types.artifacts).find((artifact) => artifact.index === obj?.oartifact);
+export const ext_artifact = (obj) => obj?.oartifact ? Object.values(ext_types.artifacts).find((artifact) => artifact.index === obj.oartifact) : undefined;
 // obj.h Is_box() and Is_container() for any object: a module type made like
 // "large box" or "chest" has box=true; one made like "sack" (e.g. Quendor's
 // folded raft) has box=false so it is NOT treated as a container despite
@@ -126,6 +127,7 @@ const find_listed = (id) => listing.find((m) => m.id === id);
 // breaks a rule refuses the launch, naming itself and the rule.
 export function ext_configure(jsModules = []) {
     loaded = [];
+    hookCache = {};
     listing = jsModules.map((record) => {
         const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
         const { id, entry, files } = record ?? {};
@@ -249,6 +251,7 @@ function check_api_uses(files, ext_provides) {
 // cannot be loaded refuses the game.
 export async function ext_load() {
     loaded = [];
+    hookCache = {};
     for (const id of game.ext.enabled)
         if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
     for (const listed of ext_enabled()) {
@@ -503,6 +506,7 @@ export const ext_pick_lock = (tool, x, y, box) => (!loaded.length ? undefined : 
 export function ext_listen(mod, event, listener) {
     if (!HOOKS[event] || typeof listener !== 'function') throw new TypeError(`api.on: no event ${event}`);
     (mod.listeners[event] ??= []).push(listener);
+    delete hookCache[event];
 }
 
 // Run `event`'s listeners in module listing order, then `api.on` registration
@@ -514,13 +518,18 @@ export function ext_listen(mod, event, listener) {
 // never stops.  With no listener, returns undefined synchronously (no Promise)
 // so unhooked paths pay zero microtask cost and allmain.js can test `if (listening)`
 // to know whether to call flush_screen(1).
-export const cloneData = (v) => v == null || typeof v !== 'object' ? v
-    : Array.isArray(v) ? v.map(cloneData)
-    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cloneData(x)]));
+export function cloneData(v) {
+    if (v == null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(cloneData);
+    const copy = { ...v };
+    for (const k of Object.keys(copy))
+        if (copy[k] != null && typeof copy[k] === 'object') copy[k] = cloneData(copy[k]);
+    return copy;
+}
 
 export function ext_hook(event, payload) {
     if (!loaded.length) return;
-    const listeners = loaded.flatMap((mod) => mod.listeners[event] ?? []);
+    const listeners = hookCache[event] ??= loaded.flatMap((mod) => mod.listeners[event] ?? []);
     if (listeners.length) return (async () => {
         for (const listener of listeners) {
             const answer = await listener(cloneData(payload));

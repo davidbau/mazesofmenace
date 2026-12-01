@@ -23,7 +23,7 @@ import { s_suffix as _ta_s_suffix } from './hacklib.js';
 import { nhgetch } from './input.js';
 import { vision_recalc } from './vision.js';
 import { oc_merge } from './oc_merge.generated.js';
-import { canspotmon, unmap_invisible } from './display.js';
+import { canspotmon, unmap_invisible, pline_more } from './display.js';
 import { flash_mon } from './mon.js';
 import { pline, There, gamelog_add, livelog_printf } from './pline.js';
 import { topl_park_cursor, TOPL_LIMIT, _topl_more_pages, use_last_flush_snapshot, restore_occupation_topline, restore_command_topline } from './display.js';
@@ -418,7 +418,7 @@ export async function touch_artifact_youmonst(otmp) {
             const _bm = g._touch_artifact_blast_msg;
             g._touch_artifact_blast_msg = null;
             // redotoplin's wrapped more() keeps this vpline's own flush.
-            await force_more(_bm, undefined, blastEnteredTopl, false, g._deferredPline?.frame);
+            await pline_more(_bm, undefined, blastEnteredTopl, false, g._deferredPline?.frame);
             /* This more() was raised inside the blast's OWN update_topl, so an ESC
              * (WIN_STOP) is live for every later message of this command
              * (the evade/prinv plines below). */
@@ -445,7 +445,7 @@ export async function touch_artifact_youmonst(otmp) {
             && g._touch_artifact_blast_msg.length >= 80) {
             const _bm = g._touch_artifact_blast_msg;
             g._touch_artifact_blast_msg = null;
-            await force_more(_bm);
+            await pline_more(_bm);
             /* ESC at that more() sets WIN_STOP for the very next pline
              * (topl.c:232-235), e.g. "...evades your grasp!" below. */
             if (g._topl_win_stop_armed) {
@@ -1703,10 +1703,18 @@ export async function wiz_identify() {
         // Once touched, a deselected row keeps '-' until the page is rebuilt.
         const stateDrawn = new Set();
         const searchPaint = menu_search_paint(WIN_COL_W + 2);
+        // C wintty.c:1186-1193 set_item_state(): selection indicator takes the item's menuColor.
+        const styleMark = (row, sep, mark) => {
+            const at = row.indexOf(sep);
+            const sgr = at >= 0 ? row.slice(at + sep.length).match(/^\x1b\[[0-9;]*m/)?.[0] : null;
+            return sgr ? `${sgr}${mark}\x1b[0m` : mark;
+        };
         const drawState = (o) => {
             stateDrawn.add(o);
-            searchPaint.marker(lineObj.indexOf(o), () => selected.has(o)
-                ? (selectedCounts.has(o) ? '#' : '+') : '-');
+            const idx = lineObj.indexOf(o);
+            const sep = wizGlyph.has(o) ? ` ${wizGlyph.get(o)} ` : ' - ';
+            searchPaint.marker(idx, () => styleMark(windowLines[idx], sep,
+                selected.has(o) ? (selectedCounts.has(o) ? '#' : '+') : '-'));
         };
         let counting = false, count = 0n, resetCount = true;
         /* C ref: win/tty/getline.c:213 — tty_getlin's closing
@@ -1722,9 +1730,8 @@ export async function wiz_identify() {
                 if (o && (selected.has(o) || stateDrawn.has(o))) {
                     const mark = selected.has(o)
                         ? (selectedCounts.has(o) ? '#' : '+') : '-';
-                    rows[i] = wizGlyph.has(o)
-                        ? rows[i].replace(` ${wizGlyph.get(o)} `, ` ${mark} `)
-                        : rows[i].replace(' - ', ` ${mark} `);
+                    const sep = wizGlyph.has(o) ? ` ${wizGlyph.get(o)} ` : ' - ';
+                    rows[i] = rows[i].replace(sep, ` ${styleMark(rows[i], sep, mark)} `);
                 }
             }
             if (titleErased) rows[0] = '';

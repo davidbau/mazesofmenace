@@ -972,7 +972,7 @@ function _follow(curr, qflags) {
 async function check_autopickup_exceptions(obj) {
     if (game.apelist?.length) {
         const objdesc = makesingular(await doname(obj));
-        return game.apelist.find(ape => regcomp(ape.pattern).test(objdesc)) || null;
+        return game.apelist.find(ape => (ape.regex ?? regcomp(ape.pattern)).test(objdesc)) || null;
     }
     return null;
 }

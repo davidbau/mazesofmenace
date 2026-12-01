@@ -77,12 +77,18 @@ const CNAMES = {
 
 const lit = (c) => '\\x' + (c & 0xff).toString(16).padStart(2, '0');
 const WORD = '[A-Za-z0-9_]'; /* regexec.c ISWORD: isalnum || '_' */
+const GNU_ESCAPES = {
+    b: '\\b', B: '\\B', w: WORD, W: '[^A-Za-z0-9_]',
+    s: '[\\t-\\r ]', S: '[^\\t-\\r ]',
+    '<': `(?<!${WORD})(?=${WORD})`, '>': `(?<=${WORD})(?!${WORD})`,
+    '`': '^', "'": '$',
+};
 
 /* regcomp(s, REG_EXTENDED | REG_NOSUB): a JS RegExp, or throws RegexError */
-export function regcomp(s) {
+export function regcomp(s, glibc = false) {
     s = String(s);
     let next = 0;
-    const end = s.length;
+    const end = s.length, dupmax = glibc ? 32767 : DUPMAX;
     const MORE = () => next < end;
     const MORE2 = () => next + 1 < end;
     const PEEK = () => s.charCodeAt(next);
@@ -98,7 +104,7 @@ export function regcomp(s) {
     function p_count() {
         let count = 0;
         while (MORE() && isdigit(PEEK())) {
-            count = Math.min(count * 10 + (GETNEXT() - 48), DUPMAX + 1);
+            count = Math.min(count * 10 + (GETNEXT() - 48), dupmax + 1);
         }
         return count;
     }
@@ -108,7 +114,7 @@ export function regcomp(s) {
         let count2 = count;
         if (EAT(',')) count2 = (MORE() && isdigit(PEEK())) ? p_count() : Infinity;
         REQUIRE(count <= count2, REG_BADBR);
-        REQUIRE(count <= DUPMAX && (count2 === Infinity || count2 <= DUPMAX), REG_BADMAX);
+        REQUIRE(count <= dupmax && (count2 === Infinity || count2 <= dupmax), REG_BADMAX);
         REQUIRE(MORE(), REG_EBRACE);
         REQUIRE(EAT('}'), REG_BADBR);
         return `{${count},${count2 === Infinity ? '' : count2}}`;
@@ -232,7 +238,7 @@ export function regcomp(s) {
             REQUIRE(MORE(), REG_EPAREN);
             atom = SEE(')') ? '' : p_ere(')');
             REQUIRE(EAT(')'), REG_EPAREN);
-            atom = `(?:${atom})`;
+            atom = glibc ? `(${atom})` : `(?:${atom})`;
             break;
         }
         case '^': atom = '^'; wascaret = true; break;
@@ -247,10 +253,12 @@ export function regcomp(s) {
             /* a word boundary cannot be repeated: [[:<:]]+ -> 13 on the Mac */
             if (atom.startsWith('(?<')) wascaret = true;
             break;
-        case '\\':
+        case '\\': {
             REQUIRE(MORE(), REG_EESCAPE);
-            atom = lit(GETNEXT());
+            const code = GETNEXT(), ch = String.fromCharCode(code);
+            atom = glibc ? GNU_ESCAPES[ch] ?? (/[1-9]/.test(ch) ? '\\' + ch : lit(code)) : lit(code);
             break;
+        }
         case '{': /* okay as ordinary except if digit follows */
             /* a leading bound: its own errors first ({1o -> 10, {256}o -> 18,
              * {1}o -> 13 on the Mac) */
@@ -261,8 +269,8 @@ export function regcomp(s) {
 
         if (!MORE()) return atom;
         let r = s[next];
-        /* we call { a repetition if followed by a digit */
-        if (!(r === '*' || r === '+' || r === '?' || (r === '{' && MORE2() && isdigit(PEEK2()))))
+        /* glibc also permits an omitted lower bound, as in a{,3}. */
+        if (!(r === '*' || r === '+' || r === '?' || (r === '{' && MORE2() && (isdigit(PEEK2()) || glibc && s[next + 1] === ','))))
             return atom;
         next++;
         if (r === '{') {
@@ -276,7 +284,7 @@ export function regcomp(s) {
 
         if (!MORE()) return atom;
         r = s[next];
-        if (!(r === '*' || r === '+' || r === '?' || (r === '{' && MORE2() && isdigit(PEEK2()))))
+        if (!(r === '*' || r === '+' || r === '?' || (r === '{' && MORE2() && (isdigit(PEEK2()) || glibc && s[next + 1] === ','))))
             return atom;
         throw new RegexError(REG_BADRPT);
     }
@@ -288,7 +296,7 @@ export function regcomp(s) {
             let conc = '';
             const here = next;
             while (MORE() && !SEE('|') && !SEE(stop)) conc += p_ere_exp();
-            REQUIRE(next !== here, REG_EMPTY); /* require nonempty */
+            REQUIRE(glibc || next !== here, REG_EMPTY); /* require nonempty */
             alts.push(conc);
             if (!EAT('|')) break;
         }

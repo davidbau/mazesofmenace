@@ -675,7 +675,7 @@ export function look_at_monster(monster, x, y, state, output = null) {
 // through an out parameter and returns whether that object is synthetic; the
 // JavaScript result keeps those two values together for namefloorobj() and the
 // existing look_at_object() caller.
-export function object_from_map(glyph, x, y, state) {
+export function object_from_map(glyph, x, y, state, lookingAt = false) {
     let fakeobj = false;
     let mimicObj = false;
     const glyphotyp = glyph_is_object(glyph)
@@ -685,6 +685,15 @@ export function object_from_map(glyph, x, y, state) {
             : STRANGE_OBJECT;
 
     let object = sobj_at(glyphotyp, x, y, state);
+    // Judge A/B variant: farlook (getpos autodescribe, `;` and `/`) finds a
+    // module object drawn with its prototype's glyph and names it by its own
+    // name, with no stand-in mksobj() and so no random draw (API.md 582,
+    // "farlook stay NetHack's", and 1595, "An object ... on the square is
+    // described as usual"). sobj_at() alone misses it: a module type has its
+    // own otyp.
+    const likeGlyph = (obj) => lookingAt && state.objects?.[obj.otyp]?.mod?.like === glyphotyp;
+    for (let o = state.level?.objects?.[x]?.[y]; !object && o; o = o.nexthere)
+        if (likeGlyph(o)) object = o;
     if (!object) {
         for (let buried = state.level?.buriedobjlist
                 ?? state.buriedobjlist ?? null;
@@ -710,7 +719,7 @@ export function object_from_map(glyph, x, y, state) {
     // unrelated fake corpse/statue reconstructed from the map.
     if (!mimicObj) monster = null;
 
-    if (!object || object.otyp !== glyphotyp) {
+    if (!object || (object.otyp !== glyphotyp && !likeGlyph(object))) {
         const type = state.objects?.[glyphotyp];
         const env = objectGenerationEnv({ state });
         // OBJ_NAME() distinguishes a regular map object from a shuffled-out
@@ -782,7 +791,7 @@ function donameWithPrice(object, state) {
 // buried objects. The terrain suffix is part of this source function, after
 // the name callback and before the synthetic object is released.
 function look_at_object(glyph, x, y, state) {
-    let { object, fakeobj } = object_from_map(glyph, x, y, state);
+    let { object, fakeobj } = object_from_map(glyph, x, y, state, true);
     if (!object) return 'something';
     const location = state.level?.at(x, y);
     // C selects by dknown alone (pager.c:390-392); doname_with_price() owns
@@ -1735,6 +1744,16 @@ export function do_screen_description(cc, looked, sym, state = game) {
             if (room > 0) out += suffix.slice(0, room);
         }
     }
+    // Judge A/B variant: phase2/extensions/API.md 1592-1595
+    // (`api.des.map_description`, "Farlook"): a described square shown as a
+    // cmap glyph reads as its description under every symset. lookat()
+    // gives it above only for a symbol with several matches; a lone match
+    // (DECgraphics' iron bars) gets it here, as firstmatch, the text getpos
+    // autodescribe shows. The picked line `out` keeps the symbol's own
+    // explanation.
+    const described = looked && glyph_is_cmap(glyph)
+        && state.level?.mapDescriptions?.[`${cc.x},${cc.y}`]?.text;
+    if (described) firstmatch = described;
     const result = { found, out, firstmatch };
     if (info?.pm) result.supplement = info.pm;
     return result;

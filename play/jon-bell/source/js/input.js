@@ -86,8 +86,10 @@ export async function nhgetch() {
     _emitPromptState();
     _emitToplInputTrace('before');
     const hook = game._preNhgetchHook;
-    if (hook)
-        await hook();
+    if (hook) {
+        const waiting = hook();
+        if (waiting) await waiting;
+    }
     // C ref: tty_nhgetch clears the topline (cl_end → clear_nhw) at the START
     // of each nhgetch call, BEFORE delivering the key to the caller.  In JS,
     // last flush_screen output), so clearing _pending_message here mirrors the C

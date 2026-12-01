@@ -2252,8 +2252,10 @@ export function reglyph_darkroom() {
         for (let y = 0; y < ROWNO; y++) {
             const loc = game.level?.at(x, y);
             if (!loc) continue;
-            const rg = loc.remembered_glyph;
+            let rg = loc.remembered_glyph;
             if (!rg) continue;
+            // Location keyframes share these glyphs; keep option edits private.
+            loc.remembered_glyph = rg = { ...rg };
 
             // C display.c:1826-1834 — cmap glyph IDENTITY, not the painted char:
             //   if (!flags.dark_room) { glyph == S_corr && waslit → S_litcorr }
@@ -2500,7 +2502,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     /* display.c:2011 show_glyph() reads oldglyph/gnew before overwriting gbuf. */
     const _mmOldCls = loc.disp_cls, _mmOldGnew = loc.disp_gnew_epoch === _flush_epoch;
     const _mmOldWarn = !!loc.disp_is_warning;
-    invalidate_map_row(y);
+    const paintedBefore = _buffered_capture_cell(loc, x, y);
     /* C display.c:3079-3084 resolves color in glyphmap, and show_glyph stores
      * that glyphinfo in gbuf. Changing the option cannot recolor cells already
      * buffered: cls() may page a message before docrt paints the new glyphs. */
@@ -2787,6 +2789,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_is_warning = !!isWarning;
     loc.disp_warning_level = warningLevel;
     loc.gnew = 1;
+    if (_glyphChanged || paintedBefore !== _buffered_capture_cell(loc, x, y)) invalidate_map_row(y);
     /* display.c:2011-2027 mention_map: a newly shown non-wall/non-room glyph on an
      * unexplored spot (or any furniture glyph) is announced (display.c:2060-2072). */
     const _a11y = game.a11y;
@@ -9649,9 +9652,13 @@ export function serialize_terminal_grid(display) {
 }
 // Reconcile complete desired rows with the terminal's current cells. Reading
 // the current grid also accounts for menus and other direct terminal writers.
+const _GRID_ROW_CACHE = new WeakMap();
 function _paint_grid_row(display, row, mapCells, text = '', hilites = null) {
     if (row >= display.rows) return;
     const current = display.grid[row];
+    // Map-only rows stay settled until a glyph or another terminal writer changes them.
+    const cacheable = !text && !hilites, cached = _GRID_ROW_CACHE.get(current);
+    if (cacheable && cached && cached.cells === mapCells && cached.version === current.paintVersion) return;
     const cols = display.cols;
     for (let c = 0; c < cols; c++) {
         let ch = ' ', color = CLR_GRAY, attr = 0;
@@ -9673,6 +9680,7 @@ function _paint_grid_row(display, row, mapCells, text = '', hilites = null) {
         if (old.ch !== ch || old.color !== color || old.attr !== attr)
             display.setCell(c, row, ch, color, attr);
     }
+    if (cacheable) _GRID_ROW_CACHE.set(current, { cells: mapCells, version: current.paintVersion });
 }
 function _live_grid_map_row(y) {
     const level = game.level;
@@ -14048,6 +14056,12 @@ export async function flush_screen(mode, repaint = true) {
     // row, flush the committed portion with --More-- before showing the rest.
     _flush_screen_flushing++;
     try {
+        // An empty message window has no paging work or deferred page effects.
+        if (!game._pending_message && !game._topl_force_breaks?.length
+            && !game._movemonPageFrames?.length && ENV.FF_TOPL_TRACE !== '1') {
+            if (repaint) _flush_screen_repaint(mode);
+            return;
+        }
         return await _flush_screen_body(mode, repaint);
     } finally { _flush_screen_flushing--; }
 }

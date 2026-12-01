@@ -52,7 +52,7 @@ import { trycall } from './do.js';
 import { explode } from './explode.js';
 import { m_at } from './uhitm.js';
 import { cansee } from './vision.js';
-import { canspotmon } from './display.js';
+import { canspotmon, pline_started } from './display.js';
 import { distmin, upstart } from './hacklib.js';
 import { isok, Is_waterlevel, ZAP_POS, IS_DOOR, D_ISOPEN, EXPL_FIERY, EXPL_FROSTY } from './const.js';
 import { yn_function } from './cmd.js';
@@ -2561,15 +2561,7 @@ async function study_book_already_known(spellName, booktype) {
      * y_n (Mac intel fsedge w25l-085 seg3 step 311, MSGTYPE=hide "(()|a)"). */
     const suppressed = msgtype_suppressed(msg);
     if (!suppressed) {
-        if (g.iflags) g.iflags.last_msg = 0;
-        g._prevmsg = msg;
-    }
-    /* C ref: pline + tty more() chain — pline sets the topline; the subsequent
-     * y_n in C calls topl.c more() to clear the line.  Mirror that loop. */
-    /* C pline.c:266-274 vpline() runs flush_screen() (display.c:2236 bot())
-     * before the You() above, so a pending botl (getobj's SET_BOTL, a just-
-     * advanced moves) is painted behind the --More--. */
-    if (!suppressed) {
+        pline_started(msg);
         await flush_screen(0);
         await topline_more_loop(msg);
     }

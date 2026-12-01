@@ -3020,7 +3020,9 @@ export function obj_timer_checks(obj, x, y, force = 0, rawEnv = {}) {
             timeLeft = stop_timer(action, obj, state, rawEnv);
         }
         if (timeLeft !== 0) {
-            obj.on_ice = true;
+            // C's integer bitfield: recharged, which Livesnap writes as the
+            // integer rechargeCount (FIELDS 7.1).
+            obj.on_ice = 1;
             timeLeft *= 2;
             restartTimer = true;
             const age = Math.trunc(state.moves ?? 0)
@@ -3035,7 +3037,7 @@ export function obj_timer_checks(obj, x, y, force = 0, rawEnv = {}) {
             timeLeft = stop_timer(action, obj, state, rawEnv);
         }
         if (timeLeft !== 0) {
-            obj.on_ice = false;
+            obj.on_ice = 0;
             timeLeft = Math.trunc(timeLeft / 2);
             restartTimer = true;
             const age = Math.trunc(state.moves ?? 0)

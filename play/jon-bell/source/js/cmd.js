@@ -4407,7 +4407,7 @@ export async function doprev_message(liveTopline) {
          * and that one line; the window arm (:52-71 else) is never reached,
          * however many ^P arrive. */
         const limit = remembered < 2 ? Infinity
-            : remembered % ring === 0 ? 1 : 2;
+            : remembered % ring === 0 && !g._msg_ring_imported ? 1 : 2;
         _comboCycle = remembered === 1 ? 2 : 0;
         /* topl.c:44-71: the window opens only once the walk has descended past
          * data[maxrow-1]; a getlin's else-arm CONTINUES that walk, never forces it. */

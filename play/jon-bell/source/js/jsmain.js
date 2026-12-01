@@ -494,7 +494,7 @@ export class NethackGame {
     _installCaptureHook() {
         const nhGame = this;
         game._nomuxRawEmitHook = nomuxRawEmitApply;
-        game._preNhgetchHook = async () => {
+        game._preNhgetchHook = () => {
             const keyIdx = nhGame._nhgetchCount++;
             // Keep diagnostics tied to the exact input boundary that produced
             // them.  This is intentionally state-only and is read by the
@@ -594,7 +594,7 @@ export class NethackGame {
                 }) + ']');
             }
             const fullLog = getRngLog() || [];
-            const slice = fullLog.slice(nhGame._lastRngIdx);
+            const slice = nhGame._captureRngSlices === false ? null : fullLog.slice(nhGame._lastRngIdx);
             nhGame._lastRngIdx = fullLog.length;
             const disp = game?.nhDisplay;
             const wizardScoreNoticePending = game._wizardScoreNoticePending != null;
@@ -649,7 +649,7 @@ export class NethackGame {
                     cursor: game._rawCursorFrozen ? game._rawCursorFrozen.slice()
                         : disp ? [disp.cursorCol ?? 0, disp.cursorRow ?? 0, 1] : null });
             }
-            nhGame._rngSlices.push(slice);
+            if (slice) nhGame._rngSlices.push(slice);
             nhGame._animByStep.push(animFrames);
             // Keep the marker through stale brown-mold frames; clear it only
             if (/^(?:[^\n]*?\s)?You return to \w+ form/.test(String(game._screen_output || '').split('\n', 1)[0]))

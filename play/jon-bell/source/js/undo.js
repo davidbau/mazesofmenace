@@ -31,14 +31,14 @@
 // Data structures:
 //   log     every key the game has read since history began
 //   points  one per boundary, oldest first; log[0..point.end) leads to it, and
-//           the rest of the point holds the screen, cursor, turn, and ^Z settings
+//           the rest of the point holds the immutable screen, turn, and ^Z settings
 //   cursor  index of the active point in `points`; points[cursor+1..] wait for redo
 //   marks   log indices where a move discarded waiting moves (undo conduct bumps)
 //   frames  state snapshots captured between two moveloop_core() calls, after `at`
 //           keys of `log` (always includes a base frame at `at === 0`)
 //   pending keys typed for the in-progress move since the last command boundary
 //   live    true when the running game state matches `points[cursor]`
-const KEYFRAME_EVERY = 40;
+const KEYFRAME_EVERY = 64;
 
 // #undo, #redo and a cancelled '#' prompt are not moves.  The command leaves a
 // request here, which phase2-adapter.mjs arrive() takes when the game is back at
@@ -104,8 +104,10 @@ export class History {
     // The pending keys were not a move (cancelled '#' at the tip, or the base
     // boundary): append them to `log` and update the current point's screen/end.
     join(point) {
-        this.log.push(...this.pending.splice(0));
-        this.points[this.cursor] = { ...point, end: this.log.length };
+        for (const key of this.pending) this.log.push(key);
+        this.pending.length = 0;
+        point.end = this.log.length;
+        this.points[this.cursor] = point;
     }
 
     // Move the cursor by `moves` (clamped silently to [0, points.length - 1]),

@@ -35,6 +35,7 @@ import { u_on_newpos } from './dungeon.js';
 import { newcham } from './mon.js';
 import { flip_worm_segs_vertical, flip_worm_segs_horizontal, worm_seg_swap, wormgone } from './worm.js';
 import { mktrap, resists_ston, refile_engr_at, count_level_features, makecorridors, mkstairs, add_room, topologize, occupied } from './mklev.js';
+import { engravings_list } from './mklev.js';
 import { mksobj_at, mkobj_at, mksobj, mk_tt_object, mkcorpstat, set_corpsenm } from './mkobj.js';
 import { makemon, BOULDER } from './makemon.js';
 import { del_engr_at, engr_at, make_engr_at } from './engrave.js';
@@ -4308,20 +4309,10 @@ export async function flip_level(flp, extras) {
     }
 
     // engravings — sp_lev.c:690-696. NO inFlipArea guard in C — do not add
-    // one. Two-pass: collect every hit across the whole grid, THEN rewrite
-    // (rewriting in place while still scanning would corrupt the scan).
+    // one. Walk existing list order so flipping preserves head_engr order,
+    // detaching all before re-filing so swapped squares do not collide.
     {
-        const hits = [];
-        for (let x = 0; x < COLNO; x++) {
-            for (let y = 0; y < ROWNO; y++) {
-                const etmp = engr_at(x, y);
-                if (etmp)
-                    hits.push({ x, y, ep: etmp });
-            }
-        }
-        /* detach every record before re-filing any: two engravings that
-         * trade squares (y and FlipY(y)) would otherwise have the second
-         * delete clobber the first one's re-filed entry */
+        const hits = [...engravings_list()].map(ep => ({ x: ep.engr_x, y: ep.engr_y, ep }));
         for (const h of hits)
             del_engr_at(h.x, h.y);
         for (const h of hits) {

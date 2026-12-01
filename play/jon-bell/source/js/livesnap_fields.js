@@ -93,7 +93,7 @@ const properties = {
         cIndex === DEAF ? { ...u.uprops[DEAF], intrinsic: ((u.uprops[DEAF]?.intrinsic | u.HDeaf) & ~TIMEOUT)
             | Math.max((u.uprops[DEAF]?.intrinsic | 0) & TIMEOUT, (u.HDeaf | 0) & TIMEOUT) } : u.uprops[cIndex] ?? {}, ctx)]),
     dec: (w, ctx, g, u) => {
-        for (const { key, cIndex } of registry.enums.property) u.uprops[cIndex] = decode(PROPERTY, {}, w[key], ctx);
+        for (const { key, cIndex } of registry.enums.property) u.uprops[cIndex] = w?.[key] ? decode(PROPERTY, {}, w[key], ctx) : { intrinsic: 0, extrinsic: 0, blocked: 0 };
         u.HDeaf = u.uprops[DEAF].intrinsic;
     },
 };
@@ -118,7 +118,7 @@ const HUNGER = schemaChoice('hungerState', 'category');
 const SKILL = mapped('skillEntry', { current: 'skill', maximum: 'max_skill', advance: 'advance' });
 const skillMap = {
     enc: (skills, ctx) => mapEntries(registry.enums.skill, ({ key, cIndex }) => [key, encode(SKILL, skills?.[cIndex] ?? {}, ctx)]),
-    dec: (w, ctx) => registry.enums.skill.map(({ key }) => decode(SKILL, {}, w[key], ctx)),
+    dec: (w, ctx) => registry.enums.skill.map(({ key }) => w?.[key] ? decode(SKILL, {}, w[key], ctx) : { skill: 0, max_skill: 0, advance: 0 }),
 };
 /** Learned spells: spl_book[] up to its first empty (NO_SPELL) slot. */
 const SPELL = mapped('spellState', { spell: 'sp_id', level: 'sp_lev', knowledge: 'sp_know' });
@@ -314,12 +314,23 @@ const directionKeyLayout = {
 const PARANOID_DEFAULT = 0xc20;
 
 /** The four rule lists of an options file, each in the order the game tests it (newest rule first). */
-const AUTOPICKUP_EXCEPTION = mapped('autopickupException', { action: ['grab', [true, false]] }, 'same');
+const AUTOPICKUP_EXCEPTION = mapped('autopickupException', {
+    pattern: {
+        enc: ape => nativeText.enc(ape.pattern),
+        dec: (w, ctx, ape) => { ape.pattern = nativeText.dec(w); ape.regex = compilePattern(ape.pattern, ctx); },
+    },
+    action: ['grab', [true, false]],
+}, 'same');
 const emptyAsNull = codec => ({ enc: codec.enc, dec: (w, ctx) => w.length ? codec.dec(w, ctx) : null });
 const MESSAGE_ACTIONS = schemaChoice('messageRule', 'action', ['show', 'hide', 'stop', 'norep']);
+// Linux reference records may contain GNU ERE syntax absent from the ordinary BSD rc parser.
+const compilePattern = (p, ctx) => {
+    try { return regcomp(p, ctx.referencePatterns); }
+    catch { try { return new RegExp(p.replace(/^([+*?])/, '\\$1')); } catch { return { test: () => false }; } }
+};
 const messageRule = {
-    enc: rule => ({ pattern: rule.pattern, action: MESSAGE_ACTIONS.enc(rule.type) }),
-    dec: w => ({ type: MESSAGE_ACTIONS.dec(w.action), regex: regcomp(w.pattern), pattern: w.pattern }),
+    enc: rule => ({ pattern: nativeText.enc(rule.pattern), action: MESSAGE_ACTIONS.enc(rule.type) }),
+    dec: (w, ctx) => { const p = nativeText.dec(w.pattern); return { type: MESSAGE_ACTIONS.dec(w.action), regex: compilePattern(p, ctx), pattern: p }; },
 };
 /** BIND lines: non-default bindings and unbound default keys (cmd.c:2257), by key. */
 const commandBindings = {
@@ -333,8 +344,10 @@ const commandBindings = {
                 .map(b => [g.Cmd.spkeys[b.nhkf], b.name]),
         ].sort((a, b) => a[0] - b[0]).map(([key, command]) => ({ key: key2txt(key), command }));
     },
-    dec: w => {
-        // derivations.json: rebuild command table from ruleset defaults + directionKeyLayout + restOnSpace first
+    dec: (w, ctx, g) => {
+        // derivations.json: rebuild command table cleanly from ruleset defaults + directionKeyLayout + restOnSpace first
+        g.Cmd.cmdbinds = null;
+        delete g._command_binding_statics;
         reset_commands(true);
         reset_commands(false);
         for (const { key, command } of w)
@@ -475,7 +488,7 @@ const BILL_RECHECK = -1000;
 const SHOPKEEPER = mapped('shopkeeperExtra', {
     parentMonster, shopType: 'shoptype', shopRoom: 'shoproom', homePosition: 'shk', doorPosition: 'shd', shopLevel: 'shoplevel',
     bill: countedList('bill', 'billct', record(BILL_ENTRY, Object), { setCount: true }),
-    occupancyRecheckPending: ['bill_p', { enc: v => v === BILL_RECHECK, dec: w => w ? BILL_RECHECK : 0 }],
+    occupancyRecheckPending: ['bill_p', { enc: v => v === BILL_RECHECK, dec: (w, ctx, eshk) => w ? BILL_RECHECK : eshk.bill }],
     breakSequence: 'break_seq', sequenceWasPeaceful: ['seq_peaceful', flag],
     visitCount: 'visitct', customerName: 'customer', shopkeeperName: 'shknam',
 }, { booleans: bool, auto: 'snake' });
@@ -907,7 +920,7 @@ export const glyph = {
         switch (w.kind) {
         case 'terrain': {
             const cmap = mapSymbol.dec(w.symbol);
-            if (cmap === S_ENGROOM || cmap === S_ENGRCORR) return remembered_glyph_cell({ cls: 'engr', bwengr: false });
+            if (cmap === S_ENGROOM || cmap === S_ENGRCORR) return remembered_glyph_cell({ cls: 'engr', bwengr: cmap === S_ENGRCORR });
             return remembered_glyph_cell({ cls: 'cmap', cmap, ...w.wallSet && { wallSymbol: WALL_NAMES[cmap] },
                 ...cmap === S_ALTAR && { color: w.altarAlignment === 'unaligned' ? CLR_RED : w.altarAlignment ? CLR_GRAY : CLR_BRIGHT_MAGENTA } });
         }
@@ -1199,7 +1212,7 @@ export const COMMAND_CONTEXT = mapped('commandContextState', {
     lastMonsterCorpseDestroyed: '.gd.disintegested',
     savedMealHungerCategory: {
         enc: g => g._saved_hs ? HUNGER.enc(g._save_hs | 0) : null,
-        dec: (w, ctx, g) => { g._saved_hs = w !== null; g._saved_hs = w === null ? 0 : HUNGER.dec(w); },
+        dec: (w, ctx, g) => { g._saved_hs = w !== null; g._save_hs = w === null ? 0 : HUNGER.dec(w); },
     },
     lastShopkeeperPickComplaintMove: '._pickmovetime', deferredDecorPending: '.gd.decor_fumble_override',
     // makemon.c align_shift()'s cache is read only on the move it was made: on any other it is written neutral
@@ -1390,9 +1403,11 @@ export const region = {
 const symbolSet = slot => ({
     enc: g => g.gs.symset[slot].name ?? null,
     dec: (name, ctx, g) => {
-        if ((g.gs.symset[slot].name ?? null) === name) return;
-        if (name) load_symset(name, slot);
-        else { clear_symsetentry(slot, true); (slot ? init_rogue_symbols : init_primary_symbols)(); }
+        if ((g.gs.symset[slot].name ?? null) !== name) {
+            if (name) load_symset(name, slot);
+            else { clear_symsetentry(slot, true); (slot ? init_rogue_symbols : init_primary_symbols)(); }
+        }
+        if (!slot) g._symsetLoaded = name;
     },
 });
 const BOULDER_IDX = SYM_OFFSETS.X + SYM_BOULDER;
@@ -1444,7 +1459,7 @@ export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
     menuObjectSymbols: 'iflags.menuobjsyms',
     menuColorRules: {
         enc: g => (g.menu_colorings ?? []).toReversed().map(r => ({
-            pattern: r.origstr ?? r.match.source,
+            pattern: nativeText.enc(r.origstr ?? r.match.source),
             colorSpec: r.color === 8 && r.attr ? attr2attrname(r.attr)
                 : clr2colorname(r.color) + (r.attr ? `&${attr2attrname(r.attr)}` : ''),
         })),
@@ -1452,7 +1467,8 @@ export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
             g.menu_colorings = w.length ? w.toReversed().map(({ pattern, colorSpec }) => {
                 const ca = {};
                 if (!color_attr_parse_str(ca, colorSpec)) throw new Error(`livesnap: invalid menuColorRule ${colorSpec}`);
-                return { match: regcomp(pattern), color: ca.color, attr: ca.attr, origstr: pattern };
+                const p = nativeText.dec(pattern);
+                return { match: compilePattern(p, ctx), color: ca.color, attr: ca.attr, origstr: p };
             }) : null;
         },
     },

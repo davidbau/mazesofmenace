@@ -225,7 +225,12 @@ const DOCUMENT = { 'nethack-livesnap-global-1': 'globalDocument',
 
 function expandParts(bundle) {
     const modules = bundle.parts.global?.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
-    likeKeys = new Map([...(modules?.objectTypes ?? []), ...(modules?.monsterTypes ?? [])]
+    // A module artifact has no like key; any ruleset artifact stands in, so
+    // that an object naming it still matches its record shape and gets its
+    // defaults (FIELDS 4.1.1, "Added types").
+    const artifact = DEFS.enum_artifact.enum[0];
+    likeKeys = new Map([...(modules?.objectTypes ?? []), ...(modules?.monsterTypes ?? []),
+        ...(modules?.artifactTypes ?? []).map((t) => ({ key: t.key, like: artifact }))]
         .map((t) => [t.key, t.like]));
     try {
         return Object.fromEntries(Object.entries(bundle.parts).map(([id, part]) =>
@@ -285,6 +290,15 @@ const WRITTEN_GLYPHS = new Map();
 let GLYPH_LIKE = new Map();
 const asLike = (v) => (typeof v === 'string' ? GLYPH_LIKE.get(v) ?? v : v && typeof v === 'object'
     ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asLike(x)])) : v);
+// display.h's generic objects (objects.h GENERIC(), otyp 1..16) have
+// class-only glyphs, which js/livesnap.js writes as `object class`; a
+// record may name one by its object key instead (`generic gem`, a valid
+// enum:object-key), which is the same glyph.
+function genericAsClass(record) {
+    const otyp = record.detail?.kind === 'object' ? KEYS.object.indexOf(record.detail.object) : -1;
+    return otyp > 0 && otyp < 17
+        ? { ...record, detail: { kind: 'object class', objectClass: KEYS.objectClass[otyp] } } : record;
+}
 function glyphNumber(record) {
     if (!GLYPHS) {
         GLYPHS = new Map();
@@ -292,7 +306,7 @@ function glyphNumber(record) {
     }
     const written = JSON.stringify(record);
     if (!WRITTEN_GLYPHS.has(written))
-        WRITTEN_GLYPHS.set(written, GLYPHS.get(glyphKey(asLike(record))) ?? G.GLYPH_UNEXPLORED_OFF);
+        WRITTEN_GLYPHS.set(written, GLYPHS.get(glyphKey(genericAsClass(asLike(record)))) ?? G.GLYPH_UNEXPLORED_OFF);
     return WRITTEN_GLYPHS.get(written);
 }
 function sortKeys(v) {
@@ -1339,12 +1353,18 @@ function buildLevel(r, doc, current) {
         // FIELDS 9.2: the recoverable text ends with the visible one, and
         // its extra prefix is what wipe_engr_at() skipped; without one,
         // nothing was skipped, though the visible text may start with blanks.
-        const offset = (g.recoverableText ?? g.actualText).length - g.actualText.length;
+        // On a level the hero has left, the texts are C's level file's, from
+        // the start of each buffer; the port keeps the level as getlev()'s
+        // rest_engravings() leaves it on return: leading spaces skipped.
+        const strip = (t) => (current ? t : t.replace(/^ +/u, ''));
+        const actual = strip(g.actualText), remembered = strip(g.rememberedText);
+        const offset = (g.recoverableText ?? g.actualText).length - actual.length;
         const eng = { engr_x: g.position[0], engr_y: g.position[1],
-            engr_txt: [g.actualText, g.rememberedText, g.pristineText], engr_time: num(g.completionMove),
+            engr_txt: [actual, remembered, g.pristineText], engr_time: num(g.completionMove),
             engr_type: X.ENGRAVING_TYPES.indexOf(g.type),
             guardobjects: g.guardsObjects, nowipeout: g.wipeproof, eread: g.read, erevealed: g.revealed };
         if (offset) eng.actual_text_offset = offset;
+        if (remembered !== g.rememberedText) eng.remembered_text_offset = g.rememberedText.length - remembered.length;
         // engrave.c make_engr_at()'s allocation, which #stats reports: three
         // texts the size of the longer one.
         eng.engr_szeach = Math.max(...eng.engr_txt.map((t) => utf8Text(t).length)) + 1;

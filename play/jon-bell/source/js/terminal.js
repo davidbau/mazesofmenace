@@ -423,6 +423,7 @@ span.terminal-cursor {
         // only at DOM rendering time (colorToCss), not in the grid data.
         const cell = this.grid[row][col];
         if (cell.ch === ch && cell.color === color && cell.attr === attr) return;
+        this.grid[row].paintVersion = (this.grid[row].paintVersion || 0) + 1;
         this.grid[row][col] = ch === ' ' && color === CLR_GRAY && attr === 0
             ? BLANK_CELL : makeCell(ch, color, attr);
 
