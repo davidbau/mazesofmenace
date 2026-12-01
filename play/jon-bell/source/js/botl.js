@@ -2,7 +2,7 @@
 // Phase II Livesnap presentation hooks (FIELDS.md 14):
 //   - `statusTimeShown`: painting the status line records `game._botlPaintedMoves`;
 //     js/livesnap.js presentationDocument() exports it when it differs from `game.moves`,
-//     and showStatusTime() temporarily swaps `game.moves` and calls `timebot()` on import.
+//     and showStatusTime() sets `game.moves = shown` & `game.disp.time_botl = true`, awaits `timebot()`, and restores `game.moves`.
 //   - `status_hilite_linestr_gather()` exports `displayOptions.statusHighlightRules`;
 //     `check_gold_symbol()` derives the gold symbol on Livesnap import.
 import { nh_qsort } from './nhsort.js';

@@ -1,6 +1,11 @@
 import { is_ice } from './dbridge.js';
 import { stateRoot } from './state.js';
 // mkmaze.js — set_levltyp / set_levltyp_lit
+// Phase II Livesnap & undo hooks (FIELDS.md 9.10, 11.1):
+//   - `bubbles_state()` gets/sets Plane of Water bubbles & Plane of Air clouds for active levels
+//     (js/livesnap_fields.js `waterLevel` <-> js/livesnap.js `levelDocument()` / `importRecord()`).
+//   - `bubbles_up()` gets/sets global `dungeon.planeBubbleTraversal` ('forward' / 'reverse')
+//     for js/livesnap.js `dungeonState()` & `importDungeon()`.
 // Ported from nethack-c/src/mkmaze.c:77-140
 
 import { game } from './gstate.js';

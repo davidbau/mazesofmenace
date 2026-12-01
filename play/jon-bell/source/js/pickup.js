@@ -6,7 +6,7 @@
 //     skips `holds === false` boxes as `#tip` targets.
 //   - Box/container checks use Is_box / Is_container (js/ext_host.js).
 import { object_material } from './mkobj_erosion_meta.js';
-import { ext_obj, Is_box, Is_container as isContainer } from './ext_host.js';
+import { ext_obj, ext_object_hook, ext_own_object_hook, Is_box, Is_container as isContainer } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';
 import { set_cursor } from './read.js';
 import { body_part } from './polyself.js';
@@ -32,7 +32,6 @@ import { regcomp } from './posixregex.js';
 import { impossible } from './pline.js';
 import { displayLookWindow } from './look-window.js';
 import { fix_ghostly_obj } from './bones.js';
-import { ext_object_hook, ext_own_object_hook } from './ext_host.js';
 import { _topl_stash_result, newsym, newsym_force, flush_screen, obj_to_glyph, mon_to_glyph, map_glyphinfo, menu_item_marker, force_more, topl_park_cursor, topl_force_break_now, capture_flushed_cells, putmsghistory, _topline_more_pending, _more_never_dismissed, flush_pending_messages } from './display.js';
 import { pline, Norep, You_see, You, Your, You_cant } from './pline.js';
 import { pline_with_more, build_window_screen, tty_window_offx, menu_search_case, menu_fullscreen_frame } from './com_pager.js';

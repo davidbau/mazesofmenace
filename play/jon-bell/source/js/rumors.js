@@ -1,4 +1,7 @@
 // rumors.js — C ref: rumors.c.
+// Phase II Livesnap hook (FIELDS.md 11.3):
+//   - `oracle_keys()` gets/sets remaining oracle indices for `progress.remainingOracles`
+//     (called by js/livesnap.js `progressState()` and `importKnowledge()`).
 import { exercise } from './attrib.js';
 import { display_text_window, verbalize, SetVoice } from './cmd.js';
 import { A_WIS } from './const.js';

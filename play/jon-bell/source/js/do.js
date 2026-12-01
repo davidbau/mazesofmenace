@@ -1,3 +1,4 @@
+import { pline_started, pline_more, checkpoint_topline } from './display.js';
 // Phase II level-transition & extension hooks (API.md Section 2, 3, 5):
 //   - `level.stashState` endgame retention: in goto_level() / cant_go_back (`newdungeon && In_endgame`),
 //     detaches each ext_stashes() container, recursively stops timers, resets lock-picking context,
@@ -9,7 +10,7 @@
 //     landing via u_on_newpos when monster-free and ACCESSIBLE or ext_float_at(x, y), else falling
 //     back to enexto_out() (logging impossible() if none), then printing dfr_post_msg.
 //   - `hero_climb` hook: doup() ('<') calls ext_hook('hero_climb', ...) before "You can't go up here.".
-import { MIGR_RANDOM } from './const.js';
+import { MIGR_RANDOM, ACCESSIBLE } from './const.js';
 import { add_to_migration } from './mkobj.js';
 import { Soundeffect } from './mon.js';
 import { ext_hook, ext_level_id, ext_float_at, ext_stashes } from './ext_host.js';
@@ -130,7 +131,6 @@ import { setnotworn } from './worn.js';
 import { BlindedTimeout, HBlinded, incr_HBlinded, make_blinded, obj_resists, set_HBlinded } from './zap.js';
 import { finesse_ahriman } from './artifact.js'; // relocate-fns
 import { ALTAR, AM_NONE, Align2amask, FOUNTAIN, GRAVE, SINK, THRONE, T_LOOTED } from './const.js'; // relocate-fns
-import { ACCESSIBLE } from './const.js';
 import { make_grave } from './engrave.js'; // relocate-fns
 import { set_levltyp } from './mkmaze.js'; // relocate-fns
 import { next_level, prev_level, print_level_annotation, recbranch_mapseen } from './dungeon.js'; // relocate-fns
@@ -959,7 +959,7 @@ async function dodrop_body() {
                     if (dropForce)
                         await pline(`You don't have that many!  You have only ${obj.quan}.`);
                     else if (!msgtype_suppressed(`You don't have that many!  You have only ${obj.quan}.`)) /* pline.c:246-262 */
-                        await force_more(`You don't have that many!  You have only ${obj.quan}.`);
+                        await pline_more(`You don't have that many!  You have only ${obj.quan}.`);
                     obj = null;
                     continue;
                 }
@@ -975,10 +975,9 @@ async function dodrop_body() {
         /* pline.c:246-262: a MSGTYPE=hide/norep rule drops the line before its
          * flush and page (and before gp.prevmsg is set at :282). */
         if (!msgtype_suppressed("You don't have that object.")) {
-            g._prevmsg = "You don't have that object.";
             // C invent.c:2059 You() reaches pline.c:274 before the pager.
             pline_flush_point();
-            await force_more("You don't have that object.");
+            await pline_more("You don't have that object.");
         }
     }
     return await _dodrop_with(obj);
@@ -2120,7 +2119,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
                 if (!current && Array.isArray(owner?.timers))
                     owner.timers = owner.timers.filter((t) => t.arg?.a_obj !== item && t.arg?.a_uint !== item.o_id);
                 item.timed = 0;
-                for (let child = item.cobj; child; child = child.nobj) stop(child);
+                for (let c = item.cobj; c; c = c.nobj) stop(c);
             };
             stop(obj);
             maybe_reset_pick(obj);
@@ -2128,10 +2127,9 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             if (current) obj_extract_self(obj);
             else {
                 let prev = null;
-                for (let item = owner[field]; item !== obj; item = item.nobj) prev = item;
+                for (let o = owner[field]; o !== obj; o = o.nobj) prev = o;
                 if (prev) prev.nobj = obj.nobj; else owner[field] = obj.nobj;
-                obj.nobj = obj.nexthere = null;
-                obj.where = OBJ_FREE;
+                Object.assign(obj, { nobj: null, nexthere: null, where: OBJ_FREE });
             }
             add_to_migration(obj);
             Object.assign(obj, { ox: level.dnum, oy: level.dlevel, owornmask: MIGR_RANDOM,
@@ -2567,7 +2565,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     if (_arrivalMsg && !(_fellDownstairs && !_st_Punished()) && msgtype_suppressed(_arrivalMsg))
         _arrivalMsg = null;
     if (_arrivalMsg && !(_fellDownstairs && !_st_Punished()))
-        g._prevmsg = _arrivalMsg;
+        pline_started(_arrivalMsg);
     /* C ball.c:998-1001 — drag_down's first two statements run BEFORE its cls(),
      * so the rn2(3) they may draw and the "You lose your grip on the iron ball."
      * they may pline both land on THIS side of the page. */
@@ -2579,7 +2577,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             /* C ball.c:1000 — the grip message is the LAST pline before cls(),
              * so it is the one gp.prevmsg ends up holding (pline.c:282), not the
              * merged two-line page the pager shows. */
-            g._prevmsg = _dragPre.gripMsg;
+            pline_started(_dragPre.gripMsg);
         }
     }
     /* C do.c:1783-1795: only drag_down() has a cls() before the fall
@@ -3120,10 +3118,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
      * resets it when the NEXT message arrives), so a --More-- already dismissed
      * still leaves its text as the checkpointed slot: fall back to the newest
      * history entry unless a SUPPRESS_HISTORY line emptied toplines. */
-    g._ckptToplSlot = (g.flags.ins_chkpt ?? true)
-        ? (String(g._pending_message || g._resultMessage
-            || (g._toplEmptyAfterSuppress ? '' : (g._msg_history?.at(-1) ?? ''))) || null)
-        : null;
+    checkpoint_topline();
     if ((g.flags.ins_chkpt ?? true) && (g.iflags.purge_monsters | 0))
         await dmonsfree();
     if ((g.flags.ins_chkpt ?? true) && g.objs_deleted) dobjsfree();

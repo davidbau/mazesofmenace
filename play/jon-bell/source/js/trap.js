@@ -1,5 +1,5 @@
 import { object_material } from './mkobj_erosion_meta.js';
-import { ext_branch_name, Is_container as _wd_Is_container, Is_box as _wd_Is_box } from './ext_host.js';
+import { ext_branch_name, ext_monster_hook, Is_container as _wd_Is_container, Is_box as _wd_Is_box } from './ext_host.js';
 import { M1_ANIMAL, M1_MINDLESS } from './mhitm.js';
 import { nh_delay_output } from './animframes.js';
 import { noit_Monnam } from './do_name.js';
@@ -15,7 +15,6 @@ import { unpunish } from './read.js';
 import { rloco } from './teleport.js';
 import { add_to_migration } from './mkobj.js';
 import { pline_The } from './cmd.js';
-import { ext_monster_hook } from './ext_host.js';
 import { may_passwall } from './hack.js';
 import { random_teleport_level } from './teleport.js';
 import { get_level } from './dungeon.js';

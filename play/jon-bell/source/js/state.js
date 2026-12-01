@@ -35,6 +35,7 @@ import { game } from './gstate.js';
 /** Marker on immutable value objects (js/terminal.js cells, js/display.js capture caches)
  *  so cloneGraph shares them by reference instead of cloning thousands of cells per frame. */
 export const IMMUTABLE = Symbol('immutable');
+export const CLONE = Symbol('clone');
 const roots = [];
 const shared = new Set();
 let pristine = null;
@@ -72,8 +73,7 @@ const isObject = value => typeof value === 'object' && value !== null;
 // Returns `target` for plain objects, `null` for containers, `false` for views.
 function refill(target, source) {
     if (ArrayBuffer.isView(target)) return target.set(source), false;
-    if (target instanceof Map) { target.clear(); for (const [k, v] of source) target.set(k, v); return null; }
-    if (target instanceof Set) { target.clear(); for (const v of source) target.add(v); return null; }
+    if (target instanceof Map || target instanceof Set) { target.clear(); return source; }
     if (Array.isArray(target)) target.length = 0;
     else for (const k of Object.keys(target)) delete target[k];
     Object.assign(target, source);
@@ -136,28 +136,29 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere 
         if (!isObject(value) || value[IMMUTABLE] || shared.has(value)) return value;
         let copy = copies.get(value) ?? elsewhere?.(value);
         if (copy !== undefined) return copy;
-        const pair = twin.get(value);
-        if (pair && useTwins) return pair.other;
-        if (pair) thaw(pair.entry);
+        if (frozen.size) {
+            const pair = twin.get(value);
+            if (pair && useTwins) return pair.other;
+            if (pair) thaw(pair.entry);
+        }
+        const cloneFn = value[CLONE];
+        if (cloneFn) return cloneFn(value, copies, copyOf);
         let src = null;
         if (Array.isArray(value)) copy = value.slice();
         else {
             const proto = Object.getPrototypeOf(value);
-            if (proto === Object.prototype) { copy = {}; src = value; }
-            else if (value instanceof Map) copy = new Map(value);
-            else if (value instanceof Set) copy = new Set(value);
-            else if (ArrayBuffer.isView(value)) {
-                copy = value instanceof DataView
+            if (proto === Object.prototype) { copy = { ...value }; src = copy; }
+            else if (value instanceof Map) { copy = new Map(); src = value; }
+            else if (value instanceof Set) { copy = new Set(); src = value; }
+            else if (ArrayBuffer.isView(value))
+                return copies.set(value, copy = value instanceof DataView
                     ? new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
-                    : value.slice();
-                return copies.set(value, copy), copy;
-            } else if (value instanceof RegExp) {
-                copy = new RegExp(value.source, value.flags);
-                copy.lastIndex = value.lastIndex;
-                return copies.set(value, copy), copy;
-            } else if (value instanceof Date) return copies.set(value, copy = new Date(value.getTime())), copy;
+                    : value.slice()), copy;
+            else if (value instanceof RegExp)
+                return copy = new RegExp(value.source, value.flags), copy.lastIndex = value.lastIndex, copies.set(value, copy), copy;
+            else if (value instanceof Date) return copies.set(value, copy = new Date(value.getTime())), copy;
             else if (value instanceof ArrayBuffer) return copies.set(value, copy = value.slice(0)), copy;
-            else { copy = Object.create(proto); src = value; }
+            else { copy = { __proto__: proto, ...value }; src = copy; }
         }
         copies.set(value, copy);
         pending.push(src, copy);
@@ -171,22 +172,21 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere 
     // A pending copy still refers to its original's objects: point it at their copies.
     while (pending.length) {
         const copy = pending.pop(), src = pending.pop();
-        if (src) {
+        if (copy instanceof Map) {
+            for (const [k, v] of src) copy.set(isObject(k) ? copyOf(k) : k, isObject(v) ? copyOf(v) : v);
+        } else if (copy instanceof Set) {
+            for (const v of src) copy.add(isObject(v) ? copyOf(v) : v);
+        } else if (src) {
             const keys = Object.keys(src);
             for (let i = 0; i < keys.length; i++) {
                 const k = keys[i], v = src[k];
-                copy[k] = isObject(v) ? copyOf(v) : v;
+                if (isObject(v) && !v[IMMUTABLE]) copy[k] = copyOf(v);
             }
-        } else if (Array.isArray(copy)) {
-            for (let i = 0; i < copy.length; i++) if (isObject(copy[i])) copy[i] = copyOf(copy[i]);
-        } else if (copy instanceof Map) {
-            const entries = [...copy];
-            copy.clear();
-            for (const [k, v] of entries) copy.set(copyOf(k), copyOf(v));
         } else {
-            const values = [...copy];
-            copy.clear();
-            for (const v of values) copy.add(copyOf(v));
+            for (let i = 0; i < copy.length; i++) {
+                const v = copy[i];
+                if (isObject(v) && !v[IMMUTABLE]) copy[i] = copyOf(v);
+            }
         }
     }
     return result;

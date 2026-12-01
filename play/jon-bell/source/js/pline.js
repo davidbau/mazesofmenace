@@ -1,7 +1,7 @@
 // C src/pline.c:impossible. Only qualified callers are migrated here; existing
 // caller-local diagnostic stubs are not silently enabled across the game.
 import { game } from './gstate.js';
-import { ext_door_pending, ext_door_message } from './ext_host.js';
+import { ext_door, ext_door_pending, ext_door_message } from './ext_host.js';
 import { BUFSZ, DEVTEAM_EMAIL, PLINE_NOREPEAT, DUMPLOG_MSG_COUNT } from './const.js';
 import { nh_sprintf } from './display.js';
 import { paniclog } from './files.js';
@@ -239,8 +239,10 @@ export function You_feel(line, ...args) {
 
 export function You_hear(line, ...args) {
     const unaware = Unaware();
-    if ((_live_deaf() && !unaware) || !(game.flags?.acoustics ?? true))
+    if ((_live_deaf() && !unaware) || !(game.flags?.acoustics ?? true)) {
+        ext_door();
         return Promise.resolve();
+    }
     const prefix = game.u?.uinwater ? 'You barely hear '
                  : unaware ? 'You dream that you hear '
                  : 'You hear ';

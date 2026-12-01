@@ -404,9 +404,7 @@ export function tutorial_hunger_completed(completed) {
 // Snapshot mutable luacore tables (luacore itself is shared outside cloneGraph):
 // nh_lua_variables holds registered callbacks (_CB_*) and persistent Lua vars;
 // tutorial_events holds the tutorial's removable hunger event.
-function snapLuaTable(t) {
-    return t instanceof LuaTable ? [...t.entries()].map(([k, v]) => [k, v instanceof LuaTable ? snapLuaTable(v) : v]) : null;
-}
+const snapLuaTable = (t) => t instanceof LuaTable ? [...t.entries()].map(([k, v]) => [k, v instanceof LuaTable ? snapLuaTable(v) : v]) : null;
 function restoreLuaTable(t, saved) {
     if (!(t instanceof LuaTable) || !saved) return;
     for (const [k] of [...t.entries()]) t.set(k, null);
@@ -415,14 +413,13 @@ function restoreLuaTable(t, saved) {
         else t.set(k, v);
     }
 }
+const LUA_ROOTS = ['nh_lua_variables', 'tutorial_events'];
 stateRoot(() => {
     const L = game.gl?.luacore;
-    return L ? { [IMMUTABLE]: true, vars: snapLuaTable(L.getGlobal('nh_lua_variables')), events: snapLuaTable(L.getGlobal('tutorial_events')) } : null;
+    return L ? { [IMMUTABLE]: true, rows: LUA_ROOTS.map(k => snapLuaTable(L.getGlobal(k))) } : null;
 }, saved => {
     const L = game.gl?.luacore;
-    if (!L || !saved) return;
-    restoreLuaTable(L.getGlobal('nh_lua_variables'), saved.vars);
-    restoreLuaTable(L.getGlobal('tutorial_events'), saved.events);
+    if (L && saved) LUA_ROOTS.forEach((k, i) => restoreLuaTable(L.getGlobal(k), saved.rows[i]));
 });
 
 // C nhlua.c:1722. Save by value only what C stores by value. Inventory and

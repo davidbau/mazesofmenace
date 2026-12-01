@@ -168,8 +168,8 @@ export const ALLOPT = [
     ["packorder", 'C', 'in_game', "", "the inventory order of the items in your pack"],
     ["paranoid_confirmation", 'C', 'in_game', "", "extra prompting in certain situations"],
     ["pauper", 'B', 'in_config', "", "start your character without any items"],
-    ["perm_invent", 'B', 'in_game', "", "show persistent inventory window"],
-    ["perminv_mode", 'C', 'in_game', "", "what to show in persistent inventory window"],
+    ["perm_invent", 'B', 'in_game', "nowc", "show persistent inventory window"],
+    ["perminv_mode", 'C', 'in_game', "nowc", "what to show in persistent inventory window"],
     ["petattr", 'C', 'in_game', "", "attributes for highlighting pets"],
     ["pettype", 'C', 'gameview', "", "your preferred initial pet type"],
     ["pickup_burden", 'C', 'in_game', "", "maximum burden picked up before prompt"],
@@ -260,3 +260,4 @@ export const ALLOPT = [
     ["cond_", 'C', 'hidden', "", "prefix for cond_ options"],
     ["font", 'C', 'hidden', "", "prefix for font options"],
 ];
+for (const r of ALLOPT) if (r[0].startsWith('perm')) r[3] = '';

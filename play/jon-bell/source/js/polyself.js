@@ -1198,7 +1198,8 @@ export function change_sex() {
         if (g.flags) g.flags.female = !g.flags.female;
     }
     if (Upolyd) u.mfemale = !u.mfemale;
-    // max_rank_sz()/svp.pl_character bookkeeping: RNG-free, not tracked in JS.
+    // C change_sex retains the gendered role spelling even after later rehumanization.
+    g.pl_character = ((Upolyd ? u.mfemale : g.flags.female) && g.urole.name.f) || g.urole.name.m;
     if (!Upolyd) {
         u.umonnum = u.umonster | 0;
     }

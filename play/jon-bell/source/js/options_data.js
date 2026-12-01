@@ -90,7 +90,7 @@ export const OPTION_DEFINITIONS = [
     {"name":"lit_corridor","type":"B","section":"Advanced","setwhere":"set_in_game","initval":false,"negateok":true,"valok":false,"dupeok":false,"alias":null,"addr":"flags.lit_corridor","termpref":"Term_False","pfx":false,"handler":"optfn_boolean"},
     {"name":"lootabc","type":"B","section":"Advanced","setwhere":"set_in_game","initval":false,"negateok":true,"valok":false,"dupeok":false,"alias":null,"addr":"flags.lootabc","termpref":"Term_False","pfx":false,"handler":"optfn_boolean"},
     {"name":"mail","type":"B","section":"Advanced","setwhere":"set_in_game","initval":true,"negateok":true,"valok":false,"dupeok":false,"alias":null,"addr":"flags.biff","termpref":"Term_False","pfx":false,"handler":"optfn_boolean"},
-    {"name":"map_mode","type":"C","section":"Advanced","setwhere":"set_gameview","initval":false,"negateok":true,"valok":true,"dupeok":true,"alias":null,"addr":null,"termpref":"Term_False","pfx":false,"handler":"optfn_map_mode"},
+    {"name":"map_mode","type":"C","section":"Advanced","setwhere":"set_gameview","initval":false,"negateok":true,"valok":true,"dupeok":false,"alias":null,"addr":null,"termpref":"Term_False","pfx":false,"handler":"optfn_map_mode"},
     {"name":"mention_decor","type":"B","section":"Advanced","setwhere":"set_in_game","initval":false,"negateok":true,"valok":false,"dupeok":false,"alias":null,"addr":"flags.mention_decor","termpref":"Term_False","pfx":false,"handler":"optfn_boolean"},
     {"name":"mention_map","type":"B","section":"Advanced","setwhere":"set_in_game","initval":false,"negateok":true,"valok":false,"dupeok":false,"alias":null,"addr":"a11y.glyph_updates","termpref":"Term_False","pfx":false,"handler":"optfn_boolean"},
     {"name":"mention_walls","type":"B","section":"Advanced","setwhere":"set_in_game","initval":false,"negateok":true,"valok":false,"dupeok":false,"alias":null,"addr":"flags.mention_walls","termpref":"Term_False","pfx":false,"handler":"optfn_boolean"},
@@ -223,3 +223,4 @@ export const OPTION_DEFINITIONS = [
     {"name":"cond_","type":"C","section":"Advanced","setwhere":"set_hidden","initval":false,"negateok":true,"valok":false,"dupeok":true,"alias":null,"addr":null,"termpref":"Term_False","pfx":true,"handler":"pfxfn_cond_"},
     {"name":"font","type":"C","section":"Advanced","setwhere":"set_hidden","initval":false,"negateok":true,"valok":true,"dupeok":true,"alias":null,"addr":null,"termpref":"Term_False","pfx":true,"handler":"pfxfn_font"},
 ];
+OPTION_DEFINITIONS.find(o => o.name === 'map_mode').dupeok = true;

@@ -8,39 +8,31 @@
 // lines before it.  /$/ appends to the file.  Lua comments and blank lines of
 // the C files are left out.
 
+const luaMons = (rows, pct) => rows.map(([id, name, female, keep]) =>
+    `${pct ? `if percent(${pct}) then ` : ''}des.monster({id="${id}",name="${name}",female=${female},peaceful=1${keep ? '' : ',keep_default_invent=false'}})${pct ? ' end' : ''}`).join('\n');
+
 const DAT_EDITS = {
     // two encyclopedia typos
-    'data.base': [
-        ['13:37-42', '13:37-40'],
-        ['_atiku_', '_akitu_'],
-    ],
-    history: [
-        ['begain', 'began'],
-    ],
+    'data.base': [['13:37-42', '13:37-40'], ['_atiku_', '_akitu_']],
+    history: [['begain', 'began']],
     // no monsters are generated in the vault and the treasuries of Fort Ludios
-    'knox.lua': [
-        ['des.region(selection.area(46,13,48,13),"lit")', `$&
-des.exclusion({ type = "monster-generation", region = {21,08,35,11} })
-des.exclusion({ type = "monster-generation", region = {19,06,21,06} })
-des.exclusion({ type = "monster-generation", region = {19,13,21,13} })
-des.exclusion({ type = "monster-generation", region = {46,06,48,06} })
-des.exclusion({ type = "monster-generation", region = {46,13,48,13} })`],
-    ],
-    'medusa-1.lua': [
-        ['"jellyfish",02,02', '"jellyfish",03,02'],
-    ],
+    'knox.lua': [[
+        'des.region(selection.area(46,13,48,13),"lit")',
+        '$&\n' + [[21, 8, 35, 11], [19, 6, 21, 6], [19, 13, 21, 13], [46, 6, 48, 6], [46, 13, 48, 13]]
+            .map(r => `des.exclusion({type="monster-generation",region={${r}}})`).join('\n'),
+    ]],
+    'medusa-1.lua': [['"jellyfish",02,02', '"jellyfish",03,02']],
     // the Monk locate level is now a mines-style cave around one of two
     // lava (or water) formations; everything above its objects is new
-    'Mon-loca.lua': [
-        [/des\.level_init.*-- Objects/s, `des.level_init({ style = "mines", fg = ".", smoothed = true, joined = true, lit = 1, walled = true });
-des.level_flags("mazelevel", "noflip");
-local floor = selection.match("."):grow();
-des.terrain({ selection = floor, typ = ".", lit = 1 });
-des.terrain({ selection = selection.rect(00,00,78,20), typ = " " });
-des.region(selection.area(00,00,78,20), "lit")
-des.non_diggable(selection.area(00,00,75,20))
-local formations = {
-[[
+    'Mon-loca.lua': [[/des\.level_init.*-- Objects/s,
+`des.level_init({style="mines",fg=".",smoothed=true,joined=true,lit=1,walled=true});
+des.level_flags("mazelevel","noflip");
+local floor=selection.match("."):grow();
+des.terrain({selection=floor,typ=".",lit=1});
+des.terrain({selection=selection.rect(0,0,78,20),typ=" "});
+des.region(selection.area(0,0,78,20),"lit")
+des.non_diggable(selection.area(0,0,75,20))
+local formations={[[
 ......................xxxx
 ..L............L...L....xx
 ..LLLLLLLLL.....L..L.....x
@@ -54,8 +46,7 @@ local formations = {
 ..L.L..L..L.....L.L.L...L.
 .L...L..L..L...L..L....LL.
 ..........................
-]],
-[[
+]],[[
 ..........................
 .LLLLL.L...........LLLLL..
 ...L...LLLLL.......L......
@@ -69,128 +60,57 @@ local formations = {
 ...LLL..L.L...L....L.L....
 .LLL...L...L..L.LLLLLLLLL.
 ..........................
-]],
-};
-des.map({ halign = "center", valign = "center",
-          map = formations[math.random(#formations)], lit = 1,
-          contents = function() end });
-if (percent(75)) then
-   des.replace_terrain({ selection = selection.negate(), fromterrain ="L", toterrain = "P" });
-end
-des.wallify();
-des.stair("up")
-des.stair("down")
--- Objects`],
-    ],
+]]};
+des.map({halign="center",valign="center",map=formations[math.random(#formations)],lit=1,contents=function() end});
+if percent(75) then des.replace_terrain({selection=selection.negate(),fromterrain="L",toterrain="P"}); end
+des.wallify();des.stair("up");des.stair("down")
+-- Objects`]],
     // callbacks run in name order, not in pairs() order
-    'nhcore.lua': [
-        ['   for k, v in pairs(nh_lua_variables[cbname]) do', `   local names = {};
-$&
-      names[#names + 1] = k;
-   end
-   table.sort(names);
-   for _, k in ipairs(names) do`],
-    ],
+    'nhcore.lua': [['   for k, v in pairs(nh_lua_variables[cbname]) do',
+        'local names={}; $& names[#names+1]=k; end; table.sort(names); for _,k in ipairs(names) do']],
     // table_stringify() visits keys in sorted order
-    'nhlib.lua': [
-        ['   for key, value in pairs(tbl) do', `   local keys = {};
-   for key in pairs(tbl) do
-      keys[#keys + 1] = key;
-   end
-   table.sort(keys, function(a, b) return tostring(a) < tostring(b) end);
-   for _, key in ipairs(keys) do
-      local value = tbl[key];`],
-    ],
+    'nhlib.lua': [['   for key, value in pairs(tbl) do',
+        'local keys={}; for key in pairs(tbl) do keys[#keys+1]=key; end; table.sort(keys,function(a,b) return tostring(a)<tostring(b) end); for _,key in ipairs(keys) do local value=tbl[key];']],
     // a 16th themed-room fill, and the unlocked chest is asked for by its new name
     'themerms.lua': [
-        ['};\n\nthemerooms = {', `   {
-      name = "Meat",
-      contents = function(rm)
-         local meats = { "meatball", "meatball", "meat ring",
-                         "meat stick", "enormous meatball" };
-         local i = d(5, 5);
-         while (i > 0) do
-            local meatidx = math.random(#meats);
-            des.object({ id = meats[meatidx] });
-            i = i - meatidx;
-         end
-         if (nh.level_difficulty() > 8 and percent(75)) then
-            des.monster({ id = "flesh golem", waiting = true });
-         end
-      end,
-   },
+        ['};\n\nthemerooms = {',
+`{name="Meat",contents=function(rm)
+local meats={"meatball","meatball","meat ring","meat stick","enormous meatball"};
+local i=d(5,5);
+while i>0 do local m=math.random(#meats); des.object({id=meats[m]}); i=i-m; end
+if nh.level_difficulty()>8 and percent(75) then des.monster({id="flesh golem",waiting=true}); end
+end},
 $&`],
         ['olocked = "no"', 'locked = false'],
     ],
     // Tourist quest: Ankh-Morpork citizens on the first filler level
-    'Tou-fila.lua': [
-        [/$/, `des.monster({ id = "dwarf", peaceful = 1})
-if percent(50) then
-	des.monster({ id = "dwarf", peaceful = 1})
-	des.monster({ id = "dwarf", peaceful = 1})
-end;
-if percent(50) then
-	des.monster({ id = "rock troll", peaceful = 1})
-	des.monster({ id = "rock troll", peaceful = 1})
-end;
-`],
-    ],
+    'Tou-fila.lua': [[/$/,
+        'des.monster({id="dwarf",peaceful=1})\n'
+        + ['dwarf', 'rock troll'].map(id =>
+            `if percent(50) then des.monster({id="${id}",peaceful=1}) des.monster({id="${id}",peaceful=1}) end;`).join('\n') + '\n']],
     // Tourist quest: ten Discworld characters, each on 10% of locate levels
-    'Tou-loca.lua': [
-        [/$/, `if percent(10) then
-	des.monster({id="wizard", name="Rincewind", female=0, peaceful=1, keep_default_invent=false})
-end
-if percent(10) then
-	des.monster({id="barbarian", name="Cohen", female=0, peaceful=1, keep_default_invent=false})
-end
-if percent(10) then
-	des.monster({id="barbarian", name="Hrun", female=0, peaceful=1, keep_default_invent=false})
-end
-if percent(10) then
-	des.monster({id="wizard", name="Ridcully", female=0, peaceful=1, keep_default_invent=false})
-end
-if percent(10) then
-	des.monster({id="wizard", name="the Bursar", female=0, peaceful=1, keep_default_invent=false})
-end
-if percent(10) then
-	des.monster({id="cleric", name="Mightily Oats", female=0, peaceful=1, keep_default_invent=false})
-end
-if percent(10) then
-	des.monster({id="watch captain", name="Vimes", female=0, peaceful=1})
-end
-if percent(10) then
-	des.monster({id="dwarf", name="Cheery", female=1, peaceful=1, keep_default_invent=false})
-end
-if percent(10) then
-	des.monster({id="clay golem", name="Dorfl", female=0, peaceful=1, keep_default_invent=false})
-end
-if percent(10) then
-	des.monster({id="clay golem", name="Gladys", female=1, peaceful=1, keep_default_invent=false})
-end
-`],
-    ],
+    'Tou-loca.lua': [[/$/, luaMons([
+        ['wizard', 'Rincewind', 0], ['barbarian', 'Cohen', 0], ['barbarian', 'Hrun', 0],
+        ['wizard', 'Ridcully', 0], ['wizard', 'the Bursar', 0], ['cleric', 'Mightily Oats', 0],
+        ['watch captain', 'Vimes', 0, 1], ['dwarf', 'Cheery', 1],
+        ['clay golem', 'Dorfl', 0], ['clay golem', 'Gladys', 1],
+    ], 10) + '\n']],
     // Tourist quest home: a wider Brass Bridge lined with wumpus statues,
     // named watchmen on it and four more Discworld characters
     'Tou-strt.lua': [
         ['.    ..    .', '.   ....   .'],
         ['}   ..   }', '}  ....  }'],
-        ['"watchman", 35, 08', '{id="watchman", x=35, y=08, name="Sergeant Colon", female=0}'],
-        ['"watchman", 36, 08', '{id="watchman", x=36, y=08, name="Corporal Nobbs", female=0}'],
-        ['des.monster("kraken", 37, 09)', `$&
-des.monster({id="barbarian", peaceful=1, name="Bravd", female=0, keep_default_invent=false})
-des.monster({id="rogue", peaceful=1, name="the Weasel", female=0, keep_default_invent=false})
-des.monster({id="werewolf", peaceful=1, name="Angua", female=1})
-des.monster({id="rock troll", peaceful=1, name="Detritus", female=0})
-des.object({id="statue", montype="wumpus", x=34,y=8, historic=1, contents=0})
-des.object({id="statue", montype="wumpus", x=37,y=8, historic=1, contents=0})
-des.object({id="statue", montype="wumpus", x=34,y=10, historic=1, contents=0})
-des.object({id="statue", montype="wumpus", x=37,y=10, historic=1, contents=0})`],
+        ['"watchman", 35, 08', '{id="watchman",x=35,y=8,name="Sergeant Colon",female=0}'],
+        ['"watchman", 36, 08', '{id="watchman",x=36,y=8,name="Corporal Nobbs",female=0}'],
+        ['des.monster("kraken", 37, 09)', '$&\n' + luaMons([
+            ['barbarian', 'Bravd', 0], ['rogue', 'the Weasel', 0],
+            ['werewolf', 'Angua', 1, 1], ['rock troll', 'Detritus', 0, 1],
+        ]) + '\n' + [8, 10].flatMap(y => [34, 37].map(x =>
+            `des.object({id="statue",montype="wumpus",x=${x},y=${y},historic=1,contents=0})`)).join('\n')],
     ],
     // tutorial: one more engraved hint
-    'tut-1.lua': [
-        ['carrying too much.", degrade = false });', `$&
-des.engraving({ coord = { 70,13 }, type = "burn", text = "Drop multiple items with '" .. tut_key("droptype") .. "'", degrade = false });`],
-    ],
+    'tut-1.lua': [['carrying too much.", degrade = false });',
+        `$&\ndes.engraving({coord={70,13},type="burn",text="Drop multiple items with '"..tut_key("droptype").."'",degrade=false});`]],
 };
 
 /** The text of dat/<fname> at the Phase II checkpoint, given its 5.0.0 text. */

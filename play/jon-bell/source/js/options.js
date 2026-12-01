@@ -1,3 +1,4 @@
+import { message_started } from './display.js';
 // @ts-nocheck
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
@@ -167,11 +168,8 @@ export function parse_end_disclose(val, negated, existing = END_DISCLOSE_DEFAULT
  * setting from. */
 export const PARANOID_CONFIRMATION_DEFAULT_BITS = 0x0020 | 0x0400 | 0x0800;
 const PARANOID_NONE_MASK = 0;
-/* Sum of every PARANOID_* bit (flag.h:83-95) — the practical equivalent of
- * C's `~0` for the "all" table entry (options.c:181): only these thirteen
- * bits are ever read back through a Paranoid* macro, so any additional bits
- * `~0` sets in C are inert here too. */
-const PARANOID_ALL_MASK = 0x1fff;
+/* C stores the full unsigned mask, including unused bits set by "all". */
+const PARANOID_ALL_MASK = -1;
 
 /* C ref: options.c:128-182 the `paranoia[]` name table used by
  * optfn_paranoid_confirmation (do_set) and handler_paranoid_confirmation.
@@ -470,7 +468,7 @@ export function parse_paranoid_confirmation(existing, val, negated) {
         if (!matched) {
             /* options.c:3007-3011 config_error_add() + optn_silenterr */
             config_error_add("Unknown %s parameter '%s'", 'paranoid_confirmation', token);
-            return bits; /* unknown token: stop, keep earlier changes this call */
+            return bits >>> 0; /* unknown token: stop, keep earlier changes this call */
         }
         if (matched.mask === PARANOID_NONE_MASK) {
             if (!plusOrMinus)
@@ -484,7 +482,7 @@ export function parse_paranoid_confirmation(existing, val, negated) {
             break; /* no next token */
         pos = sp + 1;
     }
-    return bits;
+    return bits >>> 0;
 }
 
 
@@ -1184,12 +1182,9 @@ export function parseNethackrc(rc) {
                 continue;
             }
             const needsValue = !menunegated && !menuval && option_state().allopt.find(r =>
-                ['align_message', 'align_status', 'tile_height', 'tile_width', 'crash_email', 'crash_name', 'soundlib'].includes(r.name)
+                'align_message align_status tile_height tile_width crash_email crash_name soundlib'.split(' ').includes(r.name)
                 && ((menuname.length >= r.minmatch && r.name.startsWith(menuname)) || menuname === r.alias));
-            if (needsValue) {
-                config_error_add("Missing parameter for '%s'", menuopts);
-                continue;
-            }
+            if (needsValue) { config_error_add("Missing parameter for '%s'", menuopts); continue; }
             /* C options.c optfn_term_cols / optfn_term_rows (do_set): atol()
              * (LP64 long, saturating) and `ltmp <= 0L || ltmp >= (long)
              * LARGEST_INT` (32767) -> "Invalid %s: %ld"
@@ -1685,16 +1680,11 @@ export function parseNethackrc(rc) {
                     if (menunegated) config_error_add('The %s option may not %sbe negated.', boolDef.name, 'both have a value and ');
                     continue;
                 }
-                if (boolDef && boolDef.addr && boolDef.setwhere !== 'set_wiznofuz' && menuval) {
-                    const op = menuval.toLowerCase();
-                    const numeric = /^\d/.test(op) ? c_atoi(op) : NaN;
-                    if (menunegated) {
-                        config_error_add("Negated boolean '%s' should not have a parameter", boolDef.name);
-                        continue;
-                    }
-                    if (!('true'.startsWith(op) || 'yes'.startsWith(op) || op === 'on' || numeric === 1
-                          || 'false'.startsWith(op) || 'no'.startsWith(op) || op === 'off' || numeric === 0)
-                        && !boolDef.valok) {
+                if (boolDef?.addr && boolDef.setwhere !== 'set_wiznofuz' && menuval) {
+                    const op = menuval.toLowerCase(), num = /^\d/.test(op) ? c_atoi(op) : NaN;
+                    if (menunegated) { config_error_add("Negated boolean '%s' should not have a parameter", boolDef.name); continue; }
+                    if (!boolDef.valok && !['true', 'yes', 'false', 'no'].some(w => w.startsWith(op))
+                        && op !== 'on' && op !== 'off' && num !== 0 && num !== 1) {
                         config_error_add("'%s' is not valid for a boolean", menuopts);
                         continue;
                     }
@@ -2124,6 +2114,7 @@ export function parseNethackrc(rc) {
                 }
                 else if (lname === 'color')
                     result.flags.color = value;
+                else if (lname === 'showscore') { /* no storage without SCORE_ON_BOTL */ }
                 else if (lname === 'legacy')
                     result.flags.legacy = value;
                 else if (lname === 'tutorial') {
@@ -4506,42 +4497,29 @@ export function perminv_mode_val(op) {
 
 /* C options.c:6033-6103 handler_perminv_mode. */
 export async function handler_perminv_mode(preserveStatus = false) {
-    const iflags = game.iflags;
-    const old_perm_invent = !!iflags.perm_invent, old_pi = iflags.perminv_mode | 0;
-    let new_pi = old_pi;
+    const iflags = game.iflags, oldPi = iflags.perminv_mode | 0, oldOn = !!iflags.perm_invent;
     const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
-    perminv_modes.forEach((mode, i) => {
-        if (!mode) return;
-        m.add_menu(i + 1, mode[0][0], ATR_NONE, mode[0].padEnd(11) + mode[2], false,
-            i === old_pi, String(i));
-    });
+    perminv_modes.forEach((mode, i) => mode && m.add_menu(i + 1, mode[0][0], ATR_NONE, mode[0].padEnd(11) + mode[2], false, i === oldPi, String(i)));
     m.end_menu('Choose permanent inventory mode:');
     const { count, picks } = await m.select_menu(PICK_ONE);
+    let newPi = oldPi;
     if (count > 0) {
-        new_pi = picks[0] - 1;
-        if (count > 1 && new_pi === old_pi)
-            new_pi = picks[1] - 1;
-        iflags.perminv_mode = new_pi;
+        newPi = picks[0] - 1;
+        if (count > 1 && newPi === oldPi) newPi = picks[1] - 1;
+        iflags.perminv_mode = newPi;
     }
     if (count >= 0) { /* not ESC */
-        await pline("'perminv_mode' %s '%s' (%s).",
-            new_pi !== old_pi ? 'changed to' : 'is still',
-            perminv_modes[new_pi][0], perminv_mode_val(null));
-        if (new_pi !== InvOptNone && !old_perm_invent)
-            iflags.perm_invent = can_set_perm_invent();
-        else if (new_pi === InvOptNone && old_perm_invent)
-            iflags.perm_invent = false;
-        if (new_pi !== old_pi || !!iflags.perm_invent !== old_perm_invent)
-            game.go.opt_need_redraw = true;
+        await pline("'perminv_mode' %s '%s' (%s).", newPi !== oldPi ? 'changed to' : 'is still', perminv_modes[newPi][0], perminv_mode_val(null));
+        if (newPi !== InvOptNone && !oldOn) iflags.perm_invent = can_set_perm_invent();
+        else if (newPi === InvOptNone && oldOn) iflags.perm_invent = false;
+        if (newPi !== oldPi || !!iflags.perm_invent !== oldOn) game.go.opt_need_redraw = true;
     }
 }
 
 /* C options.c:6123 handler_runmode. */
-const runmodes = ['teleport', 'run', 'walk', 'crawl'];
-
 export async function handler_runmode(preserveStatus = false) {
     const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
-    runmodes.forEach((n, i) => m.add_menu(i + 1, n[0], ATR_NONE, n, false, false));
+    ['teleport', 'run', 'walk', 'crawl'].forEach((n, i) => m.add_menu(i + 1, n[0], ATR_NONE, n, false, false));
     m.end_menu('Select run/travel display mode:');
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count > 0) game.flags.runmode = picks[0] - 1;
@@ -5056,6 +5034,8 @@ export async function doset() {
                          * alone is not enough. */
                         const msg = optfn_fruit_set(mungspaces(abuf));
                         if (msg) {
+                            message_started(msg);
+                            g._prevmsg = msg;
                             g._pending_message = msg;
                             /* C pline.c vpline flushes before the message
                              * (flush_screen -> bot()): the status rows come

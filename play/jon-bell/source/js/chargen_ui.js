@@ -1730,16 +1730,19 @@ const K_BS = 8, K_LF = 10, K_CR = 13, K_ESC = 27, K_DEL = 127;
  * and loading"): '?' at a character-creation prompt opens a PICK_ANY menu of
  * the configured modules on a page of its own.  Enter accepts the selection,
  * Escape leaves it as it was; the caller then repaints its prompt.  Returns
- * false, showing nothing, when no module is configured. */
+ * false, showing nothing, when no module is configured.  Tty PICK_ANY bulk
+ * selection, search, menu bindings and counts use the native menu semantics. */
 const K_SELECTOR = 63;   // '?'
 async function extSelector(read) {
-    const items = ext_listing().map((mod, index) => ({ ...mod, mark: mod.enabled ? '*' : '-',
-        letter: index < 26 ? String.fromCharCode(97 + index) : (index < 52 ? String.fromCharCode(65 + index - 26) : '') }));
+    const items = ext_listing().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
+        letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
+    let count = 0, row0Blank = false;
+    const toggle = (x) => { x.enabled = count > 0 || !x.enabled; x.mark = x.enabled ? (count > 0 ? '#' : '+') : '-'; };
     while (items.length) {
         const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
-        for (const item of items) {
-            lines.push({ content: `${item.letter || ' '} ${item.mark} ${item.name}` });
-            let desc = item.description || '';
+        for (const x of items) {
+            lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}` });
+            let desc = x.description || '';
             while (desc.length > 72) {
                 const sp = desc.lastIndexOf(' ', 72), cut = sp > 0 ? sp : 72;
                 lines.push({ content: '    ' + desc.slice(0, cut) });
@@ -1749,16 +1752,34 @@ async function extSelector(read) {
         }
         lines.push({ content: '(end)' });
         const menu = renderMenu('Enable which game extensions?', lines, true);
-        const key = await read(menu.screen, menu.cursor);
-        const ch = String.fromCharCode(key);
-        const item = ch && items.find((candidate) => candidate.letter === ch);
-        if (item) {
-            item.enabled = !item.enabled;
-            item.mark = item.enabled ? '+' : '-';   // wintty.c:1182 set_item_state
-        } else if (key === K_LF || key === K_CR || key === 32) {
-            ext_selector_accept(items.filter((candidate) => candidate.enabled).map((candidate) => candidate.id));
-            break;
-        } else if (key === K_ESC) break;
+        if (row0Blank) menu.screen = '\n' + menu.screen.split('\n').slice(1).join('\n');
+        const raw = await read(menu.screen, menu.cursor);
+        const item = items.find((x) => x.letter === String.fromCharCode(raw));
+        const key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
+        if (item) toggle(item);
+        else if (ch >= '0' && ch <= '9') { count = count * 10 + Number(ch); continue; }
+        else if (isMenuDefaultKey(key) || !key) { ext_selector_accept(items.filter((x) => x.enabled).map((x) => x.id)); break; }
+        else if (key === K_ESC) { if (!count) break; }
+        else if ('.-,\\@~'.includes(ch)) {
+            for (const x of items) {
+                const on = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !x.enabled;
+                if (on !== x.enabled) { x.enabled = on; x.mark = on ? '+' : '-'; }
+            }
+        } else if (ch === ':') {
+            const prompt = tty_getlin_prompt('Search for:');
+            let buf = '';
+            for (;;) {
+                const frame = prompt.render(menu.screen.split('\n')), k = await read(frame.screen, frame.cursor);
+                if (k === K_CR || k === K_LF) break;
+                if (k === K_ESC) { if (!buf) break; prompt.reset(); buf = ''; }
+                else if (k === K_BS || k === K_DEL) { if (buf) { prompt.erase(1); buf = buf.slice(0, -1); } }
+                else if (k === 21) { prompt.erase(buf.length); buf = ''; }
+                else if (k >= 32 && buf.length < 80) { const s = String.fromCharCode(k); buf += s; prompt.append(s); }
+            }
+            row0Blank = true;
+            if (buf) for (const x of items) if (pmatchi(`*${buf}*`, `${x.letter} - ${x.name}`)) toggle(x);
+        } else if (!'<>^|'.includes(ch)) continue;
+        count = 0;
     }
     return items.length > 0;
 }
@@ -1920,6 +1941,8 @@ export async function playChargen(ctx) {
         // C ref: role.c:2257 — the do/while re-prompts until [yna]; 'q'/ESC bails.
         for (;;) {
             const prompt = buildPickPrompt(st);
+            game._prevmsg = prompt + ' ';
+            game.iflags.last_msg = 0;
             const key = await read(ctx.baseWindow ? (prompt.length > 79 && (ctx.baseWindow[1] = prompt.slice(79)), tty_base_window_prompt(ctx.baseWindow, 0, prompt.slice(0, 79), []).screen)
                 : (asknameRetried ? withAsknameRetryLine(buildShallIPickFrame(asknameText, prompt), ASKNAME_ROW) : buildShallIPickFrame(asknameText, prompt)), promptCursor(prompt.length));
             let a = String.fromCharCode(key).toLowerCase();

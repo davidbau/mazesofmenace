@@ -1,6 +1,14 @@
 {
   "fork": "serteal/teleport-contest",
   "owner": "serteal",
-  "commit": "f8a96adb7fb406f50104b8a6ce7be8a1cbbf5553",
-  "snapshotAt": "2026-11-29T14:07:25Z"
+  "commit": "be63963d55c4879a9a7d2632ac37ad3c9f0d5e11",
+  "snapshotAt": "2026-12-01T13:05:17.311Z",
+  "sourceSha256": "d01e6d78ef953dbb4efa9bbca6a68976cc944d74da25f53552277c4a3919f0ec",
+  "sourcePaths": [
+    "js",
+    "package.json",
+    "phase2",
+    "phase2-adapter.mjs"
+  ],
+  "adapter": "phase2-adapter.mjs"
 }

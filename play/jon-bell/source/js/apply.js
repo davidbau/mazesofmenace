@@ -1,3 +1,4 @@
+import { message_started, pline_started, flush_pending_messages } from './display.js';
 import { object_material } from './mkobj_erosion_meta.js';
 // apply.js — C ref: apply.c.
 import { BOULDER } from './dig.js';
@@ -10,7 +11,7 @@ import { obj_extract_self } from './mkobj.js';
 import { sobj_at } from './invent.js';
 import { change_luck } from './attrib.js'; // relocate-fns
 import { BUFSZ, ECMD_TIME, HALLUC, HALLUC_RES, M_AP_TYPMASK, NO_TRAP_FLAGS, PLNMSG_MON_TAKES_OFF_ITEM, RLOC_MSG, RLOC_NONE } from './const.js'; // relocate-fns
-import { SUPPRESS_MAPPEARANCE } from './const.js';
+import { SUPPRESS_MAPPEARANCE, mon_offmap } from './const.js';
 import { Deaf, canspotmon, newsym, remember_stopped_toplines } from './display.js'; // relocate-fns
 import { upstart } from './hacklib.js'; // relocate-fns
 import { tele_to_rnd_pet } from './teleport.js'; // relocate-fns
@@ -51,7 +52,6 @@ import { DEFSYM_EXPLANATION } from './defsym_data.js'; // relocate-fns
 import { findit, openit, use_crystal_ball } from './detect.js'; // relocate-fns
 import { buried_ball_to_freedom, dig_check_, dig_dirsyms, digactualhole_, fillholetyp_, is_pick, liquid_flow_, use_pick_axe, watch_dig } from './dig.js'; // relocate-fns
 import { DISP_BEAM, DISP_END, GLYPHCLS_INVIS, GLYPHCLS_MON, GLYPHCLS_OBJ, TOPL_LIMIT, _topl_joins_snapshot, _topl_more_pages, _topl_stash_result, await_topl_more_dismiss, feel_newsym, flush_screen, force_more, getobj_never_mind, glyph_is_invisible_at, map_invisible, map_object, pline_flush_point, putmsghistory, retouch_object_hero, sensemon, time_botl_moves_incremented, tmp_at, topl_park_cursor, under_ground, under_water, unmap_invisible, unmap_object, use_last_flush_snapshot } from './display.js'; // relocate-fns
-import { flush_pending_messages } from './display.js';
 import { dropx, legs_in_no_shape, obj_no_longer_held, set_wounded_legs } from './do.js'; // relocate-fns
 import { Amonnam, YMonnam, l_monnam as _l_monnam, hliquid, mon_nam_too, noit_mon_nam, pmname, x_monnam } from './do_name.js'; // relocate-fns
 import { Blindf_off, Blindf_on, bimanual, cursed_dw, find_ac, fingers_or_gloves, inaccessible_equipment, xname } from './do_wear.js'; // relocate-fns
@@ -120,7 +120,6 @@ import { mwelded, setuqwep, setuswapwep, setuwep, welded, wield_tool } from './w
 import { mon_adjust_speed, setnotworn } from './worn.js'; // relocate-fns
 import { dowrite } from './write.js'; // relocate-fns
 import { BlindedTimeout, HBlinded, _bhitm_wand_epilogue, _mon_reflects_zap as _um_mon_reflects, bhitm, bhito, bhitpile, get_obj_location, incr_HBlinded, make_blinded, obj_resists, release_hold, set_HBlinded, zappable, zapsetup, zapwrapup, zapyourself } from './zap.js'; // relocate-fns
-import { mon_offmap } from './const.js';
 import { run_pending_terrain_effects } from './mon.js';
 
 // C ref: apply.c:3895-3905 maybe_dunk_boulders(x,y) — while x,y has lava or
@@ -2854,6 +2853,7 @@ export async function doapply() {
                     await pline("You don't have that object.");
                     continue;
                 }
+                pline_started("You don't have that object.");
                 const moreMsg = "You don't have that object.--More--";
                 const _showMore = async () => {
                     g._pending_message = moreMsg;
@@ -3028,6 +3028,8 @@ export async function doapply() {
                 : 'You have no secondary weapon readied.';
             const _hide1 = wasSwap && msgtype_suppressed(msg1.slice(0, -'--More--'.length));
             const _hide2 = wasSwap && msgtype_suppressed(_msg2Base);
+            if (!_hide1) message_started(msg1.slice(0, -8));
+            if (wasSwap && !_hide2) message_started(_msg2Base);
             const _showMsg1 = async (m = msg1) => {
                 g._pending_message = m;
                 await flush_screen(1);
@@ -3171,6 +3173,7 @@ export async function doapply() {
                 await ff_movemon_phase();
             } else {
             g.moves = (g.moves || 1) + 1;
+            g.hero_seq = (g.moves << 3) + 1; // this path performs a complete wield turn.
             /* C allmain.c:261-263 — `if (flags.time && !svc.context.run)
              * disp.time_botl = TRUE;`; a travel's run=8 survives into this
              * command, so C keeps `T:' frozen through the wield turn. */
@@ -3220,6 +3223,7 @@ export async function doapply() {
              * turn, so the wield action can span more than one world turn. */
             while ((u.umovement | 0) < 12 /* NORMAL_SPEED */) {
                 g.moves = (g.moves || 1) + 1;
+            g.hero_seq = (g.moves << 3) + 1; // this path performs a complete wield turn.
                 time_botl_moves_incremented((g.moves | 0) - 1);
                 if (u.ublesscnt) u.ublesscnt = (u.ublesscnt | 0) - 1;
                 g.context.mon_moving = true;

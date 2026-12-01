@@ -1,4 +1,4 @@
-import { Is_container } from './ext_host.js';
+import { Is_container, ext_own_object_hook } from './ext_host.js';
 import { sortloot_objs, SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK } from './cmd.js';
 import { stateRoot } from './state.js';
 import { body_part } from './polyself.js';
@@ -103,7 +103,6 @@ import { MENU_TRADITIONAL } from './const.js';
 import { query_classes, add_valid_menu_class, allow_category } from './pickup.js';
 import { askchain, invletter_value } from './invent.js';
 import { container_contents } from './end.js'; // relocate-fns
-import { ext_own_object_hook } from './ext_host.js';
 export { Is_container, _Upstart, _sortloot, set_cursor }; // relocate-fns
 
 

@@ -1,151 +1,135 @@
 // phase2-adapter.mjs — Phase II judge entry point and feature map (phase2/README.md).
-//
-// Exports:
-//   createSession(config, context?)           start a new game -> { session, observation }
-//   importLivesnap(record, config?, context?) validate and resume a Livesnap record
+// Exports: createSession(config, context?) -> { session, observation }; importLivesnap(record, config?, context?).
 //
 // ── Execution Model & Session Isolation ─────────────────────────────────────
 //   One game runs as an async park-and-resume chain: begin() -> for (;;) moveloop_core().
 //   display.readKey() parks `awaitedKey` and fires `parked()`; step(key) resolves it and returns:
 //     - phase (observe()): 'terminal' if ended; 'command' if game.program_state.command_boundary
-//       (set in js/cmd.js parse(), cleared in readchar_core()); else 'prompt'.
-//     - screen (decodeCells/decodeScreen): VT100/ANSI stream -> 24x80 { ch, color, attr } + cursor
-//       (DEC_GRAPHICS via SO/SI, CSI C/m SGR colors & 1/2/4 attr bits, visible: true).
-//     - rng (observe()): getRngLog() (js/rng.js) slice from rngSeen matching RNG_CALL.
-//     - animationFrames (observe()): nhGame._animByStep slice from framesSeen (js/animframes.js).
-//   Process isolation: single `liveSession` closed via unwind() before next launch;
-//   js/jsmain.js NethackGame.start() calls js/state.js resetState() (restores `game` + all
-//   stateRoot()s from `pristine`); js/ext_host.js ext_load() calls ext_forget_types() when needed.
+//       (set in js/cmd.js parse(), cleared in readchar_core(); also set in play() before readKey()
+//       on #undo/#redo/cancelled-'#' seeks); else 'prompt'.
+//     - screen (decodeScreen/decodeCells/decodeRow): per-row cached VT100/ANSI decoder -> 24x80
+//       frozen { ch, color, attr } + clamped cursor (visible: true); SO/SI (0x0e/0x0f) DEC_GRAPHICS,
+//       CSI C skip, CSI m SGR (0/39 default, 30..37->0..7, 90..97->8..15, 1=bold=2, 4=ul=4, 7=inv=1).
+//     - rng & animationFrames (observe()): nhGame._animByStep.flat().map(decodeScreen) + trimCapture()
+//       (trims _screens/_cursors to 1, clears _animByStep/_rngSlices); getRngLog() (js/rng.js) slice
+//       from rngSeen filtered by RNG_CALL.
+//   Clock: Session passes env: { NETHACK_FIXED_DATETIME: config.datetime, tzOffset: config.tzOffset ?? 0 }
+//     to NethackGame -> js/calendar.js getnow() (+ js/display.js session_tz_seconds()) -> u.ubirthday.
+//   Isolation: single `liveSession` closed via unwind() before next launch; js/jsmain.js start()
+//     calls js/state.js resetState() (`game` + all stateRoot()s); js/ext_host.js calls ext_forget_types().
 //
 // ── Feature Map 1: Livesnap (phase2/state/FIELDS.md & phase2/README.md) ─────
 //   Core files: js/livesnap.js (orchestration), js/livesnap_codecs.js (symmetric encode/decode
-//   walkers, schema/registry codecs, $ref), js/livesnap_fields.js (declarative record tables).
+//   walkers, mapped/fields/schemaChoice/enumOf/bitNames/extended/ref/nativeText), js/livesnap_fields.js
+//   (declarative tables).
 //   Adapter flow (phase2-adapter.mjs):
-//     - Export (exportLivesnap()): requires count === '' (settled command boundary), runs catchUp()
-//       if !history.live, extracts trimmed row 0 (`topLine`), calls exportRecord(config, topLine).
+//     - Export (exportLivesnap()): requires count === '', runs catchUp() if !history.live, decodes
+//       trimmed row 0 (`topLine`), calls exportRecord(config, topLine).
 //     - Validation (importLivesnap()): calls js/livesnap.js checkRecord(record, config) BEFORE
 //       closing liveSession (format, 5.0.*, no boundaryReseeding, CONFIG_KEYS w/ tzOffset ?? 0,
-//       no empty jsModules:[], byte-identical ordered modules, modules.v1/moduleState, nextLightSource).
-//     - Bootstrap (Session constructor / begin()): playChargen: !record, beforeChargen: prepareImport()
-//       (decodes role/race/initialGender/name/alignment, tutorial_set_in_config, game.ext.enabled;
-//       rc-only options like `legacy`/`pettype` come from config.nethackrc).  While `building = true`,
-//       readKey() auto-sends Enter (10).  After importRecord(), begin() clears _screens/_cursors/
-//       _blankFrames/_animByStep and stores returned `installRng` on `this.atPrompt`; advance() runs
-//       it AFTER moveloop_core() parks (installing coreCtx/dispCtx via rngContext(), restoring ^P
-//       recall offsets, advancing rngSeen -> rng: []).
+//       ignoring historyLimit, no jsModules:[], ordered byte-identical modules, modules.v1, nextLightSource).
+//     - Bootstrap (Session / begin()): playChargen: !record, beforeChargen: prepareImport() (role/race/
+//       initialGender/name/alignment, tutorial_set_in_config, game.ext.enabled; rc-only `legacy`/`pettype`
+//       come from config.nethackrc).  While `building = true`, readKey() returns 10 (Enter).  After
+//       importRecord(), begin() clears _prevLevelFlushFrame, stale _lastFlushFrame, and _screens/_cursors/
+//       _blankFrames/_animByStep/_rngSlices, storing returned `installRng` on `this.atPrompt`.  advance()
+//       runs `atPrompt()` AFTER moveloop_core() parks (restoring ^P recall offsets, coreCtx/dispCtx via
+//       rngContext(), tty.v1 paint/fields/buffer/screen, replacing _screens[last], advancing rngSeen -> rng:[]).
+//       play() saves `{ state: captureState(), atPrompt }` on frame 0 so catchUp() re-runs installRng().
 //     - Loop guards: importRecord() sets context.move = 0 & program_state.resumed_at_prompt = true;
-//       js/allmain.js faithful_input_redraw() skips redraw and moveloop_core_impl() skips resume_wish.
-//   Key functions in js/livesnap.js (search by name):
-//     - Defaults: withDefaults(value, node, expand); learnModuleTypes()/likeTypes/inArm() (`like` arms).
-//     - Ownership/order: levelViews() (LEVEL_PIECES + levelStore); ownObjects()/ownMonsters() ->
-//       ctx.partOf; `batches` (current level first, then ascending ledger) for billObjects/timers/
-//       lights vs `manifest.levels` (lexicographic levelId string sort, "level:10" < "level:2").
-//     - Reserved rng.lua: globalDocument() -> rngStream(isaac64_init(seedBytes(currentSeed))).
-//     - Map/presentation: mapDocument() (drops constant MapColumns); presentationDocument()
-//       (drawnGlyphs via js/display.js capture_painted_frame()/displayed_glyph_descriptor(),
-//       statusTimeShown via js/botl.js _botlPaintedMoves); importRecord() preserves mspotted/bc_felt,
-//       skips unchanged reset_customsymbols()/reset_customcolors(), runs docrt() -> restoreMap()
-//       (drawGlyph/showGlyph under in_docrt) -> showStatusTime() (swaps moves around timebot()).
-//     - Subsystems: dungeonState()/importDungeon() (themedRoomsAlignmentOrder, branchOrder unplaced
-//       last, _level_custom, _mapseen_entries); knowledgeState()/importKnowledge()/eggKnowledge()/
-//       vitalityState()/restoreVitality(); staticOverlays()/importObjectTable() (+ js/o_init.js);
-//       tutorialState()/suspendedHero()/importTutorial() (+ js/worn.js, js/nhlua.js); scriptState()
-//       (CALLBACKS/TUTORIAL_FUNCTIONS + js/nhlua.js nhl_callback + js/nhlib.js quest_text_loaded);
-//       historyState()/importHistory() (_ckptToplSlot, js/display.js topline_started); levelDocument()/
-//       importLevel() (stasis_until +/- omoves, reversed engravings & traps, mapDescriptions());
-//       importWorms() (+ js/worm.js); regions (+ js/region.js); importSchedules() (+ js/light.js
-//       lights_rest_snapshot reversed); modulesExtension() & manifest.requirements / config.jsModules.
-//     - Derivations & engine accessors: tux_penalty, prize nomerge, _mapRemoved (MON_LIMBO|MON_DETACH
-//       & usteed), purge_monsters, pending_terrain_effects, youmonst, adj_erinys (js/mon.js),
-//       align_shift_cache (js/makemon.js), bubbles_up (js/mkmaze.js), oracle_keys (js/rumors.js),
-//       js/calendar.js (NETHACK_FIXED_DATETIME/tzOffset -> u.ubirthday); js/livesnap_fields.js
-//       (TIME.birthDatetime, PLAYER.preferredPet, properties HDeaf split, DISPLAY_OPTIONS, COMMAND_CONTEXT).
-//   Codecs (js/livesnap_codecs.js): symmetric [wireName, ownerPath, codec] tables walked only by
-//     encode()/decode() (decode row order matters); mapped()/enumOf()/bitNames()/extended()/ref().
+//       js/allmain.js faithful_input_redraw() skips redraw & moveloop_core_impl() skips resume_wish.
+//   Key paired export <-> import paths in js/livesnap.js:
+//     - Defaults: withDefaults(value, node, expand) + resolve()/inArm()/learnModuleTypes()/likeTypes.
+//     - Ownership/order: levelViews() (LEVEL_PIECES + levelStore) <-> importRecord() levelStore swap;
+//       ownObjects()/ownMonsters() -> ctx.partOf (global: invent, gmst_invent, migrating_objs/mons,
+//       mydogs, billobjs; level: fmon, fobj, buriedobjlist); `batches` (current first, ascending numeric
+//       ledger) for billObjects/timers/lights vs `manifest.levels` (lexicographic levelId sort).
+//     - Envelope & extensions: exportRecord() (`gameId` from _livesnapGameId, settings.historyEnabled),
+//       unbox() <-> importRecord() nativeText sidecar, modulesExtension() <-> ext_restore(),
+//       WIZARD_OPTIONS (wizard-options.v1), TTY_EXTENSION (tty.v1: screen, unwrappedMessages, ttyField
+//       rebased TTY_FIELDS, TTY_OPTIONS, paint, buffer).
+//     - RNG: globalDocument() emits core, display, reserved rng.lua (isaac64_init(seedBytes));
+//       importRecord() restores only coreCtx/dispCtx in installRng (ignores rng.lua).
+//     - Map/presentation: mapDocument() (drops constant MapColumns) & presentationDocument()
+//       (messageWindow, drawnGlyphs via js/display.js capture_painted_frame()/displayed_glyph_descriptor(),
+//       statusTimeShown via js/botl.js _botlPaintedMoves); importRecord() preserves mspotted/meverseen/
+//       dknown/erevealed/bc_felt across docrt(), skips unchanged reset_customsymbols()/reset_customcolors(),
+//       re-runs importKnowledge(), runs restoreMap() (drawGlyph/showGlyph under in_docrt, skipping ext_mon)
+//       and showStatusTime() (swaps moves around timebot()).
+//     - Subsystems: dungeonState()/importDungeon() (themedRoomsAlignmentOrder, branchOrder, generatedLevels,
+//       _level_custom, _mapseen_entries); knowledgeState()/importKnowledge()/eggKnowledge()/vitalityState()/
+//       restoreVitality(); staticOverlays()/importObjectTable() (+ js/o_init.js); tutorialState()/
+//       suspendedHero()/importTutorial() (+ js/worn.js, js/nhlua.js); scriptState() (CALLBACKS/
+//       TUTORIAL_FUNCTIONS + js/nhlua.js nhl_callback + js/nhlib.js quest_text_loaded); historyState()/
+//       messageText()/importHistory() (_ckptToplSlot, _getlin_hist, js/display.js topline_started);
+//       levelDocument()/importLevel() (SUBROOM_BASE=41, piles vs floorObjects, stasis_until +/- omoves,
+//       reversed engravings & traps, mapDescriptions(), waterLevel + js/mkmaze.js); importWorms() (+ js/worm.js);
+//       regions (+ js/region.js); importSchedules() (+ js/light.js lights_rest_snapshot reversed).
+//     - Derivations: role_init() + pl_character restore, game.uball/uchain sync, resume_wish->term_gone,
+//       tux_penalty, prize nomerge, _mapRemoved (MON_LIMBO|MON_DETACH & usteed), purge_monsters,
+//       pending_terrain_effects, youmonst, adj_erinys (js/mon.js), align_shift_cache (js/makemon.js),
+//       bubbles_up/bubbles_state (js/mkmaze.js), oracle_keys (js/rumors.js); js/livesnap_fields.js
+//       (HERO/IDENTITY/TIME/PLAYER/GAMEPLAY_FLAGS/MONSTER/OBJECT/mapCell/glyph/ROOM/TRAP/ENGRAVING/TIMER/
+//       lightSource/region/COMMAND_CONTEXT/HISTORY `held()` statics in eat/mthrowu/uhitm/zap/mon/nhlua/DISPLAY_OPTIONS).
 //
 // ── Feature Map 2: JavaScript Extension API (phase2/extensions/API.md) ──────
-//   Core files: js/ext_host.js (lifecycle, validation, branch metadata, hook dispatch, api.state
-//   validation/restore), js/ext_api.js (OPERATIONS, Proxy-guarded api, views, des/map/monster ops),
-//   js/ext_types.js (object/monster/artifact type builders), js/ext_permute.js (permuteRectangles).
+//   Core files: js/ext_host.js (lifecycle, validation, branch metadata, hook dispatch, state/restore),
+//   js/ext_api.js (OPERATIONS, Proxy-guarded api, views, des/map/monster ops), js/ext_types.js
+//   (object/monster/artifact builders), js/ext_permute.js (permuteRectangles).
 //   Lifecycle, loading & selection:
-//     - Validation & selection: ext_configure() (called in Session constructor, 0 JS/0 RNG),
-//       ext_new_game() (defaultEnabled), ext_mods_option() (js/options.js OPTIONS=mods:),
-//       ext_selector_accept() (js/chargen_ui.js playChargen() '?' / extSelector()), all routing
-//       through select() (at most one module per replaced branch, stored in listing order).
-//     - In-memory loading: ext_load() (js/jsmain.js after chargen) runs static check_api_uses()
-//       against ext_provides() (plus runtime guard_api Proxy in js/ext_api.js), compiles files into
-//       base64 data: URLs via module_url() (blocking path escapes, cycles, dynamic import()), runs
-//       install(api), validates definition/levels/notices, then calls ext_build_types(loaded).
+//     - Selection: ext_configure() (Session constructor, 0 JS/0 RNG), ext_new_game() (defaultEnabled),
+//       ext_mods_option() (js/options.js OPTIONS=mods:), ext_selector_accept() (js/chargen_ui.js '?' /
+//       extSelector()), all via select() (<=1 per replaced branch, stored in listing order).
+//     - Loading: ext_load() (js/jsmain.js after chargen or before dorecover(); throws ExtensionError if
+//       saved id missing) runs static check_api_uses() vs ext_provides() (+ runtime guard_api Proxy),
+//       rewrites files to base64 data: URLs via module_url() (blocking escapes, cycles, dynamic import()),
+//       runs install(api), validates definition/levels/notices, calls ext_build_types(loaded).
 //   Custom types (js/ext_types.js):
-//     - Objects: NOT new otyps — reuse `like` otyp + `obj.mod_id` (stamped in js/mkobj.js via
-//       game.ext.making), read via ext_obj()/Is_box()/Is_container() (js/ext_host.js).
-//     - Monsters: appended as real species indexes >= NUMMONS (383) across MONSTER_COLUMNS
-//       (G_NOGEN, ~G_GENO, recomputed difficulty via mstrength); drawn with `like` glyph + custom
-//       `mcolor` in js/display.js (_mon_mcolor, _render_monster_glyph, show_detected_monster_glyph).
-//     - Artifacts: appended to objnam.js ARTILIST (1-based index after NROFARTIFACTS) + ARTI_NOGEN.
-//     - Bones blocked when any module entity is present: js/bones.js can_make_bones().
-//   Sokoban replacement, object/artifact rules, & branch features across engine files:
+//     - Objects: reuse `like` otyp + `obj.mod_id` (stamped in js/mkobj.js via game.ext.making), read via
+//       ext_obj()/Is_box()/Is_container() (js/ext_host.js).
+//     - Monsters: appended >= NUMMONS (383) across MONSTER_COLUMNS (G_NOGEN, ~G_GENO, mstrength); drawn
+//       with `like` glyph + custom `mcolor` in js/display.js (_mon_mcolor/_render_monster_glyph/show_detected_monster_glyph).
+//     - Artifacts: appended to objnam.js ARTILIST (>NROFARTIFACTS) + ARTI_NOGEN. Bones blocked in js/bones.js can_make_bones().
+//   Branch & object features:
 //     - Sokoban rewrite & builders: ext_dungeon_table() (js/dungeon_rng.js, omits nlevels/bonetag),
-//       ext_level_id() (`levels[levels.length - dlevel]`), ext_builder() (js/sp_lev.js load_special),
+//       ext_level_id() (`levels[levels.length - dlevel]`), ext_builder() (js/sp_lev.js loadLuaFile),
 //       api.des.* / to_lua() / des() (js/ext_api.js: origin-relative in build, temp (0,0) at runtime).
 //     - `fixed`: js/pickup.js (lift_object, autopick_testobj), js/mon.js (can_carry, meatobj).
-//     - `holds: false`: js/pickup.js (in_container, tipcontainer_gettarget),
-//       js/cmd.js (_drop_doname/doname_body/_weapon_prinv_line), js/objnam.js (doname_base),
-//       js/ext_api.js (monster.stow).
-//     - `identified: true` & `#force`: js/do_name.js (oname -> fully_identify_obj preserving bknown),
-//       js/objnam.js (obj_is_pname exempting bknown/lknown), js/lock.js (forcelock -> breakchestlock).
+//     - `holds: false`: js/pickup.js (in_container, tip_target_candidate), js/cmd.js, js/objnam.js (doname_base), js/ext_api.js (monster.stow).
+//     - `identified: true` & `#force`: js/do_name.js (oname preserving bknown), js/objnam.js (obj_is_pname), js/lock.js (forcelock/breakchestlock).
 //     - Kept artifacts: js/ext_api.js (consume sets NO_ORIGIN in _artiexist; createObject checks is_kept).
-//     - `level.floatState` (ext_float_at): js/hack.js (pooleffects, domove), js/dothrow.js
-//       (hurtle_step), js/ext_api.js (map.setStructure, teleport), js/do.js (transfer_landing).
-//     - `level.stashState` (ext_stashes): js/do.js (cant_go_back endgame retention / discard_migrations),
-//       js/end.js (really_done identify, disclose container_contents, artifact_score/contained_gold).
-//     - `api.map.reflect` / `reflectionState`: js/ext_api.js (game.ext.reflect), js/display.js
-//       (show_reflection, newsym, _flush_screen_repaint), js/do.js (goto_level clears after
-//       level_leave), js/ext_host.js (ext_restore rebuilds from reflectionState on import).
-//     - `map_description` / `setDescription`: js/ext_api.js (level.mapdesc), js/display.js
-//       (map_landmark), js/cmd.js (_tree_class_description farlook), js/ext_permute.js (animate
-//       hides mapdesc while sliding, permute_rectangles shifts keys).
-//     - `permuteRectangles`: js/ext_permute.js (check_arguments, structures atomic refusal,
-//       frame_offsets, animate, permute_rectangles).
-//     - `api.transfer` & `api.monster.transfer`: js/ext_api.js, js/do.js (deferred_goto /
-//       transfer_landing with enexto_out fallback), js/dog.js (migrate_to_level / migrating_mons).
-//     - UI integration: #version in js/version.js (doextversion), '?' notices in js/pager.js,
-//       #conduct rulesName/conducts in js/insight.js (show_conduct), waterNames in js/pager.js
-//       (waterbody_name), monster `killer` in js/end.js (done_in_by).
-//   Event hooks (`ext_hook` / `HOOKS` in js/ext_host.js — listing then registration order,
-//   structuredClone payload, 4 stop rules, sync undefined when no listeners):
+//     - `level.floatState` (ext_float_at): js/hack.js (pooleffects, domove_core), js/dothrow.js (hurtle_step), js/ext_api.js (map.setStructure, teleport), js/do.js (transfer_landing).
+//     - `level.stashState` (ext_stashes): js/do.js (goto_level/cant_go_back endgame retention), js/end.js (really_done identify/score, disclose).
+//     - `api.map.reflect` / `reflectionState`: js/ext_api.js (game.ext.reflect), js/display.js (show_reflection, newsym, _flush_screen_repaint), js/do.js (goto_level clears after level_leave), js/ext_host.js (ext_restore).
+//     - `map_description` / `setDescription`: js/ext_api.js (level.mapdesc), js/display.js (map_landmark), js/cmd.js (_tree_class_description), js/ext_permute.js (animate hides mapdesc, commit shifts keys).
+//     - `permuteRectangles`: js/ext_permute.js (check_arguments, structures atomic refusal: split_room/split_arrival/split_trap/split_pit/split_worm/split_drawbridge, frame_offsets, animate, commit).
+//     - `api.transfer` & `api.monster.transfer`: js/ext_api.js, js/do.js (deferred_goto/transfer_landing/enexto_out), js/dog.js (migrate_to_level/migrating_mons).
+//     - UI: #version js/version.js (doextversion), '?' js/pager.js (ext_notices), #conduct js/insight.js (show_conduct), waterNames js/pager.js (waterbody_name), killer js/end.js.
+//   Event hooks (`ext_hook`/`HOOKS` in js/ext_host.js — listing+reg order, cloneData payload, 4 stop rules, sync undefined if none):
 //     - cmd_before: js/cmd.js can_do_extcmd()            | hero_step / hero_bump: js/hack.js domove_core()
 //     - hero_kick: js/dokick.js dokick()                 | hero_climb: js/do.js doup()
 //     - pick_lock: js/lock.js pick_lock() (ext_pick_lock)| pickup: js/cmd.js _pickup_lift_list()
 //     - monster_lifesave/killed: js/mon.js               | monster_action/attack_hero: monmove.js/mhitu.js
 //     - object_used: js/invent.js ext_object_used()      | chat: js/sounds.js
 //     - level_leave/level_travel: js/do.js goto_level()  | end_turn: js/allmain.js end_turn_callbacks()
-//     - door_message: ext_door()/ext_door_message() (js/ext_host.js) + js/pline.js pline() (one-shot
-//       disarm; box locks pass x=undefined; called from lock.js/dokick.js/dig.js/zap.js/monmove.js)
-//     - attack_monster / hero_attack_monster: ext_attack_refused() (js/ext_host.js; called from
-//       uhitm.js/dothrow.js/mthrowu.js/zap.js/explode.js/muse.js/read.js/mhitm.js/mhitu.js)
+//     - door_message: ext_door()/ext_door_message() (js/ext_host.js) + js/pline.js _pline() (one-shot; box locks x=undefined)
+//     - attack_monster / hero_attack_monster: ext_attack_refused() (js/ext_host.js; 9 combat files)
 //
 // ── Feature Map 3: Undo and Redo (phase2/UNDO.md) ───────────────────────────
-//   Core files: phase2-adapter.mjs, js/undo.js (History, requestHistory/takeHistoryRequest),
-//   js/state.js (captureState/applyState/resetState, stateRoot, frozen/twin structural sharing,
-//   IMMUTABLE).  UI & options: js/cmd.js, js/options.js / js/doset_data.js, js/insight.js, js/end.js.
-//     - Sparse keyframes & O(1) seek: play() calls history.atLoopTop() between moveloop_core()
-//       calls (empty async stack) to snapshot `{ state: captureState(), atPrompt }` every 64 moves.
-//       api.state lives in `game.ext.state` inside `game` (snapshotted automatically) while
-//       `loaded`/listeners/`ext_types` live outside `game` (no rebuild needed on undo).
-//     - ^Z / ^Y + count & OPTIONS=!undo: arrive() sets `undoKey = game.iflags.undo === false ? null :
+//   Core files: phase2-adapter.mjs, js/undo.js (History, requestHistory/takeHistoryRequest/hasHistorySeek),
+//   js/state.js (captureState/applyState/resetState, stateRoot, frozen/twin sharing, IMMUTABLE, CLONE).
+//     - Sparse keyframes & O(1) seek: play() calls history.atLoopTop() between moveloop_core() calls
+//       to snapshot `{ state: captureState(), atPrompt }` every KEYFRAME_EVERY = 40 moves.  api.state
+//       lives in `game.ext.state` (snapshotted automatically); `loaded`/listeners/`ext_types` stay outside `game`.
+//     - ^Z / ^Y + count & OPTIONS=!undo: arrive() sets `undoKey = iflags.undo === false ? null :
 //       (Cmd.swap_yz ? CTRL_Y : CTRL_Z)`; undoMoves() intercepts at command boundary or after raw
-//       count digits (preceded by 'n' when Cmd.num_pad; 0^Z passes through), calling history.seek(-N)
-//       and returning show(point) immediately with rng: [] and animationFrames: [].
-//     - #undo / #redo / cancelled '#': un-autocompleted in js/cmd.js (tty_get_ext_cmd_inner /
-//       doextcmd / dispatch_command doundo/doredo) calling requestHistory(); arrive() consumes
-//       takeHistoryRequest() and calls history.seek() or history.join().
-//     - Lazy catch-up & undo conduct: on the next real key (or exportLivesnap()), catchUp() unwinds
-//       the parked chain, applies the nearest earlier keyframe via applyState(), and silently replays
-//       logged keys from history.route() — bumping game.u.uconduct.reserved1 before branch marks in
-//       `marked` (disclosed in js/insight.js show_conduct() and js/end.js).
-//     - Storage rollback: journalled() wraps context.storage and registers a stateRoot() recording
-//       journal.length so applyState() calls storage.takeBack() to revert writes past the keyframe.
+//       count digits ('n' prefix if Cmd.num_pad; 0^Z passes through), calling history.seek(-N) -> show(point) (rng:[], animationFrames:[]).
+//     - #undo / #redo / cancelled '#': un-autocompleted in js/cmd.js (doundo/doredo -> requestHistory());
+//       play() parks immediately on hasHistorySeek() (allmain.js end_turn_callbacks() skips end_turn);
+//       arrive() consumes takeHistoryRequest() -> history.seek() or history.join().
+//     - Lazy catch-up & conduct: catchUp() unwinds, calls applyState(), replays history.route() keys
+//       bumping u.uconduct.reserved1 before `marked` indices (js/insight.js show_conduct(), js/end.js).
+//     - Storage rollback: journalled() wraps context.storage with a stateRoot() for journal.length -> storage.takeBack().
 import { NethackGame } from './js/jsmain.js';
 import { GameDisplay } from './js/game_display.js';
 import { moveloop_core } from './js/allmain.js';
@@ -161,49 +145,87 @@ const ROWS = 24, COLS = 80;
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
 // VT100 special graphics for the bytes 0x5f..0x7e, as xterm draws them.
 const DEC_GRAPHICS = ' ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·';
-const DEC_FIRST = 0x5f, SHIFT_OUT = '\x0e', SHIFT_IN = '\x0f';
+const DEC_FIRST = 0x5f;
 const CSI = /\x1b\[([\d;]*)(.)/y;
-const ATTR_INVERSE = 1, ATTR_BOLD = 2, ATTR_UNDERLINE = 4;
-const SGR_ATTR = { 1: ATTR_BOLD, 4: ATTR_UNDERLINE, 7: ATTR_INVERSE };
+const SGR_ATTR = { 1: 2, 4: 4, 7: 1 }; // bold, underline, inverse
 const CTRL_Y = 0x19, CTRL_Z = 0x1a;
 const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
 
 // The port keeps the terminal as text: rows separated by '\n', SGR colour and
 // attribute changes, ESC[nC to skip columns, and SO/SI around DECgraphics bytes.
-function decodeCells(text) {
-    const cells = Array.from({ length: ROWS }, () => Array(COLS).fill(BLANK_CELL));
-    let row = 0, col = 0, color = 'default', attr = 0, graphics = false;
-    const selectGraphicRendition = code => {
-        if (code === 0) { color = 'default'; attr = 0; }
-        else if (code === 39) color = 'default';
-        else if (code >= 30 && code <= 37) color = code - 30;
-        else if (code >= 90 && code <= 97) color = code - 90 + 8;
-        else attr |= SGR_ATTR[code] ?? 0;
-    };
-    text = frameTextUtf8(text);
-    for (let i = 0; i < text.length; i++) {
-        const ch = String.fromCodePoint(text.codePointAt(i));
-        if (ch === '\n') { row++; col = 0; }
-        else if (ch === SHIFT_OUT) graphics = true;
-        else if (ch === SHIFT_IN) graphics = false;
-        else if (ch === '\x1b') {
+// Only the latest text and its per-row decodes are cached; callers get their own rows.
+const HIGH_BYTE = /[\x80-\xff]/;
+const BLANK_ROW = Array(COLS).fill(BLANK_CELL);
+let decodedText, decodedCells;
+const rowCacheText = Array(ROWS), rowCacheIn = Int32Array.from({ length: ROWS }, () => -1);
+const rowCacheOut = new Int32Array(ROWS), rowCacheCells = Array(ROWS);
+
+function decodeRow(line, state) {
+    if (!line) return { cells: BLANK_ROW, out: state };
+    let color = (state >>> 4) === 256 ? 'default' : (state >>> 4);
+    let attr = (state >>> 1) & 7, graphics = (state & 1) !== 0;
+    if (HIGH_BYTE.test(line)) line = frameTextUtf8(line);
+    const cells = Array(COLS).fill(BLANK_CELL);
+    let col = 0;
+    for (let i = 0; i < line.length; i++) {
+        const c = line.charCodeAt(i);
+        if (c === 0x0e || c === 0x0f) graphics = c === 0x0e;
+        else if (c === 0x1b) {
             CSI.lastIndex = i;
-            const [sequence, params, final] = CSI.exec(text) ?? [ch];
-            if (final === 'C') col = Math.min(col + (Number(params) || 1), COLS);
-            else if (final === 'm') (params || '0').split(';').forEach(code => selectGraphicRendition(Number(code)));
-            i += sequence.length - 1;
+            const match = CSI.exec(line);
+            if (match) {
+                const [seq, params, final] = match;
+                if (final === 'C') col = Math.min(col + (Number(params) || 1), COLS);
+                else if (final === 'm') for (const s of (params || '0').split(';')) {
+                    const code = Number(s);
+                    if (!code) { color = 'default'; attr = 0; }
+                    else if (code === 39) color = 'default';
+                    else if (code >= 30 && code <= 37) color = code - 30;
+                    else if (code >= 90 && code <= 97) color = code - 82;
+                    else attr |= SGR_ATTR[code] ?? 0;
+                }
+                i += seq.length - 1;
+            } else {
+                if (col < COLS) cells[col] = Object.freeze({ ch: '\x1b', color, attr });
+                col++;
+            }
         } else {
-            const shown = graphics ? DEC_GRAPHICS[ch.charCodeAt(0) - DEC_FIRST] ?? ch : ch;
-            if (row < ROWS && col < COLS) cells[row][col] = Object.freeze({ ch: shown, color, attr });
+            let shown;
+            if (c < 0x80) shown = graphics ? DEC_GRAPHICS[c - DEC_FIRST] ?? line[i] : line[i];
+            else { shown = String.fromCodePoint(line.codePointAt(i)); i += shown.length - 1; }
+            if (col < COLS) {
+                cells[col] = shown === ' ' && color === 'default' && !attr
+                    ? BLANK_CELL : Object.freeze({ ch: shown, color, attr });
+            }
             col++;
-            i += ch.length - 1;
+        }
+    }
+    return { cells, out: (graphics ? 1 : 0) | (attr << 1) | ((color === 'default' ? 256 : color) << 4) };
+}
+
+// decodeRow() unpacks (color<<4 | attr<<1 | graphics), converts high bytes via frameTextUtf8(),
+// toggles DECgraphics on 0x0e (SO) / 0x0f (SI), skips columns on CSI C, and maps CSI m SGR codes
+// via selectGraphicRendition(): 0 reset, 39 default color, 30..37 -> 0..7, 90..97 -> 8..15, SGR_ATTR 1/4/7.
+function decodeCells(text) {
+    const lines = text.split('\n');
+    const cells = Array(ROWS);
+    let state = 256 << 4;
+    for (let r = 0; r < ROWS; r++) {
+        const line = r < lines.length ? lines[r] : '';
+        if (rowCacheText[r] === line && rowCacheIn[r] === state) {
+            cells[r] = rowCacheCells[r];
+            state = rowCacheOut[r];
+        } else {
+            const decoded = decodeRow(line, state);
+            rowCacheText[r] = line;
+            rowCacheIn[r] = state;
+            rowCacheOut[r] = state = decoded.out;
+            cells[r] = rowCacheCells[r] = decoded.cells;
         }
     }
     return cells;
 }
 
-// Only the latest text is cached; callers get their own rows and cursor.
-let decodedText, decodedCells;
 function decodeScreen(text, cursor) {
     if (text !== decodedText) {
         decodedCells = decodeCells(text);
@@ -223,13 +245,14 @@ let liveSession = null;
 // Two things outside `game` change as a game is played and go back with it: what
 // NethackGame carries from one terminal capture to the next, and the host's
 // storage, kept as the number of journalled writes to take back.
-const CAPTURE_FIELDS = ['_nhgetchCount', '_lastRngIdx'];
 stateRoot(() => liveSession && {
-    capture: Object.fromEntries(CAPTURE_FIELDS.map(field => [field, liveSession.nhGame[field]])),
+    nhg: liveSession.nhGame._nhgetchCount,
+    rng: liveSession.nhGame._lastRngIdx,
     writes: liveSession.journal.length,
 }, saved => {
     if (!saved) return;
-    Object.assign(liveSession.nhGame, saved.capture);
+    liveSession.nhGame._nhgetchCount = saved.nhg;
+    liveSession.nhGame._lastRngIdx = saved.rng;
     liveSession.storage?.takeBack(liveSession.journal.splice(saved.writes));
 });
 
@@ -344,12 +367,15 @@ class Session {
         if (!this.record) return;
         const installRng = await importRecord(this.record);
         this.atPrompt = () => {
+            game._prevLevelFlushFrame = null;
             const screen = installRng();
             if (screen !== undefined) this.nhGame._screens[this.nhGame._screens.length - 1] = screen.replace(/[\x80-\xff]/g, '\x1b[1C');
             this.rngSeen = getRngLog().length;
         };
         this.building = false;
-        for (const captured of ['_screens', '_cursors', '_blankFrames', '_animByStep', '_rngSlices']) this.nhGame[captured].length = 0;
+        game._prevLevelFlushFrame = null;
+        if (game._lastFlushFrame?.level !== game.level) game._lastFlushFrame = null;
+        for (const k of '_screens _cursors _blankFrames _animByStep _rngSlices'.split(' ')) this.nhGame[k].length = 0;
     }
 
     // Abandon the game's call chain where it waits for a key.
@@ -363,17 +389,10 @@ class Session {
     // Retain only the latest captured screen/cursor (jsmain.js reads _cursors.at(-1))
     // so long sessions and catchUp() replays do not pile up per-keystroke frames.
     trimCapture() {
-        const g = this.nhGame;
-        const blank = g._blankFrames.at(-1);
-        const isBlank = blank?.at === g._screens.length;
-        if (g._screens.length > 1) {
-            g._screens[0] = g._screens.at(-1); g._screens.length = 1;
-            g._cursors[0] = g._cursors.at(-1); g._cursors.length = 1;
-        }
-        g._blankFrames.length = 0;
+        const g = this.nhGame, blank = g._blankFrames.at(-1), isBlank = blank?.at === g._screens.length;
+        for (const k of ['_screens', '_cursors']) if (g[k].length > 1) { g[k][0] = g[k].at(-1); g[k].length = 1; }
+        g._blankFrames.length = g._animByStep.length = g._rngSlices.length = 0;
         if (isBlank) g._blankFrames.push({ at: g._screens.length, cursor: blank.cursor });
-        g._animByStep.length = 0;
-        g._rngSlices.length = 0;
     }
 
     // Bring the game to the history cursor after undo or redo: restore the
@@ -471,7 +490,12 @@ class Session {
         const { history } = this;
         const code = String(key).charCodeAt(0) & 0xff;
         const undone = this.undoMoves(code);
-        if (undone) return this.show(history.seek(-undone));
+        if (undone) {
+            const atTip = !history.hasTail;
+            const point = history.seek(-undone);
+            if (atTip && !history.live) await this.catchUp();
+            return this.show(point);
+        }
         if (!history.live) await this.catchUp();
         // UNDO.md "Undo conduct": bump reserved1 before the first key of a branching
         // move.  If that move turns out to be #undo/#redo or a cancelled '#' prompt,
@@ -501,19 +525,18 @@ class Session {
     }
 }
 
-export async function createSession(config, context = {}) {
+async function openSession(config, context, record, shouldThrow) {
     await liveSession?.close();   // the port holds one game per module graph
-    const session = liveSession = new Session(config, context.storage);
+    const session = liveSession = new Session(config, context.storage, record);
     await session.advance(() => session.launch(() => session.begin()));
-    if (session.crash instanceof ExtensionError) throw session.crash;   // a module refused when loaded
+    if (shouldThrow(session.crash)) throw session.crash;
     return { session, observation: session.arrive() };
 }
 
+export const createSession = (config, context = {}) =>
+    openSession(config, context, null, err => err instanceof ExtensionError);
+
 export async function importLivesnap(record, config = record?.config, context = {}) {
     checkRecord(record, config);
-    await liveSession?.close();
-    const session = liveSession = new Session(config, context.storage, record);
-    await session.advance(() => session.launch(() => session.begin()));
-    if (session.crash) throw session.crash;   // a record this engine could not rebuild is refused
-    return { session, observation: session.arrive() };
+    return openSession(config, context, record, Boolean);
 }

@@ -428,7 +428,8 @@ export async function kick_nondoor(x, y, avrg_attrib) {
             /* C: Soundeffect(se_crash_door, 40) — no RNG */
             /* C: pline("Crash!  %s a secret door!", ...) */
             const locked_only = (maploc.doormask & (D_LOCKED | D_TRAPPED)) === D_LOCKED;
-            await ext_door(x, y, 'revealed', 'kick', pline, `Crash!  ${locked_only ? "Your kick uncovers" : "You kick open"} a secret door!`);
+            ext_door(x, y, 'revealed', 'kick');
+            await pline(`Crash!  ${locked_only ? "Your kick uncovers" : "You kick open"} a secret door!`);
             exercise(A_DEX, true);
             if (maploc.doormask & D_TRAPPED) {
                 maploc.doormask = D_NODOOR;
@@ -830,20 +831,22 @@ async function kick_door(x, y, avrg_attrib) {
         const shopdoor = in_rooms(x, y, SHOPBASE).length ? true : false;
         /* break the door */
         if (maploc.doormask & D_TRAPPED) {
-            if (g.flags.verbose) await ext_door(x, y, 'kicked', 'kick', pline, "You kick the door.");
+            if (g.flags.verbose) { ext_door(x, y, 'kicked', 'kick'); await pline("You kick the door."); }
             exercise(A_STR, false);
             maploc.doormask = D_NODOOR;
             await ext_door(x, y, 'trapped', 'kick', b_trapped, "door", FOOT);
         }
         else if ((acurr(u, A_STR) | 0) > 18 && !rn2(5) && !shopdoor) {
             Soundeffect(se_kick_door_it_shatters, 50);
-            await ext_door(x, y, 'shattered', 'kick', pline, "As you kick the door, it shatters to pieces!");
+            ext_door(x, y, 'shattered', 'kick');
+            await pline("As you kick the door, it shatters to pieces!");
             exercise(A_STR, true);
             maploc.doormask = D_NODOOR;
         }
         else {
             Soundeffect(se_kick_door_it_crashes_open, 50);
-            await ext_door(x, y, 'crashed_open', 'kick', pline, "As you kick the door, it crashes open!");
+            ext_door(x, y, 'crashed_open', 'kick');
+            await pline("As you kick the door, it crashes open!");
             exercise(A_STR, true);
             maploc.doormask = D_BROKEN;
         }
@@ -874,7 +877,8 @@ async function kick_door(x, y, avrg_attrib) {
             feel_location(x, y); /* dokick.c:961 we know we hit it */
         exercise(A_STR, true);
         /* C: pline("%s!!", (Deaf || !rn2(3)) ? "Thwack" : "Whammm") */
-        await ext_door(x, y, 'resisted', 'kick', pline, `${(_Deaf_dk() || !rn2(3)) ? "Thwack" : "Whammm"}!!`);
+        ext_door(x, y, 'resisted', 'kick');
+        await pline(`${(_Deaf_dk() || !rn2(3)) ? "Thwack" : "Whammm"}!!`);
         if (in_town(x, y)) {
             /* C mon.c:4562 get_iter_mons_xy, with the same async boundary. */
             for (let mon = g.fmon, next; mon; mon = next) {

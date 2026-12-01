@@ -22,7 +22,7 @@ import { rider_revival_time, set_corpsenm, dealloc_obj } from './mkobj.js';
 import { makemon } from './makemon.js';
 import { ing_suffix } from './hacklib.js';
 import { hideunder, zombie_form, dealloc_mextra, maybe_unhide_at } from './mon.js';
-import { permonstTemplate, container_weight } from './makemon.js';
+import { permonstTemplate, container_weight, emits_light } from './makemon.js';
 import { name_to_mon } from './mondata.js';
 import { enexto_out, rloc, RLOC_NOMSG } from './teleport.js';
 import { tamedog } from './dog.js';
@@ -59,7 +59,7 @@ import { Shk_Your } from './shk.js';
 import { polymon } from './polyself.js';
 import { done, dealloc_killer } from './end.js';
 import { PM_GREEN_SLIME } from './pm.generated.js';
-import { I_SPECIAL, TIMEOUT, LOW_PM, TURNED_SLIME, GENOCIDED, KILLED_BY,
+import { LS_MONSTER, I_SPECIAL, TIMEOUT, LOW_PM, TURNED_SLIME, GENOCIDED, KILLED_BY,
          NO_KILLER_PREFIX, PLNMSG_OK_DONT_DIE } from './const.js';
 import { OC_WEIGHT } from './oc_weight.generated.js';
 import { new_light_source, del_light_source, arti_light_radius, candle_light_range } from './light.js';

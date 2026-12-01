@@ -29,7 +29,7 @@ import { m_canseeu } from './dochug.js';
 import { dochug } from './monmove.js';
 import { newobj } from './game.js';
 import { topl_park_cursor, force_more, impossible_sync } from './display.js';
-import { msgtype_suppressed, nh_sprintf } from './display.js';
+import { msgtype_suppressed, nh_sprintf, obj_to_glyph, menu_item_marker } from './display.js';
 import { pline, You_hear, Norep, pline_The, There, You_cant, Your } from './pline.js';
 /* C pline.c You/Your — use the shared async formatters.  Sale settlement
  * awaits these message boundaries; older unrelated callers retain their
@@ -54,7 +54,6 @@ import { goodpos } from './teleport.js';
 import { t_at, deltrap } from './trap.js';
 import { block_point } from './vision.js';
 import { newsym, map_invisible } from './display.js';
-import { obj_to_glyph, menu_item_marker } from './display.js';
 import { weight } from './weight.js';
 import { OC_WEIGHT } from './oc_weight.generated.js';
 import { trapname } from './trap.js';
@@ -83,7 +82,7 @@ import { getpos } from './getpos.js';
 import { um_dist } from './apply.js';
 import { carrying, count_unpaid, currency, merge_choice } from './invent.js';
 import { getobj } from './invent.js';
-import { GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, GETOBJ_SUGGEST } from './const.js';
+import { GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, GETOBJ_SUGGEST, mon_offmap } from './const.js';
 import { record_achievement } from './insight.js';
 import { dropy, obj_no_longer_held } from './do.js';
 import { dbase_display_window as dbase_display_window_cmd } from './cmd.js';
@@ -4224,7 +4223,6 @@ import { upstart } from './hacklib.js'; // relocate-fns
 import { rn2 } from './rnd.js'; // relocate-fns
 import { shkname as dokick_shkname } from './dokick.js'; // relocate-fns
 import { You } from './pline.js'; // relocate-fns
-import { mon_offmap } from './const.js';
 export { safe_qbuf } from './objnam.js'; // relocate-fns
 export { and_its_contents }; // relocate-fns
 export { count_contents } from './invent.js'; // relocate-fns

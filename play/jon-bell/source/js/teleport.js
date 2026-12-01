@@ -2639,10 +2639,6 @@ async function print_dungeon_menu() {
     };
 
     const _dismissMenu = async () => {
-        /* tty_destroy_nhwindow() clears WIN_MESSAGE before the dungeon is
-         * redrawn; that also makes gp.prevmsg no longer the prior wait line,
-         * so the next Norep() may print it again. */
-        game._prevmsg = null;
         /* wintty.c:981-982 erase_menu_or_text(): an overlay window (offx > 0)
          * is erased by docorner(), which neither docrt()s nor sets botlx, so
          * the status line keeps whatever it last painted (a travel's frozen

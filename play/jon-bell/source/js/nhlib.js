@@ -520,7 +520,7 @@ export async function nhlib_fill_ghost_rng(floorCells, makemonFn, mkobjFn, mksob
     const ly = loc ? (loc.y | 0) : 0;
     // C ref: sp_lev.c:3162 find_montype("ghost") — rn2(2) for gender selection
     // Ghost is humanoid and not M2_MALE/M2_FEMALE, so rn2(2) always fires.
-    rn2(2); // find_montype gender (sp_lev.c:3162)
+    const female = rn2(2); // find_montype gender retained by create_monster
     // C ref: dungeon.c:2006 induced_align(AM_SPLEV_RANDOM=80) — rn2(3)
     rn2(3); // induced_align alignment selection (dungeon.c:2006)
     // C ref: sp_lev.c create_monster():1989 — makemon(PM_GHOST=287, loc.x, loc.y, 0)
@@ -540,7 +540,7 @@ export async function nhlib_fill_ghost_rng(floorCells, makemonFn, mkobjFn, mksob
         // it can see the hero (m_canseeu clears WAITFORU at monmove.c:732-734).  Omitting
         // The makemonFn wrapper (mklev.js) sets the asleep/waiting flags on the created
         // ghost before this fill continues with the dropped objects.
-        await mfn(287, lx, ly, 0); // PM_GHOST = 287 (ghost is named — not MM_NONAME)
+        await mfn(287, lx, ly, 0, female); // PM_GHOST = 287 (ghost is named — not MM_NONAME)
     // C ref: themerms.lua ghost fill lines 227-245 — 6 conditional percent() checks.
     // Each percent() consumes rn2(100). If true, des.object() fires mkobj_at() immediately
     // (before the next percent() check) — consuming class-selection + next_ident + init RNG.

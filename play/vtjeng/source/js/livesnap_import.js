@@ -622,16 +622,11 @@ function restoreFlags(state, gf, player) {
     const f = state.flags;
     // The rc file's rest_on_space, which the live command table was bound with.
     const rcRestOnSpace = Boolean(f.rest_on_space);
-    // flags.tutorial is a config-only option, so the rc file's value is
-    // C's; the record's tutorialEnabled also folds in a declined tutorial
-    // (FIELDS 4.6), which C does not store in the flag.
-    const rcTutorial = f.tutorial;
     for (const [wire, path] of X.FLAG_BOOLEANS) {
         const invert = path.startsWith('!');
         const [group, name] = path.replace('!', '').split('.');
         state[group][name] = gf[wire] !== invert;
     }
-    f.tutorial = rcTutorial;
     const alert = gf.suppressAlertsBefore.split('.').map(Number);
     const disclose = flip(X.DISCLOSE);
     Object.assign(f, {
@@ -921,7 +916,8 @@ function restoreContext(r, cc, moves) {
     // engrave.c engrave() clears the stylus only as it empties the text, so a
     // null stylus beside text still to engrave is the bare finger, &hands_obj
     // (the export writes it as null: it is no entity of the record).
-    assign(c.engraving, { text: e.text, nextc: e.nextCharacterIndex,
+    // nextc is the rest of text from nextCharacterIndex (js/engrave.js).
+    assign(c.engraving, { text: e.text, nextc: e.text?.slice(e.nextCharacterIndex ?? 0) ?? null,
         stylus: e.stylus ? r.ref(e.stylus) : e.text ? hands_obj : null,
         type: at(X.ENGRAVING_TYPE, e.type), pos: pt(e.position), actionct: e.actionCount });
     if (!e.text) c.engraving.nextc = null;
@@ -972,10 +968,10 @@ function restoreContext(r, cc, moves) {
     if (cc.lastMonsterCorpseDestroyed) s.gd.disintegested = true;
     const landing = cc.extensions[X.TRANSFER_LANDING];
     if (landing) s.extensions.transferAt = [...landing.at];
-    if (cc.savedMealHungerCategory) {
-        s.saved_hs = true;
-        s.save_hs = at(X.HUNGER, cc.savedMealHungerCategory);
-    }
+    // The category is eat.c's save_hs as written (js/livesnap.js); the
+    // record keeps no saved_hs flag, so a meal's deferred message is not
+    // resumed, as FIELDS's historical-C-load reader also drops it.
+    if (cc.savedMealHungerCategory) s.save_hs = at(X.HUNGER, cc.savedMealHungerCategory);
     void moves;
 }
 
@@ -1022,9 +1018,12 @@ function restoreHistory(state, h) {
     // messages[0], "followed by the ring's empty slots, then the remaining
     // entries", which end just before it; a full ring has no empty slots.
     const gap = h.oldestAtNextWrite ? rows - h.messages.length : 0;
+    // A wrapped line's newlines replaced spaces (js/livesnap.js
+    // historyState()); the port keeps the text unwrapped.
+    const unwrap = (m) => (m.move == null ? m.text : m.text.replaceAll('\n', ' '));
     h.messages.forEach((m, n) => {
         const i = (base + n + (n > 0 ? gap : 0)) % rows;
-        cw.data[i] = m.text;
+        cw.data[i] = unwrap(m);
         // topl.c remember_topl(): the allocation, padded to eight bytes.
         const bytes = utf8Text(m.text).length + 1;
         cw.datlen[i] = bytes + (8 - (bytes & 7));
@@ -1042,7 +1041,7 @@ function restoreHistory(state, h) {
     cw.maxcol = (cw.maxrow - h.messageRecallOffset + rows) % rows;
     // gt.toplines as topl.c update_topl() left it (FIELDS 12.2).
     const pm = h.pendingMessage;
-    setToplinesViaUpdateTopl(pm?.text ?? '', state, !pm ? state._ttyToplinesMove : pm.move == null ? null : num(pm.move));
+    setToplinesViaUpdateTopl(pm ? pm.text.replaceAll('\n', ' ') : '', state, !pm ? state._ttyToplinesMove : pm.move == null ? null : num(pm.move));
     state._ttyPreviousMessage = h.repeatSuppressionMessage;
     state.iflags.last_msg = at(X.MESSAGE_KIND, h.lastMessageKind);
     state.gl.last_hider = idNumber(h.lastHidingMonster);

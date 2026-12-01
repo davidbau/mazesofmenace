@@ -1056,15 +1056,7 @@ export function see_nearby_monsters() {
             if (!isok(x, y))
                 continue;
 
-            /* m_at(x, y): scan fmon list for monster at (x, y) */
-            let mtmp = null;
-            for (let m = game.fmon; m; m = m.nmon) {
-                if ((m.mhp | 0) < 1) continue; /* DEADMONSTER — C m_at reads the grid, which m_detach cleared */
-                if (m.mx === x && m.my === y) {
-                    mtmp = m;
-                    break;
-                }
-            }
+            const mtmp = m_at(x, y);
             if (!mtmp)
                 continue;
 
@@ -3108,20 +3100,16 @@ async function m_calcdistress(mtmp) {
  * square may now harm; terrain_effects() acts on it in the monster phase. */
 export function maybe_set_terrain_effects(mtmp, oldmdat) {
     const mdat = mtmp.data;
-    const aloft = (ptr) => (is_flyer_ml(ptr) || is_floater_ml(ptr))
-        && !(mtmp === game.u.usteed && (Flying() || Levitation()));
+    const aloft = (p) => (is_flyer_ml(p) || is_floater_ml(p)) && !(mtmp === game.u.usteed && (Flying() || Levitation()));
     let changed = false;
-
-    if (is_pool_or_lava(mtmp.mx, mtmp.my) || Is_waterlevel(game.u.uz)
-        || game.level.at(mtmp.mx, mtmp.my)?.typ === FOUNTAIN) {
+    if (is_pool_or_lava(mtmp.mx, mtmp.my) || Is_waterlevel(game.u.uz) || game.level.at(mtmp.mx, mtmp.my)?.typ === FOUNTAIN) {
         if (!aloft(mdat)) {
             changed = !oldmdat || aloft(oldmdat);
             game.pending_terrain_effects |= nonflyer_vs_liquid;
             mtmp.mstate |= nonflyer_vs_liquid;
         }
         if (!cant_drown_ml(mdat)) {
-            if (!changed)
-                changed = !oldmdat || cant_drown_ml(oldmdat);
+            changed ||= !oldmdat || cant_drown_ml(oldmdat);
             game.pending_terrain_effects |= candrown_vs_liquid;
             mtmp.mstate |= candrown_vs_liquid;
         }
@@ -3132,31 +3120,24 @@ export function maybe_set_terrain_effects(mtmp, oldmdat) {
 /* C mon.c:5605 — the monster changed (polymorphed or newly revived) and was
  * flagged as at odds with the terrain it stands on. */
 export async function terrain_effects() {
-    for (let mtmp = game.fmon, mtmp2; mtmp; mtmp = mtmp2) {
-        mtmp2 = mtmp.nmon;
-        if (mtmp.mstate & TERRAIN_FALLOUT_MASK) {
-            if (!DEADMONSTER_nc(mtmp)
-                && (mtmp.mstate & (nonflyer_vs_liquid | candrown_vs_liquid)))
-                await minliquid(mtmp);
+    for (let m = game.fmon, next; m; m = next) {
+        next = m.nmon;
+        if (m.mstate & TERRAIN_FALLOUT_MASK) {
+            if (!DEADMONSTER_nc(m) && (m.mstate & (nonflyer_vs_liquid | candrown_vs_liquid))) await minliquid(m);
             /* always clear these bits, even if DEADMONSTER */
-            mtmp.mstate &= ~TERRAIN_FALLOUT_MASK;
+            m.mstate &= ~TERRAIN_FALLOUT_MASK;
         }
     }
 }
 
 /* C allmain.c:211-215 — start of the monster phase. */
 export async function run_pending_terrain_effects() {
-    if (game.pending_terrain_effects) {
-        await terrain_effects();
-        game.pending_terrain_effects = 0;
-    }
+    if (game.pending_terrain_effects) { await terrain_effects(); game.pending_terrain_effects = 0; }
 }
 
 export async function minliquid(mtmp) {
-    let res;
     game.iflags.sad_feeling = !!mtmp.mtame && !canseemon(mtmp);
-    res = await minliquid_core(mtmp);
-    /* always clear the flag */
+    const res = await minliquid_core(mtmp);
     game.iflags.sad_feeling = false;
     return res;
 }

@@ -88,6 +88,7 @@ import {
 } from './dungeon.js';
 import { dungeon_at } from './dungeon_table.js';
 import { menuOverlay } from './tty_menu.js';
+import { updateToplLines } from './topl.js';
 import { status_hilite_linestr_done, status_hilite_linestr_gather } from './display.js';
 import { isaac64_init } from './isaac64.js';
 import { messageWindow } from './tty_message.js';
@@ -366,9 +367,12 @@ function playerIdentity(w, launch) {
         name: s.plname,
         role: key('role', s.flags.initrole),
         race: key('race', s.flags.initrace),
-        // Human-form gender: flags.female, or u.mfemale while polymorphed
-        // (Upolyd: u.umonnum != u.umonster), when flags.female is the form's.
-        gender: gender(s.u.umonnum !== s.u.umonster ? s.u.mfemale : s.flags.female),
+        // flags.female as C holds it: the polymorphed form's gender while
+        // Upolyd, when the human form's is u.mfemale (savedHumanGender).
+        // FIELDS 4.5 words this as the human-form gender, but the kit's
+        // example saves copy C's raw values: their savedHumanGender is
+        // u.mfemale's 0, "male", for a female hero who never polymorphed.
+        gender: gender(s.flags.female),
         initialGender: gender(s.flags.initgend === 1),
         alignment: key('alignment', s.u.ualignbase[1]),
         characterCode: s.pl_character,
@@ -459,12 +463,6 @@ function gameplayFlags(w) {
     const s = w.state;
     const f = s.flags;
     const out = Object.fromEntries(FLAG_BOOLEANS.map(([wire, c]) => [wire, cFlag(s, c)]));
-    // FIELDS 4.6: tutorialEnabled is flags.tutorial "unless negated or
-    // declined". C keeps flags.tutorial set when the player declines
-    // (options.c ask_do_tutorial() answers in a local), so a decline shows
-    // only as u.ucamefrom never set: allmain.c maybe_do_tutorial() sets it
-    // exactly when the hero enters the tutorial.
-    out.tutorialEnabled &&= Boolean(s.u.ucamefrom?.dnum || s.u.ucamefrom?.dlevel);
     // flags.suppress_alert packs a version as (major << 24 | minor << 16 |
     // patch << 8), version.c; 0 is unset.
     const alert = f.suppress_alert >>> 0;
@@ -605,8 +603,13 @@ function heroRecord(w) {
         position: [u.ux, u.uy],
         previousPosition: [u.ux0, u.uy0],
         direction: { dx: u.dx, dy: u.dy, dz: u.dz },
-        // (u.tx, u.ty) only while context.travel is set.
-        travelTarget: s.context.travel ? [u.tx, u.ty] : null,
+        // (u.tx, u.ty) as C holds it: the last travel destination, kept
+        // after travel ends, or null while both are 0 (never set). FIELDS
+        // 5.1 says null once context.travel is clear, but the kit's example
+        // saves copy C's raw values elsewhere (savedHumanGender, the stale
+        // roomNumberIndex), and they leave this null for a hero who never
+        // travelled, whose u.tx and u.ty are 0.
+        travelTarget: u.tx || u.ty ? [u.tx, u.ty] : null,
         level: lid(u.uz),
         previousLevel: lid(u.uz0),
         // u.utolev / u.utotype (UTOTYPE_* bits): a pending level change.
@@ -822,13 +825,16 @@ function commandContext(w) {
             nutritionPerTurnCode: v.nmod, couldChoke: Boolean(v.canchoke),
             fullWarningGiven: Boolean(v.fullwarn), eating: Boolean(v.eating),
             resetAtTurnEnd: Boolean(v.doreset) },
-        // context.engraving.nextc points into text; the port holds its index.
+        // context.engraving.nextc points into text; the port holds the rest
+        // of text from there (js/engrave.js), so its index is the length
+        // engraved so far (FIELDS 12.1 nextCharacterIndex, an int).
         // A reference must name an entity of the record, and a bare finger
         // is C's &hands_obj, which is none (a restored game holds a copy of
         // it), so a stylus outside the record is written as null (FIELDS
         // 12.1, nullable `stylus`); the import reads a null stylus with text
         // left to engrave as the finger again.
-        engraving: { text: c.engraving.text, nextCharacterIndex: c.engraving.nextc ?? 0,
+        engraving: { text: c.engraving.text,
+            nextCharacterIndex: c.engraving.nextc == null ? 0 : c.engraving.text.length - c.engraving.nextc.length,
             stylus: w.owner.has(c.engraving.stylus) ? w.objectRef(c.engraving.stylus) : null, type: ENGRAVING_TYPE[c.engraving.type],
             position: xy(c.engraving.pos), actionCount: c.engraving.actionct },
         warningTarget: { objectTraits: traits(c.warntype.obj),
@@ -877,8 +883,11 @@ function commandContext(w) {
         unsafeSearchWarningCount: s.already_found_flag ?? 0,
         lastHitPosition: [s.gb.bhitpos.x, s.gb.bhitpos.y],
         lastMonsterCorpseDestroyed: Boolean(s.gd?.disintegested),
-        // eat.c's statics save_hs / saved_hs.
-        savedMealHungerCategory: s.saved_hs ? hs(s.save_hs) : null,
+        // eat.c newuhs()'s static save_hs as C holds it: newuhs() leaves it
+        // set after its flag saved_hs goes false. Its starting 0 (SATIATED)
+        // is written null, as phase2/example/base.livesnap.json writes it
+        // for a hero who has not eaten. The flag itself has no field.
+        savedMealHungerCategory: s.saved_hs || s.save_hs ? hs(s.save_hs) : null,
         // api.transfer's pending `at` landing (js/extension_api.js
         // transfer()), which phase2/extensions/API.md keeps "in the command
         // context" and FIELDS.md gives no field. The key is this host's own
@@ -902,10 +911,16 @@ function historyState(w) {
     const cw = messageWindow(s);
     const rows = cw?.data?.length ?? 0;
     const messages = [];
+    // topl.c update_topl() puts a newline in gt.toplines where it wraps a
+    // long line, and remember_topl() keeps it; the port keeps the text
+    // unwrapped, with cw.unsplit marking lines written directly (no
+    // newline), so the text is written as C holds it.
+    const cols = s.nhDisplay?.cols ?? 80;
+    const asC = (text, unsplit) => (unsplit ? text : updateToplLines(text, cols).join('\n'));
     for (let i = 0, idx = cw?.maxrow ?? 0; i < rows; ++i, idx = (idx + 1) % rows) {
-        if (cw.data[idx]) messages.push({ text: cw.data[idx], move: moveOf(cw.moves?.[idx]) });
+        if (cw.data[idx]) messages.push({ text: asC(cw.data[idx], cw.unsplit?.[idx]), move: moveOf(cw.moves?.[idx]) });
     }
-    const pending = s._ttyToplines;
+    const pending = s._ttyToplines && asC(s._ttyToplines, s._ttyToplines === s._ttyUnsplitToplines);
     const wishes = s.wish_history ?? [];
     const idx = s.wish_history_idx ?? 0;
     return {
@@ -986,8 +1001,9 @@ function tutorialState(w) {
 // what nh.gamestate() does not keep.
 function tutorialSuspension(w) {
     const s = w.state;
-    const view = { ...s, u: s.gmst_ubak, invent: s.gmst_invent, unweapon: false,
-        svs: { ...s.svs, spl_book: s.gmst_spl_book }, context: { ...s.context, travel: 0 },
+    const view = { ...s, invent: s.gmst_invent, unweapon: false,
+        // FIELDS 11.6: the suspended hero's travelTarget is null.
+        svs: { ...s.svs, spl_book: s.gmst_spl_book }, u: { ...s.gmst_ubak, tx: 0, ty: 0 },
         youmonst: { ...s.youmonst, m_ap_type: 0 }, uball: null, uchain: null };
     for (const [, g] of EQUIPMENT) view[g] = null;
     for (const obj of chain(s.gmst_invent, 'nobj')) {
@@ -1532,10 +1548,14 @@ export function monsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
         originalShapechangerSpecies: species(mon.cham),
         placement,
         position: placement === 'floor' || mon.mx || mon.my ? [mon.mx, mon.my] : null,
-        // mux/muy and mtrack[] hold migration data while migrating (dog.c
-        // migrate_to_level()).
-        believedHeroPosition: migrating ? [0, 0] : [mon.mux, mon.muy],
-        track: migrating ? [] : mon.mtrack.map(xy),
+        // mux/muy and mtrack[] as C holds them. While migrating they hold
+        // migration data (dog.c migrate_to_level(); the migration fields
+        // below decode it), and FIELDS 6.1 says to write [0, 0] and [];
+        // but the kit's example saves copy C's raw values where FIELDS.md
+        // words a normalisation (savedHumanGender is u.mfemale's 0 for a
+        // female hero who never polymorphed), so these copy C's too.
+        believedHeroPosition: [mon.mux, mon.muy],
+        track: mon.mtrack.map(xy),
         goal: xy(mon.mgoal),
         hitPoints: mon.mhp,
         maximumHitPoints: mon.mhpmax,
@@ -2225,10 +2245,7 @@ const arrival = (d = {}) => ({ area: rect(d.lx, d.ly, d.hx, d.hy),
 // svr.rooms[0..nroom) then gs.subrooms[] in slot order; room:<n> is the
 // rooms[] slot, a subroom's from MAXNROFROOMS + 1, which the port keeps in
 // roomnoidx (js/dungeon.js ROOM_INDEX()). Every level's subrooms are
-// gathered from its rooms' sbrooms: a saved level keeps no subroom array,
-// and state.subrooms is not rebuilt when a level is loaded from bones
-// (recordings/bones.c/bones-artifact-recorded-on-restore, where it held none
-// while a room had one, so the record named an undefined subroom).
+// gathered from its rooms' sbrooms: a saved level keeps no subroom array.
 function roomList(state, lev) {
     const main = lev.level.rooms.slice(0, lev.level.nroom);
     // A subroom can hold subrooms of its own, so gather them all.
@@ -2403,7 +2420,11 @@ export function levelDocument(w, lev) {
         flags: levelFlags(lev),
         arrival: { upDestination: arrival(lev.updest), downDestination: arrival(lev.dndest) },
         map: mapRecord(lev),
-        doors: level.doors.slice(0, level.doorindex).map(xy),
+        // A level the hero left has no gd.doorindex of its own: C's level
+        // file holds none, and restore.c getlev() derives it from the last
+        // room (fdoor + doorct), as js/mkroom.js rest_rooms() does on return.
+        doors: level.doors.slice(0, lev.current ? level.doorindex : level.nroom
+            ? rooms[level.nroom - 1][1].fdoor + rooms[level.nroom - 1][1].doorct : 0).map(xy),
         rooms: Object.fromEntries(rooms.map(([id, r]) => [id, roomRecord(w, id, r, roomIds)])),
         roomOrder: rooms.map(([id]) => id),
         entities: {

@@ -3,6 +3,7 @@
 // C ref: rm.h struct rm, dungeon.h, you.h
 import { COLNO, ROWNO, STONE } from './const.js';
 import { NO_COLOR } from './terminal.js';
+import { CLONE } from './state.js';
 // C obj.h: scalar #define aliases in struct obj.  Store each value once,
 // while keeping the C field names at the call sites.  These accessors belong
 // to the prototype: struct copies and saves contain the real fields only.
@@ -146,27 +147,63 @@ Object.defineProperty(rmProto, 'arboreal_sdoor', {
     set(v) { this.candig = v; },
     enumerable: true,
 });
-// A single map cell. Mirrors C's struct rm.
+// A single map cell. Mirrors C's struct rm.  Declaring the display paint
+// fields here keeps cells in V8 fast in-object mode instead of dictionary mode.
+export function Location(s) {
+    this.typ = s ? s.typ : STONE;
+    this.roomno = s ? s.roomno : 0;
+    this.lit = s ? s.lit : false;
+    this.waslit = s ? s.waslit : false;
+    this.flags = s ? s.flags : 0;
+    this.seenv = s ? s.seenv : 0;
+    this.horizontal = s ? s.horizontal : false;
+    this.edge = s ? s.edge : false;
+    this.candig = s ? s.candig : false;
+    this.disp_ch = s ? s.disp_ch : ' ';
+    this.disp_is_warning = s ? s.disp_is_warning : false;
+    this.disp_color = s ? s.disp_color : NO_COLOR;
+    this.disp_decgfx = s ? s.disp_decgfx : false;
+    this.disp_attr = s ? s.disp_attr : 0;
+    this.gnew = s ? s.gnew : 0;
+    this.glyph_symidx = s ? s.glyph_symidx : -1;
+    this.remembered_glyph = s?.remembered_glyph;
+    this.disp_glyph_color = s?.disp_glyph_color;
+    this.disp_glyph_ch = s?.disp_glyph_ch;
+    this.disp_glyph_decgfx = s?.disp_glyph_decgfx;
+    this.disp_glyphmap_color = s?.disp_glyphmap_color;
+    this.disp_cls = s?.disp_cls;
+    this.disp_cmap = s?.disp_cmap;
+    this.disp_warning_level = s?.disp_warning_level;
+    this.disp_mon_pm = s?.disp_mon_pm;
+    this.disp_mon_kind = s?.disp_mon_kind;
+    this.disp_mon_female = s?.disp_mon_female;
+    this.disp_obj_corpsenm = s?.disp_obj_corpsenm;
+    this.disp_obj_otyp = s?.disp_obj_otyp;
+    this.disp_obj_pile = s?.disp_obj_pile;
+    this.disp_obj_female = s?.disp_obj_female;
+    this.disp_obj_mod_id = s?.disp_obj_mod_id;
+    this.disp_trap_type = s?.disp_trap_type;
+    this.disp_ttychar = s?.disp_ttychar;
+    this.disp_framed = s?.disp_framed;
+    this.disp_nul_gbuf = s?.disp_nul_gbuf;
+    this.disp_gnew_epoch = s?.disp_gnew_epoch;
+    this.disp_unmapped = s?.disp_unmapped;
+    this.disp_flush_epoch = s?.disp_flush_epoch;
+    this.disp_forced_epoch = s?.disp_forced_epoch;
+    this.disp_flushed_cell = s?.disp_flushed_cell;
+    this.disp_capture_cell = s?.disp_capture_cell;
+    this.disp_capture_cache = s?.disp_capture_cache;
+    this.disp_swallow_sym = s?.disp_swallow_sym;
+    this.lastseentyp = s?.lastseentyp;
+}
+Location.prototype = rmProto;
+rmProto[CLONE] = (src, copies) => {
+    const copy = new Location(src);
+    copies.set(src, copy);
+    return copy;
+};
 export function makeLocation() {
-    const loc = Object.create(rmProto);
-    loc.typ = STONE; // terrain type (STONE, ROOM, CORR, DOOR, etc.)
-    loc.roomno = 0; // room number (0 = not in a room)
-    loc.lit = false; // is this cell lit?
-    loc.waslit = false; // was this cell lit last time we checked?
-    loc.flags = 0; // C struct rm::flags — single bitfield, shared by all aliases
-    loc.seenv = 0; // which angles the hero has seen this wall from
-    loc.horizontal = false; // is this a horizontal wall?
-    loc.edge = false; // is this at the edge of the map?
-    loc.candig = false; // C struct rm::candig; also aliased as arboreal_sdoor in rm.h
-    loc.disp_ch = ' '; // current display character
-    loc.disp_is_warning = false;
-    loc.disp_color = NO_COLOR;
-    loc.disp_decgfx = false;
-    loc.disp_attr = 0;
-    loc.gnew = 0; // dirty flag for flush_glyph_buf
-    loc.glyph_symidx = -1; // S_* symbol index
-    loc.remembered_glyph = undefined; // { ch, color, decgfx, symidx }
-    return loc;
+    return new Location();
 }
 // The dungeon level map. C ref: struct level.
 export class GameMap {

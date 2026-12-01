@@ -1,3 +1,4 @@
+import { checkpoint_topline, pline_more, message_started, topline_erased_by_parse } from './display.js';
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
 //   - Observation phase 'command': parse() sets `game.program_state.command_boundary = starts_command`;
 //     readchar_core() clears `command_boundary = false` on the first key read.
@@ -13,7 +14,7 @@ import { object_material } from './mkobj_erosion_meta.js';
 import { _IA_EXPENSIVE_CAMERA_OTYP } from './const.js';
 import { stateRoot, stateShared } from './state.js';
 import { requestHistory } from './undo.js';
-import { ext_hook, ext_obj, Is_box, Is_container } from './ext_host.js';
+import { ext_hook, ext_obj, ext_object_hook, Is_box, Is_container } from './ext_host.js';
 import { encumber_msg } from './pickup.js';
 export { _interesting_to_discover, _disco_typename, _disco_append_price_quote, _sortloot_classify, OCLASS_NAME, INV_ORDER };
 import { finish_quest, MS_NEMESIS } from './quest.js';
@@ -23,7 +24,7 @@ import { DEFAULT_MENU_CMDS, glyph_matches_monster_at, glyph_matches_hero_at, men
 import { glow_color, glow_verb } from './artifact.js';
 import { pline_The, There as There_real, You_cant as You_cant_real, Your as Your_real, verbalize as verbalize_real, pline_The as pline_The_real, You_cant, Your, verbalize } from './pline.js';
 import { delobj, assigninvlet } from './invent.js';
-import { o_on } from './invent.js';
+import { o_on, check_for_puzzling_nonmerge } from './invent.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { unpunish as unpunish_invent } from './read.js';
 import { noveltitle, bogusmon, Mgender, Monnam } from './do_name.js';
@@ -250,7 +251,6 @@ import { ERODE_CRACK, ERODE_BURN, EF_DESTROY, EF_VERBOSE, CONTAINED_TOO } from '
 import { see_with_infrared, obj_to_glyph, tmp_at, DISP_END, DISP_FLASH, DISP_BEAM, DISP_TETHER, docrt_flags, show_travel_debug } from './display.js';
 import { bot, check_gold_symbol } from './botl.js';
 import { tty_repaint, tty_cliparound } from './display.js';
-import { topline_erased_by_parse } from './display.js';
 import { ECMD_TIME, ECMD_OK, ECMD_CANCEL, ECMD_FAIL, WT_TOOMUCH_DIAGONAL, DIR_W, DIR_NW, DIR_N, DIR_NE, DIR_E, DIR_SE, DIR_S, DIR_SW, DIR_UP, DIR_DOWN, SLT_ENCUMBER, MOD_ENCUMBER, OVERLOADED, TT_PIT, SPIKED_PIT, TT_BEARTRAP, TT_WEB, TT_LAVA, TT_INFLOOR, TT_BURIEDBALL, LADDER, CXN_ARTICLE, CXN_NOCORPSE } from './const.js';
 import { In_endgame, Is_stronghold, Is_knox_level, Is_botlevel, In_sokoban, IS_POOL, DB_MOAT, Is_firelevel as Is_firelevel_cmd } from './const.js';
 import { dunlev, builds_up, endgamelevelname, at_dgn_entrance, describe_level_buf, In_tutorial, on_level } from './dungeon.js';
@@ -324,7 +324,6 @@ import { lookaround, end_running, avoid_moving_on_trap, avoid_moving_on_liquid, 
 import { floorfood, corpse_floor_xname, doeat, morehungry, is_fainted, reset_faint, init_uhunger, start_tin, opentin, use_tin_opener, set_tin_variety, food_disappears, is_edible } from './eat.js';
 import { tinnable } from './apply.js';
 import { feel_cockatrice, getobj } from './invent.js';
-import { check_for_puzzling_nonmerge } from './invent.js';
 import { doname_with_cgender, doname_with_price_and_cgender } from './objnam.js';
 import { Align2amask } from "./const.js";
 import { eaten_stat } from './eat.js';
@@ -332,7 +331,6 @@ import { tin_ok as eat_tin_ok } from './eat.js';
 import { bless as bless_obj, curse as curse_obj, uncurse as uncurse_obj, unbless, copy_oextra, free_omid, unknwn_contnr_contents, is_treefruit, get_mtraits, fixup_oil } from './mkobj.js';
 import { oc_nutrition } from './food_props.js';
 import { bones_include_name, fix_ghostly_obj } from './bones.js';
-import { ext_object_hook } from './ext_host.js';
 import { ledger_no } from './dungeon.js';
 import { engr_reset_text_pointers, shtype_name, mklev, sp_levchn_lookup, can_hide_under_obj, engravings_list } from './mklev.js';
 import { revive_corpse } from './do.js';
@@ -1246,6 +1244,7 @@ async function tty_get_ext_cmd_inner() {
     /* C getline.c:67 custompline("%s ", query) runs pline.c:282, filing "# " in
      * gp.prevmsg, so a Norep() of the previous wait/search line prints again. */
     g._prevmsg = '# ';
+    g.iflags.last_msg = 0;
     /* C ref: win/tty/getline.c:56 `ttyDisplay->toplin = TOPLINE_SPECIAL_PROMPT;`
      * — for the whole of hooked_tty_getlin()'s read loop the topline is a
      * PROMPT, which (a) exempts it from redotoplin()'s more() (topl.c:139) and
@@ -3816,6 +3815,7 @@ export async function y_n_default(query, def) {
          * — the ANSWERED prompt is what the next remember_topl files, so a later
          * ^P recalls "Really save? [yn] (n) y", never the bare question. */
         const _answered = (a) => {
+            if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, a.charCodeAt(0));
             putmsghistory(`${prompt} ${a}`);
             g._toplEmptyAfterSuppress = false;
             /* The bare prompt still riding _pending_message (re-published by the
@@ -6835,7 +6835,7 @@ export async function getObjFromGetobj(word, okfn, ctrlflags) {
         if (!msgtype_suppressed("You don't have that object.")) {
             // C invent.c:2059 You() reaches pline.c:274 before the pager.
             pline_flush_point();
-            await force_more("You don't have that object.");
+            await pline_more("You don't have that object.");
         }
         hadRetry = true;
         /* C topl.c:394 TOPLINE_SPECIAL_PROMPT: the re-prompt hard-wraps too. */
@@ -12070,6 +12070,19 @@ function sortloot_cmp(sli1, sli2, mode) {
  * mode && n > 1 — otherwise in list order with orderclass 0 (unclassified).
  * opts.filter(o) is filterfunc; with SORTLOOT_PETRIFY, opts.petrifies(o)
  * keeps a cockatrice corpse the filter rejects (invent.c:617-622). */
+// The Phase II Linux recorder sorts the index wrapper with glibc's merge sort.
+// Comparator call order matters: lazy classification discovers object types.
+function loot_sort(items, cmp) {
+    if (items.length < 2) return items;
+    const half = items.length >> 1, left = loot_sort(items.slice(0, half), cmp),
+        right = loot_sort(items.slice(half), cmp);
+    let a = 0, b = 0, i = 0;
+    while (a < left.length && b < right.length)
+        items[i++] = cmp(left[a], right[b]) <= 0 ? left[a++] : right[b++];
+    while (a < left.length) items[i++] = left[a++];
+    while (b < right.length) items[i++] = right[b++];
+    return items;
+}
 export function sortloot(list, mode, opts = {}) {
     const filterfunc = opts.filter || null;
     const augment = (mode & SORTLOOT_PETRIFY) !== 0;
@@ -12083,7 +12096,7 @@ export function sortloot(list, mode, opts = {}) {
                    disco: 0, inuse: 0, str: null });
     }
     if (mode && sli.length > 1) {
-        nh_qsort(sli, (a, b) => sortloot_cmp(a, b, mode));
+        loot_sort(sli, (a, b) => sortloot_cmp(a, b, mode));
         for (const x of sli) x.str = null;
     }
     return sli;
@@ -13481,7 +13494,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
         // Consecutive redraws of an unchanged ordinary game need no map paint.
         // Keep the command itself: parse/repeat state and undo history still advance.
         const cacheable = !_cmd_Hallucination() && !g.a11y?.mon_notices && !g.iflags.debug_fuzzer
-            && !g.ext?.enabled?.length && !g.u.uswallow && !g.u.uinwater && !g.u.uburied;
+            && !g.u.uswallow && !g.u.uinwater && !g.u.uburied;
         if (!cacheable || !g._redrawClean) {
             await docrt();
             g._redrawClean = cacheable;
@@ -16876,6 +16889,7 @@ function _result_append_join(g, msg) {
     /* C pline.c:281: this message channel also clears the classification. */
     (g.iflags ||= {}).last_msg = PLNMSG_UNKNOWN;
     g._prevmsg = String(msg);
+    message_started(msg);
     /* C ref: win/tty/topl.c — ONE gt.toplines.  When the result channel is empty
      * but the LIVE topline already carries text an earlier step of this run
      * committed (js/allmain.js _run_commit_result, which sets _toplRunCommitted),
@@ -17631,6 +17645,8 @@ async function _ynq_cmd(query) {
         return await yn_function(query, 'ynq', 'q', true);
     if (queued) cmdq_pop(); // CMDQ_USER_INPUT requests the ordinary tty read.
     const prompt = query + ' [ynq] (q)';
+    g._prevmsg = prompt + ' ';
+    g.iflags.last_msg = 0;
     /* C ref: win/tty/topl.c:390-392 tty_yn_function —
      *     if (ttyDisplay->toplin == TOPLINE_NEED_MORE
      *         && (cw->flags & (WIN_STOP | WIN_NOSTOP)) != WIN_STOP)
@@ -17712,6 +17728,7 @@ async function _ynq_cmd(query) {
      * (df-xb363ae6b21 step 81). */
     /* C topl.c:531-536 clean_up: gt.toplines = prompt + key2txt(q); the prompt
      * was SUPPRESS_HISTORY, so the next remember_topl() files the ANSWERED line. */
+    if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, ch.charCodeAt(0));
     putmsghistory(`${prompt} ${key2txt(ch.charCodeAt(0))}`);
     g._toplEmptyAfterSuppress = false;
     /* C win/tty/topl.c:547-548 clears WIN_MESSAGE when cw->cury is nonzero. */
@@ -18378,7 +18395,7 @@ export async function untrap_at(rx = 0, ry = 0, container = null, forceArg = fal
         for (let o = container || (boxcnt ? game.level.levelObjects[tx][ty] : null); o; o = o.nexthere) {
             if (!Is_box(o)) continue;
             if (!container && o.tknown && !o.otrapped) continue;
-            const q = container ? null : (o.tknown && o.otrapped && o.dknown) ? 'Disarm this ' + await xname(o)
+            const q = container ? null : (o.tknown && o.dknown) ? 'Disarm this ' + await xname(o)
                 : 'There is ' + await doname(o) + ' here.  Check it for traps?';
             const ans = container ? 'y' : await _ynq_cmd(q);
             if (ans === 'q') return ECMD_OK;
@@ -20094,6 +20111,7 @@ export async function makemap_prepost(pre, wiztower) {
          * including those just set by the room-entry greeting above.
          * Checkpoint defaults to On (optlist.h:225-227). */
         if (g.flags.ins_chkpt ?? true) {
+            checkpoint_topline();
             /* savelev(WRITING) first purges dead monsters (save.c:487-488) —
              * e.g. a statue trap's mk_trap_statue() leftover from the level
              * just loaded — so a no-time level teleport right after cannot

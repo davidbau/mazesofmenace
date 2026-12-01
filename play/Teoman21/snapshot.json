@@ -1,6 +1,14 @@
 {
   "fork": "Teoman21/teleport-contest",
   "owner": "Teoman21",
-  "commit": "552da2833656157b233e8243a325ae86def01457",
-  "snapshotAt": "2026-11-29T12:43:35Z"
+  "commit": "8bdcd804ba00888f447f1677bf02cc784819016d",
+  "snapshotAt": "2026-12-01T13:05:18.706Z",
+  "sourceSha256": "cb9bb8bad5e6d4a882ee8ea79c2b0586c4da91e586a93638755568376ad3161a",
+  "sourcePaths": [
+    "js",
+    "package.json",
+    "phase2",
+    "phase2-adapter.mjs"
+  ],
+  "adapter": "phase2-adapter.mjs"
 }

@@ -1,8 +1,8 @@
+import { pline_more, msgtype_is_stop } from './display.js';
 import { object_material } from './mkobj_erosion_meta.js';
 // dothrow.js — C ref: dothrow.c.
-import { ext_float_at, ext_obj } from './ext_host.js';
+import { ext_float_at, ext_obj, ext_attack_refused } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';
-import { ext_attack_refused } from './ext_host.js';
 import { stop_occupation } from './allmain.js';
 import { nomul } from './hack.js';
 import { acurr, change_luck, exercise } from './attrib.js';
@@ -23,7 +23,6 @@ import { EXACT_NAME, FIRE_TRAP, FORCEBUNGLE, HURTLING, OBJ_FREE, OBJ_INVENT, P_D
 import { ARTICLE_A, ARTICLE_YOUR, AUGMENT_IT, A_CON, A_DEX, A_ORIGINAL, A_STR, BACKTRACK, BOLT_LIM, BRK_FROM_INV, BRK_KNOWN2BREAK, BRK_KNOWN2NOTBREAK, BRK_KNOWN_OUTCOME, BURNING_OIL, CONFUSION, CQ_CANNED, CQ_REPEAT, DB_UNDER, DRAWBRIDGE_UP, D_ISOPEN, ECMD_CANCEL, ECMD_OK, ECMD_TIME, EF_DESTROY, EF_VERBOSE, ERODE_CRACK, ER_DESTROYED, ESHK, EXPL_FIERY, GETOBJ_ALLOWCNT, GETOBJ_PROMPT, HMON_APPLIED, HMON_KICKED, HMON_THROWN, HOLE, Has_contents, IRONBARS, IS_ALTAR, IS_DOOR, IS_OBSTRUCTED, IS_SINK, IS_SOFT, IS_TREE, IS_WATERWALL, Is_airlevel, Is_juiblex_level, Is_waterlevel, KILLED_BY, LARGEST_INT, LAVAWALL, LOST_EXPLODING, LOST_THROWN, MM_IGNORELAVA, MM_IGNOREWATER, MM_NOMSG, MOAT, M_AP_MONSTER, M_AP_OBJECT, M_AP_TYPE, NEUTRAL, PIT, RLOC_MSG, SHOPBASE, SLT_ENCUMBER, SPIKED_PIT, STONE, STUNNED, SUPPRESS_SADDLE, TEST_MOVE, TRAPDOOR, TT_BURIEDBALL, TT_INFLOOR, TT_LAVA, TT_WEB, Upolyd, VIBRATING_SQUARE, WEB, WT_SPLASH_THRESHOLD, WT_TOOMUCH_DIAGONAL, W_QUIVER as W_QUIVER_TO, engulfing_u, has_mgivenname, has_oname, is_hole, is_pit, isok, u_at } from './const.js';
 import { is_pick } from './dig.js';
 import { DISP_END, DISP_FLASH, DISP_TETHER, GLYPHCLS_MON, _topl_joins_snapshot, _topl_more_pages, await_topl_more_dismiss, canseemon, canspotmon, flush_screen, force_more, getobj_never_mind, msgtype_suppressed, glyph_is_invisible_at, glyph_is_warning_at, map_invisible, newsym, obj_to_glyph, pline_flush_point, putmsghistory, sensemon, tmp_at, unmap_object, Unaware as wizard_Unaware, use_last_flush_snapshot } from './display.js';
-import { msgtype_is_stop } from './display.js';
 import { You_feel, You_hear, Norep as _Norep, pline } from './pline.js';
 import { doaltarobj, dropy, dropz, flooreffects, obj_no_longer_held } from './do.js';
 import { rndmonnam as look_rndmonnam } from './do_name.js';
@@ -391,7 +390,7 @@ export async function dothrow() {
                  * flush_screen(1) -> bot() before its more(), as the !otmp
                  * arm below. */
                 pline_flush_point();
-                await force_more(message);
+                await pline_more(message);
                 g._pending_message = throwQbuf;
                 await flush_screen(1);
                 set_cursor(throwQbuf.length + 1, 0);
@@ -427,7 +426,7 @@ export async function dothrow() {
          * flush and page; getobj just re-prompts (invent.c:2062). */
         if (!msgtype_suppressed('You don\'t have that object.')) {
             pline_flush_point();
-            await force_more('You don\'t have that object.');
+            await pline_more('You don\'t have that object.');
         }
         g._pending_message = throwQbuf;
         await flush_screen(1);
@@ -592,8 +591,8 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
         } else if ((thrownObj.oclass | 0) !== OCLASS_GEM) {
             _range = Math.trunc(_range / 2);
             throwResultMsg = `You aren't wielding ${an(skill_name(weapon_type(thrownObj)))}, so you throw your ${weapon_descr(thrownObj)} by ${body_part(HAND)}.`;
-            if (msgtype_suppressed(throwResultMsg) || msgtype_is_stop(throwResultMsg)) { await pline(throwResultMsg); throwResultMsg = null; }
-            else await pline(throwResultMsg);
+            await pline(throwResultMsg);
+            if (msgtype_suppressed(throwResultMsg) || msgtype_is_stop(throwResultMsg)) throwResultMsg = null;
         }
     }
     /* C dothrow.c:1653-1661 — action, reaction: on the air level or while

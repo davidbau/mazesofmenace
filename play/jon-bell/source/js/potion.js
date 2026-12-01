@@ -328,6 +328,7 @@ async function y_n(question) {
         return await yn_function(question, 'yn', 'n', true);
     if (cq) cmdq_pop(); // C CMDQ_USER_INPUT requests an interactive answer.
     const prompt = question + ' [yn] (n)';
+    game._prevmsg = prompt + ' ';
     /* C tty_yn_function() acknowledges a pending message before painting its
      * query.  First drain any width-driven pages; if their final message is
      * still live, acknowledge that too, just as TOPLINE_NEED_MORE does. */

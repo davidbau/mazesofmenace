@@ -126,9 +126,9 @@ import { game } from './gstate.js';
 import { upstart } from './hacklib.js';
 import {
     add_to_container,
-    add_to_minv,
     obfree,
 } from './invent.js';
+import { mpickobj } from './steal.js';
 import { new_light_source } from './light.js';
 import {
     newmcorpsenm,
@@ -155,6 +155,7 @@ import {
     is_bat,
     is_neuter,
     is_unicorn,
+    is_mplayer,
     mindless,
     mon_learns_traps,
     throws_rocks,
@@ -321,6 +322,7 @@ import {
     mkobj_at,
     mksobj,
     next_ident,
+    is_sword,
     rnd_class,
     set_corpsenm,
     weight,
@@ -464,6 +466,7 @@ import {
     SLIME_MOLD,
     SLING,
     SPBOOK_CLASS,
+    SPE_BOOK_OF_THE_DEAD,
     SPE_DIG,
     SPETUM,
     STATUE,
@@ -850,8 +853,11 @@ export function set_mimic_sym(monster, normalized) {
                 PM_WIZARD - PM_ARCHEOLOGIST + 1,
                 PM_ARCHEOLOGIST,
             );
+        // C writes `!can_be_hatched(mndx)`, which is true only for species
+        // 0: can_be_hatched() returns NON_PM (-1), not 0, for an egg that
+        // cannot hatch, so such an egg keeps its species.
         } else if ((appearance === EGG
-                    && can_be_hatched(species, normalized) === NON_PM)
+                    && !can_be_hatched(species, normalized))
                    || (appearance === TIN && noCorpse)) {
             species = NON_PM;
         }
@@ -1080,14 +1086,18 @@ async function m_initgrp_runtime(
 }
 
 function addFreshMonsterObject(monster, obj, normalized) {
-    const merged = add_to_minv(monster, obj, normalized);
-    // C ref: mpickobj().  Merging and freeing the new object is ordinary
+    // C ref: mpickobj(), which also forgets what the hero knew of the object
+    // (unknow_object()) when the monster is unseen: a Samurai's lacquered
+    // splint mail on a monster made out of sight loses rknown.
+    const merged = mpickobj(monster, obj, normalized);
+    // Merging and freeing the new object is ordinary
     // success; mongets() exposes that by returning null to its caller.
     return merged ? null : obj;
 }
 
 // C ref: makemon.c mongets(). Lawful minions receive uncursed, nonnegative,
-// proofed gear; the separate prince-quality floor follows that normalization.
+// proofed gear, and a player-monster's sword is +3..+6; the invocation items
+// are normalized; the separate prince-quality floor follows.
 export function mongets(monster, otyp, normalized) {
     if (!otyp) return null;
     const obj = mksobj(otyp, true, false, normalized);
@@ -1099,6 +1109,21 @@ export function mongets(monster, otyp, normalized) {
         if (obj.spe < 0) obj.spe = 0;
         obj.oerodeproof = true;
         obj.oeroded = obj.oeroded2 = 0;
+    } else if (is_mplayer(monster.data) && is_sword(obj)) {
+        obj.spe = 3 + normalized.random.rn2(4);
+    }
+    // The invocation items come plain: an unlit, empty Candelabrum whose
+    // age (burn time) is 0, an uncursed Bell, a cursed Book of the Dead.
+    if (obj.otyp === CANDELABRUM_OF_INVOCATION) {
+        obj.spe = 0;
+        obj.age = 0;
+        obj.lamplit = false;
+        obj.blessed = obj.cursed = false;
+    } else if (obj.otyp === BELL_OF_OPENING) {
+        obj.blessed = obj.cursed = false;
+    } else if (obj.otyp === SPE_BOOK_OF_THE_DEAD) {
+        obj.blessed = false;
+        obj.cursed = true;
     }
     if (monster.data.mflags2 & M2_PRINCE) {
         if (obj.oclass === WEAPON_CLASS && obj.spe < 1) obj.spe = 1;

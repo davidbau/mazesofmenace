@@ -1261,8 +1261,10 @@ export async function dig() {
         if (!does_block(dpx, dpy))
             unblock_point(dpx, dpy);
         feel_newsym(dpx, dpy);
-        if (digtxt && !d.quiet) /* a door_message when the line tells of a door */
-            await ext_door(/door/.test(digtxt) ? dpx : undefined, dpy, 'broken', 'dig', pline, digtxt);
+        if (digtxt && !d.quiet) { /* a door_message when the line tells of a door */
+            if (/door/.test(digtxt)) ext_door(dpx, dpy, 'broken', 'dig');
+            await pline(digtxt);
+        }
         if (dmgtxt)
             await pay_for_damage(dmgtxt, false); /* C dig.c:526-527 */
         /* C dig.c:529-532: digging debris can become an elemental or xorn. */
@@ -2471,8 +2473,10 @@ export async function zap_dig() {
             }
             if (room.typ === SDOOR)
                 room.typ = DOOR;                    /* C dig.c:1674-1675 */
-            else if (cansee(zx, zy))
-                await ext_door(zx, zy, 'razed', 'magic', pline, 'The door is razed!');  /* C dig.c:1676-1677 */
+            else if (cansee(zx, zy)) {
+                ext_door(zx, zy, 'razed', 'magic');
+                await pline('The door is razed!');  /* C dig.c:1676-1677 */
+            }
             await watch_dig(null, zx, zy, true);    /* C dig.c:1678 */
             room.doormask = D_NODOOR;               /* C dig.c:1679 */
             recalc_block_point(zx, zy);             /* C dig.c:1680 — vision */

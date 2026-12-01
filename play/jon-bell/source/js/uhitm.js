@@ -1,3 +1,7 @@
+// Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
+//   - `cleave_clockwise()` exposes Cleaver sweep direction for js/livesnap_fields.js
+//     `HISTORY.nextCleaverSweepDirection` (`held()`) and `stateRoot()`.
+//   - `ext_attack_refused()` checks `attack_monster` / `hero_attack_monster`.
 import { object_material } from './mkobj_erosion_meta.js';
 import { Your, pline_The, verbalize, pline_mon, You } from './pline.js';
 import { stateRoot } from './state.js';

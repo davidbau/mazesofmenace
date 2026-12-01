@@ -1,7 +1,8 @@
 // utf8map.js — C ref: utf8map.c.
 import { game } from './gstate.js'; // relocate-fns
 import { gs, BUFSZ } from './const.js';
-import { glyphmap, apply_customizations, find_matching_customization, dirty_glyphmap } from './glyphs.js';
+import { glyphmap, apply_customizations, find_matching_customization } from './glyphs.js';
+import { dirty_glyphmap } from './glyphs.js';
 import { decode_glyph } from './windows.js';
 import { map_glyphinfo } from './display.js';
 import { primary_showsym } from './symbols.js';

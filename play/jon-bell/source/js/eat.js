@@ -1,7 +1,12 @@
+import { CQ_REPEAT, mon_offmap } from './const.js';
+import { message_started } from './display.js';
 import { object_material } from './mkobj_erosion_meta.js';
 import { ext_obj } from './ext_host.js';
 // @ts-nocheck
 // eat.ts — Hunger and digestion.
+// Phase II Livesnap & undo hook (FIELDS.md 12.2):
+//   - `cannibal_check_move()` exposes the module-static cannibalism cooldown for
+//     js/livesnap_fields.js `HISTORY.lastCannibalismCheckMove` (`held()`) and `stateRoot()`.
 // C ref: nethack-c/src/eat.c — gethungry (line 3163), newuhs (line 3363).
 // @ts-nocheck — sibling imports from hand-maintained js/*.js (no .d.ts yet).
 import { rn1 } from './rng.js';
@@ -67,7 +72,7 @@ import { newexplevel } from './exper.js';
 import { pluslvl } from './exper.js';
 import { nhgetch } from './input.js';
 import { savelife, deadhero, pending_death_is_final, do_death_sequence, done as done_end, delayed_killer } from './end.js';
-import { yn_function, doprev_message } from './cmd.js';
+import { yn_function, doprev_message, cmdq_add_key } from './cmd.js';
 import { set_cursor } from './read.js';
 /* C trap.c:1046 reset_utrap(msg) — real body lives in js/trap.js (which
  * already imports You from this file, so this is also a circular import,
@@ -201,7 +206,6 @@ import { Your } from './pline.js'; // relocate-fns
 import { _uprop } from './potion.js'; // relocate-fns
 import { altar_wrath } from './pray.js'; // relocate-fns
 import { melt_ice_zap, ubreatheu } from './zap.js'; // relocate-fns
-import { mon_offmap } from './const.js';
 export { PM_STALKER_E }; // relocate-fns
 export { _cnutritE }; // relocate-fns
 export { slime_dialogue, stoned_dialogue } from './timeout.js'; // relocate-fns
@@ -2057,6 +2061,7 @@ async function _emit_eat_pline(msg) {
     /* C pline.c:282: every emitted food message replaces gp.prevmsg with
      * that message, so a later Norep sees it rather than a stale warning. */
     game._prevmsg = String(msg);
+    message_started(msg);
     /* C pline.c:266-272 vpline(): vision_recalc runs BEFORE flush_screen and
      * putmesg, so the frame a --More-- from this message freezes carries the
      * post-recalc view (a dwarf's dig this turn lit the squares and showed the
@@ -3554,11 +3559,13 @@ async function _tin_y_n(question) {
         /* C topl.c:537-539 rewrites gt.toplines as prompt + key2txt(q) and
          * remember_topl() files that answered prompt in the ^P history. */
         if (c === '\x1b' || c === '\r' || c === '\n' || c === ' ') {
+            if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, 110);
             putmsghistory(prompt + ' n');
             return 'n'; /* ESC / activator -> the default */
         }
         const lc = c.toLowerCase();
         if (lc === 'y' || lc === 'n') {
+            if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, lc.charCodeAt(0));
             putmsghistory(prompt + ' ' + lc);
             return lc;
         }

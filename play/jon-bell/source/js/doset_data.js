@@ -307,13 +307,15 @@ export const DOSET_COMPOUNDS = [
             v += ', active';
         if (set.handling) v += ', handler=' + KNOWN_HANDLING[set.handling];
         return v;
-    } },    /* C: options.c:4517 — flags.versinfo 1 (VI_NUMBER), status_version() "5.0.1-0" */
-    { name: "versinfo", sel: true, hasHandler: true, val: () => { const v = F().versinfo ?? 1; return v + ": " + ((v & 2) ? "name" : "") + ((v & 4) && (v & 2) ? "+" : "") + ((v & 4) ? "branch" : "") + ((v & 1) && (v & 6) ? "+" : "") + ((v & 1) ? "number" : "") + " (" + [(v & 2) ? "nethack" : "", ((v & 1) || !(v & 2)) ? mdlib_version_string : ""].filter(Boolean).join(" ") + ")"; } },
+    } },    /* C: options.c:4517 — flags.versinfo 1 (VI_NUMBER), status_version() "5.0.0" */
+    { name: "versinfo", sel: true, hasHandler: true, val: () => { const v = F().versinfo ?? 1; return v + ": " + ((v & 2) ? "name" : "") + ((v & 4) && (v & 2) ? "+" : "") + ((v & 4) ? "branch" : "") + ((v & 1) && (v & 6) ? "+" : "") + ((v & 1) ? "number" : "") + " (" + [(v & 2) ? "nethack" : "", ((v & 1) || !(v & 2)) ? "5.0.0" : ""].filter(Boolean).join(" ") + ")"; } },
     /* C: options.c:4732 — iflags.getpos_coords GPCOORDS_NONE */
     { name: "whatis_coord", sel: true, hasHandler: true, val: () => ({ m: "map", c: "compass", f: "full compass", s: "screen" })[game.iflags?.getpos_coords] || "none" },
     /* C: options.c:4783 — iflags.getloc_filter GFILTER_NONE */
     { name: "whatis_filter", sel: true, hasHandler: true, val: () => ["none", "view", "area"][game.iflags?.getloc_filter | 0] || "none" },
 ];
+const _vi = DOSET_COMPOUNDS.find(o => o.name === 'versinfo'), _vi0 = _vi.val;
+_vi.val = () => _vi0().replace('5.0.0', mdlib_version_string);
 
 
 export const DOSET_OTHERS = [

@@ -1,5 +1,9 @@
 import { object_material } from './mkobj_erosion_meta.js';
 // mthrowu.js — C ref: mthrowu.c.
+// Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
+//   - `mtoss_annoy_move()` exposes the returning-weapon message cooldown for
+//     js/livesnap_fields.js `HISTORY.returningWeaponMessageCooldownMove` (`held()`).
+//   - `ext_attack_refused()` checks `attack_monster` / `hero_attack_monster`.
 import { nh_delay_output } from './animframes.js';
 import { stateRoot } from './state.js';
 import { ext_attack_refused } from './ext_host.js';

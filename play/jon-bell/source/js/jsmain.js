@@ -379,6 +379,10 @@ export class NethackGame {
                 return true;
             }
             if (!save) return false;
+            // API.md: load the save's enabled modules before reading its levels,
+            // regardless of this process's mods option or default selection.
+            game.ext.enabled = save.state.ext?.enabled ?? [];
+            await ext_load();
             /* C unixmain.c:261; dorecover() releases this at restgamestate(). */
             game._base_topline = await tty_restore_base_topline(bannerShown);
             if (game.early_raw_messages)

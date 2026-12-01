@@ -1,3 +1,4 @@
+import { remember_stopped_toplines } from './display.js';
 // windows.js — C ref: windows.c.
 import { cmdq_pop, doprev_message, pgetchar } from './cmd.js'; // relocate-fns
 import { CMDQ_KEY, COLNO, MAX_MSG_HISTORY, MENU_ITEMFLAGS_SKIPINVERT } from './const.js'; // relocate-fns
@@ -252,6 +253,7 @@ export async function getlin(prompt) {
             g._toplResultSnapshot = null;
         }
     }
+    remember_stopped_toplines();
     /* C getline.c:55 `cw->flags &= ~WIN_STOP;` — the ESC-at---More-- suppression
      * ends with the getlin, so a later tty_yn_function (fountain.c:204
      * "Dry up fountain?") pages the message the wish left on the topline. */
@@ -288,7 +290,8 @@ export async function getlin(prompt) {
         (g._msg_history ||= []).push(String(g._pending_message));
         g._prevmsg_next = null;
     }
-    g._prevmsg = prompt;
+    g._prevmsg = prompt + ' ';
+    g.iflags.last_msg = 0; // custompline clears the classification even under SUPPRESS_HISTORY.
     const _saved_prompt_echo = g._topl_prompt_echo;
     const savedWritten = g._topl_prompt_written;
     g._topl_prompt_echo = true;

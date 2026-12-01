@@ -44,7 +44,9 @@ import { engr_at, rloc_engr } from './engrave.js';
 const OPEN_GROUND = [S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C];
 export const chain = (first, next) => { const all = []; for (let node = first; node; node = node[next]) all.push(node); return all; };
 const cells = ({ x, y, width, height }) =>
-    Array.from({ length: width * height }, (unused, at) => [x + (at % width), y + Math.trunc(at / width)]);
+    Array.from({ length: width * height }, (_, at) => [x + (at % width), y + Math.trunc(at / width)]);
+const box_cells = (lx, ly, hx, hy) => cells({ x: lx, y: ly, width: hx - lx + 1, height: hy - ly + 1 });
+const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
 
 function check_arguments(rectangles, order, options) {
     const exact = (record, keys) => Object.keys(record ?? {}).sort().join() === keys;
@@ -81,6 +83,10 @@ function frame_offsets(moves, { animationStep, animationWeights }) {
 }
 
 // The structures that must move as one: each as the list of its squares.
+// Yields [reason, squares] for all 6 indivisible checks (atomic refusal before animation/mutation):
+//   rectangle bounds (`LISTED` excludes these): 'split_room' (level.rooms), 'split_arrival' (updest/dndest)
+//   explicit square lists (`LISTED`): 'split_trap' (trap + launch/launch2/teledest), 'split_pit' (conjoined pits),
+//   'split_worm' (head + worm_tail_cells), 'split_drawbridge' (drawbridge + PORTCULLIS square).
 function* structures() {
     const { level } = game;
     for (const room of level.rooms ?? [])
@@ -129,19 +135,18 @@ async function animate(rectangles, moves, offsets) {
     }
     for (const image of images) {
         image.shown = image.from.map(displayed);
-        image.hero = image.shown.some((cell) => cell.hero);
+        image.hero = image.shown.some((c) => c.hero);
         image.still = !image.hero && image.shown.every(open_ground);
     }
-    const at = ([x, y], [dx, dy]) => [x + dx, y + dy];
-    const footprint = new Set(images.flatMap((image) => image.from.map(String)));
-    const landing = new Map(images.flatMap((image) => image.from.map((square, k) => [String(at(square, image.move)), image.shown[k]])));
+    const footprint = new Set(images.flatMap((img) => img.from.map(String)));
+    const landing = new Map(images.flatMap((img) => img.from.map((sq, k) => [String(add_xy(sq, img.move)), img.shown[k]])));
     const before = new Map();               // what squares outside the footprints showed
-    const cover = (square, cell) => {
-        if (!isok(...square)) return;
-        if (!before.has(String(square))) before.set(String(square), displayed(square));
-        paint(square, cell);
+    const cover = (sq, cell) => {
+        if (!isok(...sq)) return;
+        if (!before.has(String(sq))) before.set(String(sq), displayed(sq));
+        paint(sq, cell);
     };
-    const moving = images.filter((image) => !image.still).sort((a, b) => a.hero - b.hero);
+    const moving = images.filter((img) => !img.still).sort((a, b) => a.hero - b.hero);
     // Hide mapdesc during frame painting: captured `shown` cells already hold
     // each square's landmark glyph/color, so show_glyph_cell() must not overlay
     // the destination square's old mapdesc on top of a passing image.
@@ -149,22 +154,20 @@ async function animate(rectangles, moves, offsets) {
     game.level.mapdesc = undefined;
     for (const offset of offsets) {
         // 1. clear the moving images where they were drawn last
-        for (const image of moving)
-            for (const square of image.from.map((from) => at(from, image.drawn))) {
-                const key = String(square), lands = landing.get(key);
-                cover(square, !footprint.has(key) ? before.get(key) : lands && open_ground(lands) ? lands : BLANK);
+        for (const img of moving)
+            for (const sq of img.from.map((from) => add_xy(from, img.drawn))) {
+                const key = String(sq), lands = landing.get(key);
+                cover(sq, !footprint.has(key) ? before.get(key) : lands && open_ground(lands) ? lands : BLANK);
             }
         // 2. images of open ground stay visible at both ends of their move
-        for (const image of images.filter((candidate) => candidate.still))
-            for (const end of [[0, 0], image.move])
-                image.from.forEach((square, k) => cover(at(square, end), image.shown[k]));
+        for (const img of images) if (img.still)
+            for (const end of [[0, 0], img.move])
+                img.from.forEach((sq, k) => cover(add_xy(sq, end), img.shown[k]));
         // 3. the others at this frame's position: open ground first, the hero's image last
         for (const ground of [true, false])
-            for (const image of moving) {
-                image.drawn = offset[image.index];
-                image.from.forEach((square, k) => {
-                    if (open_ground(image.shown[k]) === ground) cover(at(square, image.drawn), image.shown[k]);
-                });
+            for (const img of moving) {
+                img.drawn = offset[img.index];
+                img.from.forEach((sq, k) => { if (open_ground(img.shown[k]) === ground) cover(add_xy(sq, img.drawn), img.shown[k]); });
             }
         await flush_screen(1);
         nh_delay_output();
@@ -189,12 +192,12 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     check_arguments(rectangles, order, options);
     const { level, u } = game;
     const moves = rectangles.map((r, i) => [rectangles[order[i] - 1].x - r.x, rectangles[order[i] - 1].y - r.y]);
-    const index = new Map(rectangles.flatMap((r, i) => cells(r).map((square) => [String(square), i])));
-    const shift = ([x, y]) => { const move = moves[index.get(`${x},${y}`)] ?? [0, 0]; return [x + move[0], y + move[1]]; };
+    const index = new Map(rectangles.flatMap((r, i) => cells(r).map((sq) => [String(sq), i])));
+    const shift = (sq) => add_xy(sq, moves[index.get(String(sq))] ?? [0, 0]);
     for (const [reason, squares] of structures()) {
         const [x0, y0] = squares[0], [dx, dy] = shift(squares[0]);
-        const area = LISTED.includes(reason) ? squares : cells({ x: x0, y: y0, width: squares[1][0] - x0 + 1, height: squares[1][1] - y0 + 1 });
-        if (area.some((square) => String(shift(square)) !== String([square[0] + dx - x0, square[1] + dy - y0])))
+        const area = LISTED.includes(reason) ? squares : box_cells(x0, y0, squares[1][0], squares[1][1]);
+        if (area.some((sq) => String(shift(sq)) !== String([sq[0] + dx - x0, sq[1] + dy - y0])))
             return { ok: false, reason };
     }
     await animate(rectangles, moves, frame_offsets(moves, options));
@@ -204,24 +207,25 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     const lift = (grid) => moved.map(([x, y]) => grid[x]?.[y]);
     // Remembered `lastseentyp` belongs to the map coordinate, not the sliding cell.
     const lastSeen = moved.map(([x, y]) => level.locations[x][y].lastseentyp);
-    const land = (grid, lifted) => moved.forEach((square, k) => { const [x, y] = shift(square); (grid[x] ??= [])[y] = lifted[k]; });
+    const land = (grid, lifted) => moved.forEach((sq, k) => { const [x, y] = shift(sq); (grid[x] ??= [])[y] = lifted[k]; });
     for (const grid of [level.locations, level.levelObjects]) land(grid, lift(grid));
     moved.forEach(([x, y], k) => { level.locations[x][y].lastseentyp = lastSeen[k]; });
     const relocate = (things, xKey, yKey) => {
         for (const thing of things) [thing[xKey], thing[yKey]] = shift([thing[xKey], thing[yKey]]);
     };
     relocate([...chain(game.fobj, 'nobj'), ...chain(level.buriedobjlist, 'nobj')], 'ox', 'oy');
-    for (const worm of chain(game.fmon, 'nmon')) {
+    const mons = chain(game.fmon, 'nmon'), traps = level.traps ?? [];
+    for (const worm of mons) {
         const [x, y] = shift([worm.mx, worm.my]);
         if (worm.wormno) shift_worm_segs(worm, x - worm.mx, y - worm.my);
     }
-    relocate(chain(game.fmon, 'nmon'), 'mx', 'my');
+    relocate(mons, 'mx', 'my');
     const hero_moved = index.has(`${u.ux},${u.uy}`);
     relocate([u], 'ux', 'uy');
     if (hero_moved) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
-    relocate(level.traps ?? [], 'tx', 'ty');
+    relocate(traps, 'tx', 'ty');
     // Deduplicate trap endpoint objects via Set so aliased records shift once.
-    relocate(new Set((level.traps ?? []).flatMap((trap) => [trap.launch, trap.launch2, trap.teledest]).filter((end) => end?.x > 0)), 'x', 'y');
+    relocate(new Set(traps.flatMap((t) => [t.launch, t.launch2, t.teledest]).filter((e) => e?.x > 0)), 'x', 'y');
     relocate(chain(game.stairs, 'next'), 'sx', 'sy');
     relocate(level.doors ?? [], 'x', 'y');
     for (const timer of chain(game.gt?.timer_base, 'next')) {
@@ -230,21 +234,20 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         const [x, y] = shift([timer.arg.a_long >> 16, timer.arg.a_long & 0xffff]);
         timer.arg.a_long = (x << 16) | y;
     }
-    for (const area of [...(level.rooms ?? []).filter((room) => room?.hx >= 0), game.updest, game.dndest]) {
+    for (const area of [...(level.rooms ?? []).filter((r) => r?.hx >= 0), game.updest, game.dndest]) {
         if (!area?.lx) continue;
         [area.lx, area.ly] = shift([area.lx, area.ly]);
         [area.hx, area.hy] = shift([area.hx, area.hy]);
     }
     // Snapshot engravings before relocating so swapping rectangles cannot clobber each other.
-    const engravings = moved.map((square) => engr_at(...square));
-    engravings.forEach((engraving, k) => engraving && rloc_engr(engraving, ...shift(moved[k])));
+    const engravings = moved.map((sq) => engr_at(...sq));
+    engravings.forEach((e, k) => e && rloc_engr(e, ...shift(moved[k])));
     if (level.mapdesc)
         level.mapdesc = Object.fromEntries(Object.entries(level.mapdesc)
-            .map(([key, description]) => [String(shift(key.split(',').map(Number))), description]));
+            .map(([k, d]) => [String(shift(k.split(',').map(Number))), d]));
     // A permutation can split an exclusion rectangle; shift every square and re-pack rows.
-    game.exclusion_zones = (game.exclusion_zones ?? []).flatMap((zone) => row_runs(
-        cells({ x: zone.lx, y: zone.ly, width: zone.hx - zone.lx + 1, height: zone.hy - zone.ly + 1 }).map(shift),
-    ).map((run) => ({ ...zone, ...run })));
+    game.exclusion_zones = (game.exclusion_zones ?? []).flatMap((z) =>
+        row_runs(box_cells(z.lx, z.ly, z.hx, z.hy).map(shift)).map((run) => ({ ...z, ...run })));
     fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
     set_wall_state();
     vision_reset();

@@ -3,8 +3,10 @@
 //   - `hero_step` / `hero_bump`: domove_core() dispatches `hero_step` after test_move()
 //     admits a step (false cancels; hero relocated returns immediately spending 1 turn) and
 //     `hero_bump` when test_move() refuses a step.
-//   - `level.floatState` (ext_float_at): domove() skips swim_move_danger() on a supported
+//   - `level.floatState` (ext_float_at): domove_core() skips swim_move_danger() on a supported
 //     water square; pooleffects() clears uinwater and skips immersion/drowning/water damage.
+//     (Other ext_float_at() sites: js/dothrow.js hurtle_step, js/do.js transfer_landing,
+//      and js/ext_api.js map.setStructure & teleport.)
 //   - Branch name text: passwall refusal in a replacement branch uses ext_branch_name(true).
 import { ext_hook, ext_level_id, ext_float_at, ext_branch_name } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';

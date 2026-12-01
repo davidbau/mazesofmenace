@@ -70,7 +70,7 @@ import { roles, races } from './roles.js';
 import { dismount_steed } from './steed.js';
 import { update_mlstmv } from './dog.js';
 import { restpriest } from './priest.js';
-import { DISMOUNT_BONES, Has_contents } from './const.js';
+import { DISMOUNT_BONES, Has_contents, mon_offmap } from './const.js';
 import { clear_bypasses } from './worn.js';
 import { yyyymmddhhmmss } from './calendar.js';
 import { age_is_relative } from './timeout.js';
@@ -320,7 +320,6 @@ import { discover } from './gstate.js'; // relocate-fns
 import { trickery } from './restore.js'; // relocate-fns
 import { newmextra } from './makemon.js'; // relocate-fns
 import { ledger_no } from './dungeon.js'; // relocate-fns
-import { mon_offmap } from './const.js';
 export { ledger_no } from './dungeon.js'; // relocate-fns
 export { bones_filename }; // relocate-fns
 
@@ -939,17 +938,11 @@ export function can_make_bones() {
                 return false;
     }
     if (ext_loaded().length) {
-        const hasModObj = (chain) => {
-            for (let o = chain; o; o = o.nobj)
-                if (ext_obj(o) || ext_artifact(o) || ext_mon(o.corpsenm) || hasModObj(o.cobj))
-                    return true;
-            return false;
+        const hasModObj = (c) => {
+            for (let o = c; o; o = o.nobj) if (ext_obj(o) || ext_artifact(o) || ext_mon(o.corpsenm) || hasModObj(o.cobj)) return true;
         };
-        for (let m = g.fmon; m; m = m.nmon)
-            if (ext_mon(m.mnum) || hasModObj(m.minvent))
-                return false;
-        if (hasModObj(g.invent) || hasModObj(g.fobj) || hasModObj(g.level?.buriedobjlist) || hasModObj(g.billobjs))
-            return false;
+        for (let m = g.fmon; m; m = m.nmon) if (ext_mon(m.mnum) || hasModObj(m.minvent)) return false;
+        if ([g.invent, g.fobj, g.level?.buriedobjlist, g.billobjs].some(hasModObj)) return false;
     }
     const udepth = depth(u.uz);
     if (udepth <= 0)

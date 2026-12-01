@@ -1,3 +1,4 @@
+import { message_started, msgtype_is_stop } from './display.js';
 // pager.js — C ref: pager.c.
 // Phase II extension UI hooks (API.md Section 2):
 //   - License `notices`: '?' help menu inserts `ext_notices()` (js/ext_host.js) right after
@@ -28,7 +29,6 @@ import { DEFSYM_EXPLANATION } from './defsym_data.js'; // relocate-fns
 import { ext_notices, ext_water_name } from './ext_host.js';
 import { HELP, HISTORY, KEYHELP, LICENSE, OPTIONFILE, OPTMENUHELP, SHELP, USAGEHELP, dlb_file_lines } from './dispfile.js'; // relocate-fns
 import { GLYPHCLS_CMAP, _threeStatusLines, _topline_more_pending, await_menu_key, await_topl_more_dismiss, canspotself, collectScreenDescriptionClasses, dec_mode, docorner_blank_utf8_captures, docrt, flush_screen, force_more, glyph_is_warning_at, msgtype_suppressed, pager_boulder_symbol, pager_glyph_prefix, pager_mixed_text, pager_showsyms, pager_text_glyph, use_last_flush_snapshot } from './display.js'; // relocate-fns
-import { msgtype_is_stop } from './display.js';
 import { sticks } from './dog.js'; // relocate-fns
 import { getpos_refresh } from './getpos.js'; // relocate-fns
 import { wizard } from './gstate.js'; // relocate-fns
@@ -1581,6 +1581,7 @@ export async function dowhatis() {
                  * not flush_screen(1) or run bot() here, but update_topl ->
                  * redotoplin (topl.c:139) calls more() immediately if the text
                  * wraps past CO-1, before do_look returns to moveloop(). */
+                message_started(g._pending_message);
                 const wrapped = _topline_more_pending();
                 if (wrapped) {
                     const release = use_last_flush_snapshot();
@@ -1724,6 +1725,7 @@ async function _do_look_from_screen(quick) {
             && !msgtype_suppressed(preMsg)) {
             // pager.c:1905-1908 uses pline; vpline (pline.c:282) records
             // the prompt even when its display is paged separately below.
+            message_started(preMsg);
             g._prevmsg = preMsg;
             const _showPreMore = async () => {
                 g._pending_message = preMsg + '--More--';
@@ -1768,6 +1770,7 @@ async function _do_look_from_screen(quick) {
              * (winStopLive is stale here by design: goalMsg implies tipShown,
              * and the tip's select_menu read ran through xwaitforspace ->
              * tty_nhgetch, which cleared WIN_STOP — wintty.c:4065-4066.) */
+            message_started(instrMsg);
             const _showInstrMore = async () => {
                 // getpos.c:845 pline -> pline.c:282, before more() reads.
                 g._prevmsg = instrMsg;
@@ -1778,12 +1781,14 @@ async function _do_look_from_screen(quick) {
             await _showInstrMore();
             /* getline.c:230 xwaitforspace("\033 ") — see the preMsg more() above. */
             await await_topl_more_dismiss(_showInstrMore);
+            message_started(goalMsg);
             g._prevmsg = goalMsg; // getpos.c:861 pline -> pline.c:282.
             g._pending_message = goalMsg;
             await flush_screen(1);
             /* pline.c:283-284: a MSGTYPE=stop goal line pages itself. */
             if (msgtype_is_stop(goalMsg)) { await force_more(goalMsg); g._pending_message = ''; await flush_screen(1); }
         } else if (instrMsg && !winStopLive) {
+            message_started(instrMsg);
             g._prevmsg = instrMsg; // getpos.c:845 pline -> pline.c:282.
             g._pending_message = instrMsg;
             await flush_screen(1);
@@ -2147,6 +2152,8 @@ async function _do_look_from_screen(quick) {
                  * ahead of an ordinary character, e.g. engraving text "Elb\\rion"; the glyph prefix
                  * is already decoded and must not be scanned again. */
                 const out_str = `${glyphPrefix}${pager_mixed_text(`${target.classText}${detail}${seen}`)}`;
+                message_started(out_str, undefined, glyphPrefix.semantic != null
+                    ? glyphPrefix.semantic + out_str.slice(String(glyphPrefix).length) : undefined);
                 if (quick) {
                     g._pending_message = out_str;
                     lookDescriptionWrapped = _topline_more_pending();

@@ -70,6 +70,8 @@
 //     and listeners); then importRecord() calls ext_restore(moduleState) to
 //     check schema_version, replace each `game.ext.state[id]` wholesale (no
 //     default merging), and rebuild `game.ext.reflect` from reflectionState.
+//   - Native save restore: jsmain.js selects the saved enabled ids and calls
+//     ext_load() before dorecover(); restgamestate() restores game.ext itself.
 //
 // This file imports nothing of the engine except gstate.js, so any engine file
 // may import it.  ext_api.js and ext_types.js are dynamically imported only
@@ -118,6 +120,8 @@ let typesBuilt = false;
 // A refusal of a module, at launch or when it is loaded; it names the module.
 export class ExtensionError extends Error {}
 
+const find_listed = (id) => listing.find((m) => m.id === id);
+
 // Read the configured modules' listings; no module code runs.  A module that
 // breaks a rule refuses the launch, naming itself and the rule.
 export function ext_configure(jsModules = []) {
@@ -126,33 +130,33 @@ export function ext_configure(jsModules = []) {
         const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
         const { id, entry, files } = record ?? {};
         if (Object.keys(record ?? {}).sort().join() !== 'entry,files,id' || typeof files !== 'object')
-            refuse('a jsModules record has exactly the fields id, entry and files');
+            refuse('bad record');
         for (const path of Object.keys(files))
-            if (path !== 'module.json' && !MODULE_PATH.test(path)) refuse(`${path} is not a module-tree path`);
-        if (typeof files[entry] !== 'string') refuse('files must contain the entry');
+            if (path !== 'module.json' && !MODULE_PATH.test(path)) refuse(`bad path ${path}`);
+        if (typeof files[entry] !== 'string') refuse('missing entry');
         let json;
-        try { json = JSON.parse(files['module.json']); } catch { refuse('module.json is not JSON'); }
-        if (json === null || typeof json !== 'object') refuse('module.json is not an object');
+        try { json = JSON.parse(files['module.json']); } catch { refuse('bad module.json'); }
+        if (!json || typeof json !== 'object') refuse('bad module.json');
         for (const [field, valid] of Object.entries(MODULE_JSON))
-            if (!valid(json[field])) refuse(`module.json "${field}" is missing, out of range or unsupported: ${json[field]}`);
+            if (!valid(json[field])) refuse(`bad module.json "${field}"`);
         for (const field of Object.keys(json))
-            if (!(field in MODULE_JSON)) refuse(`module.json has an extra field "${field}"`);
-        if (json.id !== id || json.entry !== entry) refuse('module.json id and entry must equal the record\'s');
+            if (!(field in MODULE_JSON)) refuse(`extra module.json "${field}"`);
+        if (json.id !== id || json.entry !== entry) refuse('id/entry mismatch');
         return { ...json, files };
     });
-    if (new Set(listing.map((mod) => mod.id)).size !== listing.length)
-        throw new ExtensionError('extension: two configured modules share an id');
+    if (new Set(listing.map((m) => m.id)).size !== listing.length)
+        throw new ExtensionError('extension: duplicate id');
 }
 
 // A new game starts with the modules that are enabled by default.
 export function ext_new_game() {
     game.ext = { enabled: [], state: {}, reflect: {} };
-    select(listing.filter((mod) => mod.defaultEnabled).map((mod) => mod.id));
+    select(listing.filter((m) => m.defaultEnabled).map((m) => m.id));
 }
 
 // The configured modules, each with whether this game has it enabled.
-export const ext_listing = () => listing.map((mod) => ({ ...mod, enabled: game.ext.enabled.includes(mod.id) }));
-export const ext_enabled = () => ext_listing().filter((mod) => mod.enabled);
+export const ext_listing = () => listing.map((m) => ({ ...m, enabled: game.ext.enabled.includes(m.id) }));
+export const ext_enabled = () => ext_listing().filter((m) => m.enabled);
 
 // Enable `ids`, earlier ones first: a module that replaces the same branch as
 // one already chosen stays off and is reported.  `game.ext.enabled` is always
@@ -160,12 +164,12 @@ export const ext_enabled = () => ext_listing().filter((mod) => mod.enabled);
 function select(ids, conflict = () => {}) {
     const chosen = [];
     for (const id of ids) {
-        const mod = listing.find((candidate) => candidate.id === id);
+        const mod = find_listed(id);
         const rival = mod.replaces && chosen.find((other) => other.replaces === mod.replaces);
         if (rival && rival !== mod) conflict(mod, rival);
         else chosen.push(mod);
     }
-    game.ext.enabled = listing.filter((mod) => chosen.includes(mod)).map((mod) => mod.id);
+    game.ext.enabled = listing.filter((m) => chosen.includes(m)).map((m) => m.id);
 }
 
 // OPTIONS=mods:<ids separated by spaces or '+'>.  The list is the whole
@@ -179,7 +183,7 @@ export function ext_mods_option(value, config_error) {
         const id = raw.toLowerCase();
         if (seen.has(id)) continue;
         seen.add(id);
-        if (listing.some((mod) => mod.id === id)) ids.push(id);
+        if (find_listed(id)) ids.push(id);
         else config_error(`mods: no extension named '${raw}'`);
     }
     select(ids, (second, first) => config_error(`mods: '${second.id}' replaces the same branch as '${first.id}'`));
@@ -222,23 +226,21 @@ function module_url(files, path, urls = new Map(), importers = []) {
 // Combined with the runtime Proxy in ext_api(), unknown operations fail before
 // gameplay starts even when reached through an alias.
 const API_GROUPS = 'des|map|monster|selection|state';
+const api_re = (src) => new RegExp(src.replaceAll('$G', API_GROUPS), 'g');
 function check_api_uses(files, ext_provides) {
-    const check = (name) => {
-        if (!ext_provides(name)) throw new Error(`it uses api.${name}, which this host does not provide`);
-    };
+    const check = (name) => { if (!ext_provides(name)) throw new Error(`it uses api.${name}, which this host does not provide`); };
+    const qual = (grp, k) => check(grp ? `${grp}.${k}` : k);
     for (const [path, src] of Object.entries(files)) {
         if (path === 'module.json' || typeof src !== 'string') continue;
-        for (const [, name] of src.matchAll(new RegExp(`\\bapi\\.((?:(?:${API_GROUPS})\\.)?\\w+)`, 'g'))) check(name);
-        for (const [, grp, key] of src.matchAll(new RegExp(`\\bapi(?:\\.(${API_GROUPS}))?\\[['"](\\w+)['"]\\]`, 'g')))
-            check(grp ? `${grp}.${key}` : key);
-        for (const [, list, grp] of src.matchAll(new RegExp(`\\{([^{}]*)\\}\\s*=\\s*api(?:\\.(${API_GROUPS}))?(?![.\\w])`, 'g')))
+        for (const [, name] of src.matchAll(api_re('\\bapi\\.((?:(?:$G)\\.)?\\w+)'))) check(name);
+        for (const [, grp, key] of src.matchAll(api_re('\\bapi(?:\\.($G))?\\[[\'"](\\w+)[\'"]\\]'))) qual(grp, key);
+        for (const [, list, grp] of src.matchAll(api_re('\\{([^{}]*)\\}\\s*=\\s*api(?:\\.($G))?(?![.\\w])')))
             for (const item of list.split(',')) {
                 const key = item.trim().split(/[:=\s]/)[0];
-                if (/^\w+$/.test(key)) check(grp ? `${grp}.${key}` : key);
+                if (/^\w+$/.test(key)) qual(grp, key);
             }
-        for (const [, alias, grp] of src.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*api(?:\\.(${API_GROUPS}))?(?![.\\w])`, 'g')))
-            for (const [, op] of src.matchAll(new RegExp(`\\b${alias}\\.((?:(?:${API_GROUPS})\\.)?\\w+)`, 'g')))
-                check(grp ? `${grp}.${op}` : op);
+        for (const [, alias, grp] of src.matchAll(api_re('\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*api(?:\\.($G))?(?![.\\w])')))
+            for (const [, op] of src.matchAll(api_re(`\\b${alias}\\.((?:(?:$G)\\.)?\\w+)`))) qual(grp, op);
     }
 }
 
@@ -247,27 +249,28 @@ function check_api_uses(files, ext_provides) {
 // cannot be loaded refuses the game.
 export async function ext_load() {
     loaded = [];
+    for (const id of game.ext.enabled)
+        if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
     for (const listed of ext_enabled()) {
         try {
             const { ext_api, ext_provides } = await import('./ext_api.js');
             check_api_uses(listed.files, ext_provides);
             const mod = { ...listed, ...await import(module_url(listed.files, listed.entry)), listeners: {} };
-            if (typeof mod.install !== 'function') throw new Error('its entry exports no install(api)');
+            if (typeof mod.install !== 'function') throw new Error('no install(api)');
             if (mod.definition) check_definition(mod);
             for (const [name, build] of Object.entries(mod.levels ?? {}))
-                if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') throw new Error(`its levels export has a bad level "${name}"`);
+                if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') throw new Error(`bad level "${name}"`);
             // Seed state and push to `loaded` before install(api) so install can
             // call api.state.set() and api.on() synchronously.
             game.ext.state[mod.id] = { __host_enabled: true };
             loaded.push(mod);
             mod.api = ext_api(mod);
             mod.install(mod.api);
-            if (mod.notices !== undefined && !Array.isArray(mod.notices))
-                throw new Error('its notices export is not an array');
+            if (mod.notices !== undefined && !Array.isArray(mod.notices)) throw new Error('bad notices');
             for (const { title, text } of mod.notices ?? [])
                 if (typeof title !== 'string' || typeof text !== 'string'
                     || !/^[ -~]{1,60}$/.test(title) || !/^([ -~]{0,79}(\n|$))*$/.test(text))
-                    throw new Error(`its notice "${title}" is not printable text in lines of at most 79 characters`);
+                    throw new Error(`bad notice "${title}"`);
         } catch (error) {
             throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
         }
@@ -283,9 +286,8 @@ export async function ext_load() {
 
 // ── The replaced branch ───────────────────────────────────────────────────
 // What a `definition` and each of its levels may hold.
-const DEFINITION_FIELDS = ['id', 'nativeRole', 'displayName', 'rulesName', 'conducts', 'direction', 'levels'];
-const LEVEL_FIELDS = ['id', 'displayName', 'completionState', 'waterNames', 'stashState', 'floatState',
-    'reflectionState', 'build'];
+const DEFINITION_FIELDS = 'id nativeRole displayName rulesName conducts direction levels'.split(' ');
+const LEVEL_FIELDS = 'id displayName completionState waterNames stashState floatState reflectionState build'.split(' ');
 const BRANCH_ID = /^[a-z][a-z0-9-]{1,31}$/, STATE_KEY = /^[a-z][a-z0-9_]{1,31}$/, TITLE = /^[ -~]{1,40}$/;
 
 function check_definition(mod) {
@@ -440,20 +442,18 @@ export function ext_storable(key, value) {
 //   4. Observation-only: every listener runs, return values ignored
 const answers = (...stopping) => (answer) => stopping.includes(answer);
 const observed = () => false;
+const hookGroup = (names, rule) => Object.fromEntries(names.split(' ').map((n) => [n, rule]));
 const HOOKS = {
     // 1. Admission (first `false` stops; cmd_before also stops on 'handled')
     cmd_before: answers(false, 'handled'),
-    hero_step: answers(false), hero_kick: answers(false), hero_climb: answers(false),
-    pick_lock: answers(false), monster_action: answers(false), monster_attack_hero: answers(false),
-    attack_monster: answers(false), hero_attack_monster: answers(false),
+    ...hookGroup('hero_step hero_kick hero_climb pick_lock monster_action monster_attack_hero attack_monster hero_attack_monster', answers(false)),
     // 2. Handled (first `true` stops; object_used loot/broken are observation-only)
-    monster_lifesave: answers(true), chat: answers(true),
+    ...hookGroup('monster_lifesave chat', answers(true)),
     object_used: (answer, { how }) => how !== 'loot' && how !== 'broken' && answers(true, 'used_up')(answer),
     // 3. Message replacement (first non-empty string stops)
     door_message: (answer) => typeof answer === 'string' && answer !== '',
     // 4. Observation-only (every listener runs)
-    hero_bump: observed, pickup: observed, monster_killed: observed, level_leave: observed,
-    level_travel: observed, end_turn: observed,
+    ...hookGroup('hero_bump pickup monster_killed level_leave level_travel end_turn', observed),
 };
 // Engine call sites by event:
 //   - cmd_before:          js/cmd.js can_do_extcmd()
@@ -463,7 +463,9 @@ const HOOKS = {
 //   - pick_lock:           js/lock.js pick_lock() via ext_pick_lock()
 //   - door_message:        js/pline.js pline() via ext_door()/ext_door_message()
 //                          (wrapped in lock.js, dokick.js, dig.js, zap.js, monmove.js)
-//   - attack_monster / hero_attack_monster: ext_attack_refused() from uhitm.js,
+//   - attack_monster / hero_attack_monster: ext_attack_refused(mon, kind, hero) calls
+//                          ext_own_monster_hook('attack_monster', ...) then (if hero)
+//                          ext_monster_hook('hero_attack_monster', ...) from uhitm.js,
 //                          dothrow.js, mthrowu.js, zap.js, explode.js, muse.js,
 //                          read.js, mhitm.js, mhitu.js
 //   - monster_lifesave:    js/mon.js lifesaved_monster() (when mlifesaver() has no amulet)
@@ -476,10 +478,10 @@ const HOOKS = {
 // How a module sees a monster or an object (ext_api.js supplies these when a
 // module is loaded), and the hooks whose payload is such a view.
 export const ext_views = {};
-export const ext_monster_hook = (event, mon, extra) =>
-    (loaded.length ? ext_hook(event, { ...ext_views.monster(mon), ...extra }) : undefined);
-export const ext_object_hook = (event, obj, extra) =>
-    (loaded.length ? ext_hook(event, { ...ext_views.object(obj), ...extra }) : undefined);
+const view_hook = (kind) => (event, entity, extra) =>
+    loaded.length ? ext_hook(event, { ...ext_views[kind](entity), ...extra }) : undefined;
+export const ext_monster_hook = view_hook('monster');
+export const ext_object_hook = view_hook('object');
 
 // The same hooks, asked only about a module's own monster or object.
 export const ext_own_monster_hook = (event, mon, extra) =>
@@ -504,7 +506,7 @@ export function ext_listen(mod, event, listener) {
 }
 
 // Run `event`'s listeners in module listing order, then `api.on` registration
-// order, each on its own `structuredClone(payload)`.  Stops early when
+// order, each on its own `cloneData(payload)` deep copy.  Stops early when
 // HOOKS[event](answer, payload) is true — 4 rules: (1) admission: first `false`
 // (cmd_before also stops on 'handled'), (2) handled: first `true` (object_used
 // also stops on 'used_up', except loot/broken which are observation-only),
@@ -512,11 +514,16 @@ export function ext_listen(mod, event, listener) {
 // never stops.  With no listener, returns undefined synchronously (no Promise)
 // so unhooked paths pay zero microtask cost and allmain.js can test `if (listening)`
 // to know whether to call flush_screen(1).
+export const cloneData = (v) => v == null || typeof v !== 'object' ? v
+    : Array.isArray(v) ? v.map(cloneData)
+    : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cloneData(x)]));
+
 export function ext_hook(event, payload) {
+    if (!loaded.length) return;
     const listeners = loaded.flatMap((mod) => mod.listeners[event] ?? []);
     if (listeners.length) return (async () => {
         for (const listener of listeners) {
-            const answer = await listener(structuredClone(payload));
+            const answer = await listener(cloneData(payload));
             if (HOOKS[event](answer, payload)) return answer;
         }
     })();
@@ -529,9 +536,10 @@ export function ext_hook(event, payload) {
 // line is intercepted (leaving later blast/damage lines native).  Passing
 // `x === undefined` (e.g., a box lock or non-door dig line) disarms the hook.
 let doorLine = null;
-export async function ext_door(x, y, action, command, print, ...args) {
+export function ext_door(x, y, action, command, print, ...args) {
     doorLine = loaded.length && x !== undefined ? { x, y, level: ext_level_id(), action, command } : null;
-    try { return await print(...args); } finally { doorLine = null; }
+    if (!print) return;
+    return (async () => { try { return await print(...args); } finally { doorLine = null; } })();
 }
 export const ext_door_pending = () => doorLine !== null;
 export function ext_door_message(message) {
@@ -542,7 +550,9 @@ export function ext_door_message(message) {
 
 // ── Reflection overlays (API.md Section 5, api.map.reflect) ───────────────
 // The source square reflected onto (x, y), if any; and every overlay of the
-// current level as [[targetX, targetY], [sourceX, sourceY]].
+// current level as [[targetX, targetY], [sourceX, sourceY]].  Cleared on level
+// leave in js/do.js goto_level() right after `level_leave` hooks; rebuilt on
+// Livesnap import from `level.reflectionState` in ext_restore() below.
 export const ext_reflection = (x, y) => (loaded.length ? game.ext.reflect[`${x},${y}`] : undefined);
 export const ext_reflections = () => (!loaded.length ? []
     : Object.entries(game.ext.reflect).map(([target, source]) => [target.split(',').map(Number), source]));
@@ -557,8 +567,8 @@ export function ext_restore(moduleState) {
     for (const mod of loaded) {
         const saved = moduleState[mod.id];
         if ('schema_version' in saved && saved.schema_version !== mod.version)
-            throw new TypeError(`extension ${mod.id}: saved under version ${saved.schema_version}, installed ${mod.version}`);
-        game.ext.state[mod.id] = structuredClone(saved);
+            throw new TypeError(`extension ${mod.id}: version ${saved.schema_version} != ${mod.version}`);
+        game.ext.state[mod.id] = cloneData(saved);
     }
     const targets = branch_state(here()?.reflectionState);
     game.ext.reflect = Object.fromEntries((Array.isArray(targets) ? targets : [])

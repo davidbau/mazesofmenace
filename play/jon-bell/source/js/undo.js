@@ -38,7 +38,7 @@
 //           keys of `log` (always includes a base frame at `at === 0`)
 //   pending keys typed for the in-progress move since the last command boundary
 //   live    true when the running game state matches `points[cursor]`
-const KEYFRAME_EVERY = 64;
+const KEYFRAME_EVERY = 40;
 
 // #undo, #redo and a cancelled '#' prompt are not moves.  The command leaves a
 // request here, which phase2-adapter.mjs arrive() takes when the game is back at
@@ -114,9 +114,11 @@ export class History {
     // frames, so we must not truncate `log`.
     seek(moves) {
         if (!this.hasTail) this.forget(this.log.length);
+        const hadPending = this.pending.length > 0;
         this.pending.length = 0;
-        this.cursor = Math.min(Math.max(this.cursor + moves, 0), this.points.length - 1);
-        this.live = false;
+        const next = Math.min(Math.max(this.cursor + moves, 0), this.points.length - 1);
+        if (next !== this.cursor || hadPending) this.live = false;
+        this.cursor = next;
         return this.point;
     }
 

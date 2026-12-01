@@ -1,3 +1,7 @@
+// Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
+//   - `wish_history_list()` exposes wish history for js/livesnap_fields.js `HISTORY.wishHistory` (`held()`).
+//   - `ext_attack_refused()` checks `attack_monster`/`hero_attack_monster`; `ext_door()` wraps door lines.
+import { pline_started, message_started } from './display.js';
 import { object_material } from './mkobj_erosion_meta.js';
 import { msgtype_type } from './options.js';
 import { stateRoot } from './state.js';
@@ -106,9 +110,9 @@ import { glyph_is_invisible_at, unmap_object } from './display.js';
 import { NO_COLOR } from './terminal.js';
 import { flush_screen, newsym, feel_newsym, canspotmon, canseemon, _topl_joins_snapshot, _topline_more_pending, _defer_until_more_dismissed, tmp_at, zapdir_to_glyph, map_invisible, unmap_invisible, DISP_BEAM, DISP_CHANGE, DISP_END, DISP_FLASH, newsym_force, _topl_merge_result, shieldeff as shieldeff_real, explode_shield_effect, Deaf as _live_deaf_reading } from './display.js';
 import { pline, Norep } from './pline.js';
+import { topl_park_cursor, _topl_stash_result, flush_pending_messages, _more_never_dismissed } from './display.js';
 import { ext_door, ext_attack_refused } from './ext_host.js';
 import { OC_NAME } from './oc_name_data.js';
-import { topl_park_cursor, _topl_stash_result, flush_pending_messages, _more_never_dismissed } from './display.js';
 import { see_monsters, force_more, GLYPHCLS_INVIS, Unaware } from './display.js';
 import { Sting_effects } from './artifact.js';
 import { bot } from './botl.js';
@@ -2014,12 +2018,13 @@ const ZT_COLD = 2, ZT_SLEEP = 3, ZT_DEATH = 4, ZT_LIGHTNING = 5,
 const RAY_KIND = ['magic-missile', 'fire', 'cold', 'sleep', 'death', 'lightning', 'poison-gas', 'acid'];
 // The "magic:<name>" kind of each effect bhitm() gives a monster, by the name
 // of the wand, spell or potion.
-const BHITM_KIND = { striking: 'striking', 'force bolt': 'striking', 'slow monster': 'slow', 'speed monster': 'speed',
-    'undead turning': 'turn-undead', 'turn undead': 'turn-undead', polymorph: 'polymorph', cancellation: 'cancellation',
-    teleportation: 'teleportation', 'teleport away': 'teleportation', 'make invisible': 'invisibility',
-    locking: 'locking', 'wizard lock': 'locking', probing: 'probing', opening: 'opening', knock: 'opening',
-    healing: 'healing', 'extra healing': 'healing', light: 'light', sleep: 'sleep',
-    'stone to flesh': 'stone-to-flesh', 'drain life': 'drain-life' };
+const BHITM_KIND = {
+    ...Object.fromEntries('striking polymorph cancellation teleportation locking probing opening healing light sleep'.split(' ').map(k => [k, k])),
+    'force bolt': 'striking', 'slow monster': 'slow', 'speed monster': 'speed',
+    'undead turning': 'turn-undead', 'turn undead': 'turn-undead', 'teleport away': 'teleportation',
+    'make invisible': 'invisibility', 'wizard lock': 'locking', knock: 'opening', 'extra healing': 'healing',
+    'stone to flesh': 'stone-to-flesh', 'drain life': 'drain-life',
+};
 // door_message: what a ray that breaks a door does to it.
 const DOOR_ZAPPED = { [ZT_FIRE]: 'burned', [ZT_COLD]: 'shattered', [ZT_DEATH]: 'disintegrated', [ZT_LIGHTNING]: 'splintered' };
 /* C zap.c ZT_SPELL(x) / ZT_BREATH(x) macros */
@@ -2473,7 +2478,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
      * starts overwriting g.bhitpos per-cell, restored at zap.c:5036 after the
      * loop (and after the fireball explode() below, which itself repoints
      * g.bhitpos while walking the blast). */
-    const save_bhitpos = g.bhitpos ? { x: g.bhitpos.x, y: g.bhitpos.y } : null;
+    const save_bhitpos = { ...(g.gb?.bhitpos ?? g.bhitpos ?? { x: 0, y: 0 }) };
 
     tmp_at(DISP_BEAM, zapdir_to_glyph(dx, dy, hdmgtype));
     while (range-- > 0) {
@@ -2501,7 +2506,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
                 tmp_at(sx, sy);
             nh_delay_output(); /* C zap.c:4847 "wait a little" */
         }
-        g.bhitpos = { x: sx, y: sy };
+        g.bhitpos = (g.gb ||= {}).bhitpos = { x: sx, y: sy };
         let gas_hit = (damgtype === ZT_POISON_GAS);
         if (!fireball && !gas_hit) {
             range += await zap_over_floor(sx, sy, type, shopdamage, true, 0);
@@ -2652,7 +2657,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
         await pay_for_damage(dmgstr, false);
     }
     /* C zap.c:5036: gb.bhitpos = save_bhitpos; */
-    g.bhitpos = save_bhitpos;
+    g.bhitpos = (g.gb ||= {}).bhitpos = save_bhitpos;
     void saymiss;
 }
 
@@ -2963,9 +2968,10 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
         cvt_sdoor_to_door(lev); /* .typ = DOOR */
         recalc_block_point(x, y);
         newsym(x, y);
-        if (see_it)
-            await ext_door(x, y, 'revealed', 'magic', pline, `${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`);
-        else if (Is_rogue_level(game.u?.uz))
+        if (see_it) {
+            ext_door(x, y, 'revealed', 'magic');
+            await pline(`${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`);
+        } else if (Is_rogue_level(game.u?.uz))
             await draft_message(false); /* "You feel a draft." (open doorway) */
     }
 
@@ -3018,16 +3024,17 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
                 handled = true;
             }
             if (!handled) {
+                ext_door(x, y, 'absorbed', 'magic');
                 if (see_it) {
                     /* "the door absorbs the blast" would be inaccurate for an
                        exploding wand since other adjacent locations still get
                        hit */
                     if (exploding_wand_typ)
-                        await ext_door(x, y, 'absorbed', 'magic', pline, 'The door remains intact.');
+                        await pline('The door remains intact.');
                     else
-                        await ext_door(x, y, 'absorbed', 'magic', pline, `The door absorbs ${yourzap ? 'your' : 'the'} ${zapverb}!`);
+                        await pline(`The door absorbs ${yourzap ? 'your' : 'the'} ${zapverb}!`);
                 } else {
-                    await ext_door(x, y, 'absorbed', 'magic', pline, (Unaware() ? 'You dream that you feel ' : 'You feel ') + 'vibrations.'); /* You_feel, pline.c:387-400 */
+                    await pline((Unaware() ? 'You dream that you feel ' : 'You feel ') + 'vibrations.'); /* You_feel, pline.c:387-400 */
                 }
             }
         }
@@ -3042,15 +3049,16 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
             }
             lev.doormask = new_doormask;
             recalc_block_point(x, y); /* vision */
-            const action = DOOR_ZAPPED[damgtype] ?? 'crashed_open';
+            ext_door(x, y, DOOR_ZAPPED[damgtype] ?? 'crashed_open', 'magic');
             if (see_it) {
-                await ext_door(x, y, action, 'magic', pline, see_txt);
+                await pline(see_txt);
                 newsym(x, y);
             } else if (sense_txt) {
-                await ext_door(x, y, action, 'magic', pline, `You ${sense_txt}`);
+                await pline(`You ${sense_txt}`);
             } else if (hear_txt) {
-                await ext_door(x, y, action, 'magic', You_hear, hear_txt);
+                await You_hear(hear_txt);
             }
+            ext_door();
             if (picking_at(x, y)) {
                 await stop_occupation();
                 reset_pick();
@@ -5078,7 +5086,8 @@ async function _zap_map_probing(x, y, obj) {
         recalc_block_point(x, y);
         newsym(x, y);
         if (cansee(x, y)) {
-            await ext_door(x, y, 'revealed', 'magic', pline, 'Probing reveals a secret door.');
+            ext_door(x, y, 'revealed', 'magic');
+            await pline('Probing reveals a secret door.');
             learn_it = true;
         } else if (Is_rogue_level(game.u?.uz))
             await draft_message(false);
@@ -5139,7 +5148,7 @@ function _zap_rloc_engr(x, y) {
 async function zap_steed(obj) {
     const g = game;
     let steedhit = false;
-    g.bhitpos = { x: g.u.usteed.mx, y: g.u.usteed.my };
+    g.bhitpos = (g.gb ||= {}).bhitpos = { x: g.u.usteed.mx, y: g.u.usteed.my };
     (g.gn ||= {}).notonhead = false;
     g.notonhead = false;
     switch (obj.otyp | 0) {
@@ -5444,10 +5453,7 @@ async function _bhit_zapped_wand(ddx, ddy, range, obj) {
     let shopdoor = false; /* C zap.c:3839 */
     /* dozap() tracks the wand being zapped through gc.current_wand */
     const tracked = obj === g.gc_current_wand;
-    g.bhitpos = (g.gb ||= {}).bhitpos = { x, y }; /* one object: gb.bhitpos (zap.c:3848) */
-    g.bhitpos = (g.gb ||= {}).bhitpos = { x, y };
-    g.bhitpos = (g.gb ||= {}).bhitpos = { x, y }; // gb.bhitpos alias (mstatusline reads it, insight.c:3303)
-    g.bhitpos = (g.gb ||= {}).bhitpos = { x, y }; /* C gb.bhitpos is one shared global */
+    g.bhitpos = (g.gb ||= {}).bhitpos = { x, y }; // one C impact position, shared by both port spellings
     while (range-- > 0) {
         x = g.bhitpos.x + ddx; y = g.bhitpos.y + ddy;
         g.bhitpos.x = x; g.bhitpos.y = y;
@@ -5530,7 +5536,8 @@ async function _bhit_zapped_wand(ddx, ddy, range, obj) {
             }
         }
         if (!ZAP_POS(typ) || (closed_door(x, y) && range >= 0)) {
-            /* C zap.c:4098: ray stops at wall/closed door (no bounce for wands). */
+            // bhit leaves the impact position on the last traversable square.
+            g.bhitpos.x -= ddx; g.bhitpos.y -= ddy;
             break;
         }
     }
@@ -7311,6 +7318,7 @@ async function _wish_encumber_msg(paintedCap, prinvLine) {
         if (g.disp) g.disp.botl = true;
         return;
     }
+    pline_started(msg);
     let prev = g._resultMessage;
     if (g._topl_win_stop) {
         /* topl.c:257 skip: the pline is buffered in gt.toplines, never painted
@@ -7724,6 +7732,7 @@ function _wish_prinv_owns_stop(prinvLine) {
     g._topl_win_stop_armed = false;
     g._topl_win_stop = true;
     g._topl_win_stop_buf = prinvLine;
+    g._topl_win_stop_owned = true;
 }
 
 /* C topl.c:262-265 update_topl(): prinv's pline joins the standing
@@ -7742,6 +7751,8 @@ function _wish_core2_pages(deferred, prinvLine) {
  * any standing _pending_message ahead of it; key the frame where that puts
  * prinv's boundary.  `head` is the text joined in front of prinvLine. */
 function _wish_prinv_flush_record(head, prinvLine) {
+    // prinv goes through pline in C; the deferred result channel must retain its metadata.
+    pline_started(prinvLine);
     /* the flush below runs bot() and clears disp.botl; remember whether it was
      * owed (touch_artifact's blast losehp) so encumber_msg sees the post-add cap */
     game._wishBotlOwedAtPrinv = !!(game.disp && (game.disp.botl || game.disp.botlx)); /* flush_screen: botl || botlx (display.c:2286) */

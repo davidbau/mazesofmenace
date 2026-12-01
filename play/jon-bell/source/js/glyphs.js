@@ -639,12 +639,9 @@ stateRoot(() => {
 }, ([saved, cn, gn]) => {
     colornag = cn; glyphnag = gn;
     if (saved === _glyphCustomCache) return;
-    for (let i = 0; i < MAX_GLYPH; i++) {
-        const g = glyphmap[i];
-        g.customcolor = g.color256idx = 0; g.u = null;
-    }
-    for (const [i, cc, idx, u] of saved.rows)
-        Object.assign(glyphmap[i], { customcolor: cc, color256idx: idx, u: u ? { ...u } : null });
+    for (const g of glyphmap) { g.customcolor = g.color256idx = 0; g.u = null; }
+    for (const [i, customcolor, color256idx, u] of saved.rows)
+        Object.assign(glyphmap[i], { customcolor, color256idx, u: u ? { ...u } : null });
     _glyphCustomCache = saved;
 });
 function to_custom_symset_entry_callback(glyph, findwhat) {

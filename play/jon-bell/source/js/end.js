@@ -1,3 +1,4 @@
+import { message_started } from './display.js';
 // @ts-nocheck
 // end.js — C ref: nethack-c/src/end.c
 //
@@ -1106,6 +1107,7 @@ export async function do_death_sequence(opts) {
                 /* notdied stays 1: buffered, not drawn, WIN_STOP survives into
                  * tty_yn_function, which therefore raises no more(). */
                 g._topl_win_stop_buf = 'You die...';
+                message_started('You die...');
                 (g._msg_history ||= []).push('You die...');
                 _youDieFiled = true; /* gt.toplines is now "You die..." (topl.c:289-290): filed once, here */
             }
@@ -1115,6 +1117,7 @@ export async function do_death_sequence(opts) {
              * fresh death line, even when both occur within the same turn. */
             if (g.vision_full_recalc) vision_recalc(0);
             pline_flush_point();
+            message_started('You die...');
             await force_more('You die...', 0, false, false,
                              capture_painted_frame_with_status());
         }

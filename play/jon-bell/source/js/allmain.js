@@ -1,3 +1,4 @@
+import { checkpoint_topline, tty_cliparound, topline_started } from './display.js';
 // Phase II game-loop hooks (FIELDS.md, API.md Section 3):
 //   - Livesnap resume guards: js/livesnap.js importRecord() sets `game.context.move = 0` and
 //     `game.program_state.resumed_at_prompt = true`; faithful_input_redraw() immediately clears
@@ -8,7 +9,6 @@
 import { reroll_menu } from './invent.js';
 import { ext_hook } from './ext_host.js';
 import { hasHistorySeek } from './undo.js';
-import { tty_cliparound, topline_started } from './display.js';
 import { u_init_inventory_attrs } from './u_init.js';
 import { nhlib_com_pager_rng } from './nhlib.js';
 // @ts-nocheck
@@ -492,6 +492,7 @@ export async function newgame() {
     await flush_screen(1);
     await bot();
     while (g.u.uroleplay.reroll && await reroll_menu()) {
+        g.u.uroleplay.numrerolls = (g.u.uroleplay.numrerolls | 0) + 1;
         await u_init_inventory_attrs();
         await bot();
     }
@@ -555,6 +556,9 @@ export async function newgame() {
         if (g.u?.uroleplay?.reroll) nhlib_com_pager_rng();
         await com_pager_legacy(!!(g.u?.uroleplay?.pauper), preInitAc, preInitPw);
     }
+    // The insurance checkpoint follows the legacy synopsis and copies its
+    // standing line without advancing the tty ring (even if greetings hide).
+    checkpoint_topline();
     // C allmain.c:835-836 — elapsed play starts after the introduction.
     g.urealtime = { realtime: 0, start_timing: getnow(), finish_time: 0 };
     // C ref: allmain.c:840 — useful data now exists (impossible() reads this).
@@ -707,8 +711,11 @@ export async function newgame() {
          * flush_screen and putmesg, so it neither shows nor pages. */
         /* pline.c:282, topl.c:283: the last startup pline is gp.prevmsg, and the
          * top line it stands on was started on this move. */
-        g._prevmsg = [welcomeMsg, ...preambleMsgs].at(-1);
-        topline_started(g.moves);
+        const shownStartup = [welcomeMsg, ...preambleMsgs].filter(m => msgtype_type(m) !== 'hide');
+        if (shownStartup.length) {
+            g._prevmsg = shownStartup.at(-1);
+            topline_started(g.moves);
+        }
         const startupMsgs = ((noticeBeforePreamble || tutorialNoticeBeforePreamble || preambleAfterLook) ? [welcomeMsg] : [welcomeMsg, ...preambleMsgs])
             .filter(m => msgtype_type(m) !== 'hide');
         if (tutorialNoticeBeforePreamble)
@@ -2783,10 +2790,15 @@ async function _faithful_turn_over_stale_yn() {
 async function end_turn_callbacks() {
     if (game._pendingDeath || game.program_state?.gameover || hasHistorySeek(false)) return;
     await nh_callback_run(NHCB_END_TURN);
+    const clean = game._redrawClean;
     const listening = ext_hook('end_turn', { timeSpent: !!game.context.move });
     if (listening) {
         await listening;
         await flush_screen(1);
+        if (clean && !game._pending_message && !game._topl_sticky
+            && !game.disp?.botl && !game.disp?.botlx && !game.disp?.time_botl
+            && (clean === true || game._screen_output === clean))
+            game._redrawClean = clean;
     }
 }
 

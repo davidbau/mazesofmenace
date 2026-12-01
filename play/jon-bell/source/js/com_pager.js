@@ -1,3 +1,4 @@
+import { topline_started, painted_blank } from './display.js';
 // @ts-nocheck
 // com_pager.js — Minimal port of questpgr.c com_pager("legacy") for newgame Book intro.
 // C ref: nethack-c/src/questpgr.c:624 com_pager(), 468 com_pager_core()
@@ -26,7 +27,6 @@ import { putmsghistory, tty_getlin_prompt, _strengthStr, force_more, force_more_
          await_topl_more_dismiss, topl_stale_cells, pline_flush_point, docorner_status_row,
          botl_pmname, botl_upstart_words, botl_mon_mlevel, botl_title, botl_status1_tail, botl_frozen_status_line,
          gold_status_char, dec_mode, generic_symset, rogue_graphics, rogue_hero_showrace_cell, rogue_ibm_color, botl_status_suffix, fit_status_line_width, status_row_finish, _statusRows3, _threeStatusLines, docrt_flags, docrt, flush_screen, use_last_flush_snapshot, hitpointbar_status1, _status_sgr, _status_row1_map_overlay, _status_row1_whole_with_tail, flush_gnew_cells_over_window, overlay_flushed_cells, menu_search_prevmsg_walk, tty_splice_row, _tty_row_cells_of, bw_terrain_inverse_at, GLYPHCLS_CMAP } from './display.js';
-import { painted_blank } from './display.js';
 import { money_cnt } from './hack.js'; // relocate-fns
 export { ask_do_tutorial } from './options.js'; // relocate-fns
 export { money_cnt } from './hack.js'; // relocate-fns
@@ -1503,6 +1503,7 @@ export async function menu_search_getlin(frameRows) {
         if (text.length > 0) {
             /* topl.c:170-190 remember_topl() stores query+answer once, then
              * clears gt.toplines; a menu search is one history entry. */
+            topline_started(null);
             hist().push(text);
             /* The stored line never went through update_topl's word wrap
              * (getline.c:81 is a plain strcat), so a ^P recall must

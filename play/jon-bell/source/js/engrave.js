@@ -1,3 +1,4 @@
+import { message_started } from './display.js';
 // engrave.js — the 'E' engrave command.
 // C ref: nethack-c-v5/upstream/src/engrave.c.
 // Implements the player command and its implement effects, with the shared
@@ -1503,6 +1504,9 @@ async function _pline_paged(msg, last, redrawPending) {
         // C engrave.c:397 emits this line once. Its own wrapping more()
         // acknowledges it; replaying the pline here prints a second copy.
     } else if (!last || redrawPending || wouldWrap) {
+        message_started(msg);
+        game._prevmsg = msg;
+        game.iflags.last_msg = 0;
         routeTag('_pline_paged', msg); /* telemetry only; inert when env unset */
         await force_more(msg);
     } else {
