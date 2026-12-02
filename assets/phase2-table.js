@@ -178,11 +178,17 @@ function maintainabilityGrid(team){
     deltaPoints=cd?.status==="current"?cd.rawPoints:null,
     readPoints=rd.status==="current"?0.5*rd.score:provisional?team.maintainability.diffReadabilityPoints:null,
     deltaNote=cd?.status==="current"?`${bytesLabel(cd.weightedDeltaBytes)} change · ${score(deltaPoints)}/50 points`:"pending",
-    readNote=rd.status==="current"?`<span title="Share of correct answers over 4 tries at each of the benchmark's questions, reading the comment-stripped source">${score(rd.score)}/100 Q&amp;A with comments stripped, ${date(rd.measuredAt)}</span>`
-      :assumed?`‡ assumed until the first weekly measurement`
-      :provisional?`† cached: ${score(rd.latest.score)}/100 Q&amp;A with comments stripped, ${date(rd.latest.measuredAt)}, on ${escape(rd.latest.commit.slice(0,10))}, an earlier revision`:"pending";
+    // Diff Readability, like a correctness component: the bar is the
+    // reader's accuracy out of 100, and the note says what was measured and
+    // how it becomes points (accuracy / 2).
+    accuracy=rd.status==="current"?rd.score:provisional?2*team.maintainability.diffReadabilityPoints:null,
+    qa=`<span title="Share of correct answers over 4 tries at each of the benchmark's questions, reading the comment-stripped source">Q&amp;A with comments stripped</span>`,
+    toPoints=accuracy===null?"":`<br>${score(accuracy)}/100 = ${score(readPoints)}/50 points`,
+    readNote=rd.status==="current"?`${date(rd.measuredAt)} ${qa}${toPoints}`
+      :assumed?`‡ assumed until the first weekly measurement${toPoints}`
+      :provisional?`† cached: ${date(rd.latest.measuredAt)} ${qa} on ${escape(rd.latest.commit.slice(0,10))}, an earlier revision${toPoints}`:"pending";
   const item=(label,value,note)=>`<div class="component"><span>${label}</span>${value===null?"<span class=\"missing\">pending</span>":meter(value,label,"maintainability",50)}<small>${note}</small></div>`;
-  return `<div class="components maintainability">${cd?.status==="current"&&Number.isFinite(cd.weightedDeltaBytes)?deltaSlot(cd):item("Delta Efficiency",deltaPoints,deltaNote)}${item("Diff Readability",readPoints,readNote)}</div>`;
+  return `<div class="components maintainability">${cd?.status==="current"&&Number.isFinite(cd.weightedDeltaBytes)?deltaSlot(cd):item("Delta Efficiency",deltaPoints,deltaNote)}<div class="component"><span>Diff Readability</span>${accuracy===null?"<span class=\"missing\">pending</span>":meter(accuracy,"Diff Readability","maintainability")}<small>${readNote}</small></div></div>`;
 }
 function row(team,rank,max){
   const provisional=team.maintainability.status==="provisional",assumed=provisional&&team.readability.latest===null,
