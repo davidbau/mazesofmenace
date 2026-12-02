@@ -30,7 +30,7 @@
     border-inline-start: 1px solid var(--line);
     padding-inline-start: 12px;
 }
-.scores thead th { font-size: .82em; color: var(--heading); border-bottom: 2px solid var(--line); }
+.scores thead th { font-size: .86em; color: var(--heading); border-bottom: 2px solid var(--line); }
 .scores th:nth-child(2), .scores th[scope=row], .scores .status { text-align: left; }
 .scores tbody tr:hover { background: var(--wash); }
 .scores .rank { font-size: 1em; }
@@ -68,7 +68,9 @@
 .fill.maintainability { background: #e2d4bd; }
 
 /* The sum operators in the leaderboard header (phase2-table.js) */
-.scores thead .op { margin-inline-start: .1em; color: var(--muted); font-weight: normal; font-size: .9em; }
+/* Each operator sits centered on the boundary between two column headings. */
+.scores thead th:has(> .op) { position: relative; }
+.scores thead .op { position: absolute; right: 0; transform: translateX(50%); color: var(--muted); font-weight: normal; }
 
 /* (T) translated / (A) authored marks beside team names (phase2-table.js approachMark) */
 .approach { color: var(--muted); font-size: .7em; font-weight: 600; margin-inline-start: .05em; cursor: help; }

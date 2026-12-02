@@ -23,7 +23,8 @@ a:hover { color: var(--heading); }
 .page { margin-bottom: .85em; }
 .meta { margin: .25em 0; }
 section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding-bottom: .25em; }
-.scatter, .progress, .rollback-chart { width: min(100%, 650px); height: auto; }
+.progress, .rollback-chart { width: min(100%, 650px); height: auto; }
+.scatter { width: 100%; height: auto; display: block; }
 .scatter path, .progress .axis, .rollback-chart .axis { fill: none; stroke: var(--muted); }
 .rollback-chart .target, .progress .kit-change path { stroke: var(--accent); stroke-dasharray: 4 3; }
 .scatter circle, .rollback-chart circle { fill: var(--accent); }
