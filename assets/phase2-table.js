@@ -90,6 +90,15 @@ function scoreTable(rows) {
         + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
+// † a cached readability measure: the team's newest result, measured on an
+// earlier revision of its code.  ‡ the assumed 50% of a team not yet measured.
+function readingMark(team) {
+    const latest = team.readability?.latest;
+    return latest
+        ? `<sup title="Cached readability, measured ${date(latest.measuredAt)} on ${escape(latest.commit.slice(0, 10))}">†</sup>`
+        : '<sup title="Assumed readability until the first weekly measurement">‡</sup>';
+}
+
 function scoreRow(team, rank, detail) {
     const panel = 'detail-' + escape(team.owner);
     const provisional = team.maintainability?.status === 'provisional';
@@ -110,7 +119,7 @@ function scoreRow(team, rank, detail) {
         : `<td class="total">${score(team.composite)}${provisional ? '<sup title="Provisional total">*</sup>' : ''}</td>`
           + (correctness.score === null ? `<td>${escape(correctness.status === 'ineligible' ? 'N/A' : correctness.status)}</td>` : cell(correctness.score))
           + ['base','extension','livesnap','undo'].map(componentCell).join('')
-          + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading, provisional && reading != null ? '<sup title="Provisional readability">†</sup>' : '');
+          + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading, provisional && reading != null ? readingMark(team) : '');
     return `<tr><td><span class="rank">${team.rankEligible ? rank : '—'}</span></td>`
         + `<th scope="row"><span class="team-actions"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button> ${playLink(team.owner)}</span>`
         + `<div class="score-detail" popover id="${panel}"><button class="close-detail" popovertarget="${panel}" popovertargetaction="hide">Close</button>${detail}</div></th>${body}${graphs ? `<td class="spark" data-owner="${escape(team.owner)}"></td>` : ''}</tr>`;
@@ -164,7 +173,7 @@ function maintainabilityGrid(team){
     deltaNote=cd?.status==="current"?`${bytesLabel(cd.weightedDeltaBytes)} change · ${score(deltaPoints)}/50 points`:"pending",
     readNote=rd.status==="current"?`measured ${date(rd.measuredAt)} · ${score(readPoints)}/50 points`
       :assumed?`assumed until the first weekly measurement · ${score(readPoints)}/50 points`
-      :provisional?`provisional, from an earlier revision · ${score(readPoints)}/50 points`:"pending";
+      :provisional?`† cached: measured ${date(rd.latest.measuredAt)} on an earlier revision · ${score(readPoints)}/50 points`:"pending";
   const item=(label,value,note)=>`<div class="component"><span>${label}</span>${value===null?"<span class=\"missing\">pending</span>":meter(value,label,"maintainability",50)}<small>${note}</small></div>`;
   return `<div class="components maintainability">${item("Delta Efficiency",deltaPoints,deltaNote)}${item("Diff Readability",readPoints,readNote)}</div>`;
 }
@@ -177,12 +186,12 @@ function row(team,rank,max){
     prior=team.lastFullyEvaluated&&team.composite===null?`<p class="prior">Last matched revision: ${escape(team.lastFullyEvaluated.commit.slice(0,10))}, composite ${score(team.lastFullyEvaluated.composite)}</p>`:"",
     diff=team.codeDelta?.diffStat?` <small title="Files and lines changed in the judged source since Phase One; informational, not scored">${team.codeDelta.diffStat.filesChanged} files, +${team.codeDelta.diffStat.linesAdded}/−${team.codeDelta.diffStat.linesDeleted}</small>`:"";
   const readNote=assumed?"<span>Diff readability not yet measured; assumed 50% until the first weekly measurement"
-    :provisional?`<span>Diff readability carried from <code>${escape(team.readability.latest.commit.slice(0,10))}</code>, measured ${date(team.readability.latest.measuredAt)}; it is remeasured weekly`
+    :provisional?`<span>† Diff readability is cached: measured ${date(team.readability.latest.measuredAt)} on <code>${escape(team.readability.latest.commit.slice(0,10))}</code>, an earlier revision; it is remeasured weekly`
     :team.readability.measuredAt?`<span>Diff readability measured ${date(team.readability.measuredAt)}`
     :"<span>Diff readability not yet measured";
   return scoreRow(team, rank, `<article class="team"><header><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · ${revisionLink(team)}</p></div>`
     +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
-    +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50 (${assumed?"assumed":"provisional"})`:escape(reading)}</b></span>`
+    +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50${assumed?" ‡ (assumed)":" † (cached)"}`:escape(reading)}</b></span>`
     +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}</b></span></div></header>`
     +`${componentGrid(team)}${maintainabilityGrid(team)}${deltaFigure(team.codeDelta)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}`:""}</span>${prior}</footer></article>`);
 }
