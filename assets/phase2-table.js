@@ -178,9 +178,9 @@ function maintainabilityGrid(team){
     deltaPoints=cd?.status==="current"?cd.rawPoints:null,
     readPoints=rd.status==="current"?0.5*rd.score:provisional?team.maintainability.diffReadabilityPoints:null,
     deltaNote=cd?.status==="current"?`${bytesLabel(cd.weightedDeltaBytes)} change · ${score(deltaPoints)}/50 points`:"pending",
-    readNote=rd.status==="current"?`measured ${date(rd.measuredAt)} · ${score(readPoints)}/50 points`
-      :assumed?`assumed until the first weekly measurement · ${score(readPoints)}/50 points`
-      :provisional?`† cached: measured ${date(rd.latest.measuredAt)} on ${escape(rd.latest.commit.slice(0,10))}, an earlier revision · ${score(readPoints)}/50 points`:"pending";
+    readNote=rd.status==="current"?`measured ${date(rd.measuredAt)}`
+      :assumed?`‡ assumed until the first weekly measurement`
+      :provisional?`† cached: measured ${date(rd.latest.measuredAt)} on ${escape(rd.latest.commit.slice(0,10))}, an earlier revision`:"pending";
   const item=(label,value,note)=>`<div class="component"><span>${label}</span>${value===null?"<span class=\"missing\">pending</span>":meter(value,label,"maintainability",50)}<small>${note}</small></div>`;
   return `<div class="components maintainability">${cd?.status==="current"&&Number.isFinite(cd.weightedDeltaBytes)?deltaSlot(cd):item("Delta Efficiency",deltaPoints,deltaNote)}${item("Diff Readability",readPoints,readNote)}</div>`;
 }
