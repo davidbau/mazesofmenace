@@ -69,3 +69,7 @@
 .delta-figure text.dlight { fill: #fff; }
 .delta-figure .dformula { margin: .35em 0 0 4.5em; font-variant-numeric: tabular-nums; }
 .delta-figure .dnote { margin: .2em 0 0 4.5em; color: var(--muted); font-size: .9em; }
+
+/* The two maintainability components (phase2-table.js maintainabilityGrid) */
+.components.maintainability { grid-template-columns: repeat(2,minmax(0,1fr)); margin-top: -.2em; }
+.fill.maintainability { background: #e2d4bd; }

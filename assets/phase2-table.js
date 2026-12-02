@@ -154,6 +154,20 @@ function deltaFigure(cd){
     +`<div class="drow"><span class="dkey">points</span><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="points bar">${pointsBar}</svg></div>`
     +`<p class="dformula">${formula}</p><p class="dnote">Size counts the bytes added since the Phase I baseline in engine, adapter, extension and dependency code, with comments stripped and whitespace normalized. Up to 256 KiB earns all 50 points; beyond it, each doubling keeps about 84%.</p></figure>`;
 }
+// The two maintainability components, beside the four correctness ones:
+// Delta Efficiency and Diff Readability, each out of 50.
+function maintainabilityGrid(team){
+  const cd=team.codeDelta,rd=team.readability,provisional=team.maintainability.status==="provisional",
+    assumed=provisional&&rd.latest===null,
+    deltaPoints=cd?.status==="current"?cd.rawPoints:null,
+    readPoints=rd.status==="current"?0.5*rd.score:provisional?team.maintainability.diffReadabilityPoints:null,
+    deltaNote=cd?.status==="current"?`${bytesLabel(cd.weightedDeltaBytes)} change · ${score(deltaPoints)}/50 points`:"pending",
+    readNote=rd.status==="current"?`measured ${date(rd.measuredAt)} · ${score(readPoints)}/50 points`
+      :assumed?`assumed until the first weekly measurement · ${score(readPoints)}/50 points`
+      :provisional?`provisional, from an earlier revision · ${score(readPoints)}/50 points`:"pending";
+  const item=(label,value,note)=>`<div class="component"><span>${label}</span>${value===null?"<span class=\"missing\">pending</span>":meter(value,label,"maintainability",50)}<small>${note}</small></div>`;
+  return `<div class="components maintainability">${item("Delta Efficiency",deltaPoints,deltaNote)}${item("Diff Readability",readPoints,readNote)}</div>`;
+}
 function row(team,rank,max){
   const provisional=team.maintainability.status==="provisional",assumed=provisional&&team.readability.latest===null,
     reading=team.readability.status==="current"?score(team.readability.score):team.readability.status,
@@ -170,7 +184,7 @@ function row(team,rank,max){
     +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
     +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50 (${assumed?"assumed":"provisional"})`:escape(reading)}</b></span>`
     +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}</b></span></div></header>`
-    +`${componentGrid(team)}${deltaFigure(team.codeDelta)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}`:""}</span>${prior}</footer></article>`);
+    +`${componentGrid(team)}${maintainabilityGrid(team)}${deltaFigure(team.codeDelta)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}`:""}</span>${prior}</footer></article>`);
 }
 function scatter(teams){
   const current=teams.filter(t=>t.correctness.score!==null&&t.maintainability.status==="current"&&t.maintainability.score!==null);
