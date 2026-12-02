@@ -127,6 +127,33 @@ function componentGrid(team){
   return `<div class="components">${list.map(c=>{const v=c.fraction===null?null:100*c.fraction;
     return `<div class="component"><span>${escape(c.label)}</span>${v===null?"<span class=\"missing\">pending</span>":meter(v,c.label)}<small>${c.passing}/${c.cases} complete cases · ${score(c.pointsEarned)}/${c.points} points</small></div>`;}).join("")}</div>`;
 }
+// Delta Efficiency, drawn so the formula explains itself (the judge's
+// kit/diff/code-delta.mjs: 50 x min(1, (256 KiB / delta) ** (1/4)), where the
+// delta is the comment-stripped, whitespace-normalized bytes added since
+// Phase I).  The size bar is the team's delta with the 256 KiB full-credit
+// size inside it to scale; the points bar is that ratio after the fourth root.
+const FULL_CREDIT_DELTA_BYTES=262144, SIZE_EXPONENT=0.25;
+function bytesLabel(n){
+  if(n>=1048576)return `${(n/1048576).toFixed(n>=10485760?0:1)} MiB`;
+  return `${Math.round(n/1024)} KiB`;
+}
+function deltaFigure(cd){
+  if(cd?.status!=="current"||!Number.isFinite(cd.weightedDeltaBytes))return "";
+  const delta=cd.weightedDeltaBytes,within=delta<=FULL_CREDIT_DELTA_BYTES,
+    ratio=within?1:FULL_CREDIT_DELTA_BYTES/delta,kept=ratio**SIZE_EXPONENT,W=520,H=22,
+    innerW=Math.max(2,W*(within?delta/FULL_CREDIT_DELTA_BYTES:ratio));
+  const box=`<rect class="dbox" x="0" y="0" width="${W}" height="${H}"/>`;
+  const sizeBar=within
+    ?`${box}<rect class="dfill" x="0" y="0" width="${innerW.toFixed(1)}" height="${H}"/><text class="din" x="6" y="15">their change ${bytesLabel(delta)}</text><text class="dout" x="${W-6}" y="15" text-anchor="end">256 KiB full credit</text>`
+    :`${box}<rect class="dfill" x="0" y="0" width="${innerW.toFixed(1)}" height="${H}"/><text class="din" x="${innerW>90?6:innerW+6}" y="15">256 KiB${innerW>90?"":` = ${(ratio*100).toFixed(ratio<0.1?1:0)}%`}</text><text class="dout" x="${W-6}" y="15" text-anchor="end">their change ${bytesLabel(delta)}</text>`;
+  const pointsBar=`${box}<rect class="dpts" x="0" y="0" width="${(W*kept).toFixed(1)}" height="${H}"/><text class="dlight" x="6" y="15">${score(50*kept)} of 50 points</text>`;
+  const formula=within?`${bytesLabel(delta)} is within 256 KiB: full credit, 50 points`
+    :`50 × (256 KiB / ${bytesLabel(delta)})<sup>¼</sup> = 50 × ${ratio.toFixed(ratio<0.1?3:2)}<sup>¼</sup> = 50 × ${kept.toFixed(2)} = ${score(50*kept)}`;
+  return `<figure class="delta-figure" aria-label="Delta Efficiency: change ${bytesLabel(delta)}, ${score(50*kept)} of 50 points"><figcaption>Delta Efficiency: how much code changed since Phase I</figcaption>`
+    +`<div class="drow"><span class="dkey">size</span><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="size bar">${sizeBar}</svg></div>`
+    +`<div class="drow"><span class="dkey">points</span><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="points bar">${pointsBar}</svg></div>`
+    +`<p class="dformula">${formula}</p><p class="dnote">Size counts the bytes added since the Phase I baseline in engine, adapter, extension and dependency code, with comments stripped and whitespace normalized. Up to 256 KiB earns all 50 points; beyond it, each doubling keeps about 84%.</p></figure>`;
+}
 function row(team,rank,max){
   const provisional=team.maintainability.status==="provisional",assumed=provisional&&team.readability.latest===null,
     reading=team.readability.status==="current"?score(team.readability.score):team.readability.status,
@@ -143,7 +170,7 @@ function row(team,rank,max){
     +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
     +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50 (${assumed?"assumed":"provisional"})`:escape(reading)}</b></span>`
     +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}</b></span></div></header>`
-    +`${componentGrid(team)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}`:""}</span>${prior}</footer></article>`);
+    +`${componentGrid(team)}${deltaFigure(team.codeDelta)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}`:""}</span>${prior}</footer></article>`);
 }
 function scatter(teams){
   const current=teams.filter(t=>t.correctness.score!==null&&t.maintainability.status==="current"&&t.maintainability.score!==null);
