@@ -137,7 +137,7 @@ function componentGrid(team){
   const list=team.correctness?.components??[];
   if(!list.length)return "<p class=\"muted\">Correctness has not run for this revision.</p>";
   return `<div class="components">${list.map(c=>{const v=c.fraction===null?null:100*c.fraction;
-    return `<div class="component"><span>${escape(c.label)}</span>${v===null?"<span class=\"missing\">pending</span>":meter(v,c.label)}<small>${c.passing}/${c.cases} complete cases · ${score(c.pointsEarned)}/${c.points} points</small></div>`;}).join("")}</div>`;
+    return `<div class="component"><span>${escape(c.label)}</span>${v===null?"<span class=\"missing\">pending</span>":meter(v,c.label)}<small>${c.passing}/${c.cases} complete cases<br>${score(c.pointsEarned)}/${c.points} points</small></div>`;}).join("")}</div>`;
 }
 // Delta Efficiency, drawn so the formula explains itself (the judge's
 // kit/diff/code-delta.mjs: 50 x min(1, (256 KiB / delta) ** (1/4)), where the
@@ -162,8 +162,8 @@ function deltaSlot(cd){
   const bar=within
     ?`${box}${fill}<text x="6" y="15">${bytesLabel(delta)}</text><text x="${W-6}" y="15" text-anchor="end">256 KiB</text>`
     :`${box}${fill}<text x="${innerW>70?6:innerW+5}" y="15">256 KiB${innerW>70?"":` (${(ratio*100).toFixed(ratio<0.1?1:0)}%)`}</text><text x="${W-6}" y="15" text-anchor="end">${bytesLabel(delta)}</text>`;
-  const formula=within?`${bytesLabel(delta)} ≤ 256 KiB: full credit = ${points}`
-    :`(${bytesLabel(delta)} / 256 KiB)<sup>−¼</sup> × 50 = ${points}`;
+  const formula=within?`${bytesLabel(delta)} ≤ 256 KiB: full credit = ${points} points`
+    :`(${bytesLabel(delta)} / 256 KiB)<sup>−¼</sup> × 50 = ${points} points`;
   const about="Size counts the bytes added since the Phase I baseline in engine, adapter, extension and dependency code, with comments stripped and whitespace normalized. Up to 256 KiB earns all 50 points; beyond it, each doubling keeps about 84%.";
   return `<div class="component delta-slot"><span>Delta Efficiency</span>`
     +`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Change ${bytesLabel(delta)} against the 256 KiB full-credit size, ${points} of 50 points"><title>${about}</title>${bar}</svg>`
