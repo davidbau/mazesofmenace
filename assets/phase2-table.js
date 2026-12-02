@@ -83,10 +83,13 @@ function revisionLink(team) {
 }
 
 function scoreTable(rows) {
-    const labels = ['Rank', 'Team', 'Total', 'Correctness', 'Base', 'Extension', 'Livesnap', 'Undo', 'Maintainability', 'Delta', 'Readability'];
-    if (graphs) labels.push('Progress');
+    // The header spells out the sums: Correctness = Base + Extension +
+    // Livesnap + Undo, and Maintainability = Delta + Readability.
+    const labels = [['Rank'], ['Team'], ['Total'], ['Correctness', '='], ['Base', '+'], ['Extension', '+'], ['Livesnap', '+'], ['Undo'],
+        ['Maintainability', '='], ['Delta', '+'], ['Readability']];
+    if (graphs) labels.push(['Progress']);
     return '<div class="table-wrap"><table class="scores" aria-label="Phase II leaderboard"><thead><tr>'
-        + labels.map(label => `<th scope="col">${label}</th>`).join('')
+        + labels.map(([label, op]) => `<th scope="col">${label}${op ? `<span class="op" aria-hidden="true">${op}</span>` : ''}</th>`).join('')
         + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 

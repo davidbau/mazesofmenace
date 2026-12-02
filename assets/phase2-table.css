@@ -30,7 +30,7 @@
     border-inline-start: 1px solid var(--line);
     padding-inline-start: 12px;
 }
-.scores thead th { font-size: .9em; color: var(--heading); border-bottom: 2px solid var(--line); }
+.scores thead th { font-size: .82em; color: var(--heading); border-bottom: 2px solid var(--line); }
 .scores th:nth-child(2), .scores th[scope=row], .scores .status { text-align: left; }
 .scores tbody tr:hover { background: var(--wash); }
 .scores .rank { font-size: 1em; }
@@ -73,3 +73,6 @@
 /* The two maintainability components (phase2-table.js maintainabilityGrid) */
 .components.maintainability { grid-template-columns: repeat(2,minmax(0,1fr)); margin-top: -.2em; }
 .fill.maintainability { background: #e2d4bd; }
+
+/* The sum operators in the leaderboard header (phase2-table.js) */
+.scores thead .op { margin-inline-start: .1em; color: var(--muted); font-weight: normal; font-size: .9em; }
