@@ -436,7 +436,8 @@ function renderMenuAt(title, lines, indent) {
              * the "(end)" footer are not menu entries and stay plain.
              * Cursor/width math stays on the plain text — C computes
              * cw->offx/maxrow from the un-colored str. */
-            out += emitLeading(colStart, 0) + menucolor_row(content);
+            out += emitLeading(colStart, 0) + menucolor_row(ln.colorMarker
+                ? content.slice(0, 2) + '\x01' + content.slice(2) : content);
             cursorCol = colStart + content.length;
         }
         cursorRow = i + 1;  // 0-indexed
@@ -1731,28 +1732,28 @@ const K_BS = 8, K_LF = 10, K_CR = 13, K_ESC = 27, K_DEL = 127;
  * the configured modules on a page of its own.  Enter accepts the selection,
  * Escape leaves it as it was; the caller then repaints its prompt.  Returns
  * false, showing nothing, when no module is configured.  Tty PICK_ANY bulk
- * selection, search, menu bindings and counts use the native menu semantics. */
+ * selection, search, menu bindings and counts use the native menu semantics;
+ * changed selection marks inherit the item's menucolor (tty set_item_state). */
 const K_SELECTOR = 63;   // '?'
 async function extSelector(read) {
     const items = ext_listing().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
         letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
     let count = 0, row0Blank = false;
-    const toggle = (x) => { x.enabled = count > 0 || !x.enabled; x.mark = x.enabled ? (count > 0 ? '#' : '+') : '-'; };
+    const set = (x, on, mark = on ? '+' : '-') => { x.enabled = on; x.mark = mark; x.colorMarker = true; };
+    const toggle = (x) => set(x, count > 0 || !x.enabled, count > 0 ? '#' : undefined);
     while (items.length) {
         const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
         for (const x of items) {
-            lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}` });
-            let desc = x.description || '';
-            while (desc.length > 72) {
-                const sp = desc.lastIndexOf(' ', 72), cut = sp > 0 ? sp : 72;
-                lines.push({ content: '    ' + desc.slice(0, cut) });
-                desc = desc.slice(sp > 0 ? cut + 1 : cut);
+            lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}`, colorMarker: x.colorMarker });
+            for (let d = x.description || ''; d;) {
+                const sp = d.length > 72 ? d.lastIndexOf(' ', 72) : -1, cut = sp > 0 ? sp : 72;
+                lines.push({ content: '    ' + d.slice(0, cut) });
+                d = d.slice(sp > 0 ? cut + 1 : cut);
             }
-            if (desc) lines.push({ content: '    ' + desc });
         }
         lines.push({ content: '(end)' });
         const menu = renderMenu('Enable which game extensions?', lines, true);
-        if (row0Blank) menu.screen = '\n' + menu.screen.split('\n').slice(1).join('\n');
+        if (row0Blank) menu.screen = menu.screen.replace(/^[^\n]*/, '');
         const raw = await read(menu.screen, menu.cursor);
         const item = items.find((x) => x.letter === String.fromCharCode(raw));
         const key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
@@ -1763,15 +1764,15 @@ async function extSelector(read) {
         else if ('.-,\\@~'.includes(ch)) {
             for (const x of items) {
                 const on = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !x.enabled;
-                if (on !== x.enabled) { x.enabled = on; x.mark = on ? '+' : '-'; }
+                if (on !== x.enabled) set(x, on);
             }
         } else if (ch === ':') {
             const prompt = tty_getlin_prompt('Search for:');
             let buf = '';
-            for (;;) {
-                const frame = prompt.render(menu.screen.split('\n')), k = await read(frame.screen, frame.cursor);
-                if (k === K_CR || k === K_LF) break;
-                if (k === K_ESC) { if (!buf) break; prompt.reset(); buf = ''; }
+            for (const rows = menu.screen.split('\n');;) {
+                const { screen, cursor } = prompt.render(rows), k = await read(screen, cursor);
+                if (k === K_CR || k === K_LF || (k === K_ESC && !buf)) break;
+                if (k === K_ESC) { prompt.reset(); buf = ''; }
                 else if (k === K_BS || k === K_DEL) { if (buf) { prompt.erase(1); buf = buf.slice(0, -1); } }
                 else if (k === 21) { prompt.erase(buf.length); buf = ''; }
                 else if (k >= 32 && buf.length < 80) { const s = String.fromCharCode(k); buf += s; prompt.append(s); }

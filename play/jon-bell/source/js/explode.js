@@ -43,13 +43,15 @@ import { breaks } from './dothrow.js'; // relocate-fns
 import { sobj_at } from './invent.js'; // relocate-fns
 import { splitobj } from './makemon.js'; // relocate-fns
 import { ohitmon } from './mthrowu.js'; // relocate-fns
-import { STATUE, is_shapeshifter_nc } from './mklev.js';
+import { STATUE } from './mklev.js';
+import { is_shapeshifter_nc } from './mklev.js';
 import { place_object } from './mkobj.js'; // relocate-fns
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js'; // relocate-fns
 import { hideunder, maybe_unhide_at } from './mon.js'; // relocate-fns
 import { closed_door } from './monmove.js'; // relocate-fns
 import { thitu } from './mthrowu.js'; // relocate-fns
-import { Tobjnam, an } from './objnam.js'; // relocate-fns
+import { Tobjnam } from './objnam.js';
+import { an } from './objnam.js'; // relocate-fns
 import { unpunish } from './read.js'; // relocate-fns
 import { rn2, rnd } from './rnd.js'; // relocate-fns
 import { addtobill as shk_addtobill, costly_spot as shk_costly_spot, shop_keeper } from './shk.js';
@@ -868,11 +870,13 @@ export async function mon_explodes(mon, mattk) {
     if (!game.svk) game.svk = {};
     if (!game.svk.killer)
         game.svk.killer = { id: 0, format: 0, name: '', next: null };
-    const gender = mon.female ? FEMALE : MALE;
-    const name = monPmname((mon.mndx ?? mon.mnum) | 0, gender);
-    game.svk.killer.name = recent_altform !== NON_PM && is_shapeshifter_nc(mon.data)
-        ? `explosion of ${an(name)} morphed into ${an(monPmname(recent_altform, gender))}`
-        : `${s_suffix(name)} explosion`;
+    game.svk.killer.name =
+        s_suffix(monPmname((mon.mndx ?? mon.mnum) | 0, mon.female ? FEMALE : MALE))
+        + ' explosion';
+    if (recent_altform !== NON_PM && is_shapeshifter_nc(mon.data)) {
+        const g = mon.female ? FEMALE : MALE;
+        game.svk.killer.name = `explosion of ${an(monPmname((mon.mndx ?? mon.mnum) | 0, g))} morphed into ${an(monPmname(recent_altform, g))}`;
+    }
     game.svk.killer.format = KILLED_BY_AN;
 
     await explode(mon.mx | 0, mon.my | 0, type, dmg, MON_EXPLODE,

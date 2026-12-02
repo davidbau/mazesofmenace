@@ -1,12 +1,15 @@
 // livesnap_codecs.js — bidirectional value codecs for Livesnap (phase2/state/FIELDS.md 1, 3.1).
 // Every table in js/livesnap_fields.js is an array of [wireName, ownerPath, codec] rows walked
 // symmetrically by encode() and decode() (empty ownerPath '' passes `owner` itself).
-//   - mapped(name, paths, opts): derives int/int64/enumOf/monsterKey/artifactKey/objectKey/point/
-//     ref/historic/levelId/roomId/roomString/schemaChoice/boolean/text/listOf/same from
-//     schema.$defs[name]; a [path, codec|values] tuple or bare codec overrides a row; a plain object
-//     spec recursively builds record(mapped(childDef, objSpec)) from the property's `$ref`;
-//     `opts.auto` ('same'|'snake'|'lower'|fn) expands unlisted schema keys; `opts.prefix` prepends
-//     to plain paths (leading '.' escapes to root owner).
+//   - mapped(name, paths, opts) (subsumed the older `fields()` helper): derives codecs via
+//     schemaCodec() from schema.$defs[name] (`#/$defs/int64`->int64, `coord`->point, `entityRef`->ref(),
+//     `id`->historic()/levelId/roomId(), `enum_monster`->species/monsterKey, `enum_artifact`->orNull(artifactKey)/
+//     artifactKey, `enum_object`->objectKey, other `enum_*`->enumOf(), inline `enum`->schemaChoice(),
+//     arrays->roomString/listOf(point)/listOf(enumOf)/same, primitives->int/booleans/text);
+//     a [path, codec|values] tuple or bare codec overrides a row; a plain object spec recursively
+//     builds record(mapped(childDef, objSpec)) from the property's `$ref`; `opts.auto`
+//     ('same'|'snake'|'lower'|fn) expands unlisted schema keys; `opts.prefix` prepends to plain paths
+//     (leading '.' escapes to root owner).
 //   - schemaChoice() wraps schema inline enums + defaults.
 //   - enumOf()/bitNames()/objectSlot read phase2/state/nethack-5.0.0.json; extended() layers
 //     module monster/artifact types ("mod:<id>", FIELDS.md 4.1.1) onto base enums.
@@ -50,6 +53,8 @@ function schemaCodec(name, wire, node, booleans) {
         if (/(?:^l|L)evel$/.test(wire)) return levelId;
         if (/Room$/.test(wire)) return roomId();
     }
+    // Above: unwrap nullable `anyOf`/`oneOf` -> `inner` & `refId`: `int64`->int64, `coord`->point,
+    // `entityRef`->ref(targetKind), `id`->historic(historicalKind)/levelId(/Level$/)/roomId()(/Room$/).
     if (refId?.startsWith('#/$defs/enum_')) {
         const e = refId.slice(13);
         return e === 'monster' ? (nullable ? species : monsterKey)

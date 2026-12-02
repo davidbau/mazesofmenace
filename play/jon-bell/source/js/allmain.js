@@ -1,4 +1,4 @@
-import { checkpoint_topline, tty_cliparound, topline_started } from './display.js';
+import { checkpoint_topline, topline_started } from './display.js';
 // Phase II game-loop hooks (FIELDS.md, API.md Section 3):
 //   - Livesnap resume guards: js/livesnap.js importRecord() sets `game.context.move = 0` and
 //     `game.program_state.resumed_at_prompt = true`; faithful_input_redraw() immediately clears
@@ -7,6 +7,7 @@ import { checkpoint_topline, tty_cliparound, topline_started } from './display.j
 //   - Extension `end_turn` hook: end_turn_callbacks() calls `ext_hook('end_turn', { timeSpent })`
 //     and flushes the screen (`flush_screen(1)`) only when at least one listener is registered.
 import { reroll_menu } from './invent.js';
+import { tty_cliparound } from './display.js';
 import { ext_hook } from './ext_host.js';
 import { hasHistorySeek } from './undo.js';
 import { u_init_inventory_attrs } from './u_init.js';
@@ -187,7 +188,7 @@ import { MONS, S_EEL_FF, _uasmon_mlet } from './fastforward.js';
 import { mcalcmove } from './mon.js'; // relocate-fns
 import { depth as dungeon_depth } from './dungeon.js'; // relocate-fns
 import { makemon } from './makemon.js'; // relocate-fns
-import { msgtype_type } from './options.js';
+import { msgtype_type, parseNethackrc } from './options.js';
 import { obj_sanity_check } from './mkobj.js'; // relocate-fns
 import { levl_sanity_check, you_sanity_check } from './wizcmds.js'; // relocate-fns
 import { levitation_dialogue, slip_or_trip } from './timeout.js'; // relocate-fns
@@ -997,7 +998,8 @@ export async function newgame() {
                 standing = '';
             }
         }
-        if (standing !== '' && !g._topl_win_stop) await topl_more_page(standing, g.u?.uac ?? 0);
+        if (!g._topl_win_stop)
+        if (standing !== '') await topl_more_page(standing, g.u?.uac ?? 0);
     }
     g.disp = g.disp || { botl: 0, botlx: 0, time_botl: 0, toplin: 0, inmore: 0 };
     g.disp.botlx = 1;
@@ -1040,15 +1042,17 @@ export async function newgame() {
                 await docrt();
             }
             g.iflags.nofollowers = false;
-        }
+        } else rcfile_mention_decor(); /* C allmain.c:588 */
     }
     rcfile_mention_decor(); /* C allmain.c:588,601 */
 }
 /* C cfgfiles.c:2062 rcfile_only_this_option(opt_mention_decor): the options
  * file's own setting of mention_decor, when it has one, takes effect now. */
 export function rcfile_mention_decor() {
-    if (game.rc_mention_decor === undefined) return;
-    game.flags.mention_decor = game.rc_mention_decor;
+    // Re-reading also selects fresh CHOOSE sections and consumes their RNG.
+    const value = parseNethackrc(game._hilite_rc, 'mention_decor').flags.mention_decor;
+    if (value === undefined) return;
+    game.flags.mention_decor = value;
     game.iflags.prev_decor = PROPS.STONE; /* C options.c:5433 */
 }
 // C ref: hack.c:4161 nomul(nval) — cancel running and queued commands,
@@ -1129,6 +1133,9 @@ export function faithful_input_redraw() {
     const g = game;
     /* A game resumed from a Livesnap stands at the prompt its record was taken at: this redraw is in the record. */
     if (g.program_state.resumed_at_prompt) return void (g.program_state.resumed_at_prompt = false);
+    const clean = g._redrawClean;
+    if (typeof clean === 'string' && !g.vision_full_recalc && !_fumble_hallucinating() && !g.ext?.enabled?.length)
+        return;
     if (!(g.context && g.context.mv) || Blind()) {
         if (_fumble_hallucinating()) {
             see_monsters();
@@ -1144,6 +1151,10 @@ export function faithful_input_redraw() {
         if (g.vision_full_recalc)
             return vision_recalc(0);
     }
+    // A redraw settles after this vision pass. Serialize its changed glyphs,
+    // then allow the next redraw to reuse that settled paint.
+    if (clean && !g._redrawClean && !g.ext?.enabled?.length)
+        g._redrawClean = true;
 }
 
 // ════════════════════════════════════════════════════════════════════════════

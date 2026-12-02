@@ -2,6 +2,7 @@ import { change_luck } from './attrib.js';
 // save.js — C ref: nethack-c/src/save.c
 
 import { game } from './gstate.js';
+import { copyGraph } from './state.js';
 import { getnow } from './calendar.js';
 import { yyyymmddhhmmss } from './calendar.js';
 import { pline, There } from './pline.js';
@@ -638,7 +639,7 @@ export async function dosave0() {
             }
             /* Detach before C's inactive-level copy pass: those getlev/savelev
              * operations work on file records, not on the live current level. */
-            const state = decode_save_graph(encode_save_graph(await savegamestate()));
+            const state = copyGraph(await savegamestate());
             /* C save.c:959 savefruitchn — omit negative fruit IDs from the save. */
             if (state.ffruit) {
                 let head = null, tail = null;

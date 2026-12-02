@@ -63,7 +63,8 @@ import { restrap, mcalcdistress, hideunder as hideunder_ff } from './mon.js';
  * import fastforward.js, so this static edge introduces no cycle (same rule
  * as the mklev/monmove imports above). */
 import { movebubbles, fumaroles } from "./mkmaze.js";
-import { dmonsfree, run_pending_terrain_effects } from './mon.js';
+import { dmonsfree } from './mon.js';
+import { run_pending_terrain_effects } from './mon.js';
 import { mon_offmap } from './const.js';
 import { vision_recalc, Blind } from "./vision.js";
 import { any_light_source } from "./light.js";

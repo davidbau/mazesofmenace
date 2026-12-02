@@ -1,43 +1,33 @@
-// ext_host.js — the Phase II extension host: module lifecycle, branch metadata,
-// api.state validation, hook dispatch, and Livesnap/undo state boundary
-// (phase2/extensions/API.md).
+// ext_host.js — Phase II extension host: module lifecycle, branch metadata,
+// api.state validation, hook dispatch, and Livesnap/undo state boundary (API.md).
 //
-// Spec sections implemented here:
-//   - "Module identity and loading", "Several modules for one branch",
-//     "The `mods` option": ext_configure(), ext_new_game(), ext_mods_option(),
-//     ext_selector_accept(), module_url(), ext_load()
-//   - Section 1 ("Persistent State"): ext_storable(), ext_restore()
-//   - Section 2 ("export const notices", "export const definition",
-//     "Replacing Sokoban during dungeon setup"): check_definition(),
-//     ext_builder(), ext_level_id(), ext_float_at(), ext_water_name(),
-//     ext_branch_name(), ext_rules_name(), ext_conducts(), ext_stashes(),
+// Spec mapping:
+//   - Loading/selection: ext_configure(), ext_new_game(), ext_mods_option(),
+//     ext_selector_accept(), module_url(), ext_load(); state: ext_storable(), ext_restore()
+//   - Branch (Sokoban): check_definition(), ext_builder(), ext_level_id(), ext_float_at(),
+//     ext_water_name(), ext_branch_name(), ext_rules_name(), ext_conducts(), ext_stashes(),
 //     ext_level_solved(), ext_level_name(), ext_dungeon_table(), ext_notices()
-//   - Section 3 ("Event Hooks"): HOOKS, ext_listen(), ext_hook(),
-//     ext_monster_hook(), ext_object_hook(), ext_own_*_hook(),
-//     ext_attack_refused(), ext_pick_lock(), ext_door(), ext_door_message()
-//   - Section 5 ("Map Operations" — reflect): ext_reflection(), ext_reflections()
+//   - Hooks & reflect: HOOKS, ext_listen(), ext_hook(), ext_monster_hook(), ext_object_hook(),
+//     ext_own_*_hook(), ext_attack_refused(), ext_pick_lock(), ext_door(), ext_door_message(),
+//     ext_reflection(), ext_reflections()
 //
-// Lifecycle flow:
-//   1. Listing & validation (before chargen, 0 JS run, 0 RNG):
-//      phase2-adapter.mjs calls ext_configure(config.jsModules) to validate
-//      each { id, entry, files } record, module-tree paths, and module.json.
-//      jsmain.js calls ext_new_game() to apply defaultEnabled; options.js
-//      (OPTIONS=mods:) and chargen_ui.js ('?' selector) update game.ext.enabled
-//      through select(), enforcing at most one module per replaced branch.
-//   2. Loading module graph from in-memory files (after chargen, before
-//      init_dungeons(), 0 RNG): jsmain.js calls ext_load().  For each enabled
-//      module in listing order: preflight-checks every api.<op> reference
-//      (direct, bracketed, destructured, or aliased) via check_api_uses() /
-//      ext_provides(), compiles its in-memory ES module DAG into base64 data:
-//      URLs (module_url()), validates definition/levels, initializes
-//      game.ext.state[id] = { __host_enabled: true }, binds Proxy-guarded
-//      ext_api(mod), runs mod.install(api) synchronously, and validates notices.
-//   3. Registering types (after all enabled modules finish install(), 0 RNG):
-//      ext_build_types(loaded) in ext_types.js registers objects, monsters,
-//      and artifacts in listing order (or resets tables when 0 modules load).
-//   4. Gameplay dispatch: engine sites call ext_hook() / ext_door() / helpers;
-//      listeners run in listing order then registration order on cloned
-//      payloads, stopping according to HOOKS[event]'s rule (see below).
+// Lifecycle flow (0 RNG):
+//   1. Listing & selection: ext_configure(config.jsModules) validates { id, entry, files },
+//      MODULE_PATH, module.json; ext_new_game() (defaultEnabled), options.js (OPTIONS=mods:),
+//      chargen_ui.js ('?') update game.ext.enabled via select() (<=1 per branch, listing order).
+//   2. Loading (ext_load(), after chargen): preflight check_api_uses() vs ext_provides();
+//      module_url() compiles in-memory ESM DAG into base64 `data:text/javascript;base64,` URLs
+//      (blocking cycles via `importers.includes(path)`, dynamic `/\bimport\s*\(/`, and escapes
+//      via `new URL(specifier, "module:/" + path)` + `MODULE_PATH` + `files[target]`); validates
+//      definition/levels, seeds game.ext.state[id], runs install(Proxy-guarded ext_api), validates notices.
+//   3. Types & branch mapping: ext_build_types(loaded) (ext_types.js, calling ext_forget_types()
+//      first) registers objects/monsters/artifacts. ext_level_id() maps `dlevel` on `sokoban_dnum`
+//      to `levels[levels.length - dlevel]?.id || null`.
+//   4. Gameplay dispatch: ext_hook() caches per-event lists in `hookCache`, scopes `ext_views.heroCache`
+//      via `hookDepth`, runs listeners on `cloneData(payload)` in listing+registration order;
+//      ext_door(x, y, action, command, print?, ...args) arms one-shot `doorLine` only when
+//      `loaded.length && x !== undefined` (box locks pass `x=undefined`), invokes `print(...args)`
+//      with `finally { doorLine = null }`, and ext_door_message() clears `doorLine` immediately.
 //
 // Data structures (what lives inside `game` vs outside it):
 //   - `listing` (module-level): validated launch records + module.json;
@@ -96,17 +86,18 @@ const MODULE_JSON = {
 
 let listing = [];
 let loaded = [];
+let branchMod;
 let hookCache = {};
 
 // The loaded modules' types (ext_types.js builds them): object and artifact
 // types by id, monster types by species index.
-export const ext_types = { objects: {}, monsters: {}, artifacts: {} };
+export const ext_types = { objects: {}, monsters: {}, artifacts: {}, artifactsByIndex: {} };
 // The module type of an object, or of the species `mndx`; undefined for
 // NetHack's own.
-export const ext_obj = (obj) => ext_types.objects[obj?.mod_id];
+export const ext_obj = (obj) => obj?.mod_id ? ext_types.objects[obj.mod_id] : undefined;
 export const ext_mon = (mndx) => ext_types.monsters[mndx];
 // The module artifact an object is, if it is one.
-export const ext_artifact = (obj) => obj?.oartifact ? Object.values(ext_types.artifacts).find((artifact) => artifact.index === obj.oartifact) : undefined;
+export const ext_artifact = (obj) => obj?.oartifact ? ext_types.artifactsByIndex[obj.oartifact] : undefined;
 // obj.h Is_box() and Is_container() for any object: a module type made like
 // "large box" or "chest" has box=true; one made like "sack" (e.g. Quendor's
 // folded raft) has box=false so it is NOT treated as a container despite
@@ -127,6 +118,7 @@ const find_listed = (id) => listing.find((m) => m.id === id);
 // breaks a rule refuses the launch, naming itself and the rule.
 export function ext_configure(jsModules = []) {
     loaded = [];
+    branchMod = undefined;
     hookCache = {};
     listing = jsModules.map((record) => {
         const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
@@ -209,6 +201,7 @@ export function ext_selector_accept(ids) {
 // one module instance across games in this process without retaining 4.5 MB/run.
 const IMPORT_FROM = /^[ \t]*(?:import|export)\b[^'"`;]*?\bfrom\s*(['"])(.+?)\1|^[ \t]*import\s*(['"])(.+?)\3/gm;
 function module_url(files, path, urls = new Map(), importers = []) {
+    if (urls.has(path)) return urls.get(path);
     if (importers.includes(path)) throw new Error(`${path} imports itself`);
     if (/\bimport\s*\(/.test(files[path])) throw new Error(`${path} uses import()`);
     const source = files[path].replace(IMPORT_FROM, (statement, q1, from, q2, bare) => {
@@ -218,9 +211,21 @@ function module_url(files, path, urls = new Map(), importers = []) {
             throw new Error(`${path} imports ${specifier}, which is not a file of the module`);
         return statement.replace(specifier, module_url(files, target, urls, [...importers, path]));
     });
-    if (!urls.has(path))
-        urls.set(path, 'data:text/javascript;base64,' + btoa(unescape(encodeURIComponent(source))));
+    urls.set(path, 'data:text/javascript;base64,' + btoa(unescape(encodeURIComponent(source))));
     return urls.get(path);
+}
+
+// Keep one compiled module tree across launches, keyed by its exact source bytes.
+// Rebuilding nested data URLs otherwise allocates several MiB on every reload.
+let cachedModuleKey, cachedModuleUrl;
+function module_entry_url(files, entry) {
+    const key = JSON.stringify([entry, Object.entries(files).sort()]);
+    if (key !== cachedModuleKey) {
+        const url = module_url(files, entry);
+        cachedModuleKey = key;
+        cachedModuleUrl = url;
+    }
+    return cachedModuleUrl;
 }
 
 // Static preflight: verify every api.<op> reference (direct, bracketed,
@@ -251,6 +256,7 @@ function check_api_uses(files, ext_provides) {
 // cannot be loaded refuses the game.
 export async function ext_load() {
     loaded = [];
+    branchMod = undefined;
     hookCache = {};
     for (const id of game.ext.enabled)
         if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
@@ -258,7 +264,7 @@ export async function ext_load() {
         try {
             const { ext_api, ext_provides } = await import('./ext_api.js');
             check_api_uses(listed.files, ext_provides);
-            const mod = { ...listed, ...await import(module_url(listed.files, listed.entry)), listeners: {} };
+            const mod = { ...listed, ...await import(module_entry_url(listed.files, listed.entry)), listeners: {} };
             if (typeof mod.install !== 'function') throw new Error('no install(api)');
             if (mod.definition) check_definition(mod);
             for (const [name, build] of Object.entries(mod.levels ?? {}))
@@ -267,6 +273,7 @@ export async function ext_load() {
             // call api.state.set() and api.on() synchronously.
             game.ext.state[mod.id] = { __host_enabled: true };
             loaded.push(mod);
+            if (!branchMod && mod.definition) branchMod = mod;
             mod.api = ext_api(mod);
             mod.install(mod.api);
             if (mod.notices !== undefined && !Array.isArray(mod.notices)) throw new Error('bad notices');
@@ -324,7 +331,7 @@ function check_definition(mod) {
 export const ext_loaded = () => loaded;
 
 // The loaded module that replaces Sokoban, or undefined.
-export const ext_branch = () => loaded.find((mod) => mod.definition);
+export const ext_branch = () => branchMod;
 
 // The module builder that makes the special level `file` in place of its
 // .lua script (a branch level, or a module's replacement for a native level).
@@ -422,7 +429,16 @@ const STATE_DEPTH = 256, VALUE_DEPTH = 5, STRING_LIMIT = 1048576;
 
 // The JSON clone of `value` that a save can hold, or a throw.
 export function ext_storable(key, value) {
-    const clone = value === undefined ? null : JSON.parse(JSON.stringify(value));
+    if (key === '__proto__') throw new TypeError(`api.state.set: a save cannot hold ${key}`);
+    if (value === undefined || value === null || typeof value === 'boolean') return value ?? null;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+    if (typeof value === 'string') {
+        if (value.length > STRING_LIMIT && [...value].length > STRING_LIMIT)
+            throw new TypeError(`api.state.set: a save cannot hold ${key}`);
+        return value;
+    }
+    if (Array.isArray(value) && !value.length) return [];
+    const clone = JSON.parse(JSON.stringify(value));
     const check = (name, member, depth) => {
         // Fast-path UTF-16 length <= STRING_LIMIT before counting code points.
         if (name === '__proto__' || depth > STATE_DEPTH
@@ -520,9 +536,9 @@ export function ext_listen(mod, event, listener) {
 // to know whether to call flush_screen(1).
 export function cloneData(v) {
     if (v == null || typeof v !== 'object') return v;
-    if (Array.isArray(v)) return v.map(cloneData);
+    if (Array.isArray(v)) return v.length ? v.map(cloneData) : [];
     const copy = { ...v };
-    for (const k of Object.keys(copy))
+    for (const k in copy)
         if (copy[k] != null && typeof copy[k] === 'object') copy[k] = cloneData(copy[k]);
     return copy;
 }
@@ -531,9 +547,16 @@ export function ext_hook(event, payload) {
     if (!loaded.length) return;
     const listeners = hookCache[event] ??= loaded.flatMap((mod) => mod.listeners[event] ?? []);
     if (listeners.length) return (async () => {
-        for (const listener of listeners) {
-            const answer = await listener(cloneData(payload));
-            if (HOOKS[event](answer, payload)) return answer;
+        const stop = HOOKS[event];
+        ext_views.hookDepth = (ext_views.hookDepth | 0) + 1;
+        try {
+            for (let i = 0; i < listeners.length; i++) {
+                let answer = listeners[i](cloneData(payload));
+                if (answer && typeof answer.then === 'function') answer = await answer;
+                if (stop(answer, payload)) return answer;
+            }
+        } finally {
+            if (!--ext_views.hookDepth) ext_views.heroCache = null;
         }
     })();
 }

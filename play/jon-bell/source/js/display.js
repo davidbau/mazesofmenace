@@ -8,6 +8,11 @@
 //     monster > top floor object from source square without updating map memory;
 //     re-applied by newsym() (ext_reflection) and _flush_screen_repaint() (ext_reflections).
 //     Module monster colors resolve at the target, as map_glyphinfo does.
+//     Reflected objects retain native pile and gender highlighting via `_glyph_attr(cell)`
+//     and `cell.objpile` passed into `show_glyph_cell()`.
+//   - Extension slide frames pass `resolved = true` to `show_glyph_cell(..., resolved = false)`
+//     so both symset-override and IBM/rogue_ibm_terrain remapping (`!resolved && ...`) are
+//     skipped, preserving captured symsets and landmark symbols without double-remapping.
 //   - Livesnap drawnGlyphs & history: capture_painted_frame() / _capture_painted_cells()
 //     and displayed_glyph_descriptor(loc) feed presentationDocument() in js/livesnap.js;
 //     painted_blank() marks colored/inverse blanks; topline_started() files message metadata.
@@ -16,7 +21,7 @@ import { object_material } from './mkobj_erosion_meta.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot, IMMUTABLE } from './state.js';
 import { ext_mon, ext_reflection, ext_reflections } from './ext_host.js';
-import { SYM_PCHAR, DISP_END, MON_STILL_ARRIVING, PARKEDMONSTER, COPYRIGHT_BANNER_C } from './const.js';
+import { SYM_PCHAR, PARKEDMONSTER, COPYRIGHT_BANNER_C } from './const.js';
 import { hcolor } from './do_name.js';
 import { decode_mixed } from './windows.js';
 import { mixed_to_utf8 } from './utf8map.js';
@@ -253,7 +258,7 @@ export { bot, check_gold_symbol, max_rank_sz, rank_of, rank_to_xlev, timebot, xl
 export { COIN_CLASS_DISP, _ROLE_NAME_TO_IDX, _ROLE_RANKS, _capture_botl, _equipView, _hallucinating_dsp, _live_flying, _live_lev, _mon_mlevel, _statusLine1, _statusLine1Raw, _statusLine2, _statusLine2Parts }; // relocate-fns
 export { Norep, There, You, You_cant, You_feel, You_hear, You_see, Your, gamelog_add, livelog_printf, pline, pline_The, pline_mon, urgent_pline, verbalize } from './pline.js'; // relocate-fns
 export { _You, _disp_Blind, _live_deaf, _pline_body }; // relocate-fns
-export { _show_remembered_glyph };
+export { _show_remembered_glyph, _pline_stop, flush_screen_point, _show_swallow_sym, _hallucinating_dsp as Hallucination };
 
 
 
@@ -520,6 +525,9 @@ const ANSI_COLOR = [
     96, // CLR_BRIGHT_CYAN   14
     97, // CLR_WHITE     15
 ];
+// NOMUX leaves foreground zero (default) when use_darkgray is disabled.
+export const ansiColor = color => color === CLR_BLACK && game.iflags?.wc2_darkgray === false
+    ? ANSI_DEFAULT : ANSI_COLOR[color] ?? ANSI_DEFAULT;
 // ── Terrain to display character + color + DEC flag ──
 // All entries verified against nethack-c/include/defsym.h PCHAR2 entries 90-152.
 // Walls (HWALL/VWALL/corners): defsym CLR_GRAY → JS NO_COLOR (ANSI default=39).
@@ -835,34 +843,6 @@ function _refresh_remembered_wall(rg) {
     if (!rg) return;
     if (rg.wallSymbol) {
         const glyph = _wall_symbol_glyph(rg.wallSymbol, dec_mode());
-        rg.ch = rogue_ibm_terrain() && _EPYX_WALL[rg.wallSymbol]
-            ? _EPYX_WALL[rg.wallSymbol] : glyph.ch;
-        /* display.c:2705 cmap_to_roguecolor: walls are CLR_BROWN, as _epyx_terrain paints them. */
-        rg.color = rogue_ibm_terrain() && _EPYX_WALL[rg.wallSymbol]
-            ? CLR_BROWN : glyph.color;
-        /* C display.c:2784 has_rogue_color: map_glyphinfo re-resolves the
-         * remembered wall through cmap_to_roguecolor (brown). */
-        rg.color = rogue_ibm_color()
-            ? _cmap_to_roguecolor(_WALL_KEY_CMAP[rg.wallSymbol] ?? 1) : glyph.color;
-        /* RogueEpyx walls stay brown (cmap_to_roguecolor, display.c:2712),
-         * as _epyx_terrain painted them. */
-        /* _epyx_terrain paints Epyx walls brown; keep that on repaint */
-        rg.color = rogue_ibm_terrain() && _EPYX_WALL[rg.wallSymbol]
-            ? CLR_BROWN : glyph.color;
-        /* C display.c:2962-2963 cmap_to_roguecolor: walls are CLR_BROWN under
-         * has_rogue_color (same colour _epyx_terrain gives the fresh cell). */
-        rg.color = rogue_ibm_color() && _EPYX_WALL[rg.wallSymbol] ? CLR_BROWN : glyph.color;
-        /* C display.c:2962 cmap_to_roguecolor: Rogue IBM walls are brown */
-        /* RogueEpyx walls paint CLR_BROWN (_epyx_terrain), also on repaint. */
-        /* _epyx_terrain paints RogueEpyx walls CLR_BROWN; keep that colour
-         * when a remembered wall is re-derived. */
-        rg.color = rogue_ibm_terrain() && _EPYX_WALL[rg.wallSymbol]
-            ? CLR_BROWN : glyph.color;
-        rg.color = rogue_ibm_terrain() && _EPYX_WALL[rg.wallSymbol] ? CLR_BROWN : glyph.color;
-        /* _epyx_terrain paints Rogue IBM walls CLR_BROWN (cmap_to_roguecolor,
-         * display.c:2712); a repaint must keep that colour. */
-        rg.color = rogue_ibm_terrain() && _EPYX_WALL[rg.wallSymbol]
-            ? CLR_BROWN : glyph.color;
         const epyx = rogue_ibm_terrain() && _EPYX_WALL[rg.wallSymbol];
         rg.ch = epyx ? _EPYX_WALL[rg.wallSymbol] : glyph.ch;
         /* C display.c:2960-2962 reset_glyphmap: with has_rogue_color a wall
@@ -2465,15 +2445,13 @@ export function carry_gbuf_across_level_rebuild(oldLevel, newLevel) {
  * names one.  `cmap` is the map symbol about to be drawn there, when the
  * caller knows it.  Returns the cell to draw instead, or undefined. */
 export function map_landmark(loc, x, y, ch, cmap) {
-    const mapdesc = game.level.mapdesc;
-    if (!mapdesc) return;
-    const desc = mapdesc[`${x},${y}`];
+    const desc = game.level.mapdesc?.[`${x},${y}`];
     if (!desc || (!desc.glyph && !desc.color)) return;
-    const { glyph, color } = desc, own = terrain_glyph(loc, x, y, true);
-    const shown = cmap ?? (ch === own.ch ? own.cmap : own.cmap === S_ROOM_C && ch === cmap_glyph(S_DARKROOM_C).ch ? S_DARKROOM_C : -1);
-    if (shown !== own.cmap && !(own.cmap === S_ROOM_C && shown === S_DARKROOM_C)) return;
-    const sym = !glyph ? null : glyph.length === 1 ? { ch: glyph, decgfx: false }
-        : cmap_glyph(LOADSYMS.find((s) => s.range === SYM_PCHAR && s.name === glyph).idx);
+    const { glyph, color } = desc, own = terrain_glyph(loc, x, y, true), isRoom = own.cmap === S_ROOM_C;
+    if (cmap != null ? cmap !== own.cmap && !(isRoom && cmap === S_DARKROOM_C)
+        : ch !== own.ch && !(isRoom && ch === cmap_glyph(S_DARKROOM_C).ch)) return;
+    const sym = glyph && (glyph.length === 1 ? { ch: glyph, decgfx: false }
+        : cmap_glyph(LOADSYMS.find((s) => s.range === SYM_PCHAR && s.name === glyph).idx));
     return { ch: sym?.ch, decgfx: sym?.decgfx, color: color ? match_str2clr(color, true) : undefined };
 }
 
@@ -2493,7 +2471,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     const loc = game.level?.at(x, y);
     if (!loc)
         return;
-    const landmark = cls === GLYPHCLS_CMAP && trapType == null && !isWarning && map_landmark(loc, x, y, ch, cmap, decgfx);
+    const landmark = cls === GLYPHCLS_CMAP && trapType == null && !isWarning && map_landmark(loc, x, y, ch, cmap);
     /* display.h: warning_to_glyph()/glyph_to_warning() retain the level even
      * when several warnings use the same symbol or the symbol is not a digit.
      * Legacy resolved-cell callers supply a default warning character. */
@@ -2617,13 +2595,15 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     /* C symbols.c:238-240 and display.c:2653: decoded cmap overrides
      * apply with every primary symset, including default ASCII and DEC.
      * Resolve by glyph identity so remembered terrain uses the same override. */
-    const _overrideCmap = cls === GLYPHCLS_CMAP && !rogue_graphics() && game.go?.ov_primary_syms
-        ? (cmap ?? _default_cmap_at(loc, ch, loc.disp_glyph_color)) : null;
-    const cmapOverride = _overrideCmap != null && game.go.ov_primary_syms[_overrideCmap];
+    const cmapOverride = cls === GLYPHCLS_CMAP && !rogue_graphics()
+        && game.go?.ov_primary_syms?.[cmap ?? _default_cmap_at(loc, ch, loc.disp_glyph_color)];
+    const _ovCmap = cmapOverride && cmap == null ? _default_cmap_at(loc, ch, loc.disp_glyph_color) : cmap;
     /* C display.c:2653,2864: stomach cells use showsyms for every set,
      * including the hand-modelled IBM/DEC sets and SYMBOLS overrides. */
     const rogueOverride = rogue_graphics() && (gs.symset?.[1]?.name
         || game.go?.ov_rogue_syms?.some(sym => sym !== 0));
+    // Extension slide frames pass resolved=true (arguments[14]) to skip remapping.
+    if (!arguments[14]) {
     if (isWarning || cmapOverride || rogueOverride || ((generic_symset() || (!rogue_graphics()
         && (cls === GLYPHCLS_SWALLOW || cls === GLYPHCLS_UNEXPLORED
             || cls === GLYPHCLS_NOTHING))) && !decgfx)) {
@@ -2662,6 +2642,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
                 : symset_cell(sym).ch === ch))
                 loc.disp_ttychar = sym;
         }
+    }
     }
     // A landmark replaces the resolved background, including generic symsets
     // and SYMBOLS overrides; neither may remap its literal glyph back to floor.
@@ -2756,7 +2737,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_cls = cls;
     loc.disp_unmapped = undefined; // painted on this level; see goto_level's gbuf carry
     // C's gbuf retains glyph identity even when colors are disabled.
-    loc.disp_cmap = cls === GLYPHCLS_CMAP ? (cmap ?? (cmapOverride ? _overrideCmap : null))
+    loc.disp_cmap = cls === GLYPHCLS_CMAP ? _ovCmap
         : cls === GLYPHCLS_ENGR ? (loc.typ === CORR ? 24 : 21) : null;
     loc.disp_mon_pm = cls === GLYPHCLS_SWALLOW ? monGlyph
         : cls === GLYPHCLS_MON && monGlyph >= 0 ? glyph_to_mon(monGlyph) : null;
@@ -2887,9 +2868,9 @@ function _levelgen_freeze_flush(frz) {
     // just as the save/restore guard does. goto_level holds that delay after
     // loading the level (do.c:1720-1841); bones cleanup runs before it.
     if (!frz || !frz.pending || suppress_map_output() || game._botlPaintHeld) return;
-    const fc = _mut_cells(frz);
+    _mut_cells(frz);
     for (const [k, c] of frz.pending) {
-        if (c === null) fc.delete(k); else fc.set(k, c);
+        if (c === null) frz.cells.delete(k); else frz.cells.set(k, c);
     }
     frz.pending = null;
 }
@@ -3476,7 +3457,7 @@ export function mon_to_glyph(mon, colorMon = mon) {
     const colorType = !hallu && ext_mon(colorMon?.data?.pmidx ?? colorMon?.mnum ?? colorMon?.mndx);
     const color = rogue_ibm_color() ? (mon.female ? NO_COLOR : CLR_YELLOW)
         : ((colorType?.like === mndx ? colorType.mcolor : undefined) ?? MON_MCOLOR[mndx]);
-    return { ch: monster_symbol(_mon_mlet(mndx)), color, decgfx: false,
+    return { ch: monster_symbol(MON_MLET[mndx]), color, decgfx: false,
              cls: GLYPHCLS_MON, attr: _wizmgender_attr(mon.female),
              glyph: mndx + (mon.female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) };
 }
@@ -3813,7 +3794,8 @@ function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detect
         : (worm_tail ? PM_LONG_WORM_TAIL_DISP : modType ? modType.like : ((mon.mnum ?? mon.mndx) | 0));
     const mlet = (mndx >= 0 && mndx < MON_MLET.length) ? MON_MLET[mndx] : 53; // 53='@' human fallback
     const mch = monster_symbol(mlet);
-    let mcol = modType?.mcolor ?? ((mndx >= 0 && mndx < MON_MCOLOR.length) ? MON_MCOLOR[mndx] : 7);
+    let mcol = (mndx >= 0 && mndx < MON_MCOLOR.length) ? MON_MCOLOR[mndx] : 7;
+    if (modType?.mcolor != null) mcol = modType.mcolor;
     /* C display.c:3010-3065: detected, pet and female Rogue glyphs have
      * NO_COLOR; normal male glyphs are yellow. Hallucination randomizes the
      * species, but retains gender and uses a normal/detected glyph for pets
@@ -3873,8 +3855,10 @@ function _oos_sensed_monster(x, y, loc) {
 /* C worm.c:511-518 glyph selection; display.c:3010-3068 and tty glyph attrs. */
 export function show_detected_monster_glyph(x, y, mndx, mon, detected) {
     if (suppress_map_output() || !isok(x, y)) return;
-    const pet = !detected && !!mon.mtame, modType = ext_mon(mndx), like = modType?.like ?? mndx;
-    let color = modType?.mcolor ?? MON_MCOLOR[like];
+    const pet = !detected && !!mon.mtame;
+    const modType = ext_mon(mndx);
+    if (modType) mndx = modType.like;
+    let color = modType?.mcolor ?? MON_MCOLOR[mndx];
     if (rogue_ibm_color())
         color = (detected || pet || mon.female) ? NO_COLOR : CLR_YELLOW;
     let attr = detected && game.iflags?.wc_inverse !== false
@@ -3883,11 +3867,11 @@ export function show_detected_monster_glyph(x, y, mndx, mon, detected) {
         const pa = game.iflags.wc2_petattr ?? 7;
         attr = pa === 7 ? 1 : pa === 1 ? 2 : pa === 4 ? 4 : 0;
     }
-    _pendingMonGlyph = _monster_glyph_id(like, !!mon.female, detected ? 'detected' : pet ? 'pet' : 'normal');
-    show_glyph_cell(x, y, monster_symbol(_mon_mlet(mndx)), color, false, attr, GLYPHCLS_MON);
+    _pendingMonGlyph = _monster_glyph_id(mndx, !!mon.female, detected ? 'detected' : pet ? 'pet' : 'normal');
+    show_glyph_cell(x, y, monster_symbol(MON_MLET[mndx]), color, false, attr, GLYPHCLS_MON);
     const loc = game.level?.at(x, y);
     if (loc) {
-        loc.disp_mon_pm = like;
+        loc.disp_mon_pm = mndx;
         loc.disp_mon_female = !!mon.female;
         loc.disp_mon_kind = detected ? 'detected' : pet ? 'pet' : 'normal';
     }
@@ -4119,33 +4103,31 @@ export function mon_overrides_region(mon, mx, my) {
  * its source square (the hero, else a monster, else the top object), painted
  * over what the square shows and never remembered. */
 export function show_reflection(x, y, [sx, sy]) {
-    const { u } = game, isHero = sx === u.ux && sy === u.uy;
+    const { u } = game, isHero = sx === u.ux && sy === u.uy, fem = !!game.flags?.female;
     const mon = !isHero && _m_at(sx, sy), obj = game.level.levelObjects[sx]?.[sy];
     /* a hallucinating hero sees a random monster for himself there too */
     let cell = null;
     if (isHero && !_hallucinating_dsp()) {
-        const hg = _hero_glyph(), fem = !!game.flags?.female;
+        const hg = _hero_glyph();
         cell = { ch: hg.ch, color: rogue_ibm_color() ? (fem ? NO_COLOR : CLR_YELLOW) : hg.color, decgfx: false,
             cls: GLYPHCLS_MON, attr: _wizmgender_attr(fem), glyph: _monster_glyph_id(hg.mndx, fem, 'normal') };
     } else if (isHero || mon) {
-        cell = mon_to_glyph(mon || { ...game.youmonst, female: !!game.flags?.female },
-            x === u.ux && y === u.uy ? null : _m_at(x, y));
+        cell = mon_to_glyph(mon || { ...game.youmonst, female: fem }, x === u.ux && y === u.uy ? null : _m_at(x, y));
     } else if (obj) cell = _obj_to_glyph(obj);
     if (cell) {
         // Carry the selected identity into gbuf without rerolling hallucinations.
         _pendingObjFemale = !!cell.female;
         _pendingObjModId = cell.mod_id;
         if (cell.cls === GLYPHCLS_MON) _pendingMonGlyph = cell.glyph;
-        show_glyph_cell(x, y, cell.ch, cell.color, cell.decgfx, cell.attr | 0, cell.cls,
+        show_glyph_cell(x, y, cell.ch, cell.color, cell.decgfx, _glyph_attr(cell), cell.cls,
             false, cell.otyp, cell.corpsenm, cell.ttyp, cell.cmap, cell.objpile);
     }
     return !!cell;
 }
 export function newsym(x, y, waitForDiagnostic = false) {
-    const result = native_newsym(x, y, waitForDiagnostic);
+    native_newsym(x, y, waitForDiagnostic);
     const source = ext_reflection(x, y);
     if (source) show_reflection(x, y, source);
-    return result;
 }
 function native_newsym(x, y, waitForDiagnostic) {
     /* Diagnostic-only visibility provenance; inert unless explicitly enabled. */
@@ -4303,7 +4285,9 @@ function native_newsym(x, y, waitForDiagnostic) {
              * && !worm_tail) display_warning(mon);`  Warning floats a level
              * digit over a hostile the hero cannot otherwise make out. */
             if (!worm_tail && mon_warning(mon)) {
-                show_warning_glyph(x, y, _display_warning_level(mon));
+                const wl = _display_warning_level(mon);
+                const sym = DEF_WARNSYMS[wl] || DEF_WARNSYMS[0];
+                show_mon_or_warn(x, y, sym.ch, _warn_color(sym), false, 0, GLYPHCLS_MON, true, wl);
                 return;
             }
             /* otherwise fall through to C's glyph_is_invisible / _map_location
@@ -4507,7 +4491,7 @@ export function see_monsters() {
     for (let mon = game.fmon; mon; mon = mon.nmon) {
         if (_see_monsters_DEADMONSTER(mon) || PARKEDMONSTER(mon))
             continue;
-        if ((mon.mstate | 0) & MON_STILL_ARRIVING)
+        if ((mon.mstate | 0) & 0x100 /* MON_STILL_ARRIVING */)
             continue;
         newsym(mon.mx, mon.my);
         if (mon.wormno)
@@ -4974,14 +4958,14 @@ function _capture_painted_cells() {
                     // This glyph needs history even before the first render.
                     if (cell.ch === ROGUE_HERO_CH) {
                         row.entries.push([x, _EMPTY_CAPTURE_CELL]);
-                    } else if (cell.ch && (cell.ch !== ' ' || painted_blank(cell.attr, cell.color))) {
+                    } else if (_painted(cell)) {
                         row.entries.push([x, cell]);
                     }
                 }
                 paint.captures[y] = row;
             }
             for (const [x, cell] of row.entries) {
-                if (cell.ch && (cell.ch !== ' ' || painted_blank(cell.attr, cell.color)))
+                if (_painted(cell))
                     cells.set(y * COLNO + x, x === ux && y === uy && heroMon
                         ? _capture_cell_rogue_color(cell, x, y, true, rogueClear)
                         : _capture_cell_rogue_color(cell, x, y, false, rogueClear));
@@ -5006,7 +4990,7 @@ function _capture_painted_cells() {
                     ?? { ch: ' ', color: NO_COLOR, dec: false, attr: 0 };
             /* An inverse blank (sensed ghost/shade, S_ghost ' ' with ATR_INVERSE)
              * is a painted glyph in C (wintty.c:3930-3964), not a gap. */
-            if (cell.ch && (cell.ch !== ' ' || painted_blank(cell.attr, cell.color)))
+            if (_painted(cell))
                 cells.set(y * COLNO + x, (x === (game.u?.ux | 0) && y === (game.u?.uy | 0)
                     && loc?.disp_cls === GLYPHCLS_MON)
                     ? _capture_cell_rogue_color(cell, x, y, true, rogueClear)
@@ -5799,11 +5783,7 @@ const _EMPTY_CAPTURE_CELL = { [IMMUTABLE]: true, ch: ' ', color: NO_COLOR, dec: 
 let _UNEXPLORED_CELL = null;
 const _unexplored_cell = () => (_UNEXPLORED_CELL ??= {
     ..._EMPTY_CAPTURE_CELL, glyphNumber: GLYPH_UNEXPLORED_OFF, unexplored: 0,
-    glyph: {
-        [IMMUTABLE]: true, cls: GLYPHCLS_UNEXPLORED, color: NO_COLOR,
-        cmap: null, ttyp: null, otyp: null, corpsenm: null, female: false,
-        objpile: false, pm: null, kind: null, level: null, swallowSymbol: undefined,
-    },
+    glyph: displayed_glyph_descriptor({ disp_cls: GLYPHCLS_UNEXPLORED, disp_color: NO_COLOR }),
 });
 // Versions belong to display buffers rather than serialized game state.
 // Every writer of the live disp_* paint invalidates its row. New/restored
@@ -5829,10 +5809,11 @@ export function displayed_glyph_descriptor(loc) {
     return {
         [IMMUTABLE]: true,
         cls: loc.disp_is_warning ? 'warning' : loc.disp_cls, color: loc.disp_color,
-        cmap: loc.disp_cmap, ttyp: loc.disp_trap_type, otyp: loc.disp_obj_otyp, mod_id: loc.disp_obj_mod_id,
-        corpsenm: loc.disp_obj_corpsenm, female: loc.disp_cls === 'mon' ? loc.disp_mon_female : loc.disp_obj_female,
-        objpile: loc.disp_obj_pile, pm: loc.disp_mon_pm, kind: loc.disp_mon_kind,
-        level: loc.disp_warning_level, swallowSymbol: loc.disp_swallow_sym,
+        cmap: loc.disp_cmap ?? null, ttyp: loc.disp_trap_type ?? null, otyp: loc.disp_obj_otyp ?? null,
+        mod_id: loc.disp_obj_mod_id, corpsenm: loc.disp_obj_corpsenm ?? null,
+        female: !!(loc.disp_cls === 'mon' ? loc.disp_mon_female : loc.disp_obj_female),
+        objpile: !!loc.disp_obj_pile, pm: loc.disp_mon_pm ?? null, kind: loc.disp_mon_kind ?? null,
+        level: loc.disp_warning_level ?? null, swallowSymbol: loc.disp_swallow_sym,
     };
 }
 function _buffered_capture_cell(loc, x, y) {
@@ -5970,21 +5951,21 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
      * the in_mklev terminal is painted from, _levelgen_paint_frame). */
     if (frz && frz.cells && frz.liveGbuf && frz.pending) {
         const tgt = _levelgen_paint_frame();
-        const maps = new Set([_mut_cells(frz), _mut_cells(tgt)]);
+        _mut_cells(frz); _mut_cells(tgt);
         for (const [k, c] of frz.pending) {
             const y = Math.trunc(k / COLNO), x = k % COLNO;
             if (y + 1 >= ymax || x < Math.max(1, xmin)) continue;
-            for (const m of maps)
+            for (const m of new Set([frz.cells, tgt?.cells]))
                 if (m) { if (c === null) m.delete(k); else m.set(k, c); }
         }
     }
     if (frz && frz.cells && frz.gbufCells) {
-        const fc = _mut_cells(frz);
+        _mut_cells(frz);
         for (let y = 0; y < ROWNO && y + 1 < ymax; y++)
             for (let x = Math.max(1, xmin); x < COLNO; x++) {
                 const k = y * COLNO + x;
                 const c = frz.gbufCells.get(k);
-                if (c) fc.set(k, c); else fc.delete(k);
+                if (c) frz.cells.set(k, c); else frz.cells.delete(k);
             }
     }
     for (let y = 0; y < ROWNO && y + 1 < ymax; y++)
@@ -6084,7 +6065,8 @@ function _snapCellAt(x, y, trackEpyx = _needs_epyx_phys()) {
 /* A blank glyph the tty prints inverse or in a colour (S_air, a ghost's
  * S_ghost) is a cell of the screen, not a gap (wintty.c tty_print_glyph). */
 export const painted_blank = (attr, color) => !!(attr & 1)
-    || (ANSI_COLOR[color ?? NO_COLOR] ?? ANSI_DEFAULT) !== ANSI_DEFAULT;
+    || ansiColor(color ?? NO_COLOR) !== ANSI_DEFAULT;
+const _painted = (c) => c.ch && (c.ch !== ' ' || painted_blank(c.attr, c.color));
 
 // ── Serialize a map row with DEC line-drawing and ANSI colors ──
 // Exported for js/windows.js _getlin_clear_message_window: the docorner() inside
@@ -6133,7 +6115,9 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
     let same = cache.output !== undefined;
     let firstCol = -1, lastCol = -1;
     for (let x = xlo; x <= xhi; x++) {
-        const cell = _snapCellAt(x, y, trackEpyx);
+        const cell = live && !trackEpyx
+            ? _buffered_capture_cell(game.level.locations[x]?.[y], x, y)
+            : _snapCellAt(x, y, trackEpyx);
         const prev = cells[x];
         if (prev !== cell && (!prev || prev.ch !== cell.ch
             || prev.color !== cell.color || prev.dec !== cell.dec
@@ -6143,7 +6127,7 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
         /* C wintty.c:3930-3964 prints inverse spaces too (for example,
          * MG_BW_ENGR with Blank symbols). Include them in the row bounds,
          * just as the serialization loop below includes them in its output. */
-        if (cell.ch && (cell.ch !== ' ' || painted_blank(cell.attr, cell.color))) {
+        if (_painted(cell)) {
             if (firstCol < 0)
                 firstCol = x;
             lastCol = x;
@@ -6248,7 +6232,7 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
             output += '\x1b[7m';
             activeInverse = true;
         }
-        let wantAnsi = ANSI_COLOR[color] ?? ANSI_DEFAULT;
+        let wantAnsi = ansiColor(color);
         /* petattr:bold (wintty.c term_start_attr(ATR_BOLD)): the recording has
          * the bold SGR fused with the colour, \e[1;97m, and closed by \e[0m
          * right after the glyph.  attr bit 2 is terminal.js's ATR_BOLD. */
@@ -6466,7 +6450,7 @@ export function hitpointbar_status1(title, stats, align, ulevel, Upolyd) {
         const hpField = `HP:${curhp}(${maxhp0})`;
         const hh = (_hs ? _hs.hpTempRule : _status_hp_temp_rule(curhp, maxhp0))
             || _status_field_hilites(hpField).get(0);
-        if (hh && hh.color !== NO_COLOR) sgr = `\x1b[7;${ANSI_COLOR[hh.color] ?? ANSI_DEFAULT}m`;
+        if (hh && hh.color !== NO_COLOR) sgr = `\x1b[7;${ansiColor(hh.color)}m`;
     }
     if (game._hpbarPlain) {
         /* wintty.c:4600: a title-only update left tty_status[BL_TITLE].attr 0 */
@@ -6514,7 +6498,7 @@ function _status_hp_temp_rule(cur, max) {
  * bright-black, never plain 30; CLR_GRAY/NO_COLOR emit no colour code). */
 function _hl_color(name) {
     const c = match_str2clr(name, true);
-    return c >= 0 && c < 16 ? ANSI_COLOR[c] : undefined;
+    return c >= 0 && c < 16 ? ansiColor(c) : undefined;
 }
 /* A hilite_status rule added through the 'O' menu's getlin arm (botl.c:4212-
  * 4218) is stored as {fld, str, spec}: C keeps the typed text verbatim in
@@ -6591,7 +6575,7 @@ function _hilite_pick(fld, v, txt) {
     if (fld === 'title' && game._statusRulesPending) {
         const saved = game._statusFieldColors?.title;
         if (saved && saved.text.slice(String(game.plname || '').length + 5) === txt?.trimEnd())
-            return saved.rule ? { col: ANSI_COLOR[saved.rule.color], attr: saved.rule.attr } : null;
+            return saved.rule ? { col: ansiColor(saved.rule.color), attr: saved.rule.attr } : null;
     }
     let rule = null, exact = false, minV = Infinity, maxV = -Infinity, abs = false;
     for (const r of _hilite_rules()) {
@@ -7244,14 +7228,12 @@ function _status_hp_crit_rule_active(cur, max, dir = 0) {
 /* Locate BL_WEAPON / BL_ARMOR / BL_TERRAIN / BL_VERS on a rendered status row
  * (row 3 in 3-line layout, row 2 in 2-line layout).  Walks backward from the
  * end of the row so a condition word like "Stone" never shadows terrain "Stone". */
+const _escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let _dlmGoldCh = null, _dlmGoldRe = null;
 function _locate_extra_tfields(row) {
     const plain = String(row).replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(+n)).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
     const gc = gold_status_char();
-    if (gc !== _dlmGoldCh) {
-        _dlmGoldCh = gc;
-        _dlmGoldRe = new RegExp(`^(\\S.*?)(?= +${gc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:)`);
-    }
+    if (gc !== _dlmGoldCh) _dlmGoldRe = new RegExp(`^(\\S.*?)(?= +${_escRe(_dlmGoldCh = gc)}:)`);
     const dlm = _dlmGoldRe.exec(plain);
     let desc = '', from = -1;
     if (dlm && !_threeStatusLines()) {
@@ -7287,11 +7269,11 @@ function _locate_extra_tfields(row) {
     found.reverse();
     return { dlm, desc, plain, extras: found };
 }
-const statusLabelPatterns = new Map();
+const _labelRes = new Map();
 function status_label_match(label, row) {
-    let pattern = statusLabelPatterns.get(label);
-    if (!pattern) statusLabelPatterns.set(label, pattern = new RegExp(`(?:^| )(${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\S*)`));
-    return pattern.exec(row);
+    let re = _labelRes.get(label);
+    if (!re) _labelRes.set(label, re = new RegExp(`(?:^| )(${_escRe(label)}\\S*)`));
+    return re.exec(row);
 }
 function _status_field_hilites(row) {
     /* C botl.c:1525-1544,1575-1582: a field re-sent only because its
@@ -7736,7 +7718,7 @@ const _STATUS_BOT_FIELDS = [
     /* BL_LEVELDESC is ANY_STR: compare_blstats() uses sgn(strcmp(prev, curr)),
      * reversing the direction of an ordinary numeric comparison (botl.c:1874). */
     /* botl.c:463-464: "Tutorial:%-2d" in the tutorial branch */
-    ['dungeon-level', /^((?:Dlvl|Tutorial):-?\d+|Home \d+|Fort Ludios|End Game|\w+ Plane)(?= )/,
+    ['dungeon-level', /^((?:Dlvl|Tutorial):-?\d+|Home \d+|Fort Ludios|End Game|Earth|Air|Fire|Water|\w+ Plane)(?= |$)/,
         (m) => [m.index, m[0].length], (m) => m[1]],
     /* BL_TITLE is ANY_STR too (botl.c:704): compare_blstats() is
      * sgn(strcmp(prev, curr)) (botl.c:1874), and 'up'/'down' parse as plain
@@ -7959,7 +7941,7 @@ export function status_hpbar_attr_eval() {
         const rk = tm[1].slice(String(game.plname || '').length + 5);
         const pr = t.rule ? null : _hilite_pick('title', 0, rk);
         game._hpbarTitleHl = t.rule
-            ? { col: ANSI_COLOR[t.rule.color] ?? ANSI_DEFAULT, attr: t.rule.attr | 0 }
+            ? { col: ansiColor(t.rule.color), attr: t.rule.attr | 0 }
             : pr ? { col: pr.col, attr: (pr.attr | 0) | (pr.bold ? ATR_BOLD : 0) } : null;
     }
 }
@@ -7984,6 +7966,8 @@ function _status_temp_hilites(row, cells) {
         ..._STATUS_BOT_FIELDS,
         ...extraEntries,
     ];
+    const tm = /\sT:(\d+)/.exec(row);
+    const rowMoves = tm ? +tm[1] : (game.moves | 0);
     for (const [fname, re, span, valOf, preMatched] of fields) {
         const m = preMatched ?? re.exec(row);
         if (!m) continue;
@@ -8055,8 +8039,6 @@ function _status_temp_hilites(row, cells) {
         /* A frozen row (a --More-- frame holding the pline-time paint, its T:
          * behind svm.moves) predates the bot() eval that already saw the newer
          * value; repainting it is not a change. */
-        const tm = /\sT:(\d+)/.exec(row);
-        const rowMoves = tm ? +tm[1] : (game.moves | 0);
         const frozen = botField && rowMoves < (game.moves | 0);
         let chg = frozen ? 0
             : fname === 'experience' && h.percentSlots ? 0
@@ -8130,7 +8112,7 @@ function _cond_res() {
             for (let k = 1; k < sp.length - 1; k++) tails.push([sp.slice(k), new RegExp(`(?<=${terr})()(${sp.slice(k)})(?= |$)`, 'g')]);
             for (let k = sp.length - 1; k >= 3; k--) heads.push([sp.slice(0, k), new RegExp(`( )(${sp.slice(0, k)})(?= )`, 'g')]);
         }
-        return { exact, tails, heads };
+        return [exact, tails, heads];
     });
 }
 function _status_condition_hilites(row) {
@@ -8157,31 +8139,26 @@ function _status_condition_hilites(row) {
     let anyCond = 0;
     if (!titleRow && !st3) for (let k = 0; k < 24; k++) anyCond |= ch[k];
     if (anyCond) {
-        const res = _cond_res();
-        const acAt = Math.max(0, row.indexOf(' AC:'));
+        const res = _cond_res(), acAt = Math.max(0, row.indexOf(' AC:'));
         const hasTerr = _COND_TERR_RE.test(row.slice(acAt));
         const find = (list) => {
-            for (const [sp, re] of list) {
-                re.lastIndex = acAt;
-                const m = re.exec(row);
-                if (m) return [m, sp];
-            }
-            return null;
+            for (const [sp, re] of list) { re.lastIndex = acAt; const m = re.exec(row); if (m) return [m, sp]; }
         };
-        for (let i = 0; i < COND_NAMES.length; i++) {
+        if (!titleRow && !st3) COND_NAMES.forEach((cname, i) => {
             const bit = 1 << i;
-            if (!(anyCond & bit)) continue;
+            if (!(anyCond & bit)) return;
             let color = NO_COLOR, attr = 0;
             for (let k = 0; k < 16; k++) if (ch[k] & bit) { color = k; break; }
             for (const [slot, a] of _CA) if (ch[slot] & bit) attr |= a;
-            if (color === NO_COLOR && !attr) continue;
-            const hit = find(res[i].exact) ?? (hasTerr ? find(res[i].tails) : null) ?? find(res[i].heads);
-            if (!hit) continue;
+            if (color === NO_COLOR && !attr) return;
+            const [exact, tails, heads] = res[i];
+            const hit = find(exact) || (hasTerr && find(tails)) || find(heads);
+            if (!hit) return;
             const [at, shown] = hit;
-            if (held && new RegExp(` ${shown}(?= |$)`).test(game._statusHeldRow || '')) continue;
+            if (held && new RegExp(` ${shown}(?= |$)`).test(game._statusHeldRow || '')) return;
             for (let c = at.index + at[1].length; c < at.index + at[1].length + shown.length; c++)
                 cells.set(c, { color, attr });
-        }
+        });
     }
     for (const [c, h] of fields) cells.set(c, h);
     return cells;
@@ -8298,7 +8275,7 @@ function _status_sgr_open(h) {
      * formatter, rather than inherit them (for example gold's bold rule). */
     const codes = [0];
     codes.push(..._status_attr_codes(h.attr));
-    if (h.color !== NO_COLOR) codes.push(ANSI_COLOR[h.color] ?? ANSI_DEFAULT);
+    if (h.color !== NO_COLOR) codes.push(ansiColor(h.color));
     return `\x1b[${codes.join(';')}m`;
 }
 export function _status_sgr(raw) {
@@ -8342,7 +8319,8 @@ function _status_sgr_fields(raw) {
             let run = 1;
             while (run < gap.length && hl.get(c + run) === h) run++;
             if (run < gap.length) gaps.set(c + run, { length: gap.length - run });
-            out += run === gap.length && gap.code ? gap.code
+            out += h ? ' '.repeat(run)
+                : run === gap.length && gap.code ? gap.code
                 : run < 5 ? ' '.repeat(run) : `\x1b[${run}C`;
             c += run - 1;
         } else out += row[c];
@@ -8940,7 +8918,8 @@ let _encCapLast = null; /* the BL_CAP value last sent (botl.c sends a field only
 /* wintty.c shrink_enc(): BL_CAP becomes " <word>", a lone blank when the hero
  * is unencumbered; it sits before the conditions, or before the optional
  * fields (`tail`) when there are none. */
-function _insertEncSpace(str, tail) {
+let _fitTail = '';
+function _insertEncSpace(str) {
     const encRe = / (?:Burdened|Burden|Brd|Stressed|Stress|Strs|Strained|Strain|Strn|Overtaxed|Overtax|Ovtx|Overloaded|Overload|Ovld)(?= |$)/;
     if (encRe.test(str)) return str;
     const names = ['Grab','Grb','Gr','Stone','Ston','Sto','Slime','Slim','Slm','Strngl','Stngl','Str',
@@ -8950,7 +8929,7 @@ function _insertEncSpace(str, tail) {
         'Parlyz','Para','Par','Zzz','Zz','Slip','Slp','Sl','Submrg','Subm','Sm','Teth','Tth','Te',
         'Trap','Trp','Tr','Out','KO','WLegs','Leg','Lg','UHold','UHld','UHd'];
     const m = new RegExp(` (?:${names.join('|')})(?= |$)`).exec(str);
-    const at = m ? m.index : str.length - tail.length;
+    const at = m ? m.index : str.length - _fitTail.length;
     return `${str.slice(0, at)} ${str.slice(at)}`;
 }
 /* C botl.c:781-815 conditions[].text[0..2] spellings, long/medium/short (cond_shrinklvl). */
@@ -8973,7 +8952,8 @@ const _COND_SPELL = [
 let _fitMemo = null; /* repeated identical renders of one frame must not re-run the shrink state */
 stateRoot(() => [_dlvlField, _encSpace, _encCapLast, _fitMemo],
     saved => { [_dlvlField, _encSpace, _encCapLast, _fitMemo] = saved; });
-export function fit_status_line_width(s, width = 79, tail = '') {
+export function fit_status_line_width(s, width = 79) {
+    _fitTail = arguments[2] || '';
     /* wintty.c:4591-4626,4995: fitting belongs to a status paint. A deferred
      * more() can display an older paint after the next bot() has changed the
      * BL_CAP shrink blank; retain the fitted text with that paint's snapshot. */
@@ -8984,12 +8964,12 @@ export function fit_status_line_width(s, width = 79, tail = '') {
     if (memo?.has(key)) return memo.get(key);
     let out;
     if (_fitMemo && _fitMemo.s === s && _fitMemo.width === width) out = _fitMemo.out;
-    else out = _fit_status_line_width(s, width, tail);
+    else out = _fit_status_line_width(s, width);
     _fitMemo = { s, width, out };
     memo?.set(key, out);
     return out;
 }
-function _fit_status_line_width(s, width, tail) {
+function _fit_status_line_width(s, width) {
     /* C wintty.c:4571-4573: every BL_CAP the core sends is full length and
      * resets enc_shrinklvl, so a changed encumbrance drops shrink_enc()'s
      * lone blank until the next make_things_fit() needs it again. */
@@ -9014,11 +8994,11 @@ function _fit_status_line_width(s, width, tail) {
         _dlvlField.lastIn = s; /* a changed status flush re-runs make_things_fit, which starts at shrink_dlvl(0) */
         if (_dlvlField.cur !== lm[1])
             s = _dlvlField.cur + s.slice(lm[1].length);
-        if (_encSpace || _dlvlField.encSpace) s = _insertEncSpace(s, tail);
+        if (_encSpace || _dlvlField.encSpace) s = _insertEncSpace(s);
     } else if (_encSpace || _dlvlField?.encSpace) {
         /* named-level rows ("Astral Plane") share the same BL_CAP blank: shrink_enc() set it
          * globally (wintty.c:4860-4868), so an overflowing row keeps it before truncation. */
-        s = _insertEncSpace(s, tail);
+        s = _insertEncSpace(s);
     }
     if (s.length <= width) return s;
     /* C wintty.c make_things_fit() advances cond_shrinklvl globally: it
@@ -9049,7 +9029,7 @@ function _fit_status_line_width(s, width, tail) {
     ];
     let encBase = last;
     if (!_encSpace && !_dlvlField?.encSpace) {
-        encBase = _insertEncSpace(encBase, tail);
+        encBase = _insertEncSpace(encBase);
         if (encBase !== last) {
             _encSpace = true;
             if (_dlvlField) _dlvlField.encSpace = true;
@@ -9743,10 +9723,12 @@ const unpainted_topline = () => String(game._pending_message
 /* Whether the tty cursor still stands where the last pline left it: no flush
  * since has printed on the map or parked the cursor on the hero. */
 let _cursor_after_pline = false;
+// A direct status paint can leave the animation cursor away from both map and topline.
+let _cursor_after_status;
 /* Whether the top line held a message when a flush last moved the cursor. */
 let _topline_up_at_map_cursor = false;
-stateRoot(() => [_cursor_after_pline, _topline_up_at_map_cursor],
-    saved => { [_cursor_after_pline, _topline_up_at_map_cursor] = saved; });
+stateRoot(() => [_cursor_after_pline, _topline_up_at_map_cursor, _cursor_after_status],
+    saved => { [_cursor_after_pline, _topline_up_at_map_cursor, _cursor_after_status] = saved; });
 
 export function anim_frame_info() {
     const screen = game._screen_output;
@@ -9762,10 +9744,10 @@ export function anim_frame_info() {
     let text = unpainted_topline();
     /* Clearing a message off the top line homes the cursor
      * (wintty.c tty_clear_nhwindow), where it stands likewise. */
-    if (!text && (_cursor_after_pline || _topline_up_at_map_cursor) && screen.startsWith('\n'))
+    if (!text && !_cursor_after_status && (_cursor_after_pline || _topline_up_at_map_cursor) && screen.startsWith('\n'))
         return { screen, owed: 0, cursor: [0, 0, 1] };
     if (!text || text.endsWith('--More--'))
-        return { screen, owed: 0 };
+        return { screen, owed: 0, cursor: _cursor_after_status };
     const rows = screen.split('\n');
     if (rows.length < 2)
         return { screen, owed: 0 };
@@ -9818,7 +9800,7 @@ export function anim_frame_info() {
      *    wipes the line (wintty.c:2277-2283) and paging resumes from it: the
      *    frame is then due only after the pages of the text from that
      *    message on (e.g. "The steam vortex engulfs you!" after an ESC).
-     * Each entry is null or { screen, more }: the topline at the delay, and
+     * Each entry is null or { screen, more, cursor? }: the topline at the delay, and
      * how many further --More-- dismissals precede it. */
     const urgent = game._topl_urgent_marks || [];
     const pagesFrom = (t, tj) => {
@@ -9854,14 +9836,17 @@ export function anim_frame_info() {
             escScreens.push(pagesFrom(text.slice(laterUrgent),
                 joins.filter(j => j >= laterUrgent).map(j => j - laterUrgent)));
         else
-            escScreens.push({ screen: withTopl(forced ? '' : owner), more: 0 });
+            escScreens.push({ screen: withTopl(forced ? '' : owner), more: 0,
+                // Later suppressed plines still flush_screen(1), moving the cursor off the owner.
+                cursor: forced || segs.length > 1
+                    ? [game.nhDisplay?.cursorCol ?? 0, game.nhDisplay?.cursorRow ?? 0, 1] : undefined });
         if (!text) break;
     }
     /* A pline since the last print on the map left the tty cursor at the end
      * of its text (topl.c redotoplin); flush_screen(0) with nothing to print
      * does not move it (display.c:2343). */
     const cursor = _cursor_after_pline && _topl_visualLen(text) < TOPL_CO
-        ? [_topl_visualLen(text), 0, 1] : undefined;
+        ? [_topl_visualLen(text), 0, 1] : _cursor_after_status;
     return { screen: withTopl(text), owed, escScreens, cursor };
 }
 /* The cells a one-row --More-- page left on row 0 when it was dismissed by
@@ -10214,7 +10199,9 @@ function _buildScreenOutput() {
     if (game._pending_message || game._topl_sticky) game._redrawClean = false;
     if (typeof game._redrawClean === 'string') {
         game._screen_output = game._redrawClean;
-        if (game.level) _save_body_cache(game._redrawClean, _map_paint_cache(game.level), _threeStatusLines());
+        // Undo replay installs a fresh level graph; refresh its body cache once.
+        if (game.level && (_SCREEN_BODY_CACHE.level !== game.level || _SCREEN_BODY_CACHE.screen !== game._redrawClean))
+            _save_body_cache(game._redrawClean, _map_paint_cache(game.level), _threeStatusLines());
         display.setCursor(game.u.ux - 1, map_curs_row(game.u.uy));
         return;
     }
@@ -10249,19 +10236,19 @@ function _buildScreenOutput() {
             return;
         }
     }
-    const _rows3 = _threeStatusLines(), _paint = game.level && _map_paint_cache(game.level), _c = _SCREEN_BODY_CACHE;
-    const _row0Fast = !!_paint && !(game._inMovemonMore || game._levelgenPaintFreeze
-        || game._physBlankToDocrt || game._docrtTextBackdrop || game._map_blanked
-        || game._status_blanked || game._tutorialStatusOverride || _prompt_physical_status_rows()
-        || _status_blank_after_docrt() || game._epyxPhys || game._ttyClipYmax !== undefined
-        || game._map_corner || game._statusCornerClips
-        || game.disp?.botl || game.disp?.botlx || game.disp?.time_botl);
-    if (_row0Fast && _c.level === game.level && _c.gen === _paint.gen && _c.botlSeq === (game._botlPaintSeq | 0)
-        && _c.moves === (game.moves | 0) && _c.rows3 === _rows3 && _c.screen === game._screen_output) {
-        game._screen_output = _c.screen = _toplStr(game._pending_message || game._topl_sticky || '') + _c.tail;
+    const g = game, _rows3 = _threeStatusLines(), _paint = g.level && _map_paint_cache(g.level), _c = _SCREEN_BODY_CACHE;
+    const _row0Fast = !!_paint && !(g._inMovemonMore || g._levelgenPaintFreeze
+        || g._physBlankToDocrt || g._docrtTextBackdrop || g._map_blanked
+        || g._status_blanked || g._tutorialStatusOverride || _prompt_physical_status_rows()
+        || _status_blank_after_docrt() || g._epyxPhys || g._ttyClipYmax !== undefined
+        || g._map_corner || g._statusCornerClips
+        || g.disp?.botl || g.disp?.botlx || g.disp?.time_botl);
+    if (_row0Fast && _c.level === g.level && _c.gen === _paint.gen && _c.botlSeq === (g._botlPaintSeq | 0)
+        && _c.moves === (g.moves | 0) && _c.rows3 === _rows3 && _c.screen === g._screen_output) {
+        g._screen_output = _c.screen = _toplStr(g._pending_message || g._topl_sticky || '') + _c.tail;
         if (display.grid) {
-            _paint_grid_row(display, 0, null, game._pending_message || '');
-            if (game.u?.ux > 0) display.setCursor(game.u.ux - 1, map_curs_row(game.u.uy));
+            _paint_grid_row(display, 0, null, g._pending_message || '');
+            if (g.u?.ux > 0) display.setCursor(g.u.ux - 1, map_curs_row(g.u.uy));
         }
         return;
     }
@@ -10443,6 +10430,19 @@ function _status_changed_end(prevRows, last) {
         e++;
     return e;
 }
+/** A direct bot() paint moves the tty cursor too (mhitu.c:935), without a map flush. */
+export function status_cursor_after_bot(prevRows, statusRows, reset) {
+    const last = statusRows.at(-1);
+    const col = reset ? _status_plain_len(last) : _status_changed_end(prevRows, last);
+    // Map row 20 can cover status row 1; compare its text only when that status row is intact.
+    if (col >= 0 || statusRows.some((row, i) => (statusRows.length !== 3 || i > 0 || game._status1Whole)
+        && row !== prevRows[24 - statusRows.length + i])) {
+        // render_status() visits every row; an unchanged final row leaves its cursor at column zero.
+        _cursor_after_status = [Math.max(0, col), 23, 1];
+        _cursor_after_pline = false;
+        return _cursor_after_status;
+    }
+}
 function _status_plain_len(status1) {
     return String(status1 || '').replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(+n))
         .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trimEnd().length;
@@ -10549,7 +10549,7 @@ export function _status_row1_whole_with_tail(status1) {
             if (Math.abs((game.u.uy | 0) - y) > 1) return false;
             if (x < ux - 1 || x > ux + 1) return false;
             const cell = _snapCellAt(x, y);
-            return !!(cell.ch && (cell.ch !== ' ' || painted_blank(cell.attr, cell.color)));
+            return !!_painted(cell);
         };
         let out = '', x = 1;
         while (x < COLNO) {
@@ -10585,7 +10585,7 @@ export function _status_row1_whole_with_tail(status1) {
     let pad = len + 1 - (head.length - out.length);
     for (let x = len + 1; x < COLNO; x++) {
         const cell = _snapCellAt(x, y);
-        if (erased(x) || !(cell.ch && (cell.ch !== ' ' || painted_blank(cell.attr, cell.color)))) continue;
+        if (erased(x) || !_painted(cell)) continue;
         let e = x;
         while (e + 1 < COLNO && !erased(e + 1)) e++;
         out += ' '.repeat(x - pad) + render_map_row(y, x, e, true);
@@ -10653,7 +10653,7 @@ export function _status_row1_map_overlay(status1) {
         } else if (cell.held && !cell.hero && game._r1wipe?.overDel?.get(x) === cellSig(cell)) {
             return false;
         }
-        return !!(cell.ch && (cell.ch !== ' ' || painted_blank(cell.attr, cell.color)));
+        return !!_painted(cell);
     };
     /* wintty.c:5251-5256: finalx[row][NOW] runs past unchanged fields too
      * (x += tlth, wintty.c:5236-5238), so a PARTIAL paint that leaves row 1
@@ -13638,7 +13638,7 @@ function _topl_stop_clear_after_more() {
 
 // Keep the complete MSGTYP_STOP operation available to an asynchronous
 // caller that must wait for a synchronous helper's un-awaited pline().
-export async function _pline_stop() {
+async function _pline_stop() {
     const g = game;
     if (g && (g._topl_win_stop || g._topl_win_stop_armed))
         return;
@@ -13787,10 +13787,12 @@ export async function await_menu_key(rerender, selectors, gacc, how, onToggle, s
     /* C wintty.c:1334-1399,1565-1612 counting/count/reset_count: digits build
      * a count; ESC while counting only stops the count (the next loop turn
      * clears `counting`), so a second ESC is needed to cancel. */
-    let counting = false, count = 0, countBig = 0n, reset_count = true;
+    let counting = false, count = 0, reset_count = true;
+    let countBig = 0n;
     for (;;) {
-        if (reset_count) { counting = false; count = 0; countBig = 0n; }
+        if (reset_count) { counting = false; count = 0; }
         else reset_count = true;
+        if (!counting) countBig = 0n;
         const raw = await nhgetch();
         const rawc = typeof raw === 'number' ? raw : (raw?.charCodeAt(0) ?? 0);
         /* C wintty.c:1552-1561 — an explicit selector or group accelerator of
@@ -14019,7 +14021,7 @@ function _apply_getpos_frame_pending() {
         }
     }
 }
-export function flush_screen_point(mode) {
+function flush_screen_point(mode) {
     _apply_getpos_frame_pending();
     _levelgen_freeze_flush(game?._levelgenPaintFreeze);
     _levelgen_window_flush_note();
@@ -14602,8 +14604,8 @@ function _flush_screen_repaint(mode) {
         _buildScreenOutput();
         _flush_ran_bot = _last_flush_forced_cursor = false;
         _last_flush_status_end = null;
-        _cursor_moved_topl_seq = game._toplShownSeq | 0;
-        _cursor_homed = _cursor_after_pline = _topline_up_at_map_cursor = false;
+        _cursor_after_pline = _topline_up_at_map_cursor = false;
+        _cursor_after_status = undefined;
         return;
     }
     /* C display.c:2220-2221 returns before bot(), the gnew walk and curs()
@@ -14730,22 +14732,9 @@ function _flush_screen_repaint(mode) {
     _last_flush_status_end = null;
     if (_flush_ran_bot && !mode && !_forcedCurs) {
         const rows = String(game._screen_output || '').split('\n');
-        const last = rows[rows.length - 1];
-        /* wintty.c:4660-4730: bot() with no changed field writes nothing, so
-         * the tty cursor stays where the caller's curs() put it. */
-        const _sce = rows.length === 24 ? _status_changed_end(_prevRows, last) : 0;
-        if (rows.length === 24 && _sce >= 0 && _status_plain_len(last) > 0)
-            _last_flush_status_end = [_sce, 23];
-        /* wintty.c:4660-4730 check_fields() redraws changed fields only.
-         * BL_RESET forces every field, including the unchanged row tail;
-         * an ordinary BL_FLUSH retains the changed-field endpoint above. */
-        /* a blanked status (nothing to print) leaves the caller's curs() standing */
-        if (rows.length === 24 && _flush_had_botlx && _status_plain_len(last) > 0)
-            _last_flush_status_end = [_status_plain_len(last), 23];
-    }
-    if (mode || _forcedCurs || _last_flush_status_end) {
-        _cursor_moved_topl_seq = game._toplShownSeq | 0;
-        _cursor_homed = false;
+        if (rows.length === 24 && _status_plain_len(rows[23]) > 0)
+            _last_flush_status_end = status_cursor_after_bot(_prevRows,
+                rows.slice(_threeStatusLines() ? 21 : 22), _flush_had_botlx)?.slice(0, 2) ?? null;
     }
     /* gnew cells printed (display.c:2256) — but not under delay_flushing,
      * where C's flush returned before the print loop (display.c:2225). */
@@ -14772,14 +14761,16 @@ function _flush_screen_repaint(mode) {
     // Applied after _buildScreenOutput, which is this port's paint step and
     // walks the terminal cursor across every cell it writes; C's repaint loop
     // and the cursor it leaves behind are the same statement.
-    if (_forcedCurs && !mode) {
+    const writtenCursor = _forcedCurs || _last_flush_status_end;
+    if (writtenCursor && !mode) {
         const disp = game?.nhDisplay;
         if (disp) {
-            disp.cursorCol = _forcedCurs[0];
-            disp.cursorRow = _forcedCurs[1];
+            disp.cursorCol = writtenCursor[0];
+            disp.cursorRow = writtenCursor[1];
         }
     }
-    if (_forcedCurs || mode) {
+    if (writtenCursor || mode) {
+        _cursor_after_status = undefined;
         _cursor_after_pline = false;
         _topline_up_at_map_cursor = !String(game._screen_output).startsWith('\n');
     }
@@ -15207,48 +15198,41 @@ export async function pline_more(text, ...args) { pline_started(text); return fo
 // Later plines can join that buffer while the saved copy retains its old text.
 export function checkpoint_topline() {
     topline_started();
-    const h = _msg_history_arr(), last = h.at(-1);
-    const buffer = game._pending_message || game._resultMessage || (game._toplEmptyAfterSuppress ? '' : last) || '';
+    const g = game, h = _msg_history_arr(), last = h.at(-1);
+    const buf = g._pending_message || g._resultMessage || (g._toplEmptyAfterSuppress ? '' : last) || '';
     // Deferred output may still contain several update_topl pages. C has
     // already filed all but the last when save_currentstate copies toplines.
-    const pages = buffer === last || game._getlin_hist?.has(buffer) ? [buffer] : _topl_more_pages(buffer, _topl_joins_snapshot(buffer));
+    const pages = buf === last || g._getlin_hist?.has(buf) ? [buf] : _topl_more_pages(buf, _topl_joins_snapshot(buf));
     const text = pages.at(-1);
-    game._ckptToplSlot = (game.flags.ins_chkpt ?? true) ? text || null : null;
-    game._ckptToplHistoryLength = h.length + (text ? pages.length - 1 - pages.lastIndexOf(last) : 0);
-    const start = (game._messageStarts ?? []).find(_match_start(text));
-    game._ckptToplMove = start ? start.move : last === text ? game._msg_moves.at(-1) : game._topl_move;
+    g._ckptToplSlot = (g.flags.ins_chkpt ?? true) ? text || null : null;
+    g._ckptToplHistoryLength = h.length + (text ? pages.length - 1 - pages.lastIndexOf(last) : 0);
+    const start = (g._messageStarts ?? []).find(_match_start(text));
+    g._ckptToplMove = start ? start.move : last === text ? g._msg_moves.at(-1) : g._topl_move;
 }
 export function topline_started(move = game._topl_move) {
-    const moves = (game._msg_moves ??= []), history = _msg_history_arr();
-    while (moves.length < history.length) {
-        const line = history[moves.length], starts = game._messageStarts ?? [], i = starts.findIndex(_match_start(line));
-        if (i < 0) moves.push(game._topl_move ?? null);
+    const g = game, moves = (g._msg_moves ??= []), hist = _msg_history_arr(), starts = g._messageStarts ?? [];
+    while (moves.length < hist.length) {
+        const line = hist[moves.length], i = starts.findIndex(_match_start(line));
+        if (i < 0) moves.push(g._topl_move ?? null);
         else {
             moves.push(starts[i].move);
             // A joined buffer owns its first move; retire every recorded
             // component so a later repetition cannot inherit a stale move.
-            let used = i, offset = 0, semantic = line;
-            while (used < starts.length) {
-                const at = line.indexOf(starts[used].text, offset);
+            let used = i, off = 0, sem = line;
+            for (; used < starts.length; used++) {
+                const s = starts[used], at = line.indexOf(s.text, off);
                 if (at < 0) break;
-                const s = starts[used++];
-                if (s.semanticText != null) semantic = semantic.replace(s.text, s.semanticText);
-                offset = at + s.text.length;
+                if (s.semanticText != null) sem = sem.replace(s.text, s.semanticText);
+                off = at + s.text.length;
             }
-            if (semantic !== line) (game._msg_semantics ??= {})[moves.length - 1] = semantic;
+            if (sem !== line) (g._msg_semantics ??= {})[moves.length - 1] = sem;
             starts.splice(0, used);
         }
     }
-    game._topl_move = move;
+    g._topl_move = move;
 }
 
 async function _pline_body(msg, alreadyFlushed, putmesg = null, ...args) {
-    try {
-        return await _pline_body_tagged(msg, alreadyFlushed, putmesg, ...args);
-    } finally { topline_started(); }
-}
-
-async function _pline_body_tagged(msg, alreadyFlushed, putmesg, ...args) {
     if (game._blockingPline) await game._blockingPline;
     if (game._mentionMapPending) {
         /* pline.c:315-322: URGENT_MESSAGE belongs to THIS vpline; the queued
@@ -15259,18 +15243,13 @@ async function _pline_body_tagged(msg, alreadyFlushed, putmesg, ...args) {
         await game._mentionMapPending;
         game._topl_urgent_next = urgent;
     }
-    return _pline_body_now(msg, alreadyFlushed, putmesg, ...args);
+    try { return await _pline_body_now(msg, alreadyFlushed, putmesg, ...args); }
+    finally { topline_started(); }
 }
 
-async function _pline_body_now(...args) {
-    const shown = unpainted_topline();
+async function _pline_body_now(msg, alreadyFlushed, putmesg = null, ...args) {
+    const _shown = unpainted_topline();
     try {
-        return await _pline_print(...args);
-    } finally {
-        if (unpainted_topline() !== shown) _cursor_after_pline = true;
-    }
-}
-async function _pline_print(msg, alreadyFlushed, putmesg = null, ...args) {
     const rngAtEntry = (getRngLog() || []).length; /* C's more() blocks inside this call */
     // pline.c:244-255: no-repeat is a property of this vpline invocation,
     // tested against the finished (location-prefixed and truncated) message.
@@ -15435,9 +15414,15 @@ async function _pline_print(msg, alreadyFlushed, putmesg = null, ...args) {
              * remembered it yet: update_topl:266-269 extends gt.toplines,
              * and remember_topl:170-191 will store that entire joined line.
              * Extend our early entry too, including repeated messages. */
-            if (h.length && h[h.length - 1] === _buf)
+            if (h.length && h[h.length - 1] === _buf) {
                 h[h.length - 1] = game._topl_win_stop_buf;
-            else if (_txt.length > 0)
+                // The early-filed entry keeps its original move. Retire this
+                // joined pline too if its entry's metadata was already filed.
+                if (h.length === game._msg_moves?.length) {
+                    const starts = game._messageStarts, i = starts.findLastIndex(s => s.text === _txt);
+                    if (i >= 0) starts.splice(i, 1);
+                }
+            } else if (_txt.length > 0)
                 h.push(game._topl_win_stop_buf);
             return;
         }
@@ -15467,12 +15452,6 @@ async function _pline_print(msg, alreadyFlushed, putmesg = null, ...args) {
          * more()s only when cury != 0, and more() left it at 0). */
         game._topl_win_stop = false;
         game._topl_win_stop_buf = null;
-        const _old = game._pending_message;
-        if (_old && _old.length > 0) {        /* topl.c:289 remember_topl() */
-            const h = _msg_history_arr();
-            if (h.length === 0 || h[h.length - 1] !== _old)
-                h.push(_old);
-        }
         game._pending_message = _txt;
         game._topl_joins = [];
         game._topl_joins_src = game._pending_message;
@@ -15794,6 +15773,12 @@ async function _pline_print(msg, alreadyFlushed, putmesg = null, ...args) {
         await _pline_stop();
     }
     _more_park_mark(rngAtEntry);
+    } finally {
+        if (unpainted_topline() !== _shown) {
+            _cursor_after_pline = true;
+            _cursor_after_status = undefined;
+        }
+    }
 }
 
 /* C youprop.h:399 `#define Unaware (gm.multi < 0 && (unconscious() || is_fainted()))`.
@@ -16094,20 +16079,8 @@ export function last_flush_forced_cursor() {
  * or by curs_on_u(); otherwise it stays where the last write left it, which is
  * after the message when one was plined since (zap.c:5012 "The bolt bounces!"
  * before a tmp_at() over glyphs the beam already drew). */
-let _cursor_moved_topl_seq = 0; /* game._toplShownSeq when a flush last moved the cursor */
-let _cursor_homed = false;      /* parse() erased a shown top line since (wintty.c:1048-1056) */
-stateRoot(() => [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end, _cursor_moved_topl_seq, _cursor_homed],
-    s => { [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end, _cursor_moved_topl_seq, _cursor_homed] = s; });
-export function topline_erased_by_parse() {
-    _cursor_moved_topl_seq = game._toplShownSeq | 0;
-    _cursor_homed = true;
-}
-/* Where the cursor stands at a delay_output(), given the frame's top line; null
- * when the last flush placed it. */
-export function standing_cursor(topline) {
-    if ((game._toplShownSeq | 0) !== _cursor_moved_topl_seq) return [topline.length, 0, 1];
-    return _cursor_homed ? [0, 0, 1] : null;
-}
+stateRoot(() => [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end],
+    s => { [_flush_epoch, _forced_gnew, _last_flush_forced_cursor, _flush_ran_bot, _flush_had_botlx, _last_flush_status_end] = s; });
 
 /* C display.c:2240-2256: the row-major last cell whose buffered paint differs
  * from what the terminal held at the last flush (gnew), as the screen
@@ -16184,6 +16157,7 @@ function _disp_Blind() {
 /* C ref: hack.c m_at(x, y). */
 function _m_at(x, y) {
     for (let m = game.fmon; m != null; m = m.nmon) {
+        if (m.mx !== x || m.my !== y) continue;
         // C steed.c:379 removes the mount from the monster grid, not fmon.
         if (m === game.u?.usteed) continue;
         if (m._mapRemoved) continue;
@@ -16192,8 +16166,7 @@ function _m_at(x, y) {
          * lifesaved_monster (mon.c:2839), mondead's cloud creation
          * (mon.c:3103-3104), and mongone's inventory teardown. */
         if ((m.mhp | 0) < 1 && !m._zeroHpOnGrid && !m._dyingInGrid) continue;
-        if (m.mx === x && m.my === y)
-            return m;
+        return m;
     }
     return worm_seg_at(x, y);
 }
@@ -17448,6 +17421,7 @@ export const DISP_TETHER = -3;
 export const DISP_FLASH = -4;
 const DISP_ALWAYS = -5;
 export const DISP_CHANGE = -6;
+import { DISP_END } from './const.js';
 import { block_point } from './vision.js'; // relocate-fns
 import { Sting_effects } from './artifact.js'; // relocate-fns
 export { Sting_effects, glow_color, glow_verb, retouch_equipment } from './artifact.js'; // relocate-fns
@@ -17460,7 +17434,6 @@ const BACKTRACK = -1;
 const TMP_AT_MAX_GLYPHS = COLNO * 2;
 let tgfirst = {
     saved: new Array(TMP_AT_MAX_GLYPHS),
-    shown_on_map: [],
     sidx: 0,
     style: 0,
     glyph: 0,
@@ -17723,23 +17696,19 @@ export function tmp_at(x, y) {
                 let i;
 
                 /* Erase (reset) from source to end */
-                for (i = 0; i < _tglyph.sidx; i++) {
+                for (i = 0; i < _tglyph.sidx; i++)
                     newsym(_tglyph.saved[i].x, _tglyph.saved[i].y);
-                    _tglyph.shown_on_map[i] = false;
-                }
             } else if (_tglyph.style === DISP_TETHER) {
                 let i;
 
                 if (y === BACKTRACK && _tglyph.sidx > 1) {
                     /* backtrack */
                     for (i = _tglyph.sidx - 1; i > 0; i--) {
-                        if (_tglyph.shown_on_map[i]) {
+                        if (_tglyph.saved[i].shown)
                             newsym(_tglyph.saved[i].x, _tglyph.saved[i].y);
-                            _tglyph.shown_on_map[i] = false;
-                        }
                         if (cansee(_tglyph.saved[i - 1].x,
                                    _tglyph.saved[i - 1].y)) {
-                            _tglyph.shown_on_map[i - 1] = true;
+                            _tglyph.saved[i - 1].shown = true;
                             _tmp_show(_tglyph.saved[i - 1].x,
                                      _tglyph.saved[i - 1].y, _tglyph.glyph);
                             flush_screen_point(0); /* make sure it shows up */
@@ -17748,17 +17717,12 @@ export function tmp_at(x, y) {
                     }
                     _tglyph.sidx = 1;
                 }
-                for (i = 0; i < _tglyph.sidx; i++) {
-                    if (_tglyph.shown_on_map[i])
+                for (i = 0; i < _tglyph.sidx; i++)
+                    if (_tglyph.saved[i].shown)
                         newsym(_tglyph.saved[i].x, _tglyph.saved[i].y);
-                }
             } else {              /* DISP_FLASH or DISP_ALWAYS */
-                if (_tglyph.sidx) { /* been called at least once */
-                    if (_tglyph.shown_on_map[0]) {
-                        newsym(_tglyph.saved[0].x, _tglyph.saved[0].y);
-                        _tglyph.shown_on_map[0] = false;
-                    }
-                }
+                if (_tglyph.sidx) /* been called at least once */
+                    newsym(_tglyph.saved[0].x, _tglyph.saved[0].y);
             }
             /* tglyph->sidx = 0; -- about to be freed, so not necessary */
             tmp = _tglyph.prev;
@@ -17772,12 +17736,10 @@ export function tmp_at(x, y) {
             if (!isok(x, y))
                 break;
             if (_tglyph.style === DISP_BEAM || _tglyph.style === DISP_ALL) {
+                if (_tglyph.style !== DISP_ALL && !cansee(x, y))
+                    break;
                 if (_tglyph.sidx >= TMP_AT_MAX_GLYPHS)
                     break; /* too many locations */
-                if (_tglyph.style !== DISP_ALL && !cansee(x, y)) {
-                    _tglyph.shown_on_map[_tglyph.sidx] = false;
-                    break;
-                }
                 /* save pos for later erasing */
                 _tglyph.saved[_tglyph.sidx] = { x: x, y: y };
                 _tglyph.sidx += 1;
@@ -17789,26 +17751,20 @@ export function tmp_at(x, y) {
 
                     px = _tglyph.saved[_tglyph.sidx - 1].x;
                     py = _tglyph.saved[_tglyph.sidx - 1].y;
-                    _tglyph.shown_on_map[_tglyph.sidx - 1] = cansee(px, py);
-                    if (cansee(px, py))
+                    if ((_tglyph.saved[_tglyph.sidx - 1].shown = cansee(px, py)))
                         _tmp_show(px, py, tether_glyph(px, py)); /* C display.c:1294 */
-                    else
-                        suppress_show = true;
+                    else suppress_show = true;
                 }
                 /* save pos for later use or erasure */
-                _tglyph.saved[_tglyph.sidx] = { x: x, y: y };
-                _tglyph.shown_on_map[_tglyph.sidx] = cansee(x, y);
-                if (!cansee(x, y))
-                    suppress_show = true;
+                _tglyph.saved[_tglyph.sidx] = { x: x, y: y, shown: cansee(x, y) };
+                if (!_tglyph.saved[_tglyph.sidx].shown) suppress_show = true;
                 _tglyph.sidx += 1;
             } else { /* DISP_FLASH/ALWAYS */
                 if (_tglyph.sidx) { /* not first call, so reset previous pos */
                     newsym(_tglyph.saved[0].x, _tglyph.saved[0].y);
-                    _tglyph.shown_on_map[0] = false;
                     _tglyph.sidx = 0; /* display is presently up to date */
                 }
-                _tglyph.shown_on_map[0] = cansee(x, y) || _tglyph.style === DISP_ALWAYS;
-                if (!_tglyph.shown_on_map[0])
+                if (!cansee(x, y) && _tglyph.style !== DISP_ALWAYS)
                     break;
                 _tglyph.saved[0] = { x: x, y: y };
                 _tglyph.sidx = 1;
@@ -17829,7 +17785,7 @@ function alloc_display(_size) {
      * as a fixed MEMBER, so the array exists (uninitialised) the moment the
      * struct does; a bare `{}` does not, and tmp_at()'s `tglyph->saved[sidx] =`
      * then throws "Cannot set properties of undefined".  Same shape as tgfirst. */
-    return { saved: new Array(TMP_AT_MAX_GLYPHS), shown_on_map: [], sidx: 0, style: 0, glyph: 0, prev: null };
+    return { saved: new Array(TMP_AT_MAX_GLYPHS), sidx: 0, style: 0, glyph: 0, prev: null };
 }
 
 /* C ref: display.c:1126-1133 tether_glyph(x, y)
@@ -17921,10 +17877,12 @@ export function redraw_map(cursor_on_u) {
 const S_sw_tl = 88, S_sw_tc = 89, S_sw_tr = 90, S_sw_ml = 91, S_sw_mr = 92,
     S_sw_bl = 93, S_sw_bc = 94, S_sw_br = 95;
 /* `shown` is the species whose glyph is drawn; a Livesnap import names the one its record holds. */
-export function _show_swallow_sym(x, y, sym, mndx,
-    shown = _hallucinating_dsp() ? rn2_on_display_rng(MON_MCOLOR.length) : mndx) {
+function _show_swallow_sym(x, y, sym, mndx) {
     if (!isok(x, y))
         return;
+    const shown = arguments[4] ?? (_hallucinating_dsp()
+        ? rn2_on_display_rng(MON_MCOLOR.length)
+        : mndx);
     /* display.c:2866-2869: has_rogue_color -> NO_COLOR, else mon_color(offset >> 3) */
     const color = rogue_ibm_color() ? NO_COLOR
         : (shown >= 0 && shown < MON_MCOLOR.length) ? MON_MCOLOR[shown] : CLR_GRAY;
@@ -17944,7 +17902,6 @@ function _hallucinating_dsp() {
     if (!hp || !(hp.intrinsic | 0)) return false;
     return !(hrp && ((hrp.intrinsic | 0) || (hrp.extrinsic | 0)));
 }
-export { _hallucinating_dsp as Hallucination };
 export function swallowed(first) {
     const g = game;
     const u = g.u || {};
@@ -18275,8 +18232,10 @@ export function recorder_time_from_yyyymmddhhmmss(buf) {
     // are parsed with the same recording offset as getnow().
     // C calendar.c:157-166 mktime(), inheriting tm_isdst=1: before
     // standardization, subtract one hour from the LMT standard offset.
-    const result = utcApprox + (session_tz_seconds() ?? (utcApprox < Date.UTC(1883, 10, 18, 12, 3, 58) / 1000
-        ? 17762 - 3600 : 4 * 3600));
+    const fixed = session_tz_seconds();
+    if (fixed !== null) { const r = utcApprox + fixed; return Number.isFinite(r) && r !== -1 ? r : 0; }
+    const result = utcApprox + (utcApprox < Date.UTC(1883, 10, 18, 12, 3, 58) / 1000
+        ? 17762 - 3600 : 4 * 3600);
     return Number.isFinite(result) && result !== -1 ? result : 0;
 }
 

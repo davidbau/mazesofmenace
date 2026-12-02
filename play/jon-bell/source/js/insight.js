@@ -1508,9 +1508,11 @@ export function record_achievement(achidx) {
         const prizes = game.context?.achieveo;
         const otyp = achidx === ACH_SOKO_PRIZE
             ? prizes?.soko_prize_otyp : prizes?.mines_prize_otyp;
-        const am = _ACHIEVE_MSG[achidx], modType = achidx === ACH_SOKO_PRIZE && ext_types.objects[prizes?.soko_prize_mod];
-        if (achidx === ACH_SOKO_PRIZE && ext_branch()) livelog_printf(am[0], `acquired the ${modType?.name ?? _objName_full(otyp)} of ${ext_branch_name()}`);
-        else livelog_printf(am[0], '%s %s', am[1], _objName_full(otyp));
+        const am = _ACHIEVE_MSG[achidx];
+        if (achidx === ACH_SOKO_PRIZE && ext_branch())
+            livelog_printf(am[0], `acquired the ${ext_types.objects[prizes?.soko_prize_mod]?.name ?? _objName_full(otyp)} of ${ext_branch_name()}`);
+        else
+        livelog_printf(am[0], '%s %s', am[1], _objName_full(otyp));
         return;
     }
     const am = _ACHIEVE_MSG[absidx];

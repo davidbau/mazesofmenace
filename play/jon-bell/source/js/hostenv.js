@@ -19,5 +19,5 @@
 // object is frozen-by-convention here and never written.  On a browser it is
 // simply empty, which is the same thing as "no trace flags set".
 
-/** The host's environment, or an empty object on a host that has none. */
-export const ENV = (globalThis.process && globalThis.process.env) || {};
+/** Copy launch settings once: Node's process.env performs a native lookup per read. */
+export const ENV = { ...globalThis.process?.env };

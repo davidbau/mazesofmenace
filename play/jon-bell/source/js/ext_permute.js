@@ -9,16 +9,20 @@
 //      rectangle `i` moves to the slot of `rectangles[order[i] - 1]`; options
 //      holding exactly one of `animationStep` (default 1) or `animationWeights`.
 //   2. Atomic refusal check (`structures`): before mutating anything, checks
-//      every indivisible structure (room, up/down arrival region, trap +
-//      launch/teledest endpoints, conjoined pits, long worm, drawbridge +
-//      portcullis) so every cell of a structure receives the same displacement
-//      vector; otherwise returns `{ ok: false, reason }` untouched.
+//      every indivisible structure — `'split_room'` (level.rooms), `'split_arrival'`
+//      (updest/dndest), `'split_trap'` (trap + launch/launch2/teledest), `'split_pit'`
+//      (conjoined pits), `'split_worm'` (head + worm_tail_cells), `'split_drawbridge'`
+//      (drawbridge + portcullis) — so every cell of a structure receives the same
+//      displacement vector; otherwise returns `{ ok: false, reason }` untouched.
 //   3. Sliding animation (`frame_offsets` + `animate`): captures displayed
 //      cells of non-stone moving rectangles, settles unseen messages (`--More--`
 //      matching wintty display_nhwindow(WIN_MESSAGE, FALSE)), and paints each
 //      frame in 3 passes (clear old footprints -> still open-ground endpoints ->
 //      moving open-ground then non-ground, hero's image last), flushing +
 //      emitting one animation frame (`nh_delay_output()`) per step.
+//      Captured paint bypasses symset remapping; live reflection overlays
+//      are suspended so each frame uses the same frozen image. Outside the
+//      original footprints, clearing restores map memory, not live actors.
 //   4. Atomic commit (`permute_rectangles`): disables vision (`vision_recalc(2)`),
 //      lifts & lands `level.locations` and `level.levelObjects` (preserving
 //      `lastseentyp` at the original map square), shifts floor/buried objects,
@@ -34,7 +38,7 @@ import { game } from './gstate.js';
 import { COLNO, ROWNO, STONE, isok, is_pit, IS_DRAWBRIDGE, DB_DIR, TIMER_LEVEL, MELT_ICE_AWAY,
     xdir, ydir } from './const.js';
 import { worm_tail_cells, shift_worm_segs } from './worm.js';
-import { show_glyph_cell, flush_screen, flush_pending_messages, force_more_pages, docrt, set_wall_state, GLYPHCLS_CMAP, S_STONE_C,
+import { show_glyph_cell, _show_remembered_glyph, flush_screen, flush_pending_messages, force_more_pages, docrt, set_wall_state, GLYPHCLS_CMAP, GLYPHCLS_UNEXPLORED, S_STONE_C,
     S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C } from './display.js';
 import { vision_recalc, vision_reset } from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
@@ -119,7 +123,7 @@ const displayed = ([x, y]) => {
 };
 const open_ground = (cell) => cell.cls === GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.cmap);
 const paint = ([x, y], cell) => show_glyph_cell(x, y, cell.ch, cell.color, cell.decgfx, cell.attr, cell.cls,
-    false, null, null, null, cell.cmap);
+    false, null, null, null, cell.cmap, false, null, true);
 const BLANK = { ch: ' ', cls: GLYPHCLS_CMAP, cmap: S_STONE_C };
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
@@ -140,39 +144,48 @@ async function animate(rectangles, moves, offsets) {
     }
     const footprint = new Set(images.flatMap((img) => img.from.map(String)));
     const landing = new Map(images.flatMap((img) => img.from.map((sq, k) => [String(add_xy(sq, img.move)), img.shown[k]])));
-    const before = new Map();               // what squares outside the footprints showed
     const cover = (sq, cell) => {
         if (!isok(...sq)) return;
-        if (!before.has(String(sq))) before.set(String(sq), displayed(sq));
-        paint(sq, cell);
+        if (cell) paint(sq, cell);
+        else {
+            game.level.mapdesc = descriptions;
+            _show_remembered_glyph(...sq, game.level.at(...sq).remembered_glyph ?? { ch: ' ', cls: GLYPHCLS_UNEXPLORED });
+            game.level.mapdesc = undefined;
+        }
     };
     const moving = images.filter((img) => !img.still).sort((a, b) => a.hero - b.hero);
     // Hide mapdesc during frame painting: captured `shown` cells already hold
     // each square's landmark glyph/color, so show_glyph_cell() must not overlay
     // the destination square's old mapdesc on top of a passing image.
     const descriptions = game.level.mapdesc;
+    const reflections = game.ext.reflect;
     game.level.mapdesc = undefined;
-    for (const offset of offsets) {
-        // 1. clear the moving images where they were drawn last
-        for (const img of moving)
-            for (const sq of img.from.map((from) => add_xy(from, img.drawn))) {
-                const key = String(sq), lands = landing.get(key);
-                cover(sq, !footprint.has(key) ? before.get(key) : lands && open_ground(lands) ? lands : BLANK);
-            }
-        // 2. images of open ground stay visible at both ends of their move
-        for (const img of images) if (img.still)
-            for (const end of [[0, 0], img.move])
-                img.from.forEach((sq, k) => cover(add_xy(sq, end), img.shown[k]));
-        // 3. the others at this frame's position: open ground first, the hero's image last
-        for (const ground of [true, false])
-            for (const img of moving) {
-                img.drawn = offset[img.index];
-                img.from.forEach((sq, k) => { if (open_ground(img.shown[k]) === ground) cover(add_xy(sq, img.drawn), img.shown[k]); });
-            }
-        await flush_screen(1);
-        nh_delay_output();
+    game.ext.reflect = {};
+    try {
+        for (const offset of offsets) {
+            // 1. clear the moving images where they were drawn last
+            for (const img of moving)
+                for (const sq of img.from.map((from) => add_xy(from, img.drawn))) {
+                    const key = String(sq), lands = landing.get(key);
+                    cover(sq, !footprint.has(key) ? null : lands && open_ground(lands) ? lands : BLANK);
+                }
+            // 2. images of open ground stay visible at both ends of their move
+            for (const img of images) if (img.still)
+                for (const end of [[0, 0], img.move])
+                    img.from.forEach((sq, k) => cover(add_xy(sq, end), img.shown[k]));
+            // 3. the others at this frame's position: open ground first, the hero's image last
+            for (const ground of [true, false])
+                for (const img of moving) {
+                    img.drawn = offset[img.index];
+                    img.from.forEach((sq, k) => { if (open_ground(img.shown[k]) === ground) cover(add_xy(sq, img.drawn), img.shown[k]); });
+                }
+            await flush_screen(1);
+            nh_delay_output();
+        }
+    } finally {
+        game.level.mapdesc = descriptions;
+        game.ext.reflect = reflections;
     }
-    game.level.mapdesc = descriptions;
 }
 
 // The squares of a moved exclusion zone as rectangles one row high: each

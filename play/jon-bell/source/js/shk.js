@@ -998,7 +998,8 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
     const ebillct = eshkp.billct | 0;
     const more_than_one = (ebillct > 1 || (otmp.quan | 0) < (bp.bquan | 0)
                            || ibill[0].usedup === UndisclosedContainer);
-    if (!purchase && (umoney + (eshkp.credit | 0)) < cheapest_item(ibillct, ibill)) {
+    if (!purchase)
+    if ((umoney + (eshkp.credit | 0)) < cheapest_item(ibillct, ibill)) {
         await pline(`You don't have enough gold to buy${more_than_one ? ' any of' : ''}`
                     + ` the item${plur(more_than_one ? 2 : 1)}`
                     + ` ${(ebillct > 1) ? "you've picked" : 'on your bill'}.`);
@@ -1026,7 +1027,8 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
             queuedpay = true;
             itemize = false;
             via_menu = false;
-        } else if (via_menu) {
+        } else
+        if (via_menu) {
             if (!await menu_pick_pay_items(ibillct, ibill))
                 return true;
             queuedpay = true;
@@ -1148,26 +1150,16 @@ async function buy_container(shkp, indx, ibillct, ibill) {
     return bought ? 0 : 2;
 }
 
-function buy_ok(obj) {
-    return (obj && obj.unpaid) ? GETOBJ_SUGGEST : GETOBJ_EXCLUDE;
-}
-
 /* C shk.c:1772 ia_buy() — the item action's "buy this item" (internal command
  * "altbuy"); consumes the action's selection before any billing prompts. */
 export async function ia_buy() {
-    const obj = await getobj('buy', buy_ok, GETOBJ_NOFLAGS);
-
-    return (obj && obj.unpaid) ? await pay_for(obj) : ECMD_CANCEL;
+    const obj = await getobj('buy', o => o?.unpaid ? GETOBJ_SUGGEST : GETOBJ_EXCLUDE, GETOBJ_NOFLAGS);
+    return obj?.unpaid ? await dopay(obj) : ECMD_CANCEL;
 }
 
-/* the #pay command */
+/* the #pay command (and C shk.c:1789 pay_for(purchase) when passed an unpaid object) */
 export async function dopay() {
-    return await pay_for(null);
-}
-
-/* C shk.c:1789 pay_for(purchase) — purchase is one unpaid inventory object,
- * or null to settle with a shopkeeper as #pay does. */
-async function pay_for(purchase) {
+    const purchase = arguments[0] ?? null;
     const g = game;
     g.multi = 0;
 
@@ -1209,7 +1201,8 @@ async function pay_for(purchase) {
             return ECMD_OK;
         }
         shkp = resident; /* C: goto proceed */
-    } else if (nxtm && nexttosk === 1) {
+    } else
+    if (nxtm && nexttosk === 1) {
         shkp = nxtm; /* C: goto proceed */
     } else {
         const Blind = _shk_Blind();

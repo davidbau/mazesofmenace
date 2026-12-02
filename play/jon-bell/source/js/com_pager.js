@@ -1,4 +1,4 @@
-import { topline_started, painted_blank } from './display.js';
+import { topline_started, painted_blank, ansiColor } from './display.js';
 // @ts-nocheck
 // com_pager.js — Minimal port of questpgr.c com_pager("legacy") for newgame Book intro.
 // C ref: nethack-c/src/questpgr.c:624 com_pager(), 468 com_pager_core()
@@ -8,7 +8,7 @@ import { topline_started, painted_blank } from './display.js';
 // DESIGN CONSTRAINT: Only imports symbols that exist on main's current modules.
 // Verified exports: game(gstate.js), nhgetch(input.js), COLNO/ROWNO(const.js),
 //                   NO_COLOR(terminal.js).
-// Does NOT import from display.js — render_map_row is inlined below.
+// Overlay map rows use their own cell source below and display.js's color mapping.
 import { upstart } from './hacklib.js';
 import { game } from './gstate.js';
 import { nhgetch } from './input.js';
@@ -30,14 +30,8 @@ import { putmsghistory, tty_getlin_prompt, _strengthStr, force_more, force_more_
 import { money_cnt } from './hack.js'; // relocate-fns
 export { ask_do_tutorial } from './options.js'; // relocate-fns
 export { money_cnt } from './hack.js'; // relocate-fns
-// ── ANSI color helpers (inlined from display.js — not exported there) ──
+// ── ANSI color helpers ──
 const ANSI_DEFAULT = 39;
-// C ref: color.h:10-14 — CLR_BLACK(0) renders as bright-black (90); CLR_GRAY(7)
-// = "low-intensity white" IS the terminal default foreground (39, not 37).
-// NetHack's tty never emits ESC[30m/ESC[37m. Kept in sync with display.js.
-const ANSI_COLOR = [
-    90, 31, 32, 33, 34, 35, 36, 39, 39, 91, 92, 93, 94, 95, 96, 97,
-];
 // ── Role god table ──
 // C ref: nethack-c/src/role.c roles[] — [lgod, ngod, cgod] in role order.
 // Leading '_' indicates goddess (align_gtitle → "goddess").
@@ -278,7 +272,7 @@ function render_map_row_clipped(y, clipX) {
             output += '\x1b[7m';
             activeInverse = true;
         }
-        const wantAnsi = ANSI_COLOR[color] ?? ANSI_DEFAULT;
+        const wantAnsi = ansiColor(color);
         /* petattr:underline / bold (terminal.js attr 4 / 2): SGR fused with the
          * colour and closed by \e[0m right after the glyph, as display.js does. */
         const sgrA = inverse ? 0 : (((loc?.disp_attr | 0) & 2) ? 1 : (((loc?.disp_attr | 0) & 4) ? 4 : 0));

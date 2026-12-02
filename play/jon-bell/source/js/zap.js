@@ -2519,9 +2519,8 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
             if (type >= 0)
                 mon.mstrategy = (mon.mstrategy | 0) & ~STRAT_WAITMASK;
             g.notonhead = (mon.mx !== g.bhitpos.x || mon.my !== g.bhitpos.y);
-            if (await ext_attack_refused(mon, `magic:${RAY_KIND[damgtype]}`, type >= 0)) {
-                /* a refused ray passes through the square, its range unchanged */
-            } else if (!forcemiss && zap_hit(find_mac(mon), spell_type)) {
+            if (!await ext_attack_refused(mon, `magic:${RAY_KIND[damgtype]}`, type >= 0)) {
+            if (!forcemiss && zap_hit(find_mac(mon), spell_type)) {
                 /* C zap.c:4873-4884 — a hit can bounce off the target instead
                  * of damaging it.  This branch was MISSING entirely: every
                  * hit fell straight through to zhitm, so a ray that reached a
@@ -2557,6 +2556,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
                     || (canseemon(mon) && !disguised_as_non_mon(mon)))
                     await miss(flash_str(fltyp, false), mon);
             }
+            }
         } else if (_u_at(sx, sy) && range >= 0) {
             nomul(0);
             /* C zap.c:4956-4959 — a mounted hero's steed may eat the bolt:
@@ -2577,9 +2577,8 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
                  * exactly as the jump does. */
                 const steed = u.usteed;
                 g.notonhead = (steed.mx !== g.bhitpos.x || steed.my !== g.bhitpos.y);
-                if (await ext_attack_refused(steed, `magic:${RAY_KIND[damgtype]}`, false)) {
-                    /* evaded by module-owned steed */
-                } else if (!forcemiss && zap_hit(find_mac(steed), spell_type)) {
+                if (!await ext_attack_refused(steed, `magic:${RAY_KIND[damgtype]}`, false)) {
+                if (!forcemiss && zap_hit(find_mac(steed), spell_type)) {
                     if (await _buzz_hit_monster(steed, type, nd, fltyp, sayhit))
                         break;
                     range -= 2;
@@ -2587,6 +2586,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
                            || (canseemon(steed) && !disguised_as_non_mon(steed))) {
                     /* C zap.c:4943-4945 — buzzmonst's miss arm, reached by goto */
                     await miss(flash_str(fltyp, false), steed);
+                }
                 }
             } else if (!forcemiss && zap_hit(u.uac | 0, 0)) {
                 range -= 2;
@@ -2968,10 +2968,10 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
         cvt_sdoor_to_door(lev); /* .typ = DOOR */
         recalc_block_point(x, y);
         newsym(x, y);
-        if (see_it) {
-            ext_door(x, y, 'revealed', 'magic');
+        if (see_it) ext_door(x, y, 'revealed', 'magic');
+        if (see_it)
             await pline(`${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`);
-        } else if (Is_rogue_level(game.u?.uz))
+        else if (Is_rogue_level(game.u?.uz))
             await draft_message(false); /* "You feel a draft." (open doorway) */
     }
 
@@ -6361,7 +6361,7 @@ export function wish_history_list(saved) {
         wish_history.fill(null).splice(0, saved.length, ...saved);
         wish_history_idx = saved.length % MAX_WISH_HISTORY;
     }
-    return wish_history.map((unused, i) => wish_history[(wish_history_idx + i) % MAX_WISH_HISTORY]).filter((wish) => wish !== null);
+    return wish_history.map((_, i) => wish_history[(wish_history_idx + i) % MAX_WISH_HISTORY]).filter(w => w !== null);
 }
 
 /* C zap.c:6226-6256 wish_history_add (DEBUG is defined in patchlevel.h:36). */

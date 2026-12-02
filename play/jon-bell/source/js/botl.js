@@ -1,3 +1,4 @@
+import { status_cursor_after_bot } from './display.js';
 // botl.js — C ref: botl.c.
 // Phase II Livesnap presentation hooks (FIELDS.md 14):
 //   - `statusTimeShown`: painting the status line records `game._botlPaintedMoves`;
@@ -374,8 +375,10 @@ export async function bot() {
         && (game?.u?.uhp | 0) !== -1 && !game._botlHeldEat) {
         const _rows = String(game._screen_output).split('\n');
         if (_rows.length >= 24 && !_threeStatusLines()) {
+            const previous = _rows.slice();
             _rows[22] = _status_sgr(_statusLine1());
             _rows[23] = _status_sgr(_statusLine2());
+            if (!_flush_screen_in_progress()) status_cursor_after_bot(previous, _rows.slice(22), game.disp?.botlx);
             game._screen_output = _rows.join('\n');
         }
     }
@@ -447,6 +450,11 @@ export async function bot() {
         game._carryStatusClip = null;
         game._statusUpdateAll = false; // botl.c:1679, after the enabled paint
         game._statusHilitesResetNow = false;
+        if (_threeStatusLines() && !_flush_screen_in_progress()) {
+            const previous = String(game._screen_output || '').split('\n');
+            if (previous.length === 24) status_cursor_after_bot(previous,
+                _statusRows3().map(row => _status_sgr(row)), game.disp.botlx);
+        }
     }
     // C ref: botl.c:277 — bot() resets disp flags after rendering
     if (game && game.disp) {
@@ -760,7 +768,8 @@ function status_hilite2str_rules(spec) {
     return out;
 }
 
-export function status_hilite_linestr_gather() {
+export { status_hilite_linestr_gather };
+function status_hilite_linestr_gather() {
     const lines = (game.status_field_hilites || []).flatMap(status_hilite2str_rules)
         .map((l, k) => ({ ...l, k })).sort((a, b) => a.fld - b.fld || a.k - b.k);
     const cfld = INITBLSTATS.findIndex(([n]) => n === 'condition');

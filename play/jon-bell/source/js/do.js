@@ -958,8 +958,10 @@ async function dodrop_body() {
                      * concatenates with "You drop ..." (no --More--). */
                     if (dropForce)
                         await pline(`You don't have that many!  You have only ${obj.quan}.`);
-                    else if (!msgtype_suppressed(`You don't have that many!  You have only ${obj.quan}.`)) /* pline.c:246-262 */
-                        await pline_more(`You don't have that many!  You have only ${obj.quan}.`);
+                    else { /* pline.c:246-262 */
+                        const msg = `You don't have that many!  You have only ${obj.quan}.`;
+                        if (!msgtype_suppressed(msg)) await pline_more(msg);
+                    }
                     obj = null;
                     continue;
                 }
@@ -2562,10 +2564,10 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             _arrivalMsg = `You ${g.at_ladder ? 'climb down the ladder' : 'descend the stairs'}.`;
         }
     }
-    if (_arrivalMsg && !(_fellDownstairs && !_st_Punished()) && msgtype_suppressed(_arrivalMsg))
-        _arrivalMsg = null;
-    if (_arrivalMsg && !(_fellDownstairs && !_st_Punished()))
-        pline_started(_arrivalMsg);
+    if (_arrivalMsg && !(_fellDownstairs && !_st_Punished())) {
+        if (msgtype_suppressed(_arrivalMsg)) _arrivalMsg = null;
+        else pline_started(_arrivalMsg);
+    }
     /* C ball.c:998-1001 — drag_down's first two statements run BEFORE its cls(),
      * so the rn2(3) they may draw and the "You lose your grip on the iron ball."
      * they may pline both land on THIS side of the page. */
@@ -2631,8 +2633,8 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
          * more()s an unacknowledged topline BEFORE clearing, which is why the
          * recorded "You fall down the stairs.--More--" frame still shows the
          * OLD level's map — exactly what _oldPaint holds. */
-        if (!_dragOnly) await level_transition_arrival_more(msg, _oldPaint);
         if (!_dragOnly) {
+            await level_transition_arrival_more(msg, _oldPaint);
             g._resultMessage = null;
             g._resultMessageJoins = null;
         }

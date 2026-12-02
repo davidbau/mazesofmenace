@@ -947,7 +947,8 @@ import { getrumor } from './rumors.js'; // relocate-fns
 import { sobj_at } from './invent.js'; // relocate-fns
 import { attach_fig_transform_timeout } from './timeout.js'; // relocate-fns
 import { mk_artifact } from './artifact.js';
-import { INEDIBLE_AGE, MM_ADJACENTOK } from './const.js'; // relocate-fns
+import { MM_ADJACENTOK } from './const.js'; // relocate-fns
+import { INEDIBLE_AGE } from './const.js';
 import { make_engr_at, make_grave, random_engraving, wipe_engr_at } from './engrave.js'; // relocate-fns
 import { makemon, set_mimic_sym } from './makemon.js'; // relocate-fns
 import { add_to_buried, add_to_container, dealloc_obj, is_flammable, is_rottable, mkcorpstat, mkgold, mkobj, mkobj_at, mksobj, mksobj_at, next_ident, obj_extract_self, place_object, set_corpsenm } from './mkobj.js'; // relocate-fns
@@ -2142,14 +2143,13 @@ const MASSACRE_MONNAMES = [
 /* C sp_lev.c lspo_object — the montype name scan: the monster index and the
  * CORPSTAT gender flag of a gender-specific name. */
 function massacre_montype(name) {
+    const flags = [CORPSTAT_MALE, CORPSTAT_FEMALE, 0];
     for (let i = 0; i < MONS_PMNAMES_ROWS.length; i++) {
-        const [male, female, neutral] = MONS_PMNAMES_ROWS[i] ?? [];
-        if (neutral?.toLowerCase() === name)
-            return [i, 0];
-        else if (male?.toLowerCase() === name)
-            return [i, CORPSTAT_MALE];
-        else if (female?.toLowerCase() === name)
-            return [i, CORPSTAT_FEMALE];
+        const row = MONS_PMNAMES_ROWS[i];
+        if (!row)
+            continue;
+        for (const j of [2, 0, 1])
+            if (row[j]?.toLowerCase() === name) return [i, flags[j]];
     }
     return [NON_PM, 0];
 }
@@ -2239,21 +2239,18 @@ async function themeroom_fill_spider_nest(croom, difficulty) {
 async function themeroom_fill_meat(croom, difficulty) {
     const meats = ['meatball', 'meatball', 'meat ring', 'meat stick', 'enormous meatball'];
     create_des_coder();
-    const coder = game.gc.coder, outer_croom = coder.croom;
+    const coder = game.gc.coder, outer = coder.croom;
     coder.croom = croom;
     let i = 0;
-    for (let dice = 0; dice < 5; dice++)
-        i += nhlib_math_random_two_arg(1, 5);
+    for (let d = 0; d < 5; d++) i += nhlib_math_random_two_arg(1, 5);
     while (i > 0) {
-        const meatidx = 1 + rn2(meats.length);
-        await lspo_object(meats[meatidx - 1]);
-        i -= meatidx;
+        const idx = 1 + rn2(meats.length);
+        await lspo_object(meats[idx - 1]);
+        i -= idx;
     }
-    if (difficulty > 8 && nhlib_percent(75)) {
-        const spec = { id: 'flesh golem', waiting: true };
-        await lspo_monster({ type: 'table', get: key => spec[key] ?? null });
-    }
-    coder.croom = outer_croom;
+    if (difficulty > 8 && nhlib_percent(75))
+        await lspo_monster({ type: 'table', get: k => ({ id: 'flesh golem', waiting: true })[k] ?? null });
+    coder.croom = outer;
 }
 // C ref: themerms.lua themeroom_fill() lines 1009-1048
 // Reservoir-samples one fill from THEMEROOM_FILL_META using rn2().

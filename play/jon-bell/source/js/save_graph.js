@@ -2,7 +2,8 @@
 // identities are edges in the file, never references into a running game.
 import { GameMap, makeLocation, newobj } from './game.js';
 
-const rmProto = Object.getPrototypeOf(makeLocation());
+const locationDefaults = makeLocation();
+const rmProto = Object.getPrototypeOf(locationDefaults);
 const objProto = Object.getPrototypeOf(newobj());
 
 const prototypes = new Map([
@@ -17,7 +18,7 @@ const typedArrays = new Map([
 ].map(ctor => [ctor.name, ctor]));
 
 export function encode_save_graph(root) {
-    const ids = new WeakMap(), nodes = [];
+    const ids = new WeakMap(), objects = [], nodes = [], keys = [], keyIds = new Map();
     function edge(value) {
         if (value === undefined) return { special: 'undefined' };
         if (typeof value === 'bigint') return { bigint: String(value) };
@@ -28,8 +29,14 @@ export function encode_save_graph(root) {
         if (typeof value !== 'object')
             throw new TypeError(`Nonpersistent save value: ${typeof value}`);
         if (ids.has(value)) return { ref: ids.get(value) };
-        const id = nodes.length, node = {};
-        ids.set(value, id); nodes.push(node);
+        const id = objects.length;
+        ids.set(value, id); objects.push(value);
+        return { ref: id };
+    }
+    const entry = edge(root);
+    // Encode one node at a time instead of retaining a second complete object graph.
+    for (let i = 0; i < objects.length; i++) {
+        const value = objects[i], node = {};
         if (Array.isArray(value)) {
             node.type = 'array'; node.length = value.length;
         } else if (value instanceof Map) {
@@ -56,17 +63,19 @@ export function encode_save_graph(root) {
             if (node.type === 'view' && /^(0|[1-9][0-9]*)$/.test(key)) continue;
             const descriptor = Object.getOwnPropertyDescriptor(value, key);
             if (!('value' in descriptor)) throw new TypeError(`Save accessor: ${key}`);
-            node.props.push([key, edge(descriptor.value)]);
+            if (node.type === 'location' && Object.hasOwn(locationDefaults, key)
+                && Object.is(descriptor.value, locationDefaults[key])) continue;
+            if (!keyIds.has(key)) { keyIds.set(key, keys.length); keys.push(key); }
+            node.props.push(keyIds.get(key), edge(descriptor.value));
         }
-        return { ref: id };
+        nodes.push(JSON.stringify(node));
     }
-    const entry = edge(root);
-    return JSON.stringify({ version: 1, entry, nodes });
+    return `{"version":2,"entry":${JSON.stringify(entry)},"nodes":[${nodes.join(',')}],"keys":${JSON.stringify(keys)}}`;
 }
 
 export function decode_save_graph(body) {
     const graph = JSON.parse(body);
-    if (graph.version !== 1 || !Array.isArray(graph.nodes)) throw new TypeError('Invalid save graph');
+    if ((graph.version !== 1 && graph.version !== 2) || !Array.isArray(graph.nodes)) throw new TypeError('Invalid save graph');
     const objects = new Array(graph.nodes.length);
     const protoByName = new Map([...prototypes].map(([proto, name]) => [name, proto]));
     function edge(value) {
@@ -90,6 +99,7 @@ export function decode_save_graph(body) {
     graph.nodes.forEach((node, i) => {
         switch (node.type) {
         case 'array': objects[i] = new Array(node.length); break;
+        case 'location': objects[i] = makeLocation(); break;
         case 'map': objects[i] = new Map(); break;
         case 'set': objects[i] = new Set(); break;
         case 'buffer': objects[i] = Uint8Array.from(node.bytes).buffer; break;
@@ -108,14 +118,16 @@ export function decode_save_graph(body) {
         if (!ctor) throw new TypeError('Unknown save view');
         objects[i] = new ctor(buffer, node.offset, node.length);
     });
+    const property = { value: null, enumerable: true, writable: true, configurable: true };
     graph.nodes.forEach((node, i) => {
         const value = objects[i];
         if (node.type === 'map') for (const [k, v] of node.entries) value.set(edge(k), edge(v));
         if (node.type === 'set') for (const v of node.values) value.add(edge(v));
-        for (const [key, item] of node.props) {
-            Object.defineProperty(value, key, {
-                value: edge(item), enumerable: true, writable: true, configurable: true,
-            });
+        // Version 2 flattens property pairs and interns their keys across the graph.
+        const props = graph.version === 1 ? node.props.flat() : node.props;
+        for (let j = 0; j < props.length; j += 2) {
+            property.value = edge(props[j + 1]);
+            Object.defineProperty(value, graph.version === 1 ? props[j] : graph.keys[props[j]], property);
         }
     });
     return edge(graph.entry);

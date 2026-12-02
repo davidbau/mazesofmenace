@@ -14,6 +14,7 @@ import { ENV } from './hostenv.js'; // relocate-fns
 import { is_youmonst } from './mhitm.js'; // relocate-fns
 import { pushRngLogEntry } from './rng.js'; // relocate-fns
 import { raw_print } from './rawterm.js';
+import { panic } from './dog.js';
 
 // C pline.c:22-60: this ring is independent of the tty's joined history and
 // contains even messages later hidden by MSGTYPE or Norep.
@@ -56,15 +57,14 @@ export function vraw_printf(line, args) {
 
 export async function impossible(s, ...args) {
     const state = game.program_state;
-    // Fatal panic/recovery and optional crash-report submission are separate
-    // unported platform dependencies. Do not turn either into a normal return.
+    // C panic() ends the game; neither fatal path may return to its caller.
     if (state.in_impossible)
-        throw new Error('panic: impossible called impossible');
+        return await panic('impossible called impossible');
     state.in_impossible = 1;
     const pbuf = nh_snprintf(null, BUFSZ, s, ...args);
     paniclog('impossible', pbuf);
     if (game.iflags?.debug_fuzzer === 1) // fuzzer_impossible_panic
-        throw new Error('panic: ' + pbuf);
+        return await panic(pbuf);
 
     await urgent_pline('%s', pbuf);
     if (state.in_sanity_check) {

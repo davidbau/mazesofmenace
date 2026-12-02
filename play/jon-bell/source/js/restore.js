@@ -18,12 +18,14 @@ import { olfaction } from './mondata.js';
 //                         note above restore_saved_game() below.
 
 import { game } from './gstate.js';
+import { copyGraph } from './state.js';
 import { init_rect } from './rect.js';
 import { align_str } from './insight.js';
 import { setuwep } from './wield.js';
 import { rnd } from './rnd.js';
 import { clear_no_charge_outside_shop } from './mkobj.js';
-import { _gm_migrating, level_status_init, engr_reset_text_pointers } from './mklev.js';
+import { _gm_migrating } from './mklev.js';
+import { level_status_init, engr_reset_text_pointers } from './mklev.js';
 import { rest_engravings } from './engrave.js';
 import { In_hell, Is_branchlev, on_level, assign_level, ledger_no } from './dungeon.js';
 import { deltrap } from './trap.js';
@@ -32,7 +34,7 @@ import { restore_luadata, l_nhcore_call, NHCORE_RESTORE_OLD_GAME } from './nhlua
 import { regions_rest_snapshot } from './region.js';
 import { restore_timer_order, restore_timers_level, run_timers } from './timeout.js';
 import { mon_catchup_elapsed_time } from './dog.js';
-import { stored_level, saved_state_for, savefile_name, NOT_SAVED, isSavedGameKey, merge_c_struct, SAVED_CONTAINER_FIELDS, C_FLAG_FIELDS, C_CONTEXT_FIELDS } from './save.js';
+import { stored_level, savefile_name, NOT_SAVED, isSavedGameKey, merge_c_struct, SAVED_CONTAINER_FIELDS, C_FLAG_FIELDS, C_CONTEXT_FIELDS } from './save.js';
 import { vfsReadFile, vfsDeleteFile, vfsWriteFile } from './storage.js';
 import { docrt, cls, clear_glyph_buffer, see_monsters, _topline_more_pending, flush_screen, reglyph_darkroom, reset_glyphmap } from './display.js';
 import { max_rank_sz } from './botl.js';
@@ -205,9 +207,6 @@ export async function getlev(lev, restoreFloor = null) {
     (g.program_state ||= {}).in_getlev = 1;
     level_status_init();
     g.level_status.loading = 1;
-    const ghostly = !!g.program_state.reading_bonesfile;
-    /* C: elapsed = svm.moves - svo.omoves. */
-    const elapsed = (g.moves | 0) - (snap.omoves | 0);
 
     /* restore.c:1073 rest_levl + 1076-1080 lastseentyp + 1088 rest_stairs +
      * 1090-1091 updest/dndest + 1092 level flags + 1100-1109 doors +
@@ -233,20 +232,20 @@ export async function getlev(lev, restoreFloor = null) {
     }
     /* C rest_adjust_levelflags(elapsed, ghostly): stasis_until was stored
      * relative to the level's timestamp; a bones level's restarts from now. */
-    if (g.level?.flags) {
+    if (g.level?.flags)
         g.level.flags.stasis_until = (g.level.flags.stasis_until | 0) + (g.moves | 0);
-        if (!ghostly)
-            g.level.flags.stasis_until -= elapsed;
-    }
+    if (g.level?.flags && !g.program_state.reading_bonesfile)
+        g.level.flags.stasis_until -= (g.moves | 0) - (snap.omoves | 0);
     rest_rooms(g.level);
-    restdamage_reverse(g.level, ghostly ? elapsed : 0);
+    restdamage_reverse(g.level, g.program_state?.reading_bonesfile
+        ? (g.moves | 0) - (snap.omoves | 0) : 0);
     g.stairs = snap.stairs;
     g.fmon = snap.fmon;
     restmonchn_data(g.fmon);
     for (let mon = g.fmon; mon; mon = mon.nmon)
         if (mon.isshk) restshk(mon, !!g.program_state.reading_bonesfile);
     /* C restore.c:1136 restmonchn -> restmon:354-356 */
-    rest_edog_times(g.fmon, elapsed);
+    rest_edog_times(g.fmon, (g.moves | 0) - (snap.omoves | 0));
     g.fobj = snap.fobj;
     if (restoreFloor)
         await restoreFloor();
@@ -255,7 +254,7 @@ export async function getlev(lev, restoreFloor = null) {
      * buriedobjlist :1172, billobjs :1173, each monster's minvent :421) has
      * its objects' bypass bit cleared by restobjchn(). */
     restobjchn_clear_level_bypass(g.fmon, g.fobj, g.level?.buriedobjlist,
-                                  g.billobjs, elapsed);
+                                  g.billobjs, (g.moves | 0) - (snap.omoves | 0));
     g.ftrap = snap.ftrap;
     g.updest = snap.updest;
     g.dndest = snap.dndest;
@@ -264,7 +263,7 @@ export async function getlev(lev, restoreFloor = null) {
     rest_engravings(snap.engravings);
     // C rest_regions restores this level's clouds and ages them by the saved
     // timestamp. Unexpired clouds must block sight on the arrival frame.
-    regions_rest_snapshot(snap.regions, elapsed);
+    regions_rest_snapshot(snap.regions, (g.moves | 0) - (snap.omoves | 0));
     // C restores worm records before placing the body segments.
     worms_rest_snapshot(snap.worms);
     /* C restore.c:1161 restore_light_sources(nhfp) — put this level's mobile
@@ -279,7 +278,8 @@ export async function getlev(lev, restoreFloor = null) {
      * run_timers() goto_level makes after losedogs() (C do.c:1823). */
     // C restore.c:1111,1144 and timeout.c:2723-2724: bones timers retain
     // their remaining delay across the old and new heroes' turn counters.
-    restore_timers_level(snap.timers, ghostly ? elapsed : 0);
+    restore_timers_level(snap.timers, g.program_state?.reading_bonesfile
+        ? (g.moves | 0) - (snap.omoves | 0) : 0);
     if (snap.track && g._track) {
         g._track.utcnt = snap.track.utcnt | 0;
         g._track.utpnt = snap.track.utpnt | 0;
@@ -288,6 +288,9 @@ export async function getlev(lev, restoreFloor = null) {
             g._track.utrack[i].y = snap.track.utrack[i].y | 0;
         }
     }
+
+    const elapsed = (g.moves | 0) - (snap.omoves | 0);
+    const ghostly = !!(g.program_state?.reading_bonesfile);
 
     /* C restore.c:1176-1195: clear the worm occupancy grid, then place
      * segments from the chains restored for this level. */
@@ -706,10 +709,10 @@ export async function dorecover(save) {
     /* C restore.c:797 REST_GSTATE ... :925 `program_state.restoring = 0;`
      * ("affects bot() so clear before docrt()"). */
     g.program_state.restoring = REST_GSTATE;
-    // C first reads the current level before restoring the saved globals.
-    // restore.c:811 allocates a first copy; :893-898 rewinds and reads the
-    // original save again.
-    const firstLevel = saved_state_for(save.body);
+    // C first reads only the current level, then rewinds to read the whole save
+    // (restore.c:811,893-898). Copy that level without decoding every stored level twice.
+    const { level, fmon, __worms, __bubbles } = save.state;
+    const firstLevel = copyGraph({ level, fmon, __worms, __bubbles });
     g.program_state.in_getlev = 1;
     rest_rooms(firstLevel.level);
     restmonchn_data(firstLevel.fmon);
@@ -1147,6 +1150,8 @@ export async function restore_preamble() {
     g.context = g.context || {};
     g.context.move = 0;
     g.program_state.in_moveloop = 1;
+    const { rcfile_mention_decor } = await import('./allmain.js');
+    rcfile_mention_decor(); /* C allmain.c:601, resuming */
 }
 
 /* C restore.c:1035 trickery(reason) */

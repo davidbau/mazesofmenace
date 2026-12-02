@@ -72,7 +72,8 @@ import { newexplevel } from './exper.js';
 import { pluslvl } from './exper.js';
 import { nhgetch } from './input.js';
 import { savelife, deadhero, pending_death_is_final, do_death_sequence, done as done_end, delayed_killer } from './end.js';
-import { yn_function, doprev_message, cmdq_add_key } from './cmd.js';
+import { yn_function, doprev_message } from './cmd.js';
+import { cmdq_add_key } from './cmd.js';
 import { set_cursor } from './read.js';
 /* C trap.c:1046 reset_utrap(msg) — real body lives in js/trap.js (which
  * already imports You from this file, so this is also a circular import,

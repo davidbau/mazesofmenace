@@ -42,7 +42,8 @@ import { Ysimple_name2 } from './objnam.js';
 const COIN_CLASS = 12; /* objclass.h COIN_CLASS — gold */
 import { strncmpi, upstart } from './hacklib.js';
 import { game } from './gstate.js';
-import { update_inventory, check_for_puzzling_nonmerge } from './invent.js';
+import { update_inventory } from './invent.js';
+import { check_for_puzzling_nonmerge } from './invent.js';
 import { doname_with_price_and_cgender } from './objnam.js';
 import { chest_trap } from './trap.js';
 import { nomul } from './hack.js';
@@ -1006,11 +1007,10 @@ async function _menu_loot_items(chainHead, contents, action, useInvlet) {
     }
     /* C:1140 doname_with_price(curr) — evaluated once, AFTER sortloot has set
      * dknown, and cached so the row text cannot change mid-menu. */
-    const puzzling_count = check_for_puzzling_nonmerge(chainHead);
+    check_for_puzzling_nonmerge(chainHead);
     for (const e of entries)
         if (e.item) {
-            e.text = puzzling_count ? await doname_with_price_and_cgender(e.item.obj)
-                                    : await doname_with_price(e.item.obj);
+            e.text = await doname_with_price_and_cgender(e.item.obj);
             /* What tty_add_menu stores as the entry's str: "%c - %s" of the
              * FINAL selector (wintty.c:2596-2604, str[0] fixed up to the
              * assigned accelerator at :2718-2722).  MENU_SEARCH's pmatchi

@@ -6,7 +6,8 @@ import { randomkey } from './cmd.js';
 import { KEY_BINDINGS } from './terminal.js';
 import { pushRngLogEntry } from './rng.js';
 import { ENV } from './hostenv.js';
-import { hold_unfiled_toplines, topline_started } from './display.js';
+import { hold_unfiled_toplines } from './display.js';
+import { topline_started } from './display.js';
 const _inputQueue = [];
 export function pushKey(key) {
     _inputQueue.push(typeof key === 'number' ? key : key.charCodeAt(0));
@@ -221,6 +222,7 @@ export async function nhgetch() {
      * clears, the WIN_STOP reset) is tty_nhgetch's pre-read sequence and runs
      * in C before the fuzzer branch, so it runs here too. */
     if (game.iflags?.debug_fuzzer) {
+        await game.nhDisplay?.readFuzzerKey?.();
         let key = randomkey();
         // C wintty.c:4093-4094: map NUL to ESC since nethack doesn't expect NUL
         if (key === 0) key = 27;

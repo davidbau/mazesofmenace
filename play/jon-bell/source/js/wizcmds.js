@@ -1,7 +1,8 @@
 import { object_material } from './mkobj_erosion_meta.js';
 import { ext_level_name } from './ext_host.js';
 import { menuitem_invert_test } from './windows.js';
-import { MENU_ITEMFLAGS_SKIPINVERT, TERRAIN_FALLOUT_MASK } from './const.js';
+import { MENU_ITEMFLAGS_SKIPINVERT } from './const.js';
+import { TERRAIN_FALLOUT_MASK } from './const.js';
 // @ts-nocheck
 // wizcmds.js — Wizard-mode extended commands.
 // C ref: nethack-c/src/wizcmds.c — wiz_level_change() and related.
@@ -23,7 +24,8 @@ import { s_suffix as _ta_s_suffix } from './hacklib.js';
 import { nhgetch } from './input.js';
 import { vision_recalc } from './vision.js';
 import { oc_merge } from './oc_merge.generated.js';
-import { canspotmon, unmap_invisible, pline_more } from './display.js';
+import { canspotmon, unmap_invisible } from './display.js';
+import { pline_more } from './display.js';
 import { flash_mon } from './mon.js';
 import { pline, There, gamelog_add, livelog_printf } from './pline.js';
 import { topl_park_cursor, TOPL_LIMIT, _topl_more_pages, use_last_flush_snapshot, restore_occupation_topline, restore_command_topline } from './display.js';
@@ -1062,7 +1064,8 @@ import { float_vs_flight } from './polyself.js'; // relocate-fns
 import { make_deaf, make_glib, make_hallucinated, make_sick, make_slimed, make_stoned, make_stunned, make_vomiting } from './potion.js'; // relocate-fns
 import { do_mapping } from './detect.js'; // relocate-fns
 import { TtyMenu, menu_heading_text } from './tty_menu.js'; // relocate-fns
-import { menucolor_text, menucolor_row } from './coloratt.js';
+import { menucolor_text } from './coloratt.js';
+import { menucolor_row } from './coloratt.js';
 import { get_feature_notice_ver } from './version.js'; // relocate-fns
 import { make_blinded } from './zap.js'; // relocate-fns
 import { makewish } from './zap.js'; // relocate-fns

@@ -75,6 +75,19 @@ export async function nhl_done(L) {
     (game.iflags ||= {}).in_lua = false;
 }
 
+// ASTs are read-only code; interpreter environments hold the per-game values.
+const luaAstCache = new Map();
+function luaAst(source) {
+    let ast = luaAstCache.get(source);
+    if (!ast) {
+        ast = parse(tokenize(source));
+        if (luaAstCache.size === 8) luaAstCache.delete(luaAstCache.keys().next().value);
+    }
+    luaAstCache.delete(source);
+    luaAstCache.set(source, ast);
+    return ast;
+}
+
 export async function nhl_loadlua(L, name) {
     /* dat_content() is called OUTSIDE any catch on purpose: a "this name
      * differs between 3.7 and 5.0 and was never vendored" throw must not be
@@ -84,7 +97,7 @@ export async function nhl_loadlua(L, name) {
         await impossible('nhl_loadlua: Error opening (%s)', name);
         return false;
     }
-    await L.run(parse(tokenize(source)));
+    await L.run(luaAst(source));
     return true;
 }
 

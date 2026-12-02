@@ -831,7 +831,8 @@ async function kick_door(x, y, avrg_attrib) {
         const shopdoor = in_rooms(x, y, SHOPBASE).length ? true : false;
         /* break the door */
         if (maploc.doormask & D_TRAPPED) {
-            if (g.flags.verbose) { ext_door(x, y, 'kicked', 'kick'); await pline("You kick the door."); }
+            if (g.flags.verbose) ext_door(x, y, 'kicked', 'kick');
+            if (g.flags.verbose) await pline("You kick the door.");
             exercise(A_STR, false);
             maploc.doormask = D_NODOOR;
             await ext_door(x, y, 'trapped', 'kick', b_trapped, "door", FOOT);

@@ -7,22 +7,28 @@
 //
 // Public API:
 //   stateRoot(get, set)      a module declares mutable state it keeps outside `game`
-//   stateShared(...objects)  a module declares static objects no snapshot may copy
+//   stateShared(...objects)  defines non-enumerable `[IMMUTABLE]: true` on extensible
+//                            static tables (else `shared` Set) so cloneGraph skips them
 //   IMMUTABLE                symbol on value objects (terminal cells, paint caches)
 //                            that never mutate and can be shared by reference
+//   CLONE                    symbol for custom cloners (js/game.js GameMap/Location)
+//   copyGraph(value)         detached save copy, including immutable cells and buffer aliases
 //   captureState()           independent deep copy of `game` and every registered root
 //   applyState(snapshot)     install a fresh copy of `snapshot` into live state in place
-//                            (snapshot stays reusable for later undos/redos)
+//                            (reuses dying live `game.level.locations` via `copies._reuseLocs`)
 //   resetState()             restore every root to its first-load value (fresh process)
 //
 // Data structures and flow:
 //   - `roots` holds { get, set } entries registered beside module-level declarations.
 //     A single `cloneGraph` pass clones { game, roots } together so cross-root aliases
-//     (e.g., light_base -> objects, wheads -> worm segments, gr.regions -> monsters)
-//     survive intact.  Roots without `set` are container singletons refilled in place.
-//   - `frozen` / `twin` implement lazy structural sharing for inactive dungeon levels
-//     in `game.levelStore`: a stored level with no references from outside levelStore
-//     is cloned once and reused across keyframes until the hero re-enters or mutates it.
+//     survive intact.  `refill(target, source)` refills in-place targets keeping identity:
+//     TypedArrays use `.set()` (returns false), Maps/Sets `.clear()` (returns source),
+//     Arrays zero `.length` (returns null), plain objects delete only keys missing from
+//     `source` (`!Object.hasOwn`) before `Object.assign` (returns target).
+//   - `startPass()` thaws stale/re-entered `frozen` entries (`thaw()` clears `twin` pairs
+//     and `frozen`) and seeds `copies` with self-mapped handles (`game.mockStorage`,
+//     `game.gl.luacore`, `game.gl.luathemes`); `copyStoredLevel()` freezes untouched
+//     `game.levelStore` entries in bidirectional `twin`/`frozen` maps unless aliased outside.
 //   - `pristine` captures module-load state once on the first resetState() call.
 //
 // Stack-safety invariant:
@@ -50,7 +56,10 @@ export function stateRoot(get, set) {
  *  (rows of a static table such as EXTCMDLIST, MONS_MATTK, ORACLE_RECORDS):
  *  snapshots refer to them by identity instead of copying them. */
 export function stateShared(...objects) {
-    for (const object of objects) shared.add(object);
+    for (const object of objects) {
+        if (Object.isExtensible(object)) Object.defineProperty(object, IMMUTABLE, { value: true });
+        else shared.add(object);
+    }
 }
 
 // Thaw any stored level the game has modified or re-entered, and return the
@@ -67,15 +76,13 @@ function startPass() {
     return copies;
 }
 
-const isObject = value => typeof value === 'object' && value !== null;
-
 // Make `target` hold what `source` holds, keeping its identity.
 // Returns `target` for plain objects, `null` for containers, `false` for views.
 function refill(target, source) {
     if (ArrayBuffer.isView(target)) return target.set(source), false;
     if (target instanceof Map || target instanceof Set) { target.clear(); return source; }
     if (Array.isArray(target)) target.length = 0;
-    else for (const k of Object.keys(target)) delete target[k];
+    else for (const k of Object.keys(target)) if (!Object.hasOwn(source, k)) delete target[k];
     Object.assign(target, source);
     return Array.isArray(target) ? null : target;
 }
@@ -130,38 +137,44 @@ function copyStoredLevel(ledger, entry, copies) {
 // level's object stands for its twin when `useTwins`; met during a normal
 // capture (`useTwins` false), it shows the level is referenced outside
 // levelStore and must be thawed.
-function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere } = {}) {
+function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere, detached = false } = {}) {
     const pending = [];
     const copyOf = value => {
-        if (!isObject(value) || value[IMMUTABLE] || shared.has(value)) return value;
-        let copy = copies.get(value) ?? elsewhere?.(value);
+        if (typeof value !== 'object' || value === null || (!detached && (value[IMMUTABLE] || (shared.size && shared.has(value))))) return value;
+        let copy = copies.get(value);
         if (copy !== undefined) return copy;
-        if (frozen.size) {
+        if (elsewhere && (copy = elsewhere(value)) !== undefined) return copy;
+        if (!detached && frozen.size) {
             const pair = twin.get(value);
             if (pair && useTwins) return pair.other;
             if (pair) thaw(pair.entry);
         }
         const cloneFn = value[CLONE];
-        if (cloneFn) return cloneFn(value, copies, copyOf);
-        let src = null;
-        if (Array.isArray(value)) copy = value.slice();
+        if (cloneFn) return cloneFn(value, copies, copyOf, detached);
+        // Only containers need a second pass to reconnect their children.
+        let src = false;
+        if (Array.isArray(value)) { copy = value.slice(); src = detached ? Object.assign(copy, value) : null; }
         else {
             const proto = Object.getPrototypeOf(value);
             if (proto === Object.prototype) { copy = { ...value }; src = copy; }
             else if (value instanceof Map) { copy = new Map(); src = value; }
             else if (value instanceof Set) { copy = new Set(); src = value; }
             else if (ArrayBuffer.isView(value))
-                return copies.set(value, copy = value instanceof DataView
+                copy = detached
+                    ? new value.constructor(copyOf(value.buffer), value.byteOffset,
+                        value instanceof DataView ? value.byteLength : value.length)
+                    : value instanceof DataView
                     ? new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
-                    : value.slice()), copy;
-            else if (value instanceof RegExp)
-                return copy = new RegExp(value.source, value.flags), copy.lastIndex = value.lastIndex, copies.set(value, copy), copy;
-            else if (value instanceof Date) return copies.set(value, copy = new Date(value.getTime())), copy;
-            else if (value instanceof ArrayBuffer) return copies.set(value, copy = value.slice(0)), copy;
+                    : value.slice();
+            else if (value instanceof RegExp) {
+                copy = new RegExp(value.source, value.flags);
+                copy.lastIndex = value.lastIndex;
+            } else if (value instanceof Date) copy = new Date(value.getTime());
+            else if (value instanceof ArrayBuffer) copy = value.slice(0);
             else { copy = { __proto__: proto, ...value }; src = copy; }
         }
         copies.set(value, copy);
-        pending.push(src, copy);
+        if (src !== false) pending.push(src, copy);
         return copy;
     };
     for (const original of inPlace) {
@@ -172,25 +185,28 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere 
     // A pending copy still refers to its original's objects: point it at their copies.
     while (pending.length) {
         const copy = pending.pop(), src = pending.pop();
-        if (copy instanceof Map) {
-            for (const [k, v] of src) copy.set(isObject(k) ? copyOf(k) : k, isObject(v) ? copyOf(v) : v);
-        } else if (copy instanceof Set) {
-            for (const v of src) copy.add(isObject(v) ? copyOf(v) : v);
-        } else if (src) {
-            const keys = Object.keys(src);
-            for (let i = 0; i < keys.length; i++) {
-                const k = keys[i], v = src[k];
-                if (isObject(v) && !v[IMMUTABLE]) copy[k] = copyOf(v);
-            }
-        } else {
+        if (src === null) {
             for (let i = 0; i < copy.length; i++) {
                 const v = copy[i];
-                if (isObject(v) && !v[IMMUTABLE]) copy[i] = copyOf(v);
+                if (typeof v === 'object' && v !== null && (detached || !v[IMMUTABLE])) copy[i] = copyOf(v);
+            }
+        } else if (copy instanceof Map) {
+            for (const [k, v] of src) copy.set(copyOf(k), copyOf(v));
+        } else if (copy instanceof Set) {
+            for (const v of src) copy.add(copyOf(v));
+        } else {
+            for (const k of Object.keys(src)) {
+                const v = src[k];
+                if (typeof v === 'object' && v !== null && (detached || !v[IMMUTABLE])) copy[k] = copyOf(v);
             }
         }
     }
     return result;
 }
+
+// Save files need a detached copy even of immutable paint cells and stored levels.
+// Detached mode keeps prototypes, array properties and shared buffer identities.
+export const copyGraph = value => cloneGraph(value, new Map(), { detached: true });
 
 export function captureState() {
     const copies = startPass();
@@ -207,6 +223,9 @@ export function captureState() {
 
 export function applyState(snapshot) {
     const copies = startPass();
+    // Reuse the dying live level's Location grid in place (new GameMap identity
+    // still resets display caches, without allocating 1,680 Location copies).
+    if (game.level?.locations) copies._reuseLocs = game.level.locations;
     // Refill the exported `game` singleton and setter-less container roots in place
     // so every module holding a direct reference sees the restored contents.
     const inPlace = [snapshot.game];
@@ -222,5 +241,6 @@ export function applyState(snapshot) {
 
 export function resetState() {
     pristine ??= captureState();
+    for (const entry of [...frozen.keys()]) thaw(entry);
     applyState(pristine);
 }

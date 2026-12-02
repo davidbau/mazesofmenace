@@ -1928,10 +1928,8 @@ const WISH_SPELLINGS = [
     ['elven chain mail', 'elven mithril-coat'],
     ['silver shield', 'shield of reflection'],
     ['potion of sleep', 'sleeping'],
-    ['scroll of recharging', 'charging'],
-    ['scroll of identification', 'identify'],
-    ['spellbook of identification', SPE_IDENTIFY],
-    ['recharging', 'charging'],
+    ['scroll of recharging', 'charging'], ['recharging', 'charging'],
+    ['scroll of identification', 'identify'], ['spellbook of identification', SPE_IDENTIFY],
     ['stone', 'rock'], ['camera', 'expensive camera'],
     ['tee shirt', 'T-shirt'], ['can', 'tin'],
     ['can opener', 'tin opener'], ['kelp', 'kelp frond'],
@@ -1943,11 +1941,9 @@ const WISH_SPELLINGS = [
     ['grappling iron', 'grappling hook'], ['grapnel', 'grappling hook'],
     ['grapple', 'grappling hook'],
     ['protection from shape shifters', 'protection from shape changers'],
-    ['accuracy', 'increase accuracy'],
-    ['ring of constitution', 'gain constitution'],
-    ['ring of strength', 'gain strength'],
+    ['accuracy', 'increase accuracy'], ['box', 'large box'],
+    ['ring of constitution', 'gain constitution'], ['ring of strength', 'gain strength'],
     ['ring of damage', 'increase damage'],
-    ['box', 'large box'],
     ['luck stone', 'luckstone'], ['load stone', 'loadstone'],
     ['touch stone', 'touchstone'], ['flintstone', 'flint'],
 ];
@@ -3951,8 +3947,8 @@ export function corpse_xname(otmp, adjective, cxn_flags) {
     if (the_prefix)
         nambuf += "the ";
 
-    const gndr = (gndr_prefix && (otmp.spe & CORPSTAT_MALE)) ? "male "
-        : (gndr_prefix && (otmp.spe & CORPSTAT_FEMALE)) ? "female " : "";
+    const gndr = !gndr_prefix ? "" : (otmp.spe & CORPSTAT_MALE) ? "male "
+        : (otmp.spe & CORPSTAT_FEMALE) ? "female " : "";
     if (!adjective || !adjective[0]) {
         nambuf += gndr + mnam;
     } else {

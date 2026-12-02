@@ -25,7 +25,8 @@ import { artifact_light } from './artifact.js';
 import { CORPSE, humanoid, permonstTemplate, splitobj } from './makemon.js';
 import { unsplitobj } from './mkobj.js';
 import { clear_splitobjs, set_bknown } from './mkobj.js';
-import { inside_shop, says } from './shk.js';
+import { inside_shop } from './shk.js';
+import { says } from './shk.js';
 import { Deaf_mu, mhis_mon } from './mhitu.js';
 import { MS_ANIMAL } from './cmd.js';
 

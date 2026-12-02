@@ -14,7 +14,8 @@ import { _delobj_useupf, compactify, freeinv, fully_identify_obj, mime_action, p
 import { drown } from './trap.js';
 import { ceiling, surface } from './dungeon.js';
 import { HEAD } from './const.js';
-import { Yname2, simpleonames } from './objnam.js';
+import { Yname2 } from './objnam.js';
+import { simpleonames } from './objnam.js';
 import { dry_a_towel } from './weapon.js';
 import { align_gname } from './pray.js';
 import { doquiver_core, set_twoweap, setuqwep, setuswapwep, setuwep, welded, weldmsg } from './wield.js';
@@ -1037,7 +1038,8 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                     if (!tether_released_msg)
                         await pline('The %s tether comes off your %s.',
                             s_suffix(simpleonames(_landedObj)), body_part(ARM));
-                } else if (u.uswallow) {
+                } else
+                if (u.uswallow) {
                     if (_landedObj !== u.uball) await mpickobj(u.ustuck, _landedObj);
                 } else if (!(await ship_object(_landedObj, u.ux, u.uy, false)))
                     await dropy(_landedObj);
@@ -1045,7 +1047,8 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
             }
         } else {
             if (_tethered_weapon) await tether_comes_off();
-            else await pline('%s to return!', _objnam_Tobjnam(_landedObj, 'fail'));
+            else
+            await pline('%s to return!', _objnam_Tobjnam(_landedObj, 'fail'));
             if (u.uswallow) {
                 if (_landedObj !== u.uball) await mpickobj(u.ustuck, _landedObj);
                 _mjolnirDone = true;

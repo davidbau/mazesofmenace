@@ -1,4 +1,4 @@
-import { object_material } from './mkobj_erosion_meta.js';
+import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 // ext_api.js — the bound `api` surface that extension modules call during
 // install(api), build(api), and gameplay hooks (phase2/extensions/API.md).
 //
@@ -94,7 +94,7 @@ function object_view(obj) {
     return {
         oid: obj.o_id, id: type?.name ?? OC_NAME[obj.otyp], type: type?.id ?? OC_NAME[obj.otyp],
         quantity: obj.quan, class: def_oc_syms_chars[obj.oclass],
-        material: MATERIAL_NAMES[object_material(obj)],
+        material: MATERIAL_NAMES[(type?.material ?? MKOBJ_OC_MATERIAL[obj.otyp | 0]) | 0],
         called: ONAME(obj) || null, eroded: obj.oeroded | 0,
         artifact: ext_artifact(obj)?.id ?? null,
         locked: !!obj.olocked, broken: !!obj.obroken,
@@ -291,7 +291,11 @@ function ext_description(text, color, glyph) {
 }
 
 const own_mon = (fn) => (mod, mid, ...args) => { const mon = own_monster(mod, mid); return mon ? fn(mon, ...args) : false; };
-const own_mon_async = (fn) => async (mod, mid, ...args) => { const mon = own_monster(mod, mid); return mon ? await fn(mon, ...args) : false; };
+// Async operations must also return a Promise when the monster is absent.
+const own_mon_async = (fn) => {
+    const scoped = own_mon(fn);
+    return async (...args) => scoped(...args);
+};
 const set_square = (x, y, typ, flags, horizontal) => {
     set_levltyp(x, y, typ);
     Object.assign(game.level.at(x, y), { flags, horizontal });
@@ -308,20 +312,28 @@ const OPERATIONS = {
     pline: (_, text) => pline('%s', text),
     yn: (_, q) => yn_function(q, 'yn', 'n', false),
     hero: (_, oid) => {
-        const { u } = game, inventory = [];
-        for (let obj = game.invent; obj; obj = obj.nobj) {
-            const view = object_view(obj);
-            view.lit = !!obj.lamplit;
-            inventory.push(view);
+        let base = ext_views.heroCache;
+        if (!base) {
+            const { u } = game;
+            const inventory = obj_chain(game.invent).map((obj) => ({ ...object_view(obj), lit: !!obj.lamplit }));
+            base = {
+                x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
+                dex: acurr(u, A_DEX), cha: acurr(u, A_CHA), female: !!game.flags.female, role: game.urole.name.m,
+                inventory,
+                amulet: !!u.uhave?.amulet, dungeon: game.dungeons[u.uz.dnum].dname, level: ext_level_id(),
+                place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`, zone: hero_zone(),
+            };
+            if (!ext_views.hookDepth) {
+                if (oid != null) base.carries = !!locate(game.invent, oid);
+                return base;
+            }
+            ext_views.heroCache = base;
         }
-        return {
-            ...(oid != null && { carries: !!locate(game.invent, oid) }),
-            x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
-            dex: acurr(u, A_DEX), cha: acurr(u, A_CHA), female: !!game.flags.female, role: game.urole.name.m,
-            inventory,
-            amulet: !!u.uhave?.amulet, dungeon: game.dungeons[u.uz.dnum].dname, level: ext_level_id(),
-            place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`, zone: hero_zone(),
-        };
+        // Views contain only JSON data; copy the cached hero and inventory so
+        // one listener cannot change what the next listener sees.
+        const view = cloneData(base);
+        if (oid != null) view.carries = !!locate(game.invent, oid);
+        return view;
     },
     monsters: () => live_monsters().filter(canspotmon).map(monster_view),
     monsterAt: (_, x, y) => {
@@ -570,8 +582,9 @@ const OPERATIONS = {
     // Set, replace, or clear (text === null) the farlook/landmark map_description
     // at absolute (x, y) in `game.level.mapdesc["x,y"]`, then redraw via newsym (0 RNG).
     // Consumers: js/display.js show_glyph_cell()/map_landmark() (glyph/color override),
-    // js/cmd.js _tree_class_description() (farlook `;` reads level.mapdesc["x,y"]?.text),
-    // and js/ext_permute.js (hides mapdesc during slide animation, shifts keys on commit).
+    // js/cmd.js _do_look_lookat() (farlook `;` reads level.mapdesc["x,y"]?.text unless
+    // target.kind is in NOT_MAP_SYMBOLS), and js/ext_permute.js (hides mapdesc during
+    // slide animation, shifts keys on commit).
     'map.setDescription': (_, x, y, text, color, glyph) => {
         on_map(x, y);
         require_ok(text !== null || (color == null && glyph == null), 'bad clear');
@@ -713,19 +726,22 @@ export const ext_provides = (name) => Object.keys(OPERATIONS).some((known) => kn
 // operation (even through an alias or destructuring) throws ExtensionError.
 function guard_api(target, prefix, modId) {
     return new Proxy(target, {
-        get(obj, prop, receiver) {
-            if (typeof prop === 'string' && prop !== 'then' && !(prop in obj))
+        get(obj, prop) {
+            if (prop in obj) return obj[prop];
+            if (typeof prop === 'string' && prop !== 'then')
                 throw new ExtensionError(`extension ${modId}: it uses ${prefix}.${prop}, which this host does not provide`);
-            return Reflect.get(obj, prop, receiver);
         },
     });
 }
 
+const HERO_PURE = new Set('on state.get state.set moves rn2 displayRn2 hero monsters monsterAt objects_at monster.current monster.inventory map.getmap map.isLit map.canSee map.reflect map.unreflect'.split(' '));
 export function ext_api(mod) {
     const api = {};
     for (const [name, operation] of Object.entries(OPERATIONS)) {
         const path = name.split('.'), last = path.pop();
-        path.reduce((group, part) => (group[part] ??= {}), api)[last] = (...args) => operation(mod, ...args);
+        const bound = HERO_PURE.has(name) ? operation.bind(null, mod)
+            : (...args) => { ext_views.heroCache = null; return operation(mod, ...args); };
+        path.reduce((group, part) => (group[part] ??= {}), api)[last] = bound;
     }
     for (const [key, value] of Object.entries(api))
         if (typeof value === 'object') api[key] = guard_api(value, `api.${key}`, mod.id);

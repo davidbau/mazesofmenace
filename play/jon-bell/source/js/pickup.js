@@ -2,7 +2,7 @@
 //   - `fixed: "<line>"`: lift_object() prints the refusal line and returns -1 (before weight
 //     checks, like Sokoban boulders); autopick_testobj() returns false before pickup_thrown/stolen.
 //   - `holds: false`: in_container() refuses placing any item inside a `holds === false` box
-//     while allowing that box to be placed inside other containers; tipcontainer_gettarget()
+//     while allowing that box to be placed inside other containers; tip_target_candidate()
 //     skips `holds === false` boxes as `#tip` targets.
 //   - Box/container checks use Is_box / Is_container (js/ext_host.js).
 import { object_material } from './mkobj_erosion_meta.js';
@@ -1397,7 +1397,7 @@ async function query_objlist(qstr, objchain, qflags, how, allow) {
     if (n === 1 && (qflags & AUTOSELECT_SINGLE))
         return [{ obj: last, count: last.quan }];
 
-    const puzzling_count = check_for_puzzling_nonmerge(objchain);
+    check_for_puzzling_nonmerge(objchain);
 
     // C sortloot calls allow again, retaining petrifying corpses even when
     // the filter rejects them (invent.c:619-624 SORTLOOT_PETRIFY).
@@ -1430,8 +1430,7 @@ async function query_objlist(qstr, objchain, qflags, how, allow) {
                 sel: (qflags & USE_INVLET) ? obj.invlet
                     : first && obj.oclass === _COIN_CLASS ? '$' : null,
                 gsel: def_oc_syms_chars[MKOBJ_OC_CLASS[obj.otyp]],
-                text: puzzling_count ? await doname_with_price_and_cgender(obj)
-                                     : await doname_with_price(obj) });
+                text: await doname_with_price_and_cgender(obj) });
             first = false;
         }
     }
@@ -1603,7 +1602,7 @@ async function carry_count(obj, container, count, telekinesis) {
 /* C query.c ynq: use the shared tty prompt, including invalid-key retries
  * and TOPLINE_SPECIAL_PROMPT status painting. */
 async function _lift_ynq(query) {
-    return await yn_function(query, 'ynq', 'q');
+    return await yn_function(query, 'ynq', 'q', true);
 }
 
 const M2_ROCKTHROW = 0x08000000; /* monflag.h:149 */
@@ -3048,17 +3047,14 @@ function tip_target_candidate(box, otmp) {
 /* tipcontainer_gettarget() looppass 0: count the eligible tip targets other
  * than the floor. */
 async function count_tip_targets(box) {
-    let n_conts = 0, hands_available = true, count_tiptargets = 0;
+    let hands = null, count = 0;
 
-    for (let otmp = game.invent; otmp; otmp = otmp.nobj) {
-        if (!tip_target_candidate(box, otmp))
-            continue;
-        if (!n_conts++)
-            hands_available = await u_handsy(); /* might issue message */
-        if (hands_available && !(otmp.olocked && otmp.lknown))
-            count_tiptargets++;
+    for (let o = game.invent; o; o = o.nobj) {
+        if (!tip_target_candidate(box, o)) continue;
+        if (hands === null) hands = await u_handsy(); /* might issue message */
+        if (hands && !(o.olocked && o.lknown)) count++;
     }
-    return count_tiptargets;
+    return count;
 }
 
 async function _tip_target_destination(box) {

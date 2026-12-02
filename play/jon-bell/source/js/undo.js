@@ -14,19 +14,25 @@
 //     #redo [N] run through js/cmd.js (doundo/doredo) and call requestHistory();
 //     phase2-adapter.mjs arrive() consumes the request via takeHistoryRequest().
 //   - "Redo and branching" & "Undo conduct": when a new move starts while a redo
-//     tail exists (`hasTail`), phase2-adapter.mjs increments u.uconduct.reserved1
-//     and sets `branched = true`; commit() discards the tail and records that log
-//     index in `marks` so replaying past it restores the increment exactly once.
+//     tail exists (`hasTail`), phase2-adapter.mjs step() tentatively increments
+//     u.uconduct.reserved1++ and sets `branched = true`; commit() discards the tail
+//     and records that log index in `marks` so route()/catchUp() replays it once.
+//     If the move turns out to be #undo/#redo/cancelled '#', play() parks immediately
+//     (`if (history.live && hasHistorySeek(history.hasTail)) { command_boundary = true;
+//     await display.readKey(); }`, skipping the next moveloop_core()) and arrive()
+//     calls seek(), abandoning pending keys and discarding the live state + bump.
 //   - "Cancelling": an empty/Esc '#' prompt calls requestHistory() with no count.
 //     With a redo tail, arrive() calls seek(0) to keep the tail and pre-'#' screen;
 //     otherwise arrive() calls join() so those keys attach to the current point.
 //   - "The 10 performance points": forward play logs keys and only snapshots full
-//     state every KEYFRAME_EVERY moves (atLoopTop, between moveloop_core() calls
-//     when the async stack is empty).  seek() is O(1) — it moves `cursor`, marks
-//     `live = false`, and returns the stored screen/turn with rng: [] and
-//     animationFrames: [].  Catch-up replay (phase2-adapter.mjs catchUp()) runs
-//     lazily on the next real key or exportLivesnap(), using route() to pick the
-//     nearest earlier frame and the slice of `log` to replay silently.
+//     state (`{ state: captureState(), atPrompt: this.atPrompt }`) every KEYFRAME_EVERY
+//     moves in atLoopTop() (frame 0 captures imported `atPrompt` BEFORE the first
+//     moveloop_core() parks so catchUp() back to frame 0 re-runs `installRng()`).
+//     seek() is O(1) — moves `cursor`, marks `live = false`, returns cached `point.screen`/turn
+//     with rng: [] and animationFrames: [].  catchUp() runs lazily on the next real key or
+//     exportLivesnap() (or eagerly on ^Z when `!history.live && warmRestore && hasExactFrame()`,
+//     with `warmRestore = true` set after the first catchUp()), restoring `frame.state` &
+//     `frame.atPrompt`, replaying `route()` keys, and caching the destination via `captureAt`/`replayPos`.
 //
 // Data structures:
 //   log     every key the game has read since history began
@@ -56,20 +62,37 @@ export class History {
     cursor = -1;
     pending = [];   // keys of the move being typed
     live = true;
+    captureAt = -1; // target log index to cache during catchUp replay
+    replayPos = -1;
     constructor(limit = 100, keyframeEvery = KEYFRAME_EVERY) {
-        this.limit = limit;
+        limit ??= 100;
+        if (!Number.isInteger(limit)) throw new RangeError('historyLimit must be an integer');
+        this.limit = Math.max(1, Math.min(250, limit));
         this.keyframeEvery = keyframeEvery;
     }
 
     get point() { return this.points[this.cursor]; }
     get hasTail() { return this.cursor < this.points.length - 1; }
+    hasExactFrame() { return this.frames.some(frame => frame.at === this.point.end); }
 
     // Called between two moveloop_core() calls (stack empty): capture a keyframe
     // at history start and whenever KEYFRAME_EVERY moves have elapsed since the
-    // last frame.  Skipped while `!live` or `hasTail` (when log past cursor still
-    // holds a redo tail that may be discarded or re-sought).
+    // last frame.  Skipped while `!live` or `hasTail` (unless catchUp requested
+    // a cached frame at its destination `captureAt`).
     atLoopTop(capture) {
-        if (!this.live || this.hasTail) return;
+        if (!this.live) {
+            if (this.captureAt >= 0 && this.replayPos === this.captureAt) {
+                const at = this.captureAt;
+                this.captureAt = -1;
+                // Keep frames[0] intact so points[0] always stays routable.
+                this.frames = this.frames.filter((frame, idx) => idx === 0 || !frame.cached || frame.at === at);
+                let i = this.frames.length;
+                while (i > 0 && this.frames[i - 1].at > at) i--;
+                if (!i || this.frames[i - 1].at !== at) this.frames.splice(i, 0, { at, cached: true, ...capture() });
+            }
+            return;
+        }
+        if (this.hasTail) return;
         // Drop startup/chargen keys before the first command prompt.
         if (!this.frames.length) this.pending.length = 0;   // history begins here
         const last = this.frames.at(-1);

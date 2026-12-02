@@ -93,7 +93,8 @@ import { block_point, recalc_block_point } from './vision.js'; // relocate-fns
 import { A_DEX, FROMFORM, FROMOUTSIDE, NO_KILLER_PREFIX, W_ARTI } from './const.js'; // relocate-fns
 import { Boots_off, LEVITATION_BOOTS_OTYP_DW, RIN_LEVITATION_OTYP, Ring_off, off_msg, stop_donning } from './do_wear.js'; // relocate-fns
 import { is_weptool } from './mhitm.js'; // relocate-fns
-import { doname, doname_with_price_and_cgender } from './objnam.js'; // relocate-fns
+import { doname } from './objnam.js'; // relocate-fns
+import { doname_with_price_and_cgender } from './objnam.js';
 import { check_for_puzzling_nonmerge } from './invent.js';
 import { rn1 } from './rng.js'; // relocate-fns
 import { selftouch } from './trap.js'; // relocate-fns
@@ -2031,9 +2032,8 @@ async function _pickup_menu(atTile, count = 0) {
     /* The name is computed ONCE per entry (add_menu stores the string); a
      * repaint must not re-run doname, whose currency() draws rn2 while
      * Hallucination (invent.c:1550). */
-    const puzzling_count = check_for_puzzling_nonmerge(atTile[0]); /* pickup.c:1082 */
-    const _pickup_nameOf = async (it) => it.nameStr ??= puzzling_count
-        ? await doname_with_price_and_cgender(it.obj) : await _doname_with_price(it.obj);
+    check_for_puzzling_nonmerge(atTile[0]); /* pickup.c:1082 */
+    const _pickup_nameOf = async (it) => it.nameStr ??= await doname_with_price_and_cgender(it.obj);
     /* C wintty.c:1466-1470 — a page-entry paint marks a selected count==-1
      * entry '*', while set_item_state's in-place rewrite (wintty.c:1175)
      * marks it '+'; '#' is a typed count, '-' unselected.  This renderer
@@ -2963,8 +2963,8 @@ export function findtravelpath(mode) {
                          * a delay, so prefer another path: re-queue <x,y> once
                          * (without touching the travel matrix) so this branch
                          * of the search falls behind by three radii. */
-                        if ((!_uprop_active('PASSES_WALLS') && !can_ooze(_hero_youmonst())
-                             && closed_door(x, y))
+                        if ((closed_door(x, y) && !_uprop_active('PASSES_WALLS')
+                             && !can_ooze(_hero_youmonst()))
                             || (sobj_at(BOULDER, x, y)
                                 && !could_move_onto_boulder(x, y, u.dx | 0, u.dy | 0))
                             || test_move(x, y, nx - x, ny - y, TEST_TRAP)) {
@@ -4706,7 +4706,8 @@ async function domove_core(dx, dy) {
         return;
     }
     if (u.ux !== from.x || u.uy !== from.y) return;
-    if (!(pooleffects_is_pool(newx, newy) && ext_float_at(newx, newy)) && await swim_move_danger(newx, newy)) {
+    if (!(pooleffects_is_pool(newx, newy) && ext_float_at(newx, newy)))
+    if (await swim_move_danger(newx, newy)) {
         game.context.move = 0;
         nomul(0);
         return;

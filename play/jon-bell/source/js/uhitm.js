@@ -3040,13 +3040,14 @@ export function m_at(x, y) {
      * made here: the steed is not AT anywhere. */
     const steed = game.u ? game.u.usteed : null;
     for (let m = game.fmon; m; m = m.nmon) {
+        if (m.mx !== x || m.my !== y) continue;
         if (m === steed || m._mapRemoved)
             continue;
         /* `(m.mhp|0) > 0 || m._dyingInGrid` — a monster inside mondead()'s
          * mhp=0 → m_detach window is still in C's grid (mon.c:3093→3174), so
          * m_at must return it: makemon()'s MON_AT guard and enexto placement
          * reject its square exactly as C does (see js/mklev.js mondead). */
-        if (((m.mhp | 0) > 0 || m._dyingInGrid) && m.mx === x && m.my === y)
+        if ((m.mhp | 0) > 0 || m._dyingInGrid)
             return m;
     }
     return worm_seg_at(x, y);

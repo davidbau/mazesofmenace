@@ -65,6 +65,7 @@ import { acurr, exercise, change_luck, adjalign, adjattrib, minuhpmax, setuhpmax
 import { losexp } from './exper.js';
 /* dofiretrap's Underwater/Drain_resistance guards (trap.c:4247, :4291). */
 import { HALF_PHDAM, DRAIN_RES, MON_DETACH, SHOPBASE, UTOTYPE_FALLING, UTOTYPE_NONE } from './const.js';
+import { MON_ENDGAME_FREE } from './const.js';
 import { canseemon, canspotmon, newsym, map_trap, tmp_at, obj_to_glyph, remembered_glyph_is_invisible, unmap_object, Unaware as _trap_Unaware, feel_newsym, map_invisible, shieldeff, topl_force_break_now, flush_pending_messages } from './display.js';
 import { bot } from './botl.js';
 import { pline, pline_xy, Norep, You_hear, You_hear as _trap_You_hear, livelog_printf } from './pline.js';
@@ -76,7 +77,10 @@ import { obj_ice_effects, is_flammable, dealloc_obj, place_object, remove_object
 import { makemon } from './makemon.js';
 import { engr_at } from './engrave.js';
 import { mpickobj } from './steal.js';
-import { sobj_at, o_on } from './invent.js';
+import { sobj_at } from './invent.js';
+import { o_on } from './invent.js';
+import { is_rottable as _is_rottable } from './mkobj.js';
+import { is_rustprone as _is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable } from './mklev.js';
 import { single_level_branch } from './dungeon.js';
 import { ordin } from './hacklib.js';
 import { maybe_unhide_at, wake_nearto } from './mon.js';
@@ -647,20 +651,15 @@ export async function monkilled_dies(mtmp, fltxt, nocorpse) {
      * ride". */
     if (mtmp === game.u.usteed)
         await dismount_steed(DISMOUNT_GENERIC);
+    if (!((mtmp.mstate | 0) & MON_DETACH)) {
+        mtmp.mstate = (mtmp.mstate & ~TERRAIN_FALLOUT_MASK) | MON_DETACH
+            | (In_endgame(game.u.uz) ? MON_ENDGAME_FREE : 0); /* C mon.c:2801-2809 */
+        game.iflags.purge_monsters = (game.iflags.purge_monsters | 0) + 1;
+    }
     const dropCorpse = !nocorpse && await corpse_chance_mon(mtmp);
     if (dropCorpse && (accessible_mv(_dx, _dy) || _gp_is_pool(_dx, _dy))) {
         const make_corpse = _trapFns.make_corpse_fn;
         if (make_corpse) await make_corpse(mtmp, _dx, _dy);
-    }
-    if ((mtmp.mstate | 0) & MON_DETACH) {
-        /* C mon.c:2789-2792 `impossible("m_detach: ... already detached?")` —
-         * monkilled_trap is never called twice on the same monster from any
-         * live caller here, so this mirrors the impossible() by not
-         * double-flagging rather than fabricating C's message-log side
-         * effect. */
-    } else {
-        mtmp.mstate = (mtmp.mstate & ~TERRAIN_FALLOUT_MASK) | MON_DETACH; /* C mon.c:2801 */
-        game.iflags.purge_monsters = (game.iflags.purge_monsters | 0) + 1; /* C mon.c:2796 m_detach */
     }
     /* C mon.c:2712-2715 deliberately preserves the death coordinates.
      * mattackm() still uses them to check range for passivemm() after a
@@ -5660,18 +5659,6 @@ function _is_flammable(otmp) {
     if (otyp === _WAN_FIRE_OTYP) return false;
     const omat = object_material(otmp);
     return (omat <= _MAT_WOOD && omat !== _MAT_LIQUID) || omat === _MAT_PLASTIC;
-}
-function _is_rustprone(otmp) { return object_material(otmp) === _MAT_IRON; }
-function _is_rottable(otmp) {
-    const omat = object_material(otmp);
-    return (omat <= _MAT_WOOD && omat !== _MAT_LIQUID) || omat === _MAT_DRAGON_HIDE;
-}
-function _is_corrodeable(otmp) {
-    const m = object_material(otmp);
-    return m === _MAT_COPPER || m === _MAT_IRON;
-}
-function _is_crackable(otmp) {
-    return object_material(otmp) === _MAT_GLASS && (otmp.oclass | 0) === _ERODE_ARMOR_CLASS;
 }
 function _erode_vtense(subj, verb) {
     return vtense(subj, verb);

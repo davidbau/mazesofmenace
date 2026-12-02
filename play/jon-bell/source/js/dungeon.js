@@ -779,14 +779,10 @@ export function find_hell(lvl) {
 export function On_W_tower_level(uz) {
     if (!uz)
         return false;
-    const g = game;
-    for (const lv of [g.wiz1_level, g.wiz2_level, g.wiz3_level]) {
-        /* C ref: dungeon.h:110-126 Lcheck(uz, &wizN_level) = Lassigned(lv) && on_level(uz, lv). */
-        if (lv && ((lv.dlevel | 0) || (lv.dnum | 0))
-            && (lv.dnum | 0) === (uz.dnum | 0) && (lv.dlevel | 0) === (uz.dlevel | 0))
-            return true;
-    }
-    return false;
+    const g = game, dnum = uz.dnum | 0, dlevel = uz.dlevel | 0;
+    const hit = (lv) => lv && ((lv.dlevel | 0) || (lv.dnum | 0))
+        && (lv.dnum | 0) === dnum && (lv.dlevel | 0) === dlevel;
+    return !!(hit(g.wiz1_level) || hit(g.wiz2_level) || hit(g.wiz3_level));
 }
 
 export function has_ceiling(lev) {

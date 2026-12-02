@@ -3,7 +3,8 @@ import { trycall } from './do.js';
 import { dropy } from './do.js'; // C read.c:3040-3042; do.c:800-843.
 import { map_menu_cmd } from './options.js';
 import { readchar } from './cmd.js';
-import { compactify, ext_object_used } from './invent.js';
+import { compactify } from './invent.js';
+import { ext_object_used } from './invent.js';
 import { ext_obj, ext_object_hook, ext_attack_refused } from './ext_host.js';
 import { _restrict_name, costly_alteration, _sortloot_within_class, key2txt } from './cmd.js';
 import { ggetobj, fully_identify_obj as fully_identify_obj_cmd, prinv } from './invent.js';
@@ -1163,9 +1164,9 @@ export async function doread() {
         }
     }
     if (scroll) {
-        const _otyp = scroll.otyp | 0;
-        if (ext_obj(scroll) || (_otyp !== SPE_BOOK_OF_THE_DEAD_RD && _otyp !== SPE_NOVEL_RD
-            && _otyp !== SPE_BLANK_PAPER_RD && _otyp !== SCR_BLANK_PAPER_RD)) {
+        const _otyp = ext_obj(scroll) ? 0 : scroll.otyp | 0;
+        if (_otyp !== SPE_BOOK_OF_THE_DEAD_RD && _otyp !== SPE_NOVEL_RD
+            && _otyp !== SPE_BLANK_PAPER_RD && _otyp !== SCR_BLANK_PAPER_RD) {
             const _u = g.u || (g.u = {});
             _u.uconduct = _u.uconduct || {};
             if (!(_u.uconduct.literate | 0)) {

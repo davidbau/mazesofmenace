@@ -227,7 +227,8 @@ export function ext_build_types(loaded) {
             ext_types.monsters[mndx] = type;
         });
         addAll(artifacts, (id) => ext_types.artifacts[id], (s, t) => {
-            ext_types.artifacts[s.id] = artifact_type(mod.id, s, ext_types.objects, t);
+            const art = artifact_type(mod.id, s, ext_types.objects, t);
+            ext_types.artifacts[s.id] = ext_types.artifactsByIndex[art.index] = art;
         });
     }
 }
@@ -236,5 +237,5 @@ export function ext_build_types(loaded) {
 export function ext_forget_types() {
     for (const [table] of MONSTER_COLUMNS) table.length = NUMMONS;
     while (ARTILIST.length > NROFARTIFACTS) ARTI_NOGEN.delete(ARTILIST.length), ARTILIST.pop();
-    Object.assign(ext_types, { objects: {}, monsters: {}, artifacts: {} });
+    Object.assign(ext_types, { objects: {}, monsters: {}, artifacts: {}, artifactsByIndex: {} });
 }

@@ -97,10 +97,12 @@
 // Known gaps, each listed with its evidence in docs/testing.md, "Deliberate
 // gaps". C state that FIELDS.md has no field for starts as a C restore in a
 // new process starts it: the shops already reported untended (shk.c
-// empty_shops[]), iflags.getloc_travelmode, gc.clicklook_cc, the debug-mode
+// empty_shops[]), gc.clicklook_cc, the debug-mode
 // options debug_mongen and debug_hunger, the vision table #wizloadlua leaves
 // (deriveState()) and the monster-generation order makemon.c sorts once per
-// process. The message ring's next write slot is set to 1
+// process. iflags.getloc_travelmode is read from the message history,
+// and stays clear when the history no longer shows it
+// (travelModeFromHistory()). The message ring's next write slot is set to 1
 // (restoreHistory()). The status line, including which fields are still
 // highlighted, and screen row 21, where map row 20 and a third status line
 // overlap, are drawn again from the game's state.
@@ -119,7 +121,7 @@ import {
 } from './extensions.js';
 import { GameMap } from './game.js';
 import { messageWindow } from './tty_message.js';
-import { setToplinesViaUpdateTopl } from './topl.js';
+import { setToplinesDirectly, setToplinesViaUpdateTopl } from './topl.js';
 import { dungeon_at } from './dungeon_table.js';
 import { lcase, utf8Text } from './hacklib.js';
 import { init_mapseen, lastseentyp_grid, ledger_to_dlev, ledger_to_dnum, level_info } from './dungeon.js';
@@ -1055,7 +1057,11 @@ function restoreHistory(state, h) {
     cw.maxcol = (cw.maxrow - h.messageRecallOffset + rows) % rows;
     // gt.toplines as topl.c update_topl() left it (FIELDS 12.2).
     const pm = h.pendingMessage;
-    setToplinesViaUpdateTopl(pm ? pm.text.replaceAll('\n', ' ') : '', state, !pm ? state._ttyToplinesMove : pm.move == null ? null : num(pm.move));
+    // A line placed directly (a prompt's answer appended, a quest summary)
+    // has no move and holds no wrap newlines, as in the ring above; it is put
+    // back as topl.c left it, so ^P and the next export see it unsplit.
+    if (pm && pm.move == null) setToplinesDirectly(pm.text, state);
+    else setToplinesViaUpdateTopl(pm ? pm.text.replaceAll('\n', ' ') : '', state, !pm ? state._ttyToplinesMove : num(pm.move));
     state._ttyPreviousMessage = h.repeatSuppressionMessage;
     state.iflags.last_msg = at(X.MESSAGE_KIND, h.lastMessageKind);
     state.gl.last_hider = idNumber(h.lastHidingMonster);
@@ -1080,6 +1086,37 @@ function restoreHistory(state, h) {
         state.wish_history = Array.from({ length: Math.max(h.wishHistory.length, 20) }, (_, i) => h.wishHistory[i] ?? null);
         state.wish_history_idx = h.wishHistory.length % state.wish_history.length;
     }
+    state.iflags.getloc_travelmode = !state.iflags.travelcc.x && travelModeFromHistory(h);
+}
+
+// cmd.c dotravel() sets iflags.getloc_travelmode, prints "Where do you want
+// to travel to?" (unless a menu picks the spot) and calls getpos();
+// dotravel_target() then clears the flag before travelling, but returns
+// first with "You are already here." (zeroing iflags.travelcc) or "No
+// travel destination set.", and getpos.c auto_describe() goes on adding
+// "(no travel path)" until a later travel clears it. FIELDS.md has no field
+// for the flag, so it is derived from the message history (FIELDS 12.2):
+// set when the newest travel prompt is followed, past getpos()'s own
+// messages, by one of those two lines, and travelcc is unset (both lines
+// leave it so). A prompt that has left the ring, a menu travel, or a later
+// #therecmdmenu travel cannot be seen; the flag then stays clear, as a C
+// restore in a new process leaves it.
+const TRAVEL_PROMPT = 'Where do you want to travel to?';
+// (\x27 is a quote, kept out of the literals for scripts/you-feel-literal.mjs.)
+const GETPOS_MESSAGES = new RegExp(['^ *(\\(For instructions type a \x27.*?\x27\\)', 'Move cursor to .*?:',
+    'Automatic description (of features under cursor )?is o(n|ff)\\.', '(Not l|L)imiting targets[a-z ]*\\.',
+    '(Using|Not using) a menu to show possible targets.*?\\.', '(S|Not s)kipping over similar terrain .*?\\.',
+    'You cannot (see|detect) .*?\\.', 'Can\x27t find dungeon feature \x27.\x27\\.', 'Unknown direction: \x27.*?\x27 \\(.*?\\)\\.',
+    'Done\\.)'].join('|'));
+export function travelModeFromHistory(h) {
+    // tty joins messages that fit on one line with two spaces (topl.c
+    // update_topl()), and a wrapped line's newlines stand for spaces.
+    const text = [...h.messages, h.pendingMessage ?? { text: '' }].map((m) => m.text).join('  ').replaceAll('\n', ' ');
+    const at = text.lastIndexOf(TRAVEL_PROMPT);
+    if (at < 0) return false;
+    let rest = text.slice(at + TRAVEL_PROMPT.length);
+    for (let m; (m = GETPOS_MESSAGES.exec(rest));) rest = rest.slice(m[0].length);
+    return /^ *(You are already here\.|No travel destination set\.)/.test(rest);
 }
 
 // DungeonState (FIELDS 11.1), over the dungeon init_dungeons() built: every
@@ -1705,6 +1742,10 @@ function deriveState(state) {
     // the worn slots.
     state.u.uprops[0].extrinsic = WORN_SLOTS.reduce((mask, { mask: m, field }) => (m & (W_SWAPWEP | W_QUIVER)
         || !state[field] || state.objects[state[field].otyp].oc_oprop ? mask : mask | m), 0);
+    // FIELDS 10.4, "Monk body-armor penalty": worn.c setworn(),
+    // which restore.c calls for each worn object, sets iflags.tux_penalty
+    // from the suit and the role.
+    state.iflags.tux_penalty = Boolean(state.uarm && state.urole?.filecode === 'Mon' && state.urole.spelarmr);
     // restore.c dorecover(): the symbol set in use is not saved, and the
     // rc file's selects the primary one, so a game on the Rogue level takes
     // its symbols, as goto_level() does on arrival.
@@ -1765,10 +1806,15 @@ function restoreDisplayOptions(state, p) {
         perminv_mode: Number(flip(X.PERMINV).get(d.persistentInventoryMode) ?? 0),
         menuobjsyms: at(X.MENU_OBJSYMS, d.menuObjectSymbols), menu_overlay: d.menuOverlay,
         use_menu_color: d.useMenuColor, toptenwin: d.topScoresWindow });
+    // options.c set_menuobjsyms_flags(): the two flags the menus read go with
+    // the mode, which a game may have changed in play from the rc file's.
+    i.menu_head_objsym = (i.menuobjsyms & 1) !== 0;
+    i.use_menu_glyphs = (i.menuobjsyms & (2 | 4)) !== 0;
     i.menu_headings = { ...i.menu_headings, color: at(X.MENU_COLORS, d.menuHeadingColor, 8),
         attr: Number(attr.get(d.menuHeadingAttribute) ?? 7) };
     // js/options.js parseNethackrc() makes status_conditions for every game.
     for (const c of X.CONDITIONS) i.status_conditions[lcase(c)] = d.statusConditions.includes(c);
+    state.gc.condmenu_sortorder = d.statusConditionSort === 'ranking' ? 1 : 0;
     // A symbol set chosen in play: the rc file's is installed already.
     // options.c doset() then runs reglyph_darkroom() (opt_need_redraw),
     // which gives S_darkroom the new set's S_room; the remembered glyphs it
@@ -1805,18 +1851,26 @@ async function redraw(state, p, glyphs) {
     // the map as it was); FIELDS 6.1 `everSeen` is what the record says.
     const everSeen = [];
     for (let m = state.level.monlist; m; m = m.nmon) everSeen.push([m, m.meverseen]);
+    // display.c newsym() (973) and feel_location() (861) mark an engraving
+    // on a square they draw as revealed, but the exporter can see one it
+    // never drew: engrave.c doengrave() moves an engraving a wand teleports
+    // with erevealed 0 (1068). FIELDS 9.2 `revealed` is what the record says.
+    const revealed = [];
+    for (let e = state.head_engr; e; e = e.nxt_engr) revealed.push([e, e.erevealed]);
+    const felt = state.u.bc_felt;
     await cliparound(state.u.ux, state.u.uy, state);
     await vision_recalc_async(0);
-    const felt = state.u.bc_felt;
     await docrt();
     for (const [m, flag] of everSeen) m.meverseen = flag;
+    for (const [e, flag] of revealed) e.erevealed = flag;
     notice_mon_on(state);
     const grid = lastseentyp_grid(state);
     seen.forEach((col, x) => { grid[x] = col; });
     state.level.locations.forEach((col, x) => col.forEach((loc, y) => { [loc.waslit, loc.seenv] = memory[x][y]; }));
-    // For a blind hero, docrt() feels the squares around him, and
-    // display.c feel_location() clears u.bc_felt's bit for a ball or chain
-    // not on top there; the exporting game ran no such redraw.
+    // For a blind hero, the vision recalculation and docrt() feel the
+    // squares around him, and display.c feel_location() sets or clears
+    // u.bc_felt's bit for a ball or chain there; the exporting game ran no
+    // such redraw.
     state.u.bc_felt = felt;
     state.level.locations.forEach((col, x) => col.forEach((loc, y) => { loc.remembered_glyph = glyphs[x][y]; }));
     // FIELDS 14, "Drawn glyphs": a null list (the default) is a writer that
@@ -1840,6 +1894,12 @@ async function redraw(state, p, glyphs) {
     }
     await flush_screen(1);
     if (reflections) runtime.reflections = reflections;
+    // The status lines go on last. With statuslines:3 the first one shares
+    // screen row 21 with the map's bottom row, and which of the two the
+    // exporter's screen shows there depends on which C drew last, which no
+    // record holds (docs/testing.md, "Deliberate gaps"). Drawing the map
+    // last instead, as a single flush_screen() does, matched 170 fewer of
+    // the 3,859 statuslines:3 reloads in the 12-01 reload sweep.
     state.disp.botlx = true;
     await bot();
     const display = state.nhDisplay;

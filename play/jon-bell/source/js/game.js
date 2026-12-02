@@ -56,7 +56,9 @@ export const freed_obj_chunks = {
 };
 export function newobj(...fields) {
     const chunk = freed_obj_chunks.pop(); /* malloc reuses a freed chunk */
-    const obj = Object.assign(Object.create(objProto), ...fields);
+    const obj = fields.length === 1 ? { __proto__: objProto, ...fields[0] }
+        : fields.length === 2 ? { __proto__: objProto, ...fields[0], ...fields[1] }
+        : Object.assign({ __proto__: objProto }, ...fields);
     if (chunk) chunk.occupant = obj;
     return obj;
 }
@@ -149,57 +151,71 @@ Object.defineProperty(rmProto, 'arboreal_sdoor', {
 });
 // A single map cell. Mirrors C's struct rm.  Declaring the display paint
 // fields here keeps cells in V8 fast in-object mode instead of dictionary mode.
+function copyLocation(d, s) {
+    d.typ = s.typ;
+    d.roomno = s.roomno;
+    d.lit = s.lit;
+    d.waslit = s.waslit;
+    d.flags = s.flags;
+    d.seenv = s.seenv;
+    d.horizontal = s.horizontal;
+    d.edge = s.edge;
+    d.candig = s.candig;
+    d.disp_ch = s.disp_ch;
+    d.disp_is_warning = s.disp_is_warning;
+    d.disp_color = s.disp_color;
+    d.disp_decgfx = s.disp_decgfx;
+    d.disp_attr = s.disp_attr;
+    d.gnew = s.gnew;
+    d.glyph_symidx = s.glyph_symidx;
+    d.remembered_glyph = s.remembered_glyph;
+    d.disp_glyph_color = s.disp_glyph_color;
+    d.disp_glyph_ch = s.disp_glyph_ch;
+    d.disp_glyph_decgfx = s.disp_glyph_decgfx;
+    d.disp_glyphmap_color = s.disp_glyphmap_color;
+    d.disp_cls = s.disp_cls;
+    d.disp_cmap = s.disp_cmap;
+    d.disp_warning_level = s.disp_warning_level;
+    d.disp_mon_pm = s.disp_mon_pm;
+    d.disp_mon_kind = s.disp_mon_kind;
+    d.disp_mon_female = s.disp_mon_female;
+    d.disp_obj_corpsenm = s.disp_obj_corpsenm;
+    d.disp_obj_otyp = s.disp_obj_otyp;
+    d.disp_obj_pile = s.disp_obj_pile;
+    d.disp_obj_female = s.disp_obj_female;
+    d.disp_obj_mod_id = s.disp_obj_mod_id;
+    d.disp_trap_type = s.disp_trap_type;
+    d.disp_ttychar = s.disp_ttychar;
+    d.disp_framed = s.disp_framed;
+    d.disp_nul_gbuf = s.disp_nul_gbuf;
+    d.disp_gnew_epoch = s.disp_gnew_epoch;
+    d.disp_unmapped = s.disp_unmapped;
+    d.disp_flush_epoch = s.disp_flush_epoch;
+    d.disp_forced_epoch = s.disp_forced_epoch;
+    d.disp_flushed_cell = s.disp_flushed_cell;
+    d.disp_capture_cell = s.disp_capture_cell;
+    d.disp_capture_cache = s.disp_capture_cache;
+    d.disp_swallow_sym = s.disp_swallow_sym;
+    d.lastseentyp = s.lastseentyp;
+    return d;
+}
+const DEFAULT_LOC = copyLocation({}, {
+    typ: STONE, roomno: 0, lit: false, waslit: false, flags: 0, seenv: 0,
+    horizontal: false, edge: false, candig: false, disp_ch: ' ',
+    disp_is_warning: false, disp_color: NO_COLOR, disp_decgfx: false,
+    disp_attr: 0, gnew: 0, glyph_symidx: -1,
+});
 export function Location(s) {
-    this.typ = s ? s.typ : STONE;
-    this.roomno = s ? s.roomno : 0;
-    this.lit = s ? s.lit : false;
-    this.waslit = s ? s.waslit : false;
-    this.flags = s ? s.flags : 0;
-    this.seenv = s ? s.seenv : 0;
-    this.horizontal = s ? s.horizontal : false;
-    this.edge = s ? s.edge : false;
-    this.candig = s ? s.candig : false;
-    this.disp_ch = s ? s.disp_ch : ' ';
-    this.disp_is_warning = s ? s.disp_is_warning : false;
-    this.disp_color = s ? s.disp_color : NO_COLOR;
-    this.disp_decgfx = s ? s.disp_decgfx : false;
-    this.disp_attr = s ? s.disp_attr : 0;
-    this.gnew = s ? s.gnew : 0;
-    this.glyph_symidx = s ? s.glyph_symidx : -1;
-    this.remembered_glyph = s?.remembered_glyph;
-    this.disp_glyph_color = s?.disp_glyph_color;
-    this.disp_glyph_ch = s?.disp_glyph_ch;
-    this.disp_glyph_decgfx = s?.disp_glyph_decgfx;
-    this.disp_glyphmap_color = s?.disp_glyphmap_color;
-    this.disp_cls = s?.disp_cls;
-    this.disp_cmap = s?.disp_cmap;
-    this.disp_warning_level = s?.disp_warning_level;
-    this.disp_mon_pm = s?.disp_mon_pm;
-    this.disp_mon_kind = s?.disp_mon_kind;
-    this.disp_mon_female = s?.disp_mon_female;
-    this.disp_obj_corpsenm = s?.disp_obj_corpsenm;
-    this.disp_obj_otyp = s?.disp_obj_otyp;
-    this.disp_obj_pile = s?.disp_obj_pile;
-    this.disp_obj_female = s?.disp_obj_female;
-    this.disp_obj_mod_id = s?.disp_obj_mod_id;
-    this.disp_trap_type = s?.disp_trap_type;
-    this.disp_ttychar = s?.disp_ttychar;
-    this.disp_framed = s?.disp_framed;
-    this.disp_nul_gbuf = s?.disp_nul_gbuf;
-    this.disp_gnew_epoch = s?.disp_gnew_epoch;
-    this.disp_unmapped = s?.disp_unmapped;
-    this.disp_flush_epoch = s?.disp_flush_epoch;
-    this.disp_forced_epoch = s?.disp_forced_epoch;
-    this.disp_flushed_cell = s?.disp_flushed_cell;
-    this.disp_capture_cell = s?.disp_capture_cell;
-    this.disp_capture_cache = s?.disp_capture_cache;
-    this.disp_swallow_sym = s?.disp_swallow_sym;
-    this.lastseentyp = s?.lastseentyp;
+    copyLocation(this, s || DEFAULT_LOC);
 }
 Location.prototype = rmProto;
-rmProto[CLONE] = (src, copies) => {
+rmProto[CLONE] = (src, copies, copyOf, detached) => {
     const copy = new Location(src);
     copies.set(src, copy);
+    if (detached) {
+        Object.assign(copy, src);
+        for (const key of Object.keys(copy)) copy[key] = copyOf(copy[key]);
+    }
     return copy;
 };
 export function makeLocation() {
@@ -245,3 +261,30 @@ export class GameMap {
         return this.locations[x]?.[y] || null;
     }
 }
+GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
+    const copy = { __proto__: GameMap.prototype, ...src };
+    copies.set(src, copy);
+    const locs = src.locations;
+    if (locs && !detached) {
+        const reuse = copies._reuseLocs;
+        if (reuse && reuse.length === locs.length && reuse[0]?.length === locs[0]?.length) {
+            copies._reuseLocs = null;
+            for (let x = 0; x < locs.length; x++) {
+                const col = locs[x], dst = reuse[x];
+                for (let y = 0; y < col.length; y++) copyLocation(dst[y], col[y]);
+            }
+            copy.locations = reuse;
+        } else {
+            const out = Array(locs.length);
+            for (let x = 0; x < locs.length; x++) {
+                const col = locs[x], nc = Array(col.length);
+                for (let y = 0; y < col.length; y++) nc[y] = new Location(col[y]);
+                out[x] = nc;
+            }
+            copy.locations = out;
+        }
+    }
+    for (const k of Object.keys(copy))
+        if ((k !== 'locations' || detached) && typeof copy[k] === 'object' && copy[k] !== null) copy[k] = copyOf(copy[k]);
+    return copy;
+};

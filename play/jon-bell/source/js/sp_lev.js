@@ -2413,7 +2413,8 @@ const OBJCLASS_PREFIXES = [
     { prefix: 'spellbook of ', oclass: SPBOOK_CLASS },
     { prefix: 'wand of ', oclass: WAND_CLASS },
 ];
-export function find_objtype(s, oclass) {
+export { find_objtype };
+function find_objtype(s, oclass) {
     if (s) {
         let cls = def_char_to_objclass(oclass);
         if (cls === MAXOCLASSES)
@@ -2863,19 +2864,15 @@ export async function lspo_object(...args) {
                     if (!row)
                         continue;
                     const [male, female, neutral] = row;
-                    if (neutral != null && !strcmpi(neutral, montype)) {
-                        pm = i;
-                        tmpobj.spe = 0;
-                        break;
-                    } else if (male != null && !strcmpi(male, montype)) {
-                        lflags |= CORPSTAT_MALE;
-                        pm = i;
-                        break;
-                    } else if (female != null && !strcmpi(female, montype)) {
-                        lflags |= CORPSTAT_FEMALE;
-                        pm = i;
-                        break;
+                    const gflags = [CORPSTAT_MALE, CORPSTAT_FEMALE, 0];
+                    for (const j of [2, 0, 1]) {
+                        if (row[j] != null && !strcmpi(row[j], montype)) {
+                            if (gflags[j]) lflags |= gflags[j]; else tmpobj.spe = 0;
+                            pm = i;
+                            break;
+                        }
                     }
+                    if (pm !== null) break;
                 }
             }
             if (pm !== null)

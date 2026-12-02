@@ -520,7 +520,8 @@ export function observe_object(obj) {
      * only STRANGE_OBJECT, not the sixteen other generic markers 2..17). */
     if (oindx >= FIRST_OBJECT && !_observe_hallucinating()) {
         obj.dknown = 1;
-        if (!obj.mod_id) discover_object(oindx, false, true, false);
+        if (!obj.mod_id)
+        discover_object(oindx, false, true, false);
     }
 }
 function _observe_hallucinating() {

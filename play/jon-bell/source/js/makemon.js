@@ -921,7 +921,8 @@ export function set_malign(mtmp) {
     if (!row)
         return;
     let mal = role_maligntyp(mndx, row[4]); /* permonst.maligntyp */
-    const mf2 = row[7] >>> 0; /* mflags2 */
+    const isNem = ROLE_NEMNUM[(game.flags?.initrole ?? -1) | 0] === mndx;
+    const mf2 = isNem ? ((row[7] >>> 0) & ~M2_PEACEFUL) | M2_HOSTILE : (row[7] >>> 0); /* mflags2 */
     const msound = MONS_MSOUND[mndx] | 0;
     const peaceful = !!mtmp.mpeaceful;
 
@@ -943,7 +944,7 @@ export function set_malign(mtmp) {
     const coaligned = (sgnMal === sgnUal);
     const absmal = mal < 0 ? -mal : mal;
 
-    if (msound === MS_LEADER) {
+    if (!isNem && msound === MS_LEADER) {
         mtmp.malign = -20;
     } else if (mal === A_NONE) {
         mtmp.malign = peaceful ? 0 : 20; /* really hostile */

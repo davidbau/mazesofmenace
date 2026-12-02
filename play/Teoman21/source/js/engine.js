@@ -21,6 +21,7 @@
 
 import createNetHack from './nethack-c.js';
 import { decodeFrame } from './screen.js';
+import { ExtensionHost } from './extensions.js';
 
 export const HACKDIR = '/nh';               // the game's install directory
 const RNGLOG = '/tmp/rng.log';               // the recorder patches' PRNG log
@@ -175,12 +176,16 @@ export class NethackEngine {
     // config: the Phase II launch config { seed, datetime, tzOffset,
     // nethackrc, unix_username?, configfile_path? }; storage: the
     // localStorage-shaped handle shared by the games of one session.
-    constructor(config = {}, { storage = null } = {}) {
+    // `livesnap`: a Livesnap session record to resume instead of starting
+    // a new game (js/livesnap.js has checked it against `config`).
+    constructor(config = {}, { storage = null, livesnap = null } = {}) {
         this.config = config;
         this.storage = storage;
+        this.livesnap = livesnap;
         const { rc, mods } = takeModsOption(config.nethackrc);
         this.nethackrc = rc;
-        this.modsOption = mods;
+        // the configured extension modules (phase2/extensions/API.md)
+        this.extensions = new ExtensionHost(config.jsModules, mods);
         this.M = null;
         this.exited = false;
         this.turn = 0;
@@ -254,6 +259,7 @@ export class NethackEngine {
     onExit() {
         if (this.exited) return;
         this.exited = true;
+        this.extensions.ended = true;
         if (this.M) persistFiles(this.M.FS, this.storage);
         this.paused();
     }
@@ -305,15 +311,20 @@ export class NethackEngine {
             nhFrame: (isInput, _seq, col, row, payload, atCommand, turn) =>
                 this.onFrame(isInput, col, row, payload, atCommand, turn),
             nhExtCmd: (line) => (this.onExtendedCommand?.(line) ? 1 : 0),
+            nhExt: this.extensions,
             onExit: () => this.onExit(),
             onAbort: () => this.onExit(),
         });
+        this.extensions.attach(this.M);
+        this.extensions.onExit = () => this.onExit();
         const { FS } = this.M;
         FS.mkdirTree(this.homeDir());
         FS.mkdirTree('/tmp');
         FS.mkdirTree(`${HACKDIR}/save`);
         FS.writeFile(`${this.homeDir()}/.nethackrc`, this.nethackrc);
         restoreFiles(FS, this.storage);
+        // wasm/livesnap-import.c reads the record in place of a save file
+        if (this.livesnap) FS.writeFile(`${HACKDIR}/livesnap-import.json`, JSON.stringify(this.livesnap));
         try {
             this.M.callMain(['-d', HACKDIR, '-u', playerName(this.nethackrc)]);
         } catch (e) {

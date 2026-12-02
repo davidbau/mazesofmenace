@@ -268,9 +268,10 @@ export function regcomp(s, glibc = false) {
         }
 
         if (!MORE()) return atom;
+        const isrep = (c) => c === '*' || c === '+' || c === '?' || (c === '{' && MORE2() && (isdigit(PEEK2()) || glibc && s[next + 1] === ','));
         let r = s[next];
         /* glibc also permits an omitted lower bound, as in a{,3}. */
-        if (!(r === '*' || r === '+' || r === '?' || (r === '{' && MORE2() && (isdigit(PEEK2()) || glibc && s[next + 1] === ','))))
+        if (!isrep(r))
             return atom;
         next++;
         if (r === '{') {
@@ -284,7 +285,7 @@ export function regcomp(s, glibc = false) {
 
         if (!MORE()) return atom;
         r = s[next];
-        if (!(r === '*' || r === '+' || r === '?' || (r === '{' && MORE2() && (isdigit(PEEK2()) || glibc && s[next + 1] === ','))))
+        if (!isrep(r))
             return atom;
         throw new RegexError(REG_BADRPT);
     }

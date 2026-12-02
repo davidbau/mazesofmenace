@@ -146,7 +146,7 @@ export function move_bc(before, control, ballx, bally, chainx, chainy) {
 function bc_glyph_at(x, y) {
     const loc = game.level?.at(x, y);
     const g = loc?.remembered_glyph;
-    return g ? { ...g } : null;
+    return g ? { ...g, ...(g.cmap === 33 && { altarAlign: loc.flags & 7 }) } : null;
 }
 function bc_set_glyph_at(x, y, g) {
     if (g === undefined) return;   /* never picked up — see above */

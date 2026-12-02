@@ -6,11 +6,14 @@
 //   outer document structure (envelope, manifest, part ownership, entity chains,
 //   and import rebuild steps).
 //
-//   - mapped(schemaDef, paths, opts): derives scalar/enum/ref/id/choice codecs and
-//     nested subrecord `$defs` from livesnap.schema.json; `[path, codec]` or a bare
-//     codec overrides a row; `opts.auto` expands unlisted schema keys by rule (e.g.
-//     sameName, snakeCase); `opts.prefix` prepends to plain paths (leading '.' = root).
-//   - fields(codec, paths): expands a homogeneous group sharing one codec.
+//   - mapped(schemaDef, paths, opts) (subsumed the older `fields()` helper): derives
+//     scalar/enum/ref/id/choice codecs via schemaCodec() and nested subrecord `$defs` from
+//     livesnap.schema.json; `[path, codec|values]` or a bare codec overrides a row; `opts.auto`
+//     ('same'|'snake'|'lower'|fn) expands unlisted schema keys; `opts.prefix` prepends to
+//     plain paths (leading '.' = root).
+//   - `const lazy = {}` breaks declaration-order forward-ref cycles between sections:
+//     HERO.polymorph -> `lazy.appearance` (6.1), `underGlyph` (HERO.punishment) -> `lazy.glyph` (8.2),
+//     and VAULT_GUARD `savedTerrain` -> `lazy.terrainFlags` (8.2).
 //   - Explicit key order in mapped() is preserved when decode order is significant
 //     (e.g., MONSTER decodes `placement` before `MIGRATION`; OBJECT decodes `type`,
 //     `placement`, and `globby` before `typeState`, `wornMask`, and `unmodeledState`).
@@ -137,7 +140,7 @@ const achievements = {
     dec: w => w.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
 };
 
-// Forward refs via `lazy`: `POLYMORPH` -> `lazy.appearance`, `underGlyph` (`PUNISHMENT`) -> `lazy.glyph`,
+// Forward refs via `lazy`: `HERO.polymorph` -> `lazy.appearance`, `underGlyph` (`HERO.punishment`) -> `lazy.glyph`,
 // and `VAULT_GUARD` (`savedTerrain` for `fakeCorridor`) -> `lazy.terrainFlags`.
 const lazy = {};
 const NO_GLYPH = -1, BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
@@ -150,14 +153,16 @@ const underGlyph = {
 /**
  * 5.1 — `owner` is the game: plain paths read `game.u.<path>`, leading '.' reads `game.<path>`;
  * unlisted hero flags (`moved`, `mortality`, `inWater`, `buried`, `undetected`) map to `u.<'u'+lower>`.
- * Helper codecs defined above:
+ * Helper codecs defined above / nested inside `HERO`:
  *   - `levelTransition`: `u.utotype` -> `{ mechanism: 'stairs'(1)|'falling'(2)|'portal'(4)|'ordinary', removePortal: 0x10, deferred: 0x20 }`.
  *   - `heroTrap`: `{ kind: u.utrap ? TRAP_KINDS[utraptype] : 'none', remainingTurns: utrap }`.
  *   - `sicknessKinds`: `u.usick_type` bits 1 ('food poisoning'), 2 ('illness') via `bitNames('sicknessKind')`.
- *   - `skills`: slices `u.skill_record` by `u.skills_advanced` + `skillMap` over `registry.enums.skill`.
+ *   - `skills` (inline nested spec): slices `u.skill_record` by `u.skills_advanced` + `skillMap` over `registry.enums.skill`.
  *   - `spells`: filters non-zero `sp_id`; decodes back to full 43-slot `spl_book` (`{ sp_id: 0, sp_lev: 0, sp_know: 0 }`).
- *   - `achievements`: rank codes 23..30 encode `gender: 'female'` as negative; `polymorph`/`punishment`
- *     delegate `appearance`/`bglyph`/`cglyph` via `lazy`; `importRecord()` mirrors `game.uball = u.uball`, `game.uchain = u.uchain`.
+ *   - `achievements`: rank codes 23..30 encode `gender: 'female'` as negative; `polymorph` maps `umonster`/`umonnum`/
+ *     `.youmonst.cham`/`mh`/`mhmax`/`mtimedone`/`macurr`+`mamax` (via `attributeSet`)/`mfemale` + `lazy.appearance`;
+ *     `punishment` maps `uball`/`uchain`/`bc_felt`/`bc_order` (`BC_ORDERS`)/`bglyph`+`cglyph` (`underGlyph` -> `lazy.glyph`),
+ *     and `importRecord()` mirrors `game.uball = u.uball`, `game.uchain = u.uchain`.
  *   - `handedness`: `u.uhandedness` via `enumOf('handedness', [1, 0])`.
  */
 export const HERO = mapped('hero', {
@@ -323,7 +328,9 @@ const AUTOPICKUP_EXCEPTION = mapped('autopickupException', {
 }, 'same');
 const emptyAsNull = codec => ({ enc: codec.enc, dec: (w, ctx) => w.length ? codec.dec(w, ctx) : null });
 const MESSAGE_ACTIONS = schemaChoice('messageRule', 'action', ['show', 'hide', 'stop', 'norep']);
-// Linux reference records may contain GNU ERE syntax absent from the ordinary BSD rc parser.
+// Linux reference records (no `tty.v1` presentation extension: `ctx.referencePatterns =
+// !presentation?.extensions?.[TTY_EXTENSION]` set in js/livesnap.js `importRecord()`) may contain
+// GNU ERE syntax absent from the ordinary BSD rc parser; `regcomp(p, ctx.referencePatterns)` enables glibc mode.
 const compilePattern = (p, ctx) => {
     try { return regcomp(p, ctx.referencePatterns); }
     catch { try { return new RegExp(p.replace(/^([+*?])/, '\\$1')); } catch { return { test: () => false }; } }
@@ -365,13 +372,15 @@ const commandAutocompletions = {
 // 4.6 GameplayFlags — helper codecs defined above:
 //   - `option(name)` (`autoOption` + `RENAMED_OPTIONS`): looks up `{ box, fld, init }` in `optionRows`
 //     (from `DOSET_BOOLS`) to read/write `game[box][fld]`; `pickupDropped` inverts `dropped_nopick`,
-//     `lootLetterStyle` maps `lootabc`.  29 boolean options match schema wire names automatically.
+//     `lootLetterStyle` maps `option('lootabc')` to `'a/b/c'` vs `'object/inventory/both'`.
+//     29 boolean options match schema wire names automatically.
 //   - `disclosurePolicy`: 6-char `flags.end_disclose` ('none' -> all '-') via `DISCLOSE` ('-','+','y','n','#','?').
 //   - `suppressAlert`: packs/unpacks `(major << 24) | (minor << 16) | (patch << 8)` <-> 'major.minor.patch'.
 //   - `directionKeyLayout`: `KEY_LAYOUTS` index `num_pad ? 2 + num_pad_mode : num_pad_mode`
 //     (decode sets `iflags.num_pad = at >= 2`, `iflags.num_pad_mode = at >= 2 ? at - 2 : at`).
 //   - `autopickupExceptions` (`emptyAsNull` + `AUTOPICKUP_EXCEPTION`: `pattern`, `grab` <-> never/always pick up);
-//     `messageRules` (`messageRule`: `MESSAGE_ACTIONS` show/hide/stop/norep + `regcomp(w.pattern)` on decode).
+//     `messageRules` (`messageRule`: `MESSAGE_ACTIONS` show/hide/stop/norep + `compilePattern(p, ctx)` ->
+//     `regcomp(p, ctx.referencePatterns)` for GNU ERE support on reference saves).
 //   - `commandBindings`: exports non-default `Cmd.cmdbinds` userbinds (incl. `flags & 0x4000` params), unbound
 //     `EXTCMDLIST` defaults as `'nothing'`, and changed `spkeys_binds` sorted by `key2txt`;
 //     decode calls `reset_commands(true); reset_commands(false)` then `bind_specialkey`/`bind_key`.
@@ -515,7 +524,9 @@ const VAULT_GUARD = mapped('vaultGuardExtra', {
 });
 const optional = table => ({ enc: (e, ctx) => e ? encode(table, e, ctx) : null, dec: (w, ctx) => w ? decode(table, {}, w, ctx) : undefined });
 // 6.1 mextra subrecords: givenName (`mgivenname`), vaultGuard (`egd`), priest (`epri`),
-// shopkeeper (`eshk`), minion (`emin`), pet (`edog`), and bones (`ebones`), each optional via `optional(table)`.
+// shopkeeper (`eshk`), minion (`emin`), pet (`edog`), and bones (`ebones`), each optional
+// via `optional(table)`. Each subrecord starts with `parentMonster` (`enc`: `ctx.monsterId`,
+// `dec`: `extra.parentmid = Number(w.slice(8))`).
 const EXTRA = [
     ['givenName', 'mextra.mgivenname', orAbsent(nativeText)],
     ...[['vaultGuard', 'egd', VAULT_GUARD], ['priest', 'epri', PRIEST], ['shopkeeper', 'eshk', SHOPKEEPER],
@@ -534,7 +545,8 @@ const I_SPECIAL = 0x20000000, MIGR_LEFTOVERS = 8192, MSTATE_TYPED = 0x1fe, MTSZ 
  * 4-slot `mtrack` = `track`).
  * `placementOf()`: `MON_LIMBO`(0x08) -> 'limbo', `MON_MIGRATING`(0x04) -> 'migrating', `MON_DETACH`(0x02) ->
  * 'detached' (`mhp>0`) / 'deleted', `ctx.following.has(mon)` -> 'following', else 'floor'.
- * `TRANSIT_BITS`: 0x10..0x100 (`MSTATE_TYPED = 0x1fe`); `PLACEMENT_BITS` maps wire placement to `mstate`.
+ * `transit`: `bitFlags` derived from `schema.$defs.monsterTransitState.properties` (`0x10 << i`, covering `0x10..0x100`;
+ * `MSTATE_TYPED = 0x1fe`); `PLACEMENT_BITS` maps wire placement to `mstate`.
  */
 export const MONSTER = mapped('monster', {
     id: ['m_id', prefixed('monster')], species: 'mnum', originalShapechangerSpecies: 'cham',
@@ -709,7 +721,12 @@ const unmodeled = {
     },
     dec: (w, ctx, obj) => Object.assign(obj, w),
 };
-/** Erosion, proofing and the lock/trap bits, named as the type's registry entry reads them. */
+/**
+ * Erosion, proofing and the lock/trap bits, named as the type's registry entry reads them.
+ * (Also in `OBJECT.extensions` below: non-migrating `SADDLE` objects with `corpsenm > 0`
+ * emit `{ 'org.nethack.saddle-carrier-history': { formerCarrier: 'monster:' + obj.corpsenm } }`
+ * and restore `obj.corpsenm = Number(carrier.slice(8))` on decode.)
+ */
 const gatedCond = (pred, codec) => ({ enc: (v, ctx, obj) => !!v && pred(objectType(obj).conditionSemantics), dec: codec.dec });
 const OBJECT_CONDITION = mapped('objectCondition', {
     primaryDamage: 'oeroded', secondaryDamage: 'oeroded2', damageProof: 'oerodeproof', rechargeCount: 'recharged',
@@ -880,7 +897,7 @@ const trapKey = enumOf('trap');
  * magenta for a high altar (written null) and one gray for the three alignments, which the square itself tells apart.
  */
 const CLR_RED = 1, CLR_GRAY = 7, CLR_BRIGHT_MAGENTA = 13, AM_MASK = 7;
-const altarGlyphAlignment = (color, loc) => color === CLR_RED ? 'unaligned' : color === CLR_BRIGHT_MAGENTA ? null : alignMask.enc(loc?.flags & AM_MASK);
+const altarGlyphAlignment = (desc, loc) => desc.color === CLR_RED ? 'unaligned' : desc.color === CLR_BRIGHT_MAGENTA ? null : alignMask.enc(desc.altarAlign ?? (loc?.flags & AM_MASK));
 const STATUE = objectKey.dec('statue'), CORPSE = objectKey.dec('corpse');
 const sex = female => female ? 'female' : 'male';
 const objectDetail = g => g.mod_id ? { kind: 'object', object: `mod:${g.mod_id}` }
@@ -889,21 +906,24 @@ const objectDetail = g => g.mod_id ? { kind: 'object', object: `mod:${g.mod_id}`
     : g.otyp < FIRST_OBJECT ? { kind: 'object class', objectClass: objectType(g).class }
     : objectKey.toKey.has(g.otyp) ? { kind: 'object', object: objectKey.enc(g.otyp) }
     : { kind: 'appearance', appearance: objectSlot.enc(g.otyp) };
-// `altarGlyphAlignment(color, loc)` maps CLR_RED(1)->'unaligned', CLR_BRIGHT_MAGENTA(13)->null, else `loc.flags & AM_MASK`.
+// `altarGlyphAlignment(desc, loc)` maps CLR_RED(1)->'unaligned', CLR_BRIGHT_MAGENTA(13)->null, else `desc.altarAlign ?? (loc.flags & AM_MASK)`.
+// `objectDetail(g)` encodes `mod_id` -> `{ kind: 'object', object: 'mod:'+mod_id }`, `STATUE` (with `corpsenm != null`) ->
+// `{ kind: 'statue', species, gender }`, `CORPSE` -> `{ kind: 'corpse', species }`, `otyp < FIRST_OBJECT(18)` ->
+// `{ kind: 'object class', objectClass }`, `objectKey` -> `{ kind: 'object', object }`, else `{ kind: 'appearance', appearance: objectSlot.enc(otyp) }`.
 // `glyph.dec` rebuilds port descriptors via `remembered_glyph_cell()` (js/display.js), including `'nothing'` and `'unexplored'`.
 export const glyph = {
     enc: (desc, ctx) => {
         if (desc?.nothing) return { kind: 'nothing' };
         // a descriptor that names a map symbol and no class is terrain (display.js _remembered_glyph_cell)
         switch (desc?.cls ?? (Number.isInteger(desc?.cmap) ? 'cmap' : undefined)) {
-        case 'engr': return { kind: 'terrain', symbol: mapSymbol.enc(ctx.loc.typ === CORR ? S_ENGRCORR : S_ENGROOM) };
+        case 'engr': return { kind: 'terrain', symbol: mapSymbol.enc((ctx.loc ? ctx.loc.typ === CORR : desc.bwengr) ? S_ENGRCORR : S_ENGROOM) };
         case 'cmap': {
             const cmap = desc.cmap >= 0 ? desc.cmap : (ctx.loc?.typ === 25 ? 19 : 0);
             if (cmap >= FIRST_TRAP && cmap <= LAST_TRAP) return { kind: 'trap', trap: trapKey.enc(cmap - FIRST_TRAP + 1) };
             return {
                 kind: 'terrain', symbol: mapSymbol.enc(cmap),
                 wallSet: cmap >= FIRST_WALL && cmap <= LAST_WALL ? ctx.wallSet : null,
-                altarAlignment: cmap === S_ALTAR ? altarGlyphAlignment(desc.color, ctx.loc) : null,
+                altarAlignment: cmap === S_ALTAR ? altarGlyphAlignment(desc, ctx.loc) : null,
             };
         }
         case 'trap': return { kind: 'trap', trap: trapKey.enc(desc.ttyp) };
@@ -922,7 +942,8 @@ export const glyph = {
             const cmap = mapSymbol.dec(w.symbol);
             if (cmap === S_ENGROOM || cmap === S_ENGRCORR) return remembered_glyph_cell({ cls: 'engr', bwengr: cmap === S_ENGRCORR });
             return remembered_glyph_cell({ cls: 'cmap', cmap, ...w.wallSet && { wallSymbol: WALL_NAMES[cmap] },
-                ...cmap === S_ALTAR && { color: w.altarAlignment === 'unaligned' ? CLR_RED : w.altarAlignment ? CLR_GRAY : CLR_BRIGHT_MAGENTA } });
+                ...cmap === S_ALTAR && { color: w.altarAlignment === 'unaligned' ? CLR_RED : w.altarAlignment ? CLR_GRAY : CLR_BRIGHT_MAGENTA,
+                    ...w.altarAlignment && { altarAlign: alignMask.dec(w.altarAlignment) } } });
         }
         case 'trap': return remembered_glyph_cell({ cls: 'trap', ttyp: trapKey.dec(w.trap) });
         case 'object': {
@@ -971,9 +992,11 @@ export const ROOM = mapped('room', {
     roomNumberIndex: { enc: room => room.madeAs ?? room.roomnoidx, dec: (w, ctx, room) => { room.madeAs = w; } },
     subrooms: ['sbrooms', listOf({ enc: (room, ctx) => ctx.roomIds.get(room), dec: (w, ctx) => ctx.room(w) })],
 }, 'same');
-// Level misc tables: `STAIRWAY` (`stair:<x>:<y>`, linked via `next`), `EXCLUSION_ZONE` (`zonetype` + `rect`),
-// `arrivalDestination` (`area` `lx..hy` + `exclusionArea` `nlx..nhy`), `HERO_TRACK` (import slices off capacity via
-// `HERO_TRACK.slice(1)`), and `cemetery`/`shopDamage` (`linked(record(...))` preserving C's chain; `savedTerrain('typ','flags')`).
+// Level misc tables (serialized in `levelDocument()`, restored in `importLevel()`):
+//   - `STAIRWAY` (`stair:<x>:<y>`, linked via `next`), `EXCLUSION_ZONE` (`mapped('exclusionZone', { type: 'zonetype', rectangle: rect })`),
+//   - `arrivalDestination` (`area` `lx..hy` + `exclusionArea` `nlx..nhy`), `HERO_TRACK` (import slices off capacity via `HERO_TRACK.slice(1)`),
+//   - `cemetery` (`level.bonesinfo`: `who`/`how`/`when`/`frpx,frpy`/`bonesknown`) and `shopDamage` (`level.damagelist`:
+//     `when`/`cost`/`place`/`savedTerrain('typ','flags')`), both via `linked(record(...))` preserving C's chain order.
 export const STAIRWAY = mapped('stairway', {
     id: coordId('stair', 'sx', 'sy'), position: coord('sx', 'sy'),
     ladder: 'isladder', destinationLevel: 'tolev', traversedByHero: 'u_traversed',
@@ -1062,7 +1085,7 @@ export const LEVEL_MEMORY = mapped('levelMemory', {
 const UNQUOTED = { oc_sell_minseen: Infinity, oc_sell_maxseen: 0, oc_buy_minseen: Infinity, oc_buy_maxseen: 0 };
 const priceBound = (side, end) => ({
     enc: q => q?.[`oc_${side}_minseen`] <= q?.[`oc_${side}_maxseen`] ? int64.enc(q[`oc_${side}_${end}seen`]) : null,
-    dec: (w, ctx, row, q) => ({ ...UNQUOTED, ...q, ...w !== null && { [`oc_${side}_${end}seen`]: Number(w) } }),
+    dec: (w, ctx, row, q) => (w === null ? q : { ...UNQUOTED, ...q, [`oc_${side}_${end}seen`]: Number(w) }),
 });
 export const OBJECT_KNOWLEDGE = mapped('objectTypeKnowledge', {
     nameKnown: '_oc_name_known', encountered: '_oc_encountered', userName: ['_oc_uname', orAbsent(nativeText)],
@@ -1150,8 +1173,10 @@ const tipsShown = {
  *   - `achievementTracking` (`context.achieveo`): `prizeType` encodes module `soko_prize_mod` as `mod:<id>`
  *     (decoding back to `soko_prize_otyp = type.like` + `soko_prize_mod = type.id`); `minetownReached` syncs
  *     both `context.achieveo` and `svc.context.achieveo` (like dual-stored `madeAmulet`, `objectBypassesPresent`,
- *     and `lastHitPosition` syncing `gb.bhitpos`/`bhitpos`).
- *   - `heroMovesThisCycle` is `constant(true)`; `savedMealHungerCategory` gates on `_saved_hs` / `_save_hs`;
+ *     and `lastHitPosition`: `dualSync('gb.bhitpos', 'bhitpos', point)`).
+ *   - `repeatCommand`: `.gc.command_queue.1` via `linked(repeatEntry)` (resolving commands through `ctx.command`).
+ *   - `heroMovesThisCycle` is `constant(true)`; `savedMealHungerCategory` emits `g._saved_hs ? HUNGER.enc(g._save_hs | 0) : null`
+ *     and restores both `g._saved_hs = w !== null` and `g._save_hs = w === null ? 0 : HUNGER.dec(w)`;
  *     `resumeWish` also causes `importRecord()` to set `game.iflags.term_gone = 1`.
  */
 export const COMMAND_CONTEXT = mapped('commandContextState', {
@@ -1180,6 +1205,10 @@ export const COMMAND_CONTEXT = mapped('commandContextState', {
     }, 'same'],
     engraving: ['engraving', {
         text: ['text', nativeText], nextCharacterIndex: ['nextc', { enc: v => typeof v === 'number' ? v : 0, dec: w => w }],
+        stylus: ['stylus', {
+            enc: (v, ctx) => v?.hands ? { $ref: '#/entities/objects/object:0' } : objectRef.enc(v, ctx),
+            dec: (w, ctx) => w?.$ref === '#/entities/objects/object:0' ? { hands: true } : objectRef.dec(w, ctx),
+        }],
         position: 'pos', actionCount: 'actionct',
     }, 'same'],
     warningTarget: ['warntype', {
@@ -1250,7 +1279,11 @@ const typed = (types, codec) => ({
 });
 const DESTINATIONS = ['level teleporter', 'magic portal', 'trap door', 'hole'], PITS = ['pit', 'spiked pit'];
 const field = (name, codec) => ({ enc: owner => codec.enc(owner[name]), dec: (w, ctx, owner) => { owner[name] = codec.dec(w); } });
-/** 9.1 — trap.launch and trap.vl are read according to the trap's type. */
+/**
+ * 9.1 — trap.launch and trap.vl are read according to the trap's type via `typed(types, codec)`
+ * (gates on `types.includes(trapKey.enc(trap.ttyp))`): `DESTINATIONS` = `['level teleporter',
+ * 'magic portal', 'trap door', 'hole']`, `PITS` = `['pit', 'spiked pit']`.
+ */
 export const TRAP = mapped('trapRecord', {
     id: coordId('trap', 'tx', 'ty'), type: ['ttyp', trapKey], position: coord('tx', 'ty'),
     destinationLevel: {
@@ -1258,6 +1291,9 @@ export const TRAP = mapped('trapRecord', {
         dec: (w, ctx, trap) => { trap.dst = w ? levelId.dec(w) : { dnum: -1, dlevel: -1 }; },
     },
     seen: 'tseen', triggeredOnce: 'once', madeByHero: 'madeby_u',
+    // Above: `destinationLevel` gates on `DESTINATIONS = ['level teleporter','magic portal','trap door','hole']`
+    // (`dst.dlevel > 0 ? levelId : null`; decodes null -> `{-1,-1}`); `typed(types, codec)` gates on
+    // `types.includes(trapKey.enc(trap.ttyp))`; `PITS = ['pit','spiked pit']`; `field(name, codec)` reads/writes `owner[name]`.
     destinationPosition: typed(['teleportation trap'], {
         enc: trap => { const d = trap.teledest?.x >= 0 ? trap.teledest : trap.launch; return d?.x >= 0 ? point.enc(d) : undefined; },
         dec: (w, ctx, trap) => { trap.launch = trap.teledest = point.dec(w); },
@@ -1299,7 +1335,7 @@ export const waterLevel = {
             kind: water ? 'water bubbles' : 'air clouds',
             bounds: { lowX: xmin + 1, highX: xmax - 1, lowY: ymin + 1, highY: ymax - 1 },
             // bm is C's bitmap: width, height, then one row of bits per line
-            bubbles: mapEntries(bubbles, (b, i) => [id(i), { id: id(i), origin: [b.x, b.y], velocity: { dx: b.dx, dy: b.dy },
+            bubbles: mapEntries(bubbles, (b, i) => [id(i), { id: id(i), origin: [b.x, b.y], velocity: { dx: b.dx | 0, dy: b.dy | 0 },
                 width: b.bm[0], height: b.bm[1], rows: b.bm.slice(2, 2 + b.bm[1]) }]),
             order: bubbles.map((_, i) => id(i)), heroSteeringBubble: hero < 0 ? null : id(hero),
         };

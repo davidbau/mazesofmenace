@@ -241,7 +241,6 @@ export class NethackGame {
             g.preferred_pet = opts.preferred_pet;
         if (opts.tutorial_set)
             g.tutorial_set_in_config = true;
-        g.rc_mention_decor = opts.flags?.mention_decor;
         // The rc parser has already applied the symbol tables in file order.
         g._symsetLoaded = gs.symset[PRIMARYSET].name;
         if (opts.symbolSetChanged || opts.symset) {
@@ -637,7 +636,13 @@ export class NethackGame {
                  * which drops the bytes.  Mac macx3 arm t25-b-nameregex-v016 step 49 (rc error page
                  * first): ^X titles " Fran  ois the Wizard's attributes:". */
                 const rawFrame = raw_term_active() && (game._screen_output || '') === raw_term_screen();
-                nhGame._screens.push(rawFrame ? (game._screen_output || '') : (game._screen_output || '').replace(/[\x80-\xff]/g, '\x1b[1C'));
+                const output = game._screen_output || '';
+                if (nhGame._captureRaw !== output || nhGame._captureIsRaw !== rawFrame) {
+                    nhGame._captureRaw = output;
+                    nhGame._captureIsRaw = rawFrame;
+                    nhGame._captureText = rawFrame ? output : output.replace(/[\x80-\xff]/g, '\x1b[1C');
+                }
+                nhGame._screens.push(nhGame._captureText);
                 nhGame._cursors.push(game._rawCursorFrozen ? game._rawCursorFrozen.slice()
                     : disp ? [disp.cursorCol ?? 0, disp.cursorRow ?? 0, 1] : null);
             }
@@ -652,6 +657,7 @@ export class NethackGame {
             if (slice) nhGame._rngSlices.push(slice);
             nhGame._animByStep.push(animFrames);
             // Keep the marker through stale brown-mold frames; clear it only
+            if (game._rehumanizeDisplayPending)
             if (/^(?:[^\n]*?\s)?You return to \w+ form/.test(String(game._screen_output || '').split('\n', 1)[0]))
             if (/You return to \w+ form/.test(String(game._screen_output || ''))) /* polyself.c:1395 "You return to %s form!" with urace.adj */
             if (String(game._screen_output || '').includes('You return to human form'))

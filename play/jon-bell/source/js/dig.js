@@ -1768,7 +1768,7 @@ function findBallChain() {
 
 // C objclass.h:193 is_organic(otmp) := objects[otmp->otyp].oc_material <= WOOD.
 function is_organic(otmp) {
-    return (ext_obj(otmp)?.material ?? object_material(otmp) | 0) <= WOOD;
+    return (object_material(otmp) | 0) <= WOOD;
 }
 
 

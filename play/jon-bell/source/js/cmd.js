@@ -1,4 +1,5 @@
-import { checkpoint_topline, pline_more, message_started, topline_erased_by_parse } from './display.js';
+import { ansiColor } from './display.js';
+import { checkpoint_topline, pline_more, message_started } from './display.js';
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
 //   - Observation phase 'command': parse() sets `game.program_state.command_boundary = starts_command`;
 //     readchar_core() clears `command_boundary = false` on the first key read.
@@ -7,8 +8,8 @@ import { checkpoint_topline, pline_more, message_started, topline_erased_by_pars
 //     `iflags.undo !== false` and queues via requestHistory() (js/undo.js); doextcmd()
 //     signals cancelled '#' via requestHistory(); dispatch_command() handles doundo/doredo.
 //   - Extension hooks: can_do_extcmd() dispatches `cmd_before` ('handled' = 1 turn, false = veto);
-//     _pickup_lift_list() dispatches `pickup`; _tree_class_description() reads `level.mapdesc["x,y"]`
-//     for farlook; _drop_doname()/doname_body()/_weapon_prinv_line() suppress "empty " when
+//     _pickup_lift_list() dispatches `pickup`; _do_look_lookat() supplies mapdesc text
+//     for farlook, including unambiguous symbols, traps and engravings; _drop_doname()/doname_body()/_weapon_prinv_line() suppress "empty " when
 //     `ext_obj(obj)?.holds === false` and use `Is_box`/`Is_container`.
 import { object_material } from './mkobj_erosion_meta.js';
 import { _IA_EXPENSIVE_CAMERA_OTYP } from './const.js';
@@ -433,7 +434,8 @@ import { Tobjnam, Tobjnam as _objnam_Tobjnam, The as _objnam_The } from './objna
 import { arti_light_radius, light_sources_list } from './light.js';
 import { maybe_adjust_light } from './mkobj.js';
 import { obj_is_burning } from './light.js';
-import { is_flammable, is_rottable } from './mkobj.js';
+import { is_flammable } from './mkobj.js';
+import { is_rottable } from './mkobj.js';
 import { is_rustprone, is_crackable, is_corrodeable, is_damageable } from './mklev.js';
 import { MKOBJ_SVB_BASES } from './mkobj_data.js';
 import { the as _the_objnam } from './objnam.js';
@@ -1708,8 +1710,9 @@ export function _restrict_name(otmp, name) {
         if (!sametype.has(a.otyp | 0) || a.mod_id !== otmp.mod_id)
             continue;
         const aname = /^the /i.test(a.name) ? a.name.slice(4) : a.name;
+        if (aname === name && a.mod_id) return true;
         if (aname === name)
-            return (arti_spfx(m + 1) & 0x3) !== 0 /* SPFX_NOGEN|SPFX_RESTR */ || !!a.mod_id
+            return (arti_spfx(m + 1) & 0x3) !== 0 /* SPFX_NOGEN|SPFX_RESTR */
                    || (otmp.quan | 0) > 1;
     }
     return false;
@@ -1914,7 +1917,6 @@ async function parse(starts_command) {
     g.multi = g.command_count;
     if (g.multi) g.multi--;
     g.cmd_key = foo;
-    if (/^[^\n]*\S/.test(g._screen_output || '')) topline_erased_by_parse();
     g._pending_message = '';
     /* C parse() clear_nhwindow(WIN_MESSAGE): a non-EMPTY topline is erased
      * (wintty.c tty_clear_nhwindow).  tty_nhgetch's reset (js/input.js) does
@@ -2363,8 +2365,8 @@ export async function inventory_menu_legacy(opts) {
             const og = obj_to_glyph(obj);
             const sym = og.ch; // C wintty.c:1475-1483 draws the glyph itself (random under Hallucination)
             const gc = g.iflags?.use_color === false ? 8 : og.color | 0;
-            const symTxt = (gc >= 1 && gc <= 6) ? `\x1b[${30 + gc}m${sym}\x1b[39m`
-                : (gc >= 9 && gc <= 15) ? `\x1b[${90 + gc - 8}m${sym}\x1b[39m` : sym;
+            const symTxt = gc === 7 || gc === 8 ? sym
+                : `\x1b[${ansiColor(gc)}m${sym}\x1b[39m`;
             // C wintty.c:1383-1390: conditional glyphs require no headers.
             const showGlyph = (g.iflags?.use_menu_glyphs ?? true)
                 && !(((g.iflags?.menuobjsyms ?? 4) | 0) & 4 && (opts?.title || special));
@@ -2427,9 +2429,8 @@ export async function inventory_menu_legacy(opts) {
                 && !((g.iflags.menuobjsyms | 0) & 4)) {
                 const sym = og.ch;
                 const gc = g.iflags?.use_color === false ? 8 : og.color | 0;
-                const symTxt = gc === 0 ? `\x1b[${(g.iflags?.wc2_darkgray ?? true) ? 90 : 34}m${sym}\x1b[39m`
-                    : (gc >= 1 && gc <= 6) ? `\x1b[${30 + gc}m${sym}\x1b[39m`
-                    : (gc >= 9 && gc <= 15) ? `\x1b[${90 + gc - 8}m${sym}\x1b[39m` : sym;
+                const symTxt = gc === 7 || gc === 8 ? sym
+                    : `\x1b[${ansiColor(gc)}m${sym}\x1b[39m`;
                 txt = txt.replace(/^(.) - /, (_m, c) => `${c} ${symTxt} `);
             }
             /* C windows.c:1803-1807 add_menu: menucolors match the doname string; tty colours it after the selector */
@@ -5386,11 +5387,8 @@ async function _pickinv_item_text(obj, hand, with_price, glyphInfo) {
     // C invent.c:3320-3330: format in the shared obuf, then release it after
     // add_menu copies the text.  Retained bytes matter to later object names.
     /* C invent.c:3260,3366; pickup.c:1082,1143 */
-    const puzzling_count = check_for_puzzling_nonmerge(game.invent);
-    const formatted = !puzzling_count
-        ? (with_price ? await _doname_with_price(obj) : await doname(obj))
-        : (with_price ? await doname_with_price_and_cgender(obj)
-                      : await doname_with_cgender(obj));
+    check_for_puzzling_nonmerge(game.invent);
+    const formatted = with_price ? await doname_with_price_and_cgender(obj) : await doname_with_cgender(obj);
     const body = formatted.slice(0, 78 - 4);
     maybereleaseobuf(formatted);
     return `${String.fromCharCode(obj.invlet ?? 97)} - ${menucolor_text(body)}`;
@@ -5993,8 +5991,8 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
             /* C termcap.c:1285 — hilites[CLR_GRAY] is the empty nilstring, and
              * wintty.c toggle_menu_attr skips NO_COLOR: a CLR_GRAY glyph is
              * printed with no SGR at all (the terminal default), not ESC[37m. */
-            const symTxt = (gc >= 1 && gc <= 6) ? `\x1b[${30 + gc}m${sym}\x1b[39m`
-                : (gc >= 9 && gc <= 15) ? `\x1b[${90 + gc - 8}m${sym}\x1b[39m` : sym;
+            const symTxt = gc === 7 || gc === 8 ? sym
+                : `\x1b[${ansiColor(gc)}m${sym}\x1b[39m`;
             // bit 4 suppresses them when any identifier-zero header exists.
             const showGlyph = (g.iflags?.use_menu_glyphs ?? true)
                 && !(((g.iflags?.menuobjsyms ?? 4) | 0) & 4 && (_specialHdr || _queryHdr));
@@ -6034,9 +6032,8 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
                 && !(((g.iflags?.menuobjsyms ?? 4) | 0) & 4)) {
                 const sym = og.ch ?? def_oc_syms_chars[obj.oclass | 0];
                 const gc = g.iflags?.use_color === false ? 8 : og.color | 0;
-                const symTxt = gc === 0 ? `\x1b[${(g.iflags?.wc2_darkgray ?? true) ? 90 : 34}m${sym}\x1b[39m`
-                    : (gc >= 1 && gc <= 6) ? `\x1b[${30 + gc}m${sym}\x1b[39m`
-                    : (gc >= 9 && gc <= 15) ? `\x1b[${90 + gc - 8}m${sym}\x1b[39m` : sym;
+                const symTxt = gc === 7 || gc === 8 ? sym
+                    : `\x1b[${ansiColor(gc)}m${sym}\x1b[39m`;
                 txt = txt.replace(/^(.) - /, (_m, c) => `${c} ${symTxt} `);
             }
             windowLines.push(txt);
@@ -7002,6 +6999,7 @@ async function readchar_core(cc) {
      * and the (char) return remain. */
     if (g.iflags?.debug_fuzzer) {
         const sym0 = randomkey();
+        g.program_state.command_boundary = false;
         g.program_state.input_state = 0; // otherInp
         return (sym0 << 24) >> 24;
     }
@@ -7448,6 +7446,7 @@ function _Blind_cmd() {
  * property not present in u.uprops is inactive — exactly the C reality for a
  * fresh hero, which has none of these conditions set. */
 import * as _PROPIDS from './const.js';
+const _propertyIds = Object.create(null);
 function _uprop_active(name) {
     if (name === 'HALLUC') return _cmd_Hallucination(); // youprop.h:120
     if (name === 'DEAF') return _Deaf(); // youprop.h:125 includes roleplay deafness
@@ -7456,7 +7455,7 @@ function _uprop_active(name) {
     /* youprop.h:110 `#define Strangled u.uprops[STRANGLED].intrinsic` —
      * intrinsic only; the worn amulet's extrinsic bit does not count. */
     if (name === 'STRANGLED') return !!(u.uprops[STRANGLED]?.intrinsic | 0);
-    const id = _PROPIDS[name];
+    const id = _propertyIds[name] ??= _PROPIDS[name];
     const p = (typeof id === 'number') ? u.uprops[id] : u.uprops[name];
     if (!p) return false;
     /* youprop.h:103/182/198/210/240 — every property that can carry a
@@ -11513,15 +11512,14 @@ async function _look_here_pile(objCnt = null, pickedSome = false, skipDfeature =
      * supplies every decoration, including wizard weight, exactly once. */
     const objLines = [];
     let feltCockatrice = null;
-    const puzzling_count = check_for_puzzling_nonmerge(head); /* invent.c:4228 */
+    check_for_puzzling_nonmerge(head); /* invent.c:4228 */
     for (let o = head; o; o = o.nexthere) {
         if ((o.otyp | 0) === 265 /* CORPSE */ && will_feel_cockatrice(o, false)) {
             feltCockatrice = o;
-            objLines.push(`${puzzling_count ? await doname_with_cgender(o) : await doname(o)}...`);
+            objLines.push(`${await doname_with_cgender(o)}...`);
             break;
         }
-        objLines.push(puzzling_count ? await doname_with_price_and_cgender(o)
-                                     : await _doname_with_price(o));
+        objLines.push(await doname_with_price_and_cgender(o));
     }
     /* C invent.c:4291-4294 — when there is a dfeature here it is the window's
      * first line, followed by a blank separator line, BEFORE the header:
@@ -12389,7 +12387,9 @@ async function _pickup_lift_list(pickOrder, _oldcap) {
                 }
                 const _coinCount = (obj.quan | 0);
                 if (coinNode) {
-                    coinNode.quan = (coinNode.quan | 0) + _coinCount;
+                    const _q = (coinNode.quan | 0) + _coinCount;
+                    if (_q) coinNode.age = Math.trunc(((coinNode.age ?? 0) * (coinNode.quan | 0) + (obj.age ?? 0) * _coinCount) / _q);
+                    coinNode.quan = _q;
                     /* C invent.c:838-839 merged(): coin weight rounds per stack. */
                     coinNode.owt = weight(coinNode);
                     _addedInvNode = coinNode;
@@ -15350,14 +15350,13 @@ function _tree_class_description(tg, dglyph) {
 /* Farlook of a square an extension module describes (phase2/extensions/
  * API.md, api.des.map_description): where a map symbol is shown, the module's
  * text stands in place of the symbol's own explanation. */
-const NOT_MAP_SYMBOLS = ['self', 'monster', 'object', 'invisible', 'warning', 'swallowed-interior',
-    'unexplored', 'unreconnoitered', 'trap', 'engraving', 'cmap-effect'];
+const NOT_MAP_SYMBOLS = 'self monster object invisible warning swallowed-interior unexplored unreconnoitered'.split(' ');
 async function _do_look_lookat(x, y) {
     const target = await native_lookat(x, y);
     const text = game.level.mapdesc?.[`${x},${y}`]?.text;
     const isNothing = target?.kind === 'nothing' && game.level.at(x, y)?.remembered_glyph?.cmap !== 20;
     return !text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind) ? target
-        : { ...target, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null };
+        : { ...target, needsLook: true, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
 }
 
 async function native_lookat(x, y) {
@@ -17788,10 +17787,9 @@ async function doherecmdmenu() {
     items.push({ act: 'REST', txt: 'Rest one turn' });
     items.push({ act: 'SEARCH', txt: 'Search around you' });
     items.push({ act: 'LOOK_HERE', txt: 'Look at what is here' });
-    items.push({ act: 'PRAY', txt: 'Pray here' });
-    items.push({ act: 'ENGRAVE', txt: 'Engrave here' });
-    items.push({ act: 'ATTRIBUTES', txt: 'View attributes' });
-    items.push({ act: 'PREVIOUS_MESSAGES', txt: 'Access memories' });
+    items.push(
+        { act: 'PRAY', txt: 'Pray here' }, { act: 'ENGRAVE', txt: 'Engrave here' },
+        { act: 'ATTRIBUTES', txt: 'View attributes' }, { act: 'PREVIOUS_MESSAGES', txt: 'Access memories' });
 
     if (num_spells() > 0)
         items.push({ act: 'CAST_SPELL', txt: 'Cast a spell' });
@@ -17803,11 +17801,9 @@ async function doherecmdmenu() {
         if (ttmp && ttmp.tseen && (ttmp.ttyp | 0) !== VIBRATING_SQUARE)
             items.push({ act: 'UNTRAP_HERE', txt: 'Attempt to disarm trap' });
     }
-    {
-        const jumping = u.uprops?.[JUMPING]; /* youprop.h Jumping */
-        if (jumping?.intrinsic || jumping?.extrinsic || u.HJumping)
-            items.push({ act: 'JUMP', txt: 'Jump' });
-    }
+    const jumping = u.uprops?.[JUMPING]; /* youprop.h Jumping */
+    if (jumping?.intrinsic || jumping?.extrinsic || u.HJumping)
+        items.push({ act: 'JUMP', txt: 'Jump' });
 
     /* C cmd.c:4650: test the buffered glyph itself.  Mapping can leave a
      * trap or engraving over a visible hero without changing hero state. */
@@ -20186,7 +20182,7 @@ async function handler_rebind_keys_add(keyfirst) {
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count > 0) {
         const i = picks[0];
-        let ec = null, cmdstr;
+        let ec = null, cmdstr, cmdstrFormatted = false;
         if (i === -1) {
             cmdstr = 'nothing';
         } else {
@@ -20194,6 +20190,7 @@ async function handler_rebind_keys_add(keyfirst) {
             if (ec.flags & 0x4000 /* CMD_PARAM */) {
                 const parambuf = mungspaces(await getlin(`Command ${ec.name} requires a parameter:`));
                 cmdstr = nh_snprintf(null, BUFSZ - 1, '%s(%s)', ec.name, parambuf);
+                cmdstrFormatted = true;
             } else {
                 cmdstr = ec.name;
             }
@@ -20216,12 +20213,12 @@ async function handler_rebind_keys_add(keyfirst) {
         }
         /* remember the command, not the binding; bind_key() either
            overwrites the binding in place or frees it */
-        const prevbind = cmdbind_get(key);
-        const prevcmd = prevbind?.cmd;
+        const prevcmd = cmdbind_get(key);
+        const prev = prevcmd?.cmd;
         if (bind_key(key, cmdstr, true)) {
-            if (prevbind && prevcmd !== ec)
-                flushed = true, await pline(`Changed key '${key2txt(key)}' from "${prevcmd.name}" to "${cmdstr}".`);
-            else if (!prevbind)
+            if (prevcmd && prev !== ec)
+                flushed = true, await pline(`Changed key '${key2txt(key)}' from "${prev.name}" to "${cmdstr}".`);
+            else if (!prevcmd)
                 flushed = true, await pline(`Bound key '${key2txt(key)}' to "${cmdstr}".`);
         } else {
             await pline('Key binding failed?!');
@@ -20931,11 +20928,10 @@ export function commands_init() {
     bind_key(M('N'), 'name', false);
 }
 
+const _extFuncTabMap = new Map();
+for (const extcmd of EXTCMDLIST) if (!_extFuncTabMap.has(extcmd.func)) _extFuncTabMap.set(extcmd.func, extcmd);
 export function ext_func_tab_from_func(fn) {
-    for (const extcmd of EXTCMDLIST)
-        if (extcmd.func === fn)
-            return extcmd;
-    return null;
+    return _extFuncTabMap.get(fn) ?? null;
 }
 
 export function cmd_from_func(fn) {

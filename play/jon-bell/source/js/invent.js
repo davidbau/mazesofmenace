@@ -1,3 +1,4 @@
+import { ansiColor } from './display.js';
 import { pline_started, pline_more, msgtype_suppressed } from './display.js';
 // invent.js — C ref: invent.c.
 import { nh_qsort } from './nhsort.js';
@@ -73,7 +74,8 @@ export const GOLD_SYM = 0x24;
 
 /* objects.h otyps. */
 const CORPSE = 265, CRYSKNIFE = 43;
-import { LOADSTONE, Is_box } from './cmd.js';
+import { LOADSTONE } from './cmd.js';
+import { Is_box } from './cmd.js';
 import { suppress_map_output } from './display.js'; // relocate-fns
 import { shim_update_inventory, tty_update_inventory } from './inventory_refresh.js'; // relocate-fns
 import { Has_contents, OBJ_CONTAINED, OBJ_FLOOR } from './const.js'; // relocate-fns
@@ -843,12 +845,11 @@ async function _identify_objlist_menu_body(promptText) {
      * type names), not the appearance-only partial namer, so the menu width
      * and hence offx match C.  Names are built once in class order; a toggle
      * cannot change them. */
-    const puzzling_count = check_for_puzzling_nonmerge(game.invent);
+    check_for_puzzling_nonmerge(game.invent);
     for (const oc of classOrder)
         for (const e of entries)
             if ((e.obj.oclass | 0) === oc)
-                e.name = puzzling_count ? await doname_with_price_and_cgender(e.obj)
-                                        : await doname_with_price(e.obj);
+                e.name = await doname_with_price_and_cgender(e.obj);
 
     const LETTERSET = new Map(entries.map(e => [e.obj.invlet | 0, e]));
     let escaped = false;
@@ -1154,7 +1155,7 @@ export async function look_here(obj_cnt = 0, lookhere_flags = LOOKHERE_NOFLAGS) 
     }
 
     let otmp = g.level?.levelObjects?.[x]?.[y] ?? null;
-    const puzzling_count = check_for_puzzling_nonmerge(otmp);
+    check_for_puzzling_nonmerge(otmp);
     const df = _dfeature_at(x, y);
     let dfeature = df ? df.text : null;
     /* C invent.c:4180-4181 — Underwater suppresses "pool of water". */
@@ -1252,12 +1253,10 @@ export async function look_here(obj_cnt = 0, lookhere_flags = LOOKHERE_NOFLAGS) 
         for (; o; o = o.nexthere) {
             if ((o.otyp | 0) === _CORPSE_OTYP && will_feel_cockatrice(o, false)) {
                 felt = true;
-                lines.push(`${puzzling_count ? await doname_with_cgender(o)
-                                             : await doname(o)}...`);
+                lines.push(`${await doname_with_cgender(o)}...`);
                 break;
             }
-            lines.push(puzzling_count ? await doname_with_price_and_cgender(o)
-                                      : await doname_with_price(o));
+            lines.push(await doname_with_price_and_cgender(o));
         }
         await displayLookWindow(lines);
         if (felt) await _feel_cockatrice_lk(o, false); /* C reuses the loop var itself */
@@ -1777,9 +1776,8 @@ async function dispinv_inuse_menu(lets, altLabel, want_reply = true) {
                 && !((g.iflags.menuobjsyms | 0) & 4)) {
                 const sym = og.ch;
                 const gc = g.iflags?.use_color === false ? 8 : og.color | 0;
-                const symTxt = gc === 0 ? `\x1b[${(g.iflags?.wc2_darkgray ?? true) ? 90 : 34}m${sym}\x1b[39m`
-                    : (gc >= 1 && gc <= 6) ? `\x1b[${30 + gc}m${sym}\x1b[39m`
-                    : (gc >= 9 && gc <= 15) ? `\x1b[${90 + gc - 8}m${sym}\x1b[39m` : sym;
+                const symTxt = gc === 7 || gc === 8 ? sym
+                    : `\x1b[${ansiColor(gc)}m${sym}\x1b[39m`;
                 txt = txt.replace(/^(.) - /, (_m, c) => `${c} ${symTxt} `);
             }
             windowLines.push(txt);
@@ -3294,7 +3292,8 @@ async function _same_price(obj1, obj2) {
 export async function mergable(otmp, obj) {
     /* C 4386-4390: same object, different type, explicit nomerge, or not
        mergable in general */
-    if (obj === otmp || (obj.otyp | 0) !== (otmp.otyp | 0) || obj.mod_id !== otmp.mod_id
+    if (obj.mod_id !== otmp.mod_id) return false;
+    if (obj === otmp || (obj.otyp | 0) !== (otmp.otyp | 0)
         || obj.nomerge || otmp.nomerge
         || !oc_merge(obj.otyp | 0))
         return false;

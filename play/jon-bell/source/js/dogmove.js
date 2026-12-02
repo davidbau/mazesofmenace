@@ -159,6 +159,7 @@ import { is_rustprone, clone_mon_ml as clone_mon, split_mon_ml } from './mklev.j
 import { On_stairs } from './stairs.js';
 import { mfndpos, make_corpse, zombie_form } from './mon.js';
 import { isok, is_pit, ARTICLE_A, ARTICLE_NONE, MON_DETACH, CORPSTAT_NONE, CORPSTAT_FEMALE, CORPSTAT_MALE, CORPSTAT_HISTORIC, G_GONE, CONFLICT as CONFLICT_DM, engulfing_u as engulfing_u_const, MAGIC_PORTAL } from './const.js';
+import { MON_ENDGAME_FREE, In_endgame } from './const.js';
 import { thiefdead } from './steal.js';
 import { otrapped_of } from './const.js';   /* obj.h:139 #define opoisoned otrapped */
 import { should_displace, undesirable_disp, _can_open_mv, _passes_bars_mv, m_avoid_soko_push_loc, m_avoid_kicked_loc, m_digweapon_check } from './monmove.js';
@@ -695,20 +696,11 @@ async function relobj_dm(mtmp) {
 async function relobj_dead_dm(mtmp) {
     const omx = mtmp.mx | 0;
     const omy = mtmp.my | 0;
-    /* C objnam.c:370-371 distant_name: r = (u.xray_range > 2) ? u.xray_range : 2,
-     * neardist = r*r*2 - r (6 without xray, 15 with the Eyes of the Overworld). */
-    const xr = (game.u?.xray_range | 0) > 2 ? (game.u.xray_range | 0) : 2;
-    const neardist = xr * xr * 2 - xr;
-    const nearAndSeen = cansee(omx, omy) && distu(omx, omy) <= neardist;
     let otmp;
     while ((otmp = mtmp.minvent) != null) {
-        /* objnam.c:387-388: an artifact is observed from any seen square. */
-        if (nearAndSeen || (cansee(omx, omy) && otmp.oartifact))
-            /* C distant_name() reaches observe_object(), which both marks the
-             * appearance seen and appends the type to svd.disco[].  Keeping
-             * only the dknown bit loses discoveries for gear dropped by a
-             * monster killed by a pet (e.g. an iron skull cap). */
-            observe_object_dm(otmp);
+        otmp.where = OBJ_MINVENT;
+        otmp.ocarry = mtmp;
+        await distant_name(otmp, doname);
         /* C steal.c:825: extraction also unwields the weapon via mwepgone
          * (worn.c:1415-1416), extinguishing artifact light before the drop. */
         const unwornmask = otmp.owornmask | 0;
@@ -2225,6 +2217,7 @@ export async function mondied_dm(mdef, mondead_only = false) {
                 }
                 record_death_achievement(mndx_dead, mdef);
                 mdef.mstate &= ~TERRAIN_FALLOUT_MASK;
+                if (In_endgame(game.u.uz)) mdef.mstate |= MON_ENDGAME_FREE;
                 mdef.mstate = (mdef.mstate | 0) | MON_DETACH;
                 game.iflags.purge_monsters = (game.iflags.purge_monsters | 0) + 1; /* C mon.c:2796 m_detach */
                 if (mdef.m_id === game.stealmid) thiefdead(); // C mon.c:2782-2783
@@ -2303,6 +2296,7 @@ export async function mondied_dm(mdef, mondead_only = false) {
      * out in C itself — "too many places assume that the stale monst->mx,my
      * values are still valid"). Off-map status is carried by mstate alone. */
     mdef.mstate &= ~TERRAIN_FALLOUT_MASK;
+    if (In_endgame(game.u.uz)) mdef.mstate |= MON_ENDGAME_FREE;
     mdef.mstate = (mdef.mstate | 0) | MON_DETACH;
     game.iflags.purge_monsters = (game.iflags.purge_monsters | 0) + 1; /* C mon.c:2796 m_detach */
     /* C mon.c:2709-2710 mon_leaving_level(): a long worm takes its whole tail

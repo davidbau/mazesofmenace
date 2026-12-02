@@ -14,7 +14,7 @@
 // it), and the hook takes the pending list at exactly that boundary.
 import { game } from './gstate.js';
 import { stateRoot } from './state.js';
-import { anim_frame_info, standing_cursor } from './display.js';
+import { anim_frame_info } from './display.js';
 
 let _pending = [];
 let _dismissed = 0;     /* --More-- pages dismissed so far (display.js _topl_more) */
@@ -31,7 +31,7 @@ export function anim_frames_take() {
     const due = [];
     const later = [];
     for (const e of _pending) {
-        let at = e.base + e.owed, screen = e.frame.screen;
+        let at = e.base + e.owed, screen = e.frame.screen, cursor = e.frame.cursor;
         for (let i = e.base; i < at; i++) {
             /* escScreens[] is null where the page's owner was urgent or
              * "You die": ESC there leaves WIN_STOP clear (topl.c:232-235). */
@@ -39,11 +39,12 @@ export function anim_frames_take() {
             if (_dismissKeys[i] === 27 && esc) {
                 at = i + 1 + (esc.more | 0);
                 screen = esc.screen;
+                cursor = esc.cursor ?? cursor;
                 break;
             }
         }
         if (at > _dismissed) later.push(e);
-        else due.push(screen === e.frame.screen ? e.frame : { ...e.frame, screen });
+        else due.push(screen === e.frame.screen && cursor === e.frame.cursor ? e.frame : { ...e.frame, screen, cursor });
     }
     _pending = later;
     return due;
@@ -56,8 +57,6 @@ export function nh_delay_output() {
     if (typeof screen !== 'string')
         return;
     const disp = game.nhDisplay;
-    const topline = screen.slice(0, screen.indexOf('\n'));
-    const standing = /\x1b|--More--$/.test(topline) ? null : standing_cursor(topline);
     _pending.push({
         base: _dismissed,
         owed: owed | 0,

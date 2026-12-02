@@ -494,9 +494,9 @@ export function done_in_by(mtmp, how) {
             buf += ` ${has_ebones(mtmp) ? 'of' : 'called'} ${MGIVENNAME(mtmp)}`;
     }
     /* C end.c:284; an extension species' `killer` is the whole name with KILLED_BY_AN */
+    g.svk.killer.name = buf;
     const modKiller = ext_mon(mptr?.pmidx)?.killer;
     if (modKiller) { g.svk.killer.name = modKiller; g.svk.killer.format = KILLED_BY_AN; }
-    else g.svk.killer.name = buf;
     /* C end.c:286-313 — multireasonbuf holds "m_id:reason" and multi_reason
      * points past the colon; when the killer caused the helplessness, cut the
      * reason at its first space ("paralyzed by a ghoul" -> "paralyzed"). */
@@ -1097,6 +1097,7 @@ export async function do_death_sequence(opts) {
                 g._topl_win_stop = false;
                 g._topl_win_stop_armed = false;
                 g._topl_win_stop_buf = null;
+                message_started('You die...');
                 g._pending_message = 'You die...';
                 /* topl.c:297 replaced gt.toplines; the eating driver's saved
                  * copy of the old line must not resurface at the Die? prompt. */
@@ -1848,6 +1849,7 @@ function should_query_disclose_option(category) {
  * carried, on the floor of this level or of a saved level of the branch, or
  * buried there. */
 const stashes = () => ext_stashes().map(({ obj }) => obj);
+const loneStashes = () => stashes().map((box) => ({ ...box, nobj: null }));
 
 async function disclose(how, taken) {
     const g = game;
@@ -1880,7 +1882,8 @@ async function disclose(how, taken) {
             const _toplUnderMenu = g._topl_sticky; /* tty_dismiss_nhwindow docorner(offx) clears from offx-1 (wintty.c:3684), so row 0 survives only left of offx-1 */
             g._menu_search_row0_erased = false;
             const pendingBefore = !!g._pending_message;
-            if (g.invent) await display_inventory(null, true);
+            if (g.invent)
+            await display_inventory(null, true);
             const _discloseInv = g._pickinv_window;
             /* A pending pline was on the physical topline, so its --More--
              * acknowledgement (xwaitforspace, topl.c more()) erased the older
@@ -1923,7 +1926,7 @@ async function disclose(how, taken) {
             g._statusClipFirstRowOnly = _threeStatusLines() && _dRows === 21;
             try {
             await container_contents(g.invent, true, true, false, _statusClip);
-            for (const box of stashes()) await container_contents({ ...box, nobj: null }, true, true, false, _statusClip);
+            for (const box of loneStashes()) await container_contents(box, true, true, false, _statusClip);
             } finally { g._statusClipFirstRowOnly = false; if (_statusClip === -1) g._pickinv_window = _savedPW; }
         }
         if (c === 'q')
@@ -2161,7 +2164,8 @@ export function artifact_score(list, counting, endwin) {
             if (counting) {
                 game.u.urexp = nowrap_add(game.u.urexp, points);
             } else {
-                if (!otmp.mod_id) discover_object(otmp.otyp, true, true, false);
+                if (!otmp.mod_id)
+                discover_object(otmp.otyp, true, true, false);
                 otmp.known = otmp.dknown = otmp.bknown = otmp.rknown = 1;
                 // Evaluate format arguments in the retained C build's order.
                 const unit = currency(value);
@@ -2270,26 +2274,34 @@ async function really_done(how) {
             g._topl_sticky_prompt = null; /* EMPTY, no longer an answered NON_EMPTY prompt */
         }
         if (how !== PANICKED) {
-            const checkQuantum = async (obj) => {
-                if (!SchroedingersBox(obj)) return;
-                if (!g._schroedingers_cat) {
-                    await observe_quantum_cat(obj, false, false);
-                    if (SchroedingersBox(obj)) g._schroedingers_cat = true;
-                } else obj.spe = 0;
-            };
             for (let obj = g.invent, nextobj = null; obj; obj = nextobj) {
                 nextobj = obj.nobj;
-                if (!obj.mod_id) discover_object(obj.otyp | 0, true, true, false);
+                if (!obj.mod_id)
+                discover_object(obj.otyp | 0, true, true, false);
                 obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
                 set_cknown_lknown(obj);
-                await checkQuantum(obj);
+                if (SchroedingersBox(obj)) {
+                    if (!g._schroedingers_cat) {
+                        await observe_quantum_cat(obj, false, false);
+                        if (SchroedingersBox(obj))
+                            g._schroedingers_cat = true;
+                    } else {
+                        obj.spe = 0;
+                    }
+                }
             }
             /* an extension branch's stash, and all it holds, is identified too */
             const identify = async (obj) => {
                 if (!obj.mod_id) discover_object(obj.otyp | 0, true, true, false);
                 obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
                 set_cknown_lknown(obj);
-                await checkQuantum(obj);
+                if (SchroedingersBox(obj)) {
+                    if (g._schroedingers_cat) obj.spe = 0;
+                    else {
+                        await observe_quantum_cat(obj, false, false);
+                        if (SchroedingersBox(obj)) g._schroedingers_cat = true;
+                    }
+                }
                 for (let held = obj.cobj; held; held = held.nobj) await identify(held);
             };
             for (const box of stashes()) await identify(box);
@@ -2442,7 +2454,7 @@ async function really_done(how) {
                         val.list[i].count = 0n;
                 }
                 get_valuables(g.invent);
-                for (const box of stashes()) get_valuables({ ...box, nobj: null });
+                for (const box of loneStashes()) get_valuables(box);
                 for (const val of g.gv.valuables) {
                     if (!val.list) break;
                     for (let i = 0; i < val.size; i++) {
@@ -2453,7 +2465,7 @@ async function really_done(how) {
                     }
                 }
                 artifact_score(g.invent, true, lines);
-                for (const box of stashes()) artifact_score({ ...box, nobj: null }, true, lines);
+                for (const box of loneStashes()) artifact_score(box, true, lines);
                 g.viz_array[0][0] |= IN_SIGHT;
                 const companions = [];
                 // keepdogs/relmon own C's gm.mydogs at game.mydogs.
@@ -2473,10 +2485,10 @@ async function really_done(how) {
                 const score = clong(u.urexp);
                 if (!done_stopprint())
                     lines.push(`${companions.length ? '' : 'You '}${ending} with ${score} point${score === 1n ? '' : 's'},`);
-                if (!done_stopprint()) {
+                if (!done_stopprint())
                     artifact_score(g.invent, false, lines);
-                    for (const box of stashes()) artifact_score({ ...box, nobj: null }, false, lines);
-                }
+                if (!done_stopprint())
+                    for (const box of loneStashes()) artifact_score(box, false, lines);
                 for (const val of g.gv.valuables) {
                     if (!val.list) break;
                     sort_valuables(val.list, val.size);
@@ -2486,7 +2498,8 @@ async function really_done(how) {
                         let pbuf;
                         if (MKOBJ_OC_CLASS[typ] !== GEM_CLASS || typ <= LAST_REAL_GEM) {
                             const otmp = await mksobj(typ, false, false);
-                            if (!otmp.mod_id) discover_object(otmp.otyp, true, true, false);
+                            if (!otmp.mod_id)
+                discover_object(otmp.otyp, true, true, false);
                             otmp.dknown = 1;
                             otmp.known = 1;
                             if (has_oname(otmp)) free_oname(otmp);
