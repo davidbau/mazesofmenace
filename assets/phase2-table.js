@@ -167,7 +167,8 @@ function deltaSlot(cd){
   const about="Size counts the bytes added since the Phase I baseline in engine, adapter, extension and dependency code, with comments stripped and whitespace normalized. Up to 256 KiB earns all 50 points; beyond it, each doubling keeps about 84%.";
   return `<div class="component delta-slot"><span>Delta Efficiency</span>`
     +`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Change ${bytesLabel(delta)} against the 256 KiB full-credit size, ${points} of 50 points"><title>${about}</title>${bar}</svg>`
-    +`<small class="dformula" title="${about}">${formula}</small></div>`;
+    +`<small class="dformula" title="${about}">${formula}</small>`
+    +(cd.diffStat?`<small title="Files and lines changed in the judged source since Phase I; informational, not scored">${cd.diffStat.filesChanged} files, +${cd.diffStat.linesAdded}/−${cd.diffStat.linesDeleted}</small>`:"")+`</div>`;
 }
 // The two maintainability components, beside the four correctness ones:
 // Delta Efficiency and Diff Readability, each out of 50.
@@ -179,27 +180,26 @@ function maintainabilityGrid(team){
     deltaNote=cd?.status==="current"?`${bytesLabel(cd.weightedDeltaBytes)} change · ${score(deltaPoints)}/50 points`:"pending",
     readNote=rd.status==="current"?`measured ${date(rd.measuredAt)} · ${score(readPoints)}/50 points`
       :assumed?`assumed until the first weekly measurement · ${score(readPoints)}/50 points`
-      :provisional?`† cached: measured ${date(rd.latest.measuredAt)} on an earlier revision · ${score(readPoints)}/50 points`:"pending";
+      :provisional?`† cached: measured ${date(rd.latest.measuredAt)} on ${escape(rd.latest.commit.slice(0,10))}, an earlier revision · ${score(readPoints)}/50 points`:"pending";
   const item=(label,value,note)=>`<div class="component"><span>${label}</span>${value===null?"<span class=\"missing\">pending</span>":meter(value,label,"maintainability",50)}<small>${note}</small></div>`;
   return `<div class="components maintainability">${cd?.status==="current"&&Number.isFinite(cd.weightedDeltaBytes)?deltaSlot(cd):item("Delta Efficiency",deltaPoints,deltaNote)}${item("Diff Readability",readPoints,readNote)}</div>`;
 }
 function row(team,rank,max){
   const provisional=team.maintainability.status==="provisional",assumed=provisional&&team.readability.latest===null,
     reading=team.readability.status==="current"?score(team.readability.score):team.readability.status,
-    maint=["current","provisional"].includes(team.maintainability.status)?`${score(team.maintainability.score)}${team.maintainability.capped?" (capped)":""}${provisional?" (provisional)":""}`:team.maintainability.status,
+    maint=["current","provisional"].includes(team.maintainability.status)?`${score(team.maintainability.score)}${team.maintainability.capped?" (capped)":""}`:team.maintainability.status,
     notYet=team.correctness.status==="ineligible"&&team.codeDelta?.status==="pending",
     correctness=team.correctness.score===null?(notYet?"not yet submitted":team.correctness.status==="ineligible"?"N/A":team.correctness.status):score(team.correctness.score),
-    prior=team.lastFullyEvaluated&&team.composite===null?`<p class="prior">Last matched revision: ${escape(team.lastFullyEvaluated.commit.slice(0,10))}, composite ${score(team.lastFullyEvaluated.composite)}</p>`:"",
-    diff=team.codeDelta?.diffStat?` <small title="Files and lines changed in the judged source since Phase One; informational, not scored">${team.codeDelta.diffStat.filesChanged} files, +${team.codeDelta.diffStat.linesAdded}/−${team.codeDelta.diffStat.linesDeleted}</small>`:"";
-  const readNote=assumed?"<span>Diff readability not yet measured; assumed 50% until the first weekly measurement"
-    :provisional?`<span>† Diff readability is cached: measured ${date(team.readability.latest.measuredAt)} on <code>${escape(team.readability.latest.commit.slice(0,10))}</code>, an earlier revision; it is remeasured weekly`
-    :team.readability.measuredAt?`<span>Diff readability measured ${date(team.readability.measuredAt)}`
-    :"<span>Diff readability not yet measured";
+    prior=team.lastFullyEvaluated&&team.composite===null?`<p class="prior">Last matched revision: ${escape(team.lastFullyEvaluated.commit.slice(0,10))}, composite ${score(team.lastFullyEvaluated.composite)}</p>`:"";
+  // One line states how the total is made; the components below show each part.
+  const equation=team.composite!==null
+    ?`Total <b>${score(team.composite)}${provisional?"*":""}</b> = Correctness <b>${escape(correctness)}</b> × Maintainability <b>${escape(maint)}</b> / 100`
+    :notYet?"Not yet submitted"
+    :`Total <b>—</b> · Correctness <b>${escape(correctness)}</b> · Maintainability <b>${escape(maint)}</b>`;
+  const capped=team.maintainability.capped?`<span>Maintainability capped at ${score(team.maintainability.cap)}</span>`:"";
   return scoreRow(team, rank, `<article class="team"><header><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · ${revisionLink(team)}</p></div>`
-    +`<div class="summary"><span>Correctness <b>${escape(correctness)}</b></span><span>Delta Efficiency <b>${score(team.codeDelta?.rawPoints??null)}/50</b>${diff}</span>`
-    +`<span>Diff Readability <b>${team.readability.status==="current"?`${score(0.5*team.readability.score)}/50`:provisional?`${score(team.maintainability.diffReadabilityPoints)}/50${assumed?" ‡ (assumed)":" † (cached)"}`:escape(reading)}</b></span>`
-    +`<span>Maintainability <b>${escape(maint)}</b></span><span>Total <b>${score(team.composite)}</b></span></div></header>`
-    +`${componentGrid(team)}${maintainabilityGrid(team)}<footer>${meter(team.composite,"Composite","composite",max||1)}${readNote}${team.maintainability.capped?` · Maintainability capped at ${score(team.maintainability.cap)}`:""}</span>${prior}</footer></article>`);
+    +`<p class="summary">${equation}</p></header>`
+    +`${componentGrid(team)}${maintainabilityGrid(team)}${capped||prior?`<footer>${capped}${prior}</footer>`:""}</article>`);
 }
 function scatter(teams){
   const current=teams.filter(t=>t.correctness.score!==null&&t.maintainability.status==="current"&&t.maintainability.score!==null);
