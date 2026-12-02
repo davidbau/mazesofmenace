@@ -173,6 +173,9 @@ function doextversion()
         C.putstr(win, 0, p);
     }
 
+    const extensions = C.extensionVersion?.();
+    if (extensions) C.putstr(win, 0, "Extensions: " + extensions);
+
     if (use_dlb) {
         f = C.dlb_fopen(C.OPTIONS_USED, "r");
         if (!f) {

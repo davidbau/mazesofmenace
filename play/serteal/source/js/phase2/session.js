@@ -5,8 +5,8 @@
 // loop-resume.js (resume points), screen.js and rng.js (observations), js/ext/host.js
 // (extension modules) and js/livesnap (saves).  The C side of undo is in the emitted engine:
 // sys/c2js/nhjs_tty_api.js (nhjs_history_command(), nhjs_cut_extcmd_count(),
-// nhjs_loop_top()), the allmain.c (boundaries), getline.c, cmd.c, getpos.c, wizcmds.c and
-// insight.c patches.
+// nhjs_loop_top()), the allmain.c (boundaries), getline.c, cmd.c, getpos.c, wizcmds.c,
+// wintty.c and insight.c patches.
 //
 // How a key is played (step()):
 //   1. snapshot - `live` (host/snapshot.js) holds the game as it was at the last command
@@ -23,8 +23,9 @@
 //      follows the previous observation is reported (frames once key `newFrom` is reached,
 //      RNG log bytes past `rngFrom`).  At the first key not typed yet keyRead() answers -1,
 //      nhjs_tgetch() longjmps out of the game, and observe() reads the screen.
-//   A move that reads many keys in one loop (getpos()'s cursor) would replay every earlier
-//   iteration for each key: there loop-resume.js jumps to the latest iteration reached.
+//   A move that reads many keys in one loop (getpos()'s cursor, a line of text, a menu) would
+//   replay every earlier iteration for each key: there loop-resume.js jumps to the latest
+//   iteration reached.
 //
 // History (history.js holds keys and points; the session decides what a point holds).  The
 // first time the game's parse() reads a command's first key after a boundary, record() adds
@@ -85,8 +86,8 @@
 // Extension modules (js/ext): the extension host's state is part of every snapshot (`extra`)
 // and every point (`ext`), so undo rolls api.state back with the heap.  Enabling modules
 // imports their code asynchronously: the game stops with NeedImport and runs again once it
-// is imported (run()), which is why step() can return a Promise.  Loop resume points are off
-// in a session configured with modules.
+// is imported (run()), which is why step() can return a Promise.  A loop resume point sets
+// the extension host's state back too (loop-resume.js).
 //
 // Livesnap (js/livesnap): exportLivesnap() only at phase 'command'; after an undo or a redo
 // the parked game is first run on to its prompt.  openImportedSession() boots a game that
@@ -193,6 +194,13 @@ class Session {
   live = new MachineSnapshot(spare.pop()); // the last boundary passed (overview, step 1)
   liveLimits = null; // { arena, sp, top } at that boundary (heapRanges())
   liveWhere = null; // where live was taken: atBoundary()'s `where`, null by start()
+  // a top of moveloop_core() is passed without a snapshot unless an action of several turns
+  // goes on; when the game then waits for a key before its command point (a --More-- of the
+  // monsters' moves, a wish, the questions of a death), the next run takes one at that top,
+  // so that the keys after it do not play the command before it again: topsPassed counts the
+  // tops a run passes, lastWhere is the last boundary it passed, wantTop the top (by count)
+  // the next run takes, takeTopAt the one this run takes (0: none)
+  topsPassed = 0; lastWhere = null; wantTop = 0; takeTopAt = 0;
   loops = new LoopResume(this); // the loop tops of the move being played
   waitingAt = 0; // the key the game waits for
   rngFrom = 0; // RNG log bytes reported so far
@@ -325,7 +333,7 @@ class Session {
       // nhjs_js_capture() from nhjs_tty_capture_boundary(), at each NOMUX capture marker
       // (win/tty/termcap.c): anim 1 for a delay_output() frame, 0 before a key is read
       capture: (anim, seq, animId, col, row) => this.captured(anim, col, row),
-      // nhjs_js_resume() from nhjs_loop_top(), the loop tops of getpos.c and wizcmds.c
+      // nhjs_js_resume() from nhjs_loop_top(), the loop tops (loop-resume.js)
       resume: (id, vars, key) => this.loops.reached(id, vars, key),
       // nhjs_js_boundary(where): 0 once before moveloop_start(), 1 at the top of every
       // moveloop_core() (nhjs_moveloop_boundary()), 2 where it is about to read a command
@@ -411,6 +419,10 @@ class Session {
     const limits = this.liveLimits;
     this.live.restore(this.machine, limits ? heapRanges(clib.layout, limits, { ...limits, arena: rt_state_save().next }) : undefined);
     this.loops.rerun();
+    this.topsPassed = 0;
+    this.lastWhere = null;
+    this.takeTopAt = this.wantTop;
+    this.wantTop = 0;
     this.resuming = this.liveWhere === 0 || this.liveWhere === 1;
     this.newFrom = newFrom;
     this.replaying = newFrom !== null;
@@ -455,6 +467,8 @@ class Session {
     const keys = this.history.keys;
     if (i < keys.length) return keys[i];
     this.waitingAt = i;
+    // waiting between a top and the command point: the next run keeps that top (topsPassed)
+    this.wantTop = this.lastWhere === 1 ? this.topsPassed : 0;
     return -1;
   }
 
@@ -478,13 +492,16 @@ class Session {
   // work again, which the top's iteration does before it.
   atBoundary(where, imported) {
     if (where === 2) this.awaitingCommand = true;
+    this.lastWhere = where;
+    if (where === 1) this.topsPassed++;
     // a run from a snapshot at a top first comes back to the top it was taken at
     if (this.resuming) {
       this.resuming = false;
       return;
     }
     const { gm, go } = this.engine;
-    if (where === 1 && !imported && !gm.multi && !go.occupation) return;
+    if (where === 1 && !imported && !gm.multi && !go.occupation && this.topsPassed !== this.takeTopAt) return;
+    this.takeTopAt = 0;
     const { clib } = this.machine;
     this.journals.push(this.vfs.journal); // the file changes since the last take (its mark())
     const limits = { arena: rt_state_save().next, sp: clib.stackSave(), top: clib.sbrk(0) >>> 0 };
@@ -619,6 +636,7 @@ class Session {
     this.loops.clear();
     this.liveWhere = 2;
     this.liveLimits = target.limits;
+    this.wantTop = 0;
     this.waitingAt = target.keyIndex;
     this.rngFrom = target.rngEnd;
     this.parked = true;

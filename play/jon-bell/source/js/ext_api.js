@@ -64,7 +64,7 @@ import { _obstructed_stub as obstructed } from './lock.js';
 import { liquid_flow_ } from './dig.js';
 import { tamedog, migrate_to_level } from './dog.js';
 import { dunlevs_in_dungeon, ledger_no, on_level } from './dungeon.js';
-import { map_background, map_object, map_trap, canspotmon, Hallucination, newsym, show_reflection } from './display.js';
+import { map_background, map_object, map_trap, canspotmon, Hallucination, newsym, native_newsym, show_reflection } from './display.js';
 import { LOADSYMS } from './symbols.js';
 import { colornames } from './coloratt.js';
 import { NO_COLOR } from './terminal.js';
@@ -329,9 +329,9 @@ const OPERATIONS = {
             }
             ext_views.heroCache = base;
         }
-        // Views contain only JSON data; copy the cached hero and inventory so
+        // Hero and inventory records have only scalar fields; copy both so
         // one listener cannot change what the next listener sees.
-        const view = cloneData(base);
+        const view = { ...base, inventory: base.inventory.map(item => ({ ...item })) };
         if (oid != null) view.carries = !!locate(game.invent, oid);
         return view;
     },
@@ -666,14 +666,16 @@ const OPERATIONS = {
         on_map(sx, sy);
         on_map(tx, ty);
         game.ext.reflect[`${tx},${ty}`] = [sx, sy];
-        if (!show_reflection(tx, ty, [sx, sy])) newsym(tx, ty);
-        return (sx === game.u.ux && sy === game.u.uy) || !!m_at(sx, sy) || !!game.level.levelObjects[sx]?.[sy];
+        const occupied = show_reflection(tx, ty, [sx, sy]);
+        // The overlay was already checked; an empty source needs only the base.
+        if (!occupied) native_newsym(tx, ty);
+        return occupied;
     },
     'map.permuteRectangles': (_, ...args) => permute_rectangles(...args),
     'map.unreflect': (_, tx, ty) => {
         on_map(tx, ty);
         delete game.ext.reflect[`${tx},${ty}`];
-        newsym(tx, ty);
+        native_newsym(tx, ty);
         return true;
     },
 

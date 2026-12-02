@@ -59,6 +59,7 @@ import { done } from './end.js';
 import { readchar, yn_function } from './cmd.js';
 import { copy_you } from './game.js';
 import { game, wizard } from './gstate.js';
+import { immutableCopy } from './state.js';
 import { depth } from './dungeon.js';
 import { can_reach_floor } from './engrave.js';
 import { ENV } from './hostenv.js';
@@ -2152,8 +2153,12 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
                 /* C do.c:1660-1661 remdun_mapseen only marks the mapseen
                  * notreachable; its feat/bonesinfo survive the level file. */
                 const snap = g.levelStore?.get(n);
-                if (snap)
-                    (g._mapseen_levels ||= new Map()).set(n, snap.level);
+                if (snap) {
+                    // Unreachable overview maps are read-only. Detach them before
+                    // sharing, so undo can still reactivate the original level.
+                    const seen = immutableCopy(snap.level);
+                    (g._mapseen_levels ||= new Map()).set(n, seen);
+                }
                 g.levelStore?.delete(n);
             }
         }

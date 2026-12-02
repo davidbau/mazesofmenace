@@ -9,7 +9,14 @@ import { createCTypes } from './c-types.js';
 import * as options from '../ported/options.js';
 import { callOptions } from './bindings/options.js';
 export function enableOptions(environment, layouts) {
-    const { services, memory } = environment, L = layouts.options, S = abi.schema;
+    const { services, memory } = environment, S = abi.schema;
+    // Insert the contest option at its position in optlist.h, retaining the
+    // original layout metadata for the C ABI and the isolated C fixtures.
+    const undoIndex = layouts.options.opt_use_darkgray;
+    const L = { ...layouts.options, OPTCOUNT: layouts.options.OPTCOUNT + 1 };
+    for (const [name, index] of Object.entries(L)) {
+        if (/^(opt_|pfx_)/.test(name) && index >= undoIndex) L[name] = index + 1;
+    }
     const ctypes = createCTypes(memory, {
         ...records,
         records: {
@@ -33,7 +40,13 @@ export function enableOptions(environment, layouts) {
             ['wcolors_opt', 16],
             ['options_set_window_colors_flag', 4]
         ]) environment.allocateGlobal(name, bytes);
-    const storage = S.statics.map(row => environment.allocateGlobal('options.' + row.name, size(row.type)));
+    const undo = environment.allocateGlobal('options.undo', 1);
+    const storage = S.statics.map(row => {
+        let bytes = size(row.type);
+        if (row.name === 'allopt' || row.name === 'allopt_init') bytes = (L.OPTCOUNT + 1) * size('struct allopt_t');
+        if (row.name === 'opt_set_in_config') bytes = L.OPTCOUNT;
+        return environment.allocateGlobal('options.' + row.name, bytes);
+    });
     const local = new Proxy(Object.create(services), {
         get: (o, k, r) => Reflect.has(o, k) ? Reflect.get(o, k, r) : typeof k === 'string' ? (...
             args) => environment.resolve(k)(...args) : undefined
@@ -67,6 +80,8 @@ export function enableOptions(environment, layouts) {
         p) : environment.address(p)));
     Object.assign(local, {
         moduleKey: environment,
+        undoOptionAddress: undo,
+        opt_undo: undoIndex,
         heap: () => memory.HEAPU8,
         signedHeap: () => memory.HEAP8,
         layout: i => {
@@ -98,6 +113,10 @@ export function enableOptions(environment, layouts) {
     for (const row of S.callbacks) local['cb' + row.site] = (fn, ...args) => environment.functions.indirect(
         fn, [row.ret, ...row.types].map(code).join(''), ...args);
     const context = callOptions(local, L, 'environment');
+    context.parseExtensionOption = pointer => environment.extensions?.parseOption(
+        memory.readString(pointer), message => local.config_error_add(services.literal('%s'), services.literal(message)));
+    context.extensionOptionValue = () => environment.extensions?.choices.length ? environment.extensions.optionValue() : null;
+    context.extensionOptionWasSet = () => environment.extensions?.optionWasSet;
     const optionTable = context.staticAddress('allopt'),
         optionLayout = ctypes.record('struct allopt_t');
     const optionNameAt = optionTable + optionLayout.fields.name.offset;
@@ -113,6 +132,12 @@ export function enableOptions(environment, layouts) {
     const nativeOwner = nativeStateFor(environment),
         nativeViews = createNativeRecordViews(environment),
         gp = nativeViews.record('struct instance_globals_p', environment.requireGlobal('gp'));
+    const cmd = nativeViews.record('struct instance_globals_c', environment.requireGlobal('gc')).Cmd;
+    environment.undoOptions = () => ({
+        enabled: Boolean(memory.HEAPU8[undo]),
+        numberPad: Boolean(cmd.num_pad),
+        swapYZ: Boolean(cmd.swap_yz)
+    });
     const filterContext = {
         ptr: value => typeof value === 'string' ? value : context.ptr(value),
         i8: context.i8,

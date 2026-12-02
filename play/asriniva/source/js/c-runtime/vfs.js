@@ -277,6 +277,7 @@ export class CVFS {
     }
     _changed(node) {
         node.mtime = node.ctime = this._now();
+        this.onChange?.(this._path(node));
     }
     _permissions(node, requested) {
         if (this.ignorePermissions) return;

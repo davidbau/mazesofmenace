@@ -108,7 +108,7 @@ export function enableQuestPager(environment, layouts) {
     });
     const names = Object.keys(questpgr).filter(name => typeof questpgr[name] === 'function' && Object.hasOwn(
         publicFunctions.functions, name) && !environment.hasFunction(name));
-    names.push("free_questpager");
+    names.push("free_questpager", "load_questtext");
     const nativeQueries = nativeObjectAppraisalFor(environment, layouts).functions;
     environment.register('quest-pager', Object.fromEntries(names.map(name => [name, nativeQueries[name] ?? ((
         ...args) => callQuestpgr(local, L, name, ...args))])));

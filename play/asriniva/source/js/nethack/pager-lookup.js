@@ -1,3 +1,4 @@
+import { getMapDescription } from './map-descriptions.js';
 // Shared original PAGER inspection/help/lookup bridge; no policy or text is copied.
 import abi from './special-interactions-abi.json' with { type: 'json' };
 import { createPagerBridge } from './bindings/pager.js';
@@ -119,6 +120,7 @@ export function enablePagerLookup(environment, layouts) {
         };
     };
     const locals = {
+        mapDescriptionText: (x,y) => getMapDescription(environment,x,y)?.text,
         moduleKey: environment,
         heap: () => memory.HEAPU8,
         stackAlloc: transport.stackAlloc,

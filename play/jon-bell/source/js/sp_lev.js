@@ -4111,16 +4111,16 @@ function flip_visuals(flp, minx, miny, maxx, maxy) {
 }
 
 function _flip_keep_gbuf_in_place(a, b) {
-    const keys = [];
-    for (const k of Reflect.ownKeys(a))
-        if (typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_')) keys.push(k);
-    for (const k of Reflect.ownKeys(b))
-        if ((typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_'))
-            && !keys.includes(k)) keys.push(k);
-    for (const k of keys) {
-        const t = a[k];
-        a[k] = b[k];
-        b[k] = t;
+    // Swapping an a-only key creates it on b; the second pass then skips it.
+    // This keeps the union of own paint fields without quadratic key searches.
+    const paint = k => typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_');
+    for (const k of Reflect.ownKeys(a)) {
+        if (!paint(k)) continue;
+        const t = a[k]; a[k] = b[k]; b[k] = t;
+    }
+    for (const k of Reflect.ownKeys(b)) {
+        if (!paint(k) || Object.hasOwn(a, k)) continue;
+        const t = a[k]; a[k] = b[k]; b[k] = t;
     }
 }
 

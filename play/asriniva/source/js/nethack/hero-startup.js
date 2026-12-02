@@ -316,9 +316,17 @@ export function enableHeroStartup(environment, layouts, creation, inventory) {
         return kind === 'rn1' ? services.rn2(args[0]) + args[1] : services[kind](...args);
     };
     const bridge = createUInitBridge(layouts.u_init);
-    environment.register('hero-init', Object.fromEntries(['u_init_misc', 'skills_for_role',
+    environment.register('hero-init', Object.fromEntries(['skills_for_role',
         'u_init_inventory_attrs'
     ].map(name => [name, (...args) => bridge(ui, name, ...args)])));
+    environment.register('hero-init-misc', { u_init_misc() {
+        const result = bridge(ui, 'u_init_misc');
+        if (environment.phase2) {
+            const hero = views.record('struct you', environment.requireGlobal('u'));
+            hero.bglyph = hero.cglyph = -1;
+        }
+        return result;
+    } });
     const poly = enablePolyself(environment, layouts).services;
     const mon = context(layouts.mon);
     mon.is_vampire = p => Number(p.mlet === mon.S_VAMPIRE);

@@ -1,0 +1,129 @@
+function cloneValue(value) {
+    return JSON.parse(JSON.stringify(value === undefined ? null : value));
+}
+
+function validate(value, depth) {
+    if (depth > 256) throw new TypeError('Extension state exceeds 256 levels');
+    if (typeof value === 'string' && value.length > 1048576 && [...value].length > 1048576)
+        throw new TypeError('Extension state string too long');
+    if (value === null || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+        if (key === '__proto__' || (key === 'constructor' && child && Object.hasOwn(child, 'prototype')))
+            throw new TypeError('Invalid extension state member ' + key);
+        validate(key, depth);
+        validate(child, depth + 1);
+    }
+}
+
+const admissions = new Set(['cmd_before','hero_step','hero_kick','hero_climb','pick_lock','monster_action',
+    'monster_attack_hero','attack_monster','hero_attack_monster']);
+const handled = new Set(['chat','monster_lifesave']);
+const notifications = new Set(['hero_bump','pickup','monster_killed','level_leave','level_travel','end_turn']);
+
+export function installExtensions(choices, namespaces, host) {
+    const hooks = new Map(), definitions = new Map(), states = new Map(), notices = [];
+    const types = { object: new Map(), monster: new Map(), artifact: new Map() };
+    const entities = { object: new Map(), monster: new Map(), artifact: new Map() };
+    const apis = new Map();
+    const modules = [], objectTypes = [], monsterTypes = [], artifactTypes = [];
+    const owners = new Set(), segments = /^[a-z][a-z0-9_]{1,31}$/;
+    for (const { id, version, replaces } of choices) {
+        const ns = namespaces.get(id);
+        if (typeof ns?.install !== 'function') throw new TypeError(id + ': missing install(api)');
+        const namespace = ns.content?.namespace ?? null;
+        if (namespace !== null && (!segments.test(namespace) || owners.has(namespace)))
+            throw new TypeError(id + ': invalid or duplicate namespace');
+        if (namespace !== null) owners.add(namespace);
+        modules.push({id, version, namespace});
+        for (const [kind, records] of [['objects',objectTypes],['monsters',monsterTypes],['artifacts',artifactTypes]]) {
+            for (const type of ns.content?.[kind] ?? []) {
+                const [prefix, name, extra] = String(type.id).split(':');
+                if (prefix !== namespace || !segments.test(name ?? '') || extra !== undefined ||
+                    records.some(record => record.key === 'mod:' + type.id))
+                    throw new TypeError(id + ': invalid or duplicate ' + kind + ' id ' + type.id);
+                types[{objects:'object',monsters:'monster',artifacts:'artifact'}[kind]].set('mod:' + type.id, type);
+                records.push({ key: 'mod:' + type.id, ...(kind !== 'artifacts' && { like: type.like }) });
+            }
+        }
+        if (replaces && ns.definition?.nativeRole !== replaces)
+            throw new TypeError(id + ': definition does not match replaces');
+        if (ns.definition) {
+            const { nativeRole, direction, levels } = ns.definition;
+            if (nativeRole !== 'sokoban' || direction !== 'up' || !Array.isArray(levels) || levels.length < 1 || levels.length > 5)
+                throw new TypeError(id + ': invalid Sokoban definition');
+            const ids = new Set();
+            for (const level of levels) {
+                if (!/^[a-z][a-z0-9-]{1,31}$/.test(level.id) || ids.has(level.id) || typeof level.build !== 'function')
+                    throw new TypeError(id + ': invalid level ' + level.id);
+                ids.add(level.id);
+            }
+            definitions.set(id, ns.definition);
+        }
+        states.set(id, { __host_enabled: true });
+        const api = Object.assign(Object.create(null), host, {
+            state: {
+                get(key) {
+                    const data = states.get(id);
+                    return Object.hasOwn(data, key) ? cloneValue(data[key]) : undefined;
+                },
+                set(key, value) {
+                    key = String(key);
+                    const copy = cloneValue(value);
+                    validate({ [key]: copy }, 4);
+                    states.get(id)[key] = copy;
+                }
+            },
+            on(event, callback) {
+                if (typeof callback !== 'function' || !(admissions.has(event) || notifications.has(event)
+                    || handled.has(event) || event === 'door_message' || event === 'object_used'))
+                    throw new TypeError(id + ': invalid event registration ' + event);
+                if (!hooks.has(event)) hooks.set(event, []);
+                hooks.get(event).push(callback);
+            }
+        });
+        apis.set(id, api);
+        ns.install(api);
+        if (ns.notices) notices.push(...ns.notices);
+    }
+    const identities = { modules, objectTypes, monsterTypes, artifactTypes };
+    return {
+        definitions, notices, apis,
+        type(group, key) { return types[group]?.get(key); },
+        baseKey(group, key) { return types[group]?.get(key)?.like; },
+        entityType(group, id) { return entities[group]?.get(String(id)); },
+        setEntityType(group, id, key) {
+            if (!types[group]?.has(key)) throw new TypeError('Unknown extension ' + group + ' ' + key);
+            entities[group].set(String(id), key);
+        },
+        exportState() {
+            return !modules.length ? undefined : cloneValue({ ...identities, moduleState: Object.fromEntries(states) });
+        },
+        restoreState(saved) {
+            const sorted = value => Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object'
+                ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value;
+            for (const key of Object.keys(identities)) {
+                if (JSON.stringify(sorted(saved?.[key] ?? [])) !== JSON.stringify(sorted(identities[key])))
+                    throw new TypeError('Invalid saved extension identities: ' + key);
+            }
+            const replacements = Object.entries(saved?.moduleState ?? {});
+            if (replacements.length !== modules.length) throw new TypeError('Invalid saved module state count');
+            for (const [id, data] of replacements) {
+                const module = modules.find(item => item.id === id);
+                if (!module || data?.__host_enabled !== true) throw new TypeError('Invalid saved module ' + id);
+                if (Object.hasOwn(data, 'schema_version') && data.schema_version !== module.version)
+                    throw new TypeError(id + ': saved version ' + data.schema_version + ', installed ' + module.version);
+                validate(data, 4);
+            }
+            for (const [id, data] of replacements) states.set(id, cloneValue(data));
+        },
+        async dispatch(event, payload) {
+            for (const handler of hooks.get(event) ?? []) {
+                const result = await handler(structuredClone(payload));
+                if ((admissions.has(event) && result === false) || (event === 'cmd_before' && result === 'handled')
+                    || (handled.has(event) && result === true) || (event === 'door_message' && typeof result === 'string' && result)
+                    || (event === 'object_used' && ['apply','dip','invoke','read'].includes(payload?.how)
+                        && (result === true || result === 'used_up'))) return result;
+            }
+        }
+    };
+}

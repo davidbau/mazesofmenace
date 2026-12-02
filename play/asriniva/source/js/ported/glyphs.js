@@ -252,10 +252,20 @@ export function fill_glyphid_cache()
 
     if (Object.hasOwn(C, "glyphCache")) {
         if (!glyphid_cache_status()) init_glyph_cache();
+        const cache = C.glyphCache, memo = cache.startupMemo;
+        if (memo?.entries) {
+            cache.entries = memo.entries.map(entry => ({ ...entry }));
+            cache.byGlyph = new Map(memo.byGlyph);
+            return;
+        }
         const find = C.glyphsState.glyphcache_find;
         C.copyFind(find, C.zero_find);
         find.restype = C.res_fill_cache;
         if (!C.callLocal(parse_id, 0, find, true)) free_glyphid_cache();
+        else if (memo) {
+            memo.entries = cache.entries.map(entry => ({ ...entry, pointer: 0 }));
+            memo.byGlyph = new Map(cache.byGlyph);
+        }
         return;
     }
     if (!C.glyphsState.glyphid_cache) {

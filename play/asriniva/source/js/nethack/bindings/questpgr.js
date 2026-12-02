@@ -59,6 +59,9 @@ function questpgrEnvironmentFor(services,layout){
     }
     return entry;
 }
+export function questTextLoaded(moduleKey, layout) {
+    return Boolean(questpgrEnvironments.get(moduleKey)?.get(layout)?.environment.questLua);
+}
 export function callQuestpgr(services,layout,name,...args){
     const entry=questpgrEnvironmentFor(services,layout),previous=entry.active,env=entry.environment;
     entry.active=services;

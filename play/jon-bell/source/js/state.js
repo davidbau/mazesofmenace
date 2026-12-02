@@ -208,6 +208,13 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
 // Detached mode keeps prototypes, array properties and shared buffer identities.
 export const copyGraph = value => cloneGraph(value, new Map(), { detached: true });
 
+// A private read-only cache value can still share immutable paint and tables.
+export function immutableCopy(value) {
+    const copy = cloneGraph(value, startPass());
+    stateShared(copy);
+    return copy;
+}
+
 export function captureState() {
     const copies = startPass();
     // Pre-register an empty replacement Map for `levelStore` so the main pass

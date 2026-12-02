@@ -171,6 +171,7 @@ export function remember_topl()
         cw.datlen[idx] = C.short(len);
     }
     C.Strcpy(cw.data[idx], C.gt.toplines);
+    C.historyStorage?.commitLine(idx, C.program_state.in_checkpoint);
     if (!C.program_state.in_checkpoint) {
         C.byte(C.gt.toplines).value = 0;
         cw.maxcol = cw.maxrow = (C.long(idx + 1)) % cw.rows;
@@ -262,6 +263,7 @@ export function update_topl(bp)
         }
     }
     C.callLocal(remember_topl);
+    C.historyStorage?.startLine();
     C.strncpy(C.gt.toplines, bp, C.TBUFSZ);
     C.byte(C.gt.toplines + C.TBUFSZ - 1).value = 0;
 

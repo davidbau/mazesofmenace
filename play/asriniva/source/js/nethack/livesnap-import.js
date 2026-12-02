@@ -1,0 +1,329 @@
+import { installMapDescriptions } from './map-descriptions.js';
+import { createNativeRecordViews } from './native/record-views.js';
+import { enumIndex, enums, gameGlobals, writeRng } from './livesnap-state.js';
+import { levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
+import { transferHero } from './livesnap-hero.js';
+import { writePresentation } from './livesnap-presentation.js';
+import { writeOptions } from './livesnap-options.js';
+import { writeContext } from './livesnap-context.js';
+import { transferWorld } from './livesnap-world.js';
+import { validateDocuments, validateReferences } from './livesnap-validation.js';
+import { installQueues, savedLevelQueues } from './livesnap-queues.js';
+import { partitionBillObjects, writeEntities } from './livesnap-entities.js';
+
+// Validate the portable envelope before allocating a game or opening a file.
+const own = (value, key) => Object.hasOwn(value, key);
+function requireValue(test, message) {
+    if (!test) throw new TypeError('Invalid Livesnap: ' + message);
+}
+function object(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function closed(value, required, optional = []) {
+    return object(value) && required.every(key => own(value, key)) &&
+        Object.keys(value).every(key => required.includes(key) || optional.includes(key));
+}
+
+function sameModule(installed, saved) {
+    if (!installed || installed.id !== saved.id || installed.entry !== saved.entry ||
+        !object(installed.files) || !object(saved.files)) return false;
+    return Object.keys(installed.files).length === Object.keys(saved.files).length &&
+        Object.keys(saved.files).every(name => own(installed.files, name) &&
+            typeof saved.files[name] === 'string' && installed.files[name] === saved.files[name]);
+}
+
+export function validateLivesnap(record, config = record?.config) {
+    requireValue(closed(record, ['format', 'config', 'settings', 'game']) &&
+        record.format === 'mazes-phase2-session-3', 'session envelope');
+    const saved = record.config;
+    requireValue(closed(saved, ['seed','datetime','tzOffset','nethackrc'],
+        ['unix_username','configfile_path','jsModules']), 'saved config');
+    requireValue(Number.isSafeInteger(saved.seed) && Number.isSafeInteger(saved.tzOffset) &&
+        typeof saved.nethackrc === 'string' && typeof saved.datetime === 'string' &&
+        /^\d{14}$/.test(saved.datetime), 'launch settings');
+    for (const name of ['unix_username','configfile_path'])
+        requireValue(!own(saved, name) || typeof saved[name] === 'string', name);
+    requireValue(object(config), 'launch config');
+    for (const name of ['seed','datetime','nethackrc','unix_username','configfile_path'])
+        requireValue(saved[name] === config[name], 'launch mismatch for ' + name);
+    requireValue((config.tzOffset ?? 0) === saved.tzOffset, 'launch mismatch for tzOffset');
+    requireValue(!own(saved, 'jsModules') || (Array.isArray(saved.jsModules) && saved.jsModules.length > 0),
+        'empty saved module list');
+    const installed = config.jsModules ?? [];
+    requireValue(Array.isArray(installed), 'configured modules');
+    let next = 0;
+    const enabledIds = new Set();
+    for (const mod of saved.jsModules ?? []) {
+        requireValue(closed(mod, ['id','entry','files']) && typeof mod.id === 'string' &&
+            typeof mod.entry === 'string' && !enabledIds.has(mod.id), 'saved module identity');
+        enabledIds.add(mod.id);
+        while (next < installed.length && installed[next]?.id !== mod.id) next++;
+        requireValue(sameModule(installed[next++], mod), 'missing, reordered or changed module ' + mod.id);
+    }
+    requireValue(closed(record.settings, ['historyEnabled']) &&
+        typeof record.settings.historyEnabled === 'boolean', 'history setting');
+    const { game } = record;
+    requireValue(closed(game, ['format','schemaVersion','manifest','parts']) &&
+        game.format === 'nethack-livesnap-bundle-1' && game.schemaVersion === 1, 'game bundle');
+    const { manifest, parts } = game;
+    requireValue(object(manifest) && object(parts) && Array.isArray(manifest.levels) &&
+        manifest.format === 'nethack-livesnap-manifest-1' && manifest.schemaVersion === 1 &&
+        manifest.checkpoint?.kind === 'top-level-command-boundary' && manifest.profile === 'continuous',
+        'manifest');
+    requireValue(manifest.ruleset?.name === 'NetHack' && manifest.ruleset?.variant === 'upstream' &&
+        manifest.ruleset?.version === '5.0.0', 'ruleset');
+    const seen = new Set();
+    function part(ref, id, format) {
+        requireValue(ref?.partId === id && ref.format === format && !seen.has(id) && own(parts, id), 'part ' + id);
+        seen.add(id);
+        const value = parts[id];
+        requireValue(value?.partId === id && value.format === format && value.schemaVersion === 1, 'document ' + id);
+        return value;
+    }
+    const global = part(manifest.global, 'global', 'nethack-livesnap-global-1');
+    requireValue(global.identity?.gameId === manifest.gameId && global.time?.moves === manifest.checkpoint.moves &&
+        global.hero?.level === manifest.currentLevel, 'inconsistent game identity, move or current level');
+    const levels = manifest.levels.map(({ levelId, part: ref, roomOrder = [] }) => {
+        const level = part(ref, levelId, 'nethack-livesnap-level-1');
+        requireValue(level.levelId === levelId && level.identity?.levelId === levelId &&
+            levelId === 'level:' + level.identity.ledger && JSON.stringify(roomOrder) === JSON.stringify(level.roomOrder ?? []),
+            'level identity or room order ' + levelId);
+        requireValue(level.map?.width === 80 && level.map.height === 21 && level.map.cellOrder === 'row-major-yx' &&
+            object(level.map.columns), 'level geometry');
+        for (const column of Object.values(level.map.columns))
+            requireValue(Array.isArray(column) && column.length === 1680, 'level column length');
+        return level;
+    });
+    requireValue(seen.has(manifest.currentLevel), 'missing current level');
+    const presentation = part(manifest.presentation, 'presentation', 'nethack-livesnap-presentation-1');
+    requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
+    validateDocuments(manifest,global,levels,presentation);
+    validateReferences(manifest,parts);
+    return { config, enabledModules:[...enabledIds], global, levels, currentLevel: parts[manifest.currentLevel], presentation };
+}
+
+function initializeRuntime(env) {
+    const {memory,services,transport} = env;
+    transport.scoped(() => {
+        const argv = transport.stackAlloc(16), argc = transport.stackAlloc(4);
+        transport.storePointer(argv,services.literal('nethack'));
+        transport.storePointer(argv+8,0);
+        transport.storeInt(argc,1);
+        env.resolve('early_init')(1,argv);
+        env.resolve('rng_log_init')();
+        env.resolve('choose_windows')(services.literal('tty'));
+        env.resolve('initoptions')();
+        env.resolve('tty_init_nhwindows')(argc,argv);
+    });
+    env.resolve('vision_init')();
+    env.resolve('init_sound_disp_gamewindows')();
+}
+
+function setString(env, target, text) {
+    const bytes = new TextEncoder().encode(text);
+    requireValue(bytes.length < target.length,'native string extent');
+    env.memory.HEAPU8.set(bytes,target.address);
+    env.memory.HEAPU8[target.address+bytes.length] = 0;
+}
+
+function installPlayer(env, global) {
+    const G = gameGlobals(env), flags = G('flags','struct flag'), p = global.player;
+    flags.initrole = enumIndex('role',p.role); flags.initrace = enumIndex('race',p.race);
+    flags.initgend = enumIndex('gender',p.initialGender); flags.female = enumIndex('gender',p.gender);
+    flags.initalign = enums.alignment.find(a=>a.key === p.alignment).cIndex;
+    flags.pantheon = enumIndex('pantheon',global.gameplayFlags.selectedPantheon);
+    const ident = G('svp');
+    setString(env,ident.plname,p.name);
+    setString(env,ident.pl_fruit,p.fruitName);
+    for (const [target,value] of [[G('gd').dogname,p.dogName],[G('gc').catname,p.catName],
+        [G('gh').horsename,p.horseName]]) setString(env,target,value);
+    env.resolve('role_init')({leader:enumIndex('gender',global.progress.quest.leaderGender),
+        nemesis:enumIndex('gender',global.progress.quest.nemesisGender)});
+    setString(env,ident.pl_character,p.characterCode);
+    if (p.preferredPet) {
+        requireValue(['kitten','little dog'].includes(p.preferredPet),'preferred pet');
+        G('gp').preferred_pet = p.preferredPet === 'kitten' ? 99 : 100;
+    }
+    env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse(global.time.birthDatetime)/1000),true);
+    G('svm').moves = BigInt(global.time.moves);
+    G('svc').context.ident = Number(global.identity.nextEntity);
+}
+
+function installLevel(env, global, wire, actors) {
+    const G = gameGlobals(env), V = createNativeRecordViews(env);
+    const level = G('svl').level, flags = level.flags;
+    requireValue(wire.specialState.kind==='none' && !wire.waterLevel,'unsupported special level state');
+    for(const kind of ['regions','worms','cemetery','shopDamage'])
+        requireValue(!Object.keys(wire.entities[kind]??{}).length,'unsupported '+kind+' state');
+    const capacity=wire.regionAllocationCapacity??0;
+    G('gm').max_regions=capacity;
+    G('gr').regions=capacity?env.memory.calloc(capacity,8):0;
+    writeMap(level,G('svl').lastseentyp,wire.map);
+    writeLevelFeatures(env,wire);
+    flags.nfountains = wire.flags.fountainCount; flags.nsinks = wire.flags.sinkCount;
+    flags.temperature = wire.flags.temperature; flags.stasis_until = BigInt(wire.flags.stasisUntilMove);
+    for (const [key,name] of Object.entries(levelFlags)) flags[name] = Number(!!wire.flags[key]);
+    const rect = (c,r,p='') => {
+        c[p+'lx']=r.lowX; c[p+'ly']=r.lowY; c[p+'hx']=r.highX; c[p+'hy']=r.highY;
+    };
+    for (const [target,source] of [[G('svu').updest,wire.arrival.upDestination],[G('svd').dndest,wire.arrival.downDestination]]) {
+        rect(target,source.area); rect(target,source.exclusionArea,'n');
+    }
+    const doors = wire.doors ?? [];
+    G('svd').doors_alloc = doors.length;
+    G('svd').doors = env.memory.calloc(doors.length,env.ctypes.size('coord'));
+    G('gd').doorindex = doors.length;
+    for (const [i,[x,y]] of doors.entries()) {
+        const dest=V.record('struct nhcoord',G('svd').doors.address+i*env.ctypes.size('coord'));
+        dest.x=x; dest.y=y;
+    }
+    const rooms=G('svr').rooms, order=wire.roomOrder ?? [];
+    let main=0, sub=0;
+    for (const id of order) {
+        const room=wire.rooms[id], i=Number(id.slice(5));
+        requireValue(Number.isInteger(i) && i >= 0 && i < rooms.length && room.id === id,'room '+id);
+        const c=rooms[i]; rect(c,room.bounds);
+        c.roomnoidx=room.roomNumberIndex; c.rtype=enumIndex('roomType',room.type); c.orig_rtype=enumIndex('roomType',room.originalType);
+        c.fdoor=room.firstDoorIndex; c.doorct=room.doorCount;
+        c.rlit=Number(!!room.lit); c.needfill=room.fillingMode === 'level flags only' ? 2 : Number(!!room.needsFilling);
+        c.needjoining=Number(!!room.needsJoining); c.irregular=Number(!!room.irregular);
+        if (room.resident) c.resident=actors.monsters.get(room.resident.$ref.split('/').pop());
+        c.nsubrooms=(room.subrooms ?? []).length;
+        (room.subrooms ?? []).forEach((child,n)=>{ c.sbrooms[n]=rooms[Number(child.slice(5))]; });
+        if (i<41) main++; else sub++;
+    }
+    G('svn').nroom=main; G('gn').nsubroom=sub;
+    rooms[main].hx=-1; rooms[41+sub].hx=-1;
+    const dungeons=Object.values(global.dungeon.dungeons).sort((a,b)=>a.ledgerStart-b.ledgerStart);
+    let next=0;
+    for (const id of (wire.ordering.stairs ?? []).toReversed()) {
+        const stair=wire.entities.stairs[id];
+        const p=V.record('struct stairway',env.memory.calloc(1,env.ctypes.size('struct stairway')));
+        [p.sx,p.sy]=stair.position; p.up=Number(!!stair.up); p.isladder=Number(!!stair.ladder); p.u_traversed=Number(!!stair.traversedByHero);
+        const ledger=Number(stair.destinationLevel.slice(6));
+        const dnum=dungeons.findIndex(d=>ledger>d.ledgerStart && ledger<=d.ledgerStart+d.levelCount);
+        requireValue(dnum!==-1,'stair destination '+stair.destinationLevel);
+        p.tolev.dnum=dnum; p.tolev.dlevel=ledger-dungeons[dnum].ledgerStart;
+        p.next=next; next=p;
+    }
+    G('gs').stairs=next;
+    const track=env.state('track');
+    track.utcnt=wire.heroTrack.count; track.utpnt=wire.heroTrack.nextIndex;
+    wire.heroTrack.slots.forEach(([x,y],i)=>{track.utrack[i].x=x;track.utrack[i].y=y;});
+}
+
+function installScripts(env, global) {
+    const {filesystem,services,transport}=env, path='/nethack/nhlib.lua';
+    const original=filesystem.readFile(path), source=new TextDecoder().decode(original);
+    // Persistent script caches have already initialized their alignment order.
+    // Skip that single initialization while reopening the saved states.
+    const withoutShuffle=source.replace(/^shuffle\(align\);?$/m,'');
+    requireValue(withoutShuffle!==source,'Lua helper library version');
+    filesystem.writeFile(path,withoutShuffle);
+    try {
+        env.resolve('l_nhcore_init')();
+        requireValue(!Object.keys(global.scriptState.data.callbacks).length,'unsupported script callbacks');
+        if (global.scriptState.data.questTextLoaded)
+            requireValue(env.resolve('load_questtext')(0),'quest text unavailable');
+        const slots=gameGlobals(env)('gl').luathemes;
+        Object.values(global.dungeon.dungeons).sort((a,b)=>a.ledgerStart-b.ledgerStart).forEach((d,i)=>{
+            if (!d.themedRoomsAlignmentOrder) return;
+            transport.scoped(()=>{
+                const sbi=transport.stackAlloc(16);
+                for (const [n,value] of [0x80000000,1048576,0,1048576].entries())
+                    env.memory.view.setUint32(sbi+n*4,value,true);
+                const L=env.resolve('nhl_init')(sbi);
+                requireValue(L && env.resolve('nhl_loadlua')(L,services.literal(d.themedRooms)),'themed rooms '+d.themedRooms);
+                slots[i]=L;
+            });
+        });
+    } finally { filesystem.writeFile(path,original); }
+}
+
+function installInactiveLevels(env,saved) {
+    const G=gameGlobals(env),u=G('u','struct you'),V=createNativeRecordViews(env);
+    env.livesnapLevels=new Map();
+    env.livesnapQueues=new Map();
+    for (const level of saved.levels) {
+        if (level===saved.currentLevel) continue;
+        const ledger=level.identity.ledger;
+        u.uz.dnum=env.resolve('ledger_to_dnum')(ledger);
+        u.uz.dlevel=env.resolve('ledger_to_dlev')(ledger);
+        G('svm').moves=BigInt(level.lastActiveMove);
+        const inventory=partitionBillObjects(saved.global,level.levelId,false);
+        const actors=writeEntities(env,inventory,level);
+        installQueues(env,saved.global,level,actors,false);
+        installLevel(env,saved.global,level,actors);
+        const file=env.resolve('create_levelfile')(ledger,0);
+        requireValue(file,'cannot create inactive level file '+level.levelId);
+        const nhfp=V.record('struct nh_file',env.address(file));
+        try {
+            env.resolve('bufon')(nhfp.fd);
+            nhfp.mode=6; // WRITING | FREEING, as in a level change
+            env.resolve('savelev')(file,ledger);
+        } finally { env.resolve('close_nhfile')(file); }
+        env.livesnapLevels.set(level.levelId,structuredClone(level));
+        env.livesnapQueues.set(level.levelId,{...savedLevelQueues(saved.global,level.levelId),
+            billObjects:inventory.ordering.billObjects,billRecords:inventory.entities.objects});
+    }
+    G('svm').moves=BigInt(saved.global.time.moves);
+}
+
+// Install independent parts before reconnecting pointers owned by them.
+export function installLivesnapCore(program, saved) {
+    const env=program.environment, {global,currentLevel}=saved;
+    requireValue(!global.tutorial,'unsupported tutorial suspension');
+    initializeRuntime(env);
+    installMapDescriptions(env,saved.levels);
+    env.livesnapGameId=global.identity.gameId;
+    const moduleState=global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
+    const ids=saved.enabledModules;
+    requireValue(Boolean(ids.length)===Boolean(moduleState),'enabled module state');
+    env.extensions?.selectFromMenu(ids);
+    if(ids.length){
+        env.prepareExtensions?.();
+        requireValue(env.extensions?.installed,'extension host unavailable');
+        env.extensions.restoreState(moduleState);
+    }
+    installPlayer(env,global);
+    gameGlobals(env)('svh').hackpid=env.services.getpid();
+    env.resolve('getlock')();
+    env.resolve('set_savefile_name')(1);
+    installScripts(env,global);
+    transferWorld(env,global);
+    installInactiveLevels(env,saved);
+    const actors=writeEntities(env,partitionBillObjects(global,currentLevel.levelId,true),currentLevel);
+    installQueues(env,global,currentLevel,actors,true);
+    installLevel(env,global,currentLevel,actors);
+    transferHero(env,global.hero,actors);
+    const hero=gameGlobals(env)('u','struct you');
+    if(hero.usteed)gameGlobals(env)('svl').level.monsters[hero.ux][hero.uy]=0;
+    const G=gameGlobals(env), state=G('program_state','struct sinfo');
+    G('urealtime','struct u_realtime').realtime=BigInt(global.time.realTimeSeconds);
+    G('gh').hero_seq=Number(global.identity.heroSequence);
+    G('svt').timer_id=Number(global.identity.nextTimer);
+    env.resolve('set_uasmon')();
+    env.resolve('reset_glyphmap')(2);
+    env.resolve('max_rank_sz')();
+    env.resolve('vision_reset')();
+    // Derive line of sight without revealing terrain, actors or engravings.
+    state.restoring=1;
+    try { env.resolve('vision_recalc')(0); } finally { state.restoring=0; }
+    writeMap(G('svl').level,G('svl').lastseentyp,currentLevel.map);
+    state.something_worth_saving=1;
+    state.beyond_savefile_load=1;
+    state.in_moveloop=1;
+    writeRng(env,global.rng);
+    return actors;
+}
+
+export function restoreLivesnap(program,saved,record) {
+    const env=program.environment;
+    const actors=installLivesnapCore(program,saved);
+    writeOptions(env,saved.global.gameplayFlags);
+    writeContext(env,saved.global.commandContext,actors);
+    env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
+    writePresentation(env,saved.presentation,saved.global);
+    env.resolve('nomux_capture_write_input_boundary')();
+    return program.terminal.frames.at(-1);
+}

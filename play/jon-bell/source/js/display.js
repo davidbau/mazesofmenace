@@ -4129,7 +4129,7 @@ export function newsym(x, y, waitForDiagnostic = false) {
     const source = ext_reflection(x, y);
     if (source) show_reflection(x, y, source);
 }
-function native_newsym(x, y, waitForDiagnostic) {
+export function native_newsym(x, y, waitForDiagnostic) {
     /* Diagnostic-only visibility provenance; inert unless explicitly enabled. */
     if (typeof process !== 'undefined' && ENV?.FF_VISION_TRACE === '1') {
         const t = game.__vision_trace_newsym || (game.__vision_trace_newsym = []);

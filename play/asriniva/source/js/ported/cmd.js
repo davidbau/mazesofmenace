@@ -2072,6 +2072,7 @@ export const extcmdlist = C => [
         C.u32(0),
         0
     ],
+    [C.u8(0), C.literal("redo"), C.literal("take back an undo"), C.functionPointer("doredo"), C.u32(1 | 8), 0],
     [
         C.u8((C.i32((31 & (114))))),
         C.literal("redraw"),
@@ -2369,6 +2370,7 @@ export const extcmdlist = C => [
         C.u32(0),
         0
     ],
+    [C.u8(0), C.literal("undo"), C.literal("take back the last move"), C.functionPointer("doundo"), C.u32(1 | 8), 0],
     [
         C.u8((C.i32(((117) - 128)))),
         C.literal("untrap"),
@@ -2936,7 +2938,7 @@ export const misc_keys = C => [
     [C.NHKF_COUNT, C.literal("Prefix: for digits when preceding a command with a count"), ( C.i8(1))],
     [0, 0, ( C.i8(0))]
 ];
-export const extcmdlist_length = C => C.i32((C.i32((C.u64((BigInt((C.sizes["struct ext_func_tab"] * 172)) / BigInt(C.sizes["struct ext_func_tab"]))))) - 1));
+export const extcmdlist_length = C => C.i32((C.i32((C.u64((BigInt((C.sizes["struct ext_func_tab"] * 174)) / BigInt(C.sizes["struct ext_func_tab"]))))) - 1));
 /* get entry i in the extended commands list. for windowport use. */
 export function extcmds_getentry(i)
 {
@@ -4181,7 +4183,7 @@ export function randomkey()
             (c = C.i8((C.i32((((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("cmd.c"), 3548, (C.literal("randomkey"))), C.rn2(C.i32((C.i32((90 - 65)) + 1))))) : C.rn2(C.i32((C.i32((90 - 65)) + 1))))) + (65))))));
         break;
         case (8):
-            (c = C.i8(C.field((C.extcmdlist + Number(C.u32((((C.cell(i, "unsigned int").value = C.u32((C.cell(i, "unsigned int").value + 1))) - 1) % C.u32(C.i32((C.u64((BigInt((C.sizes["struct ext_func_tab"] * 172)) / BigInt(C.sizes["struct ext_func_tab"]))))))))) * C.sizes["struct ext_func_tab"]), "ext_func_tab", "key").value));
+            (c = C.i8(C.field((C.extcmdlist + Number(C.u32((((C.cell(i, "unsigned int").value = C.u32((C.cell(i, "unsigned int").value + 1))) - 1) % C.u32(C.i32((C.u64((BigInt((C.sizes["struct ext_func_tab"] * 174)) / BigInt(C.sizes["struct ext_func_tab"]))))))))) * C.sizes["struct ext_func_tab"]), "ext_func_tab", "key").value));
         break;
         case (9):
             (c = C.i8(35));
@@ -5509,7 +5511,7 @@ export function domouseaction()
 }
 
 /* gather typed digits into a number in *count; return the next non-digit */
-export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandInput)
+export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandInput, countInput, saved)
 {
     inkey = C.i8(inkey);
     maxcount = C.i64(maxcount);
@@ -5523,11 +5525,11 @@ export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandI
     /* control flags: GC_SAVEHIST, GC_ECHOFIRST */
     let qbuf = C.stackAlloc((1 * 128));
     let key;
-    let save_input_state = C.field(C.program_state, "sinfo", "input_state").value;
-    let cnt = 0n;
+    let save_input_state = saved?.inputState ?? C.field(C.program_state, "sinfo", "input_state").value;
+    let cnt = saved?.count ?? 0n;
     let first = (C.i32(inkey) ? C.i64((C.i32((C.i32(inkey) - 48)))) : 0n);
-    let backspaced = (C.i8(0));
-    let showzero = (C.i8(1));
+    let backspaced = saved?.backspaced ?? C.i8(0);
+    let showzero = saved?.showzero ?? C.i8(1);
     let historicmsg = C.i8(Number((C.u32((gc_flags & C.u32(1)))) != C.u32(0)));
     let conditionalmsg = C.i8(Number((C.u32((gc_flags & C.u32(2)))) != C.u32(0)));
     let echoalways = C.i8(Number((C.u32((gc_flags & C.u32(4)))) != C.u32(0)));
@@ -5546,7 +5548,18 @@ export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandI
             /* if readchar() has already been called in this loop, it will
                have reset input_state; put that back to its previous value */
             (C.field(C.program_state, "sinfo", "input_state").value = save_input_state);
-            (key = C.i32(readchar(commandInput)));
+            const beforeRead = countInput?.keysRead;
+            try {
+                (key = C.i32(readchar(commandInput)));
+            } catch (error) {
+                if (countInput && !commandInput && countInput.keysRead === beforeRead) {
+                    // Only parse's top-level count has a persistent output address.
+                    const state = { count: cnt, inputState: save_input_state, backspaced, showzero };
+                    countInput.suspendCount(error, () =>
+                        get_count(allowchars, 0, maxcount, count, gc_flags, undefined, countInput, state));
+                }
+                throw error;
+            }
             commandInput = undefined;
         }
         if (C.digit(C.i8(key))) {
@@ -5616,7 +5629,7 @@ export function parse(commandInput)
            <character> not read from keyboard yet) rather than intended count
            and meta keystroke "n<count>M-<character>" */
         (C.field(C.program_state, "sinfo", "input_state").value = C.commandInp);
-        (foo = C.i32(get_count(0, C.i8(0), C.i64(32767), C.field(C.gc, "instance_globals_c", "command_count").address, C.u32(0), foo === undefined ? commandInput : undefined)));
+        (foo = C.i32(get_count(0, C.i8(0), C.i64(32767), C.field(C.gc, "instance_globals_c", "command_count").address, C.u32(0), foo === undefined ? commandInput : undefined, commandInput)));
     }
     (C.field(C.gl, "instance_globals_l", "last_command_count").value = C.field(C.gc, "instance_globals_c", "command_count").value);
     if (Number(foo == C.i32(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "spkeys").address + Number(C.NHKF_ESC) * 1), "char").value))) {

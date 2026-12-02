@@ -2118,7 +2118,7 @@ export function role_menu_extra(which, where, preselect)
  *
  * This code also replaces quest_init().
  */
-export function role_init()
+export function role_init(savedQuestGenders)
 {
     let alignmnt;
     let pm;
@@ -2126,7 +2126,7 @@ export function role_init()
     /* Strip the role letter out of the player name.
      * This is included for backwards compatibility.
      */
-    plnamesuffix();
+    if (!savedQuestGenders) plnamesuffix();
 
     /* Check for a valid role.  Try flags.initrole first. */
     if (!validrole(C.flags.initrole)) {
@@ -2174,7 +2174,7 @@ export function role_init()
         pm.maligntyp = alignmnt * 3;
         /* if gender is random, we choose it now instead of waiting
            until the leader monster is created */
-        C.svq.quest_status.ldrgend =
+        C.svq.quest_status.ldrgend = savedQuestGenders ? savedQuestGenders.leader :
             C.is_neuter(pm) ? 2 : C.is_female(pm) ? 1 : C.is_male(pm)
                                                         ? 0
                                                         : (C.rn2(100, 2039, "role_init") < 50);
@@ -2197,7 +2197,7 @@ export function role_init()
         pm.mflags3 |= C.M3_WANTSARTI | C.M3_WAITFORU;
         /* if gender is random, we choose it now instead of waiting
            until the nemesis monster is created */
-        C.svq.quest_status.nemgend = C.is_neuter(pm) ? 2 : C.is_female(pm) ? 1
+        C.svq.quest_status.nemgend = savedQuestGenders ? savedQuestGenders.nemesis : C.is_neuter(pm) ? 2 : C.is_female(pm) ? 1
                                    : C.is_male(pm) ? 0 : (C.rn2(100, 2060, "role_init") < 50);
     }
 
@@ -2365,7 +2365,7 @@ export function genl_player_setup(screenheight)
                 pick4u = 'y'.charCodeAt(0); /* default */
             else if (pick4u == '@'.charCodeAt(0) || pick4u == '*'.charCodeAt(0))
                 pick4u = 'a'.charCodeAt(0); /* similar to '-@' on command line */
-            /* TODO? handle response of '?' */
+            if (pick4u === 63) C.showExtensionMenu?.();
         } while (pick4u != 'y'.charCodeAt(0) && pick4u != 'n'.charCodeAt(0) && pick4u != 'a'.charCodeAt(0)); /* [yna] */
     }
 

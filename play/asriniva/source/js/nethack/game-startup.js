@@ -1,3 +1,5 @@
+import { initializeExtensionDungeon } from './extension-dungeon.js';
+import { showExtensionMenu } from './extensions.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 // Source game-startup policies and role tables on the standalone shared heap.
 import * as role from '../ported/role.js';
@@ -91,6 +93,8 @@ export function enableGameStartup(environment, layouts, creation) {
             transport.int(how), ptr(list)),
     });
     const roleEnv = createRoleEnvironment(local, L, { initialized: false });
+    environment.showExtensionMenu = () => showExtensionMenu(environment, roleEnv);
+    roleEnv.showExtensionMenu = environment.showExtensionMenu;
     const namespace = Object.fromEntries(Object.entries(role).filter(([, v]) => typeof v === 'function'));
     environment.register('role', namespace, roleEnv, {
         prepareArgs: (fn, a) => {
@@ -122,6 +126,8 @@ export function enableGameStartup(environment, layouts, creation) {
         align_str: value => services.literal(align_str(transport.char(value)))
     }, alignment);
     Object.defineProperty(env, 'genders', { value: roleEnv.genders });
+    env.prepareExtensions = () => environment.prepareExtensions?.();
+    env.init_dungeons = () => initializeExtensionDungeon(environment, views);
     environment.register('game-startup', { newgame, welcome }, env);
     return {
         environment: env,

@@ -1,3 +1,4 @@
+import { forgetMapDescriptions } from './map-descriptions.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { createNativeRecordViews } from './native/record-views.js';
@@ -53,6 +54,21 @@ export function enableDoLifecycle(environment, layouts) {
                 return forwards.get(key);
             }
         });
+    local.savelev = (file, ledger) => {
+        if (environment.captureDepartingLevel) {
+            const mode = ctypes.getField('struct nh_file', address(file), 'mode', 'int');
+            if ((mode & 6) === 6) environment.captureDepartingLevel(Number(ledger));
+        }
+        return resolve('savelev')(address(file), ledger);
+    };
+    local.delete_levelfile = ledger => {
+        const result = resolve('delete_levelfile')(ledger);
+        const levelId='level:'+Number(ledger);
+        environment.livesnapLevels?.delete(levelId);
+        environment.livesnapQueues?.delete(levelId);
+        forgetMapDescriptions(environment,levelId);
+        return result;
+    };
     const kinds = Object.keys(abi.schemas),
         scalar = d => d.t ? {
             i8: 'signed char',

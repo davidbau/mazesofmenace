@@ -73,6 +73,9 @@ export function enableVersionInfo(environment, layouts) {
     });
     const state = createVersionState(local, L, version),
         context = createVersionEnvironment(local, L, state);
+    context.extensionVersion = () => environment.extensions?.choices
+        .filter(choice => environment.extensions.isEnabled(choice.id))
+        .map(choice => choice.name + ' ' + choice.version).join(', ');
     const policy = createNativeVersion(context);
     const statusVersion = (buf, size, indent) => policy.status_version(buf, size, indent);
     statusVersion.nativeDirect = true;

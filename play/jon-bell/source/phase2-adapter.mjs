@@ -129,7 +129,7 @@
 //       arrive() consumes takeHistoryRequest() -> history.seek() or history.join().
 //     - Catch-up & conduct: catchUp() unwinds, applyState(), restores frame.atPrompt, replays route() keys
 //       bumping u.uconduct.reserved1 before `marked` indices (js/insight.js, js/end.js), tracks `replayPos`/
-//       `captureAt` so atLoopTop() caches `{ at, cached: true }` (evicts prior cached frames, keeps frames[0]),
+//       `captureAt` so atLoopTop() caches `{ at, cached: true }` (keeps one other cached destination and frames[0]),
 //       sets `warmRestore = true`. Tentative `reserved1++` in step() on branching move is discarded by seek() on #undo/#redo/cancel.
 //     - Storage rollback: journalled() wraps context.storage with a stateRoot() for journal.length -> storage.takeBack().
 import { NethackGame } from './js/jsmain.js';

@@ -424,6 +424,26 @@ export function skip_pager(common)
     return 0;
 }
 
+export function load_questtext(showerror)
+{
+    let L;
+    const sbi = C.sandboxLocal(C.NHL_SB_SAFE, 1 * 1024 * 1024, 0, 1 * 1024 * 1024);
+    if (!C.questLua) {
+        L = C.nhl_init(sbi);
+        if (!L) {
+            if (showerror) C.impossible("com_pager: nhl_init() failed");
+            return 0;
+        }
+        if (!C.nhl_loadlua(L, QTEXT_FILE)) {
+            if (showerror) C.impossible("com_pager: %s not found.", QTEXT_FILE);
+            C.nhl_done(L);
+            return 0;
+        }
+        C.questLua = L;
+    }
+    return C.questLua;
+}
+
 export function com_pager_core(section, msgid, showerror, rawtext)
 {
     showerror = C.boolean(showerror);
@@ -435,27 +455,11 @@ export function com_pager_core(section, msgid, showerror, rawtext)
     let L;
     let text = 0, synopsis = 0, fallback_msgid = 0;
     let res = 0;
-    const sbi = C.sandboxLocal(C.NHL_SB_SAFE, 1 * 1024 * 1024, 0, 1 * 1024 * 1024);
-
     compagerdone: {
     if (skip_pager(1))
         return 0;
-
-    if (!C.questLua) {
-        L = C.nhl_init(sbi);
-        if (!L) {
-            if (showerror) C.impossible("com_pager: nhl_init() failed");
-            break compagerdone;
-        }
-        if (!C.nhl_loadlua(L, QTEXT_FILE)) {
-            if (showerror) C.impossible("com_pager: %s not found.", QTEXT_FILE);
-            C.nhl_done(L);
-            break compagerdone;
-        }
-        C.questLua = L;
-    }
-    L = C.questLua;
-
+    L = load_questtext(showerror);
+    if (!L) break compagerdone;
     C.lua_settop(L, 0);
     C.lua_getglobal(L, "questtext");
     if (!C.lua_istable(L, -1)) {

@@ -155,6 +155,7 @@ export function enableGlyphs(environment, layouts) {
     const names = Object.keys(glyphs).filter(name => typeof glyphs[name] === 'function' && Object.hasOwn(
         publicFunctions.functions, name) && !environment.hasFunction(name));
     local.glyphCache = {
+        get startupMemo() { return environment.startupGlyphMemo; },
         entries: null,
         byGlyph: new Map(),
         read: value => memory.readString(environment.address(value))

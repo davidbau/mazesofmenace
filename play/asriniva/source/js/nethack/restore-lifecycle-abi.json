@@ -2805,17 +2805,17 @@
     }
   ],
   "sourceSha256": {
-    "scripts/export-standalone-restore-lifecycle-abi.py": "3a2c0f27fe43350551e122bdc3c6832861a0096a9ef050f15db1e222f4bd5511",
-    "js/nethack/bindings/restore.js": "8e23dd074d655e1c924a38952409fb6885d6b3988781c1986454d4053bba9bb9",
-    "js/ported/restore.js": "49a47b05e85546808b076d1427606b11eb30578f7d62b4955582d02a17ee581e",
+    "scripts/export-standalone-restore-lifecycle-abi.py": "59dee3e6fb904aef7b08e66e90dd5a3cd277de7c962bf6b3cd9e0aa0d4c3e5f1",
+    "js/nethack/bindings/restore.js": "b2d13134fd7bacafc6b0a9519ff88c8e4644e33cac819db7c918ba598ba6a191",
+    "js/ported/restore.js": "8718603b7b9a1fe7fad78bad296a93c352ccd3fdf2cee9016f93e20855fbb0d3",
     "nethack-c/wasm/tu-restore-support.inc": "f3169e492ead040c24fcdf810576315a322b42af205ce637df8c239c69368c4b",
     "nethack-c/wasm/tu-restore-types.h": "0d7c9d6d1c5e05e77238b8d7377e0acb20915e0024df65818f0fff9c608e81e6",
     "nethack-c/wasm/tu-libraries/restore.js": "1494cfb6e7c89f796dd2dc4e32520bd4b9890a8a684ba374e790b2375c2070da",
     "scripts/tu-restore-layout.h": "15a963ff6f6585b25ac42825491a57b30fea6b1b79d03434a191e2d84376b19d",
     "nethack-c/wasm/compile-defines.json": "da6efbc3c955b8f4a019ae063eda7222293d7b076725a5029edccd68a3af77c2",
-    "js/wasm/tu-layouts.json": "05e7ac27a1b3f20ad003121357cabb273f6a375f2c8f55838eea81155ececf34",
-    "js/standalone/records.json": "7b7ddc59f45ea73a8077a3ad96f5bc89cdc70920d136b1e64c706f94efaa3c9d",
-    "js/standalone/public-functions.json": "75774661072653bbd6c90bce1e837fac87a998b5e9139f6f5012878057779e12"
+    "js/wasm/tu-layouts.json": "e66df77ef6f4e4cffdd66de325f8d40cd4343bd35f01f965e755ee7b421c61b5",
+    "js/nethack/records.json": "7b7ddc59f45ea73a8077a3ad96f5bc89cdc70920d136b1e64c706f94efaa3c9d",
+    "js/nethack/public-functions.json": "75774661072653bbd6c90bce1e837fac87a998b5e9139f6f5012878057779e12"
   },
   "referenceHeaderSha256": {
     ".cache/emsdk/upstream/emscripten/cache/sysroot/include/alloca.h": "8768404d7cf4af5fb135b1a2ca91765bd2be311ac072e0ec8b68f5cb3e6e0f3e",

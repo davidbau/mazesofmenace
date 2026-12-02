@@ -33,6 +33,7 @@ export function phase2RecordingProfile(config) {
     const minutes = Math.abs(offset);
     return {
         ...PUBLIC_RECORDING_PROFILE,
+        phase2: true,
         home: '/home/rodney',
         configPath: config.configfile_path ?? '/home/rodney/.nethackrc',
         username: config.unix_username ?? '',

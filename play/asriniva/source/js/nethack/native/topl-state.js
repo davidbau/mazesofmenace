@@ -83,7 +83,15 @@ export function createNativeToplState(environment, layouts, services, owner) {
     if (!base) throw new RangeError('TTY message history allocation failed');
     const owns = value => Number.isSafeInteger(value) && value >= base && value < base + capacity * maxRows &&
         (value - base) % capacity === 0;
+    const svm = views.record('struct instance_globals_saved_m', environment.requireGlobal('svm'));
     const historyStorage = {
+        moves: [],
+        pendingMove: null,
+        startLine() { this.pendingMove = String(svm.moves); },
+        commitLine(index, checkpoint) {
+            this.moves[index] = this.pendingMove;
+            if (!checkpoint) this.pendingMove = null;
+        },
         slot(index, length) {
             return index >= 0 && index < maxRows && length <= capacity ? base + index * capacity :
                 services.alloc(length);

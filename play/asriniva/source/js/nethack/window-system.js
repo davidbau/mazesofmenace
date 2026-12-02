@@ -1,3 +1,4 @@
+import { descriptionDrawing } from './map-descriptions.js';
 import { createNativeWindowCallbacks } from './native/window-callbacks.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { createNativeRecordViews } from './native/record-views.js';
@@ -148,6 +149,8 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
         ttyGlobals = Object.keys(schema.globals),
         ttyAddresses = ttyGlobals.map(environment.bindGlobal);
     Object.assign(t, {
+        mapDescriptionGlyph: (x,y,glyph) => descriptionDrawing(environment,x,y,glyph),
+        showExtensionMenu: () => environment.showExtensionMenu?.(),
         nativeOwner: owner,
         moduleKey: environment,
         nativeFixedProvider: true,

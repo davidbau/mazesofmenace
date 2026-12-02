@@ -1,0 +1,88 @@
+import { gameGlobals,enumKey,enumIndex } from './livesnap-state.js';
+import { createNativeRecordViews } from './native/record-views.js';
+
+export function readQueues(env,levelId,data,levelOnly) {
+    const G=gameGlobals(env),V=createNativeRecordViews(env),timers={},timerQueue=[],lights=[];
+    function owner(kind,id){
+        if(data.levelEntities[kind]?.[id])return levelId;
+        if(levelOnly||data.globalEntities[kind]?.[id])return 'global';
+        throw Error('Missing owner of '+id);
+    }
+    const ref=(part,kind,id)=>({$ref:(part==='global'?'':part)+'#/entities/'+kind+'/'+id});
+    for(let p=G('gt').timer_base;p;p=p.next){
+        const kind=enumKey('timerKind',p.kind), id='timer:'+p.tid;
+        let target;
+        if(kind==='level'){
+            const packed=p.arg.a_long;
+            target={level:levelId,position:[Number(packed>>16n),Number(packed&65535n)]};
+        } else {
+            const obj=V.record('struct obj',env.address(p.arg.a_void)), oid='object:'+obj.o_id,part=owner('objects',oid);
+            if(levelOnly&&part==='global')continue;
+            target=ref(part,'objects',oid);
+        }
+        timers[id]={id,kind,deadline:String(p.timeout),action:enumKey('timerAction',p.func_index),target};
+        timerQueue.push(id);
+    }
+    for(let p=G('gl').light_base;p;p=p.next){
+        let target,part,id;
+        if(p.type===1){
+            const oid='object:'+V.record('struct obj',env.address(p.id.a_void)).o_id;
+            part=owner('objects',oid);id='light:'+oid;target={$ref:'#/entities/objects/'+oid};
+        } else if(p.type===2){
+            const mon=V.record('struct monst',env.address(p.id.a_void));
+            if(mon.address===G('gy').youmonst.address){part='global';id='light:hero';}
+            else {const mid='monster:'+mon.m_id;part=owner('monsters',mid);id='light:'+mid;target={$ref:'#/entities/monsters/'+mid};}
+        } else throw Error('Unsupported persistent light kind '+p.type);
+        if(levelOnly&&part==='global')continue;
+        const pool=part==='global'?data.globalEntities:data.levelEntities;
+        (pool.lightSources??={})[id]={id,radius:p.range,...target?{target}:{heroAttached:true}};
+        if(part!=='global')(data.levelOrdering.lightSources??=[]).push(id);
+        lights.push(ref(part,'lightSources',id));
+    }
+    return {timers,timerQueue,lights};
+}
+
+export function installQueues(env,global,level,actors,active) {
+    const G=gameGlobals(env),V=createNativeRecordViews(env),newNode=type=>V.record(type,env.memory.calloc(1,env.ctypes.size(type)));
+    const scope=ref=>ref.split('#')[0]||'global';
+    const participates=part=>part===level.levelId||(active&&part==='global');
+    const timerQueue=global.scheduler.timerQueue??[], timers=global.entities.timers??{};
+    let head=0;
+    for(const id of timerQueue.toReversed()){
+        const t=timers[id],part=t.kind==='level'?t.target.level:scope(t.target.$ref);
+        if(!participates(part))continue;
+        const p=newNode('struct fe');
+        p.tid=BigInt(id.slice(6));p.timeout=BigInt(t.deadline);p.kind=enumIndex('timerKind',t.kind);p.func_index=enumIndex('timerAction',t.action);
+        if(t.kind==='level')p.arg.a_long=(BigInt(t.target.position[0])<<16n)|BigInt(t.target.position[1]);
+        else {
+            const obj=actors.objects.get(t.target.$ref.split('/').at(-1));
+            if(!obj)throw Error('Missing target of '+id);
+            p.arg.a_void=obj.address;
+        }
+        p.next=head;head=p;
+    }
+    G('gt').timer_base=head;
+    head=0;
+    for(const ref of (global.ordering.lightSources??[]).toReversed()){
+        const part=scope(ref.$ref),id=ref.$ref.split('/').at(-1);
+        if(!participates(part))continue;
+        const light=(part==='global'?global:level).entities.lightSources[id],p=newNode('struct ls_t');
+        const mon=light.heroAttached||light.target.$ref.includes('/monsters/');
+        const actor=light.heroAttached?G('gy').youmonst:(mon?actors.monsters:actors.objects).get(light.target.$ref.split('/').at(-1));
+        if(!actor)throw Error('Missing target for '+id);
+        p.type=mon?2:1;p.id.a_void=actor.address;p.range=light.radius;
+        p.x=light.heroAttached?global.hero.position[0]:mon?actor.mx:actor.ox;
+        p.y=light.heroAttached?global.hero.position[1]:mon?actor.my:actor.oy;
+        p.next=head;head=p;
+    }
+    G('gl').light_base=head;
+}
+
+export function savedLevelQueues(global,levelId) {
+    const timerQueue=(global.scheduler.timerQueue??[]).filter(id=>{
+        const t=global.entities.timers[id];
+        return t.kind==='level'?t.target.level===levelId:t.target.$ref.startsWith(levelId+'#');
+    });
+    return {timerQueue,timers:Object.fromEntries(timerQueue.map(id=>[id,global.entities.timers[id]])),
+        lights:(global.ordering.lightSources??[]).filter(ref=>ref.$ref.startsWith(levelId+'#'))};
+}

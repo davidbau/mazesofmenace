@@ -118,6 +118,13 @@ export function enableInsight(environment, layouts) {
         ]) local[name] = (...args) => resolve(name)(...boundary(args));
     const chronicle = nativeStateFor(environment).chronicle;
     if (chronicle) Object.defineProperty(local, 'chronicle', { value: chronicle });
+    const conduct = ctypes.fieldAddress('struct you', environment.requireGlobal('u'), 'uconduct');
+    const undoCount = ctypes.fieldAddress('struct u_conduct', conduct, 'reserved1');
+    Object.defineProperty(environment, 'undoConduct', {
+        get: () => ctypes.load('long', undoCount),
+        set: count => ctypes.store('long', undoCount, count)
+    });
+    Object.defineProperty(local, 'undoConduct', { get: () => environment.undoConduct });
     initializeInsight(local, L);
     // Original exported table aliases the initialized native backing; no second copy.
     environment.linkGlobal('vanqorders', storage[abi.publicStorage.vanqorders]);

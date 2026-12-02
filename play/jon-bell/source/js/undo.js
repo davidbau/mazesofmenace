@@ -84,8 +84,10 @@ export class History {
             if (this.captureAt >= 0 && this.replayPos === this.captureAt) {
                 const at = this.captureAt;
                 this.captureAt = -1;
-                // Keep frames[0] intact so points[0] always stays routable.
-                this.frames = this.frames.filter((frame, idx) => idx === 0 || !frame.cached || frame.at === at);
+                // Keep the base and one other destination: alternating undo/redo
+                // must not evict the frame the next forward step starts from.
+                const other = this.frames.findLast(frame => frame.cached && frame.at !== at);
+                this.frames = this.frames.filter((frame, idx) => idx === 0 || !frame.cached || frame === other || frame.at === at);
                 let i = this.frames.length;
                 while (i > 0 && this.frames[i - 1].at > at) i--;
                 if (!i || this.frames[i - 1].at !== at) this.frames.splice(i, 0, { at, cached: true, ...capture() });

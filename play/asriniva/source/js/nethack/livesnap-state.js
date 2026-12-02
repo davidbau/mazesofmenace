@@ -1,0 +1,59 @@
+import { createNativeRecordViews } from "./native/record-views.js";
+import registry from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
+import { isaac64_init } from '../isaac64.js';
+
+export const enums = registry.enums;
+
+export function enumKey(group, index) {
+    const row = enums[group].find(item => (item.cValue ?? item.cIndex) === Number(index));
+    if (!row) throw Error(`Unknown ${group} value ${index}`);
+    return row.key;
+}
+
+export function enumIndex(group, key) {
+    const row = enums[group].find(item => item.key === key);
+    if (!row) throw Error(`Unknown ${group} key ${key}`);
+    return row.cValue ?? row.cIndex;
+}
+
+function encodeStream(ctx) {
+    const hex = word => word.toString(16).padStart(16, '0');
+    return { algorithm: 'isaac64', algorithmVersion: 1, wordEncoding: 'u64-lower-hex-16',
+        accumulator: hex(ctx.a), lastResult: hex(ctx.b), counter: hex(ctx.c), remaining: ctx.n,
+        memory: Array.from(ctx.m, hex), results: Array.from(ctx.r, hex) };
+}
+
+export function readRng(environment, seed) {
+    const [core, display] = environment.state('rnd').rnglist;
+    const bytes = new Uint8Array(8);
+    new DataView(bytes.buffer).setBigUint64(0, BigInt(seed), true);
+    return { core: encodeStream(core.rng_state), display: encodeStream(display.rng_state),
+        lua: encodeStream(isaac64_init(bytes)) };
+}
+
+export function writeRng(environment, saved) {
+    for (const [i, stream] of [saved.core, saved.display].entries()) {
+        const ctx = environment.state('rnd').rnglist[i].rng_state;
+        const word = hex => BigInt('0x' + hex);
+        ctx.a = word(stream.accumulator);
+        ctx.b = word(stream.lastResult);
+        ctx.c = word(stream.counter);
+        ctx.n = stream.remaining;
+        for (let j=0;j<256;j++) {
+            ctx.m[j]=word(stream.memory[j]);
+            ctx.r[j]=word(stream.results[j]);
+        }
+    }
+}
+
+export function gameGlobals(environment) {
+    const views = createNativeRecordViews(environment), cache = new Map();
+    return (name, type) => {
+        if (!cache.has(name)) {
+            type ??= name.startsWith('sv') ? 'struct instance_globals_saved_'+name.slice(2)
+                : name.length===2 && name[0]==='g' ? 'struct instance_globals_'+name[1] : 'struct '+name;
+            cache.set(name, views.record(type,environment.requireGlobal(name)));
+        }
+        return cache.get(name);
+    };
+}

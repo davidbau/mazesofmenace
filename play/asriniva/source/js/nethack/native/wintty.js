@@ -551,6 +551,7 @@ function tty_askname() {
         tty_curs(C.BASE_WINDOW, C.int((BigInt(C.sizeof("const char[14]")))), C.int(C.long(((C.deref(C.ptrAdd(C.wins, C.BASE_WINDOW, "struct WinDesc *"), "struct WinDesc *")).cury - C.long(1)))));
         (ct = 0);
         while (Number(((c = C.callLocal(tty_nhgetch))) != 10)) {
+            if (c === 63 && !ct && C.showExtensionMenu?.()) continue;
             if (Number(c == C.EOF)) (c = 27);
             if (Number(c == 13)) break;
             if (Number(c == 27)) {
@@ -2865,8 +2866,9 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         if (Number(!!(Number(!!(Number(!!(Number(x <= C.clipx) || Number(y < C.clipy))) || Number(x >= C.clipxmax))) || Number(y >= C.clipymax)))) return;
     }
 /* get glyph ttychar, color, and special flags */
-    ch = C.glyphChar(glyphinfo);
-    color = C.uint(C.glyphColor(glyphinfo));
+    const landmark = C.mapDescriptionGlyph?.(x,y,glyphinfo);
+    ch = landmark?.ch ?? C.glyphChar(glyphinfo);
+    color = C.uint(landmark?.color ?? C.glyphColor(glyphinfo));
     special = C.glyphFlags(glyphinfo);
     ;
 /* Move the cursor. */
@@ -2884,7 +2886,7 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         }
 /* we don't link with termcap.o if NO_TERMS is defined */
         let customColor;
-        if ((C.tty_procs.wincap2 & C.WC2_EXTRACOLORS) && (customColor = C.glyphCustomColor(glyphinfo))
+        if (landmark?.color == null && (C.tty_procs.wincap2 & C.WC2_EXTRACOLORS) && (customColor = C.glyphCustomColor(glyphinfo))
             && C.iflags.colorcount >= 256 && !C.calling_from_update_inventory) {
             if (!(customColor & C.NH_BASIC_COLOR)) {
                 C.term_start_extracolor(customColor, C.glyphColorIndex(glyphinfo));
@@ -2920,7 +2922,7 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         (inverse_on = C.TRUE);
     }
     let utf8;
-    if (!glyphdone && (C.tty_procs.wincap2 & C.WC2_U_UTF8STR)
+    if (landmark?.ch == null && !glyphdone && (C.tty_procs.wincap2 & C.WC2_U_UTF8STR)
         && C.currentGraphicsHandling() === C.H_UTF8 && (utf8 = C.glyphUtf8(glyphinfo))) {
 /* we have a sequence to do */
         g_pututf8(utf8);

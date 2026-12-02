@@ -946,9 +946,10 @@
   ],
   "fileCount": 157,
   "totalBytes": 1538042,
-  "bundleSha256": "eb05513326469e015588a3a4829845af996c76e828d3e5ea8bd66b7a9b0fd32e",
+  "bundleSha256": "6efb6155a2861536bc335e3be7a80c2b00148725f0cd304789d2827bc8ad68ba",
+  "updatesSha256": "35ed58d501141a8572d560578363bc5f93e7de51db8080bbac6f92112fee1cb9",
   "provenance": {
-    "source": "Phase I prepared asset bundle with the Phase II updates listed below.",
+    "source": "Sealed prepared Phase I assets with the Phase II resource updates. The file manifest describes the loaded bytes.",
     "upstream": "16ff59115315917b93185d026aeefea06db9b0f4",
     "profile": "complete prepared original C, SDK musl/TRE, C Lua5.4.8, C ncurses/ncompress; native ABI transport in C",
     "buildEnvironment": {
@@ -957,10 +958,10 @@
     },
     "referenceReceiptSha256": "f26b2573081243163c7c7fe77a985115fe6cfc036dedeecd9c9d852c2dbd4d58",
     "preparedPristineDifferencesSha256": "0c5ecda6f3dcc297239cf8ede9fc1dc40d9c456c13588851115cf8c1abe09acd",
-    "exporterSha256": "e0f2b676ced924b24707bc827d365b9e6d81acc5117b23ba7e8fc2322f29237f",
-    "originalCBuilderSha256": "3e04307c9c0fd1ce68247df53ff3b270f2e1e1635d97e030c4d22f897274855a",
-    "loaderSha256": "b7aefae920fc399567121b119403eb7a4e0770a3dc5255b31d672d935fe6aa6e",
-    "phase2": "Applied the callback changes to nhcore.lua and nhlib.lua. Copied from the installed f08b2abe3 recorder: Mon-loca.lua, Tou-fila.lua, Tou-loca.lua, Tou-strt.lua, data, knox.lua, medusa-1.lua, quest.lua, themerms.lua, tut-1.lua, history, options."
+    "exporterSha256": "d9761b44156595fbd0a957dde951a2ec045c2285e9cb2b6d34b2bcc5a97ba7c7",
+    "originalCBuilderSha256": "e213ad0460e54ce445958cafff2e3fe4668bfe45002b9e3b4136c562706d2998",
+    "loaderSha256": "419c115b49c27c5eb704f50b5cf4fae64823fc1405d401f3cda0a77844c39e90",
+    "phase2": "Text changes from the f08b2abe3 recorder install; nhcore.lua and nhlib.lua retain their prepared Phase I header lines."
   },
   "licenses": {
     "NetHack": "Verbatim original game license is both the /nethack/license bundle member and game-assets.LICENSE.",

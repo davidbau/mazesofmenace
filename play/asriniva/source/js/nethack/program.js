@@ -78,8 +78,22 @@ export function createStandaloneProgram({
     env.enableShknam(layouts);
     env.enableHeroEquipment(layouts);
     env.enableQuestPager(layouts);
-    const commandInput = { reading: false };
-    env.enableTerminalInput(layouts, { readKey: () => readKey(commandInput.reading) });
+    const commandInput = {
+        reading: false,
+        keysRead: 0,
+        suspendCount(error, resume) {
+            if (error !== env.lineInputExhausted) return;
+            env.resumeCountInput = () => {
+                env.resumeCountInput = undefined;
+                return turn.environment.nativeTurn(resume);
+            };
+        }
+    };
+    env.enableTerminalInput(layouts, { readKey: () => {
+        const key = readKey(commandInput.reading);
+        commandInput.keysRead++;
+        return key;
+    } });
     env.enableTerminalMessages(layouts);
     env.enableMessages(layouts);
     env.enableDoLifecycle(layouts);

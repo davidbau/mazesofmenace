@@ -237,7 +237,8 @@ export function parseoptions(opts, tinitial, tfrom_file)
     while (Number(!!(Number((() => {const old = op;op = C.ptr((old - Number(1)));return op;})() >= opts)
         && C.__isspace(C.i32(C.u8(C.cell(op, "char").value)))))) (C.cell(op, "char").value = C.i8(0));
 
-    // The Phase II base game accepts an explicitly empty module selection.
+    if (tinitial && C.parseExtensionOption?.(opts)) return retval;
+    // The standalone base game accepts an explicitly empty module selection.
     if (tinitial && !C.strncmpi(opts, C.literal("mods:none"), 10)) return retval;
 
     if (Number(!(C.cell(opts, "char").value))) {
@@ -5555,20 +5556,20 @@ export function determine_ambiguities()
         return;
     }
     const stackFrame = C.stackSave();
-    const automaticFrame = C.enterAutomatic([["determine_ambiguities.needed", (4 * 218)]]);
+    const automaticFrame = C.enterAutomatic([["determine_ambiguities.needed", (4 * (C.OPTCOUNT + 1))]]);
     try {
     let i;
     let j;
     let len;
     let tmpneeded;
-    let needed = C.automatic("determine_ambiguities.needed", (4 * 218));
+    let needed = C.automatic("determine_ambiguities.needed", (4 * (C.OPTCOUNT + 1)));
     let p1;
     let p2;
-    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt((C.sizes["struct allopt_t"] * 218)) / BigInt(C.sizes["struct allopt_t"]))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
+    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt(C.OPTCOUNT + 1))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
         (C.cell((needed + Number(i) * 4), "int").value = 0);
     }
-    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt((C.sizes["struct allopt_t"] * 218)) / BigInt(C.sizes["struct allopt_t"]))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
-        for ((j = 0); Number(j < C.i32((C.i32((C.u64((BigInt((C.sizes["struct allopt_t"] * 218)) / BigInt(C.sizes["struct allopt_t"]))))) - 1))); (() => {const old = j; j = C.i32((old + 1)); return j; })()) {
+    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt(C.OPTCOUNT + 1))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
+        for ((j = 0); Number(j < C.i32((C.i32((C.u64((BigInt(C.OPTCOUNT + 1))))) - 1))); (() => {const old = j; j = C.i32((old + 1)); return j; })()) {
             if (Number(j == i)) continue;
             (p1 = C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "name").value);
             /* back to the start */
@@ -5585,7 +5586,7 @@ export function determine_ambiguities()
             if (Number(tmpneeded > C.cell((needed + Number(j) * 4), "int").value)) (C.cell((needed + Number(j) * 4), "int").value = tmpneeded);
         }
     }
-    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt((C.sizes["struct allopt_t"] * 218)) / BigInt(C.sizes["struct allopt_t"]))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
+    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt(C.OPTCOUNT + 1))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
         (len = C.i32(C.Strlen_(C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "name").value, (C.literal("determine_ambiguities")), 6732)));
         (C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "minmatch").value = ((Number(C.cell((needed + Number(i) * 4), "int").value < 3)) ? 3 : ((Number(C.cell((needed + Number(i) * 4), "int").value <= len)) ? C.cell((needed + Number(i) * 4), "int").value : len)));
     }
@@ -6176,7 +6177,7 @@ export function allopt_array_init()
     let i;
 
     if (Number(!(C.cell(C.staticAddress("allopt_array_init.options_array_inited_already"), "signed char").value))) {
-        C.memcpy(C.staticAddress("allopt"), C.staticAddress("allopt_init"), BigInt((C.sizes["struct allopt_t"] * 218)));
+        C.memcpy(C.staticAddress("allopt"), C.staticAddress("allopt_init"), BigInt((C.sizes["struct allopt_t"] * (C.OPTCOUNT + 1))));
         determine_ambiguities();
         for ((i = 0); C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "name").value; (() => {const old = i; i = C.i32((old + 1)); return old; })()) {
             if (C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "addr").value) (C.cell((C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "addr").value), "signed char").value = C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "initval").value);
@@ -7178,6 +7179,10 @@ export function get_option_value(optname, cnfvalid)
 {
     optname = C.ptr(optname);
     cnfvalid = C.i8(cnfvalid);
+    if (C.extensionOptionValue && !C.strcmp(optname, C.literal("mods"))) {
+        const value = C.extensionOptionValue();
+        if (value) return C.literal(value);
+    }
 
     let bool_p;
     let i;
@@ -7482,7 +7487,7 @@ export function doset()
                     C.variadic(238, buf, C.literal("%4s%.75s"), C.literal(""), C.cell((C.staticAddress("doset.helptext") + Number(i) * 8), "char *").value);
                     C.add_menu_str(tmpwin, buf);
                 } else {
-                    (C.field(any, "any", "a_int").value = C.i32(((C.i32((C.u64((BigInt((C.sizes["struct allopt_t"] * 218)) / BigInt(C.sizes["struct allopt_t"])))))) + 1)));
+                    C.field(any, "any", "a_int").value = C.OPTCOUNT + 2;
                     /* handling pick_list subtracts 1 */
                     C.add_menu(tmpwin, C.nul_glyphinfo, any, C.i8(63), C.i8(63), 0, clr, C.literal("view help for options menu"), 2);
                 }
@@ -7564,7 +7569,7 @@ export function doset()
          */
             for ((pick_idx = 0); Number(pick_idx < pick_cnt); (() => {const old = pick_idx; pick_idx = C.i32((old + 1)); return pick_idx; })()) {
                 (opt_indx = C.i32((C.field(C.field((pick_list.value + Number(pick_idx) * C.sizes["struct mi"]), "mi", "item").address, "any", "a_int").value - 1)));
-                if (Number(opt_indx == (C.i32((C.u64((BigInt((C.sizes["struct allopt_t"] * 218)) / BigInt(C.sizes["struct allopt_t"])))))))) {
+                if (opt_indx === C.OPTCOUNT + 1) {
                     C.callback(107, (C.field(C.windowprocs, "window_procs", "win_display_file").value), C.literal("optmenu"), (C.i8(0)));
                     (gavehelp = (C.i8(1)));
                     continue;
@@ -7573,9 +7578,8 @@ export function doset()
                 if (Number(opt_indx < C.i32((-1)))) (() => {const old = opt_indx;opt_indx = C.i32((old + 1));return old;})();
                 /* -1 offset for select_menu() */
                 (opt_indx = C.i32(opt_indx - indexoffset));
-                ((Number(!!(((Number(!!(Number((opt_indx) >= 0)
-                    && Number((opt_indx) < C.i32((C.u64((BigInt((C.sizes["struct allopt_t"] * 218)) / BigInt(C.sizes["struct allopt_t"]))))))))))
-                    || ((C.__assert_fail(C.literal("IndexOk(opt_indx, allopt)"), C.literal("options.c"), 8924, (C.literal("doset"))), 0))))));
+                if (opt_indx < 0 || opt_indx > C.OPTCOUNT)
+                    C.__assert_fail(C.literal("IndexOk(opt_indx, allopt)"), C.literal("options.c"), 8924, C.literal("doset"));
                 if (Number(C.u32(C.field((C.staticAddress("allopt") + Number(opt_indx) * C.sizes["struct allopt_t"]), "allopt_t", "opttyp").value) == C.u32(C.BoolOpt))) {
                     /* boolean option */
                     C.variadic(241, buf, C.literal("%s%s"), (C.i32(C.cell(C.field((C.staticAddress("allopt") + Number(opt_indx) * C.sizes["struct allopt_t"]), "allopt_t", "addr").value, "signed char").value) ? C.literal("!") : C.literal("")), C.field((C.staticAddress("allopt") + Number(opt_indx) * C.sizes["struct allopt_t"]), "allopt_t", "name").value);
@@ -8242,6 +8246,8 @@ export function all_options_strbuf(sbuf)
     C.strbuf_init(sbuf);
     C.variadic(276, tmp, C.literal("# NetHack config, saved %s\n#\n"), C.yyyymmddhhmmss(C.i64(0)));
     C.strbuf_append(sbuf, tmp);
+    if (C.extensionOptionWasSet?.() && C.extensionOptionValue())
+        C.strbuf_append(sbuf, C.literal("OPTIONS=mods:" + C.extensionOptionValue() + "\n"));
     for ((i = 0); Number(((name = C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "name").value)) != 0); (() => {const old = i; i = C.i32((old + 1)); return old; })()) {
         if (Number(!(C.cell((C.staticAddress("opt_set_in_config") + Number(i) * 1), "signed char").value))) continue;
         switch (C.u32(C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "opttyp").value)) {

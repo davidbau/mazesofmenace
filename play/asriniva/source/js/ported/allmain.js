@@ -715,6 +715,7 @@ export function init_sound_disp_gamewindows()
 export function newgame()
 {
     let i;
+    C.prepareExtensions?.();
 
     /* make sure welcome messages are given before noticing monsters */
     C.notice_mon_off();

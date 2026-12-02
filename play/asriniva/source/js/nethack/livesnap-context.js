@@ -1,0 +1,171 @@
+import cmdAbi from './command-abi.json' with { type: 'json' };
+import { enumKey, enums, gameGlobals } from './livesnap-state.js';
+
+export function readContext(env) {
+    const G=gameGlobals(env);
+    const c=G('svc').context, b=G('gb'), text=p=>env.memory.readString(Number(p.address??p));
+    const coord=p=>[p.x,p.y], dig=c.digging, meal=c.victual, engr=c.engraving;
+    const activeLevel='level:'+env.resolve('ledger_no')(G('u','struct you').uz.address);
+    const out={wizardCount:c.no_of_wizards,mysteriousForceCounter:c.mysteryforce,randomizedEscapeIntroducer:c.rndencode,
+        warningLevel:c.warnlevel,nextAttributeCheckMove:String(c.next_attrib_check),nextClairvoyanceMove:String(c.seer_turn),
+        lastSnickersneeMove:String(c.snickersnee_turn),lastStethoscopeMove:String(c.stethoscope_seq),makeObjectTrapWarningCount:G('gm').mkot_trap_warn_count,
+        tipsShown:String(c.tips),jingle:text(c.jingle),heroMovesThisCycle:true,
+        digging:{effort:dig.effort,position:coord(dig.pos),lastDigMove:String(dig.lastdigtime)},
+        tin:{usedTurns:c.tin.usedtime,requiredTurns:c.tin.reqtime},spellbook:{remainingDelay:c.spbook.delay},
+        takeoff:{remainingMask:String(c.takeoff.mask),currentMask:String(c.takeoff.what),remainingDelay:c.takeoff.delay,verb:text(c.takeoff.disrobing)},
+        meal:{usedTurns:meal.usedtime,requiredTurns:meal.reqtime,nutritionPerTurnCode:meal.nmod},
+        engraving:{text:text(engr.text),type:['none','dust','engraving','burn','mark','blood','headstone'][engr.type],actionCount:engr.actionct,
+            position:coord(engr.pos),nextCharacterIndex:engr.nextc?Number(engr.nextc)-engr.text.address:0},
+        warningTarget:{},polearm:{},splitObjects:{},tribute:{},novel:{passageCount:c.novel.count},achievementTracking:{},
+        lifeLists:{seenUpClose:String(c.lifelist.total_seen_upclose),photographed:String(c.lifelist.total_photographed)},
+        lastBoulderPushMessageMove:String(b.bldrpushtime),lastMonsterCombatNoiseMove:String(G('gn').noisetime),
+        lastWarningWailMove:String(G('gw').wailmsg),lastShopkeeperFollowMessageMove:String(G('gf').followmsg),
+        lastHitPosition:coord(b.bhitpos),inventoryLetterCursor:G('gl').lastinvnr};
+    const copyBools=(result,source,fields)=>{
+        for(const [key,field] of Object.entries(fields))if(source[field])result[key]=true;
+    };
+    copyBools(out,c,{travel:'travel',firstTravelStep:'travel1',forceFight:'forcefight',suppressPickup:'nopick',madeAmulet:'made_amulet',
+        monstersMoving:'mon_moving',movementInProgress:'mv',objectBypassesPresent:'bypasses',doorOpenedThisMonsterTurn:'door_opened',resumeWish:'resume_wish'});
+    copyBools(out.digging,dig,{down:'down',chewing:'chew',warned:'warned',quiet:'quiet'});
+    copyBools(out.takeoff,c.takeoff,{cancelledPuttingOn:'cancelled_don'});
+    copyBools(out.meal,meal,{couldChoke:'canchoke',fullWarningGiven:'fullwarn',eating:'eating',resetAtTurnEnd:'doreset'});
+    copyBools(out.tribute,c.tribute,{enabled:'enabled',bookStocked:'bookstock',deathNoticed:'Deathnotice'});
+    const iFlags=G('iflags','struct instance_flags');
+    if(iFlags.travelcc.x)out.rememberedTravelTarget=coord(iFlags.travelcc);
+    if(iFlags.defer_decor)out.deferredDecorPending=true;
+    if(G('go').oldcap)out.lastReportedBurden=enumKey('burden',G('go').oldcap);
+    if(c.run)out.runMode=enumKey('commandRunMode',c.run);
+    if(c.current_fruit)out.currentFruit='fruit:'+c.current_fruit;
+    if(c.startingpet_mid)out.startingPet='monster:'+c.startingpet_mid;
+    if(c.startingpet_typ>=0)out.startingPetSpecies=enumKey('monster',c.startingpet_typ);
+    if(dig.level.dlevel>0)out.digging.level='level:'+env.resolve('ledger_no')(dig.level.address);
+    for(const [key,field,node] of [['tin','object',c.tin.tin],['spellbook','object',c.spbook.book],['meal','object',meal.piece],['engraving','stylus',engr.stylus]])
+        if(node){
+            let root=node;
+            while(root.where===2)root=root.v.v_ocontainer;
+            const scope=[1,4,6].includes(root.where)?activeLevel:'';
+            out[key][field]={$ref:scope+'#/entities/objects/object:'+node.o_id};
+        }
+    if(c.polearm.hitmon)out.polearm.lastTarget={$ref:activeLevel+'#/entities/monsters/monster:'+c.polearm.hitmon.m_id};
+    for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
+        const traits=enums.migrationTrait.filter(row=>c.warntype[field]&BigInt(row.cValue));
+        if(traits.length)out.warningTarget[key]=traits.map(row=>row.key);
+    }
+    if(c.warntype.species)out.warningTarget.species=enumKey('monster',c.warntype.speciesidx);
+    if(c.objsplit.parent_oid)out.splitObjects.parent='object:'+c.objsplit.parent_oid;
+    if(c.objsplit.child_oid)out.splitObjects.child='object:'+c.objsplit.child_oid;
+    if(c.novel.id)out.novel.object='object:'+c.novel.id;
+    if(c.novel.count)out.novel.passageIndices=Array.from(c.novel.pasg).slice(0,c.novel.count);
+    if(b.bldrpush_oid)out.lastPushedBoulder='object:'+b.bldrpush_oid;
+    if(G('gf').far_noise)out.lastMonsterCombatNoiseWasFar=true;
+    if(c.achieveo.minetn_reached)out.achievementTracking.minetownReached=true;
+    for(const [k,id,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],['castle','castle_prize_old','castle_prize_otyp']]){
+        if(c.achieveo[id]){
+            out.achievementTracking[k+'Prize']='object:'+c.achieveo[id];
+            out.achievementTracking[k+'PrizeType']=enumKey('object',c.achieveo[type]);
+        }
+    }
+    const queue=env.repeatCommandEntries()?.slice()??[];
+    for(let p=G('gc').command_queue[1];p;p=p.next)queue.push(p);
+    if(queue.length)out.repeatCommand=queue.map(p=>{
+        switch(p.typ){
+            case 0:return {kind:'key',character:String.fromCharCode(p.key&255)};
+            case 1:{const at=env.address(p.ec_entry)+cmdAbi.records.ext_func_tab.fields.ef_txt.offset;return {kind:'command',command:text(env.memory.view.getBigUint64(at,true))};}
+            case 2:return {kind:'direction',direction:{dx:p.dirx,dy:p.diry,dz:p.dirz}};
+            case 3:return {kind:'user input'};
+            case 4:return {kind:'integer',value:p.intval};
+            default:throw Error('Unknown repeat command entry '+p.typ);
+        }
+    });
+    return out;
+}
+
+export function writeContext(env, s, entities) {
+    const G=gameGlobals(env),c=G('svc').context,b=G('gb');
+    const scalars=(node,wire,fields)=>{for(const [key,field] of Object.entries(fields)){
+        node[field]=typeof node[field]==='bigint'?BigInt(wire[key]??0):Number(wire[key]??0);
+    }};
+    const id=value=>value?Number(value.split(':').at(-1)):0;
+    const resolve=(group,ref)=>{
+        if(!ref)return 0;
+        const key=ref.$ref.split('/').at(-1),node=entities?.[group]?.get(key);
+        if(!node)throw Error('Missing '+key+' while installing command context');
+        return node;
+    };
+    scalars(c,s,{wizardCount:'no_of_wizards',mysteriousForceCounter:'mysteryforce',randomizedEscapeIntroducer:'rndencode',
+        warningLevel:'warnlevel',nextAttributeCheckMove:'next_attrib_check',nextClairvoyanceMove:'seer_turn',
+        lastSnickersneeMove:'snickersnee_turn',lastStethoscopeMove:'stethoscope_seq',tipsShown:'tips',travel:'travel',firstTravelStep:'travel1',
+        forceFight:'forcefight',suppressPickup:'nopick',madeAmulet:'made_amulet',monstersMoving:'mon_moving',movementInProgress:'mv',
+        objectBypassesPresent:'bypasses',doorOpenedThisMonsterTurn:'door_opened',resumeWish:'resume_wish'});
+    c.move=1;c.run=enums.commandRunMode.find(a=>a.key===(s.runMode??'none')).cValue;
+    c.current_fruit=id(s.currentFruit);c.startingpet_mid=id(s.startingPet);
+    c.startingpet_typ=s.startingPetSpecies?enums.monster.find(a=>a.key===s.startingPetSpecies).cIndex:-1;
+    env.memory.writeString(c.jingle.address,s.jingle);
+    const dig=c.digging;
+    scalars(dig,s.digging,{effort:'effort',lastDigMove:'lastdigtime',down:'down',chewing:'chew',warned:'warned',quiet:'quiet'});
+    [dig.pos.x,dig.pos.y]=s.digging.position;
+    if(s.digging.level)env.resolve('get_level')(dig.level.address,id(s.digging.level));
+    else{dig.level.dnum=0;dig.level.dlevel=0;}
+    scalars(c.tin,s.tin,{usedTurns:'usedtime',requiredTurns:'reqtime'});c.tin.tin=resolve('objects',s.tin.object);
+    scalars(c.spbook,s.spellbook,{remainingDelay:'delay'});c.spbook.book=resolve('objects',s.spellbook.object);
+    scalars(c.takeoff,s.takeoff,{remainingMask:'mask',currentMask:'what',remainingDelay:'delay',cancelledPuttingOn:'cancelled_don'});
+    env.memory.writeString(c.takeoff.disrobing.address,s.takeoff.verb);
+    scalars(c.victual,s.meal,{usedTurns:'usedtime',requiredTurns:'reqtime',nutritionPerTurnCode:'nmod',couldChoke:'canchoke',
+        fullWarningGiven:'fullwarn',eating:'eating',resetAtTurnEnd:'doreset'});
+    c.victual.piece=resolve('objects',s.meal.object);
+    const engr=c.engraving, e=s.engraving;
+    env.memory.writeString(engr.text.address,e.text);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
+    engr.stylus=resolve('objects',e.stylus);engr.type=['none','dust','engraving','burn','mark','blood','headstone'].indexOf(e.type);
+    engr.actionct=e.actionCount;[engr.pos.x,engr.pos.y]=e.position;
+    for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
+        c.warntype[field]=(s.warningTarget[key]??[]).reduce((mask,k)=>mask|BigInt(enums.migrationTrait.find(t=>t.key===k).cValue),0n);
+    }
+    if(s.warningTarget.species){
+        c.warntype.speciesidx=enums.monster.find(r=>r.key===s.warningTarget.species).cIndex;
+        c.warntype.species=env.requireGlobal('mons')+c.warntype.speciesidx*env.ctypes.size('struct permonst');
+    }else{c.warntype.species=0;c.warntype.speciesidx=-1;}
+    c.polearm.hitmon=resolve('monsters',s.polearm.lastTarget);
+    c.objsplit.parent_oid=id(s.splitObjects.parent);c.objsplit.child_oid=id(s.splitObjects.child);
+    scalars(c.tribute,s.tribute,{enabled:'enabled',bookStocked:'bookstock',deathNoticed:'Deathnotice'});
+    c.novel.id=id(s.novel.object);c.novel.count=s.novel.passageCount;
+    (s.novel.passageIndices??[]).forEach((v,i)=>{c.novel.pasg[i]=v;});
+    c.achieveo.minetn_reached=Number(!!s.achievementTracking.minetownReached);
+    for(const [key,field,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],
+            ['castle','castle_prize_old','castle_prize_otyp']]){
+        c.achieveo[field]=id(s.achievementTracking[key+'Prize']);
+        c.achieveo[type]=c.achieveo[field]?enums.object.find(a=>a.key===s.achievementTracking[key+'PrizeType']).cIndex:0;
+    }
+    scalars(c.lifelist,s.lifeLists,{seenUpClose:'total_seen_upclose',photographed:'total_photographed'});
+    G('gm').mkot_trap_warn_count=s.makeObjectTrapWarningCount;
+    b.bldrpush_oid=id(s.lastPushedBoulder);b.bldrpushtime=BigInt(s.lastBoulderPushMessageMove);
+    G('gn').noisetime=BigInt(s.lastMonsterCombatNoiseMove);G('gf').far_noise=Number(!!s.lastMonsterCombatNoiseWasFar);
+    G('gw').wailmsg=BigInt(s.lastWarningWailMove);G('gf').followmsg=BigInt(s.lastShopkeeperFollowMessageMove);
+    [b.bhitpos.x,b.bhitpos.y]=s.lastHitPosition??[0,0];G('gl').lastinvnr=s.inventoryLetterCursor??51;
+    const iFlags=G('iflags','struct instance_flags');
+    [iFlags.travelcc.x,iFlags.travelcc.y]=s.rememberedTravelTarget??[0,0];
+    iFlags.defer_decor=Number(!!s.deferredDecorPending);
+    G('go').oldcap=enums.burden.find(row=>row.key===(s.lastReportedBurden??'unencumbered')).cIndex;
+    const call=(name,...args)=>env.resolve(name)(...args);
+    call('cmdq_clear',1);
+    for(const entry of s.repeatCommand??[]){
+        switch(entry.kind){
+        case 'key':call('cmdq_add_key',1,entry.character.charCodeAt(0));break;
+        case 'direction':call('cmdq_add_dir',1,entry.direction.dx,entry.direction.dy,entry.direction.dz);break;
+        case 'user input':call('cmdq_add_userinput',1);break;
+        case 'integer':call('cmdq_add_int',1,entry.value);break;
+        case 'command':{
+            const ext=cmdAbi.records.ext_func_tab;
+            let fn=0;
+            for(let i=0;;i++){
+                const addr=Number(call('extcmds_getentry',i));
+                if(!addr)break;
+                const p=env.memory.view.getBigUint64(addr+ext.fields.ef_txt.offset,true);
+                if(p&&env.memory.readString(Number(p))===entry.command){fn=env.memory.view.getBigUint64(addr+ext.fields.ef_funct.offset,true);break;}
+            }
+            if(!fn)throw Error('Unknown repeat command '+entry.command);
+            call('cmdq_add_ec',1,fn);break;
+        }
+        default:throw Error('Unknown repeat-command kind '+entry.kind);
+        }
+    }
+}

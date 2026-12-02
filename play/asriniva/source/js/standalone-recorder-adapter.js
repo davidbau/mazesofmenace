@@ -88,6 +88,7 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
             },
             readKey
         });
+        program.environment.phase2 = profile.phase2 === true;
         program.environment.filesystem.chdir('/nethack');
         const baseline = program.environment.fileBaseline();
         if (previous) program.environment.restoreFiles(previous);

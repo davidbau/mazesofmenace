@@ -2170,6 +2170,10 @@ export function show_conduct(final)
         C.callLocal(enlght_line, You_, final ? pastverb : presentverb, buf, "");
     }
 
+    if (C.undoConduct > 0n)
+        C.callLocal(enlght_line, You_, final ? "" : have, "used undo ",
+                    C.callLocal(N_times, C.undoConduct, bufN));
+
     C.callLocal(show_achievements, final);
 
     /* Pop up the window and wait for a key */

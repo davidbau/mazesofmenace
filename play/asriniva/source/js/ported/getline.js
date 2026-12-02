@@ -334,8 +334,11 @@ export function tty_get_ext_cmd()
     let no_hook = 0;
     let extcmd_char = C.stackAlloc(2);
 
-    if (C.iflags.extmenu)
-        return C.extcmd_via_menu();
+    if (C.iflags.extmenu) {
+        const index = C.extcmd_via_menu();
+        if (index < 0) C.getlineState.historyCommand?.('cancel');
+        return index;
+    }
 
     C.getlineState.suppress_history = 1;
     /* maybe a runtime option?
@@ -349,6 +352,10 @@ export function tty_get_ext_cmd()
     hooked_tty_getlin(extcmd_char, buf,
                       !C.gi.in_doagain ? ext_cmd_getlin_hook : no_hook);
     C.mungspaces(buf);
+
+    if (C.getlineState.submitHistoryLine?.(buf, false)) return -1;
+    if (C.HEAP8[buf] == 0 || C.HEAP8[buf] == 27)
+        C.getlineState.historyCommand?.('cancel');
 
     nmatches = (C.HEAP8[buf] == 0 || C.HEAP8[buf] == 27) ? -1
               : C.extcmds_match(buf, C.ECM_IGNOREAC | C.ECM_EXACTMATCH, ecmatches);
