@@ -119,6 +119,19 @@ function approachMark(owner) {
     return kind ? `<sup class="approach" title="${APPROACH_TITLE[kind]}" aria-label="${APPROACH_TITLE[kind]}">${kind}</sup>` : '';
 }
 
+// Second lines under the Delta and Readability scores on the full
+// leaderboard, like the case counts under the correctness components: the
+// change size Delta Efficiency scores, and the reader's accuracy out of 100.
+function deltaSize(team) {
+    const bytes = team.codeDelta?.status === 'current' ? team.codeDelta.weightedDeltaBytes : null;
+    if (!graphs || !Number.isFinite(bytes)) return '';
+    return `<small class="case-count" title="Change size scored: bytes added since Phase I, comments stripped">${bytesLabel(bytes)}</small>`;
+}
+function readingAccuracy(team, reading) {
+    if (!graphs || reading == null) return '';
+    return `<small class="case-count" title="Reader accuracy on the comment-stripped source">${score(2 * reading)}/100</small>`;
+}
+
 function scoreRow(team, rank, detail) {
     const panel = 'detail-' + escape(team.owner);
     const provisional = team.maintainability?.status === 'provisional';
@@ -139,7 +152,9 @@ function scoreRow(team, rank, detail) {
         : `<td class="total">${score(team.composite)}${provisional ? '<sup title="Provisional total">*</sup>' : ''}</td>`
           + (correctness.score === null ? `<td>${escape(correctness.status === 'ineligible' ? 'N/A' : correctness.status)}</td>` : cell(correctness.score))
           + ['base','extension','livesnap','undo'].map(componentCell).join('')
-          + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading, provisional && reading != null ? readingMark(team) : '');
+          + cell(team.maintainability.score)
+          + cell(team.codeDelta?.rawPoints, deltaSize(team))
+          + cell(reading, (provisional && reading != null ? readingMark(team) : '') + readingAccuracy(team, reading));
     return `<tr><td><span class="rank">${team.rankEligible ? rank : '—'}</span></td>`
         + `<th scope="row"><span class="team-actions"><span class="team-label"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button>${approachMark(team.owner)}</span> ${playLink(team.owner)}</span>`
         + `<div class="score-detail" popover id="${panel}"><button class="close-detail" popovertarget="${panel}" popovertargetaction="hide">Close</button>${detail}</div></th>${body}${graphs ? `<td class="spark" data-owner="${escape(team.owner)}"></td>` : ''}</tr>`;

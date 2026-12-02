@@ -71,5 +71,5 @@
 .scores thead .op { margin-inline-start: .1em; color: var(--muted); font-weight: normal; font-size: .9em; }
 
 /* (T) translated / (A) authored marks beside team names (phase2-table.js approachMark) */
-.approach { color: var(--muted); font-size: .7em; font-weight: 600; margin-inline-start: .15em; cursor: help; }
+.approach { color: var(--muted); font-size: .7em; font-weight: 600; margin-inline-start: .05em; cursor: help; }
 .team-label { white-space: nowrap; }
