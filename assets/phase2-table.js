@@ -240,12 +240,29 @@ function row(team,rank,max){
     +`${componentGrid(team)}${maintainabilityGrid(team)}${capped||prior?`<footer>${capped}${prior}</footer>`:""}</article>`);
 }
 function scatter(teams){
-  const current=teams.filter(t=>t.correctness.score!==null&&t.maintainability.status==="current"&&t.maintainability.score!==null);
-  if(!current.length)return "";
-  const pts=current.map(t=>{const x=44+4.8*t.correctness.score,y=516-4.6*t.maintainability.score;
-    return `<g><circle cx="${x}" cy="${y}" r="7"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}</title></circle><text x="${x+10}" y="${y+4}">${escape(t.owner)}</text></g>`;}).join("");
+  // Every ranked team.  A star on the label marks a provisional total: its
+  // maintainability uses a cached readability measure (†), as in the table.
+  const shown=teams.filter(t=>t.correctness.score!==null&&["current","provisional"].includes(t.maintainability.status)&&t.maintainability.score!==null);
+  if(!shown.length)return "";
+  // Every dot is an obstacle for every label (label rows are y+4).
+  const placed=shown.map(t=>{const x=44+4.8*t.correctness.score,y=516-4.6*t.maintainability.score;
+    return {ly:y+4,x0:x-5,x1:x+5};});
+  const pts=shown.map(t=>{const x=44+4.8*t.correctness.score,y=516-4.6*t.maintainability.score,
+      cached=t.maintainability.status==="provisional";
+    // Labels sit right of their dot, or left where they would run past the edge.
+    // A label that would collide with one already placed tries the other side
+    // of its dot, then drops a row.
+    const label=`${t.owner}${cached?"*":""}`,w=6.3*label.length,
+      clash=(side,ly)=>placed.some(p=>Math.abs(p.ly-ly)<12&&p.x0<(side?x-7:x+7+w)&&(side?x-7-w:x+7)<p.x1);
+    let left=x+7+w>556,ly=y+4;
+    if(clash(left,ly)&&!(left?x+7+w>556:x-7-w<50)&&!clash(!left,ly))left=!left;
+    while(clash(left,ly))ly+=12;
+    const lx=left?x-7:x+7;placed.push({ly,x0:left?x-7-w:x+7,x1:left?x-7:x+7+w});
+    return `<g><circle cx="${x}" cy="${y}" r="4"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}${cached?" (provisional: readability cached from an earlier revision)":""}</title></circle><text x="${lx}" y="${ly}"${left?' text-anchor="end"':''}>${escape(label)}</text></g>`;}).join("");
+  const note=shown.some(t=>t.maintainability.status==="provisional")
+    ?`<p class="muted">* A provisional total: its readability is a cached measure (†), taken on an earlier revision, until the weekly measurement reaches the team's current code.</p>`:"";
   return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 560 550" role="img" aria-label="Correctness versus Maintainability"><path d="M44 56V516H524"/><text x="220" y="545">Correctness (0-100)</text><text x="15" y="340" transform="rotate(-90 15 340)">Maintainability (0-100)</text>`
-    +[0,25,50,75,100].map(v=>`<g class="tick"><text x="${38+4.8*v}" y="533">${v}</text><text x="22" y="${521-4.6*v}">${v}</text></g>`).join("")+pts+"</svg></section>";
+    +[0,25,50,75,100].map(v=>`<g class="tick"><text x="${38+4.8*v}" y="533">${v}</text><text x="22" y="${521-4.6*v}">${v}</text></g>`).join("")+pts+`</svg>${note}</section>`;
 }
     function spark(owner, history) {
         const vals = history.map(p => p.teams && p.teams[owner]).filter(v => typeof v === 'number');
