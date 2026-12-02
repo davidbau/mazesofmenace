@@ -50,7 +50,7 @@
     .scores th[scope=row] { position: sticky; left: 0; background: var(--paper); }
 }
 .scores .spark svg { display: inline-block; width: 64px; height: 18px; vertical-align: middle; }
-.team-actions { display: flex; align-items: center; justify-content: space-between; gap: .6em; }
+.team-actions { display: flex; align-items: center; justify-content: space-between; gap: .45em; }
 .scores .play { display: inline-block; padding: .1em .45em; border-radius: 3px; background: var(--accent); color: var(--paper); font-size: .85em; font-weight: normal; text-decoration: none; }
 .scores .play:hover, .scores .play:focus-visible { background: var(--heading); }
 
@@ -69,3 +69,7 @@
 
 /* The sum operators in the leaderboard header (phase2-table.js) */
 .scores thead .op { margin-inline-start: .1em; color: var(--muted); font-weight: normal; font-size: .9em; }
+
+/* (T) translated / (A) authored marks beside team names (phase2-table.js approachMark) */
+.approach { color: var(--muted); font-size: .7em; font-weight: 600; margin-inline-start: .15em; cursor: help; }
+.team-label { white-space: nowrap; }

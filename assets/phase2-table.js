@@ -102,6 +102,23 @@ function readingMark(team) {
         : '<sup title="Assumed readability until the first weekly measurement">‡</sup>';
 }
 
+// How each submitted engine is built, from the teams' repositories
+// (2026-12-02).  T: machine-translated from the NetHack C, by a C-to-JS
+// translator or by compiling the C to WebAssembly.  A: authored as
+// JavaScript, function by function.
+const APPROACH = {
+    serteal: 'T', NoahBPeterson: 'T', Teoman21: 'T', asriniva: 'T',
+    vtjeng: 'A', lockwo: 'A', 'jon-bell': 'A', rohitgandikota: 'A',
+};
+const APPROACH_TITLE = {
+    T: 'Translated: the engine is machine-translated from the NetHack C source',
+    A: 'Authored: the engine is written as JavaScript, function by function',
+};
+function approachMark(owner) {
+    const kind = APPROACH[owner];
+    return kind ? `<sup class="approach" title="${APPROACH_TITLE[kind]}" aria-label="${APPROACH_TITLE[kind]}">${kind}</sup>` : '';
+}
+
 function scoreRow(team, rank, detail) {
     const panel = 'detail-' + escape(team.owner);
     const provisional = team.maintainability?.status === 'provisional';
@@ -124,7 +141,7 @@ function scoreRow(team, rank, detail) {
           + ['base','extension','livesnap','undo'].map(componentCell).join('')
           + cell(team.maintainability.score) + cell(team.codeDelta?.rawPoints) + cell(reading, provisional && reading != null ? readingMark(team) : '');
     return `<tr><td><span class="rank">${team.rankEligible ? rank : '—'}</span></td>`
-        + `<th scope="row"><span class="team-actions"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button> ${playLink(team.owner)}</span>`
+        + `<th scope="row"><span class="team-actions"><span class="team-label"><button class="team-name" popovertarget="${panel}" aria-label="Score details for ${escape(team.owner)}">${escape(team.owner)}</button>${approachMark(team.owner)}</span> ${playLink(team.owner)}</span>`
         + `<div class="score-detail" popover id="${panel}"><button class="close-detail" popovertarget="${panel}" popovertargetaction="hide">Close</button>${detail}</div></th>${body}${graphs ? `<td class="spark" data-owner="${escape(team.owner)}"></td>` : ''}</tr>`;
 }
 
@@ -203,7 +220,7 @@ function row(team,rank,max){
     :notYet?"Not yet submitted"
     :`Total <b>—</b> · Correctness <b>${escape(correctness)}</b> · Maintainability <b>${escape(maint)}</b>`;
   const capped=team.maintainability.capped?`<span>Maintainability capped at ${score(team.maintainability.cap)}</span>`:"";
-  return scoreRow(team, rank, `<article class="team"><header><div><h2>${escape(team.owner)}</h2><p>${escape(team.repository)} · ${revisionLink(team)}</p></div>`
+  return scoreRow(team, rank, `<article class="team"><header><div><h2>${escape(team.owner)}${approachMark(team.owner)}</h2><p>${escape(team.repository)} · ${revisionLink(team)}</p></div>`
     +`<p class="summary">${equation}</p></header>`
     +`${componentGrid(team)}${maintainabilityGrid(team)}${capped||prior?`<footer>${capped}${prior}</footer>`:""}</article>`);
 }
