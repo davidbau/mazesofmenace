@@ -37,6 +37,8 @@ export function enableCommands(environment, layouts) {
     });
     group.services.nativeCommandFunctions = createNativeCommandFunctions(environment, nativeStateFor(
         environment));
+    group.services.extensionBeforeCommand = pointer => environment.extensions?.installed &&
+        environment.extensions.dispatch('cmd_before', environment.memory.readString(pointer));
     group.services.heroCanJump = () => {
         const props = environment.ctypes.locate('struct you', environment.requireGlobal('u'), 'uprops').at;
         const at = props + layouts.worn.JUMPING * records.records.prop.size;
@@ -46,6 +48,7 @@ export function enableCommands(environment, layouts) {
     group.services.repeatCommands = {
         entries: []
     };
+    nativeStateFor(environment).repeatCommands = group.services.repeatCommands;
     environment.repeatCommandEntries = () => group.services.repeatCommands.entries;
     group.services.nativeCommandWindowDispatch = createNativeCommandWindowDispatch(environment,
         nativeStateFor(environment), ctypes);

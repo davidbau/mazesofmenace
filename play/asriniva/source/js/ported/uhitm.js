@@ -454,6 +454,7 @@ export function do_attack(mtmp)
 
     /* possibly set in attack_checks;
        examined in known_hitum, called via hitum or hmonas below */
+    if (C.nativeState?.extensionAttackMonster?.(mtmp,'melee') === false) return 1;
     C.go.override_confirmation = 0;
     /* attack_checks() used to use <u.ux+u.dx,u.uy+u.dy> directly, now
        it uses gb.bhitpos instead; it might map an invisible monster there */
@@ -770,6 +771,8 @@ export function hitum(mon, uattk)
 /* HMON_xxx (0 => hand-to-hand, other => ranged) */
 export function hmon(mon, obj, thrown, dieroll)
 {
+    if ((thrown === C.HMON_THROWN || thrown === C.HMON_KICKED)
+        && C.nativeState?.extensionAttackMonster?.(mon,'projectile') === false) return 1;
     const combat = combatFieldsFor(C);
      let result;
      let anger_guards;

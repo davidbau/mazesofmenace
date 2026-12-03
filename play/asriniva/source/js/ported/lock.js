@@ -162,6 +162,7 @@ export function breakchestlock(box, destroyit)
         box.olocked = 0;
         box.obroken = 1;
         box.lknown = 1;
+        C.notifyBroken?.(box);
     } else { /* #force has destroyed this box (at <u.ux,u.uy>) */
         let otmp;
         let shkp = (C.loadChar(C.u.ushops) && C.costly_spot(C.u.ux, C.u.uy))

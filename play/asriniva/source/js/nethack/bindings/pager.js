@@ -47,6 +47,11 @@ export function createPagerBridge(layout){
    // Format parsing selects only the compiler vararg slot widths; libc owns formatting/scanning.
    const varargs=(format,values,scan=false)=>{const f=str(format),types=[];const re=/%(?:[-+ #0]*)(?:\d+|\*)?(?:\.(?:\d+|\*))?([hljztL]*)([diuoxXcsp%])/g;let m;while((m=re.exec(f))){if(m[2]==='%')continue;if(m[0].includes('*'))throw new Error('Review PAGER dynamic vararg widths');types.push(scan?'p':m[2]==='s'||m[2]==='p'?'p':m[1]?'l':'i');}if(values.length<types.length)throw new Error('Missing PAGER varargs');const p=services.stackAlloc(Math.max(8,types.length*8));const view=new DataView(services.heap().buffer);types.forEach((t,i)=>{const v=values[i];if(t==='p')view.setBigUint64(p+i*8,BigInt.asUintN(64,typeof v==='string'?services.literal(v):raw(v)),true);else if(t==='l')view.setBigUint64(p+i*8,BigInt.asUintN(64,BigInt(v)),true);else view.setInt32(p+i*8,Number(v),true);});return p;};
    const callVarargs=fn=>{const saved=services.stackSave();try{return fn();}finally{services.stackRestore(saved);}};
+   function initializedStatic(at, size) {
+       const remember = services.moduleKey.memory?.rememberCommandStatic;
+       if (remember) remember(at, size);
+       else services.moduleKey.invalidateCommandRetry?.();
+   }
    Object.assign(env,{
     automaticBuffer(key,size){const slots=automaticFrames.at(-1);if(!slots)throw new Error('PAGER automatic outside original function');if(!slots.has(key))slots.set(key,services.stackAlloc(size));return slots.get(key);},
     zeroBuffer:(p,n)=>services.heap().fill(0,addr(p),addr(p)+Number(n)),
@@ -56,7 +61,7 @@ export function createPagerBridge(layout){
     copyAnything:(a,b)=>copy(a,b,layout.anySize),copyGlyphInfo:(a,b)=>copy(a,b,layout.glyphinfoSize),copyCommandQueue:(a,b)=>copy(a,b,layout.commandSize),
     cell:(type,...v)=>cell(type,0,v[0],v.length>0),
     staticBuffer:key=>services.staticAddress(Object.keys(meta.statics).indexOf(key)),
-    staticString(key,value){if(!state.statics.has(key)){const p=env.staticBuffer(key);const n=meta.statics[key];const bytes=new TextEncoder().encode(value);if(bytes.length+1!==n)throw new Error('PAGER static source data changed');services.heap().set(bytes,p);services.heap()[p+bytes.length]=0;state.statics.set(key,p);}return state.statics.get(key);},
+    staticString(key,value){if(!state.statics.has(key)){const p=env.staticBuffer(key);const n=meta.statics[key];const bytes=new TextEncoder().encode(value);if(bytes.length+1!==n)throw new Error('PAGER static source data changed');services.heap().set(bytes,p);services.heap()[p+bytes.length]=0;initializedStatic(p,n);state.statics.set(key,p);}return state.statics.get(key);},
     staticStrings(key,values){if(!state.statics.has(key))state.statics.set(key,values.map(v=>typeof v==='string'?env.literal(v):v));return state.statics.get(key);},
     functionAddress:n=>n?services.functionPointer(meta.callbacks.indexOf(n)):0,
     m_at:(x,y)=>record('monster',services.m_at(x,y)),max:Math.max,min:Math.min,nhUse:()=>{},
@@ -68,7 +73,7 @@ export function createPagerBridge(layout){
    });
    env.invisexplain=env.staticString('invisexplain','remembered, unseen, creature');env.altinvisexplain=env.staticString('altinvisexplain','unseen creature');
    env.what_is_a_location=services.publicAddress();
-   if(!state.initialized){const bytes=new TextEncoder().encode(pager.what_is_a_location);if(bytes.length!==29)throw new Error('PAGER public source data changed');services.heap().set(bytes,env.what_is_a_location);services.heap()[env.what_is_a_location+bytes.length]=0;state.initialized=true;}
+   if(!state.initialized){const bytes=new TextEncoder().encode(pager.what_is_a_location);if(bytes.length!==29)throw new Error('PAGER public source data changed');services.heap().set(bytes,env.what_is_a_location);services.heap()[env.what_is_a_location+bytes.length]=0;initializedStatic(env.what_is_a_location,bytes.length+1);state.initialized=true;}
    const narrow=(v,t)=>{const q=t.desugaredQualType??t.qualType;
     if(t.qualType==='coord'){const c=localRecord('coord',layout.coordSize);copy(c,v,layout.coordSize);return c;}
     if(q==='struct objclass')return record('objclass',v);

@@ -548,6 +548,12 @@ export function doread()
                              : C.something);
 
     if (scroll.oclass == C.SPBOOK_CLASS) {
+        const handled = C.readModuleObject?.(scroll);
+        if (handled !== undefined) {
+            if (handled === 'used_up') C.useup(scroll);
+            else if (handled !== true) C.pline1(C.nothing_happens);
+            return C.ECMD_TIME;
+        }
         return C.study_book(scroll) ? C.ECMD_TIME : C.ECMD_OK;
     }
     scroll.in_use = 1; /* scroll, not spellbook, now being read */
@@ -2110,6 +2116,13 @@ export function seffects(sobj)
     if (C.objects[otyp].oc_magic)
         C.exercise(C.A_WIS, 1);                       /* just for trying */
 
+    if (sobj.value.oclass == C.SCROLL_CLASS) {
+        const handled = C.readModuleObject?.(sobj.value);
+        if (handled !== undefined) {
+            if (handled !== true && handled !== 'used_up') C.strange_feeling(0, 0);
+            return 0; /* doread owns consumption and identification for scrolls */
+        }
+    }
     switch (otyp) {
     case C.SCR_MAIL:
         C.callLocal(seffect_mail, sobj);

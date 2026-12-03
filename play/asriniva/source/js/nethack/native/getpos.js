@@ -728,7 +728,7 @@ function getpos_refresh()
 
 /* have the player use movement keystrokes to position the cursor at a
    particular map location, then use one of [.,:;] to pick the spot */
-function getpos(ccp, force, goal)
+function getpos(ccp, force, goal, saved)
 {
     const pick_chars_def = [
         { nhkf: C.NHKF_GETPOS_PICK, ret: C.LOOK_TRADITIONAL },
@@ -771,7 +771,7 @@ function getpos(ccp, force, goal)
 
     /* temporary? if we have a queued direction, return the adjacent spot
        in that direction */
-    if (!C.gi.in_doagain) {
+    if (!saved && !C.gi.in_doagain) {
         if ((cmdq = C.cmdq_pop()) != 0) {
             C.copyCommand(cq, cmdq);
             C.free(cmdq);
@@ -794,38 +794,50 @@ function getpos(ccp, force, goal)
         mMoOdDxX[i] = C.gc.Cmd.spkeys[mMoOdDxX_def[i]];
     mMoOdDxX[mMoOdDxX_def.length] = 0;
 
-    if (C.handle_tip(C.TIP_GETPOS))
-        show_goal_msg = C.TRUE; /* tip has overwritten prompt in mesg window */
+    if (saved) {
+        [cx.value, cy.value, tx.value, ty.value, sidx.value] = saved.position;
+        [udx, udy, udz] = saved.direction;
+        msg_given = saved.message;
+        for (i = 0; i < C.NUM_GLOCS; i++) {
+            garr[i] = saved.targets[i][0];
+            gcount[i] = saved.targets[i][1];
+            gidx[i] = saved.targets[i][2];
+        }
+    } else {
+        if (C.handle_tip(C.TIP_GETPOS))
+            show_goal_msg = C.TRUE; /* tip has overwritten prompt in mesg window */
 
-    if (!goal)
-        goal = "desired location";
-    if (C.flags.verbose) {
-        C.pline("(For instructions type a '%s')",
-              C.visctrl(C.gc.Cmd.spkeys[C.NHKF_GETPOS_HELP]));
-        msg_given = C.TRUE;
+        if (!goal)
+            goal = "desired location";
+        if (C.flags.verbose) {
+            C.pline("(For instructions type a '%s')",
+                  C.visctrl(C.gc.Cmd.spkeys[C.NHKF_GETPOS_HELP]));
+            msg_given = C.TRUE;
+        }
+        cx.value = C.gg.getposx = ccp.x;
+        cy.value = C.gg.getposy = ccp.y;
+        C.cliparound(cx.value, cy.value);
+        C.curs(C.WIN_MAP, cx.value, cy.value);
+        C.flush_screen(0);
+        C.lock_mouse_buttons(C.TRUE);
     }
-    cx.value = C.gg.getposx = ccp.x;
-    cy.value = C.gg.getposy = ccp.y;
-    C.cliparound(cx.value, cy.value);
-    C.curs(C.WIN_MAP, cx.value, cy.value);
-    C.flush_screen(0);
-    C.lock_mouse_buttons(C.TRUE);
     getpos_input: for (;;) {
+    const cursorOnly = Boolean(saved);
     const automatic_scope = C.stackSave();
     try {
     nxtc: {
-        if (show_goal_msg) {
+        if (!saved && show_goal_msg) {
             C.pline("Move cursor to %s:", goal);
             C.curs(C.WIN_MAP, cx.value, cy.value);
             C.flush_screen(0);
             show_goal_msg = C.FALSE;
-        } else if (C.iflags.autodescribe && !msg_given) {
+        } else if (!saved && C.iflags.autodescribe && !msg_given) {
             C.callLocal(auto_describe, cx.value, cy.value);
         }
 
         rushrun = C.FALSE;
 
-        if ((cmdq = C.cmdq_pop()) != 0) {
+        if (!saved && (cmdq = C.cmdq_pop()) != 0) {
             if (cmdq.typ == C.CMDQ_KEY) {
                 c = cmdq.key;
             } else {
@@ -835,7 +847,20 @@ function getpos(ccp, force, goal)
             }
             C.free(cmdq);
         } else {
-            c = C.readchar_poskey(tx, ty, sidx);
+            const before = C.positionInputOffset?.();
+            try {
+                c = C.readchar_poskey(tx, ty, sidx);
+            } catch (error) {
+                if (before !== undefined && before === C.positionInputOffset()) {
+                    C.suspendPositionInput(error, force, goal, {
+                        position: [cx.value, cy.value, tx.value, ty.value, sidx.value],
+                        direction: [udx, udy, udz], message: msg_given,
+                        targets: Array.from(gidx, (idx, n) => [C.address(garr[n]), gcount[n], idx])
+                    });
+                }
+                throw error;
+            }
+            saved = undefined;
             /* remember_getpos is normally False because reusing the
                cursor positioning during ^A is almost never the right
                thing to do, but caller could set it if that was needed */
@@ -847,12 +872,14 @@ function getpos(ccp, force, goal)
             msg_given = C.FALSE;
 
         if (c == C.gc.Cmd.spkeys[C.NHKF_ESC]) {
+            if (cursorOnly) return;
             cx.value = cy.value = -10;
             msg_given = C.TRUE; /* force clear */
             result = -1;
             break;
         }
         if (c == C.cmd_from_func(C.do_run) || c == C.cmd_from_func(C.do_rush)) {
+            if (cursorOnly) return;
             c = C.readchar_poskey(tx, ty, sidx);
             rushrun = C.TRUE;
         }
@@ -866,6 +893,7 @@ function getpos(ccp, force, goal)
         }
         let do_rushrun = C.FALSE;
         if ((cp = C.strchr(pick_chars, c)) != 0) {
+            if (cursorOnly) return;
             /* '.' => 0, ',' => 1, ';' => 2, ':' => 3 */
             result = pick_chars_def[(C.address(cp) - C.address(pick_chars))].ret;
             break;
@@ -902,6 +930,8 @@ function getpos(ccp, force, goal)
             break nxtc;
         }
 
+        // A rebound direction can invoke another UI. Resume that action with its caller.
+        if (cursorOnly && c !== 60 && c !== 62 && c !== 32 && c !== 10 && c !== 13) return;
         if (c == C.gc.Cmd.spkeys[C.NHKF_GETPOS_HELP] || C.redraw_cmd(c)) {
             /* '?' will redraw twice, first when removing popup text window
                after showing the help text, then to reset highlighting */

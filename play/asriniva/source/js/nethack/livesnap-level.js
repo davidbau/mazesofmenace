@@ -2,46 +2,76 @@ import { enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
+function readTerrainFlags(typ,flags,column){
+    const wall=typ>=1&&typ<=12, secret=typ===14, door=typ===23, bridge=typ===19||typ===34;
+    let used=0;
+    function bit(key,mask){used|=mask;column(key,!!(flags&mask),false);}
+    if(wall||secret){used|=7;column('wallMode',flags&7,null);}
+    if(typ===0||wall||typ===13||typ===22){bit('wallNonDiggable',8);bit('wallNonPassable',16);}
+    if(door||secret){
+        if(door) {
+            const kinds={0:'doorway',1:'broken',2:'open',4:'closed',8:'locked'};
+            used|=15;column('doorState',kinds[flags&15],null);
+        } else {used|=8;if(flags&8)column('doorState','locked',null);}
+        bit('doorTrapped',16);
+    }
+    if(bridge){used|=31;column('drawbridgeDirection',enumKey('drawbridgeDirection',flags&3),null);
+        column('drawbridgeSubstrate',enumKey('drawbridgeSubstrate',flags&28),null);}
+    if(typ===28){bit('fountainLooted',1);bit('fountainWarned',2);}
+    if(typ===30){bit('sinkLootedPudding',1);bit('sinkLootedDishwasher',2);bit('sinkLootedRing',4);}
+    if(typ===13){bit('treeLooted',1);bit('treeSwarmReleased',2);}
+    if(typ===29)bit('throneLooted',1);
+    if(typ===31)bit('graveEmpty',1);
+    if(typ===27){used|=3;if(flags&3)column('ladderDirection',enumKey('ladderDirection',flags&3),null);}
+    if(typ===33){used|=24;if(flags&24)column('iceOrigin',enumKey('iceOrigin',flags&24),null);}
+    if(typ===32){
+        const align=['unaligned','chaotic','neutral',null,'lawful'][flags&7];
+        if(!align)throw Error('Unsupported altar alignment '+flags);
+        used|=7;column('altarAlignment',align,null);bit('altarShrine',8);bit('altarSanctum',16);
+    }
+    column('terrainTransitionResidue',flags&~used,0);
+}
+
+const bits={wallNonDiggable:8,wallNonPassable:16,doorTrapped:16,fountainLooted:1,fountainWarned:2,
+    sinkLootedPudding:1,sinkLootedDishwasher:2,sinkLootedRing:4,treeLooted:1,treeSwarmReleased:2,
+    throneLooted:1,graveEmpty:1,altarShrine:8,altarSanctum:16};
+const doors={doorway:0,broken:1,open:2,closed:4,locked:8};
+
+function writeTerrainFlags(val){
+    let flags=val('terrainTransitionResidue',0)|val('wallMode',0);
+    for(const [key,mask] of Object.entries(bits))if(val(key,false))flags|=mask;
+    if(val('doorState'))flags|=doors[val('doorState')];
+    for(const key of ['drawbridgeDirection','drawbridgeSubstrate','ladderDirection','iceOrigin'])
+        if(val(key))flags|=enumIndex(key,val(key));
+    if(val('altarAlignment'))flags|={unaligned:0,chaotic:1,neutral:2,lawful:4}[val('altarAlignment')];
+    return flags;
+}
+
+export function readSavedTerrain(typ,flags){
+    const state={terrain:enumKey('terrain',typ)};
+    readTerrainFlags(typ,flags,(key,value,zero)=>{if(value!==zero)state[key]=value;});
+    return state;
+}
+
+export function writeSavedTerrain(state){
+    return [enumIndex('terrain',state.terrain),writeTerrainFlags((key,zero)=>state[key]??zero)];
+}
+
 export function readMap(level, lastSeen) {
     const width=80,height=21, columns={},memory={};
     for(let y=0;y<height;y++)for(let x=0;x<width;x++) {
         const tile=level.locations[x][y], i=y*width+x, typ=tile.typ, flags=tile.flags;
         const wall=typ>=1&&typ<=12, secret=typ===14, door=typ===23, bridge=typ===19||typ===34;
-        let used=0;
         function column(key,value,zero,group=columns){
             if(value===zero)return;
             (group[key]??=new Array(width*height).fill(zero))[i]=value;
         }
-        function bit(key,mask){used|=mask;column(key,!!(flags&mask),false);}
         column('terrain',enumKey('terrain',typ),'stone');
         if(wall||secret||door||typ===22||bridge)column('orientation',tile.horizontal?'horizontal':'vertical',null);
         else if(typ===28)column('fountainBlessed',!!tile.horizontal,false);
         else if(typ===31)column('graveDisturbed',!!tile.horizontal,false);
         else if(tile.horizontal)column('orientation','horizontal',null);
-        if(wall||secret){used|=7;column('wallMode',flags&7,null);}
-        if(typ===0||wall||typ===13||typ===22){bit('wallNonDiggable',8);bit('wallNonPassable',16);}
-        if(door||secret){
-            if(door) {
-                const kinds={0:'doorway',1:'broken',2:'open',4:'closed',8:'locked'};
-                used|=15;column('doorState',kinds[flags&15],null);
-            } else {used|=8;if(flags&8)column('doorState','locked',null);}
-            bit('doorTrapped',16);
-        }
-        if(bridge){used|=31;column('drawbridgeDirection',enumKey('drawbridgeDirection',flags&3),null);
-            column('drawbridgeSubstrate',enumKey('drawbridgeSubstrate',flags&28),null);}
-        if(typ===28){bit('fountainLooted',1);bit('fountainWarned',2);}
-        if(typ===30){bit('sinkLootedPudding',1);bit('sinkLootedDishwasher',2);bit('sinkLootedRing',4);}
-        if(typ===13){bit('treeLooted',1);bit('treeSwarmReleased',2);}
-        if(typ===29)bit('throneLooted',1);
-        if(typ===31)bit('graveEmpty',1);
-        if(typ===27){used|=3;if(flags&3)column('ladderDirection',enumKey('ladderDirection',flags&3),null);}
-        if(typ===33){used|=24;if(flags&24)column('iceOrigin',enumKey('iceOrigin',flags&24),null);}
-        if(typ===32){
-            const align=['unaligned','chaotic','neutral',null,'lawful'][flags&7];
-            if(!align)throw Error('Unsupported altar alignment '+flags);
-            used|=7;column('altarAlignment',align,null);bit('altarShrine',8);bit('altarSanctum',16);
-        }
-        column('terrainTransitionResidue',flags&~used,0);
+        readTerrainFlags(typ,flags,column);
         column(secret?'arborealSecretDoor':'digDownAllowed',!!tile.candig,false);
         column('lit',!!tile.lit,false);column('wasLit',!!tile.waslit,false);
         column('seenDirections',tile.seenv,0);column('roomEdge',!!tile.edge,false);
@@ -57,22 +87,12 @@ export function readMap(level, lastSeen) {
 export function writeMap(level, lastSeen, map) {
     if (map.width !== 80 || map.height !== 21 || map.cellOrder !== 'row-major-yx')
         throw Error('Unsupported NetHack map dimensions or cell order');
-    const bits={wallNonDiggable:8,wallNonPassable:16,doorTrapped:16,fountainLooted:1,fountainWarned:2,
-        sinkLootedPudding:1,sinkLootedDishwasher:2,sinkLootedRing:4,treeLooted:1,treeSwarmReleased:2,
-        throneLooted:1,graveEmpty:1,altarShrine:8,altarSanctum:16};
-    const doors={doorway:0,broken:1,open:2,closed:4,locked:8};
     for(let y=0;y<21;y++)for(let x=0;x<80;x++){
         const j=80*y+x,tile=level.locations[x][y];
         const val=(key,zero)=>map.columns[key]?.[j]??zero;
         tile.typ=enumIndex('terrain',val('terrain','stone'));
         tile.horizontal=Number(val('orientation')==='horizontal'||val('fountainBlessed',false)||val('graveDisturbed',false));
-        let flags=val('terrainTransitionResidue',0)|val('wallMode',0);
-        for(const [key,mask] of Object.entries(bits))if(val(key,false))flags|=mask;
-        if(val('doorState'))flags|=doors[val('doorState')];
-        for(const key of ['drawbridgeDirection','drawbridgeSubstrate','ladderDirection','iceOrigin'])
-            if(val(key))flags|=enumIndex(key,val(key));
-        if(val('altarAlignment'))flags|={unaligned:0,chaotic:1,neutral:2,lawful:4}[val('altarAlignment')];
-        tile.flags=flags;
+        tile.flags=writeTerrainFlags(val);
         tile.candig=Number(val(tile.typ===14?'arborealSecretDoor':'digDownAllowed',false));
         tile.lit=Number(val('lit',false));tile.waslit=Number(val('wasLit',false));
         tile.seenv=val('seenDirections',0);tile.edge=Number(val('roomEdge',false));

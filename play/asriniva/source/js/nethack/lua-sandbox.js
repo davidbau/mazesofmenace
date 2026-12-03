@@ -1,3 +1,4 @@
+import { buildExtensionLevel } from './extension-build.js';
 // Unchanged NHLUA policy on shared JavaScript storage and the existing Lua VM.
 import { nh_getenv } from '../ported/options.js';
 import callbackABI from './lua-callbacks-abi.json' with { type: 'json' };
@@ -119,6 +120,24 @@ export function enableLuaSandbox(environment, layouts) {
         if (environment.hasFunction('free_questpager')) environment.resolve('free_questpager')();
     };
     const policies = createNativeNhlua(env);
+    const ordinaryLoad = policies.load_lua;
+    policies.load_lua = (name, sandbox) => {
+        const installed = environment.extensions?.installed;
+        if (installed) {
+            const filename = memory.readString(environment.address(name));
+            for (const [moduleId, definition] of installed.definitions) {
+                const level = definition.levels.find(item => filename === item.id + '.lua');
+                if (level) {
+                    const L = policies.nhl_init(sandbox);
+                    if (!L) throw Error('Could not initialize Lua for ' + filename);
+                    const result = buildExtensionLevel(environment, L, filename, installed, moduleId, level);
+                    policies.nhl_done(L);
+                    return result ? 1 : 0;
+                }
+            }
+        }
+        return ordinaryLoad(name, sandbox);
+    };
     const convert = (type, value) => typeof type === 'object' ? (typeof value === 'string' && type.pointer ===
         'char' ? services.literal(value) : environment.address(value)) : value;
 

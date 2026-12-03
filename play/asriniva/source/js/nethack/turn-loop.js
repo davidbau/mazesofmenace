@@ -135,6 +135,12 @@ export function enableTurnLoop(environment,layouts,startup){
   movement:actorField('umovement')/2,moved:actorField('umoved'),levelChange:actorField('utotype'),
   turnTaken:turnField('move'),monstersMoving:turnField('mon_moving'),
  });
+ C.extensionEndTurn = () => {
+     const modules = environment.extensions;
+     if (!modules?.installed?.hasListeners('end_turn')) return;
+     modules.dispatch('end_turn', {timeSpent:!!C.svc.context.move});
+     environment.resolve('flush_screen')(1);
+ };
  const native={
   moveloop_preamble:resuming=>allmain.moveloop_preamble(resuming,C),
   moveloop_core:()=>allmain.moveloop_core(C),

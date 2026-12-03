@@ -1,3 +1,4 @@
+import { installNativeTypes } from './extension-types.js';
 import { initializeExtensionDungeon } from './extension-dungeon.js';
 import { showExtensionMenu } from './extensions.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
@@ -127,7 +128,10 @@ export function enableGameStartup(environment, layouts, creation) {
     }, alignment);
     Object.defineProperty(env, 'genders', { value: roleEnv.genders });
     env.prepareExtensions = () => environment.prepareExtensions?.();
-    env.init_dungeons = () => initializeExtensionDungeon(environment, views);
+    env.init_dungeons = () => {
+        installNativeTypes(environment);
+        return initializeExtensionDungeon(environment, views);
+    };
     environment.register('game-startup', { newgame, welcome }, env);
     return {
         environment: env,

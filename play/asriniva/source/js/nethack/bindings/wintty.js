@@ -259,8 +259,16 @@ export function callWintty(services,L,name,...args){
         if(entry.services!==services)throw new Error('Fixed WINTTY service owner changed');
         if(name===null)return;
         const C=entry.environment,saved=services.stackSave();
+        const filePager = name === 'tty_display_file';
+        const owner = services.moduleKey;
+        if (filePager) owner.filePagerDepth = (owner.filePagerDepth ?? 0) + 1;
         C.nativeState.enter();
-        try{return C.nativeNamespace[name](...args);}finally{C.nativeState.leave();services.stackRestore(saved);}
+        try { return C.nativeNamespace[name](...args); }
+        finally {
+            if (filePager) owner.filePagerDepth--;
+            C.nativeState.leave();
+            services.stackRestore(saved);
+        }
     }
     if(!entry){
         const slot={current:services};

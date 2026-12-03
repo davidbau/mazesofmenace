@@ -413,7 +413,7 @@ function describe_level(buf, dflgs)
     let ret = 1;
 
     if (C.Is_knox(C.u.uz)) {
-        C.Sprintf(buf, "%s", C.svd.dungeons[C.u.uz.dnum].dname, C.varargs(22));
+        C.Sprintf(buf, "%s", (C.branchDisplayName?.(C.u.uz.dnum) || C.svd.dungeons[C.u.uz.dnum].dname), C.varargs(22));
         addbranch = 0;
     } else if (C.In_quest(C.u.uz)) {
         C.Sprintf(buf, "Home %d", C.dunlev(C.u.uz), C.varargs(23));
@@ -433,7 +433,7 @@ function describe_level(buf, dflgs)
         ret = 0;
     }
     if (addbranch) {
-        C.Sprintf(C.eos(buf), ", %s", C.svd.dungeons[C.u.uz.dnum].dname, C.varargs(26));
+        C.Sprintf(C.eos(buf), ", %s", (C.branchDisplayName?.(C.u.uz.dnum) || C.svd.dungeons[C.u.uz.dnum].dname), C.varargs(26));
         C.strsubst(buf, "The ", "the ");
     }
     if (addspace)

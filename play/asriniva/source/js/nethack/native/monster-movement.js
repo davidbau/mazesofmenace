@@ -662,7 +662,12 @@ function m_postmove_effect(mtmp)
  * code. --KAA
  */
 function dochug(mtmp)
+{
+    const turn = C.nativeState?.extensionMonsterTurn;
+    return turn ? turn(mtmp,monsterTurn,C.mon_offmap) : monsterTurn(mtmp);
+}
 
+function monsterTurn(mtmp)
 {
     let mdat;
     let status = C.int(C.MMOVE_NOTHING);

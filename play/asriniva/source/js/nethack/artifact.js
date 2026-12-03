@@ -55,6 +55,8 @@ export function upgradeArtifact(environment, layouts, legacy) {
         writable: true,
         configurable: true
     });
+    local.useExtensionObject = obj => environment.extensionUseObject?.(address(obj), 'invoke');
+    local.extensionInvokable = index => environment.extensionInvokable?.(index);
     const schemas = Object.values(abi.schemas),
         locate = (kind, p, index) => {
             const row = schemas[kind],
@@ -204,6 +206,8 @@ export function upgradeArtifact(environment, layouts, legacy) {
             .artifactSize : name === 'artiexist' ? 34 * L.arti_infoSize : 33 * 2)
     }));
     context = createArtifactEnvironment(local, L, source);
+    const artifactTable=environment.extensionTableLengths.get(environment.requireGlobal('artilist'));
+    if(artifactTable)context.NROFARTIFACTS=artifactTable.length-2;
     Object.assign(context.state, legacy.state);
     legacy.state = context.state;
     for (const row of tables)

@@ -529,6 +529,7 @@ function finishCommand(C, state)
         C.nhl_pcall_handle(C.gl.luacore, 1, 0, "moveloop_core", C.NHLpa_panic);
         C.lua_settop(C.gl.luacore, 0);
     }
+    C.extensionEndTurn?.();
 }
 
 export function maybe_do_tutorial(C = activeContext())

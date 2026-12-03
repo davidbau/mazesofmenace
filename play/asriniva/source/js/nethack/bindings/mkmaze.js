@@ -27,6 +27,7 @@ export function createMkmazeEnvironment(services){
    if(m){const t=m[1],stride=t.includes('*')?8:+types[t].slice(1)/8;row.values.forEach((v,i)=>{env.cell(at+i*stride,t).value=v;});}
    else {const name=row.type.replace(/^(struct|union) /,''),fields=schema.schema[name].fields;if(row.values.length!==fields.length)throw Error('Review MKMAZE static initializer '+row.name);row.values.forEach((v,i)=>{env.field(at,name,fields[i].name).value=v;});}
   }else env.cell(at,row.type).value=row.values;
+  services.initializedStatic?.(at,row.size);
  }
  env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
  env.nativeNamespace=createNativeAddressNamespace(env);

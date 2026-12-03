@@ -474,6 +474,9 @@ export function can_do_extcmd(extcmd)
         }
         C.lua_settop(C.field(C.gl, "instance_globals_l", "luacore").value, 0);
     }
+    const extension = C.extensionBeforeCommand?.(C.field(extcmd, "ext_func_tab", "ef_txt").value);
+    if (extension === false) return 0;
+    if (extension === 'handled') return -1;
     if (Number(!!(Number(!(C.field(C.flags, "flag", "debug").value)) && (C.i32((ecflags & 4)))))) {
         C.variadic(0, C.unavailcmd, C.field(extcmd, "ext_func_tab", "ef_txt").value);
         return (C.i8(0));
@@ -498,7 +501,8 @@ export function doextcmd()
         if (Number(idx < 0)) return 0;
         /* quit */
         (func = C.field((C.extcmdlist + Number(idx) * C.sizes["struct ext_func_tab"]), "ext_func_tab", "ef_funct").value);
-        if (Number(!(can_do_extcmd((C.extcmdlist + Number(idx) * C.sizes["struct ext_func_tab"]))))) return 0;
+        const allowed = can_do_extcmd((C.extcmdlist + Number(idx) * C.sizes["struct ext_func_tab"]));
+        if (!allowed) return 0;
         if (Number(!!(C.i32(C.field(C.iflags, "instance_flags", "menu_requested").value)
             && Number(!(accept_menu_prefix((C.extcmdlist + Number(idx) * C.sizes["struct ext_func_tab"]))))))) {
             C.variadic(2, C.literal("'%s' prefix has no effect for the %s command."), C.visctrl(cmd_from_func(C.functionPointer("do_reqmenu"))), C.field((C.extcmdlist + Number(idx) * C.sizes["struct ext_func_tab"]), "ext_func_tab", "ef_txt").value);
@@ -506,7 +510,7 @@ export function doextcmd()
         }
         /* tell rhack() what command is actually executing */
         (C.field(C.ge, "instance_globals_e", "ext_tlist").value = (C.extcmdlist + Number(idx) * C.sizes["struct ext_func_tab"]));
-        (retval = C.callProc((func), "int (void)"));
+        (retval = allowed === -1 ? 1 : C.callProc((func), "int (void)"));
     } while (Number(func == C.functionPointer("doextlist")));
     return retval;
 }
@@ -4309,10 +4313,13 @@ export function rhack(key, commandInput)
                 else (tlist = (C.field(C.gc, "instance_globals_c", "cmd_bind").value ? C.field(C.field(C.gc, "instance_globals_c", "cmd_bind").value, "Cmd_bind", "cmd").value : 0));
             /* current - use key to directly index cmdlist array */
             if (Number(tlist != 0)) {
-                if (Number(!(can_do_extcmd(tlist)))) {
+                const allowed = can_do_extcmd(tlist);
+                if (!allowed) {
                     /* can_do_extcmd() already gave a message */
                     reset_cmd_vars((C.i8(1)));
                     (res = 0);
+                } else if (allowed === -1) {
+                    res = 1;
                 } else if (Number(!!(Number(!!(prefix_seen
                     && Number(!((C.u32((C.field(tlist, "ext_func_tab", "flags").value & C.u32(512))))))))
                     && Number(!((C.u32((C.field(tlist, "ext_func_tab", "flags").value & C.u32(((C.i32(was_m_prefix) ? 128 : 256))))))))))) {

@@ -145,8 +145,32 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
         } else if (name === 'xwaitforspace') args[0] = text(args[0]);
         return args;
     };
+    let waitSequence = 0;
     function waitForSpace(characters) {
+        const sequence = ++waitSequence;
         const allowed = text(characters);
+        const accepted = allowed ? memory.readString(allowed) : '';
+        const dismiss = context.ttyDisplay?.dismiss_more ?? 10;
+        environment.waitingForSpace = !environment.retainedMenuInput && !!context.iflags.cbreak
+            && (accepted.includes(' ') || dismiss === 32) && {
+                page: environment.finalTextPage,
+                acceptMessageReturn: key => {
+                    // Only topl.c more() passes this exact list; message menus set dismiss_more.
+                    if (key !== 10 || accepted !== '\x1b ' || dismiss !== 0) return false;
+                    if (sequence === waitSequence && context.morc === 32) context.morc = 0;
+                    return true;
+                },
+                acknowledge: key => {
+                    if (sequence !== waitSequence || context.morc !== 32
+                        || context.ttyDisplay?.dismiss_more !== dismiss) return false;
+                    context.morc = key === 27 ? 27 : 0;
+                    if (key === 27) context.ttyDisplay.dismiss_more = 1;
+                    return true;
+                },
+                rejects: key => key > 0 && key !== 10 && key !== 13 && key !== 27 && key !== dismiss
+                    && !accepted.includes(String.fromCharCode(key)),
+                ring: () => context.tty_nhbell()
+            };
         try {
             return getline.xwaitforspace(allowed, context);
         } catch (error) {
@@ -159,6 +183,8 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
                 };
             }
             throw error;
+        } finally {
+            environment.waitingForSpace = false;
         }
     }
     waitForSpace.nativeDirect = true;

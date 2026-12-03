@@ -32,6 +32,7 @@ export function enableRuntimeInfo(environment, layouts) {
         return result;
     };
     const mdServices = {
+        randomDevice: environment.randomDevice,
         heap: () => memory.HEAPU8,
         storage: i => storage[i],
         literal: services.literal,

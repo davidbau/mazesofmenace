@@ -1426,6 +1426,7 @@ export function dokick()
         return C.ECMD_TIME;
     }
     C.gm.maploc = C.levl[x][y];
+    if (C.extensionKick?.(x,y) === false) return C.ECMD_TIME;
 
     /*
      * The next five tests should stay in their present order:

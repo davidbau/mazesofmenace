@@ -1,4 +1,4 @@
-import { C } from '../c-runtime/context.js';
+import { C, withCEnvironment } from '../c-runtime/context.js';
 /* NetHack 5.0	sp_lev.c	$NHDT-Date: 1737610109 2025/01/22 21:28:29 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.373 $ */
 /*      Copyright (c) 1989 by Jean-Christophe Collet */
 /* NetHack may be freely redistributed.  See license for details. */
@@ -2047,6 +2047,7 @@ export function create_monster(m, croom)
         if (C.i32((C.i32(C.field(m, "monster", "has_invent").value) & 1))) {
             (C.cell(C.invent_carrying_monster, "struct monst *").value = mtmp);
         }
+        C.builderEntity?.('monster',mtmp);
     }
     } finally {C.stackRestore(stackFrame); }
 }
@@ -2958,13 +2959,14 @@ export function get_table_monclass(L)
 
 export function find_montype(L, s, mgender)
 {
+    const moduleType = C.extensionTypeIndex?.('monster', s);
     const stackFrame = C.stackSave();
     try {
     let i;
     let mgendAddress = C.stackAlloc(4);
     C.cell(mgendAddress, "int").value = C.NEUTRAL;
-    (i = C.name_to_monplus(s, 0, mgendAddress));
-    if (Number(!!(Number(i >= C.LOW_PM) && Number(i < C.NUMMONS)))) {
+    (i = moduleType ?? C.name_to_monplus(s, 0, mgendAddress));
+    if (Number(!!(Number(i >= C.LOW_PM) && (moduleType || Number(i < C.NUMMONS))))) {
         if (Number(!!((Number((C.u64((C.field(((C.mons + Number(i) * C.sizes["struct permonst"])), "permonst", "mflags2").value & C.u64(65536n)))) != C.u64(0n)))
             || (Number((C.u64((C.field(((C.mons + Number(i) * C.sizes["struct permonst"])), "permonst", "mflags2").value & C.u64(131072n)))) != C.u64(0n)))))) (C.cell(mgendAddress, "int").value = ((Number((C.u64((C.field(((C.mons + Number(i) * C.sizes["struct permonst"])), "permonst", "mflags2").value & C.u64(131072n)))) != C.u64(0n))) ? C.FEMALE : C.MALE));
             else (C.cell(mgendAddress, "int").value = ((Number(C.cell(mgendAddress, "int").value == C.FEMALE)) ? C.FEMALE : ((Number(C.cell(mgendAddress, "int").value == C.MALE)) ? C.MALE : ((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("sp_lev.c"), 3156, (C.literal("find_montype"))), C.rn2(2))) : C.rn2(2))))));
@@ -3176,6 +3178,7 @@ export function lspo_monster(L)
         C.nhl_pcall_handle(L, 0, 0, C.literal("lspo_monster"), C.i32(C.NHLpa_panic));
         spo_end_moninvent();
     } else C.lua_settop(L, C.i32((C.i32((-(1))) - 1)));
+    C.deferBuilderClose?.(withCEnvironment.bind(null, C, spo_end_moninvent));
     do {
         if (C.field(C.field(tmpmons, "monster", "name").address, "str_or_len", "str").value) C.free((C.field(C.field(tmpmons, "monster", "name").address, "str_or_len", "str").value));
     } while (0);
@@ -3242,6 +3245,8 @@ export function get_table_objclass(L)
 /* find object otyp by text s (optionally considering oclass) */
 export function find_objtype(L, s, oclass)
 {
+    const moduleType = C.extensionTypeIndex?.('object', s);
+    if (moduleType) return moduleType;
     oclass = C.i8(oclass);
     if (Number(!!(s && C.i32(C.cell(s, "char").value)))) {
         let i;
@@ -3473,7 +3478,10 @@ export function lspo_object(L)
         C.nhl_push_obj(L, otmp);
         C.nhl_pcall_handle(L, 1, 0, C.literal("lspo_object"), C.i32(C.NHLpa_panic));
     } else C.lua_settop(L, C.i32((C.i32((-(1))) - 1)));
-    if (Number((C.i32((C.i32(C.field(tmpobj, "object", "containment").value) & 2))) != 0)) spo_pop_container();
+    C.builderEntity?.('object',otmp);
+    if (Number((C.i32((C.i32(C.field(tmpobj, "object", "containment").value) & 2))) != 0)) {
+        if (!C.deferBuilderClose?.(withCEnvironment.bind(null, C, spo_pop_container))) spo_pop_container();
+    }
     do {
         if (C.field(C.field(tmpobj, "object", "name").address, "str_or_len", "str").value) C.free((C.field(C.field(tmpobj, "object", "name").address, "str_or_len", "str").value));
     } while (0);

@@ -175,6 +175,7 @@ export function enableMessages(environment, layouts) {
             ...abi.initialState
         },
         context = createPlineEnvironment(local, L, state);
+    owner.plineState = state;
     context.chronicle = owner.chronicle = [];
     context.messageText = value => typeof value === 'string' ? value.split('\0', 1)[0] : memory.readString(
         address(value));

@@ -595,7 +595,7 @@ export function sys_random_seed()
     let pid = C.u64(C.getpid());
     let no_seed = (C.i8(1));
     let fptr;
-    (fptr = C.fopen(C.literal("/dev/random"), C.literal("r")));
+    (fptr = C.fopen(C.literal(C.randomDevice ?? "/dev/random"), C.literal("r")));
     if (fptr) {
         C.fread(seed.address, BigInt(8), C.u64(1), fptr);
         (C.global("has_strong_rngseed").value = (C.i8(1)));

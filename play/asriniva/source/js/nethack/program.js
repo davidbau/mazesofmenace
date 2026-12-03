@@ -168,6 +168,7 @@ export function createStandaloneProgram({
     return {
         environment,
         stdio,
+        commandState: { movement: heroMovement.context.state, turn: turn.state },
         terminal: window.terminal,
         resumeCommand: turn.resumeCommand,
         run(argv = [], {

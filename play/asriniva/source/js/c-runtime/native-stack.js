@@ -54,5 +54,22 @@ export function createNativeStack(memory,{chunkBytes=65536}={}){
   cursor=chunkMarks[index];offset=offsetMarks[index];
   tokens.length=chunkMarks.length=offsetMarks.length=reservationMarks.length=index;
  }
- return{stackSave,stackRestore,stackAlloc:alloc,stackPosition:()=>cursor+':'+offset+':'+reservations.length};
+ // Heap bytes and allocations are restored by the command checkpoint. Keep
+ // the original chunk objects too: a live reservation closes over its chunk.
+ function captureStackChunks() {
+  const saved = chunks.map(chunk => ({chunk, base:chunk.base, capacity:chunk.capacity, used:chunk.used}));
+  const depth = tokens.length, mark = tokens.at(-1), at = cursor, savedOffset = offset;
+  const count = reservations.length;
+  return () => {
+   if (tokens.length !== depth || tokens.at(-1) !== mark || cursor !== at
+       || offset !== savedOffset || reservations.length !== count) return false;
+   chunks.length = saved.length;
+   for (const [i, {chunk, base, capacity, used}] of saved.entries()) {
+    Object.assign(chunk, {base, capacity, used});
+    chunks[i] = chunk;
+   }
+   return true;
+  };
+ }
+ return{stackSave,stackRestore,stackAlloc:alloc,captureStackChunks,stackPosition:()=>cursor+':'+offset+':'+reservations.length};
 }

@@ -96,7 +96,7 @@ export function createOInitEnvironment(services, layout, namespace) {
         (i,v)=>view()['set'+kind](at+i*width,Number(v),true),at);
     const objectBase=global(0);
     const objects=fixedCatalogue
-        ? Array.from({length:layout.NUM_OBJECTS},(_,i)=>objectClass(objectBase+i*layout.objectClassSize))
+        ? Array.from({length:services.nativeObjectCount ?? layout.NUM_OBJECTS},(_,i)=>objectClass(objectBase+i*layout.objectClassSize))
         : indexed(i=>objectClass(global(0)+i*layout.objectClassSize));
     const obj_descr=indexed(i=>{const at=global(1)+i*layout.descriptorSize,obj={address:at};
         for(const k of['oc_name','oc_descr'])ptrField(obj,k,()=>at+layout['descr_'+k]);return obj;});

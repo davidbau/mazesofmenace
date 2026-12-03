@@ -1,3 +1,4 @@
+import { dispatchPositionEvent } from './extensions.js';
 import { validateServiceCoercions } from './service-coercions.js';
 import publicFunctions from './public-functions.json' with { type: 'json' };
 import { recordNativeRngCaller } from './native/rng-output.js';
@@ -45,6 +46,7 @@ export function enableDokick(environment, layouts) {
         size: transport.ulong
     };
     const local = Object.create(services);
+    local.extensionBox = index => environment.extensionBox?.(index);
     validateServiceCoercions('DOKICK', abi.calls, publicFunctions.functions, coerce);
     for (const [name, row] of Object.entries(abi.calls)) {
         const ret = row.prototype.slice(0, row.prototype.indexOf('(')).trim();
@@ -82,6 +84,7 @@ export function enableDokick(environment, layouts) {
     const callback = (name, sig) => environment.functionPointer('dokick::' + name, sig, (...args) => call(
         name, ...args));
     Object.assign(local, {
+        extensionKick: (x,y) => dispatchPositionEvent(environment,'hero_kick',x,y),
         moduleKey: environment,
         heap: () => memory.HEAPU8,
         literal: services.literal,

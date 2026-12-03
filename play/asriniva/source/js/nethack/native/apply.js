@@ -4280,6 +4280,17 @@ function doapply()
         return C.ECMD_TIME; /* evading your grasp costs a turn; just be
                              grateful that you don't drop it as well */
 
+    const handled = C.useExtensionObject?.(obj.value);
+    if (handled === true || handled === 'used_up') {
+        if (handled === 'used_up') C.useup(obj.value);
+        return C.ECMD_TIME;
+    }
+    if (handled === 'box') return C.use_container(obj, 1, 0);
+    if (handled === false) {
+        C.pline("Sorry, I don't know how to use that.");
+        return C.ECMD_OK;
+    }
+
     if (obj.value.oclass == C.WAND_CLASS)
         return do_break_wand(obj.value);
 

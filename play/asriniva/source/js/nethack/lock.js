@@ -17,6 +17,8 @@ export function enableLock(environment, layouts) {
         services.literal(v) : address(v), resolve = n => environment.hasFunction(n) ? environment.resolve(n) :
         typeof services[n] === 'function' ? services[n] : environment.resolve(n), local = Object.create(
             services);
+    local.extensionBox = index => environment.extensionBox?.(index);
+    local.notifyBroken = obj => environment.extensionUseObject?.(text(obj), 'broken');
     for (const [k, v] of Object.entries(abi.layout))
         if (L[k] !== v) throw new Error('Review LOCK ABI ' + k);
     const scalar = (t, v) => {

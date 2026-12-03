@@ -149,7 +149,7 @@ export function createLockEnvironment(services, layout, namespace) {
         u_at: (x,y) => u.ux === x && u.uy === y,
         Role_if: pm => view().getInt16(global(12) + layout.roleMnum, true) === pm,
         IS_DOOR: typ => typ === layout.DOOR,
-        Is_box: obj => obj.otyp === layout.LARGE_BOX || obj.otyp === layout.CHEST,
+        Is_box: obj => obj.otyp === layout.LARGE_BOX || obj.otyp === layout.CHEST || !!services.extensionBox?.(obj.otyp),
         carried: obj => obj.where === layout.OBJ_INVENT,
         any_quest_artifact: obj => obj.oartifact >= layout.ART_ORB_OF_DETECTION,
         is_weptool: obj => obj.oclass === layout.TOOL_CLASS && objects[obj.otyp].oc_skill !== layout.P_NONE,

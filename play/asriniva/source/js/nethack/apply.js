@@ -30,6 +30,7 @@ export function enableApply(environment, layouts) {
     const resolve = n => native.functions.get(n) ?? (environment.hasFunction(n) ? environment.resolve(n) :
         typeof services[n] === 'function' ? services[n] : environment.resolve(n));
     const local = Object.create(services);
+    local.useExtensionObject = obj => environment.extensionUseObject?.(address(obj), 'apply');
     for (const n of abi.globals) Object.defineProperty(local, n, {
         value: undefined,
         writable: true,

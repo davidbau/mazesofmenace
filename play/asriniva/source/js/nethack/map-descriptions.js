@@ -35,7 +35,8 @@ function symbol(env,s,name) {
 }
 
 function change(env,levelId,spec,replace){
-    const {x,y,text,glyph,color}=spec,s=state(env);
+    const {x,y,text,glyph}=spec,s=state(env);
+    let color=spec.color;
     if(!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20)throw TypeError('Invalid map-description position');
     const id=80*y+x;
     let level=s.levels.get(levelId);
@@ -50,7 +51,13 @@ function change(env,levelId,spec,replace){
         if(typeof glyph!=='string'||!glyph.startsWith('S_'))throw TypeError('Invalid map glyph');
         symbol(env,s,glyph);
     }
-    if(color!=null&&!enums.color.some(c=>c.key===color))throw TypeError('Invalid map color '+color);
+    if(color!=null&&!enums.color.some(c=>c.key===color)){
+        const index=typeof color==='string' && !/^\d/.test(color)
+            ?env.resolve('match_str2clr')(env.services.literal(color),1):-1;
+        const entry=enums.color.find(c=>c.cIndex===index);
+        if(!entry)throw TypeError('Invalid map color '+color);
+        color=entry.key;
+    }
     if(prev?.text===text&&prev.glyph===(glyph??undefined)&&prev.color===(color??undefined))return false;
     if(!level){level=new Map();s.levels.set(levelId,level);}
     level.set(id,{position:[x,y],text,...glyph!=null&&{glyph},...color!=null&&{color}});
@@ -68,6 +75,16 @@ export function setMapDescription(env,spec,{replace=false,refresh=false}={}) {
 export function getMapDescription(env,x,y) {
     const s=owners.get(env);
     return s?.levels.get(currentLevel(s))?.get(y*80+x);
+}
+
+export function captureMapDescriptions(env) {
+    const saved = owners.get(env);
+    // Entries are replaced as whole records by change().
+    const levels = saved && [...saved.levels].map(([id, rows]) => [id, [...rows]]);
+    return () => {
+        if (saved) saved.levels = new Map(levels.map(([id, rows]) => [id, new Map(rows)]));
+        else owners.delete(env);
+    };
 }
 
 export function forgetMapDescriptions(env,levelId) {

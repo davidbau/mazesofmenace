@@ -2221,6 +2221,12 @@ export function dodip()
     if (C.inaccessible_equipment(obj, "dip", 0))
         return C.int(C.ECMD_OK);
 
+    const handled = C.useExtensionObject?.(obj);
+    if (handled === true || handled === 'used_up') {
+        if (handled === 'used_up') C.useup(obj);
+        return C.int(C.ECMD_TIME);
+    }
+
     is_hands = C.int(C.samePtr(obj, C.hands_obj));
     shortestname = (((((is_hands || C.is_plural(obj)) ? 1 : 0) || C.pair_of(obj)) ? 1 : 0)) ? "them"
                                                                 : "it";

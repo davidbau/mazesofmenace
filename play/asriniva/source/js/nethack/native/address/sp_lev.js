@@ -2131,6 +2131,7 @@ function create_monster(m,croom)
         if(C.i32((C.i32(R238(m))&1))) {
             (C.cell(C.invent_carrying_monster,"struct monst *").value=mtmp);
         }
+        C.builderEntity?.('monster',mtmp);
     }
     } finally {C.stackRestore(stackFrame); }
 }
@@ -2960,11 +2961,12 @@ function get_table_monclass(L)
 
 function find_montype(L,s,mgender)
 {
+    const moduleType = C.extensionTypeIndex?.('monster', s);
     const stackFrame=C.stackSave();
     try {
     let i; let mgendAddress=C.stackAlloc(4); WC5(mgendAddress,C.NEUTRAL);
-    (i=C.name_to_monplus(s,0,mgendAddress));
-    if(Number(!!(Number(i>=C.LOW_PM)&&Number(i<C.NUMMONS)))) {
+    (i=moduleType ?? C.name_to_monplus(s,0,mgendAddress));
+    if(Number(!!(Number(i>=C.LOW_PM)&&(moduleType || Number(i<C.NUMMONS))))) {
         if(Number(!!((Number((C.u64((R308(C.mons+Number(i)*C.sizes["struct permonst"])&C.u64(65536n))))!=C.u64(0n)))||(Number((C.u64((R308(C.mons+Number(i)*C.sizes["struct permonst"])&C.u64(131072n))))!=C.u64(0n)))))) (WC5(mgendAddress,(Number((C.u64((R308(C.mons+Number(i)*C.sizes["struct permonst"])&C.u64(131072n))))!=C.u64(0n)))?C.FEMALE:C.MALE));
  else (WC5(mgendAddress,(Number(RC5(mgendAddress)==C.FEMALE))?C.FEMALE:((Number(RC5(mgendAddress)==C.MALE))?C.MALE:((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("sp_lev.c",3156,"find_montype"),C.rn2(2))):C.rn2(2))))));
         if(mgender) (WC5(mgender,RC5(mgendAddress)));
@@ -3163,6 +3165,7 @@ function lspo_monster(L)
         C.nhl_pcall_handle(L,0,0,C.literal("lspo_monster"),C.i32(C.NHLpa_panic));
         spo_end_moninvent();
     } else C.lua_settop(L,C.i32((C.i32((-(1)))-1)));
+    C.deferBuilderClose?.(spo_end_moninvent);
     do {
         if(R362(A214(tmpmons))) C.free((R362(A214(tmpmons))));
     } while(0);
@@ -3229,6 +3232,8 @@ function get_table_objclass(L)
 /* find object otyp by text s (optionally considering oclass) */
 function find_objtype(L,s,oclass)
 {
+    const moduleType = C.extensionTypeIndex?.('object', s);
+    if (moduleType) return moduleType;
     oclass=C.i8(oclass);
     if(Number(!!(s&&C.i32(RC0(s))))) {
         let i;
@@ -3436,7 +3441,10 @@ function lspo_object(L)
         C.nhl_push_obj(L,otmp);
         C.nhl_pcall_handle(L,1,0,C.literal("lspo_object"),C.i32(C.NHLpa_panic));
     } else C.lua_settop(L,C.i32((C.i32((-(1)))-1)));
-    if(Number((C.i32((C.i32(R289(tmpobj))&2)))!=0)) spo_pop_container();
+    C.builderEntity?.('object',otmp);
+    if(Number((C.i32((C.i32(R289(tmpobj))&2)))!=0)) {
+        if (!C.deferBuilderClose?.(spo_pop_container)) spo_pop_container();
+    }
     do {
         if(R362(A281(tmpobj))) C.free((R362(A281(tmpobj))));
     } while(0);

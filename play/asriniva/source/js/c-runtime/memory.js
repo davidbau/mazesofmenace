@@ -10,7 +10,7 @@ export const address = value => {
 };
 export function createMemoryServices(memory,{nativeStack=false}={}) {
     const stack = [], marks = new Set(), literals = new Map(), schemas = new Map();
-    let markSequence=0;
+    let markSequence=0, literalArena;
     const read = (kind, at) => {
         if (!(kind in types)) throw new TypeError('Unknown C scalar '+kind);
         at = address(at); memory.bounds(at,types[kind]);
@@ -86,7 +86,31 @@ export function createMemoryServices(memory,{nativeStack=false}={}) {
         moduleKey:Object.freeze({}),heap:()=>memory.HEAPU8,signedHeap:()=>memory.HEAP8,
         malloc:n=>memory.malloc(Number(n)),calloc:(n,s)=>memory.calloc(Number(n),Number(s)),
         realloc:(p,n)=>memory.realloc(address(p),Number(n)),free:p=>memory.free(address(p)),
-        literal(text) {if(!literals.has(text))literals.set(text,memory.cstring(text));return literals.get(text);},
+        // A command retry rewinds game allocations. Interned strings live for
+        // the whole engine and keep their addresses across that rewind.
+        commandLiteralArena() {
+            if (!literalArena) {
+                const capacity = 65536, base = memory.malloc(capacity);
+                if (!base) throw RangeError('Unable to reserve command literal storage');
+                literalArena = { base, capacity, used: 0, overflow: 0 };
+            }
+            return literalArena;
+        },
+        literal(text) {
+            if (!literals.has(text)) {
+                const bytes = Math.ceil((text.length + 1) / 16) * 16;
+                if (literalArena && literalArena.used + bytes <= literalArena.capacity) {
+                    const at = literalArena.base + literalArena.used;
+                    memory.writeString(at, text);
+                    literalArena.used += bytes;
+                    literals.set(text, at);
+                } else {
+                    if (literalArena) literalArena.overflow++;
+                    literals.set(text, memory.cstring(text));
+                }
+            }
+            return literals.get(text);
+        },
         address,read,write,load:read,store:write,
         pointer:p=>read('ptr',p),storePointer:(p,v)=>write('ptr',p,v),
         loadChar:p=>read('Int8',p),loadByte:p=>read('Uint8',p),

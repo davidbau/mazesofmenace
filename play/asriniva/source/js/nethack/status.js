@@ -88,6 +88,16 @@ export function enableStatus(environment, layouts) {
         nativeOwner: owner,
         dataInitialized: false,
         moduleKey: environment,
+        branchDisplayName: dnum => {
+            const extensions = environment.extensions?.installed;
+            if (!extensions) return;
+            const branch = owner.nativeRecords.record('struct instance_globals_saved_d',
+                environment.requireGlobal('svd')).dungeon_topology.d_sokoban_dnum;
+            if (dnum === branch) {
+                for (const def of extensions.definitions.values())
+                    if (def.nativeRole === 'sokoban') return services.literal(def.displayName);
+            }
+        },
         heap: () => memory.HEAPU8,
         signedHeap: () => memory.HEAP8,
         literalLength: v => v.length,

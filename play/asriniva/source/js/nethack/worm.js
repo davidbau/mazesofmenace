@@ -91,6 +91,7 @@ export function enableWorms(environment, layouts) {
         owner.functions.set('worm_cross', cross);
         namespace.worm_cross = cross;
     }
+    environment.withWormSegments = callback => withWormEnvironment(bridge, L, state, callback);
     environment.register('worms', namespace);
     return {
         state,

@@ -519,12 +519,12 @@ export function tty_player_selection() {
  * Always called after init_nhwindows() and before
  * init_sound_disp_gamewindows().
  */
-export function tty_askname() {
+export function tty_askname(saved) {
     C.declareStatic("tty_askname.who_are_you", "const char[14]", C.literal("Who are you? "));
     let c;
-    let ct;
-    let tryct = 0;
-    if (Number(!!((C.iflags).wc2_selectsaved && Number(!((C.iflags).renameinprogress))))) switch (C.restore_menu(C.BASE_WINDOW)) {
+    let ct = saved?.length ?? 0;
+    let tryct = saved?.tries ?? 0;
+    if (!saved && Number(!!((C.iflags).wc2_selectsaved && Number(!((C.iflags).renameinprogress))))) switch (C.restore_menu(C.BASE_WINDOW)) {
         case (C.int((-1))):
             bail(C.literal("Until next time then..."));
 /* quit */
@@ -538,19 +538,28 @@ export function tty_askname() {
 /* svp.plname[] has been set */
     }
 /* SELECTSAVED */
-    C.callLocal(tty_putstr, C.BASE_WINDOW, 0, C.literal(""));
+    if (!saved) C.callLocal(tty_putstr, C.BASE_WINDOW, 0, C.literal(""));
     do {
-        if (Number((tryct = C.int((tryct + 1))) > 1)) {
-            if (Number(tryct > 10)) bail(C.literal("Giving up after 10 tries.\n"));
-            tty_curs(C.BASE_WINDOW, 1, C.int(C.long(((C.deref(C.ptrAdd(C.wins, C.BASE_WINDOW, "struct WinDesc *"), "struct WinDesc *")).cury - C.long(1)))));
-            C.callLocal(tty_putstr, C.BASE_WINDOW, 0, C.literal("Enter a name for your character..."));
-/* erase previous prompt (in case of ESC after partial response) */
-            (tty_curs(C.BASE_WINDOW, 1, C.int((C.deref(C.ptrAdd(C.wins, C.BASE_WINDOW, "struct WinDesc *"), "struct WinDesc *")).cury)), C.cl_end());
+        if (!saved) {
+            if (Number((tryct = C.int((tryct + 1))) > 1)) {
+                if (Number(tryct > 10)) bail(C.literal("Giving up after 10 tries.\n"));
+                tty_curs(C.BASE_WINDOW, 1, C.int(C.long(((C.deref(C.ptrAdd(C.wins, C.BASE_WINDOW, "struct WinDesc *"), "struct WinDesc *")).cury - C.long(1)))));
+                C.callLocal(tty_putstr, C.BASE_WINDOW, 0, C.literal("Enter a name for your character..."));
+                /* erase previous prompt (in case of ESC after partial response) */
+                (tty_curs(C.BASE_WINDOW, 1, C.int((C.deref(C.ptrAdd(C.wins, C.BASE_WINDOW, "struct WinDesc *"), "struct WinDesc *")).cury)), C.cl_end());
+            }
+            C.callLocal(tty_putstr, C.BASE_WINDOW, 0, C.staticCell("tty_askname.who_are_you").value);
+            tty_curs(C.BASE_WINDOW, C.int((BigInt(C.sizeof("const char[14]")))), C.int(C.long(((C.deref(C.ptrAdd(C.wins, C.BASE_WINDOW, "struct WinDesc *"), "struct WinDesc *")).cury - C.long(1)))));
+            (ct = 0);
         }
-        C.callLocal(tty_putstr, C.BASE_WINDOW, 0, C.staticCell("tty_askname.who_are_you").value);
-        tty_curs(C.BASE_WINDOW, C.int((BigInt(C.sizeof("const char[14]")))), C.int(C.long(((C.deref(C.ptrAdd(C.wins, C.BASE_WINDOW, "struct WinDesc *"), "struct WinDesc *")).cury - C.long(1)))));
-        (ct = 0);
-        while (Number(((c = C.callLocal(tty_nhgetch))) != 10)) {
+        saved = null;
+        while (true) {
+            try { c = C.callLocal(tty_nhgetch); }
+            catch (error) {
+                if (C.suspendNameInput) C.suspendNameInput(error, {length:ct,tries:tryct});
+                throw error;
+            }
+            if (c === 10) break;
             if (c === 63 && !ct && C.showExtensionMenu?.()) continue;
             if (Number(c == C.EOF)) (c = 27);
             if (Number(c == 13)) break;
@@ -1135,7 +1144,8 @@ export function toggle_menu_attr(on, color, attr) {
     }
 }
 
-export function process_menu_window(window, cw) {
+export function process_menu_window(window, cw, resume) {
+    if (resume) return resume();
     window = C.argument(window, "winid");
     cw = C.argument(cw, "struct WinDesc *");
     let page_start;
@@ -1155,8 +1165,8 @@ export function process_menu_window(window, cw) {
     let only_if_no_headers = C.char(Number((C.int(((C.iflags).menuobjsyms & 4))) != 0));
     let cp;
     let rp;
-    const resp = C.localArray("char[128]", 0);
-    const gacc = C.localArray("char[128]", 0);
+    let resp = C.localArray("char[128]", 0);
+    let gacc = C.localArray("char[128]", 0);
     let msave;
     let morestr;
     let really_morc;
@@ -1209,8 +1219,23 @@ export function process_menu_window(window, cw) {
             break;
         }
     }
-/* loop until finished */
+    function readChoice(read) {
+        if (!C.readMenuChoice) return read();
+        return C.readMenuChoice(window, cw, resp, gacc, read, (input, keys, groups) => {
+            resp = C.localArray("char[128]", keys);
+            gacc = C.localArray("char[128]", groups);
+            return runMenu(input);
+        });
+    }
+    return runMenu();
+    function runMenu(continued) {
+    /* loop until finished */
     while (Number(!(finished))) {
+        if (continued) {
+            const read = continued;
+            continued = undefined;
+            readChoice(read);
+        } else {
         do {
             if ((C.program_state).done_hup) {
                 (C.morc = C.char(27));
@@ -1371,12 +1396,13 @@ export function process_menu_window(window, cw) {
                 else C.strcpy((cw).morestr, C.defmorestr);
             tty_curs(window, 1, page_lines);
             C.cl_end();
-            dmore(cw, resp);
+            readChoice(() => dmore(cw, resp));
         }
         else {
 /* just put the cursor back... */
             tty_curs(window, C.int((C.int(C.strlen((cw).morestr)) + 2)), page_lines);
-            C.xwaitforspace(resp);
+            readChoice(() => C.xwaitforspace(resp));
+        }
         }
         (really_morc = C.morc);
 /* (only used with MENU_EXPLICIT_CHOICE) */
@@ -1590,6 +1616,7 @@ export function process_menu_window(window, cw) {
 /* while */
     ((cw).morestr = msave);
     C.free(C.castPointer(morestr, "void *"));
+    }
 }
 
 export function process_text_window(window, cw) {
@@ -1677,7 +1704,8 @@ export function process_text_window(window, cw) {
         }
         tty_curs(C.BASE_WINDOW, C.int((C.int((cw).offx) + 1)), (((Number((cw).type == C.NHW_TEXT))) ? C.int((C.int((C.ttyDisplay).rows) - 1)) : n));
         C.cl_end();
-        dmore(cw, C.quitchars);
+        if (C.finalTextPage) C.finalTextPage(window, () => dmore(cw, C.quitchars));
+        else dmore(cw, C.quitchars);
         if (Number(C.morc == 27)) ((cw).flags = C.int(C.int(((cw).flags | C.WIN_CANCELLED))));
     }
 }
@@ -1827,6 +1855,7 @@ export function tty_destroy_nhwindow(window) {
             return;
         C.panic(C.winpanicstr, window, C.literal("tty_destroy_nhwindow"), "ip");
     }
+    C.finishTextPage?.(window,true);
     if ((cw).active) tty_dismiss_nhwindow(window);
     if (Number((cw).type == C.NHW_MESSAGE)) ((C.iflags).window_inited = C.char(0));
     if (Number((cw).type == C.NHW_MAP)) C.term_clear_screen();
@@ -2426,6 +2455,7 @@ export function tty_select_menu(window, how, menu_list) {
     ((cw).how = C.short(how));
     (C.morc = C.char(0));
     tty_display_nhwindow(window, C.TRUE);
+    C.finishTextPage?.(window,false); // The cancellation result is observed.
     (cancelled = Number(!(Number(!((C.int(((cw).flags & C.WIN_CANCELLED))))))));
     tty_dismiss_nhwindow(window);
 /* does not destroy window data */

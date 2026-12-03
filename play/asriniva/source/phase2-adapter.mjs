@@ -1,6 +1,7 @@
 import { prepareRecorderLaunch, recorderKey } from './js/standalone-recorder-adapter.js';
 import { phase2RecordingProfile } from './js/recording-profile.js';
 import { DEFAULT_RECORDING_EPOCH, shouldPersistGameFile } from './js/wasm-replay-support.js';
+import { captureCommand } from './js/nethack/command-checkpoint.js';
 import { CExit } from './js/nethack/functions.js';
 import { canonicalRng, decodeFrame } from './js/phase2-observation.js';
 import { enableLevelCapture, exportLivesnap } from './js/nethack/livesnap-export.js';
@@ -39,6 +40,35 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     let position = -1, timeline = '', branchStart = null;
     let opened, phase, keys = '', nextKey = 0, logStart = 0;
     let closed = false, cancelled = false, files;
+    let retry, retryOffset, retryExtensionIndex, lastRead, checkedRead;
+    let alteredAllocationLayout = false, rebuildSave = false;
+    const retryFromLaunch = {};
+    const pendingSpaces = [];
+    const recentCommands = new Map(), spacedCommands = new Map();
+    let commandSequence = 0, commandsSinceCapture = 0;
+    function invalidateRetry() {
+        retry = undefined;
+        recentCommands.clear();
+        spacedCommands.clear();
+    }
+    function rememberCommand(point) {
+        if (!point || config.jsModules?.length || point.end !== nextKey) return;
+        recentCommands.set(point, retry);
+        if (recentCommands.size > 4) recentCommands.delete(recentCommands.keys().next().value);
+        if (++commandSequence % 4 === 1) {
+            spacedCommands.set(point, retry);
+            if (spacedCommands.size > 4) spacedCommands.delete(spacedCommands.keys().next().value);
+        }
+    }
+    let pendingPhase, insideEditor = false, allowPreview = true;
+    function discardPending() {
+        keys = keys.slice(0, keys.length - pendingSpaces.length);
+        pendingSpaces.length = 0;
+        opened = phase = undefined;
+    }
+    function canCaptureCommand() {
+        return !config.jsModules?.length || !!opened.program.environment.extensions.captureCommand;
+    }
 
     // Native callers are synchronous. Restart only after an asynchronous module
     // load or hook completes, then replay its recorded engine calls in order.
@@ -75,7 +105,24 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const point = history[position];
         keys = timeline.slice(0, point.end);
         branchStart = null;
-        opened = undefined;
+        retry = checkedRead = undefined;
+        let restored;
+        for (let i = position; opened && i >= 0; i--) {
+            const prior = history[i], restoreCommand = recentCommands.get(prior) ?? spacedCommands.get(prior);
+            if (restoreCommand?.()) {
+                nextKey = prior.end;
+                opened.program.terminal.frames.splice(0, opened.program.terminal.frames.length, prior.frame);
+                const env = opened.program.environment;
+                env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;
+                files = prior.files;
+                checkedRead = { command: true, frame: point.frame, rng: point.rng };
+                restored = true;
+                break;
+            }
+        }
+        for (const cache of [recentCommands, spacedCommands])
+            for (const prior of cache.keys()) if (!restored || prior.end > nextKey) cache.delete(prior);
+        if (!restored) opened = undefined;
         phase = 'command';
         return { phase, turn: point.turn, screen: decodeFrame(point.frame), rng: [], animationFrames: [] };
     }
@@ -105,7 +152,28 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
 
     function readKey(isCommand) {
         opened.program.environment.startupGlyphMemo = undefined;
+        if (checkedRead && nextKey === keys.length - 1) {
+            const frame = opened.program.terminal.frames.at(-1);
+            const matches = checkedRead.command === isCommand && frame.screen === checkedRead.frame.screen
+                && frame.cursor.every((v, i) => v === checkedRead.frame.cursor[i])
+                && opened.program.environment.state('rnd').rng_call_count === checkedRead.rng;
+            checkedRead = undefined;
+            if (!matches) throw retryFromLaunch;
+        }
+        if (nextKey === keys.length && !isCommand && !config.jsModules?.length && !insideEditor
+            && allowPreview && (!retry || opened.program.environment.filePagerDepth)
+            && opened.program.environment.waitingForSpace && !rebuildSave && pendingSpaces.length < 8) {
+            phase = 'prompt';
+            if (storage && files === undefined) files = JSON.stringify(opened.program.environment.captureFiles(opened.baseline));
+            const env = opened.program.environment, wait = env.waitingForSpace;
+            if (wait.page) env.pendingTextPage = wait.page;
+            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait });
+            phase = 'terminal';
+            keys += ' ';
+        }
         if (nextKey === keys.length) {
+            lastRead = { command: isCommand, frame: opened.program.terminal.frames.at(-1),
+                rng: opened.program.environment.state('rnd').rng_call_count };
             phase = isCommand ? 'command' : 'prompt';
             throw waiting;
         }
@@ -124,18 +192,31 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     function restart() {
         // Reconstruct all owners, including JS closures and open files, from the
         // original storage image. Only close publishes the accepted run's files.
-        opened = undefined;
+        opened = retry = checkedRead = undefined;
+        invalidateRetry();
         nextKey = logStart = 0;
-        opened = launch(readKey, initialFiles);
+        alteredAllocationLayout = rebuildSave = false;
+        const typeCounts = { monster: 0, object: 0, artifact: 0 };
+        for (const module of preparedModules?.values() ?? []) {
+            for (const kind of Object.keys(typeCounts))
+                typeCounts[kind] += module.content?.[kind + 's']?.length ?? 0;
+        }
+        opened = launch(readKey, initialFiles, false, typeCounts);
         const env = opened.program.environment;
         if (!checkpoint) env.startupGlyphMemo = startupGlyphMemo;
         extensionIndex = 0;
         attachExtensions(env);
         enableLevelCapture(env);
         env.lineInputExhausted = waiting;
+        env.replayingPastFrame = () => nextKey < keys.length && !(checkedRead && nextKey === keys.length - 1);
+        env.positionInputOffset = () => nextKey;
         env.onHistoryCommand = onHistoryCommand;
         files = undefined;
-        if (storage) env.filesystem.onChange = path => {
+        env.memory.invalidateCommandRetry = env.invalidateCommandRetry = invalidateRetry;
+        env.filesystem.onChange = path => {
+            if (path !== '/rng.log') invalidateRetry();
+            // Binary saves can contain original allocation addresses.
+            if (alteredAllocationLayout && /^\/nethack\/(?:save(?:\/|$)|bon[^/]*$)/.test(path)) rebuildSave = true;
             if (path === '/nethack' || (path.startsWith('/nethack/') && shouldPersistGameFile(path)))
                 files = undefined;
         };
@@ -150,26 +231,56 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return opened.program.run(['-u', opened.name], { programName: 'nethack' });
     }
 
-    function advance() {
+    function rewindCommand() {
+        if (!opened || !retry?.()) return false;
+        nextKey = retryOffset;
+        extensionIndex = retryExtensionIndex;
+        const env = opened.program.environment;
+        env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;
+        return true;
+    }
+
+    function advance(resumingHook = false) {
         const previousPhase = phase;
         cancelled = false;
         phase = 'terminal';
         try {
             let status;
-            if (previousPhase === 'command' && opened) {
+            if (resumingHook || (previousPhase === 'command' && opened)) {
+                if (!resumingHook && canCaptureCommand()
+                    && (!retry || config.jsModules?.length || ++commandsSinceCapture >= 4)) {
+                    commandsSinceCapture = 0;
+                    retry = captureCommand(opened.program);
+                    alteredAllocationLayout = true;
+                    retryOffset = nextKey;
+                    retryExtensionIndex = extensionIndex;
+                    rememberCommand(history[position]);
+                }
                 status = opened.program.resumeCommand();
             } else {
                 // A completed editor still needs to return to its original caller.
                 // A waiting editor throws at its next read and preserves the loop.
                 const env = opened?.program.environment;
-                if (env?.resumeCountInput && /^[0-9]$/.test(keys.at(-1))) env.resumeCountInput();
-                else if (env?.resumeMoreInput) env.resumeMoreInput();
-                else if (env?.resumeLineInput) env.resumeLineInput();
-                status = restart();
+                insideEditor = true;
+                try {
+                    if (env?.resumeCountInput && /^[0-9]$/.test(keys.at(-1))) env.resumeCountInput();
+                    else if (env?.resumeMoreInput) env.resumeMoreInput();
+                    else if (env?.resumeLineInput) env.resumeLineInput();
+                    else if (env?.resumePositionInput) env.resumePositionInput(keys.at(-1));
+                } finally { insideEditor = false; }
+                if (rewindCommand()) {
+                    checkedRead = lastRead;
+                    status = opened.program.resumeCommand();
+                } else status = restart();
             }
             if (status) throw Error('NetHack exited with status ' + status);
         } catch (error) {
+            if (error === retryFromLaunch) {
+                discardPending();
+                return advance();
+            }
             if (error === suspension) return suspension.ready.then(() => {
+                if (rewindCommand()) return advance(true);
                 opened = phase = undefined;
                 return advance();
             }, error => {
@@ -178,12 +289,27 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             });
             if (error === navigation)
                 return restore(Math.max(0, Math.min(history.length - 1, position + navigation.delta)));
-            if (error !== waiting && !(error instanceof CExit && error.status === 0)) throw error;
+            if (error !== waiting && !(error instanceof CExit && error.status === 0)) {
+                if (!pendingSpaces.length) throw error;
+                // A failure past the accepted input belongs to that future step.
+                discardPending();
+                allowPreview = false;
+                return advance();
+            }
         }
         return observationAtBoundary();
     }
 
-    function observationAtBoundary() {
+    function observationAtBoundary(preview = false) {
+        if (rebuildSave) {
+            discardPending();
+            return advance();
+        }
+        if (!preview && pendingSpaces.length) {
+            pendingPhase = phase;
+            phase = 'prompt';
+            return pendingSpaces[0].observation;
+        }
         if (cancelled && branchStart !== null) return restore(position);
         const { program } = opened;
         const { filesystem, ctypes } = program.environment;
@@ -211,7 +337,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             }
             timeline = keys;
             if (storage && files === undefined) files = JSON.stringify(program.environment.captureFiles(opened.baseline));
-            const point = { end: keys.length, turn, frame, files, options: program.environment.undoOptions() };
+            const point = { end: keys.length, turn, frame, files, rng: program.environment.state('rnd').rng_call_count, options: program.environment.undoOptions() };
             if (cancelled && position >= 0) history[position] = point;
             else {
                 history.push(point);
@@ -230,6 +356,33 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             step(key) {
                 if (closed || phase === 'terminal') throw Error('NetHack session has ended');
                 if (typeof key !== 'string' || key.length !== 1) throw TypeError('Expected one key');
+                if (pendingSpaces.length) {
+                    const head = pendingSpaces[0], offset = keys.length - pendingSpaces.length;
+                    if (head.wait.rejects(recorderKey(key.charCodeAt(0)))) {
+                        head.wait.ring();
+                        keys = keys.slice(0,offset) + key + keys.slice(offset);
+                        nextKey++;
+                        return {...head.observation,rng:[],animationFrames:[]};
+                    }
+                    const code = recorderKey(key.charCodeAt(0));
+                    // The unobserved cancellation flag belonged to a now-destroyed
+                    // read-only window. Preserve the actual tty response and input tape.
+                    const closedPage = pendingSpaces.length === 1 && pendingPhase === 'command'
+                        && head.wait.page?.destroyed && (code === 10 || code === 27) && head.wait.acknowledge(code);
+                    const messageReturn = head.wait.acceptMessageReturn(code);
+                    if (closedPage || messageReturn) {
+                        keys = keys.slice(0,offset) + key + keys.slice(offset+1);
+                    }
+                    if (key === ' ' || closedPage || messageReturn) {
+                        pendingSpaces.shift();
+                        if (pendingSpaces.length) return pendingSpaces[0].observation;
+                        phase = pendingPhase;
+                        return observationAtBoundary();
+                    }
+                    discardPending();
+                    phase = 'prompt';
+                }
+                allowPreview = true;
                 const undo = controlUndo(key);
                 if (undo) return restore(Math.max(0, position - undo));
                 if (phase === 'command' && position < history.length - 1) {
@@ -241,6 +394,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             },
             async exportLivesnap() {
                 if (closed || phase !== 'command') throw Error('Livesnap requires a command boundary');
+                if (opened && nextKey !== keys.length) opened = undefined;
                 while (!opened) {
                     try {
                         restart();
@@ -257,15 +411,17 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             close() {
                 if (closed) return;
                 if (storage) {
-                    const state = opened ? JSON.stringify(opened.program.environment.captureFiles(opened.baseline))
+                    const state = pendingSpaces.length ? pendingSpaces[0].files : opened && nextKey === keys.length ? JSON.stringify(opened.program.environment.captureFiles(opened.baseline))
                         : history[position].files;
                     storage.setItem(stateKey, state);
                 }
                 closed = true;
+                invalidateRetry();
+                pendingSpaces.length = 0;
                 history.length = 0;
                 conductMarks.clear();
                 extensionCalls.length = 0;
-                opened = launch = initialFiles = storage = files = undefined;
+                opened = launch = initialFiles = storage = files = retry = lastRead = checkedRead = undefined;
                 timeline = keys = '';
             }
         }

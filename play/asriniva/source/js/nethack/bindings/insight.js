@@ -267,6 +267,11 @@ export function createInsightEnvironment(services,L,state){
  C.t_at=(...a)=>wrap(services.t_at(...a),"struct trap");
  C.which_armor=(...a)=>wrap(services.which_armor(...a),"struct obj");
  C.vanqorders=state.vanqorders;C.punctclasses=state.punctclasses;C.achieve_msg=state.achieve_msg;
+ const branches=services.moduleKey?.extensions?.installed?.definitions;
+ if(branches)for(const def of branches.values())if(def.nativeRole==='sokoban'){
+   C.achieve_msg=state.achieve_msg.slice();
+   C.achieve_msg[L.ACH_SOKO]={...C.achieve_msg[L.ACH_SOKO],msg:services.literal('entered '+def.displayName)};
+ }
  C.qsort=(p,n,s,fn)=>{if(fn!==core.vanqsort_cmp)throw Error('INSIGHT comparator identity');return services.qsort(p,n,s);};
  if(Object.hasOwn(services,'chronicle'))Object.defineProperty(C,'chronicle',{value:services.chronicle});
  return C;

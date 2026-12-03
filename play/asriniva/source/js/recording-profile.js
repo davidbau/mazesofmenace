@@ -34,6 +34,7 @@ export function phase2RecordingProfile(config) {
     return {
         ...PUBLIC_RECORDING_PROFILE,
         phase2: true,
+        randomDevice: '/dev/urandom',
         home: '/home/rodney',
         configPath: config.configfile_path ?? '/home/rodney/.nethackrc',
         username: config.unix_username ?? '',

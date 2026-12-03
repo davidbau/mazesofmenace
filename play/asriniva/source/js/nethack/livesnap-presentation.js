@@ -41,6 +41,7 @@ export function readHistory(env) {
     const out={messages,gameLog:owner.chronicle.map(entry=>({
         move:String(entry.turn),text:entry.text,attributes:enums.gameLogAttribute.filter(a=>BigInt(a.cValue)&entry.flags).map(a=>a.key)
     }))};
+    if(env.memory.HEAPU8[G('gl').lua_ver.address])out.versionInformationInitialized=true;
     if(indices[0]===cursor)out.oldestAtNextWrite=true;
     const offset=(cursor-Number(w.maxcol)+capacity)%capacity;
     if(offset)out.messageRecallOffset=Math.min(offset,messages.length);
@@ -118,6 +119,7 @@ export function writePresentation(env, presentation, global) {
     m.writeString(G('gt').toplines.address,h.pendingMessage?.text??'');
     storage.pendingMove=h.pendingMessage?.move??null;
     m.writeString(G('gp').prevmsg.address,h.repeatSuppressionMessage??'');
+    if(h.versionInformationInitialized)env.resolve('get_lua_version')();
     owner.chronicle.splice(0,owner.chronicle.length,...(h.gameLog??[]).map(e=>({
         turn:BigInt(e.move),text:e.text,flags:e.attributes.reduce((bits,key)=>bits|BigInt(enums.gameLogAttribute.find(a=>a.key===key).cValue),0n)})));
     const i=G('iflags','struct instance_flags');
@@ -135,6 +137,7 @@ export function writePresentation(env, presentation, global) {
     i.wc2_statuslines=d.statusLines==='three'?3:2;
     i.hilite_delta=BigInt(d.statusHighlightTurns??0);
     const call=(name,...args)=>env.resolve(name)(...args);
+    call('status_initialize',1); // Reassess fields after restoring options and polymorph.
     call('docrt_flags',1); // Refresh status without recomputing remembered glyphs.
     {
         const overlay=new Map((presentation?.drawnGlyphs??[]).map(({x,y,glyph})=>[80*y+x,glyphNumber(glyph)]));

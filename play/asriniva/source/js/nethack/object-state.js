@@ -34,6 +34,7 @@ export function enableObjectState(environment, layouts) {
         configurable: true
     });
     Object.assign(local, {
+        nativeObjectCount: environment.extensionTableLengths?.get(pointers[0])?.length,
         nativeObjectCatalogue: true,
         global: i => {
             if (!pointers[i]) throw new Error('Unknown O_INIT global ' + i);

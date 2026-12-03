@@ -1604,6 +1604,7 @@ export function artifact_hit(magr, mdef, otmp, dmgptr, dieroll)
 export function invoke_ok(obj)
 {
     if (!obj) return C.GETOBJ_EXCLUDE;
+    if (C.extensionInvokable?.(obj.otyp)) return C.GETOBJ_SUGGEST;
     if (obj.oartifact || C.objects[obj.otyp].oc_unique
         || (obj.otyp == C.FAKE_AMULET_OF_YENDOR && !obj.known))
         return C.GETOBJ_SUGGEST;
@@ -1911,6 +1912,12 @@ export function arti_invoke(obj)
     let oart;
     let res = C.ECMD_OK;
     if (!obj) { C.impossible('arti_invoke without obj'); return C.ECMD_OK; }
+    const handled = C.useExtensionObject?.(obj);
+    if (handled !== undefined) {
+        if (handled === 'used_up') C.useup(obj);
+        else if (handled !== true) C.pline1(C.nothing_happens);
+        return C.ECMD_TIME;
+    }
     oart = C.callLocal(get_artifact, obj);
     if (oart == C.artilist[C.ART_NONARTIFACT] || !oart.inv_prop) {
         if (obj.otyp == C.CRYSTAL_BALL)

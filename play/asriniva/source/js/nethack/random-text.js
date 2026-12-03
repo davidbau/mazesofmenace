@@ -63,6 +63,7 @@ export function enableRandomText(environment, layouts) {
             environment.address(data), text(tag));
     const state = createRumorsState(),
         context = createRumorsEnvironment(local, layouts.rumors, state);
+    environment.capitalizedMonsterNames = state;
     Object.setPrototypeOf(context, local);
     environment.register('random-text', {
         get_rnd_text,

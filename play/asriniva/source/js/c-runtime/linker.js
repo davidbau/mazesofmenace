@@ -58,6 +58,7 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
     function start(name) {
         const entry=modules.get(name);if(!entry)throw new Error('Unresolved standalone module '+name);
         if(entry.status==='ready'||entry.status==='initializing')return entry;
+        if(entry.initialize)memory.invalidateCommandRetry?.();
         entry.status='initializing';
         try{for(const dep of entry.dependencies)start(dep);if(entry.initialize)transport.scoped(()=>withEnvironment(entry.environment,entry.initialize));entry.status='ready';return entry;}
         catch(error){entry.status='failed';throw error;}
@@ -75,6 +76,7 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
     }
     function call(name,fn,...args) {return invokeEntry(start(name),name,fn,args);}
     function allocateGlobal(name,size,initial) {
+        memory.invalidateCommandRetry?.();
         if(globals.get(name)?.address!==undefined)throw new Error('Duplicate standalone global '+name);
         const at=memory.calloc(1,size);if(!at)throw new RangeError('Global allocation failed');
         if(initial) {if(initial.length>size){memory.free(at);throw new RangeError('Global initializer too large');}memory.HEAPU8.set(initial,at);}
@@ -95,6 +97,7 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
         return ()=>checkedAddress(slot,name);
     }
     function linkGlobal(name,pointer) {
+        memory.invalidateCommandRetry?.();
         if(globals.get(name)?.address!==undefined)throw new Error('Duplicate standalone global alias '+name);
         globalSlot(name).address=address(pointer);
     }

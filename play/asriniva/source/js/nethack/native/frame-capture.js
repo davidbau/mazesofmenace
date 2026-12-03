@@ -7,6 +7,10 @@ export function createNativeFrameCapture(C,namespace,services){
  return kind=>{
   // Snapshot before flushing, and classify the marker after flushing, in the
   // same order as the source path. Keep numeric cursor values across callbacks.
+  if(services.moduleKey?.replayingPastFrame?.()){
+   C.fflush(C.NULL);
+   return;
+  }
   const bytes=C.nomuxScreenViews().bytes;
   const encoded=typeof services.nativeEncodedFrameCapture==='function';
   const screen=encoded?encode(bytes):serializeNativeFrame(bytes);

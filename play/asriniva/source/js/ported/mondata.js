@@ -888,6 +888,12 @@ export function name_to_monplus(in_str, remainder_p, gender_name_var)
 
     slen = C.strlen(str);
     term = C.ptrAdd(str, slen);
+    const moduleType = C.extensionMonsterName?.(str);
+    if (moduleType !== undefined) {
+        if (remainder_p) remainder_p.value = C.ptrAdd(in_str, C.strlen(in_str));
+        if (gender_name_var && gender_name_var.value === -1) gender_name_var.value = C.NEUTRAL;
+        return moduleType;
+    }
 
     if ((s = C.strstri(str, "vortices")) != 0)
         C.Strcpy(s + 4, "ex");

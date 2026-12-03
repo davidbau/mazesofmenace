@@ -1,0 +1,261 @@
+import layouts from '../wasm/tu-layouts.json' with {type:'json'};
+import { extensionObjectActions } from './extension-objects.js';
+import { extensionMap } from './extension-map.js';
+import { glyphNumber } from './livesnap-glyph.js';
+import { permuteRectangles } from './extension-permute.js';
+import { gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
+import { nativeStateFor } from './native/state-bridge.js';
+import { createNativeRecordViews } from './native/record-views.js';
+
+const inMap = (x,y) => Number.isInteger(x) && x > 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21;
+function chain(node, next) {
+    const list = [];
+    for (;node;node=node[next]) list.push(node);
+    return list;
+}
+
+export function extensionGame(env) {
+    const G = gameGlobals(env), V = createNativeRecordViews(env);
+    const u = G('u','struct you'), level = G('svl').level;
+    const installed = () => env.extensions.installed;
+    const text = p => p ? env.memory.readString(Number(p)) : null;
+    const call = (name,...args) => env.resolve(name)(...args);
+    const objectClasses = env.requireGlobal('objects'), descriptors = env.requireGlobal('obj_descr');
+    function object(o) {
+        const key = env.extensionTypes?.find('object',o.otyp)?.key ?? installed().entityType('object',o.o_id);
+        const type = key && installed().type('object',key);
+        const cls = V.record('struct objclass',objectClasses + o.otyp * env.ctypes.size('struct objclass'));
+        const desc = V.record('struct objdescr',descriptors + cls.oc_name_idx * env.ctypes.size('struct objdescr'));
+        const name = type?.name ?? (type ? type.id.split(':')[1].replaceAll('_',' ') : text(desc.oc_name));
+        const symbol = V.record('struct class_sym',env.requireGlobal('def_oc_syms') + o.oclass * env.ctypes.size('struct class_sym'));
+        return { oid:o.o_id, id:name, type:type?.id ?? name, quantity:Number(o.quan), class:String.fromCharCode(symbol.sym),
+            material:type?.material ?? enumKey('material',cls.oc_material), called:text(o.oextra?.oname), eroded:o.oeroded,
+            artifact:(env.extensionTypes?.find('artifact',o.oartifact)?.key ?? installed().entityType('artifact',o.o_id))?.slice(4) ?? null, locked:!!o.olocked, broken:!!o.obroken };
+    }
+    function monsterKey(m) {
+        return env.extensionTypes ? env.extensionTypes.find('monster',m.data.pmidx)?.key : installed().entityType('monster',m.m_id);
+    }
+    function monster(m) {
+        const id = monsterKey(m);
+        const type = id && installed().type('monster',id);
+        const name = type?.name ?? (type ? type.id.split(':')[1].replaceAll('_',' ') : text(m.data.pmnames[0]));
+        return { mid:m.m_id,name,type:type?.id ?? name,called:text(m.mextra?.mgivenname),
+            x:m.mx,y:m.my,peaceful:!!m.mpeaceful,tame:!!m.mtame };
+    }
+    const monByID = id => chain(level.monlist,'nmon').find(m => m.m_id === id && m.mhp > 0);
+    const objByID = id => chain(level.objlist,'nobj').find(obj => obj.o_id === id);
+    function hero(oid) {
+        const {dnum,dlevel} = u.uz, svd = G('svd'), topology = svd.dungeon_topology;
+        const def = [...installed().definitions.values()].find(d=>d.nativeRole === 'sokoban' && dnum === topology.d_sokoban_dnum);
+        const inventory = chain(G('gi').invent,'nobj');
+        const carries = items => items.some(o=>o.o_id === oid || carries(chain(o.cobj,'nobj')));
+        const name = text(svd.dungeons[dnum].dname.address);
+        return {x:u.ux,y:u.uy,...env.extensionHeroSenses(),dex:call('acurr',3),cha:call('acurr',5),
+            female:!!G('flags','struct flag').female,role:text(G('gu').urole.name.m),
+            inventory:inventory.map(o=>({...object(o),lit:!!o.lamplit})),amulet:!!u.uhave.amulet,
+            level:def?.levels[def.levels.length-dlevel]?.id ?? null,dungeon:def?.displayName ?? name,
+            place:`dungeon:${dnum}:${dlevel}`,zone:dnum===topology.d_sokoban_dnum && !def ? 'sokoban' :
+                dnum===topology.d_endgame_dnum ? 'endgame' : null, ...(oid!=null&&{carries:carries(inventory)})};
+    }
+    function getmap(x,y) {
+        if (!inMap(x,y)) throw RangeError('Invalid map coordinate');
+        const tile = level.locations[x][y], flags = {};
+        const typ_name = enumKey('terrain',tile.typ);
+        if (['door','secret door'].includes(typ_name)) Object.assign(flags,{nodoor:!tile.flags,broken:!!(tile.flags&1),
+            isopen:!!(tile.flags&2),closed:!!(tile.flags&4),locked:!!(tile.flags&8),trapped:!!(tile.flags&16)});
+        return {typ:tile.typ, typ_name, mapchr:String.fromCharCode(call('splev_typ2chr',tile.typ)),
+            glyph:tile.glyph,seenv:tile.seenv,horizontal:!!tile.horizontal,lit:!!tile.lit,waslit:!!tile.waslit,
+            roomno:tile.roomno,edge:!!tile.edge,candig:!!tile.candig,has_trap:!!call('t_at',x,y),flags};
+    }
+    function moveMonster(id,x,y,step) {
+        const m = monByID(id);
+        if (!m || !inMap(x,y) || m.wormno || m.mtrapped || Number(u.usteed)===Number(m) || Number(u.ustuck)===Number(m)) return false;
+        const ox = m.mx, oy = m.my;
+        if (step) {
+            let nx=ox,ny=oy,best=(ox-x)**2+(oy-y)**2;
+            const door=enumIndex('terrain','door');
+            for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+                const cx=ox+dx,cy=oy+dy,d=(cx-x)**2+(cy-y)**2;
+                if(d>=best||!inMap(cx,cy)||!call('goodpos',cx,cy,Number(m),0))continue;
+                if(dx&&dy&&(level.locations[ox][oy].typ===door||level.locations[cx][cy].typ===door))continue;
+                best=d; nx=cx; ny=cy;
+            }
+            if(nx===ox&&ny===oy)return false;
+            level.monsters[ox][oy]=0;
+            call('place_monster',Number(m),nx,ny);
+            call('newsym',ox,oy);call('newsym',nx,ny);
+        } else {
+            if ((ox===x&&oy===y)||(u.ux===x&&u.uy===y)||!call('goodpos',x,y,Number(m),0))return false;
+            call('rloc_to',Number(m),x,y);
+        }
+        return true;
+    }
+    const reflections = new Map();
+    function reflectedGlyph(sx,sy) {
+        const m = level.monsters[sx][sy], o = level.objects[sx][sy];
+        if (u.ux === sx && u.uy === sy) return call('glyph_at',sx,sy);
+        if (m) {
+            const type = env.extensionTypes?.find('monster',m.mnum);
+            return glyphNumber({kind:'monster',species:enumKey('monster',type?.baseIndex ?? m.mnum),
+                gender:m.female?'female':'male',presentation:'normal'});
+        }
+        if (o) return env.extensionObjectGlyph(Number(o));
+    }
+    // Preserve the underlying glyph so an empty source restores the target
+    // without touching hero memory, vision or the remembered map.
+    env.extensionReflection = (x,y,underlying) => {
+        const entry = reflections.get(y*80+x);
+        if (!entry) return underlying;
+        entry[2] = underlying;
+        return reflectedGlyph(entry[0],entry[1]) ?? underlying;
+    };
+    env.refreshReflections = () => {
+        for (const [key,entry] of reflections) call('show_glyph',key%80,Math.floor(key/80),entry[2]);
+    };
+    function reflect(sx,sy,x,y) {
+        if (!inMap(sx,sy)||!inMap(x,y)) throw TypeError('Invalid reflection coordinates');
+        const key = y*80+x, underlying = reflections.get(key)?.[2] ?? call('glyph_at',x,y);
+        reflections.set(key,[sx,sy,underlying]);
+        call('show_glyph',x,y,underlying);
+        return !!((sx===u.ux && sy===u.uy) || level.monsters[sx][sy] || level.objects[sx][sy]);
+    }
+    function passageLines(text) {
+        if (typeof text !== 'string' || text.length > 65536 || /[^\x20-\x7e\n]/.test(text))
+            throw TypeError('A passage must be printable ASCII and newlines, at most 65536 bytes');
+        const lines = [];
+        for (let line of text.replace(/\n$/, '').split('\n')) {
+            while (line.length > 76) {
+                const space = line.lastIndexOf(' ', 76);
+                const end = space < 0 ? 76 : space;
+                lines.push(line.slice(0, end));
+                line = line.slice(space < 0 ? 76 : end + 1);
+            }
+            lines.push(line);
+        }
+        return lines;
+    }
+    const ops = {
+        passage(lines) {
+            const win = call('create_nhwindow', layouts.wintty.NHW_MENU);
+            env.transport.scoped(() => {
+                const buffer = env.transport.stackAlloc(77);
+                for (const line of lines) {
+                    env.memory.writeString(buffer, line);
+                    call('putstr', win, 0, buffer);
+                }
+            });
+            call('display_nhwindow', win, 0);
+            call('destroy_nhwindow', win);
+        },
+        ...extensionObjectActions(env,G,V,object),
+        reflect,
+        hurtle:(dx,dy,distance)=>call('hurtle',dx,dy,distance,0),
+        teleport(x,y) {
+            if (!inMap(x,y)) throw TypeError('Invalid teleport destination');
+            if (level.monsters[x][y] || level.locations[x][y].typ < enumIndex('terrain','door')) return false;
+            call('teleds',x,y,0);
+            return true;
+        },
+        unreflect(x,y) {
+            if (!inMap(x,y)) throw TypeError('Invalid reflection coordinates');
+            reflections.delete(y*80+x);
+            call('newsym',x,y);
+            return true;
+        },
+        permuteRectangles:(...args)=>permuteRectangles(env,...args),
+        rn2:n=>env.services.rn2(n),displayRn2:n=>env.services.rn2_on_display_rng(n),
+        yn:question=>String.fromCharCode(call('yn_function',env.services.literal(question),env.services.literal('yn'),110,0)),
+        pline:message=>call('pline',env.services.literal('%s'),env.services.literal(message)),
+        step:(...args)=>moveMonster(...args,true),shove:(...args)=>moveMonster(...args,false),
+        moveObject(id,x,y) {
+            const o = objByID(id);
+            if(!o||!inMap(x,y)||level.locations[x][y].typ<enumIndex('terrain','door'))return false;
+            const {ox,oy}=o;
+            call('obj_extract_self',Number(o));call('place_object',Number(o),x,y);
+            call('newsym',ox,oy);call('newsym',x,y);
+            return true;
+        }
+    };
+    let journal;
+    const effect = name => (...args) => {
+        if(!journal)throw Error('Extension action outside gameplay callback: '+name);
+        journal.push({name,args:structuredClone(args)});
+        return ops[name](...args);
+    };
+    const {isLit,...mapActions}=extensionMap(env);
+    const api = {
+        hero, moves:()=>Number(G('svm').moves),objects_at:(x,y)=>inMap(x,y)?chain(level.objlist,'nobj').filter(o=>o.ox===x&&o.oy===y).reverse().map(object):[],
+        monsterAt(x,y){const m=inMap(x,y)&&level.monsters[x][y];return m&&m.mhp>0?monster(m):null;},
+        monster:{current(id){const m=monByID(id);return m?{...monster(m),hp:m.mhp,max_hp:m.mhpmax}:null;}},
+        map:{ getmap, isLit, ...Object.fromEntries(Object.keys(mapActions).map(name=>[name,async (...args)=>effect(name)(...args)])), reflect:effect('reflect'), unreflect:effect('unreflect'), permuteRectangles:effect('permuteRectangles'), canSee:(x,y)=>inMap(x,y)&&!!(nativeStateFor(env).visibilityState.read(y,x)&2) },
+        ...Object.fromEntries(Object.keys(ops).map(key=>[key,effect(key)]))
+    };
+    Object.assign(ops,mapActions);
+    function dispatch(event,payload) {
+        const store=installed();
+        if(!store?.hasListeners(event))return;
+        const result = env.runExtensionBoundary('event:'+event,async()=>{
+            journal=[];
+            try {const result=await store.dispatch(event,payload);return {ops:journal,state:store.exportState(),result};}
+            finally {journal=undefined;}
+        },entry=>{
+            for(const {name,args} of entry.ops)ops[name](...args);
+            store.restoreState(entry.state);
+            return entry.result;
+        });
+        if (event === 'level_leave') reflections.clear();
+        return result;
+    }
+    const liveMonster = m => V.record('struct monst',env.address(m));
+    const state = nativeStateFor(env);
+    state.extensionMonsterTurn = (target,run,offMap) => {
+        if (!installed()?.hasListeners('monster_action')) return run(target);
+        const m = liveMonster(target);
+        if (!monsterKey(m)) return run(target);
+        if (dispatch('monster_action',{...monster(m),phase:'before'}) === false) return 0;
+        if (m.mhp <= 0) return 1;
+        const result = run(target);
+        if (m.mhp > 0 && !offMap(target)) dispatch('monster_action',{...monster(m),phase:'after'});
+        return result;
+    };
+    state.extensionAttackMonster = (target,kind) => {
+        const m = liveMonster(target);
+        if (installed()?.hasListeners('attack_monster') && monsterKey(m)
+            && dispatch('attack_monster',{...monster(m),kind}) === false) return false;
+        if (installed()?.hasListeners('hero_attack_monster')) return dispatch('hero_attack_monster',{...monster(m),kind});
+    };
+    state.extensionMonsterLifesave = target => installed()?.hasListeners('monster_lifesave')
+        && dispatch('monster_lifesave',monster(liveMonster(target)));
+    function captureCommand() {
+        const saved = structuredClone(reflections), restore = installed()?.captureCommand();
+        return () => {
+            reflections.clear();
+            for (const [position, source] of saved) reflections.set(position, [...source]);
+            restore?.();
+        };
+    }
+    const moduleObject = index => {
+        const key = env.extensionTypes?.find('object', index)?.key;
+        return key && installed().type('object', key);
+    };
+    env.extensionBox = index => ['large box','chest'].includes(moduleObject(index)?.like);
+    env.builderEntityView = (kind,ptr) => kind === 'object'
+        ? object(V.record('struct obj',ptr)) : monster(V.record('struct monst',ptr));
+    env.extensionInvokable = index => !!moduleObject(index)?.invokable;
+    env.extensionUseObject = (ptr, how) => {
+        if (!installed()?.hasListeners('object_used') && !env.extensionTypes?.groups.object.length) return;
+        const obj = V.record('struct obj', ptr), spec = moduleObject(obj.otyp);
+        if (how === 'loot' && (obj.where === 0 || obj.where === 9)) return; // OBJ_FREE / OBJ_DELETED
+        if (how !== 'apply' && (!spec || (how === 'invoke' && !spec.invokable))) return;
+        const result = dispatch('object_used', {...object(obj), how});
+        if (result === true || result === 'used_up') return result;
+        if (!spec) return;
+        return how === 'apply' && ['large box','chest'].includes(spec.like) ? 'box' : false;
+    };
+    const apiFor = (owner, namespace=owner) => ({...api,
+        passage: async text => effect('passage')(passageLines(text)),
+        createObject:(...args)=>effect('createObject')(namespace,...args),
+        consume:id=>effect('consume')(namespace,id),
+        setLock:(...args)=>effect('setLock')(namespace,...args)});
+    return {apiFor,dispatch,captureCommand};
+}

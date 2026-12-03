@@ -1885,6 +1885,11 @@ function encumber_msg()
 }
 
 /* Is there a container at x,y. Optional: return count of containers at x,y */
+function isContainer(ptr) {
+    const type = R130(ptr);
+    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
+}
+
 function container_at(x,y,countem)
 {
     x=C.i16(x);
@@ -1894,7 +1899,7 @@ function container_at(x,y,countem)
     let container_count=0;
     for((cobj=C.cell(((A43(A106(C.svl))+Number(x)*(8*21))+Number(y)*8),"struct obj *").value);cobj;(cobj=nobj)) {
         (nobj=R198(A125(cobj)));
-        if((Number(!!(Number(C.i32(R130(cobj))>=C.LARGE_BOX)&&Number(C.i32(R130(cobj))<=C.BAG_OF_TRICKS))))) {
+        if((isContainer(cobj))) {
             (()=>{const __old=container_count;container_count=C.i32((__old+1));return __old;})();
             if(Number(!(countem))) break;
         }
@@ -2078,7 +2083,7 @@ function doloot_core()
                     (W2(any,0));
                     (win=C.indirect(21,(R201(C.windowprocs)),4));
                     C.indirect(22,(R206(C.windowprocs)),win,C.u64(0));
-                    for((cobj.value=C.cell(((A43(A106(C.svl))+Number(R122(cc))*(8*21))+Number(R123(cc))*8),"struct obj *").value);cobj.value;(cobj.value=R198(A125(cobj.value)))) if((Number(!!(Number(C.i32(R130(cobj.value))>=C.LARGE_BOX)&&Number(C.i32(R130(cobj.value))<=C.BAG_OF_TRICKS))))) {
+                    for((cobj.value=C.cell(((A43(A106(C.svl))+Number(R122(cc))*(8*21))+Number(R123(cc))*8),"struct obj *").value);cobj.value;(cobj.value=R198(A125(cobj.value)))) if((isContainer(cobj.value))) {
                         (W3(any,cobj.value));
                         C.add_menu(win,C.nul_glyphinfo,any,C.i8(0),C.i8(0),0,clr,C.doname(cobj.value),0);
                     }
@@ -2102,7 +2107,7 @@ function doloot_core()
                 } else {
                     for((cobj.value=C.cell(((A43(A106(C.svl))+Number(R122(cc))*(8*21))+Number(R123(cc))*8),"struct obj *").value);cobj.value;(cobj.value=nobj)) {
                         (nobj=R198(A125(cobj.value)));
-                        if((Number(!!(Number(C.i32(R130(cobj.value))>=C.LARGE_BOX)&&Number(C.i32(R130(cobj.value))<=C.BAG_OF_TRICKS))))) {
+                        if((isContainer(cobj.value))) {
                             (anyfound=(C.i8(1)));
                             (timepassed=C.i32(timepassed|do_loot_cont(cobj.address,1,1)));
                             if(R85(C.ga)) return ((timepassed?1:0));
@@ -2711,6 +2716,7 @@ function use_container(objp,held,more_containers)
     let quantum_cat; let cursed_mbag; let loot_out; let loot_in; let loot_in_first; let stash_one; let inokay; let outokay; let outmaybe;
     let c; let emptymsg=C.stackAlloc((1*256)); let qbuf=C.stackAlloc((1*128)); let pbuf=C.stackAlloc((1*128)); let xbuf=C.stackAlloc((1*128));
     let used=0;
+    let inspected = false;
     let loss;
     (W85(C.ga,C.i8(0)));
     (W102(C.gs,C.i8(1)));
@@ -2837,6 +2843,7 @@ function use_container(objp,held,more_containers)
             explain_container_prompt(more_containers);
         } else if(Number(C.i32(c)==58)) {
             /* note: will set obj->cknown */
+            inspected = true;
             if(Number(!(R149(R87(C.gc))))) (used=1);
             /* gaining info */
             C.container_contents(R87(C.gc),(C.i8(0)),(C.i8(0)),(C.i8(1)));
@@ -2930,6 +2937,8 @@ function use_container(objp,held,more_containers)
     if(R87(C.gc)) (W87(C.gc,0));
  else (W85(C.ga,C.i8(1)));
     /* avoid hanging on to stale pointer */
+    const survivor = C.cell(objp, "struct obj *").value;
+    if (survivor && (used || inspected)) C.notifyContainer?.(survivor, 'loot');
     return used;
     } finally {C.stackRestore(stackFrame); }
 }
@@ -3180,7 +3189,7 @@ function tip_ok(obj)
 {
     obj=C.ptr(obj);
     if(Number(!!(Number(!(obj))||Number(C.i32(R134(obj))==C.COIN_CLASS)))) return C.GETOBJ_EXCLUDE;
-    if((Number(!!(Number(C.i32(R130(obj))>=C.LARGE_BOX)&&Number(C.i32(R130(obj))<=C.BAG_OF_TRICKS))))) {
+    if((isContainer(obj))) {
         return C.GETOBJ_SUGGEST;
     }
     /* include horn of plenty if sufficiently discovered */
@@ -3207,7 +3216,7 @@ function choose_tip_container_menu()
     C.copy(any,A37(C.cg),C.sizes["union any"]);
     (win=C.indirect(34,(R201(C.windowprocs)),4));
     C.indirect(35,(R206(C.windowprocs)),win,C.u64(0));
-    for(((otmp=C.cell(((A43(A106(C.svl))+Number(R208(C.u))*(8*21))+Number(R209(C.u))*8),"struct obj *").value),(i=0));otmp;(otmp=R198(A125(otmp)))) if((Number(!!(Number(C.i32(R130(otmp))>=C.LARGE_BOX)&&Number(C.i32(R130(otmp))<=C.BAG_OF_TRICKS))))) {
+    for(((otmp=C.cell(((A43(A106(C.svl))+Number(R208(C.u))*(8*21))+Number(R209(C.u))*8),"struct obj *").value),(i=0));otmp;(otmp=R198(A125(otmp)))) if((isContainer(otmp))) {
         (()=>{const __old=i;i=C.i32((__old+1));return i;})();
         (W3(any,otmp));
         C.add_menu(win,C.nul_glyphinfo,any,C.i8(0),C.i8(0),0,clr,C.doname(otmp),0);
@@ -3281,7 +3290,7 @@ function dotip()
             } else {
                 for((cobj=C.cell(((A43(A106(C.svl))+Number(R122(cc))*(8*21))+Number(R123(cc))*8),"struct obj *").value);cobj;(cobj=nobj)) {
                     (nobj=R198(A125(cobj)));
-                    if(Number(!((Number(!!(Number(C.i32(R130(cobj))>=C.LARGE_BOX)&&Number(C.i32(R130(cobj))<=C.BAG_OF_TRICKS))))))) continue;
+                    if(Number(!((isContainer(cobj))))) continue;
                     const targets = tipcontainer_gettarget(cobj, 0, true);
                     if (!targets) C.variadic(115, buf, C.literal(" here, tip it onto the %s?"),
                                             C.surface(C.field(cobj, "obj", "ox").value, C.field(cobj, "obj", "oy").value));
@@ -3300,7 +3309,7 @@ function dotip()
     (cobj=C.getobj(C.literal("tip"),C.ownedFunctionPointer("tip_ok"),C.u32(2)));
     if(Number(!(cobj))) return 2;
     /* normal case */
-    if(Number(!!((Number(!!(Number(C.i32(R130(cobj))>=C.LARGE_BOX)&&Number(C.i32(R130(cobj))<=C.BAG_OF_TRICKS))))||Number(C.i32(R130(cobj))==C.HORN_OF_PLENTY)))) {
+    if(Number(!!((isContainer(cobj))||Number(C.i32(R130(cobj))==C.HORN_OF_PLENTY)))) {
         tipcontainer(cobj);
         return 1;
     }
@@ -3468,6 +3477,7 @@ function tipcontainer(box)
         if(targetbox) (W131(targetbox,C.u32(C.weight(targetbox))));
         if(Number(!!(C.i32(srcheld)||C.i32(dstheld)))) encumber_msg();
     }    if(Number(!!(C.i32(srcheld)||C.i32(dstheld)))) C.update_inventory();
+    C.notifyContainer?.(box, 'loot');
     } finally {C.stackRestore(stackFrame); }
 }
 
@@ -3500,7 +3510,7 @@ function tipcontainer_gettarget(box,cancelled, countOnly = false)
             if(Number(otmp==box)) continue;
             /* skip non-containers; bag of tricks passes Is_container() test,
                only include it if it isn't known to be a bag of tricks */
-            if(Number(!!(Number(!((Number(!!(Number(C.i32(R130(otmp))>=C.LARGE_BOX)&&Number(C.i32(R130(otmp))<=C.BAG_OF_TRICKS))))))||(Number(!!(Number(!!(Number(C.i32(R130(otmp))==C.BAG_OF_TRICKS)&&C.i32(R146(otmp))))&&C.i32(R176(C.objects+Number(R130(otmp))*C.sizes["struct objclass"])))))))) continue;
+            if(Number(!!(Number(!((isContainer(otmp))))||(Number(!!(Number(!!(Number(C.i32(R130(otmp))==C.BAG_OF_TRICKS)&&C.i32(R146(otmp))))&&C.i32(R176(C.objects+Number(R130(otmp))*C.sizes["struct objclass"])))))))) continue;
             if(Number(!((()=>{const __old=n_conts;n_conts=C.i32((__old+1));return __old;})()))) (hands_available=u_handsy());
             /* might issue message */
             /* container-to-container tip requires free hands;
@@ -3636,6 +3646,7 @@ function tipcontainer_checks(box,targetbox,allowempty)
     } else if(Number(!!(Number(!(allowempty))&&Number(!((Number(R126(box)!=0))))))) {
         (W149(box,C.u32(1)));
         C.variadic(119,C.literal("%s is empty."),C.upstart(C.thesimpleoname(box)));
+        C.notifyContainer?.(box, 'loot');
         return TIPCHECK_EMPTY;
     }
     return TIPCHECK_OK;

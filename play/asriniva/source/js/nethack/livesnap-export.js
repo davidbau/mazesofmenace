@@ -1,3 +1,4 @@
+import { transferCallbacks } from './livesnap-callbacks.js';
 import { readMapDescriptions,mapDescriptionExtension } from './map-descriptions.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { questTextLoaded } from './bindings/questpgr.js';
@@ -67,13 +68,9 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
     const preference=G('gp').preferred_pet;
     if(preference===99)player.preferredPet='kitten';
     if(preference===100)player.preferredPet='little dog';
-    const callbacks={},counts=env.requireGlobal('nhcb_counts');
-    for(const [i,[key,handler]] of [['commandBefore','tutorial command filter'],['levelEnter','tutorial enter'],
-            ['levelLeave','tutorial leave'],['endTurn','tutorial turn']].entries())
-        if(env.memory.view.getInt32(counts+i*4,true))callbacks[key]=[handler];
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env),commandContext:readContext(env),scheduler:{},
-        scriptState:{kind:'upstream-5.0.0',data:{callbacks,...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
+        scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions:{},time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(G('urealtime','struct u_realtime').realtime),
             birthDatetime:new Date(Number(born)*1000).toISOString().replace('.000Z','Z')},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G('svt').timer_id),

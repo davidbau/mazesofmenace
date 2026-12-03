@@ -129,6 +129,7 @@ export function createStandaloneLua(environment, options = {}) {
         const pointer = services.literal(operation);
         const packet = args.map(v => BigInt.asUintN(64, BigInt(v?.address ?? v ?? 0)));
         while (packet.length < 5) packet.push(0n);
+        environment.invalidateCommandRetry?.();
         const result = runtime.dispatch(host, L, pointer, ...packet);
         if (runtime.failed(L)) {
             const frame = frames.findLast(frame => frame.L === Number(L));
@@ -139,6 +140,7 @@ export function createStandaloneLua(environment, options = {}) {
     }
 
     function invoke(L, operation, a = 0, b = 0, c = 0, d = 0, e = 0) {
+        environment.invalidateCommandRetry?.();
         const result = runtime.invoke(host, L, operation, a, b, c, d, e);
         if (runtime.failed(L)) {
             const frame = frames.findLast(frame => frame.L === Number(L));

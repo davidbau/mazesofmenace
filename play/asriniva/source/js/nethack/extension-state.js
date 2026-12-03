@@ -60,7 +60,7 @@ export function installExtensions(choices, namespaces, host) {
             definitions.set(id, ns.definition);
         }
         states.set(id, { __host_enabled: true });
-        const api = Object.assign(Object.create(null), host, {
+        const api = Object.assign(Object.create(null), typeof host === 'function' ? host(id, namespace) : host, {
             state: {
                 get(key) {
                     const data = states.get(id);
@@ -88,12 +88,20 @@ export function installExtensions(choices, namespaces, host) {
     const identities = { modules, objectTypes, monsterTypes, artifactTypes };
     return {
         definitions, notices, apis,
+        hasListeners: event => hooks.has(event),
         type(group, key) { return types[group]?.get(key); },
         baseKey(group, key) { return types[group]?.get(key)?.like; },
         entityType(group, id) { return entities[group]?.get(String(id)); },
         setEntityType(group, id, key) {
             if (!types[group]?.has(key)) throw new TypeError('Unknown extension ' + group + ' ' + key);
             entities[group].set(String(id), key);
+        },
+        captureCommand() {
+            const saved = structuredClone(states), labels = structuredClone(entities);
+            return () => {
+                for (const [id, value] of saved) states.set(id, structuredClone(value));
+                for (const group of Object.keys(labels)) entities[group] = new Map(labels[group]);
+            };
         },
         exportState() {
             return !modules.length ? undefined : cloneValue({ ...identities, moduleState: Object.fromEntries(states) });

@@ -2669,6 +2669,13 @@ function lifesaved_monster(mtmp)
 {
     let surviver;
     let lifesave = mlifesaver(mtmp);
+    if (!lifesave && C.nativeState?.extensionMonsterLifesave?.(mtmp) === true) {
+        mtmp.mcanmove = 1;
+        mtmp.mfrozen = 0;
+        mtmp.mhpmax = Math.max(10, mtmp.mhpmax);
+        mtmp.mhp = mtmp.mhpmax;
+        return;
+    }
 
     if (lifesave) {
         /* not canseemon; amulets are on the head, so you don't want

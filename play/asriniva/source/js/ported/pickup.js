@@ -1934,6 +1934,11 @@ export function encumber_msg()
 }
 
 /* Is there a container at x,y. Optional: return count of containers at x,y */
+function isContainer(ptr) {
+    const type = C.field(ptr, "obj", "otyp").value;
+    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
+}
+
 export function container_at(x, y, countem)
 {
     x = C.i16(x);
@@ -1944,8 +1949,7 @@ export function container_at(x, y, countem)
     let container_count = 0;
     for ((cobj = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(x) * (8 * 21)) + Number(y) * 8), "struct obj *").value); cobj; (cobj = nobj)) {
         (nobj = C.field(C.field(cobj, "obj", "v").address, "vptrs", "v_nexthere").value);
-        if ((Number(!!(Number(C.i32(C.field((cobj), "obj", "otyp").value) >= C.LARGE_BOX)
-            && Number(C.i32(C.field((cobj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))) {
+        if ((isContainer(cobj))) {
             (() => {const __old = container_count;container_count = C.i32((__old + 1));return __old;})();
             if (Number(!(countem))) break;
         }
@@ -2151,8 +2155,7 @@ export function doloot_core()
                     (C.field(any, "any", "a_void").value = 0);
                     (win = C.indirect(21, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
                     C.indirect(22, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-                    for ((cobj.value = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(cc, "nhcoord", "x").value) * (8 * 21)) + Number(C.field(cc, "nhcoord", "y").value) * 8), "struct obj *").value); cobj.value; (cobj.value = C.field(C.field(cobj.value, "obj", "v").address, "vptrs", "v_nexthere").value)) if ((Number(!!(Number(C.i32(C.field((cobj.value), "obj", "otyp").value) >= C.LARGE_BOX)
-                        && Number(C.i32(C.field((cobj.value), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))) {
+                    for ((cobj.value = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(cc, "nhcoord", "x").value) * (8 * 21)) + Number(C.field(cc, "nhcoord", "y").value) * 8), "struct obj *").value); cobj.value; (cobj.value = C.field(C.field(cobj.value, "obj", "v").address, "vptrs", "v_nexthere").value)) if ((isContainer(cobj.value))) {
                         (C.field(any, "any", "a_obj").value = cobj.value);
                         C.add_menu(win, C.nul_glyphinfo, any, C.i8(0), C.i8(0), 0, clr, C.doname(cobj.value), 0);
                     }
@@ -2176,8 +2179,7 @@ export function doloot_core()
                 } else {
                     for ((cobj.value = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(cc, "nhcoord", "x").value) * (8 * 21)) + Number(C.field(cc, "nhcoord", "y").value) * 8), "struct obj *").value); cobj.value; (cobj.value = nobj)) {
                         (nobj = C.field(C.field(cobj.value, "obj", "v").address, "vptrs", "v_nexthere").value);
-                        if ((Number(!!(Number(C.i32(C.field((cobj.value), "obj", "otyp").value) >= C.LARGE_BOX)
-                            && Number(C.i32(C.field((cobj.value), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))) {
+                        if ((isContainer(cobj.value))) {
                             (anyfound = (C.i8(1)));
                             (timepassed = C.i32(timepassed | do_loot_cont(cobj.address, 1, 1)));
                             if (C.field(C.ga, "instance_globals_a", "abort_looting").value) return ((timepassed ? 1 : 0));
@@ -2861,6 +2863,7 @@ export function use_container(objp, held, more_containers)
     let pbuf = C.stackAlloc((1 * 128));
     let xbuf = C.stackAlloc((1 * 128));
     let used = 0;
+    let inspected = false;
     let loss;
     (C.field(C.ga, "instance_globals_a", "abort_looting").value = (C.i8(0)));
     (C.field(C.gs, "instance_globals_s", "sellobj_first").value = (C.i8(1)));
@@ -2996,6 +2999,7 @@ export function use_container(objp, held, more_containers)
             explain_container_prompt(more_containers);
         } else if (Number(C.i32(c) == 58)) {
             /* note: will set obj->cknown */
+            inspected = true;
             if (Number(!(C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "cknown").value))) (used = 1);
             /* gaining info */
             C.container_contents(C.field(C.gc, "instance_globals_c", "current_container").value, (C.i8(0)), (C.i8(0)), (C.i8(1)));
@@ -3091,6 +3095,8 @@ export function use_container(objp, held, more_containers)
     if (C.field(C.gc, "instance_globals_c", "current_container").value) (C.field(C.gc, "instance_globals_c", "current_container").value = 0);
         else (C.field(C.ga, "instance_globals_a", "abort_looting").value = (C.i8(1)));
     /* avoid hanging on to stale pointer */
+    const survivor = C.cell(objp, "struct obj *").value;
+    if (survivor && (used || inspected)) C.notifyContainer?.(survivor, 'loot');
     return used;
     } finally {C.stackRestore(stackFrame); }
 }
@@ -3356,8 +3362,7 @@ export function tip_ok(obj)
 {
     obj = C.ptr(obj);
     if (Number(!!(Number(!(obj)) || Number(C.i32(C.field(obj, "obj", "oclass").value) == C.COIN_CLASS)))) return C.GETOBJ_EXCLUDE;
-    if ((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.LARGE_BOX)
-        && Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))) {
+    if ((isContainer(obj))) {
         return C.GETOBJ_SUGGEST;
     }
     /* include horn of plenty if sufficiently discovered */
@@ -3388,8 +3393,7 @@ export function choose_tip_container_menu()
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
     (win = C.indirect(34, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
     C.indirect(35, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-    for (((otmp = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(C.u, "you", "ux").value) * (8 * 21)) + Number(C.field(C.u, "you", "uy").value) * 8), "struct obj *").value), (i = 0)); otmp; (otmp = C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value)) if ((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) >= C.LARGE_BOX)
-        && Number(C.i32(C.field((otmp), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))) {
+    for (((otmp = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(C.u, "you", "ux").value) * (8 * 21)) + Number(C.field(C.u, "you", "uy").value) * 8), "struct obj *").value), (i = 0)); otmp; (otmp = C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value)) if ((isContainer(otmp))) {
         (() => {const __old = i;i = C.i32((__old + 1));return i;})();
         (C.field(any, "any", "a_obj").value = otmp);
         C.add_menu(win, C.nul_glyphinfo, any, C.i8(0), C.i8(0), 0, clr, C.doname(otmp), 0);
@@ -3471,8 +3475,7 @@ export function dotip()
             } else {
                 for ((cobj = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(cc, "nhcoord", "x").value) * (8 * 21)) + Number(C.field(cc, "nhcoord", "y").value) * 8), "struct obj *").value); cobj; (cobj = nobj)) {
                     (nobj = C.field(C.field(cobj, "obj", "v").address, "vptrs", "v_nexthere").value);
-                    if (Number(!((Number(!!(Number(C.i32(C.field((cobj), "obj", "otyp").value) >= C.LARGE_BOX)
-                        && Number(C.i32(C.field((cobj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))))) continue;
+                    if (Number(!((isContainer(cobj))))) continue;
                     const targets = tipcontainer_gettarget(cobj, 0, true);
                     if (!targets) C.variadic(115, buf, C.literal(" here, tip it onto the %s?"),
                                             C.surface(C.field(cobj, "obj", "ox").value, C.field(cobj, "obj", "oy").value));
@@ -3491,8 +3494,7 @@ export function dotip()
     (cobj = C.getobj(C.literal("tip"), C.ownedFunctionPointer("tip_ok"), C.u32(2)));
     if (Number(!(cobj))) return 2;
     /* normal case */
-    if (Number(!!((Number(!!(Number(C.i32(C.field((cobj), "obj", "otyp").value) >= C.LARGE_BOX)
-        && Number(C.i32(C.field((cobj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))
+    if (Number(!!((isContainer(cobj))
         || Number(C.i32(C.field(cobj, "obj", "otyp").value) == C.HORN_OF_PLENTY)))) {
         tipcontainer(cobj);
         return 1;
@@ -3685,6 +3687,7 @@ export function tipcontainer(box)
         if (Number(!!(C.i32(srcheld) || C.i32(dstheld)))) encumber_msg();
     }
     if (Number(!!(C.i32(srcheld) || C.i32(dstheld)))) C.update_inventory();
+    C.notifyContainer?.(box, 'loot');
     } finally {C.stackRestore(stackFrame); }
 }
 
@@ -3720,8 +3723,7 @@ export function tipcontainer_gettarget(box, cancelled, countOnly = false)
             if (Number(otmp == box)) continue;
             /* skip non-containers; bag of tricks passes Is_container() test,
                only include it if it isn't known to be a bag of tricks */
-            if (Number(!!(Number(!((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) >= C.LARGE_BOX)
-                && Number(C.i32(C.field((otmp), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))))
+            if (Number(!!(Number(!((isContainer(otmp))))
                 || (Number(!!(Number(!!(Number(C.i32(C.field(otmp, "obj", "otyp").value) == C.BAG_OF_TRICKS)
                 && C.i32(C.field(otmp, "obj", "dknown").value)))
                 && C.i32(C.field((C.objects + Number(C.field(otmp, "obj", "otyp").value) * C.sizes["struct objclass"]), "objclass", "oc_name_known").value))))))) continue;
@@ -3870,6 +3872,7 @@ export function tipcontainer_checks(box, targetbox, allowempty)
     } else if (Number(!!(Number(!(allowempty)) && Number(!((Number(C.field((box), "obj", "cobj").value != 0))))))) {
         (C.field(box, "obj", "cknown").value = C.u32(1));
         C.variadic(119, C.literal("%s is empty."), C.upstart(C.thesimpleoname(box)));
+        C.notifyContainer?.(box, 'loot');
         return TIPCHECK_EMPTY;
     }
     return TIPCHECK_OK;

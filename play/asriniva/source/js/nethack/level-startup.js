@@ -90,6 +90,7 @@ export function enableLevelStartup(environment, layouts, creation) {
     let automatic = null;
     const seed = Object.create(services);
     Object.assign(seed, {
+        randomDevice: environment.randomDevice,
         ptr: environment.address,
         i8: environment.transport.char,
         u64: environment.transport.ulong,

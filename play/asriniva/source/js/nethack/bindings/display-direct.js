@@ -26,6 +26,13 @@ export function installDirectDisplayFields(env,memory,ptr,arena){
   };
   // Enum decoding retains DISPLAY's signed 32-bit interpretation.
   env[row.name]=pointer?at=>ptr(load(at)):enumeration?at=>Number(load(at))|0:load;
+  if(row.kind==='permonst' && row.field==='pmidx'){
+   const readIndex=env[row.name];
+   env[row.name]=at=>{
+    const index=readIndex(at);
+    return index>=env.NUMMONS ? env.extensionGlyphIndex('monster',index) : index;
+   };
+  }
   // The arena is also the record views' live storage.
   if(arena)Object.defineProperty(env[row.name],'nativeAddress',{value:true});
   else Object.defineProperty(env[row.name],'nativeField',{value:{ctype:'struct '+row.kind,field:row.field,canonical:row.canonical,base,normalize:normalize[method]}});

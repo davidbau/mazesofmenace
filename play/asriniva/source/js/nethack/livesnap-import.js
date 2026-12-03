@@ -1,3 +1,5 @@
+import { transferCallbacks } from './livesnap-callbacks.js';
+import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
 import { createNativeRecordViews } from './native/record-views.js';
 import { enumIndex, enums, gameGlobals, writeRng } from './livesnap-state.js';
@@ -153,7 +155,7 @@ function installLevel(env, global, wire, actors) {
     const G = gameGlobals(env), V = createNativeRecordViews(env);
     const level = G('svl').level, flags = level.flags;
     requireValue(wire.specialState.kind==='none' && !wire.waterLevel,'unsupported special level state');
-    for(const kind of ['regions','worms','cemetery','shopDamage'])
+    for(const kind of ['regions','cemetery','shopDamage'])
         requireValue(!Object.keys(wire.entities[kind]??{}).length,'unsupported '+kind+' state');
     const capacity=wire.regionAllocationCapacity??0;
     G('gm').max_regions=capacity;
@@ -222,7 +224,7 @@ function installScripts(env, global) {
     filesystem.writeFile(path,withoutShuffle);
     try {
         env.resolve('l_nhcore_init')();
-        requireValue(!Object.keys(global.scriptState.data.callbacks).length,'unsupported script callbacks');
+        transferCallbacks(env,global.scriptState.data);
         if (global.scriptState.data.questTextLoaded)
             requireValue(env.resolve('load_questtext')(0),'quest text unavailable');
         const slots=gameGlobals(env)('gl').luathemes;
@@ -284,6 +286,7 @@ export function installLivesnapCore(program, saved) {
         env.prepareExtensions?.();
         requireValue(env.extensions?.installed,'extension host unavailable');
         env.extensions.restoreState(moduleState);
+        installNativeTypes(env);
     }
     installPlayer(env,global);
     gameGlobals(env)('svh').hackpid=env.services.getpid();

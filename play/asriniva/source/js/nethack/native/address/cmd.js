@@ -695,6 +695,9 @@ function can_do_extcmd(extcmd)
         }
         C.lua_settop(R102(C.gl),0);
     }
+    const extension = C.extensionBeforeCommand?.(R60(extcmd));
+    if (extension === false) return 0;
+    if (extension === 'handled') return -1;
     if(Number(!!(Number(!(R65(C.flags)))&&(C.i32((ecflags&4)))))) {
         C.variadic(0,C.unavailcmd,R60(extcmd));
         return (C.i8(0));
@@ -718,14 +721,15 @@ function doextcmd()
         if(Number(idx<0)) return 0;
         /* quit */
         (func=R62(C.extcmdlist+Number(idx)*C.sizes["struct ext_func_tab"]));
-        if(Number(!(can_do_extcmd((C.extcmdlist+Number(idx)*C.sizes["struct ext_func_tab"]))))) return 0;
+        const allowed = can_do_extcmd((C.extcmdlist+Number(idx)*C.sizes["struct ext_func_tab"]));
+        if (!allowed) return 0;
         if(Number(!!(C.i32(R84(C.iflags))&&Number(!(accept_menu_prefix((C.extcmdlist+Number(idx)*C.sizes["struct ext_func_tab"]))))))) {
             C.variadic(2,C.literal("'%s' prefix has no effect for the %s command."),C.visctrl(cmd_from_func(C.functionPointer("do_reqmenu"))),R60(C.extcmdlist+Number(idx)*C.sizes["struct ext_func_tab"]));
             (W84(C.iflags,C.i8(0)));
         }
         /* tell rhack() what command is actually executing */
         (W97(C.ge,C.extcmdlist+Number(idx)*C.sizes["struct ext_func_tab"]));
-        (retval=C.callProc((func),"int (void)"));
+        (retval=allowed === -1 ? 1 : C.callProc((func),"int (void)"));
     } while(Number(func==C.functionPointer("doextlist")));
     return retval;
 }
@@ -3003,10 +3007,13 @@ function rhack(key,commandInput)
  else (tlist=(R94(C.gc)?R3(R94(C.gc)):0));
             /* current - use key to directly index cmdlist array */
             if(Number(tlist!=0)) {
-                if(Number(!(can_do_extcmd(tlist)))) {
+                const allowed = can_do_extcmd(tlist);
+                if (!allowed) {
                     /* can_do_extcmd() already gave a message */
                     reset_cmd_vars((C.i8(1)));
                     (res=0);
+                } else if (allowed === -1) {
+                    res = 1;
                 } else if(Number(!!(Number(!!(prefix_seen&&Number(!((C.u32((R63(tlist)&C.u32(512))))))))&&Number(!((C.u32((R63(tlist)&C.u32(((C.i32(was_m_prefix)?128:256))))))))))) {
                     let pfxidx=cmd_from_func(R62(prefix_seen));
                     let which=((Number(C.i32(pfxidx)!=0))?C.visctrl(pfxidx):((Number(R62(prefix_seen)==C.functionPointer("do_reqmenu")))?C.literal("move-no-pickup or request-menu"):R60(prefix_seen)));

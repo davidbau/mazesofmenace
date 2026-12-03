@@ -1,3 +1,4 @@
+import { dispatchPositionEvent } from './extensions.js';
 import { forgetMapDescriptions } from './map-descriptions.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 import { nativeStateFor } from './native/state-bridge.js';
@@ -54,6 +55,8 @@ export function enableDoLifecycle(environment, layouts) {
                 return forwards.get(key);
             }
         });
+    local.extensionClimb = () => dispatchPositionEvent(environment,'hero_climb');
+    local.extensionLevelEvent = (name, value) => environment.extensions?.dispatch(name, value);
     local.savelev = (file, ledger) => {
         if (environment.captureDepartingLevel) {
             const mode = ctypes.getField('struct nh_file', address(file), 'mode', 'int');

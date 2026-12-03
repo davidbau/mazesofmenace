@@ -422,6 +422,11 @@ export function map_engraving(ep, show)
  * [Note: feel_location() -> map_location() -> map_object() contradicts
  * the claim here that the hero can see obj's <ox,oy>.]
  */
+function objectGlyphIndex(obj) {
+    const index=C.display_read_obj_otyp(obj);
+    return index >= C.NUM_OBJECTS ? C.extensionGlyphIndex('object',index) : index;
+}
+
 export function map_object(obj, show)
 {
     obj = C.ptr(obj);
@@ -449,7 +454,7 @@ export function map_object(obj, show)
         && (Number(C.i32(C.display_read_obj_otyp(obj)) <= C.LAST_SPELL))))))))))) ? ((C.i32((C.i32(C.display_read_obj_oclass(obj)) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
         && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
         && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
-        || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((C.i32(C.display_read_obj_otyp(obj)) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
+        || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((objectGlyphIndex(obj) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
         && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
         && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
         || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))))))));
@@ -493,7 +498,7 @@ export function map_object(obj, show)
                 && (Number(C.i32(C.display_read_obj_otyp(obj)) <= C.LAST_SPELL))))))))))) ? ((C.i32((C.i32(C.display_read_obj_oclass(obj)) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
                 && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
                 && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
-                || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((C.i32(C.display_read_obj_otyp(obj)) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
+                || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((objectGlyphIndex(obj) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
                 && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
                 && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
                 || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF))))))))))));
@@ -2456,6 +2461,7 @@ export function show_glyph(x, y, glyph)
     let announce = false;
     /* don't process map glyphs when saving, restoring, or in_mklev */
     if (drawingSuspended()) return;
+    glyph = C.extensionReflection?.(x,y,glyph) ?? glyph;
     //if (glyph == 3972 || glyph == 3988)
     //    __debugbreak();
     /*
@@ -2746,6 +2752,7 @@ export function flush_screen(cursor_on_u)
 
     const stackFrame = C.stackSave();
     try {
+        C.refreshReflections?.();
         /* get this done now, before we place the cursor on the hero */
         if (C.display_read_display_hints_botl(C.disp) || C.display_read_display_hints_botlx(C.disp))
             C.bot();
@@ -3216,6 +3223,13 @@ function glyphAppearance(x, y, glyph, mgflags)
         const index = glyph - first;
         symidx = C.display_read_permonst_mlet(C.mons + index * C.sizes["struct permonst"])
             + C.MAXPCHARS + C.MAXOCLASSES;
+    }
+    if(!isYou && C.extensionMonsterColor && monsterGlyph(glyph) &&
+        !(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg) & 2n)){
+        const bank=[C.GLYPH_MON_MALE_OFF,C.GLYPH_MON_FEM_OFF,C.GLYPH_PET_MALE_OFF,C.GLYPH_PET_FEM_OFF,
+            C.GLYPH_DETECT_MALE_OFF,C.GLYPH_DETECT_FEM_OFF,C.GLYPH_RIDDEN_MALE_OFF,C.GLYPH_RIDDEN_FEM_OFF]
+            .find(first=>glyphInRange(glyph,first));
+        color=C.extensionMonsterColor(x,y,glyph-bank) ?? color;
     }
     const ttychar = C.readUint8At(C.display_address_instance_globals_s_showsyms(C.gs) + symidx);
     return {source, symidx, color, flags, ttychar};

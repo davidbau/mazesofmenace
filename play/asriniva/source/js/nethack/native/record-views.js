@@ -97,7 +97,9 @@ export function createNativeRecordViews(environment) {
                     for (let i = 0; i < length; i++) yield read(i);
                 }
             };
+            const extension = environment.extensionTableLengths?.get(p);
             const out = createArrayView(target, {
+                length: extension?.type === child ? Math.max(length, extension.length) : length,
                 allowLeadingZeroes: true,
                 propertyCount: aggregate ? length : undefined,
                 cacheReads: aggregate,

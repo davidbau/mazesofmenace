@@ -2847,9 +2847,15 @@ export function domove_core()
                 C.svc.context.move = C.char(0);
                 C.callLocal(nomul, 0);
             }
+            C.extensionMove?.('hero_bump', x, y);
             return;
         }
 
+        if (C.extensionMove?.('hero_step', x, y) === false) {
+            C.svc.context.move = 0;
+            C.callLocal(nomul, 0);
+            return;
+        }
         /* Is it dangerous to swim in water or lava? */
         if (C.callLocal(swim_move_danger, x, y)) {
             C.svc.context.move = C.char(0);

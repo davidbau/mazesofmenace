@@ -126,6 +126,16 @@ export function enableGetpos(environment, layouts) {
     };
     Object.assign(local, {
         moduleKey: environment,
+        positionInputOffset: () => environment.positionInputOffset?.(),
+        suspendPositionInput(error, force, goal, saved) {
+            if (error !== environment.lineInputExhausted) return;
+            const description = typeof goal === 'string' ? goal : memory.readString(Number(goal));
+            environment.resumePositionInput = key => {
+                environment.resumePositionInput = undefined;
+                if (/^[hjklbynuHJKLBYNU<> \n\r]$/.test(key))
+                    call('getpos', 0, force, description, saved);
+            };
+        },
         heap: () => memory.HEAPU8,
         literal: services.literal,
         stackAlloc: transport.stackAlloc,
@@ -234,7 +244,7 @@ export function enableGetpos(environment, layouts) {
                 native = createNativeGetpos(context);
                 Object.assign(namespace, native);
             }
-            if (['getpos', 'getpos_menu'].includes(name)) args[0] = context.coord(args[0]);
+            if (['getpos', 'getpos_menu'].includes(name)) args[0] = args[3] ? context.coordLocal() : context.coord(args[0]);
             if (name === 'getpos_getvalids_selection') args[0] = context.selection(args[0]);
             if (name === 'gather_locs') {
                 args[0] = context.coordArrayPointer(args[0]);

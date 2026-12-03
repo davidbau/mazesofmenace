@@ -57,6 +57,25 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         bind:key=>bind(key),
     });
     const local=binding.services,keys=binding.layout,resolve=binding.resolve;
+    if(name==='pickup') {
+        local.extensionBox = index => environment.extensionBox?.(index);
+        local.notifyContainer = (ptr,how) => environment.extensionUseObject?.(ptr,how);
+    }
+    if(name==='sp_lev') {
+        local.extensionTypeIndex=(group,p)=>p&&environment.extensionTypes?.find(group,environment.memory.readString(p))?.cIndex;
+        local.builderEntity = (kind,ptr) => environment.builderEntity?.(kind,ptr);
+        local.deferBuilderClose = close => environment.deferBuilderClose?.(close);
+    }
+    if(name==='display'){
+        local.extensionReflection = (x,y,glyph) => environment.extensionReflection?.(x,y,glyph) ?? glyph;
+        local.refreshReflections = () => environment.refreshReflections?.();
+        local.extensionGlyphIndex=(group,index)=>environment.extensionTypes?.find(group,index)?.baseIndex ?? index;
+        if(environment.extensionTableLengths.has(environment.requireGlobal('mons')))local.extensionMonsterColor=(x,y,glyphIndex)=>{
+            const types=environment.extensionTypes;
+            if(!types)return undefined;
+            return types.monsterColor(x,y,glyphIndex);
+        };
+    }
     if(nativeMode&&name==='display')local.nativeEnvironment=environment;
     if(nativeMode&&name==='display')connectNativeDisplayWindows(environment,local,schema);
     if(nativeMode&&name==='dungeon')connectNativeDungeonWindows(environment,local,schema);

@@ -49,6 +49,7 @@ export function enablePotion(environment, layouts) {
         if (!row) throw new Error('Unknown POTION common string ' + i);
         return address(services[row[0]][row[1]]);
     };
+    local.useExtensionObject = obj => environment.extensionUseObject?.(address(obj), 'dip');
     let context;
     const callback = name => environment.functionPointer('potion::' + name, 'ip', pointer => transport.scoped(
         () => withCEnvironment(context, source[name], context.object(pointer))));

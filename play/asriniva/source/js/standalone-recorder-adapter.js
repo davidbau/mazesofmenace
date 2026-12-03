@@ -71,13 +71,15 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
         }
     }
     const { createStandaloneProgram } = await import('./nethack/program.js');
-    return (readKey, previous, preservePublishedSaveCursor = false) => {
+    return (readKey, previous, preservePublishedSaveCursor = false, extensionTypeCounts) => {
         const program = createStandaloneProgram({
             layouts,
             terminalOptions: { preservePublishedSaveCursor },
             assets: installed,
             directories: [profile.home, '/nethack/save'],
             runtime: {
+                extensionTypeCounts,
+                randomDevice: profile.randomDevice,
                 filesystem: { caseInsensitive: true },
                 now: () => epoch * 1000,
                 timeZone: profile.timeZone,

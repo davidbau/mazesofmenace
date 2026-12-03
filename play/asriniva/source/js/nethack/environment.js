@@ -196,11 +196,35 @@ export function createStandaloneEnvironment(options = {}) {
         register,
         start,
         call,
-        allocateGlobal,
+        allocateGlobal: allocateFixedGlobal,
         requireGlobal,
         bindGlobal,
         linkGlobal
     } = linker;
+    const extensionTableLengths = new Map();
+    const counts = options.extensionTypeCounts ?? {};
+    const extensionTables = {
+        'objects.0': ['object', 'struct objdescr', 482],
+        'objects.1': ['object', 'struct objclass', 482],
+        'monst.0': ['monster', 'struct permonst', 384],
+        svm: ['monster', 'struct mvitals', 383, 16],
+        artilist: ['artifact', 'struct artifact', 35],
+        artiexist: ['artifact', 'struct arti_info', 34],
+        artidisco: ['artifact', 'short', 33]
+    };
+    function allocateGlobal(name, bytes) {
+        // Only named catalogs grow. The C iteration bounds and all other
+        // allocations retain their measured lengths.
+        const entry = extensionTables[name];
+        if (!entry || !counts[entry[0]]) return allocateFixedGlobal(name, bytes);
+        const [group, type, length, offset = 0] = entry;
+        const count = counts[group];
+        if (!Number.isSafeInteger(count) || count < 0 || length + count > (group === 'artifact' ? 128 : 32767))
+            throw Error('Invalid extension ' + group + ' table size');
+        const p = allocateFixedGlobal(name, bytes + count * ctypes.size(type));
+        extensionTableLengths.set(p + offset, { type, length: length + count });
+        return p;
+    }
     Object.assign(services, { global: requireGlobal, storage: requireGlobal });
 
     function enableRect(layout, {
@@ -508,6 +532,8 @@ export function createStandaloneEnvironment(options = {}) {
         return runtime;
     }
     const environment = {
+        randomDevice: options.randomDevice ?? '/dev/random',
+        extensionTableLengths,
         ...base,
         services,
         transport,

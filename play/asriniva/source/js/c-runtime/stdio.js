@@ -631,6 +631,25 @@ export function createStdio(memory, filesystem, libc, {
         }, -1, false),
         ftell: p => operation(p, f => BigInt(seekDescriptor(f.fd, 0, f.append && f.writeEnd ? 2 : 1) - f
             .readEnd + f.readPos - f.unget.length + f.writeEnd), -1n, false),
+        commandCheckpoint() {
+            const entries = [...files].map(([p, f]) => [p, f, structuredClone(f)]);
+            const lengths = output.map(parts => parts.length);
+            const initialOffset = inputOffset, initialSequence = temporarySequence;
+            const initialFlags = standardFlags.slice(), closed = [...closedStandard];
+            return () => {
+                files.clear();
+                for (const [p, f, data] of entries) {
+                    Object.assign(f, data, { unget: data.unget.slice() });
+                    files.set(p, f);
+                }
+                lengths.forEach((length, i) => { output[i].length = length; });
+                inputOffset = initialOffset;
+                temporarySequence = initialSequence;
+                standardFlags.splice(0, standardFlags.length, ...initialFlags);
+                closedStandard.clear();
+                for (const fd of closed) closedStandard.add(fd);
+            };
+        },
         captured(fd) {
             if (fd !== 1 && fd !== 2) throw new RangeError('Unknown output fd');
             const parts = output[fd - 1],

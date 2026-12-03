@@ -1,4 +1,5 @@
 import { createNativeRecordViews } from './native/record-views.js';
+import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
 import { enums, enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
 
 const losses = ['none', 'other', 'dropped', 'stolen', 'destroyed'];
@@ -87,12 +88,19 @@ function migrateObject(env,c,p,writing){
         if(p.toSpecies)p.migrationTraits=enums.migrationTrait.filter(t=>c.corpsenm&t.cValue).map(t=>t.key);
     }
 }
+function typeIndex(env,group,key){
+    return env.extensionTypes?.find(group,key)?.cIndex ?? enumIndex(group,key);
+}
+function typeKey(env,group,index){
+    return env.extensionTypes?.find(group,index)?.key ?? enumKey(group,index);
+}
+
 function objectState(env, c, row, placement, writing) {
     const ext=env.extensions?.installed, base=ext?.baseKey('object',row.type)??row.type;
-    const def = writing ? enums.object.find(obj => obj.key === base) : enums.object.find(obj => obj.cIndex === c.otyp);
+    const def = writing ? enums.object.find(obj => obj.key === base) : (env.extensionTypes?.find('object',c.otyp) ?? enums.object.find(obj => obj.cIndex === c.otyp));
     if (!def) unsupported('object type');
     if (writing) {
-        c.otyp = def.cIndex;
+        c.otyp = env.extensionTypes?.find('object',row.type)?.cIndex ?? def.cIndex;
         c.corpsenm = -1;
         c.oclass = enumIndex('objectClass', def.class);
         c.where = index(where, placement.kind);
@@ -100,7 +108,10 @@ function objectState(env, c, row, placement, writing) {
         if (base !== row.type) ext.setEntityType('object',c.o_id,row.type);
         c.invlet = row.inventoryLetter.charCodeAt(0) || 0;
         c.how_lost = index(losses, row.lossReason);
-        if (row.artifact?.startsWith('mod:')) ext.setEntityType('artifact',c.o_id,row.artifact);
+        if (row.artifact?.startsWith('mod:')) {
+            c.oartifact=env.extensionTypes.find('artifact',row.artifact).cIndex;
+            ext.setEntityType('artifact',c.o_id,row.artifact);
+        }
         else c.oartifact = row.artifact ? enumIndex('artifact',row.artifact) : 0;
         [c.ox,c.oy] = row.position ?? [0,0];
         if (row.propertiesMask !== '0' || row.extra.attachedMonster) unsupported('object properties/monster remnant');
@@ -111,11 +122,10 @@ function objectState(env, c, row, placement, writing) {
             c.oextra.omid=extra.associatedIdentity ? numericId(extra.associatedIdentity,'monster') : extra.billingWeight??0;
         }
     } else {
-        Object.assign(row,{id:objId(c), type:ext?.entityType('object',c.o_id)??def.key, placement, inventoryLetter:c.invlet ? String.fromCharCode(c.invlet & 255) : '',
+        Object.assign(row,{id:objId(c), type:def.key, placement, inventoryLetter:c.invlet ? String.fromCharCode(c.invlet & 255) : '',
             lossReason:label(losses,c.how_lost), nameSource:'none', propertiesMask:'0', condition:{}, extra:{}});
         if (placement.kind === 'floor' || placement.kind === 'buried') row.position = [c.ox,c.oy];
-        if (ext?.entityType('artifact',c.o_id)) row.artifact=ext.entityType('artifact',c.o_id);
-        else if (c.oartifact) row.artifact = enumKey('artifact',c.oartifact);
+        if (c.oartifact) row.artifact = typeKey(env,'artifact',c.oartifact);
         if (c.oextra?.omonst) unsupported('object monster remnant');
         if(c.oextra?.oname){
             row.extra.givenName=env.memory.readString(c.oextra.oname);
@@ -137,7 +147,7 @@ function objectState(env, c, row, placement, writing) {
     if(!writing){
         if(c.bypass)residual('bypass',1);
         if(c.usecount && kind!=='novel' && kind!=='spellbook study')residual('usecount',c.usecount);
-        if(!['large box','chest','ice box'].includes(def.key) && c.olocked){
+        if(!['large box','chest','ice box'].includes(def.baseIndex == null ? def.key : enums.object[def.baseIndex].key) && c.olocked){
             delete row.condition.locked;residual('olocked',1);
         }
         for(const [meaning,field,name] of [['broken','obroken','broken'],['hazard','otrapped','hazardActive']]){
@@ -149,8 +159,8 @@ function objectState(env, c, row, placement, writing) {
     if (kind === 'enchantment' || kind === 'charges') {
         if (writing) c.spe = row[kind] ?? 0; else if (c.spe) row[kind] = c.spe;
     } else if (['corpse','statue','figurine','egg'].includes(kind)) {
-        if (writing) c.corpsenm = row.species ? enumIndex('monster',row.species) : -1;
-        else if (c.corpsenm >= 0) row.species = enumKey('monster',c.corpsenm);
+        if (writing) c.corpsenm = row.species ? typeIndex(env,'monster',row.species) : -1;
+        else if (c.corpsenm >= 0) row.species = typeKey(env,'monster',c.corpsenm);
         if (kind === 'egg') {
             if (writing) c.spe = row.laidByHero ? 1 : row.royalJellyUpgraded ? 2 : 0;
             else if (c.spe) row[c.spe === 1 ? 'laidByHero' : 'royalJellyUpgraded'] = true;
@@ -171,10 +181,10 @@ function objectState(env, c, row, placement, writing) {
         else if(c.corpsenm!==0)residual('corpsenm',c.corpsenm);
     } else if(kind==='tin'){
         if(writing){
-            c.corpsenm=row.species ? enumIndex('monster',row.species) : -1;
+            c.corpsenm=row.species ? typeIndex(env,'monster',row.species) : -1;
             c.spe=row.tinContents==='spinach' ? 1 : row.preparation ? -(enumIndex('tinPreparation',row.preparation)+1) : 0;
         }else{
-            if(c.corpsenm>=0)row.species=enumKey('monster',c.corpsenm);
+            if(c.corpsenm>=0)row.species=typeKey(env,'monster',c.corpsenm);
             row.tinContents=c.spe===1?'spinach':row.species?'monster':'empty';
             if(row.tinContents==='monster' && c.spe<0 && -c.spe<=enums.tinPreparation.length)
                 row.preparation=enumKey('tinPreparation',-c.spe-1);
@@ -248,7 +258,7 @@ function monsterExtra(env,c,row,writing,allocate){
         if(writing)p[field]=enumIndex(group,r[key]);else r[key]=enumKey(group,p[field]);
     }
     function coord(p,r,key){if(writing)[p.x,p.y]=r[key];else r[key]=[p.x,p.y];}
-    for(const [key,field] of [['shopkeeper','eshk'],['priest','epri'],['minion','emin'],['pet','edog'],['bones','ebones']]){
+    for(const [key,field] of [['shopkeeper','eshk'],['priest','epri'],['minion','emin'],['pet','edog'],['bones','ebones'],['vaultGuard','egd']]){
         if(writing ? !extra[key] : !c.mextra?.[field])continue;
         const r=writing?extra[key]:(extra[key]={}),mx=ensure();
         if(writing)mx[field]=allocate('struct '+field);
@@ -258,6 +268,32 @@ function monsterExtra(env,c,row,writing,allocate){
             p.parentmid=c.m_id;
         }else r.parentMonster=row.id;
         if(key==='pet'){petState(p,r,writing,row.id);continue;}
+        if(key==='vaultGuard'){
+            transfer(p,r,{restoreCursor:'fcbeg',constructedLength:'fcend',warningCount:'warncnt',dropGoldDemandCount:'dropgoldcnt'},writing);
+            transfer(p,r,{released:'gddone'},writing,'bool');
+            transfer(p,r,{witnessFlags:'witness'},writing,'long');
+            level(p.gdlevel,r,'homeLevel');
+            if(writing){
+                p.vroom=Number(r.vaultRoom.slice(5));
+                [p.gdx,p.gdy]=r.goal;
+                [p.ogx,p.ogy]=r.previousPosition;
+            }else{
+                r.vaultRoom='room:'+p.vroom;
+                r.goal=[p.gdx,p.gdy];
+                r.previousPosition=[p.ogx,p.ogy];
+            }
+            if(p.fcbeg<0 || p.fcbeg>p.fcend || p.fcend>p.fakecorr.length ||
+                (writing && (r.fakeCorridor?.length??0)!==p.fcend))throw Error('Invalid Livesnap vault corridor extent');
+            for(let i=0;i<p.fcend;i++){
+                const cell=p.fakecorr[i];
+                if(writing){
+                    const entry=r.fakeCorridor[i];
+                    [cell.fx,cell.fy]=entry.position;
+                    [cell.ftyp,cell.flags]=writeSavedTerrain(entry.state);
+                }else (r.fakeCorridor??=[]).push({position:[cell.fx,cell.fy],state:readSavedTerrain(cell.ftyp,cell.flags)});
+            }
+            continue;
+        }
         if(key==='bones'){
             enumField(p,r,'role','role','role');enumField(p,r,'race','race','race');enumField(p,r,'species','mnum','monster');
             const align=r.oldAlignment??={};enumField(p.oldalign,align,'type','type','alignment');
@@ -305,14 +341,13 @@ function monsterExtra(env,c,row,writing,allocate){
             if(!writing)(r.bill??=[]).push(entry);
         }
     }
-    if(writing?extra.vaultGuard:c.mextra?.egd)unsupported('vault guard extra');
     const a=row.appearance,kinds=['self','map feature','object','monster'],groups=[null,'mapSymbol','object','monster'];
     const kind=writing?index(kinds,a.kind):c.m_ap_type&7;
     if(writing){
         c.m_ap_type=kind+(a.descriptionKnown?8:0);
-        c.mappearance=kind?enumIndex(groups[kind],a.value):0;
+        c.mappearance=kind?typeIndex(env,groups[kind],a.value):0;
     }else {
-        a.kind=label(kinds,kind);a.value=kind?enumKey(groups[kind],c.mappearance):null;
+        a.kind=label(kinds,kind);a.value=kind?typeKey(env,groups[kind],c.mappearance):null;
         if(c.m_ap_type&8)a.descriptionKnown=true;
     }
     if(a.value==='altar'){
@@ -322,8 +357,8 @@ function monsterExtra(env,c,row,writing,allocate){
     }else if(a.value==='slime mold'){
         if(writing)ensure().mcorpsenm=numericId(a.fruit,'fruit');else a.fruit='fruit:'+c.mextra.mcorpsenm;
     }else if(kind===2&&['corpse','statue','figurine','egg','tin'].includes(a.value)){
-        if(writing){if(a.objectSpecies)ensure().mcorpsenm=enumIndex('monster',a.objectSpecies);}
-        else if(c.mextra&&c.mextra.mcorpsenm>=0)a.objectSpecies=enumKey('monster',c.mextra.mcorpsenm);
+        if(writing){if(a.objectSpecies)ensure().mcorpsenm=typeIndex(env,'monster',a.objectSpecies);}
+        else if(c.mextra&&c.mextra.mcorpsenm>=0)a.objectSpecies=typeKey(env,'monster',c.mextra.mcorpsenm);
     }
 }
 function monsterState(env, c, row, writing, chainKind='floor') {
@@ -335,9 +370,9 @@ function monsterState(env, c, row, writing, chainKind='floor') {
         c.m_id = numericId(row.id,'monster');
         const ext=env.extensions?.installed,base=ext?.baseKey('monster',row.species)??row.species;
         if(base!==row.species)ext.setEntityType('monster',c.m_id,row.species);
-        c.mnum = enumIndex('monster',base);
+        c.mnum = typeIndex(env,'monster',row.species);
         c.data = env.requireGlobal('mons') + c.mnum * env.ctypes.size('struct permonst');
-        c.cham = row.originalShapechangerSpecies ? enumIndex('monster',row.originalShapechangerSpecies) : -1;
+        c.cham = row.originalShapechangerSpecies ? typeIndex(env,'monster',row.originalShapechangerSpecies) : -1;
         c.mspeed = index(speeds,row.speed); c.permspeed = index(speeds,row.intrinsicSpeed);
         c.weapon_check = enumIndex('weaponCheck',row.weaponPreference);
         [c.mx,c.my] = row.position??[0,0]; [c.mux,c.muy] = row.believedHeroPosition;
@@ -345,11 +380,11 @@ function monsterState(env, c, row, writing, chainKind='floor') {
         row.track.forEach(([x,y],i) => { c.mtrack[i].x = x; c.mtrack[i].y = y; });
     } else {
 
-        Object.assign(row,{id:monId(c), species:env.extensions?.installed?.entityType('monster',c.m_id)??enumKey('monster',c.mnum), placement:chainKind, ...(c.mx || c.my ? {position:[c.mx,c.my]}:{}),
+        Object.assign(row,{id:monId(c), species:typeKey(env,'monster',c.mnum), placement:chainKind, ...(c.mx || c.my ? {position:[c.mx,c.my]}:{}),
             believedHeroPosition:[c.mux,c.muy], goal:[c.mgoal.x,c.mgoal.y], track:Array.from({length:4},(_,i)=>[c.mtrack[i].x,c.mtrack[i].y]),
             speed:label(speeds,c.mspeed), intrinsicSpeed:label(speeds,c.permspeed), weaponPreference:enumKey('weaponCheck',c.weapon_check),
             appearance:{kind:'self',value:null}, wormState:{kind:'none'}, transitState:{}, statuses:{}, extra:{}});
-        if (c.cham >= 0) row.originalShapechangerSpecies = enumKey('monster',c.cham);
+        if (c.cham >= 0) row.originalShapechangerSpecies = typeKey(env,'monster',c.cham);
     }
     let state=Number(c.mstate);
     if(!writing && chainKind==='floor'){
@@ -389,7 +424,12 @@ function monsterState(env, c, row, writing, chainKind='floor') {
     if(writing ? row.wormState.kind!=='none' : c.wormno){
         if(['migrating','following','limbo'].includes(row.placement)){
             if(writing)c.wormno=row.wormState.segmentCount;else row.wormState={kind:'detached segments',segmentCount:c.wormno};
-        }else unsupported('level worm segments');
+        }else if(writing){
+            if(row.wormState.kind!=='level worm')throw Error('Invalid Livesnap level worm');
+            const slot=numericId(row.wormState.wormId,'worm');
+            c.wormno=slot;
+            if(c.wormno!==slot)throw Error('Invalid Livesnap worm number');
+        }else row.wormState={kind:'level worm',wormId:'worm:'+c.wormno};
     }
     monsterExtra(env,c,row,writing,allocate);
     transfer(c,row,monInts,writing); transfer(c,row,monLongs,writing,'long'); transfer(c,row.statuses,monBools,writing,'bool');
@@ -447,11 +487,22 @@ export function readEntities(env, levelId, {levelOnly=false}={}) {
             const row={};
             monsterState(env,mon,row,false,placement);
             (entities.monsters??={})[row.id]=row;
+            if(row.wormState.kind==='level worm'){
+                const id=row.wormState.wormId,slot=mon.wormno;
+                const worm=env.withWormSegments(w=>{
+                    const segments=[];
+                    for(let p=w.wtails[slot];p;p=p.nseg)segments.push([p.wx,p.wy]);
+                    return {id,monster:{$ref:'#/entities/monsters/'+row.id},segments,nextGrowthMove:String(w.wgrowtime[slot])};
+                });
+                (entities.worms??={})[id]=worm;
+            }
             if(mon.minvent)row.inventory=objects(mon.minvent,{kind:'monster-inventory',monster:{$ref:'#/entities/monsters/'+row.id}},entities);
             if(mon.mw)row.wielded=equipmentRef(objId(mon.mw));
         }
         if(mons.length)ordering[list]=mons.map(monId);
     }
+    if(levelEntities.worms)
+        levelOrdering.worms=Object.keys(levelEntities.worms).sort((a,b)=>numericId(a,'worm')-numericId(b,'worm'));
     const billed=new Map(),billEntities={};
     for(const mon of Object.values(levelEntities.monsters??{}))
         for(const entry of mon.extra.shopkeeper?.bill??[])if(entry.usedUp)billed.set(entry.objectId,mon.id);
@@ -558,6 +609,27 @@ export function writeEntities(env, global, levelPart) {
         });
     }
     level.monlist=monChain(levelPart.ordering.monsters,levelPart);
+    const worms=levelPart.entities.worms??{},wormIds=levelPart.ordering.worms??[];
+    const tailed=Object.values(levelPart.entities.monsters??{}).filter(m=>m.wormState.kind==='level worm');
+    if(wormIds.length!==tailed.length || wormIds.length!==Object.keys(worms).length)
+        throw Error('Invalid Livesnap worm ownership');
+    for(const id of wormIds){
+        const row=worms[id],slot=numericId(id,'worm'),mon=lookup(monsters,row.monster.$ref.split('/').at(-1));
+        if(row.id!==id || mon.wormno!==slot)throw Error('Invalid Livesnap worm reference');
+        env.withWormSegments(w=>{
+            if(w.wtails[slot])throw Error('Duplicate Livesnap worm slot');
+            let last;
+            for(const [x,y] of row.segments){
+                const p=w.newseg();
+                p.nseg=0;p.wx=x;p.wy=y;
+                if(last)last.nseg=p;else w.wtails[slot]=p;
+                last=p;
+            }
+            w.wheads[slot]=last;
+            w.wgrowtime[slot]=BigInt(row.nextGrowthMove);
+        });
+        env.resolve('place_wsegs')(Number(mon),0);
+    }
     gm.migrating_mons=monChain(global.ordering?.migratingMonsters,global,'migrating');
     gm.mydogs=monChain(global.ordering?.followersInTransit,global,'following');
     gm.migrating_objs=objectChain(global.ordering?.migratingObjects,'migrating',global);

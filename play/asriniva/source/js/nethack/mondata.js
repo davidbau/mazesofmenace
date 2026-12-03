@@ -109,6 +109,7 @@ export function enableMondata(environment, layouts) {
             }
         }),
         context = createMondataEnvironment(local, layouts.mondata, source);
+    context.extensionMonsterName = p => environment.extensionTypes?.byName('monster',memory.readString(p))?.cIndex;
     const caster = createNativeAbiCaster(ctypes, transport, text),
         calls = new Map();
     for (const [name, prototype] of Object.entries(abi.public)) {

@@ -21,7 +21,11 @@ export function createMdlibState(services, layout, tables) {
         soundlib_opts: tables.soundlib_opts_initial.map(entry => ({ ...entry,
             text_id: entry.text_id === 0 ? 0 : Number(services.literal(entry.text_id)),
         })),
-        build_opts: tables.build_opts_initial.map(entry => typeof entry === 'string' ? entry : compat),
+        build_opts: tables.build_opts_initial.map(entry => {
+            if (typeof entry === 'string') return entry;
+            if (entry.randomDevice) return 'strong PRNG seed from ' + (services.randomDevice ?? layout.strings.DEV_RANDOM);
+            return compat;
+        }),
         opt_indent: tables.opt_indent,
     };
     for (const name of ['date_via_env', 'idxopttext', 'done_runtime_opt_init_once']) {

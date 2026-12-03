@@ -199,7 +199,7 @@ function safe_typename(otyp) {
     otyp = C.argument(otyp, "int");
     let save_nameknown;
     let res = 0;
-    if (Number(!!(Number(!!(Number(otyp < C.STRANGE_OBJECT) || Number(otyp >= C.NUM_OBJECTS))) || Number(!(((C.deref(C.ptrAdd(C.obj_descr, ((C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass"))).oc_name_idx, "struct objdescr"), "struct objdescr")).oc_name)))))) {
+    if (Number(!!(Number(!!(Number(otyp < C.STRANGE_OBJECT) || Number(otyp >= C.NUM_OBJECTS + (C.extensionObjectCount?.() ?? 0)))) || Number(!(((C.deref(C.ptrAdd(C.obj_descr, ((C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass"))).oc_name_idx, "struct objdescr"), "struct objdescr")).oc_name)))))) {
         (res = nextobuf());
         C.sprintf(res, C.literal("glorkum[%d]"), otyp, "i");
         C.impossible(C.literal("safe_typename: %s"), res, "p");
@@ -218,7 +218,7 @@ function obj_is_pname(obj) {
     obj = C.argument(obj, "struct obj *");
     if (Number(!!(Number(!((obj).oartifact)) || Number(!((Number(!!(((obj)).oextra && ((((obj)).oextra).oname))))))))) return (C.char(0));
     if (Number(!!(Number(!((C.program_state).gameover)) && Number(!((C.iflags).override_ID))))) {
-        if (not_fully_identified(obj)) return (C.char(0));
+        if (C.artifactNameKnowledge ? C.artifactNameKnowledge(obj,not_fully_identified) : not_fully_identified(obj)) return (C.char(0));
     }
     return (C.char(1));
 }
@@ -739,7 +739,7 @@ function xname_flags(obj, cxn_flags) /* bitmask of CXN_xxx values */
             else C.sprintf(buf, C.literal("%s wand"), dn, "p");
         break;
         case (C.SPBOOK_CLASS):
-            if (Number(typ == C.SPE_NOVEL)) {
+            if (typ === C.SPE_NOVEL || (typ >= C.NUM_OBJECTS && C.extensionObjectBase?.(typ) === C.SPE_NOVEL)) {
 /* 3.6 tribute */
                 if (Number(!(dknown))) C.strcpy(buf, C.literal("book"));
                 else if (nn) C.strcpy(buf, actualn);
@@ -3145,7 +3145,8 @@ function rnd_otyp_by_namedesc(name, oclass, xtra_prob) /* add to item's chance o
     xtra_prob = C.argument(xtra_prob, "int");
     let i;
     let n = 0;
-    const validobjs = C.localArray("short[481]", 0);
+    const count = C.NUM_OBJECTS + (C.extensionObjectCount?.() ?? 0);
+    const validobjs = C.localArray('short[' + count + ']', 0);
     let zn;
     let of;
     let check_of;
@@ -3168,7 +3169,7 @@ function rnd_otyp_by_namedesc(name, oclass, xtra_prob) /* add to item's chance o
     else {
         (lo = C.MAXOCLASSES);
 /* STRANGE_OBJECT + 1; */
-        (hi = C.int((C.NUM_OBJECTS - 1)));
+        (hi = C.int((count - 1)));
     }
 /* FIXME:
      * When this spans classes (the !oclass case), the item

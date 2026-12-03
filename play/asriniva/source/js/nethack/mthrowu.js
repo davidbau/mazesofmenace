@@ -135,6 +135,7 @@ export function enableMthrowu(environment, layouts) {
         configurable: true
     });
     const context = callMthrowu(local, L, 'environment');
+    environment.extensionObjectGlyph = p => context.obj_to_glyph(context.object(p),environment.services.rn2_on_display_rng);
     // The original header's role mnum is short; this projection uses its measured field.
     context.Role_if = n => ctypes.getField('struct Role', ctypes.locate('struct instance_globals_u',
         environment.requireGlobal('gu'), 'urole').at, 'mnum', 'short') === n;

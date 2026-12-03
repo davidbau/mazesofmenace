@@ -657,6 +657,12 @@ export function m_postmove_effect(mtmp)
  */
 export function dochug(mtmp)
 {
+    const turn = C.nativeState?.extensionMonsterTurn;
+    return turn ? turn(mtmp,monsterTurn,C.mon_offmap) : monsterTurn(mtmp);
+}
+
+function monsterTurn(mtmp)
+{
     let mdat;
     let status = C.int(C.MMOVE_NOTHING);
     const inrange = C.intLocal(), nearby = C.intLocal(), scared = C.intLocal();

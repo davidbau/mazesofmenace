@@ -45,8 +45,10 @@ export function transferWorld(environment, saved) {
     const svd = global('svd'), svm = global('svm');
     const objects = requireGlobal('objects');
     const descriptions = requireGlobal('obj_descr');
+    const types=environment.extensionTypes?.groups;
+    const allObjects=types ? [...objectSlots,...types.object] : objectSlots;
     const discovery = [];
-    for (const slot of objectSlots) {
+    for (const slot of allObjects) {
         const obj = row('struct objclass', objects, slot.cIndex);
         const named = Object.hasOwn(slot,'stateKind');
         const table = named ? overlays.objectDefinitions : overlays.appearanceDefinitions;
@@ -55,7 +57,7 @@ export function transferWorld(environment, saved) {
         if (writing) {
             const source = overlay.descriptionSource;
             obj.oc_name_idx = slot.cIndex;
-            obj.oc_descr_idx = source ? objectSlots.find(other=>other.key===source).cIndex : slot.cIndex;
+            obj.oc_descr_idx = source ? allObjects.find(other=>other.key===source).cIndex : slot.cIndex;
             obj.oc_color = enumIndex('color',overlay.color);
             obj.oc_material = enumIndex('material',overlay.material);
             obj.oc_tough = Number(Boolean(overlay.tough));
@@ -64,7 +66,7 @@ export function transferWorld(environment, saved) {
                 obj.oc_dir = Math.max(0,directions.indexOf(overlay.directionBehavior));
             }
         } else {
-            const source = objectSlots[obj.oc_descr_idx];
+            const source = allObjects[obj.oc_descr_idx];
             const desc = row('struct objdescr',descriptions,source.cIndex).oc_descr;
             if (desc) overlay.unidentifiedDescription = text(desc);
             if (source.key !== slot.key) overlay.descriptionSource = source.key;
@@ -97,10 +99,15 @@ export function transferWorld(environment, saved) {
         // Rebuild the class starts which o_init computes at new-game time.
         const starts = global('svb').bases;
         let previousClass = -1;
-        for(const slot of objectSlots) {
+        const classCount=starts.length-2;
+        for(const slot of objectSlots.slice(classCount)) {
             const cls=row('struct objclass',objects,slot.cIndex).oc_class;
             if(cls!==previousClass) {starts[cls]=slot.cIndex;previousClass=cls;}
         }
+        starts[classCount]=starts[classCount+1]=objectSlots.length;
+        for(let cls=classCount-1;cls>=0;cls--)
+            if(!starts[cls])starts[cls]=starts[cls+1];
+        environment.resolve('init_oclass_probs')();
         // disco[] reserves one contiguous slice per class, even with empty slots.
         const bases = global('svb').bases;
         const used = new Map();
@@ -114,12 +121,15 @@ export function transferWorld(environment, saved) {
         if(svd.disco[i]) knowledge.objectDiscoveries.push(enumKey('object',svd.disco[i]));
     }
 
-    for (const species of enums.monster) {
+    for (const species of types ? [...enums.monster,...types.monster] : enums.monster) {
         const vital = svm.mvitals[species.cIndex];
         const entry = writing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key]={});
         numbers(vital,entry,{born:'born',died:'died'},writing);
         flags(vital,entry,{seenClose:'seen_close',photographed:'photographed'},writing);
-        if (writing) vital.mvflags = (entry.extinct?1:0)|(entry.genocided?2:0)|(knowledge.eggKnowledge?.[species.key]?8:0);
+        if (writing) {
+            const monster = row('struct permonst',requireGlobal('mons'),species.cIndex);
+            vital.mvflags = (monster.geno&16)|(entry.extinct?1:0)|(entry.genocided?18:0)|(knowledge.eggKnowledge?.[species.key]?8:0);
+        }
         else {
             if(vital.mvflags&1)entry.extinct=true;
             if(vital.mvflags&2)entry.genocided=true;
@@ -128,16 +138,16 @@ export function transferWorld(environment, saved) {
     }
     const artifactFlags={exists:'exists',found:'found',gift:'gift',wish:'wish',named:'named',
         viaDip:'viadip',levelDefined:'lvldef',bones:'bones',randomlyGenerated:'rndm'};
-    const artBase=requireGlobal('artiexist'), artDiscovery=views.array('short',requireGlobal('artidisco'),enums.artifact.length);
-    for(const art of enums.artifact) {
+    const artBase=requireGlobal('artiexist'), artDiscovery=views.array('short',requireGlobal('artidisco'),enums.artifact.length+(types?.artifact.length??0));
+    for(const art of types ? [...enums.artifact,...types.artifact] : enums.artifact) {
         const info=row('struct arti_info',artBase,art.cIndex);
         const wire=writing?progress.artifacts[art.key]:(progress.artifacts[art.key]={});
         flags(info,wire,artifactFlags,writing);
     }
     if(writing)for(let i=0;i<artDiscovery.length;i++)artDiscovery[i]=progress.artifactDiscoveryOrder?.[i]?
-        enumIndex('artifact',progress.artifactDiscoveryOrder[i]):0;
+        (environment.extensionTypes?.find('artifact',progress.artifactDiscoveryOrder[i])?.cIndex ?? enumIndex('artifact',progress.artifactDiscoveryOrder[i])):0;
     else for(let i=0;i<artDiscovery.length && artDiscovery[i];i++)
-        (progress.artifactDiscoveryOrder??=[]).push(enumKey('artifact',artDiscovery[i]));
+        (progress.artifactDiscoveryOrder??=[]).push(environment.extensionTypes?.find('artifact',artDiscovery[i])?.key ?? enumKey('artifact',artDiscovery[i]));
     const killer=global('svk').killer, formats=['killed by an','killed by','no prefix'];
     function transferKiller(raw, entry) {
         if (writing) {
