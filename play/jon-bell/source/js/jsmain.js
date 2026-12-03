@@ -1122,3 +1122,6 @@ export async function runSegment(input, prevGame = null) {
     }
     return nhGame;
 }
+
+// The adapter loads the engine together at session creation.
+export { moveloop_core, getRngLog };

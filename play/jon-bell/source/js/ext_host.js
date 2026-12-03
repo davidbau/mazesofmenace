@@ -191,7 +191,7 @@ export function ext_selector_accept(ids) {
 }
 
 // ── Loading (API.md, "Module identity and loading") ───────────────────────
-// A module tree is imported from in-memory `files`: each file becomes a base64
+// A module tree is imported from in-memory `files`: each file becomes a percent-encoded
 // data: URL whose static relative `import`/`export ... from` specifiers are
 // recursively rewritten to the data: URLs of their targets.  Virtual resolution
 // via `new URL(specifier, "module:/" + path)` normalizes `./` and `../` while
@@ -211,7 +211,9 @@ function module_url(files, path, urls = new Map(), importers = []) {
             throw new Error(`${path} imports ${specifier}, which is not a file of the module`);
         return statement.replace(specifier, module_url(files, target, urls, [...importers, path]));
     });
-    urls.set(path, 'data:text/javascript;base64,' + btoa(unescape(encodeURIComponent(source))));
+    // Keep spaces literal: repeated encoding of nested URLs otherwise balloons.
+    urls.set(path, 'data:text/javascript,' + encodeURI(source).replace(/%20/g, ' ')
+        .replace(/[#?']/g, c => '%' + c.charCodeAt(0).toString(16)));
     return urls.get(path);
 }
 

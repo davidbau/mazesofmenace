@@ -261,6 +261,12 @@ export class GameMap {
         return this.locations[x]?.[y] || null;
     }
 }
+// Snapshots share unchanged cells; restoring always writes into the live grid.
+// Weak keys let discarded maps and their last snapshot leave with the history.
+const capturedMaps = new WeakMap();
+// Compile fixed property reads once, avoiding a dynamic lookup per field/cell.
+const sameLocation = Function('a', 'b', 'return b && ' + Object.keys(DEFAULT_LOC)
+    .map(key => `a.${key} === b.${key}`).join(' && '));
 GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
     const copy = { __proto__: GameMap.prototype, ...src };
     copies.set(src, copy);
@@ -274,14 +280,20 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
                 for (let y = 0; y < col.length; y++) copyLocation(dst[y], col[y]);
             }
             copy.locations = reuse;
+            capturedMaps.set(copy, locs);
         } else {
+            const previous = capturedMaps.get(src);
             const out = Array(locs.length);
             for (let x = 0; x < locs.length; x++) {
                 const col = locs[x], nc = Array(col.length);
-                for (let y = 0; y < col.length; y++) nc[y] = new Location(col[y]);
+                for (let y = 0; y < col.length; y++) {
+                    const old = previous?.[x]?.[y];
+                    nc[y] = sameLocation(col[y], old) ? old : new Location(col[y]);
+                }
                 out[x] = nc;
             }
             copy.locations = out;
+            capturedMaps.set(src, out);
         }
     }
     for (const k of Object.keys(copy))

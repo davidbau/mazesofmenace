@@ -341,7 +341,12 @@ const OPERATIONS = {
         return mon ? monster_view(mon) : null;
     },
     // Floor objects oldest-placed first (game.fobj is prepended newest-first).
-    objects_at: (_, x, y) => obj_chain(game.fobj).filter((o) => o.ox === x && o.oy === y).reverse().map(object_view),
+    objects_at: (_, x, y) => {
+        const items = [];
+        for (let obj = game.fobj; obj; obj = obj.nobj)
+            if (obj.ox === x && obj.oy === y) items.push(object_view(obj));
+        return items.reverse();
+    },
     'monster.current': (mod, mid) => {
         const mon = own_monster(mod, mid);
         return mon ? { ...monster_view(mon), hp: mon.mhp, max_hp: mon.mhpmax } : null;

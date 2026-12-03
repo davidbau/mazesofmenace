@@ -1,6 +1,14 @@
 {
   "fork": "jrqc/teleport-contest",
   "owner": "jrqc",
-  "commit": "8e69e35b2b9c4d262c62e4c7070f360c8aeefddc",
-  "snapshotAt": "2026-11-29T12:30:14Z"
+  "commit": "07e7a4cec6c60a2c38ceb69e46a796e05470fa86",
+  "snapshotAt": "2026-12-03T02:11:06.601Z",
+  "sourceSha256": "95dfdf07b32c67debfd53cdda09763569c90541518064511a8100e9d3839607f",
+  "sourcePaths": [
+    "js",
+    "package.json",
+    "phase2",
+    "phase2-adapter.mjs"
+  ],
+  "adapter": "phase2-adapter.mjs"
 }

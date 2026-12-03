@@ -82,7 +82,7 @@
 //       (js/options.js OPTIONS=mods:), ext_selector_accept() (js/chargen_ui.js '?'/extSelector(), colorMarker),
 //       all via select() (<=1 per replaced branch, stored in listing order).
 //     - Loading: ext_load() (js/jsmain.js after chargen or before dorecover(); throws ExtensionError if
-//       saved id missing): check_api_uses() vs ext_provides() (+ guard_api Proxy), module_url() base64
+//       saved id missing): check_api_uses() vs ext_provides() (+ guard_api Proxy), module_url() percent-encoded
 //       data: URLs (blocks escapes, cycles, import()), install(api), validate definition/levels/notices, ext_build_types().
 //   Custom types (js/ext_types.js):
 //     - Objects: reuse `like` otyp + `obj.mod_id` (js/mkobj.js game.ext.making), read via ext_obj()/Is_box()/Is_container().
@@ -132,13 +132,13 @@
 //       `captureAt` so atLoopTop() caches `{ at, cached: true }` (keeps one other cached destination and frames[0]),
 //       sets `warmRestore = true`. Tentative `reserved1++` in step() on branching move is discarded by seek() on #undo/#redo/cancel.
 //     - Storage rollback: journalled() wraps context.storage with a stateRoot() for journal.length -> storage.takeBack().
-import { NethackGame } from './js/jsmain.js';
-import { GameDisplay } from './js/game_display.js';
-import { moveloop_core } from './js/allmain.js';
+let NethackGame, moveloop_core, getRngLog;
 import { game } from './js/gstate.js';
-import { getRngLog } from './js/rng.js';
+import { GameDisplay } from './js/game_display.js';
 import { frameTextUtf8 } from './js/frame_utf8.js';
-import { exportRecord, checkRecord, prepareImport, importRecord } from './js/livesnap.js';
+// Ordinary play does not need the portable-save schema and codecs.
+let livesnap;
+const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
 import { ext_configure, ExtensionError } from './js/ext_host.js';
 import { applyState, captureState, stateRoot } from './js/state.js';
 import { History, hasHistorySeek, takeHistoryRequest } from './js/undo.js';
@@ -326,7 +326,7 @@ class Session {
             configfile: config.configfile_path ?? '/home/rodney/.nethackrc',
             storage: this.storage,
             playChargen: !record,
-            beforeChargen: record && (() => prepareImport(record)),
+            beforeChargen: record && (() => livesnap.prepareImport(record)),
         });
         // observe() consumes the canonical log directly, without per-input log copies.
         this.nhGame._captureRngSlices = false;
@@ -402,7 +402,8 @@ class Session {
         this.building = !!this.record;
         await this.nhGame.start();
         if (!this.record) return;
-        const installRng = await importRecord(this.record);
+        const installRng = await livesnap.importRecord(this.record);
+        this.nhGame._beforeChargen = this.record = null;
         this.atPrompt = () => {
             game._prevLevelFlushFrame = null;
             const screen = installRng();
@@ -565,7 +566,7 @@ class Session {
         if (this.count !== '') throw new Error('phase2-adapter: not at a command boundary');
         if (!this.history.live) await this.catchUp();
         const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
-        return exportRecord(this.config, topLine);
+        return (await loadLivesnap()).exportRecord(this.config, topLine);
     }
 
     async close() {
@@ -580,6 +581,7 @@ class Session {
 }
 
 async function openSession(config, context, record, shouldThrow) {
+    ({ NethackGame, moveloop_core, getRngLog } = await import('./js/jsmain.js'));
     await liveSession?.close();   // the port holds one game per module graph
     const session = liveSession = new Session(config, context.storage, record);
     await session.advance(() => session.launch(() => session.begin()));
@@ -591,6 +593,6 @@ export const createSession = (config, context = {}) =>
     openSession(config, context, null, err => err instanceof ExtensionError);
 
 export async function importLivesnap(record, config = record?.config, context = {}) {
-    checkRecord(record, config);
+    (await loadLivesnap()).checkRecord(record, config);
     return openSession(config, context, record, Boolean);
 }
