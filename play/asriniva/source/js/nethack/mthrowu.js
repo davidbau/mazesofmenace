@@ -43,6 +43,7 @@ export function enableMthrowu(environment, layouts) {
         });
     }
     const local = Object.create(services);
+    local.unconsciousOrFainted = () => environment.resolve('unconscious')() || environment.resolve('is_fainted')();
     for (const [name, { target, prototype }] of Object.entries(abi.calls)) {
         const m = prototype.match(/^(.+?)\s*\((.*)\)$/),
             args = m[2].split(',').map(t => t.trim()).filter(t => t && t !== 'void');

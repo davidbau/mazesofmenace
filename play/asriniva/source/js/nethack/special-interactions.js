@@ -474,6 +474,13 @@ export function enableSpecialInteractions(environment, layouts, {
             environment, native);
         // Explicit boundaries below keep source records addressable and callbacks typed.
         const local = record.services;
+        if (port === 'iactions') local.leashedPetName = obj => {
+            const id = ctypes.getField('struct obj', obj.address, 'corpsenm', 'int');
+            if (!id) return null;
+            const pet = call('find_mid', id, 1); // FM_FMON
+            if (!pet) throw Error("Can't find leash's monster");
+            return environment.memory.readString(address(call('some_mon_nam', pet)));
+        };
         if (port === 'rumors') {
             // The existing level-content owner already publishes random-text leaves.
             // Extend that same private cache instead of creating a second CapMons owner.

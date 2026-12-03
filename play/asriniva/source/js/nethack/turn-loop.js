@@ -126,6 +126,7 @@ export function enableTurnLoop(environment,layouts,startup){
  // and returns C addresses. Its actual source find_level body remains the owner.
  C.find_level=name=>{const at=resolve('find_level')(text(name));return at?views.record('struct s_level',at):0;};
  C.nativeTurn=fn=>{const saved=transport.stackSave();nativeState.enter();try{return fn();}finally{try{nativeState.leave();}finally{transport.stackRestore(saved);}}};
+ C.applyMonsterTerrain = () => environment.applyMonsterTerrain();
  C.monsterTurns=nativeState.spatial?.monsterTurns;
  const heroAddress=environment.requireGlobal('u');
  const contextAddress=ctypes.fieldAddress('struct instance_globals_saved_c',environment.requireGlobal('svc'),'context');

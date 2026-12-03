@@ -8872,10 +8872,14 @@ function disarm_box(box, force, confused)
     else
     {
         A1642(C.literal("That %s was not trapped."),A1641(box));
-        W213(box,K5(0));
+        W213(box,K5(1));
     }
 }
 
+
+function knownSafeBox(box) {
+    return R213(box) && !R112(box);
+}
 
 /* check a particular container for a trap and optionally disarm it */
 function untrap_box(box, force, confused)
@@ -8883,6 +8887,10 @@ function untrap_box(box, force, confused)
     box = K2(box);
     force = K1(force);
     confused = K1(confused);
+    if (knownSafeBox(box)) {
+        A1653(C.literal("know %s is not trapped."), A1652(A1651(box)));
+        return;
+    }
     if (C.truth(Number(C.truth(Number(C.truth((Number(C.truth(K3(R112(box))) && C.truth((Number(C.truth(K3(force)) || C.truth((Number(C.truth(Number(!C.truth(confused))) && C.truth(Number(((C.truth(K3(A1643())) ? ((A1644(C.literal("trap.c"),5827,C.literal("untrap_box")),A1645(B3(B0(30,1),R204(G12()))))) : A1646(B3(B0(30,1),R204(G12()))))) < 10))))))))))) || C.truth(K3(R213(box))))) || C.truth((Number(C.truth(Number(C.truth(Number(!C.truth(force))) && C.truth(K3(confused)))) && C.truth(Number(!C.truth(((C.truth(K3(A1647())) ? ((A1648(C.literal("trap.c"),5829,C.literal("untrap_box")),A1649(3))) : A1650(3))))))))))))
     {
         if (C.truth(Number(!C.truth((Number(C.truth(K3(R213(box))) && C.truth(K3(R153(box)))))))))
@@ -8966,6 +8974,7 @@ function untrap(force, rx, ry, container)
     for ((otmp = K2(L0(C.offset(C.offset(F109(F47(G16())),x,168),y,8)))); C.truth(otmp); (otmp = K2(R161(F7(otmp)))))
     if (C.truth((Number(C.truth(Number(K3(R1(otmp)) === 214)) || C.truth(Number(K3(R1(otmp)) === 215))))))
     {
+        if (knownSafeBox(otmp)) continue;
         if (C.truth(Number((boxcnt = K3(B0(boxcnt,1))) > 1)))
         break;
     }
@@ -9075,6 +9084,7 @@ function untrap(force, rx, ry, container)
             {
                 if (C.truth(Number(!C.truth((Number(C.truth(Number(K3(R1(otmp)) === 214)) || C.truth(Number(K3(R1(otmp)) === 215))))))))
                 continue;
+                if (knownSafeBox(otmp)) continue;
                 if (C.truth(Number(C.truth(K3(R213(otmp))) && C.truth(K3(R153(otmp))))))
                 A1684(qbuf,C.literal("Disarm this "),K4(K12(0)),otmp,C.functionPointer("xname"),C.functionPointer("ansimpleoname"),C.literal("a box"));
                 else

@@ -1365,6 +1365,7 @@ function dochat()
               xresponse);
         return C.ECMD_OK;
     }
+    if (C.extensionChat?.(mtmp)) return C.ECMD_TIME;
     return domonnoise(mtmp);
 }
 

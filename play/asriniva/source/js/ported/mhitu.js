@@ -754,6 +754,11 @@ export function mattacku(mtmp)
                 && mattk.adtyp == C.AD_DRIN))
             continue;
 
+        if (mattk.aatyp !== C.AT_NONE) {
+            const result=C.nativeState?.extensionMonsterAttackHero?.(mtmp,i+1);
+            if (result === 'dead') return 1;
+            if (result === false) continue;
+        }
         switch (mattk.aatyp) {
         case C.AT_CLAW: /* "hand to hand" attacks */
         case C.AT_KICK:

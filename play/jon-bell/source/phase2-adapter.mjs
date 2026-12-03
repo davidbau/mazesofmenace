@@ -126,7 +126,7 @@
 //       catchUp() on ^Z iff `!history.live && warmRestore && history.hasExactFrame()` (0 replay keys, <10ms).
 //     - #undo/#redo/cancelled '#': js/cmd.js (doundo/doredo -> requestHistory()); play() parks (`command_boundary=true;
 //       await readKey()`) when `history.live && hasHistorySeek(history.hasTail)` (allmain.js skips end_turn);
-//       arrive() consumes takeHistoryRequest() -> history.seek() or history.join().
+//       arrive() consumes takeHistoryRequest() -> history.seek() or history.join(); step() then catches up at once.
 //     - Catch-up & conduct: catchUp() unwinds, applyState(), restores frame.atPrompt, replays route() keys
 //       bumping u.uconduct.reserved1 before `marked` indices (js/insight.js, js/end.js), tracks `replayPos`/
 //       `captureAt` so atLoopTop() caches `{ at, cached: true }` (keeps one other cached destination and frames[0]),
@@ -558,7 +558,11 @@ class Session {
         // Normalize CR to LF so replays match NetHack's tty Enter handling.
         history.pending.push(code === 0x0d ? 0x0a : code);
         await this.advance(() => this.awaitedKey.resolve(history.pending.at(-1)));
-        return this.arrive();
+        const observation = this.arrive();
+        // After #undo/#redo, catch up now rather than on the next key, which
+        // forward play would otherwise pay for.
+        if (!history.live) await this.catchUp();
+        return observation;
     }
 
     async exportLivesnap() {

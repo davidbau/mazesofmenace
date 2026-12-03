@@ -1,3 +1,4 @@
+import { queueMonsterTerrain, applyMonsterTerrain } from '../ported/monster-terrain.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 import { createNativeMonEntries } from './native/mon-entries.js';
 import { nativeMonMembers } from './native/mon-state.js';
@@ -146,6 +147,10 @@ export function enableMonsterLifecycle(environment, layouts) {
     };
     let context;
     const getContext = () => context ??= createMonEnvironment(local, L);
+    const gp = nativeState.nativeRecords.record('struct instance_globals_p', environment.requireGlobal('gp'));
+    local.queueMonsterTerrain = mon => queueMonsterTerrain(getContext(), gp, mon);
+    environment.queueMonsterTerrain = address => local.queueMonsterTerrain(getContext().monster(address));
+    environment.applyMonsterTerrain = () => applyMonsterTerrain(getContext(), gp);
     const entries = createNativeMonEntries(getContext, nativeState, transport, services.literal),
         call = (name, ...args) => {
             const fn = entries[name];

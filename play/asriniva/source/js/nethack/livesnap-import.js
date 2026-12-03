@@ -1,3 +1,7 @@
+import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
+import { transferTutorialSuspension } from './livesnap-tutorial.js';
+import { writeBubbles } from './livesnap-bubbles.js';
+import { writeRegions } from './livesnap-regions.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
@@ -134,6 +138,8 @@ function installPlayer(env, global) {
     flags.initgend = enumIndex('gender',p.initialGender); flags.female = enumIndex('gender',p.gender);
     flags.initalign = enums.alignment.find(a=>a.key === p.alignment).cIndex;
     flags.pantheon = enumIndex('pantheon',global.gameplayFlags.selectedPantheon);
+    flags.moonphase = env.resolve('phase_of_the_moon')();
+    flags.friday13 = env.resolve('friday_13th')();
     const ident = G('svp');
     setString(env,ident.plname,p.name);
     setString(env,ident.pl_fruit,p.fruitName);
@@ -154,12 +160,9 @@ function installPlayer(env, global) {
 function installLevel(env, global, wire, actors) {
     const G = gameGlobals(env), V = createNativeRecordViews(env);
     const level = G('svl').level, flags = level.flags;
-    requireValue(wire.specialState.kind==='none' && !wire.waterLevel,'unsupported special level state');
-    for(const kind of ['regions','cemetery','shopDamage'])
-        requireValue(!Object.keys(wire.entities[kind]??{}).length,'unsupported '+kind+' state');
-    const capacity=wire.regionAllocationCapacity??0;
-    G('gm').max_regions=capacity;
-    G('gr').regions=capacity?env.memory.calloc(capacity,8):0;
+    requireValue(wire.specialState.kind==='none','unsupported special level state');
+    writeBubbles(env,wire);
+    writeRegions(env,wire);
     writeMap(level,G('svl').lastseentyp,wire.map);
     writeLevelFeatures(env,wire);
     flags.nfountains = wire.flags.fountainCount; flags.nsinks = wire.flags.sinkCount;
@@ -225,6 +228,7 @@ function installScripts(env, global) {
     try {
         env.resolve('l_nhcore_init')();
         transferCallbacks(env,global.scriptState.data);
+        if(global.tutorial?.hungerWarningCompleted)transferTutorialWarning(env,true);
         if (global.scriptState.data.questTextLoaded)
             requireValue(env.resolve('load_questtext')(0),'quest text unavailable');
         const slots=gameGlobals(env)('gl').luathemes;
@@ -274,7 +278,7 @@ function installInactiveLevels(env,saved) {
 // Install independent parts before reconnecting pointers owned by them.
 export function installLivesnapCore(program, saved) {
     const env=program.environment, {global,currentLevel}=saved;
-    requireValue(!global.tutorial,'unsupported tutorial suspension');
+    requireValue(Boolean(global.tutorial?.suspension)===(currentLevel.identity.dungeon===global.dungeon.tutorialDungeon),'tutorial suspension and current dungeon');
     initializeRuntime(env);
     installMapDescriptions(env,saved.levels);
     env.livesnapGameId=global.identity.gameId;
@@ -299,10 +303,15 @@ export function installLivesnapCore(program, saved) {
     installQueues(env,global,currentLevel,actors,true);
     installLevel(env,global,currentLevel,actors);
     transferHero(env,global.hero,actors);
+    if(global.tutorial?.suspension)transferTutorialSuspension(env,global.tutorial.suspension,actors);
     const hero=gameGlobals(env)('u','struct you');
     if(hero.usteed)gameGlobals(env)('svl').level.monsters[hero.ux][hero.uy]=0;
     const G=gameGlobals(env), state=G('program_state','struct sinfo');
-    G('urealtime','struct u_realtime').realtime=BigInt(global.time.realTimeSeconds);
+    const clock=G('urealtime','struct u_realtime');
+    clock.realtime=BigInt(global.time.realTimeSeconds);
+    clock.start_timing=env.resolve('getnow')();
+    // level_finalize_topology clears script coordinate offsets for regular play.
+    G('gx').xstart=G('gy').ystart=0;
     G('gh').hero_seq=Number(global.identity.heroSequence);
     G('svt').timer_id=Number(global.identity.nextTimer);
     env.resolve('set_uasmon')();

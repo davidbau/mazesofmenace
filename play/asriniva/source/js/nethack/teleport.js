@@ -230,6 +230,17 @@ export function enableTeleport(environment, layouts, creation) {
     });
     Object.assign(base, {
         moduleKey: environment,
+        findWizardLevel(buf) {
+            const exact = resolve('find_level')(buf);
+            if (exact) return full('struct s_level',exact).dlevel;
+            const role = full('struct instance_globals_u',environment.requireGlobal('gu')).urole;
+            return transport.scoped(() => {
+                const name = transport.stackAlloc(layouts.lock.QBUFSZ);
+                services.vsnprintf(name,BigInt(layouts.lock.QBUFSZ),services.literal('%s-%s'),[role.filecode,buf]);
+                const quest = resolve('find_level')(name);
+                return quest && full('struct s_level',quest).dlevel;
+            });
+        },
         rectState: undefined,
         trackState: undefined,
         heap: () => memory.HEAPU8,

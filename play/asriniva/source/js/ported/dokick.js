@@ -1175,7 +1175,9 @@ export function kick_nondoor(x, y, avrg_attrib)
 
         /* nothing, fruit or trouble? 75:23.5:1.5% */
         if (C.rn2(3, 1139, 'kick_nondoor')) {
-            if (!C.rn2(6, 1140, 'kick_nondoor') && !(C.svm.mvitals[C.PM_KILLER_BEE].mvflags & C.G_GONE))
+            if (!C.rn2(6, 1140, 'kick_nondoor')
+                && !(C.svm.mvitals[C.PM_KILLER_BEE].mvflags & C.G_GONE)
+                && !(C.gm.maploc.looted & C.TREE_SWARM))
                 C.You_hear("a low buzzing."); /* a warning */
             C.callLocal(kick_ouch, x, y, "");
             return C.ECMD_TIME;

@@ -183,6 +183,7 @@ export function moveloop_core(C = activeContext())
             C.encumber_msg();
 
             state.setMonstersMoving(C.TRUE);
+            C.applyMonsterTerrain();
             do {
                 monscanmove = C.movemon();
                 if (state.movement() >= C.NORMAL_SPEED)

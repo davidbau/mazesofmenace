@@ -514,7 +514,7 @@ function u_catch_thrown_obj(otmp)
     let catch_chance = 100 - C.ACURR(C.A_DEX)
                        - ((C.Role_if(C.PM_MONK) || C.Role_if(C.PM_ROGUE)) ? 20 : 0);
 
-    if (!C.Blind && !C.Confusion && !C.Stunned && !C.Fumbling
+    if (!C.Blind && !C.Confusion && !C.Stunned && !C.Fumbling && !C.Unaware
         && otmp.oclass != C.VENOM_CLASS
         && !C.nohands(C.gy.youmonst.data) && C.freehand()
         && C.calc_capacity(otmp.owt) <= C.SLT_ENCUMBER && !C.rn2(catch_chance, "u_catch_thrown_obj", 541)) {

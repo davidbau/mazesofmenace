@@ -71,6 +71,12 @@ export function enableDogmove(environment, layouts) {
         }
     };
     Object.assign(local, {
+        noit_or_your_Monnam(mon) {
+            const m=nativeState.nativeRecords.record('struct monst',address(mon));
+            const {ARTICLE_THE,SUPPRESS_IT,SUPPRESS_SADDLE}=layouts.do_name;
+            const flags=SUPPRESS_IT | (m.mextra?.mgivenname ? SUPPRESS_SADDLE : 0);
+            return resolve('upstart')(resolve('x_monnam')(address(mon),ARTICLE_THE,0,flags,0));
+        },
         moduleKey: environment,
         heap: () => memory.HEAPU8,
         literal: services.literal,

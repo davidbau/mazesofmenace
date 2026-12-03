@@ -31,6 +31,9 @@ export function enableInsight(environment, layouts) {
             return forwards.get(key);
         }
     });
+    local.prizeBranchName = () => [...(environment.extensions?.installed?.definitions.values() ?? [])]
+        .find(branch => branch.nativeRole === 'sokoban')?.displayName;
+    local.modulePrizeName = index => environment.extensionTypes?.find('object',index)?.name;
     const storage = abi.storageSizes.map((n, i) => environment.allocateGlobal('insight.' + ['vanqorders',
         'sizebuf', 'piousbuf', 'punctclasses'
     ][i], n));

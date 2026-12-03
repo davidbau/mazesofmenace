@@ -2261,7 +2261,7 @@ export function show_achievements(final) /* 'final' is used "behind the curtain"
             C.callLocal(enlght_line, You_, final ? "" : have, "entered Sokoban", "");
             break;
         case C.ACH_SOKO_PRIZE: /* hard to reach guaranteed bag or amulet */
-            C.callLocal(enlght_line, You_, final ? "" : have, "completed Sokoban", "");
+            C.callLocal(enlght_line, You_, final ? "" : have, "completed " + (C.prizeBranchName?.() ?? "Sokoban"), "");
             break;
         case C.ACH_MINE_PRIZE: /* hidden guaranteed luckstone */
             C.callLocal(enlght_line, You_, final ? "" : have, "completed the Gnomish Mines", "");
@@ -2396,6 +2396,12 @@ export function record_achievement(achidx)
         /* note: OBJ_NAME() works here because both "bag of holding" and
            "amulet of reflection" are fully named in their objects[] entry
            but that's not true in the general case */
+        const branch = achidx === C.ACH_SOKO_PRIZE && C.prizeBranchName?.();
+        if (branch) {
+            const item = C.modulePrizeName?.(otyp) ?? C.OBJ_NAME(C.objects[otyp]);
+            C.livelog_printf(C.achieve_msg[achidx].llflag, "acquired the %s of %s", item, branch);
+            return;
+        }
         C.livelog_printf(C.achieve_msg[achidx].llflag, "%s %s",
                        C.achieve_msg[achidx].msg, C.OBJ_NAME(C.objects[otyp]));
     } else {

@@ -129,6 +129,7 @@ export function enableMovement(environment, layouts) {
     // Preserve the earlier provider's shared static buffer during original initialization.
     const prior = memory.readBytes(buffer, 5);
     environment.extensionHeroSenses = () => ({blind:!!getContext().Blind,hallucinating:!!getContext().Hallucination});
+    local.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);
     local.extensionMove = (event,x,y) => dispatchPositionEvent(environment,event,x,y);
     original.initializeHackData(getContext());
     memory.HEAPU8.set(prior, buffer);

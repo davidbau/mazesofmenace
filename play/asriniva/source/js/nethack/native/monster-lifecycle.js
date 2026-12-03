@@ -3221,6 +3221,7 @@ function monkilled(mdef,fltxt,how)
         if (rxt)
             C.pline("May %s %s in peace.", C.noit_mon_nam(mdef), rxt);
     }
+    C.nativeState?.extensionMonsterKilled?.(mdef,'other');
     return;
 }
 
@@ -3511,6 +3512,7 @@ function xkilled(mtmp,xkill_flags)
 
     /* malign was already adjusted for u.ualign.type and randomization */
     C.adjalign(mtmp.malign);
+    C.nativeState?.extensionMonsterKilled?.(mtmp,'hero');
 
 
 
@@ -5212,6 +5214,8 @@ function newcham(mtmp,mdat,ncflags)
     if (!(C.long((C.long(mtmp.misc_worn_check) & C.long(C.W_ARMG)))))
         C.mselftouch(mtmp, "No longer petrify-resistant, ",
                    !C.svc.context.mon_moving);
+    if (C.DEADMONSTER(mtmp)) return 1;
+    C.queueMonsterTerrain(mtmp);
     check_gear_next_turn(mtmp);
 
     /* This ought to re-test can_carry() on each item in the inventory
@@ -5683,7 +5687,7 @@ function adj_erinys(abuse)
     }
 
     /* also adjust level and difficulty */
-    (pm.mlevel = ((((((7) + (C.u.ualign.abuse))>>>0) < 50) ? (((7) + (C.u.ualign.abuse))>>>0) : 50)<<24>>24));
+    pm.mlevel = Math.min((7 + C.u.ualign.abuse) >>> 0, 49);
     (pm.difficulty = ((((((10) + (C.uint((C.u.ualign.abuse) / (3))))>>>0) < 25) ? (((10) + (C.uint((C.u.ualign.abuse) / (3))))>>>0) : 25)&255));
 }
 

@@ -7106,8 +7106,12 @@ export function disarm_box(box, force, confused)
     else
     {
         C.api(1642, C.literal("That %s was not trapped."), C.api(1641, box));
-        C.setBit(C.field(box, "obj", "tknown"), 6, 1, C.cast("u32", 0));
+        C.setBit(C.field(box, "obj", "tknown"), 6, 1, C.cast("u32", 1));
     }
+}
+
+function knownSafeBox(box) {
+    return C.bit(C.field(box, "obj", "tknown"), 6, 1) && !C.bit(C.field(box, "obj", "otrapped"), 7, 1);
 }
 
 /* check a particular container for a trap and optionally disarm it */
@@ -7116,6 +7120,10 @@ export function untrap_box(box, force, confused)
     box = C.cast({"pointer":"struct obj"}, box);
     force = C.cast("i8", force);
     confused = C.cast("i8", confused);
+    if (knownSafeBox(box)) {
+        C.api(1653, C.literal("know %s is not trapped."), C.api(1652, C.api(1651, box)));
+        return;
+    }
     if (C.truth(Number(C.truth(Number(C.truth((Number(C.truth(C.cast("i32", C.bit(C.field(box, "obj", "otrapped"), 7, 1)))
         && C.truth((Number(C.truth(C.cast("i32", force))
         || C.truth((Number(C.truth(Number(!C.truth(confused)))
@@ -7211,6 +7219,7 @@ export function untrap(force, rx, ry, container)
             if (C.truth((Number(C.truth(Number(C.cast("i32", C.read(C.field(otmp, "obj", "otyp"), "i16")) === C.constant("LARGE_BOX")))
                 || C.truth(Number(C.cast("i32", C.read(C.field(otmp, "obj", "otyp"), "i16")) === C.constant("CHEST")))))))
             {
+                if (knownSafeBox(otmp)) continue;
                 if (C.truth(Number((boxcnt = C.cast("i32", C.binary("i32", "+", boxcnt, 1))) > 1)))
                     break;
             }
@@ -7327,6 +7336,7 @@ export function untrap(force, rx, ry, container)
                 if (C.truth(Number(!C.truth((Number(C.truth(Number(C.cast("i32", C.read(C.field(otmp, "obj", "otyp"), "i16")) === C.constant("LARGE_BOX")))
                     || C.truth(Number(C.cast("i32", C.read(C.field(otmp, "obj", "otyp"), "i16")) === C.constant("CHEST")))))))))
                     continue;
+                if (knownSafeBox(otmp)) continue;
                 if (C.truth(Number(C.truth(C.cast("i32", C.bit(C.field(otmp, "obj", "tknown"), 6, 1)))
                     && C.truth(C.cast("i32", C.bit(C.field(otmp, "obj", "dknown"), 1, 1))))))
                     C.api(1684, qbuf, C.literal("Disarm this "), C.cast({"pointer":"char"}, (C.cast({"pointer":"void"}, 0))), otmp, C.functionPointer("xname"), C.functionPointer("ansimpleoname"), C.literal("a box"));

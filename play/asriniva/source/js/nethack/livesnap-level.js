@@ -1,3 +1,5 @@
+import { readBubbles } from './livesnap-bubbles.js';
+import { readRegions } from './livesnap-regions.js';
 import { enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { createNativeRecordViews } from './native/record-views.js';
@@ -116,10 +118,45 @@ const dest=c=>({area:rect(c),exclusionArea:rect(c,'n')});
 const exclusionTypes=['down stair','up stair','portal','branch','teleport','up teleport','down teleport','monster generation'];
 const engravingTypes=['none','dust','engraving','burn','mark','blood','headstone'];
 
+export function readCemetery(env,head){
+    const entries=[];
+    for(let p=head;p;p=p.next){
+        entries.push({who:env.memory.readString(p.who.address),deathReason:env.memory.readString(p.how.address),
+            deathDatetime:env.memory.readString(p.when.address),position:[p.frpx,p.frpy],...(p.bonesknown&&{known:true})});
+    }
+    return entries;
+}
+
+export function writeCemetery(env,entries){
+    const views=createNativeRecordViews(env);
+    let head=0;
+    for(const row of (entries??[]).toReversed()){
+        const p=views.record('struct cemetery',env.memory.calloc(1,env.ctypes.size('struct cemetery')));
+        for(const [field,value] of [[p.who,row.who],[p.how,row.deathReason],[p.when,row.deathDatetime]]){
+            if(new TextEncoder().encode(value).length>=field.length)throw Error('Livesnap cemetery text exceeds its native field');
+            env.memory.writeString(field.address,value);
+        }
+        [p.frpx,p.frpy]=row.position;
+        p.bonesknown=Number(!!row.known);p.next=head;head=p;
+    }
+    return head;
+}
+
 export function writeLevelFeatures(env,wire) {
     const G=gameGlobals(env),V=createNativeRecordViews(env);
     const make=(type,extra=0)=>V.record(type,env.memory.calloc(1,env.ctypes.size(type)+extra));
     let head=0;
+    for(const row of (wire.entities.shopDamage??[]).toReversed()){
+        const damage=make('struct damage');
+        damage.when=BigInt(row.createdMove);
+        damage.cost=BigInt(row.repairCost);
+        [damage.place.x,damage.place.y]=row.position;
+        [damage.typ,damage.flags]=writeSavedTerrain(row.originalTerrain);
+        damage.next=head;head=damage;
+    }
+    G('svl').level.damagelist=head;
+    G('svl').level.bonesinfo=writeCemetery(env,wire.entities.cemetery);
+    head=0;
     for(const row of (wire.exclusions??[]).toReversed()){
         const p=make('struct exclusion_zone'),r=row.rectangle;
         p.zonetype=exclusionTypes.indexOf(row.type);
@@ -170,11 +207,9 @@ export function writeLevelFeatures(env,wire) {
     env.transport.storePointer(env.requireGlobal('head_engr'),env.address(head));
 }
 
-export function readCurrentLevel(env, ruleset, identity) {
+export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     const G=gameGlobals(env), V=createNativeRecordViews(env);
     const locations=G('svl'), level=locations.level, f=level.flags;
-    if(G('svn').n_regions || level.bonesinfo || level.damagelist)
-        throw Error('Unsupported Livesnap regions, cemetery or pending shop damage');
     const g=G('gd'), gd=G('svd'), r=G('svr').rooms;
     const flags={fountainCount:f.nfountains,sinkCount:f.nsinks,temperature:f.temperature,stasisUntilMove:String(f.stasis_until)};
     for(const [key,field] of Object.entries(levelFlags))if(f[field])flags[key]=true;
@@ -197,6 +232,14 @@ export function readCurrentLevel(env, ruleset, identity) {
     const track=env.state('track');
     const slots=track.utrack.slice(0,-1).map(c=>[c.x,c.y]);
     const entities={},ordering={};
+    readRegions(env,entities,ordering,inactive);
+    if(level.bonesinfo)entities.cemetery=readCemetery(env,level.bonesinfo);
+    for(let p=level.damagelist;p;p=p.next){
+        (entities.shopDamage??=[]).push({
+            createdMove:String(p.when),repairCost:String(p.cost),position:[p.place.x,p.place.y],
+            originalTerrain:readSavedTerrain(p.typ,p.flags),
+        });
+    }
     for(let p=G('gf').ftrap;p;p=p.ntrap){
         const id='trap:'+p.tx+':'+p.ty,type=enumKey('trap',p.ttyp);
         const trap={id,position:[p.tx,p.ty],type};
@@ -242,8 +285,9 @@ export function readCurrentLevel(env, ruleset, identity) {
     }
     const exclusions=[];
     for(let p=G('sve').exclusion_zones;p;p=p.next)exclusions.push({type:exclusionTypes[p.zonetype],rectangle:rect(p)});
-    return {...exclusions.length&&{exclusions},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,levelId:identity.levelId,partId:identity.levelId,
-        lastActiveMove:String(G('svm').moves),regionAllocationCapacity:G('gm').max_regions,flags,
+    const waterLevel = readBubbles(env,inactive);
+    return {...waterLevel&&{waterLevel},...exclusions.length&&{exclusions},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,levelId:identity.levelId,partId:identity.levelId,
+        lastActiveMove:String(G('svm').moves),regionAllocationCapacity:inactive?G('svn').n_regions:G('gm').max_regions,flags,
         arrival:{upDestination:dest(G('svu').updest),downDestination:dest(gd.dndest)},
         map:readMap(level,locations.lastseentyp),doors,rooms,roomOrder,entities,ordering,
         heroTrack:{capacity:slots.length,count:track.utcnt,nextIndex:track.utpnt,slots},specialState:{kind:'none',data:{}}};

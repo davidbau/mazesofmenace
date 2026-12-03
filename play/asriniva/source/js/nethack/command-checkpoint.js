@@ -1,6 +1,7 @@
 // One private command start. Portable saves and undo history have separate lifetimes.
 import { nativeStateFor } from './native/state-bridge.js';
 
+import { captureWishHistory } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
 export function captureCommand(program) {
@@ -8,9 +9,12 @@ export function captureCommand(program) {
     const statics = memory.commandStatics ??= [];
     memory.rememberCommandStatic ??= (at, size) => statics.push([at, memory.HEAPU8.slice(at, at + size)]);
     const staticCount = statics.length;
+    const luaReads = env.luaLookupUndo ??= [];
+    const readCount = luaReads.length, lastRead = luaReads.at(-1);
     const capitalizedNames = {...env.capitalizedMonsterNames};
     const restoreExtension = env.extensions?.captureCommand?.();
     const restoreDescriptions = restoreExtension && captureMapDescriptions(env);
+    const restoreWishes = captureWishHistory(env);
     const conduct = env.undoConduct;
     const arena = env.transport.commandLiteralArena();
     const overflow = arena.overflow, end = memory.end;
@@ -31,11 +35,12 @@ export function captureCommand(program) {
         ({ fd, stream, position: stream.position, length: stream.node.bytes?.length }));
     const cwd = filesystem.currentPath, errno = env.libc.errno;
 
-    return () => {
+    const restore = () => {
         if (arena.overflow !== overflow || filesystem.currentPath !== cwd
             || descriptors.length !== filesystem.descriptors.size
             || descriptors.some(({fd, stream}) => filesystem.descriptors.get(fd) !== stream)) return false;
-        if (!restoreStack()) return false;
+        if (luaReads[readCount - 1] !== lastRead || !restoreStack()) return false;
+        while (luaReads.length > readCount) luaReads.pop()();
         memory.HEAPU8.set(before);
         memory.HEAPU8.set(after, arena.base + arena.capacity);
         memory.HEAPU8.fill(0, end, memory.end);
@@ -45,6 +50,7 @@ export function captureCommand(program) {
             memory.HEAPU8.set(bytes, at);
         }
         if (env.capitalizedMonsterNames) Object.assign(env.capitalizedMonsterNames, capitalizedNames);
+        restoreWishes();
         env.undoConduct = conduct;
         restoreDescriptions?.();
         restoreExtension?.();
@@ -62,10 +68,20 @@ export function captureCommand(program) {
         Object.assign(turn, turnState);
         restoreStdio();
         env.libc.errno = errno;
-        for (const { stream, position, length } of descriptors) {
+        for (const { stream, position, length, rngBytes } of descriptors) {
             stream.position = position;
-            if (stream.node.name === 'rng.log') stream.node.bytes = stream.node.bytes.subarray(0, length);
+            if (rngBytes) filesystem.restoreFileBytes(stream.node, rngBytes);
+            else if (stream.node.name === 'rng.log') stream.node.bytes = stream.node.bytes.subarray(0, length);
         }
         return true;
     };
+    restore.keepForRedo = () => {
+        if (descriptors.some(({stream, length, rngBytes}) => stream.node.name === 'rng.log'
+            && !rngBytes && stream.node.bytes.length < length) || !restoreStdio.keepForRedo()) return false;
+        for (const entry of descriptors) {
+            if (entry.stream.node.name === 'rng.log') entry.rngBytes ??= entry.stream.node.bytes.slice(0, entry.length);
+        }
+        return true;
+    };
+    return restore;
 }

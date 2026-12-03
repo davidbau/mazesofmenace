@@ -73,6 +73,7 @@ export function createMthrowuEnvironment(services,L,state={do_not_annoy:0n}){
     Object.defineProperties(env,{
       something:{get(){return services.common(0);}},Something:{get(){return services.common(1);}},vision_clears:{get(){return services.common(2);}},
       Blind:{get(){return (prop(L.BLINDED,'intrinsic').value||prop(L.BLINDED,'extrinsic').value)&&!prop(L.BLINDED,'blocked').value;}},
+      Unaware:{get(){return g.gm.multi < 0 && services.unconsciousOrFainted();}},
       Deaf:{get(){return hasProp(L.DEAF)||services.heroBit(1);}},Hallucination:{get(){return prop(L.HALLUC,'intrinsic').value&&!hasProp(L.HALLUC_RES);}},
       Confusion:{get(){return prop(L.CONFUSION,'intrinsic').value;}},Stunned:{get(){return prop(L.STUNNED,'intrinsic').value;}},
       Stoned:{get(){return prop(L.STONED,'intrinsic').value;}},BlindedTimeout:{get(){return prop(L.BLINDED,'intrinsic').value&BigInt(L.TIMEOUT);}},

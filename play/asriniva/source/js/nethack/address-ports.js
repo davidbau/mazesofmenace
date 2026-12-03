@@ -57,6 +57,9 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         bind:key=>bind(key),
     });
     const local=binding.services,keys=binding.layout,resolve=binding.resolve;
+    if(name==='dothrow') local.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);
+    if(name==='mkmaze') local.selectTeleportSquare = (x,y) => environment.selectTeleportSquare?.(x,y);
+    if(name==='invent' || name==='pickup') local.corpseMenuNames = head => environment.corpseMenuNames(head);
     if(name==='pickup') {
         local.extensionBox = index => environment.extensionBox?.(index);
         local.notifyContainer = (ptr,how) => environment.extensionUseObject?.(ptr,how);

@@ -62,7 +62,7 @@ export function readContext(env) {
     for(const [k,id,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],['castle','castle_prize_old','castle_prize_otyp']]){
         if(c.achieveo[id]){
             out.achievementTracking[k+'Prize']='object:'+c.achieveo[id];
-            out.achievementTracking[k+'PrizeType']=enumKey('object',c.achieveo[type]);
+            out.achievementTracking[k+'PrizeType']=env.extensionTypes?.find('object',c.achieveo[type])?.key ?? enumKey('object',c.achieveo[type]);
         }
     }
     const queue=env.repeatCommandEntries()?.slice()??[];
@@ -133,7 +133,9 @@ export function writeContext(env, s, entities) {
     for(const [key,field,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],
             ['castle','castle_prize_old','castle_prize_otyp']]){
         c.achieveo[field]=id(s.achievementTracking[key+'Prize']);
-        c.achieveo[type]=c.achieveo[field]?enums.object.find(a=>a.key===s.achievementTracking[key+'PrizeType']).cIndex:0;
+        const prizeType = s.achievementTracking[key+'PrizeType'];
+        c.achieveo[type]=c.achieveo[field] ? (env.extensionTypes?.find('object',prizeType) ??
+            enums.object.find(a=>a.key===prizeType)).cIndex : 0;
     }
     scalars(c.lifelist,s.lifeLists,{seenUpClose:'total_seen_upclose',photographed:'total_photographed'});
     G('gm').mkot_trap_warn_count=s.makeObjectTrapWarningCount;

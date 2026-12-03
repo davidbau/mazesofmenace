@@ -68,6 +68,7 @@ export function createSoundsEnvironment(services,layout,state,namespace=sounds){
         glyph_is_invisible:g=>g===layout.GLYPH_INVISIBLE,glyph_is_statue:g=>['GLYPH_STATUE_FEM_OFF','GLYPH_STATUE_MALE_OFF','GLYPH_STATUE_FEM_PILETOP_OFF','GLYPH_STATUE_MALE_PILETOP_OFF'].some(k=>range(g,k)),
         glyph_to_mon:g=>{for(const k of ['GLYPH_MON_FEM_OFF','GLYPH_MON_MALE_OFF','GLYPH_PET_FEM_OFF','GLYPH_PET_MALE_OFF','GLYPH_DETECT_FEM_OFF','GLYPH_DETECT_MALE_OFF','GLYPH_RIDDEN_FEM_OFF','GLYPH_RIDDEN_MALE_OFF'])if(range(g,k))return g-layout[k];return layout.NUMMONS;},
         IS_WALL:t=>t>0&&t<=layout.DBWALL,cansee:(x,y)=>{const row=pointer(pointer(global(19)+layout.viz_array)+y*8);return Boolean(view().getUint8(row+x)&layout.IN_SIGHT);},couldsee:(x,y)=>{const row=pointer(pointer(global(19)+layout.viz_array)+y*8);return Boolean(view().getUint8(row+x)&layout.COULD_SEE);},canspotmon:m=>Boolean(services.canseemon(m)||services.sensemon(m)),
+        extensionChat:m=>services.moduleKey?.extensionChat?.(raw(m)),
         next2u:(x,y)=>services.dist2(x,y,u.ux,u.uy)<=2,
         intReference:(o,k)=>({address:o.address+layout['obj_'+k]}),
         get_iter_mons(fn){const i=['throne_mon_sound','beehive_mon_sound','morgue_mon_sound','zoo_mon_sound','temple_priest_sound','oracle_sound'].findIndex(k=>namespace[k]===fn);if(i<0)throw new Error('Review sounds predicate identity');return monster(services.get_iter_mons(i));},

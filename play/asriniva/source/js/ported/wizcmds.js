@@ -68,6 +68,7 @@ export function makemap_unmakemon(mtmp, migratory)
            so that dmonsfree() bookkeeping for number of dead or removed
            monsters won't get out of sync; it is not on the map but
            mongone() -> m_detach() -> mon_leaving_level() copes with that */
+        mtmp.mstate &= ~0x70000000n /* TERRAIN_FALLOUT_MASK */;
         mtmp.mstate |= C.long(C.MON_OFFMAP);
         mtmp.mstate &= ~(C.long(C.MON_MIGRATING) | C.long(C.MON_LIMBO) | C.long(C.MON_ENDGAME_MIGR));
         mtmp.nmon = C.fmon;

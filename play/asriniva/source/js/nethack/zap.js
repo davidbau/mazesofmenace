@@ -1,8 +1,47 @@
 // Shared original ZAP factory, initially exposing actual location queries.
+import { nativeStateFor } from './native/state-bridge.js';
 import { nativeObjectAppraisalFor } from './native/object-appraisal-graph.js';
 import abi from './zap-abi.json' with { type: 'json' };
 import { callZap, initializeZap, zapState } from './bindings/zap.js';
 const owners = new WeakMap();
+const immediateMagic = new Map();
+for (const [kind, names] of Object.entries({
+    striking: ['WAN_STRIKING', 'SPE_FORCE_BOLT'],
+    slow: ['WAN_SLOW_MONSTER', 'SPE_SLOW_MONSTER'], speed: ['WAN_SPEED_MONSTER'],
+    'turn-undead': ['WAN_UNDEAD_TURNING', 'SPE_TURN_UNDEAD'],
+    polymorph: ['WAN_POLYMORPH', 'SPE_POLYMORPH', 'POT_POLYMORPH'],
+    cancellation: ['WAN_CANCELLATION', 'SPE_CANCELLATION'],
+    teleportation: ['WAN_TELEPORTATION', 'SPE_TELEPORT_AWAY'], invisibility: ['WAN_MAKE_INVISIBLE'],
+    locking: ['WAN_LOCKING', 'SPE_WIZARD_LOCK'], probing: ['WAN_PROBING'], opening: ['WAN_OPENING', 'SPE_KNOCK'],
+    healing: ['SPE_HEALING', 'SPE_EXTRA_HEALING'], light: ['WAN_LIGHT'], sleep: ['WAN_SLEEP'],
+    'stone-to-flesh': ['SPE_STONE_TO_FLESH'], 'drain-life': ['SPE_DRAIN_LIFE']
+})) for (const name of names) immediateMagic.set(abi.layout[name], 'magic:' + kind);
+const rayMagic = ['magic-missile', 'fire', 'cold', 'sleep', 'death', 'lightning', 'poison-gas', 'acid'];
+
+
+export function captureWishHistory(env) {
+    const state = owners.get(env).state;
+    const ring = state.wish_history.table, cursor = state.wish_history_idx, pointers = ring.slice();
+    return () => {
+        ring.splice(0, ring.length, ...pointers);
+        state.wish_history_idx = cursor;
+    };
+}
+
+export function readWishHistory(env) {
+    const state = owners.get(env).state, ring = state.wish_history.table;
+    const cursor = state.wish_history_idx;
+    return ring.slice(cursor).concat(ring.slice(0, cursor)).filter(Boolean).map(p => env.memory.readString(p));
+}
+
+export function writeWishHistory(env, wishes) {
+    const state = owners.get(env).state, ring = state.wish_history.table;
+    for (let i = 0; i < ring.length; i++) {
+        if (ring[i]) env.memory.free(ring[i]);
+        ring[i] = i < wishes.length ? env.memory.cstring(wishes[i]) : 0;
+    }
+    state.wish_history_idx = wishes.length % ring.length;
+}
 
 export function enableZap(environment, layouts, {
     only = ['get_obj_location', 'get_mon_location']
@@ -64,6 +103,13 @@ export function enableZap(environment, layouts, {
         Object.assign(local, {
             strlen: s => transport.ulong(resolve('strlen')(text(s))),
             moduleKey: environment,
+            extensionImmediateHit(target, type) {
+                const kind = immediateMagic.get(type);
+                if (kind) return nativeStateFor(environment).extensionAttackMonster?.(address(target), kind);
+            },
+            extensionRayHit(target, damage, heroCast) {
+                return nativeStateFor(environment).extensionAttackMonster?.(address(target), 'magic:' + rayMagic[damage], heroCast);
+            },
             heap: () => memory.HEAPU8,
             literal: services.literal,
             stackAlloc: transport.stackAlloc,

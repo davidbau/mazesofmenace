@@ -1,3 +1,4 @@
+import { TERRAIN_FALLOUT_MASK } from '../ported/monster-terrain.js';
 import {createNativeRecordViews} from "./native/record-views.js";
 import { recordNativeRngCaller } from './native/rng-output.js';
 // Original RESTORE on shared records/files and native reference semantics.
@@ -143,6 +144,11 @@ export function enableRestoreLifecycle(environment, layouts) {
     for (const [name, target] of Object.entries(abi.serializers)) local[name] = (...args) => resolve(target)(
         ...boundary(args));
     const owner = nativeStateFor(environment);
+    const gp = owner.nativeRecords.record('struct instance_globals_p', environment.requireGlobal('gp'));
+    local.restoreMonsterTerrain = mon => {
+        const native = owner.nativeRecords.record('struct monst', address(mon));
+        gp.pending_terrain_effects |= Number(native.mstate & TERRAIN_FALLOUT_MASK);
+    };
     if (owner.restoreMapLocations) local.restoreMapLocations = owner.restoreMapLocations;
     if (owner.restoreLastSeenTerrain) local.restoreLastSeenTerrain = owner.restoreLastSeenTerrain;
     const callbacks = {

@@ -25,11 +25,11 @@ function scalars(c, out, mapping, writing) {
 }
 function nativeNumber(old, value) { return typeof old === 'bigint' ? BigInt(value) : Number(value); }
 
-export function transferHero(environment, saved, entities) {
+export function transferHero(environment, saved, entities, suspended) {
     const { ctypes, memory, requireGlobal } = environment;
     const views = createNativeRecordViews(environment);
     const global = (name,type) => views.record(type, requireGlobal(name));
-    const u = global('u','struct you');
+    const u = suspended ? views.record('struct you',environment.address(suspended.gmst_ubak)) : global('u','struct you');
     const writing = saved !== undefined;
     const hero = saved ?? {};
     function group(key, c, mapping) {
@@ -68,7 +68,7 @@ export function transferHero(environment, saved, entities) {
     level(u.uz,'level'); level(u.uz0,'previousLevel'); level(u.ucamefrom,'cameFromLevel');
     if(writing ? hero.destinationLevel : u.utotype)level(u.utolev,'destinationLevel');
     const context=global('svc','struct instance_globals_saved_c').context;
-    if(writing ? hero.travelTarget : context.travel)coord(u,hero,'travelTarget','tx','ty');
+    if(!suspended && (writing ? hero.travelTarget : context.travel))coord(u,hero,'travelTarget','tx','ty');
     const transition=hero.destinationType ??= {};
     const mechanisms = {0:'ordinary',1:'stairs',2:'falling',4:'portal'};
     if (writing) u.utotype = Number(Object.keys(mechanisms).find(k=>mechanisms[k]===transition.mechanism))
@@ -140,7 +140,7 @@ export function transferHero(environment, saved, entities) {
             if(rooms.length)hero.rooms[key]=rooms;
         }
     }
-    const spellbook = global('svs','struct instance_globals_saved_s').spl_book;
+    const spellbook = suspended?.gmst_spl_book ?? global('svs','struct instance_globals_saved_s').spl_book;
     if(writing){
         for(let i=0;i<spellbook.length;i++){
             const spell=hero.spells[i];spellbook[i].sp_id=spell ? enumIndex('object',spell.spell) : 0;
@@ -151,7 +151,7 @@ export function transferHero(environment, saved, entities) {
         for(const spell of spellbook){if(!spell.sp_id)break;hero.spells.push({spell:enumKey('object',spell.sp_id),level:spell.sp_lev,knowledge:spell.sp_know});}
     }
     // Entity references are reconnected after both owning parts have allocated their objects.
-    if(!writing){
+    if(!writing && !suspended){
         hero.inventory=[];
         for(let obj=global('gi','struct instance_globals_i').invent;obj;obj=obj.nobj)hero.inventory.push('object:'+obj.o_id);
         hero.equipment={};
@@ -162,7 +162,10 @@ export function transferHero(environment, saved, entities) {
         if(global('gu','struct instance_globals_u').unweapon)hero.equipment.showBashingReminder=true;
     }
     const monster=global('gy','struct instance_globals_y').youmonst;
-    if(writing){
+    if(suspended) {
+        if(!writing) pol.appearance={kind:'self',value:null};
+    }
+    else if(writing){
         const a=pol.appearance;
         const type=['self','map feature','object','monster'].indexOf(a.kind);
         monster.m_ap_type=type|(a.descriptionKnown?8:0);
@@ -210,6 +213,7 @@ export function transferHero(environment, saved, entities) {
         const node=entityRef(target,key,u[field],'monsters');
         if(writing)u[field]=node;
     }
+    if(suspended) return hero; // Equipment comes from the sequestered inventory's worn masks.
     const pieces={};
     for(const [key,name] of [['ball','uball'],['chain','uchain']]){
         const at=requireGlobal(name), ptr=Number(memory.view.getBigUint64(at,true));

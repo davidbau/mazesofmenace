@@ -568,7 +568,7 @@ function put_lregion_here(x,y,nlx,nly,nhx,nhy,rtype,oneshot,lev)
                             if(Number(!(C.rloc(mtmp,C.u32(4))))) C.m_into_limbo(mtmp);
                         } else return (C.i8(0));
                     }
-        C.u_on_newpos(x,y);
+        if (!C.selectTeleportSquare?.(x,y)) C.u_on_newpos(x,y);
         break;
         case (C.LR_PORTAL):
             mkportal(x,y,R24(lev),R25(lev));

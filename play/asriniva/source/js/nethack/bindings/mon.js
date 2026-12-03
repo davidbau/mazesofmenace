@@ -1,3 +1,4 @@
+import { MON_OFF_MAP_BITS } from '../../ported/monster-terrain.js';
 import {createNativeMonState} from '../native/mon-state.js';
 import {createNativeByteValues} from '../native/byte-values.js';
 import {createNativeLocalReference,isNativeLocalReference} from '../native/local-reference.js';
@@ -253,7 +254,7 @@ export function createMonEnvironment(services,layout,state={itermonarr:0,itermon
  env.mhealup=(obj)=>((env.ofood(obj) && (obj).corpsenm == env.PM_NURSE));
  env.mindless=(ptr)=>((((ptr).mflags1 & env.M1_MINDLESS) != 0n));
  env.mlevelgain=(obj)=>((env.ofood(obj) && (obj).corpsenm == env.PM_WRAITH));
- env.mon_offmap=(mon)=>(((mon).mstate != env.MON_FLOOR));
+ env.mon_offmap=(mon)=>Boolean(mon.mstate & MON_OFF_MAP_BITS);
  env.monmax_difficulty_lev=()=>((env.monmax_difficulty(env.level_difficulty())));
  env.monsndx=(ptr)=>(((ptr).pmidx));
  env.monsym=(ptr)=>((env.def_monsyms[ (ptr).mlet].sym));

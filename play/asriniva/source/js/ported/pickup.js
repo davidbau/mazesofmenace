@@ -1016,6 +1016,7 @@ export function query_objlist(qstr, olist_p, qflags, pick_list, how, allow)
         (C.field((C.cell(pick_list, "struct mi *").value), "mi", "count").value = C.field(last, "obj", "quan").value);
         return 1;
     }
+    const corpseName = C.corpseMenuNames?.(olist.value);
     (sortflags = C.u32((C.i32((C.i32(((((Number(!!(Number(C.i32(C.field(C.flags, "flag", "sortloot").value) == 102)
         || (Number(!!(Number(C.i32(C.field(C.flags, "flag", "sortloot").value) == 108)
         && Number(!((C.i32((qflags & 8))))))))))) ? 4 : (((C.i32((qflags & 8))) ? 2 : 0)))) | ((C.i32(C.field(C.flags, "flag", "sortpack").value) ? 1 : 0)))) | (((C.i32((qflags & 128))) ? 32 : 0)))))));
@@ -1087,7 +1088,7 @@ export function query_objlist(qstr, olist_p, qflags, pick_list, how, allow)
                     || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF))))))))))));
                 C.map_glyphinfo(C.i16(0), C.i16(0), tmpglyph, 0, tmpglyphinfo);
                 C.add_menu(win, tmpglyphinfo, any, C.i8(((C.i32((qflags & 8))) ? C.i32(C.field(curr, "obj", "invlet").value) : ((Number(!!(C.i32(first)
-                    && Number(C.i32(C.field(curr, "obj", "oclass").value) == C.COIN_CLASS)))) ? 36 : 0))), C.field((C.def_oc_syms + Number(C.i32(C.field((C.objects + Number(C.field(curr, "obj", "otyp").value) * C.sizes["struct objclass"]), "objclass", "oc_class").value)) * C.sizes["struct class_sym"]), "class_sym", "sym").value, 0, clr, C.doname_with_price(curr), 0);
+                    && Number(C.i32(C.field(curr, "obj", "oclass").value) == C.COIN_CLASS)))) ? 36 : 0))), C.field((C.def_oc_syms + Number(C.i32(C.field((C.objects + Number(C.field(curr, "obj", "otyp").value) * C.sizes["struct objclass"]), "objclass", "oc_class").value)) * C.sizes["struct class_sym"]), "class_sym", "sym").value, 0, clr, corpseName?.(curr, true) ?? C.doname_with_price(curr), 0);
                 (first = (C.i8(0)));
             }
         }

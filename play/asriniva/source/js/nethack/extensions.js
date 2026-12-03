@@ -71,7 +71,7 @@ export function createExtensionCatalogue(modules = []) {
         choices,
         install(namespaces, environment) {
             if (environment.memory) game = extensionGame(environment);
-            installed = installExtensions(choices.filter(choice => enabled.has(choice.id)), namespaces, game?.apiFor);
+            installed = installExtensions(choices.filter(choice => enabled.has(choice.id)), namespaces, game?.apiFor, game?.recordStateWrite);
             return installed;
         },
         get installed() { return installed; },

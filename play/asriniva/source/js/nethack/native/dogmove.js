@@ -307,7 +307,8 @@ function dog_eat(mtmp, obj, x, y, devour)
             if (C.tunnels(mtmp.data))
                 C.pline_mon(mtmp, "%s digs in.", C.noit_Monnam(mtmp));
             else
-                C.pline_mon(mtmp, "%s %s %s.", C.noit_Monnam(mtmp),
+                C.pline_mon(mtmp, "%s %s %s.",
+                      devour ? C.noit_or_your_Monnam(mtmp) : C.noit_Monnam(mtmp),
                       devour ? "devours" : "eats", obj_name);
         } else if (seeobj) {
             obj_name = C.distant_name(obj, C.doname);

@@ -636,19 +636,31 @@ export function createStdio(memory, filesystem, libc, {
             const lengths = output.map(parts => parts.length);
             const initialOffset = inputOffset, initialSequence = temporarySequence;
             const initialFlags = standardFlags.slice(), closed = [...closedStandard];
-            return () => {
+            let savedOutput;
+            const restore = () => {
                 files.clear();
                 for (const [p, f, data] of entries) {
                     Object.assign(f, data, { unget: data.unget.slice() });
                     files.set(p, f);
                 }
-                lengths.forEach((length, i) => { output[i].length = length; });
+                lengths.forEach((length, i) => {
+                    if (savedOutput) output[i] = savedOutput[i].slice();
+                    else output[i].length = length;
+                });
                 inputOffset = initialOffset;
                 temporarySequence = initialSequence;
                 standardFlags.splice(0, standardFlags.length, ...initialFlags);
                 closedStandard.clear();
                 for (const fd of closed) closedStandard.add(fd);
             };
+            restore.keepForRedo = () => {
+                if (!savedOutput) {
+                    if (output.some((parts, i) => parts.length < lengths[i])) return false;
+                    savedOutput = output.map((parts, i) => parts.slice(0, lengths[i]));
+                }
+                return true;
+            };
+            return restore;
         },
         captured(fd) {
             if (fd !== 1 && fd !== 2) throw new RangeError('Unknown output fd');

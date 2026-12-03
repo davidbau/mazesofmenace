@@ -628,6 +628,13 @@ export function createLuaAbi(options = {}) {
                 if ((nativeValues ? Number(a) : decodeNumber(a)) !== 504 || address(b) !== 136)
                 throw new LuaError('Lua version/number size mismatch');
                 return 0;
+            case 'lua_getupvalue': {
+                const fn = state.value(index), slot = i32(b) - 1;
+                if (slot < 0 || slot >= (fn?.upvalues?.length ?? 0)) return 0;
+                const lua = fn.luaClosure;
+                state.push(lua ? fn.upvalues[slot].value : fn.upvalues[slot]);
+                return stringPointer(record, lua ? fn.prototype?.upvalues?.[slot]?.name ?? '(no name)' : '');
+            }
             case 'lua_tocfunction': {
                 const value = state.value(index);
                 if (!state.lua_iscfunction(index)) return 0;
@@ -701,6 +708,31 @@ export function createLuaAbi(options = {}) {
     }
     return {
         counters,
+        // A raw table read can push a value and intern one short key. Defer to
+        // normal rollback invalidation if it could run Lua or grow the stack.
+        saveLookup(undo, handle, operation, a, b) {
+            if (operation === 'lua_type') return true;
+            if (operation !== 'lua_getglobal' && operation !== 'lua_getfield') return false;
+            const state = states.get(Number(handle))?.state;
+            if (!state || state.closed) return false;
+            const vm = state.vm, heap = vm.heap;
+            const table = operation === 'lua_getglobal' ? vm.globals : state.value(i32(a));
+            const key = cstring(operation === 'lua_getglobal' ? a : b);
+            const top = state.stack.length;
+            if (!(table instanceof LuaTable) || table.metatable || !key || key.length > 40
+                || top + 1 >= (heap.objects.get(vm.currentThread)?.stackSlots ?? 0) - 5) return false;
+            const value = table.rawget(key);
+            if (value !== null && !heap.objects.has(value)) return false;
+            const interned = heap.strings.has(key), tracker = heap.memoryTracker;
+            if (!interned && (heap.strings.size >= heap.stringTableSize
+                || typeof heap.nativeStringStorage !== 'function' || !heap.nativeStringStorage(tracker.bytes)
+                || (tracker.memlimit && tracker.bytes > tracker.memlimit))) return false;
+            undo.push(() => {
+                state.stack.length = top;
+                if (!interned) heap.freeRecord(heap.records.get(key));
+            });
+            return true;
+        },
         dispatch(hostServices, handle, operationPointer, a = 0n, b = 0n, c = 0n, d = 0n, e = 0n) {
             if (services && services !== hostServices) throw new Error(
                 'Lua ABI runtime cannot be shared by Wasm instances');

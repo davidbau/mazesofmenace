@@ -982,7 +982,7 @@ export function hurtle_step(arg, x, y)
     /* might be entering a special room (treasure zoo, thrown room, &c) that
        has a first-time entry message, or leaving shop with unpaid goods */
     C.check_special_room((C.i8(0)));
-    if (Number(!!(C.i32(C.is_pool(x, y)) && Number(!(C.field(C.u, "you", "uinwater").value))))) {
+    if (!C.extensionWaterSupport?.(x,y) && Number(!!(C.i32(C.is_pool(x, y)) && Number(!(C.field(C.u, "you", "uinwater").value))))) {
         if (Number(!!(C.i32(C.is_waterwall(x, y))
             || Number(!((Number(!!(Number(!!((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "intrinsic").value
             || C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "extrinsic").value)))

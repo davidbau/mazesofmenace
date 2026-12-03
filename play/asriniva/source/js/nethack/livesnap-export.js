@@ -1,3 +1,5 @@
+import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
+import { transferTutorialSuspension } from './livesnap-tutorial.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { readMapDescriptions,mapDescriptionExtension } from './map-descriptions.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
@@ -20,7 +22,7 @@ function collectLevel(env, levelOnly) {
     const levelId='level:'+ledger;
     const identity={levelId,ledger,depth:Number(env.resolve('depth')(u.uz.address)),
         dungeon:env.memory.readString(G('svd').dungeons[u.uz.dnum].dname.address)};
-    const level=readCurrentLevel(env,ruleset,identity), data=readEntities(env,levelId,{levelOnly});
+    const level=readCurrentLevel(env,ruleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly});
     const descriptions=readMapDescriptions(env,levelId);
     if(descriptions)(level.extensions??={})[mapDescriptionExtension]=descriptions;
     const queues=readQueues(env,levelId,data,levelOnly);
@@ -55,6 +57,10 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
     const parts=new Map(env.livesnapLevels);
     parts.set(levelId,level);
     for(const part of parts.values())if(part instanceof Error)throw part;
+    for(const part of parts.values()){
+        const memory=world.knowledge.levelOverview[part.levelId];
+        if(memory && part.entities.cemetery)memory.finalRestingPlaces??=structuredClone(part.entities.cemetery);
+    }
     const hero=transferHero(env),moves=String(G('svm').moves);
     if(data.inventory.length)hero.inventory=data.inventory;
     hero.equipment=data.equipment;
@@ -75,6 +81,9 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
             birthDatetime:new Date(Number(born)*1000).toISOString().replace('.000Z','Z')},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G('svt').timer_id),
             nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G('gh').hero_seq)}};
+    const suspension=transferTutorialSuspension(env);
+    const hungerWarningCompleted=transferTutorialWarning(env);
+    if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
     const batches=[queues,...[...parts.values()].filter(p=>p.levelId!==levelId)
         .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>env.livesnapQueues?.get(p.levelId)).filter(Boolean)];
     for(const batch of batches){

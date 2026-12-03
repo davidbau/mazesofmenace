@@ -946,7 +946,7 @@ function hurtle_step(arg,x,y)
     /* might be entering a special room (treasure zoo, thrown room, &c) that
        has a first-time entry message, or leaving shop with unpaid goods */
     C.check_special_room((C.i8(0)));
-    if(Number(!!(C.i32(C.is_pool(x,y))&&Number(!(R169(C.u)))))) {
+    if (!C.extensionWaterSupport?.(x,y) && Number(!!(C.i32(C.is_pool(x,y))&&Number(!(R169(C.u)))))) {
         if(Number(!!(C.i32(C.is_waterwall(x,y))||Number(!((Number(!!(Number(!!((Number(!!((Number(!!(R133(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))))||(Number(!!((Number(!!(Number(!!(R133(A161(C.u)+Number(C.FLYING)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.FLYING)*C.sizes["struct prop"])))||(Number(!!(R182(C.u)&&(Number((C.u64((R129(R55(R182(C.u)))&C.u64(1n))))!=C.u64(0n)))))))))&&Number(!(R132(A161(C.u)+Number(C.FLYING)*C.sizes["struct prop"]))))))))||(Number(!!((Number(!!(R133(A161(C.u)+Number(C.WWALKING)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.WWALKING)*C.sizes["struct prop"]))))&&Number(!(((Number(!!((Number(!!(C.i32(R11(A12(A39(C.svd))))||C.i32(R10(A12(A39(C.svd)))))))&&C.i32(C.on_level(A155(C.u),A12(A39(C.svd))))))))))))))))))))) {
             /* couldn't move while hurtling; allow movement now so that
                drown() will give a chance to crawl out of pool and survive */

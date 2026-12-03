@@ -566,6 +566,10 @@ export function shrine_pos(roomno)
     buf.y = troom.ly + Math.trunc(delta / 2);
     if ((delta % 2) && C.rn2(2, 592, 'shrine_pos'))
         buf.y++;
+    const center = C.levl[buf.x][buf.y];
+    if (center.roomno != roomno
+        || (center.typ != C.ROOM && center.typ != C.ICE && center.typ != C.CLOUD))
+        somexyspace(troom, buf);
     return buf;
 }
 

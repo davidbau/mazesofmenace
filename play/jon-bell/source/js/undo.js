@@ -29,9 +29,9 @@
 //     moves in atLoopTop() (frame 0 captures imported `atPrompt` BEFORE the first
 //     moveloop_core() parks so catchUp() back to frame 0 re-runs `installRng()`).
 //     seek() is O(1) — moves `cursor`, marks `live = false`, returns cached `point.screen`/turn
-//     with rng: [] and animationFrames: [].  catchUp() runs lazily on the next real key or
-//     exportLivesnap() (or eagerly on ^Z when `!history.live && warmRestore && hasExactFrame()`,
-//     with `warmRestore = true` set after the first catchUp()), restoring `frame.state` &
+//     with rng: [] and animationFrames: [].  catchUp() runs at once after #undo/#redo, eagerly on ^Z
+//     when `!history.live && warmRestore && hasExactFrame()` (`warmRestore = true` after the first
+//     catchUp()), and otherwise lazily on the next real key or exportLivesnap(), restoring `frame.state` &
 //     `frame.atPrompt`, replaying `route()` keys, and caching the destination via `captureAt`/`replayPos`.
 //
 // Data structures:

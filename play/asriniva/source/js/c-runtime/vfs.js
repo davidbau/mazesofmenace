@@ -585,6 +585,10 @@ export class CVFS {
         if (position === undefined) stream.position += count;
         return count;
     }
+    restoreFileBytes(node, bytes) {
+        node.bytes = bytes.slice();
+        fileStorage.delete(node);
+    }
     write(fd, buffer, offset = 0, length = buffer.length - offset, position) {
         this._range(buffer, offset, length, position);
         const stream = this._descriptor(fd),

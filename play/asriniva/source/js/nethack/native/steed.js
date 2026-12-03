@@ -919,7 +919,9 @@ function place_monster(mon, x, y)
     }
     mon.mx = x, mon.my = y;
     C.svl.level.monsters[x][y] = mon;
-    mon.mstate = C.MON_FLOOR;
+    // Vault guards parked at <0,0> leave the playable map.
+    if (mon.isgd && !x && !y) mon.mstate &= ~0x70000000n /* TERRAIN_FALLOUT_MASK */;
+    mon.mstate &= ~0x27fn /* MON_OFF_MAP_BITS */;
 }
 
 /*steed.c*/

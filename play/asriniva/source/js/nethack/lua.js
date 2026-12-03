@@ -125,13 +125,20 @@ export function createStandaloneLua(environment, options = {}) {
         },
     });
 
+    function checkLookup(L,operation,a,b) {
+        const undo = environment.luaLookupUndo;
+        if (undo && undo.length < 1024 && runtime.saveLookup(undo,L,operation,a,b)) return;
+        environment.invalidateCommandRetry?.();
+    }
+
     function dispatch(L,operation,...args) {
         const pointer = services.literal(operation);
         const packet = args.map(v => BigInt.asUintN(64, BigInt(v?.address ?? v ?? 0)));
         while (packet.length < 5) packet.push(0n);
-        environment.invalidateCommandRetry?.();
+        checkLookup(L,operation,...args);
         const result = runtime.dispatch(host, L, pointer, ...packet);
         if (runtime.failed(L)) {
+            environment.invalidateCommandRetry?.();
             const frame = frames.findLast(frame => frame.L === Number(L));
             if (frame) throw new LuaCallbackJump(frame);
             runtime.unprotected(host, L);
@@ -140,9 +147,10 @@ export function createStandaloneLua(environment, options = {}) {
     }
 
     function invoke(L, operation, a = 0, b = 0, c = 0, d = 0, e = 0) {
-        environment.invalidateCommandRetry?.();
+        checkLookup(L,operation,a,b);
         const result = runtime.invoke(host, L, operation, a, b, c, d, e);
         if (runtime.failed(L)) {
+            environment.invalidateCommandRetry?.();
             const frame = frames.findLast(frame => frame.L === Number(L));
             if (frame) throw new LuaCallbackJump(frame);
             runtime.unprotected(host, L);
@@ -172,6 +180,7 @@ export function createStandaloneLua(environment, options = {}) {
     api.luaL_error_text = (L, message) => invoke(L, 'luaL_error_text', typeof message === 'string' ? services
         .literal(message) : message);
     api.luaopen_io = L => Number(invoke(L, 'luaopen_io'));
+    api.lua_getupvalue = (L, index, n) => Number(invoke(L, 'lua_getupvalue', index, n));
     api.lua_tocfunction = (L, index) => Number(invoke(L, 'lua_tocfunction', index));
     // Original lua.h: void lua_setallocf(lua_State*,lua_Alloc,void*).
     api.lua_setallocf = (L, allocator, userdata) => {

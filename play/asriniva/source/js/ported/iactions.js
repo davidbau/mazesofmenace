@@ -316,8 +316,12 @@ export function itemactions(otmp)
         ia_addmenu(win, IA_APPLY_OBJ, 'a'.charCodeAt(0), "Use this tool to pick a lock");
     else if (otmp.otyp == C.TINNING_KIT)
         ia_addmenu(win, IA_APPLY_OBJ, 'a'.charCodeAt(0), "Use this kit to tin a corpse");
-    else if (otmp.otyp == C.LEASH)
-        ia_addmenu(win, IA_APPLY_OBJ, 'a'.charCodeAt(0), "Tie a pet to this leash");
+    else if (otmp.otyp == C.LEASH) {
+        const pet = C.leashedPetName?.(otmp);
+        ia_addmenu(win, IA_APPLY_OBJ, 'a'.charCodeAt(0),
+                   pet ? "Detach this leash from " + pet :
+                   C.leashedPetName ? "Attach this leash to a pet" : "Tie a pet to this leash");
+    }
     else if (otmp.otyp == C.SADDLE)
         ia_addmenu(win, IA_APPLY_OBJ, 'a'.charCodeAt(0), "Place this saddle on a pet");
     else if (otmp.otyp == C.MAGIC_WHISTLE

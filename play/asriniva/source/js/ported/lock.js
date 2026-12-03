@@ -56,6 +56,16 @@ export function lock_action()
         return actions[3];
 }
 
+function lockAttemptMessage(action, format) {
+    const activity = lock_action();
+    if (C.gx.xlock.door && C.lockActionText) {
+        doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", action,
+            "You " + format.replace("%s", C.lockActionText(activity)));
+    } else {
+        C.You(format, activity);
+    }
+}
+
 /* try to open/close a lock */
 export function picklock()
 {
@@ -70,19 +80,19 @@ export function picklock()
         }
         switch (C.gx.xlock.door.doormask) {
         case C.D_NODOOR:
-            C.pline("This doorway has no door.");
+            doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", "is_doorway", "This doorway has no door.");
             return ((C.gx.xlock.usedtime = 0));
         case C.D_ISOPEN:
-            C.You("cannot lock an open door.");
+            doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", "is_open", "You cannot lock an open door.");
             return ((C.gx.xlock.usedtime = 0));
         case C.D_BROKEN:
-            C.pline("This door is broken.");
+            doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", "is_broken", "This door is broken.");
             return ((C.gx.xlock.usedtime = 0));
         }
     }
 
     if (C.gx.xlock.usedtime++ >= 50 || C.nohands(C.gy.youmonst.data)) {
-        C.You("give up your attempt at %s.", lock_action());
+        lockAttemptMessage("gave_up", "give up your attempt at %s.");
         C.exercise(C.A_DEX, 1); /* even if you don't succeed */
         return ((C.gx.xlock.usedtime = 0));
     }
@@ -113,21 +123,27 @@ export function picklock()
                 alreadyunlocked = !(C.gx.xlock.door.doormask & C.D_LOCKED);
             } else {
                 C.gx.xlock.box.otrapped = 0;
-                C.gx.xlock.box.tknown = 0;
+                C.gx.xlock.box.tknown = 1;
                 what = (C.gx.xlock.box.otyp == C.CHEST) ? "chest" : "box";
                 alreadyunlocked = !C.gx.xlock.box.olocked;
             }
-            C.You("succeed in disarming the trap.  The %s is still %slocked.",
-                what, alreadyunlocked ? "un" : "");
+            if (C.gx.xlock.door)
+                doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", "disarmed",
+                    `You succeed in disarming the trap.  The door is still ${alreadyunlocked ? "un" : ""}locked.`);
+            else
+                C.You("succeed in disarming the trap.  The %s is still %slocked.",
+                    what, alreadyunlocked ? "un" : "");
             C.exercise(C.A_WIS, 1);
         } else {
-            C.You("stop %s.", lock_action());
+            lockAttemptMessage("stopped", "stop %s.");
             C.exercise(C.A_WIS, 0);
         }
         return ((C.gx.xlock.usedtime = 0));
     }
 
-    C.You("succeed in %s.", lock_action());
+    const locking = C.gx.xlock.door && !(C.gx.xlock.door.doormask & C.D_LOCKED);
+    const action = locking ? "locked" : C.gx.xlock.picktyp == C.SKELETON_KEY ? "unlocked" : "picked";
+    lockAttemptMessage(action, "succeed in %s.");
     if (C.gx.xlock.door) {
         if (C.gx.xlock.door.doormask & C.D_TRAPPED) {
             C.b_trapped("door", C.FINGER);
@@ -508,6 +524,7 @@ export function pick_lock(pick, rx, ry, container)
                     /* note: for !autounlock, apply already did touch check */
                     return PICKLOCK_DID_SOMETHING;
                 }
+                if (C.extensionPickLock?.(pick,otmp,cc.x,cc.y) === false) return PICKLOCK_DID_NOTHING;
                 switch (picktyp) {
                 case C.CREDIT_CARD:
                     ch = C.int(C.ACURR(C.A_DEX) + 20 * C.Role_if(C.PM_ROGUE));
@@ -579,18 +596,18 @@ export function pick_lock(pick, rx, ry, container)
             if (C.is_drawbridge_wall(cc.x, cc.y) >= 0)
                 C.You("%s no lock on the drawbridge.", C.Blind ? "feel" : "see");
             else
-                C.You("%s no door there.", C.Blind ? "feel" : "see");
+                doorMessage(cc.x, cc.y, "lock", "no_door", C.Blind ? "You feel no door there." : "You see no door there.");
             return res;
         }
         switch (door.doormask) {
         case C.D_NODOOR:
-            C.pline("This doorway has no door.");
+            doorMessage(cc.x, cc.y, "lock", "is_doorway", "This doorway has no door.");
             return PICKLOCK_LEARNED_SOMETHING;
         case C.D_ISOPEN:
-            C.You("cannot lock an open door.");
+            doorMessage(cc.x, cc.y, "lock", "is_open", "You cannot lock an open door.");
             return PICKLOCK_LEARNED_SOMETHING;
         case C.D_BROKEN:
-            C.pline("This door is broken.");
+            doorMessage(cc.x, cc.y, "lock", "is_broken", "This door is broken.");
             return PICKLOCK_LEARNED_SOMETHING;
         default:
             if ((C.flags.autounlock & C.AUTOUNLOCK_UNTRAP) != 0
@@ -604,7 +621,7 @@ export function pick_lock(pick, rx, ry, container)
             }
             /* credit cards are only good for unlocking */
             if (picktyp == C.CREDIT_CARD && !(door.doormask & C.D_LOCKED)) {
-                C.You_cant("lock a door with a credit card.");
+                doorMessage(cc.x, cc.y, "lock", "card_refused", "You can't lock a door with a credit card.");
                 return PICKLOCK_LEARNED_SOMETHING;
             }
 
@@ -620,6 +637,7 @@ export function pick_lock(pick, rx, ry, container)
             if (autounlock && !C.touch_artifact(pick, C.gy.youmonst))
                 return PICKLOCK_DID_SOMETHING;
 
+            if (C.extensionPickLock?.(C.samePtr(pick,dummypick) ? 0 : pick,0,cc.x,cc.y) === false) return PICKLOCK_DID_NOTHING;
             switch (picktyp) {
             case C.CREDIT_CARD:
                 ch = C.int(2 * C.ACURR(C.A_DEX) + 20 * C.Role_if(C.PM_ROGUE));
@@ -763,6 +781,11 @@ export function doopen()
     return doopen_indir(0, 0);
 }
 
+function doorMessage(x, y, command, action, message) {
+    const replacement = C.extensionDoorMessage?.(x, y, command, action, message);
+    C.pline("%s", replacement || message);
+}
+
 /* try to open a door in direction u.dx/u.dy */
 export function doopen_indir(x, y)
 {
@@ -837,31 +860,35 @@ export function doopen_indir(x, y)
             C.pline("%s like something lootable over there.",
                   C.Blind ? "Feels" : "Seems");
         else
-            C.You("%s no door there.", C.Blind ? "feel" : "see");
+            doorMessage(cc.x, cc.y, "open", "no_door", C.Blind ? "You feel no door there." : "You see no door there.");
         return res;
     }
 
     if (!(door.doormask & C.D_CLOSED)) {
-        let mesg;
+        let mesg, action;
         let locked = 0;
 
         switch (door.doormask) {
         case C.D_BROKEN:
             mesg = " is broken";
+            action = "is_broken";
             break;
         case C.D_NODOOR:
             mesg = "way has no door";
+            action = "is_doorway";
             break;
         case C.D_ISOPEN:
             mesg = " is already open";
+            action = "is_open";
             break;
         default:
             mesg = " is locked";
+            action = "is_locked";
             locked = 1;
             break;
         }
         C.set_msg_xy(cc.x, cc.y);
-        C.pline("This door%s.", mesg);
+        doorMessage(cc.x, cc.y, "open", action, `This door${mesg}.`);
         if (locked && C.flags.autounlock) {
             let unlocktool;
 
@@ -885,14 +912,14 @@ export function doopen_indir(x, y)
     }
 
     if (C.verysmall(C.gy.youmonst.data)) {
-        C.pline("You're too small to pull the door open.");
+        doorMessage(cc.x, cc.y, "open", "too_small", "You're too small to pull the door open.");
         return res;
     }
 
     /* door is known to be CLOSED */
     if (C.rnl(20, 904, "doopen_indir") < Math.trunc(C.int(C.ACURRSTR + C.ACURR(C.A_DEX) + C.ACURR(C.A_CON)) / 3)) {
         C.set_msg_xy(cc.x, cc.y);
-        C.pline_The("door opens.");
+        doorMessage(cc.x, cc.y, "open", "opened", "The door opens.");
         if (door.doormask & C.D_TRAPPED) {
             C.b_trapped("door", C.FINGER);
             door.doormask = C.D_NODOOR;
@@ -905,7 +932,7 @@ export function doopen_indir(x, y)
     } else {
         C.exercise(C.A_STR, 1);
         C.set_msg_xy(cc.x, cc.y);
-        C.pline_The("door resists!");
+        doorMessage(cc.x, cc.y, "open", "resisted", "The door resists!");
     }
 
     return C.ECMD_TIME;
@@ -1009,38 +1036,38 @@ export function doclose()
     }
 
     if (door.doormask == C.D_NODOOR) {
-        C.pline("This doorway has no door.");
+        doorMessage(x, y, "close", "is_doorway", "This doorway has no door.");
         return res;
     } else if (obstructed(x, y, 0)) {
         return res;
     } else if (door.doormask == C.D_BROKEN) {
-        C.pline("This door is broken.");
+        doorMessage(x, y, "close", "is_broken", "This door is broken.");
         return res;
     } else if (door.doormask & (C.D_CLOSED | C.D_LOCKED)) {
-        C.pline("This door is already closed.");
+        doorMessage(x, y, "close", "is_closed", "This door is already closed.");
         return res;
     }
 
     if (door.doormask == C.D_ISOPEN) {
         if (C.verysmall(C.gy.youmonst.data) && !C.u.usteed) {
-            C.pline("You're too small to push the door closed.");
+            doorMessage(x, y, "close", "too_small", "You're too small to push the door closed.");
             return res;
         }
         if (C.u.usteed
             || C.rn2(25, 1039, "doclose") < Math.trunc(C.int(C.ACURRSTR + C.ACURR(C.A_DEX) + C.ACURR(C.A_CON)) / 3)) {
-            C.pline_The("door closes.");
+            doorMessage(x, y, "close", "closed", "The door closes.");
             door.doormask = C.D_CLOSED;
             C.feel_newsym(x, y); /* the hero knows she closed it */
             C.block_point(x, y); /* vision:  no longer see there */
         } else {
             C.exercise(C.A_STR, 1);
-            C.pline_The("door resists!");
+            doorMessage(x, y, "close", "resisted", "The door resists!");
         }
     }
 
     return C.ECMD_TIME;
     }
-    C.You("%s no door there.", C.Blind ? "feel" : "see");
+    doorMessage(x, y, "close", "no_door", C.Blind ? "You feel no door there." : "You see no door there.");
     return res;
 }
 

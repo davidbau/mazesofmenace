@@ -1453,6 +1453,7 @@ export function doname_base(obj, doname_flags) /* object to format */
                (quan != 1) => already have count or "some" as prefix;
                "corpse" is already in the buffer returned by xname() */
             let cxarg = C.uint((C.int((((((Number((obj).quan != 1n))) ? 0 : C.CXN_ARTICLE)) | C.CXN_NOCORPSE))));
+            if (doname_flags & 8) cxarg |= 32; /* DONAME_FORCE_GENDER -> CXN_ADDGNDR */
             let cxstr;
             let save_xnamep;
 /* corpse_xname() sets xnamep; callers other than doname_base()
@@ -1878,16 +1879,18 @@ export function corpse_xname(otmp, adjective, cxn_flags) /* bitmask of CXN_xxx v
 /* note: over time, various instances of the(mon_name()) have crept
        into the code, so the() has been modified to deal with capitalized
        monster names; we could switch to using it below like an() */
+    const gender = !(cxn_flags & 32) ? "" : otmp.spe & 2 ? "male " : otmp.spe & 1 ? "female " : "";
     if (Number(!!(Number(!(adjective)) || Number(!(C.deref(adjective, "const char")))))) {
 /* normal case:  newt corpse */
+        if (gender) C.strcat(nambuf, C.literal(gender));
         C.strcat(nambuf, mnam);
     }
     else {
 /* adjective positioning depends upon format of monster name */
         if (possessive) /* Medusa's cursed partly eaten corpse */
-            C.sprintf(C.eos(nambuf), C.literal("%s %s"), mnam, adjective, "pp");
+            C.sprintf(C.eos(nambuf), C.literal("%s %s%s"), mnam, C.literal(gender), adjective, "ppp");
         else /* cursed partly eaten troll corpse */
-            C.sprintf(C.eos(nambuf), C.literal("%s %s"), adjective, mnam, "pp");
+            C.sprintf(C.eos(nambuf), C.literal("%s %s%s"), adjective, C.literal(gender), mnam, "ppp");
 /* in case adjective has a trailing space, squeeze it out */
         C.mungspaces(nambuf);
 /* doname() might include a count in the adjective argument;
@@ -3411,6 +3414,7 @@ export const spellings = [
     {sp: "iron ball", ob: "HEAVY_IRON_BALL"},
     {sp: "lantern", ob: "BRASS_LANTERN"},
     {sp: "mattock", ob: "DWARVISH_MATTOCK"},
+    {sp: "amulet of flight", ob: "AMULET_OF_FLYING"},
     {sp: "amulet of poison resistance", ob: "AMULET_VERSUS_POISON"},
     {sp: "amulet of protection", ob: "AMULET_OF_GUARDING"},
     {sp: "amulet of telepathy", ob: "AMULET_OF_ESP"},
@@ -3421,6 +3425,8 @@ export const spellings = [
     {sp: "silver shield", ob: "SHIELD_OF_REFLECTION"},
     {sp: "potion of sleep", ob: "POT_SLEEPING"},
     {sp: "scroll of recharging", ob: "SCR_CHARGING"},
+    {sp: "scroll of identification", ob: "SCR_IDENTIFY"},
+    {sp: "spellbook of identification", ob: "SPE_IDENTIFY"},
     {sp: "recharging", ob: "SCR_CHARGING"},
     {sp: "stone", ob: "ROCK"},
     {sp: "camera", ob: "EXPENSIVE_CAMERA"},
@@ -3442,6 +3448,9 @@ export const spellings = [
     {sp: "grapple", ob: "GRAPPLING_HOOK"},
     {sp: "protection from shape shifters", ob: "RIN_PROTECTION_FROM_SHAPE_CHAN"},
     {sp: "accuracy", ob: "RIN_INCREASE_ACCURACY"},
+    {sp: "ring of constitution", ob: "RIN_GAIN_CONSTITUTION"},
+    {sp: "ring of strength", ob: "RIN_GAIN_STRENGTH"},
+    {sp: "ring of damage", ob: "RIN_INCREASE_DAMAGE"},
     /* if we ever add other sizes, move this to o_ranges[] with "bag" */
     {sp: "box", ob: "LARGE_BOX"},
     /* normally we wouldn't have to worry about unnecessary <space>, but

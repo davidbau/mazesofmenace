@@ -2857,7 +2857,7 @@ export function domove_core()
             return;
         }
         /* Is it dangerous to swim in water or lava? */
-        if (C.callLocal(swim_move_danger, x, y)) {
+        if (!C.extensionWaterSupport?.(x,y) && C.callLocal(swim_move_danger, x, y)) {
             C.svc.context.move = C.char(0);
             C.callLocal(nomul, 0);
             return;
@@ -2932,6 +2932,7 @@ export function domove_core()
                 /* could skip this since we're about to call u_on_newpos() */
                 if (C.u.usteed)
                     C.u.usteed.mx = C.short(C.u.ux), C.u.usteed.my = C.short(C.u.uy);
+                C.callLocal(nomul, 0);
             }
         }
     }  /* mtmp != NULL */
@@ -3222,6 +3223,10 @@ export function set_uinwater(in_out)
 export function pooleffects(newspot)
 {
     newspot = C.char(newspot);
+    if (C.extensionWaterSupport?.(C.u.ux,C.u.uy)) {
+        if (C.u.uinwater) C.callLocal(set_uinwater, 0);
+        return C.char(C.FALSE);
+    }
     /* check for leaving water */
     if (C.u.uinwater) {
         let still_inwater = C.char(C.FALSE); /* assume we're getting out */

@@ -42,21 +42,25 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     let closed = false, cancelled = false, files;
     let retry, retryOffset, retryExtensionIndex, lastRead, checkedRead;
     let alteredAllocationLayout = false, rebuildSave = false;
-    const retryFromLaunch = {};
+    const retryFromLaunch = {}, reachedRestoredCommand = {};
     const pendingSpaces = [];
     const recentCommands = new Map(), spacedCommands = new Map();
     let commandSequence = 0, commandsSinceCapture = 0;
+    const spacedInterval = config.jsModules?.length ? Math.ceil(limit / 3) : Math.ceil(limit / 12);
     function invalidateRetry() {
         retry = undefined;
+        if (opened?.program.environment.luaLookupUndo) opened.program.environment.luaLookupUndo.length = 0;
         recentCommands.clear();
         spacedCommands.clear();
+        commandSequence = 0;
     }
     function rememberCommand(point) {
-        if (!point || config.jsModules?.length || point.end !== nextKey) return;
-        recentCommands.set(point, retry);
+        if (!point || point.end !== nextKey) return;
+        const captured = { restore: retry, extensionIndex };
+        recentCommands.set(point, captured);
         if (recentCommands.size > 4) recentCommands.delete(recentCommands.keys().next().value);
-        if (++commandSequence % 4 === 1) {
-            spacedCommands.set(point, retry);
+        if (commandSequence++ % spacedInterval === 0) {
+            spacedCommands.set(point, captured);
             if (spacedCommands.size > 4) spacedCommands.delete(spacedCommands.keys().next().value);
         }
     }
@@ -72,7 +76,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
 
     // Native callers are synchronous. Restart only after an asynchronous module
     // load or hook completes, then replay its recorded engine calls in order.
-    const suspension = {}, extensionCalls = [];
+    const suspension = {};
+    let extensionCalls = [], redoCalls;
     let preparedModules, extensionIndex = 0;
     function suspend(promise) {
         suspension.ready = promise;
@@ -103,25 +108,34 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     function restore(positionToShow) {
         position = positionToShow;
         const point = history[position];
+        if (redoCalls) {
+            extensionCalls = redoCalls;
+            redoCalls = undefined;
+        }
         keys = timeline.slice(0, point.end);
         branchStart = null;
         retry = checkedRead = undefined;
         let restored;
-        for (let i = position; opened && i >= 0; i--) {
-            const prior = history[i], restoreCommand = recentCommands.get(prior) ?? spacedCommands.get(prior);
-            if (restoreCommand?.()) {
+        const candidates = new Map([...spacedCommands,...recentCommands]);
+        for (const [prior,captured] of candidates) {
+            if (prior.end > point.end && !captured.restore.keepForRedo()) {
+                recentCommands.delete(prior);
+                spacedCommands.delete(prior);
+            }
+        }
+        for (const [prior,restoreCommand] of [...candidates].sort(([a],[b]) => b.end-a.end)) {
+            if (opened && prior.end <= point.end && restoreCommand.restore()) {
+                extensionIndex = restoreCommand.extensionIndex;
                 nextKey = prior.end;
                 opened.program.terminal.frames.splice(0, opened.program.terminal.frames.length, prior.frame);
                 const env = opened.program.environment;
                 env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;
                 files = prior.files;
-                checkedRead = { command: true, frame: point.frame, rng: point.rng };
+                checkedRead = { command: true, frame: point.frame, rng: point.rng, park: prior.end < point.end };
                 restored = true;
                 break;
             }
         }
-        for (const cache of [recentCommands, spacedCommands])
-            for (const prior of cache.keys()) if (!restored || prior.end > nextKey) cache.delete(prior);
         if (!restored) opened = undefined;
         phase = 'command';
         return { phase, turn: point.turn, screen: decodeFrame(point.frame), rng: [], animationFrames: [] };
@@ -157,8 +171,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const matches = checkedRead.command === isCommand && frame.screen === checkedRead.frame.screen
                 && frame.cursor.every((v, i) => v === checkedRead.frame.cursor[i])
                 && opened.program.environment.state('rnd').rng_call_count === checkedRead.rng;
+            const park = checkedRead.park;
             checkedRead = undefined;
             if (!matches) throw retryFromLaunch;
+            if (park) throw reachedRestoredCommand;
         }
         if (nextKey === keys.length && !isCommand && !config.jsModules?.length && !insideEditor
             && allowPreview && (!retry || opened.program.environment.filePagerDepth)
@@ -275,6 +291,13 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             }
             if (status) throw Error('NetHack exited with status ' + status);
         } catch (error) {
+            if (error === reachedRestoredCommand) {
+                // The restored boundary now has an unwound command stack.
+                // Capture it before the next key can enter a prompt or hook.
+                retry = undefined;
+                phase = 'command';
+                return advance();
+            }
             if (error === retryFromLaunch) {
                 discardPending();
                 return advance();
@@ -332,8 +355,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (branchStart !== null) {
                 for (const offset of conductMarks) if (offset >= branchStart) conductMarks.delete(offset);
                 conductMarks.add(branchStart);
+                for (const cache of [recentCommands, spacedCommands])
+                    for (const prior of cache.keys()) if (prior.end > branchStart) cache.delete(prior);
                 history.length = position + 1;
                 branchStart = null;
+                redoCalls = undefined;
             }
             timeline = keys;
             if (storage && files === undefined) files = JSON.stringify(program.environment.captureFiles(opened.baseline));
@@ -387,7 +413,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 if (undo) return restore(Math.max(0, position - undo));
                 if (phase === 'command' && position < history.length - 1) {
                     branchStart = keys.length;
-                    while (extensionCalls.at(-1)?.offset > branchStart) extensionCalls.pop();
+                    if (extensionCalls.length) {
+                        redoCalls = extensionCalls;
+                        extensionCalls = extensionCalls.filter(call => call.offset <= branchStart);
+                    }
                 }
                 keys += key;
                 return advance();
@@ -421,6 +450,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 history.length = 0;
                 conductMarks.clear();
                 extensionCalls.length = 0;
+                redoCalls = undefined;
                 opened = launch = initialFiles = storage = files = retry = lastRead = checkedRead = undefined;
                 timeline = keys = '';
             }

@@ -408,6 +408,7 @@ export function mon_arrive(mtmp, when)
     let stway;
     const fromdlev = C.levelLocal();
 
+    mtmp.mstate &= ~0x70000000n /* TERRAIN_FALLOUT_MASK */;
     mtmp.mstate |= C.MON_STILL_ARRIVING;
     mtmp.nmon = C.fmon;
     C.fmon = mtmp;
@@ -881,6 +882,7 @@ export function migrate_to_level(mtmp, tolev, xyloc, cc)
     /* prepare to take mtmp off the map */
     num_segs = mon_leave(mtmp);
     /* take off map and move mtmp from fmon list to migrating_mons */
+    mtmp.mstate &= ~0x70000000n /* TERRAIN_FALLOUT_MASK */;
     C.relmon(mtmp, C.monsterLink(C.gm, "migrating_mons")); /* mtmp->mx,my retain their value */
     mtmp.mstate |= C.MON_MIGRATING;
 

@@ -114,10 +114,14 @@ function objectState(env, c, row, placement, writing) {
         }
         else c.oartifact = row.artifact ? enumIndex('artifact',row.artifact) : 0;
         [c.ox,c.oy] = row.position ?? [0,0];
-        if (row.propertiesMask !== '0' || row.extra.attachedMonster) unsupported('object properties/monster remnant');
+        if (row.propertiesMask !== '0') unsupported('object properties');
         const extra=row.extra;
-        if(extra.givenName || extra.associatedIdentity || extra.billingWeight){
+        if(extra.givenName || extra.associatedIdentity || extra.billingWeight || extra.attachedMonster){
             c.oextra=env.memory.calloc(1,env.ctypes.size('struct oextra'));
+            if(extra.attachedMonster){
+                c.oextra.omonst=env.memory.calloc(1,env.ctypes.size('struct monst'));
+                monsterState(env,c.oextra.omonst,extra.attachedMonster,true,'remnant');
+            }
             if(extra.givenName)c.oextra.oname=env.resolve('dupstr')(env.services.literal(extra.givenName));
             c.oextra.omid=extra.associatedIdentity ? numericId(extra.associatedIdentity,'monster') : extra.billingWeight??0;
         }
@@ -126,7 +130,10 @@ function objectState(env, c, row, placement, writing) {
             lossReason:label(losses,c.how_lost), nameSource:'none', propertiesMask:'0', condition:{}, extra:{}});
         if (placement.kind === 'floor' || placement.kind === 'buried') row.position = [c.ox,c.oy];
         if (c.oartifact) row.artifact = typeKey(env,'artifact',c.oartifact);
-        if (c.oextra?.omonst) unsupported('object monster remnant');
+        if (c.oextra?.omonst) {
+            row.extra.attachedMonster = {};
+            monsterState(env,c.oextra.omonst,row.extra.attachedMonster,false,'remnant');
+        }
         if(c.oextra?.oname){
             row.extra.givenName=env.memory.readString(c.oextra.oname);
             row.nameSource=row.artifact?'artifact':c.ghostly?'bones':'player';
@@ -231,7 +238,6 @@ function petState(c, row, writing, parent) {
     transfer(c,row,petInts,writing); transfer(c,row,petLongs,writing,'long');
     if (writing) {
         if (row.parentMonster !== parent) throw Error('Mismatched pet owner');
-        c.parentmid = numericId(parent,'monster');
         [c.ogoal.x,c.ogoal.y] = row.previousGoal;
         c.killed_by_u = Number(!!row.heroTriedToKill);
     } else {
@@ -366,12 +372,16 @@ function monsterState(env, c, row, writing, chainKind='floor') {
     function allocate(type) {
         return views.record(type, env.memory.calloc(1,env.ctypes.size(type)));
     }
+    const remnant = chainKind === 'remnant';
     if (writing) {
-        c.m_id = numericId(row.id,'monster');
+        if (remnant && (row.inventory?.length || row.wielded || row.wormState.kind !== 'none'))
+            throw Error('Invalid live inventory, weapon or worm on a monster remnant');
+        c.m_id = remnant && row.id === 'monster:0' ? 0 : numericId(row.id,'monster');
         const ext=env.extensions?.installed,base=ext?.baseKey('monster',row.species)??row.species;
-        if(base!==row.species)ext.setEntityType('monster',c.m_id,row.species);
+        if(!remnant && base!==row.species)ext.setEntityType('monster',c.m_id,row.species);
         c.mnum = typeIndex(env,'monster',row.species);
-        c.data = env.requireGlobal('mons') + c.mnum * env.ctypes.size('struct permonst');
+        // get_mtraits supplies the species pointer when an object revives.
+        if (!remnant) c.data = env.requireGlobal('mons') + c.mnum * env.ctypes.size('struct permonst');
         c.cham = row.originalShapechangerSpecies ? typeIndex(env,'monster',row.originalShapechangerSpecies) : -1;
         c.mspeed = index(speeds,row.speed); c.permspeed = index(speeds,row.intrinsicSpeed);
         c.weapon_check = enumIndex('weaponCheck',row.weaponPreference);
@@ -380,14 +390,14 @@ function monsterState(env, c, row, writing, chainKind='floor') {
         row.track.forEach(([x,y],i) => { c.mtrack[i].x = x; c.mtrack[i].y = y; });
     } else {
 
-        Object.assign(row,{id:monId(c), species:typeKey(env,'monster',c.mnum), placement:chainKind, ...(c.mx || c.my ? {position:[c.mx,c.my]}:{}),
+        Object.assign(row,{id:monId(c), species:typeKey(env,'monster',c.mnum), placement:remnant?'floor':chainKind, ...(c.mx || c.my ? {position:[c.mx,c.my]}:{}),
             believedHeroPosition:[c.mux,c.muy], goal:[c.mgoal.x,c.mgoal.y], track:Array.from({length:4},(_,i)=>[c.mtrack[i].x,c.mtrack[i].y]),
             speed:label(speeds,c.mspeed), intrinsicSpeed:label(speeds,c.permspeed), weaponPreference:enumKey('weaponCheck',c.weapon_check),
             appearance:{kind:'self',value:null}, wormState:{kind:'none'}, transitState:{}, statuses:{}, extra:{}});
         if (c.cham >= 0) row.originalShapechangerSpecies = typeKey(env,'monster',c.cham);
     }
     let state=Number(c.mstate);
-    if(!writing && chainKind==='floor'){
+    if(!writing && (chainKind==='floor' || remnant)){
         if(state&8)row.placement='limbo';
         else if(state&2)row.placement=c.mhp<=0?'deleted':'detached';
         else if(state&1)row.placement='detached';
@@ -466,6 +476,7 @@ export function readEntities(env, levelId, {levelOnly=false}={}) {
         }
         return nodes.map(objId);
     }
+    if(!levelOnly && globals('gg').gmst_invent) objects(globals('gg').gmst_invent,{kind:'free'},globalEntities);
     const inventory = levelOnly ? [] : objects(globals('gi').invent,{kind:'hero-inventory'},globalEntities);
     for (const [slot,name] of levelOnly ? [] : Object.entries(equipmentSlots)) {
         const addr = env.transport.pointer(env.requireGlobal(name));
@@ -553,6 +564,8 @@ export function writeEntities(env, global, levelPart) {
             if (row.id !== id || objects.has(id)) throw Error('Invalid object identity ' + id);
             const obj = make('struct obj');
             objectState(env,obj,row,row.placement,true);
+            const prizes = global.commandContext?.achievementTracking;
+            if (id === prizes?.sokobanPrize || id === prizes?.minesPrize) obj.nomerge = 1;
             objects.set(id,obj); owner.set(id, part);
         }
         for (const [id,row] of Object.entries(part.entities?.monsters ?? {})) {
@@ -589,6 +602,8 @@ export function writeEntities(env, global, levelPart) {
             }
         });
     }
+    if(global.tutorial?.suspension && global.hero.level)
+        globals('gg').gmst_invent = objectChain(global.tutorial.suspension.hero.inventory,'free',global);
     globals('gi').invent = objectChain(global.hero.inventory,'hero-inventory',global);
     for (const part of [global,levelPart]) for (const row of Object.values(part.entities.objects ?? {}))
         lookup(objects,row.id).cobj = objectChain(row.contents,'contained',part,objects.get(row.id),row.id);
@@ -608,6 +623,8 @@ export function writeEntities(env, global, levelPart) {
             }
         });
     }
+    // Rebuild the aggregate for this roster, including after staging inactive levels.
+    globals('gp').pending_terrain_effects=0;
     level.monlist=monChain(levelPart.ordering.monsters,levelPart);
     const worms=levelPart.entities.worms??{},wormIds=levelPart.ordering.worms??[];
     const tailed=Object.values(levelPart.entities.monsters??{}).filter(m=>m.wormState.kind==='level worm');

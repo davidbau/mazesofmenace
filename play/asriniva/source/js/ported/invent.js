@@ -3135,6 +3135,7 @@ export function display_pickinv(lets, xtra_choice, query, allowxtra, want_reply,
         if (Number(!!(Number(C.field((sortedinvent.value + Number(0) * C.sizes["struct sortloot_item"]), "sortloot_item", "obj").value == inuse_fakeobj)
             && Number(!(C.field((sortedinvent.value + Number(1) * C.sizes["struct sortloot_item"]), "sortloot_item", "obj").value))))) (C.field((sortedinvent.value + Number(0) * C.sizes["struct sortloot_item"]), "sortloot_item", "obj").value = 0);
     }
+    const corpseName = C.corpseMenuNames?.(C.field(C.gi, "instance_globals_i", "invent").value);
     C.callback(25, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(menu_behavior));
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
     if (wizid) {
@@ -3239,7 +3240,7 @@ export function display_pickinv(lets, xtra_choice, query, allowxtra, want_reply,
                     && (Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) != C.BOULDER)
                     || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF))))))))))));
                 C.map_glyphinfo(C.i16(0), C.i16(0), tmpglyph, 0, tmpglyphinfo);
-                (formattedobj = C.doname(otmp));
+                (formattedobj = corpseName?.(otmp) ?? C.doname(otmp));
                 C.add_menu(win, tmpglyphinfo, any, ilet, C.i8((C.i32(wizid) ? C.i32(C.field((C.def_oc_syms + Number(C.i32(C.field(otmp, "obj", "oclass").value)) * C.sizes["struct class_sym"]), "class_sym", "sym").value) : 0)), 0, clr, formattedobj, 0);
             }
             /* doname() uses a static pool of obuf[] output buffers and
@@ -4067,6 +4068,7 @@ export function look_here(obj_cnt, lookhere_flags)
             && trap))) ? C.literal(" and ") : C.literal("")), (trap ? C.an(C.trapname(C.i32(C.field(trap, "trap", "ttyp").value), (C.i8(0)))) : C.literal("")));
     }
     (otmp = C.readPointerAt(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(C.u, "you", "ux").value) * (8 * 21)) + Number(C.field(C.u, "you", "uy").value) * 8)));
+    const corpseName = C.corpseMenuNames?.(otmp);
     (dfeature = dfeature_at(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, fbuf2));
     if (Number(!!(Number(!!(dfeature
         && Number(!(C.strcmp(dfeature, C.literal("pool of water"))))))
@@ -4183,11 +4185,11 @@ export function look_here(obj_cnt, lookhere_flags)
         for (; otmp; (otmp = C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value)) {
             if (Number(!!(Number(C.i32(C.field(otmp, "obj", "otyp").value) == C.CORPSE) && C.i32(will_feel_cockatrice(otmp, (C.i8(0))))))) {
                 (felt_cockatrice = (C.i8(1)));
-                C.variadic(101, buf, C.literal("%s..."), C.doname(otmp));
+                C.variadic(101, buf, C.literal("%s..."), corpseName?.(otmp) ?? C.doname(otmp));
                 C.callback(56, (C.field(C.windowprocs, "window_procs", "win_putstr").value), tmpwin, 0, buf);
                 break;
             }
-            C.callback(57, (C.field(C.windowprocs, "window_procs", "win_putstr").value), tmpwin, 0, C.doname_with_price(otmp));
+            C.callback(57, (C.field(C.windowprocs, "window_procs", "win_putstr").value), tmpwin, 0, corpseName?.(otmp, true) ?? C.doname_with_price(otmp));
         }
         C.callback(58, (C.field(C.windowprocs, "window_procs", "win_display_nhwindow").value), tmpwin, (C.i8(1)));
         C.callback(59, (C.field(C.windowprocs, "window_procs", "win_destroy_nhwindow").value), tmpwin);
@@ -5232,15 +5234,12 @@ export function cinv_doname(obj)
 {
     obj = C.ptr(obj);
     let result = C.doname(obj);
-    /*
-     * If obj->tknown ever gets implemented, doname() will handle this.
-     * Assumes that probing reveals the trap prior to calling us.  Since
-     * we lack that flag, hero forgets about it as soon as we're done....
-     */
     /* 'result' is an obuf[] but might point into the middle (&buf[PREFIX])
        rather than the beginning and we don't have access to that;
        assume that there is at least QBUFSZ available when reusing it */
-    if (Number(!!(C.i32(C.field(obj, "obj", "otrapped").value) && Number(C.u64((C.strlen(result) + BigInt((1 * 9)))) <= C.u64(128))))) {
+    // doname already includes the trap adjective for an identified box.
+    if (C.field(obj, "obj", "otrapped").value && !C.boxTrapNamed(obj)
+        && C.strlen(result) + 9n <= 128n) {
         /* obj->lknown has been set before calling us so either "locked" or
            "unlocked" should always be present (for a trapped container) */
         let p = C.strstri(result, C.literal(" locked"));
@@ -5501,7 +5500,7 @@ export const inventStaticInitializers = C => [
     {name:"loot_classify.def_srt_order", type:"char[18]", size:(1 * 18), values:[C.i8(C.COIN_CLASS), C.i8(C.AMULET_CLASS), C.i8(C.RING_CLASS), C.i8(C.WAND_CLASS), C.i8(C.POTION_CLASS), C.i8(C.SCROLL_CLASS), C.i8(C.SPBOOK_CLASS), C.i8(C.GEM_CLASS), C.i8(C.FOOD_CLASS), C.i8(C.TOOL_CLASS), C.i8(C.WEAPON_CLASS), C.i8(C.ARMOR_CLASS), C.i8(C.ROCK_CLASS), C.i8(C.BALL_CLASS), C.i8(C.CHAIN_CLASS), C.i8(0)]},
     {name:"loot_classify.armcat", type:"char[8]", size:(1 * 8), values:null},
     {name:"sortloot.zerosli", type:"struct sortloot_item", size:C.sizes["struct sortloot_item"], values:null},
-    {name:"currencies", type:"char *[21]", size:(8 * 21), values:[C.literal("Altarian Dollar"), C.literal("Ankh-Morpork Dollar"), C.literal("auric"), C.literal("buckazoid"), C.literal("cirbozoid"), C.literal("credit chit"), C.literal("cubit"), C.literal("Flanian Pobble Bead"), C.literal("fretzer"), C.literal("imperial credit"), C.literal("Hong Kong Luna Dollar"), C.literal("kongbuck"), C.literal("nanite"), C.literal("quatloo"), C.literal("simoleon"), C.literal("solari"), C.literal("spacebuck"), C.literal("sporebuck"), C.literal("Triganic Pu"), C.literal("woolong"), C.literal("zorkmid")]},
+    {name:"currencies", type:"char *[21]", size:(8 * 21), values:[C.literal("Altarian Dollar"), C.literal("Ankh-Morpork Dollar"), C.literal("auric"), C.literal("buckazoid"), C.literal("cirbozoid"), C.literal("credit chit"), C.literal("cubit"), C.literal("Flainian Pobble Bead"), C.literal("fretzer"), C.literal("imperial credit"), C.literal("Hong Kong Luna Dollar"), C.literal("kongbuck"), C.literal("nanite"), C.literal("quatloo"), C.literal("simoleon"), C.literal("solari"), C.literal("spacebuck"), C.literal("sporebuck"), C.literal("Triganic Pu"), C.literal("woolong"), C.literal("zorkmid")]},
     {name:"getobj.only_one", type:"char[29]", size:(1 * 29), values:C.literal("can only throw one at a time")},
     {name:"safeq_xprn_ctx", type:"struct xprnctx", size:C.sizes["struct xprnctx"], values:null},
     {name:"removeables", type:"char[6]", size:(1 * 6), values:[C.i8(C.ARMOR_CLASS), C.i8(C.WEAPON_CLASS), C.i8(C.RING_CLASS), C.i8(C.AMULET_CLASS), C.i8(C.TOOL_CLASS), C.i8(0)]},

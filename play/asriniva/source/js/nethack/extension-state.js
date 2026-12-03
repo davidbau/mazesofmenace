@@ -20,7 +20,7 @@ const admissions = new Set(['cmd_before','hero_step','hero_kick','hero_climb','p
 const handled = new Set(['chat','monster_lifesave']);
 const notifications = new Set(['hero_bump','pickup','monster_killed','level_leave','level_travel','end_turn']);
 
-export function installExtensions(choices, namespaces, host) {
+export function installExtensions(choices, namespaces, host, recordStateWrite) {
     const hooks = new Map(), definitions = new Map(), states = new Map(), notices = [];
     const types = { object: new Map(), monster: new Map(), artifact: new Map() };
     const entities = { object: new Map(), monster: new Map(), artifact: new Map() };
@@ -70,7 +70,10 @@ export function installExtensions(choices, namespaces, host) {
                     key = String(key);
                     const copy = cloneValue(value);
                     validate({ [key]: copy }, 4);
-                    states.get(id)[key] = copy;
+                    // Getters return private copies, so command checkpoints can
+                    // retain this module's previous state until it is replaced.
+                    states.set(id, { ...states.get(id), [key]: copy });
+                    recordStateWrite?.(id,key,copy);
                 }
             },
             on(event, callback) {
@@ -97,9 +100,9 @@ export function installExtensions(choices, namespaces, host) {
             entities[group].set(String(id), key);
         },
         captureCommand() {
-            const saved = structuredClone(states), labels = structuredClone(entities);
+            const saved = new Map(states), labels = structuredClone(entities);
             return () => {
-                for (const [id, value] of saved) states.set(id, structuredClone(value));
+                for (const [id, value] of saved) states.set(id, value);
                 for (const group of Object.keys(labels)) entities[group] = new Map(labels[group]);
             };
         },

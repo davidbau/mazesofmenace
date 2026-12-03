@@ -126,5 +126,5 @@ export function extensionMap(env) {
         call('newsym', x, y);
         return true;
     }
-    return {isLit, reveal, setStructure, setTerrain, setDescription};
+    return {floatingAt, isLit, reveal, setStructure, setTerrain, setDescription};
 }

@@ -16,9 +16,9 @@ export function loadGameAssets() {
             // Line numbers refer to the unmodified base. Apply changes from the end.
             for (let i = edits.length - 1; i >= 0; i--) {
                 const {line, remove, add} = edits[i];
-                if (remove.some((text, j) => lines[line - 1 + j] !== text))
-                    throw Error('Unexpected base text at ' + entry.path + ':' + line);
-                lines.splice(line - 1, remove.length, ...add);
+                if (line < 1 || line - 1 + remove > lines.length)
+                    throw Error('Invalid asset edit at ' + entry.path + ':' + line);
+                lines.splice(line - 1, remove, ...add);
             }
             bytes = new TextEncoder().encode(lines.join('\n'));
         }

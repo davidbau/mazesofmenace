@@ -1,6 +1,7 @@
 import { createNativeRecordViews } from './native/record-views.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
+import { readWishHistory, writeWishHistory } from './zap.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 
 const messageKinds=['none','one item here','tower of flame','caught in explosion','enveloped in gas','object glows',
@@ -41,6 +42,8 @@ export function readHistory(env) {
     const out={messages,gameLog:owner.chronicle.map(entry=>({
         move:String(entry.turn),text:entry.text,attributes:enums.gameLogAttribute.filter(a=>BigInt(a.cValue)&entry.flags).map(a=>a.key)
     }))};
+    const wishes=readWishHistory(env);
+    if(wishes.length)out.wishHistory=wishes;
     if(env.memory.HEAPU8[G('gl').lua_ver.address])out.versionInformationInitialized=true;
     if(indices[0]===cursor)out.oldestAtNextWrite=true;
     const offset=(cursor-Number(w.maxcol)+capacity)%capacity;
@@ -66,12 +69,12 @@ export function readPresentation(env,history,screen) {
         if(glyph!==map[x][y].glyph)drawnGlyphs.push({x,y,glyph:glyphRecord(glyph)});
     }
     const messageWindow={};
-    if(history.pendingMessage){
-        const staged=[history.pendingMessage.text];
-        messageWindow.stagedMessages=staged;
-        if(display.toplin)messageWindow.currentMessages=screen?.cells?
-            [screen.cells.slice(0,Number(window.cury)+1).map(row=>row.map(cell=>cell.ch).join('').trimEnd()).join('\n')]:staged.slice();
-        if(display.toplin===1)messageWindow.requiresAcknowledgement=true;
+    if(history.pendingMessage)messageWindow.stagedMessages=[history.pendingMessage.text];
+    if(display.toplin){
+        messageWindow.currentMessages=screen?.cells?
+            [screen.cells.slice(0,Number(window.cury)+1).map(row=>row.map(cell=>cell.ch).join('').trimEnd()).join('\n')]:
+            messageWindow.stagedMessages?.slice()??[];
+        if(display.toplin===1 && messageWindow.currentMessages.length)messageWindow.requiresAcknowledgement=true;
     }
     const displayOptions={},mapWindow={},i=G('iflags','struct instance_flags');
     optionFlags(i,displayOptions,displayFlags,false);
@@ -94,6 +97,7 @@ export function readPresentation(env,history,screen) {
 export function writePresentation(env, presentation, global) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
+    writeWishHistory(env,h.wishHistory??[]);
     const cap=Number(w.rows), ring=h.messages??[];
     if(ring.length>cap)throw Error('Message history exceeds tty capacity');
     const storage=owner.toplHistory;

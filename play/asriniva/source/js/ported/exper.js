@@ -325,7 +325,7 @@ export function pluslvl(
     if (C.Upolyd) {
         hpinc = C.monhp_per_lvl(C.gy.youmonst);
         C.u.mh += hpinc;
-        C.setuhpmax(C.u.mhmax, 0); /* acts as setmhmax() when Upolyd */
+        C.setuhpmax(C.u.mhmax + hpinc, 0); /* acts as setmhmax() when Upolyd */
     }
     hpinc = C.newhp();
     C.u.uhp += hpinc;

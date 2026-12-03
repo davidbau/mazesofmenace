@@ -1479,8 +1479,15 @@ function shrink_glob(arg,expire_time)
             /* not required; accurately reflects obj's state */
             shrinking_glob_gone(obj);
         } else {
-            /* shrank but not gone; reduce remaining weight */
-            (W79(obj,C.u32(R79(obj)-C.u32(delta))));
+            const oldWeight = R79(obj);
+            const newWeight = oldWeight - Number(delta);
+            W79(obj, newWeight);
+            const nutrition = R113(obj);
+            if (nutrition) {
+                const percent = 100 - Math.trunc((Math.imul(newWeight, 100) >>> 0) / oldWeight);
+                const reduction = Math.trunc(((Math.imul(percent, nutrition) + 50) >>> 0) / 100);
+                if (reduction <= nutrition) W113(obj, nutrition - reduction);
+            }
             /* when contained, update container's weight (recursively if
                nested); won't be in a container carried by hero (since
                catching up for lost time never applies in that situation)

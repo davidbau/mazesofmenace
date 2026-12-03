@@ -1052,7 +1052,12 @@ export function level_tele()
                 return;
             }
             }
-            if (levTport_menu_jump || (C.wizard && !C.strcmp(buf, "?"))) {
+            const proto = !levTport_menu_jump && C.wizard && C.findWizardLevel?.(buf);
+            if (proto) {
+                C.copyLevel(newlevel,proto);
+                newlev = C.depth(C.u.uz);
+                force_dest = C.TRUE;
+            } else if (levTport_menu_jump || (C.wizard && !C.strcmp(buf, "?"))) {
                 const destlev = C.scalarLocal("boolean");
                 const destdnum = C.scalarLocal("coord");
 

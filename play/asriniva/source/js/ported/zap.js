@@ -108,6 +108,7 @@ export function learnwand(obj) {
 export function bhitm(mtmp, otmp) {
     mtmp = C.argument(mtmp, "struct monst *");
     otmp = C.argument(otmp, "struct obj *");
+    if (C.extensionImmediateHit?.(mtmp, otmp.otyp) === false) return 0;
     let ret = 0;
     let wake = (C.char(1));
 /* Most 'zaps' should wake monster */
@@ -572,7 +573,7 @@ export function probe_objchain(otmp) {
             ((otmp).lknown = C.uint(1));
             if (Number(!((Number(!!(Number(((otmp)).otyp == C.LARGE_BOX) && Number(((otmp)).spe == 1))))))) ((otmp).cknown = C.uint(1));
         }
-        else if (Number((otmp).otyp == C.TIN)) ((otmp).known = C.uint(1));
+        else if (otmp.otyp == C.TIN || otmp.otyp == C.EGG) otmp.known = C.uint(1);
     }
 }
 
@@ -3515,7 +3516,7 @@ export function miss(str, mtmp) {
     C.pline(C.literal("%s %s %s."), C.The(str), C.vtense(str, C.literal("miss")), (((Number(!!((Number(!!((Number((C.int((C.deref(C.ptrAdd(C.deref(C.ptrAdd((C.gv).viz_array, ((C.gb).bhitpos).y, "seenV *"), "seenV *"), ((C.gb).bhitpos).x, "seenV"), "seenV") & 2))) != 0))
         || (Number(!!(C.canseemon(mtmp)
         || C.sensemon(mtmp)))))))
-        && (C.flags).verbose)))) ? C.mon_nam(mtmp) : C.literal("it")), "ppp");
+        && (C.flags).verbose)))) ? (mtmp.mtame ? C.noit_mon_nam(mtmp) : C.mon_nam(mtmp)) : C.literal("it")), "ppp");
 }
 
 export function skiprange(range, skipstart, skipend) {
@@ -4952,6 +4953,7 @@ export function dobuzz(type, nd, sx, sy, dx, dy, sayhit, saymiss, forcemiss) /* 
         if (!buzzmonst_entry) {
             if (fireball) break beam;
             if (Number(type >= 0)) ((mon).mstrategy = C.ulong(((mon).mstrategy & C.ulong(C.long((~C.STRAT_WAITMASK))))));
+            if (C.extensionRayHit?.(mon, damgtype, type >= 0) === false) break buzzmonst;
         }
             ((C.gn).notonhead = C.char((Number(!!(Number((mon).mx != ((C.gb).bhitpos).x) || Number((mon).my != ((C.gb).bhitpos).y))))));
             if (Number(!!(Number(!(forcemiss)) && zap_hit(C.find_mac(mon), spell_type)))) {

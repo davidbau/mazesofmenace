@@ -159,6 +159,37 @@ export function enableItemNaming(environment, layouts, { legacy, views }) {
     };
     naming.extensionObjectBase = idx => environment.extensionTypes?.find('object',idx)?.baseIndex;
     naming.extensionObjectCount = () => environment.extensionTypes?.groups.object.length ?? 0;
+    // The reference pairs corpses by inventory letter. Empty slots have
+    // monster index zero, which also matters for giant ant corpses.
+    environment.corpseMenuNames = head => {
+        const index = letter => letter >= 65 && letter <= 90 ? letter - 65
+            : letter >= 97 && letter <= 122 ? letter - 97 + 26 : 52;
+        const species = new Int16Array(52), sexes = new Uint8Array(52);
+        const monsterCount = layouts.objnam.NUMMONS + (environment.extensionTypes?.groups.monster.length ?? 0);
+        let any = false;
+        for (let obj = object(head); obj; obj = obj.nobj) {
+            if (obj.otyp !== layouts.objnam.CORPSE || obj.corpsenm < 0
+                || obj.corpsenm >= monsterCount) continue;
+            const slot = index(obj.invlet);
+            if (slot === 52) continue;
+            species[slot] = obj.corpsenm;
+            sexes[slot] = obj.spe & 2 ? 2 : 1;
+            any = true;
+        }
+        if (!any) return;
+        const marked = new Set();
+        for (let i = 0; i < species.length; i++)
+            for (let j = i + 1; j < species.length; j++)
+                if (species[i] === species[j] && sexes[i] !== sexes[j]) {
+                    marked.add(i);
+                    marked.add(j);
+                }
+        if (marked.size) return (ptr, priced = false) => {
+            const obj = object(ptr);
+            if (obj.otyp === layouts.objnam.CORPSE && marked.has(index(obj.invlet)))
+                return callObjnam(naming, layouts.objnam, 'doname_base', ptr, 8 | (priced ? layouts.objnam.DONAME_WITH_PRICE : 0));
+        };
+    };
     const namingFunctions = Object.keys(objnam).filter(name => typeof objnam[name] === 'function' && Object
         .hasOwn(publicFunctions.functions, name) && !environment.hasFunction(name));
     environment.register('japanese-item-names', Object.fromEntries(namingFunctions.map(name => {

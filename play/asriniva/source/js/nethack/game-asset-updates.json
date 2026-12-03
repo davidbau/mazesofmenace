@@ -2,61 +2,28 @@
   "Mon-loca.lua": [
     {
       "line": 1,
-      "remove": [
-        "-- NetHack Monk Mon-loca.lua\t$NHDT-Date: 1652196007 2022/05/10 15:20:07 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.1 $"
-      ],
+      "remove": 1,
       "add": [
         "-- $NHDT-Header: NetHack 5.0 Mon-loca.lua 2026/06/20_22:34:29 NetHack-5.0:1.7 $"
       ]
     },
     {
       "line": 6,
-      "remove": [
-        "des.level_init({ style = \"solidfill\", fg = \" \" });"
-      ],
+      "remove": 1,
       "add": [
         "des.level_init({ style = \"mines\", fg = \".\", smoothed = true, joined = true, lit = 1, walled = true });"
       ]
     },
     {
       "line": 8,
-      "remove": [
-        "des.level_flags(\"mazelevel\");"
-      ],
+      "remove": 1,
       "add": [
         "des.level_flags(\"mazelevel\", \"noflip\");"
       ]
     },
     {
       "line": 10,
-      "remove": [
-        "--         1         2         3         4         5         6         7 ",
-        "--123456789012345678901234567890123456789012345678901234567890123456789012345",
-        "des.map([[",
-        "             ----------------------------------------------------   --------",
-        "           ---.................................................-    --.....|",
-        "         ---...--------........------........................---     ---...|",
-        "       ---.....-      --.......-    ----..................----         --.--",
-        "     ---.....----      ---------       --..................--         --..| ",
-        "   ---...-----                       ----.----.....----.....---      --..|| ",
-        "----..----                       -----..---  |...---  |.......---   --...|  ",
-        "|...---                       ----....---    |.---    |.........-- --...||  ",
-        "|...-                      ----.....---     ----      |..........---....|   ",
-        "|...----                ----......---       |         |...|.......-....||   ",
-        "|......-----          ---.........-         |     -----...|............|    ",
-        "|..........-----   ----...........---       -------......||...........||    ",
-        "|..............-----................---     |............|||..........|     ",
-        "|-S----...............................---   |...........|| |.........||     ",
-        "|.....|..............------.............-----..........||  ||........|      ",
-        "|.....|.............--    ---.........................||    |.......||      ",
-        "|.....|.............-       ---.....................--|     ||......|       ",
-        "|---S--------.......----      --.................----        |.....||       ",
-        "|...........|..........--------..............-----           ||....|        ",
-        "|...........|............................-----                |....|        ",
-        "------------------------------------------                    ------        ",
-        "]]);",
-        "-- Random Monsters"
-      ],
+      "remove": 26,
       "add": [
         "local floor = selection.match(\".\"):grow();",
         "des.terrain({ selection = floor, typ = \".\", lit = 1 });",
@@ -65,9 +32,7 @@
     },
     {
       "line": 38,
-      "remove": [
-        "des.region(selection.area(00,00,75,20), \"lit\")"
-      ],
+      "remove": 1,
       "add": [
         "des.region(selection.area(00,00,78,20), \"lit\")",
         "des.non_diggable(selection.area(00,00,75,20))",
@@ -125,26 +90,21 @@
     },
     {
       "line": 42,
-      "remove": [
-        "-- Non diggable walls",
-        "des.non_diggable(selection.area(00,00,75,20))"
-      ],
+      "remove": 2,
       "add": []
     }
   ],
   "Tou-fila.lua": [
     {
       "line": 1,
-      "remove": [
-        "-- NetHack Tourist Tou-fila.lua\t$NHDT-Date: 1652196014 2022/05/10 15:20:14 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.2 $"
-      ],
+      "remove": 1,
       "add": [
         "-- $NHDT-Header: NetHack 5.0 Tou-fila.lua 2026/06/20_22:34:34 NetHack-5.0:1.6 $"
       ]
     },
     {
       "line": 36,
-      "remove": [],
+      "remove": 0,
       "add": [
         "-- Ankh-Morpork citizens",
         "des.monster({ id = \"dwarf\", peaceful = 1})",
@@ -162,16 +122,14 @@
   "Tou-loca.lua": [
     {
       "line": 1,
-      "remove": [
-        "-- NetHack Tourist Tou-loca.lua\t$NHDT-Date: 1652196015 2022/05/10 15:20:15 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.2 $"
-      ],
+      "remove": 1,
       "add": [
         "-- $NHDT-Header: NetHack 5.0 Tou-loca.lua 2026/11/02_21:05:17 NetHack-5.0:1.11 $"
       ]
     },
     {
       "line": 154,
-      "remove": [],
+      "remove": 0,
       "add": [
         "-- Selection of Discworld NPCs",
         "if percent(10) then",
@@ -208,7 +166,7 @@
     },
     {
       "line": 155,
-      "remove": [],
+      "remove": 0,
       "add": [
         "",
         "",
@@ -220,37 +178,28 @@
   "Tou-strt.lua": [
     {
       "line": 1,
-      "remove": [
-        "-- NetHack Tourist Tou-strt.lua\t$NHDT-Date: 1652196016 2022/05/10 15:20:16 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.3 $"
-      ],
+      "remove": 1,
       "add": [
         "-- $NHDT-Header: NetHack 5.0 Tou-strt.lua 2026/06/20_22:34:35 NetHack-5.0:1.9 $"
       ]
     },
     {
       "line": 24,
-      "remove": [
-        "..................}}...........    ..    ..................................."
-      ],
+      "remove": 1,
       "add": [
         "..................}}...........   ....   ..................................."
       ]
     },
     {
       "line": 26,
-      "remove": [
-        "......|.....|.......}}}}}}..}}}}   ..   }}}}..}}}}..}}}....................."
-      ],
+      "remove": 1,
       "add": [
         "......|.....|.......}}}}}}..}}}}  ....  }}}}..}}}}..}}}....................."
       ]
     },
     {
       "line": 117,
-      "remove": [
-        "des.monster(\"watchman\", 35, 08)",
-        "des.monster(\"watchman\", 36, 08)"
-      ],
+      "remove": 2,
       "add": [
         "des.monster({id=\"watchman\", x=35, y=08, name=\"Sergeant Colon\", female=0})",
         "des.monster({id=\"watchman\", x=36, y=08, name=\"Corporal Nobbs\", female=0})"
@@ -258,7 +207,7 @@
     },
     {
       "line": 125,
-      "remove": [],
+      "remove": 0,
       "add": [
         "-- a few more Discworld NPCs for flavour",
         "des.monster({id=\"barbarian\", peaceful=1, name=\"Bravd\", female=0, keep_default_invent=false})",
@@ -276,18 +225,14 @@
   "data": [
     {
       "line": 1594,
-      "remove": [
-        "\t\t[ The Gospel According to Matthew, 13:37-42, 49-50 ]"
-      ],
+      "remove": 1,
       "add": [
         "\t\t[ The Gospel According to Matthew, 13:37-40, 49-50 ]"
       ]
     },
     {
       "line": 1629,
-      "remove": [
-        "\tAnu features strongly in the _atiku_ festival in"
-      ],
+      "remove": 1,
       "add": [
         "\tAnu features strongly in the _akitu_ festival in"
       ]
@@ -296,9 +241,7 @@
   "history": [
     {
       "line": 333,
-      "remove": [
-        "development of NetHack 5.0 begain over eleven years ago, included"
-      ],
+      "remove": 1,
       "add": [
         "development of NetHack 5.0 began over eleven years ago, included"
       ]
@@ -307,16 +250,14 @@
   "knox.lua": [
     {
       "line": 1,
-      "remove": [
-        "-- NetHack knox knox.lua\t$NHDT-Date: 1652196027 2022/05/10 15:20:27 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.5 $"
-      ],
+      "remove": 1,
       "add": [
         "-- $NHDT-Header: NetHack 5.0 knox.lua 2026/10/13_22:05:24 NetHack-5.0:1.9 $"
       ]
     },
     {
       "line": 82,
-      "remove": [],
+      "remove": 0,
       "add": [
         "",
         "--  Monsters are not allowed to spawn in the vault and treasuries",
@@ -332,18 +273,14 @@
   "medusa-1.lua": [
     {
       "line": 1,
-      "remove": [
-        "-- NetHack medusa medusa-1.lua\t$NHDT-Date: 1652196027 2022/05/10 15:20:27 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.4 $"
-      ],
+      "remove": 1,
       "add": [
         "-- $NHDT-Header: NetHack 5.0 medusa-1.lua 2026/10/05_16:04:29 NetHack-5.0:1.10 $"
       ]
     },
     {
       "line": 107,
-      "remove": [
-        "des.monster(\"jellyfish\",02,02)"
-      ],
+      "remove": 1,
       "add": [
         "des.monster(\"jellyfish\",03,02)"
       ]
@@ -352,7 +289,7 @@
   "nhcore.lua": [
     {
       "line": 48,
-      "remove": [],
+      "remove": 0,
       "add": [
         "   -- run the callbacks in a fixed order (by name): pairs() visits string",
         "   -- keys in an order that depends on Lua's per-process hash seed, so",
@@ -362,7 +299,7 @@
     },
     {
       "line": 49,
-      "remove": [],
+      "remove": 0,
       "add": [
         "      names[#names + 1] = k;",
         "   end",
@@ -374,9 +311,7 @@
   "nhlib.lua": [
     {
       "line": 159,
-      "remove": [
-        "   for key, value in pairs(tbl) do"
-      ],
+      "remove": 1,
       "add": [
         "   -- visit keys in sorted order so that the same table always produces",
         "   -- the same string; pairs() order depends on Lua's per-process seed",
@@ -393,28 +328,14 @@
   "options": [
     {
       "line": 2,
-      "remove": [
-        "    NetHack version 5.0.0"
-      ],
+      "remove": 1,
       "add": [
         "    NetHack version 5.0.1 [work-in-progress]"
       ]
     },
     {
       "line": 6,
-      "remove": [
-        "    I32LP64 data model, color, data file compression, deferred handling of",
-        "    hangup signal, insurance files for recovering from crashes, live logging",
-        "    support, log file, extended log file, errors and warnings log file, mail",
-        "    daemon, news file, internal pager used for viewing help files, pattern",
-        "    matching via :PATMATCH:, pseudo random numbers generated by ISAAC64,",
-        "    strong PRNG seed from /dev/random, restore saved games via menu, screen",
-        "    clipping, shell command, traditional status display, status via",
-        "    windowport with highlighting, suspend command, terminal info library,",
-        "    system configuration at run-time, show stack trace on error, launch",
-        "    browser to report issues, save and bones files accepted from version",
-        "    5.0.0 only, and basic NetHack features."
-      ],
+      "remove": 11,
       "add": [
         "    I32LP64 data model, color, deferred handling of hangup signal, insurance",
         "    files for recovering from crashes, live logging support, log file,",
@@ -433,29 +354,21 @@
   "quest.lua": [
     {
       "line": 1,
-      "remove": [
-        "-- NetHack quest.lua\t$NHDT-Date: 1726894904 2024/09/21 05:01:44 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.10 $"
-      ],
+      "remove": 1,
       "add": [
         "-- $NHDT-Header: NetHack 5.0 quest.lua 2026/11/02_21:05:17 NetHack-5.0:1.23 $"
       ]
     },
     {
       "line": 2434,
-      "remove": [
-        "         text = [[\"You have indeed proven yourself a worthy %c, %p."
-      ],
+      "remove": 1,
       "add": [
         "         text = [[\"Yes, you've become a great %c since I last saw you."
       ]
     },
     {
       "line": 2436,
-      "remove": [
-        "\"But now your kinfolk and I must ask you to put aside your travels and",
-        "help us in our time of need.  After you left us we elected a new mayor,",
-        "%n.  He proved to be a most heinous and vile creature."
-      ],
+      "remove": 3,
       "add": [
         "\"Sadly, things haven't been going so well here in %H.  A new",
         "%nt was appointed, and he hosted a dinner to meet other civic",
@@ -464,12 +377,7 @@
     },
     {
       "line": 2440,
-      "remove": [
-        "\"Soon after taking office he absconded with %o",
-        "and fled town, leaving behind his henchmen to rule over us.  In order",
-        "for us to regain control of our town, you must enter %i",
-        "and recover %o."
-      ],
+      "remove": 4,
       "add": [
         "\"I know what you're thinking:  'How kind!'  But it turns out that even in the",
         "Thieves' Guild, there are people you can't trust.  My wallet contained -- you",
@@ -484,11 +392,7 @@
     },
     {
       "line": 2445,
-      "remove": [
-        "\"Do not be distracted on your quest.  If you do not return quickly I fear",
-        "that all will be lost.  Let us both pray now that %d will guide you",
-        "and keep you safe.\"]],"
-      ],
+      "remove": 3,
       "add": [
         "\"We believe %n has the Card, and that he's holed himself",
         "up in %i.  With the power of",
@@ -502,10 +406,7 @@
     },
     {
       "line": 2452,
-      "remove": [
-        "         text = [[\"It would be an affront to %d to have one not true to the",
-        "%a path undertake her bidding."
-      ],
+      "remove": 2,
       "add": [
         "         text = [[\"Oh, %p, you haven't stayed true to the %a path.  You know",
         "%d doesn't like it when you stray.  You can't possibly go after",
@@ -514,11 +415,7 @@
     },
     {
       "line": 2455,
-      "remove": [
-        "\"You must not return to us until you have purified yourself of these",
-        "bad influences on your actions.  Remember, only by following the %a",
-        "path can you hope to overcome the obstacles you will face.\"]],"
-      ],
+      "remove": 3,
       "add": [
         "\"Get back to the Dungeon.  Work on yourself.  Come back when you're truly",
         "%a, and we'll talk.\"]],"
@@ -526,11 +423,7 @@
     },
     {
       "line": 2462,
-      "remove": [
-        "         text = [[\"There is still too much that you have to learn before you can undertake",
-        "the next step.  Return to us as a proven %R, and perhaps then",
-        "you will be ready."
-      ],
+      "remove": 3,
       "add": [
         "         text = [[\"%pC, you're still only %ra.  I don't think you're",
         "prepared to take on %n yet."
@@ -538,9 +431,7 @@
     },
     {
       "line": 2466,
-      "remove": [
-        "\"Go back now, and may the teachings of %d serve you well.\"]],"
-      ],
+      "remove": 1,
       "add": [
         "\"Carry on with your Tour.  Explore.  Take photos.  Learn things.  Come back",
         "when you're a %R, and you might stand a chance.",
@@ -549,18 +440,7 @@
     },
     {
       "line": 2469,
-      "remove": [
-        "         \"\\\"I defeated %l and I will defeat you, %p.\\\"\",",
-        "         \"\\\"Where is %d now!  You must realize no one can help you here.\\\"\",",
-        "         \"\\\"Beg for mercy now and I may be lenient on you.\\\"\",",
-        "         \"\\\"If you were not so %a, you might have stood a chance.\\\"\",",
-        "         \"\\\"Vengeance is mine at last, %p.\\\"\",",
-        "         \"\\\"I only wish that %l had a more worthy %r to send against me.\\\"\",",
-        "         \"\\\"With %o in my possession you cannot hope to defeat me.\\\"\",",
-        "         \"\\\"%nC has never been defeated, NEVER!\\\"\",",
-        "         \"\\\"Are you truly the best %H has to send against me?  I pity %l.\\\"\",",
-        "         \"\\\"How do you spell %p?  I want to ensure the marker on your grave is correct as a warning to your %sp.\\\"\","
-      ],
+      "remove": 10,
       "add": [
         "         \"\\\"I beat %l real bad and I'll beat you even worse, %p.\\\"\",",
         "         \"\\\"Not even %d can help you here.\\\"\",",
@@ -576,18 +456,7 @@
     },
     {
       "line": 2481,
-      "remove": [
-        "         \"\\\"Do not be fooled by the false promises of %n.\\\"\",",
-        "         \"\\\"To enter %i you must pass many traps.\\\"\",",
-        "         \"\\\"If you do not return with %o, your quest will be in vain.\\\"\",",
-        "         \"\\\"Do not be afraid to call upon %d if you truly need help.\\\"\",",
-        "         \"\\\"If you do not destroy %n, he will follow you back here!\\\"\",",
-        "         \"\\\"Take %o from %n and you may be able to defeat him.\\\"\",",
-        "         \"\\\"You must hurry, %p!\\\"\",",
-        "         \"\\\"You are like %Sa to me, %p.  Do not let me down.\\\"\",",
-        "         \"\\\"If you are %a at all times you may succeed, %p.\\\"\",",
-        "         \"\\\"Let all who meet you on your journey know that you are on a quest for %l and grant safe passage.\\\"\","
-      ],
+      "remove": 10,
       "add": [
         "         \"\\\"Who'd have thought %n would be such a criminal!\\\"\",",
         "         \"\\\"Look out for the traps on the way to %i.  Some date back to the Mage Wars!\\\"\",",
@@ -603,19 +472,14 @@
     },
     {
       "line": 2493,
-      "remove": [
-        "         synopsis = \"[You find yourself back at %H, but the quiet is ominous.]\","
-      ],
+      "remove": 1,
       "add": [
         "         synopsis = \"[You're back at %H, but it's still ominously quiet.]\","
       ]
     },
     {
       "line": 2495,
-      "remove": [
-        "         text = [[You breathe a sigh of relief as you find yourself back in the familiar",
-        "surroundings of %H."
-      ],
+      "remove": 2,
       "add": [
         "         text = [[You come round to find yourself looking at the familiar sights of",
         "%H.  You breathe a sigh of relief, taking in the polluted air."
@@ -623,13 +487,7 @@
     },
     {
       "line": 2498,
-      "remove": [
-        "You quickly notice that things do not appear the way they did when you",
-        "left.  The town is dark and quiet.  There are no sounds coming from",
-        "behind the town walls, and no campfires burning in the fields.  As a",
-        "matter of fact, you do not %x any movement in the fields at all, and",
-        "the crops seem as though they have been untended for many weeks.]],"
-      ],
+      "remove": 5,
       "add": [
         "But this isn't %H as you remember it.  The streets are... quiet?",
         "Doors close, curtains twitch, and a few residents scurry about nervously, but",
@@ -643,48 +501,35 @@
     },
     {
       "line": 2505,
-      "remove": [
-        "         text = \"You have returned to %ns lair.\","
-      ],
+      "remove": 1,
       "add": [
         "         text = \"You're back at %ns lair.\","
       ]
     },
     {
       "line": 2508,
-      "remove": [
-        "         text = \"You sense the presence of %o.\","
-      ],
+      "remove": 1,
       "add": [
         "         text = \"You feel the presence of %o nearby.\","
       ]
     },
     {
       "line": 2511,
-      "remove": [
-        "         text = [[You gain confidence, knowing that you may soon be united with",
-        "%o.]],"
-      ],
+      "remove": 2,
       "add": [
         "         text = [[You'll find %o this time, for sure!]],"
       ]
     },
     {
       "line": 2515,
-      "remove": [
-        "         synopsis = \"[You pick up %o and feel relief.  Return it to %l.]\","
-      ],
+      "remove": 1,
       "add": [
         "         synopsis = \"[You feel contented as you pick up %o.  Now to return it to %l.]\","
       ]
     },
     {
       "line": 2517,
-      "remove": [
-        "         text = [[As you pick up %o, you feel a great",
-        "weight has been lifted from your shoulders.  Your only thoughts are",
-        "to quickly return to %H and find %l.]],"
-      ],
+      "remove": 3,
       "add": [
         "         text = [[You feel a rich contentment as you pick up %o.",
         "That'll do nicely!  You'd better return it to %l as soon as possible.]],"
@@ -692,23 +537,14 @@
     },
     {
       "line": 2538,
-      "remove": [
-        "         text = [[\"Stand back and let me look at you, %p.",
-        "Now that you have recovered the Amulet of Yendor, I'm afraid living",
-        "out your days in %H would seem pretty tame."
-      ],
+      "remove": 3,
       "add": [
         "         text = [[\"%pC!  And you found the Amulet of Yendor?  Amazing!"
       ]
     },
     {
       "line": 2542,
-      "remove": [
-        "\"You have come too far to stop now, for there are still more tasks that",
-        "our oral history foretells for you.  Forever more, though, your name shall",
-        "be spoken by the %gP with awe.  You are truly an inspiration to your",
-        "%sp!\"]],"
-      ],
+      "remove": 4,
       "add": [
         "\"But you can't keep it here in %H.  It won't be safe!",
         "",
@@ -722,10 +558,7 @@
     },
     {
       "line": 2550,
-      "remove": [
-        "         text = [[You turn in the direction of %n.  As his earthly body begins",
-        "to vanish before your eyes, you hear him curse:"
-      ],
+      "remove": 2,
       "add": [
         "         text = [[%nC' body buckles.  As he gasps for breath, %nh manages to",
         "curse:"
@@ -733,10 +566,7 @@
     },
     {
       "line": 2553,
-      "remove": [
-        "    \"You shall never be rid of me, %p!",
-        "    I will find you where ever you go and regain what is rightly mine.\"]],"
-      ],
+      "remove": 2,
       "add": [
         "\"You won't get away, %p!  My guys will come after you wherever",
         "you go, and take %o back for the Thieves.\"",
@@ -748,29 +578,21 @@
     },
     {
       "line": 2557,
-      "remove": [
-        "         synopsis = \"[Someone must defeat %n.  Are your ready?]\","
-      ],
+      "remove": 1,
       "add": [
         "         synopsis = \"[Someone must defeat %n.  Are you ready?]\","
       ]
     },
     {
       "line": 2559,
-      "remove": [
-        "         text = [[\"Is it really you, %p!  I had given up hope for your return.",
-        "As you can %x, we are desperately in need of your talents.  Someone must",
-        "defeat %n if our town is to become what it once was."
-      ],
+      "remove": 3,
       "add": [
         "         text = [[\"Aloha %p, it's so good to see you!  How goes your Tour?"
       ]
     },
     {
       "line": 2563,
-      "remove": [
-        "\"Let me see if you are ready to be that someone.\"]],"
-      ],
+      "remove": 1,
       "add": [
         "Listen, I'm so sorry to cut your vacation short, but we've got a little bit",
         "of a situation here.  Somebody has to do something about",
@@ -780,10 +602,7 @@
     },
     {
       "line": 2568,
-      "remove": [
-        "         text = [[\"It is too late, %p.  You are not even worthy to die amongst us.",
-        "Leave %H and never return.\"]],"
-      ],
+      "remove": 2,
       "add": [
         "         text = [[\"Oh, no, %p.  You're no %c.  Leave %H, and don't show your",
         "face here again.  Your membership of the %H Guild of Trespassers",
@@ -792,37 +611,28 @@
     },
     {
       "line": 2572,
-      "remove": [
-        "         text = \"\\\"Things are getting worse, %p.  I hope that this time you are ready.\\\"\","
-      ],
+      "remove": 1,
       "add": [
         "         text = \"\\\"Aloha again, %p.  Feeling ready this time?\\\"\","
       ]
     },
     {
       "line": 2575,
-      "remove": [
-        "         text = \"\\\"I hope that for the sake of %H you have prepared yourself this time.\\\"\","
-      ],
+      "remove": 1,
       "add": [
         "         text = \"\\\"I hope you've prepared yourself this time.\\\"\","
       ]
     },
     {
       "line": 2578,
-      "remove": [
-        "         synopsis = \"[You %x the handiwork of %ns henchlings.]\","
-      ],
+      "remove": 1,
       "add": [
         "         synopsis = \"[You %x the handiwork of %ns flunkies.]\","
       ]
     },
     {
       "line": 2580,
-      "remove": [
-        "         text = [[Only your faith in %d keeps you from trembling.  You %x",
-        "the handiwork of %ns henchlings everywhere.]],"
-      ],
+      "remove": 2,
       "add": [
         "         text = [[This isn't the friendliest part of town.  There are Thieves' marks",
         "everywhere, and %ns flunkies creep along the alleyways.]],"
@@ -830,19 +640,14 @@
     },
     {
       "line": 2584,
-      "remove": [
-        "         text = \"You know that this time you must find and destroy %n.\","
-      ],
+      "remove": 1,
       "add": [
         "         text = \"You know that this time you'll have to destroy %n.\","
       ]
     },
     {
       "line": 2589,
-      "remove": [
-        "         text = [[\"So, %p, %l thinks that you can wrest",
-        "%o from me!"
-      ],
+      "remove": 2,
       "add": [
         "         text = [[\"So, %p, %l thinks you're gonna take",
         "%o from me.  How cute is that?"
@@ -850,12 +655,7 @@
     },
     {
       "line": 2592,
-      "remove": [
-        "\"It only proves how desperate he has become that he sends %ra to",
-        "try to defeat me.  When this day is over, I will have you enslaved",
-        "in the mines where you will rue the day that you ever entered",
-        "%i.\"]],"
-      ],
+      "remove": 4,
       "add": [
         "\"He sends %ra to defeat me.  Me!  When this is over, I'll put you",
         "in cement shoes and throw you onto the river!\"]],"
@@ -863,10 +663,7 @@
     },
     {
       "line": 2598,
-      "remove": [
-        "         text = [[\"I let you live the last time because it gave me pleasure.",
-        "This time I will destroy you, %p.\"]],"
-      ],
+      "remove": 2,
       "add": [
         "         text = [[\"I let you get away the last time, %p.  This",
         "time, I'll destroy you.\"]],"
@@ -874,10 +671,7 @@
     },
     {
       "line": 2604,
-      "remove": [
-        "         text = [[\"These meetings come to bore me.  You disturb my workings with",
-        "%o."
-      ],
+      "remove": 2,
       "add": [
         "         text = [[\"These meetings are starting to bore me.  You're eating into my precious",
         "scheming time."
@@ -885,10 +679,7 @@
     },
     {
       "line": 2607,
-      "remove": [
-        "\"If you do not run away now, I will inflict so much suffering on you that",
-        "%l will feel guilty for ever having sent his %S to me!\"]],"
-      ],
+      "remove": 2,
       "add": [
         "\"If you don't run away now, I'm gonna make you suffer so bad that %l",
         "will feel guilty for sending you here.\"]],"
@@ -896,10 +687,7 @@
     },
     {
       "line": 2613,
-      "remove": [
-        "         text = [[\"You fool.  You do not know how to call upon the powers of",
-        "%o."
-      ],
+      "remove": 2,
       "add": [
         "         text = [[\"You putz.  You don't even know how to use",
         "%o.  Give it back to me and I'll teach you,",
@@ -910,20 +698,14 @@
     },
     {
       "line": 2616,
-      "remove": [
-        "\"Return it to me and I will teach you how to use it, and together we",
-        "will rule %H.  But do so now, as my patience grows thin.\"]],"
-      ],
+      "remove": 2,
       "add": [
         "\"But do it now, 'cause I'm running out of patience.\"]],\t"
       ]
     },
     {
       "line": 2625,
-      "remove": [
-        "         text = [[As %l detects the presence of %o,",
-        "he almost smiles for the first time in many a full moon."
-      ],
+      "remove": 2,
       "add": [
         "         text = [[%lC takes %o and",
         "flexes it in his hand, then looks up and smiles."
@@ -931,9 +713,7 @@
     },
     {
       "line": 2628,
-      "remove": [
-        "As he looks up from %o he says:"
-      ],
+      "remove": 1,
       "add": [
         "\"%pC, while you were away, %d appeared to me, and suggested I",
         "transfer %o to you.  Carry it with you on",
@@ -942,12 +722,7 @@
     },
     {
       "line": 2630,
-      "remove": [
-        "    \"You have recovered %o.  You are its",
-        "    owner now, but not its master.  Let it work with you as you continue",
-        "    your journey.  With its help, and %d to guide you on the",
-        "    %a path, you may yet recover the Amulet of Yendor.\"]],"
-      ],
+      "remove": 4,
       "add": [
         "\"Remember -- there are some things gold can buy.  For everything else,",
         "there's %o.\"]],"
@@ -955,10 +730,7 @@
     },
     {
       "line": 2638,
-      "remove": [
-        "         text = [[\"%oC is yours now.  %Z",
-        "await your return through the magic portal that brought you here.\"]],"
-      ],
+      "remove": 2,
       "add": [
         "         text = [[\"%oC is yours.  Don't leave home without it!",
         "%Z are right on the other side of the magic portal you used",
@@ -967,11 +739,7 @@
     },
     {
       "line": 2642,
-      "remove": [
-        "         text = [[You are back at %H.",
-        "Things appear to have become so bad that you fear that soon",
-        "%H will not be here to return to.]],"
-      ],
+      "remove": 3,
       "add": [
         "         text = [[You are back at %H.  Things are looking so dead,",
         "you feel there may soon be no %cp here at all.]],"
@@ -979,10 +747,7 @@
     },
     {
       "line": 2647,
-      "remove": [
-        "         text = [[\"I could not be more proud than if you were my own %S, %p!",
-        "Tell me of your adventures in quest of the Amulet of Yendor.\"]],"
-      ],
+      "remove": 2,
       "add": [
         "         text = [[\"Just look at you, %p!  Tell me all about your Tour.  Did you",
         "find the Amulet of Yendor yet?\"]],"
@@ -992,16 +757,14 @@
   "themerms.lua": [
     {
       "line": 1,
-      "remove": [
-        "-- NetHack themerms.lua\t$NHDT-Date: 1744445274 2025/04/12 00:07:54 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.40 $"
-      ],
+      "remove": 1,
       "add": [
         "-- $NHDT-Header: NetHack 5.0 themerms.lua 2026/06/20_22:34:49 NetHack-5.0:1.47 $"
       ]
     },
     {
       "line": 280,
-      "remove": [],
+      "remove": 0,
       "add": [
         "",
         "   {",
@@ -1025,9 +788,7 @@
     },
     {
       "line": 799,
-      "remove": [
-        "                                    olocked = \"no\" });"
-      ],
+      "remove": 1,
       "add": [
         "                                    locked = false });"
       ]
@@ -1036,14 +797,12 @@
   "tut-1.lua": [
     {
       "line": 63,
-      "remove": [
-        "--  - quit-command should maybe exit the tutorial?"
-      ],
+      "remove": 1,
       "add": []
     },
     {
       "line": 69,
-      "remove": [],
+      "remove": 0,
       "add": [
         "",
         "-- BUG? this sets the movement-hint engraving to HJKL or 4286 depending on",
@@ -1056,7 +815,7 @@
     },
     {
       "line": 305,
-      "remove": [],
+      "remove": 0,
       "add": [
         "des.engraving({ coord = { 70,13 }, type = \"burn\", text = \"Drop multiple items with '\" .. tut_key(\"droptype\") .. \"'\", degrade = false });"
       ]
