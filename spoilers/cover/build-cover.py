@@ -1,20 +1,31 @@
 #!/usr/bin/env python3
-"""Build the Lulu Novella duplex soft-cover PDF for "A Traveller's Companion
+"""Build the soft-cover PDFs for "A Traveler's Companion
 to the Mazes of Menace."
 
 Pipeline: render each input SVG to its own PDF (rsvg-convert handles the
 font correctly when the source font is installed on the system), then
-compose the final 2-page cover by stamping those PDFs onto positioned
-rectangles of a black/white background, using PyMuPDF's show_pdf_page().
+compose each cover page by stamping those PDFs onto positioned rectangles
+of a black/white background, using PyMuPDF's show_pdf_page().
 
-Trim: A5 (148 × 210 mm = 419.528 × 595.276 pt) per panel, 0.125"
-bleed all around. Spine width is a placeholder (51.746 pt) carried
-over from the prior 5×8" Lulu template — recompute and update once
-the new page count is known.
+Outputs two files:
+  cover.pdf         single-page KDP-style wraparound exterior, primary
+                    print PDF for the print-on-demand service
+  cover-inside.pdf  single-page A5 wraparound inside-leaf artwork, used
+                    by build-book2.py to bind the inside-cover panels
+                    into the coil-bound book block
 
+Primary KDP exterior (cover.pdf):
+  Trim:            6.08" x 8.77" = 437.76 x 631.44 pt per panel
+  Wrap (bleed):    0.625" = 45 pt on all sides
+  Spine width:     0.938" = 67.54 pt for 288 pages
+  Safety inset:    0.625" = 45 pt inside the trim line
+  Total document:  14.348" x 10.02" = 1033.06 x 721.44 pt
+                   (= 2*trim_w + spine + 2*wrap by trim_h + 2*wrap)
+
+Inside leaf (cover-inside.pdf), sized for build-book2.py's A5 extraction:
   Per-panel trim:  A5 = 419.528 x 595.276 pt
   Bleed:           9 pt (0.125") all sides
-  Spine width:     51.746 pt (placeholder — re-template after page count settles)
+  Spine width:     51.746 pt (placeholder; matches old Lulu Novella)
   Page (with bleed): 2*A5w + spine + 2*bleed  x  A5h + 2*bleed
 """
 
@@ -30,26 +41,60 @@ HERE = Path(__file__).parent
 TMP = HERE / "build"        # working dir for per-SVG PDFs
 TMP.mkdir(exist_ok=True)
 
-# ---- A5 wraparound dimensions ----
-A5_W = 419.528  # 148 mm
-A5_H = 595.276  # 210 mm
-BLEED = 9.0
-SPINE_W = 51.746        # placeholder — re-template at the new page count
-PAGE_W = 2 * A5_W + SPINE_W + 2 * BLEED
-PAGE_H = A5_H + 2 * BLEED
+# ---- KDP-style wraparound dimensions (cover.pdf exterior) ----
+TRIM_W = 437.76         # 6.08" — book trim width
+TRIM_H = 631.44         # 8.77" — book trim height
+BLEED = 45.0            # 0.625" — wrap area on all sides
+SPINE_W = 67.54         # 0.938" — for 288 pages
+PAGE_W = 2 * TRIM_W + SPINE_W + 2 * BLEED   # 1033.06 pt
+PAGE_H = TRIM_H + 2 * BLEED                 # 721.44 pt
 BACK_LEFT = BLEED
-BACK_RIGHT = BACK_LEFT + A5_W
+BACK_RIGHT = BACK_LEFT + TRIM_W             # 482.76 pt
 SPINE_LEFT = BACK_RIGHT
-SPINE_RIGHT = SPINE_LEFT + SPINE_W
+SPINE_RIGHT = SPINE_LEFT + SPINE_W          # 550.30 pt
 FRONT_LEFT = SPINE_RIGHT
-FRONT_RIGHT = FRONT_LEFT + A5_W
+FRONT_RIGHT = FRONT_LEFT + TRIM_W           # 988.06 pt
 TRIM_TOP = BLEED
-TRIM_BOTTOM = PAGE_H - BLEED
-SAFETY_INSET = 13.536
+TRIM_BOTTOM = PAGE_H - BLEED                # 676.44 pt
+SAFETY_INSET = 45.0                         # 0.625" inside trim line
 
-TITLE_LINE1 = "A Traveller's Companion"
-TITLE_LINE2_PARTS = ('to the Mazes of', 'Menace')  # split before M to add a kern nudge
+# ---- A5 wraparound dimensions (cover-inside.pdf inside leaf for book2) ----
+I_TRIM_W = 419.528       # A5 width: 148 mm
+I_TRIM_H = 595.276       # A5 height: 210 mm
+I_BLEED = 9.0            # 0.125" all sides
+I_SPINE_W = 51.746       # placeholder; build-book2.py reads it back
+I_PAGE_W = 2 * I_TRIM_W + I_SPINE_W + 2 * I_BLEED
+I_PAGE_H = I_TRIM_H + 2 * I_BLEED
+I_BACK_LEFT = I_BLEED
+I_BACK_RIGHT = I_BACK_LEFT + I_TRIM_W
+I_SPINE_LEFT = I_BACK_RIGHT
+I_SPINE_RIGHT = I_SPINE_LEFT + I_SPINE_W
+I_FRONT_LEFT = I_SPINE_RIGHT
+I_FRONT_RIGHT = I_FRONT_LEFT + I_TRIM_W
+I_TRIM_TOP = I_BLEED
+I_TRIM_BOTTOM = I_PAGE_H - I_BLEED
+I_SAFETY_INSET = 13.536  # ~0.188" inside trim line
+
+TITLE_MAIN = "NetHack Spoilers"
+TITLE_SUBTITLE = "A Traveler's Companion to the Mazes of Menace"
 GARAMOND = "EB Garamond,Garamond,Georgia,serif"
+
+
+def kern_caps(s, dx="0.05em", pre="0.5em"):
+    """rsvg-convert ignores the font's kerning for the italic capital M,
+    whose right arm overhangs the next glyph (Ma/Me collide) and whose
+    left side is crowded by a preceding italic f (of Menace). Nudge the
+    text after each M rightward, and the M itself rightward when it
+    follows an f."""
+    if "M" not in s:
+        return s
+    segs = s.split("M")
+    out, prev = segs[0], segs[0]
+    for seg in segs[1:]:
+        m = f'<tspan dx="{pre}">M</tspan>' if prev.rstrip().endswith("f") else "M"
+        out += m + f'<tspan dx="{dx}">{seg}</tspan>'
+        prev = seg
+    return out
 
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -172,9 +217,13 @@ def main():
     # The other diagrams are vector primitives (no monospace tracking required);
     # rsvg-convert handles them fine.
     flow_pdf, flow_w, flow_h = prepare("flowchart", HERE / "flowchart.svg")
-    d0_pdf, d0_w, d0_h = prepare("dmap0", HERE / "dmap-0-dungeons-of-doom-map.svg")
-    d1_pdf, d1_w, d1_h = prepare("dmap1", HERE / "dmap-1-gehennom-map.svg")
-    d2_pdf, d2_w, d2_h = prepare("dmap2", HERE / "dmap-2-elemental-planes-and-ascension.svg")
+    # Inside leaf uses the monochrome variants (no inverse video, all
+    # black text on white) since coil-bound printers handle pure BW
+    # better than gold-on-dark-gray and white-on-color. Generate with
+    #   python3 dungeon_map.py --bw-pdfs cover
+    d0_pdf, d0_w, d0_h = prepare("dmap0", HERE / "dmap-dod-bw.svg")
+    d1_pdf, d1_w, d1_h = prepare("dmap1", HERE / "dmap-geh-bw.svg")
+    d2_pdf, d2_w, d2_h = prepare("dmap2", HERE / "dmap-planes-bw.svg")
 
     # Chrome embeds the SVG on a US-letter page with margins. Crop to viewBox
     # AND trim the top message line ("You hear...") and bottom status line
@@ -211,10 +260,11 @@ def main():
     gehmaze_h = (gehmaze_h - TOP_CLIP - BOTTOM_CLIP) * 0.75
     medusa_h  = (medusa_h  - TOP_CLIP - BOTTOM_CLIP) * 0.75
 
-    out = fitz.open()
+    outer = fitz.open()
+    inner = fitz.open()
 
-    # ===== PAGE 1: OUTSIDE COVER (BLACK) =====
-    page1 = out.new_page(width=PAGE_W, height=PAGE_H)
+    # ===== cover.pdf: OUTSIDE COVER (BLACK) at KDP wraparound dimensions =====
+    page1 = outer.new_page(width=PAGE_W, height=PAGE_H)
     page1.draw_rect(fitz.Rect(0, 0, PAGE_W, PAGE_H), color=(0, 0, 0), fill=(0, 0, 0))
 
     # ---- Back cover (left panel): three maps stacked top-to-bottom
@@ -258,13 +308,14 @@ def main():
     # use Garamond (which rsvg-convert can find via the system font cache).
     # PyMuPDF's builtin fonts don't include Garamond.
     spine_cx = (SPINE_LEFT + SPINE_RIGHT) / 2
-    spine_text = f"{TITLE_LINE1} {' '.join(TITLE_LINE2_PARTS)}"
-    spine_y_start = TRIM_TOP + 60
+    spine_text = TITLE_MAIN
+    spine_size = 40           # short title -> larger; cap height fits the spine width
+    spine_y_start = TRIM_TOP + 175   # roughly centered along the spine length
     title_x = FRONT_LEFT + SAFETY_INSET + 8
-    title_y = TRIM_TOP + SAFETY_INSET + 36 + 20    # baseline for first line
-    title_size = 26
-    title_leading = 30
-    spine_size = 14
+    main_size = 53            # large front-cover title, ~20% up from 44
+    main_y = TRIM_TOP + SAFETY_INSET + 36 + 16   # baseline of the large title
+    sub_size = 19             # ~10% smaller so the subtitle fits on one line
+    sub_y1 = main_y + 46
 
     title_svg = TMP / "title.svg"
     title_svg.write_text(
@@ -272,21 +323,22 @@ def main():
         f'<svg xmlns="http://www.w3.org/2000/svg" '
         f'width="{PAGE_W}pt" height="{PAGE_H}pt" '
         f'viewBox="0 0 {PAGE_W} {PAGE_H}">'
-        # Front-cover title (left-justified, broken before "to")
-        f'<text x="{title_x}" y="{title_y}" fill="white" '
-        f'font-family="{GARAMOND}" font-size="{title_size}" font-kerning="normal" text-rendering="optimizeLegibility">'
-        f'{TITLE_LINE1}</text>'
-        f'<text x="{title_x}" y="{title_y + title_leading}" fill="white" '
-        f'font-family="{GARAMOND}" font-size="{title_size}" font-kerning="normal" text-rendering="optimizeLegibility">'
-        # "to the Mazes of Menace" — rsvg-convert doesn't honor the
-        # font's "f M" kerning pair here, so split before "Menace" and
-        # nudge it right by a hair so the M isn't touching the f.
-        f'{TITLE_LINE2_PARTS[0]} '
-        f'<tspan dx="0.07em">{TITLE_LINE2_PARTS[1]}</tspan>'
+        # Front-cover large main title
+        f'<text x="{title_x}" y="{main_y}" fill="white" font-weight="600" '
+        f'font-family="{GARAMOND}" font-size="{main_size}" font-kerning="normal" text-rendering="optimizeLegibility">'
+        f'{TITLE_MAIN}</text>'
+        # Front-cover subtitle (one line, italic, smaller). Nudge "Menace"
+        # so the f and M don't touch (rsvg ignores that kern pair).
+        f'<text x="{title_x}" y="{sub_y1}" fill="white" font-style="italic" '
+        f'font-family="{GARAMOND}" font-size="{sub_size}" font-kerning="normal" text-rendering="optimizeLegibility">'
+        f'{kern_caps(TITLE_SUBTITLE)}'
         f'</text>'
-        # Spine title (rotated +90°, reads top→bottom)
-        f'<g transform="translate({spine_cx + spine_size/3}, {spine_y_start}) rotate(90)">'
-        f'<text x="0" y="0" fill="white" '
+        # Spine title (rotated +90°, reads top→bottom). After rotation
+        # the glyphs extend rightward of the baseline by ~cap_height
+        # (≈0.6*em); offset the baseline LEFT by spine_size/3 so the
+        # visual center of the caps lands on the spine centerline.
+        f'<g transform="translate({spine_cx - spine_size/3}, {spine_y_start}) rotate(90)">'
+        f'<text x="0" y="0" fill="white" font-weight="600" '
         f'font-family="{GARAMOND}" font-size="{spine_size}">'
         f'{spine_text}</text></g>'
         f'</svg>')
@@ -297,7 +349,7 @@ def main():
 
     # Front-cover artwork: Dlvl 5 above Castle, stacked vertically.
     fx = FRONT_LEFT + SAFETY_INSET
-    fy = title_y + 2 * title_leading + 30
+    fy = sub_y1 + 30
     fw_box = (FRONT_RIGHT - SAFETY_INSET) - fx
     fh_box = (TRIM_BOTTOM - SAFETY_INSET) - fy
     front_maps = [
@@ -324,15 +376,17 @@ def main():
         if i < n_gaps:
             y += MAP_GAP_PT
 
-    # ===== PAGE 2: INSIDE COVER (WHITE) =====
-    page2 = out.new_page(width=PAGE_W, height=PAGE_H)
-    page2.draw_rect(fitz.Rect(0, 0, PAGE_W, PAGE_H), color=(1, 1, 1), fill=(1, 1, 1))
+    # ===== cover-inside.pdf: INSIDE COVER (WHITE) at A5 wraparound dimensions =====
+    # Composed at A5 dims (not the new KDP dims) so build-book2.py's panel-
+    # extraction math (BLEED=9, COVER_PANEL_W=A5_W) keeps working.
+    page2 = inner.new_page(width=I_PAGE_W, height=I_PAGE_H)
+    page2.draw_rect(fitz.Rect(0, 0, I_PAGE_W, I_PAGE_H), color=(1, 1, 1), fill=(1, 1, 1))
 
     # ---- Inside FRONT cover (left panel): dungeon maps stacked ----
-    ifc_l = BACK_LEFT + SAFETY_INSET
-    ifc_t = TRIM_TOP + SAFETY_INSET
-    ifc_w = (BACK_RIGHT - SAFETY_INSET) - ifc_l
-    ifc_h = (TRIM_BOTTOM - SAFETY_INSET) - ifc_t
+    ifc_l = I_BACK_LEFT + I_SAFETY_INSET
+    ifc_t = I_TRIM_TOP + I_SAFETY_INSET
+    ifc_w = (I_BACK_RIGHT - I_SAFETY_INSET) - ifc_l
+    ifc_h = (I_TRIM_BOTTOM - I_SAFETY_INSET) - ifc_t
 
     # Stack the three dungeon maps (all viewbox width 760) proportionally
     scale_w = ifc_w / 760.0
@@ -353,10 +407,10 @@ def main():
 
     # ---- Inside BACK cover (right panel): flowchart up top, then a
     # ---- "key to the cover" block with thumbnail + caption rows.
-    ibc_l = FRONT_LEFT + SAFETY_INSET
-    ibc_t = TRIM_TOP + SAFETY_INSET
-    ibc_w = (FRONT_RIGHT - SAFETY_INSET) - ibc_l
-    ibc_h = (TRIM_BOTTOM - SAFETY_INSET) - ibc_t
+    ibc_l = I_FRONT_LEFT + I_SAFETY_INSET
+    ibc_t = I_TRIM_TOP + I_SAFETY_INSET
+    ibc_w = (I_FRONT_RIGHT - I_SAFETY_INSET) - ibc_l
+    ibc_h = (I_TRIM_BOTTOM - I_SAFETY_INSET) - ibc_t
 
     # Reserve the bottom portion for the key block; flowchart fills
     # the rest at the top.
@@ -482,13 +536,18 @@ def main():
                 draw_thumb_cell(cell_x, cell_y, col_w, row_h,
                                 cell[1], cell[2], cell[3])
 
-    final = HERE.parent / "cover.pdf"
     # Subset the embedded Garamond TTFs down to just the glyphs used
     # (insert_font embeds the full file by default).
-    out.subset_fonts()
-    out.save(str(final), garbage=4, deflate=True, clean=True)
-    out.close()
-    print(f"Wrote {final} ({final.stat().st_size} bytes)")
+    outer_path = HERE.parent / "cover.pdf"
+    inner_path = HERE.parent / "cover-inside.pdf"
+    outer.subset_fonts()
+    outer.save(str(outer_path), garbage=4, deflate=True, clean=True)
+    outer.close()
+    inner.subset_fonts()
+    inner.save(str(inner_path), garbage=4, deflate=True, clean=True)
+    inner.close()
+    print(f"Wrote {outer_path} ({outer_path.stat().st_size} bytes)")
+    print(f"Wrote {inner_path} ({inner_path.stat().st_size} bytes)")
 
 
 if __name__ == '__main__':

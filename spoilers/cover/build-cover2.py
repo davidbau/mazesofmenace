@@ -47,9 +47,26 @@ TRIM_TOP = BLEED
 TRIM_BOTTOM = PAGE_H - BLEED
 SAFETY_INSET = 36.0              # 0.5" from trim edge
 
-TITLE_LINE1 = "A Traveller's Companion"
-TITLE_LINE2_PARTS = ('to the Mazes of', 'Menace')
+TITLE_MAIN = "NetHack Spoilers"
+TITLE_SUBTITLE = "A Traveler's Companion to the Mazes of Menace"
 GARAMOND = "EB Garamond,Garamond,Georgia,serif"
+
+
+def kern_caps(s, dx="0.05em", pre="0.5em"):
+    """rsvg-convert ignores the font's kerning for the italic capital M,
+    whose right arm overhangs the next glyph (Ma/Me collide) and whose
+    left side is crowded by a preceding italic f (of Menace). Nudge the
+    text after each M rightward, and the M itself rightward when it
+    follows an f."""
+    if "M" not in s:
+        return s
+    segs = s.split("M")
+    out, prev = segs[0], segs[0]
+    for seg in segs[1:]:
+        m = f'<tspan dx="{pre}">M</tspan>' if prev.rstrip().endswith("f") else "M"
+        out += m + f'<tspan dx="{dx}">{seg}</tspan>'
+        prev = seg
+    return out
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
@@ -176,7 +193,8 @@ def main():
     n_gaps = len(back_maps) - 1
     total_native_h = sum(h for _, _, h in back_maps)
     max_native_w = max(w for _, w, _ in back_maps)
-    scale = min((bh - n_gaps * MAP_GAP_PT) / total_native_h, bw / max_native_w)
+    # 15% larger than the fit-to-box size (grows from the centre)
+    scale = 1.15 * min((bh - n_gaps * MAP_GAP_PT) / total_native_h, bw / max_native_w)
     stack_w = max_native_w * scale
     stack_h_total = total_native_h * scale + n_gaps * MAP_GAP_PT
     stack_x = bx + (bw - stack_w) / 2
@@ -192,11 +210,12 @@ def main():
         if i < n_gaps:
             y += MAP_GAP_PT
 
-    # ---- Front cover (right panel): title plus two maps ----
+    # ---- Front cover (right panel): large title, subtitle, two maps ----
     title_x = FRONT_LEFT + SAFETY_INSET + 8
-    title_y = TRIM_TOP + SAFETY_INSET + 36 + 20
-    title_size = 26
-    title_leading = 30
+    main_size = 50            # ~20% larger
+    main_y = TRIM_TOP + SAFETY_INSET + 36 + 14    # baseline of the large title
+    sub_size = 19             # smaller so the subtitle fits on one line
+    sub_y1 = main_y + 44
 
     title_svg = TMP / "title-cover2.svg"
     title_svg.write_text(
@@ -204,13 +223,15 @@ def main():
         f'<svg xmlns="http://www.w3.org/2000/svg" '
         f'width="{PAGE_W}pt" height="{PAGE_H}pt" '
         f'viewBox="0 0 {PAGE_W} {PAGE_H}">'
-        f'<text x="{title_x}" y="{title_y}" fill="white" '
-        f'font-family="{GARAMOND}" font-size="{title_size}" font-kerning="normal" text-rendering="optimizeLegibility">'
-        f'{TITLE_LINE1}</text>'
-        f'<text x="{title_x}" y="{title_y + title_leading}" fill="white" '
-        f'font-family="{GARAMOND}" font-size="{title_size}" font-kerning="normal" text-rendering="optimizeLegibility">'
-        f'{TITLE_LINE2_PARTS[0]} '
-        f'<tspan dx="0.07em">{TITLE_LINE2_PARTS[1]}</tspan>'
+        # Large main title
+        f'<text x="{title_x}" y="{main_y}" fill="white" font-weight="600" '
+        f'font-family="{GARAMOND}" font-size="{main_size}" font-kerning="normal" text-rendering="optimizeLegibility">'
+        f'{TITLE_MAIN}</text>'
+        # Subtitle (one line, italic, smaller). Nudge "Menace" so the f
+        # and M don't touch (rsvg ignores that kern pair).
+        f'<text x="{title_x}" y="{sub_y1}" fill="white" font-style="italic" '
+        f'font-family="{GARAMOND}" font-size="{sub_size}" font-kerning="normal" text-rendering="optimizeLegibility">'
+        f'{kern_caps(TITLE_SUBTITLE)}'
         f'</text>'
         f'</svg>')
     title_pdf = TMP / "title-cover2.pdf"
@@ -219,7 +240,7 @@ def main():
         page.show_pdf_page(fitz.Rect(0, 0, PAGE_W, PAGE_H), src, 0)
 
     fx = FRONT_LEFT + SAFETY_INSET
-    fy = title_y + 2 * title_leading + 30
+    fy = sub_y1 + 30
     fw_box = (FRONT_RIGHT - SAFETY_INSET) - fx
     fh_box = (TRIM_BOTTOM - SAFETY_INSET) - fy
     front_maps = [
