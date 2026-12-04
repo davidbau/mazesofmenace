@@ -3389,6 +3389,7 @@ function lspo_object(L)
  else if(Number(!!(Number(C.i32(R288(tmpobj))>C.i32((-1)))&&Number(C.i32(R283(tmpobj))==C.STRANGE_OBJECT)))) (W283(tmpobj,C.i16(C.i32((-1)))));
     if(Number(!!(Number(!!(Number(!!(Number(!!(Number(C.i32(R283(tmpobj))==C.STATUE)||Number(C.i32(R283(tmpobj))==C.EGG)))||Number(C.i32(R283(tmpobj))==C.CORPSE)))||Number(C.i32(R283(tmpobj))==C.TIN)))||Number(C.i32(R283(tmpobj))==C.FIGURINE)))) {
         let pm=0;
+        let lflags = 0;
         let nonpmobj=(C.i8(0));
         let i;
         let montype=C.get_table_str_opt(L,C.literal("montype"),0);
@@ -3403,22 +3404,31 @@ function lspo_object(L)
             } else if(Number(!!(Number(C.strlen(montype)==C.u64(1))&&Number(C.def_char_to_monclass(RC0(montype))!=C.MAXMCLASSES)))) {
                 (pm=C.mkclass(C.i8(C.def_char_to_monclass(RC0(montype))),C.i32((512|32768))));
             } else {
-                for((i=C.LOW_PM);Number(i<C.NUMMONS);(()=>{const old=i;const next=C.i32((old+1));i=next;return old;})()) if(Number(!!(Number(!!(Number(!(C.strncmpi((C.cell((A303(C.mons+Number(i)*C.sizes["struct permonst"])+Number(C.NEUTRAL)*8),"char *").value),(montype),C.i32((-1)))))||(Number(!!(Number(C.cell((A303(C.mons+Number(i)*C.sizes["struct permonst"])+Number(C.MALE)*8),"char *").value!=0)&&Number(!(C.strncmpi((C.cell((A303(C.mons+Number(i)*C.sizes["struct permonst"])+Number(C.MALE)*8),"char *").value),(montype),C.i32((-1))))))))))||(Number(!!(Number(C.cell((A303(C.mons+Number(i)*C.sizes["struct permonst"])+Number(C.FEMALE)*8),"char *").value!=0)&&Number(!(C.strncmpi((C.cell((A303(C.mons+Number(i)*C.sizes["struct permonst"])+Number(C.FEMALE)*8),"char *").value),(montype),C.i32((-1))))))))))) {
-                    (pm=(C.mons+Number(i)*C.sizes["struct permonst"]));
+                for (i = C.LOW_PM; i < C.NUMMONS; i++) {
+                    const species = C.mons + i * C.sizes["struct permonst"];
+                    const names = A303(species);
+                    const matches = gender => {
+                        const name = C.cell(names + gender * 8, "char *").value;
+                        return name && !C.strncmpi(name, montype, -1);
+                    };
+                    if (matches(C.NEUTRAL)) W284(tmpobj,0);
+                    else if (matches(C.MALE)) lflags |= 2;
+                    else if (matches(C.FEMALE)) lflags |= 1;
+                    else continue;
+                    pm = species;
                     break;
                 }
-
             }
             C.free(montype);
             if(pm) (W282(tmpobj,C.i32((R304(pm)))));
  else if(Number(!(nonpmobj))) C.nhl_error(L,C.literal("Unknown montype"));
         }
-        if(Number(!!(Number(C.i32(R283(tmpobj))==C.STATUE)||Number(C.i32(R283(tmpobj))==C.CORPSE)))) {
-            let lflags=0;
+        const objectType = R283(tmpobj);
+        if (objectType === C.STATUE || objectType === C.CORPSE || objectType === C.FIGURINE) {
             if(C.get_table_boolean_opt(L,C.literal("historic"),0)) (()=>{const old=lflags;const next=C.i32(C.i32(C.i32(old)|4));lflags=next;return next;})();
             if(C.get_table_boolean_opt(L,C.literal("male"),0)) (()=>{const old=lflags;const next=C.i32(C.i32(C.i32(old)|2));lflags=next;return next;})();
             if(C.get_table_boolean_opt(L,C.literal("female"),0)) (()=>{const old=lflags;const next=C.i32(C.i32(C.i32(old)|1));lflags=next;return next;})();
-            (W284(tmpobj,C.i16(lflags)));
+            if (lflags) W284(tmpobj,lflags);
         } else if(Number(C.i32(R283(tmpobj))==C.EGG)) {
             (W284(tmpobj,C.i16((C.get_table_boolean_opt(L,C.literal("laid_by_you"),0)?1:0))));
         } else if(Number(!(nonpmobj))) {

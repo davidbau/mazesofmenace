@@ -1154,19 +1154,9 @@ function tmp_at(x,y)
                     for((i=0);Number(i<C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph"))));((i=C.i32((i+1)))-1)) newsym(C.display_read_nhcoord_x(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(i)*C.sizes["struct nhcoord"]),C.display_read_nhcoord_y(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(i)*C.sizes["struct nhcoord"]));
 
                 } else if(Number(C.display_read_tmp_glyph_style(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))==(C.i32((-3))))) {
-                    let i;
-                    if(Number(!!(Number(C.i32(y)==(C.i32((-1))))&&Number(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))>1)))) {
-                        /* backtrack */
-                        for((i=C.i32((C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))-1)));Number(i>0);((i=C.i32((i-1)))+1)) {
-                            newsym(C.display_read_nhcoord_x(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(i)*C.sizes["struct nhcoord"]),C.display_read_nhcoord_y(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(i)*C.sizes["struct nhcoord"]));
-                            show_glyph(C.display_read_nhcoord_x(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(C.i32((i-1)))*C.sizes["struct nhcoord"]),C.display_read_nhcoord_y(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(C.i32((i-1)))*C.sizes["struct nhcoord"]),C.display_read_tmp_glyph_glyph(C.readPointerAt(C.staticAddress("tmp_at.tglyph"))));
-                            flush_screen(0);
-                            /* make sure it shows up */
-                            C.indirect(1,(C.display_read_window_procs_win_delay_output(C.windowprocs)));
-                        }
-                        (W139(C.readPointerAt(C.staticAddress("tmp_at.tglyph")),1));
-                    }
-                    for((i=0);Number(i<C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph"))));((i=C.i32((i+1)))-1)) newsym(C.display_read_nhcoord_x(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(i)*C.sizes["struct nhcoord"]),C.display_read_nhcoord_y(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(i)*C.sizes["struct nhcoord"]));
+                    const id = C.readPointerAt(C.staticAddress("tmp_at.tglyph"));
+                    C.finishTether(id, y === -1, C.display_read_tmp_glyph_glyph(id),
+                        show_glyph, newsym, flush_screen, () => C.indirect(1, C.display_read_window_procs_win_delay_output(C.windowprocs)));
 
                 } else {
                     /* DISP_FLASH or DISP_ALWAYS */
@@ -1190,18 +1180,9 @@ function tmp_at(x,y)
                 (W97(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph"))))*C.sizes["struct nhcoord"],y));
                 (W139(C.readPointerAt(C.staticAddress("tmp_at.tglyph")),C.i32(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+1)));
             } else if(Number(C.display_read_tmp_glyph_style(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))==(C.i32((-3))))) {
-                if(Number(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))>=(C.i32((80*2))))) break;
-                /* too many locations */
-                if(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))) {
-                    let px; let py;
-                    (px=C.i32(C.display_read_nhcoord_x(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(C.i32((C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))-1)))*C.sizes["struct nhcoord"])));
-                    (py=C.i32(C.display_read_nhcoord_y(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(C.i32((C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))-1)))*C.sizes["struct nhcoord"])));
-                    show_glyph(C.i16(px),C.i16(py),tether_glyph(C.i16(px),C.i16(py)));
-                }
-                /* save pos for later use or erasure */
-                (W96(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph"))))*C.sizes["struct nhcoord"],x));
-                (W97(C.display_address_tmp_glyph_saved(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+Number(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph"))))*C.sizes["struct nhcoord"],y));
-                (W139(C.readPointerAt(C.staticAddress("tmp_at.tglyph")),C.i32(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))+1)));
+                const id = C.readPointerAt(C.staticAddress("tmp_at.tglyph"));
+                C.advanceTether(id, x, y, C.display_read_tmp_glyph_glyph(id), show_glyph, tether_glyph, flush_screen);
+                break;
             } else {
                 /* DISP_FLASH/ALWAYS */
                 if(C.display_read_tmp_glyph_sidx(C.readPointerAt(C.staticAddress("tmp_at.tglyph")))) {

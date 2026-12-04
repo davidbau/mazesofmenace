@@ -1280,6 +1280,7 @@ export function m_harmless_trap(mtmp, ttmp)
         case (C.constant("LANDMINE")):
             break;
         case (C.constant("ROLLING_BOULDER_TRAP")):
+            if (C.read(C.field(C.field(C.global("u"), "you", "uz"), "d_level", "dnum"), "i16") === C.read(C.field(C.field(C.global("svd"), "instance_globals_saved_d", "dungeon_topology"), "dgn_topology", "d_sokoban_dnum"), "i16")) return 1;
             break;
         case (C.constant("SLP_GAS_TRAP")):
             if (C.truth(Number(C.truth(C.cast("i32", C.api(206, mtmp, C.constant("SLEEP_RES")))) || C.truth(C.cast("i32", C.api(207, mtmp, 4))))))

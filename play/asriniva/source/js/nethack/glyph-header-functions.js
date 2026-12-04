@@ -47,14 +47,14 @@ export const glyphHeaders = [
         Boolean((glyph >= 1916) && (glyph < ((1916 + 383) | 0))))))))) | 0),
     glyph => (Number(Number(Boolean((glyph >= 383) && (glyph < ((383 + 383) | 0))))) | 0),
     glyph => (Number(Number(Boolean((glyph >= 0) && (glyph < ((0 + 383) | 0))))) | 0),
-    glyph => (Number(Number(Boolean((glyph == 7992) || Number(Boolean((glyph > ((((7992 + 18) | 0) - 1) |
+    glyph => (Number(Number(Boolean((glyph == 7992) || Number(Boolean((glyph >= ((((7992 + 18) | 0) - 1) |
         0)) && (glyph < ((7992 + 481) | 0))))))) | 0),
     glyph => (Number((glyph == 9623)) | 0),
     glyph => (Number(Number(Boolean(Number(Boolean(Number(Boolean(Number(Boolean(Number(Boolean((glyph ==
         3448) || Number(Boolean((glyph >= ((((3448 + 18) |
         0) - 1) | 0)) && (glyph < ((3448 + 481) |
         0)))))) || Number(Boolean((glyph == 7992) || Number(
-        Boolean((glyph > ((((7992 + 18) | 0) - 1) | 0)) &&
+        Boolean((glyph >= ((((7992 + 18) | 0) - 1) | 0)) &&
             (glyph < ((7992 + 481) | 0)))))))) || Number(Boolean(Number(
         Boolean((glyph > 3448) && (glyph < ((((3448 + 18) | 0) -
             1) | 0)))) || Number(Boolean((glyph > 7992) && (
@@ -104,9 +104,9 @@ export const glyphHeaders = [
             1) | 0)))) ? 7992 : 3448)) | 0) : (Number(Boolean(Number(Boolean((glyph ==
         3448) || Number(Boolean((glyph >= ((((3448 + 18) | 0) -
         1) | 0)) && (glyph < ((3448 + 481) | 0)))))) || Number(Boolean((
-        glyph == 7992) || Number(Boolean((glyph > ((((7992 + 18) |
+        glyph == 7992) || Number(Boolean((glyph >= ((((7992 + 18) |
         0) - 1) | 0)) && (glyph < ((7992 + 481) | 0)))))))) ? ((glyph - (Number(
-        Boolean((glyph == 7992) || Number(Boolean((glyph > ((((7992 +
+        Boolean((glyph == 7992) || Number(Boolean((glyph >= ((((7992 +
             18) | 0) - 1) | 0)) && (glyph < ((7992 +
             481) | 0)))))) ? 7992 : 3448)) | 0) : 481))))) | 0),
     glyph => (Number((Number(Boolean((glyph >= 9239) && (glyph < ((9239 + 383) | 0)))) ? ((glyph - 9239) |

@@ -37,7 +37,7 @@ import { dist2 } from './hacklib.js'; // relocate-fns
 import { impossible as rloc_impossible } from './pline.js'; // relocate-fns
 import { RLOC_NOMSG } from './teleport.js'; // relocate-fns
 import { mon_has_amulet } from './wizard.js'; // relocate-fns
-import { faithful_input_redraw, nh_timeout_wield_turn, seer_turn_check } from './allmain.js';
+import { end_turn_callbacks, faithful_input_redraw, nh_timeout_wield_turn, seer_turn_check } from './allmain.js';
 import { nomul, unmul, immobile_runmode_delay_output } from './hack.js'; // relocate-fns
 import { arti_speak, is_art } from './artifact.js'; // relocate-fns
 import { acurr } from './attrib.js'; // relocate-fns
@@ -3151,6 +3151,9 @@ export async function doapply() {
             /* C allmain.c:208 — the wield turn's do-loop opens with encumber_msg(),
              * so a weight/capacity change from the wield itself (Ogresmasher's
              * Con bonus lost) is reported before the monsters move. */
+            /* C allmain.c:558: the wield command's end-turn callbacks (timeSpent)
+             * run before the next pass's world block. */
+            await end_turn_callbacks();
             encumber_msg_sync();
             /* The wield consumed a turn (ECMD_TIME); its banked per-turn world
              * block fires now, through the same fastforward engine the moveloop
@@ -3314,6 +3317,7 @@ export async function doapply() {
                 emitMapstate('turn_end');
                 /* the folded wield turn above already ran this command's world block */
                 g.context.move = 0;
+                g._endTurnDone = true;
                 /* C dig.c:1104-1106 returns ECMD_TIME here, so rhack's tail
                  * (cmd.c:3814-3816) does NOT reset_cmd_vars and a paralysis
                  * (gm.multi < 0) begun during the wield turn keeps counting

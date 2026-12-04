@@ -28,6 +28,7 @@ export function createColorattState(services, layout, namespace) {
 }
 
 export function createColorattEnvironment(services, layout, state) {
+    const paletteRows = [];
     const widths = { pointerSize: 8, longSize: 8, intSize: 4, charSize: 1, charSigned: 1,
         booleanSize: 1, booleanSigned: 1, color_colortyp_size: 4, color_tableindex_size: 4,
         color_rgbindex_size: 4, color_name_size: 8, color_r_size: 8, color_g_size: 8,
@@ -114,8 +115,15 @@ export function createColorattEnvironment(services, layout, state) {
         colornames: nameTable(state.colornames, layout.colorNameCount, 'color'),
         attrnames: nameTable(state.attrnames, layout.attrNameCount, 'attr'),
         colortable: indexed(layout.colorCount, i => colorEntry(state.colortable + i * layout.colorEntrySize), state.colortable),
-        color_256_definitions: indexed(layout.color256Count, i => { const at = state.color_256_definitions + i * layout.color256Size, o = { address: at };
-            scalar(o, 'index', () => at + layout.c256_index, 'Int32'); scalar(o, 'value', () => at + layout.c256_value, 'Uint32'); return o; }, state.color_256_definitions),
+        color_256_definitions: indexed(layout.color256Count, i => {
+            if (!paletteRows[i]) {
+                const at = state.color_256_definitions + i * layout.color256Size, row = { address: at };
+                scalar(row, 'index', () => at + layout.c256_index, 'Int32');
+                scalar(row, 'value', () => at + layout.c256_value, 'Uint32');
+                paletteRows[i] = row;
+            }
+            return paletteRows[i];
+        }, state.color_256_definitions),
         digit: c => c >= 48 && c <= 57,
     });
     Object.defineProperties(env, {

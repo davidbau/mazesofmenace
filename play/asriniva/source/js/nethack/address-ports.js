@@ -70,6 +70,7 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         local.deferBuilderClose = close => environment.deferBuilderClose?.(close);
     }
     if(name==='display' || name==='pickup' || name==='shk')local.objectGlyph = obj => environment.objectGlyph(obj);
+    if (name === 'dothrow') local.simpleonames = obj => environment.resolve('simpleonames')(obj);
     if (name === 'shk') {
         local.glyphInfoSize = ctypes.size('struct glyphinfo');
         local.map_glyphinfo = (...args) => environment.resolve('map_glyphinfo')(...args);

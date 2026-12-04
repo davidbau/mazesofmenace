@@ -900,14 +900,14 @@ const CLR_RED = 1, CLR_GRAY = 7, CLR_BRIGHT_MAGENTA = 13, AM_MASK = 7;
 const altarGlyphAlignment = (desc, loc) => desc.color === CLR_RED ? 'unaligned' : desc.color === CLR_BRIGHT_MAGENTA ? null : alignMask.enc(desc.altarAlign ?? (loc?.flags & AM_MASK));
 const STATUE = objectKey.dec('statue'), CORPSE = objectKey.dec('corpse');
 const sex = female => female ? 'female' : 'male';
-const objectDetail = g => g.mod_id ? { kind: 'object', object: `mod:${g.mod_id}` }
-    : g.otyp === STATUE && g.corpsenm != null ? { kind: 'statue', species: monsterKey.enc(g.corpsenm), gender: sex(g.female) }
+const objectDetail = g => g.otyp === STATUE && g.corpsenm != null ? { kind: 'statue', species: monsterKey.enc(g.corpsenm), gender: sex(g.female) }
     : g.otyp === CORPSE ? { kind: 'corpse', species: monsterKey.enc(g.corpsenm) }
     : g.otyp < FIRST_OBJECT ? { kind: 'object class', objectClass: objectType(g).class }
     : objectKey.toKey.has(g.otyp) ? { kind: 'object', object: objectKey.enc(g.otyp) }
     : { kind: 'appearance', appearance: objectSlot.enc(g.otyp) };
 // `altarGlyphAlignment(desc, loc)` maps CLR_RED(1)->'unaligned', CLR_BRIGHT_MAGENTA(13)->null, else `desc.altarAlign ?? (loc.flags & AM_MASK)`.
-// `objectDetail(g)` encodes `mod_id` -> `{ kind: 'object', object: 'mod:'+mod_id }`, `STATUE` (with `corpsenm != null`) ->
+// Module objects use their prototype's glyph (API.md, Object fields); entity types retain module identity.
+// `objectDetail(g)` encodes `STATUE` (with `corpsenm != null`) ->
 // `{ kind: 'statue', species, gender }`, `CORPSE` -> `{ kind: 'corpse', species }`, `otyp < FIRST_OBJECT(18)` ->
 // `{ kind: 'object class', objectClass }`, `objectKey` -> `{ kind: 'object', object }`, else `{ kind: 'appearance', appearance: objectSlot.enc(otyp) }`.
 // `glyph.dec` rebuilds port descriptors via `remembered_glyph_cell()` (js/display.js), including `'nothing'` and `'unexplored'`.

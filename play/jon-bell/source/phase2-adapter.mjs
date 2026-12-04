@@ -114,23 +114,20 @@
 //     - attack_monster / hero_attack_monster: ext_attack_refused() (js/ext_host.js; 9 combat files)
 //
 // ── Feature Map 3: Undo and Redo (phase2/UNDO.md) ───────────────────────────
-//   Core: phase2-adapter.mjs, js/undo.js (History, requestHistory/takeHistoryRequest/hasHistorySeek),
-//   js/state.js (captureState/applyState/resetState, stateRoot, stateShared [IMMUTABLE], frozen/twin,
-//   CLONE + copies._reuseLocs -> js/game.js GameMap.prototype[CLONE]/rmProto[CLONE], refill),
-//   js/display.js (reglyph_darkroom shallow-copy, _SCREEN_BODY_CACHE refresh), js/allmain.js (_redrawClean).
-//     - Keyframes & O(1) seek: play() calls history.atLoopTop() between moveloop_core() calls (`{ state,
-//       atPrompt }` every KEYFRAME_EVERY=64; frame 0 captures imported `atPrompt` before first park).
-//       Points cache `point.screen`; `api.state` is in `game.ext.state`; `loaded`/listeners/`ext_types` stay outside `game`.
-//     - ^Z/^Y + count & !undo: arrive() sets `undoKey`; undoMoves() intercepts count digits ('n' if num_pad;
-//       0^Z passes through) -> history.seek(-N) -> show(point) (rng:[], animationFrames:[]). step() runs
-//       catchUp() at once once `warmRestore` (set by the first catchUp()), so forward play never pays a replay.
-//     - #undo/#redo/cancelled '#': js/cmd.js (doundo/doredo -> requestHistory()); play() parks (`command_boundary=true;
-//       await readKey()`) when `history.live && hasHistorySeek(history.hasTail)` (allmain.js skips end_turn);
-//       arrive() consumes takeHistoryRequest() -> history.seek() or history.join(); step() then catches up at once.
-//     - Catch-up & conduct: catchUp() unwinds, applyState(), restores frame.atPrompt, replays route() keys
-//       bumping u.uconduct.reserved1 before `marked` indices (js/insight.js, js/end.js), tracks `replayPos`/
-//       `captureAt` so atLoopTop() caches `{ at, cached: true }` (keeps one other cached destination and frames[0]),
-//       sets `warmRestore = true`. Tentative `reserved1++` in step() on branching move is discarded by seek() on #undo/#redo/cancel.
+//   Core: js/undo.js retains one independent frame per command boundary.
+//     - js/cmd.js parse_input() captures after flush_screen, before nhgetch's
+//       housekeeping. js/allmain.js saves the command tail's level/message/study
+//       context; moveloop_core(true) resumes that tail without running a world turn.
+//     - catchUp() unwinds the old stack, applyState() installs the boundary, and
+//       re-enters parse_input(). Imported frame 0 also repeats its atPrompt callback
+//       to install the saved RNG after input housekeeping. No gameplay is replayed.
+//     - ^Z/^Y and counts: undoMoves() intercepts at a boundary; #undo/#redo and
+//       cancelled '#' use requestHistory()/takeHistoryRequest(). seek() returns the
+//       cached screen/turn with empty RNG/animation lists and preserves the redo tail.
+//     - Branching increments conduct before the replacement command. Each frame
+//       contains the conduct at its boundary, so undo/redo restores it directly.
+//     - state.js shares immutable paint/tables, unchanged scalar arrays, map cells,
+//       and untouched stored levels; applyState always keeps mutable data independent.
 //     - Storage rollback: journalled() wraps context.storage with a stateRoot() for journal.length -> storage.takeBack().
 let NethackGame, moveloop_core, getRngLog;
 import { game } from './js/gstate.js';
@@ -344,7 +341,6 @@ class Session {
         this.display = this.nhGame._pendingDisplay = display;
         this.history = new History(config.historyLimit);
         this.count = null;       // keys typed at a command boundary so far, while they form a count
-        this.branched = false;   // the move being typed began by discarding waiting moves
         this.rngSeen = 0;
         this.ended = false;
     }
@@ -371,11 +367,10 @@ class Session {
     async play(begin) {
         try {
             await begin();
+            game._captureUndo = () => {
+                if (this.history.live) this.history.frame = { state: captureState(), atPrompt: this.atPrompt };
+            };
             for (;;) {
-                // Capture `atPrompt` alongside `state`: for an imported game, the base
-                // frame is taken BEFORE the first moveloop_core() parks and runs
-                // `installRng()`, so catchUp() to frame 0 must re-run `atPrompt`.
-                this.history.atLoopTop(() => ({ state: captureState(), atPrompt: this.atPrompt }));
                 await moveloop_core();
                 // #undo, #redo, and a cancelled '#' with a redo tail seek immediately
                 // without entering the next moveloop_core() (which could fire deferred
@@ -433,28 +428,17 @@ class Session {
         if (isBlank) g._blankFrames.push({ at: g._screens.length, cursor: blank.cursor });
     }
 
-    // Bring the game to the history cursor after undo or redo: restore the
-    // nearest earlier frame and replay the logged keys from there, unobserved.
+    // Restore the exact parser checkpoint, then repeat only input housekeeping.
     async catchUp() {
-        const { frame, keys, marked, captureAt } = this.history.route();
+        const { state, atPrompt } = this.history.point.frame;
         await this.unwind();
-        applyState(frame.state);
-        this.atPrompt = frame.atPrompt;
-        this.history.replayPos = frame.at;
-        this.history.captureAt = captureAt;
-        await this.advance(() => this.launch(() => {}));
-        for (const [i, key] of keys.entries()) {
-            if (marked.has(i)) game.u.uconduct.reserved1++;
-            this.history.replayPos = frame.at + i + 1;
-            await this.advance(() => this.awaitedKey.resolve(key));
-            this.trimCapture();
-        }
-        this.history.captureAt = this.history.replayPos = -1;
-        takeHistoryRequest();   // a replayed '#' prompt asks for nothing
+        applyState(state);
+        this.atPrompt = atPrompt;
+        await this.advance(() => this.launch(() => moveloop_core(true)));
+        takeHistoryRequest();
         this.rngSeen = getRngLog().length;
         this.trimCapture();
         this.history.live = true;
-        this.warmRestore = true;
     }
 
     // The terminal as last captured: its text and cursor.
@@ -489,7 +473,6 @@ class Session {
     // What undo and redo report: the stored screen and turn of a history point.
     show(point) {
         this.count = '';
-        this.branched = false;
         return { phase: 'command', turn: point.turn, screen: point.screen, rng: [], animationFrames: [] };
     }
 
@@ -511,9 +494,8 @@ class Session {
             numberPad: game.Cmd.num_pad,
         };
         if (request) history.join(point);
-        else history.commit(point, this.branched);
+        else history.commit(point);
         this.count = '';
-        this.branched = false;
         return observation;
     }
 
@@ -539,11 +521,10 @@ class Session {
         const { history } = this;
         const code = String(key).charCodeAt(0) & 0xff;
         const undone = this.undoMoves(code);
-        // Restore on ^Z itself, so the next move plays from a ready state, once
-        // a first catchUp() (deferred to the next key) has warmed applyState up.
+        // Restore on ^Z itself so the next move starts from the settled boundary.
         if (undone) {
             const point = history.seek(-undone);
-            if (!history.live && this.warmRestore) await this.catchUp();
+            if (!history.live) await this.catchUp();
             return this.show(point);
         }
         if (!history.live) await this.catchUp();
@@ -552,7 +533,6 @@ class Session {
         // arrive() calls seek() and discards the live state, taking this bump back.
         if (!history.pending.length && history.hasTail) {
             game.u.uconduct.reserved1++;
-            this.branched = true;
         }
         // Normalize CR to LF so replays match NetHack's tty Enter handling.
         history.pending.push(code === 0x0d ? 0x0a : code);
@@ -576,7 +556,8 @@ class Session {
         if (liveSession !== this) return;
         liveSession = null;
         await this.unwind();
-        this.history.frames.length = this.history.points.length = 0;
+        this.history.points.length = 0;
+        this.history.frame = null;
         this.journal.length = 0;
         this.record = null;
         takeHistoryRequest();

@@ -42,6 +42,7 @@ export function enableBall(environment, layouts) {
         };
     };
     const local = {
+        in_out_region: (x, y) => resolve('in_out_region')(x, y),
         heap: () => memory.HEAPU8,
         literal: S.literal,
         stackAlloc: transport.stackAlloc,

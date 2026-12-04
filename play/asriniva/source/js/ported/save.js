@@ -246,8 +246,13 @@ export function savegamestate(nhfp)
                                       C.urealtime.start_timing);
     C.Sfo_long(nhfp, C.addressOf(C.svw, "wreserve"), "wreserve");
     C.Sfo_int32(nhfp, C.addressOf(C.svw, "wtreserved"), "wtreserved");
+    if (C.program_state.in_checkpoint) {
+        C.u.ustuck_mid = C.u.ustuck ? C.u.ustuck.m_id : 0;
+        C.u.usteed_mid = C.u.usteed ? C.u.usteed.m_id : 0;
+    }
     C.packDisguise();
     try { C.Sfo_you(nhfp, C.u, "gamestate-you"); } finally { C.clearDisguiseSlot(); }
+    C.u.ustuck_mid = C.u.usteed_mid = 0;
     C.Sfo_char(nhfp, C.yyyymmddhhmmss(C.ubirthday), "gamestate-ubirthday", 14);
     C.Sfo_long(nhfp, C.addressOf(C.urealtime, "realtime"), "gamestate-realtime");
     C.Sfo_char(nhfp, C.yyyymmddhhmmss(C.urealtime.start_timing), "gamestate-start_timing", 14);

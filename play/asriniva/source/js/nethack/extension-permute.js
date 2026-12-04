@@ -1,4 +1,4 @@
-import { gameGlobals, enumKey } from './livesnap-state.js';
+import { gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
 import { createNativeRecordViews } from './native/record-views.js';
 import { getMapDescription, setMapDescription } from './map-descriptions.js';
 import { glyphNumber } from './livesnap-glyph.js';
@@ -21,10 +21,10 @@ export function permuteRectangles(env,rectangles,order,options={}) {
             const key=80*y+x;if(positions.has(key))throw TypeError('Overlapping map rectangles');positions.add(key);
         }
     }
-    const weights=options.animationWeights, step=options.animationStep??1;
+    const {animationWeights:weights,animationStep:step=1}=options;
     if(Object.keys(options).some(k=>!['animationWeights','animationStep'].includes(k))||
-        !Number.isInteger(step)||step<1||step>79||(weights&&(options.animationStep!==undefined||!Array.isArray(weights)||
-        !weights.length||weights.length>80||!weights.every(w=>Number.isInteger(w)&&w>=1&&w<=79))))
+        !Number.isInteger(step)||step<1||step>79||(Object.hasOwn(options,'animationWeights')&&(Object.hasOwn(options,'animationStep')||!Array.isArray(weights)||
+        !weights.length||weights.length>80||![...weights].every(w=>Number.isInteger(w)&&w>=1&&w<=79))))
         throw TypeError('Invalid map animation');
     const G=gameGlobals(env), V=createNativeRecordViews(env), call=(name,...args)=>env.resolve(name)(...args);
     const level=G('svl').level, u=G('u','struct you'), heap=env.memory.HEAPU8;
@@ -60,6 +60,52 @@ export function permuteRectangles(env,rectangles,order,options={}) {
     }
     for(const rect of [G('svu').updest,G('svd').dndest])for(const prefix of ['','n']){
         const update=area(rect,prefix);if(!update)return {ok:false,reason:'split_arrival'};planned.push(update);
+    }
+    const wormMoves=[];
+    for(let mon=level.monlist;mon;mon=mon.nmon)if(mon.wormno){
+        const connected=env.withWormSegments(w=>{
+            let previous;
+            for(let seg=w.wtails[mon.wormno];seg;seg=seg.nseg){
+                if(!seg.wx)continue;
+                const [x,y]=shift(seg.wx,seg.wy);
+                if(previous && Math.max(Math.abs(x-previous[0]),Math.abs(y-previous[1]))>1)return false;
+                if(x!==seg.wx||y!==seg.wy)wormMoves.push([seg.address,x,y]);
+                previous=[x,y];
+            }
+            return true;
+        });
+        if(!connected)return {ok:false,reason:'split_worm'};
+    }
+    for(let trap=G('gf').ftrap;trap;trap=trap.ntrap){
+        const {tx,ty}=trap, [nx,ny]=shift(tx,ty);
+        const staysWithTrap=(x,y)=>{
+            const [px,py]=shift(x,y);
+            return px-nx===x-tx && py-ny===y-ty;
+        };
+        const type=enumKey('trap',trap.ttyp);
+        if(type==='rolling boulder trap'){
+            for(const end of [trap.launch,trap.vl.v_launch2])
+                if(!staysWithTrap(end.x,end.y))return {ok:false,reason:'split_trap'};
+        }else if((type==='pit'||type==='spiked pit') && trap.vl.v_conjoined){
+            const xdir=env.requireGlobal('xdir'),ydir=env.requireGlobal('ydir');
+            for(let dir=0;dir<8;dir++)if(trap.vl.v_conjoined & (1<<dir)){
+                const x=tx+env.memory.view.getInt8(xdir+dir),y=ty+env.memory.view.getInt8(ydir+dir);
+                if(!staysWithTrap(x,y))return {ok:false,reason:'split_pit'};
+            }
+        }
+    }
+    const bridgeUp=enumIndex('terrain','drawbridge up'),bridgeDown=enumIndex('terrain','drawbridge down');
+    const gate=enumIndex('terrain','drawbridge wall'),door=enumIndex('terrain','door');
+    const directions=[[0,-1],[0,1],[1,0],[-1,0]]; // DB_NORTH, SOUTH, EAST, WEST
+    for(const image of images)if(image.dx||image.dy)for(const cell of image.cells){
+        const x=image.x+cell.x,y=image.y+cell.y;
+        const bridge=cell.terrain===bridgeUp||cell.terrain===bridgeDown;
+        if(!bridge && cell.terrain!==gate && cell.terrain!==door)continue;
+        const dir=bridge ? level.locations[x][y].flags & 3 : call('is_drawbridge_wall',x,y);
+        if(dir<0)continue;
+        const [dx,dy]=directions[dir],sign=bridge?1:-1;
+        const ox=x+sign*dx,oy=y+sign*dy,[nx,ny]=shift(ox,oy);
+        if(nx-ox!==image.dx||ny-oy!==image.dy)return {ok:false,reason:'split_drawbridge'};
     }
     const runs=[];
     for(let rect=G('sve').exclusion_zones;rect;rect=rect.next){
@@ -122,6 +168,9 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         const {text=null,glyph,color}=c.landmark??{};
         setMapDescription(env,{x,y,text,glyph,color},{replace:true});
     }
+    if(wormMoves.length)env.withWormSegments(w=>{
+        for(const [address,x,y] of wormMoves)Object.assign(w.segment(address),{wx:x,wy:y});
+    });
     for(const fn of planned)fn();
     if(runs.length){
         call('free_exclusions');
@@ -135,7 +184,12 @@ export function permuteRectangles(env,rectangles,order,options={}) {
     for(let p=level.objlist;p;p=p.nobj)move(p,'ox','oy');
     for(let p=level.buriedobjlist;p;p=p.nobj)move(p,'ox','oy');
     for(let p=level.monlist;p;p=p.nmon)move(p,'mx','my');
-    for(let p=G('gf').ftrap;p;p=p.ntrap){move(p,'tx','ty');if(['teleportation trap','rolling boulder trap'].includes(enumKey('trap',p.ttyp)))move(p.launch,'x','y');}
+    for(let p=G('gf').ftrap;p;p=p.ntrap){
+        move(p,'tx','ty');
+        const type=enumKey('trap',p.ttyp);
+        if(type==='teleportation trap'||type==='rolling boulder trap')move(p.launch,'x','y');
+        if(type==='rolling boulder trap')move(p.vl.v_launch2,'x','y');
+    }
     for(let p=G('gs').stairs;p;p=p.next)move(p,'sx','sy');
     for(let p=V.record('struct engr',env.transport.pointer(env.requireGlobal('head_engr')));p;p=p.nxt_engr)move(p,'engr_x','engr_y');
     const doorCount=G('gd').doorindex, doors=G('svd').doors;

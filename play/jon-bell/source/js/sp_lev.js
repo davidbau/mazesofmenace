@@ -6060,7 +6060,7 @@ function set_wallprop_in_selection(args, prop) {
         selection_getbounds(sel, rect);
         for (let x = rect.lx; x <= rect.hx; x++)
             for (let y = rect.ly; y <= rect.hy; y++)
-                if (selection_getpoint(x, y, sel))
+                if (isok(x, y) && selection_getpoint(x, y, sel))
                     sel_set_wall_property(x, y, prop);
         if (freesel)
             selection_free(sel, true);

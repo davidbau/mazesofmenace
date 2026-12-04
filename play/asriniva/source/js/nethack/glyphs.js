@@ -119,6 +119,7 @@ export function enableGlyphs(environment, layouts) {
         global: i => global(i),
         setGlobal: (i, v) => global(i, v),
         element,
+        monsterCanEngulf: i => environment.resolve('attacktype')(element(7, i, 0), layouts.mondata.AT_ENGL),
         header: (i, g) => {
             if (!glyphHeaders[i]) throw new Error('Unknown glyph header');
             return glyphHeaders[i](Number(g) | 0);

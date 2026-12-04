@@ -102,8 +102,8 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(Number(inputSequence)+1),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
         currentLevel:levelId,global:partRef('global','global'),presentation:partRef('presentation','presentation'),
-        levels:[...parts.values()].sort((a,b)=>a.identity.ledger-b.identity.ledger).map(part=>({
-            levelId:part.levelId,part:partRef(part.levelId,'level'),roomOrder:part.roomOrder}))};
+        levels:[...parts.keys()].sort().map(levelId=>({
+            levelId,part:partRef(levelId,'level'),roomOrder:parts.get(levelId).roomOrder}))};
     const extensionState=env.extensions?.exportState();
     if(extensionState)global.extensions['ai.mazesofmenace.phase2.modules.v1']=extensionState;
     const requirements=new Set(Object.keys(global.extensions));

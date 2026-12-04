@@ -1880,9 +1880,9 @@ export async function getobj_get_count(inkey) {
 
 /* C cmd.c:parse. Keep the assignment to last_command_count before the
  * repeat/previous-message/named-command tests, exactly as in the C source. */
-async function parse(starts_command) {
+async function parse(starts_command, resuming = false) {
     const g = game;
-    let foo, bind;
+    if (resuming) return await parse_input(starts_command);
     g.iflags.in_parse = true;
     g.command_count = 0;
     g.context.move = true;
@@ -1896,6 +1896,14 @@ async function parse(starts_command) {
     g.program_state.input_state = 1; // commandInp
     /* Phase II observation phase 'command': until the key that starts a command is read. */
     g.program_state.command_boundary = starts_command;
+    return await parse_input(starts_command);
+}
+
+// The checkpoint precedes tty_nhgetch housekeeping; restoring repeats only input.
+async function parse_input(starts_command) {
+    const g = game;
+    let foo, bind;
+    if (starts_command) g._captureUndo?.();
 
     if (!g.Cmd.num_pad || (foo = await readchar()) === g.Cmd.spkeys[NHKF_COUNT]) {
         g.program_state.input_state = 1;
@@ -14247,7 +14255,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
 
 // C cmd.c:rhack. Prefixes loop inside this invocation; repeat recursively
 // enters the same dispatcher. Keyboard and queued entries share execution.
-export async function rhack(key) {
+export async function rhack(key, resuming = false) {
     /* a menu search's ^P history-window corner belongs to that menu only */
     game._menu_search_corner = null;
     const g = game;
@@ -14289,7 +14297,8 @@ export async function rhack(key) {
                 await do_death_sequence();
                 return;
             }
-            key = await parse(!prefix_seen);
+            key = await parse(!prefix_seen, resuming);
+            resuming = false;
             g._pending_message = '';
             if (!key && cmdq_peek(CQ_CANNED)) continue;
         }
@@ -15349,14 +15358,15 @@ function _tree_class_description(tg, dglyph) {
 
 /* Farlook of a square an extension module describes (phase2/extensions/
  * API.md, api.des.map_description): where a map symbol is shown, the module's
- * text stands in place of the symbol's own explanation. */
+ * text stands in place of the symbol's own explanation, and of lookat()'s
+ * where pager.c:1595 calls it (found > 1 || need_to_look). */
 const NOT_MAP_SYMBOLS = 'self monster object invisible warning swallowed-interior unexplored unreconnoitered'.split(' ');
 async function _do_look_lookat(x, y) {
     const target = await native_lookat(x, y);
     const text = game.level.mapdesc?.[`${x},${y}`]?.text;
     const isNothing = target?.kind === 'nothing' && game.level.at(x, y)?.remembered_glyph?.cmap !== 20;
     return !text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind) ? target
-        : { ...target, needsLook: true, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
+        : { ...target, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
 }
 
 async function native_lookat(x, y) {
@@ -16211,7 +16221,12 @@ function _glyph_at(x, y) {
         && (!loc.disp_cls || (loc.disp_cls === GLYPHCLS_CMAP && loc.disp_cmap == null))) return null;
     /* GLYPH_UNEXPLORED keeps its identity when SYMBOLS=S_unexplored paints it non-blank. */
     if (loc.disp_cls === GLYPHCLS_UNEXPLORED) return null;
-    return { ch, symbol: loc.disp_ttychar, dec: !!loc.disp_decgfx, cls: loc.disp_cls ?? 'cmap',
+    /* A module landmark (API.md, map_description) is drawn over the square's
+     * own map symbol, which glyph_at() and farlook still see. */
+    const own = game.level.mapdesc?.[`${x},${y}`]?.glyph && loc.disp_cmap != null
+        && cmap_glyph(loc.disp_cmap);
+    return { ch: own ? own.ch : ch, symbol: own ? null : loc.disp_ttychar,
+             dec: !!(own ? own.decgfx : loc.disp_decgfx), cls: loc.disp_cls ?? 'cmap',
              isWarning: !!loc.disp_is_warning, warningLevel: loc.disp_warning_level,
              otyp: loc.disp_obj_otyp, corpsenm: loc.disp_obj_corpsenm,
              objpile: !!loc.disp_obj_pile, objFemale: !!loc.disp_obj_female,

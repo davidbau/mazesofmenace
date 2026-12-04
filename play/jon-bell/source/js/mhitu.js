@@ -859,8 +859,9 @@ export function noattacks_mndx(mndx) {
 export function mon_mattk_raw(mndx) {
     /* C mon.c:5922-5961 adj_erinys mutates this species' attacks in mons[].
      * Read the shared mutable row (_KB_MATTK IS monKbMattkPack.mattk, the
-     * object rows attrib.js mutates), including newly enabled attack slots. */
-    if (mndx === PM_ERINYS)
+     * object rows attrib.js mutates), including newly enabled attack slots.
+     * An extension species (past the native table) has only that row. */
+    if (mndx === PM_ERINYS || (mndx >= MON_MATTK.length && _KB_MATTK[mndx]))
         return _KB_MATTK[mndx].map(a => [a.aatyp, a.adtyp, a.damn, a.damd]);
     const row = (mndx >= 0 && mndx < MON_MATTK.length) ? MON_MATTK[mndx] : 0;
     return row ? row : null;

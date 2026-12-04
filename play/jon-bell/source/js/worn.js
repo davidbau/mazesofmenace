@@ -2,6 +2,7 @@ import { object_material } from './mkobj_erosion_meta.js';
 // @ts-nocheck
 // C ref: nethack-c-v5/upstream/src/worn.c — shared worn-gear bookkeeping.
 import { game } from './gstate.js';
+import monAcPack from './makemon_ac.json' with { type: 'json' };
 import { cancel_doff, is_elven_armor, oc_armcat } from './do_wear.js';
 import { MKOBJ_OC_OPROP, MKOBJ_OC_MERGE } from './mkobj_erosion_meta.js';
 import './trap.js';
@@ -250,10 +251,9 @@ export function racial_exception(mon, obj) {
     return 0;
 }
 
-/* find_mac(mon) = mon->data->ac  (worn.c:709, unarmored common case).
- * Per-mndx AC table, generated from monsters.h LVL(...ac...) — same table the
- * uhitm.js melee path uses.  Default 10 (easy to hit) for unmatched indices. */
-const MONS_AC = [3,-1,3,3,4,-4,8,8,8,8,6,6,7,7,7,7,6,5,5,4,4,4,4,4,4,4,2,10,9,4,4,4,6,5,6,6,6,4,6,-10,2,-4,-2,10,10,5,10,10,5,0,7,6,2,7,2,5,8,8,8,10,10,10,6,8,7,7,7,9,9,9,10,10,10,10,10,10,5,10,3,0,0,7,0,4,2,6,5,5,7,7,6,6,0,0,3,3,4,3,3,3,6,2,2,2,5,4,0,2,2,2,2,2,5,5,5,6,9,-4,0,0,3,5,0,-4,-5,-6,8,7,6,6,4,3,2,2,2,2,2,2,2,2,2,2,2,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,3,2,2,2,2,9,9,9,9,9,7,7,10,10,4,10,0,0,6,4,3,3,3,-3,6,-2,10,10,10,10,0,-2,-4,-6,6,6,5,5,4,4,4,3,6,6,6,6,4,2,2,0,5,3,4,8,8,6,6,3,3,2,-10,8,3,3,5,2,2,4,2,0,4,-4,2,1,0,-6,5,4,0,-2,6,6,5,6,6,6,10,10,9,9,9,8,6,10,6,4,10,10,8,6,6,4,9,7,5,1,3,10,10,10,10,10,10,10,10,10,10,5,0,10,10,0,10,7,10,10,0,10,10,10,10,2,-8,0,-5,10,-4,0,-5,2,0,-6,0,-2,-1,-4,-1,-3,4,-2,-7,-5,-6,-3,-2,-5,-7,-8,-5,-5,-5,10,4,6,4,2,-1,-3,6,8,8,7,7,6,6,5,-1,0,10,10,10,10,10,10,10,10,10,10,10,10,10,0,0,0,0,0,0,7,0,0,0,10,0,0,-2,0,0,0,-1,-10,-2,10,0,0,2,0,10,10,10,10,10,10,10,10,10,10,10,10,10,10];
+/* find_mac(mon) = mon->data->ac  (worn.c:709, unarmored common case); the
+ * per-mndx table includes module species (ext_types.js MONSTER_COLUMNS). */
+const MONS_AC = monAcPack.ac;
 
 /* C you.h:472 AC_MAX — abs(base) capped at 99 for monster AC too
  * (worn.c:733, "same cap as for hero [find_ac(do_wear.c)]"). */

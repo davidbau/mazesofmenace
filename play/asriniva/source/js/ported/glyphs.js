@@ -514,7 +514,8 @@ export function add_custom_nhcolor_entry(customization_name, glyphidx, nhcolor, 
         gdc.details = 0;
         gdc.details_end = 0;
     }
-    details = find_matching_customization(customization_name,
+    if (C.glyphCache?.restoringBase?.has(glyphidx) !== false)
+        details = find_matching_customization(customization_name,
                                           C.custom_nhcolor, which_set);
     if (details) {
         while (details) {
@@ -915,7 +916,7 @@ export function parse_id(id, findwhat, fillingOwnedCache = false)
                                      ? C.obj_descr[i].oc_name
                                      : C.obj_descr[i].oc_descr;
                         C.Strcpy(buf[0], "G_");
-                        if (C.glyph_is_normal_piletop_obj(glyph))
+                        if (glyph >= C.GLYPH_OBJ_PILETOP_OFF)
                             C.Strcat(buf[0], "piletop_");
                         C.Strcat(buf[0], buf2);
                         C.Strcat(buf[0], buf3);
@@ -997,6 +998,8 @@ export function parse_id(id, findwhat, fillingOwnedCache = false)
                         j = glyph - C.GLYPH_SWALLOW_OFF;
                         cmap = C.glyph_to_swallow(glyph);
                         mnum = Math.trunc(j / ((C.S_sw_br - C.S_sw_tl) + 1));
+                        if (!C.monsterCanEngulf(mnum))
+                            continue;
                         C.Strcpy(buf[3], "swallow ");
                         C.Strcat(buf[3], C.monsdump[mnum].nm);
                         C.Strcat(buf[3], " ");
@@ -1084,7 +1087,7 @@ export function parse_id(id, findwhat, fillingOwnedCache = false)
             }
         }
         /* permonst entries */
-        for (i = 0; i <= pm_count; ++i) {
+        for (i = 0; i < pm_count; ++i) {
             if (!C.strcmpi(C.loadsyms[i + pm_offset].name + 2, id + 2)) {
                 findwhat.findtype = C.find_pm;
                 findwhat.val = i + 1; /* starts at 1 */

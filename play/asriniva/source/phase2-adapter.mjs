@@ -46,7 +46,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     const pendingSpaces = [];
     const recentCommands = new Map(), spacedCommands = new Map();
     let commandSequence = 0, commandsSinceCapture = 0;
-    const spacedInterval = config.jsModules?.length ? Math.ceil(limit / 3) : Math.ceil(limit / 12);
+    // Before the first command the player may still select a module.
+    const usesExtensions = () => opened.program.environment.extensions.installed
+        || (position < 0 && config.jsModules?.length);
     function invalidateRetry() {
         retry = undefined;
         if (opened?.program.environment.luaLookupUndo) opened.program.environment.luaLookupUndo.length = 0;
@@ -59,6 +61,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const captured = { restore: retry, extensionIndex };
         recentCommands.set(point, captured);
         if (recentCommands.size > 4) recentCommands.delete(recentCommands.keys().next().value);
+        const spacedInterval = Math.ceil(limit / (usesExtensions() ? 3 : 12));
         if (commandSequence++ % spacedInterval === 0) {
             spacedCommands.set(point, captured);
             if (spacedCommands.size > 4) spacedCommands.delete(spacedCommands.keys().next().value);
@@ -186,7 +189,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (!matches) throw retryFromLaunch;
             if (park) throw reachedRestoredCommand;
         }
-        if (nextKey === keys.length && !isCommand && !config.jsModules?.length && !insideEditor
+        if (nextKey === keys.length && !isCommand && !usesExtensions() && !insideEditor
             && allowPreview && (!retry || opened.program.environment.filePagerDepth)
             && opened.program.environment.waitingForSpace && !rebuildSave && pendingSpaces.length < 8) {
             phase = 'prompt';
@@ -275,7 +278,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             let status;
             if (resumingHook || (previousPhase === 'command' && opened)) {
                 if (!resumingHook && canCaptureCommand()
-                    && (!retry || config.jsModules?.length || ++commandsSinceCapture >= 4)) {
+                    && (!retry || usesExtensions() || ++commandsSinceCapture >= 4)) {
                     commandsSinceCapture = 0;
                     retry = captureCommand(opened.program);
                     alteredAllocationLayout = true;

@@ -102,6 +102,7 @@ export function enableZap(environment, layouts, {
         };
         Object.assign(local, {
             strlen: s => transport.ulong(resolve('strlen')(text(s))),
+            MGIVENNAME: mon => address(ctypes.getField('struct mextra', address(mon.mextra), 'mgivenname', 'char *')),
             moduleKey: environment,
             extensionImmediateHit(target, type) {
                 const kind = immediateMagic.get(type);

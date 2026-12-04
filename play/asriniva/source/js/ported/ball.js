@@ -771,7 +771,8 @@ export function drag_ball(x, y, bc_control, ballx, bally, chainx, chainy, cause_
                     C.miss(C.xname(C.uball), victim);
 
             } /* now check again in case mon died */
-            if (!C.m_at(C.uchain.ox, C.uchain.oy)) {
+            if (!C.m_at(C.uchain.ox, C.uchain.oy)
+                && C.in_out_region(C.uchain.ox, C.uchain.oy)) {
                 C.u.ux = C.uchain.ox;
                 C.u.uy = C.uchain.oy;
                 C.newsym(C.u.ux0, C.u.uy0);
@@ -900,10 +901,11 @@ export function drop_ball(x, y)
             && (C.is_pool(x, y)
                 || ((t = C.t_at(x, y))
                     && (C.is_pit(t.ttyp)
-                        || C.is_hole(t.ttyp))))) {
+                        || C.is_hole(t.ttyp))))
+            && C.in_out_region(x, y)) {
             C.u.ux = x;
             C.u.uy = y;
-        } else {
+        } else if (C.in_out_region(x - C.u.dx, y - C.u.dy)) {
             C.u.ux = x - C.u.dx;
             C.u.uy = y - C.u.dy;
         }

@@ -838,6 +838,7 @@ export function revive(corpse, by_hero) {
     let cgend;
     const container_nesting = C.scalarLocal("int", 0);
     let is_zomb;
+    let useCorpseName = true;
     if (Number((corpse).otyp != C.CORPSE)) {
         C.impossible(C.literal("Attempting to revive %s?"), C.xname(corpse), "p");
         return 0;
@@ -1013,6 +1014,12 @@ export function revive(corpse, by_hero) {
                     ((mtmp).mtame = (ghost).mtame);
                 }
             }
+            const ghostName = ghost.mextra && C.MGIVENNAME(ghost);
+            if (ghostName) {
+                mtmp = C.christen_monst(mtmp, ghostName);
+                useCorpseName = false;
+            }
+            C.copy_mextra(mtmp, ghost);
 /* was ghost, now alive, it's all very confusing */
             ((mtmp).mconf = C.uint(1));
 /* separate ghost monster no longer exists */
@@ -1021,7 +1028,7 @@ export function revive(corpse, by_hero) {
         C.free_omid(corpse);
     }
 /* monster retains its name */
-    if (Number(!!((Number(!!(((corpse)).oextra
+    if (useCorpseName && Number(!!((Number(!!(((corpse)).oextra
         && ((((corpse)).oextra).oname))))
         && Number(!((Number((C.int(((((mtmp).data)).geno & 4096))) != 0))))))) (mtmp = C.christen_monst(mtmp, ((((corpse)).oextra).oname)));
 /* partially eaten corpse yields wounded monster */
@@ -2274,7 +2281,7 @@ export function bhito(obj, otmp) {
                         else {
                             if ((Number((C.int((C.deref(C.ptrAdd(C.deref(C.ptrAdd((C.gv).viz_array, oy.value, "seenV *"), "seenV *"), ox.value, "seenV"), "seenV") & 2))) != 0))) {
                                 if ((Number(!!(C.canseemon(mtmp) || C.sensemon(mtmp))))) {
-                                    C.pline(C.literal("%s is resurrected!"), C.upstart(C.noname_monnam(mtmp, C.ARTICLE_THE)), "p");
+                                    C.pline(C.literal("%s is resurrected!"), mtmp.mtame ? C.YMonnam(mtmp) : C.Monnam(mtmp), "p");
                                     (learn_it = C.char(((by_u) ? (C.char(1)) : (C.gz).zap_oseen)));
                                 }
                                 else {

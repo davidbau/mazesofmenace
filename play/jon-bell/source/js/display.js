@@ -11572,7 +11572,7 @@ function _capture_botl(paint = false) {
             ? (game._botlPaintedLevel | 0) : (u.ulevel | 0),
         uexp: (game._botlPaintedExp != null)
             ? game._botlPaintedExp : (u.uexp ?? 0n),
-        uhs: (game._saved_hs || game._hsRestored)
+        uhs: (game._saved_hs || game._hsRestoredUnpainted)
             && !(_d && ((_d.botl | 0) || (_d.botlx | 0)))
             ? (game._botlPaintedUhs != null ? (game._botlPaintedUhs | 0) : (game._save_hs | 0))
             : (u.uhs | 0),

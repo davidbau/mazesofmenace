@@ -1,3 +1,4 @@
+import { exposeCheckpointFields } from '../checkpoint-fields.js';
 import {createNativeDo} from '../native/do.js';
 import {createNativeDescriptorViews} from '../native/descriptor-views.js';
 import {installNativeIntegerCasts} from '../native/execution.js';
@@ -378,6 +379,7 @@ env["sellobj_state"]=CAdapter.createDependencyCall((...args)=>services["sellobj_
     env.Strcpy=services.strcpy;env.canspotmon=m=>services.canseemon(m)||services.sensemon(m);env.has_omid=o=>o.oextra&&o.oextra.omid;env.has_omonst=o=>o.oextra&&o.oextra.omonst;env.next2u=(x,y)=>env.distu(x,y)<=2;env.plur=x=>x==1?'':'s';
     env.the_your=env.c_common_strings.c_the_your;
     if(native){installNativeIntegerCasts(env,['byte']);env.nativeState=native;env.nativeNamespace=createNativeDo(env);}
+    exposeCheckpointFields(env.program_state, memory);
     return env;
 }
 

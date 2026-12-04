@@ -618,6 +618,8 @@ export function restgamestate(nhfp)
     C.restore_oracles(nhfp);
     C.Sfi_char(nhfp, C.svp.pl_character,
              "gamestate-pl_character", C.sizeof(C.svp.pl_character));
+    if (!C.loadChar(C.svp.pl_character))
+        C.Sprintf(C.svp.pl_character, "%.*s", C.sizeof(C.svp.pl_character) - 1, C.restoredRoleName());
     C.Sfi_char(nhfp, C.svp.pl_fruit, "gamestate-pl_fruit", C.sizeof(C.svp.pl_fruit));
     freefruitchn(C.gf.ffruit); /* clean up fruit(s) made by initoptions() */
     C.gf.ffruit = loadfruitchn(nhfp);
@@ -690,11 +692,16 @@ export function dorecover(nhfp)
 {
     let ltmp = 0;
     let rtmp;
+    const plname = C.stackAlloc(C.PL_NSIZ_PLUS);
+    const readPlayerName = () => {
+        C.callLocal(get_plname_from_file, nhfp, plname, 1);
+        C.Sprintf(C.svp.plname, "%.*s", C.sizeof(C.svp.plname) - 1, plname);
+    };
 
     /* suppress map display if some part of the code tries to update that */
     C.program_state.restoring = C.REST_GSTATE;
 
-    C.callLocal(get_plname_from_file, nhfp, C.svp.plname, 1);
+    readPlayerName();
     /*
      * The position in the save file is now here:
      *
@@ -725,7 +732,6 @@ export function dorecover(nhfp)
     C.init_oclass_probs(); /* recompute go.oclass_prob_totals[] */
 
     restlevelstate();
-    C.savestateinlock();
     rtmp = C.callLocal(restlevelfile, C.ledger_no(C.addressOf(C.u, "uz")));
     if (rtmp < 2)
         return rtmp; /* dorecover called recursively */
@@ -755,7 +761,7 @@ export function dorecover(nhfp)
 
     C.rewind_nhfile(nhfp);        /* return to beginning of file */
     C.validate(nhfp, 0, 0);
-    C.callLocal(get_plname_from_file, nhfp, C.svp.plname, 1);
+    readPlayerName();
 
     /* not 0 nor REST_GSTATE nor REST_LEVELS */
     C.program_state.restoring = C.REST_CURRENT_LEVEL;
@@ -794,6 +800,7 @@ export function dorecover(nhfp)
 
     C.run_timers(); /* expire all timers that have gone off while away */
     C.program_state.restoring = 0; /* affects bot() so clear before docrt() */
+    C.save_currentstate();
 
     if (C.ge.early_raw_messages && !C.program_state.beyond_savefile_load) {
         /*
@@ -1014,7 +1021,6 @@ export function getlev(nhfp, pid, lev)
     C.dealloc_trap(trap);
 
     C.fobj = restobjchn(nhfp, 0);
-    find_lev_obj();
 /* !SFCTOOL */
     /* restobjchn()'s `frozen' argument probably ought to be a callback
        routine so that we can check for objects being buried under ice */
@@ -1026,10 +1032,13 @@ export function getlev(nhfp, pid, lev)
     for (x = 0; x < C.COLNO; x++)
         for (y = 0; y < C.ROWNO; y++)
             C.svl.level.monsters[x][y] = 0;
-    for (mtmp = C.fmon; mtmp; mtmp = mtmp.nmon) {
-        C.restoreMonsterTerrain(mtmp);
+    /* Floor placement checks shop ownership. */
+    for (mtmp = C.fmon; mtmp; mtmp = mtmp.nmon)
         if (mtmp.isshk)
             C.set_residency(mtmp, 0);
+    find_lev_obj();
+    for (mtmp = C.fmon; mtmp; mtmp = mtmp.nmon) {
+        C.restoreMonsterTerrain(mtmp);
         if (ghostly) mtmp.movement = 0;
         if (mtmp.m_id == C.u.usteed_mid) {
             /* steed is kept on fmon list but off the map */

@@ -3415,6 +3415,7 @@ export function lspo_object(L)
         || Number(C.i32(C.field(tmpobj, "object", "id").value) == C.TIN)))
         || Number(C.i32(C.field(tmpobj, "object", "id").value) == C.FIGURINE)))) {
         let pm = 0;
+        let lflags = 0;
         let nonpmobj = (C.i8(0));
         let i;
         let montype = C.get_table_str_opt(L, C.literal("montype"), 0);
@@ -3434,12 +3435,18 @@ export function lspo_object(L)
                 && Number(C.def_char_to_monclass(C.cell(montype, "char").value) != C.MAXMCLASSES)))) {
                 (pm = C.mkclass(C.i8(C.def_char_to_monclass(C.cell(montype, "char").value)), C.i32((512 | 32768))));
             } else {
-                for ((i = C.LOW_PM); Number(i < C.NUMMONS); (() => {const old = i; const next = C.i32((old + 1)); i = next; return old; })()) if (Number(!!(Number(!!(Number(!(C.strncmpi((C.cell((C.field((C.mons + Number(i) * C.sizes["struct permonst"]), "permonst", "pmnames").address + Number(C.NEUTRAL) * 8), "char *").value), (montype), C.i32((-1)))))
-                    || (Number(!!(Number(C.cell((C.field((C.mons + Number(i) * C.sizes["struct permonst"]), "permonst", "pmnames").address + Number(C.MALE) * 8), "char *").value != 0)
-                    && Number(!(C.strncmpi((C.cell((C.field((C.mons + Number(i) * C.sizes["struct permonst"]), "permonst", "pmnames").address + Number(C.MALE) * 8), "char *").value), (montype), C.i32((-1))))))))))
-                    || (Number(!!(Number(C.cell((C.field((C.mons + Number(i) * C.sizes["struct permonst"]), "permonst", "pmnames").address + Number(C.FEMALE) * 8), "char *").value != 0)
-                    && Number(!(C.strncmpi((C.cell((C.field((C.mons + Number(i) * C.sizes["struct permonst"]), "permonst", "pmnames").address + Number(C.FEMALE) * 8), "char *").value), (montype), C.i32((-1))))))))))) {
-                    (pm = (C.mons + Number(i) * C.sizes["struct permonst"]));
+                for (i = C.LOW_PM; i < C.NUMMONS; i++) {
+                    const species = C.mons + i * C.sizes["struct permonst"];
+                    const names = C.field(species, "permonst", "pmnames").address;
+                    const matches = gender => {
+                        const name = C.cell(names + gender * 8, "char *").value;
+                        return name && !C.strncmpi(name, montype, -1);
+                    };
+                    if (matches(C.NEUTRAL)) C.field(tmpobj, "object", "spe").value = 0;
+                    else if (matches(C.MALE)) lflags |= 2;
+                    else if (matches(C.FEMALE)) lflags |= 1;
+                    else continue;
+                    pm = species;
                     break;
                 }
             }
@@ -3447,13 +3454,12 @@ export function lspo_object(L)
             if (pm) (C.field(tmpobj, "object", "corpsenm").value = C.i32((C.field((pm), "permonst", "pmidx").value)));
  else if (Number(!(nonpmobj))) C.nhl_error(L, C.literal("Unknown montype"));
         }
-        if (Number(!!(Number(C.i32(C.field(tmpobj, "object", "id").value) == C.STATUE)
-            || Number(C.i32(C.field(tmpobj, "object", "id").value) == C.CORPSE)))) {
-            let lflags = 0;
+        const objectType = C.field(tmpobj, "object", "id").value;
+        if (objectType === C.STATUE || objectType === C.CORPSE || objectType === C.FIGURINE) {
             if (C.get_table_boolean_opt(L, C.literal("historic"), 0)) (() => {const old = lflags;const next = C.i32(C.i32(C.i32(old) | 4));lflags = next;return next;})();
             if (C.get_table_boolean_opt(L, C.literal("male"), 0)) (() => {const old = lflags;const next = C.i32(C.i32(C.i32(old) | 2));lflags = next;return next;})();
             if (C.get_table_boolean_opt(L, C.literal("female"), 0)) (() => {const old = lflags;const next = C.i32(C.i32(C.i32(old) | 1));lflags = next;return next;})();
-            (C.field(tmpobj, "object", "spe").value = C.i16(lflags));
+            if (lflags) C.field(tmpobj, "object", "spe").value = lflags;
         } else if (Number(C.i32(C.field(tmpobj, "object", "id").value) == C.EGG)) {
             (C.field(tmpobj, "object", "spe").value = C.i16((C.get_table_boolean_opt(L, C.literal("laid_by_you"), 0) ? 1 : 0)));
         } else if (Number(!(nonpmobj))) {

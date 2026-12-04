@@ -39,6 +39,9 @@
 //   game reads the key (UndoHistory.beforeKey()).
 // - With the undo option off, bare #undo and #redo do nothing but restore
 //   the screen from before '#'; ^Z goes to the game.
+// - A counted ^Z's digits reach the game, which echoes them ("Count: 87").
+//   What they changed is found while the game waits for the next key
+//   (UndoHistory.waiting()), so the ^Z itself writes back just that.
 // - Storage writes (save files in context.storage) are journalled and
 //   reversed by a travel; game.extensions (module state) is restored with
 //   the game; game.extensionRuntime is left out, and the reflection
@@ -199,7 +202,9 @@ function kindOf(obj) {
 // objects the record refers to.
 const HOST = Symbol('host field');
 const KEY_LISTS = new Map();
-function makeRecord(obj, kind) {
+// `prev`, the object's previous record when it has one, lends its key list
+// when the keys are the same, which spares building and joining them.
+function makeRecord(obj, kind, prev = null) {
     switch (kind) {
     case ARRAY:
     case TYPED: return { kind, keys: null, vals: obj.slice(), kids: null };
@@ -211,6 +216,21 @@ function makeRecord(obj, kind) {
     case SET: return { kind, keys: null, vals: [...obj], kids: null };
     default: {
         const skip = hostKeys(obj);
+        // With the same keys as `prev`, in order, the values go into an
+        // array of exactly that length and the record shares prev's key
+        // list.
+        const old = prev?.keys;
+        if (old) {
+            const n = old.length;
+            const vals = new Array(n);
+            let i = 0;
+            for (const k in obj) {
+                if (!Object.hasOwn(obj, k)) continue;
+                if (i >= n || old[i] !== k) { i = -1; break; }
+                vals[i++] = skip?.has(k) ? HOST : obj[k];
+            }
+            if (i === n) return { kind, keys: old, vals, kids: null };
+        }
         const keys = [];
         const vals = [];
         for (const k in obj) {
@@ -221,14 +241,19 @@ function makeRecord(obj, kind) {
         const id = keys.join('\0');
         let shared = KEY_LISTS.get(id);
         if (!shared) KEY_LISTS.set(id, shared = keys);
-        return { kind, keys: shared, vals, kids: null };
+        // push() leaves room for 16 more; a kept record holds just its own.
+        return { kind, keys: shared, vals: vals.slice(), kids: null };
     }
     }
 }
 
-// Different values, counting NaN equal to itself.
+// Different values by SameValue: NaN equals itself, and -0 differs from 0.
+// The port's integer arithmetic yields -0 where C has 0 (-0 * n, a sign
+// taken of 0), and a restore must put back the zero the point held, since
+// 1 / x and Object.is tell them apart (phase2/README.md, "Undo rolls the
+// whole game back": the same screens, PRNG calls and state).
 function differ(a, b) {
-    return a !== b && (a === a || b === b);
+    return !Object.is(a, b);
 }
 
 // True when `obj` still holds what `rec` recorded.
@@ -346,11 +371,13 @@ class Holder {
         this.frozen = frozen;
         // The copy of the tree at this object (copyChanges()) and the
         // capture serial it is good for, 0 when it is not; the record at
-        // which no copy could be taken; the holder whose copy holds this
+        // which no copy could be taken, and whether one never can be because
+        // the tree outgrew COPY_LIMIT; the holder whose copy holds this
         // object; and whether an array holds it.
         this.copy = null;
         this.copyAt = 0;
         this.noCopy = null;
+        this.tooBig = false;
         this.owner = null;
         this.inArray = false;
     }
@@ -377,6 +404,13 @@ const NO_KIDS = Object.freeze([]);
 // The size of a copy, past which no more objects join it, so that a change
 // re-walks a bounded tree and a failed copy costs little.
 const COPY_LIMIT = 2048;
+
+// The slots one capture may spend taking copies. A level change makes
+// thousands of objects that stay unchanged one capture later, and copying
+// them all at once would double that capture's cost; past this budget the
+// rest wait for the next capture. A copy only saves time, so taking it
+// later changes nothing else.
+const COPY_BUDGET = 16384;
 
 // A copy lists, per object of its tree, depth first, a tag, the object's
 // holder, and its slots: an object's key count and then each key and value, or an
@@ -445,6 +479,10 @@ export class Snapshots {
         // whose record changed at it or that it no longer reached (see
         // "dropped" in capture()).
         this.changed = [];
+        // Per kept point, beside each holder in `changed`, the point of its
+        // first record, so that an undo passes over the objects made after
+        // its target without reading their holders.
+        this.births = [];
         this.firstId = 0;
         // The point the game now matches, or firstId - 1 before the first.
         this.current = -1;
@@ -456,6 +494,10 @@ export class Snapshots {
         // Counts captures, for the copies; 1 before the first, so that no
         // copy is good for the capture before it.
         this.serial = 1;
+        // The slots this capture may still spend on copies (COPY_BUDGET), and
+        // whether the last pushTree() stopped at COPY_LIMIT.
+        this.copyBudget = 0;
+        this.overLimit = false;
     }
 
     get lastId() { return this.firstId + this.changed.length - 1; }
@@ -479,8 +521,23 @@ export class Snapshots {
     // record: while an object matches its record, a walk follows these. A
     // frozen object with no object children can never change or lead to one
     // that can, so no walk needs to visit it (js/display.js shares many).
-    kidsOf(rec) {
+    // `prev`, the object's previous record, lends its list when every slot
+    // that holds an object in either record holds the same one in both:
+    // most changes are to numbers and strings.
+    kidsOf(rec, prev = null) {
         if (rec.kind === TYPED) return NO_KIDS;
+        if (prev && prev.vals.length === rec.vals.length) {
+            const a = prev.vals;
+            const b = rec.vals;
+            let same = true;
+            for (let i = 0; i < b.length; i++) {
+                const v = b[i];
+                if ((v !== null && typeof v === 'object') || (a[i] !== null && typeof a[i] === 'object')) {
+                    if (v !== a[i]) { same = false; break; }
+                }
+            }
+            if (same) return prev.kids;
+        }
         let kids = NO_KIDS;
         for (const v of rec.vals) {
             if (v !== null && typeof v === 'object') {
@@ -503,7 +560,11 @@ export class Snapshots {
     // the tree's holders. False when it is not such a tree.
     pushTree(h, obj, serial, members, c, inArray) {
         const kind = kindOf(obj);
-        if (kind > ARRAY || (kind === OBJECT && hostKeys(obj)) || c.length >= COPY_LIMIT) return false;
+        if (c.length >= COPY_LIMIT) {
+            this.overLimit = true;
+            return false;
+        }
+        if (kind > ARRAY || (kind === OBJECT && hostKeys(obj))) return false;
         const k = this.holderOf(obj);
         if (k.frozen || (k.owner && k.owner !== h && k.owner.copyAt === serial)) return false;
         members.push(k);
@@ -539,10 +600,17 @@ export class Snapshots {
 
     // Copy the tree rooted at h, whose latest record is `rec`, good for
     // capture `serial`, taking its objects from the copies that held them.
+    // A tree that outgrew COPY_LIMIT (a chain of objects through nobj, of
+    // monsters through nmon) is not tried again; it would fail at the same
+    // cost each time.
     copy(h, rec, serial) {
+        if (this.copyBudget <= 0) return;
         const members = [];
         const c = [];
-        if (this.pushTree(h, h.obj, serial, members, c, h.inArray)) {
+        this.overLimit = false;
+        const ok = this.pushTree(h, h.obj, serial, members, c, h.inArray);
+        this.copyBudget -= c.length;
+        if (ok) {
             for (const m of members) {
                 if (m.owner !== h) {
                     if (m.owner) m.owner.copyAt = 0;
@@ -555,6 +623,7 @@ export class Snapshots {
             h.copy = null;
             h.copyAt = 0;
             h.noCopy = rec;
+            h.tooBig = this.overLimit;
         }
     }
 
@@ -683,6 +752,7 @@ export class Snapshots {
         const parked = [];
         const patches = [];
         const serial = ++this.serial;
+        this.copyBudget = COPY_BUDGET;
         this.walk((h, parking) => {
             if (h.frozen) return h.frozen.kids;
             const recs = h.recs;
@@ -692,12 +762,20 @@ export class Snapshots {
                 if (parking) {
                     h.copy = null;
                     h.copyAt = 0;
-                } else if (h.noCopy !== rec) this.copy(h, rec, serial);
+                } else if (h.noCopy !== rec && !h.tooBig) this.copy(h, rec, serial);
             } else {
-                rec = makeRecord(h.obj, kindOf(h.obj));
-                rec.kids = this.kidsOf(rec);
-                h.ids.push(id);
-                recs.push(rec);
+                rec = makeRecord(h.obj, kindOf(h.obj), rec);
+                rec.kids = this.kidsOf(rec, recs[recs.length - 1]);
+                // Most objects keep one or two versions: push() would leave
+                // room for 16 more in each list, so short lists are copied
+                // to their exact length instead.
+                if (recs.length >= 8) {
+                    h.ids.push(id);
+                    recs.push(rec);
+                } else {
+                    h.ids = h.ids.concat(id);
+                    h.recs = recs.concat(rec);
+                }
                 changed.push(h);
             }
             return rec.kids;
@@ -729,6 +807,7 @@ export class Snapshots {
             if (rec) for (const k of rec.kids) drop(k);
         }
         this.changed.push(changed);
+        this.births.push(Int32Array.from(changed, (h) => h.ids[0]));
         this.parkedAt.push(parked);
         this.current = id;
     }
@@ -739,18 +818,38 @@ export class Snapshots {
     // the graph as the point recorded it, following each record's children
     // rather than the live ones, so that an object a key let go of is put
     // back too. Parked levels are skipped: no key short of a whole move
-    // changes them.
-    revert() {
+    // changes them. `differing`, when given, is what differing() found with
+    // the game as it still is: only those objects are written back.
+    revert(differing = null) {
         const id = this.current;
+        const put = (h, rec) => {
+            writeRecord(h.obj, rec);
+            invalidate(h);
+        };
+        if (differing) {
+            for (const h of differing) put(h, h.at(id));
+            return;
+        }
         this.walk((h) => {
             if (h.frozen) return h.frozen.kids;
             const rec = h.at(id);
-            if (!matches(h.obj, rec)) {
-                writeRecord(h.obj, rec);
-                invalidate(h);
-            }
+            if (!matches(h.obj, rec)) put(h, rec);
             return rec.kids;
         }, null, this.serial, this.serial);
+    }
+
+    // The holders that revert() would write, found by the same walk
+    // without writing: the objects that no longer match the current point.
+    differing() {
+        const id = this.current;
+        const found = [];
+        this.walk((h) => {
+            if (h.frozen) return h.frozen.kids;
+            const rec = h.at(id);
+            if (!matches(h.obj, rec)) found.push(h);
+            return rec.kids;
+        }, null, this.serial, this.serial);
+        return found;
     }
 
     // Make the game match point `target`, from the current point: write
@@ -762,11 +861,15 @@ export class Snapshots {
         const hi = Math.max(this.current, target);
         const mark = ++this.epoch;
         for (let id = lo + 1; id <= hi; id++) {
-            for (const h of this.changed[id - this.firstId]) {
-                if (h.mark === mark) continue;
-                h.mark = mark;
+            const changed = this.changed[id - this.firstId];
+            const births = this.births[id - this.firstId];
+            for (let i = 0; i < changed.length; i++) {
                 // An object made after `target` is unreachable once every
                 // object reachable there is restored, so it is left alone.
+                if (births[i] > target) continue;
+                const h = changed[i];
+                if (h.mark === mark) continue;
+                h.mark = mark;
                 const rec = h.at(target);
                 if (rec) {
                     writeRecord(h.obj, rec);
@@ -785,6 +888,7 @@ export class Snapshots {
             // A parked level first walked at a dropped point loses the
             // records that walk made, so it is walked again when next seen.
             for (const entry of this.parkedAt.pop()) this.parkedSeen.delete(entry);
+            this.births.pop();
             for (const h of this.changed.pop()) {
                 while (h.ids.length && h.ids[h.ids.length - 1] === id) {
                     h.ids.pop();
@@ -811,6 +915,7 @@ export class Snapshots {
     prune(first) {
         while (this.firstId < first) {
             this.changed.shift();
+            this.births.shift();
             this.parkedAt.shift();
             this.firstId++;
             for (const h of this.changed[0]) {
@@ -879,6 +984,15 @@ export class UndoHistory {
     #storage = null;
     #writes = new Map();
     #pending = [];
+    // What the next travel's revert() must write: the objects that differ
+    // from the current point, as Snapshots.differing() found them once the
+    // game had read the last key that reached it, or null when not known.
+    // A counted undo's digits are keys the game reads and echoes ("Count:
+    // 87"); finding what they changed while the game waits for the next
+    // key leaves the ^Z itself only those objects to write back, rather
+    // than a walk of the whole game. Any key that reaches the game, a
+    // capture and a travel make it stale.
+    #differing = null;
 
     // `limit` is config.historyLimit, the moves kept behind the current
     // point (phase2/README.md: 1 to 250, default 100).
@@ -897,6 +1011,7 @@ export class UndoHistory {
     // and "Retention" (prune() keeps config.historyLimit moves).
     reached() {
         this.#prefix = '';
+        this.#differing = null;
         if (this.#traveling) {
             this.#traveling = false;
             return;
@@ -971,6 +1086,7 @@ export class UndoHistory {
             const request = undoRequest(this.#prefix);
             if (request) return request;
         }
+        this.#differing = null;
         if (this.#prefix === '' && this.#canRedo) state.u.uconduct.reserved1++;
         this.#prefix = extendCount(this.#prefix, code, iflags.num_pad);
         return null;
@@ -997,6 +1113,20 @@ export class UndoHistory {
         return to < s.firstId ? s.firstId : to > s.lastId ? s.lastId : to;
     }
 
+    // The game waits for a key away from a command boundary. While the keys
+    // typed since the boundary can still be an undo count, find what they
+    // changed (#differing), for the travel an undo key would make.
+    waiting(state) {
+        this.#differing = null;
+        const s = this.#snapshots;
+        if (!this.#prefix || !state.iflags.undo || this.error || s.current < s.firstId) return;
+        try {
+            this.#differing = s.differing();
+        } catch (error) {
+            this.error = error;
+        }
+    }
+
     // Put the game back at point `id`: first take back whatever happened
     // since the current point was reached, then write the differences. The
     // host then restarts the command chain, and the boundary that chain
@@ -1004,7 +1134,8 @@ export class UndoHistory {
     travel(id) {
         this.#traveling = true;
         const from = this.#snapshots.current;
-        this.#snapshots.revert();
+        this.#snapshots.revert(this.#differing);
+        this.#differing = null;
         this.#snapshots.restore(id);
         if (this.#storage) this.#travelStorage(from, id);
         // A restore rebuilds the reflection overlays from the module state

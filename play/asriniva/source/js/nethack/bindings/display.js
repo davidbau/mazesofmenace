@@ -1,3 +1,4 @@
+import {installTetherDisplay} from '../tether-display.js';
 import {createServiceForwarder} from '../../c-runtime/service-scope.js';
 import {installNativeDisplayValues} from '../native/display-values.js';
 import {createNativeAddressFields} from '../native/address-fields.js';
@@ -58,6 +59,7 @@ export function createDisplayEnvironment(services){
  }
  env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
  installNativeDisplayValues(env,services,schema,decode);
+ installTetherDisplay(env);
  env.nativeNamespace=createNativeAddressNamespace(env);
  return env;
 }

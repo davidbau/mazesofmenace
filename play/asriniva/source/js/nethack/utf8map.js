@@ -56,9 +56,10 @@ export function enableUtf8map(environment, layouts) {
         if (name === 'mixed_to_utf8') args = [address(args[0]), Number(args[1]), text(args[2]),
             address(args[3])
         ];
-        if (name === 'add_custom_urep_entry') args = [text(args[0]), transport.int(args[1]), transport
-            .uint(args[2]), text(args[3]), transport.int(args[4])
-        ];
+        if (name === 'add_custom_urep_entry') {
+            context.glyphCache = environment.enableGlyphs(layouts).services.glyphCache;
+            args = [text(args[0]), transport.int(args[1]), transport.uint(args[2]), text(args[3]), transport.int(args[4])];
+        }
         return withCEnvironment(context, source[name], ...args);
     });
     const names = Object.keys(abi.public).filter(name => !environment.hasFunction(name));

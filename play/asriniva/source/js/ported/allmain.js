@@ -786,9 +786,8 @@ export function newgame()
     C.urealtime.realtime = 0n;
     C.urealtime.start_timing = C.getnow();
 
-    C.save_currentstate();
-
     C.program_state.something_worth_saving++; /* useful data now exists */
+    C.save_currentstate();
 
     /* Success! */
     C.callLocal(welcome, C.TRUE);

@@ -1379,12 +1379,17 @@ function save_currentstate()
 {
     let nhfp;
 
+    if (!C.program_state.something_worth_saving || C.program_state.in_self_recover
+        || C.program_state.in_checkpoint)
+        return;
     C.program_state.in_checkpoint++;
     if (C.flags.ins_chkpt) {
         /* write out just-attained level, with pets and everything */
         nhfp = C.callLocal(currentlevel_rewrite);
-        if (!nhfp)
+        if (!nhfp) {
+            C.program_state.in_checkpoint--;
             return;
+        }
         if (nhfp.structlevel)
             C.bufon(nhfp.fd);
         nhfp.mode = C.WRITING;

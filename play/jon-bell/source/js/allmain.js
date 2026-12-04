@@ -2798,7 +2798,9 @@ async function _faithful_turn_over_stale_yn() {
 /* allmain.c:559: NetHack's own end-of-turn callbacks, then the extension
  * modules' end_turn listeners; with any such listener, the screen is then
  * brought up to date (phase2/extensions/API.md, "The end of a command"). */
-async function end_turn_callbacks() {
+export async function end_turn_callbacks() {
+    /* A command that already ran its world turn ran this end too (apply.js doapply). */
+    if (game._endTurnDone) return void (game._endTurnDone = false);
     if (game._pendingDeath || game.program_state?.gameover || hasHistorySeek(false)) return;
     await nh_callback_run(NHCB_END_TURN);
     const clean = game._redrawClean;
@@ -3359,7 +3361,7 @@ async function moveloop_core_faithful() {
     // the same tail driver the plain-read path uses and RETURN, exactly like
     // the eat/dig continuations above.
     if (g.occupation === learn && (g.multi | 0) >= 0) {
-        await _learn_occupation_driver();
+        await _learn_occupation_driver(_learnBegunEarlier);
         return;
     }
     // C ref: allmain.c:513 — `u.umoved = FALSE;`, immediately after the
@@ -3391,8 +3393,19 @@ async function moveloop_core_faithful() {
         g._eatCountRepeat = false;
         g.context.move = 0;
     }
-    if (!_occInsteadOfRhack && !_countRepeatInsteadOfRhack)
-        await rhack(0);
+    return await moveloop_command_faithful(preMoveUz, _preRhackMsg, { _occInsteadOfRhack, _countRepeatInsteadOfRhack, _learnBegunEarlier });
+}
+
+// The command tail can also resume a checkpoint at parse(), after the world turn.
+async function moveloop_command_faithful(preMoveUz, _preRhackMsg, {
+    _occInsteadOfRhack = false, _countRepeatInsteadOfRhack = false,
+    _learnBegunEarlier = false, resuming = false,
+} = {}) {
+    const g = game;
+    if (!_occInsteadOfRhack && !_countRepeatInsteadOfRhack) {
+        g._undoCommand = [true, preMoveUz, _preRhackMsg, _learnBegunEarlier];
+        await rhack(0, resuming);
+    }
     // C ref: allmain.c:608-609 — if (u.utotype) deferred_goto(); /* after rhack() */
     // Executes any level change scheduled by schedule_goto() (e.g. wiz_level_tele /
     if (g.u?.utotype) {
@@ -3713,177 +3726,14 @@ async function moveloop_core_faithful() {
     // of-death book schedules an 80-turn delay, but a wandering monster reaches an
     // adjacent square at turn 15 → monster_nearby() fires → stop_occupation()
     // ("You stop studying.").  The number of turns falls out of the world state,
-    // Declared as a (hoisted) function so the PRE-rhack continuation beside the
-    // eat/dig ones above can run the SAME driver when a counted repeat
+    // Shared with the PRE-rhack continuation beside the eat/dig paths, which
+    // must run the same driver when a counted repeat
     // (allmain.c:530 rhack(gc.cmd_key), the multi>0 arm at the tail below)
     // started the study — see that continuation for the C cite.
-    async function _learn_occupation_driver() {
-        let learnGuard = 0;
-        // The study's begin message ("You begin to memorize the runes.") is on
-        // _pending_message (preserved above).  Each study turn's movemon/dosounds
-        // plines + learn()'s completion line CONCATENATE onto it (pline appends with
-        // a "  " boundary).  C's update_topl/more() pages the accumulated topline
-        // whenever it overflows CO-1, freezing the screen and consuming a recorded
-        // space key — that is what flush_screen(1) does here (it splits at the
-        // recorded message-join boundaries and more()s each overflow page via
-        // nhgetch).  We flush AFTER each turn so the spaces are consumed at C's
-        // page points, keeping the recorded-step alignment (otherwise the surplus
-        // spaces leak to rhack as "Unknown command" and JS races ahead into the
-        // next command's RNG).
-        let interrupted = false;
-        // Per-STUDY reset of the "You stop studying." coordination flag (once, before
-        // the study's turns run — NOT per loop-iteration).  js/mhitu.js stop_occupation
-        // sets g._studyStopMsg when a monster attack interrupts the study mid-combat,
-        // so the message prints exactly once even across a monster's multiple same-turn
-        // hits AND across the (deferred-clear) extra driver turn — the deferred-clear
-        // path below (stop_occupation_learn) checks the same flag and skips its own,
-        // mis-positioned re-emission.  This mirrors C, where a single stop_occupation()
-        // both prints "You stop studying." and clears go.occupation so re-entry can't
-        // re-emit; here the clear is deferred, so the flag carries the "already emitted"
-        // signal across this study's turns.  It is reset here (once per study, since the
-        // driver is entered once per read/study command) rather than per iteration —
-        // resetting each iteration re-armed the message on the second driver turn and
-        // produced a duplicate "You stop studying." AFTER the knockback line, whose
-        // the wizard-mode "Die?"/savelife death event's keystroke desync.
-        g._studyStopMsg = false;
-        while (g.occupation === learn && learnGuard++ < 4096) {
-            // C allmain.c:243-446 — one full per-turn world block (movemon + HEAD;
-            // svm.moves++ inside).  Drains the per-turn RNG (mcalcmove, dosounds,
-            // gethungry, monster moves) exactly as C records it during the study.
-            // pline()s from this turn append onto the study topline (_pending_message).
-            if (learnGuard > 1 || !_learnBegunEarlier) {
-                if (learnGuard > 1)
-                    await moveloop_sanity_check();
-                await faithful_moveloop_turn();
-            }
-            /* C allmain.c:453-470 — each moveloop_core invocation ends with the
-             * once-per-input redraw tail; hallucinating, it is a run of DISPLAY-
-             * stream draws (see_monsters/see_objects/see_traps) after EVERY study
-             * turn, not once after the whole study (cf. the engrave driver). */
-            find_ac(); // C allmain.c:453, every moveloop_core invocation
-            await faithful_input_redraw();
-            // C allmain.c:471-472: update visibility before the occupation
-            // callback and monster_nearby(), including after moving bubbles.
-            if (g.vision_full_recalc) {
-                vision_recalc(0);
-                g.vision_full_recalc = 0;
-            }
-            /* C mhitu.c stop_occupation() (allmain.c:684-693) clears go.occupation
-             * the instant a monster attack interrupts the study; js/mhitu.js only
-             * emits the message (g._studyStopMsg) and defers the clear.  Apply the
-             * clear here so C's allmain.c:556 callback is never reached. */
-            if (g._studyStopMsg && g.occupation === learn)
-                g.occupation = null;
-            // C allmain.c:484 — `if (gm.multi >= 0 && go.occupation)`: a helpless
-            // hero (multi < 0, e.g. potionbreathe's nomul(-5)) neither runs the
-            // callback nor reaches monster_nearby() (allmain.c:503); the
-            // occupation stays set and the next moveloop_core runs another world
-            // block until multi counts back up to 0.
-            if ((g.multi | 0) < 0)
-                continue;
-            // C allmain.c:556 — (*go.occupation)() == learn(); 0 ends the study.
-            // learn()'s completion line ("You learn ..." / "You add ...") also
-            // appends onto the study topline.
-            // A stop_occupation() inside the world block already cleared
-            // go.occupation; C then never calls the callback (allmain.c:556).
-            const r = (g.occupation === learn) ? await learn() : 1;
-            if (r === 0)
-                g.occupation = null;
-            else if (g.occupation !== learn)
-                // The world turn's own stop_occupation() (distfleeck/dochugw,
-                // allmain.c:684) already printed "You stop studying." and cleared
-                // go.occupation: C has no further turn (allmain.c:485-565).
-                interrupted = true;
-            // C allmain.c:562-565 — monster_nearby() → stop_occupation() (only while
-            // the study is still active).  When a hostile monster is adjacent the
-            // study is interrupted; stop_occupation plines "You stop studying." onto
-            // the topline.  The interrupt fires DURING this turn's world block in C
-            // (dochugw, the instant the monster moves adjacent), so this turn IS the
-            // last turn — no separate post-occupation turn follows (unlike the
-            // normal-completion case, where C runs one more world turn after learn()
-            // returns 0).
-            // C allmain.c:503-509 runs this check AFTER the occupation callback and
-            // then `return`s with context.move still 1, so (unlike a stop inside the
-            // world block above) the NEXT moveloop_core runs one more world block
-            // before rhack() reads a key: `interrupted` stays false and the
-            // monster ATTACK already emitted "You stop studying." inside the world
-            // block (g._studyStopMsg, set by js/mhitu.js stop_occupation), C's stop
-            // happened there and no extra block follows; this check is then only the
-            // deferred clear.
-            if (g.occupation === learn && monster_nearby()) {
-                const stoppedInBlock = !!g._studyStopMsg;
-                await stop_occupation_learn();
-                if (stoppedInBlock)
-                    interrupted = true;
-            }
-            // C allmain.c:473-509: the occupation return does not flush the map
-            // unless guarded bot()/timebot() calls curs_on_u().  Drain deferred
-            // update_topl pages without advancing the physical map otherwise;
-            // display_nhwindow(WIN_MESSAGE) can still page it on a later turn.
-            // C allmain.c:509 — runmode_delay_output() after the occupation callback:
-            // with run=8 left by a just-ended travel, hack.c:2996-3016 sets time_botl
-            // and paints T: on every moves % 7 == 0 turn (see the tin driver above).
-            /* C allmain.c:509 — runmode_delay_output() after the occupation
-             * callback and monster_nearby(), before the return.  With run=8
-             * left by a just-ended travel, RUN_LEAP sets time_botl on every
-             * moves % 7 == 0 turn (hack.c:3007-3029), so the next iteration's
-             * allmain.c:474 timebot() paints T: mid-study (rb441 step 217). */
-            await runmode_delay_output();
-            const repaintStudy = !!(g.disp?.botl || g.disp?.botlx || g.disp?.time_botl);
-            await moveloop_status_paint(); // C allmain.c:474 — guarded status paint
-            await flush_screen(1, repaintStudy);
-        }
-        // C ref: allmain.c:543-565 — when the study completes NORMALLY (learn()
-        // returned 0), C's outer for(;;) re-enters moveloop_core ONCE MORE with
-        // context.move still 1 and runs a full NORMAL post-occupation turn (its
-        // after the create-monster study completes) BEFORE rhack reads the next
-        // recorded command.  Run that turn eagerly here (the dig-driver pattern),
-        // then suppress the next head's spurious block (context.move = 0).  In the
-        // INTERRUPT case this is skipped: stop_occupation fired DURING the last
-        // turn's world block (which already ran), so no extra turn follows.
-        if (!interrupted) {
-            await moveloop_sanity_check();
-            await faithful_moveloop_turn();
-            /* C allmain.c:453-471 — this turn's moveloop_core runs its redraw
-             * tail (see_monsters/see_objects/see_traps) BEFORE vision_recalc(0),
-             * so a light carried by a monster in movemon (mon.c:1332 sets
-             * vision_full_recalc) is still lighting its old squares while
-             * see_objects() newsym()s them.  Run the tail here, ahead of the
-             * recalc, and keep the next invocation from repeating it. */
-            await faithful_input_redraw();
-            g._ff_input_tail_done = true;
-            if (g.vision_full_recalc) {
-                vision_recalc(0);
-                g.vision_full_recalc = 0;
-            }
-            await moveloop_status_paint(); // C allmain.c:474 — guarded status paint
-            // C allmain.c:473-480 flushes through curs_on_u() only when
-            // status is pending; moveloop_status_paint() already does that.
-            // A following prompt's more() must retain that last physical map.
-            // C allmain.c:473-509: only the guarded curs_on_u() above flushes
-            // the map before rhack. Drain deferred pages without painting later
-            // monster moves over the standing study message (tty/topl.c:390).
-            await flush_screen(1, false);
-        }
-        /* An interrupted study falls through to rhack() inside the SAME C
-         * moveloop_core call (allmain.c:494-496), so the once-per-input
-         * redraw tail (allmain.c:453-470) already ran in the loop above; the
-         * next JS invocation must not repeat it before reading the key (an
-         * extra hallucinatory see_monsters() draw on the DISPLAY rng). */
-        if (interrupted)
-            g._ff_input_tail_done = true;
-        // C allmain.c:197-198 checks sanity once per moveloop_core call.
-        // The driver already ran the incoming call's check (including the
-        // eager turn after completion); the next JS invocation resumes at
-        // that call's input, just as the engraving driver does.
-        g._ff_sanity_done = true;
-        g.context = g.context || {};
-        g.context.move = 0;
-    }
     // (rhack above just dispatched 'r' → doread → study_book) still drives the
     // study from here.
     if (g.occupation === learn && (g.multi | 0) >= 0)
-        await _learn_occupation_driver();
+        await _learn_occupation_driver(_learnBegunEarlier);
     // ===================== go.occupation DRIVER — OPENTIN (faithful) ==============
     // C ref: allmain.c:485-509 — rhack just dispatched 'e' → doeat → start_tin
     // (eat.c:1723), which plined "It is not so easy to open this tin." and set
@@ -5518,6 +5368,171 @@ async function moveloop_core_faithful() {
     if (g.occupation === dig) await _dig_occupation_driver();
 }
 
+async function _learn_occupation_driver(_learnBegunEarlier = false) {
+    const g = game;
+    let learnGuard = 0;
+    // The study's begin message ("You begin to memorize the runes.") is on
+    // _pending_message (preserved above).  Each study turn's movemon/dosounds
+    // plines + learn()'s completion line CONCATENATE onto it (pline appends with
+    // a "  " boundary).  C's update_topl/more() pages the accumulated topline
+    // whenever it overflows CO-1, freezing the screen and consuming a recorded
+    // space key — that is what flush_screen(1) does here (it splits at the
+    // recorded message-join boundaries and more()s each overflow page via
+    // nhgetch).  We flush AFTER each turn so the spaces are consumed at C's
+    // page points, keeping the recorded-step alignment (otherwise the surplus
+    // spaces leak to rhack as "Unknown command" and JS races ahead into the
+    // next command's RNG).
+    let interrupted = false;
+    // Per-STUDY reset of the "You stop studying." coordination flag (once, before
+    // the study's turns run — NOT per loop-iteration).  js/mhitu.js stop_occupation
+    // sets g._studyStopMsg when a monster attack interrupts the study mid-combat,
+    // so the message prints exactly once even across a monster's multiple same-turn
+    // hits AND across the (deferred-clear) extra driver turn — the deferred-clear
+    // path below (stop_occupation_learn) checks the same flag and skips its own,
+    // mis-positioned re-emission.  This mirrors C, where a single stop_occupation()
+    // both prints "You stop studying." and clears go.occupation so re-entry can't
+    // re-emit; here the clear is deferred, so the flag carries the "already emitted"
+    // signal across this study's turns.  It is reset here (once per study, since the
+    // driver is entered once per read/study command) rather than per iteration —
+    // resetting each iteration re-armed the message on the second driver turn and
+    // produced a duplicate "You stop studying." AFTER the knockback line, whose
+    // the wizard-mode "Die?"/savelife death event's keystroke desync.
+    g._studyStopMsg = false;
+    while (g.occupation === learn && learnGuard++ < 4096) {
+        // C allmain.c:243-446 — one full per-turn world block (movemon + HEAD;
+        // svm.moves++ inside).  Drains the per-turn RNG (mcalcmove, dosounds,
+        // gethungry, monster moves) exactly as C records it during the study.
+        // pline()s from this turn append onto the study topline (_pending_message).
+        if (learnGuard > 1 || !_learnBegunEarlier) {
+            if (learnGuard > 1)
+                await moveloop_sanity_check();
+            await faithful_moveloop_turn();
+        }
+        /* C allmain.c:453-470 — each moveloop_core invocation ends with the
+         * once-per-input redraw tail; hallucinating, it is a run of DISPLAY-
+         * stream draws (see_monsters/see_objects/see_traps) after EVERY study
+         * turn, not once after the whole study (cf. the engrave driver). */
+        find_ac(); // C allmain.c:453, every moveloop_core invocation
+        await faithful_input_redraw();
+        // C allmain.c:471-472: update visibility before the occupation
+        // callback and monster_nearby(), including after moving bubbles.
+        if (g.vision_full_recalc) {
+            vision_recalc(0);
+            g.vision_full_recalc = 0;
+        }
+        /* C mhitu.c stop_occupation() (allmain.c:684-693) clears go.occupation
+         * the instant a monster attack interrupts the study; js/mhitu.js only
+         * emits the message (g._studyStopMsg) and defers the clear.  Apply the
+         * clear here so C's allmain.c:556 callback is never reached. */
+        if (g._studyStopMsg && g.occupation === learn)
+            g.occupation = null;
+        // C allmain.c:484 — `if (gm.multi >= 0 && go.occupation)`: a helpless
+        // hero (multi < 0, e.g. potionbreathe's nomul(-5)) neither runs the
+        // callback nor reaches monster_nearby() (allmain.c:503); the
+        // occupation stays set and the next moveloop_core runs another world
+        // block until multi counts back up to 0.
+        if ((g.multi | 0) < 0)
+            continue;
+        // C allmain.c:556 — (*go.occupation)() == learn(); 0 ends the study.
+        // learn()'s completion line ("You learn ..." / "You add ...") also
+        // appends onto the study topline.
+        // A stop_occupation() inside the world block already cleared
+        // go.occupation; C then never calls the callback (allmain.c:556).
+        const r = (g.occupation === learn) ? await learn() : 1;
+        if (r === 0)
+            g.occupation = null;
+        else if (g.occupation !== learn)
+            // The world turn's own stop_occupation() (distfleeck/dochugw,
+            // allmain.c:684) already printed "You stop studying." and cleared
+            // go.occupation: C has no further turn (allmain.c:485-565).
+            interrupted = true;
+        // C allmain.c:562-565 — monster_nearby() → stop_occupation() (only while
+        // the study is still active).  When a hostile monster is adjacent the
+        // study is interrupted; stop_occupation plines "You stop studying." onto
+        // the topline.  The interrupt fires DURING this turn's world block in C
+        // (dochugw, the instant the monster moves adjacent), so this turn IS the
+        // last turn — no separate post-occupation turn follows (unlike the
+        // normal-completion case, where C runs one more world turn after learn()
+        // returns 0).
+        // C allmain.c:503-509 runs this check AFTER the occupation callback and
+        // then `return`s with context.move still 1, so (unlike a stop inside the
+        // world block above) the NEXT moveloop_core runs one more world block
+        // before rhack() reads a key: `interrupted` stays false and the
+        // monster ATTACK already emitted "You stop studying." inside the world
+        // block (g._studyStopMsg, set by js/mhitu.js stop_occupation), C's stop
+        // happened there and no extra block follows; this check is then only the
+        // deferred clear.
+        if (g.occupation === learn && monster_nearby()) {
+            const stoppedInBlock = !!g._studyStopMsg;
+            await stop_occupation_learn();
+            if (stoppedInBlock)
+                interrupted = true;
+        }
+        // C allmain.c:473-509: the occupation return does not flush the map
+        // unless guarded bot()/timebot() calls curs_on_u().  Drain deferred
+        // update_topl pages without advancing the physical map otherwise;
+        // display_nhwindow(WIN_MESSAGE) can still page it on a later turn.
+        // C allmain.c:509 — runmode_delay_output() after the occupation callback:
+        // with run=8 left by a just-ended travel, hack.c:2996-3016 sets time_botl
+        // and paints T: on every moves % 7 == 0 turn (see the tin driver above).
+        /* C allmain.c:509 — runmode_delay_output() after the occupation
+         * callback and monster_nearby(), before the return.  With run=8
+         * left by a just-ended travel, RUN_LEAP sets time_botl on every
+         * moves % 7 == 0 turn (hack.c:3007-3029), so the next iteration's
+         * allmain.c:474 timebot() paints T: mid-study (rb441 step 217). */
+        await runmode_delay_output();
+        const repaintStudy = !!(g.disp?.botl || g.disp?.botlx || g.disp?.time_botl);
+        await moveloop_status_paint(); // C allmain.c:474 — guarded status paint
+        await flush_screen(1, repaintStudy);
+    }
+    // C ref: allmain.c:543-565 — when the study completes NORMALLY (learn()
+    // returned 0), C's outer for(;;) re-enters moveloop_core ONCE MORE with
+    // context.move still 1 and runs a full NORMAL post-occupation turn (its
+    // after the create-monster study completes) BEFORE rhack reads the next
+    // recorded command.  Run that turn eagerly here (the dig-driver pattern),
+    // then suppress the next head's spurious block (context.move = 0).  In the
+    // INTERRUPT case this is skipped: stop_occupation fired DURING the last
+    // turn's world block (which already ran), so no extra turn follows.
+    if (!interrupted) {
+        await moveloop_sanity_check();
+        await faithful_moveloop_turn();
+        /* C allmain.c:453-471 — this turn's moveloop_core runs its redraw
+         * tail (see_monsters/see_objects/see_traps) BEFORE vision_recalc(0),
+         * so a light carried by a monster in movemon (mon.c:1332 sets
+         * vision_full_recalc) is still lighting its old squares while
+         * see_objects() newsym()s them.  Run the tail here, ahead of the
+         * recalc, and keep the next invocation from repeating it. */
+        await faithful_input_redraw();
+        g._ff_input_tail_done = true;
+        if (g.vision_full_recalc) {
+            vision_recalc(0);
+            g.vision_full_recalc = 0;
+        }
+        await moveloop_status_paint(); // C allmain.c:474 — guarded status paint
+        // C allmain.c:473-480 flushes through curs_on_u() only when
+        // status is pending; moveloop_status_paint() already does that.
+        // A following prompt's more() must retain that last physical map.
+        // C allmain.c:473-509: only the guarded curs_on_u() above flushes
+        // the map before rhack. Drain deferred pages without painting later
+        // monster moves over the standing study message (tty/topl.c:390).
+        await flush_screen(1, false);
+    }
+    /* An interrupted study falls through to rhack() inside the SAME C
+     * moveloop_core call (allmain.c:494-496), so the once-per-input
+     * redraw tail (allmain.c:453-470) already ran in the loop above; the
+     * next JS invocation must not repeat it before reading the key (an
+     * extra hallucinatory see_monsters() draw on the DISPLAY rng). */
+    if (interrupted)
+        g._ff_input_tail_done = true;
+    // C allmain.c:197-198 checks sanity once per moveloop_core call.
+    // The driver already ran the incoming call's check (including the
+    // eager turn after completion); the next JS invocation resumes at
+    // that call's input, just as the engraving driver does.
+    g._ff_sanity_done = true;
+    g.context = g.context || {};
+    g.context.move = 0;
+}
+
 function _run_commit_result(g) {
     if (!g._resultMessage) return;
     const line = g._resultMessage;
@@ -5575,13 +5590,18 @@ export async function _flushTrailingWorldBlock() {
 // callers observe the game-over they are testing for.  A caller that ignores the
 // flag and loops again re-enters with program_state.exiting still set and gets
 // the throw, so runSegment still terminates and no loop spins.
-export async function moveloop_core() {
+export async function moveloop_core(resuming = false) {
     if (game?.program_state?.exiting) {
         const over = new Error('nh_terminate: game over');
         over.status = 0;
         throw over;
     }
     try {
+        if (resuming) {
+            const [faithful, level, message, studying] = game._undoCommand;
+            return faithful ? await moveloop_command_faithful(level, message, { _learnBegunEarlier: studying, resuming: true })
+                : await moveloop_command(level, message, true);
+        }
         if (await moveloop_core_impl()) return await moveloop_core_faithful();
         return;
     } catch (e) {
@@ -5840,7 +5860,13 @@ async function moveloop_core_impl() {
     // Read and execute one command
     // The message channel before the command ran — see the clear below.
     const _preRhackMsg = g._pending_message || '';
-    await rhack(0);
+    return await moveloop_command(preMoveUz, _preRhackMsg);
+}
+
+async function moveloop_command(preMoveUz, _preRhackMsg, resuming = false) {
+    const g = game;
+    g._undoCommand = [false, preMoveUz, _preRhackMsg];
+    await rhack(0, resuming);
     // C ref: tty_nhgetch — the C TTY layer clears the topline message at the
     // START of each nhgetch call (before reading the key), AFTER capturing the
     // current screen state.  This means a pline message set during a move=0

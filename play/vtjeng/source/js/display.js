@@ -5308,6 +5308,16 @@ export function classify_terrain(state = game) {
 // type and switch_terrain() reclassifies it. C keeps two alternating blstats
 // copies; their texts can differ only when terrain_typ returns to 0 before
 // both copies were refreshed, so one cache serves here.
+// C's gb.blstats[2][BL_TERRAIN]: bot() fills the bank that
+// gn.now_or_before_idx selects, and each bank keeps the a_int and text it
+// last stored. Both start zeroed (STONE, ""), so a restored game whose
+// terrain_typ stays STONE shows no terrain until a bank has held another
+// type.
+function _terrainStatusBank(state = game) {
+    state.bl_terrain ??= [{ a_int: STONE, val: '' }, { a_int: STONE, val: '' }];
+    return state.bl_terrain[state.gb?.now_or_before_idx ?? 0];
+}
+
 function _terrainStatus(state = game) {
     state.iflags ??= {};
     // botl.c:1262. A new game's level arrival sets MAX_TYPE; a restored
@@ -5315,7 +5325,7 @@ function _terrainStatus(state = game) {
     if (state.iflags.terrain_typ === MAX_TYPE)
         classify_terrain(state);
     const typ = state.iflags.terrain_typ;
-    const cache = state.bl_terrain ??= { a_int: STONE, val: '' };
+    const cache = _terrainStatusBank(state);
     if (cache.a_int !== typ) {
         cache.val = TERRAIN_DESCRIPTIONS[typ] ?? '';
         cache.a_int = typ;
@@ -5332,10 +5342,12 @@ function _optionalStatusEntries() {
         fields.push({ field: 'armor', text: armor_status(game) });
     }
     if (game.flags?.terrainstatus) {
-        fields.push({ field: 'terrain', text: _terrainStatus(game) });
+        // The tty draws the text it was last sent (_deliverStatusTerrain()).
+        const text = _terrainStatus(game);
+        fields.push({ field: 'terrain', text: game._statusTerrainShown ?? text });
     } else {
         // botl.c:1270-1272: clear the text and mark "none of the above".
-        game.bl_terrain = { a_int: MAX_TYPE, val: '' };
+        Object.assign(_terrainStatusBank(game), { a_int: MAX_TYPE, val: '' });
     }
     return fields;
 }
@@ -5751,6 +5763,19 @@ function _statusLevelDescription(u, short = false) {
     return `${label}:${depth(u.uz)}`;
 }
 
+// The level description the tty shows. wintty.c shrink_dlvl(1) rewrites
+// status_vals[BL_LEVELDESC] as "Dl" plus the text from its colon, and the
+// next make_things_fit() undoes it with shrink_dlvl(0), which writes "Dlvl"
+// whatever label the core sent ("Tutorial:1" comes back as "Dlvl:1"). The
+// tty keeps that text until the core sends BL_LEVELDESC again
+// (_deliverStatusLevel()); game._statusDlvlRewritten marks it.
+function _statusLevelShown(u, short = false) {
+    const text = _statusLevelDescription(u, short);
+    const colon = text.indexOf(':');
+    return !short && game._statusDlvlRewritten && colon >= 0
+        ? `Dlvl${text.slice(colon)}` : text;
+}
+
 // C ref: botl.c describe_level() (441-477). dflgs bit 1 appends the
 // trailing space used by status fields; bit 2 expands an ordinary dungeon
 // level to the source's livelog form and appends its branch name. The result
@@ -5923,7 +5948,7 @@ function _statusLine2Configuration(capacity) {
     let shortLevel = false;
     const build = () => {
         const capacityText = _capacityStatus(capacity, capacityLevel);
-        return `${_statusLevelDescription(u, shortLevel)} ${_statusVitals(u)}${time}${_hungerStatus(u)}${capacityText
+        return `${_statusLevelShown(u, shortLevel)} ${_statusVitals(u)}${time}${_hungerStatus(u)}${capacityText
             ? ` ${capacityText}` : ''}${capacityPadding}${_statusConditions(u, conditionLevel)}${optional}`;
     };
     let status = build();
@@ -5956,6 +5981,8 @@ function _statusLine2Configuration(capacity) {
         shortLevel = true;
         status = build();
     }
+    if (shortLevel && _statusLevelDescription(u).includes(':'))
+        game._statusDlvlRewritten = true;
     // make_things_fit() begins the next flush with shrink_enc(0), which
     // writes the same blank back; only tty_status_update(BL_CAP) removes it.
     if (capacityPadding) game._statusCapacityBlank = true;
@@ -5978,7 +6005,7 @@ function _statusLine3DetailsConfiguration() {
     const versionFieldLength = version ? version.length + 1 : 0;
     let conditionLevel = 0;
     let shortLevel = false;
-    const prefix = () => `${_statusLevelDescription(u, shortLevel)}${time}`;
+    const prefix = () => `${_statusLevelShown(u, shortLevel)}${time}`;
     let conditions = _statusConditions(u, conditionLevel);
     const nominalLength = () => prefix().length + conditions.length
         + optional.length + versionFieldLength;
@@ -5987,6 +6014,8 @@ function _statusLine3DetailsConfiguration() {
         conditions = _statusConditions(u, conditionLevel);
     }
     if (nominalLength() > TTY_STATUS_WIDTH) shortLevel = true;
+    if (shortLevel && _statusLevelDescription(u).includes(':'))
+        game._statusDlvlRewritten = true;
 
     return { conditionLevel, shortLevel, time, version };
 }
@@ -6285,7 +6314,7 @@ function _statusLine2Fields(capacityValue) {
     } = configuration;
     const fields = [
         _statusField(
-            _statusLevelDescription(u, shortLevel),
+            _statusLevelShown(u, shortLevel),
             _fieldOwner('dungeon-level'),
         ),
         _statusField(' '),
@@ -6366,7 +6395,7 @@ function _statusLine3DetailsFields() {
     const { conditionLevel, shortLevel, time, version } = configuration;
     const fields = [
         _statusField(
-            _statusLevelDescription(u, shortLevel),
+            _statusLevelShown(u, shortLevel),
             _fieldOwner('dungeon-level'),
         ),
     ];
@@ -6754,7 +6783,8 @@ function _statusFieldData(field, valueSnapshot = null) {
     case 'weapon': return { text: weapon_status(game) };
     case 'armor': return { text: armor_status(game) };
     // compare_blstats() compares BL_TERRAIN by its a_int, terrain_typ.
-    case 'terrain': return { text: _terrainStatus(game), compareValue: game.bl_terrain.a_int };
+    case 'terrain': return { text: _terrainStatus(game), compareValue: _terrainStatusBank(game).a_int,
+        compareByValue: true };
     default: return { text: '' };
     }
 }
@@ -7016,7 +7046,8 @@ function _statusFieldNotice(gb, fld, data, updateAll) {
     const compareValue = data.compareValue ?? value;
     const changed = gb.status_hilite_compare_value[1][fld] !== compareValue
         || Boolean(data.percentChange)
-        || gb.status_hilite_text[1][fld] !== (data.text ?? null);
+        || (!data.compareByValue
+            && gb.status_hilite_text[1][fld] !== (data.text ?? null));
     const until = gb.status_hilite_times?.[0]?.[fld] ?? 0;
     const expired = !updateAll && !changed && !game.multi && until > 0
         && until < (gb.bl_hilite_moves ?? 0)
@@ -7064,6 +7095,39 @@ function _deliverStatusGold() {
         _statusFieldData('gold'), updateAll);
     if (updateAll || changed || expired)
         game._statusGoldShown = _currentStatusGoldSymbol();
+}
+
+// C ref: botl.c eval_notify_windowport_field() for BL_TERRAIN, and the
+// status_vals[BL_TERRAIN] string wintty.c keeps for it. compare_blstats()
+// compares terrain by a_int alone, so a bank that took the new type's text
+// while the other bank holds the same a_int with older text (each bank
+// starts as STONE with no text) is not sent, and the tty keeps the text it
+// was last sent: a full redraw after a menu shows no "Stone" if the field
+// was last sent empty. Call this after _beginStatusHilitePass() and before
+// laying out the status rows.
+function _deliverStatusTerrain() {
+    const field = STATUS_FIELDS.find(row => row.key === 'terrain');
+    if (!_statusFieldEnabled(field, game)) return;
+    const updateAll = Boolean(game._statusHiliteUpdateAll
+        || game._statusGoldUpdateAll);
+    const data = _statusFieldData('terrain');
+    const { changed, expired } = _statusFieldNotice(game.gb, field.fld, data,
+        updateAll);
+    if (updateAll || changed || expired) game._statusTerrainShown = data.text;
+}
+
+// C ref: botl.c eval_notify_windowport_field() for BL_LEVELDESC. When the
+// core sends the field, wintty.c tty_status_update() stores the full text and
+// resets dlvl_shrinklvl, which ends a shrink_dlvl() rewrite
+// (_statusLevelShown()). Call this after _beginStatusHilitePass() and before
+// laying out the status rows.
+function _deliverStatusLevel() {
+    const field = STATUS_FIELDS.find(row => row.key === 'dungeon-level');
+    const updateAll = Boolean(game._statusHiliteUpdateAll
+        || game._statusGoldUpdateAll);
+    const { changed, expired } = _statusFieldNotice(game.gb, field.fld,
+        _statusFieldData('dungeon-level'), updateAll);
+    if (updateAll || changed || expired) game._statusDlvlRewritten = false;
 }
 
 // C ref: botl.c evaluate_and_notify_windowport() for BL_HD, and the
@@ -8249,6 +8313,8 @@ export function bot_now() {
     _deliverStatusGold();
     _deliverStatusTime();
     _deliverStatusHD();
+    _deliverStatusTerrain();
+    _deliverStatusLevel();
     game._statusDeliveredConditions = new Set(
         _statusConditionEntries(game.u).map(({ option }) => option),
     );
@@ -8383,6 +8449,12 @@ function _stat_update_time() {
                 // stat_update_time() updates only BL_TIME. Keep the rest of
                 // the last supplied status values unless the wider counter
                 // makes this row overflow and invokes make_things_fit().
+                if (key === 'dungeon-level' && field.text?.startsWith('Dl:')
+                    && !freshByOwner.get(key)?.text?.startsWith('Dl:')) {
+                    // make_things_fit() first undoes the last flush's
+                    // shrink_dlvl(1) with shrink_dlvl(0) (_statusLevelShown()).
+                    return { ...field, text: `Dlvl${field.text.slice(2)}` };
+                }
                 return key === 'time' ? (timeField ?? field) : field;
             });
             const nominalWidth = (list) => list.reduce(

@@ -338,7 +338,7 @@ export function use_stethoscope(obj)
     }
     if ((mtmp = C.m_at(rx, ry)) != 0) {
         let mnm = C.x_monnam(mtmp, C.ARTICLE_A, 0,
-                                   C.SUPPRESS_IT | C.SUPPRESS_INVISIBLE, 0);
+                                   C.SUPPRESS_IT | C.SUPPRESS_INVISIBLE | 0x10 /* SUPPRESS_MAPPEARANCE */, 0);
 
         /* gb.bhitpos needed by mstatusline() iff mtmp is a long worm */
         C.gb.bhitpos.x = rx, C.gb.bhitpos.y = ry;

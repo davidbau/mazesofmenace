@@ -1,3 +1,4 @@
+import { exposeCheckpointFields } from '../checkpoint-fields.js';
 import * as CAdapter from '../../c-runtime/adapter-factories.js';
 import {applyRecordAliases,createFieldAliases,applyPrototypeAliases} from '../header-aliases.js';
 import * as Crt from '../../c-runtime/adapter-memory.js';
@@ -48,5 +49,6 @@ export function createSaveEnvironment(services,layout) {
         const call=services[name];
         env[name]=(...args)=>args.some(value=>value?.reference)?withReferences(args,converted=>call(...converted)):call(...args);
     }
+    exposeCheckpointFields(env.program_state, memory);
     return env;
 }

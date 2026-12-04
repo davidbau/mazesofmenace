@@ -1674,7 +1674,7 @@ function notice_mon(mtmp)
             C.set_msg_xy(mtmp.mx, mtmp.my);
             C.You("%s %s.", C.canseemon(mtmp) ? "see" : "notice",
                 C.x_monnam(mtmp,
-                     mtmp.mtame ? C.ARTICLE_YOUR
+                     (mtmp.mtame && !C.Hallucination) ? C.ARTICLE_YOUR
                      : (Number(Boolean(!C.has_mgivenname(mtmp)
                         && !C.type_is_pname(mtmp.data)))) ? C.ARTICLE_A
                      : C.ARTICLE_NONE,

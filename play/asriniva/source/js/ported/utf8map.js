@@ -162,7 +162,8 @@ export function add_custom_urep_entry(
         gdc.details = 0;
         gdc.details_end = 0;
     }
-    details = C.find_matching_customization(customization_name,
+    if (C.glyphCache?.restoringBase?.has(glyphidx) !== false)
+        details = C.find_matching_customization(customization_name,
                                           C.custom_ureps, which_set); /* FIXME */
     if (details) {
         while (details) {

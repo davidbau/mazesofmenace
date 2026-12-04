@@ -268,6 +268,9 @@ const wallSet = uz => In_mines(uz) ? 'Mines' : In_hell(uz) ? 'Gehennom' : Is_kno
  */
 function levelDocument(ledger, view, base) {
     const part = `level:${ledger}`, uz = ledgerLevel(ledger), { level } = view;
+    // C getlev() reconstructs a stored level's doorindex from its last main room.
+    const lastRoom = level.rooms[level.nroom - 1], doorindex = view.stored
+        ? (lastRoom?.fdoor | 0) + (lastRoom?.doorct | 0) : level.doorindex;
     const ctx = { ...base, part, wallSet: wallSet(uz) };
     const rooms = [...level.rooms.slice(0, level.nroom), ...(level._subrooms ?? []).slice(0, level._nsubroom | 0)];
     ctx.roomIds = new Map(rooms.map((r, i) => [r, `room:${i < level.nroom ? i : SUBROOM_BASE + i - level.nroom}`]));
@@ -300,7 +303,7 @@ function levelDocument(ledger, view, base) {
         // save.c:570: a stored level keeps stasis_until relative to the move it was left on
         flags: encode(F.LEVEL_FLAGS, { ...level.flags, stasis_until: (level.flags.stasis_until | 0) + (view.stored ? view.omoves : 0) }, ctx),
         arrival: { upDestination: F.arrivalDestination.enc(view.updest, ctx), downDestination: F.arrivalDestination.enc(view.dndest, ctx) },
-        map: mapDocument(level, ctx), doors: level.doors.slice(0, level.doorindex).map(point.enc),
+        map: mapDocument(level, ctx), doors: level.doors.slice(0, doorindex).map(point.enc),
         rooms: keyed(roomRecords), roomOrder: ids(roomRecords),
         entities: {
             monsters: entities(ctx, part, 'm_id', m => encode(F.MONSTER, m, ctx)),

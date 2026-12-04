@@ -640,9 +640,7 @@ export function explode(x, y, type, dam, olet, expltype)
                 C.rehumanize();
             } else {
                 if (olet == C.MON_EXPLODE) {
-                    if (generic) /* explosion was unseen; str=="explosion", */
-                        ; /* svk.killer.name=="gas spore's explosion". */
-                    else if (!C.samePtr(str, C.svk.killer.name) && !C.samePtr(str, hallu_buf))
+                    if (generic ? str === "explosion" : !C.samePtr(str, C.svk.killer.name) && !C.samePtr(str, hallu_buf))
                         C.Strcpy(C.svk.killer.name, str);
                     C.svk.killer.format = C.KILLED_BY_AN;
                 } else if (olet == C.TRAP_EXPLODE) {

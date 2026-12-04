@@ -13,7 +13,7 @@
 //                            that never mutate and can be shared by reference
 //   CLONE                    symbol for custom cloners (js/game.js GameMap/Location)
 //   copyGraph(value)         detached save copy, including immutable cells and buffer aliases
-//   captureState()           independent deep copy of `game` and every registered root
+//   captureState()           independent snapshot, sharing unchanged scalar/immutable arrays
 //   applyState(snapshot)     install a fresh copy of `snapshot` into live state in place
 //                            (reuses dying live `game.level.locations` via `copies._reuseLocs`)
 //   resetState()             restore every root to its first-load value (fresh process)
@@ -44,6 +44,9 @@ export const IMMUTABLE = Symbol('immutable');
 export const CLONE = Symbol('clone');
 const roots = [];
 const shared = new Set();
+// Capture-only array copies: no mutable children, cycles, or live restore targets.
+// Weak keys release entries with their live objects when a history is discarded.
+const leaves = new WeakMap();
 let pristine = null;
 
 /** Declare module-level state.  A container that is never reassigned needs no
@@ -137,7 +140,7 @@ function copyStoredLevel(ledger, entry, copies) {
 // level's object stands for its twin when `useTwins`; met during a normal
 // capture (`useTwins` false), it shows the level is referenced outside
 // levelStore and must be thawed.
-function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere, detached = false } = {}) {
+function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere, detached = false, sharing = false } = {}) {
     const pending = [];
     const copyOf = value => {
         if (typeof value !== 'object' || value === null || (!detached && (value[IMMUTABLE] || (shared.size && shared.has(value))))) return value;
@@ -151,6 +154,19 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
         }
         const cloneFn = value[CLONE];
         if (cloneFn) return cloneFn(value, copies, copyOf, detached);
+        // Share unchanged scalar/immutable rows, including the terminal grid.
+        // Apply and detached copies must allocate their own mutable arrays.
+        if (sharing && Array.isArray(value) && value.length >= 16
+            && value.every(v => v === null || typeof v !== 'object' || v[IMMUTABLE])) {
+            const previous = leaves.get(value);
+            let same = previous && previous.length === value.length;
+            for (let i = 0; same && i < value.length; i++)
+                same = Object.is(value[i], previous[i]) && (i in value) === (i in previous);
+            copy = same ? previous : value.slice();
+            leaves.set(value, copy);
+            copies.set(value, copy);
+            return copy;
+        }
         // Only containers need a second pass to reconnect their children.
         let src = false;
         if (Array.isArray(value)) { copy = value.slice(); src = detached ? Object.assign(copy, value) : null; }
@@ -223,7 +239,7 @@ export function captureState() {
     const { levelStore } = game;
     const storedLevels = levelStore && new Map();
     if (levelStore) copies.set(levelStore, storedLevels);
-    const snapshot = cloneGraph({ game, roots: roots.map(r => r.get()) }, copies);
+    const snapshot = cloneGraph({ game, roots: roots.map(r => r.get()) }, copies, { sharing: true });
     for (const [ledger, entry] of levelStore ?? []) storedLevels.set(ledger, copyStoredLevel(ledger, entry, copies));
     return snapshot;
 }

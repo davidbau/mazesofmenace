@@ -525,6 +525,7 @@ export function doengrave_ctx_init(de)
     de.zapwand = 0;
     de.disprefresh = 0;
     de.adding = 0;
+    de.hero_told_it_vanished = false;
 
     de.ret = C.ECMD_OK;
     de.type = C.DUST;
@@ -637,17 +638,21 @@ export function doengrave_sfx_item_WAN(de)
     case C.WAN_CANCELLATION:
     case C.WAN_MAKE_INVISIBLE:
         if (de.oep && de.oep.engr_type != C.HEADSTONE) {
-            if (!C.Blind)
+            if (!C.Blind) {
                 C.pline_The("engraving on the %s vanishes!",
                           C.surface(C.u.ux, C.u.uy));
+                de.hero_told_it_vanished = true;
+            }
             de.dengr = 1;
         }
         break;
     case C.WAN_TELEPORTATION:
         if (de.oep && de.oep.engr_type != C.HEADSTONE) {
-            if (!C.Blind)
+            if (!C.Blind) {
                 C.pline_The("engraving on the %s vanishes!",
                           C.surface(C.u.ux, C.u.uy));
+                de.hero_told_it_vanished = true;
+            }
             de.teleengr = 1;
         }
         break;
@@ -1038,6 +1043,8 @@ export function doengrave()
         de.oep = 0;
         de.disprefresh = 1;
     }
+    if ((de.teleengr || de.dengr) && de.hero_told_it_vanished)
+        C.newsym(C.u.ux, C.u.uy);
     /* Something has changed the engraving here */
     if (C.loadChar(de.buf)) {
         let tmp_ep;

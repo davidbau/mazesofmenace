@@ -3773,6 +3773,7 @@ function m_harmless_trap(mtmp, ttmp)
         case (6):
             break;
         case (7):
+            if (R42(F45(G12())) === R151(F39(G15()))) return 1;
             break;
         case (8):
             if (C.truth(Number(C.truth(K3(A206(mtmp,3))) || C.truth(K3(A207(mtmp,4))))))

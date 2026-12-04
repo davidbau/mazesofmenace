@@ -51,17 +51,22 @@ function changes(env,slot,state){
     })):[];
 }
 
-function apply(env,slot,rules){
+function apply(env,slot,base,rules){
     if(!rules.length)return;
     const gs=gameGlobals(env)('gs'),previous=gs.symset_which_set;
     gs.symset_which_set=slot;
     try{
-        withGlyphNames(env,()=>{
-            for(const {glyph,codePoint,color} of rules){
-                const spec='G_'+glyph.slice(2)+(codePoint?':U+'+codePoint.toString(16):'')+(color?'/'+color:'');
-                if(!env.resolve('glyphrep_to_custom_map_entries')(env.services.literal(spec),0))
-                    throw Error('Invalid custom glyph '+glyph);
-            }
+        withGlyphNames(env,cache=>{
+            // Each validated rule names a distinct glyph. Only the named base
+            // can already contain its detail before this batch inserts it.
+            cache.restoringBase=base;
+            try{
+                for(const {glyph,codePoint,color} of rules){
+                    const spec='G_'+glyph.slice(2)+(codePoint?':U+'+codePoint.toString(16):'')+(color?'/'+color:'');
+                    if(!env.resolve('glyphrep_to_custom_map_entries')(env.services.literal(spec),0))
+                        throw Error('Invalid custom glyph '+glyph);
+                }
+            }finally{delete cache.restoringBase;}
         });
     }finally{gs.symset_which_set=previous;}
 }
@@ -73,7 +78,7 @@ function activate(env,slot,name,base,pending){
         pending.delete(key);
     }
     replaceSlot(env,slot,{name,base,pending});
-    apply(env,slot,rules);
+    apply(env,slot,base,rules);
     return !!rules.length;
 }
 
