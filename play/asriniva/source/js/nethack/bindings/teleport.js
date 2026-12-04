@@ -4,11 +4,8 @@ const meta={"records":{"monster":["struct monst",["nmon","data","mx","my","wormn
 const raw=v=>BigInt(v?.address??v??0),addr=v=>Number(raw(v));
 const indexed=(get,set)=>new Proxy(Object.create(null),{get:(_,k)=>/^\d+$/.test(String(k))?get(Number(k)):undefined,set:(_,k,v)=>{if(!set)throw new Error('Read-only TELEPORT array');set(Number(k),v);return true;}});
 export function createTeleportBridge(layout){
- const states=new WeakMap();
- return(services,name,...args)=>{
-  if(layout.pointerSize!==8||layout.longSize!==8||layout.coordxySize!==2||layout.booleanSize!==1)throw new Error('Review TELEPORT compiler ABI');
-  const frame=services.stackSave();
-  try{
+ const states=new WeakMap(), environments=new WeakMap();
+ function bind(services){
    let state=states.get(services.moduleKey);if(!state){state={in_tele_trap:0,statics:new Map(),records:new Map()};states.set(services.moduleKey,state);}
    const env=Object.assign(Object.create(services),layout,{teleportState:state});
    ['I_SPECIAL','TIMEOUT','STRAT_APPEARMSG'].forEach(k=>env[k]=BigInt(layout[k]));
@@ -53,6 +50,14 @@ export function createTeleportBridge(layout){
     rn2(bound,line,fn){services.rngCaller(line,fn);return services.drawRn2(bound());},rnd(bound,line,fn){services.rngCaller(line,fn);return services.drawRnd(bound());},rnl(bound,line,fn){services.rngCaller(line,fn);return services.drawRnl(bound());},rn1(bound,base,line,fn){services.rngCaller(line,fn);return services.drawRn2(bound())+base();},
     callLocal(fn,...values){const saved=services.stackSave();try{const f=meta.functions[fn.name];if(!f)throw new Error('Review TELEPORT function '+fn.name);const args=f.args.map(([,t],i)=>narrow(values[i]??0,t));const result=fn(...args);const q=f.type.qualType.split('(')[0].trim();if(q==='boolean')return Number(result)<<24>>24;return result;}finally{services.stackRestore(saved);}},
    });
+   environments.set(services,env);
+   return env;
+ }
+ return(services,name,...args)=>{
+  if(layout.pointerSize!==8||layout.longSize!==8||layout.coordxySize!==2||layout.booleanSize!==1)throw new Error('Review TELEPORT compiler ABI');
+  const frame=services.stackSave();
+  try{
+   const env=environments.get(services)??bind(services);
    return withCEnvironment(env,()=>env.callLocal(teleport[name],...args));
   }finally{services.stackRestore(frame);}
  };

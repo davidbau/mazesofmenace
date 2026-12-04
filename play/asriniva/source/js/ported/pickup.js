@@ -873,6 +873,7 @@ export function autopick_testobj(otmp, calc_costly)
     if (Number(!!(C.i32(C.cell(C.staticAddress("autopick_testobj.costly"), "signed char").value)
         && Number(!(C.field(otmp, "obj", "no_charge").value))))) return (C.i8(0));
     if (C.field(otmp, "obj", "in_use").value) return 0;
+    if (C.extensionObjectType?.(C.field(otmp, "obj", "otyp").value)?.fixed) return 0;
     /* pickup_thrown/pickup_stolen/nopick_dropped override pickup_types and
        exceptions */
     if (Number(!!((Number(!!(C.i32(C.field(C.flags, "flag", "pickup_thrown").value)
@@ -1653,6 +1654,11 @@ export function lift_object(obj, container, cnt_p, telekinesis)
         C.variadic(25, C.literal("cannot get your %s around this %s."), C.body_part(C.HAND), C.xname(obj));
         return C.i32((-1));
     }
+    const fixed = C.extensionObjectType?.(C.field(obj, "obj", "otyp").value)?.fixed;
+    if (fixed) {
+        C.variadic(106, C.literal("%s"), C.literal(fixed));
+        return -1;
+    }
     /* override weight consideration for loadstone picked up by anybody
        and for boulder picked up by hero poly'd into a giant; override
        availability of open inventory slot iff not already carrying one */
@@ -1806,6 +1812,7 @@ export function pickup_object(obj, count, telekinesis)
     if (Number(!!(C.global("uwep").value
         && Number(C.global("uwep").value == obj)))) (C.field(C.gm, "instance_globals_m", "mrg_to_wielded").value = (C.i8(1)));
     pickup_prinv(obj, count.value, C.literal("lifting"));
+    C.notifyPickup?.(obj, count.value);
     if (C.field(obj, "obj", "ghostly").value) C.fix_ghostly_obj(obj);
     (C.field(C.gm, "instance_globals_m", "mrg_to_wielded").value = (C.i8(0)));
     return 1;
@@ -2508,7 +2515,9 @@ export function in_container(obj)
     }
     if (fatal_corpse_mistake(obj, (C.i8(0)))) return C.i32((-1));
     /* boxes, boulders, and big statues can't fit into any container */
-    if (Number(!!(Number(!!(Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.ICE_BOX)
+    const targetType = C.extensionObjectType?.(C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "otyp").value);
+    const itemType = C.extensionObjectType?.(C.field(obj, "obj", "otyp").value);
+    if (targetType?.holds === false || (itemType && itemType.holds !== false && C.extensionBox?.(C.field(obj, "obj", "otyp").value)) || Number(!!(Number(!!(Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.ICE_BOX)
         || (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) == C.LARGE_BOX)
         || Number(C.i32(C.field((obj), "obj", "otyp").value) == C.CHEST))))))
         || Number(C.i32(C.field(obj, "obj", "otyp").value) == C.BOULDER)))
@@ -3726,6 +3735,7 @@ export function tipcontainer_gettarget(box, cancelled, countOnly = false)
         (n_conts = 0);
         for ((otmp = C.field(C.gi, "instance_globals_i", "invent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) {
             if (Number(otmp == box)) continue;
+            if (C.extensionObjectType?.(C.field(otmp, "obj", "otyp").value)?.holds === false) continue;
             /* skip non-containers; bag of tricks passes Is_container() test,
                only include it if it isn't known to be a bag of tricks */
             if (Number(!!(Number(!((isContainer(otmp))))

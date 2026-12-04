@@ -1,3 +1,4 @@
+import { branchAdjectiveForFormat } from './extension-dungeon.js';
 import { dispatchPositionEvent } from './extensions.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 // One native HACK owner connects movement, travel, shared state and direct calls.
@@ -129,8 +130,13 @@ export function enableMovement(environment, layouts) {
     // Preserve the earlier provider's shared static buffer during original initialization.
     const prior = memory.readBytes(buffer, 5);
     environment.extensionHeroSenses = () => ({blind:!!getContext().Blind,hallucinating:!!getContext().Hallucination});
+    local.branchAdjective = () => branchAdjectiveForFormat(environment);
     local.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);
-    local.extensionMove = (event,x,y) => dispatchPositionEvent(environment,event,x,y);
+    local.extensionMove = (event,x,y) => {
+        const pending = environment.pendingExtensionTransfer;
+        const answer = dispatchPositionEvent(environment,event,x,y);
+        return event === 'hero_bump' ? environment.pendingExtensionTransfer !== pending : answer;
+    };
     original.initializeHackData(getContext());
     memory.HEAPU8.set(prior, buffer);
     const names = abi.functions.filter(n => Object.hasOwn(publicFunctions.functions, n) && !environment

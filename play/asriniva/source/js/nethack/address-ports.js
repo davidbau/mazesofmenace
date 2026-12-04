@@ -64,8 +64,11 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     if(name==='muse') local.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     if(name==='mkmaze') local.selectTeleportSquare = (x,y) => environment.selectTeleportSquare?.(x,y);
     if(name==='invent' || name==='pickup') local.corpseMenuNames = head => environment.corpseMenuNames(head);
+    if(name==='mkobj') local.extensionMonster = index => environment.extensionTypes?.find('monster',index);
+    if(name==='pickup' || name==='mkobj') local.extensionBox = index => environment.extensionBox?.(index);
     if(name==='pickup') {
-        local.extensionBox = index => environment.extensionBox?.(index);
+        local.extensionObjectType = index => environment.extensionObjectType?.(index);
+        local.notifyPickup = (ptr,count) => environment.extensionPickup?.(ptr,count);
         local.notifyContainer = (ptr,how) => environment.extensionUseObject?.(ptr,how);
     }
     if(name==='sp_lev') {
@@ -80,6 +83,7 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         local.map_glyphinfo = (...args) => environment.resolve('map_glyphinfo')(...args);
     }
     if(name==='display'){
+        local.isVaultGuard = mon => ctypes.getField('struct monst', environment.address(mon), 'isgd', 'unsigned int');
         local.extensionReflection = (x,y,glyph) => environment.extensionReflection?.(x,y,glyph) ?? glyph;
         local.refreshReflections = () => environment.refreshReflections?.();
         local.extensionGlyphIndex=(group,index)=>environment.extensionTypes?.find(group,index)?.baseIndex ?? index;

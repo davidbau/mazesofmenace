@@ -212,7 +212,9 @@ export function done_in_by(mtmp, how)
         }
     }
 
-    C.Strcpy(C.svk.killer.name, buf);
+    const killer = C.monsterKiller?.(mtmp.data);
+    if (killer) C.svk.killer.format = C.KILLED_BY_AN;
+    C.Strcpy(C.svk.killer.name, killer ?? buf);
 
     /* might need to fix up multi_reason if 'mtmp' caused the reason */
     if (C.gm.multi_reason
@@ -1328,7 +1330,7 @@ export function really_done(how)
                     (C.u.uz.dlevel < 0) ? "passed away" : ends[how]);
         } else {
             /* more conventional demise */
-            let where = C.svd.dungeons[C.u.uz.dnum].dname;
+            let where = C.branchDisplayName?.(C.u.uz.dnum) ?? C.svd.dungeons[C.u.uz.dnum].dname;
 
             if (C.Is_astralevel(C.u.uz))
                 where = "The Astral Plane";

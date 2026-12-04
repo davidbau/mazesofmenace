@@ -1,3 +1,4 @@
+import { replacementBranch } from './extension-dungeon.js';
 import { getMapDescription } from './map-descriptions.js';
 // Shared original PAGER inspection/help/lookup bridge; no policy or text is copied.
 import abi from './special-interactions-abi.json' with { type: 'json' };
@@ -120,6 +121,12 @@ export function enablePagerLookup(environment, layouts) {
         };
     };
     const locals = {
+        extensionWaterName(x,y) {
+            const {dnum,dlevel} = G.u.uz;
+            const levels = replacementBranch(environment,dnum)?.levels;
+            return levels?.[levels.length-dlevel]?.waterNames?.find(({area}) =>
+                !area || (x >= area[0] && y >= area[1] && x <= area[2] && y <= area[3]))?.name;
+        },
         mapDescriptionText: (x,y) => getMapDescription(environment,x,y)?.text,
         moduleKey: environment,
         heap: () => memory.HEAPU8,

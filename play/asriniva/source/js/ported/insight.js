@@ -567,7 +567,7 @@ export function background_enlightenment(unused_mode, final)
     } else {
         const dgnbuf = C.stackAlloc(C.QBUFSZ);
 
-        C.Strcpy(dgnbuf, C.svd.dungeons[C.u.uz.dnum].dname);
+        C.Strcpy(dgnbuf, C.branchDisplayName?.(C.u.uz.dnum) ?? C.svd.dungeons[C.u.uz.dnum].dname);
         if (!C.strncmpi(dgnbuf, "The ", 4))
             C.storeChar(dgnbuf, C.lowc(C.loadChar(dgnbuf)));
         C.Sprintf(tmpbuf, "level %d",
@@ -2157,17 +2157,20 @@ export function show_conduct(final)
 
     /* only report Sokoban conduct if the Sokoban branch has been entered */
     if (C.callLocal(sokoban_in_play)) {
+        const branch = C.branchDisclosure?.();
         let presentverb = "have violated", pastverb = "violated";
 
         if (!C.u.uconduct.sokocheat) {
             presentverb = "have not violated";
             pastverb = "did not violate";
-            C.Strcpy(buf, " any of the special Sokoban rules");
+            C.Strcpy(buf, branch?.rules ? " any " + branch.rules + " rules" : " any of the special Sokoban rules");
         } else {
-            C.Strcpy(buf, " the special Sokoban rules ");
+            C.Strcpy(buf, branch?.rules ? " the " + branch.rules + " rules " : " the special Sokoban rules ");
             C.Strcat(buf, C.callLocal(N_times, C.u.uconduct.sokocheat, bufN));
         }
         C.callLocal(enlght_line, You_, final ? pastverb : presentverb, buf, "");
+        for (const conduct of branch?.conducts ?? [])
+            C.callLocal(enlght_line, You_, final ? were : have_been, conduct.text, "");
     }
 
     if (C.undoConduct > 0n)
@@ -2258,10 +2261,10 @@ export function show_achievements(final) /* 'final' is used "behind the curtain"
             C.callLocal(enlght_line, You_, final ? "" : have, "read from a Discworld novel", "");
             break;
         case C.ACH_SOKO:
-            C.callLocal(enlght_line, You_, final ? "" : have, "entered Sokoban", "");
+            C.callLocal(enlght_line, You_, final ? "" : have, "entered " + (C.branchDisclosure?.()?.name ?? "Sokoban"), "");
             break;
         case C.ACH_SOKO_PRIZE: /* hard to reach guaranteed bag or amulet */
-            C.callLocal(enlght_line, You_, final ? "" : have, "completed " + (C.prizeBranchName?.() ?? "Sokoban"), "");
+            C.callLocal(enlght_line, You_, final ? "" : have, "completed " + (C.branchDisclosure?.()?.name ?? "Sokoban"), "");
             break;
         case C.ACH_MINE_PRIZE: /* hidden guaranteed luckstone */
             C.callLocal(enlght_line, You_, final ? "" : have, "completed the Gnomish Mines", "");
@@ -2396,7 +2399,7 @@ export function record_achievement(achidx)
         /* note: OBJ_NAME() works here because both "bag of holding" and
            "amulet of reflection" are fully named in their objects[] entry
            but that's not true in the general case */
-        const branch = achidx === C.ACH_SOKO_PRIZE && C.prizeBranchName?.();
+        const branch = achidx === C.ACH_SOKO_PRIZE && C.branchDisclosure?.()?.name;
         if (branch) {
             const item = C.modulePrizeName?.(otyp) ?? C.OBJ_NAME(C.objects[otyp]);
             C.livelog_printf(C.achieve_msg[achidx].llflag, "acquired the %s of %s", item, branch);
@@ -2405,8 +2408,9 @@ export function record_achievement(achidx)
         C.livelog_printf(C.achieve_msg[achidx].llflag, "%s %s",
                        C.achieve_msg[achidx].msg, C.OBJ_NAME(C.objects[otyp]));
     } else {
+        const branch = achidx === C.ACH_SOKO && C.branchDisclosure?.()?.name;
         C.livelog_printf(C.achieve_msg[absidx].llflag, "%s",
-                       C.achieve_msg[absidx].msg);
+                       branch ? "entered " + branch : C.achieve_msg[absidx].msg);
     }
 }
 

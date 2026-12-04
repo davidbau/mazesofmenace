@@ -863,7 +863,7 @@ export function outentry(rank, t1, so)
             }
             C.Sprintf(C.eos(linebuf), fmt, arg);
         } else {
-            C.Sprintf(C.eos(linebuf), " in %s", C.svd.dungeons[t1.deathdnum].dname);
+            C.Sprintf(C.eos(linebuf), " in %s", C.branchDisplayName?.(t1.deathdnum) ?? C.svd.dungeons[t1.deathdnum].dname);
             if (t1.deathdnum != C.knox_level.dnum)
                 C.Sprintf(C.eos(linebuf), " on level %d", t1.deathlev);
             if (t1.deathlev != t1.maxlvl)

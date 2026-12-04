@@ -1,3 +1,4 @@
+import { replacementBranchName } from './extension-dungeon.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 // Original TOPTEN record/log/ranking policies on real shared files and state.
 import abi from './topten-abi.json' with { type: 'json' };
@@ -55,6 +56,7 @@ export function enableTopten(environment, layouts) {
         return functions.indirect(memory.view.getBigUint64(at, true), signature, ...boundary(args));
     };
     Object.assign(local, {
+        branchDisplayName: dnum => replacementBranchName(environment, dnum),
         moduleKey: environment,
         heap: () => memory.HEAPU8,
         literal: services.literal,

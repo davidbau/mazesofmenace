@@ -15,8 +15,16 @@ function resolvePath(from, request) {
     return parts.join('/');
 }
 
-function entryURL({ files, entry, id }) {
-    const serial = ++instance, urls = new Map(), active = new Set();
+function moduleURL(source) {
+    const bytes = new TextEncoder().encode(source);
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 16384)
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
+    return 'data:text/javascript;base64,' + btoa(binary);
+}
+
+function entryURL({ files, entry, id }, urls) {
+    const serial = ++instance, active = new Set();
     function visit(path) {
         if (urls.has(path)) return urls.get(path);
         if (!Object.hasOwn(files, path)) throw Error(id + ': missing import ' + path);
@@ -30,11 +38,7 @@ function entryURL({ files, entry, id }) {
             source = source.slice(0, s) + (d === -1 ? target : JSON.stringify(target)) + source.slice(e);
         }
         // Fresh module scope for every game, including a restored game.
-        const bytes = new TextEncoder().encode(source);
-        let binary = '';
-        for (let offset = 0; offset < bytes.length; offset += 16384)
-            binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
-        const url = 'data:text/javascript;base64,' + btoa(binary) + '#' + serial + '/' + id + '/' + path;
+        const url = moduleURL(source) + '#' + serial + '/' + id + '/' + path;
         active.delete(path);
         urls.set(path, url);
         return url;
@@ -42,8 +46,111 @@ function entryURL({ files, entry, id }) {
     return visit(entry);
 }
 
+// An ESM registry keeps imported URLs for the process lifetime. Repeated games
+// with the same static tree can instead run its declarations in fresh scopes.
+const identifier = /^[A-Za-z_]\w*$/;
+let previousTrees = [];
+
+async function compileTree(record, urls, entryNames) {
+    const files = new Map(), dependencies = new Map(), entryPath = record.entry;
+    for (const path of urls.keys()) {
+        const source = record.files[path], [imports, exports] = parse(source, path);
+        if (/\\u|\b(?:arguments|eval|__dependencies)\b/.test(source)) return;
+        const deps = [], bindings = [], edits = [], declarations = [];
+        for (const { ss, se, d, n, a } of imports) {
+            const match = /^import\s*\{([\s\w,]*)\}\s*from\s*['"]/.exec(source.slice(ss, se));
+            if (d !== -1 || a >= 0 || !match) return;
+            const target = resolvePath(path, n);
+            const props = match[1].trim().replace(/,\s*$/, '').split(',').map(s => s.trim().split(/\s+as\s+/));
+            if (props.some(pair => pair.length > 2 || !pair.every(name => identifier.test(name)))) return;
+            const requested = dependencies.get(target) ?? new Set();
+            for (const [name] of props) requested.add(name);
+            dependencies.set(target, requested);
+            bindings.push('const {' + props.map(pair => pair.join(':')).join(',') + '}=__dependencies[' + deps.length + '];');
+            deps.push(target);
+            edits.push([ss, se, '']);
+        }
+        for (const { s, e, n } of exports) {
+            const match = /\bexport\s+((?:async\s+)?function\s+|const\s+)$/.exec(source.slice(0, s));
+            if (!match || !identifier.test(n) || n === 'then') return;
+            edits.push([match.index, s, match[1]]);
+            if (match[1].includes('function')) declarations.push({s, e, n});
+        }
+        function rewrite(changes) {
+            let result = source;
+            for (const [start, end, text] of changes.sort((a, b) => b[0] - a[0]))
+                result = result.slice(0, start) + text + result.slice(end);
+            return result;
+        }
+        // Imports below become const bindings. A strict-mode parser rejects
+        // every write to eval, including destructuring, updates and for-of.
+        // Test the uses of exported function names while keeping their own
+        // declarations legal. Other unsupported forms use the original ESM path.
+        let proof = '';
+        if (declarations.length) {
+            const renames = declarations.map(({s, e}, i) => [s, e, '__declaration' + i]);
+            const used = new RegExp('\\b(?:' + declarations.map(d => d.n).join('|') + ')\\b', 'g');
+            proof = '(function(){' + rewrite([...edits, ...renames]).replace(used, 'eval') + '\n});';
+        }
+        files.set(path, {deps, bindings, body:rewrite(edits), proof});
+    }
+    const factories = [];
+    for (const [path, file] of files) {
+        const {bindings, body, proof} = file;
+        files.set(path, {deps:file.deps, index:factories.length});
+        const names = path === entryPath ? entryNames : [...dependencies.get(path) ?? []];
+        if (!names.every(name => identifier.test(name))) return;
+        factories.push('function(__dependencies){' + bindings.join('\n') + '\n' + body
+            + '\nreturn {' + names.join(',') + '};\n' + proof + '\n}');
+    }
+    let compiled;
+    try {
+        compiled = (await import(moduleURL('export default [' + factories.join(',\n') + ']'))).default;
+    } catch (error) {
+        if (error instanceof SyntaxError) return;
+        throw error;
+    }
+    return () => {
+        const values = new Map();
+        function evaluate(path) {
+            if (!values.has(path)) {
+                const {deps, index} = files.get(path), factory = compiled[index];
+                values.set(path, factory(deps.map(evaluate)));
+            }
+            return values.get(path);
+        }
+        const entry = evaluate(entryPath), namespace = Object.create(null);
+        for (const name of entryNames)
+            Object.defineProperty(namespace, name, {value:entry[name], enumerable:true, writable:true});
+        Object.defineProperty(namespace, Symbol.toStringTag, {value:'Module'});
+        Object.preventExtensions(namespace);
+        return new Proxy(namespace, {set:() => false, defineProperty(target, key, descriptor) {
+            const prior = Object.getOwnPropertyDescriptor(target, key);
+            return !!prior && !('get' in descriptor || 'set' in descriptor)
+                && (!('value' in descriptor) || Object.is(descriptor.value, prior.value))
+                && ['configurable','enumerable','writable'].every(k => !(k in descriptor) || descriptor[k] === prior[k]);
+        }});
+    };
+}
+
 export async function buildExtensionImports(records) {
-    const result = new Map();
-    for (const record of records) result.set(record.id, await import(entryURL(record)));
+    const result = new Map(), current = [];
+    for (const record of records) {
+        let tree = previousTrees.find(r => r.id === record.id && r.entry === record.entry
+            && Object.keys(r.files).length === Object.keys(record.files).length
+            && Object.keys(r.files).every(k => r.files[k] === record.files[k]));
+        let namespace;
+        if (tree?.instantiate) namespace = await Promise.resolve().then(tree.instantiate);
+        else {
+            const urls = new Map();
+            namespace = await import(entryURL(record, urls));
+            if (!tree) tree = {id:record.id, entry:record.entry, files:{...record.files},
+                instantiate:Object.prototype.toString.call(namespace) === '[object Module]'
+                    && await compileTree(record, urls, Object.keys(namespace))};
+        }
+        current.push(tree);
+        result.set(record.id, namespace);
+    }
+    previousTrees = current;
     return result;
 }

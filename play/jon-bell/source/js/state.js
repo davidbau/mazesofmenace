@@ -13,7 +13,7 @@
 //                            that never mutate and can be shared by reference
 //   CLONE                    symbol for custom cloners (js/game.js GameMap/Location)
 //   copyGraph(value)         detached save copy, including immutable cells and buffer aliases
-//   captureState()           independent snapshot, sharing unchanged scalar/immutable arrays
+//   captureState()           independent snapshot, sharing unchanged scalar/immutable leaves
 //   applyState(snapshot)     install a fresh copy of `snapshot` into live state in place
 //                            (reuses dying live `game.level.locations` via `copies._reuseLocs`)
 //   resetState()             restore every root to its first-load value (fresh process)
@@ -44,9 +44,11 @@ export const IMMUTABLE = Symbol('immutable');
 export const CLONE = Symbol('clone');
 const roots = [];
 const shared = new Set();
-// Capture-only array copies: no mutable children, cycles, or live restore targets.
+// Capture-only leaf copies: no mutable children, cycles, or live restore targets.
 // Weak keys release entries with their live objects when a history is discarded.
 const leaves = new WeakMap();
+// Restoring an image seeds the live copy's next capture with this same metadata.
+const leafImages = new WeakMap();
 let pristine = null;
 
 /** Declare module-level state.  A container that is never reassigned needs no
@@ -70,10 +72,12 @@ export function stateShared(...objects) {
 //   - mockStorage is owned by the host and rolled back via phase2-adapter.mjs's journal
 //   - luacore / luathemes are Lua VMs whose closures bind their environment and cannot
 //     be graph-cloned (Lua gameplay state lives in `game` / nhlua.js stateRoots).
-function startPass() {
+function startPass(live = false) {
     for (const [entry, { ledger }] of frozen)
-        if (game.levelStore?.get(ledger) !== entry || entry.level === game.level) thaw(entry);
+        if ((game.levelStore && Map.prototype.get.call(game.levelStore, ledger)) !== entry
+            || entry.level === game.level) thaw(entry);
     const copies = new Map();
+    copies._live = live;
     for (const handle of [game.mockStorage, game.gl?.luacore, ...Object.values(game.gl?.luathemes ?? {})])
         if (handle) copies.set(handle, handle);
     return copies;
@@ -97,6 +101,30 @@ function refill(target, source) {
 // object of a frozen level with its copy, both ways.
 const twin = new WeakMap();   // object -> { other, entry }
 const frozen = new Map();     // levelStore entry -> { ledger, objects }
+const storedImages = new WeakSet();
+
+// Inactive levels are independent checkpoint images. Copy one before exposing it
+// to game code; all Map reads that expose values go through get(). Capturing
+// history uses raw entries so it can retain images without materializing them.
+class StoredLevels extends Map {
+    pending = new Set();
+    defer(key, image) { super.set(key, image); this.pending.add(key); }
+    get(key) {
+        let entry = super.get(key);
+        if (this.pending.delete(key)) {
+            entry = cloneGraph(entry, startPass(true), { useTwins: true });
+            super.set(key, entry);
+        }
+        return entry;
+    }
+    set(key, entry) { this.pending.delete(key); return super.set(key, entry); }
+    delete(key) { this.pending.delete(key); return super.delete(key); }
+    clear() { this.pending.clear(); super.clear(); }
+    *entries() { for (const key of super.keys()) yield [key, this.get(key)]; }
+    *values() { for (const key of super.keys()) yield this.get(key); }
+    [Symbol.iterator]() { return this.entries(); }
+    forEach(fn, receiver) { for (const [key, value] of this) fn.call(receiver, value, key, this); }
+}
 
 function thaw(entry) {
     for (const object of frozen.get(entry).objects) {
@@ -129,7 +157,10 @@ function copyStoredLevel(ledger, entry, copies) {
         // copy->live lets applyState() with useTwins reuse the untouched live entry.
         else twin.set(object, { other, entry }).set(other, { other: object, entry });
     }
-    if (!inUse) frozen.set(entry, { ledger, objects: [...own.keys()] });
+    if (!inUse) {
+        frozen.set(entry, { ledger, objects: [...own.keys()] });
+        storedImages.add(copy);
+    }
     return copy;
 }
 
@@ -154,6 +185,13 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
         }
         const cloneFn = value[CLONE];
         if (cloneFn) return cloneFn(value, copies, copyOf, detached);
+        const leaf = !sharing && !detached && leafImages.get(value);
+        if (leaf) {
+            copy = Array.isArray(value) ? value.slice() : { ...value };
+            leaves.set(copy, leaf);
+            copies.set(value, copy);
+            return copy;
+        }
         // Share unchanged scalar/immutable rows, including the terminal grid.
         // Apply and detached copies must allocate their own mutable arrays.
         if (sharing && Array.isArray(value) && value.length >= 16
@@ -163,6 +201,7 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
             for (let i = 0; same && i < value.length; i++)
                 same = Object.is(value[i], previous[i]) && (i in value) === (i in previous);
             copy = same ? previous : value.slice();
+            if (!same) leafImages.set(copy, copy);
             leaves.set(value, copy);
             copies.set(value, copy);
             return copy;
@@ -172,7 +211,31 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
         if (Array.isArray(value)) { copy = value.slice(); src = detached ? Object.assign(copy, value) : null; }
         else {
             const proto = Object.getPrototypeOf(value);
-            if (proto === Object.prototype) { copy = { ...value }; src = copy; }
+            if (proto === Object.prototype) {
+                copy = { ...value };
+                // Inspect the spread copy so getters are invoked exactly once.
+                if (sharing) {
+                    const keys = Object.keys(copy).concat(Object.getOwnPropertySymbols(copy));
+                    const previous = leaves.get(value);
+                    let leaf = true, same = previous && keys.length === previous.keys.length;
+                    for (let i = 0; i < keys.length; i++) {
+                        const k = keys[i], v = copy[k];
+                        if (v !== null && typeof v === 'object' && !v[IMMUTABLE]) { leaf = false; break; }
+                        same &&= k === previous.keys[i] && Object.is(v, previous.copy[k]);
+                    }
+                    if (leaf) {
+                        if (same) copy = previous.copy;
+                        else {
+                            const image = { keys, copy };
+                            leaves.set(value, image);
+                            leafImages.set(copy, image);
+                        }
+                        copies.set(value, copy);
+                        return copy;
+                    }
+                }
+                src = copy;
+            }
             else if (value instanceof Map) { copy = new Map(); src = value; }
             else if (value instanceof Set) { copy = new Set(); src = value; }
             else if (ArrayBuffer.isView(value))
@@ -240,12 +303,16 @@ export function captureState() {
     const storedLevels = levelStore && new Map();
     if (levelStore) copies.set(levelStore, storedLevels);
     const snapshot = cloneGraph({ game, roots: roots.map(r => r.get()) }, copies, { sharing: true });
-    for (const [ledger, entry] of levelStore ?? []) storedLevels.set(ledger, copyStoredLevel(ledger, entry, copies));
+    for (const [ledger, entry] of levelStore ? Map.prototype.entries.call(levelStore) : [])
+        storedLevels.set(ledger, levelStore instanceof StoredLevels && levelStore.pending.has(ledger)
+            ? entry : copyStoredLevel(ledger, entry, copies));
     return snapshot;
 }
 
 export function applyState(snapshot) {
-    const copies = startPass();
+    const copies = startPass(true);
+    const stored = snapshot.game.levelStore, levels = stored && new StoredLevels();
+    if (stored) copies.set(stored, levels);
     // Reuse the dying live level's Location grid in place (new GameMap identity
     // still resets display caches, without allocating 1,680 Location copies).
     if (game.level?.locations) copies._reuseLocs = game.level.locations;
@@ -259,7 +326,14 @@ export function applyState(snapshot) {
         inPlace.push(snapshot.roots[i]);
     });
     const state = cloneGraph(snapshot, copies, { inPlace, useTwins: true });
+    for (const [ledger, entry] of stored ?? []) {
+        const live = twin.get(entry)?.other;
+        if (frozen.has(live)) levels.set(ledger, live);
+        else if (storedImages.has(entry)) levels.defer(ledger, entry);
+        else levels.set(ledger, cloneGraph(entry, copies, { useTwins: true }));
+    }
     roots.forEach((root, i) => root.set?.(state.roots[i]));
+    startPass(); // release obsolete frozen pairs without materializing stored images
 }
 
 export function resetState() {

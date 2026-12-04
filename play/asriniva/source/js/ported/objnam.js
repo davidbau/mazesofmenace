@@ -1197,8 +1197,9 @@ export function doname_base(obj, doname_flags) /* object to format */
 /* default prefix */
         C.strcpy(prefix, C.literal("a "));
     }
+    const moduleBox = obj.otyp >= C.NUM_OBJECTS && C.extensionBoxSpec?.(obj.otyp);
 /* "empty" goes at the beginning, but item count goes at the end */
-    if (Number(!!(cknown
+    if ((moduleBox && moduleBox.holds !== false && cknown && !C.ptrCompare(obj.cobj, 0, "!=")) || Number(!!(cknown
         && ((((Number(!!(Number((obj).otyp == C.BAG_OF_TRICKS)
         || Number((obj).otyp == C.HORN_OF_PLENTY))))) ? (Number(!!(Number((obj).spe == 0)
         && Number(!(known))))) : (Number(!!((Number(!!((Number(!!(Number(((obj)).otyp >= C.LARGE_BOX)
@@ -1250,12 +1251,12 @@ export function doname_base(obj, doname_flags) /* object to format */
        yield "a non-trapped large box"? (not "an untrapped large box");
        TODO: this should be ``(Is_box(obj) || obj->otyp == TIN) && ...''
        but at present there's no way to set obj->tknown for tins */
-    if (Number(!!(Number(!!(Number(!!((Number(!!(Number(((obj)).otyp == C.LARGE_BOX)
+    if ((moduleBox && obj.otrapped && obj.tknown && obj.dknown) || Number(!!(Number(!!(Number(!!((Number(!!(Number(((obj)).otyp == C.LARGE_BOX)
         || Number(((obj)).otyp == C.CHEST))))
         && C.int((obj).otrapped)))
         && C.int((obj).tknown)))
         && C.int((obj).dknown)))) C.strcat(prefix, C.literal("trapped "));
-    if (Number(!!(lknown && (Number(!!(Number(((obj)).otyp == C.LARGE_BOX) || Number(((obj)).otyp == C.CHEST))))))) {
+    if ((moduleBox && lknown) || Number(!!(lknown && (Number(!!(Number(((obj)).otyp == C.LARGE_BOX) || Number(((obj)).otyp == C.CHEST))))))) {
         if ((obj).obroken) /* 3.6.0 used "unlockable" here but that could be misunderstood
                to mean "capable of being unlocked" rather than the intended
                "not capable of being locked" */

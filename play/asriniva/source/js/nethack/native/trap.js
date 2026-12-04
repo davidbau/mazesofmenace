@@ -5029,7 +5029,9 @@ function trapeffect_magic_trap(mtmp, trap, trflags)
         }
         else
         {
+            const tx = R54(trap), ty = R55(trap);
             domagictrap();
+            trap = R12(G12()) === tx && R13(G12()) === ty ? t_at(tx,ty) : 0;
         }
         steedintrap(trap,K2(0));
     }
@@ -10227,7 +10229,7 @@ function maybe_finish_sokoban()
              */
             /* log the completion event regardless of whether or not
                any normal in-game feedback has just been given */
-            A1983(B5(4096n,16384n),C.literal("completed %d%s Sokoban level"),sokonum,A1982(sokonum));
+            A1983(B5(4096n,16384n),C.literal("completed %d%s " + (C.branchAdjective?.() ?? "Sokoban") + " level"),sokonum,A1982(sokonum));
         }
     }
 }

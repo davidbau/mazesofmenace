@@ -523,7 +523,7 @@ export function waterbody_name(x, y)
                they sound silly if farlook describes them as such */
             return "pond";
         } else {
-            return "moat";
+            return C.extensionWaterName?.(x,y) ?? "moat";
         }
     } else if (C.IS_WATERWALL(ltyp)) {
         if (C.Is_waterlevel(C.u.uz))

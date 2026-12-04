@@ -88,10 +88,10 @@ function migrateObject(env,c,p,writing){
         if(p.toSpecies)p.migrationTraits=enums.migrationTrait.filter(t=>c.corpsenm&t.cValue).map(t=>t.key);
     }
 }
-function typeIndex(env,group,key){
+export function typeIndex(env,group,key){
     return env.extensionTypes?.find(group,key)?.cIndex ?? enumIndex(group,key);
 }
-function typeKey(env,group,index){
+export function typeKey(env,group,index){
     return env.extensionTypes?.find(group,index)?.key ?? enumKey(group,index);
 }
 
@@ -347,7 +347,11 @@ function monsterExtra(env,c,row,writing,allocate){
             if(!writing)(r.bill??=[]).push(entry);
         }
     }
-    const a=row.appearance,kinds=['self','map feature','object','monster'],groups=[null,'mapSymbol','object','monster'];
+    transferAppearance(env,c,row.appearance,writing);
+}
+
+export function transferAppearance(env,c,a,writing){
+    const kinds=['self','map feature','object','monster'],groups=[null,'mapSymbol','object','monster'];
     const kind=writing?index(kinds,a.kind):c.m_ap_type&7;
     if(writing){
         c.m_ap_type=kind+(a.descriptionKnown?8:0);
@@ -355,6 +359,10 @@ function monsterExtra(env,c,row,writing,allocate){
     }else {
         a.kind=label(kinds,kind);a.value=kind?typeKey(env,groups[kind],c.mappearance):null;
         if(c.m_ap_type&8)a.descriptionKnown=true;
+    }
+    function ensure(){
+        if(!c.mextra)c.mextra=env.resolve('newmextra')();
+        return c.mextra;
     }
     if(a.value==='altar'){
         const mask={0:'unaligned',1:'chaotic',2:'neutral',4:'lawful'};

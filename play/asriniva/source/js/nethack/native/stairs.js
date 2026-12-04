@@ -222,7 +222,7 @@ function stairs_description(
     } else {
         /* known branch stairs; tacking on destination level is too verbose */
         C.Sprintf(outbuf, "branch %s %s to %s",
-                stairs, updown, C.svd.dungeons[tolev.dnum].dname);
+                stairs, updown, C.branchDisplayName?.(tolev.dnum) ?? C.svd.dungeons[tolev.dnum].dname);
         /* dungeons[].dname is capitalized; undo that for "The <Branch>" */
         C.strsubst(outbuf, "The ", "the ");
     }

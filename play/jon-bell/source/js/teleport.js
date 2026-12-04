@@ -2490,9 +2490,6 @@ function _levtele_addinv(obj) {
     return obj;
 }
 
-const MAC_LCHOICE_PLAYERLEV_RESIDUE = 1;
-const MAC_LCHOICE_DGN_RESIDUE = 0;
-
 // Render print_dungeon's menu, run the PICK_ONE paging loop, and return the
 // selection.  Returns { newlev, dnum, dlevel } on a pick (newlev = depth), or
 // null on ESC / no selection.  Consumes NO RNG (pure menu).
@@ -2790,12 +2787,10 @@ async function print_dungeon_menu() {
             for (let i = s0; i < e0; i++)
                 if (deadAccel[i] === ch) {
                     await _dismissMenu();
-                    return {
-                        newlev: MAC_LCHOICE_PLAYERLEV_RESIDUE,
-                        dnum: MAC_LCHOICE_DGN_RESIDUE,
-                        dlevel: 0, /* lev[-1]: high byte of idx */
-                        overlay: !!overlayLines,
-                    };
+                    /* dungeon.c:2409 indexes lchoices[-1] for this zero
+                     * identifier.  The Linux recordings return depth 0 and
+                     * cancel; do not invent a destination from Mac stack data. */
+                    return null;
                 }
         }
         if (ch && pageHasLetter(pageIdx, ch)) {

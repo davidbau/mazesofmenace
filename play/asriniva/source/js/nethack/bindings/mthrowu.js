@@ -84,11 +84,12 @@ export function createMthrowuEnvironment(services,L,state={do_not_annoy:0n}){
     env.W_WEP=BigInt(L.W_WEP);
     env.obj_to_glyph=(o,rng)=>{
       const piletop=()=>o.where===L.OBJ_FLOOR&&((g.go.otg_otmp=mapObject(o.ox,o.oy).nexthere)!==0)&&(o.otyp!==L.BOULDER||g.go.otg_otmp.otyp===L.BOULDER);
-      if(o.otyp===L.STATUE){if(env.Hallucination)return rng(L.NUMMONS)+(rng(2)===0?L.GLYPH_MON_MALE_OFF:L.GLYPH_MON_FEM_OFF);return o.corpsenm+((o.spe&L.CORPSTAT_GENDER)===L.CORPSTAT_FEMALE?(piletop()?L.GLYPH_STATUE_FEM_PILETOP_OFF:L.GLYPH_STATUE_FEM_OFF):(piletop()?L.GLYPH_STATUE_MALE_PILETOP_OFF:L.GLYPH_STATUE_MALE_OFF));}
+      const speciesGlyph = () => o.corpsenm >= L.NUMMONS ? services.prototypeGlyphIndex('monster',o.corpsenm) : o.corpsenm;
+      if(o.otyp===L.STATUE){if(env.Hallucination)return rng(L.NUMMONS)+(rng(2)===0?L.GLYPH_MON_MALE_OFF:L.GLYPH_MON_FEM_OFF);return speciesGlyph()+((o.spe&L.CORPSTAT_GENDER)===L.CORPSTAT_FEMALE?(piletop()?L.GLYPH_STATUE_FEM_PILETOP_OFF:L.GLYPH_STATUE_FEM_OFF):(piletop()?L.GLYPH_STATUE_MALE_PILETOP_OFF:L.GLYPH_STATUE_MALE_OFF));}
       if(env.Hallucination){g.go.otg_temp=rng(L.NUM_OBJECTS-L.FIRST_OBJECT)+L.FIRST_OBJECT;return g.go.otg_temp===L.CORPSE?rng(L.NUMMONS)+L.GLYPH_BODY_OFF:g.go.otg_temp+L.GLYPH_OBJ_OFF;}
-      if(o.otyp===L.CORPSE)return o.corpsenm+(piletop()?L.GLYPH_BODY_PILETOP_OFF:L.GLYPH_BODY_OFF);
+      if(o.otyp===L.CORPSE)return speciesGlyph()+(piletop()?L.GLYPH_BODY_PILETOP_OFF:L.GLYPH_BODY_OFF);
       const generic=!o.dknown&&(o.oclass===L.POTION_CLASS||(o.otyp>=L.FIRST_REAL_GEM&&o.otyp<=L.LAST_GLASS_GEM)||(o.otyp>=L.FIRST_SPELL&&o.otyp<=L.LAST_SPELL));
-      const index = generic ? o.oclass : o.otyp >= L.NUM_OBJECTS ? services.objectGlyphIndex(o.otyp) : o.otyp;
+      const index = generic ? o.oclass : o.otyp >= L.NUM_OBJECTS ? services.prototypeGlyphIndex('object',o.otyp) : o.otyp;
       return index+(piletop()?L.GLYPH_OBJ_PILETOP_OFF:L.GLYPH_OBJ_OFF);
     };
     for(const[name,view]of [['autoreturn_weapon',returnWeapon],['splitobj',object],['mksobj',object],['select_rwep',object],['hold_another_object',object],['sobj_at',object]])env[name]=(...args)=>view(services[name](...args));

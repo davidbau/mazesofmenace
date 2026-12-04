@@ -506,7 +506,7 @@ export function doread()
     } else if (C.Blind && otyp != C.SPE_BOOK_OF_THE_DEAD) {
         let what = 0;
 
-        if (otyp == C.SPE_NOVEL)
+        if (otyp == C.SPE_NOVEL || C.extensionObjectBase?.(otyp) === C.SPE_NOVEL)
             /* unseen novels are already distinguishable from unseen
                spellbooks so this isn't revealing any extra information */
             what = "words";

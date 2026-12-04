@@ -2149,7 +2149,7 @@ function print_dungeon(bymenu,rlev,rdgn)
                 C.indirect(10,(R240(C.windowprocs)),win,0,C.literal("Floating branches"));
                 (first=(C.i8(0)));
             }
-            C.variadic(59,buf,C.literal("   %s to %s"),br_string(R6(br)),A71(A95(C.svd)+Number(R25(A8(br)))*C.sizes["struct dungeon"]));
+            C.variadic(59,buf,C.literal("   %s to %s"),br_string(R6(br)),C.extensionLabel(A71(A95(C.svd)+Number(R25(A8(br)))*C.sizes["struct dungeon"])));
             C.indirect(11,(R240(C.windowprocs)),win,0,buf);
         }
     }
@@ -2575,7 +2575,7 @@ function interest_mapseen(mptr)
        only be furthest one reached, but it's possible to enter pits and
        climb out on the far side on the first Sokoban level; also, wizard
        mode overrides teleport restrictions) */
-    if(Number(!!((Number(C.i32(R25(A124(mptr)))==C.i32((R56(A96(C.svd))))))&&(Number(!!((Number(C.i32(R25(A248(C.u)))==C.i32((R56(A96(C.svd))))))||Number(!(R145(A126(mptr)))))))))) return (C.i8(1));
+    if(Number(!!((Number(C.i32(R25(A124(mptr)))==C.i32((R56(A96(C.svd))))))&&(Number(!!((Number(C.i32(R25(A248(C.u)))==C.i32((R56(A96(C.svd))))))||Number(!((C.extensionFloor?.(R26(A124(mptr)))?.solved ?? R145(A126(mptr))))))))))) return (C.i8(1));
     /* when in the endgame, list all endgame levels visited, whether they
        have annotations or not, so that #overview doesn't become extremely
        sparse once the rest of the dungeon has been flagged as notreachable */
@@ -3086,9 +3086,9 @@ function print_mapseen(win,mptr,final,how,printdun)
     if(Number(!!(Number(dnum==C.i32((R58(A96(C.svd)))))||Number(dnum==C.i32(R25(A63(A96(C.svd)))))))) (depthstart=1);
  else (depthstart=R81(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]));
     if(printdun) {
-        if(Number(!!(Number(C.i32(R79(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]))==C.i32(R77(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"])))||(Number(C.i32(R25(A124(mptr)))==C.i32(R25(A54(A96(C.svd))))))))) C.variadic(77,buf,C.literal("%s:"),A71(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]));
- else if(builds_up(A124(mptr))) C.variadic(78,buf,C.literal("%s: levels %d up to %d"),A71(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]),C.i32((C.i32((depthstart+C.i32(R77(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]))))-1)),C.i32((C.i32((depthstart+C.i32(R79(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]))))-1)));
- else C.variadic(79,buf,C.literal("%s: levels %d to %d"),A71(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]),depthstart,C.i32((C.i32((depthstart+C.i32(R79(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]))))-1)));
+        if(Number(!!(Number(C.i32(R79(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]))==C.i32(R77(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"])))||(Number(C.i32(R25(A124(mptr)))==C.i32(R25(A54(A96(C.svd))))))))) C.variadic(77,buf,C.literal("%s:"),C.extensionLabel(A71(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"])));
+ else if(builds_up(A124(mptr))) C.variadic(78,buf,C.literal("%s: levels %d up to %d"),C.extensionLabel(A71(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"])),C.i32((C.i32((depthstart+C.i32(R77(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]))))-1)),C.i32((C.i32((depthstart+C.i32(R79(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]))))-1)));
+ else C.variadic(79,buf,C.literal("%s: levels %d to %d"),C.extensionLabel(A71(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"])),depthstart,C.i32((C.i32((depthstart+C.i32(R79(A95(C.svd)+Number(dnum)*C.sizes["struct dungeon"]))))-1)));
         /* suppress the negative numbers in the endgame */
         C.add_menu_heading(win,buf);
     }
@@ -3096,8 +3096,9 @@ function print_mapseen(win,mptr,final,how,printdun)
     (i=C.i32((C.i32((depthstart+C.i32(R26(A124(mptr)))))-1)));
     if((Number(C.i32(R25(A124(mptr)))==C.i32(R25(A54(A96(C.svd))))))) C.variadic(80,buf,C.literal("%s%s:"),((Number(final!=C.i32((-1))))?C.literal("   "):C.literal("")),endgamelevelname(tmpbuf,i));
  else C.variadic(81,buf,C.literal("%sLevel %d:"),((Number(final!=C.i32((-1))))?C.literal("   "):C.literal("")),i);
-    /* wizmode prints out proto dungeon names for clarity */
-    if(R88(C.flags)) {
+    const floorLabel = dnum === R56(A96(C.svd)) && C.extensionFloor?.(R26(A124(mptr)))?.label;
+    if (floorLabel) C.variadic(82, C.eos(buf), C.literal(" [%s]"), floorLabel);
+    else if(R88(C.flags)) {
         let slev;
         if(Number(((slev=Is_special(A124(mptr))))!=0)) C.variadic(82,C.eos(buf),C.literal(" [%s]"),A194(slev));
     }
@@ -3176,7 +3177,7 @@ function print_mapseen(win,mptr,final,how,printdun)
     if(R144(A126(mptr))) {
         C.variadic(96,buf,C.literal("%sOracle of Delphi."),C.literal("      "));
     } else if((Number(C.i32(R25(A124(mptr)))==C.i32((R56(A96(C.svd))))))) {
-        C.variadic(97,buf,C.literal("%s%s."),C.literal("      "),(C.i32(R145(A126(mptr)))?C.literal("Solved"):C.literal("Unsolved")));
+        C.variadic(97,buf,C.literal("%s%s."),C.literal("      "),(C.i32((C.extensionFloor?.(R26(A124(mptr)))?.solved ?? R145(A126(mptr))))?C.literal("Solved"):C.literal("Unsolved")));
     } else if(R146(A126(mptr))) {
         C.variadic(98,buf,C.literal("%sA very big room."),C.literal("      "));
     } else if(R152(A126(mptr))) {
@@ -3209,7 +3210,7 @@ function print_mapseen(win,mptr,final,how,printdun)
     }
     /* print out branches */
     if(R123(mptr)) {
-        C.variadic(109,buf,C.literal("%s%s to %s"),C.literal("      "),br_string2(R123(mptr)),A71(A95(C.svd)+Number(R25(A8(R123(mptr))))*C.sizes["struct dungeon"]));
+        C.variadic(109,buf,C.literal("%s%s to %s"),C.literal("      "),br_string2(R123(mptr)),C.extensionLabel(A71(A95(C.svd)+Number(R25(A8(R123(mptr))))*C.sizes["struct dungeon"])));
         /* Since mapseen objects are printed out in increasing order
          * of dlevel, clarify which level this branch is going to
          * if the branch goes upwards.  Unless it's the end game.

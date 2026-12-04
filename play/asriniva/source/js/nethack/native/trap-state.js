@@ -1,3 +1,4 @@
+import { branchAdjectiveForFormat } from '../extension-dungeon.js';
 // Native TRAP records, arithmetic and source-private values; bytes are explicit.
 import { createTrapEnvironment } from '../bindings/trap.js';
 import { nativeStateLinksFor } from './state-links.js';
@@ -330,6 +331,7 @@ export function createNativeTrapState(environment, schema, layout, owner, pointe
         };
     }
     const env = Object.assign({}, bytes, {
+        branchAdjective: () => branchAdjectiveForFormat(environment),
         nativeField,
         nativeTarget,
         nativeResult: t => v => result(t, v),

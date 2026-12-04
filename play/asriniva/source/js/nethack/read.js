@@ -146,6 +146,7 @@ export function enableRead(environment, layouts) {
     };
     local.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     local.readModuleObject = obj => environment.extensionUseObject?.(address(obj), 'read');
+    local.extensionObjectBase = index => environment.extensionTypes?.find('object',index)?.baseIndex;
     const context = createReadEnvironment(local, L);
 
     function call(name, ...args) {

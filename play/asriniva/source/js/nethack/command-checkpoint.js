@@ -48,6 +48,9 @@ export function captureCommand(program) {
     memory.commandPages = { before, after };
     const live = new Map(memory.live), free = structuredClone(memory.available);
     const sizes = Uint32Array.from(live.values(), block => block.size);
+    const token = Symbol();
+    const trackAllocations = () => ({ token, added: new Set(), resized: new Map() });
+    memory.commandAllocationChanges = trackAllocations();
     const rng = env.state('rnd'), randomState = structuredClone(rng);
     const owner = nativeStateFor(env);
     const repeat = structuredClone(owner.repeatCommands.entries), messages = { ...owner.plineState };
@@ -82,9 +85,18 @@ export function captureCommand(program) {
         env.customGlyphPreferences=glyphPreferences;
         restoreDescriptions?.();
         restoreExtension?.();
-        memory.live = new Map(live);
-        let index = 0;
-        for (const block of live.values()) block.size = sizes[index++];
+        const changes = memory.commandAllocationChanges;
+        if (changes?.token === token) {
+            for (const address of changes.added) memory.live.delete(address);
+            for (const [block, size] of changes.resized) block.size = size;
+            changes.added.clear();
+            changes.resized.clear();
+        } else {
+            memory.live = new Map(live);
+            let index = 0;
+            for (const block of live.values()) block.size = sizes[index++];
+            memory.commandAllocationChanges = trackAllocations();
+        }
         memory.available = structuredClone(free);
         Object.assign(rng, structuredClone(randomState));
         Object.assign(owner.plineState, messages);

@@ -51,6 +51,8 @@ export function enableConfiguration(environment, layouts) {
             layout, namespace, { varargs: 'values' }), 'factory'],
         ctypes
     });
+    group.services.recordedUserConfigPath = () => environment.recordedUserConfigPath
+        ? environment.services.literal(environment.recordedUserConfigPath) : 0;
     group.services.callVoid = fn => environment.functions.indirect(fn, 'v');
     group.services.callProc = (fn, p) => environment.functions.indirect(fn, 'ip', environment.address(p));
     return {

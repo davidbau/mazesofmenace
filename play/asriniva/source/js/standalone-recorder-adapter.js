@@ -44,7 +44,6 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
         NETHACK_RECORDING_EPOCH: String(epoch),
         NETHACK_RNGLOG: '/rng.log'
     };
-    if (profile.configPath && input.configfile_path !== undefined) env.NETHACKOPTIONS = '@' + profile.configPath;
     const configPath = profile.configPath ?? profile.home + '/.nethackrc';
     const installed = {
         ...assets,
@@ -91,6 +90,7 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
             readKey
         });
         program.environment.phase2 = profile.phase2 === true;
+        program.environment.recordedUserConfigPath = profile.configPath;
         program.environment.filesystem.chdir('/nethack');
         const baseline = program.environment.fileBaseline();
         if (previous) program.environment.restoreFiles(previous);

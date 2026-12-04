@@ -1013,7 +1013,7 @@ function test_move(ux,uy,dx,dy,mode)
                 } else if (Number(Boolean(C.Passes_walls && !may_passwall(x, y)
                            && C.In_sokoban(C.u.uz)))) {
                     /* soko restriction stays even after puzzle is solved */
-                    C.pline_The("Sokoban walls resist your ability.");
+                    C.pline_The((C.branchAdjective?.() ?? "Sokoban") + " walls resist your ability.");
                 } else if (C.flags.mention_walls) {
                     let buf = C.localArray("char",[256]);
                     let glyph = C.int(C.back_to_glyph(x, y)); let sym = C.int(C.glyph_is_cmap(glyph) ? C.glyph_to_cmap(glyph)
@@ -2788,11 +2788,11 @@ function domove_core()
         }
 
         if (!test_move(C.u.ux, C.u.uy, x - C.u.ux, y - C.u.uy, C.DO_MOVE)) {
-            if (!C.svc.context.door_opened) {
+            const transferred = C.extensionMove?.('hero_bump', x, y);
+            if (!C.svc.context.door_opened && !transferred) {
                 C.svc.context.move = ((0)<<24>>24);
                 nomul(0);
             }
-            C.extensionMove?.('hero_bump', x, y);
             return;
         }
 

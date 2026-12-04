@@ -110,8 +110,10 @@ export function extensionGame(env) {
             const female=self?(polymorphed?u.mfemale:flags.female):m.female;
             let species;
             if(env.extensionHeroSenses().hallucinating)species=env.services.rn2_on_display_rng(layouts.mon.NUMMONS);
-            else if(self)species=polymorphed||!flags.showrace?u.umonnum:G('gu').urace.mnum;
-            else species=env.extensionTypes?.find('monster',m.mnum)?.baseIndex ?? m.mnum;
+            else {
+                species=self?(polymorphed||!flags.showrace?u.umonnum:G('gu').urace.mnum):m.mnum;
+                if(species>=layouts.mon.NUMMONS)species=env.extensionTypes?.find('monster',species)?.baseIndex ?? species;
+            }
             return species+(female?layouts.mon.GLYPH_MON_FEM_OFF:layouts.mon.GLYPH_MON_MALE_OFF);
         }
         if (o) return env.objectGlyph(Number(o));
@@ -287,6 +289,10 @@ export function extensionGame(env) {
         return result;
     }
     const liveMonster = m => V.record('struct monst',env.address(m));
+    env.extensionPickup = (ptr,count) => {
+        if (installed()?.hasListeners('pickup'))
+            dispatch('pickup',{...object(V.record('struct obj',ptr)),quantity:Number(count)});
+    };
     env.extensionChat = ptr => installed()?.hasListeners('chat') && dispatch('chat',monster(liveMonster(ptr)))===true;
     env.extensionDoorMessage = (x,y,command,action,message) => installed()?.hasListeners('door_message')
         && dispatch('door_message',{x,y,level:hero().level,command,action,message});
@@ -340,6 +346,7 @@ export function extensionGame(env) {
         const key = env.extensionTypes?.find('object', index)?.key;
         return key && installed().type('object', key);
     };
+    state.extensionObjectType = env.extensionObjectType = moduleObject;
     env.extensionBox = index => ['large box','chest'].includes(moduleObject(index)?.like);
     env.builderEntityView = (kind,ptr) => kind === 'object'
         ? object(V.record('struct obj',ptr)) : monster(V.record('struct monst',ptr));

@@ -134,7 +134,7 @@ export function fopen_config_file(filename, src)
     (envp = C.nh_getenv(C.literal("HOME")));
     if (Number(!(envp))) C.strcpy(tmp_config, C.literal(".nethackrc"));
         else C.variadic(9, tmp_config, C.literal("%s/%s"), envp, C.literal(".nethackrc"));
-    set_configfile_name(tmp_config);
+    set_configfile_name(C.recordedUserConfigPath?.() || tmp_config);
     if (Number(((fp = C.fopen(C.configfile, C.literal("r")))) != 0)) return fp;
     /* UNIX+__APPLE__ => OSX || MacOS */
     /* try an alternative */

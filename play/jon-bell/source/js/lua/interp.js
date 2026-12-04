@@ -383,7 +383,7 @@ async function asyncMergeSort(arr, cmp) {
   return result;
 }
 
-function makeTableLib() {
+function makeTableLib(callFunction) {
   const tbl = new LuaTable();
 
   tbl.set('insert', nativeFn((t, pos, value) => {
@@ -571,7 +571,7 @@ export function makeInterp() {
 
   // Install standard libraries
   globals.setLocal('string', makeStringLib());
-  globals.setLocal('table', makeTableLib());
+  globals.setLocal('table', makeTableLib(callFunction));
   globals.setLocal('math', makeMathLib());
 
   // Global functions

@@ -1793,10 +1793,10 @@ function weight(obj)
            general initialization is benignly redundant for globs] */
         return C.i32(R79(obj));
     }
-    if(Number(!!((Number(!!(Number(C.i32(R78(obj))>=C.LARGE_BOX)&&Number(C.i32(R78(obj))<=C.BAG_OF_TRICKS))))||Number(C.i32(R78(obj))==C.STATUE)))) {
+    if(Number(!!((Number(!!(Number(C.i32(R78(obj))>=C.LARGE_BOX)&&Number(C.i32(R78(obj))<=C.BAG_OF_TRICKS))))||Number(C.i32(R78(obj))==C.STATUE))) || C.extensionBox?.(R78(obj))) {
         let contents;
         let cwt;
-        if(Number(!!(Number(C.i32(R78(obj))==C.STATUE)&&(Number(!!(Number((R111(obj))>=C.LOW_PM)&&Number((R111(obj))<C.NUMMONS))))))) {
+        if(Number(!!(Number(C.i32(R78(obj))==C.STATUE)&&(Number(!!(Number((R111(obj))>=C.LOW_PM)&&Number((R111(obj))<C.NUMMONS || !!C.extensionMonster?.(R111(obj))))))))) {
             let msize=C.i32(R148(C.mons+Number(R111(obj))*C.sizes["struct permonst"])); let minwt=C.i32(((C.i32((C.i32((msize+msize))+1)))*100));
             /* 0..7 */
             /* default statue weight is 1.5 times corpse weight */
@@ -1833,7 +1833,7 @@ function weight(obj)
         /* uncursed */
         return C.i32((wt+cwt));
     }
-    if(Number(!!(Number(C.i32(R78(obj))==C.CORPSE)&&(Number(!!(Number((R111(obj))>=C.LOW_PM)&&Number((R111(obj))<C.NUMMONS))))))) {
+    if(Number(!!(Number(C.i32(R78(obj))==C.CORPSE)&&(Number(!!(Number((R111(obj))>=C.LOW_PM)&&Number((R111(obj))<C.NUMMONS || !!C.extensionMonster?.(R111(obj))))))))) {
         let long_wt=C.i64((R80(obj)*C.i64(R146(C.mons+Number(R111(obj))*C.sizes["struct permonst"]))));
         (wt=((Number(long_wt>C.i64(32767)))?32767:C.i32(long_wt)));
         if(R113(obj)) (wt=C.eaten_stat(wt,obj));

@@ -2053,7 +2053,7 @@ export function print_dungeon(bymenu, rlev, rdgn)
                 C.indirect(10, (C.field(C.windowprocs, "window_procs", "win_putstr").value), win, 0, C.literal("Floating branches"));
                 (first = (C.i8(0)));
             }
-            C.variadic(59, buf, C.literal("   %s to %s"), br_string(C.field(br, "branch", "type").value), C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(C.field(C.field(br, "branch", "end2").address, "d_level", "dnum").value) * C.sizes["struct dungeon"]), "dungeon", "dname").address);
+            C.variadic(59, buf, C.literal("   %s to %s"), br_string(C.field(br, "branch", "type").value), displayLabel(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(C.field(C.field(br, "branch", "end2").address, "d_level", "dnum").value) * C.sizes["struct dungeon"]), "dungeon", "dname").address));
             C.indirect(11, (C.field(C.windowprocs, "window_procs", "win_putstr").value), win, 0, buf);
         }
     }
@@ -2530,7 +2530,7 @@ export function interest_mapseen(mptr)
        mode overrides teleport restrictions) */
     if (Number(!!((Number(C.i32(C.field((C.field(mptr, "mapseen", "lev").address), "d_level", "dnum").value) == C.i32((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_sokoban_dnum").value))))
         && (Number(!!((Number(C.i32(C.field((C.field(C.u, "you", "uz").address), "d_level", "dnum").value) == C.i32((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_sokoban_dnum").value))))
-        || Number(!(C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "sokosolved").value)))))))) return (C.i8(1));
+        || Number(!((C.extensionFloor?.(C.field(C.field(mptr, "mapseen", "lev").address, "d_level", "dlevel").value)?.solved ?? C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "sokosolved").value))))))))) return (C.i8(1));
     /* when in the endgame, list all endgame levels visited, whether they
        have annotations or not, so that #overview doesn't become extremely
        sparse once the rest of the dungeon has been flagged as notreachable */
@@ -3103,9 +3103,9 @@ export function print_mapseen(win, mptr, final, how, printdun)
         else (depthstart = C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "depth_start").value);
     if (printdun) {
         if (Number(!!(Number(C.i32(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dunlev_ureached").value) == C.i32(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "entry_lev").value))
-            || (Number(C.i32(C.field((C.field(mptr, "mapseen", "lev").address), "d_level", "dnum").value) == C.i32(C.field(C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_astral_level").address, "d_level", "dnum").value)))))) C.variadic(77, buf, C.literal("%s:"), C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dname").address);
- else if (builds_up(C.field(mptr, "mapseen", "lev").address)) C.variadic(78, buf, C.literal("%s: levels %d up to %d"), C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dname").address, C.i32((C.i32((depthstart + C.i32(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "entry_lev").value))) - 1)), C.i32((C.i32((depthstart + C.i32(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dunlev_ureached").value))) - 1)));
-     else C.variadic(79, buf, C.literal("%s: levels %d to %d"), C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dname").address, depthstart, C.i32((C.i32((depthstart + C.i32(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dunlev_ureached").value))) - 1)));
+            || (Number(C.i32(C.field((C.field(mptr, "mapseen", "lev").address), "d_level", "dnum").value) == C.i32(C.field(C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_astral_level").address, "d_level", "dnum").value)))))) C.variadic(77, buf, C.literal("%s:"), displayLabel(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dname").address));
+ else if (builds_up(C.field(mptr, "mapseen", "lev").address)) C.variadic(78, buf, C.literal("%s: levels %d up to %d"), displayLabel(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dname").address), C.i32((C.i32((depthstart + C.i32(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "entry_lev").value))) - 1)), C.i32((C.i32((depthstart + C.i32(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dunlev_ureached").value))) - 1)));
+     else C.variadic(79, buf, C.literal("%s: levels %d to %d"), displayLabel(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dname").address), depthstart, C.i32((C.i32((depthstart + C.i32(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(dnum) * C.sizes["struct dungeon"]), "dungeon", "dunlev_ureached").value))) - 1)));
         /* suppress the negative numbers in the endgame */
         C.add_menu_heading(win, buf);
     }
@@ -3113,8 +3113,9 @@ export function print_mapseen(win, mptr, final, how, printdun)
     (i = C.i32((C.i32((depthstart + C.i32(C.field(C.field(mptr, "mapseen", "lev").address, "d_level", "dlevel").value))) - 1)));
     if ((Number(C.i32(C.field((C.field(mptr, "mapseen", "lev").address), "d_level", "dnum").value) == C.i32(C.field(C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_astral_level").address, "d_level", "dnum").value)))) C.variadic(80, buf, C.literal("%s%s:"), ((Number(final != C.i32((-1)))) ? C.literal("   ") : C.literal("")), endgamelevelname(tmpbuf, i));
         else C.variadic(81, buf, C.literal("%sLevel %d:"), ((Number(final != C.i32((-1)))) ? C.literal("   ") : C.literal("")), i);
-    /* wizmode prints out proto dungeon names for clarity */
-    if (C.field(C.flags, "flag", "debug").value) {
+    const floorLabel = dnum === C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_sokoban_dnum").value && C.extensionFloor?.(C.field(C.field(mptr, "mapseen", "lev").address, "d_level", "dlevel").value)?.label;
+    if (floorLabel) C.variadic(82, C.eos(buf), C.literal(" [%s]"), floorLabel);
+    else if (C.field(C.flags, "flag", "debug").value) {
         let slev;
         if (Number(((slev = Is_special(C.field(mptr, "mapseen", "lev").address))) != 0)) C.variadic(82, C.eos(buf), C.literal(" [%s]"), C.field(slev, "s_level", "proto").address);
     }
@@ -3205,7 +3206,7 @@ export function print_mapseen(win, mptr, final, how, printdun)
     if (C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "oracle").value) {
         C.variadic(96, buf, C.literal("%sOracle of Delphi."), C.literal("      "));
     } else if ((Number(C.i32(C.field((C.field(mptr, "mapseen", "lev").address), "d_level", "dnum").value) == C.i32((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_sokoban_dnum").value))))) {
-        C.variadic(97, buf, C.literal("%s%s."), C.literal("      "), (C.i32(C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "sokosolved").value) ? C.literal("Solved") : C.literal("Unsolved")));
+        C.variadic(97, buf, C.literal("%s%s."), C.literal("      "), (C.i32((C.extensionFloor?.(C.field(C.field(mptr, "mapseen", "lev").address, "d_level", "dlevel").value)?.solved ?? C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "sokosolved").value)) ? C.literal("Solved") : C.literal("Unsolved")));
     } else if (C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "bigroom").value) {
         C.variadic(98, buf, C.literal("%sA very big room."), C.literal("      "));
     } else if (C.field(C.field(mptr, "mapseen", "flags").address, "mapseen_flags", "roguelevel").value) {
@@ -3238,7 +3239,7 @@ export function print_mapseen(win, mptr, final, how, printdun)
     }
     /* print out branches */
     if (C.field(mptr, "mapseen", "br").value) {
-        C.variadic(109, buf, C.literal("%s%s to %s"), C.literal("      "), br_string2(C.field(mptr, "mapseen", "br").value), C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(C.field(C.field(C.field(mptr, "mapseen", "br").value, "branch", "end2").address, "d_level", "dnum").value) * C.sizes["struct dungeon"]), "dungeon", "dname").address);
+        C.variadic(109, buf, C.literal("%s%s to %s"), C.literal("      "), br_string2(C.field(mptr, "mapseen", "br").value), displayLabel(C.field((C.field(C.svd, "instance_globals_saved_d", "dungeons").address + Number(C.field(C.field(C.field(mptr, "mapseen", "br").value, "branch", "end2").address, "d_level", "dnum").value) * C.sizes["struct dungeon"]), "dungeon", "dname").address));
         /* Since mapseen objects are printed out in increasing order
          * of dlevel, clarify which level this branch is going to
          * if the branch goes upwards.  Unless it's the end game.

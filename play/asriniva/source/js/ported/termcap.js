@@ -903,6 +903,7 @@ export function term_clear_screen()
 
         C.callLocal(nomux_clear_screen,);
 
+        if (C.moduleKey?.phase2) C.callLocal(nomux_reset_raw_mode);
         C.erase_tty_screen();
     }
 }

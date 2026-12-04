@@ -84,10 +84,12 @@ const GNU_ESCAPES = {
     '`': '^', "'": '$',
 };
 
-/* regcomp(s, REG_EXTENDED | REG_NOSUB): a JS RegExp, or throws RegexError */
-export function regcomp(s, glibc = false) {
+/* posixregex.c uses REG_EXTENDED | REG_NOSUB. The Linux recorder uses
+ * GNU matching semantics; keep diagnostic wording independent of that choice. */
+export function regcomp(s, glibc = true) {
     s = String(s);
-    let next = 0;
+    let next = 0, groups = 0;
+    const closedGroups = new Set();
     const end = s.length, dupmax = glibc ? 32767 : DUPMAX;
     const MORE = () => next < end;
     const MORE2 = () => next + 1 < end;
@@ -196,11 +198,11 @@ export function regcomp(s, glibc = false) {
     /* regcomp.c p_bracket */
     function p_bracket() {
         /* Dept of Truly Sickening Special-Case Kludges */
-        if (next + 5 < end && s.startsWith('[:<:]]', next)) {
+        if (!glibc && next + 5 < end && s.startsWith('[:<:]]', next)) {
             next += 6;
             return `(?<!${WORD})(?=${WORD})`; /* OBOW */
         }
-        if (next + 5 < end && s.startsWith('[:>:]]', next)) {
+        if (!glibc && next + 5 < end && s.startsWith('[:>:]]', next)) {
             next += 6;
             return `(?<=${WORD})(?!${WORD})`; /* OEOW */
         }
@@ -235,9 +237,11 @@ export function regcomp(s, glibc = false) {
         const c = GETNEXT();
         switch (String.fromCharCode(c)) {
         case '(': {
+            const group = ++groups;
             REQUIRE(MORE(), REG_EPAREN);
             atom = SEE(')') ? '' : p_ere(')');
             REQUIRE(EAT(')'), REG_EPAREN);
+            closedGroups.add(group);
             atom = glibc ? `(${atom})` : `(?:${atom})`;
             break;
         }
@@ -256,6 +260,7 @@ export function regcomp(s, glibc = false) {
         case '\\': {
             REQUIRE(MORE(), REG_EESCAPE);
             const code = GETNEXT(), ch = String.fromCharCode(code);
+            if (glibc && /[1-9]/.test(ch)) REQUIRE(closedGroups.has(+ch), REG_ESUBREG);
             atom = glibc ? GNU_ESCAPES[ch] ?? (/[1-9]/.test(ch) ? '\\' + ch : lit(code)) : lit(code);
             break;
         }

@@ -1021,6 +1021,7 @@ function term_clear_screen()
                     
         nomux_clear_screen();
       
+        if (C.moduleKey?.phase2) nomux_reset_raw_mode();
         C.erase_tty_screen();
     }
 }

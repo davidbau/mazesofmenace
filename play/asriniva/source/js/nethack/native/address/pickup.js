@@ -940,6 +940,7 @@ function autopick_testobj(otmp,calc_costly)
     /* first check: reject if an unpaid item in a shop */
     if(Number(!!(C.i32(RC1(C.staticAddress("autopick_testobj.costly")))&&Number(!(R142(otmp)))))) return (C.i8(0));
     if (C.field(otmp, "obj", "in_use").value) return 0;
+    if (C.extensionObjectType?.(R130(otmp))?.fixed) return 0;
     /* pickup_thrown/pickup_stolen/nopick_dropped override pickup_types and
        exceptions */
     if(Number(!!((Number(!!(C.i32(R54(C.flags))&&Number(C.i32(R165(otmp))==1))))||(Number(!!(C.i32(R53(C.flags))&&Number(C.i32(R165(otmp))==3))))))) return (C.i8(1));
@@ -1627,6 +1628,11 @@ function lift_object(obj,container,cnt_p,telekinesis)
         C.variadic(25,C.literal("cannot get your %s around this %s."),C.body_part(C.HAND),C.xname(obj));
         return C.i32((-1));
     }
+    const fixed = C.extensionObjectType?.(R130(obj))?.fixed;
+    if (fixed) {
+        C.variadic(106, C.literal("%s"), C.literal(fixed));
+        return -1;
+    }
     /* override weight consideration for loadstone picked up by anybody
        and for boulder picked up by hero poly'd into a giant; override
        availability of open inventory slot iff not already carrying one */
@@ -1763,6 +1769,7 @@ function pickup_object(obj,count,telekinesis)
     (obj=pick_obj(obj));
     if(Number(!!(C.global("uwep").value&&Number(C.global("uwep").value==obj)))) (W95(C.gm,C.i8(1)));
     pickup_prinv(obj,count.value,C.literal("lifting"));
+    C.notifyPickup?.(obj, count.value);
     if(R164(obj)) C.fix_ghostly_obj(obj);
     (W95(C.gm,C.i8(0)));
     return 1;
@@ -2411,7 +2418,9 @@ function in_container(obj)
     }
     if(fatal_corpse_mistake(obj,(C.i8(0)))) return C.i32((-1));
     /* boxes, boulders, and big statues can't fit into any container */
-    if(Number(!!(Number(!!(Number(!!(Number(C.i32(R130(obj))==C.ICE_BOX)||(Number(!!(Number(C.i32(R130(obj))==C.LARGE_BOX)||Number(C.i32(R130(obj))==C.CHEST))))))||Number(C.i32(R130(obj))==C.BOULDER)))||(Number(!!(Number(C.i32(R130(obj))==C.STATUE)&&(Number(C.i32(R181(C.mons+Number(R167(obj))*C.sizes["struct permonst"]))>=3)))))))) {
+    const targetType = C.extensionObjectType?.(R130(R87(C.gc)));
+    const itemType = C.extensionObjectType?.(R130(obj));
+    if(targetType?.holds === false || (itemType && itemType.holds !== false && C.extensionBox?.(R130(obj))) || Number(!!(Number(!!(Number(!!(Number(C.i32(R130(obj))==C.ICE_BOX)||(Number(!!(Number(C.i32(R130(obj))==C.LARGE_BOX)||Number(C.i32(R130(obj))==C.CHEST))))))||Number(C.i32(R130(obj))==C.BOULDER)))||(Number(!!(Number(C.i32(R130(obj))==C.STATUE)&&(Number(C.i32(R181(C.mons+Number(R167(obj))*C.sizes["struct permonst"]))>=3)))))))) {
         /* consumes multiple obufs but not enough to overwrite the result */
         C.strcpy(buf,C.the(C.xname(obj)));
         C.variadic(71,C.literal("cannot fit %s into %s."),buf,C.the(C.xname(R87(C.gc))));
@@ -3513,6 +3522,7 @@ function tipcontainer_gettarget(box,cancelled, countOnly = false)
         (n_conts=0);
         for((otmp=R91(C.gi));otmp;(otmp=R124(otmp))) {
             if(Number(otmp==box)) continue;
+            if (C.extensionObjectType?.(R130(otmp))?.holds === false) continue;
             /* skip non-containers; bag of tricks passes Is_container() test,
                only include it if it isn't known to be a bag of tricks */
             if(Number(!!(Number(!((isContainer(otmp))))||(Number(!!(Number(!!(Number(C.i32(R130(otmp))==C.BAG_OF_TRICKS)&&C.i32(R146(otmp))))&&C.i32(R176(C.objects+Number(R130(otmp))*C.sizes["struct objclass"])))))))) continue;

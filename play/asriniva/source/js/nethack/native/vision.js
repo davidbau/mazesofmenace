@@ -483,7 +483,6 @@ function vision_recalc(control)
     let col;  /* inner loop counter */
     let lev; /* pointer to current pos */
     let flev;   /* pointer to position in "front" of current pos */
-    let sv;   /* ptr to seen angle bits */
     let oldseenv;      /* previous seenv value */
 
     C.gv.vision_full_recalc = 0; /* reset flag */
@@ -692,12 +691,10 @@ function vision_recalc(control)
         /* Find the min and max positions on the row. */
         start = C.min(C.gv.viz_rmin[row], next_rmin[row]);
         stop = C.max(C.gv.viz_rmax[row], next_rmax[row]);
-        lev = C.levl[start][row];
-
-        sv = C.element(C.seenv_matrix[dy + 1], start < C.u.ux ? 0 : (start > C.u.ux ? 2 : 1));
-
-        for (col = start; col <= stop;
-             lev = C.advance(lev, C.ROWNO), sv = C.advance(sv, C.colbump[++col])) {
+        const angles = C.seenv_matrix[dy + 1];
+        let angle = start < C.u.ux ? 0 : (start > C.u.ux ? 2 : 1);
+        for (col = start; col <= stop; angle += C.colbump[++col]) {
+            lev = C.levl[col][row];
             not_in_sight: {
             sight: {
             if (next_row[col] & C.IN_SIGHT) {
@@ -706,7 +703,7 @@ function vision_recalc(control)
                  */
                 oldseenv = lev.seenv;
                 lev.seenv |=
-                    sv.value; /* update seen angle */
+                    angles[angle]; /* update seen angle */
 
                 /* Update pos if previously not in sight or new angle. */
                 if (!(old_row[col] & C.IN_SIGHT) || oldseenv != lev.seenv)
@@ -733,7 +730,7 @@ function vision_recalc(control)
                         next_row[col] |= C.IN_SIGHT; /* we see it */
 
                         oldseenv = lev.seenv;
-                        lev.seenv |= sv.value;
+                        lev.seenv |= angles[angle];
 
                         /* Update pos if previously not in sight or new
                          * angle.*/
@@ -747,7 +744,7 @@ function vision_recalc(control)
                     next_row[col] |= C.IN_SIGHT; /* we see it */
 
                     oldseenv = lev.seenv;
-                    lev.seenv |= sv.value;
+                    lev.seenv |= angles[angle];
 
                     /* Update pos if previously not in sight or new angle. */
                     if (!(old_row[col] & C.IN_SIGHT) || oldseenv != lev.seenv)

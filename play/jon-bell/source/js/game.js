@@ -259,7 +259,7 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
             copy.locations = reuse;
             capturedMaps.set(copy, locs);
         } else {
-            const previous = capturedMaps.get(src);
+            const previous = !copies._live && capturedMaps.get(src);
             const out = Array(locs.length);
             for (let x = 0; x < locs.length; x++) {
                 const col = locs[x], nc = Array(col.length);
@@ -270,7 +270,9 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
                 out[x] = nc;
             }
             copy.locations = out;
-            capturedMaps.set(src, out);
+            // Restored maps seed their next capture from the immutable source.
+            if (copies._live) capturedMaps.set(copy, locs);
+            else capturedMaps.set(src, out);
         }
     }
     for (const k of Object.keys(copy))

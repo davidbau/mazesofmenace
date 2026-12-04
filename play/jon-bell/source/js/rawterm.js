@@ -76,11 +76,16 @@ export function exit_nhwindows(str) {
         // NOMUX retains the last raw cursor after the tty windows are freed.
         _state().row = _state().lastRow || 0;
         _publish();
+        _state().restart = true; // tty_exit_nhwindows resets raw mode after suspend
     }
 }
 
 export function raw_print(str) {
     const st = _state();
+    if (st.restart) {
+        st.restart = false;
+        st.rows = null;
+    }
     if (!st.rows)
         end_screen();
     const s = str == null ? '' : String(str);

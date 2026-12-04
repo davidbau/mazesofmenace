@@ -84,6 +84,7 @@ export class CMemory {
             if (!this.grow(address + capacity)) return 0;
             this.end += capacity;
         }
+        this.commandAllocationChanges?.added.add(address);
         this.live.set(address, { size, capacity });
         return address;
     }
@@ -99,6 +100,9 @@ export class CMemory {
         if (address === 0) return;
         const block = this.live.get(address);
         if (!block) throw new RangeError('Invalid or repeated C memory free');
+        // Restoring a deleted original entry also requires its original Map order.
+        if (this.commandAllocationChanges && !this.commandAllocationChanges.added.delete(address))
+            this.commandAllocationChanges = undefined;
         this.live.delete(address);
         const previous=this.available,released={address,capacity:block.capacity};
         if(!previous.length){previous.push(released);this.available=[released];return;}
@@ -111,7 +115,13 @@ export class CMemory {
         if (!block) throw new RangeError('Invalid C memory realloc');
         if (!Number.isSafeInteger(size) || size < 0 || size > this.maximumBytes) return 0;
         if (size === 0) { this.free(address); return 0; }
-        if (size <= block.capacity) { block.size = size; return address; }
+        if (size <= block.capacity) {
+            const changes = this.commandAllocationChanges;
+            if (changes && !changes.added.has(address) && !changes.resized.has(block))
+                changes.resized.set(block, block.size);
+            block.size = size;
+            return address;
+        }
         const replacement = this.malloc(size);
         if (!replacement) return 0;
         this.HEAPU8.copyWithin(replacement, address, address + Math.min(size, block.size));

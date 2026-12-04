@@ -2662,10 +2662,20 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
      * its buffered color and does not repaint just because color was toggled. */
     const glyphmapColor = (game._gm_use_color ?? game.iflags?.use_color) === false
         ? NO_COLOR : color;
+    // show_glyph compares glyph identity too: distinct objects, piles and
+    // monster variants can have identical terminal characters and colors.
     const _glyphChanged = loc.disp_ch !== ch
         || (loc.disp_glyphmap_color ?? loc.disp_color) !== glyphmapColor
         || !!loc.disp_decgfx !== !!decgfx || (loc.disp_attr | 0) !== (attr | 0)
         || loc.disp_cls !== cls || (cls === GLYPHCLS_CMAP && loc.disp_cmap !== cmap)
+        || (cls === GLYPHCLS_OBJ && (loc.disp_obj_otyp !== objectType
+            || !!loc.disp_obj_pile !== !!objpile
+            || ((objectType === CORPSE || objectType === STATUE)
+                && (loc.disp_obj_corpsenm !== objectCorpsenm
+                    || (objectType === STATUE && !!loc.disp_obj_female !== !!objFemale)))))
+        || (cls === GLYPHCLS_MON && monGlyph >= 0
+            && _monster_glyph_id(loc.disp_mon_pm, loc.disp_mon_female, loc.disp_mon_kind) !== monGlyph)
+        || (cls === GLYPHCLS_TRAP && loc.disp_trap_type !== trapType)
         || !!loc.disp_is_warning !== !!isWarning
         || (isWarning && loc.disp_warning_level !== warningLevel);
     if (game.iflags?.use_color === false)
@@ -14720,6 +14730,7 @@ function _flush_screen_repaint(mode) {
         game._status1Whole = false;
     }
     const _prevRows = _flush_ran_bot ? String(game._screen_output || '').split('\n') : null;
+    const previousCursor = [game.nhDisplay?.cursorCol ?? 0, game.nhDisplay?.cursorRow ?? 0];
     _buildScreenOutput();
     if (!delayHeld)
         game._r1GlyphRepaint = null;
@@ -14758,7 +14769,9 @@ function _flush_screen_repaint(mode) {
     // Applied after _buildScreenOutput, which is this port's paint step and
     // walks the terminal cursor across every cell it writes; C's repaint loop
     // and the cursor it leaves behind are the same statement.
-    const writtenCursor = _forcedCurs || _last_flush_status_end;
+    // display.c:2326-2330: a flush without writes or curs_on_u leaves the
+    // terminal cursor where the previous print put it.
+    const writtenCursor = _forcedCurs || _last_flush_status_end || (!mode && previousCursor);
     if (writtenCursor && !mode) {
         const disp = game?.nhDisplay;
         if (disp) {
@@ -14766,7 +14779,7 @@ function _flush_screen_repaint(mode) {
             disp.cursorRow = writtenCursor[1];
         }
     }
-    if (writtenCursor || mode) {
+    if (_forcedCurs || _last_flush_status_end || mode) {
         _cursor_after_status = undefined;
         _cursor_after_pline = false;
         _topline_up_at_map_cursor = !String(game._screen_output).startsWith('\n');

@@ -69,9 +69,9 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         }
         if(!box || !obj || obj.owornmask) return false;
         const moduleType=env.extensionTypes?.find('object',box.otyp);
-        const prototype=moduleType?.baseIndex??box.otyp;
-        if(prototype<layouts.nhlobj.LARGE_BOX || prototype>=layouts.nhlobj.BAG_OF_TRICKS) return false;
-        if(moduleType && env.extensions.installed.type('object',moduleType.key).holds===false) return false;
+        if (moduleType) {
+            if (!env.extensionBox(box.otyp) || env.extensions.installed.type('object',moduleType.key).holds===false) return false;
+        } else if (box.otyp<layouts.nhlobj.LARGE_BOX || box.otyp>=layouts.nhlobj.BAG_OF_TRICKS) return false;
         call('obj_extract_self',Number(obj));
         call('add_to_container',Number(box),Number(obj));
         call('container_weight',Number(box));

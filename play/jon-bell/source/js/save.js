@@ -20,7 +20,7 @@ import { worms_save_snapshot } from './worm.js';
 import { object_runtime_save_snapshot } from './o_init.js';
 import { bubbles_save_snapshot, bubbles_clear_level, bubbles_copy_snapshot } from './mkmaze.js';
 import { save_timers_level, restore_timer_order } from './timeout.js';
-import { vfsWriteFile, vfsReadFile, vfsListFiles } from './storage.js';
+import { vfsWriteFile, vfsReadFile } from './storage.js';
 import { force_more_pages, _topl_more_pages, _topl_joins_snapshot } from './display.js';
 /* The save-file error path terminates through the shared end-game machinery;
  * keep this import aliased because save.js is also reached by bones.js. */
@@ -163,43 +163,13 @@ export async function tricked_fileremoved(nhfp, whynot) {
 }
 
 
-function apfs_fold(path) {
-    const bytes = Uint8Array.from(path, c => c.charCodeAt(0) & 0xff);
-    let s;
-    try { s = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-    catch { return path; }
-    let out = '';
-    for (const ch of s.normalize('NFD')) {
-        /* full case folding (CaseFolding.txt C+F) as an equivalence: iterate
-         * upper->lower to a fixpoint so ẞ -> ß -> ss and ς -> σ. */
-        /* U+0131 DOTLESS I has no CaseFolding.txt entry (only a Turkic 'T'
-         * one, which full folding excludes), but toUpperCase() maps it to 'I'. */
-        let f = ch, prev;
-        if (ch !== '\u0131')
-            for (let i = 0; i < 4 && f !== prev; i++) { prev = f; f = f.toUpperCase().toLowerCase(); }
-        out += f;
-    }
-    return out.normalize('NFD');
-}
-
-/* APFS refuses (EILSEQ) to create a name whose bytes are not valid UTF-8. */
-function apfs_name_ok(path) {
-    const bytes = Uint8Array.from(String(path), c => c.charCodeAt(0) & 0xff);
-    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return true; }
-    catch { return false; }
-}
-
 /* unixunix.c:297-303 regularize(): '.', '/' and ' ' become '_'. */
 function regularize(s) {
     return s.replace(/[./ ]/g, '_');
 }
 
 export function savefile_name(plname) {
-    const want = `save/${regularize(plname || '')}`;
-    const key = apfs_fold(want);
-    for (const path of vfsListFiles('save/'))
-        if (apfs_fold(path) === key) return path;
-    return want;
+    return `save/${regularize(plname || '')}`;
 }
 
 export const NOT_SAVED = [
@@ -599,10 +569,6 @@ export async function dosave0() {
                 return 0;
             /* y_n_default's _answered already recorded the answered prompt. */
             g._pending_message = '';
-        }
-        if (!apfs_name_ok(path)) {
-            await pline('Cannot open save file.');
-            return 0;
         }
         /* C save.c:141-145 — undo the date-dependent luck that moveloop_preamble
          * applied at startup, so the FILE carries Luck without it; the restoring

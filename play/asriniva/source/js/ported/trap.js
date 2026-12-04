@@ -2721,7 +2721,9 @@ export function trapeffect_magic_trap(mtmp, trap, trflags)
         }
         else
         {
+            const tx = C.read(C.field(trap, "trap", "tx"), "i16"), ty = C.read(C.field(trap, "trap", "ty"), "i16");
             C.callLocal(domagictrap);
+            trap = C.read(C.field(C.global("u"), "you", "ux"), "i16") === tx && C.read(C.field(C.global("u"), "you", "uy"), "i16") === ty ? C.callLocal(t_at, tx, ty) : 0;
         }
         C.callLocal(steedintrap, trap, C.cast({"pointer":"struct obj"}, 0));
     }
@@ -8626,7 +8628,7 @@ export function maybe_finish_sokoban()
              */
             /* log the completion event regardless of whether or not
                any normal in-game feedback has just been given */
-            C.api(1983, C.binary("i64", "|", 4096n, 16384n), C.literal("completed %d%s Sokoban level"), sokonum, C.api(1982, sokonum));
+            C.api(1983, C.binary("i64", "|", 4096n, 16384n), C.literal("completed %d%s " + (C.branchAdjective?.() ?? "Sokoban") + " level"), sokonum, C.api(1982, sokonum));
         }
     }
 }

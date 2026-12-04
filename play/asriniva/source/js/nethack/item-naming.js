@@ -157,6 +157,7 @@ export function enableItemNaming(environment, layouts, { legacy, views }) {
             return check(obj);
         } finally { obj.bknown = bknown; obj.lknown = lknown; }
     };
+    naming.extensionBoxSpec = index => environment.extensionBox?.(index) && environment.extensionObjectType(index);
     naming.extensionObjectBase = idx => environment.extensionTypes?.find('object',idx)?.baseIndex;
     naming.extensionObjectCount = () => environment.extensionTypes?.groups.object.length ?? 0;
     // The reference pairs corpses by inventory letter. Empty slots have

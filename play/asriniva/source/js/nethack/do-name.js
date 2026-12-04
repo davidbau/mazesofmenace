@@ -58,6 +58,7 @@ export function enableDoName(environment, layouts) {
     const rndbuf = environment.allocateGlobal('do_name.rndmonnam', L.BUFSZ),
         bogon = environment.requireGlobal('bogon_codes');
     const local = {
+        extensionMonster: index => environment.extensionTypes?.find('monster',index),
         nativeOwner,
         nativeDoNameTypes: ctypes,
         moduleKey: environment,

@@ -277,16 +277,18 @@ function installInactiveLevels(env,saved) {
 }
 
 // Install independent parts before reconnecting pointers owned by them.
-export function installLivesnapCore(program, saved) {
+export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const env=program.environment, {global,currentLevel}=saved;
-    requireValue(Boolean(global.tutorial?.suspension)===(currentLevel.identity.dungeon===global.dungeon.tutorialDungeon),'tutorial suspension and current dungeon');
-    initializeRuntime(env);
-    installMapDescriptions(env,saved.levels);
-    env.livesnapGameId=global.identity.gameId;
     const moduleState=global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
     const ids=saved.enabledModules;
-    requireValue(Boolean(ids.length)===Boolean(moduleState),'enabled module state');
-    env.extensions?.selectFromMenu(ids);
+    if (!resumeModuleLoad) {
+        requireValue(Boolean(global.tutorial?.suspension)===(currentLevel.identity.dungeon===global.dungeon.tutorialDungeon),'tutorial suspension and current dungeon');
+        initializeRuntime(env);
+        installMapDescriptions(env,saved.levels);
+        env.livesnapGameId=global.identity.gameId;
+        requireValue(Boolean(ids.length)===Boolean(moduleState),'enabled module state');
+        env.extensions?.selectFromMenu(ids);
+    }
     if(ids.length){
         env.prepareExtensions?.();
         requireValue(env.extensions?.installed,'extension host unavailable');
@@ -330,9 +332,9 @@ export function installLivesnapCore(program, saved) {
     return actors;
 }
 
-export function restoreLivesnap(program,saved,record) {
+export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const env=program.environment;
-    const actors=installLivesnapCore(program,saved);
+    const actors=installLivesnapCore(program,saved,resumeModuleLoad);
     writeOptions(env,saved.global.gameplayFlags);
     writeContext(env,saved.global.commandContext,actors);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);

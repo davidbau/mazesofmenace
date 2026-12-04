@@ -1,3 +1,4 @@
+import { replacementBranchName } from '../extension-dungeon.js';
 import { createNativeStairs } from './stairs.js';
 import { nativeStateFor } from './state-bridge.js';
 import { createNativeRecordViews } from './record-views.js';
@@ -17,6 +18,7 @@ export function createNativeStairBindings(environment, context) {
         writable: true,
         configurable: true
     });
+    context.branchDisplayName = dnum => replacementBranchName(environment, dnum);
     context.stairway = value => records.record('stairway', value);
     installNativeIntegerCasts(context);
     const namespace = createNativeStairs(context),

@@ -1,5 +1,6 @@
 import cmdAbi from './command-abi.json' with { type: 'json' };
 import { enumKey, enums, gameGlobals } from './livesnap-state.js';
+import { typeIndex, typeKey } from './livesnap-entities.js';
 
 export function readContext(env) {
     const G=gameGlobals(env);
@@ -37,7 +38,7 @@ export function readContext(env) {
     if(c.run)out.runMode=enumKey('commandRunMode',c.run);
     if(c.current_fruit)out.currentFruit='fruit:'+c.current_fruit;
     if(c.startingpet_mid)out.startingPet='monster:'+c.startingpet_mid;
-    if(c.startingpet_typ>=0)out.startingPetSpecies=enumKey('monster',c.startingpet_typ);
+    if(c.startingpet_typ>=0)out.startingPetSpecies=typeKey(env,'monster',c.startingpet_typ);
     if(dig.level.dlevel>0)out.digging.level='level:'+env.resolve('ledger_no')(dig.level.address);
     for(const [key,field,node] of [['tin','object',c.tin.tin],['spellbook','object',c.spbook.book],['meal','object',meal.piece],['engraving','stylus',engr.stylus]])
         if(node){
@@ -51,7 +52,7 @@ export function readContext(env) {
         const traits=enums.migrationTrait.filter(row=>c.warntype[field]&BigInt(row.cValue));
         if(traits.length)out.warningTarget[key]=traits.map(row=>row.key);
     }
-    if(c.warntype.species)out.warningTarget.species=enumKey('monster',c.warntype.speciesidx);
+    if(c.warntype.species)out.warningTarget.species=typeKey(env,'monster',c.warntype.speciesidx);
     if(c.objsplit.parent_oid)out.splitObjects.parent='object:'+c.objsplit.parent_oid;
     if(c.objsplit.child_oid)out.splitObjects.child='object:'+c.objsplit.child_oid;
     if(c.novel.id)out.novel.object='object:'+c.novel.id;
@@ -99,7 +100,7 @@ export function writeContext(env, s, entities) {
         objectBypassesPresent:'bypasses',doorOpenedThisMonsterTurn:'door_opened',resumeWish:'resume_wish'});
     c.move=1;c.run=enums.commandRunMode.find(a=>a.key===(s.runMode??'none')).cValue;
     c.current_fruit=id(s.currentFruit);c.startingpet_mid=id(s.startingPet);
-    c.startingpet_typ=s.startingPetSpecies?enums.monster.find(a=>a.key===s.startingPetSpecies).cIndex:-1;
+    c.startingpet_typ=s.startingPetSpecies?typeIndex(env,'monster',s.startingPetSpecies):-1;
     env.memory.writeString(c.jingle.address,s.jingle);
     const dig=c.digging;
     scalars(dig,s.digging,{effort:'effort',lastDigMove:'lastdigtime',down:'down',chewing:'chew',warned:'warned',quiet:'quiet'});
@@ -124,7 +125,7 @@ export function writeContext(env, s, entities) {
         c.warntype[field]=(s.warningTarget[key]??[]).reduce((mask,k)=>mask|BigInt(enums.migrationTrait.find(t=>t.key===k).cValue),0n);
     }
     if(s.warningTarget.species){
-        c.warntype.speciesidx=enums.monster.find(r=>r.key===s.warningTarget.species).cIndex;
+        c.warntype.speciesidx=typeIndex(env,'monster',s.warningTarget.species);
         c.warntype.species=env.requireGlobal('mons')+c.warntype.speciesidx*env.ctypes.size('struct permonst');
     }else{c.warntype.species=0;c.warntype.speciesidx=-1;}
     c.polearm.hitmon=resolve('monsters',s.polearm.lastTarget);

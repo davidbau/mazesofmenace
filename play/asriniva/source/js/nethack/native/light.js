@@ -350,7 +350,7 @@ function transient_light_cleanup()
        so need to be replaced by "remembered, unseen monster" glyph */
     mtempcount = 0;
     for (mon = C.fmon; mon; mon = mon.nmon) {
-        if (C.DEADMONSTER(mon))
+        if (C.DEADMONSTER(mon) || (mon.isgd && !mon.mx))
             continue;
         if (mon.mtemplit) {
             mon.mtemplit = 0;

@@ -1280,7 +1280,7 @@ export function meatobj(mtmp)
         /* avoid special items; once hero picks them up, they'll cease
            being special, becoming eligible for engulf and devore if
            dropped again */
-        if (((C.is_mines_prize(otmp) || C.is_soko_prize(otmp)) ? 1 : 0))
+        if (C.is_mines_prize(otmp) || C.is_soko_prize(otmp) || C.nativeState?.extensionObjectType?.(otmp.otyp)?.fixed)
             continue;
 
         /* touch sensitive items */
@@ -1718,6 +1718,8 @@ export function can_carry(mtmp, otmp)
 
     if (C.notake(mdat))
         return C.int(0); /* can't carry anything */
+    if (C.nativeState?.extensionObjectType?.(otyp)?.fixed)
+        return 0;
 
     if (!can_touch_safely(mtmp, otmp))
         return C.int(0);

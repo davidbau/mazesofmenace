@@ -1834,12 +1834,12 @@ export function weight(obj)
     }
     if (Number(!!((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.LARGE_BOX)
         && Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))
-        || Number(C.i32(C.field(obj, "obj", "otyp").value) == C.STATUE)))) {
+        || Number(C.i32(C.field(obj, "obj", "otyp").value) == C.STATUE))) || C.extensionBox?.(C.field(obj, "obj", "otyp").value)) {
         let contents;
         let cwt;
         if (Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.STATUE)
             && (Number(!!(Number((C.field(obj, "obj", "corpsenm").value) >= C.LOW_PM)
-            && Number((C.field(obj, "obj", "corpsenm").value) < C.NUMMONS))))))) {
+            && Number((C.field(obj, "obj", "corpsenm").value) < C.NUMMONS || !!C.extensionMonster?.(C.field(obj, "obj", "corpsenm").value)))))))) {
             let msize = C.i32(C.field((C.mons + Number(C.field(obj, "obj", "corpsenm").value) * C.sizes["struct permonst"]), "permonst", "msize").value);
             let minwt = C.i32(((C.i32((C.i32((msize + msize)) + 1))) * 100));
             /* 0..7 */
@@ -1879,7 +1879,7 @@ export function weight(obj)
     }
     if (Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.CORPSE)
         && (Number(!!(Number((C.field(obj, "obj", "corpsenm").value) >= C.LOW_PM)
-        && Number((C.field(obj, "obj", "corpsenm").value) < C.NUMMONS))))))) {
+        && Number((C.field(obj, "obj", "corpsenm").value) < C.NUMMONS || !!C.extensionMonster?.(C.field(obj, "obj", "corpsenm").value)))))))) {
         let long_wt = C.i64((C.field(obj, "obj", "quan").value * C.i64(C.field((C.mons + Number(C.field(obj, "obj", "corpsenm").value) * C.sizes["struct permonst"]), "permonst", "cwt").value)));
         (wt = ((Number(long_wt > C.i64(32767))) ? 32767 : C.i32(long_wt)));
         if (C.field(obj, "obj", "oeaten").value) (wt = C.eaten_stat(wt, obj));
