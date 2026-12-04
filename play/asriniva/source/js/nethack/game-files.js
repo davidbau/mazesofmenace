@@ -7,7 +7,8 @@ export function filesUnder(filesystem, directory, result = {}) {
         const path = `${directory}/${name}`;
         const stat = filesystem.stat(path);
         if (filesystem.isDir(stat.mode)) filesUnder(filesystem, path, result);
-        else if (filesystem.isFile(stat.mode)) result[path] = filesystem.readFile(path);
+        else if (filesystem.isFile(stat.mode))
+            result[path] = filesystem.snapshotFile ? filesystem.snapshotFile(path) : filesystem.readFile(path);
     }
     return result;
 }

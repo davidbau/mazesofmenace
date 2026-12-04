@@ -1,5 +1,5 @@
 // Runtime map mutations use native terrain, obstruction, vision and display routines.
-import { enumIndex, gameGlobals } from './livesnap-state.js';
+import { enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { setMapDescription } from './map-descriptions.js';
 
@@ -16,6 +16,11 @@ const structures = new Map([
 const terrain = new Map([['floor', room], ['pool', pool], ['moat', moat]]);
 const boulder = enumIndex('object', 'boulder');
 const CAN_SEE = 2, TEMP_LIT = 4, W_NONDIGGABLE = 8, W_NONPASSWALL = 16;
+
+const terrainFlagBits = {
+    altar:{shrine:8}, throne:{looted:1}, tree:{looted:1,swarm:2},
+    fountain:{looted:1,warned:2}, sink:{pudding:1,dishwasher:2,ring:4}
+};
 
 function inBounds(x, y) {
     return Number.isInteger(x) && x >= 1 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21;
@@ -49,6 +54,28 @@ export function extensionMap(env) {
                 return true;
         }
         return false;
+    }
+    function getmap(x,y) {
+        checkPosition(x,y);
+        const tile = level.locations[x][y], flags = {};
+        const typ_name = enumKey('terrain',tile.typ);
+        if (typ_name==='door') Object.assign(flags,{nodoor:!tile.flags,broken:!!(tile.flags&1),
+            isopen:!!(tile.flags&2),closed:!!(tile.flags&4),locked:!!(tile.flags&8),trapped:!!(tile.flags&16)});
+        else if (typ_name==='stairs' || typ_name==='ladder') {
+            const stair = call('stairway_at',x,y);
+            if (stair) flags.up = !!env.ctypes.getField('struct stairway',Number(stair),'up','boolean');
+        } else {
+            for (const [field,mask] of Object.entries(terrainFlagBits[typ_name] ?? {}))
+                flags[field] = !!(tile.flags & mask);
+        }
+        return {typ:tile.typ, typ_name, mapchr:String.fromCharCode(call('splev_typ2chr',tile.typ)),
+            glyph:tile.glyph,seenv:tile.seenv,horizontal:!!tile.horizontal,lit:!!tile.lit,waslit:!!tile.waslit,
+            roomno:tile.roomno,edge:!!tile.edge,candig:!!tile.candig,has_trap:!!call('t_at',x,y),flags};
+    }
+    async function canSee(x,y) {
+        checkPosition(x,y);
+        updateVision();
+        return !!(visibility(x,y) & CAN_SEE);
     }
     function isLit(x, y) {
         checkPosition(x, y);
@@ -126,5 +153,5 @@ export function extensionMap(env) {
         call('newsym', x, y);
         return true;
     }
-    return {floatingAt, isLit, reveal, setStructure, setTerrain, setDescription};
+    return {floatingAt, isLit, getmap, canSee, reveal, setStructure, setTerrain, setDescription};
 }

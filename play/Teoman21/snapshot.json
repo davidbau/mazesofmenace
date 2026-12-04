@@ -1,14 +1,25 @@
 {
   "fork": "Teoman21/teleport-contest",
   "owner": "Teoman21",
-  "commit": "9cc92a7b3e8fce2f2670fc5f2997f99014fd68f2",
-  "snapshotAt": "2026-12-03T02:11:05.895Z",
-  "sourceSha256": "eefbc36535778202567818f1ac55de871b89bf0a0a96f3be81e71a72449588e5",
+  "commit": "504cbfc03f4a130aa6390bfe3f21c577f6eeb05c",
+  "snapshotAt": "2026-12-04T03:18:43.118Z",
+  "sourceSha256": "eb693cc122b39e6ff111bd1699bc1a5adf64053a1befe05532b0e332ae2029e7",
   "sourcePaths": [
+    "c/build.sh",
+    "c/ext.c",
+    "c/ext.h",
+    "c/gen-livesnap-tables.mjs",
+    "c/jsglue.c",
+    "c/livesnap-import.c",
+    "c/livesnap-tables.h",
+    "c/livesnap.c",
+    "c/livesnap.h",
+    "c/patches/009-javascript-port.patch",
     "js",
     "package.json",
     "phase2",
-    "phase2-adapter.mjs"
+    "phase2-adapter.mjs",
+    "wasm2js"
   ],
   "adapter": "phase2-adapter.mjs"
 }

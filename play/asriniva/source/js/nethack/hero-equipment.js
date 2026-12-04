@@ -63,7 +63,7 @@ export function enableHeroEquipment(environment, layouts, hero) {
         });
     }
     const nativeOwner = nativeStateFor(environment);
-    createNativeRecordViews(environment);
+    const views = createNativeRecordViews(environment);
     const weaponCells = ['uleft', 'uright', 'uwep', 'uswapwep'].map(environment.requireGlobal);
     const W = layouts.weapon,
         ws = locals.weapon,
@@ -155,6 +155,12 @@ export function enableHeroEquipment(environment, layouts, hero) {
     const wornGraph = nativeWornFor(environment, layouts),
         wornEnv = wornGraph.context,
         wieldEnv = createWieldEnvironment(wd, layouts.wield, wield);
+    wieldEnv.shopkeeperSpeaks = mon => {
+        const u = views.record('struct you', environment.requireGlobal('u')), deaf = u.uprops[layouts.sounds.DEAF];
+        return !(deaf.intrinsic || deaf.extrinsic || u.uroleplay.deaf)
+            && views.record('struct monst', address(mon)).data.msound > layouts.sounds.MS_ANIMAL;
+    };
+    wieldEnv.mhis = wornEnv.mhis;
     // The unchanged wield bridge indexes its two private getobj filters in this order.
     // Re-enter this same context when INVENT calls the native-shaped selector token.
     wd.callbackPointer = index => {

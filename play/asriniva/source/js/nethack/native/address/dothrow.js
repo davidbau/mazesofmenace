@@ -1986,6 +1986,7 @@ function thitmonst(mon,obj)
         return 0;
     }
     (dieroll=((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("dothrow.c",2152,"thitmonst"),C.rnd(20))):C.rnd(20))));
+    C.check_caitiff(mon);
     if(Number(!!(Number(!!(Number(C.i32(R91(obj))==C.WEAPON_CLASS)||(Number(!!(Number(C.i32(R91(obj))==C.TOOL_CLASS)&&Number(C.i32(R121(C.objects+Number(R87(obj))*C.sizes["struct objclass"]))!=C.P_NONE))))))||Number(C.i32(R91(obj))==C.GEM_CLASS)))) {
         if(Number(hmode==C.HMON_KICKED)) {
             /* throwing adjustments and weapon skill bonus don't apply */

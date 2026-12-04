@@ -164,13 +164,23 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return match ? Number(match[1]) : 0;
     }
 
+    function matchesBoundary(target, isCommand, frame, rng) {
+        return target.command === isCommand && frame.screen === target.frame.screen
+            && frame.cursor.every((v, i) => v === target.frame.cursor[i]) && rng === target.rng;
+    }
+
+    function resumeCommand() {
+        // The suspended input read has already flushed the visible map.
+        opened.program.environment.resumingInputRead = true;
+        return opened.program.resumeCommand();
+    }
+
     function readKey(isCommand) {
+        opened.program.environment.resumingInputRead = false;
         opened.program.environment.startupGlyphMemo = undefined;
         if (checkedRead && nextKey === keys.length - 1) {
             const frame = opened.program.terminal.frames.at(-1);
-            const matches = checkedRead.command === isCommand && frame.screen === checkedRead.frame.screen
-                && frame.cursor.every((v, i) => v === checkedRead.frame.cursor[i])
-                && opened.program.environment.state('rnd').rng_call_count === checkedRead.rng;
+            const matches = matchesBoundary(checkedRead, isCommand, frame, opened.program.environment.state('rnd').rng_call_count);
             const park = checkedRead.park;
             checkedRead = undefined;
             if (!matches) throw retryFromLaunch;
@@ -238,11 +248,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         };
         if (checkpoint) {
             restoreLivesnap(opened.program, saved, checkpoint);
+            if(saved.enabledModules.length)env.restoreReflections();
             if (!keys.length) {
                 phase = 'command';
                 throw waiting;
             }
-            return opened.program.resumeCommand();
+            return resumeCommand();
         }
         return opened.program.run(['-u', opened.name], { programName: 'nethack' });
     }
@@ -272,7 +283,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     retryExtensionIndex = extensionIndex;
                     rememberCommand(history[position]);
                 }
-                status = opened.program.resumeCommand();
+                status = resumeCommand();
             } else {
                 // A completed editor still needs to return to its original caller.
                 // A waiting editor throws at its next read and preserves the loop.
@@ -286,7 +297,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 } finally { insideEditor = false; }
                 if (rewindCommand()) {
                     checkedRead = lastRead;
-                    status = opened.program.resumeCommand();
+                    status = resumeCommand();
                 } else status = restart();
             }
             if (status) throw Error('NetHack exited with status ' + status);
@@ -423,7 +434,21 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             },
             async exportLivesnap() {
                 if (closed || phase !== 'command') throw Error('Livesnap requires a command boundary');
-                if (opened && nextKey !== keys.length) opened = undefined;
+                if (opened && nextKey !== keys.length) {
+                    // Advance the retained command to the requested history point.
+                    const target = checkedRead;
+                    checkedRead = lastRead = undefined;
+                    const preview = allowPreview;
+                    allowPreview = false;
+                    try {
+                        resumeCommand();
+                    } catch (error) {
+                        if (error === suspension) await suspension.ready;
+                        else if (error !== waiting) throw error;
+                    } finally { allowPreview = preview; }
+                    if (nextKey !== keys.length || !target || !lastRead
+                        || !matchesBoundary(target, lastRead.command, lastRead.frame, lastRead.rng)) opened = undefined;
+                }
                 while (!opened) {
                     try {
                         restart();

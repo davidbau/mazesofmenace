@@ -3159,6 +3159,7 @@ export function handler_rebind_keys_add(keyfirst)
     C.callProc((C.field(C.windowprocs, "window_procs", "win_destroy_nhwindow").value), "void (winid)", win);
     if (Number(npick > 0)) {
         let cmdstr = C.stackAlloc((1 * 256));
+        C.cell(cmdstr, "char").value = 0;
         (i = C.field(C.field(C.cell(picksAddress, "struct mi *").value, "mi", "item").address, "any", "a_int").value);
         C.free(C.cell(picksAddress, "struct mi *").value);
         bindit: {

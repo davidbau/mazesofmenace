@@ -88,7 +88,8 @@ export function createMthrowuEnvironment(services,L,state={do_not_annoy:0n}){
       if(env.Hallucination){g.go.otg_temp=rng(L.NUM_OBJECTS-L.FIRST_OBJECT)+L.FIRST_OBJECT;return g.go.otg_temp===L.CORPSE?rng(L.NUMMONS)+L.GLYPH_BODY_OFF:g.go.otg_temp+L.GLYPH_OBJ_OFF;}
       if(o.otyp===L.CORPSE)return o.corpsenm+(piletop()?L.GLYPH_BODY_PILETOP_OFF:L.GLYPH_BODY_OFF);
       const generic=!o.dknown&&(o.oclass===L.POTION_CLASS||(o.otyp>=L.FIRST_REAL_GEM&&o.otyp<=L.LAST_GLASS_GEM)||(o.otyp>=L.FIRST_SPELL&&o.otyp<=L.LAST_SPELL));
-      return (generic?o.oclass:o.otyp)+(piletop()?L.GLYPH_OBJ_PILETOP_OFF:L.GLYPH_OBJ_OFF);
+      const index = generic ? o.oclass : o.otyp >= L.NUM_OBJECTS ? services.objectGlyphIndex(o.otyp) : o.otyp;
+      return index+(piletop()?L.GLYPH_OBJ_PILETOP_OFF:L.GLYPH_OBJ_OFF);
     };
     for(const[name,view]of [['autoreturn_weapon',returnWeapon],['splitobj',object],['mksobj',object],['select_rwep',object],['hold_another_object',object],['sobj_at',object]])env[name]=(...args)=>view(services[name](...args));
     env.callLocal=(fn,...args)=>{return CAdapter.callWithStack(services,fn,...args);};

@@ -140,6 +140,8 @@ export function enableSaveLifecycle(environment, layouts) {
     for (const [name, target] of Object.entries(abi.serializers)) local[name] = (...args) => resolve(target)(
         ...boundary(args));
     const context = createSaveEnvironment(local, L);
+    context.REST_LEVELS = layouts.restore.REST_LEVELS;
+    context.svo = heroViews.record('struct instance_globals_saved_o',environment.requireGlobal('svo'));
     const owner = nativeStateFor(environment);
     if (owner.saveMapLocations) context.saveMapLocations = owner.saveMapLocations;
     if (owner.saveLastSeenTerrain) context.saveLastSeenTerrain = owner.saveLastSeenTerrain;

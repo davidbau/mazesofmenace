@@ -294,7 +294,7 @@ export function demon_talk(mtmp)
             C.pline("%s says, \"Good hunting, %s.\"", C.Amonnam(mtmp),
                   C.flags.female ? "Sister" : "Brother");
         else if (C.canseemon(mtmp))
-            C.pline("%s says something.", C.Amonnam(mtmp));
+            C.pline("%s signs something.", C.Amonnam(mtmp));
         if (!C.tele_restrict(mtmp))
             C.rloc(mtmp, C.RLOC_MSG);
         return 1;

@@ -1638,6 +1638,7 @@ function goto_level(newlevel, at_stairs, falling, portal)
      * to avoid dangling timers and light sources.
      */
     cant_go_back = ((newdungeon && C.In_endgame(newlevel)) || leaving_tutorial);
+    if (cant_go_back && !leaving_tutorial) C.retainEndgameStashes?.();
     if (!cant_go_back) {
         C.update_mlstmv(); /* current monsters are becoming inactive */
         if (nhfp.structlevel)

@@ -477,14 +477,15 @@ export function savelev_core(nhfp, lev)
             }
         }
     }
-    /* svm.moves will actually be read back into svo.omoves on restore */
-    C.Sfo_long(nhfp, C.addressOf(C.svm, "moves"), "lev-timestmp");
+    // A level copied into or out of a save retains its last active move.
+    let timestamp = !C.u.uz.dlevel || C.program_state.restoring === C.REST_LEVELS ? C.svo.omoves : C.svm.moves;
+    C.Sfo_long(nhfp, C.reference("long", () => timestamp, value => timestamp = value), "lev-timestmp");
     save_stairs(nhfp);
     C.Sfo_dest_area(nhfp, C.addressOf(C.svu, "updest"), "lev-updest");
     C.Sfo_dest_area(nhfp, C.addressOf(C.svd, "dndest"), "lev-dndest");
-    save_adjust_levelflags();
+    save_adjust_levelflags(timestamp);
     C.Sfo_levelflags(nhfp, C.addressOf(C.svl.level, "flags"), "lev-level_flags");
-    C.rest_adjust_levelflags();
+    C.rest_adjust_levelflags(C.svm.moves - timestamp, false);
 
     C.Sfo_int(nhfp, C.addressOf(C.svd, "doors_alloc"), "lev-doors_alloc");
     /* don't rely on underlying write() behavior to write
@@ -532,10 +533,10 @@ export function savelev_core(nhfp, lev)
     return;
 }
 
-export function save_adjust_levelflags()
+export function save_adjust_levelflags(timestamp = C.svm.moves)
 {
     /* adjust any timestamps */
-    C.moves_to_relative_time(C.addressOf(C.svl.level.flags, "stasis_until"));
+    C.svl.level.flags.stasis_until -= timestamp;
 }
 
 export function savelevl(nhfp)

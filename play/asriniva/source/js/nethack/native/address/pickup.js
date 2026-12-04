@@ -2077,6 +2077,7 @@ function doloot_core()
                 }
                 if(Number(num_conts>1)) {
                     /* use a menu to loot many containers */
+                    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
                     let n; let i;
                     let win;
                     let any=C.stackAlloc(C.sizes["union any"]);
@@ -2086,7 +2087,8 @@ function doloot_core()
                     C.indirect(22,(R206(C.windowprocs)),win,C.u64(0));
                     for((cobj.value=C.cell(((A43(A106(C.svl))+Number(R122(cc))*(8*21))+Number(R123(cc))*8),"struct obj *").value);cobj.value;(cobj.value=R198(A125(cobj.value)))) if((isContainer(cobj.value))) {
                         (W3(any,cobj.value));
-                        C.add_menu(win,C.nul_glyphinfo,any,C.i8(0),C.i8(0),0,clr,C.doname(cobj.value),0);
+                        C.map_glyphinfo(0,0,C.objectGlyph(cobj.value),0,glyphinfo);
+                        C.add_menu(win,glyphinfo,any,C.i8(0),C.i8(0),0,clr,C.doname(cobj.value),0);
                     }
 
                     C.indirect(23,(R207(C.windowprocs)),win,C.literal("Loot which containers?"));
@@ -3213,6 +3215,7 @@ function choose_tip_container_menu()
     let any=C.stackAlloc(C.sizes["union any"]);
     let pick_list=C.local("struct mi *",0);
     let dummyobj=C.stackAlloc(C.sizes["struct obj"]); let otmp;
+    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
     let clr=8;
     C.copy(any,A37(C.cg),C.sizes["union any"]);
     (win=C.indirect(34,(R201(C.windowprocs)),4));
@@ -3220,7 +3223,8 @@ function choose_tip_container_menu()
     for(((otmp=C.cell(((A43(A106(C.svl))+Number(R208(C.u))*(8*21))+Number(R209(C.u))*8),"struct obj *").value),(i=0));otmp;(otmp=R198(A125(otmp)))) if((isContainer(otmp))) {
         (()=>{const __old=i;i=C.i32((__old+1));return i;})();
         (W3(any,otmp));
-        C.add_menu(win,C.nul_glyphinfo,any,C.i8(0),C.i8(0),0,clr,C.doname(otmp),0);
+        C.map_glyphinfo(0,0,C.objectGlyph(otmp),0,glyphinfo);
+        C.add_menu(win,glyphinfo,any,C.i8(0),C.i8(0),0,clr,C.doname(otmp),0);
     }
 
     if(R91(C.gi)) {

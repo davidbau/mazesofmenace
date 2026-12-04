@@ -149,8 +149,9 @@ function installPlayer(env, global) {
         nemesis:enumIndex('gender',global.progress.quest.nemesisGender)});
     setString(env,ident.pl_character,p.characterCode);
     if (p.preferredPet) {
-        requireValue(['kitten','little dog'].includes(p.preferredPet),'preferred pet');
-        G('gp').preferred_pet = p.preferredPet === 'kitten' ? 99 : 100;
+        const pet = {kitten:'c','little dog':'d',pony:'h'};
+        requireValue(Object.hasOwn(pet,p.preferredPet),'preferred pet');
+        G('gp').preferred_pet = pet[p.preferredPet].charCodeAt(0);
     }
     env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse(global.time.birthDatetime)/1000),true);
     G('svm').moves = BigInt(global.time.moves);

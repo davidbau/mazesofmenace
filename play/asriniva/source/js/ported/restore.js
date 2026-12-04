@@ -964,7 +964,7 @@ export function getlev(nhfp, pid, lev)
     C.Sfi_dest_area(nhfp, C.addressOf(C.svu, "updest"), "lev-updest");
     C.Sfi_dest_area(nhfp, C.addressOf(C.svd, "dndest"), "lev-dndest");
     C.Sfi_levelflags(nhfp, C.addressOf(C.svl.level, "flags"), "lev-level_flags");
-    rest_adjust_levelflags();
+    rest_adjust_levelflags(elapsed, ghostly);
     if (C.svd.doors) {
         C.free(C.svd.doors);
         C.svd.doors = 0;
@@ -1159,10 +1159,12 @@ export function getlev(nhfp, pid, lev)
     C.program_state.in_getlev = 0;
 }
 
-export function rest_adjust_levelflags()
+export function rest_adjust_levelflags(elapsed = 0n, ghostly = false)
 {
     /* adjust timestamps */
-    relative_time_to_moves(C.longPointer(C.addressOf(C.svl.level.flags, "stasis_until")));
+    const until = C.longPointer(C.addressOf(C.svl.level.flags, "stasis_until"));
+    relative_time_to_moves(until);
+    if (!ghostly) until.value -= elapsed;
 }
 
 export function moves_to_relative_time(timestamp)

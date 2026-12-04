@@ -2,6 +2,10 @@ import { createNativeRecordViews } from './native/record-views.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
+import layouts from '../wasm/tu-layouts.json' with {type:'json'};
+import { optionLines } from './livesnap-options.js';
+import { transferMenuOptions } from './livesnap-menu-options.js';
+import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-options.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 
 const messageKinds=['none','one item here','tower of flame','caught in explosion','enveloped in gas','object glows',
@@ -13,10 +17,49 @@ const mapFlags={highlightPets:['wc_hilite_pet',false],highlightObjectPiles:['hil
     useLocationMenus:['getloc_usemenu',false],skipSimilarTerrain:['getloc_moveskip',false]};
 const coordStyles={'n':'none','m':'map','c':'compass','f':'full compass','s':'screen'};
 const attrs=['none','bold','dim','italic','underline','blink',null,'inverse'];
+const inventoryModes=['none','all except gold','full including gold',null,null,'all except gold with unused letters',
+    'full including gold with unused letters',null,'items in use'];
+const warningDefaults=[48,49,50,51,52,53];
 function optionFlags(i,wire,flags,writing){
     for(const [key,[field,def]] of Object.entries(flags)){
         if(writing)i[field]=Number(wire[key]??def);
         else if(Boolean(i[field])!==def)wire[key]=Boolean(i[field]);
+    }
+}
+
+function transferStatusOptions(env, display, writing) {
+    const G=gameGlobals(env), gc=G('gc'), tests=env.requireGlobal('condtests');
+    const views=createNativeRecordViews(env), type='struct condtests_t', size=env.ctypes.size(type);
+    if(writing)gc.condmenu_sortorder=Number(display.statusConditionSort==='ranking');
+    else if(gc.condmenu_sortorder)display.statusConditionSort='ranking';
+    const enabled=[];
+    let changed=false;
+    for(let n=0;n<layouts.botl.CONDITION_COUNT;n++){
+        const row=views.record(type,tests+n*size), key=env.memory.readString(row.useroption);
+        if(writing){
+            const chosen=display.statusConditions?display.statusConditions.includes(key):!!row.opt;
+            if(chosen!==!!row.enabled){
+                const choice=env.ctypes.locate(type,row.address,'choice').at;
+                env.resolve('condopt')(n,choice,Number(!chosen));
+            }
+        }else{
+            if(row.enabled)enabled.push(key);
+            if(!!row.enabled!==!!row.opt)changed=true;
+        }
+    }
+    if(writing){
+        env.resolve('clear_status_hilites')();
+        for(let n=0;n<gc.cond_hilites.length;n++)gc.cond_hilites[n]=0n;
+        for(const rule of display.statusHighlightRules??[]){
+            if(!env.resolve('parse_status_hl1')(env.services.literal(rule),1))throw Error('Invalid status highlight '+rule);
+        }
+    }else{
+        if(changed)display.statusConditions=enabled;
+        const prefix='OPTIONS=hilite_status: ';
+        for(const line of optionLines(env,'count_status_hilites','all_options_statushilites')){
+            if(!line.startsWith(prefix))throw Error('Unexpected status highlight '+line);
+            (display.statusHighlightRules??=[]).push(line.slice(prefix.length));
+        }
     }
 }
 
@@ -78,17 +121,23 @@ export function readPresentation(env,history,screen) {
     }
     const displayOptions={},mapWindow={},i=G('iflags','struct instance_flags');
     optionFlags(i,displayOptions,displayFlags,false);
+    if(i.perminv_mode)displayOptions.persistentInventoryMode=inventoryModes[i.perminv_mode];
+    const warnings=warningDefaults.map((_,n)=>G('gw').warnsyms[n]);
+    if(warnings.some((value,n)=>value!==warningDefaults[n]))displayOptions.warningCodePoints=warnings;
     optionFlags(i,mapWindow,mapFlags,false);
     if(i.getpos_coords!==110)mapWindow.coordinateDisplay=coordStyles[String.fromCharCode(i.getpos_coords)];
     if(i.getloc_filter)mapWindow.locationFilter=['none','view','area'][i.getloc_filter];
     if(i.wc2_petattr!==7)mapWindow.petHighlightAttribute=attrs[i.wc2_petattr];
     if(i.wc2_statuslines===3)displayOptions.statusLines='three';
+    transferStatusOptions(env,displayOptions,false);
+    transferMenuOptions(env,displayOptions,false);
     if(i.hilite_delta)displayOptions.statusHighlightTurns=Number(i.hilite_delta);
     const idx=G('gn').now_or_before_idx;
     const storedTime=G('flags','struct flag').time?G('gb').blstats[idx][16].a.a_long:G('svm').moves;
     const names=G('gs').symset;
     if(names[0].name)displayOptions.primarySymbolSet=env.memory.readString(names[0].name);
     if(names[1].name)displayOptions.rogueSymbolSet=env.memory.readString(names[1].name);
+    transferSymbolOptions(env,displayOptions,false);
     return {format:'nethack-livesnap-presentation-1',schemaVersion:1,partId:'presentation',
         terminal:{columns:display.cols,rows:display.rows},messageWindow,drawnGlyphs,displayOptions,
         ...Object.keys(mapWindow).length&&{mapWindow},...storedTime!==G('svm').moves&&{statusTimeShown:String(storedTime)}};
@@ -134,13 +183,32 @@ export function writePresentation(env, presentation, global) {
     G('gw').warn_obj_cnt=h.warningArtifactVisibleMonsterCount??0;
     const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
     optionFlags(i,d,displayFlags,true);
+    i.perminv_mode=inventoryModes.indexOf(d.persistentInventoryMode??'none');
+    (d.warningCodePoints??warningDefaults).forEach((value,n)=>{G('gw').warnsyms[n]=value;});
     optionFlags(i,map,mapFlags,true);
     i.getpos_coords=Object.entries(coordStyles).find(([,key])=>key===(map.coordinateDisplay??'none'))[0].charCodeAt(0);
     i.getloc_filter=['none','view','area'].indexOf(map.locationFilter??'none');
     i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
     i.wc2_statuslines=d.statusLines==='three'?3:2;
+    transferStatusOptions(env,d,true);
+    transferMenuOptions(env,d,true);
     i.hilite_delta=BigInt(d.statusHighlightTurns??0);
     const call=(name,...args)=>env.resolve(name)(...args);
+    const rogue=G('svd').dungeon_topology.d_rogue_level, uz=G('u','struct you').uz;
+    const activeSet=Number(!!(rogue.dnum || rogue.dlevel) && uz.dnum===rogue.dnum && uz.dlevel===rogue.dlevel);
+    let symbolsChanged=false;
+    for(const [slot,name] of [d.primarySymbolSet,d.rogueSymbolSet].entries()){
+        if(!prepareSymbolSet(env,slot,name))continue;
+        if(name){
+            if(!call('load_symset',env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
+        }else{
+            call('clear_symsetentry',slot,1);
+            call(slot?'init_rogue_symbols':'init_primary_symbols');
+        }
+        symbolsChanged=true;
+    }
+    if(transferSymbolOptions(env,d,true) || symbolsChanged || G('gc').currentgraphics!==activeSet)call('assign_graphics',activeSet);
+    if(global.gameplayFlags.terrainStatus)call('classify_terrain');
     call('status_initialize',1); // Reassess fields after restoring options and polymorph.
     call('docrt_flags',1); // Refresh status without recomputing remembered glyphs.
     {

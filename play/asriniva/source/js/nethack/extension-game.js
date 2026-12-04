@@ -2,7 +2,6 @@ import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { extensionObjectActions } from './extension-objects.js';
 import { extensionTransfer, resolvePlace } from './extension-travel.js';
 import { extensionMap } from './extension-map.js';
-import { glyphNumber } from './livesnap-glyph.js';
 import { permuteRectangles } from './extension-permute.js';
 import { gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
@@ -55,22 +54,17 @@ export function extensionGame(env) {
         const inventory = chain(G('gi').invent,'nobj');
         const carries = items => items.some(o=>o.o_id === oid || carries(chain(o.cobj,'nobj')));
         const name = text(svd.dungeons[dnum].dname.address);
+        const sanctum = topology.d_sanctum_level;
+        let zone = null;
+        if (dnum === topology.d_astral_level.dnum) zone = 'endgame';
+        else if ((sanctum.dnum || sanctum.dlevel) && dnum === sanctum.dnum && dlevel === sanctum.dlevel) zone = 'sanctum';
+        else if (call('In_W_tower',u.ux,u.uy,u.uz.address)) zone = 'wizard_tower';
+        else if (dnum === topology.d_sokoban_dnum && !def) zone = 'sokoban';
         return {x:u.ux,y:u.uy,...env.extensionHeroSenses(),dex:call('acurr',3),cha:call('acurr',5),
             female:!!G('flags','struct flag').female,role:text(G('gu').urole.name.m),
             inventory:inventory.map(o=>({...object(o),lit:!!o.lamplit})),amulet:!!u.uhave.amulet,
             level:def?.levels[def.levels.length-dlevel]?.id ?? null,dungeon:def?.displayName ?? name,
-            place:`dungeon:${dnum}:${dlevel}`,zone:dnum===topology.d_sokoban_dnum && !def ? 'sokoban' :
-                dnum===topology.d_endgame_dnum ? 'endgame' : null, ...(oid!=null&&{carries:carries(inventory)})};
-    }
-    function getmap(x,y) {
-        if (!inMap(x,y)) throw RangeError('Invalid map coordinate');
-        const tile = level.locations[x][y], flags = {};
-        const typ_name = enumKey('terrain',tile.typ);
-        if (['door','secret door'].includes(typ_name)) Object.assign(flags,{nodoor:!tile.flags,broken:!!(tile.flags&1),
-            isopen:!!(tile.flags&2),closed:!!(tile.flags&4),locked:!!(tile.flags&8),trapped:!!(tile.flags&16)});
-        return {typ:tile.typ, typ_name, mapchr:String.fromCharCode(call('splev_typ2chr',tile.typ)),
-            glyph:tile.glyph,seenv:tile.seenv,horizontal:!!tile.horizontal,lit:!!tile.lit,waslit:!!tile.waslit,
-            roomno:tile.roomno,edge:!!tile.edge,candig:!!tile.candig,has_trap:!!call('t_at',x,y),flags};
+            place:`dungeon:${dnum}:${dlevel}`,zone, ...(oid!=null&&{carries:carries(inventory)})};
     }
     function moveMonster(id,x,y,step) {
         const m = monByID(id);
@@ -96,15 +90,31 @@ export function extensionGame(env) {
         return true;
     }
     const reflections = new Map();
+    env.restoreReflections = () => {
+        reflections.clear();
+        if(u.uz.dnum!==G('svd').dungeon_topology.d_sokoban_dnum)return;
+        for(const [id,definition] of installed().definitions){
+            const current=definition.levels[definition.levels.length-u.uz.dlevel];
+            if(!current?.reflectionState)continue;
+            for(const [sx,sy,x,y] of installed().apis.get(id).state.get(current.reflectionState)??[]){
+                const occupied=(u.ux===sx && u.uy===sy) || level.monsters[sx][sy] || level.objects[sx][sy];
+                reflections.set(y*80+x,[sx,sy,occupied?level.locations[x][y].glyph:call('glyph_at',x,y)]);
+            }
+        }
+    };
     function reflectedGlyph(sx,sy) {
         const m = level.monsters[sx][sy], o = level.objects[sx][sy];
-        if (u.ux === sx && u.uy === sy) return call('glyph_at',sx,sy);
-        if (m) {
-            const type = env.extensionTypes?.find('monster',m.mnum);
-            return glyphNumber({kind:'monster',species:enumKey('monster',type?.baseIndex ?? m.mnum),
-                gender:m.female?'female':'male',presentation:'normal'});
+        const self=u.ux===sx && u.uy===sy;
+        if (self || m) {
+            const flags=G('flags','struct flag'), polymorphed=u.umonnum!==u.umonster;
+            const female=self?(polymorphed?u.mfemale:flags.female):m.female;
+            let species;
+            if(env.extensionHeroSenses().hallucinating)species=env.services.rn2_on_display_rng(layouts.mon.NUMMONS);
+            else if(self)species=polymorphed||!flags.showrace?u.umonnum:G('gu').urace.mnum;
+            else species=env.extensionTypes?.find('monster',m.mnum)?.baseIndex ?? m.mnum;
+            return species+(female?layouts.mon.GLYPH_MON_FEM_OFF:layouts.mon.GLYPH_MON_MALE_OFF);
         }
-        if (o) return env.extensionObjectGlyph(Number(o));
+        if (o) return env.objectGlyph(Number(o));
     }
     // Preserve the underlying glyph so an empty source restores the target
     // without touching hero memory, vision or the remembered map.
@@ -115,6 +125,7 @@ export function extensionGame(env) {
         return reflectedGlyph(entry[0],entry[1]) ?? underlying;
     };
     env.refreshReflections = () => {
+        if(env.resumingInputRead)return;
         for (const [key,entry] of reflections) call('show_glyph',key%80,Math.floor(key/80),entry[2]);
     };
     function reflect(sx,sy,x,y) {
@@ -140,7 +151,7 @@ export function extensionGame(env) {
         return lines;
     }
     const {prepareMonster,...objectActions} = extensionObjectActions(env,G,V,object,monster,ownedMonster);
-    const {floatingAt,isLit,...mapActions}=extensionMap(env);
+    const {floatingAt,isLit,getmap,canSee,...mapActions}=extensionMap(env);
     const ops = {
         stateWrite:(id,key,value)=>installed().apis.get(id).state.set(key,value),
         passage(lines) {
@@ -254,13 +265,16 @@ export function extensionGame(env) {
         hero, moves:()=>Number(G('svm').moves),objects_at:(x,y)=>inMap(x,y)?chain(level.objlist,'nobj').filter(o=>o.ox===x&&o.oy===y).reverse().map(object):[],
         monsterAt(x,y){const m=inMap(x,y)&&level.monsters[x][y];return m&&m.mhp>0?monster(m):null;},
         monsters:()=>chain(level.monlist,'nmon').filter(m=>m.mhp>0 && (call('canseemon',Number(m)) || call('sensemon',Number(m)))).map(monster),
-        map:{ getmap, isLit, ...Object.fromEntries(Object.keys(mapActions).map(name=>[name,async (...args)=>effect(name)(...args)])), reflect:effect('reflect'), unreflect:effect('unreflect'), permuteRectangles:effect('permuteRectangles'), canSee:(x,y)=>inMap(x,y)&&!!(nativeStateFor(env).visibilityState.read(y,x)&2) },
+        map:{ getmap, isLit, canSee, ...Object.fromEntries(Object.keys(mapActions).map(name=>[name,async (...args)=>effect(name)(...args)])), reflect:effect('reflect'), unreflect:effect('unreflect'), permuteRectangles:effect('permuteRectangles') },
         ...Object.fromEntries(['reflect','unreflect','permuteRectangles','hurtle','teleport','rn2','displayRn2','yn','pline','step','shove','moveObject'].map(key=>[key,effect(key)]))
     };
     Object.assign(ops,mapActions);
     function dispatch(event,payload) {
         const store=installed();
-        if(!store?.hasListeners(event))return;
+        if(!store?.hasListeners(event)){
+            if(event==='level_leave')reflections.clear();
+            return;
+        }
         const result = env.runExtensionBoundary('event:'+event,async()=>{
             journal=[];
             try {const result=await store.dispatch(event,payload);return {ops:journal,result};}

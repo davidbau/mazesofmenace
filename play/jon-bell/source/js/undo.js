@@ -29,9 +29,8 @@
 //     moves in atLoopTop() (frame 0 captures imported `atPrompt` BEFORE the first
 //     moveloop_core() parks so catchUp() back to frame 0 re-runs `installRng()`).
 //     seek() is O(1) — moves `cursor`, marks `live = false`, returns cached `point.screen`/turn
-//     with rng: [] and animationFrames: [].  catchUp() runs at once after #undo/#redo, eagerly on ^Z
-//     when `!history.live && warmRestore && hasExactFrame()` (`warmRestore = true` after the first
-//     catchUp()), and otherwise lazily on the next real key or exportLivesnap(), restoring `frame.state` &
+//     with rng: [] and animationFrames: [].  catchUp() runs at once after #undo/#redo and,
+//     once warm, after ^Z (otherwise on the next key or exportLivesnap()), restoring `frame.state` &
 //     `frame.atPrompt`, replaying `route()` keys, and caching the destination via `captureAt`/`replayPos`.
 //
 // Data structures:
@@ -43,6 +42,9 @@
 //   frames  state snapshots captured between two moveloop_core() calls, after `at`
 //           keys of `log` (always includes a base frame at `at === 0`)
 //   pending keys typed for the in-progress move since the last command boundary
+//   top     log index of the latest atLoopTop(); each point keeps its own as `point.top`,
+//           where catchUp() caches its frame (a move ending in a --More-- raised by
+//           monsters reaches its boundary inside moveloop_core(), after that index)
 //   live    true when the running game state matches `points[cursor]`
 const KEYFRAME_EVERY = 64;
 
@@ -62,6 +64,7 @@ export class History {
     cursor = -1;
     pending = [];   // keys of the move being typed
     live = true;
+    top = 0;
     captureAt = -1; // target log index to cache during catchUp replay
     replayPos = -1;
     constructor(limit = 100, keyframeEvery = KEYFRAME_EVERY) {
@@ -73,13 +76,13 @@ export class History {
 
     get point() { return this.points[this.cursor]; }
     get hasTail() { return this.cursor < this.points.length - 1; }
-    hasExactFrame() { return this.frames.some(frame => frame.at === this.point.end); }
 
     // Called between two moveloop_core() calls (stack empty): capture a keyframe
     // at history start and whenever KEYFRAME_EVERY moves have elapsed since the
     // last frame.  Skipped while `!live` or `hasTail` (unless catchUp requested
     // a cached frame at its destination `captureAt`).
     atLoopTop(capture) {
+        this.top = this.live ? this.log.length + this.pending.length : this.replayPos;
         if (!this.live) {
             if (this.captureAt >= 0 && this.replayPos === this.captureAt) {
                 const at = this.captureAt;
@@ -132,6 +135,7 @@ export class History {
         for (const key of this.pending) this.log.push(key);
         this.pending.length = 0;
         point.end = this.log.length;
+        point.top = this.top;
         this.points[this.cursor] = point;
     }
 
@@ -157,6 +161,7 @@ export class History {
         const frame = this.frames.findLast(candidate => candidate.at <= this.point.end);
         return {
             frame,
+            captureAt: this.point.top > frame.at ? this.point.top : -1,
             keys: this.log.slice(frame.at, this.point.end),
             marked: new Set(this.marks.map(mark => mark - frame.at)),
         };

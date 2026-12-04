@@ -1,4 +1,5 @@
 // Original FILES policies on shared measured records and virtual filesystem.
+import { loadedGlyphSet } from './livesnap-custom-glyphs.js';
 import abi from './files-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
 import publicFunctions from './public-functions.json' with { type: 'json' };
@@ -33,7 +34,11 @@ export function enableFiles(environment, layouts) {
     const group = enableAddressPort(environment, 'files', {
         only,
         definition: { schema: abi.schema, layout: abi.layout },
-        adapter: [files, factory, 'factory'],
+        adapter: [{...files,read_sym_file(slot){
+            const result=files.read_sym_file(slot);
+            if(result)loadedGlyphSet(environment,slot);
+            return result;
+        }}, factory, 'factory'],
         ctypes,
         backingAddresses: {
             'nh_basename.basebuf': basebuf

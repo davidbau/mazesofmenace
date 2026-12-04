@@ -360,6 +360,11 @@ function food_disappears(obj)
     if (C.samePtr(obj, C.svc.context.victual.piece))
         C.copyStruct(C.svc.context.victual,C.zero_victual,C.victualSize); /* victual.piece = 0, .o_id = 0 */
 
+    if (C.samePtr(obj, C.svc.context.tin.tin)) {
+        C.svc.context.tin.tin = 0;
+        C.svc.context.tin.o_id = 0;
+    }
+
     if (obj.timed)
         C.obj_stop_timers(obj);
 }

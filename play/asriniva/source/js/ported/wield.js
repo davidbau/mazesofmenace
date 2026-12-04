@@ -258,8 +258,12 @@ export function ready_weapon(wep)
 
             if ((this_shkp = C.shop_keeper(C.inside_shop(C.u.ux, C.u.uy)))
                 != 0) {
-                C.pline("%s says \"You be careful with my %s!\"",
-                      C.shkname(this_shkp), C.xname(wep));
+                if (C.shopkeeperSpeaks(this_shkp))
+                    C.pline("%s says \"You be careful with my %s!\"",
+                          C.shkname(this_shkp), C.xname(wep));
+                else
+                    C.pline("%s looks apprehensive about your wielding %s %s.", C.shkname(this_shkp),
+                          C.mhis(this_shkp), C.xname(wep));
             }
         }
     }

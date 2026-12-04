@@ -2363,6 +2363,7 @@ export function thitmonst(mon, obj)
         return 0;
     }
     (dieroll = ((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("dothrow.c"), 2152, (C.literal("thitmonst"))), C.rnd(20))) : C.rnd(20))));
+    C.check_caitiff(mon);
     if (Number(!!(Number(!!(Number(C.i32(C.field(obj, "obj", "oclass").value) == C.WEAPON_CLASS)
         || (Number(!!(Number(C.i32(C.field((obj), "obj", "oclass").value) == C.TOOL_CLASS)
         && Number(C.i32(C.field((C.objects + Number(C.field((obj), "obj", "otyp").value) * C.sizes["struct objclass"]), "objclass", "oc_subtyp").value) != C.P_NONE))))))

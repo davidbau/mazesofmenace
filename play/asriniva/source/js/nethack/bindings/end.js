@@ -54,7 +54,7 @@ export function createEndEnvironment(services,L){
  env.cmdq_add_ec=(q,fn)=>{if(fn!==services.wiz_makemap)throw Error('Unknown END command callback');return services.cmdq_add_ec(q);};
 env.Role_if=n=>Number(env.gu.urole.mnum===n);env.Race_if=n=>Number(env.gu.urace.mnum===n);env.ismnum=n=>Number(n>=L.LOW_PM&&n<L.NUMMONS);
  env.M_AP_TYPE=m=>m.m_ap_type&L.M_AP_TYPMASK;env.MGIVENNAME=m=>m.mextra.mgivenname;env.has_mgivenname=m=>m.mextra&&m.mextra.mgivenname;env.has_ebones=m=>m.mextra&&m.mextra.ebones;
- env.type_is_pname=pm=>Number(Boolean(pm.mflags2&BigInt(L.M2_PNAME)));env.Has_contents=o=>o.cobj!==0;env.Is_container=o=>o.otyp>=L.LARGE_BOX&&o.otyp<=L.BAG_OF_TRICKS;env.SchroedingersBox=o=>o.otyp===L.LARGE_BOX&&o.spe===1;
+ env.type_is_pname=pm=>Number(Boolean(pm.mflags2&BigInt(L.M2_PNAME)));env.Has_contents=o=>o.cobj!==0;env.Is_container=o=>{const type=services.extensionContainerBase?.(o)??o.otyp;return type>=L.LARGE_BOX&&type<=L.BAG_OF_TRICKS;};env.SchroedingersBox=o=>o.otyp===L.LARGE_BOX&&o.spe===1;
  env.OBJ_NAME=o=>env.obj_descr[o.oc_name_idx].oc_name;env.IS_GRAVE=typ=>typ===L.GRAVE;env.update_file=f=>f.mode&(L.COUNTING|L.WRITING);env.release_data=f=>f.mode&L.FREEING;
  env.In_tutorial=lev=>lev.dnum===env.svd.dungeon_topology.d_tutorial_dnum;env.In_endgame=lev=>lev.dnum===env.svd.dungeon_topology.d_astral_level.dnum;
  env.Is_astralevel=lev=>{const a=env.svd.dungeon_topology.d_astral_level;return Boolean((a.dnum||a.dlevel)&&services.on_level(lev,a));};

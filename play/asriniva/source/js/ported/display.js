@@ -422,18 +422,15 @@ export function map_engraving(ep, show)
  * [Note: feel_location() -> map_location() -> map_object() contradicts
  * the claim here that the hero can see obj's <ox,oy>.]
  */
-function objectGlyphIndex(obj) {
-    const index=C.display_read_obj_otyp(obj);
-    return index >= C.NUM_OBJECTS ? C.extensionGlyphIndex('object',index) : index;
-}
-
 export function map_object(obj, show)
 {
     obj = C.ptr(obj);
     show = C.i32(show);
     let x = C.display_read_obj_ox(obj);
     let y = C.display_read_obj_oy(obj);
-    let glyph = (((Number(C.i32(C.display_read_obj_otyp(obj)) == C.STATUE)) ? ((((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC) * C.sizes["struct prop"])
+    function glyphForObject() {
+        if (C.display_read_obj_otyp(obj) >= C.NUM_OBJECTS && C.objectGlyph) return C.objectGlyph(obj);
+        let glyph = (((Number(C.i32(C.display_read_obj_otyp(obj)) == C.STATUE)) ? ((((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC) * C.sizes["struct prop"])
         && Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC_RES) * C.sizes["struct prop"])
         || C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC_RES) * C.sizes["struct prop"])))))))))) ? (C.i32((((C.rn2_on_display_rng(C.NUMMONS))) + (((Number(!(C.rn2_on_display_rng(2)))) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : (C.i32((C.display_read_obj_corpsenm(obj) + (((Number((C.i32((C.i32(C.display_read_obj_spe(obj)) & 3))) == 1)) ? (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
         && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
@@ -454,10 +451,13 @@ export function map_object(obj, show)
         && (Number(C.i32(C.display_read_obj_otyp(obj)) <= C.LAST_SPELL))))))))))) ? ((C.i32((C.i32(C.display_read_obj_oclass(obj)) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
         && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
         && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
-        || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((objectGlyphIndex(obj) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
+        || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((C.i32(C.display_read_obj_otyp(obj)) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
         && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
         && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
         || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))))))));
+        return glyph;
+    }
+    let glyph = glyphForObject();
     /* if this object is already displayed as a generic object, it might
        become a specific one now */
     if (Number(!!(Number(!!((Number(!!((Number(!!(Number((glyph) > C.GLYPH_OBJ_OFF)
@@ -477,31 +477,7 @@ export function map_object(obj, show)
         /* same as r*r + r*(r-1) */
         if (Number(C.dist2((x), (y), C.display_read_you_ux(C.u), C.display_read_you_uy(C.u)) <= neardist)) {
             C.observe_object(obj);
-            (glyph = (((Number(C.i32(C.display_read_obj_otyp(obj)) == C.STATUE)) ? ((((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC) * C.sizes["struct prop"])
-                && Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC_RES) * C.sizes["struct prop"])
-                || C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC_RES) * C.sizes["struct prop"])))))))))) ? (C.i32((((C.rn2_on_display_rng(C.NUMMONS))) + (((Number(!(C.rn2_on_display_rng(2)))) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : (C.i32((C.display_read_obj_corpsenm(obj) + (((Number((C.i32((C.i32(C.display_read_obj_spe(obj)) & 3))) == 1)) ? (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
-                && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
-                && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
-                || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_STATUE_FEM_PILETOP_OFF : C.GLYPH_STATUE_FEM_OFF)) : (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
-                && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
-                && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
-                || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_STATUE_MALE_PILETOP_OFF : C.GLYPH_STATUE_MALE_OFF))))))))) : (((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC) * C.sizes["struct prop"])
-                && Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC_RES) * C.sizes["struct prop"])
-                || C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u) + Number(C.HALLUC_RES) * C.sizes["struct prop"])))))))))) ? (((Number(((C.field(C.go, "instance_globals_o", "otg_temp").value = (C.i32((C.rn2_on_display_rng(C.i32((C.NUM_OBJECTS - C.FIRST_OBJECT))) + C.FIRST_OBJECT))))) == C.CORPSE)) ? (C.i32(((C.rn2_on_display_rng(C.NUMMONS)) + C.GLYPH_BODY_OFF))) : (C.i32((C.display_read_instance_globals_o_otg_temp(C.go) + C.GLYPH_OBJ_OFF))))) : ((Number(C.i32(C.display_read_obj_otyp(obj)) == C.CORPSE)) ? ((C.i32((C.display_read_obj_corpsenm(obj) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
-                && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
-                && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
-                || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_BODY_PILETOP_OFF : C.GLYPH_BODY_OFF)))))) : ((Number(!!(Number(!(C.field((obj), "obj", "dknown").value))
-                && (Number(!!(Number(!!(Number(C.i32(C.display_read_obj_oclass(obj)) == C.POTION_CLASS)
-                || (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) >= C.FIRST_REAL_GEM)
-                && (Number(C.i32(C.display_read_obj_otyp(obj)) <= C.LAST_GLASS_GEM)))))))
-                || (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) >= C.FIRST_SPELL)
-                && (Number(C.i32(C.display_read_obj_otyp(obj)) <= C.LAST_SPELL))))))))))) ? ((C.i32((C.i32(C.display_read_obj_oclass(obj)) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
-                && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
-                && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
-                || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((objectGlyphIndex(obj) + (((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj)) == 1)
-                && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(C.display_read_obj_ox(obj)) * (8 * 21)) + Number(C.display_read_obj_oy(obj)) * 8)))))) != 0))))
-                && (Number(!!(Number(C.i32(C.display_read_obj_otyp(obj)) != C.BOULDER)
-                || Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go))) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF))))))))))));
+            glyph = glyphForObject();
         }
     }
     if (C.field(C.display_address_dlevel_t_flags(C.display_address_instance_globals_saved_l_level(C.svl)), "levelflags", "hero_memory").value) {

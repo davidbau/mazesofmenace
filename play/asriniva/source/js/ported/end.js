@@ -439,6 +439,39 @@ export function dump_everything(how, when)
 /* 'd' => 'y' */
 }
 
+function withEndStashes(fn) {
+    for (const address of C.endStashAddresses?.() ?? []) {
+        const box=C.object(address), next=box.nobj;
+        box.nobj=0; // Native inventory routines take a sibling list.
+        try { fn(box); } finally { box.nobj=next; }
+    }
+}
+function identifyEndObject(obj) {
+    C.discover_object(obj.otyp, 1, 1, 0);
+    /* observe_object not necessary after discover_object */
+    obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
+    if (C.Is_container(obj)) obj.cknown = obj.lknown = 1;
+    else C.set_cknown_lknown(obj);
+    /* we resolve Schroedinger's cat now in case of both
+       disclosure and dumplog, where the 50:50 chance for
+       live cat has to be the same both times */
+    if (C.SchroedingersBox(obj)) {
+        if (!C.Schroedingers_cat) {
+            /* tell observe_quantum_cat() not to create a cat; if it
+               chooses live cat in this situation, it will leave the
+               SchroedingersBox flag set (for container_contents()) */
+            C.observe_quantum_cat(obj, 0, 0);
+            if (C.SchroedingersBox(obj))
+                C.Schroedingers_cat = 1;
+        } else
+            obj.spe = 0; /* ordinary box with cat corpse in it */
+    }
+}
+function identifyStash(obj) {
+    identifyEndObject(obj);
+    for (let child=obj.cobj; child; child=child.nobj) identifyStash(child);
+}
+
 export function disclose(how, taken)
 {
     let c = 0;
@@ -446,7 +479,9 @@ export function disclose(how, taken)
     let qbuf = C.stackAlloc(C.QBUFSZ);
     let ask = 0;
 
-    if (C.gi.invent && !C.program_state.stopprint) {
+    let stashedPossessions=false;
+    withEndStashes(box => { if (box.cobj) stashedPossessions=true; });
+    if ((C.gi.invent || stashedPossessions) && !C.program_state.stopprint) {
         if (taken)
             C.Sprintf(qbuf, "Do you want to see what you had when you %s?",
                     (how == C.QUIT) ? "quit" : "died");
@@ -461,6 +496,7 @@ export function disclose(how, taken)
             C.iflags.force_invmenu = 0;
             C.display_inventory(0, 1);
             C.callLocal(container_contents, C.gi.invent, 1, 1, 0);
+            withEndStashes(box => C.callLocal(container_contents, box, 1, 1, 0));
         }
         if (c == 113)
             C.program_state.stopprint++;
@@ -1045,25 +1081,9 @@ export function really_done(how)
          */
         for (obj = C.gi.invent; obj; obj = nextobj) {
             nextobj = obj.nobj;
-            C.discover_object(obj.otyp, 1, 1, 0);
-            /* observe_object not necessary after discover_object */
-            obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
-            C.set_cknown_lknown(obj); /* set flags when applicable */
-            /* we resolve Schroedinger's cat now in case of both
-               disclosure and dumplog, where the 50:50 chance for
-               live cat has to be the same both times */
-            if (C.SchroedingersBox(obj)) {
-                if (!C.Schroedingers_cat) {
-                    /* tell observe_quantum_cat() not to create a cat; if it
-                       chooses live cat in this situation, it will leave the
-                       SchroedingersBox flag set (for container_contents()) */
-                    C.observe_quantum_cat(obj, 0, 0);
-                    if (C.SchroedingersBox(obj))
-                        C.Schroedingers_cat = 1;
-                } else
-                    obj.spe = 0; /* ordinary box with cat corpse in it */
-            }
+            identifyEndObject(obj);
         }
+        withEndStashes(identifyStash);
 
         if (C.strcmp(C.flags.end_disclose, "none"))
             C.callLocal(disclose, how, taken);
@@ -1114,6 +1134,8 @@ export function really_done(how)
 
         umoney = C.money_cnt(C.gi.invent);
         tmp = C.u.umoney0;
+        if (how != C.PANICKED)
+            withEndStashes(box => { umoney += C.contained_gold(box, 1); });
         umoney += C.hidden_gold(1); /* accumulate gold from containers */
         tmp = umoney - tmp;          /* net gain */
 
@@ -1216,6 +1238,7 @@ export function really_done(how)
                 val.list[i].count = 0n;
             }
         get_valuables(C.gi.invent);
+        withEndStashes(get_valuables);
 
         /* add points for collected valuables */
         for (val = C.gv.valuables; val.list; val = C.advanceValList(val, 1))
@@ -1228,6 +1251,7 @@ export function really_done(how)
 
         /* count the points for artifacts */
         C.callLocal(artifact_score, C.gi.invent, 1, endwin);
+        withEndStashes(box => C.callLocal(artifact_score,box,1,endwin));
 
         C.gv.viz_array[0][0] |= C.IN_SIGHT; /* need visibility for naming */
         mtmp = C.gm.mydogs;
@@ -1259,8 +1283,10 @@ export function really_done(how)
                 C.u.urexp, C.plur(C.u.urexp));
         C.dump_forward_putstr(endwin, 0, pbuf, C.program_state.stopprint);
 
-        if (!C.program_state.stopprint)
+        if (!C.program_state.stopprint) {
             C.callLocal(artifact_score, C.gi.invent, 0, endwin); /* list artifacts */
+            withEndStashes(box => C.callLocal(artifact_score,box,0,endwin));
+        }
 
         /* list valuables here */
         for (val = C.gv.valuables; val.list; val = C.advanceValList(val, 1)) {

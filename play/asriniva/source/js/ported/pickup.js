@@ -2148,6 +2148,7 @@ export function doloot_core()
                 }
                 if (Number(num_conts > 1)) {
                     /* use a menu to loot many containers */
+                    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
                     let n;
                     let i;
                     let win;
@@ -2158,7 +2159,8 @@ export function doloot_core()
                     C.indirect(22, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
                     for ((cobj.value = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(cc, "nhcoord", "x").value) * (8 * 21)) + Number(C.field(cc, "nhcoord", "y").value) * 8), "struct obj *").value); cobj.value; (cobj.value = C.field(C.field(cobj.value, "obj", "v").address, "vptrs", "v_nexthere").value)) if ((isContainer(cobj.value))) {
                         (C.field(any, "any", "a_obj").value = cobj.value);
-                        C.add_menu(win, C.nul_glyphinfo, any, C.i8(0), C.i8(0), 0, clr, C.doname(cobj.value), 0);
+                        C.map_glyphinfo(0,0,C.objectGlyph(cobj.value),0,glyphinfo);
+                        C.add_menu(win, glyphinfo, any, C.i8(0), C.i8(0), 0, clr, C.doname(cobj.value), 0);
                     }
 
                     C.indirect(23, (C.field(C.windowprocs, "window_procs", "win_end_menu").value), win, C.literal("Loot which containers?"));
@@ -3389,6 +3391,7 @@ export function choose_tip_container_menu()
     let any = C.stackAlloc(C.sizes["union any"]);
     let pick_list = C.local("struct mi *", 0);
     let dummyobj = C.stackAlloc(C.sizes["struct obj"]);
+    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
     let otmp;
     let clr = 8;
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
@@ -3397,7 +3400,8 @@ export function choose_tip_container_menu()
     for (((otmp = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(C.u, "you", "ux").value) * (8 * 21)) + Number(C.field(C.u, "you", "uy").value) * 8), "struct obj *").value), (i = 0)); otmp; (otmp = C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value)) if ((isContainer(otmp))) {
         (() => {const __old = i;i = C.i32((__old + 1));return i;})();
         (C.field(any, "any", "a_obj").value = otmp);
-        C.add_menu(win, C.nul_glyphinfo, any, C.i8(0), C.i8(0), 0, clr, C.doname(otmp), 0);
+        C.map_glyphinfo(0,0,C.objectGlyph(otmp),0,glyphinfo);
+        C.add_menu(win, glyphinfo, any, C.i8(0), C.i8(0), 0, clr, C.doname(otmp), 0);
     }
 
     if (C.field(C.gi, "instance_globals_i", "invent").value) {

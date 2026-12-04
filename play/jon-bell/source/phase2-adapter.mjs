@@ -122,8 +122,8 @@
 //       atPrompt }` every KEYFRAME_EVERY=64; frame 0 captures imported `atPrompt` before first park).
 //       Points cache `point.screen`; `api.state` is in `game.ext.state`; `loaded`/listeners/`ext_types` stay outside `game`.
 //     - ^Z/^Y + count & !undo: arrive() sets `undoKey`; undoMoves() intercepts count digits ('n' if num_pad;
-//       0^Z passes through) -> history.seek(-N) -> show(point) (rng:[], animationFrames:[]). step() runs eager
-//       catchUp() on ^Z iff `!history.live && warmRestore && history.hasExactFrame()` (0 replay keys, <10ms).
+//       0^Z passes through) -> history.seek(-N) -> show(point) (rng:[], animationFrames:[]). step() runs
+//       catchUp() at once once `warmRestore` (set by the first catchUp()), so forward play never pays a replay.
 //     - #undo/#redo/cancelled '#': js/cmd.js (doundo/doredo -> requestHistory()); play() parks (`command_boundary=true;
 //       await readKey()`) when `history.live && hasHistorySeek(history.hasTail)` (allmain.js skips end_turn);
 //       arrive() consumes takeHistoryRequest() -> history.seek() or history.join(); step() then catches up at once.
@@ -436,12 +436,12 @@ class Session {
     // Bring the game to the history cursor after undo or redo: restore the
     // nearest earlier frame and replay the logged keys from there, unobserved.
     async catchUp() {
-        const { frame, keys, marked } = this.history.route();
+        const { frame, keys, marked, captureAt } = this.history.route();
         await this.unwind();
         applyState(frame.state);
         this.atPrompt = frame.atPrompt;
         this.history.replayPos = frame.at;
-        this.history.captureAt = keys.length ? frame.at + keys.length : -1;
+        this.history.captureAt = captureAt;
         await this.advance(() => this.launch(() => {}));
         for (const [i, key] of keys.entries()) {
             if (marked.has(i)) game.u.uconduct.reserved1++;
@@ -539,12 +539,11 @@ class Session {
         const { history } = this;
         const code = String(key).charCodeAt(0) & 0xff;
         const undone = this.undoMoves(code);
-        // Restore eagerly on ^Z once applyState is warm (`this.warmRestore = true`,
-        // set after the first catchUp()) and an exact frame exists (0 replay keys),
-        // keeping both restore (<10ms) and capture free of spikes.
+        // Restore on ^Z itself, so the next move plays from a ready state, once
+        // a first catchUp() (deferred to the next key) has warmed applyState up.
         if (undone) {
             const point = history.seek(-undone);
-            if (!history.live && this.warmRestore && history.hasExactFrame()) await this.catchUp();
+            if (!history.live && this.warmRestore) await this.catchUp();
             return this.show(point);
         }
         if (!history.live) await this.catchUp();

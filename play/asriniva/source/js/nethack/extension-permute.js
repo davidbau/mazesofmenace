@@ -138,7 +138,9 @@ export function permuteRectangles(env,rectangles,order,options={}) {
     for(let p=G('gf').ftrap;p;p=p.ntrap){move(p,'tx','ty');if(['teleportation trap','rolling boulder trap'].includes(enumKey('trap',p.ttyp)))move(p.launch,'x','y');}
     for(let p=G('gs').stairs;p;p=p.next)move(p,'sx','sy');
     for(let p=V.record('struct engr',env.transport.pointer(env.requireGlobal('head_engr')));p;p=p.nxt_engr)move(p,'engr_x','engr_y');
-    for(let i=0;i<G('gd').doorindex;i++)move(G('svd').doors[i],'x','y');
+    const doorCount=G('gd').doorindex, doors=G('svd').doors;
+    for(let i=0;i<doorCount;i++)
+        move(V.record('struct nhcoord',doors.address+i*env.ctypes.size('coord')),'x','y');
     for(let p=G('gt').timer_base;p;p=p.next)if(enumKey('timerKind',p.kind)==='level'){
         const v=p.arg.a_long,[x,y]=shift(Number(v>>16n),Number(v&65535n));p.arg.a_long=(BigInt(x)<<16n)|BigInt(y);
     }

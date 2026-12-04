@@ -107,12 +107,15 @@ export function writeContext(env, s, entities) {
     if(s.digging.level)env.resolve('get_level')(dig.level.address,id(s.digging.level));
     else{dig.level.dnum=0;dig.level.dlevel=0;}
     scalars(c.tin,s.tin,{usedTurns:'usedtime',requiredTurns:'reqtime'});c.tin.tin=resolve('objects',s.tin.object);
+    c.tin.o_id=c.tin.tin?.o_id??0;
     scalars(c.spbook,s.spellbook,{remainingDelay:'delay'});c.spbook.book=resolve('objects',s.spellbook.object);
+    c.spbook.o_id=c.spbook.book?.o_id??0;
     scalars(c.takeoff,s.takeoff,{remainingMask:'mask',currentMask:'what',remainingDelay:'delay',cancelledPuttingOn:'cancelled_don'});
     env.memory.writeString(c.takeoff.disrobing.address,s.takeoff.verb);
     scalars(c.victual,s.meal,{usedTurns:'usedtime',requiredTurns:'reqtime',nutritionPerTurnCode:'nmod',couldChoke:'canchoke',
         fullWarningGiven:'fullwarn',eating:'eating',resetAtTurnEnd:'doreset'});
     c.victual.piece=resolve('objects',s.meal.object);
+    c.victual.o_id=c.victual.piece?.o_id??0;
     const engr=c.engraving, e=s.engraving;
     env.memory.writeString(engr.text.address,e.text);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
     engr.stylus=resolve('objects',e.stylus);engr.type=['none','dust','engraving','burn','mark','blood','headstone'].indexOf(e.type);

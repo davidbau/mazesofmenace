@@ -670,6 +670,11 @@ export class CVFS {
             this.close(fd);
         }
     }
+    snapshotFile(path) {
+        const node = this._lookup(path);
+        if (node.type !== 'file') fail('EINVAL', path);
+        return node.bytes.slice();
+    }
     readFile(path, options = {}) {
         if (!['binary', 'utf8'].includes(options.encoding ?? 'binary')) fail('ENOTSUP');
         const fd = this.open(path, options.flags ?? 'r');

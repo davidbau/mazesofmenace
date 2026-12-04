@@ -2796,11 +2796,14 @@ function domove_core()
             return;
         }
 
+        const fromX = C.u.ux, fromY = C.u.uy;
         if (C.extensionMove?.('hero_step', x, y) === false) {
             C.svc.context.move = 0;
             nomul(0);
             return;
         }
+        if (C.u.ux !== fromX || C.u.uy !== fromY)
+            return; // The listener has already moved the hero and handled arrival.
         /* Is it dangerous to swim in water or lava? */
         if (!C.extensionWaterSupport?.(x,y) && swim_move_danger(x, y)) {
             C.svc.context.move = ((0)<<24>>24);

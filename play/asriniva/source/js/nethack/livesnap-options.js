@@ -9,6 +9,19 @@ function booleans(record, output, writing, mapping) {
     }
 }
 
+export function optionLines(env,counter,writer) {
+    if(!env.resolve(counter)())return [];
+    return env.transport.scoped(()=>{
+        const at=env.transport.stackAlloc(env.ctypes.size('struct strbuf'));
+        env.resolve('strbuf_init')(at);
+        try {
+            env.resolve(writer)(at);
+            const str=env.ctypes.getField('struct strbuf',at,'str','char *');
+            return str?env.memory.readString(Number(str)).trimEnd().split('\n'):[];
+        } finally {env.resolve('strbuf_empty')(at);}
+    });
+}
+
 export function readOptions(env) {
     const G=gameGlobals(env), f=G('flags','struct flag'), i=G('iflags','struct instance_flags');
     const text=a=>env.memory.readString(a.address);
@@ -41,24 +54,12 @@ export function readOptions(env) {
         (out.autopickupExceptions??=[]).push({pattern:env.memory.readString(rule.pattern),action:rule.grab?'always pick up':'never pick up'});
     for(let rule=G('gp').plinemsg_types;rule;rule=rule.next)
         (out.messageRules??=[]).push({pattern:env.memory.readString(rule.pattern),action:messageActions[Math.abs(rule.msgtype)]});
-    const overrides=(counter,writer)=>{
-        if(!env.resolve(counter)())return [];
-        return env.transport.scoped(()=>{
-            const at=env.transport.stackAlloc(env.ctypes.size('struct strbuf'));
-            env.resolve('strbuf_init')(at);
-            try {
-                env.resolve(writer)(at);
-                const str=env.ctypes.getField('struct strbuf',at,'str','char *');
-                return str?env.memory.readString(Number(str)).trimEnd().split('\n'):[];
-            } finally {env.resolve('strbuf_empty')(at);}
-        });
-    };
-    for(const line of overrides('count_bind_keys','get_changed_key_binds')){
+    for(const line of optionLines(env,'count_bind_keys','get_changed_key_binds')){
         const match=/^BIND=(.+?):(.+)$/.exec(line);
         if(!match)throw Error('Unrepresentable command binding '+line);
         (out.commandBindings??=[]).push({key:match[1],command:match[2]});
     }
-    for(const line of overrides('count_autocompletions','all_options_autocomplete')){
+    for(const line of optionLines(env,'count_autocompletions','all_options_autocomplete')){
         const match=/^AUTOCOMPLETE=(!?)(.+)$/.exec(line);
         if(!match)throw Error('Unrepresentable command autocomplete '+line);
         (out.commandAutocompletions??=[]).push({command:match[2],...!match[1]&&{enabled:true}});

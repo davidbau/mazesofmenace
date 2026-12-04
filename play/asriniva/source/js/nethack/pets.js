@@ -1,8 +1,10 @@
+import { isRetainedStash } from './extension-stash.js';
 // Native DOG policies share canonical actors, inventory and migration lists.
 import { nativeDogFor } from './native/dog-graph.js';
 import * as originalDog from '../ported/dog.js';
 export function enablePets(environment, layouts) {
     const graph = nativeDogFor(environment, layouts);
+    graph.context.isRetainedStash = obj => isRetainedStash(environment,obj);
     const entries = Object.fromEntries(Object.entries(graph.functions).filter(([name]) => !environment
         .hasFunction(name)));
     environment.register('pets', entries, graph.context);

@@ -69,6 +69,11 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         local.builderEntity = (kind,ptr) => environment.builderEntity?.(kind,ptr);
         local.deferBuilderClose = close => environment.deferBuilderClose?.(close);
     }
+    if(name==='display' || name==='pickup' || name==='shk')local.objectGlyph = obj => environment.objectGlyph(obj);
+    if (name === 'shk') {
+        local.glyphInfoSize = ctypes.size('struct glyphinfo');
+        local.map_glyphinfo = (...args) => environment.resolve('map_glyphinfo')(...args);
+    }
     if(name==='display'){
         local.extensionReflection = (x,y,glyph) => environment.extensionReflection?.(x,y,glyph) ?? glyph;
         local.refreshReflections = () => environment.refreshReflections?.();

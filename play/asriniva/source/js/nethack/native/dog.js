@@ -955,7 +955,7 @@ function discard_migrations()
            which triggers the call to this routine); again we don't
            expect any objects to be migrating to the endgame but will
            keep any we find so that they could be delivered */
-        if (C.In_endgame(dest)) {
+        if (C.In_endgame(dest) || C.isRetainedStash?.(otmp)) {
             oprev = C.objectLink(otmp, "nobj"); /* keep otmp on migrating_objs */
         } else {
             /* bypass obj_extract_self() */

@@ -3395,7 +3395,6 @@ export function use_pole(obj, autohit)
             return C.ECMD_FAIL;
         }
 
-        C.check_caitiff(mtmp);
         C.gn.notonhead = (Number(Boolean(C.gb.bhitpos.x != mtmp.mx || C.gb.bhitpos.y != mtmp.my)));
 
         /* Snickersnee allows one free hit from a distance per turn */
@@ -3727,7 +3726,6 @@ export function use_grapple(obj)
             C.flags.confirm = 0;
             C.attack_checks(mtmp, C.uwep);
             C.flags.confirm = save_confirm;
-            C.check_caitiff(mtmp);
             C.thitmonst(mtmp, C.uwep);
             return C.ECMD_TIME;
         }

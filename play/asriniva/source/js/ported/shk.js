@@ -1485,6 +1485,7 @@ export function menu_pick_pay_items(ibillct, ibill)
     try {
     /* number of entries in ibill[] */
     /* all used up items, if any, precede all intact items */
+    const glyphinfo = C.stackAlloc(C.glyphInfoSize);
     let otmp;
     let win;
     let any = C.automatic("menu_pick_pay_items.any@57265", C.sizes["union any"]);
@@ -1537,7 +1538,8 @@ export function menu_pick_pay_items(ibillct, ibill)
         C.variadic(62, (C.literal("menu_pick_pay_items")), 1717, buf, BigInt((1 * 256)), C.literal("%*ld Zm, %s"), amt_width, amt, p);
         (C.field(any, "any", "a_int").value = C.i32((i + 1)));
         /* +1: avoid 0 */
-        C.add_menu(win, C.nul_glyphinfo, any, C.i8(0), C.i8(0), 0, 8, buf, 0);
+        C.map_glyphinfo(0,0,C.objectGlyph(otmp),0,glyphinfo);
+        C.add_menu(win, glyphinfo, any, C.i8(0), C.i8(0), 0, 8, buf, 0);
     }
     C.callback(2, (C.field(C.windowprocs, "window_procs", "win_end_menu").value), win, C.literal("Pay for which items?"));
     (n = C.select_menu(win, 2, pick_list.address));

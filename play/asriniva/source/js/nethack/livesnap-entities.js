@@ -459,6 +459,37 @@ function chain(head, link) {
     }
     return nodes;
 }
+// A native level discarded upon endgame entry can still supply its designated container.
+export function readStashTree(env, box, levelId) {
+    const rows={};
+    function collect(obj, placement) {
+        const id=objId(obj), row=rows[id]={};
+        objectState(env,obj,row,placement,false);
+        if (obj.cobj) row.contents=chain(obj.cobj,c=>c.nobj).map(child=>
+            collect(child,{kind:'contained',container:equipmentRef(id)}));
+        return id;
+    }
+    collect(box,{kind:where[box.where],level:levelId});
+    return rows;
+}
+export function restoreStashTree(env, rows, root) {
+    const views=createNativeRecordViews(env);
+    function restore(row) {
+        const obj=views.record('struct obj',env.memory.calloc(1,env.ctypes.size('struct obj')));
+        objectState(env,obj,row,row.placement,true);
+        let last;
+        for (const id of row.contents ?? []) {
+            const child=restore(rows[id]);
+            child.v.v_ocontainer=obj;
+            if (last) last.nobj=child;
+            else obj.cobj=child;
+            last=child;
+        }
+        return obj;
+    }
+    return restore(root);
+}
+
 export function readEntities(env, levelId, {levelOnly=false}={}) {
     const globals = gameGlobals(env), views = createNativeRecordViews(env);
     const level = globals('svl').level, globalEntities = {}, levelEntities = {}, equipment = {};

@@ -1,3 +1,4 @@
+import { endStashAddresses } from './extension-stash.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 // Original END lifecycle on the existing killer owner and shared native state.
 import abi from './end-lifecycle-abi.json' with { type: 'json' };
@@ -69,6 +70,8 @@ export function enableEndLifecycle(environment, layouts) {
             withCEnvironment(context, source[name], transport.int(sig))));
     };
     Object.assign(local, {
+        extensionContainerBase: obj => environment.extensionTypes?.find('object',obj.otyp)?.baseIndex ?? obj.otyp,
+        endStashAddresses: () => endStashAddresses(environment),
         moduleKey: environment,
         heap: () => memory.HEAPU8,
         literal: services.literal,

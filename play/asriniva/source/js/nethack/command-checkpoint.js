@@ -16,6 +16,7 @@ export function captureCommand(program) {
     const restoreDescriptions = restoreExtension && captureMapDescriptions(env);
     const restoreWishes = captureWishHistory(env);
     const conduct = env.undoConduct;
+    const glyphPreferences=env.customGlyphPreferences;
     const arena = env.transport.commandLiteralArena();
     const overflow = arena.overflow, end = memory.end;
     const before = memory.HEAPU8.slice(0, arena.base);
@@ -52,6 +53,7 @@ export function captureCommand(program) {
         if (env.capitalizedMonsterNames) Object.assign(env.capitalizedMonsterNames, capitalizedNames);
         restoreWishes();
         env.undoConduct = conduct;
+        env.customGlyphPreferences=glyphPreferences;
         restoreDescriptions?.();
         restoreExtension?.();
         memory.live = new Map(live);
