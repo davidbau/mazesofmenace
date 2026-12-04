@@ -36,7 +36,7 @@ import { restore_timer_order, restore_timers_level, run_timers } from './timeout
 import { mon_catchup_elapsed_time } from './dog.js';
 import { stored_level, savefile_name, NOT_SAVED, isSavedGameKey, merge_c_struct, SAVED_CONTAINER_FIELDS, C_FLAG_FIELDS, C_CONTEXT_FIELDS } from './save.js';
 import { vfsReadFile, vfsDeleteFile, vfsWriteFile } from './storage.js';
-import { docrt, cls, clear_glyph_buffer, see_monsters, _topline_more_pending, flush_screen, reglyph_darkroom, reset_glyphmap } from './display.js';
+import { docrt, cls, clear_glyph_buffer, see_monsters, _topline_more_pending, flush_screen, reglyph_darkroom, reset_glyphmap, checkpoint_topline } from './display.js';
 import { max_rank_sz } from './botl.js';
 import { assign_graphics } from './symbols.js';
 import { pline, You } from './pline.js';
@@ -880,6 +880,7 @@ export async function dorecover(save) {
     g.vision_full_recalc = 1;
     await run_timers();
     g.program_state.restoring = 0;
+    checkpoint_topline(); // C dorecover: save_currentstate also copies the standing topline.
     /* C dorecover: save_currentstate(), the restored session's first
      * checkpoint; its savelev(WRITING) rewinds the engraving texts. */
     if (g.flags.ins_chkpt ?? true) engr_reset_text_pointers();

@@ -989,6 +989,7 @@ export function forget(howmuch)
 
 export function maybe_tame(mtmp, sobj)
 {
+    if (sobj.otyp === C.SPE_CHARM_MONSTER && 'moduleAttack' in C && C.moduleAttack(mtmp, 'magic:charm') === false) return 0;
     let was_tame = mtmp.mtame;
     let was_peaceful = mtmp.mpeaceful;
 
@@ -1405,6 +1406,7 @@ export function seffect_scare_monster(sobjp)
         if (C.DEADMONSTER(mtmp))
             continue;
         if (C.cansee(mtmp.mx, mtmp.my)) {
+            if (otyp === C.SPE_CAUSE_FEAR && 'moduleAttack' in C && C.moduleAttack(mtmp, 'magic:fear') === false) continue;
             if (confused || scursed) {
                 mtmp.mflee = mtmp.mfrozen = mtmp.msleeping = 0;
                 mtmp.mcanmove = 1;

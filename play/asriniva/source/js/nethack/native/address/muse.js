@@ -1440,6 +1440,7 @@ function mbhitm(mtmp,otmp)
 {
     let tmp;
     let reveal_invis=(C.i8(0)); let learnit=(C.i8(0)); let hits_you=C.i8((Number(mtmp==A41(C.gy))));
+    if (!hits_you && 'moduleAttack' in C && C.moduleAttack(mtmp, 'magic:wand') === false) return 0;
     if(Number(!!(Number(!(hits_you))&&Number(C.i32(R104(otmp))!=C.WAN_UNDEAD_TURNING)))) {
         (W66(mtmp,C.u32(0)));
         if(R55(mtmp)) C.seemimic(mtmp);

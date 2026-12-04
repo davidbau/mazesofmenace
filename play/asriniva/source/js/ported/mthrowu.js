@@ -308,6 +308,11 @@ export function ohitmon(mtmp, otmp, range, verbose)
     if (vis)
         C.observe_object(otmp);
 
+    if ('moduleAttack' in C && C.moduleAttack(mtmp, 'projectile') === false) {
+        if (range) return 0;
+        drop_throw(otmp, 0, mtmp.mx, mtmp.my);
+        return 1;
+    }
     tmp = 5 + C.find_mac(mtmp) + C.omon_adj(mtmp, otmp, 0);
     /* High level monsters will be more likely to hit */
     /* This check applies only if this monster is the target

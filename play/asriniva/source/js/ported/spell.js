@@ -980,7 +980,7 @@ export function cast_chain_lightning()
             /* damage any monster that was hit */
             let mon = C.m_at(zap.x, zap.y);
 
-            if (mon) {
+            if (mon && (!('moduleAttack' in C) || C.moduleAttack(mon, 'magic:lightning') !== false)) {
                 const unused = C.objectPointerLocal(0); /* AD_ELEC can't destroy armor */
                 let dmg;
 

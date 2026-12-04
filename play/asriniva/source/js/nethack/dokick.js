@@ -84,6 +84,7 @@ export function enableDokick(environment, layouts) {
     const callback = (name, sig) => environment.functionPointer('dokick::' + name, sig, (...args) => call(
         name, ...args));
     Object.assign(local, {
+        extensionDoorMessage: (...args) => environment.extensionDoorMessage?.(...args),
         extensionKick: (x,y) => dispatchPositionEvent(environment,'hero_kick',x,y),
         moduleKey: environment,
         heap: () => memory.HEAPU8,

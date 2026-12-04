@@ -20,7 +20,7 @@
 import { object_material } from './mkobj_erosion_meta.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot, IMMUTABLE } from './state.js';
-import { ext_mon, ext_reflection, ext_reflections } from './ext_host.js';
+import { ext_mon, ext_reflection, ext_reflections, ext_water_name } from './ext_host.js';
 import { SYM_PCHAR, PARKEDMONSTER, COPYRIGHT_BANNER_C } from './const.js';
 import { hcolor } from './do_name.js';
 import { decode_mixed } from './windows.js';
@@ -179,7 +179,7 @@ import { is_pool_or_lava } from './dbridge.js';
 import { cosmic_display_push_owner as cosmic_push_owner_real, cosmic_display_pop_owner as cosmic_pop_owner_real, pushRngLogEntry, getRngLog } from './rng.js';
 import { rn2_on_display_rng } from './rnd.js';
 import { nhgetch } from './input.js';
-import { raw_print } from './rawterm.js';
+import { raw_print, reset_raw_mode } from './rawterm.js';
 import { near_capacity } from './hack.js';
 import { describe_level_buf, on_level } from './dungeon.js';
 import { update_inventory, is_youmonst } from './mhitm.js';
@@ -1598,7 +1598,8 @@ export function pager_water_classes(x, y, glyph) {
                                     [48, [WATER]], [40, [LAVAPOOL]], [41, [LAVAWALL]]]) {
             waterbodyNames[idx] = types.map(typ => {
                 loc.typ = typ;
-                const text = waterbody_name(x, y);
+                /* A module water name stays out of the match list; lookat() names it. */
+                const text = typ === MOAT && ext_water_name(x, y) ? 'moat' : waterbody_name(x, y);
                 return text === 'pool of water' ? 'pool' : text === 'molten lava' ? 'lava' : text;
             });
         }
@@ -8834,11 +8835,7 @@ export function botl_status_suffix(uhs, cap, blindFrozen, deafFrozen, stunFrozen
         && (condPaint?.bare != null && !game._botlPreInv
             ? condPaint.bare
             : (!_equipView().uarmg && !_equipView().uwep))) {
-        if (game._botlPreInv && (game.u.uarmg || game.u.uwep)) {
-            if (_threeStatusLines() && (game.flags?.weaponstatus || game.flags?.armorstatus)) s += '     ';
-            else s += ' Bare';
-        } else
-            s += ' Bare';
+        s += ' Bare';
     }
     if (busyFrozen !== undefined ? busyFrozen : (condPaint?.busy ?? _busy_condition()))
         s += ' Busy';
@@ -14857,7 +14854,7 @@ export async function cls() {
     game.disp.botlx = 1;
     /* termcap.c clear_screen() -> nomux_reset_raw_mode() (recorder patch 006):
      * the game has taken the screen, so the cursor is the windows' again. */
-    game._rawCursorFrozen = null;
+    reset_raw_mode();
     const display = game?.nhDisplay;
     if (display?.clearScreen)
         display.clearScreen();

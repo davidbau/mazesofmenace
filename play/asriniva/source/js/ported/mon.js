@@ -4115,6 +4115,7 @@ export function normal_shape(mon)
         let mcan = C.uint(mon.mcan);
 
         C.callLocal(newcham, mon, C.mons[mcham], C.NC_SHOW_MSG);
+        if (C.DEADMONSTER(mon)) return;
         (mon.cham = C.coordxy(C.NON_PM));
         /* newcham() may uncancel a polymorphing monster; override that */
         if (mcan)

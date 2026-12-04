@@ -1,3 +1,4 @@
+import { withDoorMessage } from '../ported/door-trap.js';
 // Shared original ZAP factory, initially exposing actual location queries.
 import { nativeStateFor } from './native/state-bridge.js';
 import { nativeObjectAppraisalFor } from './native/object-appraisal-graph.js';
@@ -104,6 +105,7 @@ export function enableZap(environment, layouts, {
             strlen: s => transport.ulong(resolve('strlen')(text(s))),
             MGIVENNAME: mon => address(ctypes.getField('struct mextra', address(mon.mextra), 'mgivenname', 'char *')),
             moduleKey: environment,
+            zapDoorMessage: (x, y, action, print) => withDoorMessage(environment, x, y, 'magic', action, print),
             extensionImmediateHit(target, type) {
                 const kind = immediateMagic.get(type);
                 if (kind) return nativeStateFor(environment).extensionAttackMonster?.(address(target), kind);

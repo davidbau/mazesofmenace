@@ -176,6 +176,7 @@ export function enableMessages(environment, layouts) {
         },
         context = createPlineEnvironment(local, L, state);
     owner.plineState = state;
+    context.doorMessage = undefined;
     context.chronicle = owner.chronicle = [];
     context.messageText = value => typeof value === 'string' ? value.split('\0', 1)[0] : memory.readString(
         address(value));

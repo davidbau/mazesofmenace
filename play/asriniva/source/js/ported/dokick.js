@@ -3,6 +3,7 @@
 /* NetHack may be freely redistributed.  See license for details. */
 
 import { C } from '../c-runtime/context.js';
+import { triggerDoorTrap } from './door-trap.js';
 
 // Original is_bigfoot and martial C.TU macros expand at each source expression.
 
@@ -936,6 +937,11 @@ export function kick_ouch(x, y, kickobjnam)
         C.hurtle(-C.u.dx, -C.u.dy, C.rn1(2, 4, 905, 'kick_ouch'), 1); /* assume it's heavy */
 }
 
+function kickDoorMessage(x, y, action, message) {
+    const replacement = 'extensionDoorMessage' in C && C.extensionDoorMessage(x, y, 'kick', action, message);
+    C.pline("%s", replacement || message);
+}
+
 /* kick a door */
 export function kick_door(x, y, avrg_attrib)
 {
@@ -969,18 +975,18 @@ export function kick_door(x, y, avrg_attrib)
         /* break the door */
         if (C.gm.maploc.doormask & C.D_TRAPPED) {
             if (C.flags.verbose)
-                C.You("kick the door.");
+                kickDoorMessage(x, y, "kicked", "You kick the door.");
             C.exercise(C.A_STR, 0);
             C.gm.maploc.doormask = C.D_NODOOR;
-            C.b_trapped("door", C.FOOT);
+            triggerDoorTrap(C, x, y, "kick", C.FOOT);
         } else if (C.ACURR(C.A_STR) > 18 && !C.rn2(5, 940, 'kick_door') && !shopdoor) {
             // Soundeffect(se_kick_door_it_shatters, 50); (inactive sound macro; no argument evaluation)
-            C.pline("As you kick the door, it shatters to pieces!");
+            kickDoorMessage(x, y, "shattered", "As you kick the door, it shatters to pieces!");
             C.exercise(C.A_STR, 1);
             C.gm.maploc.doormask = C.D_NODOOR;
         } else {
             // Soundeffect(se_kick_door_it_crashes_open, 50); (inactive sound macro; no argument evaluation)
-            C.pline("As you kick the door, it crashes open!");
+            kickDoorMessage(x, y, "crashed_open", "As you kick the door, it crashes open!");
             C.exercise(C.A_STR, 1);
             C.gm.maploc.doormask = C.D_BROKEN;
         }
@@ -999,7 +1005,7 @@ export function kick_door(x, y, avrg_attrib)
         /* note: this used to be unconditional "WHAMMM!!!" but that has a
            fairly strong connotation of noise that a deaf hero shouldn't
            hear; we've kept the extra 'm's and one of the extra '!'s */
-        C.pline("%s!!", (C.Deaf || !C.rn2(3, 966, 'kick_door')) ? "Thwack" : "Whammm");
+        kickDoorMessage(x, y, "resisted", (C.Deaf || !C.rn2(3, 966, 'kick_door')) ? "Thwack!!" : "Whammm!!");
         if (C.in_town(x, y))
             C.get_iter_mons_xy(watchman_door_damage, x, y);
     }
@@ -1015,15 +1021,13 @@ export function kick_nondoor(x, y, avrg_attrib)
         if (!C.Levitation && C.rn2(30, 977, 'kick_nondoor') < avrg_attrib) {
             C.cvt_sdoor_to_door(C.gm.maploc); /* ->typ = DOOR */
             // Soundeffect(se_crash_door, 40); (inactive sound macro; no argument evaluation)
-            C.pline("Crash!  %s a secret door!",
-                  /* don't "kick open" when it's locked
-                     unless it also happens to be trapped */
-                  ((C.gm.maploc.doormask & (C.D_LOCKED | C.D_TRAPPED))
-                   == C.D_LOCKED) ? "Your kick uncovers" : "You kick open");
+            const locked = (C.gm.maploc.doormask & (C.D_LOCKED | C.D_TRAPPED)) == C.D_LOCKED;
+            kickDoorMessage(x, y, "revealed", locked ? "Crash!  Your kick uncovers a secret door!"
+                                                    : "Crash!  You kick open a secret door!");
             C.exercise(C.A_DEX, 1);
             if (C.gm.maploc.doormask & C.D_TRAPPED) {
                 C.gm.maploc.doormask = C.D_NODOOR;
-                C.b_trapped("door", C.FOOT);
+                triggerDoorTrap(C, x, y, "kick", C.FOOT);
             } else if (C.gm.maploc.doormask != C.D_NODOOR
                        && !(C.gm.maploc.doormask & C.D_LOCKED))
                 C.gm.maploc.doormask = C.D_ISOPEN;

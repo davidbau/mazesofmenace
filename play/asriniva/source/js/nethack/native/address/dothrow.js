@@ -2047,6 +2047,7 @@ function thitmonst(mon,obj)
             /* attack hits mon */
             if(Number(hmode==C.HMON_APPLIED)) {
                 /* ranged hit with wielded polearm */
+                if ('moduleProjectileHit' in C && C.moduleProjectileHit(mon) === false) return 0;
                 /* hmon()'s caller is expected to do this; however, hmon()
                    delivers the "hit with wielded weapon for first time"
                    gamelog message when applicable */
@@ -2101,6 +2102,7 @@ function thitmonst(mon,obj)
         return 1;
         /* hmon used it up */
     } else if(Number(!!(Number(C.i32(R91(obj))==C.POTION_CLASS)&&(Number(!!(C.i32(guaranteed_hit)||Number(C.i32((C.acurr(C.A_DEX)))>((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("dothrow.c",2263,"thitmonst"),C.rnd(25))):C.rnd(25)))))))))) {
+        if ('moduleProjectileHit' in C && C.moduleProjectileHit(mon) === false) return 0;
         C.potionhit(mon,obj,1);
         return 1;
     } else if(Number(!!((((Number(!!(Number((R55(mon))==(C.mons+Number(C.PM_MONKEY)*C.sizes["struct permonst"]))||Number((R55(mon))==(C.mons+Number(C.PM_APE)*C.sizes["struct permonst"])))))?Number(C.i32(R87(obj))==C.BANANA):(Number(!!(Number(!!((Number((C.u64((R130(R55(mon))&C.u64(4194304n))))!=C.u64(0n)))&&Number(C.i32(R91(obj))==C.FOOD_CLASS)))&&(Number(!!(Number(!!(Number(C.i32(R124(R55(mon)))!=C.S_UNICORN)||Number(C.i32(R120(C.objects+Number(R87(obj))*C.sizes["struct objclass"]))==C.VEGGY)))||(Number(!!(Number(C.i32(R87(obj))==C.CORPSE)&&Number(R109(obj)==C.PM_LICHEN))))))))))))||(Number(!!(C.i32(R62(mon))&&Number(C.dogfood(mon,obj)<=C.ACCFOOD))))))) {

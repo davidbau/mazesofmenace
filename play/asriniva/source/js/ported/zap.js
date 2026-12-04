@@ -3571,6 +3571,11 @@ export function maybe_explode_trap(ttmp, otmp, learn_it) {
     }
 }
 
+function zapDoorMessage(x, y, action, print) {
+    if ('zapDoorMessage' in C) return C.zapDoorMessage(x, y, action, print);
+    return print();
+}
+
 /* zap_map() occurs before hitting monsters or objects and handles wands or
    spells that don't dish out 'elemental' damage */
 export function zap_map(x, y, obj) /* zapped wand, or book for cast spell */
@@ -3693,7 +3698,7 @@ export function zap_map(x, y, obj) /* zapped wand, or book for cast spell */
             C.recalc_block_point(x, y);
             C.newsym(x, y);
             if ((Number((C.int((C.deref(C.ptrAdd(C.deref(C.ptrAdd((C.gv).viz_array, y, "seenV *"), "seenV *"), x, "seenV"), "seenV") & 2))) != 0))) {
-                C.pline(C.literal("Probing reveals a secret door."), "");
+                zapDoorMessage(x, y, "revealed", () => C.pline(C.literal("Probing reveals a secret door."), ""));
                 (learn_it.value = (C.char(1)));
             }
             else if (((Number(!!((Number(!!(((C.fieldRef((C.svd).dungeon_topology, "d_rogue_level"))).dlevel
@@ -5499,7 +5504,7 @@ export function zap_over_floor(x, y, type, shopdamage, ignoremon, exploding_wand
 /* target spot will now pass closed_door() test below
            (except on rogue level) */
         C.newsym(x, y);
-        if (see_it) C.pline(C.literal("%s %s reveals a secret door."), ((yourzap) ? C.literal("Your") : C.literal("The")), zapverb, "pp");
+        if (see_it) zapDoorMessage(x, y, "revealed", () => C.pline(C.literal("%s %s reveals a secret door."), yourzap ? C.literal("Your") : C.literal("The"), zapverb, "pp"));
         else if (((Number(!!((Number(!!(((C.fieldRef((C.svd).dungeon_topology, "d_rogue_level"))).dlevel
             || ((C.fieldRef((C.svd).dungeon_topology, "d_rogue_level"))).dnum)))
             && C.on_level(C.fieldRef(C.u, "uz"), C.fieldRef((C.svd).dungeon_topology, "d_rogue_level"))))))) C.draft_message((C.char(0)));
@@ -5508,6 +5513,7 @@ export function zap_over_floor(x, y, type, shopdamage, ignoremon, exploding_wand
 /* regular door absorbs remaining zap range, possibly gets destroyed */
     if (C.closed_door(x, y)) {
         let new_doormask = C.int((-1));
+        let action;
         let see_txt = 0;
         let sense_txt = 0;
         let hear_txt = 0;
@@ -5517,11 +5523,13 @@ export function zap_over_floor(x, y, type, shopdamage, ignoremon, exploding_wand
         switch (damage_case) {
             case C.ZT_FIRE:
                 (new_doormask = C.D_NODOOR);
+            action = "burned";
             (see_txt = C.literal("The door is consumed in flames!"));
             (sense_txt = C.literal("smell smoke."));
             break;
             case C.ZT_COLD:
                 (new_doormask = C.D_NODOOR);
+            action = "shattered";
             (see_txt = C.literal("The door freezes and shatters!"));
             (hear_txt = C.literal("a deep cracking sound."));
             break;
@@ -5529,11 +5537,13 @@ export function zap_over_floor(x, y, type, shopdamage, ignoremon, exploding_wand
 /* death spells/wands don't disintegrate */
                 if (Number(C.abs(type) != (C.int((20 + ((C.int((5 - 1))))))))) { damage_case = -1; continue damage_dispatch; }
             (new_doormask = C.D_NODOOR);
+            action = "disintegrated";
             (see_txt = C.literal("The door disintegrates!"));
             (hear_txt = C.literal("crashing wood."));
             break;
             case C.ZT_LIGHTNING:
                 (new_doormask = C.D_BROKEN);
+            action = "splintered";
             (see_txt = C.literal("The door splinters!"));
             (hear_txt = C.literal("crackling."));
             break;
@@ -5542,19 +5552,17 @@ export function zap_over_floor(x, y, type, shopdamage, ignoremon, exploding_wand
 /* Magical explosion from misc exploding wand */
                     if (Number(exploding_wand_typ == C.WAN_STRIKING)) {
                         (new_doormask = C.D_BROKEN);
+                        action = "crashed_open";
                         (see_txt = C.literal("The door crashes open!"));
                         (sense_txt = C.literal("feel a burst of cool air."));
                         break;
                     }
                 }
-            if (see_it) {
-/* "the door absorbs the blast" would be
-                   inaccurate for an exploding wand since
-                   other adjacent locations still get hit */
-                if (exploding_wand_typ) C.pline_The(C.literal("door remains intact."), "");
-                    else C.pline_The(C.literal("door absorbs %s %s!"), ((yourzap) ? C.literal("your") : C.literal("the")), zapverb, "pp");
-            }
-                else C.You_feel(C.literal("vibrations."), "");
+            zapDoorMessage(x, y, "absorbed", () => {
+                if (!see_it) C.You_feel(C.literal("vibrations."), "");
+                else if (exploding_wand_typ) C.pline_The(C.literal("door remains intact."), "");
+                else C.pline_The(C.literal("door absorbs %s %s!"), yourzap ? C.literal("your") : C.literal("the"), zapverb, "pp");
+            });
             break;
                 }
         break damage_dispatch;
@@ -5574,13 +5582,13 @@ export function zap_over_floor(x, y, type, shopdamage, ignoremon, exploding_wand
             C.recalc_block_point(x, y);
 /* vision */
             if (see_it) {
-                C.pline(C.literal("%s"), see_txt, "p");
+                zapDoorMessage(x, y, action, () => C.pline(C.literal("%s"), see_txt, "p"));
                 C.newsym(x, y);
             }
             else if (sense_txt) {
-                C.You(C.literal("%s"), sense_txt, "p");
+                zapDoorMessage(x, y, action, () => C.You(C.literal("%s"), sense_txt, "p"));
             }
-            else if (hear_txt) C.You_hear(C.literal("%s"), hear_txt, "p");
+            else if (hear_txt) zapDoorMessage(x, y, action, () => C.You_hear(C.literal("%s"), hear_txt, "p"));
             if (C.picking_at(x, y)) {
                 C.stop_occupation();
                 C.reset_pick();

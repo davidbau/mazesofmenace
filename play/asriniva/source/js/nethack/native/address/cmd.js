@@ -3253,7 +3253,7 @@ function getdir(s)
         if(cmdq) {
             if(Number(commandField(cmdq, "typ")==C.CMDQ_DIR)) {
                 if(Number(!(commandField(cmdq, "dirz")))) {
-                    (dirsym=RC0(R25(A91(C.gc))+Number(xytodir(C.i32(commandField(cmdq, "dirx")),C.i32(commandField(cmdq, "diry"))))*1));
+                    (dirsym=RC0(R25(A91(C.gc))+Number(xytodir(Math.sign(commandField(cmdq, "dirx")),Math.sign(commandField(cmdq, "diry"))))*1));
                 } else {
                     (dirsym=RC0(R25(A91(C.gc))+Number(((Number(C.i32(commandField(cmdq, "dirz"))>0))?C.DIR_DOWN:C.DIR_UP))*1));
                 }
@@ -3576,8 +3576,6 @@ function dotherecmdmenu()
     let dir; let click;
     let x=R126(A92(C.gc));
     let y=R127(A92(C.gc));
-    (W74(C.iflags,C.i32((1|2))));
-    /* allow 'far' click */
     if(isok(x,y)) {
         if(Number(!!(Number(C.i32(x)==C.i32(R177(C.u)))&&Number(C.i32(y)==C.i32(R178(C.u)))))) (ch=here_cmd_menu());
  else (ch=there_cmd_menu(x,y,R74(C.iflags)));
@@ -3585,6 +3583,7 @@ function dotherecmdmenu()
         (W74(C.iflags,0));
         return ((Number(!!(C.i32(ch)&&Number(C.i32(ch)!=27))))?1:0);
     }
+    (W74(C.iflags,C.i32((1|2)))); /* allow a far click in getdir */
     (dir=getdir(0));
     (click=R74(C.iflags));
     (W74(C.iflags,0));
@@ -4065,7 +4064,10 @@ function click_to_cmd(x,y,mod)
     mod=C.i32(mod);
     (W126(A92(C.gc),x));
     (W127(A92(C.gc),y));
-    if(C.cell((A28(A91(C.gc))+Number(C.i32((mod-1)))*8),"struct ext_func_tab *").value) cmdq_add_ec(C.CQ_CANNED,R62(C.cell((A28(A91(C.gc))+Number(C.i32((mod-1)))*8),"struct ext_func_tab *").value));
+    if(C.cell((A28(A91(C.gc))+Number(C.i32((mod-1)))*8),"struct ext_func_tab *").value) {
+        cmdq_add_ec(C.CQ_CANNED,R62(C.cell((A28(A91(C.gc))+Number(C.i32((mod-1)))*8),"struct ext_func_tab *").value));
+        W74(C.iflags,mod);
+    }
 }
 
 function domouseaction()

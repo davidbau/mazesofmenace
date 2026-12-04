@@ -1,4 +1,5 @@
 import {C} from '../c-runtime/context.js';
+import { triggerDoorTrap } from './door-trap.js';
 
 /* NetHack 5.0	dig.c	$NHDT-Date: 1740629713 2025/02/26 20:15:13 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.227 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -425,7 +426,7 @@ export function dig()
 
     if (C.svc.context.digging.effort > 100) {
         const digbuf = C.stackAlloc(C.BUFSZ);
-        let digtxt, dmgtxt = 0;
+        let digtxt, dmgtxt = 0, brokeDoor = false;
         let obj, bobj;
         let shopedge = C.loadChar(C.in_rooms(dpx, dpy, C.SHOPBASE));
         let digtyp = dig_typ(C.uwep, dpx, dpy);
@@ -488,12 +489,14 @@ export function dig()
             digtxt = "You make an opening in the wall.";
         } else if (lev.typ == C.SDOOR) {
             C.cvt_sdoor_to_door(lev); /* ->typ = DOOR */
+            brokeDoor = true;
             digtxt = "You break through a secret door!";
             if (!(lev.doormask & C.D_TRAPPED))
                 lev.doormask = C.D_BROKEN;
         } else if (C.closed_door(dpx, dpy)) {
             C.Sprintf(digbuf, "You break through the door with your %s.",
                     C.simpleonames(C.uwep));
+            brokeDoor = true;
             digtxt = digbuf;
             if (shopedge) {
                 C.add_damage(dpx, dpy, C.SHOP_DOOR_COST);
@@ -507,8 +510,11 @@ export function dig()
         if (!C.does_block(dpx, dpy, C.levl[dpx][dpy]))
             C.unblock_point(dpx, dpy); /* vision:  can see through */
         C.feel_newsym(dpx, dpy);
-        if (digtxt && !C.svc.context.digging.quiet)
+        if (digtxt && !C.svc.context.digging.quiet) {
+            if (brokeDoor && 'digDoorMessage' in C)
+                digtxt = C.digDoorMessage(dpx, dpy, 'dig', 'broken', digtxt) || digtxt;
             C.pline1(digtxt); /* after newsym */
+        }
         if (dmgtxt)
             C.pay_for_damage(dmgtxt, 0);
 
@@ -520,7 +526,7 @@ export function dig()
         }
         if (C.IS_DOOR(lev.typ) && (lev.doormask & C.D_TRAPPED)) {
             lev.doormask = C.D_NODOOR;
-            C.b_trapped("door", C.NO_PART);
+            triggerDoorTrap(C, dpx, dpy, "dig", C.NO_PART);
             C.recalc_block_point(dpx, dpy);
             C.newsym(dpx, dpy);
         }
@@ -1653,8 +1659,11 @@ export function zap_dig()
             }
             if (room.typ == C.SDOOR)
                 room.typ = C.DOOR; /* doormask set below */
-            else if (C.cansee(zx, zy))
-                C.pline_The("door is razed!");
+            else if (C.cansee(zx, zy)) {
+                const message = "The door is razed!";
+                const replacement = 'digDoorMessage' in C && C.digDoorMessage(zx, zy, 'magic', 'razed', message);
+                C.pline("%s", replacement || message);
+            }
             watch_dig(0, zx, zy, 1);
             room.doormask = C.D_NODOOR;
             C.recalc_block_point(zx, zy); /* vision */

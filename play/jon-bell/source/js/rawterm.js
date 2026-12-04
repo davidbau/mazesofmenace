@@ -42,6 +42,16 @@ export function raw_term_active() {
     return !!_state().rows;
 }
 
+// Recorder patch 006 keeps the last raw cursor when clear_screen ends raw mode.
+export function reset_raw_mode() {
+    const st = _state();
+    if (game._rawCursorFrozen)
+        st.lastRow = game._rawCursorFrozen[1];
+    game._rawCursorFrozen = null;
+    st.rows = null;
+    st.row = 0;
+}
+
 /* C ref: termcap.c end_screen() -> clear_screen() -> xputs(CL); home().
    (end_screen() also emits ME to end the alternate charset; that is an
    attribute reset with no cell content, so it has no effect on the grid.) */
@@ -62,6 +72,11 @@ export function exit_nhwindows(str) {
         raw_print(str);
     else if (game._rawCursorFrozen)
         raw_print('');
+    else {
+        // NOMUX retains the last raw cursor after the tty windows are freed.
+        _state().row = _state().lastRow || 0;
+        _publish();
+    }
 }
 
 export function raw_print(str) {

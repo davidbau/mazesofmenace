@@ -4,6 +4,7 @@
 /* NetHack may be freely redistributed.  See license for details. */
 
 import { C } from '../c-runtime/context.js';
+import { triggerDoorTrap } from './door-trap.js';
 
 /* occupation callbacks */
 
@@ -146,7 +147,7 @@ export function picklock()
     lockAttemptMessage(action, "succeed in %s.");
     if (C.gx.xlock.door) {
         if (C.gx.xlock.door.doormask & C.D_TRAPPED) {
-            C.b_trapped("door", C.FINGER);
+            triggerDoorTrap(C, C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", C.FINGER);
             C.gx.xlock.door.doormask = C.D_NODOOR;
             C.unblock_point(C.u.ux + C.u.dx, C.u.uy + C.u.dy);
             if (C.loadChar(C.in_rooms(C.u.ux + C.u.dx, C.u.uy + C.u.dy, C.SHOPBASE)))
@@ -489,10 +490,9 @@ export function pick_lock(pick, rx, ry, container)
                 } else if (autounlock
                           && (C.flags.autounlock & C.AUTOUNLOCK_APPLY_KEY) != 0) {
                     c = 'q'.charCodeAt(0);
-                    if (!C.samePtr(pick, dummypick)) {
-                        C.Sprintf(qbuf, "Unlock it with %s?", C.yname(pick));
-                        c = C.ynq(qbuf);
-                    }
+                    if (!C.samePtr(pick, dummypick))
+                        c = C.ynq(C.safe_qbuf(qbuf, "Unlock it with ", "?", pick,
+                                              C.yname, C.ysimple_name, "that"));
                     if (c != 'y'.charCodeAt(0))
                         return PICKLOCK_DID_NOTHING;
                 } else {
@@ -625,10 +625,11 @@ export function pick_lock(pick, rx, ry, container)
                 return PICKLOCK_LEARNED_SOMETHING;
             }
 
-            C.Sprintf(qbuf, "%s it%s%s?",
-                    (door.doormask & C.D_LOCKED) ? "Unlock" : "Lock",
-                    autounlock ? " with " : "",
-                    autounlock ? C.yname(pick) : "");
+            const verb = (door.doormask & C.D_LOCKED) ? "Unlock" : "Lock";
+            if (autounlock)
+                C.safe_qbuf(qbuf, verb + " it with ", "?", pick, C.yname, C.ysimple_name, "that");
+            else
+                C.Sprintf(qbuf, "%s it?", verb);
             c = C.ynq(qbuf);
             if (c != 'y'.charCodeAt(0))
                 return PICKLOCK_DID_NOTHING;
@@ -782,7 +783,7 @@ export function doopen()
 }
 
 function doorMessage(x, y, command, action, message) {
-    const replacement = C.extensionDoorMessage?.(x, y, command, action, message);
+    const replacement = 'extensionDoorMessage' in C && C.extensionDoorMessage(x, y, command, action, message);
     C.pline("%s", replacement || message);
 }
 
@@ -921,7 +922,7 @@ export function doopen_indir(x, y)
         C.set_msg_xy(cc.x, cc.y);
         doorMessage(cc.x, cc.y, "open", "opened", "The door opens.");
         if (door.doormask & C.D_TRAPPED) {
-            C.b_trapped("door", C.FINGER);
+            triggerDoorTrap(C, cc.x, cc.y, "open", C.FINGER);
             door.doormask = C.D_NODOOR;
             if (C.loadChar(C.in_rooms(cc.x, cc.y, C.SHOPBASE)))
                 C.add_damage(cc.x, cc.y, C.SHOP_DOOR_COST);
@@ -1124,6 +1125,7 @@ export function doorlock(otmp, x, y)
 {
     y = C.coordxy(y);
     x = C.coordxy(x);
+    const printDoor = (action, print) => 'magicDoorMessage' in C ? C.magicDoorMessage(x, y, action, print) : print();
     let door = C.levl[x][y];
     let res = 1;
     let loudness = 0;
@@ -1142,7 +1144,7 @@ export function doorlock(otmp, x, y)
             door.doormask = C.D_CLOSED | (door.doormask & C.D_TRAPPED);
             C.newsym(x, y);
             if (C.cansee(x, y))
-                C.pline("A door appears in the wall!");
+                printDoor("revealed", () => C.pline("A door appears in the wall!"));
             if (otmp.otyp == C.WAN_OPENING || otmp.otyp == C.SPE_KNOCK)
                 return 1;
             break; /* striking: continue door handling below */
@@ -1185,8 +1187,7 @@ export function doorlock(otmp, x, y)
         /* & trap doors, but is it ever OK for anything else? */
         if (C.t_at(x, y)) {
             /* maketrap() clears doormask, so it should be NODOOR */
-            C.pline("%s springs up in the doorway, but %s.", dustcloud,
-                  quickly_dissipates);
+            printDoor("dissipated", () => C.pline("%s springs up in the doorway, but %s.", dustcloud, quickly_dissipates));
             return 0;
         }
 
@@ -1242,12 +1243,11 @@ export function doorlock(otmp, x, y)
                     if (C.flags.verbose) {
                         // C.Soundeffect(se_kaboom_door_explodes, 75);
                         if ((sawit || seeit) && !C.Unaware) {
-                            C.pline("KABOOM!!  You see a door explode.");
+                            printDoor("exploded", () => C.pline("KABOOM!!  You see a door explode."));
                         } else if (!C.Deaf) {
                             // C.Soundeffect(se_explosion, 75);
-                            C.You_hear("a %s explosion.",
-                                     (C.distu(x, y) > 7 * 7) ? "distant"
-                                                           : "nearby");
+                            printDoor("exploded", () => C.You_hear("a %s explosion.",
+                                (C.distu(x, y) > 7 * 7) ? "distant" : "nearby"));
                         }
                     }
                 }
@@ -1260,10 +1260,10 @@ export function doorlock(otmp, x, y)
             C.newsym(x, y);
             if (C.flags.verbose) {
                 if ((sawit || seeit) && !C.Unaware) {
-                    C.pline_The("door crashes open!");
+                    printDoor("crashed_open", () => C.pline_The("door crashes open!"));
                 } else if (!C.Deaf) {
                     // C.Soundeffect(se_crashing_sound, 100);
-                    C.You_hear("a crashing sound.");
+                    printDoor("crashed_open", () => C.You_hear("a crashing sound."));
                 }
             }
             /* force vision recalc before printing more messages */
@@ -1277,8 +1277,10 @@ export function doorlock(otmp, x, y)
         C.impossible("magic (%d) attempted on door.", otmp.otyp);
         break;
     }
-    if (msg && C.cansee(x, y))
-        C.pline1(msg);
+    if (msg && C.cansee(x, y)) {
+        const opening = otmp.otyp == C.WAN_OPENING || otmp.otyp == C.SPE_KNOCK;
+        printDoor(opening ? "unlocked" : "locked", () => C.pline1(msg));
+    }
     if (loudness > 0) {
         /* door was destroyed */
         C.wake_nearto(x, y, loudness);

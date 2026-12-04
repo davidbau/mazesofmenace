@@ -98,17 +98,15 @@ export function upgradeArtifact(environment, layouts, legacy) {
     }
     const resbuf = environment.allocateGlobal('artifact.resbuf', abi.resbufBytes);
     let context;
-    const parameters = Object.fromEntries(Object.entries(publicFunctions.functions).map(([name, proto]) => [
-        name, proto.match(/^[^(]+\((.*)\)$/)?.[1].split(',').map(t => t.trim()).filter(t => t &&
-            t !== 'void')
-    ]));
     const caster = createNativeAbiCaster(ctypes, transport, text),
         prepared = new Map();
     const prepare = (name, args) => {
         let plan = prepared.get(name);
         if (!plan) {
             const views = new Map((abi.argumentViews[name] ?? []).map(row => [row.index, row]));
-            plan = (parameters[name] ?? []).map((type, i) => views.has(i) ? value => {
+            const argsText = publicFunctions.functions[name]?.match(/^[^(]+\((.*)\)$/)?.[1];
+            const types = argsText?.split(',').map(t => t.trim()).filter(t => t && t !== 'void') ?? [];
+            plan = types.map((type, i) => views.has(i) ? value => {
                 const row = views.get(i);
                 return context[row.method](row.type, value);
             } : caster(type));

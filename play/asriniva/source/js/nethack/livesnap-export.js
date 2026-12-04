@@ -103,7 +103,7 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
         generation:String(Number(inputSequence)+1),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
         currentLevel:levelId,global:partRef('global','global'),presentation:partRef('presentation','presentation'),
         levels:[...parts.keys()].sort().map(levelId=>({
-            levelId,part:partRef(levelId,'level'),roomOrder:parts.get(levelId).roomOrder}))};
+            levelId,part:partRef(levelId,'level'),roomOrder:parts.get(levelId).roomOrder??[]}))};
     const extensionState=env.extensions?.exportState();
     if(extensionState)global.extensions['ai.mazesofmenace.phase2.modules.v1']=extensionState;
     const requirements=new Set(Object.keys(global.extensions));

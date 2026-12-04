@@ -1161,6 +1161,7 @@ function parse_id(id, findwhat, fillingOwnedCache = false)
 
 function clear_all_glyphmap_colors()
 {
+    if ('clearGlyphColors' in C) return C.clearGlyphColors(C.MAX_GLYPH);
     let glyph;
 
     for (glyph = 0; glyph < C.MAX_GLYPH; ++glyph) {

@@ -19,6 +19,7 @@ export function enableSpell(environment, layouts) {
     for (const [k, v] of Object.entries(abi.layout))
         if (L[k] !== v) throw new Error('Review SPELL ABI ' + k);
     const local = Object.create(services);
+    local.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     for (const n of abi.globals) Object.defineProperty(local, n, {
         value: undefined,
         writable: true,

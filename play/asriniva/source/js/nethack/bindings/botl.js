@@ -43,8 +43,8 @@ export function createBotlEnvironment(services,layout){
 
 
 
-    const buffers=new Map();
-    const persistent=(name,d)=>{if(buffers.has(name))return buffers.get(name);const n=width(d),p=Number(services.alloc(n));services.memset(p,0,BigInt(n));const result=array(d,p);buffers.set(name,result);return result;};
+    let buffers=new Map();
+    const persistent=(name,d)=>{if(buffers.has(name))return buffers.get(name);const n=width(d),p=Number(services.alloc(n));services.memset(p,0,BigInt(n));const result=array(d,p);buffers=new Map(buffers).set(name,result);return result;};
     const descriptor=type=>type==='boolean'?{t:'i8'}:type==='int'?{t:'i32'}:type==='long'?{t:'i64'}:type==='menuarray'?{q:{s:'mi'}}:type==='pointerarray'?{q:{q:{t:'i8'}}}:{p:type};
     env.pointerBox=(p,d)=>{const at=addr(p);return at?{address:at,descriptor:d,get value(){return read(d,at);},set value(v){write(d,at,v);}}:0;};
     env.reference=(type,get,set,key)=>{const d=descriptor(type),at=automatic(key,width(d)),v=get();if(v!==undefined)write(d,at,v);return {address:at,descriptor:d,copyback(){set(read(d,at));},get value(){return read(d,at);},set value(v){write(d,at,v);set(read(d,at));}};};
@@ -79,6 +79,10 @@ export function createBotlEnvironment(services,layout){
     Object.assign(env.sizes,Object.fromEntries(Object.entries(layout).filter(([k])=>k.startsWith('typeSize_'))));
     env.cache_avail=new Int8Array(3);env.cache_reslt=new Int8Array(3);
     let cache_nomovemsg=0,cache_multi_reason=0,line=0,id=0;
+    env.captureHiliteMenu=()=>{
+      const head=line, count=id, savedBuffers=buffers;
+      return ()=>{line=head;id=count;buffers=savedBuffers;};
+    };
     Object.defineProperties(env,{
       cache_nomovemsg:{get:()=>env.charPointer(cache_nomovemsg),set:v=>cache_nomovemsg=raw(v)},
       cache_multi_reason:{get:()=>env.charPointer(cache_multi_reason),set:v=>cache_multi_reason=raw(v)},

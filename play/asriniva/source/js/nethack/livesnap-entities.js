@@ -387,7 +387,7 @@ function monsterState(env, c, row, writing, chainKind='floor') {
         c.weapon_check = enumIndex('weaponCheck',row.weaponPreference);
         [c.mx,c.my] = row.position??[0,0]; [c.mux,c.muy] = row.believedHeroPosition;
         [c.mgoal.x,c.mgoal.y] = row.goal;
-        row.track.forEach(([x,y],i) => { c.mtrack[i].x = x; c.mtrack[i].y = y; });
+        row.track?.forEach(([x,y],i) => { c.mtrack[i].x = x; c.mtrack[i].y = y; });
     } else {
 
         Object.assign(row,{id:monId(c), species:typeKey(env,'monster',c.mnum), placement:remnant?'floor':chainKind, ...(c.mx || c.my ? {position:[c.mx,c.my]}:{}),
@@ -557,6 +557,10 @@ export function readEntities(env, levelId, {levelOnly=false}={}) {
     if(billObjects.length&&!levelOnly){
         Object.assign(globalEntities.objects??={},billRecords);
         globalOrdering.billObjects=billObjects;
+    }
+    for (const obj of Object.values(globalEntities.objects??{})) {
+        const ref=obj.leashedMonster;
+        if (ref && levelEntities.monsters?.[ref.$ref.split('/').at(-1)]) ref.$ref=levelId+ref.$ref;
     }
     for (let y=0;y<21;y++) for (let x=0;x<80;x++) {
         const head = level.objects[x][y];

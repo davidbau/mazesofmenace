@@ -175,7 +175,7 @@ import { onscary } from './monmove.js';
 import { which_armor } from './worn.js';
 import { ENV } from './hostenv.js';
 import { nhgetch } from './input.js';
-import { raw_print } from './rawterm.js';
+import { raw_print, reset_raw_mode } from './rawterm.js';
 import { get_configfile, config_error_secure } from './cfgfiles.js';
 import { dobjsfree, clear_splitobjs } from './mkobj.js';
 import { see_nearby_monsters } from './mon.js';
@@ -263,7 +263,7 @@ export async function report_config_errors() {
             /* raw_printf+wait_synch sites only (cmd.c:3289): config_error_done()
              * has no count to report, and each row already waited for a key. */
             g._config_errors = [];
-            g._rawCursorFrozen = null;
+            reset_raw_mode();
             return;
         }
         raw_print('');
@@ -287,7 +287,7 @@ export async function report_config_errors() {
         }
         /* init_nhwindows() then clears the screen, which ends raw mode
          * (recorder patch 006: clear_screen() -> nomux_reset_raw_mode()). */
-        g._rawCursorFrozen = null;
+        reset_raw_mode();
     } else if (cfgerrs && cfgerrs.length) {
         g._config_errors = [];
     }

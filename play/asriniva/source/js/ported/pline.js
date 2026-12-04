@@ -132,6 +132,13 @@ export function vpline(line, the_args)
     if (C.program_state.wizkit_wishing)
         return;
 
+    if ('doorMessage' in C && C.doorMessage) {
+        const replacement = C.doorMessage(line, the_args);
+        if (replacement) {
+            line = nativeText ? "%s" : C.text("%s");
+            the_args = [replacement];
+        }
+    }
     /* when accessiblemsg is set and a11y.msg_loc is nonzero, use the latter
        to insert a location prefix in front of current message */
     if (C.a11y.accessiblemsg && C.isok(a11y_mesgxy.x, a11y_mesgxy.y)) {

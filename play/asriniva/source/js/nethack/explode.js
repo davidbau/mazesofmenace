@@ -79,6 +79,16 @@ export function enableExplode(environment, layouts) {
     if (abi.expressions.sound !== '' || L.config_SOUND !== 0) throw new Error(
         'Review configured EXPLODE sound macro');
     const base = Object.create(null);
+    base.isShapeshifter = p => !!(BigInt(pm(p,'mflags2')) & BigInt(layouts.mondata.M2_SHAPESHIFTER));
+    base.explodingForm = mon => {
+        const origin = read('struct monst',mon,'cham');
+        if (origin < 0) return 0;
+        const ptr = environment.requireGlobal('mons') + origin * ctypes.size('struct permonst');
+        return base.isShapeshifter(ptr) ? mon.data : 0;
+    };
+    base.strstr = (p,needle) => services.strstr(address(p),text(needle));
+    base.an = name => resolve('an')(text(name));
+    base.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     for (const key of ['se_blast', 'se_chain_shatters', 'se_stone_breaking', 'se_stone_crumbling']) base[
         key] = undefined;
     for (const [n, prototype] of Object.entries(abi.dependencies)) {
@@ -207,8 +217,8 @@ export function enableExplode(environment, layouts) {
             .uchar(a))),
         Strcpy: (out, value) => resolve('strcpy')(text(out), text(value)),
         strcmpi: (a, b) => resolve('strncmpi')(text(a), text(b), -1),
-        Sprintf: (out, fmt, a) => {
-            resolve('sprintf')(address(out), text(fmt), text(a));
+        Sprintf: (out, fmt, ...args) => {
+            resolve('sprintf')(address(out), text(fmt), ...args.map(text));
             return address(out);
         },
         Snprintf: (out, size, fmt, a, b, c, line) => resolve('nh_snprintf')(text('explode'), transport

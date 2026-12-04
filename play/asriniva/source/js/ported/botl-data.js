@@ -642,34 +642,6 @@ export const initblstats_initial = [
     "thresholds": 0
   },
     {
-    "fldname": "version",
-    "fldfmt": " %s",
-    "time": 0,
-    "chg": 0,
-    "percent_matters": 0,
-    "percent_value": 0,
-    "anytype": {
-      "constant": "ANY_STR"
-    },
-    "a": {
-      "a_void": 0
-    },
-    "rawval": {
-      "a_void": 0
-    },
-    "val": 0,
-    "valwidth": 80,
-    "idxmax": {
-      "operator": "-",
-      "value": 1
-    },
-    "fld": {
-      "constant": "BL_VERS"
-    },
-    "hilite_rule": 0,
-    "thresholds": 0
-  },
-    {
     "fldname": "weapon",
     "fldfmt": " %s",
     "time": 0,
@@ -749,6 +721,34 @@ export const initblstats_initial = [
     },
     "fld": {
       "constant": "BL_TERRAIN"
+    },
+    "hilite_rule": 0,
+    "thresholds": 0
+  },
+    {
+    "fldname": "version",
+    "fldfmt": " %s",
+    "time": 0,
+    "chg": 0,
+    "percent_matters": 0,
+    "percent_value": 0,
+    "anytype": {
+      "constant": "ANY_STR"
+    },
+    "a": {
+      "a_void": 0
+    },
+    "rawval": {
+      "a_void": 0
+    },
+    "val": 0,
+    "valwidth": 80,
+    "idxmax": {
+      "operator": "-",
+      "value": 1
+    },
+    "fld": {
+      "constant": "BL_VERS"
     },
     "hilite_rule": 0,
     "thresholds": 0

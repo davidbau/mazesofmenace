@@ -1867,7 +1867,7 @@ async function disclose(how, taken) {
          * flush returns before its bot() (display.c:2225-2226), so the status
          * keeps done()'s own paint (end.c:1045-1046, before u.uhp = 0). */
         if (ask && g.u && (g.u.uhp | 0) === 0 && (g._botlHeldEat || g._botlFrozenDeath)
-            && !g._delayFlushing) {
+            && !g._delayFlushing && !g.iflags?.query_menu) {
             g._botlFrozenDeath = false;
             g._botlHeldEat = false;
             await bot();

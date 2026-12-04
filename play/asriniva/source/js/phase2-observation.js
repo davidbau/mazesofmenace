@@ -2,8 +2,7 @@ import { DEC_TO_UNICODE } from './terminal.js';
 
 // The recorder emits SGR, cursor-forward runs and DEC shift-in/shift-out.
 export function decodeFrame({ screen, cursor: [col, row] }) {
-    const cells = Array.from({ length: 24 }, () =>
-        Array.from({ length: 80 }, () => ({ ch: ' ', color: 'default', attr: 0 })));
+    const cells = Array.from({ length: 24 }, () => new Array(80));
     const tokens = /\x1b\[([\d;]*)([Cm])|([\s\S])/gu;
     let x = 0, y = 0, color = 'default', attr = 0, dec = false;
     for (const [, params, control, ch] of screen.matchAll(tokens)) {
@@ -33,6 +32,9 @@ export function decodeFrame({ screen, cursor: [col, row] }) {
             x++;
         }
     }
+    for (const line of cells)
+        for (let col = 0; col < 80; col++)
+            line[col] ??= { ch: ' ', color: 'default', attr: 0 };
     return { cells, cursor: { row, col, visible: true } };
 }
 

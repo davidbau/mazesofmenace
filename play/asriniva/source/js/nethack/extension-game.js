@@ -312,6 +312,7 @@ export function extensionGame(env) {
             && dispatch('attack_monster',{...monster(m),kind}) === false) return false;
         if (heroAttack && installed()?.hasListeners('hero_attack_monster')) return dispatch('hero_attack_monster',{...monster(m),kind});
     };
+    env.extensionModuleAttack = (target,kind) => state.extensionAttackMonster(env.address(target),kind,false);
     state.extensionMonsterAttackHero = (target,slot) => {
         if (!installed()?.hasListeners('monster_attack_hero')) return;
         const m=liveMonster(target);

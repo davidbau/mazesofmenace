@@ -18,6 +18,8 @@ export function enableDig(environment, layouts) {
     for (const [k, v] of Object.entries(abi.layout))
         if (L[k] !== v) throw new Error('Review DIG ABI ' + k);
     const local = Object.create(services);
+    local.digDoorMessage = (x, y, command, action, message) => environment.extensionDoorMessage?.(
+        x, y, command, action, typeof message === 'string' ? message : memory.readString(address(message)));
     for (const n of abi.globals) Object.defineProperty(local, n, {
         value: undefined,
         writable: true,

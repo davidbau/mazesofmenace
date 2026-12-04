@@ -160,6 +160,7 @@ export function enableStatus(environment, layouts) {
     }
     local.nativeFieldPlans = createStatusFieldPlans(environment, ctypes);
     initializeBotl(local, L);
+    environment.captureHiliteMenu=callBotl(local,L,'environment').captureHiliteMenu;
     const names = Object.keys(botl).filter(name => typeof botl[name] === 'function' && !environment
         .hasFunction(name));
     const bind = name => {

@@ -11,13 +11,15 @@ import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.
 
 const stateKey = 'vfs:/teleport-standalone-state.json';
 
-function rngLogSize(filesystem) {
-    try {
-        return filesystem.stat('/rng.log').size;
-    } catch (error) {
-        if (error.code === 'ENOENT') return 0;
-        throw error;
+function drainRngLog(filesystem) {
+    const node = filesystem.root.children.get('rng.log');
+    if (!node?.bytes.length) return;
+    const bytes = node.bytes;
+    node.bytes = bytes.subarray(0, 0);
+    for (const stream of filesystem.descriptors.values()) {
+        if (stream.node === node) stream.position = 0;
     }
+    return bytes;
 }
 
 export function importLivesnap(record, config = record?.config, context) {
@@ -38,7 +40,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     const history = [];
     const conductMarks = new Set(), startupGlyphMemo = {};
     let position = -1, timeline = '', branchStart = null;
-    let opened, phase, keys = '', nextKey = 0, logStart = 0;
+    let opened, phase, keys = '', nextKey = 0;
     let closed = false, cancelled = false, files;
     let retry, retryOffset, retryExtensionIndex, lastRead, checkedRead;
     let alteredAllocationLayout = false, rebuildSave = false;
@@ -108,6 +110,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         };
     }
 
+    // A previously entered redo has the same editor frames at the same history
+    // point. Keep the current runtime parked until the input follows or leaves it.
+    let redoEditor, editorFrames, parked = false;
+
     function restore(positionToShow) {
         position = positionToShow;
         const point = history[position];
@@ -139,7 +145,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 break;
             }
         }
-        if (!restored) opened = undefined;
+        parked = !restored && !!opened && redoEditor?.point === point;
+        if (!restored && !parked) opened = undefined;
+        editorFrames = !restored && position < history.length - 1 ? [] : undefined;
         phase = 'command';
         return { phase, turn: point.turn, screen: decodeFrame(point.frame), rng: [], animationFrames: [] };
     }
@@ -152,6 +160,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             return;
         }
         navigation.delta = history[position].options.enabled ? (action === 'undo' ? -count : count) : 0;
+        if (editorFrames && action === 'redo') {
+            const point = history[position], text = keys.slice(point.end);
+            if (/^#redo(?: +[0-9]+)?[\n\r]$/i.test(text) && editorFrames.length === text.length - 1)
+                redoEditor = {point, text, frames: editorFrames, delta: navigation.delta};
+        }
         throw navigation;
     }
 
@@ -184,10 +197,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (checkedRead && nextKey === keys.length - 1) {
             const frame = opened.program.terminal.frames.at(-1);
             const matches = matchesBoundary(checkedRead, isCommand, frame, opened.program.environment.state('rnd').rng_call_count);
-            const park = checkedRead.park;
+            const { park, optional } = checkedRead;
             checkedRead = undefined;
-            if (!matches) throw retryFromLaunch;
-            if (park) throw reachedRestoredCommand;
+            if (!matches && !optional) throw retryFromLaunch;
+            if (matches && park) throw reachedRestoredCommand;
         }
         if (nextKey === keys.length && !isCommand && !usesExtensions() && !insideEditor
             && allowPreview && (!retry || opened.program.environment.filePagerDepth)
@@ -206,11 +219,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             phase = isCommand ? 'command' : 'prompt';
             throw waiting;
         }
-        // During replay, earlier draws and frames belong to observations already delivered.
-        if (nextKey === keys.length - 1) {
-            const { filesystem } = opened.program.environment;
-            logStart = rngLogSize(filesystem);
-        }
+        // Only draws made after the accepted key belong to its observation.
+        drainRngLog(opened.program.environment.filesystem);
         // A provisional branch supersedes marks from the abandoned future.
         const newBranch = branchStart !== null && nextKey >= branchStart;
         if (newBranch ? nextKey === branchStart : conductMarks.has(nextKey)) opened.program.environment.undoConduct++;
@@ -223,7 +233,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         // original storage image. Only close publishes the accepted run's files.
         opened = retry = checkedRead = undefined;
         invalidateRetry();
-        nextKey = logStart = 0;
+        const point = history[position];
+        if (editorFrames && point?.end === keys.length - 1)
+            checkedRead = { command: true, frame: point.frame, rng: point.rng, park: true, optional: true };
+        nextKey = 0;
         alteredAllocationLayout = rebuildSave = false;
         const typeCounts = { monster: 0, object: 0, artifact: 0 };
         for (const module of preparedModules?.values() ?? []) {
@@ -350,21 +363,21 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (cancelled && branchStart !== null) return restore(position);
         const { program } = opened;
         const { filesystem, ctypes } = program.environment;
-        const size = rngLogSize(filesystem);
-        const bytes = new Uint8Array(size - logStart);
-        if (bytes.length) {
-            const fd = filesystem.open('/rng.log', 'r');
-            try {
-                filesystem.read(fd, bytes, 0, bytes.length, logStart);
-            } finally {
-                filesystem.close(fd);
-            }
-        }
+        const bytes = drainRngLog(filesystem) ?? new Uint8Array();
         const frames = program.terminal.frames;
         const frame = frames.findLast(frame => !frame.animation);
         const screen = decodeFrame(frame);
         const turn = Number(ctypes.getField('struct instance_globals_saved_m',
             program.environment.requireGlobal('svm'), 'moves', 'long'));
+        if (editorFrames) {
+            const point = history[position], length = keys.length - point.end;
+            if (phase === 'prompt' && !preview && length === editorFrames.length + 1 && length <= 20
+                && keys[point.end] === '#' && turn === point.turn && !bytes.length
+                && !frames.some(entry => entry.animation)
+                && (!storage || (files ??= JSON.stringify(program.environment.captureFiles(opened.baseline))) === point.files))
+                editorFrames.push(frame);
+            else editorFrames = undefined;
+        }
         if (phase === 'command') {
             if (branchStart !== null) {
                 for (const offset of conductMarks) if (offset >= branchStart) conductMarks.delete(offset);
@@ -433,10 +446,26 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     }
                 }
                 keys += key;
+                if (parked) {
+                    const text = keys.slice(redoEditor.point.end);
+                    if (redoEditor.text.startsWith(text)) {
+                        if (text === redoEditor.text)
+                            return restore(Math.min(history.length - 1, position + redoEditor.delta));
+                        phase = 'prompt';
+                        return {phase, turn: redoEditor.point.turn,
+                            screen: decodeFrame(redoEditor.frames[text.length - 1]), rng: [], animationFrames: []};
+                    }
+                    parked = false;
+                    opened = undefined;
+                }
                 return advance();
             },
             async exportLivesnap() {
                 if (closed || phase !== 'command') throw Error('Livesnap requires a command boundary');
+                if (parked) {
+                    parked = false;
+                    opened = undefined;
+                }
                 if (opened && nextKey !== keys.length) {
                     // Advance the retained command to the requested history point.
                     const target = checkedRead;
@@ -468,7 +497,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             close() {
                 if (closed) return;
                 if (storage) {
-                    const state = pendingSpaces.length ? pendingSpaces[0].files : opened && nextKey === keys.length ? JSON.stringify(opened.program.environment.captureFiles(opened.baseline))
+                    const state = pendingSpaces.length ? pendingSpaces[0].files : !parked && opened && nextKey === keys.length ? JSON.stringify(opened.program.environment.captureFiles(opened.baseline))
                         : history[position].files;
                     storage.setItem(stateKey, state);
                 }
@@ -478,7 +507,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 history.length = 0;
                 conductMarks.clear();
                 extensionCalls.length = 0;
-                redoCalls = undefined;
+                redoCalls = redoEditor = editorFrames = undefined;
                 opened = launch = initialFiles = storage = files = retry = lastRead = checkedRead = undefined;
                 timeline = keys = '';
             }

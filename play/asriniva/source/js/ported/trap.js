@@ -7688,7 +7688,7 @@ export function chest_trap(obj, bodypart, disarm)
     disarm = C.cast("i8", disarm);
     var otmp = obj;
     var otmp2;
-    var buf = C.local(80);
+    var buf = C.local(256);
     var msg;
     var cc = C.local(4);
     if (C.truth(C.api(1752, obj, C.field(cc, "nhcoord", "x"), C.field(cc, "nhcoord", "y"), 0)))
@@ -7763,7 +7763,7 @@ export function chest_trap(obj, bodypart, disarm)
                                         && C.truth(C.cast("i32", C.api(1780, C.read(C.field(C.global("u"), "you", "ux"), "i16"), C.read(C.field(C.global("u"), "you", "uy"), "i16"))))))
                                         && C.truth(Number(C.cast("i32", C.read(C.api(1781, ox, oy, C.constant("SHOPBASE")), "i8")) === C.cast("i32", C.read(C.field(C.global("u"), "you", "ushops"), "i8")))))))));
                                     C.api(1783, C.literal("%s!"), C.api(1782, obj, C.literal("explode")));
-                                    C.api(1785, buf, C.literal("exploding %s"), C.api(1784, obj));
+                                    C.api(1677, C.literal("chest_trap"), 6387, buf, 256n, C.literal("exploding %s"), C.api(1784, obj), 0, 0, 0);
                                     if (C.truth(costly))
                                         (loss = C.cast("i64", C.binary("i64", "+", C.cast("i64", loss), C.api(1786, obj, ox, oy, C.cast("i8", C.bit(C.field(shkp, "monst", "mpeaceful"), 1, 1)), (C.cast("i8", 1))))));
                                     C.api(1787, obj);
@@ -8255,7 +8255,7 @@ export function lava_effects()
         var nextobj;
         var usurvive;
         var boil_away;
-        var protect_oid = C.cast("u32", 0);
+        const protectedIds = [];
         var burncount = 0;
         var burnmesgcount = 0;
         var dmg = ((C.truth(C.cast("i32", C.api(1909))) ? ((C.api(1910, C.literal("trap.c"), 6800, (C.literal("lava_effects"))), C.api(1911, (6), (6)))) : C.api(1912, (6), (6))));
@@ -8306,20 +8306,15 @@ export function lava_effects()
                 if (C.truth(C.bit(C.field(obj, "obj", "in_use"), 2, 1)))
                 {
                     /* remove_worn_item() sets in_use */
-                    /* one item can be protected from burning up [accommodates
-                   steal(AMULET_OF_FLYING) -> remove_worn_item() -> fall
-                   into lava (which happens before item is transferred
-                   from invent to thief->minvent)]; item will still be in
-                   inventory when we return to caller or save bones (or
-                   perform hangup save if that occurs) */
-                    if (C.truth(Number(!C.truth(protect_oid))))
+                    /* Callers can still hold several items, including boots and the scroll destroying them. */
+                    if (protectedIds.length < 4)
                     {
-                        (protect_oid = C.cast("u32", C.read(C.field(obj, "obj", "o_id"), "u32")));
+                        protectedIds.push(C.read(C.field(obj, "obj", "o_id"), "u32"));
                         C.setBit(C.field(obj, "obj", "in_use"), 2, 1, C.cast("u32", 0));
                     }
                     else
                     {
-                        C.api(1919, C.literal("lava_effects: '%s' (#%u) is already in use; so is #%u."), C.api(1918, obj), C.read(C.field(obj, "obj", "o_id"), "u32"), protect_oid);
+                        C.api(1919, C.literal("lava_effects: '%s' (#%u) is in use; so are %d others."), C.api(1918, obj), C.read(C.field(obj, "obj", "o_id"), "u32"), protectedIds.length);
                     }
                     continue;
                 }
@@ -8352,7 +8347,7 @@ export function lava_effects()
             C.post(() => C.read(C.field(C.global("iflags"), "instance_flags", "in_lava_effects"), "i32"), () => C.write(C.field(C.global("iflags"), "instance_flags", "in_lava_effects"), "i32", C.binary("i32", "+", C.read(C.field(C.global("iflags"), "instance_flags", "in_lava_effects"), "i32"), 1)));
             /* (see above) */
             C.api(1923);
-            if (C.truth(Number(C.read(C.field(obj, "obj", "o_id"), "u32") !== protect_oid)))
+            if (!protectedIds.includes(C.read(C.field(obj, "obj", "o_id"), "u32")))
                 C.api(1924, obj);
             C.post(() => C.read(C.field(C.global("iflags"), "instance_flags", "in_lava_effects"), "i32"), () => C.write(C.field(C.global("iflags"), "instance_flags", "in_lava_effects"), "i32", C.binary("i32", "-", C.read(C.field(C.global("iflags"), "instance_flags", "in_lava_effects"), "i32"), 1)));
             (burncount = C.cast("i32", C.binary("i32", "+", burncount, 1)));
@@ -8389,13 +8384,13 @@ export function lava_effects()
             for ((obj = C.cast({"pointer":"struct obj"}, C.read(C.field(C.global("gi"), "instance_globals_i", "invent"), {"pointer":"struct obj"}))); C.truth(obj); (obj = C.cast({"pointer":"struct obj"}, obj2)))
             {
                 (obj2 = C.cast({"pointer":"struct obj"}, C.read(C.field(obj, "obj", "nobj"), {"pointer":"struct obj"})));
-                if (C.truth(Number(C.read(C.field(obj, "obj", "o_id"), "u32") === protect_oid)))
+                if (protectedIds.includes(C.read(C.field(obj, "obj", "o_id"), "u32")))
                 {
                     /* skip protected item; caller expects to retain access */
                     C.setBit(C.field(obj, "obj", "in_use"), 2, 1, C.cast("u32", 1));
                 }
                 else
-                /* was cleared when setting protect_oid */
+                /* was cleared when recording the protected item */
                 if (C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("SPE_BOOK_OF_THE_DEAD"))))
                 {
                     if (C.truth(Number(C.truth(C.cast("i32", usurvive))

@@ -4,6 +4,29 @@ import { nativeStateFor } from './native/state-bridge.js';
 import { captureWishHistory } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
+// CMemory aligns every allocation and its end to 16 bytes. Compare complete
+// words and let adjacent checkpoints share unchanged 16 KiB pages.
+function captureHeapRange(memory, start, end, previous) {
+    const words = new Uint32Array(memory.buffer, start, (end - start) / 4);
+    const pages = [];
+    for (let at = 0; at < words.length; at += 4096) {
+        const length = Math.min(4096, words.length - at);
+        const page = previous?.[pages.length];
+        let matched = 0;
+        if (page?.length === length)
+            while (matched < length && page[matched] === words[at + matched]) matched++;
+        pages.push(matched === length ? page : words.slice(at, at + length));
+    }
+    return pages;
+}
+
+function restoreHeapRange(memory, start, pages) {
+    for (const page of pages) {
+        new Uint32Array(memory.buffer, start, page.length).set(page);
+        start += page.byteLength;
+    }
+}
+
 export function captureCommand(program) {
     const env = program.environment, { memory, filesystem } = env;
     const statics = memory.commandStatics ??= [];
@@ -15,12 +38,14 @@ export function captureCommand(program) {
     const restoreExtension = env.extensions?.captureCommand?.();
     const restoreDescriptions = restoreExtension && captureMapDescriptions(env);
     const restoreWishes = captureWishHistory(env);
+    const restoreHiliteMenu = env.captureHiliteMenu();
     const conduct = env.undoConduct;
     const glyphPreferences=env.customGlyphPreferences;
     const arena = env.transport.commandLiteralArena();
     const overflow = arena.overflow, end = memory.end;
-    const before = memory.HEAPU8.slice(0, arena.base);
-    const after = memory.HEAPU8.slice(arena.base + arena.capacity, end);
+    const before = captureHeapRange(memory, 0, arena.base, memory.commandPages?.before);
+    const after = captureHeapRange(memory, arena.base + arena.capacity, end, memory.commandPages?.after);
+    memory.commandPages = { before, after };
     const live = new Map(memory.live), free = structuredClone(memory.available);
     const sizes = Uint32Array.from(live.values(), block => block.size);
     const rng = env.state('rnd'), randomState = structuredClone(rng);
@@ -42,8 +67,8 @@ export function captureCommand(program) {
             || descriptors.some(({fd, stream}) => filesystem.descriptors.get(fd) !== stream)) return false;
         if (luaReads[readCount - 1] !== lastRead || !restoreStack()) return false;
         while (luaReads.length > readCount) luaReads.pop()();
-        memory.HEAPU8.set(before);
-        memory.HEAPU8.set(after, arena.base + arena.capacity);
+        restoreHeapRange(memory, 0, before);
+        restoreHeapRange(memory, arena.base + arena.capacity, after);
         memory.HEAPU8.fill(0, end, memory.end);
         memory.end = end;
         for (let i = staticCount; i < statics.length; i++) {
@@ -52,6 +77,7 @@ export function captureCommand(program) {
         }
         if (env.capitalizedMonsterNames) Object.assign(env.capitalizedMonsterNames, capitalizedNames);
         restoreWishes();
+        restoreHiliteMenu();
         env.undoConduct = conduct;
         env.customGlyphPreferences=glyphPreferences;
         restoreDescriptions?.();

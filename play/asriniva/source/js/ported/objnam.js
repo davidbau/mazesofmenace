@@ -2240,8 +2240,10 @@ export function aobjnam(otmp, verb) {
         (bp = strprepend(bp, prefix));
     }
     if (verb) {
-        C.strcat(bp, C.literal(" "));
-        C.strcat(bp, otense(otmp, verb));
+        const tense = otense(otmp, verb), out = nextobuf();
+        C.nh_snprintf(C.literal("aobjnam"), 2289, out, C.ulong(C.BUFSZ), C.literal("%.*s %s"),
+                      C.BUFSZ - 2 - Number(C.strlen(tense)), bp, tense, "ipp");
+        bp = out;
     }
     return bp;
 }

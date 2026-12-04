@@ -9406,7 +9406,7 @@ function chest_trap(obj, bodypart, disarm)
     disarm = K1(disarm);
     var otmp = obj;
     var otmp2;
-    var buf = C.local(80);
+    var buf = C.local(256);
     var msg;
     var cc = C.local(4);
     if (C.truth(A1752(obj,F11(cc),F9(cc),0)))
@@ -9477,7 +9477,7 @@ function chest_trap(obj, bodypart, disarm)
                                     (costly = K1(K1(Number(C.truth(K3(A1777(ox,oy))) && C.truth(Number(((shkp = K0(A1779(L4(A1778(ox,oy,14)))))) !== K0(0)))))));
                                     (insider = K1(K1(Number(C.truth(Number(C.truth(K3(R85(G12()))) && C.truth(K3(A1780(R12(G12()),R13(G12())))))) && C.truth(Number(K3(L4(A1781(ox,oy,14))) === K3(R85(G12()))))))));
                                     A1783(C.literal("%s!"),A1782(obj,C.literal("explode")));
-                                    A1785(buf,C.literal("exploding %s"),A1784(obj));
+                                    T313()(C.literal("chest_trap"),6387,buf,256n,C.literal("exploding %s"),A1784(obj));
                                     if (C.truth(costly))
                                     (loss = K9(B18(K9(loss),A1786(obj,ox,oy,K1(R100(shkp)),K1(1)))));
                                     A1787(obj);
@@ -9906,7 +9906,7 @@ function lava_effects()
         var nextobj;
         var usurvive;
         var boil_away;
-        var protect_oid = K5(0);
+        const protectedIds = [];
         var burncount = 0;
         var burnmesgcount = 0;
         var dmg = ((C.truth(K3(A1909())) ? ((A1910(C.literal("trap.c"),6800,C.literal("lava_effects")),A1911(6,6))) : A1912(6,6)));
@@ -9949,20 +9949,15 @@ function lava_effects()
                 if (C.truth(R23(obj)))
                 {
                     /* remove_worn_item() sets in_use */
-                    /* one item can be protected from burning up [accommodates
-                   steal(AMULET_OF_FLYING) -> remove_worn_item() -> fall
-                   into lava (which happens before item is transferred
-                   from invent to thief->minvent)]; item will still be in
-                   inventory when we return to caller or save bones (or
-                   perform hangup save if that occurs) */
-                    if (C.truth(Number(!C.truth(protect_oid))))
+                    /* Callers can still hold several items, including boots and the scroll destroying them. */
+                    if (protectedIds.length < 4)
                     {
-                        (protect_oid = K5(R194(obj)));
+                        protectedIds.push(R194(obj));
                         W23(obj,K5(0));
                     }
                     else
                     {
-                        A1919(C.literal("lava_effects: '%s' (#%u) is already in use; so is #%u."),A1918(obj),R194(obj),protect_oid);
+                        A1919(C.literal("lava_effects: '%s' (#%u) is in use; so are %d others."),A1918(obj),R194(obj),protectedIds.length);
                     }
                     continue;
                 }
@@ -9986,7 +9981,7 @@ function lava_effects()
             C.post(()=>R173(G17()),()=>W173(G17(),B0(R173(G17()),1)));
             /* (see above) */
             A1923();
-            if (C.truth(Number(R194(obj) !== protect_oid)))
+            if (!protectedIds.includes(R194(obj)))
             A1924(obj);
             C.post(()=>R173(G17()),()=>W173(G17(),B3(R173(G17()),1)));
             (burncount = K3(B0(burncount,1)));
@@ -10017,13 +10012,13 @@ function lava_effects()
             for ((obj = K2(R123(G29()))); C.truth(obj); (obj = K2(obj2)))
             {
                 (obj2 = K2(R3(obj)));
-                if (C.truth(Number(R194(obj) === protect_oid)))
+                if (protectedIds.includes(R194(obj)))
                 {
                     /* skip protected item; caller expects to retain access */
                     W23(obj,K5(1));
                 }
                 else
-                /* was cleared when setting protect_oid */
+                /* was cleared when recording the protected item */
                 if (C.truth(Number(K3(R1(obj)) === 409)))
                 {
                     if (C.truth(Number(C.truth(K3(usurvive)) && C.truth(Number(!C.truth((Number(C.truth((Number(C.truth(R25(C.offset(F26(G12()),15,24))) || C.truth(R27(C.offset(F26(G12()),15,24)))))) && C.truth(Number(!C.truth(R28(C.offset(F26(G12()),15,24)))))))))))))

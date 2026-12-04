@@ -43,6 +43,7 @@ export function enableMthrowu(environment, layouts) {
         });
     }
     const local = Object.create(services);
+    local.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     local.unconsciousOrFainted = () => environment.resolve('unconscious')() || environment.resolve('is_fainted')();
     for (const [name, { target, prototype }] of Object.entries(abi.calls)) {
         const m = prototype.match(/^(.+?)\s*\((.*)\)$/),

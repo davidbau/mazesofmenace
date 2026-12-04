@@ -1535,6 +1535,7 @@ export function mbhitm(mtmp, otmp)
     let reveal_invis = (C.i8(0));
     let learnit = (C.i8(0));
     let hits_you = C.i8((Number(mtmp == C.field(C.gy, "instance_globals_y", "youmonst").address)));
+    if (!hits_you && 'moduleAttack' in C && C.moduleAttack(mtmp, 'magic:wand') === false) return 0;
     if (Number(!!(Number(!(hits_you)) && Number(C.i32(C.field(otmp, "obj", "otyp").value) != C.WAN_UNDEAD_TURNING)))) {
         (C.field(mtmp, "monst", "msleeping").value = C.u32(0));
         if (C.field(mtmp, "monst", "m_ap_type").value) C.seemimic(mtmp);

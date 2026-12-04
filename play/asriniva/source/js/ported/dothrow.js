@@ -2448,6 +2448,7 @@ export function thitmonst(mon, obj)
             /* attack hits mon */
             if (Number(hmode == C.HMON_APPLIED)) {
                 /* ranged hit with wielded polearm */
+                if ('moduleProjectileHit' in C && C.moduleProjectileHit(mon) === false) return 0;
                 /* hmon()'s caller is expected to do this; however, hmon()
                    delivers the "hit with wielded weapon for first time"
                    gamelog message when applicable */
@@ -2512,6 +2513,7 @@ export function thitmonst(mon, obj)
     } else if (Number(!!(Number(C.i32(C.field(obj, "obj", "oclass").value) == C.POTION_CLASS)
         && (Number(!!(C.i32(guaranteed_hit)
         || Number(C.i32((C.acurr(C.A_DEX))) > ((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("dothrow.c"), 2263, (C.literal("thitmonst"))), C.rnd(25))) : C.rnd(25)))))))))) {
+        if ('moduleProjectileHit' in C && C.moduleProjectileHit(mon) === false) return 0;
         C.potionhit(mon, obj, 1);
         return 1;
     } else if (Number(!!((((Number(!!(Number((C.field(mon, "monst", "data").value) == (C.mons + Number(C.PM_MONKEY) * C.sizes["struct permonst"]))

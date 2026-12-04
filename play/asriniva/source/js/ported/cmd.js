@@ -4580,7 +4580,7 @@ export function getdir(s)
         if (cmdq) {
             if (Number(commandField(cmdq, "typ") == C.CMDQ_DIR)) {
                 if (Number(!(commandField(cmdq, "dirz")))) {
-                    (dirsym = C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "dirchars").value + Number(xytodir(C.i32(commandField(cmdq, "dirx")), C.i32(commandField(cmdq, "diry")))) * 1), "char").value);
+                    (dirsym = C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "dirchars").value + Number(xytodir(Math.sign(commandField(cmdq, "dirx")), Math.sign(commandField(cmdq, "diry")))) * 1), "char").value);
                 } else {
                     (dirsym = C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "dirchars").value + Number(((Number(C.i32(commandField(cmdq, "dirz")) > 0)) ? C.DIR_DOWN : C.DIR_UP)) * 1), "char").value);
                 }
@@ -4919,8 +4919,6 @@ export function dotherecmdmenu()
     let click;
     let x = C.field(C.field(C.gc, "instance_globals_c", "clicklook_cc").address, "nhcoord", "x").value;
     let y = C.field(C.field(C.gc, "instance_globals_c", "clicklook_cc").address, "nhcoord", "y").value;
-    (C.field(C.iflags, "instance_flags", "getdir_click").value = C.i32((1 | 2)));
-    /* allow 'far' click */
     if (isok(x, y)) {
         if (Number(!!(Number(C.i32(x) == C.i32(C.field(C.u, "you", "ux").value))
             && Number(C.i32(y) == C.i32(C.field(C.u, "you", "uy").value))))) (ch = here_cmd_menu());
@@ -4929,6 +4927,7 @@ export function dotherecmdmenu()
         (C.field(C.iflags, "instance_flags", "getdir_click").value = 0);
         return ((Number(!!(C.i32(ch) && Number(C.i32(ch) != 27)))) ? 1 : 0);
     }
+    (C.field(C.iflags, "instance_flags", "getdir_click").value = C.i32((1 | 2))); /* allow a far click in getdir */
     (dir = getdir(0));
     (click = C.field(C.iflags, "instance_flags", "getdir_click").value);
     (C.field(C.iflags, "instance_flags", "getdir_click").value = 0);
@@ -5432,7 +5431,10 @@ export function click_to_cmd(x, y, mod)
     mod = C.i32(mod);
     (C.field(C.field(C.gc, "instance_globals_c", "clicklook_cc").address, "nhcoord", "x").value = x);
     (C.field(C.field(C.gc, "instance_globals_c", "clicklook_cc").address, "nhcoord", "y").value = y);
-    if (C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "mousebtn").address + Number(C.i32((mod - 1))) * 8), "struct ext_func_tab *").value) cmdq_add_ec(C.CQ_CANNED, C.field(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "mousebtn").address + Number(C.i32((mod - 1))) * 8), "struct ext_func_tab *").value, "ext_func_tab", "ef_funct").value);
+    if (C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "mousebtn").address + Number(C.i32((mod - 1))) * 8), "struct ext_func_tab *").value) {
+        cmdq_add_ec(C.CQ_CANNED, C.field(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "mousebtn").address + Number(C.i32((mod - 1))) * 8), "struct ext_func_tab *").value, "ext_func_tab", "ef_funct").value);
+        C.field(C.iflags, "instance_flags", "getdir_click").value = mod;
+    }
 }
 
 export function domouseaction()

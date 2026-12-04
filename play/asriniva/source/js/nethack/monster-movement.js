@@ -1,3 +1,4 @@
+import { withDoorMessage } from '../ported/door-trap.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 import { createNativeMonmoveEntries } from './native/monmove-entries.js';
 import { nativeMonmoveMembers } from './native/monmove-state.js';
@@ -67,6 +68,7 @@ export function enableMonsterMovement(environment, layouts) {
     }
     const equipmentCells = ['uwep', 'uarm', 'uball', 'uchain'].map(environment.requireGlobal);
     Object.assign(local, {
+        monsterDoorMessage: (mon, action, print) => withDoorMessage(environment, mon.mx, mon.my, 'monster', action, print),
         nativeEnvironment: environment,
         nativeLayouts: layouts,
         stackAlloc: environment.transport.stackAlloc,
