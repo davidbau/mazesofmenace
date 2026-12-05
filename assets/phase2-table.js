@@ -107,7 +107,7 @@ function readingMark(team) {
 // translator or by compiling the C to WebAssembly.  A: authored as
 // JavaScript, function by function.
 const APPROACH = {
-    serteal: 'T', NoahBPeterson: 'T', Teoman21: 'T', asriniva: 'T',
+    serteal: 'T', NoahBPeterson: 'T', Teoman21: 'T', asriniva: 'T', jrqc: 'T',
     vtjeng: 'A', lockwo: 'A', 'jon-bell': 'A', rohitgandikota: 'A',
 };
 const APPROACH_TITLE = {
@@ -127,9 +127,21 @@ function deltaSize(team) {
     if (!graphs || !Number.isFinite(bytes)) return '';
     return `<small class="case-count" title="Change size scored: bytes added since Phase I, comments stripped">${bytesLabel(bytes)}</small>`;
 }
+// The reader's correct answers out of its attempts (questions x 4 tries), when
+// the board carries them: the current measurement, or the cached one behind a
+// provisional total.  Older boards have only the accuracy.
+function readingAnswers(team) {
+    const rd = team.readability;
+    if (!rd) return null;
+    if (rd.status === 'current') return rd.answers ?? null;
+    return team.maintainability?.status === 'provisional' ? rd.latest?.answers ?? null : null;
+}
 function readingAccuracy(team, reading) {
     if (!graphs || reading == null) return '';
-    return `<small class="case-count" title="Reader accuracy on the comment-stripped source">${score(2 * reading)}/100</small>`;
+    const a = readingAnswers(team);
+    return a
+        ? `<small class="case-count" title="Correct answers out of the reader's attempts (each question 4 times), on the comment-stripped source">${a.correct}/${a.attempts}</small>`
+        : `<small class="case-count" title="Reader accuracy on the comment-stripped source">${score(2 * reading)}/100</small>`;
 }
 
 function scoreRow(team, rank, detail) {
@@ -215,7 +227,9 @@ function maintainabilityGrid(team){
     // how it becomes points (accuracy / 2).
     accuracy=rd.status==="current"?rd.score:provisional?2*team.maintainability.diffReadabilityPoints:null,
     qa=`<span title="Share of correct answers over 4 tries at each of the benchmark's questions, reading the comment-stripped source">Q&amp;A with comments stripped</span>`,
-    toPoints=accuracy===null?"":`<br>${score(accuracy)}/100 = ${score(readPoints)}/50 points`,
+    answers=readingAnswers(team),
+    toPoints=accuracy===null?"":answers?`<br>${answers.correct}/${answers.attempts} = ${score(readPoints)}/50 points`
+      :`<br>${score(accuracy)}/100 = ${score(readPoints)}/50 points`,
     readNote=rd.status==="current"?`${date(rd.measuredAt)} ${qa}${toPoints}`
       :assumed?`‡ assumed until the first weekly measurement${toPoints}`
       :provisional?`† cached: ${date(rd.latest.measuredAt)} ${qa} on ${escape(rd.latest.commit.slice(0,10))}, an earlier revision${toPoints}`:"pending";
