@@ -84,7 +84,7 @@ import { obj_extract_self as _objExtractSelf_useupf, bill_dummy_object, costly_a
 import { MKOBJ_OC_COLOR } from './mkobj_data.js'; // relocate-fns
 import { MKOBJ_OC_MAGIC, MKOBJ_OC_MATERIAL, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js'; // relocate-fns
 import { mkundead } from './mkroom.js'; // relocate-fns
-import { killed, see_monster_closeup, set_ustuck, wake_nearto, wakeup } from './mon.js'; // relocate-fns
+import { killed, see_monster_closeup, see_nearby_monsters, set_ustuck, wake_nearto, wakeup } from './mon.js'; // relocate-fns
 import { can_blow as can_blow_real, can_blnd, poly_when_stoned } from './mondata.js'; // relocate-fns
 import { accessible, closed_door, monflee } from './monmove.js'; // relocate-fns
 import { observe_object } from './o_init.js'; // relocate-fns
@@ -2776,6 +2776,7 @@ export async function doapply() {
                 await pline('No count allowed with this command.');
                 continue;
             }
+            pline_started('No count allowed with this command.');
             const moreMsg = 'No count allowed with this command.--More--';
             const _showMore = async () => {
                 g._pending_message = moreMsg;
@@ -3297,6 +3298,7 @@ export async function doapply() {
                 under_water(0);
             else if (u.uburied)
                 under_ground(0);
+            see_nearby_monsters(); /* C allmain.c:436, also on the folded wield turn */
             const _cannedSurvived = !!cmdq_peek(CQ_CANNED);
             cmdq_clear(CQ_CANNED);
             /* C allmain.c:515-531: when a counted apply (`2a`) wields the tool on
@@ -4081,7 +4083,7 @@ async function _doapply_break_wand(obj) {
     for (let i = 0; i <= N_DIRS; i++) {
         const x = obj.ox + xdir[i], y = obj.oy + ydir[i];
         /* C apply.c:4038-4039 gb.bhitpos.x = x = obj->ox + xdir[i]; ... */
-        game.bhitpos = { x, y };
+        g.bhitpos = (g.gb ||= {}).bhitpos = { x, y };
         if (!isok(x, y)) continue;
         if (otyp === WAN_DIGGING) {
             /* C apply.c:4034 dig_check(BY_OBJECT, x, y) -- js/dig.js's own

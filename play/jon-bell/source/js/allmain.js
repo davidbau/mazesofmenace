@@ -5678,7 +5678,8 @@ async function moveloop_core_impl() {
     dobjsfree();
     // C allmain.c:232-235 — clear object-chain bypass bits before the
     // per-turn world block, but only when a bypass was actually requested.
-    if (g.context?.bypasses || g.svc?.context?.bypasses)
+    // Eager turns and imported checkpoints resume the same native input tail.
+    if (!(g._ff_sanity_done || g._resumeWishChecked) && (g.context?.bypasses || g.svc?.context?.bypasses))
         clear_bypasses();
     // C allmain.c:197-198 / wizcmds.c:1460-1480: sanity-check envelope.
     // Only the ball checker is ported here; the other subsystem checks remain

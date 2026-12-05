@@ -865,6 +865,7 @@ async function dodrop_body() {
          * answer (do.c:669 "You cannot drop something you are wearing.") is not
          * read as a repeat the second time round. */
         g._prevmsg = prompt + ' ';
+        g.iflags.last_msg = 0;
         await flush_screen(1);
         park_prompt_cursor(prompt);
         /* C topl.c:537-539 — tty_yn_function rewrites gt.toplines as

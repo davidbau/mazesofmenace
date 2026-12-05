@@ -2232,9 +2232,9 @@ export async function shrink_glob(obj, expire_time, env = {}) {
             obj.owt -= delta;
             // reduce remaining nutrition by the same percentage
             if (old_owt && obj.oeaten) {
-                const pct = 100 - Math.trunc((obj.owt * 100) / old_owt);
-                const reduction = Math.trunc((pct * obj.oeaten + 50) / 100);
-                if (reduction <= obj.oeaten) obj.oeaten -= reduction;
+                const percent_reduction = 100 - Math.trunc((obj.owt * 100) / old_owt);
+                const oeaten_reduction = Math.trunc((percent_reduction * obj.oeaten + 50) / 100);
+                if (oeaten_reduction <= obj.oeaten) obj.oeaten -= oeaten_reduction;
             }
             if (contnr)
                 container_weight(contnr, env);
@@ -2957,6 +2957,14 @@ export function place_object(obj, x, y, env = {}) {
         obj.ox = x;
         obj.oy = y;
         obj.where = OBJ_FLOOR;
+        // mkobj.c:2374-2377: placed outside a shop, no_charge no longer
+        // applies. level_status.shkready keeps the shop tests from running
+        // before the level's shopkeepers are known. A test's hand-built
+        // state without level_status reads it as C's zero.
+        if (state.level_status?.shkready && obj.no_charge
+            && !costly_spot(x, y, state)
+            && !costly_adjacent(find_objowner(obj, x, y, state), x, y, state))
+            obj.no_charge = 0;
         obj.nobj = state.level.objlist ?? null;
         state.level.objlist = obj;
         // block_point rebuilds from the floor grid, so run it after insertion.

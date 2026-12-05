@@ -61,6 +61,7 @@ import { is_organic } from './objclass.macros.js';
 import { objects } from './objects.js';
 import { ARROW, BAG_OF_HOLDING, BAG_OF_TRICKS, BLINDFOLD, BOOMERANG, BOULDER, CANDY_BAR, CORPSE, CREDIT_CARD, CRYSKNIFE, DAGGER, FEDORA, FORTUNE_COOKIE, GOLD_PIECE, LEASH, LEATHER_JACKET, LEMBAS_WAFER, LOCK_PICK, LUMP_OF_ROYAL_JELLY, MAGIC_MARKER, MAGIC_WHISTLE, OILSKIN_SACK, PANCAKE, ROCK, SACK, SCR_SCARE_MONSTER, SKELETON_KEY, SLING, STETHOSCOPE, STRANGE_OBJECT, TIN_OPENER, TIN_WHISTLE, TOWEL } from './objects.h.js';
 import { an, bare_artifactname, makeplural, vtense, xname, yname } from './objnam.js';
+import { P2 } from './p2.h.js';
 import { NATTK, NORMAL_SPEED } from './permonst.h.js';
 import { Norep, You, You_hear, You_see, impossible, pline, pline_The, pline_mon, pline_xy, set_msg_xy, verbalize } from './pline.js';
 import { mbodypart } from './polyself.js';
@@ -135,10 +136,10 @@ export async function mb_trapped(mtmp, canseeit) {   // monmove.c:54
     let $t1;
     if (flags.verbose) {
         if (canseeit && !Unaware()) {
-            await pline_mon(mtmp, $C`KABOOM!!  You see a door explode.`);
+            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`exploded`), await pline_mon(mtmp, $C`KABOOM!!  You see a door explode.`), $c.p2_door_end();
         } else if (!Deaf()) {
-            await You_hear($C`a %s explosion.`,
-                dist2(mtmp.mx, mtmp.my, u.ux, u.uy) > 49 ? $C`distant` : $C`nearby`);
+            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`exploded`), await You_hear($C`a %s explosion.`,
+                dist2(mtmp.mx, mtmp.my, u.ux, u.uy) > 49 ? $C`distant` : $C`nearby`), $c.p2_door_end();
         }
     }
     await wake_nearto(mtmp.mx, mtmp.my, 49);
@@ -304,7 +305,7 @@ export async function dochugw(mtmp, chug) {   // monmove.c:204
     const y = mtmp.my;   /* 'mtmp's location before dochug() */
     /* skip canspotmon() if occupation is Null */
     const already_saw_mon = chug && go.occupation ? canspotmon(mtmp) : 0;
-    const rd = chug ? await dochug(mtmp) : 0;
+    const rd = chug ? await p2_dochug(mtmp) : 0;   /* Phase 2: dochug() and the hook */
     /*
      * A similar check is in monster_nearby() in hack.c.
      * [The two checks have a lot of differences and chances are high
@@ -1678,9 +1679,9 @@ async function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_un
             if ((here.flags & (D.LOCKED | D.CLOSED)) !== 0
                 && amorphous(ptr)) {
                 if (flags.verbose && canseemon(mtmp)) {
-                    await pline_mon(mtmp, $C`%s %s under the door.`, await YMonnam(mtmp),
+                    $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`oozed`), await pline_mon(mtmp, $C`%s %s under the door.`, await YMonnam(mtmp),
                         ptr === mons[PM.FOG_CLOUD]
-                        || ptr.mlet === S.LIGHT ? $C`flows` : $C`oozes`);
+                        || ptr.mlet === S.LIGHT ? $C`flows` : $C`oozes`), $c.p2_door_end();
                 }
             } else if ((here.flags & D.LOCKED) !== 0 && can_unlock) {
                 /* like the vampshift hack, there are sequencing
@@ -1700,12 +1701,12 @@ async function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_un
                 } else {
                     if (flags.verbose) {
                         if (canseeit && canspotmon(mtmp)) {
-                            await pline_mon(mtmp, $C`%s unlocks and opens a door.`,
-                                await Monnam(mtmp));
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`unlocked`), await pline_mon(mtmp, $C`%s unlocks and opens a door.`,
+                                await Monnam(mtmp)), $c.p2_door_end();
                         } else if (canseeit) {
-                            await You_see($C`a door unlock and open.`);
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`unlocked`), await You_see($C`a door unlock and open.`), $c.p2_door_end();
                         } else if (!Deaf()) {
-                            await You_hear($C`a door unlock and open.`);
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`unlocked`), await You_hear($C`a door unlock and open.`), $c.p2_door_end();
                         }
                     }
                 }
@@ -1724,11 +1725,11 @@ async function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_un
                 } else {
                     if (flags.verbose) {
                         if (canseeit && canspotmon(mtmp)) {
-                            await pline_mon(mtmp, $C`%s opens a door.`, await Monnam(mtmp));
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`opened`), await pline_mon(mtmp, $C`%s opens a door.`, await Monnam(mtmp)), $c.p2_door_end();
                         } else if (canseeit) {
-                            await You_see($C`a door open.`);
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`opened`), await You_see($C`a door open.`), $c.p2_door_end();
                         } else if (!Deaf()) {
-                            await You_hear($C`a door open.`);
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`opened`), await You_hear($C`a door open.`), $c.p2_door_end();
                         }
                     }
                 }
@@ -1752,12 +1753,12 @@ async function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_un
                 } else {
                     if (flags.verbose) {
                         if (canseeit && canspotmon(mtmp)) {
-                            await pline_mon(mtmp, $C`%s smashes down a door.`,
-                                await Monnam(mtmp));
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`crashed_open`), await pline_mon(mtmp, $C`%s smashes down a door.`,
+                                await Monnam(mtmp)), $c.p2_door_end();
                         } else if (canseeit) {
-                            await You_see($C`a door crash open.`);
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`crashed_open`), await You_see($C`a door crash open.`), $c.p2_door_end();
                         } else if (!Deaf()) {
-                            await You_hear($C`a door crash open.`);
+                            $c.p2_door_begin(mtmp.mx, mtmp.my, $C`monster`, $C`crashed_open`), await You_hear($C`a door crash open.`), $c.p2_door_end();
                         }
                     }
                 }
@@ -2532,6 +2533,31 @@ async function vamp_shift(mon, ptr, domsg) {   // monmove.c:2379
         await display_nhwindow()($G.WIN_MESSAGE, FALSE);
     }
     return reslt;
+}
+/* Phase 2: monster_action (extensions/API.md section 3) around dochug() for a
+   module's monster.  When a "before" listener takes the turn, dochug()'s 0
+   (nothing happened) stands for it; a monster a listener killed has done its
+   turn.  "after" follows NetHack's turn while the monster is alive and on
+   the map. */
+/**
+ * @param {$T.monst | null} mtmp struct monst *
+ * @returns {Promise<number>} int
+ */
+export async function p2_dochug(mtmp) {   // monmove.c:2404
+    if (!$c.p2_module_monster(mtmp.data.pmidx)) {
+        return await dochug(mtmp);
+    }
+    if (await $c.p2_monster_action(mtmp, $C`before`) === P2.VETO) {
+        return 0;
+    }
+    if (DEADMONSTER(mtmp)) {
+        return 1;
+    }
+    const result = await dochug(mtmp);
+    if (!DEADMONSTER(mtmp) && !mon_offmap(mtmp)) {
+        await $c.p2_monster_action(mtmp, $C`after`);
+    }
+    return result;
 }
 
 export function $init() {

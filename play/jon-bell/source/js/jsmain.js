@@ -367,10 +367,12 @@ export class NethackGame {
             await nh_terminate(0);
         };
         const tryRestore = async (probeName, bannerShown) => {
+            const background = askState?.asknameText != null
+                ? game._screen_output.split('\n') : selected?.background;
             const save = restore_saved_game(probeName);
             if (!save && probeName
                 && vfsReadFile(savefile_name(probeName)) === SAVE_TRUNCATED) {
-                game._base_topline = await tty_restore_base_topline(bannerShown);
+                game._base_topline = await tty_restore_base_topline(bannerShown, background);
                 await pline('Restoring save file...');
                 await pline('Read %d instead of %u bytes.', 0, 4);
                 await game._base_topline.flush();
@@ -386,7 +388,7 @@ export class NethackGame {
             game.ext.enabled = save.state.ext?.enabled ?? [];
             await ext_load();
             /* C unixmain.c:261; dorecover() releases this at restgamestate(). */
-            game._base_topline = await tty_restore_base_topline(bannerShown);
+            game._base_topline = await tty_restore_base_topline(bannerShown, background);
             if (game.early_raw_messages)
                 game._base_topline.rawPrint('Restoring save file...');
             else

@@ -724,6 +724,9 @@ export function exportRecord(config, topline) {
         ownObjects(ctx, lp, view.level.buriedobjlist);
         ownObjects(ctx, 'global', view.billobjs);   // 10.2: used-up shop goods are global, in level batches
     }
+    // Swallowing lifts the ball and chain off the level's object chains.
+    for (const obj of [game.u.uball, game.u.uchain])
+        if (obj && !ctx.partOf.has(obj)) ctx.partOf.set(obj, 'global');
     // 10.2, 10.3: the batch in play first, then each stored level's in ledger order
     const batches = [[current, views.get(current)], ...[...views].filter(([l]) => l !== current).sort((a, b) => a[0] - b[0])];
     const monsters = new Map([...ctx.partOf.keys()].filter(e => 'm_id' in e).map(m => [m.m_id, m]));

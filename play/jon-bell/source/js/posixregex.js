@@ -231,7 +231,7 @@ export function regcomp(s, glibc = true) {
         return invert ? `[^${body}]` : (body ? `[${body}]` : '[]');
     }
 
-    /* regcomp.c p_ere_exp: one atom and its (single) repetition */
+    /* regcomp.c p_ere_exp: one atom and its repetitions (GNU allows nesting). */
     function p_ere_exp() {
         let atom, wascaret = false;
         const c = GETNEXT();
@@ -278,15 +278,17 @@ export function regcomp(s, glibc = true) {
         /* glibc also permits an omitted lower bound, as in a{,3}. */
         if (!isrep(r))
             return atom;
-        next++;
-        if (r === '{') {
-            const bound = p_bound();
-            REQUIRE(!wascaret, REG_BADRPT);
-            atom = `(?:${atom})${bound}`;
-        } else {
-            REQUIRE(!wascaret, REG_BADRPT);
-            atom = `(?:${atom})${r}`;
-        }
+        do {
+            next++;
+            if (r === '{') {
+                const bound = p_bound();
+                REQUIRE(!wascaret, REG_BADRPT);
+                atom = `(?:${atom})${bound}`;
+            } else {
+                REQUIRE(!wascaret, REG_BADRPT);
+                atom = `(?:${atom})${r}`;
+            }
+        } while (glibc && MORE() && isrep(r = s[next]));
 
         if (!MORE()) return atom;
         r = s[next];

@@ -1,4 +1,4 @@
-import { status_cursor_after_bot } from './display.js';
+import { status_cursor_after_bot, status_cursor_after_time } from './display.js';
 // botl.js — C ref: botl.c.
 // Phase II Livesnap presentation hooks (FIELDS.md 14):
 //   - `statusTimeShown`: painting the status line records `game._botlPaintedMoves`;
@@ -560,7 +560,10 @@ export function timebot() {
             g._statusTimeOnly = g.moves | 0; /* botl.c:259 guards bot() only, not timebot() */
         /* botl.c:1285-1294 stat_update_time(): BL_TIME alone goes through
          * eval_notify_windowport_field, so a changed clock marks it chg. */
+        const oldTime = g._blTimeBank?.shown;
         _bl_time_bank_store(false);
+        if (ttyValid && oldTime !== g._blTimeBank?.shown)
+            status_cursor_after_time(oldTime);
         _status_note_pushed_time();
         /* stat_update_time() -> tty_status_update(BL_TIME) writes only the T:
          * field; over rows cls() blanked (and bot() declined, botl.c:259) it is

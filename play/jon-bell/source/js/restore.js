@@ -898,6 +898,8 @@ export async function dorecover(save) {
      * level's remembered glyphs, monsters and hero. */
     if (baseTopline) {
         await baseTopline.flush();
+        // tty_clear_nhwindow(WIN_MESSAGE) clears text, but preserves WIN_STOP.
+        g._topl_win_stop = baseTopline.stopped();
         delete g._base_topline;
     }
     /* A restored game is a fresh process: the tty status window has never

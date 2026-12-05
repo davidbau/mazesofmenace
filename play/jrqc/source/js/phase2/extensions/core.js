@@ -1,27 +1,24 @@
 // js/phase2/extensions/core.js: the core operations of a module's api (phase2/extensions/
 // API.md section 5, "Core & Inventory Operations"). Each is NetHack's own function where the
 // API names one; the queries read NetHack's records and change nothing.
-import { Ptr, cstrFromText, cstrToText, lit } from '../../crt/mem.js';
+import { charArrayText, cstrFromText, cstrToText, lit } from '../../crt/mem.js';
 import { ACURR } from '../../nh/attrib.macros.js';
 import { A } from '../../nh/attrib.h.js';
 import { flags, gi, gu, svd, svl, u } from '../../nh/decl.js';
 import { canspotmon } from '../../nh/display.macros.js';
 import { In_endgame, In_sokoban, Is_sanctum, Is_wiz1_level, Is_wiz2_level, Is_wiz3_level } from '../../nh/dungeon.macros.js';
-import { COLNO, ROWNO } from '../../nh/global.h.js';
 import { DEADMONSTER } from '../../nh/monst.macros.js';
 import { OBJ } from '../../nh/obj.h.js';
 import { yn_function } from '../../nh/cmd.js';
 import { pline } from '../../nh/pline.js';
 import { m_at } from '../../nh/rm.macros.js';
 import { rn2_on_display_rng } from '../../nh/rnd.js';
+import { create_nhwindow, destroy_nhwindow, display_nhwindow, putstr } from '../../nh/winprocs.macros.js';
+import { NHW } from '../../nh/wintype.h.js';
 import { Blind, Hallucination } from '../../nh/youprop.macros.js';
 import { heroLevelId } from './levels.js';
+import { chain, liveMonsters, onMap } from './records.js';
 import { monsterView, objectView } from './views.js';
-
-/** The objects of a chain linked by `next` (nobj, nexthere or cobj), in chain order. */
-function* chain(first, next = 'nobj') {
-    for (let obj = first; obj; obj = obj[next]) yield obj;
-}
 
 /** Whether object `oid` is in the chain from `first`, or inside a container there at any depth. */
 function holds(first, oid) {
@@ -57,7 +54,7 @@ export function hero(oid = null) {
         role: cstrToText(gu.urole.name.m),
         inventory: [...chain(gi.invent)].map((obj) => ({ ...objectView(obj), lit: !!obj.lamplit })),
         amulet: !!u.uhave.amulet,
-        dungeon: cstrToText(new Ptr(svd.dungeons[u.uz.dnum].dname, 0)),
+        dungeon: charArrayText(svd.dungeons[u.uz.dnum].dname),
         level: heroLevelId(),
         place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`,
         zone: zone(),
@@ -68,15 +65,8 @@ export function hero(oid = null) {
 
 /** api.monsters(): the living monsters of the level the hero can spot, in fmon order. */
 export function monsters() {
-    const seen = [];
-    for (let monster = svl.level.monlist; monster; monster = monster.nmon) {
-        if (!DEADMONSTER(monster) && canspotmon(monster)) seen.push(monsterView(monster));
-    }
-    return seen;
+    return [...liveMonsters()].filter((monster) => canspotmon(monster)).map(monsterView);
 }
-
-/** Whether <x, y> are integers on the map. */
-const onMap = (x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 1 && x < COLNO && y >= 0 && y < ROWNO;
 
 /** api.monsterAt(x, y): the live monster at <x, y>, or null. */
 export function monsterAt(x, y) {
@@ -106,4 +96,41 @@ export async function message(text) {
 export async function yn(question) {
     const answer = await yn_function(cstrFromText(String(question)), lit('yn'), 'n'.charCodeAt(0), 0);
     return answer === 'y'.charCodeAt(0) ? 'y' : 'n';
+}
+
+/** The longest line of a passage, and the most text api.passage takes. */
+const PASSAGE_WIDTH = 76, PASSAGE_LIMIT = 65536;
+const PASSAGE_TEXT = /^[\x20-\x7e\n]*$/;
+
+/**
+ * The lines of a passage: one trailing newline dropped, split at newlines, and each line longer
+ * than PASSAGE_WIDTH broken at its last space within the first PASSAGE_WIDTH + 1 characters (the
+ * space dropped), or else at PASSAGE_WIDTH, again and again.
+ */
+export function passageLines(text) {
+    const lines = [];
+    for (let rest of text.replace(/\n$/, '').split('\n')) {
+        while (rest.length > PASSAGE_WIDTH) {
+            const space = rest.lastIndexOf(' ', PASSAGE_WIDTH);
+            const end = space < 0 ? PASSAGE_WIDTH : space;
+            lines.push(rest.slice(0, end));
+            rest = rest.slice(space < 0 ? end : end + 1);
+        }
+        lines.push(rest);
+    }
+    return lines;
+}
+
+/**
+ * api.passage(text): a text window as read_tribute() (files.c) shows a novel's passage, then
+ * gone; unlike read_tribute(), nothing goes into the message history.
+ */
+export async function passage(text) {
+    if (typeof text !== 'string' || text.length > PASSAGE_LIMIT || !PASSAGE_TEXT.test(text)) {
+        throw new TypeError(`api.passage: text is printable ASCII and newlines, at most ${PASSAGE_LIMIT} bytes`);
+    }
+    const window = await create_nhwindow()(NHW.MENU);
+    for (const line of passageLines(text)) await putstr()(window, 0, cstrFromText(line));
+    await display_nhwindow()(window, 0);
+    await destroy_nhwindow()(window);
 }

@@ -1,5 +1,6 @@
-// js/phase2/extensions/types.js: the object and monster types modules declare (phase2/
-// extensions/API.md, section 2: "export const content" and "Types made like a native one").
+// js/phase2/extensions/types.js: the object and monster types and the artifacts modules declare
+// (phase2/extensions/API.md, section 2: "export const content", "content.artifacts" and "Types
+// made like a native one").
 //
 // Once every enabled module's install(api) has run, its types are built: each a copy of the
 // native type it is `like`, then the module's overrides. They go after NetHack's own, objects
@@ -7,9 +8,12 @@
 // order and each list in array order, so the same modules always give the same indexes.
 // NetHack's loops over types stop at NUM_OBJECTS and NUMMONS: a module type is never random,
 // never genocided, never shuffled and never listed as a discovery. It is drawn with the glyph
-// of its `like` type (patch 011). None of it draws a random number.
+// of its `like` type (patch 011). Artifacts follow NetHack's own in its artifact tables (patch
+// 020). None of it draws a random number.
 import { andu64, notu64, oru64 } from '../../crt/int.js';
-import { cstrFromText, cstrToText } from '../../crt/mem.js';
+import { adoptElements, cstrFromText, cstrToText } from '../../crt/mem.js';
+import { artiname, p2_add_artifact, p2_reset_artifacts } from '../../nh/artifact.js';
+import { NROFARTIFACTS } from '../../nh/hack.h.js';
 import { AD, AT } from '../../nh/monattk.h.js';
 import { G_GENO, G_NOCORPSE, G_NOGEN, G_UNIQ, M1, MR, MS, NEUTRAL } from '../../nh/monflag.h.js';
 import { COIN_CLASS, POTION_CLASS, RING_CLASS, SCROLL_CLASS, SPBOOK_CLASS, VENOM_CLASS, WAND_CLASS } from '../../nh/defsym.h.js';
@@ -17,8 +21,9 @@ import { materialnm, svm } from '../../nh/decl.js';
 import { mstrength } from '../../nh/mondata.js';
 import { mons } from '../../nh/monst.js';
 import { NODIR, NUM_OBJECTS } from '../../nh/objclass.h.js';
-import { HEAVY_IRON_BALL, IRON_CHAIN, SPE_NOVEL } from '../../nh/objects.h.js';
+import { CHEST, HEAVY_IRON_BALL, IRON_CHAIN, LARGE_BOX, SPE_NOVEL } from '../../nh/objects.h.js';
 import { obj_descr, objects } from '../../nh/objects.js';
+import { P2_ARTIFACTS } from '../../nh/p2.h.js';
 import { NUMMONS } from '../../nh/permonst.h.js';
 import * as T from '../../nh/types.js';
 import { colorIndex } from './descriptions.js';
@@ -27,22 +32,37 @@ import { ModuleRefused } from './modules.js';
 /** Index -> { spec, like, module } of each module type, for the host's later questions. */
 export const moduleObjects = new Map();
 export const moduleMonsters = new Map();
+/** Artifact number -> { spec, module, name (the C string artilist holds) } of each module artifact. */
+export const moduleArtifacts = new Map();
 
-// The tables as NetHack made them: one record past the last type, a terminator.
-const NATIVE_OBJECTS = NUM_OBJECTS + 1, NATIVE_MONSTERS = NUMMONS + 1;
+// The type tables as NetHack made them: its own types, then a terminator record, which follows
+// the module types while there are any. (mvitals has one record per type and no terminator.)
+const TABLES = [[objects, NUM_OBJECTS], [obj_descr, NUM_OBJECTS], [mons, NUMMONS]]
+    .map(([table, count]) => ({ table, count, terminator: table[count] }));
 
 /** A new game, or the session's end: the tables hold NetHack's own types only. */
 export function resetTypes() {
-    for (const table of [objects, obj_descr]) table.length = Math.min(table.length, NATIVE_OBJECTS);
-    mons.length = Math.min(mons.length, NATIVE_MONSTERS);
-    svm.mvitals.length = Math.min(svm.mvitals.length, NUMMONS);
+    for (const { table, count, terminator } of TABLES) {
+        table.length = count;
+        table.push(terminator);
+        adoptElements(table, count);
+    }
+    svm.mvitals.length = NUMMONS;
+    p2_reset_artifacts();
     moduleObjects.clear();
     moduleMonsters.clear();
+    moduleArtifacts.clear();
 }
 
-/** The native type a module type is drawn as (display.h's glyph macros, patch 011). */
-export const drawnObject = (index) => moduleObjects.get(index)?.like ?? index;
-export const drawnMonster = (index) => moduleMonsters.get(index)?.like ?? index;
+/**
+ * The native type a module type is made like: drawn with its glyph (display.h's glyph macros,
+ * patch 011), and a box when it is a large box or a chest (obj.h, patch 017).
+ */
+export const objectLike = (index) => moduleObjects.get(index)?.like ?? index;
+export const monsterLike = (index) => moduleMonsters.get(index)?.like ?? index;
+
+/** The spec a module declared object type `index` with, or undefined for a native type. */
+export const objectSpec = (index) => moduleObjects.get(index)?.spec;
 
 /** The number of object and monster types, module types included. */
 export const objectCount = () => objects.length - 1;
@@ -89,6 +109,17 @@ function materialIndex(word) {
     return materialnm.findIndex((name) => name && cstrToText(name) === word);
 }
 
+/** The rules a spec may add: fixed (a fixture's line), holds (a box's) and invokable. */
+function checkObjectRules(spec, like, refuse) {
+    const { fixed, holds, invokable } = spec;
+    if (fixed !== undefined && !(typeof fixed === 'string' && fixed.length <= 80 && PLAIN.test(fixed))) {
+        refuse(`${spec.id}: fixed is a line of 1 to 80 printable characters`);
+    }
+    if (holds !== undefined && typeof holds !== 'boolean') refuse(`${spec.id}: holds is true or false`);
+    if (holds !== undefined && like !== LARGE_BOX && like !== CHEST) refuse(`${spec.id}: only a type made like 'large box' or 'chest' says what it holds`);
+    if (invokable !== undefined && typeof invokable !== 'boolean') refuse(`${spec.id}: invokable is true or false`);
+}
+
 function buildObject(spec, index, taken, refuse) {
     const like = [...Array(NUM_OBJECTS).keys()].find((otyp) => printedObjectName(otyp) === spec.like);
     if (like === undefined) refuse(`${spec.id}: like '${spec.like}' is no NetHack object`);
@@ -103,6 +134,7 @@ function buildObject(spec, index, taken, refuse) {
     checkRange(spec, 'cost', 0, 30000, refuse);
     const material = spec.material === undefined ? prototype.oc_material : materialIndex(spec.material);
     if (material < 0) refuse(`${spec.id}: material '${spec.material}' is no NetHack material`);
+    checkObjectRules(spec, like, refuse);
     taken.add(name.toLowerCase());
 
     const record = new T.objclass();
@@ -116,6 +148,27 @@ function buildObject(spec, index, taken, refuse) {
     const descr = new T.objdescr();
     descr.oc_name = cstrFromText(name);
     return { record, descr, like };
+}
+
+// ---- artifacts ----
+
+/**
+ * Module artifact `spec` of module `module`, { id, object, name, cost?, identified? }, added to
+ * NetHack's artifact tables after the ones before it.
+ */
+function buildArtifact(spec, module, taken, refuse) {
+    const otyp = typeIndex(moduleObjects, spec.object);
+    if (otyp === undefined || moduleObjects.get(otyp).module !== module) {
+        refuse(`${spec.id}: object '${spec.object}' is none of the module's own object types`);
+    }
+    checkName(spec, spec.name, taken, refuse);
+    checkRange(spec, 'cost', 0, 100000, refuse);
+    if (spec.identified !== undefined && typeof spec.identified !== 'boolean') refuse(`${spec.id}: identified is true or false`);
+    taken.add(spec.name.toLowerCase());
+    const name = cstrFromText(spec.name);
+    const index = p2_add_artifact(otyp, name, spec.cost ?? objects[otyp].oc_cost, spec.identified ? 1 : 0);
+    if (!index) refuse(`${spec.id}: the modules may add at most ${P2_ARTIFACTS} artifacts`);
+    moduleArtifacts.set(index, { spec, module, name });
 }
 
 // ---- monsters ----
@@ -225,7 +278,8 @@ export function buildTypes(loaded) {
     const takenObjects = new Set(obj_descr.slice(0, NUM_OBJECTS).map((descr) => descr.oc_name)
         .filter((name) => name).map((name) => cstrToText(name).toLowerCase()));
     const takenMonsters = new Set(mons.slice(0, NUMMONS).flatMap(monsterNames).map((name) => name.toLowerCase()));
-    const objectTerminator = objects.pop(), descrTerminator = obj_descr.pop(), monsterTerminator = mons.pop();
+    const takenArtifacts = new Set(Array.from({ length: NROFARTIFACTS }, (_, i) => cstrToText(artiname(i + 1)).toLowerCase()));
+    for (const { table } of TABLES) table.pop();   // the terminators go back after the module types
     try {
         for (const { listing, exports } of loaded) {
             const refuse = (rule) => { throw new ModuleRefused(`'${listing.id}'`, rule); };
@@ -243,11 +297,14 @@ export function buildTypes(loaded) {
                 vitals.mvflags = record.geno & G_NOCORPSE;
                 svm.mvitals.push(vitals);
             }
+            for (const spec of exports.content?.artifacts ?? []) buildArtifact(spec, listing.id, takenArtifacts, refuse);
         }
     } finally {
-        objects.push(objectTerminator);
-        obj_descr.push(descrTerminator);
-        mons.push(monsterTerminator);
+        for (const { table, count, terminator } of TABLES) {
+            table.push(terminator);
+            adoptElements(table, count);
+        }
+        adoptElements(svm.mvitals, NUMMONS);
     }
 }
 

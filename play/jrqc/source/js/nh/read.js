@@ -43,7 +43,7 @@ import { BY, COST, ECMD, GENOCIDED, GETOBJ, GETOBJ_PROMPT, HAND, HEAD, KILLED, L
 import { Maybe_Half_Phys, distu, makeknown, min, plur, rn1, y_n } from './hack.macros.js';
 import { digit, eos, lowc, mungspaces, nh_snprintf, s_suffix, sgn, strncmpi, strstri, upstart, upwords } from './hacklib.js';
 import { list_genocided, num_genocides } from './insight.js';
-import { delobj, getobj, identify_pack, stackobj, update_inventory, useup } from './invent.js';
+import { delobj, getobj, identify_pack, p2_used_by_module, stackobj, update_inventory, useup } from './invent.js';
 import { arti_light_radius, snuff_light_source } from './light.js';
 import { readmail } from './mail.js';
 import { create_critters, makemon, mkclass, rndmonst, set_malign } from './makemon.js';
@@ -66,6 +66,7 @@ import { NODIR } from './objclass.h.js';
 import { objects } from './objects.js';
 import { ALCHEMY_SMOCK, BAG_OF_TRICKS, BELL_OF_OPENING, BLACK_DRAGON_SCALES, BLACK_DRAGON_SCALE_MAIL, BOULDER, BRASS_LANTERN, CANDY_BAR, CAN_OF_GREASE, CORNUTHAUM, CREDIT_CARD, CRYSTAL_BALL, DRUM_OF_EARTHQUAKE, DUNCE_CAP, EXPENSIVE_CAMERA, FIRE_HORN, FORTUNE_COOKIE, FROST_HORN, GRAY_DRAGON_SCALES, GRAY_DRAGON_SCALE_MAIL, HAWAIIAN_SHIRT, HEAVY_IRON_BALL, HORN_OF_PLENTY, LEASH, LOADSTONE, MAGIC_FLUTE, MAGIC_HARP, MAGIC_LAMP, MAGIC_MARKER, OIL_LAMP, POT_WATER, ROCK, SCR_AMNESIA, SCR_BLANK_PAPER, SCR_CHARGING, SCR_CONFUSE_MONSTER, SCR_CREATE_MONSTER, SCR_DESTROY_ARMOR, SCR_EARTH, SCR_ENCHANT_ARMOR, SCR_ENCHANT_WEAPON, SCR_FIRE, SCR_FOOD_DETECTION, SCR_GENOCIDE, SCR_GOLD_DETECTION, SCR_IDENTIFY, SCR_LIGHT, SCR_MAGIC_MAPPING, SCR_MAIL, SCR_PUNISHMENT, SCR_REMOVE_CURSE, SCR_SCARE_MONSTER, SCR_STINKING_CLOUD, SCR_TAMING, SCR_TELEPORTATION, SHIELD_OF_REFLECTION, SILVER_DRAGON_SCALES, SILVER_DRAGON_SCALE_MAIL, SPE_BLANK_PAPER, SPE_BOOK_OF_THE_DEAD, SPE_CAUSE_FEAR, SPE_CHARM_MONSTER, SPE_CONFUSE_MONSTER, SPE_CREATE_MONSTER, SPE_DETECT_FOOD, SPE_IDENTIFY, SPE_MAGIC_MAPPING, SPE_NOVEL, SPE_REMOVE_CURSE, TINNING_KIT, T_SHIRT, WAN_CANCELLATION, WAN_COLD, WAN_DEATH, WAN_FIRE, WAN_LIGHTNING, WAN_MAGIC_MISSILE, WAN_NOTHING, WAN_POLYMORPH, WAN_UNDEAD_TURNING, WAN_WISHING } from './objects.h.js';
 import { Tobjnam, Yname2, Yobjnam2, actualoname, an, doname, erosion_matters, makeplural, otense, simpleonames, singular, suit_simple_name, vtense, xname } from './objnam.js';
+import { P2 } from './p2.h.js';
 import { LOW_PM, NON_PM, NUMMONS } from './permonst.h.js';
 import { You, You_cant, You_feel, You_hear, Your, impossible, livelog_printf, pline, pline_The, urgent_pline, verbalize } from './pline.js';
 import { body_part, mbodypart, polyself, rehumanize, udeadinside } from './polyself.js';
@@ -456,9 +457,10 @@ export async function doread() {   // read.c:331
         return ECMD.OK;
     } else if (Blind() && otyp !== SPE_BOOK_OF_THE_DEAD) {
         let what = null;
+        /* Phase 2: a module's too */
         /* unseen novels are already distinguishable from unseen
            spellbooks so this isn't revealing any extra information */
-        if (otyp === SPE_NOVEL) {
+        if ($c.p2_object_like(otyp) === SPE_NOVEL) {
             what = $C`words`;
         } else if (scroll.oclass === SPBOOK_CLASS) {
             what = $C`mystic runes`;
@@ -499,7 +501,7 @@ export async function doread() {   // read.c:331
         }
     }
     if (scroll.oclass === SPBOOK_CLASS) {
-        return await study_book(scroll) ? ECMD.TIME : ECMD.OK;
+        return $c.p2_module_object(otyp) ? await p2_book_read(scroll) : await study_book(scroll) ? ECMD.TIME : ECMD.OK;   /* Phase 2 */
     }
     scroll.in_use = (TRUE) & 1;   /* scroll, not spellbook, now being read */
     if (otyp !== SCR_BLANK_PAPER) {
@@ -967,6 +969,9 @@ async function forget(howmuch) {   // read.c:1021
 async function maybe_tame(mtmp, sobj) {   // read.c:1045
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
+    if (sobj.otyp === SPE_CHARM_MONSTER && await $c.p2_attack_monster(mtmp, $C`magic:charm`, FALSE) === P2.VETO) {
+        return 0;   /* Phase 2 */
+    }
     if (sobj.cursed) {
         await setmangry(mtmp, FALSE);
         if (was_peaceful && !mtmp.mpeaceful) {
@@ -1411,7 +1416,7 @@ async function seffect_scare_monster(sobjp) {   // read.c:1455
         if (DEADMONSTER(mtmp)) {
             continue;
         }
-        if (cansee(mtmp.mx, mtmp.my)) {
+        if (cansee(mtmp.mx, mtmp.my) && !(otyp === SPE_CAUSE_FEAR && await $c.p2_attack_monster(mtmp, $C`magic:fear`, FALSE) === P2.VETO)) {
             if (confused || scursed) {
                 $t2 = ($t1 = mtmp.msleeping = 0, mtmp.mfrozen = ($t1) & 127), mtmp.mflee = ($t2) & 1;
                 mtmp.mcanmove = 1;
@@ -2178,6 +2183,9 @@ export async function seffects(sobj$in) {   // read.c:2195
     const otyp = sobj[0].otyp;
     if (objects[otyp].oc_magic) {
         await exercise(A.WIS, TRUE);   /* just for trying */
+    }
+    if ($c.p2_module_object(otyp)) {
+        return await p2_scroll_read(sobj[0]);   /* Phase 2 */
     }
     switch (otyp) {
         case SCR_MAIL:
@@ -3378,6 +3386,30 @@ export async function create_particular() {   // read.c:3373
     }
     return FALSE;
 }
+/* Phase 2: a module's book or scroll is read by its module (object_used
+   "read").  When no listener reads it, NetHack's line for a read with no
+   effect.  A book's read takes the turn; doread() uses a scroll up after
+   seffects()'s 0. */
+/**
+ * @param {$T.obj | null} book struct obj *
+ * @returns {Promise<number>} int
+ */
+export async function p2_book_read(book) {   // read.c:3416
+    if (!await p2_used_by_module(book, $C`read`)) {
+        await strange_feeling(null, null);
+    }
+    return ECMD.TIME;
+}
+/**
+ * @param {$T.obj | null} scroll struct obj *
+ * @returns {Promise<number>} int
+ */
+export async function p2_scroll_read(scroll) {   // read.c:3424
+    if (await $c.p2_object_used(scroll, $C`read`) === P2.RUN) {
+        await strange_feeling(null, null);
+    }
+    return 0;
+}
 function Your_Own_Role(mndx) {
     return mndx === gu.urole.mnum ? 1 : 0;
 }
@@ -3583,7 +3615,7 @@ export function $init() {
     ]);
 }
 
-// the undo history (js/phase2/state.js) saves and restores these statics and records
+// the undo history (js/phase2/undo/state.js) saves and restores these statics and records
 $c.statics("read", () => ({
     gremlins
 }), (s) => ({

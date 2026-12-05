@@ -113,6 +113,7 @@ import { KEYS, OBJECT_STATE, VALUES } from './livesnap_registry.js';
 import * as X from './livesnap.js';
 import { hands_obj, newObject, newoextra } from './mkobj.js';
 import { zero_room } from './mkroom.js';
+import { zero_levelstatus } from './program_state.js';
 import { newMonster } from './monst.js';
 import { newgame_pre_mklev } from './allmain.js';
 import {
@@ -120,6 +121,7 @@ import {
     load_enabled_extensions, restore_extension_reflections, restore_extension_state,
 } from './extensions.js';
 import { GameMap } from './game.js';
+import { STATUS_FIELDS } from './status_field_data.js';
 import { messageWindow } from './tty_message.js';
 import { setToplinesDirectly, setToplinesViaUpdateTopl } from './topl.js';
 import { dungeon_at } from './dungeon_table.js';
@@ -133,7 +135,7 @@ import { notice_mon_off, notice_mon_on } from './hack.js';
 import { reset_glyphmap } from './display_glyphmap.js';
 import { init_vision_globals, vision_reset, vision_recalc_async } from './vision.js';
 import {
-    bot, docrt, flush_screen, installLevel, reglyph_darkroom, timebot_now, map_glyphinfo, remembered_glyph_from_presentation, show_glyph_cell, restoreScreenCells,
+    bot, docrt, flush_screen, installLevel, reglyph_darkroom, timebot_now, map_glyphinfo, remembered_glyph_from_presentation, show_glyph_cell, restoreScreenCells, status_redraw_restored,
 } from './display.js';
 import { cliparound } from './wintty.js';
 import { phase_of_the_moon, friday_13th, getnow } from './calendar.js';
@@ -1765,6 +1767,12 @@ function deriveState(state) {
     // allmain.c moveloop_preamble() and dorecover(): the state every command
     // boundary has.
     Object.assign(state.program_state, { beyond_savefile_load: 1, something_worth_saving: 1, in_moveloop: 1 });
+    // level_status (hack.h) has no FIELDS.md field; C never saves it. A
+    // restore's getlev() of the hero's level resets it (restore.c:1113),
+    // sets shkready (1251) and leaves it ready (1385), as every level the
+    // hero plays on is once mklev.c makelevel() or getlev() has finished.
+    state.level_status = zero_levelstatus();
+    state.level_status.shkready = state.level_status.ready = 1;
     state.flags.moonphase = phase_of_the_moon(state);
     state.flags.friday13 = friday_13th(state);
     state.urealtime.start_timing = getnow(state);
@@ -1953,6 +1961,22 @@ async function redraw(state, p, glyphs) {
         state.moves = num(p.statusTimeShown);
         timebot_now();
         state.moves = moves;
+    }
+    // Our own record holds botl.c's status-highlight state (js/livesnap.js
+    // statusHighlights()). It goes on after the status passes above, whose
+    // gu.update_all clears every timer and change flag and toggles the
+    // bank index, so the next bot() starts from the exporting game's state.
+    const hl = p?.extensions?.[X.STATUS_HIGHLIGHTS];
+    if (hl) {
+        const gb = state.gb;
+        for (const name of X.STATUS_BANKS) gb[name] = hl[name];
+        gb.status_hilite_chg = gb.status_hilite_chg_banks[0];
+        gb.status_hilite_rule = hl.rules.map((bank) => bank.map((k, fld) => (k === null ? null
+            : state.iflags.status_hilites.filter((r) => r.field === STATUS_FIELDS.find((f) => f.fld === fld).key)[k])));
+        gb.now_or_before_idx = hl.index;
+        gb.bl_hilite_moves = hl.moves;
+        state._statusTitleBarSource = hl.titleBar;
+        status_redraw_restored();
     }
     // Our own record also holds the exporting game's cells (js/livesnap.js
     // ttyScreen()), so the import shows what that game showed.

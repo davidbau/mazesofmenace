@@ -6578,6 +6578,7 @@ export async function getObjFromGetobj(word, okfn, ctrlflags) {
      * "prompt " in gp.prevmsg, so a later Norep() of the same text as the
      * message BEFORE the prompt (makemon.c:1492) is not read as a repeat. */
     g._prevmsg = prompt + ' ';
+    g.iflags.last_msg = PLNMSG_UNKNOWN;
     try {
         g._pending_message = prompt;
         tty_repaint(1);
@@ -6658,7 +6659,7 @@ export async function getObjFromGetobj(word, okfn, ctrlflags) {
                  * Mac macx2 arm t24-a-regex-v021 (MSGTYPE=hide "x{0,255}"). */
                 if (g.iflags?.debug_fuzzer || msgtype_suppressed('No count allowed with this command.'))
                     await pline('No count allowed with this command.');
-                else await force_more('No count allowed with this command.');
+                else await pline_more('No count allowed with this command.');
                 hadRetry = true;
                 /* C topl.c:394 TOPLINE_SPECIAL_PROMPT: the re-prompt hard-wraps too. */
                 if (g.vision_full_recalc) vision_recalc(0);
@@ -12105,7 +12106,6 @@ export function sortloot(list, mode, opts = {}) {
                    disco: 0, inuse: 0, str: null });
     }
     if (mode && sli.length > 1) {
-        nh_qsort(sli.slice(), (a, b) => sortloot_cmp(a, b, mode));
         loot_sort(sli, (a, b) => sortloot_cmp(a, b, mode));
         for (const x of sli) x.str = null;
     }
@@ -14450,7 +14450,7 @@ export async function rhack(key, resuming = false) {
                 else if ((res & (ECMD_OK | ECMD_TIME)) === ECMD_OK) {
                     const keepMulti = g._folded_time_multi | 0;
                     g._folded_time_multi = 0;
-                    reset_cmd_vars(g.multi < 0);
+                    reset_cmd_vars(g.multi < 0 && !keepMulti);
                     if (keepMulti < 0) g.multi = keepMulti;
                 }
                 if (res & ECMD_TIME) {
@@ -19974,6 +19974,8 @@ export async function yn_function(query, choices, defchoice, addcmdq = false, op
                 res = defchoice ?? '\0'; /* might be '\0' */
             }
         }
+    } else if (opts.confirmation) {
+        res = await paranoid_ynq(false, query, false);
     } else {
         res = await yn_function_menu(query, choices, defchoice, opts);
         if (res === null) res = await _yn_prompt(query, choices, defchoice, opts);

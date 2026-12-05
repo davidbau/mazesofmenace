@@ -926,6 +926,10 @@ function _wall_glyph_offset() {
         : Is_knox_level(uz) ? GLYPH_CMAP_KNOX_OFF
         : In_sokoban(uz) ? GLYPH_CMAP_SOKO_OFF : GLYPH_CMAP_MAIN_OFF;
 }
+export function wall_glyph_set() {
+    // C display.h packs eleven wall symbols in each dungeon's glyph family.
+    return ['main', 'Mines', 'Gehennom', 'Fort Ludios', 'Sokoban'][(_wall_glyph_offset() - GLYPH_CMAP_MAIN_OFF) / 11];
+}
 function _wall_color(cmap = 1) {
     const offset = _wall_glyph_offset();
     const cc = glyphmap[offset + cmap - 1]?.customcolor;
@@ -1107,21 +1111,22 @@ function _monster_glyph_id(mndx, female, kind) {
 
 export function display_glyph_number(glyph, loc = null) {
     if (!glyph && !loc) return -1;
+    if (glyph?.nothing) return GLYPH_NOTHING_OFF;
     const cls = glyph?.cls ?? loc?.disp_cls;
     /* A supplied glyph is authoritative: loc.disp_* describes what is
      * currently PAINTED at the square (a warning number drawn over it by
      * newsym), not the remembered glyph the caller is comparing (C's
      * lev->glyph, e.g. lock.c:830-839 door->glyph != oldglyph).  Only fall
      * back to loc.disp_* when no glyph was passed. */
-    if (glyph ? glyph.isWarning : loc?.disp_is_warning) {
-        const wl = glyph ? glyph.warningLevel : loc?.disp_warning_level;
+    if (glyph ? glyph.isWarning || cls === 'warning' : loc?.disp_is_warning) {
+        const wl = glyph ? glyph.warningLevel ?? glyph.level : loc?.disp_warning_level;
         return Number.isInteger(wl) && wl >= 0 ? GLYPH_WARNING_OFF + wl : -1;
     }
     if (cls === GLYPHCLS_MON) {
-        const mndx = glyph?.monPm ?? loc?.disp_mon_pm;
+        const mndx = glyph?.monPm ?? glyph?.pm ?? loc?.disp_mon_pm;
         if (!Number.isInteger(mndx) || mndx < 0) return -1;
-        const fem = !!(glyph?.monFemale ?? loc?.disp_mon_female);
-        const kind = glyph?.monKind ?? loc?.disp_mon_kind ?? 'normal';
+        const fem = !!(glyph?.monFemale ?? glyph?.female ?? loc?.disp_mon_female);
+        const kind = glyph?.monKind ?? glyph?.kind ?? loc?.disp_mon_kind ?? 'normal';
         return _monster_glyph_id(mndx, fem, kind);
     }
     if (cls === GLYPHCLS_OBJ) {
@@ -1148,13 +1153,20 @@ export function display_glyph_number(glyph, loc = null) {
     if (cls === GLYPHCLS_NOTHING) return GLYPH_NOTHING_OFF;
     if (cls === GLYPHCLS_UNEXPLORED) return GLYPH_UNEXPLORED_OFF;
     if (cls === GLYPHCLS_CMAP || cls === GLYPHCLS_ENGR) {
-        const cm = glyph?.cmap ?? loc?.disp_cmap ?? (cls === GLYPHCLS_ENGR
-            ? ((glyph?.ch === '#' || loc?.typ === CORR) ? 24 : 21) : null);
+        const cm = glyph?.cmap ?? (cls === GLYPHCLS_ENGR
+            ? ((glyph?.bwengr || glyph?.ch === '#' || loc?.typ === CORR) ? 24 : 21) : loc?.disp_cmap);
         if (!Number.isInteger(cm) || cm < 0) return -1;
         if (cm === 0) return GLYPH_CMAP_STONE_OFF;
-        if (cm >= 1 && cm <= 11) return _wall_glyph_offset() + (cm - 1);
+        if (cm >= 1 && cm <= 11) return (glyph?.wallSet
+            ? GLYPH_CMAP_MAIN_OFF + 11 * ['main', 'Mines', 'Gehennom', 'Fort Ludios', 'Sokoban'].indexOf(glyph.wallSet)
+            : _wall_glyph_offset()) + (cm - 1);
         if (cm >= 12 && cm <= 32) return GLYPH_CMAP_A_OFF + (cm - 12);
-        if (cm === 33) return GLYPH_ALTAR_OFF;
+        if (cm === 33) {
+            const mask = glyph?.altarAlign ?? loc?.flags ?? AM_NEUTRAL;
+            return GLYPH_ALTAR_OFF + (glyph?.color === CLR_BRIGHT_MAGENTA || (mask & AM_SANCTUM) === AM_SANCTUM ? 4
+                : glyph?.color === CLR_RED ? 0 : (mask & AM_MASK) === AM_LAWFUL ? 3
+                : (mask & AM_MASK) === AM_NEUTRAL ? 2 : (mask & AM_MASK) === AM_CHAOTIC ? 1 : 0);
+        }
         if (cm >= 34 && cm <= 73) return GLYPH_CMAP_B_OFF + (cm - 34);
         if (cm >= 74 && cm <= 77) return GLYPH_ZAP_OFF + (cm - 74);
         if (cm >= 78 && cm <= 87) return GLYPH_CMAP_C_OFF + (cm - 78);
@@ -9176,9 +9188,9 @@ export async function tty_restore_menu() {
 /* C unixmain.c:259-261: before dorecover()'s docrt() the topline pages over
  * the base window, which still shows tty's copyright banner (rows 4-7) unless
  * restore_menu() erased it.  Same channel and read hook as js/chargen_ui.js. */
-export async function tty_restore_base_topline(bannerShown) {
+export async function tty_restore_base_topline(bannerShown, background) {
     const { COPYRIGHT_BANNER_A, COPYRIGHT_BANNER_B, COPYRIGHT_BANNER_D } = await import('./const.js');
-    const background = Array(13).fill('');
+    background = background?.slice() ?? Array(13).fill('');
     if (bannerShown)
         [COPYRIGHT_BANNER_A, COPYRIGHT_BANNER_B,
          COPYRIGHT_BANNER_C, COPYRIGHT_BANNER_D]
@@ -9580,7 +9592,7 @@ export function tty_base_window_messages(background, read) {
             if (choices.includes(ch)) return ch;
         }
     }
-    return { put, yn, finish() {
+    return { put, yn, stopped() { return stopped; }, finish() {
         /* restore_msghistory (topl.c:701-702): a standing TOPLINE_NEED_MORE
          * becomes NON_EMPTY, so the remembered text is no longer paged. */
         remember();
@@ -10449,6 +10461,20 @@ function _status_changed_end(prevRows, last) {
         e++;
     return e;
 }
+export function status_cursor_after_time(old) {
+    const rows = _threeStatusLines() && _statusRows3().map(row => _status_sgr(row));
+    if (rows && status_cursor_after_bot(String(game._screen_output).split('\n'), rows, false)?.[0])
+        return;
+    const row = rows ? rows.at(-1) : _statusLine2();
+    const text = String(row).replace(/\x1b\[[0-9;]*m/g, '');
+    const match = /\bT:\d+/.exec(text);
+    if (match) {
+        // C check_fields: a wider clock also moves and redraws fields to its right.
+        _cursor_after_status = [!_painted_version_text() && String(old).length === match[0].length - 2
+            ? match.index + match[0].length : _status_plain_len(row), 23, 1];
+        _cursor_after_pline = false;
+    }
+}
 /** A direct bot() paint moves the tty cursor too (mhitu.c:935), without a map flush. */
 export function status_cursor_after_bot(prevRows, statusRows, reset) {
     const last = statusRows.at(-1);
@@ -10458,8 +10484,8 @@ export function status_cursor_after_bot(prevRows, statusRows, reset) {
         && row !== prevRows[24 - statusRows.length + i])) {
         // C check_fields/render_status re-indent conditions even when their text is unchanged.
         const parts = statusRows.length === 3 && !status_row3_laid_out() ? _statusLine2Parts() : null;
-        const indented = parts?.conds && _status_plain_len(last)
-            > _status_plain_len(`${parts.desc}${parts.time}${parts.conds}`);
+        const indented = _painted_version_text() || (parts?.conds && _status_plain_len(last)
+            > _status_plain_len(`${parts.desc}${parts.time}${parts.conds}`));
         _cursor_after_status = [Math.max(0, indented ? _status_plain_len(last) : col), 23, 1];
         _cursor_after_pline = false;
         return _cursor_after_status;
@@ -13124,6 +13150,8 @@ export async function force_more(committed, dismissMore, alreadyPainted = false,
         if (g._topl_win_stop_buf != null && String(committed ?? '') === g._pending_message
             && g._topl_history_recall === g._pending_message)
             return 0;
+        // Preserve gt.toplines before pline borrows the painted result channel.
+        g._topl_win_stop_buf ??= String(g._pending_message || g._topl_last_more_committed || '');
         g._pline_no_vision_recalc = true;
         try {
             await pline(String(committed ?? ''));
@@ -14886,6 +14914,9 @@ export async function cls() {
         game._topl_win_stop = true;
         game._topl_win_stop_buf ??= String(game._topl_last_more_committed || '');
     }
+    // cls clears the screen, but C retains gt.toplines for the next pline.
+    if (game._topl_win_stop && game._pending_message)
+        game._topl_win_stop_buf ??= game._pending_message;
     /* C display.c:2197: clearing the map also requests a full status redraw. */
     game.disp ??= {};
     game.disp.botlx = 1;

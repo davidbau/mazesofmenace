@@ -869,7 +869,7 @@ export async function do_play_instrument(instr) {
     }
     if ((instr.otyp | 0) !== LEATHER_DRUM && (instr.otyp | 0) !== DRUM_OF_EARTHQUAKE
         && !(Stunned() || Confusion() || Hallucination())) {
-        c = await yn_function("Improvise?", ynqchars, 'q');
+        c = await yn_function("Improvise?", ynqchars, 'q', true);
         if (c === 'q') {
             /* C `goto nevermind;` — music.c:896 pline1(Never_mind) then
              * return ECMD_OK. */
@@ -883,7 +883,7 @@ export async function do_play_instrument(instr) {
 
     /* C music.c:786-893 — play the castle passtune or enter a candidate. */
     if ((u.uevent.uheard_tune | 0) === 2)
-        c = await yn_function("Play the passtune?", ynqchars, 'q');
+        c = await yn_function("Play the passtune?", ynqchars, 'q', true);
     if (c === 'q') {
         await pline("Never mind.");
         return ECMD_OK;

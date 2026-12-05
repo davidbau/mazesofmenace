@@ -3237,8 +3237,8 @@ export async function pay_for_damage(dmgstr, cant_mollify) {
     y = appear_here.place.y;
 
     const eshk = ESHK(shkp);
-    if (eshk && u.plname) {
-        eshk.customer = u.plname.substring(0, PL_NSIZ);
+    if (eshk) {
+        eshk.customer = String(g.plname || u.plname || '').substring(0, PL_NSIZ);
     }
 
     if (ANGRY(shkp) || (eshk && eshk.following)) {

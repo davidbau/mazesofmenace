@@ -23,7 +23,7 @@ import { is_pool } from './dbridge.js';
 import { dist2, distmin } from './hacklib.js';
 import { near_capacity } from './hack.js';
 import { nomul } from './hack.js';
-import { newsym, map_object, Unaware } from './display.js';
+import { newsym, map_object, Unaware, wall_glyph_set } from './display.js';
 import { pline } from './pline.js';
 import { in_out_region } from './region.js';
 import { Blind } from './vision.js';
@@ -146,7 +146,9 @@ export function move_bc(before, control, ballx, bally, chainx, chainy) {
 function bc_glyph_at(x, y) {
     const loc = game.level?.at(x, y);
     const g = loc?.remembered_glyph;
-    return g ? { ...g, ...(g.cmap === 33 && { altarAlign: loc.flags & 7 }) } : null;
+    return g ? { ...g,
+        ...(g.cmap > 0 && g.cmap < 12 && { wallSet: g.wallSet ?? wall_glyph_set() }),
+        ...(g.cmap === 33 && { altarAlign: loc.flags & 7 }) } : null;
 }
 function bc_set_glyph_at(x, y, g) {
     if (g === undefined) return;   /* never picked up — see above */

@@ -64,7 +64,7 @@ import { _obstructed_stub as obstructed } from './lock.js';
 import { liquid_flow_ } from './dig.js';
 import { tamedog, migrate_to_level } from './dog.js';
 import { dunlevs_in_dungeon, ledger_no, on_level } from './dungeon.js';
-import { map_background, map_object, map_trap, canspotmon, Hallucination, newsym, native_newsym, show_reflection } from './display.js';
+import { map_background, map_object, map_trap, canspotmon, Hallucination, newsym, native_newsym, show_reflection, display_glyph_number } from './display.js';
 import { LOADSYMS } from './symbols.js';
 import { colornames } from './coloratt.js';
 import { NO_COLOR } from './terminal.js';
@@ -141,7 +141,7 @@ function getmap(x, y) {
     if (typ === DOOR) flags.nodoor = bits === D_NODOOR;
     const stair = (typ === STAIRS || typ === LADDER) && stairway_at(x, y);
     if (stair) flags.up = !!stair.up;
-    return { glyph: loc.glyph, typ, typ_name: levltyp[typ], mapchr: mapchr(typ), seenv: loc.seenv | 0,
+    return { glyph: display_glyph_number(loc.remembered_glyph ?? { cls: 'unexplored' }, loc), typ, typ_name: levltyp[typ], mapchr: mapchr(typ), seenv: loc.seenv | 0,
         horizontal: !!loc.horizontal, lit: !!loc.lit, waslit: !!loc.waslit, roomno: loc.roomno | 0,
         edge: !!loc.edge, candig: !!loc.candig, has_trap: !!t_at(x, y), flags };
 }

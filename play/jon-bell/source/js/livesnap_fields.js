@@ -900,11 +900,12 @@ const CLR_RED = 1, CLR_GRAY = 7, CLR_BRIGHT_MAGENTA = 13, AM_MASK = 7;
 const altarGlyphAlignment = (desc, loc) => desc.color === CLR_RED ? 'unaligned' : desc.color === CLR_BRIGHT_MAGENTA ? null : alignMask.enc(desc.altarAlign ?? (loc?.flags & AM_MASK));
 const STATUE = objectKey.dec('statue'), CORPSE = objectKey.dec('corpse');
 const sex = female => female ? 'female' : 'male';
-const objectDetail = g => g.otyp === STATUE && g.corpsenm != null ? { kind: 'statue', species: monsterKey.enc(g.corpsenm), gender: sex(g.female) }
+// Both generic-object union arms are valid; preserve the imported arm for reload equality.
+const objectDetail = g => g.savedDetail ?? (g.otyp === STATUE && g.corpsenm != null ? { kind: 'statue', species: monsterKey.enc(g.corpsenm), gender: sex(g.female) }
     : g.otyp === CORPSE ? { kind: 'corpse', species: monsterKey.enc(g.corpsenm) }
     : g.otyp > 0 && g.otyp < FIRST_OBJECT - 1 ? { kind: 'object class', objectClass: objectType(g).class }
     : objectKey.toKey.has(g.otyp) ? { kind: 'object', object: objectKey.enc(g.otyp) }
-    : { kind: 'appearance', appearance: objectSlot.enc(g.otyp) };
+    : { kind: 'appearance', appearance: objectSlot.enc(g.otyp) });
 // `altarGlyphAlignment(desc, loc)` maps CLR_RED(1)->'unaligned', CLR_BRIGHT_MAGENTA(13)->null, else `desc.altarAlign ?? (loc.flags & AM_MASK)`.
 // Module objects use their prototype's glyph (API.md, Object fields); entity types retain module identity.
 // `objectDetail(g)` encodes `STATUE` (with `corpsenm != null`) ->
@@ -922,7 +923,7 @@ export const glyph = {
             if (cmap >= FIRST_TRAP && cmap <= LAST_TRAP) return { kind: 'trap', trap: trapKey.enc(cmap - FIRST_TRAP + 1) };
             return {
                 kind: 'terrain', symbol: mapSymbol.enc(cmap),
-                wallSet: cmap >= FIRST_WALL && cmap <= LAST_WALL ? ctx.wallSet : null,
+                wallSet: cmap >= FIRST_WALL && cmap <= LAST_WALL ? desc.wallSet ?? ctx.wallSet : null,
                 altarAlignment: cmap === S_ALTAR ? altarGlyphAlignment(desc, ctx.loc) : null,
             };
         }
@@ -941,7 +942,7 @@ export const glyph = {
         case 'terrain': {
             const cmap = mapSymbol.dec(w.symbol);
             if (cmap === S_ENGROOM || cmap === S_ENGRCORR) return remembered_glyph_cell({ cls: 'engr', bwengr: cmap === S_ENGRCORR });
-            return remembered_glyph_cell({ cls: 'cmap', cmap, ...w.wallSet && { wallSymbol: WALL_NAMES[cmap] },
+            return remembered_glyph_cell({ cls: 'cmap', cmap, ...w.wallSet && { wallSymbol: WALL_NAMES[cmap], wallSet: w.wallSet },
                 ...cmap === S_ALTAR && { color: w.altarAlignment === 'unaligned' ? CLR_RED : w.altarAlignment ? CLR_GRAY : CLR_BRIGHT_MAGENTA,
                     ...w.altarAlignment && { altarAlign: alignMask.dec(w.altarAlignment) } } });
         }
@@ -952,6 +953,7 @@ export const glyph = {
                 : detail.kind === 'object class' ? registry.enums.object.find(e => e.class === detail.objectClass && e.cIndex > 0 && e.cIndex < FIRST_OBJECT).cIndex
                 : objectSlot.dec(detail.object ?? detail.appearance);
             return remembered_glyph_cell({ cls: 'obj', otyp, objpile: w.pileTop, female: detail.gender === 'female',
+                ...otyp > 0 && otyp < FIRST_OBJECT && { savedDetail: { ...detail } },
                 ...otyp === STATUE && detail.kind === 'object' && { glyph: GLYPH_OBJ_OFF + otyp },
                 ...modObj && { mod_id: modObj.id }, ...detail.species && { corpsenm: monsterKey.dec(detail.species) } });
         }
@@ -1179,7 +1181,17 @@ const tipsShown = {
  *     and restores both `g._saved_hs = w !== null` and `g._save_hs = w === null ? 0 : HUNGER.dec(w)`;
  *     `resumeWish` also causes `importRecord()` to set `game.iflags.term_gone = 1`.
  */
+// A transfer scheduled by a free end_turn hook is still pending at the prompt.
+const TRANSFER_LANDING = 'ai.mazesofmenace.phase2.transfer-landing';
 export const COMMAND_CONTEXT = mapped('commandContextState', {
+    extensions: {
+        enc: g => g.ext?.transfer ? { [TRANSFER_LANDING]: { ...structuredClone(g.ext.transfer),
+            ...g._dfr_post_msg && { message: g._dfr_post_msg } } } : {},
+        dec: (w, ctx, g) => { if (w?.[TRANSFER_LANDING]) {
+            g.ext.transfer = structuredClone(w[TRANSFER_LANDING]);
+            g._dfr_post_msg = g.ext.transfer.message ?? null;
+        } },
+    },
     wizardCount: 'no_of_wizards', runMode: 'run', startingPet: 'startingpet_mid', startingPetSpecies: 'startingpet_typ',
     currentFruit: ['.svc.context.current_fruit', historic('fruit')],
     mysteriousForceCounter: 'mysteryforce', randomizedEscapeIntroducer: 'rndencode', warningLevel: 'warnlevel',
@@ -1308,8 +1320,11 @@ export const TRAP_SHELL = () => ({ vl: {}, launch: { x: -1, y: -1 }, teledest: {
 
 /** 9.2 — text and remembered are the visible suffixes; `off` characters before them were wiped. */
 const hiddenPrefix = (fieldName, hidden) => ({
-    enc: engr => engr[hidden] > 0 ? nativeText.enc(' '.repeat(engr[hidden]) + engr[fieldName]) : undefined,
-    dec: (w, ctx, engr) => { engr[hidden] = w === undefined ? 0 : nativeText.dec(w).length - engr[fieldName].length; },
+    enc: engr => engr[hidden] > 0 || engr[hidden + '_explicit'] ? nativeText.enc(' '.repeat(engr[hidden]) + engr[fieldName]) : undefined,
+    dec: (w, ctx, engr) => {
+        engr[hidden] = w === undefined ? 0 : nativeText.dec(w).length - engr[fieldName].length;
+        engr[hidden + '_explicit'] = w !== undefined;
+    },
 });
 export const ENGRAVING = mapped('engraving', {
     id: coordId('engraving', 'engr_x', 'engr_y'), position: coord('engr_x', 'engr_y'),
@@ -1317,8 +1332,7 @@ export const ENGRAVING = mapped('engraving', {
     actualText: ['text', nativeText], rememberedText: ['remembered', nativeText], pristineText: ['pristine', nativeText],
     guardsObjects: 'guardobjects', wipeproof: 'nowipeout', read: 'eread', revealed: 'erevealed',
     // wiping hides leading blanks of the stored text (engr.off of them) until a level save re-exposes them;
-    // hiddenPrefix.enc emits ' '.repeat(engr[hidden]) + engr[field] via nativeText when > 0 (else undefined),
-    // and hiddenPrefix.dec computes nativeText.dec(w).length - engr[field].length (or 0 if absent).
+    // Preserve explicit default members too: the kit's comparator does not expand these dynamic defaults.
     recoverableText: hiddenPrefix('text', 'off'), recoverableRememberedText: hiddenPrefix('remembered', 'remembered_off'),
 });
 /** 9.10 WaterLevelState: the Plane of Water's bubbles or the Plane of Air's clouds (mkmaze.js bubbles_state). */

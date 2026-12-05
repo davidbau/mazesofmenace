@@ -40,7 +40,7 @@ import { ARTICLE, BOLT_LIM, COST, CQ_CANNED, ECMD, ENL, EYE, FACE, FOOT, GETOBJ,
 import { Maybe_Half_Phys, makeknown, min, pline1, rn1, y_n } from './hack.macros.js';
 import { dist2, nh_snprintf, s_suffix, upstart } from './hacklib.js';
 import { enlightenment } from './insight.js';
-import { freeinv, getobj, hold_another_object, learn_unseen_invent, prinv, update_inventory, useup, useupall } from './invent.js';
+import { freeinv, getobj, hold_another_object, learn_unseen_invent, p2_used_by_module, prinv, update_inventory, useup, useupall } from './invent.js';
 import { nhUse } from './lint.macros.js';
 import { clone_mon, makemon, set_malign } from './makemon.js';
 import { paralyze_monst, sleep_monst, slept_monst } from './mhitm.js';
@@ -2444,6 +2444,9 @@ export async function dodip() {   // potion.c:2267
     if (await inaccessible_equipment(obj, $C`dip`, FALSE)) {
         return ECMD.OK;
     }
+    if ($c.p2_module_object(obj.otyp) && await p2_used_by_module(obj, $C`dip`)) {
+        return ECMD.TIME;   /* Phase 2 */
+    }
     const is_hands = obj === hands_obj ? 1 : 0;
     const shortestname = is_hands || is_plural(obj) || pair_of(obj) ? $C`them`
         : $C`it`;
@@ -3127,7 +3130,7 @@ export function $init() {
     dodip$Dip_.set([68, 105, 112, 32]);   // "Dip "
 }
 
-// the undo history (js/phase2/state.js) saves and restores these statics and records
+// the undo history (js/phase2/undo/state.js) saves and restores these statics and records
 $c.statics("potion", () => ({
     drink_ok_extra, bottlenames, hbottlenames
 }), (s) => ({

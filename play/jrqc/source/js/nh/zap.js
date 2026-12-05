@@ -82,6 +82,7 @@ import { is_corrodeable, is_crackable, is_damageable, is_metallic, is_rustprone 
 import { objects } from './objects.js';
 import { AMULET_OF_YENDOR, BAG_OF_HOLDING, BELL_OF_OPENING, BOULDER, CANDELABRUM_OF_INVOCATION, CHEST, CORPSE, CRYSTAL_BALL, DWARVISH_CLOAK, EGG, ENORMOUS_MEATBALL, EXPENSIVE_CAMERA, FIGURINE, FIRE_HORN, FIRST_OBJECT, FIRST_REAL_GEM, FIRST_SPELL, FROST_HORN, GAUNTLETS_OF_DEXTERITY, GLOB_OF_GREEN_SLIME, HEAVY_IRON_BALL, HELM_OF_BRILLIANCE, LARGE_BOX, LAST_GLASS_GEM, LAST_SPELL, LEASH, LOW_BOOTS, MAGIC_LAMP, MAGIC_MARKER, MEATBALL, MEAT_RING, MEAT_STICK, MUMMY_WRAPPING, OIL_LAMP, POT_ACID, POT_FRUIT_JUICE, POT_GAIN_ABILITY, POT_OIL, POT_POLYMORPH, POT_SEE_INVISIBLE, POT_SICKNESS, POT_WATER, RIN_ADORNMENT, RIN_GAIN_CONSTITUTION, RIN_GAIN_STRENGTH, RIN_INCREASE_ACCURACY, RIN_INCREASE_DAMAGE, RIN_PROTECTION, RIN_SHOCK_RESISTANCE, ROCK, SCR_BLANK_PAPER, SCR_FIRE, SCR_MAIL, SPE_BLANK_PAPER, SPE_BOOK_OF_THE_DEAD, SPE_CANCELLATION, SPE_CONE_OF_COLD, SPE_CURE_SICKNESS, SPE_DETECT_UNSEEN, SPE_DIG, SPE_DRAIN_LIFE, SPE_EXTRA_HEALING, SPE_FINGER_OF_DEATH, SPE_FIREBALL, SPE_FORCE_BOLT, SPE_HEALING, SPE_KNOCK, SPE_LIGHT, SPE_MAGIC_MISSILE, SPE_NOVEL, SPE_POLYMORPH, SPE_SLEEP, SPE_SLOW_MONSTER, SPE_STONE_TO_FLESH, SPE_TELEPORT_AWAY, SPE_TURN_UNDEAD, SPE_WIZARD_LOCK, STATUE, STRANGE_OBJECT, TIN, UNICORN_HORN, WAN_CANCELLATION, WAN_COLD, WAN_CREATE_MONSTER, WAN_DEATH, WAN_DIGGING, WAN_ENLIGHTENMENT, WAN_FIRE, WAN_LIGHT, WAN_LIGHTNING, WAN_LOCKING, WAN_MAGIC_MISSILE, WAN_MAKE_INVISIBLE, WAN_NOTHING, WAN_OPENING, WAN_POLYMORPH, WAN_PROBING, WAN_SECRET_DOOR_DETECTION, WAN_SLEEP, WAN_SLOW_MONSTER, WAN_SPEED_MONSTER, WAN_STASIS, WAN_STRIKING, WAN_TELEPORTATION, WAN_UNDEAD_TURNING, WAN_WISHING } from './objects.h.js';
 import { An, The, Tobjnam, Yname2, an, ansimpleoname, aobjnam, bare_artifactname, boots_simple_name, cloak_simple_name, corpse_xname, cxname_singular, distant_name, doname, erosion_matters, gloves_simple_name, helm_simple_name, killer_xname, makeplural, otense, readobjnam, rnd_class, shield_simple_name, shirt_simple_name, simpleonames, suit_simple_name, the, vtense, xname, yname } from './objnam.js';
+import { P2 } from './p2.h.js';
 import { waterbody_name } from './pager.js';
 import { NON_PM, NUMMONS } from './permonst.h.js';
 import { encumber_msg, force_decor, u_safe_from_fatal_corpse } from './pickup.js';
@@ -277,6 +278,9 @@ export async function bhitm(mtmp, otmp) {   // zap.c:160
     /* box_or_door(): mimic appearances that have locks */
     /* is_cmap_door() tests S_symbol values, and            */
     /* mon->mappearance for furniture contains one of those */
+    if (await $c.p2_attack_monster(mtmp, $c.p2_zap_kind(otyp), TRUE) === P2.VETO) {
+        return 0;   /* Phase 2: the beam goes on */
+    }
     if (engulfing_u(mtmp)) {
         reveal_invis = FALSE;
     }
@@ -3965,7 +3969,7 @@ async function zap_map(x, y, obj) {   // zap.c:3664
             recalc_block_point(x, y);
             await newsym(x, y);
             if (cansee(x, y)) {
-                await pline($C`Probing reveals a secret door.`);
+                $c.p2_door_begin(x, y, $C`magic`, $C`revealed`), await pline($C`Probing reveals a secret door.`), $c.p2_door_end();
                 learn_it[0] = TRUE;
             } else if (Is_rogue_level(u.uz)) {
                 /* from zap_over_floor() */
@@ -5172,95 +5176,96 @@ export async function dobuzz(type, nd, sx, sy, dx$in, dy$in, sayhit, saymiss, fo
                             }
                         case "buzzmonst":
                             $goto = null;   // buzzmonst:
-                            gn.notonhead = mon.mx !== gb.bhitpos.x
-                                || mon.my !== gb.bhitpos.y ? 1 : 0;
-                            if (!forcemiss && await zap_hit(find_mac(mon), spell_type)) {
-                                if (await mon_reflects(mon, null)) {
-                                    if (cansee(mon.mx, mon.my)) {
-                                        await hit(await flash_str(fltyp, FALSE), mon, exclam(0));
-                                        await shieldeff(mon.mx, mon.my);
-                                        await mon_reflects(mon,
-                                            $C`But it reflects from %s %s!`);
-                                        gas_hit = FALSE;
-                                    }
-                                    dx[0] = -dx[0] | 0;
-                                    dy[0] = -dy[0] | 0;
-                                } else {
-                                    mon_could_move = mon.mcanmove;
-                                    tmp$2 = await zhitm(mon, type, nd, new $c.Ptr(otmp, 0));
-                                    if (is_rider(mon.data)
-                                        && $c.abs(type) === 20 + ZT_DEATH) {
-                                        if (canseemon(mon)) {
-                                            await hit(await flash_str(fltyp, FALSE), mon, $C`.`);
-                                            await pline($C`%s disintegrates.`, await Monnam(mon));
-                                            await pline($C`%s body reintegrates before your %s!`,
-                                                s_suffix(await Monnam(mon)),
-                                                eyecount(gy.youmonst.data) === 1
-                                                ? await body_part(EYE)
-                                                : await makeplural(await body_part(EYE)));
-                                            await pline($C`%s resurrects!`, await Monnam(mon));
+                            gn.notonhead = mon.mx !== gb.bhitpos.x || mon.my !== gb.bhitpos.y ? 1 : 0;
+                            if (mon === u.usteed || await $c.p2_attack_monster(mon, $c.p2_ray_kind(damgtype), type >= 0 ? 1 : 0) !== P2.VETO) {   /* Phase 2: else evaded, the ray passes on */
+                                if (!forcemiss && await zap_hit(find_mac(mon), spell_type)) {
+                                    if (await mon_reflects(mon, null)) {
+                                        if (cansee(mon.mx, mon.my)) {
+                                            await hit(await flash_str(fltyp, FALSE), mon, exclam(0));
+                                            await shieldeff(mon.mx, mon.my);
+                                            await mon_reflects(mon,
+                                                $C`But it reflects from %s %s!`);
+                                            gas_hit = FALSE;
                                         }
-                                        mon.mhp = mon.mhpmax;
-                                        break L3;   /* Out of while loop */
-                                    }
-                                    if (mon.data === mons[PM.DEATH] && damgtype === ZT_DEATH) {
-                                        if (canseemon(mon)) {
-                                            await hit(await flash_str(fltyp, FALSE), mon, $C`.`);
-                                            await pline($C`%s absorbs the deadly %s!`, await Monnam(mon),
-                                                type === 20 + ZT_DEATH ? $C`blast`
-                                                : $C`ray`);
-                                            await pline($C`It seems even stronger than before.`);
-                                        }
-                                        break L3;   /* Out of while loop */
-                                    }
-                                    if (tmp$2 === MAGIC_COOKIE) {
-                                        /* disintegration */
-                                        await disintegrate_mon(mon, type, await flash_str(fltyp, FALSE));
-                                    } else if (DEADMONSTER(mon)) {
-                                        if (type < 0) {
-                                            /* mon has just been killed by another monster */
-                                            await monkilled(mon, await flash_str(fltyp, FALSE), AD.RBRE);
-                                        } else {
-                                            xkflags = XKILL.GIVEMSG;   /* killed(mon); */
-                                            /* killed by hero; we know 'type' isn't negative;
-                                               if it's fire, highly flammable monsters leave
-                                               no corpse; don't bother reporting that they
-                                               "burn completely" -- unnecessary verbosity */
-                                            /* paper golem or straw golem */
-                                            if (damgtype === ZT_FIRE
-                                                && completelyburns(mon.data)) {
-                                                xkflags = xkflags | XKILL.NOCORPSE;
-                                            }
-                                            await xkilled(mon, xkflags);
-                                        }
+                                        dx[0] = -dx[0] | 0;
+                                        dy[0] = -dy[0] | 0;
                                     } else {
-                                        if (!otmp[0]) {
-                                            /* normal non-fatal hit */
-                                            if (sayhit || canseemon(mon)) {
-                                                await hit(await flash_str(fltyp, FALSE), mon, exclam(tmp$2));
+                                        mon_could_move = mon.mcanmove;
+                                        tmp$2 = await zhitm(mon, type, nd, new $c.Ptr(otmp, 0));
+                                        if (is_rider(mon.data)
+                                            && $c.abs(type) === 20 + ZT_DEATH) {
+                                            if (canseemon(mon)) {
+                                                await hit(await flash_str(fltyp, FALSE), mon, $C`.`);
+                                                await pline($C`%s disintegrates.`, await Monnam(mon));
+                                                await pline($C`%s body reintegrates before your %s!`,
+                                                    s_suffix(await Monnam(mon)),
+                                                    eyecount(gy.youmonst.data) === 1
+                                                    ? await body_part(EYE)
+                                                    : await makeplural(await body_part(EYE)));
+                                                await pline($C`%s resurrects!`, await Monnam(mon));
+                                            }
+                                            mon.mhp = mon.mhpmax;
+                                            break L3;   /* Out of while loop */
+                                        }
+                                        if (mon.data === mons[PM.DEATH] && damgtype === ZT_DEATH) {
+                                            if (canseemon(mon)) {
+                                                await hit(await flash_str(fltyp, FALSE), mon, $C`.`);
+                                                await pline($C`%s absorbs the deadly %s!`, await Monnam(mon),
+                                                    type === 20 + ZT_DEATH ? $C`blast`
+                                                    : $C`ray`);
+                                                await pline($C`It seems even stronger than before.`);
+                                            }
+                                            break L3;   /* Out of while loop */
+                                        }
+                                        if (tmp$2 === MAGIC_COOKIE) {
+                                            /* disintegration */
+                                            await disintegrate_mon(mon, type, await flash_str(fltyp, FALSE));
+                                        } else if (DEADMONSTER(mon)) {
+                                            if (type < 0) {
+                                                /* mon has just been killed by another monster */
+                                                await monkilled(mon, await flash_str(fltyp, FALSE), AD.RBRE);
+                                            } else {
+                                                xkflags = XKILL.GIVEMSG;   /* killed(mon); */
+                                                /* killed by hero; we know 'type' isn't negative;
+                                                   if it's fire, highly flammable monsters leave
+                                                   no corpse; don't bother reporting that they
+                                                   "burn completely" -- unnecessary verbosity */
+                                                /* paper golem or straw golem */
+                                                if (damgtype === ZT_FIRE
+                                                    && completelyburns(mon.data)) {
+                                                    xkflags = xkflags | XKILL.NOCORPSE;
+                                                }
+                                                await xkilled(mon, xkflags);
                                             }
                                         } else {
-                                            /* some armor was destroyed; no damage done */
-                                            if (canseemon(mon)) {
-                                                await pline($C`%s %s is disintegrated!`,
-                                                    s_suffix(await Monnam(mon)),
-                                                    await distant_name(otmp[0], xname));
+                                            if (!otmp[0]) {
+                                                /* normal non-fatal hit */
+                                                if (sayhit || canseemon(mon)) {
+                                                    await hit(await flash_str(fltyp, FALSE), mon, exclam(tmp$2));
+                                                }
+                                            } else {
+                                                /* some armor was destroyed; no damage done */
+                                                if (canseemon(mon)) {
+                                                    await pline($C`%s %s is disintegrated!`,
+                                                        s_suffix(await Monnam(mon)),
+                                                        await distant_name(otmp[0], xname));
+                                                }
+                                                await m_useup(mon, otmp[0]);
                                             }
-                                            await m_useup(mon, otmp[0]);
-                                        }
-                                        if (mon_could_move && !mon.mcanmove) {   /* ZT_SLEEP */
-                                            await slept_monst(mon);
-                                        }
-                                        if (damgtype !== ZT_SLEEP) {
-                                            await wakeup(mon, type >= 0 ? TRUE : FALSE);
+                                            if (mon_could_move && !mon.mcanmove) {   /* ZT_SLEEP */
+                                                await slept_monst(mon);
+                                            }
+                                            if (damgtype !== ZT_SLEEP) {
+                                                await wakeup(mon, type >= 0 ? TRUE : FALSE);
+                                            }
                                         }
                                     }
-                                }
-                                range = range - 2 | 0;
-                            } else {
-                                if (saymiss
-                                    || canseemon(mon) && !disguised_as_non_mon(mon)) {
-                                    await miss(await flash_str(fltyp, FALSE), mon);
+                                    range = range - 2 | 0;
+                                } else {
+                                    if (saymiss
+                                        || canseemon(mon) && !disguised_as_non_mon(mon)) {
+                                        await miss(await flash_str(fltyp, FALSE), mon);
+                                    }
                                 }
                             }
                         }
@@ -5741,8 +5746,8 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
            (except on rogue level) */
         await newsym(x, y);
         if (see_it) {
-            await pline($C`%s %s reveals a secret door.`,
-                yourzap ? $C`Your` : $C`The`, zapverb);
+            $c.p2_door_begin(x, y, $C`magic`, $C`revealed`), await pline($C`%s %s reveals a secret door.`,
+                yourzap ? $C`Your` : $C`The`, zapverb), $c.p2_door_end();
         } else if (Is_rogue_level(u.uz)) {
             await draft_message(FALSE);   /* "You feel a draft." (open doorway) */
         }
@@ -5797,13 +5802,13 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
                            inaccurate for an exploding wand since
                            other adjacent locations still get hit */
                         if (exploding_wand_typ) {
-                            await pline_The($C`door remains intact.`);
+                            $c.p2_door_begin(x, y, $C`magic`, $C`absorbed`), await pline_The($C`door remains intact.`), $c.p2_door_end();
                         } else {
-                            await pline_The($C`door absorbs %s %s!`, yourzap ? $C`your` : $C`the`,
-                                zapverb);
+                            $c.p2_door_begin(x, y, $C`magic`, $C`absorbed`), await pline_The($C`door absorbs %s %s!`, yourzap ? $C`your` : $C`the`,
+                                zapverb), $c.p2_door_end();
                         }
                     } else {
-                        await You_feel($C`vibrations.`);
+                        $c.p2_door_begin(x, y, $C`magic`, $C`absorbed`), await You_feel($C`vibrations.`), $c.p2_door_end();
                     }
                     break;
             }
@@ -5823,12 +5828,12 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
             lev.flags = (new_doormask >>> 0) & 31;
             recalc_block_point(x, y);   /* vision */
             if (see_it) {
-                await pline1(see_txt);
+                $c.p2_door_begin(x, y, $C`magic`, p2_zap_door_action(damgtype, new_doormask)), await pline1(see_txt), $c.p2_door_end();
                 await newsym(x, y);
             } else if (sense_txt) {
-                await You1(sense_txt);
+                $c.p2_door_begin(x, y, $C`magic`, p2_zap_door_action(damgtype, new_doormask)), await You1(sense_txt), $c.p2_door_end();
             } else if (hear_txt) {
-                await You_hear1(hear_txt);
+                $c.p2_door_begin(x, y, $C`magic`, p2_zap_door_action(damgtype, new_doormask)), await You_hear1(hear_txt), $c.p2_door_end();
             }
             if (picking_at(x, y)) {
                 await stop_occupation();
@@ -6727,6 +6732,27 @@ export async function flash_str(typ, nohallu) {   // zap.c:6475
     }
     return new $c.Ptr(flash_str$fltxt, 0);
 }
+/* Phase 2: what a ray of damgtype did to a door it broke (door_message):
+   fire burned it, cold shattered it, lightning splintered it, a breath of
+   death disintegrated it, and an exploding wand of striking crashed it
+   open (zap_over_floor) */
+/**
+ * @param {number} damgtype int
+ * @param {number} new_doormask int
+ * @returns {$c.Ptr | null} const char *
+ */
+export function p2_zap_door_action(damgtype, new_doormask) {   // zap.c:6498
+    switch (damgtype) {
+        case ZT_FIRE:
+            return $C`burned`;
+        case ZT_COLD:
+            return $C`shattered`;
+        case ZT_LIGHTNING:
+            return $C`splintered`;
+        default:
+            return new_doormask === D.NODOOR ? $C`disintegrated` : $C`crashed_open`;
+    }
+}
 function ZT_SPELL(x) {
     return 10 + x;
 }
@@ -6852,7 +6878,7 @@ export function $init() {
     flash_str$fltxt.fill(0);
 }
 
-// the undo history (js/phase2/state.js) saves and restores these statics and records
+// the undo history (js/phase2/undo/state.js) saves and restores these statics and records
 $c.statics("zap", () => ({
     item_what$whatbuf, wishcmdassist$wishinfo, wishcmdassist$cardinals, flash_str$fltxt,
     wish_history, wish_history_idx

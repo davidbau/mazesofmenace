@@ -2442,6 +2442,9 @@ async function themeroom_fill_rng(aroom, difficulty) {
                 const _content = await mkobj(RANDOM_CLASS, true);
                 // sp_lev.c:2330-2340: the object lands in the buried chest.
                 if (_content) {
+                    // create_object clears erosion when des.object omits eroded.
+                    _content.oeroded = _content.oeroded2 = 0;
+                    _content.oerodeproof = 0;
                     obj_extract_self(_content);
                     await add_to_container(_chest, _content);
                 }

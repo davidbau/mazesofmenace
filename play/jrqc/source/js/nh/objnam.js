@@ -8,7 +8,7 @@ import { $C } from '../crt/index.js';
 import * as $T from './types.js';
 import { $G } from './globals.js';
 import { Align2amask } from './align.macros.js';
-import { artifact_exists, artifact_light, artifact_name, artiname, find_artifact, glow_color, glow_verb, nartifact_exist, permapoisoned, undiscovered_artifact } from './artifact.js';
+import { artifact_exists, artifact_light, artifact_name, artiname, find_artifact, glow_color, glow_verb, nartifact_exist, p2_artifact_identified, permapoisoned, undiscovered_artifact } from './artifact.js';
 import { ART } from './artilist.h.js';
 import { A } from './attrib.h.js';
 import { isok } from './cmd.js';
@@ -360,7 +360,7 @@ export function obj_is_pname(obj) {   // objnam.c:333
         return FALSE;
     }
     if (!program_state.gameover && !iflags.override_ID) {
-        if (not_fully_identified(obj)) {
+        if (p2_not_fully_identified(obj)) {   /* Phase 2 */
             return FALSE;
         }
     }
@@ -925,8 +925,8 @@ async function xname_flags(obj, cxn_flags) {   // objnam.c:581
                     }
                     break;
                 case SPBOOK_CLASS:
-                    if (typ === SPE_NOVEL) {
-                        /* 3.6 tribute */
+                    if ($c.p2_object_like(typ) === SPE_NOVEL) {
+                        /* 3.6 tribute; Phase 2: a module's novel too */
                         if (!dknown) {
                             $c.strcpy(buf, $C`book`);
                         } else if (nn) {
@@ -1367,7 +1367,7 @@ async function doname_base(obj, doname_flags) {   // objnam.c:1224
         && (obj.otyp === BAG_OF_TRICKS || obj.otyp === HORN_OF_PLENTY
         ? obj.spe === 0 && !known
         : (Is_container(obj) || obj.otyp === STATUE)
-        && !Has_contents(obj))) {
+        && !Has_contents(obj) && !$c.p2_holds_nothing(obj.otyp))) {   /* Phase 2 */
         $c.strcat(new $c.Ptr(prefix, 0), $C`empty `);
     }
     if (bknown && obj.oclass !== COIN_CLASS
@@ -5712,6 +5712,27 @@ export async function safe_qbuf(qbuf, qprefix, qsuffix, obj, func, altfunc, last
     /* assert( strlen(qbuf) < QBUFSZ ); */
     return qbuf;
 }
+/* Phase 2: not_fully_identified() for obj_is_pname(): an identified module
+   artifact counts its curse status and, a box, its lock as known
+   (extensions/API.md "content.artifacts") */
+/**
+ * @param {$T.obj | null} obj struct obj *
+ * @returns {number} boolean
+ */
+export function p2_not_fully_identified(obj) {   // objnam.c:5746
+    const bknown = obj.bknown;
+    const lknown = obj.lknown;
+    if (!p2_artifact_identified(obj.oartifact)) {
+        return not_fully_identified(obj);
+    }
+    obj.bknown = 1;
+    if (Is_box(obj)) {
+        obj.lknown = 1;
+    }
+    const result = not_fully_identified(obj);
+    obj.bknown = (bknown) & 1, obj.lknown = (lknown) & 1;
+    return result;
+}
 function Strcasecpy(dst, src) {
     strcasecpy(dst, src);
 }
@@ -6093,7 +6114,7 @@ export function $init() {
     boots_simple_name$shoes.set([115, 104, 111, 101, 115]);   // "shoes"
 }
 
-// the undo history (js/phase2/state.js) saves and restores these statics and records
+// the undo history (js/phase2/undo/state.js) saves and restores these statics and records
 $c.statics("objnam", () => ({
     xname_flags$xname_full, doname_base$doname_full, obufs, obufidx
 }), (s) => ({

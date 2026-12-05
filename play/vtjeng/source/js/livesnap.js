@@ -88,6 +88,7 @@ import {
 } from './dungeon.js';
 import { dungeon_at } from './dungeon_table.js';
 import { menuOverlay } from './tty_menu.js';
+import { updateToplLines } from './topl.js';
 import { status_hilite_linestr_done, status_hilite_linestr_gather } from './display.js';
 import { isaac64_init } from './isaac64.js';
 import { messageWindow } from './tty_message.js';
@@ -903,11 +904,11 @@ function HistoryState(w) {
     const rows = cw?.data?.length ?? 0;
     const messages = [];
     // topl.c update_topl() puts a newline in gt.toplines where it wraps a
-    // long line, in place of a space, and remember_topl() keeps it. Judge
-    // test: FIELDS 12.2 says line wrapping is a presentation fact, not
-    // included, so the text is written unwrapped, with each such newline a
-    // space again (a line restored from an older record can still hold one).
-    const asC = (text) => text.replaceAll('\n', ' ');
+    // long line, and remember_topl() keeps it; the port keeps the text
+    // unwrapped, with cw.unsplit marking lines written directly (no
+    // newline), so the text is written as C holds it.
+    const cols = s.nhDisplay?.cols ?? 80;
+    const asC = (text, unsplit) => (unsplit ? text : updateToplLines(text, cols).join('\n'));
     for (let i = 0, idx = cw?.maxrow ?? 0; i < rows; ++i, idx = (idx + 1) % rows) {
         if (cw.data[idx]) messages.push({ text: asC(cw.data[idx], cw.unsplit?.[idx]), move: moveOf(cw.moves?.[idx]) });
     }
@@ -2567,9 +2568,45 @@ function PresentationDocument(w) {
         // when the `time` option shows one other than svm.moves.
         statusTimeShown: state.flags.time && state._statusTimeShown != null
             && Number(state._statusTimeShown) !== state.moves ? int64(state._statusTimeShown) : null,
-        extensions: { ...wizardOptions(w),
+        extensions: { ...wizardOptions(w), ...statusHighlights(state),
             ...display?.grid ? { [TTY_SCREEN]: ttyScreen(display, state) } : {} },
     };
+}
+
+// A presentation extension of this port's own: the status-highlight state
+// botl.c keeps from one bot() to the next, which FIELDS 14 leaves out (it has
+// the rules and statusHighlightTurns only). Without it a field still
+// highlighted for a change comes back plain after a reload, and the
+// up/down comparisons that follow differ. Both banks of gb.blstats[2][] are
+// written, each an array indexed by field (BL_*):
+// - `rules`: .hilite_rule (gb.status_hilite_rule), as the rule's position
+//   among its field's rules, which is its place in C's .thresholds list;
+// - STATUS_BANKS: .time (gb.status_hilite_times), .chg
+//   (gb.status_hilite_chg_banks), .percent_value (gb.status_percent_value),
+//   and .a and .val as the port splits them (gb.status_hilite_value,
+//   _compare_value, _percent, _text);
+// - `index`: gn.now_or_before_idx, the bank the last bot() filled;
+// - `moves`: gb.bl_hilite_moves, the turn status_eval_next_unhilite() last ran;
+// - `titleBar`: whether the BL_TITLE or the BL_HP update last set
+//   tty_status[NOW][BL_TITLE]'s colour, which the hitpointbar is drawn in
+//   (js/display.js game._statusTitleBarSource).
+// The import restores them after its own status redraw
+// (js/livesnap_import.js). Only a field rule, or 'hitpointbar', which makes
+// eval_notify_windowport_field() compare BL_HP's percentage with the other
+// bank's, lets this state change what is drawn; without either an import
+// rebuilds what matters of it. So the extension is written only while a
+// field rule exists or 'hitpointbar' is on, and other records stay as they were.
+export const STATUS_HIGHLIGHTS = 'io.github.vtjeng.teleport.status-highlights.v1';
+export const STATUS_BANKS = ['status_hilite_times', 'status_hilite_chg_banks', 'status_percent_value',
+    'status_hilite_value', 'status_hilite_compare_value', 'status_hilite_percent', 'status_hilite_text'];
+function statusHighlights(state) {
+    const { gb, iflags } = state;
+    const rules = (iflags.status_hilites ?? []).filter((r) => r.field !== 'condition');
+    if (!rules.length && !iflags.wc2_hitpointbar) return {};
+    return { [STATUS_HIGHLIGHTS]: { index: gb.now_or_before_idx, moves: gb.bl_hilite_moves,
+        titleBar: state._statusTitleBarSource ?? null,
+        rules: gb.status_hilite_rule.map((bank) => bank.map((r) => (r ? rules.filter((o) => o.field === r.field).indexOf(r) : null))),
+        ...Object.fromEntries(STATUS_BANKS.map((name) => [name, gb[name]])) } };
 }
 
 // A presentation extension of this port's own: the terminal's cells as the

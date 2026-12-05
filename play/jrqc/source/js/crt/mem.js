@@ -133,6 +133,13 @@ export function recArray(T, n) {
     return a;
 }
 /**
+ * Makes a[from], a[from + 1], ... elements of record array a (back-references), after the array
+ * grew or shrank there (Phase 2: the type tables, with the types modules declare).
+ */
+export function adoptElements(a, from) {
+    for (let i = from; i < a.length; i++) { a[i].__arr = a; a[i].__idx = i; }
+}
+/**
  * Element i of a record array as a pointer value (&a[i]): the object, or an
  * ElemPtr outside it. Outside a row of a multidimensional array, the position
  * carries into the neighboring rows (contiguous C layout).
@@ -325,9 +332,18 @@ export function cstrFromText(text) {
     b.set(bytes);
     return new Ptr(b, 0);
 }
+/** Writes `text` (UTF-8) into the C buffer at `p` as a NUL-terminated string of at most `size` - 1 bytes. */
+export function cstrInto(p, text, size) {
+    const bytes = utf8(text).subarray(0, size - 1);
+    p.buf.set(bytes, p.off);
+    p.buf[p.off + bytes.length] = 0;
+    return p;
+}
 const dec = new TextDecoder();
 /** The text of a NUL-terminated C string read as UTF-8 (cstrFromText's inverse). */
 export const cstrToText = (p) => dec.decode(p.buf.subarray(p.off, p.off + cstrlen(p)));
+/** The text of a C char array: the NUL-terminated string at its start. */
+export const charArrayText = (chars) => cstrToText(new Ptr(chars, 0));
 
 /** strlen with C semantics (throws instead of reading past the buffer). */
 export function cstrlen(p) {

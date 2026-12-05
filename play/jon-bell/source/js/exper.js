@@ -522,7 +522,7 @@ export function rndexp(gaining, ulevel, uexp) {
 
 const M2_NASTY_UH = 0x02000000; /* C monflag.h:147 M2_NASTY */
 
-const M1_AMPHIBIOUS_UH = 0x00080000; /* C monflag.h M1_AMPHIBIOUS */
+const M1_AMPHIBIOUS_UH = 0x00000200; /* C monflag.h M1_AMPHIBIOUS */
 
 const MAGICAL_BREATHING_IDX_UH = 52; /* C prop.h MAGICAL_BREATHING */
 
@@ -530,11 +530,10 @@ const MAGICAL_BREATHING_IDX_UH = 52; /* C prop.h MAGICAL_BREATHING */
 function _extra_nasty_uh(row) { return ((row[7] | 0) & M2_NASTY_UH) !== 0; }
 
 /* C worn.c:717-736 find_mac — canonical port imported from worn.js */
-/* C Amphibious := Breathless || amphibious(youmonst.data); the same read
- * js/teleport.js:1060 Amphibious_hero() uses. */
+/* C youprop.h: magical breathing or an amphibious form. */
 function _Amphibious_uh() {
     const p = game.u?.uprops?.[MAGICAL_BREATHING_IDX_UH];
-    if (p && ((p.intrinsic | 0) || (p.extrinsic | 0)) && !(p.blocked | 0))
+    if (p && ((p.intrinsic | 0) || (p.extrinsic | 0)))
         return true;
     const d = game.youmonst?.data;
     return !!d && ((d.mflags1 | 0) & M1_AMPHIBIOUS_UH) !== 0;
