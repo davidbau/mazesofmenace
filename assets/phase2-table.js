@@ -263,19 +263,49 @@ function scatter(teams){
     sx=v=>L+(W-L-R)*v/100,sy=v=>H-B-(H-T-B)*v/100;
   const shown=teams.filter(t=>t.correctness.score!==null&&["current","provisional"].includes(t.maintainability.status)&&t.maintainability.score!==null);
   if(!shown.length)return "";
-  // Every dot is an obstacle for every label (label rows are y+4).  Labels
-  // sit right of their dot, or left where they would run past the edge; one
-  // that would collide tries the other side, then drops a row.
-  const placed=shown.map(t=>{const x=sx(t.correctness.score),y=sy(t.maintainability.score);return {ly:y+F/3,x0:x-5,x1:x+5};});
-  const pts=shown.map(t=>{const x=sx(t.correctness.score),y=sy(t.maintainability.score),
-      cached=t.maintainability.status==="provisional";
-    const label=`${t.owner}${cached?"*":""}`,w=0.56*F*label.length,
-      clash=(side,ly)=>placed.some(p=>Math.abs(p.ly-ly)<F&&p.x0<(side?x-7:x+7+w)&&(side?x-7-w:x+7)<p.x1);
-    let left=x+7+w>W-4,ly=y+F/3;
-    if(clash(left,ly)&&!(left?x+7+w>W-4:x-7-w<L)&&!clash(!left,ly))left=!left;
-    while(clash(left,ly))ly+=F;
-    const lx=left?x-7:x+7;placed.push({ly,x0:left?x-7-w:x+7,x1:left?x-7:x+7+w});
-    return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}${cached?" (provisional: readability cached from an earlier revision)":""}</title></circle><text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}"${left?' text-anchor="end"':''}>${escape(label)}</text></g>`;}).join("");
+  // Each label sits next to its dot: right, left, or centered below.  The
+  // positions of all labels are chosen together: the assignment where no
+  // label overlaps another label (or a dot), preferring right, then left, then
+  // below.  Only if none is clear does a label move a row away from its dot.
+  // One unit is one pixel.
+  const dots=shown.map(t=>({t,x:sx(t.correctness.score),y:sy(t.maintainability.score),
+    label:`${t.owner}${t.maintainability.status==="provisional"?"*":""}`}));
+  // Label widths in the page's own font, measured (an estimate overstates them).
+  const ctx=document.createElement("canvas").getContext("2d");
+  ctx.font=`${F}px ${getComputedStyle(graphs).fontFamily}`;
+  for(const d of dots)d.w=ctx.measureText(d.label).width;
+  const POS=["right","left","below"],PREF={right:0,left:1,below:2};
+  const rect=(d,pos,dy=0)=>pos==="below"
+    ?{x0:d.x-d.w/2,x1:d.x+d.w/2,y0:d.y+6+dy,y1:d.y+6+F+dy}
+    :{x0:pos==="left"?d.x-7-d.w:d.x+7,x1:pos==="left"?d.x-7:d.x+7+d.w,y0:d.y-0.6*F+dy,y1:d.y+0.4*F+dy};
+  const anchor=(d,pos,dy=0)=>pos==="below"?{x:d.x,y:d.y+5+F+dy,a:"middle"}
+    :{x:pos==="left"?d.x-7:d.x+7,y:d.y+F/3+dy,a:pos==="left"?"end":"start"};
+  // Two labels whose ends merely touch (a few pixels) do not count as overlapping.
+  const TOUCH=4;
+  const hit=(a,b,slack=0)=>a.x0+slack<b.x1&&b.x0+slack<a.x1&&a.y0<b.y1&&b.y0<a.y1;
+  const fits=r=>r.x0>=L+2&&r.x1<=W-4&&r.y1<=H-B-2;
+  const dotBox=d=>({x0:d.x-5,x1:d.x+5,y0:d.y-5,y1:d.y+5});
+  const cost=pos=>{let c=0;const rs=dots.map((d,i)=>rect(d,pos[i]));
+    rs.forEach((r,i)=>{if(!fits(r))c+=1000;c+=PREF[pos[i]];
+      dots.forEach((e,k)=>{if(k!==i&&hit(r,dotBox(e)))c+=10;});
+      for(let k=i+1;k<rs.length;k++)if(hit(r,rs[k],TOUCH))c+=100;});return c;};
+  let best=dots.map(d=>fits(rect(d,"right"))?"right":"left"),bestCost=cost(best);
+  if(dots.length<=10){
+    const n=dots.length,pos=Array(n).fill("right");
+    const search=i=>{if(i===n){const c=cost(pos);if(c<bestCost){bestCost=c;best=[...pos];}return;}
+      for(const p of POS){pos[i]=p;search(i+1);}};
+    search(0);
+  }
+  const offsets=dots.map(()=>0);
+  dots.forEach((d,i)=>{const others=()=>dots.map((e,k)=>k===i?null:rect(e,best[k],offsets[k])).filter(Boolean);
+    while(offsets[i]<6*F&&others().some(r=>hit(rect(d,best[i],offsets[i]),r,TOUCH)))offsets[i]+=F;});
+  // A label moved away from its dot gets a thin leader line to the nearest
+  // point of its box.
+  const leader=(d,i)=>{if(!offsets[i])return "";const r=rect(d,best[i],offsets[i]);
+    const px=Math.min(Math.max(d.x,r.x0),r.x1),py=Math.min(Math.max(d.y,r.y0),r.y1);
+    return `<line class="leader" x1="${d.x.toFixed(1)}" y1="${d.y.toFixed(1)}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}"/>`;};
+  const pts=dots.map((d,i)=>{const t=d.t,cached=t.maintainability.status==="provisional",a=anchor(d,best[i],offsets[i]);
+    return `<g>${leader(d,i)}<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="4"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}${cached?" (provisional: readability cached from an earlier revision)":""}</title></circle><text x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}"${a.a!=="start"?` text-anchor="${a.a}"`:""}>${escape(d.label)}</text></g>`;}).join("");
   const note=shown.some(t=>t.maintainability.status==="provisional")
     ?`<p class="muted">* A provisional total: its readability is a cached measure (†), taken on an earlier revision, until the weekly measurement reaches the team's current code.</p>`:"";
   return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correctness versus Maintainability"><path d="M${L} ${T}V${H-B}H${W-R}"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">Correctness (0-100)</text><text x="${F}" y="${(T+H-B)/2}" transform="rotate(-90 ${F} ${(T+H-B)/2})" text-anchor="middle">Maintainability (0-100)</text>`

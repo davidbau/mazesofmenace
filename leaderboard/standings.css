@@ -33,7 +33,10 @@ section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding
 /* The scatter is drawn at the column's pixel width (phase2-table.js), so its
    text is the score table's size, larger than the fine print. */
 .scatter text { fill: var(--ink); font-size: 16px; }
+/* a halo in the page colour keeps a label legible over leader lines and dots */
+.scatter g > text { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
 .scatter .tick text { fill: var(--muted); font-size: 16px; }
+.scatter .leader { stroke: var(--muted); stroke-width: 1; }
 .progress .progress-line { fill: none; stroke-width: 2; }
 .performance { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 18em),1fr)); gap: 1em; }
 .performance article { padding: 1em; background: var(--wash); }
