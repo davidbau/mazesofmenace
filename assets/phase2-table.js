@@ -263,10 +263,11 @@ function scatter(teams){
     sx=v=>L+(W-L-R)*v/100,sy=v=>H-B-(H-T-B)*v/100;
   const shown=teams.filter(t=>t.correctness.score!==null&&["current","provisional"].includes(t.maintainability.status)&&t.maintainability.score!==null);
   if(!shown.length)return "";
-  // Each label sits next to its dot: right, left, or centered below.  The
-  // positions of all labels are chosen together: the assignment where no
-  // label overlaps another label (or a dot), preferring right, then left, then
-  // below.  Only if none is clear does a label move a row away from its dot.
+  // Each label sits next to its dot: right, left, centered below, or centered
+  // above.  The positions of all labels are chosen together: the assignment
+  // where no label overlaps another label (or a dot), preferring right, then
+  // left, below, above.  Only if none is clear does a label move a row away
+  // from its dot.
   // One unit is one pixel.
   const dots=shown.map(t=>({t,x:sx(t.correctness.score),y:sy(t.maintainability.score),
     label:`${t.owner}${t.maintainability.status==="provisional"?"*":""}`}));
@@ -274,27 +275,38 @@ function scatter(teams){
   const ctx=document.createElement("canvas").getContext("2d");
   ctx.font=`${F}px ${getComputedStyle(graphs).fontFamily}`;
   for(const d of dots)d.w=ctx.measureText(d.label).width;
-  const POS=["right","left","below"],PREF={right:0,left:1,below:2};
-  const rect=(d,pos,dy=0)=>pos==="below"
-    ?{x0:d.x-d.w/2,x1:d.x+d.w/2,y0:d.y+6+dy,y1:d.y+6+F+dy}
+  const POS=["right","left","below","above"],PREF={right:0,left:1,below:2,above:3};
+  const rect=(d,pos,dy=0)=>pos==="below"?{x0:d.x-d.w/2,x1:d.x+d.w/2,y0:d.y+6+dy,y1:d.y+6+F+dy}
+    :pos==="above"?{x0:d.x-d.w/2,x1:d.x+d.w/2,y0:d.y-6-F+dy,y1:d.y-6+dy}
     :{x0:pos==="left"?d.x-7-d.w:d.x+7,x1:pos==="left"?d.x-7:d.x+7+d.w,y0:d.y-0.6*F+dy,y1:d.y+0.4*F+dy};
   const anchor=(d,pos,dy=0)=>pos==="below"?{x:d.x,y:d.y+5+F+dy,a:"middle"}
+    :pos==="above"?{x:d.x,y:d.y-9+dy,a:"middle"}
     :{x:pos==="left"?d.x-7:d.x+7,y:d.y+F/3+dy,a:pos==="left"?"end":"start"};
   // Two labels whose ends merely touch (a few pixels) do not count as overlapping.
   const TOUCH=4;
   const hit=(a,b,slack=0)=>a.x0+slack<b.x1&&b.x0+slack<a.x1&&a.y0<b.y1&&b.y0<a.y1;
-  const fits=r=>r.x0>=L+2&&r.x1<=W-4&&r.y1<=H-B-2;
+  const fits=r=>r.x0>=L+2&&r.x1<=W-4&&r.y0>=2&&r.y1<=H-B-2;
   const dotBox=d=>({x0:d.x-5,x1:d.x+5,y0:d.y-5,y1:d.y+5});
-  const cost=pos=>{let c=0;const rs=dots.map((d,i)=>rect(d,pos[i]));
-    rs.forEach((r,i)=>{if(!fits(r))c+=1000;c+=PREF[pos[i]];
-      dots.forEach((e,k)=>{if(k!==i&&hit(r,dotBox(e)))c+=10;});
-      for(let k=i+1;k<rs.length;k++)if(hit(r,rs[k],TOUCH))c+=100;});return c;};
+  // The cost of label i at position p, given the labels before it: its own
+  // fit and preference, dots it covers, and labels 0..i-1 it overlaps.
+  const own=(i,p)=>{const r=rect(dots[i],p);let c=PREF[p]+(fits(r)?0:1000);
+    dots.forEach((e,k)=>{if(k!==i&&hit(r,dotBox(e)))c+=10;});return c;};
+  const pair=(i,p,k,q)=>hit(rect(dots[i],p),rect(dots[k],q),TOUCH)?100:0;
+  const cost=pos=>pos.reduce((c,p,i)=>c+own(i,p)+pos.slice(0,i).reduce((s,q,k)=>s+pair(i,p,k,q),0),0);
   let best=dots.map(d=>fits(rect(d,"right"))?"right":"left"),bestCost=cost(best);
-  if(dots.length<=10){
-    const n=dots.length,pos=Array(n).fill("right");
-    const search=i=>{if(i===n){const c=cost(pos);if(c<bestCost){bestCost=c;best=[...pos];}return;}
-      for(const p of POS){pos[i]=p;search(i+1);}};
-    search(0);
+  const n=dots.length;
+  if(n<=10){
+    // Exhaustive, pruned: a partial assignment already costing as much as
+    // the best complete one is abandoned.
+    const pos=Array(n);
+    const search=(i,c)=>{if(c>=bestCost)return;if(i===n){bestCost=c;best=[...pos];return;}
+      for(const p of POS){pos[i]=p;let add=own(i,p);for(let k=0;k<i;k++)add+=pair(i,p,k,pos[k]);search(i+1,c+add);}};
+    search(0,0);
+  }else{
+    // Many teams: improve one label at a time until nothing improves.
+    for(let changed=true,pass=0;changed&&pass<20;pass++){changed=false;
+      for(let i=0;i<n;i++)for(const p of POS){const trial=[...best];trial[i]=p;const c=cost(trial);
+        if(c<bestCost){bestCost=c;best=trial;changed=true;}}}
   }
   const offsets=dots.map(()=>0);
   dots.forEach((d,i)=>{const others=()=>dots.map((e,k)=>k===i?null:rect(e,best[k],offsets[k])).filter(Boolean);
