@@ -292,21 +292,28 @@ function scatter(teams){
   const own=(i,p)=>{const r=rect(dots[i],p);let c=PREF[p]+(fits(r)?0:1000);
     dots.forEach((e,k)=>{if(k!==i&&hit(r,dotBox(e)))c+=10;});return c;};
   const pair=(i,p,k,q)=>hit(rect(dots[i],p),rect(dots[k],q),TOUCH)?100:0;
-  const cost=pos=>pos.reduce((c,p,i)=>c+own(i,p)+pos.slice(0,i).reduce((s,q,k)=>s+pair(i,p,k,q),0),0);
-  let best=dots.map(d=>fits(rect(d,"right"))?"right":"left"),bestCost=cost(best);
+  // Search only where labels can collide.  Two labels are linked if any of
+  // their positions could overlap each other, or one could cover the other's
+  // dot.  A label with no links takes its preferred position that fits; each
+  // group of linked labels is searched on its own, exhaustively and pruned (a
+  // partial layout already costing as much as the best found is abandoned).
   const n=dots.length;
-  if(n<=10){
-    // Exhaustive, pruned: a partial assignment already costing as much as
-    // the best complete one is abandoned.
-    const pos=Array(n);
-    const search=(i,c)=>{if(c>=bestCost)return;if(i===n){bestCost=c;best=[...pos];return;}
-      for(const p of POS){pos[i]=p;let add=own(i,p);for(let k=0;k<i;k++)add+=pair(i,p,k,pos[k]);search(i+1,c+add);}};
+  const linked=(i,k)=>POS.some(p=>{const r=rect(dots[i],p);return hit(r,dotBox(dots[k]))
+    ||POS.some(q=>hit(r,rect(dots[k],q),TOUCH)||hit(rect(dots[k],q),dotBox(dots[i])));});
+  const best=dots.map(d=>POS.find(p=>fits(rect(d,p)))??"right");
+  const seen=new Array(n).fill(false);
+  for(let s0=0;s0<n;s0++){
+    if(seen[s0])continue;
+    const group=[s0];seen[s0]=true;
+    for(let g=0;g<group.length;g++)for(let k=0;k<n;k++)if(!seen[k]&&linked(group[g],k)){seen[k]=true;group.push(k);}
+    if(group.length===1)continue;
+    let groupBest=null,groupCost=Infinity;const pos={};
+    const search=(g,c)=>{if(c>=groupCost)return;if(g===group.length){groupCost=c;groupBest={...pos};return;}
+      const i=group[g];
+      for(const p of POS){let add=own(i,p);for(let h=0;h<g;h++)add+=pair(i,p,group[h],pos[group[h]]);pos[i]=p;search(g+1,c+add);}
+      delete pos[i];};
     search(0,0);
-  }else{
-    // Many teams: improve one label at a time until nothing improves.
-    for(let changed=true,pass=0;changed&&pass<20;pass++){changed=false;
-      for(let i=0;i<n;i++)for(const p of POS){const trial=[...best];trial[i]=p;const c=cost(trial);
-        if(c<bestCost){bestCost=c;best=trial;changed=true;}}}
+    for(const i of group)best[i]=groupBest[i];
   }
   const offsets=dots.map(()=>0);
   dots.forEach((d,i)=>{const others=()=>dots.map((e,k)=>k===i?null:rect(e,best[k],offsets[k])).filter(Boolean);
