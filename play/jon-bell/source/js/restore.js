@@ -31,7 +31,7 @@ import { In_hell, Is_branchlev, on_level, assign_level, ledger_no } from './dung
 import { deltrap } from './trap.js';
 import { restore_cham, hide_monst, hideunder, set_ustuck } from './mon.js';
 import { restore_luadata, l_nhcore_call, NHCORE_RESTORE_OLD_GAME } from './nhlua.js';
-import { regions_rest_snapshot } from './region.js';
+import { regions_rest_snapshot, regions_copy_snapshot } from './region.js';
 import { restore_timer_order, restore_timers_level, run_timers } from './timeout.js';
 import { mon_catchup_elapsed_time } from './dog.js';
 import { stored_level, savefile_name, NOT_SAVED, isSavedGameKey, merge_c_struct, SAVED_CONTAINER_FIELDS, C_FLAG_FIELDS, C_CONTEXT_FIELDS } from './save.js';
@@ -800,6 +800,7 @@ export async function dorecover(save) {
         for (let mon = snap.fmon; mon; mon = mon.nmon)
             if (mon.isshk) restshk(mon, false);
         if (snap.timers) restore_timer_order(snap.timers);
+        regions_copy_snapshot(snap.regions, g.moves, snap.omoves);
         restdamage_reverse(snap.level);
         // REST_LEVELS skips catch-up and shape changes at :1201, after the
         // placement loop. Overlaps on an inactive level still report here.
@@ -1152,7 +1153,7 @@ export async function restore_preamble() {
     g.context.move = 0;
     g.program_state.in_moveloop = 1;
     const { rcfile_mention_decor } = await import('./allmain.js');
-    rcfile_mention_decor(); /* C allmain.c:601, resuming */
+    await rcfile_mention_decor(); /* C allmain.c:601, resuming */
 }
 
 /* C restore.c:1035 trickery(reason) */

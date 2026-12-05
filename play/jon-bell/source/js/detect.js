@@ -291,12 +291,12 @@ export function map_monst(mtmp, showtail) {
  * trapped closed doors, and hidden / not-currently-spottable monsters.  It
  * draws core RNG when sense_trap hallucinates an object. Discovery flashes
  * use FOUND_FLASH_COUNT=6; monster glyphs draw from the display RNG. */
-/* C detect.c:895-955 detect_obj_traps(objlist, show_them, how, ft): check a
+/* C detect.c:895-955 await detect_obj_traps(objlist, show_them, how, ft): check a
  * list of objects for chest traps; return 1 (OTRAP_HERE) if found at <ux,uy>,
  * 2 (OTRAP_THERE) if found at some other spot, 3 if both, 0 otherwise;
  * optionally update the map to show where such traps were found.  `ft` is
  * non-null when called by findone(); its x/y are C's ft_cc. */
-function detect_obj_traps(objlist, show_them, how, ft) {
+async function detect_obj_traps(objlist, show_them, how, ft) {
     let result = OTRAP_NONE;
     const trapglyph = ft ? trap_to_glyph({ ttyp: TRAPPED_CHEST }) : null;
     for (let otmp = objlist; otmp; otmp = otmp.nobj) {
@@ -314,7 +314,7 @@ function detect_obj_traps(objlist, show_them, how, ft) {
             observe_object(otmp);
             result |= u_at(xp.value, yp.value) ? OTRAP_HERE : OTRAP_THERE;
             if (ft) {
-                flash_glyph_at(xp.value, yp.value, trapglyph, FOUND_FLASH_COUNT);
+                await flash_glyph_at(xp.value, yp.value, trapglyph, FOUND_FLASH_COUNT);
             }
             if (show_them) {
                 sense_trap({ tx: xp.value, ty: yp.value, ttyp: TRAPPED_CHEST, tseen: 1 }, xp.value, yp.value, how);
@@ -326,12 +326,12 @@ function detect_obj_traps(objlist, show_them, how, ft) {
             }
         }
         if (Has_contents(otmp))
-            result |= detect_obj_traps(otmp.cobj, show_them, how, ft);
+            result |= await detect_obj_traps(otmp.cobj, show_them, how, ft);
     }
     return result;
 }
 
-function findone(zx, zy, found) {
+async function findone(zx, zy, found) {
     found.x = zx; found.y = zy; /* ft_cc, detect.c:1648 */
     const lev = game.level?.at(zx, zy);
     if (!lev) return;
@@ -342,7 +342,7 @@ function findone(zx, zy, found) {
         mtmp = null;
 
     if (lev.typ === SDOOR) {
-        flash_glyph_at(zx, zy, cmap_glyph(lev.horizontal ? S_hcdoor : S_vcdoor), FOUND_FLASH_COUNT);
+        await flash_glyph_at(zx, zy, cmap_glyph(lev.horizontal ? S_hcdoor : S_vcdoor), FOUND_FLASH_COUNT);
         /* C detect.c:1657-1662: cvt_sdoor_to_door → typ=DOOR; reveal. */
         cvt_sdoor_to_door(lev);
         recalc_block_point(zx, zy);
@@ -362,7 +362,7 @@ function findone(zx, zy, found) {
         }
         found.num_sdoors++;
     } else if (lev.typ === SCORR) {
-        flash_glyph_at(zx, zy, cmap_glyph(S_corr), FOUND_FLASH_COUNT);
+        await flash_glyph_at(zx, zy, cmap_glyph(S_corr), FOUND_FLASH_COUNT);
         /* C detect.c:1663-1670: magic_map_background, then foundone. */
         lev.typ = CORR;
         unblock_point(zx, zy);
@@ -384,7 +384,7 @@ function findone(zx, zy, found) {
 
     /* C detect.c:1672-1679: an unseen, non-statue trap is revealed. */
     if (ttmp && !ttmp.tseen && (ttmp.ttyp | 0) !== STATUE_TRAP) {
-        flash_glyph_at(zx, zy, trap_to_glyph(ttmp), FOUND_FLASH_COUNT);
+        await flash_glyph_at(zx, zy, trap_to_glyph(ttmp), FOUND_FLASH_COUNT);
         ttmp.tseen = 1;
         sense_trap(ttmp, zx, zy, 0);
         foundone(zx, zy, GLYPHCLS_TRAP);
@@ -394,27 +394,27 @@ function findone(zx, zy, found) {
     if (lev.typ === DOOR
         && (lev.doormask & (D_CLOSED | D_LOCKED))
         && (lev.doormask & D_TRAPPED)) {
-        flash_glyph_at(zx, zy, trap_to_glyph({ ttyp: TRAPPED_DOOR }), FOUND_FLASH_COUNT);
+        await flash_glyph_at(zx, zy, trap_to_glyph({ ttyp: TRAPPED_DOOR }), FOUND_FLASH_COUNT);
         sense_trap({ tx: zx, ty: zy, ttyp: TRAPPED_DOOR, tseen: 1 }, zx, zy, 0);
         foundone(zx, zy, GLYPHCLS_TRAP);
         found.num_traps = (found.num_traps + 1) & 0xff;
     }
 
     /* C detect.c:1687-1693: trapped chests. */
-    detect_obj_traps(game.level?.buriedobjlist, true, 0, found);
-    detect_obj_traps(game.fobj, true, 0, found);
-    if (mtmp) detect_obj_traps(mtmp.minvent, true, 0, found);
-    if (u_at(zx, zy)) detect_obj_traps(game.invent, true, 0, found);
+    await detect_obj_traps(game.level?.buriedobjlist, true, 0, found);
+    await detect_obj_traps(game.fobj, true, 0, found);
+    if (mtmp) await detect_obj_traps(mtmp.minvent, true, 0, found);
+    if (u_at(zx, zy)) await detect_obj_traps(game.invent, true, 0, found);
 
     /* C detect.c:1695-1721: hidden / unspottable monster. */
     if (mtmp && (!canspotmon(mtmp) || mtmp.mundetected || mtmp.m_ap_type)) {
         if (mtmp.m_ap_type) {
-            flash_glyph_at(zx, zy, mon_to_glyph(mtmp), FOUND_FLASH_COUNT);
+            await flash_glyph_at(zx, zy, mon_to_glyph(mtmp), FOUND_FLASH_COUNT);
             seemimic(mtmp); /* detect.c:1699: also unblocks a boulder-mimic's vision */
             found.num_mons++;
         } else if (mtmp.mundetected
                    && (is_hider(mtmp.data) || hides_under(mtmp.data) || mtmp.data?.mlet === S_EEL)) {
-            flash_glyph_at(zx, zy, mon_to_glyph(mtmp), FOUND_FLASH_COUNT);
+            await flash_glyph_at(zx, zy, mon_to_glyph(mtmp), FOUND_FLASH_COUNT);
             mtmp.mundetected = 0;
             newsym(zx, zy);
             found.num_mons++;
@@ -422,7 +422,7 @@ function findone(zx, zy, found) {
         /* C5 detect.c:1712-1720 tests the remembered glyph, not the screen. */
         if (lev.remembered_glyph?.cls !== GLYPHCLS_INVIS) {
             if (!canspotmon(mtmp)) {
-                flash_glyph_at(zx, zy, { ch: 'I', color: NO_COLOR, cls: GLYPHCLS_INVIS }, FOUND_FLASH_COUNT);
+                await flash_glyph_at(zx, zy, { ch: 'I', color: NO_COLOR, cls: GLYPHCLS_INVIS }, FOUND_FLASH_COUNT);
                 map_invisible(zx, zy);
                 found.num_invis++;
             }
@@ -430,7 +430,7 @@ function findone(zx, zy, found) {
             found.num_kept_invis++;
         }
     } else if (unmap_invisible(zx, zy)) {
-        flash_glyph_at(zx, zy, { ch: 'I', color: NO_COLOR, cls: GLYPHCLS_INVIS }, FOUND_FLASH_COUNT);
+        await flash_glyph_at(zx, zy, { ch: 'I', color: NO_COLOR, cls: GLYPHCLS_INVIS }, FOUND_FLASH_COUNT);
         found.num_cleared_invis++;
     }
 }
@@ -454,8 +454,8 @@ export async function findit() {
         num_mons: 0, num_invis: 0, num_cleared_invis: 0, num_kept_invis: 0,
     };
     /* C detect.c:1816: do_clear_area(u.ux, u.uy, BOLT_LIM, findone, &found). */
-    do_clear_area(g.u.ux | 0, g.u.uy | 0, BOLT_LIM,
-                  findone, found, true);
+    await do_clear_area_async(g.u.ux | 0, g.u.uy | 0, BOLT_LIM,
+                              findone, found, true);
 
     /* C detect.c:1819-1822: k = count of distinct categories present (0..4). */
     const k = (found.num_sdoors ? 1 : 0) + (found.num_scorrs ? 1 : 0)
@@ -2292,13 +2292,13 @@ async function display_trap_map(cursed_src) {
     const wasConstrained = unconstrain_map();
     g._sensed_at_hero = false;
     try {
-        detect_obj_traps(g.level?.buriedobjlist, true, cursed_src, null);
-        detect_obj_traps(g.fobj, true, cursed_src, null);
+        await detect_obj_traps(g.level?.buriedobjlist, true, cursed_src, null);
+        await detect_obj_traps(g.fobj, true, cursed_src, null);
         for (let mon = g.fmon; mon; mon = mon.nmon) {
             if ((mon.mhp | 0) < 1 || (mon.isgd && !mon.mx)) continue;
-            detect_obj_traps(mon.minvent, true, cursed_src, null);
+            await detect_obj_traps(mon.minvent, true, cursed_src, null);
         }
-        detect_obj_traps(g.invent, true, cursed_src, null);
+        await detect_obj_traps(g.invent, true, cursed_src, null);
         for (let t = g.ftrap; t; t = t.ntrap)
             sense_trap(t, 0, 0, cursed_src);
         const doors = g.level?.doors || [];
@@ -2342,11 +2342,11 @@ export async function trap_detect(sobj) {
         lists.push(mon.minvent);
     }
     for (const l of lists) {
-        const tr = detect_obj_traps(l, false, 0, null);
+        const tr = await detect_obj_traps(l, false, 0, null);
         if (tr & OTRAP_THERE) { await display_trap_map(cursed_src); return 0; }
         if (tr) found = true;
     }
-    if (detect_obj_traps(g.invent, false, 0, null)) found = true;
+    if (await detect_obj_traps(g.invent, false, 0, null)) found = true;
     const doors = g.level?.doors || [];
     for (let d = 0; d < (g.level?.doorindex | 0) && d < doors.length; d++) {
         const cc = doors[d];

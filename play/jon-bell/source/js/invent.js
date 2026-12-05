@@ -1843,7 +1843,7 @@ async function _display_pickinv_window(lets, want_reply) {
      * (wintty.c:3684-3702), and bot() then rewrote the text; render_status
      * cl_end()s only when finalx shrank (wintty.c:5252-5255), so the map
      * stays past the status end. */
-    if ((result.winRows | 0) >= 22 && _threeStatusLines())
+    if ((result.winRows | 0) >= 21 && _threeStatusLines())
         status_r1_docorner(Math.max(1, (result.WIN_COL | 0) - 1), true);
     return result.selectedObj ? result.selectedObj.invlet : result.cancelled ? 27 : 0;
 }

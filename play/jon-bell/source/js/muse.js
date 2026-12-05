@@ -851,7 +851,7 @@ export async function munslime(mon, by_you) {
                 remove_monster(mon.mx, mon.my);
                 newsym(mon.mx, mon.my);
                 place_monster(mon, t.tx, t.ty);
-                if (mon.wormno) worm_move(mon);
+                if (mon.wormno) await worm_move(mon);
                 newsym(mon.mx, mon.my);
                 if (vis) await pline('%s %s %s %s fire trap!', Mnam, vtense('Someone', locomotion(mptr, 'move')), mptr.mlet === 5 || mptr.mlet === 25 ? 'over' : 'onto', t.tseen ? 'the' : 'a');
             }
@@ -2025,7 +2025,7 @@ export async function mreadmsg(mtmp, otmp) {
          * silently under !flags.acoustics/Deaf (pline.c:441), leaving
          * muse.c:887's PLNMSG_enum marker intact so :911 skips trycall(). */
         if (tpindicator)
-            flash_mon(mtmp); /* C muse.c:284-285; consumes display RNG. */
+            await flash_mon(mtmp); /* C muse.c:284-285; consumes display RNG. */
     }
     if (mtmp.mconf) {
         /* C muse.c:286-288 */
@@ -2732,7 +2732,7 @@ export async function use_defensive(mtmp) {
         newsym(mtmp.mx, mtmp.my); /* update old location */
         place_monster(mtmp, game.trapx, game.trapy);
         if (mtmp.wormno)
-            worm_move(mtmp);
+            await worm_move(mtmp);
         newsym(game.trapx, game.trapy);
 
         await migrate_to_level(mtmp, ledger_no(game.u.uz) + 1, MIGR_RANDOM, null);
@@ -2813,7 +2813,7 @@ export async function use_defensive(mtmp) {
         newsym(mtmp.mx, mtmp.my); /* update old location */
         place_monster(mtmp, game.trapx, game.trapy);
         if (mtmp.wormno)
-            worm_move(mtmp);
+            await worm_move(mtmp);
         maybe_unhide_at(mtmp.mx, mtmp.my);
         newsym(game.trapx, game.trapy);
         /* 0: 'no object' rather than STRANGE_OBJECT; FALSE: obj not seen */
@@ -3041,7 +3041,7 @@ export async function use_misc(mtmp) {
         place_monster(mtmp, game.trapx, game.trapy);
         maybe_unhide_at(game.trapx, game.trapy);
         if (mtmp.wormno)
-            worm_move(mtmp);
+            await worm_move(mtmp);
         newsym(game.trapx, game.trapy);
         await newcham(mtmp, null, NC_SHOW_MSG);
         return 2;

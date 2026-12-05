@@ -80,7 +80,10 @@ function organiserHarnessName(rc) {
     }
     const bytes = new TextEncoder().encode(name);
     const n = bytes.indexOf(0);
-    return String.fromCharCode(...bytes.slice(0, Math.min(n < 0 ? bytes.length : n, 31)));
+    const given = String.fromCharCode(...bytes.slice(0, Math.min(n < 0 ? bytes.length : n, 31)));
+    // sys/unix/sysconf GENERICUSERS; role.c:1671-1683 checks before suffix parsing.
+    return 'play player game games nethack nethacker ec2-user'.split(' ').includes(given.split('-')[0])
+        ? '' : given;
 }
 
 export class NethackGame {

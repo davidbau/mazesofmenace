@@ -15,7 +15,7 @@ import { save_engravings } from './engrave.js';
 import { maxledgerno } from './dungeon.js';
 import { dmonsfree } from './mon.js';
 import { forget_temple_entry } from './priest.js';
-import { regions_save_snapshot } from './region.js';
+import { regions_save_snapshot, regions_copy_snapshot } from './region.js';
 import { worms_save_snapshot } from './worm.js';
 import { object_runtime_save_snapshot } from './o_init.js';
 import { bubbles_save_snapshot, bubbles_clear_level, bubbles_copy_snapshot } from './mkmaze.js';
@@ -642,6 +642,7 @@ export async function dosave0() {
                         // read rebuilds monster occupancy and reports overlaps.
                         await restmonchn_place_diagnostics(snap.fmon, snap.worms);
                         if (snap.timers) restore_timer_order(snap.timers);
+                        regions_copy_snapshot(snap.regions, g.moves, snap.omoves);
                         if (!snap.bubbles)
                             continue;
                         snap.bubbles = await bubbles_copy_snapshot(snap.bubbles, snap.level);

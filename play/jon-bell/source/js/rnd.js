@@ -136,10 +136,12 @@ export function rn2_on_display_rng(x) {
 
 // C ref: rn2(x) — random number 0..x-1
 export function rn2(x) {
-    /* C rnd.c:97-103: the x <= 0 guard is compiled out of a RELEASED build;
-     * RND_mod gives what the organiser's arm64 Mac computes. */
+    // C rnd.c:97-103: the WIP guard returns zero without drawing from ISAAC.
+    // Its blocking impossible() message is emitted by async callers.
     let val;
-    if (_rngResultTape !== null) {
+    if (x <= 0) {
+        val = 0;
+    } else if (_rngResultTape !== null) {
         // Result-tape: popped value is the C-side rn2(x) return,
         // already in [0, x-1]. If popped >= x, JS is calling rn2 with
         // a different N than C did at this step (Cardinal Rule 2

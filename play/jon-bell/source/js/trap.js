@@ -642,7 +642,7 @@ export async function monkilled_dies(mtmp, fltxt, nocorpse) {
      * Without it the tail segments stay in worm.js's occupancy map after
      * dmonsfree() zeroes the monster, and a later m_at() finds a phantom. */
     if (mtmp.wormno)
-        wormgone(mtmp);
+        await wormgone(mtmp);
     /* C mon.c:2798-2800, the last thing m_detach() does (before mondied's
      * corpse roll): "hero is thrown from his steed when it dies" —
      * dismount_steed(DISMOUNT_GENERIC), silent, landing_spot rn2s first.
@@ -1797,7 +1797,7 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
 
     let dist = distmin(x1, y1, x2, y2);
     let x = x1, y = y1;
-    const bhitpos = (g.bhitpos ||= { x: 0, y: 0 });
+    const bhitpos = g.bhitpos = ((g.gb ||= {}).bhitpos ||= { x: 0, y: 0 });
     bhitpos.x = x1; bhitpos.y = y1;
     const dx = Math.sign(x2 - x1) | 0;
     const dy = Math.sign(y2 - y1) | 0;

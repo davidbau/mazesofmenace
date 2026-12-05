@@ -43,7 +43,7 @@ import { OBJ_FLOOR, OBJ_DELETED, is_pit, IS_STWALL, IS_TREE, Is_rogue_level, NEE
          NC_SHOW_MSG, ARM, HEAD, ROOM, CORR, GPCOORDS_NONE, GPCOORDS_COMFULL,
          /* maybe_spin_web (monmove.c:1267) */ IS_OBSTRUCTED, STAIRS, LADDER, IRONBARS, WEB, In_sokoban } from './const.js';
 import { newsym, canspotmon, canseemon, topl_force_break_now, capture_flushed_cells, flush_pending_messages, _topline_more_pending, _more_never_dismissed, sensemon, Unaware, swallowed, Deaf } from './display.js';
-import { pline, Norep, You_hear, You_see } from './pline.js';
+import { pline, Norep, You_hear, You_see, impossible } from './pline.js';
 import { cansee, vision_recalc, recalc_block_point, clear_path, couldsee } from './vision.js';
 import { could_reach_item, dmgtype, obj_extract_floor, distant_obj_name, Monnam_dm, finish_meating as finish_meating_real, obj_resists } from './dogmove.js';
 import { curr_mon_load, max_mon_load, can_carry } from './mon.js';
@@ -2498,14 +2498,18 @@ export async function m_move(mtmp, after) {
          * messages before continuing the move. */
         /* C monmove.c:2051 remove_monster(omx, omy): clears the grid cell, which
          * with two monsters stacked on <omx,omy> is the OTHER one's slot. */
-        { const _gridmon = m_at(omx, omy); if (_gridmon) _gridmon._mapRemoved = true; }
+        {
+            const gridmon = m_at(omx, omy);
+            if (!gridmon) await impossible('no monster to remove');
+            else gridmon._mapRemoved = true;
+        }
         place_monster(mtmp, nix, niy);
         if (_topline_more_pending()) await flush_pending_messages();
         await msg_mon_movement(mtmp, omx, omy);
         /* C monmove.c:2057-2058: for a long worm, insert a new segment to
          * reconnect the head with the tail (rnd(5)/rn1 growth draws). */
         if (mtmp.wormno)
-            worm_move(mtmp);
+            await worm_move(mtmp);
 
         maybe_unhide_at(mtmp.mx | 0, mtmp.my | 0);
 
@@ -2657,7 +2661,7 @@ export async function m_move(mtmp, after) {
             return MMOVE_MOVED_MV;
         }
         if (mtmp.wormno)
-            worm_nomove(mtmp);
+            await worm_nomove(mtmp);
     }
 
     /* C monmove.c:2073 — the mainline `return postmov(..., mmoved, ...)`. */

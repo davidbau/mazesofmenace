@@ -2394,7 +2394,7 @@ export async function mhitm_adtyping_u(mtmp, mattk, mhm) {
             if (!mtmp.mcan && !rn2(10)) {
                 if (!Deaf(game)) {
                     if (Blind(game))
-                        pline("You hear laughter.");
+                        await You_hear("laughter.");
                     else
                         pline("%s chuckles.", Monnam(mtmp));
                 }
@@ -4616,7 +4616,7 @@ export async function mattacku(mtmp) {
             newsym(omx, omy); /* finish removal */
             place_monster_mu(mtmp, u.ux | 0, u.uy | 0);
             if (mtmp.wormno) {
-                worm_move(mtmp);
+                await worm_move(mtmp);
                 if (uhitm_m_at(cc.x, cc.y))
                     cc = enexto(u.ux | 0, u.uy | 0, game.youmonst.data) || cc;
             }

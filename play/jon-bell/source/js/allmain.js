@@ -176,7 +176,7 @@ import { which_armor } from './worn.js';
 import { ENV } from './hostenv.js';
 import { nhgetch } from './input.js';
 import { raw_print, reset_raw_mode } from './rawterm.js';
-import { get_configfile, config_error_secure } from './cfgfiles.js';
+import { get_configfile, config_error_secure, config_error_init, config_error_done } from './cfgfiles.js';
 import { dobjsfree, clear_splitobjs } from './mkobj.js';
 import { see_nearby_monsters } from './mon.js';
 import { maybe_shuffle_customizations } from './glyphs.js';
@@ -212,7 +212,7 @@ const NEW_MOON_PHASE = 0; /* const.js NEW_MOON */
 
 
 // C ref: cfgfiles.c config_error_done() at the end of initoptions()
-export async function report_config_errors() {
+export async function report_config_errors(inGame = false) {
     const g = game;
     /* C cfgfiles.c:1544-1590 config_erradd() / :1596-1620 config_error_done():
      * the rc errors collected while parsing are reported before any window
@@ -229,6 +229,10 @@ export async function report_config_errors() {
     const nerrs = cfgerrs ? cfgerrs.filter(m => typeof m === 'string').length : 0;
     const hasRawWait = cfgerrs ? cfgerrs.some(m => m && m.rawwait !== undefined) : false;
     if (nerrs || hasRawWait) {
+        const print = inGame ? async text => {
+            await pline('%s', text);
+            await flush_pending_messages();
+        } : raw_print;
         const n = nerrs;
         const secure = config_error_secure();
         let shown_line = -1;
@@ -238,26 +242,26 @@ export async function report_config_errors() {
                 if (msg.rawwait !== undefined)
                     await raw_print_wait_one(msg.rawwait);
                 else
-                    raw_print(msg.pline);
+                    await print(msg.pline);
                 continue;
             }
             const punct = '.!?'.includes(msg.slice(-1)) ? '' : '.';
             if (secure) {
-                raw_print(`Error: ${msg}${punct}`);
+                await print(`Error: ${msg}${punct}`);
                 continue;
             }
             /* non-secure frame: the offending line once per line, then
              * " * Line N: msg." (cfgfiles.c:1578-1588) */
             const ctx = g._config_error_ctx?.[i] ?? { line_num: 0, origline: '' };
             if (ctx.line_num !== shown_line) {
-                raw_print('');
+                if (!inGame) await print('');
                 /* C cfgfiles.c:1578-1581 prints the rc's UTF-8 bytes to
                  * tty; the recording stores each output byte as a cell. */
-                raw_print(String.fromCharCode(...new TextEncoder()
+                await print((inGame ? '\n' : '') + String.fromCharCode(...new TextEncoder()
                     .encode(ctx.origline).subarray(0, 1023)));
                 shown_line = ctx.line_num;
             }
-            raw_print(` * ${ctx.line_num > 0 ? `Line ${ctx.line_num}: ` : ''}${msg}${punct}`);
+            await print(` * ${ctx.line_num > 0 ? `Line ${ctx.line_num}: ` : ''}${msg}${punct}`);
         }
         if (!nerrs) {
             /* raw_printf+wait_synch sites only (cmd.c:3289): config_error_done()
@@ -266,11 +270,12 @@ export async function report_config_errors() {
             reset_raw_mode();
             return;
         }
-        raw_print('');
-        raw_print(`${n} error${n === 1 ? '' : 's'} in ${get_configfile()}.`);
-        raw_print('');
+        const count = `${n} error${n === 1 ? '' : 's'} in ${get_configfile()}.`;
+        if (inGame) await print(`\n${count}\n`);
+        else { raw_print(''); raw_print(count); raw_print(''); }
         g._config_errors = [];
         g._config_error_ctx = [];
+        if (inGame) return; // tty_wait_synch displays WIN_MAP; there is no raw-print wait
         /* The recorded tty cursor never leaves where the raw_print() report
          * parked it: every step of a game that opened with a config-error
          * report records that one position.  nomux_get_cursor() reports the
@@ -1041,15 +1046,19 @@ export async function newgame() {
                 await docrt();
             }
             g.iflags.nofollowers = false;
-        } else rcfile_mention_decor(); /* C allmain.c:588 */
+        } else await rcfile_mention_decor(); /* C allmain.c:588 */
     }
-    rcfile_mention_decor(); /* C allmain.c:588,601 */
+    await rcfile_mention_decor(); /* C allmain.c:588,601 */
 }
 /* C cfgfiles.c:2062 rcfile_only_this_option(opt_mention_decor): the options
  * file's own setting of mention_decor, when it has one, takes effect now. */
-export function rcfile_mention_decor() {
+export async function rcfile_mention_decor() {
     // Re-reading also selects fresh CHOOSE sections and consumes their RNG.
+    // C rcfile() opens an error frame: in_lua routes errors to Lua's list.
+    config_error_init(true, '', false);
     const value = parseNethackrc(game._hilite_rc, 'mention_decor').flags.mention_decor;
+    await report_config_errors(true); // parseoptions rejects overlong entries before the option filter
+    config_error_done();
     if (value === undefined) return;
     game.flags.mention_decor = value;
     game.iflags.prev_decor = PROPS.STONE; /* C options.c:5433 */
@@ -4043,6 +4052,7 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, {
                 await stop_occupation();
                 trapInterrupted = false;
             }
+            await runmode_delay_output(); // C allmain.c:510, even when the callback ends
         }
         // allmain.c:209 — context.move still 1: ONE more post-occupation world
         // block runs before rhack reads the next key (picklock/dig pattern).

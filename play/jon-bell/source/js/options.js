@@ -47,6 +47,7 @@ import { getlin, menuitem_invert_test, choose_windows } from './windows.js';
 import { c_eos, mungspaces, fuzzymatch, str_end_is, lowc } from './hacklib.js';
 import { nh_sprintf, docorner_status_rows, docorner_blank_utf8_captures, _threeStatusLines } from './display.js';
 import { pline } from './pline.js';
+import { reset_raw_mode } from './rawterm.js';
 import { optfn_sortdiscoveries_set, get_sortdisco } from './o_init.js';
 // C options.c:6768 match_optname compares names case-insensitively; keep
 // the native storage field (for example, flags.goldX) from the matched row.
@@ -3168,6 +3169,7 @@ function pageFrameRows(pageIdx, row0Erased) {
 
 // Render a full-screen options page into _screen_output (24 rows, col 0).
 function renderPage(pageIdx, row0Erased) {
+    reset_raw_mode(); // C process_menu_window's term_clear_screen ends raw output.
     const lines = pageFrameRows(pageIdx, row0Erased);
     game._screen_output = lines.slice(0, SCREEN_ROWS).join('\n');
     // Cursor: just past the footer line ("(N of M)").  C tty leaves the cursor

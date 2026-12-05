@@ -3830,7 +3830,7 @@ export async function makemon(mdat, x, y, mmflags) {
     if (mndx === PM_LONG_WORM && (mon.wormno = get_wormno()) !== 0) {
         initworm(mon, ((mmflags & MM_NOTAIL) === 0) ? rn2(5) : 0);
         if (count_wsegs(mon))
-            place_worm_tail_randomly(mon, x, y);
+            await place_worm_tail_randomly(mon, x, y);
     }
     const _geno = monGeno(mndx);
     if ((mndx === PM_ALIGNED_CLERIC || mndx === PM_HIGH_CLERIC)

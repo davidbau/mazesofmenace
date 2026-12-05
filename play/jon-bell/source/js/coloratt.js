@@ -646,8 +646,7 @@ function menucolor_match(matchText) {
  * BUC/unpaid/class rows of query_category arrive this way, pickup.c:1320-1445);
  * tty_add_menu bakes "%c - " on AFTER (wintty.c:2604-2611) and the tty colours
  * from char 4 (wintty.c:1449-1456).  An add_menu_str line (no selector) is
- * coloured whole; its pad spaces' colour is unobservable, so keep the pad
- * outside the SGR for the compositor's indent read (js/com_pager.js /^ +/). */
+ * coloured whole, including its leading blanks. */
 export function menucolor_row(text) {
     const t = String(text ?? '');
     if (t === '(end)') return t;
@@ -659,7 +658,7 @@ export function menucolor_row(text) {
      * or underline (#enhance's unselectable " %s %-*s [%s]" rows,
      * weapon.c:1291: " \e[7;35m  dagger..."). */
     const mc = menucolor_match(t);
-    if (pad && mc && SPACE_PAINTING_ATTRS.has(mc.attr))
+    if (pad && mc)
         return menucolor_text(t);
     return pad + menucolor_text(t.slice(pad.length));
 }

@@ -467,7 +467,7 @@ export async function mongone(mdef) {
     if (mdef.m_id === game.stealmid) thiefdead(); // C mon.c:2782-2783
     if (mdef.isshk) await shkgone(mdef); // C mon.c:2784-2785
     if (mdef.wormno)
-        wormgone_mk(mdef);
+        await wormgone_mk(mdef);
     await finish_mon_detach(mdef);
     /* C mon.c:2799-2801: disappearance also throws the rider off. */
     if (mdef === game.u.usteed)
@@ -2166,7 +2166,7 @@ export async function mondead(mtmp) {
      * toss_wsegs()'s `if (curr->wx)` guard is what keeps the second one from
      * repainting cells remove_worm() has already zeroed. */
     if (mtmp.wormno)
-        wormgone_mk(mtmp);
+        await wormgone_mk(mtmp);
     await finish_mon_detach(mtmp);
     /* C mon.c:2799-2801 m_detach() tail: hero is thrown from his steed when it
      * dies or gets genocided. */
@@ -2743,7 +2743,7 @@ export async function newcham(mtmp, mdat, ncflags) {
      * stale wormno and worm_move()s (rnd(5)/d(2,2)) that C never draws. */
     if (mtmp.wormno) {
         const wmx = mtmp.mx, wmy = mtmp.my;
-        wormgone_mk(mtmp);
+        await wormgone_mk(mtmp);
         place_monster(mtmp, wmx, wmy);
     }
     /* C mon.c:5363-5364 — a non-mimic form loses its previous disguise. */
@@ -2847,7 +2847,7 @@ export async function newcham(mtmp, mdat, ncflags) {
 
     if (newmndx === PM_LONG_WORM && (mtmp.wormno = get_wormno()) !== 0) {
         initworm(mtmp, rn2(5));
-        place_worm_tail_randomly(mtmp, mtmp.mx | 0, mtmp.my | 0);
+        await place_worm_tail_randomly(mtmp, mtmp.mx | 0, mtmp.my | 0);
     }
 
     mtmp.meverseen = 0; /* never seen mon in present shape */
@@ -4380,7 +4380,7 @@ stateRoot(() => {
 /* C mon.c:6077 flash_mon + display.c:1305 flash_glyph_at.  Temporarily grant
  * visibility to the square, alternate the monster with its remembered
  * background, then restore both vision and the normal map cell. */
-export function flash_mon(mon) {
+export async function flash_mon(mon) {
     const x = mon.mx | 0, y = mon.my | 0;
     let count = couldsee(x, y) ? 8 : 4;
     if (!_sparkle_on())
@@ -4390,7 +4390,7 @@ export function flash_mon(mon) {
     if (row)
         row[x] = saved | IN_SIGHT | COULD_SEE;
     try {
-        flash_glyph_at(x, y, mon_to_glyph(mon), count);
+        await flash_glyph_at(x, y, mon_to_glyph(mon), count);
     } finally {
         if (row)
             row[x] = saved;
@@ -6212,7 +6212,7 @@ export async function xkilled(mtmp, xkflags) {
         if (mtmp.isshk) await shkgone(mtmp); // C mon.c:2784-2785
         /* C mon.c:2786-2787, end of m_detach(): `if (mtmp->wormno) wormgone(mtmp);` */
         if (mtmp.wormno)
-            wormgone(mtmp);
+            await wormgone(mtmp);
         await finish_mon_detach(mtmp);
     }
     /* C mon.c:2798-2800, end of m_detach(): "hero is thrown from his steed

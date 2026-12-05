@@ -1609,7 +1609,7 @@ export async function done2() {
          * ledger_no is 0, so goto_level runs tutorial(FALSE) and then
          * done(ESCAPED) (do.c:1503-1519).  An unset JS field is that {0,0}. */
         if (abandon_tutorial) {
-            rcfile_mention_decor(); /* C end.c:115 */
+            await rcfile_mention_decor(); /* C end.c:115 */
             const from = g.u?.ucamefrom;
             schedule_goto({ dnum: from?.dnum | 0, dlevel: from?.dlevel | 0 },
                           UTOTYPE_ATSTAIRS_END, 'Resuming regular play.', null);

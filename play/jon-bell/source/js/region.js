@@ -593,12 +593,29 @@ export function regions_save_snapshot() {
             arg: r.arg ? { ...r.arg } : { a_int: 0 },
         }))
         : null;
-    return { regions: regs, n_regions: svn.n_regions, max_regions: gm.max_regions };
+    return { moves: game.moves, regions: regs, n_regions: svn.n_regions, max_regions: gm.max_regions };
+}
+// Native save/recovery reads and rewrites inactive level files too. Their
+// region timestamp is separate from the level's preserved last-active move.
+export function regions_copy_snapshot(saved, moves, omoves) {
+    if (!saved) return;
+    const elapsed = moves - (saved.moves ?? omoves);
+    for (let i = 0; i < saved.n_regions; i++) {
+        const reg = saved.regions[i];
+        reg.max_monst = reg.n_monst;
+        if (reg.ttl >= 0) reg.ttl = Math.max(0, reg.ttl - elapsed);
+    }
+    for (let i = saved.n_regions - 1; i >= 0; i--)
+        if (saved.regions[i].ttl === 0)
+            saved.regions[i] = saved.regions[--saved.n_regions];
+    if (saved.regions) saved.regions.length = saved.n_regions;
+    saved.max_regions = saved.n_regions;
+    saved.moves = moves;
 }
 /* `continuous`: a Livesnap resumes the level in play, whose tables keep their allocated capacities. */
 export function regions_rest_snapshot(saved, elapsed = 0, continuous = false) {
     const ghostly = !!(game?.program_state?.reading_bonesfile);
-    const tmstamp = ghostly ? 0 : elapsed;
+    const tmstamp = ghostly ? 0 : saved?.moves === undefined ? elapsed : game.moves - saved.moves;
     gr.regions = saved ? saved.regions : null;
     svn.n_regions = saved ? (saved.n_regions | 0) : 0;
     gm.max_regions = continuous ? saved.max_regions : svn.n_regions;

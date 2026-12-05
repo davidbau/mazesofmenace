@@ -635,6 +635,8 @@ export function quest_text_loaded(loaded = questlua) { return (questlua = loaded
 export function nhlib_com_pager_rng() {
     if (questlua) return;
     questlua = true;
+    // C questpgr.c:491 nhl_init(): this cached interpreter leaves in_lua set.
+    game.iflags.in_lua = true;
     nhlib_load_toplevel_rng();
 }
 /**

@@ -1964,7 +1964,7 @@ export async function mdisplacem(magr, mdef, quietly) {
     place_monster(magr, tx, ty); /* put down at target spot */
     place_monster(mdef, fx, fy);
     if (mdef.wormno) /* now put down tail */
-        place_worm_tail_randomly(mdef, fx, fy);
+        await place_worm_tail_randomly(mdef, fx, fy);
     /* either creature might move into or out of a poison gas cloud */
     update_monster_region(magr);
     update_monster_region(mdef);

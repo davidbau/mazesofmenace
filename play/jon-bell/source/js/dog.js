@@ -706,7 +706,7 @@ export async function keepdogs(pets_only) {
                 continue;
             }
 
-            num_segs = mon_leave(mtmp);
+            num_segs = await mon_leave(mtmp);
             await relmon(mtmp, 'mydogs'); /* C: relmon(mtmp, &gm.mydogs) — see relmon's header on the slot-name convention */
             mtmp.mx = 0;
             mtmp.my = 0;
@@ -1185,13 +1185,10 @@ export async function panic(_msg) {
      * xwaitforspace(" ") (getline.c:230-257, cbreak): Return/Newline, ESC,
      * space or the dismiss_more key end the wait; any other key rings the
      * bell and is read again.  Keys after that one are never read: the
-     * process exits below, so they make no frames.  Input running out
-     * (EOF/hangup, getline.c:236-239) also ends the wait, and the error save
-     * below is still written before the process goes. */
-    let hangup = null;
+     * process exits below, so they make no frames.  Abandoning a session
+     * while this read is pending must not run the later save-file writes. */
     for (;;) {
-        let raw;
-        try { raw = await nhgetch(); } catch (e) { hangup = e; break; }
+        const raw = await nhgetch();
         const c = typeof raw === 'number' ? raw : (raw?.charCodeAt(0) ?? 0);
         if (c === 10 || c === 13 || c === 27 || c === 32
             || c === (game._ttyDismissMore | 0)) {
@@ -1205,7 +1202,6 @@ export async function panic(_msg) {
     if (game.program_state.something_worth_saving && !game.iflags.debug_fuzzer)
         vfsWriteFile(savefile_name(String(game.plname || '').split('-')[0].replace(/,/g, ' ')) + '.e', '1');
     game._preNhgetchHook = null;
-    if (hangup) throw hangup;
     const { nh_terminate } = await import('./end.js');
     await nh_terminate(1, 'panic');
 }
@@ -1226,7 +1222,7 @@ function In_W_tower_dog(x, y, lev) {
 /* C ref: dog.c:728-763 mon_leave(struct monst *mtmp) — returns the worm
  * segment count, which migrate_to_level stashes in the overloaded wormno
  * field.  RNG-free. */
-function mon_leave(mtmp) {
+async function mon_leave(mtmp) {
     let num_segs = 0; /* return value */
 
     /* set minvent's obj->no_charge to 0 */
@@ -1245,7 +1241,7 @@ function mon_leave(mtmp) {
     if (mtmp.wormno) {
         const cnt = count_wsegs(mtmp), mx = mtmp.mx, my = mtmp.my;
         num_segs = Math.min(cnt, MAX_NUM_WORMS - 1);
-        wormgone(mtmp);
+        await wormgone(mtmp);
         if (mx) place_monster(mtmp, mx, my, !mtmp._mapRemoved);
     }
 
@@ -1272,7 +1268,7 @@ export async function migrate_to_level(mtmp, tolev, xyloc, cc) {
     }
 
     /* prepare to take mtmp off the map */
-    const num_segs = mon_leave(mtmp);
+    const num_segs = await mon_leave(mtmp);
     /* take off map and move mtmp from fmon list to migrating_mons */
     mtmp.mstate &= ~TERRAIN_FALLOUT_MASK;
     await relmon(mtmp, 'migrating_mons'); /* mtmp->mx,my retain their value */

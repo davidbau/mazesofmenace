@@ -264,7 +264,7 @@ export function wseg_at(worm, x, y) {
 
 /* C worm.c:145-167 toss_wsegs(curr, display_update) — drop this segment and
  * every one after it. */
-function toss_wsegs(curr, display_update) {
+async function toss_wsegs(curr, display_update, worm = null) {
     let nxtseg;
 
     while (curr) {
@@ -273,6 +273,12 @@ function toss_wsegs(curr, display_update) {
         /* remove from level.monsters[][];
            need to check curr->wx for genocided while migrating_mon */
         if (curr.wx) {
+            // C rm.h EXTRA_SANITY_CHECKS is enabled in this WIP build.
+            // A dying head stays in C's grid even though m_at skips zero HP.
+            const dyingHead = worm && worm.mhp <= 0 && !worm._mapRemoved
+                && curr.wx === worm.mx && curr.wy === worm.my;
+            if (!m_at(curr.wx, curr.wy) && !dyingHead)
+                await cutworm_impossible("no monster to remove");
             remove_monster(curr.wx, curr.wy);
 
             /* update screen before deallocation */
@@ -288,21 +294,21 @@ function toss_wsegs(curr, display_update) {
 
 /* C worm.c:170-186 shrink_worm(wnum) — staticfn in C: remove the tail segment
  * (the starting segment of the list).  RNG-free (toss_wsegs draws nothing). */
-function shrink_worm(wnum) {
+async function shrink_worm(wnum) {
     if (wtails[wnum] === wheads[wnum])
         return; /* no tail */
 
     const seg = wtails[wnum];
     wtails[wnum] = seg.nseg;
     seg.nseg = null;
-    toss_wsegs(seg, true);
+    await toss_wsegs(seg, true);
 }
 
 /* C worm.c:281-298 worm_nomove — a worm that could not move loses its
  * outermost tail segment, then takes 2d2 damage only while its remaining
  * segment count is below its hit points. */
-export function worm_nomove(worm) {
-    shrink_worm(worm.wormno);
+export async function worm_nomove(worm) {
+    await shrink_worm(worm.wormno);
     if (worm.mhp > count_wsegs(worm)) {
         worm.mhp -= d(2, 2);
         if (worm.mhp < 1)
@@ -335,7 +341,7 @@ export async function cutworm(worm, x, y, cuttier) {
 
     /* If this is the tail segment, then the worm just loses it. */
     if (curr === wtails[wnum]) {
-        shrink_worm(wnum);
+        await shrink_worm(wnum);
         return;
     }
 
@@ -358,7 +364,7 @@ export async function cutworm(worm, x, y, cuttier) {
                 await pline("Part of " + s_suffix(mon_nam(worm)) + " tail has been cut off.");
         } else
             await pline("You cut part of the tail off of " + mon_nam(worm) + ".");
-        toss_wsegs(new_tail, true);
+        await toss_wsegs(new_tail, true);
         if ((worm.mhp | 0) > 1)
             worm.mhp = Math.trunc((worm.mhp | 0) / 2);
         return;
@@ -393,7 +399,7 @@ export async function cutworm(worm, x, y, cuttier) {
  * js/fastforward.js and takes C's m_moving parameter; worm_move's
  * mcalcmove(worm, FALSE) (worm.c:222) skips its rounding draw there too. */
 
-export function worm_move(worm) {
+export async function worm_move(worm) {
     const wnum = worm.wormno | 0;
 
     /* Place a segment at the old worm head.  The head has already moved. */
@@ -456,7 +462,7 @@ export function worm_move(worm) {
            (Done after inserting an extra segment at the head, so it
            isn't getting smaller here, just changing location without
            having to move any of the intermediate segments.) */
-        shrink_worm(wnum);
+        await shrink_worm(wnum);
     }
 }
 
@@ -499,7 +505,7 @@ export function shift_worm_segs(worm, dx, dy) {
  * through).  They go through impossible_sync (js/steed.js import of
  * display.js's _wall_impossible), which prints C's "Program in disorder!"
  * messages exactly as pline.c:impossible does. */
-export function place_worm_tail_randomly(worm, x, y) {
+export async function place_worm_tail_randomly(worm, x, y) {
     const wnum = worm.wormno;
     let curr = wtails[wnum];
     let new_tail;
@@ -549,7 +555,7 @@ export function place_worm_tail_randomly(worm, x, y) {
             newsym(nx.value, ny.value);
         } else {
             /* Oops.  Truncate because there is no place for rest of it. */
-            toss_wsegs(curr, false);
+            await toss_wsegs(curr, false);
             curr = null;
         }
     }
@@ -676,7 +682,7 @@ export function remove_worm(worm) {
  * (mextra.h); this port reads mextra.mcorpsenm through js/const.js's
  * MCORPSENM(), which already returns -1 (== NON_PM) when there is no mextra,
  * so the two-part C test collapses to one comparison here.  RNG-free. */
-export function wormgone(worm) {
+export async function wormgone(worm) {
     const wnum = worm.wormno | 0;
 
     if (!wnum) /* note: continuing with wnum==0 runs to completion */
@@ -688,7 +694,7 @@ export function wormgone(worm) {
      *  position in level.monsters[][].  (That happens when removing
      *  the hidden tail segment which is co-located with the head.)
      */
-    toss_wsegs(wtails[wnum], true);
+    await toss_wsegs(wtails[wnum], true, worm);
 
     wheads[wnum] = wtails[wnum] = null;
     wgrowtime[wnum] = 0;

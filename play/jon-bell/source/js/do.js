@@ -331,8 +331,10 @@ export async function flooreffects(obj, x, y, verb) {
     const g = game;
     const u = g.u || (g.u = {});
     g.gb = g.gb || {};
-    const save_bhitpos = g.gb.bhitpos ? { x: g.gb.bhitpos.x, y: g.gb.bhitpos.y } : undefined;
-    g.gb.bhitpos = { x, y };
+    // C's coordinate has a stable address, also held by rolling missiles.
+    const bhitpos = g.bhitpos = (g.gb.bhitpos ||= { x: 0, y: 0 });
+    const save_bhitpos = { ...bhitpos };
+    Object.assign(bhitpos, { x, y });
 
     if ((obj.otyp | 0) === BOULDER_OTYP && await boulder_hits_pool(obj, x, y, false)) {
         res = true;
@@ -470,7 +472,8 @@ export async function flooreffects(obj, x, y, verb) {
         }
     }
 
-    g.gb.bhitpos = save_bhitpos;
+    Object.assign(bhitpos, save_bhitpos);
+    g.bhitpos = g.gb.bhitpos = bhitpos;
     return res;
 }
 

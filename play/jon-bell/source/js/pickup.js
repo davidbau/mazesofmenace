@@ -2056,6 +2056,13 @@ export async function query_classes(action, objs, here, menu_on_demand) {
                     if (ilets.includes(sym)) {
                         add_valid_menu_class(oc_of_sym);
                         r.oclasses.push(oc_of_sym);
+                        if (action === 'pick up') {
+                            // C pickup's 28-byte array overflows into these flags at
+                            // offsets 30/31 in the Linux recorder; each append writes a NUL too.
+                            const n = r.oclasses.length;
+                            if (n >= 30) r.one_at_a_time = n > 30;
+                            if (n >= 31) r.everything = n > 31;
+                        }
                     } else {
                         if (where === null)
                             where = action === 'pick up' ? 'here'

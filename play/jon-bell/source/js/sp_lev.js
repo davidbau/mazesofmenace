@@ -2668,7 +2668,7 @@ async function create_object(o, croom) {
                     await propagate(wastyp, true, false);
                     break;
                 }
-                _medusa_mongone(was, true);
+                await _medusa_mongone(was, true);
                 was = null;
             }
         }
@@ -2688,7 +2688,7 @@ async function create_object(o, croom) {
                 await add_to_container(otmp, obj);
             }
             otmp.owt = weight(otmp);
-            _medusa_mongone(was, false);
+            await _medusa_mongone(was, false);
         }
     }
 
@@ -4751,7 +4751,7 @@ function Is_medusa_level(uz) {
  * dropped and why each is provably inert there.  `discard` selects the reject
  * path, where the monster's inventory leaves the game (C:
  * discard_minvent(mdef, FALSE)).  The reject path draws one obj_resists per item. */
-function _medusa_mongone(mdef, discard) {
+async function _medusa_mongone(mdef, discard) {
     if (discard) {
         for (let o = mdef.minvent; o; o = o.nobj)
             obj_resists(o, 0, 0);
@@ -4775,7 +4775,7 @@ function _medusa_mongone(mdef, discard) {
     game.iflags.purge_monsters = (game.iflags.purge_monsters | 0) + 1; /* C mon.c:2796 m_detach */
     /* C mon.c:2786-2787 m_detach(): if (mtmp->wormno) wormgone(mtmp) — a long worm
      * made for a statue must give its tail squares back to the grid. */
-    if (mdef.wormno) wormgone(mdef);
+    if (mdef.wormno) await wormgone(mdef);
 }
 
 

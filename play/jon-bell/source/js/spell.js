@@ -1067,6 +1067,7 @@ export async function learn() {
 async function cursed_book(bp) {
     const g = game;
     const lev = _spbook_oc(bp ? (bp.otyp | 0) : -1, SPBOOK_OC_LEVEL) | 0;
+    if (lev <= 0) await impossible('rn2(%d) attempted', lev);
     switch (rn2(lev)) {
     case 0:
         await You_feel('a wrenching sensation.');

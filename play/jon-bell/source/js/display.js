@@ -2596,8 +2596,11 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     /* C symbols.c:238-240 and display.c:2653: decoded cmap overrides
      * apply with every primary symset, including default ASCII and DEC.
      * Resolve by glyph identity so remembered terrain uses the same override. */
-    const cmapOverride = cls === GLYPHCLS_CMAP && !rogue_graphics()
-        && game.go?.ov_primary_syms?.[cmap ?? _default_cmap_at(loc, ch, loc.disp_glyph_color)];
+    const cmapIndex = cls === GLYPHCLS_CMAP && !rogue_graphics() && game.go?.ov_primary_syms
+        ? (cmap ?? _default_cmap_at(loc, ch, loc.disp_glyph_color)) : -1;
+    const cmapOverride = cmapIndex >= 0
+        && game.go.ov_primary_syms[cmapIndex === 20 && !game._symsetDarkroomPending
+            ? (_darkroom_alias_blank() ? SYM_OFFSETS.X : 19) : cmapIndex];
     const _ovCmap = cmapOverride && cmap == null ? _default_cmap_at(loc, ch, loc.disp_glyph_color) : cmap;
     /* C display.c:2653,2864: stomach cells use showsyms for every set,
      * including the hand-modelled IBM/DEC sets and SYMBOLS overrides. */
@@ -3437,7 +3440,7 @@ export function shieldeff(x, y) {
 
 /* C display.c:1305-1324.  Leave the remembered background displayed without
  * newsym(): detection callers may be changing the square's visibility. */
-export function flash_glyph_at(x, y, glyph, repeatcount) {
+export async function flash_glyph_at(x, y, glyph, repeatcount) {
     const loc = game.level.at(x, y);
     const background = game.level.flags?.hero_memory
         ? (loc.remembered_glyph ?? { ch: ' ', color: NO_COLOR, cls: GLYPHCLS_UNEXPLORED })
@@ -3452,6 +3455,11 @@ export function flash_glyph_at(x, y, glyph, repeatcount) {
             show_glyph_cell(x, y, glyph.ch, glyph.color, !!(glyph.decgfx ?? glyph.dec),
                             _glyph_attr(glyph), glyph.cls ?? GLYPHCLS_CMAP, !!glyph.isWarning,
                             glyph.otyp, glyph.corpsenm, glyph.ttyp, glyph.cmap, !!glyph.objpile, glyph.warningLevel);
+        }
+        // show_glyph's mention_map pline completes before C takes this frame.
+        if (game._mentionMapPending) {
+            await game._mentionMapPending;
+            await flush_pending_messages();
         }
         flush_screen_point(1);
         nh_delay_output();
@@ -6107,7 +6115,7 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
         cache = rows[y] = { xlo, xhi, noGap, cells: [] };
     const rogueMap = rogue_graphics();
     const rogueColor = rogue_ibm_color();
-    const decAllowed = !rogueMap && (dec_mode() || generic_symset()
+    const decAllowed = !rogueMap && (!gs.symset?.[PRIMARYSET]?.handling || dec_mode() || generic_symset()
         || (game._decStaleFrom != null && screenY + 1 >= game._decStaleFrom));
     const u = game.u;
     const heroColor = rogueMap && !rogueColor && game.iflags?.use_color !== false
@@ -6424,7 +6432,7 @@ export function hitpointbar_status1(title, stats, align, ulevel, Upolyd) {
         ? game._paintedSnapshot.botl
         /* botl.c:279 — u.uhp == -1 leaves the last paint (bar percent
          * included) on the terminal; the title text already comes from it. */
-        : ((((game.u.uhp | 0) === -1 || game._botlFrozenDeath) && game._lastPaintedBotl
+        : ((((game.u.uhp | 0) === -1 || game._botlFrozenDeath || game._botlPaintHeld) && game._lastPaintedBotl
             && game._lastPaintedBotl.umonnum != null) ? game._lastPaintedBotl : null);
     /* repad_with_dashes (botl.c:2168) when critically_low_hp(TRUE) (pray.c:113) */
     /* botl.c:1036-1038: gameover sets u.uhp to -1; the blstat is clamped to 0 */
@@ -6933,17 +6941,11 @@ function _statusLine2Parts() {
      * the subsequent unfaint callback, so retain the FAINTED label while the
      * faint message is still the committed topline. */
     const _faintTop = `${game._resultMessage || ''} ${game._pending_message || ''}`;
-    /* ...but a lone faint pline with no frozen frame behind it is the frame
-     * AFTER the countdown ran out: unfaint (eat.c:3336-3343) has already
-     * clamped u.uhs to FAINTING and Hear_again may have cleared Deaf, and C's
-     * status row shows exactly that ("Fainting", no Deaf). */
-    /* A drained more() may retain its snapshot.  Only an active page freezes
-     * status; after unfaint's SET_BOTL, bot() paints FAINTING (eat.c:3339-3342,
-     * allmain.c:473-475) even if WIN_STOP hides the wake-up message. */
-    const _postUnfaint = !game._resultMessage
-        && !(game._inMovemonMore && game._paintedSnapshot)
-        && (/^You faint from lack of food.(  You regain consciousness.)?$/.test(game._pending_message || '')
-            || /You faint from lack of food\..*  You (?:regain consciousness|can move again)\.$/.test(game._pending_message || ''));
+    /* C unfaint (eat.c:3341-3349) has clamped hunger and cleared temporary
+     * deafness when multi reaches zero. Only an active page can retain the
+     * earlier paint; a result-channel message can still hold the faint text. */
+    const _postUnfaint = (u.uhs | 0) === 4 && (game.multi | 0) >= 0
+        && !(game._inMovemonMore && game._paintedSnapshot);
     /* unmul's wake-up pline paged --More-- (the unfaint callback's Hear_again
      * pline raised it): unfaint already clamped u.uhs to FAINTING (eat.c:3336). */
     const _wakePage = !game._resultMessage
@@ -8094,7 +8096,7 @@ function _status_temp_hilites(row, cells) {
          * that result, including a fresh rule awaiting its next timer stamp.
          * BL_XP uses the latched status clock; fields first evaluated at a
          * read boundary use the completed paint's live count. */
-        const hiliteMoves = fname === 'experience-level'
+        const hiliteMoves = fname === 'experience-level' || fname === 'experience'
             ? (game.bl_hilite_moves | 0) : (game.moves | 0);
         /* botl.c:1577: a changed field selects a fresh rule; its old
          * timeout must not immediately expire that new highlight. */
@@ -9737,6 +9739,10 @@ let _cursor_after_pline = false;
 let _cursor_after_status;
 /* Whether the top line held a message when a flush last moved the cursor. */
 let _topline_up_at_map_cursor = false;
+export function note_pline_cursor(on = true) {
+    _cursor_after_pline = on;
+    _cursor_after_status = undefined;
+}
 stateRoot(() => [_cursor_after_pline, _topline_up_at_map_cursor, _cursor_after_status],
     saved => { [_cursor_after_pline, _topline_up_at_map_cursor, _cursor_after_status] = saved; });
 
@@ -9836,7 +9842,8 @@ export function anim_frame_info() {
         joins = sp[2] || [];
         const segs = _topl_remainder_segments(text, joins);
         const owner = segs[0] || '';
-        const forced = _topl_force_break_here(committed.slice(lastStart), segs);
+        const forced = _topl_force_break_here(committed.slice(lastStart), segs)
+            || _topl_visualLen(committed.slice(lastStart)) >= TOPL_CO;
         let laterUrgent = -1;
         for (let m = 1; m < segs.length && laterUrgent < 0; m++)
             if (urgent.includes(segs[m])) laterUrgent = joins[m - 1] + 2;
@@ -10122,7 +10129,9 @@ export function flush_gnew_cells_over_window() {
         let rowCells = null;
         for (let x = 1; x < COLNO; x++) {
             const loc = lvl.at(x, y);
-            if (!loc || !((loc.disp_gnew_epoch | 0) >= epoch0)) continue;
+            // Restored cells can carry old-process stamps beyond this clock.
+            if (!loc || !((loc.disp_gnew_epoch | 0) >= epoch0
+                && loc.disp_gnew_epoch <= _flush_epoch)) continue;
             rowCells ??= _tty_row_cells(render_map_row(y));
             out.set((y + 1) * COLNO + (x - 1), rowCells[x - 1] || { ch: ' ', paint: ' ' });
         }
@@ -10447,8 +10456,11 @@ export function status_cursor_after_bot(prevRows, statusRows, reset) {
     // Map row 20 can cover status row 1; compare its text only when that status row is intact.
     if (col >= 0 || statusRows.some((row, i) => (statusRows.length !== 3 || i > 0 || game._status1Whole)
         && row !== prevRows[24 - statusRows.length + i])) {
-        // render_status() visits every row; an unchanged final row leaves its cursor at column zero.
-        _cursor_after_status = [Math.max(0, col), 23, 1];
+        // C check_fields/render_status re-indent conditions even when their text is unchanged.
+        const parts = statusRows.length === 3 && !status_row3_laid_out() ? _statusLine2Parts() : null;
+        const indented = parts?.conds && _status_plain_len(last)
+            > _status_plain_len(`${parts.desc}${parts.time}${parts.conds}`);
+        _cursor_after_status = [Math.max(0, indented ? _status_plain_len(last) : col), 23, 1];
         _cursor_after_pline = false;
         return _cursor_after_status;
     }
@@ -10630,13 +10642,13 @@ export function _status_row1_map_overlay(status1) {
      * remainder is then the bar's prefix and keeps its inverse run (wintty.c:3684). */
     const barClose = status1.startsWith('[') ? status1.indexOf('] ') : -1;
     const barEnd = status1.startsWith('[') ? (barClose < 0 ? status1.length : barClose + 1) : 0;
-    status1 = status1.slice(0, barEnd) + status1.slice(barEnd).replace(/\x1b\[[0-9;]*m/g, '');
     /* a pending whole-row rewrite (BL_RESET, botl.c:1670) already painted every row-1 field over map y=20 */
     /* a frozen --More-- page carries its own latch (see _r1Whole in the caller) */
     const _latch = (game._inMovemonMore && game._paintedSnapshot
                     && game._paintedSnapshot.r1whole !== undefined)
         ? game._paintedSnapshot.r1whole : !!game._status1Whole;
     if (_latch || _map_row20_clipped()) return _status_row1_whole_with_tail(status1);
+    status1 = status1.slice(0, barEnd) + status1.slice(barEnd).replace(/\x1b\[[0-9;]*m/g, '');
     const y = ROWNO - 1;
     /* do.c:1720,1840-1841: delayed flushing keeps the departure map on
      * the terminal until docrt(), including plines during level generation.
@@ -11148,6 +11160,9 @@ function _topl_wordwrap(text, width) {
      * therefore keeps its earlier blanks on the upper row and the rest leads
      * the next row (a recorded topline wrapping "following:  -More"). */
     const plain = String(text || '');
+    // update_topl copies a short message verbatim, including leading blanks.
+    if (_topl_visualLen(plain) < TOPL_CO && width === TOPL_CO - 1)
+        return _topl_hardwrap(plain);
     /* ^P recall of a getlin line: redotoplin's putsyms() hard-wraps (topl.c:121-142). */
     if (game._topl_recall_hardwrap && width === TOPL_CO - 1)
         return _topl_hardwrap(plain);
@@ -14826,6 +14841,7 @@ export function clear_glyph_buffer() {
             /* C display.c:2089-2103,2140: copy nul_gbuf verbatim; its ttychar
              * is a literal blank, independent of the active symbol set. */
             loc.disp_ch = ' ';
+            loc.disp_flush_epoch = -1;
             loc.disp_capture_cache = null;
             loc.disp_capture_cell = null;
             loc.disp_color = NO_COLOR;
@@ -15794,8 +15810,7 @@ async function _pline_body_now(msg, alreadyFlushed, putmesg = null, ...args) {
     _more_park_mark(rngAtEntry);
     } finally {
         if (unpainted_topline() !== _shown) {
-            _cursor_after_pline = true;
-            _cursor_after_status = undefined;
+            note_pline_cursor();
         }
     }
 }
@@ -18346,8 +18361,11 @@ export function glyphid_table() {
     const swallowParts = ['top left', 'top center', 'top right', 'middle left',
         'middle right', 'bottom left', 'bottom center', 'bottom right'];
     for (let i = 0; i < nm; i++)
-        for (let j = 0; j < 8; j++)
+        for (let j = 0; j < 8; j++) {
             cmap('swallow ' + monNames[i] + ' ' + swallowParts[j], 88 + j, MON_MCOLOR[i]);
+            if (!monMattkPack.mattk[i].some(a => a.aatyp === 11 /* AT_ENGL */))
+                glyphs[glyphs.length - 1].id = null;
+        }
     for (const [i, type] of ['dark', 'noxious', 'muddy', 'wet', 'magical', 'fiery', 'frosty'].entries())
         for (let j = 0; j < 9; j++) cmap(type + ' ' + symbol_name(96 + j).slice(2), 96 + j, _EXPL_COLORS[i]);
     for (let i = 0; i < 6; i++) add('warning' + i, SYM_OFFSETS.W + i, DEF_WARNSYMS[i].color);

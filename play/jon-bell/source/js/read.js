@@ -21,7 +21,7 @@ import { snuff_light_source, arti_light_radius } from './light.js';
 import { artifact_light } from './artifact.js';
 import { maybe_adjust_light, bless as _bless, curse as _curse, uncurse as _uncurse } from './mkobj.js';
 import { end_burn } from './timeout.js';
-import { putmsghistory, getobj_never_mind, obj_to_glyph, msgtype_suppressed } from './display.js';
+import { note_pline_cursor, putmsghistory, getobj_never_mind, obj_to_glyph, msgtype_suppressed } from './display.js';
 import { bot as bot_read } from './botl.js';
 import { pline, gamelog_add } from './pline.js';
 import monsPack from './makemon_mons.json' with { type: 'json' };
@@ -825,6 +825,7 @@ const SCROLL_CLASS = 9, SCROLL_CLASS_OC = 9;
 
 /* C ref: tty set_cursor — write cursor position via game.nhDisplay. */
 function set_cursor(col, row) {
+    if (row) note_pline_cursor(false);
     const disp = game.nhDisplay;
     if (disp) {
         disp.cursorCol = col;

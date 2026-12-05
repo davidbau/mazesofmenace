@@ -1049,7 +1049,7 @@ async function rloc_to_core(mtmp, x, y, rlocflags) {
     update_monster_region(mtmp);
 
     if (mtmp.wormno) /* now put down tail */
-        place_worm_tail_randomly_local(mtmp, x, y);
+        await place_worm_tail_randomly_local(mtmp, x, y);
 
     if (u.ustuck === mtmp) {
         if (u.uswallow) {
