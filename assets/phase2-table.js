@@ -257,12 +257,18 @@ function scatter(teams){
   // Every ranked team.  A star on the label marks a provisional total: its
   // maintainability uses a cached readability measure (†), as in the table.
   // Drawn at the column's own width, so one unit is one pixel and the text
-  // keeps the score table's size (F px) at any width; axes 0-100.
+  // keeps the score table's size (F px) at any width.
   const F=16,W=Math.max(320,Math.round(graphs.clientWidth)||860),H=Math.round(Math.max(300,Math.min(520,W*0.56))),
     L=Math.round(F*3.9),R=16,T=F,B=Math.round(F*3.4),
-    sx=v=>L+(W-L-R)*v/100,sy=v=>H-B-(H-T-B)*v/100;
-  const shown=teams.filter(t=>t.correctness.score!==null&&["current","provisional"].includes(t.maintainability.status)&&t.maintainability.score!==null);
+    shown=teams.filter(t=>t.correctness.score!==null&&["current","provisional"].includes(t.maintainability.status)&&t.maintainability.score!==null);
   if(!shown.length)return "";
+  // Zoom each axis to the populated area: once every team is above 25 on an
+  // axis, it starts at the largest multiple of 25 below the lowest score
+  // (never above 75), and its title states the range.
+  const floor25=vals=>{const lo=Math.min(...vals);return lo>25?Math.min(75,25*Math.floor(lo/25)):0;};
+  const X0=floor25(shown.map(t=>t.correctness.score)),Y0=floor25(shown.map(t=>t.maintainability.score));
+  const sx=v=>L+(W-L-R)*(v-X0)/(100-X0),sy=v=>H-B-(H-T-B)*(v-Y0)/(100-Y0);
+  const ticks=lo=>[0,25,50,75,100].filter(v=>v>=lo);
   // Each label sits next to its dot: right, left, centered below, or centered
   // above.  The positions of all labels are chosen together: the assignment
   // where no label overlaps another label (or a dot), preferring right, then
@@ -327,8 +333,9 @@ function scatter(teams){
     return `<g>${leader(d,i)}<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="4"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}${cached?" (provisional: readability cached from an earlier revision)":""}</title></circle><text x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}"${a.a!=="start"?` text-anchor="${a.a}"`:""}>${escape(d.label)}</text></g>`;}).join("");
   const note=shown.some(t=>t.maintainability.status==="provisional")
     ?`<p class="muted">* A provisional total: its readability is a cached measure (†), taken on an earlier revision, until the weekly measurement reaches the team's current code.</p>`:"";
-  return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correctness versus Maintainability"><path d="M${L} ${T}V${H-B}H${W-R}"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">Correctness (0-100)</text><text x="${F}" y="${(T+H-B)/2}" transform="rotate(-90 ${F} ${(T+H-B)/2})" text-anchor="middle">Maintainability (0-100)</text>`
-    +[0,25,50,75,100].map(v=>`<g class="tick"><text x="${sx(v)}" y="${H-B+F+4}" text-anchor="middle">${v}</text><text x="${L-8}" y="${sy(v)+F/3}" text-anchor="end">${v}</text></g>`).join("")+pts+`</svg>${note}</section>`;
+  return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correctness versus Maintainability"><path d="M${L} ${T}V${H-B}H${W-R}"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">Correctness (${X0}-100)</text><text x="${F}" y="${(T+H-B)/2}" transform="rotate(-90 ${F} ${(T+H-B)/2})" text-anchor="middle">Maintainability (${Y0}-100)</text>`
+    +ticks(X0).map(v=>`<g class="tick"><text x="${sx(v)}" y="${H-B+F+4}" text-anchor="middle">${v}</text></g>`).join("")
+    +ticks(Y0).map(v=>`<g class="tick"><text x="${L-8}" y="${sy(v)+F/3}" text-anchor="end">${v}</text></g>`).join("")+pts+`</svg>${note}</section>`;
 }
     function spark(owner, history) {
         const vals = history.map(p => p.teams && p.teams[owner]).filter(v => typeof v === 'number');
