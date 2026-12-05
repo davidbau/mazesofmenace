@@ -118,7 +118,7 @@ import * as G from './glyph_offsets.js';
 // ── Wire helpers (FIELDS 1) ──
 
 // int64: a canonical decimal string.
-export function int64(value) {
+function int64(value) {
     return String(Math.trunc(Number(value ?? 0)));
 }
 
@@ -133,7 +133,7 @@ const moduleArtifact = (index) => {
     for (const [id, a] of game.extensionRuntime?.types?.artifacts ?? []) if (a.index === index) return { mod_id: id };
     return null;
 };
-export function key(table, index) {
+function key(table, index) {
     const keys = KEYS[table] ?? VALUES[table];
     const added = table === 'object' ? game.objects?.[index]
         : table === 'monster' ? game.mons?.[index] : table === 'artifact' ? moduleArtifact(index) : null;
@@ -145,25 +145,25 @@ export function key(table, index) {
 const keyed = (table, list) => list.map((_, i) => i).filter((i) => key(table, i));
 
 // A monster species key; C's NON_PM (-1) is null.
-export function species(index) {
+function species(index) {
     return index >= 0 ? key('monster', index) : null;
 }
 
-export const xy = (p) => [p.x, p.y];
+const xy = (p) => [p.x, p.y];
 
 // Canonical identifiers (FIELDS 0 table).
-export const monsterId = (mon) => `monster:${mon.m_id}`;
-export const objectId = (obj) => `object:${obj.o_id}`;
+const monsterId = (mon) => `monster:${mon.m_id}`;
+const objectId = (obj) => `object:${obj.o_id}`;
 
 // level:<ledger> of a C d_level { dnum, dlevel }; null for C's "no level"
 // (dlevel 0, or a dnum outside the dungeon table).
-export function levelId(state, dlev) {
+function levelId(state, dlev) {
     if (!dlev || dlev.dlevel <= 0 || !(dlev.dnum >= 0 && dlev.dnum < state.n_dgns)) return null;
     return `level:${ledger_no(dlev, state)}`;
 }
 
 // LevelAddress (FIELDS 3.1) of a d_level.
-export function LevelAddress(state, dlev) {
+function LevelAddress(state, dlev) {
     return {
         levelId: levelId(state, dlev),
         dungeon: dungeon_at(dlev.dnum, state).dname,
@@ -173,7 +173,7 @@ export function LevelAddress(state, dlev) {
 }
 
 // Walk a C linked list: `next` names the link member (nobj, nmon, ...).
-export function chain(first, next) {
+function chain(first, next) {
     const out = [];
     for (let node = first; node; node = node[next]) out.push(node);
     return out;
@@ -188,7 +188,7 @@ export function chain(first, next) {
 // `<partId>#/entities/<kind>/<id>` from another part (FIELDS 0). Writer
 // records each entity's owner once, before any part is written, so every
 // reference can be scoped.
-export class Writer {
+class Writer {
     constructor(state) {
         this.state = state;
         this.owner = new Map();   // monster or object -> part id
@@ -241,7 +241,7 @@ export class Writer {
 // pieces in the snapshot js/save.js savelev() stored, whose turn stamps
 // (level flags' stasis_until, pets' edog times) savelev() made relative to
 // `omoves`, the move the hero left it (C's saved level timestamp).
-export function retainedLevels(state) {
+function retainedLevels(state) {
     const here = ledger_no(state.u.uz, state);
     const levels = [{
         ledger: here,
@@ -274,7 +274,7 @@ export function retainedLevels(state) {
 // gm.migrating_mons, gm.mydogs), each level's used-up bill objects (gb.billobjs, which
 // FIELDS 10.2 makes global), a free ball and chain, and the tutorial's
 // sequestered inventory (gmst_invent).
-export function prepareWriter(state) {
+function prepareWriter(state) {
     const w = new Writer(state);
     w.levels = retainedLevels(state);
     w.currentLevel = w.levels[0];
@@ -310,7 +310,7 @@ function IdentityState(w, gameId) {
         nextEntity: int64(s.context.ident),
         nextTimer: int64(s.svt.timer_id),
         nextLightSource: int64(s.context.ident),
-        nextDungeonBranch: int64(chain(s.branches?.[0] ?? s.branches, 'next').length),
+        nextDungeonBranch: int64(chain(s.branches?.[0], 'next').length),
         heroSequence: int64(s.hero_seq),
     };
 }
@@ -633,7 +633,7 @@ function HeroRecord(w) {
             savedHumanGender: u.mfemale ? 'female' : 'male',
             // youmonst's m_ap_type / mappearance: the hero's disguise.
             appearance: s.youmonst?.m_ap_type
-                ? MonsterAppearance(w, s.youmonst) : self,
+                ? MonsterAppearance(s.youmonst) : self,
         },
         attributes,
         properties,
@@ -1076,7 +1076,7 @@ const ANCHORS = [['oracle', 'oracle_level'], ['medusa', 'medusa_level'],
 const LUA_ALIGN = { law: 'lawful', neutral: 'neutral', chaos: 'chaotic' };
 
 // DungeonState (FIELDS 11.1).
-export function DungeonState(w) {
+function DungeonState(w) {
     const state = w.state;
     const records = {};
     state.dungeons.slice(0, state.n_dgns).forEach((d, dnum) => {
@@ -1182,7 +1182,7 @@ const MAPSEEN_FLAG_ROWS = [['notReachable', 'notreachable'], ['forgotten', 'forg
     ['questing', 'questing'], ['vibratingSquare', 'vibrating_square']];
 
 // CemeteryEntry (FIELDS 9.8) of a C `struct cemetery` (bonesinfo) record.
-export const CemeteryEntry = (c) => ({
+const CemeteryEntry = (c) => ({
     who: c.who, deathReason: c.how, deathDatetime: c.when,
     position: [c.frpx, c.frpy], known: Boolean(c.bonesknown),
 });
@@ -1215,7 +1215,7 @@ function priceBounds(min, max) {
 }
 
 // KnowledgeState (FIELDS 11.2).
-export function KnowledgeState(w) {
+function KnowledgeState(w) {
     const state = w.state;
     const objectTypeKnowledge = {};
     for (const i of objectSlots(state).objects) {
@@ -1293,7 +1293,7 @@ function eggs(state, mvitals) {
 }
 
 // ProgressState (FIELDS 11.3).
-export function ProgressState(w) {
+function ProgressState(w) {
     const state = w.state;
     const q = state.svq?.quest_status ?? {};
     // ldrgend etc.: 0 male, 1 female, 2 neuter (quest.h).
@@ -1362,7 +1362,7 @@ function appearance(state, i) {
 }
 
 // StaticOverlays (FIELDS 11.4).
-export function StaticOverlays(w) {
+function StaticOverlays(w) {
     const state = w.state;
     const slots = objectSlots(state);
     const objectDefinitions = {};
@@ -1497,7 +1497,7 @@ function monsterPlacement(w, mon, remnant) {
 // MonsterAppearance (FIELDS 6.1) from m_ap_type (M_AP_TYPMASK 7, flag
 // M_AP_F_DKNOWN 8), mappearance and mextra.mcorpsenm. Also the polymorphed
 // hero's disguise (youmonst).
-export function MonsterAppearance(w, mon) {
+function MonsterAppearance(mon) {
     const value = mon.mappearance;
     const corpsenm = mon.mextra?.mcorpsenm ?? NON_PM;
     const out = { kind: 'self', value: null, descriptionKnown: hasBits(mon.m_ap_type, 8) };
@@ -1527,7 +1527,7 @@ export function MonsterAppearance(w, mon) {
 
 // `part` is the part whose chains hold the monster; an embedded remnant
 // (OMONST) takes its object's part.
-export function MonsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
+function MonsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
     const placement = monsterPlacement(w, mon, remnant);
     const migrating = placement === 'migrating' || placement === 'limbo';
     // A level the hero left keeps pet times relative to the move it was left
@@ -1567,7 +1567,7 @@ export function MonsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
         extrinsicResistances: int64(mon.mextrinsics),
         observedHeroResistances: int64(mon.seen_resistance),
         statuses: Object.fromEntries(MONSTER_STATUSES.map(([f, m]) => [f, Boolean(mon[m])])),
-        appearance: MonsterAppearance(w, mon),
+        appearance: MonsterAppearance(mon),
         inventory: chain(mon.minvent, 'nobj').map(objectId),
         wielded: w.objectRef(mon.mw),
         // misc_worn_check, without I_SPECIAL, which asks for a later
@@ -1821,7 +1821,7 @@ function typeFields(w, obj, kind, out, raw) {
     }
 }
 
-export function ObjectRecord(w, obj) {
+function ObjectRecord(w, obj) {
     // A module's added type takes the record shape of the base type it is
     // like (FIELDS 4.1.1; js/extension_api.js record.mod.like).
     const shape = w.state.objects[obj.otyp]?.mod?.like ?? obj.otyp;
@@ -1919,7 +1919,7 @@ function lightTarget(w, ls) {
     return { id, hero, owner: hero ? 'global' : ownerOf(w, ls.id) };
 }
 
-export function LightSourceRecord(w, ls) {
+function LightSourceRecord(w, ls) {
     const { id, hero } = lightTarget(w, ls);
     return {
         id,
@@ -1944,7 +1944,7 @@ function allTimers(w) {
 // struct timer: timeout is the absolute move it fires, tid its id,
 // func_index its timeout_funcs[] row, arg the object (TIMER_OBJECT) or, for
 // melt_ice_away (TIMER_LEVEL), the square packed as (x << 16) | y.
-export function TimerRecord(w, timer, level = w.currentLevel.id) {
+function TimerRecord(w, timer, level) {
     const isLevel = timer.kind === TIMER_LEVEL;
     return {
         id: `timer:${timer.tid}`,
@@ -1970,7 +1970,7 @@ const registry = (w, list, write) => Object.fromEntries(list.map((entity) => {
     return [record.id, record];
 }));
 
-export function GlobalEntities(w) {
+function GlobalEntities(w) {
     return {
         monsters: registry(w, w.monsters.get('global') ?? [], MonsterRecord),
         objects: registry(w, w.objects.get('global') ?? [], ObjectRecord),
@@ -1981,7 +1981,7 @@ export function GlobalEntities(w) {
     };
 }
 
-export function GlobalOrdering(w) {
+function GlobalOrdering(w) {
     const ids = (first, link, id) => chain(first, link).map(id);
     return {
         migratingMonsters: ids(w.state.gm?.migrating_mons, 'nmon', monsterId),
@@ -1997,7 +1997,7 @@ export function GlobalOrdering(w) {
 }
 
 // timerQueue: the live queue first, then each left level's saved batch.
-export function Scheduler(w) {
+function Scheduler(w) {
     return { timerQueue: allTimers(w).map(({ timer }) => `timer:${timer.tid}`), extensions: {} };
 }
 
@@ -2132,7 +2132,7 @@ export function drawnGlyph(glyph) {
 }
 
 // C's NO_GLYPH (-1) is "unexplored" (FIELDS 5.1 PunishmentState).
-export function rememberedGlyph(glyph) {
+function rememberedGlyph(glyph) {
     return glyph < 0 || glyph >= G.MAX_GLYPH ? { kind: 'unexplored' } : drawnGlyph(glyph);
 }
 
@@ -2234,7 +2234,7 @@ const arrival = (d = {}) => ({ area: rect(d.lx, d.ly, d.hx, d.hy),
 // rooms[] slot, a subroom's from MAXNROFROOMS + 1, which the port keeps in
 // roomnoidx (js/dungeon.js ROOM_INDEX()). Every level's subrooms are
 // gathered from its rooms' sbrooms: a saved level keeps no subroom array.
-function roomList(state, lev) {
+function roomList(lev) {
     const main = lev.level.rooms.slice(0, lev.level.nroom);
     // A subroom can hold subrooms of its own, so gather them all.
     const nested = (r) => (r.sbrooms ?? []).slice(0, r.nsubrooms).flatMap((sub) => [sub, ...nested(sub)]);
@@ -2371,16 +2371,15 @@ const EXCLUSION_TYPES = ['down stair', 'up stair', 'portal', 'branch', 'teleport
 const byKey = (records) => Object.fromEntries(records.map((r) => [r.id, r]));
 
 // ── LevelDocument (FIELDS 8.1) ──
-export function LevelDocument(w, lev) {
+function LevelDocument(w, lev) {
     const { state } = w;
-    const saved = w.part;
     w.part = lev.id;
     const level = lev.level;
     const dlev = lev.current ? state.u.uz
         : { dnum: ledger_to_dnum(lev.ledger, state), dlevel: ledger_to_dlev(lev.ledger, state) };
     const monsters = w.monsters.get(lev.id) ?? [];
     const byId = new Map(monsters.map((m) => [m.m_id, m]));
-    const rooms = roomList(state, lev);
+    const rooms = roomList(lev);
     const roomIds = new Map(rooms.map(([id, r]) => [r, id]));
     const traps = level.traps ?? [];
     const engravings = chain(lev.head_engr, 'nxt_engr').map((e) => EngravingRecord(e, lev.current));
@@ -2388,7 +2387,7 @@ export function LevelDocument(w, lev) {
     const regions = (level.regions ?? []).map((r, i) => RegionRecord(w, lev, r, i + 1, byId));
     // light_base entries whose target this level owns, in chain order.
     const lights = lev.lights.filter((ls) => w.owner.get(ls.id) === lev.id)
-        .map((ls, i) => LightSourceRecord(w, ls, i + 1));
+        .map((ls) => LightSourceRecord(w, ls));
     // LongWorm (FIELDS 9.6): worm.c wtails..wheads per wormno
     // (level.worms[n].segments) and wgrowtime.
     const worms = [];
@@ -2462,7 +2461,6 @@ export function LevelDocument(w, lev) {
         specialState: { kind: 'none', data: {} },
         extensions: mapDescriptions(level),
     };
-    w.part = saved;
     return doc;
 }
 
@@ -2498,7 +2496,7 @@ const CONDITIONS = ['barehanded', 'blind', 'busy', 'conf', 'deaf', 'iron', 'fly'
     'sleep', 'slime', 'slip', 'stone', 'strngl', 'stun', 'submerged', 'termIll', 'tethered',
     'trap', 'unconscious', 'woundedlegs', 'holding'];
 
-export function PresentationDocument(w) {
+function PresentationDocument(w) {
     const { state } = w;
     const i = state.iflags;
     const display = state.nhDisplay;
@@ -2570,8 +2568,62 @@ export function PresentationDocument(w) {
         // when the `time` option shows one other than svm.moves.
         statusTimeShown: state.flags.time && state._statusTimeShown != null
             && Number(state._statusTimeShown) !== state.moves ? int64(state._statusTimeShown) : null,
-        extensions: wizardOptions(w),
+        extensions: { ...wizardOptions(w),
+            ...display?.grid ? { [TTY_SCREEN]: ttyScreen(display, state) } : {} },
     };
+}
+
+// A presentation extension of this port's own: the terminal's cells as the
+// exporting game shows them. The judge's reload check compares the screen an
+// import returns with the screen the exporting game showed (FIELDS.md, "How
+// reloads are scored"), and some of what tty shows is not game state that
+// FIELDS 14 records: a status field still highlighted for a change, text C
+// marked erased but left on screen, map row 20 drawn over the first of three
+// status lines, a symbol the recorder's capture skipped (docs/testing.md,
+// "Deliberate gaps"). The comparison drops parts.presentation, so the
+// extension never decides an export's score; FIELDS 1 puts fields of our own
+// only under `extensions`. A record from another writer has none, and its
+// import draws the screen from the game state alone.
+// Each row is a list of runs [cells, color, attr] of cells that share both:
+// `cells` is a string of one code point per cell, or, for a cell holding
+// some other string (a symbol with a variation selector, say), a one-element
+// array, so that iterating `cells` yields one cell each time either way.
+// `rawCursor` [row, col] is present while recorder patch 006's raw mode is on
+// (js/tty_rawprint.js nomux_enter_raw_mode()): the mode is sticky once a
+// startup message, such as a WIZKIT or options-file error, went out through
+// tty_raw_print(), and the reported cursor is then its raw cursor for the
+// rest of the game.
+// `staleTopLine` is the text row 0 still shows while the message window is
+// empty (ttyDisplay->toplin TOPLINE_EMPTY): tty_clear_nhwindow() erases row 0
+// only when toplin is set, so the text stays until a message replaces it.
+// `clip` [clipx, clipy, clipxmax, clipymax] is wintty.c's map clipping while
+// it is on: a `statuslines` change made in play can turn it on (wintty.c
+// tty_preference_update() newclipping()), which a restore, reading the rc
+// file, does not.
+// `getlocTravelMode` is iflags.getloc_travelmode, which cmd.c dotravel()
+// leaves set when travel ends at once ("You are already here."), so that a
+// later getpos() autodescribe adds " (no travel path)"; FIELDS has no field
+// for it, and another writer's record is read from the message history
+// (js/livesnap_import.js travelModeFromHistory()).
+export const TTY_SCREEN = 'io.github.vtjeng.teleport.tty-screen.v1';
+function ttyScreen(display, state) {
+    const raw = display.nomuxRaw;
+    const stale = display.toplin === TOPLINE_EMPTY && state._pending_message
+        && display.grid[0].map((c) => c.ch).join('').trimEnd() === state._pending_message.trimEnd() && state._pending_message;
+    const wt = state.wintty;
+    return { ...raw?.active ? { rawCursor: [raw.row, raw.col] } : {}, ...stale ? { staleTopLine: stale } : {},
+        ...wt?.clipping ? { clip: [wt.clipx, wt.clipy, wt.clipxmax, wt.clipymax] } : {},
+        ...state.iflags.getloc_travelmode ? { getlocTravelMode: true } : {},
+        rows: display.grid.map((row) => {
+        const runs = [];
+        for (const { ch, color, attr } of row) {
+            const last = runs.at(-1);
+            const single = [...ch].length === 1;
+            if (single && typeof last?.[0] === 'string' && last[1] === color && last[2] === attr) last[0] += ch;
+            else runs.push([single ? ch : [ch], color, attr]);
+        }
+        return runs;
+    }) };
 }
 
 // FIELDS 14 statusHighlightRules: botl.c status_hilite_linestr_gather()'s

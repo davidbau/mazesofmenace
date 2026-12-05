@@ -101,9 +101,9 @@
 // options debug_mongen and debug_hunger (which our own records carry in an
 // extension), the vision table #wizloadlua leaves
 // (deriveState()) and the monster-generation order makemon.c sorts once per
-// process. iflags.getloc_travelmode is read from the message history,
-// and stays clear when the history no longer shows it
-// (travelModeFromHistory()). The message ring's next write slot is set to 1
+// process. iflags.getloc_travelmode is read from our own records' screen
+// extension, and from another writer's message history, staying clear when
+// the history no longer shows it (travelModeFromHistory()). The message ring's next write slot is set to 1
 // (restoreHistoryState()). The status line, including which fields are still
 // highlighted, and screen row 21, where map row 20 and a third status line
 // overlap, are drawn again from the game's state.
@@ -111,7 +111,6 @@
 import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import { KEYS, OBJECT_STATE, VALUES } from './livesnap_registry.js';
 import * as X from './livesnap.js';
-import { game } from './gstate.js';
 import { hands_obj, newObject, newoextra } from './mkobj.js';
 import { zero_room } from './mkroom.js';
 import { newMonster } from './monst.js';
@@ -134,7 +133,7 @@ import { notice_mon_off, notice_mon_on } from './hack.js';
 import { reset_glyphmap } from './display_glyphmap.js';
 import { init_vision_globals, vision_reset, vision_recalc_async } from './vision.js';
 import {
-    bot, docrt, flush_screen, installLevel, reglyph_darkroom, timebot_now, map_glyphinfo, remembered_glyph_from_presentation, show_glyph_cell,
+    bot, docrt, flush_screen, installLevel, reglyph_darkroom, timebot_now, map_glyphinfo, remembered_glyph_from_presentation, show_glyph_cell, restoreScreenCells,
 } from './display.js';
 import { cliparound } from './wintty.js';
 import { phase_of_the_moon, friday_13th, getnow } from './calendar.js';
@@ -210,7 +209,6 @@ function expand(value, s) {
     if (branch) value = expand(value, branch);
     if (s.if && s.then && matches(value, s.if)) value = expand(value, s.then);
     if (Array.isArray(value)) return s.items ? value.map((v) => expand(v, s.items)) : value;
-    if (value === null || typeof value !== 'object') return value;
     const props = s.properties ?? {};
     const out = {};
     for (const [k, v] of Object.entries(value)) {
@@ -891,7 +889,7 @@ function held(r, ref, key) {
     return part && part !== r.current && part !== 'global' ? [null, entity[key]] : [entity, 0];
 }
 
-function restoreCommandContextState(r, cc, moves) {
+function restoreCommandContextState(r, cc) {
     const s = r.state;
     const c = s.context;
     const historical = (id) => idNumber(id);
@@ -993,7 +991,6 @@ function restoreCommandContextState(r, cc, moves) {
         s.saved_hs = true;
         s.save_hs = at(X.HUNGER, cc.savedMealHungerCategory);
     }
-    void moves;
 }
 
 // The special level (sp_levchn entry) on a level, for align_shift()'s cache.
@@ -1007,14 +1004,12 @@ function specialAt(state, id) {
 function repeatNode(e) {
     switch (e.kind) {
     case 'key': return { typ: 0, key: e.character.charCodeAt(0) };
-    case 'command': return { typ: 1, ec_entry: EXTCMDS().find((x) => x.ef_txt === e.command) };
+    case 'command': return { typ: 1, ec_entry: extcmdlist.find((x) => x.ef_txt === e.command) };
     case 'direction': return { typ: 2, dx: e.direction.dx, dy: e.direction.dy, dz: e.direction.dz };
     case 'user input': return { typ: 3 };
     default: return { typ: 4, value: e.value };
     }
 }
-let extcmds = null;
-const EXTCMDS = () => extcmds;
 
 // HistoryState (FIELDS 12.2): the tty message window's ring and the
 // statics beside it.
@@ -1113,7 +1108,7 @@ const GETPOS_MESSAGES = new RegExp(['^ *(\\(For instructions type a \x27.*?\x27\
     '(Using|Not using) a menu to show possible targets.*?\\.', '(S|Not s)kipping over similar terrain .*?\\.',
     'You cannot (see|detect) .*?\\.', 'Can\x27t find dungeon feature \x27.\x27\\.', 'Unknown direction: \x27.*?\x27 \\(.*?\\)\\.',
     'Done\\.)'].join('|'));
-export function travelModeFromHistory(h) {
+function travelModeFromHistory(h) {
     // tty joins messages that fit on one line with two spaces (topl.c
     // update_topl()), and a wrapped line's newlines stand for spaces.
     const text = [...h.messages, h.pendingMessage ?? { text: '' }].map((m) => m.text).join('  ').replaceAll('\n', ' ');
@@ -1140,7 +1135,7 @@ function restoreDungeonState(state, d, levelIds) {
             fill_lvl: rec.fillLevel, themerms: rec.themedRooms, entry_lev: rec.entryLevelNumber,
             dunlev_ureached: rec.reachedLevelNumber, num_dunlevs: rec.levelCount,
             ledger_start: rec.ledgerStart, depth_start: rec.depthStart });
-        restoreLevelFlags(dg.flags, { ...rec, alignment: rec.alignment });
+        restoreLevelFlags(dg.flags, rec);
         if (rec.themedRoomsAlignmentOrder) {
             const lua = flip(X.LUA_ALIGN);
             (state._luathemes_loaded ??= {})[dnum.get(name)] = true;
@@ -1550,7 +1545,7 @@ function restoreLights(r, global, snaps, currentId) {
 
 // Rebuild the game in `state` (js/gstate.js game, which NethackGame's
 // startup has reset and given the record's options) from `record`.
-export async function import_livesnap(record, state = game) {
+export async function import_livesnap(record, state) {
     WRITTEN_GLYPHS.clear();
     WRITTEN_TERRAIN.clear();
     const types = record.game.parts.global?.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
@@ -1560,7 +1555,6 @@ export async function import_livesnap(record, state = game) {
     const currentId = record.game.manifest.currentLevel;
     // Steps 1-2: what role_init() and the tables read, then the modules
     // (FIELDS 4.1.1) and the tables (derivations "ruleset-static-tables").
-    INDEX = null;
     buildIndex(state);
     state.plname = global.player.name;
     // allmain.c moveloop() ran it once, before the boundary.
@@ -1617,10 +1611,9 @@ export async function import_livesnap(record, state = game) {
     r.current = currentId;
     const levels = new Map(Object.entries(parts).filter(([, p]) => p.format === 'nethack-livesnap-level-1')
         .map(([id, p]) => [id, id === currentId ? 0 : num(p.lastActiveMove)]));
-    for (const [id, part] of Object.entries(parts)) {
+    for (const part of Object.values(parts)) {
         for (const rec of Object.values(part.entities?.objects ?? {})) fillObject(r, r.obj(rec.id), rec, levels);
         for (const rec of Object.values(part.entities?.monsters ?? {})) fillMonster(r, r.mon(rec.id), rec, levels);
-        void id;
     }
     const time = global.time;
     state.moves = num(time.moves);
@@ -1635,8 +1628,7 @@ export async function import_livesnap(record, state = game) {
     restoreKnowledgeState(state, global.knowledge, global.dungeon.generatedLevels);
     restoreProgressState(state, global.progress);
     restoreStaticOverlays(state, global.staticOverlays);
-    extcmds = (await import('./extcmdlist_data.js')).extcmdlist;
-    restoreCommandContextState(r, global.commandContext, state.moves);
+    restoreCommandContextState(r, global.commandContext);
     restoreHistoryState(state, global.history);
     // questpgr.c's static Lua state: once made, the pager draws nothing.
     if (global.scriptState.data.questTextLoaded) state.questlua = ['law', 'neutral', 'chaos'];
@@ -1962,4 +1954,19 @@ async function redraw(state, p, glyphs) {
         timebot_now();
         state.moves = moves;
     }
+    // Our own record also holds the exporting game's cells (js/livesnap.js
+    // ttyScreen()), so the import shows what that game showed.
+    const screen = p?.extensions?.[X.TTY_SCREEN];
+    // The exporting game's row 0 left showing after its message window was
+    // emptied (ttyScreen()), which the screen rebuild draws from here.
+    if (screen?.staleTopLine) state._pending_message = screen.staleTopLine;
+    // Our own record says whether getpos() is still in travel mode.
+    if (screen) state.iflags.getloc_travelmode = Boolean(screen.getlocTravelMode);
+    if (screen?.clip) {
+        const [clipx, clipy, clipxmax, clipymax] = screen.clip;
+        Object.assign(state.wintty, { clipping: true, clipx, clipy, clipxmax, clipymax });
+    }
+    if (screen) restoreScreenCells(screen.rows, state);
+    // The recorder's sticky raw mode, and its cursor (ttyScreen()).
+    if (screen?.rawCursor) Object.assign(state.nhDisplay.nomuxRaw, { active: true, row: screen.rawCursor[0], col: screen.rawCursor[1] });
 }

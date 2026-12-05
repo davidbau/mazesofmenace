@@ -77,7 +77,7 @@ import {
     DUST, ENGRAVE, HEADSTONE, BURN, MARK, ENGR_BLOOD,
     IS_AIR, IS_ALTAR, IS_GRAVE, IS_FOUNTAIN, IS_WALL, IS_DOOR, IS_ROOM,
     SDOOR, CLOUD, Is_waterlevel, Is_earthlevel,
-    In_sokoban, HAND, P_RIDING, P_BASIC,
+    HAND, P_RIDING, P_BASIC,
     SHOPBASE, ESHK, STONE_RES, KILLED_BY_AN, PARANOID_AUTOALL, A_WIS,
     IS_THRONE, T_LOOTED,
 } from './const.js';
@@ -1618,7 +1618,7 @@ function clear_nhwindow(win) {
 export async function lift_object(obj, container, cnt, telekinesis) {
     const g = game;
     await _cmdModule();
-    if ((obj.otyp | 0) === _BOULDER_OTYP && In_sokoban(g.u?.uz)) {
+    if ((obj.otyp | 0) === _BOULDER_OTYP && g.level.flags.sokoban_rules) {
         await You("cannot get your %s around this %s.", _cmd_mod.body_part(HAND), xname(obj));
         return -1;
     }
