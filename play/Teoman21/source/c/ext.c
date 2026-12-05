@@ -80,7 +80,7 @@ static char *jbuf;
 static size_t jlen, jcap;
 
 static void
-jput(const char *s)
+json_emit(const char *s)
 {
     size_t n = strlen(s);
 
@@ -93,31 +93,31 @@ jput(const char *s)
 }
 
 static void
-jreset(void)
+json_reset(void)
 {
     jlen = 0;
-    jput("");
+    json_emit("");
 }
 
 static void
-jint(long v)
+json_int(long v)
 {
     char b[32];
 
     Sprintf(b, "%ld", v);
-    jput(b);
+    json_emit(b);
 }
 
 static void
-jstr(const char *s)
+json_string(const char *s)
 {
     char b[8];
 
     if (!s) {
-        jput("null");
+        json_emit("null");
         return;
     }
-    jput("\"");
+    json_emit("\"");
     for (; *s; s++) {
         unsigned char c = (unsigned char) *s;
 
@@ -128,23 +128,23 @@ jstr(const char *s)
         } else {
             b[0] = c, b[1] = 0;
         }
-        jput(b);
+        json_emit(b);
     }
-    jput("\"");
+    json_emit("\"");
 }
 
 /* key:value pairs; `first` decides the comma */
 static void
-jkey(const char *k, boolean first)
+json_key(const char *k, boolean first)
 {
     if (!first)
-        jput(",");
-    jstr(k);
-    jput(":");
+        json_emit(",");
+    json_string(k);
+    json_emit(":");
 }
-#define JINT(k, v) (jkey(k, FALSE), jint((long) (v)))
-#define JBOOL(k, v) (jkey(k, FALSE), jput((v) ? "true" : "false"))
-#define JSTR(k, v) (jkey(k, FALSE), jstr(v))
+#define field_int(k, v) (json_key(k, FALSE), json_int((long) (v)))
+#define field_bool(k, v) (json_key(k, FALSE), json_emit((v) ? "true" : "false"))
+#define field_str(k, v) (json_key(k, FALSE), json_string(v))
 
 /* The last JSON text built, for JavaScript to read. */
 EMSCRIPTEN_KEEPALIVE const char *
@@ -319,6 +319,35 @@ ext_find_native_monster(const char *name)
             if (mons[i].pmnames[g] && !strcmp(mons[i].pmnames[g], name))
                 return i;
     return -1;
+}
+
+/* API.md "What like names": native types a module type may not be like */
+EMSCRIPTEN_KEEPALIVE int
+ext_object_like_refused(int otyp)
+{
+    int oclass = objects[otyp].oc_class;
+
+    return (oclass == SPBOOK_CLASS && otyp != SPE_NOVEL)
+           || oclass == COIN_CLASS || oclass == VENOM_CLASS
+           || otyp == HEAVY_IRON_BALL || otyp == IRON_CHAIN;
+}
+
+EMSCRIPTEN_KEEPALIVE int
+ext_monster_like_refused(int mndx)
+{
+    return (mons[mndx].geno & G_UNIQ) != 0;
+}
+
+/* artifact names are unique, compared ignoring case */
+EMSCRIPTEN_KEEPALIVE int
+ext_artifact_name_taken(const char *name)
+{
+    int i;
+
+    for (i = 1; i <= NROFARTIFACTS + ext_narts; i++)
+        if (!strcmpi(artiname(i), name))
+            return 1;
+    return 0;
 }
 
 /* A module type by its id ("quendor:grue"): index or -1 */
@@ -570,32 +599,32 @@ struct ext_branch {
     int nlevels;
     char ids[EXT_MAX_LEVELS][33];
     char names[EXT_MAX_LEVELS][41];
-} ext_br;
+} replacement_branch;
 
 EMSCRIPTEN_KEEPALIVE void
 ext_set_branch(int module, const char *name, const char *rules)
 {
-    ext_br.active = TRUE;
-    ext_br.module = module;
-    Strcpy(ext_br.name, name);
-    Strcpy(ext_br.rules, rules);
-    ext_br.nlevels = 0;
+    replacement_branch.active = TRUE;
+    replacement_branch.module = module;
+    Strcpy(replacement_branch.name, name);
+    Strcpy(replacement_branch.rules, rules);
+    replacement_branch.nlevels = 0;
 }
 
 EMSCRIPTEN_KEEPALIVE void
 ext_add_branch_level(const char *id, const char *name)
 {
-    if (ext_br.nlevels >= EXT_MAX_LEVELS)
+    if (replacement_branch.nlevels >= EXT_MAX_LEVELS)
         return;
-    Strcpy(ext_br.ids[ext_br.nlevels], id);
-    Strcpy(ext_br.names[ext_br.nlevels], name);
-    ext_br.nlevels++;
+    Strcpy(replacement_branch.ids[replacement_branch.nlevels], id);
+    Strcpy(replacement_branch.names[replacement_branch.nlevels], name);
+    replacement_branch.nlevels++;
 }
 
 boolean
 ext_branch_active(void)
 {
-    return ext_br.active;
+    return replacement_branch.active;
 }
 
 /* init_dungeons(): rewrite dungeon.lua's Sokoban entry (API.md "Replacing
@@ -604,16 +633,16 @@ void
 ext_rewrite_dungeon(lua_State *L)
 {
     char code[2048];
-    int i, n = ext_br.nlevels;
+    int i, n = replacement_branch.nlevels;
 
-    if (!ext_br.active)
+    if (!replacement_branch.active)
         return;
     Strcpy(code, "for i, d in ipairs(dungeon) do if d.name == 'Sokoban' then "
                  "dungeon[i] = { name = 'Sokoban', base = ");
     Sprintf(eos(code), "%d, alignment = 'neutral', flags = { 'mazelike' }, "
                        "entry = -1, levels = {", n);
     for (i = 0; i < n; i++)
-        Sprintf(eos(code), " { name = '%s', base = %d },", ext_br.ids[i],
+        Sprintf(eos(code), " { name = '%s', base = %d },", replacement_branch.ids[i],
                 n - i);
     Strcat(code, " } } end end");
     if (luaL_loadstring(L, code) != LUA_OK || lua_pcall(L, 0, 0, 0) != LUA_OK)
@@ -623,7 +652,7 @@ ext_rewrite_dungeon(lua_State *L)
 static boolean
 in_branch(d_level *lev)
 {
-    return ext_br.active && In_sokoban(lev);
+    return replacement_branch.active && In_sokoban(lev);
 }
 
 /* The branch level's index in definition.levels (entry = 0), or -1. */
@@ -634,8 +663,8 @@ ext_level_index(d_level *lev)
 
     if (!in_branch(lev))
         return -1;
-    i = ext_br.nlevels - lev->dlevel;
-    return (i >= 0 && i < ext_br.nlevels) ? i : -1;
+    i = replacement_branch.nlevels - lev->dlevel;
+    return (i >= 0 && i < replacement_branch.nlevels) ? i : -1;
 }
 
 const char *
@@ -643,7 +672,7 @@ ext_level_id(d_level *lev)
 {
     int i = ext_level_index(lev);
 
-    return i < 0 ? 0 : ext_br.ids[i];
+    return i < 0 ? 0 : replacement_branch.ids[i];
 }
 
 static int
@@ -651,8 +680,8 @@ level_by_id(const char *id)
 {
     int i;
 
-    for (i = 0; i < ext_br.nlevels; i++)
-        if (!strcmp(ext_br.ids[i], id))
+    for (i = 0; i < replacement_branch.nlevels; i++)
+        if (!strcmp(replacement_branch.ids[i], id))
             return i;
     return -1;
 }
@@ -663,9 +692,9 @@ level_by_id(const char *id)
 void
 ext_name_branch(void)
 {
-    if (!ext_br.active)
+    if (!replacement_branch.active)
         return;
-    (void) strncpy(svd.dungeons[sokoban_dnum].dname, ext_br.name,
+    (void) strncpy(svd.dungeons[sokoban_dnum].dname, replacement_branch.name,
                    sizeof svd.dungeons[sokoban_dnum].dname - 1);
     /* its top level ends the branch, as soko1 ends Sokoban */
     sokoend_level.dnum = sokoban_dnum;
@@ -676,7 +705,7 @@ ext_name_branch(void)
 const char *
 ext_branch_noun(void)
 {
-    const char *s = ext_br.active ? ext_br.name : "Sokoban";
+    const char *s = replacement_branch.active ? replacement_branch.name : "Sokoban";
 
     return !strncmp(s, "The ", 4) ? s + 4 : s;
 }
@@ -688,7 +717,7 @@ ext_branch_title(void)
 {
     static char b[BUFSZ];
 
-    Strcpy(b, ext_br.active ? ext_br.name : "Sokoban");
+    Strcpy(b, replacement_branch.active ? replacement_branch.name : "Sokoban");
     if (!strncmp(b, "The ", 4))
         b[0] = 't';
     return b;
@@ -698,7 +727,7 @@ ext_branch_title(void)
 const char *
 ext_rules_name(void)
 {
-    return (ext_br.active && *ext_br.rules) ? ext_br.rules : 0;
+    return (replacement_branch.active && *replacement_branch.rules) ? replacement_branch.rules : 0;
 }
 
 /* The module's conducts still kept, one "You have been ..." completion per
@@ -706,7 +735,7 @@ ext_rules_name(void)
 char *
 ext_kept_conducts(void)
 {
-    return ext_br.active ? js_ext_query("conducts", 0, 0) : 0;
+    return replacement_branch.active ? js_ext_query("conducts", 0, 0) : 0;
 }
 
 /* Whether a visited branch level is solved, for #overview: its
@@ -748,9 +777,9 @@ ext_water_name(coordxy x, coordxy y, char *buf)
 const char *
 ext_proto_name(const char *proto)
 {
-    int i = ext_br.active ? level_by_id(proto) : -1;
+    int i = replacement_branch.active ? level_by_id(proto) : -1;
 
-    return i < 0 ? proto : ext_br.names[i];
+    return i < 0 ? proto : replacement_branch.names[i];
 }
 
 /* ---- 4b. level builders ----------------------------------------------- */
@@ -784,7 +813,7 @@ ext_build_level(lua_State *L, const char *file)
     Strcpy(name, file);
     if (strlen(name) > 4 && !strcmp(eos(name) - 4, ".lua"))
         *(eos(name) - 4) = '\0';
-    if (!ext_br.active || level_by_id(name) < 0)
+    if (!replacement_branch.active || level_by_id(name) < 0)
         return FALSE;
     build_L = L;
     lua_register(L, "__ext_cb", l_ext_callback);
@@ -846,13 +875,13 @@ ext_op_des(const char *code, int kind)
         if (r < 0)
             return -1;
     }
-    jreset();
+    json_reset();
     if (kind == 1 && ext_last_obj)
         put_object(ext_last_obj);
     else if (kind == 2 && ext_last_mon)
         put_monster(ext_last_mon);
     else
-        jput("null");
+        json_emit("null");
     return 0;
 }
 
@@ -871,13 +900,13 @@ run_des(lua_State *L, const char *code)
 EMSCRIPTEN_KEEPALIVE int
 ext_callback_subject(int kind)
 {
-    jreset();
+    json_reset();
     if (kind == 1 && ext_last_obj)
         put_object(ext_last_obj);
     else if (kind == 2 && ext_last_mon)
         put_monster(ext_last_mon);
     else
-        jput("null");
+        json_emit("null");
     return 0;
 }
 
@@ -897,7 +926,7 @@ ext_float_at(coordxy x, coordxy y)
     char *r;
     boolean yes;
 
-    if (!ext_br.active || ext_level_index(&u.uz) < 0)
+    if (!replacement_branch.active || ext_level_index(&u.uz) < 0)
         return FALSE;
     r = js_ext_query("float", x, y);
     yes = (*r == 'y');
@@ -915,21 +944,21 @@ static struct {
 
 /* ---- 5. map descriptions ---------------------------------------------- */
 
-struct ext_desc {
-    struct ext_desc *next;
+struct map_description {
+    struct map_description *next;
     d_level lev;
     coordxy x, y;
     short sym;          /* defsyms index + 1, or -(literal char), or 0 */
     short color;        /* CLR_*, or NO_COLOR for the background's own */
     char text[161];
 };
-static struct ext_desc *descs = 0;
+static struct map_description *descs = 0;
 int ext_ndescs = 0;
 
-static struct ext_desc *
+static struct map_description *
 desc_at(coordxy x, coordxy y)
 {
-    struct ext_desc *d;
+    struct map_description *d;
 
     for (d = descs; d; d = d->next)
         if (d->x == x && d->y == y && on_level(&d->lev, &u.uz))
@@ -940,7 +969,7 @@ desc_at(coordxy x, coordxy y)
 static int
 set_desc(coordxy x, coordxy y, const char *text, int sym, int color)
 {
-    struct ext_desc *d = desc_at(x, y), **pp;
+    struct map_description *d = desc_at(x, y), **pp;
 
     if (!text) {
         if (!d)
@@ -953,7 +982,7 @@ set_desc(coordxy x, coordxy y, const char *text, int sym, int color)
         return 1;
     }
     if (!d) {
-        d = (struct ext_desc *) alloc(sizeof *d);
+        d = (struct map_description *) alloc(sizeof *d);
         d->next = descs, descs = d;
         assign_level(&d->lev, &u.uz);
         d->x = x, d->y = y;
@@ -1023,7 +1052,7 @@ set_symbol(glyph_info *gi, short sym, short color)
 void
 ext_desc_glyphinfo(coordxy x, coordxy y, int glyph, glyph_info *gi)
 {
-    struct ext_desc *d;
+    struct map_description *d;
     int back;
 
     if (!isok(x, y))
@@ -1048,7 +1077,7 @@ ext_desc_glyphinfo(coordxy x, coordxy y, int glyph, glyph_info *gi)
 const char *
 ext_desc_text(coordxy x, coordxy y)
 {
-    struct ext_desc *d = ext_ndescs ? desc_at(x, y) : 0;
+    struct map_description *d = ext_ndescs ? desc_at(x, y) : 0;
 
     return d ? d->text : 0;
 }
@@ -1081,19 +1110,19 @@ put_object_n(struct obj *o, long quantity)
     char cls[2];
 
     cls[0] = def_oc_syms[(int) objects[o->otyp].oc_class].sym, cls[1] = 0;
-    jput("{");
-    jkey("oid", TRUE), jint(o->o_id);
-    JSTR("id", OBJ_NAME(objects[o->otyp]));
-    JSTR("type", t ? t->id : OBJ_NAME(objects[o->otyp]));
-    JINT("quantity", quantity < 0 ? o->quan : quantity);
-    JSTR("class", cls);
-    JSTR("material", materialnm[objects[o->otyp].oc_material]);
-    JSTR("called", has_oname(o) ? ONAME(o) : (char *) 0);
-    JINT("eroded", o->oeroded);
-    JSTR("artifact", o->oartifact ? artifact_id(o->oartifact) : (char *) 0);
-    JBOOL("locked", o->olocked);
-    JBOOL("broken", o->obroken);
-    jput("}");
+    json_emit("{");
+    json_key("oid", TRUE), json_int(o->o_id);
+    field_str("id", OBJ_NAME(objects[o->otyp]));
+    field_str("type", t ? t->id : OBJ_NAME(objects[o->otyp]));
+    field_int("quantity", quantity < 0 ? o->quan : quantity);
+    field_str("class", cls);
+    field_str("material", materialnm[objects[o->otyp].oc_material]);
+    field_str("called", has_oname(o) ? ONAME(o) : (char *) 0);
+    field_int("eroded", o->oeroded);
+    field_str("artifact", o->oartifact ? artifact_id(o->oartifact) : (char *) 0);
+    field_bool("locked", o->olocked);
+    field_bool("broken", o->obroken);
+    json_emit("}");
 }
 
 static void
@@ -1113,26 +1142,26 @@ put_monster(struct monst *m)
 {
     struct ext_mtype *t = ext_mtype(monsndx(m->data));
 
-    jput("{");
-    jkey("mid", TRUE), jint(m->m_id);
-    JSTR("name", mon_name(m->data));
-    JSTR("type", t ? t->id : mon_name(m->data));
-    JSTR("called", has_mgivenname(m) ? MGIVENNAME(m) : (char *) 0);
-    JINT("x", m->mx);
-    JINT("y", m->my);
-    JBOOL("peaceful", m->mpeaceful);
-    JBOOL("tame", m->mtame);
-    jput("}");
+    json_emit("{");
+    json_key("mid", TRUE), json_int(m->m_id);
+    field_str("name", mon_name(m->data));
+    field_str("type", t ? t->id : mon_name(m->data));
+    field_str("called", has_mgivenname(m) ? MGIVENNAME(m) : (char *) 0);
+    field_int("x", m->mx);
+    field_int("y", m->my);
+    field_bool("peaceful", m->mpeaceful);
+    field_bool("tame", m->mtame);
+    json_emit("}");
 }
 
 static void
 put_xy(const char *k, coordxy x, coordxy y, boolean first)
 {
-    jkey(k, first);
-    jput("{");
-    jkey("x", TRUE), jint(x);
-    JINT("y", y);
-    jput("}");
+    json_key(k, first);
+    json_emit("{");
+    json_key("x", TRUE), json_int(x);
+    field_int("y", y);
+    json_emit("}");
 }
 
 /* "dungeon:<dnum>:<dlevel>" */
@@ -1142,7 +1171,7 @@ put_place(const char *k, d_level *lev)
     char b[64];
 
     Sprintf(b, "dungeon:%d:%d", lev->dnum, lev->dlevel);
-    JSTR(k, b);
+    field_str(k, b);
 }
 
 static boolean
@@ -1201,37 +1230,37 @@ ext_op_hero(int oid)
         zone = "wizard_tower";
     else if (In_sokoban(&u.uz) && !in_branch(&u.uz))
         zone = "sokoban";
-    jreset();
-    jput("{");
+    json_reset();
+    json_emit("{");
     if (oid) {
-        jkey("carries", TRUE), jput(carried_somewhere(gi.invent, oid)
+        json_key("carries", TRUE), json_emit(carried_somewhere(gi.invent, oid)
                                     ? "true" : "false");
         first = FALSE;
     }
-    jkey("x", first), jint(u.ux);
-    JINT("y", u.uy);
-    JBOOL("blind", Blind);
-    JBOOL("hallucinating", Hallucination);
-    JINT("dex", ACURR(A_DEX));
-    JINT("cha", ACURR(A_CHA));
-    JBOOL("female", flags.female);
-    JSTR("role", gu.urole.name.m);
-    jkey("inventory", FALSE), jput("[");
+    json_key("x", first), json_int(u.ux);
+    field_int("y", u.uy);
+    field_bool("blind", Blind);
+    field_bool("hallucinating", Hallucination);
+    field_int("dex", ACURR(A_DEX));
+    field_int("cha", ACURR(A_CHA));
+    field_bool("female", flags.female);
+    field_str("role", gu.urole.name.m);
+    json_key("inventory", FALSE), json_emit("[");
     for (o = gi.invent; o; o = o->nobj) {
         if (o != gi.invent)
-            jput(",");
+            json_emit(",");
         put_object(o);
         jlen--, jbuf[jlen] = 0; /* reopen the object for "lit" */
-        JBOOL("lit", o->lamplit);
-        jput("}");
+        field_bool("lit", o->lamplit);
+        json_emit("}");
     }
-    jput("]");
-    JBOOL("amulet", u.uhave.amulet);
-    JSTR("dungeon", svd.dungeons[u.uz.dnum].dname);
-    JSTR("level", lev);
+    json_emit("]");
+    field_bool("amulet", u.uhave.amulet);
+    field_str("dungeon", svd.dungeons[u.uz.dnum].dname);
+    field_str("level", lev);
     put_place("place", &u.uz);
-    JSTR("zone", zone);
-    jput("}");
+    field_str("zone", zone);
+    json_emit("}");
     return jbuf;
 }
 
@@ -1242,17 +1271,17 @@ ext_op_monsters(void)
     struct monst *m;
     boolean any = FALSE;
 
-    jreset();
-    jput("[");
+    json_reset();
+    json_emit("[");
     for (m = fmon; m; m = m->nmon) {
         if (DEADMONSTER(m) || !canspotmon(m))
             continue;
         if (any)
-            jput(",");
+            json_emit(",");
         put_monster(m);
         any = TRUE;
     }
-    jput("]");
+    json_emit("]");
     return jbuf;
 }
 
@@ -1263,17 +1292,17 @@ ext_op_objects_at(int x, int y)
     struct obj *o, *pile[512];
     int n = 0;
 
-    jreset();
-    jput("[");
+    json_reset();
+    json_emit("[");
     if (isok(x, y))
         for (o = svl.level.objects[x][y]; o && n < 512; o = o->nexthere)
             pile[n++] = o;
     while (n-- > 0) {
         put_object(pile[n]);
         if (n)
-            jput(",");
+            json_emit(",");
     }
-    jput("]");
+    json_emit("]");
     return jbuf;
 }
 
@@ -1282,11 +1311,11 @@ ext_op_monster_at(int x, int y)
 {
     struct monst *m = isok(x, y) ? m_at(x, y) : 0;
 
-    jreset();
+    json_reset();
     if (m && !DEADMONSTER(m))
         put_monster(m);
     else
-        jput("null");
+        json_emit("null");
     return jbuf;
 }
 
@@ -1299,47 +1328,47 @@ ext_op_getmap(int x, int y)
     stairway *sway;
 
     ch[0] = ext_typ2chr(lev->typ), ch[1] = 0;
-    jreset();
-    jput("{");
-    jkey("glyph", TRUE), jint(lev->glyph);
-    JINT("typ", lev->typ);
-    JSTR("typ_name", levltyp_to_name(lev->typ));
-    JSTR("mapchr", ch);
-    JINT("seenv", lev->seenv);
-    JBOOL("horizontal", lev->horizontal);
-    JBOOL("lit", lev->lit);
-    JBOOL("waslit", lev->waslit);
-    JINT("roomno", lev->roomno);
-    JBOOL("edge", lev->edge);
-    JBOOL("candig", lev->candig);
-    JBOOL("has_trap", t_at(x, y) != 0);
-    jkey("flags", FALSE), jput("{");
+    json_reset();
+    json_emit("{");
+    json_key("glyph", TRUE), json_int(lev->glyph);
+    field_int("typ", lev->typ);
+    field_str("typ_name", levltyp_to_name(lev->typ));
+    field_str("mapchr", ch);
+    field_int("seenv", lev->seenv);
+    field_bool("horizontal", lev->horizontal);
+    field_bool("lit", lev->lit);
+    field_bool("waslit", lev->waslit);
+    field_int("roomno", lev->roomno);
+    field_bool("edge", lev->edge);
+    field_bool("candig", lev->candig);
+    field_bool("has_trap", t_at(x, y) != 0);
+    json_key("flags", FALSE), json_emit("{");
     if (IS_DOOR(lev->typ)) {
-        jkey("nodoor", TRUE), jput(lev->flags == D_NODOOR ? "true" : "false");
-        JBOOL("broken", lev->flags & D_BROKEN);
-        JBOOL("isopen", lev->flags & D_ISOPEN);
-        JBOOL("closed", lev->flags & D_CLOSED);
-        JBOOL("locked", lev->flags & D_LOCKED);
-        JBOOL("trapped", lev->flags & D_TRAPPED);
+        json_key("nodoor", TRUE), json_emit(lev->flags == D_NODOOR ? "true" : "false");
+        field_bool("broken", lev->flags & D_BROKEN);
+        field_bool("isopen", lev->flags & D_ISOPEN);
+        field_bool("closed", lev->flags & D_CLOSED);
+        field_bool("locked", lev->flags & D_LOCKED);
+        field_bool("trapped", lev->flags & D_TRAPPED);
     } else if (IS_ALTAR(lev->typ)) {
-        jkey("shrine", TRUE), jput((lev->flags & AM_SHRINE) ? "true" : "false");
+        json_key("shrine", TRUE), json_emit((lev->flags & AM_SHRINE) ? "true" : "false");
     } else if (IS_THRONE(lev->typ)) {
-        jkey("looted", TRUE), jput((lev->flags & T_LOOTED) ? "true" : "false");
+        json_key("looted", TRUE), json_emit((lev->flags & T_LOOTED) ? "true" : "false");
     } else if (lev->typ == TREE) {
-        jkey("looted", TRUE), jput((lev->flags & TREE_LOOTED) ? "true" : "false");
-        JBOOL("swarm", lev->flags & TREE_SWARM);
+        json_key("looted", TRUE), json_emit((lev->flags & TREE_LOOTED) ? "true" : "false");
+        field_bool("swarm", lev->flags & TREE_SWARM);
     } else if (IS_FOUNTAIN(lev->typ)) {
-        jkey("looted", TRUE), jput((lev->flags & F_LOOTED) ? "true" : "false");
-        JBOOL("warned", lev->flags & F_WARNED);
+        json_key("looted", TRUE), json_emit((lev->flags & F_LOOTED) ? "true" : "false");
+        field_bool("warned", lev->flags & F_WARNED);
     } else if (IS_SINK(lev->typ)) {
-        jkey("pudding", TRUE), jput((lev->flags & S_LPUDDING) ? "true" : "false");
-        JBOOL("dishwasher", lev->flags & S_LDWASHER);
-        JBOOL("ring", lev->flags & S_LRING);
+        json_key("pudding", TRUE), json_emit((lev->flags & S_LPUDDING) ? "true" : "false");
+        field_bool("dishwasher", lev->flags & S_LDWASHER);
+        field_bool("ring", lev->flags & S_LRING);
     } else if ((lev->typ == STAIRS || lev->typ == LADDER)
                && (sway = stairway_at(x, y)) != 0) {
-        jkey("up", TRUE), jput(sway->up ? "true" : "false");
+        json_key("up", TRUE), json_emit(sway->up ? "true" : "false");
     }
-    jput("}}");
+    json_emit("}}");
     return jbuf;
 }
 
@@ -1409,7 +1438,7 @@ dispatch(const char *event)
 static void
 put_level_name(void)
 {
-    JSTR("level", ext_level_id(&u.uz));
+    field_str("level", ext_level_id(&u.uz));
 }
 
 int
@@ -1417,8 +1446,8 @@ ext_hook_cmd_before(const char *command)
 {
     if (!heard("cmd_before"))
         return EXT_PASS;
-    jreset();
-    jstr(command);
+    json_reset();
+    json_string(command);
     return dispatch("cmd_before");
 }
 
@@ -1428,12 +1457,12 @@ ext_hook_move(const char *event, coordxy tx, coordxy ty)
 {
     if (!heard(event))
         return EXT_PASS;
-    jreset();
-    jput("{");
+    json_reset();
+    json_emit("{");
     put_xy("from", u.ux, u.uy, TRUE);
     put_xy("to", tx, ty, FALSE);
     put_level_name();
-    jput("}");
+    json_emit("}");
     return dispatch(event);
 }
 
@@ -1442,11 +1471,11 @@ ext_hook_hero_climb(void)
 {
     if (!heard("hero_climb"))
         return EXT_PASS;
-    jreset();
-    jput("{");
+    json_reset();
+    json_emit("{");
     put_xy("at", u.ux, u.uy, TRUE);
     put_level_name();
-    jput("}");
+    json_emit("}");
     return dispatch("hero_climb");
 }
 
@@ -1455,8 +1484,8 @@ ext_hook_level_leave(void)
 {
     if (!heard("level_leave"))
         return;
-    jreset();
-    jput("null");
+    json_reset();
+    json_emit("null");
     (void) dispatch("level_leave");
 }
 
@@ -1465,18 +1494,18 @@ ext_hook_level_travel(d_level *from, boolean new_level)
 {
     if (!heard("level_travel"))
         return;
-    jreset();
-    jput("{\"from\":{");
-    jkey("dnum", TRUE), jint(from->dnum);
-    JINT("dlevel", from->dlevel);
-    jput("},\"to\":{");
-    jkey("dnum", TRUE), jint(u.uz.dnum);
-    JINT("dlevel", u.uz.dlevel);
-    JINT("x", u.ux);
-    JINT("y", u.uy);
-    jput("}");
-    JBOOL("new_level", new_level);
-    jput("}");
+    json_reset();
+    json_emit("{\"from\":{");
+    json_key("dnum", TRUE), json_int(from->dnum);
+    field_int("dlevel", from->dlevel);
+    json_emit("},\"to\":{");
+    json_key("dnum", TRUE), json_int(u.uz.dnum);
+    field_int("dlevel", u.uz.dlevel);
+    field_int("x", u.ux);
+    field_int("y", u.uy);
+    json_emit("}");
+    field_bool("new_level", new_level);
+    json_emit("}");
     (void) dispatch("level_travel");
 }
 
@@ -1485,10 +1514,10 @@ ext_hook_end_turn(void)
 {
     if (!heard("end_turn"))
         return;
-    jreset();
-    jput("{");
-    jkey("timeSpent", TRUE), jput(svc.context.move ? "true" : "false");
-    jput("}");
+    json_reset();
+    json_emit("{");
+    json_key("timeSpent", TRUE), json_emit(svc.context.move ? "true" : "false");
+    json_emit("}");
     (void) dispatch("end_turn");
     flush_screen(1);
 }
@@ -1557,16 +1586,16 @@ ext_op_monster_current(int mid)
 {
     struct monst *m = module_monster(mid);
 
-    jreset();
+    json_reset();
     if (!m) {
-        jput("null");
+        json_emit("null");
         return jbuf;
     }
     put_monster(m);
     jlen--, jbuf[jlen] = 0;
-    JINT("hp", m->mhp);
-    JINT("max_hp", m->mhpmax);
-    jput("}");
+    field_int("hp", m->mhp);
+    field_int("max_hp", m->mhpmax);
+    json_emit("}");
     return jbuf;
 }
 
@@ -1759,7 +1788,7 @@ commit_permutation(int n, const int *r, const int *order)
     struct engr *e;
     stairway *st;
     struct exclusion_zone *z;
-    struct ext_desc *d;
+    struct map_description *d;
 
     perm_n = n, perm_r = r, perm_order = order;
     sq = (void *) alloc(cells * sizeof *sq);
@@ -1824,7 +1853,7 @@ commit_permutation(int n, const int *r, const int *order)
 static void
 capture_cell(coordxy x, coordxy y, struct cell_img *c)
 {
-    struct ext_desc *d = ext_ndescs ? desc_at(x, y) : 0;
+    struct map_description *d = ext_ndescs ? desc_at(x, y) : 0;
     int back = back_to_glyph(x, y);
 
     c->glyph = glyph_at(x, y);
@@ -2212,7 +2241,7 @@ ext_op_create_object(const char *id, const char *artifact, int quantity,
     int otyp = objtype_by_name(id), a = *artifact ? artifact_by_id(artifact) : -1;
     struct obj *o;
 
-    jreset();
+    json_reset();
     if (otyp < 0 || (*artifact && a < 0))
         return -1;
     o = mksobj(otyp, FALSE, FALSE);
@@ -2227,7 +2256,7 @@ ext_op_create_object(const char *id, const char *artifact, int quantity,
         if (exist_artifact(otyp, artiname(artinum))
             && !ext_artifact_kept(artinum)) {
             obfree(o, (struct obj *) 0);
-            jput("null");
+            json_emit("null");
             return 0;
         }
         o = oname(o, artiname(artinum), ONAME_LEVEL_DEF | ONAME_KNOW_ARTI);
@@ -2251,7 +2280,7 @@ ext_op_create_object(const char *id, const char *artifact, int quantity,
     if (o)
         put_object(o);
     else
-        jput("null");
+        json_emit("null");
     return 0;
 }
 
@@ -2284,7 +2313,7 @@ ext_op_mark_prize(int oid)
     int where, i;
     struct obj *o = find_object(oid, &where, 0);
 
-    if (!o || !ext_br.active || svc.context.achieveo.soko_prize_oid)
+    if (!o || !replacement_branch.active || svc.context.achieveo.soko_prize_oid)
         return 0;
     for (i = 0; u.uachieved[i]; i++)
         if (u.uachieved[i] == ACH_SOKO_PRIZE)
@@ -2353,7 +2382,7 @@ level_place(const char *id, d_level *lev)
 
     if (i >= 0) {
         lev->dnum = sokoban_dnum;
-        lev->dlevel = ext_br.nlevels - i;
+        lev->dlevel = replacement_branch.nlevels - i;
         return TRUE;
     }
     if (sscanf(id, "dungeon:%d:%d", &dnum, &dlevel) == 2 && dnum >= 0
@@ -2538,8 +2567,8 @@ ext_op_monster_create(const char *id, int peaceful, int tame, int x, int y)
     int mndx = ext_monster_by_id(id);
     struct monst probe, *m;
 
-    jreset();
-    jput("null");
+    json_reset();
+    json_emit("null");
     if (mndx < 0 || !isok(x, y))
         return -1;
     probe = cg.zeromonst;
@@ -2559,7 +2588,7 @@ ext_op_monster_create(const char *id, int peaceful, int tame, int x, int y)
         return 0;
     }
     ext_last_mon = m;
-    jreset();
+    json_reset();
     put_monster(m);
     return 0;
 }
@@ -2604,15 +2633,15 @@ ext_op_monster_inventory(int mid)
     struct monst *m = module_monster(mid);
     struct obj *o;
 
-    jreset();
-    jput("[");
+    json_reset();
+    json_emit("[");
     if (m)
         for (o = m->minvent; o; o = o->nobj) {
             if (o != m->minvent)
-                jput(",");
+                json_emit(",");
             put_object(o);
         }
-    jput("]");
+    json_emit("]");
     return jbuf;
 }
 
@@ -2883,15 +2912,15 @@ ext_door_line(const char *line, char *buf)
     door_mark.action = 0; /* one line per mark */
     if (!heard("door_message"))
         return line;
-    jreset();
-    jput("{");
-    jkey("x", TRUE), jint(door_mark.x);
-    JINT("y", door_mark.y);
+    json_reset();
+    json_emit("{");
+    json_key("x", TRUE), json_int(door_mark.x);
+    field_int("y", door_mark.y);
     put_level_name();
-    JSTR("action", action);
-    JSTR("command", door_mark.command);
-    JSTR("message", line);
-    jput("}");
+    field_str("action", action);
+    field_str("command", door_mark.command);
+    field_str("message", line);
+    json_emit("}");
     if (dispatch("door_message") != EXT_STRING)
         return line;
     text = js_ext_query("text", 0, 0);
@@ -2908,15 +2937,15 @@ monster_event(const char *event, struct monst *m, const char *key,
 {
     if (!heard(event))
         return EXT_PASS;
-    jreset();
+    json_reset();
     put_monster(m);
     if (key) {
         jlen--, jbuf[jlen] = 0;
         if (svalue)
-            JSTR(key, svalue);
+            field_str(key, svalue);
         else
-            JINT(key, ivalue);
-        jput("}");
+            field_int(key, ivalue);
+        json_emit("}");
     }
     return dispatch(event);
 }
@@ -2980,11 +3009,11 @@ ext_hook_object_used(struct obj *o, const char *how)
 {
     if (!heard("object_used"))
         return EXT_PASS;
-    jreset();
+    json_reset();
     put_object(o);
     jlen--, jbuf[jlen] = 0;
-    JSTR("how", how);
-    jput("}");
+    field_str("how", how);
+    json_emit("}");
     return dispatch("object_used");
 }
 
@@ -3008,21 +3037,21 @@ ext_hook_pick_lock(struct obj *tool, struct obj *box, coordxy x, coordxy y)
 {
     if (!heard("pick_lock"))
         return EXT_PASS;
-    jreset();
-    jput("{");
-    jkey("tool", TRUE);
+    json_reset();
+    json_emit("{");
+    json_key("tool", TRUE);
     if (tool)
         put_object(tool);
     else
-        jput("null");
-    JSTR("target", box ? "box" : "door");
-    JINT("x", x);
-    JINT("y", y);
+        json_emit("null");
+    field_str("target", box ? "box" : "door");
+    field_int("x", x);
+    field_int("y", y);
     if (box) {
-        jkey("object", FALSE);
+        json_key("object", FALSE);
         put_object(box);
     }
-    jput("}");
+    json_emit("}");
     return dispatch("pick_lock");
 }
 
@@ -3032,7 +3061,7 @@ ext_hook_pickup(struct obj *o, long count)
 {
     if (!heard("pickup"))
         return;
-    jreset();
+    json_reset();
     put_object_n(o, count);
     (void) dispatch("pickup");
 }
@@ -3234,7 +3263,7 @@ void
 ext_save(NHFILE *nhfp)
 {
     char *saved = js_ext_query("saved", 0, 0);
-    struct ext_desc *d;
+    struct map_description *d;
     int len = (int) strlen(saved), n = 0, k, v[6];
 
     Sfo_int(nhfp, &len, "ext-modules-length");
@@ -3256,7 +3285,7 @@ ext_save(NHFILE *nhfp)
 void
 ext_restore(NHFILE *nhfp)
 {
-    struct ext_desc *d, **tail = &descs;
+    struct map_description *d, **tail = &descs;
     int len = 0, n = 0, i, k, v[6];
 
     Sfi_int(nhfp, &len, "ext-modules-length");
@@ -3271,7 +3300,7 @@ ext_restore(NHFILE *nhfp)
     }
     Sfi_int(nhfp, &n, "ext-descriptions");
     for (i = 0; i < n; i++) {
-        d = (struct ext_desc *) alloc(sizeof *d);
+        d = (struct map_description *) alloc(sizeof *d);
         for (k = 0; k < 6; k++)
             Sfi_int(nhfp, &v[k], "ext-description");
         Sfi_char(nhfp, d->text, "ext-description-text", sizeof d->text);
@@ -3336,7 +3365,7 @@ int
 ext_description_at(int i, int *x, int *y, const char **text, int *sym,
                    int *color)
 {
-    struct ext_desc *d, *pick = 0;
+    struct map_description *d, *pick = 0;
     int n = 0;
     coordxy cx, cy;
 

@@ -5679,7 +5679,10 @@ export async function level_transition_arrival_more(msg, oldPaint) {
             r1whole: _frame.r1whole,
             r1physical: _frame.r1physical,
         };
+        g._moreRngMark = _frame.rngMark ?? null;
+        g._moreMoves = _frame.turn;
         const _morc = await _topl_more(_pg);
+        g._moreRngMark = g._moreMoves = null;
         if (_morc === 27) {
             /* wintty.c:2277-2283: a LATER urgent message clears WIN_STOP and
              * wipes the window, so paging resumes from it (placebc_core's
@@ -10196,7 +10199,7 @@ function _save_body_cache(s, paint, rows3) {
     const nl = s.indexOf('\n');
     if (nl >= 0) Object.assign(_SCREEN_BODY_CACHE, {
         level: game.level, gen: paint.gen, botlSeq: game._botlPaintSeq | 0,
-        moves: game.moves | 0, rows3, tail: s.slice(nl), screen: s,
+        moves: game.moves | 0, rows3, phys: game._epyxPhys, tail: s.slice(nl), screen: s,
     });
 }
 function _buildScreenOutput() {
@@ -10247,10 +10250,10 @@ function _buildScreenOutput() {
     const _row0Fast = !!_paint && !(g._inMovemonMore || g._levelgenPaintFreeze
         || g._physBlankToDocrt || g._docrtTextBackdrop || g._map_blanked
         || g._status_blanked || g._tutorialStatusOverride || _prompt_physical_status_rows()
-        || _status_blank_after_docrt() || g._epyxPhys || g._ttyClipYmax !== undefined
+        || _status_blank_after_docrt() || g._ttyClipYmax !== undefined
         || g._map_corner || g._statusCornerClips
         || g.disp?.botl || g.disp?.botlx || g.disp?.time_botl);
-    if (_row0Fast && _c.level === g.level && _c.gen === _paint.gen && _c.botlSeq === (g._botlPaintSeq | 0)
+    if (_row0Fast && _c.level === g.level && _c.phys === g._epyxPhys && _c.gen === _paint.gen && _c.botlSeq === (g._botlPaintSeq | 0)
         && _c.moves === (g.moves | 0) && _c.rows3 === _rows3 && _c.screen === g._screen_output) {
         g._screen_output = _c.screen = _toplStr(g._pending_message || g._topl_sticky || '') + _c.tail;
         if (display.grid) {
@@ -11325,6 +11328,7 @@ export function _pline_flush_frame_record(off, msg) {
         msg,
         level: g.level,     /* the level whose map was painted (arrival pager) */
         rngMark: (getRngLog() || []).length, /* draws made before this pline: C's more() blocks inside it */
+        turn: g.moves,
         flushEpoch: _flush_epoch, /* later flush_screen paints supersede a standing line */
         mm: !!g._inMovemonBlock,   /* plined from inside movemon (allmain.c:250) */
         mmExit: g._movemonExitSeq | 0, /* movemon loops finished before this pline */
@@ -12195,6 +12199,7 @@ export function topl_force_break_after(msg, clears = false, fullLine = null, cel
         frame: { cells: cells || _capture_painted_cells(),
                  /* draws made before this display_nhwindow: C's more() blocks inside it */
                  rngMark: (getRngLog() || []).length,
+                 turn: game.moves,
                  statusBlankAfterDocrt: game._statusBlankAfterDocrt === true,
                  moves: botl && botl === game._lastPaintedBotl
                      && game._botlPaintedMoves != null
@@ -13417,10 +13422,11 @@ export async function force_more(committed, dismissMore, alreadyPainted = false,
         /* pline.c:274-277 + topl.c update_topl more(): as in flush_screen's pager,
          * C blocks INSIDE the pline that raised this page, so a recording that
          * ends here drew nothing past it (runSegment trims to the mark). */
-        g._moreRngMark = (_fbFrame && _fbFrame.rngMark != null) ? _fbFrame.rngMark
-            : (_nextPlineFrame && _pf && _pf.rngMark != null) ? _pf.rngMark : null;
+        const rngFrame = _fbFrame?.rngMark != null ? _fbFrame : _nextPlineFrame ? _pf : null;
+        g._moreRngMark = rngFrame?.rngMark ?? null;
+        g._moreMoves = rngFrame?.turn;
         _morc = await _topl_more(_pages[i], dismissMore);
-        g._moreRngMark = null;
+        g._moreRngMark = g._moreMoves = null;
         if (_usePlineFrame || _fbFrame || _staleSnap || _ownFlushSuperseded) g._paintedSnapshot = _sv;
         if (_morc === 27 && i === _pages.length - 2 && _pages[i + 1] === 'You die...'
             && _pages[i].length + 2 + _pages[i + 1].length >= TOPL_LIMIT) {
@@ -14274,10 +14280,12 @@ async function _flush_screen_body(mode, repaint = true) {
          * inside its OWN pline, so the own-flush fallback frame marks it too. */
         const _ownWrapPage = !_plineFrameRaisedPage && _topl_wordwrap(committed, TOPL_CO - 1).length > 1
             && !(_topl_joins_for(fullTopl) || []).some((j) => j > consumed && j < consumed + committed.length);
-        game._moreRngMark = (_forcedFrame && _forcedFrame.rngMark != null) ? _forcedFrame.rngMark
-            : ((_plineFrameRaisedPage || _ownWrapPage) && plineFrame && plineFrame.rngMark != null) ? plineFrame.rngMark : null;
+        const rngFrame = _forcedFrame?.rngMark != null ? _forcedFrame
+            : (_plineFrameRaisedPage || _ownWrapPage) ? plineFrame : null;
+        game._moreRngMark = rngFrame?.rngMark ?? null;
+        game._moreMoves = rngFrame?.turn;
         const _morc = await _topl_more(committed);
-        game._moreRngMark = null;
+        game._moreRngMark = game._moreMoves = null;
         const _late = game._flushLateMsgs;
         game._flushLateMsgs = null;
         if (_late && _late.length) {
@@ -15213,6 +15221,7 @@ export function checkpoint_topline() {
     // Deferred output may still contain several update_topl pages. C has
     // already filed all but the last when save_currentstate copies toplines.
     const pages = buf === last || g._getlin_hist?.has(buf) ? [buf] : _topl_more_pages(buf, _topl_joins_snapshot(buf));
+    if (pages.length > 1 && !pages.at(-1)) pages.pop();
     const text = pages.at(-1);
     g._ckptToplSlot = (g.flags.ins_chkpt ?? true) ? text || null : null;
     g._ckptToplHistoryLength = h.length + (text ? pages.length - 1 - pages.lastIndexOf(last) : 0);

@@ -1542,8 +1542,6 @@ function docrt()
 function docrt_flags(refresh_flags)
 {
     refresh_flags=C.i32(refresh_flags);
-    let x; let y;
-    let lev;
     let maponly=C.i8(Number((C.i32((refresh_flags&C.docrtMapOnly)))!=0)); let redrawonly=C.i8(Number((C.i32((refresh_flags&C.docrtRefresh)))!=0)); let nocls=C.i8(Number((C.i32((refresh_flags&C.docrtNocls)))!=0));
     if(Number(!!(Number(!(C.display_read_you_ux(C.u)))||C.display_read_sinfo_in_docrt(C.program_state)))) return;
     /* display isn't ready yet */
@@ -1573,12 +1571,15 @@ function docrt_flags(refresh_flags)
      *      + fills the physical screen with the symbol for rock
      *      + clears the glyph buffer
      */
+        const redraw = { cleared: !nocls && !C.readInt8At(C.staticAddress("cls.in_cls")) };
         if(Number(!(nocls))) cls();
-        /* display memory */
-        for((x=C.i16(1));Number(C.i32(x)<80);((x=C.i16((x+1)))-1)) {
-            (lev=((C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl))+Number(x)*(C.sizes["struct rm"]*21))+Number(0)*C.sizes["struct rm"]));
-            for((y=C.i16(0));Number(C.i32(y)<21);(((y=C.i16((y+1)))-1),((lev=C.ptr((lev+Number(C.sizes["struct rm"]))))-Number(C.sizes["struct rm"])))) show_glyph(x,y,C.display_read_rm_glyph(lev));
-
+        /* The unexplored glyph has one appearance throughout this redraw. */
+        const map = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
+        const size = C.sizes["struct rm"];
+        for (let x = 1; x < 80; x++) {
+            let cell = map + x * 21 * size;
+            for (let y = 0; y < 21; y++, cell += size)
+                show_glyph(x, y, C.display_read_rm_glyph(cell), redraw);
         }
         /* see what is to be seen */
         C.vision_recalc(0);
@@ -1710,7 +1711,7 @@ function monsterGlyph(glyph)
 /*
  * Store the glyph in the 3rd screen for later flushing.
  */
-function show_glyph(x,y,glyph)
+function show_glyph(x,y,glyph, redraw = undefined)
 {
     x=C.i16(x);
     y=C.i16(y);
@@ -1719,6 +1720,7 @@ function show_glyph(x,y,glyph)
     /* don't process map glyphs when saving, restoring, or in_mklev */
     if (drawingSuspended()) return;
     glyph = C.extensionReflection?.(x,y,glyph) ?? glyph;
+    if (redraw?.blankMatches && glyph === C.GLYPH_UNEXPLORED_OFF) return;
     //if (glyph == 3972 || glyph == 3988)
     //    __debugbreak();
     /*
@@ -1826,7 +1828,8 @@ function show_glyph(x,y,glyph)
     /* without UNBUFFERED_GLYPHINFO defined the glyphinfo values are buffered
        alongside the glyphs themselves for better performance, increased
        buffer size */
-    const appearance = glyphAppearance(x, y, glyph, 0);
+    const appearance = redraw && glyph === C.GLYPH_UNEXPLORED_OFF
+        ? (redraw.unexplored ??= glyphAppearance(x, y, glyph, 0)) : glyphAppearance(x, y, glyph, 0);
     const cell = C.display_address_instance_globals_g_gbuf(C.gg)
         + (y * 80 + x) * C.sizes["gbuf_entry"];
     const previous = C.display_address_gbuf_entry_glyphinfo(cell);
@@ -1876,6 +1879,9 @@ function show_glyph(x,y,glyph)
         const last = C.display_address_instance_globals_g_gbuf_stop(C.gg) + y * 2;
         if (C.readInt16At(first) > x) C.writeInt16At(first, x);
         if (C.readInt16At(last) < x) C.writeInt16At(last, x);
+    } else if (redraw?.cleared && glyph === C.GLYPH_UNEXPLORED_OFF) {
+        // Each remaining untouched cell still contains the identical cleared entry.
+        redraw.blankMatches = true;
     }
     if (announce) {
         const stackFrame=C.stackSave();

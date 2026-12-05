@@ -121,6 +121,33 @@ function rngLineSink(onCall) {
     return sink;
 }
 
+/** A string's UTF-8 bytes, as a string of one character per byte (the runtime's C strings). */
+function utf8Bytes(text) {
+    let out = '';
+    for (const b of new TextEncoder().encode(text)) out += String.fromCharCode(b);
+    return out;
+}
+
+/** A game data file's text as the build installs it, one character per byte. */
+export function dataFile(name) {
+    const entry = dataFiles.find(([file]) => file === name);
+    const bytes = typeof entry[1] === 'function' ? entry[1]() : entry[1];
+    let text = '';
+    for (const b of bytes) text += String.fromCharCode(b);
+    return text;
+}
+
+/** Whether the build installs a game data file of that name. */
+export const hasDataFile = (name) => dataFiles.some(([file]) => file === name);
+
+/**
+ * Replaces or adds a game data file (text of one character per byte) for the current game:
+ * the next bootProcess mounts the build's files again. (An extension module's dungeon.lua.)
+ */
+export function replaceDataFile(name, text) {
+    $c.mountData(HACKDIR, [[name, Uint8Array.from(text, (c) => c.charCodeAt(0))]]);
+}
+
 /** The recorder's TZ for tzOffset (record-session.mjs segmentTimezone). */
 function zoneName(tzOffset) {
     const h = tzOffset / 60;
@@ -149,14 +176,16 @@ export function bootProcess(opts) {
     $c.resetFs();
     $c.mountData(HACKDIR, dataFiles);
     for (const d of dataDirs) $c.mountData(`${HACKDIR}/${d}`, []);
-    const rc = /^\/(.*\/)?\.nethackrc$/.test(opts.configfile_path ?? '') ? opts.configfile_path : CONFIGFILE;
+    // the launch config's text reaches the C as its UTF-8 bytes, as Node gives the recorder
+    // its options file, arguments and environment (a non-ASCII player name is two or more bytes)
+    const rc = /^\/(.*\/)?\.nethackrc$/.test(opts.configfile_path ?? '') ? utf8Bytes(opts.configfile_path) : CONFIGFILE;
     const home = rc.slice(0, rc.lastIndexOf('/')) || '/';
-    const login = opts.unix_username ?? null;
+    const login = opts.unix_username === undefined || opts.unix_username === null ? null : utf8Bytes(opts.unix_username);
     const tzOffset = opts.tzOffset ?? 0;
     $c.mountData(home, []);
     for (const [dir, name] of SYSTEM_FILES) $c.mountData(dir, [[name, new Uint8Array(0)]]);
     if (rng) $c.mountDevice(RNGLOG, rng);
-    $c.putFile(rc, opts.nethackrc || '');
+    $c.putFile(rc, utf8Bytes(opts.nethackrc || ''));
     $c.setZone(tzOffset);
     const env = {
         HOME: home, TERM: 'xterm-256color', TZ: zoneName(tzOffset), ...(login !== null ? { USER: login, LOGNAME: login } : {}),
@@ -169,7 +198,7 @@ export function bootProcess(opts) {
     $c.setSink($c.stderr, null);
     $initAll();
 
-    const name = parseNethackrcName(opts.nethackrc) ?? '';
+    const name = utf8Bytes(parseNethackrcName(opts.nethackrc) ?? '');
     const args = [`${HACKDIR}/nethack`, '-u', name];
     const argv = new $c.Ptr([...args.map((s) => $c.lit(s)), null], 0);
     const done = main(args.length, argv).then(

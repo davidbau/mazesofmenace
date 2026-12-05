@@ -919,7 +919,7 @@ async function dopayobj(shkp, bp, obj, which, itemize, unseen) {
             const qbuf = await safe_qbuf('', '', qsfx, obj, namer,
                                    ansimpleoname,
                                    (quan === 1) ? 'that' : 'those');
-            const answer = await yn_function_shk(qbuf, 'yn', 'n');
+            const answer = await yn_function_shk(qbuf, 'yn', 'n', true);
             // C topl.c:544-548 leaves a one-line answered prompt painted.
             // nhgetch clears our message channel, so retain its physical text
             // until the next key; subsequent plines still replace it.
@@ -1682,7 +1682,7 @@ export async function sellobj(obj, x, y) {
             record_price_quote(obj.otyp, Math.trunc(tmpcr / obj.quan), false);
             qbuf = (await safe_qbuf(qbuf, qbuf, "?", obj, doname, thesimpleoname,
                              (obj.quan === 1) ? "that" : "those"));
-            c = await yn_function_shk(qbuf, 'ynaq', 'y');
+            c = await yn_function_shk(qbuf, 'ynaq', 'y', true);
             /* C topl.c:536-548 — the answered prompt stays painted until the
              * next command's clear_nhwindow(WIN_MESSAGE); see the 'ynaq'
              * reader below.  shk.c:4058 passes ynaqchars, one of
@@ -1762,7 +1762,7 @@ export async function sellobj(obj, x, y) {
 
         let sell_ans = g.gs.sell_response;
         if (!sell_ans) {
-            sell_ans = await yn_function_shk(qbuf, 'ynaq', 'n');
+            sell_ans = await yn_function_shk(qbuf, 'ynaq', 'n', true);
             /* C topl.c:536-546 — tty_yn_function only rewrites gt.toplines;
              * the answered prompt stays on the terminal until the next
              * command's clear_nhwindow(WIN_MESSAGE).  nhgetch() dropped

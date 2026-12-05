@@ -4,15 +4,40 @@
 //
 // The engine is one process per session; the session that owns it installs its handlers
 // in `host` (js/phase2/game.js) and puts the defaults back when it ends.
-import { cstrToJs, lit } from '../crt/mem.js';
-import { clearChoice, choose, value } from './mods.js';
+import { cstrFromText, cstrToJs, cstrToText, lit } from '../crt/mem.js';
+import { NUM_OBJECTS } from '../nh/objclass.h.js';
+import { NUMMONS } from '../nh/permonst.h.js';
+import { branchName, dungeonName, levelName, rulesName } from './extensions/names.js';
+import { acceptSelection, clearChoice, choose, enabled, mods, value } from './mods.js';
 
-const defaults = { boundary() {}, extcmd() {}, extcmdCancel() {}, undoCmd() {} };
+// The extension hooks' answers while no session is installed (the Phase 1 runSegment path,
+// tools): as when no module listens. RUN is P2_RUN of enum p2_answer (include/p2.h), which this
+// module may not import (see the hooks below).
+const RUN = 0;
+const noModuleHooks = {
+    p2_cmd_before: () => RUN, p2_hero_step: () => RUN, p2_hero_bump() {}, p2_hero_kick: () => RUN,
+    p2_hero_climb: () => RUN, p2_level_leave() {}, p2_level_travel() {}, p2_end_turn: () => RUN,
+};
+
+const defaults = {
+    boundary() {}, extcmd() {}, extcmdCancel() {}, undoCmd() {}, async modulesLoad() {}, async levelBuild() { return 0; },
+    describeSquare() { return 'map_description: no module is building this level'; }, descriptionAt() { return undefined; },
+    drawnMonster(index) { return index; }, drawnObject(index) { return index; },
+    monsterCount() { return NUMMONS; }, objectCount() { return NUM_OBJECTS; },
+    reflectionSource() { return -1; }, reflectionTarget() { return -1; },
+    hooks: noModuleHooks,
+};
 export const host = { ...defaults };
 export function resetHost() { Object.assign(host, defaults); }
 
 /** C: the first key of a top-level command is about to be read from the player (cmd.c). */
 export function p2_boundary() { host.boundary(); }
+
+/** C: a new game is about to be made (allmain.c newgame): load the enabled extension modules. */
+export async function p2_modules_load() { await host.modulesLoad(); }
+
+/** C (Lua, nh.p2_build): build the module level its argument names, in this level's Lua state (patch 008). */
+export async function p2_level_build(state) { return host.levelBuild(state); }
 
 /** C: the mods option (options.c optfn_mods) starts its list over: defaults (true) or empty. */
 export function p2_mods_clear(toDefault) { clearChoice(toDefault); }
@@ -24,6 +49,83 @@ export function p2_mods_add(name) {
 /** C: the mods option's value (C string). */
 export function p2_mods_value() { return lit(value()); }
 
+/** C (the extensions selector, wintty.c): how many modules are configured. */
+export function p2_extensions_count() { return mods.installed.length; }
+/** C: the name of configured module i (C string). */
+export function p2_extension_name(i) { return lit(mods.installed[i].name); }
+/** C: its description (C string, maybe empty). */
+export function p2_extension_description(i) { return lit(mods.installed[i].description); }
+/** C: whether it is enabled now (1 or 0). */
+export function p2_extension_enabled(i) { return enabled().includes(mods.installed[i]) ? 1 : 0; }
+/** C: module i was selected when the player pressed Enter (p2_extensions_accept follows). */
+const picked = [];
+export function p2_extension_pick(i) { picked.push(i); }
+/** C: those are the enabled modules now. */
+export function p2_extensions_accept() { acceptSelection(picked.splice(0)); }
+
+/** C (#version, version.c): "Extensions: Quendor 5" for the enabled modules, or "" (C string). */
+export function p2_extensions_line() {
+    const on = enabled();
+    return lit(on.length ? `Extensions: ${on.map((m) => `${m.name} ${m.version}`).join(', ')}` : '');
+}
+
+// The names a module gives the branch it replaces and its levels (patch 007; extensions/names.js).
+// A name that stays native is returned as given, the same C string.
+/** C: a dungeon's name as shown. */
+export function p2_dungeon_name(dname) {
+    const name = cstrToJs(dname);
+    return dungeonName(name) === name ? dname : lit(dungeonName(name));
+}
+/** C: a special level's name as shown. */
+export function p2_level_name(proto) {
+    const id = cstrToJs(proto);
+    return levelName(id) === id ? proto : lit(levelName(id));
+}
+/** C: Sokoban's name in a sentence ("The " lowered), or before a noun (dropped). */
+export function p2_branch_name(beforeNoun) { return lit(branchName(!!beforeNoun)); }
+/** C: the branch's rules name, or "". */
+export function p2_rules_name() { return lit(rulesName()); }
+
+// A module's descriptions of map squares (patch 010; extensions/descriptions.js).
+/** C (des.map_description): describe absolute <x, y> of the level being built; why not (C string), or null. */
+export function p2_map_description(x, y, text, glyph, color) {
+    const given = (p) => (p === null ? undefined : cstrToText(p));
+    const refusal = host.describeSquare(x, y, { text: cstrToText(text), glyph: given(glyph), color: given(color) });
+    return refusal === null ? null : cstrFromText(refusal);
+}
+/**
+ * C: whether <x, y> of the hero's level is drawn with a description's symbol, character or
+ * color: 0 not, 1 while the square shows its own background, 2 whatever it shows (a landmark a
+ * permuteRectangles frame paints there).
+ */
+export function p2_described(x, y) {
+    const description = host.descriptionAt(x, y);
+    if (!description || !(description.symbol >= 0 || description.character || description.colorIndex >= 0)) return 0;
+    return description.painted ? 2 : 1;
+}
+/** C: its map symbol (S_*), or -1. */
+export function p2_described_symbol(x, y) { return host.descriptionAt(x, y)?.symbol ?? -1; }
+/** C: its own character, or 0. */
+export function p2_described_char(x, y) { return host.descriptionAt(x, y)?.character ?? 0; }
+/** C: its color (CLR_*), or -1. */
+export function p2_described_color(x, y) { return host.descriptionAt(x, y)?.colorIndex ?? -1; }
+/** C (farlook): the text of <x, y>'s description, or "" (C string). */
+export function p2_described_text(x, y) {
+    const description = host.descriptionAt(x, y);
+    return description ? cstrFromText(description.text) : lit('');
+}
+
+// The types modules declare (extensions/types.js): after NetHack's own, and drawn with the glyph
+// of the type they are made like.
+/** C: how many monster types there are, module types included (patch 011: ismnum, name lookups). */
+export function p2_nummons() { return host.monsterCount(); }
+/** C: how many object types there are, module types included. */
+export function p2_numobjects() { return host.objectCount(); }
+/** C (display.h glyph macros): the monster type whose glyph draws monster type `index`. */
+export function p2_drawn_monster(index) { return index < NUMMONS ? index : host.drawnMonster(index); }
+/** C: the object type whose glyph draws object type `index`. */
+export function p2_drawn_object(index) { return index < NUM_OBJECTS ? index : host.drawnObject(index); }
+
 /** C: the # line just looked up, or the extmenu choice (cmd.c p2_extcmds_match, p2_extcmd_menu):
  *  #undo or #redo with count n; -1 for #? or #, which prompt again; 0 for any other command, a
  *  move that runs next. */
@@ -32,3 +134,17 @@ export function p2_extcmd(n) { host.extcmd(Number(n)); }
 export function p2_extcmd_cancel() { host.extcmdCancel(); return -1; }
 /** C: #undo (dir -1) or #redo (+1) ran; the host acts once the command has ended. ECMD_OK. */
 export function p2_undo_cmd(dir) { host.undoCmd(dir); return 0; }
+
+// A module's mirrors (patch 013; extensions/map.js).
+/** C (show_glyph): the square x + y * COLNO whose content <x, y> shows, or -1. */
+export function p2_reflection_source(x, y) { return host.reflectionSource(x, y); }
+/** C (flush_screen): the i-th square that shows a reflection, or -1 past the last. */
+export function p2_reflection_target(i) { return host.reflectionTarget(i); }
+
+// The extension hooks (patch 012). Each is the function of the same name in extensions/hooks.js,
+// which a session installs as host.hooks: that module reads the engine's records, and this one
+// may not import the engine (the transpiler loads it to learn the runtime's names).
+const hook = (name) => async (...args) => host.hooks[name](...args);
+export const p2_cmd_before = hook('p2_cmd_before'), p2_hero_step = hook('p2_hero_step'),
+    p2_hero_bump = hook('p2_hero_bump'), p2_hero_kick = hook('p2_hero_kick'), p2_hero_climb = hook('p2_hero_climb'),
+    p2_level_leave = hook('p2_level_leave'), p2_level_travel = hook('p2_level_travel'), p2_end_turn = hook('p2_end_turn');

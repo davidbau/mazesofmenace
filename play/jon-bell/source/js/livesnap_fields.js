@@ -902,13 +902,13 @@ const STATUE = objectKey.dec('statue'), CORPSE = objectKey.dec('corpse');
 const sex = female => female ? 'female' : 'male';
 const objectDetail = g => g.otyp === STATUE && g.corpsenm != null ? { kind: 'statue', species: monsterKey.enc(g.corpsenm), gender: sex(g.female) }
     : g.otyp === CORPSE ? { kind: 'corpse', species: monsterKey.enc(g.corpsenm) }
-    : g.otyp < FIRST_OBJECT ? { kind: 'object class', objectClass: objectType(g).class }
+    : g.otyp > 0 && g.otyp < FIRST_OBJECT - 1 ? { kind: 'object class', objectClass: objectType(g).class }
     : objectKey.toKey.has(g.otyp) ? { kind: 'object', object: objectKey.enc(g.otyp) }
     : { kind: 'appearance', appearance: objectSlot.enc(g.otyp) };
 // `altarGlyphAlignment(desc, loc)` maps CLR_RED(1)->'unaligned', CLR_BRIGHT_MAGENTA(13)->null, else `desc.altarAlign ?? (loc.flags & AM_MASK)`.
 // Module objects use their prototype's glyph (API.md, Object fields); entity types retain module identity.
 // `objectDetail(g)` encodes `STATUE` (with `corpsenm != null`) ->
-// `{ kind: 'statue', species, gender }`, `CORPSE` -> `{ kind: 'corpse', species }`, `otyp < FIRST_OBJECT(18)` ->
+// `{ kind: 'statue', species, gender }`, `CORPSE` -> `{ kind: 'corpse', species }`, generic otyp 1..16 ->
 // `{ kind: 'object class', objectClass }`, `objectKey` -> `{ kind: 'object', object }`, else `{ kind: 'appearance', appearance: objectSlot.enc(otyp) }`.
 // `glyph.dec` rebuilds port descriptors via `remembered_glyph_cell()` (js/display.js), including `'nothing'` and `'unexplored'`.
 export const glyph = {
@@ -949,7 +949,7 @@ export const glyph = {
         case 'object': {
             const { detail } = w, modObj = detail.object && extObjectByKey(detail.object);
             const otyp = modObj ? modObj.like : detail.kind === 'statue' ? STATUE : detail.kind === 'corpse' ? CORPSE
-                : detail.kind === 'object class' ? registry.enums.object.find(e => e.class === detail.objectClass && e.cIndex < FIRST_OBJECT).cIndex
+                : detail.kind === 'object class' ? registry.enums.object.find(e => e.class === detail.objectClass && e.cIndex > 0 && e.cIndex < FIRST_OBJECT).cIndex
                 : objectSlot.dec(detail.object ?? detail.appearance);
             return remembered_glyph_cell({ cls: 'obj', otyp, objpile: w.pileTop, female: detail.gender === 'female',
                 ...otyp === STATUE && detail.kind === 'object' && { glyph: GLYPH_OBJ_OFF + otyp },

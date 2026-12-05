@@ -3777,6 +3777,7 @@ function Confusion_hero() {
 // activators (<space>, <return>) and ESC, which select the default.
 export async function y_n_default(query, def) {
     const g = game;
+    g.iflags.last_msg = PLNMSG_UNKNOWN;
     // C cmd.c:5538: query_menu is handled before the tty topline reader.
     if (g.iflags?.query_menu && g.iflags?.window_inited)
         return await yn_function(query, 'yn', def, true);
@@ -12072,12 +12073,12 @@ function sortloot_cmp(sli1, sli2, mode) {
 /* C invent.c:593 sortloot(olist, mode, by_nexthere, filterfunc) over a JS
  * array already in chain order (nobj or nexthere).  Returns the Loot array
  * (without the terminator): [{ obj, indx, orderclass, subclass, disco,
- * inuse, str }], sorted by nh_deterministic_qsort (js/nhsort.js) when
- * mode && n > 1 — otherwise in list order with orderclass 0 (unclassified).
+ * inuse, str }], classified in nh_deterministic_qsort order (js/nhsort.js)
+ * when mode && n > 1 — otherwise in list order with orderclass 0 (unclassified).
  * opts.filter(o) is filterfunc; with SORTLOOT_PETRIFY, opts.petrifies(o)
  * keeps a cockatrice corpse the filter rejects (invent.c:617-622). */
-// The Phase II Linux recorder sorts the index wrapper with glibc's merge sort.
-// Comparator call order matters: lazy classification discovers object types.
+// Preserve the established menu order for the asymmetric enchantment tier.
+// Discovery side effects run first in the Mac host's comparison order below.
 function loot_sort(items, cmp) {
     if (items.length < 2) return items;
     const half = items.length >> 1, left = loot_sort(items.slice(0, half), cmp),
@@ -12102,6 +12103,7 @@ export function sortloot(list, mode, opts = {}) {
                    disco: 0, inuse: 0, str: null });
     }
     if (mode && sli.length > 1) {
+        nh_qsort(sli.slice(), (a, b) => sortloot_cmp(a, b, mode));
         loot_sort(sli, (a, b) => sortloot_cmp(a, b, mode));
         for (const x of sli) x.str = null;
     }

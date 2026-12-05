@@ -89,7 +89,7 @@ let luapat = null;   /* instance for file pattern matching */
 /* converting from special level "map character" to levl location type
    and back. order here is important. */
 const char2typ = $c.recArray($T.anon_nhlua_337, 35);
-const nhl_functions = $c.recArray($T.luaL_Reg, 41);
+const nhl_functions = $c.recArray($T.luaL_Reg, 42);
 const nhl_consts = $c.recArray($T.anon_nhlua_2051, 9);
 const nhl_u_functions = $c.recArray($T.luaL_Reg, 3);
 /* NHL_BASE_BASE - safe things */
@@ -351,8 +351,9 @@ export function check_mapchr(s) {   // nhlua.c:390
  * @param {number} typ schar
  * @returns {number} char
  */
-function splev_typ2chr(typ) {   // nhlua.c:398
+export function splev_typ2chr(typ) {   // nhlua.c:398
     let i = 0;
+    /* Phase 2: extern, for api.map.getmap */
     for (i = 0; char2typ[i].typ < MAX_TYPE; i = i + 1 | 0) {
         if (typ === char2typ[i].typ) {
             return char2typ[i].ch;
@@ -2651,7 +2652,7 @@ export function $init() {
         { ch: 119, typ: MATCH_WALL },   /* IS_STWALL() */
         {}
     ]);
-    for (let $i0 = 0; $i0 < 41; $i0++) {
+    for (let $i0 = 0; $i0 < 42; $i0++) {
         nhl_functions[$i0].$copyFrom(new $T.luaL_Reg());
     }
     $c.init(nhl_functions, [
@@ -2673,6 +2674,7 @@ export function $init() {
         { name: $C`eckey`, func: nhl_get_cmd_key },
         { name: $C`callback`, func: nhl_callback },
         { name: $C`gamestate`, func: nhl_gamestate },
+        { name: $C`p2_build`, func: $c.p2_level_build },   /* Phase 2: a module's level */
         { name: $C`makeplural`, func: nhl_makeplural },
         { name: $C`makesingular`, func: nhl_makesingular },
         { name: $C`s_suffix`, func: nhl_s_suffix },

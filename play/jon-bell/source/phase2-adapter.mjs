@@ -458,15 +458,18 @@ class Session {
         this.trimCapture();
         const log = getRngLog();
         const rng = [];
+        // Deferred paging can run ahead of C's blocking more(). Report those
+        // draws only after the page is dismissed (tty/topl.c:274).
+        const end = Math.max(this.rngSeen, Math.min(log.length, game._moreRngMark ?? log.length));
         // Discard trace payloads after observation; keep canonical calls for direct readers.
-        for (let i = this.rngSeen; i < log.length; i++) {
+        for (let i = this.rngSeen; i < end; i++) {
             if (RNG_CALL.test(log[i])) rng.push(log[i]);
             else log[i] = '^';
         }
-        this.rngSeen = log.length;
+        this.rngSeen = end;
         const phase = this.ended ? 'terminal'
             : game.program_state?.command_boundary ? 'command' : 'prompt';
-        const turn = Math.max(game.moves | 0, 0);
+        const turn = Math.max((game._moreMoves ?? game.moves) | 0, 0);
         return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
     }
 

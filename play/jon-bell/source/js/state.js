@@ -49,6 +49,8 @@ const shared = new Set();
 const leaves = new WeakMap();
 // Restoring an image seeds the live copy's next capture with this same metadata.
 const leafImages = new WeakMap();
+// Reuse scalar records from the last restore; retain only one set of live copies.
+let liveLeaves = new Map();
 let pristine = null;
 
 /** Declare module-level state.  A container that is never reassigned needs no
@@ -187,7 +189,13 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
         if (cloneFn) return cloneFn(value, copies, copyOf, detached);
         const leaf = !sharing && !detached && leafImages.get(value);
         if (leaf) {
-            copy = Array.isArray(value) ? value.slice() : { ...value };
+            copy = copies._leaves?.get(value);
+            if (copy && twin.has(copy)) copy = undefined;
+            const keys = copy && Reflect.ownKeys(copy);
+            if (copy && (keys.length !== leaf.keys.length || keys.some((k, i) => k !== leaf.keys[i]))) copy = undefined;
+            if (copy) Object.assign(copy, value);
+            else copy = Array.isArray(value) ? value.slice() : { ...value };
+            if (copies._leaves && !Array.isArray(value)) liveLeaves.set(value, copy);
             leaves.set(copy, leaf);
             copies.set(value, copy);
             return copy;
@@ -212,21 +220,37 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
         else {
             const proto = Object.getPrototypeOf(value);
             if (proto === Object.prototype) {
-                copy = { ...value };
-                // Inspect the spread copy so getters are invoked exactly once.
+                // Avoid spreading large unchanged leaves; small records copy faster natively.
+                const previous = sharing && leaves.get(value);
+                let keys = previous && previous.keys.length >= 32 && Reflect.ownKeys(value);
+                const sameKeys = keys && keys.length === previous.keys.length
+                    && keys.every((k, i) => k === previous.keys[i]);
+                copy = sameKeys ? previous.copy : { ...value };
                 if (sharing) {
-                    const keys = Object.keys(copy).concat(Object.getOwnPropertySymbols(copy));
-                    const previous = leaves.get(value);
+                    if (!sameKeys) keys = Reflect.ownKeys(copy);
                     let leaf = true, same = previous && keys.length === previous.keys.length;
                     for (let i = 0; i < keys.length; i++) {
-                        const k = keys[i], v = copy[k];
-                        if (v !== null && typeof v === 'object' && !v[IMMUTABLE]) { leaf = false; break; }
-                        same &&= k === previous.keys[i] && Object.is(v, previous.copy[k]);
+                        const k = keys[i];
+                        if (sameKeys && !Object.prototype.propertyIsEnumerable.call(value, k)) {
+                            if (same) { copy = { ...copy }; same = false; }
+                            delete copy[k];
+                            continue;
+                        }
+                        const v = sameKeys ? value[k] : copy[k];
+                        if (!sameKeys) same &&= k === previous.keys[i] && Object.is(v, previous.copy[k]);
+                        if (sameKeys && !Object.is(v, previous.copy[k])) {
+                            if (same) { copy = { ...copy }; same = false; }
+                            copy[k] = v;
+                        }
+                        if (v !== null && typeof v === 'object' && !v[IMMUTABLE]) {
+                            leaf = false;
+                            if (!sameKeys) break;
+                        }
                     }
                     if (leaf) {
                         if (same) copy = previous.copy;
                         else {
-                            const image = { keys, copy };
+                            const image = { keys: sameKeys ? Reflect.ownKeys(copy) : keys, copy };
                             leaves.set(value, image);
                             leafImages.set(copy, image);
                         }
@@ -311,6 +335,8 @@ export function captureState() {
 
 export function applyState(snapshot) {
     const copies = startPass(true);
+    copies._leaves = liveLeaves;
+    liveLeaves = new Map();
     const stored = snapshot.game.levelStore, levels = stored && new StoredLevels();
     if (stored) copies.set(stored, levels);
     // Reuse the dying live level's Location grid in place (new GameMap identity

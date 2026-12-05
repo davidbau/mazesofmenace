@@ -4857,6 +4857,7 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, {
         // C allmain.c:513 also runs on this no-time pass before multi skips
         // rhack; the recovery turn must not retain the killing move's umoved.
         g.u.umoved = false;
+        await end_turn_callbacks();
     }
     while ((g.multi | 0) < 0) {
         moveloop_reentry_cleanup(); // C allmain.c:192-195

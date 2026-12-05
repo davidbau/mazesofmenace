@@ -721,7 +721,7 @@ async function lookat(x, y, buf, monbuf) {   // pager.c:657
     const glyph = glyph_at(x, y);
     if (u_at(x, y) && canspotself()
         && !(iflags.save_uswallow
-        && glyph === ((u.uprops[HALLUC].intrinsic && !(u.uprops[HALLUC_RES].intrinsic || u.uprops[HALLUC_RES].extrinsic) ? await rn2_on_display_rng(NUMMONS) : u.ustuck.data.pmidx) + (u.ustuck.female === 0 ? GLYPH.MON_MALE_OFF : GLYPH.MON_FEM_OFF) | 0))
+        && glyph === ((u.uprops[HALLUC].intrinsic && !(u.uprops[HALLUC_RES].intrinsic || u.uprops[HALLUC_RES].extrinsic) ? await rn2_on_display_rng(NUMMONS) : $c.p2_drawn_monster(u.ustuck.data.pmidx)) + (u.ustuck.female === 0 ? GLYPH.MON_MALE_OFF : GLYPH.MON_FEM_OFF) | 0))
         && (!iflags.terrainmode || (iflags.terrainmode & TER.MON) >>> 0 !== 0)) {
         /* fill in buf[] */
         await self_lookat(buf);
@@ -788,56 +788,61 @@ async function lookat(x, y, buf, monbuf) {   // pager.c:657
         }
     } else if (glyph_is_cmap(glyph)) {
         const symidx = $c.i16(glyph_to_cmap(glyph));
-        switch (symidx) {
-            case S.altar:
-                amsk = altarmask_at(x, y);
-                algn = (amsk & AM.MASK & AM.MASK) === 0 ? A.NONE : (amsk & AM.MASK & AM.MASK) === AM.LAWFUL ? A.LAWFUL : (amsk & AM.MASK & AM.MASK) - 2;
-                $c.sprintf(buf, $C`%s %saltar`, (svd.dungeon_topology.d_astral_level.dlevel || svd.dungeon_topology.d_astral_level.dnum) && on_level(u.uz, svd.dungeon_topology.d_astral_level) && !(dist2(x, y, u.ux, u.uy) <= 2) && amsk & AM.SANCTUM ? $C`aligned` : align_str(algn), amsk & AM.SANCTUM ? $C`high ` : $C``);
-                /* like endgame high priests, endgame high altars
-                   are only recognizable when immediately adjacent */
-                break;
-            case S.ndoor:
-                if (is_drawbridge_wall(x, y) >= 0) {
-                    $c.strcpy(buf, $C`open drawbridge portcullis`);
-                } else if ((svl.level.locations[x][y].flags & ~D.TRAPPED) === D.BROKEN) {
-                    $c.strcpy(buf, $C`broken door`);
-                } else {
-                    $c.strcpy(buf, $C`doorway`);
-                }
-                break;
-            case S.cloud:
-                $c.strcpy(buf, (svd.dungeon_topology.d_air_level.dlevel || svd.dungeon_topology.d_air_level.dnum) && on_level(u.uz, svd.dungeon_topology.d_air_level) ? $C`cloudy area` : $C`fog/vapor cloud`);
-                break;
-            case S.pool:
-            case S.water:
-            case S.lava:
-            case S.lavawall:
-            case S.ice:
-                /* was Plane of Water, now that or "wall of water" */
-                /* for hallucination; otherwise defsyms[] would be fine */
-                $c.strcpy(buf, waterbody_name(x, y));
-                break;
-            case S.engroom:
-            case S.engrcorr:
-                $c.strcpy(buf, $C`engraving`);
-                break;
-            case S.stone:
-                if (!svl.level.locations[x][y].seenv) {
-                    $c.strcpy(buf, $C`unexplored`);
+        const described = $c.p2_described_text(x, y);
+        if (described.get(0)) {
+            $c.strcpy(buf, described);   /* Phase 2: a module's map_description */
+        } else {
+            switch (symidx) {
+                case S.altar:
+                    amsk = altarmask_at(x, y);
+                    algn = (amsk & AM.MASK & AM.MASK) === 0 ? A.NONE : (amsk & AM.MASK & AM.MASK) === AM.LAWFUL ? A.LAWFUL : (amsk & AM.MASK & AM.MASK) - 2;
+                    $c.sprintf(buf, $C`%s %saltar`, (svd.dungeon_topology.d_astral_level.dlevel || svd.dungeon_topology.d_astral_level.dnum) && on_level(u.uz, svd.dungeon_topology.d_astral_level) && !(dist2(x, y, u.ux, u.uy) <= 2) && amsk & AM.SANCTUM ? $C`aligned` : align_str(algn), amsk & AM.SANCTUM ? $C`high ` : $C``);
+                    /* like endgame high priests, endgame high altars
+                       are only recognizable when immediately adjacent */
                     break;
-                } else if (Underwater() && !Is_waterlevel(u.uz)) {
-                    /* "unknown" == previously mapped but not visible when
-                       submerged; better terminology appreciated... */
-                    $c.strcpy(buf, dist2(x, y, u.ux, u.uy) <= 2 ? $C`land` : $C`unknown`);
+                case S.ndoor:
+                    if (is_drawbridge_wall(x, y) >= 0) {
+                        $c.strcpy(buf, $C`open drawbridge portcullis`);
+                    } else if ((svl.level.locations[x][y].flags & ~D.TRAPPED) === D.BROKEN) {
+                        $c.strcpy(buf, $C`broken door`);
+                    } else {
+                        $c.strcpy(buf, $C`doorway`);
+                    }
                     break;
-                } else if (svl.level.locations[x][y].typ === STONE || svl.level.locations[x][y].typ === SCORR) {
-                    $c.strcpy(buf, $C`stone`);
+                case S.cloud:
+                    $c.strcpy(buf, (svd.dungeon_topology.d_air_level.dlevel || svd.dungeon_topology.d_air_level.dnum) && on_level(u.uz, svd.dungeon_topology.d_air_level) ? $C`cloudy area` : $C`fog/vapor cloud`);
                     break;
-                }
-            default:
-                /*FALLTHRU*/
-                $c.strcpy(buf, defsyms[symidx].explanation);
-                break;
+                case S.pool:
+                case S.water:
+                case S.lava:
+                case S.lavawall:
+                case S.ice:
+                    /* was Plane of Water, now that or "wall of water" */
+                    /* for hallucination; otherwise defsyms[] would be fine */
+                    $c.strcpy(buf, waterbody_name(x, y));
+                    break;
+                case S.engroom:
+                case S.engrcorr:
+                    $c.strcpy(buf, $C`engraving`);
+                    break;
+                case S.stone:
+                    if (!svl.level.locations[x][y].seenv) {
+                        $c.strcpy(buf, $C`unexplored`);
+                        break;
+                    } else if (Underwater() && !Is_waterlevel(u.uz)) {
+                        /* "unknown" == previously mapped but not visible when
+                           submerged; better terminology appreciated... */
+                        $c.strcpy(buf, dist2(x, y, u.ux, u.uy) <= 2 ? $C`land` : $C`unknown`);
+                        break;
+                    } else if (svl.level.locations[x][y].typ === STONE || svl.level.locations[x][y].typ === SCORR) {
+                        $c.strcpy(buf, $C`stone`);
+                        break;
+                    }
+                default:
+                    /*FALLTHRU*/
+                    $c.strcpy(buf, defsyms[symidx].explanation);
+                    break;
+            }
         }
     } else {
         /* not mon, obj, trap, or cmap */

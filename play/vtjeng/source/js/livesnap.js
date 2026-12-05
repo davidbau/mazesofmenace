@@ -66,10 +66,10 @@
 //   1. prepareWriter(): list the retained levels (retainedLevels()) and give
 //      every object and monster its owning part (FIELDS 10.1), so that each
 //      reference can be written with its part scope;
-//   2. globalDocument(): the global part (FIELDS 4.1 GlobalDocument), from
+//   2. GlobalDocument(): the global part (FIELDS 4.1 GlobalDocument), from
 //      IdentityState to the Phase II module extension (FIELDS 4.1.1);
-//   3. levelDocument() for each retained level (FIELDS 8.1 LevelDocument),
-//      then presentationDocument() (FIELDS 14);
+//   3. LevelDocument() for each retained level (FIELDS 8.1 LevelDocument),
+//      then PresentationDocument() (FIELDS 14);
 //   4. the manifest (FIELDS 2.1), which lists the parts and the
 //      `requirements` the module and map-description extensions add.
 //
@@ -97,6 +97,7 @@ import { enabled_extension_records, extension_save_identity } from './extensions
 import { init_oracles } from './rumors.js';
 import { RANDOM_TEXT_FILES } from './random_text_data.js';
 import { lcase } from './hacklib.js';
+import { clr2colorname, match_str2clr } from './coloratt.js';
 import { changed_key_binds, key2txt } from './cmd.js';
 import { AUTOCOMP_ADJ, AUTOCOMPLETE, extcmdlist } from './extcmdlist_data.js';
 import {
@@ -108,7 +109,6 @@ import {
 } from './const.js';
 import { SADDLE, SPBOOK_CLASS, WAND_CLASS } from './objects.js';
 import { WORN_SLOTS } from './worn.js';
-import { bc_order } from './ball.js';
 import {
     S_altar, S_arrow_trap, S_digbeam, S_expl_tl, S_grave, S_ndoor, S_sw_tl, S_vbeam,
     S_vwall,
@@ -163,7 +163,7 @@ export function levelId(state, dlev) {
 }
 
 // LevelAddress (FIELDS 3.1) of a d_level.
-export function levelAddress(state, dlev) {
+export function LevelAddress(state, dlev) {
     return {
         levelId: levelId(state, dlev),
         dungeon: dungeon_at(dlev.dnum, state).dname,
@@ -303,7 +303,7 @@ export function prepareWriter(state) {
 // the branch count, since every branch is made at dungeon set-up;
 // heroSequence is C's hero_seq. No light is anonymous in 5.0, so
 // nextLightSource equals nextEntity.
-function identityState(w, gameId) {
+function IdentityState(w, gameId) {
     const s = w.state;
     return {
         gameId,
@@ -320,7 +320,7 @@ function identityState(w, gameId) {
 // config.datetime read as local time and shifted by tzOffset, but a game
 // restored from a save keeps the birthday its save holds (restore.c
 // restgamestate()), which shirt designs (read.c hawaiian_design()) read.
-function timeState(w, turns) {
+function TimeState(w, turns) {
     const birth = new Date(w.state.ubirthday * 1000);
     return {
         moves: int64(w.state.moves),
@@ -339,7 +339,7 @@ function timeState(w, turns) {
 // are copied word for word, so an import continues the same sequences.
 const hex64 = (v) => BigInt.asUintN(64, BigInt(v)).toString(16).padStart(16, '0');
 
-function rngStream(ctx) {
+function RngStream(ctx) {
     return {
         algorithm: 'isaac64', algorithmVersion: 1, wordEncoding: 'u64-lower-hex-16',
         accumulator: hex64(ctx.a), lastResult: hex64(ctx.b), counter: hex64(ctx.c),
@@ -352,7 +352,7 @@ function seededStream(seed) {
     let v = BigInt.asUintN(64, BigInt(seed));
     const bytes = new Uint8Array(8);
     for (let i = 0; i < 8; i++, v >>= 8n) bytes[i] = Number(v & 0xffn);
-    return rngStream(isaac64_init(bytes));
+    return RngStream(isaac64_init(bytes));
 }
 
 // PlayerIdentity (FIELDS 4.5). plname, the role/race/alignment of u_init, flags.female and
@@ -360,7 +360,7 @@ function seededStream(seed) {
 // pettype (gp.preferred_pet), pet names and gp.pl_fruit.
 const PREFERRED_PET = { d: 'little dog', c: 'kitten', h: 'pony' };
 
-function playerIdentity(w, launch) {
+function PlayerIdentity(w, launch) {
     const s = w.state;
     const gender = (female) => (female ? 'female' : 'male');
     return {
@@ -459,7 +459,7 @@ const PREVMSG = { s: 'single message', c: 'combination', f: 'full history', r: '
 // only inside hide_unhide_msgtypes()'s bracket, never at a command boundary.
 export const MSGTYPE_ACTIONS = ['show', 'suppress repeats', 'hide', 'stop for acknowledgement'];
 
-function gameplayFlags(w) {
+function GameplayFlags(w) {
     const s = w.state;
     const f = s.flags;
     const out = Object.fromEntries(FLAG_BOOLEANS.map(([wire, c]) => [wire, cFlag(s, c)]));
@@ -559,7 +559,7 @@ function roomSlots(chars) {
     return out;
 }
 
-function heroRecord(w) {
+function HeroRecord(w) {
     const s = w.state;
     const u = s.u;
     const lid = (d) => levelId(s, d);
@@ -592,24 +592,16 @@ function heroRecord(w) {
         achievements.push({ achievement: key('achievement', Math.abs(a)),
             gender: rank ? (a < 0 ? 'female' : 'male') : null });
     }
-    // FIELDS 5.1 PunishmentState: displayOrder is where the two lie now,
-    // which ball.c bc_order() computes (BCPOS_DIFFER 0, BCPOS_CHAIN 1: chain
-    // on top, BCPOS_BALL 2: ball on top). u.bc_order is not it: C refreshes
-    // that only while the hero is blind, and reads it only then.
-    const displayOrder = s.uball && s.uchain
-        ? [[], ['ball', 'chain'], ['chain', 'ball']][bc_order(s)] : [];
+    // BCPOS_DIFFER 0, BCPOS_CHAIN 1 (chain on top), BCPOS_BALL 2 (ball on top).
+    const displayOrder = [[], ['ball', 'chain'], ['chain', 'ball']][u.bc_order] ?? [];
     const self = { kind: 'self', value: null };
     return {
         position: [u.ux, u.uy],
         previousPosition: [u.ux0, u.uy0],
         direction: { dx: u.dx, dy: u.dy, dz: u.dz },
-        // (u.tx, u.ty) as C holds it: the last travel destination, kept
-        // after travel ends, or null while both are 0 (never set). FIELDS
-        // 5.1 says null once context.travel is clear, but the kit's example
-        // saves copy C's raw values elsewhere (savedHumanGender, the stale
-        // roomNumberIndex), and they leave this null for a hero who never
-        // travelled, whose u.tx and u.ty are 0.
-        travelTarget: u.tx || u.ty ? [u.tx, u.ty] : null,
+        // FIELDS 5.1: (u.tx, u.ty) only while context.travel is set; null
+        // once travel ends, although C keeps u.tx and u.ty.
+        travelTarget: s.context.travel ? [u.tx, u.ty] : null,
         level: lid(u.uz),
         previousLevel: lid(u.uz0),
         // u.utolev / u.utotype (UTOTYPE_* bits): a pending level change.
@@ -641,7 +633,7 @@ function heroRecord(w) {
             savedHumanGender: u.mfemale ? 'female' : 'male',
             // youmonst's m_ap_type / mappearance: the hero's disguise.
             appearance: s.youmonst?.m_ap_type
-                ? monsterAppearance(w, s.youmonst) : self,
+                ? MonsterAppearance(w, s.youmonst) : self,
         },
         attributes,
         properties,
@@ -672,7 +664,7 @@ function heroRecord(w) {
             totalRidingTurns: int64(u.urideturns) },
         punishment: {
             ball: ent(s.uball), chain: ent(s.uchain), feltMask: u.bc_felt,
-            displayOrder,
+            displayOrder: s.uball && s.uchain ? displayOrder : [],
             ballUnderlyingGlyph: rememberedGlyph(u.bglyph),
             chainUnderlyingGlyph: rememberedGlyph(u.cglyph),
         },
@@ -775,7 +767,7 @@ function repeatEntry(node) {
     }
 }
 
-function commandContext(w) {
+function CommandContextState(w) {
     const s = w.state;
     const c = s.context;
     const v = c.victual;
@@ -886,11 +878,8 @@ function commandContext(w) {
         unsafeSearchWarningCount: s.already_found_flag ?? 0,
         lastHitPosition: [s.gb.bhitpos.x, s.gb.bhitpos.y],
         lastMonsterCorpseDestroyed: Boolean(s.gd?.disintegested),
-        // eat.c newuhs()'s static save_hs as C holds it: newuhs() leaves it
-        // set after its flag saved_hs goes false. Its starting 0 (SATIATED)
-        // is written null, as phase2/example/base.livesnap.json writes it
-        // for a hero who has not eaten. The flag itself has no field.
-        savedMealHungerCategory: s.saved_hs || s.save_hs ? hs(s.save_hs) : null,
+        // eat.c's statics save_hs / saved_hs.
+        savedMealHungerCategory: s.saved_hs ? hs(s.save_hs) : null,
         // api.transfer's pending `at` landing (js/extension_api.js
         // transfer()), which phase2/extensions/API.md keeps "in the command
         // context" and FIELDS.md gives no field. The key is this host's own
@@ -909,7 +898,7 @@ export const TRANSFER_LANDING = 'ai.mazesofmenace.phase2.transfer-landing';
 // circular history: cw.data[] with cw.maxrow the next write slot, cw.maxcol
 // the ^P recall cursor, and cw.moves[] the move each line started on.
 // gt.toplines (state._ttyToplines) is the pending line.
-function historyState(w) {
+function HistoryState(w) {
     const s = w.state;
     const cw = messageWindow(s);
     const rows = cw?.data?.length ?? 0;
@@ -967,7 +956,7 @@ const MESSAGE_KIND = ['none', 'one item here', 'tower of flame', 'caught in expl
 // The only persistent Lua variables of 5.0 are the tutorial's callbacks
 // (state.tutorialCallbacks, set by js/nhlua.js tutorial_enter()) and the
 // hunger entry of nhlib.lua's tutorial_events (state.tutorial_events).
-function scriptState(w) {
+function ScriptState(w) {
     const cb = w.state.tutorialCallbacks;
     return {
         kind: 'upstream-5.0.0',
@@ -987,10 +976,10 @@ function scriptState(w) {
     };
 }
 
-function tutorialState(w) {
+function TutorialState(w) {
     return {
         hungerWarningCompleted: Boolean(w.state.tutorial_events && !w.state.tutorial_events.hunger),
-        suspension: w.state.gmst_stored ? tutorialSuspension(w) : null,
+        suspension: w.state.gmst_stored ? TutorialSuspension(w) : null,
     };
 }
 
@@ -1002,7 +991,7 @@ function tutorialState(w) {
 // gmst_mvitals. The hero record is written from a view of the game with
 // those in place of the live ones, and FIELDS 11.6's neutral values for
 // what nh.gamestate() does not keep.
-function tutorialSuspension(w) {
+function TutorialSuspension(w) {
     const s = w.state;
     const view = { ...s, invent: s.gmst_invent, unweapon: false,
         // FIELDS 11.6: the suspended hero's travelTarget is null.
@@ -1014,9 +1003,9 @@ function tutorialSuspension(w) {
     }
     return {
         moves: int64(s.gmst_moves),
-        hero: heroRecord(Object.create(w, { state: { value: view } })),
+        hero: HeroRecord(Object.create(w, { state: { value: view } })),
         objectDiscoveries: s.gmst_disco.filter(Boolean).map((i) => key('object', i)),
-        monsterVitality: vitality(s, s.gmst_mvitals),
+        monsterVitality: MonsterVitality(s, s.gmst_mvitals),
         eggKnowledge: eggs(s, s.gmst_mvitals),
     };
 }
@@ -1087,7 +1076,7 @@ const ANCHORS = [['oracle', 'oracle_level'], ['medusa', 'medusa_level'],
 const LUA_ALIGN = { law: 'lawful', neutral: 'neutral', chaos: 'chaotic' };
 
 // DungeonState (FIELDS 11.1).
-export function dungeonState(w) {
+export function DungeonState(w) {
     const state = w.state;
     const records = {};
     state.dungeons.slice(0, state.n_dgns).forEach((d, dnum) => {
@@ -1149,7 +1138,7 @@ export function dungeonState(w) {
         const id = `level:${ledger}`;
         generatedLevels[id] = {
             level: id,
-            address: levelAddress(state, ledgerLevel(state, ledger)),
+            address: LevelAddress(state, ledgerLevel(state, ledger)),
             visited: Boolean(info[ledger]?.flags & VISITED),
             partExists: parts.has(ledger),
             annotation: mapseen.get(id)?.custom ?? null,   // mapseen.custom
@@ -1193,7 +1182,7 @@ const MAPSEEN_FLAG_ROWS = [['notReachable', 'notreachable'], ['forgotten', 'forg
     ['questing', 'questing'], ['vibratingSquare', 'vibrating_square']];
 
 // CemeteryEntry (FIELDS 9.8) of a C `struct cemetery` (bonesinfo) record.
-export const cemeteryEntry = (c) => ({
+export const CemeteryEntry = (c) => ({
     who: c.who, deathReason: c.how, deathDatetime: c.when,
     position: [c.frpx, c.frpy], known: Boolean(c.bonesknown),
 });
@@ -1215,7 +1204,7 @@ function levelMemory(state, m) {
         // msrooms[] by unbiased room-number slot, only seen/untended ones.
         rooms: (m.msrooms ?? []).flatMap((r, i) => (r.seen || r.untended
             ? [{ room: `room:${i}`, seen: Boolean(r.seen), untended: Boolean(r.untended) }] : [])),
-        finalRestingPlaces: chain(m.final_resting_place, 'next').map(cemeteryEntry),
+        finalRestingPlaces: chain(m.final_resting_place, 'next').map(CemeteryEntry),
         knownBranch: m.br ? `branch:${m.br.id}` : null,      // mapseen.br
     };
 }
@@ -1226,7 +1215,7 @@ function priceBounds(min, max) {
 }
 
 // KnowledgeState (FIELDS 11.2).
-export function knowledgeState(w) {
+export function KnowledgeState(w) {
     const state = w.state;
     const objectTypeKnowledge = {};
     for (const i of objectSlots(state).objects) {
@@ -1287,7 +1276,7 @@ function oracleKeys() {
 
 // MonsterVitality (FIELDS 11.3) and egg knowledge (FIELDS 11.2) of an
 // svm.mvitals[] array.
-function vitality(state, mvitals) {
+function MonsterVitality(state, mvitals) {
     return Object.fromEntries(keyed('monster', state.mons).map((i) => {
         const mv = mvitals[i] ?? {};
         return [key('monster', i), {
@@ -1304,7 +1293,7 @@ function eggs(state, mvitals) {
 }
 
 // ProgressState (FIELDS 11.3).
-export function progressState(w) {
+export function ProgressState(w) {
     const state = w.state;
     const q = state.svq?.quest_status ?? {};
     // ldrgend etc.: 0 male, 1 female, 2 neuter (quest.h).
@@ -1318,7 +1307,7 @@ export function progressState(w) {
     // gave each (js/extension_api.js make_artifact()).
     for (const [id, a] of state.extensionRuntime?.types?.artifacts ?? [])
         artifacts[`mod:${id}`] = bools(state.artiexist?.[a.index], ARTIFACT_ROWS);
-    const monsterVitality = vitality(state, state.mvitals);
+    const monsterVitality = MonsterVitality(state, state.mvitals);
     // svk.killer: the head is the immediate killer, `next` the delayed
     // ones, newest first (end.c delayed_killer()).
     const head = state.killer;
@@ -1373,7 +1362,7 @@ function appearance(state, i) {
 }
 
 // StaticOverlays (FIELDS 11.4).
-export function staticOverlays(w) {
+export function StaticOverlays(w) {
     const state = w.state;
     const slots = objectSlots(state);
     const objectDefinitions = {};
@@ -1402,8 +1391,8 @@ export function staticOverlays(w) {
 //
 // Monster, Object, LightSource and Timer records, and the global entity
 // registries, orderings and scheduler. A level part's own registries call
-// monsterRecord() and objectRecord() with w.part set to that level; the
-// global part calls globalEntities(), globalOrdering() and scheduler() with
+// MonsterRecord() and ObjectRecord() with w.part set to that level; the
+// global part calls GlobalEntities(), GlobalOrdering() and Scheduler() with
 // w.part = 'global'. Ownership (which part holds an entity) comes from
 // prepareWriter() above.
 //
@@ -1508,7 +1497,7 @@ function monsterPlacement(w, mon, remnant) {
 // MonsterAppearance (FIELDS 6.1) from m_ap_type (M_AP_TYPMASK 7, flag
 // M_AP_F_DKNOWN 8), mappearance and mextra.mcorpsenm. Also the polymorphed
 // hero's disguise (youmonst).
-export function monsterAppearance(w, mon) {
+export function MonsterAppearance(w, mon) {
     const value = mon.mappearance;
     const corpsenm = mon.mextra?.mcorpsenm ?? NON_PM;
     const out = { kind: 'self', value: null, descriptionKnown: hasBits(mon.m_ap_type, 8) };
@@ -1538,7 +1527,7 @@ export function monsterAppearance(w, mon) {
 
 // `part` is the part whose chains hold the monster; an embedded remnant
 // (OMONST) takes its object's part.
-export function monsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
+export function MonsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
     const placement = monsterPlacement(w, mon, remnant);
     const migrating = placement === 'migrating' || placement === 'limbo';
     // A level the hero left keeps pet times relative to the move it was left
@@ -1551,14 +1540,10 @@ export function monsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
         originalShapechangerSpecies: species(mon.cham),
         placement,
         position: placement === 'floor' || mon.mx || mon.my ? [mon.mx, mon.my] : null,
-        // mux/muy and mtrack[] as C holds them. While migrating they hold
-        // migration data (dog.c migrate_to_level(); the migration fields
-        // below decode it), and FIELDS 6.1 says to write [0, 0] and [];
-        // but the kit's example saves copy C's raw values where FIELDS.md
-        // words a normalisation (savedHumanGender is u.mfemale's 0 for a
-        // female hero who never polymorphed), so these copy C's too.
-        believedHeroPosition: [mon.mux, mon.muy],
-        track: mon.mtrack.map(xy),
+        // mux/muy and mtrack[] hold migration data while migrating (dog.c
+        // migrate_to_level()).
+        believedHeroPosition: migrating ? [0, 0] : [mon.mux, mon.muy],
+        track: migrating ? [] : mon.mtrack.map(xy),
         goal: xy(mon.mgoal),
         hitPoints: mon.mhp,
         maximumHitPoints: mon.mhpmax,
@@ -1582,7 +1567,7 @@ export function monsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
         extrinsicResistances: int64(mon.mextrinsics),
         observedHeroResistances: int64(mon.seen_resistance),
         statuses: Object.fromEntries(MONSTER_STATUSES.map(([f, m]) => [f, Boolean(mon[m])])),
-        appearance: monsterAppearance(w, mon),
+        appearance: MonsterAppearance(w, mon),
         inventory: chain(mon.minvent, 'nobj').map(objectId),
         wielded: w.objectRef(mon.mw),
         // misc_worn_check, without I_SPECIAL, which asks for a later
@@ -1595,7 +1580,7 @@ export function monsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
         wormState: !mon.wormno ? { kind: 'none' }
             : migrating ? { kind: 'detached segments', segmentCount: mon.wormno }
                 : { kind: 'level worm', wormId: `worm:${mon.wormno}` },
-        extra: monsterExtra(w, mon, away),
+        extra: MonsterExtra(w, mon, away),
         extensions: {},
     };
     if (migrating) {
@@ -1608,7 +1593,7 @@ export function monsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
             destinationLevel: levelId(w.state, { dnum: mon.mux, dlevel: mon.muy }),
             arrivalMode: key('migrationArrival', arrive.x),
             preferredPosition: xy(square),
-            originLevel: levelAddress(w.state, { dnum: origin.x, dlevel: origin.y }),
+            originLevel: LevelAddress(w.state, { dnum: origin.x, dlevel: origin.y }),
             arrivingFromDeeperLevel: hasBits(arrive.y, 1),
             originWasWizardTower: hasBits(arrive.y, 2),
         });
@@ -1619,7 +1604,7 @@ export function monsterRecord(w, mon, part = ownerOf(w, mon), remnant = false) {
 
 // MonsterExtra (FIELDS 6.1): every mextra arm, null when absent. Each arm's
 // parentMonster comes from containment, never from C's parentmid.
-function monsterExtra(w, mon, away) {
+function MonsterExtra(w, mon, away) {
     const x = mon.mextra ?? {};
     const parentMonster = monsterId(mon);
     const { egd, epri, eshk, emin, edog, ebones } = x;
@@ -1734,7 +1719,7 @@ const LOSS_REASONS = ['none', 'other', 'dropped', 'stolen', 'destroyed'];
 const CORPSE_GENDERS = ['unspecified', 'female', 'male', 'neuter'];
 
 // ObjectPlacement (FIELDS 7.1) from obj.where and the owning chain.
-function objectPlacement(w, obj) {
+function ObjectPlacement(w, obj) {
     const level = ownerOf(w, obj);
     switch (obj.where) {
     case OBJ_FLOOR: return { kind: 'floor', level };
@@ -1755,8 +1740,8 @@ function objectPlacement(w, obj) {
         return {
             kind: 'migrating',
             destination: obj.ox || obj.oy
-                ? levelAddress(w.state, { dnum: obj.ox, dlevel: obj.oy }) : null,
-            migrationOrigin: levelAddress(w.state,
+                ? LevelAddress(w.state, { dnum: obj.ox, dlevel: obj.oy }) : null,
+            migrationOrigin: LevelAddress(w.state,
                 { dnum: obj.omigr_from_dnum, dlevel: obj.omigr_from_dlevel }),
             arrival: key('migrationArrival', mask & 1023),
             doNotBreak: hasBits(mask, 1024),
@@ -1836,14 +1821,14 @@ function typeFields(w, obj, kind, out, raw) {
     }
 }
 
-export function objectRecord(w, obj) {
+export function ObjectRecord(w, obj) {
     // A module's added type takes the record shape of the base type it is
     // like (FIELDS 4.1.1; js/extension_api.js record.mod.like).
     const shape = w.state.objects[obj.otyp]?.mod?.like ?? obj.otyp;
     const kind = OBJECT_STATE[shape];
     const semantics = OBJECT_CONDITION[shape];
     const raw = {};
-    const placement = objectPlacement(w, obj);
+    const placement = ObjectPlacement(w, obj);
     // otrapped, obroken and olocked are typed only where the registry's
     // conditionSemantics names a meaning; otherwise unmodeledState holds them.
     const shared = (member, meaningful) => {
@@ -1887,7 +1872,7 @@ export function objectRecord(w, obj) {
             givenName: oextra.oname || null, // ONAME
             // OMONST: the remembered monster of a corpse, statue or figurine,
             // a nested record in this object's part.
-            attachedMonster: oextra.omonst ? monsterRecord(w, oextra.omonst, ownerOf(w, obj), true) : null,
+            attachedMonster: oextra.omonst ? MonsterRecord(w, oextra.omonst, ownerOf(w, obj), true) : null,
             // OMID: a glob's billing weight, otherwise a ghost's m_id.
             associatedIdentity: !obj.globby && oextra.omid ? `monster:${oextra.omid}` : null,
             billingWeight: obj.globby && oextra.omid ? oextra.omid : null,
@@ -1934,7 +1919,7 @@ function lightTarget(w, ls) {
     return { id, hero, owner: hero ? 'global' : ownerOf(w, ls.id) };
 }
 
-export function lightRecord(w, ls) {
+export function LightSourceRecord(w, ls) {
     const { id, hero } = lightTarget(w, ls);
     return {
         id,
@@ -1959,7 +1944,7 @@ function allTimers(w) {
 // struct timer: timeout is the absolute move it fires, tid its id,
 // func_index its timeout_funcs[] row, arg the object (TIMER_OBJECT) or, for
 // melt_ice_away (TIMER_LEVEL), the square packed as (x << 16) | y.
-export function timerRecord(w, timer, level = w.currentLevel.id) {
+export function TimerRecord(w, timer, level = w.currentLevel.id) {
     const isLevel = timer.kind === TIMER_LEVEL;
     return {
         id: `timer:${timer.tid}`,
@@ -1985,18 +1970,18 @@ const registry = (w, list, write) => Object.fromEntries(list.map((entity) => {
     return [record.id, record];
 }));
 
-export function globalEntities(w) {
+export function GlobalEntities(w) {
     return {
-        monsters: registry(w, w.monsters.get('global') ?? [], monsterRecord),
-        objects: registry(w, w.objects.get('global') ?? [], objectRecord),
+        monsters: registry(w, w.monsters.get('global') ?? [], MonsterRecord),
+        objects: registry(w, w.objects.get('global') ?? [], ObjectRecord),
         timers: Object.fromEntries(allTimers(w).map(({ timer, level }) =>
-            [`timer:${timer.tid}`, timerRecord(w, timer, level)])),
+            [`timer:${timer.tid}`, TimerRecord(w, timer, level)])),
         lightSources: registry(w, allLights(w).filter((ls) => lightTarget(w, ls).owner === 'global'),
-            lightRecord),
+            LightSourceRecord),
     };
 }
 
-export function globalOrdering(w) {
+export function GlobalOrdering(w) {
     const ids = (first, link, id) => chain(first, link).map(id);
     return {
         migratingMonsters: ids(w.state.gm?.migrating_mons, 'nmon', monsterId),
@@ -2012,7 +1997,7 @@ export function globalOrdering(w) {
 }
 
 // timerQueue: the live queue first, then each left level's saved batch.
-export function scheduler(w) {
+export function Scheduler(w) {
     return { timerQueue: allTimers(w).map(({ timer }) => `timer:${timer.tid}`), extensions: {} };
 }
 
@@ -2179,7 +2164,7 @@ const columnDefault = (name) => (name === 'terrain' ? 'stone'
     : name === 'terrainTransitionResidue' || name === 'seenDirections' ? 0
         : NULLABLE.has(name) ? null : false);
 
-function mapRecord(lev) {
+function MapRecord(lev) {
     const columns = Object.fromEntries(COLUMNS.map((name) => [name, []]));
     const memory = { rememberedGlyph: [], lastSeenTerrain: [] };
     for (let y = 0; y < 21; y++) {
@@ -2229,7 +2214,7 @@ const LEVEL_FLAGS = [
     ['noAutoSearch', 'noautosearch'], ['fumaroles', 'fumaroles'], ['stormy', 'stormy'],
 ];
 
-function levelFlags(lev) {
+function LevelFlags(lev) {
     const f = lev.level.flags;
     const out = { fountainCount: f.nfountains, sinkCount: f.nsinks, temperature: f.temperature,
         // stasis_until is absolute here and relative to omoves in a saved
@@ -2258,7 +2243,7 @@ function roomList(state, lev) {
         ...subs.map((r) => [`room:${ROOM_INDEX(r)}`, r])];
 }
 
-function roomRecord(w, id, r, ids) {
+function RoomRecord(w, id, r, ids) {
     return {
         id,
         bounds: rect(r.lx, r.ly, r.hx, r.hy),
@@ -2281,11 +2266,11 @@ function roomRecord(w, id, r, ids) {
 }
 
 // ── Level entities (FIELDS 9.1 Trap, 9.2 Engraving, 9.3 Stairway, 9.7
-// Region, 9.10 WaterLevelState; LongWorm (9.6) is in levelDocument()) ──
+// Region, 9.10 WaterLevelState; LongWorm (9.6) is in LevelDocument()) ──
 
 const ENGRAVING_TYPES = [null, 'dust', 'engraving', 'burn', 'mark', 'blood', 'headstone'];
 
-function engravingRecord(e, current) {
+function EngravingRecord(e, current) {
     // engr_txt[actual_text, remembered_text, pristine_text]; wipe_engr_at()
     // skips leading spaces of the actual text, kept as actual_text_offset.
     // A level the hero has left is C's level file: savelev()'s
@@ -2309,7 +2294,7 @@ function engravingRecord(e, current) {
 
 const TRAP_DESTINATIONS = new Set(['level teleporter', 'magic portal', 'trap door', 'hole']);
 
-function trapRecord(state, t) {
+function TrapRecord(state, t) {
     const type = KEYS.trap[t.ttyp];
     const out = { id: `trap:${t.tx}:${t.ty}`, position: [t.tx, t.ty], type,
         destinationLevel: TRAP_DESTINATIONS.has(type) ? levelId(state, t.dst) : null,
@@ -2327,7 +2312,7 @@ function trapRecord(state, t) {
 }
 
 // gs.stairs: sx, sy, up, isladder, tolev, u_traversed.
-const stairRecord = (state, s) => ({ id: `stair:${s.sx}:${s.sy}`, position: [s.sx, s.sy],
+const StairwayRecord = (state, s) => ({ id: `stair:${s.sx}:${s.sy}`, position: [s.sx, s.sy],
     up: Boolean(s.up), ladder: Boolean(s.isladder), destinationLevel: levelId(state, s.tolev),
     traversedByHero: Boolean(s.u_traversed), extensions: {} });
 
@@ -2335,7 +2320,7 @@ const stairRecord = (state, s) => ({ id: `stair:${s.sx}:${s.sy}`, position: [s.s
 // leave_msg, hero_inside, heros_fault, monsters (m_ids), max_monst,
 // visible, arg (gas damage). expirationMove is the level's last active move
 // plus the stored ttl (FIELDS 9.7).
-function regionRecord(w, lev, r, n, byId) {
+function RegionRecord(w, lev, r, n, byId) {
     const damage = r.arg ?? 0;
     return {
         id: `region:${n}`, kind: 'gas cloud',
@@ -2360,7 +2345,7 @@ function regionRecord(w, lev, r, n, byId) {
 // gbxmin..gbymax, which setup_waterlevel() sets on the 80x21 map to
 // lowX 4, lowY 2, highX 77, highY 19 (js/mkmaze.js). heroSteeringBubble is
 // non-null only on the current level when it is the Plane of Water.
-function waterLevelRecord(state, lev) {
+function WaterLevelState(state, lev) {
     const saved = lev.current ? (state.air_bubbles?.length
         ? { bounds: state.waterlevel_bounds ?? { xmin: 4, ymin: 2, xmax: 77, ymax: 19 },
             bubbles: state.air_bubbles } : null) : lev.waterlevel;
@@ -2386,7 +2371,7 @@ const EXCLUSION_TYPES = ['down stair', 'up stair', 'portal', 'branch', 'teleport
 const byKey = (records) => Object.fromEntries(records.map((r) => [r.id, r]));
 
 // ── LevelDocument (FIELDS 8.1) ──
-export function levelDocument(w, lev) {
+export function LevelDocument(w, lev) {
     const { state } = w;
     const saved = w.part;
     w.part = lev.id;
@@ -2398,12 +2383,12 @@ export function levelDocument(w, lev) {
     const rooms = roomList(state, lev);
     const roomIds = new Map(rooms.map(([id, r]) => [r, id]));
     const traps = level.traps ?? [];
-    const engravings = chain(lev.head_engr, 'nxt_engr').map((e) => engravingRecord(e, lev.current));
-    const stairs = chain(lev.stairs, 'next').map((s) => stairRecord(state, s));
-    const regions = (level.regions ?? []).map((r, i) => regionRecord(w, lev, r, i + 1, byId));
+    const engravings = chain(lev.head_engr, 'nxt_engr').map((e) => EngravingRecord(e, lev.current));
+    const stairs = chain(lev.stairs, 'next').map((s) => StairwayRecord(state, s));
+    const regions = (level.regions ?? []).map((r, i) => RegionRecord(w, lev, r, i + 1, byId));
     // light_base entries whose target this level owns, in chain order.
     const lights = lev.lights.filter((ls) => w.owner.get(ls.id) === lev.id)
-        .map((ls, i) => lightRecord(w, ls, i + 1));
+        .map((ls, i) => LightSourceRecord(w, ls, i + 1));
     // LongWorm (FIELDS 9.6): worm.c wtails..wheads per wormno
     // (level.worms[n].segments) and wgrowtime.
     const worms = [];
@@ -2425,31 +2410,31 @@ export function levelDocument(w, lev) {
         format: 'nethack-livesnap-level-1', schemaVersion: 1,
         ruleset: { name: 'NetHack', version: '5.0.0', variant: 'upstream' },
         partId: lev.id, levelId: lev.id,
-        identity: levelAddress(state, dlev),
+        identity: LevelAddress(state, dlev),
         lastActiveMove: int64(lev.omoves),
         // gm.max_regions on the current level, else the live count.
         regionAllocationCapacity: lev.current ? level.max_regions ?? 0 : (level.regions ?? []).length,
-        flags: levelFlags(lev),
+        flags: LevelFlags(lev),
         arrival: { upDestination: arrival(lev.updest), downDestination: arrival(lev.dndest) },
-        map: mapRecord(lev),
+        map: MapRecord(lev),
         // A level the hero left has no gd.doorindex of its own: C's level
         // file holds none, and restore.c getlev() derives it from the last
         // room (fdoor + doorct), as js/mkroom.js rest_rooms() does on return.
         doors: level.doors.slice(0, lev.current ? level.doorindex : level.nroom
             ? rooms[level.nroom - 1][1].fdoor + rooms[level.nroom - 1][1].doorct : 0).map(xy),
-        rooms: Object.fromEntries(rooms.map(([id, r]) => [id, roomRecord(w, id, r, roomIds)])),
+        rooms: Object.fromEntries(rooms.map(([id, r]) => [id, RoomRecord(w, id, r, roomIds)])),
         roomOrder: rooms.map(([id]) => id),
         entities: {
-            monsters: byKey(monsters.map((m) => monsterRecord(w, m))),
-            objects: byKey((w.objects.get(lev.id) ?? []).map((o) => objectRecord(w, o))),
-            traps: byKey(traps.map((t) => trapRecord(state, t))),
+            monsters: byKey(monsters.map((m) => MonsterRecord(w, m))),
+            objects: byKey((w.objects.get(lev.id) ?? []).map((o) => ObjectRecord(w, o))),
+            traps: byKey(traps.map((t) => TrapRecord(state, t))),
             engravings: byKey(engravings),
             stairs: byKey(stairs),
             regions: byKey(regions),
             lightSources: byKey(lights),
             worms: byKey(worms),
             // level.bonesinfo chain: who, how, when, frpx/frpy, bonesknown.
-            cemetery: chain(level.bonesinfo, 'next').map(cemeteryEntry),
+            cemetery: chain(level.bonesinfo, 'next').map(CemeteryEntry),
             // level.damagelist chain: when, cost, place, typ + flags.
             shopDamage: chain(level.damagelist, 'next').map((d) => ({ createdMove: int64(d.when),
                 repairCost: int64(d.cost), position: xy(d.place),
@@ -2473,7 +2458,7 @@ export function levelDocument(w, lev) {
         // track.c utrack[UTSZ], utcnt, utpnt.
         heroTrack: { capacity: 100, count: track.utcnt, nextIndex: track.utpnt,
             slots: Array.from({ length: 100 }, (_, i) => (track.utrack[i] ? xy(track.utrack[i]) : [0, 0])) },
-        waterLevel: waterLevelRecord(state, lev),
+        waterLevel: WaterLevelState(state, lev),
         specialState: { kind: 'none', data: {} },
         extensions: mapDescriptions(level),
     };
@@ -2484,10 +2469,14 @@ export function levelDocument(w, lev) {
 // ai.mazesofmenace.phase2.map-descriptions.v1 (FIELDS 4.1.1): the farlook
 // texts a module gave squares, which js/extension_api.js keeps on the level
 // as level.mapDescriptions { "x,y": { text, glyph?, color? } }; sorted by
-// y, then x, and left out when the level has none.
+// y, then x, and left out when the level has none. FIELDS 4.1.1's `color` is
+// "a color name of the game's color options", so an alias the module gave
+// ("purple", "grey") is written as coloratt.c clr2colorname() names its
+// color number: the canonical name ("magenta", "gray").
 function mapDescriptions(level) {
     const entries = Object.entries(level.mapDescriptions ?? {}).map(([at, d]) =>
-        ({ position: at.split(',').map(Number), ...d }));
+        ({ position: at.split(',').map(Number), ...d,
+            ...(d.color != null && { color: clr2colorname(match_str2clr(d.color, true)) }) }));
     if (!entries.length) return {};
     entries.sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
     return { 'ai.mazesofmenace.phase2.map-descriptions.v1': { descriptions: entries } };
@@ -2509,7 +2498,7 @@ const CONDITIONS = ['barehanded', 'blind', 'busy', 'conf', 'deaf', 'iron', 'fly'
     'sleep', 'slime', 'slip', 'stone', 'strngl', 'stun', 'submerged', 'termIll', 'tethered',
     'trap', 'unconscious', 'woundedlegs', 'holding'];
 
-export function presentationDocument(w) {
+export function PresentationDocument(w) {
     const { state } = w;
     const i = state.iflags;
     const display = state.nhDisplay;
@@ -2612,29 +2601,29 @@ function menuColorRules(state) {
 
 const RULESET = { name: 'NetHack', version: '5.0.0', variant: 'upstream' };
 
-function globalDocument(w, launch, counters) {
+function GlobalDocument(w, launch, counters) {
     w.part = 'global';
     return {
         format: 'nethack-livesnap-global-1', schemaVersion: 1, ruleset: { ...RULESET },
         partId: 'global',
-        identity: identityState(w, counters.gameId),
-        time: timeState(w, counters.turns),
-        rng: { core: rngStream(w.state.coreCtx), display: rngStream(w.state.displayCtx),
+        identity: IdentityState(w, counters.gameId),
+        time: TimeState(w, counters.turns),
+        rng: { core: RngStream(w.state.coreCtx), display: RngStream(w.state.displayCtx),
             lua: seededStream(launch.seed) },
-        player: playerIdentity(w, launch),
-        gameplayFlags: gameplayFlags(w),
-        hero: heroRecord(w),
-        dungeon: dungeonState(w),
-        knowledge: knowledgeState(w),
-        progress: progressState(w),
-        entities: globalEntities(w),
-        ordering: globalOrdering(w),
-        scheduler: scheduler(w),
-        commandContext: commandContext(w),
-        history: historyState(w),
-        staticOverlays: staticOverlays(w),
-        scriptState: scriptState(w),
-        tutorial: tutorialState(w),
+        player: PlayerIdentity(w, launch),
+        gameplayFlags: GameplayFlags(w),
+        hero: HeroRecord(w),
+        dungeon: DungeonState(w),
+        knowledge: KnowledgeState(w),
+        progress: ProgressState(w),
+        entities: GlobalEntities(w),
+        ordering: GlobalOrdering(w),
+        scheduler: Scheduler(w),
+        commandContext: CommandContextState(w),
+        history: HistoryState(w),
+        staticOverlays: StaticOverlays(w),
+        scriptState: ScriptState(w),
+        tutorial: TutorialState(w),
         extensions: moduleExtensions(w),
     };
 }
@@ -2682,11 +2671,11 @@ function moduleExtensions(w) {
 // retained level, and the presentation part (never optional here).
 export function exportLivesnap(state, launch, counters) {
     const w = prepareWriter(state);
-    const global = globalDocument(w, launch, counters);
+    const global = GlobalDocument(w, launch, counters);
     const parts = { global };
     const levels = [];
     for (const lev of w.levels) {
-        const doc = levelDocument(w, lev);
+        const doc = LevelDocument(w, lev);
         parts[lev.id] = doc;
         levels.push({ levelId: lev.id,
             part: { partId: lev.id, format: 'nethack-livesnap-level-1' },
@@ -2694,7 +2683,7 @@ export function exportLivesnap(state, launch, counters) {
     }
     // The presentation part is written in every export (FIELDS 14).
     w.part = 'presentation';
-    parts.presentation = presentationDocument(w);
+    parts.presentation = PresentationDocument(w);
     // manifest.levels: string order of levelId, so "level:10" sorts before
     // "level:2" (not numeric ledger order).
     levels.sort((a, b) => (a.levelId < b.levelId ? -1 : a.levelId > b.levelId ? 1 : 0));
