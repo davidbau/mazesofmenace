@@ -128,54 +128,16 @@ Object.defineProperty(rmProto, 'arboreal_sdoor', {
 });
 // A single map cell. Mirrors C's struct rm.  Declaring the display paint
 // fields here keeps cells in V8 fast in-object mode instead of dictionary mode.
-function copyLocation(d, s) {
-    d.typ = s.typ;
-    d.roomno = s.roomno;
-    d.lit = s.lit;
-    d.waslit = s.waslit;
-    d.flags = s.flags;
-    d.seenv = s.seenv;
-    d.horizontal = s.horizontal;
-    d.edge = s.edge;
-    d.candig = s.candig;
-    d.disp_ch = s.disp_ch;
-    d.disp_is_warning = s.disp_is_warning;
-    d.disp_color = s.disp_color;
-    d.disp_decgfx = s.disp_decgfx;
-    d.disp_attr = s.disp_attr;
-    d.gnew = s.gnew;
-    d.glyph_symidx = s.glyph_symidx;
-    d.remembered_glyph = s.remembered_glyph;
-    d.disp_glyph_color = s.disp_glyph_color;
-    d.disp_glyph_ch = s.disp_glyph_ch;
-    d.disp_glyph_decgfx = s.disp_glyph_decgfx;
-    d.disp_glyphmap_color = s.disp_glyphmap_color;
-    d.disp_cls = s.disp_cls;
-    d.disp_cmap = s.disp_cmap;
-    d.disp_warning_level = s.disp_warning_level;
-    d.disp_mon_pm = s.disp_mon_pm;
-    d.disp_mon_kind = s.disp_mon_kind;
-    d.disp_mon_female = s.disp_mon_female;
-    d.disp_obj_corpsenm = s.disp_obj_corpsenm;
-    d.disp_obj_otyp = s.disp_obj_otyp;
-    d.disp_obj_pile = s.disp_obj_pile;
-    d.disp_obj_female = s.disp_obj_female;
-    d.disp_obj_mod_id = s.disp_obj_mod_id;
-    d.disp_trap_type = s.disp_trap_type;
-    d.disp_ttychar = s.disp_ttychar;
-    d.disp_framed = s.disp_framed;
-    d.disp_nul_gbuf = s.disp_nul_gbuf;
-    d.disp_gnew_epoch = s.disp_gnew_epoch;
-    d.disp_unmapped = s.disp_unmapped;
-    d.disp_flush_epoch = s.disp_flush_epoch;
-    d.disp_forced_epoch = s.disp_forced_epoch;
-    d.disp_flushed_cell = s.disp_flushed_cell;
-    d.disp_capture_cell = s.disp_capture_cell;
-    d.disp_capture_cache = s.disp_capture_cache;
-    d.disp_swallow_sym = s.disp_swallow_sym;
-    d.lastseentyp = s.lastseentyp;
-    return d;
-}
+// Keep copy and comparison in the same field order. Compile fixed accesses
+// once, as below, so undo does not do dynamic lookups for every map cell.
+const LOCATION_FIELDS = `typ roomno lit waslit flags seenv horizontal edge candig disp_ch disp_is_warning disp_color
+    disp_decgfx disp_attr gnew glyph_symidx remembered_glyph disp_glyph_color disp_glyph_ch
+    disp_glyph_decgfx disp_glyphmap_color disp_cls disp_cmap disp_warning_level disp_mon_pm disp_mon_kind
+    disp_mon_female disp_obj_corpsenm disp_obj_otyp disp_obj_pile disp_obj_female disp_obj_mod_id
+    disp_trap_type disp_ttychar disp_framed disp_nul_gbuf disp_gnew_epoch disp_unmapped disp_flush_epoch
+    disp_forced_epoch disp_flushed_cell disp_capture_cell disp_capture_cache disp_swallow_sym lastseentyp`.split(/\s+/);
+const copyLocation = Function('d', 's', LOCATION_FIELDS
+    .map(key => `d.${key} = s.${key};`).join('') + 'return d;');
 const DEFAULT_LOC = copyLocation({}, {
     typ: STONE, roomno: 0, lit: false, waslit: false, flags: 0, seenv: 0,
     horizontal: false, edge: false, candig: false, disp_ch: ' ',
@@ -242,7 +204,7 @@ export class GameMap {
 // Weak keys let discarded maps and their last snapshot leave with the history.
 const capturedMaps = new WeakMap();
 // Compile fixed property reads once, avoiding a dynamic lookup per field/cell.
-const sameLocation = Function('a', 'b', 'return b && ' + Object.keys(DEFAULT_LOC)
+const sameLocation = Function('a', 'b', 'return b && ' + LOCATION_FIELDS
     .map(key => `a.${key} === b.${key}`).join(' && '));
 GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
     const copy = { __proto__: GameMap.prototype, ...src };
@@ -250,30 +212,24 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
     const locs = src.locations;
     if (locs && !detached) {
         const reuse = copies._reuseLocs;
-        if (reuse && reuse.length === locs.length && reuse[0]?.length === locs[0]?.length) {
-            copies._reuseLocs = null;
-            for (let x = 0; x < locs.length; x++) {
-                const col = locs[x], dst = reuse[x];
-                for (let y = 0; y < col.length; y++) copyLocation(dst[y], col[y]);
-            }
-            copy.locations = reuse;
-            capturedMaps.set(copy, locs);
-        } else {
-            const previous = !copies._live && capturedMaps.get(src);
-            const out = Array(locs.length);
-            for (let x = 0; x < locs.length; x++) {
-                const col = locs[x], nc = Array(col.length);
-                for (let y = 0; y < col.length; y++) {
+        const canReuse = reuse && reuse.length === locs.length && reuse[0]?.length === locs[0]?.length;
+        const previous = !copies._live && capturedMaps.get(src);
+        const out = canReuse ? reuse : Array(locs.length);
+        if (canReuse) copies._reuseLocs = null;
+        for (let x = 0; x < locs.length; x++) {
+            const col = locs[x], dst = canReuse ? out[x] : (out[x] = Array(col.length));
+            for (let y = 0; y < col.length; y++) {
+                if (canReuse) copyLocation(dst[y], col[y]);
+                else {
                     const old = previous?.[x]?.[y];
-                    nc[y] = sameLocation(col[y], old) ? old : new Location(col[y]);
+                    dst[y] = sameLocation(col[y], old) ? old : new Location(col[y]);
                 }
-                out[x] = nc;
             }
-            copy.locations = out;
-            // Restored maps seed their next capture from the immutable source.
-            if (copies._live) capturedMaps.set(copy, locs);
-            else capturedMaps.set(src, out);
         }
+        copy.locations = out;
+        // Restored maps seed their next capture from the immutable source.
+        if (canReuse || copies._live) capturedMaps.set(copy, locs);
+        else capturedMaps.set(src, out);
     }
     for (const k of Object.keys(copy))
         if ((k !== 'locations' || detached) && typeof copy[k] === 'object' && copy[k] !== null) copy[k] = copyOf(copy[k]);

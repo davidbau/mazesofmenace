@@ -534,12 +534,12 @@ class Session {
         // UNDO.md "Undo conduct": bump reserved1 before the first key of a branching
         // move.  If that move turns out to be #undo/#redo or a cancelled '#' prompt,
         // arrive() calls seek() and discards the live state, taking this bump back.
-        if (!history.pending.length && history.hasTail) {
+        if (!history.pending && history.hasTail) {
             game.u.uconduct.reserved1++;
         }
         // Normalize CR to LF so replays match NetHack's tty Enter handling.
-        history.pending.push(code === 0x0d ? 0x0a : code);
-        await this.advance(() => this.awaitedKey.resolve(history.pending.at(-1)));
+        history.pending = true;
+        await this.advance(() => this.awaitedKey.resolve(code === 0x0d ? 0x0a : code));
         const observation = this.arrive();
         // After #undo/#redo, catch up now rather than on the next key, which
         // forward play would otherwise pay for.

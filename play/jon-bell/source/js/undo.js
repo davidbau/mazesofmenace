@@ -9,7 +9,7 @@ export const hasHistorySeek = hasTail => request !== null && (request.moves !== 
 export class History {
     points = [];
     cursor = -1;
-    pending = [];
+    pending = false; // whether the current command has received a key
     live = true;
     frame = null;
     constructor(limit = 100) {
@@ -25,13 +25,13 @@ export class History {
         if (this.cursor > this.limit) { this.points.shift(); this.cursor--; }
     }
     join(point) {
-        this.pending.length = 0;
+        this.pending = false;
         point.frame = this.frame;
         this.points[this.cursor] = point;
     }
     seek(moves) {
-        if (this.pending.length) this.live = false;
-        this.pending.length = 0;
+        if (this.pending) this.live = false;
+        this.pending = false;
         const next = Math.min(Math.max(this.cursor + moves, 0), this.points.length - 1);
         if (next !== this.cursor) this.live = false;
         this.cursor = next;

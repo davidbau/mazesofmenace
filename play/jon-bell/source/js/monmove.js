@@ -43,7 +43,8 @@ import { OBJ_FLOOR, OBJ_DELETED, is_pit, IS_STWALL, IS_TREE, Is_rogue_level, NEE
          NC_SHOW_MSG, ARM, HEAD, ROOM, CORR, GPCOORDS_NONE, GPCOORDS_COMFULL,
          /* maybe_spin_web (monmove.c:1267) */ IS_OBSTRUCTED, STAIRS, LADDER, IRONBARS, WEB, In_sokoban } from './const.js';
 import { newsym, canspotmon, canseemon, topl_force_break_now, capture_flushed_cells, flush_pending_messages, _topline_more_pending, _more_never_dismissed, sensemon, Unaware, swallowed, Deaf } from './display.js';
-import { pline, Norep, You_hear, You_see, impossible } from './pline.js';
+import { pline, Norep, You_hear, You_see } from './pline.js';
+import { impossible } from './pline.js';
 import { cansee, vision_recalc, recalc_block_point, clear_path, couldsee } from './vision.js';
 import { could_reach_item, dmgtype, obj_extract_floor, distant_obj_name, Monnam_dm, finish_meating as finish_meating_real, obj_resists } from './dogmove.js';
 import { curr_mon_load, max_mon_load, can_carry } from './mon.js';

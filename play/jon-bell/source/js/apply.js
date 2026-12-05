@@ -37,7 +37,8 @@ import { dist2 } from './hacklib.js'; // relocate-fns
 import { impossible as rloc_impossible } from './pline.js'; // relocate-fns
 import { RLOC_NOMSG } from './teleport.js'; // relocate-fns
 import { mon_has_amulet } from './wizard.js'; // relocate-fns
-import { end_turn_callbacks, faithful_input_redraw, nh_timeout_wield_turn, seer_turn_check } from './allmain.js';
+import { faithful_input_redraw, nh_timeout_wield_turn, seer_turn_check } from './allmain.js';
+import { end_turn_callbacks } from './allmain.js';
 import { nomul, unmul, immobile_runmode_delay_output } from './hack.js'; // relocate-fns
 import { arti_speak, is_art } from './artifact.js'; // relocate-fns
 import { acurr } from './attrib.js'; // relocate-fns

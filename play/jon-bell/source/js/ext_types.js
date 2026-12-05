@@ -110,8 +110,8 @@ export const ext_monster_column = (table, row) => { MONSTER_COLUMNS.push([table,
 
 const PLAIN_NAME = /^[ -9;-~]{1,40}$/;   // 1 to 40 printable characters, no ':'
 const isPlain = (s) => typeof s === 'string' && PLAIN_NAME.test(s);
-const within = (value, low, high) => value === undefined || (Number.isInteger(value) && value >= low && value <= high);
 const intRange = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
+const within = (value, low, high) => value === undefined || intRange(value, low, high);
 const canonical = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
     ? Object.fromEntries(Object.entries(x).sort()) : x));
 const named = (table, word, what) => {
@@ -126,7 +126,7 @@ function monster_type(mod, spec, specText) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
     const like = monPmnamesPack.pmnames.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
     const row = [...(monsPack.mons[like] ?? named({}, spec.like, 'monster'))];
-    const type = { ...spec, mod_id: spec.id, mod, mods: new Set([mod]), specText, like,
+    const type = { ...spec, mods: new Set([mod]), specText, like,
         name: spec.name ?? default_name(spec.id), row };
     if (row[MONS_ROW.geno] & G_UNIQ) throw new Error(`${spec.id} is like a unique monster`);
     if (!within(spec.level, 0, 49) || !within(spec.speed, 0, 60) || !within(spec.ac, -40, 10)
@@ -169,7 +169,7 @@ function monster_type(mod, spec, specText) {
 function object_type(mod, spec, specText) {
     const like = find_objtype(spec.like, 0) || named({}, spec.like, 'object');
     const oclass = MKOBJ_OC_CLASS[like];
-    const type = { ...spec, mod, mods: new Set([mod]), specText, like, name: spec.name ?? default_name(spec.id) };
+    const type = { ...spec, mods: new Set([mod]), specText, like, name: spec.name ?? default_name(spec.id) };
     // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom;
     // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
     if ((oclass === SPBOOK_CLASS && spec.like !== 'novel') || [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
@@ -190,7 +190,7 @@ function object_type(mod, spec, specText) {
 function artifact_type(mod, spec, objects, specText) {
     const object = objects[spec.object];
     if (!object?.mods.has(mod)) named({}, spec.object, 'object type of the module');
-    const type = { ...spec, mod, mods: new Set([mod]), specText, object, index: ARTILIST.length + 1 };
+    const type = { ...spec, mods: new Set([mod]), specText, object, index: ARTILIST.length + 1 };
     if (!isPlain(spec.name) || !within(spec.cost, 0, 100000)
         || ARTILIST.some((other) => other.name.toLowerCase() === spec.name.toLowerCase()))
         throw new Error(`${spec.id} has a field out of range or a name in use`);
