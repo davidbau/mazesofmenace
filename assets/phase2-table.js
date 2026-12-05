@@ -254,18 +254,21 @@ function row(team,rank,max){
     +`${componentGrid(team)}${maintainabilityGrid(team)}${capped||prior?`<footer>${capped}${prior}</footer>`:""}</article>`);
 }
 // Each team's path to its current dot: its correctness and Delta Efficiency
-// at each past judging round (history.json scores), with maintainability
-// recomputed from the team's CURRENT readability points, so a change in the
-// readability measure does not show up as movement.  Rounds are drawn as one
-// continuous path across kit changes.
+// at each past judging round (history.json scores).  Maintainability uses the
+// readability points recorded for that round (r) once there are any; rounds
+// before the team's first recorded r use that first one, so the change of
+// readability measure does not show up as movement (and the current points
+// when none is recorded yet).  Rounds join continuously across kit changes.
 function trails(shown,history){
   const out=new Map();
   if(!Array.isArray(history?.points))return out;
   for(const t of shown){
     const m=t.maintainability,read=m.diffReadabilityPoints,cap=m.cap??100;
     if(!Number.isFinite(read))continue;
-    const pts=history.points.filter(p=>p.scores?.[t.owner]).map(p=>({ts:p.ts,
-      c:p.scores[t.owner].c,m:Math.min(cap,p.scores[t.owner].d+read)}));
+    const rounds=history.points.filter(p=>p.scores?.[t.owner]);
+    const firstR=rounds.find(p=>Number.isFinite(p.scores[t.owner].r))?.scores[t.owner].r??read;
+    const pts=rounds.map(p=>{const sc=p.scores[t.owner];
+      return {ts:p.ts,c:sc.c,m:Math.min(cap,sc.d+(Number.isFinite(sc.r)?sc.r:firstR))};});
     if(pts.length)out.set(t.owner,pts);
   }
   return out;
@@ -358,7 +361,7 @@ function scatter(teams,history=null){
     const line=[...xy,cur].map(([x,y])=>`${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
     // A wide transparent copy of the line is the hover target.
     return `<g class="trail" data-owner="${escape(owner)}"><polyline class="hitline" points="${line}"/><polyline class="line" points="${line}"/>`
-      +ps.map((p,k)=>`<circle cx="${xy[k][0].toFixed(1)}" cy="${xy[k][1].toFixed(1)}" r="2.5"><title>${escape(owner)}, ${p.ts.slice(0,16).replace("T"," ")} UTC: correctness ${score(p.c)}, maintainability ${score(p.m)} (with today's readability)</title></circle>`).join("")+`</g>`;
+      +ps.map((p,k)=>`<circle cx="${xy[k][0].toFixed(1)}" cy="${xy[k][1].toFixed(1)}" r="2.5"><title>${escape(owner)}, ${p.ts.slice(0,16).replace("T"," ")} UTC: correctness ${score(p.c)}, maintainability ${score(p.m)}</title></circle>`).join("")+`</g>`;
   }).join("");
   const pts=dots.map((d,i)=>{const t=d.t,cached=t.maintainability.status==="provisional",a=anchor(d,best[i],offsets[i]);
     return `<g class="team" data-owner="${escape(t.owner)}">${leader(d,i)}<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="4"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}${cached?" (provisional: readability cached from an earlier revision)":""}</title></circle><text x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}"${a.a!=="start"?` text-anchor="${a.a}"`:""}>${escape(d.label)}</text></g>`;}).join("");
@@ -366,7 +369,7 @@ function scatter(teams,history=null){
     ?`<p class="muted">* A provisional total: its readability is a cached measure (†), taken on an earlier revision, until the weekly measurement reaches the team's current code.</p>`:"";
   return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correctness versus Maintainability"><path d="M${L} ${T}V${H-B}H${W-R}"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">Correctness (${X0}-100)</text><text x="${F}" y="${(T+H-B)/2}" transform="rotate(-90 ${F} ${(T+H-B)/2})" text-anchor="middle">Maintainability (${Y0}-100)</text>`
     +ticks(X0).map(v=>`<g class="tick"><text x="${sx(v)}" y="${H-B+F+4}" text-anchor="middle">${v}</text></g>`).join("")
-    +ticks(Y0).map(v=>`<g class="tick"><text x="${L-8}" y="${sy(v)+F/3}" text-anchor="end">${v}</text></g>`).join("")+trailSvg+pts+`</svg>${paths.size?`<p class="trail-note">Faint lines trace each team's path through past judging rounds: correctness then, and maintainability then with today's readability.</p>`:""}${note}</section>`;
+    +ticks(Y0).map(v=>`<g class="tick"><text x="${L-8}" y="${sy(v)+F/3}" text-anchor="end">${v}</text></g>`).join("")+trailSvg+pts+`</svg>${paths.size?`<p class="trail-note">Faint lines trace each team's path through past judging rounds (point at a team to see it). Rounds before the current readability measure use each team's first measurement under it.</p>`:""}${note}</section>`;
 }
     function spark(owner, history) {
         const vals = history.map(p => p.teams && p.teams[owner]).filter(v => typeof v === 'number');
