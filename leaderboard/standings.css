@@ -37,6 +37,10 @@ section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding
 .scatter g > text { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
 .scatter .tick text { fill: var(--muted); font-size: 16px; }
 .scatter .leader { stroke: var(--muted); stroke-width: 1; }
+.scatter .trail polyline { fill: none; stroke: var(--accent); stroke-opacity: .25; stroke-width: 1.5; stroke-linejoin: round; }
+.scatter .trail circle { fill: var(--accent); fill-opacity: .3; }
+.scatter .trail circle:hover { fill-opacity: .9; }
+.trail-note { color: var(--muted); font-size: .9em; }
 .progress .progress-line { fill: none; stroke-width: 2; }
 .performance { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 18em),1fr)); gap: 1em; }
 .performance article { padding: 1em; background: var(--wash); }

@@ -253,7 +253,24 @@ function row(team,rank,max){
     +`<p class="summary">${equation}</p></header>`
     +`${componentGrid(team)}${maintainabilityGrid(team)}${capped||prior?`<footer>${capped}${prior}</footer>`:""}</article>`);
 }
-function scatter(teams){
+// Each team's path to its current dot: its correctness and Delta Efficiency
+// at each past judging round (history.json scores), with maintainability
+// recomputed from the team's CURRENT readability points, so a change in the
+// readability measure does not show up as movement.  Rounds are drawn as one
+// continuous path across kit changes.
+function trails(shown,history){
+  const out=new Map();
+  if(!Array.isArray(history?.points))return out;
+  for(const t of shown){
+    const m=t.maintainability,read=m.diffReadabilityPoints,cap=m.cap??100;
+    if(!Number.isFinite(read))continue;
+    const pts=history.points.filter(p=>p.scores?.[t.owner]).map(p=>({ts:p.ts,
+      c:p.scores[t.owner].c,m:Math.min(cap,p.scores[t.owner].d+read)}));
+    if(pts.length)out.set(t.owner,pts);
+  }
+  return out;
+}
+function scatter(teams,history=null){
   // Every ranked team.  A star on the label marks a provisional total: its
   // maintainability uses a cached readability measure (†), as in the table.
   // Drawn at the column's own width, so one unit is one pixel and the text
@@ -266,7 +283,9 @@ function scatter(teams){
   // axis, it starts at the largest multiple of 25 below the lowest score
   // (never above 75), and its title states the range.
   const floor25=vals=>{const lo=Math.min(...vals);return lo>25?Math.min(75,25*Math.floor(lo/25)):0;};
-  const X0=floor25(shown.map(t=>t.correctness.score)),Y0=floor25(shown.map(t=>t.maintainability.score));
+  const paths=trails(shown,history),past=[...paths.values()].flat();
+  const X0=floor25([...shown.map(t=>t.correctness.score),...past.map(p=>p.c)]),
+    Y0=floor25([...shown.map(t=>t.maintainability.score),...past.map(p=>p.m)]);
   const sx=v=>L+(W-L-R)*(v-X0)/(100-X0),sy=v=>H-B-(H-T-B)*(v-Y0)/(100-Y0);
   const ticks=lo=>[0,25,50,75,100].filter(v=>v>=lo);
   // Each label sits next to its dot: right, left, centered below, or centered
@@ -295,18 +314,22 @@ function scatter(teams){
   const dotBox=d=>({x0:d.x-5,x1:d.x+5,y0:d.y-5,y1:d.y+5});
   // The cost of label i at position p, given the labels before it: its own
   // fit and preference, dots it covers, and labels 0..i-1 it overlaps.
+  // Past-round markers of every team's path are lighter obstacles.
+  const marks=past.map(p=>({x0:sx(p.c)-3,x1:sx(p.c)+3,y0:sy(p.m)-3,y1:sy(p.m)+3}));
   const own=(i,p)=>{const r=rect(dots[i],p);let c=PREF[p]+(fits(r)?0:1000);
-    dots.forEach((e,k)=>{if(k!==i&&hit(r,dotBox(e)))c+=10;});return c;};
+    dots.forEach((e,k)=>{if(k!==i&&hit(r,dotBox(e)))c+=10;});
+    for(const m of marks)if(hit(r,m))c+=4;return c;};
   const pair=(i,p,k,q)=>hit(rect(dots[i],p),rect(dots[k],q),TOUCH)?100:0;
   // Search only where labels can collide.  Two labels are linked if any of
   // their positions could overlap each other, or one could cover the other's
-  // dot.  A label with no links takes its preferred position that fits; each
+  // dot.  A label with no links takes its cheapest position (preferred, fits,
+  // clear of dots and path markers); each
   // group of linked labels is searched on its own, exhaustively and pruned (a
   // partial layout already costing as much as the best found is abandoned).
   const n=dots.length;
   const linked=(i,k)=>POS.some(p=>{const r=rect(dots[i],p);return hit(r,dotBox(dots[k]))
     ||POS.some(q=>hit(r,rect(dots[k],q),TOUCH)||hit(rect(dots[k],q),dotBox(dots[i])));});
-  const best=dots.map(d=>POS.find(p=>fits(rect(d,p)))??"right");
+  const best=dots.map((d,i)=>POS.reduce((b,p)=>own(i,p)<own(i,b)?p:b,POS[0]));
   const seen=new Array(n).fill(false);
   for(let s0=0;s0<n;s0++){
     if(seen[s0])continue;
@@ -329,13 +352,19 @@ function scatter(teams){
   const leader=(d,i)=>{if(!offsets[i])return "";const r=rect(d,best[i],offsets[i]);
     const px=Math.min(Math.max(d.x,r.x0),r.x1),py=Math.min(Math.max(d.y,r.y0),r.y1);
     return `<line class="leader" x1="${d.x.toFixed(1)}" y1="${d.y.toFixed(1)}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}"/>`;};
+  const trailSvg=[...paths].map(([owner,ps])=>{
+    const t=shown.find(x=>x.owner===owner),cur=[sx(t.correctness.score),sy(t.maintainability.score)];
+    const xy=ps.map(p=>[sx(p.c),sy(p.m)]);
+    return `<g class="trail"><polyline points="${[...xy,cur].map(([x,y])=>`${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}"/>`
+      +ps.map((p,k)=>`<circle cx="${xy[k][0].toFixed(1)}" cy="${xy[k][1].toFixed(1)}" r="2.5"><title>${escape(owner)}, ${p.ts.slice(0,16).replace("T"," ")} UTC: correctness ${score(p.c)}, maintainability ${score(p.m)} (with today's readability)</title></circle>`).join("")+`</g>`;
+  }).join("");
   const pts=dots.map((d,i)=>{const t=d.t,cached=t.maintainability.status==="provisional",a=anchor(d,best[i],offsets[i]);
     return `<g>${leader(d,i)}<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="4"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}${cached?" (provisional: readability cached from an earlier revision)":""}</title></circle><text x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}"${a.a!=="start"?` text-anchor="${a.a}"`:""}>${escape(d.label)}</text></g>`;}).join("");
   const note=shown.some(t=>t.maintainability.status==="provisional")
     ?`<p class="muted">* A provisional total: its readability is a cached measure (†), taken on an earlier revision, until the weekly measurement reaches the team's current code.</p>`:"";
   return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correctness versus Maintainability"><path d="M${L} ${T}V${H-B}H${W-R}"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">Correctness (${X0}-100)</text><text x="${F}" y="${(T+H-B)/2}" transform="rotate(-90 ${F} ${(T+H-B)/2})" text-anchor="middle">Maintainability (${Y0}-100)</text>`
     +ticks(X0).map(v=>`<g class="tick"><text x="${sx(v)}" y="${H-B+F+4}" text-anchor="middle">${v}</text></g>`).join("")
-    +ticks(Y0).map(v=>`<g class="tick"><text x="${L-8}" y="${sy(v)+F/3}" text-anchor="end">${v}</text></g>`).join("")+pts+`</svg>${note}</section>`;
+    +ticks(Y0).map(v=>`<g class="tick"><text x="${L-8}" y="${sy(v)+F/3}" text-anchor="end">${v}</text></g>`).join("")+trailSvg+pts+`</svg>${paths.size?`<p class="trail-note">Faint lines trace each team's path through past judging rounds: correctness then, and maintainability then with today's readability.</p>`:""}${note}</section>`;
 }
     function spark(owner, history) {
         const vals = history.map(p => p.teams && p.teams[owner]).filter(v => typeof v === 'number');
@@ -358,14 +387,17 @@ fetch("/leaderboard/phase2/data.json",{cache:"no-store"}).then(r=>r.ok?r.json():
   document.getElementById("meta").replaceChildren(lastRunTime(board.generatedAt), ` · Kit ${board.kit?.version??"—"}`);
   document.getElementById("standings").innerHTML=rows?scoreTable(rows):"<p>No submissions have been scored.</p>";
   if (!graphs) return;
+  let history=null;
   graphs.innerHTML=scatter(board.teams);
   // Redraw at the new column width, so the text stays at the table's size.
   let resizeTimer=null,lastWidth=graphs.clientWidth;
   window.addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{
-    if(graphs.clientWidth!==lastWidth){lastWidth=graphs.clientWidth;graphs.innerHTML=scatter(board.teams);}},150);});
-  fetch("/leaderboard/phase2/history.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(history=>{
-    if(Array.isArray(history?.points)){
-      for(const cell of document.querySelectorAll(".spark[data-owner]")) cell.innerHTML=spark(cell.dataset.owner,history.points);
+    if(graphs.clientWidth!==lastWidth){lastWidth=graphs.clientWidth;graphs.innerHTML=scatter(board.teams,history);}},150);});
+  fetch("/leaderboard/phase2/history.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(h=>{
+    if(Array.isArray(h?.points)){
+      for(const cell of document.querySelectorAll(".spark[data-owner]")) cell.innerHTML=spark(cell.dataset.owner,h.points);
+      // Redraw the scatter with each team's path through past rounds.
+      history=h;graphs.innerHTML=scatter(board.teams,history);
     }
   }).catch(()=>{});
 });
