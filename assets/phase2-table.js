@@ -256,28 +256,30 @@ function row(team,rank,max){
 function scatter(teams){
   // Every ranked team.  A star on the label marks a provisional total: its
   // maintainability uses a cached readability measure (†), as in the table.
-  // Full column width: W x H drawing units, axes 0-100 on both scores.
-  const W=860,H=480,L=52,R=16,T=16,B=44,
+  // Drawn at the column's own width, so one unit is one pixel and the text
+  // keeps the score table's size (F px) at any width; axes 0-100.
+  const F=16,W=Math.max(320,Math.round(graphs.clientWidth)||860),H=Math.round(Math.max(300,Math.min(520,W*0.56))),
+    L=Math.round(F*3.9),R=16,T=F,B=Math.round(F*3.4),
     sx=v=>L+(W-L-R)*v/100,sy=v=>H-B-(H-T-B)*v/100;
   const shown=teams.filter(t=>t.correctness.score!==null&&["current","provisional"].includes(t.maintainability.status)&&t.maintainability.score!==null);
   if(!shown.length)return "";
   // Every dot is an obstacle for every label (label rows are y+4).  Labels
   // sit right of their dot, or left where they would run past the edge; one
   // that would collide tries the other side, then drops a row.
-  const placed=shown.map(t=>{const x=sx(t.correctness.score),y=sy(t.maintainability.score);return {ly:y+4,x0:x-5,x1:x+5};});
+  const placed=shown.map(t=>{const x=sx(t.correctness.score),y=sy(t.maintainability.score);return {ly:y+F/3,x0:x-5,x1:x+5};});
   const pts=shown.map(t=>{const x=sx(t.correctness.score),y=sy(t.maintainability.score),
       cached=t.maintainability.status==="provisional";
-    const label=`${t.owner}${cached?"*":""}`,w=6.3*label.length,
-      clash=(side,ly)=>placed.some(p=>Math.abs(p.ly-ly)<12&&p.x0<(side?x-7:x+7+w)&&(side?x-7-w:x+7)<p.x1);
-    let left=x+7+w>W-4,ly=y+4;
+    const label=`${t.owner}${cached?"*":""}`,w=0.56*F*label.length,
+      clash=(side,ly)=>placed.some(p=>Math.abs(p.ly-ly)<F&&p.x0<(side?x-7:x+7+w)&&(side?x-7-w:x+7)<p.x1);
+    let left=x+7+w>W-4,ly=y+F/3;
     if(clash(left,ly)&&!(left?x+7+w>W-4:x-7-w<L)&&!clash(!left,ly))left=!left;
-    while(clash(left,ly))ly+=12;
+    while(clash(left,ly))ly+=F;
     const lx=left?x-7:x+7;placed.push({ly,x0:left?x-7-w:x+7,x1:left?x-7:x+7+w});
     return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}${cached?" (provisional: readability cached from an earlier revision)":""}</title></circle><text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}"${left?' text-anchor="end"':''}>${escape(label)}</text></g>`;}).join("");
   const note=shown.some(t=>t.maintainability.status==="provisional")
     ?`<p class="muted">* A provisional total: its readability is a cached measure (†), taken on an earlier revision, until the weekly measurement reaches the team's current code.</p>`:"";
-  return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correctness versus Maintainability"><path d="M${L} ${T}V${H-B}H${W-R}"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">Correctness (0-100)</text><text x="14" y="${(T+H-B)/2}" transform="rotate(-90 14 ${(T+H-B)/2})" text-anchor="middle">Maintainability (0-100)</text>`
-    +[0,25,50,75,100].map(v=>`<g class="tick"><text x="${sx(v)}" y="${H-B+16}" text-anchor="middle">${v}</text><text x="${L-8}" y="${sy(v)+4}" text-anchor="end">${v}</text></g>`).join("")+pts+`</svg>${note}</section>`;
+  return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correctness versus Maintainability"><path d="M${L} ${T}V${H-B}H${W-R}"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">Correctness (0-100)</text><text x="${F}" y="${(T+H-B)/2}" transform="rotate(-90 ${F} ${(T+H-B)/2})" text-anchor="middle">Maintainability (0-100)</text>`
+    +[0,25,50,75,100].map(v=>`<g class="tick"><text x="${sx(v)}" y="${H-B+F+4}" text-anchor="middle">${v}</text><text x="${L-8}" y="${sy(v)+F/3}" text-anchor="end">${v}</text></g>`).join("")+pts+`</svg>${note}</section>`;
 }
     function spark(owner, history) {
         const vals = history.map(p => p.teams && p.teams[owner]).filter(v => typeof v === 'number');
@@ -301,6 +303,10 @@ fetch("/leaderboard/phase2/data.json",{cache:"no-store"}).then(r=>r.ok?r.json():
   document.getElementById("standings").innerHTML=rows?scoreTable(rows):"<p>No submissions have been scored.</p>";
   if (!graphs) return;
   graphs.innerHTML=scatter(board.teams);
+  // Redraw at the new column width, so the text stays at the table's size.
+  let resizeTimer=null,lastWidth=graphs.clientWidth;
+  window.addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{
+    if(graphs.clientWidth!==lastWidth){lastWidth=graphs.clientWidth;graphs.innerHTML=scatter(board.teams);}},150);});
   fetch("/leaderboard/phase2/history.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(history=>{
     if(Array.isArray(history?.points)){
       for(const cell of document.querySelectorAll(".spark[data-owner]")) cell.innerHTML=spark(cell.dataset.owner,history.points);

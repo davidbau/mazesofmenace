@@ -28,8 +28,12 @@ section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding
 .scatter path, .progress .axis, .rollback-chart .axis { fill: none; stroke: var(--muted); }
 .rollback-chart .target, .progress .kit-change path { stroke: var(--accent); stroke-dasharray: 4 3; }
 .scatter circle, .rollback-chart circle { fill: var(--accent); }
-.scatter text, .progress text, .rollback-chart text { fill: var(--ink); font-size: 12px; }
-.scatter .tick text, .progress .tick-label, .rollback-chart .tick-label, .progress .kit-change text { fill: var(--muted); font-size: 10px; }
+.progress text, .rollback-chart text { fill: var(--ink); font-size: 12px; }
+.progress .tick-label, .rollback-chart .tick-label, .progress .kit-change text { fill: var(--muted); font-size: 10px; }
+/* The scatter is drawn at the column's pixel width (phase2-table.js), so its
+   text is the score table's size, larger than the fine print. */
+.scatter text { fill: var(--ink); font-size: 16px; }
+.scatter .tick text { fill: var(--muted); font-size: 16px; }
 .progress .progress-line { fill: none; stroke-width: 2; }
 .performance { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 18em),1fr)); gap: 1em; }
 .performance article { padding: 1em; background: var(--wash); }
