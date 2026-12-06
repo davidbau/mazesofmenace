@@ -133,6 +133,7 @@ let NethackGame, moveloop_core, getRngLog;
 import { game } from './js/gstate.js';
 import { GameDisplay } from './js/game_display.js';
 import { frameTextUtf8 } from './js/frame_utf8.js';
+import { DEC_TO_UNICODE } from './js/terminal.js';
 // Ordinary play does not need the portable-save schema and codecs.
 let livesnap;
 const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
@@ -142,9 +143,6 @@ import { History, hasHistorySeek, takeHistoryRequest } from './js/undo.js';
 
 const ROWS = 24, COLS = 80, STYLED_BLANK_RUN_MIN = 5;
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
-// VT100 special graphics for the bytes 0x5f..0x7e, as xterm draws them.
-const DEC_GRAPHICS = ' ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·';
-const DEC_FIRST = 0x5f;
 const CSI = /\x1b\[([\d;]*)(.)/y;
 const SGR_ATTR = { 1: 2, 4: 4, 7: 1 }; // bold, underline, inverse
 const CTRL_Y = 0x19, CTRL_Z = 0x1a;
@@ -202,7 +200,7 @@ function decodeRow(line, state) {
             }
         } else {
             let shown;
-            if (c < 0x80) shown = graphics ? DEC_GRAPHICS[c - DEC_FIRST] ?? line[i] : line[i];
+            if (c < 0x80) shown = graphics ? DEC_TO_UNICODE[line[i]] ?? line[i] : line[i];
             else { shown = String.fromCodePoint(line.codePointAt(i)); i += shown.length - 1; }
             if (col < COLS) {
                 modes[col] = graphics;
@@ -228,7 +226,7 @@ function decodeRow(line, state) {
 }
 
 // decodeRow() unpacks (color<<4 | attr<<1 | graphics), converts high bytes via frameTextUtf8(),
-// toggles DECgraphics on 0x0e (SO) / 0x0f (SI) mapping 0x5f..0x7e via DEC_GRAPHICS[c - DEC_FIRST],
+// toggles DECgraphics on 0x0e (SO) / 0x0f (SI), using the shared terminal glyph table,
 // skips columns on CSI C, maps CSI m SGR codes inline (0 reset, 39 default color, 30..37 -> 0..7,
 // 90..97 -> 8..15, SGR_ATTR 1=bold/2, 4=ul/4, 7=inv/1), and coalesces >=5 styled blanks to BLANK_CELL.
 function decodeCells(text) {

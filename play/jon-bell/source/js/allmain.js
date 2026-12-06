@@ -231,8 +231,12 @@ export async function report_config_errors(inGame = false) {
     const hasRawWait = cfgerrs ? cfgerrs.some(m => m && m.rawwait !== undefined) : false;
     if (nerrs || hasRawWait) {
         const print = inGame ? async text => {
+            const stopped = g._topl_win_stop;
             await pline('%s', text);
             await flush_pending_messages();
+            // update_topl sampled skip before the preceding message's more().
+            if (!stopped && g._topl_win_stop && text.length < 80 && !text.includes('\n'))
+                g._topl_sticky = text;
         } : raw_print;
         const n = nerrs;
         const secure = config_error_secure();

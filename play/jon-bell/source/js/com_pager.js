@@ -1,4 +1,4 @@
-import { topline_started, painted_blank, ansiColor } from './display.js';
+import { topline_started, painted_blank, ansiColor, raw_more_background } from './display.js';
 // @ts-nocheck
 // com_pager.js — Minimal port of questpgr.c com_pager("legacy") for newgame Book intro.
 // C ref: nethack-c/src/questpgr.c:624 com_pager(), 468 com_pager_core()
@@ -1275,23 +1275,7 @@ export async function topl_more_page(msg, uacAtCapture) {
         // Row 23: status line 2 (with uac = actual post-find_ac value)
         output += _statusLine2(uacAtCapture);
     }
-    /* read_wizkit() blanked the physical terminal before the first docrt()
-     * paint (files.c:2487, js/display.js _map_blanked): the map rows are empty
-     * and bot() has painted only the field that changed since — AC, after
-     * find_ac() (wintty.c tty_status_update repaints changed fields only). */
-    if (g._map_blanked && !_threeStatusLines()) {
-        const rows = output.split('\n');
-        const moreRows = rows.findIndex(r => r.endsWith('--More--')) + 1;
-        /* docorner() of the dismissed legacy window repainted the rows it
-         * covered (_map_corner); everything else is still blank. */
-        const keep = g._map_corner ? Math.min(g._map_corner.ymax, 22) : moreRows;
-        const blanked = rows.slice(0, Math.max(moreRows, keep));
-        while (blanked.length < 23) blanked.push('');
-        /* the AC field sits at its column in status line 2 (botl.c) */
-        const acCol = Math.max(0, _statusLine2(uacAtCapture).replace(/\x1b\[[0-9;]*m/g, '').indexOf('AC:'));
-        blanked.push(`\x1b[${acCol}CAC:` + (uacAtCapture ?? g.u?.uac ?? 0));
-        output = blanked.join('\n');
-    }
+    output = raw_more_background(output, _statusLine2(uacAtCapture));
     g._screen_output = output;
     // Cursor at end of '--More--'
     const disp = g?.nhDisplay;

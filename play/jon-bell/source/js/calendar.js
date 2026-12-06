@@ -8,8 +8,14 @@ import { recorder_localtime, recorder_time_from_yyyymmddhhmmss } from './display
 import { session_tz_seconds } from './display.js';
 import { game } from './gstate.js';
 
-// Parse NETHACK_FIXED_DATETIME → {tm_year (years since 1900), tm_mon (0-based),
-// tm_yday (0-based), tm_wday (0=Sun), tm_hour, tm_min, tm_sec, tm_mday}
+// Date.UTC aliases years 0..99 to 1900..1999; C mktime keeps the literal year.
+// Gregorian dates repeat every 400 years (146097 days).
+export function utc(year, ...parts) {
+    const early = year >= 0 && year < 100;
+    return Date.UTC(year + (early ? 400 : 0), ...parts) - (early ? 12622780800000 : 0);
+}
+
+// Parse NETHACK_FIXED_DATETIME into the literal fields used by mktime().
 // or null when unset/invalid
 // (C then uses wall-clock time(), which is non-deterministic and therefore never
 function isoInstant(s) {
@@ -38,14 +44,8 @@ function fixedDatetimeTm() {
         return null;
     // tm_year = years since 1900 (calendar.c uses tm_year directly in goldn).
     const tm_year = year - 1900;
-    // tm_yday: 0-based day-of-year.  Use UTC Date arithmetic for determinism.
-    const utc = Date.UTC(year, mon - 1, mday);
-    const jan1 = Date.UTC(year, 0, 1);
-    const tm_yday = Math.floor((utc - jan1) / 86400000);
-    // tm_wday: 0=Sunday.  getUTCDay() returns 0..6 with 0=Sunday.
-    const tm_wday = new Date(utc).getUTCDay();
     // tm_mon: C's struct tm.tm_mon is 0-based (0..11); the parse yields 1..12.
-    return { tm_year, tm_mon: mon - 1, tm_yday, tm_wday, tm_mday: mday, tm_hour: hour, tm_min: min, tm_sec: sec };
+    return { tm_year, tm_mon: mon - 1, tm_mday: mday, tm_hour: hour, tm_min: min, tm_sec: sec };
 }
 
 // C ref: calendar.c:200 phase_of_the_moon() — 0..7 (0=new, 4=full).
@@ -94,7 +94,7 @@ export function getnow() {
     const lt = fixedDatetimeTm();
     if (!lt)
         return 0;
-    return Math.floor(Date.UTC(lt.tm_year + 1900, lt.tm_mon, lt.tm_mday,
+    return Math.floor(utc(lt.tm_year + 1900, lt.tm_mon, lt.tm_mday,
                                lt.tm_hour, lt.tm_min, lt.tm_sec) / 1000)
            + (session_tz_seconds() ?? -RECORDER_UTC_OFFSET_SEC);
 }
