@@ -604,8 +604,9 @@ export function build_window_screen(windowLines, WIN_COL, uacStep0, statusClipAr
      * _status_sgr() has already turned such a byte into a cursor move, which
      * tokenises as a blank in the field's attributes, so the title read as
      * changed and was repainted over the map row.  Hand it the raw row. */
+    /* bot() can repaint status before those rows are serialized again. */
     const statusStillBlank = (game._statusBlankAfterDocrt === true)
-        || (!!_prevRows && _prevRows.length >= 24
+        || (game._statusBlankAfterDocrt !== false && !!_prevRows && _prevRows.length >= 24
         && (rows3 ? _prevRows[21] === '' : true)
         && _prevRows[22] === '' && _prevRows[23] === '' && statusClipCol == null
         && _prevRows.slice(1, 22).some((r) => r.includes('\x0e')

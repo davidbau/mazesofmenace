@@ -89,7 +89,7 @@ import {
 import { dungeon_at } from './dungeon_table.js';
 import { menuOverlay } from './tty_menu.js';
 import { updateToplLines } from './topl.js';
-import { status_hilite_linestr_done, status_hilite_linestr_gather } from './display.js';
+import { _currentStatusGoldSymbol, status_hilite_linestr_done, status_hilite_linestr_gather } from './display.js';
 import { isaac64_init } from './isaac64.js';
 import { messageWindow } from './tty_message.js';
 import { game } from './gstate.js';
@@ -108,6 +108,7 @@ import {
     THRONE, TIMER_LEVEL, TOPLINE_EMPTY, TOPLINE_NEED_MORE, TREE, VISITED,
 } from './const.js';
 import { SADDLE, SPBOOK_CLASS, WAND_CLASS } from './objects.js';
+import { PM_ERINYS } from './monsters.js';
 import { WORN_SLOTS } from './worn.js';
 import {
     S_altar, S_arrow_trap, S_digbeam, S_expl_tl, S_grave, S_ndoor, S_sw_tl, S_vbeam,
@@ -459,16 +460,6 @@ const PREVMSG = { s: 'single message', c: 'combination', f: 'full history', r: '
 // only inside hide_unhide_msgtypes()'s bracket, never at a command boundary.
 export const MSGTYPE_ACTIONS = ['show', 'suppress repeats', 'hide', 'stop for acknowledgement'];
 
-// The non-default bindings cmd.c get_changed_key_binds() lists for
-// #saveoptions: the player's BINDs off their compiled-in key, then `nothing`
-// for each unbound default key. The key is cmd.c key2txt()'s spelling, which
-// is FIELDS 4.6's. Judge test: FIELDS 4.6 gives no order, and C's list is
-// newest first; this writes them in ascending key byte, as the leading port
-// does, to learn which order the reference writer uses.
-export function commandBindingRecords(s) {
-    return changed_key_binds(s).sort((a, b) => a[0] - b[0]).map(([k, command]) => ({ key: key2txt(k), command }));
-}
-
 function GameplayFlags(w) {
     const s = w.state;
     const f = s.flags;
@@ -514,7 +505,11 @@ function GameplayFlags(w) {
         // returns the first match from the head, FIELDS 4.6's first-match order.
         messageRules: chain(s.gp?.plinemsg_types, 'next').map((rule) => ({
             pattern: rule.pattern, action: MSGTYPE_ACTIONS[Math.abs(rule.msgtype)] })),
-        commandBindings: commandBindingRecords(s),
+        // The non-default bindings exactly as cmd.c get_changed_key_binds()
+        // lists them for #saveoptions: the player's BINDs off their
+        // compiled-in key, then `nothing` for each unbound default key. The
+        // key is cmd.c key2txt()'s spelling, which is FIELDS 4.6's.
+        commandBindings: changed_key_binds(s).map(([k, command]) => ({ key: key2txt(k), command })),
         // cmd.c all_options_autocomplete(): every extcmdlist[] row whose
         // autocompletion the player changed (AUTOCOMP_ADJ), in table order.
         commandAutocompletions: (s.extcmdFlags ?? []).flatMap((fl, i) => (fl & AUTOCOMP_ADJ
@@ -2574,7 +2569,7 @@ function PresentationDocument(w) {
         // when the `time` option shows one other than svm.moves.
         statusTimeShown: state.flags.time && state._statusTimeShown != null
             && Number(state._statusTimeShown) !== state.moves ? int64(state._statusTimeShown) : null,
-        extensions: { ...wizardOptions(w), ...statusHighlights(state),
+        extensions: { ...wizardOptions(w), ...statusHighlights(state), ...sharedTimerIds(w), ...mongenOrder(w), ...emptyShops(w), ...statusGold(state),
             ...display?.grid ? { [TTY_SCREEN]: ttyScreen(display, state) } : {} },
     };
 }
@@ -2736,6 +2731,68 @@ function wizardOptions(w) {
     const { debug_hunger: hunger, debug_mongen: mongen } = w.state.iflags;
     return hunger || mongen ? { [WIZARD_OPTIONS]: {
         debugHunger: Boolean(hunger), debugMonsterGeneration: Boolean(mongen) } } : {};
+}
+
+// A presentation extension of this port's own: the timers whose `tid` a
+// later timer of the queue repeats. timeout.c restore_timers() keeps a bones
+// level's tids, so two live timers can share one, and FIELDS 0 gives both
+// the one id `timer:<tid>`: entities.timers then holds the queue's last
+// timer of that id (Scheduler, GlobalEntities), and an import would build
+// every earlier one from it, onto the wrong object. Keyed by the timer's
+// position in scheduler.timerQueue, each value is that timer's own record.
+// Written only while two timers share a tid; other records stay as they were.
+export const SHARED_TIMER_IDS = 'io.github.vtjeng.teleport.shared-timer-ids.v1';
+function sharedTimerIds(w) {
+    const all = allTimers(w);
+    const last = new Map(all.map(({ timer }, i) => [timer.tid, i]));
+    const earlier = all.map((t, i) => [i, t]).filter(([i, { timer }]) => last.get(timer.tid) !== i);
+    return earlier.length ? { [SHARED_TIMER_IDS]: Object.fromEntries(earlier.map(([i, { timer, level }]) =>
+        [i, TimerRecord(w, timer, level)])) } : {};
+}
+
+// A presentation extension of this port's own: where makemon.c's
+// mongen_order[] (state._mongen_order) puts the erinys. C sorts the table
+// once per process, at the first mkclass(), by class and difficulty, and
+// mon.c adj_erinys() raises the erinys's difficulty as alignment abuse grows,
+// so a game that sorted before that keeps the erinys at its old place, which
+// a restore, sorting afresh, would not. No other entry's difficulty or class
+// changes in play, so the erinys's index is all that the order can differ
+// by. Written while the table is sorted, which a fresh restore never is
+// (FIELDS has no field for it); the import sorts it and moves the erinys
+// back to this index (js/livesnap_import.js restoreMongenOrder()).
+export const MONGEN_ORDER = 'io.github.vtjeng.teleport.mongen-order.v1';
+function mongenOrder(w) {
+    const order = w.state._mongen_order;
+    return order ? { [MONGEN_ORDER]: { erinysIndex: order.indexOf(PM_ERINYS) } } : {};
+}
+
+// A presentation extension of this port's own: shk.c u_entered_shop()'s
+// function-static empty_shops[] (state.shk_empty_shops), the room numbers
+// of the shops last found without their keeper, whose "This shop seems to
+// be untended." C does not repeat on entering them again. FIELDS has no
+// field for it, and a restore starts it empty, as a new process does (shk.js
+// shk_globals_init()); so it is written only while it holds a room.
+export const EMPTY_SHOPS = 'io.github.vtjeng.teleport.empty-shops.v1';
+function emptyShops(w) {
+    const rooms = (w.state.shk_empty_shops ?? []).filter(Boolean);
+    return rooms.length ? { [EMPTY_SHOPS]: rooms } : {};
+}
+
+// A presentation extension of this port's own: the status line's coin
+// prefix. botl.c check_gold_symbol() sets iflags.invis_goldsym, which shows
+// `$` for a coin symbol that is a space or a control character; do.c
+// goto_level(), an OPTIONS S_ line and the options menu call it, a SYMBOLS
+// line does not, so the flag is not a function of the symbol, and FIELDS has
+// no field for it. `shown` is the prefix the tty was last sent
+// (game._statusGoldShown, wintty.c's status_vals[BL_GOLD]), which a changed
+// flag alone does not resend (js/display.js _deliverStatusGold()). A restore
+// starts the flag clear and sends the current prefix, so this is written
+// only while the flag is set or the shown prefix is another.
+export const STATUS_GOLD = 'io.github.vtjeng.teleport.status-gold.v1';
+function statusGold(state) {
+    const shown = state._statusGoldShown ?? null;
+    return state.iflags.invis_goldsym || (shown !== null && shown !== _currentStatusGoldSymbol())
+        ? { [STATUS_GOLD]: { invisible: Boolean(state.iflags.invis_goldsym), shown } } : {};
 }
 
 // ai.mazesofmenace.phase2.modules.v1 (FIELDS 4.1.1): the enabled extension

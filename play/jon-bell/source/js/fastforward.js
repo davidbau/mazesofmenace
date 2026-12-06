@@ -278,9 +278,9 @@ export async function fastforward_post_mklev(initrole = -1) {
         nhlib_com_pager_rng();
     /* C ref: allmain.c:831-846 newgame() runs welcome(TRUE) and, under
      * a11y.glyph_updates (mention_map), dolookaround() BEFORE moveloop_preamble's
-     * rndencode = rnd(9000) / seer_turn = rnd(30) (allmain.c:72,79).  dolookaround
-     * can draw (next_ident via fake objects), so with mention_map the two draws
-     * are deferred to allmain.js newgame(), after that look-around. */
+     * rndencode = rnd(9000) (allmain.c:72).  dolookaround can draw
+     * (next_ident via fake objects), so with mention_map rndencode is deferred
+     * to allmain.js newgame(), after that look-around. */
     game.context = game.context || {};
     /* C ref: allmain.c:57-68 — moveloop_preamble's moon/Friday-13th plines run BEFORE
      * rnd(9000)/rnd(30); a --More-- raised by one blocks ahead of both draws. */
@@ -288,14 +288,10 @@ export async function fastforward_post_mklev(initrole = -1) {
     if (game.a11y?.glyph_updates || game.flags?.mention_map || game.u?.uroleplay?.reroll || preambleMoonMsg
         || game.flags?.legacy !== false) { /* com_pager("legacy") blocks on a key before the draws (allmain.c:911 vs 72) */
         /* reroll: newgame()'s reroll_menu loop (allmain.c:820) also runs before
-         * moveloop_preamble, so the two draws follow the last reroll. */
+         * moveloop_preamble, so rndencode follows the last reroll. */
         game._ff_preamble_rng_deferred = true;
     } else {
         game.context.rndencode = rnd(9000); // allmain.c:72
-        /* C ref: allmain.c:82 moveloop_preamble — svc.context.seer_turn = (long) rnd(30);
-         * store on g.context so the seer_turn check in moveloop_core can compare
-         * svm.moves >= seer_turn. */
-        game.context.seer_turn = rnd(30);
     }
     /* C ref: allmain.c:849 moveloop_preamble — svc.context.tribute.enabled = TRUE.
      * Unconditionally enable 3.6 tribute so stock_room fires rnd(stockcount) for

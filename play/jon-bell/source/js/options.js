@@ -4534,7 +4534,7 @@ export function perminv_mode_val(op) {
 async function handler_perminv_mode(preserveStatus = false) {
     const fl = game.iflags, oldPi = fl.perminv_mode | 0, oldOn = !!fl.perm_invent;
     const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
-    perminv_modes.forEach((mode, i) => mode && m.add_menu(i + 1, mode[0][0], ATR_NONE, mode[0].padEnd(11) + mode[2], false, i === oldPi, String(i)));
+    perminv_modes.forEach((mode, i) => mode && m.add_menu(i + 1, mode[0][0], ATR_NONE, (fl.menu_tab_sep ? mode[0] + '\t' : mode[0].padEnd(11)) + mode[2], false, i === oldPi, String(i)));
     m.end_menu('Choose permanent inventory mode:');
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count < 0) return; /* ESC */

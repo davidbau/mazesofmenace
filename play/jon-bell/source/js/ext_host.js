@@ -23,8 +23,8 @@
 //   3. Types & branch mapping: ext_build_types(loaded) (ext_types.js, calling ext_forget_types()
 //      first) registers objects/monsters/artifacts. ext_level_id() maps `dlevel` on `sokoban_dnum`
 //      to `levels[levels.length - dlevel]?.id || null`.
-//   4. Gameplay dispatch: ext_hook() caches per-event lists in `hookCache`, scopes `ext_views.heroCache`
-//      via `hookDepth`, runs listeners on `cloneData(payload)` in listing+registration order;
+//   4. Gameplay dispatch: ext_hook() caches per-event lists in `hookCache`,
+//      runs listeners on `cloneData(payload)` in listing+registration order;
 //      ext_door(x, y, action, command, print?, ...args) arms one-shot `pendingDoorMessage` only when
 //      `loaded.length && x !== undefined` (box locks pass `x=undefined`), invokes `print(...args)`
 //      with `finally { pendingDoorMessage = null }`, and ext_door_message() clears `pendingDoorMessage` immediately.
@@ -119,15 +119,10 @@ export function ext_hook(event, payload) {
     const listeners = hookCache[event] ??= loaded.flatMap((mod) => mod.listeners[event] ?? []);
     if (listeners.length) return (async () => {
         const stop = HOOK_STOP_RULES[event];
-        ext_views.hookDepth = (ext_views.hookDepth | 0) + 1;
-        try {
-            for (let i = 0; i < listeners.length; i++) {
-                let answer = listeners[i](cloneData(payload));
-                if (answer && typeof answer.then === 'function') answer = await answer;
-                if (stop(answer, payload)) return answer;
-            }
-        } finally {
-            if (!--ext_views.hookDepth) ext_views.heroCache = null;
+        for (let i = 0; i < listeners.length; i++) {
+            let answer = listeners[i](cloneData(payload));
+            if (answer && typeof answer.then === 'function') answer = await answer;
+            if (stop(answer, payload)) return answer;
         }
     })();
 }

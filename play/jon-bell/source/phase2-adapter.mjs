@@ -103,7 +103,7 @@
 //     - `permuteRectangles`: js/ext_permute.js (check_arguments, structures refusal: split_room/split_arrival/split_trap/split_pit/split_worm/split_drawbridge, frame_offsets, animate, commit).
 //     - `transfer`/`monster.transfer`: js/ext_api.js, js/do.js (deferred_goto/transfer_landing/enexto_out), js/dog.js (migrate_to_level/migrating_mons).
 //     - UI: #version js/version.js (doextversion), '?' js/pager.js (ext_notices), #conduct js/insight.js (show_conduct), waterNames js/pager.js (waterbody_name), killer js/end.js.
-//   Event hooks (`ext_hook`/`HOOKS` in js/ext_host.js — listing+reg order, hookCache, heroCache/hookDepth/HERO_PURE, cloneData, 4 stop rules, sync undefined if none):
+//   Event hooks (`ext_hook`/`HOOK_STOP_RULES` in js/ext_host.js — listing+reg order, hookCache, cloneData, 4 stop rules, sync undefined if none):
 //     - cmd_before: js/cmd.js can_do_extcmd()            | hero_step / hero_bump: js/hack.js domove_core()
 //     - hero_kick: js/dokick.js dokick()                 | hero_climb: js/do.js doup()
 //     - pick_lock: js/lock.js pick_lock() (ext_pick_lock)| pickup: js/cmd.js _pickup_lift_list()

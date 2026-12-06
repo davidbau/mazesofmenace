@@ -3,7 +3,7 @@ import { game } from './gstate.js';
 import { nhgetch } from './input.js';
 import { build_window_screen, tty_window_offx, build_text_window_screen, tty_text_window_utf8_line } from './com_pager.js';
 import { keyhelp_compress_str } from './cmd.js';
-import { force_more, _topl_more_pages, _topl_joins_snapshot, docrt_flags, flush_screen, docorner_blank_utf8_captures, await_more_dismiss } from './display.js';
+import { force_more, _topl_more_pages, _topl_joins_snapshot, docrt_flags, flush_screen, docorner_blank_utf8_captures, await_more_dismiss, note_pline_cursor } from './display.js';
 
 export async function displayLookWindow(putstrLines) {
     const g = game;
@@ -149,7 +149,13 @@ export async function displayLookWindow(putstrLines) {
      * maxrow counts the putstr'd lines (wintty.c:2408-2409), and dmore's
      * --More-- sits on row maxrow itself, so docorner(offx, maxrow + 1)
      * stops at the --More-- row: `lines`, not windowLines, is maxrow. */
-    docorner_blank_utf8_captures(col - 1, lines.length + 1);
+    {
+        const cursor = docorner_blank_utf8_captures(col - 1, lines.length + 1);
+        if (cursor && g.nhDisplay) {
+            [g.nhDisplay.cursorCol, g.nhDisplay.cursorRow] = cursor;
+            note_pline_cursor(false);
+        }
+    }
     g._pending_message = '';
     // tty_dismiss_nhwindow repaints the map; row zero left of the window stays.
     /* Same docorner erosion as js/end.js container_contents: dismissing the

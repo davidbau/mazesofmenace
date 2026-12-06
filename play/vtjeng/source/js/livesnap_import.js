@@ -97,11 +97,11 @@
 // Known gaps, each listed with its evidence in docs/testing.md, "Deliberate
 // gaps". C state that FIELDS.md has no field for starts as a C restore in a
 // new process starts it: the shops already reported untended (shk.c
-// empty_shops[]), gc.clicklook_cc, the debug-mode
+// empty_shops[], which our own records carry), gc.clicklook_cc, the debug-mode
 // options debug_mongen and debug_hunger (which our own records carry in an
 // extension), the vision table #wizloadlua leaves
 // (deriveState()) and the monster-generation order makemon.c sorts once per
-// process. iflags.getloc_travelmode is read from our own records' screen
+// process (which our own records carry, restoreMongenOrder()). iflags.getloc_travelmode is read from our own records' screen
 // extension, and from another writer's message history, staying clear when
 // the history no longer shows it (travelModeFromHistory()). The message ring's next write slot is set to 1
 // (restoreHistoryState()). The status line, including which fields are still
@@ -133,7 +133,7 @@ import { set_uasmon } from './polyself.js';
 import { roles } from './roles.js';
 import { notice_mon_off, notice_mon_on } from './hack.js';
 import { reset_glyphmap } from './display_glyphmap.js';
-import { init_vision_globals, vision_reset, vision_recalc_async } from './vision.js';
+import { init_vision_globals, vision_reset, vision_recalc, vision_recalc_async } from './vision.js';
 import {
     bot, docrt, flush_screen, installLevel, reglyph_darkroom, timebot_now, map_glyphinfo, remembered_glyph_from_presentation, show_glyph_cell, restoreScreenCells, status_redraw_restored,
 } from './display.js';
@@ -157,9 +157,11 @@ import {
     I_SPECIAL, MV_KNOWS_EGG, NHCORE_ENTER_TUTORIAL, NHCORE_LEAVE_TUTORIAL, NUM_NHCORE_CALLS, G_GENOD, G_EXTINCT, MAX_TYPE, SHOPBASE,
 } from './const.js';
 import { BOULDER, GEM_CLASS, GLOB_OF_BLACK_PUDDING, GLOB_OF_GRAY_OOZE, SPBOOK_CLASS, WAND_CLASS } from './objects.js';
-import { PM_GRAY_OOZE } from './monsters.js';
+import { PM_ERINYS, PM_GRAY_OOZE } from './monsters.js';
+import { init_mongen_order } from './makemon.js';
 import { S_cloud, S_poisoncloud } from './symbols.js';
 import { regex_compile, regex_init } from './posixregex.js';
+import { changed_key_binds, key2txt } from './cmd.js';
 import { commandKeyCode } from './command_bindings.js';
 import { initialExtcmdFlags } from './cmd_autocomplete.js';
 import { AUTOCOMP_ADJ, AUTOCOMPLETE, extcmdlist } from './extcmdlist_data.js';
@@ -706,10 +708,8 @@ function restoreRules(state, saved, rcRestOnSpace) {
     // (js/command_bindings.js) is built from the rc file's commandOperations,
     // so when the record has another layout (number_pad changed in play) or
     // lists other overrides than that table has, those operations become the
-    // record's: rest_on_space, each binding in reverse record order (no two
-    // share a key, so the order changes only gc.Cmd.cmdbinds' list order;
-    // the record lists them by ascending key, js/livesnap.js
-    // commandBindingRecords()), then the layout. A layout
+    // record's: rest_on_space, each binding oldest first
+    // (get_changed_key_binds() lists newest first), then the layout. A layout
     // other than the rc file's was set in play, after the rc file's BINDs,
     // and the reset_commands() it runs then picks gc.Cmd.extcmd_char from
     // the bound table (recordings/cmd.c/extcmd-prompt-char-live-number-pad).
@@ -728,7 +728,7 @@ function restoreRules(state, saved, rcRestOnSpace) {
     const { num_pad: pad, num_pad_mode: mode } = state.iflags;
     const sameLayout = !model || (model.numPad === Boolean(pad) && model.swapYZ === (Boolean(mode & 1) && !pad)
         && model.pcHack === (Boolean(mode & 1) && Boolean(pad)) && model.phone === (Boolean(mode & 2) && Boolean(pad)));
-    if (sameLayout && rcRestOnSpace === Boolean(state.flags.rest_on_space) && X.commandBindingRecords(state).map(keyText).join()
+    if (sameLayout && rcRestOnSpace === Boolean(state.flags.rest_on_space) && changed_key_binds(state).map(([k, c]) => keyText({ key: key2txt(k), command: c })).join()
         === saved.commandBindings.map(keyText).join()) return;
     const named = { '<space>': 32, '<esc>': 27, '<enter>': 10, '<del>': 127 };
     const binds = [...saved.commandBindings].reverse().map((b) => {
@@ -1511,13 +1511,29 @@ function installCurrent(state, snap) {
     }
 }
 
+// makemon.c mongen_order[] as our own records' extension gives it
+// (js/livesnap.js mongenOrder()): sorted, with the erinys moved back to the
+// index it had in the exporting game. Without the extension the table stays
+// unsorted, as in a fresh process, until the first mkclass(). Moving the
+// erinys leaves the others in their sorted order, so the result does not
+// depend on whether adj_erinys() has run yet.
+function restoreMongenOrder(state, saved) {
+    if (!saved) return;
+    init_mongen_order(state);
+    const order = state._mongen_order;
+    order.splice(order.indexOf(PM_ERINYS), 1);
+    order.splice(saved.erinysIndex, 0, PM_ERINYS);
+}
+
 // ── Timers (FIELDS 9.5) and light sources (FIELDS 9.4) ──
 
-function restoreTimers(r, global, snaps, currentId) {
+// A timer whose tid a later one repeats is built from our own records'
+// extension (js/livesnap.js sharedTimerIds()), keyed by queue position.
+function restoreTimers(r, global, snaps, currentId, shared = {}) {
     const records = global.entities.timers;
     const live = [];
-    for (const id of global.scheduler.timerQueue) {
-        const t = records[id];
+    for (const [i, id] of global.scheduler.timerQueue.entries()) {
+        const t = shared[i] ?? records[id];
         const isLevel = t.kind === 'level';
         const timer = { next: null, timeout: num(t.deadline), tid: idNumber(id),
             kind: isLevel ? TIMER_LEVEL : TIMER_OBJECT, func_index: ix('timerAction', t.action),
@@ -1631,6 +1647,12 @@ export async function import_livesnap(record, state) {
     restoreKnowledgeState(state, global.knowledge, global.dungeon.generatedLevels);
     restoreProgressState(state, global.progress);
     restoreStaticOverlays(state, global.staticOverlays);
+    restoreMongenOrder(state, parts.presentation?.extensions?.[X.MONGEN_ORDER]);
+    // Our own records' iflags.invis_goldsym (js/livesnap.js statusGold()),
+    // before the redraw draws the status line with it.
+    state.iflags.invis_goldsym = Boolean(parts.presentation?.extensions?.[X.STATUS_GOLD]?.invisible);
+    // Our own records' shk.c empty_shops[] (js/livesnap.js emptyShops()).
+    parts.presentation?.extensions?.[X.EMPTY_SHOPS]?.forEach((room, i) => { state.shk_empty_shops[i] = room; });
     restoreCommandContextState(r, global.commandContext);
     restoreHistoryState(state, global.history);
     // questpgr.c's static Lua state: once made, the pager draws nothing.
@@ -1666,7 +1688,7 @@ export async function import_livesnap(record, state) {
         bills.get(part).push(oid);
     }
     for (const [lid, ids] of bills) if (snaps.get(lid)) snaps.get(lid).billobjs = r.chain(ids, 'nobj');
-    restoreTimers(r, global, snaps, currentId);
+    restoreTimers(r, global, snaps, currentId, parts.presentation?.extensions?.[X.SHARED_TIMER_IDS]);
     restoreLights(r, global, snaps, currentId);
     state._savedLevels = {};
     for (const [lid, snap] of snaps) {
@@ -1888,8 +1910,14 @@ async function redraw(state, p, glyphs) {
     for (let e = state.head_engr; e; e = e.nxt_engr) revealed.push([e, e.erevealed]);
     const felt = state.u.bc_felt;
     await cliparound(state.u.ux, state.u.uy, state);
-    await vision_recalc_async(0);
-    await docrt();
+    // display.c wall_angle() reports a wall it cannot draw with impossible()
+    // each time newsym() reaches it, as when a monster or the hero's sight
+    // redraws one a #wizloadlua program laid; the exporting game printed
+    // that report already, and the import's screen is the record's, so the
+    // redraw drops it.
+    const quiet = { onImpossible: () => {}, message: async () => {}, urgentMessage: async () => {} };
+    await vision_recalc_async(0, quiet);
+    await docrt({ restoreVision: () => vision_recalc(0, { onImpossible: quiet.onImpossible }), monsterEnv: quiet });
     for (const [m, flag] of everSeen) m.meverseen = flag;
     for (const [e, flag] of revealed) e.erevealed = flag;
     notice_mon_on(state);
@@ -1963,6 +1991,10 @@ async function redraw(state, p, glyphs) {
         timebot_now();
         state.moves = moves;
     }
+    // The coin prefix the exporting game's tty kept (js/livesnap.js
+    // statusGold()), which the redraw above may have sent afresh.
+    const gold = p?.extensions?.[X.STATUS_GOLD];
+    if (gold) state._statusGoldShown = gold.shown;
     // Our own record holds botl.c's status-highlight state (js/livesnap.js
     // statusHighlights()). It goes on after the status passes above, whose
     // gu.update_all clears every timer and change flag and toggles the

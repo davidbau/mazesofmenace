@@ -644,8 +644,7 @@ export async function newgame() {
         // "for side-effects of starting gear".  In C it runs inside
         // moveloop_preamble (i.e. after newgame()'s welcome(), which is the line
         // just above), between svc.context.rndencode = rnd(9000) (allmain.c:75)
-        // and svc.context.seer_turn = rnd(30) (allmain.c:82) — both already
-        // consumed by fastforward_post_mklev.  set_wear itself is RNG-FREE, so
+        // and svc.context.seer_turn = rnd(30) (allmain.c:82).  set_wear is RNG-FREE, so
         // running it here leaves the stream untouched; it must run AFTER
         // u_init_skills_discoveries() (which populates u.uarm*) and AFTER the
         // post_init mapstate emit (C's post_init dump still shows u.uluck == 0).
@@ -881,7 +880,6 @@ export async function newgame() {
         g._preambleAfterLook = null;
         g._ff_preamble_rng_deferred = false;
         g.context.rndencode = rnd(9000); // allmain.c:72
-        g.context.seer_turn = rnd(30);
     } else if (!chargenIncomplete) {
         /* C ref: allmain.c:846-847 newgame() — the non-glyph_updates arm:
          * `else notice_all_mons(TRUE);` announces ("You see your little dog.")
@@ -934,6 +932,8 @@ export async function newgame() {
      * after those pages: defer it to the replay loop below. */
     if (deferredLastStartupMsg !== null) g._defer_msgtype_stop = true;
     try { await pickup(1); } finally { g._defer_msgtype_stop = false; }
+    // C moveloop_preamble: pickup's plines can page before this draw.
+    if (!chargenIncomplete) g.context.seer_turn = rnd(30);
     if (_stoppedTopl !== null && !tutorialFlushesDecor && deferredLastStartupMsg === null) {
         if (!g.tutorial_set_in_config && !chargenIncomplete && _stoppedTopl
             && g._topl_win_stop_buf === _stoppedTopl && g._msg_history?.at(-1) !== _stoppedTopl)
@@ -2145,7 +2145,8 @@ async function eat_occupation_turn() {
                      * hunger, after an earlier encumbrance pline flushed it. */
                     ((_fromPreEat || _ownFrame) && g._occCurBotl && g._occCurBotl.uhs != null)
                         ? (g._occCurBotl.uhs | 0) : _displayedUhs(part),
-                    !_fromPreEat && !g.occupation, undefined, _interrupt);
+                    !_fromPreEat && !g.occupation, { frame: _pf?.rngMark != null ? _pf
+                        : _ownFrame || g._plineFlushFrames?.findLast(f => f.msg === part) }, _interrupt);
                 /* more() runs inside this incoming pline's update_topl.
                  * WIN_NOSTOP remains set until it returns (wintty.c:2300),
                  * so ESC cannot set WIN_STOP for an urgent owner. */

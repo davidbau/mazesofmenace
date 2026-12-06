@@ -312,26 +312,14 @@ const OPERATIONS = {
     pline: (_, text) => pline('%s', text),
     yn: (_, q) => yn_function(q, 'yn', 'n', false),
     hero: (_, oid) => {
-        let base = ext_views.heroCache;
-        if (!base) {
-            const { u } = game;
-            const inventory = obj_chain(game.invent).map((obj) => ({ ...object_view(obj), lit: !!obj.lamplit }));
-            base = {
-                x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
-                dex: acurr(u, A_DEX), cha: acurr(u, A_CHA), female: !!game.flags.female, role: game.urole.name.m,
-                inventory,
-                amulet: !!u.uhave?.amulet, dungeon: game.dungeons[u.uz.dnum].dname, level: ext_level_id(),
-                place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`, zone: hero_zone(),
-            };
-            if (!ext_views.hookDepth) {
-                if (oid != null) base.carries = !!locate(game.invent, oid);
-                return base;
-            }
-            ext_views.heroCache = base;
-        }
-        // Hero and inventory records have only scalar fields; copy both so
-        // one listener cannot change what the next listener sees.
-        const view = { ...base, inventory: base.inventory.map(item => ({ ...item })) };
+        const { u } = game;
+        const view = {
+            x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
+            dex: acurr(u, A_DEX), cha: acurr(u, A_CHA), female: !!game.flags.female, role: game.urole.name.m,
+            inventory: obj_chain(game.invent).map(obj => ({ ...object_view(obj), lit: !!obj.lamplit })),
+            amulet: !!u.uhave?.amulet, dungeon: game.dungeons[u.uz.dnum].dname, level: ext_level_id(),
+            place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`, zone: hero_zone(),
+        };
         if (oid != null) view.carries = !!locate(game.invent, oid);
         return view;
     },
@@ -741,14 +729,11 @@ function guard_api(target, prefix, modId) {
     });
 }
 
-const HERO_PURE = new Set('on state.get state.set moves rn2 displayRn2 hero monsters monsterAt objects_at monster.current monster.inventory map.getmap map.isLit map.canSee map.reflect map.unreflect'.split(' '));
 export function ext_api(mod) {
     const api = {};
     for (const [name, operation] of Object.entries(OPERATIONS)) {
         const path = name.split('.'), last = path.pop();
-        const bound = HERO_PURE.has(name) ? operation.bind(null, mod)
-            : (...args) => { ext_views.heroCache = null; return operation(mod, ...args); };
-        path.reduce((group, part) => (group[part] ??= {}), api)[last] = bound;
+        path.reduce((group, part) => (group[part] ??= {}), api)[last] = operation.bind(null, mod);
     }
     for (const [key, value] of Object.entries(api))
         if (typeof value === 'object') api[key] = guard_api(value, `api.${key}`, mod.id);
