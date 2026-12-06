@@ -160,7 +160,6 @@ import { BOULDER, GEM_CLASS, GLOB_OF_BLACK_PUDDING, GLOB_OF_GRAY_OOZE, SPBOOK_CL
 import { PM_GRAY_OOZE } from './monsters.js';
 import { S_cloud, S_poisoncloud } from './symbols.js';
 import { regex_compile, regex_init } from './posixregex.js';
-import { changed_key_binds, key2txt } from './cmd.js';
 import { commandKeyCode } from './command_bindings.js';
 import { initialExtcmdFlags } from './cmd_autocomplete.js';
 import { AUTOCOMP_ADJ, AUTOCOMPLETE, extcmdlist } from './extcmdlist_data.js';
@@ -707,8 +706,10 @@ function restoreRules(state, saved, rcRestOnSpace) {
     // (js/command_bindings.js) is built from the rc file's commandOperations,
     // so when the record has another layout (number_pad changed in play) or
     // lists other overrides than that table has, those operations become the
-    // record's: rest_on_space, each binding oldest first
-    // (get_changed_key_binds() lists newest first), then the layout. A layout
+    // record's: rest_on_space, each binding in reverse record order (no two
+    // share a key, so the order changes only gc.Cmd.cmdbinds' list order;
+    // the record lists them by ascending key, js/livesnap.js
+    // commandBindingRecords()), then the layout. A layout
     // other than the rc file's was set in play, after the rc file's BINDs,
     // and the reset_commands() it runs then picks gc.Cmd.extcmd_char from
     // the bound table (recordings/cmd.c/extcmd-prompt-char-live-number-pad).
@@ -727,7 +728,7 @@ function restoreRules(state, saved, rcRestOnSpace) {
     const { num_pad: pad, num_pad_mode: mode } = state.iflags;
     const sameLayout = !model || (model.numPad === Boolean(pad) && model.swapYZ === (Boolean(mode & 1) && !pad)
         && model.pcHack === (Boolean(mode & 1) && Boolean(pad)) && model.phone === (Boolean(mode & 2) && Boolean(pad)));
-    if (sameLayout && rcRestOnSpace === Boolean(state.flags.rest_on_space) && changed_key_binds(state).map(([k, c]) => keyText({ key: key2txt(k), command: c })).join()
+    if (sameLayout && rcRestOnSpace === Boolean(state.flags.rest_on_space) && X.commandBindingRecords(state).map(keyText).join()
         === saved.commandBindings.map(keyText).join()) return;
     const named = { '<space>': 32, '<esc>': 27, '<enter>': 10, '<del>': 127 };
     const binds = [...saved.commandBindings].reverse().map((b) => {
@@ -1037,11 +1038,8 @@ function restoreHistoryState(state, h) {
     // entries", which end just before it; a full ring has no empty slots.
     const gap = h.oldestAtNextWrite ? rows - h.messages.length : 0;
     // A wrapped line's newlines replaced spaces (js/livesnap.js
-    // HistoryState()); the port keeps the text unwrapped. A line placed
-    // directly holds none, so only a line update_topl() started has them,
-    // whatever its move (tty_message_menu()'s line has none, js/tty_message.js).
-    const direct = (m) => m.move == null && !m.text.includes('\n');
-    const unwrap = (m) => m.text.replaceAll('\n', ' ');
+    // HistoryState()); the port keeps the text unwrapped.
+    const unwrap = (m) => (m.move == null ? m.text : m.text.replaceAll('\n', ' '));
     h.messages.forEach((m, n) => {
         const i = (base + n + (n > 0 ? gap : 0)) % rows;
         cw.data[i] = unwrap(m);
@@ -1052,8 +1050,9 @@ function restoreHistoryState(state, h) {
         // topl.c: a line update_topl() started keeps the newlines where it
         // wrapped, and ^P redraws it at those breaks; one placed directly (a
         // prompt's answer, putmsghistory() on restore) holds none and wraps
-        // at the screen edge (js/topl.js cw.unsplit).
-        cw.unsplit[i] = direct(m);
+        // at the screen edge (js/topl.js cw.unsplit). FIELDS 12.2 gives
+        // exactly the first kind a move, so a null move marks the second.
+        cw.unsplit[i] = m.move == null;
     });
     // A ring whose next write slot holds a message has wrapped; that slot
     // is then the oldest message's.
@@ -1064,8 +1063,8 @@ function restoreHistoryState(state, h) {
     // A line placed directly (a prompt's answer appended, a quest summary)
     // has no move and holds no wrap newlines, as in the ring above; it is put
     // back as topl.c left it, so ^P and the next export see it unsplit.
-    if (pm && direct(pm)) setToplinesDirectly(pm.text, state);
-    else setToplinesViaUpdateTopl(pm ? unwrap(pm) : '', state, !pm ? state._ttyToplinesMove : pm.move == null ? null : num(pm.move));
+    if (pm && pm.move == null) setToplinesDirectly(pm.text, state);
+    else setToplinesViaUpdateTopl(pm ? pm.text.replaceAll('\n', ' ') : '', state, !pm ? state._ttyToplinesMove : num(pm.move));
     state._ttyPreviousMessage = h.repeatSuppressionMessage;
     state.iflags.last_msg = at(X.MESSAGE_KIND, h.lastMessageKind);
     state.gl.last_hider = idNumber(h.lastHidingMonster);

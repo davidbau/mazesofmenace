@@ -7,7 +7,7 @@
 //   - Branch (Sokoban): check_definition(), ext_builder(), ext_level_id(), ext_float_at(),
 //     ext_water_name(), ext_branch_name(), ext_rules_name(), ext_conducts(), ext_stashes(),
 //     ext_level_solved(), ext_level_name(), ext_dungeon_table(), ext_notices()
-//   - Hooks & reflect: HOOKS, ext_listen(), ext_hook(), ext_monster_hook(), ext_object_hook(),
+//   - Hooks & reflect: HOOK_STOP_RULES, ext_listen(), ext_hook(), ext_monster_hook(), ext_object_hook(),
 //     ext_own_*_hook(), ext_attack_refused(), ext_pick_lock(), ext_door(), ext_door_message(),
 //     ext_reflection(), ext_reflections()
 //
@@ -25,9 +25,9 @@
 //      to `levels[levels.length - dlevel]?.id || null`.
 //   4. Gameplay dispatch: ext_hook() caches per-event lists in `hookCache`, scopes `ext_views.heroCache`
 //      via `hookDepth`, runs listeners on `cloneData(payload)` in listing+registration order;
-//      ext_door(x, y, action, command, print?, ...args) arms one-shot `doorLine` only when
+//      ext_door(x, y, action, command, print?, ...args) arms one-shot `pendingDoorMessage` only when
 //      `loaded.length && x !== undefined` (box locks pass `x=undefined`), invokes `print(...args)`
-//      with `finally { doorLine = null }`, and ext_door_message() clears `doorLine` immediately.
+//      with `finally { pendingDoorMessage = null }`, and ext_door_message() clears `pendingDoorMessage` immediately.
 //
 // Data structures (what lives inside `game` vs outside it):
 //   - `listing` (module-level): validated launch records + module.json;
@@ -37,7 +37,7 @@
 //     not clone them.
 //   - `ext_types` (module-level, populated by ext_types.js): { objects,
 //     monsters, artifacts } derived statically from `loaded`.
-//   - `doorLine` (module-level, transient): one-shot context linking ext_door()
+//   - `pendingDoorMessage` (module-level, transient): one-shot context linking ext_door()
 //     call sites to pline.js's ext_door_message() on the next pline().
 //   - `game.ext` (inside `game`, snapshotted by undo and saved by Livesnap):
 //       enabled   ids of enabled modules, always in listing order
@@ -88,6 +88,69 @@ let listing = [];
 let loaded = [];
 let branchMod;
 let hookCache = {};
+
+const stopOnAnswer = (...stopping) => (answer) => stopping.includes(answer);
+const observeAllListeners = () => false;
+const hookGroup = (names, rule) => Object.fromEntries(names.split(' ').map((n) => [n, rule]));
+const HOOK_STOP_RULES = {
+    // 1. Admission (first `false` stops; cmd_before also stops on 'handled')
+    cmd_before: stopOnAnswer(false, 'handled'),
+    ...hookGroup('hero_step hero_kick hero_climb pick_lock monster_action monster_attack_hero attack_monster hero_attack_monster', stopOnAnswer(false)),
+    // 2. Handled (first `true` stops; object_used loot/broken are observation-only)
+    ...hookGroup('monster_lifesave chat', stopOnAnswer(true)),
+    object_used: (answer, { how }) => how !== 'loot' && how !== 'broken' && stopOnAnswer(true, 'used_up')(answer),
+    // 3. Message replacement (first non-empty string stops)
+    door_message: (answer) => typeof answer === 'string' && answer !== '',
+    // 4. Observation-only (every listener runs)
+    ...hookGroup('hero_bump pickup monster_killed level_leave level_travel end_turn', observeAllListeners),
+};
+
+export function cloneData(v) {
+    if (v == null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.length ? v.map(cloneData) : [];
+    const copy = { ...v };
+    for (const k in copy)
+        if (copy[k] != null && typeof copy[k] === 'object') copy[k] = cloneData(copy[k]);
+    return copy;
+}
+
+export function ext_hook(event, payload) {
+    if (!loaded.length) return;
+    const listeners = hookCache[event] ??= loaded.flatMap((mod) => mod.listeners[event] ?? []);
+    if (listeners.length) return (async () => {
+        const stop = HOOK_STOP_RULES[event];
+        ext_views.hookDepth = (ext_views.hookDepth | 0) + 1;
+        try {
+            for (let i = 0; i < listeners.length; i++) {
+                let answer = listeners[i](cloneData(payload));
+                if (answer && typeof answer.then === 'function') answer = await answer;
+                if (stop(answer, payload)) return answer;
+            }
+        } finally {
+            if (!--ext_views.hookDepth) ext_views.heroCache = null;
+        }
+    })();
+}
+
+// door_message (API.md Section 3): `print(...args)` prints one of NetHack's
+// door lines about (x, y), or starts a booby trap's blast (b_trapped), whose
+// first pline() is the door line.  pline.js checks ext_door_pending() and calls
+// ext_door_message(), which clears `pendingDoorMessage` immediately so only that first
+// line is intercepted (leaving later blast/damage lines native).  Passing
+// `x === undefined` (e.g., a box lock or non-door dig line) disarms the hook.
+let pendingDoorMessage = null;
+export function ext_door(x, y, action, command, print, ...args) {
+    pendingDoorMessage = loaded.length && x !== undefined ? { x, y, level: ext_level_id(), action, command } : null;
+    if (!print) return;
+    return (async () => { try { return await print(...args); } finally { pendingDoorMessage = null; } })();
+}
+export const ext_door_pending = () => pendingDoorMessage !== null;
+export function ext_door_message(message) {
+    const event = { ...pendingDoorMessage, message };
+    pendingDoorMessage = null;
+    return ext_hook('door_message', event);
+}
+
 
 // The loaded modules' types (ext_types.js builds them): object and artifact
 // types by id, monster types by species index.
@@ -461,21 +524,6 @@ export function ext_storable(key, value) {
 //   2. First `true` (object_used also stops on 'used_up', except loot/broken)
 //   3. First non-empty string (door_message)
 //   4. Observation-only: every listener runs, return values ignored
-const answers = (...stopping) => (answer) => stopping.includes(answer);
-const observed = () => false;
-const hookGroup = (names, rule) => Object.fromEntries(names.split(' ').map((n) => [n, rule]));
-const HOOKS = {
-    // 1. Admission (first `false` stops; cmd_before also stops on 'handled')
-    cmd_before: answers(false, 'handled'),
-    ...hookGroup('hero_step hero_kick hero_climb pick_lock monster_action monster_attack_hero attack_monster hero_attack_monster', answers(false)),
-    // 2. Handled (first `true` stops; object_used loot/broken are observation-only)
-    ...hookGroup('monster_lifesave chat', answers(true)),
-    object_used: (answer, { how }) => how !== 'loot' && how !== 'broken' && answers(true, 'used_up')(answer),
-    // 3. Message replacement (first non-empty string stops)
-    door_message: (answer) => typeof answer === 'string' && answer !== '',
-    // 4. Observation-only (every listener runs)
-    ...hookGroup('hero_bump pickup monster_killed level_leave level_travel end_turn', observed),
-};
 // Engine call sites by event:
 //   - cmd_before:          js/cmd.js can_do_extcmd()
 //   - hero_step/hero_bump: js/hack.js domove_core()
@@ -522,66 +570,20 @@ export const ext_pick_lock = (tool, x, y, box) => (!loaded.length ? undefined : 
     tool: tool && ext_views.object(tool), target: box ? 'box' : 'door', x, y, ...(box && { object: ext_views.object(box) }) }));
 
 export function ext_listen(mod, event, listener) {
-    if (!HOOKS[event] || typeof listener !== 'function') throw new TypeError(`api.on: no event ${event}`);
+    if (!HOOK_STOP_RULES[event] || typeof listener !== 'function') throw new TypeError(`api.on: no event ${event}`);
     (mod.listeners[event] ??= []).push(listener);
     delete hookCache[event];
 }
 
 // Run `event`'s listeners in module listing order, then `api.on` registration
 // order, each on its own `cloneData(payload)` deep copy.  Stops early when
-// HOOKS[event](answer, payload) is true — 4 rules: (1) admission: first `false`
+// HOOK_STOP_RULES[event](answer, payload) is true — 4 rules: (1) admission: first `false`
 // (cmd_before also stops on 'handled'), (2) handled: first `true` (object_used
 // also stops on 'used_up', except loot/broken which are observation-only),
-// (3) message replacement: first non-empty string (door_message), (4) observed:
+// (3) message replacement: first non-empty string (door_message), (4) observeAllListeners:
 // never stops.  With no listener, returns undefined synchronously (no Promise)
 // so unhooked paths pay zero microtask cost and allmain.js can test `if (listening)`
 // to know whether to call flush_screen(1).
-export function cloneData(v) {
-    if (v == null || typeof v !== 'object') return v;
-    if (Array.isArray(v)) return v.length ? v.map(cloneData) : [];
-    const copy = { ...v };
-    for (const k in copy)
-        if (copy[k] != null && typeof copy[k] === 'object') copy[k] = cloneData(copy[k]);
-    return copy;
-}
-
-export function ext_hook(event, payload) {
-    if (!loaded.length) return;
-    const listeners = hookCache[event] ??= loaded.flatMap((mod) => mod.listeners[event] ?? []);
-    if (listeners.length) return (async () => {
-        const stop = HOOKS[event];
-        ext_views.hookDepth = (ext_views.hookDepth | 0) + 1;
-        try {
-            for (let i = 0; i < listeners.length; i++) {
-                let answer = listeners[i](cloneData(payload));
-                if (answer && typeof answer.then === 'function') answer = await answer;
-                if (stop(answer, payload)) return answer;
-            }
-        } finally {
-            if (!--ext_views.hookDepth) ext_views.heroCache = null;
-        }
-    })();
-}
-
-// door_message (API.md Section 3): `print(...args)` prints one of NetHack's
-// door lines about (x, y), or starts a booby trap's blast (b_trapped), whose
-// first pline() is the door line.  pline.js checks ext_door_pending() and calls
-// ext_door_message(), which clears `doorLine` immediately so only that first
-// line is intercepted (leaving later blast/damage lines native).  Passing
-// `x === undefined` (e.g., a box lock or non-door dig line) disarms the hook.
-let doorLine = null;
-export function ext_door(x, y, action, command, print, ...args) {
-    doorLine = loaded.length && x !== undefined ? { x, y, level: ext_level_id(), action, command } : null;
-    if (!print) return;
-    return (async () => { try { return await print(...args); } finally { doorLine = null; } })();
-}
-export const ext_door_pending = () => doorLine !== null;
-export function ext_door_message(message) {
-    const event = { ...doorLine, message };
-    doorLine = null;
-    return ext_hook('door_message', event);
-}
-
 // ── Reflection overlays (API.md Section 5, api.map.reflect) ───────────────
 // The source square reflected onto (x, y), if any; and every overlay of the
 // current level as [[targetX, targetY], [sourceX, sourceY]].  Cleared on level

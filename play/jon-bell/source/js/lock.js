@@ -625,6 +625,8 @@ async function _ynq(query) {
     const _filed = (a) => {
         if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, a.charCodeAt(0));
         putmsghistory(prompt + ' ' + a);
+        if (topl_park_cursor(null, prompt + ' ')[1])
+            g._topl_sticky = g._topl_sticky_prompt = null;
     };
     /* C topl.c:432-460 — ^P recalls history: the SUPPRESS_HISTORY prompt left
      * gt.toplines empty (nhgetch above armed _toplEmptyAfterSuppress reading
@@ -914,7 +916,8 @@ export async function forcelock() {
     /* C lock.c:252 — breakchestlock(box, destroyit), destroyit = !picktyp && !rn2(3). */
     const destroyit = !x.picktyp && !rn2(3);
     /* a module's artifact box is never destroyed: its lock breaks */
-    await breakchestlock(box, destroyit && !(ext_obj(box) && box.oartifact));
+    const protectedModuleArtifact = ext_obj(box) && box.oartifact;
+    await breakchestlock(box, destroyit && !protectedModuleArtifact);
     reset_pick();
     return 0;
 }

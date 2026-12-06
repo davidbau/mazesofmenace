@@ -5,13 +5,13 @@ export const REG_NOMATCH = 1, REG_BADPAT = 2, REG_ECOLLATE = 3, REG_ECTYPE = 4,
     REG_BADRPT = 13, REG_EMPTY = 14, REG_ASSERT = 15, REG_INVARG = 16,
     REG_ILLSEQ = 17, REG_BADMAX = 18;
 
-/* BSD regerror.c rerrs[] explanations */
+/* BSD explanations, with musl/glibc's shared trailing-backslash wording. */
 const RERRS = {
     [REG_NOMATCH]: 'regexec() failed to match',
     [REG_BADPAT]: 'invalid regular expression',
     [REG_ECOLLATE]: 'invalid collating element',
     [REG_ECTYPE]: 'invalid character class',
-    [REG_EESCAPE]: 'trailing backslash (\\)',
+    [REG_EESCAPE]: 'Trailing backslash',
     [REG_ESUBREG]: 'invalid backreference number',
     [REG_EBRACK]: 'brackets ([ ]) not balanced',
     [REG_EPAREN]: 'parentheses not balanced',

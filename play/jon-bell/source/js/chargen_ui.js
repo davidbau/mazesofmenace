@@ -1829,6 +1829,7 @@ function asknameFilter(ch, ct) {
 
 
 export async function playChargen(ctx) {
+    ctx.baseWindow ||= ctx.asknameState?.baseWindow;
     const rfilter = getRfilter();
     const rn2 = ctx.rn2;
     const read = ctx.read;
@@ -1910,19 +1911,27 @@ export async function playChargen(ctx) {
 
     if (!ctx.asknameState) {
         plname = plnamesuffix(plname, st);
+        let askRow = ctx.baseWindow ? 2 : ASKNAME_ROW;
         while (!plname) {
             asknameText = await doAskname((typed) => ctx.baseWindow
-                ? tty_base_window_prompt(ctx.baseWindow, 2, ASKNAME_TEXT + ' ' + typed, [13 + typed.length, 2, 1]) : ({
+                ? tty_base_window_prompt(ctx.baseWindow, askRow, ASKNAME_TEXT + ' ' + typed, [13 + typed.length, askRow, 1]) : ({
                 screen: buildCopyrightAskname(typed),
                 cursor: cursorForAskname(typed),
             }), ctx.baseWindow);
             if (asknameText === null) return quit(ASKNAME_BAIL);
             plname = plnamesuffix(asknameText, st);
+            if (!plname) {
+                // An empty name after removing suffixes starts a new askname.
+                ctx.baseWindow ||= buildCopyrightAskname(asknameText)
+                    .replaceAll(`\x1b[${BANNER_INDENT}C`, ' '.repeat(BANNER_INDENT)).split('\n');
+                ctx.baseWindow[askRow] = ASKNAME_TEXT + ' ' + asknameText;
+                askRow += 2;
+            }
             renameallowed = true;   // wintty.c:747 iflags.renameallowed = TRUE
         }
     }
     if (ctx.asknameOnly) {
-        return { plname, st, asknameText, asknameRetried, renameallowed, quit: false };
+        return { plname, st, asknameText, asknameRetried, renameallowed, baseWindow: ctx.baseWindow, quit: false };
     }
 
     // ── genl_player_setup ────────────────────────────────────────────────

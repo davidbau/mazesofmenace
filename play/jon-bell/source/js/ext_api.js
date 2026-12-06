@@ -7,7 +7,7 @@ import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 //     and plain-copy semantic views `object_view` / `monster_view` (registered on
 //     `ext_views` so ext_host.js hook dispatchers never leak engine structs).
 //   - Section 4 ("Level Construction"): api.des.* (19 operations) and
-//     api.selection.area, bridged to sp_lev.js via `to_lua()` and `des()`.
+//     api.selection.area, bridged to sp_lev.js via `levelDesignLuaValue()` and `levelDesignWithCoordinateOrigin()`.
 //     Coordinates are origin-relative inside build(api) (`game.gc.coder` active)
 //     and absolute (0, 0) at runtime (temporary coder with saved level.flags).
 //   - Section 5 ("Runtime Queries and Effects"):
@@ -28,7 +28,7 @@ import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 //     unprovided property access); `ext_provides(name)` lets ext_host.js
 //     statically refuse modules referencing unsupported operations before start.
 //   - `selections` (WeakSet): marks opaque l_selection_fillrect handles from
-//     api.selection.area so `to_lua()` passes them straight to sp_lev.js.
+//     api.selection.area so `levelDesignLuaValue()` passes them straight to sp_lev.js.
 //   - `game.ext.making`: temporary module type id read by mkobj.js during
 //     mksobj() / des.object() so newly created `like` objects receive `obj.mod_id`.
 //   - `game.ext.transfer`: `{ at }` landing paired with schedule_goto() so
@@ -220,10 +220,10 @@ async function make_object(spec) {
 
 // "Kept artifact" protocol (API.md Section 5, api.consume & api.createObject):
 // api.consume() zeroes every origin bit while keeping `exists: 1` so wishes
-// still see the artifact as existing; api.createObject() recognizes `is_kept()`
+// still see the artifact as existing; api.createObject() recognizes `is_consumed_artifact_kept_from_wishes()`
 // so the owning module can recreate it later (e.g. egg <-> canary in Quendor).
-const NO_ORIGIN = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
-const is_kept = (record) => !!record?.exists && Object.keys(NO_ORIGIN).every((bit) => !record[bit]);
+const CONSUMED_ARTIFACT_ORIGIN_BITS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
+const is_consumed_artifact_kept_from_wishes = (record) => !!record?.exists && Object.keys(CONSUMED_ARTIFACT_ORIGIN_BITS).every((bit) => !record[bit]);
 
 // api.passage's lines: at most 76 characters, broken at the last space.
 function passage_lines(line) {
@@ -243,11 +243,11 @@ Object.assign(ext_views, { monster: monster_view, object: object_view });
 // from Lua: arrays and plain records become Lua tables; a selection made by
 // api.selection.area is the engine's own and passes as it is.
 const selections = new WeakSet();
-function to_lua(value) {
+function levelDesignLuaValue(value) {
     if (value === null || typeof value !== 'object' || selections.has(value)) return value;
     const table = new LuaTable();
     for (const [key, member] of Object.entries(value))
-        if (member !== undefined) table.set(Array.isArray(value) ? Number(key) + 1 : key, to_lua(member));
+        if (member !== undefined) table.set(Array.isArray(value) ? Number(key) + 1 : key, levelDesignLuaValue(member));
     return table;
 }
 
@@ -255,7 +255,7 @@ function to_lua(value) {
 // load_special() made is active and coordinates are relative to the map's
 // origin.  At any other time the call gets a coder of its own with origin
 // (0, 0), which must leave the live level's flags as they were.
-async function des(name, ...args) {
+async function levelDesignWithCoordinateOrigin(name, ...args) {
     const building = !!game.gc.coder, flags = { ...game.level.flags }, map = game.splev_map;
     if (!building) {
         SPLEV.create_des_coder();
@@ -263,7 +263,7 @@ async function des(name, ...args) {
         Object.assign(game.gy, { ystart: 0, ysize: ROWNO });
     }
     try {
-        return await SPLEV[`lspo_${name}`](...args.map(to_lua));
+        return await SPLEV[`lspo_${name}`](...args.map(levelDesignLuaValue));
     } finally {
         if (!building) {
             Object.assign(game.level.flags, flags);
@@ -437,7 +437,7 @@ const OPERATIONS = {
         let obj = await make_object(spec);
         if (artifact) {
             const existence = _artiexist();
-            if (exist_artifact(obj.otyp, artifact.name, obj.mod_id) && !is_kept(existence[artifact.index])) {
+            if (exist_artifact(obj.otyp, artifact.name, obj.mod_id) && !is_consumed_artifact_kept_from_wishes(existence[artifact.index])) {
                 await obfree(obj, null);
                 return null;
             }
@@ -457,7 +457,7 @@ const OPERATIONS = {
     },
     // Use up one of an object the hero carries unworn (wielded/quivered items
     // are unwielded by useup()), or on this level's floor, or inside a container
-    // in either place.  A consumed module artifact becomes "kept" (NO_ORIGIN).
+    // in either place.  A consumed module artifact becomes "kept" (CONSUMED_ARTIFACT_ORIGIN_BITS).
     consume: async (_, oid) => {
         const held = locate(game.invent, oid), found = held ?? locate(game.fobj, oid);
         if (!found) return false;
@@ -471,7 +471,7 @@ const OPERATIONS = {
         } else if (!held) await useupf(obj, 1);
         else if (obj.owornmask & ~(W_WEP | W_SWAPWEP | W_QUIVER)) return false;
         else await useup(obj);
-        if (artifact) Object.assign(_artiexist()[artifact.index], NO_ORIGIN);
+        if (artifact) Object.assign(_artiexist()[artifact.index], CONSUMED_ARTIFACT_ORIGIN_BITS);
         return true;
     },
     setLock: (mod, oid, lock, known) => {
@@ -684,7 +684,7 @@ const OPERATIONS = {
         return true;
     },
 
-    ...Object.fromEntries(DES_PLAIN.map((name) => [`des.${name}`, (_, ...args) => des(name, ...args)])),
+    ...Object.fromEntries(DES_PLAIN.map((name) => [`des.${name}`, (_, ...args) => levelDesignWithCoordinateOrigin(name, ...args)])),
     'selection.area': (_, ...corners) => {
         const selection = l_selection_fillrect(...corners);
         selections.add(selection);
@@ -695,7 +695,7 @@ const OPERATIONS = {
     // container frame is pushed, then spo_pop_container() closes it.
     'des.object': async (_, spec) => {
         const type = ext_types.objects[spec?.id];
-        const made = await with_making(type, () => des('object', native_spec(spec, type && OC_NAME[type.like])));
+        const made = await with_making(type, () => levelDesignWithCoordinateOrigin('object', native_spec(spec, type && OC_NAME[type.like])));
         const view = made.obj && object_view(made.obj);
         if (typeof spec?.contents === 'function') await spec.contents(view);
         if (made.isContainer) SPLEV.spo_pop_container();
@@ -704,7 +704,7 @@ const OPERATIONS = {
     // A module monster resolves by its registered pmnames name; `inventory` runs
     // before spo_end_moninvent() (which calls m_dowear).
     'des.monster': async (_, spec) => {
-        const made = await des('monster', native_spec(spec, monster_named(spec?.id)?.name));
+        const made = await levelDesignWithCoordinateOrigin('monster', native_spec(spec, monster_named(spec?.id)?.name));
         const view = made.mtmp && monster_view(made.mtmp);
         if (made.hasCustomInvent && typeof spec?.inventory === 'function') {
             await spec.inventory(view);
@@ -714,7 +714,7 @@ const OPERATIONS = {
     },
     'des.trap': async (_, spec) => {
         const building = !!game.gc.coder;
-        await des('trap', spec);
+        await levelDesignWithCoordinateOrigin('trap', spec);
         if (!building) newsym(...(spec.coord ?? [spec.x, spec.y]));
     },
     'des.map_description': (_, { x, y, text, glyph, color }) => {

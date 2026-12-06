@@ -936,9 +936,9 @@ export async function oname(obj, name, oflgs) {
         artifact_exists(obj, nm, true, oflgs);
     /* An extension's artifact declared `identified` is, all but its curse status. */
     if (ext_artifact(obj)?.identified) {
-        const { bknown } = obj;
+        const savedCurseKnowledge = obj.bknown;
         fully_identify_obj(obj);
-        obj.bknown = bknown;
+        obj.bknown = savedCurseKnowledge;
     }
     if (obj.oartifact | 0) {
         /* C do_name.c:402-404: can't dual-wield with an artifact secondary. */

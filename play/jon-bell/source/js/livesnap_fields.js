@@ -16,7 +16,7 @@
 //     and VAULT_GUARD `savedTerrain` -> `lazy.terrainFlags` (8.2).
 //   - Explicit key order in mapped() is preserved when decode order is significant
 //     (e.g., MONSTER decodes `placement` before `MIGRATION`; OBJECT decodes `type`,
-//     `placement`, and `globby` before `typeState`, `wornMask`, and `unmodeledState`).
+//     `placement`, and `globby` before `objectTypeConditionedFields`, `wornMask`, and `unmodeledState`).
 //
 // Table index by phase2/state/FIELDS.md section:
 //   3.1  levelAddress                      8.2  terrainFlags, mapCell, MAP_DEFAULTS, glyph, drawnGlyph
@@ -257,12 +257,12 @@ export const TIME = mapped('timeState', {
     birthDatetime: ['u.ubirthday', { enc: s => new Date(s * 1000).toISOString().replace('.000', ''), dec: w => Date.parse(w) / 1000 }],
     realTimeSeconds: 'urealtime.realtime',
 });
-const PET_LETTERS = choice([null, 'little dog', 'kitten', 'pony'], [undefined, 'd', 'c', 'h']);
+const PREFERRED_PET_LETTERS = choice([null, 'little dog', 'kitten', 'pony'], [undefined, 'd', 'c', 'h']);
 export const PLAYER = mapped('playerIdentity', {
     name: ['plname', nativeText], role: 'flags.initrole', race: 'flags.initrace',
     gender: 'flags.female', initialGender: 'flags.initgend', alignment: 'u.ualignbase.1',
     characterCode: 'pl_character',
-    preferredPet: ['preferred_pet', { enc: v => PET_LETTERS.enc(v) ?? null, dec: PET_LETTERS.dec }],
+    preferredPet: ['preferred_pet', { enc: v => PREFERRED_PET_LETTERS.enc(v) ?? null, dec: PREFERRED_PET_LETTERS.dec }],
     dogName: ['flags.dogname', nativeText], catName: ['flags.catname', nativeText],
     horseName: ['flags.horsename', nativeText], fruitName: ['pl_fruit', nativeText], gameSeed: ['currentSeed', int64],
 });
@@ -324,22 +324,22 @@ const PARANOID_DEFAULT = 0xc20;
 const AUTOPICKUP_EXCEPTION = mapped('autopickupException', {
     pattern: {
         enc: ape => nativeText.enc(ape.pattern),
-        dec: (w, ctx, ape) => { ape.pattern = nativeText.dec(w); ape.regex = compilePattern(ape.pattern, ctx); },
+        dec: (w, ctx, ape) => { ape.pattern = nativeText.dec(w); ape.regex = compilePortableGnuErePattern(ape.pattern, ctx); },
     },
     action: ['grab', [true, false]],
 }, 'same');
 const emptyAsNull = codec => ({ enc: codec.enc, dec: (w, ctx) => w.length ? codec.dec(w, ctx) : null });
 const MESSAGE_ACTIONS = schemaChoice('messageRule', 'action', ['show', 'hide', 'stop', 'norep']);
-// Linux reference records (no `tty.v1` presentation extension: `ctx.referencePatterns =
+// Linux reference records (no `tty.v1` presentation extension: `ctx.referenceGnuErePatterns =
 // !presentation?.extensions?.[TTY_EXTENSION]` set in js/livesnap.js `importRecord()`) may contain
-// GNU ERE syntax absent from the ordinary BSD rc parser; `regcomp(p, ctx.referencePatterns)` enables glibc mode.
-const compilePattern = (p, ctx) => {
-    try { return regcomp(p, ctx.referencePatterns); }
+// GNU ERE syntax absent from the ordinary BSD rc parser; `regcomp(p, ctx.referenceGnuErePatterns)` enables glibc mode.
+const compilePortableGnuErePattern = (p, ctx) => {
+    try { return regcomp(p, ctx.referenceGnuErePatterns); }
     catch { try { return new RegExp(p.replace(/^([+*?])/, '\\$1')); } catch { return { test: () => false }; } }
 };
 const messageRule = {
     enc: rule => ({ pattern: nativeText.enc(rule.pattern), action: MESSAGE_ACTIONS.enc(rule.type) }),
-    dec: (w, ctx) => { const p = nativeText.dec(w.pattern); return { type: MESSAGE_ACTIONS.dec(w.action), regex: compilePattern(p, ctx), pattern: p }; },
+    dec: (w, ctx) => { const p = nativeText.dec(w.pattern); return { type: MESSAGE_ACTIONS.dec(w.action), regex: compilePortableGnuErePattern(p, ctx), pattern: p }; },
 };
 /** BIND lines: non-default bindings and unbound default keys (cmd.c:2257), by key. */
 const commandBindings = {
@@ -381,8 +381,8 @@ const commandAutocompletions = {
 //   - `directionKeyLayout`: `KEY_LAYOUTS` index `num_pad ? 2 + num_pad_mode : num_pad_mode`
 //     (decode sets `iflags.num_pad = at >= 2`, `iflags.num_pad_mode = at >= 2 ? at - 2 : at`).
 //   - `autopickupExceptions` (`emptyAsNull` + `AUTOPICKUP_EXCEPTION`: `pattern`, `grab` <-> never/always pick up);
-//     `messageRules` (`messageRule`: `MESSAGE_ACTIONS` show/hide/stop/norep + `compilePattern(p, ctx)` ->
-//     `regcomp(p, ctx.referencePatterns)` for GNU ERE support on reference saves).
+//     `messageRules` (`messageRule`: `MESSAGE_ACTIONS` show/hide/stop/norep + `compilePortableGnuErePattern(p, ctx)` ->
+//     `regcomp(p, ctx.referenceGnuErePatterns)` for GNU ERE support on reference saves).
 //   - `commandBindings`: exports non-default `Cmd.cmdbinds` userbinds (incl. `flags & 0x4000` params), unbound
 //     `EXTCMDLIST` defaults as `'nothing'`, and changed `spkeys_binds` sorted by `key2txt`;
 //     decode calls `reset_commands(true); reset_commands(false)` then `bind_specialkey`/`bind_key`.
@@ -678,7 +678,7 @@ const STATE_KINDS = {
 /** The registry entry of an object's otyp (a module type's is its `like` type's). */
 const objectType = obj => registry.enums.object.find(entry => entry.cIndex === obj.otyp);
 /** An object's type: its otyp, or the module type it names in mod_id (4.1.1). */
-const objectTypeKey = {
+const nativeOrModuleObjectType = {
     enc: obj => moduleKey(ext_obj(obj)) ?? objectKey.enc(obj.otyp),
     dec: (w, ctx, obj) => {
         const type = extObjectByKey(w);
@@ -686,7 +686,7 @@ const objectTypeKey = {
         if (type) obj.mod_id = type.id;
     },
 };
-const typeState = {
+const objectTypeConditionedFields = {
     enc: (obj, ctx) => {
         const { stateKind } = objectType(obj);
         return stateKind === 'tin' ? tin.enc(obj) : encode(STATE_KINDS[stateKind], obj, ctx);
@@ -702,15 +702,15 @@ const typeState = {
 };
 /**
  * spe, usecount and corpsenm values the typed fields of this type cannot carry.
- * Round-trips `typeState` into a throwaway object to detect any leftover values
+ * Round-trips `objectTypeConditionedFields` into a throwaway object to detect any leftover values
  * (plus condition bits whose type declares meaning 'none') that must travel verbatim.
  */
 const UNMODELED = ['spe', 'usecount', 'corpsenm'];
 const unmodeled = {
     enc: (obj, ctx) => {
         if (obj.where === OBJ_MIGRATING && obj.owornmask & MIGR_TO_SPECIES) return {};
-        const wire = typeState.enc(obj, ctx), back = { otyp: obj.otyp, usecount: 0 };
-        typeState.dec(wire, ctx, back);
+        const wire = objectTypeConditionedFields.enc(obj, ctx), back = { otyp: obj.otyp, usecount: 0 };
+        objectTypeConditionedFields.dec(wire, ctx, back);
         const m = objectType(obj).conditionSemantics;
         return {
             ...Object.fromEntries(UNMODELED.filter(f => f !== 'corpsenm' || wire.fromSink !== undefined)
@@ -762,20 +762,21 @@ const SADDLE = objectKey.dec('saddle');
 const onMap = obj => obj.where === OBJ_FLOOR || obj.where === OBJ_BURIED;
 
 /**
- * 7.1 Object — `export const object` below flattens `OBJECT` + `typeState` into one wire record:
- *   `enc`: `{ ...encode(OBJECT, obj, ctx), ...typeState.enc(obj, ctx) }`;
- *   `dec`: `decode(OBJECT, obj, w, { ...ctx, wire: w })` (anonymous row calls `typeState.dec(ctx.wire, ctx, obj)`).
+ * 7.1 Object — `export const object` below flattens `OBJECT` + `objectTypeConditionedFields` into one wire record:
+ *   `enc`: `{ ...encode(OBJECT, obj, ctx), ...objectTypeConditionedFields.enc(obj, ctx) }`;
+ *   `dec`: `decode(OBJECT, obj, w, { ...ctx, wire: w })` (anonymous row calls `objectTypeConditionedFields.dec(ctx.wire, ctx, obj)`).
  * Row order is significant on decode:
- *   - `type` (`objectTypeKey`) sets `obj.otyp` (`type.like` + `obj.mod_id = type.id` for module objects)
- *     and `globby` decodes before `typeState` (`STATE_KINDS` / `tin`, which initializes `obj.corpsenm` to glob
+ *   - `type` (`nativeOrModuleObjectType`) sets `obj.otyp` (`type.like` + `obj.mod_id = type.id` for module objects)
+ *     and `globby` decodes before `objectTypeConditionedFields` (`STATE_KINDS` / `tin`, which initializes `obj.corpsenm` to glob
  *     species via `slice(8)` if `globby`, `0` if boulder, else `-1` unless `OBJ_MIGRATING && MIGR_TO_SPECIES`)
  *     and `unmodeledState`.
  *   - `placement` sets `obj.where` (and migration `owornmask`) before `wornMask` (`??=` preserves migration bits).
  *   - `lossReason` maps `how_lost` via `enumOf('objectLossReason', [0, 5, 4, 3, 6, 2, 7, 1])`.
  *   - `unmodeledState` runs last (`Object.assign(obj, w)`) to apply raw overrides on top of typed fields.
  */
+const OBJECT_LOSS_REASONS = { none: 0, used: 5, destroyed: 4, stolen: 3, sold: 6, dropped: 2, migrated: 7, other: 1 };
 const OBJECT = mapped('object', {
-    id: ['o_id', prefixed('object')], type: objectTypeKey, placement,
+    id: ['o_id', prefixed('object')], type: nativeOrModuleObjectType, placement,
     position: { enc: obj => onMap(obj) ? [obj.ox, obj.oy] : null, dec: (w, ctx, obj) => { if (w) [obj.ox, obj.oy] = w; } },
     quantity: 'quan', weight: 'owt', inventoryLetter: ['invlet', charCode], artifact: 'oartifact', age: 'age',
     wornMask: { enc: obj => int64.enc(obj.where === OBJ_MIGRATING ? 0 : obj.owornmask), dec: (w, ctx, obj) => { obj.owornmask ??= Number(w); } },
@@ -784,10 +785,10 @@ const OBJECT = mapped('object', {
     knownExact: 'known', knownDescription: 'dknown', knownBuc: 'bknown', knownErosionProof: 'rknown',
     knownContents: 'cknown', knownLock: 'lknown', knownTrap: 'tknown', unpaid: 'unpaid', noCharge: 'no_charge',
     lit: 'lamplit', greased: 'greased', globby: 'globby', pickedUpPreviously: 'pickup_prev', ghostly: 'ghostly',
-    lossReason: ['how_lost', [0, 5, 4, 3, 6, 2, 7, 1]],
+    lossReason: ['how_lost', Object.values(OBJECT_LOSS_REASONS)],
     nameSource: { enc: obj => !obj.oextra?.oname ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player', dec: () => {} },
     contents: ['cobj', objChain],
-    '': { enc: () => undefined, dec: (w, ctx, obj) => typeState.dec(ctx.wire, ctx, obj) },
+    '': { enc: () => undefined, dec: (w, ctx, obj) => objectTypeConditionedFields.dec(ctx.wire, ctx, obj) },
     extra: record(OBJECT_EXTRA),
     extensions: {
         enc: obj => obj.otyp === SADDLE && obj.where !== OBJ_MIGRATING && obj.corpsenm > 0
@@ -801,7 +802,7 @@ const OBJECT = mapped('object', {
 });
 /** An object record: the common rows plus the direct fields of its type. */
 export const object = {
-    enc: (obj, ctx) => ({ ...encode(OBJECT, obj, ctx), ...typeState.enc(obj, ctx) }),
+    enc: (obj, ctx) => ({ ...encode(OBJECT, obj, ctx), ...objectTypeConditionedFields.enc(obj, ctx) }),
     dec: (w, ctx, obj) => decode(OBJECT, obj, w, { ...ctx, wire: w }),
 };
 
@@ -1187,12 +1188,8 @@ const tipsShown = {
 const TRANSFER_LANDING = 'ai.mazesofmenace.phase2.transfer-landing';
 export const COMMAND_CONTEXT = mapped('commandContextState', {
     extensions: {
-        enc: g => g.ext?.transfer ? { [TRANSFER_LANDING]: { ...structuredClone(g.ext.transfer),
-            ...g._dfr_post_msg && { message: g._dfr_post_msg } } } : {},
-        dec: (w, ctx, g) => { if (w?.[TRANSFER_LANDING]) {
-            g.ext.transfer = structuredClone(w[TRANSFER_LANDING]);
-            g._dfr_post_msg = g.ext.transfer.message ?? null;
-        } },
+        enc: g => g.ext?.transfer ? { [TRANSFER_LANDING]: structuredClone(g.ext.transfer) } : {},
+        dec: (w, ctx, g) => { if (w?.[TRANSFER_LANDING]) g.ext.transfer = structuredClone(w[TRANSFER_LANDING]); },
     },
     wizardCount: 'no_of_wizards', runMode: 'run', startingPet: 'startingpet_mid', startingPetSpecies: 'startingpet_typ',
     currentFruit: ['.svc.context.current_fruit', historic('fruit')],
@@ -1268,19 +1265,19 @@ export const COMMAND_CONTEXT = mapped('commandContextState', {
 
 // ── 12.2 HistoryState ──────────────────────────────────────────────────────
 /** A C function-static the port keeps in a module, through that module's accessor. */
-const held = (accessor, codec) => ({ enc: (g, ctx) => codec.enc(accessor(), ctx), dec: (w, ctx) => { accessor(codec.dec(w, ctx)); } });
+const moduleStaticAccessor = (accessor, codec) => ({ enc: (g, ctx) => codec.enc(accessor(), ctx), dec: (w, ctx) => { accessor(codec.dec(w, ctx)); } });
 /** The facts of 12.2 beside the message ring: one-time notices given, message cooldowns, and what the last message was about. */
 export const HISTORY = mapped('historyState', {
     lastMessageKind: 'iflags.last_msg', lastHidingMonster: 'l.last_hider', whatDoesIntroShown: '_whatdoes_once',
     versionInformationInitialized: { enc: lua_version_known, dec: w => { if (w) get_lua_version(); } },
     simpleOptionsHelpEnabled: 'simple_options_help', warningArtifactVisibleMonsterCount: 'warn_obj_cnt',
     autoSelectHintWithoutConfirmationCount: 'ga.A_first_hint', autoSelectHintWithConfirmationCount: 'ga.A_second_hint',
-    returningWeaponMessageCooldownMove: held(mtoss_annoy_move, int64),
+    returningWeaponMessageCooldownMove: moduleStaticAccessor(mtoss_annoy_move, int64),
     elementalSiegeMessageCooldownMove: { enc: () => int64.enc(msgmv), dec: w => set_msgmv(Number(w)) },
-    nextCleaverSweepDirection: held(cleave_clockwise, schemaChoice('historyState', 'nextCleaverSweepDirection', [true, false])),
+    nextCleaverSweepDirection: moduleStaticAccessor(cleave_clockwise, schemaChoice('historyState', 'nextCleaverSweepDirection', [true, false])),
     pendingDelayedShapeChange: 'mvl_change',
-    lastCannibalismCheckMove: held(cannibal_check_move, int64),
-    lastMentionedDecor: 'iflags.prev_decor', wishHistory: held(wish_history_list, same),
+    lastCannibalismCheckMove: moduleStaticAccessor(cannibal_check_move, int64),
+    lastMentionedDecor: 'iflags.prev_decor', wishHistory: moduleStaticAccessor(wish_history_list, same),
 }, bool);
 export const GAME_LOG_ENTRY = mapped('gameLogEntry', {
     move: 'turn', text: ['text', nativeText], attributes: ['flags', bitNames('gameLogAttribute')],
@@ -1452,7 +1449,7 @@ export const region = {
 };
 
 // ── 14 Presentation ────────────────────────────────────────────────────────
-const symbolSet = slot => ({
+const portableSymbolSet = slot => ({
     enc: g => g.gs.symset[slot].name ?? null,
     dec: (name, ctx, g) => {
         if ((g.gs.symset[slot].name ?? null) !== name) {
@@ -1467,7 +1464,7 @@ const SYM_BY_IDX = new Map(LOADSYMS.filter(sp => sp.range !== 1).map(sp => [sp.i
 const SYM_BY_NAME = new Map(LOADSYMS.filter(sp => sp.range !== 1).map(sp => [sp.name, sp.idx]));
 const symbolOverrides = (fieldName, init) => ({
     enc: g => {
-        const ov = g.go?.[fieldName] ?? [], b = g.go?.ov_primary_syms?.[BOULDER_IDX] || 96, out = [];
+        const ov = g.go?.[fieldName] ?? [], b = g.go?.ov_primary_syms?.[BOULDER_IDX] || DEFAULT_BOULDER_CODE_POINT, out = [];
         for (const [idx, symbol] of SYM_BY_IDX) {
             if (idx === BOULDER_IDX) {
                 if (fieldName === 'ov_rogue_syms' && (ov[idx] || 96) !== b) out.push({ symbol, codePoint: ov[idx] || 96 });
@@ -1488,23 +1485,24 @@ const symbolOverrides = (fieldName, init) => ({
 });
 const DEF_WARN = [48, 49, 50, 51, 52, 53], ATTR_VALUES = [0, 1, 2, 3, 4, 5, 7];
 // 14 DisplayOptionsPresentation — helper codecs:
-//   - `symbolSet(0/1)`: `gs.symset[slot].name` (`load_symset` or `clear_symsetentry` + `init_*_symbols` when changed).
+//   - `portableSymbolSet(0/1)`: `gs.symset[slot].name` (`load_symset` or `clear_symsetentry` + `init_*_symbols` when changed).
 //   - `boulderCodePoint`: `ov_primary_syms[BOULDER_IDX] || 96` (init both tables); `symbolOverrides`: skips BOULDER_IDX on primary.
 //   - `warningCodePoints`: `gw.warnsyms ?? DEF_WARN` (6); `menuColorRules`: reversed `menu_colorings` + `color_attr_parse_str` + `regcomp`.
 //   - `statusConditions`: `CONDTESTS`/`cond_enabled_arr()` -> `game._condEnabled`;
 //     `statusHighlightRules`: `status_hilite_linestr_gather()` (js/botl.js) <-> `store_status_hilite()` (js/options.js).
+const DEFAULT_BOULDER_CODE_POINT = 96, WARNING_CODE_POINT_COUNT = 6;
 export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
-    primarySymbolSet: symbolSet(0), rogueSymbolSet: symbolSet(1),
+    primarySymbolSet: portableSymbolSet(0), rogueSymbolSet: portableSymbolSet(1),
     boulderCodePoint: {
-        enc: g => g.go?.ov_primary_syms?.[BOULDER_IDX] || 96,
+        enc: g => g.go?.ov_primary_syms?.[BOULDER_IDX] || DEFAULT_BOULDER_CODE_POINT,
         dec: (w, ctx, g) => {
             init_ov_primary_symbols(); init_ov_rogue_symbols();
-            if (w !== 96) g.go.ov_primary_syms[BOULDER_IDX] = g.go.ov_rogue_syms[BOULDER_IDX] = w;
+            if (w !== DEFAULT_BOULDER_CODE_POINT) g.go.ov_primary_syms[BOULDER_IDX] = g.go.ov_rogue_syms[BOULDER_IDX] = w;
         },
     },
     primarySymbolOverrides: symbolOverrides('ov_primary_syms', init_ov_primary_symbols),
     rogueSymbolOverrides: symbolOverrides('ov_rogue_syms', init_ov_rogue_symbols),
-    warningCodePoints: { enc: g => (g.gw?.warnsyms ?? DEF_WARN).slice(0, 6), dec: (w, ctx, g) => { (g.gw ??= {}).warnsyms = w.slice(); } },
+    warningCodePoints: { enc: g => (g.gw?.warnsyms ?? DEF_WARN).slice(0, WARNING_CODE_POINT_COUNT), dec: (w, ctx, g) => { (g.gw ??= {}).warnsyms = w.slice(); } },
     persistentInventoryMode: ['iflags.perminv_mode', [0, 1, 2, 5, 6, 8]],
     menuHeadingColor: ['iflags.menu_headings.color', [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 8]],
     menuHeadingAttribute: ['iflags.menu_headings.attr', ATTR_VALUES],
@@ -1520,7 +1518,7 @@ export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
                 const ca = {};
                 if (!color_attr_parse_str(ca, colorSpec)) throw new Error(`livesnap: invalid menuColorRule ${colorSpec}`);
                 const p = nativeText.dec(pattern);
-                return { match: compilePattern(p, ctx), color: ca.color, attr: ca.attr, origstr: p };
+                return { match: compilePortableGnuErePattern(p, ctx), color: ca.color, attr: ca.attr, origstr: p };
             }) : null;
         },
     },

@@ -2813,9 +2813,14 @@ export async function end_turn_callbacks() {
     if (game._pendingDeath || game.program_state?.gameover || hasHistorySeek(false)) return;
     await nh_callback_run(NHCB_END_TURN);
     const clean = game._redrawClean;
+    /* An unknown command's line is shown outside gt.toplines (custompline
+     * SUPPRESS_HISTORY), so a listener's message pages it with --More--. */
+    const shown = game._topl_suppress_once && game._pending_message;
+    if (shown) game._topl_show_only = shown;
     const listening = ext_hook('end_turn', { timeSpent: !!game.context.move });
+    await listening;
+    if (shown && game._topl_show_only === shown) game._topl_show_only = null;
     if (listening) {
-        await listening;
         await flush_screen(1);
         if (clean && !game._pending_message && !game._topl_sticky
             && !game.disp?.botl && !game.disp?.botlx && !game.disp?.time_botl

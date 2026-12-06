@@ -25,45 +25,45 @@
 //   mapped()/schemaCodec()/schemaChoice/enumOf/bitNames/extended/ref/nativeText), js/livesnap_fields.js
 //   (declarative tables; `lazy` breaks forward-ref cycles).
 //   Adapter flow (phase2-adapter.mjs):
-//     - Export (exportLivesnap()): requires count === '', runs catchUp() if !history.live, reads
-//       trimmed row 0 (`topLine`) from cached `history.point.screen.cells[0]`, calls exportRecord().
-//     - Validation (importLivesnap()): checkRecord(record, config) BEFORE openSession() closes
+//     - Export (exportLivesnap()): requires count === '', runs restoreCommandCheckpoint() if !history.live, reads
+//       trimmed row 0 (`topLine`) from cached `history.point.screen.cells[0]`, calls exportPortableSave().
+//     - Validation (importLivesnap()): validatePortableSaveBeforeSessionClose(record, config) BEFORE openSession() closes
 //       liveSession (format, 5.0.*, !boundaryReseeding, CONFIG_KEYS w/ tzOffset??0, ignores
 //       historyLimit, !jsModules:[], ordered byte-identical modules, modules.v1, nextLightSource).
 //     - Bootstrap (Session/begin()): playChargen: !record, beforeChargen: prepareImport() (role/race/
 //       initialGender/name/alignment, tutorial_set_in_config, game.ext.enabled; rc-only legacy/pettype
-//       from nethackrc); `building=true` auto-Enter (10). After importRecord(), clears _prevLevelFlushFrame,
+//       from nethackrc); `building=true` auto-Enter (10). After importPortableSave(), clears _prevLevelFlushFrame,
 //       stale _lastFlushFrame, _screens/_cursors/_blankFrames/_animByStep/_rngSlices, storing `installRng`
 //       on `atPrompt`. advance() runs `atPrompt()` after moveloop_core() parks (^P recall, coreCtx/dispCtx,
 //       tty.v1 paint/fields/options/buffer/_r1wipe/screen or !tty _blPctSlots mirror, _screens[last], rngSeen).
-//     - Loop guards: importRecord() sets context.move=0, resumed_at_prompt=true, _ff_sanity_done=true;
+//     - Loop guards: importPortableSave() sets context.move=0, resumed_at_prompt=true, _ff_sanity_done=true;
 //       js/allmain.js faithful_input_redraw() skips redraw & moveloop_core_impl() skips resume_wish.
 //   Key paired export <-> import paths in js/livesnap.js:
-//     - Defaults: withDefaults(value, node, expand) + resolve()/inArm()/learnModuleTypes()/likeTypes.
-//     - Ownership/order: levelViews() (LEVEL_PIECES + levelStore) <-> importRecord() levelStore swap;
-//       ownObjects()/ownMonsters() -> ctx.partOf (global: invent, gmst_invent, migrating_objs/mons,
+//     - Defaults: portableSaveDefaults(value, node, expand) + resolve()/inArm()/learnModuleDefaultTypes()/moduleLikeTypes.
+//     - Ownership/order: levelViews() (LEVEL_PIECES + levelStore) <-> importPortableSave() levelStore swap;
+//       assignObjectSavePart()/assignMonsterSavePart() -> ctx.partOf (global: invent, gmst_invent, migrating_objs/mons,
 //       mydogs, billobjs; level: fmon, fobj, buriedobjlist); `batches` (current first, numeric ledger)
 //       for billObjects/timers/lights vs `manifest.levels` (lexicographic levelId sort).
-//     - Envelope/extensions: exportRecord() (_livesnapGameId, historyEnabled), unbox() <-> importRecord()
+//     - Envelope/extensions: exportPortableSave() (_livesnapGameId, historyEnabled), unbox() <-> importPortableSave()
 //       nativeText sidecar, modulesExtension() <-> ext_restore(), WIZARD_OPTIONS (wizard-options.v1),
 //       TTY_EXTENSION (tty.v1: screen, unwrappedMessages, ttyField-rebased TTY_FIELDS, TTY_OPTIONS, paint,
 //       buffer, r1wipe via r1WipeWire). Reference regexes: `ctx.referencePatterns = !tty.v1` ->
 //       js/livesnap_fields.js compilePattern() -> js/posixregex.js regcomp(p, glibc) GNU ERE.
 //     - RNG: globalDocument() emits core, display, reserved rng.lua (isaac64_init(seedBytes));
-//       importRecord() restores only coreCtx/dispCtx in installRng (ignores rng.lua).
-//     - Map/presentation: mapDocument() (drops constant MapColumns) & presentationDocument()
+//       importPortableSave() restores only coreCtx/dispCtx in installRng (ignores rng.lua).
+//     - Map/presentation: compressMapColumns() (drops constant MapColumns) & presentationDocument()
 //       (messageWindow, drawnGlyphs via js/display.js capture_painted_frame()/displayed_glyph_descriptor(),
-//       statusTimeShown via js/botl.js _botlPaintedMoves); importRecord() preserves mspotted/meverseen/
+//       statusTimeShown via js/botl.js _botlPaintedMoves); importPortableSave() preserves mspotted/meverseen/
 //       dknown/erevealed/bc_felt across docrt() (temp zeroing polyDead uhp === -1), skips unchanged
-//       reset_customsymbols()/reset_customcolors(), re-runs importKnowledge(), runs restoreMap()
+//       reset_customsymbols()/reset_customcolors(), re-runs importKnowledge(), runs restoreMapMemoryAndDrawnGlyphs()
 //       (shared with importLevel(x0=0); drawGlyph() -> showGlyph() under in_docrt, skipping ext_mon)
 //       and showStatusTime() (swaps moves around timebot()).
-//     - Subsystems: dungeonState()/importDungeon() (themedRoomsAlignmentOrder, branchOrder, generatedLevels,
+//     - Subsystems: generatedDungeonState()/restoreDungeonMetadata() (themedRoomsAlignmentOrder, branchOrder, generatedLevels,
 //       _level_custom, _mapseen_entries); knowledgeState()/importKnowledge()/eggKnowledge()/vitalityState()/
-//       restoreVitality(); staticOverlays()/importObjectTable() (+ js/o_init.js); tutorialState()/
-//       suspendedHero()/importTutorial() (+ js/worn.js, js/nhlua.js); scriptState() (CALLBACKS/
+//       restoreVitality(); staticOverlays()/importObjectTable() (+ js/o_init.js); tutorialSuspensionState()/
+//       suspendedRealGame()/restoreTutorialSuspension() (+ js/worn.js, js/nhlua.js); scriptState() (CALLBACKS/
 //       TUTORIAL_FUNCTIONS + js/nhlua.js nhl_callback + js/nhlib.js quest_text_loaded); historyState()/
-//       messageText()/importHistory() (_ckptToplSlot, _getlin_hist, js/display.js topline_started);
+//       normalizeMessageHistoryText()/importHistory() (_ckptToplSlot, _getlin_hist, js/display.js topline_started);
 //       levelDocument()/importLevel() (SUBROOM_BASE=41, piles vs floorObjects, stasis_until +/- omoves,
 //       reversed engravings & traps, mapDescriptions(), waterLevel + js/mkmaze.js |0 velocities);
 //       importWorms() (+ js/worm.js); regions (+ js/region.js); importSchedules() (+ js/light.js).
@@ -118,7 +118,7 @@
 //     - js/cmd.js parse_input() captures after flush_screen, before nhgetch's
 //       housekeeping. js/allmain.js saves the command tail's level/message/study
 //       context; moveloop_core(true) resumes that tail without running a world turn.
-//     - catchUp() unwinds the old stack, applyState() installs the boundary, and
+//     - restoreCommandCheckpoint() unwinds the old stack, applyState() installs the boundary, and
 //       re-enters parse_input(). Imported frame 0 also repeats its atPrompt callback
 //       to install the saved RNG after input housekeeping. No gameplay is replayed.
 //     - ^Z/^Y and counts: undoMoves() intercepts at a boundary; #undo/#redo and
@@ -128,7 +128,7 @@
 //       contains the conduct at its boundary, so undo/redo restores it directly.
 //     - state.js shares immutable paint/tables, unchanged scalar arrays, map cells,
 //       and untouched stored levels; applyState always keeps mutable data independent.
-//     - Storage rollback: journalled() wraps context.storage with a stateRoot() for journal.length -> storage.takeBack().
+//     - Storage rollback: journalUndoStorage() wraps context.storage with a stateRoot() for journal.length -> storage.takeBack().
 let NethackGame, moveloop_core, getRngLog;
 import { game } from './js/gstate.js';
 import { GameDisplay } from './js/game_display.js';
@@ -140,7 +140,7 @@ import { ext_configure, ExtensionError } from './js/ext_host.js';
 import { applyState, captureState, stateRoot } from './js/state.js';
 import { History, hasHistorySeek, takeHistoryRequest } from './js/undo.js';
 
-const ROWS = 24, COLS = 80;
+const ROWS = 24, COLS = 80, STYLED_BLANK_RUN_MIN = 5;
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
 // VT100 special graphics for the bytes 0x5f..0x7e, as xterm draws them.
 const DEC_GRAPHICS = ' ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·';
@@ -220,7 +220,7 @@ function decodeRow(line, state) {
         if (a.ch === ' ' && (a.attr || a.color !== 'default')) {
             while (end < COLS && cells[end].ch === ' ' && cells[end].attr === a.attr
                 && cells[end].color === a.color && modes[end] === modes[start]) end++;
-            if (end - start >= 5) cells.fill(BLANK_CELL, start, end);
+            if (end - start >= STYLED_BLANK_RUN_MIN) cells.fill(BLANK_CELL, start, end);
         }
         start = end;
     }
@@ -272,7 +272,7 @@ let liveSession = null;
 
 // Two things outside `game` change as a game is played and go back with it: what
 // NethackGame carries from one terminal capture to the next, and the host's
-// storage, kept as the number of journalled writes to take back.
+// storage, kept as the number of journalUndoStorage writes to take back.
 stateRoot(() => liveSession && {
     nhg: liveSession.nhGame._nhgetchCount,
     rng: liveSession.nhGame._lastRngIdx,
@@ -284,8 +284,8 @@ stateRoot(() => liveSession && {
     liveSession.storage?.takeBack(liveSession.journal.splice(saved.writes));
 });
 
-// The host's storage with every write journalled as [key, value replaced].
-function journalled(storage, journal) {
+// The host's storage with every write journalUndoStorage as [key, value replaced].
+function journalUndoStorage(storage, journal) {
     const write = (key, change) => {
         journal.push([key, storage.getItem(key)]);
         change();
@@ -308,12 +308,12 @@ function journalled(storage, journal) {
 class Session {
     // With a Livesnap `record`, the game is first built as a new game of the
     // record's character, acknowledging its own startup messages with Enter, and
-    // then overwritten from the record (js/livesnap.js importRecord).
+    // then overwritten from the record (js/livesnap.js importPortableSave).
     constructor(config, storage, record = null) {
         this.config = config;
         this.record = record;
         this.journal = [];
-        this.storage = storage ? journalled(storage, this.journal) : null;
+        this.storage = storage ? journalUndoStorage(storage, this.journal) : null;
         ext_configure(config.jsModules);
         this.nhGame = new NethackGame({
             seed: config.seed,
@@ -397,7 +397,7 @@ class Session {
         this.building = !!this.record;
         await this.nhGame.start();
         if (!this.record) return;
-        const installRng = await livesnap.importRecord(this.record);
+        const installRng = await livesnap.importPortableSave(this.record);
         this.nhGame._beforeChargen = this.record = null;
         this.atPrompt = () => {
             game._prevLevelFlushFrame = null;
@@ -420,7 +420,7 @@ class Session {
     }
 
     // Retain only the latest captured screen/cursor (jsmain.js reads _cursors.at(-1))
-    // so long sessions and catchUp() replays do not pile up per-keystroke frames.
+    // so long sessions and restoreCommandCheckpoint() replays do not pile up per-keystroke frames.
     trimCapture() {
         const g = this.nhGame, blank = g._blankFrames.at(-1), isBlank = blank?.at === g._screens.length;
         for (const k of ['_screens', '_cursors']) if (g[k].length > 1) { g[k][0] = g[k].at(-1); g[k].length = 1; }
@@ -429,7 +429,7 @@ class Session {
     }
 
     // Restore the exact parser checkpoint, then repeat only input housekeeping.
-    async catchUp() {
+    async restoreCommandCheckpoint() {
         const { state, atPrompt } = this.history.point.frame;
         await this.unwind();
         applyState(state);
@@ -527,10 +527,10 @@ class Session {
         // Restore on ^Z itself so the next move starts from the settled boundary.
         if (undone) {
             const point = history.seek(-undone);
-            if (!history.live) await this.catchUp();
+            if (!history.live) await this.restoreCommandCheckpoint();
             return this.show(point);
         }
-        if (!history.live) await this.catchUp();
+        if (!history.live) await this.restoreCommandCheckpoint();
         // UNDO.md "Undo conduct": bump reserved1 before the first key of a branching
         // move.  If that move turns out to be #undo/#redo or a cancelled '#' prompt,
         // arrive() calls seek() and discards the live state, taking this bump back.
@@ -543,16 +543,16 @@ class Session {
         const observation = this.arrive();
         // After #undo/#redo, catch up now rather than on the next key, which
         // forward play would otherwise pay for.
-        if (!history.live) await this.catchUp();
+        if (!history.live) await this.restoreCommandCheckpoint();
         return observation;
     }
 
     async exportLivesnap() {
         // `count` is '' only at a settled command boundary before any key/count digit.
         if (this.count !== '') throw new Error('phase2-adapter: not at a command boundary');
-        if (!this.history.live) await this.catchUp();
+        if (!this.history.live) await this.restoreCommandCheckpoint();
         const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
-        return (await loadLivesnap()).exportRecord(this.config, topLine);
+        return (await loadLivesnap()).exportPortableSave(this.config, topLine);
     }
 
     async close() {
@@ -580,6 +580,6 @@ export const createSession = (config, context = {}) =>
     openSession(config, context, null, err => err instanceof ExtensionError);
 
 export async function importLivesnap(record, config = record?.config, context = {}) {
-    (await loadLivesnap()).checkRecord(record, config);
+    (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
     return openSession(config, context, record, Boolean);
 }

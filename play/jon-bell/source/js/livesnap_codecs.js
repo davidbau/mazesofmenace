@@ -47,7 +47,7 @@ function schemaCodec(name, wire, node, booleans) {
     const inner = nullable ? union.find(a => a.type !== 'null') : node, refId = inner?.$ref;
     if (refId === '#/$defs/int64') return int64;
     if (refId === '#/$defs/coord') return point;
-    if (refId === '#/$defs/entityRef') return ref(inner['x-livesnap-targetKinds'][0].slice(0, -1));
+    if (refId === '#/$defs/entityRef') return crossPartEntityReference(inner['x-livesnap-targetKinds'][0].slice(0, -1));
     if (refId === '#/$defs/id') {
         if (inner['x-livesnap-historicalKind']) return historic(inner['x-livesnap-historicalKind'].slice(0, -1));
         if (/(?:^l|L)evel$/.test(wire)) return levelId;
@@ -287,19 +287,19 @@ export const historic = kind => orNull(prefixed(kind), 0);
 /**
  * A JSON Pointer `$ref` to an object or monster record (FIELDS.md 0 & 3.1).
  * Export writes `#/entities/<kind>s/<id>` within the same part (`ctx.part`), or
- * `<partId>#/entities/<kind>s/<id>` across parts using `ctx.partOf`.
- * Import calls `ctx.entity(kind, id)` which lazily creates a shared shell on first
+ * `<partId>#/entities/<kind>s/<id>` across parts using `ctx.savePartOwner`.
+ * Import calls `ctx.resolveEntity(kind, id)` which lazily creates a shared shell on first
  * mention so forward references and cycles resolve in one pass.
  */
-export const ref = kind => ({
+export const crossPartEntityReference = kind => ({
     enc: (v, ctx) => {
         if (!v) return null;
-        const part = ctx.partOf.get(v);
+        const part = ctx.savePartOwner.get(v);
         return { $ref: `${part === ctx.part ? '' : part}#/entities/${kind}s/${entityId(kind, v)}` };
     },
-    dec: (w, ctx) => w === null ? null : ctx.entity(kind, w.$ref.slice(w.$ref.lastIndexOf('/') + 1)),
+    dec: (w, ctx) => w === null ? null : ctx.resolveEntity(kind, w.$ref.slice(w.$ref.lastIndexOf('/') + 1)),
 });
-export const objectRef = ref('object'), monsterRef = ref('monster');
+export const objectRef = crossPartEntityReference('object'), monsterRef = crossPartEntityReference('monster');
 export const entityId = (kind, e) => `${kind}:${kind === 'object' ? e.o_id : e.m_id}`;
 /** Nodes of a linked list in head-first order. */
 export function members(head, next = 'next') {
@@ -320,7 +320,7 @@ export const linked = (codec, next = 'next') => ({
 /** A chain of entities (nobj, nmon, ...) as an array of ids, head first. */
 export const chain = (kind, next) => ({
     enc: head => members(head, next).map(n => entityId(kind, n)),
-    dec: (w, ctx) => linkList(w.map(id => ctx.entity(kind, id)), next),
+    dec: (w, ctx) => linkList(w.map(id => ctx.resolveEntity(kind, id)), next),
 });
 export const objChain = chain('object', 'nobj'), monChain = chain('monster', 'nmon');
 /** A room number biased by C's ROOMOFFSET, or an unbiased one. */

@@ -289,9 +289,8 @@ function find_glyph_in_cache(id) {
     return -1;
 }
 
-/* C glyphs.c:824-1172. glyphid_table generates the per-glyph names in
- * parse_id's order (including skipped object descriptions and C's generic
- * piletop naming bug); the diagnostic window uses the same generator. */
+/* glyphid_table generates the canonical names, skipping unused object
+ * descriptions; the diagnostic window uses the same generator. */
 function parse_id(id, findwhat) {
     let dump_ids = false, filling_cache = false;
     if (findwhat.findtype === find_nothing && findwhat.restype) {
@@ -341,7 +340,7 @@ function parse_id(id, findwhat) {
         }
     } else if (is_S) {
         for (const [offset, count, type] of [[cmap_offset, cmap_count, find_cmap],
-                [oc_offset, oc_count, find_oc], [pm_offset, pm_count + 1, find_pm]]) {
+                [oc_offset, oc_count, find_oc], [pm_offset, pm_count, find_pm]]) {
             for (let i = 0; i < count; ++i) {
                 if (glyphid_equal(LOADSYMS[i + offset].name.slice(2), id.slice(2))) {
                     Object.assign(findwhat, { findtype: type, val: i + (type === find_pm ? 1 : 0),
