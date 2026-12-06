@@ -268,7 +268,8 @@ function trails(shown,history){
     const rounds=history.points.filter(p=>p.scores?.[t.owner]);
     const firstR=rounds.find(p=>Number.isFinite(p.scores[t.owner].r))?.scores[t.owner].r??read;
     const pts=rounds.map(p=>{const sc=p.scores[t.owner];
-      return {ts:p.ts,c:sc.c,m:Math.min(cap,sc.d+(Number.isFinite(sc.r)?sc.r:firstR))};});
+      const own=Number.isFinite(sc.r),r=own?sc.r:firstR;
+      return {ts:p.ts,kit:p.kit,c:sc.c,d:sc.d,r,ownR:own,m:Math.min(cap,sc.d+r)};});
     if(pts.length)out.set(t.owner,pts);
   }
   return out;
@@ -361,10 +362,10 @@ function scatter(teams,history=null){
     const line=[...xy,cur].map(([x,y])=>`${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
     // A wide transparent copy of the line is the hover target.
     return `<g class="trail" data-owner="${escape(owner)}"><polyline class="hitline" points="${line}"/><polyline class="line" points="${line}"/>`
-      +ps.map((p,k)=>`<circle cx="${xy[k][0].toFixed(1)}" cy="${xy[k][1].toFixed(1)}" r="2.5"><title>${escape(owner)}, ${p.ts.slice(0,16).replace("T"," ")} UTC: correctness ${score(p.c)}, maintainability ${score(p.m)}</title></circle>`).join("")+`</g>`;
+      +ps.map((p,k)=>`<circle cx="${xy[k][0].toFixed(1)}" cy="${xy[k][1].toFixed(1)}" r="2.5" data-tip="${escape(owner)}" data-when="${p.ts.slice(0,16).replace("T"," ")} UTC" data-c="${score(p.c)}" data-m="${score(p.m)}" data-d="${score(p.d)}" data-r="${score(p.r)}"${p.ownR?"":` data-rfirst="1"`} data-total="${score(p.c*p.m/100)}" data-kit="${escape(String(p.kit??"").replace("2.0.0-private","kit "))}"/>`).join("")+`</g>`;
   }).join("");
   const pts=dots.map((d,i)=>{const t=d.t,cached=t.maintainability.status==="provisional",a=anchor(d,best[i],offsets[i]);
-    return `<g class="team" data-owner="${escape(t.owner)}">${leader(d,i)}<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="4"><title>${escape(t.owner)}: correctness ${score(t.correctness.score)}, maintainability ${score(t.maintainability.score)}${cached?" (provisional: readability cached from an earlier revision)":""}</title></circle><text x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}"${a.a!=="start"?` text-anchor="${a.a}"`:""}>${escape(d.label)}</text></g>`;}).join("");
+    return `<g class="team" data-owner="${escape(t.owner)}">${leader(d,i)}<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="4" data-tip="${escape(t.owner)}" data-when="current" data-c="${score(t.correctness.score)}" data-m="${score(t.maintainability.score)}" data-d="${score(t.maintainability.codeDeltaPoints)}" data-r="${score(t.maintainability.diffReadabilityPoints)}" data-total="${score(t.composite)}"${cached?` data-note="provisional: readability cached from an earlier revision"`:""}/><text x="${a.x.toFixed(1)}" y="${a.y.toFixed(1)}"${a.a!=="start"?` text-anchor="${a.a}"`:""}>${escape(d.label)}</text></g>`;}).join("");
   const note=shown.some(t=>t.maintainability.status==="provisional")
     ?`<p class="muted">* A provisional total: its readability is a cached measure (†), taken on an earlier revision, until the weekly measurement reaches the team's current code.</p>`:"";
   return `<section><h2>Correctness and maintainability</h2><svg class="scatter" viewBox="0 0 ${W} ${H}" role="img" aria-label="Correctness versus Maintainability"><path d="M${L} ${T}V${H-B}H${W-R}"/><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle">Correctness (${X0}-100)</text><text x="${F}" y="${(T+H-B)/2}" transform="rotate(-90 ${F} ${(T+H-B)/2})" text-anchor="middle">Maintainability (${Y0}-100)</text>`
@@ -400,9 +401,27 @@ fetch("/leaderboard/phase2/data.json",{cache:"no-store"}).then(r=>r.ok?r.json():
     svg.classList.toggle("hl",!!owner);
     for(const g of svg.querySelectorAll("[data-owner]"))g.classList.toggle("on",g.dataset.owner===owner);};
   const ownerAt=e=>e.target.closest?.("svg.scatter [data-owner]")?.dataset.owner??null;
-  graphs.addEventListener("mouseover",e=>highlight(ownerAt(e)));
-  graphs.addEventListener("mouseleave",()=>highlight(null));
-  graphs.addEventListener("click",e=>highlight(ownerAt(e)));
+  // Our own tooltip for dots and path markers: it appears at once, unlike the
+  // browser's native title.
+  const tip=document.createElement("div");tip.className="scatter-tip";tip.hidden=true;document.body.append(tip);
+  const showTip=(el,e)=>{const d=el.dataset;
+    const row=(k,v,sub="")=>`<tr><td>${k}</td><td class="n">${escape(v)}</td><td class="sub">${sub}</td></tr>`;
+    tip.innerHTML=`<div><b>${escape(d.tip)}</b> <span class="when">${escape(d.when)}${d.kit?` &middot; ${escape(d.kit)}`:""}</span></div><table>`
+      +row("Correctness",d.c)
+      +row("Maintainability",d.m,`= ${escape(d.d)} delta + ${escape(d.r)} readability${d.rfirst?" (as first measured on today's bank)":""}`)
+      +row("Total",d.total,"correctness &times; maintainability / 100")+`</table>`
+      +(d.note?`<div class="when">${escape(d.note)}</div>`:"");
+    tip.hidden=false;placeTip(e);};
+  const placeTip=e=>{let x=e.clientX+14,y=e.clientY+14;
+    if(x+tip.offsetWidth>window.innerWidth-8)x=e.clientX-14-tip.offsetWidth;
+    if(y+tip.offsetHeight>window.innerHeight-8)y=e.clientY-14-tip.offsetHeight;
+    tip.style.left=`${Math.max(4,x)}px`;tip.style.top=`${Math.max(4,y)}px`;};
+  window.addEventListener("scroll",()=>{tip.hidden=true;},{passive:true});
+  const tipAt=e=>e.target.closest?.("svg.scatter [data-tip]");
+  graphs.addEventListener("mouseover",e=>{highlight(ownerAt(e));const el=tipAt(e);if(el)showTip(el,e);else tip.hidden=true;});
+  graphs.addEventListener("mousemove",e=>{if(!tip.hidden)placeTip(e);});
+  graphs.addEventListener("mouseleave",()=>{highlight(null);tip.hidden=true;});
+  graphs.addEventListener("click",e=>{highlight(ownerAt(e));const el=tipAt(e);if(el)showTip(el,e);else tip.hidden=true;});
   // Redraw at the new column width, so the text stays at the table's size.
   let resizeTimer=null,lastWidth=graphs.clientWidth;
   window.addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{

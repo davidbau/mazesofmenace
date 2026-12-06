@@ -46,7 +46,16 @@ section > h2 { margin: 2em 0 .6em; border-bottom: 1px solid var(--line); padding
 .scatter.hl .trail .line { stroke-opacity: .04; }
 .scatter.hl .team { opacity: .3; }
 .scatter.hl .trail.on .line { stroke-opacity: .75; stroke-width: 2; }
-.scatter.hl .trail.on circle { opacity: .8; pointer-events: auto; }
+.scatter.hl .trail.on circle { opacity: .8; pointer-events: all; stroke: transparent; stroke-width: 10px; cursor: default; }
+.scatter.hl .trail.on circle:hover { opacity: 1; r: 4; }
+.scatter-tip { position: fixed; z-index: 5; pointer-events: none; background: var(--paper); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 4px; padding: .3em .55em; font-size: .9em; line-height: 1.35;
+  white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
+.scatter-tip .when { color: var(--muted); }
+.scatter-tip table { border-collapse: collapse; margin-top: .2em; }
+.scatter-tip td { padding: 0 .5em 0 0; border: 0; }
+.scatter-tip td.n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.scatter-tip td.sub { color: var(--muted); font-size: .92em; }
 .scatter.hl .team.on { opacity: 1; }
 .trail-note { color: var(--muted); font-size: .9em; }
 .progress .progress-line { fill: none; stroke-width: 2; }
