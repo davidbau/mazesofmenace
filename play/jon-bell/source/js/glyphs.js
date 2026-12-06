@@ -745,16 +745,17 @@ function wizcustom_callback(menu, glyphnum, id) {
     if (!menu || !id) return;
     const gm = glyphmap[glyphnum];
     if (!gm.u && !gm.customcolor) return;
-    const bufa = `[${String(glyphnum).padStart(4, '0')}] ${id.padEnd(45)}`;
+    const tabbed = game.iflags.menu_tab_sep, sep = tabbed ? '\t' : ' ';
+    const bufa = `[${String(glyphnum).padStart(4, '0')}]${sep}${tabbed ? id + sep : id.padEnd(45)}`;
     const symidx = gm.sym?.symidx ?? 0;
     const sym = (game.gs?.showsyms ?? gs.showsyms)?.[symidx] ?? primary_showsym(symidx);
-    const bufb = `'\\${String(sym).padStart(3, '0')}' ${String(gm.sym?.color ?? NO_COLOR).padStart(2, '0')}`;
+    const bufb = `'\\${String(sym).padStart(3, '0')}'${sep}${String(gm.sym?.color ?? NO_COLOR).padStart(2, '0')}`;
     const bufc = (gm.customcolor >>> 0).toString(16).padStart(11, '0');
     let bufu = '';
     if (gm.u?.utf8str) {
         const bytes = new TextEncoder().encode(gm.u.utf8str);
         bufu = 'U+' + gm.u.utf32ch.toString(16).padStart(4, '0')
-            + [...bytes].map(b => ` <${b}>`).join('');
+            + [...bytes].map((b, i) => `${i ? ' ' : sep}<${b}>`).join('');
     }
-    menu.add_menu(glyphnum + 1, 0, 0, `${bufa}${bufb} ${bufc} ${bufu}`.slice(0, 255));
+    menu.add_menu(glyphnum + 1, 0, 0, `${bufa}${bufb}${sep}${bufc}${sep}${bufu}`.slice(0, 255));
 }

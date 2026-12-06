@@ -49,7 +49,7 @@ import { yn_function_menu, randomkey, readchar, keyhelp_compress_str } from './c
 import { bot } from './botl.js';
 import { pline, urgent_pline } from './pline.js';
 import { topl_park_cursor, canspotmon, _threeStatusLines, remember_stopped_toplines } from './display.js';
-import { rebuild_screen_output, putmsghistory, Unaware, pline_flush_point, msgtype_suppressed, delay_flushing_hold_terminal } from './display.js';
+import { rebuild_screen_output, putmsghistory, Unaware, pline_flush_point, msgtype_suppressed, msgtype_is_stop, delay_flushing_hold_terminal } from './display.js';
 import { livelog_printf } from './pline.js';
 import { LL_LIFESAVE, LL_DUMP, BUFSZ } from './const.js';
 import { cmdq_pop, cmdq_clear, cmdq_add_key, cmdq_add_ec, key2txt, Role_if } from './cmd.js';
@@ -905,6 +905,13 @@ export async function do_death_sequence(opts) {
             _suppressDeathPage = true;
             _escStopAfterDeathLine = true;
         }
+    }
+    /* end.c:195, pline.c:283: a stopped death line blocks before done()'s
+     * forced status reset, so it retains fields covered by the map. */
+    if (!pd.alreadySaidYouDie && !pd.noDeathLine && !pd.urgentDeathLine
+        && !pd.prejoinButWait && msgtype_is_stop('You die...')) {
+        await pline('You die...');
+        pd.alreadySaidYouDie = true;
     }
     /* hack.c:4287 losehp() uses urgent_pline before done().  Recreate that
      * source-specific update after any old visible topline has paged.  With

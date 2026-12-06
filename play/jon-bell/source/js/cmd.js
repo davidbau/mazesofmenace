@@ -401,7 +401,7 @@ import { Yobjnam2, objName as _objName_full, thesimpleoname } from './objnam.js'
 import { dec_mode, generic_symset, see_monsters, see_objects, see_traps } from './display.js';
 import { Norep as _Norep } from './pline.js';
 import { PICK_NONE, PICK_ONE, PICK_ANY } from './const.js';
-import { TtyMenu, menu_heading_text, menu_heading_attr_text } from './tty_menu.js';
+import { TtyMenu, tty_menu_text, menu_heading_text, menu_heading_attr_text } from './tty_menu.js';
 import { prepare_discoveries, get_sortdisco, discovery_line, disco_output_sorted, discovery_entries, discovery_special_rows, show_special_discoveries, discovery_class_title } from './o_init.js';
 import { def_oc_syms_chars, def_char_to_objclass, MAXOCLASSES } from './drawing.js';
 import { SYM_BOULDER } from './const.js';
@@ -4074,7 +4074,7 @@ async function doextlist(restoreExtPrompt = false) {
     const CMD_M_PREFIX = 0x0080;
     let menumode = 0, onelist = 0, searchbuf = '';
     const ttyBlanks = (s) => s.replace(/ {5,}/g, m => `\x1b[${m.length}C`);
-    const strRow = (s) => ' ' + ttyBlanks(menucolor_text(s));
+    const strRow = (s) => ' ' + ttyBlanks(tty_menu_text(menucolor_text(s)));
     /* cmd.c:592-632 add_menu() with an identifier: get_menu_coloring() sees the
      * RAW str and the tty opens the colour at str[4], after the "%c - " that
      * tty_add_menu bakes on (wintty.c:2596-2600, :1449-1456). */
@@ -4136,7 +4136,9 @@ async function doextlist(restoreExtPrompt = false) {
                 if ((flags & CMD_M_PREFIX) || (flags & AUTOCOMPLETE))
                     tag = `[${flags & CMD_M_PREFIX ? 'm' : ''}${flags & AUTOCOMPLETE ? 'A' : ''}]`;
                 {
-                    const raw = `  ${efp.name.padEnd(14)} ${tag.padStart(4)} ${desc}`;
+                    const raw = g.iflags.menu_tab_sep
+                        ? `  ${efp.name}\t${tag}\t${desc}`
+                        : `  ${efp.name.padEnd(14)} ${tag.padStart(4)} ${desc}`;
                     records.push({ text: strRow(raw.slice(1)), raw });
                 }
                 n++;
@@ -4603,7 +4605,7 @@ export async function doprev_message(liveTopline) {
      * the full arm (:68-72) walks all `rows`.  This port's history already
      * carries the live topline as its last entry. */
     const _noLiveTopl = liveTopline === undefined
-        && (_comboWindow ? !!g._prevmsg_emptyTopl : !!g._toplEmptyAfterSuppress);
+        && (!history.length || (_comboWindow ? !!g._prevmsg_emptyTopl : !!g._toplEmptyAfterSuppress));
     const _recentN = _pmw === 'r'
         ? (_noLiveTopl ? _ring - 1 : _ring)
         : _ring + (_noLiveTopl ? 0 : 1);

@@ -942,7 +942,8 @@ export async function status_hilite_menu(preserveStatus = false) {
             const count = lines.filter(l => l.fld === i).length;
             if (name === 'score' && !count) return; /* no SCORE_ON_BOTL */
             m.add_menu(i + 1, 0, ATR_NONE,
-                name.padEnd(18) + ' ' + (count ? `(${count} defined)` : ''), false, false);
+                (game.iflags.menu_tab_sep ? name + '\t' : name.padEnd(18) + ' ')
+                    + (count ? `(${count} defined)` : ''), false, false);
         });
         m.end_menu('Status hilites:');
         const { count, picks } = await m.select_menu(PICK_ONE);

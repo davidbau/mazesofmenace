@@ -5065,33 +5065,22 @@ export async function lspo_grave(...args) {
 
 export function lspo_gas_cloud(args) {
     create_des_coder();
-
-    /* C sp_lev.c:4953-4957 — coordinate form creates a one-cell cloud;
-     * region.c owns the RNG-bearing implementation and returns the region so
-     * the optional TTL can be applied identically to the selection form. */
-    if (args && typeof args === 'object'
-        && (args.x !== undefined || args.y !== undefined || args.coord !== undefined)) {
-        const { x, y } = get_table_xy_or_coord(args);
-        if (x < 0 || y < 0)
-            throw new Error('lspo_gas_cloud: invalid coordinate');
-        const cloud = create_gas_cloud(x, y, 1, args.damage ?? 0);
-        if (args.ttl !== undefined && args.ttl > -2)
-            cloud.ttl = args.ttl;
-        return 0;
+    const table = args?.type === 'table' ? args : { get: key => args?.[key] };
+    const { x, y } = get_table_xy_or_coord(table);
+    const damage = get_table_int_opt(table, 'damage', 0);
+    const ttl = get_table_int_opt(table, 'ttl', -2);
+    let cloud;
+    if (x === -1 && y === -1) {
+        const sel = table.get('selection');
+        if (!sel)
+            throw new Error('lspo_gas_cloud: expected a selection');
+        cloud = create_gas_cloud_selection(sel, damage);
+    } else {
+        cloud = create_gas_cloud(x, y, 1, damage);
     }
-
-    if (args && typeof args === 'object' && args.selection !== undefined) {
-        const sel = args.selection;
-        const damage = args.damage ?? 0;
-        const cloud = create_gas_cloud_selection(sel, damage);
-        // C: if (args.ttl > -2) cloud->ttl = args.ttl;
-        if (args.ttl !== undefined && args.ttl > -2) {
-            cloud.ttl = args.ttl;
-        }
-        return 0;
-    }
-
-    throw new Error('lspo_gas_cloud: expected a selection or coordinate table');
+    if (ttl > -2)
+        cloud.ttl = ttl;
+    return 0;
 }
 
 

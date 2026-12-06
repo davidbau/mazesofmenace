@@ -2662,8 +2662,10 @@ export async function wiz_custom() {
     }
     const g = game;
     if (!glyphid_cache_status()) fill_glyphid_cache();
-    const menu = new TtyMenu();
-    menu.add_menu_heading('    glyph  glyph identifier                             sym   clr customcolor unicode utf8');
+    const menu = new TtyMenu({ overlay: true });
+    menu.add_menu_heading(g.iflags.menu_tab_sep
+        ? 'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8'
+        : '    glyph  glyph identifier                             sym   clr customcolor unicode utf8');
     /* wizcmds.c:1952-1962: symset name (or "default"), ", active" when the
      * primary set is current, ", handler=<known_handling>" when set. */
     const set = gs.symset[0] || {};

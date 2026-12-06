@@ -1,9 +1,9 @@
 {
   "fork": "Teoman21/teleport-contest",
   "owner": "Teoman21",
-  "commit": "498014c7bbf1561ac43917f581d34ecde6111df8",
-  "snapshotAt": "2026-12-05T01:46:26.031Z",
-  "sourceSha256": "074253fa09d9462f9c6d37bef6fc54dfaeed5fee0b5dccb3f8bc868d20012ede",
+  "commit": "68bd9ce0a368c2696fba7fd86b0c7fbddbfa2c92",
+  "snapshotAt": "2026-12-06T01:44:27.098Z",
+  "sourceSha256": "2d12f7ed45321f74cbf45f4565443618065495ce7904e4cb1ad8de8aa28f58a2",
   "sourcePaths": [
     "c/build.sh",
     "c/ext.c",
@@ -14,7 +14,7 @@
     "c/livesnap-tables.h",
     "c/livesnap.c",
     "c/livesnap.h",
-    "c/patches/009-javascript-port.patch",
+    "c/nethack",
     "js",
     "package.json",
     "phase2",

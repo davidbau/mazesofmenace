@@ -248,7 +248,9 @@ export const HERO = mapped('hero', {
 // (`game._livesnapGameId ?? 'game:'+seed+':'+datetime`) and restored from `manifest.gameId`.
 export const IDENTITY = mapped('identityState', {
     nextEntity: 'context.ident', nextTimer: ['svt.timer_id', withDefault(int64, 1)],
-    nextLightSource: 'context.ident', nextDungeonBranch: '_dungeon_branches.length', heroSequence: 'hero_seq',
+    nextLightSource: 'context.ident',
+    nextDungeonBranch: ['context.branch_id', { enc: (v, ctx, g) => String(v ?? g._dungeon_branches.length), dec: int64.dec }],
+    heroSequence: 'hero_seq',
 });
 export const TIME = mapped('timeState', {
     moves: 'moves', turnSequence: 'moves', elapsedSimulationSeconds: constant('0'),

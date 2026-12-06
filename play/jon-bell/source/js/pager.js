@@ -2145,9 +2145,13 @@ async function _do_look_from_screen(quick) {
                 const glyphPrefix = pager_glyph_prefix(target.glyphChar, target.glyphDec, cx, cy);
                 // pager.c do_screen_description only calls lookat for multiple
                 // descriptions (or a separately requested detailed lookup).
+                const prefixLength = ENCGLYPH_LEN + 8 + target.classText.length;
+                // C pager.c:1617 reserves room for ')' in the complete description.
                 const detail = target.needsLook || target.classCount !== 1
-                    ? ` (${target.lookedFirstmatch ?? target.firstmatch})` : '';
-                const seen = target.seenVia ? ` [seen: ${target.seenVia}]` : '';
+                    ? ` (${target.lookedFirstmatch ?? target.firstmatch}`
+                        .slice(0, Math.max(0, BUFSZ - 2 - prefixLength)) + ')' : '';
+                const seen = (target.seenVia ? ` [seen: ${target.seenVia}]` : '')
+                    .slice(0, Math.max(0, BUFSZ - 1 - prefixLength - detail.length));
                 /* pager.c:1922 putmixed(): decode_mixed (windows.c:1475-1510) swallows a backslash
                  * ahead of an ordinary character, e.g. engraving text "Elb\\rion"; the glyph prefix
                  * is already decoded and must not be scanned again. */
