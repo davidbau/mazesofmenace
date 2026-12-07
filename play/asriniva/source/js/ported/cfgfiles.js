@@ -1363,6 +1363,21 @@ export function rcfile_interface_options()
     (C.ignore_statement_errors = (C.i8(0)));
 }
 
+export function rcfile_only_this_option(option)
+{
+    C.allopt_array_init();
+    C.disregard_all_options();
+    disregard_all_config_statements();
+    C.heed_this_option(option);
+    set_ignore_errors_on_unmatched();
+    C.ignore_statement_errors = 1;
+    rcfile();
+    heed_all_config_statements();
+    C.heed_all_options();
+    clear_ignore_errors_on_unmatched();
+    C.ignore_statement_errors = 0;
+}
+
 export function heed_all_config_statements()
 {
     let i;

@@ -38,7 +38,7 @@ export function extensionGame(env) {
     function monster(m) {
         const id = monsterKey(m);
         const type = id && installed().type('monster',id);
-        const name = type?.name ?? (type ? type.id.split(':')[1].replaceAll('_',' ') : text(m.data.pmnames[0]));
+        const name = type?.name ?? (type ? type.id.split(':')[1].replaceAll('_',' ') : text(m.data.pmnames[0] || m.data.pmnames[2]));
         return { mid:m.m_id,name,type:type?.id ?? name,called:text(m.mextra?.mgivenname),
             x:m.mx,y:m.my,peaceful:!!m.mpeaceful,tame:!!m.mtame };
     }

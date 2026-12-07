@@ -56,7 +56,9 @@ export function captureCommand(program) {
     const repeat = structuredClone(owner.repeatCommands.entries), messages = { ...owner.plineState };
     const history = owner.toplHistory, moves = history.moves.slice(), pending = history.pendingMove;
     const chronicle = owner.chronicle.slice();
-    const { movement, turn } = program.commandState;
+    const { movement, turn, worms } = program.commandState;
+    // The segment nodes are in the heap; their roots and growth clocks belong to WORM.
+    const heads = worms.wheads.slice(), tails = worms.wtails.slice(), growTimes = worms.growtimeValues.slice();
     const movementState = { ...movement, spotloc: { ...movement.spotloc } }, turnState = { ...turn };
     const restoreStack = env.transport.captureStackChunks();
     const restoreStdio = program.stdio.commandCheckpoint();
@@ -106,6 +108,11 @@ export function captureCommand(program) {
         owner.chronicle.splice(0, owner.chronicle.length, ...chronicle);
         Object.assign(movement, movementState, { spotloc: { ...movementState.spotloc } });
         Object.assign(turn, turnState);
+        for (let i = 0; i < heads.length; ++i) {
+            worms.wheads[i] = heads[i];
+            worms.wtails[i] = tails[i];
+        }
+        worms.growtimeValues.set(growTimes);
         restoreStdio();
         env.libc.errno = errno;
         for (const { stream, position, length, rngBytes } of descriptors) {

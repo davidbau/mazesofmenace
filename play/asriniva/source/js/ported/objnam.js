@@ -5475,7 +5475,7 @@ export function readobjnam(bp, no_wish) {
         }
     }
 /* set locked/unlocked/broken */
-    if ((Number(!!(Number((((d).otmp)).otyp == C.LARGE_BOX) || Number((((d).otmp)).otyp == C.CHEST))))) {
+    if (d.otmp.otyp === C.LARGE_BOX || d.otmp.otyp === C.CHEST || C.extensionBoxSpec?.(d.otmp.otyp)) {
         if ((d).locked) {
             ((((d).otmp).olocked = C.uint(1)), (((d).otmp).obroken = C.uint(0)));
         }

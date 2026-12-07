@@ -258,7 +258,8 @@ export function forcelock()
     /* breakchestlock() might destroy xlock.box; if so, xlock context will
        be cleared (delobj -> obfree -> maybe_reset_pick); but it might not,
        so explicitly clear that manually */
-    breakchestlock(C.gx.xlock.box, (!C.gx.xlock.picktyp && !C.rn2(3, 252, "forcelock")));
+    breakchestlock(C.gx.xlock.box, !C.gx.xlock.picktyp && !C.rn2(3, 252, "forcelock")
+                  && !C.moduleArtifact?.(C.gx.xlock.box.oartifact));
     reset_pick(); /* lock-picking context is no longer valid */
 
     return 0;

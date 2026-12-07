@@ -51,6 +51,7 @@ export function enableConfiguration(environment, layouts) {
             layout, namespace, { varargs: 'values' }), 'factory'],
         ctypes
     });
+    group.expose(['rcfile_only_this_option']);
     group.services.recordedUserConfigPath = () => environment.recordedUserConfigPath
         ? environment.services.literal(environment.recordedUserConfigPath) : 0;
     group.services.callVoid = fn => environment.functions.indirect(fn, 'v');

@@ -8,7 +8,7 @@ const owners = new WeakMap();
 export function enableDoName(environment, layouts) {
     if (owners.has(environment)) return owners.get(environment);
     const nativeOwner = nativeStateFor(environment);
-    createNativeRecordViews(environment);
+    const views = createNativeRecordViews(environment);
     const {
         services: S,
         ctypes,
@@ -58,6 +58,14 @@ export function enableDoName(environment, layouts) {
     const rndbuf = environment.allocateGlobal('do_name.rndmonnam', L.BUFSZ),
         bogon = environment.requireGlobal('bogon_codes');
     const local = {
+        identifyModuleArtifact(obj) {
+            const type = environment.extensionTypes?.find('artifact', obj.oartifact);
+            if (!type || !environment.extensions.installed.type('artifact', type.key).identified) return;
+            const item = views.record('struct obj', address(obj)), bknown = item.bknown;
+            environment.resolve('fully_identify_obj')(item.address);
+            item.bknown = bknown;
+            if (environment.extensionBox?.(item.otyp)) item.cknown = item.lknown = 1;
+        },
         extensionMonster: index => environment.extensionTypes?.find('monster',index),
         nativeOwner,
         nativeDoNameTypes: ctypes,

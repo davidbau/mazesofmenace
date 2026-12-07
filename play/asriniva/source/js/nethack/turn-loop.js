@@ -72,6 +72,7 @@ export function enableTurnLoop(environment,layouts,startup){
   const state={};for(const name of ['mvl_wtcap','mvl_change']){let value=transport.int(allmain[name]);Object.defineProperty(state,name,{get:()=>value,set:next=>{value=transport.int(next);},enumerable:true});}
   Object.defineProperty(C,'allmainState',{value:state});
  }
+ C.readTutorialDecor = () => resolve("rcfile_only_this_option")(layouts.options.opt_mention_decor);
  C.heedTutorialDecor = () => resolve("heed_this_option")(layouts.options.opt_mention_decor);
  const boundary=(sourceType,value)=>{
   const type=ctypes.canonical(sourceType);

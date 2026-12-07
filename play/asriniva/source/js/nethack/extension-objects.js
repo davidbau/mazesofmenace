@@ -39,6 +39,26 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             if (carried) return carried;
         }
     }
+    env.levelHasModuleTypes = () => {
+        const types = env.extensionTypes;
+        if (!types) return false;
+        function moduleMonster(mon) {
+            return mon && (types.find('monster', mon.mnum) || types.find('monster', mon.cham));
+        }
+        function moduleObjects(list) {
+            for (let obj = list; obj; obj = obj.nobj) {
+                if (types.find('object', obj.otyp) || moduleMonster(obj.oextra?.omonst)) return true;
+                if (types.find('monster', obj.corpsenm)
+                    && ['corpse','statue','figurine','egg','tin'].includes(enums.object[obj.otyp]?.stateKind)) return true;
+                if (obj.cobj && moduleObjects(obj.cobj)) return true;
+            }
+            return false;
+        }
+        if (moduleObjects(G('gi').invent) || moduleObjects(level.objlist) || moduleObjects(level.buriedobjlist)) return true;
+        for (let m = level.monlist; m; m = m.nmon)
+            if (moduleMonster(m) || moduleObjects(m.minvent)) return true;
+        return false;
+    };
     const originFlags = ['gift','wish','named','viadip','lvldef','bones','rndm'];
     function artifactState(index) {
         return views.record('struct arti_info',env.requireGlobal('artiexist') + env.ctypes.size('struct arti_info') * index);
@@ -133,12 +153,6 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             obj=asObject(call('oname',Number(obj),name,layouts.artifact.ONAME_LEVEL_DEF|layouts.artifact.ONAME_KNOW_ARTI));
             obj.dknown=obj.known=obj.rknown=1;
             call('discover_artifact',artifact.cIndex);
-            if (definition.identified) {
-                const bknown=obj.bknown;
-                call('fully_identify_obj',Number(obj));
-                obj.bknown=bknown;
-                if (['large box','chest'].includes(enums.object[type.baseIndex]?.key)) obj.cknown=obj.lknown=1;
-            }
         }
         configureObject(obj,spec);
         if (onFloor) {

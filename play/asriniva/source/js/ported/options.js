@@ -6116,6 +6116,7 @@ export function initoptions_init()
 export function initoptions_finish()
 {
     let sym = C.u8(0);
+    disregard_this_option(C.opt_mention_decor);
     C.rcfile();
     fruitadd(C.field(C.svp, "instance_globals_saved_p", "pl_fruit").address, 0);
     /*

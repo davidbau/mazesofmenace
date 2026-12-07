@@ -378,6 +378,7 @@ function oname(obj, name, oflgs) /* item to assign name to */ /* name to assign 
     if (lth)
         C.artifact_exists(obj, name, 1, oflgs);
     if (obj.oartifact) {
+        C.identifyModuleArtifact?.(obj);
         /* can't dual-wield with artifact as secondary weapon */
         if (C.samePtr(obj, C.uswapwep))
             C.untwoweapon();

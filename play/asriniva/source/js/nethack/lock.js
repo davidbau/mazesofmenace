@@ -23,6 +23,7 @@ export function enableLock(environment, layouts) {
     local.extensionDoorMessage = (...args) => environment.extensionDoorMessage?.(...args);
     local.extensionPickLock = (tool,box,x,y) => environment.extensionPickLock?.(address(tool),address(box),x,y);
     local.extensionBox = index => environment.extensionBox?.(index);
+    local.moduleArtifact = index => environment.extensionTypes?.find('artifact', index);
     local.notifyBroken = obj => environment.extensionUseObject?.(text(obj), 'broken');
     for (const [k, v] of Object.entries(abi.layout))
         if (L[k] !== v) throw new Error('Review LOCK ABI ' + k);

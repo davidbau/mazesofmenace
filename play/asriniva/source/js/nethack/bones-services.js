@@ -6,6 +6,7 @@ import abi from './bones-services-abi.json' with { type: 'json' };
 import * as bones from '../ported/bones.js';
 import { withCEnvironment } from '../c-runtime/context.js';
 export function bindBonesServices(environment, local, getContext) {
+    local.levelHasModuleTypes = () => environment.levelHasModuleTypes?.();
     const { services, memory, ctypes, transport } = environment, address = environment.address;
     const text = v => typeof v === 'string' ? services.literal(v) : address(v);
     const resolve = n => environment.hasFunction(n) ? environment.resolve(n) : typeof services[n] ===

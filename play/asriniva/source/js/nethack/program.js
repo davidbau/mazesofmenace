@@ -99,7 +99,7 @@ export function createStandaloneProgram({
     env.enableDoLifecycle(layouts);
     env.enableSaveLifecycle(layouts);
     env.enableLevelPersistence(layouts);
-    env.enableWorms(layouts);
+    const worms = env.enableWorms(layouts);
     env.enableRuntimeInfo(layouts);
     env.enableReport(layouts);
     const turn = env.enableTurnLoop(layouts);
@@ -168,7 +168,7 @@ export function createStandaloneProgram({
     return {
         environment,
         stdio,
-        commandState: { movement: heroMovement.context.state, turn: turn.state },
+        commandState: { movement: heroMovement.context.state, turn: turn.state, worms: worms.state },
         terminal: window.terminal,
         resumeCommand: turn.resumeCommand,
         run(argv = [], {

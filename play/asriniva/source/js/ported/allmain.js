@@ -550,6 +550,8 @@ export function maybe_do_tutorial(C = activeContext())
         C.vision_recalc(0);
         C.docrt();
         C.iflags.nofollowers = C.FALSE;
+    } else {
+        C.readTutorialDecor?.();
     }
 }
 
@@ -560,6 +562,7 @@ export function moveloop(resuming, C = activeContext())
     if (!resuming)
         maybe_do_tutorial(C);
 
+    C.readTutorialDecor?.();
     continueMoveloop(C);
 }
 

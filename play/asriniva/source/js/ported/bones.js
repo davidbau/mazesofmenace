@@ -362,7 +362,7 @@ export function can_make_bones()
         return 0;
     /* don't let multiple restarts generate multiple copies of objects
        in bones files */
-    if (C.discover)
+    if (C.discover || C.levelHasModuleTypes?.())
         return 0;
     return 1;
 }
