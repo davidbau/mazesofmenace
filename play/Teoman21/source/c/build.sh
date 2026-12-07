@@ -15,6 +15,11 @@
 # the headers (include) and the level and data Lua (dat).  The upstream
 # checkout supplies the rest: Lua 5.5 itself (nhlua/lua).
 #
+# The game's other data files (the encyclopedia, rumors, help texts, the
+# empty score files and c/sysconf) are built into the JavaScript as its
+# install directory /nh.  The Lua is not: js/engine.js writes c/nethack/dat
+# into /nh before a game starts, so it is not carried twice.
+#
 # Because the C is the recorder's own C, the PRNG stream, the screen
 # capture (nomux shadow buffer) and every game rule come out the same
 # as in the C recordings.  js/engine.js drives it: keys in, one screen
@@ -158,13 +163,12 @@ for f in "$DATADIR"/*; do
     # skip the binaries and the state the recorder harness clears before a
     # session (scripts/record-session.mjs clearStaleState; it keeps *.lua)
     case "$name" in
-        *.lua) continue ;;   # from c/nethack/dat, below
+        *.lua) continue ;;   # read from c/nethack/dat by js/engine.js
         nethack|recover|record|xlogfile|logfile|livelog|paniclog|perm) continue ;;
         alock.*|block.*|bon*|*.0|*wizard*|*recorder*|*agent*) continue ;;
     esac
     cp "$f" "$D/$name"
 done
-cp "$ROOT"/c/nethack/dat/*.lua "$D/"
 # empty score files, as the recorder harness leaves them before a session
 : > "$D/record"; : > "$D/xlogfile"; : > "$D/logfile"; : > "$D/perm"
 cp "$ROOT/c/sysconf" "$D/sysconf"
