@@ -32,10 +32,9 @@ import { weight } from './weight.js';
 // that decides whether the rest of this file runs.
 //
 // ── WHAT IS PORTED HERE ─────────────────────────────────────────────────────
-// The bones "file" is the same in-memory-plus-VFS-stub arrangement js/save.js
-// already uses for the save file: a module-scoped Map holds the encoded level
-// snapshot; a stub written through js/storage.js carries the key across the
-// across segment changes.
+// The bones file stores its encoded level graph through js/storage.js, like
+// a native save. The host storage carries it across segment changes and the
+// undo journal restores its bytes after an unlink or replacement.
 //
 // @ts-nocheck — js sibling imports.
 import { rn2 } from './rnd.js';

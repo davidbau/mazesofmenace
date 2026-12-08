@@ -529,8 +529,7 @@ export async function newgame() {
      * item" pline and config_error_done()'s summary are swallowed by
      * pline.c:172 and wait_synch() only syncs WIN_MAP: no output, no key. */
     if (g.flags?.debug && g.wizkit && !wizkit_host_readable(g.wizkit)) {
-        /* allmain.c:826 runs before docrt(): with no rc-error report having
-         * painted the screen, raw_printf lands on a blank terminal at row 0. */
+        /* Patch 006 starts a blank capture when raw_printf enters raw mode. */
         const noReport = !g._rawCursorFrozen;
         const cur = g._rawCursorFrozen || [0, 0, 1];
         const rows = noReport ? [''] : String(preInitScreen || g._screen_output || '').split('\n');
@@ -544,7 +543,7 @@ export async function newgame() {
         /* wait_synch() leaves the raw_printf row physically on the terminal;
          * later windows (legacy quote) only erase from their own offx. */
         if (noReport) g._blank_below_window = true;
-        if (noReport) g._map_blanked = true;
+        if (noReport) g._map_blanked = new Set();
         if (noReport) g._topl_sticky = `Access to ${g.wizkit} denied (2).`;
     }
     // C ref: allmain.c newgame():~921 — emit post-init structural state

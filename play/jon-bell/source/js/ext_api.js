@@ -304,7 +304,10 @@ const set_square = (x, y, typ, flags, horizontal) => {
 
 const OPERATIONS = {
     on: ext_listen,
-    'state.get': (mod, key) => cloneData(game.ext.state[mod.id][key]),
+    'state.get': (mod, key) => {
+        const state = game.ext.state[mod.id];
+        return Object.hasOwn(state, key) ? cloneData(state[key]) : undefined;
+    },
     'state.set': (mod, key, value) => { game.ext.state[mod.id][key] = ext_storable(key, value); },
     moves: () => game.moves,
     rn2: (_, n) => rn2(n),

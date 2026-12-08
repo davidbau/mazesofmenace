@@ -96,7 +96,8 @@ function* structures() {
     for (const room of level.rooms ?? [])
         if (room?.hx >= 0) yield ['split_room', [[room.lx, room.ly], [room.hx, room.hy]]];
     for (const region of [game.updest, game.dndest])
-        if (region?.lx) yield ['split_arrival', [[region.lx, region.ly], [region.hx, region.hy]]];
+        for (const p of ['', 'n'])
+            if (region?.[p + 'lx']) yield ['split_arrival', [[region[p + 'lx'], region[p + 'ly']], [region[p + 'hx'], region[p + 'hy']]]];
     for (const trap of level.traps ?? []) {
         const ends = [trap.launch, trap.launch2, trap.teledest].filter((end) => end?.x > 0);
         if (ends.length) yield ['split_trap', [[trap.tx, trap.ty], ...ends.map((end) => [end.x, end.y])]];
@@ -251,6 +252,10 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         if (!area?.lx) continue;
         [area.lx, area.ly] = shift([area.lx, area.ly]);
         [area.hx, area.hy] = shift([area.hx, area.hy]);
+        if (area.nlx) {
+            [area.nlx, area.nly] = shift([area.nlx, area.nly]);
+            [area.nhx, area.nhy] = shift([area.nhx, area.nhy]);
+        }
     }
     // Snapshot engravings before relocating so swapping rectangles cannot clobber each other.
     const engravings = moved.map((sq) => engr_at(...sq));

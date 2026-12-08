@@ -3836,7 +3836,7 @@ function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detect
             ? NO_COLOR : CLR_YELLOW;
     mcol = _monster_customcolor(mndx, !!mon.female,
         mon.mtame && !_hallu ? 'pet' : detectedOnly ? 'detected' : 'normal', mcol);
-    const _pa = (game.iflags?.wc2_petattr | 0) || 7 /* ATR_INVERSE */;
+    const _pa = game.iflags?.wc2_petattr ?? 7 /* ATR_INVERSE */;
     /* wc2_petattr holds C's ATR_* numbering (wintype.h); terminal.js's differ. */
     const petAttr = (mon.mtame && !_hallu && game.iflags?.wc_hilite_pet)
         ? (_pa === 7 ? 1 : _pa === 1 ? 2 : _pa === 4 ? 4 : 0) : 0;
@@ -4566,7 +4566,6 @@ export async function docrt_flags(refresh_flags) {
     if (!game.program_state) game.program_state = {};
     game.program_state.in_docrt = true;
     game._map_blanked = false; /* display.c docrt_flags repaints the physical map */
-    game._map_corner = null;
     cosmic_push_owner_real("docrt_flags");
 
     let skip_to_post = false;
@@ -4830,8 +4829,8 @@ async function _docrt_body(pageTopl, physicalScreen) {
     /* docrt_flags' cls() (display.c:1748) blanks the physical terminal: under
      * delay_flushing it stays blank, whatever a docorner printed before. */
     _PHYS_BLANK.cells.clear();
+    if (game._map_blanked) reset_raw_mode(); // cls() ends the raw-map capture.
     game._map_blanked = false;
-    game._map_corner = null;
     game._statusCornerClips = null; /* docrt's cls() clears the physical screen */
     /* display.c:1748 -> cls() -> wintty.c:1074-1083 clears status too.
      * botl.c:259 can decline the next paint (u.uhp == -1 even while
@@ -5894,9 +5893,14 @@ export function delay_flushing_hold_terminal() {
     game._physBlankToDocrt = true;
     game._levelgenPaintFreeze = null;
 }
+// Raw output clears the physical map without changing gbuf (patch 006).
+function raw_map_blanked(x, y) {
+    return game._map_blanked && !game._map_blanked.has(y * COLNO + x);
+}
 /* The terminal's frozen paint while goto_level's mklev()/losedogs span holds
  * the old flush (see _levelgen_paint_frame); null when no freeze is active. */
 export function levelgen_frozen_cell(x, y) {
+    if (raw_map_blanked(x, y)) return _EMPTY_CAPTURE_CELL;
     const frame = _levelgen_paint_frame();
     if (!frame || !frame.cells) return null;
     return frame.cells.get(y * COLNO + x) ?? _EMPTY_CAPTURE_CELL;
@@ -6028,7 +6032,7 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
                  * prints it; cells outside docorner retain their old paint.
                  * Pet highlighting takes precedence over inverse attributes. */
                 if (loc.disp_mon_kind === 'pet') {
-                    const _pa = (game.iflags?.wc2_petattr | 0) || 7;
+                    const _pa = game.iflags?.wc2_petattr ?? 7;
                     loc.disp_attr = game.iflags?.wc_hilite_pet
                         ? (_pa === 7 ? 1 : _pa === 1 ? 2 : _pa === 4 ? 4 : 0)
                         : _wizmgender_attr(loc.disp_mon_female);
@@ -6045,6 +6049,7 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
                     loc.disp_color = game.iflags?.use_color === false
                         ? NO_COLOR : loc.disp_glyphmap_color;
                 const _fc = _buffered_capture_cell(loc, x, y);
+                if (game._map_blanked) game._map_blanked.add(key);
                 loc.disp_flushed_cell = _fc;
                 loc.disp_flush_epoch = _flush_epoch;
                 if (_fc.ch !== ROGUE_HERO_CH && _needs_epyx_phys())
@@ -6079,6 +6084,7 @@ function _needs_epyx_phys() {
     return !!game.go?.ov_primary_syms?.some(b => b && (b & 0x7f) < 0x20);
 }
 function _snapCellAt(x, y, trackEpyx = _needs_epyx_phys()) {
+    if (raw_map_blanked(x, y)) return _EMPTY_CAPTURE_CELL;
     const snap = (game._inMovemonMore && game._paintedSnapshot) ? game._paintedSnapshot
                : (_levelgen_paint_frame() || (game._physBlankToDocrt ? _PHYS_BLANK : null));
     if (snap) {
@@ -6144,7 +6150,7 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
     const heroY = heroColor ? u?.uy | 0 : -1;
     const petAttrVal = (game.iflags?.wc_hilite_pet ? (game.iflags?.wc2_petattr ?? 7) : 0);
     const live = !(game._inMovemonMore && game._paintedSnapshot)
-        && !game._levelgenPaintFreeze && !game._physBlankToDocrt && !game._epyxPhys;
+        && !game._levelgenPaintFreeze && !game._physBlankToDocrt && !game._epyxPhys && !game._map_blanked;
     const version = game.level ? _map_paint_cache(game.level).versions[y] : -1;
     const sameMode = cache.rogueMap === rogueMap && cache.rogueColor === rogueColor
         && cache.decAllowed === decAllowed && cache.heroColor === heroColor
@@ -10259,8 +10265,10 @@ function _buildScreenOutput() {
          * bytes.  The extended-command echo already includes that separator
          * in _pending_message.  Do not append another space at column 79:
          * topl.c:331-332 wraps only BEFORE writing the next character. */
-        if (_topl_visualLen(promptLine) > TOPL_CO - 1) {
+        if (promptLine.includes('\n') || _topl_visualLen(promptLine) > TOPL_CO - 1) {
             _buildScreenOutputWithMoreRows(_topl_hardwrap(promptLine));
+            if (game._importedMessageWindow)
+                display.setCursor(game.u.ux - 1, map_curs_row(game.u.uy));
             return;
         }
     }
@@ -10284,12 +10292,11 @@ function _buildScreenOutput() {
     // Rows 1-21: map (rendered with DEC + ANSI, per-row SO/SI)
     /* wintty.c:3814 — with 3 status rows the map window loses its last row. */
     /* `_map_blanked`: read_wizkit()'s raw_printf/wait_synch (files.c:2487) left
-     * the physical terminal blank; tty repaints map cells only from newsym()
-     * changes or docrt(), so the map stays blank until the next docrt. */
+     * the physical terminal blank; only flushed glyph changes and docorner()
+     * repaint cells until the next docrt. */
     const _rows3 = _threeStatusLines();
     for (let y = 0; y < (_rows3 ? ROWNO - 1 : ROWNO); y++) {
-        output += (game._map_blanked && !(game._map_corner && y + 1 < game._map_corner.ymax)
-            ? '' : render_map_row(y)) + '\n';
+        output += render_map_row(y) + '\n';
     }
     // Row 22-23: status
     /* C's tutorial gamestate memcpy restores the live hero before the next
@@ -10866,14 +10873,12 @@ export function raw_more_background(output, status2 = _statusLine2()) {
     /* read_wizkit()'s raw_printf starts a blank nomux capture (patch 006).
      * Later bot() paints only the changed AC field; more() retains the rest
      * of that background (wintty.c tty_status_update, files.c:2487). */
-    if (g._map_blanked && !_threeStatusLines()) {
+    if (g._map_blanked) {
         const rows = output.split('\n');
-        const moreRows = rows.findIndex(r => r.endsWith('--More--')) + 1;
-        /* docorner() of the dismissed legacy window repainted the rows it
-         * covered (_map_corner); everything else is still blank. */
-        const keep = g._map_corner ? Math.min(g._map_corner.ymax, 22) : moreRows;
-        const blanked = rows.slice(0, Math.max(moreRows, keep));
-        while (blanked.length < 23) blanked.push('');
+        const statusRow = _threeStatusLines() ? 22 : 23;
+        const blanked = rows.slice(0, statusRow - 1);
+        while (blanked.length < statusRow) blanked.push('');
+        if (statusRow === 22) status2 = rows[22];
         /* the AC field sits at its column in status line 2 (botl.c) */
         const ac = /AC:-?\d+/.exec(status2.replace(/\x1b\[[0-9;]*m/g, ''));
         blanked.push(ac ? `\x1b[${ac.index}C${ac[0]}` : '');
@@ -14779,6 +14784,11 @@ function _flush_screen_repaint(mode) {
      * montelecontrol rloc from baalz_fixup inside mklev).  The pending forced
      * glyph is left for the first unsuppressed flush. */
     const _mapSuppressed = !!suppress_map_output();
+    if (game._map_blanked && !delayHeld && !_mapSuppressed)
+        for (let y = 0; y < ROWNO; y++)
+            for (let x = 1; x < COLNO; x++)
+                if (game.level.at(x, y)?.disp_gnew_epoch === _flush_epoch)
+                    game._map_blanked.add(y * COLNO + x);
     let _forcedCurs = _mapSuppressed ? null : _take_forced_gnew_cursor();
     const _gnewCurs = !mode && !_mapSuppressed ? _last_changed_gnew_cursor() : null;
     if (_gnewCurs && (!_forcedCurs

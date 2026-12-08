@@ -67,6 +67,7 @@
 // may import it.  ext_api.js and ext_types.js are dynamically imported only
 // when a game enables modules; ordinary NetHack never loads them.
 import { game } from './gstate.js';
+import { DUNGEON_LUA_TABLE } from './dungeon_data.js';
 
 const MODULE_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\/-]+\.mjs$/;
 const isString = (pattern) => (value) => typeof value === 'string' && pattern.test(value);
@@ -181,10 +182,12 @@ export function ext_configure(jsModules = []) {
     listing = jsModules.map((record) => {
         const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
         const { id, entry, files } = record ?? {};
-        if (Object.keys(record ?? {}).sort().join() !== 'entry,files,id' || typeof files !== 'object')
+        if (Object.keys(record ?? {}).sort().join() !== 'entry,files,id' || !files || typeof files !== 'object' || Array.isArray(files))
             refuse('bad record');
-        for (const path of Object.keys(files))
+        for (const [path, text] of Object.entries(files)) {
             if (path !== 'module.json' && !MODULE_PATH.test(path)) refuse(`bad path ${path}`);
+            if (typeof text !== 'string') refuse(`bad text ${path}`);
+        }
         if (typeof files[entry] !== 'string') refuse('missing entry');
         let json;
         try { json = JSON.parse(files['module.json']); } catch { refuse('bad module.json'); }
@@ -192,7 +195,7 @@ export function ext_configure(jsModules = []) {
         for (const [field, valid] of Object.entries(MODULE_JSON))
             if (!valid(json[field])) refuse(`bad module.json "${field}"`);
         for (const field of Object.keys(json))
-            if (!(field in MODULE_JSON)) refuse(`extra module.json "${field}"`);
+            if (!Object.hasOwn(MODULE_JSON, field)) refuse(`extra module.json "${field}"`);
         if (json.id !== id || json.entry !== entry) refuse('id/entry mismatch');
         return { ...json, files };
     });
@@ -371,14 +374,16 @@ function check_definition(mod) {
     const keyed = (field) => { const keys = levels.map((level) => level[field]).filter((key) => key !== undefined);
         return distinct(keys) && keys.every(isString(STATE_KEY)); };
     const waterArea = (a) => Array.isArray(a) && a.length === 4 && a.every(Number.isInteger)
-        && a[0] >= 1 && a[2] <= 79 && a[0] <= a[2] && a[1] >= 0 && a[3] <= 20 && a[1] <= a[3];
+        && a[0] >= 0 && a[2] <= 79 && a[0] <= a[2] && a[1] >= 0 && a[3] <= 20 && a[1] <= a[3];
+    const nativeLevel = (id) => DUNGEON_LUA_TABLE.some((d) => d.levels.some((l) =>
+        id === l.name || Array.from({ length: l.nlevels ?? 0 }, (_, i) => `${l.name}-${i + 1}`).includes(id)));
     const valid = only(definition, DEFINITION_FIELDS) && isString(BRANCH_ID)(definition.id)
         && title(definition.displayName) && optional(definition.rulesName, title) && definition.direction === 'up'
         && Array.isArray(levels) && levels.length >= 1 && levels.length <= 5 && distinct(levels.map((level) => level.id))
         && ['completionState', 'floatState', 'stashState', 'reflectionState'].every(keyed)
         && Array.isArray(conducts) && conducts.length <= 4 && distinct(conducts.map((conduct) => conduct.state))
         && conducts.every(({ state, text }) => isString(STATE_KEY)(state) && isString(/^[ -~]{1,60}$/)(text))
-        && levels.every((level) => only(level, LEVEL_FIELDS) && isString(BRANCH_ID)(level.id)
+        && levels.every((level) => only(level, LEVEL_FIELDS) && isString(BRANCH_ID)(level.id) && !nativeLevel(level.id)
             && level.completionState !== undefined && typeof level.build === 'function' && optional(level.displayName, title)
             && optional(level.waterNames, (names) => Array.isArray(names) && names.length > 0
                 && names.every(({ name, area }) => isString(/^[a-z][a-z ]{0,29}$/)(name) && optional(area, waterArea))));

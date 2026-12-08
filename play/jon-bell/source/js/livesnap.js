@@ -1026,6 +1026,11 @@ export async function importPortableSave(record) {
         owner[key] = Object.assign(new String(owner[key]), { bytes });
     }
     const { global, presentation } = parts, ctx = Object.assign(importContext(), { global, billObjects: global.ordering.billObjects, referenceGnuErePatterns: !presentation?.extensions?.[TTY_EXTENSION] });
+    const savedModules = global.extensions?.[MODULES]?.modules ?? [], loadedModules = ext_loaded();
+    if (savedModules.length !== loadedModules.length || savedModules.some(({ id, version, namespace }, i) => {
+        const loaded = loadedModules[i];
+        return id !== loaded.id || version !== loaded.version || namespace !== (loaded.content?.namespace ?? null);
+    })) throw new Error('livesnap: saved module identity or order differs');
     game._livesnapGameId = manifest.gameId;
     game.iflags.undo = record.settings?.historyEnabled !== false;
     restoreDungeonMetadata(global.dungeon, global.knowledge, ctx);

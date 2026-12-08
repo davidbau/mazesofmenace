@@ -253,7 +253,8 @@ export const IDENTITY = mapped('identityState', {
     heroSequence: 'hero_seq',
 });
 export const TIME = mapped('timeState', {
-    moves: 'moves', turnSequence: 'moves', elapsedSimulationSeconds: constant('0'),
+    // The host's turn sequence is not the authoritative NetHack move counter.
+    moves: 'moves', turnSequence: ['moves', { enc: int64.enc, dec: () => undefined }], elapsedSimulationSeconds: constant('0'),
     birthDatetime: ['u.ubirthday', { enc: s => new Date(s * 1000).toISOString().replace('.000', ''), dec: w => Date.parse(w) / 1000 }],
     realTimeSeconds: 'urealtime.realtime',
 });

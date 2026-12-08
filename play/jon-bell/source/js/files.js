@@ -116,48 +116,35 @@ export function nh_basename(fname, keep_suffix) {
  * read agree, and that the key is per-LEVEL (a hero who dies on Dlvl 3 leaves
  * bones only on Dlvl 3).
  *
- * The BODY in the VFS is a stub, exactly as js/save.js:322 writes "NHSAVE 1\n…":
- * the encoded level stays in `bonesStore` below, keyed by the id in the stub.
+ * The VFS owns the encoded level, as it owns native save files. Discarding
+ * host storage therefore releases its bones too; undo journals the same bytes.
  * Each read decodes a detached graph, so gameplay cannot alter a retained
  * bones file. */
-const bonesStore = new Map();
-
-let bonesSerial = 0;
-
 /* C files.c:1319 open_bonesfile(lev, &bonesid) — returns NULL when no bones
- * file exists for this level.  Here: the stub body plus the resolved snapshot,
+ * file exists for this level.  Here: the decoded snapshot and bones id,
  * or null. */
 export function open_bonesfile(uz) {
     const body = vfsReadFile(bones_filename(uz));
     if (typeof body !== 'string')
         return null;
     const lines = body.split('\n');
-    if (lines[0] !== 'NHBONES 1')
-        return null;
-    const snap = bonesStore.get(lines[2]);
-    if (!snap)
+    if (lines[0] !== 'NHBONES 2')
         return null;
     /* C bones.c:707 getlev() reads fresh allocations from the file on every
      * load.  In particular, declining "Unlink bones?" must leave the file
      * unchanged by renumbering, stair reversal, and subsequent gameplay. */
-    return { bonesid: lines[1], key: lines[2], snap: decode_save_graph(snap) };
+    try { return { bonesid: lines[1], snap: decode_save_graph(lines[2]) }; }
+    catch { return null; }
 }
 
 /* C files.c:1359 create_bonesfile() + :1400 commit_bonesfile(). */
 export function create_bonesfile(uz, bonesid, snap) {
-    const key = `b${++bonesSerial}`;
     /* C bones.c:621 savelev() writes bytes, not aliases into the live level. */
-    bonesStore.set(key, encode_save_graph(snap));
-    if (!vfsWriteFile(bones_filename(uz), `NHBONES 1\n${bonesid}\n${key}\n`)) {
-        bonesStore.delete(key);
-        return false;
-    }
-    return true;
+    return vfsWriteFile(bones_filename(uz), `NHBONES 2\n${bonesid}\n${encode_save_graph(snap)}\n`);
 }
 
 /* C files.c:1420 delete_bonesfile(). */
 export function delete_bonesfile(uz) {
-    /* The level stays in bonesStore: undo can put the file back. */
     return vfsDeleteFile(bones_filename(uz));
 }
 

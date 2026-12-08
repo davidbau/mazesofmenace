@@ -142,11 +142,8 @@ function format_legacy_text(template, roleIdx, alignType, female) {
 // Returns { str: string, endCol: number } where endCol is the 0-indexed column
 // after the last character rendered.
 function render_map_row_clipped(y, clipX) {
-    /* A dismissed legacy window's docorner() repaints the map rows it covered
-     * (wintty.c tty_dismiss_nhwindow, ymax = maxrow+1) even after read_wizkit()
-     * blanked the terminal: js/com_pager.js sets `_map_corner`. */
-    if (!game.level || (game._map_blanked
-        && !(game._map_corner && y + 1 < game._map_corner.ymax)))
+    /* Per-cell capture state retains only the part docorner() repainted. */
+    if (!game.level)
         return { str: '', endCol: 0 };
     /* Screen row y + 1 shows map row y + clipy under CLIPPING (wintty.c:
      * 2120-2122, 3869-3871; js/display.js tty_cliparound). */
@@ -1378,8 +1375,7 @@ export async function com_pager_legacy(pauper = false, preInitAc = 0, preInitPw 
             + _encode_blank_runs(String(ln).replace(/\s+$/, ''))).join('\n')
         : build_window_screen(windowLines.map((ln, i) => (i === windowLines.length - 1 ? ln : tty_text_window_utf8_line(ln))),
             WIN_COL, preInitAc, undefined, preInitPw); /* wintty.c:1943 process_text_window */
-    /* allmain.c:826 read_wizkit() ran before the first docrt()/bot(): the map
-     * and status rows below the window have never been painted. */
+    /* read_wizkit() starts a blank raw capture; only this window is painted. */
     if (g._blank_below_window) {
         g._blank_below_window = false;
         screenOutput = screenOutput.split('\n').slice(0, windowLines.length).join('\n');
@@ -1404,8 +1400,6 @@ export async function com_pager_legacy(pauper = false, preInitAc = 0, preInitPw 
     await await_more_dismiss(_show);
     if (!fullScreen)
         docorner_blank_utf8_captures(WIN_COL - 1, windowLines.length);
-    if (g._map_blanked && !fullScreen)
-        g._map_corner = { xmin: WIN_COL, ymax: windowLines.length };
     // C ref: questpgr.c:597-608 com_pager_core — after deliver_by_window, the
     // "legacy"/"pauper_legacy" entry carries a `synopsis` that is added to the
     // message history ring (putmsghistory(out_line, FALSE)) but never displayed
