@@ -1,4 +1,4 @@
-import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
+import { object_material } from './mkobj_erosion_meta.js';
 // ext_api.js — the bound `api` surface that extension modules call during
 // install(api), build(api), and gameplay hooks (phase2/extensions/API.md).
 //
@@ -7,7 +7,7 @@ import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 //     and plain-copy semantic views `object_view` / `monster_view` (registered on
 //     `ext_views` so ext_host.js hook dispatchers never leak engine structs).
 //   - Section 4 ("Level Construction"): api.des.* (19 operations) and
-//     api.selection.area, bridged to sp_lev.js via `levelDesignLuaValue()` and `levelDesignWithCoordinateOrigin()`.
+//     api.selection.area, bridged to sp_lev.js via `lua_value()` and `des_call()`.
 //     Coordinates are origin-relative inside build(api) (`game.gc.coder` active)
 //     and absolute (0, 0) at runtime (temporary coder with saved level.flags).
 //   - Section 5 ("Runtime Queries and Effects"):
@@ -28,7 +28,7 @@ import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 //     unprovided property access); `ext_provides(name)` lets ext_host.js
 //     statically refuse modules referencing unsupported operations before start.
 //   - `selections` (WeakSet): marks opaque l_selection_fillrect handles from
-//     api.selection.area so `levelDesignLuaValue()` passes them straight to sp_lev.js.
+//     api.selection.area so `lua_value()` passes them straight to sp_lev.js.
 //   - `game.ext.making`: temporary module type id read by mkobj.js during
 //     mksobj() / des.object() so newly created `like` objects receive `obj.mod_id`.
 //   - `game.ext.transfer`: `{ at }` landing paired with schedule_goto() so
@@ -52,7 +52,7 @@ import { place_monster } from './steed.js';
 import { hurtle } from './dothrow.js';
 import { In_W_tower_wz as In_W_tower } from './dochug.js';
 import { obj_extract_self, place_object, mksobj, weight, bless, curse, unbless, uncurse, add_to_migration, add_to_container } from './mkobj.js';
-import { hold_another_object, useup, useupf, update_inventory, freeinv, sobj_at } from './invent.js';
+import { hold_another_object, useup, useupf, update_inventory, freeinv } from './invent.js';
 import { oname, christen_monst } from './do_name.js';
 import { discover_artifact, exist_artifact } from './artifact.js';
 import { _artiexist, The, aobjnam } from './objnam.js';
@@ -64,7 +64,7 @@ import { _obstructed_stub as obstructed } from './lock.js';
 import { liquid_flow_ } from './dig.js';
 import { tamedog, migrate_to_level } from './dog.js';
 import { dunlevs_in_dungeon, ledger_no, on_level } from './dungeon.js';
-import { map_background, map_object, map_trap, canspotmon, Hallucination, newsym, native_newsym, show_reflection, display_glyph_number } from './display.js';
+import { canspotmon, Hallucination, newsym, native_newsym, show_reflection, display_glyph_number } from './display.js';
 import { LOADSYMS } from './symbols.js';
 import { colornames } from './coloratt.js';
 import { NO_COLOR } from './terminal.js';
@@ -72,6 +72,7 @@ import { cansee, Blind, recalc_block_point, vision_recalc } from './vision.js';
 import { acurr } from './attrib.js';
 import { dist2 } from './hacklib.js';
 import { t_at } from './trap.js';
+import { premap_detect } from './detect.js';
 import { stairway_at } from './stairs.js';
 import { levltyp } from './wizcmds.js';
 import { isok, IS_DOOR, IS_WALL, ACCESSIBLE, TEMP_LIT, In_endgame, In_sokoban, A_DEX, A_CHA, OBJ_FLOOR, OBJ_FREE,
@@ -79,7 +80,7 @@ import { isok, IS_DOOR, IS_WALL, ACCESSIBLE, TEMP_LIT, In_endgame, In_sokoban, A
     FOUNTAIN, THRONE, SINK, ALTAR, LAVAPOOL, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED,
     ONAME, MGIVENNAME, COLNO, ROWNO, OBJ_INVENT, W_WEP, W_SWAPWEP, W_QUIVER, ONAME_LEVEL_DEF, ONAME_KNOW_ARTI,
     MIGR_RANDOM, MIGR_NOBREAK, MIGR_EXACT_XY, LR_UPTELE, NO_MINVENT, MM_NOMSG, MM_ANGRY, GP_AVOID_MONPOS,
-    SVALL, W_NONDIGGABLE, W_NONPASSWALL, BOULDER, ACH_SOKO_PRIZE, SYM_PCHAR } from './const.js';
+    ACH_SOKO_PRIZE, SYM_PCHAR } from './const.js';
 import * as SPLEV from './sp_lev.js';
 import { l_selection_fillrect } from './nhlsel.js';
 import { LuaTable } from './lua/interp.js';
@@ -94,7 +95,7 @@ function object_view(obj) {
     return {
         oid: obj.o_id, id: type?.name ?? OC_NAME[obj.otyp], type: type?.id ?? OC_NAME[obj.otyp],
         quantity: obj.quan, class: def_oc_syms_chars[obj.oclass],
-        material: MATERIAL_NAMES[(type?.material ?? MKOBJ_OC_MATERIAL[obj.otyp | 0]) | 0],
+        material: MATERIAL_NAMES[object_material(obj)],
         called: ONAME(obj) || null, eroded: obj.oeroded | 0,
         artifact: ext_artifact(obj)?.id ?? null,
         locked: !!obj.olocked, broken: !!obj.obroken,
@@ -134,17 +135,6 @@ const TERRAIN_FLAGS = {
     [ALTAR]: { shrine: 8 }, [THRONE]: { looted: 1 }, [TREE]: { looted: 1, swarm: 2 },
     [FOUNTAIN]: { looted: 1, warned: 2 }, [SINK]: { pudding: 1, dishwasher: 2, ring: 4 },
 };
-
-function getmap(x, y) {
-    const loc = on_map(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
-    for (const [k, bit] of Object.entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
-    if (typ === DOOR) flags.nodoor = bits === D_NODOOR;
-    const stair = (typ === STAIRS || typ === LADDER) && stairway_at(x, y);
-    if (stair) flags.up = !!stair.up;
-    return { glyph: display_glyph_number(loc.remembered_glyph ?? { cls: 'unexplored' }, loc), typ, typ_name: levltyp[typ], mapchr: mapchr(typ), seenv: loc.seenv | 0,
-        horizontal: !!loc.horizontal, lit: !!loc.lit, waslit: !!loc.waslit, roomno: loc.roomno | 0,
-        edge: !!loc.edge, candig: !!loc.candig, has_trap: !!t_at(x, y), flags };
-}
 
 // api.map.setStructure's kinds: the terrain type and door state of each.
 const STRUCTURES = { 'vertical wall': [VWALL, 0], 'horizontal wall': [HWALL, 0], 'iron bars': [IRONBARS, 0],
@@ -220,10 +210,10 @@ async function make_object(spec) {
 
 // "Kept artifact" protocol (API.md Section 5, api.consume & api.createObject):
 // api.consume() zeroes every origin bit while keeping `exists: 1` so wishes
-// still see the artifact as existing; api.createObject() recognizes `is_consumed_artifact_kept_from_wishes()`
+// still see the artifact as existing; api.createObject() recognizes `kept_artifact()`
 // so the owning module can recreate it later (e.g. egg <-> canary in Quendor).
 const CONSUMED_ARTIFACT_ORIGIN_BITS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
-const is_consumed_artifact_kept_from_wishes = (record) => !!record?.exists && Object.keys(CONSUMED_ARTIFACT_ORIGIN_BITS).every((bit) => !record[bit]);
+const kept_artifact = (record) => !!record?.exists && Object.keys(CONSUMED_ARTIFACT_ORIGIN_BITS).every((bit) => !record[bit]);
 
 // api.passage's lines: at most 76 characters, broken at the last space.
 function passage_lines(line) {
@@ -243,11 +233,11 @@ Object.assign(ext_views, { monster: monster_view, object: object_view });
 // from Lua: arrays and plain records become Lua tables; a selection made by
 // api.selection.area is the engine's own and passes as it is.
 const selections = new WeakSet();
-function levelDesignLuaValue(value) {
+function lua_value(value) {
     if (value === null || typeof value !== 'object' || selections.has(value)) return value;
     const table = new LuaTable();
     for (const [key, member] of Object.entries(value))
-        if (member !== undefined) table.set(Array.isArray(value) ? Number(key) + 1 : key, levelDesignLuaValue(member));
+        if (member !== undefined) table.set(Array.isArray(value) ? Number(key) + 1 : key, lua_value(member));
     return table;
 }
 
@@ -255,7 +245,7 @@ function levelDesignLuaValue(value) {
 // load_special() made is active and coordinates are relative to the map's
 // origin.  At any other time the call gets a coder of its own with origin
 // (0, 0), which must leave the live level's flags as they were.
-async function levelDesignWithCoordinateOrigin(name, ...args) {
+async function des_call(name, ...args) {
     const building = !!game.gc.coder, flags = { ...game.level.flags }, map = game.splev_map;
     if (!building) {
         SPLEV.create_des_coder();
@@ -263,7 +253,7 @@ async function levelDesignWithCoordinateOrigin(name, ...args) {
         Object.assign(game.gy, { ystart: 0, ysize: ROWNO });
     }
     try {
-        return await SPLEV[`lspo_${name}`](...args.map(levelDesignLuaValue));
+        return await SPLEV[`lspo_${name}`](...args.map(lua_value));
     } finally {
         if (!building) {
             Object.assign(game.level.flags, flags);
@@ -332,12 +322,8 @@ const OPERATIONS = {
         return mon ? monster_view(mon) : null;
     },
     // Floor objects oldest-placed first (game.fobj is prepended newest-first).
-    objects_at: (_, x, y) => {
-        const items = [];
-        for (let obj = game.fobj; obj; obj = obj.nobj)
-            if (obj.ox === x && obj.oy === y) items.push(object_view(obj));
-        return items.reverse();
-    },
+    objects_at: (_, x, y) => obj_chain(game.fobj)
+        .filter((obj) => obj.ox === x && obj.oy === y).map(object_view).reverse(),
     'monster.current': (mod, mid) => {
         const mon = own_monster(mod, mid);
         return mon ? { ...monster_view(mon), hp: mon.mhp, max_hp: mon.mhpmax } : null;
@@ -428,7 +414,7 @@ const OPERATIONS = {
         let obj = await make_object(spec);
         if (artifact) {
             const existence = _artiexist();
-            if (exist_artifact(obj.otyp, artifact.name, obj.mod_id) && !is_consumed_artifact_kept_from_wishes(existence[artifact.index])) {
+            if (exist_artifact(obj.otyp, artifact.name, obj.mod_id) && !kept_artifact(existence[artifact.index])) {
                 await obfree(obj, null);
                 return null;
             }
@@ -573,7 +559,16 @@ const OPERATIONS = {
         return true;
     }),
 
-    'map.getmap': (_, x, y) => getmap(x, y),
+    'map.getmap': (_, x, y) => {
+        const loc = on_map(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
+        for (const [k, bit] of Object.entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
+        if (typ === DOOR) flags.nodoor = bits === D_NODOOR;
+        const stair = (typ === STAIRS || typ === LADDER) && stairway_at(x, y);
+        if (stair) flags.up = !!stair.up;
+        return { glyph: display_glyph_number(loc.remembered_glyph ?? { cls: 'unexplored' }, loc), typ, typ_name: levltyp[typ], mapchr: mapchr(typ), seenv: loc.seenv | 0,
+            horizontal: !!loc.horizontal, lit: !!loc.lit, waslit: !!loc.waslit, roomno: loc.roomno | 0,
+            edge: !!loc.edge, candig: !!loc.candig, has_trap: !!t_at(x, y), flags };
+    },
     'map.isLit': (_, x, y) => !!on_map(x, y).lit || !!(game.viz_array[y][x] & TEMP_LIT),
     // Set, replace, or clear (text === null) the farlook/landmark map_description
     // at absolute (x, y) in `game.level.mapdesc["x,y"]`, then redraw via newsym (0 RNG).
@@ -616,23 +611,9 @@ const OPERATIONS = {
         on_map(x1, y1);
         on_map(x2, y2);
         require_ok(x1 <= x2 && y1 <= y2, 'bad rect');
-        const each = (visit) => { for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++) visit(x, y, game.level.at(x, y)); };
-        each((x, y, loc) => {
-            if (loc.typ === STONE && (loc.wall_info & (W_NONDIGGABLE | W_NONPASSWALL))) return;
-            loc.seenv = SVALL;
-            // Keep live `waslit` on currently visible squares so save/restore vision agrees.
-            if (!cansee(x, y)) loc.waslit = true;
-            if (loc.typ === SDOOR) loc.wall_info = 0;
-            map_background(x, y, 1);
-            const boulder = sobj_at(BOULDER, x, y);
-            if (boulder) map_object(boulder, 1);
-        });
-        for (const trap of chain(game.ftrap, 'ntrap')) {
-            if (trap.tx < x1 || trap.tx > x2 || trap.ty < y1 || trap.ty > y2) continue;
-            trap.tseen = 1;
-            map_trap(trap, 1);
-        }
-        each((x, y) => { if (cansee(x, y) || (x === game.u.ux && y === game.u.uy)) newsym(x, y); });
+        premap_detect([x1, y1, x2, y2]);
+        for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++)
+            if (cansee(x, y) || (x === game.u.ux && y === game.u.uy)) newsym(x, y);
     },
     // Turn rock, floor, a wall or water into floor or water, with NetHack's
     // own consequences for whoever and whatever is there.
@@ -675,7 +656,7 @@ const OPERATIONS = {
         return true;
     },
 
-    ...Object.fromEntries(DES_PLAIN.map((name) => [`des.${name}`, (_, ...args) => levelDesignWithCoordinateOrigin(name, ...args)])),
+    ...Object.fromEntries(DES_PLAIN.map((name) => [`des.${name}`, (_, ...args) => des_call(name, ...args)])),
     'selection.area': (_, ...corners) => {
         const selection = l_selection_fillrect(...corners);
         selections.add(selection);
@@ -686,7 +667,7 @@ const OPERATIONS = {
     // container frame is pushed, then spo_pop_container() closes it.
     'des.object': async (_, spec) => {
         const type = ext_types.objects[spec?.id];
-        const made = await with_making(type, () => levelDesignWithCoordinateOrigin('object', native_spec(spec, type && OC_NAME[type.like])));
+        const made = await with_making(type, () => des_call('object', native_spec(spec, type && OC_NAME[type.like])));
         const view = made.obj && object_view(made.obj);
         if (typeof spec?.contents === 'function') await spec.contents(view);
         if (made.isContainer) SPLEV.spo_pop_container();
@@ -695,7 +676,7 @@ const OPERATIONS = {
     // A module monster resolves by its registered pmnames name; `inventory` runs
     // before spo_end_moninvent() (which calls m_dowear).
     'des.monster': async (_, spec) => {
-        const made = await levelDesignWithCoordinateOrigin('monster', native_spec(spec, monster_named(spec?.id)?.name));
+        const made = await des_call('monster', native_spec(spec, monster_named(spec?.id)?.name));
         const view = made.mtmp && monster_view(made.mtmp);
         if (made.hasCustomInvent && typeof spec?.inventory === 'function') {
             await spec.inventory(view);
@@ -705,7 +686,7 @@ const OPERATIONS = {
     },
     'des.trap': async (_, spec) => {
         const building = !!game.gc.coder;
-        await levelDesignWithCoordinateOrigin('trap', spec);
+        await des_call('trap', spec);
         if (!building) newsym(...(spec.coord ?? [spec.x, spec.y]));
     },
     'des.map_description': (_, { x, y, text, glyph, color }) => {
@@ -722,23 +703,20 @@ export const ext_provides = (name) => Object.keys(OPERATIONS).some((known) => kn
 
 // Wrap `api` and each sub-namespace in a Proxy so accessing an unprovided
 // operation (even through an alias or destructuring) throws ExtensionError.
-function guard_api(target, prefix, modId) {
-    return new Proxy(target, {
+export function ext_api(mod) {
+    const modId = mod.id;
+    const guard = (target, prefix) => new Proxy(target, {
         get(obj, prop) {
             if (prop in obj) return obj[prop];
             if (typeof prop === 'string' && prop !== 'then')
                 throw new ExtensionError(`extension ${modId}: it uses ${prefix}.${prop}, which this host does not provide`);
         },
     });
-}
-
-export function ext_api(mod) {
     const api = {};
     for (const [name, operation] of Object.entries(OPERATIONS)) {
-        const path = name.split('.'), last = path.pop();
-        path.reduce((group, part) => (group[part] ??= {}), api)[last] = operation.bind(null, mod);
+        const [group, key] = name.split('.');
+        const target = key ? (api[group] ??= guard({}, `api.${group}`)) : api;
+        target[key ?? group] = operation.bind(null, mod);
     }
-    for (const [key, value] of Object.entries(api))
-        if (typeof value === 'object') api[key] = guard_api(value, `api.${key}`, mod.id);
-    return guard_api(api, 'api', mod.id);
+    return guard(api, 'api');
 }

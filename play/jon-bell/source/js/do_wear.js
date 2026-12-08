@@ -2094,7 +2094,7 @@ export function bimanual(otmp) {
 const LEATHER_MAT_DW = 7;
 export function is_flimsy(otmp) {
     if (!otmp) return false;
-    return ((object_material(otmp) | 0) <= LEATHER_MAT_DW)
+    return (object_material(otmp) <= LEATHER_MAT_DW)
         || (otmp.otyp | 0) === RUBBER_HOSE_DW;
 }
 /* C ref: youprop.h:112 Glib — u.uprops[GLIB].intrinsic. */

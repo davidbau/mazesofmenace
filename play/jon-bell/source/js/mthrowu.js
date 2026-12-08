@@ -169,7 +169,7 @@ export async function thitu(tlev, dam, otmp, name) {
         otmp = null; /* C mthrowu.c:138 *objp = obj = 0; scatter() caller in js/explode.js:1048 clears stmp.obj */
         return 1;
     }
-    if (otmp && (object_material(otmp) | 0) === SILVER) {
+    if (otmp && object_material(otmp) === SILVER) {
         const hs = ((u.ulycn ?? -1) | 0) >= 0
             || (game.youmonst && game.youmonst.data
                 && !!hates_silver_thitu(game.youmonst.data));
@@ -1162,7 +1162,7 @@ export async function ohitmon(mtmp, otmp, range, verbose) {
         return true;
     } else {
         /* ── HIT ── C:371-500 */
-        const material = object_material(otmp) | 0;
+        const material = object_material(otmp);
         const harmless = (stone_missile_mu(otmp) && passes_rocks_mu(mtmp.data));
 
         damage = dmgval(otmp, mtmp);
@@ -1337,7 +1337,7 @@ function passes_rocks_mu(ptr) {
  * material, and defsym.h:470 RING_CLASS 4. */
 function stone_missile_mu(o) {
     const GEMSTONE = 20, MINERAL = 21, RING_CLASS = 4;
-    const m = object_material(o) | 0;
+    const m = object_material(o);
     return (m === GEMSTONE || m === MINERAL) && (o.oclass | 0) !== RING_CLASS;
 }
 

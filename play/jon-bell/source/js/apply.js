@@ -9,6 +9,7 @@ import { update_inventory } from './invent.js';
 import { ext_object_used } from './invent.js';
 import { ext_obj } from './ext_host.js';
 import { obj_extract_self } from './mkobj.js';
+import { clear_splitobjs } from './mkobj.js';
 import { sobj_at } from './invent.js';
 import { change_luck } from './attrib.js'; // relocate-fns
 import { BUFSZ, ECMD_TIME, HALLUC, HALLUC_RES, M_AP_TYPMASK, NO_TRAP_FLAGS, PLNMSG_MON_TAKES_OFF_ITEM, RLOC_MSG, RLOC_NONE } from './const.js'; // relocate-fns
@@ -2746,6 +2747,7 @@ export async function doapply() {
              * "prompt " in gp.prevmsg, so a later Norep() of the same text as the
              * message BEFORE the prompt (makemon.c:1492) is not read as a repeat. */
             g._prevmsg = qbuf + ' ';
+            g.iflags.last_msg = 0; // C pline.c:281, custompline overrides MSGTYPE hiding.
             await flush_screen(1);
             set_cursor(qbuf.length + 1, 0);
             /* C topl.c:537-539 — tty_yn_function rewrites gt.toplines as
@@ -3017,6 +3019,7 @@ export async function doapply() {
             let _swapSetDone = false, _swapExtra = '';
             if (wasSwap && _swapWeldMsg === null) {
                 const _base = msg1.slice(0, -8);
+                if (!msgtype_suppressed(_base)) message_started(_base); // C wield.c:226, before setuwep's plines.
                 g._pending_message = _base;
                 await setuwep(selObj);
                 _swapSetDone = true;
@@ -3031,7 +3034,7 @@ export async function doapply() {
                 : 'You have no secondary weapon readied.';
             const _hide1 = wasSwap && msgtype_suppressed(msg1.slice(0, -'--More--'.length));
             const _hide2 = wasSwap && msgtype_suppressed(_msg2Base);
-            if (!_hide1) message_started(msg1.slice(0, -8));
+            if (!_hide1 && !_swapSetDone) message_started(msg1.slice(0, -8));
             if (wasSwap && !_hide2) message_started(_msg2Base);
             const _showMsg1 = async (m = msg1) => {
                 g._pending_message = m;
@@ -3177,6 +3180,7 @@ export async function doapply() {
                 u.umovement = ((u.umovement || 0) - 12) | 0;
                 await run_pending_terrain_effects(); /* C allmain.c:208-211 */
                 await ff_movemon_phase();
+                g.hero_seq = (g.hero_seq | 0) + 1; // C allmain.c:397, even without a new turn.
             } else {
             g.moves = (g.moves || 1) + 1;
             g.hero_seq = (g.moves << 3) + 1; // this path performs a complete wield turn.
@@ -3299,6 +3303,7 @@ export async function doapply() {
             else if (u.uburied)
                 under_ground(0);
             see_nearby_monsters(); /* C allmain.c:436, also on the folded wield turn */
+            clear_splitobjs(); // C allmain.c:444, before the canned command.
             const _cannedSurvived = !!cmdq_peek(CQ_CANNED);
             cmdq_clear(CQ_CANNED);
             /* C allmain.c:515-531: when a counted apply (`2a`) wields the tool on
@@ -3328,6 +3333,11 @@ export async function doapply() {
                  * carry multi across its reset. */
                 if ((g.multi | 0) < 0) g._folded_time_multi = g.multi | 0;
                 return ECMD_OK;
+            }
+            // C cmd.c:3771-3775: the canned doapply starts a new repeat command.
+            if (!g.gi?.in_doagain) {
+                cmdq_clear(CQ_REPEAT);
+                cmdq_add_ec(CQ_REPEAT, 'doapply');
             }
             /* C allmain.c:454-470 — the wield turn ends at moveloop_core's tail, so
              * the once-per-input hallucination redraw (see_monsters/see_objects/
@@ -3426,8 +3436,11 @@ export async function doapply() {
                     /* topl.c:232-235 more(): ESC sets WIN_STOP, so every later
                      * pline of this wield turn is skipped (update_topl:257) and
                      * raises no further page before getdir's prompt. */
-                    if ((await await_topl_more_dismiss(_showPg)) === 27)
+                    if ((await await_topl_more_dismiss(_showPg)) === 27) {
+                        // C topl.c:286 remembers intermediate buffers even under WIN_STOP.
+                        (g._msg_history ||= []).push(..._pgs.slice(_i + 1, -1));
                         break;
+                    }
                 }
                 g._pending_message = _pgs[_pgs.length - 1];
             }

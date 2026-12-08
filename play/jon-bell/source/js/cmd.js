@@ -401,7 +401,7 @@ import { Yobjnam2, objName as _objName_full, thesimpleoname } from './objnam.js'
 import { dec_mode, generic_symset, see_monsters, see_objects, see_traps } from './display.js';
 import { Norep as _Norep } from './pline.js';
 import { PICK_NONE, PICK_ONE, PICK_ANY } from './const.js';
-import { TtyMenu, tty_menu_text, menu_heading_text, menu_heading_attr_text } from './tty_menu.js';
+import { TtyMenu, tty_menu_text, menu_heading_text } from './tty_menu.js';
 import { prepare_discoveries, get_sortdisco, discovery_line, disco_output_sorted, discovery_entries, discovery_special_rows, show_special_discoveries, discovery_class_title } from './o_init.js';
 import { def_oc_syms_chars, def_char_to_objclass, MAXOCLASSES } from './drawing.js';
 import { SYM_BOULDER } from './const.js';
@@ -10521,7 +10521,7 @@ const _CB_TER_DETECT = 0x20; /* TER_DETECT, detect.c use_crystal_ball()/furnitur
  * (u.ulycn >= LOW_PM || hates_silver(youmonst.data)). */
 function _retouch_ag(obj) {
     const u = game.u || {};
-    return (object_material(obj) | 0) === 14 /* SILVER */
+    return object_material(obj) === 14 /* SILVER */
         && (((u.ulycn | 0) >= LOW_PM && (u.ulycn | 0) !== 0)
             || hates_silver(game.youmonst?.data || {}));
 }
@@ -11961,7 +11961,7 @@ function _sortloot_classify_core(obj, discovered) {
         k = _sortloot_food_subclass(obj);
         break;
     case _SL_GEM_CLASS:
-        switch (object_material(obj) | 0) {
+        switch (object_material(obj)) {
         case _SL_GEMSTONE: k = !seen ? 1 : !discovered ? 2 : 3; break;
         case _SL_GLASS:    k = !seen ? 1 : !discovered ? 2 : 4; break;
         default:           k = !seen ? 5 : (otyp !== _SL_ROCK) ? (!discovered ? 6 : 7) : 8; break;
@@ -12082,6 +12082,20 @@ function sortloot_cmp(sli1, sli2, mode) {
  * when mode && n > 1 — otherwise in list order with orderclass 0 (unclassified).
  * opts.filter(o) is filterfunc; with SORTLOOT_PETRIFY, opts.petrifies(o)
  * keeps a cockatrice corpse the filter rejects (invent.c:617-622). */
+// glibc's merge sort, as on the Linux host the reference games run on: the
+// order of comparisons decides which objects loot_classify() observes first,
+// and so the order of object discoveries.
+function loot_sort(items, cmp) {
+    if (items.length < 2) return items;
+    const half = items.length >> 1, left = loot_sort(items.slice(0, half), cmp),
+        right = loot_sort(items.slice(half), cmp);
+    let a = 0, b = 0, i = 0;
+    while (a < left.length && b < right.length)
+        items[i++] = cmp(left[a], right[b]) <= 0 ? left[a++] : right[b++];
+    while (a < left.length) items[i++] = left[a++];
+    while (b < right.length) items[i++] = right[b++];
+    return items;
+}
 export function sortloot(list, mode, opts = {}) {
     const filterfunc = opts.filter || null;
     const augment = (mode & SORTLOOT_PETRIFY) !== 0;
@@ -12095,7 +12109,7 @@ export function sortloot(list, mode, opts = {}) {
                    disco: 0, inuse: 0, str: null });
     }
     if (mode && sli.length > 1) {
-        nh_qsort(sli, (a, b) => sortloot_cmp(a, b, mode));
+        loot_sort(sli, (a, b) => sortloot_cmp(a, b, mode));
         for (const x of sli) x.str = null;
     }
     return sli;
@@ -15136,7 +15150,7 @@ function _getpos_symbol_search(c, cx, cy) {
     return null;
 }
 
-import { getpos_hilitefunc, getpos_getvalid, set_getpos_hilitefunc, set_getpos_getvalid } from './getpos.js';
+import { getpos_hilitefunc, getpos_getvalid } from './getpos.js';
 
 
 
@@ -19335,7 +19349,7 @@ function pooleffects_lava_flag_inventory() {
             if (protect.length < 4) { protect.push(obj.o_id | 0); obj.in_use = 0; }
             continue;
         }
-        const organic = (object_material(obj) | 0) <= 8;
+        const organic = object_material(obj) <= 8;
         const fireproof = (MKOBJ_OC_OPROP[obj.otyp | 0] | 0) === FIRE_RES;
         const potion = (obj.oclass | 0) === 8;
         if ((organic || potion) && !obj.oerodeproof && !fireproof
@@ -19434,7 +19448,7 @@ export async function pooleffects_lava_effects() {
     /* C trap.c:6858-6869 — boots burn first, so that water walking is gone
        before the sink test below. */
     if (u.uarmf && (u.uarmf.in_use
-                    || ((object_material(u.uarmf) | 0) <= 8
+                    || (object_material(u.uarmf) <= 8
                         && !u.uarmf.oerodeproof))) {
         const boots = u.uarmf;
         await pline(`${Yobjnam2(boots, 'burst')} into flame!`);

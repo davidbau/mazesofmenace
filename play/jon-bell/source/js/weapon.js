@@ -1905,7 +1905,7 @@ export function special_dmgval(magr, mdef, armask, silverhit_p) {
     if (obj) {
         if ((obj.blessed | 0) && mon_hates_blessings(mdef))
             bonus += rnd(4);
-        if ((object_material(obj) | 0) === SPD_SILVER
+        if (object_material(obj) === SPD_SILVER
             && mon_hates_silver(mdef)) {
             bonus += rnd(20);
             silverhit |= armask;
@@ -1913,14 +1913,14 @@ export function special_dmgval(magr, mdef, armask, silverhit_p) {
     } else if ((left_ring || right_ring) && _spd_is_you(magr)) {
         const u = game.u;
         if (left_ring && u.uleft) {
-            if ((object_material(u.uleft) | 0) === SPD_SILVER
+            if (object_material(u.uleft) === SPD_SILVER
                 && mon_hates_silver(mdef)) {
                 bonus += rnd(20);
                 silverhit |= W_RINGL;
             }
         }
         if (right_ring && u.uright) {
-            if ((object_material(u.uright) | 0) === SPD_SILVER
+            if (object_material(u.uright) === SPD_SILVER
                 && mon_hates_silver(mdef)) {
                 if (!(silverhit & W_RINGL))
                     bonus += rnd(20);

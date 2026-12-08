@@ -515,7 +515,7 @@ async function savegamestate() {
 
 /* Remember any standing topline into _msg_history and clear _pending_message,
  * matching C clear_nhwindow(WIN_MESSAGE) -> remember_topl(). */
-function _remember_and_clear_topl(g) {
+export function _remember_and_clear_topl(g) {
     if (g._pending_message
         && !(g._topl_suppress_history || g._topl_suppress_once)
         && g._pending_message !== g._topl_history_recall) {

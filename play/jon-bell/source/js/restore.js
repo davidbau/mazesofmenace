@@ -38,6 +38,7 @@ import { stored_level, savefile_name, NOT_SAVED, isSavedGameKey, merge_c_struct,
 import { vfsReadFile, vfsDeleteFile, vfsWriteFile } from './storage.js';
 import { docrt, cls, clear_glyph_buffer, see_monsters, _topline_more_pending, flush_screen, reglyph_darkroom, reset_glyphmap } from './display.js';
 import { checkpoint_topline } from './display.js';
+import { _remember_and_clear_topl } from './save.js';
 import { max_rank_sz } from './botl.js';
 import { assign_graphics } from './symbols.js';
 import { pline, You } from './pline.js';
@@ -722,6 +723,7 @@ export async function dorecover(save) {
     delete g._base_topline;
     await bubbles_copy_snapshot(firstLevel.__bubbles, firstLevel.level);
     g.program_state.in_getlev = 0;
+    const recentMessages = g._msg_history ?? [];
     if (!await restgamestate(save.state)) {
         // C restore.c:813-822: discard this save and let main start a new game.
         await baseTopline?.flush();
@@ -730,6 +732,12 @@ export async function dorecover(save) {
         g.program_state.restoring = 0;
         return 0;
     }
+    // C win/tty/topl.c:696-737 keeps this launch's history after the saved messages.
+    g._msg_history = [...(g._msg_history ?? []), ...recentMessages];
+    // C restore.c:1554-1577 restores strings without their old message timestamps.
+    g._messageStarts = [];
+    g._msg_moves = [];
+    g._topl_move = null;
     {
         const _halluc = g.u?.uprops?.[HALLUC]?.intrinsic || 0;
         const _crash = _halluc && g.u?.uswallow;
@@ -793,6 +801,9 @@ export async function dorecover(save) {
          * (REST_LEVELS: monster catch-up skipped) and straight back out
          * through restlevelfile() -> savelev(), which keeps its timestamp. */
         rest_rooms(snap.level);
+        /* its rest_engravings() stamps every engraving with the restored
+         * svm.moves (engrave.c:1639), and restlevelfile() saves that back */
+        for (const ep of snap.engravings?.values() ?? []) ep.engr_time = g.moves;
         /* that getlev()'s restobjchn reads (restore.c:281-282) clear this
          * snapshot's bypass bits before restlevelfile() writes it back */
         restobjchn_clear_level_bypass(snap.fmon, snap.fobj,
@@ -917,8 +928,8 @@ export async function dorecover(save) {
     /* C restore.c:932-933: finish docrt's notice pages before clearing them. */
     if (_topline_more_pending())
         await flush_screen(1, false);
-    /* C restore.c:933 clear_nhwindow(WIN_MESSAGE) — see the note above. */
-    g._pending_message = '';
+    /* C restore.c:980 clear_nhwindow(WIN_MESSAGE) remembers docrt's final notice. */
+    _remember_and_clear_topl(g);
     /* C restore.c:948 welcome(FALSE) / :949 check_special_room(FALSE).  The
      * welcome pline is deliberately NOT emitted here: it is the head of the
      * startup message queue that moveloop_preamble's moon/Friday-13th plines

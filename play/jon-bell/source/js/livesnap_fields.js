@@ -923,7 +923,7 @@ export const glyph = {
         switch (desc?.cls ?? (Number.isInteger(desc?.cmap) ? 'cmap' : undefined)) {
         case 'engr': return { kind: 'terrain', symbol: mapSymbol.enc((ctx.loc ? ctx.loc.typ === CORR : desc.bwengr) ? S_ENGRCORR : S_ENGROOM) };
         case 'cmap': {
-            const cmap = desc.cmap >= 0 ? desc.cmap : (ctx.loc?.typ === 25 ? 19 : 0);
+            const cmap = desc.cmap >= 0 ? desc.cmap : desc.wallSymbol ? WALL_NAMES.indexOf(desc.wallSymbol) : (ctx.loc?.typ === 25 ? 19 : 0);
             if (cmap >= FIRST_TRAP && cmap <= LAST_TRAP) return { kind: 'trap', trap: trapKey.enc(cmap - FIRST_TRAP + 1) };
             return {
                 kind: 'terrain', symbol: mapSymbol.enc(cmap),

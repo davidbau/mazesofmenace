@@ -37,7 +37,7 @@ import { unblock_point, does_block, Blind, vision_recalc } from './vision.js';
 import { scatter } from './explode.js';
 import { MAY_HIT, Is_stronghold, MM_NOMSG } from './const.js';
 import { b_trapped } from './trap.js';
-import { ext_door, ext_obj } from './ext_host.js';
+import { ext_door } from './ext_host.js';
 import { NO_PART } from './const.js';
 import { acurr, exercise, adjalign } from './attrib.js';
 import { acurrstr } from './dokick.js';
@@ -1768,7 +1768,7 @@ function findBallChain() {
 
 // C objclass.h:193 is_organic(otmp) := objects[otmp->otyp].oc_material <= WOOD.
 function is_organic(otmp) {
-    return (object_material(otmp) | 0) <= WOOD;
+    return object_material(otmp) <= WOOD;
 }
 
 

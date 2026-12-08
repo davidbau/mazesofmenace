@@ -579,7 +579,7 @@ async function _bestow_artifact(max_giftvalue) {
     if (do_bestow) {
         /* the chance goes down as the number of artifacts goes up */
         if (wizard()) {
-            do_bestow = (await yn_function('Gift an artifact?', 'yn', 'n')) === 'y';
+            do_bestow = (await yn_function('Gift an artifact?', 'yn', 'n', true)) === 'y';
             /* topl.c:537-545 rewrites gt.toplines only; the answered prompt stays
              * painted until parse()'s clear_nhwindow after the next command key.
              * Not under query_menu: the menu arm clears WIN_MESSAGE itself

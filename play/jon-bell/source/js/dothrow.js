@@ -1497,7 +1497,7 @@ async function thit_gem_accept(mon, obj) {
     const known = !!(obj.dknown && game._oc_name_known?.[obj.otyp | 0]);
     const guessed = has_oname(obj)
         || !!(game._oc_uname && game._oc_uname[obj.otyp | 0]);
-    const is_gem = (object_material(obj) | 0) === 20 /* GEMSTONE */;
+    const is_gem = object_material(obj) === 20 /* GEMSTONE */;
     const buddy = Math.sign(mon.data?.maligntyp | 0) === Math.sign(u.ualign?.type | 0);
     /* C dothrow.c:2322 Strcpy(buf, Monnam(mon)) — the name is taken before the
      * luck rolls and mpickobj (a hallucinated name draws the display RNG). */
@@ -1712,7 +1712,7 @@ export async function thitmonst(mon, obj) {
      * stones as attacks rather than like glass, and gems or glass shot via a
      * sling as attacks (the MINERAL and uslinging() guards). */
     if ((obj.oclass | 0) === OCLASS_GEM && thit_is_unicorn(mdata)
-        && (object_material(obj) | 0) !== _MAT_MINERAL
+        && object_material(obj) !== _MAT_MINERAL
         && !thit_uslinging(u)) {
         if (thit_helpless(mon)) {
             await tmiss(obj, mon, false);
@@ -3138,12 +3138,12 @@ export function breaktest(obj) {
     /* this may need to be changed if actual glass armor gets added someday;
        for now, it affects crystal plate mail and helm of brilliance;
        either of them will have to be cracked 4 times before breaking */
-    if ((obj.oclass | 0) === ARMOR_CLASS && (object_material(obj) | 0) === _MAT_GLASS)
+    if ((obj.oclass | 0) === ARMOR_CLASS && object_material(obj) === _MAT_GLASS)
         nonbreakchance = 90;
 
     if (obj_resists(obj, nonbreakchance, 99))
         return false;
-    if ((object_material(obj) | 0) === _MAT_GLASS && !obj.oartifact
+    if (object_material(obj) === _MAT_GLASS && !obj.oartifact
         && (obj.oclass | 0) !== GEM_CLASS)
         return true;
     switch ((obj.oclass | 0) === POTION_CLASS ? POT_WATER : obj.otyp) {
@@ -3399,7 +3399,7 @@ const passesRocks = ptr => !!ptr && !!((ptr.mflags1 | 0) & 0x00000008)
     && !((ptr.mflags1 | 0) & 0x00100000);
 
 const stoneMissile = obj => {
-    const material = object_material(obj) | 0;
+    const material = object_material(obj);
     return (material === 20 || material === 21) && (obj.oclass | 0) !== 4;
 };
 

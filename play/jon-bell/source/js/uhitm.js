@@ -7299,7 +7299,7 @@ const ART_OGRESMASHER = 16; /* artilist.h */
 const LEATHER = 7;          /* objclass.h:20 */
 
 /* obj.h is_flimsy(): oc_material <= LEATHER or RUBBER_HOSE (otyp 78) */
-const is_flimsy_dm = (otmp) => (object_material(otmp) | 0) <= LEATHER
+const is_flimsy_dm = (otmp) => object_material(otmp) <= LEATHER
     || (otmp.otyp | 0) === 78 /* RUBBER_HOSE */;
 
 export async function mhitm_knockback(magr, mdef, mattk, mhm, weapon_used) {

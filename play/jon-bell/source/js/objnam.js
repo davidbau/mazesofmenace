@@ -2099,7 +2099,10 @@ async function readobjnam_postparse1(d) {
             }
         }
     }
-    if (d.bp && strcmpi(d.bp, 'tricks') && strcmpi(d.bp, 'clothes')) {
+    // A module's singular name may itself end in s (for example, "canvas").
+    // Preserve it so wishing by its declared name reaches the type lookup.
+    if (d.bp && strcmpi(d.bp, 'tricks') && strcmpi(d.bp, 'clothes')
+        && !Object.values(ext_types.objects).some(type => wishymatch(d.bp, type.name, true))) {
         const s = makesingular(d.bp);
         if (s !== d.bp) {
             if (d.cnt === 1) d.cnt = 2;

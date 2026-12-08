@@ -208,6 +208,8 @@ import { rloc, tele_restrict } from './teleport.js';
 import { mon_adjust_speed } from './worn.js';
 /** @typedef {[number, number, number, number, number, number, number, number, number]} MonRow */
 export const MONS = /** @type {MonRow[]} */ (monsPack.mons);
+// The extension type builder appends to these same per-species tables.
+export { MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MSOUND, MONS_MCONVEYS };
 const SPECIAL_PM = /** @type {number} */ (monsPack.special_pm);
 /** C mondata.h is_armed — attacktype(ptr, AT_WEAP); one row per monsters.h MON() */
 const MON_HAS_WEAP_ATK = /** @type {number[]} */ (monArmedPack.has_weap_atk);

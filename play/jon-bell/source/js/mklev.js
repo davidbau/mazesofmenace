@@ -5196,7 +5196,7 @@ export async function mkinvokearea() {
         if (morc === 27 && g._topl_win_stop_armed) {
             g._topl_win_stop_armed = false;
             g._topl_win_stop = true;
-            g._topl_win_stop_buf = shown;
+            g._topl_win_stop_buf = g._topl_last_more_committed;
         }
     }
 

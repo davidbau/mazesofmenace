@@ -2557,18 +2557,11 @@ async function print_dungeon_menu() {
         lchoices.playerlev[lchoices.idx] = _pd_depth(lvl_p, dungeonsFull);
         const letter = nextLetter();
         if (cannotreach) {
-            // not selectable but still consumes a menuletter; the tty renders a
-            // non-accelerator line by positioning the cursor past the leading
-            // blanks (margin + 4-space pad + entry's own leading blanks) with a
-            // CSI cursor-forward, then the visible text — matching the recorded
-            // "\x1b[NCknox: 18" form (a literal-space line would mismatch byte-
             /* C wintty.c:2614 tty_add_menu stores item->selector = ch even for
              * this identifier-less row, so its letter is in resp. */
             deadAccel[lines.length] = letter;
-            const full = ' ' + '    ' + entry;
-            const lead = full.length - full.replace(/^ +/, '').length;
-            const text = menucolor_text(full.slice(lead), full); /* windows.c:1803 add_menu */
-            lines.push(lead > 0 ? `\x1b[${lead}C${text}` : text);
+            // dungeon.c tport_menu colors the padding too; the tty margin stays outside it.
+            lines.push(' ' + menucolor_text('    ' + entry));
         } else {
             accel.set(letter, lchoices.idx);
             lineAccel[lines.length] = letter;

@@ -2231,7 +2231,7 @@ export async function ship_object(otmp, x, y, shop_floor_obj) {
 
     if (breaktest(otmp)) {
         let result;
-        if ((object_material(otmp) | 0) === GLASS
+        if (object_material(otmp) === GLASS
             || otmp.otyp === EXPENSIVE_CAMERA) {
             if (otmp.otyp === MIRROR)
                 change_luck(-2);

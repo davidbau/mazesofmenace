@@ -2151,6 +2151,7 @@ export async function mondead(mtmp) {
      * unlink_mon() carries the same rule.  Do not add a `mtmp.mx = mtmp.my = 0`
      * here. */
     if (onmap) newsym(mx, my);
+    forget_polearm_target(mtmp);
     if (mtmp.iswiz) wizdeadorgone(); /* C mon.c:2761-2762, before relobj */
     await quest_monster_died(mtmp);
     await relobj_md(mtmp);
@@ -5109,7 +5110,7 @@ export function can_carry(mtmp, otmp) {
     /* objects[otyp].oc_material: MKOBJ_OC_MATERIAL is the RUNTIME table --
      * o_init.js shuffle writes the swapped materials back into it
      * (C o_init.c:141-146), so a shuffled silver appearance is seen here. */
-    if (((object_material(otmp) | 0) === SILVER_DM) && mon_hates_silver(mtmp)
+    if ((object_material(otmp) === SILVER_DM) && mon_hates_silver(mtmp)
         && (otyp !== BELL_OF_OPENING_DM
             || (((mtmp.data?.mflags3 | 0) & M3_COVETOUS_DM) === 0 /* !is_covetous */)))
         return 0;
@@ -5708,9 +5709,13 @@ export async function mon_leaving_level(mon) {
         await fill_pit(mx, my);
         newsym(mx, my);
     }
-    /* C mon.c:2728 — forget a remembered polearm target. */
-    if (game.svc?.context?.polearm && game.svc.context.polearm.hitmon === mon)
-        game.svc.context.polearm.hitmon = null;
+    forget_polearm_target(mon);
+}
+
+// C mon.c:2741-2742, including the inlined death detach paths.
+function forget_polearm_target(mon) {
+    const polearm = game.svc?.context?.polearm;
+    if (polearm?.hitmon === mon) polearm.hitmon = null;
 }
 
 /* C ref: mon.c:2561-2592 relmon(mon, monst_list).
@@ -5872,6 +5877,7 @@ async function unlink_mon(mtmp, onmap) {
             await fill_pit(mtmp.mx | 0, mtmp.my | 0);
     }
     /* The caller finishes m_detach after dropping inventory, as in C. */
+    forget_polearm_target(mtmp);
 }
 
 /* C mon.c:2788-2796: mark a detached monster only after relobj, shkgone

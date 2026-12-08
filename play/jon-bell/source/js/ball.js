@@ -23,7 +23,7 @@ import { is_pool } from './dbridge.js';
 import { dist2, distmin } from './hacklib.js';
 import { near_capacity } from './hack.js';
 import { nomul } from './hack.js';
-import { newsym, map_object, Unaware, wall_glyph_set } from './display.js';
+import { newsym, map_object, wall_glyph_set } from './display.js';
 import { pline } from './pline.js';
 import { in_out_region } from './region.js';
 import { Blind } from './vision.js';

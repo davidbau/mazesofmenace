@@ -255,23 +255,35 @@ let liveSession = null;
 
 // Two things outside `game` change as a game is played and go back with it: what
 // NethackGame carries from one terminal capture to the next, and the host's
-// storage, kept as the number of journalUndoStorage writes to take back.
+// storage, kept as the position in its reversible write journal.
 stateRoot(() => liveSession && {
     nhg: liveSession.nhGame._nhgetchCount,
     rng: liveSession.nhGame._lastRngIdx,
-    writes: liveSession.journal.length,
+    writes: liveSession.storage?.position ?? 0,
 }, saved => {
     if (!saved || !liveSession) return;
     liveSession.nhGame._nhgetchCount = saved.nhg;
     liveSession.nhGame._lastRngIdx = saved.rng;
-    liveSession.storage?.takeBack(liveSession.journal.splice(saved.writes));
+    liveSession.storage?.seek(saved.writes);
 });
 
 // The host's storage with every write journalUndoStorage as [key, value replaced].
 function journalUndoStorage(storage, journal) {
+    let position = 0;
     const write = (key, change) => {
-        journal.push([key, storage.getItem(key)]);
+        const previous = storage.getItem(key);
         change();
+        journal.length = position;
+        journal.push([key, previous]);
+        position++;
+    };
+    // Crossing a write swaps the file with its saved value. Crossing it again
+    // redoes it, without running gameplay or retaining a second file copy.
+    const swap = index => {
+        const entry = journal[index], current = storage.getItem(entry[0]);
+        if (entry[1] === null) storage.removeItem(entry[0]);
+        else storage.setItem(entry[0], entry[1]);
+        entry[1] = current;
     };
     return {
         getItem: key => storage.getItem(key),
@@ -279,11 +291,10 @@ function journalUndoStorage(storage, journal) {
         removeItem: key => write(key, () => storage.removeItem(key)),
         key: index => storage.key(index),
         get length() { return storage.length; },
-        takeBack(writes) {
-            for (const [key, replaced] of writes.reverse()) {
-                if (replaced === null) storage.removeItem(key);
-                else storage.setItem(key, replaced);
-            }
+        get position() { return position; },
+        seek(target) {
+            while (position > target) swap(--position);
+            while (position < target) swap(position++);
         },
     };
 }
@@ -381,6 +392,8 @@ class Session {
         await this.nhGame.start();
         if (!this.record) return;
         const installRng = await livesnap.importPortableSave(this.record);
+        // Redraw rebuilds internal buffers; presentation stays as delivered until input.
+        game._importedPresentation = structuredClone(this.record.game.parts.presentation);
         // Restored message rows are already displayed; they owe no new more().
         const messageWindow = this.record.game.parts.presentation?.messageWindow;
         game._importedMessageWindow = game._pending_message ? { ...messageWindow,
@@ -457,7 +470,8 @@ class Session {
         this.rngSeen = end;
         const phase = this.ended ? 'terminal'
             : game.program_state?.command_boundary ? 'command' : 'prompt';
-        const turn = Math.max((game._moreMoves ?? game.moves) | 0, 0);
+        // Livesnap move counters can exceed the signed 32-bit range.
+        const turn = Math.max(game._moreMoves ?? game.moves ?? 0, 0);
         return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
     }
 
@@ -485,7 +499,10 @@ class Session {
             numberPad: game.Cmd.num_pad,
         };
         if (request) history.join(point);
-        else history.commit(point);
+        else {
+            history.commit(point);
+            this.journal.length = this.storage?.position ?? 0;
+        }
         this.count = '';
         return observation;
     }
@@ -519,6 +536,7 @@ class Session {
             return this.show(point);
         }
         if (!history.live) await this.restoreCommandCheckpoint();
+        game._importedPresentation = null;
         if (game._importedMessageWindow) {
             game._importedMessageWindow = game._topl_show_only = null;
         }
@@ -544,6 +562,8 @@ class Session {
         if (!this.history.live) await this.restoreCommandCheckpoint();
         const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
         const record = (await loadLivesnap()).exportPortableSave(this.config, topLine);
+        if (game._importedPresentation)
+            record.game.parts.presentation = structuredClone(game._importedPresentation);
         if (game._importedMessageWindow)
             record.game.parts.presentation.messageWindow = structuredClone(game._importedMessageWindow);
         return record;
@@ -579,5 +599,18 @@ export const createSession = (config, context = {}) =>
 
 export async function importLivesnap(record, config = record?.config, context = {}) {
     (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
+    const bindings = record.game.parts.global.gameplayFlags.commandBindings ?? [];
+    if (bindings.length) {
+        const { txt2key } = await import('./js/options.js');
+        const keys = new Set();
+        for (const { key } of bindings) {
+            const code = txt2key(key);
+            // Portable spellings can alias one byte (^J and <enter>, for example).
+            if (!/^(?:(?:M-)?(?:[ -~]|\^[!-~])|<(?:space|enter|esc|del)>)$/.test(key)
+                || !code || keys.has(code))
+                throw new Error('livesnap: invalid or duplicate command binding key');
+            keys.add(code);
+        }
+    }
     return openSession(config, context, record, Boolean);
 }

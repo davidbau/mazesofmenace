@@ -2118,7 +2118,7 @@ export function set_cost(obj, shkp) {
     else if (((game.urole?.mnum | 0) === (PM_TOURIST | 0) && (u.ulevel | 0) < 15)
              || (u.uarmu && !u.uarm && !u.uarmc)) divisor *= 3;
     else divisor *= 2;
-    const mat = object_material(obj) | 0;
+    const mat = object_material(obj);
     if (!obj.dknown || !(game._oc_name_known && game._oc_name_known[obj.otyp | 0])) {
         if ((obj.oclass | 0) === 13) {
             // C shk.c:3165-3174: mineral gems also bypass the non-gem discount.

@@ -1,7 +1,7 @@
 // detect.js — detection redraw helpers and clairvoyance map scan.
 // C ref: nethack-c-v5/upstream/src/detect.c.
 import { game } from './gstate.js';
-import { ext_obj } from './ext_host.js';
+import { object_material as _oc_material_gd } from './mkobj_erosion_meta.js';
 import { COLNO, ROWNO,
          TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, I_SPECIAL, IN_SIGHT,
          CLAIRVOYANT, CONFUSION, DETECT_MONSTERS, SVALL, COULD_SEE, NO_PART } from './const.js';
@@ -534,15 +534,17 @@ function skip_premap_detect(loc) {
  * `premapped` (des.level_flags("premapped"), i.e. every Sokoban level).  Marks
  * the whole grid seen+waslit, paints the terrain and any boulder into the
  * hero's map memory, and reveals every trap.  Consumes NO RNG. */
-export function premap_detect() {
+// A runtime rectangle preserves visible squares' live lighting; startup maps all.
+export function premap_detect(rect = null) {
+    const [x1, y1, x2, y2] = rect ?? [1, 0, COLNO - 1, ROWNO - 1];
     /* C 2140-2151: map the background and boulders */
-    for (let x = 1; x < COLNO; x++) {
-        for (let y = 0; y < ROWNO; y++) {
+    for (let x = x1; x <= x2; x++) {
+        for (let y = y1; y <= y2; y++) {
             const loc = game.level?.at(x, y);
             if (!loc || skip_premap_detect(loc))
                 continue;
             loc.seenv = SVALL;
-            loc.waslit = true;
+            if (!rect || !cansee(x, y)) loc.waslit = true;
             /* C 2147-2148: an SDOOR loses its wall_info here — see rm.h */
             if (loc.typ === SDOOR)
                 loc.wall_info = 0;
@@ -554,6 +556,7 @@ export function premap_detect() {
     }
     /* C 2154-2157: map the traps */
     for (let ttmp = game.ftrap; ttmp; ttmp = ttmp.ntrap) {
+        if (rect && (ttmp.tx < x1 || ttmp.tx > x2 || ttmp.ty < y1 || ttmp.ty > y2)) continue;
         ttmp.tseen = 1;
         map_trap(ttmp, 1);
     }
@@ -2140,7 +2143,6 @@ export async function food_detect(sobj) {
     return 0;
 }
 
-function _oc_material_gd(o) { return ext_obj(o)?.material ?? MKOBJ_OC_MATERIAL_GD[o.otyp | 0] | 0; }
 
 /* C detect.c:229-248 o_material(): recursively search obj for an object made
  * of the specified material; return the first found. */

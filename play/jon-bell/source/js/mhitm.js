@@ -1740,7 +1740,7 @@ async function hitmm(magr, mdef, mattk, mwep, dieroll) {
         const weaponhit = ((mattk.aatyp | 0) === AT_WEAP
                            || ((mattk.aatyp | 0) === AT_CLAW && mwep));
         const silverhit = weaponhit && mwep
-            && ((object_material(mwep) | 0) === SILVER_DM);
+            && (object_material(mwep) === SILVER_DM);
         if (mon_hates_silver(mdef) && silverhit) {
             let mdef_name = mon_nam_too(mdef, magr);
             const dndx = (mdef.mndx ?? mdef.mnum ?? 0) | 0;

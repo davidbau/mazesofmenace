@@ -977,7 +977,7 @@ export async function scatter(sx, sy, blastforce, scflags, obj) {
          * exceptions, even when either exception guarantees a break test. */
         const destroy_roll = (scflags & MAY_DESTROY)
             && (!rn2(10)
-                || (object_material(otmp) | 0) === _KO_GLASS_MATERIAL
+                || object_material(otmp) === _KO_GLASS_MATERIAL
                 || (otmp.otyp | 0) === _KO_EGG_OTYP);
         if (destroy_roll) {
             if (await breaks(otmp, sx, sy))

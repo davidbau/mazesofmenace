@@ -1140,7 +1140,7 @@ const _is_vampire = (ptr) => (ptr.mlet | 0) === S_VAMPIRE_LET;
 function is_flimsy(otmp) {
     const RUBBER_HOSE = 78;
     const LEATHER = 7;
-    return (object_material(otmp) | 0) <= LEATHER || (otmp.otyp | 0) === RUBBER_HOSE;
+    return object_material(otmp) <= LEATHER || (otmp.otyp | 0) === RUBBER_HOSE;
 }
 /* C objects.h oc_skill range P_SHORT_SWORD(4)..P_SABER(10) within WEAPON_CLASS. */
 function is_sword(otmp) {

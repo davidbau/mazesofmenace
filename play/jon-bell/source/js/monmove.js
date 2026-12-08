@@ -2994,45 +2994,6 @@ function touch_artifact_mv(_otmp, _mtmp) {
     return true;
 }
 
-async function _m_consume_metal_obj_mv(mtmp, otmp) {
-    const ispet = !!(mtmp.mtame | 0);
-    if (!ispet && (mtmp.mhp | 0) < (mtmp.mhpmax | 0))
-        healmon(mtmp, ext_obj(otmp)?.weight ?? (OC_WEIGHT[otmp.otyp | 0] | 0), 0);
-    /* C:1401-1402 `if (Has_contents(otmp)) meatbox(mtmp, otmp);` — Has_contents
-     * is `otmp->cobj != 0` (obj.h:334).  No vanilla container is metallic
-     * (LARGE_BOX/CHEST are WOOD, ICE_BOX PLASTIC, the bags CLOTH), so this arm
-     * is unreachable from meatmetal; meatbox is unported and is not guessed at. */
-    /* C:1403-1408 uball/uchain.  unpunish() (read.c:3066-3077) is NOT
-     * draw-free: it delobj()s the chain, and delobj_core's obj_resists(0,0)
-     * (invent.c:1446) is one rn2(100).
-     *   - uchain: unpunish() only; the chain's delobj draw is the one draw.
-     *   - uball: unpunish() (chain draw) THEN delobj(ball) (second draw). */
-    const _uchain = game.u?.uchain;
-    const _uball = game.u?.uball;
-    if (_uchain && otmp === _uchain) {
-        await unpunish();
-        return;
-    }
-    if (_uball && otmp === _uball)
-        await unpunish();
-    /* C:1421 delobj(otmp) -> delobj_core(otmp, FALSE)  (invent.c:1436-1461).
-     * `if (!force && obj_resists(obj, 0, 0))` — rn2(100), and on a TRUE the
-     * object SURVIVES (only in_use is cleared).  meatmetal returns 1 either
-     * way; that is C's behaviour, bug included (Cardinal Rule 1). */
-    if (obj_resists(otmp, 0, 0)) {
-        otmp.in_use = 0;
-        return;
-    }
-    const update_map = ((otmp.where | 0) === OBJ_FLOOR);
-    const _ox = otmp.ox | 0, _oy = otmp.oy | 0;
-    obj_extract_floor(otmp);
-    otmp.where = OBJ_DELETED;
-    if (update_map) {
-        maybe_unhide_at(_ox, _oy);
-        newsym(_ox, _oy);
-    }
-}
-
 async function meatmetal_mv(mtmp) {
     /* C:1465-1467 — if a pet, eating is handled separately, in dog.c */
     if (mtmp.mtame | 0)

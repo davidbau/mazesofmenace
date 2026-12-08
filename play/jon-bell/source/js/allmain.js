@@ -1,3 +1,4 @@
+import { remember_stopped_toplines } from './display.js';
 import { checkpoint_topline, topline_started } from './display.js';
 // Phase II game-loop hooks (FIELDS.md, API.md Section 3):
 //   - Livesnap resume guards: js/livesnap.js importRecord() sets `game.context.move = 0` and
@@ -1697,6 +1698,7 @@ async function faithful_moveloop_turn() {
     else if (g.u && g.u.uburied)
         under_ground(0);
     see_nearby_monsters(); // C allmain.c:436, after terrain/vision upkeep
+    clear_splitobjs(); // C allmain.c:444, including internal repeat/countdown passes.
     if (_heroTrace) {
         const u = g.u || {};
         pushRngLogEntry(
@@ -2013,6 +2015,7 @@ async function eat_occupation_turn() {
         const partUrgent = (_fromPreEat && preEatUrgent.has(part))
             || (g._topl_urgent_marks || []).includes(part);
         if (partUrgent && g._topl_win_stop) {
+            remember_stopped_toplines(); // C wintty.c:2347-2348 clears and remembers it.
             g._topl_win_stop = false;
             g._topl_win_stop_buf = null;
             _committed = '';
@@ -2799,8 +2802,10 @@ async function _faithful_turn_over_stale_yn() {
     await faithful_moveloop_turn();
     /* pline.c:282 gp.prevmsg moves on every pline, so a changed value means the
      * turn printed (and already paged/ESC-suppressed) something over the prompt. */
-    if (stale && !g._resultMessage && !g._pending_message && g._prevmsg === prev0)
+    if (stale && !g._resultMessage && !g._pending_message && g._prevmsg === prev0) {
         g._resultMessage = stale;
+        g._topl_suppress_once = true; // The answered prompt is already in history (topl.c:548-554).
+    }
 }
 
 // moveloop_core — FAITHFUL variant (FF_FAITHFUL=1).  Mirrors the calibrated
@@ -2988,7 +2993,10 @@ async function moveloop_core_faithful() {
         // correctly.  The ettin mummy hits!  ...") that must page across 3 --More--
         // frames before the wizard-mode "You die..." pager, else the death event's
         // recorded keystroke window shifts and the "Die?"/savelife screens misalign.
-        if (_ynStale && !g._resultMessage && !g._pending_message && g._prevmsg === _ynPrev0) g._resultMessage = _ynStale;
+        if (_ynStale && !g._resultMessage && !g._pending_message && g._prevmsg === _ynPrev0) {
+            g._resultMessage = _ynStale;
+            g._topl_suppress_once = true;
+        }
         if (g._resultMessage && g._pending_message) {
             g._resultMessage = _topl_merge_result(g._resultMessage, g._pending_message, _resultMsgJoins);
             g._pending_message = '';
@@ -4588,11 +4596,19 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, {
                 const frame = g._eatPreEffectFrame;
                 let committed = segs[0];
                 let committedEnd = committed.length;
-                let ownerAfterEsc = false;
+                let ownerAfterEsc = false, stoppedTopline;
                 for (const seg of segs.slice(1)) {
                     /* topl.c:257-300: the owner of an ESC'd more() turned WIN_STOP
                      * live, so every later pline of this rhack is swallowed. */
                     if (ownerAfterEsc) {
+                        // C topl.c:262-290 updates gt.toplines even while WIN_STOP hides it.
+                        const hidden = stoppedTopline ?? committed;
+                        if (_topl_joins_committed(hidden, seg))
+                            stoppedTopline = hidden + '  ' + seg;
+                        else {
+                            (g._msg_history ||= []).push(hidden);
+                            stoppedTopline = seg;
+                        }
                         committedEnd += 2 + seg.length;
                         continue;
                     }
@@ -4616,7 +4632,7 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, {
                 if (ownerAfterEsc) {
                     g._topl_win_stop_armed = false;
                     g._topl_win_stop = true;
-                    g._topl_win_stop_buf = committed;
+                    g._topl_win_stop_buf = stoppedTopline ?? committed;
                     _startOwnerLine = committed;
                 }
                 text = committed;
@@ -6232,8 +6248,16 @@ export async function maybe_generate_rnd_mon() {
     const modulus = u?.uevent?.udemigod ? 25
         : (sl && dungeon_depth(u?.uz) > dungeon_depth(sl)) ? 50
             : 70;
-    if (!rn2(modulus))
-        await makemon(null, 0, 0, NO_MM_FLAGS);
+    if (!rn2(modulus)) {
+        // C allmain.c:240 precedes moves++ at :245, even on a folded wield turn.
+        const preInc = !!game._ff_moves_preinc;
+        if (preInc) --game.moves;
+        try {
+            await makemon(null, 0, 0, NO_MM_FLAGS);
+        } finally {
+            if (preInc) ++game.moves;
+        }
+    }
 }
 
 const FAST_PROP = 64; /* C prop.h FAST = 64 */

@@ -1,4 +1,4 @@
-import { object_material } from './mkobj_erosion_meta.js';
+import { object_material as _oc_material_dip } from './mkobj_erosion_meta.js';
 // @ts-nocheck
 // potion.js — Potion subsystem + fountain interactions.
 // C ref: nethack-c/src/potion.c, nethack-c/src/fountain.c
@@ -2031,7 +2031,6 @@ function _fingers_or_gloves_dip(check_gloves) {
                                     : makeplural(body_part(FINGER));
 }
 function _oc_skill_dip(o) { return MKOBJ_OC_SKILL[o.otyp | 0] | 0; }
-function _oc_material_dip(o) { return object_material(o) | 0; }
 /* C obj.h:249 is_weptool(o) —
  *   ((o)->oclass == TOOL_CLASS && objects[(o)->otyp].oc_skill != P_NONE) */
 function _is_weptool(o) {

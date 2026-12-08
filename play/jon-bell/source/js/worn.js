@@ -430,7 +430,7 @@ function _mdw_is_shirt(o) { return _mdw_armcat_is(o, _MDW_ARM_SHIRT); }
 
 function _mdw_is_flimsy(o) {
     if (!o) return false;
-    return ((object_material(o) | 0) <= _MDW_LEATHER_MAT)
+    return (object_material(o) <= _MDW_LEATHER_MAT)
         || (o.otyp | 0) === _MDW_RUBBER_HOSE;
 }
 

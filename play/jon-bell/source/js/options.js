@@ -53,7 +53,9 @@ import { optfn_sortdiscoveries_set, get_sortdisco } from './o_init.js';
 // the native storage field (for example, flags.goldX) from the matched row.
 let booleanStorage;
 function getBooleanStorage() {
-    return booleanStorage ??= new Map(DOSET_BOOLS.map(row => [row.name.toLowerCase(), row]));
+    // optlist.h:603-604: accepted in tty config even though its menu omits it.
+    return booleanStorage ??= new Map([...DOSET_BOOLS, { name: 'popup_dialog', box: 'iflags', fld: 'wc_popup_dialog' }]
+        .map(row => [row.name.toLowerCase(), row]));
 }
 const MAXOCLASSES = 18; /* objclass.h:141 */
 
@@ -5641,6 +5643,8 @@ export function escapes(cp) {
 
 export function txt2key(txt) {
     let makemeta = false;
+    // key2txt() writes meta-space with a significant trailing space.
+    if (txt === 'M- ') return 160;
     txt = trimspaces(txt.split('\0', 1)[0]);
     if (!txt) return 0;
     if (!txt[1]) return at(txt, 0);

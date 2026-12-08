@@ -394,8 +394,6 @@ export class NethackGame {
             else
                 await pline('Restoring save file...');
             if (!await dorecover(save)) return false;
-            // dungeon.c:add_branch's function-static counter starts fresh on disk restore.
-            game.context.branch_id = 0;
             /* C decl.h gl.luathemes is process state and is NOT in the save
              * file; the restoring process starts with it empty, so its first
              * makelevel() loads themerms.lua (nhlib.lua shuffle).  restgamestate()

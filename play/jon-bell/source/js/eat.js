@@ -301,7 +301,7 @@ export { getrumor };
  * Returns 0 for safe food, 1 to stop, or 2 to eat despite the warning. */
 async function _edibility_prompts(otmp) {
     const cadaver = (otmp.otyp | 0) === CORPSE_OTYP;
-    const material = object_material(otmp) | 0;
+    const material = object_material(otmp);
     const mnum = otmp.corpsenm | 0;
     let stoneorslime = false, rotted = 0;
     const foodsmell = Tobjnam_eat(otmp, 'smell');
@@ -2152,10 +2152,10 @@ function _foodword(otmp) {
      * corpse (FLESH, which would read "meat") is called "food". */
     if ((otmp.oclass | 0) === FOOD_CLASS) return 'food';
     /* C eat.c:2502-2504. */
-    if ((otmp.oclass | 0) === GEM_CLASS && (object_material(otmp) | 0) === GLASS
+    if ((otmp.oclass | 0) === GEM_CLASS && object_material(otmp) === GLASS
         && otmp.dknown)
         discover_object(otmp.otyp | 0, true, true, true);
-    return FOODWORDS[object_material(otmp) | 0] ?? 'stuff';
+    return FOODWORDS[object_material(otmp)] ?? 'stuff';
 }
 
 /* Prop accessors mirroring the validated ones in js/zap.js (_Blind) and
@@ -4037,13 +4037,13 @@ function _is_edible_metallivorous(mondata) {
 
 function _is_edible_metallic(obj) {
     const IRON = 11, MITHRIL = 17;
-    const omat = object_material(obj) | 0;
+    const omat = object_material(obj);
     return ((omat | 0) >= IRON && (omat | 0) <= MITHRIL);
 }
 
 function _is_edible_rustprone(obj) {
     const IRON = 11;
-    const omat = object_material(obj) | 0;
+    const omat = object_material(obj);
     return ((omat | 0) === IRON);
 }
 
@@ -4054,7 +4054,7 @@ function _is_edible_rustprone(obj) {
 
 function _is_edible_organic(obj) {
     const WOOD = 8;
-    const omat = object_material(obj) | 0;
+    const omat = object_material(obj);
     return ((omat | 0) <= WOOD);
 }
 

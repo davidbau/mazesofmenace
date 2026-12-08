@@ -1159,6 +1159,8 @@ export function can_reach_floor(check_pit) {
 // C ref: engrave.c make_engr_at — create engraving at coordinates
 export function make_engr_at(x, y, text, pristine, epoch, engr_type) {
     if (text != null) { // C engrave.c:420-436 also stores empty strings.
+        // C engrave.c:427-433 removes the old entry and prepends its replacement.
+        _engr_map.delete(`${x},${y}`);
         /* C engrave.c:427-436 — the engraving carries THREE copies of its text
          * (actual / remembered / pristine), all initialised to `s`, and the
          * pristine copy is overwritten with `pristine_s` only when that
