@@ -1,4 +1,4 @@
-import { playLink, markUnplayable } from "/assets/play-link.js";
+import { playLink, markPlayStatus } from "/assets/play-link.js";
 import { lastRunTime } from "/assets/last-run.js";
 // Renders ./phase2/data.json, the aggregate leaderboard the Phase II judge
 // mirrors there, with the same markup as phase2/site/render.mjs.
@@ -415,7 +415,7 @@ fetch("/leaderboard/phase2/data.json",{cache:"no-store"}).then(r=>r.ok?r.json():
   const rows=board.teams.map((t,i)=>{if(t.rankEligible&&t.composite!==board.teams[i-1]?.composite)rank=i+1;return row(t,rank,board.maximumScore);}).join("");
   document.getElementById("meta").replaceChildren(lastRunTime(board.generatedAt), ` · Kit ${board.kit?.version??"—"}`);
   document.getElementById("standings").innerHTML=rows?scoreTable(rows):"<p>No submissions have been scored.</p>";
-  markUnplayable(document.getElementById("standings"));
+  markPlayStatus(document.getElementById("standings"));
   if (!graphs) return;
   let history=null,at=null,timeline=null,notes=null;
   // The slider sits right under the plot; the plot's own footnotes follow it.
