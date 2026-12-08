@@ -53,6 +53,8 @@
 .team-actions { display: flex; align-items: center; justify-content: space-between; gap: .45em; }
 .scores .play { display: inline-block; padding: .1em .45em; border-radius: 3px; background: var(--accent); color: var(--paper); font-size: .85em; font-weight: normal; text-decoration: none; }
 .scores .play:hover, .scores .play:focus-visible { background: var(--heading); }
+.scores .play.disabled { background: transparent; color: var(--muted); border: 1px solid var(--line); cursor: not-allowed; }
+.scores .play.disabled:hover, .scores .play.disabled:focus-visible { background: transparent; }
 
 .scores .case-count { display: block; font-size: .76em; line-height: 1; color: var(--muted); }
 

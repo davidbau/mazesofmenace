@@ -1,0 +1,162 @@
+{
+  "format": "phase2-play-status-1",
+  "owners": {
+    "Hoimar": {
+      "commit": "c98faa356963455e80f6708a88372d7519569773",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:03:16.358Z"
+    },
+    "JadenFiotto-Kaufman": {
+      "commit": "364e9d6708aa9b6b369d5683ceec2df73ae93d37",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:03:31.488Z"
+    },
+    "JadenZhou": {
+      "commit": "96ceafcb1a01ecd73f26e31d67e55da5bbe10070",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:03:46.613Z"
+    },
+    "NoahBPeterson": {
+      "commit": "94b29674f1381dc3f6451366fd31f1c36e215fcf",
+      "sourceSha256": "d6c46c34b1012fc9bf2ad37dfabe76d05bc64f47de06c7ebe562306076f141ba",
+      "playable": true,
+      "checkedAt": "2026-12-08T12:04:01.740Z"
+    },
+    "Teoman21": {
+      "commit": "04c39ef355596033b77ee92f1ba9f652a89203c9",
+      "sourceSha256": "bc5b7892a15828c1c495f93c93396a69827579f8e54c557f7f77be560af58615",
+      "playable": false,
+      "reason": "fs.readFile() was called in the browser.",
+      "checkedAt": "2026-12-08T12:04:16.857Z"
+    },
+    "aganders3": {
+      "commit": "f23505f75b7eec63d2484d5d8a53210a5dcad595",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:04:31.928Z"
+    },
+    "alazarteka": {
+      "commit": "8b71735a1c9e410d9e8c3eea8a5ebac7a55a24a7",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:04:47.040Z"
+    },
+    "asriniva": {
+      "commit": "387aa1b1bb9d76449261234cfa097e0e70757cf0",
+      "sourceSha256": "8eea3359377d8634f540f818e03a3b066fbca002019c4ca4609f010000018b70",
+      "playable": true,
+      "checkedAt": "2026-12-08T12:05:02.168Z"
+    },
+    "chanting-monks": {
+      "commit": "741fbfe4e451ab83173c78e828bfcfd2bd0c01aa",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:05:17.286Z"
+    },
+    "daoa0601": {
+      "commit": "30c119a3fdfc4847c02570ade790cd6100e744aa",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:05:32.400Z"
+    },
+    "holonicbio": {
+      "commit": "b9c3f7f97c5fe74ad63fbe3bf577bf0e2fc18d23",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:05:47.523Z"
+    },
+    "jburnhams": {
+      "commit": "9b4b690f8319a0614dd3ded13a5edb71cae436fa",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:06:02.639Z"
+    },
+    "jolly-borg": {
+      "commit": "82778a58dd44c6d906b8d0b585e714e672f5a215",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:06:17.751Z"
+    },
+    "jrqc": {
+      "commit": "e834e38e9bedb7a3577904495a596f629bce8a3a",
+      "sourceSha256": "b34595ac03d584a18aa030d9371de96ed1ddca2cb996e41f89ed3c2cf5de4bf3",
+      "playable": true,
+      "checkedAt": "2026-12-08T12:06:55.891Z"
+    },
+    "khaiwang": {
+      "commit": "364e9d6708aa9b6b369d5683ceec2df73ae93d37",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:07:10.991Z"
+    },
+    "lockwo": {
+      "commit": "6a9a659db2562d16c35f63e07ec473fb78d271dd",
+      "sourceSha256": "e22689ed409e14ff233e9570e416ed41d23a878b22a3ee5114613bec2a7eec59",
+      "playable": true,
+      "checkedAt": "2026-12-08T12:07:26.121Z"
+    },
+    "richie3366": {
+      "commit": "89829cd37e62cb44043a2a52db19821d65d1071a",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:07:41.275Z"
+    },
+    "rohitgandikota": {
+      "commit": "a46426c4631e0ad34bb5102b838f4c9775e4a4db",
+      "sourceSha256": "97ab66911e299dc1397f928697d6a0556ab36e645a85546c7c68980ddc61c216",
+      "playable": true,
+      "checkedAt": "2026-12-08T12:07:56.358Z"
+    },
+    "serteal": {
+      "commit": "3029d70f71ce2263fa849df6498ca184736fb4ff",
+      "sourceSha256": "b2a950bde2c42fc2974880ab1b842c45c8c70c1021bd1bac00de3c99dd3739ab",
+      "playable": true,
+      "checkedAt": "2026-12-08T12:08:11.444Z"
+    },
+    "skeleton": {
+      "commit": "bae6473529d2a27bc656899cb90f0fdb8f621286",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:08:26.541Z"
+    },
+    "sldas": {
+      "commit": "9486f637f3fc0076bd889ba7ac86585b2396639a",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:08:41.632Z"
+    },
+    "venkatasg": {
+      "commit": "22c8248590bde19f0c93f8889a9f7dc43aad9725",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:08:56.721Z"
+    },
+    "vtomnet": {
+      "commit": "105234d3a44a0baaf3ef013d8d7e12bedd89c537",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:09:26.893Z"
+    },
+    "xeophon": {
+      "commit": "3dfa1055594fe0b31ef552038c06f31deaea1e37",
+      "sourceSha256": null,
+      "playable": true,
+      "checkedAt": "2026-12-08T12:09:41.941Z"
+    },
+    "jon-bell": {
+      "commit": "5274625b9c740e3ed4b0dd8e86ca74be61f1bcb6",
+      "sourceSha256": "61e0b43e9c3e1b5130ef3ac4ff2879f8349803321ff88a83f9f18992f96859ec",
+      "playable": true,
+      "checkedAt": "2026-12-08T12:10:10.872Z"
+    },
+    "vtjeng": {
+      "commit": "e5740eb74749ee2ecf34dfc4a1a31e2f88b186a9",
+      "sourceSha256": "90ca85635a96fb7297752b43d72cbc2c5887d2077df55418643822e70ae5acb6",
+      "playable": true,
+      "checkedAt": "2026-12-08T12:11:19.382Z"
+    }
+  }
+}
