@@ -727,10 +727,14 @@ export function createLuaAbi(options = {}) {
             if (!interned && (heap.strings.size >= heap.stringTableSize
                 || typeof heap.nativeStringStorage !== 'function' || !heap.nativeStringStorage(tracker.bytes)
                 || (tracker.memlimit && tracker.bytes > tracker.memlimit))) return false;
-            undo.push(() => {
+            const undoLookup = () => {
                 state.stack.length = top;
                 if (!interned) heap.freeRecord(heap.records.get(key));
-            });
+            };
+            undoLookup.redo = operation === 'lua_getglobal'
+                ? () => state.lua_getglobal(key)
+                : () => state.lua_getfield(i32(a), key);
+            undo.push(undoLookup);
             return true;
         },
         dispatch(hostServices, handle, operationPointer, a = 0n, b = 0n, c = 0n, d = 0n, e = 0n) {

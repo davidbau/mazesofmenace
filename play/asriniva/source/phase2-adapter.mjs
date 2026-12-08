@@ -13,9 +13,10 @@ const stateKey = 'vfs:/teleport-standalone-state.json';
 
 function drainRngLog(filesystem) {
     const node = filesystem.root.children.get('rng.log');
-    if (!node?.bytes.length) return;
+    if (!node) return;
     const bytes = node.bytes;
-    node.bytes = bytes.subarray(0, 0);
+    if (bytes.length) node.bytes = bytes.subarray(0, 0);
+    // A restored command can leave the descriptor past the end of an empty log.
     for (const stream of filesystem.descriptors.values()) {
         if (stream.node === node) stream.position = 0;
     }
@@ -86,17 +87,23 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
 
     // Native callers are synchronous. Restart only after an asynchronous module
     // load or hook completes, then replay its recorded engine calls in order.
-    const suspension = {};
+    class ExtensionWait {
+        constructor(ready) {
+            this.ready = ready.catch(error => {
+                if (error instanceof ExtensionWait) return error.ready;
+                throw error;
+            });
+        }
+    }
     let extensionCalls = [], redoCalls;
-    let preparedModules, pendingModuleRestore, extensionIndex = 0;
+    let knownSelection, preparedModules, pendingModuleRestore, extensionIndex = 0;
     const kinds = ['monster','object','artifact'];
     const identities = saved?.global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
     let savedTableSizes;
     if (saved?.enabledModules.length && kinds.every(kind => Array.isArray(identities?.[kind + 'Types'])))
         savedTableSizes = Object.fromEntries(kinds.map(kind => [kind, identities[kind + 'Types'].length]));
     function suspend(promise) {
-        suspension.ready = promise;
-        throw suspension;
+        throw new ExtensionWait(promise);
     }
 
     function attachExtensions(env) {
@@ -106,6 +113,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const selected = catalogue.enabledConfig();
             if (!selected.length) return;
             if (!preparedModules) {
+                knownSelection = { prefix: keys.slice(0, nextKey), selected };
                 const importing = savedTableSizes ? opened : undefined;
                 suspend(buildExtensionImports(selected).then(modules => {
                     preparedModules = modules;
@@ -115,14 +123,20 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             catalogue.install(preparedModules, env);
             preparedModules = undefined;
         };
+        env.isExtensionSuspension = error => error === waiting || error instanceof ExtensionWait;
         env.runExtensionBoundary = (key, execute, replay) => {
-            const index = extensionIndex++, entry = extensionCalls[index];
-            if (entry && entry.key === key && entry.offset === nextKey) return replay(structuredClone(entry.value));
-            extensionCalls.length = index;
-            const offset = nextKey;
-            suspend(Promise.resolve(execute()).then(value => {
-                extensionCalls.push({key, offset, value: structuredClone(value)});
-            }));
+            const index = extensionIndex++;
+            let entry = extensionCalls[index];
+            if (!entry || entry.key !== key || entry.offset !== nextKey) {
+                extensionCalls.length = index;
+                entry = {key, offset: nextKey};
+                extensionCalls.push(entry);
+            } else if (Object.hasOwn(entry, 'value')) {
+                return replay(structuredClone(entry.value));
+            }
+            // Reserve the parent slot first. A native effect can call another
+            // listener and suspend before this listener has completed.
+            suspend(Promise.resolve(execute(entry)).then(value => { entry.value = structuredClone(value); }));
         };
     }
 
@@ -190,6 +204,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const { enabled, numberPad, swapYZ } = point.options;
         if (!enabled || key !== (swapYZ ? '\x19' : '\x1a')) return 0;
         if (phase === 'command') return 1;
+        if (!opened?.program.environment.resumeCountInput) return 0;
         const prefix = keys.slice(point.end);
         if (numberPad && prefix === 'n') return 1;
         const match = (numberPad ? /^n([0-9]+)$/ : /^([0-9]+)$/).exec(prefix);
@@ -216,7 +231,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const { park, optional } = checkedRead;
             checkedRead = undefined;
             if (!matches && !optional) throw retryFromLaunch;
-            if (matches && park) throw reachedRestoredCommand;
+            if (matches && park) {
+                drainRngLog(opened.program.environment.filesystem);
+                throw reachedRestoredCommand;
+            }
         }
         if (nextKey === keys.length && !isCommand && !usesExtensions() && !insideEditor
             && allowPreview && (!retry || opened.program.environment.filePagerDepth)
@@ -264,6 +282,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             checkedRead = { command: true, frame: point.frame, rng: point.rng, park: true, optional: true };
         nextKey = 0;
         alteredAllocationLayout = rebuildSave = false;
+        // The same startup inputs select the same modules. Load fresh scopes
+        // before allocating the game so its native tables have the right sizes.
+        if (!preparedModules && knownSelection && keys.startsWith(knownSelection.prefix))
+            suspend(buildExtensionImports(knownSelection.selected).then(modules => { preparedModules = modules; }));
         const typeCounts = { monster: 0, object: 0, artifact: 0 };
         for (const module of preparedModules?.values() ?? []) {
             for (const kind of kinds)
@@ -325,8 +347,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         try {
             let status;
             if (resumingHook || (previousPhase === 'command' && opened)) {
+                const point = history[position];
+                const beginsCount = point?.options.enabled && nextKey === point.end && keys.length === nextKey + 1
+                    && (point.options.numberPad ? keys[nextKey] === 'n' : /^[0-9]$/.test(keys[nextKey]));
                 if (!resumingHook && canCaptureCommand()
-                    && (!retry || usesExtensions() || ++commandsSinceCapture >= 4)) {
+                    && (!retry || usesExtensions() || ++commandsSinceCapture >= 4 || beginsCount)) {
                     commandsSinceCapture = 0;
                     retry = captureCommand(opened.program);
                     alteredAllocationLayout = true;
@@ -364,7 +389,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 discardPending();
                 return advance();
             }
-            if (error === suspension) return suspension.ready.then(() => {
+            if (error instanceof ExtensionWait) return error.ready.then(() => {
                 if (rewindCommand()) return advance(true);
                 opened = phase = undefined;
                 return advance();
@@ -513,7 +538,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     try {
                         resumeCommand();
                     } catch (error) {
-                        if (error === suspension) await suspension.ready;
+                        if (error instanceof ExtensionWait) await error.ready;
                         else if (error !== waiting) throw error;
                     } finally { allowPreview = preview; }
                     if (nextKey !== keys.length || !target || !lastRead
@@ -523,8 +548,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     try {
                         restart();
                     } catch (error) {
-                        if (error === suspension) {
-                            await suspension.ready;
+                        if (error instanceof ExtensionWait) {
+                            await error.ready;
                             opened = undefined;
                         } else if (error !== waiting) throw error;
                     }
@@ -558,7 +583,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 conductMarks.clear();
                 extensionCalls.length = 0;
                 redoCalls = redoEditor = editorFrames = undefined;
-                opened = pendingModuleRestore = launch = initialFiles = storage = files = retry = lastRead = checkedRead = undefined;
+                opened = knownSelection = preparedModules = pendingModuleRestore = launch = initialFiles = storage = files = retry = lastRead = checkedRead = undefined;
                 timeline = keys = '';
             }
         }

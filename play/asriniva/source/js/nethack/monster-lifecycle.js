@@ -174,6 +174,9 @@ export function enableMonsterLifecycle(environment, layouts) {
         get context() {
             return getContext();
         },
+        get siegeMessageMove() {
+            return getContext().staticCell('elemental_clog.msgmv', 'BigInt64');
+        },
         limitation: 'One original MON factory/private state; source-site-guarded ALIGNLIM numeric projection preserves its four int/cast/division uses over the full signedlong move domain. Wider lifecycle and full-game branches require C verification.'
     };
     owners.set(environment, owner);

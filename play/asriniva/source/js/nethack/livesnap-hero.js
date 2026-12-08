@@ -4,7 +4,7 @@ import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { enums, enumKey, enumIndex } from './livesnap-state.js';
 
 const attributes = ['strength', 'intelligence', 'wisdom', 'dexterity', 'constitution', 'charisma'];
-const hunger = ['satiated', 'not hungry', 'hungry', 'weak', 'fainting', 'fainted', 'starved'];
+export const hungerCategories = ['satiated', 'not hungry', 'hungry', 'weak', 'fainting', 'fainted', 'starved'];
 const traps = ['none', 'bear trap', 'pit', 'web', 'lava', 'embedded in floor', 'buried ball'];
 const equipment = {primaryWeapon:'uwep',secondaryWeapon:'uswapwep',quiver:'uquiver',armor:'uarm',
     cloak:'uarmc',helmet:'uarmh',shield:'uarms',gloves:'uarmg',boots:'uarmf',shirt:'uarmu',
@@ -91,7 +91,7 @@ export function transferHero(environment, saved, entities, suspended) {
     group('combatBonuses',u,'toHit:uhitinc damage:udaminc armorClass:uac spellProtection:uspellprot spellProtectionInterval:uspmtime spellProtectionRemaining:usptime');
     group('prayer',u,'blessing:ublessed blessingCooldown:ublesscnt godAnger:ugangr artifactGifts:ugifts demigodTurns:udg_cnt invulnerable:?uinvulnerable');
     const hs=group('hunger',u,'nutrition:uhunger');
-    choice(u,'uhs',hs,'category',hunger);
+    choice(u,'uhs',hs,'category',hungerCategories);
     const align=group('alignment',u.ualign,'record abuse');
     for(const [key,c,field] of [['type',u.ualign,'type'],['baseCurrent',u.ualignbase,0],['baseOriginal',u.ualignbase,1]]) {
         if(writing)c[field]=enumIndex('alignment',align[key]);else align[key]=enumKey('alignment',c[field]);

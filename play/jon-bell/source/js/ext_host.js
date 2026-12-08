@@ -70,7 +70,8 @@ import { game } from './gstate.js';
 import { DUNGEON_LUA_TABLE } from './dungeon_data.js';
 
 const MODULE_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\/-]+\.mjs$/;
-const isString = (pattern) => (value) => typeof value === 'string' && pattern.test(value);
+export const isString = (pattern) => (value) => typeof value === 'string' && pattern.test(value);
+export const intRange = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
 
 // module.json: every field it may hold, with the test its value must pass.
 const MODULE_JSON = {
@@ -280,15 +281,12 @@ function module_url(files, path, urls = new Map(), importers = []) {
 
 // Keep one compiled module tree across launches, keyed by its exact source bytes.
 // Rebuilding nested data URLs otherwise allocates several MiB on every reload.
-let cachedModuleKey, cachedModuleUrl;
+let cachedModule;
 function module_entry_url(files, entry) {
     const key = JSON.stringify([entry, Object.entries(files).sort()]);
-    if (key !== cachedModuleKey) {
-        const url = module_url(files, entry);
-        cachedModuleKey = key;
-        cachedModuleUrl = url;
-    }
-    return cachedModuleUrl;
+    if (key !== cachedModule?.key)
+        cachedModule = { key, url: module_url(files, entry) };
+    return cachedModule.url;
 }
 
 // Static preflight: verify every api.<op> reference (direct, bracketed,
@@ -341,8 +339,7 @@ export async function ext_load() {
             mod.install(mod.api);
             if (mod.notices !== undefined && !Array.isArray(mod.notices)) throw new Error('bad notices');
             for (const { title, text } of mod.notices ?? [])
-                if (typeof title !== 'string' || typeof text !== 'string'
-                    || !/^[ -~]{1,60}$/.test(title) || !/^([ -~]{0,79}(\n|$))*$/.test(text))
+                if (!isString(/^[ -~]{1,60}$/)(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
                     throw new Error(`bad notice "${title}"`);
         } catch (error) {
             throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
@@ -494,17 +491,15 @@ const STATE_DEPTH = 256, VALUE_DEPTH = 5, STRING_LIMIT = 1048576;
 
 // The JSON clone of `value` that a save can hold, or a throw.
 export function ext_storable(key, value) {
-    if (key === '__proto__') throw new TypeError(`api.state.set: a save cannot hold ${key}`);
-    if (value === undefined || value === null || typeof value === 'boolean') return value ?? null;
-    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-    if (typeof value === 'string') {
-        if (value.length > STRING_LIMIT && [...value].length > STRING_LIMIT)
-            throw new TypeError(`api.state.set: a save cannot hold ${key}`);
+    if (key === '__proto__' || typeof value === 'string') {
+        check(key, value, VALUE_DEPTH);
         return value;
     }
+    if (value === undefined || value === null || typeof value === 'boolean') return value ?? null;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
     if (Array.isArray(value) && !value.length) return [];
     const clone = JSON.parse(JSON.stringify(value));
-    const check = (name, member, depth) => {
+    function check(name, member, depth) {
         // Fast-path UTF-16 length <= STRING_LIMIT before counting code points.
         if (name === '__proto__' || depth > STATE_DEPTH
             || (typeof member === 'string' && member.length > STRING_LIMIT && [...member].length > STRING_LIMIT)
@@ -512,7 +507,7 @@ export function ext_storable(key, value) {
             throw new TypeError(`api.state.set: a save cannot hold ${name}`);
         if (member && typeof member === 'object')
             for (const [inner, value] of Object.entries(member)) check(inner, value, depth + 1);
-    };
+    }
     check(key, clone, VALUE_DEPTH);
     return clone;
 }

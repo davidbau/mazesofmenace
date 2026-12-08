@@ -7,7 +7,7 @@ import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
 import { readEntities } from './livesnap-entities.js';
-import { enums,enumKey,gameGlobals,readRng } from './livesnap-state.js';
+import { delayedShapeChanges,enums,enumKey,gameGlobals,readRng } from './livesnap-state.js';
 import { transferWorld } from './livesnap-world.js';
 import { readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
@@ -67,6 +67,8 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
     const gameId=env.livesnapGameId??'game:'+config.seed, p=G('svp'),nextEntity=String(G('svc').context.ident);
     const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true);
     const history=readHistory(env);
+    const pending=program.commandState.turn.mvl_change;
+    if(pending)history.pendingDelayedShapeChange=delayedShapeChanges[pending];
     const player={name:text(p.plname),characterCode:text(p.pl_character),fruitName:text(p.pl_fruit),
         dogName:text(G('gd').dogname),catName:text(G('gc').catname),horseName:text(G('gh').horsename),
         role:enumKey('role',f.initrole),race:enumKey('race',f.initrace),gender:enumKey('gender',f.female),initialGender:enumKey('gender',f.initgend),

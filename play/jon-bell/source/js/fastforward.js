@@ -732,16 +732,6 @@ function allmain_u_wipe_engr() {
         u_wipe_engr(rnd(3));
     }
 }
-async function demigod_harassment() {
-    /* C allmain.c:362-369 — invulnerability pauses Wizard harassment. */
-    if (game.u.uevent.udemigod && !game.u.uinvulnerable) {
-        if (game.u.udg_cnt) --game.u.udg_cnt;
-        if (!game.u.udg_cnt) {
-            await intervene();
-            game.u.udg_cnt = rn1(200, 50);
-        }
-    }
-}
 export async function vomiting_dialogue_ff() {
     const u = game.u;
     const p = u?.uprops?.[VOMITING];
@@ -947,63 +937,6 @@ async function _ff_generic_regen_hp() {
     if (needs)
         await regen_hp(UNENCUMBERED);
 }
-/* Generic turn for step 1 only — no dochug dispatch because monsters have
- * movement=0 at the initial mapstate checkpoint (C's movemon fires 0 RNG).
- * C ref: allmain.c:263 — movemon() returns FALSE immediately (no monster can move),
- * then mcalcmove allocates movement for the next turn. */
-async function fastforward_step_generic_turn_nodochug() {
-    /* C ref: allmain.c:274-281 mcalcmove loop: one rn2(12) per monster in fmon. */
-    await fmon_mcalcmove();
-    /* C ref: allmain.c:286-290 — makemon probability.
-     * When rn2(70)===0, C calls makemon(NULL,0,0,NO_MM_FLAGS) which fires
-     * makemon_rnd_goodpos (rn1(77)+2, rn2(21) per attempt) + next_ident + newmonhp etc.
-     * makemon is declared async but contains no awaits, so it resolves synchronously. */
-    await maybe_generate_rnd_mon();
-    /* C ref: allmain.c:292 u_calc_moveamt() — rn2(3) when Fast or Very_fast;
-     * Stage 1: applies result to g.u.umovement (RNG position unchanged). */
-    /* C allmain.c:261 mvl_wtcap = near_capacity() — recomputed after the
-     * monster-move loop; threaded into u_calc_moveamt (consumes no RNG). */
-    const _wtcap = near_capacity();
-    u_calc_moveamt(_wtcap);
-    /* C ref: allmain.c:341-348 — regen_hp() sits between svm.moves++ and
-     * dosounds in the per-turn block; this calibrated block omitted it, so a
-     * wounded hero's rn2(100) (allmain.c:659) vanished on any turn run through
-     * here (the doapply wield-turn, js/cmd.js). */
-    await _ff_generic_regen_hp();
-    regen_pw(_wtcap);
-    await _ff_tele_poly_changes();
-    /* C ref: allmain.c:395-397 — intrinsic autosearch: if (Searching &&
-     * !noautosearch && gm.multi >= 0) dosearch0(1).  Fires BEFORE dosounds. */
-    await autosearch_rng();
-    /* C ref: allmain.c:345-346 — if (Warning) warnreveal(). */
-    if (Warning()) await warnreveal();
-    /* C allmain.c:347-350 — a were-change in this turn's mcalcdistress re-derives
-     * the hero's innate properties: set_uasmon() -> float_vs_flight() (botl) and
-     * status_initialize(REASSESS_ONLY) (botlx). */
-    if (game.gw?.were_changes)
-        set_uasmon();
-    await mkot_trap_warn(); // C allmain.c:351, before dosounds()
-    /* C ref: allmain.c:405 dosounds() — dynamic level-flag dispatch. */
-    await dosounds_rng();
-    /* C ref: allmain.c:353 do_storms() — Plane of Air lightning. */
-    await do_storms();
-    /* C ref: allmain.c:407 gethungry(). */
-    await gethungry();
-    /* C ref: allmain.c:408 age_spells() — decrement spell retention (no RNG). */
-    age_spells();
-    /* C ref: allmain.c:409 exerchk(). */
-    await exerchk();
-    /* C ref: allmain.c:410 invault(). */
-    await invault();
-    /* C ref: allmain.c:413 u_wipe_engr condition — dynamic DEX lookup. */
-    allmain_u_wipe_engr();
-    await demigod_harassment();
-    /* C allmain.c:374-377: level activity also runs on generic turns. */
-    if (Is_waterlevel(game.u.uz) || Is_airlevel(game.u.uz))
-        await movebubbles();
-    else if (game.level?.flags?.fumaroles)
-        await fumaroles();
-}
 /* Generic turn for steps 11+ — includes dochug dispatch before mcalcmove.
  * C ref: allmain.c:253 movemon() loop fires dochug for each monster with
  * movement >= NORMAL_SPEED (allocated in the previous turn's mcalcmove),
@@ -1077,12 +1010,7 @@ async function fastforward_step_generic_turn() {
     await invault();
     /* C ref: allmain.c:413 u_wipe_engr condition — dynamic DEX lookup. */
     allmain_u_wipe_engr();
-    await demigod_harassment();
-    /* C allmain.c:374-377: wielding a tool can spend this whole turn. */
-    if (Is_waterlevel(game.u.uz) || Is_airlevel(game.u.uz))
-        await movebubbles();
-    else if (game.level?.flags?.fumaroles)
-        await fumaroles();
+    await demigod_level_activity();
 }
 
 export const FF_FAITHFUL = !(typeof process !== 'undefined'
@@ -1174,7 +1102,19 @@ export async function ff_head_phase_post() {
     if (game.u?.uhave?.amulet)
         await amulet();
     allmain_u_wipe_engr();
-    await demigod_harassment();
+    await demigod_level_activity();
+}
+
+// Shared tail of the faithful and generic once-per-turn upkeep.
+async function demigod_level_activity() {
+    /* C allmain.c:362-369 — invulnerability pauses Wizard harassment. */
+    if (game.u.uevent.udemigod && !game.u.uinvulnerable) {
+        if (game.u.udg_cnt) --game.u.udg_cnt;
+        if (!game.u.udg_cnt) {
+            await intervene();
+            game.u.udg_cnt = rn1(200, 50);
+        }
+    }
     /* C allmain.c:374-377 — "vision will be updated as bubbles move":
      *     if (Is_waterlevel(&u.uz) || Is_airlevel(&u.uz)) movebubbles();
      *     else if (svl.level.flags.fumaroles) fumaroles(); */

@@ -277,18 +277,14 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
     // A pending copy still refers to its original's objects: point it at their copies.
     while (pending.length) {
         const copy = pending.pop(), src = pending.pop();
-        if (src === null) {
-            for (let i = 0; i < copy.length; i++) {
-                const v = copy[i];
-                if (typeof v === 'object' && v !== null && (detached || !v[IMMUTABLE])) copy[i] = copyOf(v);
-            }
-        } else if (copy instanceof Map) {
+        if (copy instanceof Map) {
             for (const [k, v] of src) copy.set(copyOf(k), copyOf(v));
         } else if (copy instanceof Set) {
             for (const v of src) copy.add(copyOf(v));
         } else {
-            for (const k of Object.keys(src)) {
-                const v = src[k];
+            const values = src ?? copy;
+            for (const k of src === null ? Array.prototype.keys.call(copy) : Object.keys(src)) {
+                const v = values[k];
                 if (typeof v === 'object' && v !== null && (detached || !v[IMMUTABLE])) copy[k] = copyOf(v);
             }
         }

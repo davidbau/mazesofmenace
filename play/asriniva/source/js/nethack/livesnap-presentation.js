@@ -87,7 +87,12 @@ export function readHistory(env) {
     }))};
     const wishes=readWishHistory(env);
     if(wishes.length)out.wishHistory=wishes;
+    const weaponMove=env.enableMthrowu().context.do_not_annoy, siegeMove=env.enableMonsterLifecycle().siegeMessageMove.value;
+    if(weaponMove)out.returningWeaponMessageCooldownMove=String(weaponMove);
+    if(siegeMove)out.elementalSiegeMessageCooldownMove=String(siegeMove);
+    if(env.lastCannibalismCheckMove.value)out.lastCannibalismCheckMove=String(env.lastCannibalismCheckMove.value);
     if(env.memory.HEAPU8[G('gl').lua_ver.address])out.versionInformationInitialized=true;
+    if(env.memory.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')])out.whatDoesIntroShown=true;
     if(indices[0]===cursor)out.oldestAtNextWrite=true;
     const offset=(cursor-Number(w.maxcol)+capacity)%capacity;
     if(offset)out.messageRecallOffset=Math.min(offset,messages.length);
@@ -100,6 +105,10 @@ export function readHistory(env) {
     if(i.prev_decor)out.lastMentionedDecor=enumKey('terrain',i.prev_decor);
     if(G('gl').last_hider)out.lastHidingMonster='monster:'+G('gl').last_hider;
     if(G('gs').simple_options_help)out.simpleOptionsHelpEnabled=true;
+    if(env.enableUhitm().context.cleave_clockwise)out.nextCleaverSweepDirection='clockwise';
+    const hints=G('ga');
+    if(hints.A_first_hint)out.autoSelectHintWithoutConfirmationCount=hints.A_first_hint;
+    if(hints.A_second_hint)out.autoSelectHintWithConfirmationCount=hints.A_second_hint;
     if(G('gw').warn_obj_cnt)out.warningArtifactVisibleMonsterCount=G('gw').warn_obj_cnt;
     return out;
 }
@@ -147,6 +156,14 @@ export function writePresentation(env, presentation, global) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
     writeWishHistory(env,h.wishHistory??[]);
+    env.enableMthrowu().context.do_not_annoy=BigInt(h.returningWeaponMessageCooldownMove??0);
+    env.enableMonsterLifecycle().siegeMessageMove.value=BigInt(h.elementalSiegeMessageCooldownMove??0);
+    m.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')]=Number(h.whatDoesIntroShown ?? false);
+    env.enableUhitm().context.cleave_clockwise=Number(h.nextCleaverSweepDirection==='clockwise');
+    const hints=G('ga');
+    hints.A_first_hint=h.autoSelectHintWithoutConfirmationCount??0;
+    hints.A_second_hint=h.autoSelectHintWithConfirmationCount??0;
+    env.lastCannibalismCheckMove.value=BigInt(h.lastCannibalismCheckMove??0);
     const cap=Number(w.rows), ring=h.messages??[];
     if(ring.length>cap)throw Error('Message history exceeds tty capacity');
     const storage=owner.toplHistory;

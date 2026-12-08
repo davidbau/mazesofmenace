@@ -49,7 +49,7 @@ import { MKOBJ_OC_CLASS } from './mkobj_data.js';
 import { colornames } from './coloratt.js';
 import { mstrength } from './mondata.js';
 import { NUMMONS, MONS, MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MATTK, MONS_MSOUND, MONS_PMNAMES, MONS_MCONVEYS } from './makemon.js';
-import { ext_types } from './ext_host.js';
+import { ext_types, isString, intRange } from './ext_host.js';
 import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN } from './objnam.js';
 import { OC_COST } from './oc_cost_data.js';
@@ -97,8 +97,7 @@ const MONSTER_COLUMNS = [
     col(corpsePack.cnutrit, 'nutrition'),
 ];
 const PLAIN_NAME = /^[ -9;-~]{1,40}$/;   // 1 to 40 printable characters, no ':'
-const isPlain = (s) => typeof s === 'string' && PLAIN_NAME.test(s);
-const intRange = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
+const isPlain = isString(PLAIN_NAME);
 const within = (value, low, high) => value === undefined || intRange(value, low, high);
 const valid_ranges = (spec, ranges) => ranges.every(([field, low, high]) => within(spec[field], low, high));
 const MONSTER_RANGES = [['level', 0, 49], ['speed', 0, 60], ['ac', -40, 10],
@@ -166,7 +165,7 @@ function object_type(spec) {
     if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
         || OC_NAME.includes(type.name) || Object.values(ext_types.objects).some((other) => other.name === type.name)
         || (spec.holds === false && !type.box)
-        || (spec.fixed !== undefined && (typeof spec.fixed !== 'string' || !/^[ -~]{1,80}$/.test(spec.fixed))))
+        || (spec.fixed !== undefined && !isString(/^[ -~]{1,80}$/)(spec.fixed)))
         type_error(spec.id);
     if (spec.material !== undefined) type.material = named(MATERIAL, spec.material, 'material');
     return type;

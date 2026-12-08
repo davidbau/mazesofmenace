@@ -82,7 +82,10 @@ export function captureMapDescriptions(env) {
     // Entries are replaced as whole records by change().
     const levels = saved && [...saved.levels].map(([id, rows]) => [id, [...rows]]);
     return () => {
-        if (saved) saved.levels = new Map(levels.map(([id, rows]) => [id, new Map(rows)]));
+        if (saved) {
+            saved.levels = new Map(levels.map(([id, rows]) => [id, new Map(rows)]));
+            owners.set(env,saved);
+        }
         else owners.delete(env);
     };
 }

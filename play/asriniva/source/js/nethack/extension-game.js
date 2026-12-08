@@ -90,6 +90,8 @@ export function extensionGame(env) {
         return true;
     }
     const reflections = new Map();
+    const actorAt = (x,y) => (u.ux===x && u.uy===y) || level.monsters[x][y];
+    const occupied = (x,y) => actorAt(x,y) || level.objects[x][y];
     env.restoreReflections = () => {
         reflections.clear();
         if(u.uz.dnum!==G('svd').dungeon_topology.d_sokoban_dnum)return;
@@ -97,8 +99,12 @@ export function extensionGame(env) {
             const current=definition.levels[definition.levels.length-u.uz.dlevel];
             if(!current?.reflectionState)continue;
             for(const [sx,sy,x,y] of installed().apis.get(id).state.get(current.reflectionState)??[]){
-                const occupied=(u.ux===sx && u.uy===sy) || level.monsters[sx][sy] || level.objects[sx][sy];
-                reflections.set(y*80+x,[sx,sy,occupied?level.locations[x][y].glyph:call('glyph_at',x,y)]);
+                let underlying = call('glyph_at',x,y);
+                if (occupied(sx,sy)) {
+                    underlying = actorAt(x,y) && !env.extensionHeroSenses().hallucinating
+                        ? undefined : level.locations[x][y].glyph;
+                }
+                reflections.set(y*80+x,[sx,sy,underlying]);
             }
         }
     };
@@ -126,16 +132,28 @@ export function extensionGame(env) {
         entry[2] = underlying;
         return reflectedGlyph(entry[0],entry[1]) ?? underlying;
     };
+    function drawReflection(x,y,entry) {
+        const [sx,sy,underlying] = entry;
+        // A save carries the visible reflection. If it disappears before a
+        // native redraw supplies its backing glyph, ask DISPLAY for the square.
+        if (underlying === undefined && !occupied(sx,sy)) {
+            call('newsym',x,y);
+        } else {
+            call('show_glyph',x,y,underlying ?? level.locations[x][y].glyph);
+            entry[2] = underlying;
+        }
+    }
     env.refreshReflections = () => {
         if(env.resumingInputRead)return;
-        for (const [key,entry] of reflections) call('show_glyph',key%80,Math.floor(key/80),entry[2]);
+        for (const [key,entry] of reflections) drawReflection(key%80,Math.floor(key/80),entry);
     };
     function reflect(sx,sy,x,y) {
         if (!inMap(sx,sy)||!inMap(x,y)) throw TypeError('Invalid reflection coordinates');
-        const key = y*80+x, underlying = reflections.get(key)?.[2] ?? call('glyph_at',x,y);
-        reflections.set(key,[sx,sy,underlying]);
-        call('show_glyph',x,y,underlying);
-        return !!((sx===u.ux && sy===u.uy) || level.monsters[sx][sy] || level.objects[sx][sy]);
+        const key = y*80+x, previous = reflections.get(key);
+        const entry = [sx,sy,previous ? previous[2] : call('glyph_at',x,y)];
+        reflections.set(key,entry);
+        drawReflection(x,y,entry);
+        return !!occupied(sx,sy);
     }
     function passageLines(text) {
         if (typeof text !== 'string' || text.length > 65536 || /[^\x20-\x7e\n]/.test(text))
@@ -219,7 +237,7 @@ export function extensionGame(env) {
             return true;
         },
         reflect,
-        hurtle:(dx,dy,distance)=>call('hurtle',dx,dy,distance,0),
+        hurtle(dx,dy,distance) { call('hurtle',dx,dy,distance,0); },
         teleport(x,y) {
             if (!arguments.length) {
                 let destination;
@@ -243,7 +261,7 @@ export function extensionGame(env) {
         permuteRectangles:(...args)=>permuteRectangles(env,...args),
         rn2:n=>env.services.rn2(n),displayRn2:n=>env.services.rn2_on_display_rng(n),
         yn:question=>String.fromCharCode(call('yn_function',env.services.literal(question),env.services.literal('yn'),110,0)),
-        pline:message=>call('pline',env.services.literal('%s'),env.services.literal(message)),
+        pline(message) { call('pline',env.services.literal('%s'),env.services.literal(message)); },
         step:(...args)=>moveMonster(...args,true),shove:(...args)=>moveMonster(...args,false),
         moveObject(id,x,y) {
             const o = objByID(id);
@@ -256,19 +274,49 @@ export function extensionGame(env) {
             return true;
         }
     };
-    let journal;
+    const journals = [], suspended = new WeakMap();
+    function replayEffects(journal) {
+        // Nested listeners record and replay their own effects.
+        const index = journals.push(null) - 1;
+        try {
+            let result;
+            for (const op of journal) {
+                try { result = ops[op.name](...op.args); }
+                catch (error) {
+                    if (!op.failed || env.isExtensionSuspension?.(error)) throw error;
+                }
+            }
+            return result;
+        } finally { journals.splice(index,1); }
+    }
     const effect = name => (...args) => {
+        const journal = journals.at(-1);
         if(!journal)throw Error('Extension action outside gameplay callback: '+name);
-        journal.push({name,args:structuredClone(args)});
-        return ops[name](...args);
+        const op = {name,args:structuredClone(args)};
+        journal.ops.push(op);
+        try { return ops[name](...args); }
+        catch (error) {
+            if (!env.isExtensionSuspension?.(error)) {
+                op.failed = true;
+                throw error;
+            }
+            // Keep the JS caller waiting while the adapter rewinds native state.
+            journals.splice(journals.indexOf(journal),1);
+            journal.effect = Promise.withResolvers();
+            journal.boundary.reject(error);
+            return journal.effect.promise;
+        }
     };
+    const asyncEffect = (name,...bound) => async (...args) => effect(name)(...bound,...args);
     env.extensionWaterSupport=(x,y)=>floatingAt(x,y) && !!call('is_pool',x,y);
     const api = {
         hero, moves:()=>Number(G('svm').moves),objects_at:(x,y)=>inMap(x,y)?chain(level.objlist,'nobj').filter(o=>o.ox===x&&o.oy===y).reverse().map(object):[],
         monsterAt(x,y){const m=inMap(x,y)&&level.monsters[x][y];return m&&m.mhp>0?monster(m):null;},
         monsters:()=>chain(level.monlist,'nmon').filter(m=>m.mhp>0 && (call('canseemon',Number(m)) || call('sensemon',Number(m)))).map(monster),
-        map:{ getmap, isLit, canSee, ...Object.fromEntries(Object.keys(mapActions).map(name=>[name,async (...args)=>effect(name)(...args)])), reflect:effect('reflect'), unreflect:effect('unreflect'), permuteRectangles:effect('permuteRectangles') },
-        ...Object.fromEntries(['reflect','unreflect','permuteRectangles','hurtle','teleport','rn2','displayRn2','yn','pline','step','shove','moveObject'].map(key=>[key,effect(key)]))
+        map:{ getmap, isLit, canSee, permuteRectangles:effect('permuteRectangles'),
+            ...Object.fromEntries([...Object.keys(mapActions),'reflect','unreflect'].map(name=>[name,asyncEffect(name)])) },
+        ...Object.fromEntries(['reflect','unreflect','permuteRectangles','rn2','displayRn2'].map(name=>[name,effect(name)])),
+        ...Object.fromEntries(['hurtle','teleport','yn','pline','step','shove','moveObject'].map(name=>[name,asyncEffect(name)]))
     };
     Object.assign(ops,mapActions);
     function dispatch(event,payload) {
@@ -277,12 +325,27 @@ export function extensionGame(env) {
             if(event==='level_leave')reflections.clear();
             return;
         }
-        const result = env.runExtensionBoundary('event:'+event,async()=>{
-            journal=[];
-            try {const result=await store.dispatch(event,payload);return {ops:journal,result};}
-            finally {journal=undefined;}
+        const result = env.runExtensionBoundary('event:'+event,entry=>{
+            let journal = suspended.get(entry);
+            if (journal) {
+                const value = replayEffects(journal.ops);
+                journal.boundary = Promise.withResolvers();
+                journals.push(journal);
+                journal.effect.resolve(value);
+            } else {
+                journal = {ops:[], boundary:Promise.withResolvers()};
+                if (entry) suspended.set(entry,journal);
+                journals.push(journal);
+                store.dispatch(event,payload).then(result => {
+                    journal.boundary.resolve({ops:journal.ops,result});
+                }, error => journal.boundary.reject(error)).finally(() => {
+                    journals.splice(journals.indexOf(journal),1);
+                    suspended.delete(entry);
+                });
+            }
+            return journal.boundary.promise;
         },entry=>{
-            for(const {name,args} of entry.ops)ops[name](...args);
+            replayEffects(entry.ops);
             return entry.result;
         });
         if (event === 'level_leave') reflections.clear();
@@ -363,23 +426,23 @@ export function extensionGame(env) {
     };
     const apiFor = (owner, namespace=owner) => ({...api,
         monster:{
-            transfer:async (...args)=>effect('monsterTransfer')(owner,namespace,...args),
+            transfer:asyncEffect('monsterTransfer',owner,namespace),
             create:async (...args)=>effect('createMonster')(prepareMonster(namespace,...args)),
             current(id){const m=ownedMonster(namespace,id);return m?{...monster(m),hp:m.mhp,max_hp:m.mhpmax}:null;},
             inventory(id){return chain(ownedMonster(namespace,id)?.minvent,'nobj').map(object);},
-            name:(id,text)=>effect('monsterName')(namespace,id,text),
-            anger:id=>effect('monsterAnger')(namespace,id),
-            flee:(id,turns)=>effect('monsterFlee')(namespace,id,turns),
-            take:(mid,oid)=>effect('monsterTake')(namespace,mid,oid),
-            stow:(mid,oid,box)=>effect('monsterStow')(namespace,mid,oid,box),
-            remove:(id,drop)=>effect('monsterRemove')(namespace,id,drop),
+            name:asyncEffect('monsterName',namespace),
+            anger:asyncEffect('monsterAnger',namespace),
+            flee:asyncEffect('monsterFlee',namespace),
+            take:asyncEffect('monsterTake',namespace),
+            stow:asyncEffect('monsterStow',namespace),
+            remove:asyncEffect('monsterRemove',namespace),
         },
-        transfer:(...args)=>effect('transfer')(owner,...args),
-        sendObject:(...args)=>effect('sendObject')(owner,...args),
+        transfer:asyncEffect('transfer',owner),
+        sendObject:asyncEffect('sendObject',owner),
         passage: async text => effect('passage')(passageLines(text)),
-        createObject:(...args)=>effect('createObject')(namespace,...args),
-        consume:id=>effect('consume')(namespace,id),
+        createObject:asyncEffect('createObject',namespace),
+        consume:asyncEffect('consume',namespace),
         markPrize:id=>effect('markPrize')(owner,id),
-        setLock:(...args)=>effect('setLock')(namespace,...args)});
-    return {apiFor,dispatch,captureCommand,recordStateWrite:(id,key,value)=>journal?.push({name:'stateWrite',args:[id,key,value]})};
+        setLock:asyncEffect('setLock',namespace)});
+    return {apiFor,dispatch,captureCommand,recordStateWrite:(id,key,value)=>journals.at(-1)?.ops.push({name:'stateWrite',args:[id,key,value]})};
 }

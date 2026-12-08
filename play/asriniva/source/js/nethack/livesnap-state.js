@@ -3,6 +3,7 @@ import registry from '../../phase2/state/nethack-5.0.0.json' with { type: 'json'
 import { isaac64_init } from '../isaac64.js';
 
 export const enums = registry.enums;
+export const delayedShapeChanges = ['none', 'polymorph', 'lycanthropy'];
 
 export function enumKey(group, index) {
     const row = enums[group].find(item => (item.cValue ?? item.cIndex) === Number(index));

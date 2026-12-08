@@ -229,7 +229,11 @@ export function enablePagerLookup(environment, layouts) {
         get: (o, k) => Reflect.has(o, k) ? o[k] : roots.has(k) ? undefined : typeof k === 'string' ? (
             ...args) => call(k, ...args) : undefined
     });
-    const bridge = createPagerBridge(L),
+    const once = environment.allocateGlobal('pager.whatDoesIntroShown', 1);
+    const bridge = createPagerBridge(L, {
+        get once() { return memory.HEAPU8[once]; },
+        set once(value) { memory.HEAPU8[once] = value; }
+    }),
         callLookup = (name, ...args) => transport.scoped(() => bridge(local, name, ...args));
     const names = [...new Set(['checkfile', ...Object.keys(meta.functions).filter(n => Object.hasOwn(
         publicFunctions.functions, n))])].filter(n => !environment.hasFunction(n));

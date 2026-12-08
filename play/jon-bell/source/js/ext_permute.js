@@ -35,6 +35,7 @@
 // Undo / import: permutes only plain state inside `game` and `game.level`, so
 // undo snapshots and Livesnap capture the result automatically.
 import { game } from './gstate.js';
+import { intRange } from './ext_host.js';
 import { COLNO, ROWNO, STONE, isok, is_pit, IS_DRAWBRIDGE, DB_DIR, TIMER_LEVEL, MELT_ICE_AWAY,
     xdir, ydir } from './const.js';
 import { worm_tail_cells, shift_worm_segs } from './worm.js';
@@ -54,17 +55,16 @@ const add_xy = ([x, y], [dx, dy]) => [x + dx, y + dy];
 
 function check_arguments(rectangles, order, options) {
     const exact = (record, keys) => Object.keys(record ?? {}).sort().join() === keys;
-    const integer = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
     const valid = Array.isArray(rectangles) && rectangles.every((r) => exact(r, 'height,width,x,y')
-            && integer(r.width, 1, COLNO) && integer(r.height, 1, ROWNO) && isok(r.x, r.y)
+            && intRange(r.width, 1, COLNO) && intRange(r.height, 1, ROWNO) && isok(r.x, r.y)
             && isok(r.x + r.width - 1, r.y + r.height - 1)
             && r.width === rectangles[0].width && r.height === rectangles[0].height)
         && new Set(rectangles.flatMap((r) => cells(r).map(String))).size === rectangles.length * cells(rectangles[0]).length
         && Array.isArray(order) && order.slice().sort((a, b) => a - b).every((slot, at) => slot === at + 1)
         && order.length === rectangles.length
-        && (exact(options, 'animationStep') ? integer(options.animationStep, 1, 79)
-            : exact(options, 'animationWeights') && integer(options.animationWeights.length, 1, 80)
-                && options.animationWeights.every((weight) => integer(weight, 1, 79)));
+        && (exact(options, 'animationStep') ? intRange(options.animationStep, 1, 79)
+            : exact(options, 'animationWeights') && intRange(options.animationWeights.length, 1, 80)
+                && options.animationWeights.every((weight) => intRange(weight, 1, 79)));
     if (!valid) throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
 }
 

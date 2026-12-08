@@ -150,6 +150,11 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
         const sequence = ++waitSequence;
         const allowed = text(characters);
         const accepted = allowed ? memory.readString(allowed) : '';
+        // The saved game already acknowledged raw startup configuration errors.
+        if (environment.restoringConfig && !context.ttyDisplay && accepted === ' ') {
+            context.morc = 0;
+            return;
+        }
         const dismiss = context.ttyDisplay?.dismiss_more ?? 10;
         environment.waitingForSpace = !environment.retainedMenuInput && !!context.iflags.cbreak
             && (accepted.includes(' ') || dismiss === 32) && {

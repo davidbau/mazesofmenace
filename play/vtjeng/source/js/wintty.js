@@ -446,6 +446,36 @@ export function tty_status_rows(state = game) {
 // terminal shows, which is what the exporting game held.
 export function tty_status_restore_data(rows, state = game) {
     const tty = tty_status_state(state);
+    // A status cell the exporting game shows unlike the import's status pass
+    // (display.js restoreScreenCells() left it as an overlay) holds a value
+    // its tty drew before the field changed without a bot(), such as a
+    // capacity or hunger state still to be redrawn. Below the map, only
+    // wintty.c writes there, so the cell becomes the tty's own; each field
+    // keeps the text the row shows where it lies (tty_status[BEFORE]), so the
+    // next status pass redraws it, and finalx[row][BEFORE] reaches the row's
+    // shown end, so a shorter row then erases the rest.
+    // BL_TERRAIN's value, iflags.terrain_typ, is not in the record, and the
+    // import classifies the terrain afresh (js/livesnap_import.js), so a
+    // terrain text unlike the import's is not one this game's state gives. A
+    // row that differs from the terrain field on is left as the screen shows
+    // it, and the import's tty keeps its own idea of that row.
+    tty.screen.forEach((cells, row) => {
+        const screenRow = statusScreenRow(row, state);
+        const overlay = state._screenOverlay;
+        if (screenRow <= ROWNO || !overlay?.size) return;
+        const columns = cells.map((_, c) => c).filter((c) => overlay.has(`${screenRow}:${c}`));
+        const terrain = tty.before.get('terrain');
+        if (!columns.length || (terrain?.y === row && columns.some((c) => c >= terrain.x - 1))) return;
+        for (const c of columns) {
+            const cell = overlay.get(`${screenRow}:${c}`);
+            cells[c] = cell.ch === ' ' && !cell.attr ? null : { ch: cell.ch, color: cell.color, attr: cell.attr };
+            dropStatusOverlay(state, screenRow, c);
+        }
+        const shown = cells.map((cell) => cell?.ch ?? ' ').join('');
+        tty.finalx[row] = Math.max(tty.finalx[row], shown.trimEnd().length);
+        for (const field of tty.before.values())
+            if (field.y === row) field.text = shown.slice(field.x - 1, field.x - 1 + field.lth);
+    });
     const source = rows ?? tty_status_rows(state).shown;
     tty.data.forEach((row, i) => source[i].forEach((ch, c) => { row[c] = ch; }));
 }
