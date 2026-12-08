@@ -30,7 +30,8 @@
 //
 //   Loading.  newgame() calls ext_load_modules() after init_objects() and
 //   before init_dungeons(): load() below imports each enabled module from
-//   data: URLs (a fresh copy per game, so no module state survives a game),
+//   data: URLs (one instance per module's files in the process; its game
+//   state is api.state),
 //   declares its branch and runs its install(api), then builds every
 //   module's object, monster and artifact types (API.md "Module loading").  The C appends the types after NetHack's own in mons[],
 //   objects[] and artilist[] (room is reserved there), drawn as the native
@@ -188,11 +189,13 @@ function readListing(record) {
         replaces: json.replaces ?? null };
 }
 
-// The `mods` option's list (API.md "The mods option"): ids, lowercase, once.
+// The `mods` option's list (API.md "The mods option"): the names as written,
+// each once (an id matches without regard to case); `none` alone is empty.
 function modsList(value) {
-    const names = value.split(/[\s+]+/).filter(Boolean).map((s) => s.toLowerCase());
-    if (names.length === 1 && names[0] === 'none') return [];
-    return [...new Set(names)];
+    const names = value.split(/[\s+]+/).filter(Boolean);
+    if (names.length === 1 && names[0].toLowerCase() === 'none') return [];
+    const seen = new Set();
+    return names.filter((name) => !seen.has(name.toLowerCase()) && seen.add(name.toLowerCase()));
 }
 
 // ── Lua text for api.des.* (the level builder runs NetHack's own des.*) ──
@@ -231,9 +234,13 @@ function resolvePath(from, spec) {
 }
 
 // data: URLs for a module tree, each file's relative imports pointing at
-// its dependencies' URLs.  `stamp` makes this game's copies its own
-// instances (no module-scope state survives from another game).
-function moduleUrls(mod, stamp) {
+// its dependencies' URLs.  A URL depends only on the module's files, so the
+// same files load as the same module instance in every game of the process:
+// an ES module is never unloaded, and a fresh copy per game (or per Livesnap
+// import) would keep every copy in memory.  A module's game state is its
+// api.state, which install(api) starts from in each game (API.md,
+// Persistence); module scope is shared like any loaded library.
+function moduleUrls(mod) {
     const urls = new Map();
     const visiting = new Set();
     const urlOf = (path) => {
@@ -244,14 +251,12 @@ function moduleUrls(mod, stamp) {
         const text = mod.files[path].replace(IMPORT_SPECIFIER,
             (_, head, q, spec) => `${head}${q}${urlOf(resolvePath(path, spec))}${q}`);
         visiting.delete(path);
-        const url = `data:text/javascript;base64,${base64(`${text}\n//# ${stamp} ${mod.id}/${path}\n`)}`;
+        const url = `data:text/javascript;base64,${base64(`${text}\n//# ${mod.id}/${path}\n`)}`;
         urls.set(path, url);
         return url;
     };
     return urlOf(mod.entry);
 }
-
-let gamesLoaded = 0;
 
 // A branch definition's rules (API.md "export const definition").
 const DEFINITION_KEYS = ['id', 'nativeRole', 'displayName', 'rulesName', 'conducts', 'direction', 'levels'];
@@ -259,6 +264,8 @@ const LEVEL_KEYS = ['id', 'displayName', 'completionState', 'waterNames', 'stash
     'reflectionState', 'build'];
 const ID = /^[a-z][a-z0-9-]{1,31}$/;
 const STATE = /^[a-z][a-z0-9_]{1,31}$/;
+// A name in a module's `levels` export (the top of API.md).
+const LEVEL_NAME = /^[A-Za-z0-9_-]{1,31}$/;
 const plain = (s, max) => typeof s === 'string' && s.length >= 1 && s.length <= max && /^[\x20-\x7e]*$/.test(s);
 
 function checkDefinition(id, def) {
@@ -334,7 +341,7 @@ export class ExtensionHost {
         else this.keepOnePerBranch();
         this.loaded = [];           // enabled modules, installed: { mod, index, exports }
         this.listeners = new Map(); // event -> [{ index, callback }]
-        this.builders = new Map();  // branch level id -> { index, build }
+        this.builders = new Map();  // level name -> { index, build }: branch levels, replaced native ones
         this.notices = [];          // the loaded modules' { title, text }, in order
         this.callbacks = new Map(); // des.* function arguments, by id
         this.nextCallback = 1;
@@ -352,18 +359,38 @@ export class ExtensionHost {
         this.savedState = moduleState ?? {};
     }
 
-    applyMods(value) {
-        const ids = modsList(value);
-        this.enabled = this.modules.map(() => false);
-        const taken = new Map();
-        for (const id of ids) {
-            const i = this.modules.findIndex((m) => m.id === id);
-            if (i < 0) continue; // "mods: no extension named ..." (not installed here)
-            const branch = this.modules[i].replaces;
-            if (branch && taken.has(branch)) continue;
-            if (branch) taken.set(branch, i);
-            this.enabled[i] = true;
+    // A `mods` value: the modules it enables, and the errors the game
+    // reports for it: a name that is no installed module's id, and a second
+    // module for a branch already taken (only the first listed is enabled).
+    readMods(value) {
+        const enabled = this.modules.map(() => false);
+        const errors = [];
+        const taken = new Map(); // replaced branch -> the id that took it
+        for (const name of modsList(value)) {
+            const i = this.modules.findIndex((m) => m.id === name.toLowerCase());
+            if (i < 0) {
+                errors.push(`mods: no extension named '${name}'`);
+                continue;
+            }
+            const { id, replaces } = this.modules[i];
+            if (replaces && taken.has(replaces)) {
+                errors.push(`mods: '${id}' replaces the same branch as '${taken.get(replaces)}'`);
+                continue;
+            }
+            if (replaces) taken.set(replaces, id);
+            enabled[i] = true;
         }
+        return { enabled, errors };
+    }
+
+    applyMods(value) {
+        this.enabled = this.readMods(value).enabled;
+    }
+
+    // The game reads the options file after the host has, and reports these
+    // with its other option errors (c/ext.c, ext_mods_option).
+    modsErrors(value) {
+        return this.readMods(value).errors.join('\n');
     }
 
     // At most one module per replaced branch: the first listed stays.
@@ -431,16 +458,20 @@ export class ExtensionHost {
     // Import and install the enabled modules (newgame, before the dungeon).
     async load() {
         await this.settle();
-        const stamp = `game-${++gamesLoaded}`;
         for (const [index, mod] of this.modules.entries()) {
             if (!this.enabled[index]) continue;
-            const exports = await import(moduleUrls(mod, stamp));
+            const exports = await import(moduleUrls(mod));
             if (typeof exports.install !== 'function') refuse(mod.id, 'it has no install(api)');
             this.loaded.push({ mod, index, exports });
         }
+        // Each module in turn (API.md "Module identity and loading", step 3):
+        // its content (kept here, made into types below), its definition and
+        // its levels, then its install(api), then its notices.
         for (const entry of this.loaded) {
             const { mod, index, exports } = entry;
+            entry.content = exports.content ?? {};
             this.declareBranch(entry);
+            this.declareLevelReplacements(entry);
             this.writeState(index, { __host_enabled: true });
             entry.api = this.makeApi(entry);
             exports.install(entry.api);
@@ -453,16 +484,17 @@ export class ExtensionHost {
                         + `${saved.schema_version} differs from its version ${mod.version}`);
                 this.writeState(index, saved);
             }
+            this.notices.push(...noticesOf(entry));
         }
         // The types are built once every module's install(api) has run
         // (API.md "Types made like a native one"): each module's objects,
         // then monsters, then artifacts.
         for (const entry of this.loaded) this.buildTypes(entry);
-        this.notices = this.loaded.flatMap(noticesOf);
         return 0;
     }
 
-    // A branch level's builder, in place of its .lua script.
+    // A level's builder (a branch level, or a native one a module's `levels`
+    // export replaces), in place of its .lua script.
     async build(levelId) {
         await this.settle();
         const builder = this.builders.get(levelId);
@@ -696,14 +728,30 @@ export class ExtensionHost {
         }
     }
 
+    // A module's `levels` export, { <name>: build }: each builder runs in
+    // place of the native special level of that name (`oracle`; `medusa`
+    // also covers its variants medusa-1 to medusa-4).
+    declareLevelReplacements({ mod, index, exports }) {
+        const levels = exports.levels;
+        if (levels === undefined) return;
+        if (!levels || typeof levels !== 'object' || Array.isArray(levels)) refuse(mod.id, 'levels is not an object');
+        for (const [name, build] of Object.entries(levels)) {
+            if (!LEVEL_NAME.test(name)) refuse(mod.id, `levels: '${name}' is not 1 to 31 letters, digits, '_' or '-'`);
+            if (typeof build !== 'function') refuse(mod.id, `levels: '${name}' is not a function`);
+            if (this.builders.has(name)) refuse(mod.id, `levels: '${name}' already has a builder`);
+            if (this.now('ext_replace_native_level', name) < 0) refuse(mod.id, 'levels: too many builders');
+            this.builders.set(name, { index, build });
+        }
+    }
+
     buildTypes(entry) {
         this.declareObjects(entry);
         this.declareMonsters(entry);
         this.declareArtifacts(entry);
     }
 
-    declareObjects({ mod, index, exports }) {
-        for (const spec of exports.content?.objects ?? []) {
+    declareObjects({ mod, index, content }) {
+        for (const spec of content.objects ?? []) {
             const like = this.now('ext_find_native_object', spec.like);
             if (like < 0) refuse(mod.id, `no object type '${spec.like}'`);
             if (this.now('ext_object_like_refused', like)) refuse(mod.id, `an object type may not be like '${spec.like}'`);
@@ -719,8 +767,8 @@ export class ExtensionHost {
         }
     }
 
-    declareMonsters({ mod, index, exports }) {
-        for (const spec of exports.content?.monsters ?? []) {
+    declareMonsters({ mod, index, content }) {
+        for (const spec of content.monsters ?? []) {
             const like = this.now('ext_find_native_monster', spec.like);
             if (like < 0) refuse(mod.id, `no monster type '${spec.like}'`);
             if (this.now('ext_monster_like_refused', like)) refuse(mod.id, `a monster type may not be like the unique '${spec.like}'`);
@@ -753,8 +801,8 @@ export class ExtensionHost {
         }
     }
 
-    declareArtifacts({ mod, index, exports }) {
-        for (const spec of exports.content?.artifacts ?? []) {
+    declareArtifacts({ mod, index, content }) {
+        for (const spec of content.artifacts ?? []) {
             const otyp = this.now('ext_object_index', spec.object);
             if (otyp < 0) refuse(mod.id, `artifact ${spec.id}: no object ${spec.object}`);
             checkAmount(mod.id, `${spec.id} cost`, spec.cost, 100000);

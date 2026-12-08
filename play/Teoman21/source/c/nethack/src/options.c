@@ -668,6 +668,13 @@ parseoptions(
             optresult = optn_ok;
         }
     }
+#ifdef __EMSCRIPTEN__ /* Phase II extensions: `mods` is the host's option
+                         (c/ext.c), reported here, not as unknown */
+    if (!got_match && optlen == 4 && !strncmpi(opts, "mods", 4)) {
+        ext_mods_option(negated ? "" : opts + optlen);
+        return retval;
+    }
+#endif
 
     if (optresult == optn_silenterr
         || (got_match && allopt[matchidx].disregarded)

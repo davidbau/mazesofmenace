@@ -59,24 +59,16 @@ function* optionItems(rc) {
 }
 
 // `mods` (phase2/extensions/API.md, "The mods option") chooses extension
-// modules; it belongs to the host, and the C would report it as an unknown
-// option.  Take it out of the options file the C reads, keeping the line
-// count (option errors name the line), and return its last value.
-export function takeModsOption(rc) {
+// modules.  The host needs its last value before the game starts; the game
+// meets the same option later and reports the names the host could not use
+// with its other option errors (c/ext.c, ext_mods_option).
+export function modsOption(rc) {
     let mods = null;
-    const lines = String(rc || '').split('\n').map((line) => {
-        if (!isOptionsLine(line)) return line;
-        const head = line.slice(0, line.indexOf('=') + 1);
-        const kept = [];
-        for (const item of line.slice(head.length).split(',')) {
-            const m = /^\s*(!?)mods\s*(?::(.*))?$/i.exec(item);
-            if (!m) kept.push(item);
-            else mods = m[1] ? '' : (m[2] ?? '').trim();
-        }
-        if (kept.length === 0) return '#';
-        return head + kept.join(',');
-    });
-    return { rc: lines.join('\n'), mods };
+    for (const item of optionItems(rc)) {
+        const m = /^(!?)mods\s*(?:[:=](.*))?$/i.exec(item);
+        if (m) mods = m[1] ? '' : (m[2] ?? '').trim();
+    }
+    return mods;
 }
 
 // A key is a byte in the tty's 8-bit input domain.  The recorder's pipe
@@ -213,10 +205,9 @@ export class NethackEngine {
         this.config = config;
         this.storage = storage;
         this.livesnap = livesnap;
-        const { rc, mods } = takeModsOption(config.nethackrc);
-        this.nethackrc = rc;
+        this.nethackrc = String(config.nethackrc || '');
         // the configured extension modules (phase2/extensions/API.md)
-        this.extensions = new ExtensionHost(config.jsModules, mods);
+        this.extensions = new ExtensionHost(config.jsModules, modsOption(this.nethackrc));
         this.M = null;
         this.exited = false;
         this.turn = 0;

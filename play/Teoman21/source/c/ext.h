@@ -22,6 +22,7 @@ extern struct monst *ext_last_mon;
 
 extern int ext_configured(void);
 extern int ext_selector(void);
+extern void ext_mods_option(const char *);
 extern char *ext_version_line(void);
 extern void ext_load_modules(void);
 extern int ext_object_by_id(const char *);

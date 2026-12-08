@@ -49,6 +49,9 @@ EM_JS(char *, js_ext_listing, (int i, int what), {
 EM_JS(void, js_ext_select, (const char *picked), {
     Module.nhExt.select(UTF8ToString(picked));
 });
+EM_JS(char *, js_ext_mods_errors, (const char *value), {
+    return Module.nhExt ? Module.nhExt.cString(Module.nhExt.modsErrors(UTF8ToString(value))) : 0;
+});
 EM_ASYNC_JS(int, js_ext_load, (void), {
     return await Module.nhExt.load();
 });
@@ -153,7 +156,7 @@ ext_json(void)
     return jbuf ? jbuf : "null";
 }
 
-/* ---- 1. the listing, the selector, the #version line ------------------- */
+/* ---- 1. the listing, the selector, the mods option, the #version line -- */
 
 int ext_selector_armed = 0;   /* set around the startup prompts */
 boolean ext_cmd_handled = FALSE;      /* cmd_before answered "handled" */
@@ -220,6 +223,32 @@ ext_selector(void)
     tty_curs(BASE_WINDOW, cx + 1, cy);
     ext_selector_armed = 1;
     return 1;
+}
+
+/* parseoptions() meets the `mods` option (API.md "The mods option"), which
+   the host read before the game started.  The game reports the names the
+   host could not use with its other option errors: a name that is no
+   installed module, a second module for the same branch.  `value` is what
+   follows the option's name (empty for `!mods`). */
+void
+ext_mods_option(const char *value)
+{
+    char *errors, *line, *next;
+
+    while (*value == ' ')
+        value++;
+    if (*value == ':' || *value == '=')
+        value++;
+    if (!*value || !(errors = js_ext_mods_errors(value)))
+        return;
+    for (line = errors; *line; line = next) {
+        if ((next = strchr(line, '\n')) != 0)
+            *next++ = '\0';
+        else
+            next = eos(line);
+        config_error_add("%s", line);
+    }
+    free(errors);
 }
 
 /* "Extensions: Quendor 5" under the #version banner, or null */
@@ -800,24 +829,61 @@ l_ext_callback(lua_State *L)
     return 0;
 }
 
-/* load_lua(): a branch level's builder runs in place of its script, after
-   nhl_init() has run nhlib.lua. */
+/* The native special levels that modules' `levels` exports rebuild, by
+   name (js/extensions.js has checked each name). */
+#define EXT_MAX_NATIVE_LEVELS 32
+static char native_levels[EXT_MAX_NATIVE_LEVELS][32];
+static int n_native_levels;
+
+EMSCRIPTEN_KEEPALIVE int
+ext_replace_native_level(const char *name)
+{
+    if (n_native_levels >= EXT_MAX_NATIVE_LEVELS)
+        return -1;
+    Strcpy(native_levels[n_native_levels++], name);
+    return 0;
+}
+
+/* The name js/extensions.js knows this level's builder by, or null for a
+   level the game builds itself: a replacement branch level by its id, a
+   rebuilt native level by its name ("medusa" also names the variants
+   "medusa-1" to "medusa-4"). */
+static const char *
+level_builder(const char *name)
+{
+    char base[BUFSZ], *dash;
+    int i;
+
+    if (replacement_branch.active && level_by_id(name) >= 0)
+        return name;
+    Strcpy(base, name);
+    if ((dash = strrchr(base, '-')) != 0 && digit(dash[1]))
+        *dash = '\0';
+    for (i = 0; i < n_native_levels; i++)
+        if (!strcmp(native_levels[i], name) || !strcmp(native_levels[i], base))
+            return native_levels[i];
+    return (const char *) 0;
+}
+
+/* load_lua(): a module's level builder runs in place of the level's
+   script, after nhl_init() has run nhlib.lua. */
 boolean
 ext_build_level(lua_State *L, const char *file)
 {
     lua_State *outer = build_L;
+    const char *builder;
     char name[BUFSZ];
     int ok;
 
-    /* makemaz() asks for "<id>.lua" */
+    /* makemaz() asks for "<name>.lua" */
     Strcpy(name, file);
     if (strlen(name) > 4 && !strcmp(eos(name) - 4, ".lua"))
         *(eos(name) - 4) = '\0';
-    if (!replacement_branch.active || level_by_id(name) < 0)
+    if (!(builder = level_builder(name)))
         return FALSE;
     build_L = L;
     lua_register(L, "__ext_cb", l_ext_callback);
-    ok = js_ext_build(name);
+    ok = js_ext_build(builder);
     build_L = outer;
     if (ok < 0)
         panic("extension level builder for '%s' failed", name);

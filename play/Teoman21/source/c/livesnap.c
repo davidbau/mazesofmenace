@@ -996,7 +996,11 @@ spe_within(int spe, int lo, int hi, long *unmodeled_spe)
     return lo;
 }
 
-/* the type-selected fields (section 7.1's stateKind table) */
+/* the type-selected fields (section 7.1's stateKind table).  A field at its
+   schema default is left out, as the reference writes it: the judge fills
+   defaults back in by the object's type, which it cannot do for a module's
+   added type (its record shape comes from its "like" type), so there an
+   explicit default would differ from the reference record. */
 static void
 put_object_state(struct obj *o, long *unmodeled_spe)
 {
@@ -1006,10 +1010,12 @@ put_object_state(struct obj *o, long *unmodeled_spe)
 
     switch (kind) {
     case LSK_SK_ENCHANTMENT:
-        field_int("enchantment", spe);
+        if (spe)
+            field_int("enchantment", spe);
         break;
     case LSK_SK_CHARGES:
-        field_int("charges", spe);
+        if (spe)
+            field_int("charges", spe);
         break;
     case LSK_SK_CORPSE:
     case LSK_SK_FIGURINE:
@@ -1017,22 +1023,21 @@ put_object_state(struct obj *o, long *unmodeled_spe)
         int g = spe & (CORPSTAT_GENDER);
 
         field_str("species", monster_key(o->corpsenm));
-        field_str("gender", g == CORPSTAT_MALE ? "male" : g == CORPSTAT_FEMALE
-                     ? "female" : g == CORPSTAT_NEUTER ? "neuter"
-                     : "unspecified");
-        if (kind == LSK_SK_STATUE)
-            field_bool("historic", spe & CORPSTAT_HISTORIC);
+        if (g == CORPSTAT_MALE || g == CORPSTAT_FEMALE || g == CORPSTAT_NEUTER)
+            field_str("gender", g == CORPSTAT_MALE ? "male"
+                                : g == CORPSTAT_FEMALE ? "female" : "neuter");
+        if (kind == LSK_SK_STATUE && (spe & CORPSTAT_HISTORIC))
+            field_bool("historic", TRUE);
         break;
     }
     case LSK_SK_EGG:
-        key("species");
-        if (o->corpsenm == NON_PM)
-            value_null();
-        else
-            value_str(monster_key(o->corpsenm));
+        if (o->corpsenm != NON_PM)
+            field_str("species", monster_key(o->corpsenm));
         spe = spe_within(spe, 0, 2, unmodeled_spe);
-        field_bool("laidByHero", spe == 1);
-        field_bool("royalJellyUpgraded", spe == 2);
+        if (spe == 1)
+            field_bool("laidByHero", TRUE);
+        if (spe == 2)
+            field_bool("royalJellyUpgraded", TRUE);
         break;
     case LSK_SK_TIN:
         if (spe == 1) {
@@ -1048,11 +1053,8 @@ put_object_state(struct obj *o, long *unmodeled_spe)
             else if (spe != 0)
                 *unmodeled_spe = spe;
         }
-        key("species");
-        if (o->corpsenm == NON_PM)
-            value_null();
-        else
-            value_str(monster_key(o->corpsenm));
+        if (o->corpsenm != NON_PM)
+            field_str("species", monster_key(o->corpsenm));
         break;
     case LSK_SK_FRUIT:
         key("fruit"), value_id("fruit", spe);
@@ -1062,56 +1064,62 @@ put_object_state(struct obj *o, long *unmodeled_spe)
                                            unmodeled_spe)]);
         break;
     case LSK_SK_TOWEL:
-        field_int("wetness", spe_within(spe, 0, 7, unmodeled_spe));
+        if ((spe = spe_within(spe, 0, 7, unmodeled_spe)) != 0)
+            field_int("wetness", spe);
         break;
     case LSK_SK_CANDELABRUM:
-        field_int("attachedCandles", spe_within(spe, 0, 7, unmodeled_spe));
+        if ((spe = spe_within(spe, 0, 7, unmodeled_spe)) != 0)
+            field_int("attachedCandles", spe);
         break;
     case LSK_SK_MAGIC_LAMP:
-        field_bool("djinniPresent", spe_within(spe, 0, 1, unmodeled_spe));
+        if (spe_within(spe, 0, 1, unmodeled_spe))
+            field_bool("djinniPresent", TRUE);
         break;
     case LSK_SK_SPECIAL_CONTAINER:
         spe = spe_within(spe, 0, 2, unmodeled_spe);
-        field_str("specialContents", spe == 1 ? "Schrodinger's cat"
-                              : spe == 2 ? "royal coffers" : "ordinary");
+        if (spe)
+            field_str("specialContents",
+                      spe == 1 ? "Schrodinger's cat" : "royal coffers");
         break;
     case LSK_SK_LEASH:
-        key("leashedMonster");
-        if (o->leashmon)
+        if (o->leashmon) {
+            key("leashedMonster");
             value_ref_in(level_part, "monsters", "monster", o->leashmon);
-        else
-            value_null();
+        }
         break;
     case LSK_SK_POTION_ORIGIN:
-        field_bool("fromSink", o->corpsenm == 1);
+        if (o->corpsenm == 1)
+            field_bool("fromSink", TRUE);
         break;
     case LSK_SK_SPELLBOOK_STUDY:
     case LSK_SK_NOVEL:
-        if (kind == LSK_SK_NOVEL)
+        if (kind == LSK_SK_NOVEL && o->novelidx)
             field_int("novelIndex", o->novelidx);
-        if (o->spestudied) /* default 0, left out as the reference does */
+        if (o->spestudied)
             field_int("studyCount", o->spestudied);
         if (spe)
             *unmodeled_spe = spe;
         break;
     case LSK_SK_SCARE_MONSTER_SCROLL:
-        spe = spe_within(spe, 0, 1, unmodeled_spe);
-        field_str("pickupState", spe ? "picked up" : "untouched");
+        if (spe_within(spe, 0, 1, unmodeled_spe))
+            field_str("pickupState", "picked up");
         break;
     case LSK_SK_MAIL_SCROLL:
         spe = spe_within(spe, 0, 2, unmodeled_spe);
-        field_str("provenance", spe == 1 ? "bones or wish" : spe == 2 ? "written"
-                         : "normal");
+        if (spe)
+            field_str("provenance", spe == 1 ? "bones or wish" : "written");
         break;
     case LSK_SK_VENOM:
-        field_bool("createdByHero", spe_within(spe, 0, 1, unmodeled_spe));
+        if (spe_within(spe, 0, 1, unmodeled_spe))
+            field_bool("createdByHero", TRUE);
         break;
     case LSK_SK_LIGHT_ORIGIN:
-        field_bool("transformedFromSpecialLight",
-           spe_within(spe, 0, 1, unmodeled_spe) == 0);
+        if (spe_within(spe, 0, 1, unmodeled_spe) == 0)
+            field_bool("transformedFromSpecialLight", TRUE);
         break;
     case LSK_SK_STACK_VARIANT:
-        field_int("stackVariant", spe_within(spe, 0, 7, unmodeled_spe));
+        if ((spe = spe_within(spe, 0, 7, unmodeled_spe)) != 0)
+            field_int("stackVariant", spe);
         break;
     default:
         if (spe)
@@ -1852,22 +1860,15 @@ put_hero_record(void)
     key("ball"), value_object_ref(uball);
     key("chain"), value_object_ref(uchain);
     field_int("feltMask", u.bc_felt);
+    /* u.bc_order as the game keeps it (ball.c's BCPOS_*), bottom of the pile
+       first; like the glyphs below it is only current while the hero is
+       blind, and it round-trips as it stands */
     key("displayOrder");
     begin_list();
-    if (uball && uchain && uball->where == OBJ_FLOOR
-        && uchain->where == OBJ_FLOOR && uball->ox == uchain->ox
-        && uball->oy == uchain->oy) {
-        struct obj *o = svl.level.objects[uball->ox][uball->oy];
-
-        /* bottom-up, from the pile itself (u.bc_order is kept current
-           only while the hero is blind) */
-        while (o && o != uball && o != uchain)
-            o = o->nexthere;
-        if (o == uchain) /* the chain is above the ball */
-            value_str("ball"), value_str("chain");
-        else
-            value_str("chain"), value_str("ball");
-    }
+    if (u.bc_order == 1) /* BCPOS_CHAIN: the chain on top of the ball */
+        value_str("ball"), value_str("chain");
+    else if (u.bc_order == 2) /* BCPOS_BALL: the ball on top of the chain */
+        value_str("chain"), value_str("ball");
     end_list();
     /* never punished, the C still has its zeroed start; the reference
        writes that as unexplored (NO_GLYPH) */
