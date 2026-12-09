@@ -1167,7 +1167,7 @@ export function add_quoted_engraving(x, y, buf, force) {
 
 /* C ref: pager.c:2141-2228 look_engrs(nearby) — '/e' and '/E'. */
 async function look_engrs(nearby) {
-    const lines = [];
+    const engravingLines = [];
     let count = 0;
     const { lo_x, lo_y, hi_x, hi_y } = look_region_nearby(nearby);
     for (let y = lo_y; y <= hi_y; y++) {
@@ -1179,18 +1179,18 @@ async function look_engrs(nearby) {
             if (!e)
                 continue;
             const is_headstone = IS_GRAVE(loc.lastseentyp);
-            let lookbuf = ` (${is_headstone ? 'grave' : 'engraving'}`;
-            ({ buf: lookbuf } = add_quoted_engraving(x, y, lookbuf, true));
+            let engravingDescription = ` (${is_headstone ? 'grave' : 'engraving'}`;
+            ({ buf: engravingDescription } = add_quoted_engraving(x, y, engravingDescription, true));
             /* the paren is used by farlook and add_quoted_engraving() expected
                to see it; we don't want it here (pager.c:2172-2183) */
             if (is_headstone) {
-                lookbuf = strsubst(lookbuf, '(grave with ', '');
-                lookbuf = strsubst(lookbuf, '(grave whose ', '');
+                engravingDescription = strsubst(engravingDescription, '(grave with ', '');
+                engravingDescription = strsubst(engravingDescription, '(grave whose ', '');
             } else {
-                lookbuf = strsubst(lookbuf, '(engraving with ', '');
-                lookbuf = strsubst(lookbuf, '(engraving ', 'engraving ');
+                engravingDescription = strsubst(engravingDescription, '(engraving with ', '');
+                engravingDescription = strsubst(engravingDescription, '(engraving ', 'engraving ');
             }
-            let glyph = _glyph_at(x, y), obscbuf = '';
+            let glyph = _glyph_at(x, y), untruncatedObscuringGlyph = '';
             /* C pager.c:2183-2184 also accepts the S_grave cmap glyph. */
             if (glyph && (glyph.cls === 'engr'
                           || (glyph.cls === GLYPHCLS_CMAP && glyph.cmap === S_grave))) {
@@ -1200,7 +1200,7 @@ async function look_engrs(nearby) {
                 /* engraving or grave covered by object(s); kept separate
                    from lookbuf so that truncating the engraving text can't
                    cut the encoded glyph in half */
-                obscbuf = `, obscured by ${_encglyph(glyph)}`;
+                untruncatedObscuringGlyph = `, obscured by ${_encglyph(glyph)}`;
                 /* C pager.c:2191-2192: retain cmap identity so putmixed
                  * resolves the active symbol, independently of map paint. */
                 glyph = { cmap: is_headstone ? S_grave
@@ -1208,26 +1208,26 @@ async function look_engrs(nearby) {
                           cls: 'engr' };
                 ++count;
             }
-            if (lookbuf) { /* (redundant) */
+            if (engravingDescription) { /* (redundant) */
                 const cmode = _getpos_cmode();
                 if (count === 1) {
-                    lines.push(upstart(`${nearby ? 'nearby ' : ''}seen or remembered engravings${
+                    engravingLines.push(upstart(`${nearby ? 'nearby ' : ''}seen or remembered engravings${
                                             nearby ? '' : ' on this level'}:`));
-                    lines.push('    '); /* separator (Qt fixed-width hack) */
+                    engravingLines.push('    '); /* separator (Qt fixed-width hack) */
                 }
                 /* prefix: "coords  C " where 'C' is the engrvng|grave symbol —
                  * note ONE trailing space here, unlike look_all/look_traps
                  * (pager.c:2219). */
-                const outbuf = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
+                const engravingCoordinateAndGlyphPrefix = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
                 /* guard against potential overflow; C counts each glyph encoded */
-                const obsclen = obscbuf ? obscbuf.length + ENCGLYPH_LEN - 1 : 0;
-                lookbuf = lookbuf.slice(0, BUFSZ - outbuf.length - ENCGLYPH_LEN - obsclen);
-                lines.push(outbuf + pager_mixed_text(lookbuf + obscbuf));
+                const encodedObscuringGlyphLength = untruncatedObscuringGlyph ? untruncatedObscuringGlyph.length + ENCGLYPH_LEN - 1 : 0;
+                engravingDescription = engravingDescription.slice(0, BUFSZ - engravingCoordinateAndGlyphPrefix.length - ENCGLYPH_LEN - encodedObscuringGlyphLength);
+                engravingLines.push(engravingCoordinateAndGlyphPrefix + pager_mixed_text(engravingDescription + untruncatedObscuringGlyph));
             }
         }
     }
     if (count)
-        await display_text_window(lines);
+        await display_text_window(engravingLines);
     else
         await pline(`No engravings seen or remembered${nearby ? ' nearby' : ''}.`);
 }
@@ -1489,7 +1489,7 @@ export async function dowhatis() {
         /* C ref: pager.c:1897-1961 do_look()'s from_screen loop — extracted so
          * doquickwhatis() (';', C do_look(1,NULL)) runs the SAME body with
          * quick=TRUE instead of its own degenerate stand-in.  See below. */
-        keepTopline = !(await _do_look_from_screen(false));
+        keepTopline = !(await farlookFromScreen(false));
         break;
     }
     case 'i': {
@@ -1665,14 +1665,14 @@ const _LOOK_ALL_IDENTS = ['m', 'M', 'o', 'O', 't', 'T', 'e', 'E'];
 // RNG: do_look(1)/getpos consume no RNG and no turn (GENERALCMD, ECMD_OK).
 export async function doquickwhatis() {
     const g = game;
-    const esc = await _do_look_from_screen(true);
+    const esc = await farlookFromScreen(true);
     if (esc)
         g._pending_message = '';
     /* C pager.c:2331: returns do_look(1, NULL)'s result (ECMD_OK); rhack() maps it. */
     return ECMD_OK;
 }
 
-async function _do_look_from_screen(quick) {
+async function farlookFromScreen(quick) {
     const g = game, u = g.u || {};
     /* "something on the map": cursor selection via getpos (pager.c:1902-1913,
      * getpos.c:771-914).  do_look's do-while loop (from_screen=TRUE,
@@ -2145,13 +2145,13 @@ async function _do_look_from_screen(quick) {
                 const glyphPrefix = pager_glyph_prefix(target.glyphChar, target.glyphDec, cx, cy);
                 // pager.c do_screen_description only calls lookat for multiple
                 // descriptions (or a separately requested detailed lookup).
-                const prefixLength = ENCGLYPH_LEN + 8 + target.classText.length;
+                const farlookDescriptionPrefixLength = ENCGLYPH_LEN + 8 + target.classText.length;
                 // C pager.c:1617 reserves room for ')' in the complete description.
                 const detail = target.needsLook || target.classCount !== 1
                     ? ` (${target.lookedFirstmatch ?? target.firstmatch}`
-                        .slice(0, Math.max(0, BUFSZ - 2 - prefixLength)) + ')' : '';
+                        .slice(0, Math.max(0, BUFSZ - 2 - farlookDescriptionPrefixLength)) + ')' : '';
                 const seen = (target.seenVia ? ` [seen: ${target.seenVia}]` : '')
-                    .slice(0, Math.max(0, BUFSZ - 1 - prefixLength - detail.length));
+                    .slice(0, Math.max(0, BUFSZ - 1 - farlookDescriptionPrefixLength - detail.length));
                 /* pager.c:1922 putmixed(): decode_mixed (windows.c:1475-1510) swallows a backslash
                  * ahead of an ordinary character, e.g. engraving text "Elb\\rion"; the glyph prefix
                  * is already decoded and must not be scanned again. */

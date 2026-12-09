@@ -20,7 +20,7 @@ import { maxledgerno } from './dungeon.js';
 import { pushRngLogEntry } from './rng.js';
 import { rn2 } from './rnd.js';
 import { exercise } from './attrib.js';
-import { gem_learned } from './shk.js';
+import { repriceIdentifiedGemBillEntries } from './shk.js';
 import { MKOBJ_OC_PROB, MKOBJ_SVB_BASES, MKOBJ_OCLASS_PROB_TOTALS, MKOBJ_OC_CLASS, MKOBJ_OC_COLOR, } from './mkobj_data.js';
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 for (const table of [MKOBJ_OC_PROB, MKOBJ_OCLASS_PROB_TOTALS, MKOBJ_OC_MATERIAL]) stateRoot(() => table);
@@ -452,7 +452,7 @@ export function discover_object(oindx, mark_as_known, mark_as_encountered, credi
              * gameover => final disclosure */
             if ((g.program_state?.in_moveloop | 0) && !g.program_state?.gameover) {
                 if ((MKOBJ_OC_CLASS[oindx | 0] | 0) === GEM_CLASS)
-                    gem_learned(oindx); /* could affect price of unpaid gems */
+                    repriceIdentifiedGemBillEntries(oindx); /* could affect price of unpaid gems */
                 update_inventory();
             }
         }
@@ -491,7 +491,7 @@ export async function undiscover_object(oindx) {
         await impossible('named object not in disco'); // C o_init.c:518
     /* C o_init.c:520-521 */
     if ((MKOBJ_OC_CLASS[idx] | 0) === GEM_CLASS)
-        gem_learned(idx); /* ok, it's actually been unlearned */
+        repriceIdentifiedGemBillEntries(idx); /* ok, it's actually been unlearned */
 }
 
 /* C o_init.c:441-452 observe_object(obj) — "make the object dknown and mark it

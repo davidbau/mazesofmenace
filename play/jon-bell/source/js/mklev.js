@@ -3493,20 +3493,20 @@ async function themeroom_water_surrounded_vault_contents_rng(mapPos) {
      * RNG-NEUTRAL: create_object applies o->locked AFTER mksobj_at returns
      * (sp_lev.c:2285), so mksobj_init's rn2(5) and the mkbox_cnts rn2(n+1) it
      * feeds are already spent whichever branch is taken. */
-    const itmMaterial = (game._objMaterials && game._objMaterials[itmOtyp] != null)
+    const escapeItemMaterial = (game._objMaterials && game._objMaterials[itmOtyp] != null)
         ? (game._objMaterials[itmOtyp] | 0)
         : (MKOBJ_OC_MATERIAL[itmOtyp] | 0);
     /* create_object: mksobj_at(o->id, x, y, TRUE, !named) — named is false here,
      * so artif = TRUE (inert for a container; mksobj only consults artif for the
      * mkobj artifact roll). */
-    const box = await mksobj_at(CHEST, mapPos.x + chestSpots[0][0],
+    const waterVaultEscapeChest = await mksobj_at(CHEST, mapPos.x + chestSpots[0][0],
         mapPos.y + chestSpots[0][1], true, true);
-    if (itmMaterial === GLASS && box)
-        box.olocked = false;
+    if (escapeItemMaterial === GLASS && waterVaultEscapeChest)
+        waterVaultEscapeChest.olocked = false;
     /* themerms.lua:805 box:addcontent(itm) — RNG-free. */
-    if (box) {
-        await add_to_container(box, itm);
-        box.owt = weight(box); // Lua obj:addcontent updates the cached container weight.
+    if (waterVaultEscapeChest) {
+        await add_to_container(waterVaultEscapeChest, itm);
+        waterVaultEscapeChest.owt = weight(waterVaultEscapeChest); // Lua obj:addcontent updates the cached container weight.
     }
     /* themerms.lua:807-809 — for i = 2, #chest_spots do des.object(...) end */
     for (let i = 1; i < chestSpots.length; i++)

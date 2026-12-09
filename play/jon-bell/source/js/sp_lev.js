@@ -6697,12 +6697,12 @@ export async function fill_special_room(croom) {
     }
 }
 
-export function mapfrag_get(mf, x, y) {
-    if (y < 0 || x < 0 || y > mf.hei - 1 || x > mf.wid - 1)
+export function mapfrag_get(mapFragment, x, y) {
+    if (y < 0 || x < 0 || y > mapFragment.hei - 1 || x > mapFragment.wid - 1)
         return INVALID_TYPE;
-    const row = mf.lines[y];
-    const ch = x < row.length ? row[x] : ' ';
-    return splev_chr2typ_mklev(ch);
+    const desMapRow = mapFragment.lines[y];
+    const paddedDesMapCharacter = x < desMapRow.length ? desMapRow[x] : ' ';
+    return splev_chr2typ_mklev(paddedDesMapCharacter);
 }
 
 // C ref: sp_lev.c:1090-1106 shared_with_room()

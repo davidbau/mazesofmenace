@@ -1612,7 +1612,7 @@ export async function meatobj(mtmp) {
         /* lastly, edible items; yum! */
         } else {
             /* devour */
-            const pyroegg = otmp.otyp === EGG && otmp.corpsenm === PM_PYROLISK;
+            const consumedPyroliskEgg = otmp.otyp === EGG && otmp.corpsenm === PM_PYROLISK;
 
             ++count;
             if (cansee(mtmp.mx, mtmp.my)) {
@@ -1636,7 +1636,7 @@ export async function meatobj(mtmp) {
             if (ptr !== original_mnum)
                 return mtmp.data ? 1 : 2; /* C tests the data pointer, not index 0. */
             /* a pyrolisk egg's explosion can burn up otmp2, so stop */
-            if (pyroegg)
+            if (consumedPyroliskEgg)
                 otmp2 = null;
         }
 
@@ -1851,7 +1851,7 @@ export async function m_consume_obj(mtmp, otmp) {
             || corpsenm === PM_GIANT_MIMIC);
     const slimer = (otmp.otyp | 0) === GLOB_OF_GREEN_SLIME;
     /* not 'corpsenm', which is only set for corpses */
-    const pyroegg = otmp.otyp === EGG && otmp.corpsenm === PM_PYROLISK;
+    const consumedPyroliskEgg = otmp.otyp === EGG && otmp.corpsenm === PM_PYROLISK;
     const poly = polyfood(otmp);
     const grow = mlevelgain(otmp);
     const heal = mhealup(otmp);
@@ -1893,7 +1893,7 @@ export async function m_consume_obj(mtmp, otmp) {
      * meal/taming state cleanup and redraw. */
     if (ispet && deadmimic)
         await quickmimic_mk(mtmp);
-    if (pyroegg)
+    if (consumedPyroliskEgg)
         await explode(mtmp.mx, mtmp.my, -11, d_ml(3, 6), 0, EXPL_FIERY);
     if (corpsenm !== NON_PM)
         await mon_givit(mtmp, permonstTemplate(corpsenm));

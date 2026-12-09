@@ -73,43 +73,43 @@ export function selection_clear(sel, val) {
 }
 
 /** C ref: selvar.c:65-85 — selection_clone: deep-copy a selectionvar */
-export function selection_clone(sel) {
-    const tmps = {
-        wid: sel.wid,
-        hei: sel.hei,
-        bounds_dirty: sel.bounds_dirty,
+export function selection_clone(sourceSelection) {
+    const clonedSelection = {
+        wid: sourceSelection.wid,
+        hei: sourceSelection.hei,
+        bounds_dirty: sourceSelection.bounds_dirty,
         bounds: {
-            lx: sel.bounds.lx,
-            ly: sel.bounds.ly,
-            hx: sel.bounds.hx,
-            hy: sel.bounds.hy,
+            lx: sourceSelection.bounds.lx,
+            ly: sourceSelection.bounds.ly,
+            hx: sourceSelection.bounds.hx,
+            hy: sourceSelection.bounds.hy,
         },
-        map: sel.map.slice(),
+        map: sourceSelection.map.slice(),
     };
-    return tmps;
+    return clonedSelection;
 }
 
 /* set a point in a selection */
-export function selection_setpoint(x, y, sel, c) {
-    if (!sel || !sel.map)
+export function selection_setpoint(x, y, selection, pointValue) {
+    if (!selection || !selection.map)
         return;
-    if (x < 0 || y < 0 || x >= sel.wid || y >= sel.hei)
+    if (x < 0 || y < 0 || x >= selection.wid || y >= selection.hei)
         return;
 
-    if (c) {
-        if (sel.bounds.lx > x)
-            sel.bounds.lx = x;
-        if (sel.bounds.ly > y)
-            sel.bounds.ly = y;
-        if (sel.bounds.hx < x)
-            sel.bounds.hx = x;
-        if (sel.bounds.hy < y)
-            sel.bounds.hy = y;
-    } else if (selection_getpoint(x, y, sel)) {
-        sel.bounds_dirty = true;
+    if (pointValue) {
+        if (selection.bounds.lx > x)
+            selection.bounds.lx = x;
+        if (selection.bounds.ly > y)
+            selection.bounds.ly = y;
+        if (selection.bounds.hx < x)
+            selection.bounds.hx = x;
+        if (selection.bounds.hy < y)
+            selection.bounds.hy = y;
+    } else if (selection_getpoint(x, y, selection)) {
+        selection.bounds_dirty = true;
     }
 
-    sel.map[sel.wid * y + x] = c + 1;
+    selection.map[selection.wid * y + x] = pointValue + 1;
 }
 
 export function selection_do_line(x1, y1, x2, y2, ov) {

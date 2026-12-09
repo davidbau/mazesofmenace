@@ -864,10 +864,7 @@ export async function ghod_hitsu(priest) {
     }
     /* leave current_wand alone: maybe_destroy_item() clears it when the
        bolt destroys the wand the hero is zapping */
-    const oldBuzzer = game.gb?.buzzer;
-    if (game.gb) game.gb.buzzer = 0;
-    await buzz(BZ_M_SPELL(BZ_OFS_AD(AD_ELEC)), 6, x, y, Math.sign(game.gt?.tbx || 0), Math.sign(game.gt?.tby || 0));
-    if (game.gb) game.gb.buzzer = oldBuzzer;
+    await templePriestBoltPreservingWandDestruction(x, y);
     exercise(A_WIS, false);
 }
 
@@ -1186,4 +1183,11 @@ export async function priest_talk(priest) {
             }
         }
     }
+}
+
+async function templePriestBoltPreservingWandDestruction(x, y) {
+    const buzzerBeforeTemplePriestGodBolt = game.gb?.buzzer;
+    if (game.gb) game.gb.buzzer = 0;
+    await buzz(BZ_M_SPELL(BZ_OFS_AD(AD_ELEC)), 6, x, y, Math.sign(game.gt?.tbx || 0), Math.sign(game.gt?.tby || 0));
+    if (game.gb) game.gb.buzzer = buzzerBeforeTemplePriestGodBolt;
 }

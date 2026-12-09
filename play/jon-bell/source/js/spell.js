@@ -945,39 +945,39 @@ async function confused_book(spellbook) {
 export async function learn() {
     const g = game;
     g.context = g.context || {};
-    const sp = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
-    const book = sp.book;
+    const spellbookStudy = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
+    const book = spellbookStudy.book;
 
     /* the book can be destroyed mid-study without interrupting the hero
        (burned by a fire explosion, for one); book_disappears() has
        cleared the pointer, so just stop */
     if (!book) {
-        sp.delay = 0;
-        sp.o_id = 0;
+        spellbookStudy.delay = 0;
+        spellbookStudy.o_id = 0;
         return 0;
     }
 
     // C spell.c:365-367 — JDS: lenses give 50% faster reading.  The rn2(2)
     // is only drawn when delay != 0 and lenses are worn (&& short-circuit).
-    if (sp.delay && g.u && g.u.ublindf
+    if (spellbookStudy.delay && g.u && g.u.ublindf
         && (g.u.ublindf.otyp | 0) === LENSES && rn2(2))
-        sp.delay = (sp.delay | 0) + 1;
+        spellbookStudy.delay = (spellbookStudy.delay | 0) + 1;
 
     // C spell.c:368-375 — became confused while learning.
     if ((g.u?.uprops?.[CONFUSION]?.intrinsic | 0) !== 0) {
         await confused_book(book);
-        sp.book = null;
-        sp.o_id = 0;
-        nomul(sp.delay);
+        spellbookStudy.book = null;
+        spellbookStudy.o_id = 0;
+        nomul(spellbookStudy.delay);
         g.multi_reason = 'reading a book';
         g.nomovemsg = null;
-        sp.delay = 0;
+        spellbookStudy.delay = 0;
         return 0;
     }
 
     // C spell.c:378 — still counting down the study delay: return 1 (busy).
-    if (sp.delay) {
-        sp.delay = (sp.delay | 0) + 1; // not delay++ in the test, so ends at 0
+    if (spellbookStudy.delay) {
+        spellbookStudy.delay = (spellbookStudy.delay | 0) + 1; // not delay++ in the test, so ends at 0
         return 1;
     }
     let faded_to_blank = false;
@@ -1059,8 +1059,8 @@ export async function learn() {
         check_unpaid_usage(book, false);
     }
     // C spell.c:460-462 — done studying.
-    sp.book = null;
-    sp.o_id = 0;
+    spellbookStudy.book = null;
+    spellbookStudy.o_id = 0;
     return 0;
 }
 
@@ -1208,11 +1208,12 @@ export async function study_book_learn(spellbook) {
                  * (the y_n default is 'n': ESC/space/return decline). */
                 if (g.urole?.mnum === PM_WIZARD && read_ability < 20 && !confused) {
                     const qbuf = `This spellbook is ${read_ability < 12 ? 'very ' : ''}difficult to comprehend.  Continue?`;
-                    const ans = await yn_function(qbuf, 'yn', 'n');
+                    const queued = g.gc?.command_queue?.[g.gi?.in_doagain ? CQ_REPEAT : CQ_CANNED];
+                    const ans = await yn_function(qbuf, 'yn', 'n', true);
                     if (ans !== 'y') {
                         /* tty_yn_function leaves the prompt painted; the menu
                          * path clears WIN_MESSAGE (C cmd.c:5458-5459). */
-                        if (!g.iflags?.query_menu)
+                        if (!g.iflags?.query_menu && (!queued || queued.typ === CMDQ_USER_INPUT))
                             g._topl_sticky = `${qbuf} [yn] (n)`;
                         spellbook.in_use = false;
                         return true;   /* C spell.c:594-595 return 1 */

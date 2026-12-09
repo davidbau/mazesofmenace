@@ -823,10 +823,10 @@ const stairway_find_arrive = stairway_find;
 /* C dog.c:420-626 mon_arrive().  All called placement and catch-up routines
  * are synchronous; keeping this function synchronous is required by losedogs
  * and by the level restore path. */
-export async function mon_arrive(mtmp, when) {
+export async function mon_arrive(mtmp, arrivalTiming) {
     if (typeof process !== 'undefined' && ENV?.FF_MIG_TRACE === '1') {
         pushRngLogEntry(`^migrate_trace[id=${mtmp?.m_id | 0} mndx=${mtmp?.mndx ?? mtmp?.data?.pmidx ?? -1}`
-            + ` when=${when | 0} xy=${mtmp?.mx | 0},${mtmp?.my | 0} mig=${mtmp?.migflags | 0}]`);
+            + ` when=${arrivalTiming | 0} xy=${mtmp?.mx | 0},${mtmp?.my | 0} mig=${mtmp?.migflags | 0}]`);
     }
     const u = game.u;
     const Wiz_arrive = -1;
@@ -873,7 +873,7 @@ export async function mon_arrive(mtmp, when) {
         return; /* don't place steed on the map */
     }
 
-    if (when === With_you) {
+    if (arrivalTiming === With_you) {
         const odds = mtmp.mtame ? 10 : mtmp.mpeaceful ? 5 : 2;
         if (!m_at(u.ux, u.uy) && !rn2(odds))
             await rloc_to(mtmp, u.ux | 0, u.uy | 0);
@@ -883,7 +883,7 @@ export async function mon_arrive(mtmp, when) {
             await restore_cham(mtmp);
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return;
-    } else if (when === Wiz_arrive) {
+    } else if (arrivalTiming === Wiz_arrive) {
         xyloc = MIGR_WITH_HERO;
     }
 
@@ -1001,7 +1001,7 @@ export async function mon_arrive(mtmp, when) {
         ? await mnearto(mtmp, xlocale, ylocale, false, RLOC_NOMSG)
         : await rloc(mtmp, RLOC_NOMSG);
     if (!placed) {
-        if (when !== Wiz_arrive) {
+        if (arrivalTiming !== Wiz_arrive) {
             /* C: relmon(mtmp, &failed_arrivals).  losedogs handles retries
              * after both migrating-monster passes have finished. */
             await relmon(mtmp, 'failed_arrivals');

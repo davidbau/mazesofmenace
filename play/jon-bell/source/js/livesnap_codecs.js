@@ -29,6 +29,9 @@ import { ext_types, ext_branch } from './ext_host.js';
 
 export { registry, schema };
 
+export const deferredFieldCodecs = {};
+export const moduleObjectTypeByKey = key => Object.values(ext_types.objects).find(type => moduleKey(type) === key);
+
 export const snakeCase = k => k.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`);
 export const mapEntries = (items, fn) => Object.fromEntries(items.map(fn));
 const AUTO_RULES = { same: k => k, snake: snakeCase, lower: k => k.toLowerCase() };
@@ -282,14 +285,14 @@ export function ledgerLevel(ledger) {
     const dnum = game.dungeons.findLastIndex(dgn => dgn.ledger_start < ledger);
     return { dnum, dlevel: ledger - game.dungeons[dnum].ledger_start };
 }
-/** A plain "<kind>:<number>" identity that need not resolve; 0 is null. */
+/** A plain "<kind>:<number>" identity that need not resolveSchemaReference; 0 is null. */
 export const historic = kind => orNull(prefixed(kind), 0);
 /**
  * A JSON Pointer `$ref` to an object or monster record (FIELDS.md 0 & 3.1).
  * Export writes `#/entities/<kind>s/<id>` within the same part (`ctx.part`), or
  * `<partId>#/entities/<kind>s/<id>` across parts using `ctx.savePartOwner`.
  * Import calls `ctx.resolveEntity(kind, id)` which lazily creates a shared shell on first
- * mention so forward references and cycles resolve in one pass.
+ * mention so forward references and cycles resolveSchemaReference in one pass.
  */
 export const crossPartEntityReference = kind => ({
     enc: (v, ctx) => {

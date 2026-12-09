@@ -1,4 +1,4 @@
-import { message_started } from './display.js';
+import { message_started, pline_more } from './display.js';
 // @ts-nocheck
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
@@ -4271,7 +4271,7 @@ export async function handler_msgtype(preserveStatus = false) {
                         game._statusBlankAfterDocrt = false;
                         game.disp.botlx = 1;
                         await flush_screen(1);
-                        await force_more(text);
+                        await pline_more(text);
                         preserveStatus = true; /* wait_synch -> flush_screen -> bot() repainted the status rows */
                     }
                     re = null;
@@ -4339,7 +4339,7 @@ export async function handler_menu_colors(preserveStatus = false) {
                 game._statusBlankAfterDocrt = false;
                 game.disp.botlx = 1;
                 await flush_screen(1);
-                await force_more(text);
+                await pline_more(text);
                 preserveStatus = true;
             }
             continue;

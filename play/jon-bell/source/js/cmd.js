@@ -1,5 +1,5 @@
 import { ansiColor } from './display.js';
-import { checkpoint_topline, pline_more, message_started } from './display.js';
+import { checkpoint_topline, pline_more, message_started, file_unfiled_toplines } from './display.js';
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
 //   - Observation phase 'command': parse() sets `game.program_state.command_boundary = starts_command`;
 //     readchar_core() clears `command_boundary = false` on the first key read.
@@ -4386,6 +4386,7 @@ export async function doprev_message(liveTopline) {
      * Leaving the flag set from call 1 skipped the caller's park and parked
      * the cursor on the hero instead (df-xa214c7db92 step 33: C [37,0,1]). */
     g._prevmsg_window_shown = false;
+    file_unfiled_toplines(); // The port's live history view must include retained gt.toplines.
     const stored = Array.isArray(g._msg_history) ? g._msg_history : [];
     // getline.c:82 rebuilds gt.toplines with the query before each read.
     const history = liveTopline === undefined ? stored : [...stored, liveTopline];
@@ -5898,6 +5899,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
              * so space / CR / LF answer "no selection" and the accelerator
              * answers with itself. */
             const letCode = otmp.invlet | 0;
+            message_started(mesg); // tty_message_menu calls tty_putstr, preserving gp.prevmsg.
             const morc = await force_more(mesg, letCode);
             g._topl_win_stop = g._topl_win_stop_armed = false; /* wintty.c:2843 */
             if (morc === letCode && countRef)
@@ -5914,7 +5916,9 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
      * ("- - your bare hands (wielded).") and '-' is its PICK_ONE accelerator. */
     if (xtraChoice && allowedLets == null && !g.invent
         && !g.iflags?.force_invmenu && !g.iflags?.menu_requested) {
-        const morc = await force_more(`- - ${xtraChoice}.`, 45 /* HANDS_SYM */);
+        const mesg = `- - ${xtraChoice}.`;
+        message_started(mesg);
+        const morc = await force_more(mesg, 45 /* HANDS_SYM */);
         g._topl_win_stop = g._topl_win_stop_armed = false; /* wintty.c:2843 */
         if (morc === 45 && countRef) countRef.count = -1;
         if (morc === 45 || morc === 27 /* ESC */) return morc;
@@ -12764,12 +12768,12 @@ function _rhack_cmd_move(res) {
 // The shared rhack owns prefix/repeat control and the common ECMD tail.
 // Legacy callee adapters below still need paired return/state migrations.
 /* C insight.c:3145 doborn(): "died born" table of monster creation/death counts. */
-async function doborn_cmd() {
+async function showWizbornDiedBornTotals() {
     const g = game;
     const pad = (n, w) => String(n).padStart(w);
     const fmt = (died, born, c, name) => `${pad(died, 4)} ${pad(born, 4)} ${c} ${name.padEnd(30)}`;
     const lines = ['died born'];
-    let nborn = 0, ndied = 0;
+    let totalBorn = 0, totalDied = 0;
     for (let i = LOW_PM; i < NUMMONS; i++) {
         const mv = g.mvitals?.[i];
         if (!mv) continue;
@@ -12778,11 +12782,11 @@ async function doborn_cmd() {
             lines.push(fmt(mv.died | 0, mv.born | 0,
                 gone === G_EXTINCT ? 'E' : gone === G_GENOD ? 'G' : gone !== 0 ? 'X' : ' ',
                 monPmnamesPack.pmnames[i]?.[NEUTRAL] ?? ''));
-            nborn += mv.born | 0;
-            ndied += mv.died | 0;
+            totalBorn += mv.born | 0;
+            totalDied += mv.died | 0;
         }
     }
-    lines.push('', fmt(ndied, nborn, ' ', ''));
+    lines.push('', fmt(totalDied, totalBorn, ' ', ''));
     g._pending_message = '';
     await display_text_window(lines);
     return ECMD_OK;
@@ -14027,7 +14031,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
         return true;
     case "doborn": {
         /* C insight.c:3145 doborn() — #wizborn, an NHW_TEXT window, no turn. */
-        outcome.value = await doborn_cmd();
+        outcome.value = await showWizbornDiedBornTotals();
         g.context.move = 0;
     }
         return true;

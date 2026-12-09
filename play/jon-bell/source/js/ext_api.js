@@ -91,7 +91,7 @@ import { MATERIAL_NAMES } from './ext_types.js';
 import { permute_rectangles, chain } from './ext_permute.js';
 
 // ── Views: what a module sees of an object or a monster ───────────────────
-function object_view(obj) {
+function semanticObjectView(obj) {
     const type = ext_obj(obj);
     return {
         oid: obj.o_id, id: type?.name ?? OC_NAME[obj.otyp], type: type?.id ?? OC_NAME[obj.otyp],
@@ -103,7 +103,7 @@ function object_view(obj) {
     };
 }
 
-function monster_view(mon) {
+function semanticMonsterView(mon) {
     const mndx = mon.mnum ?? mon.mndx, name = monPmname(mndx, 0);
     return { mid: mon.m_id, name, type: ext_mon(mndx)?.id ?? name, called: MGIVENNAME(mon) || null,
         x: mon.mx, y: mon.my, peaceful: !!mon.mpeaceful, tame: !!mon.mtame };
@@ -113,10 +113,10 @@ const require_ok = (ok, msg) => { if (!ok) throw new TypeError(msg); };
 const obj_chain = (first) => chain(first, 'nobj');
 const mon_chain = (first) => chain(first, 'nmon');
 const live_monsters = () => mon_chain(game.fmon).filter((m) => m.mhp > 0);
-const monster_by_id = (mid) => live_monsters().find((m) => m.m_id === mid);
+const liveMonsterBySemanticId = (mid) => live_monsters().find((m) => m.m_id === mid);
 // A live monster of one of the calling module's own species.
-const own_monster = (mod, mid) => {
-    const mon = monster_by_id(mid);
+const ownedModuleMonsterBySemanticId = (mod, mid) => {
+    const mon = liveMonsterBySemanticId(mid);
     return ext_mon(mon?.mnum)?.mods.has(mod.id) ? mon : undefined;
 };
 const can_move_mon = (mon) => mon && !mon.wormno && !mon.mtrapped && mon !== game.u.usteed && mon !== game.u.ustuck;
@@ -227,7 +227,7 @@ function passage_lines(line) {
     return [...lines, line];
 }
 
-Object.assign(ext_views, { monster: monster_view, object: object_view });
+Object.assign(ext_views, { monster: semanticMonsterView, object: semanticObjectView });
 
 // ── Level construction (api.des.*, api.selection.*) ───────────────────────
 // A module's JavaScript arguments as the special-level functions take them
@@ -281,10 +281,10 @@ function ext_description(text, color, glyph) {
     return { text, ...(glyph != null && { glyph }), ...(color != null && { color }) };
 }
 
-const own_mon = (fn) => (mod, mid, ...args) => { const mon = own_monster(mod, mid); return mon ? fn(mon, ...args) : false; };
+const withOwnedModuleMonster = (fn) => (mod, mid, ...args) => { const mon = ownedModuleMonsterBySemanticId(mod, mid); return mon ? fn(mon, ...args) : false; };
 // Async operations must also return a Promise when the monster is absent.
-const own_mon_async = (fn) => {
-    const scoped = own_mon(fn);
+const withOwnedModuleMonsterAsync = (fn) => {
+    const scoped = withOwnedModuleMonster(fn);
     return async (...args) => scoped(...args);
 };
 const set_square = (x, y, typ, flags, horizontal) => {
@@ -310,31 +310,31 @@ const OPERATIONS = {
         const view = {
             x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
             dex: acurr(u, A_DEX), cha: acurr(u, A_CHA), female: !!game.flags.female, role: game.urole.name.m,
-            inventory: obj_chain(game.invent).map(obj => ({ ...object_view(obj), lit: !!obj.lamplit })),
+            inventory: obj_chain(game.invent).map(obj => ({ ...semanticObjectView(obj), lit: !!obj.lamplit })),
             amulet: !!u.uhave?.amulet, dungeon: game.dungeons[u.uz.dnum].dname, level: ext_level_id(),
             place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`, zone: hero_zone(),
         };
         if (oid != null) view.carries = !!locate(game.invent, oid);
         return view;
     },
-    monsters: () => live_monsters().filter(canspotmon).map(monster_view),
+    monsters: () => live_monsters().filter(canspotmon).map(semanticMonsterView),
     monsterAt: (_, x, y) => {
         const mon = isok(x, y) && m_at(x, y);
-        return mon ? monster_view(mon) : null;
+        return mon ? semanticMonsterView(mon) : null;
     },
     // Floor objects oldest-placed first (game.fobj is prepended newest-first).
     objects_at: (_, x, y) => obj_chain(game.fobj)
-        .filter((obj) => obj.ox === x && obj.oy === y).map(object_view).reverse(),
+        .filter((obj) => obj.ox === x && obj.oy === y).map(semanticObjectView).reverse(),
     'monster.current': (mod, mid) => {
-        const mon = own_monster(mod, mid);
-        return mon ? { ...monster_view(mon), hp: mon.mhp, max_hp: mon.mhpmax } : null;
+        const mon = ownedModuleMonsterBySemanticId(mod, mid);
+        return mon ? { ...semanticMonsterView(mon), hp: mon.mhp, max_hp: mon.mhpmax } : null;
     },
     // One step toward (x, y) (API.md Section 5, api.step, 0 RNG): scan neighbors
     // in exact row-major order (dy outer, dx inner), breaking ties in favor of
     // the earlier neighbor (`< bestDist`), forbidding diagonal doorway moves,
     // and leaving `mtrack` / traps / liquids untouched.
     step: (_, mid, x, y) => {
-        const mon = monster_by_id(mid);
+        const mon = liveMonsterBySemanticId(mid);
         if (!can_move_mon(mon)) return false;
         let best = null, bestDist = dist2(mon.mx, mon.my, x, y);
         const isDoor = (px, py) => IS_DOOR(game.level.at(px, py).typ);
@@ -353,7 +353,7 @@ const OPERATIONS = {
         return true;
     },
     shove: async (_, mid, x, y) => {
-        const mon = monster_by_id(mid), { u } = game;
+        const mon = liveMonsterBySemanticId(mid), { u } = game;
         if (!can_move_mon(mon) || (x === u.ux && y === u.uy) || (x === mon.mx && y === mon.my)
             || !isok(x, y) || !goodpos(x, y, mon, 0)) return false;
         await rloc_to(mon, x, y);
@@ -428,10 +428,10 @@ const OPERATIONS = {
         if (x !== undefined) {
             place_object(obj, x, y);
             newsym(x, y);
-            return object_view(obj);
+            return semanticObjectView(obj);
         }
         obj = await hold_another_object(obj, 'Oops!  %s out of your grasp!', The(aobjnam(obj, 'slip')), null);
-        return obj?.where === OBJ_INVENT ? object_view(obj) : null;
+        return obj?.where === OBJ_INVENT ? semanticObjectView(obj) : null;
     },
     // Use up one of an object the hero carries unworn (wielded/quivered items
     // are unwielded by useup()), or on this level's floor, or inside a container
@@ -500,11 +500,11 @@ const OPERATIONS = {
             set_malign(mon);
         }
         for (const spec of inventory) await mpickobj(mon, await make_object(spec));
-        return monster_view(mon);
+        return semanticMonsterView(mon);
     },
     // The monster takes an object from the hero's pack or this level's floor,
     // or out of a container in either place.
-    'monster.take': own_mon_async(async (mon, oid) => {
+    'monster.take': withOwnedModuleMonsterAsync(async (mon, oid) => {
         const found = locate(game.invent, oid) ?? locate(game.fobj, oid);
         if (!found || found.obj.owornmask) return false;
         const { ox, oy, where } = found.obj;
@@ -513,7 +513,7 @@ const OPERATIONS = {
         if (where === OBJ_FLOOR) newsym(ox, oy);
         return true;
     }),
-    'monster.stow': own_mon_async(async (mon, oid, containerOid) => {
+    'monster.stow': withOwnedModuleMonsterAsync(async (mon, oid, containerOid) => {
         const pack = obj_chain(mon.minvent);
         const obj = pack.find((o) => o.o_id === oid), box = pack.find((o) => o.o_id === containerOid);
         if (!obj || !box || obj === box || obj.owornmask || !Is_container(box) || OC_NAME[box.otyp] === 'bag of tricks'
@@ -528,7 +528,7 @@ const OPERATIONS = {
     // is already in migrating_mons, redirect its destination and exact landing
     // slot (mtrack[0].x = MIGR_EXACT_XY, mtrack[1] = { x, y }) in place.
     'monster.transfer': async (mod, mid, levelId, x, y) => {
-        const level = level_named(mod, levelId), mon = own_monster(mod, mid);
+        const level = level_named(mod, levelId), mon = ownedModuleMonsterBySemanticId(mod, mid);
         const migrating = mon_chain(game.migrating_mons).find((m) => m.m_id === mid && ext_mon(m.mnum)?.mods.has(mod.id));
         if (!map_pair([x, y]) || !(mon ?? migrating)) return false;
         if (mon) await migrate_to_level(mon, ledger_no(level), MIGR_EXACT_XY, { x, y });
@@ -536,25 +536,25 @@ const OPERATIONS = {
             mtrack: [{ x: MIGR_EXACT_XY, y: migrating.mtrack[0].y }, { x, y }, ...migrating.mtrack.slice(2)] });
         return true;
     },
-    'monster.inventory': (mod, mid) => obj_chain(own_monster(mod, mid)?.minvent).map(object_view),
-    'monster.name': own_mon((mon, text) => {
+    'monster.inventory': (mod, mid) => obj_chain(ownedModuleMonsterBySemanticId(mod, mid)?.minvent).map(semanticObjectView),
+    'monster.name': withOwnedModuleMonster((mon, text) => {
         if (!text) return false;
         christen_monst(mon, text);
         newsym(mon.mx, mon.my);
         return true;
     }),
-    'monster.anger': own_mon((mon) => {
+    'monster.anger': withOwnedModuleMonster((mon) => {
         if (!mon.mpeaceful || mon.mtame) return false;
         mon.mpeaceful = 0;
         set_malign(mon);
         return true;
     }),
-    'monster.flee': own_mon_async(async (mon, turns) => {
+    'monster.flee': withOwnedModuleMonsterAsync(async (mon, turns) => {
         if (!Number.isInteger(turns) || turns < 1 || turns > 127) return false;
         await monflee(mon, turns, true, false);
         return true;
     }),
-    'monster.remove': own_mon_async(async (mon, drop) => {
+    'monster.remove': withOwnedModuleMonsterAsync(async (mon, drop) => {
         if (drop === true) await relobj(mon, 1, false);
         await mongone(mon);
         return true;
@@ -669,7 +669,7 @@ const OPERATIONS = {
     'des.object': async (_, spec) => {
         const type = ext_types.objects[spec?.id];
         const made = await with_making(type, () => des_call('object', native_spec(spec, type && OC_NAME[type.like])));
-        const view = made.obj && object_view(made.obj);
+        const view = made.obj && semanticObjectView(made.obj);
         if (typeof spec?.contents === 'function') await spec.contents(view);
         if (made.isContainer) SPLEV.spo_pop_container();
         return view;
@@ -678,7 +678,7 @@ const OPERATIONS = {
     // before spo_end_moninvent() (which calls m_dowear).
     'des.monster': async (_, spec) => {
         const made = await des_call('monster', native_spec(spec, monster_named(spec?.id)?.name));
-        const view = made.mtmp && monster_view(made.mtmp);
+        const view = made.mtmp && semanticMonsterView(made.mtmp);
         if (made.hasCustomInvent && typeof spec?.inventory === 'function') {
             await spec.inventory(view);
             await SPLEV.spo_end_moninvent();

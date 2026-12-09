@@ -31,7 +31,7 @@
 //     - Validation (importLivesnap()): validatePortableSaveBeforeSessionClose(record, config) BEFORE openSession() closes
 //       liveSession (format, 5.0.*, !boundaryReseeding, CONFIG_KEYS w/ tzOffset??0, ignores
 //       historyLimit, !jsModules:[], ordered byte-identical modules, modules.v1, nextLightSource).
-//     - Bootstrap (Session/begin()): playChargen: !record, beforeChargen: prepareImport() (role/race/
+//     - Bootstrap (Session/begin()): playChargen: !record, beforeChargen: prepareSavedCharacterWithoutPrompts() (role/race/
 //       initialGender/name/alignment, tutorial_set_in_config, game.ext.enabled; rc-only legacy/pettype
 //       from nethackrc); `building=true` auto-Enter (10). After importPortableSave(), clears _prevLevelFlushFrame,
 //       stale _lastFlushFrame, _screens/_cursors/_blankFrames/_animByStep/_rngSlices, storing `installRng`
@@ -40,8 +40,8 @@
 //     - Loop guards: importPortableSave() sets context.move=0, resumed_at_prompt=true, _ff_sanity_done=true;
 //       js/allmain.js faithful_input_redraw() skips redraw & moveloop_core_impl() skips resume_wish.
 //   Key paired export <-> import paths in js/livesnap.js:
-//     - Defaults: portableSaveDefaults(value, node, expand) + resolve()/inArm()/learnModuleDefaultTypes()/moduleLikeTypes.
-//     - Ownership/order: levelViews() (LEVEL_PIECES + levelStore) <-> importPortableSave() levelStore swap;
+//     - Defaults: portableSaveDefaults(value, node, restoreOmittedDefaults) + resolveSchemaReference()/matchesSchemaUnionArm()/learnModuleDefaultTypes()/moduleLikeTypes.
+//     - Ownership/order: collectActiveAndStoredLevels() (LEVEL_PIECES + levelStore) <-> importPortableSave() levelStore swap;
 //       assignObjectSavePart()/assignMonsterSavePart() -> ctx.partOf (global: invent, gmst_invent, migrating_objs/mons,
 //       mydogs, billobjs; level: fmon, fobj, buriedobjlist); `batches` (current first, numeric ledger)
 //       for billObjects/timers/lights vs `manifest.levels` (lexicographic levelId sort).
@@ -57,17 +57,17 @@
 //       statusTimeShown via js/botl.js _botlPaintedMoves); importPortableSave() preserves mspotted/meverseen/
 //       dknown/erevealed/bc_felt across docrt() (temp zeroing polyDead uhp === -1), skips unchanged
 //       reset_customsymbols()/reset_customcolors(), re-runs importKnowledge(), runs restoreMapMemoryAndDrawnGlyphs()
-//       (shared with importLevel(x0=0); drawGlyph() -> showGlyph() under in_docrt, skipping ext_mon)
+//       (shared with restoreLevelOrderingAndOccupancy(x0=0); drawGlyph() -> showGlyph() under in_docrt, skipping ext_mon)
 //       and showStatusTime() (swaps moves around timebot()).
 //     - Subsystems: generatedDungeonState()/restoreDungeonMetadata() (themedRoomsAlignmentOrder, branchOrder, generatedLevels,
 //       _level_custom, _mapseen_entries); knowledgeState()/importKnowledge()/eggKnowledge()/vitalityState()/
-//       restoreVitality(); staticOverlays()/importObjectTable() (+ js/o_init.js); tutorialSuspensionState()/
+//       restoreVitality(); staticOverlays()/restoreObjectDefinitionsAndAppearances() (+ js/o_init.js); tutorialSuspensionState()/
 //       suspendedRealGame()/restoreTutorialSuspension() (+ js/worn.js, js/nhlua.js); scriptState() (CALLBACKS/
-//       TUTORIAL_FUNCTIONS + js/nhlua.js nhl_callback + js/nhlib.js quest_text_loaded); historyState()/
-//       normalizeMessageHistoryText()/importHistory() (_ckptToplSlot, _getlin_hist, js/display.js topline_started);
-//       levelDocument()/importLevel() (SUBROOM_BASE=41, piles vs floorObjects, stasis_until +/- omoves,
+//       TUTORIAL_FUNCTIONS + js/nhlua.js nhl_callback + js/nhlib.js quest_text_loaded); exportMessageHistory()/
+//       normalizeMessageHistoryText()/restoreMessageHistory() (_ckptToplSlot, _getlin_hist, js/display.js topline_started);
+//       exportLevelEntitiesAndOrdering()/restoreLevelOrderingAndOccupancy() (SUBROOM_BASE=41, piles vs floorObjects, stasis_until +/- omoves,
 //       reversed engravings & traps, mapDescriptions(), waterLevel + js/mkmaze.js |0 velocities);
-//       importWorms() (+ js/worm.js); regions (+ js/region.js); importSchedules() (+ js/light.js).
+//       importWorms() (+ js/worm.js); regions (+ js/region.js); restoreTimerQueueAndLightSourceOrder() (+ js/light.js).
 //     - Derivations: role_init()+pl_character, game.uball/uchain, u.uprops[0].extrinsic, resume_wish->term_gone,
 //       tux_penalty, prize nomerge, _mapRemoved (MON_LIMBO|MON_DETACH & usteed), purge_monsters,
 //       pending_terrain_effects, youmonst, adj_erinys (js/mon.js), align_shift_cache (js/makemon.js),
@@ -317,7 +317,7 @@ class Session {
             configfile: config.configfile_path ?? '/home/rodney/.nethackrc',
             storage: this.storage,
             playChargen: !record,
-            beforeChargen: record && (() => livesnap.prepareImport(record)),
+            beforeChargen: record && (() => livesnap.prepareSavedCharacterWithoutPrompts(record)),
         });
         // observe() consumes the canonical log directly, without per-input log copies.
         this.nhGame._captureRngSlices = false;
@@ -387,7 +387,7 @@ class Session {
     // build drew and printed is forgotten; the record's PRNG states go in once
     // the game loop has reached the command prompt, so nothing it does on the
     // way can move them.
-    async begin() {
+    async bootstrapGameAndImportLivesnap() {
         this.building = !!this.record;
         await this.nhGame.start();
         if (!this.record) return;
@@ -476,7 +476,7 @@ class Session {
     }
 
     // What undo and redo report: the stored screen and turn of a history point.
-    show(point) {
+    showUndoRedoBoundary(point) {
         this.count = '';
         return { phase: 'command', turn: point.turn, screen: point.screen, rng: [], animationFrames: [] };
     }
@@ -484,13 +484,13 @@ class Session {
     // The game has stopped.  At a command boundary the keys typed since the last
     // one are filed (UNDO.md): #undo, #redo and a cancelled '#' prompt leave a
     // request and are not moves; anything else is.
-    arrive() {
+    recordCommandBoundaryOrSeekHistory() {
         const observation = this.observe();
         if (observation.phase !== 'command') return observation;
         const { history } = this;
         const request = takeHistoryRequest();
         if (request && (request.moves !== undefined || history.hasTail)) {
-            return this.show(history.seek(request.moves ?? 0));
+            return this.showUndoRedoBoundary(history.seek(request.moves ?? 0));
         }
         const point = {
             screen: observation.screen,
@@ -510,7 +510,7 @@ class Session {
     // UNDO.md "^Z": the number of moves this key takes back, or 0 when the key
     // is for the game.  Digits typed at a command boundary (after 'n' when the
     // number pad is on) are the count; an all-zero count leaves ^Z to the game.
-    undoMoves(code) {
+    countedUndoMovesAtCommandBoundary(code) {
         const count = this.count;
         this.count = null;
         if (count === null) return 0;
@@ -525,15 +525,15 @@ class Session {
 
     async step(key) {
         if (liveSession !== this) throw new Error('phase2-adapter: this session is closed');
-        if (this.ended || String(key) === '') return this.history.live ? this.observe() : this.show(this.history.point);
+        if (this.ended || String(key) === '') return this.history.live ? this.observe() : this.showUndoRedoBoundary(this.history.point);
         const { history } = this;
         const code = String(key).charCodeAt(0) & 0xff;
-        const undone = this.undoMoves(code);
+        const undone = this.countedUndoMovesAtCommandBoundary(code);
         // Restore on ^Z itself so the next move starts from the settled boundary.
         if (undone) {
             const point = history.seek(-undone);
             if (!history.live) await this.restoreCommandCheckpoint();
-            return this.show(point);
+            return this.showUndoRedoBoundary(point);
         }
         if (!history.live) await this.restoreCommandCheckpoint();
         game._importedPresentation = null;
@@ -549,7 +549,7 @@ class Session {
         // Normalize CR to LF so replays match NetHack's tty Enter handling.
         history.pending = true;
         await this.advance(() => this.awaitedKey.resolve(code === 0x0d ? 0x0a : code));
-        const observation = this.arrive();
+        const observation = this.recordCommandBoundaryOrSeekHistory();
         // After #undo/#redo, catch up now rather than on the next key, which
         // forward play would otherwise pay for.
         if (!history.live) await this.restoreCommandCheckpoint();
@@ -589,9 +589,9 @@ async function openSession(config, context, record, shouldThrow) {
     ({ NethackGame, moveloop_core, getRngLog } = await import('./js/jsmain.js'));
     await liveSession?.close();   // the port holds one game per module graph
     const session = liveSession = new Session(config, context.storage, record);
-    await session.advance(() => session.launch(() => session.begin()));
+    await session.advance(() => session.launch(() => session.bootstrapGameAndImportLivesnap()));
     if (shouldThrow(session.crash)) throw session.crash;
-    return { session, observation: session.arrive() };
+    return { session, observation: session.recordCommandBoundaryOrSeekHistory() };
 }
 
 export const createSession = (config, context = {}) =>

@@ -4718,25 +4718,25 @@ export async function ynq(prompt) {
 export { doname };
 export { thesimpleoname };
 
-export async function floorfood(verb, corpsecheck) {
+export async function floorfood(foodOrOfferingVerb, corpsecheck) {
     const g = game;
     const u = g.u;
     const uptr = g.youmonst && g.youmonst.data;
-    const feeding = verb === "eat";        /* corpsecheck==0 */
-    const offering = verb === "sacrifice"; /* corpsecheck==1 */
+    const feeding = foodOrOfferingVerb === "eat";        /* corpsecheck==0 */
+    const offering = foodOrOfferingVerb === "sacrifice"; /* corpsecheck==1 */
 
     g.getobj_else = 0;
     let otmp = null;
 
-    let skipfloor = false;
+    let skipFloorFoodAndOfferings = false;
     if ((g.iflags && g.iflags.menu_requested)
         || !can_reach_floor(true) || (feeding && u.usteed)
         || (is_pool_or_lava(u.ux, u.uy)
             && (Wwalking() || is_clinger(uptr) || (Flying() && !Breathless())))) {
-        skipfloor = true;
+        skipFloorFoodAndOfferings = true;
     }
 
-    if (!skipfloor) {
+    if (!skipFloorFoodAndOfferings) {
 
     if (feeding && _is_edible_metallivorous(uptr)) {
         let gold;
@@ -4841,7 +4841,7 @@ export async function floorfood(verb, corpsecheck) {
                 return null;
             }
             let qbuf = "There " + otense(otmp, "are") + " ";
-            let qsfx = " here; " + verb + " " + (one ? "it" : "one") + "?";
+            let qsfx = " here; " + foodOrOfferingVerb + " " + (one ? "it" : "one") + "?";
             /* C eat.c:3695-3696 — safe_qbuf(..., doname, ansimpleoname, ...) */
             qbuf = (await safe_qbuf_real(qbuf, qbuf, qsfx, otmp, doname, ansimpleoname,
                              one ? "something" : "things"));
@@ -4878,14 +4878,14 @@ export async function floorfood(verb, corpsecheck) {
     } else if (offering) {
         otmp = await getObjFromGetobj("sacrifice", offer_ok, GETOBJ_NOFLAGS);
     } else if (corpsecheck === 2) {
-        otmp = await getobj(verb, tin_ok, GETOBJ_NOFLAGS);
+        otmp = await getobj(foodOrOfferingVerb, tin_ok, GETOBJ_NOFLAGS);
     } else {
-        impossible_eat("floorfood: unknown request (%s)", verb);
+        impossible_eat("floorfood: unknown request (%s)", foodOrOfferingVerb);
         otmp = null;
     }
     if (otmp && corpsecheck && !(offering && otmp.oclass === AMULET_CLASS)) {
         if (otmp.otyp !== CORPSE_OTYP || (corpsecheck === 2 && !tinnable(otmp))) {
-            await You_cant(verb + " that!");
+            await You_cant(foodOrOfferingVerb + " that!");
             otmp = null;
         }
     }

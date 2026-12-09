@@ -2804,7 +2804,7 @@ async function _faithful_turn_over_stale_yn() {
      * turn printed (and already paged/ESC-suppressed) something over the prompt. */
     if (stale && !g._resultMessage && !g._pending_message && g._prevmsg === prev0) {
         g._resultMessage = stale;
-        g._topl_suppress_once = true; // The answered prompt is already in history (topl.c:548-554).
+        g._topl_history_recall = stale; // Repainting leaves tty_yn_function's answered toplines intact.
     }
 }
 
@@ -2995,7 +2995,7 @@ async function moveloop_core_faithful() {
         // recorded keystroke window shifts and the "Die?"/savelife screens misalign.
         if (_ynStale && !g._resultMessage && !g._pending_message && g._prevmsg === _ynPrev0) {
             g._resultMessage = _ynStale;
-            g._topl_suppress_once = true;
+            g._topl_history_recall = _ynStale;
         }
         if (g._resultMessage && g._pending_message) {
             g._resultMessage = _topl_merge_result(g._resultMessage, g._pending_message, _resultMsgJoins);
