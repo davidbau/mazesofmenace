@@ -770,8 +770,8 @@ export function what_datamodel_is_this(retidx, szshort, szint, szlong, szll, szp
 /* C ref: hacklib.c:854-875 — nh_snprintf(func, line, str, size, fmt, ...):
  * bounded vsnprintf wrapper that always NUL-terminates within size bytes
  * (at most size - 1 characters). */
-export function nh_snprintf(_str, size, fmt, ...args) {
-    const max = Math.max(0, (size >>> 0) - 1);
-    const out = c_string(nh_sprintf(c_string(String(fmt)), args));
-    return out.slice(0, max);
+export function nh_snprintf(_str, bufferSize, fmt, ...args) {
+    const maxFormattedCharacters = Math.max(0, (bufferSize >>> 0) - 1);
+    const formattedText = c_string(nh_sprintf(c_string(String(fmt)), args));
+    return formattedText.slice(0, maxFormattedCharacters);
 }

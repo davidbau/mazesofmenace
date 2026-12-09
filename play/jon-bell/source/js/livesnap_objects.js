@@ -8,6 +8,34 @@ import { levelAddress, arrival, MONSTER, MONSTER_SHELL } from './livesnap_monste
 import { ext_obj } from './ext_host.js';
 import { permonstTemplate } from './makemon.js';
 
+function objectRecordFields() {
+    return mapped('object', {
+        id: ['o_id', prefixed('object')], type: nativeOrModuleObjectType, placement,
+        position: { enc: obj => onMap(obj) ? [obj.ox, obj.oy] : null, dec: (w, ctx, obj) => { if (w) [obj.ox, obj.oy] = w; } },
+        quantity: 'quan', weight: 'owt', inventoryLetter: ['invlet', charCode], artifact: 'oartifact', age: 'age',
+        wornMask: { enc: obj => int64.enc(obj.where === OBJ_MIGRATING ? 0 : obj.owornmask), dec: (w, ctx, obj) => { obj.owornmask ??= Number(w); } },
+        propertiesMask: constant('0'), nutritionRemaining: 'oeaten', timersAttached: 'timed', condition: record(OBJECT_CONDITION),
+        blessed: ['blessed', bool], cursed: ['cursed', bool],
+        knownExact: 'known', knownDescription: 'dknown', knownBuc: 'bknown', knownErosionProof: 'rknown',
+        knownContents: 'cknown', knownLock: 'lknown', knownTrap: 'tknown', unpaid: 'unpaid', noCharge: 'no_charge',
+        lit: 'lamplit', greased: 'greased', globby: 'globby', pickedUpPreviously: 'pickup_prev', ghostly: 'ghostly',
+        lossReason: ['how_lost', Object.values(OBJECT_LOSS_REASONS)],
+        nameSource: { enc: obj => !obj.oextra?.oname ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player', dec: () => {} },
+        contents: ['cobj', objChain],
+        '': { enc: () => undefined, dec: (w, ctx, obj) => objectTypeConditionedFields.dec(ctx.wire, ctx, obj) },
+        extra: record(OBJECT_EXTRA),
+        extensions: {
+            enc: obj => obj.otyp === SADDLE && obj.where !== OBJ_MIGRATING && obj.corpsenm > 0
+                ? { 'org.nethack.saddle-carrier-history': { formerCarrier: `monster:${obj.corpsenm}` } } : {},
+            dec: (w, ctx, obj) => {
+                const carrier = w['org.nethack.saddle-carrier-history']?.formerCarrier;
+                if (carrier) obj.corpsenm = Number(carrier.slice(8));
+            },
+        },
+        unmodeledState: unmodeled,
+    });
+}
+
 const defs = schema.$defs;
 const OBJ_FLOOR = 1, OBJ_CONTAINED = 2, OBJ_MINVENT = 4, OBJ_MIGRATING = 5, OBJ_BURIED = 6, OBJ_ONBILL = 7;
 const PLACEMENT_KINDS = ['free', 'floor', 'contained', 'hero-inventory', 'monster-inventory', 'migrating',
@@ -112,7 +140,7 @@ const objectTypeConditionedFields = {
         const { stateKind } = objectType(obj);
         if (!(obj.where === OBJ_MIGRATING && (obj.owornmask & MIGR_TO_SPECIES)))
             obj.corpsenm = obj.globby ? monsterKey.dec(objectKey.enc(obj.otyp).slice(8))
-                : obj.otyp === objectKey.dec('boulder') ? 0 : -1;
+                : ['boulder', 'loadstone'].includes(objectKey.enc(obj.otyp)) ? 0 : -1;
         if (stateKind === 'tin') tin.dec(w, ctx, obj);
         else decode(STATE_KINDS[stateKind], obj, w, ctx);
     },
@@ -192,31 +220,7 @@ const onMap = obj => obj.where === OBJ_FLOOR || obj.where === OBJ_BURIED;
  *   - `unmodeledState` runs last (`Object.assign(obj, w)`) to apply raw overrides on top of typed fields.
  */
 const OBJECT_LOSS_REASONS = { none: 0, used: 5, destroyed: 4, stolen: 3, sold: 6, dropped: 2, migrated: 7, other: 1 };
-const OBJECT = mapped('object', {
-    id: ['o_id', prefixed('object')], type: nativeOrModuleObjectType, placement,
-    position: { enc: obj => onMap(obj) ? [obj.ox, obj.oy] : null, dec: (w, ctx, obj) => { if (w) [obj.ox, obj.oy] = w; } },
-    quantity: 'quan', weight: 'owt', inventoryLetter: ['invlet', charCode], artifact: 'oartifact', age: 'age',
-    wornMask: { enc: obj => int64.enc(obj.where === OBJ_MIGRATING ? 0 : obj.owornmask), dec: (w, ctx, obj) => { obj.owornmask ??= Number(w); } },
-    propertiesMask: constant('0'), nutritionRemaining: 'oeaten', timersAttached: 'timed', condition: record(OBJECT_CONDITION),
-    blessed: ['blessed', bool], cursed: ['cursed', bool],
-    knownExact: 'known', knownDescription: 'dknown', knownBuc: 'bknown', knownErosionProof: 'rknown',
-    knownContents: 'cknown', knownLock: 'lknown', knownTrap: 'tknown', unpaid: 'unpaid', noCharge: 'no_charge',
-    lit: 'lamplit', greased: 'greased', globby: 'globby', pickedUpPreviously: 'pickup_prev', ghostly: 'ghostly',
-    lossReason: ['how_lost', Object.values(OBJECT_LOSS_REASONS)],
-    nameSource: { enc: obj => !obj.oextra?.oname ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player', dec: () => {} },
-    contents: ['cobj', objChain],
-    '': { enc: () => undefined, dec: (w, ctx, obj) => objectTypeConditionedFields.dec(ctx.wire, ctx, obj) },
-    extra: record(OBJECT_EXTRA),
-    extensions: {
-        enc: obj => obj.otyp === SADDLE && obj.where !== OBJ_MIGRATING && obj.corpsenm > 0
-            ? { 'org.nethack.saddle-carrier-history': { formerCarrier: `monster:${obj.corpsenm}` } } : {},
-        dec: (w, ctx, obj) => {
-            const carrier = w['org.nethack.saddle-carrier-history']?.formerCarrier;
-            if (carrier) obj.corpsenm = Number(carrier.slice(8));
-        },
-    },
-    unmodeledState: unmodeled,
-});
+const OBJECT = objectRecordFields();
 /** An object record: the common rows plus the direct fields of its type. */
 export const object = {
     enc: (obj, ctx) => ({ ...encode(OBJECT, obj, ctx), ...objectTypeConditionedFields.enc(obj, ctx) }),

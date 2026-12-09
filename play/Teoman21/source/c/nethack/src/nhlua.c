@@ -2002,6 +2002,82 @@ tutorial(boolean entering)
     }
 }
 
+#ifdef __EMSCRIPTEN__ /* a Livesnap record carries the tutorial's state (c/livesnap.c) */
+/* whether the tutorial can still be entered and left (tutorial() above) */
+boolean
+livesnap_tutorial_transition_available(void)
+{
+    return nhcore_call_available[NHCORE_ENTER_TUTORIAL];
+}
+
+void
+livesnap_set_tutorial_transition_available(boolean available)
+{
+    nhcore_call_available[NHCORE_ENTER_TUTORIAL]
+        = nhcore_call_available[NHCORE_LEAVE_TUTORIAL] = available;
+}
+
+/* nhlib.lua's local tutorial_events table (an upvalue of tutorial_turn),
+   pushed on the core Lua stack */
+staticfn boolean
+push_tutorial_events(lua_State *L)
+{
+    const char *name;
+    int n;
+
+    lua_getglobal(L, "tutorial_turn");
+    for (n = 1; lua_isfunction(L, -1) && (name = lua_getupvalue(L, -1, n)) != 0;
+         n++) {
+        if (!strcmp(name, "tutorial_events") && lua_istable(L, -1)) {
+            lua_remove(L, -2); /* tutorial_turn */
+            return TRUE;
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    return FALSE;
+}
+
+/* whether tutorial_turn() has used up its one event, the hunger warning */
+boolean
+livesnap_hunger_warning_done(void)
+{
+    lua_State *L = (lua_State *) gl.luacore;
+    boolean done;
+
+    if (!L || !push_tutorial_events(L))
+        return FALSE;
+    lua_rawgeti(L, -1, 1);
+    done = lua_isnil(L, -1);
+    lua_pop(L, 2);
+    return done;
+}
+
+/* use it up, as tutorial_turn() does once the hero is hungry */
+void
+livesnap_use_up_hunger_warning(void)
+{
+    lua_State *L = (lua_State *) gl.luacore;
+
+    if (!L || !push_tutorial_events(L))
+        return;
+    lua_pushnil(L);
+    lua_rawseti(L, -2, 1);
+    lua_pop(L, 1);
+}
+
+/* nh.callback(name, fn): a Lua function to call at a callback point */
+void
+livesnap_add_callback(int cb, const char *fn)
+{
+    nhcb_counts[cb]++;
+    lua_getglobal(gl.luacore, "nh_callback_set");
+    lua_pushstring(gl.luacore, nhcb_name[cb]);
+    lua_pushstring(gl.luacore, fn);
+    nhl_pcall_handle(gl.luacore, 2, 0, "livesnap_add_callback", NHLpa_panic);
+}
+#endif
+
 static const struct luaL_Reg nhl_functions[] = {
     { "test", nhl_test },
 

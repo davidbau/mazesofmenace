@@ -339,7 +339,7 @@ export async function ext_load() {
             mod.install(mod.api);
             if (mod.notices !== undefined && !Array.isArray(mod.notices)) throw new Error('bad notices');
             for (const { title, text } of mod.notices ?? [])
-                if (!isString(/^[ -~]{1,60}$/)(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
+                if (!MODULE_JSON.name(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
                     throw new Error(`bad notice "${title}"`);
         } catch (error) {
             throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
@@ -379,7 +379,7 @@ function check_definition(mod) {
         && Array.isArray(levels) && levels.length >= 1 && levels.length <= 5 && distinct(levels.map((level) => level.id))
         && ['completionState', 'floatState', 'stashState', 'reflectionState'].every(keyed)
         && Array.isArray(conducts) && conducts.length <= 4 && distinct(conducts.map((conduct) => conduct.state))
-        && conducts.every(({ state, text }) => isString(STATE_KEY)(state) && isString(/^[ -~]{1,60}$/)(text))
+        && conducts.every(({ state, text }) => isString(STATE_KEY)(state) && MODULE_JSON.name(text))
         && levels.every((level) => only(level, LEVEL_FIELDS) && isString(BRANCH_ID)(level.id) && !nativeLevel(level.id)
             && level.completionState !== undefined && typeof level.build === 'function' && optional(level.displayName, title)
             && optional(level.waterNames, (names) => Array.isArray(names) && names.length > 0
@@ -554,9 +554,9 @@ export const ext_own_object_hook = (event, obj, extra) => (ext_obj(obj) ? ext_ob
 
 // Whether an attack of `kind` on `mon` is refused: by a module monster's own
 // attack_monster listeners or, for the hero's attacks, by hero_attack_monster.
-export async function ext_attack_refused(mon, kind, hero = true) {
+export async function ext_attack_refused(mon, kind, heroAttack = true) {
     return await ext_own_monster_hook('attack_monster', mon, { kind }) === false
-        || (hero && await ext_monster_hook('hero_attack_monster', mon, { kind }) === false);
+        || (heroAttack && await ext_monster_hook('hero_attack_monster', mon, { kind }) === false);
 }
 
 // pick_lock: an attempt with `tool` (null for none) on the door at (x, y),

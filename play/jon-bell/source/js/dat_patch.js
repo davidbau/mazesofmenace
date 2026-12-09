@@ -11,6 +11,9 @@
 const luaMons = (rows, pct) => rows.map(([id, name, female, keep]) =>
     `${pct ? `if percent(${pct}) then ` : ''}des.monster({id="${id}",name="${name}",female=${female},peaceful=1${keep ? '' : ',keep_default_invent=false'}})${pct ? ' end' : ''}`).join('\n');
 
+const LUA_CALLBACKS_IN_NAME_ORDER = ['   for k, v in pairs(nh_lua_variables[cbname]) do',
+    'local names={}; $& names[#names+1]=k; end; table.sort(names); for _,k in ipairs(names) do'];
+
 const DAT_EDITS = {
     // two encyclopedia typos
     'data.base': [['13:37-42', '13:37-40'], ['_atiku_', '_akitu_']],
@@ -66,8 +69,7 @@ if percent(75) then des.replace_terrain({selection=selection.negate(),fromterrai
 des.wallify();des.stair("up");des.stair("down")
 -- Objects`]],
     // callbacks run in name order, not in pairs() order
-    'nhcore.lua': [['   for k, v in pairs(nh_lua_variables[cbname]) do',
-        'local names={}; $& names[#names+1]=k; end; table.sort(names); for _,k in ipairs(names) do']],
+    'nhcore.lua': [LUA_CALLBACKS_IN_NAME_ORDER],
     // table_stringify() visits keys in sorted order
     'nhlib.lua': [['   for key, value in pairs(tbl) do',
         'local keys={}; for key in pairs(tbl) do keys[#keys+1]=key; end; table.sort(keys,function(a,b) return tostring(a)<tostring(b) end); for _,key in ipairs(keys) do local value=tbl[key];']],

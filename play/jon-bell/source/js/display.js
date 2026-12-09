@@ -8421,6 +8421,10 @@ function _status_rows3_pinned() {
     const pinned = game._inMovemonMore ? game._paintedSnapshot?.botl?.row3 : undefined;
     return _statusRows3(pinned);
 }
+function clearShrinkingStatuslines3ConditionTail(row, finalx, previousFinalx) {
+    return !previousFinalx || finalx < previousFinalx ? row.slice(0, finalx) : row;
+}
+
 export function _statusRows3(pinnedRow) {
     const p = _statusLine2Parts();
     const l1 = _statusLine1();
@@ -8552,7 +8556,7 @@ function _statusRow3(p, row1, row2, extras) {
         st.fields[f.id] = { x: f.x, text: f.text };
     }
     /* wintty.c:5251-5255: erase the tail only when finalx shrinks. */
-    if (!st.finalx || finalx < st.finalx) row = row.slice(0, finalx);
+    row = clearShrinkingStatuslines3ConditionTail(row, finalx, st.finalx);
     st.finalx = finalx;
     st.seq = seq;
     st.signature = signature;

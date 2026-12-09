@@ -9,8 +9,9 @@ import { nativeStateFor } from './native/state-bridge.js';
 import { callCmd } from './bindings/cmd.js';
 import { createCTypes } from './c-types.js';
 import { enableAddressPort } from './address-ports.js';
+let typeMetadata;
 export function enableCommands(environment, layouts) {
-    const ctypes = createCTypes(environment.memory, {
+    const ctypes = createCTypes(environment.memory, typeMetadata ??= {
         ...records,
         records: {
             ...records.records,
@@ -47,6 +48,15 @@ export function enableCommands(environment, layouts) {
     };
     group.services.repeatCommands = {
         entries: []
+    };
+    group.services.noteDefaultBinding = (key, command) => (environment.alternateCommandBindings ??= new Map()).set(key, command);
+    group.services.noteCommandBinding = (key, previous, command) => {
+        const changes = environment.commandBindingChanges ??= new Map();
+        const prior = changes.get(key), layout = environment.commandBindingLayout(key);
+        const active = previous ? Number(ctypes.getField('Cmd_bind', previous, 'cmd', 'struct ext_func_tab *')) : 0;
+        const original = prior && (layout === prior.layout || active === prior.command) ? prior.original : active;
+        if (original === command) changes.delete(key);
+        else changes.set(key, {original, command, layout});
     };
     nativeStateFor(environment).repeatCommands = group.services.repeatCommands;
     environment.repeatCommandEntries = () => group.services.repeatCommands.entries;

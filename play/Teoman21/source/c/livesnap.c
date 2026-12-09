@@ -67,9 +67,8 @@ static const char *const engraving_types[] = { "", "dust", "engraving",
                                                 "burn", "mark", "blood",
                                                 "headstone" };
 static unsigned long long game_seed(void);
-static boolean plane_bubble_up(void);
 extern boolean livesnap_quest_text_loaded(void);   /* questpgr.c */
-static const char *message_window_text(void);
+static void value_message_window(void);
 static struct livesnap_statics *livesnap_statics(void);
 extern long livesnap_align_oldmoves;
 extern s_level *livesnap_align_lev;
@@ -78,6 +77,13 @@ extern int livesnap_oracle_index(int);                         /* rumors.c */
 extern NhRegion *livesnap_region(int);                       /* region.c */
 extern int ext_like_otyp(int);                 /* ext.c */
 static void put_map_descriptions(void);
+static void put_water_level(void);
+static void put_object_discoveries(void);
+static void put_egg_knowledge(void);
+static void put_monster_vitality(void);
+static void put_tutorial(void);
+extern boolean livesnap_plane_bubble_up;
+extern struct bubble *livesnap_hero_bubble;
 extern int ext_like_mndx(int), ext_added_type(int, int); /* ext.c */
 
 /* ---- JSON writing ------------------------------------------------------ */
@@ -114,25 +120,53 @@ emit_separator(void)
     need_comma[jdepth] = 1;
 }
 
+/* One character of a JSON string.  The game's text is bytes, one character
+   each: a byte past ASCII is the character of that number (U+0080..U+00FF),
+   so a high-bit symbol in a message, or a key typed with the high bit set,
+   reads back as the byte it was (livesnap-import.c game_char). */
 static void
-emit_string(const char *s)
+emit_char(unsigned c)
 {
     char b[8];
 
-    emit("\"");
-    for (; *s; s++) {
-        unsigned char c = (unsigned char) *s;
+    if (c == '"' || c == '\\')
+        b[0] = '\\', b[1] = (char) c, b[2] = 0;
+    else if (c < 0x20 || c >= 0x80)
+        Sprintf(b, "\\u%04x", c);
+    else
+        b[0] = (char) c, b[1] = 0;
+    emit(b);
+}
 
-        if (c == '"' || c == '\\') {
-            b[0] = '\\', b[1] = c, b[2] = 0;
-        } else if (c < 0x20) {
-            Sprintf(b, "\\u%04x", c);
-        } else {
-            b[0] = c, b[1] = 0;
-        }
-        emit(b);
-    }
+static void
+emit_string(const char *s)
+{
     emit("\"");
+    for (; *s; s++)
+        emit_char((unsigned char) *s);
+    emit("\"");
+}
+
+const struct dec_symbol dec_symbols[] = {
+    { '`', 0x25c6 }, { 'a', 0x2592 }, { 'f', 0x00b0 }, { 'g', 0x00b1 },
+    { 'j', 0x2518 }, { 'k', 0x2510 }, { 'l', 0x250c }, { 'm', 0x2514 },
+    { 'n', 0x253c }, { 'o', 0x23ba }, { 'q', 0x2500 }, { 's', 0x23bd },
+    { 't', 0x251c }, { 'u', 0x2524 }, { 'v', 0x2534 }, { 'w', 0x252c },
+    { 'x', 0x2502 }, { 'y', 0x2264 }, { 'z', 0x2265 }, { '{', 0x03c0 },
+    { '|', 0x2260 }, { '~', 0x00b7 }, { 0, 0 }
+};
+
+/* a screen cell's character as the screen shows it */
+static unsigned
+shown_char(const nomux_cell *cell)
+{
+    const struct dec_symbol *d;
+
+    if (cell->decgfx)
+        for (d = dec_symbols; d->dec; d++)
+            if (d->dec == cell->ch)
+                return d->shown;
+    return (unsigned char) cell->ch;
 }
 
 static void
@@ -1860,14 +1894,15 @@ put_hero_record(void)
     key("ball"), value_object_ref(uball);
     key("chain"), value_object_ref(uchain);
     field_int("feltMask", u.bc_felt);
-    /* u.bc_order as the game keeps it (ball.c's BCPOS_*), bottom of the pile
-       first; like the glyphs below it is only current while the hero is
-       blind, and it round-trips as it stands */
+    /* while punished, u.bc_order as the game keeps it (ball.c's BCPOS_*),
+       bottom of the pile first; like the glyphs below it is only current
+       while the hero is blind, and it round-trips as it stands.  Unpunished,
+       there is no pile: unpunish() leaves the old order behind */
     key("displayOrder");
     begin_list();
-    if (u.bc_order == 1) /* BCPOS_CHAIN: the chain on top of the ball */
+    if (uball && uchain && u.bc_order == 1) /* BCPOS_CHAIN: chain on top */
         value_str("ball"), value_str("chain");
-    else if (u.bc_order == 2) /* BCPOS_BALL: the ball on top of the chain */
+    else if (uball && uchain && u.bc_order == 2) /* BCPOS_BALL: ball on top */
         value_str("chain"), value_str("ball");
     end_list();
     /* never punished, the C still has its zeroed start; the reference
@@ -2489,8 +2524,8 @@ put_regions(void)
         key("expirationMove");
         if (r->ttl == -1L)
             value_null();
-        else
-            value_int64((long long) svm.moves + r->ttl);
+        else /* a level left behind: from the move it was last active */
+            value_int64((long long) (leaving ? level_moves : svm.moves) + r->ttl);
         field_bool("heroInside", hero_inside(r));
         field_bool("blamedOnHero", heros_fault(r));
         key("monstersInside");
@@ -2538,6 +2573,62 @@ put_worms(void)
         field_int64("nextGrowthMove", grow);
         end_map();
     }
+    end_map();
+}
+
+/* The Plane of Water's air bubbles or the Plane of Air's clouds
+   (mkmaze.c), in list order: each one's top left corner, direction and
+   bit mask (bm[0] wide, bm[1] high, then a row of bits each).  The bubble
+   the hero's next move may steer belongs to the level in play only. */
+static void
+put_water_level(void)
+{
+    struct bubble *b;
+    char id[32];
+    int n, row, steering = 0;
+
+    key("waterLevel");
+    if (!svb.bbubbles || (!Is_waterlevel(&u.uz) && !Is_airlevel(&u.uz))) {
+        value_null();
+        return;
+    }
+    begin_map();
+    field_str("kind", Is_waterlevel(&u.uz) ? "water bubbles" : "air clouds");
+    put_rect("bounds", svx.xmin + 1, svy.ymin + 1, svx.xmax - 1, svy.ymax - 1);
+    key("bubbles");
+    begin_map();
+    for (n = 1, b = svb.bbubbles; b; b = b->next, n++) {
+        if (b == livesnap_hero_bubble && !leaving && Is_waterlevel(&u.uz))
+            steering = n;
+        Sprintf(id, "bubble:%d", n);
+        key(id);
+        begin_map();
+        field_str("id", id);
+        key("origin"), value_coord(b->x, b->y);
+        key("velocity");
+        begin_map();
+        field_int("dx", b->dx), field_int("dy", b->dy);
+        end_map();
+        field_int("width", b->bm[0]);
+        field_int("height", b->bm[1]);
+        key("rows");
+        begin_list();
+        for (row = 0; row < b->bm[1]; row++)
+            value_int(b->bm[2 + row]);
+        end_list();
+        end_map();
+    }
+    end_map();
+    key("order");
+    begin_list();
+    for (n = 1, b = svb.bbubbles; b; b = b->next, n++)
+        value_id("bubble", n);
+    end_list();
+    key("heroSteeringBubble");
+    if (steering)
+        value_id("bubble", steering);
+    else
+        value_null();
     end_map();
 }
 
@@ -2820,7 +2911,7 @@ put_level_document(void)
         value_coord(slots[i].x, slots[i].y);
     end_list();
     end_map();
-    field_null("waterLevel");
+    put_water_level();
     key("specialState");
     begin_map();
     field_str("kind", "none");
@@ -3053,7 +3144,7 @@ put_dungeon_state(void)
     key("wizardTower2"), value_level(&wiz2_level);
     key("wizardTower3"), value_level(&wiz3_level);
     end_map();
-    field_str("planeBubbleTraversal", plane_bubble_up() ? "forward" : "reverse");
+    field_str("planeBubbleTraversal", livesnap_plane_bubble_up ? "forward" : "reverse");
     key("invocationPosition");
     if (svi.inv_pos.x)
         value_coord(svi.inv_pos.x, svi.inv_pos.y);
@@ -3102,6 +3193,55 @@ put_generated_levels(void)
 /* ---- 11.2: knowledge ---------------------------------------------------- */
 
 static void
+put_object_discoveries(void)
+{
+    int i;
+
+    key("objectDiscoveries");
+    begin_list();
+    for (i = 0; i < NUM_OBJECTS; i++)
+        if (svd.disco[i])
+            value_str(object_key(svd.disco[i]));
+    end_list();
+}
+
+static void
+put_egg_knowledge(void)
+{
+    int i;
+
+    key("eggKnowledge");
+    begin_map();
+    for (i = LOW_PM; i < NUMMONS; i++)
+        if (svm.mvitals[i].mvflags & MV_KNOWS_EGG)
+            field_bool(monster_key(i), TRUE);
+    end_map();
+}
+
+static void
+put_monster_vitality(void)
+{
+    int i;
+
+    key("monsterVitality");
+    begin_map();
+    for (i = LOW_PM; i < NUMMONS + ext_nmons; i++) {
+        struct mvitals *mv = &svm.mvitals[i];
+
+        key(monster_key(i));
+        begin_map();
+        field_int("born", mv->born);
+        field_int("died", mv->died);
+        field_bool("genocided", mv->mvflags & G_GENOD);
+        field_bool("extinct", mv->mvflags & G_EXTINCT);
+        field_bool("seenClose", mv->seen_close);
+        field_bool("photographed", mv->photographed);
+        end_map();
+    }
+    end_map();
+}
+
+static void
 put_knowledge(void)
 {
     int i;
@@ -3109,12 +3249,7 @@ put_knowledge(void)
 
     key("knowledge");
     begin_map();
-    key("objectDiscoveries");
-    begin_list();
-    for (i = 0; i < NUM_OBJECTS; i++)
-        if (svd.disco[i])
-            value_str(object_key(svd.disco[i]));
-    end_list();
+    put_object_discoveries();
     key("objectTypeKnowledge");
     begin_map();
     for (i = 0; i < NUM_OBJECTS + ext_nobjs; i++) {
@@ -3134,12 +3269,7 @@ put_knowledge(void)
     for (ms = svm.mapseenchn; ms; ms = ms->next)
         put_level_memory(ms);
     end_map();
-    key("eggKnowledge");
-    begin_map();
-    for (i = LOW_PM; i < NUMMONS; i++)
-        if (svm.mvitals[i].mvflags & MV_KNOWS_EGG)
-            field_bool(monster_key(i), TRUE);
-    end_map();
+    put_egg_knowledge();
     key("extensions"), begin_map(), end_map();
     end_map();
 }
@@ -3211,22 +3341,7 @@ put_progress(void)
     for (i = 0; livesnap_artifact_discovered(i); i++)
         value_str(ls_artifact_key(livesnap_artifact_discovered(i)));
     end_list();
-    key("monsterVitality");
-    begin_map();
-    for (i = LOW_PM; i < NUMMONS + ext_nmons; i++) {
-        struct mvitals *mv = &svm.mvitals[i];
-
-        key(monster_key(i));
-        begin_map();
-        field_int("born", mv->born);
-        field_int("died", mv->died);
-        field_bool("genocided", mv->mvflags & G_GENOD);
-        field_bool("extinct", mv->mvflags & G_EXTINCT);
-        field_bool("seenClose", mv->seen_close);
-        field_bool("photographed", mv->photographed);
-        end_map();
-    }
-    end_map();
+    put_monster_vitality();
     /* by their place in the oracle file (rumors.c livesnap_oracle_index) */
     key("remainingOracles");
     begin_list();
@@ -3914,6 +4029,105 @@ inactive_level(int l)
            && stored[l].doc;
 }
 
+/* ---- 11.5, 11.6: script state and the tutorial ------------------------- */
+
+const struct script_callback script_callbacks[NUM_SCRIPT_CALLBACKS] = {
+    { "commandBefore", NHCB_CMD_BEFORE, "tutorial command filter", "tutorial_cmd_before" },
+    { "levelEnter", NHCB_LVL_ENTER, "tutorial enter", "tutorial_enter" },
+    { "levelLeave", NHCB_LVL_LEAVE, "tutorial leave", "tutorial_leave" },
+    { "endTurn", NHCB_END_TURN, "tutorial turn", "tutorial_turn" },
+};
+
+/* the equipment slots, by the worn mask that fills each (worn.c worn[]) */
+static const struct {
+    long mask;
+    struct obj **slot;
+} worn_slots[] = {
+    { W_WEP, &uwep }, { W_SWAPWEP, &uswapwep }, { W_QUIVER, &uquiver },
+    { W_ARM, &uarm }, { W_ARMC, &uarmc }, { W_ARMH, &uarmh },
+    { W_ARMS, &uarms }, { W_ARMG, &uarmg }, { W_ARMF, &uarmf },
+    { W_ARMU, &uarmu }, { W_AMUL, &uamul }, { W_RINGL, &uleft },
+    { W_RINGR, &uright }, { W_TOOL, &ublindf },
+};
+
+/* The game the tutorial put aside (nhlua.c nh.gamestate()), by the
+   writers of the game in play: it is put back in its place for the while,
+   as leaving the tutorial puts it back.  That is struct you, the spells,
+   discoveries and monster counts, and the inventory (a chain of free
+   objects), wearing what each one's saved worn mask names.  Travel, the
+   bashing reminder and the hero's disguise are not put aside; the record
+   has them at their neutral values. */
+static void
+put_tutorial_suspension(void)
+{
+    static struct you active_u;
+    static struct spell active_spells[MAXSPELL + 1];
+    static short active_disco[NUM_OBJECTS];
+    static struct mvitals active_mvitals[SIZE(svm.mvitals)];
+    struct obj *active_equipment[SIZE(worn_slots)], *active_invent = gi.invent,
+               *active_skin = uskin, *o;
+    boolean travel = svc.context.travel, unweapon = gu.unweapon;
+    uchar ap_type = gy.youmonst.m_ap_type;
+    unsigned appearance = gy.youmonst.mappearance;
+    int i;
+
+    active_u = u;
+    (void) memcpy(active_spells, svs.spl_book, sizeof active_spells);
+    (void) memcpy(active_disco, svd.disco, sizeof active_disco);
+    (void) memcpy(active_mvitals, svm.mvitals, sizeof active_mvitals);
+    (void) memcpy(&u, gg.gmst_ubak, sizeof u);
+    (void) memcpy(svs.spl_book, gg.gmst_spl_book, sizeof svs.spl_book);
+    (void) memcpy(svd.disco, gg.gmst_disco, sizeof svd.disco);
+    (void) memcpy(svm.mvitals, gg.gmst_mvitals, sizeof svm.mvitals);
+    gi.invent = gg.gmst_invent;
+    for (i = 0; i < SIZE(worn_slots); i++) {
+        active_equipment[i] = *worn_slots[i].slot;
+        *worn_slots[i].slot = 0;
+        for (o = gi.invent; o; o = o->nobj)
+            if (o->owornmask & worn_slots[i].mask)
+                *worn_slots[i].slot = o;
+    }
+    uskin = 0;
+    svc.context.travel = 0, gu.unweapon = 0;
+    gy.youmonst.m_ap_type = M_AP_NOTHING, gy.youmonst.mappearance = 0;
+
+    begin_map();
+    field_int64("moves", gg.gmst_moves);
+    key("hero"), put_hero_record();
+    put_object_discoveries();
+    put_monster_vitality();
+    put_egg_knowledge();
+    end_map();
+
+    u = active_u;
+    (void) memcpy(svs.spl_book, active_spells, sizeof active_spells);
+    (void) memcpy(svd.disco, active_disco, sizeof active_disco);
+    (void) memcpy(svm.mvitals, active_mvitals, sizeof active_mvitals);
+    gi.invent = active_invent;
+    for (i = 0; i < SIZE(worn_slots); i++)
+        *worn_slots[i].slot = active_equipment[i];
+    uskin = active_skin;
+    svc.context.travel = travel, gu.unweapon = unweapon;
+    gy.youmonst.m_ap_type = ap_type, gy.youmonst.mappearance = appearance;
+}
+
+/* whether the tutorial's one timed event (nhlib.lua tutorial_events: the
+   hunger warning) has happened, and the game it put aside while it is
+   played */
+static void
+put_tutorial(void)
+{
+    key("tutorial");
+    begin_map();
+    field_bool("hungerWarningCompleted", livesnap_hunger_warning_done());
+    key("suspension");
+    if (gg.gmst_stored)
+        put_tutorial_suspension();
+    else
+        value_null();
+    end_map();
+}
+
 static void
 put_global_document(void)
 {
@@ -3921,7 +4135,7 @@ put_global_document(void)
     struct monst *m;
     timer_element *t;
     light_source *ls;
-    int l;
+    int i, l;
 
     cur_part = "global";
     begin_map();
@@ -3941,6 +4155,7 @@ put_global_document(void)
     put_dungeon_state();
     put_knowledge();
     put_progress();
+    put_tutorial();
     key("entities");
     begin_map();
     key("monsters");
@@ -3951,6 +4166,8 @@ put_global_document(void)
     key("objects");
     begin_map();
     for (o = gi.invent; o; o = o->nobj)
+        put_object_tree(o);
+    for (o = gg.gmst_invent; o; o = o->nobj) /* put aside by the tutorial */
         put_object_tree(o);
     for (o = gm.migrating_objs; o; o = o->nobj)
         put_object_tree(o);
@@ -4033,12 +4250,15 @@ put_global_document(void)
     begin_map();
     key("callbacks");
     begin_map();
-    key("commandBefore"), begin_list(), end_list();
-    key("levelEnter"), begin_list(), end_list();
-    key("levelLeave"), begin_list(), end_list();
-    key("endTurn"), begin_list(), end_list();
+    for (i = 0; i < NUM_SCRIPT_CALLBACKS; i++) {
+        key(script_callbacks[i].field);
+        begin_list();
+        if (nhcb_counts[script_callbacks[i].point] > 0)
+            value_str(script_callbacks[i].handler);
+        end_list();
+    }
     end_map();
-    field_bool("tutorialTransitionAvailable", TRUE);
+    field_bool("tutorialTransitionAvailable", livesnap_tutorial_transition_available());
     field_bool("questTextLoaded", livesnap_quest_text_loaded());
     end_map();
     end_map();
@@ -4110,7 +4330,7 @@ put_presentation(void)
     key("currentMessages");
     begin_list();
     if (ttyDisplay->toplin != TOPLINE_EMPTY)
-        value_str(message_window_text());
+        value_message_window();
     end_list();
     field_bool("requiresAcknowledgement", ttyDisplay->toplin == TOPLINE_NEED_MORE);
     key("stagedMessages");
@@ -4255,17 +4475,23 @@ livesnap_leave_level(void)
 }
 
 /* savemon() writes a pet's drop and hunger moves relative to the current
-   move, so a level read back later has them that much later */
+   move, and save_regions() a gas cloud's time to live, so a level read back
+   later has them that much later (a cloud's time runs out at 0, as
+   rest_regions() stops it) */
 void
-livesnap_shift_pet_times(long delta)
+livesnap_shift_level_times(long delta)
 {
     struct monst *m;
+    int i;
 
     for (m = fmon; m; m = m->nmon)
         if (has_edog(m)) {
             EDOG(m)->droptime += delta;
             EDOG(m)->hungrytime += delta;
         }
+    for (i = 0; i < svn.n_regions; i++)
+        if (gr.regions[i]->ttl >= 0)
+            gr.regions[i]->ttl = max(gr.regions[i]->ttl - delta, 0L);
 }
 
 /* a stair's or trap's destination, absolute against level 'from' (as the
@@ -4306,7 +4532,7 @@ livesnap_restored_level(xint8 ledger)
     there.dnum = ledger_to_dnum(ledger);
     there.dlevel = ledger_to_dlev(ledger);
     rebase_destinations(&here, &there);
-    livesnap_shift_pet_times(svo.omoves - svm.moves);
+    livesnap_shift_level_times(svo.omoves - svm.moves);
     u.uz = there;
     for (shk = fmon; shk; shk = shk->nmon)
         if (shk->isshk)
@@ -4316,7 +4542,7 @@ livesnap_restored_level(xint8 ledger)
         if (shk->isshk)
             set_residency(shk, TRUE);
     u.uz = here;
-    livesnap_shift_pet_times(svm.moves - svo.omoves);
+    livesnap_shift_level_times(svm.moves - svo.omoves);
     rebase_destinations(&there, &here);
 }
 
@@ -4437,6 +4663,8 @@ s_level *livesnap_align_lev;
 unsigned livesnap_save_hs;
 boolean livesnap_saved_hs, livesnap_clockwise, livesnap_whatdoes_once;
 int livesnap_mvl_change;
+boolean livesnap_plane_bubble_up;      /* mkmaze.c movebubbles()'s `up` */
+struct bubble *livesnap_hero_bubble;   /* mkmaze.c's hero_bubble */
 extern const char *livesnap_wish_history(int); /* zap.c */
 
 static struct livesnap_statics statics;
@@ -4504,33 +4732,27 @@ game_seed(void)
     return s ? strtoull(s, (char **) 0, 10) : 0ULL;
 }
 
-static boolean
-plane_bubble_up(void)
-{
-    return FALSE;
-}
-
 
 /* the text visible in the message window: its rows 0..cury from the
-   screen, trailing blanks dropped, joined by newlines (FIELDS.md
-   "Presentation and the top line") */
-static const char *
-message_window_text(void)
+   screen, trailing blanks dropped, joined by newlines, each character as
+   the screen shows it (FIELDS.md "Presentation and the top line") */
+static void
+value_message_window(void)
 {
-    static char b[24 * (COLNO + 1) + 1];
     struct WinDesc *cw = wins[WIN_MESSAGE];
-    int r, c, len, n = 0, last = cw ? cw->cury : 0;
+    int r, c, len, last = cw ? cw->cury : 0;
 
+    emit_separator();
+    emit("\"");
     for (r = 0; r <= last && r < 24; r++) {
         for (len = 80; len > 0 && nomux_buf[r][len - 1].ch == ' '; len--)
             continue;
         if (r)
-            b[n++] = '\n';
+            emit_char('\n');
         for (c = 0; c < len; c++)
-            b[n++] = nomux_buf[r][c].ch;
+            emit_char(shown_char(&nomux_buf[r][c]));
     }
-    b[n] = 0;
-    return b;
+    emit("\"");
 }
 
 /* ---- Phase II extensions in a record (FIELDS.md 4.1.1) ------------------- */

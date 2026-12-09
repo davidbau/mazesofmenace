@@ -49,7 +49,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             for (let obj = list; obj; obj = obj.nobj) {
                 if (types.find('object', obj.otyp) || moduleMonster(obj.oextra?.omonst)) return true;
                 if (types.find('monster', obj.corpsenm)
-                    && ['corpse','statue','figurine','egg','tin'].includes(enums.object[obj.otyp]?.stateKind)) return true;
+                    && ['corpse','statue','figurine','egg','tin'].includes(enums.object.find(row => row.cIndex === obj.otyp)?.stateKind)) return true;
                 if (obj.cobj && moduleObjects(obj.cobj)) return true;
             }
             return false;

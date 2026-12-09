@@ -1,7 +1,13 @@
 // js/phase2/livesnap/fields/monster.js: the Monster record (phase2/state/FIELDS.md section 6)
 // of a struct monst, and its MonsterExtra arms (struct mextra).
-import { bool, coord, custom, int64, key, keyOrNull, named } from './convert.js';
-import { chainIds } from './ids.js';
+import { bool, coord, custom, int64, key, keyOrNull, named, text } from './convert.js';
+import { ptrConst } from '../../../crt/mem.js';
+import * as $c from '../../../crt/index.js';
+import * as $T from '../../../nh/types.js';
+import { alloc } from '../../../nh/alloc.js';
+import { staticValue } from './engine.js';
+import { chainIds, levelId, roomId, roomIndex, roomNumber } from './ids.js';
+import { terrainFlagState } from './level.js';
 import { appearanceRecord, appearanceInto } from './glyphs.js';
 
 const NON_PM = -1;
@@ -10,6 +16,16 @@ const I_SPECIAL = 0x20000000;   // misc_worn_check's "reassess gear" bit (worn.c
 // mstate (monst.h): where the monster is, and the transit bits beside it
 const MON = { OFFMAP: 0x1, DETACH: 0x2, MIGRATING: 0x4, LIMBO: 0x8, BUBBLEMOVE: 0x10, ENDGAME_FREE: 0x20,
     ENDGAME_MIGR: 0x40, OBLITERATE: 0x80, STILL_ARRIVING: 0x100 };
+
+/**
+ * A long worm's wormno: on a level its worm number (worm:<n>); while it migrates, the count of
+ * segments it will grow back (dog.c migrate_to_level() keeps that in wormno).
+ */
+const wormState = custom(
+    (mon) => (!mon.wormno ? { kind: 'none' }
+        : mon.mstate & MON.MIGRATING ? { kind: 'detached segments', segmentCount: mon.wormno }
+            : { kind: 'level worm', wormId: `worm:${mon.wormno}` }),
+    (mon, wire) => { mon.wormno = { none: 0, 'level worm': Number(wire.wormId?.slice('worm:'.length)), 'detached segments': wire.segmentCount }[wire.kind]; });
 
 /** The placement of `mon`: its mstate, and the list that holds it (cx.following). */
 function placementOf(mon, cx) {
@@ -63,15 +79,76 @@ const PET = {
     abuse: 'abuse', revivals: 'revivals', maximumHpPenalty: 'mhpmax_penalty', heroTriedToKill: bool('killed_by_u'),
 };
 
+// struct epri (mextra.h): a temple priest's shrine and the times of the hero's visits
+const PRIEST = {
+    shrineAlignment: key('alignment', 'shralign', 'cValue'), shrineRoom: roomNumber('shroom'),
+    shrinePosition: xy('shrpos'), shrineLevel: levelId('shrlevel'), cheapskateCount: 'cheapskate_count',
+    lastIntoneMove: int64('intone_time'), lastEnterMove: int64('enter_time'),
+    lastHostileMove: int64('hostile_time'), lastPeacefulMove: int64('peaceful_time'),
+};
+
+// struct emin (mextra.h): a minion's god
+const MINION = { alignment: key('alignment', 'min_align', 'cValue'), renegade: bool('renegade') };
+
+// struct bill_x (shk.h): an unpaid object on a shopkeeper's bill, or one used up unpaid
+const BILL_ENTRY = {
+    objectId: custom((bp) => `object:${bp.bo_id}`, (bp, id) => { bp.bo_id = Number(id.slice('object:'.length)); }),
+    usedUp: bool('useup'), unitPrice: int64('price'), usedQuantity: int64('bquan'),
+};
+
+// eshk.bill_p is (struct bill_x *) -1000 while the hero waits in a shop whose shopkeeper is away
+// (shk.c u_entered_shop()); otherwise a reader points it at bill[0], as shk.c restshk() does
+const AWAY_SENTINEL = ptrConst(-1000);
+
+// struct fakecorridor (vault.h): a square of a vault guard's temporary corridor and the terrain it replaced
+const FAKE_CORRIDOR = { position: coord('fx', 'fy'), state: terrainFlagState('ftyp', 'flags') };
+
+// struct egd (mextra.h): a vault guard's errand. vroom is a plain rooms[] index (FIELDS.md 8.3).
+const VAULT_GUARD = {
+    restoreCursor: 'fcbeg', constructedLength: 'fcend',
+    vaultRoom: custom((egd) => roomId(egd.vroom), (egd, id) => { egd.vroom = roomIndex(id); }),
+    goal: coord('gdx', 'gdy'), previousPosition: coord('ogx', 'ogy'), homeLevel: levelId('gdlevel'),
+    warningCount: 'warncnt', dropGoldDemandCount: 'dropgoldcnt', released: bool('gddone'), witnessFlags: int64('witness'),
+    fakeCorridor: custom(
+        (egd, cx) => Array.from({ length: egd.fcend }, (_, i) => cx.toWire(FAKE_CORRIDOR, egd.fakecorr[i])),
+        async (egd, wire, cx) => { for (const [i, square] of wire.entries()) await cx.fromWire(FAKE_CORRIDOR, square, egd.fakecorr[i]); }),
+};
+
+// struct eshk (mextra.h): a shopkeeper's shop, bill and accounts with the hero
+const SHOPKEEPER = {
+    robbed: int64('robbed'), credit: int64('credit'), debit: int64('debit'), loan: int64('loan'),
+    shopType: key('roomType', 'shoptype'), shopRoom: roomNumber('shoproom'),
+    following: bool('following'), surcharge: bool('surcharge'), dismissKops: bool('dismiss_kops'),
+    homePosition: xy('shk'), doorPosition: xy('shd'), shopLevel: levelId('shoplevel'),
+    bill: custom(
+        (eshk, cx) => Array.from({ length: eshk.billct }, (_, i) => cx.toWire(BILL_ENTRY, eshk.bill[i])),
+        async (eshk, wire, cx) => {
+            eshk.billct = wire.length;
+            for (const [i, entry] of wire.entries()) await cx.fromWire(BILL_ENTRY, entry, eshk.bill[i]);
+        }),
+    occupancyRecheckPending: custom((eshk) => eshk.bill_p === AWAY_SENTINEL,
+        (eshk, pending) => { eshk.bill_p = pending ? AWAY_SENTINEL : eshk.bill[0]; }),
+    breakSequence: 'break_seq', sequenceWasPeaceful: bool('seq_peaceful'), visitCount: 'visitct',
+    customerName: text('customer'), shopkeeperName: text('shknam'),
+};
+
+// struct ebones (mextra.h): the hero a bones level's ghost or mummy was (bones.c savebones())
+const BONES = {
+    role: key('role', 'role'), race: key('race', 'race'),
+    oldAlignment: { type: key('alignment', 'oldalign.type', 'cValue'), record: 'oldalign.record', abuse: 'oldalign.abuse' },
+    experienceLevelAtDeath: 'deathlevel', luck: 'luck', species: key('monster', 'mnum'),
+    female: bool('female'), demigod: bool('demigod'), crowned: bool('crowned'),
+};
+
 const EXTRA = {
     givenName: custom((mon, cx) => (mon.mextra?.mgivenname ? cx.text(mon.mextra.mgivenname) : null),
         (mon, wire, cx) => (wire === null ? undefined : cx.nameMonster(mon, wire))),
     pet: extraArm('edog', PET),
-    vaultGuard: extraArm('egd', null),
-    priest: extraArm('epri', null),
-    shopkeeper: extraArm('eshk', null),
-    minion: extraArm('emin', null),
-    bones: extraArm('ebones', null),
+    vaultGuard: extraArm('egd', VAULT_GUARD),
+    priest: extraArm('epri', PRIEST),
+    shopkeeper: extraArm('eshk', SHOPKEEPER),
+    minion: extraArm('emin', MINION),
+    bones: extraArm('ebones', BONES),
 };
 
 /** The fields of every monster. */
@@ -115,8 +192,34 @@ export const MONSTER = {
     gearRecheckPending: custom((mon) => !!(mon.misc_worn_check & I_SPECIAL),
         (mon, wire) => { if (wire) mon.misc_worn_check |= I_SPECIAL; }),
     weaponPreference: key('weaponCheck', 'weapon_check'),
-    wormState: custom((mon) => (mon.wormno ? { kind: 'level worm', wormId: `worm:${mon.wormno}` } : { kind: 'none' }),
-        (mon, wire) => { mon.wormno = wire.kind === 'level worm' ? Number(wire.wormId.slice('worm:'.length)) : 0; }),
+    wormState,
     extra: EXTRA,
 };
 
+
+// ---- LongWorm (FIELDS.md 9.6): worm.c's segments of worm n, wtails[n] (the tail end) to
+// wheads[n] (a helper segment under the head), and the move it next grows at, wgrowtime[n] ----
+const worm = (name) => staticValue('worm', name);
+
+/** The segments of worm `mon`, tail first, as [x, y]; the import links new ones (worm.c newseg()). */
+const segments = custom(
+    (mon) => {
+        const squares = [];
+        for (let seg = worm('wtails')[mon.wormno]; seg; seg = seg.nseg) squares.push([seg.wx, seg.wy]);
+        return squares;
+    },
+    async (mon, squares) => {
+        const chain = [];
+        for (const [x, y] of squares) chain.push(Object.assign($c.asRec(await alloc(16), $T.wseg, 16), { wx: x, wy: y, nseg: null }));
+        chain.forEach((seg, i) => { seg.nseg = chain[i + 1] ?? null; });
+        worm('wtails')[mon.wormno] = chain[0];
+        worm('wheads')[mon.wormno] = chain.at(-1);
+    });
+
+/** The fields of a long worm, read into its monster (whose wormno the monster record gave). */
+export const LONG_WORM = {
+    id: custom((mon) => `worm:${mon.wormno}`, () => {}),
+    monster: custom((mon, cx) => cx.ref(mon), () => {}),
+    segments,
+    nextGrowthMove: custom((mon) => String(worm('wgrowtime')[mon.wormno]), (mon, wire) => { worm('wgrowtime')[mon.wormno] = Number(wire); }),
+};

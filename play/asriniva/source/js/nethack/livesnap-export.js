@@ -108,8 +108,12 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
             levelId,part:partRef(levelId,'level'),roomOrder:parts.get(levelId).roomOrder??[]}))};
     const extensionState=env.extensions?.exportState();
     if(extensionState)global.extensions['ai.mazesofmenace.phase2.modules.v1']=extensionState;
-    const requirements=new Set(Object.keys(global.extensions));
-    for(const part of parts.values())for(const key of Object.keys(part.extensions??{}))requirements.add(key);
+    const requirements=new Set();
+    for(const part of [global,...parts.values()]){
+        for(const key of Object.keys(part.extensions??{}))requirements.add(key);
+        for(const object of Object.values(part.entities.objects??{}))
+            for(const key of Object.keys(object.extensions??{}))requirements.add(key);
+    }
     if(requirements.size)manifest.requirements=[...requirements].sort();
     const launch={seed:config.seed,datetime:config.datetime,nethackrc:config.nethackrc,tzOffset:config.tzOffset??0};
     for(const name of ['unix_username','configfile_path'])if(config[name]!==undefined)launch[name]=config[name];

@@ -14,7 +14,7 @@
 //      (conjoined pits), `'split_worm'` (head + worm_tail_cells), `'split_drawbridge'`
 //      (drawbridge + portcullis) — so every cell of a structure receives the same
 //      displacement vector; otherwise returns `{ ok: false, reason }` untouched.
-//   3. Sliding animation (`frame_offsets` + `animate`): captures displayed
+//   3. Sliding animation (`rectangleAnimationFrameOffsets` + `animateRectangleImages`): captures displayed
 //      cells of non-stone moving rectangles, settles unseen messages (`--More--`
 //      matching wintty display_nhwindow(WIN_MESSAGE, FALSE)), and paints each
 //      frame in 3 passes (clear old footprints -> still open-ground endpoints ->
@@ -59,7 +59,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         if (area.some((sq) => String(shift(sq)) !== String([sq[0] + dx - x0, sq[1] + dy - y0])))
             return { ok: false, reason };
     }
-    await animate(rectangles, moves, frame_offsets(moves, options));
+    await animateRectangleImages(rectangles, moves, rectangleAnimationFrameOffsets(moves, options));
     vision_recalc(2);
     // Commit: everything that has a square moves through `shift`.
     const moved = [...index.keys()].map((key) => key.split(',').map(Number));
@@ -79,9 +79,9 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         if (worm.wormno) shift_worm_segs(worm, x - worm.mx, y - worm.my);
     }
     relocate(mons, 'mx', 'my');
-    const hero_moved = index.has(`${u.ux},${u.uy}`);
+    const heroMovedWithRectangle = index.has(`${u.ux},${u.uy}`);
     relocate([u], 'ux', 'uy');
-    if (hero_moved) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
+    if (heroMovedWithRectangle) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
     relocate(traps, 'tx', 'ty');
     // Deduplicate trap endpoint objects via Set so aliased records shift once.
     relocate(new Set(traps.flatMap((t) => [t.launch, t.launch2, t.teledest]).filter((e) => e?.x > 0)), 'x', 'y');
@@ -120,15 +120,15 @@ export async function permute_rectangles(rectangles, order, options = {}) {
 
 // How far each rectangle has travelled after each frame: [[dx, dy] per
 // rectangle] per frame, the last frame being the whole way.
-function frame_offsets(moves, { animationStep, animationWeights }) {
+function rectangleAnimationFrameOffsets(moves, { animationStep, animationWeights }) {
     const sign = Math.sign, abs = Math.abs;
     if (animationWeights) {
-        const total = animationWeights.reduce((sum, weight) => sum + weight, 0);
-        let passed = 0;
+        const totalWeight = animationWeights.reduce((sum, weight) => sum + weight, 0);
+        let cumulativeWeight = 0;
         return animationWeights.map((weight) => {
-            passed += weight;
+            cumulativeWeight += weight;
             // Integer round-half-up of |d| * P_k / T (API.md Section 5 formula).
-            return moves.map((move) => move.map((d) => sign(d) * Math.floor((abs(d) * passed * 2 + total) / (2 * total))));
+            return moves.map((move) => move.map((d) => sign(d) * Math.floor((abs(d) * cumulativeWeight * 2 + totalWeight) / (2 * totalWeight))));
         });
     }
     const frames = Math.ceil(Math.max(0, ...moves.flat().map(abs)) / animationStep);
@@ -153,8 +153,9 @@ function check_arguments(rectangles, order, options) {
         && Array.isArray(order) && order.slice().sort((a, b) => a - b).every((slot, at) => slot === at + 1)
         && order.length === rectangles.length
         && (exact(options, 'animationStep') ? intRange(options.animationStep, 1, 79)
-            : exact(options, 'animationWeights') && intRange(options.animationWeights.length, 1, 80)
-                && options.animationWeights.every((weight) => intRange(weight, 1, 79)));
+            : exact(options, 'animationWeights') && Array.isArray(options.animationWeights)
+                && intRange(options.animationWeights.length, 1, 80)
+                && Array.from(options.animationWeights).every((weight) => intRange(weight, 1, 79)));
     if (!valid) throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
 }
 
@@ -201,7 +202,7 @@ const BLANK = { ch: ' ', cls: GLYPHCLS_CMAP, cmap: S_STONE_C };
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.
-async function animate(rectangles, moves, offsets) {
+async function animateRectangleImages(rectangles, moves, offsets) {
     const images = rectangles.map((rectangle, index) => ({ index, from: cells(rectangle), move: moves[index], drawn: [0, 0] }))
         .filter(({ from, move }) => (move[0] || move[1]) && from.some(([x, y]) => game.level.at(x, y).typ !== STONE));
     if (!images.length) return;

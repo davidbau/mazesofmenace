@@ -194,6 +194,7 @@ export { _COIN_CLASS, _is_cleric }; // relocate-fns
  */
 const LARGE_BOX = 214;
 const BAG_OF_HOLDING = 219;
+const BAG_IN_USE_DURING_EXPLOSION = 1;
 const BAG_OF_TRICKS = 220;
 
 /* Is there a container at x,y. Optional: return count of containers at x,y.
@@ -2474,13 +2475,13 @@ export async function mbag_item_gone(held, item, silent) {
 }
 
 /* C pickup.c:2515-2533 do_boh_explosion() */
-export async function do_boh_explosion(boh, onFloor) {
-    boh.in_use = 1;
-    for (let it = boh.cobj; it;) {
+export async function do_boh_explosion(bagOfHolding, bagStartedOnFloorBeforeExplosion) {
+    bagOfHolding.in_use = BAG_IN_USE_DURING_EXPLOSION;
+    for (let it = bagOfHolding.cobj; it;) {
         const next = it.nobj;
         if (is_boh_item_gone()) {
             obj_extract_self(it);
-            await mbag_item_gone(!onFloor, it, true);
+            await mbag_item_gone(!bagStartedOnFloorBeforeExplosion, it, true);
         } else {
             it.ox = game.u.ux | 0;
             it.oy = game.u.uy | 0;
@@ -2732,8 +2733,8 @@ export async function in_or_out_menu(promptText, box, outokay, inokay, alreadyus
 }
 
 // C pickup.c:2903: an exploding bag has already freed the selected object.
-export function container_gone(fn) {
-    return (fn === in_container || fn === out_container) && !game.current_container;
+export function container_gone(containerAction) {
+    return (containerAction === in_container || containerAction === out_container) && !game.current_container;
 }
 
 export async function in_container(obj) {
@@ -2744,7 +2745,7 @@ export async function in_container(obj) {
         return 0;
     }
     const u = g.u;
-    const floorContainer = !_carried_box(box);
+    const containerStartedOnFloor = !_carried_box(box);
     let wasUnpaid = false;
     /* C:2566-2569 uball/uchain, C:2570-2572 the container itself. */
     if (obj === u.uball || obj === u.uchain) {
@@ -2807,7 +2808,7 @@ export async function in_container(obj) {
      * site, and the one door every object leaves gi.invent through.  freeinv()
      * on the line above already ran it; repeating it would deduct twice. */
 
-    if (floorContainer && costly_spot(u.ux, u.uy)
+    if (containerStartedOnFloor && costly_spot(u.ux, u.uy)
         && (obj.oclass | 0) !== COIN_CLASS) {
         wasUnpaid = !!obj.unpaid;
         if (g.gs.sellobj_first) {
@@ -2839,17 +2840,17 @@ export async function in_container(obj) {
         /* keep the bag where it is until it's used up below; things
            landing at the hero's feet can knock it down a hole, and a
            change of form can drop it if it's wielded */
-        box.in_use = 1;
+        box.in_use = BAG_IN_USE_DURING_EXPLOSION;
         if ((obj.otyp | 0) === BAG_OF_HOLDING_OTYP)
             await do_boh_explosion(obj, (obj.where | 0) === OBJ_FLOOR);
         await obfree(obj, null);
-        if (floorContainer && costly_spot(box.ox, box.oy)) {
+        if (containerStartedOnFloor && costly_spot(box.ox, box.oy)) {
             const noCharge = box.no_charge;
             await addtobill(box, false, false, false);
             box.no_charge = noCharge;
         }
-        await do_boh_explosion(box, floorContainer);
-        if (!floorContainer)
+        await do_boh_explosion(box, containerStartedOnFloor);
+        if (!containerStartedOnFloor)
             await useup(box);
         else if ((box.where | 0) === OBJ_FLOOR) /* the blast may have moved the hero */
             await useupf(box, box.quan);
@@ -2868,7 +2869,7 @@ export async function in_container(obj) {
     await pline(`You put ${(await doname(obj))} into ${containerName}.`);
     /* C:2702-2704: gold credit follows the put message, before linking the
      * object into the container. sellobj itself checks the shop at ox,oy. */
-    if (floorContainer && (obj.oclass | 0) === COIN_CLASS)
+    if (containerStartedOnFloor && (obj.oclass | 0) === COIN_CLASS)
         await sellobj(obj, box.ox, box.oy);
     await add_to_container(box, obj);                               /* C:2705 */
     box.owt = weight(box);                                    /* C:2706 */
@@ -3294,7 +3295,7 @@ async function _tip_carried_contents(box, target) {
             livelog_printf(LL_ACHIEVE, 'just blew up %s bag of holding via tipping', game.flags?.female ? 'her' : 'his');
             await urgent_pline(`As ${await doname(obj)} ${otense(obj, 'tumble')} inside, you are blasted by a magical explosion!`);
             /* keep the bag until it's used up below */
-            target.in_use = 1;
+            target.in_use = BAG_IN_USE_DURING_EXPLOSION;
             if (obj.otyp === 219)
                 await do_boh_explosion(obj, !srcheld);
             await obfree(obj, null);

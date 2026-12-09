@@ -13,7 +13,9 @@ function number(value, min, max) {
     return value;
 }
 function indexOf(items, value) { return number(items.indexOf(value),0,items.length-1); }
+function validName(name) { return typeof name==='string' && /^[ -~]{1,40}$/.test(name) && !name.includes(':'); }
 function modifyMonster(mon, spec) {
+    if(spec.killer!==undefined && !validName(spec.killer))throw Error('Invalid monster killer name');
     for (const [key,field,min,max] of [['level','mlevel',0,49],['speed','mmove',0,60],['ac','ac',-40,10],
         ['magic_resistance','mr',0,100],['alignment','maligntyp',-20,20],['weight','cwt',0,30000],
         ['nutrition','cnutrit',0,30000]]) if (spec[key] !== undefined) mon[field]=number(spec[key],min,max);
@@ -53,11 +55,16 @@ export function installNativeTypes(env) {
         return views.record(kind,base+index*width);
     }
     for(const [group,identities,first] of [['object',state.objectTypes,481],['monster',state.monsterTypes,383],['artifact',state.artifactTypes,34]]){
+        if(!identities.length)continue;
+        const nativeNames=new Set();
+        for(const entry of enums[group]){
+            const name=group==='object' ? env.memory.readString(record('obj_descr','struct objdescr',entry.cIndex).oc_name) : entry.key;
+            nativeNames.add(name.toLowerCase());
+        }
         for(const {key} of identities){
             const spec=installed.type(group,key), cIndex=first+groups[group].length;
             const name=spec.name??spec.id.split(':')[1].replaceAll('_',' ');
-            if(!/^[ -~]{1,40}$/.test(name)||name.includes(':')||names[group].has(name.toLowerCase())||
-                enums[group].some(entry=>entry.key.toLowerCase()===name.toLowerCase()))throw Error('Invalid extension name '+name);
+            if(!validName(name)||names[group].has(name.toLowerCase())||nativeNames.has(name.toLowerCase()))throw Error('Invalid extension name '+name);
             const ptr=env.services.literal(name);
             const prototype=group!=='artifact'&&enums[group].find(item=>item.key.toLowerCase()===spec.like.toLowerCase());
             if(group!=='artifact'&&!prototype)throw Error('Unknown '+group+' prototype '+spec.like);
@@ -75,7 +82,7 @@ export function installNativeTypes(env) {
                 mon.difficulty=env.resolve('mstrength')(mon.address);
                 G('svm').mvitals[cIndex].mvflags=mon.geno&16;
             }else if(group==='object'){
-                if((prototype.class==='spellbook'&&prototype.key!=='novel')||['coin','ball','chain','venom'].includes(prototype.class))throw Error('Invalid object prototype '+spec.like);
+                if((prototype.class==='spellbook'&&prototype.key!=='novel')||['coin','iron ball','chain','venom'].includes(prototype.class))throw Error('Invalid object prototype '+spec.like);
                 const obj=record('objects','struct objclass',cIndex);
                 env.memory.memcpy(obj.address,record('objects','struct objclass',prototype.cIndex).address,env.ctypes.size('struct objclass'));
                 Object.assign(obj,{oc_name_idx:cIndex,oc_descr_idx:cIndex,oc_uname:0,oc_name_known:1,oc_encountered:1,oc_prob:0,oc_unique:0});

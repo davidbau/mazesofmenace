@@ -8,6 +8,7 @@ import publicFunctions from './public-functions.json' with { type: 'json' };
 import { createCTypes } from './c-types.js';
 import * as options from '../ported/options.js';
 import { callOptions } from './bindings/options.js';
+let typeMetadata;
 export function enableOptions(environment, layouts) {
     const { services, memory } = environment, S = abi.schema;
     // Insert the contest option at its position in optlist.h, retaining the
@@ -17,7 +18,7 @@ export function enableOptions(environment, layouts) {
     for (const [name, index] of Object.entries(L)) {
         if (/^(opt_|pfx_)/.test(name) && index >= undoIndex) L[name] = index + 1;
     }
-    const ctypes = createCTypes(memory, {
+    const ctypes = createCTypes(memory, typeMetadata ??= {
         ...records,
         records: {
             ...records.records,
@@ -74,6 +75,18 @@ export function enableOptions(environment, layouts) {
             undefined);
     }
     local.__isspace = c => services.isspace(c);
+    local.bind_key = (key, command, user) => environment.restoringConfig && user
+        ? 1 : environment.resolve('bind_key')(key, command, user);
+    local.reset_commands = initial => {
+        if (environment.restoringConfig && !initial) {
+            // The saved layout is applied after rc parsing. Entering keypad mode here
+            // would discard alternate bindings when the saved layout switches it off.
+            const flags = nativeViews.record('struct instance_flags', environment.requireGlobal('iflags'));
+            flags.num_pad = flags.num_pad_mode = 0;
+            return;
+        }
+        return environment.resolve('reset_commands')(initial);
+    };
     local.Strlen_ = p => environment.strutil('Strlen_', typeof p === 'string' ? services.literal(p) :
         environment.address(p));
     local.strlen = p => environment.transport.ulong(services.strlen(typeof p === 'string' ? services.literal(
@@ -133,6 +146,16 @@ export function enableOptions(environment, layouts) {
         nativeViews = createNativeRecordViews(environment),
         gp = nativeViews.record('struct instance_globals_p', environment.requireGlobal('gp'));
     const cmd = nativeViews.record('struct instance_globals_c', environment.requireGlobal('gc')).Cmd;
+    // Identify only the layout switches which affect this key in reset_commands.
+    environment.commandBindingLayout = key => {
+        const ascii = key & 127;
+        if (cmd.num_pad) {
+            if (key === 176 && cmd.pcHack_compat) return 'pc meta-0';
+            if (cmd.phone_layout && '123789'.includes(String.fromCharCode(ascii))) return 'phone digit';
+            return 'keypad';
+        }
+        return cmd.swap_yz && [25, 26].includes(ascii & 31) ? 'vi swapped y/z' : 'vi';
+    };
     environment.undoOptions = () => ({
         enabled: Boolean(memory.HEAPU8[undo]),
         numberPad: Boolean(cmd.num_pad),

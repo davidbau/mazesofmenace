@@ -7,6 +7,7 @@ import { optionLines } from './livesnap-options.js';
 import { transferMenuOptions } from './livesnap-menu-options.js';
 import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-options.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
+import { DEC_TO_UNICODE } from '../terminal.js';
 
 const messageKinds=['none','one item here','tower of flame','caught in explosion','enveloped in gas','object glows',
     'object name only','okay do not die','back on ground','growl','hide under','monster removes item','not a specific message'];
@@ -167,7 +168,6 @@ export function writePresentation(env, presentation, global) {
     const cap=Number(w.rows), ring=h.messages??[];
     if(ring.length>cap)throw Error('Message history exceeds tty capacity');
     const storage=owner.toplHistory;
-    const first=ring.length===cap?0:h.oldestAtNextWrite?cap-ring.length+1:0;
     for(let slot=0;slot<cap;slot++){
         const at=Number(w.data)+8*slot,p=pointer(at);
         if(p)m.view.setUint8(p,0);
@@ -175,9 +175,14 @@ export function writePresentation(env, presentation, global) {
     }
     // When the next write replaces the oldest entry, that entry sits at
     // the cursor followed by the unused slots, then the remaining history.
-    const cursor=h.oldestAtNextWrite?0:ring.length%cap;
+    // An insurance checkpoint fills the next slot without advancing it.
+    // For a full ring, keep the newest entry at zero: combination recall
+    // tests adjacency by subtraction without wrapping.
+    let cursor=ring.length;
+    if(ring.length===cap)cursor=1%cap;
+    else if(ring.length && h.oldestAtNextWrite)cursor--;
     for(const [i,entry] of ring.entries()){
-        const slot=h.oldestAtNextWrite&&i===0?cursor:(first+i-(h.oldestAtNextWrite&&ring.length!==cap?1:0))%cap;
+        const slot=h.oldestAtNextWrite&&i===0?cursor:(cursor+cap-ring.length+i)%cap;
         const bytes=new TextEncoder().encode(entry.text).length+1, addr=storage.slot(slot,bytes);
         m.writeString(addr,entry.text);
         m.view.setBigUint64(Number(w.data)+8*slot,BigInt(addr),true);
@@ -245,7 +250,18 @@ export function writePresentation(env, presentation, global) {
     call('tty_clear_nhwindow',id);
     w.curx=w.cury=0n;
     const lines=presentation?.messageWindow?.currentMessages??[];
-    if(lines.length)call('addtopl',env.services.literal(lines.join('\n')));
+    if(lines.length){
+        let text=lines.join('\n');
+        const symbol=Object.entries(DEC_TO_UNICODE).find(([,glyph])=>glyph===text[0])?.[0];
+        // Farlook prints its leading map symbol in the DEC graphics set.
+        if(symbol){
+            call('graph_on');
+            call('addtopl',env.services.literal(symbol));
+            call('graph_off');
+            text=text.slice(1);
+        }
+        call('addtopl',env.services.literal(text));
+    }
     display.toplin=!lines.length?0:presentation.messageWindow.requiresAcknowledgement?1:2;
     call('curs_on_u');
 }

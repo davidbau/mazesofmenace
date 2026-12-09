@@ -1,3 +1,4 @@
+import cmdAbi from './command-abi.json' with {type:'json'};
 import { createNativeRecordViews } from './native/record-views.js';
 import { enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
 
@@ -59,6 +60,35 @@ export function readOptions(env) {
         if(!match)throw Error('Unrepresentable command binding '+line);
         (out.commandBindings??=[]).push({key:match[1],command:match[2]});
     }
+    if(env.alternateCommandBindings?.size || env.commandBindingChanges?.size)env.transport.scoped(()=>{
+        const buf=env.transport.stackAlloc(128), fields=cmdAbi.records.Cmd_bind.fields;
+        const commandFields=cmdAbi.records.ext_func_tab.fields, view=env.memory.view;
+        const pointer=at=>Number(view.getBigUint64(at,true));
+        const active=new Map();
+        for(let at=Number(G('gc').Cmd.cmdbinds);at;at=pointer(at+fields.next.offset))
+            if(pointer(at+fields.cmd.offset))active.set(view.getUint8(at+fields.key.offset),at);
+        const tracked=new Map(env.commandBindingChanges);
+        for(const [byte,original] of env.alternateCommandBindings??[])
+            if(!active.has(byte) && !tracked.has(byte))tracked.set(byte,{original});
+        for(const [byte,change] of [...tracked].sort(([a],[b])=>a-b)){
+            const at=active.get(byte), cmd=at && pointer(at+fields.cmd.offset);
+            let command='nothing';
+            if(cmd){
+                const explicit=view.getUint8(at+fields.userbind.offset);
+                // Restoring a covered key clears its native userbind flag.
+                if(cmd===change.original || (explicit ? view.getUint8(cmd+commandFields.key.offset)!==byte
+                    : cmd!==change.command || env.commandBindingLayout(byte)!==change.layout))continue;
+                command=env.memory.readString(pointer(cmd+commandFields.ef_txt.offset));
+                const param=pointer(at+fields.param.offset);
+                if(!param && (view.getUint32(cmd+commandFields.flags.offset,true)&16384))
+                    throw Error('Unrepresentable command binding: '+command+' has lost its parameter');
+                if(param)command+='('+env.memory.readString(param)+')';
+            } else if(!change.original)continue;
+            const key=env.memory.readString(Number(env.resolve('key2txt')(byte,buf)));
+            if(!out.commandBindings?.some(binding=>binding.key===key))
+                (out.commandBindings??=[]).push({key,command});
+        }
+    });
     for(const line of optionLines(env,'count_autocompletions','all_options_autocomplete')){
         const match=/^AUTOCOMPLETE=(!?)(.+)$/.exec(line);
         if(!match)throw Error('Unrepresentable command autocomplete '+line);
@@ -88,6 +118,7 @@ const messageActions=['show','suppress repeats','hide','stop for acknowledgement
 
 export function writeOptions(env,saved) {
     const G=gameGlobals(env), f=G('flags','struct flag'), i=G('iflags','struct instance_flags');
+    const oldPad=i.num_pad, oldMode=i.num_pad_mode, oldRest=f.rest_on_space;
     optionBits(G,f,i,saved,true);
     const index=(group,key)=>enums[group].findIndex(row=>row.key===key);
     f.paranoia_bits=Number(saved.paranoidConfirmations);f.versinfo=Number(saved.versionComponents);
@@ -114,11 +145,32 @@ export function writeOptions(env,saved) {
     f.nopick_dropped=Number(!saved.pickupDropped);i.status_updates=Number(saved.statusUpdates!==false);
     if('altmeta' in i)i.altmeta=Number(!!saved.combineMetaEscape);
     const call=(name,...args)=>env.resolve(name)(...args);
-    for(const {key,command} of (saved.commandBindings??[]).toReversed()){
-        const byte=call('txt2key',env.services.literal(key));
-        if(!byte||!call('bind_key',byte,env.services.literal(command),1))throw Error('Invalid command binding '+key);
+    if (oldPad!==i.num_pad || oldMode!==i.num_pad_mode || oldRest!==f.rest_on_space) call('reset_commands',0);
+    if(saved.commandBindings?.length || saved.commandAutocompletions?.length) {
+        const commands=new Map(), bytes=new Set(), completions=new Set();
+        const {fields,size}=cmdAbi.records.ext_func_tab, view=env.memory.view;
+        for(let at=env.requireGlobal('extcmdlist');;at+=size){
+            const name=Number(view.getBigUint64(at+fields.ef_txt.offset,true));
+            if(!name)break;
+            const flags=view.getUint32(at+fields.flags.offset,true);
+            if(!(flags&64))commands.set(env.memory.readString(name),flags);
+        }
+        for(const {key,command} of (saved.commandBindings??[]).toReversed()){
+            const byte=key===' '?32:key==='M- '?160:call('txt2key',env.services.literal(key));
+            const match=/^([^()]+)(?:\(([^()]+)\))?$/.exec(command);
+            const flags=match?commands.get(match[1]):undefined;
+            if(!/^(?:[ -~]|(?:M-)?\^[ -~]|M-[ -~]|<(?:space|enter|esc|del)>)$/.test(key)
+                || !byte || bytes.has(byte) || (command!=='nothing' && (flags===undefined
+                    || Boolean(flags&16384)!==Boolean(match[2]) || match[2]?.length>30))
+                || !call('bind_key',byte,env.services.literal(command),1))throw Error('Invalid command binding '+key);
+            bytes.add(byte);
+        }
+        for(const {command,enabled} of saved.commandAutocompletions??[]){
+            if(!commands.has(command)||completions.has(command))throw Error('Invalid command autocomplete '+command);
+            completions.add(command);
+            call('parseautocomplete',env.services.literal(command),Number(!!enabled));
+        }
     }
-    for(const {command,enabled} of saved.commandAutocompletions??[])call('parseautocomplete',env.services.literal(command),Number(!!enabled));
     const V=createNativeRecordViews(env);
     for(const [name,owner,field,type,release] of [
             ['autopickupExceptions',G('ga'),'apelist','struct autopickup_exception','free_autopickup_exceptions'],

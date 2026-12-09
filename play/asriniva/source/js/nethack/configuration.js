@@ -8,8 +8,9 @@ import * as cfgfiles from '../ported/cfgfiles.js';
 import { createCfgfilesEnvironment } from './bindings/cfgfiles.js';
 import { createCTypes } from './c-types.js';
 import { enableAddressPort } from './address-ports.js';
+let typeMetadata;
 export function enableConfiguration(environment, layouts) {
-    const ctypes = createCTypes(environment.memory, {
+    const ctypes = createCTypes(environment.memory, typeMetadata ??= {
         ...records,
         records: {
             ...records.records,
@@ -52,6 +53,9 @@ export function enableConfiguration(environment, layouts) {
         ctypes
     });
     group.expose(['rcfile_only_this_option']);
+    group.services.parseautocomplete = (name, enabled) => {
+        if (!environment.restoringConfig) environment.resolve('parseautocomplete')(name, enabled);
+    };
     group.services.recordedUserConfigPath = () => environment.recordedUserConfigPath
         ? environment.services.literal(environment.recordedUserConfigPath) : 0;
     group.services.callVoid = fn => environment.functions.indirect(fn, 'v');

@@ -31,6 +31,8 @@
 #define IMPORT_PATH "/nh/livesnap-import.json"
 
 extern void livesnap_set_worm(struct monst *, const coord *, int, long); /* worm.c */
+extern boolean livesnap_plane_bubble_up;      /* mkmaze.c movebubbles()'s `up` */
+extern struct bubble *livesnap_hero_bubble;   /* mkmaze.c's hero_bubble */
 
 /* ---- JSON reading ------------------------------------------------------ */
 
@@ -60,6 +62,23 @@ jspace(void)
         jp++;
 }
 
+/* A record's character as the game's text keeps it, one byte each
+   (livesnap.c emit_char): U+0000..U+00FF is the byte of that number, a
+   line-drawing character as the screen shows it is the high-bit symbol
+   that draws it in DECgraphics; nothing else comes from the game. */
+static int
+game_char(unsigned u)
+{
+    const struct dec_symbol *d;
+
+    if (u < 0x100)
+        return (int) u;
+    for (d = dec_symbols; d->dec; d++)
+        if (d->shown == u)
+            return d->dec | 0x80;
+    return '?';
+}
+
 static char *
 jstring(void)
 {
@@ -85,20 +104,15 @@ jstring(void)
 
                     u = u * 16 + (h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
                 }
-                if (u >= 0x80) { /* UTF-8 */
-                    if (n + 4 >= cap)
-                        s = (char *) realloc(s, cap *= 2);
-                    if (u >= 0x800) {
-                        s[n++] = (char) (0xe0 | (u >> 12));
-                        s[n++] = (char) (0x80 | ((u >> 6) & 0x3f));
-                    } else {
-                        s[n++] = (char) (0xc0 | (u >> 6));
-                    }
-                    c = 0x80 | (u & 0x3f);
-                } else {
-                    c = (int) u;
-                }
+                c = game_char(u);
             }
+        } else if (c >= 0x80) { /* a UTF-8 sequence: one character */
+            int more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : 1;
+            unsigned u = c & (0x3f >> more);
+
+            while (more-- && (jp[1] & 0xc0) == 0x80)
+                u = u << 6 | (*++jp & 0x3f);
+            c = game_char(u);
         }
         if (n + 2 >= cap)
             s = (char *) realloc(s, cap *= 2);
@@ -2023,6 +2037,48 @@ read_worms(struct jv *worms)
 
 /* Build a level from its document as the level in memory (u.uz is its
    address).  Its timers, which the global part schedules, come later. */
+/* the Plane of Water's bubbles or the Plane of Air's clouds, linked in
+   the record's order; the terrain under them is in the map already.  Only
+   the level in play, read last, names the bubble the hero's next move may
+   steer. */
+static void
+read_water_level(struct jv *w)
+{
+    struct jv *bubbles = json_member(w, "bubbles"), *order = json_member(w, "order");
+    struct bubble *b;
+    int i, row;
+
+    svb.bbubbles = ge.ebubbles = (struct bubble *) 0;
+    livesnap_hero_bubble = (struct bubble *) 0;
+    if (w->t != 'o')
+        return;
+    svx.xmin = get_int(json_member(w, "bounds"), "lowX") - 1;
+    svx.xmax = get_int(json_member(w, "bounds"), "highX") + 1;
+    svy.ymin = get_int(json_member(w, "bounds"), "lowY") - 1;
+    svy.ymax = get_int(json_member(w, "bounds"), "highY") + 1;
+    for (i = 0; i < jlen(order); i++) {
+        struct jv *v = json_member(bubbles, jstr(json_element(order, i)));
+
+        b = (struct bubble *) alloc(sizeof *b);
+        (void) memset((genericptr_t) b, 0, sizeof *b);
+        b->x = get_x(v, "origin"), b->y = get_y(v, "origin");
+        b->dx = get_int(json_member(v, "velocity"), "dx");
+        b->dy = get_int(json_member(v, "velocity"), "dy");
+        b->bm[0] = get_int(v, "width"), b->bm[1] = get_int(v, "height");
+        for (row = 0; row < b->bm[1] && row < MAX_BMASK; row++)
+            b->bm[2 + row] = (uchar) jnum(json_element(json_member(v, "rows"), row));
+        b->prev = ge.ebubbles;
+        if (ge.ebubbles)
+            ge.ebubbles->next = b;
+        else
+            svb.bbubbles = b;
+        ge.ebubbles = b;
+        if (json_member(w, "heroSteeringBubble")->t == 's'
+            && !strcmp(jstr(json_member(w, "heroSteeringBubble")), jstr(json_element(order, i))))
+            livesnap_hero_bubble = b;
+    }
+}
+
 static void
 read_level(struct jv *L)
 {
@@ -2033,6 +2089,9 @@ read_level(struct jv *L)
     int count, next;
 
     clear_level_structures();
+    /* as level_finalize_topology() leaves a built level: no map offset, so
+       a Lua script's coordinates later (the tutorial's) are absolute */
+    gx.xstart = gy.ystart = 0;
     read_level_flags(json_member(L, "flags"));
     read_dest(json_member(json_member(L, "arrival"), "upDestination"), &svu.updest);
     read_dest(json_member(json_member(L, "arrival"), "downDestination"), &svd.dndest);
@@ -2062,6 +2121,7 @@ read_level(struct jv *L)
         gm.max_regions = cap;
     }
     read_regions(json_member(ents, "regions"), json_member(ord, "regions"), get_long(L, "lastActiveMove"));
+    read_water_level(json_member(L, "waterLevel"));
     livesnap_hero_track(&count, &next, &slots);
     for (i = 0; i < 100; i++) {
         slots[i].x = (coordxy) jnum(json_element(json_element(json_member(track, "slots"), i), 0));
@@ -2474,6 +2534,8 @@ read_dungeon_state(struct jv *d)
         svi.inv_pos.x = get_x(d, "invocationPosition");
         svi.inv_pos.y = get_y(d, "invocationPosition");
     }
+    livesnap_plane_bubble_up = get_str(d, "planeBubbleTraversal")
+                               && !strcmp(get_str(d, "planeBubbleTraversal"), "forward");
 }
 
 /* The generated levels' bits (a part, VISITED) and the overview. */
@@ -2582,6 +2644,62 @@ read_level_memory(struct jv *v)
     *tail = ms;
 }
 
+/* disco[] keeps each class's discoveries in order from bases[class]
+   (o_init.c discover_object()) */
+static void
+read_object_discoveries(struct jv *disc)
+{
+    int i;
+
+    (void) memset(svd.disco, 0, sizeof svd.disco);
+    for (i = 0; i < jlen(disc); i++) {
+        int otyp = otyp_of(jstr(json_element(disc, i))), d;
+
+        if (otyp <= STRANGE_OBJECT || otyp >= NUM_OBJECTS)
+            continue;
+        for (d = svb.bases[(int) objects[otyp].oc_class];
+             d < NUM_OBJECTS && svd.disco[d]; d++)
+            continue;
+        if (d < NUM_OBJECTS)
+            svd.disco[d] = otyp;
+    }
+}
+
+static void
+read_egg_knowledge(struct jv *v)
+{
+    int i, mndx;
+
+    for (mndx = LOW_PM; mndx < SIZE(svm.mvitals); mndx++)
+        svm.mvitals[mndx].mvflags &= ~MV_KNOWS_EGG;
+    for (i = 0; i < jlen(v); i++)
+        if ((mndx = mndx_of(v->keys[i])) >= LOW_PM && jnum(&v->v[i]))
+            svm.mvitals[mndx].mvflags |= MV_KNOWS_EGG;
+}
+
+static void
+read_monster_vitality(struct jv *vit)
+{
+    int i;
+
+    for (i = 0; i < jlen(vit); i++) {
+        int mndx = mndx_of(vit->keys[i]);
+        struct mvitals *mv;
+        struct jv *v = &vit->v[i];
+
+        if (mndx < LOW_PM)
+            continue;
+        mv = &svm.mvitals[mndx];
+        mv->born = get_int(v, "born");
+        mv->died = get_int(v, "died");
+        mv->mvflags &= ~(G_GENOD | G_EXTINCT);
+        if (get_bool(v, "genocided")) mv->mvflags |= G_GENOD;
+        if (get_bool(v, "extinct")) mv->mvflags |= G_EXTINCT;
+        mv->seen_close = get_bool(v, "seenClose");
+        mv->photographed = get_bool(v, "photographed");
+    }
+}
+
 static void
 read_knowledge(struct jv *k, struct jv *overlays)
 {
@@ -2620,20 +2738,7 @@ read_knowledge(struct jv *k, struct jv *overlays)
         if (json_member(v, "generationProbability")->t == 'n')
             oc->oc_prob = get_int(v, "generationProbability");
     }
-    /* disco[] keeps each class's discoveries in order from bases[class]
-       (o_init.c discover_object()) */
-    (void) memset(svd.disco, 0, sizeof svd.disco);
-    for (i = 0; i < jlen(disc); i++) {
-        int otyp = otyp_of(jstr(json_element(disc, i))), d;
-
-        if (otyp <= STRANGE_OBJECT || otyp >= NUM_OBJECTS)
-            continue;
-        for (d = svb.bases[(int) objects[otyp].oc_class];
-             d < NUM_OBJECTS && svd.disco[d]; d++)
-            continue;
-        if (d < NUM_OBJECTS)
-            svd.disco[d] = otyp;
-    }
+    read_object_discoveries(disc);
     for (i = 0; i < NUM_OBJECTS + EXT_MAX_OBJS; i++) {
         const char *key = (i < NUM_OBJECTS) ? LSK_OBJECT[i] : (const char *) 0;
         const char *s;
@@ -2667,13 +2772,7 @@ read_knowledge(struct jv *k, struct jv *overlays)
     v = json_member(k, "levelOverview");
     for (i = 0; i < jlen(v); i++)
         read_level_memory(&v->v[i]);
-    v = json_member(k, "eggKnowledge");
-    for (i = 0; i < jlen(v); i++) {
-        int mndx = mndx_of(v->keys[i]);
-
-        if (mndx >= LOW_PM && jnum(&v->v[i]))
-            svm.mvitals[mndx].mvflags |= MV_KNOWS_EGG;
-    }
+    read_egg_knowledge(json_member(k, "eggKnowledge"));
 }
 
 /* ---- 11.3: progress ------------------------------------------------------------ */
@@ -2732,22 +2831,7 @@ read_progress(struct jv *p)
     for (i = 0; i < NROFARTIFACTS + EXT_MAX_ARTS; i++)
         livesnap_set_artifact_discovered(i, i < jlen(v) ? artifact_of(jstr(json_element(v, i)))
                                                    : 0);
-    for (i = 0; i < jlen(vit); i++) {
-        int mndx = mndx_of(vit->keys[i]);
-        struct mvitals *mv;
-
-        if (mndx < LOW_PM)
-            continue;
-        mv = &svm.mvitals[mndx];
-        v = &vit->v[i];
-        mv->born = get_int(v, "born");
-        mv->died = get_int(v, "died");
-        mv->mvflags &= ~(G_GENOD | G_EXTINCT);
-        if (get_bool(v, "genocided")) mv->mvflags |= G_GENOD;
-        if (get_bool(v, "extinct")) mv->mvflags |= G_EXTINCT;
-        mv->seen_close = get_bool(v, "seenClose");
-        mv->photographed = get_bool(v, "photographed");
-    }
+    read_monster_vitality(vit);
     if ((s = get_str(p, "castleTune")) != 0)
         Strcpy(svt.tune, s);
     /* the oracles still to tell, by their place in the oracle file */
@@ -3193,10 +3277,84 @@ read_global_entities(struct jv *g)
     }
 }
 
+/* ---- 11.5, 11.6: script state and the tutorial ---------------------------- */
+
+/* the Lua callbacks the record names, and whether the tutorial can still
+   be entered and left */
+static void
+read_script_state(struct jv *data)
+{
+    struct jv *cbs = json_member(data, "callbacks");
+    int i;
+
+    for (i = 0; i < NUM_SCRIPT_CALLBACKS; i++)
+        if (jlen(json_member(cbs, script_callbacks[i].field)) > 0)
+            livesnap_add_callback(script_callbacks[i].point,
+                                  script_callbacks[i].lua_function);
+    livesnap_set_tutorial_transition_available(
+        json_member(data, "tutorialTransitionAvailable")->t
+            ? get_bool(data, "tutorialTransitionAvailable") : TRUE);
+}
+
+/* The game the tutorial put aside, kept as nh.gamestate() keeps it
+   (nhlua.c): copies of struct you, the spells, discoveries and monster
+   counts, and the inventory as a chain of free objects whose worn masks say
+   what to wear again.  The readers of the game in play read it, in that
+   game's place for the while. */
+static void
+read_tutorial_suspension(struct jv *s)
+{
+    struct jv *h = json_member(s, "hero");
+    static struct you active_u;
+    static struct spell active_spells[MAXSPELL + 1];
+    static short active_disco[NUM_OBJECTS];
+    static struct mvitals active_mvitals[SIZE(svm.mvitals)];
+    uchar ap_type = gy.youmonst.m_ap_type;
+    unsigned appearance = gy.youmonst.mappearance;
+    boolean unweapon = gu.unweapon;
+
+    active_u = u;
+    (void) memcpy(active_spells, svs.spl_book, sizeof active_spells);
+    (void) memcpy(active_disco, svd.disco, sizeof active_disco);
+    (void) memcpy(active_mvitals, svm.mvitals, sizeof active_mvitals);
+
+    read_hero(h);
+    read_object_discoveries(json_member(s, "objectDiscoveries"));
+    read_monster_vitality(json_member(s, "monsterVitality"));
+    read_egg_knowledge(json_member(s, "eggKnowledge"));
+    gg.gmst_ubak = (genericptr_t *) alloc(sizeof u);
+    (void) memcpy(gg.gmst_ubak, &u, sizeof u);
+    gg.gmst_disco = (genericptr_t *) alloc(sizeof svd.disco);
+    (void) memcpy(gg.gmst_disco, svd.disco, sizeof svd.disco);
+    gg.gmst_mvitals = (genericptr_t *) alloc(sizeof svm.mvitals);
+    (void) memcpy(gg.gmst_mvitals, svm.mvitals, sizeof svm.mvitals);
+    (void) memcpy(gg.gmst_spl_book, svs.spl_book, sizeof svs.spl_book);
+    gg.gmst_invent = chain_objects(json_member(h, "inventory"), OBJ_FREE,
+                                   (struct monst *) 0, (struct obj *) 0);
+    gg.gmst_moves = get_long(s, "moves");
+    gg.gmst_stored = TRUE;
+
+    u = active_u;
+    (void) memcpy(svs.spl_book, active_spells, sizeof active_spells);
+    (void) memcpy(svd.disco, active_disco, sizeof active_disco);
+    (void) memcpy(svm.mvitals, active_mvitals, sizeof active_mvitals);
+    gy.youmonst.m_ap_type = ap_type, gy.youmonst.mappearance = appearance;
+    gu.unweapon = unweapon;
+}
+
+static void
+read_tutorial(struct jv *t)
+{
+    if (get_bool(t, "hungerWarningCompleted"))
+        livesnap_use_up_hunger_warning();
+    if (json_member(t, "suspension")->t == 'o')
+        read_tutorial_suspension(json_member(t, "suspension"));
+}
+
 /* ---- the bundle ------------------------------------------------------------- */
 
 extern void livesnap_capture_level(long);           /* livesnap.c */
-extern void livesnap_shift_pet_times(long);         /* livesnap.c */
+extern void livesnap_shift_level_times(long);       /* livesnap.c */
 extern void livesnap_quest_text_load(void);                  /* questpgr.c */
 extern void livesnap_show_message(const char *, boolean);   /* topl.c */
 extern void ext_restore_reflections(void);              /* ext.c */
@@ -3413,6 +3571,8 @@ livesnap_import(void)
     set_uasmon();
     u.umovement = movement;
     read_global_entities(g);
+    read_tutorial(json_member(g, "tutorial"));
+    read_script_state(json_member(json_member(g, "scriptState"), "data"));
     read_history(json_member(g, "history"));
     iflags.undo = get_bool(json_member(&rec, "settings"), "historyEnabled");
     if (get_bool(json_member(json_member(g, "scriptState"), "data"), "questTextLoaded"))
@@ -3441,7 +3601,7 @@ livesnap_import(void)
         livesnap_capture_level(svo.omoves); /* as a restore keeps it */
         /* as the move the level was left at, once savelev makes them
            relative to this one */
-        livesnap_shift_pet_times(svm.moves - svo.omoves);
+        livesnap_shift_level_times(svm.moves - svo.omoves);
         if (!(nhfp = create_levelfile(ledger, whynot)))
             panic("livesnap import: %s", whynot);
         nhfp->mode = WRITING | FREEING;
@@ -3470,6 +3630,7 @@ livesnap_import(void)
     read_command_context(json_member(g, "commandContext"));
     free(taken);
     ext_restore_reflections();
+    adj_erinys(u.ualign.abuse); /* the erinyes' strength, as restgamestate() */
 
     keep_memory(FALSE);
     felt = u.bc_felt; /* newsym() on the hero's square feels the ball */
@@ -3489,6 +3650,9 @@ livesnap_import(void)
     keep_memory(TRUE);
     u.bc_felt = felt;
     read_drawn_glyphs(json_member(pres, "drawnGlyphs"));
+    /* the terrain under the hero is worked out again, as on arrival at a
+       level (u_on_newpos), for the status line's terrainstatus field */
+    iflags.terrain_typ = MAX_TYPE;
     disp.botlx = TRUE;
     bot();
     read_status_time(json_member(pres, "statusTimeShown"));

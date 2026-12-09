@@ -5500,67 +5500,6 @@ function stone_missile(o) {
         && (o.oclass | 0) !== 4 /* RING_CLASS */;
 }
 
-export async function hmon_hitmon_do_hit(hmd, mon, obj, weaponHit, miscHit) {
-    const u = game.u;
-    if (!obj) {
-        hmd.dmg = 0;
-        if (hmd.mdat.pmidx !== PM_SHADE) {
-            hmd.dmg = rnd(_uh_martial_bonus() ? 4 : 2);
-            hmd.use_weapon_skill = true;
-            hmd.train_weapon_skill = hmd.dmg > 1;
-        }
-        const mask = u.uarmg ? W_ARMG
-            : ((hmd.twohits === 0 || hmd.twohits === 1 ? W_RINGR : 0)
-               | (hmd.twohits === 0 || hmd.twohits === 2 ? W_RINGL : 0));
-        const silverhit = { value: 0 };
-        hmd.dmg += special_dmgval(game.youmonst, mon, mask, silverhit);
-        hmd.barehand_silver_rings = (silverhit.value & (W_RINGR | W_RINGL)) ? 1 : 0;
-        if (hmd.barehand_silver_rings) hmd.silvermsg = true;
-        return;
-    }
-    if ((hmd.thrown === HMON_THROWN || hmd.thrown === HMON_KICKED)
-        && stone_missile(obj)
-        && (hmd.mdat.mflags1 & 0x08) && !(hmd.mdat.mflags1 & 0x00100000)) {
-        await hit_projectile(mshot_xname(obj), mon, ' but does no harm.');
-        await wakeup_attack(mon, true);
-        hmd.doreturn = hmd.retval = true;
-        return;
-    }
-    hmd.saved_oname = artifact_light(obj) && obj.lamplit
-        ? bare_artifactname(obj) : cxname_sh(obj);
-    if (obj.oclass === WEAPON_CLASS || is_weptool(obj) || obj.oclass === GEM_CLASS) {
-        await weaponHit(hmd, mon, obj, u, u.uwep);
-        if (!hmd.doreturn && hmd.use_weapon_skill) {
-            hmd.lightobj = hmon_hitmon_lightobj(obj, mon);
-            if (u.usteed && !hmd.thrown && hmd.dmg > 0
-                && weapon_type(obj) === P_LANCE && mon !== u.ustuck) {
-                hmd.jousting = joust(mon, obj);
-                if (hmd.jousting) hmd.train_weapon_skill = true;
-            }
-            if (permapoisoned(obj) && hmd.dieroll <= 5) hmd.ispoisoned = true;
-        }
-    } else if (obj.oclass === POTION_CLASS) {
-        if (obj.quan > 1) obj = await splitobj(obj, 1);
-        else await setuwep(null);
-        freeinv(obj);
-        await potionhit(mon, obj, hmd.hand_to_hand ? 0 : 1);
-        if (mon.mhp < 1) {
-            hmd.doreturn = true;
-            hmd.retval = false;
-            return;
-        }
-        hmd.hittxt = true;
-        hmd.mdat = mon.data;
-        hmd.dmg = hmd.mdat.pmidx === PM_SHADE ? 0 : 1;
-    } else if (hmd.mdat.pmidx === PM_SHADE && !hmon_shade_aware(obj)) {
-        hmd.dmg = 0;
-    } else if (obj.otyp === 230 /* MIRROR */) {
-        await hmon_hitmon_mirror(hmd, obj);
-    } else {
-        await miscHit(hmd, mon, obj);
-    }
-}
-
 // C uhitm.c:1435-1506. Derive bonuses after artifact effects, before poison.
 export async function hmon_hitmon_dmg_recalc(hmd, obj) {
     const u = game.u;
@@ -6698,12 +6637,12 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
     const uwep = u.uwep || null;
     const uarm = u.uarm || null;
     const uarms = u.uarms || null;
-    const gt_twohits = (game.gt && game.gt.twohits) ? (game.gt.twohits | 0) : 0;
+    const twoWeaponHitCount = (game.gt && game.gt.twohits) ? (game.gt.twohits | 0) : 0;
 
     const hmd = {
         dmg: 0,
         thrown,
-        twohits: thrown ? 0 : gt_twohits,
+        twohits: thrown ? 0 : twoWeaponHitCount,
         dieroll,
         mdat: mon.data,
         use_weapon_skill: false,
@@ -6731,7 +6670,7 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
         retval: false,
     };
 
-    await _hmon_hitmon_do_hit(hmd, mon, obj, u, uwep);
+    await hmon_hitmon_dispatchWeaponAndConsumable(hmd, mon, obj, u, uwep);
     if (hmd.doreturn)
         return hmd.retval;
 
@@ -6827,7 +6766,69 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
 }
 
 /* uhitm.c:1388 hmon_hitmon_do_hit */
-async function _hmon_hitmon_do_hit(hmd, mon, obj, u, uwep) {
+export async function hmon_hitmon_do_hit(hmd, mon, obj, weaponHit, miscHit) {
+    const u = game.u;
+    if (!obj) {
+        hmd.dmg = 0;
+        if (hmd.mdat.pmidx !== PM_SHADE) {
+            hmd.dmg = rnd(_uh_martial_bonus() ? 4 : 2);
+            hmd.use_weapon_skill = true;
+            hmd.train_weapon_skill = hmd.dmg > 1;
+        }
+        const mask = u.uarmg ? W_ARMG
+            : ((hmd.twohits === 0 || hmd.twohits === 1 ? W_RINGR : 0)
+               | (hmd.twohits === 0 || hmd.twohits === 2 ? W_RINGL : 0));
+        const silverhit = { value: 0 };
+        hmd.dmg += special_dmgval(game.youmonst, mon, mask, silverhit);
+        hmd.barehand_silver_rings = (silverhit.value & (W_RINGR | W_RINGL)) ? 1 : 0;
+        if (hmd.barehand_silver_rings) hmd.silvermsg = true;
+        return;
+    }
+    if ((hmd.thrown === HMON_THROWN || hmd.thrown === HMON_KICKED)
+        && stone_missile(obj)
+        && (hmd.mdat.mflags1 & 0x08) && !(hmd.mdat.mflags1 & 0x00100000)) {
+        await hit_projectile(mshot_xname(obj), mon, ' but does no harm.');
+        await wakeup_attack(mon, true);
+        hmd.doreturn = hmd.retval = true;
+        return;
+    }
+    hmd.saved_oname = artifact_light(obj) && obj.lamplit
+        ? bare_artifactname(obj) : cxname_sh(obj);
+    if (obj.oclass === WEAPON_CLASS || is_weptool(obj) || obj.oclass === GEM_CLASS) {
+        await weaponHit(hmd, mon, obj, u, u.uwep);
+        if (!hmd.doreturn && hmd.use_weapon_skill) {
+            hmd.lightobj = hmon_hitmon_lightobj(obj, mon);
+            if (u.usteed && !hmd.thrown && hmd.dmg > 0
+                && weapon_type(obj) === P_LANCE && mon !== u.ustuck) {
+                hmd.jousting = joust(mon, obj);
+                if (hmd.jousting) hmd.train_weapon_skill = true;
+            }
+            if (permapoisoned(obj) && hmd.dieroll <= 5) hmd.ispoisoned = true;
+        }
+    } else if (obj.oclass === POTION_CLASS) {
+        if (obj.quan > 1) obj = await splitobj(obj, 1);
+        else await setuwep(null);
+        freeinv(obj);
+        await potionhit(mon, obj, hmd.hand_to_hand ? 0 : 1);
+        if (mon.mhp < 1) {
+            hmd.doreturn = true;
+            hmd.retval = false;
+            return;
+        }
+        hmd.hittxt = true;
+        hmd.mdat = mon.data;
+        hmd.dmg = hmd.mdat.pmidx === PM_SHADE ? 0 : 1;
+    } else if (hmd.mdat.pmidx === PM_SHADE && !hmon_shade_aware(obj)) {
+        hmd.dmg = 0;
+    } else if (obj.otyp === 230 /* MIRROR */) {
+        await hmon_hitmon_mirror(hmd, obj);
+    } else {
+        await miscHit(hmd, mon, obj);
+    }
+}
+
+
+async function hmon_hitmon_dispatchWeaponAndConsumable(hmd, mon, obj, u, uwep) {
     await hmon_hitmon_do_hit(hmd, mon, obj, _hmon_hitmon_weapon, _hmon_hitmon_misc_obj);
 }
 

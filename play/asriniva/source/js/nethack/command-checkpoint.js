@@ -8,13 +8,20 @@ import { captureMapDescriptions } from './map-descriptions.js';
 // words and let adjacent checkpoints share unchanged 16 KiB pages.
 function captureHeapRange(memory, start, end, previous) {
     const words = new Uint32Array(memory.buffer, start, (end - start) / 4);
+    const bytes = typeof Buffer === 'undefined' ? undefined : Buffer.from(memory.buffer, start, end - start);
     const pages = [];
     for (let at = 0; at < words.length; at += 4096) {
         const length = Math.min(4096, words.length - at);
         const page = previous?.[pages.length];
         let matched = 0;
-        if (page?.length === length)
-            while (matched < length && page[matched] === words[at + matched]) matched++;
+        if (page?.length === length) {
+            if (bytes) {
+                const saved = Buffer.from(page.buffer, page.byteOffset, page.byteLength);
+                if (bytes.compare(saved, 0, saved.length, at * 4, (at + length) * 4) === 0) matched = length;
+            } else {
+                while (matched < length && page[matched] === words[at + matched]) matched++;
+            }
+        }
         pages.push(matched === length ? page : words.slice(at, at + length));
     }
     return pages;
@@ -43,6 +50,8 @@ export function captureCommand(program) {
     const weaponMove = projectiles.do_not_annoy, siegeMove = siege.value;
     const cannibalismMove = env.lastCannibalismCheckMove.value;
     const mealHunger = env.savedMealHunger;
+    const bindingChanges = env.commandBindingChanges?.size ? [...env.commandBindingChanges] : undefined;
+    const restoreRegexHandles = env.captureRegexHandles();
     const restoreHiliteMenu = env.captureHiliteMenu();
     const conduct = env.undoConduct;
     const glyphPreferences=env.customGlyphPreferences;
@@ -51,10 +60,13 @@ export function captureCommand(program) {
     const before = captureHeapRange(memory, 0, arena.base, memory.commandPages?.before);
     const after = captureHeapRange(memory, arena.base + arena.capacity, end, memory.commandPages?.after);
     memory.commandPages = { before, after };
-    const live = new Map(memory.live), free = structuredClone(memory.available);
-    const sizes = Uint32Array.from(live.values(), block => block.size);
+    const previous = memory.commandAllocationChanges;
+    const unchanged = previous && !previous.added.size && !previous.resized.size;
+    const live = unchanged ? previous.live : new Map(memory.live);
+    const sizes = unchanged ? previous.sizes : Uint32Array.from(live.values(), block => block.size);
+    const free = structuredClone(memory.available);
     const token = Symbol();
-    const trackAllocations = () => ({ token, added: new Set(), resized: new Map() });
+    const trackAllocations = () => ({ token, live, sizes, added: new Set(), resized: new Map() });
     memory.commandAllocationChanges = trackAllocations();
     const rng = env.state('rnd'), randomState = structuredClone(rng);
     const owner = nativeStateFor(env);
@@ -100,6 +112,8 @@ export function captureCommand(program) {
         siege.value = siegeMove;
         env.lastCannibalismCheckMove.value = cannibalismMove;
         env.savedMealHunger = mealHunger;
+        env.commandBindingChanges = bindingChanges && new Map(bindingChanges);
+        restoreRegexHandles();
         restoreHiliteMenu();
         env.undoConduct = conduct;
         env.customGlyphPreferences=glyphPreferences;

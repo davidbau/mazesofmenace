@@ -10,6 +10,7 @@ import { callRestore } from './bindings/restore.js';
 import { createCTypes } from './c-types.js';
 import { nativeStateFor } from './native/state-bridge.js';
 
+let typeMetadata;
 export function enableRestoreLifecycle(environment, layouts) {
     const {
         memory,
@@ -17,7 +18,7 @@ export function enableRestoreLifecycle(environment, layouts) {
         transport,
         functions
     } = environment, address = environment.address, L = layouts.restore;
-    const ctypes = createCTypes(memory, {
+    const ctypes = createCTypes(memory, typeMetadata ??= {
         ...records,
         records: {
             ...records.records,

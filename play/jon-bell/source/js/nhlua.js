@@ -29,6 +29,25 @@ import { obfree } from './shk.js'; // relocate-fns
 import { MAXSPELL } from './spell.js'; // relocate-fns
 import { setnotworn, setworn } from './worn.js'; // relocate-fns
 
+export function get_table_boolean_opt(args, name, defval) {
+    const optionValue = args.get(name);
+    if (optionValue == null) return defval;
+    const optionType = typeof optionValue;
+    if (optionType === 'boolean') return optionValue ? 1 : 0;
+    if (optionType === 'number') {
+        const numericBoolean = Number(optionValue);
+        if (numericBoolean === 0 || numericBoolean === 1) return numericBoolean;
+        throw new Error('Expected a boolean');
+    }
+    if (optionType === 'string') {
+        const booleanString = String(optionValue).toLowerCase();
+        if (booleanString === 'true' || booleanString === 'yes') return 1;
+        if (booleanString === 'false' || booleanString === 'no') return 0;
+        throw new Error('Expected a boolean');
+    }
+    throw new Error('Expected a boolean');
+}
+
 // C nhlua.c get_lua_version(): the bundled Lua's version, without starting an interpreter.
 let lua_ver = '', lua_copyright = '';
 /* Whether get_lua_version() has run in this game, for a Livesnap record. */
@@ -324,26 +343,6 @@ export function get_table_mapchr_opt(args, name, defval) {
     if (typ === INVALID_TYPE)
         throw new Error('Erroneous map char');
     return typ;
-}
-
-// boolean_opt: accepts Lua booleans AND 0/1 like C
-export function get_table_boolean_opt(args, name, defval) {
-    const v = args.get(name);
-    if (v == null) return defval;
-    const t = typeof v;
-    if (t === 'boolean') return v ? 1 : 0;
-    if (t === 'number') {
-        const n = Number(v);
-        if (n === 0 || n === 1) return n;
-        throw new Error('Expected a boolean');
-    }
-    if (t === 'string') {
-        const s = String(v).toLowerCase();
-        if (s === 'true' || s === 'yes') return 1;
-        if (s === 'false' || s === 'no') return 0;
-        throw new Error('Expected a boolean');
-    }
-    throw new Error('Expected a boolean');
 }
 
 // get_table_option: map string through allowed list → index (like luaL_checkoption)

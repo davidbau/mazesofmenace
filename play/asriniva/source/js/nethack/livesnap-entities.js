@@ -34,6 +34,7 @@ const where = ['free','floor','contained','hero-inventory','monster-inventory','
 const equipmentRef = id => ({ $ref: '#/entities/objects/' + id });
 const objId = node => 'object:' + node.o_id;
 const monId = node => 'monster:' + node.m_id;
+const saddleHistory = 'org.nethack.saddle-carrier-history';
 function numericId(id, prefix) {
     if (!new RegExp('^' + prefix + ':[1-9][0-9]*$').test(id)) throw Error('Invalid Livesnap entity ID ' + id);
     const number = Number(id.slice(prefix.length + 1));
@@ -148,13 +149,14 @@ function objectState(env, c, row, placement, writing) {
     transfer(c,row.condition,{damageProof:'oerodeproof',locked:'olocked',broken:'obroken',hazardActive:'otrapped'},writing,'bool');
     const kind = def.stateKind;
     const residual=(name,value)=>{ (row.unmodeledState??={})[name]=value; };
-    const maxSpe={'candelabrum':7,'stack variant':7,towel:7,'light origin':1,'magic lamp':1,venom:1,'scare monster scroll':1,'mail scroll':2,'special container':2};
+    const maxSpe={'candelabrum':7,'stack variant':7,towel:7,'light origin':1,'magic lamp':1,venom:1,'scare monster scroll':1,'mail scroll':2,'special container':2,
+        corpse:3,figurine:3,statue:7,egg:2,leash:0,'potion origin':0,'spellbook study':0,novel:0};
     const spe=c.spe>=0 && c.spe<=maxSpe[kind] ? c.spe : 0;
     if(!writing && kind in maxSpe && spe!==c.spe)residual('spe',c.spe);
     if(!writing){
         if(c.bypass)residual('bypass',1);
         if(c.usecount && kind!=='novel' && kind!=='spellbook study')residual('usecount',c.usecount);
-        if(!['large box','chest','ice box'].includes(def.baseIndex == null ? def.key : enums.object[def.baseIndex].key) && c.olocked){
+        if(c.olocked && !['large box','chest','ice box'].includes(def.baseIndex == null ? def.key : enumKey('object',def.baseIndex))){
             delete row.condition.locked;residual('olocked',1);
         }
         for(const [meaning,field,name] of [['broken','obroken','broken'],['hazard','otrapped','hazardActive']]){
@@ -170,11 +172,11 @@ function objectState(env, c, row, placement, writing) {
         else if (c.corpsenm >= 0) row.species = typeKey(env,'monster',c.corpsenm);
         if (kind === 'egg') {
             if (writing) c.spe = row.laidByHero ? 1 : row.royalJellyUpgraded ? 2 : 0;
-            else if (c.spe) row[c.spe === 1 ? 'laidByHero' : 'royalJellyUpgraded'] = true;
+            else if (spe) row[spe === 1 ? 'laidByHero' : 'royalJellyUpgraded'] = true;
         } else if (writing) c.spe = index(genders,row.gender ?? 'unspecified') + (row.historic ? 4 : 0);
         else {
-            if (c.spe & 3) row.gender = genders[c.spe & 3];
-            if (kind === 'statue' && c.spe & 4) row.historic = true;
+            if (spe & 3) row.gender = genders[spe & 3];
+            if (kind === 'statue' && spe & 4) row.historic = true;
         }
         if (!writing && kind === 'corpse' && c.recharged) row.condition.onIce = true;
     } else if (kind === 'novel' || kind === 'spellbook study') {
@@ -221,6 +223,17 @@ function objectState(env, c, row, placement, writing) {
         if(writing)c.spe=index(values,row[key]??values[0]);else if(spe)row[key]=values[spe];
     } else if (kind !== 'none') unsupported('object state ' + kind);
     else if(!writing && c.spe)residual('spe',c.spe);
+    if (row.type === 'saddle' && placement.kind !== 'migrating') {
+        if (writing) {
+            const history = row.extensions?.[saddleHistory];
+            if (history) c.corpsenm = numericId(history.formerCarrier,'monster');
+        } else if (c.corpsenm !== -1) {
+            const formerCarrier = 'monster:' + (c.corpsenm >>> 0);
+            if (c.corpsenm === 0 || (placement.kind === 'monster-inventory' && (c.owornmask & 0x100000n)
+                && placement.monster.$ref !== '#/entities/monsters/' + formerCarrier)) residual('corpsenm',c.corpsenm);
+            else row.extensions = {[saddleHistory]:{formerCarrier}};
+        }
+    }
     if (writing) {
         const residue = row.unmodeledState ?? {};
         for (const key of Object.keys(residue)) {

@@ -16,8 +16,9 @@ import { createNativeMail } from './native/mail.js';
 import { createMailEnvironment } from './bindings/mail.js';
 import { extendMail } from './mail.js';
 import { nativeStateFor } from './native/state-bridge.js';
+let typeMetadata;
 export function enableUnixPlatform(environment, layouts, unixUsername) {
-    const ctypes = createCTypes(environment.memory, {
+    const ctypes = createCTypes(environment.memory, typeMetadata ??= {
         ...records,
         aliases: {
             ...records.aliases,

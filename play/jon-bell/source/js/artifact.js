@@ -1,5 +1,23 @@
 // artifact.js — C ref: artifact.c.
-import { ext_obj } from './ext_host.js';
+export function identifyModuleArtifactPreservingCurseKnowledge(obj) {
+    if (ext_artifact(obj)?.identified) {
+        const savedCurseKnowledge = obj.bknown;
+        fully_identify_obj(obj);
+        obj.bknown = savedCurseKnowledge;
+    }
+}
+
+export async function nameAndDiscoverCreatedModuleArtifact(obj, artifact) {
+    await oname(obj, artifact.name, ONAME_LEVEL_DEF | ONAME_KNOW_ARTI);
+    obj.dknown = obj.known = obj.rknown = 1;
+    discover_artifact(artifact.index);
+}
+
+export function moduleArtifactProtectedFromForceDestruction(box) {
+    return ext_obj(box) && box.oartifact;
+}
+
+import { ext_obj, ext_artifact } from './ext_host.js';
 import { ART_NONARTIFACT, arti_cary_adtyp, arti_cspfx, arti_defn_adtyp, arti_inv_prop, arti_spfx, exercise, LUCKSTONE, SPFX_LUCK } from './attrib.js';
 import { AD_COLD_ART, AD_DISN_ART, AD_DRLI_ART, AD_DRST_ART, AD_ELEC_ART, AD_FIRE_ART, AD_MAGM_ART, ART_SUNSWORD, BLND_RES_ART, CRYSTAL_BALL_OTYP, DEADMONSTER, ENERGY_REGENERATION_ART, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, HALF_PHDAM_ART, HALF_SPDAM_ART, LAST_PROP_ART, MS_NEMESIS, OTYP_ARROW, PROTECTION_ART, REGENERATION_ART, Role_if, SPFX_EREGEN_ART, SPFX_ESP_ART, SPFX_HALRES_ART, SPFX_HPHDAM_ART, SPFX_HSPDAM_ART, SPFX_PROTECT_ART, SPFX_REFLECT_ART, SPFX_REGEN_ART, SPFX_SEARCH_ART, SPFX_STLTH_ART, SPFX_TCTRL_ART, SPFX_WARN_ART, SPFX_XRAY_ART, W_WEP_C, Your, _Blind_cmd, _IA_BELL_OF_OPENING_OTYP, _You_feel, _hero_Blind, _is_demon, _ld_carried, _retouch_ag, _retouch_dmg, _uprop_active, enlightenment_menu, getObjFromGetobj, ledger_no_cmd, spelleffects, tty_menu_pick_one_ext, untrap_at, verbalize } from './cmd.js';
 import { invocation_pos } from './hack.js';
@@ -22,7 +40,7 @@ import { losehp } from './hack.js';
 import { throwit } from './dothrow.js';
 import { game } from './gstate.js';
 import { depth } from './dungeon.js';
-import { hold_another_object } from './invent.js';
+import { hold_another_object, fully_identify_obj } from './invent.js';
 import { update_inventory } from './invent.js';
 import { ext_object_used } from './invent.js';
 import { spoteffects } from './hack.js';
@@ -45,7 +63,7 @@ import { couldsee } from './vision.js';
 import { weight } from './weight.js';
 import { bane_applies_hero, touch_artifact_youmonst } from './wizcmds.js';
 import { BlindedTimeout, flashburn, lightdamage, make_blinded } from './zap.js';
-import { ONAME_BONES, ONAME_GIFT, ONAME_LEVEL_DEF, ONAME_RANDOM, ONAME_VIA_DIP, ONAME_VIA_NAMING, ONAME_WISH } from './const.js'; // relocate-fns
+import { ONAME_BONES, ONAME_GIFT, ONAME_LEVEL_DEF, ONAME_KNOW_ARTI, ONAME_RANDOM, ONAME_VIA_DIP, ONAME_VIA_NAMING, ONAME_WISH } from './const.js'; // relocate-fns
 import { ARTILIST, _arti_exists_bit, _artiexist, _artifact_origin, _startsWithThe } from './objnam.js';
 import { fuzzymatch, lcase } from './hacklib.js'; // relocate-fns
 import { OC_COST } from './oc_cost_data.js'; // relocate-fns
@@ -93,6 +111,12 @@ import { dismount_steed as _rt_dismount_steed } from './steed.js'; // relocate-f
 import { CLR_BRIGHT_BLUE, CLR_RED, NO_COLOR } from './terminal.js'; // relocate-fns
 import { selftouch as _rt_selftouch, t_at } from './trap.js'; // relocate-fns
 import { bypass_obj as _rt_bypass_obj, clear_bypasses as _rt_clear_bypasses, nxt_unbypassed_obj as _rt_nxt_unbypassed_obj, which_armor as _rt_which_armor } from './worn.js'; // relocate-fns
+
+export function appendModuleArtifactExcludedFromRandomGeneration(spec, object, type) {
+    ARTILIST.push({ name: spec.name, otyp: object.like, mod_id: object.id,
+        cost: BigInt(spec.cost ?? object.cost ?? OC_COST[object.like]) });
+    ARTI_NOGEN.add(type.index);
+}
 
 /* C ref: artifact.c:2275-2293 arti_speak() — a speaking artifact (SPFX_SPEAK) whispers
  * a rumor.  doapply's tail (apply.c:4421-4423) calls it for any applied artifact. */

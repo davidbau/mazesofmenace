@@ -52,7 +52,7 @@ import { NUMMONS, MONS, MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MATTK, MONS_
 import { ext_types, isString, intRange } from './ext_host.js';
 import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN } from './objnam.js';
-import { OC_COST } from './oc_cost_data.js';
+import { appendModuleArtifactExcludedFromRandomGeneration } from './artifact.js';
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 
 const NROFARTIFACTS = ARTILIST.length;
@@ -81,6 +81,25 @@ const MONS_ROW = { mlevel: 1, difficulty: 2, geno: 3, maligntyp: 4, mresists: 5,
 // `type` is the finished spec and `like` is the native template's mndx.
 // Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
 // for every gender; has_weap_atk is derived from the overridden `mattk`.
+function object_type(spec) {
+    const like = find_objtype(spec.like, 0) || named({}, spec.like, 'object');
+    const oclass = MKOBJ_OC_CLASS[like];
+    const type = { ...spec, like, name: spec.name ?? default_name(spec.id) };
+    // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom;
+    // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
+    if ((oclass === SPBOOK_CLASS && spec.like !== 'novel') || [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
+        throw new Error(`${spec.id} may not be like ${spec.like}`);
+    type.box = ['large box', 'chest'].includes(spec.like);
+    if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
+        || OC_NAME.includes(type.name) || Object.values(ext_types.objects).some((other) => other.name === type.name)
+        || (spec.holds === false && !type.box)
+        || (spec.fixed !== undefined && !isString(/^[ -~]{1,80}$/)(spec.fixed)))
+        type_error(spec.id);
+    if (spec.material !== undefined) type.material = named(MATERIAL, spec.material, 'material');
+    return type;
+}
+
+
 const col = (table, field) => [table, (type, like) => type[field] ?? table[like]];
 const MONSTER_COLUMNS = [
     [MONS, (t) => t.row],
@@ -153,37 +172,17 @@ function monster_type(spec) {
 
 // An object type is `like` one of NetHack's own, written as the game prints
 // it: its oc_name, or "<class word> of <oc_name>".
-function object_type(spec) {
-    const like = find_objtype(spec.like, 0) || named({}, spec.like, 'object');
-    const oclass = MKOBJ_OC_CLASS[like];
-    const type = { ...spec, like, name: spec.name ?? default_name(spec.id) };
-    // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom;
-    // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
-    if ((oclass === SPBOOK_CLASS && spec.like !== 'novel') || [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
-        throw new Error(`${spec.id} may not be like ${spec.like}`);
-    type.box = ['large box', 'chest'].includes(spec.like);
-    if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
-        || OC_NAME.includes(type.name) || Object.values(ext_types.objects).some((other) => other.name === type.name)
-        || (spec.holds === false && !type.box)
-        || (spec.fixed !== undefined && !isString(/^[ -~]{1,80}$/)(spec.fixed)))
-        type_error(spec.id);
-    if (spec.material !== undefined) type.material = named(MATERIAL, spec.material, 'material');
-    return type;
-}
-
 // An artifact follows NetHack's own in artilist[]: never generated, never
 // made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
 // 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
-function artifact_type(mod, spec) {
+function registerModuleArtifactWithoutRandomGeneration(mod, spec) {
     const object = ext_types.objects[spec.object];
     if (!object?.mods.has(mod)) named({}, spec.object, 'object type of the module');
     const type = { ...spec, object, index: ARTILIST.length + 1 };
     if (!isPlain(spec.name) || !within(spec.cost, 0, 100000)
         || ARTILIST.some((other) => other.name.toLowerCase() === spec.name.toLowerCase()))
         type_error(spec.id);
-    ARTILIST.push({ name: spec.name, otyp: object.like, mod_id: object.id,
-        cost: BigInt(spec.cost ?? object.cost ?? OC_COST[object.like]) });
-    ARTI_NOGEN.add(type.index);
+    appendModuleArtifactExcludedFromRandomGeneration(spec, object, type);
     return type;
 }
 
@@ -215,7 +214,7 @@ export function ext_build_types(loaded) {
             ext_types.monsters[mndx] = type;
         });
         addAll(artifacts, (id) => ext_types.artifacts[id], (s) => {
-            const art = artifact_type(mod.id, s);
+            const art = registerModuleArtifactWithoutRandomGeneration(mod.id, s);
             ext_types.artifacts[s.id] = ext_types.artifactsByIndex[art.index] = art;
         });
     }

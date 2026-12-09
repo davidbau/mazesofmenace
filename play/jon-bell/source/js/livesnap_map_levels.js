@@ -4,7 +4,7 @@ import {
     schema, objectKey, monsterKey, objectSlot, mapSymbol, moduleObjectTypeByKey as extObjectByKey,
     mapped, record, int, listOf, coordId, coord, dungeonName, charCode, snakeCase, levelId, prefixed,
     constant, linked, orNull, orAbsent, historic, int64, nativeText, point, schemaChoice, objectRef,
-    monsterRef, members, linkList, text, countedList, encode, decode,
+    monsterRef, members, linkList, countedList, encode, decode,
 } from './livesnap_codecs.js';
 import { objectType } from './livesnap_objects.js';
 import { remembered_glyph_cell, GLYPH_OBJ_OFF, displayed_glyph_descriptor } from './display.js';
@@ -267,7 +267,7 @@ export const LEVEL_MEMORY_FLAGS = mapped('levelMemoryFlags', {
 }, 'lower');
 /** 9.8: level.bonesinfo and level.damagelist, each a chain in C's order. */
 export const cemetery = linked(record(mapped('cemeteryEntry', {
-    who: 'who', deathReason: 'how', deathDatetime: 'when', position: coord('frpx', 'frpy'), known: 'bonesknown',
+    who: ['who', nativeText], deathReason: ['how', nativeText], deathDatetime: 'when', position: coord('frpx', 'frpy'), known: 'bonesknown',
 }, bool), Object));
 export const shopDamage = linked(record(mapped('shopDamage', {
     createdMove: 'when', repairCost: 'cost', position: 'place', originalTerrain: savedTerrain('typ', 'flags'),
@@ -281,7 +281,7 @@ export const LEVEL_MEMORY = mapped('levelMemory', {
         shopType: ['shoptype', orNull(shopType)],
     }, 'same'],
     flags: ['flags', record(LEVEL_MEMORY_FLAGS)],
-    customName: 'custom', knownBranch: ['br.id', orAbsent(historic('branch'))],
+    customName: ['custom', orAbsent(nativeText)], knownBranch: ['br.id', orAbsent(historic('branch'))],
     finalRestingPlaces: ['final_resting_place', cemetery],
     rooms: ['msrooms', {
         enc: rooms => Object.entries(rooms ?? {}).flatMap(([slot, room]) => room?.seen || room?.untended
@@ -316,7 +316,7 @@ const vitalityBit = bit => ({ enc: v => !!(v & bit), dec: (w, ctx, vital) => (vi
 export const MONSTER_VITALITY = mapped('monsterVitality', {
     genocided: ['mvflags', vitalityBit(G_GENOD)], extinct: ['mvflags', vitalityBit(G_EXTINCT)],
 }, 'snake');
-export const KILLER = mapped('immediateKiller', {}, 'same');
+export const KILLER = mapped('immediateKiller', { format: 'format', name: ['name', nativeText] });
 export const DELAYED_KILLER = [['property', 'id', enumOf('property')], ...KILLER];
 
 // ── 11.4 StaticOverlays ────────────────────────────────────────────────────
@@ -459,7 +459,7 @@ const REGION = mapped('region', {
             r.attach_2_m = w.monster ? Number(w.monster.$ref.split(':').pop()) : 0;
         },
     },
-    enterMessage: ['enter_msg', orNull(text, null)], leaveMessage: ['leave_msg', orNull(text, null)],
+    enterMessage: ['enter_msg', orNull(nativeText, null)], leaveMessage: ['leave_msg', orNull(nativeText, null)],
     expirationMove: ['ttl', {
         enc: (ttl, ctx) => ttl === -1 ? null : int64.enc(ctx.lastActive + ttl),
         dec: (w, ctx) => w === null ? -1 : Number(w) - ctx.lastActive,

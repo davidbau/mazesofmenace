@@ -9,9 +9,10 @@ import { createCTypes } from './c-types.js';
 import { enableAddressPort } from './address-ports.js';
 import { enableSdkDirectory } from './sdk-directory.js';
 import { nativeStateFor } from './native/state-bridge.js';
+let typeMetadata;
 export function enableFiles(environment, layouts) {
     enableSdkDirectory(environment);
-    const ctypes = createCTypes(environment.memory, {
+    const ctypes = createCTypes(environment.memory, typeMetadata ??= {
         ...records,
         records: {
             ...records.records,

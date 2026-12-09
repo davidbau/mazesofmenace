@@ -29,7 +29,8 @@ const nativeSchema = {
         }))
     }]))
 };
-export function createStatusFieldPlans(environment, ctypes = createCTypes(environment.memory, {
+let typeMetadata;
+export function createStatusFieldPlans(environment, ctypes = createCTypes(environment.memory, typeMetadata ??= {
     ...records,
     records: {
         ...records.records,
@@ -42,7 +43,7 @@ export function enableStatus(environment, layouts) {
     const { services, memory, transport, functions } = environment, L = layouts.botl;
     const owner = nativeStateFor(environment);
     createNativeRecordViews(environment);
-    const ctypes = createCTypes(memory, {
+    const ctypes = createCTypes(memory, typeMetadata ??= {
         ...records,
         records: {
             ...records.records,

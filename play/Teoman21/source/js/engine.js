@@ -106,9 +106,11 @@ export function canonicalRngCalls(text) {
 const DATA_DIR = new URL('../c/nethack/dat/', import.meta.url);
 let dataFiles = null;
 
+// A file: URL is a checkout on disk (Node); anything else is fetched, even
+// on a page that defines a `process` object.
 async function readDataFile(name) {
     const url = new URL(name, DATA_DIR);
-    if (globalThis.process?.versions?.node) {
+    if (url.protocol === 'file:') {
         const { readFile } = await import('node:fs/promises');
         return new Uint8Array(await readFile(url));
     }

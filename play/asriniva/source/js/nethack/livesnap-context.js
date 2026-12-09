@@ -205,6 +205,11 @@ export function writeContext(env, s, entities) {
     [b.bhitpos.x,b.bhitpos.y]=s.lastHitPosition??[0,0];G('gl').lastinvnr=s.inventoryLetterCursor??51;
     const iFlags=G('iflags','struct instance_flags');
     [iFlags.travelcc.x,iFlags.travelcc.y]=s.rememberedTravelTarget??[0,0];
+    // #retravel checks travelcc but pathfinds with the hero's target.
+    if(!s.travel && s.rememberedTravelTarget){
+        const hero=G('u','struct you');
+        [hero.tx,hero.ty]=s.rememberedTravelTarget;
+    }
     iFlags.defer_decor=Number(!!s.deferredDecorPending);
     G('go').oldcap=enums.burden.find(row=>row.key===(s.lastReportedBurden??'unencumbered')).cIndex;
     const call=(name,...args)=>env.resolve(name)(...args);

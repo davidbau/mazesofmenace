@@ -3,14 +3,21 @@
 import { decodeFilePath } from './file-path.js';
 import { createTerminfo } from '../libraries/terminfo/index.js';
 import { compressUnixZ, decompressUnixZ } from '../libraries/compress/unix-z.js';
-import { compilePosixRegex, execPosixRegex, nativeRegexError, posixRegexError, freePosixRegex } from '../libraries/regex/posix.js';
+import { compilePosixRegex, execPosixRegex, nativeRegexError, posixRegexError } from '../libraries/regex/posix.js';
 
 export function createLibraryBindings({ regex = false, regexDialect = 'native' } = {}) {
     if (!['native', 'sdk'].includes(regexDialect)) throw new TypeError('Unknown regex dialect');
     const terminfo = createTerminfo();
     const capabilityPointers = new Map();
     const calls = { tgetent: 0, tgetflag: 0, tgetnum: 0, tgetstr: 0, tparm: 0, tgoto: 0, tputs: 0, compress: 0, decompress: 0 };
-    const regexHandles = new Map();
+    // Compiled expressions live in a WeakMap keyed by the private handle.
+    // Freeing an address drops its current handle while older checkpoints can retain it.
+    let regexHandles = new Map(), regexHandlesShared = false;
+    function writableRegexHandles() {
+        if (regexHandlesShared) regexHandles = new Map(regexHandles);
+        regexHandlesShared = false;
+        return regexHandles;
+    }
     if (regex) Object.assign(calls, { regcomp: 0, regexec: 0, regerror: 0, regfree: 0 });
     const requireRegex = () => { if (!regex) throw new Error('JS regex dependency is disabled in this build'); };
     let expansion = 0, expansionSize = 0;
@@ -117,11 +124,15 @@ export function createLibraryBindings({ regex = false, regexDialect = 'native' }
             writeString(services, output, prepared);
             return output;
         },
+        captureRegexHandles() {
+            const saved = regexHandles;
+            regexHandlesShared = true;
+            return () => { regexHandles = saved; regexHandlesShared = true; };
+        },
         regcomp(services, re, pattern, flags) {
             requireRegex(); ++calls.regcomp;
             re = Number(re);
-            if (regexHandles.has(re)) freePosixRegex(regexHandles.get(re));
-            regexHandles.delete(re);
+            writableRegexHandles().delete(re);
             const compiled = compilePosixRegex(string(services, pattern), flags, regexDialect === 'native');
             if (!compiled.status) regexHandles.set(re, compiled.handle);
             return compiled.status;
@@ -142,8 +153,7 @@ export function createLibraryBindings({ regex = false, regexDialect = 'native' }
         regfree(services, re) {
             requireRegex(); ++calls.regfree;
             re = Number(re);
-            if (regexHandles.has(re)) freePosixRegex(regexHandles.get(re));
-            regexHandles.delete(re);
+            writableRegexHandles().delete(re);
         },
         compressFile(services, filename, compressed, unpack) {
             ++calls[unpack ? 'decompress' : 'compress'];

@@ -869,7 +869,16 @@ livesnap_show_message(const char *str, boolean need_more)
         (void) strncpy(line, str, n);
         line[n] = '\0';
         tty_curs(BASE_WINDOW, 1, row);
-        putsyms(line);
+        if (!row && (*line & 0x80)) {
+            /* a symbol first on the top line was drawn as redotoplin()
+               draws the / command's (and farlook's) answer */
+            g_putch((int) *line);
+            ttyDisplay->curx++;
+            end_glyphout();
+            putsyms(line + 1);
+        } else {
+            putsyms(line);
+        }
         cl_end();
         cw->cury = row, cw->curx = n;
         if (!nl)

@@ -73,7 +73,9 @@ export function transferWorld(environment, saved) {
         const named = Object.hasOwn(slot,'stateKind');
         const table = named ? overlays.objectDefinitions : overlays.appearanceDefinitions;
         const overlay = writing ? table[slot.key] : (table[slot.key] = {});
-        const directions = ['wand','spellbook'].includes(slot.class) ? spellDirections : weaponDirections;
+        const spell = slot.class==='wand' || slot.class==='spellbook';
+        const weapon = ['weapon','iron ball','chain'].includes(slot.class) || (slot.class==='tool' && obj.oc_skill!==0);
+        const directions = spell ? spellDirections : weapon ? weaponDirections : ['none'];
         if (writing) {
             const source = overlay.descriptionSource;
             obj.oc_name_idx = slot.cIndex;
@@ -83,7 +85,11 @@ export function transferWorld(environment, saved) {
             obj.oc_tough = Number(Boolean(overlay.tough));
             if (named) {
                 obj.oc_prob = overlay.generationProbability;
-                obj.oc_dir = Math.max(0,directions.indexOf(overlay.directionBehavior));
+                // Early v1 used "none" for both zero and NODIR.
+                const dir = spell && overlay.directionBehavior==='none'
+                    ? Number(obj.oc_dir!==0) : directions.indexOf(overlay.directionBehavior);
+                if(dir<0)throw Error('Invalid Livesnap direction for '+slot.key);
+                obj.oc_dir = dir;
             }
         } else {
             const source = allObjects[obj.oc_descr_idx];

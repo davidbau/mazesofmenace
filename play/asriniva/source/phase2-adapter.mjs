@@ -35,6 +35,8 @@ export function createSession(config, context) {
 async function openSession(config, { storage } = {}, checkpoint, saved) {
     let launch = await prepareRecorderLaunch(config, phase2RecordingProfile(config), DEFAULT_RECORDING_EPOCH);
     let initialFiles = storage?.getItem(stateKey);
+    const historicalCommand = Symbol();
+    let rebuildingScope = false;
     const waiting = new Error('Waiting for a key');
     const limit = config.historyLimit ?? 100;
     if (!Number.isInteger(limit) || limit < 1 || limit > 250) throw RangeError('Invalid history limit');
@@ -53,7 +55,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     const retryFromLaunch = {}, reachedRestoredCommand = {};
     const pendingSpaces = [];
     const recentCommands = new Map(), spacedCommands = new Map();
-    let commandSequence = 0, commandsSinceCapture = 0;
+    let commandsSinceCapture = 0;
     // Before the first command the player may still select a module.
     const usesExtensions = () => opened.program.environment.extensions.installed
         || (position < 0 && config.jsModules?.length);
@@ -62,18 +64,19 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (opened?.program.environment.luaLookupUndo) opened.program.environment.luaLookupUndo.length = 0;
         recentCommands.clear();
         spacedCommands.clear();
-        commandSequence = 0;
     }
     function rememberCommand(point) {
         if (!point || point.end !== nextKey) return;
         const captured = { restore: retry, extensionIndex };
         recentCommands.set(point, captured);
         if (recentCommands.size > 4) recentCommands.delete(recentCommands.keys().next().value);
-        const spacedInterval = Math.ceil(limit / (usesExtensions() ? 3 : 12));
-        if (commandSequence++ % spacedInterval === 0) {
-            spacedCommands.set(point, captured);
-            if (spacedCommands.size > 4) spacedCommands.delete(spacedCommands.keys().next().value);
-        }
+        // Counts and prompts change how often we capture. Keep the older
+        // checkpoints spread across the retained moves regardless of that rate.
+        const cutoff = history[position - Math.ceil(limit / 3)];
+        for (const prior of spacedCommands.keys())
+            if (!cutoff || prior.end > cutoff.end) return;
+        spacedCommands.set(point, captured);
+        if (spacedCommands.size > 4) spacedCommands.delete(spacedCommands.keys().next().value);
     }
     let pendingPhase, insideEditor = false, allowPreview = true;
     function discardPending() {
@@ -95,8 +98,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             });
         }
     }
-    let extensionCalls = [], redoCalls;
-    let knownSelection, preparedModules, pendingModuleRestore, extensionIndex = 0;
+    let extensionCalls = [], redoCalls, redoScope;
+    let moduleScope = {}, knownSelection, preparedModules, pendingModuleRestore, extensionIndex = 0;
     const kinds = ['monster','object','artifact'];
     const identities = saved?.global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
     let savedTableSizes;
@@ -120,7 +123,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     if (!closed) pendingModuleRestore = importing;
                 }));
             }
-            catalogue.install(preparedModules, env);
+            const selection = selected.map(module => module.id).join(' ');
+            if (moduleScope.selection !== selection) moduleScope = {selection, entries:[]};
+            moduleScope.namespaces = preparedModules;
+            catalogue.install(preparedModules, env, moduleScope);
             preparedModules = undefined;
         };
         env.isExtensionSuspension = error => error === waiting || error instanceof ExtensionWait;
@@ -131,7 +137,18 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 extensionCalls.length = index;
                 entry = {key, offset: nextKey};
                 extensionCalls.push(entry);
-            } else if (Object.hasOwn(entry, 'value')) {
+            }
+            // A branch abandoned callbacks which may have changed ordinary JS
+            // closures. Rebuild that scope by playing the accepted prefix once.
+            if ((moduleScope.entries[index] || Object.hasOwn(entry,'value')) && moduleScope.entries[index] !== entry) {
+                rebuildingScope = true;
+                moduleScope = {};
+                extensionCalls = [];
+                invalidateRetry();
+                suspend(Promise.resolve());
+            }
+            moduleScope.entries[index] = entry;
+            if (Object.hasOwn(entry, 'value')) {
                 return replay(structuredClone(entry.value));
             }
             // Reserve the parent slot first. A native effect can call another
@@ -148,8 +165,15 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         position = positionToShow;
         const point = history[position];
         if (redoCalls) {
+            if (moduleScope !== redoScope) {
+                // A provisional command rebuilt its own callbacks. Recover the
+                // original closures with their journal and native state.
+                invalidateRetry();
+                opened = undefined;
+                moduleScope = redoScope;
+            }
             extensionCalls = redoCalls;
-            redoCalls = undefined;
+            redoCalls = redoScope = undefined;
         }
         keys = timeline.slice(0, point.end);
         branchStart = null;
@@ -216,13 +240,36 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             && frame.cursor.every((v, i) => v === target.frame.cursor[i]) && rng === target.rng;
     }
 
-    function resumeCommand() {
+    function runHistoricalCommands(run) {
+        for (;;) {
+            try { return run(); }
+            catch (error) {
+                if (error !== historicalCommand) throw error;
+                // The input read has unwound. A listener in this command can
+                // now suspend and rewind without repeating the earlier moves.
+                retry = captureCommand(opened.program);
+                alteredAllocationLayout = true;
+                retryOffset = nextKey;
+                retryExtensionIndex = extensionIndex;
+                run = resumeNativeCommand;
+            }
+        }
+    }
+
+    function resumeCommand() { return runHistoricalCommands(resumeNativeCommand); }
+    function resumeNativeCommand() {
         // The suspended input read has already flushed the visible map.
         opened.program.environment.resumingInputRead = true;
         return opened.program.resumeCommand();
     }
 
     function readKey(isCommand) {
+        const env = opened.program.environment;
+        if (rebuildingScope && isCommand && nextKey < keys.length && env.lastScopeCheckpoint !== nextKey) {
+            env.lastScopeCheckpoint = nextKey;
+            throw historicalCommand;
+        }
+        if (nextKey === keys.length) rebuildingScope = false;
         opened.program.environment.resumingInputRead = false;
         opened.program.environment.startupGlyphMemo = undefined;
         if (checkedRead && nextKey === keys.length - 1) {
@@ -272,9 +319,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return resumeCommand();
     }
 
-    function restart() {
-        // Reconstruct all owners, including JS closures and open files, from the
-        // original storage image. Only close publishes the accepted run's files.
+    function restart() { return runHistoricalCommands(restartNative); }
+    function restartNative() {
+        // Reconstruct native state and open files from the original storage image.
         opened = retry = checkedRead = undefined;
         invalidateRetry();
         const point = history[position];
@@ -282,10 +329,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             checkedRead = { command: true, frame: point.frame, rng: point.rng, park: true, optional: true };
         nextKey = 0;
         alteredAllocationLayout = rebuildSave = false;
-        // The same startup inputs select the same modules. Load fresh scopes
-        // before allocating the game so its native tables have the right sizes.
-        if (!preparedModules && knownSelection && keys.startsWith(knownSelection.prefix))
-            suspend(buildExtensionImports(knownSelection.selected).then(modules => { preparedModules = modules; }));
+        // The same startup inputs select the same modules and native table sizes.
+        if (!preparedModules && knownSelection && keys.startsWith(knownSelection.prefix)) {
+            if (moduleScope.selection === knownSelection.selected.map(module => module.id).join(' '))
+                preparedModules = moduleScope.namespaces;
+            else suspend(buildExtensionImports(knownSelection.selected).then(modules => { preparedModules = modules; }));
+        }
         const typeCounts = { monster: 0, object: 0, artifact: 0 };
         for (const module of preparedModules?.values() ?? []) {
             for (const kind of kinds)
@@ -446,7 +495,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     for (const prior of cache.keys()) if (prior.end > branchStart) cache.delete(prior);
                 history.length = position + 1;
                 branchStart = null;
-                redoCalls = undefined;
+                redoCalls = redoScope = undefined;
             }
             timeline = keys;
             if (storage && files === undefined) files = JSON.stringify(program.environment.captureFiles(opened.baseline));
@@ -502,6 +551,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     branchStart = keys.length;
                     if (extensionCalls.length) {
                         redoCalls = extensionCalls;
+                        redoScope = moduleScope;
                         extensionCalls = extensionCalls.filter(call => call.offset <= branchStart);
                     }
                 }
@@ -544,13 +594,17 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     if (nextKey !== keys.length || !target || !lastRead
                         || !matchesBoundary(target, lastRead.command, lastRead.frame, lastRead.rng)) opened = undefined;
                 }
-                while (!opened) {
+                let replayAgain = false;
+                while (!opened || replayAgain) {
                     try {
-                        restart();
+                        const run = replayAgain ? resumeCommand : restart;
+                        replayAgain = false;
+                        run();
                     } catch (error) {
                         if (error instanceof ExtensionWait) {
                             await error.ready;
-                            opened = undefined;
+                            replayAgain = rebuildingScope && rewindCommand();
+                            if (!replayAgain) opened = undefined;
                         } else if (error !== waiting) throw error;
                     }
                 }
@@ -582,8 +636,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 exportedPoints.clear();
                 conductMarks.clear();
                 extensionCalls.length = 0;
-                redoCalls = redoEditor = editorFrames = undefined;
-                opened = knownSelection = preparedModules = pendingModuleRestore = launch = initialFiles = storage = files = retry = lastRead = checkedRead = undefined;
+                redoScope = redoCalls = redoEditor = editorFrames = undefined;
+                moduleScope = opened = knownSelection = preparedModules = pendingModuleRestore = launch = initialFiles = storage = files = retry = lastRead = checkedRead = undefined;
                 timeline = keys = '';
             }
         }

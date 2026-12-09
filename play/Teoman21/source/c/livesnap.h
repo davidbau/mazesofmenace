@@ -20,4 +20,33 @@ struct stored_level {
 };
 extern struct stored_level stored[MAXLINFO];
 
+/* The DEC line-drawing characters as the screen shows them (js/terminal.js
+   DEC_TO_UNICODE); the set's other characters show as themselves.  A record
+   writes the message window as it is seen, so a symbol drawn from the set
+   (a farlook answer's first character) is its Unicode character there. */
+struct dec_symbol {
+    char dec;        /* the character drawn in the line-drawing set */
+    unsigned shown;  /* the Unicode character the screen shows */
+};
+extern const struct dec_symbol dec_symbols[];
+
+/* The Lua functions the game calls at its callback points (nh.callback),
+   as a record names them (FIELDS.md 11.5).  In 5.0.0 only the tutorial
+   registers any, one at each point it uses (nhlib.lua tutorial_enter()). */
+struct script_callback {
+    const char *field;          /* ScriptState.data.callbacks member */
+    int point;                  /* NHCB_* */
+    const char *handler;        /* the record's name for the function */
+    const char *lua_function;   /* nhlib.lua's */
+};
+#define NUM_SCRIPT_CALLBACKS 4
+extern const struct script_callback script_callbacks[NUM_SCRIPT_CALLBACKS];
+
+/* nhlua.c: the tutorial's script state */
+extern boolean livesnap_tutorial_transition_available(void);
+extern void livesnap_set_tutorial_transition_available(boolean);
+extern boolean livesnap_hunger_warning_done(void);
+extern void livesnap_use_up_hunger_warning(void);
+extern void livesnap_add_callback(int, const char *);
+
 #endif /* LIVESNAP_H */

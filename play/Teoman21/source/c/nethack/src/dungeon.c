@@ -2351,6 +2351,12 @@ print_dungeon(boolean bymenu, schar *rlev, xint16 *rdgn)
 
     if (bymenu) {
         start_menu(win, MENU_BEHAVE_STANDARD);
+#ifdef __EMSCRIPTEN__
+        /* An unreachable level keeps its menu letter with item 0, so picking
+           it reads the entry before the first: zeroed, that is "no level"
+           and not whatever an earlier call (a Livesnap export) left here */
+        (void) memset((genericptr_t) &lchoices, 0, sizeof lchoices);
+#endif
         lchoices.idx = 0;
         lchoices.menuletter = 'a';
     }

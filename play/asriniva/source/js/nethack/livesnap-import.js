@@ -108,7 +108,7 @@ export function validateLivesnap(record, config = record?.config) {
     return { config, enabledModules:[...enabledIds], global, levels, currentLevel: parts[manifest.currentLevel], presentation };
 }
 
-function initializeRuntime(env) {
+function initializeRuntime(env, saved) {
     const {memory,services,transport} = env;
     transport.scoped(() => {
         const argv = transport.stackAlloc(16), argc = transport.stackAlloc(4);
@@ -120,6 +120,11 @@ function initializeRuntime(env) {
         env.resolve('choose_windows')(services.literal('tty'));
         env.restoringConfig = true;
         try { env.resolve('initoptions')(); } finally { delete env.restoringConfig; }
+        // The tty windows and level glyph map initialize before presentation restore.
+        const flags=gameGlobals(env)('iflags','struct instance_flags');
+        flags.msg_history=saved.global.gameplayFlags.messageHistoryLimit;
+        flags.wc2_statuslines=saved.presentation?.displayOptions?.statusLines==='three'?3:2;
+        flags.wc_color=Number(saved.presentation?.displayOptions?.useColor??true);
         env.resolve('tty_init_nhwindows')(argc,argv);
     });
     env.resolve('vision_init')();
@@ -284,7 +289,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const ids=saved.enabledModules;
     if (!resumeModuleLoad) {
         requireValue(Boolean(global.tutorial?.suspension)===(currentLevel.identity.dungeon===global.dungeon.tutorialDungeon),'tutorial suspension and current dungeon');
-        initializeRuntime(env);
+        initializeRuntime(env,saved);
         installMapDescriptions(env,saved.levels);
         env.livesnapGameId=global.identity.gameId;
         requireValue(Boolean(ids.length)===Boolean(moduleState),'enabled module state');
@@ -311,6 +316,8 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const hero=gameGlobals(env)('u','struct you');
     if(hero.usteed)gameGlobals(env)('svl').level.monsters[hero.ux][hero.uy]=0;
     const G=gameGlobals(env), state=G('program_state','struct sinfo');
+    G('iflags','struct instance_flags').tux_penalty=Number(Boolean(
+        global.hero.equipment.armor && global.player.role==='monk' && G('gu').urole.spelarmr));
     const clock=G('urealtime','struct u_realtime');
     clock.realtime=BigInt(global.time.realTimeSeconds);
     clock.start_timing=env.resolve('getnow')();

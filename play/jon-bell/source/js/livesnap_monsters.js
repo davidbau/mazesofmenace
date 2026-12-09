@@ -92,7 +92,7 @@ const SHOPKEEPER = mapped('shopkeeperExtra', {
     bill: countedList('bill', 'billct', record(BILL_ENTRY, Object), { setCount: true }),
     occupancyRecheckPending: ['bill_p', { enc: v => v === BILL_RECHECK, dec: (w, ctx, eshk) => w ? BILL_RECHECK : eshk.bill }],
     breakSequence: 'break_seq', sequenceWasPeaceful: ['seq_peaceful', flag],
-    visitCount: 'visitct', customerName: 'customer', shopkeeperName: 'shknam',
+    visitCount: 'visitct', customerName: ['customer', nativeText], shopkeeperName: ['shknam', nativeText],
 }, { booleans: bool, auto: 'snake' });
 const BONES = mapped('bonesExtra', {
     parentMonster, oldAlignment: ['oldalign', {}, 'same'], experienceLevelAtDeath: 'deathlevel', species: 'mnum',

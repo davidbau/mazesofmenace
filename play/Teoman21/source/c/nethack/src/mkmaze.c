@@ -1540,7 +1540,12 @@ fumaroles(void)
 #define gbymax (svy.ymax - 1)
 
 /* the bubble hero is in */
+#ifdef __EMSCRIPTEN__ /* a Livesnap save carries it (c/livesnap.c) */
+#define hero_bubble livesnap_hero_bubble
+extern struct bubble *hero_bubble;
+#else
 static struct bubble *hero_bubble = NULL;
+#endif
 
 staticfn void set_wportal(void);
 staticfn void mk_bubble(coordxy, coordxy, int);
@@ -1556,7 +1561,12 @@ movebubbles(void)
     }, air_pos = {
         cmap_b_to_glyph(S_cloud), AIR, 0, 0, 0, 1, 0, 0, 0, 0
     };
+#ifdef __EMSCRIPTEN__ /* a Livesnap save carries it (c/livesnap.c) */
+#define up livesnap_plane_bubble_up
+    extern boolean up;
+#else
     static boolean up = FALSE;
+#endif
     struct bubble *b;
     struct container *cons;
     struct trap *btrap;

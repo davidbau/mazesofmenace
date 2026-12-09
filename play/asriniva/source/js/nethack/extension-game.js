@@ -14,7 +14,7 @@ function chain(node, next) {
     return list;
 }
 
-export function extensionGame(env) {
+export function extensionGame(env, scope = {}) {
     const G = gameGlobals(env), V = createNativeRecordViews(env);
     const u = G('u','struct you'), level = G('svl').level;
     const installed = () => env.extensions.installed;
@@ -274,7 +274,7 @@ export function extensionGame(env) {
             return true;
         }
     };
-    const journals = [], suspended = new WeakMap();
+    const journals = scope.journals ??= [], suspended = scope.suspended ??= new WeakMap();
     function replayEffects(journal) {
         // Nested listeners record and replay their own effects.
         const index = journals.push(null) - 1;

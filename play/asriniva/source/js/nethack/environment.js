@@ -526,6 +526,7 @@ export function createStandaloneEnvironment(options = {}) {
         for (const name of ['tgetent', 'tgetflag', 'tgetnum', 'tgetstr', 'tparm', 'tgoto', 'tputs', 'regcomp',
                 'regexec', 'regerror', 'regfree', 'compressFile'
             ]) services[name] = (...args) => runtime[name](services, ...args);
+        environment.captureRegexHandles = runtime.captureRegexHandles;
         services.nativeTgoto = (format, column, row) => runtime.tgotoNative(services, format, column, row);
         services.nativeTputs = (text, lines, emit) => runtime.tputsNative(services, text, lines, emit);
         services.tgetent = (_buffer, name) => runtime.tgetent(services, name);

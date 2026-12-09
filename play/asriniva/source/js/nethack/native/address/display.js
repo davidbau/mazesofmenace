@@ -1576,7 +1576,7 @@ function docrt_flags(refresh_flags)
         /* The unexplored glyph has one appearance throughout this redraw. */
         const map = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
         const size = C.sizes["struct rm"];
-        for (let x = 1; x < 80; x++) {
+        if (!drawingSuspended()) for (let x = 1; x < 80; x++) {
             let cell = map + x * 21 * size;
             for (let y = 0; y < 21; y++, cell += size)
                 show_glyph(x, y, C.display_read_rm_glyph(cell), redraw);
@@ -1718,7 +1718,7 @@ function show_glyph(x,y,glyph, redraw = undefined)
     glyph=C.i32(glyph);
     let announce = false;
     /* don't process map glyphs when saving, restoring, or in_mklev */
-    if (drawingSuspended()) return;
+    if (!redraw && drawingSuspended()) return;
     glyph = C.extensionReflection?.(x,y,glyph) ?? glyph;
     if (redraw?.blankMatches && glyph === C.GLYPH_UNEXPLORED_OFF) return;
     //if (glyph == 3972 || glyph == 3988)

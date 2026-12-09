@@ -6,8 +6,8 @@
 //     (0 RNG), and restores `obj.bknown` so everything except curse status is known.
 //   - Module objects are excluded from `#call` (call_ok) and matched by `mod_id` in do_oname()/oname().
 
-import { ext_artifact } from './ext_host.js';
-import { fully_identify_obj } from './invent.js';
+import './ext_host.js';
+import './invent.js';
 import { monPmname, permonstTemplate } from './makemon.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import { get_rnd_line_from_section } from './mklev.js';
@@ -39,7 +39,7 @@ import { wipeout_text } from './engrave.js'; // relocate-fns
 import { OC_NAME } from './oc_name_data.js';
 import { discover_object, undiscover_object } from './o_init.js'; // relocate-fns
 import { CXN_NORMAL, Ysimple_name2, simpleonames as _ia_simpleonames, an, getObjDescr, xname_flags } from './objnam.js';
-import { artifact_name as artifact_name_exported, exist_artifact } from './artifact.js'; // relocate-fns
+import { artifact_name as artifact_name_exported, exist_artifact, identifyModuleArtifactPreservingCurseKnowledge } from './artifact.js'; // relocate-fns
 import { pline, There } from './pline.js'; // relocate-fns
 import { NUMMONS, PM_DEATH, PM_FAMINE, PM_GHOST, PM_JUIBLEX, PM_PESTILENCE } from './pm.generated.js'; // relocate-fns
 import { COIN_CLASS } from './shk.js';
@@ -935,11 +935,7 @@ export async function oname(obj, name, oflgs) {
     if (lth)
         artifact_exists(obj, nm, true, oflgs);
     /* An extension's artifact declared `identified` is, all but its curse status. */
-    if (ext_artifact(obj)?.identified) {
-        const savedCurseKnowledge = obj.bknown;
-        fully_identify_obj(obj);
-        obj.bknown = savedCurseKnowledge;
-    }
+    identifyModuleArtifactPreservingCurseKnowledge(obj);
     if (obj.oartifact | 0) {
         /* C do_name.c:402-404: can't dual-wield with an artifact secondary. */
         if (obj === game.u.uswapwep)

@@ -209,7 +209,7 @@ import { t_at, fill_pit, deltrap, maketrap } from './trap.js';
 import { goodpos } from './teleport.js';
 import { mon_knows_traps, mon_learns_traps } from './mondata.js';
 import { m_carrying, linedup } from './mthrowu.js';
-import { mon_adjust_speed, m_dowear, extract_from_minvent, update_mon_extrinsics as update_mon_extrinsics_md } from './worn.js';
+import { extract_from_minvent, update_mon_extrinsics as updateMonsterExtrinsicsAfterLavaArmorDrop } from './worn.js';
 /* prop.h-adjacent: trap.c's ALL_TRAPS sentinel for mon_learns_traps (const.js:2270). */
 import { ALL_TRAPS } from './const.js';
 import { thiefdead } from './steal.js';
@@ -6172,7 +6172,7 @@ const OBJ_MINVENT_MD = 4;
  * from a (possibly dead) monster's inventory". */
 export async function mdrop_obj_md(mon, obj, verbosely) {
     const omx = mon.mx | 0, omy = mon.my | 0;
-    const unwornmask = obj.owornmask | 0;
+    const removedWornEquipmentMask = obj.owornmask | 0;
     obj.where = OBJ_MINVENT_MD;
     obj.ocarry = mon;
     const obj_name = await distant_name_nc(obj, doname_nc);
@@ -6190,7 +6190,7 @@ export async function mdrop_obj_md(mon, obj, verbosely) {
      * an array, so strchr() becomes includes().  The arm needs a TAME SADDLED
      * steed dying inside a shop the hero is standing in; it sets a
      * shop-billing flag and draws nothing. */
-    if (unwornmask && mon.mtame && (unwornmask & W_SADDLE) !== 0
+    if (removedWornEquipmentMask && mon.mtame && (removedWornEquipmentMask & W_SADDLE) !== 0
         && !obj.unpaid && costly_spot(omx, omy)
         && in_rooms(game.u.ux, game.u.uy, SHOPBASE)
             .includes(game.level?.locations?.[omx]?.[omy]?.roomno | 0))
@@ -6203,13 +6203,13 @@ export async function mdrop_obj_md(mon, obj, verbosely) {
         await pline_mon(mon, "%s drops %s.", Monnam(mon), obj_name);
     /* C steal.c:837-843.  obj_no_longer_held(obj) is done by place_object(),
      * as C's own comment at steal.c:834 says. */
-    const _floorConsumed = await flooreffects(obj, omx, omy, "fall");
-    if (!_floorConsumed) {
+    const droppedObjectConsumedByFloorEffects = await flooreffects(obj, omx, omy, "fall");
+    if (!droppedObjectConsumedByFloorEffects) {
         await place_object(obj, omx, omy);
         await stackobj(obj);
     }
-    if ((mon.mhp | 0) >= 1 && unwornmask)
-        await update_mon_extrinsics_md(mon, obj, false, true);
+    if ((mon.mhp | 0) >= 1 && removedWornEquipmentMask)
+        await updateMonsterExtrinsicsAfterLavaArmorDrop(mon, obj, false, true);
 }
 
 /* C steal.c:874-899 relobj(mtmp, show, is_pet) — "release the objects the

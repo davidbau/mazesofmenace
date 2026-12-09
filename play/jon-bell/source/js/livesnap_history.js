@@ -1,7 +1,7 @@
 // Portable message history, pending toplines and module-static notices.
 import { game } from './gstate.js';
 import {
-    encode, decode, mapped, int64, nativeText, orNull, same, schemaChoice, bool, bitNames,
+    encode, decode, mapped, int64, nativeText, orNull, listOf, schemaChoice, bool, bitNames,
 } from './livesnap_codecs.js';
 import { topline_started } from './display.js';
 import { cannibal_check_move } from './eat.js';
@@ -26,7 +26,7 @@ const HISTORY = mapped('historyState', {
     nextCleaverSweepDirection: moduleStaticAccessor(cleave_clockwise, schemaChoice('historyState', 'nextCleaverSweepDirection', [true, false])),
     pendingDelayedShapeChange: 'mvl_change',
     lastCannibalismCheckMove: moduleStaticAccessor(cannibal_check_move, int64),
-    lastMentionedDecor: 'iflags.prev_decor', wishHistory: moduleStaticAccessor(wish_history_list, same),
+    lastMentionedDecor: 'iflags.prev_decor', wishHistory: moduleStaticAccessor(wish_history_list, listOf(nativeText)),
 }, bool);
 const GAME_LOG_ENTRY = mapped('gameLogEntry', {
     move: 'turn', text: ['text', nativeText], attributes: ['flags', bitNames('gameLogAttribute')],

@@ -12,8 +12,9 @@ import * as tty from '../ported/wintty.js';
 import { initializeWintty, callWintty, winttyState } from './bindings/wintty.js';
 import * as windows from '../ported/windows.js';
 import { initializeWindows, callWindows } from './bindings/windows.js';
+let typeMetadata;
 export function enableWindowSystem(environment, layouts, terminalOptions) {
-    const { services, memory, functions } = environment, ctypes = createCTypes(memory, {
+    const { services, memory, functions } = environment, ctypes = createCTypes(memory, typeMetadata ??= {
         ...records,
         records: {
             ...records.records,

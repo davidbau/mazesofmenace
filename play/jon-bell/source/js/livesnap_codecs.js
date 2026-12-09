@@ -29,6 +29,15 @@ import { ext_types, ext_branch } from './ext_host.js';
 
 export { registry, schema };
 
+/** Native UTF-8 byte buffers become Unicode wire strings without normalization. */
+export const nativeText = {
+    enc: v => {
+        const bytes = v ?? '', wire = frameTextUtf8(bytes);
+        return wire === bytes ? wire : Object.assign(new String(wire), { bytes });
+    },
+    dec: w => w?.bytes ?? String.fromCharCode(...new TextEncoder().encode(w ?? '')),
+};
+
 export const deferredFieldCodecs = {};
 export const moduleObjectTypeByKey = key => Object.values(ext_types.objects).find(type => moduleKey(type) === key);
 
@@ -147,16 +156,6 @@ export const bool = { enc: v => !!v, dec: w => w };
 export const text = { enc: v => v ?? '', dec: v => v };
 /** A single ASCII code (0 when absent) encoded as a 0-or-1-character string. */
 export const charCode = { enc: v => v ? String.fromCharCode(v) : '', dec: w => w.charCodeAt(0) || 0 };
-/** Native char buffers hold UTF-8 bytes; wire strings hold Unicode (without normalization).
- * Box changed strings until exportRecord() unbox() records [path, bytes] in tty.v1.nativeText;
- * importRecord() re-boxes those paths before decode (reference saves fall back to TextEncoder). */
-export const nativeText = {
-    enc: v => {
-        const bytes = v ?? '', wire = frameTextUtf8(bytes);
-        return wire === bytes ? wire : Object.assign(new String(wire), { bytes });
-    },
-    dec: w => w?.bytes ?? String.fromCharCode(...new TextEncoder().encode(w ?? '')),
-};
 /** A C long or unsigned long, as a decimal string. */
 export const int64 = { enc: v => String(BigInt(Math.trunc(Number(v ?? 0)))), dec: v => Number(v ?? 0) };
 /** A value the port keeps as-is and the wire keeps as-is. */

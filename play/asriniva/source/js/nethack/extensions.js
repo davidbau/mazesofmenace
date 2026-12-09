@@ -40,6 +40,19 @@ function readManifest(record) {
     return Object.freeze(manifest);
 }
 
+// An installed module may retain either the API or an individual method.
+// Route both to the native game currently replaying this session.
+function routeMethods(api, current) {
+    return Object.fromEntries(Object.entries(api).map(([name,value]) => [name,
+        typeof value === 'function' ? (...args) => current()[name](...args)
+            : routeMethods(value, () => current()[name])]));
+}
+
+function installSessionScope(scope, selected, namespaces) {
+    const apiFor = id => routeMethods(scope.hosts.get(id), () => scope.hosts.get(id));
+    return installExtensions(selected,namespaces,apiFor,(...args) => scope.recordStateWrite(...args));
+}
+
 export function createExtensionCatalogue(modules = []) {
     if (!Array.isArray(modules)) throw new TypeError('jsModules must be an array');
     const records = structuredClone(modules);
@@ -69,9 +82,22 @@ export function createExtensionCatalogue(modules = []) {
     select(defaults);
     return {
         choices,
-        install(namespaces, environment) {
-            if (environment.memory) game = extensionGame(environment);
-            installed = installExtensions(choices.filter(choice => enabled.has(choice.id)), namespaces, game?.apiFor, game?.recordStateWrite);
+        install(namespaces, environment, scope) {
+            if (environment.memory) game = extensionGame(environment,scope);
+            const selected = choices.filter(choice => enabled.has(choice.id));
+            if (!scope) installed = installExtensions(selected,namespaces,game?.apiFor,game?.recordStateWrite);
+            else {
+                scope.recordStateWrite = game.recordStateWrite;
+                scope.hosts = new Map(selected.map(({id}) => [id,game.apiFor(id,namespaces.get(id).content?.namespace ?? null)]));
+                if (scope.installed) {
+                    scope.reset();
+                    installed = scope.installed;
+                } else {
+                    installed = installSessionScope(scope,selected,namespaces);
+                    scope.installed = installed;
+                    scope.reset = installed.captureCommand();
+                }
+            }
             return installed;
         },
         get installed() { return installed; },

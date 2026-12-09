@@ -91,10 +91,10 @@ export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
     statusLines: ['iflags.wc2_statuslines', [2, 3]],
     statusHighlightTurns: 'iflags.hilite_delta',
     statusHighlightRules: {
-        enc: () => status_hilite_linestr_gather().map(line => line.str),
+        enc: () => status_hilite_linestr_gather().map(line => nativeText.enc(line.str)),
         dec: (rules, ctx, game) => {
             game.status_field_hilites = []; game.status_condition_hilites = [];
-            for (const rule of rules) store_status_hilite(rule);
+            for (const rule of rules) store_status_hilite(nativeText.dec(rule));
         },
     },
     persistentInventory: option('perm_invent'), useMenuColor: option('menucolors'), topScoresWindow: option('toptenwin'),

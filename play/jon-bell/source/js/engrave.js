@@ -95,6 +95,11 @@ const GEM_CLASS = 13;
 const ROCK_CLASS = 14, BALL_CLASS = 15;
 const VENOM_CLASS = 17;
 
+export function truncateEngravingDescriptionPreservingGlyph(description, coordinateAndGlyphPrefix, obscuringGlyph, encodedGlyphLength) {
+    const encodedObscuringGlyphLength = obscuringGlyph ? obscuringGlyph.length + encodedGlyphLength - 1 : 0;
+    return description.slice(0, BUFSZ - coordinateAndGlyphPrefix.length - encodedGlyphLength - encodedObscuringGlyphLength);
+}
+
 const MAGIC_MARKER = 242; /* objects[] otyp (read.js / mklev.js) */
 const TOWEL = 234; /* objects.h TOOL() TOWEL; was 125 = BANDED_MAIL */
 const ATHAME = 38;
