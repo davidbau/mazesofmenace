@@ -5014,8 +5014,8 @@ function lspo_region(L)
             } else {
                 C.lua_settop(L,C.i32((C.i32((-(1)))-1)));
             }
-            spo_endroom(R78(C.gc));
-            add_doors_to_room(troom);
+            const closeRoom = () => { spo_endroom(R78(C.gc)); add_doors_to_room(troom); };
+            if (!C.deferBuilderClose?.(closeRoom, troom, () => get_mkroom_name(R174(troom)))) closeRoom();
         }
     }
     return 0;

@@ -607,11 +607,10 @@ export function nomux_clear_to_eol(row, col)
 export function nomux_putch(ch)
 {
     ch = C.int(ch);
-    let row;
-    let col;
-    if (Number(Boolean(!C.ttyDisplay || ch < 32))) return;
-    row = C.int(C.ttyDisplay.cury);
-    col = C.int(C.ttyDisplay.curx);
+    const display = C.ttyDisplay;
+    if (!display || ch < 32) return;
+    const row = C.int(display.cury);
+    const col = C.int(display.curx);
     if (Number(Boolean(row >= 0 && row < 24 && col >= 0 && col < 80))) {
         const cells = C.nomuxScreenViews().bytes;
         const at = (row * 80 + col) * 4;

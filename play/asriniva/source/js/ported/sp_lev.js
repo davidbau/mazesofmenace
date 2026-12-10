@@ -5258,8 +5258,12 @@ export function lspo_region(L)
             } else {
                 C.lua_settop(L, C.i32((C.i32((-(1))) - 1)));
             }
-            spo_endroom(C.field(C.gc, "instance_globals_c", "coder").value);
-            add_doors_to_room(troom);
+            const closeRoom = () => {
+                spo_endroom(C.field(C.gc, "instance_globals_c", "coder").value);
+                add_doors_to_room(troom);
+            };
+            if (!C.deferBuilderClose?.(withCEnvironment.bind(null, C, closeRoom), troom,
+                () => get_mkroom_name(C.field(troom, "mkroom", "rtype").value))) closeRoom();
         }
     }
     return 0;

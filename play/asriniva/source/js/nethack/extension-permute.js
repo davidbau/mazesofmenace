@@ -27,7 +27,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         !weights.length||weights.length>80||![...weights].every(w=>Number.isInteger(w)&&w>=1&&w<=79))))
         throw TypeError('Invalid map animation');
     const G=gameGlobals(env), V=createNativeRecordViews(env), call=(name,...args)=>env.resolve(name)(...args);
-    const level=G('svl').level, u=G('u','struct you'), heap=env.memory.HEAPU8;
+    const level=G('svl').level, u=G('u','struct you');
     function shownLandmark(x,y,glyph,landmark){
         if(!landmark)return null;
         const background=call('back_to_glyph',x,y);
@@ -38,7 +38,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         for(let y=0;y<height;y++)for(let x=0;x<width;x++){
             const sx=r.x+x,sy=r.y+y,tile=level.locations[sx][sy],glyph=call('glyph_at',sx,sy);
             const landmark=getMapDescription(env,sx,sy);
-            cells.push({x,y, bytes:heap.slice(tile.address,tile.address+env.ctypes.size('struct rm')),
+            cells.push({x,y, bytes:env.memory.HEAPU8.slice(tile.address,tile.address+env.ctypes.size('struct rm')),
                 objects:level.objects[sx][sy],monster:level.monsters[sx][sy],
                 terrain:tile.typ,glyph,landmark,shown:shownLandmark(sx,sy,glyph,landmark)});
         }
@@ -174,7 +174,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
     call('vision_recalc',2);
     for(const r of images)if(r.dx||r.dy)for(const c of r.cells){
         const x=r.x+r.dx+c.x,y=r.y+r.dy+c.y;
-        heap.set(c.bytes,level.locations[x][y].address);
+        env.memory.HEAPU8.set(c.bytes,level.locations[x][y].address);
         level.objects[x][y]=c.objects;level.monsters[x][y]=c.monster;
         const {text=null,glyph,color}=c.landmark??{};
         setMapDescription(env,{x,y,text,glyph,color},{replace:true});

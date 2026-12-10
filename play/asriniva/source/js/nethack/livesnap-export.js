@@ -103,7 +103,7 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
     }
     const presentation=readPresentation(env,history,screen);
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
-        generation:String(Number(inputSequence)+1),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
+        generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
         currentLevel:levelId,global:partRef('global','global'),presentation:partRef('presentation','presentation'),
         levels:[...parts.keys()].sort().map(levelId=>({
             levelId,part:partRef(levelId,'level'),roomOrder:parts.get(levelId).roomOrder??[]}))};

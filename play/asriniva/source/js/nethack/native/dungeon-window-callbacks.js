@@ -29,7 +29,7 @@ export function connectNativeDungeonWindows(environment, services, schema) {
             if (def.nativeRole !== 'sokoban') continue;
             const floor = def.levels[def.levels.length - depth];
             if (floor) return { label: floor.displayName && environment.services.literal(floor.displayName),
-                solved: installed.apis.get(id).state.get(floor.completionState) === true };
+                solved: installed.readState(id, floor.completionState) === true };
         }
     };
     return connectNativeDisplayWindows(environment, services, schema, dungeonWindowFields, 'dungeon');

@@ -11,7 +11,7 @@ function declarations(env, requireId = true) {
     for (const [owner, definition] of installed.definitions) {
         for (const level of definition.levels ?? []) {
             if (!level.stashState) continue;
-            const id = installed.apis.get(owner).state.get(level.stashState);
+            const id = installed.readState(owner, level.stashState);
             if (requireId && (!Number.isSafeInteger(id) || id < 1)) continue;
             const dest = resolveBranchLevel(env,owner,level.id);
             const ledger = g('svd').dungeons[dest.dnum].ledger_start + dest.dlevel;
@@ -20,14 +20,15 @@ function declarations(env, requireId = true) {
     }
     return rows;
 }
-function isContainer(env, obj) {
-    const variant = env.extensionTypes?.find('object',obj.otyp);
-    const type = variant?.baseIndex ?? obj.otyp;
-    return type >= firstBox && type <= lastBox;
+function isContainer(env, type) {
+    const variant = env.extensionTypes?.find('object',type);
+    if (variant) return env.extensionBox(variant.cIndex);
+    const index = typeof type === 'string' ? enumIndex('object',type) : type;
+    return index >= firstBox && index <= lastBox;
 }
 function find(env, list, id) {
     for (let obj=list; obj; obj=obj.nobj)
-        if (obj.o_id===id && isContainer(env,obj)) return obj;
+        if (obj.o_id===id && isContainer(env,obj.otyp)) return obj;
 }
 function currentBox(env, level, id) {
     return find(env,level.objlist,id) || find(env,level.buriedobjlist,id);
@@ -42,7 +43,7 @@ export function captureStashes(env, ledger) {
     const rows = {};
     for (const head of [level.objlist, level.buriedobjlist]) {
         for (let obj = head; obj; obj = obj.nobj) {
-            if (isContainer(env, obj)) Object.assign(rows, readStashTree(env, obj, levelId));
+            if (isContainer(env, obj.otyp)) Object.assign(rows, readStashTree(env, obj, levelId));
         }
     }
     (env.departedStashes ??= new Map()).set(levelId, rows);
@@ -63,9 +64,7 @@ function resolveStashes(env) {
             const rows=env.livesnapLevels?.get(levelId)?.entities?.objects ?? env.departedStashes?.get(levelId);
             const row=rows?.['object:'+id];
             if (!row || !['floor','buried'].includes(row.placement.kind)) continue;
-            const type = env.extensions.installed.baseKey('object',row.type) ?? row.type;
-            const index = enumIndex('object',type);
-            if (index < firstBox || index > lastBox) continue;
+            if (!isContainer(env,row.type)) continue;
             box=restoreStashTree(env,rows,row);
         }
         if (box) result.push({...stash,box,active});
@@ -93,7 +92,7 @@ export function retainEndgameStashes(env) {
 }
 export function isRetainedStash(env,obj) {
     return declarations(env).some(({id,dest}) => obj.o_id===id
-        && obj.ox===dest.dnum && obj.oy===dest.dlevel && isContainer(env,obj));
+        && obj.ox===dest.dnum && obj.oy===dest.dlevel && isContainer(env,obj.otyp));
 }
 export function endStashAddresses(env) {
     return env.finalStashAddresses ??= resolveStashes(env).map(({box})=>Number(box));

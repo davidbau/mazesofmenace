@@ -44,10 +44,11 @@ function readManifest(record) {
 
 // An installed module may retain either the API or an individual method.
 // Route both to the native game currently replaying this session.
-const recordedHosts = new Set(['hero', 'objects_at', 'monsterAt', 'monster.current', 'map.getmap', 'map.permuteRectangles', 'rn2', ...recordedAsyncActions]);
+const recordedHosts = new Set(['hero', 'moves', 'objects_at', 'monsters', 'monsterAt', 'monster.current', 'monster.inventory', 'map.getmap', 'map.isLit', 'map.permuteRectangles', 'rn2', 'displayRn2', 'markPrize', ...recordedAsyncActions]);
 
-// A permutation contains ordinary numeric rectangles, an order and optional animation weights.
-function permutationData(value, depth = 0) {
+// Permutations use numeric arrays and records. Object creation also takes named types and blessings.
+function plainArguments(value, allowStrings, depth = 0) {
+    if (typeof value === 'string') return allowStrings;
     if (typeof value === 'number') return Number.isSafeInteger(value) && !Object.is(value, -0);
     if (!value || typeof value !== 'object' || depth >= 3) return false;
     const array = Array.isArray(value);
@@ -58,7 +59,7 @@ function permutationData(value, depth = 0) {
         if (array && key === 'length') return true;
         const field = Object.getOwnPropertyDescriptor(value, key);
         return typeof key === 'string' && (!array || key === String(i)) && field.enumerable
-            && permutationData(field.value, depth + 1);
+            && plainArguments(field.value, allowStrings, depth + 1);
     });
 }
 
@@ -70,20 +71,31 @@ function routeMethods(api, current, scope, id, prefix = '') {
         const known = recordedHosts.has(method), asynchronous = recordedAsyncActions.includes(method);
         return [name, (...args) => {
             if (!scope.playback && !scope.history?.recording) return current()[name](...args);
-            const supported = known && (method === 'map.permuteRectangles' ? permutationData(args)
-                : method === 'pline' || method === 'yn' ? args.length === 1 && typeof args[0] === 'string'
-                : args.every(arg => arg === null || Number.isSafeInteger(arg) && !Object.is(arg, -0)));
+            const supported = known && (method === 'map.permuteRectangles' || method === 'createObject' ? plainArguments(args, method === 'createObject')
+                : method === 'monster.remove' ? Number.isSafeInteger(args[0]) && !Object.is(args[0], -0)
+                    && (args.length === 1 || args.length === 2 && typeof args[1] === 'boolean')
+                : method === 'setLock' ? Number.isSafeInteger(args[0]) && !Object.is(args[0], -0) && typeof args[1] === 'string'
+                    && (args.length === 2 || args.length === 3 && (args[2] === null || typeof args[2] === 'boolean'))
+                : ['pline','yn','passage'].includes(method) ? args.length === 1 && typeof args[0] === 'string'
+                : args.every(arg => arg === null || (typeof arg === 'string' && ['map.setDescription','map.setStructure','map.setTerrain'].includes(method))
+                    || Number.isSafeInteger(arg) && !Object.is(arg, -0)));
             if (scope.playback) {
                 if (!supported) scope.playback.unsupported();
                 const result = scope.playback.consume(id, method, args.length ? JSON.stringify(args) : '');
                 return asynchronous ? Promise.resolve(result) : result;
             }
             if (!supported) scope.history?.discard();
+            const permutation = method === 'map.permuteRectangles' && scope.history.recording;
             let result;
             try { result = current()[name](...args); }
             catch (error) { scope.history.discard(); throw error; }
-            // An async action records its native result before wrapping it in a promise.
-            if (supported && !asynchronous) scope.history?.host(id, method, args, result);
+            // An animated permutation can suspend to acknowledge the previous message.
+            if (permutation && result instanceof Promise) {
+                const original = structuredClone(args);
+                result.then(value => {
+                    if (scope.history.recording === permutation) scope.history.host(id, method, original, value, true);
+                }, () => {});
+            } else if (supported && !asynchronous) scope.history?.host(id, method, args, result);
             return result;
         }];
     }));
@@ -183,7 +195,11 @@ export function createExtensionCatalogue(modules = []) {
         get installed() { return installed; },
         dispatch: (event, payload) => game?.dispatch(event, payload),
         captureCommand: () => game?.captureCommand(),
-        exportState: () => installed?.exportState(),
+        exportState() {
+            const saved = installed?.exportState();
+            if (saved) for (const data of Object.values(saved.moduleState)) data.__host_enabled = true;
+            return saved;
+        },
         restoreState: saved => installed.restoreState(saved),
         isEnabled: id => enabled.has(id),
         enabledConfig: () => structuredClone(records.filter(record => enabled.has(record.id))),
@@ -243,7 +259,7 @@ export function showExtensionMenu(environment, role) {
 export function dispatchPositionEvent(environment, event, x, y) {
     const catalogue = environment.extensions;
     if (!catalogue?.installed?.hasListeners(event)) return;
-    const hero = catalogue.installed.apis.values().next().value.hero();
+    const hero = environment.extensionHeroPosition();
     const at = {x: hero.x, y: hero.y};
     return catalogue.dispatch(event, event === 'hero_climb'
         ? {at, level: hero.level} : {from: at, to: {x, y}, level: hero.level});

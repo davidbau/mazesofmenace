@@ -12,7 +12,7 @@ function state(env) {
     let s=owners.get(env);
     if(!s){
         const G=gameGlobals(env);
-        s={levels:new Map(),symbols:new Map(),hero:G('u','struct you'),dungeons:G('svd').dungeons,
+        s={levels:new Map(),symbols:new Map(),drawingPositions:new Set(),hero:G('u','struct you'),dungeons:G('svd').dungeons,
             symbolsShown:G('gs').showsyms,views:createNativeRecordViews(env)};
         owners.set(env,s);
     }
@@ -64,6 +64,8 @@ function change(env,levelId,spec,replace){
     }
     if(prev?.text===text&&prev.glyph===(glyph??undefined)&&prev.color===(color??undefined))return false;
     if(!level){level=new Map();s.levels.set(levelId,level);}
+    // A superset across levels and undo branches avoids a level lookup for most cells.
+    if(glyph!=null||color!=null)s.drawingPositions.add(id);
     level.set(id,{position:[x,y],text,...glyph!=null&&{glyph},...color!=null&&{color}});
     return true;
 }
@@ -117,7 +119,7 @@ export function descriptionDrawing(env,x,y,glyphInfo){
     const frame=env.extensionFrameLandmarks,position=80*y+x;
     const animated=frame?.has(position);
     const s=owners.get(env);
-    if(!s)return;
+    if(!s||(!animated&&!s.drawingPositions.has(position)))return;
     const row=animated?frame.get(position):s.levels.get(currentLevel(s))?.get(position);
     if(!row||(!row.glyph&&!row.color))return;
     if(!animated){

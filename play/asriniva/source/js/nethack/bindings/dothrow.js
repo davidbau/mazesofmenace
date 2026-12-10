@@ -26,7 +26,7 @@ export function createDothrowEnvironment(services){
  const sizeOf=t=>{return Crt.typeSize(types,env,sizeOf,t);};
  env.initialize=(at,t,values)=>{at=ptr(at);const bytes=sizeOf(t);if(!Number.isInteger(bytes))throw Error('Review DOTHROW initializer extent '+t);services.heap().fill(0,at,at+bytes);const array=t.match(/^(.*?)\[(\d+)\](.*)$/);if(array){if(typeof values==='number'&&array[1]==='char'&&!array[3]){env.copy(at,values,bytes);return;}const element=array[1]+array[3],stride=sizeOf(element);values.forEach((v,i)=>{if(Array.isArray(v))env.initialize(at+i*stride,element,v);else env.cell(at+i*stride,element).value=v;});return;}const key=recordKey(t);if(schema.schema[key]){const fields=schema.schema[key].fields;values.forEach((v,i)=>{const f=fields[i];if(!f)throw Error('Review DOTHROW record initializer '+t);if(Array.isArray(v))env.initialize(env.field(at,key,f.name).address,f.canonical,v);else env.field(at,key,f.name).value=v;});return;}env.cell(at,t).value=values;};
  // JavaScript owns all original static values; C reserves native typed zero objects.
- for(const row of dothrow.dothrowStaticInitializers(env))env.initialize(env.staticAddress(row.name),row.type,row.values);
+ for(const row of dothrow.dothrowStaticInitializers(env)){const at=env.staticAddress(row.name);env.initialize(at,row.type,row.values);services.initializedStatic?.(at,row.size);}
 
  env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
  env.nativeNamespace=createNativeAddressNamespace(env);

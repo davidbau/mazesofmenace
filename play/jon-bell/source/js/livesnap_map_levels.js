@@ -190,7 +190,13 @@ export const LEVEL_FLAGS = mapped('levelFlags', {
 const rectangle = (lx, hx, ly, hy, make = null) => record([['lowX', lx, int], ['highX', hx, int], ['lowY', ly, int], ['highY', hy, int]], make);
 const rect = rectangle('lx', 'hx', 'ly', 'hy');
 /** dest_area: where arrivals land (lx..hy) and the area they avoid (nlx..nhy). */
-export const arrivalDestination = record([['area', '', rect], ['exclusionArea', '', rectangle('nlx', 'nhx', 'nly', 'nhy')]]);
+const arrivalRectangles = record([['area', '', rect], ['exclusionArea', '', rectangle('nlx', 'nhx', 'nly', 'nhy')]]);
+// FIELDS 3.5: null means no arrival restriction. Keep an empty runtime area
+// (coordinate tests remain false) distinct from an explicit all-zero rectangle.
+export const arrivalDestination = {
+    enc: (v, ctx) => v && v.lx === undefined ? null : arrivalRectangles.enc(v, ctx),
+    dec: (w, ctx) => w === null ? {} : arrivalRectangles.dec(w, ctx),
+};
 export const ROOM = mapped('room', {
     id: null, bounds: rect, type: 'rtype', originalType: 'orig_rtype', lit: 'rlit',
     // mkroom.h needfill: FILL_NONE 0, FILL_NORMAL 1, FILL_LVFLAGS 2

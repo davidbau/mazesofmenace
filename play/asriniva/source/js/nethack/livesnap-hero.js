@@ -179,8 +179,12 @@ export function transferHero(environment, saved, entities, suspended) {
     else if(u.usick_type)hero.sicknessKinds=ailments.filter((_,i)=>u.usick_type&(1<<i));
     if(writing) {
         const entries=hero.achievements??[];
+        if(entries.length>=u.uachieved.length || new Set(entries.map(row=>row.achievement)).size!==entries.length)
+            throw Error('Invalid Livesnap achievement list');
         for(let i=0;i<u.uachieved.length;i++){
             const row=entries[i];
+            if(row && (row.achievement.startsWith('attained rank ') ? !['male','female'].includes(row.gender) : row.gender!=null))
+                throw Error('Invalid Livesnap achievement gender');
             u.uachieved[i]=row?enumIndex('achievement',row.achievement)*(row.gender==='female'?-1:1):0;
         }
     } else {

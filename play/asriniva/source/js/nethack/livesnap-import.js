@@ -15,7 +15,7 @@ import { writeOptions } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferWorld } from './livesnap-world.js';
 import { validateDocuments, validateReferences } from './livesnap-validation.js';
-import { installQueues, savedLevelQueues } from './livesnap-queues.js';
+import { installQueues, savedLevelQueues, validateTimers, validateLights } from './livesnap-queues.js';
 import { partitionBillObjects, writeEntities } from './livesnap-entities.js';
 
 // Validate the portable envelope before allocating a game or opening a file.
@@ -124,7 +124,24 @@ export function validateLivesnap(record, config = record?.config) {
     requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
     validateDocuments(manifest,global,levels,presentation);
     for (const part of Object.values(parts)) validateMapDescriptions(part, part.format === 'nethack-livesnap-level-1');
+    const {nextEntity, nextLightSource, nextDungeonBranch} = global.identity;
+    requireValue(BigInt(nextEntity) > 0n && BigInt(nextEntity) <= 0xffffffffn, 'entity allocation counter');
+    requireValue(nextLightSource === nextEntity, 'light allocation counter');
+    const {branches = {}, branchOrder = [], specialLevels = {}, specialLevelOrder = []} = global.dungeon;
+    const branchCount = Object.keys(branches).length;
+    requireValue(BigInt(nextDungeonBranch) === BigInt(branchCount), 'dungeon branch counter');
+    requireValue(branchOrder.length === branchCount && branchOrder.every((id,i) =>
+        branches[id]?.id === id && own(branches,'branch:'+i)), 'dungeon branch directory');
+    requireValue(specialLevelOrder.length === Object.keys(specialLevels).length && specialLevelOrder.every((id,i) =>
+        id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
+    for (const entry of global.commandContext.repeatCommand ?? []) {
+        if (entry.kind === 'key') requireValue(entry.character.codePointAt(0) <= 255, 'repeat command key');
+        if (entry.kind === 'integer') requireValue(entry.value >= -2147483648 && entry.value <= 2147483647, 'repeat command integer');
+        if (entry.kind === 'direction') requireValue(Object.values(entry.direction).every(n => n >= -128 && n <= 127), 'repeat command direction');
+    }
     validateReferences(manifest,parts);
+    validateTimers(global,levels,manifest.currentLevel);
+    validateLights(global,levels,manifest.currentLevel);
     return { config, enabledModules:[...enabledIds], global, levels, currentLevel: parts[manifest.currentLevel], presentation };
 }
 
@@ -352,8 +369,8 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     clock.start_timing=env.resolve('getnow')();
     // level_finalize_topology clears script coordinate offsets for regular play.
     G('gx').xstart=G('gy').ystart=0;
-    G('gh').hero_seq=Number(global.identity.heroSequence);
-    G('svt').timer_id=Number(global.identity.nextTimer);
+    G('gh').hero_seq=BigInt(global.identity.heroSequence);
+    G('svt').timer_id=BigInt(global.identity.nextTimer);
     env.resolve('set_uasmon')();
     env.resolve('reset_glyphmap')(2);
     env.resolve('max_rank_sz')();

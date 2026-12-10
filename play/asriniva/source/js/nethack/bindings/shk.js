@@ -31,8 +31,7 @@ export function createShkEnvironment(services){
   if(!t.includes('*')&&(t.startsWith('struct ')||t.startsWith('union '))){const name=t.replace(/^(struct|union) /,''),fields=schema.schema[name]?.fields;if(!Array.isArray(value)||!fields||value.length!==fields.length)throw Error('Review SHK record initializer '+t);value.forEach((v,i)=>{const f=fields[i];if(f.canonical.includes('[')||!f.canonical.includes('*')&&f.canonical.startsWith('struct '))initialize(env.field(at,name,f.name).address,f.canonical,v);else env.field(at,name,f.name).value=v;});return;}env.cell(at,t).value=value;
  };
  env.initialize=initialize;
- services.beginStatic?.();
- for(const row of shk.shkStaticInitializers(env)){const at=env.staticAddress(row.name);env.zero(at,row.size);if(row.values!==null)initialize(at,row.type,row.values);}
+ for(const row of shk.shkStaticInitializers(env)){const at=env.staticAddress(row.name);env.zero(at,row.size);if(row.values!==null)initialize(at,row.type,row.values);services.initializedStatic?.(at,row.size);}
  env.nativeFields=createNativeAddressFields(env,services,schema,decode,address);
  env.nativeNamespace=createNativeAddressNamespace(env);
  return env;

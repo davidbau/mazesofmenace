@@ -255,15 +255,7 @@ async function levelDesignWithCoordinateOrigin(name, ...args) {
         Object.assign(game.gy, { ystart: RUNTIME_COORDINATE_ORIGIN, ysize: ROWNO });
     }
     try {
-        const result = await SPLEV[`lspo_${name}`](...args.map(levelDesignLuaValue));
-        // A/B: row-pack extension exclusions at creation (FIELDS.md:358,1440).
-        // C sp_lev.c:5527-5560 instead retains each supplied rectangle.
-        if (name === 'exclusion') {
-            const zone = game.exclusion_zones.shift();
-            game.exclusion_zones.unshift(...Array.from({ length: zone.hy - zone.ly + 1 },
-                (_, row) => ({ ...zone, ly: zone.ly + row, hy: zone.ly + row })));
-        }
-        return result;
+        return await SPLEV[`lspo_${name}`](...args.map(levelDesignLuaValue));
     } finally {
         if (!constructionOriginIsActive) {
             Object.assign(game.level.flags, flags);
@@ -460,7 +452,7 @@ const OPERATIONS = {
         return true;
     },
     setLock: async (mod, oid, lock, known) => {
-        require_ok(Object.hasOwn(LOCKS, lock) && [undefined, null, true, false].includes(known), `bad lock "${lock}"`);
+        require_ok(typeof lock === 'string' && Object.hasOwn(LOCKS, lock) && [undefined, null, true, false].includes(known), `bad lock "${lock}"`);
         const obj = locateObjectAcrossCurrentLevel(oid)?.obj, type = ext_obj(obj);
         if (!type?.box || !type.mods.has(mod.id)) return false;
         Object.assign(obj, LOCKS[lock], known != null && { lknown: known ? 1 : 0 });
@@ -495,7 +487,8 @@ const OPERATIONS = {
         const mndx = monster_named(id)?.mndx;
         require_ok(ext_mon(mndx)?.mods.has(mod.id), `bad monster ${id}`);
         on_map(x, y);
-        inventory.forEach(object_otyp);
+        require_ok(Array.isArray(inventory), 'bad monster inventory');
+        for (const spec of inventory) object_otyp(spec);
         if (!goodpos(x, y, { data: permonstTemplate(mndx), mnum: mndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
             GP_AVOID_MONPOS)) return null;
         const mon = await makemon(mndx, x, y, NO_MINVENT | MM_NOMSG | (peaceful === false ? MM_ANGRY : 0));
@@ -600,7 +593,7 @@ const OPERATIONS = {
     // with hero or obstructed(x, y, true).  0 RNG.
     'map.setStructure': async (_, x, y, kind) => {
         const loc = on_map(x, y), { u } = game;
-        require_ok(kind in STRUCTURES, `bad kind "${kind}"`);
+        require_ok(typeof kind === 'string' && Object.hasOwn(STRUCTURES, kind), `bad kind "${kind}"`);
         const [typ, doormask] = STRUCTURES[kind], occupied = !!m_at(x, y) || !!game.level.levelObjects[x]?.[y];
         const here = x === u.ux && y === u.uy, water = loc.typ === POOL || loc.typ === MOAT;
         if (![STONE, VWALL, HWALL, SDOOR, DOOR, IRONBARS, ROOM, CORR, POOL, MOAT].includes(loc.typ)
@@ -626,7 +619,7 @@ const OPERATIONS = {
     // Turn rock, floor, a wall or water into floor or water, with NetHack's
     // own consequences for whoever and whatever is there.
     'map.setTerrain': async (_, x, y, kind) => {
-        const loc = on_map(x, y), typ = { floor: ROOM, pool: POOL, moat: MOAT }[kind];
+        const loc = on_map(x, y), typ = typeof kind === 'string' ? { floor: ROOM, pool: POOL, moat: MOAT }[kind] : undefined;
         require_ok(Number.isInteger(typ), `bad kind "${kind}"`);
         if (![STONE, ROOM, CORR, POOL, MOAT, VWALL, HWALL].includes(loc.typ) || loc.typ === typ) return false;
         set_square(x, y, typ, 0, 0);

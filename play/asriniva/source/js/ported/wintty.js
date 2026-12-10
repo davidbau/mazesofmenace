@@ -1221,7 +1221,7 @@ export function process_menu_window(window, cw, resume) {
     }
     function readChoice(read) {
         if (!C.readMenuChoice) return read();
-        return C.readMenuChoice(window, cw, resp, gacc, read, (input, keys, groups) => {
+        return C.readMenuChoice(window, cw, resp, gacc, !counting && resp_len === 0, read, (input, keys, groups) => {
             resp = C.localArray("char[128]", keys);
             gacc = C.localArray("char[128]", groups);
             return runMenu(input);

@@ -1,8 +1,8 @@
 // The tutorial sequesters the original character until the return level change.
 import { createNativeRecordViews } from './native/record-views.js';
-import { enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
+import { enumKey, gameGlobals } from './livesnap-state.js';
 import { transferHero } from './livesnap-hero.js';
-import { transferVitality } from './livesnap-world.js';
+import { transferVitality, writeObjectDiscoveries } from './livesnap-world.js';
 
 const wornSlots = {armor:1n,cloak:2n,helmet:4n,shield:8n,gloves:16n,boots:32n,shirt:64n,
     primaryWeapon:256n,quiver:512n,secondaryWeapon:1024n,amulet:65536n,leftRing:131072n,
@@ -23,12 +23,7 @@ export function transferTutorialSuspension(env, saved, actors) {
     }
     const disco=V.array('short',env.address(gg.gmst_disco),count);
     if (writing) {
-        const next=Array.from(G('svb').bases);
-        for (const key of wire.objectDiscoveries) {
-            const id=enumIndex('object',key);
-            const cls=env.ctypes.getField('struct objclass',env.requireGlobal('objects')+id*env.ctypes.size('struct objclass'),'oc_class','char');
-            disco[next[cls]++]=id;
-        }
+        writeObjectDiscoveries(wire.objectDiscoveries,disco,G('svb').bases);
     } else {
         for(const id of disco) if(id) wire.objectDiscoveries.push(enumKey('object',id));
     }

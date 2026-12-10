@@ -97,7 +97,7 @@ function restorePortablePrngStreamsAfterImportDraws(savedPrngStreams) {
     game.dispCtx = restoreIsaac64Stream(savedPrngStreams.display);
 }
 
-async function redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge(global, ctx, activeMons, colors, symbols) {
+async function redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge(global, ctx, activeMons, colors, symbols, visionClear = [], visionPointers) {
     // Redraw rebuilds visibility, but notice_all_mons must not rewrite the saved spotting history.
     const savedMonsterSpotting = activeMons.map(m => [m, m.mspotted, m.meverseen]);
     const savedObjectDiscovery = [...ctx.made.values()].filter(o => 'o_id' in o).map(o => [o, o.dknown]);
@@ -109,6 +109,10 @@ async function redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge
     if (symbols !== (game.iflags.customsymbols !== false)) reset_customsymbols();
     if (colors !== (game.iflags.customcolors !== false)) reset_customcolors();
     check_gold_symbol(); reglyph_darkroom(); vision_reset();
+    // Bubble movement can unblock a square still covered by a gas cloud.
+    // Replay the incremental grid's exceptions before deriving visibility.
+    for (const [x, y, clear] of visionClear) (clear ? unblock_point : block_point)(x, y);
+    if (visionPointers) restoreVisionPointerState(visionPointers);
     // Polymorphed hero after human-form self-genocide has uhp == -1; let docrt paint live status.
     const polyDead = (game.u.uhp | 0) === -1 && (game.u.umonnum | 0) !== (game.u.umonster | 0);
     if (polyDead) game.u.uhp = 0;
@@ -140,7 +144,7 @@ import { GameMap, newobj, copy_you } from './game.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import { permonstTemplate, align_shift_cache } from './makemon.js';
 import { clear_level_structures, _engr_map, _gm_migrating } from './mklev.js';
-import { vision_reset } from './vision.js';
+import { vision_reset, vision_debug_snapshot, does_block, block_point, unblock_point, restoreVisionPointerState } from './vision.js';
 import { docrt, newclipping, _show_remembered_glyph, show_glyph_cell, show_detected_monster_glyph, show_warning_glyph, _show_swallow_sym, capture_painted_frame, reglyph_darkroom, invalidate_map_row } from './display.js';
 import { bot, timebot, check_gold_symbol } from './botl.js';
 import { assign_graphics } from './symbols.js';
@@ -641,6 +645,12 @@ const r1WipeWire = (w, dec) => w && {
     ...mapEntries(['cell', 'over', 'overDel'].filter(k => w[k]), k => [k, dec ? new Map(w[k]) : [...w[k]]]),
 };
 function presentationDocument(level, topline, ctx) {
+    const vision = vision_debug_snapshot();
+    const [alignmentMove, alignmentLevel] = align_shift_cache();
+    const visionClear = [];
+    for (const [y, row] of vision.clear.entries())
+        for (let x = 0; x < COLNO; x++)
+            if (Number(row[x]) !== Number(!does_block(x, y))) visionClear.push([x, y, Number(row[x])]);
     const painted = (game._inMovemonMore ? game._paintedSnapshot : capture_painted_frame())?.cells;
     const drawnGlyphs = [], buffer = [], standing = game._toplEmptyAfterSuppress ? null : game._msg_history?.at(-1);
     for (let y = 0; y < ROWNO; y++) {
@@ -663,6 +673,11 @@ function presentationDocument(level, topline, ctx) {
         // A glyph can still occupy nul_gbuf's literal blank, or have paint from an earlier
         // symset/colour option. Glyph identity alone cannot describe these tty cells.
         extensions: { [TTY_EXTENSION]: structuredClone({
+            // Tutorial exit rewinds moves, making an older alignment cache live again.
+            ...game.gg.gmst_stored && { tutorialAlignment: [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`] },
+            ...visionClear.length && { visionClear },
+            // Air's incremental boundary pointers need not equal a fresh rebuild.
+            ...Is_airlevel(game.u.uz) && { visionPointers: { left: vision.left, right: vision.right } },
             screen: game._screen_output, unwrappedMessages: [...game._getlin_hist ?? []],
             fields: mapEntries(TTY_FIELDS.filter(k => game[k] !== undefined), k => [k, ttyField(k, game[k], -game._msg_history.length)]),
             options: mapEntries(TTY_OPTIONS.filter(k => game.iflags[k] !== undefined), k => [k, game.iflags[k]]),
@@ -1055,7 +1070,8 @@ export async function importPortableSave(record) {
     // zap.c makewish defers only after getlin reports a gone terminal.
     if (game.context.resume_wish) game.iflags.term_gone = 1;
     adj_erinys(game.u.ualign.abuse);
-    const { monsterAlignmentCacheMove: cachedOn, monsterAlignmentCacheSpecialLevel: special } = global.commandContext;
+    const [cachedOn, special] = presentation?.extensions?.[TTY_EXTENSION]?.tutorialAlignment
+        ?? [global.commandContext.monsterAlignmentCacheMove, global.commandContext.monsterAlignmentCacheSpecialLevel];
     align_shift_cache([Number(cachedOn), game._sp_levchn.find(lev => special && `level:${ledger_no(lev.dlevel)}` === special) ?? null]);
     for (const part of Object.values(parts)) if (part.entities) restoreEntityRecords(part, ctx);
     game.migrating_mons = monChain.dec(global.ordering.migratingMonsters, ctx);
@@ -1128,7 +1144,7 @@ export async function importPortableSave(record) {
     game.iflags.terrain_typ = MAX_TYPE;
     // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
     for (const k of Object.keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(k)) delete game[k];
-    await redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge(global, ctx, activeMons, colors, symbols);
+    await redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge(global, ctx, activeMons, colors, symbols, presentation?.extensions?.[TTY_EXTENSION]?.visionClear, presentation?.extensions?.[TTY_EXTENSION]?.visionPointers);
     // Applying saved glyphs is part of the redraw, not newly discovered terrain to announce.
     game.program_state.in_docrt = true;
     try { restoreMapMemoryAndDrawnGlyphs(game.level, parts[manifest.currentLevel].map, presentation?.drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) }); }

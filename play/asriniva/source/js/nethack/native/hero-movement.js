@@ -1245,6 +1245,8 @@ function findtravelpath(mode)
     }
     found: {
     if (Number(Boolean(C.u.tx != C.u.ux || C.u.ty != C.u.uy))) {
+        const stepX = Array.from({length: C.N_DIRS}, (_, dir) => C.xdir[C.dirs_ord[dir]]);
+        const stepY = Array.from({length: C.N_DIRS}, (_, dir) => C.ydir[C.dirs_ord[dir]]);
         let travel = C.nativeTravelGrid(80,21);
         let travelstepx = C.nativeTravelGrid(2,1680);
         let travelstepy = C.nativeTravelGrid(2,1680);
@@ -1287,8 +1289,8 @@ function findtravelpath(mode)
                 let alreadyrepeated = C.char(C.FALSE);
 
                 for (dir = ((0)|0); dir < dirmax; ++dir) {
-                    let nx = C.short(x + C.xdir[C.dirs_ord[dir]]);
-                    let ny = C.short(y + C.ydir[C.dirs_ord[dir]]);
+                    let nx = C.short(x + stepX[dir]);
+                    let ny = C.short(y + stepY[dir]);
 
                     /*
                      * When guessing and trying to travel as close as possible

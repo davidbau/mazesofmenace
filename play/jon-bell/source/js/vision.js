@@ -126,6 +126,12 @@ const cs_rmax1 = new Int16Array(ROWNO);
 for (const table of [viz_clear, left_ptrs, right_ptrs, cs_buf0, cs_buf1, cs_rmin0, cs_rmax0, cs_rmin1, cs_rmax1]) {
     stateRoot(() => table);
 }
+// Livesnap state restoration; incremental edge pointers retain their history.
+export function restoreVisionPointerState({ left, right }) {
+    for (let y = 0; y < ROWNO; y++) {
+        left_ptrs[y].set(left[y]); right_ptrs[y].set(right[y]);
+    }
+}
 function mark_visible_range(row, left, right, markMin = true, markMax = true) {
     if (left > right)
         return;

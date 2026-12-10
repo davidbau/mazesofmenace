@@ -31,6 +31,19 @@ const admissions = new Set(['cmd_before','hero_step','hero_kick','hero_climb','p
     'monster_attack_hero','attack_monster','hero_attack_monster']);
 const handled = new Set(['chat','monster_lifesave']);
 const notifications = new Set(['hero_bump','pickup','monster_killed','level_leave','level_travel','end_turn']);
+const branchFields = new Set(['id','nativeRole','displayName','rulesName','conducts','direction','levels']);
+const levelFields = new Set(['id','displayName','completionState','waterNames','stashState','floatState','reflectionState','build']);
+const branchId = /^[a-z][a-z0-9-]{1,31}$/;
+const displayName = value => typeof value === 'string' && /^[ -~]{1,40}$/.test(value);
+
+function validWaterName(entry) {
+    if (typeof entry?.name !== 'string' || !/^[a-z][a-z ]{0,29}$/.test(entry.name)) return false;
+    const area = entry.area;
+    if (area === undefined) return true;
+    if (!Array.isArray(area) || area.length !== 4 || !area.every(Number.isInteger)) return false;
+    const [x1,y1,x2,y2] = area;
+    return x1 >= 0 && x1 <= x2 && x2 < 80 && y1 >= 0 && y1 <= y2 && y2 < 21;
+}
 
 export function installExtensions(choices, namespaces, host, recordStateWrite, observeState) {
     const hooks = new Map(), definitions = new Map(), builders = new Map(), notices = [];
@@ -38,6 +51,14 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
     const types = { object: new Map(), monster: new Map(), artifact: new Map() };
     let entities = { object: new Map(), monster: new Map(), artifact: new Map() };
     const apis = new Map();
+    function readState(id, key) {
+        const data = states.get(id);
+        return Object.hasOwn(data, key) ? data[key] : undefined;
+    }
+    // Values are private JSON copies. Replace the map entry so checkpoints retain its prior contents.
+    function writeState(id, key, value) {
+        states.set(id, { ...states.get(id), [key]: value });
+    }
     const modules = [], objectTypes = [], monsterTypes = [], artifactTypes = [];
     const owners = new Set(), segments = /^[a-z][a-z0-9_]{1,31}$/;
     for (const { id, version, replaces } of choices) {
@@ -60,7 +81,11 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         }
         if (replaces && ns.definition?.nativeRole !== replaces)
             throw new TypeError(id + ': definition does not match replaces');
-        if (ns.definition) {
+        if (ns.definition !== undefined) {
+            if (!ns.definition || Object.keys(ns.definition).some(key => !branchFields.has(key))
+                || typeof ns.definition.id !== 'string' || !branchId.test(ns.definition.id)
+                || !displayName(ns.definition.displayName) || (ns.definition.rulesName !== undefined && !displayName(ns.definition.rulesName)))
+                throw TypeError(id + ': invalid Sokoban definition');
             const { nativeRole, direction, levels } = ns.definition;
             if (nativeRole !== 'sokoban' || direction !== 'up' || !Array.isArray(levels) || levels.length < 1 || levels.length > 5)
                 throw new TypeError(id + ': invalid Sokoban definition');
@@ -82,10 +107,13 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             }
             const stateKeys = {floatState:new Set(), reflectionState:new Set(), stashState:new Set()};
             for (const level of levels) {
-                if (typeof level.id !== 'string' || !/^[a-z][a-z0-9-]{1,31}$/.test(level.id)
+                if (Object.keys(level).some(key => !levelFields.has(key)) || typeof level.id !== 'string' || !branchId.test(level.id)
+                    || (level.displayName !== undefined && !displayName(level.displayName))
                     || ids.has(level.id) || nativeLevels.has(level.id) || typeof level.build !== 'function')
                     throw new TypeError(id + ': invalid level ' + level.id);
                 ids.add(level.id);
+                if (level.waterNames !== undefined && (!Array.isArray(level.waterNames) || !level.waterNames.length
+                    || !Array.from(level.waterNames).every(validWaterName))) throw TypeError(id + ': invalid waterNames for ' + level.id);
                 registerProgressKey(level.completionState, 'completionState');
                 for (const [field, used] of Object.entries(stateKeys)) {
                     const key = level[field];
@@ -111,8 +139,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         const api = Object.assign(Object.create(null), typeof host === 'function' ? host(id, namespace) : host, {
             state: {
                 get(key) {
-                    const data = states.get(id);
-                    const value = Object.hasOwn(data, key) ? cloneValue(data[key]) : undefined;
+                    const stored = readState(id, key);
+                    const value = stored === undefined ? undefined : cloneValue(stored);
                     observeState?.(id, 'get', key, value);
                     return value;
                 },
@@ -120,9 +148,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                     key = String(key);
                     const copy = cloneValue(value);
                     validate({ [key]: copy }, 4);
-                    // Getters return private copies, so command checkpoints can
-                    // retain this module's previous state until it is replaced.
-                    states.set(id, { ...states.get(id), [key]: copy });
+                    writeState(id, key, copy);
                     observeState?.(id, 'set', key, copy);
                     recordStateWrite?.(id,key,copy);
                 }
@@ -151,7 +177,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
     }
     const identities = { modules, objectTypes, monsterTypes, artifactTypes };
     return {
-        definitions, builders, notices, apis, identities,
+        definitions, builders, notices, apis, identities, readState, writeState,
         shareCommandState(target) { target.useCommandState(states, entities); },
         useCommandState(maps, labels) { states = maps; entities = labels; },
         hasListeners: event => hooks.has(event),
@@ -172,7 +198,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         exportState() {
             return !modules.length ? undefined : cloneValue({ ...identities, moduleState: Object.fromEntries(states) });
         },
-        restoreState(saved) {
+        restoreState(saved, {builderReplay = false} = {}) {
             const sorted = value => Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object'
                 ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value;
             for (const key of Object.keys(identities)) {
@@ -183,7 +209,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             if (replacements.length !== modules.length) throw new TypeError('Invalid saved module state count');
             for (const [id, data] of replacements) {
                 const module = modules.find(item => item.id === id);
-                if (!module || data?.__host_enabled !== true) throw new TypeError('Invalid saved module ' + id);
+                if (!module || (!builderReplay && data?.__host_enabled !== true)) throw new TypeError('Invalid saved module ' + id);
                 if (Object.hasOwn(data, 'schema_version') && data.schema_version !== module.version)
                     throw new TypeError(id + ': saved version ' + data.schema_version + ', installed ' + module.version);
                 validate(data, 4);

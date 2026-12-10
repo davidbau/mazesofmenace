@@ -157,7 +157,7 @@ export function createObjnamEnvironment(services,L,state){
     C.declareStatic=(name,t,initial)=>{
         if(state.statics.has(name))return;
         if(arrayType(t)){
-            if(clean(t).startsWith('char[')){const p=services.staticStorage(name);services.heap().fill(0,p,p+size(t));services.heap().set(services.heap().slice(address(initial),address(initial)+size(t)),p);state.statics.set(name,{value:p});}
+            if(clean(t).startsWith('char[')){const p=services.staticStorage(name);services.heap().fill(0,p,p+size(t));services.heap().set(services.heap().slice(address(initial),address(initial)+size(t)),p);services.moduleKey.memory?.rememberCommandStatic?.(p,size(t));state.statics.set(name,{value:p});}
             else state.statics.set(name,{value:tablePointer(initial,0,arrayType(t)[1]+arrayType(t)[3])});
         }else{let value=C.castScalar(initial,t);state.statics.set(name,{get value(){return value;},set value(v){value=C.castScalar(v,t);}});}
     };

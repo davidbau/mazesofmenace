@@ -12,7 +12,7 @@ import { buildExtensionImports, createExtensionCatalogue } from './js/nethack/ex
 import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.js';
 
 const stateKey = 'vfs:/teleport-standalone-state.json';
-const resumableEndTurnActions = new Set(['stateWrite', 'rn2', 'step', 'reflect', 'unreflect']);
+const resumableEndTurnActions = new Set(['stateWrite', 'rn2', 'displayRn2', 'step', 'reflect', 'unreflect']);
 
 function drainRngLog(filesystem) {
     const node = filesystem.root.children.get('rng.log');
@@ -339,10 +339,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 throw reachedRestoredCommand;
             }
         }
+        const boundary = nextKey === keys.length && { command: isCommand,
+            frame: opened.program.terminal.frames.at(-1), rng: env.state('rnd').rng_call_count };
         const startupPage = position < 0 && env.extensions.installed && !extensionCalls.length && env.waitingForSpace?.page;
         if (nextKey === keys.length && !isCommand && !insideEditor
             && allowPreview && (!retry || opened.program.environment.filePagerDepth)
-            && env.waitingForSpace && !rebuildSave && pendingSpaces.length < 8
+            && env.waitingForSpace && !rebuildSave && pendingSpaces.length < (env.waitingForSpace.page?.file ? 16 : 8)
             // A module waiting on its own prompt still needs the player's actual response.
             && (!usesExtensions() || startupPage || (position >= 0 && branchStart === null && env.waitingForSpace.message
                 && extensionCalls.every(entry => Object.hasOwn(entry,'value'))))) {
@@ -350,13 +352,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (storage && files === undefined) files = JSON.stringify(opened.program.environment.captureFiles(opened.baseline));
             const env = opened.program.environment, wait = env.waitingForSpace;
             if (wait.page) env.pendingTextPage = wait.page;
-            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait });
+            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary });
             phase = 'terminal';
-            keys += ' ';
+            keys += wait.previewKey;
         }
         if (nextKey === keys.length) {
-            lastRead = { command: isCommand, frame: opened.program.terminal.frames.at(-1),
-                rng: opened.program.environment.state('rnd').rng_call_count };
+            lastRead = boundary;
             phase = isCommand ? 'command' : 'prompt';
             throw waiting;
         }
@@ -441,8 +442,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return opened.program.run(['-u', opened.name], { programName: 'nethack' });
     }
 
-    function rewindCommand() {
-        if (!opened || !retry?.()) return false;
+    function rewindCommand(discardReadFile = false) {
+        if (!opened || !retry?.(discardReadFile)) return false;
         nextKey = retryOffset;
         extensionIndex = retryExtensionIndex;
         const env = opened.program.environment;
@@ -482,7 +483,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     else if (env?.resumeLineInput) env.resumeLineInput();
                     else if (env?.resumePositionInput) env.resumePositionInput(keys.at(-1));
                 } finally { insideEditor = false; }
-                if (rewindCommand()) {
+                if (rewindCommand(true)) {
                     checkedRead = lastRead;
                     status = resumeCommand();
                 } else status = restart();
@@ -584,8 +585,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 if (typeof key !== 'string' || key.length !== 1) throw TypeError('Expected one key');
                 if (pendingSpaces.length) {
                     const head = pendingSpaces[0], offset = keys.length - pendingSpaces.length;
-                    if (head.wait.rejects(recorderKey(key.charCodeAt(0)))) {
-                        head.wait.ring();
+                    const nextPage = key === '>' && head.wait.nextPageStays;
+                    if (nextPage || head.wait.rejects(recorderKey(key.charCodeAt(0)))) {
+                        if (!nextPage) head.wait.ring();
                         keys = keys.slice(0,offset) + key + keys.slice(offset);
                         nextKey++;
                         return {...head.observation,rng:[],animationFrames:[]};
@@ -595,15 +597,27 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     // read-only window. Preserve the actual tty response and input tape.
                     const closedPage = pendingSpaces.length === 1 && pendingPhase === 'command'
                         && head.wait.page?.destroyed && (code === 10 || code === 27) && head.wait.acknowledge(code);
-                    const messageReturn = head.wait.acceptMessageReturn(code);
-                    if (closedPage || messageReturn) {
+                    // The file reader only tests for Escape between pages. The next
+                    // wait in that window resets morc before reading another key.
+                    const page = head.wait.page;
+                    const pageReturn = code === 10 && page?.file && page.destroyed === undefined
+                        && pendingSpaces[1]?.wait.page?.window === page.window;
+                    const acceptedReturn = pageReturn || head.wait.acceptMessageReturn(code);
+                    if (closedPage || acceptedReturn) {
                         keys = keys.slice(0,offset) + key + keys.slice(offset+1);
                     }
-                    if (key === ' ' || closedPage || messageReturn) {
+                    if (key === head.wait.previewKey || closedPage || acceptedReturn) {
                         pendingSpaces.shift();
                         if (pendingSpaces.length) return pendingSpaces[0].observation;
                         phase = pendingPhase;
                         return observationAtBoundary();
+                    }
+                    if (page?.file && retryOffset <= offset && rewindCommand(true)) {
+                        keys = keys.slice(0,offset) + key;
+                        pendingSpaces.length = 0;
+                        checkedRead = head.read;
+                        files = undefined;
+                        return advance(true);
                     }
                     discardPending();
                     phase = 'prompt';
@@ -675,7 +689,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         } else if (error !== waiting) throw error;
                     }
                 }
-                const record = exportLivesnap(opened.program, config, { inputSequence: Number(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + keys.length,
+                const record = exportLivesnap(opened.program, config, { inputSequence: BigInt(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + BigInt(keys.length),
                     screen: decodeFrame(point.frame) });
                 const serialized = JSON.stringify(record);
                 if (serialized.length <= exportBudget) {

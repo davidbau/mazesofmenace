@@ -148,6 +148,7 @@ export function enableOptions(environment, layouts) {
     const cmd = nativeViews.record('struct instance_globals_c', environment.requireGlobal('gc')).Cmd;
     // Identify only the layout switches which affect this key in reset_commands.
     environment.commandBindingLayout = key => {
+        if (key === 32) return 'space';
         const ascii = key & 127;
         if (cmd.num_pad) {
             if (key === 176 && cmd.pcHack_compat) return 'pc meta-0';

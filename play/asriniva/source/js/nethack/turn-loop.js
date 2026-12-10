@@ -223,6 +223,11 @@ export function connectTurnPolicies({turn,commandInput,monsters,monsterMovement,
   const attackHero=monsterAttack.native.mattacku;
   const attackMonster=monsterCombat.native.mattackm;
   const hero=heroMovement.context;
+  hero.closed_door=actions.closed_door;
+  hero.sobj_at=(type,x,y)=>{
+   const address=itemLists.floor(type,x,y);
+   return address && sharedState.nativeRecords.record('struct obj',address);
+  };
   const moveHero=hero.nativeMovement.domove;
   Object.assign(moveHero,{nativeState:sharedState,nativeDirect:true});
   hero.do_attack=heroCombat.context.nativeNamespace.do_attack;

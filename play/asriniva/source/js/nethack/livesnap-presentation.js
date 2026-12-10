@@ -52,14 +52,14 @@ function transferStatusOptions(env, display, writing) {
         env.resolve('clear_status_hilites')();
         for(let n=0;n<gc.cond_hilites.length;n++)gc.cond_hilites[n]=0n;
         for(const rule of display.statusHighlightRules??[]){
-            if(!env.resolve('parse_status_hl1')(env.services.literal(rule),1))throw Error('Invalid status highlight '+rule);
+            if(!env.resolve('parse_status_hl1')(env.services.literal(encodeNativeText(rule)),1))throw Error('Invalid status highlight '+rule);
         }
     }else{
         if(changed)display.statusConditions=enabled;
         const prefix='OPTIONS=hilite_status: ';
         for(const line of optionLines(env,'count_status_hilites','all_options_statushilites')){
             if(!line.startsWith(prefix))throw Error('Unexpected status highlight '+line);
-            (display.statusHighlightRules??=[]).push(line.slice(prefix.length));
+            (display.statusHighlightRules??=[]).push(decodeNativeText(line.slice(prefix.length)));
         }
     }
 }

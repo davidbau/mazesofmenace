@@ -903,7 +903,11 @@ export function getpos(ccp, force, goal, saved)
         }
 
         // A rebound direction can invoke another UI. Resume that action with its caller.
-        if (cursorOnly && c !== 60 && c !== 62 && c !== 32 && c !== 10 && c !== 13) return;
+        if (cursorOnly && c !== 60 && c !== 62 && c !== 32 && c !== 10 && c !== 13) {
+            if (!force || C.redraw_cmd(c)) return;
+            for (let key = C.NHKF_GETPOS_SELF; key <= C.NHKF_GETPOS_MOVESKIP; key++)
+                if (c === C.gc.Cmd.spkeys[key]) return;
+        }
         if (c == C.gc.Cmd.spkeys[C.NHKF_GETPOS_HELP] || C.redraw_cmd(c)) {
             /* '?' will redraw twice, first when removing popup text window
                after showing the help text, then to reset highlighting */

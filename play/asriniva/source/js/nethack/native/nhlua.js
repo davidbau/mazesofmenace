@@ -2364,8 +2364,9 @@ function nhl_loadlua(L, fname)
                     /* normal case, newline is present */
                     (ct = C.cast("i64",(C.binary("i64","+",C.pointerDifference(nl,bufin,1),1n))));
                     /* +1: keep the newline */
-                    for ((p = C.cast({"pointer":"char"},bufin)); C.truth(Number(p <= nl)); (p = C.cast({"pointer":"char"},C.binary({"pointer":"char"},"+",p,1))))
-                    writeAt_i8(C.post(()=>bufout,()=>(bufout = C.cast({"pointer":"char"},C.binary({"pointer":"char"},"+",bufout,1)))),readAt_i8(C.post(()=>bufin,()=>(bufin = C.cast({"pointer":"char"},C.binary({"pointer":"char"},"+",bufin,1))))));
+                    if (bufout !== bufin) C.copy(bufout, bufin, Number(ct));
+                    bufout = C.offset(bufout, Number(ct), 1);
+                    bufin = C.offset(nl, 1, 1);
                     if (C.truth(Number(C.cast("i32",readAt_i8(bufin)) === 13)))
                     ((bufin = C.cast({"pointer":"char"},C.binary({"pointer":"char"},"+",bufin,1))),(ct = C.cast("i64",C.binary("i64","+",ct,1n))));
                     /* update for next loop iteration */

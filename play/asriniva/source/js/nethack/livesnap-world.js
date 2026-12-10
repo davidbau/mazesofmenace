@@ -8,6 +8,20 @@ const spellDirections = ['not applicable','non-directional','immediate','ray'];
 const weaponDirections = ['none','piercing','slashing','piercing and slashing','whacking',
     'piercing and whacking','slashing and whacking','piercing, slashing, and whacking'];
 
+export function writeObjectDiscoveries(keys, disco, classBases) {
+    const bases = Array.from(classBases), next = bases.slice();
+    let previous = -1;
+    if (new Set(keys).size !== keys.length) throw Error('Duplicate Livesnap object discovery');
+    for (let i=0;i<disco.length;i++) disco[i]=0;
+    for (const key of keys) {
+        const id = enumIndex('object',key);
+        const cls = bases.findLastIndex(start => start <= id);
+        if (cls < 0 || cls < previous) throw Error('Invalid Livesnap object discovery '+key);
+        disco[next[cls]++] = id;
+        previous = cls;
+    }
+}
+
 function flags(raw, wire, fields, writing) {
     for (const [key,field] of Object.entries(fields)) {
         if (writing) raw[field] = Number(Boolean(wire[key]));
@@ -67,7 +81,6 @@ export function transferWorld(environment, saved) {
     const descriptions = requireGlobal('obj_descr');
     const types=environment.extensionTypes?.groups;
     const allObjects=types ? [...objectSlots,...types.object] : objectSlots;
-    const discovery = [];
     for (const slot of allObjects) {
         const obj = row('struct objclass', objects, slot.cIndex);
         const named = Object.hasOwn(slot,'stateKind');
@@ -107,19 +120,23 @@ export function transferWorld(environment, saved) {
         if (!named) continue;
         const known = writing ? knowledge.objectTypeKnowledge[slot.key] : (knowledge.objectTypeKnowledge[slot.key]={});
         flags(obj,known,{nameKnown:'oc_name_known',encountered:'oc_encountered'},writing);
-        if (writing) obj.oc_uname=known.userName ? memory.cstring(encodeNativeText(known.userName)) : 0;
-        else if (obj.oc_uname) known.userName=decodeNativeText(text(obj.oc_uname));
+        if (writing) {
+            if (known.userName?.includes('\0')) throw Error('Invalid Livesnap object type name');
+            obj.oc_uname=known.userName == null ? 0 : memory.cstring(encodeNativeText(known.userName));
+        } else if (obj.oc_uname) known.userName=decodeNativeText(text(obj.oc_uname));
         for (const kind of ['buy','sell']) {
             const min = 'oc_'+kind+'_minseen', max = 'oc_'+kind+'_maxseen';
             const low = kind+'PriceMinimumSeen', high = kind+'PriceMaximumSeen';
             if (writing) {
+                if ((known[low] == null) !== (known[high] == null)
+                    || (known[low] != null && BigInt(known[low]) > BigInt(known[high])))
+                    throw Error('Invalid Livesnap '+kind+' price bounds for '+slot.key);
                 obj[min]=BigInt(known[low]??'18446744073709551615');
                 obj[max]=BigInt(known[high]??0);
             } else if (obj[min]<=obj[max]) {
                 known[low]=String(obj[min]); known[high]=String(obj[max]);
             }
         }
-        if (writing && knowledge.objectDiscoveries.includes(slot.key)) discovery[slot.cIndex]=obj.oc_class;
     }
     if (writing) {
         // Rebuild the class starts which o_init computes at new-game time.
@@ -135,14 +152,7 @@ export function transferWorld(environment, saved) {
             if(!starts[cls])starts[cls]=starts[cls+1];
         environment.resolve('init_oclass_probs')();
         // disco[] reserves one contiguous slice per class, even with empty slots.
-        const bases = global('svb').bases;
-        const used = new Map();
-        for(let i=0;i<svd.disco.length;i++) svd.disco[i]=0;
-        for(const key of knowledge.objectDiscoveries??[]) {
-            const id=enumIndex('object',key), cls=discovery[id];
-            const n=used.get(cls)??0;
-            svd.disco[bases[cls]+n]=id; used.set(cls,n+1);
-        }
+        writeObjectDiscoveries(knowledge.objectDiscoveries??[],svd.disco,starts);
     } else for(let i=0;i<svd.disco.length;i++) {
         if(svd.disco[i]) knowledge.objectDiscoveries.push(enumKey('object',svd.disco[i]));
     }
@@ -156,6 +166,9 @@ export function transferWorld(environment, saved) {
         const wire=writing?progress.artifacts[art.key]:(progress.artifacts[art.key]={});
         flags(info,wire,artifactFlags,writing);
     }
+    if(writing && new Set(progress.artifactDiscoveryOrder).size !== (progress.artifactDiscoveryOrder?.length??0))
+        throw Error('Duplicate Livesnap artifact discovery');
+    if(writing && progress.artifactDiscoveryOrder?.length>artDiscovery.length)throw Error('Invalid Livesnap artifact discovery count');
     if(writing)for(let i=0;i<artDiscovery.length;i++)artDiscovery[i]=progress.artifactDiscoveryOrder?.[i]?
         (environment.extensionTypes?.find('artifact',progress.artifactDiscoveryOrder[i])?.cIndex ?? enumIndex('artifact',progress.artifactDiscoveryOrder[i])):0;
     else for(let i=0;i<artDiscovery.length && artDiscovery[i];i++)
@@ -221,13 +234,19 @@ export function transferWorld(environment, saved) {
     if(writing)storeText(tune,progress.castleTune); else progress.castleTune=text(tune);
     const gf=global('gf');
     if(writing) {
+        const preferred=text(global('svp').pl_fruit), launchNames=new Map();
+        for(let fruit=gf.ffruit;fruit;fruit=fruit.nextf)launchNames.set(fruit.fid,text(fruit.fname));
         gf.ffruit=0;
         for(const fruit of [...overlays.fruits].reverse()){
             const rec=views.record('struct fruit',memory.calloc(1,ctypes.size('struct fruit')));
-            rec.fid=Number(fruit.id.slice(6));storeText(rec.fname,fruit.name);
+            rec.fid=Number(fruit.id.slice(6));
+            if(fruit.name.includes('\0'))throw Error('Invalid Livesnap fruit name');
+            const original=fruit.id===saved.commandContext.currentFruit?preferred:launchNames.get(rec.fid);
+            if(original!==undefined && fruit.name===decodeNativeText(original))memory.writeString(rec.fname.address,original);
+            else storeText(rec.fname,fruit.name);
             rec.nextf=gf.ffruit;gf.ffruit=rec;
         }
-    } else for(let fruit=gf.ffruit;fruit;fruit=fruit.nextf)overlays.fruits.push({id:'fruit:'+fruit.fid,name:text(fruit.fname)});
+    } else for(let fruit=gf.ffruit;fruit;fruit=fruit.nextf)overlays.fruits.push({id:'fruit:'+fruit.fid,name:decodeNativeText(text(fruit.fname))});
     const topology = svd.dungeon_topology;
     const count = global('svn');
     const dungeonFields={entryLevelNumber:'entry_lev',reachedLevelNumber:'dunlev_ureached',levelCount:'num_dunlevs',

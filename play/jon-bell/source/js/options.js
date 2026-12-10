@@ -5705,9 +5705,11 @@ export function add_menu_cmd_alias(from_ch, to_ch) {
     game.mapped_menu_cmds ??= '';
     game.mapped_menu_op ??= '';
     if (game.n_menu_mapped >= 32) {
-        // C pline() can block here. This synchronous startup bridge cannot
-        // yet represent that window lifecycle; do not silently drop the effect.
-        throw new Error('menu-map overflow requires the startup message lifecycle');
+        // Both callers parse the rc before windows are initialized. Queue C's
+        // raw pline with the rc diagnostics so their file order is preserved;
+        // without a diagnostic wait, startup clears it before the first input.
+        (game._config_errors ||= []).push({ pline: 'out of menu map space.' });
+        return;
     }
     game.mapped_menu_cmds += String.fromCharCode(from_ch & 0xff);
     game.mapped_menu_op += String.fromCharCode(to_ch & 0xff);
