@@ -662,11 +662,7 @@ export function lookat(x, y, buf, monbuf)
             C.Strcpy(buf, "unexplored area");
         }
     } else if (C.glyph_is_cmap(glyph)) {
-        const description = C.mapDescriptionText?.(x,y);
-        if (description) {
-            C.Strcpy(buf,description);
-            return 0;
-        }
+        if (C.writeMapDescription?.(x, y, buf)) return 0;
         let amsk;
         let algn;
         let symidx = C.glyph_to_cmap(glyph);
@@ -2579,7 +2575,15 @@ export function dohelp()
     C.copyAnything(any, C.cg.zeroany); /* zero all bits */
     C.start_menu(tmpwin, C.MENU_BEHAVE_STANDARD);
 
+    const notices = C.extensionNotices?.() ?? [];
     for (i = 0; help_menu_items[i].text; i++) {
+        if (help_menu_items[i].f === "docontact") {
+            for (const [index, notice] of notices.entries()) {
+                any.a_int = help_menu_items.length + index + 1;
+                C.add_menu(tmpwin, C.nul_glyphinfo, any, 0, 0, C.ATR_NONE, clr,
+                           notice.title, C.MENU_ITEMFLAGS_NONE);
+            }
+        }
         if (!C.wizard && C.functionAddress(help_menu_items[i].f) == C.functionAddress("dispfile_debughelp"))
             continue;
         if (C.sysopt.hideusage && C.functionAddress(help_menu_items[i].f) == C.functionAddress("dispfile_usagehelp"))
@@ -2602,7 +2606,16 @@ export function dohelp()
     if (n > 0) {
         sel = selected.value[0].item.a_int - 1;
         C.free(selected.value);
-        C.callHelp(C.functionAddress(help_menu_items[sel].f));
+        if (sel < help_menu_items.length) C.callHelp(C.functionAddress(help_menu_items[sel].f));
+        else {
+            const lines = notices[sel - help_menu_items.length].text.split("\n");
+            if (lines.at(-1) === "") lines.pop();
+            C.tty_clear_nhwindow(C.WIN_MESSAGE);
+            const win = C.create_nhwindow(C.NHW_TEXT);
+            for (const line of lines) C.putstr(win, 0, line);
+            if (lines.length) C.display_nhwindow(win, C.FALSE);
+            C.destroy_nhwindow(win);
+        }
     }
     return C.ECMD_OK;
 }

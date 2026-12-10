@@ -189,5 +189,5 @@ export function createStandaloneLua(environment, options = {}) {
     api.lua_isuserdata = (L, i) => [2, 7].includes(api.lua_type(L, i)) ? 1 : 0;
     api.lua_gc = (L, what, ...args) => Number(invoke(L, 'lua_gc', what, args[0] ?? 0, args[1] ?? 0, args[2] ??
         0)) | 0;
-    return { api, dispatch, counters: runtime.counters };
+    return { api, dispatch, counters: runtime.counters, peekGlobal: runtime.peekGlobal };
 }

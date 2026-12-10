@@ -1459,7 +1459,7 @@ export function familiar_level_msg()
 }
 
 /* destination *//* True if arriving via stairs/ladder *//* when falling to level, objects might tag along *//* True if arriving via magic portal */
-export function goto_level(newlevel, at_stairs, falling, portal)
+export function goto_level(newlevel, at_stairs, falling, portal, onArrivalError = undefined)
 {
     let l_idx, save_mode;
     let nhfp;
@@ -1971,9 +1971,15 @@ export function goto_level(newlevel, at_stairs, falling, portal)
     }
 
     C.pickup(1);
-    if (!C.program_state.gameover)
-        C.extensionLevelEvent?.('level_travel', {from:departure,
-            to:{dnum:C.u.uz.dnum, dlevel:C.u.uz.dlevel, x:C.u.ux, y:C.u.uy}, new_level:!!new_});
+    if (!C.program_state.gameover) {
+        try {
+            C.extensionLevelEvent?.('level_travel', {from:departure,
+                to:{dnum:C.u.uz.dnum, dlevel:C.u.uz.dlevel, x:C.u.ux, y:C.u.uy}, new_level:!!new_});
+        } catch (error) {
+            if (error?.canResumeArrival) onArrivalError?.(error);
+            throw error;
+        }
+    }
     return;
 }
 
@@ -2048,7 +2054,7 @@ export function schedule_goto(tolev, utotype_flags, pre_msg, post_msg)
 
 /* handle something like portal ejection */
 
-export function deferred_goto()
+export function deferred_goto(resumeArrival = undefined)
 {
     if (!C.on_level(C.addressOf(C.u, "uz"), C.addressOf(C.u, "utolev"))) {
         const dest = C.localStruct("d_level");
@@ -2061,7 +2067,10 @@ export function deferred_goto()
             C.pline1(C.gd.dfr_pre_msg);
         C.callLocal(goto_level, dest, !!(typmask & C.UTOTYPE_ATSTAIRS),
                    !!(typmask & C.UTOTYPE_FALLING),
-                   !!(typmask & C.UTOTYPE_PORTAL));
+                   !!(typmask & C.UTOTYPE_PORTAL), error => {
+                       if (!(typmask & C.UTOTYPE_RMPORTAL) && !C.gd.dfr_pre_msg && !C.gd.dfr_post_msg)
+                           resumeArrival?.(error, C.finishExtensionTransfer);
+                   });
         if (typmask & C.UTOTYPE_RMPORTAL) { /* remove portal */
             let t = C.t_at(C.u.ux, C.u.uy);
 

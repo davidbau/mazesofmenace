@@ -1,5 +1,5 @@
 import cmdAbi from './command-abi.json' with { type: 'json' };
-import { enumKey, enums, gameGlobals } from './livesnap-state.js';
+import { decodeNativeText, encodeNativeText, enumKey, enums, gameGlobals } from './livesnap-state.js';
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
 
@@ -16,7 +16,7 @@ export function readContext(env) {
         tin:{usedTurns:c.tin.usedtime,requiredTurns:c.tin.reqtime},spellbook:{remainingDelay:c.spbook.delay},
         takeoff:{remainingMask:String(c.takeoff.mask),currentMask:String(c.takeoff.what),remainingDelay:c.takeoff.delay,verb:text(c.takeoff.disrobing)},
         meal:{usedTurns:meal.usedtime,requiredTurns:meal.reqtime,nutritionPerTurnCode:meal.nmod},
-        engraving:{text:text(engr.text),type:['none','dust','engraving','burn','mark','blood','headstone'][engr.type],actionCount:engr.actionct,
+        engraving:{text:decodeNativeText(text(engr.text)),type:['none','dust','engraving','burn','mark','blood','headstone'][engr.type],actionCount:engr.actionct,
             position:coord(engr.pos),nextCharacterIndex:engr.nextc?Number(engr.nextc)-engr.text.address:0},
         warningTarget:{},polearm:{},splitObjects:{},tribute:{},novel:{passageCount:c.novel.count},achievementTracking:{},
         lifeLists:{seenUpClose:String(c.lifelist.total_seen_upclose),photographed:String(c.lifelist.total_photographed)},
@@ -173,7 +173,9 @@ export function writeContext(env, s, entities) {
     c.victual.piece=resolve('objects',s.meal.object);
     c.victual.o_id=c.victual.piece?.o_id??0;
     const engr=c.engraving, e=s.engraving;
-    env.memory.writeString(engr.text.address,e.text);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
+    const bytes=encodeNativeText(e.text);
+    if(bytes.length>=engr.text.length)throw Error('Livesnap engraving text exceeds its native field');
+    env.memory.writeString(engr.text.address,bytes);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
     engr.stylus=resolve('objects',e.stylus);engr.type=['none','dust','engraving','burn','mark','blood','headstone'].indexOf(e.type);
     engr.actionct=e.actionCount;[engr.pos.x,engr.pos.y]=e.position;
     for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){

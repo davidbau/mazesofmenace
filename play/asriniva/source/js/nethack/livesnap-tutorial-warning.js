@@ -3,6 +3,15 @@ import { gameGlobals } from './livesnap-state.js';
 export function transferTutorialWarning(env, completed) {
     const L = gameGlobals(env)('gl').luacore;
     const call = (name, ...args) => env.resolve(name)(L, ...args);
+    if (completed === undefined) {
+        const turn = env.peekLuaGlobal(L, 'tutorial_turn');
+        const index = turn?.prototype?.upvalues?.findIndex(slot => slot.name === 'tutorial_events');
+        const events = turn?.upvalues?.[index]?.value;
+        if (events?.rawget) {
+            const hunger = events.values.get(1n);
+            if (hunger === undefined || hunger?.rawget) return hunger === undefined;
+        }
+    }
     const top = call('lua_gettop');
     try {
         call('lua_getglobal', env.services.literal('tutorial_turn'));

@@ -3196,6 +3196,8 @@ const profiles = Object.fromEntries(Object.entries(profileDeclarations).map(([na
         field
     ]])).map(([key, path]) => ({ kind, key, path, writable, returnsAssigned, onlyIfOwnTargetMissingAlias })))
 ]));
+const aliasesByKind = Object.fromEntries(Object.entries(profiles).map(([name, rows]) =>
+    [name, Map.groupBy(rows, row => row.kind)]));
 
 function clone(value) {
     return Array.isArray(value) ? value.map(clone) : value && typeof value === 'object' ? Object.fromEntries(
@@ -3205,8 +3207,9 @@ export function createFieldAliases(profile) {
     return clone(declarations[profile]);
 }
 export function applyRecordAliases(kind, result, profile, onlyMissing = false) {
-    return installAliasedFields(result, kind, onlyMissing ? profiles[profile].filter(row => !(row.key in
-        result)) : profiles[profile], false);
+    const rows = aliasesByKind[profile].get(kind);
+    if (!rows) return result;
+    return installAliasedFields(result, kind, onlyMissing ? rows.filter(row => !(row.key in result)) : rows, false);
 }
 export function applyPrototypeAliases(kind, prototype, profile) {
     return installAliasedFields(prototype, kind, prototypeProfiles[profile], true);

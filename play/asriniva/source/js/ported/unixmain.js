@@ -137,6 +137,7 @@ export function main(argc, argv)
             else C.variadic(0, C.literal("Restoring save file..."));
         C.callback(3, (C.field(C.windowprocs, "window_procs", "win_mark_synch").value));
         /* flush output */
+        C.prepareSavedExtensions?.(fq_save);
         if (C.dorecover(nhfp)) {
             (resuming = (C.i8(1)));
             /* not starting new game */

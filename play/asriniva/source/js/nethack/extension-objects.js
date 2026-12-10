@@ -20,7 +20,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         const dest=resolveBranchLevel(env,owner,levelId),u=G('u','struct you');
         if(dest.dnum===u.uz.dnum && dest.dlevel===u.uz.dlevel) return false;
         const obj=findIn(level.objlist,id);
-        if(!obj) return false;
+        if(!obj || obj.owornmask) return false;
         let outer=obj;
         while(outer.where===layouts.nhlobj.OBJ_CONTAINED) outer=outer.v.v_ocontainer;
         const x=outer.ox,y=outer.oy,container=obj.where===layouts.nhlobj.OBJ_CONTAINED && obj.v.v_ocontainer;
@@ -98,7 +98,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         call('newsym',m.mx,m.my);
         return true;
     }
-    function consume(owner, id) {
+    function consume(id) {
         const obj=findObject(id);
         if (!obj) return false;
         let root=obj;
@@ -107,8 +107,8 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (!carried && root.where!==layouts.nhlobj.OBJ_FLOOR) return false;
         const weaponSlots=0x700n; // W_WEP | W_QUIVER | W_SWAPWEP
         if (carried && obj===root && (obj.owornmask & ~weaponSlots)) return false;
-        const artifact=env.extensionTypes?.find('artifact',obj.oartifact);
-        const info=artifact?.key.startsWith('mod:'+owner+':') && artifactState(artifact.cIndex);
+        const artifact=obj.quan===1n && env.extensionTypes?.find('artifact',obj.oartifact);
+        const info=artifact && artifactState(artifact.cIndex);
         if (Number(root)!==Number(obj)) {
             const container=obj.v.v_ocontainer;
             if (obj.quan>1n) {obj.quan--;obj.owt=call('weight',Number(obj));}

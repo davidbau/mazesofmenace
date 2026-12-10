@@ -1,6 +1,6 @@
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
-import { enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
+import { decodeNativeText, encodeNativeText, enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
@@ -121,7 +121,7 @@ const engravingTypes=['none','dust','engraving','burn','mark','blood','headstone
 export function readCemetery(env,head){
     const entries=[];
     for(let p=head;p;p=p.next){
-        entries.push({who:env.memory.readString(p.who.address),deathReason:env.memory.readString(p.how.address),
+        entries.push({who:decodeNativeText(env.memory.readString(p.who.address)),deathReason:decodeNativeText(env.memory.readString(p.how.address)),
             deathDatetime:env.memory.readString(p.when.address),position:[p.frpx,p.frpy],...(p.bonesknown&&{known:true})});
     }
     return entries;
@@ -133,8 +133,9 @@ export function writeCemetery(env,entries){
     for(const row of (entries??[]).toReversed()){
         const p=views.record('struct cemetery',env.memory.calloc(1,env.ctypes.size('struct cemetery')));
         for(const [field,value] of [[p.who,row.who],[p.how,row.deathReason],[p.when,row.deathDatetime]]){
-            if(new TextEncoder().encode(value).length>=field.length)throw Error('Livesnap cemetery text exceeds its native field');
-            env.memory.writeString(field.address,value);
+            const bytes=encodeNativeText(value);
+            if(bytes.length>=field.length)throw Error('Livesnap cemetery text exceeds its native field');
+            env.memory.writeString(field.address,bytes);
         }
         [p.frpx,p.frpy]=row.position;
         p.bonesknown=Number(!!row.known);p.next=head;head=p;
@@ -185,12 +186,12 @@ export function writeLevelFeatures(env,wire) {
     }
     G('gf').ftrap=head;
     head=0;
-    const encoder=new TextEncoder();
     for(const id of (wire.ordering.engravings??[]).toReversed()){
         const row=wire.entities.engravings[id];
-        const visible=[row.actualText,row.rememberedText,row.pristineText];
-        const recoverable=[row.recoverableText??visible[0],row.recoverableRememberedText??visible[1],visible[2]];
-        const size=Math.max(...recoverable.map(v=>encoder.encode(v).length))+1;
+        const visible=[row.actualText,row.rememberedText,row.pristineText].map(encodeNativeText);
+        const recoverable=[row.recoverableText==null?visible[0]:encodeNativeText(row.recoverableText),
+            row.recoverableRememberedText==null?visible[1]:encodeNativeText(row.recoverableRememberedText),visible[2]];
+        const size=Math.max(...recoverable.map(v=>v.length))+1;
         const p=make('struct engr',3*size),base=p.address+env.ctypes.size('struct engr');
         p.engr_alloc=3*size;p.engr_szeach=size;
         [p.engr_x,p.engr_y]=row.position;p.engr_time=BigInt(row.completionMove);p.engr_type=engravingTypes.indexOf(row.type);
@@ -200,7 +201,7 @@ export function writeLevelFeatures(env,wire) {
             if(!text.endsWith(visible[i]))throw Error('Invalid recoverable engraving text '+id);
             const at=base+i*size;
             env.memory.writeString(at,text);
-            p.engr_txt[i]=at+encoder.encode(text).length-encoder.encode(visible[i]).length;
+            p.engr_txt[i]=at+text.length-visible[i].length;
         }
         p.nxt_engr=head;head=p;
     }
@@ -264,9 +265,9 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         const row={id,position:[p.engr_x,p.engr_y],type:engravingTypes[p.engr_type],completionMove:String(p.engr_time)};
         const base=p.address+env.ctypes.size('struct engr');
         for(const [i,key] of ['actualText','rememberedText','pristineText'].entries()){
-            row[key]=env.memory.readString(p.engr_txt[i]);
+            row[key]=decodeNativeText(env.memory.readString(p.engr_txt[i]));
             if(i<2){
-                const whole=env.memory.readString(base+i*p.engr_szeach);
+                const whole=decodeNativeText(env.memory.readString(base+i*p.engr_szeach));
                 if(whole!==row[key])row[i?'recoverableRememberedText':'recoverableText']=whole;
             }
         }

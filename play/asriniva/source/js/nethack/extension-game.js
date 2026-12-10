@@ -1,9 +1,12 @@
+import { recordedAsyncActions } from './extension-callback-history.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { extensionObjectActions } from './extension-objects.js';
 import { extensionTransfer, resolvePlace } from './extension-travel.js';
+import { setMapDescription } from './map-descriptions.js';
+import { runtimeTrap } from './extension-build.js';
 import { extensionMap } from './extension-map.js';
 import { permuteRectangles } from './extension-permute.js';
-import { gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
+import { decodeNativeText, encodeNativeText, gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
@@ -17,8 +20,9 @@ function chain(node, next) {
 export function extensionGame(env, scope = {}) {
     const G = gameGlobals(env), V = createNativeRecordViews(env);
     const u = G('u','struct you'), level = G('svl').level;
+    const floorGrid = level.objects.address, pointerSize = env.ctypes.size('struct obj *');
     const installed = () => env.extensions.installed;
-    const text = p => p ? env.memory.readString(Number(p)) : null;
+    const text = p => p ? decodeNativeText(env.memory.readString(Number(p))) : null;
     const call = (name,...args) => env.resolve(name)(...args);
     const objectClasses = env.requireGlobal('objects'), descriptors = env.requireGlobal('obj_descr');
     function object(o) {
@@ -173,6 +177,8 @@ export function extensionGame(env, scope = {}) {
     const {prepareMonster,...objectActions} = extensionObjectActions(env,G,V,object,monster,ownedMonster);
     const {floatingAt,isLit,getmap,canSee,...mapActions}=extensionMap(env);
     const ops = {
+        trap:(...args)=>runtimeTrap(env,G,...args),
+        map_description(spec) { setMapDescription(env, spec, {refresh:true}); },
         stateWrite:(id,key,value)=>installed().apis.get(id).state.set(key,value),
         passage(lines) {
             const win = call('create_nhwindow', layouts.wintty.NHW_MENU);
@@ -186,7 +192,7 @@ export function extensionGame(env, scope = {}) {
             call('display_nhwindow', win, 0);
             call('destroy_nhwindow', win);
         },
-        transfer:extensionTransfer(env,floatingAt),
+        transfer:extensionTransfer(env),
         monsterTransfer(owner,namespace,id,levelId,x,y) {
             if (!inMap(x,y)) return false;
             const current=ownedMonster(namespace,id);
@@ -212,7 +218,7 @@ export function extensionGame(env, scope = {}) {
         monsterName(owner,id,name) {
             const m=ownedMonster(owner,id);
             if(!m || typeof name!=='string' || !name) return false;
-            call('christen_monst',Number(m),env.services.literal(name));
+            call('christen_monst',Number(m),env.services.literal(encodeNativeText(name)));
             call('newsym',m.mx,m.my);
             return true;
         },
@@ -260,8 +266,8 @@ export function extensionGame(env, scope = {}) {
         },
         permuteRectangles:(...args)=>permuteRectangles(env,...args),
         rn2:n=>env.services.rn2(n),displayRn2:n=>env.services.rn2_on_display_rng(n),
-        yn:question=>String.fromCharCode(call('yn_function',env.services.literal(question),env.services.literal('yn'),110,0)),
-        pline(message) { call('pline',env.services.literal('%s'),env.services.literal(message)); },
+        yn:question=>String.fromCharCode(call('yn_function',env.services.literal(encodeNativeText(question)),env.services.literal('yn'),110,0)),
+        pline(message) { call('pline',env.services.literal('%s'),env.services.literal(encodeNativeText(message))); },
         step:(...args)=>moveMonster(...args,true),shove:(...args)=>moveMonster(...args,false),
         moveObject(id,x,y) {
             const o = objByID(id);
@@ -275,6 +281,7 @@ export function extensionGame(env, scope = {}) {
         }
     };
     const journals = scope.journals ??= [], suspended = scope.suspended ??= new WeakMap();
+    const history = scope.history;
     function replayEffects(journal) {
         // Nested listeners record and replay their own effects.
         const index = journals.push(null) - 1;
@@ -302,6 +309,7 @@ export function extensionGame(env, scope = {}) {
             }
             // Keep the JS caller waiting while the adapter rewinds native state.
             journals.splice(journals.indexOf(journal),1);
+            history?.pause();
             journal.effect = Promise.withResolvers();
             journal.boundary.reject(error);
             return journal.effect.promise;
@@ -310,9 +318,15 @@ export function extensionGame(env, scope = {}) {
     const asyncEffect = (name,...bound) => async (...args) => effect(name)(...bound,...args);
     env.extensionWaterSupport=(x,y)=>floatingAt(x,y) && !!call('is_pool',x,y);
     const api = {
-        hero, moves:()=>Number(G('svm').moves),objects_at:(x,y)=>inMap(x,y)?chain(level.objlist,'nobj').filter(o=>o.ox===x&&o.oy===y).reverse().map(object):[],
+        hero, moves:()=>Number(G('svm').moves),
+        objects_at(x,y) {
+            if (!inMap(x,y) || !state.nativeArena.pointer(floorGrid + (21*x+y)*pointerSize)) return [];
+            // The API orders floor objects by placement, even when the pile order differs.
+            return chain(level.objlist,'nobj').filter(o=>o.ox===x&&o.oy===y).reverse().map(object);
+        },
         monsterAt(x,y){const m=inMap(x,y)&&level.monsters[x][y];return m&&m.mhp>0?monster(m):null;},
         monsters:()=>chain(level.monlist,'nmon').filter(m=>m.mhp>0 && (call('canseemon',Number(m)) || call('sensemon',Number(m)))).map(monster),
+        des:{trap:asyncEffect('trap'), map_description:effect('map_description')},
         map:{ getmap, isLit, canSee, permuteRectangles:effect('permuteRectangles'),
             ...Object.fromEntries([...Object.keys(mapActions),'reflect','unreflect'].map(name=>[name,asyncEffect(name)])) },
         ...Object.fromEntries(['reflect','unreflect','permuteRectangles','rn2','displayRn2'].map(name=>[name,effect(name)])),
@@ -331,16 +345,19 @@ export function extensionGame(env, scope = {}) {
                 const value = replayEffects(journal.ops);
                 journal.boundary = Promise.withResolvers();
                 journals.push(journal);
+                history?.resume(entry);
                 journal.effect.resolve(value);
             } else {
                 journal = {ops:[], boundary:Promise.withResolvers()};
                 if (entry) suspended.set(entry,journal);
                 journals.push(journal);
+                history?.begin(entry, payload);
                 store.dispatch(event,payload).then(result => {
                     journal.boundary.resolve({ops:journal.ops,result});
                 }, error => journal.boundary.reject(error)).finally(() => {
                     journals.splice(journals.indexOf(journal),1);
                     suspended.delete(entry);
+                    history?.end(entry);
                 });
             }
             return journal.boundary.promise;
@@ -424,6 +441,26 @@ export function extensionGame(env, scope = {}) {
         if (!spec) return;
         return how === 'apply' && ['large box','chest'].includes(spec.like) ? 'box' : false;
     };
+    function recordedActions(owner) {
+        const actions = {map:{...api.map}};
+        for (const method of recordedAsyncActions) {
+            const name = method.split('.').at(-1);
+            const target = method === name ? actions : actions.map;
+            target[name] = async (...args) => {
+                const callback = history.recording;
+                let result = effect(name)(...args);
+                if (name === 'yn' && result instanceof Promise) {
+                    result = await result;
+                    if (!callback || history.recording !== callback) return result;
+                }
+                if (typeof result === 'boolean' || result === undefined || name === 'yn' && typeof result === 'string')
+                    history.host(owner, method, args, result);
+                else history.discard();
+                return result;
+            };
+        }
+        return actions;
+    }
     const apiFor = (owner, namespace=owner) => ({...api,
         monster:{
             transfer:asyncEffect('monsterTransfer',owner,namespace),
@@ -437,11 +474,12 @@ export function extensionGame(env, scope = {}) {
             stow:asyncEffect('monsterStow',namespace),
             remove:asyncEffect('monsterRemove',namespace),
         },
+        ...(history && recordedActions(owner)),
         transfer:asyncEffect('transfer',owner),
         sendObject:asyncEffect('sendObject',owner),
         passage: async text => effect('passage')(passageLines(text)),
         createObject:asyncEffect('createObject',namespace),
-        consume:asyncEffect('consume',namespace),
+        consume:asyncEffect('consume'),
         markPrize:id=>effect('markPrize')(owner,id),
         setLock:asyncEffect('setLock',namespace)});
     return {apiFor,dispatch,captureCommand,recordStateWrite:(id,key,value)=>journals.at(-1)?.ops.push({name:'stateWrite',args:[id,key,value]})};

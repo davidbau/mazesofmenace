@@ -1,6 +1,6 @@
 import { createNativeRecordViews } from './native/record-views.js';
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
-import { enums, enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
+import { enums, enumIndex, enumKey, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 const losses = ['none', 'other', 'dropped', 'stolen', 'destroyed'];
 const speeds = ['normal', 'slowed', 'fast'];
@@ -102,7 +102,7 @@ function objectState(env, c, row, placement, writing) {
     if (!def) unsupported('object type');
     if (writing) {
         c.otyp = env.extensionTypes?.find('object',row.type)?.cIndex ?? def.cIndex;
-        c.corpsenm = -1;
+        c.corpsenm = base.startsWith('glob of ') ? enumIndex('monster', base.slice(8)) : -1;
         c.oclass = enumIndex('objectClass', def.class);
         c.where = index(where, placement.kind);
         c.o_id = numericId(row.id, 'object');
@@ -123,7 +123,7 @@ function objectState(env, c, row, placement, writing) {
                 c.oextra.omonst=env.memory.calloc(1,env.ctypes.size('struct monst'));
                 monsterState(env,c.oextra.omonst,extra.attachedMonster,true,'remnant');
             }
-            if(extra.givenName)c.oextra.oname=env.resolve('dupstr')(env.services.literal(extra.givenName));
+            if(extra.givenName)c.oextra.oname=env.resolve('dupstr')(env.services.literal(encodeNativeText(extra.givenName)));
             c.oextra.omid=extra.associatedIdentity ? numericId(extra.associatedIdentity,'monster') : extra.billingWeight??0;
         }
     } else {
@@ -136,7 +136,7 @@ function objectState(env, c, row, placement, writing) {
             monsterState(env,c.oextra.omonst,row.extra.attachedMonster,false,'remnant');
         }
         if(c.oextra?.oname){
-            row.extra.givenName=env.memory.readString(c.oextra.oname);
+            row.extra.givenName=decodeNativeText(env.memory.readString(c.oextra.oname));
             row.nameSource=row.artifact?'artifact':c.ghostly?'bones':'player';
         }
         if(c.oextra?.omid){
@@ -265,8 +265,8 @@ function monsterExtra(env,c,row,writing,allocate){
         return c.mextra;
     }
     const extra=row.extra;
-    if(writing&&extra.givenName)ensure().mgivenname=env.resolve('dupstr')(env.services.literal(extra.givenName));
-    if(!writing&&c.mextra?.mgivenname)extra.givenName=env.memory.readString(c.mextra.mgivenname);
+    if(writing&&extra.givenName)ensure().mgivenname=env.resolve('dupstr')(env.services.literal(encodeNativeText(extra.givenName)));
+    if(!writing&&c.mextra?.mgivenname)extra.givenName=decodeNativeText(env.memory.readString(c.mextra.mgivenname));
     function level(p,r,key){
         if(writing){
             const ledger=Number(r[key].slice(6));
@@ -341,9 +341,10 @@ function monsterExtra(env,c,row,writing,allocate){
         transfer(p,r,{breakSequence:'break_seq',visitCount:'visitct'},writing);
         for(const [name,f] of [['customerName','customer'],['shopkeeperName','shknam']]){
             if(writing){
-                if(new TextEncoder().encode(r[name]).length>=p[f].length)throw Error('Shopkeeper name too long');
-                env.memory.writeString(p[f].address,r[name]);
-            }else r[name]=env.memory.readString(p[f].address);
+                const bytes=encodeNativeText(r[name]);
+                if(bytes.length>=p[f].length)throw Error('Shopkeeper name too long');
+                env.memory.writeString(p[f].address,bytes);
+            }else r[name]=decodeNativeText(env.memory.readString(p[f].address));
         }
         const ptr=env.ctypes.locate('struct eshk',p.address,'bill_p').at;
         const view=env.memory.view;
@@ -529,6 +530,10 @@ export function readEntities(env, levelId, {levelOnly=false}={}) {
         return nodes.map(objId);
     }
     if(!levelOnly && globals('gg').gmst_invent) objects(globals('gg').gmst_invent,{kind:'free'},globalEntities);
+    if (!levelOnly) for (const name of ['uball','uchain']) {
+        const piece=views.record('struct obj',env.transport.pointer(env.requireGlobal(name)));
+        if (piece && piece.where===0 && !seenObjects.has(objId(piece))) objects(piece,{kind:'free'},globalEntities);
+    }
     const inventory = levelOnly ? [] : objects(globals('gi').invent,{kind:'hero-inventory'},globalEntities);
     for (const [slot,name] of levelOnly ? [] : Object.entries(equipmentSlots)) {
         const addr = env.transport.pointer(env.requireGlobal(name));

@@ -5,7 +5,7 @@
 // The engine is one process per session; the session that owns it installs its handlers
 // in `host` (js/phase2/game.js) and puts the defaults back when it ends.
 // a C string as text (UTF-8), or byte for byte (one character per byte: the rc file's option text)
-import { cstrFromText, cstrToText, cstrToJs as cstrToBytes, lit as cstrFromBytes } from '../crt/mem.js';
+import { cstrFromText, cstrInto, cstrToText, cstrToJs as cstrToBytes, lit as cstrFromBytes } from '../crt/mem.js';
 import { NUM_OBJECTS } from '../nh/objclass.h.js';
 import { POT_POLYMORPH, SPE_CANCELLATION, SPE_DRAIN_LIFE, SPE_EXTRA_HEALING, SPE_FORCE_BOLT, SPE_HEALING, SPE_KNOCK,
     SPE_LIGHT, SPE_POLYMORPH, SPE_SLEEP, SPE_SLOW_MONSTER, SPE_STONE_TO_FLESH, SPE_TELEPORT_AWAY, SPE_TURN_UNDEAD,
@@ -17,6 +17,7 @@ import { ACH } from '../nh/you.h.js';
 import { branchName, dungeonName, levelName, prizeLine, rulesName, topologyLevel } from './extensions/names.js';
 import { acceptSelection, clearChoice, choose, enabled, mods, value } from './extensions/mods.js';
 import { lineBegun, lineRemembered } from './livesnap/messagemoves.js';
+import { levelSaved, readingKeptLevels } from './livesnap/levelmoves.js';
 
 // The engine's constants this module answers with. It may not import them: the engine's
 // headers (js/nh/*.h.js) import the runtime, which imports this module.
@@ -46,7 +47,7 @@ const defaults = {
     reflectionSource() { return -1; }, reflectionTarget() { return -1; }, floatingSupport() { return false; },
     async transferLanding() {},
     modulesText() { return '[]'; }, async restoreModules() {},
-    async importGame() { return false; }, imported() { return false; },
+    async importGame() { return false; }, imported() { return false; }, importName() { return null; }, importResumed() { return false; },
     hooks: noModuleHooks,
 };
 export const host = { ...defaults };
@@ -107,6 +108,10 @@ export function p2_level_name(proto) {
 export function p2_topline_begun(move) { lineBegun(move); }
 /** C (remember_topl): the message ring's slot `slot` keeps the top line. */
 export function p2_topline_remembered(slot) { lineRemembered(slot); }
+/** C (savelev): level `ledger`'s file was written at `move`. */
+export function p2_level_saved(ledger, move) { levelSaved(ledger, move); }
+/** C (restore_waterlevel, patch 031): whether a Livesnap export is reading kept levels, which keep their bubbles as filed. */
+export function p2_reading_kept_level() { return cBoolean(readingKeptLevels); }
 /** C (fixup_level_locations): the special level to find for a role of dungeon_topology. */
 export function p2_topology_level(name) {
     const level = cstrToText(name);
@@ -210,6 +215,15 @@ export async function p2_modules_restore(text) { await host.restoreModules(cstrT
 export async function p2_import_game() { return cBoolean(await host.importGame()); }
 /** C (moveloop): whether the game was imported (its start is p2_import_preamble). */
 export function p2_imported() { return cBoolean(host.imported()); }
+/** C (unixmain.c main): an import's player name into `plname`, in place of plnamesuffix(); FALSE if no import. */
+export function p2_import_name(plname) {
+    const name = host.importName();
+    if (name === null) return cBoolean(false);
+    cstrInto(plname, name, plname.buf.length - plname.off);
+    return cBoolean(true);
+}
+/** C (moveloop_core, patch 030): TRUE on the first pass after an import, which skips the screen update the record was taken after. */
+export function p2_import_resumed() { return cBoolean(host.importResumed()); }
 
 // The extension hooks (patch 012). Each is the function of the same name in extensions/hooks.js,
 // which a session installs as host.hooks: that module reads the engine's records, and this one

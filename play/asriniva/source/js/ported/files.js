@@ -739,7 +739,7 @@ export function open_savefile()
 export function delete_savefile()
 {
     let sfname = fqname(C.field(C.gs, "instance_globals_s", "SAVEF").address, 2, 0);
-    C.unlink(sfname);
+    if (C.unlink(sfname) === 0) C.discardSavedExtensions?.(sfname);
     delete_convertedfile(sfname);
     return 0;
     /* for restore_saved_game() (ex-xxxmain.c) test */

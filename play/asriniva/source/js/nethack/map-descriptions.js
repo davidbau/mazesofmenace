@@ -34,6 +34,11 @@ function symbol(env,s,name) {
     return s.symbols.get(name);
 }
 
+export function namedMapColor(env,color) {
+    if(typeof color!=='string' || /^\d|\0/.test(color))return -1;
+    return env.resolve('match_str2clr')(env.services.literal(color),1);
+}
+
 function change(env,levelId,spec,replace){
     const {x,y,text,glyph}=spec,s=state(env);
     let color=spec.color;
@@ -52,8 +57,7 @@ function change(env,levelId,spec,replace){
         symbol(env,s,glyph);
     }
     if(color!=null&&!enums.color.some(c=>c.key===color)){
-        const index=typeof color==='string' && !/^\d/.test(color)
-            ?env.resolve('match_str2clr')(env.services.literal(color),1):-1;
+        const index=namedMapColor(env,color);
         const entry=enums.color.find(c=>c.cIndex===index);
         if(!entry)throw TypeError('Invalid map color '+color);
         color=entry.key;

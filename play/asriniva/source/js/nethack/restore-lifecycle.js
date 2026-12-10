@@ -82,6 +82,7 @@ export function enableRestoreLifecycle(environment, layouts) {
     const disguiseHero = () => heroViews.record("struct you", environment.requireGlobal("u"));
     const heroMonster = () => heroViews.record("struct instance_globals_y", environment.requireGlobal("gy")).youmonst;
     Object.assign(local, {
+        finishSavedExtensions: () => environment.finishSavedExtensions?.(),
         restoredRoleName() {
             const hero = disguiseHero();
             const names = heroViews.record('struct instance_globals_u', environment.requireGlobal('gu')).urole.name;

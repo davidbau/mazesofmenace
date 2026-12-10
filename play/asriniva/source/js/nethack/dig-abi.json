@@ -425,7 +425,7 @@
     "S_VORTEX": 22,
     "S_ZOMBIE": 52,
     "S_digbeam": 78,
-    "TAINT_AGE": 50,
+    "TAINT_AGE": 100,
     "TELEP_TRAP": 15,
     "THRONE": 29,
     "TIMER_OBJECT": 3,

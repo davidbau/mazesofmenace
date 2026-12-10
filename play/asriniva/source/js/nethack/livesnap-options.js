@@ -1,6 +1,6 @@
 import cmdAbi from './command-abi.json' with {type:'json'};
 import { createNativeRecordViews } from './native/record-views.js';
-import { enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
+import { decodeNativeText, encodeNativeText, enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
 
 function booleans(record, output, writing, mapping) {
     for (const [key,field] of Object.entries(mapping)) {
@@ -52,9 +52,9 @@ export function readOptions(env) {
     if(i.altmeta)out.combineMetaEscape=true;
     if(f.pickup_types[0])out.pickupClasses=classes(f.pickup_types);
     for(let rule=G('ga').apelist;rule;rule=rule.next)
-        (out.autopickupExceptions??=[]).push({pattern:env.memory.readString(rule.pattern),action:rule.grab?'always pick up':'never pick up'});
+        (out.autopickupExceptions??=[]).push({pattern:decodeNativeText(env.memory.readString(rule.pattern)),action:rule.grab?'always pick up':'never pick up'});
     for(let rule=G('gp').plinemsg_types;rule;rule=rule.next)
-        (out.messageRules??=[]).push({pattern:env.memory.readString(rule.pattern),action:messageActions[Math.abs(rule.msgtype)]});
+        (out.messageRules??=[]).push({pattern:decodeNativeText(env.memory.readString(rule.pattern)),action:messageActions[Math.abs(rule.msgtype)]});
     for(const line of optionLines(env,'count_bind_keys','get_changed_key_binds')){
         const match=/^BIND=(.+?):(.+)$/.exec(line);
         if(!match)throw Error('Unrepresentable command binding '+line);
@@ -178,7 +178,7 @@ export function writeOptions(env,saved) {
         if(owner[field])call(release);
         for(const entry of (saved[name]??[]).toReversed()){
             const node=V.record(type,env.memory.calloc(1,env.ctypes.size(type)));
-            const pattern=env.services.literal(entry.pattern);
+            const pattern=env.services.literal(encodeNativeText(entry.pattern));
             node.regex=call('regex_init');
             if(!call('regex_compile',pattern,env.address(node.regex)))throw Error('Invalid '+name+' expression');
             node.pattern=call('dupstr',pattern);

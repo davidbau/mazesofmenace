@@ -769,6 +769,7 @@ export function dorecover(nhfp)
     C.callLocal(getlev, nhfp, 0, 0);
     C.close_nhfile(nhfp);
     restlevelstate();
+    C.finishSavedExtensions?.();
     C.program_state.something_worth_saving = 1; /* useful data now exists */
 
     if (!C.wizard && !C.discover)

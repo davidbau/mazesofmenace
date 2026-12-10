@@ -1,3 +1,5 @@
+import { callbackPlayback, recordedAsyncActions } from './extension-callback-history.js';
+import { replayBuilder } from './extension-build.js';
 import { extensionGame } from './extension-game.js';
 import { installExtensions } from './extension-state.js';
 export { buildExtensionImports } from './extension-loader.js';
@@ -42,15 +44,63 @@ function readManifest(record) {
 
 // An installed module may retain either the API or an individual method.
 // Route both to the native game currently replaying this session.
-function routeMethods(api, current) {
-    return Object.fromEntries(Object.entries(api).map(([name,value]) => [name,
-        typeof value === 'function' ? (...args) => current()[name](...args)
-            : routeMethods(value, () => current()[name])]));
+const recordedHosts = new Set(['hero', 'objects_at', 'monsterAt', 'monster.current', 'map.getmap', 'map.permuteRectangles', 'rn2', ...recordedAsyncActions]);
+
+// A permutation contains ordinary numeric rectangles, an order and optional animation weights.
+function permutationData(value, depth = 0) {
+    if (typeof value === 'number') return Number.isSafeInteger(value) && !Object.is(value, -0);
+    if (!value || typeof value !== 'object' || depth >= 3) return false;
+    const array = Array.isArray(value);
+    if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
+    const keys = Reflect.ownKeys(value);
+    if (array && keys.length !== value.length + 1) return false;
+    return keys.every((key, i) => {
+        if (array && key === 'length') return true;
+        const field = Object.getOwnPropertyDescriptor(value, key);
+        return typeof key === 'string' && (!array || key === String(i)) && field.enumerable
+            && permutationData(field.value, depth + 1);
+    });
+}
+
+function routeMethods(api, current, scope, id, prefix = '') {
+    return Object.fromEntries(Object.entries(api).map(([name, value]) => {
+        const method = prefix + name;
+        if (typeof value !== 'function')
+            return [name, routeMethods(value, () => current()[name], scope, id, method + '.')];
+        const known = recordedHosts.has(method), asynchronous = recordedAsyncActions.includes(method);
+        return [name, (...args) => {
+            if (!scope.playback && !scope.history?.recording) return current()[name](...args);
+            const supported = known && (method === 'map.permuteRectangles' ? permutationData(args)
+                : method === 'pline' || method === 'yn' ? args.length === 1 && typeof args[0] === 'string'
+                : args.every(arg => arg === null || Number.isSafeInteger(arg) && !Object.is(arg, -0)));
+            if (scope.playback) {
+                if (!supported) scope.playback.unsupported();
+                const result = scope.playback.consume(id, method, args.length ? JSON.stringify(args) : '');
+                return asynchronous ? Promise.resolve(result) : result;
+            }
+            if (!supported) scope.history?.discard();
+            let result;
+            try { result = current()[name](...args); }
+            catch (error) { scope.history.discard(); throw error; }
+            // An async action records its native result before wrapping it in a promise.
+            if (supported && !asynchronous) scope.history?.host(id, method, args, result);
+            return result;
+        }];
+    }));
 }
 
 function installSessionScope(scope, selected, namespaces) {
-    const apiFor = id => routeMethods(scope.hosts.get(id), () => scope.hosts.get(id));
-    return installExtensions(selected,namespaces,apiFor,(...args) => scope.recordStateWrite(...args));
+    const apiFor = id => routeMethods(scope.hosts.get(id), () => scope.hosts.get(id), scope, id);
+    return installExtensions(selected,namespaces,apiFor,(...args) => scope.recordStateWrite?.(...args),
+        (id, method, key, value) => {
+            if (!scope.installed) return;
+            if (method === 'on') {
+                scope.dynamicRegistration = true;
+                if (scope.playback) scope.playback.unsupported();
+                scope.history?.discard();
+            } else if (scope.playback) scope.playback.consume(id, method, key, value);
+            else scope.history?.note(id, method, key, value);
+        });
 }
 
 export function createExtensionCatalogue(modules = []) {
@@ -100,6 +150,36 @@ export function createExtensionCatalogue(modules = []) {
             }
             return installed;
         },
+        async reconstruct(scope, namespaces, entries, initial) {
+            const fresh = {selection: scope.selection, entries, namespaces, hosts: scope.hosts,
+                playback: callbackPlayback(), history: scope.history};
+            const selected = choices.filter(choice => enabled.has(choice.id));
+            const store = fresh.installed = installSessionScope(fresh, selected, namespaces);
+            fresh.playback.finish();
+            fresh.reset = store.captureCommand();
+            if (initial) store.restoreState(initial);
+            for (const entry of entries) {
+                fresh.playback.start(entry);
+                const result = entry.key.startsWith('level:') ? await replayBuilder(store, entry, fresh.playback)
+                    : await store.dispatch(entry.key.slice(6), entry.callback.payload);
+                fresh.playback.finish();
+                if (result !== entry.value.result) fresh.playback.unsupported();
+            }
+            if (JSON.stringify(store.exportState()) !== JSON.stringify(installed.exportState()))
+                fresh.playback.unsupported();
+            fresh.playback = undefined;
+            fresh.recordStateWrite = game.recordStateWrite;
+            // The current native host can suspend a prompt before the next
+            // launch attaches a new host to this reconstructed scope.
+            fresh.journals = scope.journals;
+            fresh.suspended = scope.suspended;
+            // Native checkpoints still own these map identities, including
+            // entity labels. Both callback installations must see their restores.
+            installed.shareCommandState(store);
+            installed = store;
+            return fresh;
+        },
+        useScope(scope) { installed = scope.installed; },
         get installed() { return installed; },
         dispatch: (event, payload) => game?.dispatch(event, payload),
         captureCommand: () => game?.captureCommand(),

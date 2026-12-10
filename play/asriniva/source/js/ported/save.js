@@ -96,6 +96,7 @@ export function dosave0()
         C.delete_savefile(); /* ab@unido */
         break done;
     }
+    const savedExtensions = C.captureSavedExtensions?.(fq_save);
     if (nhfp && nhfp.fplog) {
         nhfp.rcount = nhfp.wcount = 0n;
     }
@@ -170,6 +171,7 @@ export function dosave0()
     C.delete_levelfile(0);
     C.nh_sfconvert(fq_save);
     C.nh_compress(fq_save);
+    C.commitSavedExtensions?.(fq_save, savedExtensions);
     /* this should probably come sooner... */
     C.program_state.something_worth_saving = 0;
     res = 1;

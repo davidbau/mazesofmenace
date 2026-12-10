@@ -27,7 +27,9 @@ export function enableFiles(environment, layouts) {
         if (context) return context;
         const saved = environment.memory.readBytes(basebuf, 80);
         try {
-            return context = createFilesEnvironment(services);
+            context = createFilesEnvironment(services);
+            context.discardSavedExtensions = path => environment.commitSavedExtensions?.(environment.memory.readString(environment.address(path)), undefined);
+            return context;
         } finally {
             environment.memory.HEAPU8.set(saved, basebuf);
         }

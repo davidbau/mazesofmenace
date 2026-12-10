@@ -27,6 +27,7 @@ export function enableLuaSandbox(environment, layouts) {
             };
         }
     });
+    environment.peekLuaGlobal = lua.peekGlobal;
     const layout = layouts.nhlua;
     const globals = Object.keys(schema.foreignGlobals),
         names = Object.keys(schema.data),
@@ -125,15 +126,13 @@ export function enableLuaSandbox(environment, layouts) {
         const installed = environment.extensions?.installed;
         if (installed) {
             const filename = memory.readString(environment.address(name));
-            for (const [moduleId, definition] of installed.definitions) {
-                const level = definition.levels.find(item => filename === item.id + '.lua');
-                if (level) {
-                    const L = policies.nhl_init(sandbox);
-                    if (!L) throw Error('Could not initialize Lua for ' + filename);
-                    const result = buildExtensionLevel(environment, L, filename, installed, moduleId, level);
-                    policies.nhl_done(L);
-                    return result ? 1 : 0;
-                }
+            const builder = installed.builders.get(filename);
+            if (builder) {
+                const L = policies.nhl_init(sandbox);
+                if (!L) throw Error('Could not initialize Lua for ' + filename);
+                const result = buildExtensionLevel(environment, L, filename, installed, builder.moduleId, builder.level);
+                policies.nhl_done(L);
+                return result ? 1 : 0;
             }
         }
         return ordinaryLoad(name, sandbox);

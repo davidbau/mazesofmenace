@@ -64,6 +64,8 @@ export function enableUnixPlatform(environment, layouts, unixUsername) {
                 .functionAddresses[index], 'vi');
             local.teleport_native_signal = (sig, handler) => environment.services.signal(sig, handler);
             const context = factory(local);
+            if (name === 'unixmain') context.prepareSavedExtensions = path =>
+                environment.prepareSavedExtensions?.(environment.memory.readString(environment.address(path)));
             if (name === 'unixmain' && unixUsername !== undefined) {
                 const passwd = context.staticAddress('get_unix_pw.virtual_user');
                 context.field(passwd, 'passwd', 'pw_name').value = environment.services.literal(unixUsername);

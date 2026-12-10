@@ -140,7 +140,14 @@ export function enableTurnLoop(environment,layouts,startup){
  C.extensionEndTurn = () => {
      const modules = environment.extensions;
      if (!modules?.installed?.hasListeners('end_turn')) return;
-     modules.dispatch('end_turn', {timeSpent:!!C.svc.context.move});
+     try { modules.dispatch('end_turn', {timeSpent:!!C.svc.context.move}); }
+     catch (error) {
+         if (error?.canFinishTurn) error.finishTurn = () => {
+             C.nativeTurn(() => environment.resolve('flush_screen')(1));
+             return allmain.continueMoveloop(C);
+         };
+         throw error;
+     }
      environment.resolve('flush_screen')(1);
  };
  const native={

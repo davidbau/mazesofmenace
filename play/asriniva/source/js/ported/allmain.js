@@ -504,9 +504,25 @@ export function moveloop_core(C = activeContext())
 
 function finishCommand(C, state)
 {
-    if (state.levelChange())       /* change dungeon level */
-        C.deferred_goto(); /* after rhack() */
+    if (state.levelChange()) {
+        // Only the final arrival notification can resume the tail of this command.
+        C.deferred_goto((error, finishTransfer) => {
+            error.canFinishTurn = error.canResumeArrival;
+            error.finishTurn = () => {
+                C.nativeTurn(() => {
+                    finishTransfer?.();
+                    C.u.utotype = C.UTOTYPE_NONE;
+                    finishAfterTravel(C);
+                });
+                return continueMoveloop(C);
+            };
+        });
+    }
+    finishAfterTravel(C);
+}
 
+function finishAfterTravel(C)
+{
     if (C.gv.vision_full_recalc)
         C.vision_recalc(0); /* vision! */
 
@@ -575,7 +591,7 @@ export function resumeCommand(C)
     continueMoveloop(C);
 }
 
-function continueMoveloop(C)
+export function continueMoveloop(C)
 {
     const turn = () => moveloop_core(C);
     for (;;) {

@@ -1,4 +1,6 @@
 // Persistent NetHack 5 regions are gas clouds. Keep their native table and roster order.
+import { decodeNativeText, encodeNativeText } from './livesnap-state.js';
+
 const monsterId = id => 'monster:' + id;
 const monsterNumber = id => Number(id.slice('monster:'.length));
 const monsterRef = id => ({$ref:'#/entities/monsters/' + monsterId(id)});
@@ -16,8 +18,8 @@ export function readRegions(env, entities, ordering, inactive) {
                 {kind:'monster', monster:monsterRef(cloud.attach_2_m)} : {kind:'none'},
             displaySymbol:damage ? 'poison cloud' : 'cloud', damage,
             monsterRosterCapacity:inactive ? cloud.n_monst : cloud.max_monst};
-        if (cloud.enter_msg) region.enterMessage = env.memory.readString(Number(cloud.enter_msg));
-        if (cloud.leave_msg) region.leaveMessage = env.memory.readString(Number(cloud.leave_msg));
+        if (cloud.enter_msg) region.enterMessage = decodeNativeText(env.memory.readString(Number(cloud.enter_msg)));
+        if (cloud.leave_msg) region.leaveMessage = decodeNativeText(env.memory.readString(Number(cloud.leave_msg)));
         if (cloud.ttl !== -1n) region.expirationMove = String(r.svm.moves + cloud.ttl);
         if (cloud.player_flags & r.REG_HERO_INSIDE) region.heroInside = true;
         if (!(cloud.player_flags & r.REG_NOT_HEROS)) region.blamedOnHero = true;
@@ -48,8 +50,8 @@ export function writeRegions(env, level) {
         env.services.free(address);
         cloud.attach_2_u = Number(row.attachment.kind === 'hero');
         if (row.attachment.kind === 'monster') cloud.attach_2_m = monsterNumber(row.attachment.monster.$ref.split('/').at(-1));
-        if (row.enterMessage != null) cloud.enter_msg = env.memory.cstring(row.enterMessage);
-        if (row.leaveMessage != null) cloud.leave_msg = env.memory.cstring(row.leaveMessage);
+        if (row.enterMessage != null) cloud.enter_msg = env.memory.cstring(encodeNativeText(row.enterMessage));
+        if (row.leaveMessage != null) cloud.leave_msg = env.memory.cstring(encodeNativeText(row.leaveMessage));
         cloud.ttl = row.expirationMove == null ? -1n : BigInt(row.expirationMove) - r.svm.moves;
         cloud.inside_f = r.INSIDE_GAS_CLOUD;
         cloud.expire_f = r.EXPIRE_GAS_CLOUD;

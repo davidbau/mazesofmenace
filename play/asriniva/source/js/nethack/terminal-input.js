@@ -156,12 +156,14 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
             return;
         }
         const dismiss = context.ttyDisplay?.dismiss_more ?? 10;
+        const message = accepted === '\x1b ' && dismiss === 0;
         environment.waitingForSpace = !environment.retainedMenuInput && !!context.iflags.cbreak
             && (accepted.includes(' ') || dismiss === 32) && {
                 page: environment.finalTextPage,
+                message,
                 acceptMessageReturn: key => {
                     // Only topl.c more() passes this exact list; message menus set dismiss_more.
-                    if (key !== 10 || accepted !== '\x1b ' || dismiss !== 0) return false;
+                    if (key !== 10 || !message) return false;
                     if (sequence === waitSequence && context.morc === 32) context.morc = 0;
                     return true;
                 },

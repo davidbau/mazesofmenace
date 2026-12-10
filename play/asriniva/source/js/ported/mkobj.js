@@ -1370,7 +1370,7 @@ export function start_corpse_timeout(body)
         (action = C.i16(C.REVIVE_MON));
         (when = rider_revival_time(body, (C.i8(0))));
     } else if (Number(C.i32(C.field((C.mons + Number(C.field(body, "obj", "corpsenm").value) * C.sizes["struct permonst"]), "permonst", "mlet").value) == C.S_TROLL)) {
-        for ((age = C.i64(2)); Number(age <= (50n)); ((age = C.i64((age + 1n))) - 1n)) if (Number(!(((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("mkobj.c"), 1420, (C.literal("start_corpse_timeout"))), C.rn2(37))) : C.rn2(37)))))) {
+        for ((age = C.i64(2)); Number(age <= (100n)); ((age = C.i64((age + 1n))) - 1n)) if (Number(!(((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("mkobj.c"), 1420, (C.literal("start_corpse_timeout"))), C.rn2(37))) : C.rn2(37)))))) {
             /* troll revives */
             (action = C.i16(C.REVIVE_MON));
             (when = age);

@@ -255,7 +255,15 @@ async function levelDesignWithCoordinateOrigin(name, ...args) {
         Object.assign(game.gy, { ystart: RUNTIME_COORDINATE_ORIGIN, ysize: ROWNO });
     }
     try {
-        return await SPLEV[`lspo_${name}`](...args.map(levelDesignLuaValue));
+        const result = await SPLEV[`lspo_${name}`](...args.map(levelDesignLuaValue));
+        // A/B: row-pack extension exclusions at creation (FIELDS.md:358,1440).
+        // C sp_lev.c:5527-5560 instead retains each supplied rectangle.
+        if (name === 'exclusion') {
+            const zone = game.exclusion_zones.shift();
+            game.exclusion_zones.unshift(...Array.from({ length: zone.hy - zone.ly + 1 },
+                (_, row) => ({ ...zone, ly: zone.ly + row, hy: zone.ly + row })));
+        }
+        return result;
     } finally {
         if (!constructionOriginIsActive) {
             Object.assign(game.level.flags, flags);

@@ -5,6 +5,19 @@ import { isaac64_init } from '../isaac64.js';
 export const enums = registry.enums;
 export const delayedShapeChanges = ['none', 'polymorph', 'lycanthropy'];
 
+const utf8Decoder = new TextDecoder('utf-8', {ignoreBOM:true});
+const utf8Encoder = new TextEncoder();
+
+export function decodeNativeText(bytes) {
+    if (!/[^\x00-\x7f]/.test(bytes)) return bytes;
+    return utf8Decoder.decode(Uint8Array.from(bytes, c => c.charCodeAt(0)));
+}
+
+export function encodeNativeText(text) {
+    if (!/[^\x00-\x7f]/.test(text)) return text;
+    return Array.from(utf8Encoder.encode(text), b => String.fromCharCode(b)).join('');
+}
+
 export function enumKey(group, index) {
     const row = enums[group].find(item => (item.cValue ?? item.cIndex) === Number(index));
     if (!row) throw Error(`Unknown ${group} value ${index}`);

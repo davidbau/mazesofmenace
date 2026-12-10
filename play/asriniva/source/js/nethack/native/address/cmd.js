@@ -730,7 +730,8 @@ function doextcmd()
         }
         /* tell rhack() what command is actually executing */
         (W97(C.ge,C.extcmdlist+Number(idx)*C.sizes["struct ext_func_tab"]));
-        (retval=allowed === -1 ? 1 : C.callProc((func),"int (void)"));
+        if (allowed === -1) return 1;
+        (retval=C.callProc((func),"int (void)"));
     } while(Number(func==C.functionPointer("doextlist")));
     return retval;
 }

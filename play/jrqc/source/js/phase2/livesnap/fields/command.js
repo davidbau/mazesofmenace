@@ -3,7 +3,7 @@
 // globals and function statics. The engine object is engineHomes (decl.js's namespace).
 import { enumeration } from '../ruleset.js';
 import { get, set } from '../records.js';
-import { bool, coord, custom, int64, keyOrNull, named, text, noExtensions } from './convert.js';
+import { bool, coord, custom, historicalId, int64, keyOrNull, named, text, noExtensions } from './convert.js';
 import { levelIdOf, setLevel } from './ids.js';
 import { moduleStatic, setStatic, staticValue } from './engine.js';
 import { Ptr } from '../../../crt/mem.js';
@@ -12,10 +12,6 @@ import { hands_obj } from '../../../nh/decl.js';
 
 const NON_PM = -1;
 const xy = (path) => coord(`${path}.x`, `${path}.y`);
-/** An entity id kept as a number (an o_id or m_id, 0 for none): `<kind>:<id>` or null. */
-const historicalId = (kind, path) => custom(
-    (e) => (get(e, path) ? `${kind}:${get(e, path)}` : null),
-    (e, wire) => set(e, path, wire === null ? 0 : Number(wire.slice(kind.length + 1))));
 /** A live reference (a pointer at `path`). */
 const pointer = (path) => custom((e, cx) => cx.ref(get(e, path)), (e, wire, cx) => set(e, path, cx.resolve(wire)));
 /**
@@ -85,6 +81,12 @@ const prizeType = (oid, otyp) => custom(
 
 const ENGRAVING_TYPES = { none: 0, dust: 1, engraving: 2, burn: 3, mark: 4, blood: 5, headstone: 6 };
 const HUNGER = ['satiated', 'not hungry', 'hungry', 'weak', 'fainting', 'fainted', 'starved'];
+
+/** Whether a later move can read align_shift()'s cache: it was made in this move, or in the tutorial's suspended one. */
+const alignmentCacheRead = (e) => {
+    const move = staticValue('makemon', 'align_shift$oldmoves');
+    return move === e.svm.moves || (!!e.gg.gmst_stored && move === e.gg.gmst_moves);
+};
 
 export const COMMAND_CONTEXT = {
     wizardCount: 'svc.context.no_of_wizards',
@@ -172,13 +174,16 @@ export const COMMAND_CONTEXT = {
     lastShopkeeperFollowMessageMove: int64('gf.followmsg'),
     lastShopkeeperPickComplaintMove: moduleStatic('shk', 'pick_pick$pickmovetime', String, Number),
     deferredDecorPending: bool('iflags.defer_decor'),
-    // align_shift()'s cache is read only in the move it was made (FIELDS.md 12.1): another move's is neutral
-    monsterAlignmentCacheMove: custom((e) => String(staticValue('makemon', 'align_shift$oldmoves') === e.svm.moves ? e.svm.moves : 0),
+    // align_shift()'s cache is read only in the move it was made (FIELDS.md 12.1): another move's is
+    // neutral. One earlier move is read again: the one the tutorial suspended its game at, for leaving
+    // the tutorial sets the clock back to it (nhlua.c nhl_gamestate()) and builds the level it goes to
+    // in that move (D45).
+    monsterAlignmentCacheMove: custom((e) => String(alignmentCacheRead(e) ? staticValue('makemon', 'align_shift$oldmoves') : 0),
         (e, w) => setStatic('makemon', 'align_shift$oldmoves', Number(w))),
     // the cache's special level: the sp_levchn record (dungeon.c) of that level
     monsterAlignmentCacheSpecialLevel: custom((e) => {
         const special = staticValue('makemon', 'align_shift$lev');
-        return staticValue('makemon', 'align_shift$oldmoves') === e.svm.moves && special ? levelIdOf(special.dlevel) : null;
+        return alignmentCacheRead(e) && special ? levelIdOf(special.dlevel) : null;
     }, (e, w) => {
         let special = e.svs.sp_levchn;
         while (special && w !== null && levelIdOf(special.dlevel) !== w) special = special.next;

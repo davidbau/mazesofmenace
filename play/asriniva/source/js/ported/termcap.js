@@ -1427,8 +1427,10 @@ export function term_start_color(color)
 
     if (color == C.NO_COLOR)
         C.callLocal(xputs, C.nh_HE); /* inline term_end_color() */
-    else if (Number(Boolean(color < C.CLR_MAX && C.hilites[color] && C.HEAP8[C.charPointer(C.hilites[color])])))
-        C.callLocal(xputs, C.hilites[color]);
+    else if (color < C.CLR_MAX) {
+        const hilite = C.hilites[color];
+        if (hilite && C.HEAP8[C.charPointer(hilite)]) C.callLocal(xputs, hilite);
+    }
 }
 
 /* hide or show cursor */

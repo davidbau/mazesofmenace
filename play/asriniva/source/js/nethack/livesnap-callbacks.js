@@ -10,15 +10,24 @@ const callbacks=[
 export function transferCallbacks(env,saved) {
     const L=gameGlobals(env)('gl').luacore, literal=env.services.literal;
     const call=(name,...args)=>env.resolve(name)(L,...args);
-    const top=call('lua_gettop'), counts=env.requireGlobal('nhcb_counts');
+    const vars=!saved && env.peekLuaGlobal(L,'nh_lua_variables');
+    const inspect=vars?.rawget && !vars.metatable;
+    const top=inspect ? undefined : call('lua_gettop'), counts=env.requireGlobal('nhcb_counts');
     // hack.h: the consecutive NHCORE_ENTER_TUTORIAL and NHCORE_LEAVE_TUTORIAL slots.
     const gates=env.requireGlobal('nhlua.nhcore_call_available')+5, memory=env.memory;
     const data={callbacks:{}};
     try {
-        call('lua_getglobal',literal('nh_lua_variables'));
+        if (!inspect) call('lua_getglobal',literal('nh_lua_variables'));
         for(const [i,[key,event,label,fn]] of callbacks.entries()){
             let found=false;
-            if(call('lua_getfield',-1,literal('_CB_'+event))===5){
+            if (inspect) {
+                const table=vars.values.get('_CB_'+event);
+                if (table?.rawget && table.values.size) {
+                    if (table.values.size!==1 || !table.values.has(fn) || table.values.get(fn)===false)
+                        throw Error('Unsupported NetHack Lua callback in '+event);
+                    found=true;
+                }
+            } else if(call('lua_getfield',-1,literal('_CB_'+event))===5){
                 call('lua_pushnil');
                 while(call('lua_next',-2)){
                     const at=call('lua_type',-2)===4 && call('lua_tolstring',-2,0);
@@ -28,7 +37,7 @@ export function transferCallbacks(env,saved) {
                     call('lua_settop',-2);
                 }
             }
-            call('lua_settop',-2);
+            if (!inspect) call('lua_settop',-2);
             if(Number(found)!==memory.view.getInt32(counts+i*4,true))throw Error('Inconsistent Lua callback count for '+event);
             if(!saved){
                 if(found)data.callbacks[key]=[label];
@@ -56,5 +65,5 @@ export function transferCallbacks(env,saved) {
             if(!enabled)data.tutorialTransitionAvailable=false;
         }
         return data;
-    } finally {call('lua_settop',top);}
+    } finally {if (!inspect) call('lua_settop',top);}
 }

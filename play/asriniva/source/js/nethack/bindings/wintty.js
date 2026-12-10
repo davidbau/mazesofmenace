@@ -1,4 +1,5 @@
 import {isNativeValueReference} from '../native/value-records.js';
+import {installNativeIntegerCasts} from '../native/execution.js';
 import {createNativeWintty} from '../native/wintty.js';
 import {createNativeScalarLocal} from '../native/scalar-local.js';
 import * as CAdapter from '../../c-runtime/adapter-factories.js';
@@ -166,7 +167,16 @@ export function createWinttyEnvironment(services,L,state){
         if(type.endsWith('*')){
             const target=canonical(type.slice(0,-1));
             const pointer=()=>native.nativeArena.pointer(at());
-            return schema.records[target]?()=>nativeRecord(pointer(),target):pointer;
+            if (!schema.records[target]) return pointer;
+            let lastAddress, lastRecord;
+            return () => {
+                const address = pointer();
+                if (address !== lastAddress) {
+                    lastRecord = nativeRecord(address,target);
+                    lastAddress = address;
+                }
+                return lastRecord;
+            };
         }
         if(schema.records[type]){
             let value;
@@ -243,7 +253,7 @@ export function createWinttyEnvironment(services,L,state){
         for(const[name,t]of Object.entries(dataTypes)){const index=Object.keys(schema.globals).indexOf(name);if(index<0)throw Error('WINTTY missing native catalogue '+name);pack(services.global(index),t,core[name+'_initial']);}
         state.initialized=true;
     }
-    if(native){C.nativeState=native;C.nativeNamespace=createNativeWintty(C);}
+    if(native){installNativeIntegerCasts(C);C.nativeState=native;C.nativeNamespace=createNativeWintty(C);}
     return C;
 }
 export function initializeWintty(services,L){return callWintty(services,L,null);}

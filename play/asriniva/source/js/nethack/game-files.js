@@ -35,6 +35,15 @@ export function restoreGameFiles(filesystem, state) {
     }
 }
 
+function sameFileBytes(original, data) {
+    if (!original || original.length !== data.length) return false;
+    if (typeof Buffer !== 'undefined' && original instanceof Uint8Array && data instanceof Uint8Array)
+        return Buffer.compare(original, data) === 0;
+    for (let i = 0; i < data.length; i++)
+        if (original[i] !== data[i]) return false;
+    return true;
+}
+
 export function captureGameFiles(filesystem, baseline, shouldPersist) {
     if (typeof shouldPersist !== 'function') throw new TypeError('Game-file persistence policy is required');
     const after = filesUnder(filesystem, '/nethack');
@@ -42,7 +51,7 @@ export function captureGameFiles(filesystem, baseline, shouldPersist) {
     for (const [path, data] of Object.entries(after)) {
         if (!shouldPersist(path)) continue;
         const original = baseline[path];
-        if (!original || original.length !== data.length || data.some((byte, i) => byte !== original[i]))
+        if (!sameFileBytes(original, data))
             state.files[path] = encodeFileBytes(data);
     }
     return state;

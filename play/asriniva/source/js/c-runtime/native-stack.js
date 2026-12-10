@@ -52,7 +52,9 @@ export function createNativeStack(memory,{chunkBytes=65536}={}){
   }
   while(reservations.length>reservationMarks[index])reservations.pop().active=false;
   cursor=chunkMarks[index];offset=offsetMarks[index];
-  tokens.length=chunkMarks.length=offsetMarks.length=reservationMarks.length=index;
+  if(index===tokens.length-1){
+   tokens.pop(); chunkMarks.pop(); offsetMarks.pop(); reservationMarks.pop();
+  }else tokens.length=chunkMarks.length=offsetMarks.length=reservationMarks.length=index;
  }
  // Heap bytes and allocations are restored by the command checkpoint. Keep
  // the original chunk objects too: a live reservation closes over its chunk.

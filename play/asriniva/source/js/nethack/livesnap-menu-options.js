@@ -1,4 +1,4 @@
-import { gameGlobals } from './livesnap-state.js';
+import { decodeNativeText, encodeNativeText, gameGlobals } from './livesnap-state.js';
 
 const objectSymbols=['none','headers','entries','headers and entries','entries without headers','headers or entries'];
 
@@ -24,7 +24,7 @@ export function transferMenuOptions(env, display, writing) {
         const rules=[];
         for(let rule=menu.menu_colorings;rule;rule=rule.next){
             const attr=rule.attr?'&'+nameOf('attribute',rule.attr):'';
-            rules.push({pattern:env.memory.readString(rule.origstr),colorSpec:nameOf('color',rule.color)+attr});
+            rules.push({pattern:decodeNativeText(env.memory.readString(rule.origstr)),colorSpec:nameOf('color',rule.color)+attr});
         }
         if(rules.length)display.menuColorRules=rules.reverse();
         return;
@@ -46,7 +46,7 @@ export function transferMenuOptions(env, display, writing) {
     while(menu.menu_colorings)call('free_one_menu_coloring',0);
     for(const {pattern,colorSpec} of display.menuColorRules??[]){
         const [colorName,attribute='none',extra]=colorSpec.split('&');
-        if(extra!==undefined || !call('add_menu_coloring_parsed',env.services.literal(pattern),
+        if(extra!==undefined || !call('add_menu_coloring_parsed',env.services.literal(encodeNativeText(pattern)),
             numberOf('color',colorName),numberOf('attribute',attribute)))throw Error('Invalid menu color rule '+pattern);
     }
     // The native parser enables coloring when it adds a rule.

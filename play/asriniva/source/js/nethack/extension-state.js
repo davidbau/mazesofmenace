@@ -1,3 +1,15 @@
+import assets from './game-assets-manifest.json' with {type:'json'};
+
+// Native names from dungeon.lua, including prototypes with numbered variants.
+const nativeLevels = new Set(('rogue oracle bigrm medusa castle valley sanctum juiblex baalz asmodeus '
+    + 'wizard1 wizard2 wizard3 orcus fakewiz1 fakewiz2 minetn minend x-strt x-loca x-goal '
+    + 'soko1 soko2 soko3 soko4 knox tower1 tower2 tower3 astral water fire air earth dummy tut-1 tut-2 '
+    + 'minefill hellfill').split(' '));
+for (const {path} of assets.files) {
+    const variant = /^(.+)-\d+\.lua$/.exec(path);
+    if (variant && nativeLevels.has(variant[1])) nativeLevels.add(path.slice(0, -4));
+}
+
 function cloneValue(value) {
     return JSON.parse(JSON.stringify(value === undefined ? null : value));
 }
@@ -20,10 +32,11 @@ const admissions = new Set(['cmd_before','hero_step','hero_kick','hero_climb','p
 const handled = new Set(['chat','monster_lifesave']);
 const notifications = new Set(['hero_bump','pickup','monster_killed','level_leave','level_travel','end_turn']);
 
-export function installExtensions(choices, namespaces, host, recordStateWrite) {
-    const hooks = new Map(), definitions = new Map(), states = new Map(), notices = [];
+export function installExtensions(choices, namespaces, host, recordStateWrite, observeState) {
+    const hooks = new Map(), definitions = new Map(), builders = new Map(), notices = [];
+    let states = new Map();
     const types = { object: new Map(), monster: new Map(), artifact: new Map() };
-    const entities = { object: new Map(), monster: new Map(), artifact: new Map() };
+    let entities = { object: new Map(), monster: new Map(), artifact: new Map() };
     const apis = new Map();
     const modules = [], objectTypes = [], monsterTypes = [], artifactTypes = [];
     const owners = new Set(), segments = /^[a-z][a-z0-9_]{1,31}$/;
@@ -41,7 +54,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite) {
                 if (prefix !== namespace || !segments.test(name ?? '') || extra !== undefined ||
                     records.some(record => record.key === 'mod:' + type.id))
                     throw new TypeError(id + ': invalid or duplicate ' + kind + ' id ' + type.id);
-                types[{objects:'object',monsters:'monster',artifacts:'artifact'}[kind]].set('mod:' + type.id, type);
+                types[{objects:'object',monsters:'monster',artifacts:'artifact'}[kind]].set('mod:' + type.id, {...type});
                 records.push({ key: 'mod:' + type.id, ...(kind !== 'artifacts' && { like: type.like }) });
             }
         }
@@ -52,19 +65,56 @@ export function installExtensions(choices, namespaces, host, recordStateWrite) {
             if (nativeRole !== 'sokoban' || direction !== 'up' || !Array.isArray(levels) || levels.length < 1 || levels.length > 5)
                 throw new TypeError(id + ': invalid Sokoban definition');
             const ids = new Set();
+            const progressKeys = new Set();
+            function registerProgressKey(key, field) {
+                if (typeof key !== 'string' || !segments.test(key) || progressKeys.has(key))
+                    throw TypeError(id + ': invalid or duplicate ' + field);
+                progressKeys.add(key);
+            }
+            if (ns.definition.conducts !== undefined) {
+                const conducts = ns.definition.conducts;
+                if (!Array.isArray(conducts) || conducts.length > 4) throw TypeError(id + ': invalid conducts');
+                for (const conduct of conducts) {
+                    registerProgressKey(conduct?.state, 'conduct state');
+                    if (typeof conduct.text !== 'string' || !/^[ -~]{1,60}$/.test(conduct.text))
+                        throw TypeError(id + ': invalid conduct text');
+                }
+            }
+            const stateKeys = {floatState:new Set(), reflectionState:new Set(), stashState:new Set()};
             for (const level of levels) {
-                if (!/^[a-z][a-z0-9-]{1,31}$/.test(level.id) || ids.has(level.id) || typeof level.build !== 'function')
+                if (typeof level.id !== 'string' || !/^[a-z][a-z0-9-]{1,31}$/.test(level.id)
+                    || ids.has(level.id) || nativeLevels.has(level.id) || typeof level.build !== 'function')
                     throw new TypeError(id + ': invalid level ' + level.id);
                 ids.add(level.id);
+                registerProgressKey(level.completionState, 'completionState');
+                for (const [field, used] of Object.entries(stateKeys)) {
+                    const key = level[field];
+                    if (key === undefined) continue;
+                    if (typeof key !== 'string' || !segments.test(key) || used.has(key))
+                        throw TypeError(id + ': invalid or duplicate ' + field + ' for ' + level.id);
+                    used.add(key);
+                }
             }
             definitions.set(id, ns.definition);
+            for (const level of levels) builders.set(level.id + '.lua', {moduleId:id, level});
+        }
+        if (ns.levels !== undefined) {
+            if (!ns.levels || typeof ns.levels !== 'object' || Array.isArray(ns.levels))
+                throw TypeError(id + ': invalid levels export');
+            for (const [name, build] of Object.entries(ns.levels)) {
+                if (!/^[A-Za-z0-9_-]{1,31}$/.test(name) || typeof build !== 'function')
+                    throw TypeError(id + ': invalid special level ' + name);
+                builders.set(name + '.lua', {moduleId:id, level:{id:name, build}});
+            }
         }
         states.set(id, { __host_enabled: true });
         const api = Object.assign(Object.create(null), typeof host === 'function' ? host(id, namespace) : host, {
             state: {
                 get(key) {
                     const data = states.get(id);
-                    return Object.hasOwn(data, key) ? cloneValue(data[key]) : undefined;
+                    const value = Object.hasOwn(data, key) ? cloneValue(data[key]) : undefined;
+                    observeState?.(id, 'get', key, value);
+                    return value;
                 },
                 set(key, value) {
                     key = String(key);
@@ -73,10 +123,12 @@ export function installExtensions(choices, namespaces, host, recordStateWrite) {
                     // Getters return private copies, so command checkpoints can
                     // retain this module's previous state until it is replaced.
                     states.set(id, { ...states.get(id), [key]: copy });
+                    observeState?.(id, 'set', key, copy);
                     recordStateWrite?.(id,key,copy);
                 }
             },
             on(event, callback) {
+                observeState?.(id, 'on', event);
                 if (typeof callback !== 'function' || !(admissions.has(event) || notifications.has(event)
                     || handled.has(event) || event === 'door_message' || event === 'object_used'))
                     throw new TypeError(id + ': invalid event registration ' + event);
@@ -86,11 +138,22 @@ export function installExtensions(choices, namespaces, host, recordStateWrite) {
         });
         apis.set(id, api);
         ns.install(api);
-        if (ns.notices) notices.push(...ns.notices);
+        if (ns.notices !== undefined) {
+            if (!Array.isArray(ns.notices)) throw TypeError(id + ': invalid notices');
+            for (const notice of ns.notices) {
+                if (typeof notice?.title !== 'string' || notice.title.length < 1 || notice.title.length > 60
+                    || /[^ -~]/.test(notice.title) || typeof notice.text !== 'string'
+                    || notice.text.split('\n').some(line => line.length > 79 || /[^ -~]/.test(line)))
+                    throw TypeError(id + ': invalid license notice');
+                notices.push({title: notice.title, text: notice.text});
+            }
+        }
     }
     const identities = { modules, objectTypes, monsterTypes, artifactTypes };
     return {
-        definitions, notices, apis,
+        definitions, builders, notices, apis, identities,
+        shareCommandState(target) { target.useCommandState(states, entities); },
+        useCommandState(maps, labels) { states = maps; entities = labels; },
         hasListeners: event => hooks.has(event),
         type(group, key) { return types[group]?.get(key); },
         baseKey(group, key) { return types[group]?.get(key)?.like; },

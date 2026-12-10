@@ -708,6 +708,10 @@ export function createLuaAbi(options = {}) {
     }
     return {
         counters,
+        peekGlobal(handle, name) {
+            const globals = get(handle).state.vm.globals;
+            if (!globals.metatable) return globals.values.get(name);
+        },
         // A raw table read can push a value and intern one short key. Defer to
         // normal rollback invalidation if it could run Lua or grow the stack.
         saveLookup(undo, handle, operation, a, b) {

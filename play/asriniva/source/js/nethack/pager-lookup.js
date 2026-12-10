@@ -121,13 +121,21 @@ export function enablePagerLookup(environment, layouts) {
         };
     };
     const locals = {
+        extensionNotices: () => environment.extensions?.installed?.notices ?? [],
         extensionWaterName(x,y) {
             const {dnum,dlevel} = G.u.uz;
             const levels = replacementBranch(environment,dnum)?.levels;
             return levels?.[levels.length-dlevel]?.waterNames?.find(({area}) =>
                 !area || (x >= area[0] && y >= area[1] && x <= area[2] && y <= area[3]))?.name;
         },
-        mapDescriptionText: (x,y) => getMapDescription(environment,x,y)?.text,
+        writeMapDescription(x, y, output) {
+            const description = getMapDescription(environment,x,y);
+            if (!description) return false;
+            const start = address(output), bytes = memory.HEAPU8;
+            const {written} = new TextEncoder().encodeInto(description.text, bytes.subarray(start, start + L.BUFSZ - 1));
+            bytes[start + written] = 0;
+            return true;
+        },
         moduleKey: environment,
         heap: () => memory.HEAPU8,
         stackAlloc: transport.stackAlloc,
