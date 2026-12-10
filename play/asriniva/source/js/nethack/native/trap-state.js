@@ -206,6 +206,8 @@ export function createNativeTrapState(environment, schema, layout, owner, pointe
     };
     // Retained helpers are used for actual byte copies, locals and serialization.
     const bytes = createTrapEnvironment(local, { initialized: true });
+    // Keep the squeaky board's result buffer in the heap captured by undo.
+    materialize(data('trapnote__tnbuf').root);
 
     function materialize(root) {
         if (root.at === undefined) {
@@ -331,6 +333,7 @@ export function createNativeTrapState(environment, schema, layout, owner, pointe
         };
     }
     const env = Object.assign({}, bytes, {
+        extensionBox: type => environment.extensionBox?.(type),
         branchAdjective: () => branchAdjectiveForFormat(environment),
         nativeField,
         nativeTarget,

@@ -474,6 +474,7 @@ export function enableSpecialInteractions(environment, layouts, {
             environment, native);
         // Explicit boundaries below keep source records addressable and callbacks typed.
         const local = record.services;
+        if (port === 'iactions' || port === 'sit') local.extensionBox = index => environment.extensionBox?.(index);
         if (port === 'iactions') local.leashedPetName = obj => {
             const id = ctypes.getField('struct obj', obj.address, 'corpsenm', 'int');
             if (!id) return null;

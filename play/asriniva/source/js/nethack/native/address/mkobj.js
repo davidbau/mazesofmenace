@@ -2511,7 +2511,8 @@ function add_to_migration(obj)
     (W89(obj,C.u32(0)));
     /* was only relevant while inside a shop */
     /* lock picking context becomes stale if it's for this object */
-    if((Number(!!(Number(C.i32(R78(obj))>=C.LARGE_BOX)&&Number(C.i32(R78(obj))<=C.BAG_OF_TRICKS))))) C.maybe_reset_pick(obj);
+    const type = R78(obj);
+    if ((type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || C.extensionBox?.(type)) C.maybe_reset_pick(obj);
     (W84(obj,C.i8(5)));
     (W72(obj,R38(C.gm)));
     (W117(obj,R15(A162(C.u))));

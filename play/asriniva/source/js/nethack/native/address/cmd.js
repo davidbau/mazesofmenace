@@ -2282,16 +2282,17 @@ function commands_init()
     /* don't do this until the rest_on_space option is set or cleared */
 }
 
-function keylist_func_has_key(extcmd,skip_keys_used)
+function keylist_func_has_key(extcmd, skip_keys_used)
 {
-    /* boolean keys_used[256] */
-    let i;
-    let bind;
-    for((i=0);Number(i<256);(i=C.i32((i+1)))) {
-        if(RC1(skip_keys_used+Number(i)*1)) continue;
-        if(Number(!!((Number(((bind=cmdbind_get(C.u8(i))))!=0))&&(Number(R3(bind)==extcmd))))) return (C.i8(1));
+    for (let bind = R27(A91(C.gc));
+         bind; bind = R4(bind)) {
+        const key = R0(bind);
+        // Only the first binding for a key is active.
+        if (R3(bind) == extcmd && key
+            && !RC1(skip_keys_used + key) && cmdbind_get(key) == bind)
+            return C.i8(1);
     }
-    return (C.i8(0));
+    return C.i8(0);
 }
 
 function keylist_putcmds(datawin,docount,incl_flags,excl_flags,keys_used)
@@ -3009,6 +3010,7 @@ function rhack(key,commandInput)
 {
             let tlist;
             let res;
+            let dispatched = false;
             if(!cmdqJoin) (W94(C.gc,cmdbind_get(C.u8(C.i32((key&255))))));
             if(cmdq_ec) (tlist=cmdq_ec);
  else (tlist=(R94(C.gc)?R3(R94(C.gc)):0));
@@ -3057,7 +3059,20 @@ function rhack(key,commandInput)
                    if it produces output that might interfere with them;
                    note: if sanity_check is False, this has no effect */
                     if(Number((C.u32((R63(tlist)&C.u32(4096))))!=C.u32(0))) (W81(C.iflags,R80(C.iflags)));
-                    (res=C.callProc((func),"int (void)"));
+                    dispatched = true;
+                    try { res = C.callProc(func, "int (void)"); }
+                    catch (error) {
+                        const cursor = error?.travelCursor;
+                        if (cursor?.finishTravel && !prefix_seen && func == C.functionPointer("dotravel"))
+                            cursor.finishDispatch = choice => { res = cursor.finishTravel(choice); finishResult(); };
+                        throw error;
+                    }
+                }
+                // A cursor selection can finish this same command after its input stack unwinds.
+                if (finishResult()) continue got_prefix_input;
+                return;
+                function finishResult() {
+                    if (dispatched) {
                     /* perform the command */
                     /* if 'func' is doextcmd(), 'tlist' is for Cmd.commands['#']
                    rather than for the command that doextcmd() just ran;
@@ -3080,7 +3095,7 @@ function rhack(key,commandInput)
                         (prefix_seen=tlist);
                         (cmdq_ec=0);
                         if(Number(func==C.functionPointer("do_reqmenu"))) (was_m_prefix=(C.i8(1)));
-                        continue got_prefix_input;
+                        return true;
                     } else if(Number(!!(Number(!((C.u32((R63(tlist)&C.u32(1024))))))&&R96(C.gd)))) {
                         /* not a movement command, but a move prefix earlier? */
                         ;
@@ -3130,7 +3145,7 @@ function rhack(key,commandInput)
                         ((W126(A100(C.gk),C.i16(0))),(W127(A100(C.gk),C.i16(0))));
                     }
                 }
-                return;
+                }
             }
             /* if we reach here, cmd wasn't found in cmdlist[] */
             (bad_command=(C.i8(1)));
@@ -3654,7 +3669,7 @@ function there_cmd_menu_self(win,x,y,act)
         let otmp=C.cell(((A56(A111(C.svl))+Number(x)*(8*21))+Number(y)*8),"struct obj *").value;
         C.variadic(105,buf,C.literal("Pick up %s"),(R158(A132(otmp))?C.literal("items"):C.doname(otmp)));
         (mcmd_addmenu(win,C.MCMD_PICKUP,buf),(K=C.i32((K+1))));
-        if((Number(!!(Number(C.i32(R133(otmp))>=C.LARGE_BOX)&&Number(C.i32(R133(otmp))<=C.BAG_OF_TRICKS))))) {
+        if(((Number(!!(Number(C.i32(R133(otmp))>=C.LARGE_BOX)&&Number(C.i32(R133(otmp))<=C.BAG_OF_TRICKS))) || C.extensionBox?.(R133(otmp))))) {
             C.variadic(106,buf,C.literal("Loot %s"),C.doname(otmp));
             (mcmd_addmenu(win,C.MCMD_LOOT,buf),(K=C.i32((K+1))));
             C.variadic(107,buf,C.literal("Tip %s"),C.doname(otmp));
@@ -4107,7 +4122,7 @@ function domouseaction()
                 cmdq_add_ec(C.CQ_CANNED,C.functionPointer("dodown"));
                 return 0;
             } else if(Number(((o=(C.cell(((A56(A111(C.svl))+Number(R177(C.u))*(8*21))+Number(R178(C.u))*8),"struct obj *").value)))!=0)) {
-                cmdq_add_ec(C.CQ_CANNED,((Number(!!(Number(C.i32(R133(o))>=C.LARGE_BOX)&&Number(C.i32(R133(o))<=C.BAG_OF_TRICKS))))?C.functionPointer("doloot"):C.functionPointer("dopickup")));
+                cmdq_add_ec(C.CQ_CANNED,(((Number(!!(Number(C.i32(R133(o))>=C.LARGE_BOX)&&Number(C.i32(R133(o))<=C.BAG_OF_TRICKS))) || C.extensionBox?.(R133(o))))?C.functionPointer("doloot"):C.functionPointer("dopickup")));
                 return 0;
             } else {
                 cmdq_add_ec(C.CQ_CANNED,C.functionPointer("donull"));
@@ -4447,15 +4462,25 @@ function dotravel()
         (W75(C.iflags,gfilt));
     } else {
         C.variadic(122,C.literal("Where do you want to travel to?"));
-        if(Number(C.getpos(cc,(C.i8(1)),C.literal("the desired destination"))<0)) {
+        let selected;
+        try { selected = C.getpos(cc, C.i8(1), C.literal("the desired destination")); }
+        catch (error) {
+            if (error?.travelCursor) error.travelCursor.finishTravel = finishTravel;
+            throw error;
+        }
+        if (selected < 0) return finishTravel({result: selected});
+    }
+    return finishTravel({result: 0, x: R126(cc), y: R127(cc)});
+    function finishTravel({result, x, y}) {
+        if (result < 0) {
             /* user pressed ESC */
             (W77(C.iflags,C.i8(0)));
             return 2;
         }
+        (W126(A78(C.iflags),W182(C.u,x)));
+        (W127(A78(C.iflags),W183(C.u,y)));
+        return dotravel_target();
     }
-    (W126(A78(C.iflags),W182(C.u,R126(cc))));
-    (W127(A78(C.iflags),W183(C.u,R127(cc))));
-    return dotravel_target();
     } finally {C.stackRestore(stackFrame); }
 }
 

@@ -132,6 +132,26 @@ export function restoreVisionPointerState({ left, right }) {
         left_ptrs[y].set(left[y]); right_ptrs[y].set(right[y]);
     }
 }
+// A blind hero can retain IN_SIGHT from before blindness until the next
+// incremental update. Rebuilding visibility cannot recover that history.
+export function captureBlindVisionState() {
+    if (!Blind()) return undefined;
+    return {
+        active: game.active_buf, dirty: game.vision_full_recalc,
+        buffers: [cs_buf0, cs_buf1].map(grid => grid.map(row => Array.from(row))),
+        ranges: [cs_rmin0, cs_rmax0, cs_rmin1, cs_rmax1].map(row => Array.from(row)),
+    };
+}
+export function restoreBlindVisionState(saved) {
+    if (!saved) return;
+    [cs_buf0, cs_buf1].forEach((grid, b) => grid.forEach((row, y) => row.set(saved.buffers[b][y])));
+    [cs_rmin0, cs_rmax0, cs_rmin1, cs_rmax1].forEach((row, i) => row.set(saved.ranges[i]));
+    game.active_buf = saved.active;
+    game.viz_array = saved.active ? cs_buf1 : cs_buf0;
+    game._viz_rmin = saved.active ? cs_rmin1 : cs_rmin0;
+    game._viz_rmax = saved.active ? cs_rmax1 : cs_rmax0;
+    game.vision_full_recalc = saved.dirty;
+}
 function mark_visible_range(row, left, right, markMin = true, markMax = true) {
     if (left > right)
         return;

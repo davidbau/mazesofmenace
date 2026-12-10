@@ -42,6 +42,7 @@ export function enableTrap(environment, layouts) {
         }
         return context;
     };
+    environment.prepareTrapState = getContext;
     entries = createNativeTrapEntries(() => {
         getContext();
         return namespace;

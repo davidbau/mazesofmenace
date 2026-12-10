@@ -1,6 +1,6 @@
 import { createNativeRecordViews } from './native/record-views.js';
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
-import { enums, enumIndex, enumKey, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { enums, enumIndex, enumKey, gameGlobals, decodeNativeText, encodeNativeText, savedLedger } from './livesnap-state.js';
 
 const losses = ['none', 'other', 'dropped', 'stolen', 'destroyed'];
 const speeds = ['normal', 'slowed', 'fast'];
@@ -73,7 +73,7 @@ function levelAddress(env,dnum,dlevel){
     return {levelId:'level:'+ledger,ledger,depth:d.depth_start+dlevel-1,dungeon:env.memory.readString(d.dname.address)};
 }
 function nativeLevel(env,id){
-    const ledger=Number(id.slice(6));
+    const ledger=savedLedger(env,id);
     return [env.resolve('ledger_to_dnum')(ledger),env.resolve('ledger_to_dlev')(ledger)];
 }
 function migrateObject(env,c,p,writing){
@@ -157,6 +157,17 @@ function objectState(env, c, row, placement, writing) {
     transfer(c,row.condition,conditionInts,writing);
     transfer(c,row.condition,{damageProof:'oerodeproof',locked:'olocked',broken:'obroken',hazardActive:'otrapped'},writing,'bool');
     const kind = def.stateKind;
+    if (!writing && placement.kind === 'migrating') {
+        migrateObject(env,c,placement,false);
+        row.wornMask='0';
+    }
+    // Species-targeted delivery owns corpsenm until the object reaches its recipient.
+    const toSpecies = placement.toSpecies;
+    if (toSpecies && (['corpse','statue','figurine'].includes(kind) || row.species != null ||
+        row.tinContents === 'monster' || row.preparation != null || row.leashedMonster || row.novelIndex || row.fromSink ||
+        row.unmodeledState?.corpsenm != null || row.extensions?.[saddleHistory]))
+        unsupported('object state conflicts with species-targeted migration');
+    const corpsenm = toSpecies ? (kind === 'egg' || kind === 'tin' ? -1 : 0) : c.corpsenm;
     const residual=(name,value)=>{ (row.unmodeledState??={})[name]=value; };
     const maxSpe={'candelabrum':7,'stack variant':7,towel:7,'light origin':1,'magic lamp':1,venom:1,'scare monster scroll':1,'mail scroll':2,'special container':2,
         corpse:3,figurine:3,statue:7,egg:2,leash:0,'potion origin':0,'spellbook study':0,novel:0};
@@ -178,7 +189,7 @@ function objectState(env, c, row, placement, writing) {
         if (writing) c.spe = row[kind] ?? 0; else if (c.spe) row[kind] = c.spe;
     } else if (['corpse','statue','figurine','egg'].includes(kind)) {
         if (writing) c.corpsenm = row.species ? typeIndex(env,'monster',row.species) : -1;
-        else if (c.corpsenm >= 0) row.species = typeKey(env,'monster',c.corpsenm);
+        else if (corpsenm >= 0) row.species = typeKey(env,'monster',corpsenm);
         if (kind === 'egg') {
             if (writing) c.spe = row.laidByHero ? 1 : row.royalJellyUpgraded ? 2 : 0;
             else if (spe) row[spe === 1 ? 'laidByHero' : 'royalJellyUpgraded'] = true;
@@ -191,18 +202,18 @@ function objectState(env, c, row, placement, writing) {
     } else if (kind === 'novel' || kind === 'spellbook study') {
         if (writing) c.usecount=row.studyCount??0; else if(c.usecount)row.studyCount=c.usecount;
         if (kind==='novel'){
-            if(writing)c.corpsenm=row.novelIndex??0;else if(c.corpsenm)row.novelIndex=c.corpsenm;
+            if(writing)c.corpsenm=row.novelIndex??0;else if(corpsenm)row.novelIndex=corpsenm;
         }
     } else if (kind === 'potion origin') {
         if (writing) c.corpsenm = Number(!!row.fromSink);
-        else if (c.corpsenm === 1) row.fromSink = true;
-        else if(c.corpsenm!==0)residual('corpsenm',c.corpsenm);
+        else if (corpsenm === 1) row.fromSink = true;
+        else if(corpsenm!==0)residual('corpsenm',corpsenm);
     } else if(kind==='tin'){
         if(writing){
             c.corpsenm=row.species ? typeIndex(env,'monster',row.species) : -1;
             c.spe=row.tinContents==='spinach' ? 1 : row.preparation ? -(enumIndex('tinPreparation',row.preparation)+1) : 0;
         }else{
-            if(c.corpsenm>=0)row.species=typeKey(env,'monster',c.corpsenm);
+            if(corpsenm>=0)row.species=typeKey(env,'monster',corpsenm);
             row.tinContents=c.spe===1?'spinach':row.species?'monster':'empty';
             if(row.tinContents==='monster' && c.spe<0 && -c.spe<=enums.tinPreparation.length)
                 row.preparation=enumKey('tinPreparation',-c.spe-1);
@@ -215,7 +226,7 @@ function objectState(env, c, row, placement, writing) {
         else{const wrapper=enums.candyWrapper.find(e=>e.cIndex===c.spe);row.wrapper=(wrapper??enums.candyWrapper[0]).key;if(!wrapper)residual('spe',c.spe);}
     } else if(kind==='leash'){
         if(writing)c.corpsenm=row.leashedMonster?numericId(row.leashedMonster.$ref.split('/').at(-1),'monster'):0;
-        else if(c.corpsenm>0)row.leashedMonster={$ref:'#/entities/monsters/monster:'+c.corpsenm};
+        else if(corpsenm>0)row.leashedMonster={$ref:'#/entities/monsters/monster:'+corpsenm};
     } else if(['towel','candelabrum','stack variant'].includes(kind)){
         const key={towel:'wetness',candelabrum:'attachedCandles','stack variant':'stackVariant'}[kind];
         if(writing)c.spe=row[key]??0;else if(spe)row[key]=spe;
@@ -232,6 +243,7 @@ function objectState(env, c, row, placement, writing) {
         if(writing)c.spe=index(values,row[key]??values[0]);else if(spe)row[key]=values[spe];
     } else if (kind !== 'none') unsupported('object state ' + kind);
     else if(!writing && c.spe)residual('spe',c.spe);
+    if (writing && (row.type === 'loadstone' || row.type === 'boulder')) c.corpsenm = 0;
     if (row.type === 'saddle' && placement.kind !== 'migrating') {
         if (writing) {
             const history = row.extensions?.[saddleHistory];
@@ -246,14 +258,14 @@ function objectState(env, c, row, placement, writing) {
     if (writing) {
         const residue = row.unmodeledState ?? {};
         for (const key of Object.keys(residue)) {
+            if (key === 'corpsenm' && row.type === 'boulder' && residue[key]) unsupported('boulder push flag');
             if (!['spe','otrapped','obroken','olocked','bypass','usecount','corpsenm'].includes(key)) unsupported('object residue ' + key);
             c[key] = residue[key];
         }
     }
-    if(placement.kind==='migrating'){
-        migrateObject(env,c,placement,writing);
-        if(!writing)row.wornMask='0';
-    }
+    if(writing && placement.kind==='migrating')migrateObject(env,c,placement,true);
+    if (!writing && row.type === 'loadstone' && !placement.toSpecies && c.corpsenm)
+        residual('corpsenm', c.corpsenm);
 
 }
 function petState(c, row, writing, parent) {
@@ -278,7 +290,7 @@ function monsterExtra(env,c,row,writing,allocate){
     if(!writing&&c.mextra?.mgivenname)extra.givenName=decodeNativeText(env.memory.readString(c.mextra.mgivenname));
     function level(p,r,key){
         if(writing){
-            const ledger=Number(r[key].slice(6));
+            const ledger=savedLedger(env,r[key]);
             p.dnum=env.resolve('ledger_to_dnum')(ledger);p.dlevel=env.resolve('ledger_to_dlev')(ledger);
         }else r[key]='level:'+env.resolve('ledger_no')(p.address);
     }

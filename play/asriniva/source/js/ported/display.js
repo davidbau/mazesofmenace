@@ -2227,9 +2227,9 @@ export function docrt_flags(refresh_flags)
      *      + fills the physical screen with the symbol for rock
      *      + clears the glyph buffer
      */
-        const redraw = { cleared: !nocls && !C.readInt8At(C.staticAddress("cls.in_cls")) };
+        const redraw = { appearances: Object.create(null), cleared: !nocls && !C.readInt8At(C.staticAddress("cls.in_cls")) };
         if (Number(!(nocls))) cls();
-        /* The unexplored glyph has one appearance throughout this redraw. */
+        /* Only monster glyphs can change appearance with location during this pass. */
         const map = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
         const size = C.sizes["struct rm"];
         if (!drawingSuspended()) for (let x = 1; x < 80; x++) {
@@ -2525,8 +2525,8 @@ export function show_glyph(x, y, glyph, redraw = undefined)
     /* without UNBUFFERED_GLYPHINFO defined the glyphinfo values are buffered
        alongside the glyphs themselves for better performance, increased
        buffer size */
-    const appearance = redraw && glyph === C.GLYPH_UNEXPLORED_OFF
-        ? (redraw.unexplored ??= glyphAppearance(x, y, glyph, 0)) : glyphAppearance(x, y, glyph, 0);
+    const appearance = redraw && !monsterGlyph(glyph)
+        ? (redraw.appearances[glyph] ??= glyphAppearance(x, y, glyph, 0)) : glyphAppearance(x, y, glyph, 0);
     const cell = C.display_address_instance_globals_g_gbuf(C.gg)
         + (y * 80 + x) * C.sizes["gbuf_entry"];
     const previous = C.display_address_gbuf_entry_glyphinfo(cell);

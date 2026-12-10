@@ -357,6 +357,8 @@ export function createDescriptorMemory({
         if (d.p !== undefined || (pointerArrays && d.q)) return decode(d, pointerRead ? pointerRead(at) :
             dv.getBigUint64(at, true));
         if (d.f) return decode(d, dv.getBigUint64(at, true));
+        if (directIntegerReads && d.t === 'u8') return dv.getUint8(at);
+        if (directIntegerReads && d.t === 'i8') return dv.getInt8(at);
         const bits = +d.t.slice(1);
         if (directIntegerReads) return bits === 64 ? decode(d, dv.getBigUint64(at, true)) : dv[(d.t[0] ===
             'i' ? 'getInt' : 'getUint') + bits](at, true);
@@ -371,7 +373,8 @@ export function createDescriptorMemory({
         if (d.p !== undefined || (pointerArrays && d.q)) {
             if (pointerWrite) pointerWrite(at, v);
             else dv.setBigUint64(at, raw(v), true);
-        } else if (d.f || d.t?.slice(1) === '64') dv.setBigUint64(at, raw(v), true);
+        } else if (!d.f && (d.t === 'u8' || d.t === 'i8')) dv.setUint8(at, Number(v));
+        else if (d.f || d.t?.slice(1) === '64') dv.setBigUint64(at, raw(v), true);
         else dv['setUint' + d.t.slice(1)](at, Number(v), true);
     };
     const read = beforeRead ? ((d, at) => {

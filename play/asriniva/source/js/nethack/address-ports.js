@@ -65,7 +65,7 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     if(name==='mkmaze') local.selectTeleportSquare = (x,y) => environment.selectTeleportSquare?.(x,y);
     if(name==='invent' || name==='pickup') local.corpseMenuNames = head => environment.corpseMenuNames(head);
     if(name==='mkobj') local.extensionMonster = index => environment.extensionTypes?.find('monster',index);
-    if(name==='pickup' || name==='mkobj') local.extensionBox = index => environment.extensionBox?.(index);
+    if(['invent','pickup','mkobj','muse','detect','shk'].includes(name)) local.extensionBox = index => environment.extensionBox?.(index);
     if(name==='pickup') {
         local.extensionObjectType = index => environment.extensionObjectType?.(index);
         local.notifyPickup = (ptr,count) => environment.extensionPickup?.(ptr,count);

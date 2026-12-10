@@ -133,7 +133,7 @@ export function createSitEnvironment(services, layout) {
         is_prince(p) { return flag(p, 'M2_PRINCE', 'mflags2'); }, is_vampire(p) { return p.mlet === layout.S_VAMPIRE; },
         eyecount(p) { return flag(p, 'M1_NOEYES') ? 0 : (p.address === env.mons[layout.PM_CYCLOPS].address || p.address === env.mons[layout.PM_FLOATING_EYE].address) ? 1 : 2; },
         likes_lava(p) { return p.address === env.mons[layout.PM_FIRE_ELEMENTAL].address || p.address === env.mons[layout.PM_SALAMANDER].address; },
-        Is_box(obj) { return obj.otyp === layout.LARGE_BOX || obj.otyp === layout.CHEST; },
+        Is_box(obj) { return obj.otyp === layout.LARGE_BOX || obj.otyp === layout.CHEST || !!services.extensionBox?.(obj.otyp); },
         IS_SINK(typ) { return typ === layout.SINK; }, IS_ALTAR(typ) { return typ === layout.ALTAR; },
         IS_GRAVE(typ) { return typ === layout.GRAVE; }, IS_THRONE(typ) { return typ === layout.THRONE; },
         levelLocal() { return level(services.stackAlloc(layout.levelSize)); },

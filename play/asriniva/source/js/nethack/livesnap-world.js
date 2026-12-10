@@ -1,7 +1,7 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { createNativeRecordViews } from './native/record-views.js';
 import { readCemetery, writeCemetery } from './livesnap-level.js';
-import { enums, enumKey, enumIndex, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { enums, enumKey, enumIndex, decodeNativeText, encodeNativeText, savedLedger } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 const spellDirections = ['not applicable','non-directional','immediate','ray'];
@@ -262,6 +262,14 @@ export function transferWorld(environment, saved) {
     const ordered=writing ? Object.values(dungeon.dungeons).sort((a,b)=>a.ledgerStart-b.ledgerStart) : [];
     for(let i=0;i<count.n_dgns;i++){
         const d=svd.dungeons[i], wire=writing ? ordered[i] : {};
+        if(writing){
+            const {levelCount,entryLevelNumber,reachedLevelNumber,ledgerStart,depthStart}=wire;
+            const previous=ordered[i-1];
+            if(levelCount<1 || levelCount>32 || entryLevelNumber<1 || entryLevelNumber>levelCount ||
+                reachedLevelNumber<0 || reachedLevelNumber>levelCount || depthStart!==(depthStart|0) ||
+                ledgerStart!==(previous ? previous.ledgerStart+previous.levelCount : 0))
+                throw TypeError('Invalid Livesnap dungeon bounds for '+wire.displayName);
+        }
         numbers(d,wire,dungeonFields,writing); flags(d.flags,wire,dungeonFlags,writing); alignment(d.flags,wire);
         for(const [key,field] of [['displayName','dname'],['prototype','proto'],['fillLevel','fill_lvl'],['themedRooms','themerms']]){
             if(writing)storeText(d[field],wire[key]); else wire[key]=text(d[field]);
@@ -309,7 +317,7 @@ export function transferWorld(environment, saved) {
         return raw.dlevel && raw.dnum<names.length ? 'level:'+(svd.dungeons[raw.dnum].ledger_start+raw.dlevel) : null;
     }
     function writeLevel(raw,id) {
-        const ledger=Number(id?.slice(6)??0), i=byLedger(ledger);
+        const ledger=id == null ? 0 : savedLedger(environment,id), i=byLedger(ledger);
         raw.dnum=i<0?0:i;raw.dlevel=i<0?0:ledger-svd.dungeons[i].ledger_start;
     }
     const anchors={oracle:'oracle',bigRoom:'bigroom',rogueLevel:'rogue',medusa:'medusa',castle:'stronghold',
@@ -374,7 +382,8 @@ export function transferWorld(environment, saved) {
         sokobanSolved:'sokosolved',bigRoom:'bigroom',castle:'castle',castleTuneKnown:'castletune',valley:'valley',
         sanctum:'msanctum',ludios:'ludios',rogueLevel:'roguelevel',questSummons:'quest_summons',
         questing:'questing',vibratingSquare:'vibrating_square'};
-    chain(svm,'mapseenchn','struct mapseen',Object.keys(knowledge.levelOverview),(item,index)=>{
+    const overviewOrder=Object.keys(knowledge.levelOverview).sort((a,b)=>Number(a.slice(6))-Number(b.slice(6)));
+    chain(svm,'mapseenchn','struct mapseen',overviewOrder,(item,index)=>{
         const id=writing?index:readLevel(item.lev);
         const wire=writing?knowledge.levelOverview[id]:{level:id,features:{},flags:{}};
         numbers(item.feat,wire.features,featureFields,writing);flags(item.flags,wire.flags,memoryFlags,writing);

@@ -51,7 +51,11 @@ export function enableLevelCapture(env) {
     };
 }
 
-export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
+export function exportLivesnap(program,config,options) {
+    return JSON.parse(serializeLivesnap(program,config,options));
+}
+
+export function serializeLivesnap(program,config,{inputSequence=0,screen}={}) {
     const env=program.environment,G=gameGlobals(env), f=G('flags','struct flag');
     const text=p=>decodeNativeText(env.memory.readString(p.address));
     const {level,data,queues}=collectLevel(env,false),levelId=level.levelId, world=transferWorld(env);
@@ -121,6 +125,6 @@ export function exportLivesnap(program,config,{inputSequence=0,screen}={}) {
     for(const name of ['unix_username','configfile_path'])if(config[name]!==undefined)launch[name]=config[name];
     const modules=env.extensions?.enabledConfig();
     if(modules?.length)launch.jsModules=modules;
-    return {format:'mazes-phase2-session-3',config:launch,settings:{historyEnabled:env.undoOptions().enabled},
-        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:{global,...structuredClone(Object.fromEntries(parts)),presentation}}};
+    return JSON.stringify({format:'mazes-phase2-session-3',config:launch,settings:{historyEnabled:env.undoOptions().enabled},
+        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:{global,...Object.fromEntries(parts),presentation}}});
 }

@@ -1,4 +1,4 @@
-import { callbackPlayback, recordedAsyncActions } from './extension-callback-history.js';
+import { callbackArguments, callbackPlayback, recordedAsyncActions } from './extension-callback-history.js';
 import { replayBuilder } from './extension-build.js';
 import { extensionGame } from './extension-game.js';
 import { installExtensions } from './extension-state.js';
@@ -46,11 +46,12 @@ function readManifest(record) {
 // Route both to the native game currently replaying this session.
 const recordedHosts = new Set(['hero', 'moves', 'objects_at', 'monsters', 'monsterAt', 'monster.current', 'monster.inventory', 'map.getmap', 'map.isLit', 'map.permuteRectangles', 'rn2', 'displayRn2', 'markPrize', ...recordedAsyncActions]);
 
-// Permutations use numeric arrays and records. Object creation also takes named types and blessings.
-function plainArguments(value, allowStrings, depth = 0) {
-    if (typeof value === 'string') return allowStrings;
+// Creation accepts named types. Monster specs can also contain booleans and inventory records.
+function plainArguments(value, method, depth = 0) {
+    if (typeof value === 'string') return method !== 'map.permuteRectangles';
+    if (typeof value === 'boolean') return method === 'monster.create' || method === 'des.trap';
     if (typeof value === 'number') return Number.isSafeInteger(value) && !Object.is(value, -0);
-    if (!value || typeof value !== 'object' || depth >= 3) return false;
+    if (!value || typeof value !== 'object' || depth >= (method === 'monster.create' ? 4 : 3)) return false;
     const array = Array.isArray(value);
     if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
     const keys = Reflect.ownKeys(value);
@@ -59,7 +60,7 @@ function plainArguments(value, allowStrings, depth = 0) {
         if (array && key === 'length') return true;
         const field = Object.getOwnPropertyDescriptor(value, key);
         return typeof key === 'string' && (!array || key === String(i)) && field.enumerable
-            && plainArguments(field.value, allowStrings, depth + 1);
+            && plainArguments(field.value, method, depth + 1);
     });
 }
 
@@ -69,9 +70,13 @@ function routeMethods(api, current, scope, id, prefix = '') {
         if (typeof value !== 'function')
             return [name, routeMethods(value, () => current()[name], scope, id, method + '.')];
         const known = recordedHosts.has(method), asynchronous = recordedAsyncActions.includes(method);
+        const structured = ['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method);
         return [name, (...args) => {
             if (!scope.playback && !scope.history?.recording) return current()[name](...args);
-            const supported = known && (method === 'map.permuteRectangles' || method === 'createObject' ? plainArguments(args, method === 'createObject')
+            const supported = known && (structured ? plainArguments(args, method)
+                : method === 'monster.transfer' ? args.length === 4 && typeof args[1] === 'string'
+                    && [args[0],args[2],args[3]].every(n => Number.isSafeInteger(n) && !Object.is(n,-0))
+                : method === 'monster.name' || method === 'sendObject' ? args.length === 2 && Number.isSafeInteger(args[0]) && !Object.is(args[0], -0) && typeof args[1] === 'string'
                 : method === 'monster.remove' ? Number.isSafeInteger(args[0]) && !Object.is(args[0], -0)
                     && (args.length === 1 || args.length === 2 && typeof args[1] === 'boolean')
                 : method === 'setLock' ? Number.isSafeInteger(args[0]) && !Object.is(args[0], -0) && typeof args[1] === 'string'
@@ -81,7 +86,7 @@ function routeMethods(api, current, scope, id, prefix = '') {
                     || Number.isSafeInteger(arg) && !Object.is(arg, -0)));
             if (scope.playback) {
                 if (!supported) scope.playback.unsupported();
-                const result = scope.playback.consume(id, method, args.length ? JSON.stringify(args) : '');
+                const result = scope.playback.consume(id, method, callbackArguments(method, args));
                 return asynchronous ? Promise.resolve(result) : result;
             }
             if (!supported) scope.history?.discard();

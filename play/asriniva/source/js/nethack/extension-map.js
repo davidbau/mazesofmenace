@@ -55,6 +55,10 @@ export function extensionMap(env) {
         }
         return false;
     }
+    env.canLandAt = (x, y) => {
+        const terrain = level.locations[x][y].typ;
+        return !level.monsters[x][y] && (terrain >= door || ((terrain === pool || terrain === moat) && floatingAt(x, y)));
+    };
     function getmap(x,y) {
         checkPosition(x,y);
         const tile = level.locations[x][y], flags = {};

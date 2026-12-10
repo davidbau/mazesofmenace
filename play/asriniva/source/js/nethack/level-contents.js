@@ -157,6 +157,7 @@ export function enableLevelContents(environment, layouts, creation) {
             prob: row.prob
         })),
         SPACE_POS: t => t > layouts.mkroom.DOOR,
+        IS_ROOM: t => t >= layouts.mkroom.ROOM,
         IS_THRONE: t => t === layouts.mkroom.THRONE,
         roomNext: r => views.advance(r, 1),
         bool: v => Number(Boolean(v)),

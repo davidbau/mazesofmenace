@@ -497,9 +497,22 @@ export function moveloop_core(C = activeContext())
     } else if (C.gm.multi == 0) {
         C.ckmailstatus();
 
-        C.rhack(0);
+        readCommand(C);
     }
     finishCommand(C, state);
+}
+
+function readCommand(C)
+{
+    try { C.rhack(0); }
+    catch (error) {
+        const cursor = error?.travelCursor;
+        if (cursor?.finishDispatch) cursor.finishTurn = read => {
+            C.nativeTurn(() => { cursor.finishDispatch(read()); finishCommand(C, turnStateFor(C)); });
+            return continueMoveloop(C);
+        };
+        throw error;
+    }
 }
 
 function finishCommand(C, state)
@@ -585,7 +598,7 @@ export function moveloop(resuming, C = activeContext())
 export function resumeCommand(C)
 {
     C.nativeTurn(() => {
-        C.rhack(0);
+        readCommand(C);
         finishCommand(C, turnStateFor(C));
     });
     continueMoveloop(C);

@@ -1,9 +1,25 @@
-export const recordedAsyncActions = ['step', 'shove', 'hurtle', 'moveObject', 'consume', 'createObject', 'setLock', 'teleport', 'pline', 'yn', 'passage', 'map.reflect', 'map.unreflect',
-    'map.canSee', 'map.setDescription', 'map.setStructure', 'map.setTerrain', 'map.reveal', 'monster.remove'];
+export const monsterEffects = {
+    'monster.transfer': 'monsterTransfer', 'monster.remove': 'monsterRemove', 'monster.flee': 'monsterFlee', 'monster.stow': 'monsterStow',
+    'monster.create': 'createMonster', 'monster.take': 'monsterTake', 'monster.name': 'monsterName', 'monster.anger': 'monsterAnger',
+};
+const replayableMonsterEffects = new Set(Object.values(monsterEffects));
+
+export const recordedAsyncActions = ['step', 'shove', 'hurtle', 'moveObject', 'transfer', 'sendObject', 'consume', 'createObject', 'setLock', 'teleport', 'pline', 'yn', 'passage', 'map.reflect', 'map.unreflect',
+    'map.canSee', 'map.setDescription', 'map.setStructure', 'map.setTerrain', 'map.reveal', 'des.trap', ...Object.keys(monsterEffects)];
 
 export function canReplayEffect(op) {
     return !op.failed && (op.name === 'stateWrite' || op.name === 'rn2' || op.name === 'displayRn2' || op.name === 'permuteRectangles' || op.name === 'markPrize'
-        || op.name === 'monsterRemove' || recordedAsyncActions.includes(op.name) || recordedAsyncActions.includes('map.' + op.name));
+        || op.name === 'trap' || replayableMonsterEffects.has(op.name) || recordedAsyncActions.includes(op.name) || recordedAsyncActions.includes('map.' + op.name));
+}
+
+const squareArguments = new Array(80 * 21).fill(undefined);
+export function callbackArguments(method, args) {
+    if (method === 'objects_at' && args.length === 2 && !('toJSON' in args)) {
+        const x = args[0], y = args[1];
+        if (Number.isInteger(x) && x >= 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21)
+            return squareArguments[y * 80 + x] ??= JSON.stringify(args);
+    }
+    return args.length ? JSON.stringify(args) : '';
 }
 
 // Native checkpoints restore the engine and api.state. A module can also have
@@ -11,14 +27,41 @@ export function canReplayEffect(op) {
 // a fresh installation can reconstruct those variables without running NetHack.
 export function createCallbackHistory() {
     let bytes = 0, active, paused;
-    const previous = new Map();
+    const previous = new Map(), samples = new Map();
     const limit = 4 * 1024 * 1024;
     function charge(size) {
         bytes += size;
         if (bytes <= limit) return true;
         previous.clear();
+        samples.clear();
         discard();
         return false;
+    }
+    function shareTail(entry) {
+        const record = entry.callback, calls = record.calls;
+        if (calls.length < 16 || typeof entry.key !== 'string') return;
+        const sample = samples.get(entry.key);
+        let length = 0;
+        if (sample) {
+            const max = Math.min(calls.length, sample.length);
+            while (length < max && calls[calls.length - 1 - length] === sample[sample.length - 1 - length]) length++;
+        }
+        if (length >= 16) {
+            record.calls = calls.slice(0, calls.length - length);
+            record.tail = sample;
+            record.tailStart = sample.length - length;
+            // Identical references were charged eight bytes each. Retain
+            // space for the two fields that identify the shared suffix.
+            bytes -= length * 8 - 32;
+        } else {
+            // Only flat, already charged arrays become samples. Replacing
+            // one cannot form a chain or change an older callback's tail.
+            const slot = sample ? 0 : 64 + 2 * entry.key.length;
+            if (bytes + slot <= limit) {
+                bytes += slot;
+                samples.set(entry.key, calls);
+            }
+        }
     }
     function discard() {
         if (active) delete active.callback;
@@ -37,7 +80,7 @@ export function createCallbackHistory() {
                 active = entry;
             }
         },
-        end(entry) { if (active === entry) { active = undefined; paused = false; } },
+        end(entry) { if (active === entry) { shareTail(entry); active = undefined; paused = false; } },
         pause() { paused = !!active; },
         resume(entry) { if (entry === active) paused = false; },
         discard,
@@ -45,7 +88,7 @@ export function createCallbackHistory() {
         host(id, method, args, value, promised) {
             if (!this.recording) return;
             if (value && typeof value.then === 'function') { discard(); return; }
-            try { this.note(id, method, args.length ? JSON.stringify(args) : '', value, promised); }
+            try { this.note(id, method, callbackArguments(method, args), value, promised); }
             catch { discard(); }
         },
         note(id, method, key, value, promised) {
@@ -79,23 +122,28 @@ export function createCallbackHistory() {
 }
 
 export function callbackPlayback() {
-    let calls = [], index = 0, invalid = false;
+    let calls = [], index = 0, invalid = false, tail, tailStart;
     const unsupported = () => {
         invalid = true;
         throw Error('Callback requires native replay');
     };
     return {
         unsupported,
-        start(entry) { calls = entry.callback.calls; index = 0; },
+        start(entry) { ({calls, tail, tailStart} = entry.callback); index = 0; },
         consume(id, method, key, value) {
+            if (tail && index === calls.length) {
+                calls = tail;
+                index = tailStart;
+                tail = undefined;
+            }
             const call = calls?.[index++];
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
             if (method !== 'get' && method !== 'set') {
-                const result = call.text === undefined ? undefined : JSON.parse(call.text);
+                const result = call.text === undefined ? undefined : call.text === '[]' ? [] : JSON.parse(call.text);
                 return call.promised ? Promise.resolve(result) : result;
             }
             if (JSON.stringify(value) !== call.text) unsupported();
         },
-        finish() { if (invalid || index !== calls.length) unsupported(); }
+        finish() { if (invalid || tail || index !== calls.length) unsupported(); }
     };
 }

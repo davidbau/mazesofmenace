@@ -103,7 +103,7 @@ export function createIactionsEnvironment(services, layout) {
         ONAME(obj) { return obj.oextra.oname; },
         is_plural(obj) { return obj.quan !== 1n || (obj.oartifact === layout.ART_EYES_OF_THE_OVERWORLD
             && !services.undiscovered_artifact(layout.ART_EYES_OF_THE_OVERWORLD)); },
-        Is_container(obj) { return obj.otyp >= layout.LARGE_BOX && obj.otyp <= layout.BAG_OF_TRICKS; },
+        Is_container(obj) { return obj.otyp >= layout.LARGE_BOX && obj.otyp <= layout.BAG_OF_TRICKS || services.extensionBox?.(obj.otyp); },
         Has_contents(obj) { return !!obj.cobj; },
         plur(n) { return n === 1n ? "" : "s"; },
         is_weptool, is_ammo,

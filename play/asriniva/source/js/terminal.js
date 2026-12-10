@@ -39,6 +39,8 @@ export const DEC_TO_UNICODE = {
     q: '\u2500', t: '\u251c', u: '\u2524', v: '\u2534', w: '\u252c',
     x: '\u2502', y: '\u2264', z: '\u2265', '|': '\u2260',
     o: '\u23ba', s: '\u23bd', '{': '\u03c0', '~': '\u00b7',
+    b: '\u2409', c: '\u240c', d: '\u240d', e: '\u240a', h: '\u2424',
+    i: '\u240b', p: '\u23bb', r: '\u23bc', '}': '\u00a3',
 };
 
 // CSS color strings for each color constant.

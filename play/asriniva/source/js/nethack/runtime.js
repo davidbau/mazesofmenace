@@ -11,7 +11,7 @@ import { createCStdlib } from '../c-runtime/stdlib.js';
 import { createCTime } from '../c-runtime/time.js';
 import { CVFS } from '../c-runtime/vfs.js';
 import { compilePosixRegex, execPosixRegex, freePosixRegex, posixRegexError,
-    REG_EXTENDED, REG_NOSUB, REG_NOMATCH, nativeRegexError } from '../libraries/regex/posix.js';
+    REG_EXTENDED, REG_NOSUB, REG_NOMATCH, linuxRegexError, nativeRegexError } from '../libraries/regex/posix.js';
 import { withCEnvironment } from '../c-runtime/context.js';
 import {createNativeAllocation} from './native/alloc.js';
 import * as strings from '../ported/strutil.js';
@@ -34,7 +34,7 @@ export class CPanic extends Error {
 export function createJsRuntime(options = {}) {
     const memory = new CMemory(options);
     const libc = createCStdlib(memory,options.libc);
-    const clock = createCTime({ now: options.now, native: true, timeZone: options.timeZone });
+    const clock = createCTime({ now: options.now, native: true, timeZone: options.timeZone, allowPre1900: options.allowPre1900 });
     const filesystem = new CVFS(options.filesystem);
     const expressions = new Map();
     const dateBuffer = memory.malloc(15);
@@ -67,7 +67,7 @@ export function createJsRuntime(options = {}) {
             if (old) freePosixRegex(old);
             expressions.delete(address);
             if(flags!==5)throw new Error('Unsupported native ERE flags');
-            const result = compilePosixRegex(memory.readString(pattern), 9, true);
+            const result = compilePosixRegex(memory.readString(pattern), 9, options.regexDialect ?? 'native');
             if (result.status === 0) expressions.set(address, result.handle);
             return result.status;
         },
@@ -77,7 +77,7 @@ export function createJsRuntime(options = {}) {
             return execPosixRegex(expressions.get(address), memory.readString(text), flags);
         },
         regerror(status, address, destination, size) {
-            const message = nativeRegexError(status);
+            const message = options.regexDialect === 'linux' ? linuxRegexError(status) : nativeRegexError(status);
             if (size > 0) memory.writeString(destination, message.slice(0, size - 1));
             return message.length + 1;
         },

@@ -163,7 +163,7 @@ export function writeOptions(env,saved) {
         }
         for(const {key,command} of (saved.commandBindings??[]).toReversed()){
             const byte=key===' '?32:key==='M- '?160:call('txt2key',env.services.literal(key));
-            const match=/^([^()]+)(?:\(([^()]+)\))?$/.exec(command);
+            const match=/^([^()]+)(?:\(([\s\S]+)\))?$/.exec(command);
             const flags=match?commands.get(match[1]):undefined;
             const param=match?.[2] && encodeNativeText(match[2]);
             if(!/^(?:[ -~]|(?:M-)?\^[ -~]|M-[ -~]|<(?:space|enter|esc|del)>)$/.test(key)

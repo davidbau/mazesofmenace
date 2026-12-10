@@ -12,7 +12,7 @@ import { pline } from './pline.js';
 import { dat_content } from './dat_source.js';
 import { match_glyph as match_glyph_real,
          glyphrep_to_custom_map_entries as glyphrep_to_custom_map_entries_real,
-         glyphmap, purge_custom_entries, clear_all_glyphmap_colors, apply_customizations, glyphid_cache_status, fill_glyphid_cache, free_glyphid_cache } from './glyphs.js';
+         glyphmap, retainPortableGlyphOverrides, rememberPortableGlyphDefaults, purge_custom_entries, clear_all_glyphmap_colors, apply_customizations, glyphid_cache_status, fill_glyphid_cache, free_glyphid_cache } from './glyphs.js';
 import { H_UNK, WC2_U_UTF8STR, Is_rogue_level } from './const.js';
 import { config_error_add } from './cfgfiles.js';
 import { free_all_glyphmap_u, unicode_val } from './utf8map.js';
@@ -87,13 +87,17 @@ export function switch_symbols(nondefault) {
 }
 
 export function assign_graphics(whichset) {
-    const { go, gp, gr, gs } = ensure_sym_arrays();
+    const { go, gp, gr, gs: display } = ensure_sym_arrays();
     const rogue = whichset === 1;
     const overrides = rogue ? go.ov_rogue_syms : go.ov_primary_syms;
     const symbols = rogue ? gr.rogue_syms : gp.primary_syms;
     for (let i = 0; i < SYMF_MAX; i++)
-        gs.showsyms[i] = overrides[i] || symbols[i];
+        display.showsyms[i] = overrides[i] || symbols[i];
     (game.gc ||= {}).currentgraphics = rogue ? 1 : 0;
+    if (gs.portableGlyphOverrides?.some(rows => rows.length)) {
+        clear_all_glyphmap_colors(); free_all_glyphmap_u();
+        apply_customizations(whichset, 3);
+    }
     reset_glyphmap(gm_symchange);
 }
 
@@ -115,6 +119,8 @@ export function update_rogue_symset(symp, val) {
 /* C symbols.c:319-349: discard the old set's attributes and customizations. */
 export function clear_symsetentry(which_set, name_too) {
     const set = gs_symset(which_set);
+    retainPortableGlyphOverrides(which_set);
+    delete set.glyphDefaults;
     const old_handling = set.handling;
     set.desc = null;
     set.handling = H_UNK;
@@ -538,6 +544,7 @@ export function read_symbol_file(which_set) {
     }
     if (!gc.chosen_symset_end)
         config_error_add('Missing finish for symset "%s"', set.name || 'unknown');
+    rememberPortableGlyphDefaults(which_set);
     return 1;
 }
 

@@ -1817,6 +1817,10 @@ function rnd_offensive_item(mtmp)
     return 0;
 }
 
+function isContainer(type) {
+    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
+}
+
 function find_misc(mtmp)
 {
     let obj;
@@ -1923,7 +1927,7 @@ function find_misc(mtmp)
             (W94(A30(C.gm),9));
         }
         if(Number(R94(A30(C.gm))==(10))) continue;
-        if(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!((Number(!!(Number(C.i32(R104(obj))>=C.LARGE_BOX)&&Number(C.i32(R104(obj))<=C.BAG_OF_TRICKS))))&&Number(C.i32(R104(obj))!=C.BAG_OF_TRICKS)))&&Number(!(((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("muse.c",2235,"find_misc"),C.rn2(5))):C.rn2(5)))))))&&Number(!((Number(!!(Number(C.i32(R104(obj))==C.LARGE_BOX)&&Number(C.i32(R107(obj))==1))))))))&&Number(!(R94(A30(C.gm))))))&&(Number(R101(obj)!=0))))&&Number(!(R118(obj)))))&&Number(!(R119(obj)))))) {
+        if(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!((isContainer(C.i32(R104(obj))))&&Number(C.i32(R104(obj))!=C.BAG_OF_TRICKS)))&&Number(!(((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("muse.c",2235,"find_misc"),C.rn2(5))):C.rn2(5)))))))&&Number(!((Number(!!(Number(C.i32(R104(obj))==C.LARGE_BOX)&&Number(C.i32(R107(obj))==1))))))))&&Number(!(R94(A30(C.gm))))))&&(Number(R101(obj)!=0))))&&Number(!(R118(obj)))))&&Number(!(R119(obj)))))) {
             (W91(A30(C.gm),obj));
             (W94(A30(C.gm),10));
         }
@@ -2338,7 +2342,7 @@ function searches_for_item(mon,obj)
             if(Number(typ==C.PICK_AXE)) return C.i8((Number((C.u64((R130(R45(mon))&C.u64(64n))))!=C.u64(0n))));
         if(Number(typ==C.UNICORN_HORN)) return C.i8((Number(!!(Number(!!(Number(!(R111(obj)))&&Number(!((Number(!!(Number(C.i32(R126(R45(mon)))==C.S_UNICORN)&&(Number((C.u64((R131(R45(mon))&C.u64(536870912n))))!=C.u64(0n))))))))))&&Number(R45(mon)!=(C.mons+Number(C.PM_KI_RIN)*C.sizes["struct permonst"]))))));
         if(Number(!!(Number(typ==C.FROST_HORN)||Number(typ==C.FIRE_HORN)))) return C.i8((Number(!!(Number(C.i32(R107(obj))>0)&&C.i32(C.can_blow(mon))))));
-        if(Number(!!(Number(!!((Number(!!(Number(C.i32(R104(obj))>=C.LARGE_BOX)&&Number(C.i32(R104(obj))<=C.BAG_OF_TRICKS))))&&Number(!((Number(!!((Number(!!(Number(C.i32(R104(obj))==C.BAG_OF_HOLDING)||Number(C.i32(R104(obj))==C.BAG_OF_TRICKS))))&&C.i32(R111(obj)))))))))&&Number(!(R118(obj)))))) return (C.i8(1));
+        if(Number(!!(Number(!!((isContainer(C.i32(R104(obj))))&&Number(!((Number(!!((Number(!!(Number(C.i32(R104(obj))==C.BAG_OF_HOLDING)||Number(C.i32(R104(obj))==C.BAG_OF_TRICKS))))&&C.i32(R111(obj)))))))))&&Number(!(R118(obj)))))) return (C.i8(1));
         if(Number(typ==C.EXPENSIVE_CAMERA)) return C.i8((Number(C.i32(R107(obj))>0)));
         break;
         case (C.FOOD_CLASS):

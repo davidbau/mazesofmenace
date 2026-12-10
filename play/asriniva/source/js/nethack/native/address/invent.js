@@ -230,6 +230,10 @@ const R211=NF.readers[211],W211=NF.writers[211],A211=NF.addresses[211];
    pointers aren't const because dispinv_with_action() might temporarily
    change "Accessories" to "Rings" or "Amulet", then back again */
 /* [4] shown first, [1] last */
+function isContainerType(type) {
+    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
+}
+
 /* sortloot() classification for in-use sort;
    called at most once [per sort] for each object */
 function inuse_classify(sort_item,obj)
@@ -421,7 +425,7 @@ function loot_classify(sort_item,obj)
         break;
         case (C.TOOL_CLASS):
             if(Number(!!(Number(!!(C.i32(seen)&&C.i32(discovered)))&&(Number(!!(Number(otyp==C.BAG_OF_TRICKS)||Number(otyp==C.HORN_OF_PLENTY))))))) (k=2);
- else if((Number(!!(Number(C.i32(R89(obj))>=C.LARGE_BOX)&&Number(C.i32(R89(obj))<=C.BAG_OF_TRICKS))))) (k=1);
+ else if (isContainerType(otyp)) (k=1);
  else switch(otyp) {
                 /* known pseudo-container */
                 /* regular container or unknown bag of tricks */
@@ -2536,7 +2540,8 @@ function reroll_menu()
 function set_cknown_lknown(obj)
 {
     obj=C.ptr(obj);
-    if(Number(!!((Number(!!(Number(C.i32(R89(obj))>=C.LARGE_BOX)&&Number(C.i32(R89(obj))<=C.BAG_OF_TRICKS))))||Number(C.i32(R89(obj))==C.STATUE)))) (W107(obj,W108(obj,C.u32(1))));
+    const type = R89(obj);
+    if (isContainerType(type) || type === C.STATUE) (W107(obj,W108(obj,C.u32(1))));
  else if(Number(C.i32(R89(obj))==C.TIN)) (W107(obj,C.u32(1)));
     /* TODO? cknown might be extended to candy bar, where it would mean that
        wrapper's text was known which in turn indicates candy bar's content */

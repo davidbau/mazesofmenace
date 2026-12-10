@@ -32,8 +32,14 @@ function compile(modules) {
             tests.push(v=>allowed.has(v));
         }
         if(node.anyOf || node.oneOf){
-            const branches=(node.anyOf??node.oneOf).map(validator);
-            tests.push(node.oneOf?v=>branches.reduce((count,test)=>count+Number(test(v)),0)===1:v=>branches.some(test=>test(v)));
+            const choices=node.anyOf??node.oneOf, branches=choices.map(validator);
+            const kinds=choices.map(choice=>choice.properties?.kind?.const);
+            if(choices.every((choice,i)=>choice.type==='object' && choice.required?.includes('kind') &&
+                typeof kinds[i]==='string' && !groups.some(group=>primitiveSets[group].has(kinds[i]))) &&
+                new Set(kinds).size===kinds.length){
+                const byKind=new Map(kinds.map((kind,i)=>[kind,branches[i]]));
+                tests.push(v=>byKind.get(v?.kind)?.(v)??false);
+            }else tests.push(node.oneOf?v=>branches.reduce((count,test)=>count+Number(test(v)),0)===1:v=>branches.some(test=>test(v)));
         }
         if(node.allOf)tests.push(...node.allOf.map(validator));
         if(node.if){const cond=validator(node.if),then=validator(node.then);tests.push(v=>!cond(v)||then(v));}
@@ -70,10 +76,13 @@ export function validateDocuments(manifest, global, levels, presentation) {
 
 export function validateReferences(manifest,parts) {
     const requirements=new Set(),ids=new Set();
+    const billed=new Set(parts.global.ordering.billObjects??[]);
     function onMap(position){
         return position && position[0]>=1 && position[0]<80 && position[1]>=0 && position[1]<21;
     }
     if(!onMap(parts.global.hero.position))throw TypeError('Invalid Livesnap hero position');
+    for(const timer of Object.values(parts.global.entities.timers??{}))
+        if(timer.kind==='level' && !onMap(timer.target.position))throw TypeError('Invalid Livesnap timer position '+timer.id);
     function visit(part,key,value){
         if(!value || typeof value!=='object')return;
         if(key==='extensions'){
@@ -89,8 +98,39 @@ export function validateReferences(manifest,parts) {
         for(const [name,child] of Object.entries(value))visit(part,name,child);
     }
     for(const [part,doc] of Object.entries(parts)){
+        if(doc.format==='nethack-livesnap-level-1'){
+            for(const damage of doc.entities.shopDamage??[])
+                if(!onMap(damage.position))throw TypeError('Invalid Livesnap shop damage position in '+part);
+            let lastPile = -1;
+            for (const {at} of doc.ordering.piles ?? []) {
+                const cell = 80 * at[1] + at[0];
+                if (!onMap(at) || cell <= lastPile) throw TypeError('Invalid Livesnap pile order in '+part);
+                lastPile = cell;
+            }
+            for(const [kind,prefix] of [['traps','trap'],['engravings','engraving'],['stairs','stair']]){
+                const rows=doc.entities[kind]??{}, unlinked=new Set(Object.keys(rows));
+                for(const id of doc.ordering[kind]??[]){
+                    const row=rows[id];
+                    if(!unlinked.delete(id) || row.id!==id || !onMap(row.position) || id!==prefix+':'+row.position.join(':'))
+                        throw TypeError('Invalid Livesnap '+kind+' entry '+id+' in '+part);
+                    if(kind==='traps' && ((row.destinationLevel!=null && !['hole','trap door','level teleporter','magic portal'].includes(row.type))
+                        || (row.destinationPosition && !onMap(row.destinationPosition))
+                        || (row.type==='rolling boulder trap' && (!onMap(row.launchPosition) || !onMap(row.secondaryLaunchPosition)))))
+                        throw TypeError('Invalid Livesnap trap destination '+id+' in '+part);
+                }
+                if(unlinked.size)throw TypeError('Incomplete Livesnap '+kind+' order in '+part);
+            }
+        }
         for(const kind of ['objects','monsters']){
             for(const [id,row] of Object.entries(doc.entities?.[kind]??{})){
+                if(kind==='monsters' && doc.format==='nethack-livesnap-level-1'){
+                    for(const entry of row.extra?.shopkeeper?.bill??[]){
+                        if(!entry.usedUp)continue;
+                        const creditor=parts.global.entities.objects?.[entry.objectId]?.placement.shopkeeper?.$ref;
+                        if(!row.statuses?.shopkeeper || creditor!==part+'#/entities/monsters/'+id || !billed.delete(entry.objectId))
+                            throw TypeError('Invalid Livesnap shop bill for '+entry.objectId);
+                    }
+                }
                 if(row.position && (kind==='objects' || row.placement==='floor') && !onMap(row.position))
                     throw TypeError('Invalid Livesnap entity position '+id);
                 if(ids.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
@@ -99,6 +139,7 @@ export function validateReferences(manifest,parts) {
         }
         visit(part,'',doc);
     }
+    if(billed.size)throw TypeError('Missing Livesnap shop bill for '+billed.values().next().value);
     if(JSON.stringify([...requirements].sort())!==JSON.stringify(manifest.requirements??[]))
         throw TypeError('Livesnap extension requirements do not match parts');
 }

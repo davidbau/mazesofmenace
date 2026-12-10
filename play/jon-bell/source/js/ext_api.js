@@ -8,7 +8,7 @@ import { object_material } from './mkobj_erosion_meta.js';
 //     `ext_views` so ext_host.js hook dispatchers never leak engine structs).
 //   - Section 4 ("Level Construction"): api.des.* (19 operations) and
 //     api.selection.area, bridged to sp_lev.js via `levelDesignLuaValue()` and `levelDesignWithCoordinateOrigin()`.
-//     Coordinates are origin-relative inside build(api) (`game.gc.coder` active)
+//     Coordinates are origin-relative inside build(api) (a construction coder active)
 //     and absolute (0, 0) at runtime (temporary coder with saved level.flags).
 //   - Section 5 ("Runtime Queries and Effects"):
 //       Core & Inventory: hero, moves, monsters, monsterAt, objects_at, rn2,
@@ -246,21 +246,42 @@ function levelDesignLuaValue(value) {
 // load_special() made is active and coordinates are relative to the map's
 // origin.  At any other time the call gets a coder of its own with origin
 // (0, 0), which must leave the live level's flags as they were.
-const RUNTIME_COORDINATE_ORIGIN = 0;
+// Temporary runtime coders do not turn nested callbacks into build(api).
+let runtimeCoder = null;
+const inBuilder = () => !!game.gc.coder && game.gc.coder !== runtimeCoder;
+const designOrigin = () => [game.gx.xstart, game.gx.xsize, game.gy.ystart, game.gy.ysize];
+function setDesignOrigin([xstart, xsize, ystart, ysize]) {
+    Object.assign(game.gx, { xstart, xsize });
+    Object.assign(game.gy, { ystart, ysize });
+}
 async function levelDesignWithCoordinateOrigin(name, ...args) {
-    const constructionOriginIsActive = !!game.gc.coder, flags = { ...game.level.flags }, map = game.splev_map;
+    const constructionOriginIsActive = inBuilder(), coder = game.gc.coder;
+    const flags = { ...game.level.flags }, map = game.splev_map, origin = coder && designOrigin();
     if (!constructionOriginIsActive) {
+        // A runtime region callback may already have a temporary coder/croom.
+        game.gc.coder = null;
         SPLEV.create_des_coder();
-        Object.assign(game.gx, { xstart: RUNTIME_COORDINATE_ORIGIN, xsize: COLNO });
-        Object.assign(game.gy, { ystart: RUNTIME_COORDINATE_ORIGIN, ysize: ROWNO });
+        runtimeCoder = game.gc.coder;
+        setDesignOrigin([0, COLNO, 0, ROWNO]);
     }
     try {
-        return await SPLEV[`lspo_${name}`](...args.map(levelDesignLuaValue));
+        const result = await SPLEV[`lspo_${name}`](...args.map(levelDesignLuaValue));
+        if (name === 'region' && result?.needsContentsCall) {
+            const r = result.troom;
+            try {
+                await args[0].contents({ width: r.hx - r.lx + 1, height: r.hy - r.ly + 1,
+                    region: { x1: r.lx, y1: r.ly, x2: r.hx, y2: r.hy }, lit: !!r.rlit,
+                    irregular: !!r.irregular, needjoining: !!r.needjoining, type: SPLEV.get_mkroom_name(r.rtype) });
+            } finally { SPLEV.spo_finish_room(); }
+            return 0;
+        }
+        return result;
     } finally {
         if (!constructionOriginIsActive) {
             Object.assign(game.level.flags, flags);
             game.splev_map = map;
-            game.gc.coder = null;
+            game.gc.coder = runtimeCoder = coder;
+            if (origin) setDesignOrigin(origin);
         }
     }
 }
@@ -356,14 +377,14 @@ const OPERATIONS = {
     shove: async (_, mid, x, y) => {
         const mon = liveMonsterBySemanticId(mid), { u } = game;
         if (!can_move_mon(mon) || (x === u.ux && y === u.uy) || (x === mon.mx && y === mon.my)
-            || !isok(x, y) || !goodpos(x, y, mon, 0)) return false;
+            || !map_pair([x, y]) || !goodpos(x, y, mon, 0)) return false;
         await rloc_to(mon, x, y);
         return true;
     },
     moveObject: async (_, oid, x, y) => {
         const obj = obj_chain(game.fobj).find((o) => o.o_id === oid);
         if (!obj || obj.where !== OBJ_FLOOR || OC_NAME[obj.otyp] === 'boulder' || obj === game.uball || obj === game.uchain
-            || !isok(x, y) || !ACCESSIBLE(game.level.at(x, y).typ)) return false;
+            || !map_pair([x, y]) || !ACCESSIBLE(game.level.at(x, y).typ)) return false;
         const old = [obj.ox, obj.oy];
         obj_extract_self(obj);
         place_object(obj, x, y);
@@ -582,7 +603,7 @@ const OPERATIONS = {
         require_ok(text !== null || (color == null && glyph == null), 'bad clear');
         const all = (game.level.mapdesc ??= {}), key = `${x},${y}`;
         const next = text === null ? undefined : ext_description(text, color, glyph);
-        if (JSON.stringify(all[key]) === JSON.stringify(next)) return false;
+        if (['text', 'glyph', 'color'].every((field) => all[key]?.[field] === next?.[field])) return false;
         if (next) all[key] = next; else delete all[key];
         newsym(x, y);
         return true;
@@ -659,9 +680,22 @@ const OPERATIONS = {
 
     ...Object.fromEntries(DES_PLAIN.map((name) => [`des.${name}`, (_, ...args) => levelDesignWithCoordinateOrigin(name, ...args)])),
     'selection.area': (_, ...corners) => {
-        const selection = l_selection_fillrect(...corners);
-        selections.add(selection);
-        return selection;
+        const runtime = !inBuilder(), coder = game.gc.coder, origin = designOrigin();
+        // Selection arguments are evaluated before the runtime des scope begins.
+        if (runtime) {
+            game.gc.coder = null;
+            setDesignOrigin([0, COLNO, 0, ROWNO]);
+        }
+        try {
+            const selection = l_selection_fillrect(...corners);
+            selections.add(selection);
+            return selection;
+        } finally {
+            if (runtime) {
+                game.gc.coder = coder;
+                setDesignOrigin(origin);
+            }
+        }
     },
     // An object of a module type is created through its `like` native name while
     // `game.ext.making` stamps `obj.mod_id`; `contents` runs while sp_lev's
@@ -670,8 +704,8 @@ const OPERATIONS = {
         const type = ext_types.objects[spec?.id];
         const made = await with_making(type, () => levelDesignWithCoordinateOrigin('object', native_spec(spec, type && OC_NAME[type.like])));
         const view = made.obj && semanticObjectView(made.obj);
-        if (typeof spec?.contents === 'function') await spec.contents(view);
-        if (made.isContainer) SPLEV.spo_pop_container();
+        try { if (typeof spec?.contents === 'function') await spec.contents(view); }
+        finally { if (made.isContainer) SPLEV.spo_pop_container(); }
         return view;
     },
     // A module monster resolves by its registered pmnames name; `inventory` runs
@@ -680,18 +714,24 @@ const OPERATIONS = {
         const made = await levelDesignWithCoordinateOrigin('monster', native_spec(spec, monster_named(spec?.id)?.name));
         const view = made.mtmp && semanticMonsterView(made.mtmp);
         if (made.hasCustomInvent && typeof spec?.inventory === 'function') {
-            await spec.inventory(view);
-            await SPLEV.spo_end_moninvent();
+            try { await spec.inventory(view); }
+            finally { await SPLEV.spo_end_moninvent(); }
         }
         return view;
     },
     'des.trap': async (_, spec) => {
-        const building = !!game.gc.coder;
+        const building = inBuilder(), at = spec?.coord ?? [spec?.x, spec?.y];
+        // maketrap replaces vl even when recreating an identical existing trap.
+        const before = !building && !map_pair(at) && new Map(chain(game.ftrap, 'ntrap').map(t => [t, t.vl]));
         await levelDesignWithCoordinateOrigin('trap', spec);
-        if (!building) newsym(...(spec.coord ?? [spec.x, spec.y]));
+        if (!building) {
+            if (!before) newsym(...at);
+            else for (const t of chain(game.ftrap, 'ntrap'))
+                if (!before.has(t) || before.get(t) !== t.vl) newsym(t.tx, t.ty);
+        }
     },
     'des.map_description': (_, { x, y, text, glyph, color }) => {
-        const ax = x + game.gx.xstart, ay = y + game.gy.ystart;
+        const ax = x + (inBuilder() ? game.gx.xstart : 0), ay = y + (inBuilder() ? game.gy.ystart : 0);
         on_map(ax, ay);
         const key = `${ax},${ay}`;
         if ((game.level.mapdesc ??= {})[key]) throw new Error(`map_description: ${key} exists`);

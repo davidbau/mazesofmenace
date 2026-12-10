@@ -117,7 +117,9 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
                                 // Navigation can finish at the retained editor, before rebuilding its caller.
                                 if (hook === getline.ext_cmd_getlin_hook) {
                                     context.mungspaces(buffer);
-                                    state.submitHistoryLine(buffer, true);
+                                    if (memory.HEAPU8[buffer] === 0 || memory.HEAPU8[buffer] === 27)
+                                        state.historyCommand('cancel');
+                                    else state.submitHistoryLine(buffer, true);
                                 }
                             }));
                         };

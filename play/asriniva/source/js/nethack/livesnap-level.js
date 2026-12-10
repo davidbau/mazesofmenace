@@ -1,6 +1,6 @@
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
-import { decodeNativeText, encodeNativeText, enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
+import { decodeNativeText, encodeNativeText, enumIndex, enumKey, gameGlobals, savedLedger } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
@@ -14,7 +14,7 @@ function readTerrainFlags(typ,flags,column){
         if(door) {
             const kinds={0:'doorway',1:'broken',2:'open',4:'closed',8:'locked'};
             used|=15;column('doorState',kinds[flags&15],null);
-        } else {used|=8;if(flags&8)column('doorState','locked',null);}
+        } else {used|=8;column('doorState',flags&8?'locked':null,null);}
         bit('doorTrapped',16);
     }
     if(bridge){used|=31;column('drawbridgeDirection',enumKey('drawbridgeDirection',flags&3),null);
@@ -24,28 +24,50 @@ function readTerrainFlags(typ,flags,column){
     if(typ===13){bit('treeLooted',1);bit('treeSwarmReleased',2);}
     if(typ===29)bit('throneLooted',1);
     if(typ===31)bit('graveEmpty',1);
-    if(typ===27){used|=3;if(flags&3)column('ladderDirection',enumKey('ladderDirection',flags&3),null);}
-    if(typ===33){used|=24;if(flags&24)column('iceOrigin',enumKey('iceOrigin',flags&24),null);}
+    if(typ===27){used|=3;column('ladderDirection',flags&3?enumKey('ladderDirection',flags&3):null,null);}
+    if(typ===33){used|=24;column('iceOrigin',flags&24?enumKey('iceOrigin',flags&24):null,null);}
     if(typ===32){
         const align=['unaligned','chaotic','neutral',null,'lawful'][flags&7];
         if(!align)throw Error('Unsupported altar alignment '+flags);
         used|=7;column('altarAlignment',align,null);bit('altarShrine',8);bit('altarSanctum',16);
     }
     column('terrainTransitionResidue',flags&~used,0);
+    return used;
 }
 
-const bits={wallNonDiggable:8,wallNonPassable:16,doorTrapped:16,fountainLooted:1,fountainWarned:2,
+const bits=Object.entries({wallNonDiggable:8,wallNonPassable:16,doorTrapped:16,fountainLooted:1,fountainWarned:2,
     sinkLootedPudding:1,sinkLootedDishwasher:2,sinkLootedRing:4,treeLooted:1,treeSwarmReleased:2,
-    throneLooted:1,graveEmpty:1,altarShrine:8,altarSanctum:16};
+    throneLooted:1,graveEmpty:1,altarShrine:8,altarSanctum:16});
 const doors={doorway:0,broken:1,open:2,closed:4,locked:8};
 
-function writeTerrainFlags(val){
-    let flags=val('terrainTransitionResidue',0)|val('wallMode',0);
-    for(const [key,mask] of Object.entries(bits))if(val(key,false))flags|=mask;
-    if(val('doorState'))flags|=doors[val('doorState')];
-    for(const key of ['drawbridgeDirection','drawbridgeSubstrate','ladderDirection','iceOrigin'])
-        if(val(key))flags|=enumIndex(key,val(key));
-    if(val('altarAlignment'))flags|={unaligned:0,chaotic:1,neutral:2,lawful:4}[val('altarAlignment')];
+const terrainFormats=[];
+function writeTerrainFlags(typ,val){
+    let format=terrainFormats[typ];
+    if(!format){
+        const fields=new Set();
+        const mask=readTerrainFlags(typ,0,key=>fields.add(key));
+        format=terrainFormats[typ]={fields,mask};
+    }
+    function named(key,mask){
+        if(!format.fields.has(key))throw TypeError('Invalid Livesnap terrain field '+key);
+        return mask;
+    }
+    const residue=val('terrainTransitionResidue',0);
+    if(residue & format.mask)throw TypeError('Terrain transition residue overlaps named terrain flags');
+    const door=val('doorState');
+    if(typ===23 ? !door : door && (typ!==14 || door!=='locked'))
+        throw TypeError('Invalid door state for Livesnap terrain');
+    let flags=residue;
+    const wallMode=val('wallMode');
+    if(wallMode!=null)flags|=named('wallMode',wallMode);
+    for(const [key,mask] of bits)if(val(key,false))flags|=named(key,mask);
+    if(door)flags|=doors[door];
+    for(const key of ['drawbridgeDirection','drawbridgeSubstrate','ladderDirection','iceOrigin']){
+        const value=val(key);
+        if(value)flags|=named(key,enumIndex(key,value));
+    }
+    const alignment=val('altarAlignment');
+    if(alignment)flags|=named('altarAlignment',{unaligned:0,chaotic:1,neutral:2,lawful:4}[alignment]);
     return flags;
 }
 
@@ -56,20 +78,23 @@ export function readSavedTerrain(typ,flags){
 }
 
 export function writeSavedTerrain(state){
-    return [enumIndex('terrain',state.terrain),writeTerrainFlags((key,zero)=>state[key]??zero)];
+    const typ=enumIndex('terrain',state.terrain);
+    return [typ,writeTerrainFlags(typ,(key,zero)=>state[key]??zero)];
 }
+
+const orientedTerrain=typ=>(typ>=1&&typ<=12)||typ===14||typ===19||typ===22||typ===23||typ===34;
 
 export function readMap(level, lastSeen) {
     const width=80,height=21, columns={},memory={};
     for(let y=0;y<height;y++)for(let x=0;x<width;x++) {
         const tile=level.locations[x][y], i=y*width+x, typ=tile.typ, flags=tile.flags;
-        const wall=typ>=1&&typ<=12, secret=typ===14, door=typ===23, bridge=typ===19||typ===34;
+        const secret=typ===14;
         function column(key,value,zero,group=columns){
             if(value===zero)return;
             (group[key]??=new Array(width*height).fill(zero))[i]=value;
         }
         column('terrain',enumKey('terrain',typ),'stone');
-        if(wall||secret||door||typ===22||bridge)column('orientation',tile.horizontal?'horizontal':'vertical',null);
+        if(orientedTerrain(typ))column('orientation',tile.horizontal?'horizontal':'vertical',null);
         else if(typ===28)column('fountainBlessed',!!tile.horizontal,false);
         else if(typ===31)column('graveDisturbed',!!tile.horizontal,false);
         else if(tile.horizontal)column('orientation','horizontal',null);
@@ -92,12 +117,19 @@ export function writeMap(level, lastSeen, map) {
     for(let y=0;y<21;y++)for(let x=0;x<80;x++){
         const j=80*y+x,tile=level.locations[x][y];
         const val=(key,zero)=>map.columns[key]?.[j]??zero;
-        tile.typ=enumIndex('terrain',val('terrain','stone'));
-        tile.horizontal=Number(val('orientation')==='horizontal'||val('fountainBlessed',false)||val('graveDisturbed',false));
-        tile.flags=writeTerrainFlags(val);
-        tile.candig=Number(val(tile.typ===14?'arborealSecretDoor':'digDownAllowed',false));
+        const typ=enumIndex('terrain',val('terrain','stone'));
+        tile.typ=typ;
+        const orientation=val('orientation');
+        if((orientation && (typ===28 || typ===31)) || (orientation==='vertical' && !orientedTerrain(typ))
+            || (val('fountainBlessed') && typ!==28) || (val('graveDisturbed') && typ!==31))
+            throw TypeError('Invalid orientation for Livesnap terrain');
+        tile.horizontal=Number(orientation==='horizontal'||val('fountainBlessed',false)||val('graveDisturbed',false));
+        tile.flags=writeTerrainFlags(typ,val);
+        if(val(typ===14?'digDownAllowed':'arborealSecretDoor',false)) throw TypeError('Invalid digging flag for Livesnap terrain');
+        tile.candig=Number(val(typ===14?'arborealSecretDoor':'digDownAllowed',false));
         tile.lit=Number(val('lit',false));tile.waslit=Number(val('wasLit',false));
         tile.seenv=val('seenDirections',0);tile.edge=Number(val('roomEdge',false));
+        if(val('room') && val('roomMembershipSearch'))throw TypeError('Conflicting Livesnap room membership');
         tile.roomno=val('room')?Number(val('room').slice(5))+3:
             val('roomMembershipSearch')?enumIndex('roomMembershipSearch',val('roomMembershipSearch')):0;
         lastSeen[x][y]=enumIndex('terrain',map.memory.lastSeenTerrain?.[j]??'stone');
@@ -172,7 +204,7 @@ export function writeLevelFeatures(env,wire) {
         [p.tx,p.ty]=row.position;p.ttyp=enumIndex('trap',row.type);
         p.tseen=Number(!!row.seen);p.once=Number(!!row.triggeredOnce);p.madeby_u=Number(!!row.madeByHero);
         if(row.destinationLevel){
-            const ledger=Number(row.destinationLevel.slice(6));
+            const ledger=savedLedger(env,row.destinationLevel);
             p.dst.dnum=env.resolve('ledger_to_dnum')(ledger);p.dst.dlevel=env.resolve('ledger_to_dlev')(ledger);
         }
         if(row.type==='teleportation trap')[p.launch.x,p.launch.y]=row.destinationPosition??[-1,-1];

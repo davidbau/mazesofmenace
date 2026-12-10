@@ -5,10 +5,10 @@ import { game } from './gstate.js';
 import { stateRoot, IMMUTABLE } from './state.js';
 import { config_error_add } from './cfgfiles.js';
 import { gs, H_UTF8, SYM_PCHAR, SYM_OC, SYM_MON } from './const.js';
-import { glyphid_table, glyph_is_monster, glyph_to_mon, glyph_is_object, glyph_to_obj, glyph_to_explosion, NUM_OBJECTS, MON_MLET, GLYPH_OBJ_OFF, GLYPH_OBJ_PILETOP_OFF } from './display.js';
+import { glyphid_table, glyph_is_monster, glyph_to_mon, glyph_is_object, glyph_to_obj, glyph_to_explosion, NUM_OBJECTS, MON_MLET, GLYPH_OBJ_OFF, GLYPH_OBJ_PILETOP_OFF, glyphid_number } from './display.js';
 import { LOADSYMS, customize_s_glyph_utf8, apply_pending_s_utf8 } from './symbols.js';
-import { rgbstr_to_int32 } from './coloratt.js';
-import { set_map_u, unicode_val, add_custom_urep_entry } from './utf8map.js'; // relocate-fns
+import { rgbstr_to_int32, clr2colorname, check_enhanced_colors } from './coloratt.js';
+import { set_map_u, unicode_val, add_custom_urep_entry, free_all_glyphmap_u } from './utf8map.js'; // relocate-fns
 import { PRIMARYSET } from './const.js'; // relocate-fns
 import { primary_showsym } from './symbols.js'; // relocate-fns
 import { NO_COLOR } from './terminal.js'; // relocate-fns
@@ -353,6 +353,72 @@ function parse_id(id, findwhat) {
     if (dump_ids || filling_cache) return 1;
     Object.assign(findwhat, { findtype: find_nothing, val: 0, loadsyms_offset: 0 });
     return 0;
+}
+
+// Portable glyph deviations belong to a named set in a primary/Rogue slot.
+// Keep them beside the customization chains so state capture includes them.
+function glyphCustomizationValues(slot) {
+    const values = new Map();
+    const names = glyphid_table();
+    for (const [kind, field] of [[custom_ureps, 'urep'], [custom_nhcolor, 'ccolor']]) {
+        for (let d = gs.sym_customizations?.[slot]?.[kind]?.details; d; d = d.next) {
+            const v = d.content[field], glyph = names[v.glyphidx]?.id?.toLowerCase();
+            if (!glyph) continue;
+            const row = values.get(glyph) ?? { glyph };
+            if (kind === custom_ureps) row.codePoint = v.u?.utf32ch;
+            else row.color = v.nhcolor;
+            values.set(glyph, row);
+        }
+    }
+    return [...values.values()];
+}
+export function portableGlyphOverrides(slot) {
+    const set = gs.symset?.[slot], rows = gs.portableGlyphOverrides?.[slot] ?? [];
+    if (!set?.name || !set.glyphDefaults) return rows.map(r => ({ ...r }));
+    const defaults = new Map(set.glyphDefaults.map(r => [r.glyph, r]));
+    const current = glyphCustomizationValues(slot).flatMap(row => {
+        const base = defaults.get(row.glyph) ?? {}, out = { symbolSet: set.name, glyph: row.glyph };
+        if (row.codePoint && row.codePoint !== base.codePoint) out.codePoint = row.codePoint;
+        if (row.color && row.color !== base.color) out.color = row.color & 0x1000000
+            ? clr2colorname(row.color & 0xffffff) : '#' + row.color.toString(16).padStart(6, '0');
+        return out.codePoint || out.color ? [out] : [];
+    });
+    return [...rows.filter(r => r.symbolSet !== set.name), ...current]
+        .sort((a, b) => a.symbolSet < b.symbolSet ? -1 : a.symbolSet > b.symbolSet ? 1
+            : a.glyph < b.glyph ? -1 : a.glyph > b.glyph ? 1 : 0);
+}
+export function retainPortableGlyphOverrides(slot) {
+    const set = gs.symset?.[slot];
+    if (set?.glyphDefaults) (gs.portableGlyphOverrides ??= [[], []])[slot] = portableGlyphOverrides(slot);
+}
+export function applyPortableGlyphOverrides(slot) {
+    const name = gs.symset?.[slot]?.name;
+    for (const row of gs.portableGlyphOverrides?.[slot] ?? []) {
+        if (row.symbolSet !== name) continue;
+        const glyph = glyphid_number(row.glyph);
+        if (glyph < 0) throw new Error(`livesnap: unknown custom glyph ${row.glyph}`);
+        if (row.color) add_custom_nhcolor_entry(name, glyph, check_enhanced_colors(row.color), slot);
+        if (row.codePoint) add_custom_urep_entry(name, glyph, row.codePoint, String.fromCodePoint(row.codePoint), slot);
+    }
+}
+export function rememberPortableGlyphDefaults(slot) {
+    gs.symset[slot].glyphDefaults = glyphCustomizationValues(slot);
+    applyPortableGlyphOverrides(slot);
+}
+export function restorePortableGlyphOverrides(slot, rows) {
+    (gs.portableGlyphOverrides ??= [[], []])[slot] = rows.map(r => ({ ...r }));
+    const set = gs.symset?.[slot];
+    if (set?.glyphDefaults) {
+        purge_custom_entries(slot);
+        for (const row of set.glyphDefaults) {
+            const glyph = glyphid_number(row.glyph);
+            if (row.color) add_custom_nhcolor_entry(set.name, glyph, row.color, slot);
+            if (row.codePoint) add_custom_urep_entry(set.name, glyph, row.codePoint, String.fromCodePoint(row.codePoint), slot);
+        }
+    }
+    applyPortableGlyphOverrides(slot);
+    clear_all_glyphmap_colors(); free_all_glyphmap_u();
+    apply_customizations(game.gc?.currentgraphics ?? PRIMARYSET, 3);
 }
 
 /* ── fill_glyphid_cache ────────────────────────────────────────── */

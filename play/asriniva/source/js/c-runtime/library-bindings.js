@@ -3,10 +3,10 @@
 import { decodeFilePath } from './file-path.js';
 import { createTerminfo } from '../libraries/terminfo/index.js';
 import { compressUnixZ, decompressUnixZ } from '../libraries/compress/unix-z.js';
-import { compilePosixRegex, execPosixRegex, nativeRegexError, posixRegexError } from '../libraries/regex/posix.js';
+import { compilePosixRegex, execPosixRegex, linuxRegexError, nativeRegexError, posixRegexError } from '../libraries/regex/posix.js';
 
 export function createLibraryBindings({ regex = false, regexDialect = 'native' } = {}) {
-    if (!['native', 'sdk'].includes(regexDialect)) throw new TypeError('Unknown regex dialect');
+    if (!['native', 'sdk', 'linux'].includes(regexDialect)) throw new TypeError('Unknown regex dialect');
     const terminfo = createTerminfo();
     const capabilityPointers = new Map();
     const calls = { tgetent: 0, tgetflag: 0, tgetnum: 0, tgetstr: 0, tparm: 0, tgoto: 0, tputs: 0, compress: 0, decompress: 0 };
@@ -133,7 +133,7 @@ export function createLibraryBindings({ regex = false, regexDialect = 'native' }
             requireRegex(); ++calls.regcomp;
             re = Number(re);
             writableRegexHandles().delete(re);
-            const compiled = compilePosixRegex(string(services, pattern), flags, regexDialect === 'native');
+            const compiled = compilePosixRegex(string(services, pattern), flags, regexDialect === 'sdk' ? false : regexDialect);
             if (!compiled.status) regexHandles.set(re, compiled.handle);
             return compiled.status;
         },
@@ -145,7 +145,7 @@ export function createLibraryBindings({ regex = false, regexDialect = 'native' }
         },
         regerror(services, code, re, destination, size) {
             requireRegex(); ++calls.regerror;
-            const message = (regexDialect === 'native' ? nativeRegexError : posixRegexError)(code), required = message.length + 1;
+            const message = (regexDialect === 'linux' ? linuxRegexError : regexDialect === 'native' ? nativeRegexError : posixRegexError)(code), required = message.length + 1;
             size = Number(size); destination = Number(destination);
             if (size > 0) writeString(services, destination, message.slice(0, size - 1));
             return required;

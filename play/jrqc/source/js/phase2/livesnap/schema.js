@@ -1,10 +1,10 @@
 // js/phase2/livesnap/schema.js: the defaults of the record format, from its JSON Schema
 // (phase2/state/livesnap.schema.json, read at run time as the ruleset is: decision D28).
 // phase2/state/FIELDS.md section 1: canonical JSON omits a field equal to its declared default,
-// and a reader expands it. expand() is what an import reads, elide() what an export writes, so
+// and a reader expands it. withDefaults() is what an import reads, omitDefaults() what an export writes, so
 // the field tables never repeat a default.
 import schema from '../../../phase2/state/livesnap.schema.json' with { type: 'json' };
-import { isDeepStrictEqual } from './equal.js';
+import { jsonEqual } from './equal.js';
 import { shapeKey } from './ruleset.js';
 
 const DEFS = schema.$defs;
@@ -32,7 +32,7 @@ const JSON_TYPES = {
 function fits(node, value) {
     node = deref(node);
     // an added type fits where its like type does
-    if (node.const !== undefined) return isDeepStrictEqual(shapeKey(value), node.const);
+    if (node.const !== undefined) return jsonEqual(shapeKey(value), node.const);
     if (node.enum) return node.enum.includes(shapeKey(value));
     const arms = node.oneOf ?? node.anyOf;
     if (arms) return arms.some((arm) => fits(arm, value));
@@ -72,7 +72,7 @@ function walk(node, value, member) {
 const CELLS = 80 * 21;
 
 /** `value` (of the record kind `name`, a $defs name) with every omitted default filled in. */
-export function expand(name, value) {
+export function withDefaults(name, value) {
     const fill = (out, member, inner, record) => {
         if (member in record) out[member] = walk(inner, record[member], fill);
         else if ('default' in inner) out[member] = structuredClone(inner.default);
@@ -82,13 +82,13 @@ export function expand(name, value) {
 }
 
 /** `value` (of the record kind `name`) without the members equal to their defaults: canonical JSON. */
-export function elide(name, value) {
+export function omitDefaults(name, value) {
     const drop = (out, member, inner, record) => {
         if (!(member in record)) return;
         const written = walk(inner, record[member], drop);
         const column = inner['x-livesnap-columnDefault'];
-        if (column !== undefined && Array.isArray(written) && written.every((cell) => isDeepStrictEqual(cell, column))) return;
-        if (!('default' in inner) || !isDeepStrictEqual(written, inner.default)) out[member] = written;
+        if (column !== undefined && Array.isArray(written) && written.every((cell) => jsonEqual(cell, column))) return;
+        if (!('default' in inner) || !jsonEqual(written, inner.default)) out[member] = written;
     };
     return walk(DEFS[name], value, drop);
 }

@@ -1661,7 +1661,12 @@ function not_fully_identified(otmp) {
 /* always fully ID'd */
 /* check fundamental ID hallmarks first */
     if (Number(!!(Number(!!(Number(!!(Number(!((otmp).known)) || Number(!((otmp).dknown)))) || (Number(!!(Number(!((otmp).bknown)) && Number((otmp).otyp != C.SCR_MAIL)))))) || Number(!((C.deref(C.ptrAdd(C.objects, (otmp).otyp, "struct objclass"), "struct objclass")).oc_name_known))))) return (C.char(1));
-    if (Number(!!((Number(!!(Number(!((otmp).cknown)) && (Number(!!((Number(!!(Number(((otmp)).otyp >= C.LARGE_BOX) && Number(((otmp)).otyp <= C.BAG_OF_TRICKS)))) || Number((otmp).otyp == C.STATUE))))))) || (Number(!!(Number(!((otmp).lknown)) && (Number(!!(Number(((otmp)).otyp == C.LARGE_BOX) || Number(((otmp)).otyp == C.CHEST)))))))))) return (C.char(1));
+    if (!otmp.cknown || !otmp.lknown) {
+        const type = otmp.otyp;
+        const box = type === C.LARGE_BOX || type === C.CHEST || (type >= C.NUM_OBJECTS && C.extensionBoxSpec?.(type));
+        const container = type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS;
+        if (box || (!otmp.cknown && (container || type === C.STATUE))) return C.char(1);
+    }
     if (Number(!!((otmp).oartifact && C.undiscovered_artifact(C.short((otmp).oartifact))))) return (C.char(1));
 /* otmp->rknown is the only item of interest if we reach here */
 /*

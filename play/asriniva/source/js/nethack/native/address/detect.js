@@ -216,6 +216,11 @@ function map_monst(mtmp,showtail)
     if(Number(!!(C.i32(showtail)&&Number(R61(mtmp)==(C.mons+Number(C.PM_LONG_WORM)*C.sizes["struct permonst"]))))) C.detect_wsegs(mtmp,C.i8(0));
 }
 
+function isBox(obj) {
+    const type = R83(obj);
+    return type === C.LARGE_BOX || type === C.CHEST || !!C.extensionBox?.(type);
+}
+
 /* this is checking whether a trap symbol represents a trapped chest,
    not whether a trapped chest is actually present */
 function trapped_chest_at(ttyp,x,y)
@@ -239,15 +244,15 @@ function trapped_chest_at(ttyp,x,y)
     if(Number(!!(C.sobj_at(C.CHEST,x,y)||C.sobj_at(C.LARGE_BOX,x,y)))) return (C.i8(1));
     /* in inventory, we need to find one which is actually trapped */
     if((Number(!!(Number(C.i32((x))==C.i32(R119(C.u)))&&Number(C.i32((y))==C.i32(R120(C.u))))))) {
-        for((otmp=R45(C.gi));otmp;(otmp=R78(otmp))) if(Number(!!((Number(!!(Number(C.i32(R83(otmp))==C.LARGE_BOX)||Number(C.i32(R83(otmp))==C.CHEST))))&&C.i32(R92(otmp))))) return (C.i8(1));
+        for((otmp=R45(C.gi));otmp;(otmp=R78(otmp))) if(Number(!!((isBox(otmp))&&C.i32(R92(otmp))))) return (C.i8(1));
 
         if(R132(C.u)) {
             /* steed isn't on map so won't be found by m_at() */
-            for((otmp=R74(R132(C.u)));otmp;(otmp=R78(otmp))) if(Number(!!((Number(!!(Number(C.i32(R83(otmp))==C.LARGE_BOX)||Number(C.i32(R83(otmp))==C.CHEST))))&&C.i32(R92(otmp))))) return (C.i8(1));
+            for((otmp=R74(R132(C.u)));otmp;(otmp=R78(otmp))) if(Number(!!((isBox(otmp))&&C.i32(R92(otmp))))) return (C.i8(1));
 
         }
     }
-    if(Number(((mtmp=(C.cell(((A19(A53(C.svl))+Number(x)*(8*21))+Number(y)*8),"struct monst *").value)))!=0)) for((otmp=R74(mtmp));otmp;(otmp=R78(otmp))) if(Number(!!((Number(!!(Number(C.i32(R83(otmp))==C.LARGE_BOX)||Number(C.i32(R83(otmp))==C.CHEST))))&&C.i32(R92(otmp))))) return (C.i8(1));
+    if(Number(((mtmp=(C.cell(((A19(A53(C.svl))+Number(x)*(8*21))+Number(y)*8),"struct monst *").value)))!=0)) for((otmp=R74(mtmp));otmp;(otmp=R78(otmp))) if(Number(!!((isBox(otmp))&&C.i32(R92(otmp))))) return (C.i8(1));
 
     return (C.i8(0));
 }
@@ -892,11 +897,11 @@ function detect_obj_traps(objlist,show_them,how,ft)
     for((otmp=objlist);otmp;(otmp=R78(otmp))) {
         (WC3(xAddress,WC3(yAddress,C.i16(0))));
         /* lint suppression */
-        if(Number(!!((Number(!!((Number(!!(Number(C.i32(R83(otmp))==C.LARGE_BOX)||Number(C.i32(R83(otmp))==C.CHEST))))&&C.i32(R92(otmp)))))||(Number(R80(otmp)!=0))))) {
+        if(Number(!!((Number(!!((isBox(otmp))&&C.i32(R92(otmp)))))||(Number(R80(otmp)!=0))))) {
             /* !get_obj_location and !isok should both be impossible here */
             if(Number(!!(Number(!!(Number(!(C.get_obj_location(otmp,xAddress,yAddress,C.i32((2|1)))))||Number(!(C.isok(RC3(xAddress),RC3(yAddress))))))||(Number(!!(ft&&(Number(!!(Number(C.i32(RC3(xAddress))!=C.i32(R76(A29(ft))))||Number(C.i32(RC3(yAddress))!=C.i32(R77(A29(ft))))))))))))) continue;
         }
-        if(Number(!!((Number(!!(Number(C.i32(R83(otmp))==C.LARGE_BOX)||Number(C.i32(R83(otmp))==C.CHEST))))&&C.i32(R92(otmp))))) {
+        if(Number(!!((isBox(otmp))&&C.i32(R92(otmp))))) {
             (W90(otmp,C.u32(1)));
             C.observe_object(otmp);
             (result=C.i32(result|((Number(!!(Number(C.i32((RC3(xAddress)))==C.i32(R119(C.u)))&&Number(C.i32((RC3(yAddress)))==C.i32(R120(C.u))))))?1:2)));
@@ -1584,7 +1589,7 @@ function openone(zx,zy,num)
     let num_p=num;
     if((Number(C.cell(((A18(A53(C.svl))+Number(RC3(zxAddress))*(8*21))+Number(RC3(zyAddress))*8),"struct obj *").value!=0))) {
         for((otmp=C.cell(((A18(A53(C.svl))+Number(RC3(zxAddress))*(8*21))+Number(RC3(zyAddress))*8),"struct obj *").value);otmp;(otmp=R117(A79(otmp)))) {
-            if(Number(!!((Number(!!(Number(C.i32(R83(otmp))==C.LARGE_BOX)||Number(C.i32(R83(otmp))==C.CHEST))))&&C.i32(R91(otmp))))) {
+            if(Number(!!((isBox(otmp))&&C.i32(R91(otmp))))) {
                 (W91(otmp,C.u32(0)));
                 ((WC5(num_p,C.i32(((RC5(num_p))+1))))-1);
             }

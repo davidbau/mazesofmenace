@@ -130,11 +130,21 @@ export function enableGetpos(environment, layouts) {
         suspendPositionInput(error, force, goal, saved) {
             if (error !== environment.lineInputExhausted) return;
             const description = typeof goal === 'string' ? goal : memory.readString(Number(goal));
-            environment.resumePositionInput = key => {
+            const cursor = saved.travelCursor;
+            error.travelCursor = cursor;
+            const resume = environment.resumePositionInput = key => {
                 environment.resumePositionInput = undefined;
                 const searchKey = force && key !== '\x1b' && /^[\x01-\x7e]$/.test(key);
                 if (searchKey || /^[hjklbynuHJKLBYNU<> \n\r]$/.test(key))
                     call('getpos', 0, force, description, saved);
+            };
+            resume.finishTravel = code => {
+                if (!cursor.finishTurn) return;
+                const keys = context.gc.Cmd.spkeys;
+                if (![context.NHKF_ESC, context.NHKF_GETPOS_PICK, context.NHKF_GETPOS_PICK_Q,
+                    context.NHKF_GETPOS_PICK_O, context.NHKF_GETPOS_PICK_V].some(index => keys[index] === code)) return;
+                environment.resumePositionInput = undefined;
+                return () => cursor.finishTurn(() => call('getpos', 0, force, description, {...saved, complete: true}));
             };
         },
         heap: () => memory.HEAPU8,
@@ -258,6 +268,7 @@ export function enableGetpos(environment, layouts) {
             state.enter();
             try {
                 const result = native[name](...args);
+                if (name === 'getpos' && args[3]?.complete) return {result, x: args[0].x, y: args[0].y};
                 return result?.address ?? result ?? 0;
             } finally {
                 state.leave();

@@ -2610,8 +2610,8 @@ export function add_to_migration(obj)
     (C.field(obj, "obj", "no_charge").value = C.u32(0));
     /* was only relevant while inside a shop */
     /* lock picking context becomes stale if it's for this object */
-    if ((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.LARGE_BOX)
-        && Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))) C.maybe_reset_pick(obj);
+    const type = C.field(obj, "obj", "otyp").value;
+    if ((type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || C.extensionBox?.(type)) C.maybe_reset_pick(obj);
     (C.field(obj, "obj", "where").value = C.i8(5));
     (C.field(obj, "obj", "nobj").value = C.field(C.gm, "instance_globals_m", "migrating_objs").value);
     (C.field(obj, "obj", "omigr_from_dnum").value = C.field(C.field(C.u, "you", "uz").address, "d_level", "dnum").value);

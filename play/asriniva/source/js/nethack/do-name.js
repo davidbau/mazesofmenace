@@ -64,7 +64,6 @@ export function enableDoName(environment, layouts) {
             const item = views.record('struct obj', address(obj)), bknown = item.bknown;
             environment.resolve('fully_identify_obj')(item.address);
             item.bknown = bknown;
-            if (environment.extensionBox?.(item.otyp)) item.cknown = item.lknown = 1;
         },
         extensionMonster: index => environment.extensionTypes?.find('monster',index),
         nativeOwner,

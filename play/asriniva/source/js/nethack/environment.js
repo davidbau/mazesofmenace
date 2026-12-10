@@ -522,7 +522,7 @@ export function createStandaloneEnvironment(options = {}) {
     }
 
     function enableDependencies() {
-        const runtime = createLibraryBindings({ regex: true, regexDialect: 'native' });
+        const runtime = createLibraryBindings({ regex: true, regexDialect: options.regexDialect });
         for (const name of ['tgetent', 'tgetflag', 'tgetnum', 'tgetstr', 'tparm', 'tgoto', 'tputs', 'regcomp',
                 'regexec', 'regerror', 'regfree', 'compressFile'
             ]) services[name] = (...args) => runtime[name](services, ...args);

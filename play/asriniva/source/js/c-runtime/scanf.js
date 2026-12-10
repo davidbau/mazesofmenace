@@ -158,8 +158,8 @@ export function scanFormatted(memory, libc, reader, format, outputs, {
                 if (!((c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102))) {
                     back(c);
                     if (!darwin) return assigned;
-                    // Native C accepts the leading zero and leaves the incomplete prefix unread.
-                    back(prefix);
+                    // Both return zero. Darwin leaves the x unread, glibc consumes it.
+                    if (!libc.consumeIncompleteHexPrefix) back(prefix);
                     c = -1;
                 } else {
                     base = 16;

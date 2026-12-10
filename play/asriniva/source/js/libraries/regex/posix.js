@@ -50,6 +50,12 @@ const messages = ['No error', 'No match', 'Invalid regexp',
   "Missing '}'", 'Invalid contents of {}', 'Invalid character range',
   'Out of memory', 'Repetition not preceded by valid expression'];
 export function posixRegexError(code) { return messages[code] ?? 'Unknown error'; }
+const linuxMessages = ['Success', 'No match', 'Invalid regular expression', 'Invalid collation character',
+  'Invalid character class name', 'Trailing backslash', 'Invalid back reference', 'Unmatched [, [^, [:, [., or [=',
+  'Unmatched ( or \\(', 'Unmatched \\{', 'Invalid content of \\{\\}', 'Invalid range end', 'Memory exhausted',
+  'Invalid preceding regular expression', 'Premature end of regular expression', 'Regular expression too big',
+  'Unmatched ) or \\)'];
+export function linuxRegexError(code) { return linuxMessages[code] ?? nativeRegexError(code); }
 const DARWIN_REG_BADMAX = 18;
 const nativeMessages = ['no explanation','regexec() failed to match','invalid regular expression',
   'invalid collating element','invalid character class','trailing backslash (\\)',
@@ -144,7 +150,12 @@ function branch(parts) { return parts.length ? parts.length === 1 ? parts[0] : {
 function alternative(parts) { return parts.length === 1 ? parts[0] : { kind: 'alt', parts }; }
 
 class Parser {
-  constructor(bytes, native = false) { this.bytes = bytes; this.at = 0; this.groups = 0; this.native = native; }
+  constructor(bytes, dialect) {
+    this.bytes = bytes; this.at = 0; this.groups = 0;
+    this.native = Boolean(dialect); this.linux = dialect === 'linux';
+    this.trackCaptures = this.linux && bytes.some((b, i) => b === 92 && bytes[i+1] >= 49 && bytes[i+1] <= 57);
+    this.closedGroups = 0; this.hasBackreference = false;
+  }
   peek(n = 0) { return this.bytes[this.at + n] || 0; }
   bracketElement() {
     const delimiter = this.peek(1);
@@ -157,7 +168,7 @@ class Parser {
     while (this.peek() && !(this.peek() === delimiter && this.peek(1) === 93))
       name += String.fromCharCode(this.bytes[this.at++]);
     const value = name.length === 1
-      ? codeUnit(name.charCodeAt(0)) : nativeCollatingElements.get(name);
+      ? codeUnit(name.charCodeAt(0)) : this.linux ? undefined : nativeCollatingElements.get(name);
     if (!this.peek() || value === undefined) fail(REG_ECOLLATE);
     this.at += 2;
     // Darwin treats a named element such as [=space=] as its collating
@@ -183,7 +194,7 @@ class Parser {
         let name = '';
         while (this.peek() && this.peek() !== 58 && name.length < 14)
           name += String.fromCharCode(this.bytes[this.at++]);
-        const known = CLASS_NAMES.has(name) || this.native && DARWIN_CLASS_NAMES.has(name);
+        const known = CLASS_NAMES.has(name) || this.native && !this.linux && DARWIN_CLASS_NAMES.has(name);
         if (!known || this.peek() !== 58 || this.peek(1) !== 93) fail(REG_ECTYPE);
         this.at += 2; classes.push(name);
         if (negate && classes.length > 64) fail(REG_ESPACE);
@@ -207,7 +218,7 @@ class Parser {
     }
   }
   atom() {
-    if (this.native && this.peek() === 91 && this.peek(1) === 91 && this.peek(2) === 58
+    if (this.native && !this.linux && this.peek() === 91 && this.peek(1) === 91 && this.peek(2) === 58
         && (this.peek(3) === 60 || this.peek(3) === 62) && this.peek(4) === 58
         && this.peek(5) === 93 && this.peek(6) === 93) {
       const assertion = this.peek(3) === 60 ? 'bow' : 'eow';
@@ -218,6 +229,7 @@ class Parser {
     if (b === 91) return this.bracket();
     if (b === 46) return character([[0, 0x10ffff]]);
     if (b === 94 || b === 36) return { kind: 'assert', assertion: b === 94 ? 'bol' : 'eol' };
+    if (b === 123 && this.linux) fail(REG_BADRPT);
     if (b === 123 && this.native && digit(this.peek())) {
       // Darwin diagnoses the interval itself before checking for a preceding atom.
       this.interval();
@@ -227,6 +239,18 @@ class Parser {
     if (b !== 92) return literal(codeUnit(b));
     const escaped = this.bytes[this.at++];
     if (!escaped) fail(REG_EESCAPE);
+    if (this.linux) {
+      if (escaped >= 49 && escaped <= 57) {
+        const group = escaped - 48;
+        if (!(this.closedGroups & (1 << group))) fail(REG_ESUBREG);
+        this.hasBackreference = true;
+        return {kind:'reference', group};
+      }
+      const assertion = {98:'linuxWb', 66:'linuxNwb', 60:'bow', 62:'eow', 96:'start', 39:'end'}[escaped];
+      if (assertion) return {kind:'assert', assertion};
+      if (escaped === 119 || escaped === 87) return character([[95,95]], ['alnum'], escaped === 87);
+      if (escaped === 115 || escaped === 83) return character([], ['space'], escaped === 83);
+    }
     if (this.native) return literal(codeUnit(escaped));
     const macros = { 116: 9, 110: 10, 114: 13, 102: 12, 97: 7, 101: 27 };
     if (macros[escaped] !== undefined) return literal(macros[escaped]);
@@ -251,19 +275,21 @@ class Parser {
     return literal(codeUnit(escaped));
   }
   interval() {
+    const limit = this.linux ? 32767 : 255;
     const count = () => {
       if (!digit(this.peek())) return -1;
       let value = 0;
       while (digit(this.peek())) {
         value = 10 * value + this.bytes[this.at++] - 48;
-        if (value > 255) break;
+        if (value > limit) break;
       }
       return value;
     };
-    const min = count();
+    const min = this.linux && this.peek() === 44 ? 0 : count();
     const max = this.peek() === 44 ? (++this.at, count()) : min;
-    if (this.native && (min > 255 || max > 255)) fail(DARWIN_REG_BADMAX);
-    if (min < 0 || min > 255 || max > 255 || max >= 0 && max < min) fail(REG_BADBR);
+    if (this.native && (min > limit || max > limit)) fail(this.linux ? 15 : DARWIN_REG_BADMAX);
+    if (this.linux && this.peek() !== 125 && this.bytes.indexOf(125, this.at) < 0) fail(REG_EBRACE);
+    if (min < 0 || min > limit || max > limit || max >= 0 && max < min) fail(REG_BADBR);
     if (this.native && !this.peek()) fail(REG_EBRACE);
     if (this.bytes[this.at++] !== 125) fail(REG_BADBR);
     return [min, max];
@@ -271,11 +297,11 @@ class Parser {
   repetitions(node, assertionAtom = false) {
     let repeated = false;
     while ([42, 43, 63, 123].includes(this.peek())) {
-      if (this.native && this.peek() === 123 && !digit(this.peek(1))) break;
+      if (this.native && !this.linux && this.peek() === 123 && !digit(this.peek(1))) break;
       const b = this.bytes[this.at++];
       let min = b === 43 ? 1 : 0, max = b === 63 ? 1 : -1;
       if (b === 123) [min, max] = this.interval();
-      if (this.native && (assertionAtom || repeated)) fail(REG_BADRPT);
+      if (this.native && !this.linux && (assertionAtom || repeated)) fail(REG_BADRPT);
       node = max === 0 ? EMPTY : { kind: 'repeat', child: node, min, max };
       repeated = true;
     }
@@ -288,23 +314,32 @@ class Parser {
       const b = this.peek();
       if (b === 40) {
         ++this.at; ++this.groups;
-        stack.push({ parts, choices }); parts = []; choices = [];
+        stack.push({ parts, choices, group:this.groups, entry:this.closedGroups, alternatives:0 }); parts = []; choices = [];
         if (stack.length > 10000) fail(REG_ESPACE);
       } else if (!b || b === 124 || b === 41 && stack.length) {
-        if (this.native && !parts.length && !(b===41 && stack.length && !choices.length)) {
+        if (this.native && !this.linux && !parts.length && !(b===41 && stack.length && !choices.length)) {
           if (!b && stack.length) fail(REG_EPAREN);
           fail(14);
         }
         choices.push(branch(parts)); parts = [];
-        if (b === 124) { ++this.at; continue; }
+        if (b === 124) {
+          const parent = stack.at(-1);
+          if (parent) parent.alternatives |= this.closedGroups;
+          this.closedGroups = parent?.entry ?? 0;
+          ++this.at; continue;
+        }
         const result = alternative(choices);
         if (!b) {
           if (stack.length) fail(REG_EPAREN);
           return result;
         }
         ++this.at;
-        ({ parts, choices } = stack.pop());
-        parts.push(this.repetitions(result));
+        const parent = stack.pop();
+        ({ parts, choices } = parent);
+        this.closedGroups |= parent.alternatives;
+        const capture = this.trackCaptures && parent.group <= 9;
+        if (capture) this.closedGroups |= 1 << parent.group;
+        parts.push(this.repetitions(capture ? {kind:'capture', group:parent.group, child:result} : result));
       } else {
         const atom = this.atom();
         parts.push(this.repetitions(atom, atom.kind === 'assert'));
@@ -379,6 +414,7 @@ function compileNfa(root) {
         const id = add({ ...node, out: [] }), position = { id, assertions: 0 };
         return { nullable: false, empty: 0, first: [position], last: [position] };
       }
+      case 'capture': return emit(node.child);
       case 'concat': return node.parts.map(emit).reduce(concat);
       case 'alt': return node.parts.map(emit).reduce(union);
       case 'repeat': {
@@ -413,7 +449,7 @@ function compileNfa(root) {
   return { states, initial: result.first, final };
 }
 
-const ASSERTIONS = { bol: 1, eol: 2, bow: 16, eow: 32, wb: 64, nwb: 128 };
+const ASSERTIONS = { bol: 1, eol: 2, bow: 16, eow: 32, wb: 64, nwb: 128, linuxWb: 256, linuxNwb: 512, start: 1024, end: 2048 };
 
 /** Compile configured ERE bytes. Returns {status, handle, error}; handle is
  * opaque and null on failure. Compilation never retains caller byte storage. */
@@ -423,7 +459,7 @@ export function compilePosixRegex(pattern, flags = REG_EXTENDED | REG_NOSUB, nat
   const bytes = cBytes(pattern);
   try {
     const parser = new Parser(bytes, native), root = parser.parse();
-    const compiled = compileNfa(root), handle = Object.freeze({});
+    const compiled = parser.hasBackreference ? {root} : compileNfa(root), handle = Object.freeze({});
     handles.set(handle, { ...compiled, groups: parser.groups });
     return { status: REG_OK, handle, error: posixRegexError(REG_OK) };
   } catch (error) {
@@ -440,6 +476,10 @@ function assertionMatches(name, pos, bytes, flags) {
   switch (name) {
     case 'bol': return pos === 0 && !(flags & REG_NOTBOL);
     case 'eol': return pos === bytes.length && !(flags & REG_NOTEOL);
+    case 'start': return pos === 0;
+    case 'end': return pos === bytes.length;
+    case 'linuxWb': return word(before) !== word(after);
+    case 'linuxNwb': return word(before) === word(after);
     case 'bow': return !word(before) && word(after);
     case 'eow': return word(before) && !word(after);
     // musl's extension treats start/end as boundaries independently of word
@@ -460,6 +500,74 @@ function characterMatches(state, c) {
   return state.negate ? !result : result;
 }
 
+// A backreference can consume different lengths at the same input position.
+// Keep each distinct set of capture boundaries until the rest of the pattern matches.
+function matchBackreferences(root, bytes, flags) {
+  function add(states, pos, captures) {
+    states.set(pos + ':' + captures.join(','), {pos, captures});
+  }
+  function advance(node, states) {
+    if (node.kind === 'concat') {
+      for (const part of node.parts) {
+        states = advance(part, states);
+        if (!states.size) break;
+      }
+      return states;
+    }
+    const next = new Map();
+    if (node.kind === 'alt') {
+      for (const part of node.parts)
+        for (const [key, state] of advance(part, states)) next.set(key, state);
+    } else if (node.kind === 'repeat') {
+      for (let count = 0; states.size; ++count) {
+        if (count >= node.min) {
+          for (const [key, state] of states) {
+            if (node.max < 0 && next.has(key)) states.delete(key);
+            else next.set(key, state);
+          }
+        }
+        if (count === node.max || !states.size) break;
+        states = advance(node.child, states);
+      }
+    } else for (const [key, state] of states) {
+      const {pos, captures} = state;
+      switch (node.kind) {
+        case 'empty': next.set(key, state); break;
+        case 'assert':
+          if (assertionMatches(node.assertion, pos, bytes, flags)) next.set(key, state);
+          break;
+        case 'char':
+          if (pos < bytes.length && characterMatches(node, codeUnit(bytes[pos]))) add(next, pos + 1, captures);
+          break;
+        case 'capture':
+          for (const end of advance(node.child, new Map([[key, state]])).values()) {
+            const saved = end.captures.slice();
+            saved[2 * node.group] = pos;
+            saved[2 * node.group + 1] = end.pos;
+            add(next, end.pos, saved);
+          }
+          break;
+        case 'reference': {
+          const start = captures[2 * node.group], length = captures[2 * node.group + 1] - start;
+          if (pos + length <= bytes.length) {
+            let i = 0;
+            while (i < length && bytes[start + i] === bytes[pos + i]) ++i;
+            if (i === length) add(next, pos + length, captures);
+          }
+          break;
+        }
+      }
+    }
+    return next;
+  }
+  for (let pos = 0; pos <= bytes.length; ++pos) {
+    const initial = new Map();
+    add(initial, pos, []);
+    if (advance(root, initial).size) return REG_OK;
+  }
+  return REG_NOMATCH;
+}
+
 /** Return REG_OK or REG_NOMATCH; no offsets are produced in REG_NOSUB mode.
  * Freed/foreign handles return REG_BADPAT; native use-after-free is undefined. */
 export function execPosixRegex(handle, text, flags = 0) {
@@ -468,6 +576,7 @@ export function execPosixRegex(handle, text, flags = 0) {
   const compiled = handles.get(handle);
   if (!compiled) return REG_BADPAT;
   const bytes = cBytes(text), { states, initial, final } = compiled;
+  if (compiled.root) return matchBackreferences(compiled.root, bytes, flags);
   let active = new Set();
   for (let pos = 0; pos <= bytes.length; ++pos) {
     for (const position of initial)

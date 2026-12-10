@@ -106,6 +106,7 @@ export function enableZap(environment, layouts, {
             MGIVENNAME: mon => address(ctypes.getField('struct mextra', address(mon.mextra), 'mgivenname', 'char *')),
             moduleKey: environment,
             zapDoorMessage: (x, y, action, print) => withDoorMessage(environment, x, y, 'magic', action, print),
+            extensionBox: type => environment.extensionBox?.(type),
             extensionImmediateHit(target, type) {
                 const kind = immediateMagic.get(type);
                 if (kind) return nativeStateFor(environment).extensionAttackMonster?.(address(target), kind);

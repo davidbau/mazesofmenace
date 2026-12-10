@@ -11,6 +11,7 @@ export const C_ERRNO = Object.freeze({ EINVAL: 28, ERANGE: 68 });
 
 export function createCStdlib(memory, {
     floatPolicy,
+    consumeIncompleteHexPrefix = false,
     profile = floatPolicy ?? 'darwin'
 } = {}) {
     function stringByte(value, isText, offset) {
@@ -28,6 +29,7 @@ export function createCStdlib(memory, {
         for (let i = 0; i < length; i++) bytes[destination + i] = source.charCodeAt(i);
     }
     const api = {
+        consumeIncompleteHexPrefix,
         errno: 0,
         malloc: n => memory.malloc(n),
         calloc: (n, size) => memory.calloc(n, size),

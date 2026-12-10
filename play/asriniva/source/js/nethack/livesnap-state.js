@@ -8,6 +8,13 @@ export const delayedShapeChanges = ['none', 'polymorph', 'lycanthropy'];
 const utf8Decoder = new TextDecoder('utf-8', {ignoreBOM:true});
 const utf8Encoder = new TextEncoder();
 
+export function savedLedger(env, id) {
+    const ledger = Number(id.slice(6));
+    if (id !== 'level:' + ledger || !Number.isInteger(ledger) || ledger < 1 || ledger > env.resolve('maxledgerno')())
+        throw TypeError('Invalid Livesnap level ID ' + id);
+    return ledger;
+}
+
 export function decodeNativeText(bytes) {
     if (!/[^\x00-\x7f]/.test(bytes)) return bytes;
     return utf8Decoder.decode(Uint8Array.from(bytes, c => c.charCodeAt(0)));

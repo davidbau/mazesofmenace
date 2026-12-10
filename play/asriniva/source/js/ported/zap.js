@@ -562,14 +562,20 @@ export function release_hold() {
     }
 }
 
+function isBox(type) {
+    return type === C.LARGE_BOX || type === C.CHEST || !!C.extensionBox?.(type);
+}
+
+function isContainer(type) {
+    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
+}
+
 export function probe_objchain(otmp) {
     otmp = C.argument(otmp, "struct obj *");
     for (; otmp; (otmp = (otmp).nobj)) {
         C.observe_object(otmp);
 /* treat as "seen" */
-        if (Number(!!((Number(!!(Number(((otmp)).otyp >= C.LARGE_BOX)
-            && Number(((otmp)).otyp <= C.BAG_OF_TRICKS))))
-            || Number((otmp).otyp == C.STATUE)))) {
+        if (isContainer(otmp.otyp) || otmp.otyp === C.STATUE) {
             ((otmp).lknown = C.uint(1));
             if (Number(!((Number(!!(Number(((otmp)).otyp == C.LARGE_BOX) && Number(((otmp)).spe == 1))))))) ((otmp).cknown = C.uint(1));
         }
@@ -1691,9 +1697,7 @@ export function poly_obj(obj, id) {
             && Number(((otmp)).oclass == C.ARMOR_CLASS)))))))) ((otmp).oerodeproof = (obj).oerodeproof);
     }
 /* Keep chest/box traps and poisoned ammo if we may */
-    if (Number(!!(C.int((obj).otrapped)
-        && (Number(!!(Number(((otmp)).otyp == C.LARGE_BOX)
-        || Number(((otmp)).otyp == C.CHEST))))))) ((otmp).otrapped = C.uint(1));
+    if (obj.otrapped && isBox(otmp.otyp)) ((otmp).otrapped = C.uint(1));
     if (Number(!!(C.int((obj).opoisoned)
         && (Number(!!((Number(!!(Number(!!(Number((otmp).oclass == C.WEAPON_CLASS)
         && Number((C.deref(C.ptrAdd(C.objects, (otmp).otyp, "struct objclass"), "struct objclass")).oc_subtyp >= C.int((-C.P_SHURIKEN)))))
@@ -2127,7 +2131,7 @@ export function bhito(obj, otmp) {
     /* KMH, conduct */
             if (Number(!(C.bump(C.fieldRef((C.u).uconduct, "polypiles"), 1, true, "long")))) C.livelog_printf(C.LL_CONDUCT, C.literal("polymorphed %s first object"), ((C.deref(C.ptrAdd(C.genders, (((C.flags).female) ? 1 : 0), "const struct Gender"), "const struct Gender")).his), "p");
     /* any saved lock context will be dangerously obsolete */
-            if ((Number(!!(Number(((obj)).otyp == C.LARGE_BOX) || Number(((obj)).otyp == C.CHEST))))) C.boxlock(obj, otmp);
+            if (isBox(obj.otyp)) C.boxlock(obj, otmp);
             if (obj_shudders(obj)) {
                 let cover = C.char((Number(!!(Number(!!((C.ptrCompare(obj, C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, (C.u).ux, "struct obj *[21]"), "struct obj *[21]"), (C.u).uy, "struct obj *"), "struct obj *"), "=="))
                     && C.int((C.u).uundetected)))
@@ -2145,11 +2149,9 @@ export function bhito(obj, otmp) {
                 (res = Number(!((obj).dknown)));
     /* target object has now been "seen (up close)" */
             C.observe_object(obj);
-            if (Number(!!((Number(!!(Number(((obj)).otyp >= C.LARGE_BOX)
-                && Number(((obj)).otyp <= C.BAG_OF_TRICKS))))
-                || Number((obj).otyp == C.STATUE)))) {
+            if (isContainer(obj.otyp) || obj.otyp === C.STATUE) {
                 ((obj).cknown = ((obj).lknown = C.uint(1)));
-                if (Number(!!((Number(!!(Number(((obj)).otyp == C.LARGE_BOX) || Number(((obj)).otyp == C.CHEST)))) && Number(!((obj).tknown))))) {
+                if (isBox(obj.otyp) && !obj.tknown) {
     /* obj->tknown applies to boxes and chests, not bags or
                        statues; plural handling here and the "empty" case
                        below are superfluous because containers don't stack */
@@ -2322,7 +2324,7 @@ export function bhito(obj, otmp) {
                 case (C.SPE_KNOCK):
                     case (C.WAN_LOCKING):
                         case (C.SPE_WIZARD_LOCK):
-                            if ((Number(!!(Number(((obj)).otyp == C.LARGE_BOX) || Number(((obj)).otyp == C.CHEST))))) (res = C.boxlock(obj, otmp));
+                            if (isBox(obj.otyp)) (res = C.boxlock(obj, otmp));
                                 else (res = 0);
             if (res) (learn_it = (C.char(1)));
             break;
@@ -2609,7 +2611,7 @@ export function boxlock_invent(obj) {
 /* (un)lock carried boxes */
     for ((otmp = (C.gi).invent); otmp; (otmp = nextobj)) {
         (nextobj = (otmp).nobj);
-        if ((Number(!!(Number(((otmp)).otyp == C.LARGE_BOX) || Number(((otmp)).otyp == C.CHEST))))) {
+        if (isBox(otmp.otyp)) {
             C.boxlock(otmp, obj);
             (boxing = (C.char(1)));
         }

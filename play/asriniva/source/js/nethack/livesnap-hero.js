@@ -1,7 +1,7 @@
 import { createNativeRecordViews } from './native/record-views.js';
 import { transferAppearance, typeIndex, typeKey } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
-import { enums, enumKey, enumIndex } from './livesnap-state.js';
+import { enums, enumKey, enumIndex, savedLedger } from './livesnap-state.js';
 
 const attributes = ['strength', 'intelligence', 'wisdom', 'dexterity', 'constitution', 'charisma'];
 export const hungerCategories = ['satiated', 'not hungry', 'hungry', 'weak', 'fainting', 'fainted', 'starved'];
@@ -59,7 +59,7 @@ export function transferHero(environment, saved, entities, suspended) {
     }
     function level(c,key) {
         if (writing) {
-            const ledger=Number(saved[key]?.split(':')[1]);
+            const ledger=saved[key] == null ? 0 : savedLedger(environment,saved[key]);
             c.dnum=ledger ? environment.resolve('ledger_to_dnum')(ledger) : 0;
             c.dlevel=ledger ? environment.resolve('ledger_to_dlev')(ledger) : 0;
         } else if(c.dlevel)hero[key]='level:'+environment.resolve('ledger_no')(c.address);

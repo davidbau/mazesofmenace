@@ -27,9 +27,10 @@ for(const {key:species,cIndex:i} of enums.monster){
         }
     }
 }
-for(const [group,kind] of [['object','object'],['objectAppearance','appearance']]){
+// Generic object IDs equal their class numbers. Register classes last for export, keeping older input aliases.
+for(const [group,kind] of [['object','object'],['objectAppearance','appearance'],['objectClass','object class']]){
     for(const {key,cIndex} of enums[group]){
-        const detail={kind,[kind]:key};
+        const detail={kind,[kind==='object class'?'objectClass':kind]:key};
         register(c.GLYPH_OBJ_OFF+cIndex,{kind:'object',detail});
         register(c.GLYPH_OBJ_PILETOP_OFF+cIndex,{kind:'object',detail,pileTop:true});
     }

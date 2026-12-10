@@ -4,7 +4,11 @@ export function createNativeRngOutput({memory,stdio,libc,snprintf:legacySnprintf
  const printf=stdio.fprintf,puts=stdio.fputs,format=libc.format;
  const integer=value=>String(typeof value==='number'&&Number.isInteger(value)?value|0:Number(BigInt.asIntN(32,BigInt(value))));
  const text=value=>{
-  if(value instanceof Uint8Array){const end=value.indexOf(0);return String.fromCharCode(...value.subarray(0,end<0?value.length:end));}
+  if(value instanceof Uint8Array){
+   let result='';
+   for(let i=0;i<value.length && value[i];i++)result+=String.fromCharCode(value[i]);
+   return result;
+  }
   if(value===0)return '(null)';
   if(typeof value==='string'){const end=value.indexOf('\0');return end<0?value:value.slice(0,end);}
   return memory.readString(value);

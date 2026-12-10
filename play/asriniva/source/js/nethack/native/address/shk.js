@@ -1144,7 +1144,8 @@ function obfree(obj,merge)
     if(Number(C.i32(R118(obj))==C.FOOD_CLASS)) C.food_disappears(obj);
     if(Number(C.i32(R118(obj))==C.SPBOOK_CLASS)) C.book_disappears(obj);
     if((Number(R110(obj)!=0))) delete_contents(obj);
-    if((Number(!!(Number(C.i32(R114(obj))>=C.LARGE_BOX)&&Number(C.i32(R114(obj))<=C.BAG_OF_TRICKS))))) C.maybe_reset_pick(obj);
+    const type = R114(obj);
+    if ((type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || C.extensionBox?.(type)) C.maybe_reset_pick(obj);
     if(Number(C.i32(R114(obj))==C.BOULDER)) (W131(obj,0));
     (shkp=0);
     if(R124(obj)) {

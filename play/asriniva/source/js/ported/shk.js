@@ -1033,8 +1033,8 @@ export function obfree(obj, merge)
     if (Number(C.i32(C.field(obj, "obj", "oclass").value) == C.FOOD_CLASS)) C.food_disappears(obj);
     if (Number(C.i32(C.field(obj, "obj", "oclass").value) == C.SPBOOK_CLASS)) C.book_disappears(obj);
     if ((Number(C.field((obj), "obj", "cobj").value != 0))) delete_contents(obj);
-    if ((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.LARGE_BOX)
-        && Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))) C.maybe_reset_pick(obj);
+    const type = C.field(obj, "obj", "otyp").value;
+    if ((type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || C.extensionBox?.(type)) C.maybe_reset_pick(obj);
     if (Number(C.i32(C.field(obj, "obj", "otyp").value) == C.BOULDER)) (C.field(obj, "obj", "corpsenm").value = 0);
     (shkp = 0);
     if (C.field(obj, "obj", "unpaid").value) {

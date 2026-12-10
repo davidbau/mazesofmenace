@@ -162,9 +162,9 @@ export class CMemory {
         return this.HEAPU8.slice(address, address + length);
     }
     readString(address) {
-        const bytes = this.readBytes(address, this.strlen(address));
+        const end = address + this.strlen(address), bytes = this.HEAPU8;
         let result = '';
-        for (const byte of bytes) result += String.fromCharCode(byte);
+        for (let i = address; i < end; i++) result += String.fromCharCode(bytes[i]);
         return result;
     }
     writeString(address, input) {

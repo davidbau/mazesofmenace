@@ -3119,7 +3119,7 @@ function maketrap(x, y, typ)
         W55(ttmp,y);
     }
     /* [re-]initialize all fields except ntrap (handled below) and <tx,ty> */
-    C.copy(F56(ttmp),C.data("maketrap__zero_vl"),4);
+    A105(F56(ttmp),0,4n);
     W11(F57(ttmp),W9(F57(ttmp),K6(C.unary("i32","-",1))));
     /* force error if used before set */
     W42(F58(ttmp),W37(F58(ttmp),K6(C.unary("i32","-",1))));
@@ -7372,7 +7372,7 @@ function fire_damage(obj, force, x, y)
     /* object might light in a controlled manner */
     if (C.truth(A1242(obj)))
     return (K1(0));
-    if (C.truth(Number(C.truth((Number(C.truth(Number(K3(R1(obj)) >= 214)) && C.truth(Number(K3(R1(obj)) <= 220))))) || C.truth(Number(K3(R1(obj)) === 476)))))
+    if (isDamageContainer(R1(obj)) || R1(obj) === 476)
     {
         switch (K3(R1(obj)))
         {
@@ -7645,6 +7645,7 @@ function water_damage(obj, ostr, force)
     return 0;
     if (C.truth(A1296(obj)))
     return 2;
+    const type = R1(obj);
     if (C.truth(Number(!C.truth(ostr))))
     (ostr = K4(A1297(obj)));
     if (C.truth(Number(C.truth(Number(K3(R1(obj)) === 240)) && C.truth(Number(K3(R2(obj)) > 0)))))
@@ -7683,7 +7684,8 @@ function water_damage(obj, ostr, force)
         return 1;
     }
     else
-    if (C.truth(Number(C.truth((Number(C.truth(Number(K3(R1(obj)) >= 214)) && C.truth(Number(K3(R1(obj)) <= 220))))) && C.truth((Number(C.truth(Number(!C.truth((Number(C.truth(Number(C.truth(Number(K3(R1(obj)) === 218)) || C.truth(Number(K3(R1(obj)) === 216)))) || C.truth((Number(C.truth(Number(K3(R1(obj)) === 214)) || C.truth(Number(K3(R1(obj)) === 215)))))))))) || C.truth((Number(C.truth(K3(R191(obj))) && C.truth(Number(!C.truth(((C.truth(K3(A1310())) ? ((A1311(C.literal("trap.c"),4752,C.literal("water_damage")),A1312(3))) : A1313(3)))))))))))))))
+    if (isDamageContainer(type) && (!isWaterproofContainer(type)
+        || (R191(obj) && !((C.truth(K3(A1310())) ? ((A1311(C.literal("trap.c"),4752,C.literal("water_damage")),A1312(3))) : A1313(3))))))
     {
         if (C.truth(in_invent))
         {
@@ -7695,7 +7697,7 @@ function water_damage(obj, ostr, force)
     }
     else
     /* contents were damaged */
-    if (C.truth((Number(C.truth(Number(C.truth(Number(K3(R1(obj)) === 218)) || C.truth(Number(K3(R1(obj)) === 216)))) || C.truth((Number(C.truth(Number(K3(R1(obj)) === 214)) || C.truth(Number(K3(R1(obj)) === 215)))))))))
+    if (isWaterproofContainer(type))
     {
         if (C.truth(Number(C.truth(Number(C.truth(K3(in_invent)) && C.truth(Number(!C.truth((Number(C.truth((Number(C.truth(R25(C.offset(F26(G12()),15,24))) || C.truth(R27(C.offset(F26(G12()),15,24)))))) && C.truth(Number(!C.truth(R28(C.offset(F26(G12()),15,24)))))))))))) && C.truth(Number(!C.truth(R14(G12())))))))
         {
@@ -8880,6 +8882,18 @@ function disarm_box(box, force, confused)
 }
 
 
+function isDamageContainer(type) {
+    return (type >= 214 && type <= 220) || !!C.extensionBox?.(type);
+}
+
+function isWaterproofContainer(type) {
+    return type === 218 || type === 216 || isBoxType(type);
+}
+
+function isBoxType(type) {
+    return type === 214 || type === 215 || !!C.extensionBox?.(type);
+}
+
 function knownSafeBox(box) {
     return R213(box) && !R112(box);
 }
@@ -8975,7 +8989,7 @@ function untrap(force, rx, ry, container)
     if (C.truth(here))
     /* are there are one or more containers here? */
     for ((otmp = K2(L0(C.offset(C.offset(F109(F47(G16())),x,168),y,8)))); C.truth(otmp); (otmp = K2(R161(F7(otmp)))))
-    if (C.truth((Number(C.truth(Number(K3(R1(otmp)) === 214)) || C.truth(Number(K3(R1(otmp)) === 215))))))
+    if (isBoxType(R1(otmp)))
     {
         if (knownSafeBox(otmp)) continue;
         if (C.truth(Number((boxcnt = K3(B0(boxcnt,1))) > 1)))
@@ -9085,7 +9099,7 @@ function untrap(force, rx, ry, container)
                continue on to door handling if they are all declined */
             for ((otmp = K2(L0(C.offset(C.offset(F109(F47(G16())),x,168),y,8)))); C.truth(otmp); (otmp = K2(R161(F7(otmp)))))
             {
-                if (C.truth(Number(!C.truth((Number(C.truth(Number(K3(R1(otmp)) === 214)) || C.truth(Number(K3(R1(otmp)) === 215))))))))
+                if (!isBoxType(R1(otmp)))
                 continue;
                 if (knownSafeBox(otmp)) continue;
                 if (C.truth(Number(C.truth(K3(R213(otmp))) && C.truth(K3(R153(otmp))))))

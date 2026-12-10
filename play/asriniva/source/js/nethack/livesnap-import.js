@@ -7,7 +7,7 @@ import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions, mapDescriptionExtension } from './map-descriptions.js';
 import { createNativeRecordViews } from './native/record-views.js';
-import { decodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng } from './livesnap-state.js';
+import { decodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, savedLedger } from './livesnap-state.js';
 import { levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { writePresentation } from './livesnap-presentation.js';
@@ -123,6 +123,33 @@ export function validateLivesnap(record, config = record?.config) {
     const presentation = part(manifest.presentation, 'presentation', 'nethack-livesnap-presentation-1');
     requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
     validateDocuments(manifest,global,levels,presentation);
+    function checkLevelAddress(address) {
+        const dungeon = global.dungeon.dungeons[address.dungeon];
+        const local = address.ledger - dungeon?.ledgerStart;
+        requireValue(dungeon && local >= 1 && local <= dungeon.levelCount &&
+            address.levelId === 'level:' + address.ledger && address.depth === dungeon.depthStart + local - 1,
+            'inconsistent level address ' + address.levelId);
+    }
+    const generated = global.dungeon.generatedLevels, overview = global.knowledge.levelOverview;
+    for (const level of levels) {
+        checkLevelAddress(level.identity);
+        requireValue(generated[level.levelId]?.partExists, 'missing generated level ' + level.levelId);
+    }
+    for (const id of Object.keys(overview))
+        requireValue(own(generated,id), 'missing overview level ' + id);
+    for (const [id,row] of Object.entries(generated)) {
+        checkLevelAddress(row.address);
+        requireValue(id === row.level && id === row.address.levelId && !!row.partExists === own(parts,id) &&
+            (row.visited || row.partExists || own(overview,id)) &&
+            (row.annotation ?? null) === (overview[id]?.customName ?? null), 'inconsistent generated level ' + id);
+    }
+    for (const actor of Object.values(global.entities?.monsters ?? {}))
+        if (actor.originLevel) checkLevelAddress(actor.originLevel);
+    for (const {placement} of Object.values(global.entities?.objects ?? {})) {
+        if (placement.kind !== 'migrating') continue;
+        if (placement.destination) checkLevelAddress(placement.destination);
+        checkLevelAddress(placement.migrationOrigin);
+    }
     for (const part of Object.values(parts)) validateMapDescriptions(part, part.format === 'nethack-livesnap-level-1');
     const {nextEntity, nextLightSource, nextDungeonBranch} = global.identity;
     requireValue(BigInt(nextEntity) > 0n && BigInt(nextEntity) <= 0xffffffffn, 'entity allocation counter');
@@ -251,7 +278,7 @@ function installLevel(env, global, wire, actors) {
         const stair=wire.entities.stairs[id];
         const p=V.record('struct stairway',env.memory.calloc(1,env.ctypes.size('struct stairway')));
         [p.sx,p.sy]=stair.position; p.up=Number(!!stair.up); p.isladder=Number(!!stair.ladder); p.u_traversed=Number(!!stair.traversedByHero);
-        const ledger=Number(stair.destinationLevel.slice(6));
+        const ledger=savedLedger(env,stair.destinationLevel);
         const dnum=dungeons.findIndex(d=>ledger>d.ledgerStart && ledger<=d.ledgerStart+d.levelCount);
         requireValue(dnum!==-1,'stair destination '+stair.destinationLevel);
         p.tolev.dnum=dnum; p.tolev.dlevel=ledger-dungeons[dnum].ledgerStart;
@@ -371,6 +398,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     G('gx').xstart=G('gy').ystart=0;
     G('gh').hero_seq=BigInt(global.identity.heroSequence);
     G('svt').timer_id=BigInt(global.identity.nextTimer);
+    G('gy').youmonst.cham=hero.mcham;
     env.resolve('set_uasmon')();
     env.resolve('reset_glyphmap')(2);
     env.resolve('max_rank_sz')();
@@ -393,7 +421,10 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     writeOptions(env,saved.global.gameplayFlags);
     writeContext(env,saved.global.commandContext,actors);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
-    writePresentation(env,saved.presentation,saved.global);
+    const notices = gameGlobals(env)('a11y','struct accessibility_data');
+    notices.mon_notices_blocked++;
+    try { writePresentation(env,saved.presentation,saved.global); }
+    finally { notices.mon_notices_blocked--; }
     if (saved.presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
         const levelState = gameGlobals(env)('svl');

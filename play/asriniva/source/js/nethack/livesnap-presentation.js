@@ -255,7 +255,7 @@ export function writePresentation(env, presentation, global) {
     w.curx=w.cury=0n;
     const lines=presentation?.messageWindow?.currentMessages??[];
     if(lines.length){
-        let text=lines.join('\n');
+        let text=lines.join('\n').replace(/ +(?=\n|$)/g,'');
         const symbol=Object.entries(DEC_TO_UNICODE).find(([,glyph])=>glyph===text[0])?.[0];
         // Farlook prints its leading map symbol in the DEC graphics set.
         if(symbol){

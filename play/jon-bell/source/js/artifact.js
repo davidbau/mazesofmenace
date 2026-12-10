@@ -1660,8 +1660,10 @@ async function Mb_hit(magr, mdef, mb, dmg, dieroll, vis, hittee) {
         result = true;
         await pline_The("magic-absorbing blade %s %s!",
                         vtense(null, verb), hittee);
-        if (attack_indx === 0 && !canspotmon(youdefend ? game.youmonst : mdef))
-            map_invisible(youdefend ? u.ux : mdef.mx, youdefend ? u.uy : mdef.my);
+        const defender = youdefend ? game.youmonst : mdef;
+        // C uses the defender struct even for youmonst, whose mx/my are zero.
+        if (attack_indx === 0 && !canspotmon(defender))
+            map_invisible(defender.mx | 0, defender.my | 0);
     }
 
     switch (attack_indx) {

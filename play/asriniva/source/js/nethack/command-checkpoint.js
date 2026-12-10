@@ -36,6 +36,8 @@ function restoreHeapRange(memory, start, pages) {
 
 export function captureCommand(program) {
     const env = program.environment, { memory, filesystem } = env;
+    // The first monster move can initialize the trap-note buffer after a portable import.
+    env.prepareTrapState();
     const statics = memory.commandStatics ??= [];
     memory.rememberCommandStatic ??= (at, size) => statics.push([at, memory.HEAPU8.slice(at, at + size)]);
     const staticCount = statics.length;

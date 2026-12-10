@@ -487,7 +487,7 @@ export function maketrap(x, y, typ)
         C.write(C.field(ttmp, "trap", "ty"), "i16", y);
     }
     /* [re-]initialize all fields except ntrap (handled below) and <tx,ty> */
-    C.copy(C.field(ttmp, "trap", "vl"), C.data("maketrap__zero_vl"), 4);
+    C.api(105, C.field(ttmp, "trap", "vl"), 0, 4n);
     C.write(C.field(C.field(ttmp, "trap", "launch"), "nhcoord", "x"), "i16", C.write(C.field(C.field(ttmp, "trap", "launch"), "nhcoord", "y"), "i16", C.cast("i16", C.unary("i32", "-", 1))));
     /* force error if used before set */
     C.write(C.field(C.field(ttmp, "trap", "dst"), "d_level", "dnum"), "i16", C.write(C.field(C.field(ttmp, "trap", "dst"), "d_level", "dlevel"), "i16", C.cast("i16", C.unary("i32", "-", 1))));
@@ -5397,9 +5397,7 @@ export function fire_damage(obj, force, x, y)
     /* object might light in a controlled manner */
     if (C.truth(C.api(1242, obj)))
         return (C.cast("i8", 0));
-    if (C.truth(Number(C.truth((Number(C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) >= C.constant("LARGE_BOX")))
-        && C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) <= C.constant("BAG_OF_TRICKS"))))))
-        || C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("STATUE"))))))
+    if (isDamageContainer(C.read(C.field(obj, "obj", "otyp"), "i16")) || C.read(C.field(obj, "obj", "otyp"), "i16") === C.constant("STATUE"))
     {
         switch (C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")))
         {
@@ -5695,6 +5693,7 @@ export function water_damage(obj, ostr, force)
         return 0;
     if (C.truth(C.api(1296, obj)))
         return 2;
+    const type = C.read(C.field(obj, "obj", "otyp"), "i16");
     if (C.truth(Number(!C.truth(ostr))))
         (ostr = C.cast({"pointer":"char"}, C.api(1297, obj)));
     if (C.truth(Number(C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("CAN_OF_GREASE")))
@@ -5735,14 +5734,8 @@ export function water_damage(obj, ostr, force)
         return 1;
     }
     else
-    if (C.truth(Number(C.truth((Number(C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) >= C.constant("LARGE_BOX")))
-        && C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) <= C.constant("BAG_OF_TRICKS"))))))
-        && C.truth((Number(C.truth(Number(!C.truth((Number(C.truth(Number(C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("OILSKIN_SACK")))
-        || C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("ICE_BOX")))))
-        || C.truth((Number(C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("LARGE_BOX")))
-        || C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("CHEST")))))))))))
-        || C.truth((Number(C.truth(C.cast("i32", C.bit(C.field(obj, "obj", "cursed"), 0, 1)))
-        && C.truth(Number(!C.truth(((C.truth(C.cast("i32", C.api(1310))) ? ((C.api(1311, C.literal("trap.c"), 4752, (C.literal("water_damage"))), C.api(1312, 3))) : C.api(1313, 3)))))))))))))))
+    if (isDamageContainer(type) && (!isWaterproofContainer(type)
+        || (C.bit(C.field(obj, "obj", "cursed"), 0, 1) && !((C.truth(C.cast("i32", C.api(1310))) ? ((C.api(1311, C.literal("trap.c"), 4752, (C.literal("water_damage"))), C.api(1312, 3))) : C.api(1313, 3))))))
     {
         if (C.truth(in_invent))
         {
@@ -5756,10 +5749,7 @@ export function water_damage(obj, ostr, force)
     }
     else
     /* contents were damaged */
-    if (C.truth((Number(C.truth(Number(C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("OILSKIN_SACK")))
-        || C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("ICE_BOX")))))
-        || C.truth((Number(C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("LARGE_BOX")))
-        || C.truth(Number(C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")) === C.constant("CHEST"))))))))))
+    if (isWaterproofContainer(type))
     {
         if (C.truth(Number(C.truth(Number(C.truth(C.cast("i32", in_invent))
             && C.truth(Number(!C.truth((Number(C.truth((Number(C.truth(C.read(C.field(C.offset(C.field(C.global("u"), "you", "uprops"), C.constant("BLINDED"), 24), "prop", "intrinsic"), "i64"))
@@ -7113,6 +7103,18 @@ export function disarm_box(box, force, confused)
     }
 }
 
+function isDamageContainer(type) {
+    return (type >= C.constant("LARGE_BOX") && type <= C.constant("BAG_OF_TRICKS")) || !!C.extensionBox?.(type);
+}
+
+function isWaterproofContainer(type) {
+    return type === C.constant("OILSKIN_SACK") || type === C.constant("ICE_BOX") || isBoxType(type);
+}
+
+function isBoxType(type) {
+    return type === C.constant("LARGE_BOX") || type === C.constant("CHEST") || !!C.extensionBox?.(type);
+}
+
 function knownSafeBox(box) {
     return C.bit(C.field(box, "obj", "tknown"), 6, 1) && !C.bit(C.field(box, "obj", "otrapped"), 7, 1);
 }
@@ -7219,8 +7221,7 @@ export function untrap(force, rx, ry, container)
     if (C.truth(here))
     /* are there are one or more containers here? */
         for ((otmp = C.cast({"pointer":"struct obj"}, C.read(C.offset(C.offset(C.field(C.field(C.global("svl"), "instance_globals_saved_l", "level"), "anonymous_473_9", "objects"), x, 168), y, 8), {"pointer":"struct obj"}))); C.truth(otmp); (otmp = C.cast({"pointer":"struct obj"}, C.read(C.field(C.field(otmp, "obj", "v"), "vptrs", "v_nexthere"), {"pointer":"struct obj"}))))
-            if (C.truth((Number(C.truth(Number(C.cast("i32", C.read(C.field(otmp, "obj", "otyp"), "i16")) === C.constant("LARGE_BOX")))
-                || C.truth(Number(C.cast("i32", C.read(C.field(otmp, "obj", "otyp"), "i16")) === C.constant("CHEST")))))))
+            if (isBoxType(C.read(C.field(otmp, "obj", "otyp"), "i16")))
             {
                 if (knownSafeBox(otmp)) continue;
                 if (C.truth(Number((boxcnt = C.cast("i32", C.binary("i32", "+", boxcnt, 1))) > 1)))
@@ -7336,8 +7337,7 @@ export function untrap(force, rx, ry, container)
                continue on to door handling if they are all declined */
             for ((otmp = C.cast({"pointer":"struct obj"}, C.read(C.offset(C.offset(C.field(C.field(C.global("svl"), "instance_globals_saved_l", "level"), "anonymous_473_9", "objects"), x, 168), y, 8), {"pointer":"struct obj"}))); C.truth(otmp); (otmp = C.cast({"pointer":"struct obj"}, C.read(C.field(C.field(otmp, "obj", "v"), "vptrs", "v_nexthere"), {"pointer":"struct obj"}))))
             {
-                if (C.truth(Number(!C.truth((Number(C.truth(Number(C.cast("i32", C.read(C.field(otmp, "obj", "otyp"), "i16")) === C.constant("LARGE_BOX")))
-                    || C.truth(Number(C.cast("i32", C.read(C.field(otmp, "obj", "otyp"), "i16")) === C.constant("CHEST")))))))))
+                if (!isBoxType(C.read(C.field(otmp, "obj", "otyp"), "i16")))
                     continue;
                 if (knownSafeBox(otmp)) continue;
                 if (C.truth(Number(C.truth(C.cast("i32", C.bit(C.field(otmp, "obj", "tknown"), 6, 1)))

@@ -144,7 +144,7 @@ import { GameMap, newobj, copy_you } from './game.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import { permonstTemplate, align_shift_cache } from './makemon.js';
 import { clear_level_structures, _engr_map, _gm_migrating } from './mklev.js';
-import { vision_reset, vision_debug_snapshot, does_block, block_point, unblock_point, restoreVisionPointerState } from './vision.js';
+import { vision_reset, vision_debug_snapshot, does_block, block_point, unblock_point, restoreVisionPointerState, captureBlindVisionState, restoreBlindVisionState } from './vision.js';
 import { docrt, newclipping, _show_remembered_glyph, show_glyph_cell, show_detected_monster_glyph, show_warning_glyph, _show_swallow_sym, capture_painted_frame, reglyph_darkroom, invalidate_map_row } from './display.js';
 import { bot, timebot, check_gold_symbol } from './botl.js';
 import { assign_graphics } from './symbols.js';
@@ -646,6 +646,7 @@ const r1WipeWire = (w, dec) => w && {
 };
 function presentationDocument(level, topline, ctx) {
     const vision = vision_debug_snapshot();
+    const blindVision = captureBlindVisionState();
     const [alignmentMove, alignmentLevel] = align_shift_cache();
     const visionClear = [];
     for (const [y, row] of vision.clear.entries())
@@ -676,6 +677,7 @@ function presentationDocument(level, topline, ctx) {
             // Tutorial exit rewinds moves, making an older alignment cache live again.
             ...game.gg.gmst_stored && { tutorialAlignment: [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`] },
             ...visionClear.length && { visionClear },
+            ...blindVision && { blindVision },
             // Air's incremental boundary pointers need not equal a fresh rebuild.
             ...Is_airlevel(game.u.uz) && { visionPointers: { left: vision.left, right: vision.right } },
             screen: game._screen_output, unwrappedMessages: [...game._getlin_hist ?? []],
@@ -1174,6 +1176,7 @@ export async function importPortableSave(record) {
             for (const s of Object.values(game._blPctSlots ?? {})) s.fill(s[0] || s[1]);
             return;
         }
+        restoreBlindVisionState(tty.blindVision);
         game._getlin_hist = new Set(tty.unwrappedMessages ?? []);
         for (const [target, keys, src, rebase] of [[game, TTY_FIELDS, tty.fields, true], [game.iflags, TTY_OPTIONS, tty.options, false]])
             for (const k of keys) if (k in src) target[k] = rebase ? ttyField(k, src[k], len) : src[k]; else delete target[k];

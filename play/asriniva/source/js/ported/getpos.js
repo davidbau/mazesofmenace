@@ -794,8 +794,9 @@ export function getpos(ccp, force, goal, saved)
         C.flush_screen(0);
         C.lock_mouse_buttons(C.TRUE);
     }
+    let travelCursor = saved?.travelCursor;
     getpos_input: for (;;) {
-    const cursorOnly = Boolean(saved);
+    const cursorOnly = Boolean(saved) && !saved.complete;
     const automatic_scope = C.stackSave();
     try {
     nxtc: {
@@ -826,7 +827,7 @@ export function getpos(ccp, force, goal, saved)
             } catch (error) {
                 if (before !== undefined && before === C.positionInputOffset()) {
                     C.suspendPositionInput(error, force, goal, {
-                        position: [cx.value, cy.value, tx.value, ty.value, sidx.value],
+                        travelCursor: travelCursor ??= {}, position: [cx.value, cy.value, tx.value, ty.value, sidx.value],
                         direction: [udx, udy, udz], message: msg_given,
                         targets: Array.from(gidx, (idx, n) => [C.address(garr[n]), gcount[n], idx])
                     });

@@ -131,7 +131,13 @@ export function createWinttyEnvironment(services,L,state){
         if(t.includes('('))return raw(p);
         return t.includes('*')?ptr(p,t.slice(0,t.lastIndexOf('*'))):p;
     };
-    C.argument=(v,t)=>t.includes('*')||arrayType(t)?C.castPointer(v,t):C.castScalar(v,t);
+    C.argument=(v,t)=>{
+        if(native && typeof v==='number' && Number.isFinite(v)){
+            if(t==='winid' || t==='int')return v|0;
+            if(t==='coordxy')return v<<16>>16;
+        }
+        return t.includes('*')||arrayType(t)?C.castPointer(v,t):C.castScalar(v,t);
+    };
     C.castScalar=(v,t)=>{t=canonical(t);const [n,s]=primitive[t]??[];if(!n)return v;if(native&&n!==8&&typeof v==='number'&&Number.isFinite(v)){const bits=n*8;return s?v<<(32-bits)>>(32-bits):n===4?v>>>0:v&((1<<bits)-1);}const b=typeof v==='bigint'?v:BigInt(Math.trunc(Number(v)));return n===8?(s?BigInt.asIntN(64,BigInt(v)):BigInt.asUintN(64,BigInt(v))):Number(s?BigInt.asIntN(n*8,b):BigInt.asUintN(n*8,b));};
     for(const [name,t]of Object.entries({char:'signed char',uchar:'unsigned char',short:'short',ushort:'unsigned short',int:'int',uint:'unsigned int',long:'long',ulong:'unsigned long'}))C[name]=v=>C.castScalar(v,t);
     for(const [k,v]of Object.entries(L))if(Number(L['constwidth_'+k])===8)C[k]=L['constsigned_'+k]?BigInt.asIntN(64,BigInt(v)):BigInt.asUintN(64,BigInt(v));

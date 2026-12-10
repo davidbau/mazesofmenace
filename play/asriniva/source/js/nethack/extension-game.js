@@ -1,4 +1,4 @@
-import { recordedAsyncActions } from './extension-callback-history.js';
+import { monsterEffects, recordedAsyncActions } from './extension-callback-history.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { extensionObjectActions } from './extension-objects.js';
 import { extensionTransfer, resolvePlace } from './extension-travel.js';
@@ -258,7 +258,7 @@ export function extensionGame(env, scope = {}) {
                 return true;
             }
             if (!inMap(x,y)) throw TypeError('Invalid teleport destination');
-            if (level.monsters[x][y] || (level.locations[x][y].typ < enumIndex('terrain','door') && !env.extensionWaterSupport(x,y))) return false;
+            if (!env.canLandAt(x,y)) return false;
             call('teleds',x,y,0);
             return true;
         },
@@ -449,21 +449,25 @@ export function extensionGame(env, scope = {}) {
     function recordedActions(owner, namespace, actions) {
         if (!history) return actions;
         actions.map = {...actions.map};
+        actions.des = {...actions.des};
         for (const method of recordedAsyncActions) {
             const name = method.split('.').at(-1);
             const target = method === name ? actions : actions[method.split('.')[0]];
-            const run = name === 'canSee' ? canSee : name === 'passage' ? passage
-                : method === 'monster.remove' ? effect('monsterRemove').bind(null, namespace)
+            const createsEntity = method === 'monster.create' || method === 'createObject';
+            const run = method === 'monster.create' ? actions.monster.create : name === 'canSee' ? canSee : name === 'passage' ? passage
+                : method === 'transfer' || method === 'sendObject' ? effect(name).bind(null, owner)
+                : method === 'monster.transfer' ? effect('monsterTransfer').bind(null, owner, namespace)
+                : monsterEffects[method] ? effect(monsterEffects[method]).bind(null, namespace)
                 : name === 'createObject' || name === 'setLock' ? effect(name).bind(null, namespace) : effect(name);
             target[name] = async (...args) => {
                 const callback = history.recording;
                 let result = run(...args);
-                if ((name === 'yn' || name === 'pline' || name === 'passage' || name === 'createObject' || name === 'hurtle') && result instanceof Promise) {
-                    if (callback && name === 'createObject') args = structuredClone(args);
+                if ((name === 'yn' || name === 'pline' || name === 'passage' || createsEntity || name === 'hurtle') && result instanceof Promise) {
+                    if (callback && createsEntity) args = structuredClone(args);
                     result = await result;
                     if (!callback || history.recording !== callback) return result;
                 }
-                if (name === 'createObject' || typeof result === 'boolean' || result === undefined || name === 'yn' && typeof result === 'string')
+                if (createsEntity || typeof result === 'boolean' || result === undefined || name === 'yn' && typeof result === 'string')
                     history.host(owner, method, args, result);
                 else history.discard();
                 return result;

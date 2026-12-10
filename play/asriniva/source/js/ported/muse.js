@@ -1972,6 +1972,10 @@ export function rnd_offensive_item(mtmp)
     return 0;
 }
 
+function isContainer(type) {
+    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
+}
+
 export function find_misc(mtmp)
 {
     let obj;
@@ -2137,8 +2141,7 @@ export function find_misc(mtmp)
             (C.field(C.field(C.gm, "instance_globals_m", "m").address, "musable", "has_misc").value = 9);
         }
         if (Number(C.field(C.field(C.gm, "instance_globals_m", "m").address, "musable", "has_misc").value == (10))) continue;
-        if (Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.LARGE_BOX)
-            && Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))
+        if (Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!(Number(!!((isContainer(C.i32(C.field((obj), "obj", "otyp").value)))
             && Number(C.i32(C.field(obj, "obj", "otyp").value) != C.BAG_OF_TRICKS)))
             && Number(!(((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("muse.c"), 2235, (C.literal("find_misc"))), C.rn2(5))) : C.rn2(5)))))))
             && Number(!((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) == C.LARGE_BOX)
@@ -2649,8 +2652,7 @@ export function searches_for_item(mon, obj)
         if (Number(!!(Number(typ == C.FROST_HORN)
             || Number(typ == C.FIRE_HORN)))) return C.i8((Number(!!(Number(C.i32(C.field(obj, "obj", "spe").value) > 0)
             && C.i32(C.can_blow(mon))))));
-        if (Number(!!(Number(!!((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.LARGE_BOX)
-            && Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))
+        if (Number(!!(Number(!!((isContainer(C.i32(C.field((obj), "obj", "otyp").value)))
             && Number(!((Number(!!((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) == C.BAG_OF_HOLDING)
             || Number(C.i32(C.field((obj), "obj", "otyp").value) == C.BAG_OF_TRICKS))))
             && C.i32(C.field(obj, "obj", "cursed").value))))))))

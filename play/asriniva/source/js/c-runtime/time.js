@@ -70,7 +70,7 @@ function zonedCalendar(timeZone) {
     };
 }
 
-export function createCTime({ now = () => Date.now() / 1000, native = false, timeZone } = {}) {
+export function createCTime({ now = () => Date.now() / 1000, native = false, timeZone, allowPre1900 = false } = {}) {
     const zone = timeZone === undefined ? undefined : zonedCalendar(timeZone);
     const localFields = zone?.fields ?? fields;
     const offsetSeconds = zone?.offset ?? (date => date.getTimezoneOffset() * 60);
@@ -108,10 +108,10 @@ export function createCTime({ now = () => Date.now() / 1000, native = false, tim
         },
         mktime(value) {
             if (native || zone) {
-                // The host reference rejects pre-1900 broken-down years.
+                // The Darwin recorder rejects pre-1900 broken-down years. Linux accepts them.
                 // Construct the wall clock in UTC so JS's 0..99 constructor
                 // shorthand and gap normalization cannot alter the input.
-                if (value.tm_year < 0) return -1n;
+                if (value.tm_year < 0 && !allowPre1900) return -1n;
                 const wall = utcDate(value.tm_year + 1900, value.tm_mon, value.tm_mday,
                     value.tm_hour, value.tm_min, value.tm_sec);
                 if (!Number.isFinite(wall.getTime())) return -1n;

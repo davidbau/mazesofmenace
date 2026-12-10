@@ -51,11 +51,11 @@
       "startMs": null
     },
     "asriniva": {
-      "commit": "b8627e04fed6034035c8ba94c8465e03a684ec5a",
-      "sourceSha256": "d5440bf7e977df73a45edff8120dc0d23480c3a356b4bbb28dd4675a7ae5075b",
+      "commit": "a1a5abe510a440fddf4b9302bd9f9c01af15c40c",
+      "sourceSha256": "7d3224704700a0d36b7e5da91439a5ba64cb4309dc8fb8bf817d3e0c9dbde861",
       "playable": true,
-      "startMs": 5143,
-      "checkedAt": "2026-12-10T08:35:12.648Z"
+      "startMs": 7132,
+      "checkedAt": "2026-12-10T15:26:20.299Z"
     },
     "chanting-monks": {
       "commit": "741fbfe4e451ab83173c78e828bfcfd2bd0c01aa",
@@ -93,12 +93,11 @@
       "startMs": null
     },
     "jrqc": {
-      "commit": "c24e385550db0c648ad86dde03cd180e9982aba4",
-      "sourceSha256": "0dc28b3c08975d155caa9afc7460cbfc96a7d9d3922c4ca2480a003bb6da6076",
-      "playable": false,
-      "reason": "Failed to fetch dynamically imported module: http://127.0.0.1:44547/play/jrqc/source/phase2-adapter.mjs",
-      "startMs": null,
-      "checkedAt": "2026-12-10T03:33:40.225Z"
+      "commit": "a1cf1158bcabd0f4af4fe037fd7c264b8a9c1e7c",
+      "sourceSha256": "8fd6a5b8ab834ab4a112ce389f6141f63cc42d6a73fa00da410122bb49ad882d",
+      "playable": true,
+      "startMs": 3609,
+      "checkedAt": "2026-12-10T15:27:47.242Z"
     },
     "khaiwang": {
       "commit": "364e9d6708aa9b6b369d5683ceec2df73ae93d37",
@@ -108,11 +107,11 @@
       "startMs": null
     },
     "lockwo": {
-      "commit": "b731ca6a55794147a43df9e407a17666290eecfa",
-      "sourceSha256": "e61c46268a13749670eec4b745e9d5703123ba39a635b792cae9b63893a917be",
+      "commit": "7d6d8c807e98ff4cd238c67b9e44e7159f3c0bd6",
+      "sourceSha256": "4ccea8d0334fd4647ccb4ba75b40367b1064d3b1870a2e15f6cebb264658513c",
       "playable": true,
-      "startMs": 1967,
-      "checkedAt": "2026-12-10T08:36:24.297Z"
+      "startMs": 1953,
+      "checkedAt": "2026-12-10T15:27:57.361Z"
     },
     "richie3366": {
       "commit": "89829cd37e62cb44043a2a52db19821d65d1071a",
@@ -171,18 +170,18 @@
       "startMs": null
     },
     "jon-bell": {
-      "commit": "664b4148c8e4561f1a7e0eed74f468f51ca4437c",
-      "sourceSha256": "fb9542b8cc0c679cdbf4e2c2ad014a603e9d74660843ec47c9fb0716a824f845",
+      "commit": "9116dda5843c361316b57731d48dd3595837df67",
+      "sourceSha256": "e6ea05e90892e6d7cb2266ea5d992da7c3712a4cde61653b6d6aaaed03bd4296",
       "playable": true,
-      "startMs": 27117,
-      "checkedAt": "2026-12-10T08:36:14.132Z"
+      "startMs": 33361,
+      "checkedAt": "2026-12-10T15:27:33.502Z"
     },
     "vtjeng": {
-      "commit": "cc767dc870072d7afea14fdedf1396b361cdf5a7",
-      "sourceSha256": "78886a41291e9789e9bd596b44426a5194f996934054241caeb0072098efed02",
+      "commit": "ee19ce83e536aeedefe7660c03aeca9bc8b79e99",
+      "sourceSha256": "82b0b765bef3114cae35372d8aabf2ae97121e867ee3a269284e2ef37ab508d3",
       "playable": true,
-      "startMs": 1628,
-      "checkedAt": "2026-12-10T08:36:33.694Z"
+      "startMs": 2100,
+      "checkedAt": "2026-12-10T15:28:07.819Z"
     }
   }
 }

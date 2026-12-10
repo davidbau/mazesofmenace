@@ -1326,6 +1326,12 @@ export function tele_trap(trap)
         return;
 
     C.teleportState.in_tele_trap = C.TRUE;
+    try { triggerTeleportTrap(trap); }
+    finally { C.teleportState.in_tele_trap = C.FALSE; }
+}
+
+function triggerTeleportTrap(trap)
+{
     if (C.In_endgame(C.u.uz) || C.Antimagic || C.callLocal(noteleport_level, C.gy.youmonst)) {
         if (C.Antimagic)
             C.shieldeff(C.u.ux, C.u.uy);
@@ -1357,8 +1363,6 @@ export function tele_trap(trap)
         }
     } else
         C.callLocal(tele, );
-
-    C.teleportState.in_tele_trap = C.FALSE;
 }
 
 export function level_tele_trap(trap, trflags)

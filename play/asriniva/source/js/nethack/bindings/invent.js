@@ -20,7 +20,7 @@ export function createInventEnvironment(services){
  const trapBit=records.records.obj.fields.tknown;
  env.boxTrapNamed=obj=>{
   const type=env.field(obj,'obj','otyp').value;
-  return (type===layouts.lock.LARGE_BOX || type===layouts.lock.CHEST) && env.field(obj,'obj','dknown').value
+  return (type===layouts.lock.LARGE_BOX || type===layouts.lock.CHEST || services.extensionBox?.(type)) && env.field(obj,'obj','dknown').value
    && ((services.heap()[ptr(obj)+trapBit.offset] >> trapBit.shift) & 1);
  };
  env.staticAddress=name=>{const index=schema.statics.findIndex(s=>s.name===name);if(index<0)throw Error('Review INVENT static '+name);return ptr(services.storage(index));};

@@ -5,11 +5,13 @@ export function validateTimers(global, levels, currentLevel) {
     const timers=global.entities.timers??{}, queue=global.scheduler.timerQueue??[];
     const remaining=new Set(Object.keys(timers)), counts=new Map();
     const owners=new Map(levels.map(level=>[level.levelId,level]));
-    const next=BigInt(global.identity.nextTimer);
+    const maxId=0xffffffffffffffffn, next=BigInt(global.identity.nextTimer);
+    if(next<0n || next>maxId)throw TypeError('Invalid Livesnap timer allocation counter');
+    // Bones keep the previous game’s timer IDs and do not advance this game’s allocation counter.
     let previousLedger=0;
     for(const id of queue){
         const timer=timers[id];
-        if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>=next)
+        if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxId)
             throw TypeError('Invalid Livesnap timer identity or queue entry '+id);
         if(enums.timerAction.find(row=>row.key===timer.action)?.targetKind!==timer.kind)
             throw TypeError('Invalid Livesnap timer action for '+id);
@@ -46,10 +48,10 @@ export function validateLights(global, levels, currentLevel) {
             throw TypeError('Invalid Livesnap light directory entry '+ref.$ref);
         seen.add(light);
         if(light.heroAttached){
-            if(part!==global || light.target)throw TypeError('Invalid Livesnap hero light '+id);
+            if(part!==global || light.target || id!=='light:hero')throw TypeError('Invalid Livesnap hero light '+id);
         }else{
-            const [owner,kind]=light.target?.$ref.split(/#\/entities\/|\//)??[];
-            if((owner||part.partId)!==part.partId || !['objects','monsters'].includes(kind))
+            const [owner,kind,target]=light.target?.$ref.split(/#\/entities\/|\//)??[];
+            if((owner||part.partId)!==part.partId || !['objects','monsters'].includes(kind) || id!=='light:'+target)
                 throw TypeError('Invalid Livesnap light target for '+id);
         }
         const ledger=part===global || part.levelId===currentLevel ? 0 : part.identity.ledger;

@@ -88,6 +88,11 @@ export function map_monst(mtmp, showtail)
         && Number(C.field(mtmp, "monst", "data").value == (C.mons + Number(C.PM_LONG_WORM) * C.sizes["struct permonst"]))))) C.detect_wsegs(mtmp, C.i8(0));
 }
 
+function isBox(obj) {
+    const type = C.field(obj, "obj", "otyp").value;
+    return type === C.LARGE_BOX || type === C.CHEST || !!C.extensionBox?.(type);
+}
+
 /* this is checking whether a trap symbol represents a trapped chest,
    not whether a trapped chest is actually present */
 export function trapped_chest_at(ttyp, x, y)
@@ -116,19 +121,16 @@ export function trapped_chest_at(ttyp, x, y)
     if (Number(!!(C.sobj_at(C.CHEST, x, y) || C.sobj_at(C.LARGE_BOX, x, y)))) return (C.i8(1));
     /* in inventory, we need to find one which is actually trapped */
     if ((Number(!!(Number(C.i32((x)) == C.i32(C.field(C.u, "you", "ux").value)) && Number(C.i32((y)) == C.i32(C.field(C.u, "you", "uy").value)))))) {
-        for ((otmp = C.field(C.gi, "instance_globals_i", "invent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.LARGE_BOX)
-            || Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.CHEST))))
+        for ((otmp = C.field(C.gi, "instance_globals_i", "invent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((isBox(otmp))
             && C.i32(C.field(otmp, "obj", "otrapped").value)))) return (C.i8(1));
 
         if (C.field(C.u, "you", "usteed").value) {
             /* steed isn't on map so won't be found by m_at() */
-            for ((otmp = C.field(C.field(C.u, "you", "usteed").value, "monst", "minvent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.LARGE_BOX)
-                || Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.CHEST))))
+            for ((otmp = C.field(C.field(C.u, "you", "usteed").value, "monst", "minvent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((isBox(otmp))
                 && C.i32(C.field(otmp, "obj", "otrapped").value)))) return (C.i8(1));
         }
     }
-    if (Number(((mtmp = (C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "monsters").address + Number(x) * (8 * 21)) + Number(y) * 8), "struct monst *").value))) != 0)) for ((otmp = C.field(mtmp, "monst", "minvent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.LARGE_BOX)
-        || Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.CHEST))))
+    if (Number(((mtmp = (C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "monsters").address + Number(x) * (8 * 21)) + Number(y) * 8), "struct monst *").value))) != 0)) for ((otmp = C.field(mtmp, "monst", "minvent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) if (Number(!!((isBox(otmp))
         && C.i32(C.field(otmp, "obj", "otrapped").value)))) return (C.i8(1));
 
     return (C.i8(0));
@@ -958,8 +960,7 @@ export function detect_obj_traps(objlist, show_them, how, ft)
     for ((otmp = objlist); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) {
         (C.cell(xAddress, "short").value = (C.cell(yAddress, "short").value = C.i16(0)));
         /* lint suppression */
-        if (Number(!!((Number(!!((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.LARGE_BOX)
-            || Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.CHEST))))
+        if (Number(!!((Number(!!((isBox(otmp))
             && C.i32(C.field(otmp, "obj", "otrapped").value))))
             || (Number(C.field((otmp), "obj", "cobj").value != 0))))) {
             /* !get_obj_location and !isok should both be impossible here */
@@ -969,8 +970,7 @@ export function detect_obj_traps(objlist, show_them, how, ft)
                 && (Number(!!(Number(C.i32(C.cell(xAddress, "short").value) != C.i32(C.field(C.field(ft, "found_things", "ft_cc").address, "nhcoord", "x").value))
                 || Number(C.i32(C.cell(yAddress, "short").value) != C.i32(C.field(C.field(ft, "found_things", "ft_cc").address, "nhcoord", "y").value))))))))))) continue;
         }
-        if (Number(!!((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.LARGE_BOX)
-            || Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.CHEST))))
+        if (Number(!!((isBox(otmp))
             && C.i32(C.field(otmp, "obj", "otrapped").value)))) {
             (C.field(otmp, "obj", "tknown").value = C.u32(1));
             C.observe_object(otmp);
@@ -1867,8 +1867,7 @@ export function openone(zx, zy, num)
     let num_p = num;
     if ((Number(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.cell(zxAddress, "short").value) * (8 * 21)) + Number(C.cell(zyAddress, "short").value) * 8), "struct obj *").value != 0))) {
         for ((otmp = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.cell(zxAddress, "short").value) * (8 * 21)) + Number(C.cell(zyAddress, "short").value) * 8), "struct obj *").value); otmp; (otmp = C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value)) {
-            if (Number(!!((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.LARGE_BOX)
-                || Number(C.i32(C.field((otmp), "obj", "otyp").value) == C.CHEST))))
+            if (Number(!!((isBox(otmp))
                 && C.i32(C.field(otmp, "obj", "olocked").value)))) {
                 (C.field(otmp, "obj", "olocked").value = C.u32(0));
                 (((C.cell(num_p, "int").value) = C.i32(((C.cell(num_p, "int").value) + 1))) - 1);
