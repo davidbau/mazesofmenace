@@ -33,7 +33,7 @@ export function readRegions(env, entities, ordering, inactive) {
 export function writeRegions(env, level) {
     const r = env.enableRegion().context, ids = level.ordering.regions ?? [];
     const capacity = level.regionAllocationCapacity ?? ids.length;
-    if (capacity < ids.length || ids.length !== Object.keys(level.entities.regions ?? {}).length)
+    if (capacity < ids.length || capacity > 0x7fffffff || ids.length !== Object.keys(level.entities.regions ?? {}).length)
         throw Error('Invalid Livesnap region table');
     r.gm.max_regions = capacity;
     r.gr.regions = capacity ? env.memory.calloc(capacity, r.pointerSize) : 0;
@@ -42,7 +42,14 @@ export function writeRegions(env, level) {
         const row = level.entities.regions[id];
         if (id !== 'region:' + (i+1) || row?.id !== id ||
             row.displaySymbol !== (row.damage ? 'poison cloud' : 'cloud')) throw Error('Invalid Livesnap gas cloud');
-        const n = row.rectangles.length, address = env.memory.calloc(n, r.rectSize);
+        const n = row.rectangles.length, roster = row.monstersInside ?? [];
+        const rosterCapacity = row.monsterRosterCapacity ?? roster.length;
+        if (row.damage > 0x7fffffff || n > 0x7fff || row.rectangles.some(q =>
+            Object.values(q).some(value => value < -32768 || value > 32767)))
+            throw Error('Unrepresentable Livesnap gas cloud');
+        if (rosterCapacity < roster.length || rosterCapacity > 0x7fff)
+            throw Error('Invalid Livesnap region roster capacity');
+        const address = env.memory.calloc(n, r.rectSize);
         const rectangles = r.rectArray(address, n);
         for (const [j,q] of row.rectangles.entries())
             Object.assign(rectangles[j], {lx:q.lowX, ly:q.lowY, hx:q.highX, hy:q.highY});
@@ -52,14 +59,17 @@ export function writeRegions(env, level) {
         if (row.attachment.kind === 'monster') cloud.attach_2_m = monsterNumber(row.attachment.monster.$ref.split('/').at(-1));
         if (row.enterMessage != null) cloud.enter_msg = env.memory.cstring(encodeNativeText(row.enterMessage));
         if (row.leaveMessage != null) cloud.leave_msg = env.memory.cstring(encodeNativeText(row.leaveMessage));
-        cloud.ttl = row.expirationMove == null ? -1n : BigInt(row.expirationMove) - r.svm.moves;
+        if (row.expirationMove != null) {
+            const remaining = BigInt(row.expirationMove) - r.svm.moves;
+            if (remaining === -1n || BigInt.asIntN(64, remaining) !== remaining)
+                throw Error('Unrepresentable Livesnap region expiration');
+            cloud.ttl = remaining;
+        }
         cloud.inside_f = r.INSIDE_GAS_CLOUD;
         cloud.expire_f = r.EXPIRE_GAS_CLOUD;
         cloud.player_flags = (row.heroInside ? r.REG_HERO_INSIDE : 0) | (row.blamedOnHero ? 0 : r.REG_NOT_HEROS);
-        const roster = row.monstersInside ?? [];
         cloud.n_monst = roster.length;
-        cloud.max_monst = row.monsterRosterCapacity ?? roster.length;
-        if (cloud.max_monst < cloud.n_monst) throw Error('Invalid Livesnap region roster capacity');
+        cloud.max_monst = rosterCapacity;
         if (cloud.max_monst) cloud.monsters = env.memory.calloc(cloud.max_monst, r.unsignedSize);
         for (const [j,mon] of roster.entries()) cloud.monsters[j] = monsterNumber(mon);
         cloud.arg.a_int = row.damage;

@@ -132,24 +132,23 @@ export function restoreVisionPointerState({ left, right }) {
         left_ptrs[y].set(left[y]); right_ptrs[y].set(right[y]);
     }
 }
-// A blind hero can retain IN_SIGHT from before blindness until the next
-// incremental update. Rebuilding visibility cannot recover that history.
-export function captureBlindVisionState() {
-    if (!Blind()) return undefined;
-    return {
-        active: game.active_buf, dirty: game.vision_full_recalc,
-        buffers: [cs_buf0, cs_buf1].map(grid => grid.map(row => Array.from(row))),
-        ranges: [cs_rmin0, cs_rmax0, cs_rmin1, cs_rmax1].map(row => Array.from(row)),
-    };
+// Runtime lighting can leave the current sight grid out of step with the map.
+// The unused work buffer is cleared on the next recalc and has no authority here.
+export function captureStaleVisionState() {
+    const u = game.u, range = Math.max(u.nv_range ?? 1, u.xray_range ?? -1);
+    if (Blind() || !game.level.locations.some((column, x) => column.some((loc, y) => {
+        const bits = game.viz_array[y][x];
+        return !IS_WALL(loc.typ) && loc.typ !== DOOR && loc.typ !== SDOOR
+            && Math.max(Math.abs(x - u.ux), Math.abs(y - u.uy)) > range
+            && (bits & COULD_SEE) && !!(bits & IN_SIGHT) !== !!(loc.lit || (bits & TEMP_LIT));
+    }))) return undefined;
+    return { rows: game.viz_array.map(row => Array.from(row)), min: Array.from(game._viz_rmin),
+        max: Array.from(game._viz_rmax), dirty: game.vision_full_recalc };
 }
-export function restoreBlindVisionState(saved) {
+export function restoreStaleVisionState(saved) {
     if (!saved) return;
-    [cs_buf0, cs_buf1].forEach((grid, b) => grid.forEach((row, y) => row.set(saved.buffers[b][y])));
-    [cs_rmin0, cs_rmax0, cs_rmin1, cs_rmax1].forEach((row, i) => row.set(saved.ranges[i]));
-    game.active_buf = saved.active;
-    game.viz_array = saved.active ? cs_buf1 : cs_buf0;
-    game._viz_rmin = saved.active ? cs_rmin1 : cs_rmin0;
-    game._viz_rmax = saved.active ? cs_rmax1 : cs_rmax0;
+    game.viz_array.forEach((row, y) => row.set(saved.rows[y]));
+    game._viz_rmin.set(saved.min); game._viz_rmax.set(saved.max);
     game.vision_full_recalc = saved.dirty;
 }
 function mark_visible_range(row, left, right, markMin = true, markMax = true) {

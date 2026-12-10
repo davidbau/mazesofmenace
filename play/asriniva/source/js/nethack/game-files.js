@@ -14,6 +14,7 @@ export function filesUnder(filesystem, directory, result = {}) {
 }
 
 export function encodeFileBytes(bytes) {
+    if (bytes instanceof Uint8Array && Uint8Array.prototype.toBase64) return bytes.toBase64();
     let binary = '';
     for (let i = 0; i < bytes.length; i += 8192)
         binary += String.fromCharCode(...bytes.subarray(i, i + 8192));

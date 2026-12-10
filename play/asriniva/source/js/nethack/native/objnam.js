@@ -4855,9 +4855,8 @@ function readobjnam(bp, no_wish) {
         (((d).otmp).age = 1n);
     }
 /* and [un]trapped */
-    if ((d).trapped) {
-        if (Number(!!((Number(!!(Number((((d).otmp)).otyp == C.LARGE_BOX) || Number((((d).otmp)).otyp == C.CHEST)))) || Number((d).typ == C.TIN)))) (((d).otmp).otrapped = C.uint((Number((d).trapped == 1))));
-    }
+    const box = d.otmp.otyp === C.LARGE_BOX || d.otmp.otyp === C.CHEST || C.extensionBoxSpec?.(d.otmp.otyp);
+    if (d.trapped && (box || d.typ === C.TIN)) d.otmp.otrapped = Number(d.trapped === 1);
 /* empty for containers rather than for tins */
     if (Number((d).contents == C.TIN_EMPTY)) {
         if (Number(!!(Number(((d).otmp).otyp == C.BAG_OF_TRICKS) || Number(((d).otmp).otyp == C.HORN_OF_PLENTY)))) {
@@ -4871,7 +4870,7 @@ function readobjnam(bp, no_wish) {
         }
     }
 /* set locked/unlocked/broken */
-    if (d.otmp.otyp === C.LARGE_BOX || d.otmp.otyp === C.CHEST || C.extensionBoxSpec?.(d.otmp.otyp)) {
+    if (box) {
         if ((d).locked) {
             ((((d).otmp).olocked = C.uint(1)), (((d).otmp).obroken = C.uint(0)));
         }

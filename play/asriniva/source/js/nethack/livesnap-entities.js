@@ -62,9 +62,9 @@ function index(labels, value) {
     return i;
 }
 function unsupported(name) { throw Error('Unsupported Livesnap ' + name); }
-function importGivenName(env, name) {
+function importGivenName(env, name, source) {
     if (name.includes('\0')) unsupported('given name containing NUL');
-    return env.resolve('dupstr')(env.services.literal(encodeNativeText(name)));
+    return env.resolve('dupstr')(source ?? env.services.literal(encodeNativeText(name)));
 }
 const arrivalFlags={doNotBreak:1024,doNotScatter:2048,toSpecies:4096,leftovers:8192};
 const transitBits={bubbleMoving:16,endgameFree:32,endgameMigrating:64,obliterate:128,stillArriving:256};
@@ -100,7 +100,7 @@ export function typeKey(env,group,index){
     return env.extensionTypes?.find(group,index)?.key ?? enumKey(group,index);
 }
 
-function objectState(env, c, row, placement, writing) {
+function objectState(env, c, row, placement, writing, commandContext) {
     const ext=env.extensions?.installed, base=ext?.baseKey('object',row.type)??row.type;
     const def = writing ? enums.object.find(obj => obj.key === base) : (env.extensionTypes?.find('object',c.otyp) ?? enums.object.find(obj => obj.cIndex === c.otyp));
     if (!def) unsupported('object type');
@@ -130,7 +130,7 @@ function objectState(env, c, row, placement, writing) {
             c.oextra=env.memory.calloc(1,env.ctypes.size('struct oextra'));
             if(extra.attachedMonster){
                 c.oextra.omonst=env.memory.calloc(1,env.ctypes.size('struct monst'));
-                monsterState(env,c.oextra.omonst,extra.attachedMonster,true,'remnant');
+                monsterState(env,c.oextra.omonst,extra.attachedMonster,true,'remnant',commandContext);
             }
             if(named)c.oextra.oname=importGivenName(env, extra.givenName);
             c.oextra.omid=extra.associatedIdentity ? numericId(extra.associatedIdentity,'monster') : extra.billingWeight??0;
@@ -154,9 +154,14 @@ function objectState(env, c, row, placement, writing) {
         }
     }
     transfer(c,row,objectBools,writing,'bool'); transfer(c,row,objInts,writing); transfer(c,row,objLongs,writing,'long');
+    if (writing && (row.weight !== c.owt || row.nutritionRemaining !== c.oeaten))
+        unsupported('object weight or remaining nutrition');
     transfer(c,row.condition,conditionInts,writing);
     transfer(c,row.condition,{damageProof:'oerodeproof',locked:'olocked',broken:'obroken',hazardActive:'otrapped'},writing,'bool');
     const kind = def.stateKind;
+    if (writing && (row.condition.rechargeCount !== c.recharged ||
+        (row.condition.onIce ?? false) !== (kind === 'corpse' && c.recharged !== 0)))
+        unsupported('object recharge count or ice state');
     if (!writing && placement.kind === 'migrating') {
         migrateObject(env,c,placement,false);
         row.wornMask='0';
@@ -176,17 +181,22 @@ function objectState(env, c, row, placement, writing) {
     if(!writing){
         if(c.bypass)residual('bypass',1);
         if(c.usecount && kind!=='novel' && kind!=='spellbook study')residual('usecount',c.usecount);
-        if(c.olocked && !['large box','chest','ice box'].includes(def.baseIndex == null ? def.key : enumKey('object',def.baseIndex))){
-            delete row.condition.locked;residual('olocked',1);
-        }
-        for(const [meaning,field,name] of [['broken','obroken','broken'],['hazard','otrapped','hazardActive']]){
-            if(def.conditionSemantics[meaning]==='none' && c[field]){
-                delete row.condition[name];residual(field,1);
-            }
+    }
+    for(const [name,field,meaningful] of [
+        ['locked','olocked',['large box','chest','ice box'].includes(def.baseIndex == null ? def.key : enumKey('object',def.baseIndex))],
+        ['broken','obroken',def.conditionSemantics.broken !== 'none'],
+        ['hazardActive','otrapped',def.conditionSemantics.hazard !== 'none'],
+    ]){
+        if(!meaningful && c[field]){
+            if(writing)unsupported('object condition '+name);
+            delete row.condition[name];residual(field,1);
         }
     }
     if (kind === 'enchantment' || kind === 'charges') {
-        if (writing) c.spe = row[kind] ?? 0; else if (c.spe) row[kind] = c.spe;
+        if (writing) {
+            c.spe = row[kind] ?? 0;
+            if (c.spe !== (row[kind] ?? 0)) unsupported('object ' + kind);
+        } else if (c.spe) row[kind] = c.spe;
     } else if (['corpse','statue','figurine','egg'].includes(kind)) {
         if (writing) c.corpsenm = row.species ? typeIndex(env,'monster',row.species) : -1;
         else if (corpsenm >= 0) row.species = typeKey(env,'monster',corpsenm);
@@ -261,6 +271,8 @@ function objectState(env, c, row, placement, writing) {
             if (key === 'corpsenm' && row.type === 'boulder' && residue[key]) unsupported('boulder push flag');
             if (!['spe','otrapped','obroken','olocked','bypass','usecount','corpsenm'].includes(key)) unsupported('object residue ' + key);
             c[key] = residue[key];
+            if (key === 'spe' && c.spe !== residue.spe) unsupported('object residue spe');
+            if (['olocked','obroken','otrapped'].includes(key) && c[key] !== residue[key]) unsupported('object condition bit '+key);
         }
     }
     if(writing && placement.kind==='migrating')migrateObject(env,c,placement,true);
@@ -280,13 +292,23 @@ function petState(c, row, writing, parent) {
         if (c.killed_by_u) row.heroTriedToKill = true;
     }
 }
-function monsterExtra(env,c,row,writing,allocate){
+function monsterExtra(env,c,row,writing,allocate,commandContext){
     function ensure(){
         if(!c.mextra){c.mextra=allocate('struct mextra');c.mextra.mcorpsenm=-1;}
         return c.mextra;
     }
     const extra=row.extra;
-    if(writing && extra.givenName != null)ensure().mgivenname=importGivenName(env, extra.givenName);
+    if(writing && extra.givenName != null){
+        let source;
+        if(row.id===commandContext?.startingPet && extra.givenName.includes('\uFFFD')){
+            const G=gameGlobals(env), species=commandContext.startingPetSpecies;
+            const name=species==='kitten' ? G('gc').catname
+                : species==='little dog' ? G('gd').dogname
+                : species==='pony' ? G('gh').horsename : null;
+            if(name && decodeNativeText(env.memory.readString(name.address))===extra.givenName)source=name.address;
+        }
+        ensure().mgivenname=importGivenName(env,extra.givenName,source);
+    }
     if(!writing&&c.mextra?.mgivenname)extra.givenName=decodeNativeText(env.memory.readString(c.mextra.mgivenname));
     function level(p,r,key){
         if(writing){
@@ -410,7 +432,7 @@ export function transferAppearance(env,c,a,writing){
         else if(c.mextra&&c.mextra.mcorpsenm>=0)a.objectSpecies=typeKey(env,'monster',c.mextra.mcorpsenm);
     }
 }
-function monsterState(env, c, row, writing, chainKind='floor') {
+function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
     const views = createNativeRecordViews(env);
     function allocate(type) {
         return views.record(type, env.memory.calloc(1,env.ctypes.size(type)));
@@ -484,7 +506,7 @@ function monsterState(env, c, row, writing, chainKind='floor') {
             if(c.wormno!==slot)throw Error('Invalid Livesnap worm number');
         }else row.wormState={kind:'level worm',wormId:'worm:'+c.wormno};
     }
-    monsterExtra(env,c,row,writing,allocate);
+    monsterExtra(env,c,row,writing,allocate,commandContext);
     transfer(c,row,monInts,writing); transfer(c,row,monLongs,writing,'long'); transfer(c,row.statuses,monBools,writing,'bool');
     if(writing && row.gearRecheckPending)c.misc_worn_check|=0x20000000n;
     else if(!writing && c.misc_worn_check&0x20000000n){
@@ -645,7 +667,7 @@ export function writeEntities(env, global, levelPart) {
         for (const [id,row] of Object.entries(part.entities?.objects ?? {})) {
             if (row.id !== id || objects.has(id)) throw Error('Invalid object identity ' + id);
             const obj = make('struct obj');
-            objectState(env,obj,row,row.placement,true);
+            objectState(env,obj,row,row.placement,true,global.commandContext);
             const prizes = global.commandContext?.achievementTracking;
             if (id === prizes?.sokobanPrize || id === prizes?.minesPrize) obj.nomerge = 1;
             objects.set(id,obj); owner.set(id, part);
@@ -653,7 +675,7 @@ export function writeEntities(env, global, levelPart) {
         for (const [id,row] of Object.entries(part.entities?.monsters ?? {})) {
             if (row.id !== id || monsters.has(id)) throw Error('Invalid monster identity ' + id);
             const mon = make('struct monst');
-            monsterState(env,mon,row,true); monsters.set(id,mon);
+            monsterState(env,mon,row,true,row.placement,global.commandContext); monsters.set(id,mon);
         }
     }
     function lookup(registry,id) {

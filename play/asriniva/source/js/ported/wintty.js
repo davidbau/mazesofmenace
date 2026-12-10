@@ -3018,11 +3018,11 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         C.ttyDisplay.framecolor = backgroundColor;
         C.term_start_bgcolor(C.int(backgroundColor));
     }
-    else if (Number(!!(Number((C.uint((special & C.MG_PET))) != C.uint(0)) && (C.iflags).hilite_pet))) {
+    else if ((special & C.MG_PET) && C.iflags.hilite_pet) {
         C.term_start_attr((C.iflags).wc2_petattr);
         (petattr = C.TRUE);
     }
-    else if (Number(!!((Number(!!(Number(!!((Number(!!(Number((C.uint((special & C.MG_OBJPILE))) != C.uint(0))
+    else if (special && Number(!!((Number(!!(Number(!!((Number(!!(Number((C.uint((special & C.MG_OBJPILE))) != C.uint(0))
         && (C.iflags).hilite_pile)))
         || (Number(!!(Number(!!(Number((C.uint((special & C.MG_FEMALE))) != C.uint(0))
         && (C.flags).debug))

@@ -148,7 +148,7 @@ export function enableTerminal(environment, layout, {
     local.tgetstr = (name, area) => services.tgetstr(cptr(name), address(area));
     local.tgoto = (format, col, row) => services.tgoto(cptr(format), col, row);
     local.tputs = (text, lines, fn) => services.tputs(cptr(text), lines, fn);
-    const bindTermcap = bindNativeTermcap(local, layout);
+    const bindTermcap = bindNativeTermcap(local, layout, memory);
     const wrappers = Object.fromEntries(metadata.functions.map(name => {
         const call = bindTermcap(name);
         call.nativeState = nativeOwner;

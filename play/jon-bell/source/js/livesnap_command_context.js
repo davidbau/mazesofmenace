@@ -103,7 +103,7 @@ export const COMMAND_CONTEXT = mapped('commandContextState', {
     engraving: ['engraving', {
         text: ['text', nativeText], nextCharacterIndex: ['nextc', { enc: v => typeof v === 'number' ? v : 0, dec: w => w }],
         stylus: ['stylus', {
-            enc: (v, ctx) => objectRef.enc(v?.hands ? null : v, ctx),
+            enc: (v, ctx) => v?.hands ? { $ref: '#/entities/objects/object:0' } : objectRef.enc(v, ctx),
             dec: (w, ctx) => w?.$ref === '#/entities/objects/object:0' ? { hands: true } : objectRef.dec(w, ctx),
         }],
         position: 'pos', actionCount: 'actionct',

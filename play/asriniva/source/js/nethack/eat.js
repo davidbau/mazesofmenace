@@ -201,7 +201,8 @@ export function enableEating(environment, layouts, hungerTable) {
     local.livelog_printf = (category, format, ...args) => resolve('livelog_printf')(transport.long(category),
         text(format), ...formatArgs(format, args));
     // One original factory/cache per runtime; initialization fills the same shared table.
-    const { staticCell } = eatContext(local, L);
+    const context = eatContext(local, L), { staticCell } = context;
+    context.ismnum = index => index >= L.LOW_PM && index < L.NUMMONS + (environment.extensionTypes?.groups.monster.length ?? 0);
     environment.lastCannibalismCheckMove = staticCell('maybe_cannibal.ate_brains', 'BigInt64');
     const mealCategory = staticCell('newuhs.save_hs', 'Uint32');
     const mealPending = staticCell('newuhs.saved_hs', 'Int8');

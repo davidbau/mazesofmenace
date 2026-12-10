@@ -901,8 +901,7 @@ export async function engrave() {
     /* C engrave.c:1322-1331 — compute rate.  DUST/fingertip → default rate 10. */
     let rate = 10;
     let stylus = eng.stylus;
-    // Livesnap's nullable stylus represents bare fingers without an object.
-    if (!stylus || stylus.hands) stylus = null;
+    if (stylus?.hands) stylus = null;
     else {
         for (stylus = g.invent; stylus && stylus !== eng.stylus; stylus = stylus.nobj) {}
         if (!stylus) { await pline('You are unable to continue engraving.'); return 0; }

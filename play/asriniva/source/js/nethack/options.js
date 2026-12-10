@@ -132,6 +132,16 @@ export function enableOptions(environment, layouts) {
     context.extensionOptionWasSet = () => environment.extensions?.optionWasSet;
     const optionTable = context.staticAddress('allopt'),
         optionLayout = ctypes.record('struct allopt_t');
+    environment.booleanOptionValues = () => {
+        const {view, HEAPU8} = memory;
+        let values = '';
+        for (let i = 0; i < L.OPTCOUNT; i++) {
+            const row = optionTable + i * optionLayout.size;
+            const addr = Number(view.getBigUint64(row + optionLayout.fields.addr.offset, true));
+            values += String.fromCharCode(addr ? HEAPU8[addr] : 256);
+        }
+        return values;
+    };
     const optionNameAt = optionTable + optionLayout.fields.name.offset;
     const optionMinmatchAt = optionTable + optionLayout.fields.minmatch.offset;
     context.readOptionNames = () => Array.from({ length: L.OPTCOUNT }, (_, index) => {

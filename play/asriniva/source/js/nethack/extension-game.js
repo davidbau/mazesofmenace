@@ -71,7 +71,7 @@ export function extensionGame(env, scope = {}) {
         return {x:u.ux,y:u.uy,...env.extensionHeroSenses(),dex:call('acurr',3),cha:call('acurr',5),
             female:!!G('flags','struct flag').female,role:text(G('gu').urole.name.m),
             inventory:inventory.map(o=>({...object(o),lit:!!o.lamplit})),amulet:!!u.uhave.amulet,
-            level:floorId(def),dungeon:def?.displayName ?? name,
+            level:floorId(def),dungeon:name,
             place:`dungeon:${dnum}:${dlevel}`,zone, ...(oid!=null&&{carries:carries(inventory)})};
     }
     function moveMonster(id,x,y,step) {
@@ -100,8 +100,13 @@ export function extensionGame(env, scope = {}) {
     const reflections = new Map();
     const actorAt = (x,y) => (u.ux===x && u.uy===y) || level.monsters[x][y];
     const occupied = (x,y) => actorAt(x,y) || level.objects[x][y];
-    env.restoreReflections = () => {
+    env.captureReflections = () => structuredClone(reflections);
+    env.restoreReflections = saved => {
         reflections.clear();
+        if (saved) {
+            for (const [key, entry] of saved) reflections.set(key, [...entry]);
+            return;
+        }
         if(u.uz.dnum!==G('svd').dungeon_topology.d_sokoban_dnum)return;
         for(const [id,definition] of installed().definitions){
             const current=definition.levels[definition.levels.length-u.uz.dlevel];
@@ -325,7 +330,10 @@ export function extensionGame(env, scope = {}) {
     const api = {
         hero, moves:()=>Number(G('svm').moves),
         objects_at(x,y) {
-            if (!inMap(x,y) || !state.nativeArena.pointer(floorGrid + (21*x+y)*pointerSize)) return [];
+            const head = inMap(x,y) && state.nativeArena.pointer(floorGrid + (21*x+y)*pointerSize);
+            if (!head) return [];
+            const first = V.record('struct obj',head);
+            if (!first.v.v_nexthere) return [object(first)];
             // The API orders floor objects by placement, even when the pile order differs.
             return chain(level.objlist,'nobj').filter(o=>o.ox===x&&o.oy===y).reverse().map(object);
         },

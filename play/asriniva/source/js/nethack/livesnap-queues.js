@@ -13,6 +13,8 @@ export function validateTimers(global, levels, currentLevel) {
         const timer=timers[id];
         if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxId)
             throw TypeError('Invalid Livesnap timer identity or queue entry '+id);
+        const deadline=BigInt(timer.deadline);
+        if(BigInt.asIntN(64,deadline)!==deadline)throw TypeError('Invalid Livesnap timer deadline for '+id);
         if(enums.timerAction.find(row=>row.key===timer.action)?.targetKind!==timer.kind)
             throw TypeError('Invalid Livesnap timer action for '+id);
         let owner;

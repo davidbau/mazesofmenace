@@ -224,15 +224,15 @@ export function writeContext(env, s, entities) {
         case 'integer':call('cmdq_add_int',1,entry.value);break;
         case 'command':{
             const ext=cmdAbi.records.ext_func_tab;
-            let fn=0;
+            let addr;
             for(let i=0;;i++){
-                const addr=Number(call('extcmds_getentry',i));
-                if(!addr)break;
+                addr=Number(call('extcmds_getentry',i));
+                if(!addr)throw Error('Unknown repeat command '+entry.command);
                 const p=env.memory.view.getBigUint64(addr+ext.fields.ef_txt.offset,true);
-                if(p&&env.memory.readString(Number(p))===entry.command){fn=env.memory.view.getBigUint64(addr+ext.fields.ef_funct.offset,true);break;}
+                if(p&&env.memory.readString(Number(p))===entry.command)break;
             }
-            if(!fn)throw Error('Unknown repeat command '+entry.command);
-            call('cmdq_add_ec',1,fn);break;
+            // "name" and "call" share a function, but cmd_before receives the entry's name.
+            env.repeatCommandEntries().push({typ:1,ec_entry:addr});break;
         }
         default:throw Error('Unknown repeat-command kind '+entry.kind);
         }

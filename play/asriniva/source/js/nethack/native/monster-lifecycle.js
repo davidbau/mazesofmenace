@@ -660,7 +660,10 @@ function make_corpse(mtmp,corpseflags)
         C.free_mgivenname(mtmp);
         C.newsym(x, y);
         return obj.value;
-    case C.NON_PM: case C.LEAVESTATUE: case C.NUMMONS: /* never use as index */
+    case C.NUMMONS:
+        if (mndx <= C.HIGH_PM) break default_1; /* first registered module species */
+        break;
+    case C.NON_PM: case C.LEAVESTATUE: /* never use as index */
         break;
 
 

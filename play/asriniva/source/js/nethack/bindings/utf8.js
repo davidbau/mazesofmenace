@@ -142,8 +142,14 @@ export function createUtf8Environment(services, layout) {
         map_glyphinfo(x, y, glyph, flags, out) {
             return services.map_glyphinfo(x, y, glyph, flags, address(out));
         },
-        find_matching_customization(name, type, set) {
-            return detail(services.find_matching_customization(address(name), type, set));
+        find_matching_customization(name, type, set, glyphidx) {
+            let at = address(services.find_matching_customization(address(name), type, set));
+            if (at && glyphidx !== undefined) {
+                const heap = view();
+                while (at && heap.getInt32(at + layout.detailGlyphidx, true) !== glyphidx)
+                    at = Number(heap.getBigUint64(at + layout.detailNext, true));
+            }
+            return detail(at);
         },
     };
 }

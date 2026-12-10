@@ -144,7 +144,7 @@ import { GameMap, newobj, copy_you } from './game.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import { permonstTemplate, align_shift_cache } from './makemon.js';
 import { clear_level_structures, _engr_map, _gm_migrating } from './mklev.js';
-import { vision_reset, vision_debug_snapshot, does_block, block_point, unblock_point, restoreVisionPointerState, captureBlindVisionState, restoreBlindVisionState } from './vision.js';
+import { vision_reset, vision_debug_snapshot, does_block, block_point, unblock_point, restoreVisionPointerState, captureStaleVisionState, restoreStaleVisionState } from './vision.js';
 import { docrt, newclipping, _show_remembered_glyph, show_glyph_cell, show_detected_monster_glyph, show_warning_glyph, _show_swallow_sym, capture_painted_frame, reglyph_darkroom, invalidate_map_row } from './display.js';
 import { bot, timebot, check_gold_symbol } from './botl.js';
 import { assign_graphics } from './symbols.js';
@@ -222,11 +222,14 @@ const seedBytes = seed => Array.from({ length: 8 }, (_, i) => Number((BigInt(see
 const LEVEL_PIECES = ['level', 'stairs', 'fmon', 'fobj', 'ftrap', 'updest', 'dndest', 'exclusion_zones', 'billobjs'];
 function collectActiveAndStoredLevels() {
     const views = new Map([...game.levelStore ?? []].map(([ledger, view]) => [ledger, { ...view, stored: true }]));
-    return views.set(ledger_no(game.u.uz), {
+    views.set(ledger_no(game.u.uz), {
         ...mapEntries(LEVEL_PIECES, p => [p, game[p]]), omoves: game.moves, track: game._track, engravings: _engr_map,
         worms: worms_save_snapshot(), regions: { ...regions_save_snapshot(), current: true },
         timers: members(game.gt?.timer_base), light_sources: members(light_chain()),
     });
+    if (!game._livesnapLevelOrder) return views;
+    game._livesnapLevelOrder = [...new Set([...game._livesnapLevelOrder, ...views.keys()])].filter(l => views.has(l));
+    return new Map(game._livesnapLevelOrder.map(l => [l, views.get(l)]));
 }
 
 /** Every object of a chain with everything inside it, each mapped to its owning part. */
@@ -408,6 +411,9 @@ const THEME_ALIGNMENTS = { law: 'lawful', neutral: 'neutral', chaos: 'chaotic' }
 //     `LFILE_EXISTS` on current level), and populates `game._level_custom` from non-null annotations.
 function generatedDungeonState(views, ctx) {
     const branches = game._dungeon_branches.map(b => encode(F.BRANCH, b, ctx));
+    // The dictionary's insertion order can differ from the traversal order (floating branches).
+    const branchRecords = game._livesnapBranchTraversal === ids(branches).join()
+        ? game._livesnapBranchKeys.map(id => branches.find(b => b.id === id)) : branches;
     const specials = game._sp_levchn.map((s, i) => [`special:${i + 1}`, encode(F.SPECIAL_LEVEL, s, ctx)]);
     const generated = new Set([...views.keys(),
         ...Object.keys(game.level_info ?? {}).filter(l => game.level_info[l].flags & VISITED).map(Number),
@@ -419,7 +425,7 @@ function generatedDungeonState(views, ctx) {
             themedRoomsAlignmentOrder: game._luathemes_loaded?.[dnum] ? game._themedAlign.map(n => THEME_ALIGNMENTS[n]) : null,
         }]),
         // C sorts a branch whose near end is not placed yet after all the others
-        branches: keyed(branches), branchOrder: ids([...branches].sort((a, b) => (a.endpointA.kind === 'unplaced') - (b.endpointA.kind === 'unplaced'))),
+        branches: keyed(branchRecords), branchOrder: ids([...branches].sort((a, b) => (a.endpointA.kind === 'unplaced') - (b.endpointA.kind === 'unplaced'))),
         specialLevels: Object.fromEntries(specials), specialLevelOrder: specials.map(([id]) => id),
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: F.levelAddress.enc(ledgerLevel(ledger), ctx),
@@ -646,7 +652,7 @@ const r1WipeWire = (w, dec) => w && {
 };
 function presentationDocument(level, topline, ctx) {
     const vision = vision_debug_snapshot();
-    const blindVision = captureBlindVisionState();
+    const staleVision = captureStaleVisionState();
     const [alignmentMove, alignmentLevel] = align_shift_cache();
     const visionClear = [];
     for (const [y, row] of vision.clear.entries())
@@ -677,7 +683,7 @@ function presentationDocument(level, topline, ctx) {
             // Tutorial exit rewinds moves, making an older alignment cache live again.
             ...game.gg.gmst_stored && { tutorialAlignment: [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`] },
             ...visionClear.length && { visionClear },
-            ...blindVision && { blindVision },
+            ...staleVision && { staleVision },
             // Air's incremental boundary pointers need not equal a fresh rebuild.
             ...Is_airlevel(game.u.uz) && { visionPointers: { left: vision.left, right: vision.right } },
             screen: game._screen_output, unwrappedMessages: [...game._getlin_hist ?? []],
@@ -896,6 +902,8 @@ function restoreDungeonMetadata(dungeon, knowledge, ctx) {
     game._luathemes_loaded = Object.fromEntries(records.flatMap((r, dnum) => r.themedRoomsAlignmentOrder ? [[dnum, true]] : []));
     if (themed) game._themedAlign = themed.map(n => Object.keys(THEME_ALIGNMENTS).find(lua => THEME_ALIGNMENTS[lua] === n));
     game._dungeon_branches = dungeon.branchOrder.map(id => decode(F.BRANCH, {}, dungeon.branches[id], ctx));
+    game._livesnapBranchKeys = Object.keys(dungeon.branches);
+    game._livesnapBranchTraversal = dungeon.branchOrder.join();
     game._sp_levchn = dungeon.specialLevelOrder.map(id => decode(F.SPECIAL_LEVEL, { flags: {} }, dungeon.specialLevels[id], ctx));
     decode(F.LEVEL_ANCHORS, game, dungeon.levelAnchors, ctx);
     decode(F.DUNGEON_NUMBERS, game, dungeon, ctx);
@@ -1099,7 +1107,8 @@ export async function importPortableSave(record) {
     }
     importKnowledge(global, ctx);
     restoreTutorialSuspension(global.tutorial, ctx);
-    game.levelStore = new Map(manifest.levels.map(({ levelId: id }) => [Number(id.slice(6)), restoreLevelOrderingAndOccupancy(parts[id], ctx)]));
+    game.levelStore = new Map(Object.keys(parts).filter(id => manifest.levels.some(l => l.levelId === id)).map(id => [Number(id.slice(6)), restoreLevelOrderingAndOccupancy(parts[id], ctx)]));
+    game._livesnapLevelOrder = [...game.levelStore.keys()];
     // the current level leaves the store and becomes the level in play
     const current = ledger_no(game.u.uz), view = game.levelStore.get(current);
     game.levelStore.delete(current);
@@ -1176,7 +1185,7 @@ export async function importPortableSave(record) {
             for (const s of Object.values(game._blPctSlots ?? {})) s.fill(s[0] || s[1]);
             return;
         }
-        restoreBlindVisionState(tty.blindVision);
+        restoreStaleVisionState(tty.staleVision);
         game._getlin_hist = new Set(tty.unwrappedMessages ?? []);
         for (const [target, keys, src, rebase] of [[game, TTY_FIELDS, tty.fields, true], [game.iflags, TTY_OPTIONS, tty.options, false]])
             for (const k of keys) if (k in src) target[k] = rebase ? ttyField(k, src[k], len) : src[k]; else delete target[k];

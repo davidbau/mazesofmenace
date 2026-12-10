@@ -148,6 +148,7 @@ export function enableRead(environment, layouts) {
     local.readModuleObject = obj => environment.extensionUseObject?.(address(obj), 'read');
     local.extensionObjectBase = index => environment.extensionTypes?.find('object',index)?.baseIndex;
     const context = createReadEnvironment(local, L);
+    context.ismnum = index => index >= L.LOW_PM && index < L.NUMMONS + (environment.extensionTypes?.groups.monster.length ?? 0);
 
     function call(name, ...args) {
         if (typeof source[name] !== 'function') throw new Error('Unknown READ source ' + name);

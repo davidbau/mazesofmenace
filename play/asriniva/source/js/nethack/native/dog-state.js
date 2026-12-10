@@ -83,8 +83,10 @@ export function createNativeDogState(environment, layouts, services, owner) {
         });
         return out;
     }
-    const mons = table('struct permonst', global(22), layout.pmSize, layout.NUMMONS + 1),
-        objects = table('struct objclass', global(23), ctypes.size('struct objclass'), layout.NUM_OBJECTS),
+    const monsterSlots = environment.extensionTableLengths.get(global(22))?.length ?? layout.NUMMONS + 1;
+    const mons = table('struct permonst', global(22), layout.pmSize, monsterSlots),
+        objects = table('struct objclass', global(23), ctypes.size('struct objclass'),
+            environment.extensionTableLengths.get(global(23))?.length ?? layout.NUM_OBJECTS),
         props = table('struct prop', global(0) + layout.u_uprops, layout.propSize, u.uprops.length),
         skills = table('struct skills', global(0) + layout.u_weapon_skills, layout.skillSize, u.weapon_skills
             .length),
@@ -135,6 +137,7 @@ export function createNativeDogState(environment, layouts, services, owner) {
         iflags,
         program_state,
         mons,
+        NUMMONS: mons.length - 1,
         objects,
         monster,
         object,
@@ -170,7 +173,7 @@ export function createNativeDogState(environment, layouts, services, owner) {
         ACURR: a => services.acurr(a),
         min: (a, b) => a < b ? a : b,
         max: (a, b) => a > b ? a : b,
-        ismnum: n => n >= 0 && n < layout.NUMMONS,
+        ismnum: n => n >= 0 && n < mons.length - 1,
         Has_contents: o => Boolean(o.cobj),
         DEADMONSTER: m => m.mhp < 1,
         helpless: m => Boolean(m.msleeping || !m.mcanmove),

@@ -2943,11 +2943,11 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         C.ttyDisplay.framecolor = backgroundColor;
         C.term_start_bgcolor(C.int(backgroundColor));
     }
-    else if (Number(!!(Number((C.uint((special & C.MG_PET))) != C.uint(0)) && (C.iflags).hilite_pet))) {
+    else if ((special & C.MG_PET) && C.iflags.hilite_pet) {
         C.term_start_attr((C.iflags).wc2_petattr);
         (petattr = C.TRUE);
     }
-    else if (Number(!!((Number(!!(Number(!!((Number(!!(Number((C.uint((special & C.MG_OBJPILE))) != C.uint(0)) && (C.iflags).hilite_pile))) || (Number(!!(Number(!!(Number((C.uint((special & C.MG_FEMALE))) != C.uint(0)) && (C.flags).debug)) && (C.iflags).wizmgender))))) || (Number((C.uint((special & C.uint((C.int((C.int((C.int((C.int((C.MG_DETECT | C.MG_BW_LAVA)) | C.MG_BW_ICE)) | C.MG_BW_SINK)) | C.MG_BW_ENGR))))))) != C.uint(0)))))) && (C.iflags).use_inverse))) {
+    else if (special && Number(!!((Number(!!(Number(!!((Number(!!(Number((C.uint((special & C.MG_OBJPILE))) != C.uint(0)) && (C.iflags).hilite_pile))) || (Number(!!(Number(!!(Number((C.uint((special & C.MG_FEMALE))) != C.uint(0)) && (C.flags).debug)) && (C.iflags).wizmgender))))) || (Number((C.uint((special & C.uint((C.int((C.int((C.int((C.int((C.MG_DETECT | C.MG_BW_LAVA)) | C.MG_BW_ICE)) | C.MG_BW_SINK)) | C.MG_BW_ENGR))))))) != C.uint(0)))))) && (C.iflags).use_inverse))) {
         C.term_start_attr(C.ATR_INVERSE);
         (inverse_on = C.TRUE);
     }

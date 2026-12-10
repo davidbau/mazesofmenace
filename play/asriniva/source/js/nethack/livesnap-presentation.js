@@ -167,6 +167,8 @@ export function writePresentation(env, presentation, global) {
     env.lastCannibalismCheckMove.value=BigInt(h.lastCannibalismCheckMove??0);
     const cap=Number(w.rows), ring=h.messages??[];
     if(ring.length>cap)throw Error('Message history exceeds tty capacity');
+    const {messageRecallOffset:recall=0}=h;
+    if(!Number.isSafeInteger(recall)||recall<0||recall>ring.length)throw Error('Invalid message recall offset');
     const storage=owner.toplHistory;
     for(let slot=0;slot<cap;slot++){
         const at=Number(w.data)+8*slot,p=pointer(at);
@@ -190,7 +192,7 @@ export function writePresentation(env, presentation, global) {
         storage.moves[slot]=entry.move??null;
     }
     w.maxrow=BigInt(cursor);
-    w.maxcol=BigInt((cursor-(h.messageRecallOffset??0)+cap)%cap);
+    w.maxcol=BigInt((cursor-recall+cap)%cap);
     for(const [buffer,text] of [[G('gt').toplines,h.pendingMessage?.text],[G('gp').prevmsg,h.repeatSuppressionMessage]]){
         const bytes=encodeNativeText(text??'');
         if(bytes.length>=buffer.length)throw Error('Message exceeds native buffer');

@@ -120,9 +120,13 @@ export function validateLivesnap(record, config = record?.config) {
         return level;
     });
     requireValue(seen.has(manifest.currentLevel), 'missing current level');
-    const presentation = part(manifest.presentation, 'presentation', 'nethack-livesnap-presentation-1');
+    const presentation = own(manifest, 'presentation')
+        ? part(manifest.presentation, 'presentation', 'nethack-livesnap-presentation-1') : undefined;
     requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
     validateDocuments(manifest,global,levels,presentation);
+    requireValue(global.player.gameSeed === String(saved.seed), 'player game seed');
+    const birth = global.time.birthDatetime;
+    requireValue(new Date(birth).toJSON() === birth.replace('Z', '.000Z'), 'birth datetime');
     function checkLevelAddress(address) {
         const dungeon = global.dungeon.dungeons[address.dungeon];
         const local = address.ledger - dungeon?.ledgerStart;
@@ -135,8 +139,11 @@ export function validateLivesnap(record, config = record?.config) {
         checkLevelAddress(level.identity);
         requireValue(generated[level.levelId]?.partExists, 'missing generated level ' + level.levelId);
     }
-    for (const id of Object.keys(overview))
-        requireValue(own(generated,id), 'missing overview level ' + id);
+    for (const [id, row] of Object.entries(overview)) {
+        requireValue(own(generated,id) && row.level === id, 'inconsistent overview level ' + id);
+        if (row.knownBranch != null)
+            requireValue(global.dungeon.branches?.[row.knownBranch]?.endpointA?.level === id, 'inconsistent overview branch ' + id);
+    }
     for (const [id,row] of Object.entries(generated)) {
         checkLevelAddress(row.address);
         requireValue(id === row.level && id === row.address.levelId && !!row.partExists === own(parts,id) &&
@@ -183,7 +190,10 @@ function initializeRuntime(env, saved) {
         env.resolve('rng_log_init')();
         env.resolve('choose_windows')(services.literal('tty'));
         env.restoringConfig = true;
-        try { env.resolve('initoptions')(); } finally { delete env.restoringConfig; }
+        try { env.resolve('initoptions')(); } finally {
+            delete env.restoringConfig;
+            delete env.startupGlyphMemo;
+        }
         // The tty windows and level glyph map initialize before presentation restore.
         const flags=gameGlobals(env)('iflags','struct instance_flags');
         flags.msg_history=saved.global.gameplayFlags.messageHistoryLimit;
@@ -224,6 +234,8 @@ function installPlayer(env, global) {
         const pet = {kitten:'c','little dog':'d',pony:'h'};
         requireValue(Object.hasOwn(pet,p.preferredPet),'preferred pet');
         G('gp').preferred_pet = pet[p.preferredPet].charCodeAt(0);
+    } else if (G('gp').preferred_pet !== 'n'.charCodeAt(0)) {
+        G('gp').preferred_pet = 0;
     }
     env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse(global.time.birthDatetime)/1000),true);
     G('svm').moves = BigInt(global.time.moves);
@@ -257,9 +269,12 @@ function installLevel(env, global, wire, actors) {
     }
     const rooms=G('svr').rooms, order=wire.roomOrder ?? [];
     let main=0, sub=0;
+    requireValue(order.length===Object.keys(wire.rooms??{}).length,'room directory');
     for (const id of order) {
-        const room=wire.rooms[id], i=Number(id.slice(5));
-        requireValue(Number.isInteger(i) && i >= 0 && i < rooms.length && room.id === id,'room '+id);
+        const room=wire.rooms[id], i=Number(id.slice(5)), isMain=i<41;
+        requireValue(room?.id===id && id==='room:'+(isMain?main:41+sub) &&
+            (isMain ? !sub && i<40 : i<rooms.length-1),'room directory '+id);
+        requireValue(!room.fillingMode || room.needsFilling,'room filling mode '+id);
         const c=rooms[i]; rect(c,room.bounds);
         c.roomnoidx=room.roomNumberIndex; c.rtype=enumIndex('roomType',room.type); c.orig_rtype=enumIndex('roomType',room.originalType);
         c.fdoor=room.firstDoorIndex; c.doorct=room.doorCount;
@@ -267,8 +282,12 @@ function installLevel(env, global, wire, actors) {
         c.needjoining=Number(!!room.needsJoining); c.irregular=Number(!!room.irregular);
         if (room.resident) c.resident=actors.monsters.get(room.resident.$ref.split('/').pop());
         c.nsubrooms=(room.subrooms ?? []).length;
-        (room.subrooms ?? []).forEach((child,n)=>{ c.sbrooms[n]=rooms[Number(child.slice(5))]; });
-        if (i<41) main++; else sub++;
+        (room.subrooms ?? []).forEach((child,n)=>{
+            const index=Number(child.slice(5));
+            requireValue(index>=41 && Object.hasOwn(wire.rooms,child),'room subroom '+child);
+            c.sbrooms[n]=rooms[index];
+        });
+        if (isMain) main++; else sub++;
     }
     G('svn').nroom=main; G('gn').nsubroom=sub;
     rooms[main].hx=-1; rooms[41+sub].hx=-1;

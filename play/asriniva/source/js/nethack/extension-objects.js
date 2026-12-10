@@ -122,8 +122,16 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
     const blessing={blessed:'bless',uncursed:'uncurse',cursed:'curse'};
     function objectType(owner, spec) {
         if (!spec || typeof spec.id !== 'string') throw TypeError('Missing object id');
-        const types=env.extensionTypes, type=types?.find('object','mod:'+spec.id)
+        const types=env.extensionTypes;
+        let type=types?.find('object','mod:'+spec.id)
             ?? enums.object.find(row => row.key === spec.id);
+        if (!type && spec.id && !spec.id.includes(':')) {
+            const descriptors=env.requireGlobal('obj_descr'), size=env.ctypes.size('struct objdescr');
+            type=enums.object.find(({cIndex})=>{
+                const name=views.record('struct objdescr',descriptors+cIndex*size).oc_name;
+                return name && env.memory.readString(name)===spec.id;
+            });
+        }
         if (!type || (spec.id.includes(':') && !spec.id.startsWith(owner+':'))) throw TypeError('Unknown object '+spec.id);
         if (spec.quantity!==undefined && (!Number.isSafeInteger(spec.quantity)||spec.quantity<1)) throw TypeError('Invalid object quantity');
         if (spec.spe!==undefined && (!Number.isInteger(spec.spe)||spec.spe < -128||spec.spe>127)) throw TypeError('Invalid object enchantment');

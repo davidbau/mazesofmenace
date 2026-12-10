@@ -17,7 +17,7 @@ export function createTermcapEnvironment(services,layout,namespace=core,scope=nu
     const pointerValue=v=>{const n=BigInt.asUintN(64,BigInt(v?.address??v??0));return n<=BigInt(Number.MAX_SAFE_INTEGER)?Number(n):n;};
     const addr=v=>Number(v?.address??v??0),raw=v=>BigInt.asUintN(64,BigInt(typeof v==='function'?functionPointer(v):typeof v==='string'?services.literal(v):typeof v==='boolean'?Number(v):typeof v==='number'?Math.trunc(v):v?.address??v??0));
     let dataView;
-    const memory=()=>{const buffer=services.heap().buffer;if(dataView?.buffer!==buffer)dataView=new DataView(buffer);return dataView;},cache=new Map(),names=Object.keys(schemas);
+    const memory=scope?.memory ? ()=>scope.memory.view : ()=>{const buffer=services.heap().buffer;if(dataView?.buffer!==buffer)dataView=new DataView(buffer);return dataView;},cache=new Map(),names=Object.keys(schemas);
     const {width,decode,read,write,array}=CAdapter.createDescriptorMemory({services,layout,addr,raw,memory,cache,view:(name,value)=>view(name,value),pointerArrays:false,rows:false,coerceRecordSize:true,directIntegerReads:true,voidPointer:pointerValue,arrays:{profile:'identity',get types(){return arrayTypes;},cacheChildren:true,fixedProperties:d=>d.e.s==='nomux_cell'}});
 
 
@@ -81,7 +81,7 @@ applyPrototypeAliases(name,prototype,'termcap');return prototype;});
     const invoke=(fn,args)=>{const refs=args.filter(a=>a&&Object.prototype.hasOwnProperty.call(a,'localRef')&&a.localRef);try{return fn(...args.map(a=>typeof a==='function'?functionPointer(a):a));}finally{for(const ref of refs)ref.set(read(ref.descriptor,ref.address));}};
     const aliases={boolean:'signed char',uint32:'unsigned int',uint16:'unsigned short',uint8:'unsigned char'};
     const descriptor=type=>{type=type.trim().replace(/^(?:const )?(?:struct |union )/,'');type=aliases[type]??type;if(type.endsWith('*')){const n=type.slice(0,-1).trim();return{p:schemas[n]?n:''};}if(schemas[type])return{s:type};const scalars={char:'i8','signed char':'i8','unsigned char':'u8',uchar:'u8',short:'i16','unsigned short':'u16',int:'i32','unsigned int':'u32',long:'i64','unsigned long':'u64'};if(scalars[type])return{t:scalars[type]};throw Error('Unreviewed TERMCAP local type '+type);};
-    Object.defineProperty(env,'HEAP8',{get:()=>new Int8Array(services.heap().buffer)});
+    Object.defineProperty(env,'HEAP8',{get:scope?.memory ? ()=>scope.memory.HEAP8 : ()=>new Int8Array(services.heap().buffer)});
     Object.defineProperty(env,'HEAPU8',{get:()=>services.heap()});
     env.sizes=Object.assign(Object.fromEntries(names.map(n=>[n,Number(layout[n+'Size'])])),{ptr:8,char:1,short:2,int:4,long:8,boolean:1});
     env.int=v=>Number(BigInt.asIntN(32,raw(v)));env.uint=v=>Number(BigInt.asUintN(32,raw(v)));env.short=v=>Number(BigInt.asIntN(16,raw(v)));env.ushort=v=>Number(BigInt.asUintN(16,raw(v)));env.char=v=>Number(BigInt.asIntN(8,raw(v)));env.uchar=v=>Number(BigInt.asUintN(8,raw(v)));env.long=v=>BigInt.asIntN(64,raw(v));env.ulong=raw;
@@ -168,12 +168,12 @@ applyPrototypeAliases(name,prototype,'termcap');return prototype;});
     }
     return env;
 }
-export function bindNativeTermcap(services,layout) {
+export function bindNativeTermcap(services,layout,memory) {
     let environment,native;
     const {stackSave,stackRestore}=services;
     function initialize() {
         const namespace={...core};
-        const env=createTermcapEnvironment(services,layout,namespace,{services,fixed:true});
+        const env=createTermcapEnvironment(services,layout,namespace,{services,fixed:true,memory});
         installNativeIntegerCasts(env);
         const source=createNativeTermcap(env);
         Object.assign(namespace,source);

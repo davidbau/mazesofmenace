@@ -69,9 +69,10 @@ let standard;
 export function validateDocuments(manifest, global, levels, presentation) {
     const modules=global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
     const checks=modules?compile(modules):(standard??=compile());
-    for(const [kind,doc] of [['manifest',manifest],['globalDocument',global],...levels.map(level=>['levelDocument',level]),['presentationDocument',presentation]]){
+    for(const [kind,doc] of [['manifest',manifest],['globalDocument',global],...levels.map(level=>['levelDocument',level])]){
         if(!checks[kind](doc))throw TypeError('Invalid Livesnap schema for '+(doc.partId??kind));
     }
+    if(presentation && !checks.presentationDocument(presentation))throw TypeError('Invalid Livesnap schema for presentation');
 }
 
 export function validateReferences(manifest,parts) {

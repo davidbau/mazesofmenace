@@ -46,7 +46,7 @@ export function transferMenuOptions(env, display, writing) {
     while(menu.menu_colorings)call('free_one_menu_coloring',0);
     for(const {pattern,colorSpec} of display.menuColorRules??[]){
         const [colorName,attribute='none',extra]=colorSpec.split('&');
-        if(extra!==undefined || !call('add_menu_coloring_parsed',env.services.literal(encodeNativeText(pattern)),
+        if(extra!==undefined || pattern.includes('\0') || !call('add_menu_coloring_parsed',env.services.literal(encodeNativeText(pattern)),
             numberOf('color',colorName),numberOf('attribute',attribute)))throw Error('Invalid menu color rule '+pattern);
     }
     // The native parser enables coloring when it adds a rule.

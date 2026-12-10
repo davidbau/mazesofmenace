@@ -3,7 +3,6 @@ import {
     load_symset, clear_symsetentry, init_rogue_symbols, init_primary_symbols, SYM_OFFSETS, LOADSYMS,
     init_ov_primary_symbols, init_ov_rogue_symbols,
 } from './symbols.js';
-import { portableGlyphOverrides, restorePortableGlyphOverrides } from './glyphs.js';
 import { SYM_BOULDER } from './const.js';
 import { mapped, nativeText, schemaChoice } from './livesnap_codecs.js';
 import { attr2attrname, clr2colorname, color_attr_parse_str } from './coloratt.js';
@@ -20,10 +19,6 @@ const portableSymbolSet = slot => ({
         }
         if (!slot) g._symsetLoaded = name;
     },
-});
-const customGlyphOverrides = slot => ({
-    enc: () => { const rows = portableGlyphOverrides(slot); return rows.length ? rows : undefined; },
-    dec: rows => { restorePortableGlyphOverrides(slot, rows ?? []); },
 });
 const BOULDER_IDX = SYM_OFFSETS.X + SYM_BOULDER;
 const SYM_BY_IDX = new Map(LOADSYMS.filter(sp => sp.range !== 1).map(sp => [sp.idx, sp.name]));
@@ -66,7 +61,6 @@ export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
             if (w !== DEFAULT_BOULDER_CODE_POINT) g.go.ov_primary_syms[BOULDER_IDX] = g.go.ov_rogue_syms[BOULDER_IDX] = w;
         },
     },
-    primaryCustomGlyphOverrides: customGlyphOverrides(0), rogueCustomGlyphOverrides: customGlyphOverrides(1),
     primarySymbolOverrides: symbolOverrides('ov_primary_syms', init_ov_primary_symbols),
     rogueSymbolOverrides: symbolOverrides('ov_rogue_syms', init_ov_rogue_symbols),
     warningCodePoints: { enc: g => (g.gw?.warnsyms ?? DEF_WARN).slice(0, WARNING_CODE_POINT_COUNT), dec: (w, ctx, g) => { (g.gw ??= {}).warnsyms = w.slice(); } },

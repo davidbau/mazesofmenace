@@ -146,7 +146,15 @@ export function enableMonsterLifecycle(environment, layouts) {
             'c_common_strings' : 'c_color_names'))[key];
     };
     let context;
-    const getContext = () => context ??= createMonEnvironment(local, L);
+    const getContext = () => {
+        if (!context) {
+            context = createMonEnvironment(local, L);
+            Object.defineProperty(context, 'HIGH_PM', {
+                get: () => L.HIGH_PM + (environment.extensionTypes?.groups.monster.length ?? 0)
+            });
+        }
+        return context;
+    };
     const gp = nativeState.nativeRecords.record('struct instance_globals_p', environment.requireGlobal('gp'));
     local.queueMonsterTerrain = mon => queueMonsterTerrain(getContext(), gp, mon);
     environment.queueMonsterTerrain = address => local.queueMonsterTerrain(getContext().monster(address));
