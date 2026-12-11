@@ -3,7 +3,7 @@ import { installPendingTransfer, pendingTransferExtension } from './extension-tr
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
 import { writeBubbles } from './livesnap-bubbles.js';
-import { writeRegions } from './livesnap-regions.js';
+import { installPendingRegions, pendingRegionExtension, pendingRegionTypes, writeRegions } from './livesnap-regions.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions, mapDescriptionExtension } from './map-descriptions.js';
@@ -11,7 +11,7 @@ import { createNativeRecordViews } from './native/record-views.js';
 import { decodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, savedLedger } from './livesnap-state.js';
 import { levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { writePresentation } from './livesnap-presentation.js';
+import { restoreUtf8Shadow, writePresentation } from './livesnap-presentation.js';
 import { writeOptions } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferWorld } from './livesnap-world.js';
@@ -30,6 +30,22 @@ function object(value) {
 function closed(value, required, optional = []) {
     return object(value) && required.every(key => own(value, key)) &&
         Object.keys(value).every(key => required.includes(key) || optional.includes(key));
+}
+
+function validatePendingRegions(part) {
+    if (!own(part.extensions ?? {}, pendingRegionExtension)) return;
+    const saved = part.extensions[pendingRegionExtension];
+    requireValue(part.format === 'nethack-livesnap-global-1' && closed(saved,['regions']) &&
+        Array.isArray(saved.regions) && saved.regions.length > 0, 'pending level regions');
+    // levregion_add retains signed coordxy values. Placement clamps them only when the level is built.
+    const coordxy = n => Number.isInteger(n) && n >= -32768 && n <= 32767;
+    const bounds = r => Array.isArray(r) && r.length === 4 && [...r].every(coordxy);
+    for (const row of saved.regions) {
+        requireValue(closed(row,['type','region'],['exclude','name','padding']) &&
+            pendingRegionTypes.includes(row.type) && bounds(row.region) && (!own(row,'exclude') || bounds(row.exclude)) &&
+            (!own(row,'padding') || coordxy(row.padding)) &&
+            (!own(row,'name') || (typeof row.name === 'string' && !row.name.includes('\0'))), 'pending level region');
+    }
 }
 
 function validateMapDescriptions(part, isLevel) {
@@ -115,8 +131,8 @@ export function validateLivesnap(record, config = record?.config) {
             levelId === 'level:' + level.identity.ledger && JSON.stringify(roomOrder) === JSON.stringify(level.roomOrder ?? []),
             'level identity or room order ' + levelId);
         requireValue(level.map?.width === 80 && level.map.height === 21 && level.map.cellOrder === 'row-major-yx' &&
-            object(level.map.columns), 'level geometry');
-        for (const column of Object.values(level.map.columns))
+            object(level.map.columns) && object(level.map.memory), 'level geometry');
+        for (const column of [...Object.values(level.map.columns), ...Object.values(level.map.memory)])
             requireValue(Array.isArray(column) && column.length === 1680, 'level column length');
         return level;
     });
@@ -153,12 +169,19 @@ export function validateLivesnap(record, config = record?.config) {
     }
     for (const actor of Object.values(global.entities?.monsters ?? {}))
         if (actor.originLevel) checkLevelAddress(actor.originLevel);
-    for (const {placement} of Object.values(global.entities?.objects ?? {})) {
+    for (const {placement,wornMask} of Object.values(global.entities?.objects ?? {})) {
         if (placement.kind !== 'migrating') continue;
+        requireValue(wornMask === '0', 'migrating object has equipment bits');
+        const traits = placement.migrationTraits ?? [];
+        requireValue(!!placement.toSpecies === (traits.length > 0) && traits.every((key,i) =>
+            i === 0 || enumIndex('migrationTrait',key) > enumIndex('migrationTrait',traits[i-1])), 'migration traits');
         if (placement.destination) checkLevelAddress(placement.destination);
         checkLevelAddress(placement.migrationOrigin);
     }
-    for (const part of Object.values(parts)) validateMapDescriptions(part, part.format === 'nethack-livesnap-level-1');
+    for (const part of Object.values(parts)) {
+        validateMapDescriptions(part, part.format === 'nethack-livesnap-level-1');
+        validatePendingRegions(part);
+    }
     const {nextEntity, nextLightSource, nextDungeonBranch} = global.identity;
     requireValue(BigInt(nextEntity) > 0n && BigInt(nextEntity) <= 0xffffffffn, 'entity allocation counter');
     requireValue(nextLightSource === nextEntity, 'light allocation counter');
@@ -169,6 +192,8 @@ export function validateLivesnap(record, config = record?.config) {
         branches[id]?.id === id && own(branches,'branch:'+i)), 'dungeon branch directory');
     requireValue(specialLevelOrder.length === Object.keys(specialLevels).length && specialLevelOrder.every((id,i) =>
         id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
+    for (const level of Object.values(specialLevels))
+        requireValue(level.variantCount <= 255, 'special level variant count');
     requireValue((BigInt(global.commandContext.tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
     const options = global.gameplayFlags;
     for (const field of ['pileLimit','scoreListTop','scoreListAround'])
@@ -267,10 +292,11 @@ function installLevel(env, global, wire, actors) {
     flags.temperature = wire.flags.temperature; flags.stasis_until = BigInt(wire.flags.stasisUntilMove);
     for (const [key,name] of Object.entries(levelFlags)) flags[name] = Number(!!wire.flags[key]);
     const rect = (c,r,p='') => {
-        c[p+'lx']=r.lowX; c[p+'ly']=r.lowY; c[p+'hx']=r.highX; c[p+'hy']=r.highY;
+        c[p+'lx']=r?.lowX??0; c[p+'ly']=r?.lowY??0; c[p+'hx']=r?.highX??0; c[p+'hy']=r?.highY??0;
     };
     for (const [target,source] of [[G('svu').updest,wire.arrival.upDestination],[G('svd').dndest,wire.arrival.downDestination]]) {
-        rect(target,source.area); rect(target,source.exclusionArea,'n');
+        rect(target,source?.area); rect(target,source?.exclusionArea,'n');
+        if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
     }
     const doors = wire.doors ?? [];
     G('svd').doors_alloc = doors.length;
@@ -351,8 +377,23 @@ function installScripts(env, global) {
     } finally { filesystem.writeFile(path,original); }
 }
 
+// Removing a name leaves the native extra allocated and counted by #stats.
+function restoreEmptyEntityExtras(env, actors, ids) {
+    return ids?.filter(id => {
+        if (id < 0) {
+            const mon = actors.monsters.get('monster:'+(-1 - id));
+            if (mon && !mon.mextra) mon.mextra = env.resolve('newmextra')();
+            return !!mon;
+        }
+        const obj = actors.objects.get('object:'+id);
+        if (obj && !obj.oextra) obj.oextra = env.memory.calloc(1,env.ctypes.size('struct oextra'));
+        return !!obj;
+    });
+}
+
 function installInactiveLevels(env,saved) {
     const G=gameGlobals(env),u=G('u','struct you'),V=createNativeRecordViews(env);
+    env.importedArrivalDefaults=new Map();
     env.livesnapLevels=new Map();
     env.livesnapQueues=new Map();
     for (const level of saved.levels) {
@@ -363,6 +404,7 @@ function installInactiveLevels(env,saved) {
         G('svm').moves=BigInt(level.lastActiveMove);
         const inventory=partitionBillObjects(saved.global,level.levelId,false);
         const actors=writeEntities(env,inventory,level);
+        const emptyEntityExtras=restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
         installQueues(env,saved.global,level,actors,false);
         installLevel(env,saved.global,level,actors);
         const file=env.resolve('create_levelfile')(ledger,0);
@@ -375,7 +417,7 @@ function installInactiveLevels(env,saved) {
         } finally { env.resolve('close_nhfile')(file); }
         env.livesnapLevels.set(level.levelId,structuredClone(level));
         env.livesnapQueues.set(level.levelId,{...savedLevelQueues(saved.global,level.levelId),
-            billObjects:inventory.ordering.billObjects,billRecords:inventory.entities.objects});
+            emptyEntityExtras,billObjects:inventory.ordering.billObjects,billRecords:inventory.entities.objects});
     }
     G('svm').moves=BigInt(saved.global.time.moves);
 }
@@ -409,9 +451,10 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     transferWorld(env,global,saved.overviewFallbacks);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,partitionBillObjects(global,currentLevel.levelId,true),currentLevel);
-    installQueues(env,global,currentLevel,actors,true);
     installLevel(env,global,currentLevel,actors);
     transferHero(env,global.hero,actors);
+    installQueues(env,global,currentLevel,actors,true);
+    if (global.extensions?.[pendingRegionExtension]) installPendingRegions(env,G,global.extensions[pendingRegionExtension]);
     if (global.extensions?.[pendingTransferExtension]) {
         requireValue(global.hero.destinationType.deferred && global.hero.destinationLevel, 'pending hero transfer destination');
         installPendingTransfer(env, global.extensions[pendingTransferExtension]);
@@ -449,6 +492,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
 export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const env=program.environment;
     const actors=installLivesnapCore(program,saved,resumeModuleLoad);
+    restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
     if(saved.mapClip){
         env.memory.HEAPU8[env.requireGlobal('clipping')]=1;
         for(const [name,value] of Object.entries(saved.mapClip))env.memory.view.setInt32(env.requireGlobal(name),value,true);
@@ -458,9 +502,17 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     writeContext(env,saved.global.commandContext,actors);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     const notices = gameGlobals(env)('a11y','struct accessibility_data');
+    const hero = saved.displayedPower === undefined ? null : gameGlobals(env)('u','struct you');
     notices.mon_notices_blocked++;
-    try { writePresentation(env,saved.presentation,saved.global,saved.messageWriteSlot,saved.statusHighlights); }
-    finally { notices.mon_notices_blocked--; }
+    try {
+        if (saved.utf8Shadow) env.restoreUtf8ShadowCell = restoreUtf8Shadow(env, saved.utf8Shadow);
+        if (hero) hero.uen = saved.displayedPower;
+        writePresentation(env,saved.presentation,saved.global,saved.messageWriteSlot,saved.statusHighlights);
+    } finally {
+        env.restoreUtf8ShadowCell = undefined;
+        if (hero) hero.uen = saved.global.hero.energy.current;
+        notices.mon_notices_blocked--;
+    }
     if (saved.presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
         const levelState = gameGlobals(env)('svl');

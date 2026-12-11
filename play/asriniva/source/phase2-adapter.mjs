@@ -5,7 +5,9 @@ import { captureCommand } from './js/nethack/command-checkpoint.js';
 import { CExit } from './js/nethack/functions.js';
 import { canonicalRng, decodeFrame } from './js/phase2-observation.js';
 import { enableLevelCapture, serializeLivesnap } from './js/nethack/livesnap-export.js';
-import { captureStatusHighlights, messageHistoryWriteSlot } from './js/nethack/livesnap-presentation.js';
+import { captureUtf8Shadow, captureUndoStatus, messageHistoryWriteSlot } from './js/nethack/livesnap-presentation.js';
+import { undoLightState } from './js/nethack/livesnap-queues.js';
+import { mayStartLevelTravel, undoKeyBindings } from './js/nethack/livesnap-options.js';
 import { gameGlobals } from './js/nethack/livesnap-state.js';
 
 import { createCallbackHistory, canReplayEffect } from './js/nethack/extension-callback-history.js';
@@ -72,6 +74,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     let alteredAllocationLayout = false, rebuildSave = false;
     const retryFromLaunch = {}, reachedRestoredCommand = {};
     const pendingSpaces = [];
+    const preferEscape = { message:false, menu:false };
     let recentCommands = new Map(), spacedCommands = new Map();
     let commandsSinceCapture = 0, alternateRuntime;
     // Before the first command the player may still select a module.
@@ -238,7 +241,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     let redoEditor, editorFrames, parked = false;
     const checkpointInterval = config.jsModules?.length ? 256 : 128;
     let replayPoints = [], nextDeparture = 0, nextPeriodic = checkpointInterval;
-    function rememberReplayPoint(leaving = false, exportedText, overviewFallbacks = []) {
+    function rememberReplayPoint({leaving = false, key, exportedText, overviewFallbacks = [], emptyEntityExtras = []}) {
         if (exportedText) {
             // Keep the first verified export, or one reached by undoing past the oldest checkpoint.
             if (replayPoints.length && (position === history.length - 1 || replayPoints[0].size + exportedText.length > exportBudget
@@ -254,10 +257,18 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             || parked || branchStart !== null || nextKey !== history[position]?.end) return;
         if (config.jsModules?.length) {
             if (!knownSelection || !moduleScope.installed) return;
-        } else if (!history[position].options.enabled || !opened.program.environment.livesnapLevels.size) return;
+        } else {
+            if (!history[position].options.enabled) return;
+            // On the first level, wait for a possible departure before serializing a periodic checkpoint.
+            const env = opened.program.environment;
+            if (!exportedText && !env.livesnapLevels.size && (!key || !mayStartLevelTravel(env, recorderKey(key.charCodeAt(0))))) return;
+        }
         if (!exportedText) {
             nextDeparture = nextKey + 96;
             nextPeriodic = nextKey + checkpointInterval;
+            // A public export can already have retained this pre-departure boundary.
+            if (replayPoints.some(point => point.exportToken === history[position].exportToken
+                && point.extensionIndex === extensionIndex && point.last === extensionCalls[extensionIndex - 1])) return;
         }
         // Level-file writes invalidate heap checkpoints. Keep recent portable
         // checkpoints in descending input order within the shared size budget.
@@ -266,11 +277,17 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             // Portable saves omit host files. Keep the persistent game files alongside the record.
             if (env.changedExternalFile) return;
             const disk = history[position].files ?? JSON.stringify(env.captureFiles(opened.baseline));
-            const text = exportedText ?? serializeLivesnap(opened.program, config, {overviewFallbacks, screen:decodeFrame(history[position].frame),
+            const text = exportedText ?? serializeLivesnap(opened.program, config, {overviewFallbacks, emptyEntityExtras, screen:decodeFrame(history[position].frame),
                 inputSequence:BigInt(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + BigInt(nextKey)});
+            // A replacement character may stand for malformed native bytes. Replay preserves their tty width.
+            if (text.includes('\uFFFD')) return;
             const crash = gameGlobals(env)('gc');
             const crashText = crashTextOptions.map(name => crash[name] ? env.memory.readString(crash[name]) : null);
-            const booleanOptions = env.booleanOptionValues(), size = text.length + disk.length + 2 * booleanOptions.length
+            const utf8Shadow = captureUtf8Shadow(env);
+            const keyBindings = undoKeyBindings(env), lightState = undoLightState(env);
+            // Each tracked binding retains a key, two command addresses, its layout and JS entry storage.
+            const bindingSize = keyBindings.directions.byteLength + keyBindings.order.byteLength + 25 + 96 * keyBindings.changes.length;
+            const booleanOptions = env.booleanOptionValues(), size = text.length + disk.length + 8 * emptyEntityExtras.length + bindingSize + lightState.byteLength + (utf8Shadow?.byteLength ?? 0) + 2 * booleanOptions.length
                 + crashText.reduce((length, value) => length + (value?.length ?? 0), 0);
             if (size > exportBudget || (exportedText && replayPoints.length && replayPoints[0].size + size > exportBudget)) return;
             const record = JSON.parse(text), previousConfig = replayPoints[0]?.record.config;
@@ -279,10 +296,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const parts = validateLivesnap(record, config);
             // A public cemetery fallback can precede NetHack's own overview allocation.
             parts.overviewFallbacks = overviewFallbacks;
+            if (emptyEntityExtras.length) parts.emptyEntityExtras = Float64Array.from(emptyEntityExtras);
             parts.messageWriteSlot = messageHistoryWriteSlot(env);
+            parts.utf8Shadow = utf8Shadow;
             if (env.memory.HEAPU8[env.requireGlobal('clipping')])
                 parts.mapClip = Object.fromEntries(clipBounds.map(name => [name,env.memory.view.getInt32(env.requireGlobal(name),true)]));
-            if (parts.presentation?.displayOptions?.statusHighlightTurns) parts.statusHighlights = captureStatusHighlights(env);
+            captureUndoStatus(env, parts);
             const optionMarkers = env.requireGlobal('options.opt_set_in_config');
             // Public saves canonicalize this host marker even if the module changed it.
             const markers = parts.enabledModules.map(id => [id, structuredClone(store.readState(id, '__host_enabled'))]);
@@ -291,7 +310,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const point = {record, parts, size, disk, exportToken:history[position].exportToken ??= Symbol(),
                 prefix:keys.slice(0,nextKey), frame:history[position].frame, rng:history[position].rng, markers,
                 configuredOptions:env.memory.HEAPU8.slice(optionMarkers, optionMarkers + booleanOptions.length),
-                booleanOptions, crashText, crashUrlMax:crash.crash_urlmax, travelMode:flags.getloc_travelmode,
+                keyBindings, lightState, booleanOptions, crashText, crashUrlMax:crash.crash_urlmax, travelMode:flags.getloc_travelmode,
                 terrainFlags:terrainBuilderFlags.map(name=>env.memory.HEAPU8[env.requireGlobal(name)]),
                 reflections:env.captureReflections?.(), extensionIndex, last:extensionCalls[extensionIndex - 1]};
             let retainedSize = size;
@@ -505,9 +524,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (storage && files === undefined) files = JSON.stringify(opened.program.environment.captureFiles(opened.baseline));
             const env = opened.program.environment, wait = env.waitingForSpace;
             if (wait.page) env.pendingTextPage = wait.page;
-            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary });
+            const kind = !usesExtensions() && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
+            const predicted = preferEscape[kind] ? '\x1b' : wait.previewKey;
+            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary, kind, predicted });
             phase = 'terminal';
-            keys += wait.previewKey;
+            keys += predicted;
         }
         if (nextKey === keys.length) {
             delete waiting.travelCursor;
@@ -621,6 +642,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     if (JSON.stringify(env.captureFiles(opened.baseline)) !== pointBeforeWrite.disk)
                         throw new Error('Replay checkpoint changed persistent files');
                 }
+                undoKeyBindings(env, pointBeforeWrite.keyBindings);
+                undoLightState(env, pointBeforeWrite.lightState);
                 files = pointBeforeWrite.disk;
                 env.state('rnd').rng_call_count = pointBeforeWrite.rng;
                 for (const [id, value] of pointBeforeWrite.markers)
@@ -718,7 +741,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 if (error.finishTurn && error.canFinishTurn())
                     return advance(false, error.finishTurn);
                 if (rewindCommand()) {
-                    if (error.boundary === 'event:level_leave') rememberReplayPoint(true);
+                    if (error.boundary === 'event:level_leave') rememberReplayPoint({leaving:true});
                     return advance(true);
                 }
                 opened = phase = undefined;
@@ -808,7 +831,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             step(key) {
                 if (closed || phase === 'terminal') throw Error('NetHack session has ended');
                 if (typeof key !== 'string' || key.length !== 1) throw TypeError('Expected one key');
-                rememberReplayPoint();
+                rememberReplayPoint({key});
                 if (pendingSpaces.length) {
                     const head = pendingSpaces[0], offset = keys.length - pendingSpaces.length;
                     const nextPage = key === '>' && head.wait.nextPageStays;
@@ -819,22 +842,24 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         return {...head.observation,rng:[],animationFrames:[]};
                     }
                     const code = recorderKey(key.charCodeAt(0));
+                    if (head.kind && (code === 10 || code === 27 || code === 32)) preferEscape[head.kind] = code === 27;
+                    const defaultPrediction = head.predicted === head.wait.previewKey;
                     // The unobserved cancellation flag belonged to a now-destroyed
                     // read-only window. Preserve the actual tty response and input tape.
-                    const closedPage = pendingSpaces.length === 1 && pendingPhase === 'command'
+                    const closedPage = defaultPrediction && pendingSpaces.length === 1 && pendingPhase === 'command'
                         && head.wait.page?.destroyed && (code === 10 || code === 27) && head.wait.acknowledge(code);
                     // The file reader only tests for Escape between pages. The next
                     // wait in that window resets morc before reading another key.
                     const page = head.wait.page;
-                    const pageReturn = code === 10 && page?.file && page.destroyed === undefined
+                    const pageReturn = defaultPrediction && code === 10 && page?.file && page.destroyed === undefined
                         && pendingSpaces[1]?.wait.page?.window === page.window;
                     // The next message wait resets morc. At a map cursor, retain the actual menu key.
                     const cursorAfterMenu = pendingSpaces.length === 1 && pendingPhase === 'prompt' && !!waiting.travelCursor;
-                    const menuSpace = code === 32 && (pendingSpaces[1]?.wait.message || cursorAfterMenu)
+                    const menuSpace = defaultPrediction && code === 32 && (pendingSpaces[1]?.wait.message || cursorAfterMenu)
                         && head.wait.acceptMenuSpace(cursorAfterMenu);
-                    const acknowledged = menuSpace || pageReturn || head.wait.acceptMessageReturn(code);
-                    const sameKey = code === head.wait.previewKey.charCodeAt(0);
-                    if ((sameKey && key !== head.wait.previewKey) || closedPage || acknowledged) {
+                    const acknowledged = menuSpace || pageReturn || (defaultPrediction && head.wait.acceptMessageReturn(code));
+                    const sameKey = code === head.predicted.charCodeAt(0);
+                    if ((sameKey && key !== head.predicted) || closedPage || acknowledged) {
                         keys = keys.slice(0,offset) + key + keys.slice(offset+1);
                     }
                     if (sameKey || closedPage || acknowledged) {
@@ -924,8 +949,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         } else if (error !== waiting) throw error;
                     }
                 }
-                const overviewFallbacks = [];
-                const serialized = serializeLivesnap(opened.program, config, { overviewFallbacks, inputSequence: BigInt(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + BigInt(keys.length),
+                const overviewFallbacks = [], emptyEntityExtras = [];
+                const serialized = serializeLivesnap(opened.program, config, { overviewFallbacks, emptyEntityExtras, inputSequence: BigInt(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + BigInt(keys.length),
                     screen: decodeFrame(point.frame) });
                 if (serialized.length <= exportBudget) {
                     for (const [prior, text] of exportedPoints) {
@@ -933,7 +958,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         exportedPoints.delete(prior);
                         exportSize -= text.length;
                     }
-                    rememberReplayPoint(false, serialized, overviewFallbacks);
+                    rememberReplayPoint({exportedText:serialized, overviewFallbacks, emptyEntityExtras});
                     exportedPoints.set(token, serialized);
                     exportSize += serialized.length;
                 }

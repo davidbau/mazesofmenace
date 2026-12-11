@@ -4379,7 +4379,9 @@ export function rhack(key, commandInput)
                     try { res = C.callProc(func, "int (void)"); }
                     catch (error) {
                         const cursor = error?.travelCursor;
-                        if (cursor?.finishTravel && !prefix_seen && func == C.functionPointer("dotravel"))
+                        if (cursor?.cancelLook && !prefix_seen && func == C.functionPointer("doquickwhatis"))
+                            cursor.finishDispatch = () => { res = cursor.cancelLook(); finishResult(); };
+                        else if (cursor?.finishTravel && !prefix_seen && func == C.functionPointer("dotravel"))
                             cursor.finishDispatch = choice => { res = cursor.finishTravel(choice); finishResult(); };
                         throw error;
                     }

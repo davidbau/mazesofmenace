@@ -161,7 +161,7 @@ export const MONSTER = mapped('monster', {
     alignmentValue: 'malign', movement: 'movement', speed: ['mspeed', [1, 0, 2]], intrinsicSpeed: ['permspeed', [1, 0, 2]],
     lastMove: 'mlstmv', specialCooldown: 'mspec_used', eatingTurns: 'meating', tameness: 'mtame',
     fleeTurns: 'mfleetim', blindTurns: 'mblinded', frozenTurns: 'mfrozen',
-    strategy: ['mstrategy', { enc: v => String(v >>> 0), dec: w => Number(w) | 0 }],
+    strategy: ['mstrategy', { enc: v => String(v < 0 ? v >>> 0 : v ?? 0), dec: w => Number(w) }],
     trapKnowledge: 'mtrapseen', intrinsicResistances: 'mintrinsics', extrinsicResistances: 'mextrinsics',
     observedHeroResistances: 'seen_resistance',
     statuses: ['', {

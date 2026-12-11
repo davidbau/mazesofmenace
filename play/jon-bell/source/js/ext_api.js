@@ -1,4 +1,5 @@
 import { object_material } from './mkobj_erosion_meta.js';
+import { frameTextUtf8 } from './frame_utf8.js';
 // ext_api.js — the bound `api` surface that extension modules call during
 // install(api), build(api), and gameplay hooks (phase2/extensions/API.md).
 //
@@ -78,7 +79,7 @@ import { levltyp } from './wizcmds.js';
 import { isok, IS_DOOR, IS_WALL, ACCESSIBLE, TEMP_LIT, In_endgame, In_sokoban, A_DEX, A_CHA, OBJ_FLOOR, OBJ_FREE,
     STONE, VWALL, HWALL, DBWALL, TREE, SDOOR, POOL, MOAT, IRONBARS, DOOR, CORR, ROOM, STAIRS, LADDER,
     FOUNTAIN, THRONE, SINK, ALTAR, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED,
-    ONAME, MGIVENNAME, COLNO, ROWNO, OBJ_INVENT, W_WEP, W_SWAPWEP, W_QUIVER,
+    COLNO, ROWNO, OBJ_INVENT, W_WEP, W_SWAPWEP, W_QUIVER,
     MIGR_RANDOM, MIGR_NOBREAK, MIGR_EXACT_XY, LR_UPTELE, NO_MINVENT, MM_NOMSG, MM_ANGRY, GP_AVOID_MONPOS,
     ACH_SOKO_PRIZE, SYM_PCHAR } from './const.js';
 import * as SPLEV from './sp_lev.js';
@@ -97,7 +98,7 @@ function semanticObjectView(obj) {
         oid: obj.o_id, id: type?.name ?? OC_NAME[obj.otyp], type: type?.id ?? OC_NAME[obj.otyp],
         quantity: obj.quan, class: def_oc_syms_chars[obj.oclass],
         material: MATERIAL_NAMES[object_material(obj)],
-        called: ONAME(obj) || null, eroded: obj.oeroded | 0,
+        called: frameTextUtf8(obj.oextra?.oname) ?? null, eroded: obj.oeroded | 0,
         artifact: ext_artifact(obj)?.id ?? null,
         locked: !!obj.olocked, broken: !!obj.obroken,
     };
@@ -105,11 +106,13 @@ function semanticObjectView(obj) {
 
 function semanticMonsterView(mon) {
     const mndx = mon.mnum ?? mon.mndx, name = monPmname(mndx, 0);
-    return { mid: mon.m_id, name, type: ext_mon(mndx)?.id ?? name, called: MGIVENNAME(mon) || null,
+    return { mid: mon.m_id, name, type: ext_mon(mndx)?.id ?? name, called: frameTextUtf8(mon.mextra?.mgivenname) ?? null,
         x: mon.mx, y: mon.my, peaceful: !!mon.mpeaceful, tame: !!mon.mtame };
 }
 
 const require_ok = (ok, msg) => { if (!ok) throw new TypeError(msg); };
+// Native text buffers hold one UTF-8 byte per JS character.
+const native_text = (text) => Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join('');
 const obj_chain = (first) => chain(first, 'nobj');
 const mon_chain = (first) => chain(first, 'nmon');
 const live_monsters = () => mon_chain(game.fmon).filter((m) => m.mhp > 0);
@@ -235,6 +238,7 @@ Object.assign(ext_views, { monster: semanticMonsterView, object: semanticObjectV
 // api.selection.area is the engine's own and passes as it is.
 const selections = new WeakSet();
 function levelDesignLuaValue(value) {
+    if (typeof value === 'string') return native_text(value);
     if (value === null || typeof value !== 'object' || selections.has(value)) return value;
     const table = new LuaTable();
     for (const [key, member] of Object.entries(value))
@@ -325,8 +329,8 @@ const OPERATIONS = {
     moves: () => game.moves,
     rn2: (_, n) => rn2(n),
     displayRn2: (_, n) => rn2_on_display_rng(n),
-    pline: (_, text) => pline('%s', text),
-    yn: (_, q) => yn_function(q, 'yn', 'n', false),
+    pline: (_, text) => pline('%s', native_text(text)),
+    yn: (_, q) => yn_function(native_text(q), 'yn', 'n', false),
     hero: (_, oid) => {
         const { u } = game;
         const view = {
@@ -420,7 +424,7 @@ const OPERATIONS = {
         require_ok(!on_level(level, game.u.uz) && typeof message === 'string' && (at === undefined || map_pair(at)), 'bad transfer');
         if (game.ext.transfer) return false;
         game.ext.transfer = { at: at ?? null };
-        schedule_goto(level, 0, null, message || null);
+        schedule_goto(level, 0, null, message ? native_text(message) : null);
         return true;
     },
     passage: (_, text) => {
@@ -560,7 +564,7 @@ const OPERATIONS = {
     'monster.inventory': (mod, mid) => obj_chain(ownedModuleMonsterBySemanticId(mod, mid)?.minvent).map(semanticObjectView),
     'monster.name': withOwnedModuleMonsterAsync((mon, text) => {
         if (!text) return false;
-        christen_monst(mon, text);
+        christen_monst(mon, String.fromCharCode(...new TextEncoder().encode(text).slice(0, 63)));
         newsym(mon.mx, mon.my);
         return true;
     }),

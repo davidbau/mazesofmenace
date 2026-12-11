@@ -270,7 +270,7 @@ export function createNativeMonState(services,layout,state={itermonarr:0,itermon
  env.flaming=(ptr)=>(((ptr) == env.mons[env.PM_FIRE_VORTEX] || (ptr) == env.mons[env.PM_FLAMING_SPHERE] || (ptr) == env.mons[env.PM_FIRE_ELEMENTAL] || (ptr) == env.mons[env.PM_SALAMANDER]));
  env.weirdnonliving=(ptr)=>((env.is_golem(ptr) || (ptr).mlet == env.S_VORTEX));
  env.monmax_difficulty=(levdif)=>(Math.trunc(env.int((levdif) + env.u.ulevel) / 2));
- env.what_mon=(mon,rng)=>((env.Hallucination ? env.random_monster(rng) : mon));
+ env.what_mon=(mon,rng)=>env.Hallucination ? env.random_monster(rng) : (environment.extensionTypes?.find('monster',mon)?.baseIndex ?? mon);
  env.distu=(xx,yy)=>(env.dist2(env.coordxy(xx), env.coordxy(yy), env.u.ux, env.u.uy));
  env.likes_gems=(ptr)=>((((ptr).mflags2 & env.M2_JEWELS) != 0n));
  env.is_obj_mappear=(mon,otyp)=>((env.M_AP_TYPE(mon) == env.M_AP_OBJECT && (mon).mappearance == (otyp)));

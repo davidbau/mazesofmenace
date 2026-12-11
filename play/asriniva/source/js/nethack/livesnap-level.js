@@ -86,8 +86,11 @@ const orientedTerrain=typ=>(typ>=1&&typ<=12)||typ===14||typ===19||typ===22||typ=
 
 export function readMap(level, lastSeen) {
     const width=80,height=21, columns={},memory={};
+    const locations=level.locations;
+    const tiles=Array.from({length:width},(_,x)=>locations[x]);
+    const seen=Array.from({length:width},(_,x)=>lastSeen[x]);
     for(let y=0;y<height;y++)for(let x=0;x<width;x++) {
-        const tile=level.locations[x][y], i=y*width+x, typ=tile.typ, flags=tile.flags;
+        const tile=tiles[x][y], i=y*width+x, typ=tile.typ, flags=tile.flags;
         const secret=typ===14;
         function column(key,value,zero,group=columns){
             if(value===zero)return;
@@ -104,7 +107,7 @@ export function readMap(level, lastSeen) {
         column('seenDirections',tile.seenv,0);column('roomEdge',!!tile.edge,false);
         if(tile.roomno>=3)column('room','room:'+(tile.roomno-3),null);
         else if(tile.roomno)column('roomMembershipSearch',enumKey('roomMembershipSearch',tile.roomno),null);
-        const last=lastSeen[x][y];
+        const last=seen[x][y];
         column('lastSeenTerrain',last<0?'stone':enumKey('terrain',last),'stone',memory);
         (memory.rememberedGlyph??=[]).push(glyphRecord(tile.glyph));
     }
@@ -114,8 +117,11 @@ export function readMap(level, lastSeen) {
 export function writeMap(level, lastSeen, map) {
     if (map.width !== 80 || map.height !== 21 || map.cellOrder !== 'row-major-yx')
         throw Error('Unsupported NetHack map dimensions or cell order');
+    const locations=level.locations;
+    const tiles=Array.from({length:map.width},(_,x)=>locations[x]);
+    const seen=Array.from({length:map.width},(_,x)=>lastSeen[x]);
     for(let y=0;y<21;y++)for(let x=0;x<80;x++){
-        const j=80*y+x,tile=level.locations[x][y];
+        const j=80*y+x,tile=tiles[x][y];
         const val=(key,zero)=>map.columns[key]?.[j]??zero;
         const typ=enumIndex('terrain',val('terrain','stone'));
         tile.typ=typ;
@@ -129,10 +135,12 @@ export function writeMap(level, lastSeen, map) {
         tile.candig=Number(val(typ===14?'arborealSecretDoor':'digDownAllowed',false));
         tile.lit=Number(val('lit',false));tile.waslit=Number(val('wasLit',false));
         tile.seenv=val('seenDirections',0);tile.edge=Number(val('roomEdge',false));
-        if(val('room') && val('roomMembershipSearch'))throw TypeError('Conflicting Livesnap room membership');
-        tile.roomno=val('room')?Number(val('room').slice(5))+3:
+        const room=val('room');
+        if(room && val('roomMembershipSearch'))throw TypeError('Conflicting Livesnap room membership');
+        tile.roomno=room?Number(room.slice(5))+3:
             val('roomMembershipSearch')?enumIndex('roomMembershipSearch',val('roomMembershipSearch')):0;
-        lastSeen[x][y]=enumIndex('terrain',map.memory.lastSeenTerrain?.[j]??'stone');
+        if(room && (tile.roomno<3 || room!=='room:'+(tile.roomno-3)))throw TypeError('Invalid Livesnap tile room ID');
+        seen[x][y]=enumIndex('terrain',map.memory.lastSeenTerrain?.[j]??'stone');
         tile.glyph=glyphNumber(map.memory.rememberedGlyph?.[j]??{kind:'unexplored'});
     }
 }
@@ -319,9 +327,16 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     const exclusions=[];
     for(let p=G('sve').exclusion_zones;p;p=p.next)exclusions.push({type:exclusionTypes[p.zonetype],rectangle:rect(p)});
     const waterLevel = readBubbles(env,inactive);
+    const arrival = {upDestination:dest(G('svu').updest),downDestination:dest(gd.dndest)};
+    const defaults = env.importedArrivalDefaults?.get(identity.levelId);
+    if (defaults) for (const [key,{area,exclusionArea}] of Object.entries(arrival)) {
+        if (defaults[key] != null || Object.values(area).some(Boolean) || Object.values(exclusionArea).some(Boolean)) continue;
+        if (Object.hasOwn(defaults,key)) arrival[key] = null;
+        else delete arrival[key];
+    }
     return {...waterLevel&&{waterLevel},...exclusions.length&&{exclusions},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,levelId:identity.levelId,partId:identity.levelId,
         lastActiveMove:String(G('svm').moves),regionAllocationCapacity:inactive?G('svn').n_regions:G('gm').max_regions,flags,
-        arrival:{upDestination:dest(G('svu').updest),downDestination:dest(gd.dndest)},
+        arrival,
         map:readMap(level,locations.lastseentyp),doors,rooms,roomOrder,entities,ordering,
         heroTrack:{capacity:slots.length,count:track.utcnt,nextIndex:track.utpnt,slots},specialState:{kind:'none',data:{}}};
 }

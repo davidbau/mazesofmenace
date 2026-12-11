@@ -23,6 +23,68 @@ export function optionLines(env,counter,writer) {
     });
 }
 
+export function mayStartLevelTravel(env, byte) {
+    const fields = cmdAbi.records.Cmd_bind.fields, view = env.memory.view;
+    const pointer = at => Number(view.getBigUint64(at, true));
+    for (let at = Number(gameGlobals(env)('gc').Cmd.cmdbinds); at; at = pointer(at + fields.next.offset)) {
+        if (view.getUint8(at + fields.key.offset) !== byte) continue;
+        const command = pointer(at + fields.cmd.offset);
+        if (!command) return false;
+        const name = env.memory.readString(pointer(command + cmdAbi.records.ext_func_tab.fields.ef_txt.offset));
+        return name === '#' || name === 'up' || name === 'down' || name === 'wizlevelport';
+    }
+    return false;
+}
+
+// Native reset_commands keeps the commands hidden by movement keys until the layout changes.
+export function undoKeyBindings(env, saved) {
+    const base = env.requireGlobal('extcmdlist'), space = env.requireGlobal('cmd.update_rest_on_space.restonspace');
+    const directionSlots = () => new BigUint64Array(env.memory.buffer, env.requireGlobal('cmd.reset_commands.back_dir_cmd'), 24);
+    const underSpace = env.requireGlobal('cmd.update_rest_on_space.unrestonspace');
+    const cmd = gameGlobals(env)('gc').Cmd;
+    const fields = cmdAbi.records.Cmd_bind.fields, nodes = new Map();
+    let view = env.memory.view;
+    for (let p = Number(cmd.cmdbinds); p; p = Number(view.getBigUint64(p + fields.next.offset, true)))
+        nodes.set(view.getUint8(p + fields.key.offset), p);
+    const isEmpty = p => {
+        if (view.getBigUint64(p + fields.cmd.offset, true)) return false;
+        if (view.getUint8(p + fields.userbind.offset) || view.getBigUint64(p + fields.param.offset, true))
+            throw Error('Unexpected empty command binding');
+        return true;
+    };
+    if (!saved) return {base, space, initiator: cmd.extcmd_char, directions: directionSlots().slice(),
+        order: Uint16Array.from(nodes, ([key,p]) => key + (isEmpty(p) ? 256 : 0) + (view.getUint8(p + fields.userbind.offset) ? 512 : 0)),
+        underSpace: Number(env.memory.view.getBigUint64(underSpace, true)), changes: [...(env.commandBindingChanges ?? [])]};
+    // cmd_from_func selects the first printable alias. Layout changes can also leave empty nodes.
+    let next = 0;
+    for (let i = saved.order.length - 1; i >= 0; --i) {
+        const entry = saved.order[i], key = entry & 255, empty = !!(entry & 256);
+        let p = nodes.get(key);
+        if (p ? isEmpty(p) !== empty : !empty) throw Error('Replay checkpoint changed command binding');
+        if (!p) {
+            p = env.memory.calloc(1, cmdAbi.records.Cmd_bind.size);
+            if (!p) throw Error('Unable to restore empty command binding');
+            view = env.memory.view;
+            view.setUint8(p + fields.key.offset, key);
+        }
+        nodes.delete(key);
+        view.setUint8(p + fields.userbind.offset, Number(!!(entry & 512)));
+        view.setBigUint64(p + fields.next.offset, BigInt(next), true);
+        next = p;
+    }
+    for (const p of nodes.values()) {
+        if (!isEmpty(p)) throw Error('Replay checkpoint added command binding');
+        env.memory.free(p);
+    }
+    cmd.cmdbinds = next;
+    cmd.extcmd_char = saved.initiator;
+    const relocate = p => !p ? 0 : p === saved.space ? space : base + (p - saved.base);
+    directionSlots().set(saved.directions.map(p => BigInt(relocate(Number(p)))));
+    env.memory.view.setBigUint64(underSpace, BigInt(relocate(saved.underSpace)), true);
+    env.commandBindingChanges = new Map(saved.changes.map(([key, {original, command, layout}]) =>
+        [key, {original: relocate(original), command: relocate(command), layout}]));
+}
+
 export function readOptions(env) {
     const G=gameGlobals(env), f=G('flags','struct flag'), i=G('iflags','struct instance_flags');
     const text=a=>env.memory.readString(a.address);

@@ -1,3 +1,4 @@
+import { pendingRegionExtension, readPendingRegions } from './livesnap-regions.js';
 import { readPendingTransfer, pendingTransferExtension } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
@@ -18,17 +19,18 @@ import { readHistory,readPresentation } from './livesnap-presentation.js';
 const ruleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
 const partRef=(id,format)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
-function collectLevel(env, levelOnly) {
+function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undefined) {
     const G=gameGlobals(env), u=G('u','struct you'), ledger=Number(env.resolve('ledger_no')(u.uz.address));
     const levelId='level:'+ledger;
     const identity={levelId,ledger,depth:Number(env.resolve('depth')(u.uz.address)),
         dungeon:env.memory.readString(G('svd').dungeons[u.uz.dnum].dname.address)};
-    const level=readCurrentLevel(env,ruleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly});
+    const level=readCurrentLevel(env,ruleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly,emptyEntityExtras});
     const descriptions=readMapDescriptions(env,levelId);
     if(descriptions)(level.extensions??={})[mapDescriptionExtension]=descriptions;
     const queues=readQueues(env,levelId,data,levelOnly);
     Object.assign(level.entities,data.levelEntities);
     Object.assign(level.ordering,data.levelOrdering);
+    if(levelOnly && emptyEntityExtras.length)queues.emptyEntityExtras=Float64Array.from(emptyEntityExtras);
     if(levelOnly)Object.assign(queues,{billObjects:data.billObjects,billRecords:data.billRecords});
     return {level,data,queues};
 }
@@ -55,10 +57,10 @@ export function exportLivesnap(program,config,options) {
     return JSON.parse(serializeLivesnap(program,config,options));
 }
 
-export function serializeLivesnap(program,config,{inputSequence=0,screen,overviewFallbacks}={}) {
+export function serializeLivesnap(program,config,{inputSequence=0,screen,overviewFallbacks,emptyEntityExtras}={}) {
     const env=program.environment,G=gameGlobals(env), f=G('flags','struct flag');
     const text=p=>decodeNativeText(env.memory.readString(p.address));
-    const {level,data,queues}=collectLevel(env,false),levelId=level.levelId, world=transferWorld(env);
+    const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env);
     const parts=new Map(env.livesnapLevels);
     parts.set(levelId,level);
     for(const part of parts.values())if(part instanceof Error)throw part;
@@ -98,6 +100,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,overvie
     const batches=[queues,...[...parts.values()].filter(p=>p.levelId!==levelId)
         .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>env.livesnapQueues?.get(p.levelId)).filter(Boolean)];
     for(const batch of batches){
+        if(emptyEntityExtras && batch.emptyEntityExtras)for(const id of batch.emptyEntityExtras)emptyEntityExtras.push(id);
         if(batch.billObjects?.length){
             Object.assign(global.entities.objects??={},batch.billRecords);
             (global.ordering.billObjects??=[]).push(...batch.billObjects);
@@ -117,6 +120,8 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,overvie
     const extensionState=env.extensions?.exportState();
     if(extensionState)global.extensions['ai.mazesofmenace.phase2.modules.v1']=extensionState;
     if (env.pendingExtensionTransfer) global.extensions[pendingTransferExtension] = readPendingTransfer(env);
+    const pendingRegions = readPendingRegions(env,G);
+    if (pendingRegions) global.extensions[pendingRegionExtension] = pendingRegions;
     const requirements=new Set();
     for(const part of [global,...parts.values()]){
         for(const key of Object.keys(part.extensions??{}))requirements.add(key);

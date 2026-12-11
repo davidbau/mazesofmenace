@@ -1,7 +1,7 @@
 import { recordNativeRngCaller } from './native/rng-output.js';
 // Boundary transport only; original WORM owns algorithms and private chains.
 import * as worm from '../ported/worm.js';
-import { createWormState, withWormEnvironment } from './bindings/worm.js';
+import { createWormState, createWormEnvironment, withWormEnvironment } from './bindings/worm.js';
 import { withCEnvironment } from '../c-runtime/context.js';
 import abi from './worm-abi.json' with { type: 'json' };
 import { nativeStateFor } from './native/state-bridge.js';
@@ -83,7 +83,7 @@ export function enableWorms(environment, layouts) {
             impossible: bridge.impossible,
             m_at: grid.monsterAt,
             samePtr: (a, b) => a === b,
-            wtails: state.wtails,
+            wtails: createWormEnvironment(bridge, L, state).wtails,
             bool: Number
         };
         const cross = (x1, y1, x2, y2) => worm.worm_cross(x1, y1, x2, y2, context);

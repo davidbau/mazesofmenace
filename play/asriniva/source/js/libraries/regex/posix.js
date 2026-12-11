@@ -348,11 +348,9 @@ class Parser {
   }
 }
 
-// Follow musl's nullable/first/last-position construction. A generic Thompson
-// NFA has different behavior when nullable alternatives contain assertions:
-// TRE selects the first nullable branch for an empty path, and collects the
-// assertions even when a nullable iteration could instead be skipped.
-function compileNfa(root) {
+// TRE selects the first nullable branch and collects assertions even when a
+// nullable iteration is skipped. Linux glibc accepts any matching empty path.
+function compileNfa(root, linux) {
   const states = [];
   const zeroWidth = new WeakMap();
   let transitions = 0;
@@ -360,27 +358,47 @@ function compileNfa(root) {
     if (states.length >= MAX_STATES) fail(REG_ESPACE);
     states.push(state); return states.length - 1;
   };
-  const empty = () => ({ nullable: true, empty: 0, first: [], last: [] });
+  const noAssertions = [0];
+  const empty = () => ({ nullable: true, empty: noAssertions, first: [], last: [] });
   function connect(left, right) {
     for (const from of left) for (const to of right) {
       if (++transitions > MAX_STATES) fail(REG_ESPACE);
       states[from.id].out.push({ id: to.id, assertions: from.assertions | to.assertions });
     }
   }
-  const withAssertions = (positions, assertions) => positions.map(p => ({ id: p.id, assertions: p.assertions | assertions }));
+  // A weaker set of requirements already accepts every boundary a stricter
+  // one accepts. Keep only distinct, nonredundant paths through an empty match.
+  function minimal(masks) {
+    if (masks.includes(0)) return noAssertions;
+    const unique = [...new Set(masks)];
+    return unique.filter(m => !unique.some(n => n !== m && (m & n) === n));
+  }
+  function withAssertions(positions, masks) {
+    if (masks.length === 1) return masks[0] === 0 ? positions :
+      positions.map(p => ({ id: p.id, assertions: p.assertions | masks[0] }));
+    const byPosition = new Map();
+    for (const {id, assertions} of positions) {
+      if (!byPosition.has(id)) byPosition.set(id, new Set());
+      for (const mask of masks) byPosition.get(id).add(assertions | mask);
+    }
+    return [...byPosition].flatMap(([id, paths]) => minimal([...paths]).map(assertions => ({ id, assertions })));
+  }
   function concat(left, right) {
     connect(left.last, right.first);
-    return { nullable: left.nullable && right.nullable, empty: left.empty | right.empty,
+    const nullable = left.nullable && right.nullable;
+    return { nullable, empty: nullable ? minimal(left.empty.flatMap(a => right.empty.map(b => a | b))) : noAssertions,
       first: left.nullable ? [...withAssertions(right.first, left.empty), ...left.first] : left.first,
       last: right.nullable ? [...withAssertions(left.last, right.empty), ...right.last] : right.last };
   }
   function union(left, right) {
-    return { nullable: left.nullable || right.nullable, empty: left.nullable ? left.empty : right.empty,
+    return { nullable: left.nullable || right.nullable,
+      empty: linux && left.nullable && right.nullable ? minimal([...left.empty, ...right.empty]) : left.nullable ? left.empty : right.empty,
       first: [...left.first, ...right.first], last: [...left.last, ...right.last] };
   }
   function iteration(child, min, max) {
     if (max < 0) connect(child.last, child.first);
-    return { ...child, nullable: min === 0 || child.nullable, empty: child.nullable ? child.empty : 0 };
+    return { ...child, nullable: min === 0 || child.nullable,
+      empty: child.nullable && !(linux && min === 0) ? child.empty : noAssertions };
   }
   function characterRepetition(child, min, max) {
     // Each count follows the same chain. Link its allowed endpoints to the
@@ -395,7 +413,7 @@ function compileNfa(root) {
     }
     const last = max < 0 ? [positions.at(-1)] : positions.slice(Math.max(1, min) - 1);
     if (max < 0) connect(last, last);
-    return { nullable: min === 0, empty: 0, first: positions.slice(0, 1), last };
+    return { nullable: min === 0, empty: noAssertions, first: positions.slice(0, 1), last };
   }
   function emit(node) {
     const cached = zeroWidth.get(node);
@@ -409,10 +427,10 @@ function compileNfa(root) {
   function emitUncached(node) {
     switch (node.kind) {
       case 'empty': return empty();
-      case 'assert': return { ...empty(), empty: ASSERTIONS[node.assertion] };
+      case 'assert': return { ...empty(), empty: [ASSERTIONS[node.assertion]] };
       case 'char': {
         const id = add({ ...node, out: [] }), position = { id, assertions: 0 };
-        return { nullable: false, empty: 0, first: [position], last: [position] };
+        return { nullable: false, empty: noAssertions, first: [position], last: [position] };
       }
       case 'capture': return emit(node.child);
       case 'concat': return node.parts.map(emit).reduce(concat);
@@ -445,7 +463,7 @@ function compileNfa(root) {
   }
   const body = emit(root), final = add({ kind: 'match', out: [] });
   const finalPosition = { id: final, assertions: 0 };
-  const result = concat(body, { nullable: false, empty: 0, first: [finalPosition], last: [finalPosition] });
+  const result = concat(body, { nullable: false, empty: noAssertions, first: [finalPosition], last: [finalPosition] });
   return { states, initial: result.first, final };
 }
 
@@ -459,7 +477,7 @@ export function compilePosixRegex(pattern, flags = REG_EXTENDED | REG_NOSUB, nat
   const bytes = cBytes(pattern);
   try {
     const parser = new Parser(bytes, native), root = parser.parse();
-    const compiled = parser.hasBackreference ? {root} : compileNfa(root), handle = Object.freeze({});
+    const compiled = parser.hasBackreference ? {root} : compileNfa(root, parser.linux), handle = Object.freeze({});
     handles.set(handle, { ...compiled, groups: parser.groups });
     return { status: REG_OK, handle, error: posixRegexError(REG_OK) };
   } catch (error) {

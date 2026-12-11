@@ -1832,6 +1832,14 @@ function show_glyph(x,y,glyph, redraw = undefined)
         ? (redraw.appearances[glyph] ??= glyphAppearance(x, y, glyph, 0)) : glyphAppearance(x, y, glyph, 0);
     const cell = C.display_address_instance_globals_g_gbuf(C.gg)
         + (y * 80 + x) * C.sizes["gbuf_entry"];
+    // cls() gave every cell the same starting bytes and marked every row dirty.
+    if (redraw?.cleared && redraw.appearances[glyph]) {
+        if (appearance.bufferedCell !== undefined) {
+            C.copy(cell, appearance.bufferedCell, C.sizes["gbuf_entry"]);
+            return;
+        }
+        appearance.bufferedCell = cell;
+    }
     const previous = C.display_address_gbuf_entry_glyphinfo(cell);
     const oldGlyph = C.display_read_glyphinfo_glyph(previous);
     if (C.display_read_accessibility_data_glyph_updates(C.a11y)

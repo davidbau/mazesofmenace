@@ -612,12 +612,12 @@ export function nomux_putch(ch)
     const row = C.int(display.cury);
     const col = C.int(display.curx);
     if (Number(Boolean(row >= 0 && row < 24 && col >= 0 && col < 80))) {
-        const cells = C.nomuxScreenViews().bytes;
+        const screen = C.nomuxScreenViews(), cells = screen.bytes;
         const at = (row * 80 + col) * 4;
         cells[at] = ch;
-        cells[at + 1] = C.nomux_fg_cur;
-        cells[at + 2] = C.nomux_attr_cur;
-        cells[at + 3] = C.nomux_decgfx_cur;
+        cells[at + 1] = screen.heap8[screen.attributes[0]];
+        cells[at + 2] = screen.heap8[screen.attributes[1]];
+        cells[at + 3] = screen.heap8[screen.attributes[2]];
     }
 }
 

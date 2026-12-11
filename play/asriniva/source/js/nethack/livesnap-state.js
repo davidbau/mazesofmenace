@@ -53,10 +53,12 @@ export function readRng(environment, seed) {
     const bytes = new Uint8Array(8);
     new DataView(bytes.buffer).setBigUint64(0, BigInt(seed), true);
     return { core: encodeStream(core.rng_state), display: encodeStream(display.rng_state),
-        lua: encodeStream(isaac64_init(bytes)) };
+        lua: encodeStream(isaac64_init(bytes)),
+        ...(environment.boundaryReseeding && {boundaryReseeding:environment.boundaryReseeding}) };
 }
 
 export function writeRng(environment, saved) {
+    environment.boundaryReseeding = saved.boundaryReseeding;
     for (const [i, stream] of [saved.core, saved.display].entries()) {
         const ctx = environment.state('rnd').rnglist[i].rng_state;
         const word = hex => BigInt('0x' + hex);

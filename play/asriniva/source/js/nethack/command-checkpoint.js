@@ -34,6 +34,14 @@ function restoreHeapRange(memory, start, pages) {
     }
 }
 
+function copyRngState(state) {
+    const rnglist = state.rnglist.map(stream => {
+        const rng = stream.rng_state;
+        return {...stream, rng_state:{...rng, m:rng.m.slice(), r:rng.r.slice()}};
+    });
+    return {...state, rnglist};
+}
+
 export function captureCommand(program) {
     const env = program.environment, { memory, filesystem } = env;
     // The first monster move can initialize the trap-note buffer after a portable import.
@@ -69,7 +77,7 @@ export function captureCommand(program) {
     const free = structuredClone(memory.available);
     const trackAllocations = () => ({ live, sizes, added: new Set(), resized: new Map() });
     memory.commandAllocationChanges = trackAllocations();
-    const rng = env.state('rnd'), randomState = structuredClone(rng);
+    const rng = env.state('rnd'), randomState = copyRngState(rng);
     const owner = nativeStateFor(env);
     const repeat = structuredClone(owner.repeatCommands.entries), messages = { ...owner.plineState };
     const history = owner.toplHistory, moves = history.moves.slice(), pending = history.pendingMove;
@@ -94,11 +102,18 @@ export function captureCommand(program) {
             if (stream.node.type !== 'file' || (stream.flags & 3) !== 0) return false;
             readFd = fd;
         }
-        // A retained future can extend the same lookup prefix. A divergent
-        // stack or an unretained checkpoint still requires normal replay.
-        if (luaReads[readCount - 1] !== lastRead && (!retainedReads || luaReads.length >= readCount
-            || luaReads.at(-1) !== retainedReads[luaReads.length - 1])) return false;
+        // Replaying to the redo editor can recreate the same raw reads with new closures.
+        const compareReads = luaReads[readCount - 1] !== lastRead;
+        const overlap = Math.min(readCount, luaReads.length);
+        if (compareReads) {
+            if (!retainedReads) return false;
+            for (let i = 0; i < overlap; i++) {
+                const live = luaReads[i], saved = retainedReads[i];
+                if (live !== saved && live.identity.some((field,j) => field !== saved.identity[j])) return false;
+            }
+        }
         if (!restoreStack()) return false;
+        if (compareReads) for (let i = 0; i < overlap; i++) luaReads[i] = retainedReads[i];
         if (readFd !== undefined) filesystem.close(readFd);
         while (luaReads.length > readCount) luaReads.pop()();
         while (luaReads.length < readCount) {
@@ -140,7 +155,7 @@ export function captureCommand(program) {
             memory.commandAllocationChanges = trackAllocations();
         }
         memory.available = structuredClone(free);
-        Object.assign(rng, structuredClone(randomState));
+        Object.assign(rng, copyRngState(randomState));
         Object.assign(owner.plineState, messages);
         owner.repeatCommands.entries = structuredClone(repeat);
         history.moves = moves.slice();

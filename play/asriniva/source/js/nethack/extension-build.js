@@ -48,7 +48,39 @@ function roomView(env,ptr,getTypeName) {
         lit:!!r.rlit, irregular:!!r.irregular, needjoining:!!r.needjoining, type:env.memory.readString(getTypeName())};
 }
 
+function entityType(installed,nativeTypes,name,values,label = name) {
+    if (!values[0]?.id?.includes(':')) return;
+    const type = 'mod:' + values[0].id, base = installed.baseKey(name,type);
+    if (!base) throw Error(label + ': unknown ' + type);
+    values[0] = {...values[0],id:nativeTypes ? type : base};
+    return type;
+}
+
+function placeWithContents(env,L,op,label,installed,onClose) {
+    const priorEntity = env.builderEntity, priorClose = env.deferBuilderClose;
+    let created, close, room;
+    env.builderEntity = (kind,ptr) => { if (kind === op.name && ptr) created = ptr; };
+    env.deferBuilderClose = (release,ptr,getTypeName) => {
+        if (!op.hasContents || (op.name === 'region') !== !!ptr) return false;
+        if (ptr) room = roomView(env,ptr,getTypeName);
+        close = release;
+        return true;
+    };
+    try { executeLua(env,L,op.source,label); }
+    finally { env.builderEntity = priorEntity; env.deferBuilderClose = priorClose; }
+    if (op.hasContents) onClose(close);
+    if (op.name === 'region') return room;
+    if (!created) return null;
+    const view = env.builderEntityView(op.name,created);
+    if (op.type) installed.setEntityType(op.name,view.oid ?? view.mid,op.type);
+    return view;
+}
+
 export function runtimeDes(env,G,op) {
+    if (op.name === 'finishEntity') {
+        env.resolve(op.kind === 'monster' ? 'spo_end_moninvent' : 'spo_pop_container')();
+        return;
+    }
     if (op.name === 'finishRegion') {
         env.resolve('add_doors_to_room')(Number(G('svr').rooms[op.index]));
         return;
@@ -62,6 +94,11 @@ export function runtimeDes(env,G,op) {
         env.services.memset(coder,0,size);
         try {
             [gc.coder,gx.xstart,gx.xsize,gy.ystart,gy.ysize] = [coder,0,80,0,21];
+            if (op.name === 'object' || op.name === 'monster') {
+                let close = false;
+                const entity = placeWithContents(env,L,op,op.name,env.extensions.installed,release => { close = !!release; });
+                return {entity,close};
+            }
             if (op.hasContents) {
                 let created;
                 const prior = env.deferBuilderClose;
@@ -94,10 +131,24 @@ function makeArea(bounds,apply) {
     return handle;
 }
 
-export function runtimeMapBuilderApi(apply) {
+export function runtimeMapBuilderApi(apply,env) {
+    const place = name => async (...values) => {
+        const type = entityType(env.extensions.installed,!!env.extensionTypes,name,values);
+        const field = name === 'monster' ? 'inventory' : 'contents', callback = values[0]?.[field];
+        const hasContents = typeof callback === 'function';
+        if (hasContents) values[0] = {...values[0],[field]:true};
+        const {entity,close} = await apply({...desOperation(name,values),type,hasContents});
+        try {
+            if (hasContents && entity) await callback(entity);
+            return entity;
+        } finally {
+            if (close) await apply({name:'finishEntity',kind:name});
+        }
+    };
     return {
-        des:{...Object.fromEntries(['door','engraving','exclusion','feature','ladder','level_flags','level_init','non_diggable','non_passwall','stair','terrain'].map(name=>
+        des:{...Object.fromEntries(['door','engraving','exclusion','feature','ladder','level_flags','level_init','levregion','map','non_diggable','non_passwall','stair','teleport_region','terrain'].map(name=>
             [name,async (...values)=>apply(desOperation(name,values))])),
+            object:place('object'), monster:place('monster'),
             async region(...values) {
                 const callback = values[0]?.contents;
                 if (typeof callback !== 'function') return apply(desOperation('region',values));
@@ -139,28 +190,7 @@ export function buildExtensionLevel(env, L, filename, installed, moduleId, level
             return;
         }
         if (op.name !== 'object' && op.name !== 'monster' && !op.hasContents) return executeLua(env,L,op.source,filename,op);
-        let created, close, room;
-        env.builderEntity = (kind,ptr) => {
-            if (kind === op.name && ptr) created = ptr;
-        };
-        env.deferBuilderClose = (release, roomPtr, getTypeName) => {
-            if (!op.hasContents || (op.name === 'region') !== !!roomPtr) return false;
-            if (roomPtr) room = roomView(env,roomPtr,getTypeName);
-            close = release;
-            return true;
-        };
-        try {
-            executeLua(env,L,op.source,filename);
-        } finally {
-            delete env.builderEntity;
-            delete env.deferBuilderClose;
-        }
-        if (op.hasContents) closeContents.push(close);
-        if (op.name === 'region') return room;
-        if (!created) return null;
-        const view = env.builderEntityView(op.name, created);
-        if (op.type) installed.setEntityType(op.name, view.oid ?? view.mid, op.type);
-        return view;
+        return placeWithContents(env,L,op,filename,installed,close => closeContents.push(close));
     }
     async function execute(entry, history) {
         const ops = [], nativeTypes = !!env.extensionTypes;
@@ -194,13 +224,7 @@ function runBuilder(filename, installed, moduleId, level, nativeTypes, record) {
             const {x, y, ...rest} = values[0];
             return record({name, spec:{x, y, text:rest.text, glyph:rest.glyph, color:rest.color}});
         }
-        let type;
-        if ((name === 'object' || name === 'monster') && values[0]?.id?.includes(':')) {
-            type = 'mod:' + values[0].id;
-            const base = installed.baseKey(name,type);
-            if (!base) throw Error(filename + ': unknown ' + type);
-            values[0] = {...values[0],id:nativeTypes ? type : base};
-        }
+        const type = (name === 'object' || name === 'monster') ? entityType(installed,nativeTypes,name,values,filename) : undefined;
         const field = name === 'object' || name === 'region' ? 'contents' : name === 'monster' ? 'inventory' : undefined;
         const callback = field && values[0]?.[field];
         if (typeof callback !== 'function') return record({...desOperation(name,values),type});

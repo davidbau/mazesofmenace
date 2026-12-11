@@ -139,6 +139,12 @@ export function enableMthrowu(environment, layouts) {
     const context = callMthrowu(local, L, 'environment');
     local.prototypeGlyphIndex = (kind,index) => environment.extensionTypes?.find(kind,index)?.baseIndex ?? index;
     environment.objectGlyph = p => context.obj_to_glyph(context.object(p),environment.services.rn2_on_display_rng);
+    environment.moduleProjectileGlyph = p => {
+        if (!environment.extensionTypes) return;
+        const obj = context.object(p);
+        if (obj.otyp >= L.NUM_OBJECTS || ((obj.otyp === L.CORPSE || obj.otyp === L.STATUE) && obj.corpsenm >= L.NUMMONS))
+            return environment.objectGlyph(p);
+    };
     // The original header's role mnum is short; this projection uses its measured field.
     context.Role_if = n => ctypes.getField('struct Role', ctypes.locate('struct instance_globals_u',
         environment.requireGlobal('gu'), 'urole').at, 'mnum', 'short') === n;

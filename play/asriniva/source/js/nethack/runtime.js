@@ -40,6 +40,7 @@ export function createJsRuntime(options = {}) {
     const dateBuffer = memory.malloc(15);
     const services = Object.assign({}, libc, clock, {
         LONG_SIZE: 8, PTRBUFCNT: 4, PTRBUFSIZ: 32, PTR_FMT: '%p',
+        pointerPlaceholders: options.pointerPlaceholders,
         LARGEST_INT: JS_RUNTIME_LAYOUTS.strutil.largestInt,
         allocState: { ptrbufidx: 0 },
         panic: (format, ...args) => { throw new CPanic(libc.format(format, ...args)); },

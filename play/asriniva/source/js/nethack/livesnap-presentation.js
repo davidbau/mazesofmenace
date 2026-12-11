@@ -79,6 +79,30 @@ export function messageHistoryWriteSlot(env) {
     return Number(tty(env).window.maxrow);
 }
 
+// g_pututf8 writes to the tty without updating the recorder's four-byte cell.
+export function captureUtf8Shadow(env) {
+    const G = gameGlobals(env);
+    if (G('gs').symset[G('gc').currentgraphics].handling !== layouts.wintty.H_UTF8) return;
+    const at = env.requireGlobal('nomux_buf');
+    return env.memory.HEAPU8.slice(at, at + 24 * 80 * 4);
+}
+
+export function restoreUtf8Shadow(env, bytes) {
+    const at = env.requireGlobal('nomux_buf');
+    return ({curx, cury}) => {
+        if (curx < 0 || curx >= 80 || cury < 0 || cury >= 24) return;
+        const offset = (cury * 80 + curx) * 4;
+        env.memory.HEAPU8.set(bytes.subarray(offset, offset + 4), at + offset);
+    };
+}
+
+export function captureUndoStatus(env, saved) {
+    const G = gameGlobals(env);
+    const power = G('gb').blstats[G('gn').now_or_before_idx][layouts.botl.BL_ENE].rawval.a_int;
+    if (power !== saved.global.hero.energy.current) saved.displayedPower = power;
+    if (saved.presentation?.displayOptions?.statusHighlightTurns) saved.statusHighlights = captureStatusHighlights(env);
+}
+
 export function captureStatusHighlights(env) {
     const gb=gameGlobals(env)('gb'), fields=[];
     for (let index=0;index<layouts.botl.MAXBLSTATS;index++) {
@@ -154,9 +178,12 @@ export function readHistory(env) {
 export function readPresentation(env,history,screen) {
     const G=gameGlobals(env),{display,window}=tty(env), gb=G('gg').gbuf, map=G('svl').level.locations;
     const drawnGlyphs=[];
+    const displayed=env.ctypes.fieldAddress('struct glyphinfo',gb[0][0].glyphinfo.address,'glyph');
+    const remembered=env.ctypes.fieldAddress('struct rm',map[0][0].address,'glyph');
+    const displayStride=env.ctypes.size('gbuf_entry'), mapStride=env.ctypes.size('struct rm'), view=env.memory.view;
     for(let y=0;y<21;y++)for(let x=1;x<80;x++){
-        const glyph=gb[y][x].glyphinfo.glyph;
-        if(glyph!==map[x][y].glyph)drawnGlyphs.push({x,y,glyph:glyphRecord(glyph)});
+        const glyph=view.getInt32(displayed+(y*80+x)*displayStride,true);
+        if(glyph!==view.getInt32(remembered+(x*21+y)*mapStride,true))drawnGlyphs.push({x,y,glyph:glyphRecord(glyph)});
     }
     const messageWindow={};
     if(history.pendingMessage)messageWindow.stagedMessages=[history.pendingMessage.text];

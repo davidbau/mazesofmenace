@@ -45,6 +45,8 @@ function validWaterName(entry) {
     return x1 >= 0 && x1 <= x2 && x2 < 80 && y1 >= 0 && y1 <= y2 && y2 < 21;
 }
 
+// Rebuilt callback installations can share these maps and restore each other's checkpoints.
+const checkpointLabels = new WeakSet();
 export function installExtensions(choices, namespaces, host, recordStateWrite, observeState) {
     const hooks = new Map(), definitions = new Map(), builders = new Map(), notices = [];
     let states = new Map();
@@ -65,13 +67,13 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         const ns = namespaces.get(id);
         if (typeof ns?.install !== 'function') throw new TypeError(id + ': missing install(api)');
         const namespace = ns.content?.namespace ?? null;
-        if (namespace !== null && (!segments.test(namespace) || owners.has(namespace)))
+        if (namespace !== null && (typeof namespace !== 'string' || !segments.test(namespace) || owners.has(namespace)))
             throw new TypeError(id + ': invalid or duplicate namespace');
         if (namespace !== null) owners.add(namespace);
         modules.push({id, version, namespace});
         for (const [kind, records] of [['objects',objectTypes],['monsters',monsterTypes],['artifacts',artifactTypes]]) {
             for (const type of ns.content?.[kind] ?? []) {
-                const [prefix, name, extra] = String(type.id).split(':');
+                const [prefix, name, extra] = typeof type.id === 'string' ? type.id.split(':') : [];
                 if (prefix !== namespace || !segments.test(name ?? '') || extra !== undefined ||
                     records.some(record => record.key === 'mod:' + type.id))
                     throw new TypeError(id + ': invalid or duplicate ' + kind + ' id ' + type.id);
@@ -186,13 +188,15 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         entityType(group, id) { return entities[group]?.get(String(id)); },
         setEntityType(group, id, key) {
             if (!types[group]?.has(key)) throw new TypeError('Unknown extension ' + group + ' ' + key);
+            if (checkpointLabels.has(entities[group])) entities[group] = new Map(entities[group]);
             entities[group].set(String(id), key);
         },
         captureCommand() {
-            const saved = new Map(states), labels = structuredClone(entities);
+            const saved = new Map(states), labels = {...entities};
+            for (const map of Object.values(labels)) checkpointLabels.add(map);
             return () => {
                 for (const [id, value] of saved) states.set(id, value);
-                for (const group of Object.keys(labels)) entities[group] = new Map(labels[group]);
+                Object.assign(entities, labels);
             };
         },
         exportState() {

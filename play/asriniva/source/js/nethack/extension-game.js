@@ -326,7 +326,7 @@ export function extensionGame(env, scope = {}) {
         }
     };
     const asyncEffect = (name,...bound) => async (...args) => effect(name)(...bound,...args);
-    const builderApi = runtimeMapBuilderApi(effect('runtimeDes'));
+    const builderApi = runtimeMapBuilderApi(effect('runtimeDes'),env);
     const passage = text => effect('passage')(passageLines(text));
     env.extensionWaterSupport=(x,y)=>floatingAt(x,y) && !!call('is_pool',x,y);
     const api = {

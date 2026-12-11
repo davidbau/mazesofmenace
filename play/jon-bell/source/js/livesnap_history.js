@@ -33,11 +33,11 @@ const GAME_LOG_ENTRY = mapped('gameLogEntry', {
 });
 
 /** 12.2: the ^P ring, gt.toplines (not yet in the ring) and the game log. */
-function normalizeMessageHistoryText(text, semantic = text) {
+function normalizeMessageHistoryText(text, semantic = text, unwrapped = game._getlin_hist?.has(text)) {
     // update_topl replaces wrapping spaces with newlines in the semantic buffer.
     // getlin/putmsghistory bypass that loop. Terminal cursor skips are spaces.
     let wire = semantic.replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(Number(n)));
-    if (!game._getlin_hist?.has(text)) {
+    if (!unwrapped) {
         // Replaces /\x1b\[(\d+)C/g cursor-right escapes with spaces, then wraps lines >= 80 chars
         // unless exempted by `game._getlin_hist?.has(text)` (getlin/putmsghistory bypass update_topl).
         const rows = [];
@@ -96,12 +96,16 @@ export function restoreMessageHistory(history, messageWindow) {
     // a ring that is not full yet has an oldest-at-next-write entry only as a checkpoint's copy of the standing line
     const copied = history.oldestAtNextWrite && msgs.length < game.iflags.msg_history;
     const lines = [...msgs.slice(copied ? 1 : 0), ...standing && !filedAtNextKey ? [standing] : []];
-    const unwrap = s => s.replace(/\n/g, ' ');
+    // Use an unwrapped buffer only when exporting it reproduces the exact saved text.
+    const unwrap = s => {
+        const flat = s.replace(/\n/g, ' ');
+        return String(normalizeMessageHistoryText(flat, flat, false)) === String(nativeText.enc(s)) ? flat : s;
+    };
     Object.assign(game, {
         _ckptToplSlot: copied ? unwrap(msgs[0].text) : null,
         _ckptToplMove: copied ? nullableInt64.dec(msgs[0].move) : null,
         _msg_history: lines.map(l => unwrap(l.text)),
-        _getlin_hist: new Set([...copied ? [msgs[0]] : [], ...lines].map(l => l.text).filter(t => t.length >= 80 && !t.includes('\n'))),
+        _getlin_hist: new Set([...copied ? [msgs[0]] : [], ...lines].map(l => l.text).filter(t => t.length >= 80 && unwrap(t) === t)),
         _ckptToplHistoryLength: lines.length + Number(filedAtNextKey),
         _msg_moves: lines.map(l => nullableInt64.dec(l.move)),
         _topl_move: nullableInt64.dec(standing?.move ?? null),

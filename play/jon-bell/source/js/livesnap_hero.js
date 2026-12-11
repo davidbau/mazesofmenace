@@ -52,7 +52,7 @@ const levelTransition = {
 };
 const TRAP_KINDS = defs.heroTrapState.properties.kind.enum;
 const heroTrap = {
-    enc: u => ({ kind: u.utrap ? TRAP_KINDS[u.utraptype | 0] : 'none', remainingTurns: u.utrap | 0 }),
+    enc: u => ({ kind: u.utrap ? TRAP_KINDS[u.utraptype | 0] : 'none', remainingTurns: u.utrap ?? 0 }),
     dec: (w, ctx, g, u) => { u.utrap = w.remainingTurns; u.utraptype = Math.max(TRAP_KINDS.indexOf(w.kind), 0); },
 };
 const HUNGER = schemaChoice('hungerState', 'category');

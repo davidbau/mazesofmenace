@@ -391,6 +391,7 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
         for(const [name,f] of [['customerName','customer'],['shopkeeperName','shknam']]){
             if(writing){
                 const bytes=encodeNativeText(r[name]);
+                if(bytes.includes('\0'))throw Error('Invalid Livesnap '+name);
                 if(bytes.length>=p[f].length)throw Error('Shopkeeper name too long');
                 env.memory.writeString(p[f].address,bytes);
             }else r[name]=decodeNativeText(env.memory.readString(p[f].address));
@@ -504,7 +505,11 @@ function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
     }
     if(writing ? row.wormState.kind!=='none' : c.wormno){
         if(['migrating','following','limbo'].includes(row.placement)){
-            if(writing)c.wormno=row.wormState.segmentCount;else row.wormState={kind:'detached segments',segmentCount:c.wormno};
+            if(writing){
+                if(row.wormState.kind!=='detached segments')throw Error('Invalid Livesnap detached worm');
+                c.wormno=row.wormState.segmentCount;
+                if(c.wormno!==row.wormState.segmentCount)throw Error('Invalid Livesnap detached worm length');
+            }else row.wormState={kind:'detached segments',segmentCount:c.wormno};
         }else if(writing){
             if(row.wormState.kind!=='level worm')throw Error('Invalid Livesnap level worm');
             const slot=numericId(row.wormState.wormId,'worm');
@@ -561,7 +566,7 @@ export function restoreStashTree(env, rows, root) {
     return restore(root);
 }
 
-export function readEntities(env, levelId, {levelOnly=false}={}) {
+export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={}) {
     const globals = gameGlobals(env), views = createNativeRecordViews(env);
     const level = globals('svl').level, globalEntities = {}, levelEntities = {}, equipment = {};
     const globalOrdering = {}, levelOrdering = {};
@@ -574,6 +579,8 @@ export function readEntities(env, levelId, {levelOnly=false}={}) {
             seenObjects.add(id);
             (entities.objects ??= {})[id] = row;
             objectState(env,obj,row,typeof placement==='function'?placement(obj):placement,false);
+            const extra = emptyEntityExtras && obj.oextra;
+            if (extra && !extra.oname && !extra.omonst && !extra.omailcmd && !extra.omid) emptyEntityExtras.push(obj.o_id);
             if (obj.cobj) row.contents = objects(obj.cobj,{kind:'contained',container:equipmentRef(id)},entities);
         }
         return nodes.map(objId);
@@ -603,6 +610,9 @@ export function readEntities(env, levelId, {levelOnly=false}={}) {
         for(const mon of mons){
             const row={};
             monsterState(env,mon,row,false,placement);
+            // Negative entries distinguish monsters from objects throughout their unsigned 32-bit ID ranges.
+            if (emptyEntityExtras && mon.mextra && mon.mextra.mcorpsenm === -1 && !Object.keys(row.extra).length)
+                emptyEntityExtras.push(-1 - mon.m_id);
             (entities.monsters??={})[row.id]=row;
             if(row.wormState.kind==='level worm'){
                 const id=row.wormState.wormId,slot=mon.wormno;
@@ -637,7 +647,13 @@ export function readEntities(env, levelId, {levelOnly=false}={}) {
         const ref=obj.leashedMonster;
         if (ref && levelEntities.monsters?.[ref.$ref.split('/').at(-1)]) ref.$ref=levelId+ref.$ref;
     }
-    for (let y=0;y<21;y++) for (let x=0;x<80;x++) {
+    const pileCells = new Set();
+    for (const id of levelOrdering.floorObjects ?? []) {
+        const [x,y] = levelEntities.objects[id].position;
+        pileCells.add(y*80+x);
+    }
+    for (const cell of [...pileCells].sort((a,b)=>a-b)) {
+        const x = cell%80, y = Math.floor(cell/80);
         const head = level.objects[x][y];
         if (head) (levelOrdering.piles ??= []).push({at:[x,y],objects:chain(head,o=>o.v.v_nexthere).map(objId)});
     }

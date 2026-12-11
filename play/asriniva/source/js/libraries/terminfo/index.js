@@ -220,8 +220,11 @@ export class Terminfo {
     if (format === null || format === undefined) return null;
     if (typeof format !== 'string') throw new TypeError('tparm format must be a byte string');
     format = format.split('\0')[0];
-    const params = Array.from({ length: 9 }, (_, i) => typeof parameters[i] === 'string'
-      ? parameters[i].split('\0')[0] : Number(parameters[i] ?? 0) | 0);
+    const params = new Array(9);
+    for (let i = 0; i < params.length; i++) {
+      const value = parameters[i];
+      params[i] = typeof value === 'string' ? value.split('\0')[0] : Number(value ?? 0) | 0;
+    }
     const stack = [];
     const dynamic = new Int32Array(26);
     const pop = () => stack.length ? stack.pop() : 0;

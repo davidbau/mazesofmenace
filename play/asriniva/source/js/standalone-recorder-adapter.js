@@ -4,6 +4,7 @@ import bundledLayouts from './wasm/tu-layouts.json' with { type: 'json' };
 import { setStorageForTesting, vfsReadFile, vfsWriteFile } from './storage.js';
 import { recordingClockEpoch } from './wasm-replay-support.js';
 import { recordingProfile, profileSysconf } from './recording-profile.js';
+import { encodeNativeText } from './nethack/livesnap-state.js';
 import { loadGameAssets } from './nethack/game-assets.js';
 const STATE_PATH = '/teleport-standalone-state.json';
 let loadedData, segmentIndex = 0;
@@ -78,6 +79,7 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
             directories: [profile.home, '/nethack/save'],
             runtime: {
                 extensionTypeCounts,
+                pointerPlaceholders: profile.phase2 === true,
                 libc: { consumeIncompleteHexPrefix: profile.phase2 === true },
                 regexDialect: profile.phase2 ? 'linux' : 'native',
                 randomDevice: profile.randomDevice,
@@ -85,7 +87,7 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
                 filesystem: { caseInsensitive: !profile.phase2 },
                 now: () => epoch * 1000,
                 timeZone: profile.timeZone,
-                unixUsername: profile.username,
+                unixUsername: profile.username && encodeNativeText(profile.username),
                 initialBytes: 1024,
                 maximumBytes: 128 * 1024 * 1024,
                 environment: env
@@ -93,7 +95,7 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
             readKey
         });
         program.environment.phase2 = profile.phase2 === true;
-        program.environment.recordedUserConfigPath = profile.configPath;
+        program.environment.recordedUserConfigPath = profile.configPath && encodeNativeText(profile.configPath);
         program.environment.filesystem.chdir('/nethack');
         const baseline = program.environment.fileBaseline();
         if (previous) program.environment.restoreFiles(previous);

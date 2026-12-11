@@ -58,8 +58,25 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     });
     const local=binding.services,keys=binding.layout,resolve=binding.resolve;
     if(name==='dothrow') {
+        local.moduleProjectileGlyph = obj => environment.moduleProjectileGlyph?.(obj);
         local.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);
         local.moduleProjectileHit = mon => nativeState.extensionAttackMonster?.(mon,'projectile',false);
+    }
+    if(name==='detect') {
+        local.beginObjectDetection = () => {
+            if (!environment.extensionTypes?.groups.object.length) return;
+            const previous = environment.detectedObjectTypes;
+            environment.detectedObjectTypes = new Map();
+            return () => { environment.detectedObjectTypes = previous; };
+        };
+        const mapObject = local.map_object;
+        local.map_object = (ptr, show) => {
+            if (environment.detectedObjectTypes && show) {
+                const obj = nativeState.nativeRecords.record('struct obj',environment.address(ptr));
+                environment.detectedObjectTypes.set(`${obj.ox},${obj.oy}`, obj.otyp);
+            }
+            return mapObject(ptr,show);
+        };
     }
     if(name==='muse') local.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     if(name==='mkmaze') local.selectTeleportSquare = (x,y) => environment.selectTeleportSquare?.(x,y);
@@ -82,11 +99,12 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         local.glyphInfoSize = ctypes.size('struct glyphinfo');
         local.map_glyphinfo = (...args) => environment.resolve('map_glyphinfo')(...args);
     }
+    if(name==='display' || name==='detect')
+        local.extensionGlyphIndex=(group,index)=>environment.extensionTypes?.find(group,index)?.baseIndex ?? index;
     if(name==='display'){
         local.isVaultGuard = mon => ctypes.getField('struct monst', environment.address(mon), 'isgd', 'unsigned int');
         local.extensionReflection = (x,y,glyph) => environment.extensionReflection?.(x,y,glyph) ?? glyph;
         local.refreshReflections = () => environment.refreshReflections?.();
-        local.extensionGlyphIndex=(group,index)=>environment.extensionTypes?.find(group,index)?.baseIndex ?? index;
         if(environment.extensionTableLengths.has(environment.requireGlobal('mons')))local.extensionMonsterColor=(x,y,glyphIndex)=>{
             const types=environment.extensionTypes;
             if(!types)return undefined;

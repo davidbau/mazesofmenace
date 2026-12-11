@@ -145,7 +145,7 @@ function fmt_ptr(ptr)
     if (++C.allocState.ptrbufidx >= C.PTRBUFCNT)
         C.allocState.ptrbufidx = 0;
 
-    C.Sprintf(buf, C.PTR_FMT, ptr);
+    C.Sprintf(buf, C.pointerPlaceholders ? (ptr ? "<ptr>" : "<null>") : C.PTR_FMT, ptr);
     return buf;
 }
 

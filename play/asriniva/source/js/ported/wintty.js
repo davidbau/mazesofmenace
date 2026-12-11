@@ -1437,7 +1437,7 @@ export function process_menu_window(window, cw, resume) {
                     || (Number(!!(Number((count) == C.long((9223372036854775807n / 10n)))
                     && Number((dgt) <= C.long((9223372036854775807n % 10n)))))))))) ? C.long((C.long(((count) * 10n)) + (dgt))) : C.long((-1n)))));
                 if (Number(count < 0n)) /* overflow */
-                    continue;
+                break menu_dispatch;
 /* reset_count is True */
             }
 /*
@@ -2979,6 +2979,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
     ;
 /* Move the cursor. */
     tty_curs(window, x, y);
+    const display = C.ttyDisplay;
     ;
     if (Number(!!((C.tc_lcl_data).tc_ul_hack && Number(ch == 95)))) {
 /* non-destructive underscore */
@@ -2986,9 +2987,9 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         C.backsp();
     }
     if ((C.iflags).use_color) {
-        ((C.ttyDisplay).colorflags = C.NH_BASIC_COLOR);
-        if (Number(color != (C.ttyDisplay).color)) {
-            if (Number((C.ttyDisplay).color != C.NO_COLOR)) C.term_end_color();
+        (display.colorflags = C.NH_BASIC_COLOR);
+        if (Number(color != display.color)) {
+            if (Number(display.color != C.NO_COLOR)) C.term_end_color();
         }
 /* we don't link with termcap.o if NO_TERMS is defined */
         let customColor;
@@ -2996,7 +2997,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
             && C.iflags.colorcount >= 256 && !C.calling_from_update_inventory) {
             if (!(customColor & C.NH_BASIC_COLOR)) {
                 C.term_start_extracolor(customColor, C.glyphColorIndex(glyphinfo));
-                ((C.ttyDisplay).colorflags = C.uint(0));
+                (display.colorflags = C.uint(0));
                 (colordone = C.TRUE);
             }
             else {
@@ -3004,7 +3005,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
             }
         }
         if (Number(!(colordone))) {
-            ((C.ttyDisplay).color = color);
+            (display.color = color);
             if (Number(color != C.NO_COLOR)) C.term_start_color(C.int(color));
         }
     }
@@ -3016,7 +3017,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
     let backgroundColor;
     if (C.iflags.use_color && (frameColor !== undefined || bkglyphinfo)
         && (backgroundColor = frameColor ?? C.glyphFrameColor(bkglyphinfo)) !== C.NO_COLOR) {
-        C.ttyDisplay.framecolor = backgroundColor;
+        display.framecolor = backgroundColor;
         C.term_start_bgcolor(C.int(backgroundColor));
     }
     else if ((special & C.MG_PET) && C.iflags.hilite_pet) {
@@ -3038,6 +3039,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         && C.currentGraphicsHandling() === C.H_UTF8 && (utf8 = C.glyphUtf8(glyphinfo))) {
 /* we have a sequence to do */
         g_pututf8(utf8);
+        C.moduleKey?.restoreUtf8ShadowCell?.(display);
         (glyphdone = C.TRUE);
     }
     if (Number(!(glyphdone))) g_putch(ch);
@@ -3048,17 +3050,17 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
 /* turn off color as well, turning off ATR_INVERSE may have done
           this already and if so, we won't know the current state unless
           we do it explicitly */
-        if (Number(!!(Number((C.ttyDisplay).color != C.NO_COLOR) || Number((C.ttyDisplay).framecolor != C.NO_COLOR)))) {
+        if (Number(!!(Number(display.color != C.NO_COLOR) || Number(display.framecolor != C.NO_COLOR)))) {
             C.term_end_color();
-            ((C.ttyDisplay).color = ((C.ttyDisplay).framecolor = C.NO_COLOR));
+            (display.color = (display.framecolor = C.NO_COLOR));
         }
-        if (Number((C.ttyDisplay).colorflags != C.NH_BASIC_COLOR)) C.term_end_extracolor();
+        if (Number(display.colorflags != C.NH_BASIC_COLOR)) C.term_end_extracolor();
     }
     ;
     const current = C.windowAt(window);
     current.curx += 1n;
 /* one character over */
-    C.ttyDisplay.curx += 1;
+    display.curx += 1;
 /* the real cursor moved too */
 }
 

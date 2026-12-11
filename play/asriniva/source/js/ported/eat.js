@@ -681,7 +681,7 @@ export function eat_brains(
     }
 
     if (((((give_nutrit && magr.mtame) ? 1 : 0) && !magr.isminion) ? 1 : 0)) {
-        C.EDOG(magr).hungrytime += C.rnd(60, 749, "eat_brains");
+        C.EDOG(magr).hungrytime += C.long(C.rnd(60, 749, "eat_brains"));
         (magr.mconf = 0);
     }
 

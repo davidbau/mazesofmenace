@@ -1,4 +1,5 @@
 // Persistent NetHack 5 regions are gas clouds. Keep their native table and roster order.
+import { createNativeRecordViews } from './native/record-views.js';
 import { decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 const monsterId = id => 'monster:' + id;
@@ -77,4 +78,41 @@ export function writeRegions(env, level) {
         cloud.glyph = r.cmap_to_glyph(row.damage ? r.S_poisoncloud : r.S_cloud);
         r.gr.regions[i] = cloud;
     }
+}
+
+export const pendingRegionExtension = 'org.nethack.pending-level-regions';
+// Native lr_types order (dungeon.h). Coordinates have already been made absolute by levregion_add.
+export const pendingRegionTypes = ['stair-down','stair-up','portal','branch','teleport','teleport-up','teleport-down'];
+const corners = ['x1','y1','x2','y2'];
+
+export function readPendingRegions(env,G) {
+    const count = G('gn').num_lregions;
+    if (!count) return;
+    const base = Number(G('gl').lregions), size = env.ctypes.size('lev_region'), views = createNativeRecordViews(env);
+    const regions = Array.from({length:count}, (_,i) => {
+        const p = views.record('lev_region',base + i*size);
+        const region = corners.map(k=>p.inarea[k]), exclude = corners.map(k=>p.delarea[k]);
+        return {type:pendingRegionTypes[p.rtype], region,
+            ...(!exclude.every(n=>n===-1) && {exclude}), ...(p.padding && {padding:p.padding}),
+            ...(p.rname.str && {name:decodeNativeText(env.memory.readString(Number(p.rname.str)))})};
+    });
+    return {regions};
+}
+
+export function installPendingRegions(env,G,{regions}) {
+    const size = env.ctypes.size('lev_region'), base = env.memory.calloc(regions.length,size);
+    const views = createNativeRecordViews(env);
+    for (const [i,row] of regions.entries()) {
+        const p = views.record('lev_region',base + i*size);
+        p.rtype = pendingRegionTypes.indexOf(row.type);
+        p.padding = row.padding ?? 0;
+        p.in_islev = p.del_islev = 1;
+        for (const [j,k] of corners.entries()) {
+            p.inarea[k] = row.region[j];
+            p.delarea[k] = row.exclude?.[j] ?? -1;
+        }
+        if (row.name !== undefined) p.rname.str = env.memory.cstring(encodeNativeText(row.name));
+    }
+    G('gl').lregions = base;
+    G('gn').num_lregions = regions.length;
 }

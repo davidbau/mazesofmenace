@@ -131,6 +131,7 @@ export function enableGetpos(environment, layouts) {
             if (error !== environment.lineInputExhausted) return;
             const description = typeof goal === 'string' ? goal : memory.readString(Number(goal));
             const cursor = saved.travelCursor;
+            saved.detectedObjectTypes = environment.detectedObjectTypes;
             error.travelCursor = cursor;
             const resume = environment.resumePositionInput = key => {
                 environment.resumePositionInput = undefined;
@@ -141,6 +142,7 @@ export function enableGetpos(environment, layouts) {
             resume.finishTravel = code => {
                 if (!cursor.finishTurn) return;
                 const keys = context.gc.Cmd.spkeys;
+                if (cursor.cancelLook && keys[context.NHKF_ESC] !== code) return;
                 if (![context.NHKF_ESC, context.NHKF_GETPOS_PICK, context.NHKF_GETPOS_PICK_Q,
                     context.NHKF_GETPOS_PICK_O, context.NHKF_GETPOS_PICK_V].some(index => keys[index] === code)) return;
                 environment.resumePositionInput = undefined;
@@ -266,11 +268,15 @@ export function enableGetpos(environment, layouts) {
                 args[1] = context.coordPointer(args[1]);
             }
             state.enter();
+            const previousDetection = environment.detectedObjectTypes;
+            if (name === 'getpos' && args[3]?.detectedObjectTypes)
+                environment.detectedObjectTypes = args[3].detectedObjectTypes;
             try {
                 const result = native[name](...args);
                 if (name === 'getpos' && args[3]?.complete) return {result, x: args[0].x, y: args[0].y};
                 return result?.address ?? result ?? 0;
             } finally {
+                environment.detectedObjectTypes = previousDetection;
                 state.leave();
             }
         });

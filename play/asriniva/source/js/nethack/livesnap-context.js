@@ -190,13 +190,20 @@ export function writeContext(env, s, entities) {
     c.polearm.hitmon=resolve('monsters',s.polearm.lastTarget);
     c.objsplit.parent_oid=id(s.splitObjects.parent);c.objsplit.child_oid=id(s.splitObjects.child);
     scalars(c.tribute,s.tribute,{enabled:'enabled',bookStocked:'bookstock',deathNoticed:'Deathnotice'});
-    c.novel.id=id(s.novel.object);c.novel.count=s.novel.passageCount;
-    (s.novel.passageIndices??[]).forEach((v,i)=>{c.novel.pasg[i]=v;});
+    const passages=s.novel.passageIndices??[];
+    if(passages.length!==s.novel.passageCount || passages.length>c.novel.pasg.length)
+        throw Error('Invalid Livesnap novel passage count');
+    c.novel.id=id(s.novel.object);c.novel.count=passages.length;
+    passages.forEach((value,i)=>{
+        c.novel.pasg[i]=value;
+        if(c.novel.pasg[i]!==value)throw Error('Livesnap novel passage index outside native range');
+    });
     c.achieveo.minetn_reached=Number(!!s.achievementTracking.minetownReached);
     for(const [key,field,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],
             ['castle','castle_prize_old','castle_prize_otyp']]){
         c.achieveo[field]=id(s.achievementTracking[key+'Prize']);
         const prizeType = s.achievementTracking[key+'PrizeType'];
+        if (!c.achieveo[field] && prizeType != null) throw TypeError('Livesnap '+key+' prize type without an object identity');
         c.achieveo[type]=c.achieveo[field] ? (env.extensionTypes?.find('object',prizeType) ??
             enums.object.find(a=>a.key===prizeType)).cIndex : 0;
     }

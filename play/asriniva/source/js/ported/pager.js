@@ -228,6 +228,8 @@ export function object_from_map(glyph, x, y, obj_p)
                       ? (C.sobj_at(C.CHEST, x, y) ? C.CHEST : C.LARGE_BOX)
                       : C.STRANGE_OBJECT;
 
+    if ((C.iflags.terrainmode & C.TER_DETECT) && !C.Hallucination && C.glyph_is_object(glyph))
+        glyphotyp = C.detectedModuleType?.(x, y, glyphotyp) ?? glyphotyp;
     obj_p.value = 0;
     /* TODO: check inside containers in case glyph came from detection */
     if ((otmp = C.sobj_at(glyphotyp, x, y)) == 0)
@@ -240,8 +242,16 @@ export function object_from_map(glyph, x, y, obj_p)
     if (mtmp && C.is_obj_mappear(mtmp, (glyphotyp >>> 0))) {
         otmp = 0;
         mimic_obj = C.TRUE;
-    } else
+    } else {
         mtmp = 0;
+        const type = C.moduleFloorType?.(x, y, glyphotyp);
+        if (type !== undefined && !C.Hallucination && C.cansee(x, y) && C.glyph_is_object(glyph)
+            && !(C.is_pool(x, y) && !C.Underwater)
+            && C.levl[x][y].typ !== C.LAVAPOOL && C.levl[x][y].typ !== C.LAVAWALL) {
+            glyphotyp = type;
+            otmp = C.sobj_at(type, x, y);
+        }
+    }
 
     if (!otmp || otmp.otyp != glyphotyp) {
         /* this used to exclude STRANGE_OBJECT; now caller deals with it */
@@ -1248,6 +1258,8 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch, for_
             break didlook;
     }
 
+    if (looked && C.glyph_is_cmap(glyph) && C.hasMapDescription?.(cc.x, cc.y))
+        need_to_look = C.TRUE;
     check_monsters: for (;;) {
     /* Check for monsters */
     if (!C.iflags.terrainmode || (C.iflags.terrainmode & C.TER_MON) != 0) {
@@ -1824,7 +1836,14 @@ export function do_look(mode, click_cc)
                 else
                     C.pline("Pick %s.", C.what_is_a_location);
 
-                ans = C.getpos(cc, quick, C.what_is_a_location);
+                try { ans = C.getpos(cc, quick, C.what_is_a_location); }
+                catch (error) {
+                    if (quick && error?.travelCursor) {
+                        const flags = C.flags, result = C.ECMD_OK;
+                        error.travelCursor.cancelLook = () => { flags.verbose = save_verbose; return result; };
+                    }
+                    throw error;
+                }
                 if (ans < 0 || cc.x < 0)
                     break; /* done */
                 C.flags.verbose = C.FALSE; /* only print long question once */

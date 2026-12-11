@@ -738,6 +738,8 @@ export function createLuaAbi(options = {}) {
             undoLookup.redo = operation === 'lua_getglobal'
                 ? () => state.lua_getglobal(key)
                 : () => state.lua_getfield(i32(a), key);
+            // A null index denotes a global read. A field read retains its Lua stack index.
+            undoLookup.identity = [state, table, key, top, value, interned, operation === 'lua_getglobal' ? null : i32(a)];
             undo.push(undoLookup);
             return true;
         },

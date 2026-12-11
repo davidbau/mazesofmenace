@@ -69,10 +69,15 @@ export function transferWorld(environment, saved, overviewFallbacks) {
     };
     const {knowledge, progress, staticOverlays: overlays, dungeon} = world;
     const text = p => p ? memory.readString(Number(p.address ?? p)) : '';
-    const readChar = n => n ? String.fromCharCode(n) : '';
+    const readChar = n => n ? String.fromCharCode(n & 255) : '';
+    const bonesByte = key => {
+        const byte = key.charCodeAt(0) || 0;
+        if (readChar(byte) !== key) throw Error('Invalid Livesnap bones key');
+        return byte;
+    };
     const storeText = (buffer, value) => {
         const bytes = new TextEncoder().encode(value);
-        if (bytes.length >= buffer.length) throw Error('Livesnap string exceeds its C field');
+        if (bytes.includes(0) || bytes.length >= buffer.length) throw Error('Livesnap string cannot fit its C field');
         for (let i=0;i<=bytes.length;i++) buffer[i]=bytes[i]??0;
     };
     const row = (type, base, index) => views.record(type, base + ctypes.size(type)*index);
@@ -91,6 +96,13 @@ export function transferWorld(environment, saved, overviewFallbacks) {
         const directions = spell ? spellDirections : weapon ? weaponDirections : ['none'];
         if (writing) {
             const source = overlay.descriptionSource;
+            if (slot.baseIndex != null) {
+                const {material} = environment.extensions.installed.type('object',slot.key);
+                if (overlay.generationProbability !== 0 || source != null || overlay.unidentifiedDescription != null
+                    || (material != null && overlay.material !== material)
+                    || (slot.class === 'wand' && !['non-directional','none'].includes(overlay.directionBehavior)))
+                    throw Error('Invalid Livesnap added object definition for '+slot.key);
+            }
             obj.oc_name_idx = slot.cIndex;
             obj.oc_descr_idx = source ? allObjects.find(other=>other.key===source).cIndex : slot.cIndex;
             obj.oc_color = enumIndex('color',overlay.color);
@@ -98,6 +110,7 @@ export function transferWorld(environment, saved, overviewFallbacks) {
             obj.oc_tough = Number(Boolean(overlay.tough));
             if (named) {
                 obj.oc_prob = overlay.generationProbability;
+                if (obj.oc_prob !== overlay.generationProbability) throw Error('Invalid Livesnap generation weight for '+slot.key);
                 // Early v1 used "none" for both zero and NODIR.
                 const dir = spell && overlay.directionBehavior==='none'
                     ? Number(obj.oc_dir!==0) : directions.indexOf(overlay.directionBehavior);
@@ -272,9 +285,9 @@ export function transferWorld(environment, saved, overviewFallbacks) {
         }
         numbers(d,wire,dungeonFields,writing); flags(d.flags,wire,dungeonFlags,writing); alignment(d.flags,wire);
         for(const [key,field] of [['displayName','dname'],['prototype','proto'],['fillLevel','fill_lvl'],['themedRooms','themerms']]){
-            if(writing)storeText(d[field],wire[key]); else wire[key]=text(d[field]);
+            if(writing)storeText(d[field],wire[key]); else wire[key]=decodeNativeText(text(d[field]));
         }
-        if(writing)d.boneid=wire.bonesKey.charCodeAt(0)||0; else wire.bonesKey=readChar(d.boneid);
+        if(writing)d.boneid=bonesByte(wire.bonesKey); else wire.bonesKey=readChar(d.boneid);
         names.push(wire.displayName);
         if(!writing)dungeon.dungeons[wire.displayName]=wire;
         const themes=global('gl').luathemes[i];
@@ -370,8 +383,8 @@ export function transferWorld(environment, saved, overviewFallbacks) {
     chain(global('svs'),'sp_levchn','struct s_level',dungeon.specialLevelOrder,(level,index)=>{
         const id=writing?index:'special:'+index;
         const wire=writing?dungeon.specialLevels[id]:{flags:{}};
-        if(writing){writeLevel(level.dlevel,wire.level);storeText(level.proto,wire.key);level.boneid=wire.bonesKey.charCodeAt(0)||0;level.rndlevs=wire.variantCount;}
-        else {wire.level=readLevel(level.dlevel);wire.key=text(level.proto);wire.bonesKey=readChar(level.boneid);wire.variantCount=level.rndlevs;}
+        if(writing){writeLevel(level.dlevel,wire.level);storeText(level.proto,wire.key);level.boneid=bonesByte(wire.bonesKey);level.rndlevs=wire.variantCount;}
+        else {wire.level=readLevel(level.dlevel);wire.key=decodeNativeText(text(level.proto));wire.bonesKey=readChar(level.boneid);wire.variantCount=level.rndlevs;}
         flags(level.flags,wire.flags,{town:'town',...dungeonFlags},writing);alignment(level.flags,wire);
         if(!writing){dungeon.specialLevels[id]=wire;dungeon.specialLevelOrder.push(id);}
     });

@@ -34,7 +34,7 @@ export function writeBubbles(env, wire) {
     if (state?.kind !== kind || !state) throw Error('Missing or misplaced Livesnap plane bubble state');
     const views = createNativeRecordViews(env), order = state.order ?? [], registry = state.bubbles;
     const steering = state.heroSteeringBubble;
-    if (order.length !== Object.keys(registry).length || new Set(order).size !== order.length ||
+    if (order.length !== Object.keys(registry).length || order.some((id,i) => id !== 'bubble:' + (i+1)) ||
         (steering && (kind !== 'water bubbles' || !order.includes(steering)))) throw Error('Invalid plane bubble order or steering');
     const {lowX,highX,lowY,highY} = state.bounds;
     const x = G('svx'), y = G('svy');

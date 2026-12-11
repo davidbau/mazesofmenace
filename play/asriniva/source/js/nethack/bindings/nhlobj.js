@@ -17,7 +17,7 @@ export function createNhlobjEnvironment(services,layout,state){
  const luaObject=v=>record(v,'userdata'),local=(kind,value)=>{const at=address(services.stackAlloc(kind==='Int16'?2:1));view()['set'+kind](at,value,true);return{address:at,get value(){return view()['get'+kind](at,true);},set value(v){view()['set'+kind](at,v,true);}};};
  const env=Object.assign(Object.create(services),layout,{object,luaObject,objects,mons,materialnm,def_oc_syms,int,short,uchar:v=>int(v)&255,samePtr:(a,b)=>raw(a)===raw(b),coordLocal:v=>local('Int16',short(v)),booleanLocal:v=>local('Int8',int(v)<<24>>24),
   OBJ_NAME:o=>descr[o.oc_name_idx].oc_name,OBJ_DESCR:o=>descr[o.oc_descr_idx].oc_descr,
-  Has_contents:o=>Boolean(o.cobj),Is_container:o=>o.otyp>=layout.LARGE_BOX&&o.otyp<=layout.BAG_OF_TRICKS,has_oname:o=>Boolean(o.oextra&&o.oextra.oname),ONAME:o=>o.oextra.oname,
+  Has_contents:o=>Boolean(o.cobj),Is_container:o=>(o.otyp>=layout.LARGE_BOX&&o.otyp<=layout.BAG_OF_TRICKS)||!!services.extensionBox?.(o.otyp),has_oname:o=>Boolean(o.oextra&&o.oextra.oname),ONAME:o=>o.oextra.oname,
   is_poisonable:o=>(o.oclass===layout.WEAPON_CLASS&&objects[o.otyp].oc_skill>=-layout.P_SHURIKEN&&objects[o.otyp].oc_skill<=-layout.P_BOW)||services.permapoisoned(o),
   timer_is_obj:t=>[layout.ROT_ORGANIC,layout.ROT_CORPSE,layout.REVIVE_MON,layout.ZOMBIFY_MON,layout.BURN_OBJECT,layout.HATCH_EGG,layout.FIG_TRANSFORM,layout.SHRINK_GLOB].includes(t),
   lua_newuserdata:(L,n)=>services.lua_newuserdatauv(L,BigInt(n),1),luaL_getmetatable:(L,n)=>services.lua_getfield(L,layout.LUA_REGISTRYINDEX,n),lua_pop:(L,n)=>services.lua_settop(L,-n-1),lua_newtable:L=>services.lua_createtable(L,0,0),luaL_checkstring:(L,i)=>services.luaL_checklstring(L,i,0),lua_tointeger:(L,i)=>services.lua_tointegerx(L,i,0),

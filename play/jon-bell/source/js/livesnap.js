@@ -1160,7 +1160,7 @@ export async function importPortableSave(record) {
     for (const k of Object.keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(k)) delete game[k];
     await redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge(global, ctx, activeMons, colors, symbols, presentation?.extensions?.[TTY_EXTENSION]?.visionClear, presentation?.extensions?.[TTY_EXTENSION]?.visionPointers);
     // Portable drawn glyphs already resolve reflections, including hallucinations.
-    const reflections = !presentation?.extensions?.[TTY_EXTENSION] && presentation?.drawnGlyphs && game.ext.reflect;
+    const reflections = !presentation?.extensions?.[TTY_EXTENSION] && presentation?.drawnGlyphs && structuredClone(game.ext.reflect);
     if (reflections) game.ext.reflect = {};
     // Applying saved glyphs is part of the redraw, not newly discovered terrain to announce.
     game.program_state.in_docrt = true;
@@ -1176,7 +1176,8 @@ export async function importPortableSave(record) {
     // restores `_getlin_hist`, `TTY_FIELDS` (rebased `+length` via `ttyField`), `TTY_OPTIONS`, `tty.buffer`
     // via `drawGlyph()`, physical `tty.paint` (`invalidate_map_row`), and returns `game._screen_output = tty.screen`.
     return function installSavedRngAndPresentationAtCommandBoundary() {
-        if (reflections) game.ext.reflect = reflections;
+        // The import-boundary history frame reuses this callback after undo.
+        if (reflections) game.ext.reflect = structuredClone(reflections);
         const { history } = global, pending = history.pendingMessage, len = game._msg_history.length, off = history.messageRecallOffset;
         if (off) Object.assign(game, {
             _prevmsg_next: len - Number(!!pending) - off, _prevmsg_history_length: len, _prevmsg_combo: off,
@@ -1271,7 +1272,7 @@ function importKnowledge(global, ctx) {
     for (const { key, cIndex } of registry.enums.object) {
         if (!knowledge.objectTypeKnowledge[key]) continue;
         const row = decode(F.OBJECT_KNOWLEDGE, {}, knowledge.objectTypeKnowledge[key], ctx);
-        for (const [col, val] of Object.entries(row)) if (val) game[col][cIndex] = val;
+        for (const [col, val] of Object.entries(row)) if (val != null) game[col][cIndex] = val;
     }
     restoreObjectDefinitionsAndAppearances(staticOverlays);
     game._disco = discoveries(knowledge.objectDiscoveries);

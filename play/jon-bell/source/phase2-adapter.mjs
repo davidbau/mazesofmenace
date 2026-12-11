@@ -373,7 +373,10 @@ class Session {
                     game.program_state.command_boundary = true;
                     await this.display.readKey();
                 }
-                await moveloop_core();
+                // A cancelled '#' without a redo tail joins the previous move.
+                // Keep its post-cancel screen, but leave any deferred wish for
+                // the next actual move, just as at an imported command boundary.
+                await moveloop_core(false, this.history.live && hasHistorySeek(true));
             }
         } catch (error) {
             // NetHack leaves through nh_terminate(); anything else is a defect in the

@@ -59,6 +59,8 @@ applyPrototypeAliases(name,prototype,'termcap');return prototype;});
     // Reacquire at routine boundaries and after callbacks which may grow memory.
     const screenGlobal=globals.findIndex(g=>g.name==='nomux_buf');
     const cellKind=names.indexOf('nomux_cell');
+    const attributeGlobals=['nomux_fg_cur','nomux_attr_cur','nomux_decgfx_cur'].map(name=>globals.findIndex(g=>g.name===name));
+    const fixedGlobals=Boolean(scope?.fixed && services.nativeOwner);
     let screenViews;
     env.nomuxScreenViews=()=>{
         const at=addr(services.global(screenGlobal)),buffer=services.heap().buffer;
@@ -66,7 +68,10 @@ applyPrototypeAliases(name,prototype,'termcap');return prototype;});
             if(Number(layout.nomux_cellSize)!==4)throw Error('Review changed NOMUX cell size');
             for(let i=0;i<4;i++)if(addr(services.address(cellKind,at,i))-at!==i)
                 throw Error('Review changed NOMUX cell field offset '+i);
-            screenViews={address:at,bytes:new Uint8Array(buffer,at,24*80*4),signed:new Int8Array(buffer,at,24*80*4),heap8:new Int8Array(buffer)};
+            screenViews={attributes:[],address:at,bytes:new Uint8Array(buffer,at,24*80*4),signed:new Int8Array(buffer,at,24*80*4),heap8:new Int8Array(buffer)};
+        }
+        if(!fixedGlobals || !screenViews.attributes.length){
+            for(const [i,global] of attributeGlobals.entries()) screenViews.attributes[i]=addr(services.global(global));
         }
         return screenViews;
     };

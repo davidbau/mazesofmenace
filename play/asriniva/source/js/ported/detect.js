@@ -72,17 +72,22 @@ export function browse_map(ter_typ, ter_explain)
     } finally {C.stackRestore(stackFrame); }
 }
 
+function monsterGlyphIndex(mon) {
+    const index = C.field((C.field((mon), "monst", "data").value), "permonst", "pmidx").value;
+    return index >= C.NUMMONS && C.extensionGlyphIndex ? C.extensionGlyphIndex('monster',index) : index;
+}
+
 /* extracted from monster_detection() so can be shared by do_vicinity_map() */
 export function map_monst(mtmp, showtail)
 {
     showtail = C.i8(showtail);
     let glyph = ((Number(C.i32((C.field((C.def_monsyms + Number(C.i32(C.field((C.field(mtmp, "monst", "data").value), "permonst", "mlet").value)) * C.sizes["struct class_sym"]), "class_sym", "sym").value)) == 32)) ? (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
         && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-        || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((C.field((C.field((mtmp), "monst", "data").value), "permonst", "pmidx").value)))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_DETECT_MALE_OFF : C.GLYPH_DETECT_FEM_OFF))))) : (C.i32(C.field(mtmp, "monst", "mtame").value) ? (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
+        || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((monsterGlyphIndex(mtmp))))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_DETECT_MALE_OFF : C.GLYPH_DETECT_FEM_OFF))))) : (C.i32(C.field(mtmp, "monst", "mtame").value) ? (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
         && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-        || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((C.field((C.field((mtmp), "monst", "data").value), "permonst", "pmidx").value)))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_PET_MALE_OFF : C.GLYPH_PET_FEM_OFF))))) : (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
+        || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((monsterGlyphIndex(mtmp))))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_PET_MALE_OFF : C.GLYPH_PET_FEM_OFF))))) : (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
         && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-        || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((C.field((C.field((mtmp), "monst", "data").value), "permonst", "pmidx").value)))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF)))))));
+        || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((monsterGlyphIndex(mtmp))))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF)))))));
     C.show_glyph(C.field(mtmp, "monst", "mx").value, C.field(mtmp, "monst", "my").value, glyph);
     if (Number(!!(C.i32(showtail)
         && Number(C.field(mtmp, "monst", "data").value == (C.mons + Number(C.PM_LONG_WORM) * C.sizes["struct permonst"]))))) C.detect_wsegs(mtmp, C.i8(0));
@@ -342,6 +347,7 @@ export function clear_stale_map(oclass, material)
 export function gold_detect(sobj)
 {
     const stackFrame = C.stackSave();
+    const endDetection = C.beginObjectDetection?.();
     try {
     let obj;
     let mtmp;
@@ -475,13 +481,14 @@ export function gold_detect(sobj)
     browse_map(C.u32(ter_typ), C.literal("gold"));
     map_redisplay();
     return 0;
-    } finally {C.stackRestore(stackFrame); }
+    } finally {endDetection?.(); C.stackRestore(stackFrame); }
 }
 
 /* returns 1 if nothing was detected, 0 if something was detected */
 export function food_detect(sobj)
 {
     const stackFrame = C.stackSave();
+    const endDetection = C.beginObjectDetection?.();
     try {
     let obj;
     let mtmp;
@@ -588,7 +595,7 @@ export function food_detect(sobj)
         map_redisplay();
     }
     return 0;
-    } finally {C.stackRestore(stackFrame); }
+    } finally {endDetection?.(); C.stackRestore(stackFrame); }
 }
 
 /*
@@ -601,6 +608,7 @@ export function object_detect(detector, class_)
 {
     class_ = C.i32(class_);
     const stackFrame = C.stackSave();
+    const endDetection = C.beginObjectDetection?.();
     try {
     /* object doing the detecting */
     /* an object class, 0 for all */
@@ -802,7 +810,7 @@ export function object_detect(detector, class_)
         else browse_map(C.u32(ter_typ), C.literal("object"));
     map_redisplay();
     return 0;
-    } finally {C.stackRestore(stackFrame); }
+    } finally {endDetection?.(); C.stackRestore(stackFrame); }
 }
 
 /*
@@ -863,7 +871,7 @@ export function monster_detect(otmp, mclass)
         if (Number(!(swallowed))) C.show_glyph(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, (((Number(!!(C.field(C.u, "you", "usteed").value
             && C.mon_visible(C.field(C.u, "you", "usteed").value)))) ? (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
             && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-            || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((C.field((C.field((C.field(C.u, "you", "usteed").value), "monst", "data").value), "permonst", "pmidx").value)))) + (((Number(C.i32(C.field((C.field(C.u, "you", "usteed").value), "monst", "female").value) == 0)) ? C.GLYPH_RIDDEN_MALE_OFF : C.GLYPH_RIDDEN_FEM_OFF))))) : (((Number((C.i32((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "m_ap_type").value) & 7))) == C.M_AP_NOTHING)) ? (C.i32(((((Number(!!((Number(C.field(C.u, "you", "umonnum").value != C.field(C.u, "you", "umonster").value))
+            || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((monsterGlyphIndex(C.field(C.u, "you", "usteed").value))))) + (((Number(C.i32(C.field((C.field(C.u, "you", "usteed").value), "monst", "female").value) == 0)) ? C.GLYPH_RIDDEN_MALE_OFF : C.GLYPH_RIDDEN_FEM_OFF))))) : (((Number((C.i32((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "m_ap_type").value) & 7))) == C.M_AP_NOTHING)) ? (C.i32(((((Number(!!((Number(C.field(C.u, "you", "umonnum").value != C.field(C.u, "you", "umonster").value))
             || Number(!(C.field(C.flags, "flag", "showrace").value))))) ? C.field(C.u, "you", "umonnum").value : C.i32(C.field(C.field(C.gu, "instance_globals_u", "urace").address, "Race", "mnum").value))) + (((Number((((((((Number(C.field(C.u, "you", "umonnum").value != C.field(C.u, "you", "umonster").value)) ? C.i32(C.field(C.u, "you", "mfemale").value) : C.i32(C.field(C.flags, "flag", "female").value))) ? 1 : 0)))) == C.MALE)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : ((Number((C.i32((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "m_ap_type").value) & 7))) == C.M_AP_FURNITURE)) ? (((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) == C.S_stone)) ? C.GLYPH_CMAP_STONE_OFF : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) <= C.S_trwall)) ? (C.i32((C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) - C.S_vwall)) + ((C.i32(C.In_mines(C.field(C.u, "you", "uz").address)) ? C.GLYPH_CMAP_MINES_OFF : (C.i32(C.In_hell(C.field(C.u, "you", "uz").address)) ? C.GLYPH_CMAP_GEH_OFF : (((Number(!!((Number(!!(C.i32(C.field((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_knox_level").address), "d_level", "dlevel").value)
             || C.i32(C.field((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_knox_level").address), "d_level", "dnum").value))))
             && C.i32(C.on_level(C.field(C.u, "you", "uz").address, C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_knox_level").address)))))) ? C.GLYPH_CMAP_KNOX_OFF : ((Number(C.i32(C.field((C.field(C.u, "you", "uz").address), "d_level", "dnum").value) == C.i32((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_sokoban_dnum").value)))) ? C.GLYPH_CMAP_SOKO_OFF : C.GLYPH_CMAP_MAIN_OFF)))))))) : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) < C.S_altar)) ? (C.i32(((C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) - C.S_ndoor))) + C.GLYPH_CMAP_A_OFF))) : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) == C.S_altar)) ? (((Number((C.i32(((2) & 16))) == 16)) ? (C.i32((C.GLYPH_ALTAR_OFF + C.altar_other))) : ((Number((C.i32(((2) & 7))) == 4)) ? (C.i32((C.GLYPH_ALTAR_OFF + C.altar_lawful))) : ((Number((C.i32(((2) & 7))) == 2)) ? (C.i32((C.GLYPH_ALTAR_OFF + C.altar_neutral))) : ((Number((C.i32(((2) & 7))) == 1)) ? (C.i32((C.GLYPH_ALTAR_OFF + C.altar_chaotic))) : (C.i32((C.GLYPH_ALTAR_OFF + C.altar_unaligned)))))))) : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) < C.i32((C.S_arrow_trap + (C.i32((C.TRAPNUM - 1))))))) ? (C.i32(((C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) - C.S_grave))) + C.GLYPH_CMAP_B_OFF))) : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) <= C.S_goodpos)) ? (C.i32(((C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) - C.S_digbeam))) + C.GLYPH_CMAP_C_OFF))) : C.MAX_GLYPH))))))) : ((Number((C.i32((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "m_ap_type").value) & 7))) == C.M_AP_OBJECT)) ? (C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) + C.GLYPH_OBJ_OFF))) : (C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) + (((Number(((((((Number(C.field(C.u, "you", "umonnum").value != C.field(C.u, "you", "umonster").value)) ? C.i32(C.field(C.u, "you", "mfemale").value) : C.i32(C.field(C.flags, "flag", "female").value))) ? 1 : 0))) == C.MALE)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))))))))));
@@ -1820,7 +1828,7 @@ export function findone(zx, zy, whatfound)
         if ((C.i32((C.i32(C.field((mtmp), "monst", "m_ap_type").value) & 7)))) {
             C.flash_glyph_at(zx, zy, (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
                 && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((C.field((C.field((mtmp), "monst", "data").value), "permonst", "pmidx").value)))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))), 6);
+                || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((monsterGlyphIndex(mtmp))))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))), 6);
             C.seemimic(mtmp);
             /*foundone(zx, zy, mon_to_glyph(mtmp, rn2_on_display_rng);*/
             ((C.field(found_p, "found_things", "num_mons").value = C.u8((C.field(found_p, "found_things", "num_mons").value + 1))) - 1);
@@ -1830,7 +1838,7 @@ export function findone(zx, zy, whatfound)
             || Number(C.i32(C.field(C.field(mtmp, "monst", "data").value, "permonst", "mlet").value) == C.S_EEL))))))) {
             C.flash_glyph_at(zx, zy, (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
                 && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((C.field((C.field((mtmp), "monst", "data").value), "permonst", "pmidx").value)))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))), 6);
+                || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((monsterGlyphIndex(mtmp))))) + (((Number(C.i32(C.field((mtmp), "monst", "female").value) == 0)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))), 6);
             (C.field(mtmp, "monst", "mundetected").value = C.u32(0));
             /*foundone(zx, zy, mon_to_glyph(mtmp, rn2_on_display_rng);*/
             C.newsym(zx, zy);
@@ -2044,7 +2052,7 @@ export function find_trap(trap)
         C.show_glyph(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, (((Number(!!(C.field(C.u, "you", "usteed").value
             && C.mon_visible(C.field(C.u, "you", "usteed").value)))) ? (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
             && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-            || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((C.field((C.field((C.field(C.u, "you", "usteed").value), "monst", "data").value), "permonst", "pmidx").value)))) + (((Number(C.i32(C.field((C.field(C.u, "you", "usteed").value), "monst", "female").value) == 0)) ? C.GLYPH_RIDDEN_MALE_OFF : C.GLYPH_RIDDEN_FEM_OFF))))) : (((Number((C.i32((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "m_ap_type").value) & 7))) == C.M_AP_NOTHING)) ? (C.i32(((((Number(!!((Number(C.field(C.u, "you", "umonnum").value != C.field(C.u, "you", "umonster").value))
+            || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((monsterGlyphIndex(C.field(C.u, "you", "usteed").value))))) + (((Number(C.i32(C.field((C.field(C.u, "you", "usteed").value), "monst", "female").value) == 0)) ? C.GLYPH_RIDDEN_MALE_OFF : C.GLYPH_RIDDEN_FEM_OFF))))) : (((Number((C.i32((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "m_ap_type").value) & 7))) == C.M_AP_NOTHING)) ? (C.i32(((((Number(!!((Number(C.field(C.u, "you", "umonnum").value != C.field(C.u, "you", "umonster").value))
             || Number(!(C.field(C.flags, "flag", "showrace").value))))) ? C.field(C.u, "you", "umonnum").value : C.i32(C.field(C.field(C.gu, "instance_globals_u", "urace").address, "Race", "mnum").value))) + (((Number((((((((Number(C.field(C.u, "you", "umonnum").value != C.field(C.u, "you", "umonster").value)) ? C.i32(C.field(C.u, "you", "mfemale").value) : C.i32(C.field(C.flags, "flag", "female").value))) ? 1 : 0)))) == C.MALE)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : ((Number((C.i32((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "m_ap_type").value) & 7))) == C.M_AP_FURNITURE)) ? (((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) == C.S_stone)) ? C.GLYPH_CMAP_STONE_OFF : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) <= C.S_trwall)) ? (C.i32((C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) - C.S_vwall)) + ((C.i32(C.In_mines(C.field(C.u, "you", "uz").address)) ? C.GLYPH_CMAP_MINES_OFF : (C.i32(C.In_hell(C.field(C.u, "you", "uz").address)) ? C.GLYPH_CMAP_GEH_OFF : (((Number(!!((Number(!!(C.i32(C.field((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_knox_level").address), "d_level", "dlevel").value)
             || C.i32(C.field((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_knox_level").address), "d_level", "dnum").value))))
             && C.i32(C.on_level(C.field(C.u, "you", "uz").address, C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_knox_level").address)))))) ? C.GLYPH_CMAP_KNOX_OFF : ((Number(C.i32(C.field((C.field(C.u, "you", "uz").address), "d_level", "dnum").value) == C.i32((C.field(C.field(C.svd, "instance_globals_saved_d", "dungeon_topology").address, "dgn_topology", "d_sokoban_dnum").value)))) ? C.GLYPH_CMAP_SOKO_OFF : C.GLYPH_CMAP_MAIN_OFF)))))))) : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) < C.S_altar)) ? (C.i32(((C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) - C.S_ndoor))) + C.GLYPH_CMAP_A_OFF))) : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) == C.S_altar)) ? (((Number((C.i32(((2) & 16))) == 16)) ? (C.i32((C.GLYPH_ALTAR_OFF + C.altar_other))) : ((Number((C.i32(((2) & 7))) == 4)) ? (C.i32((C.GLYPH_ALTAR_OFF + C.altar_lawful))) : ((Number((C.i32(((2) & 7))) == 2)) ? (C.i32((C.GLYPH_ALTAR_OFF + C.altar_neutral))) : ((Number((C.i32(((2) & 7))) == 1)) ? (C.i32((C.GLYPH_ALTAR_OFF + C.altar_chaotic))) : (C.i32((C.GLYPH_ALTAR_OFF + C.altar_unaligned)))))))) : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) < C.i32((C.S_arrow_trap + (C.i32((C.TRAPNUM - 1))))))) ? (C.i32(((C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) - C.S_grave))) + C.GLYPH_CMAP_B_OFF))) : ((Number((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) <= C.S_goodpos)) ? (C.i32(((C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) - C.S_digbeam))) + C.GLYPH_CMAP_C_OFF))) : C.MAX_GLYPH))))))) : ((Number((C.i32((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "m_ap_type").value) & 7))) == C.M_AP_OBJECT)) ? (C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) + C.GLYPH_OBJ_OFF))) : (C.i32(((C.i32(C.field(C.field(C.gy, "instance_globals_y", "youmonst").address, "monst", "mappearance").value)) + (((Number(((((((Number(C.field(C.u, "you", "umonnum").value != C.field(C.u, "you", "umonster").value)) ? C.i32(C.field(C.u, "you", "mfemale").value) : C.i32(C.field(C.flags, "flag", "female").value))) ? 1 : 0))) == C.MALE)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))))))))));
@@ -2306,7 +2314,7 @@ export function reveal_terrain_getglyph(x, y, swallowed, default_glyph, which_su
             && swallowed))) {
             (glyph = (C.i32(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
                 && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((C.field((C.field((C.field(C.u, "you", "ustuck").value), "monst", "data").value), "permonst", "pmidx").value)))) + (((Number(C.i32(C.field((C.field(C.u, "you", "ustuck").value), "monst", "female").value) == 0)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))));
+                || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value)))))))) ? (C.callProc((C.functionPointer("rn2_on_display_rng")), "int (int)", C.NUMMONS)) : C.i32((monsterGlyphIndex(C.field(C.u, "you", "ustuck").value))))) + (((Number(C.i32(C.field((C.field(C.u, "you", "ustuck").value), "monst", "female").value) == 0)) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))));
         } else if (Number(!!((Number(!!(Number(!(keep_mons))
             && (Number(!!((Number(!!(Number(!!(Number(!!((Number(!!((Number(!!(Number((glyph) >= C.GLYPH_MON_MALE_OFF)
             && Number((glyph) < (C.i32((C.GLYPH_MON_MALE_OFF + C.NUMMONS)))))))
