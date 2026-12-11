@@ -164,7 +164,7 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
             && (accepted.includes(' ') || dismiss === 32) && {
                 page: environment.finalTextPage,
                 previewKey: menu ? '\n' : ' ',
-                nextPageStays: menu?.nextPageStays,
+                nextPageStays: menu?.nextPageStays, selectAllStays: menu?.selectAllStays,
                 acceptMenuSpace: atCursor => {
                     if (!menu?.spaceCloses) return false;
                     if (atCursor) {

@@ -167,7 +167,8 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
             const previous = environment.retainedMenuInput;
             const singlePage = noChoices && cw.how === L.PICK_NONE && Number(cw.npages) === 1;
             environment.retainedMenuInput = singlePage ? {
-                nextPageStays: t.map_menu_cmd(62) === 62, spaceCloses: t.map_menu_cmd(32) === 32
+                nextPageStays: t.map_menu_cmd(62) === 62, selectAllStays: t.map_menu_cmd(46) === 46,
+                spaceCloses: t.map_menu_cmd(32) === 32
             } : true;
             try { return read(); }
             catch (error) {

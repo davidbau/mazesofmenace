@@ -159,6 +159,8 @@ export function enableLevelContents(environment, layouts, creation) {
         SPACE_POS: t => t > layouts.mkroom.DOOR,
         IS_ROOM: t => t >= layouts.mkroom.ROOM,
         IS_THRONE: t => t === layouts.mkroom.THRONE,
+        room: p => views.record('struct mkroom', p),
+        copyRoom: (dst, src) => environment.memory.memcpy(dst.address, src.address, layouts.mkroom.roomSize),
         roomNext: r => views.advance(r, 1),
         bool: v => Number(Boolean(v)),
         IS_WALL: t => Boolean(t && t <= layouts.mkroom.DBWALL),

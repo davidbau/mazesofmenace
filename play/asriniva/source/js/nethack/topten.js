@@ -2,6 +2,7 @@ import { replacementBranchName } from './extension-dungeon.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 // Original TOPTEN record/log/ranking policies on real shared files and state.
 import abi from './topten-abi.json' with { type: 'json' };
+import runtimeInfo from './runtime-info-abi.json' with { type: 'json' };
 import * as source from '../ported/topten.js';
 import { createToptenEnvironment } from './bindings/topten.js';
 const owners = new WeakMap();
@@ -128,7 +129,8 @@ export function enableTopten(environment, layouts) {
     local.rnd = (n, line, caller) => rng('rnd', n, line, caller);
     local.rn2 = (n, line, caller) => rng('rn2', n, line, caller);
     local.rn1 = (n, base, line, caller) => transport.int(rng('rn2', n, line, caller) + transport.int(base));
-    const context = createToptenEnvironment(local, L),
+    const { VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL } = runtimeInfo.mdlib;
+    const context = createToptenEnvironment(local, { ...L, VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL }),
         names = Object.keys(abi.public).filter(name => !environment.hasFunction(name)),
         parameters = name => abi.public[name].match(/\(([^)]*)\)/)[1].split(',').map(v => v.trim()).filter(
             v => v && v !== 'void');

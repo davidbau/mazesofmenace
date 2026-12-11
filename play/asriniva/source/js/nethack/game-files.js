@@ -22,6 +22,10 @@ export function encodeFileBytes(bytes) {
 }
 
 export function decodeFileBytes(text) {
+    if (typeof text === 'string' && Uint8Array.fromBase64) {
+        try { return Uint8Array.fromBase64(text); }
+        catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+    }
     const binary = atob(text), bytes = new Uint8Array(binary.length);
     for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
     return bytes;

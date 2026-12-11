@@ -123,7 +123,8 @@ export const glyph = {
         if (desc?.nothing) return { kind: 'nothing' };
         // a descriptor that names a map symbol and no class is terrain (display.js _remembered_glyph_cell)
         switch (desc?.cls ?? (Number.isInteger(desc?.cmap) ? 'cmap' : undefined)) {
-        case 'engr': return { kind: 'terrain', symbol: mapSymbol.enc((ctx.loc ? ctx.loc.typ === CORR : desc.bwengr) ? S_ENGRCORR : S_ENGROOM) };
+        // The remembered engraving symbol can outlive the square's current terrain.
+        case 'engr': return { kind: 'terrain', symbol: mapSymbol.enc((desc.bwengr ?? (ctx.loc?.typ === CORR)) ? S_ENGRCORR : S_ENGROOM) };
         case 'cmap': {
             const cmap = desc.cmap >= 0 ? desc.cmap : desc.wallSymbol ? WALL_NAMES.indexOf(desc.wallSymbol) : (ctx.loc?.typ === 25 ? 19 : 0);
             if (cmap >= FIRST_TRAP && cmap <= LAST_TRAP) return { kind: 'trap', trap: trapKey.enc(cmap - FIRST_TRAP + 1) };
@@ -174,8 +175,14 @@ export const glyph = {
 const WALL_NAMES = [, ...'vwall hwall tlcorn trcorn blcorn brcorn crwall tuwall tdwall tlwall trwall'.split(' ')];
 lazy.glyph = glyph;
 /** The glyph a map square shows now, from the display's own record of it. */
-export const drawnDescriptor = (desc, ctx) => desc?.cls === 'swallow'
-    ? { kind: 'swallow', species: monsterKey.enc(desc.pm), symbol: mapSymbol.enc(desc.swallowSymbol) } : glyph.enc(desc, ctx);
+export const drawnDescriptor = (desc, ctx) => {
+    // Remembered monsters/warnings can reach the tty without their identity fields.
+    // Recover the whole descriptor, including monster gender and presentation.
+    if ((desc?.cls === 'mon' && desc.pm == null || desc?.cls === 'warning' && desc.level == null)
+        && ctx.loc?.remembered_glyph?.cls === desc.cls) desc = ctx.loc.remembered_glyph;
+    return desc?.cls === 'swallow'
+        ? { kind: 'swallow', species: monsterKey.enc(desc.pm), symbol: mapSymbol.enc(desc.swallowSymbol) } : glyph.enc(desc, ctx);
+};
 export const drawnGlyph = (loc, ctx) => drawnDescriptor(displayed_glyph_descriptor(loc), ctx);
 
 // ── 8.1, 8.3, 9 Level records ──────────────────────────────────────────────

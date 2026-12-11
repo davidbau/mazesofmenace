@@ -4140,9 +4140,9 @@ function status_hilite_menu()
             continue;
         C.copyStruct(any, C.cg.zeroany);
         any.a_int = fld + 1;
-        C.Sprintf(buf, "%-18s", C.initblstats[i].fldname, C.varargs(126));
+        C.Sprintf(buf, C.menuTabSeparated() ? "%s\t" : "%-18s ", C.initblstats[i].fldname, C.varargs(126));
         if (count)
-            C.Sprintf(C.eos(buf), " (%d defined)", count, C.varargs(127));
+            C.Sprintf(C.eos(buf), "(%d defined)", count, C.varargs(127));
         C.add_menu(tmpwin, C.nul_glyphinfo, any, 0, 0, C.ATR_NONE,
                  clr, buf, C.MENU_ITEMFLAGS_NONE);
     }

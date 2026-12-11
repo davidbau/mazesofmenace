@@ -130,6 +130,21 @@ export function enableOptions(environment, layouts) {
         memory.readString(pointer), message => local.config_error_add(services.literal('%s'), services.literal(message)));
     context.extensionOptionValue = () => environment.extensions?.choices.length ? environment.extensions.optionValue() : null;
     context.extensionOptionWasSet = () => environment.extensions?.optionWasSet;
+    const windowOptions = new Map();
+    context.isWindowOption = (table, name) => {
+        let names = windowOptions.get(table);
+        if (!names) {
+            names = new Set();
+            const layout = ctypes.record('struct wc_Opt');
+            for (let at = context.staticAddress(table);; at += layout.size) {
+                const pointer = Number(memory.view.getBigUint64(at + layout.fields.wc_name.offset, true));
+                if (!pointer) break;
+                names.add(memory.readString(pointer));
+            }
+            windowOptions.set(table, names);
+        }
+        return Number(names.has(memory.readString(name)));
+    };
     const optionTable = context.staticAddress('allopt'),
         optionLayout = ctypes.record('struct allopt_t');
     environment.booleanOptionValues = () => {

@@ -2,6 +2,8 @@
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { enums } from './livesnap-state.js';
 
+export const reflectionBacking = 'org.nethack.reflection-backing-glyphs';
+
 const c = Object.assign({}, ...Object.values(layouts));
 const numbers = new Map();
 const glyphs = new Map();

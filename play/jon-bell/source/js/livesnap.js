@@ -258,19 +258,23 @@ const entities = (ctx, part, kind, codec) => mapEntries(
  * (skipping `ext_mon` species and delegating to `showGlyph()`).
  */
 function compressMapColumns(level, ctx) {
-    const cells = [], rememberedGlyph = [], lastSeenTerrain = [];
+    const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
+    const initial = f => f in F.MAP_DEFAULTS ? F.MAP_DEFAULTS[f] : false;
     for (let y = 0; y < ROWNO; y++) {
         for (let x = 0; x < COLNO; x++) {
-            const loc = level.locations[x][y];
-            cells.push(F.mapCell.enc(loc));
-            rememberedGlyph.push(F.glyph.enc(loc.remembered_glyph, { ...ctx, loc }));
+            const at = y * COLNO + x, loc = level.locations[x][y], cell = F.mapCell.enc(loc);
+            // Insertion order is the first row-major occurrence of each field.
+            for (const f of Object.keys(cell)) {
+                const col = allColumns[f] ??= Array(COLNO * ROWNO).fill(initial(f));
+                col[at] = cell[f];
+            }
+            glyphCtx.loc = loc;
+            rememberedGlyph.push(F.glyph.enc(loc.remembered_glyph, glyphCtx));
             lastSeenTerrain.push(F.mapCell.terrainKey(loc.lastseentyp));
         }
     }
-    const fieldNames = [...new Set(cells.flatMap(Object.keys))];
-    const initial = f => f in F.MAP_DEFAULTS ? F.MAP_DEFAULTS[f] : false;
-    const varies = (f, col) => col.some(v => v !== initial(f));
-    const columns = Object.fromEntries(fieldNames.map(f => [f, cells.map(c => f in c ? c[f] : initial(f))]).filter(([f, col]) => varies(f, col)));
+    const varies = (f, col) => { const def = initial(f); return col.some(v => v !== def); };
+    const columns = Object.fromEntries(Object.entries(allColumns).filter(([f, col]) => varies(f, col)));
     return {
         width: COLNO, height: ROWNO, cellOrder: 'row-major-yx', columns,
         memory: {
@@ -767,9 +771,11 @@ export function exportPortableSave(config, topline) {
     // pre-decoding bytes by bundle path; portable fields themselves remain Unicode.
     const native = [];
     const unbox = (val, path = []) => {
-        for (const [k, child] of Object.entries(val)) {
+        for (const k of Object.keys(val)) {
+            const child = val[k];
+            if (!child || typeof child !== 'object') continue;
             if (child instanceof String) { native.push([[...path, k], child.bytes]); val[k] = String(child); }
-            else if (child && typeof child === 'object') unbox(child, [...path, k]);
+            else unbox(child, [...path, k]);
         }
     };
     unbox(record.game);
@@ -1230,10 +1236,13 @@ export async function importPortableSave(record) {
 // list keeps the redraw.  Also called by `restoreLevelOrderingAndOccupancy()` with `x0 = 0, drawnGlyphs = null`.
 function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, x0 = 1) {
     const colEntries = Object.entries(columns), drawn = drawnGlyphs && new Map(drawnGlyphs.map(e => [e.y * COLNO + e.x, e.glyph]));
+    // mapCell.dec consumes these scalars immediately; reuse the row across cells.
+    const cell = { terrain: 'stone' };
     for (let y = 0; y < ROWNO; y++) {
         for (let x = x0; x < COLNO; x++) {
             const at = y * COLNO + x, loc = level.locations[x][y];
-            F.mapCell.dec({ terrain: 'stone', ...mapEntries(colEntries, ([k, vals]) => [k, vals[at]]) }, ctx, loc);
+            for (const [k, vals] of colEntries) cell[k] = vals[at];
+            F.mapCell.dec(cell, ctx, loc);
             const rem = memory.rememberedGlyph?.[at] ?? { kind: 'unexplored' };
             loc.remembered_glyph = F.glyph.dec(rem, ctx);
             loc.lastseentyp = F.mapCell.terrainCode(memory.lastSeenTerrain?.[at] ?? 'stone');

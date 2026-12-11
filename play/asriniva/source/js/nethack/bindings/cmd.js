@@ -6,12 +6,14 @@ import * as Crt from '../../c-runtime/adapter-memory.js';
 // Typed live-memory/callback ABI for original CMD JS bodies.
 import {withCEnvironment} from '../../c-runtime/context.js';
 import abi from '../command-abi.json' with {type:'json'};
+import records from '../records.json' with {type:'json'};
 const {schema} = abi;
 export function createCmdEnvironment(services,layout,namespace) {
     for(const[k,v]of Object.entries({pointerSize:8,longSize:8,vaListSize:8,intSize:4,charSigned:1,littleEndian:1}))
         if(layout[k]!==v)throw Error('Review changed CMD ABI: '+k);
     const ptr=v=>{return CAdapter.exactAddress(v,"CMD pointer exceeds exact address range",false);};
     const {env,types,memory,type,decode,kinds}=CAdapter.createScalarAdapter(services,layout,schema,ptr,{profile:"signed-enum",errors:["Review CMD scalar type ","Review CMD cell type ","Review CMD field "]});
+    env.menuTabSeparated = () => memory().getUint8(env.iflags + records.records.instance_flags.fields.menu_tab_sep.offset);
     env.global=name=>{const g=schema.globals.find(g=>g.name===name);if(!g)throw Error('Review CMD global '+name);return env.cell(env[name],g.canonical);};
     const initialized=new Set();
     const array=t=>{const dims=[...t.matchAll(/\[(\d+)\]/g)].map(m=>Number(m[1]));return dims.length?{base:t.replace(/\[\d+\]/g,''),dims}:null;};

@@ -1,3 +1,4 @@
+import { reflectionBacking } from './livesnap-glyph.js';
 import { pendingRegionExtension, readPendingRegions } from './livesnap-regions.js';
 import { readPendingTransfer, pendingTransferExtension } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
@@ -63,6 +64,8 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen}={}) {
     const text=p=>decodeNativeText(env.memory.readString(p.address));
     const extensions={};
     const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env,undefined,extensions);
+    const backing = env.readReflectionBacking?.();
+    if (backing) (level.extensions??={})[reflectionBacking] = backing;
     const parts=new Map(env.livesnapLevels);
     parts.set(levelId,level);
     for(const part of parts.values())if(part instanceof Error)throw part;

@@ -520,6 +520,7 @@ function finishCommand(C, state)
     if (state.levelChange()) {
         // Only the final arrival notification can resume the tail of this command.
         C.deferred_goto((error, finishTransfer) => {
+            if (error.invoke) error.confirmArrival = () => C.nativeTurn(error.invoke);
             error.canFinishTurn = error.canResumeArrival;
             error.finishTurn = () => {
                 C.nativeTurn(() => {

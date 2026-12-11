@@ -577,6 +577,26 @@ export class LuaHeap {
         }
         return Math.max(1, thread.apiTop ?? 1);
     }
+    extendCallInfo(info, options) {
+        const key = { callinfo: info.callinfo.length };
+        const size = this.layout.callinfo;
+        const pointer = this.memoryTracker.realloc(null, 0, size, options);
+        if (pointer === null) return false;
+        info.blocks.set(key, { pointer, size });
+        info.callinfo.push(key);
+        return true;
+    }
+    // Lua 5.5 luaD_checkminstack leaves two call frames and BASIC_STACK_SIZE free.
+    prepareFinalizerStack() {
+        const thread = this.vm.currentThread, info = this.objects.get(thread);
+        if (thread.nativeCalls >= 198) return false;
+        info.callinfo ??= [];
+        while (info.callinfo.length < (info.frames?.size ?? 0) + 2) {
+            if (!this.extendCallInfo(info, { safe: false, retry: false })) return false;
+        }
+        const top = this.getStackTop(thread);
+        return info.stackSlots - 5 - top >= 40 || this.checkStack(thread, top, 40, { safe: false, gc: false });
+    }
     enterFrame(thread, token, slots = 0, metadata = null) {
         const info = this.objects.get(thread);
         if (!info) return;
@@ -593,11 +613,7 @@ export class LuaHeap {
             } else this.resizeThread(thread, [...info.frames].reduce((sum, [key, n]) => sum + (key ===
                 token ? 0 : n), slots));
             info.frames.set(token, slots);
-            if (depth >= info.callinfo.length) {
-                const key = { callinfo: depth };
-                this.reserve(info.blocks, key, this.layout.callinfo);
-                info.callinfo.push(key);
-            }
+            if (depth >= info.callinfo.length) this.extendCallInfo(info);
         } catch (error) {
             if (!existing) {
                 info.frames.delete(token);

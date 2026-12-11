@@ -2897,7 +2897,7 @@ export async function newcham(mtmp, mdat, ncflags) {
     /* a wielded cockatrice corpse petrifies the new form outright */
     if (DEADMONSTER_nc(mtmp))
         return 1; /* polymorph itself succeeded */
-    maybe_set_terrain_effects(mtmp, oldPermonst);
+    maybe_set_terrain_effects(mtmp);
     check_gear_next_turn(mtmp);
 
     /* This ought to re-test can_carry() on each item in the inventory rather
@@ -3099,20 +3099,17 @@ async function m_calcdistress(mtmp) {
 /* port-gen-minliquid-001: minliquid — check mtmp and water/lava for compatibility */
 /* C mon.c:5561 — flag a polymorphed or revived monster that its liquid
  * square may now harm; terrain_effects() acts on it in the monster phase. */
-export function maybe_set_terrain_effects(mtmp, oldmdat) {
+export function maybe_set_terrain_effects(mtmp) {
     const mdat = mtmp.data;
     const aloft = (p) => ((p.mflags1 & M1_FLY_ML) !== 0 || p.mlet === S_EYE_ML || p.mlet === S_LIGHT_ML)
         && !(mtmp === game.u.usteed && (Flying() || Levitation()));
-    let changed = false;
     if (is_pool_or_lava(mtmp.mx, mtmp.my) || Is_waterlevel(game.u.uz) || game.level.at(mtmp.mx, mtmp.my)?.typ === FOUNTAIN) {
         for (const [ok, bit] of [[aloft, nonflyer_vs_liquid], [_cant_drown_ml, candrown_vs_liquid]]) {
             if (ok(mdat)) continue;
-            changed ||= !oldmdat || ok(oldmdat);
             game.pending_terrain_effects |= bit;
             mtmp.mstate |= bit;
         }
     }
-    return changed;
 }
 
 /* C allmain.c:211-215 / mon.c:5605 — act on monsters flagged at odds with liquid. */

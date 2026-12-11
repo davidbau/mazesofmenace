@@ -11,6 +11,13 @@ const resolveSchemaReference = node => {
     return resolvedSchemaReferences.get(node);
 };
 const jsonValueType = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
+const emptyProperties = {}, propertyRows = new WeakMap();
+function schemaPropertyRows(props) {
+    let rows = propertyRows.get(props);
+    if (!rows) propertyRows.set(props, rows = Object.entries(props).map(([k, prop]) =>
+        [k, prop, prop['x-livesnap-default'] === true, JSON.stringify(prop.default)]));
+    return rows;
+}
 /** A module type has the record shape of the ruleset type it is `like` (4.1.1): its key -> that type's. */
 const moduleLikeTypes = new Map();
 export function learnModuleDefaultTypes(bundle) {
@@ -21,26 +28,29 @@ export function learnModuleDefaultTypes(bundle) {
 /** Whether `value` is in the union arm `node`, judged by its type and tags. */
 function matchesSchemaUnionArm(value, node) {
     const arm = resolveSchemaReference(node), tag = moduleLikeTypes.get(value) ?? value, vt = jsonValueType(value);
-    if (arm.type && ![arm.type].flat().some(t => t === vt || t === 'integer' && vt === 'number')) return false;
+    const type = arm.type, accepts = t => t === vt || t === 'integer' && vt === 'number';
+    if (type && !(Array.isArray(type) ? type.some(accepts) : accepts(type))) return false;
     if ('const' in arm) return arm.const === tag;
     if (arm.enum) return arm.enum.includes(tag);
     if (vt !== 'object') return true;
     return (arm.required ?? []).every(k => k in value)
-        && Object.entries(arm.properties ?? {}).every(([k, prop]) => !(k in value)
-            || jsonValueType(value[k]) === 'object' || matchesSchemaUnionArm(value[k], { ...resolveSchemaReference(prop), oneOf: undefined, anyOf: undefined }));
+        && schemaPropertyRows(arm.properties ?? emptyProperties).every(([k, prop]) => !(k in value)
+            || jsonValueType(value[k]) === 'object' || matchesSchemaUnionArm(value[k], prop));
 }
 export function portableSaveDefaults(value, node, restoreOmittedDefaults) {
+    if (value === null || typeof value !== 'object') return value;
     let at = resolveSchemaReference(node);
     for (let arms; (arms = at?.oneOf ?? at?.anyOf);) at = resolveSchemaReference(arms.find(arm => matchesSchemaUnionArm(value, arm)) ?? arms[0]);
-    if (Array.isArray(value)) return at?.items ? value.map(item => portableSaveDefaults(item, at.items, restoreOmittedDefaults)) : value;
+    if (Array.isArray(value)) return at?.items ? value.map(item => item === null || typeof item !== 'object'
+        ? item : portableSaveDefaults(item, at.items, restoreOmittedDefaults)) : value;
     if (jsonValueType(value) !== 'object') return value;
-    const out = {}, props = at?.properties ?? {};
-    for (const [k, prop] of Object.entries(props)) {
-        const isDef = prop['x-livesnap-default'] === true;
+    const out = {}, props = at?.properties ?? emptyProperties;
+    for (const [k, prop, isDef, defaultJSON] of schemaPropertyRows(props)) {
         if (k in value) {
             const member = portableSaveDefaults(value[k], prop, restoreOmittedDefaults);
-            if (restoreOmittedDefaults || !isDef || JSON.stringify(member) !== JSON.stringify(prop.default)) out[k] = member;
-        } else if (restoreOmittedDefaults && isDef) out[k] = structuredClone(prop.default);
+            if (restoreOmittedDefaults || !isDef || JSON.stringify(member) !== defaultJSON) out[k] = member;
+        } else if (restoreOmittedDefaults && isDef) out[k] = prop.default === null || typeof prop.default !== 'object'
+            ? prop.default : structuredClone(prop.default);
     }
     for (const k of Object.keys(value))
         if (!Object.hasOwn(props, k)) out[k] = portableSaveDefaults(value[k], at?.additionalProperties, restoreOmittedDefaults);

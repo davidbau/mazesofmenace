@@ -89,6 +89,7 @@ function writeTerrainFlags(typ,val){
         throw TypeError('Invalid door state for Livesnap terrain');
     let flags=residue;
     const wallMode=val('wallMode');
+    if(wallMode==null && format.fields.has('wallMode'))throw TypeError('Missing Livesnap wall mode');
     if(wallMode!=null)flags|=named('wallMode',wallMode);
     for(const [key,mask] of bits)if(val(key,false))flags|=named(key,mask);
     if(door)flags|=doors[door];
@@ -156,7 +157,7 @@ export function writeMap(level, lastSeen, map) {
         const typ=enumIndex('terrain',val('terrain','stone'));
         tile.typ=typ;
         const orientation=val('orientation');
-        if((orientation && (typ===28 || typ===31)) || (orientation==='vertical' && !orientedTerrain(typ))
+        if((orientation==null && orientedTerrain(typ)) || (orientation && (typ===28 || typ===31)) || (orientation==='vertical' && !orientedTerrain(typ))
             || (val('fountainBlessed') && typ!==28) || (val('graveDisturbed') && typ!==31))
             throw TypeError('Invalid orientation for Livesnap terrain');
         tile.horizontal=Number(orientation==='horizontal'||val('fountainBlessed',false)||val('graveDisturbed',false));

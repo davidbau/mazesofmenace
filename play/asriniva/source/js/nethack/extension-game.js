@@ -1,4 +1,6 @@
 import { monsterEffects, recordedAsyncActions } from './extension-callback-history.js';
+import { isDeepStrictEqual } from 'node:util';
+import { glyphNumber, glyphRecord } from './livesnap-glyph.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { extensionObjectActions } from './extension-objects.js';
 import { extensionTransfer, resolvePlace } from './extension-travel.js';
@@ -74,6 +76,13 @@ export function extensionGame(env, scope = {}) {
             level:floorId(def),dungeon:name,
             place:`dungeon:${dnum}:${dlevel}`,zone, ...(oid!=null&&{carries:carries(inventory)})};
     }
+    function refreshMovedLight(m) {
+        const lights = G('gl').light_base;
+        if (lights && (chain(m.minvent,'nobj').some(item => item.lamplit)
+            || chain(lights,'next').some(light => light.type === layouts.light.LS_MONSTER
+                && env.address(light.id.a_void) === Number(m))))
+            G('gv').vision_full_recalc = 1;
+    }
     function moveMonster(id,x,y,step) {
         const m = monByID(id);
         if (!m || !inMap(x,y) || m.wormno || m.mtrapped || Number(u.usteed)===Number(m) || Number(u.ustuck)===Number(m)) return false;
@@ -95,30 +104,61 @@ export function extensionGame(env, scope = {}) {
             if ((ox===x&&oy===y)||(u.ux===x&&u.uy===y)||!call('goodpos',x,y,Number(m),0))return false;
             call('rloc_to',Number(m),x,y);
         }
+        refreshMovedLight(m);
         return true;
     }
     const reflections = new Map();
     const actorAt = (x,y) => (u.ux===x && u.uy===y) || level.monsters[x][y];
     const occupied = (x,y) => actorAt(x,y) || level.objects[x][y];
     env.captureReflections = () => structuredClone(reflections);
-    env.restoreReflections = saved => {
+    function* declaredReflections() {
+        if (u.uz.dnum !== G('svd').dungeon_topology.d_sokoban_dnum) return;
+        for (const [id, definition] of installed().definitions) {
+            const current = definition.levels[definition.levels.length-u.uz.dlevel];
+            if (current?.reflectionState)
+                yield* installed().readState(id, current.reflectionState) ?? [];
+        }
+    }
+    const usesMapMemory = (x,y) => !actorAt(x,y) || env.extensionHeroSenses().hallucinating;
+    env.readReflectionBacking = () => {
+        if (!reflections.size) return;
+        const rows = new Map();
+        for (const [sx,sy,x,y] of declaredReflections()) {
+            const key = y*80+x, entry = reflections.get(key);
+            if (entry?.[0] === sx && entry[1] === sy && occupied(sx,sy) && usesMapMemory(x,y)
+                && entry[2] !== undefined && entry[2] !== level.locations[x][y].glyph)
+                rows.set(key, [sx,sy,x,y,glyphRecord(entry[2])]);
+        }
+        if (rows.size) return [...rows.values()];
+    };
+    env.restoreReflections = (saved, backing) => {
         reflections.clear();
         if (saved) {
             for (const [key, entry] of saved) reflections.set(key, [...entry]);
             return;
         }
-        if(u.uz.dnum!==G('svd').dungeon_topology.d_sokoban_dnum)return;
-        for(const [id,definition] of installed().definitions){
-            const current=definition.levels[definition.levels.length-u.uz.dlevel];
-            if(!current?.reflectionState)continue;
-            for(const [sx,sy,x,y] of installed().readState(id, current.reflectionState)??[]){
-                let underlying = call('glyph_at',x,y);
-                if (occupied(sx,sy)) {
-                    underlying = actorAt(x,y) && !env.extensionHeroSenses().hallucinating
-                        ? undefined : level.locations[x][y].glyph;
-                }
-                reflections.set(y*80+x,[sx,sy,underlying]);
+        for (const [sx,sy,x,y] of declaredReflections()) {
+            let underlying = call('glyph_at',x,y);
+            if (occupied(sx,sy)) {
+                underlying = usesMapMemory(x,y) ? level.locations[x][y].glyph : undefined;
             }
+            reflections.set(y*80+x,[sx,sy,underlying]);
+        }
+        if (backing === undefined) return;
+        const seen = new Set();
+        if (!Array.isArray(backing) || !backing.length)
+            throw TypeError('Invalid reflection backing');
+        for (const row of backing) {
+            if (!Array.isArray(row) || row.length !== 5) throw TypeError('Invalid reflection backing row');
+            const [sx,sy,x,y,glyph] = row, key = y*80+x, entry = reflections.get(key);
+            if (!inMap(sx,sy) || !inMap(x,y) || entry?.[0] !== sx || entry[1] !== sy
+                || seen.has(key) || !occupied(sx,sy) || entry[2] === undefined)
+                throw TypeError('Invalid reflection backing coordinates');
+            const number = glyphNumber(glyph);
+            if (number === entry[2] || !isDeepStrictEqual(glyphRecord(number),glyph))
+                throw TypeError('Invalid reflection backing glyph');
+            entry[2] = number;
+            seen.add(key);
         }
     };
     function reflectedGlyph(sx,sy) {
@@ -217,6 +257,7 @@ export function extensionGame(env, scope = {}) {
                     cc.x=x; cc.y=y;
                     call('migrate_to_level',Number(mon),ledger,exact,Number(cc));
                 });
+                refreshMovedLight(mon);
             } else {
                 mon.mux=dest.dnum; mon.muy=dest.dlevel;
                 mon.mtrack[0].x=exact;
@@ -286,6 +327,7 @@ export function extensionGame(env, scope = {}) {
                 env.memory.view.getBigUint64(env.requireGlobal(name),true)===BigInt(Number(o))))return false;
             const {ox,oy}=o;
             call('obj_extract_self',Number(o));call('place_object',Number(o),x,y);
+            if (o.lamplit && (ox!==x || oy!==y)) G('gv').vision_full_recalc = 1;
             call('newsym',ox,oy);call('newsym',x,y);
             return true;
         }

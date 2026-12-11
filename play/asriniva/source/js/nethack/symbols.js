@@ -62,6 +62,7 @@ export function enableSymbols(environment, layouts) {
         return functions.indirect(memory.view.getBigUint64(at, true), signature, ...args);
     };
     Object.assign(local, {
+        menuTabSeparated: () => ctypes.getField('struct instance_flags', environment.requireGlobal('iflags'), 'menu_tab_sep', 'boolean'),
         invokeCallback: fn => functions.indirect(fn, 'v'),
         nulGlyphInfo: () => environment.requireGlobal('nul_glyphinfo'),
         create_nhwindow: k => windowCall('win_create_nhwindow', 'ii', transport.int(k)),

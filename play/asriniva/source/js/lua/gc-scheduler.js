@@ -68,11 +68,13 @@ export class LuaGCScheduler {
         mode = GC_MODE.INC,
         stop = 0,
         valueSize = 16,
+        prepareFinalizerStack = false,
         onPhase = null
     } = {}) {
         if (!graph || typeof getBytes !== 'function') throw new TypeError(
             'Lua GC graph and byte counter required');
         this.graph = graph;
+        this.prepareFinalizerStack = prepareFinalizerStack;
         this.getBytes = getBytes;
         this.debt = integer(debt);
         this.estimate = integer(estimate);
@@ -135,6 +137,10 @@ export class LuaGCScheduler {
             this.stop = stopped;
         }
     }
+    canFinalize() {
+        return !this.emergency && this.invoke('hasFinalizers') &&
+            (!this.prepareFinalizerStack || this.invoke('prepareFinalizerStack'));
+    }
     finalizeSome(count) {
         let done = 0;
         while (done < count && this.invoke('hasFinalizers')) {
@@ -194,9 +200,9 @@ export class LuaGCScheduler {
                     return 0n;
                 }
                 case GC.CALLFIN:
-                    if (this.invoke('hasFinalizers') && !this.emergency) {
+                    if (this.canFinalize()) {
                         this.gcstopem = false;
-                        return BigInt(this.finalizeSome(10)) * 50n;
+                        return BigInt(this.finalizeSome(this.prepareFinalizerStack ? 1 : 10)) * 50n;
                     }
                     this.phase(GC.PAUSE);
                     return 0n;
@@ -228,7 +234,7 @@ export class LuaGCScheduler {
         this.invoke('finishGeneration');
         this.estimate += this.debt - before;
         this.phase(GC.PROPAGATE);
-        if (!this.emergency) this.finalizeAll();
+        if (this.canFinalize()) this.finalizeAll();
     }
     atomicToGeneration() {
         this.phase(GC.SWPALLGC);

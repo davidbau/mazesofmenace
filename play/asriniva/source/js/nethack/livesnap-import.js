@@ -1,3 +1,4 @@
+import { reflectionBacking } from './livesnap-glyph.js';
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
 import { installPendingTransfer, pendingTransferExtension } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
@@ -74,7 +75,7 @@ export function sameModule(installed, saved) {
             typeof saved.files[name] === 'string' && installed.files[name] === saved.files[name]);
 }
 
-export function validateLivesnap(record, config = record?.config) {
+export function validateLivesnap(record, config = record?.config, {ownedLevels = false} = {}) {
     requireValue(closed(record, ['format', 'config', 'settings', 'game']) &&
         record.format === 'mazes-phase2-session-3', 'session envelope');
     const saved = record.config;
@@ -145,8 +146,13 @@ export function validateLivesnap(record, config = record?.config) {
     const lua = global.rng.lua;
     requireValue(Object.entries(reservedLuaStream(saved.seed)).every(([key,value]) => Array.isArray(value)
         ? value.every((word,i) => word === lua[key][i]) : value === lua[key]), 'reserved Lua RNG stream');
+    for (const counter of [global.time.moves, global.identity.heroSequence]) {
+        const value = BigInt(counter);
+        requireValue(BigInt.asIntN(64, value) === value, 'turn counter outside native range');
+    }
     const birth = global.time.birthDatetime;
     requireValue(new Date(birth).toJSON() === birth.replace('Z', '.000Z'), 'birth datetime');
+    requireValue(global.time.elapsedSimulationSeconds === '0' && global.time.realTimeSeconds === '0', 'pinned clock counters');
     function checkLevelAddress(address) {
         const dungeon = global.dungeon.dungeons[address.dungeon];
         const local = address.ledger - dungeon?.ledgerStart;
@@ -155,8 +161,26 @@ export function validateLivesnap(record, config = record?.config) {
             'inconsistent level address ' + address.levelId);
     }
     const generated = global.dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
+    if (global.dungeon.invocationPosition != null) {
+        const [x,y] = global.dungeon.invocationPosition;
+        requireValue(x >= 1 && x < 80 && y >= 0 && y < 21, 'invocation position outside the map');
+    }
     for (const level of levels) {
         checkLevelAddress(level.identity);
+        const {fountainCount, sinkCount, temperature} = level.flags;
+        requireValue(fountainCount <= 255 && sinkCount <= 255 && temperature >= -128 && temperature <= 127,
+            'level flags outside native byte range');
+        const memory = level.map.memory;
+        requireValue(!memory.objectColor?.some((color, i) => color !== null && memory.object?.[i] == null),
+            'remembered object color without an object');
+        const {capacity,count,nextIndex,slots} = level.heroTrack;
+        requireValue(capacity === 100 && slots.length === capacity && count <= capacity && nextIndex <= capacity,
+            'hero track bounds');
+        // The native cursor can point one past the final slot until the next move wraps it.
+        for (let i = 0; i < capacity - count; i++) {
+            const [x,y] = slots[(nextIndex + i) % capacity];
+            requireValue(x === 0 && y === 0, 'unused hero track slot');
+        }
         requireValue(generated[level.levelId]?.partExists, 'missing generated level ' + level.levelId);
     }
     for (const [id, row] of Object.entries(overview)) {
@@ -303,7 +327,7 @@ export function validateLivesnap(record, config = record?.config) {
     validateReferences(manifest,parts);
     validateTimers(global,levels,manifest.currentLevel);
     validateLights(global,levels,manifest.currentLevel);
-    return { config, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, currentLevel: parts[manifest.currentLevel], presentation };
+    return { config, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, ownedLevels, currentLevel: parts[manifest.currentLevel], presentation };
 }
 
 function initializeRuntime(env, saved) {
@@ -511,7 +535,13 @@ function installInactiveLevels(env,saved) {
             nhfp.mode=6; // WRITING | FREEING, as in a level change
             env.resolve('savelev')(file,ledger);
         } finally { env.resolve('close_nhfile')(file); }
-        env.livesnapLevels.set(level.levelId,structuredClone(level));
+        // Session-owned documents can share their untouched columns and entities with the cache.
+        const cached = saved.ownedLevels
+            ? {...level,map:{...level.map,memory:{...level.map.memory}}} : structuredClone(level);
+        // NetHack 5.0 stores the remembered glyph and last-seen terrain on each square.
+        for (const key of ['background','object','objectColor','trap','invisibleMonster'])
+            delete cached.map.memory[key];
+        env.livesnapLevels.set(level.levelId,cached);
         env.livesnapQueues.set(level.levelId,{...savedLevelQueues(saved.global,level.levelId),
             emptyEntityExtras,billObjects:inventory.ordering.billObjects,billRecords:inventory.entities.objects});
     }
@@ -595,6 +625,12 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     }
     program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(saved.global.history.pendingDelayedShapeChange ?? 'none');
     writeOptions(env,saved.global.gameplayFlags);
+    // Both options menus finish by applying and clearing their pending visual changes.
+    if (saved.global.commandContext.repeatCommand?.some(entry => entry.kind === 'command'
+        && (entry.command === 'options' || entry.command === 'optionsfull'))) {
+        const options = gameGlobals(env)('go');
+        options.opt_need_redraw = options.opt_need_glyph_reset = 0;
+    }
     writeContext(env,saved.global.commandContext,actors,saved.global.extensions?.[tutorialAlignmentCache]);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     const notices = gameGlobals(env)('a11y','struct accessibility_data');
@@ -616,5 +652,6 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         writeRng(env,saved.global.rng);
     }
     env.resolve('nomux_capture_write_input_boundary')();
+    if (saved.enabledModules.length) env.restoreReflections(undefined,saved.currentLevel.extensions?.[reflectionBacking]);
     return program.terminal.frames.at(-1);
 }

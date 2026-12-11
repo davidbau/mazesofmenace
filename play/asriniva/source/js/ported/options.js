@@ -4615,7 +4615,7 @@ export function handler_disclose()
     C.callback(20, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), tmpwin, C.u64(0));
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
     for ((i = 0); Number(i < 6); (() => {const old = i; i = C.i32((old + 1)); return old; })()) {
-        C.variadic(168, buf, C.literal("%-12s[%c%c]"), C.cell((C.staticAddress("handler_disclose.disclosure_names") + Number(i) * 8), "char *").value, C.i32(C.cell((C.field(C.flags, "flag", "end_disclose").address + Number(i) * 1), "char").value), C.i32(C.cell((C.disclosure_options + Number(i) * 1), "char").value));
+        C.variadic(168, buf, C.literal(C.field(C.iflags, "instance_flags", "menu_tab_sep").value ? "%s\t[%c%c]" : "%-12s[%c%c]"), C.cell((C.staticAddress("handler_disclose.disclosure_names") + Number(i) * 8), "char *").value, C.i32(C.cell((C.field(C.flags, "flag", "end_disclose").address + Number(i) * 1), "char").value), C.i32(C.cell((C.disclosure_options + Number(i) * 1), "char").value));
         (C.field(any, "any", "a_int").value = C.i32((i + 1)));
         C.add_menu(tmpwin, C.nul_glyphinfo, any, C.cell((C.disclosure_options + Number(i) * 1), "char").value, C.i8(0), 0, clr, buf, 0);
         (C.cell((disc_cat + Number(i) * 4), "int").value = 0);
@@ -8392,6 +8392,7 @@ export function set_wc_option_mod_status(optmask, status)
 export function is_wc_option(optnam)
 {
     optnam = C.ptr(optnam);
+    if (Object.hasOwn(C, "isWindowOption")) return C.isWindowOption("wc_options", optnam);
     let k = 0;
     while (C.field((C.staticAddress("wc_options") + Number(k) * C.sizes["struct wc_Opt"]), "wc_Opt", "wc_name").value) {
         if (Number(C.strcmp(C.field((C.staticAddress("wc_options") + Number(k) * C.sizes["struct wc_Opt"]), "wc_Opt", "wc_name").value, optnam) == 0)) return (C.i8(1));
@@ -8440,6 +8441,7 @@ export function set_wc2_option_mod_status(optmask, status)
 export function is_wc2_option(optnam)
 {
     optnam = C.ptr(optnam);
+    if (Object.hasOwn(C, "isWindowOption")) return C.isWindowOption("wc2_options", optnam);
     let k = 0;
     while (C.field((C.staticAddress("wc2_options") + Number(k) * C.sizes["struct wc_Opt"]), "wc_Opt", "wc_name").value) {
         if (Number(C.strcmp(C.field((C.staticAddress("wc2_options") + Number(k) * C.sizes["struct wc_Opt"]), "wc_Opt", "wc_name").value, optnam) == 0)) return (C.i8(1));

@@ -1,3 +1,4 @@
+import records from '../records.json' with {type:'json'};
 import * as CAdapter from '../../c-runtime/adapter-factories.js';
 import {applyRecordAliases,createFieldAliases,applyPrototypeAliases} from '../header-aliases.js';
 import * as Crt from '../../c-runtime/adapter-memory.js';
@@ -27,6 +28,7 @@ export function createWizcmdsEnvironment(services,layout,namespace) {
     for(const [name,value]of Object.entries(layout))if(name.startsWith('constwidth_')){const k=name.slice(11);env[k]=Number(value)===8?(Number(layout['constsigned_'+k])?BigInt.asIntN(64,BigInt(layout[k])):BigInt.asUintN(64,BigInt(layout[k]))):Number(layout['constsigned_'+k])?Number(BigInt.asIntN(32,BigInt(layout[k]))):Number(BigInt.asUintN(32,BigInt(layout[k])));}
     for(const [name,sch]of Object.entries(schemas))for(const f of sch.fields)if(!f.bit&&width(f.d)!==Number(layout['width_'+name+'_'+f.name]))throw Error('Review changed WIZCMDS field width: '+name+'.'+f.name);
     CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr);
+    env.menuTabSeparated = () => memory().getUint8(env.iflags.address + records.records.instance_flags.fields.menu_tab_sep.offset);
     namespace=namespace??core;
     const functions=["wiz_wish", "wiz_identify", "makemap_unmakemon", "makemap_remove_mons", "wiz_makemap", "wiz_map", "wiz_genesis", "wiz_where", "wiz_detect", "wiz_kill", "wiz_load_lua", "wiz_load_splua", "wiz_level_tele", "wiz_flip_level", "wiz_level_change", "wiz_telekinesis", "wiz_panic", "wiz_fuzzer", "wiz_polyself", "wiz_show_seenv", "wiz_show_vision", "wiz_show_wmodes", "wiz_map_levltyp", "wiz_levltyp_legend", "wiz_smell", "wiz_intrinsic", "wiz_rumor_check", "size_obj", "count_obj", "obj_chain", "mon_invent_chain", "contained_stats", "size_monst", "mon_chain", "misc_stats", "you_sanity_check", "levl_sanity_check", "sanity_check", "migrsort_cmp", "list_migrating_mons", "wiz_show_stats", "wiz_display_macros", "wiz_show_nhuuid", "wiz_mon_diff", "wiz_objprobs", "wiz_migrate_mons", "wiz_custom", "wizcustom_callback"];
     const functionPointer=fn=>{if(typeof fn!=='function')return fn;const i=functions.findIndex(n=>namespace[n]===fn);if(i<0)throw Error('Unrecognized WIZCMDS native callback');return services.functionPointer(i);};

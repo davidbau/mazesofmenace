@@ -339,8 +339,7 @@ export async function newgame() {
      * mklev so nameshk()'s nseed is right for the first shop on Dlvl 1.
      * RNG-free. */
     g.u = g.u || {};
-    const deterministicHeroBirthday = getnow();
-    g.u.ubirthday = deterministicHeroBirthday;
+    g.u.ubirthday = getnow();
     // Fast-forward through pre-mklev startup RNG calls.
     // Covers: o_init (shuffles), dungeon init, u_init_misc.
     await fastforward_pre_mklev(g.flags?.initrole ?? -1, g.flags?.initrace ?? -1);

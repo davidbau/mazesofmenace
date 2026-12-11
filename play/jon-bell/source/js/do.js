@@ -4813,7 +4813,7 @@ export async function revive_corpse(otmp, do_msgs = true) {
             else
                 await pline(`${The_rc(cname)} disappears${effect}!`);
         }
-        maybe_set_terrain_effects(mon, null);
+        maybe_set_terrain_effects(mon);
     } else {
         /* C do.c:2235-2239: OBJ_BURIED without is_zomb falls through to the
          * default arm, as does any other location. */

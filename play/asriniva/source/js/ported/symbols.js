@@ -845,7 +845,7 @@ export function do_symset(rogueflag)
                 any.a_int = sl.idx + 2;
                 if (symset_name && !C.strcmpi(sl.name, symset_name))
                     defindx = any.a_int;
-                C.Sprintf(buf, fmtstr, sl.name, sl.desc ? sl.desc : "");
+                C.Sprintf(buf, C.menuTabSeparated?.() ? "%s\t%s" : fmtstr, sl.name, sl.desc ? sl.desc : "");
                 C.add_menu(tmpwin, C.nulGlyphInfo(), any.address, 0, 0,
                          C.ATR_NONE, clr, buf,
                          (any.a_int == defindx) ? C.MENU_ITEMFLAGS_SELECTED

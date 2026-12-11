@@ -91,8 +91,9 @@ export function enableSpell(environment, layouts) {
             type = entry.field.record ?? entry.field.ctype.replace(new RegExp('\\b' + key + '$'), '')
                 .trim();
         }
-        return v === undefined ? ctypes.getField(type, address(p), parts[0], 'unsigned int') : ctypes
-            .setField(type, address(p), parts[0], 'unsigned int', v);
+        const scalar = path === 'uroleplay.pauper' ? 'signed char' : 'unsigned int';
+        return v === undefined ? ctypes.getField(type, address(p), parts[0], scalar) : ctypes
+            .setField(type, address(p), parts[0], scalar, v);
     };
     for (const [k, type] of Object.entries({
             monster: 'struct monst',

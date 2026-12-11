@@ -124,7 +124,7 @@ export class LuaVM {
                 return map.get(value);
             };
             this.debug = debug ?? new LuaDebugState({ mainThread: this.mainThread });
-            if (gcScheduler) this.heap.attachScheduler();
+            if (gcScheduler) this.heap.attachScheduler(gcScheduler);
             this.heap.memoryTracker.ready = memoryReady;
         } catch (error) {
             this.heap.close();

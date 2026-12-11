@@ -26,6 +26,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         const x=outer.ox,y=outer.oy,container=obj.where===layouts.nhlobj.OBJ_CONTAINED && obj.v.v_ocontainer;
         call('obj_extract_self',Number(obj));
         if(container) call('container_weight',Number(container));
+        if (obj.lamplit) G('gv').vision_full_recalc = 1;
         call('add_to_migration',Number(obj));
         obj.ox=dest.dnum;obj.oy=dest.dlevel;obj.owornmask=1024n; // MIGR_RANDOM | MIGR_NOBREAK
         call('newsym',x,y);
@@ -75,6 +76,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if(obj.where===layouts.nhlobj.OBJ_INVENT) call('freeinv',Number(obj));
         else call('obj_extract_self',Number(obj));
         if(container) call('container_weight',Number(container));
+        if (obj.lamplit) G('gv').vision_full_recalc = 1;
         call('mpickobj',Number(m),Number(obj));
         if(floor) call('newsym',x,y);
         return true;
@@ -93,6 +95,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             if (!env.extensionBox(box.otyp) || env.extensions.installed.type('object',moduleType.key).holds===false) return false;
         } else if (box.otyp<layouts.nhlobj.LARGE_BOX || box.otyp>=layouts.nhlobj.BAG_OF_TRICKS) return false;
         call('obj_extract_self',Number(obj));
+        if (obj.lamplit) G('gv').vision_full_recalc = 1;
         call('add_to_container',Number(box),Number(obj));
         call('container_weight',Number(box));
         call('newsym',m.mx,m.my);

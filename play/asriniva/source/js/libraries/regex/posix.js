@@ -169,6 +169,7 @@ class Parser {
       name += String.fromCharCode(this.bytes[this.at++]);
     const value = name.length === 1
       ? codeUnit(name.charCodeAt(0)) : this.linux ? undefined : nativeCollatingElements.get(name);
+    if (this.linux && !this.peek()) fail(REG_EBRACK);
     if (!this.peek() || value === undefined) fail(REG_ECOLLATE);
     this.at += 2;
     // Darwin treats a named element such as [=space=] as its collating
@@ -182,7 +183,7 @@ class Parser {
     const start = this.at, ranges = [], classes = [];
     while (true) {
       const b = this.peek();
-      if (!b) fail(REG_EBRACK);
+      if (!b) fail(this.linux && this.at === start ? REG_BADPAT : REG_EBRACK);
       if (b === 93 && this.at !== start) { ++this.at; return character(ranges, classes, negate); }
       if (b === 45 && this.at !== start && this.peek(1) !== 93) {
         // A character class or a completed range cannot start a new range.
@@ -195,7 +196,12 @@ class Parser {
         while (this.peek() && this.peek() !== 58 && name.length < 14)
           name += String.fromCharCode(this.bytes[this.at++]);
         const known = CLASS_NAMES.has(name) || this.native && !this.linux && DARWIN_CLASS_NAMES.has(name);
-        if (!known || this.peek() !== 58 || this.peek(1) !== 93) fail(REG_ECTYPE);
+        if (!known || this.peek() !== 58 || this.peek(1) !== 93) {
+          // glibc first requires a closing ":]", even for an unknown class.
+          if (this.linux && !this.bytes.subarray(this.at).some((b, i, rest) => b === 58 && rest[i + 1] === 93))
+            fail(REG_EBRACK);
+          fail(REG_ECTYPE);
+        }
         this.at += 2; classes.push(name);
         if (negate && classes.length > 64) fail(REG_ESPACE);
       } else {
@@ -297,6 +303,7 @@ class Parser {
   repetitions(node, assertionAtom = false) {
     let repeated = false;
     while ([42, 43, 63, 123].includes(this.peek())) {
+      if (this.linux && assertionAtom) fail(REG_BADRPT);
       if (this.native && !this.linux && this.peek() === 123 && !digit(this.peek(1))) break;
       const b = this.bytes[this.at++];
       let min = b === 43 ? 1 : 0, max = b === 63 ? 1 : -1;
@@ -541,7 +548,12 @@ function matchBackreferences(root, bytes, flags) {
         if (count >= node.min) {
           for (const [key, state] of states) {
             if (node.max < 0 && next.has(key)) states.delete(key);
-            else next.set(key, state);
+            else if (node.child.kind === 'capture' && count > node.min && count < node.max) {
+              // glibc's partial optional copies cannot supply the repeated group's backreference.
+              const captures = state.captures.slice(), group = node.child.group;
+              captures.fill(undefined, 2 * group, 2 * group + 2);
+              add(next, state.pos, captures);
+            } else next.set(key, state);
           }
         }
         if (count === node.max || !states.size) break;

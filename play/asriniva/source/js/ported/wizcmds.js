@@ -1835,7 +1835,7 @@ export function wiz_custom()
 
         win = C.create_nhwindow(C.NHW_MENU);
         C.start_menu(win, C.MENU_BEHAVE_STANDARD);
-        C.add_menu_heading(win,
+        C.add_menu_heading(win, C.menuTabSeparated() ? 'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8' :
                          '    glyph  glyph identifier                        '
                          + '     sym   clr customcolor unicode utf8');
         C.Sprintf(bufa, '%s: colorcount=%ld %s', wizcustom,
@@ -1879,24 +1879,25 @@ export function wizcustom_callback(win, glyphnum, id)
     if (win && id) {
         cgm = C.glyphmap[glyphnum];
         if (cgm.u || cgm.customcolor != 0) { /* ENHANCED_SYMBOLS */
-            C.Sprintf(bufa, '[%04d] %-44s', glyphnum, id);
-            C.Sprintf(bufb, "'\\%03d' %02d",
+            const tabs = C.menuTabSeparated();
+            C.Sprintf(bufa, tabs ? '[%04d]\t%s\t' : '[%04d] %-45s', glyphnum, id);
+            C.Sprintf(bufb, tabs ? "'\\%03d'\t%02d\t" : "'\\%03d' %02d ",
                     C.gs.showsyms[cgm.sym.symidx], cgm.sym.color);
-            C.Sprintf(bufc, '%011lx', C.ulong(cgm.customcolor));
+            C.Sprintf(bufc, tabs ? '%011lx\t' : '%011lx ', C.ulong(cgm.customcolor));
             C.storeChar(bufu, 0);
             /* ENHANCED_SYMBOLS */
             if (cgm.u && cgm.u.utf8str) {
                 C.Sprintf(bufu, 'U+%04lx', C.ulong(cgm.u.utf32ch));
                 cp = cgm.u.utf8str;
                 while (C.HEAPU8[cp]) {
-                    C.Sprintf(bufd, ' <%d>', C.int(C.HEAPU8[cp]));
+                    C.Sprintf(bufd, tabs && cp === cgm.u.utf8str ? '\t<%d>' : ' <%d>', C.int(C.HEAPU8[cp]));
                     C.Strcat(bufu, bufd);
                     cp++;
                 }
             }
             any.a_int = glyphnum + 1; /* avoid 0 */
             C.nh_snprintf('wizcustom_callback', 2021, buf, BigInt(C.BUFSZ),
-                '%s %s %s %s', bufa, bufb, bufc, bufu);
+                '%s%s%s%s', bufa, bufb, bufc, bufu);
             C.add_menu(win, C.nul_glyphinfo, any, 0, 0, C.ATR_NONE, clr, buf,
                      C.MENU_ITEMFLAGS_NONE);
         }

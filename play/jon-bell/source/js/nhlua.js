@@ -34,16 +34,11 @@ export function get_table_boolean_opt(args, name, defval) {
     if (optionValue == null) return defval;
     const optionType = typeof optionValue;
     if (optionType === 'boolean') return optionValue ? 1 : 0;
-    if (optionType === 'number') {
-        const numericBoolean = Number(optionValue);
-        if (numericBoolean === 0 || numericBoolean === 1) return numericBoolean;
-        throw new Error('Expected a boolean');
-    }
+    if (optionType === 'number' && (optionValue === 0 || optionValue === 1)) return optionValue;
     if (optionType === 'string') {
-        const booleanString = String(optionValue).toLowerCase();
+        const booleanString = optionValue.toLowerCase();
         if (booleanString === 'true' || booleanString === 'yes') return 1;
         if (booleanString === 'false' || booleanString === 'no') return 0;
-        throw new Error('Expected a boolean');
     }
     throw new Error('Expected a boolean');
 }

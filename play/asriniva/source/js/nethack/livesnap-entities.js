@@ -355,7 +355,18 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
     function enumField(p,r,key,field,group){
         if(writing)p[field]=typeIndex(env,group,r[key]);else r[key]=typeKey(env,group,p[field]);
     }
-    function coord(p,r,key){if(writing)[p.x,p.y]=r[key];else r[key]=[p.x,p.y];}
+    function coord(p,r,key){
+        if(writing){
+            [p.x,p.y]=r[key];
+            if(p.x!==r[key][0] || p.y!==r[key][1])unsupported(key+' outside native range');
+        }else r[key]=[p.x,p.y];
+    }
+    function room(p,field,r,key){
+        if(writing){
+            p[field]=Number(r[key].slice(5))+3;
+            if(r[key]!=='room:'+(p[field]-3))unsupported(key+' outside native room IDs');
+        }else r[key]='room:'+(p[field]-3);
+    }
     for(const [key,field] of [['shopkeeper','eshk'],['priest','epri'],['minion','emin'],['pet','edog'],['bones','ebones'],['vaultGuard','egd']]){
         if(writing ? !extra[key] : !c.mextra?.[field])continue;
         const r=writing?extra[key]:(extra[key]={}),mx=ensure();
@@ -406,14 +417,14 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
         }
         if(key==='priest'){
             enumField(p,r,'shrineAlignment','shralign','alignment');
-            if(writing)p.shroom=Number(r.shrineRoom.slice(5))+3;else r.shrineRoom='room:'+(p.shroom-3);
+            room(p,'shroom',r,'shrineRoom');
             coord(p.shrpos,r,'shrinePosition');level(p.shrlevel,r,'shrineLevel');
             transfer(p,r,{cheapskateCount:'cheapskate_count'},writing);
             transfer(p,r,{lastIntoneMove:'intone_time',lastEnterMove:'enter_time',lastHostileMove:'hostile_time',lastPeacefulMove:'peaceful_time'},writing,'long');
             continue;
         }
         enumField(p,r,'shopType','shoptype','roomType');
-        if(writing)p.shoproom=Number(r.shopRoom.slice(5))+3;else r.shopRoom='room:'+(p.shoproom-3);
+        room(p,'shoproom',r,'shopRoom');
         coord(p.shk,r,'homePosition');coord(p.shd,r,'doorPosition');level(p.shoplevel,r,'shopLevel');
         transfer(p,r,{robbed:'robbed',credit:'credit',debit:'debit',loan:'loan'},writing,'long');
         transfer(p,r,{following:'following',surcharge:'surcharge',dismissKops:'dismiss_kops',sequenceWasPeaceful:'seq_peaceful'},writing,'bool');

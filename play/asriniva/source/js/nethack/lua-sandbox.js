@@ -18,6 +18,7 @@ export function enableLuaSandbox(environment, layouts) {
     const stateOffset = userFields.find(field => field.name === 'L').offset;
     const limitOffset = userFields.find(field => field.name === 'memlimit').offset;
     const lua = environment.enableLua({
+        gcScheduler: { prepareFinalizerStack: true },
         ownsStringStorage: (id, data) => {
             if (!id || id !== Number(pointers.get('nhl_alloc'))) return false;
             return bytes => {

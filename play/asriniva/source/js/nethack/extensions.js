@@ -246,7 +246,14 @@ export function showExtensionMenu(environment, role) {
         identifier.a_int = i + 1;
         role.add_menu(win, role.nulGlyphInfo(), identifier, i < 26 ? 97 + i : 0, 0,
             role.ATR_NONE, role.NO_COLOR, choice.name, catalogue.isEnabled(choice.id) ? role.MENU_ITEMFLAGS_SELECTED : 0);
-        if (choice.description) role.add_menu_str(win, '    ' + choice.description);
+        let description = choice.description;
+        while (description.length > 72) {
+            const space = description.lastIndexOf(' ', 72);
+            const end = space > 0 ? space : 72;
+            role.add_menu_str(win, '    ' + description.slice(0, end));
+            description = description.slice(space > 0 ? end + 1 : end);
+        }
+        if (description) role.add_menu_str(win, '    ' + description);
     });
     role.end_menu(win, 'Enable which game extensions?');
     const selected = role.menuPointerLocal();

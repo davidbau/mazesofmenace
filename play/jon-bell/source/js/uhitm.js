@@ -6670,7 +6670,7 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
         retval: false,
     };
 
-    await hmon_hitmon_dispatchWeaponAndConsumable(hmd, mon, obj, u, uwep);
+    await hmon_hitmon_do_hit(hmd, mon, obj, _hmon_hitmon_weapon, _hmon_hitmon_misc_obj);
     if (hmd.doreturn)
         return hmd.retval;
 
@@ -6827,10 +6827,6 @@ export async function hmon_hitmon_do_hit(hmd, mon, obj, weaponHit, miscHit) {
     }
 }
 
-
-async function hmon_hitmon_dispatchWeaponAndConsumable(hmd, mon, obj, u, uwep) {
-    await hmon_hitmon_do_hit(hmd, mon, obj, _hmon_hitmon_weapon, _hmon_hitmon_misc_obj);
-}
 
 /* uhitm.c:1071 hmon_hitmon_weapon — dispatch melee vs ranged */
 async function _hmon_hitmon_weapon(hmd, mon, obj, u, uwep) {

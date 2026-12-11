@@ -860,7 +860,7 @@ function doextlist()
                 }
                 /* longest ef_txt at present is "wizrumorcheck" (13 chars);
                    2nd field will be "    " or " [A]" or " [m]" or "[mA]" */
-                C.variadic(6,buf,C.literal(" %-14s %4s %s"),R60(efp),doc_extcmd_flagstr(menuwin,efp),cmd_desc);
+                C.variadic(6,buf,C.literal(C.menuTabSeparated() ? " %s\t%s\t%s" : " %-14s %4s %s"),R60(efp),doc_extcmd_flagstr(menuwin,efp),cmd_desc);
                 C.add_menu_str(menuwin,buf);
                 (n=C.i32((n+1)));
             }
@@ -3973,7 +3973,7 @@ function act_on_act(act,dx,dy)
         /* "There is foo here; eat it?" */
         break;
         case (C.MCMD_DROP):
-            cmdq_add_ec(C.CQ_CANNED,C.functionPointer("dodrop"));
+            cmdq_add_ec(C.CQ_CANNED,C.functionPointer("doddrop"));
         break;
         case (C.MCMD_INVENTORY):
             cmdq_add_ec(C.CQ_CANNED,C.functionPointer("ddoinv"));

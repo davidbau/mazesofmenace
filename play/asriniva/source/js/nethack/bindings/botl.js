@@ -1,3 +1,4 @@
+import records from '../records.json' with {type:'json'};
 import {createNativeBotl} from '../native/botl.js';
 import {createNativeDescriptorViews} from '../native/descriptor-views.js';
 import {installNativeIntegerCasts} from '../native/execution.js';
@@ -68,6 +69,7 @@ export function createBotlEnvironment(services,layout){
     env.sizeof=v=>typeof v==='string'?services.literalLength(v)+1:v.byteLength??layout[(view.kindOf?.(v)??v.kind)+'Size'];
     env.loadChar=p=>typeof p==='string'?(p.charCodeAt(0)||0)<<24>>24:memory().getInt8(addr(p));
     env.storeChar=(p,v)=>{memory().setInt8(addr(p),Number(v));return Number(v)<<24>>24;};
+    env.menuTabSeparated = () => memory().getUint8(addr(env.iflags) + records.records.instance_flags.fields.menu_tab_sep.offset);
     env.loadInt=p=>memory().getInt32(addr(p),true);
     env.int=v=>Number(BigInt.asIntN(32,BigInt(v)));env.uint=v=>Number(BigInt.asUintN(32,BigInt(v)));
     env.schar=v=>Number(BigInt.asIntN(8,BigInt(v)));env.uchar=v=>Number(BigInt.asUintN(8,BigInt(v)));

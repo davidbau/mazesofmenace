@@ -1,5 +1,6 @@
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
+import { reflectionBacking } from './livesnap-glyph.js';
 import { mapDescriptionExtension } from './map-descriptions.js';
 import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
 import { customerNameBytes, monsterNameBytes, objectNameBytes, saddleHistory } from './livesnap-entities.js';
@@ -45,6 +46,14 @@ const jsonType=value=>value===null?'null':Array.isArray(value)?'array':typeof va
 const groups=['object','monster','artifact'];
 const primitiveSets=Object.fromEntries(groups.map(group=>[group,new Set(schema.$defs['enum_'+group].enum)]));
 const canonical=value=>JSON.stringify(value,(_,v)=>jsonType(v)==='object' ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))) : v);
+function validArrayItems(values, check) {
+    let previous;
+    for (const value of values) {
+        if (value === undefined || (value !== previous && !check(value))) return false;
+        previous = value;
+    }
+    return true;
+}
 function compile(modules) {
     const cache=new WeakMap();
     const additions=Object.fromEntries(groups.map(group=>[group,modules?.[group+'Types']??[]]));
@@ -69,7 +78,8 @@ function compile(modules) {
         const match=value=>check(value);
         cache.set(node,match);
         const tests=[];
-        if(node.type){
+        if(node.type==='number')tests.push(Number.isFinite);
+        else if(node.type){
             const types=Array.isArray(node.type)?node.type:[node.type];
             tests.push(v=>types.includes(jsonType(v)) || (types.includes('integer') && Number.isInteger(v)));
         }
@@ -106,14 +116,14 @@ function compile(modules) {
         if(node.items || node.minItems!==undefined || node.maxItems!==undefined || node.uniqueItems){
             const item=node.items?validator(node.items):()=>true;
             tests.push(v=>!Array.isArray(v)||(v.length>=(node.minItems??0) && v.length<=(node.maxItems??Infinity) &&
-                Object.keys(v).length===v.length && v.every(item) && (!node.uniqueItems || new Set(v.map(canonical)).size===v.length)));
+                Object.keys(v).length===v.length && validArrayItems(v,item) && (!node.uniqueItems || new Set(v.map(canonical)).size===v.length)));
         }
         if(node.properties||node.additionalProperties!==undefined||node.required||node.propertyNames){
             const props=new Map(Object.entries(node.properties??{}).map(([k,s])=>[k,validator(s)]));
             const extra=typeof node.additionalProperties==='object'?validator(node.additionalProperties):()=>node.additionalProperties!==false;
             const allowed=node.propertyNames?validator(node.propertyNames):()=>true;
             tests.push(v=>jsonType(v)!=='object'||((node.required??[]).every(k=>Object.hasOwn(v,k)) &&
-                Object.entries(v).every(([k,value])=>allowed(k)&&(props.get(k)??extra)(value))));
+                Object.keys(v).every(k=>allowed(k)&&(props.get(k)??extra)(v[k]))));
         }
         check=tests.length===1 ? tests[0] : v=>tests.every(test=>test(v));
         cache.set(node,check);
@@ -207,6 +217,9 @@ export function validateReferences(manifest,parts) {
     function checkKitExtensionOwner(value,owner,part) {
         if (Object.hasOwn(value,'ai.mazesofmenace.phase2.modules.v1') && owner!==global)
             throw TypeError('Invalid Livesnap module extension owner');
+        if (Object.hasOwn(value,reflectionBacking) && (owner!==parts[manifest.currentLevel]
+            || !global.extensions?.['ai.mazesofmenace.phase2.modules.v1']))
+            throw TypeError('Invalid Livesnap reflection backing owner');
         if (Object.hasOwn(value,cemeteryBytesExtension) && owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
             throw TypeError('Invalid Livesnap cemetery text bytes owner');
         if (Object.hasOwn(value,mapDescriptionExtension) && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
@@ -341,6 +354,13 @@ export function validateReferences(manifest,parts) {
         visit(part,'',doc);
     }
     if(billed.size)throw TypeError('Missing Livesnap shop bill for '+billed.values().next().value);
+    let previousLedger = 0;
+    for (const id of global.ordering.billObjects ?? []) {
+        const level = global.entities.objects[id].placement.shopkeeper.$ref.split('#')[0];
+        const ledger = level === manifest.currentLevel ? 0 : parts[level].identity.ledger;
+        if (ledger < previousLedger) throw TypeError('Invalid Livesnap shop bill batch order');
+        previousLedger = ledger;
+    }
     if(JSON.stringify([...requirements].sort())!==JSON.stringify(manifest.requirements??[]))
         throw TypeError('Livesnap extension requirements do not match parts');
 }

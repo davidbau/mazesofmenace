@@ -113,8 +113,11 @@ export function mapped(name, paths = {}, opts = flag) {
     return rows;
 }
 
-const readPath = (owner, path) => path.split('.').reduce((at, key) => at?.[key], owner);
+// Most rows name a direct field; avoid allocating a path array for each entity.
+const readPath = (owner, path) => path.includes('.')
+    ? path.split('.').reduce((at, key) => at?.[key], owner) : owner?.[path];
 function writePath(owner, path, value) {
+    if (!path.includes('.')) { owner[path] = value; return; }
     const keys = path.split('.'), last = keys.pop();
     keys.reduce((at, key) => at[key] ??= {}, owner)[last] = value;
 }

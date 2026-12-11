@@ -752,7 +752,7 @@ export function ext_api(mod) {
     const modId = mod.id;
     const guard = (target, prefix) => new Proxy(target, {
         get(obj, prop) {
-            if (prop in obj) return obj[prop];
+            if (Object.hasOwn(obj, prop)) return obj[prop];
             if (typeof prop === 'string' && prop !== 'then')
                 throw new ExtensionError(`extension ${modId}: it uses ${prefix}.${prop}, which this host does not provide`);
         },
