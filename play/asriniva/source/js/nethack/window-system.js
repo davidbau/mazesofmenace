@@ -86,10 +86,10 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
     if (typeof services.tgetent !== 'function') environment.enableDependencies();
     const terminal = Object.hasOwn(environment.status(), 'termcap') ? null : environment.enableTerminal(
         layouts.termcap, terminalOptions);
-    const proxy = () => new Proxy(Object.create(services), {
+    const proxy = () => Object.create(new Proxy(Object.create(services), {
         get: (o, k, r) => Reflect.has(o, k) ? Reflect.get(o, k, r) : typeof k === 'string' ? (...
             args) => environment.resolve(k)(...args) : undefined
-    });
+    }));
     const owner = nativeStateFor(environment);
     createNativeRecordViews(environment);
     const windowCallbacks = createNativeWindowCallbacks(environment, owner);

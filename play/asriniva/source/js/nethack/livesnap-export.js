@@ -8,9 +8,9 @@ import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
-import { readEntities } from './livesnap-entities.js';
+import { emptyExtrasExtension, readEntities } from './livesnap-entities.js';
 import { decodeNativeText,delayedShapeChanges,enums,enumKey,gameGlobals,readRng } from './livesnap-state.js';
-import { transferWorld } from './livesnap-world.js';
+import { overviewFallbackExtension, transferWorld } from './livesnap-world.js';
 import { readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
 import { readOptions } from './livesnap-options.js';
@@ -30,7 +30,7 @@ function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undef
     const queues=readQueues(env,levelId,data,levelOnly);
     Object.assign(level.entities,data.levelEntities);
     Object.assign(level.ordering,data.levelOrdering);
-    if(levelOnly && emptyEntityExtras.length)queues.emptyEntityExtras=Float64Array.from(emptyEntityExtras);
+    if(levelOnly && emptyEntityExtras.length)queues.emptyEntityExtras=emptyEntityExtras;
     if(levelOnly)Object.assign(queues,{billObjects:data.billObjects,billRecords:data.billRecords});
     return {level,data,queues};
 }
@@ -57,17 +57,20 @@ export function exportLivesnap(program,config,options) {
     return JSON.parse(serializeLivesnap(program,config,options));
 }
 
-export function serializeLivesnap(program,config,{inputSequence=0,screen,overviewFallbacks,emptyEntityExtras}={}) {
+export function serializeLivesnap(program,config,{inputSequence=0,screen}={}) {
+    const emptyEntityExtras = [];
     const env=program.environment,G=gameGlobals(env), f=G('flags','struct flag');
     const text=p=>decodeNativeText(env.memory.readString(p.address));
-    const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env);
+    const extensions={};
+    const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env,undefined,extensions);
     const parts=new Map(env.livesnapLevels);
     parts.set(levelId,level);
     for(const part of parts.values())if(part instanceof Error)throw part;
+    const overviewFallbacks = [];
     for(const part of parts.values()){
         const memory=world.knowledge.levelOverview[part.levelId];
-        if(memory && part.entities.cemetery && memory.finalRestingPlaces==null){
-            overviewFallbacks?.push(part.levelId);
+        if(memory && part.entities.cemetery?.length && memory.finalRestingPlaces==null){
+            overviewFallbacks.push(part.levelId);
             memory.finalRestingPlaces=structuredClone(part.entities.cemetery);
         }
     }
@@ -76,7 +79,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,overvie
     hero.equipment=data.equipment;
     const gameId=env.livesnapGameId??'game:'+config.seed, p=G('svp'),nextEntity=String(G('svc').context.ident);
     const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true);
-    const history=readHistory(env);
+    const history=readHistory(env,extensions);
     const pending=program.commandState.turn.mvl_change;
     if(pending)history.pendingDelayedShapeChange=delayedShapeChanges[pending];
     const player={name:text(p.plname),characterCode:text(p.pl_character),fruitName:text(p.pl_fruit),
@@ -88,19 +91,20 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,overvie
     if(preference===100)player.preferredPet='little dog';
     if(preference===104)player.preferredPet='pony';
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
-        player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env),commandContext:readContext(env),scheduler:{},
+        player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env),commandContext:readContext(env,extensions),scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
-        extensions:{},time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(G('urealtime','struct u_realtime').realtime),
+        extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(G('urealtime','struct u_realtime').realtime),
             birthDatetime:new Date(Number(born)*1000).toISOString().replace('.000Z','Z')},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G('svt').timer_id),
             nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G('gh').hero_seq)}};
+    if (overviewFallbacks.length) global.extensions[overviewFallbackExtension] = {levels:overviewFallbacks.sort()};
     const suspension=transferTutorialSuspension(env);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
     const batches=[queues,...[...parts.values()].filter(p=>p.levelId!==levelId)
         .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>env.livesnapQueues?.get(p.levelId)).filter(Boolean)];
     for(const batch of batches){
-        if(emptyEntityExtras && batch.emptyEntityExtras)for(const id of batch.emptyEntityExtras)emptyEntityExtras.push(id);
+        if(batch.emptyEntityExtras)for(const id of batch.emptyEntityExtras)emptyEntityExtras.push(id);
         if(batch.billObjects?.length){
             Object.assign(global.entities.objects??={},batch.billRecords);
             (global.ordering.billObjects??=[]).push(...batch.billObjects);
@@ -111,6 +115,9 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,overvie
         }
         if(batch.lights.length)(global.ordering.lightSources??=[]).push(...batch.lights);
     }
+    if (emptyEntityExtras.length) global.extensions[emptyExtrasExtension] = {
+        entities:emptyEntityExtras.sort()
+    };
     const presentation=readPresentation(env,history,screen);
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
@@ -125,8 +132,13 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,overvie
     const requirements=new Set();
     for(const part of [global,...parts.values()]){
         for(const key of Object.keys(part.extensions??{}))requirements.add(key);
-        for(const object of Object.values(part.entities.objects??{}))
+        for(const object of Object.values(part.entities.objects??{})){
             for(const key of Object.keys(object.extensions??{}))requirements.add(key);
+            for(const key of Object.keys(object.extra.attachedMonster?.extensions??{}))requirements.add(key);
+        }
+        for(const kind of ['monsters','engravings'])
+            for(const entity of Object.values(part.entities[kind]??{}))
+                for(const key of Object.keys(entity.extensions??{}))requirements.add(key);
     }
     if(requirements.size)manifest.requirements=[...requirements].sort();
     const launch={seed:config.seed,datetime:config.datetime,nethackrc:config.nethackrc,tzOffset:config.tzOffset??0};

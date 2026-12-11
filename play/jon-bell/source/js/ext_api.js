@@ -265,6 +265,7 @@ async function levelDesignWithCoordinateOrigin(name, ...args) {
         // A runtime region callback may already have a temporary coder/croom.
         game.gc.coder = null;
         SPLEV.create_des_coder();
+        Object.assign(game.level.flags, flags);
         runtimeCoder = game.gc.coder;
         setDesignOrigin([0, COLNO, 0, ROWNO]);
     }
@@ -282,7 +283,6 @@ async function levelDesignWithCoordinateOrigin(name, ...args) {
         return result;
     } finally {
         if (!constructionOriginIsActive) {
-            Object.assign(game.level.flags, flags);
             game.splev_map = map;
             game.gc.coder = runtimeCoder = coder;
             if (origin) setDesignOrigin(origin);

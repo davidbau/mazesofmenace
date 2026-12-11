@@ -4,6 +4,36 @@ import { decodeNativeText, encodeNativeText, enumIndex, enumKey, gameGlobals, sa
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
+export const engravingBytesExtension = 'org.nethack.engraving-text-bytes';
+const visibleTextKeys = ['actualText','rememberedText','pristineText'];
+const recoverableTextKeys = ['recoverableText','recoverableRememberedText'];
+function engravingText(row, key) {
+    if (row[key].includes('\0')) throw TypeError('Invalid Livesnap engraving text containing NUL');
+    const bytes = row.extensions?.[engravingBytesExtension]?.[key];
+    return bytes ? Buffer.from(bytes).toString('latin1') : encodeNativeText(row[key]);
+}
+export function validateEngravingBytes(row) {
+    const fields = row.extensions[engravingBytesExtension];
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length)
+        throw TypeError('Invalid Livesnap engraving text bytes');
+    for (const [key,bytes] of Object.entries(fields)) {
+        if ((!visibleTextKeys.includes(key) && !recoverableTextKeys.includes(key)) || typeof row[key] !== 'string'
+            || !Array.isArray(bytes) || !bytes.every(b=>Number.isInteger(b) && b>0 && b<=255))
+            throw TypeError('Invalid Livesnap engraving text bytes');
+        const raw = engravingText(row,key);
+        if (decodeNativeText(raw)!==row[key] || encodeNativeText(row[key])===raw)
+            throw TypeError('Invalid Livesnap engraving text bytes');
+    }
+    for (const [i,key] of recoverableTextKeys.entries())
+        if (row[key]!=null && !engravingText(row,key).endsWith(engravingText(row,visibleTextKeys[i])))
+            throw TypeError('Invalid recoverable engraving text '+row.id);
+}
+function recordEngravingText(row,key,raw) {
+    const value = row[key] = decodeNativeText(raw);
+    if (value.includes('\uFFFD') && encodeNativeText(value)!==raw)
+        ((row.extensions??={})[engravingBytesExtension]??={})[key]=Array.from(raw,ch=>ch.charCodeAt(0));
+}
+
 function readTerrainFlags(typ,flags,column){
     const wall=typ>=1&&typ<=12, secret=typ===14, door=typ===23, bridge=typ===19||typ===34;
     let used=0;
@@ -158,22 +188,30 @@ const dest=c=>({area:rect(c),exclusionArea:rect(c,'n')});
 const exclusionTypes=['down stair','up stair','portal','branch','teleport','up teleport','down teleport','monster generation'];
 const engravingTypes=['none','dust','engraving','burn','mark','blood','headstone'];
 
-export function readCemetery(env,head){
+export const cemeteryBytesExtension = 'org.nethack.cemetery-text-bytes';
+export function readCemetery(env,head,extensions,id){
     const entries=[];
     for(let p=head;p;p=p.next){
-        entries.push({who:decodeNativeText(env.memory.readString(p.who.address)),deathReason:decodeNativeText(env.memory.readString(p.how.address)),
-            deathDatetime:env.memory.readString(p.when.address),position:[p.frpx,p.frpy],...(p.bonesknown&&{known:true})});
+        const row={deathDatetime:env.memory.readString(p.when.address),position:[p.frpx,p.frpy],...(p.bonesknown&&{known:true})};
+        for(const [key,field] of [['who',p.who],['deathReason',p.how]]){
+            const raw=env.memory.readString(field.address);
+            row[key]=decodeNativeText(raw);
+            if(row[key].includes('\uFFFD') && encodeNativeText(row[key])!==raw)
+                (extensions[cemeteryBytesExtension]??={})[id+':'+entries.length+':'+key]=Array.from(raw,ch=>ch.charCodeAt(0));
+        }
+        entries.push(row);
     }
     return entries;
 }
 
-export function writeCemetery(env,entries){
+export function writeCemetery(env,entries,extensions,id){
     const views=createNativeRecordViews(env);
     let head=0;
-    for(const row of (entries??[]).toReversed()){
-        const p=views.record('struct cemetery',env.memory.calloc(1,env.ctypes.size('struct cemetery')));
-        for(const [field,value] of [[p.who,row.who],[p.how,row.deathReason],[p.when,row.deathDatetime]]){
-            const bytes=encodeNativeText(value);
+    for(let i=(entries?.length??0)-1;i>=0;i--){
+        const row=entries[i], p=views.record('struct cemetery',env.memory.calloc(1,env.ctypes.size('struct cemetery')));
+        for(const [field,key] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
+            const raw=extensions?.[cemeteryBytesExtension]?.[id+':'+i+':'+key];
+            const bytes=raw ? String.fromCharCode(...raw) : encodeNativeText(row[key]);
             if(bytes.length>=field.length)throw Error('Livesnap cemetery text exceeds its native field');
             env.memory.writeString(field.address,bytes);
         }
@@ -196,7 +234,7 @@ export function writeLevelFeatures(env,wire) {
         damage.next=head;head=damage;
     }
     G('svl').level.damagelist=head;
-    G('svl').level.bonesinfo=writeCemetery(env,wire.entities.cemetery);
+    G('svl').level.bonesinfo=writeCemetery(env,wire.entities.cemetery,wire.extensions,wire.levelId);
     head=0;
     for(const row of (wire.exclusions??[]).toReversed()){
         const p=make('struct exclusion_zone'),r=row.rectangle;
@@ -228,9 +266,9 @@ export function writeLevelFeatures(env,wire) {
     head=0;
     for(const id of (wire.ordering.engravings??[]).toReversed()){
         const row=wire.entities.engravings[id];
-        const visible=[row.actualText,row.rememberedText,row.pristineText].map(encodeNativeText);
-        const recoverable=[row.recoverableText==null?visible[0]:encodeNativeText(row.recoverableText),
-            row.recoverableRememberedText==null?visible[1]:encodeNativeText(row.recoverableRememberedText),visible[2]];
+        const visible=visibleTextKeys.map(key=>engravingText(row,key));
+        const recoverable=[row.recoverableText==null?visible[0]:engravingText(row,'recoverableText'),
+            row.recoverableRememberedText==null?visible[1]:engravingText(row,'recoverableRememberedText'),visible[2]];
         const size=Math.max(...recoverable.map(v=>v.length))+1;
         const p=make('struct engr',3*size),base=p.address+env.ctypes.size('struct engr');
         p.engr_alloc=3*size;p.engr_szeach=size;
@@ -272,9 +310,9 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     for(let i=0;i<G('gn').nsubroom;i++)addRoom(41+i);
     const track=env.state('track');
     const slots=track.utrack.slice(0,-1).map(c=>[c.x,c.y]);
-    const entities={},ordering={};
+    const entities={},ordering={},extensions={};
     readRegions(env,entities,ordering,inactive);
-    if(level.bonesinfo)entities.cemetery=readCemetery(env,level.bonesinfo);
+    if(level.bonesinfo)entities.cemetery=readCemetery(env,level.bonesinfo,extensions,identity.levelId);
     for(let p=level.damagelist;p;p=p.next){
         (entities.shopDamage??=[]).push({
             createdMove:String(p.when),repairCost:String(p.cost),position:[p.place.x,p.place.y],
@@ -304,11 +342,12 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         const id='engraving:'+p.engr_x+':'+p.engr_y;
         const row={id,position:[p.engr_x,p.engr_y],type:engravingTypes[p.engr_type],completionMove:String(p.engr_time)};
         const base=p.address+env.ctypes.size('struct engr');
-        for(const [i,key] of ['actualText','rememberedText','pristineText'].entries()){
-            row[key]=decodeNativeText(env.memory.readString(p.engr_txt[i]));
+        for(const [i,key] of visibleTextKeys.entries()){
+            const raw=env.memory.readString(p.engr_txt[i]);
+            recordEngravingText(row,key,raw);
             if(i<2){
-                const whole=decodeNativeText(env.memory.readString(base+i*p.engr_szeach));
-                if(whole!==row[key])row[i?'recoverableRememberedText':'recoverableText']=whole;
+                const whole=env.memory.readString(base+i*p.engr_szeach);
+                if(whole!==raw)recordEngravingText(row,recoverableTextKeys[i],whole);
             }
         }
         if(p.guardobjects)row.guardsObjects=true;
@@ -337,6 +376,6 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     return {...waterLevel&&{waterLevel},...exclusions.length&&{exclusions},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,levelId:identity.levelId,partId:identity.levelId,
         lastActiveMove:String(G('svm').moves),regionAllocationCapacity:inactive?G('svn').n_regions:G('gm').max_regions,flags,
         arrival,
-        map:readMap(level,locations.lastseentyp),doors,rooms,roomOrder,entities,ordering,
+        map:readMap(level,locations.lastseentyp),doors,rooms,roomOrder,entities,ordering,...Object.keys(extensions).length&&{extensions},
         heroTrack:{capacity:slots.length,count:track.utcnt,nextIndex:track.utpnt,slots},specialState:{kind:'none',data:{}}};
 }

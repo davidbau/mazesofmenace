@@ -1,5 +1,8 @@
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
+import { mapDescriptionExtension } from './map-descriptions.js';
+import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
+import { customerNameBytes, monsterNameBytes, objectNameBytes, saddleHistory } from './livesnap-entities.js';
 import schema from '../../phase2/state/livesnap.schema.json' with {type:'json'};
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
 
@@ -14,6 +17,8 @@ const punishmentMask = ballBit | chainBit;
 const weaponBit = maskFor(['primary weapon']), monsterMask = maskFor(monsterAggregateFlags);
 
 function validateHero(hero, objects, travel) {
+    const {reserved2, reserved3, reserved4} = hero.conduct;
+    if (reserved2 || reserved3 || reserved4) throw TypeError('Invalid Livesnap reserved conduct counter');
     const transition = hero.destinationType;
     const pending = transition.mechanism !== 'ordinary' || transition.removePortal || transition.deferred;
     if (Boolean(pending) !== (hero.destinationLevel != null)) throw TypeError('Invalid Livesnap hero transition destination');
@@ -110,8 +115,9 @@ function compile(modules) {
             tests.push(v=>jsonType(v)!=='object'||((node.required??[]).every(k=>Object.hasOwn(v,k)) &&
                 Object.entries(v).every(([k,value])=>allowed(k)&&(props.get(k)??extra)(value))));
         }
-        check=v=>tests.every(test=>test(v));
-        return match;
+        check=tests.length===1 ? tests[0] : v=>tests.every(test=>test(v));
+        cache.set(node,check);
+        return check;
     }
     return Object.fromEntries(['manifest','globalDocument','levelDocument','presentationDocument'].map(key=>[key,validator(schema.$defs[key])]));
 }
@@ -157,7 +163,28 @@ export function validateReferences(manifest,parts) {
     function onMap(position){
         return position && position[0]>=1 && position[0]<80 && position[1]>=0 && position[1]<21;
     }
+    function validateCemetery(entries) {
+        for (const grave of entries ?? []) {
+            if (!onMap(grave.position) || !/^\d{14}$/.test(grave.deathDatetime)
+                || grave.who.includes('\0') || grave.deathReason.includes('\0'))
+                throw TypeError('Invalid Livesnap cemetery entry');
+        }
+    }
     const global = parts.global;
+    const fruitIds = new Set();
+    for (const {id} of global.staticOverlays.fruits ?? []) {
+        const number = Number(id.slice(6));
+        if (!Number.isInteger(number) || number < 1 || number > 127 || id !== 'fruit:' + number || fruitIds.has(id))
+            throw TypeError('Invalid Livesnap fruit identity ' + id);
+        fruitIds.add(id);
+    }
+    function checkFruit(id) {
+        if (id != null && !fruitIds.has(id)) throw TypeError('Unknown Livesnap fruit ' + id);
+    }
+    checkFruit(global.commandContext.currentFruit);
+    checkFruit(global.hero.polymorph.appearance?.fruit);
+    checkFruit(global.tutorial?.suspension?.hero.polymorph.appearance?.fruit);
+    for (const memory of Object.values(global.knowledge.levelOverview ?? {})) validateCemetery(memory.finalRestingPlaces);
     validateBoundaryStreams(global.rng.boundaryReseeding);
     validateHero(global.hero, global.entities.objects, global.commandContext.travel);
     if (global.tutorial?.suspension) validateHero(global.tutorial.suspension.hero, global.entities.objects, false);
@@ -177,9 +204,32 @@ export function validateReferences(manifest,parts) {
     if(!onMap(parts.global.hero.position))throw TypeError('Invalid Livesnap hero position');
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))throw TypeError('Invalid Livesnap timer position '+timer.id);
-    function visit(part,key,value){
+    function checkKitExtensionOwner(value,owner,part) {
+        if (Object.hasOwn(value,'ai.mazesofmenace.phase2.modules.v1') && owner!==global)
+            throw TypeError('Invalid Livesnap module extension owner');
+        if (Object.hasOwn(value,cemeteryBytesExtension) && owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
+            throw TypeError('Invalid Livesnap cemetery text bytes owner');
+        if (Object.hasOwn(value,mapDescriptionExtension) && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
+            throw TypeError('Invalid Livesnap map description extension owner');
+    }
+    function visit(part,key,value,owner){
         if(!value || typeof value!=='object')return;
         if(key==='extensions'){
+            checkKitExtensionOwner(value,owner,parts[part]);
+            if (Object.hasOwn(value,engravingBytesExtension)) {
+                if (parts[part].entities?.engravings?.[owner.id]!==owner)
+                    throw TypeError('Invalid Livesnap engraving text bytes owner');
+                validateEngravingBytes(owner);
+            }
+            if (Object.hasOwn(value,saddleHistory) && parts[part].entities?.objects?.[owner.id]!==owner)
+                throw TypeError('Invalid Livesnap saddle carrier history owner');
+            if (Object.hasOwn(value,objectNameBytes) && parts[part].entities?.objects?.[owner.id]!==owner)
+                throw TypeError('Invalid Livesnap object name bytes owner');
+            if (Object.hasOwn(value,customerNameBytes) && !owner.extra?.shopkeeper)
+                throw TypeError('Invalid Livesnap shop customer name bytes owner');
+            if ((Object.hasOwn(value,monsterNameBytes) || Object.hasOwn(value,customerNameBytes)) && parts[part].entities?.monsters?.[owner.id]!==owner
+                && !Object.values(parts[part].entities?.objects??{}).some(obj=>obj.extra.attachedMonster===owner))
+                throw TypeError('Invalid Livesnap monster name bytes owner');
             Object.keys(value).forEach(k=>requirements.add(k));
             return; // Extension payloads own their internal identifiers.
         }
@@ -195,11 +245,13 @@ export function validateReferences(manifest,parts) {
         }
         for(const name of Object.keys(value)){
             const child=value[name];
-            if(child && typeof child==='object')visit(part,name,child);
+            if(child && typeof child==='object')visit(part,name,child,value);
         }
     }
+    if (manifest.extensions) checkKitExtensionOwner(manifest.extensions,manifest,manifest);
     for(const [part,doc] of Object.entries(parts)){
         if(doc.format==='nethack-livesnap-level-1'){
+            validateCemetery(doc.entities.cemetery);
             for(const damage of doc.entities.shopDamage??[])
                 if(!onMap(damage.position))throw TypeError('Invalid Livesnap shop damage position in '+part);
             let lastPile = -1;
@@ -232,6 +284,8 @@ export function validateReferences(manifest,parts) {
         }
         for(const kind of ['objects','monsters']){
             for(const [id,row] of Object.entries(doc.entities?.[kind]??{})){
+                checkFruit(row.fruit ?? row.appearance?.fruit);
+                checkFruit(row.extra?.attachedMonster?.appearance?.fruit);
                 const worn = BigInt(row.wornMask), allowed = kind === 'objects' ? objectMask : monsterMask;
                 if (kind === 'objects' && (worn & punishmentMask) && !attached.has(id))
                     throw TypeError('Unattached Livesnap punishment object '+id);

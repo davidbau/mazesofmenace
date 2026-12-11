@@ -3,7 +3,9 @@ import { decodeNativeText, encodeNativeText, enumKey, enums, gameGlobals } from 
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
 
-export function readContext(env) {
+export const tutorialAlignmentCache = 'org.nethack.tutorial-alignment-cache';
+
+export function readContext(env, extensions = {}) {
     const G=gameGlobals(env);
     const c=G('svc').context, b=G('gb'), text=p=>env.memory.readString(Number(p.address??p));
     const coord=p=>[p.x,p.y], dig=c.digging, meal=c.victual, engr=c.engraving;
@@ -40,9 +42,11 @@ export function readContext(env) {
     const pickMove=env.ctypes.load('long',env.requireGlobal('shk.pick_pick.pickmovetime'));
     if(pickMove)out.lastShopkeeperPickComplaintMove=String(pickMove);
     const selection=env.start('monster-selection').environment;
-    if(selection.oldmoves && selection.oldmoves===G('svm').moves){
-        out.monsterAlignmentCacheMove=String(selection.oldmoves);
-        if(selection.lev)out.monsterAlignmentCacheSpecialLevel='level:'+env.resolve('ledger_no')(selection.lev.dlevel.address);
+    const move=G('svm').moves, cached=selection.oldmoves;
+    if(cached>0n && (cached>=move || (G('gg').gmst_stored && cached>=G('gg').gmst_moves))){
+        const target=cached===move ? out : (extensions[tutorialAlignmentCache]={});
+        target.monsterAlignmentCacheMove=String(cached);
+        if(selection.lev)target.monsterAlignmentCacheSpecialLevel='level:'+env.resolve('ledger_no')(selection.lev.dlevel.address);
     }
     if(G('go').oldcap)out.lastReportedBurden=enumKey('burden',G('go').oldcap);
     if(env.savedMealHunger!==null)out.savedMealHungerCategory=hungerCategories[env.savedMealHunger];
@@ -105,7 +109,7 @@ export function readContext(env) {
     return out;
 }
 
-export function writeContext(env, s, entities) {
+export function writeContext(env, s, entities, historicalCache) {
     const G=gameGlobals(env),c=G('svc').context,b=G('gb');
     const scalars=(node,wire,fields)=>{for(const [key,field] of Object.entries(fields)){
         const value=typeof node[field]==='bigint'?BigInt(wire[key]??0):Number(wire[key]??0);
@@ -123,11 +127,11 @@ export function writeContext(env, s, entities) {
     }
     env.savedMealHunger=s.savedMealHungerCategory==null?null:hungerCategories.indexOf(s.savedMealHungerCategory);
     const selection=env.start('monster-selection').environment;
-    const cachedMove=BigInt(s.monsterAlignmentCacheMove??0);
-    selection.oldmoves=cachedMove===G('svm').moves?cachedMove:0n;
+    const cache=historicalCache??s, cachedMove=BigInt(cache.monsterAlignmentCacheMove??0);
+    selection.oldmoves=historicalCache || cachedMove===G('svm').moves ? cachedMove : 0n;
     selection.lev=0;
-    if(selection.oldmoves && s.monsterAlignmentCacheSpecialLevel){
-        const ledger=id(s.monsterAlignmentCacheSpecialLevel);
+    if(selection.oldmoves && cache.monsterAlignmentCacheSpecialLevel){
+        const ledger=id(cache.monsterAlignmentCacheSpecialLevel);
         let level=G('svs').sp_levchn;
         while(level && env.resolve('ledger_no')(level.dlevel.address)!==ledger)level=level.next;
         if(!level)throw Error('Missing special level for monster alignment cache');
@@ -146,7 +150,7 @@ export function writeContext(env, s, entities) {
     lock.box=resolve('objects',box);
     lock.door=door?G('svl').level.locations[door[0]][door[1]]:0;
     lock.usedtime=attempt?.usedTurns??0;
-    lock.chance=attempt?.successChance??0;
+    scalars(lock,attempt??{},{successChance:'chance'});
     lock.magic_key=Number(!!attempt?.magicKey);
     lock.picktyp=attempt?.method.kind==='picking'?typeIndex(env,'object',attempt.method.tool):
         Number(attempt?.method.force==='blade');
@@ -177,6 +181,7 @@ export function writeContext(env, s, entities) {
     const engr=c.engraving, e=s.engraving;
     const bytes=encodeNativeText(e.text);
     if(bytes.length>=engr.text.length)throw Error('Livesnap engraving text exceeds its native field');
+    if(bytes.includes('\0') || e.nextCharacterIndex>bytes.length)throw Error('Invalid Livesnap engraving text or cursor');
     env.memory.writeString(engr.text.address,bytes);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
     engr.stylus=resolve('objects',e.stylus);engr.type=['none','dust','engraving','burn','mark','blood','headstone'].indexOf(e.type);
     engr.actionct=e.actionCount;[engr.pos.x,engr.pos.y]=e.position;
@@ -208,7 +213,7 @@ export function writeContext(env, s, entities) {
             enums.object.find(a=>a.key===prizeType)).cIndex : 0;
     }
     scalars(c.lifelist,s.lifeLists,{seenUpClose:'total_seen_upclose',photographed:'total_photographed'});
-    G('gm').mkot_trap_warn_count=s.makeObjectTrapWarningCount;
+    scalars(G('gm'),s,{makeObjectTrapWarningCount:'mkot_trap_warn_count'});
     b.bldrpush_oid=id(s.lastPushedBoulder);b.bldrpushtime=BigInt(s.lastBoulderPushMessageMove);
     G('gn').noisetime=BigInt(s.lastMonsterCombatNoiseMove);G('gf').far_noise=Number(!!s.lastMonsterCombatNoiseWasFar);
     G('gw').wailmsg=BigInt(s.lastWarningWailMove);G('gf').followmsg=BigInt(s.lastShopkeeperFollowMessageMove);

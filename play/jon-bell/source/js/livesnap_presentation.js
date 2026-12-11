@@ -9,6 +9,7 @@ import { attr2attrname, clr2colorname, color_attr_parse_str } from './coloratt.j
 import { compilePortableGnuErePattern, option, autoOption } from './livesnap_options.js';
 import { CONDTESTS, cond_enabled_arr, store_status_hilite } from './options.js';
 import { status_hilite_linestr_gather } from './botl.js';
+import { stateShared } from './state.js';
 
 const portableSymbolSet = slot => ({
     enc: g => g.gs.symset[slot].name ?? null,
@@ -18,6 +19,18 @@ const portableSymbolSet = slot => ({
             else { clear_symsetentry(slot, true); (slot ? init_rogue_symbols : init_primary_symbols)(); }
         }
         if (!slot) g._symsetLoaded = name;
+    },
+});
+// Carry imported glyph records verbatim. Replace these immutable values on import
+// so history can share them without copying every row at each command boundary.
+const customGlyphOverrides = field => ({
+    enc: g => g[field]?.map(row => ({ ...row })),
+    dec: (rows, ctx, g) => {
+        if (rows?.length) {
+            const copy = rows.map(row => ({ ...row }));
+            stateShared(copy);
+            g[field] = copy;
+        } else delete g[field];
     },
 });
 const BOULDER_IDX = SYM_OFFSETS.X + SYM_BOULDER;
@@ -54,6 +67,8 @@ const DEF_WARN = [48, 49, 50, 51, 52, 53], ATTR_VALUES = [0, 1, 2, 3, 4, 5, 7];
 const DEFAULT_BOULDER_CODE_POINT = 96, WARNING_CODE_POINT_COUNT = 6;
 export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
     primarySymbolSet: portableSymbolSet(0), rogueSymbolSet: portableSymbolSet(1),
+    primaryCustomGlyphOverrides: customGlyphOverrides('_primaryCustomGlyphOverrides'),
+    rogueCustomGlyphOverrides: customGlyphOverrides('_rogueCustomGlyphOverrides'),
     boulderCodePoint: {
         enc: g => g.go?.ov_primary_syms?.[BOULDER_IDX] || DEFAULT_BOULDER_CODE_POINT,
         dec: (w, ctx, g) => {

@@ -134,21 +134,30 @@ function restoreStatusHighlights(env,G,saved) {
     update(layouts.botl.BL_FLUSH,0,0,0,0,0);
 }
 
-export function readHistory(env) {
+export const messageBytesExtension = 'org.nethack.message-history-bytes';
+export const wishBytesExtension = 'org.nethack.wish-history-bytes';
+
+export function readHistory(env, extensions = {}) {
     const G=gameGlobals(env), owner=nativeStateFor(env), {window:w,pointer}=tty(env);
     const moves=owner.toplHistory.moves, capacity=Number(w.rows), cursor=Number(w.maxrow);
+    function historyText(bytes, key, extension = messageBytesExtension) {
+        const text=decodeNativeText(bytes);
+        if(text.includes('\uFFFD') && encodeNativeText(text)!==bytes)
+            (extensions[extension]??={})[key]=Array.from(bytes,ch=>ch.charCodeAt(0));
+        return text;
+    }
     const messages=[],indices=[];
     for(let i=0;i<capacity;i++) {
         const slot=(cursor+i)%capacity, addr=pointer(Number(w.data)+8*slot);
         if(!addr) continue;
-        const text=decodeNativeText(env.memory.readString(addr));
+        const text=historyText(env.memory.readString(addr),'messages:'+messages.length);
         if(text){messages.push({text,...moves[slot]!=null&&{move:moves[slot]}});indices.push(slot);}
     }
-    const out={messages,gameLog:owner.chronicle.map(entry=>({
-        move:String(entry.turn),text:decodeNativeText(entry.text),attributes:enums.gameLogAttribute.filter(a=>BigInt(a.cValue)&entry.flags).map(a=>a.key)
+    const out={messages,gameLog:owner.chronicle.map((entry,i)=>({
+        move:String(entry.turn),text:historyText(entry.text,'gameLog:'+i),attributes:enums.gameLogAttribute.filter(a=>BigInt(a.cValue)&entry.flags).map(a=>a.key)
     }))};
     const wishes=readWishHistory(env);
-    if(wishes.length)out.wishHistory=wishes.map(decodeNativeText);
+    if(wishes.length)out.wishHistory=wishes.map((bytes,i)=>historyText(bytes,i,wishBytesExtension));
     const weaponMove=env.enableMthrowu().context.do_not_annoy, siegeMove=env.enableMonsterLifecycle().siegeMessageMove.value;
     if(weaponMove)out.returningWeaponMessageCooldownMove=String(weaponMove);
     if(siegeMove)out.elementalSiegeMessageCooldownMove=String(siegeMove);
@@ -159,9 +168,9 @@ export function readHistory(env) {
     const offset=(cursor-Number(w.maxcol)+capacity)%capacity;
     if(offset)out.messageRecallOffset=Math.min(offset,messages.length);
     const pending=env.memory.readString(G('gt').toplines.address), move=owner.toplHistory.pendingMove;
-    if(pending)out.pendingMessage={text:decodeNativeText(pending),...move!=null&&{move}};
+    if(pending)out.pendingMessage={text:historyText(pending,'pendingMessage'),...move!=null&&{move}};
     const prev=env.memory.readString(G('gp').prevmsg.address);
-    if(prev)out.repeatSuppressionMessage=decodeNativeText(prev);
+    if(prev)out.repeatSuppressionMessage=historyText(prev,'repeatSuppressionMessage');
     const i=G('iflags','struct instance_flags');
     if(i.last_msg)out.lastMessageKind=messageKinds[i.last_msg];
     if(i.prev_decor)out.lastMentionedDecor=enumKey('terrain',i.prev_decor);
@@ -220,7 +229,11 @@ export function readPresentation(env,history,screen) {
 export function writePresentation(env, presentation, global, writeSlot, highlights) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
-    writeWishHistory(env,(h.wishHistory??[]).map(encodeNativeText));
+    function historyBytes(text, key, extension = messageBytesExtension) {
+        const raw=global.extensions?.[extension]?.[key];
+        return raw ? String.fromCharCode(...raw) : encodeNativeText(text);
+    }
+    writeWishHistory(env,(h.wishHistory??[]).map((text,i)=>historyBytes(text,i,wishBytesExtension)));
     env.enableMthrowu().context.do_not_annoy=BigInt(h.returningWeaponMessageCooldownMove??0);
     env.enableMonsterLifecycle().siegeMessageMove.value=BigInt(h.elementalSiegeMessageCooldownMove??0);
     m.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')]=Number(h.whatDoesIntroShown ?? false);
@@ -230,7 +243,15 @@ export function writePresentation(env, presentation, global, writeSlot, highligh
     hints.A_second_hint=h.autoSelectHintWithConfirmationCount??0;
     env.lastCannibalismCheckMove.value=BigInt(h.lastCannibalismCheckMove??0);
     const cap=Number(w.rows), ring=h.messages??[];
+    const lines=presentation?.messageWindow?.currentMessages??[];
+    if (!lines.length && presentation?.messageWindow?.requiresAcknowledgement)
+        throw Error('Invalid Livesnap acknowledgement without a visible message');
+    if (ring.some(entry => entry.text.includes('\0')) || h.pendingMessage?.text.includes('\0')
+        || h.repeatSuppressionMessage?.includes('\0') || lines.some(line => line.includes('\0')))
+        throw Error('Invalid Livesnap NUL in tty message');
     if(ring.length>cap)throw Error('Message history exceeds tty capacity');
+    if (h.oldestAtNextWrite ? !ring.length : ring.length === cap)
+        throw Error('Invalid Livesnap message history replacement flag');
     const {messageRecallOffset:recall=0}=h;
     if(!Number.isSafeInteger(recall)||recall<0||recall>ring.length)throw Error('Invalid message recall offset');
     const storage=owner.toplHistory;
@@ -253,7 +274,7 @@ export function writePresentation(env, presentation, global, writeSlot, highligh
     }
     for(const [i,entry] of ring.entries()){
         const slot=h.oldestAtNextWrite&&i===0?cursor:(cursor+cap-ring.length+i)%cap;
-        const text=encodeNativeText(entry.text), bytes=text.length+1, addr=storage.slot(slot,bytes);
+        const text=historyBytes(entry.text,'messages:'+i), bytes=text.length+1, addr=storage.slot(slot,bytes);
         m.writeString(addr,text);
         m.view.setBigUint64(Number(w.data)+8*slot,BigInt(addr),true);
         m.view.setInt16(Number(w.datlen)+2*slot,bytes,true);
@@ -261,15 +282,16 @@ export function writePresentation(env, presentation, global, writeSlot, highligh
     }
     w.maxrow=BigInt(cursor);
     w.maxcol=BigInt((cursor-recall+cap)%cap);
-    for(const [buffer,text] of [[G('gt').toplines,h.pendingMessage?.text],[G('gp').prevmsg,h.repeatSuppressionMessage]]){
-        const bytes=encodeNativeText(text??'');
+    for(const [buffer,key,text] of [[G('gt').toplines,'pendingMessage',h.pendingMessage?.text],
+        [G('gp').prevmsg,'repeatSuppressionMessage',h.repeatSuppressionMessage]]){
+        const bytes=historyBytes(text??'',key);
         if(bytes.length>=buffer.length)throw Error('Message exceeds native buffer');
         m.writeString(buffer.address,bytes);
     }
     storage.pendingMove=h.pendingMessage?.move??null;
     if(h.versionInformationInitialized)env.resolve('get_lua_version')();
-    owner.chronicle.splice(0,owner.chronicle.length,...(h.gameLog??[]).map(e=>({
-        turn:BigInt(e.move),text:encodeNativeText(e.text),flags:e.attributes.reduce((bits,key)=>bits|BigInt(enums.gameLogAttribute.find(a=>a.key===key).cValue),0n)})));
+    owner.chronicle.splice(0,owner.chronicle.length,...(h.gameLog??[]).map((e,i)=>({
+        turn:BigInt(e.move),text:historyBytes(e.text,'gameLog:'+i),flags:e.attributes.reduce((bits,key)=>bits|BigInt(enums.gameLogAttribute.find(a=>a.key===key).cValue),0n)})));
     const i=G('iflags','struct instance_flags');
     i.last_msg=messageKinds.indexOf(h.lastMessageKind??'none');
     i.prev_decor=enumIndex('terrain',h.lastMentionedDecor??'stone');
@@ -322,9 +344,11 @@ export function writePresentation(env, presentation, global, writeSlot, highligh
     }
     call('flush_screen',1);
     if(presentation?.statusTimeShown!=null){
+        const shown = BigInt(presentation.statusTimeShown);
+        if (BigInt.asIntN(64, shown) !== shown) throw Error('Invalid Livesnap statusTimeShown outside native range');
         const svm=G('svm'),gu=G('gu'),moves=svm.moves,update=gu.update_all;
         try {
-            gu.update_all=1;svm.moves=BigInt(presentation.statusTimeShown);
+            gu.update_all=1;svm.moves=shown;
             call('timebot');
         } finally {svm.moves=moves;gu.update_all=update;}
     }
@@ -332,7 +356,6 @@ export function writePresentation(env, presentation, global, writeSlot, highligh
     const id=m.view.getInt32(env.requireGlobal('WIN_MESSAGE'),true);
     call('tty_clear_nhwindow',id);
     w.curx=w.cury=0n;
-    const lines=presentation?.messageWindow?.currentMessages??[];
     if(lines.length){
         const text=lines.join('\n').replace(/ +(?=\n|$)/g,'');
         for(const run of text.split(decRuns)){

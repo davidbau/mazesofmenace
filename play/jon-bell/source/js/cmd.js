@@ -850,6 +850,8 @@ function reset_cmd_vars(reset_cmdq) {
     }
 }
 async function can_do_extcmd(extcmd) {
+    // History requests run no gameplay and cannot be vetoed or handled by hooks.
+    if (extcmd.func === 'doundo' || extcmd.func === 'doredo') return true;
     const ecflags = extcmd.flags | 0;
     const g = game;
     if (!lua_toboolean(await nh_callback_run(NHCB_CMD_BEFORE, extcmd.name)))

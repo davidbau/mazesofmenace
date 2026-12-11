@@ -2986,7 +2986,8 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         C.putchar(C.char(32));
         C.backsp();
     }
-    if ((C.iflags).use_color) {
+    const useColor = C.iflags.use_color;
+    if (useColor) {
         (display.colorflags = C.NH_BASIC_COLOR);
         if (Number(color != display.color)) {
             if (Number(display.color != C.NO_COLOR)) C.term_end_color();
@@ -3015,7 +3016,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
        (tried bold for ice but it didn't look very good; inverse is easier
        to see although the Valkyrie quest ends up being hard on the eyes) */
     let backgroundColor;
-    if (C.iflags.use_color && (frameColor !== undefined || bkglyphinfo)
+    if (useColor && (frameColor !== undefined || bkglyphinfo)
         && (backgroundColor = frameColor ?? C.glyphFrameColor(bkglyphinfo)) !== C.NO_COLOR) {
         display.framecolor = backgroundColor;
         C.term_start_bgcolor(C.int(backgroundColor));
@@ -3046,7 +3047,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
 /* print the character */
     if (inverse_on) C.term_end_attr(C.ATR_INVERSE);
     else if (petattr) C.term_end_attr((C.iflags).wc2_petattr);
-    if ((C.iflags).use_color) {
+    if (useColor) {
 /* turn off color as well, turning off ATR_INVERSE may have done
           this already and if so, we won't know the current state unless
           we do it explicitly */

@@ -203,6 +203,16 @@ export function enableOptions(environment, layouts) {
     const exports = Object.fromEntries(names.map(name => [name, name === 'msgtype_type' ? filter : (...
         args) => callOptions(local, L, name, ...args)
     ]));
+    if (exports.initoptions) {
+        const initialize = exports.initoptions;
+        exports.initoptions = () => {
+            initialize();
+            if (environment.phase2) {
+                const fruit = nativeViews.record('struct instance_globals_f', environment.requireGlobal('gf')).ffruit;
+                if (fruit) environment.configuredFruit = {id:'fruit:'+fruit.fid, bytes:memory.readString(fruit.fname.address)};
+            }
+        };
+    }
     environment.register('options', exports);
     return {
         context,

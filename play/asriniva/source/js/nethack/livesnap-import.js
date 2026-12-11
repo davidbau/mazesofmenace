@@ -8,16 +8,16 @@ import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions, mapDescriptionExtension } from './map-descriptions.js';
 import { createNativeRecordViews } from './native/record-views.js';
-import { decodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, savedLedger } from './livesnap-state.js';
-import { levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
+import { decodeNativeText, encodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, reservedLuaStream, savedLedger } from './livesnap-state.js';
+import { cemeteryBytesExtension, levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { restoreUtf8Shadow, writePresentation } from './livesnap-presentation.js';
+import { messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
 import { writeOptions } from './livesnap-options.js';
-import { writeContext } from './livesnap-context.js';
-import { transferWorld } from './livesnap-world.js';
+import { tutorialAlignmentCache, writeContext } from './livesnap-context.js';
+import { annotationBytesExtension, fruitBytesExtension, nativeSpelling, overviewFallbackExtension, transferWorld, typeNameBytesExtension } from './livesnap-world.js';
 import { validateDocuments, validateReferences } from './livesnap-validation.js';
 import { installQueues, savedLevelQueues, validateTimers, validateLights } from './livesnap-queues.js';
-import { partitionBillObjects, writeEntities } from './livesnap-entities.js';
+import { emptyExtrasExtension, partitionBillObjects, writeEntities } from './livesnap-entities.js';
 
 // Validate the portable envelope before allocating a game or opening a file.
 const own = (value, key) => Object.hasOwn(value, key);
@@ -142,6 +142,9 @@ export function validateLivesnap(record, config = record?.config) {
     requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
     validateDocuments(manifest,global,levels,presentation);
     requireValue(global.player.gameSeed === String(saved.seed), 'player game seed');
+    const lua = global.rng.lua;
+    requireValue(Object.entries(reservedLuaStream(saved.seed)).every(([key,value]) => Array.isArray(value)
+        ? value.every((word,i) => word === lua[key][i]) : value === lua[key]), 'reserved Lua RNG stream');
     const birth = global.time.birthDatetime;
     requireValue(new Date(birth).toJSON() === birth.replace('Z', '.000Z'), 'birth datetime');
     function checkLevelAddress(address) {
@@ -151,13 +154,14 @@ export function validateLivesnap(record, config = record?.config) {
             address.levelId === 'level:' + address.ledger && address.depth === dungeon.depthStart + local - 1,
             'inconsistent level address ' + address.levelId);
     }
-    const generated = global.dungeon.generatedLevels, overview = global.knowledge.levelOverview;
+    const generated = global.dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
     for (const level of levels) {
         checkLevelAddress(level.identity);
         requireValue(generated[level.levelId]?.partExists, 'missing generated level ' + level.levelId);
     }
     for (const [id, row] of Object.entries(overview)) {
         requireValue(own(generated,id) && row.level === id, 'inconsistent overview level ' + id);
+        requireValue(!row.customName?.includes('\0'), 'level annotation contains NUL');
         if (row.knownBranch != null)
             requireValue(global.dungeon.branches?.[row.knownBranch]?.endpointA?.level === id, 'inconsistent overview branch ' + id);
     }
@@ -178,9 +182,92 @@ export function validateLivesnap(record, config = record?.config) {
         if (placement.destination) checkLevelAddress(placement.destination);
         checkLevelAddress(placement.migrationOrigin);
     }
+    let emptyEntityExtras;
     for (const part of Object.values(parts)) {
+        for (const [key,label] of [[fruitBytesExtension,'fruit name bytes'],[wishBytesExtension,'wish history bytes'],
+            [messageBytesExtension,'message history bytes'],[annotationBytesExtension,'level annotation bytes'],
+            [typeNameBytesExtension,'object type name bytes'],[cemeteryBytesExtension,'cemetery text bytes']]) {
+            if (!own(part.extensions ?? {},key)) continue;
+            const raw=part.extensions[key], fruit=key===fruitBytesExtension;
+            requireValue((part===global || (key===cemeteryBytesExtension && part.format==='nethack-livesnap-level-1'))
+                && object(raw) && Object.keys(raw).length, label);
+            for (const [id,bytes] of Object.entries(raw)) {
+                let name, limit;
+                if (key===cemeteryBytesExtension) {
+                    const match=/^(level:[1-9]\d*):(0|[1-9]\d*):(who|deathReason)$/.exec(id);
+                    requireValue(match, label);
+                    const [,levelId,i,field]=match;
+                    const entries=part===global ? overview[levelId]?.finalRestingPlaces : part.entities.cemetery;
+                    requireValue(part===global ? !global.extensions?.[overviewFallbackExtension]?.levels?.includes(levelId)
+                        : part.levelId===levelId, label);
+                    name=entries?.[i]?.[field];
+                    limit=field==='who' ? 49 : 101;
+                } else if (fruit) {
+                    name=id==='preferred' ? global.player.fruitName : global.staticOverlays.fruits?.find(f=>f.id===id)?.name;
+                    limit=32;
+                } else if (key===typeNameBytesExtension) {
+                    name=global.knowledge.objectTypeKnowledge[id]?.userName;
+                    limit=63;
+                } else if (key===annotationBytesExtension) {
+                    name=overview[id]?.customName;
+                    limit=256;
+                } else if (key===wishBytesExtension) {
+                    name=/^(0|[1-9][0-9]?)$/.test(id) && global.history.wishHistory?.[id];
+                    limit=256;
+                } else {
+                    const entry=/^(messages|gameLog):(0|[1-9][0-9]*)$/.exec(id);
+                    if (entry) name=global.history[entry[1]]?.[entry[2]]?.text;
+                    else if (id==='pendingMessage') name=global.history.pendingMessage?.text;
+                    else if (id==='repeatSuppressionMessage') name=global.history.repeatSuppressionMessage;
+                    limit=entry?.[1]==='gameLog' ? 512 : id==='repeatSuppressionMessage' ? 256 : 300;
+                }
+                requireValue(typeof name==='string' && name.includes('\uFFFD') && !name.includes('\0')
+                    && Array.isArray(bytes) && bytes.length>0 && bytes.length<limit
+                    && bytes.every(n=>Number.isInteger(n) && n>0 && n<=255), label);
+                const native=String.fromCharCode(...bytes);
+                requireValue(decodeNativeText(native)===name && (fruit || native!==encodeNativeText(name)), label);
+            }
+        }
+        if (own(part.extensions ?? {}, tutorialAlignmentCache)) {
+            const cache = part.extensions[tutorialAlignmentCache], context = global.commandContext;
+            requireValue(part === global && closed(cache, ['monsterAlignmentCacheMove'], ['monsterAlignmentCacheSpecialLevel'])
+                && typeof cache.monsterAlignmentCacheMove === 'string' && /^[1-9][0-9]{0,18}$/.test(cache.monsterAlignmentCacheMove)
+                && (!own(cache, 'monsterAlignmentCacheSpecialLevel') || Object.values(global.dungeon.specialLevels ?? {})
+                    .some(level => level.level === cache.monsterAlignmentCacheSpecialLevel))
+                && !BigInt(context.monsterAlignmentCacheMove ?? 0) && !context.monsterAlignmentCacheSpecialLevel,
+                'tutorial alignment cache');
+            const cached = BigInt(cache.monsterAlignmentCacheMove), move = BigInt(global.time.moves), suspension = global.tutorial?.suspension;
+            requireValue(cached <= 0x7fffffffffffffffn && cached !== move && (cached > move || (suspension && cached >= BigInt(suspension.moves))),
+                'unreachable tutorial alignment cache move');
+        }
+        if (own(part.extensions ?? {}, emptyExtrasExtension)) {
+            const value = part.extensions[emptyExtrasExtension];
+            requireValue(part === global && closed(value,['entities']) && Array.isArray(value.entities) &&
+                value.entities.length && new Set(value.entities).size === value.entities.length, 'empty entity extras');
+            emptyEntityExtras = value.entities;
+            for (const id of emptyEntityExtras) {
+                requireValue(typeof id === 'string' && /^(object|monster):(0|[1-9][0-9]*)$/.test(id), 'empty extra identity');
+                const [kind, number] = id.split(':');
+                const row = [global,...levels].find(p => own(p.entities[kind+'s'] ?? {},id))?.entities[kind+'s'][id];
+                requireValue(Number(number) <= 0xffffffff && row && Object.values(row.extra).every(v => v == null) &&
+                    row.appearance?.fruit == null && row.appearance?.altarAlignment == null &&
+                    row.appearance?.objectSpecies == null, 'empty extra owner');
+            }
+        }
         validateMapDescriptions(part, part.format === 'nethack-livesnap-level-1');
         validatePendingRegions(part);
+        if (own(part.extensions ?? {}, overviewFallbackExtension)) {
+            const value = part.extensions[overviewFallbackExtension];
+            requireValue(part === global && closed(value,['levels']) && Array.isArray(value.levels) &&
+                value.levels.length && new Set(value.levels).size === value.levels.length, 'overview cemetery levels');
+            for (const id of value.levels) {
+                const graves = parts[id]?.entities?.cemetery, places = overview[id]?.finalRestingPlaces;
+                requireValue(typeof id === 'string' && Array.isArray(graves) && places?.length === graves.length &&
+                    graves.every((g,i) => g.who === places[i].who && g.deathReason === places[i].deathReason &&
+                        g.deathDatetime === places[i].deathDatetime && !!g.known === !!places[i].known &&
+                        g.position.every((n,j) => n === places[i].position[j])), 'overview cemetery fallback');
+            }
+        }
     }
     const {nextEntity, nextLightSource, nextDungeonBranch} = global.identity;
     requireValue(BigInt(nextEntity) > 0n && BigInt(nextEntity) <= 0xffffffffn, 'entity allocation counter');
@@ -190,6 +277,8 @@ export function validateLivesnap(record, config = record?.config) {
     requireValue(BigInt(nextDungeonBranch) === BigInt(branchCount), 'dungeon branch counter');
     requireValue(branchOrder.length === branchCount && branchOrder.every((id,i) =>
         branches[id]?.id === id && own(branches,'branch:'+i)), 'dungeon branch directory');
+    for (const {endpointA,endpointB} of Object.values(branches))
+        requireValue(endpointA.position == null && endpointB.position == null, 'dungeon branch endpoint position');
     requireValue(specialLevelOrder.length === Object.keys(specialLevels).length && specialLevelOrder.every((id,i) =>
         id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
     for (const level of Object.values(specialLevels))
@@ -202,6 +291,8 @@ export function validateLivesnap(record, config = record?.config) {
         const mask = BigInt(options[field]);
         requireValue(mask >= 0n && mask <= 0xffffffffn, field);
     }
+    for (const field of ['autoSelectHintWithoutConfirmationCount','autoSelectHintWithConfirmationCount','warningArtifactVisibleMonsterCount'])
+        requireValue((global.history[field] ?? 0) <= 2147483647, field);
     for (const field of ['unsafeWaitWarningCount', 'unsafeSearchWarningCount'])
         requireValue((global.commandContext[field] ?? 0) <= 2147483647, field);
     for (const entry of global.commandContext.repeatCommand ?? []) {
@@ -212,7 +303,7 @@ export function validateLivesnap(record, config = record?.config) {
     validateReferences(manifest,parts);
     validateTimers(global,levels,manifest.currentLevel);
     validateLights(global,levels,manifest.currentLevel);
-    return { config, enabledModules:[...enabledIds], global, levels, currentLevel: parts[manifest.currentLevel], presentation };
+    return { config, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, currentLevel: parts[manifest.currentLevel], presentation };
 }
 
 function initializeRuntime(env, saved) {
@@ -262,7 +353,12 @@ function installPlayer(env, global) {
     flags.friday13 = env.resolve('friday_13th')();
     const ident = G('svp');
     setString(env,ident.plname,p.name);
-    setString(env,ident.pl_fruit,p.fruitName);
+    const fruitBytes=global.extensions?.[fruitBytesExtension]?.preferred;
+    if (fruitBytes) {
+        const bytes=String.fromCharCode(...fruitBytes);
+        requireValue(bytes!==nativeSpelling(p.fruitName,env.memory.readString(ident.pl_fruit.address)), 'redundant fruit name bytes');
+        env.memory.writeString(ident.pl_fruit.address,bytes);
+    } else setString(env,ident.pl_fruit,p.fruitName);
     for (const [target,value] of [[G('gd').dogname,p.dogName],[G('gc').catname,p.catName],
         [G('gh').horsename,p.horseName]]) setString(env,target,value);
     env.resolve('role_init')({leader:enumIndex('gender',global.progress.quest.leaderGender),
@@ -380,12 +476,12 @@ function installScripts(env, global) {
 // Removing a name leaves the native extra allocated and counted by #stats.
 function restoreEmptyEntityExtras(env, actors, ids) {
     return ids?.filter(id => {
-        if (id < 0) {
-            const mon = actors.monsters.get('monster:'+(-1 - id));
+        if (id.startsWith('monster:')) {
+            const mon = actors.monsters.get(id);
             if (mon && !mon.mextra) mon.mextra = env.resolve('newmextra')();
             return !!mon;
         }
-        const obj = actors.objects.get('object:'+id);
+        const obj = actors.objects.get(id);
         if (obj && !obj.oextra) obj.oextra = env.memory.calloc(1,env.ctypes.size('struct oextra'));
         return !!obj;
     });
@@ -448,7 +544,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     env.resolve('getlock')();
     env.resolve('set_savefile_name')(1);
     installScripts(env,global);
-    transferWorld(env,global,saved.overviewFallbacks);
+    transferWorld(env,global);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,partitionBillObjects(global,currentLevel.levelId,true),currentLevel);
     installLevel(env,global,currentLevel,actors);
@@ -499,7 +595,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     }
     program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(saved.global.history.pendingDelayedShapeChange ?? 'none');
     writeOptions(env,saved.global.gameplayFlags);
-    writeContext(env,saved.global.commandContext,actors);
+    writeContext(env,saved.global.commandContext,actors,saved.global.extensions?.[tutorialAlignmentCache]);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     const notices = gameGlobals(env)('a11y','struct accessibility_data');
     const hero = saved.displayedPower === undefined ? null : gameGlobals(env)('u','struct you');

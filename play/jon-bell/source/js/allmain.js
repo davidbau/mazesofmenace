@@ -2820,7 +2820,8 @@ async function _faithful_turn_over_stale_yn() {
 export async function end_turn_callbacks() {
     /* A command that already ran its world turn ran this end too (apply.js doapply). */
     if (game._endTurnDone) return void (game._endTurnDone = false);
-    if (game._pendingDeath || game.program_state?.gameover || hasHistorySeek(false)) return;
+    // An abandoned '#' is not a move; leave end-turn work for actual commands.
+    if (game._pendingDeath || game.program_state?.gameover || hasHistorySeek(true)) return;
     await nh_callback_run(NHCB_END_TURN);
     const clean = game._redrawClean;
     /* An unknown command's line is shown outside gt.toplines (custompline

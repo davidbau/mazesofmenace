@@ -22,7 +22,9 @@ export function encodeFileBytes(bytes) {
 }
 
 export function decodeFileBytes(text) {
-    return Uint8Array.from(atob(text), character => character.charCodeAt(0));
+    const binary = atob(text), bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
 }
 
 export function restoreGameFiles(filesystem, state) {

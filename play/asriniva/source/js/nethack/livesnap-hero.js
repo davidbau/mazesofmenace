@@ -19,12 +19,18 @@ function scalars(c, out, mapping, writing) {
         const mode = field[0];
         if (mode === '?' || mode === '$') field = field.slice(1);
         if (!(field in c)) throw Error('Missing NetHack hero field ' + field);
-        if (writing) c[field] = mode === '?' ? Number(!!out[key]) : nativeNumber(c[field],out[key]);
-        else if (mode === '?') { if (c[field]) out[key] = true; }
+        if (writing) {
+            if (mode === '?') c[field] = Number(!!out[key]);
+            else writeNumber(c, field, out[key] ?? 0, key);
+        } else if (mode === '?') { if (c[field]) out[key] = true; }
         else out[key] = mode === '$' ? String(c[field]) : Number(c[field]);
     }
 }
-function nativeNumber(old, value) { return typeof old === 'bigint' ? BigInt(value) : Number(value); }
+function writeNumber(c, field, value, key) {
+    c[field] = typeof c[field] === 'bigint' ? BigInt(value) : Number(value);
+    if (typeof value === 'string' ? BigInt(c[field]) !== BigInt(value) : Number(c[field]) !== value)
+        throw Error('Invalid Livesnap hero ' + key + ' outside native range');
+}
 
 export function transferHero(environment, saved, entities, suspended) {
     const { ctypes, memory, requireGlobal } = environment;
@@ -39,12 +45,16 @@ export function transferHero(environment, saved, entities, suspended) {
         return out;
     }
     function coord(c, out, key, x, y) {
-        if (writing) [c[x],c[y]] = out[key];
-        else out[key] = [c[x],c[y]];
+        if (writing) {
+            writeNumber(c, x, out[key][0], key);
+            writeNumber(c, y, out[key][1], key);
+        } else out[key] = [c[x],c[y]];
     }
-    function list(c, out, key, count = c.length) {
-        if (writing) for(let i=0;i<c.length;i++) c[i]=out[key]?.[i] ?? 0;
-        else out[key]=Array.from({length:count},(_,i)=>Number(c[i]));
+    function list(c, out, key) {
+        if (writing) {
+            if (out[key].length !== c.length) throw Error('Invalid Livesnap hero '+key+' length');
+            for (let i=0;i<c.length;i++) writeNumber(c, i, out[key][i], key);
+        } else out[key]=Array.from({length:c.length},(_,i)=>Number(c[i]));
     }
     function choice(c,field,out,key,values) {
         if (writing) {
@@ -110,10 +120,10 @@ export function transferHero(environment, saved, entities, suspended) {
     for(const [i,key] of attributes.entries()){
         const values=hero.attributes[key] ??= {};
         for(const [name,field] of Object.entries({current:'acurr',maximum:'amax',bonus:'abon',exercise:'aexe',temporary:'atemp',temporaryTimeout:'atime'})){
-            if(writing)u[field].a[i]=values[name];else values[name]=u[field].a[i];
+            if(writing)writeNumber(u[field].a, i, values[name], name);else values[name]=u[field].a[i];
         }
         for(const [name,field] of [['savedHumanCurrentAttributes','macurr'],['savedHumanMaximumAttributes','mamax']]){
-            if(writing)u[field].a[i]=pol[name][key];else pol[name][key]=u[field].a[i];
+            if(writing)writeNumber(u[field].a, i, pol[name][key], name);else pol[name][key]=u[field].a[i];
         }
     }
     const properties=hero.properties ??= {};
@@ -126,8 +136,12 @@ export function transferHero(environment, saved, entities, suspended) {
     for(const {key,cIndex} of enums.skill){
         scalars(u.weapon_skills[cIndex],skills.skills[key] ??= {},'current:skill maximum:max_skill advance',writing);
     }
-    if(writing)u.skill_record && (skills.advancementHistory??[]).forEach((key,i)=>u.skill_record[i]=enumIndex('skill',key));
-    else if(u.skills_advanced)skills.advancementHistory=Array.from({length:u.skills_advanced},(_,i)=>enumKey('skill',u.skill_record[i]));
+    if (writing) {
+        const history = skills.advancementHistory ?? [];
+        if (history.length !== skills.advances || history.length > u.skill_record.length)
+            throw Error('Invalid Livesnap skill advancement history');
+        history.forEach((key, i) => u.skill_record[i] = enumIndex('skill', key));
+    } else if(u.skills_advanced)skills.advancementHistory=Array.from({length:u.skills_advanced},(_,i)=>enumKey('skill',u.skill_record[i]));
     const t=group('trap',u,'remainingTurns:utrap');
     if(!writing&&!u.utrap)t.kind='none';else choice(u,'utraptype',t,'kind',traps);
     group('riding',u,'gallopTurns:ugallop totalRidingTurns:$urideturns');
@@ -135,17 +149,28 @@ export function transferHero(environment, saved, entities, suspended) {
     hero.rooms ??= {};
     for(const [key,field] of Object.entries({currentRooms:'urooms',previousRooms:'urooms0',enteredRooms:'uentered',currentShops:'ushops',previousShops:'ushops0',enteredShops:'ushops_entered',leftShops:'ushops_left'})){
         const slots=u[field];
-        if(writing)for(let i=0;i<slots.length;i++)slots[i]=hero.rooms[key]?.[i] ? Number(hero.rooms[key][i].slice(5))+3 : 0;
-        else {
+        if(writing){
+            const rooms=hero.rooms[key]??[];
+            if(rooms.length>=slots.length) throw Error('Unterminated Livesnap room membership '+key);
+            for(let i=0;i<slots.length;i++){
+                slots[i]=i<rooms.length ? Number(rooms[i].slice(5))+3 : 0;
+                if(i<rooms.length && (slots[i]<3 || rooms[i]!=='room:'+(slots[i]-3)))
+                    throw Error('Invalid Livesnap room membership '+key);
+            }
+        }else {
             const rooms=[];for(let i=0;i<slots.length&&slots[i];i++)rooms.push('room:'+(slots[i]-3));
             if(rooms.length)hero.rooms[key]=rooms;
         }
     }
     const spellbook = suspended?.gmst_spl_book ?? global('svs','struct instance_globals_saved_s').spl_book;
     if(writing){
+        if (hero.spells.length >= spellbook.length) throw Error('Invalid Livesnap spell list length');
         for(let i=0;i<spellbook.length;i++){
-            const spell=hero.spells[i];spellbook[i].sp_id=spell ? enumIndex('object',spell.spell) : 0;
-            spellbook[i].sp_lev=spell?.level??0;spellbook[i].sp_know=spell?.knowledge??0;
+            const spell=hero.spells[i], slot=spellbook[i];
+            slot.sp_id=spell ? enumIndex('object',spell.spell) : 0;
+            if (spell && !slot.sp_id) throw Error('Invalid Livesnap empty learned spell');
+            writeNumber(slot, 'sp_lev', spell?.level ?? 0, 'spell level');
+            writeNumber(slot, 'sp_know', spell?.knowledge ?? 0, 'spell knowledge');
         }
     }else{
         hero.spells=[];

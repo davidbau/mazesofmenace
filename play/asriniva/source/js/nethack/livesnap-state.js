@@ -48,12 +48,16 @@ function encodeStream(ctx) {
         memory: Array.from(ctx.m, hex), results: Array.from(ctx.r, hex) };
 }
 
-export function readRng(environment, seed) {
-    const [core, display] = environment.state('rnd').rnglist;
+export function reservedLuaStream(seed) {
     const bytes = new Uint8Array(8);
     new DataView(bytes.buffer).setBigUint64(0, BigInt(seed), true);
+    return encodeStream(isaac64_init(bytes));
+}
+
+export function readRng(environment, seed) {
+    const [core, display] = environment.state('rnd').rnglist;
     return { core: encodeStream(core.rng_state), display: encodeStream(display.rng_state),
-        lua: encodeStream(isaac64_init(bytes)),
+        lua: reservedLuaStream(seed),
         ...(environment.boundaryReseeding && {boundaryReseeding:environment.boundaryReseeding}) };
 }
 
