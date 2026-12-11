@@ -288,6 +288,30 @@ CC_MD4_Final(unsigned char *md, CC_MD4_CTX *c)
     return 1;
 }
 
+/* An error number the game shows ("Access to kit denied (2).") is the
+   reference's: Linux numbers its errors differently from this libc. */
+#include <errno.h>
+int
+reference_errno(int err)
+{
+    switch (err) {
+    case EPERM: return 1;
+    case ENOENT: return 2;
+    case EIO: return 5;
+    case EBADF: return 9;
+    case EACCES: return 13;
+    case EEXIST: return 17;
+    case ENOTDIR: return 20;
+    case EISDIR: return 21;
+    case EINVAL: return 22;
+    case ENOSPC: return 28;
+    case EROFS: return 30;
+    case ENAMETOOLONG: return 36;
+    case ELOOP: return 40;
+    default: return err;
+    }
+}
+
 /* unixmain.c's macOS clipboard helper (port_insert_pastebuf, never called
    here) declares `extern int errno;`, which musl provides only as a macro. */
 #undef errno

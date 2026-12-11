@@ -176,10 +176,18 @@ function restoreFiles(FS, storage) {
 function persistFiles(FS, storage) {
     if (!storage) return;
     const present = new Set();
-    for (const rel of listFiles(FS, HACKDIR)) {
-        if (!PERSISTENT_FILE.test(rel)) continue;
-        present.add(STORAGE_PREFIX + rel);
-        storage.setItem(STORAGE_PREFIX + rel, bytesToLatin1(FS.readFile(`${HACKDIR}/${rel}`)));
+    // a save file being restored is unreadable (mode 0, unixmain.c) until
+    // the game is under way; it is kept all the same
+    const wasIgnoring = FS.ignorePermissions;
+    FS.ignorePermissions = true;
+    try {
+        for (const rel of listFiles(FS, HACKDIR)) {
+            if (!PERSISTENT_FILE.test(rel)) continue;
+            present.add(STORAGE_PREFIX + rel);
+            storage.setItem(STORAGE_PREFIX + rel, bytesToLatin1(FS.readFile(`${HACKDIR}/${rel}`)));
+        }
+    } finally {
+        FS.ignorePermissions = wasIgnoring;
     }
     for (const k of storageKeys(storage)) {
         if (k.startsWith(STORAGE_PREFIX) && !present.has(k)

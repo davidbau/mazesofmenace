@@ -108,7 +108,9 @@ export function readContext(env) {
 export function writeContext(env, s, entities) {
     const G=gameGlobals(env),c=G('svc').context,b=G('gb');
     const scalars=(node,wire,fields)=>{for(const [key,field] of Object.entries(fields)){
-        node[field]=typeof node[field]==='bigint'?BigInt(wire[key]??0):Number(wire[key]??0);
+        const value=typeof node[field]==='bigint'?BigInt(wire[key]??0):Number(wire[key]??0);
+        node[field]=value;
+        if(node[field]!==value)throw Error('Livesnap command context '+key+' outside native range');
     }};
     const id=value=>value?Number(value.split(':').at(-1)):0;
     G('gd').did_nothing_flag=s.unsafeWaitWarningCount??0;

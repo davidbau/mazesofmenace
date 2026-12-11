@@ -30,18 +30,19 @@ function withGlyphNames(env,fn){
     finally{if(!had)env.resolve('free_glyphid_cache')();}
 }
 
+function savedColor(env,rgb){
+    return rgb&layouts.glyphs.NH_BASIC_COLOR
+        ?env.memory.readString(env.resolve('clr2colorname')(rgb&15))
+        :'#'+rgb.toString(16).padStart(6,'0');
+}
+
 function changes(env,slot,state){
     const changed=[];
     if(!state?.name)return changed;
     for(const [number,values] of nativeValues(env,slot)){
         const base=state.base.get(number), rule={};
         if(values.codePoint && values.codePoint!==base?.codePoint)rule.codePoint=values.codePoint;
-        if(values.color && values.color!==base?.color){
-            const rgb=values.color;
-            rule.color=rgb&layouts.glyphs.NH_BASIC_COLOR
-                ?env.memory.readString(env.resolve('clr2colorname')(rgb&15))
-                :'#'+rgb.toString(16).padStart(6,'0');
-        }
+        if(values.color && values.color!==base?.color)rule.color=savedColor(env,values.color);
         if(Object.keys(rule).length)changed.push([number,rule]);
     }
     return changed.length?withGlyphNames(env,cache=>changed.map(([n,rule])=>{
@@ -91,17 +92,43 @@ export function loadedGlyphSet(env,slot){
         env.customGlyphPreferences?.[slot]?.pending??new Map());
 }
 
-function parseSavedGroups(env,rules){
+// Inspect the named base without switching either live graphics slot.
+function omitGlyphDefaults(env,section,rules,glyphs){
+    const byNumber=new Map(rules.map(rule=>[glyphs.get(rule.glyph),{}]));
+    const inspect={glyphs:[...byNumber.keys()],match(number,found){
+        const base=byNumber.get(number);
+        if(!base)return;
+        if(found.unicode_val)base.codePoint=env.resolve('unicode_val')(found.unicode_val);
+        if(found.color)base.color=savedColor(env,Number(found.color));
+    }};
+    const glyphsModule=env.enableGlyphs(layouts);
+    let utf8=false;
+    for(const raw of section.split('\n')){
+        const line=raw.trim().replace(/[ \t]+/g,' ').replace(/ #.*$/,'');
+        if(/^handling\s*[:=]/i.test(line))utf8=/[:=]\s*UTF8$/i.test(line);
+        const key=/^([GS]_\w+)\s*[:=]/.exec(line)?.[1];
+        if(!key || (key.startsWith('S_') ? !utf8 : !byNumber.has(glyphs.get(key.toLowerCase()))))continue;
+        glyphsModule.call('glyphrep_to_custom_map_entries',env.services.literal(line),0,inspect);
+    }
+    return rules.filter(rule=>{
+        const base=byNumber.get(glyphs.get(rule.glyph));
+        if(rule.color===base.color)delete rule.color;
+        if(rule.codePoint===base.codePoint)delete rule.codePoint;
+        return rule.color!=null || rule.codePoint!=null;
+    });
+}
+
+function parseSavedGroups(env,rules,name){
     const pending=new Map();
     if(!rules?.length)return pending;
     const file=new TextDecoder().decode(env.filesystem.readFile('/nethack/symbols'));
-    const names=new Set([...file.matchAll(/^\s*(?:start|begin)\s*[:=]\s*([^#\r\n]+)/gim)]
-        .map(match=>match[1].trim().toLowerCase()));
+    const sections=new Map([...file.matchAll(/^\s*(?:start|begin)\s*[:=]\s*([^#\r\n]+)[^\n]*\n([\s\S]*?)^\s*finish\b/gim)]
+        .map(match=>[match[1].trim().toLowerCase(),match[2]]));
     return withGlyphNames(env,cache=>{
-        const glyphs=new Set(cache.entries.filter(Boolean).map(entry=>entry.text)),seen=new Set();
+        const glyphs=new Map(cache.entries.filter(Boolean).map(entry=>[entry.text,entry.glyphnum])),seen=new Set();
         for(const {symbolSet,glyph,codePoint,color} of rules){
             const key=symbolSet.toLowerCase(),id=key+'\n'+glyph;
-            if(!names.has(key) || seen.has(id) || !glyphs.has(glyph) || (codePoint==null && color==null))
+            if(!sections.has(key) || seen.has(id) || !glyphs.has(glyph) || (codePoint==null && color==null))
                 throw Error('Invalid custom glyph override '+symbolSet+'/'+glyph);
             if(codePoint!=null && (!Number.isInteger(codePoint)||codePoint<1||codePoint>0x10ffff
                 || (codePoint>=0xd800 && codePoint<=0xdfff)))throw Error('Invalid custom glyph code point');
@@ -112,8 +139,10 @@ function parseSavedGroups(env,rules){
             }
             seen.add(id);
             if(!pending.has(key))pending.set(key,[]);
-            pending.get(key).push({symbolSet,glyph,...codePoint!=null&&{codePoint},...color!=null&&{color}});
+            pending.get(key).push({symbolSet,glyph,...codePoint!=null&&{codePoint},...color!=null&&{color:color==='#000000'?'black':color}});
         }
+        for(const [key,group] of pending)if(key!==name?.toLowerCase())
+            pending.set(key,omitGlyphDefaults(env,sections.get(key),group,glyphs));
         return pending;
     });
 }
@@ -131,7 +160,7 @@ export function transferCustomGlyphs(env,display,writing){
             if(out.length)display[field]=out.sort((a,b)=>compare(a.symbolSet,b.symbolSet)||compare(a.glyph,b.glyph));
             continue;
         }
-        const pending=parseSavedGroups(env,display[field]);
+        const pending=parseSavedGroups(env,display[field],name);
         if(current.length){
             // Remove startup overrides, including the Unicode or color half
             // of a combined entry, by asking the native loader for its base.

@@ -502,7 +502,12 @@ nameshk(struct monst *shk, const char *const *nlp)
            and restore support which would be necessary for randomization;
            try not to make too many assumptions about time_t's internals;
            use ledger_no rather than depth to keep minetown distinct. */
+#ifdef __EMSCRIPTEN__ /* long is 32 bits here; the reference is LP64, so a
+                         date after 2038 must not wrap before the division */
+        int nseed = (int) ((long long) ubirthday / 257LL);
+#else
         int nseed = (int) ((long) ubirthday / 257L);
+#endif
 
         name_wanted += ledger_no(&u.uz) + (nseed % 13) - (nseed % 5);
         if (name_wanted < 0)

@@ -3,7 +3,7 @@ import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { extensionObjectActions } from './extension-objects.js';
 import { extensionTransfer, resolvePlace } from './extension-travel.js';
 import { setMapDescription } from './map-descriptions.js';
-import { runtimeTrap } from './extension-build.js';
+import { runtimeDes, runtimeMapBuilderApi, runtimeTrap } from './extension-build.js';
 import { extensionMap } from './extension-map.js';
 import { permuteRectangles } from './extension-permute.js';
 import { decodeNativeText, encodeNativeText, gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
@@ -186,6 +186,7 @@ export function extensionGame(env, scope = {}) {
     const {prepareMonster,...objectActions} = extensionObjectActions(env,G,V,object,monster,ownedMonster);
     const {floatingAt,isLit,getmap,canSee,...mapActions}=extensionMap(env);
     const ops = {
+        runtimeDes:op=>runtimeDes(env,G,op),
         trap:(...args)=>runtimeTrap(env,G,...args),
         map_description(spec) { setMapDescription(env, spec, {refresh:true}); },
         stateWrite:(id,key,value)=>installed().writeState(id,key,value),
@@ -325,6 +326,7 @@ export function extensionGame(env, scope = {}) {
         }
     };
     const asyncEffect = (name,...bound) => async (...args) => effect(name)(...bound,...args);
+    const builderApi = runtimeMapBuilderApi(effect('runtimeDes'));
     const passage = text => effect('passage')(passageLines(text));
     env.extensionWaterSupport=(x,y)=>floatingAt(x,y) && !!call('is_pool',x,y);
     const api = {
@@ -339,7 +341,8 @@ export function extensionGame(env, scope = {}) {
         },
         monsterAt(x,y){const m=inMap(x,y)&&level.monsters[x][y];return m&&m.mhp>0?monster(m):null;},
         monsters:()=>chain(level.monlist,'nmon').filter(m=>m.mhp>0 && (call('canseemon',Number(m)) || call('sensemon',Number(m)))).map(monster),
-        des:{trap:asyncEffect('trap'), map_description:effect('map_description')},
+        selection:{area:builderApi.area},
+        des:{...builderApi.des, trap:asyncEffect('trap'), map_description:effect('map_description')},
         map:{ getmap, isLit, canSee:async (x,y)=>canSee(x,y), permuteRectangles:effect('permuteRectangles'),
             ...Object.fromEntries([...Object.keys(mapActions),'reflect','unreflect'].map(name=>[name,asyncEffect(name)])) },
         ...Object.fromEntries(['reflect','unreflect','permuteRectangles','rn2','displayRn2'].map(name=>[name,effect(name)])),

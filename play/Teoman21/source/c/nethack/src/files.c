@@ -2504,7 +2504,12 @@ fopen_wizkit_file(void)
          * place a file name may be wholly under the player's
          * control
          */
+#ifdef __EMSCRIPTEN__ /* the reference's (Linux) error number */
+        raw_printf("Access to %s denied (%d).", gw.wizkit,
+                   reference_errno(errno));
+#else
         raw_printf("Access to %s denied (%d).", gw.wizkit, errno);
+#endif
         wait_synch();
         /* fall through to standard names */
     } else

@@ -199,7 +199,7 @@ export function enableLevelStartup(environment, layouts, creation) {
     environment.register('region-reset', Object.fromEntries(['clear_regions', 'free_region', 'region_danger',
         'create_gas_cloud', 'show_region', 'reg_damg'
     ].map(name => [name, createRegionEntry(reg, layouts.region, name)])), reg);
-    environment.exposeAddressPort('sp_lev', ['reset_xystart_size', 'create_des_coder']);
+    environment.exposeAddressPort('sp_lev', ['reset_xystart_size', 'create_des_coder', 'add_doors_to_room']);
     environment.exposeAddressPort('dungeon', ['init_mapseen', 'free_exclusions', 'Is_special', 'Is_branchlev']
         .filter(name => !environment.hasFunction(name)));
     environment.enableAddressPort('mklev', {

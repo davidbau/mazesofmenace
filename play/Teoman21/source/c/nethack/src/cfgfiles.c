@@ -262,7 +262,12 @@ fopen_config_file(const char *filename, int src)
              * control (but SYSCF_FILE is not under the player's
              * control so it's OK).
              */
+#ifdef __EMSCRIPTEN__ /* the reference's (Linux) error number */
+            raw_printf("Access to %s denied (%d).", configfile,
+                       reference_errno(errno));
+#else
             raw_printf("Access to %s denied (%d).", configfile, errno);
+#endif
             wait_synch();
             /* fall through to standard names */
         } else

@@ -47,6 +47,8 @@ function transfer(c, record, fields, writing, mode) {
         if (writing) {
             const value = record[key] ?? 0;
             c[field] = typeof c[field] === 'bigint' ? BigInt(value) : Number(value);
+            if (mode === 'long' ? BigInt(c[field]) !== BigInt(value) : mode !== 'bool' && Number(c[field]) !== value)
+                unsupported(key + ' outside native range');
         } else if (mode === 'bool') {
             if (c[field]) record[key] = true;
         } else record[key] = mode === 'long' ? String(c[field]) : Number(c[field]);
@@ -123,6 +125,9 @@ function objectState(env, c, row, placement, writing, commandContext) {
         [c.ox,c.oy] = row.position ?? [0,0];
         if (row.propertiesMask !== '0') unsupported('object properties');
         const extra=row.extra;
+        if ((row.globby && extra.associatedIdentity != null) || (extra.billingWeight != null &&
+            (!row.globby || !Number.isInteger(extra.billingWeight) || extra.billingWeight < 1 || extra.billingWeight > 0xffffffff)))
+            throw TypeError('Invalid Livesnap object billing weight or associated identity');
         const named = extra.givenName != null;
         if (row.nameSource !== (named ? row.artifact ? 'artifact' : row.ghostly ? 'bones' : 'player' : 'none'))
             unsupported('object name source');
@@ -154,13 +159,10 @@ function objectState(env, c, row, placement, writing, commandContext) {
         }
     }
     transfer(c,row,objectBools,writing,'bool'); transfer(c,row,objInts,writing); transfer(c,row,objLongs,writing,'long');
-    if (writing && (row.weight !== c.owt || row.nutritionRemaining !== c.oeaten))
-        unsupported('object weight or remaining nutrition');
     transfer(c,row.condition,conditionInts,writing);
     transfer(c,row.condition,{damageProof:'oerodeproof',locked:'olocked',broken:'obroken',hazardActive:'otrapped'},writing,'bool');
     const kind = def.stateKind;
-    if (writing && (row.condition.rechargeCount !== c.recharged ||
-        (row.condition.onIce ?? false) !== (kind === 'corpse' && c.recharged !== 0)))
+    if (writing && (row.condition.onIce ?? false) !== (kind === 'corpse' && c.recharged !== 0))
         unsupported('object recharge count or ice state');
     if (!writing && placement.kind === 'migrating') {
         migrateObject(env,c,placement,false);
@@ -201,6 +203,7 @@ function objectState(env, c, row, placement, writing, commandContext) {
         if (writing) c.corpsenm = row.species ? typeIndex(env,'monster',row.species) : -1;
         else if (corpsenm >= 0) row.species = typeKey(env,'monster',corpsenm);
         if (kind === 'egg') {
+            if (writing && row.laidByHero && row.royalJellyUpgraded) unsupported('egg provenance');
             if (writing) c.spe = row.laidByHero ? 1 : row.royalJellyUpgraded ? 2 : 0;
             else if (spe) row[spe === 1 ? 'laidByHero' : 'royalJellyUpgraded'] = true;
         } else if (writing) c.spe = index(genders,row.gender ?? 'unspecified') + (row.historic ? 4 : 0);
@@ -220,6 +223,9 @@ function objectState(env, c, row, placement, writing, commandContext) {
         else if(corpsenm!==0)residual('corpsenm',corpsenm);
     } else if(kind==='tin'){
         if(writing){
+            const contents = row.tinContents === 'spinach' ? 'spinach' : row.species ? 'monster' : 'empty';
+            if (contents !== row.tinContents || (contents !== 'monster' && row.preparation != null))
+                unsupported('tin contents or preparation');
             c.corpsenm=row.species ? typeIndex(env,'monster',row.species) : -1;
             c.spe=row.tinContents==='spinach' ? 1 : row.preparation ? -(enumIndex('tinPreparation',row.preparation)+1) : 0;
         }else{
@@ -713,14 +719,17 @@ export function writeEntities(env, global, levelPart) {
         lookup(objects,row.id).cobj = objectChain(row.contents,'contained',part,objects.get(row.id),row.id);
     level.objlist = objectChain(levelPart.ordering.floorObjects,'floor',levelPart);
     level.buriedobjlist = objectChain(levelPart.ordering.buriedObjects,'buried',levelPart);
-    const gm=globals('gm');
+    const gm=globals('gm'), steed=global.hero.riding?.steed?.$ref.split('/').at(-1);
     function monChain(ids,part,placement){
         return link(ids,monsters,'nmon',(mon,id)=>{
             const row=part.entities.monsters?.[id];
             if(!row || (placement && row.placement!==placement))throw Error('Invalid monster owner '+id);
             mon.minvent=objectChain(row.inventory,'monster-inventory',part,mon,id);
             if(row.wielded)mon.mw=lookup(objects,row.wielded.$ref.split('/').at(-1));
-            if(row.placement==='floor')level.monsters[mon.mx][mon.my]=mon;
+            if(id===steed){
+                if(part!==levelPart || row.placement!=='floor' || mon.mx!==global.hero.position[0] || mon.my!==global.hero.position[1])
+                    throw Error('Invalid Livesnap steed placement '+id);
+            } else if(row.placement==='floor')level.monsters[mon.mx][mon.my]=mon;
             if(part===levelPart){
                 if(row.placement==='deleted')globals('iflags','struct instance_flags').purge_monsters++;
                 globals('gp').pending_terrain_effects|=Number(mon.mstate)&0x70000000;

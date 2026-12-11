@@ -338,7 +338,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         identity: F.levelAddress.enc(uz, ctx), lastActiveMove: int64.enc(view.omoves),
         regionAllocationCapacity: view.regions?.current ? view.regions.max_regions | 0 : live.length,
         // save.c:570: a stored level keeps stasis_until relative to the move it was left on
-        flags: encode(F.LEVEL_FLAGS, { ...level.flags, stasis_until: (level.flags.stasis_until | 0) + (view.stored ? view.omoves : 0) }, ctx),
+        flags: encode(F.LEVEL_FLAGS, { ...level.flags, stasis_until: (level.flags.stasis_until ?? 0) + (view.stored ? view.omoves : 0) }, ctx),
         arrival: { upDestination: F.arrivalDestination.enc(view.updest, ctx), downDestination: F.arrivalDestination.enc(view.dndest, ctx) },
         map: compressMapColumns(level, ctx), doors: level.doors.slice(0, doorindex).map(point.enc),
         rooms: keyed(roomRecords), roomOrder: ids(roomRecords),
@@ -430,7 +430,7 @@ function generatedDungeonState(views, ctx) {
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: F.levelAddress.enc(ledgerLevel(ledger), ctx),
             visited: !!(game.level_info?.[ledger]?.flags & VISITED), partExists: views.has(ledger),
-            annotation: game._level_custom?.[annotationKey(ledger)] ? nativeText.enc(game._level_custom[annotationKey(ledger)]) : null,
+            annotation: game._level_custom?.[annotationKey(ledger)] != null ? nativeText.enc(game._level_custom[annotationKey(ledger)]) : null,
         }]),
         ...encode(F.DUNGEON_NUMBERS, game, ctx), levelAnchors: encode(F.LEVEL_ANCHORS, game, ctx),
         planeBubbleTraversal: bubbles_up() ? 'forward' : 'reverse',
@@ -927,7 +927,7 @@ function restoreDungeonMetadata(dungeon, knowledge, ctx) {
         for (const [fl, tbl] of OVERVIEW_FLAGS) game[`_level_${tbl}`][key] = seen.flags[fl];
         return Object.assign(seen, seen.lev);
     });
-    game._level_custom = mapEntries(genLevels.filter(l => l.annotation), l => [annotationKey(l.address.ledger), nativeText.dec(l.annotation)]);
+    game._level_custom = mapEntries(genLevels.filter(l => l.annotation != null), l => [annotationKey(l.address.ledger), nativeText.dec(l.annotation)]);
 }
 
 function restoreEntityRecords(part, ctx) {
@@ -1070,6 +1070,9 @@ export async function importPortableSave(record) {
     game.iflags.undo = record.settings?.historyEnabled !== false;
     restoreDungeonMetadata(global.dungeon, global.knowledge, ctx);
     for (const [k, tbl] of GLOBAL_TABLES) decode(tbl, game, global[k], ctx);
+    // Portable retravel memory supplies the executor target when travel is inactive.
+    if (!presentation?.extensions?.[TTY_EXTENSION] && !global.hero.travelTarget && global.commandContext.rememberedTravelTarget)
+        [game.u.tx, game.u.ty] = global.commandContext.rememberedTravelTarget;
     // restore.c: role_init() also sets Priest clerical light spell and resets `pl_character`
     // to the default masculine role name, so restore `global.player.characterCode` afterward
     // to preserve any post-polymorph sex-change name.
@@ -1156,6 +1159,9 @@ export async function importPortableSave(record) {
     // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
     for (const k of Object.keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(k)) delete game[k];
     await redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge(global, ctx, activeMons, colors, symbols, presentation?.extensions?.[TTY_EXTENSION]?.visionClear, presentation?.extensions?.[TTY_EXTENSION]?.visionPointers);
+    // Portable drawn glyphs already resolve reflections, including hallucinations.
+    const reflections = !presentation?.extensions?.[TTY_EXTENSION] && presentation?.drawnGlyphs && game.ext.reflect;
+    if (reflections) game.ext.reflect = {};
     // Applying saved glyphs is part of the redraw, not newly discovered terrain to announce.
     game.program_state.in_docrt = true;
     try { restoreMapMemoryAndDrawnGlyphs(game.level, parts[manifest.currentLevel].map, presentation?.drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) }); }
@@ -1170,6 +1176,7 @@ export async function importPortableSave(record) {
     // restores `_getlin_hist`, `TTY_FIELDS` (rebased `+length` via `ttyField`), `TTY_OPTIONS`, `tty.buffer`
     // via `drawGlyph()`, physical `tty.paint` (`invalidate_map_row`), and returns `game._screen_output = tty.screen`.
     return function installSavedRngAndPresentationAtCommandBoundary() {
+        if (reflections) game.ext.reflect = reflections;
         const { history } = global, pending = history.pendingMessage, len = game._msg_history.length, off = history.messageRecallOffset;
         if (off) Object.assign(game, {
             _prevmsg_next: len - Number(!!pending) - off, _prevmsg_history_length: len, _prevmsg_combo: off,

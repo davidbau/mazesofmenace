@@ -66,7 +66,7 @@ function to_custom_symset_entry_callback(glyph, findwhat)
  *               1 = success
  *               0 = failure
  */
-function glyphrep_to_custom_map_entries(op, glyphptr)
+function glyphrep_to_custom_map_entries(op, glyphptr, inspect)
 {
     C.copyFind(C.glyphsState.to_custom_symbol_find, C.zero_find);
     const buf = C.stackAlloc(C.BUFSZ);
@@ -132,7 +132,7 @@ function glyphrep_to_custom_map_entries(op, glyphptr)
         C.glyphsState.to_custom_symbol_find.unicode_val = c_unicode;
     C.glyphsState.to_custom_symbol_find.extraval = glyphptr;
     C.glyphsState.to_custom_symbol_find.callback = to_custom_symset_entry_callback;
-    reslt = glyph_find_core(c_glyphid, C.glyphsState.to_custom_symbol_find);
+    reslt = glyph_find_core(c_glyphid, C.glyphsState.to_custom_symbol_find, inspect);
     return reslt;
 }
 
@@ -184,16 +184,18 @@ function glyph_to_cmap(glyph)
                               * of trailing fencepost entry */
 }
 
-function glyph_find_core(id, findwhat)
+function glyph_find_core(id, findwhat, inspect)
 {
     let glyph;
     let do_callback, end_find = C.FALSE;
 
     if (parse_id(id, findwhat)) {
         if (findwhat.findtype == C.find_glyph) {
-            C.callFindCallback(findwhat.callback, findwhat.val, findwhat);
+            C.callFindCallback(inspect?.match ?? findwhat.callback, findwhat.val, findwhat);
         } else {
-            for (glyph = 0; glyph < C.MAX_GLYPH; ++glyph) {
+            const candidates = inspect?.glyphs;
+            for (let i = 0, count = candidates?.length ?? C.MAX_GLYPH; i < count; ++i) {
+                glyph = candidates ? candidates[i] : i;
                 do_callback = C.FALSE;
                 switch (findwhat.findtype) {
                 case C.find_cmap:
@@ -223,7 +225,7 @@ function glyph_find_core(id, findwhat)
                     break;
                 }
                 if (do_callback)
-                    C.callFindCallback(findwhat.callback, glyph, findwhat);
+                    C.callFindCallback(inspect?.match ?? findwhat.callback, glyph, findwhat);
                 if (end_find)
                     break;
             }

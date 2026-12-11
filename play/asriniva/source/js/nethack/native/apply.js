@@ -3825,7 +3825,7 @@ obj=Q0(obj);
         const selected = C.localScalar("menu_item *");
         let clr = C.NO_COLOR;
 
-        any = C.cg.zeroany; /* set all bits to zero */
+        C.copyRecord(any, C.cg.zeroany); /* set all bits to zero */
         any.a_int = 1; /* use index+1 (can't use 0) as identifier */
         C.start_menu(tmpwin, C.MENU_BEHAVE_STANDARD);
         any.a_int++;
@@ -3843,7 +3843,7 @@ obj=Q0(obj);
         tohit = (C.rngSource(3799, 66), C.rn2(4));
         if (C.select_menu(tmpwin, C.PICK_ONE, selected) > 0
             && (C.rngSource(3801, 66), C.rn2(C.P_SKILL(typ) > C.P_SKILLED ? 20 : 2)))
-            tohit = selected.value[0].item.a_int - 1;
+            tohit = C.record("struct mi", selected.value).item.a_int - 1;
         C.free(selected.value);
         C.destroy_nhwindow(tmpwin);
     }

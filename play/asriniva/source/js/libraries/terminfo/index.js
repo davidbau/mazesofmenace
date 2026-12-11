@@ -314,7 +314,8 @@ export class Terminfo {
   tputs(value, affectedLines, emitByte) {
     if (value === null || value === undefined) return -1;
     if (typeof value !== 'string' || typeof emitByte !== 'function') throw new TypeError('invalid tputs arguments');
-    value = value.split('\0')[0];
+    const terminator = value.indexOf('\0');
+    if (terminator >= 0) value = value.slice(0, terminator);
     for (let at = 0; at < value.length;) {
       if (value[at] === '$' && value[at + 1] === '<'
           && /[\d.]/.test(value[at + 2] ?? '') && value.indexOf('>', at + 2) >= 0) {

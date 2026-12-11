@@ -2,7 +2,7 @@
 // @ts-nocheck
 
 import { game } from './gstate.js';
-import { stateRoot, IMMUTABLE } from './state.js';
+import { stateRoot, stateShared, copyGraph, IMMUTABLE } from './state.js';
 import { config_error_add } from './cfgfiles.js';
 import { gs, H_UTF8, SYM_PCHAR, SYM_OC, SYM_MON } from './const.js';
 import { glyphid_table, glyph_is_monster, glyph_to_mon, glyph_is_object, glyph_to_obj, glyph_to_explosion, NUM_OBJECTS, MON_MLET, GLYPH_OBJ_OFF, GLYPH_OBJ_PILETOP_OFF } from './display.js';
@@ -162,6 +162,7 @@ export function purge_all_custom_entries() {
  * C traversal is mirrored by severing each node's payload/link before
  * dropping the list. */
 export function purge_custom_entries(which_set) {
+    mutable_customizations();
     const set = which_set | 0;
     if (!Array.isArray(gs.sym_customizations)
         || !gs.sym_customizations[set])
@@ -591,6 +592,7 @@ function glyph_find_core(id, findwhat) {
 
 /* C glyphs.c:484-528 and utf8map.c:148-210: update or append a glyph entry. */
 function add_custom_glyph_entry(name, glyphidx, which_set, custtype, value) {
+    mutable_customizations();
     gs.sym_customizations ||= Array.from({ length: NUM_GRAPHICS + 1 }, () =>
         Array.from({ length: custom_count }, zero_symset_customization));
     const gdc = gs.sym_customizations[which_set][custtype];
@@ -624,7 +626,14 @@ export function find_matching_customization(name, custtype, which_set) {
 }
 /* C glyphs.c:53-105; ENHANCED_SYMBOLS is enabled in v5 config.h:368. */
 let colornag = 0, glyphnag = 0;
+// Customization chains are only written by the three add/purge helpers. Keep
+// their ordered records shared until one of those helpers needs a mutable copy.
+export function mutable_customizations() {
+    if (gs.sym_customizations?.[IMMUTABLE])
+        gs.sym_customizations = copyGraph(gs.sym_customizations);
+}
 stateRoot(() => {
+    if (gs.sym_customizations) stateShared(gs.sym_customizations);
     if (!_glyphCustomCache) {
         const rows = [];
         for (let i = 0; i < MAX_GLYPH; i++) {

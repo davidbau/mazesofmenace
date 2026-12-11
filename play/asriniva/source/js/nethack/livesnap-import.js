@@ -1,3 +1,4 @@
+import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
 import { installPendingTransfer, pendingTransferExtension } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
@@ -168,6 +169,16 @@ export function validateLivesnap(record, config = record?.config) {
         branches[id]?.id === id && own(branches,'branch:'+i)), 'dungeon branch directory');
     requireValue(specialLevelOrder.length === Object.keys(specialLevels).length && specialLevelOrder.every((id,i) =>
         id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
+    requireValue((BigInt(global.commandContext.tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
+    const options = global.gameplayFlags;
+    for (const field of ['pileLimit','scoreListTop','scoreListAround'])
+        requireValue(options[field] >= -2147483648 && options[field] <= 2147483647, field);
+    for (const field of ['paranoidConfirmations','versionComponents','autoUnlockActions']) {
+        const mask = BigInt(options[field]);
+        requireValue(mask >= 0n && mask <= 0xffffffffn, field);
+    }
+    for (const field of ['unsafeWaitWarningCount', 'unsafeSearchWarningCount'])
+        requireValue((global.commandContext[field] ?? 0) <= 2147483647, field);
     for (const entry of global.commandContext.repeatCommand ?? []) {
         if (entry.kind === 'key') requireValue(entry.character.codePointAt(0) <= 255, 'repeat command key');
         if (entry.kind === 'integer') requireValue(entry.value >= -2147483648 && entry.value <= 2147483647, 'repeat command integer');
@@ -180,13 +191,14 @@ export function validateLivesnap(record, config = record?.config) {
 }
 
 function initializeRuntime(env, saved) {
-    const {memory,services,transport} = env;
+    const {services,transport} = env, G=gameGlobals(env);
     transport.scoped(() => {
         const argv = transport.stackAlloc(16), argc = transport.stackAlloc(4);
         transport.storePointer(argv,services.literal('nethack'));
         transport.storePointer(argv+8,0);
         transport.storeInt(argc,1);
         env.resolve('early_init')(1,argv);
+        G('gh').hname=transport.pointer(argv);
         env.resolve('rng_log_init')();
         env.resolve('choose_windows')(services.literal('tty'));
         env.restoringConfig = true;
@@ -195,7 +207,7 @@ function initializeRuntime(env, saved) {
             delete env.startupGlyphMemo;
         }
         // The tty windows and level glyph map initialize before presentation restore.
-        const flags=gameGlobals(env)('iflags','struct instance_flags');
+        const flags=G('iflags','struct instance_flags');
         flags.msg_history=saved.global.gameplayFlags.messageHistoryLimit;
         flags.wc2_statuslines=saved.presentation?.displayOptions?.statusLines==='three'?3:2;
         flags.wc_color=Number(saved.presentation?.displayOptions?.useColor??true);
@@ -203,6 +215,7 @@ function initializeRuntime(env, saved) {
     });
     env.resolve('vision_init')();
     env.resolve('init_sound_disp_gamewindows')();
+    requireValue(G('iflags','struct instance_flags').msg_history===saved.global.gameplayFlags.messageHistoryLimit, 'messageHistoryLimit');
 }
 
 function setString(env, target, text) {
@@ -393,7 +406,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     env.resolve('getlock')();
     env.resolve('set_savefile_name')(1);
     installScripts(env,global);
-    transferWorld(env,global);
+    transferWorld(env,global,saved.overviewFallbacks);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,partitionBillObjects(global,currentLevel.levelId,true),currentLevel);
     installQueues(env,global,currentLevel,actors,true);
@@ -406,7 +419,6 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     if(global.tutorial?.suspension)transferTutorialSuspension(env,global.tutorial.suspension,actors);
     const hero=gameGlobals(env)('u','struct you');
     env.resolve('adj_erinys')(hero.ualign.abuse);
-    if(hero.usteed)gameGlobals(env)('svl').level.monsters[hero.ux][hero.uy]=0;
     const state=G('program_state','struct sinfo');
     G('iflags','struct instance_flags').tux_penalty=Number(Boolean(
         global.hero.equipment.armor && global.player.role==='monk' && G('gu').urole.spelarmr));
@@ -419,6 +431,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     G('svt').timer_id=BigInt(global.identity.nextTimer);
     G('gy').youmonst.cham=hero.mcham;
     env.resolve('set_uasmon')();
+    if (saved.wizardFlags) Object.assign(G('iflags','struct instance_flags'), saved.wizardFlags);
     env.resolve('reset_glyphmap')(2);
     env.resolve('max_rank_sz')();
     env.resolve('vision_reset')();
@@ -436,13 +449,17 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
 export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const env=program.environment;
     const actors=installLivesnapCore(program,saved,resumeModuleLoad);
+    if(saved.mapClip){
+        env.memory.HEAPU8[env.requireGlobal('clipping')]=1;
+        for(const [name,value] of Object.entries(saved.mapClip))env.memory.view.setInt32(env.requireGlobal(name),value,true);
+    }
     program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(saved.global.history.pendingDelayedShapeChange ?? 'none');
     writeOptions(env,saved.global.gameplayFlags);
     writeContext(env,saved.global.commandContext,actors);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     const notices = gameGlobals(env)('a11y','struct accessibility_data');
     notices.mon_notices_blocked++;
-    try { writePresentation(env,saved.presentation,saved.global); }
+    try { writePresentation(env,saved.presentation,saved.global,saved.messageWriteSlot,saved.statusHighlights); }
     finally { notices.mon_notices_blocked--; }
     if (saved.presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.

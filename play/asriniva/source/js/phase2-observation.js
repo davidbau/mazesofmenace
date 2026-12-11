@@ -3,9 +3,9 @@ import { DEC_TO_UNICODE } from './terminal.js';
 // The recorder emits SGR, cursor-forward runs and DEC shift-in/shift-out.
 export function decodeFrame({ screen, cursor: [col, row] }) {
     const cells = Array.from({ length: 24 }, () => new Array(80));
-    const tokens = /\x1b\[([\d;]*)([Cm])|([\s\S])/gu;
+    const tokens = /\x1b\[([\d;]*)([Cm])|([^\x1b\n\x0e\x0f]+|[\s\S])/gu;
     let x = 0, y = 0, color = 'default', attr = 0, dec = false;
-    for (const [, params, control, ch] of screen.matchAll(tokens)) {
+    for (const [, params, control, run] of screen.matchAll(tokens)) {
         if (control === 'C') {
             x += Number(params) || 1;
         } else if (control === 'm') {
@@ -21,15 +21,16 @@ export function decodeFrame({ screen, cursor: [col, row] }) {
                 else if (n >= 30 && n <= 37) color = n - 30;
                 else if (n >= 90 && n <= 97) color = n - 90 + 8;
             }
-        } else if (ch === '\n') {
+        } else if (run === '\n') {
             y++;
             x = 0;
-        } else if (ch === '\x0e' || ch === '\x0f') {
-            dec = ch === '\x0e';
+        } else if (run === '\x0e' || run === '\x0f') {
+            dec = run === '\x0e';
         } else {
-            if (y < 24 && x < 80)
-                cells[y][x] = { ch: (dec && DEC_TO_UNICODE[ch]) || ch, color, attr };
-            x++;
+            for (const ch of run) {
+                if (y < 24 && x < 80) cells[y][x] = { ch: (dec && DEC_TO_UNICODE[ch]) || ch, color, attr };
+                x++;
+            }
         }
     }
     for (const line of cells)

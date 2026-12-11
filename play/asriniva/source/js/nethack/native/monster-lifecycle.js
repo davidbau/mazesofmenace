@@ -3720,10 +3720,9 @@ function elemental_clog(mon)
 
         /* last resort - migrate mon to the next plane */
         } else if (!C.Is_astralevel(C.u.uz)) {
-            const dest=C.levelLocal();
+            const dest=C.levelLocal(C.u.uz);
             let target_lev;
 
-            (dest = C.u.uz);
             dest.dlevel--;
             (target_lev = C.coordxy(C.ledger_no(dest)));
             (mon.mstate = C.long(C.long(mon.mstate) | C.long(C.MON_ENDGAME_MIGR)));
@@ -3758,8 +3757,10 @@ function mnexto(mtmp,rlocflags)
     if (C.iflags.mon_telecontrol) {
         const savemm=C.coordLocal(mm);
 
-        if (!C.control_mon_tele(mtmp, mm, rlocflags, 0))
-            (mm = savemm);
+        if (!C.control_mon_tele(mtmp, mm, rlocflags, 0)) {
+            mm.x = savemm.x;
+            mm.y = savemm.y;
+        }
     }
 
     C.rloc_to_flag(mtmp, mm.x, mm.y, rlocflags);

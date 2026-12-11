@@ -3,6 +3,10 @@ import registry from '../../phase2/state/nethack-5.0.0.json' with { type: 'json'
 import { isaac64_init } from '../isaac64.js';
 
 export const enums = registry.enums;
+const enumTables = Object.fromEntries(Object.entries(enums).map(([group, rows]) => [group, {
+    byIndex: new Map(rows.map(row => [row.cValue ?? row.cIndex, row])),
+    byKey: new Map(rows.map(row => [row.key, row]))
+}]));
 export const delayedShapeChanges = ['none', 'polymorph', 'lycanthropy'];
 
 const utf8Decoder = new TextDecoder('utf-8', {ignoreBOM:true});
@@ -26,13 +30,13 @@ export function encodeNativeText(text) {
 }
 
 export function enumKey(group, index) {
-    const row = enums[group].find(item => (item.cValue ?? item.cIndex) === Number(index));
+    const row = enumTables[group].byIndex.get(Number(index));
     if (!row) throw Error(`Unknown ${group} value ${index}`);
     return row.key;
 }
 
 export function enumIndex(group, key) {
-    const row = enums[group].find(item => item.key === key);
+    const row = enumTables[group].byKey.get(key);
     if (!row) throw Error(`Unknown ${group} key ${key}`);
     return row.cValue ?? row.cIndex;
 }

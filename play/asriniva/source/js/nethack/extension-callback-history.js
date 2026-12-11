@@ -124,6 +124,7 @@ export function createCallbackHistory() {
 
 export function callbackPlayback() {
     let calls = [], index = 0, invalid = false, tail, tailStart;
+    let heroCall, hero;
     const unsupported = () => {
         invalid = true;
         throw Error('Callback requires native replay');
@@ -139,6 +140,14 @@ export function callbackPlayback() {
             }
             const call = calls?.[index++];
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
+            // hero() contains scalar fields and an inventory of flat object views.
+            if (method === 'hero') {
+                if (heroCall !== call) {
+                    hero = JSON.parse(call.text);
+                    heroCall = call;
+                }
+                return {...hero, inventory: hero.inventory.map(item => ({...item}))};
+            }
             if (method !== 'get' && method !== 'set') {
                 const result = call.text === undefined ? undefined : call.text === '[]' ? [] : JSON.parse(call.text);
                 return call.promised ? Promise.resolve(result) : result;

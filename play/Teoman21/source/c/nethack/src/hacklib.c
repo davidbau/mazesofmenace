@@ -29,6 +29,30 @@ nh_qsort_idx_cmp(const void *va, const void *vb)
     return (a->idx > b->idx);
 }
 
+#ifdef __EMSCRIPTEN__
+/* The JavaScript build: a comparison can have a side effect (sortloot's
+   loot_classify() discovers each object the first time it is compared),
+   so the comparisons are made in the order of the reference's glibc
+   qsort(), a top-down merge sort, not in the order of this libc's. */
+static void
+merge_sort_order(struct nh_qsort_index *order, struct nh_qsort_index *tmp,
+                 size_t n)
+{
+    size_t left = n / 2, right = n - left, i = 0, j = left, k = 0;
+
+    if (n <= 1)
+        return;
+    merge_sort_order(order, tmp, left);
+    merge_sort_order(order + left, tmp, right);
+    while (i < left && j < n)
+        tmp[k++] = (nh_qsort_idx_cmp(&order[i], &order[j]) <= 0) ? order[i++]
+                                                                 : order[j++];
+    while (i < left)
+        tmp[k++] = order[i++];
+    (void) memcpy((void *) order, (const void *) tmp, k * sizeof *order);
+}
+#endif
+
 /* Deterministic replacement for libc qsort(), preserving original order
  * for equal-key elements regardless of platform libc behavior.
  */
@@ -59,7 +83,20 @@ nh_deterministic_qsort(void *base, size_t nmemb, size_t size,
     nh_qsort_base = bytes;
     nh_qsort_size = size;
     nh_qsort_cmp_fn = compar;
+#ifdef __EMSCRIPTEN__ /* compare in the reference's order (above) */
+    {
+        struct nh_qsort_index *merged = (struct nh_qsort_index *)
+            malloc(nmemb * sizeof *merged);
+
+        if (merged) {
+            merge_sort_order(order, merged, nmemb);
+            free((genericptr_t) merged);
+        } else
+            qsort((void *) order, nmemb, sizeof *order, nh_qsort_idx_cmp);
+    }
+#else
     qsort((void *) order, nmemb, sizeof *order, nh_qsort_idx_cmp);
+#endif
 
     for (i = 0; i < nmemb; ++i)
         (void) memcpy((void *) (tmp + (i * size)),

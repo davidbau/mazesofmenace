@@ -2,7 +2,7 @@
 import { game } from './gstate.js'; // relocate-fns
 import { gs, BUFSZ } from './const.js';
 import { glyphmap, apply_customizations, find_matching_customization } from './glyphs.js';
-import { dirty_glyphmap } from './glyphs.js';
+import { dirty_glyphmap, mutable_customizations } from './glyphs.js';
 import { decode_glyph } from './windows.js';
 import { map_glyphinfo } from './display.js';
 import { primary_showsym } from './symbols.js';
@@ -99,6 +99,7 @@ export function mixed_to_utf8(str, bufsz = BUFSZ, retflags = null) {
 
 /* C utf8map.c:148-207 add_custom_urep_entry — update or append a custom_ureps entry. */
 export function add_custom_urep_entry(customization_name, glyphidx, utf32ch, utf8str, which_set) {
+    mutable_customizations();
     gs.sym_customizations ||= Array.from({ length: NUM_GRAPHICS + 1 }, () =>
         Array.from({ length: custom_count }, () => ({
             customization_name: null, count: 0, custtype: 0, details: null, details_end: null,

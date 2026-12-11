@@ -3124,7 +3124,7 @@ function glyphAppearance(x, y, glyph, mgflags)
     let symidx = C.display_read_classic_representation_symidx(symbol);
     let color = C.display_read_classic_representation_color(symbol);
     let flags = C.display_read_glyph_map_entry_glyphflags(source);
-    /* glyphflags, sym.symidx, sym.color, tileidx */
+    const baseSymbol = symidx, baseColor = color, baseFlags = flags;
     /*
      * Only hero tinkering permitted on-the-fly (who).
      * Unique glyphs in glyphmap[] determine everything else (what).
@@ -3190,13 +3190,15 @@ function glyphAppearance(x, y, glyph, mgflags)
         color=C.extensionMonsterColor(x,y,glyph-bank) ?? color;
     }
     const ttychar = C.readUint8At(C.display_address_instance_globals_s_showsyms(C.gs) + symidx);
-    return {source, symidx, color, flags, ttychar};
+    const override = symidx !== baseSymbol || color !== baseColor || flags !== baseFlags;
+    return {source, symidx, color, flags, ttychar, override};
 }
 
 function writeGlyphMapAppearance(out, appearance)
 {
     const gm = C.display_address_glyphinfo_gm(out);
     C.copy(gm, appearance.source, C.sizes["struct glyph_map_entry"]);
+    if (!appearance.override) return;
     const sym = C.display_address_glyph_map_entry_sym(gm);
     C.field(sym, "classic_representation", "color").value = appearance.color;
     C.field(sym, "classic_representation", "symidx").value = appearance.symidx;

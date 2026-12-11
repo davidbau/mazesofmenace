@@ -1962,6 +1962,10 @@ NH_abort(const char *why USED_FOR_CRASHREPORT)
 #endif /* PANICTRACE */
 #if defined(WIN32)
     win32_abort();
+#elif defined(__EMSCRIPTEN__) /* the JavaScript build: the game ends here as
+                                 the reference's core dump ends it, without an
+                                 uncaught abort that would stop the host */
+    exit(EXIT_FAILURE);
 #else
     abort();
 #endif

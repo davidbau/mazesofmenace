@@ -216,16 +216,21 @@ export function transferHero(environment, saved, entities, suspended) {
     for(const [key,name] of [['ball','uball'],['chain','uchain']]){
         const at=requireGlobal(name), ptr=Number(memory.view.getBigUint64(at,true));
         const node=views.record('struct obj',ptr);
-        pieces[key]=node;
         const installed=entityRef(punishment,key,node,'objects');
+        pieces[key]=writing?installed:node;
         if(writing)environment.transport.storePointer(at,environment.address(installed));
     }
-    if(!writing&&pieces.ball&&pieces.chain&&pieces.ball.where===1&&pieces.chain.where===1&&
+    const order=[];
+    if(pieces.ball&&pieces.chain&&pieces.ball.where===1&&pieces.chain.where===1&&
             pieces.ball.ox===pieces.chain.ox&&pieces.ball.oy===pieces.chain.oy){
-        const order=[];
         for(let p=l.objects[pieces.ball.ox][pieces.ball.oy];p;p=p.v.v_nexthere)
             if(p.o_id===pieces.ball.o_id||p.o_id===pieces.chain.o_id)order.unshift(p.o_id===pieces.ball.o_id?'ball':'chain');
-        punishment.displayOrder=order;
     }
+    if(writing){
+        const savedOrder=punishment.displayOrder??[];
+        if(order.length===1 || savedOrder.length!==order.length || savedOrder.some((piece,i)=>piece!==order[i]))
+            throw Error('Inconsistent Livesnap punishment display order');
+        u.bc_order=order.length===0?0:order[1]==='chain'?1:2;
+    } else if(order.length) punishment.displayOrder=order;
     return hero;
 }

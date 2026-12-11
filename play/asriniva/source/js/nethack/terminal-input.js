@@ -165,6 +165,14 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
                 page: environment.finalTextPage,
                 previewKey: menu ? '\n' : ' ',
                 nextPageStays: menu?.nextPageStays,
+                acceptMenuSpace: atCursor => {
+                    if (!menu?.spaceCloses) return false;
+                    if (atCursor) {
+                        if (sequence !== waitSequence || context.morc !== 0) return false;
+                        context.morc = 32;
+                    }
+                    return true;
+                },
                 message,
                 acceptMessageReturn: key => {
                     // Only topl.c more() passes this exact list; message menus set dismiss_more.

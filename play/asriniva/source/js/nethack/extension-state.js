@@ -140,7 +140,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             state: {
                 get(key) {
                     const stored = readState(id, key);
-                    const value = stored === undefined ? undefined : cloneValue(stored);
+                    const value = stored !== null && typeof stored === 'object' ? cloneValue(stored) : stored;
                     observeState?.(id, 'get', key, value);
                     return value;
                 },

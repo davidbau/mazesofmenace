@@ -55,9 +55,15 @@ export function enableFiles(environment, layouts) {
         environment.transport.long(date));
     group.services.teleport_native_signal = (signal, handler) => environment.services.signal(environment
         .transport.int(signal), handler);
-    group.services.teleport_compress_file = (filename, compressed, unpack) => environment.services
-        .compressFile(environment.address(filename), environment.address(compressed), environment.transport
-            .int(unpack));
+    group.services.teleport_compress_file = (filename, compressed, unpack) => {
+        const mode = environment.transport.int(unpack);
+        environment.unpackingFile = !!mode;
+        try {
+            return environment.services.compressFile(environment.address(filename), environment.address(compressed), mode);
+        } finally {
+            environment.unpackingFile = false;
+        }
+    };
     const owner = nativeStateFor(environment);
     const entry = environment.start('files');
     if (Object.hasOwn(entry.namespace, 'livelog_add')) {

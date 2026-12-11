@@ -5,6 +5,7 @@ import { captureCommand } from './js/nethack/command-checkpoint.js';
 import { CExit } from './js/nethack/functions.js';
 import { canonicalRng, decodeFrame } from './js/phase2-observation.js';
 import { enableLevelCapture, serializeLivesnap } from './js/nethack/livesnap-export.js';
+import { captureStatusHighlights, messageHistoryWriteSlot } from './js/nethack/livesnap-presentation.js';
 import { gameGlobals } from './js/nethack/livesnap-state.js';
 
 import { createCallbackHistory, canReplayEffect } from './js/nethack/extension-callback-history.js';
@@ -12,6 +13,12 @@ import { attachExtensionSave } from './js/nethack/extension-save.js';
 import { buildExtensionImports, createExtensionCatalogue } from './js/nethack/extensions.js';
 import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.js';
 
+// NetHack consults these generator flags again when a gameplay callback places ice.
+const terrainBuilderFlags = ['sp_lev.splev_init_present','sp_lev.icedpools'];
+const clipBounds = ['clipx','clipy','clipxmax','clipymax'];
+const wizardOptionFields = ['debug_hunger','debug_mongen','debug_overwrite_stairs','menu_tab_sep','mon_polycontrol',
+    'mon_telecontrol','sanity_check','trav_debug','wizmgender','wizweight'];
+const crashTextOptions = ['crash_name','crash_email'];
 const stateKey = 'vfs:/teleport-standalone-state.json';
 const resumableEndTurnActions = new Set(['stateWrite', 'rn2', 'displayRn2', 'step', 'shove', 'pline', 'reflect', 'unreflect', 'setDescription', 'reveal', 'setStructure']);
 
@@ -81,14 +88,28 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const captured = { restore: retry, extensionIndex };
         recentCommands.delete(point);
         recentCommands.set(point, captured);
-        if (recentCommands.size > 4) recentCommands.delete(recentCommands.keys().next().value);
+        if (recentCommands.size > (config.jsModules?.length ? 4 : 8)) recentCommands.delete(recentCommands.keys().next().value);
         // Counts and prompts change how often we capture. Keep the older
         // checkpoints spread across the retained moves regardless of that rate.
-        const cutoff = history[position - Math.ceil(limit / 6)];
-        for (const prior of spacedCommands.keys())
-            if (!cutoff || prior.end > cutoff.end) return;
+        const moduleSession = usesExtensions();
+        const intervals = moduleSession ? 12 : 6;
+        const cutoff = history[position - Math.ceil(limit / intervals)];
+        let oldestExtra;
+        for (const [prior, saved] of spacedCommands) {
+            if (saved.extra) oldestExtra ??= prior;
+            else if (!cutoff || prior.end > cutoff.end) {
+                if (!moduleSession || spacedCommands.size > intervals) return;
+                captured.extra = true;
+            }
+        }
+        if (captured.extra) {
+            // Use vacant slots while module history is short. Regular checkpoints take priority.
+            const cutoff = history[position - Math.ceil((position + 1) / intervals)];
+            if (!cutoff) return;
+            for (const prior of spacedCommands.keys()) if (prior.end > cutoff.end) return;
+        }
         spacedCommands.set(point, captured);
-        if (spacedCommands.size > 7) spacedCommands.delete(spacedCommands.keys().next().value);
+        if (spacedCommands.size > intervals + 1) spacedCommands.delete(oldestExtra ?? spacedCommands.keys().next().value);
     }
     let pendingPhase, insideEditor = false, allowPreview = true;
     function discardPending() {
@@ -215,8 +236,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     // A previously entered redo has the same editor frames at the same history
     // point. Keep the current runtime parked until the input follows or leaves it.
     let redoEditor, editorFrames, parked = false;
-    let replayPoints = [], nextDeparture = 0, nextPeriodic = 256;
-    function rememberReplayPoint(leaving = false, exportedText) {
+    const checkpointInterval = config.jsModules?.length ? 256 : 128;
+    let replayPoints = [], nextDeparture = 0, nextPeriodic = checkpointInterval;
+    function rememberReplayPoint(leaving = false, exportedText, overviewFallbacks = []) {
         if (exportedText) {
             // Keep the first verified export, or one reached by undoing past the oldest checkpoint.
             if (replayPoints.length && (position === history.length - 1 || replayPoints[0].size + exportedText.length > exportBudget
@@ -228,11 +250,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (!nextKey || nextKey < (leaving ? nextDeparture : nextPeriodic) || position !== history.length - 1) return;
             if (!leaving && (phase !== 'command' || nextKey !== keys.length)) return;
         }
-        if (!knownSelection || !moduleScope.installed || !opened || rebuildingScope || rebuildSave
+        if (!opened || rebuildingScope || rebuildSave
             || parked || branchStart !== null || nextKey !== history[position]?.end) return;
+        if (config.jsModules?.length) {
+            if (!knownSelection || !moduleScope.installed) return;
+        } else if (!history[position].options.enabled || !opened.program.environment.livesnapLevels.size) return;
         if (!exportedText) {
             nextDeparture = nextKey + 96;
-            nextPeriodic = nextKey + 256;
+            nextPeriodic = nextKey + checkpointInterval;
         }
         // Level-file writes invalidate heap checkpoints. Keep recent portable
         // checkpoints in descending input order within the shared size budget.
@@ -241,36 +266,52 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             // Portable saves omit host files. Keep the persistent game files alongside the record.
             if (env.changedExternalFile) return;
             const disk = history[position].files ?? JSON.stringify(env.captureFiles(opened.baseline));
-            const text = exportedText ?? serializeLivesnap(opened.program, config, {screen:decodeFrame(history[position].frame),
+            const text = exportedText ?? serializeLivesnap(opened.program, config, {overviewFallbacks, screen:decodeFrame(history[position].frame),
                 inputSequence:BigInt(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + BigInt(nextKey)});
-            const booleanOptions = env.booleanOptionValues(), size = text.length + disk.length + booleanOptions.length;
+            const crash = gameGlobals(env)('gc');
+            const crashText = crashTextOptions.map(name => crash[name] ? env.memory.readString(crash[name]) : null);
+            const booleanOptions = env.booleanOptionValues(), size = text.length + disk.length + 2 * booleanOptions.length
+                + crashText.reduce((length, value) => length + (value?.length ?? 0), 0);
             if (size > exportBudget || (exportedText && replayPoints.length && replayPoints[0].size + size > exportBudget)) return;
-            const record = JSON.parse(text), parts = validateLivesnap(record, config);
+            const record = JSON.parse(text), previousConfig = replayPoints[0]?.record.config;
+            const configText = JSON.stringify(record.config);
+            if (previousConfig && JSON.stringify(previousConfig) === configText) record.config = previousConfig;
+            const parts = validateLivesnap(record, config);
+            // A public cemetery fallback can precede NetHack's own overview allocation.
+            parts.overviewFallbacks = overviewFallbacks;
+            parts.messageWriteSlot = messageHistoryWriteSlot(env);
+            if (env.memory.HEAPU8[env.requireGlobal('clipping')])
+                parts.mapClip = Object.fromEntries(clipBounds.map(name => [name,env.memory.view.getInt32(env.requireGlobal(name),true)]));
+            if (parts.presentation?.displayOptions?.statusHighlightTurns) parts.statusHighlights = captureStatusHighlights(env);
+            const optionMarkers = env.requireGlobal('options.opt_set_in_config');
             // Public saves canonicalize this host marker even if the module changed it.
             const markers = parts.enabledModules.map(id => [id, structuredClone(store.readState(id, '__host_enabled'))]);
             const flags = gameGlobals(env)('iflags','struct instance_flags');
+            parts.wizardFlags = Object.fromEntries(wizardOptionFields.map(name => [name,flags[name]]));
             const point = {record, parts, size, disk, exportToken:history[position].exportToken ??= Symbol(),
                 prefix:keys.slice(0,nextKey), frame:history[position].frame, rng:history[position].rng, markers,
-                booleanOptions, travelMode:flags.getloc_travelmode,
-                wizardFlags:{debug_hunger:flags.debug_hunger, debug_mongen:flags.debug_mongen, debug_overwrite_stairs:flags.debug_overwrite_stairs},
-                reflections:env.captureReflections(), extensionIndex, last:extensionCalls[extensionIndex - 1]};
+                configuredOptions:env.memory.HEAPU8.slice(optionMarkers, optionMarkers + booleanOptions.length),
+                booleanOptions, crashText, crashUrlMax:crash.crash_urlmax, travelMode:flags.getloc_travelmode,
+                terrainFlags:terrainBuilderFlags.map(name=>env.memory.HEAPU8[env.requireGlobal(name)]),
+                reflections:env.captureReflections?.(), extensionIndex, last:extensionCalls[extensionIndex - 1]};
             let retainedSize = size;
             const retained = [];
             const oldest = history[0].end;
-            const maxPoints = 5;
-            let discard;
-            if (!exportedText && replayPoints.length === maxPoints && replayPoints.at(-2).prefix.length > oldest) {
-                // Preserve the earliest checkpoint and remove the one whose neighbors are closest.
-                const gaps = replayPoints.slice(0, -1).map((_, i) =>
-                    (i ? replayPoints[i - 1] : point).prefix.length - replayPoints[i + 1].prefix.length);
-                discard = replayPoints[gaps.lastIndexOf(Math.min(...gaps))];
-            }
+            const retainedCost = prior => prior.size - (prior.record.config === record.config ? configText.length : 0);
             for (const prior of replayPoints) {
-                if (prior === discard) continue;
-                if (retained.length >= 2 && (exportedText || retained.length === maxPoints - 1 || retained.at(-1).prefix.length <= oldest)) break;
-                retainedSize += prior.size;
-                if (retainedSize > exportBudget) break;
+                if (retained.length >= 2 && (exportedText || retained.at(-1).prefix.length <= oldest)) break;
+                retainedSize += retainedCost(prior);
                 retained.push(prior);
+            }
+            while (retained.length >= 7 || retainedSize > exportBudget) {
+                let drop = retained.length - 1;
+                if (!exportedText && drop > 0 && retained[drop - 1].prefix.length > oldest) {
+                    // Preserve coverage of the history floor when either budget forces an eviction.
+                    const gaps = retained.slice(0, -1).map((_, i) =>
+                        (i ? retained[i - 1] : point).prefix.length - retained[i + 1].prefix.length);
+                    drop = gaps.lastIndexOf(Math.min(...gaps));
+                }
+                retainedSize -= retainedCost(retained.splice(drop, 1)[0]);
             }
             replayPoints = retained;
             if (exportedText) replayPoints.push(point);
@@ -494,8 +535,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     }
 
     function restart() { return runHistoricalCommands(restartNative); }
-    function restartNative() {
-        // Reconstruct native state and open files from the original storage image.
+    function restartNative(tryEarlierPoint = true) {
+        // A binary-save rebuild must start from the original storage image.
         if (rebuildSave) replayPoints = [];
         opened = retry = checkedRead = undefined;
         invalidateRetry();
@@ -524,15 +565,23 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 return enterCheckpoint(true);
             }
         }
+        // Base prompt retries at the tip still reconstruct from the original runtime inputs.
+        const canResumePoint = config.jsModules?.length ? moduleScope.installed : position < history.length - 1;
+        const pointBeforeWrite = !rebuildingScope && canResumePoint
+            && replayPoints.find(point => keys.startsWith(point.prefix)
+                && (branchStart === null || branchStart >= point.prefix.length)
+                && extensionCalls[point.extensionIndex - 1] === point.last);
+        // A checkpoint may already have consumed a bones file present at launch.
+        const disk = pointBeforeWrite?.disk ?? initialFiles;
         const reserve = !preparedModules && savedTableSizes;
         try {
-            opened = launch(readKey, initialFiles, false, reserve || typeCounts);
+            opened = launch(readKey, disk, false, reserve || typeCounts);
         } catch (error) {
             // If the saved reservation fails, obtain sizes from the actual
             // module declarations through the normal two-launch restore.
             if (!reserve) throw error;
             savedTableSizes = undefined;
-            opened = launch(readKey, initialFiles, false, typeCounts);
+            opened = launch(readKey, disk, false, typeCounts);
         }
         const env = opened.program.environment;
         extensionIndex = 0;
@@ -549,15 +598,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (path !== '/rng.log') invalidateRetry();
             if (path !== '/' && path !== '/rng.log' && path !== '/nethack' && !path.startsWith('/nethack/'))
                 env.changedExternalFile = true;
-            // Binary saves can contain original allocation addresses.
-            if (alteredAllocationLayout && /^\/nethack\/(?:save(?:\/|$)|bon[^/]*$)/.test(path)) rebuildSave = true;
+            // New binary saves can contain allocation addresses. Decompression restores existing bytes.
+            if (alteredAllocationLayout && !env.unpackingFile && /^\/nethack\/(?:save(?:\/|$)|bon[^/]*$)/.test(path)) rebuildSave = true;
             if (path === '/nethack' || (path.startsWith('/nethack/') && shouldPersistGameFile(path)))
                 files = undefined;
         };
-        const pointBeforeWrite = !rebuildingScope && moduleScope.installed
-            && replayPoints.find(point => keys.startsWith(point.prefix)
-                && (branchStart === null || branchStart >= point.prefix.length)
-                && extensionCalls[point.extensionIndex - 1] === point.last);
         if (pointBeforeWrite) {
             nextKey = pointBeforeWrite.prefix.length;
             extensionIndex = pointBeforeWrite.extensionIndex;
@@ -566,7 +611,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 env.startupGlyphMemo = startupGlyphMemo;
                 const frame = restoreLivesnap(opened.program, pointBeforeWrite.parts, pointBeforeWrite.record);
                 restoringReplayPoint = false;
-                Object.assign(gameGlobals(env)('iflags','struct instance_flags'), pointBeforeWrite.wizardFlags);
                 if (env.booleanOptionValues() !== pointBeforeWrite.booleanOptions)
                     throw new Error('Replay checkpoint changed boolean options');
                 if (frame.screen !== pointBeforeWrite.frame.screen
@@ -581,12 +625,24 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 env.state('rnd').rng_call_count = pointBeforeWrite.rng;
                 for (const [id, value] of pointBeforeWrite.markers)
                     moduleScope.installed.writeState(id, '__host_enabled', value);
-                env.restoreReflections(pointBeforeWrite.reflections);
+                env.restoreReflections?.(pointBeforeWrite.reflections);
+                const crash = gameGlobals(env)('gc');
+                crash.crash_urlmax = pointBeforeWrite.crashUrlMax;
+                crashTextOptions.forEach((name, i) => {
+                    const value = pointBeforeWrite.crashText[i], previous = crash[name];
+                    if (value === (previous ? env.memory.readString(previous) : null)) return;
+                    crash[name] = value === null ? 0 : env.memory.cstring(value);
+                    if (previous) env.memory.free(previous);
+                });
+                env.memory.HEAPU8.set(pointBeforeWrite.configuredOptions, env.requireGlobal('options.opt_set_in_config'));
+                terrainBuilderFlags.forEach((name,i)=>{env.memory.HEAPU8[env.requireGlobal(name)]=pointBeforeWrite.terrainFlags[i];});
                 gameGlobals(env)('iflags','struct instance_flags').getloc_travelmode = pointBeforeWrite.travelMode;
             } catch (error) {
-                replayPoints = [];
+                // A temporary display mismatch can be confined to one checkpoint.
+                replayPoints = tryEarlierPoint && !(error instanceof ExtensionWait)
+                    ? replayPoints.filter(point => point !== pointBeforeWrite) : [];
                 if (error instanceof ExtensionWait) throw error;
-                return restartNative();
+                return restartNative(false);
             }
             alteredAllocationLayout = true;
             return resumeCommand();
@@ -772,9 +828,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     const page = head.wait.page;
                     const pageReturn = code === 10 && page?.file && page.destroyed === undefined
                         && pendingSpaces[1]?.wait.page?.window === page.window;
-                    // Space and Enter both close this single-page menu. The next
-                    // message wait has already reset the tty response byte.
-                    const menuSpace = code === 32 && head.wait.previewKey === '\n' && pendingSpaces[1]?.wait.message;
+                    // The next message wait resets morc. At a map cursor, retain the actual menu key.
+                    const cursorAfterMenu = pendingSpaces.length === 1 && pendingPhase === 'prompt' && !!waiting.travelCursor;
+                    const menuSpace = code === 32 && (pendingSpaces[1]?.wait.message || cursorAfterMenu)
+                        && head.wait.acceptMenuSpace(cursorAfterMenu);
                     const acknowledged = menuSpace || pageReturn || head.wait.acceptMessageReturn(code);
                     const sameKey = code === head.wait.previewKey.charCodeAt(0);
                     if ((sameKey && key !== head.wait.previewKey) || closedPage || acknowledged) {
@@ -867,7 +924,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         } else if (error !== waiting) throw error;
                     }
                 }
-                const serialized = serializeLivesnap(opened.program, config, { inputSequence: BigInt(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + BigInt(keys.length),
+                const overviewFallbacks = [];
+                const serialized = serializeLivesnap(opened.program, config, { overviewFallbacks, inputSequence: BigInt(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + BigInt(keys.length),
                     screen: decodeFrame(point.frame) });
                 if (serialized.length <= exportBudget) {
                     for (const [prior, text] of exportedPoints) {
@@ -875,7 +933,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         exportedPoints.delete(prior);
                         exportSize -= text.length;
                     }
-                    rememberReplayPoint(false, serialized);
+                    rememberReplayPoint(false, serialized, overviewFallbacks);
                     exportedPoints.set(token, serialized);
                     exportSize += serialized.length;
                 }

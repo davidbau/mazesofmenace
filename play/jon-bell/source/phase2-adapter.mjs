@@ -365,7 +365,7 @@ class Session {
                 if (this.history.live) this.history.frame = { state: captureState(), atPrompt: this.atPrompt };
             };
             for (;;) {
-                await moveloop_core();
+                // Also guard the command completed by begin() after a restore.
                 // #undo, #redo, and a cancelled '#' with a redo tail seek immediately
                 // without entering the next moveloop_core() (which could fire deferred
                 // prompts like resume_wish before returning to parse()).
@@ -373,6 +373,7 @@ class Session {
                     game.program_state.command_boundary = true;
                     await this.display.readKey();
                 }
+                await moveloop_core();
             }
         } catch (error) {
             // NetHack leaves through nh_terminate(); anything else is a defect in the

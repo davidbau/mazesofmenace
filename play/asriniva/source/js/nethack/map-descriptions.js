@@ -19,6 +19,15 @@ function state(env) {
     return s;
 }
 
+// A command checkpoint can retain these maps. Rows are replaced as whole records.
+function writableLevels(s) {
+    if (s.shared) {
+        s.levels = new Map([...s.levels].map(([id,rows]) => [id,new Map(rows)]));
+        s.shared = false;
+    }
+    return s.levels;
+}
+
 function currentLevel(s){
     const z=s.hero.uz;
     return 'level:'+(s.dungeons[z.dnum].ledger_start+z.dlevel);
@@ -44,12 +53,11 @@ function change(env,levelId,spec,replace){
     let color=spec.color;
     if(!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20)throw TypeError('Invalid map-description position');
     const id=80*y+x;
-    let level=s.levels.get(levelId);
-    const prev=level?.get(id);
+    const prev=s.levels.get(levelId)?.get(id);
     if(!replace&&prev)throw TypeError('Duplicate map description');
     if(text===null&&replace){
         if(glyph!=null||color!=null)throw TypeError('Cleared map descriptions cannot have a glyph or color');
-        return level?.delete(id)??false;
+        return !!prev && writableLevels(s).get(levelId).delete(id);
     }
     if(typeof text!=='string'||text.length<1||text.length>160||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
     if(glyph!=null&&!(typeof glyph==='string'&&glyph.length===1&&/^[!-~]$/.test(glyph))){
@@ -63,7 +71,9 @@ function change(env,levelId,spec,replace){
         color=entry.key;
     }
     if(prev?.text===text&&prev.glyph===(glyph??undefined)&&prev.color===(color??undefined))return false;
-    if(!level){level=new Map();s.levels.set(levelId,level);}
+    const levels=writableLevels(s);
+    let level=levels.get(levelId);
+    if(!level){level=new Map();levels.set(levelId,level);}
     // A superset across levels and undo branches avoids a level lookup for most cells.
     if(glyph!=null||color!=null)s.drawingPositions.add(id);
     level.set(id,{position:[x,y],text,...glyph!=null&&{glyph},...color!=null&&{color}});
@@ -85,11 +95,12 @@ export function getMapDescription(env,x,y) {
 
 export function captureMapDescriptions(env) {
     const saved = owners.get(env);
-    // Entries are replaced as whole records by change().
-    const levels = saved && [...saved.levels].map(([id, rows]) => [id, [...rows]]);
+    const levels = saved?.levels;
+    if (saved) saved.shared = true;
     return () => {
         if (saved) {
-            saved.levels = new Map(levels.map(([id, rows]) => [id, new Map(rows)]));
+            saved.levels = levels;
+            saved.shared = true;
             owners.set(env,saved);
         }
         else owners.delete(env);
@@ -97,7 +108,8 @@ export function captureMapDescriptions(env) {
 }
 
 export function forgetMapDescriptions(env,levelId) {
-    owners.get(env)?.levels.delete(levelId);
+    const s=owners.get(env);
+    if(s?.levels.has(levelId))writableLevels(s).delete(levelId);
 }
 
 export function readMapDescriptions(env,levelId) {
@@ -109,8 +121,7 @@ export function installMapDescriptions(env,parts) {
     for(const part of parts){
         const data=part.extensions?.[mapDescriptionExtension];
         if(!data)continue;
-        const s=state(env);
-        s.levels.delete(part.levelId);
+        forgetMapDescriptions(env,part.levelId);
         for(const {position:[x,y],...row} of data.descriptions)change(env,part.levelId,{x,y,...row},false);
     }
 }

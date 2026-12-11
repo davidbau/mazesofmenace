@@ -27,6 +27,7 @@
 #include "livesnap-tables.h"
 #include "livesnap.h"
 #include <emscripten.h>
+#include <unistd.h> /* access() */
 
 #define IMPORT_PATH "/nh/livesnap-import.json"
 
@@ -501,8 +502,11 @@ read_object(struct jv *r)
     o->otyp = otyp;
     o->oclass = objects[otyp].oc_class;
     o->where = OBJ_FREE;
-    /* as mksobj leaves it: NON_PM, but 0 where the field is a flag */
+    /* as mksobj leaves it: NON_PM, 0 where the field is a flag, and a
+       glob's monster from its type (the record has no species for it) */
     o->corpsenm = (otyp == LOADSTONE || otyp == BOULDER) ? 0 : NON_PM;
+    if (otyp >= GLOB_OF_GRAY_OOZE && otyp <= GLOB_OF_BLACK_PUDDING)
+        o->corpsenm = PM_GRAY_OOZE + (otyp - GLOB_OF_GRAY_OOZE);
     o->quan = get_long(r, "quantity");
     o->owt = get_int(r, "weight");
     let = get_str(r, "inventoryLetter");
@@ -866,22 +870,23 @@ read_monster(struct jv *r, boolean nested)
     m->mnum = mndx;
     m->cham = (json_member(r, "originalShapechangerSpecies")->t == 's')
                   ? mndx_of(get_str(r, "originalShapechangerSpecies")) : NON_PM;
-    if (!pl || !strcmp(pl, "floor") || !strcmp(pl, "deleted"))
+    if (!pl || !strcmp(pl, "floor") || !strcmp(pl, "following"))
         m->mstate = 0;
-    else if (!strcmp(pl, "detached"))
-        m->mstate = MON_DETACH;
+    else if (!strcmp(pl, "detached") || !strcmp(pl, "deleted"))
+        m->mstate = MON_DETACH; /* as m_detach() leaves it */
     else if (!strcmp(pl, "limbo"))
         m->mstate = MON_LIMBO | MON_MIGRATING;
     else if (!strcmp(pl, "migrating"))
         m->mstate = MON_MIGRATING;
-    else if (!strcmp(pl, "following"))
-        m->mstate = MON_ENDGAME_FREE;
     if (get_bool(ts, "bubbleMoving")) m->mstate |= MON_BUBBLEMOVE;
     if (get_bool(ts, "endgameFree")) m->mstate |= MON_ENDGAME_FREE;
     if (get_bool(ts, "endgameMigrating")) m->mstate |= MON_ENDGAME_MIGR;
     if (get_bool(ts, "obliterate")) m->mstate |= MON_OBLITERATE;
     if (get_bool(ts, "stillArriving")) m->mstate |= MON_STILL_ARRIVING;
-    m->mstate |= get_long(json_member(r, "unmodeledState"), "mstate");
+    /* when present it is the complete native word (FIELDS.md 6): a dead
+       vault guard parked until its corridor is gone was never detached */
+    if (json_member(json_member(r, "unmodeledState"), "mstate")->t == 'n')
+        m->mstate = get_long(json_member(r, "unmodeledState"), "mstate");
     if (json_member(r, "position")->t == 'a')
         m->mx = get_x(r, "position"), m->my = get_y(r, "position");
     m->mux = get_x(r, "believedHeroPosition");
@@ -1058,9 +1063,14 @@ read_remembered_glyph(struct jv *g)
 /* ---- the presentation part: the screen the exporter showed ---------------- */
 
 /* the record's map memory, kept through the redraw: newsym() refreshes the
-   memory of every square in view, even one the hero had not looked at again
-   since it changed (a pet placed after the screen was drawn) */
-static int kept_memory[COLNO][ROWNO];
+   memory of every square in view (its glyph, the terrain last seen there,
+   the directions it was seen from), even one the hero had not looked at
+   again since it changed (a pet placed after the screen was drawn) */
+static struct kept_square {
+    int glyph;        /* the remembered glyph */
+    schar terrain;    /* lastseentyp: the terrain last seen there */
+    uchar seenv;      /* the directions it has been seen from */
+} kept_memory[COLNO][ROWNO];
 
 static void
 keep_memory(boolean restore)
@@ -1068,11 +1078,19 @@ keep_memory(boolean restore)
     coordxy x, y;
 
     for (x = 1; x < COLNO; x++)
-        for (y = 0; y < ROWNO; y++)
-            if (restore)
-                levl[x][y].glyph = kept_memory[x][y];
-            else
-                kept_memory[x][y] = levl[x][y].glyph;
+        for (y = 0; y < ROWNO; y++) {
+            struct kept_square *k = &kept_memory[x][y];
+
+            if (restore) {
+                levl[x][y].glyph = k->glyph;
+                svl.lastseentyp[x][y] = k->terrain;
+                levl[x][y].seenv = k->seenv;
+            } else {
+                k->glyph = levl[x][y].glyph;
+                k->terrain = svl.lastseentyp[x][y];
+                k->seenv = levl[x][y].seenv;
+            }
+        }
 }
 
 static int
@@ -1084,6 +1102,30 @@ read_drawn_glyph(struct jv *g)
         return read_remembered_glyph(g);
     return GLYPH_SWALLOW_OFF + (mndx_of(get_str(g, "species")) << 3)
            + key_index(LSK_MAPSYM, get_str(g, "symbol")) - S_sw_tl;
+}
+
+/* The map window's options (FIELDS.md mapWindow), before the redraw. */
+static void
+read_map_window(struct jv *mw)
+{
+    static const char *const filters[] = { "none", "view", "area" };
+    static const char *const coords[] = { "none", "map", "compass", "full compass", "screen" };
+    static const char coord_codes[] = { GPCOORDS_NONE, GPCOORDS_MAP, GPCOORDS_COMPASS,
+                                        GPCOORDS_COMFULL, GPCOORDS_SCREEN };
+    static const char *const attributes[] = {
+        "none", "bold", "dim", "italic", "underline", "blink", 0, "inverse"
+    };
+    int i;
+
+    iflags.hilite_pet = get_bool(mw, "highlightPets");
+    iflags.hilite_pile = get_bool(mw, "highlightObjectPiles");
+    iflags.getloc_usemenu = get_bool(mw, "useLocationMenus");
+    i = key_index_in(coords, SIZE(coords), get_str(mw, "coordinateDisplay"));
+    iflags.getpos_coords = coord_codes[max(i, 0)];
+    iflags.getloc_filter = max(key_index_in(filters, SIZE(filters), get_str(mw, "locationFilter")), 0);
+    iflags.getloc_moveskip = get_bool(mw, "skipSimilarTerrain");
+    i = key_index_in(attributes, SIZE(attributes), get_str(mw, "petHighlightAttribute"));
+    iflags.wc2_petattr = i < 0 ? ATR_INVERSE : i;
 }
 
 /* Every square shows its drawnGlyphs entry, or else its remembered glyph;
@@ -1690,6 +1732,8 @@ read_traps(struct jv *traps, struct jv *order)
         t->tx = get_x(r, "position"), t->ty = get_y(r, "position");
         t->ttyp = key_index(LSK_TRAP, get_str(r, "type"));
         level_of(json_member(r, "destinationLevel"), &t->dst);
+        if (!t->dst.dlevel) /* none: as maketrap() leaves it */
+            t->dst.dnum = t->dst.dlevel = -1;
         t->tseen = get_bool(r, "seen");
         t->once = get_bool(r, "triggeredOnce");
         t->madeby_u = get_bool(r, "madeByHero");
@@ -1980,12 +2024,17 @@ place_level_entities(struct jv *L)
     struct obj *o;
     int i, k;
 
+    /* m_detach() counts each monster that dmonsfree() will free: the dead
+       ones, except a vault guard kept until its corridor is gone */
+    iflags.purge_monsters = 0;
     for (i = 0; i < jlen(json_member(ord, "monsters")); i++) {
         if (!(m = MON_BY_ID(id_number(json_element(json_member(ord, "monsters"), i)))))
             continue;
         m->nmon = 0;
         *mtail = m, mtail = &m->nmon;
-        if (m->mx && !(m->mstate & (MON_DETACH | MON_MIGRATING)))
+        if (DEADMONSTER(m) && !m->isgd)
+            iflags.purge_monsters++;
+        if (m->mx && !DEADMONSTER(m) && !(m->mstate & (MON_DETACH | MON_MIGRATING)))
             svl.level.monsters[m->mx][m->my] = m;
     }
     fobj = chain_objects(json_member(ord, "floorObjects"), OBJ_FLOOR,
@@ -2268,6 +2317,75 @@ read_direction_layout(const char *s)
     iflags.num_pad_mode = i >= 0 ? i : (s && !strcmp(s, "vi with y-z swap"));
 }
 
+/* The command table's saved overrides (FIELDS.md 4.6), on the table the
+   layout and rest_on_space made: the key bindings, then the autocompletions
+   changed from the ruleset's (cmd.c's own parsers, as for the rc file) */
+static void
+read_command_overrides(struct jv *bindings, struct jv *autocompletions)
+{
+    struct ext_func_tab *ec;
+    char text[BUFSZ];
+    int i;
+
+    for (i = 0; i < jlen(bindings); i++) {
+        struct jv *b = json_element(bindings, i);
+        const char *k = get_str(b, "key"), *command = get_str(b, "command");
+
+        if (!k || !command)
+            continue;
+        Strcpy(text, k);
+        (void) bind_key(txt2key(text), command, TRUE);
+    }
+    for (ec = extcmdlist; ec->ef_txt; ec++)
+        if (ec->flags & AUTOCOMP_ADJ) /* back to the ruleset's */
+            ec->flags ^= (AUTOCOMPLETE | AUTOCOMP_ADJ);
+    for (i = 0; i < jlen(autocompletions); i++) {
+        struct jv *a = json_element(autocompletions, i);
+        const char *command = get_str(a, "command");
+
+        if (!command)
+            continue;
+        Strcpy(text, command);
+        parseautocomplete(text, get_bool(a, "enabled"));
+    }
+}
+
+/* The autopickup exceptions and message rules, which the game can change
+   while it runs: each chain rebuilt in the record's order (the game adds
+   a rule at the head of its chain, so the last one first). */
+static void
+read_rule_lists(struct jv *exceptions, struct jv *message_rules)
+{
+    static const char *const actions[] = { "show", "hide", "stop for acknowledgement",
+                                           "suppress repeats" };
+    static const char *const msgtypes[] = { "show", "hide", "stop", "norep" }; /* MSGTYPE */
+    char text[BUFSZ];
+    int i, a;
+
+    free_autopickup_exceptions();
+    for (i = jlen(exceptions) - 1; i >= 0; i--) {
+        struct jv *e = json_element(exceptions, i);
+        const char *pattern = get_str(e, "pattern"), *action = get_str(e, "action");
+
+        if (!pattern || strlen(pattern) > 250)
+            continue;
+        Sprintf(text, "\"%c%s\"", (action && !strcmp(action, "always pick up")) ? '<' : '>',
+                pattern);
+        (void) add_autopickup_exception(text);
+    }
+    msgtype_free();
+    for (i = jlen(message_rules) - 1; i >= 0; i--) {
+        struct jv *m = json_element(message_rules, i);
+        const char *pattern = get_str(m, "pattern");
+
+        if (!pattern || strlen(pattern) > 250)
+            continue;
+        a = key_index_in(actions, SIZE(actions), get_str(m, "action"));
+        Sprintf(text, "%s \"%s\"", msgtypes[max(a, 0)], pattern);
+        (void) msgtype_parse_add(text);
+    }
+}
+
 /* The options a game can change while it runs; the launch config's rc,
    which must match the record's, set the rest. */
 static void
@@ -2384,6 +2502,9 @@ read_gameplay_flags(struct jv *g)
     } else if (flags.rest_on_space != rest) {
         update_rest_on_space();
     }
+    read_command_overrides(json_member(g, "commandBindings"),
+                           json_member(g, "commandAutocompletions"));
+    read_rule_lists(json_member(g, "autopickupExceptions"), json_member(g, "messageRules"));
 }
 
 /* ---- 11.1: the dungeon ------------------------------------------------------ */
@@ -3367,7 +3488,7 @@ static time_t
 utc_time(const char *s)
 {
     int y, mo, d, h, mi, se;
-    long days;
+    time_t days; /* 64 bits: long is 32 here, and 2038 is not far off */
 
     if (!s || sscanf(s, "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &se) != 6)
         return 0;
@@ -3375,7 +3496,7 @@ utc_time(const char *s)
     y -= mo <= 2;
     days = 365L * y + y / 4 - y / 100 + y / 400
            + (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1 - 719468L;
-    return (time_t) (days * 86400L + h * 3600L + mi * 60L + se);
+    return days * 86400 + h * 3600L + mi * 60L + se;
 }
 
 /* the ledger of the level whose shopkeeper bills a shop-bill object */
@@ -3505,6 +3626,9 @@ livesnap_import_begin(void)
     jp = rec_text;
     jparse(&rec);
     read_player(json_member(json_member(json_member(json_member(&rec, "game"), "parts"), "global"), "player"));
+    /* the record's name is the game's own, even a generic one like "game"
+       that plnamesuffix() would otherwise throw away and ask for again */
+    free(sysopt.genericusers), sysopt.genericusers = 0;
     return TRUE;
 }
 
@@ -3512,6 +3636,14 @@ boolean
 livesnap_pending(void)
 {
     return pending;
+}
+
+/* Is this start a game resumed from a record?  (Before
+   livesnap_import_begin() reads it, the record is only a file.) */
+boolean
+livesnap_import_waiting(void)
+{
+    return pending || access(IMPORT_PATH, F_OK) == 0;
 }
 
 /* Rebuild the game of the record (see the top of this file). */
@@ -3645,17 +3777,33 @@ livesnap_import(void)
     program_state.restoring = 0;
     program_state.something_worth_saving = 1;
     program_state.beyond_savefile_load = 1;
-    notice_mon_on();
+    read_map_window(json_member(pres, "mapWindow"));
     docrt();
+    /* docrt() recalculates vision, and with notices on that would announce
+       (spot_monsters) a monster the game has not noticed yet: the record
+       keeps which ones it has, and the game notices the rest when it next
+       looks, as it would have gone on */
+    notice_mon_on();
     keep_memory(TRUE);
     u.bc_felt = felt;
     read_drawn_glyphs(json_member(pres, "drawnGlyphs"));
+    /* the map first, then the status lines over it: with three status
+       lines on 24 rows the map's last row shares a screen row with the
+       first status line, which the game draws after it */
+    disp.botl = disp.botlx = FALSE;
+    flush_screen(0);
     /* the terrain under the hero is worked out again, as on arrival at a
        level (u_on_newpos), for the status line's terrainstatus field */
     iflags.terrain_typ = MAX_TYPE;
     disp.botlx = TRUE;
     bot();
     read_status_time(json_member(pres, "statusTimeShown"));
+    /* What the status lines just drew is not a change: the game marks a
+       field changed when a turn changes it, and the next turn's
+       status_eval_next_unhilite() redraws the lines for it, which would
+       bring a time field left behind by a run up to date. */
+    for (i = 0; i < MAXBLSTATS; i++)
+        gb.blstats[0][i].chg = gb.blstats[1][i].chg = FALSE;
     mw = json_member(pres, "messageWindow");
     livesnap_show_message(jstr(json_element(json_member(mw, "currentMessages"), 0)),
                      get_bool(mw, "requiresAcknowledgement"));
@@ -3664,4 +3812,7 @@ livesnap_import(void)
     /* 5. the PRNG states, last: nothing above counts */
     read_rng_stream(json_member(json_member(g, "rng"), "core"), livesnap_rng_context(0));
     read_rng_stream(json_member(json_member(g, "rng"), "display"), livesnap_rng_context(1));
+    /* resumed: from here on a raw-print stop (a panic's "Oops...") waits
+       for a key as in any game */
+    pending = FALSE;
 }

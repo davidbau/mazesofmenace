@@ -2,7 +2,14 @@
 import { schema } from './livesnap_codecs.js';
 const MODULES = 'ai.mazesofmenace.phase2.modules.v1';
 
-const resolveSchemaReference = node => node?.$ref ? { ...resolveSchemaReference(schema.$defs[node.$ref.slice(8)]), ...node, $ref: undefined } : node;
+// Schema nodes are immutable; reuse their resolved shape across cells and saves.
+const resolvedSchemaReferences = new WeakMap();
+const resolveSchemaReference = node => {
+    if (!node?.$ref) return node;
+    if (!resolvedSchemaReferences.has(node))
+        resolvedSchemaReferences.set(node, { ...resolveSchemaReference(schema.$defs[node.$ref.slice(8)]), ...node, $ref: undefined });
+    return resolvedSchemaReferences.get(node);
+};
 const jsonValueType = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
 /** A module type has the record shape of the ruleset type it is `like` (4.1.1): its key -> that type's. */
 const moduleLikeTypes = new Map();

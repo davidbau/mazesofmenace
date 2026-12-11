@@ -9,6 +9,8 @@ import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-optio
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { DEC_TO_UNICODE } from '../terminal.js';
 
+const decBytes=new Map(Object.entries(DEC_TO_UNICODE).map(([byte,glyph])=>[glyph,byte]));
+const decRuns=new RegExp('(['+[...decBytes.keys()].join('')+']+)','u');
 const messageKinds=['none','one item here','tower of flame','caught in explosion','enveloped in gas','object glows',
     'object name only','okay do not die','back on ground','growl','hide under','monster removes item','not a specific message'];
 const displayFlags={useColor:['wc_color',true],useInverse:['wc_inverse',true],customColors:['customcolors',true],
@@ -71,6 +73,41 @@ function tty(env) {
     const window=V.record('struct WinDesc',pointer(addr('wins')+id*8));
     const display=V.record('struct DisplayDesc',pointer(addr('ttyDisplay')));
     return {window,display,pointer};
+}
+
+export function messageHistoryWriteSlot(env) {
+    return Number(tty(env).window.maxrow);
+}
+
+export function captureStatusHighlights(env) {
+    const gb=gameGlobals(env)('gb'), fields=[];
+    for (let index=0;index<layouts.botl.MAXBLSTATS;index++) {
+        const field=gb.blstats[0][index], rule=field.hilite_rule;
+        if (rule && rule.behavior===layouts.botl.BL_TH_UPDOWN)
+            fields.push({index, relation:rule.rel, color:rule.coloridx, time:field.time, changed:field.chg});
+    }
+    if (fields.length) return {moves:gb.bl_hilite_moves,fields};
+}
+
+function restoreStatusHighlights(env,G,saved) {
+    const gb=G('gb'), current=gb.blstats[G('gn').now_or_before_idx], update=env.resolve('tty_status_update');
+    gb.bl_hilite_moves=saved.moves;
+    for (const {index,relation,color,time,changed} of saved.fields) {
+        let rule=gb.blstats[0][index].thresholds;
+        while (rule && !(rule.behavior===layouts.botl.BL_TH_UPDOWN && rule.rel===relation && rule.coloridx===color))
+            rule=rule.next;
+        if (!rule) throw Error('Missing temporary status highlight rule');
+        for (const bank of [0,1]) {
+            const field=gb.blstats[bank][index];
+            field.hilite_rule=rule;
+            field.time=time;
+            field.chg=changed;
+        }
+        const field=current[index];
+        if (!G('gv').valset[index]) env.resolve('anything_to_s')(field.val,field.a.address,field.anytype);
+        update(index,field.val,0,field.percent_value,color,0);
+    }
+    update(layouts.botl.BL_FLUSH,0,0,0,0,0);
 }
 
 export function readHistory(env) {
@@ -153,7 +190,7 @@ export function readPresentation(env,history,screen) {
         ...Object.keys(mapWindow).length&&{mapWindow},...storedTime!==G('svm').moves&&{statusTimeShown:String(storedTime)}};
 }
 
-export function writePresentation(env, presentation, global) {
+export function writePresentation(env, presentation, global, writeSlot, highlights) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
     writeWishHistory(env,(h.wishHistory??[]).map(encodeNativeText));
@@ -183,6 +220,10 @@ export function writePresentation(env, presentation, global) {
     let cursor=ring.length;
     if(ring.length===cap)cursor=1%cap;
     else if(ring.length && h.oldestAtNextWrite)cursor--;
+    if(writeSlot!==undefined){
+        if(writeSlot>=cap)throw Error('Message history write slot exceeds tty capacity');
+        cursor=writeSlot;
+    }
     for(const [i,entry] of ring.entries()){
         const slot=h.oldestAtNextWrite&&i===0?cursor:(cursor+cap-ring.length+i)%cap;
         const text=encodeNativeText(entry.text), bytes=text.length+1, addr=storage.slot(slot,bytes);
@@ -240,6 +281,14 @@ export function writePresentation(env, presentation, global) {
     const drawn = presentation?.drawnGlyphs;
     call('docrt_flags', drawn == null ? 0 : 1);
     if (drawn != null) {
+        // Replaying saved glyphs skips the redraw that remembers which cells to erase next.
+        const hero = global.hero;
+        const view = hero.swallowing.active ? 'swallowed'
+            : hero.inWater && hero.level !== global.dungeon.levelAnchors.waterPlane ? 'under_water' : null;
+        if (view) {
+            m.view.setInt16(env.requireGlobal('display.'+view+'.lastx'),hero.position[0],true);
+            m.view.setInt16(env.requireGlobal('display.'+view+'.lasty'),hero.position[1],true);
+        }
         const overlay=new Map(drawn.map(({x,y,glyph})=>[80*y+x,glyphNumber(glyph)]));
         const locations=G('svl').level.locations;
         for(let y=0;y<21;y++)for(let x=1;x<80;x++)call('show_glyph',x,y,overlay.get(80*y+x)??locations[x][y].glyph);
@@ -252,21 +301,21 @@ export function writePresentation(env, presentation, global) {
             call('timebot');
         } finally {svm.moves=moves;gu.update_all=update;}
     }
+    if (highlights) restoreStatusHighlights(env,G,highlights);
     const id=m.view.getInt32(env.requireGlobal('WIN_MESSAGE'),true);
     call('tty_clear_nhwindow',id);
     w.curx=w.cury=0n;
     const lines=presentation?.messageWindow?.currentMessages??[];
     if(lines.length){
-        let text=lines.join('\n').replace(/ +(?=\n|$)/g,'');
-        const symbol=Object.entries(DEC_TO_UNICODE).find(([,glyph])=>glyph===text[0])?.[0];
-        // Farlook prints its leading map symbol in the DEC graphics set.
-        if(symbol){
-            call('graph_on');
-            call('addtopl',env.services.literal(symbol));
-            call('graph_off');
-            text=text.slice(1);
+        const text=lines.join('\n').replace(/ +(?=\n|$)/g,'');
+        for(const run of text.split(decRuns)){
+            if(!run)continue;
+            if(decBytes.has(run[0])){
+                call('graph_on');
+                call('addtopl',env.services.literal(Array.from(run,ch=>decBytes.get(ch)).join('')));
+                call('graph_off');
+            }else call('addtopl',env.services.literal(run));
         }
-        call('addtopl',env.services.literal(text));
     }
     display.toplin=!lines.length?0:presentation.messageWindow.requiresAcknowledgement?1:2;
     call('curs_on_u');

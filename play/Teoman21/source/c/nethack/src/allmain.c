@@ -638,6 +638,9 @@ livesnap_resume_moveloop(void)
     flags.friday13 = friday_13th();
     program_state.in_moveloop = 1;
     livesnap_resumed_command = TRUE;
+    /* initoptions deferred mention_decor for moveloop(); the record holds
+       its value, so it only has to be settable again */
+    heed_this_option(opt_mention_decor);
     for (;;)
         moveloop_core();
 }

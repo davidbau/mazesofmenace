@@ -504,7 +504,11 @@ antholemon(void)
     int mtyp, indx, trycnt = 0;
 
     /* casts are for dealing with time_t */
+#ifdef __EMSCRIPTEN__ /* long is 32 bits here; the reference is LP64 */
+    indx = (int) ((long long) ubirthday % 3LL);
+#else
     indx = (int) ((long) ubirthday % 3L);
+#endif
     indx += level_difficulty();
     /* Same monsters within a level, different ones between levels */
     do {

@@ -67,8 +67,7 @@ export function captureCommand(program) {
     const live = unchanged ? previous.live : new Map(memory.live);
     const sizes = unchanged ? previous.sizes : Uint32Array.from(live.values(), block => block.size);
     const free = structuredClone(memory.available);
-    const token = Symbol();
-    const trackAllocations = () => ({ token, live, sizes, added: new Set(), resized: new Map() });
+    const trackAllocations = () => ({ live, sizes, added: new Set(), resized: new Map() });
     memory.commandAllocationChanges = trackAllocations();
     const rng = env.state('rnd'), randomState = structuredClone(rng);
     const owner = nativeStateFor(env);
@@ -129,7 +128,7 @@ export function captureCommand(program) {
         restoreDescriptions?.();
         restoreExtension?.();
         const changes = memory.commandAllocationChanges;
-        if (changes?.token === token) {
+        if (changes?.live === live) {
             for (const address of changes.added) memory.live.delete(address);
             for (const [block, size] of changes.resized) block.size = size;
             changes.added.clear();

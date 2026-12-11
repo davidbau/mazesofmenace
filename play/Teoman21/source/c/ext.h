@@ -102,8 +102,11 @@ extern void livesnap_leave_level(void); /* livesnap.c */
 extern void livesnap_restored_level(xint8);
 /* Livesnap import (livesnap-import.c) and resuming (allmain.c) */
 extern boolean livesnap_import_begin(void), livesnap_pending(void);
+extern boolean livesnap_import_waiting(void);
 extern void livesnap_import(void);
 extern boolean livesnap_resumed_command;
 extern void livesnap_resume_moveloop(void);
+/* the reference's (Linux) number for an errno value of this libc (jsglue.c) */
+extern int reference_errno(int);
 
 #endif /* EXT_H */

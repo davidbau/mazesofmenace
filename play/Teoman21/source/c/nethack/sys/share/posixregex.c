@@ -72,6 +72,31 @@ regex_compile(const char *s, struct nhregex *re)
     return TRUE;
 }
 
+#ifdef __EMSCRIPTEN__
+/* The JavaScript build: this libc words its regex errors differently, so
+   the reference's (glibc) explanations are given instead */
+static const char *
+glibc_regex_error(int err)
+{
+    switch (err) {
+    case REG_NOMATCH: return "No match";
+    case REG_BADPAT: return "Invalid regular expression";
+    case REG_ECOLLATE: return "Invalid collation character";
+    case REG_ECTYPE: return "Invalid character class name";
+    case REG_EESCAPE: return "Trailing backslash";
+    case REG_ESUBREG: return "Invalid back reference";
+    case REG_EBRACK: return "Unmatched [, [^, [:, [., or [=";
+    case REG_EPAREN: return "Unmatched ( or \\(";
+    case REG_EBRACE: return "Unmatched \\{";
+    case REG_BADBR: return "Invalid content of \\{\\}";
+    case REG_ERANGE: return "Invalid range end";
+    case REG_ESPACE: return "Memory exhausted";
+    case REG_BADRPT: return "Invalid preceding regular expression";
+    default: return (const char *) 0;
+    }
+}
+#endif
+
 char *
 regex_error_desc(struct nhregex *re, char *errbuf)
 {
@@ -79,6 +104,10 @@ regex_error_desc(struct nhregex *re, char *errbuf)
         Strcpy(errbuf, "no regexp");
     } else if (!re->err) {
         Strcpy(errbuf, "no explanation");
+#ifdef __EMSCRIPTEN__ /* the reference's wording (above) */
+    } else if (glibc_regex_error(re->err)) {
+        Strcpy(errbuf, glibc_regex_error(re->err));
+#endif
     } else {
         errbuf[0] = '\0';
         regerror(re->err, &re->re, errbuf, BUFSZ);

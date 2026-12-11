@@ -1906,7 +1906,7 @@ export function tty_curs(window, x, y) /* coordinates (and curx-x) must be signe
     if (window === -1 || !(cw = C.windowAt(window))) C.panic(C.winpanicstr, window, C.literal("tty_curs"), "ip");
     ((C.ttyDisplay).lastwin = window);
     ;
-    if (Number(!!(Number(!!(Number(!!(Number(x < 1) || Number(y < 0))) || Number(C.long(y) >= (cw).rows))) || Number(C.long(x) > (cw).cols)))) {
+    if (x < 1 || y < 0 || y >= cw.rows || x > cw.cols) {
         let s = C.literal("[unknown type]");
         switch ((cw).type) {
             case C.NHW_MESSAGE:
@@ -1945,11 +1945,12 @@ export function tty_curs(window, x, y) /* coordinates (and curx-x) must be signe
            garbage in, garbage out is the order of the day... */
     }
 /* DEBUG */
-    ((cw).curx = C.long((x = C.int((x - 1)))));
+    x = (x - 1) | 0;
+    cw.curx = BigInt(x);
 /* column 0 is not used */
-    ((cw).cury = C.long(y));
-    (x = C.int(C.int((x + (cw).offx))));
-    (y = C.int(C.int((y + (cw).offy))));
+    cw.cury = BigInt(y);
+    x = (x + cw.offx) | 0;
+    y = (y + cw.offy) | 0;
     if (Number(!!(C.clipping && Number(window == C.WIN_MAP)))) {
         (x = C.int(C.int((x - C.clipx))));
         (y = C.int(C.int((y - C.clipy))));
@@ -3890,10 +3891,10 @@ export function tty_putstatusfield(text, x, y) {
             if (Number(!!(Number(n < ncols) && C.deref(text, "const char")))) {
                 C.putchar(C.deref(text, "const char"));
                 C.nomux_putch(C.deref(text, "const char"));
-                C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, true, "short");
-                C.bump(C.fieldRef(cw, "curx"), 1, true, "long");
+                C.ttyDisplay.curx++;
+                cw.curx++;
                 C.store(C.ptrAdd(C.deref(C.ptrAdd((cw).data, y, "char *"), "char *"), C.int((n - 1)), "char"), "char", C.deref(text, "const char"));
-                ((text = C.ptrAdd(text, 1, "char")), C.ptrAdd(text, -1, "char"));
+                text = C.ptrAdd(text, 1, "char");
             }
         }
     }

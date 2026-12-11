@@ -3708,6 +3708,12 @@ tty_wait_synch(void)
     HUPSKIP();
     /* we just need to make sure all windows are synch'd */
     if (WIN_MAP == WIN_ERR || !ttyDisplay || ttyDisplay->rawprint) {
+#ifdef __EMSCRIPTEN__ /* Phase II Livesnap: a game resumed from a record
+                         starts at its command boundary, without stopping on
+                         what its start printed (option errors and the like,
+                         which its original start showed) */
+        if (!livesnap_import_waiting())
+#endif
         getret();
         if (ttyDisplay)
             ttyDisplay->rawprint = 0;

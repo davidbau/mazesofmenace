@@ -20,7 +20,7 @@ function objectRecordFields() {
         knownContents: 'cknown', knownLock: 'lknown', knownTrap: 'tknown', unpaid: 'unpaid', noCharge: 'no_charge',
         lit: 'lamplit', greased: 'greased', globby: 'globby', pickedUpPreviously: 'pickup_prev', ghostly: 'ghostly',
         lossReason: ['how_lost', Object.values(OBJECT_LOSS_REASONS)],
-        nameSource: { enc: obj => !obj.oextra?.oname ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player', dec: () => {} },
+        nameSource: { enc: obj => obj.oextra?.oname == null ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player', dec: () => {} },
         contents: ['cobj', objChain],
         '': { enc: () => undefined, dec: (w, ctx, obj) => objectTypeConditionedFields.dec(ctx.wire, ctx, obj) },
         extra: record(OBJECT_EXTRA),

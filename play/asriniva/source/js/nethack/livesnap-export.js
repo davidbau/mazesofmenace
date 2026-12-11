@@ -55,7 +55,7 @@ export function exportLivesnap(program,config,options) {
     return JSON.parse(serializeLivesnap(program,config,options));
 }
 
-export function serializeLivesnap(program,config,{inputSequence=0,screen}={}) {
+export function serializeLivesnap(program,config,{inputSequence=0,screen,overviewFallbacks}={}) {
     const env=program.environment,G=gameGlobals(env), f=G('flags','struct flag');
     const text=p=>decodeNativeText(env.memory.readString(p.address));
     const {level,data,queues}=collectLevel(env,false),levelId=level.levelId, world=transferWorld(env);
@@ -64,7 +64,10 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen}={}) {
     for(const part of parts.values())if(part instanceof Error)throw part;
     for(const part of parts.values()){
         const memory=world.knowledge.levelOverview[part.levelId];
-        if(memory && part.entities.cemetery)memory.finalRestingPlaces??=structuredClone(part.entities.cemetery);
+        if(memory && part.entities.cemetery && memory.finalRestingPlaces==null){
+            overviewFallbacks?.push(part.levelId);
+            memory.finalRestingPlaces=structuredClone(part.entities.cemetery);
+        }
     }
     const hero=transferHero(env),moves=String(G('svm').moves);
     if(data.inventory.length)hero.inventory=data.inventory;

@@ -1522,16 +1522,18 @@ put_monster_record(struct monst *m, boolean nested)
     int i;
     struct obj *o;
 
-    if (st & MON_DETACH)
-        placement = "detached";
-    else if (DEADMONSTER(m) && !nested)
+    /* a monster that died this move stays on fmon, detached, until
+       dmonsfree(): a dead node awaiting cleanup is "deleted" (FIELDS.md 6).
+       MON_ENDGAME_FREE is only transitState.endgameFree; "following" (on
+       the mydogs list) never happens at a command boundary */
+    if (DEADMONSTER(m) && !nested)
         placement = "deleted";
+    else if (st & MON_DETACH)
+        placement = "detached";
     else if ((st & MON_LIMBO) && (st & MON_MIGRATING))
         placement = "limbo";
     else if (st & MON_MIGRATING)
         placement = "migrating";
-    else if (st & MON_ENDGAME_FREE)
-        placement = "following";
     else
         placement = "floor";
     migr = !strcmp(placement, "migrating") || !strcmp(placement, "limbo");
@@ -1545,7 +1547,8 @@ put_monster_record(struct monst *m, boolean nested)
     else
         value_null();
     field_str("placement", placement);
-    if (m->mx || m->my)
+    /* a floor monster's is its coordinate, even a guard parked at <0,0> */
+    if (!strcmp(placement, "floor") || m->mx || m->my)
         field_coord("position", m->mx, m->my);
     else
         field_null("position");
@@ -1894,16 +1897,23 @@ put_hero_record(void)
     key("ball"), value_object_ref(uball);
     key("chain"), value_object_ref(uchain);
     field_int("feltMask", u.bc_felt);
-    /* while punished, u.bc_order as the game keeps it (ball.c's BCPOS_*),
-       bottom of the pile first; like the glyphs below it is only current
-       while the hero is blind, and it round-trips as it stands.  Unpunished,
-       there is no pile: unpunish() leaves the old order behind */
+    /* bottom of the pile up, when the ball and chain lie on one square
+       (FIELDS.md 5.1): read from the pile, as ball.c's bc_order() does,
+       since u.bc_order is kept current only while the hero is blind */
     key("displayOrder");
     begin_list();
-    if (uball && uchain && u.bc_order == 1) /* BCPOS_CHAIN: chain on top */
-        value_str("ball"), value_str("chain");
-    else if (uball && uchain && u.bc_order == 2) /* BCPOS_BALL: ball on top */
-        value_str("chain"), value_str("ball");
+    if (uball && uchain && uball->where == OBJ_FLOOR
+        && uchain->where == OBJ_FLOOR && uball->ox == uchain->ox
+        && uball->oy == uchain->oy) {
+        struct obj *o = svl.level.objects[uball->ox][uball->oy];
+
+        while (o && o != uball && o != uchain)
+            o = o->nexthere;
+        if (o == uchain) /* the chain on top */
+            value_str("ball"), value_str("chain");
+        else
+            value_str("chain"), value_str("ball");
+    }
     end_list();
     /* never punished, the C still has its zeroed start; the reference
        writes that as unexplored (NO_GLYPH) */
@@ -4173,6 +4183,12 @@ put_global_document(void)
         put_object_tree(o);
     for (o = gb.billobjs; o; o = o->nobj)
         put_object_tree(o);
+    /* the ball and chain are off the map while the hero is engulfed:
+       loose, global free objects (FIELDS.md 5.1) */
+    if (uball && uball->where == OBJ_FREE)
+        put_object_tree(uball);
+    if (uchain && uchain->where == OBJ_FREE)
+        put_object_tree(uchain);
     for (m = gm.migrating_mons; m; m = m->nmon)
         for (o = m->minvent; o; o = o->nobj)
             put_object_tree(o);
@@ -4311,6 +4327,36 @@ put_drawn_glyph(int glyph)
     end_map();
 }
 
+/* The map window's options (FIELDS.md mapWindow): pet and pile
+   highlighting, and how map-location prompts move and describe. */
+static void
+put_map_window(void)
+{
+    static const char *const filters[] = { "none", "view", "area" };
+    static const char *const attributes[] = { /* by ATR_ number (wintype.h) */
+        "none", "bold", "dim", "italic", "underline", "blink", 0, "inverse"
+    };
+    const char *coords;
+
+    switch (iflags.getpos_coords) {
+    case GPCOORDS_MAP: coords = "map"; break;
+    case GPCOORDS_COMPASS: coords = "compass"; break;
+    case GPCOORDS_COMFULL: coords = "full compass"; break;
+    case GPCOORDS_SCREEN: coords = "screen"; break;
+    default: coords = "none"; break;
+    }
+    key("mapWindow");
+    begin_map();
+    field_bool("highlightPets", iflags.hilite_pet);
+    field_bool("highlightObjectPiles", iflags.hilite_pile);
+    field_bool("useLocationMenus", iflags.getloc_usemenu);
+    field_str("coordinateDisplay", coords);
+    field_str("locationFilter", filters[iflags.getloc_filter]);
+    field_bool("skipSimilarTerrain", iflags.getloc_moveskip);
+    field_str("petHighlightAttribute", attributes[iflags.wc2_petattr]);
+    end_map();
+}
+
 static void
 put_presentation(void)
 {
@@ -4339,6 +4385,7 @@ put_presentation(void)
         value_str(gt.toplines);
     end_list();
     end_map();
+    put_map_window();
     key("displayOptions");
     begin_map();
     field_str("primarySymbolSet", gs.symset[PRIMARYSET].name);
