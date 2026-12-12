@@ -341,11 +341,13 @@ function scatter(teams,history=null,bounds=null,at=null){
   const dotBox=d=>({x0:d.x-5,x1:d.x+5,y0:d.y-5,y1:d.y+5});
   // The cost of label i at position p, given the labels before it: its own
   // fit and preference, dots it covers, and labels 0..i-1 it overlaps.
-  // Past-round markers of every team's path are lighter obstacles.
+  // Past-round markers of every team's path are lighter obstacles: 4 each, at
+  // most 20 in all, so a long path never outweighs a label overlapping another
+  // label (100) and pushes it a row away from its dot.
   const marks=past.map(p=>({x0:sx(p.c)-3,x1:sx(p.c)+3,y0:sy(p.m)-3,y1:sy(p.m)+3}));
   const own=(i,p)=>{const r=rect(dots[i],p);let c=PREF[p]+(fits(r)?0:1000);
     dots.forEach((e,k)=>{if(k!==i&&hit(r,dotBox(e)))c+=10;});
-    for(const m of marks)if(hit(r,m))c+=4;return c;};
+    return c+Math.min(20,4*marks.filter(m=>hit(r,m)).length);};
   const pair=(i,p,k,q)=>hit(rect(dots[i],p),rect(dots[k],q),TOUCH)?100:0;
   // Search only where labels can collide.  Two labels are linked if any of
   // their positions could overlap each other, or one could cover the other's
