@@ -269,6 +269,7 @@ function compressMapColumns(level, ctx) {
                 col[at] = cell[f];
             }
             glyphCtx.loc = loc;
+            if (game._epyxPhys && loc.remembered_glyph?.mod_id) ctx.moduleMemory.push([ctx.part, at, loc.remembered_glyph.mod_id]);
             rememberedGlyph.push(F.glyph.enc(loc.remembered_glyph, glyphCtx));
             lastSeenTerrain.push(F.mapCell.terrainKey(loc.lastseentyp));
         }
@@ -664,10 +665,12 @@ function presentationDocument(level, topline, ctx) {
         for (let x = 0; x < COLNO; x++)
             if (Number(row[x]) !== Number(!does_block(x, y))) visionClear.push([x, y, Number(row[x])]);
     const painted = (game._inMovemonMore ? game._paintedSnapshot : capture_painted_frame())?.cells;
-    const drawnGlyphs = [], buffer = [], standing = game._toplEmptyAfterSuppress ? null : game._msg_history?.at(-1);
+    const drawnGlyphs = [], buffer = [], backdrops = [], standing = game._toplEmptyAfterSuppress ? null : game._msg_history?.at(-1);
     for (let y = 0; y < ROWNO; y++) {
         for (let x = 1; x < COLNO; x++) {
             const loc = level.locations[x][y], cell = { ...ctx, loc }, held = painted?.get(y * COLNO + x);
+            // An overlay can hide historical paint which neither glyph nor visible tty paint records.
+            if (loc.disp_capture_cache?.backdrop) backdrops.push([y * COLNO + x, loc.disp_capture_cache.backdrop]);
             // A blank stone glyph still has an identity for look and travel, even though it paints no cell.
             const drawn = held ? F.drawnDescriptor(held.glyph, cell)
                 : (!painted || loc.disp_ch === ' ') ? F.drawnGlyph(loc, cell) : { kind: 'unexplored' };
@@ -700,6 +703,8 @@ function presentationDocument(level, topline, ctx) {
             options: mapEntries(TTY_OPTIONS.filter(k => game.iflags[k] !== undefined), k => [k, game.iflags[k]]),
             paint: [...painted ?? []].map(([at, c]) => [at, c.ch, c.color, c.dec, c.attr]), buffer,
             epyx: game._epyxPhys ? [...game._epyxPhys] : null,
+            ...backdrops.length && { backdrops },
+            ...ctx.moduleMemory.length && { moduleMemory: ctx.moduleMemory },
             ...game._r1wipe && { r1wipe: r1WipeWire(game._r1wipe) },
         }) },
     };
@@ -718,7 +723,7 @@ function presentationDocument(level, topline, ctx) {
  */
 export function exportPortableSave(config, topline) {
     const current = ledger_no(game.u.uz), currentLevel = `level:${current}`;
-    const ctx = { game, part: 'global', savePartOwner: new Map(), gameId: game._livesnapGameId ?? `game:${config.seed}:${config.datetime}` };
+    const ctx = { game, part: 'global', savePartOwner: new Map(), moduleMemory: [], gameId: game._livesnapGameId ?? `game:${config.seed}:${config.datetime}` };
     const views = ctx.views = collectActiveAndStoredLevels();
     for (const head of [game.invent, game.gg.gmst_invent, game.migrating_objs]) assignObjectSavePart(ctx, 'global', head);
     for (const head of [game.migrating_mons, game.mydogs]) assignMonsterSavePart(ctx, 'global', head);
@@ -1177,6 +1182,12 @@ export async function importPortableSave(record) {
     game.program_state.in_docrt = true;
     try { restoreMapMemoryAndDrawnGlyphs(game.level, parts[manifest.currentLevel].map, presentation?.drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) }); }
     finally { game.program_state.in_docrt = false; }
+    // Public object glyphs name the prototype; own saves retain module memory separately.
+    for (const [part, at, id] of presentation?.extensions?.[TTY_EXTENSION]?.moduleMemory ?? []) {
+        const level = part === manifest.currentLevel ? game.level : game.levelStore.get(Number(part.slice(6)))?.level;
+        const loc = level?.locations[at % COLNO]?.[Math.floor(at / COLNO)];
+        if (loc?.remembered_glyph) loc.remembered_glyph.mod_id = id;
+    }
     if (presentation?.statusTimeShown != null) await showStatusTime(Number(presentation.statusTimeShown));
     restoreMessageHistory(global.history, presentation?.messageWindow);
     const pendingToplineMove = global.commandContext.extensions?.[PENDING_TOPLINE_MOVE];
@@ -1220,6 +1231,9 @@ export async function importPortableSave(record) {
         try { for (const { x, y, glyph: wire, paint, monster } of tty.buffer) {
             const loc = game.level.locations[x][y];
             drawGlyph(x, y, loc, wire, ctx, !!painted);
+            if (wire.kind === 'warning' && !monster) {
+                loc.disp_cls = 'warning'; loc.disp_is_warning = false;
+            }
             if (monster) {
                 loc.disp_mon_pm = null; [loc.disp_mon_kind, loc.disp_mon_female] = monster;
                 if (paint) loc.disp_glyphmap_color = paint[1];
@@ -1235,18 +1249,35 @@ export async function importPortableSave(record) {
                 // Control glyphs keep their buffer identity and the physical paint beneath it.
                 if (loc.disp_ch !== '\x01')
                     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint.get(y * COLNO + x) ?? [' ', 8 /* NO_COLOR */, false, 0];
-                loc.disp_capture_cell = loc.disp_capture_cache = null;
+                loc.disp_capture_cell = null;
+                if (loc.disp_capture_cache?.backdrop)
+                    loc.disp_capture_cache = { cell: null, backdrop: loc.disp_capture_cache.backdrop };
+                else loc.disp_capture_cache = null;
                 const buffered = bufferedPaint.get(y * COLNO + x);
+                // Retain physical descriptors, including erased blanks and dormant Rogue colours.
+                const physical = game._epyxPhys?.get(y * COLNO + x);
+                if (physical && loc.disp_ch !== '\x01') {
+                    loc.disp_capture_cell = physical;
+                    loc.disp_color = physical.color;
+                    if (!buffered) {
+                        if (physical.glyph?.cls === 'obj') loc.disp_obj_mod_id = physical.glyph.mod_id;
+                        if (physical.glyph?.swallowSymbol !== undefined) loc.disp_swallow_sym = physical.glyph.swallowSymbol;
+                    }
+                }
                 if (buffered) {
+                    if (physical) loc.disp_flushed_cell = physical;
                     // A missing raw character is already blank; an artificial held cell would erase its metadata on menu close.
-                    loc.disp_capture_cell = buffered[0] == null && !painted.has(y * COLNO + x) ? null : {
-                        ...(painted.get(y * COLNO + x) ?? game._epyxPhys?.get(y * COLNO + x) ?? { glyph: { cls: 'unexplored' } }),
+                    loc.disp_capture_cell = buffered[0] == null && !painted.has(y * COLNO + x)
+                        && (!physical || (loc.disp_cls === 'mon' && physical.glyph?.cls === 'mon')) ? null : physical ?? {
+                        ...(painted.get(y * COLNO + x) ?? { glyph: { cls: 'unexplored' } }),
                         ch: loc.disp_ch, color: loc.disp_color, dec: loc.disp_decgfx, attr: loc.disp_attr };
                     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = buffered;
                 }
             }
             invalidate_map_row(y);
         }
+        for (const [at, backdrop] of tty.backdrops ?? [])
+            game.level.locations[at % COLNO][Math.trunc(at / COLNO)].disp_capture_cache = { cell: null, backdrop };
         // Restoring map paint invalidates the redraw cache; reinstall its boundary value last.
         game._redrawClean = tty.fields._redrawClean ?? false;
         return (game._screen_output = tty.screen);

@@ -6,6 +6,7 @@ import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines } from './livesnap-options.js';
 import { transferMenuOptions } from './livesnap-menu-options.js';
 import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-options.js';
+import { descriptionDrawing } from './map-descriptions.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { DEC_TO_UNICODE } from '../terminal.js';
 
@@ -87,16 +88,32 @@ export function captureUtf8Shadow(env) {
     return env.memory.HEAPU8.slice(at, at + 24 * 80 * 4);
 }
 
-export function restoreUtf8Shadow(env, bytes) {
+const clipBounds = ['clipx','clipy','clipxmax','clipymax'];
+export const mapTtyExtension = 'org.nethack.tty-map';
+export function initialThreeLineClip(heroY) {
+    const clipy=Number(heroY>=19);
+    return {clipx:0,clipy,clipxmax:80,clipymax:clipy+20};
+}
+
+export function captureMapClip(env) {
+    if (env.memory.HEAPU8[env.requireGlobal('clipping')])
+        return Object.fromEntries(clipBounds.map(name => [name,env.memory.view.getInt32(env.requireGlobal(name),true)]));
+}
+
+export function restoreUtf8Shadow(env, bytes, cells) {
+    const sparse = !bytes && new Map(cells.map(({row,col,ch,fg,attr,decgfx}) => [row*80+col,[ch,fg,attr,decgfx]]));
     const at = env.requireGlobal('nomux_buf');
     return ({curx, cury}) => {
         if (curx < 0 || curx >= 80 || cury < 0 || cury >= 24) return;
         const offset = (cury * 80 + curx) * 4;
-        env.memory.HEAPU8.set(bytes.subarray(offset, offset + 4), at + offset);
+        const cell = bytes ? bytes.subarray(offset, offset + 4) : sparse.get(cury*80+curx);
+        if (cell) env.memory.HEAPU8.set(cell, at + offset);
     };
 }
 
+export const inactiveMessageRowExtension = 'org.nethack.tty-inactive-message-row';
 export const statusHighlightsExtension = 'org.nethack.tty-status-highlights';
+export const displayedGoldExtension = 'org.nethack.tty-displayed-gold';
 export const displayedPowerExtension = 'org.nethack.tty-displayed-power';
 
 function captureStatusHighlights(env) {
@@ -188,6 +205,39 @@ export function readHistory(env, extensions = {}) {
     return out;
 }
 
+function captureMapTty(env, G, display, window, firstGlyph, stride) {
+    let viewport=captureMapClip(env);
+    const cells=[];
+    if (G('gs').symset[G('gc').currentgraphics].handling===layouts.wintty.H_UTF8 &&
+        (G('tty_procs','struct window_procs').wincap2 & BigInt(layouts.wintty.WC2_U_UTF8STR))) {
+        const view=env.memory.view, wins=env.requireGlobal('wins');
+        const id=view.getInt32(env.requireGlobal('WIN_MAP'),true);
+        const map=createNativeRecordViews(env).record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
+        const {clipx,clipy,clipxmax,clipymax}=viewport??{clipx:0,clipy:0,clipxmax:80,clipymax:21};
+        const L=layouts.wintty, unicode=L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_u;
+        const shadow=env.requireGlobal('nomux_buf'), size=env.ctypes.size('nomux_cell');
+        const messageBottom=display.toplin ? Number(window.cury) : -1;
+        for(let y=clipy;y<clipymax;y++)for(let x=clipx+1;x<clipxmax;x++){
+            const col=x-1+map.offx-clipx, row=y+map.offy-clipy;
+            if (col<0 || col>=80 || row<=messageBottom || row>=24) continue;
+            const glyph=firstGlyph+(y*80+x)*stride, u=Number(view.getBigUint64(glyph+unicode,true));
+            if (!u || !view.getBigUint64(u+L.offset_struct_unicode_representation_utf8str,true)) continue;
+            const at=shadow+(row*80+col)*size;
+            const [ch,fg,attr,decgfx]=env.memory.HEAPU8.subarray(at,at+size);
+            if ((!ch || ch===32) && (fg===7 || !fg) && !attr) continue;
+            if (descriptionDrawing(env,x,y,glyph)?.ch!=null) continue;
+            cells.push({row,col,ch:ch||32,fg,attr,decgfx});
+        }
+    }
+    // Preserve a stock save's omitted bounds at its load boundary. After input,
+    // encode the actual viewport identically on uninterrupted and reloaded paths.
+    if (viewport && env.implicitThreeLineClip && env.positionInputOffset?.()===0 && !cells.length) {
+        const initial=initialThreeLineClip(G('u','struct you').uy);
+        if (clipBounds.every(key=>viewport[key]===initial[key])) viewport=undefined;
+    }
+    if (viewport || cells.length) return {...viewport&&{viewport},...cells.length&&{cells}};
+}
+
 export function readPresentation(env,history,screen) {
     const G=gameGlobals(env),{display,window}=tty(env), gb=G('gg').gbuf, map=G('svl').level.locations;
     const drawnGlyphs=[];
@@ -217,7 +267,8 @@ export function readPresentation(env,history,screen) {
     if(i.wc2_petattr!==7)mapWindow.petHighlightAttribute=attrs[i.wc2_petattr];
     if(i.wc2_statuslines===3)displayOptions.statusLines='three';
     transferStatusOptions(env,displayOptions,false);
-    transferMenuOptions(env,displayOptions,false);
+    const extensions={};
+    transferMenuOptions(env,displayOptions,false,extensions);
     if(i.hilite_delta)displayOptions.statusHighlightTurns=Number(i.hilite_delta);
     const idx=G('gn').now_or_before_idx;
     const storedTime=G('flags','struct flag').time?G('gb').blstats[idx][16].a.a_long:G('svm').moves;
@@ -227,8 +278,18 @@ export function readPresentation(env,history,screen) {
     transferSymbolOptions(env,displayOptions,false);
     const highlights=displayOptions.statusHighlightTurns && captureStatusHighlights(env);
     const power=G('gb').blstats[idx][layouts.botl.BL_ENE].rawval.a_int;
-    const extensions={};
+    const mapTty=captureMapTty(env,G,display,window,gb[0][0].glyphinfo.address,displayStride);
+    if (!display.toplin) {
+        const at=env.requireGlobal('nomux_buf'), bytes=env.memory.HEAPU8.subarray(at,at+80*4);
+        // A tty menu can leave part of row zero visible after the logical message was cleared.
+        let end=bytes.length;
+        while(end && (!bytes[end-4] || bytes[end-4]===32) && (!bytes[end-3] || bytes[end-3]===7) && !bytes[end-2])end-=4;
+        if(end)extensions[inactiveMessageRowExtension]={bytes:Array.from(bytes.subarray(0,end))};
+    }
+    if (mapTty) extensions[mapTtyExtension]=mapTty;
     if (highlights) extensions[statusHighlightsExtension]=highlights;
+    const gold=G('gb').blstats[idx][layouts.botl.BL_GOLD].rawval.a_long;
+    if (gold!==env.resolve('money_cnt')(G('gi').invent?.address??0)) extensions[displayedGoldExtension]={current:String(gold)};
     if (power!==G('u','struct you').uen) extensions[displayedPowerExtension]={current:power};
     return {format:'nethack-livesnap-presentation-1',schemaVersion:1,partId:'presentation',
         ...Object.keys(extensions).length && {extensions},
@@ -318,7 +379,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
     i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
     i.wc2_statuslines=d.statusLines==='three'?3:2;
     transferStatusOptions(env,d,true);
-    transferMenuOptions(env,d,true);
+    transferMenuOptions(env,d,true,presentation?.extensions??{});
     i.hilite_delta=BigInt(d.statusHighlightTurns??0);
     const call=(name,...args)=>env.resolve(name)(...args);
     const rogue=G('svd').dungeon_topology.d_rogue_level, uz=G('u','struct you').uz;
@@ -380,4 +441,6 @@ export function writePresentation(env, presentation, global, writeSlot) {
     }
     display.toplin=!lines.length?0:presentation.messageWindow.requiresAcknowledgement?1:2;
     call('curs_on_u');
+    const row=presentation?.extensions?.[inactiveMessageRowExtension];
+    if(row)m.HEAPU8.set(row.bytes,env.requireGlobal('nomux_buf'));
 }

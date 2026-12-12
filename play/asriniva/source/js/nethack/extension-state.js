@@ -48,6 +48,7 @@ function validWaterName(entry) {
 // Rebuilt callback installations can share these maps and restore each other's checkpoints.
 const checkpointLabels = new WeakSet();
 export function installExtensions(choices, namespaces, host, recordStateWrite, observeState) {
+    const levelPrototypes = new Map();
     const hooks = new Map(), definitions = new Map(), builders = new Map(), notices = [];
     let states = new Map();
     const types = { object: new Map(), monster: new Map(), artifact: new Map() };
@@ -126,7 +127,16 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 }
             }
             definitions.set(id, ns.definition);
-            for (const level of levels) builders.set(level.id + '.lua', {moduleId:id, level});
+            for (const [index,level] of levels.entries()) {
+                const builder={moduleId:id, level};
+                builders.set(level.id + '.lua', builder);
+                if (level.id.length >= 15) {
+                    // s_level.proto has room for 14 characters and a terminator.
+                    const prototype='@floor'+index;
+                    levelPrototypes.set(level.id,prototype);
+                    builders.set(prototype+'.lua',builder);
+                }
+            }
         }
         if (ns.levels !== undefined) {
             if (!ns.levels || typeof ns.levels !== 'object' || Array.isArray(ns.levels))
@@ -179,7 +189,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
     }
     const identities = { modules, objectTypes, monsterTypes, artifactTypes };
     return {
-        definitions, builders, notices, apis, identities, readState, writeState,
+        definitions, builders, levelPrototypes, notices, apis, identities, readState, writeState,
         shareCommandState(target) { target.useCommandState(states, entities); },
         useCommandState(maps, labels) { states = maps; entities = labels; },
         hasListeners: event => hooks.has(event),

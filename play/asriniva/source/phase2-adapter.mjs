@@ -5,7 +5,7 @@ import { captureCommand } from './js/nethack/command-checkpoint.js';
 import { CExit } from './js/nethack/functions.js';
 import { canonicalRng, decodeFrame } from './js/phase2-observation.js';
 import { enableLevelCapture, serializeLivesnap } from './js/nethack/livesnap-export.js';
-import { captureUtf8Shadow, messageHistoryWriteSlot } from './js/nethack/livesnap-presentation.js';
+import { captureMapClip, captureUtf8Shadow, messageHistoryWriteSlot } from './js/nethack/livesnap-presentation.js';
 import { undoLightState } from './js/nethack/livesnap-queues.js';
 import { mayStartLevelTravel, undoKeyBindings, wizardOptionFields } from './js/nethack/livesnap-options.js';
 import { gameGlobals } from './js/nethack/livesnap-state.js';
@@ -15,9 +15,6 @@ import { attachExtensionSave } from './js/nethack/extension-save.js';
 import { buildExtensionImports, createExtensionCatalogue } from './js/nethack/extensions.js';
 import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.js';
 
-// NetHack consults these generator flags again when a gameplay callback places ice.
-const terrainBuilderFlags = ['sp_lev.splev_init_present','sp_lev.icedpools'];
-const clipBounds = ['clipx','clipy','clipxmax','clipymax'];
 const stateKey = 'vfs:/teleport-standalone-state.json';
 const resumableEndTurnActions = new Set(['stateWrite', 'rn2', 'displayRn2', 'step', 'shove', 'pline', 'reflect', 'unreflect', 'setDescription', 'reveal', 'setStructure']);
 
@@ -35,11 +32,12 @@ function drainRngLog(filesystem) {
 
 export async function importLivesnap(record, config = record?.config, context) {
     const checkpoint = structuredClone(record);
+    config = config === record?.config ? checkpoint?.config : structuredClone(config);
     return openSession(config, context, checkpoint, validateLivesnap(checkpoint, config, {ownedLevels:true}));
 }
 
 export function createSession(config, context) {
-    return openSession(config, context);
+    return openSession(structuredClone(config), context);
 }
 
 async function openSession(config, { storage } = {}, checkpoint, saved) {
@@ -125,7 +123,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (spacedCommands.size > Math.min(limit, intervals) + 1) spacedCommands.delete(oldestExtra ?? spacedCommands.keys().next().value);
     }
     class DeferredCallback {}
-    let pendingPhase, insideEditor = false, allowPreview = true;
+    let pendingPhase, discardedMessage, insideEditor = false, allowPreview = true;
     function discardPending() {
         pendingPhase = undefined;
         alternateRuntime = undefined;
@@ -375,8 +373,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const parts = validateLivesnap(record, config, {ownedLevels:true, privateLevelSchemas});
             parts.messageWriteSlot = messageHistoryWriteSlot(env);
             parts.utf8Shadow = utf8Shadow;
-            if (env.memory.HEAPU8[env.requireGlobal('clipping')])
-                parts.mapClip = Object.fromEntries(clipBounds.map(name => [name,env.memory.view.getInt32(env.requireGlobal(name),true)]));
+            parts.mapClip = captureMapClip(env);
+            parts.implicitThreeLineClip = !!env.implicitThreeLineClip;
             // Public saves canonicalize this host marker even if the module changed it.
             const markers = parts.enabledModules.map(id => [id, structuredClone(store.readState(id, '__host_enabled'))]);
             const flags = gameGlobals(env)('iflags','struct instance_flags');
@@ -385,8 +383,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const point = {record, parts, size, disk, optionsFile, exportToken:history[position].exportToken ??= Symbol(),
                 pendingVisuals:{opt_need_redraw, opt_need_glyph_reset},
                 prefix:keys.slice(0,nextKey), frame:history[position].frame, rng:history[position].rng, markers,
-                keyBindings, lightState, booleanOptions, travelMode:flags.getloc_travelmode,
-                terrainFlags:terrainBuilderFlags.map(name=>env.memory.HEAPU8[env.requireGlobal(name)]),
+                keyBindings, lightState, booleanOptions,
                 reflections:env.captureReflections?.(), extensionIndex, last:extensionCalls[extensionIndex - 1]};
             if (exportedText && replayPoints.length && retainedSize([point, replayPoints[0]]) > exportBudget) return;
             const retained = [];
@@ -654,8 +651,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return resumeCommand();
     }
 
-    function replayPointForInput(endgamePrompt = false) {
-        if (rebuildingScope || !(knownSelection ? moduleScope.installed : endgamePrompt || position < history.length - 1)) return;
+    function replayPointForInput(verifyPrompt = false) {
+        if (rebuildingScope || !(knownSelection ? moduleScope.installed : verifyPrompt || position < history.length - 1)) return;
         return replayPoints.find(point => keys.startsWith(point.prefix)
             && (branchStart === null || branchStart >= point.prefix.length)
             && extensionCalls[point.extensionIndex - 1] === point.last);
@@ -703,8 +700,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 return enterCheckpoint(true);
             }
         }
-        const pointBeforeWrite = replayPointForInput(endgamePrompt);
-        if (pointBeforeWrite && endgamePrompt) checkedRead = lastRead;
+        const promptRead = discardedMessage ?? (endgamePrompt ? lastRead : undefined);
+        discardedMessage = undefined;
+        const pointBeforeWrite = replayPointForInput(!!promptRead);
+        if (pointBeforeWrite && promptRead) checkedRead = promptRead;
         // A checkpoint may already have consumed a bones file present at launch.
         const disk = pointBeforeWrite?.disk ?? initialFiles;
         const reserve = !preparedModules && savedTableSizes;
@@ -781,8 +780,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 for (const [id, value] of pointBeforeWrite.markers)
                     moduleScope.installed.writeState(id, '__host_enabled', value);
                 env.restoreReflections?.(pointBeforeWrite.reflections);
-                terrainBuilderFlags.forEach((name,i)=>{env.memory.HEAPU8[env.requireGlobal(name)]=pointBeforeWrite.terrainFlags[i];});
-                gameGlobals(env)('iflags','struct instance_flags').getloc_travelmode = pointBeforeWrite.travelMode;
             } catch (error) {
                 // A temporary display mismatch can be confined to one checkpoint.
                 replayPoints = tryEarlierPoint && !(error instanceof ExtensionWait)
@@ -1059,6 +1056,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         files = undefined;
                         return advance(true);
                     }
+                    if (head.kind === 'message' && replayPoints.length && position === history.length - 1)
+                        discardedMessage = { ...head.read, offset };
                     discardPending();
                     phase = 'prompt';
                 }

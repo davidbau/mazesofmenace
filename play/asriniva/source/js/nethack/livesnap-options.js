@@ -1,11 +1,16 @@
+import { patternSpellings, savePattern } from './livesnap-menu-options.js';
 import cmdAbi from './command-abi.json' with {type:'json'};
 import { createNativeRecordViews } from './native/record-views.js';
 import { decodeNativeText, encodeNativeText, enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
 
 // Option names from optlist.h and their fields in struct instance_flags.
 export const wizardOptionsExtension = 'org.nethack.wizard-options';
+export const coveredBindingsExtension = 'org.nethack.covered-bindings';
+export const rulePatternExtensions={autopickupExceptions:'org.nethack.pickup-pattern-bytes',messageRules:'org.nethack.message-pattern-bytes'};
 export const configOptionsExtension = 'org.nethack.config-options';
 export const crashOptionsExtension = 'org.nethack.crash-options';
+export const bindingBytesExtension='org.nethack.binding-bytes';
+export const soundOptionExtension='org.nethack.sound-option';
 export const ttyOptionsExtension = 'org.nethack.tty-options';
 export const mapOptionsExtension = 'org.nethack.map-options';
 const crashTextOptions = ['crash_email','crash_name'];
@@ -125,8 +130,30 @@ export function undoKeyBindings(env, saved) {
         [key, {original: relocate(original), command: relocate(command), layout}]));
 }
 
-export function readOptions(env) {
+function pairedLayoutKey(byte, before, after) {
+    if ((before==='vi swapped y/z')!==(after==='vi swapped y/z')) {
+        if ([25,89,121].includes(byte)) return byte+1;
+        if ([26,90,122].includes(byte)) return byte-1;
+    }
+    if ((before==='phone digit')===(after==='phone digit')) return 0;
+    if(byte>=49 && byte<=51)return byte+6;
+    if(byte>=55 && byte<=57)return byte-6;
+    return 0;
+}
+
+// Keypad run and rush share a byte. The later, empty rush slot always wins
+// when C uncovers it, so an assignment to the earlier slot cannot survive.
+function coveredSlot(env, byte) {
+    if (byte === 32) return env.requireGlobal('cmd.update_rest_on_space.unrestonspace');
+    const start = env.requireGlobal('cmd.reset_commands.back_dir_key');
+    const keys = env.memory.HEAPU8.subarray(start,start+24), slot = keys.indexOf(byte);
+    return slot < 0 || keys.lastIndexOf(byte)!==slot ? 0 : env.requireGlobal('cmd.reset_commands.back_dir_cmd') + 8 * slot;
+}
+
+export function readOptions(env, extensions) {
     const G=gameGlobals(env), f=G('flags','struct flag'), i=G('iflags','struct instance_flags');
+    if(extensions && env.configuredSounds!==undefined && Boolean(i.sounds)!==env.configuredSounds)
+        extensions[soundOptionExtension]={enabled:Boolean(i.sounds)};
     const text=a=>env.memory.readString(a.address);
     const classes=a=>Array.from(text(a),c=>enumKey('objectClass',c.charCodeAt(0)));
     const order=(group,index)=>enums[group][index].key;
@@ -153,14 +180,23 @@ export function readOptions(env) {
     if(!i.status_updates)out.statusUpdates=false;
     if(i.altmeta)out.combineMetaEscape=true;
     if(f.pickup_types[0])out.pickupClasses=classes(f.pickup_types);
+    function addRule(field,rule,action){
+        const rows=out[field]??=[];
+        const pattern=savePattern(env.memory.readString(rule.pattern),extensions,rulePatternExtensions[field],rows.length);
+        rows.push({pattern,action});
+    }
     for(let rule=G('ga').apelist;rule;rule=rule.next)
-        (out.autopickupExceptions??=[]).push({pattern:decodeNativeText(env.memory.readString(rule.pattern)),action:rule.grab?'always pick up':'never pick up'});
+        addRule('autopickupExceptions',rule,rule.grab?'always pick up':'never pick up');
     for(let rule=G('gp').plinemsg_types;rule;rule=rule.next)
-        (out.messageRules??=[]).push({pattern:decodeNativeText(env.memory.readString(rule.pattern)),action:messageActions[Math.abs(rule.msgtype)]});
+        addRule('messageRules',rule,messageActions[Math.abs(rule.msgtype)]);
+    const addBinding=(key,bytes)=>{
+        const rows=out.commandBindings??=[];
+        rows.push({key,command:savePattern(bytes,extensions,bindingBytesExtension,rows.length)});
+    };
     for(const line of optionLines(env,'count_bind_keys','get_changed_key_binds')){
         const match=/^BIND=(.+?):([^:(]+(?:\(.*\))?)$/.exec(line);
         if(!match)throw Error('Unrepresentable command binding '+line);
-        (out.commandBindings??=[]).push({key:match[1],command:decodeNativeText(match[2])});
+        addBinding(match[1],match[2]);
     }
     if(env.alternateCommandBindings?.size || env.commandBindingChanges?.size)env.transport.scoped(()=>{
         const buf=env.transport.stackAlloc(128), fields=cmdAbi.records.Cmd_bind.fields;
@@ -170,6 +206,38 @@ export function readOptions(env) {
         for(let at=Number(G('gc').Cmd.cmdbinds);at;at=pointer(at+fields.next.offset))
             if(pointer(at+fields.cmd.offset))active.set(view.getUint8(at+fields.key.offset),at);
         const tracked=new Map(env.commandBindingChanges);
+        const nameOf=cmd=>cmd ? env.memory.readString(pointer(cmd+commandFields.ef_txt.offset)) : 'nothing';
+        const remember=(kind,byte,command,change,swapped=false)=>{
+            const state=extensions[coveredBindingsExtension]??={};
+            (state[kind]??=[]).push({byte,command,...change.original!==undefined&&{original:nameOf(change.original),layout:change.layout},
+                ...swapped&&{swapped}});
+        };
+        const coveredKeys=new Set();
+        if(extensions)for(const [byte,change] of [...tracked].sort(([a],[b])=>a-b)){
+            let coveredByte=byte, slot=coveredSlot(env,byte);
+            const paired=pairedLayoutKey(byte,change.layout,env.commandBindingLayout(byte));
+            // reset_commands swaps existing pairs before taking the backup.
+            if(paired && (!slot || pointer(slot)!==change.command)){
+                if(tracked.get(paired)?.command===change.command)continue;
+                coveredByte=paired;
+                slot=coveredSlot(env,paired);
+            }
+            const at=active.get(coveredByte);
+            if(slot && pointer(slot)===change.command && at
+                && (pointer(at+fields.cmd.offset)!==change.command || change.layout!==env.commandBindingLayout(byte))
+                && (byte!==32 || f.rest_on_space)){
+                coveredKeys.add(coveredByte);
+                remember('covered',byte,nameOf(change.command),change,coveredByte!==byte);
+            }
+        }
+        // The conditional Y/Z swap can also move a stock command beneath a movement key.
+        if(extensions && !i.num_pad)for(const normal of [25,89,121]){
+            const swap=!!(i.num_pad_mode&1), byte=normal+Number(swap), cmd=pointer(coveredSlot(env,byte));
+            if(swap ? cmd && view.getUint8(cmd+commandFields.key.offset)===byte : !cmd)continue;
+            if(coveredKeys.has(byte))continue;
+            const state=extensions[coveredBindingsExtension]??={};
+            (state.backups??=[]).push({byte,command:nameOf(cmd)});
+        }
         // A fresh keypad or swapped layout leaves the three vi northwest keys unbound.
         // A previous y/z swap can leave the z commands on those keys instead.
         if(i.num_pad || (i.num_pad_mode&1))for(const byte of [25,89,121]){
@@ -188,13 +256,20 @@ export function readOptions(env) {
                     : cmd!==change.command || env.commandBindingLayout(byte)!==change.layout))continue;
                 command=env.memory.readString(pointer(cmd+commandFields.ef_txt.offset));
                 const param=pointer(at+fields.param.offset);
-                if(!param && (view.getUint32(cmd+commandFields.flags.offset,true)&16384))
-                    throw Error('Unrepresentable command binding: '+command+' has lost its parameter');
-                if(param)command+='('+decodeNativeText(env.memory.readString(param))+')';
-            } else if(!change.original)continue;
+                const missingParam=!param && (view.getUint32(cmd+commandFields.flags.offset,true)&16384);
+                // C's binding menu suppresses released assignments once their user flag is clear.
+                if(extensions && (missingParam || !explicit))
+                    remember('released',byte,command,change);
+                if(missingParam){
+                    if(!extensions)throw Error('Unrepresentable command binding: '+command+' has lost its parameter');
+                    continue;
+                }
+                if(param)command+='('+env.memory.readString(param)+')';
+            } else if(!change.original || (change.command && change.layout!==env.commandBindingLayout(byte)
+                && !env.alternateCommandBindings?.has(byte)))continue;
             const key=env.memory.readString(Number(env.resolve('key2txt')(byte,buf)));
             if(!out.commandBindings?.some(binding=>binding.key===key))
-                (out.commandBindings??=[]).push({key,command});
+                addBinding(key,command);
         }
     });
     for(const line of optionLines(env,'count_autocompletions','all_options_autocomplete')){
@@ -224,8 +299,29 @@ function optionBits(G,f,i,out,writing) {
 
 const messageActions=['show','suppress repeats','hide','stop for acknowledgement'];
 
-export function writeOptions(env,saved) {
+// Existing command nodes keep their list position when C rebinds them.
+function restoreBindingOrder(env,cmd,bytes) {
+    if(bytes.size<2)return;
+    const fields=cmdAbi.records.Cmd_bind.fields, commands=cmdAbi.records.ext_func_tab.fields;
+    const view=env.memory.view, nodes=[], indices=[], visible=new Map();
+    for(let p=Number(cmd.cmdbinds);p;p=Number(view.getBigUint64(p+fields.next.offset,true))){
+        const byte=view.getUint8(p+fields.key.offset), command=Number(view.getBigUint64(p+fields.cmd.offset,true));
+        if(bytes.has(byte) && command && view.getUint8(p+fields.userbind.offset) && view.getUint8(command+commands.key.offset)!==byte){
+            indices.push(nodes.length);
+            visible.set(byte,p);
+        }
+        nodes.push(p);
+    }
+    const ordered=Array.from(bytes.keys()).reverse().filter(byte=>visible.has(byte)).map(byte=>visible.get(byte));
+    if(indices.every((index,i)=>nodes[index]===ordered[i]))return;
+    indices.forEach((index,i)=>{nodes[index]=ordered[i];});
+    nodes.forEach((p,i)=>view.setBigUint64(p+fields.next.offset,BigInt(nodes[i+1]??0),true));
+    cmd.cmdbinds=nodes[0];
+}
+
+export function writeOptions(env,saved,extensions) {
     const G=gameGlobals(env), f=G('flags','struct flag'), i=G('iflags','struct instance_flags');
+    if(extensions?.[soundOptionExtension])i.sounds=Number(extensions[soundOptionExtension].enabled);
     const oldPad=i.num_pad, oldMode=i.num_pad_mode, oldRest=f.rest_on_space;
     optionBits(G,f,i,saved,true);
     const index=(group,key)=>enums[group].findIndex(row=>row.key===key);
@@ -259,27 +355,65 @@ export function writeOptions(env,saved) {
     if('altmeta' in i)i.altmeta=Number(!!saved.combineMetaEscape);
     const call=(name,...args)=>env.resolve(name)(...args);
     if (oldPad!==i.num_pad || oldMode!==i.num_pad_mode || oldRest!==f.rest_on_space) call('reset_commands',0);
-    if(saved.commandBindings?.length || saved.commandAutocompletions?.length) {
-        const commands=new Map(), bytes=new Set(), completions=new Set();
+    const bindingState=extensions?.[coveredBindingsExtension];
+    const bindings=saved.commandBindings??[];
+    const spellings=patternSpellings(bindings,extensions,bindingBytesExtension,'command');
+    if(bindings.length || saved.commandAutocompletions?.length || bindingState) {
+        const commands=new Map(), addresses=bindingState && new Map(), bytes=new Map(), completions=new Set();
         const {fields,size}=cmdAbi.records.ext_func_tab, view=env.memory.view;
         for(let at=env.requireGlobal('extcmdlist');;at+=size){
             const name=Number(view.getBigUint64(at+fields.ef_txt.offset,true));
             if(!name)break;
             const flags=view.getUint32(at+fields.flags.offset,true);
-            if(!(flags&64))commands.set(env.memory.readString(name),flags);
+            if(flags&64)continue;
+            const command=env.memory.readString(name);
+            commands.set(command,flags);
+            addresses?.set(command,at);
         }
-        for(const {key,command} of (saved.commandBindings??[]).toReversed()){
+        for(let index=bindings.length-1;index>=0;index--){
+            const {key,command}=bindings[index], original=spellings?.get(index);
+            const bytesToBind=original??encodeNativeText(command);
             const byte=key===' '?32:key==='M- '?160:call('txt2key',env.services.literal(key));
             const match=/^([^()]+)(?:\(([\s\S]+)\))?$/.exec(command);
             const flags=match?commands.get(match[1]):undefined;
-            const param=match?.[2] && encodeNativeText(match[2]);
+            const param=match?.[2] && bytesToBind.slice(match[1].length+1,-1);
             if(!/^(?:[ -~]|(?:M-)?\^[ -~]|M-[ -~]|<(?:space|enter|esc|del)>)$/.test(key)
                 || !byte || bytes.has(byte) || (command!=='nothing' && (flags===undefined
                     || Boolean(flags&16384)!==Boolean(param) || param?.includes('\0')
-                    || (param?.length>30 && decodeNativeText(param.slice(0,30))!==match[2])))
-                || !call('bind_key',byte,env.services.literal(encodeNativeText(command)),1))throw Error('Invalid command binding '+key);
-            bytes.add(byte);
+                    || (param?.length>30 && (original!==undefined || decodeNativeText(param.slice(0,30))!==match[2]))))
+                || !call('bind_key',byte,env.services.literal(bytesToBind),1))throw Error('Invalid command binding '+key);
+            bytes.set(byte,command);
         }
+        if(bindingState){
+            const changes=env.commandBindingChanges??=new Map();
+            const address=name=>name==='nothing' ? 0 : addresses.get(name);
+            const coveredSlots=new Set();
+            for(const [kind,rows] of Object.entries(bindingState))for(const {byte,command,original,layout,swapped} of rows){
+                const cmd=address(command), prior=address(original);
+                if(cmd===undefined || (original!==undefined && prior===undefined))throw Error('Invalid saved command binding');
+                if(kind!=='released'){
+                    const target=swapped ? pairedLayoutKey(byte,layout,env.commandBindingLayout(byte)) : byte;
+                    const slot=target && coveredSlot(env,target);
+                    if(!slot || coveredSlots.has(slot) || (byte===32 && !f.rest_on_space))
+                        throw Error('Invalid covered command key');
+                    coveredSlots.add(slot);
+                    env.memory.view.setBigUint64(slot,BigInt(cmd),true);
+                    if(kind==='backups')continue;
+                }else{
+                    if(!cmd || ((commands.get(command)&16384) ? bytes.has(byte) : bytes.get(byte)!==command))
+                        throw Error('Invalid released command binding');
+                    call('cmdbind_add',byte,cmd,0);
+                    // The standard Y/Z fallback describes a layout default, not a user assignment.
+                    if(original===undefined){
+                        if(!i.num_pad && !(i.num_pad_mode&1))throw Error('Invalid released layout default');
+                        changes.delete(byte);
+                        continue;
+                    }
+                }
+                changes.set(byte,{command:cmd,original:prior,layout});
+            }
+        }
+        restoreBindingOrder(env,G('gc').Cmd,bytes);
         for(const {command,enabled} of saved.commandAutocompletions??[]){
             const flags=commands.get(command);
             // AUTOCOMP_ADJ marks commands whose current setting differs from the ruleset default.
@@ -295,10 +429,12 @@ export function writeOptions(env,saved) {
             ['autopickupExceptions',G('ga'),'apelist','struct autopickup_exception','free_autopickup_exceptions'],
             ['messageRules',G('gp'),'plinemsg_types','struct plinemsg_type','msgtype_free']]){
         if(owner[field])call(release);
-        for(const entry of (saved[name]??[]).toReversed()){
+        const rules=saved[name]??[], spellings=patternSpellings(rules,extensions,rulePatternExtensions[name]);
+        for(let index=rules.length-1;index>=0;index--){
+            const entry=rules[index];
             if(entry.pattern.includes('\0'))throw Error('Invalid '+name+' expression');
             const node=V.record(type,env.memory.calloc(1,env.ctypes.size(type)));
-            const pattern=env.services.literal(encodeNativeText(entry.pattern));
+            const pattern=env.services.literal(spellings?.get(index)??encodeNativeText(entry.pattern));
             node.regex=call('regex_init');
             if(!call('regex_compile',pattern,env.address(node.regex)))throw Error('Invalid '+name+' expression');
             node.pattern=call('dupstr',pattern);

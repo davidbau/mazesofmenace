@@ -69,7 +69,7 @@ function index(labels, value) {
     return i;
 }
 function unsupported(name) { throw Error('Unsupported Livesnap ' + name); }
-function nameBytes(row, key, label, name, limit, fallback) {
+export function nativeTextBytes(row, key, label, name, limit, fallback) {
     if (!Object.hasOwn(row.extensions ?? {},key)) return;
     const spelling = row.extensions[key], bytes = spelling?.bytes;
     if (name == null || !Array.isArray(bytes) || Object.keys(spelling).length!==1 || bytes.length < 1 || bytes.length >= limit
@@ -79,7 +79,7 @@ function nameBytes(row, key, label, name, limit, fallback) {
     return raw;
 }
 function givenNameSource(env, row, key, label) {
-    const raw = nameBytes(row,key,label,row.extra.givenName,63);
+    const raw = nativeTextBytes(row,key,label,row.extra.givenName,63);
     return raw && env.services.literal(raw);
 }
 function exportGivenName(env, row, pointer, key) {
@@ -434,7 +434,7 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
             const player = customer ? env.memory.readString(gameGlobals(env)('svp').plname.address) : undefined;
             if(writing){
                 let bytes=nativeSpelling(r[name],player);
-                if(customer) bytes=nameBytes(row,customerNameBytes,'shop customer name bytes',r[name],p[f].length,bytes) ?? bytes;
+                if(customer) bytes=nativeTextBytes(row,customerNameBytes,'shop customer name bytes',r[name],p[f].length,bytes) ?? bytes;
                 if(bytes.includes('\0'))throw Error('Invalid Livesnap '+name);
                 if(bytes.length>=p[f].length)throw Error('Shopkeeper name too long');
                 env.memory.writeString(p[f].address,bytes);
@@ -620,14 +620,22 @@ export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={
     const level = globals('svl').level, globalEntities = {}, levelEntities = {}, equipment = {};
     const globalOrdering = {}, levelOrdering = {};
     const seenObjects = new Set();
+    const stylus = !levelOnly && globals('svc').context.engraving.stylus?.address;
+    const trap = !levelOnly && globals('gt').trapinfo;
+    const trapAddress = trap && trap.tobj?.address;
+    let engravingStylus, trapSetting;
     function objects(head, placement, entities) {
         const nodes = chain(head, o=>o.nobj);
         for (const obj of nodes) {
             const id = objId(obj), row = {};
             if (seenObjects.has(id)) throw Error('Duplicate native object ' + id);
             seenObjects.add(id);
+            if (obj.address === stylus && env.memory.live.get(stylus) === env.engravingStylusAllocation)
+                engravingStylus = {$ref:(entities === levelEntities ? levelId : '')+'#/entities/objects/'+id};
             (entities.objects ??= {})[id] = row;
             objectState(env,obj,row,typeof placement==='function'?placement(obj):placement,false);
+            if (obj.address === trapAddress && (row.type === 'beartrap' || row.type === 'land mine'))
+                trapSetting = {object:id,position:[trap.tx,trap.ty],remainingTurns:trap.time_needed,forceBungle:!!trap.force_bungle};
             const extra = emptyEntityExtras && obj.oextra;
             if (extra && !extra.oname && !extra.omonst && !extra.omailcmd && !extra.omid) emptyEntityExtras.push(id);
             if (obj.cobj) row.contents = objects(obj.cobj,{kind:'contained',container:equipmentRef(id)},entities);
@@ -705,7 +713,7 @@ export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={
         const head = level.objects[x][y];
         if (head) (levelOrdering.piles ??= []).push({at:[x,y],objects:chain(head,o=>o.v.v_nexthere).map(objId)});
     }
-    return {inventory,equipment,globalEntities,globalOrdering,levelEntities,levelOrdering,billObjects,billRecords};
+    return {inventory,equipment,globalEntities,globalOrdering,levelEntities,levelOrdering,billObjects,billRecords,engravingStylus,trapSetting};
 
 }
 

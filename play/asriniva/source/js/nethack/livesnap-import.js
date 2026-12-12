@@ -12,10 +12,10 @@ import { createNativeRecordViews } from './native/record-views.js';
 import { decodeNativeText, encodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, reservedLuaStream, savedLedger } from './livesnap-state.js';
 import { cemeteryBytesExtension, levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { displayedPowerExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
-import { configOptionsExtension, crashOptionsExtension, writeCrashOptions, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension, writeOptions } from './livesnap-options.js';
+import { inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, initialThreeLineClip, mapTtyExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
+import { soundOptionExtension, configOptionsExtension, crashOptionsExtension, writeCrashOptions, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension, writeOptions } from './livesnap-options.js';
 import { tutorialAlignmentCache, writeContext } from './livesnap-context.js';
-import { annotationBytesExtension, fruitBytesExtension, nativeSpelling, overviewFallbackExtension, transferWorld, typeNameBytesExtension } from './livesnap-world.js';
+import { annotationBytesExtension, fruitBytesExtension, killerBytesExtension, nativeSpelling, overviewFallbackExtension, transferWorld, typeNameBytesExtension } from './livesnap-world.js';
 import { validateDocuments, validateReferences } from './livesnap-validation.js';
 import { installQueues, savedLevelQueues, validateTimers, validateLights } from './livesnap-queues.js';
 import { emptyExtrasExtension, partitionBillObjects, writeEntities } from './livesnap-entities.js';
@@ -142,6 +142,36 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         ? part(manifest.presentation, 'presentation', 'nethack-livesnap-presentation-1') : undefined;
     requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
     validateDocuments(manifest,global,levels,presentation,privateLevelSchemas);
+    const mapTty=presentation?.extensions?.[mapTtyExtension];
+    if (mapTty!==undefined) {
+        const range=(n,min,max)=>Number.isInteger(n) && n>=min && n<=max;
+        requireValue(closed(mapTty,[],['viewport','cells']) && Object.keys(mapTty).length, 'tty map');
+        if (own(mapTty,'viewport')) {
+            const v=mapTty.viewport;
+            requireValue(closed(v,['clipx','clipy','clipxmax','clipymax']) && range(v.clipx,0,78) &&
+                range(v.clipxmax,v.clipx+2,80) && range(v.clipy,0,20) && range(v.clipymax,v.clipy+1,21), 'tty map viewport');
+        }
+        if (own(mapTty,'cells')) {
+            const {cells}=mapTty;
+            requireValue(Array.isArray(cells) && cells.length && cells.length<=80*21, 'tty map cells');
+            let previous=-1;
+            for (const c of cells) {
+                requireValue(closed(c,['row','col','ch','fg','attr','decgfx']) && range(c.row,1,21) && range(c.col,0,79) &&
+                    range(c.ch,32,255) && range(c.fg,0,15) && range(c.attr,0,7) && range(c.decgfx,0,1) &&
+                    (c.ch!==32 || c.fg!==7 && c.fg!==0 || c.attr) && c.row*80+c.col>previous, 'tty map cell');
+                previous=c.row*80+c.col;
+            }
+        }
+    }
+    const row=presentation?.extensions?.[inactiveMessageRowExtension];
+    if(row!==undefined){
+        const bytes=row?.bytes;
+        requireValue(closed(row,['bytes']) && !presentation.messageWindow.currentMessages?.length
+            && Array.isArray(bytes) && bytes.length>0 && bytes.length<=320 && bytes.length%4===0
+            && bytes.every((n,i)=>Number.isInteger(n) && n>=0 && n<=[255,15,7,1][i%4]
+                && (i%4!==0 || n===0 || n>=32))
+            && (bytes.at(-4)>32 || ![0,7].includes(bytes.at(-3)) || bytes.at(-2)), 'inactive tty message row');
+    }
     const power=presentation?.extensions?.[displayedPowerExtension];
     if (power!==undefined)
         requireValue(closed(power,['current']) && Number.isInteger(power.current) && (power.current|0)===power.current &&
@@ -229,7 +259,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     let emptyEntityExtras;
     for (const part of Object.values(parts)) {
         for (const [key,label] of [[fruitBytesExtension,'fruit name bytes'],[wishBytesExtension,'wish history bytes'],
-            [messageBytesExtension,'message history bytes'],[annotationBytesExtension,'level annotation bytes'],
+            [killerBytesExtension,'killer name bytes'],[messageBytesExtension,'message history bytes'],[annotationBytesExtension,'level annotation bytes'],
             [typeNameBytesExtension,'object type name bytes'],[cemeteryBytesExtension,'cemetery text bytes']]) {
             if (!own(part.extensions ?? {},key)) continue;
             const raw=part.extensions[key], fruit=key===fruitBytesExtension;
@@ -246,6 +276,10 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
                         : part.levelId===levelId, label);
                     name=entries?.[i]?.[field];
                     limit=field==='who' ? 49 : 101;
+                } else if (key===killerBytesExtension) {
+                    name=id==='immediate' ? global.progress.immediateKiller?.name
+                        : /^(0|[1-9]\d*)$/.test(id) && global.progress.delayedKillers?.[id]?.name;
+                    limit=256;
                 } else if (fruit) {
                     name=id==='preferred' ? global.player.fruitName : global.staticOverlays.fruits?.find(f=>f.id===id)?.name;
                     limit=32;
@@ -347,7 +381,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     validateReferences(manifest,parts);
     validateTimers(global,levels,manifest.currentLevel);
     validateLights(global,levels,manifest.currentLevel);
-    return { config, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, ownedLevels, currentLevel: parts[manifest.currentLevel], presentation, displayedPower:power?.current };
+    return { config, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, ownedLevels, currentLevel: parts[manifest.currentLevel], presentation, mapClip:mapTty?.viewport, displayedPower:power?.current };
 }
 
 function initializeRuntime(env, saved) {
@@ -369,7 +403,15 @@ function initializeRuntime(env, saved) {
         // The tty windows and level glyph map initialize before presentation restore.
         const flags=G('iflags','struct instance_flags');
         flags.msg_history=saved.global.gameplayFlags.messageHistoryLimit;
-        flags.wc2_statuslines=saved.presentation?.displayOptions?.statusLines==='three'?3:2;
+        const statusLines=saved.presentation?.displayOptions?.statusLines==='three'?3:2;
+        // Selecting three lines during play clips the 80x24 tty to 20 map rows.
+        // cliparound(hero) fixes the origin at either edge. Between them, a
+        // stock record cannot distinguish prior scrolling from the initial origin.
+        env.implicitThreeLineClip=saved.implicitThreeLineClip ??
+            (statusLines===3 && flags.wc2_statuslines!==3 && !saved.presentation.extensions?.[mapTtyExtension]);
+        if (env.implicitThreeLineClip && statusLines===3)
+            saved.mapClip??=initialThreeLineClip(saved.global.hero.position[1]);
+        flags.wc2_statuslines=statusLines;
         flags.wc_color=Number(saved.presentation?.displayOptions?.useColor??true);
         env.resolve('tty_init_nhwindows')(argc,argv);
     });
@@ -379,6 +421,7 @@ function initializeRuntime(env, saved) {
 }
 
 function setString(env, target, text) {
+    requireValue(!text.includes('\0'), 'player identity string contains NUL');
     // Startup can leave a name ending partway through a UTF-8 character.
     if (decodeNativeText(env.memory.readString(target.address)) === text) return;
     const bytes = new TextEncoder().encode(text);
@@ -648,7 +691,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         for(const [name,value] of Object.entries(saved.mapClip))env.memory.view.setInt32(env.requireGlobal(name),value,true);
     }
     program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(saved.global.history.pendingDelayedShapeChange ?? 'none');
-    writeOptions(env,saved.global.gameplayFlags);
+    writeOptions(env,saved.global.gameplayFlags,saved.global.extensions);
     // Options menus and bound toggles finish by applying and clearing pending visual changes.
     const toggles = saved.global.history.pendingMessage?.text.split('  ')
         .map(message => /^'([a-z_]+)' option toggled (on|off)\.$/.exec(message));
@@ -661,6 +704,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
             const flags = gameGlobals(env)('iflags','struct instance_flags');
             for (const [,name,value] of toggles) {
                 if (name==='null') gameGlobals(env)('flags','struct flag').null=Number(value==='on');
+                else if (name==='sounds' && !saved.global.extensions?.[soundOptionExtension])flags.sounds=Number(value==='on');
                 else if (name==='bgcolors') flags.bgcolors=Number(value==='on');
                 else if (saved.global.gameplayFlags.debugMode && !saved.wizardFlags && !saved.global.extensions?.[wizardOptionsExtension]
                     && Object.hasOwn(wizardOptionFields,name)) flags[wizardOptionFields[name]] = Number(value === 'on');
@@ -678,16 +722,25 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         options.opt_need_redraw=Number(mapOptions.pendingRedraw);
         options.opt_need_glyph_reset=Number(mapOptions.pendingGlyphReset);
     }
-    writeContext(env,saved.global.commandContext,actors,saved.global.extensions?.[tutorialAlignmentCache]);
+    writeContext(env,saved.global,actors);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     const notices = gameGlobals(env)('a11y','struct accessibility_data');
     const hero = saved.displayedPower === undefined ? null : gameGlobals(env)('u','struct you');
+    const gold=saved.presentation?.extensions?.[displayedGoldExtension];
+    if (gold!==undefined) {
+        if (typeof gold?.current!=='string' || Object.keys(gold).length!==1 || !/^(0|[1-9]\d{0,18})$/.test(gold.current)
+            || BigInt(gold.current)>0x7fffffffffffffffn || BigInt(gold.current)===env.resolve('money_cnt')(gameGlobals(env)('gi').invent?.address??0))
+            throw Error('Invalid Livesnap displayed gold');
+        env.restoringStatusGold=BigInt(gold.current);
+    }
     notices.mon_notices_blocked++;
     try {
-        if (saved.utf8Shadow) env.restoreUtf8ShadowCell = restoreUtf8Shadow(env, saved.utf8Shadow);
+        const cells=saved.presentation?.extensions?.[mapTtyExtension]?.cells;
+        if (saved.utf8Shadow || cells) env.restoreUtf8ShadowCell = restoreUtf8Shadow(env, saved.utf8Shadow, cells);
         if (hero) hero.uen = saved.displayedPower;
         writePresentation(env,saved.presentation,saved.global,saved.messageWriteSlot);
     } finally {
+        delete env.restoringStatusGold;
         env.restoreUtf8ShadowCell = undefined;
         if (hero) hero.uen = saved.global.hero.energy.current;
         notices.mon_notices_blocked--;

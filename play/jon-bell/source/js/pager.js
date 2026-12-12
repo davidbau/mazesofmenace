@@ -2345,6 +2345,8 @@ export function waterbody_name(x, y) {
     if (ltyp === POOL)
         return `pool of ${hliquid("water")}`;
     if (ltyp === MOAT) {
+        const named = ext_water_name(x, y);
+        if (named) return hallucinate ? "deep water" : named;
         /* a bit of extra flavor over general moat */
         if (hallucinate)
             return `deep ${hliquid("water")}`;
@@ -2354,7 +2356,6 @@ export function waterbody_name(x, y) {
             return "shallow sea";
         if (Is_juiblex_level(u.uz))
             return "swamp";
-        if (ext_water_name(x, y)) return ext_water_name(x, y);
         if (_Role_if_samurai_cmd() && game.qstart_level && u.uz
             && u.uz.dnum === game.qstart_level.dnum
             && u.uz.dlevel === game.qstart_level.dlevel)

@@ -1214,7 +1214,7 @@ function doengrave()
 
     C.Strcpy(C.svc.context.engraving.text, de.ebuf);
     C.svc.context.engraving.nextc = C.svc.context.engraving.text;
-    C.svc.context.engraving.stylus = de.otmp;
+    C.setStylus(de.otmp);
     C.svc.context.engraving.type = de.type;
     C.svc.context.engraving.pos.x = C.u.ux;
     C.svc.context.engraving.pos.y = C.u.uy;
@@ -1323,7 +1323,7 @@ function engrave()
         if (stylus.quan > 1n) {
             if (firsttime)
                 C.pline("One of %s gets dull.", C.yname(stylus));
-            stylus = C.svc.context.engraving.stylus = C.splitobj(stylus, 1n);
+            stylus = C.setStylus(C.splitobj(stylus, 1n));
             /* if stack is wielded or quivered, the split-off one isn't */
             stylus.owornmask = 0n;
             splitstack = 1;
@@ -1462,7 +1462,7 @@ function engrave()
         }
         C.storeChar(C.svc.context.engraving.text + (0), 0);
         C.svc.context.engraving.nextc = 0;
-        C.svc.context.engraving.stylus = 0;
+        C.setStylus(0);
     }
     if (neweng)
         C.newsym(C.svc.context.engraving.pos.x, C.svc.context.engraving.pos.y);

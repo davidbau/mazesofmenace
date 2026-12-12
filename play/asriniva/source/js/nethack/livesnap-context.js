@@ -1,15 +1,44 @@
 import cmdAbi from './command-abi.json' with { type: 'json' };
 import { decodeNativeText, encodeNativeText, enumKey, enums, gameGlobals } from './livesnap-state.js';
-import { typeIndex, typeKey } from './livesnap-entities.js';
+import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
 
 export const tutorialAlignmentCache = 'org.nethack.tutorial-alignment-cache';
+export const extendedPromptKey='org.nethack.extended-prompt-key';
+export const trapSettingExtension = 'org.nethack.trap-setting';
+export const travelCursorExtension = 'org.nethack.travel-cursor';
 
-export function readContext(env, extensions = {}) {
+export const engravingCommandBytes = 'org.nethack.engraving-command-bytes';
+export const terrainBuilderExtension = 'org.nethack.terrain-placement';
+
+function travelCursorFromHistory(context, history) {
+    if (context.travel || context.rememberedTravelTarget) return false;
+    const repeat=context.repeatCommand, messages=history.messages??[];
+    if (repeat?.[0]?.command==='reqmenu' && repeat[1]?.command==='travel') return false;
+    // Selecting the current square leaves travel mode on. Esc leaves a newer unanswered prompt.
+    let confirmation;
+    for (let i=messages.length; i>=0; --i) {
+        const message=i===messages.length ? history.pendingMessage : messages[i];
+        if (message?.text.startsWith('Where do you want to travel to?'))
+            return !!confirmation && (message.move==null || confirmation.move==null || message.move===confirmation.move);
+        if (message?.text==='You are already here.') confirmation=message;
+    }
+    return false;
+}
+
+// Named special levels normally run level_init. Revisits can retain another builder's flags.
+function terrainInitialized(dungeon,level) {
+    return Object.values(dungeon.specialLevels??{}).some(special=>special.level===level);
+}
+
+export function readContext(env, extensions = {}, history, dungeon, globalEntities) {
     const G=gameGlobals(env);
+    const initiator=G('gc').Cmd.extcmd_char&255;
+    if(initiator!==35)extensions[extendedPromptKey]={byte:initiator};
     const c=G('svc').context, b=G('gb'), text=p=>env.memory.readString(Number(p.address??p));
     const coord=p=>[p.x,p.y], dig=c.digging, meal=c.victual, engr=c.engraving;
     const activeLevel='level:'+env.resolve('ledger_no')(G('u','struct you').uz.address);
+    const engravingText = text(engr.text);
     const out={wizardCount:c.no_of_wizards,mysteriousForceCounter:c.mysteryforce,randomizedEscapeIntroducer:c.rndencode,
         warningLevel:c.warnlevel,nextAttributeCheckMove:String(c.next_attrib_check),nextClairvoyanceMove:String(c.seer_turn),
         lastSnickersneeMove:String(c.snickersnee_turn),lastStethoscopeMove:String(c.stethoscope_seq),makeObjectTrapWarningCount:G('gm').mkot_trap_warn_count,
@@ -18,13 +47,15 @@ export function readContext(env, extensions = {}) {
         tin:{usedTurns:c.tin.usedtime,requiredTurns:c.tin.reqtime},spellbook:{remainingDelay:c.spbook.delay},
         takeoff:{remainingMask:String(c.takeoff.mask),currentMask:String(c.takeoff.what),remainingDelay:c.takeoff.delay,verb:text(c.takeoff.disrobing)},
         meal:{usedTurns:meal.usedtime,requiredTurns:meal.reqtime,nutritionPerTurnCode:meal.nmod},
-        engraving:{text:decodeNativeText(text(engr.text)),type:['none','dust','engraving','burn','mark','blood','headstone'][engr.type],actionCount:engr.actionct,
+        engraving:{text:decodeNativeText(engravingText),type:['none','dust','engraving','burn','mark','blood','headstone'][engr.type],actionCount:engr.actionct,
             position:coord(engr.pos),nextCharacterIndex:engr.nextc?Number(engr.nextc)-engr.text.address:0},
         warningTarget:{},polearm:{},splitObjects:{},tribute:{},novel:{passageCount:c.novel.count},achievementTracking:{},
         lifeLists:{seenUpClose:String(c.lifelist.total_seen_upclose),photographed:String(c.lifelist.total_photographed)},
         lastBoulderPushMessageMove:String(b.bldrpushtime),lastMonsterCombatNoiseMove:String(G('gn').noisetime),
         lastWarningWailMove:String(G('gw').wailmsg),lastShopkeeperFollowMessageMove:String(G('gf').followmsg),
         lastHitPosition:coord(b.bhitpos),inventoryLetterCursor:G('gl').lastinvnr};
+    if (out.engraving.text.includes('\uFFFD') && encodeNativeText(out.engraving.text) !== engravingText)
+        extensions[engravingCommandBytes] = {bytes:Array.from(engravingText, ch => ch.charCodeAt(0))};
     const copyBools=(result,source,fields)=>{
         for(const [key,field] of Object.entries(fields))if(source[field])result[key]=true;
     };
@@ -67,14 +98,28 @@ export function readContext(env, extensions = {}) {
             out.lockAttempt.door=[Math.floor(offset/stride),offset%stride/env.ctypes.size('struct rm')];
         }
     }
-    for(const [key,field,node] of [['tin','object',c.tin.tin],['spellbook','object',c.spbook.book],['meal','object',meal.piece],['engraving','stylus',engr.stylus],['lockAttempt','box',lock.box]])
+    for(const [key,field,node] of [['tin','object',c.tin.tin],['spellbook','object',c.spbook.book],['meal','object',meal.piece],['lockAttempt','box',lock.box]])
         if(node){
             let root=node;
             while(root.where===2)root=root.v.v_ocontainer;
-            const scope=[1,4,6].includes(root.where)?activeLevel:'';
-            out[key][field]={$ref:scope+'#/entities/objects/object:'+node.o_id};
+            const name='object:'+node.o_id;
+            const scope=[1,4,6].includes(root.where) && !globalEntities?.objects?.[name]?activeLevel:'';
+            out[key][field]={$ref:scope+'#/entities/objects/'+name};
         }
-    if(c.polearm.hitmon)out.polearm.lastTarget={$ref:activeLevel+'#/entities/monsters/monster:'+c.polearm.hitmon.m_id};
+    for(const [key,objectId] of [['meal',meal.o_id],['tin',c.tin.o_id],['spellbook',c.spbook.o_id]]){
+        if(!objectId || out[key].object)continue;
+        const name='object:'+objectId;
+        for(const [scope,level] of env.livesnapLevels??[]){
+            if(scope!==activeLevel && level.entities?.objects?.[name]){
+                out[key].object={$ref:scope+'#/entities/objects/'+name};
+                break;
+            }
+        }
+    }
+    if(c.polearm.hitmon){
+        const name='monster:'+c.polearm.hitmon.m_id;
+        out.polearm.lastTarget={$ref:(globalEntities?.monsters?.[name]?'':activeLevel)+'#/entities/monsters/'+name};
+    }
     for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
         const traits=enums.migrationTrait.filter(row=>c.warntype[field]&BigInt(row.cValue));
         if(traits.length)out.warningTarget[key]=traits.map(row=>row.key);
@@ -106,11 +151,18 @@ export function readContext(env, extensions = {}) {
             default:throw Error('Unknown repeat command entry '+p.typ);
         }
     });
+    const initialized=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]);
+    const icedPools=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]);
+    if(dungeon && (initialized!==terrainInitialized(dungeon,activeLevel) || icedPools))extensions[terrainBuilderExtension]={initialized,icedPools};
+    const active=Boolean(iFlags.getloc_travelmode);
+    if(history && active!==travelCursorFromHistory(out,history))extensions[travelCursorExtension]={active};
     return out;
 }
 
-export function writeContext(env, s, entities, historicalCache) {
+export function writeContext(env, global, entities) {
+    const {commandContext:s,history,extensions={}}=global;
     const G=gameGlobals(env),c=G('svc').context,b=G('gb');
+    if(extensions[extendedPromptKey])G('gc').Cmd.extcmd_char=extensions[extendedPromptKey].byte;
     const scalars=(node,wire,fields)=>{for(const [key,field] of Object.entries(fields)){
         const value=typeof node[field]==='bigint'?BigInt(wire[key]??0):Number(wire[key]??0);
         node[field]=value;
@@ -127,7 +179,7 @@ export function writeContext(env, s, entities, historicalCache) {
     }
     env.savedMealHunger=s.savedMealHungerCategory==null?null:hungerCategories.indexOf(s.savedMealHungerCategory);
     const selection=env.start('monster-selection').environment;
-    const cache=historicalCache??s, cachedMove=BigInt(cache.monsterAlignmentCacheMove??0);
+    const historicalCache=extensions[tutorialAlignmentCache], cache=historicalCache??s, cachedMove=BigInt(cache.monsterAlignmentCacheMove??0);
     selection.oldmoves=historicalCache || cachedMove===G('svm').moves ? cachedMove : 0n;
     selection.lev=0;
     if(selection.oldmoves && cache.monsterAlignmentCacheSpecialLevel){
@@ -143,6 +195,11 @@ export function writeContext(env, s, entities, historicalCache) {
         if(!node)throw Error('Missing '+key+' while installing command context');
         return node;
     };
+    function restoreOccupation(node,field,ref){
+        const scope=ref?.$ref.split('#')[0];
+        node[field]=scope && scope!==global.hero.level && scope!=='global'?0:resolve('objects',ref);
+        node.o_id=id(ref?.$ref);
+    }
     const lock=G('gx').xlock,attempt=s.lockAttempt;
     const legacy=attempt&&!attempt.box&&!attempt.door?attempt.target:null;
     const box=attempt?.box??(legacy?.kind==='box'?legacy.object:null);
@@ -162,29 +219,31 @@ export function writeContext(env, s, entities, historicalCache) {
     c.move=1;c.run=enums.commandRunMode.find(a=>a.key===(s.runMode??'none')).cValue;
     c.current_fruit=id(s.currentFruit);c.startingpet_mid=id(s.startingPet);
     c.startingpet_typ=s.startingPetSpecies?typeIndex(env,'monster',s.startingPetSpecies):-1;
+    if(s.jingle.includes('\0'))throw Error('Invalid Livesnap jingle');
     env.memory.writeString(c.jingle.address,s.jingle);
     const dig=c.digging;
     scalars(dig,s.digging,{effort:'effort',lastDigMove:'lastdigtime',down:'down',chewing:'chew',warned:'warned',quiet:'quiet'});
     scalars(dig.pos,s.digging.position,['x','y']);
     if(s.digging.level)env.resolve('get_level')(dig.level.address,id(s.digging.level));
     else{dig.level.dnum=0;dig.level.dlevel=0;}
-    scalars(c.tin,s.tin,{usedTurns:'usedtime',requiredTurns:'reqtime'});c.tin.tin=resolve('objects',s.tin.object);
-    c.tin.o_id=c.tin.tin?.o_id??0;
-    scalars(c.spbook,s.spellbook,{remainingDelay:'delay'});c.spbook.book=resolve('objects',s.spellbook.object);
-    c.spbook.o_id=c.spbook.book?.o_id??0;
+    scalars(c.tin,s.tin,{usedTurns:'usedtime',requiredTurns:'reqtime'});
+    restoreOccupation(c.tin,'tin',s.tin.object);
+    scalars(c.spbook,s.spellbook,{remainingDelay:'delay'});
+    restoreOccupation(c.spbook,'book',s.spellbook.object);
     scalars(c.takeoff,s.takeoff,{remainingMask:'mask',currentMask:'what',remainingDelay:'delay',cancelledPuttingOn:'cancelled_don'});
     if (!['', 'disrobing', 'disarming'].includes(s.takeoff.verb)) throw Error('Invalid Livesnap takeoff verb');
     env.memory.writeString(c.takeoff.disrobing.address,s.takeoff.verb);
     scalars(c.victual,s.meal,{usedTurns:'usedtime',requiredTurns:'reqtime',nutritionPerTurnCode:'nmod',couldChoke:'canchoke',
         fullWarningGiven:'fullwarn',eating:'eating',resetAtTurnEnd:'doreset'});
-    c.victual.piece=resolve('objects',s.meal.object);
-    c.victual.o_id=c.victual.piece?.o_id??0;
+    restoreOccupation(c.victual,'piece',s.meal.object);
     const engr=c.engraving, e=s.engraving;
-    const bytes=encodeNativeText(e.text);
+    const bytes=nativeTextBytes(global,engravingCommandBytes,'engraving command bytes',e.text,engr.text.length) ?? encodeNativeText(e.text);
     if(bytes.length>=engr.text.length)throw Error('Livesnap engraving text exceeds its native field');
     if(bytes.includes('\0') || e.nextCharacterIndex>bytes.length)throw Error('Invalid Livesnap engraving text or cursor');
     env.memory.writeString(engr.text.address,bytes);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
-    engr.stylus=resolve('objects',e.stylus);engr.type=['none','dust','engraving','burn','mark','blood','headstone'].indexOf(e.type);
+    engr.stylus=e.text && !e.stylus ? env.requireGlobal('hands_obj') : resolve('objects',e.stylus);
+    env.engravingStylusAllocation=env.memory.live.get(engr.stylus?.address);
+    engr.type=['none','dust','engraving','burn','mark','blood','headstone'].indexOf(e.type);
     scalars(engr,e,{actionCount:'actionct'});scalars(engr.pos,e.position,['x','y']);
     for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
         c.warntype[field]=(s.warningTarget[key]??[]).reduce((mask,k)=>mask|BigInt(enums.migrationTrait.find(t=>t.key===k).cValue),0n);
@@ -221,6 +280,18 @@ export function writeContext(env, s, entities, historicalCache) {
     G('gd').disintegested=Number(!!s.lastMonsterCorpseDestroyed);
     [b.bhitpos.x,b.bhitpos.y]=s.lastHitPosition??[0,0];G('gl').lastinvnr=s.inventoryLetterCursor??51;
     const iFlags=G('iflags','struct instance_flags');
+    const setting=extensions[trapSettingExtension];
+    if(setting){
+        const trap=G('gt').trapinfo;
+        trap.tobj=entities.objects.get(setting.object);
+        [trap.tx,trap.ty]=setting.position;
+        trap.time_needed=setting.remainingTurns;
+        trap.force_bungle=Number(setting.forceBungle);
+    }
+    const terrain=extensions[terrainBuilderExtension];
+    env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]=Number(terrain?.initialized??terrainInitialized(global.dungeon,global.hero.level));
+    env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]=Number(terrain?.icedPools??false);
+    iFlags.getloc_travelmode=Number(extensions[travelCursorExtension]?.active??travelCursorFromHistory(s,history));
     [iFlags.travelcc.x,iFlags.travelcc.y]=s.rememberedTravelTarget??[0,0];
     // #retravel checks travelcc but pathfinds with the hero's target.
     if(!s.travel && s.rememberedTravelTarget){

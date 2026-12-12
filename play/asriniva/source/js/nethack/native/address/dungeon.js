@@ -1934,7 +1934,7 @@ function lev_by_name(nam)
             /* Oracle says "welcome to Delphi" so recognize that name too */
             (nam=C.literal("oracle"));
         }
-        if(Number(((slev=find_level(nam)))!=0)) C.copy(dlev,A193(slev),C.sizes["struct d_level"]);
+        if(Number(((slev=find_level(C.extensionPrototype?.(nam) ?? nam)))!=0)) C.copy(dlev,A193(slev),C.sizes["struct d_level"]);
     }
     if(Number(!!(mseen||slev))) {
         (idx=C.i32(ledger_no(dlev)));
@@ -3100,7 +3100,7 @@ function print_mapseen(win,mptr,final,how,printdun)
     if (floorLabel) C.variadic(82, C.eos(buf), C.literal(" [%s]"), floorLabel);
     else if(R88(C.flags)) {
         let slev;
-        if(Number(((slev=Is_special(A124(mptr))))!=0)) C.variadic(82,C.eos(buf),C.literal(" [%s]"),A194(slev));
+        if(Number(((slev=Is_special(A124(mptr))))!=0)) C.variadic(82,C.eos(buf),C.literal(" [%s]"),C.extensionLabel(A194(slev)));
     }
     /* [perhaps print custom annotation on its own line when it's long] */
     if(R127(mptr)) C.variadic(83,C.eos(buf),C.literal(" \"%s\""),R127(mptr));

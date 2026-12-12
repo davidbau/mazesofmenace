@@ -1,14 +1,19 @@
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
+import { killerBytesExtension } from './livesnap-world.js';
+import { timerIdentities } from './livesnap-queues.js';
 import { reflectionBacking } from './livesnap-glyph.js';
-import { displayedPowerExtension, statusHighlightsExtension } from './livesnap-presentation.js';
-import { configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
+import { extendedPromptKey, engravingCommandBytes, terrainBuilderExtension, trapSettingExtension, travelCursorExtension } from './livesnap-context.js';
+import { inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
+import { bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
+import { menuPatternBytesExtension } from './livesnap-menu-options.js';
 import { mapDescriptionExtension } from './map-descriptions.js';
 import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
 import { customerNameBytes, monsterNameBytes, objectNameBytes, saddleHistory } from './livesnap-entities.js';
 import schema from '../../phase2/state/livesnap.schema.json' with {type:'json'};
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
 
+const optionalTtyExtensions = [menuPatternBytesExtension, inactiveMessageRowExtension, statusHighlightsExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension];
 const {objectWornMask, monsterAggregateFlags} = ruleset.bitsets;
 const objectMask = BigInt(objectWornMask.allowedMask);
 const maskFor = names => objectWornMask.flags.reduce((mask, flag) =>
@@ -247,8 +252,55 @@ export function validateReferences(manifest,parts) {
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))throw TypeError('Invalid Livesnap timer position '+timer.id);
     function checkKitExtensionOwner(value,owner,part) {
-        if ((Object.hasOwn(value,statusHighlightsExtension) || Object.hasOwn(value,displayedPowerExtension)) && owner!==parts.presentation)
-            throw TypeError('Invalid Livesnap tty status owner');
+        if (Object.hasOwn(value,timerIdentities) && owner!==global)
+            throw TypeError('Invalid Livesnap timer identity aliases owner');
+        if (Object.hasOwn(value,killerBytesExtension) && owner!==global)
+            throw TypeError('Invalid Livesnap killer name bytes owner');
+        if(Object.hasOwn(value,extendedPromptKey)){
+            const state=value[extendedPromptKey],byte=state?.byte;
+            if(owner!==global || !Number.isInteger(byte) || byte<0 || byte>255 || byte===35 || Object.keys(state).length!==1)
+                throw TypeError('Invalid Livesnap extended command prompt key');
+        }
+        if (Object.hasOwn(value,engravingCommandBytes) && owner!==global)
+            throw TypeError('Invalid Livesnap engraving command bytes owner');
+        if (Object.hasOwn(value,trapSettingExtension)) {
+            const setting=value[trapSettingExtension], id=setting?.object;
+            const tool=global.entities.objects?.[id] ?? parts[manifest.currentLevel].entities.objects?.[id];
+            if (owner!==global || typeof id!=='string' || (tool?.type!=='beartrap' && tool?.type!=='land mine')
+                || !Array.isArray(setting.position) || setting.position.length!==2 || !setting.position.every(Number.isInteger)
+                || !onMap(setting.position) || !Number.isInteger(setting.remainingTurns)
+                || setting.remainingTurns<0 || setting.remainingTurns>14 || typeof setting.forceBungle!=='boolean'
+                || Object.keys(setting).length!==4)
+                throw TypeError('Invalid Livesnap trap-setting state');
+        }
+        if (Object.hasOwn(value,terrainBuilderExtension)) {
+            const flags=value[terrainBuilderExtension];
+            if (owner!==global || typeof flags?.initialized!=='boolean' || typeof flags.icedPools!=='boolean'
+                || Object.keys(flags).length!==2)
+                throw TypeError('Invalid Livesnap terrain placement flags');
+        }
+        if (Object.hasOwn(value,travelCursorExtension)) {
+            const cursor=value[travelCursorExtension];
+            if (owner!==global || typeof cursor?.active!=='boolean' || Object.keys(cursor).length!==1)
+                throw TypeError('Invalid Livesnap travel cursor');
+        }
+        if (owner!==parts.presentation && optionalTtyExtensions.some(key=>Object.hasOwn(value,key)))
+            throw TypeError('Invalid Livesnap tty presentation owner');
+        if(owner!==global && (Object.hasOwn(value,bindingBytesExtension) || Object.hasOwn(value,rulePatternExtensions.messageRules) || Object.hasOwn(value,rulePatternExtensions.autopickupExceptions)))
+            throw TypeError('Invalid Livesnap rule pattern owner');
+        if (Object.hasOwn(value,coveredBindingsExtension)) {
+            const state=value[coveredBindingsExtension], layouts=['vi','vi swapped y/z','keypad','phone digit','pc meta-0','space'];
+            if(owner!==global || !state || !Object.keys(state).length || !Object.entries(state).every(([kind,rows])=>
+                ['covered','released','backups'].includes(kind) && Array.isArray(rows) && rows.length && rows.every((r,i)=>{
+                    if(!r || !Number.isInteger(r.byte) || r.byte<1 || r.byte>255 || (i && rows[i-1].byte>=r.byte)
+                        || typeof r.command!=='string')return false;
+                    if(kind==='backups')return Object.keys(r).length===2 && [25,26,89,90,121,122].includes(r.byte);
+                    if(kind==='released' && Object.keys(r).length===2)return [25,89,121].includes(r.byte);
+                    return typeof r.original==='string' && layouts.includes(r.layout) && (Object.keys(r).length===4 ||
+                        (kind==='covered' && r.swapped===true && Object.keys(r).length===5));
+                })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte)))
+                throw TypeError('Invalid Livesnap covered bindings');
+        }
         if (Object.hasOwn(value,configOptionsExtension)) {
             const state=value[configOptionsExtension], names=state?.names;
             if (owner!==global || !Array.isArray(names) || !names.length || Object.keys(state).length!==1 ||
@@ -266,6 +318,11 @@ export function validateReferences(manifest,parts) {
                     (v===null || (typeof v==='string' && v.length<=128 && !/[^\x01-\xff]/.test(v)))) continue;
                 throw TypeError('Invalid Livesnap crash options');
             }
+        }
+        if (Object.hasOwn(value,soundOptionExtension)) {
+            const state=value[soundOptionExtension];
+            if(owner!==global || typeof state?.enabled!=='boolean' || Object.keys(state).length!==1)
+                throw TypeError('Invalid Livesnap sound option');
         }
         if (Object.hasOwn(value,ttyOptionsExtension)) {
             const state = value[ttyOptionsExtension];
@@ -312,8 +369,8 @@ export function validateReferences(manifest,parts) {
             if ((Object.hasOwn(value,monsterNameBytes) || Object.hasOwn(value,customerNameBytes)) && parts[part].entities?.monsters?.[owner.id]!==owner
                 && !Object.values(parts[part].entities?.objects??{}).some(obj=>obj.extra.attachedMonster===owner))
                 throw TypeError('Invalid Livesnap monster name bytes owner');
-            // A reader can restore gameplay without transient tty status values.
-            for (const k of Object.keys(value)) if (k!==statusHighlightsExtension && k!==displayedPowerExtension) requirements.add(k);
+            // A reader can restore gameplay without transient tty values.
+            for (const k of Object.keys(value)) if (!optionalTtyExtensions.includes(k)) requirements.add(k);
             return; // Extension payloads own their internal identifiers.
         }
         if(Object.hasOwn(value,'$ref')){

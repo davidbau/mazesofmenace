@@ -131,6 +131,12 @@ export function createNativeEngraveState(environment, layouts, services, source,
         };
     let namespace;
     const env = Object.assign({}, L, roots, tables, {
+        // An interrupted occupation can retain an address after its object is freed.
+        setStylus(obj) {
+            roots.svc.context.engraving.stylus = obj;
+            environment.engravingStylusAllocation = memory.live.get(address(obj));
+            return obj;
+        },
         object,
         monster,
         permonst,

@@ -20,7 +20,21 @@ export function createBotlEnvironment(services,layout){
     let env;const addr=v=>Number(v?.address??v??0),raw=v=>{if(typeof v==='function'){const i=callbackNames.findIndex(n=>core[n]===v||env[n]===v);if(i<0)throw Error('Unknown BOTL native callback');return services.callbackPointer(i);}if(typeof v==='string')return BigInt(services.literal(v));return BigInt.asUintN(64,BigInt(v?.address??v??0));};
     const nativeArena=services.nativeOwner?.nativeArena;
     const memory=()=>nativeArena?.view??CAdapter.currentDataView(services),cache=new Map(),names=Object.keys(schemas);
-    const {width,decode,read,write,array}=CAdapter.createDescriptorMemory({services,layout,addr,raw,memory,cache,view:(name,value)=>view(name,value),pointerArrays:true,rows:false,coerceRecordSize:false,directIntegerReads:Boolean(nativeArena),pointerRead:nativeArena?(at=>nativeArena.pointer(at)):undefined,pointerWrite:nativeArena?((at,value)=>nativeArena.storePointer(at,raw(value))):undefined,voidPointer:'bigint',decodeCallback:v=>{const i=callbackNames.findIndex((n,i)=>services.callbackPointer(i)===v);return i<0?v:env.nativeNamespace?.[callbackNames[i]]??core[callbackNames[i]]??env[callbackNames[i]];},arrays:{primitiveAddress:true}});
+    const {width, decode, read, write, array} = CAdapter.createDescriptorMemory({
+        services, layout, addr, raw, memory, cache,
+        view: (name, value) => view(name, value),
+        pointerArrays: true, rows: false, coerceRecordSize: false,
+        directIntegerReads: Boolean(nativeArena),
+        pointerRead: nativeArena ? (at => nativeArena.pointer(at)) : undefined,
+        pointerWrite: nativeArena ? ((at, value) => nativeArena.storePointer(at, raw(value))) : undefined,
+        voidPointer: 'bigint',
+        decodeCallback: v => {
+            const i = callbackNames.findIndex((n, i) => services.callbackPointer(i) === v);
+            return i < 0 ? v : env.nativeNamespace?.[callbackNames[i]] ?? core[callbackNames[i]] ?? env[callbackNames[i]];
+        },
+        // Reuse inline status views by address. Scalar and pointer values stay live across Undo.
+        arrays: {primitiveAddress: true, profile: 'identity', types: new WeakMap(), cacheChildren: true}
+    });
 
 
 

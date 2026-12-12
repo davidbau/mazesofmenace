@@ -304,7 +304,7 @@ function ext_description(text, color, glyph) {
     require_ok(glyph == null || (typeof glyph === 'string' && (/^[!-~]$/.test(glyph)
         || LOADSYMS.some((s) => s.range === SYM_PCHAR && s.name === glyph))), 'bad glyph');
     require_ok(color == null || (typeof color === 'string'
-        && colornames.some((c) => c.name === color && c.color !== NO_COLOR)), 'bad color');
+        && colornames.some((c) => c.name === color)), 'bad color');
     return { text, ...(glyph != null && { glyph }), ...(color != null && { color }) };
 }
 

@@ -36,6 +36,7 @@ export function enableCommands(environment, layouts) {
             )), 'layout'],
         ctypes
     });
+    group.expose(['cmdbind_add']);
     group.services.nativeCommandFunctions = createNativeCommandFunctions(environment, nativeStateFor(
         environment));
     group.services.extensionBox = index => environment.extensionBox?.(index);

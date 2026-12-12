@@ -1,15 +1,20 @@
 // Runtime-independent save/bones state transport. The filesystem and persistence
 // policy are injected; no Emscripten, host files or global storage is accessed.
 // The {files,deleted} payload remains compatible with the existing adapter.
-export function filesUnder(filesystem, directory, result = {}, shouldRead) {
+export function filesUnder(filesystem, directory, result = {}, shouldRead, select) {
     for (const name of filesystem.readdir(directory)) {
         if (name === '.' || name === '..') continue;
         const path = `${directory}/${name}`;
         const stat = filesystem.stat(path);
-        if (filesystem.isDir(stat.mode)) filesUnder(filesystem, path, result, shouldRead);
-        else if (filesystem.isFile(stat.mode))
-            result[path] = shouldRead && !shouldRead(path) ? null
-                : filesystem.snapshotFile ? filesystem.snapshotFile(path) : filesystem.readFile(path);
+        if (filesystem.isDir(stat.mode)) filesUnder(filesystem, path, result, shouldRead, select);
+        else if (filesystem.isFile(stat.mode)) {
+            if (shouldRead && !shouldRead(path)) result[path] = null;
+            else if (select && filesystem.withFileBytes) result[path] = filesystem.withFileBytes(path, select);
+            else {
+                const bytes = filesystem.snapshotFile ? filesystem.snapshotFile(path) : filesystem.readFile(path);
+                result[path] = select ? select(bytes, path) : bytes;
+            }
+        }
     }
     return result;
 }
@@ -54,13 +59,8 @@ function sameFileBytes(original, data) {
 
 export function captureGameFiles(filesystem, baseline, shouldPersist) {
     if (typeof shouldPersist !== 'function') throw new TypeError('Game-file persistence policy is required');
-    const after = filesUnder(filesystem, '/nethack', {}, shouldPersist);
-    const state = { files: {}, deleted: Object.keys(baseline).filter(path => !(path in after)) };
-    for (const [path, data] of Object.entries(after)) {
-        if (data === null) continue;
-        const original = baseline[path];
-        if (!sameFileBytes(original, data))
-            state.files[path] = encodeFileBytes(data);
-    }
-    return state;
+    const after = filesUnder(filesystem, '/nethack', {}, shouldPersist,
+        (bytes, path) => sameFileBytes(baseline[path], bytes) ? null : encodeFileBytes(bytes));
+    const files = Object.fromEntries(Object.entries(after).filter(([, encoded]) => encoded !== null));
+    return { files, deleted: Object.keys(baseline).filter(path => !(path in after)) };
 }

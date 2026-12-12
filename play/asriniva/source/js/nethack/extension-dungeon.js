@@ -29,7 +29,7 @@ export function initializeExtensionDungeon(environment, views) {
     const { filesystem } = environment, path = '/nethack/dungeon.lua';
     const original = filesystem.readFile(path), source = new TextDecoder().decode(original);
     const { levels } = replacement, count = levels.length;
-    const list = levels.map(({ id }, index) => `{ name = "${id}", base = ${count - index} }`);
+    const list = levels.map(({ id }, index) => `{ name = "${environment.extensions.installed.levelPrototypes.get(id) ?? id}", base = ${count - index} }`);
     const patch = `
 for _, branch in ipairs(dungeon) do
     if branch.name == "Sokoban" then

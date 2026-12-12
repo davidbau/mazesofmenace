@@ -236,6 +236,7 @@ export function enableOptions(environment, layouts) {
                     if (selected.size) throw TypeError('Unknown Livesnap configured option');
                 };
                 environment.configuredCrashOptions = readCrashOptions(environment);
+                environment.configuredSounds = Boolean(nativeViews.record('struct instance_flags', environment.requireGlobal('iflags')).sounds);
                 environment.configuredNullPadding = Boolean(nativeViews.record('struct flag', environment.requireGlobal('flags')).null);
                 environment.configuredMapOptions = readMapOptionState(environment);
                 const fruit = nativeViews.record('struct instance_globals_f', environment.requireGlobal('gf')).ffruit;

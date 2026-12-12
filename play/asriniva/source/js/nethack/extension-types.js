@@ -29,11 +29,15 @@ function modifyMonster(mon, spec) {
         if(spec[key]!==undefined) mon.mflags1=spec[key]?mon.mflags1|bit:mon.mflags1&~bit;
     if(spec.diet!==undefined){
         const bits = {none:0n,carnivore:0x20000000n,herbivore:0x40000000n,omnivore:0x60000000n,metal:0x80000000n};
+        if(typeof spec.diet!=='string' || !Object.hasOwn(bits,spec.diet))throw Error('Invalid monster diet');
         mon.mflags1=(mon.mflags1 & ~0xe0000000n) | bits[spec.diet];
     }
-    if(spec.resistances){
+    if(spec.resistances!==undefined){
+        if(!Array.isArray(spec.resistances))throw Error('Invalid monster resistance list');
         if(new Set(spec.resistances).size!==spec.resistances.length)throw Error('Duplicate monster resistance');
-        mon.mresists=spec.resistances.reduce((bits,key)=>bits | 1<<indexOf(resist,key),0);
+        let bits=0;
+        for(const key of spec.resistances)bits |= 1<<indexOf(resist,key);
+        mon.mresists=bits;
     }
     if(spec.attacks!==undefined){
         if(!Array.isArray(spec.attacks))throw Error('Invalid monster attack list');
@@ -41,6 +45,8 @@ function modifyMonster(mon, spec) {
         for(let i=0;i<mon.mattk.length;i++){
             const a=spec.attacks[i];
             if(i<spec.attacks.length && (!a || typeof a!=='object' || Array.isArray(a)))throw Error('Invalid monster attack record');
+            if(a && (typeof a.type!=='string' || (a.damage!==undefined && typeof a.damage!=='string')))
+                throw Error('Invalid monster attack type or damage');
             Object.assign(mon.mattk[i],{aatyp:a?number(attacks[a.type],0,255):0,
                 adtyp:a?number(damage[a.damage??'physical'],0,255):0,
                 damn:a?number(a.dice,0,100):0,damd:a?number(a.sides,0,100):0});
@@ -59,13 +65,16 @@ export function installNativeTypes(env) {
     }
     for(const [group,identities,first] of [['object',state.objectTypes,481],['monster',state.monsterTypes,383],['artifact',state.artifactTypes,34]]){
         if(!identities.length)continue;
-        const nativeNames=new Map();
+        const nativeNames=new Map(), genderNames=new Set();
         for(const entry of enums[group]){
             let name=entry.key;
             if(group==='object')name=env.memory.readString(record('obj_descr','struct objdescr',entry.cIndex).oc_name);
             if(group==='monster'){
                 const names=record('mons','struct permonst',entry.cIndex).pmnames;
-                name=env.memory.readString(names[0] || names[2]);
+                const primary=names[0] || names[2];
+                name=env.memory.readString(primary);
+                for(const pointer of names)
+                    if(pointer && pointer!==primary)genderNames.add(env.memory.readString(pointer).toLowerCase());
             }
             const lower=name.toLowerCase();
             if(!nativeNames.has(lower))nativeNames.set(lower,entry);
@@ -73,8 +82,8 @@ export function installNativeTypes(env) {
         for(const identity of identities){
             const {key}=identity;
             const spec=installed.type(group,key), cIndex=first+groups[group].length;
-            const name=group==='artifact' ? spec.name : spec.name??spec.id.split(':')[1].replaceAll('_',' ');
-            if(!validName(name)||names[group].has(name.toLowerCase())||nativeNames.has(name.toLowerCase()))throw Error('Invalid extension name '+name);
+            const name=group!=='artifact' && spec.name===undefined ? spec.id.split(':')[1].replaceAll('_',' ') : spec.name;
+            if(!validName(name)||names[group].has(name.toLowerCase())||nativeNames.has(name.toLowerCase())||genderNames.has(name.toLowerCase()))throw Error('Invalid extension name '+name);
             const ptr=env.services.literal(name);
             const prototype=group!=='artifact' && ((group==='monster' && nativeNames.get(spec.like.toLowerCase()))
                 || enums[group].find(item=>item.key.toLowerCase()===spec.like.toLowerCase()));
@@ -112,7 +121,7 @@ export function installNativeTypes(env) {
                 if(!object || spec.object.split(':')[0] !== spec.id.split(':')[0])throw Error('Unknown artifact object '+spec.object);
                 const cls=record('objects','struct objclass',object.cIndex);
                 Object.assign(record('artilist','struct artifact',cIndex),{otyp:object.cIndex,name:ptr,spfx:3n,alignment:-128,
-                    role:-1,race:-1,cost:BigInt(number(spec.cost??cls.oc_cost,0,100000))});
+                    role:-1,race:-1,cost:BigInt(number(spec.cost===undefined ? cls.oc_cost : spec.cost,0,100000))});
             }
             const row={...prototype,key,cIndex,baseIndex:prototype?.cIndex,name};
             groups[group].push(row); names[group].set(name.toLowerCase(),row);

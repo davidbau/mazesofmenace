@@ -1811,7 +1811,7 @@ export function lev_by_name(nam)
             /* Oracle says "welcome to Delphi" so recognize that name too */
             (nam = C.literal("oracle"));
         }
-        if (Number(((slev = find_level(nam))) != 0)) C.copy(dlev, C.field(slev, "s_level", "dlevel").address, C.sizes["struct d_level"]);
+        if (Number(((slev = find_level(C.extensionPrototype?.(nam) ?? nam))) != 0)) C.copy(dlev, C.field(slev, "s_level", "dlevel").address, C.sizes["struct d_level"]);
     }
     if (Number(!!(mseen || slev))) {
         (idx = C.i32(ledger_no(dlev)));
@@ -3117,7 +3117,7 @@ export function print_mapseen(win, mptr, final, how, printdun)
     if (floorLabel) C.variadic(82, C.eos(buf), C.literal(" [%s]"), floorLabel);
     else if (C.field(C.flags, "flag", "debug").value) {
         let slev;
-        if (Number(((slev = Is_special(C.field(mptr, "mapseen", "lev").address))) != 0)) C.variadic(82, C.eos(buf), C.literal(" [%s]"), C.field(slev, "s_level", "proto").address);
+        if (Number(((slev = Is_special(C.field(mptr, "mapseen", "lev").address))) != 0)) C.variadic(82, C.eos(buf), C.literal(" [%s]"), displayLabel(C.field(slev, "s_level", "proto").address));
     }
     /* [perhaps print custom annotation on its own line when it's long] */
     if (C.field(mptr, "mapseen", "custom").value) C.variadic(83, C.eos(buf), C.literal(" \"%s\""), C.field(mptr, "mapseen", "custom").value);

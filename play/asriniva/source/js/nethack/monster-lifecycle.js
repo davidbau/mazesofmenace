@@ -24,7 +24,7 @@ export function enableMonsterLifecycle(environment, layouts) {
             .sourceUses)) throw new Error('Review MON alignment projection source sites');
     const { services, memory, ctypes, transport } = environment, L = layouts.mon;
     const nativeState = nativeStateFor(environment),
-        local = Object.create(services),
+        local = Object.create(null),
         wrappers = new Map();
     for (const key of nativeMonMembers) Object.defineProperty(local, key, {
         configurable: true,
@@ -67,6 +67,9 @@ export function enableMonsterLifecycle(environment, layouts) {
         writable: true,
         configurable: true
     });
+
+    // Install the large table of own properties before attaching the service prototype.
+    Object.setPrototypeOf(local, services);
 
     // Native MON passes these formatter function addresses to OBJNAM.
     for (const name of ['xname', 'doname']) {

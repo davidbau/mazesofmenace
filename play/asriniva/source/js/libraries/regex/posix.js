@@ -549,9 +549,10 @@ function matchBackreferences(root, bytes, flags) {
           for (const [key, state] of states) {
             if (node.max < 0 && next.has(key)) states.delete(key);
             else if (node.child.kind === 'capture' && count > node.min && count < node.max) {
-              // glibc's partial optional copies cannot supply the repeated group's backreference.
-              const captures = state.captures.slice(), group = node.child.group;
-              captures.fill(undefined, 2 * group, 2 * group + 2);
+              // glibc aliases directly nested captures. A partial optional copy supplies none of them.
+              const captures = state.captures.slice();
+              for (let capture = node.child; capture.kind === 'capture'; capture = capture.child)
+                captures.fill(undefined, 2 * capture.group, 2 * capture.group + 2);
               add(next, state.pos, captures);
             } else next.set(key, state);
           }

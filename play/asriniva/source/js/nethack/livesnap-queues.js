@@ -1,18 +1,53 @@
 import { gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
+export const timerIdentities = 'org.nethack.timer-identities';
+const maxTimerId = 0xffffffffffffffffn;
+
+// Bones preserve native IDs. A repeated ID needs its own directory key in a portable save.
+export function collectTimers(global,batches) {
+    let reserved, candidate=maxTimerId;
+    for(const batch of batches){
+        for(let i=0;i<batch.timerQueue.length;i++){
+            const key=batch.timerQueue[i], timer=batch.timers[key], native=timer.id;
+            const timers=global.entities.timers??={};
+            let id=native;
+            if(Object.hasOwn(timers,id)){
+                if(batch.timerQueue.indexOf(key)!==i)throw Error('Missing duplicate timer descriptor in saved level');
+                // Reserve even the native IDs on floors that have not been written yet.
+                reserved??=new Set(batches.flatMap(batch=>Object.values(batch.timers).map(timer=>timer.id)));
+                do { id='timer:'+candidate--; } while(reserved.has(id));
+                (global.extensions[timerIdentities]??={})[id]=native;
+            }
+            timers[id]=id===native?timer:{...timer,id};
+            (global.scheduler.timerQueue??=[]).push(id);
+        }
+    }
+}
+
 export function validateTimers(global, levels, currentLevel) {
     const timers=global.entities.timers??{}, queue=global.scheduler.timerQueue??[];
     const remaining=new Set(Object.keys(timers)), counts=new Map();
     const owners=new Map(levels.map(level=>[level.levelId,level]));
-    const maxId=0xffffffffffffffffn, next=BigInt(global.identity.nextTimer);
-    if(next<0n || next>maxId)throw TypeError('Invalid Livesnap timer allocation counter');
+    const aliases=global.extensions?.[timerIdentities];
+    const next=BigInt(global.identity.nextTimer);
+    if(next<0n || next>maxTimerId)throw TypeError('Invalid Livesnap timer allocation counter');
     // Bones keep the previous game’s timer IDs and do not advance this game’s allocation counter.
-    let previousLedger=0;
+    if(aliases!==undefined && (!aliases || typeof aliases!=='object' || Array.isArray(aliases)
+        || !Object.keys(aliases).length || Object.keys(aliases).some(id=>!remaining.has(id))))
+        throw TypeError('Invalid Livesnap timer identity aliases');
+    let candidate=maxTimerId, previousLedger=0;
     for(const id of queue){
         const timer=timers[id];
-        if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxId)
+        if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxTimerId)
             throw TypeError('Invalid Livesnap timer identity or queue entry '+id);
+        if(aliases && Object.hasOwn(aliases,id)){
+            const native=aliases[id];
+            while(Object.hasOwn(timers,'timer:'+candidate) && !Object.hasOwn(aliases,'timer:'+candidate))candidate--;
+            if(id!=='timer:'+candidate-- || typeof native!=='string' || !Object.hasOwn(timers,native)
+                || Object.hasOwn(aliases,native) || remaining.has(native))
+                throw TypeError('Invalid Livesnap timer identity alias '+id);
+        }
         const deadline=BigInt(timer.deadline);
         if(BigInt.asIntN(64,deadline)!==deadline)throw TypeError('Invalid Livesnap timer deadline for '+id);
         if(enums.timerAction.find(row=>row.key===timer.action)?.targetKind!==timer.kind)
@@ -107,8 +142,9 @@ export function readQueues(env,levelId,data,levelOnly) {
             if(levelOnly&&part==='global')continue;
             target=ref(part,'objects',oid);
         }
-        timers[id]={id,kind,deadline:String(p.timeout),action:enumKey('timerAction',p.func_index),target};
-        timerQueue.push(id);
+        const key=Object.hasOwn(timers,id)?id+':'+timerQueue.length:id;
+        timers[key]={id,kind,deadline:String(p.timeout),action:enumKey('timerAction',p.func_index),target};
+        timerQueue.push(key);
     }
     for(let p=G('gl').light_base;p;p=p.next){
         let target,part,id;
@@ -139,7 +175,7 @@ export function installQueues(env,global,level,actors,active) {
         const t=timers[id],part=t.kind==='level'?t.target.level:scope(t.target.$ref);
         if(!participates(part))continue;
         const p=newNode('struct fe');
-        p.tid=BigInt(id.slice(6));p.timeout=BigInt(t.deadline);p.kind=enumIndex('timerKind',t.kind);p.func_index=enumIndex('timerAction',t.action);
+        p.tid=BigInt((global.extensions?.[timerIdentities]?.[id]??id).slice(6));p.timeout=BigInt(t.deadline);p.kind=enumIndex('timerKind',t.kind);p.func_index=enumIndex('timerAction',t.action);
         if(t.kind==='level')p.arg.a_long=(BigInt(t.target.position[0])<<16n)|BigInt(t.target.position[1]);
         else {
             const obj=actors.objects.get(t.target.$ref.split('/').at(-1));
@@ -170,6 +206,10 @@ export function savedLevelQueues(global,levelId) {
         const t=global.entities.timers[id];
         return t.kind==='level'?t.target.level===levelId:t.target.$ref.startsWith(levelId+'#');
     });
-    return {timerQueue,timers:Object.fromEntries(timerQueue.map(id=>[id,global.entities.timers[id]])),
+    const timers=Object.fromEntries(timerQueue.map(id=>{
+        const timer=global.entities.timers[id], native=global.extensions?.[timerIdentities]?.[id];
+        return [id,native?{...timer,id:native}:timer];
+    }));
+    return {timerQueue,timers,
         lights:(global.ordering.lightSources??[]).filter(ref=>ref.$ref.startsWith(levelId+'#'))};
 }

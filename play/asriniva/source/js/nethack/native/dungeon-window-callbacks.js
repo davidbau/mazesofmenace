@@ -9,10 +9,20 @@ export const dungeonWindowFields = Object.freeze(["win_clear_nhwindow", "win_cli
     "win_destroy_nhwindow"
 ]);
 export function connectNativeDungeonWindows(environment, services, schema) {
+    services.extensionPrototype = pointer => {
+        const prototypes=environment.extensions?.installed?.levelPrototypes;
+        if (!prototypes?.size) return pointer;
+        const name=environment.memory.readString(pointer).toLowerCase();
+        if (name.startsWith('@floor')) return environment.services.literal('');
+        const proto=prototypes.get(name);
+        return proto ? environment.services.literal(proto) : pointer;
+    };
     services.extensionLabel = pointer => {
         const definitions = environment.extensions?.installed?.definitions;
         if (!definitions?.size) return pointer;
         const name = environment.memory.readString(pointer);
+        const declared = environment.extensions.installed.builders.get(name+'.lua')?.level;
+        if (declared && name!==declared.id) return environment.services.literal(declared.displayName ?? declared.id);
         const branch = name === 'Sokoban' && replacementBranchName(environment);
         if (branch) return environment.services.literal(branch);
         for (const def of definitions.values()) {

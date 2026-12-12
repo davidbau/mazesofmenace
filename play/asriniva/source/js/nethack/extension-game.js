@@ -179,12 +179,13 @@ export function extensionGame(env, scope = {}) {
     }
     // Preserve the underlying glyph so an empty source restores the target
     // without touching hero memory, vision or the remembered map.
-    env.extensionReflection = (x,y,underlying) => {
+    const reflectGlyph = (x,y,underlying) => {
         const entry = reflections.get(y*80+x);
         if (!entry) return underlying;
         entry[2] = underlying;
         return reflectedGlyph(entry[0],entry[1]) ?? underlying;
     };
+    Object.defineProperty(env, 'extensionReflection', { configurable:true, enumerable:true, get:() => reflections.size ? reflectGlyph : undefined });
     function drawReflection(x,y,entry) {
         const [sx,sy,underlying] = entry;
         // A save carries the visible reflection. If it disappears before a

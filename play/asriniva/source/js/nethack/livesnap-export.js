@@ -12,8 +12,8 @@ import { readCurrentLevel } from './livesnap-level.js';
 import { emptyExtrasExtension, readEntities } from './livesnap-entities.js';
 import { decodeNativeText,delayedShapeChanges,enums,enumKey,gameGlobals,readRng } from './livesnap-state.js';
 import { overviewFallbackExtension, transferWorld } from './livesnap-world.js';
-import { readQueues } from './livesnap-queues.js';
-import { readContext } from './livesnap-context.js';
+import { collectTimers, readQueues } from './livesnap-queues.js';
+import { readContext, trapSettingExtension } from './livesnap-context.js';
 import { configOptionsExtension, crashOptionsExtension, readCrashOptions, ttyOptionsExtension, mapOptionsExtension, readMapOptionState, readOptions, readWizardOptions, wizardOptionsExtension } from './livesnap-options.js';
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
@@ -110,7 +110,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     if(preference===100)player.preferredPet='little dog';
     if(preference===104)player.preferredPet='pony';
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
-        player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env),commandContext:readContext(env,extensions),scheduler:{},
+        player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions),commandContext:readContext(env,extensions,history,world.dungeon,data.globalEntities),scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(G('urealtime','struct u_realtime').realtime),
             birthDatetime:new Date(Number(born)*1000).toISOString().replace('.000Z','Z')},
@@ -122,21 +122,20 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
     const batches=[queues,...[...parts.values()].filter(p=>p.levelId!==levelId)
         .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>env.livesnapQueues?.get(p.levelId)).filter(Boolean)];
+    collectTimers(global,batches);
     for(const batch of batches){
         if(batch.emptyEntityExtras)for(const id of batch.emptyEntityExtras)emptyEntityExtras.push(id);
         if(batch.billObjects?.length){
             Object.assign(global.entities.objects??={},batch.billRecords);
             (global.ordering.billObjects??=[]).push(...batch.billObjects);
         }
-        if(batch.timerQueue.length){
-            Object.assign(global.entities.timers??={},batch.timers);
-            (global.scheduler.timerQueue??=[]).push(...batch.timerQueue);
-        }
         if(batch.lights.length)(global.ordering.lightSources??=[]).push(...batch.lights);
     }
     if (emptyEntityExtras.length) global.extensions[emptyExtrasExtension] = {
         entities:emptyEntityExtras.sort()
     };
+    if (data.trapSetting) extensions[trapSettingExtension] = data.trapSetting;
+    if (data.engravingStylus) global.commandContext.engraving.stylus = data.engravingStylus;
     const presentation=readPresentation(env,history,screen);
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},

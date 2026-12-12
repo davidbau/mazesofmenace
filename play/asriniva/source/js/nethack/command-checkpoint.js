@@ -96,6 +96,7 @@ export function captureCommand(program) {
     const descriptors = [...filesystem.descriptors].map(([fd, stream]) =>
         ({ fd, stream, position: stream.position, length: stream.node.bytes?.length }));
     const cwd = filesystem.currentPath, errno = env.libc.errno;
+    const stylusAllocation = env.engravingStylusAllocation;
     const rc = env.undoOptionsFile, changedOptionsFile = env.changedOptionsFile;
     if (rc && !rc.bytes) rc.bytes = rc.node.bytes.slice();
 
@@ -121,6 +122,7 @@ export function captureCommand(program) {
             }
         }
         if (!restoreStack()) return false;
+        env.engravingStylusAllocation = stylusAllocation;
         if (rc && rc !== env.undoOptionsFile) {
             filesystem.restoreFileBytes(rc.node, rc.bytes);
             env.undoOptionsFile = rc;
