@@ -328,11 +328,14 @@ function scatter(teams,history=null,bounds=null,at=null){
   ctx.font=`${F}px ${getComputedStyle(graphs).fontFamily}`;
   for(const d of dots)d.w=ctx.measureText(d.label).width;
   const POS=["right","left","below","above"],PREF={right:0,left:1,below:2,above:3};
-  const rect=(d,pos,dy=0)=>pos==="below"?{x0:d.x-d.w/2,x1:d.x+d.w/2,y0:d.y+6+dy,y1:d.y+6+F+dy}
-    :pos==="above"?{x0:d.x-d.w/2,x1:d.x+d.w/2,y0:d.y-6-F+dy,y1:d.y-6+dy}
+  // A label centered below or above its dot slides sideways to stay inside
+  // the plot when the dot is near its left or right edge.
+  const mid=d=>Math.min(Math.max(d.x,L+2+d.w/2),W-4-d.w/2);
+  const rect=(d,pos,dy=0)=>pos==="below"?{x0:mid(d)-d.w/2,x1:mid(d)+d.w/2,y0:d.y+6+dy,y1:d.y+6+F+dy}
+    :pos==="above"?{x0:mid(d)-d.w/2,x1:mid(d)+d.w/2,y0:d.y-6-F+dy,y1:d.y-6+dy}
     :{x0:pos==="left"?d.x-7-d.w:d.x+7,x1:pos==="left"?d.x-7:d.x+7+d.w,y0:d.y-0.6*F+dy,y1:d.y+0.4*F+dy};
-  const anchor=(d,pos,dy=0)=>pos==="below"?{x:d.x,y:d.y+5+F+dy,a:"middle"}
-    :pos==="above"?{x:d.x,y:d.y-9+dy,a:"middle"}
+  const anchor=(d,pos,dy=0)=>pos==="below"?{x:mid(d),y:d.y+5+F+dy,a:"middle"}
+    :pos==="above"?{x:mid(d),y:d.y-9+dy,a:"middle"}
     :{x:pos==="left"?d.x-7:d.x+7,y:d.y+F/3+dy,a:pos==="left"?"end":"start"};
   // Two labels whose ends merely touch (a few pixels) do not count as overlapping.
   const TOUCH=4;
