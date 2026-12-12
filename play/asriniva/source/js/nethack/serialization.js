@@ -1,7 +1,6 @@
 // Standalone transport for the unchanged SFBASE/SFSTRUCT implementations.
 import { createNativeSfbase } from './native/sfbase.js';
 import { createOptimizedSfbaseEnvironment } from './bindings/sfbase.js';
-import * as sfstruct from '../ported/sfstruct.js';
 import { createNativeSfstruct } from './native/sfstruct.js';
 import { initializeSfstruct } from './bindings/sfstruct.js';
 import { address } from './memory-services.js';
@@ -123,10 +122,7 @@ export function enableSerialization(environment, layouts) {
         program: () => environment.requireGlobal('program_state'),
         setExt: (input, p) => memory.view.setBigUint64(tables[8 + input] + S.procs_ext, BigInt(p),
             true),
-        setProc: (input, index, p) => {
-            const keys = Object.keys((input ? sfstruct.historical_sfi_procs : sfstruct
-                    .historical_sfo_procs).fn),
-                field = keys[index].slice(3);
+        setProc: (input, index, p, field) => {
             const offset = S['proc_' + (field === 'genericptr' ? 'genericptr_t' : field)];
             if (offset === undefined) throw new Error(
                 'Missing measured serialization callback field');
@@ -134,11 +130,7 @@ export function enableSerialization(environment, layouts) {
             if (Object.hasOwn(historicalTokens, field)) historicalTokens[field][input] = BigInt(
             p);
         },
-        callback: (input, index) => {
-            const table = input ? sfstruct.historical_sfi_procs : sfstruct.historical_sfo_procs,
-                fn = Object.values(table.fn)[index];
-            const name = Object.entries(sfstruct).find(([, value]) => value === fn)?.[0];
-            if (!name) throw new Error('Missing translated historical serializer');
+        callback: (input, index, name, fn) => {
             const invoke = (file, value, tag, count) => structPolicy[name](baseEnv.nhfile(file),
                 value, tag, count);
             const token = functions.functionPointer(invoke, fn.length === 4 ? 'vpppi' : 'vppp');

@@ -3,7 +3,7 @@ import { installPendingTransfer, readPendingTransfer } from './extension-travel.
 import { sameModule } from './livesnap-import.js';
 import { installMapDescriptions, mapDescriptionExtension, readMapDescriptions } from './map-descriptions.js';
 
-export function attachExtensionSave(env) {
+export function attachExtensionSave(env, beforeSave) {
     const fs = env.filesystem;
     let restoring;
 
@@ -14,6 +14,7 @@ export function attachExtensionSave(env) {
     }
 
     env.captureSavedExtensions = () => {
+        beforeSave?.();
         const state = env.extensions?.exportState();
         const frozen = Array.from(env.livesnapLevels ?? [], ([id, part]) =>
             part instanceof Error ? [id, null, part.message] : [id, part]);

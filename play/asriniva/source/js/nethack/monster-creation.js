@@ -44,7 +44,7 @@ export function enableMonsterCreation(environment, layouts, selection) {
         void value;
     };
     const context = layout => {
-        const local = Object.create(env);
+        const local = Object.create(null);
         for (const [key, value] of Object.entries(layout)) {
             let owner = env,
                 descriptor;
@@ -58,7 +58,7 @@ export function enableMonsterCreation(environment, layouts, selection) {
                 continue;
             Object.defineProperty(local, key, { value, writable: true, configurable: true });
         }
-        return local;
+        return Object.setPrototypeOf(local, env);
     };
     Object.assign(env, L, {
         min: Math.min,

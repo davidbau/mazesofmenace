@@ -109,7 +109,7 @@ const MONSTER_COLUMNS = [
     col(MONS_MCONVEYS),
     [MONS_MATTK, (t) => t.mattk],
     [MON_HAS_WEAP_ATK, (t) => Number(t.mattk.some((a) => a.aatyp === ATTACK_TYPE.weapon))],
-    [MONS_MSOUND, (t, like) => (t.sound ? SOUND[t.sound] : MONS_MSOUND[like])],
+    col(MONS_MSOUND, 'sound'),
     [MONS_PMNAMES, (t) => [null, null, t.name]],
     [corpsePack.names, (t) => t.name],
     col(corpsePack.cwt, 'weight'),
@@ -155,7 +155,8 @@ function monster_type(spec) {
             throw new Error(`${spec.id} repeats a resistance`);
         row[MONS_ROW.mresists] = spec.resistances.reduce((bits, word) => bits | (1 << named(RESISTANCE, word, 'resistance')), 0);
     }
-    if (spec.sound !== undefined) named(SOUND, spec.sound, 'sound');
+    // Resolve the sound override once, as object_type does for material.
+    if (spec.sound !== undefined) type.sound = named(SOUND, spec.sound, 'sound');
     if (spec.color !== undefined) type.mcolor = color_of(spec.color);
     const none = { aatyp: 0, adtyp: 0, damn: 0, damd: 0 };
     if (spec.attacks !== undefined && (!Array.isArray(spec.attacks) || spec.attacks.length > NATTK))

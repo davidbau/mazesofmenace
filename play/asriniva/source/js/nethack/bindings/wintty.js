@@ -104,6 +104,14 @@ export function createWinttyEnvironment(services,L,state){
         }
     }
     C.ptrAdd=(p,count,t)=>{
+        if (Number.isSafeInteger(p) && p >= 0 && Number.isSafeInteger(count)) {
+            const offset = count * size(t), at = p + offset;
+            if (Number.isSafeInteger(offset) && Number.isSafeInteger(at) && at >= 0) {
+                if (!at) return 0;
+                const type = canonical(t);
+                return schema.records[type] ? record(at,type) : at;
+            }
+        }
         count=BigInt(count);if(isTable(p))return tablePointer(p.table,p.index+Number(count),p.type);
         const at=BigInt.asUintN(64,raw(p)+count*BigInt(size(t)));
         return ptr(at,t);
@@ -114,8 +122,18 @@ export function createWinttyEnvironment(services,L,state){
         else{x=raw(a);y=raw(b);}
         switch(op){case'==':return Number(x===y);case'!=':return Number(x!==y);case'<':return Number(x<y);case'>':return Number(x>y);case'<=':return Number(x<=y);case'>=':return Number(x>=y);default:throw Error('WINTTY pointer comparison');}
     };
-    C.deref=(p,t)=>t.includes('(')&&!t.includes('(*')?raw(p):isTable(p)?p.table[p.index]:read(p,t);
-    C.store=(p,t,v)=>{if(isTable(p)){p.table[p.index]=v;return v;}return write(p,t,v);};
+    C.deref=(p,t)=>{
+        if ((t === 'char' || t === 'const char') && Number.isSafeInteger(p) && p >= 0) return dv().getInt8(p);
+        return t.includes('(')&&!t.includes('(*')?raw(p):isTable(p)?p.table[p.index]:read(p,t);
+    };
+    C.store=(p,t,v)=>{
+        if (t === 'char' && Number.isSafeInteger(p) && p >= 0 && typeof v === 'number') {
+            const view = dv();
+            view.setInt8(p,v);
+            return view.getInt8(p);
+        }
+        if(isTable(p)){p.table[p.index]=v;return v;}return write(p,t,v);
+    };
     C.reference=(p,t)=>({address:address(p),get value(){return C.deref(p,t);},set value(v){C.store(p,t,v);}});
     C.fieldRef=(o,f)=>{
         f=schema.fieldAliases[recordType(o)]?.[f]??f;

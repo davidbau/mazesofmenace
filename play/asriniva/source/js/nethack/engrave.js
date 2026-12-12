@@ -41,10 +41,12 @@ export function nativeEngraveFor(environment, layouts) {
     const prototype = p => {
         const m = p.match(/^(.+?)\s*\((.*)\)$/);
         if (!m) throw Error('Review ENGRAVE prototype ' + p);
-        return {
-            ret: m[1],
-            args: m[2].split(',').map(s => s.trim()).filter(s => s && s !== 'void')
-        };
+        const args = m[2].split(',').map(s => s.trim()).filter(s => s && s !== 'void');
+        return {ret:m[1], convert:args.map(type => {
+            const canonical = ctypes.canonical(type), target = canonical.replace(/\s*\*$/, '');
+            return canonical.endsWith('*') && ctypes.isRecord(target)
+                ? v => state.nativeRecords.record(target, v) : v => scalar(type, v);
+        })};
     };
     const local = {
         moduleKey: environment,
@@ -62,16 +64,10 @@ export function nativeEngraveFor(environment, layouts) {
         }
     };
     for (const [n, p] of Object.entries(abi.dependencies)) {
-        const row = prototype(p),
-            arguments_ = row.args.map(type => {
-                const canonical = ctypes.canonical(type),
-                    target = canonical.replace(/\s*\*$/, '');
-                return canonical.endsWith('*') && ctypes.isRecord(target) ? v => state.nativeRecords
-                    .record(target, v) : v => scalar(type, v);
-            });
+        const row = prototype(p);
         local[n] = (...args) => {
             const fn = resolve(n),
-                values = args.map((v, i) => arguments_[i](v));
+                values = args.map((v, i) => row.convert[i](v));
             if (fn.nativeState === state && fn.nativeDirect) return fn(...values);
             return scalar(row.ret, state.boundary(fn, ...values.map(v => v?.address ?? v)));
         };
@@ -111,7 +107,7 @@ export function nativeEngraveFor(environment, layouts) {
     function callback(n, sig) {
         if (environment.hasFunction(n)) return environment.functionPointer(n, sig);
         if (!callbacks.has(n)) callbacks.set(n, environment.functionPointer('engrave::' + n, sig, (...args) =>
-            call(n, args)));
+            functions[n](...args)));
         return callbacks.get(n);
     }
     local.getobj = (prompt, flags) => resolve('getobj')(text(prompt), callback('stylus_ok', 'ip'), transport
@@ -128,23 +124,13 @@ export function nativeEngraveFor(environment, layouts) {
     const policies = createNativeEngrave(context);
     context.bindNamespace(policies);
 
-    function call(n, args, nativeValues = false) {
-        const p = abi.public[n] ?? ({
-            stylus_ok: 'int (struct obj *)',
-            engrave: 'int (void)'
-        })[n];
-        if (!p) throw Error('Unknown native ENGRAVE export ' + n);
-        const row = prototype(p),
-            saved = state.depth ? undefined : transport.stackSave();
+    function call(n, row, args, nativeValues = false) {
+        const saved = state.depth ? undefined : transport.stackSave();
         state.enter();
         try {
             args = args.map((v, i) => {
                 if (n === 'engr_stats' && (i === 2 || i === 3)) return context.longPointer(v);
-                const type = row.args[i],
-                    canonical = ctypes.canonical(type),
-                    target = canonical.replace(/\s*\*$/, '');
-                return canonical.endsWith('*') && ctypes.isRecord(target) ? state.nativeRecords
-                    .record(target, v) : scalar(type, v);
+                return row.convert[i](v);
             });
             const value = policies[n](...args);
             return nativeValues ? value : scalar(row.ret, value?.address ?? value);
@@ -154,9 +140,11 @@ export function nativeEngraveFor(environment, layouts) {
         }
     }
     const functions = {};
-    for (const name of [...Object.keys(abi.public), 'stylus_ok', 'engrave']) {
-        const fn = (...args) => call(name, args),
-            direct = (...args) => call(name, args, true);
+    const signatures = {...abi.public, stylus_ok:'int (struct obj *)', engrave:'int (void)'};
+    for (const [name, signature] of Object.entries(signatures)) {
+        const row = prototype(signature);
+        const fn = (...args) => call(name, row, args),
+            direct = (...args) => call(name, row, args, true);
         for (const entry of [fn, direct]) {
             entry.nativeState = state;
             entry.nativeDirect = true;

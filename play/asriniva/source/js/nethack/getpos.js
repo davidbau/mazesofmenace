@@ -245,6 +245,11 @@ export function enableGetpos(environment, layouts) {
         cliparound: (x, y) => window('win_cliparound', 'vii', transport.int(x), transport.int(y))
     });
     let context, native;
+    const cursorFields = Object.keys(source.getpos_initial_state);
+    environment.captureGetpos = () => {
+        const saved = context ? Object.fromEntries(cursorFields.map(key => [key,context[key]])) : source.getpos_initial_state;
+        return () => { if (context) Object.assign(context,saved); };
+    };
 
     function call(name, ...args) {
         if (typeof source[name] !== 'function') throw new Error('Unknown GETPOS source ' + name);

@@ -26,7 +26,8 @@ export function createSelvarEnvironment(services, layout, state,servicePrototype
     const address = value => Number(value?.address ?? value ?? 0);
     const global = index => address(services.global(index));
     let dataView,signedBytes;
-    const view=fixedProvider?()=>services.dataView():()=>{const buffer=services.heap().buffer;if(dataView?.buffer!==buffer)dataView=new DataView(buffer);return dataView;};
+    const heap = fixedProvider ? services.heap.bind(services) : () => services.heap();
+    const view=fixedProvider?services.dataView.bind(services):()=>{const buffer=services.heap().buffer;if(dataView?.buffer!==buffer)dataView=new DataView(buffer);return dataView;};
     const pointer = at => CAdapter.readPointerNumber(view,at);
     const int = v => CAdapter.signedInt(v);
     const coordxy = v => int(v) << 16 >> 16;
@@ -95,8 +96,8 @@ export function createSelvarEnvironment(services, layout, state,servicePrototype
         return result;
     }
     const env = { ...layout, selvarState: state,
-        get HEAP8() { const buffer=services.heap().buffer;if(signedBytes?.buffer!==buffer)signedBytes=new Int8Array(buffer);return signedBytes; },
-        get HEAPU8() { return services.heap(); },
+        get HEAP8() { const buffer=heap().buffer;if(signedBytes?.buffer!==buffer)signedBytes=new Int8Array(buffer);return signedBytes; },
+        get HEAPU8() { return heap(); },
         int, coordxy, char, long, selection, rect, room, coordArray,
         longToFloat(value) {
             let n = long(value), sign = 1;

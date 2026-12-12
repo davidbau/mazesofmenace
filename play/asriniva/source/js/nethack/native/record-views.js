@@ -170,7 +170,8 @@ export function createNativeRecordViews(environment) {
         } else if (field.bits === undefined && !field.record && smallWidths[scalars[scalar]]) {
             const kind = scalars[scalar],
                 bytes = smallWidths[kind],
-                normalize = normalizers[kind];
+                normalize = normalizers[kind],
+                write = DataView.prototype['set' + kind];
             result = {
                 enumerable: true,
                 get() {
@@ -181,9 +182,7 @@ export function createNativeRecordViews(environment) {
                 set(v) {
                     const at = this[storageAddress] + offset;
                     v = normalize(v);
-                    if (!littleHost || arena[kind][at / bytes] === undefined) memory.view['set' +
-                        kind](at, v, true);
-                    else arena[kind][at / bytes] = v;
+                    write.call(memory.view, at, v, true);
                 }
             };
         }

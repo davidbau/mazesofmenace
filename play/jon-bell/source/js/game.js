@@ -31,11 +31,9 @@ for (const [alias, field] of Object.entries({
 // identity across reuse: stale light-source pointers then read the new object.
 export let freed_obj_chunks = [];
 stateRoot(() => freed_obj_chunks, saved => { freed_obj_chunks = saved; });
-export function newobj(...fields) {
+export function newobj(fields, overrides) {
     const chunk = freed_obj_chunks.pop(); /* malloc reuses a freed chunk */
-    const obj = fields.length === 1 ? { __proto__: objProto, ...fields[0] }
-        : fields.length === 2 ? { __proto__: objProto, ...fields[0], ...fields[1] }
-        : Object.assign({ __proto__: objProto }, ...fields);
+    const obj = { __proto__: objProto, ...fields, ...overrides };
     if (chunk) chunk.occupant = obj;
     return obj;
 }

@@ -34,6 +34,10 @@ function restoreHeapRange(memory, start, pages) {
     }
 }
 
+function copyFreeList(ranges) {
+    return ranges.map(({address, capacity}) => ({address, capacity}));
+}
+
 function copyRngState(state) {
     const rnglist = state.rnglist.map(stream => {
         const rng = stream.rng_state;
@@ -62,6 +66,7 @@ export function captureCommand(program) {
     const mealHunger = env.savedMealHunger;
     const bindingChanges = env.commandBindingChanges?.size ? [...env.commandBindingChanges] : undefined;
     const restoreRegexHandles = env.captureRegexHandles();
+    const restoreGetpos = env.captureGetpos();
     const restoreHiliteMenu = env.captureHiliteMenu();
     const conduct = env.undoConduct;
     const glyphPreferences=env.customGlyphPreferences;
@@ -74,7 +79,7 @@ export function captureCommand(program) {
     const unchanged = previous && !previous.added.size && !previous.resized.size;
     const live = unchanged ? previous.live : new Map(memory.live);
     const sizes = unchanged ? previous.sizes : Uint32Array.from(live.values(), block => block.size);
-    const free = structuredClone(memory.available);
+    const free = copyFreeList(memory.available);
     const trackAllocations = () => ({ live, sizes, added: new Set(), resized: new Map() });
     memory.commandAllocationChanges = trackAllocations();
     const rng = env.state('rnd'), randomState = copyRngState(rng);
@@ -145,6 +150,7 @@ export function captureCommand(program) {
         env.savedMealHunger = mealHunger;
         env.commandBindingChanges = bindingChanges && new Map(bindingChanges);
         restoreRegexHandles();
+        restoreGetpos();
         restoreHiliteMenu();
         env.undoConduct = conduct;
         env.customGlyphPreferences=glyphPreferences;
@@ -162,7 +168,7 @@ export function captureCommand(program) {
             for (const block of live.values()) block.size = sizes[index++];
             memory.commandAllocationChanges = trackAllocations();
         }
-        memory.available = structuredClone(free);
+        memory.available = copyFreeList(free);
         Object.assign(rng, copyRngState(randomState));
         Object.assign(owner.plineState, messages);
         owner.repeatCommands.entries = structuredClone(repeat);

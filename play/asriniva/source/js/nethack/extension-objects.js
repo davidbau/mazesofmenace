@@ -181,7 +181,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (!type || !type.key.startsWith('mod:'+owner+':')) throw TypeError('Unknown monster '+spec?.id);
         if (!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20) throw TypeError('Invalid monster position');
         if (spec.inventory !== undefined && !Array.isArray(spec.inventory)) throw TypeError('Invalid monster inventory');
-        const inventory=(spec.inventory ?? []).map(item => {
+        const inventory=Array.from(spec.inventory ?? [], item => {
             if (item?.artifact !== undefined) throw TypeError('Unexpected inventory artifact');
             return {item,index:objectType(owner,item).cIndex};
         });

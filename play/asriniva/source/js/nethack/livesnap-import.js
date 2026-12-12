@@ -12,8 +12,8 @@ import { createNativeRecordViews } from './native/record-views.js';
 import { decodeNativeText, encodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, reservedLuaStream, savedLedger } from './livesnap-state.js';
 import { cemeteryBytesExtension, levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
-import { writeOptions } from './livesnap-options.js';
+import { displayedPowerExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
+import { configOptionsExtension, crashOptionsExtension, writeCrashOptions, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension, writeOptions } from './livesnap-options.js';
 import { tutorialAlignmentCache, writeContext } from './livesnap-context.js';
 import { annotationBytesExtension, fruitBytesExtension, nativeSpelling, overviewFallbackExtension, transferWorld, typeNameBytesExtension } from './livesnap-world.js';
 import { validateDocuments, validateReferences } from './livesnap-validation.js';
@@ -75,7 +75,7 @@ export function sameModule(installed, saved) {
             typeof saved.files[name] === 'string' && installed.files[name] === saved.files[name]);
 }
 
-export function validateLivesnap(record, config = record?.config, {ownedLevels = false} = {}) {
+export function validateLivesnap(record, config = record?.config, {ownedLevels = false, privateLevelSchemas} = {}) {
     requireValue(closed(record, ['format', 'config', 'settings', 'game']) &&
         record.format === 'mazes-phase2-session-3', 'session envelope');
     const saved = record.config;
@@ -141,12 +141,24 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const presentation = own(manifest, 'presentation')
         ? part(manifest.presentation, 'presentation', 'nethack-livesnap-presentation-1') : undefined;
     requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
-    validateDocuments(manifest,global,levels,presentation);
+    validateDocuments(manifest,global,levels,presentation,privateLevelSchemas);
+    const power=presentation?.extensions?.[displayedPowerExtension];
+    if (power!==undefined)
+        requireValue(closed(power,['current']) && Number.isInteger(power.current) && (power.current|0)===power.current &&
+            power.current!==global.hero.energy.current, 'displayed power');
+    const {castleTune, remainingOracles = [], immediateKiller} = global.progress;
+    requireValue(castleTune === '' || /^[A-G]{5}$/.test(castleTune), 'castle tune');
+    requireValue(!remainingOracles.length || (remainingOracles[0] === 'scornful oracle' &&
+        new Set(remainingOracles).size === remainingOracles.length), 'remaining oracle order');
+    requireValue(immediateKiller?.name !== '', 'empty immediate killer');
     requireValue(global.player.gameSeed === String(saved.seed), 'player game seed');
     const lua = global.rng.lua;
     requireValue(Object.entries(reservedLuaStream(saved.seed)).every(([key,value]) => Array.isArray(value)
         ? value.every((word,i) => word === lua[key][i]) : value === lua[key]), 'reserved Lua RNG stream');
-    for (const counter of [global.time.moves, global.identity.heroSequence]) {
+    const ctx = global.commandContext;
+    for (const counter of [global.time.moves, global.identity.heroSequence, ctx.lastBoulderPushMessageMove,
+        ctx.lastMonsterCombatNoiseMove, ctx.lastWarningWailMove, ctx.lastShopkeeperFollowMessageMove,
+        ctx.lastShopkeeperPickComplaintMove ?? 0]) {
         const value = BigInt(counter);
         requireValue(BigInt.asIntN(64, value) === value, 'turn counter outside native range');
     }
@@ -167,15 +179,23 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     }
     for (const level of levels) {
         checkLevelAddress(level.identity);
+        requireValue(level.levelId === manifest.currentLevel || level.waterLevel?.heroSteeringBubble == null,
+            'steering bubble on an inactive level');
+        requireValue(!level.map.columns.room?.some(id => id !== null && !own(level.rooms ?? {}, id)),
+            'unresolved tile room ID');
         const {fountainCount, sinkCount, temperature} = level.flags;
         requireValue(fountainCount <= 255 && sinkCount <= 255 && temperature >= -128 && temperature <= 127,
             'level flags outside native byte range');
+        const deadline = BigInt(level.flags.stasisUntilMove);
+        requireValue(BigInt.asIntN(64, deadline) === deadline, 'level stasis deadline outside native range');
         const memory = level.map.memory;
         requireValue(!memory.objectColor?.some((color, i) => color !== null && memory.object?.[i] == null),
             'remembered object color without an object');
         const {capacity,count,nextIndex,slots} = level.heroTrack;
         requireValue(capacity === 100 && slots.length === capacity && count <= capacity && nextIndex <= capacity,
             'hero track bounds');
+        requireValue(!slots.some(([x,y]) => x < -32768 || x > 32767 || y < -32768 || y > 32767),
+            'hero track coordinate outside native range');
         // The native cursor can point one past the final slot until the next move wraps it.
         for (let i = 0; i < capacity - count; i++) {
             const [x,y] = slots[(nextIndex + i) % capacity];
@@ -327,7 +347,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     validateReferences(manifest,parts);
     validateTimers(global,levels,manifest.currentLevel);
     validateLights(global,levels,manifest.currentLevel);
-    return { config, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, ownedLevels, currentLevel: parts[manifest.currentLevel], presentation };
+    return { config, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, ownedLevels, currentLevel: parts[manifest.currentLevel], presentation, displayedPower:power?.current };
 }
 
 function initializeRuntime(env, saved) {
@@ -601,6 +621,10 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     G('gy').youmonst.cham=hero.mcham;
     env.resolve('set_uasmon')();
     if (saved.wizardFlags) Object.assign(G('iflags','struct instance_flags'), saved.wizardFlags);
+    else if (global.extensions?.[wizardOptionsExtension]) {
+        const flags = G('iflags','struct instance_flags');
+        for (const [name,value] of Object.entries(global.extensions[wizardOptionsExtension])) flags[wizardOptionFields[name]] = Number(value);
+    }
     env.resolve('reset_glyphmap')(2);
     env.resolve('max_rank_sz')();
     env.resolve('vision_reset')();
@@ -625,11 +649,34 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     }
     program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(saved.global.history.pendingDelayedShapeChange ?? 'none');
     writeOptions(env,saved.global.gameplayFlags);
-    // Both options menus finish by applying and clearing their pending visual changes.
+    // Options menus and bound toggles finish by applying and clearing pending visual changes.
+    const toggles = saved.global.history.pendingMessage?.text.split('  ')
+        .map(message => /^'([a-z_]+)' option toggled (on|off)\.$/.exec(message));
+    const confirmed = toggles?.every(Boolean);
     if (saved.global.commandContext.repeatCommand?.some(entry => entry.kind === 'command'
-        && (entry.command === 'options' || entry.command === 'optionsfull'))) {
+        && (entry.command==='options' || entry.command==='optionsfull' || (confirmed && entry.command==='toggle')))) {
         const options = gameGlobals(env)('go');
         options.opt_need_redraw = options.opt_need_glyph_reset = 0;
+        if (confirmed) {
+            const flags = gameGlobals(env)('iflags','struct instance_flags');
+            for (const [,name,value] of toggles) {
+                if (name==='null') gameGlobals(env)('flags','struct flag').null=Number(value==='on');
+                else if (name==='bgcolors') flags.bgcolors=Number(value==='on');
+                else if (saved.global.gameplayFlags.debugMode && !saved.wizardFlags && !saved.global.extensions?.[wizardOptionsExtension]
+                    && Object.hasOwn(wizardOptionFields,name)) flags[wizardOptionFields[name]] = Number(value === 'on');
+            }
+        }
+    }
+    const crashOptions=saved.global.extensions?.[crashOptionsExtension];
+    if (crashOptions) writeCrashOptions(env,crashOptions);
+    const ttyOptions=saved.global.extensions?.[ttyOptionsExtension];
+    if (ttyOptions) gameGlobals(env)('flags','struct flag').null=Number(ttyOptions.nullPadding);
+    const mapOptions=saved.global.extensions?.[mapOptionsExtension];
+    if(mapOptions){
+        const G=gameGlobals(env), options=G('go');
+        G('iflags','struct instance_flags').bgcolors=Number(mapOptions.backgroundColors);
+        options.opt_need_redraw=Number(mapOptions.pendingRedraw);
+        options.opt_need_glyph_reset=Number(mapOptions.pendingGlyphReset);
     }
     writeContext(env,saved.global.commandContext,actors,saved.global.extensions?.[tutorialAlignmentCache]);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
@@ -639,7 +686,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     try {
         if (saved.utf8Shadow) env.restoreUtf8ShadowCell = restoreUtf8Shadow(env, saved.utf8Shadow);
         if (hero) hero.uen = saved.displayedPower;
-        writePresentation(env,saved.presentation,saved.global,saved.messageWriteSlot,saved.statusHighlights);
+        writePresentation(env,saved.presentation,saved.global,saved.messageWriteSlot);
     } finally {
         env.restoreUtf8ShadowCell = undefined;
         if (hero) hero.uen = saved.global.hero.energy.current;
@@ -651,6 +698,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         writeMap(levelState.level,levelState.lastseentyp,saved.currentLevel.map);
         writeRng(env,saved.global.rng);
     }
+    env.restoreConfigOptions(saved.global.extensions?.[configOptionsExtension]?.names ?? []);
     env.resolve('nomux_capture_write_input_boundary')();
     if (saved.enabledModules.length) env.restoreReflections(undefined,saved.currentLevel.extensions?.[reflectionBacking]);
     return program.terminal.frames.at(-1);

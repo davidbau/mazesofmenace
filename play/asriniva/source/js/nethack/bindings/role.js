@@ -14,7 +14,16 @@ export function createRoleEnvironment(services,layout,state){
  const scalar=(o,k,at,kind)=>Object.defineProperty(o,k,{get(){return view()['get'+kind](at(),true);},set(v){view()['set'+kind](at(),kind.startsWith('Big')?BigInt(v):Number(v),true);}});
  const ptr=(o,k,at,wrap=v=>v)=>Object.defineProperty(o,k,{get(){return wrap(pointer(at()));},set(v){view().setBigUint64(at(),typeof v==='string'?BigInt(services.literal(v)):raw(v),true);}});
  function record(value,type){const at=address(value);if(!at)return 0;const o={address:at};for(const[k,kind]of Object.entries(schema[type][1])){const f=at+layout[type+'_'+k];if(kind==='ptr')ptr(o,k,()=>f,type==='mon'&&k==='data'?p=>record(p,'pm'):v=>v);else if(kind==='rank9')o[k]=indexed(i=>record(f+i*layout.nameSize,'name'));else if(kind==='i16x6')o[k]=indexed(i=>view().getInt16(f+i*2,true),(i,v)=>view().setInt16(f+i*2,v,true));else if(schema[kind])o[k]=record(f,kind);else {if(layout[type+'_'+k+'_size']!==Number(kind.match(/\d+/)[0])/8)throw new Error('Review role field '+type+'_'+k);scalar(o,k,()=>f,kind);}}return o;}
- const table=(type,index,count)=>{const arr=indexed(i=>record(address(services.storage(index))+i*layout[type+'Size'],type));Object.defineProperty(arr,'length',{value:layout[count]});return arr;};
+ const table=(type,index,count)=>{
+  const rows=new Array(layout[count]), size=layout[type+'Size'];
+  const arr=indexed(i=>{
+   const at=address(services.storage(index))+i*size;
+   if(i<0||i>=rows.length)return record(at,type);
+   if(rows[i]?.address!==at)rows[i]=record(at,type);
+   return rows[i];
+  });
+  Object.defineProperty(arr,'length',{value:rows.length});return arr;
+ };
  const roles=table('role',0,'roleCount'),races=table('race',1,'raceCount'),genders=table('gender',2,'genderCount'),aligns=table('align',3,'alignCount');
  const gu={urole:record(global(0)+layout.gu_role,'role'),urace:record(global(0)+layout.gu_race,'race')},gr={rfilter:{}},svp={plname:global(2)+layout.plname,pl_character:global(2)+layout.pl_character},gp={},sysopt={},flags={},iflags={},program_state={},cg={zeroany:record(global(8)+layout.zeroany,'any')};
  scalar(gr.rfilter,'mask',()=>global(1)+layout.gr_mask,'Int16');gr.rfilter.roles=indexed(i=>view().getInt8(global(1)+layout.gr_roles+i),(i,v)=>view().setInt8(global(1)+layout.gr_roles+i,v));scalar(gr,'role_post_attribs',()=>global(1)+layout.gr_post,'Int8');gr.role_pa=indexed(i=>view().getInt8(global(1)+layout.gr_pa+i),(i,v)=>view().setInt8(global(1)+layout.gr_pa+i,v));

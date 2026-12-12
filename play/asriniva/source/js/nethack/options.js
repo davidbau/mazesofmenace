@@ -1,6 +1,7 @@
 import { createNativeMessageFilter } from './native/message-filter.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { createNativeRecordViews } from './native/record-views.js';
+import { readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
 // Unchanged OPTIONS adapter owns its initializer tables and option policies.
 import abi from './options-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
@@ -223,6 +224,20 @@ export function enableOptions(environment, layouts) {
         exports.initoptions = () => {
             initialize();
             if (environment.phase2) {
+                environment.configuredWizardOptions = readWizardOptions(environment);
+                const marks = environment.requireGlobal('options.opt_set_in_config');
+                const initial = memory.HEAPU8.slice(marks, marks + L.OPTCOUNT);
+                const optionNames = context.readOptionNames();
+                environment.changedConfigOptions = () => optionNames.filter((_, i) => !initial[i] && memory.HEAPU8[marks+i]);
+                environment.restoreConfigOptions = names => {
+                    const selected = new Set(names);
+                    memory.HEAPU8.set(initial, marks);
+                    for (const [i,name] of optionNames.entries()) if (selected.delete(name)) memory.HEAPU8[marks+i]=1;
+                    if (selected.size) throw TypeError('Unknown Livesnap configured option');
+                };
+                environment.configuredCrashOptions = readCrashOptions(environment);
+                environment.configuredNullPadding = Boolean(nativeViews.record('struct flag', environment.requireGlobal('flags')).null);
+                environment.configuredMapOptions = readMapOptionState(environment);
                 const fruit = nativeViews.record('struct instance_globals_f', environment.requireGlobal('gf')).ffruit;
                 if (fruit) environment.configuredFruit = {id:'fruit:'+fruit.fid, bytes:memory.readString(fruit.fname.address)};
             }

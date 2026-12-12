@@ -96,27 +96,31 @@ export function restoreUtf8Shadow(env, bytes) {
     };
 }
 
-export function captureUndoStatus(env, saved) {
-    const G = gameGlobals(env);
-    const power = G('gb').blstats[G('gn').now_or_before_idx][layouts.botl.BL_ENE].rawval.a_int;
-    if (power !== saved.global.hero.energy.current) saved.displayedPower = power;
-    if (saved.presentation?.displayOptions?.statusHighlightTurns) saved.statusHighlights = captureStatusHighlights(env);
-}
+export const statusHighlightsExtension = 'org.nethack.tty-status-highlights';
+export const displayedPowerExtension = 'org.nethack.tty-displayed-power';
 
-export function captureStatusHighlights(env) {
+function captureStatusHighlights(env) {
     const gb=gameGlobals(env)('gb'), fields=[];
     for (let index=0;index<layouts.botl.MAXBLSTATS;index++) {
         const field=gb.blstats[0][index], rule=field.hilite_rule;
         if (rule && rule.behavior===layouts.botl.BL_TH_UPDOWN)
-            fields.push({index, relation:rule.rel, color:rule.coloridx, time:field.time, changed:field.chg});
+            fields.push({index, relation:rule.rel, color:rule.coloridx, time:String(field.time), changed:field.chg});
     }
-    if (fields.length) return {moves:gb.bl_hilite_moves,fields};
+    if (fields.length) return {moves:String(gb.bl_hilite_moves),fields};
 }
 
 function restoreStatusHighlights(env,G,saved) {
     const gb=G('gb'), current=gb.blstats[G('gn').now_or_before_idx], update=env.resolve('tty_status_update');
-    gb.bl_hilite_moves=saved.moves;
+    const turn = value => typeof value==='string' && value.length<=20 && /^-?(0|[1-9]\d*)$/.test(value)
+        && BigInt.asIntN(64,BigInt(value)).toString()===value;
+    if (!turn(saved?.moves) || !Array.isArray(saved.fields) || !saved.fields.length || saved.fields.length>layouts.botl.MAXBLSTATS)
+        throw Error('Invalid Livesnap status highlight timers');
+    gb.bl_hilite_moves=BigInt(saved.moves);
+    let previous=-1;
     for (const {index,relation,color,time,changed} of saved.fields) {
+        if (!Number.isInteger(index) || index<=previous || index>=layouts.botl.MAXBLSTATS || !turn(time) || (changed!==0 && changed!==1))
+            throw Error('Invalid Livesnap status highlight field');
+        previous=index;
         let rule=gb.blstats[0][index].thresholds;
         while (rule && !(rule.behavior===layouts.botl.BL_TH_UPDOWN && rule.rel===relation && rule.coloridx===color))
             rule=rule.next;
@@ -124,7 +128,7 @@ function restoreStatusHighlights(env,G,saved) {
         for (const bank of [0,1]) {
             const field=gb.blstats[bank][index];
             field.hilite_rule=rule;
-            field.time=time;
+            field.time=BigInt(time);
             field.chg=changed;
         }
         const field=current[index];
@@ -221,12 +225,18 @@ export function readPresentation(env,history,screen) {
     if(names[0].name)displayOptions.primarySymbolSet=env.memory.readString(names[0].name);
     if(names[1].name)displayOptions.rogueSymbolSet=env.memory.readString(names[1].name);
     transferSymbolOptions(env,displayOptions,false);
+    const highlights=displayOptions.statusHighlightTurns && captureStatusHighlights(env);
+    const power=G('gb').blstats[idx][layouts.botl.BL_ENE].rawval.a_int;
+    const extensions={};
+    if (highlights) extensions[statusHighlightsExtension]=highlights;
+    if (power!==G('u','struct you').uen) extensions[displayedPowerExtension]={current:power};
     return {format:'nethack-livesnap-presentation-1',schemaVersion:1,partId:'presentation',
+        ...Object.keys(extensions).length && {extensions},
         terminal:{columns:display.cols,rows:display.rows},messageWindow,drawnGlyphs,displayOptions,
         ...Object.keys(mapWindow).length&&{mapWindow},...storedTime!==G('svm').moves&&{statusTimeShown:String(storedTime)}};
 }
 
-export function writePresentation(env, presentation, global, writeSlot, highlights) {
+export function writePresentation(env, presentation, global, writeSlot) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
     function historyBytes(text, key, extension = messageBytesExtension) {
@@ -352,7 +362,8 @@ export function writePresentation(env, presentation, global, writeSlot, highligh
             call('timebot');
         } finally {svm.moves=moves;gu.update_all=update;}
     }
-    if (highlights) restoreStatusHighlights(env,G,highlights);
+    if (Object.hasOwn(presentation?.extensions??{},statusHighlightsExtension))
+        restoreStatusHighlights(env,G,presentation.extensions[statusHighlightsExtension]);
     const id=m.view.getInt32(env.requireGlobal('WIN_MESSAGE'),true);
     call('tty_clear_nhwindow',id);
     w.curx=w.cury=0n;

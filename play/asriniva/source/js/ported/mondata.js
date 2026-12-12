@@ -1002,15 +1002,15 @@ export function name_to_monplus(in_str, remainder_p, gender_name_var)
     }
 
     for (len.value = 0, i = C.LOW_PM; i < C.NUMMONS; i++) {
+      const speciesNames = C.mons[i].pmnames;
       for (mgend = C.MALE; mgend < C.NUM_MGENDERS; mgend++) {
-        let m_i_len;
-
-        if (!C.mons[i].pmnames[mgend])
+        const name = speciesNames[mgend];
+        if (!name)
             continue;
 
-        m_i_len = C.strlen(C.mons[i].pmnames[mgend]);
+        const m_i_len = C.strlen(name);
         if (m_i_len > C.size_t(len.value)
-            && !C.strncmpi(C.mons[i].pmnames[mgend], str, C.int(m_i_len))) {
+            && !C.strncmpi(name, str, C.int(m_i_len))) {
             if (m_i_len == slen) {
                 mntmp = i;
                 len.value = C.int(m_i_len);

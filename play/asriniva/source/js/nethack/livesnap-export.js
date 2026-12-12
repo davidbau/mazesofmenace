@@ -14,7 +14,7 @@ import { decodeNativeText,delayedShapeChanges,enums,enumKey,gameGlobals,readRng 
 import { overviewFallbackExtension, transferWorld } from './livesnap-world.js';
 import { readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
-import { readOptions } from './livesnap-options.js';
+import { configOptionsExtension, crashOptionsExtension, readCrashOptions, ttyOptionsExtension, mapOptionsExtension, readMapOptionState, readOptions, readWizardOptions, wizardOptionsExtension } from './livesnap-options.js';
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
 const ruleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
@@ -58,11 +58,27 @@ export function exportLivesnap(program,config,options) {
     return JSON.parse(serializeLivesnap(program,config,options));
 }
 
-export function serializeLivesnap(program,config,{inputSequence=0,screen}={}) {
+export function serializeLivesnap(program,config,{inputSequence=0,screen,omitInactive}={}) {
     const emptyEntityExtras = [];
     const env=program.environment,G=gameGlobals(env), f=G('flags','struct flag');
     const text=p=>decodeNativeText(env.memory.readString(p.address));
     const extensions={};
+    const configOptions=env.changedConfigOptions?.();
+    if (configOptions?.length) extensions[configOptionsExtension]={names:configOptions};
+    if (env.configuredCrashOptions) {
+        const changes=Object.entries(readCrashOptions(env)).filter(([key,value])=>value!==env.configuredCrashOptions[key]);
+        if (changes.length) extensions[crashOptionsExtension]=Object.fromEntries(changes);
+    }
+    if (env.configuredNullPadding !== undefined && Boolean(f.null) !== env.configuredNullPadding)
+        extensions[ttyOptionsExtension] = {nullPadding:Boolean(f.null)};
+    if(env.configuredMapOptions){
+        const state=readMapOptionState(env);
+        if(Object.keys(state).some(k=>state[k]!==env.configuredMapOptions[k]))extensions[mapOptionsExtension]=state;
+    }
+    if (f.debug && env.configuredWizardOptions) {
+        const overrides = Object.entries(readWizardOptions(env)).filter(([name,value]) => value !== env.configuredWizardOptions[name]);
+        if (overrides.length) extensions[wizardOptionsExtension] = Object.fromEntries(overrides);
+    }
     const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env,undefined,extensions);
     const backing = env.readReflectionBacking?.();
     if (backing) (level.extensions??={})[reflectionBacking] = backing;
@@ -148,6 +164,8 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen}={}) {
     for(const name of ['unix_username','configfile_path'])if(config[name]!==undefined)launch[name]=config[name];
     const modules=env.extensions?.enabledConfig();
     if(modules?.length)launch.jsModules=modules;
+    if (omitInactive) for (const [id,part] of parts)
+        if (id !== levelId && omitInactive(id,part)) parts.set(id,null);
     return JSON.stringify({format:'mazes-phase2-session-3',config:launch,settings:{historyEnabled:env.undoOptions().enabled},
         game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:{global,...Object.fromEntries(parts),presentation}}});
 }

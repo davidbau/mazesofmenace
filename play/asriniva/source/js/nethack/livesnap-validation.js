@@ -1,6 +1,8 @@
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { reflectionBacking } from './livesnap-glyph.js';
+import { displayedPowerExtension, statusHighlightsExtension } from './livesnap-presentation.js';
+import { configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
 import { mapDescriptionExtension } from './map-descriptions.js';
 import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
 import { customerNameBytes, monsterNameBytes, objectNameBytes, saddleHistory } from './livesnap-entities.js';
@@ -18,7 +20,8 @@ const punishmentMask = ballBit | chainBit;
 const weaponBit = maskFor(['primary weapon']), monsterMask = maskFor(monsterAggregateFlags);
 
 function validateHero(hero, objects, travel) {
-    const {reserved2, reserved3, reserved4} = hero.conduct;
+    const {reserved1, reserved2, reserved3, reserved4} = hero.conduct;
+    if (reserved1 < 0) throw TypeError('Invalid Livesnap negative undo count');
     if (reserved2 || reserved3 || reserved4) throw TypeError('Invalid Livesnap reserved conduct counter');
     const transition = hero.destinationType;
     const pending = transition.mechanism !== 'ordinary' || transition.removePortal || transition.deferred;
@@ -57,6 +60,19 @@ function validArrayItems(values, check) {
 function compile(modules) {
     const cache=new WeakMap();
     const additions=Object.fromEntries(groups.map(group=>[group,modules?.[group+'Types']??[]]));
+    const registries=new Map();
+    for (const [group,fields] of Object.entries({
+        object:['staticOverlays.objectDefinitions','knowledgeState.objectTypeKnowledge'],
+        objectAppearance:['staticOverlays.appearanceDefinitions'],
+        artifact:['progressState.artifacts'],
+        monster:['progressState.monsterVitality','knowledgeState.eggKnowledge','tutorialSuspension.monsterVitality','tutorialSuspension.eggKnowledge']
+    })) {
+        const keys=new Set([...ruleset.enums[group],...(additions[group]??[])].map(row=>row.key));
+        for (const path of fields) {
+            const [owner,field]=path.split('.');
+            registries.set(schema.$defs[owner].properties[field],{keys,complete:field!=='eggKnowledge'});
+        }
+    }
     function validator(node) {
         if(node.$ref){
             const check=validator(schema.$defs[node.$ref.split('/').at(-1)]);
@@ -78,7 +94,10 @@ function compile(modules) {
         const match=value=>check(value);
         cache.set(node,match);
         const tests=[];
-        if(node.type==='number')tests.push(Number.isFinite);
+        if(node.type==='integer'){
+            const min=node.minimum??-Infinity, max=node.maximum??Infinity;
+            tests.push(v=>Number.isInteger(v) && v>=min && v<=max);
+        }else if(node.type==='number')tests.push(Number.isFinite);
         else if(node.type){
             const types=Array.isArray(node.type)?node.type:[node.type];
             tests.push(v=>types.includes(jsonType(v)) || (types.includes('integer') && Number.isInteger(v)));
@@ -111,7 +130,7 @@ function compile(modules) {
             (v.length===decimalMax.length && v<=decimalMax));
         if(node.minLength!==undefined||node.maxLength!==undefined)tests.push(v=>typeof v!=='string'||
             ([...v].length>=(node.minLength??0) && [...v].length<=(node.maxLength??Infinity)));
-        if(node.minimum!==undefined||node.maximum!==undefined)tests.push(v=>typeof v!=='number'||
+        if(node.type!=='integer' && (node.minimum!==undefined||node.maximum!==undefined))tests.push(v=>typeof v!=='number'||
             (v>=(node.minimum??-Infinity) && v<=(node.maximum??Infinity)));
         if(node.items || node.minItems!==undefined || node.maxItems!==undefined || node.uniqueItems){
             const item=node.items?validator(node.items):()=>true;
@@ -121,9 +140,18 @@ function compile(modules) {
         if(node.properties||node.additionalProperties!==undefined||node.required||node.propertyNames){
             const props=new Map(Object.entries(node.properties??{}).map(([k,s])=>[k,validator(s)]));
             const extra=typeof node.additionalProperties==='object'?validator(node.additionalProperties):()=>node.additionalProperties!==false;
-            const allowed=node.propertyNames?validator(node.propertyNames):()=>true;
-            tests.push(v=>jsonType(v)!=='object'||((node.required??[]).every(k=>Object.hasOwn(v,k)) &&
-                Object.keys(v).every(k=>allowed(k)&&(props.get(k)??extra)(v[k]))));
+            const registry=registries.get(node);
+            if (registry) {
+                tests.push(v=>{
+                    if(jsonType(v)!=='object')return true;
+                    const keys=Object.keys(v);
+                    return (!registry.complete || keys.length===registry.keys.size) && keys.every(k=>registry.keys.has(k) && extra(v[k]));
+                });
+            } else {
+                const allowed=node.propertyNames?validator(node.propertyNames):()=>true;
+                tests.push(v=>jsonType(v)!=='object'||((node.required??[]).every(k=>Object.hasOwn(v,k)) &&
+                    Object.keys(v).every(k=>allowed(k)&&(props.get(k)??extra)(v[k]))));
+            }
         }
         check=tests.length===1 ? tests[0] : v=>tests.every(test=>test(v));
         cache.set(node,check);
@@ -132,7 +160,7 @@ function compile(modules) {
     return Object.fromEntries(['manifest','globalDocument','levelDocument','presentationDocument'].map(key=>[key,validator(schema.$defs[key])]));
 }
 let standard, lastModuleSchema;
-export function validateDocuments(manifest, global, levels, presentation) {
+export function validateDocuments(manifest, global, levels, presentation, privateLevelSchemas) {
     const modules=global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
     let checks;
     if (modules) {
@@ -141,7 +169,11 @@ export function validateDocuments(manifest, global, levels, presentation) {
         checks=lastModuleSchema.checks;
     } else checks=standard??=compile();
     for(const [kind,doc] of [['manifest',manifest],['globalDocument',global],...levels.map(level=>['levelDocument',level])]){
-        if(!checks[kind](doc))throw TypeError('Invalid Livesnap schema for '+(doc.partId??kind));
+        const check=checks[kind];
+        // Private checkpoints share level documents only after comparing their serialized contents.
+        if(kind==='levelDocument' && privateLevelSchemas?.get(doc)===check)continue;
+        if(!check(doc))throw TypeError('Invalid Livesnap schema for '+(doc.partId??kind));
+        if(kind==='levelDocument')privateLevelSchemas?.set(doc,check);
     }
     if(presentation && !checks.presentationDocument(presentation))throw TypeError('Invalid Livesnap schema for presentation');
 }
@@ -215,6 +247,43 @@ export function validateReferences(manifest,parts) {
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))throw TypeError('Invalid Livesnap timer position '+timer.id);
     function checkKitExtensionOwner(value,owner,part) {
+        if ((Object.hasOwn(value,statusHighlightsExtension) || Object.hasOwn(value,displayedPowerExtension)) && owner!==parts.presentation)
+            throw TypeError('Invalid Livesnap tty status owner');
+        if (Object.hasOwn(value,configOptionsExtension)) {
+            const state=value[configOptionsExtension], names=state?.names;
+            if (owner!==global || !Array.isArray(names) || !names.length || Object.keys(state).length!==1 ||
+                !names.every(name=>typeof name==='string') || new Set(names).size!==names.length)
+                throw TypeError('Invalid Livesnap configured options');
+        }
+        if (Object.hasOwn(value,crashOptionsExtension)) {
+            const state=value[crashOptionsExtension];
+            if (owner!==global || !state || typeof state!=='object' || !Object.keys(state).length)
+                throw TypeError('Invalid Livesnap crash options');
+            for (const [key,v] of Object.entries(state)) {
+                if (key==='crash_urlmax' && Number.isInteger(v) && (v===-1 || (v>=75 && v<=2147483647))) continue;
+                // parseoptions accepts at most BUFSZ/2 native bytes in one option.
+                if ((key==='crash_email' || key==='crash_name') &&
+                    (v===null || (typeof v==='string' && v.length<=128 && !/[^\x01-\xff]/.test(v)))) continue;
+                throw TypeError('Invalid Livesnap crash options');
+            }
+        }
+        if (Object.hasOwn(value,ttyOptionsExtension)) {
+            const state = value[ttyOptionsExtension];
+            if (owner !== global || typeof state?.nullPadding !== 'boolean' || Object.keys(state).length !== 1)
+                throw TypeError('Invalid Livesnap tty options');
+        }
+        if (Object.hasOwn(value,mapOptionsExtension)) {
+            const state=value[mapOptionsExtension];
+            if (owner!==global || !state || Object.keys(state).length!==3 ||
+                !['backgroundColors','pendingRedraw','pendingGlyphReset'].every(k=>typeof state[k]==='boolean'))
+                throw TypeError('Invalid Livesnap map options');
+        }
+        if (Object.hasOwn(value,wizardOptionsExtension)) {
+            const flags = value[wizardOptionsExtension];
+            if (owner!==global || !global.gameplayFlags.debugMode || !flags || typeof flags!=='object' || Array.isArray(flags)
+                || !Object.keys(flags).length || !Object.entries(flags).every(([k,v])=>Object.hasOwn(wizardOptionFields,k) && typeof v==='boolean'))
+                throw TypeError('Invalid Livesnap wizard options');
+        }
         if (Object.hasOwn(value,'ai.mazesofmenace.phase2.modules.v1') && owner!==global)
             throw TypeError('Invalid Livesnap module extension owner');
         if (Object.hasOwn(value,reflectionBacking) && (owner!==parts[manifest.currentLevel]
@@ -243,7 +312,8 @@ export function validateReferences(manifest,parts) {
             if ((Object.hasOwn(value,monsterNameBytes) || Object.hasOwn(value,customerNameBytes)) && parts[part].entities?.monsters?.[owner.id]!==owner
                 && !Object.values(parts[part].entities?.objects??{}).some(obj=>obj.extra.attachedMonster===owner))
                 throw TypeError('Invalid Livesnap monster name bytes owner');
-            Object.keys(value).forEach(k=>requirements.add(k));
+            // A reader can restore gameplay without transient tty status values.
+            for (const k of Object.keys(value)) if (k!==statusHighlightsExtension && k!==displayedPowerExtension) requirements.add(k);
             return; // Extension payloads own their internal identifiers.
         }
         if(Object.hasOwn(value,'$ref')){
@@ -265,8 +335,11 @@ export function validateReferences(manifest,parts) {
     for(const [part,doc] of Object.entries(parts)){
         if(doc.format==='nethack-livesnap-level-1'){
             validateCemetery(doc.entities.cemetery);
-            for(const damage of doc.entities.shopDamage??[])
+            for(const damage of doc.entities.shopDamage??[]){
                 if(!onMap(damage.position))throw TypeError('Invalid Livesnap shop damage position in '+part);
+                for(const value of [BigInt(damage.createdMove),BigInt(damage.repairCost)])
+                    if(BigInt.asIntN(64,value)!==value)throw TypeError('Livesnap shop damage outside native range in '+part);
+            }
             let lastPile = -1;
             for (const {at} of doc.ordering.piles ?? []) {
                 const cell = 80 * at[1] + at[0];
@@ -279,6 +352,8 @@ export function validateReferences(manifest,parts) {
                     const row=rows[id];
                     if(!unlinked.delete(id) || row.id!==id || !onMap(row.position) || id!==prefix+':'+row.position.join(':'))
                         throw TypeError('Invalid Livesnap '+kind+' entry '+id+' in '+part);
+                    if(kind==='engravings' && BigInt.asIntN(64,BigInt(row.completionMove)).toString()!==row.completionMove)
+                        throw TypeError('Livesnap engraving completion move outside native range in '+part);
                     if(kind==='traps' && ((row.destinationLevel!=null && !['hole','trap door','level teleporter','magic portal'].includes(row.type))
                         || (row.destinationPosition && !onMap(row.destinationPosition))
                         || (row.type==='rolling boulder trap' && (!onMap(row.launchPosition) || !onMap(row.secondaryLaunchPosition)))))

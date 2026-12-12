@@ -37,6 +37,8 @@ export function writeBubbles(env, wire) {
     if (order.length !== Object.keys(registry).length || order.some((id,i) => id !== 'bubble:' + (i+1)) ||
         (steering && (kind !== 'water bubbles' || !order.includes(steering)))) throw Error('Invalid plane bubble order or steering');
     const {lowX,highX,lowY,highY} = state.bounds;
+    // setup_waterlevel uses the same inclusive movement bounds on Air and Water.
+    if (lowX !== 4 || highX !== 77 || lowY !== 2 || highY !== 19) throw Error('Invalid plane bubble bounds');
     const x = G('svx'), y = G('svy');
     x.xmin = lowX-1; x.xmax = highX+1; y.ymin = lowY-1; y.ymax = highY+1;
     G('gw').wportal = 0; // movebubbles locates the portal in the restored trap chain.
@@ -45,8 +47,11 @@ export function writeBubbles(env, wire) {
         const row = registry[id];
         if (row?.id !== id || row.rows.length !== row.height || row.rows.some(bits => bits >= 2**row.width))
             throw Error('Invalid plane bubble ' + id);
+        const [bx,by] = row.origin;
+        if (bx < lowX || bx > highX - row.width + 1 || by < lowY || by > highY - row.height + 1)
+            throw Error('Plane bubble outside movement bounds: ' + id);
         const b = views.record('struct bubble', env.memory.calloc(1,env.ctypes.size('struct bubble')));
-        [b.x,b.y] = row.origin;
+        b.x = bx; b.y = by;
         b.dx = row.velocity.dx; b.dy = row.velocity.dy;
         b.bm[0] = row.width; b.bm[1] = row.height;
         row.rows.forEach((bits,i) => { b.bm[i+2] = bits; });

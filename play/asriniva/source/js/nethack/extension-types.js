@@ -7,7 +7,7 @@ const attacks = { claw:1,bite:2,kick:3,butt:4,touch:5,sting:6,hug:7,spit:10,brea
 const damage = {physical:0,magic_missile:1,fire:2,cold:3,sleep:4,shock:6,poison:7,acid:8,blind:11,stun:12,
     slow:13,paralyze:14,drain_life:15,drain_energy:16,wound_legs:17,stick:19,rust:24,confuse:25,
     drain_dexterity:30,drain_constitution:31,disease:33,decay:34,hallucinate:36,corrode:42};
-const sound = ['silent','bark','mew','roar',null,'growl','squeak','squawk','chirp','hiss','buzz','grunt','neigh','moo','wail'];
+const sound = ['silent','bark','mew','roar',undefined,'growl','squeak','squawk','chirp','hiss','buzz','grunt','neigh','moo','wail'];
 const resist = ['fire','cold','sleep','disintegration','shock','poison','acid','stone'];
 function number(value, min, max) {
     if (!Number.isInteger(value) || value < min || value > max) throw Error('Invalid extension type value ' + value);
@@ -35,10 +35,12 @@ function modifyMonster(mon, spec) {
         if(new Set(spec.resistances).size!==spec.resistances.length)throw Error('Duplicate monster resistance');
         mon.mresists=spec.resistances.reduce((bits,key)=>bits | 1<<indexOf(resist,key),0);
     }
-    if(spec.attacks){
+    if(spec.attacks!==undefined){
+        if(!Array.isArray(spec.attacks))throw Error('Invalid monster attack list');
         number(spec.attacks.length,0,mon.mattk.length);
         for(let i=0;i<mon.mattk.length;i++){
             const a=spec.attacks[i];
+            if(i<spec.attacks.length && (!a || typeof a!=='object' || Array.isArray(a)))throw Error('Invalid monster attack record');
             Object.assign(mon.mattk[i],{aatyp:a?number(attacks[a.type],0,255):0,
                 adtyp:a?number(damage[a.damage??'physical'],0,255):0,
                 damn:a?number(a.dice,0,100):0,damd:a?number(a.sides,0,100):0});

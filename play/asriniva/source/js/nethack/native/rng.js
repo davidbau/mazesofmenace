@@ -97,6 +97,7 @@ function rng_log_write(func, args, result)
     if (!state.rng_logfile)
         return;
     state.rng_call_count = (state.rng_call_count + 1) | 0;
+    if (state.discardHistoricalLog?.()) return;
     if (state.rng_caller_file) {
         if (state.rng_caller_func) {
             C.fprintf(state.rng_logfile, "%d %s(%s) = %d @ %s(%s:%d)\n",

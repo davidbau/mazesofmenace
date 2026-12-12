@@ -3885,10 +3885,10 @@ export async function doset_simple() {
                     if (!(g.flags?.invlet_constant ?? true)) reassign();
                     update_inventory();
                 }
-                /* C options.c:5414-5416,8727: apply the pending Unicode reset
+                /* C options.c:5414-5416,8727: apply pending color/Unicode resets
                  * before doset_simple offers the menu again. */
-                if (entry.name === 'customsymbols') {
-                    g.go.opt_reset_customsymbols = true;
+                if (/^custom(colors|symbols)$/.test(fld)) {
+                    g.go['opt_reset_' + fld] = true;
                     await reset_needed_visuals();
                 }
                 /* C options.c:5344-5349,5386-5390 optfn_boolean: showscore/showvers/showexp/time/hitpointbar call

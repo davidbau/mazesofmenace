@@ -23,8 +23,9 @@ export function initializeSfstruct(services,layout){
     for(const [input,table]of [[0,sfstruct.historical_sfo_procs],[1,sfstruct.historical_sfi_procs]]){
         services.setExt(input,services.literal(table.ext));
         for(const [index,[field,fn]]of Object.entries(table.fn).entries()){
-            if(fn!==sfstruct[(input?'historical_sfi_':'historical_sfo_')+(field==='sf_genericptr'?'genericptr_t':field.slice(3))])throw new Error('Review changed sfstruct table identity');
-            services.setProc(input,index,services.callback(input,index));
+            const name=(input?'historical_sfi_':'historical_sfo_')+(field==='sf_genericptr'?'genericptr_t':field.slice(3));
+            if(fn!==sfstruct[name])throw new Error('Review changed sfstruct table identity');
+            services.setProc(input,index,services.callback(input,index,name,fn),field.slice(3));
         }
     }
     return entry;

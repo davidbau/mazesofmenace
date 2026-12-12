@@ -2,6 +2,46 @@ import cmdAbi from './command-abi.json' with {type:'json'};
 import { createNativeRecordViews } from './native/record-views.js';
 import { decodeNativeText, encodeNativeText, enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
 
+// Option names from optlist.h and their fields in struct instance_flags.
+export const wizardOptionsExtension = 'org.nethack.wizard-options';
+export const configOptionsExtension = 'org.nethack.config-options';
+export const crashOptionsExtension = 'org.nethack.crash-options';
+export const ttyOptionsExtension = 'org.nethack.tty-options';
+export const mapOptionsExtension = 'org.nethack.map-options';
+const crashTextOptions = ['crash_email','crash_name'];
+
+export function readCrashOptions(env) {
+    const gc=gameGlobals(env)('gc'), state={crash_urlmax:gc.crash_urlmax};
+    for (const key of crashTextOptions) state[key]=gc[key] ? env.memory.readString(Number(gc[key])) : null;
+    return state;
+}
+
+export function writeCrashOptions(env, state) {
+    const gc=gameGlobals(env)('gc');
+    for (const key of crashTextOptions) {
+        if (!Object.hasOwn(state,key)) continue;
+        if (gc[key]) env.memory.free(Number(gc[key]));
+        gc[key]=state[key]===null ? 0 : env.memory.cstring(state[key]);
+    }
+    if (Object.hasOwn(state,'crash_urlmax')) gc.crash_urlmax=state.crash_urlmax;
+}
+
+export function readMapOptionState(env) {
+    const G=gameGlobals(env), options=G('go');
+    return {backgroundColors:Boolean(G('iflags','struct instance_flags').bgcolors),
+        pendingRedraw:Boolean(options.opt_need_redraw), pendingGlyphReset:Boolean(options.opt_need_glyph_reset)};
+}
+export const wizardOptionFields = {
+    debug_hunger:'debug_hunger', debug_mongen:'debug_mongen', debug_overwrite_stairs:'debug_overwrite_stairs',
+    menu_tab_sep:'menu_tab_sep', monpolycontrol:'mon_polycontrol', montelecontrol:'mon_telecontrol',
+    sanity_check:'sanity_check', travel_debug:'trav_debug', wizmgender:'wizmgender', wizweight:'wizweight'
+};
+
+export function readWizardOptions(env) {
+    const flags = gameGlobals(env)('iflags','struct instance_flags');
+    return Object.fromEntries(Object.entries(wizardOptionFields).map(([name,field]) => [name,Boolean(flags[field])]));
+}
+
 function booleans(record, output, writing, mapping) {
     for (const [key,field] of Object.entries(mapping)) {
         if (!(field in record)) throw Error('Missing option '+field);

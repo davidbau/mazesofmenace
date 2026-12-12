@@ -40,6 +40,7 @@ export function createRestoreEnvironment(services,layout){
       wiz1_level:{get:()=>env.svd.dungeon_topology.d_wiz1_level},medusa_level:{get:()=>env.svd.dungeon_topology.d_medusa_level},stronghold_level:{get:()=>env.svd.dungeon_topology.d_stronghold_level},
     });
     env.localStruct=(name,zero=false)=>{name={anything:'any',coord:'nhcoord'}[name]||name;const p=addr(services.stackAlloc(layout[name+'Size']));if(zero)services.heap().fill(0,p,p+layout[name+'Size']);return view(name,p);};
+    env.clearPointerGrid=grid=>services.heap().fill(0,grid.address,grid.address+grid.byteLength);
     env.copyStruct=(to,from)=>services.heap().copyWithin(addr(to),addr(from),addr(from)+layout[from.kind+'Size']);
     env.longPointer=p=>p?.value!==undefined?p:{address:addr(p),get value(){return memory().getBigInt64(addr(p),true);},set value(v){memory().setBigInt64(addr(p),BigInt.asIntN(64,BigInt(v)),true);}};
     env.uintPointer=p=>p?.get?p:{address:addr(p),get value(){return memory().getUint32(addr(p),true);},set value(v){memory().setUint32(addr(p),Number(v),true);}};

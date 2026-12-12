@@ -453,6 +453,7 @@ export function tty_init_nhwindows(argcp, argv) {
     ((C.ttyDisplay).inmore = ((C.ttyDisplay).inread = ((C.ttyDisplay).intr = 0)));
     ((C.ttyDisplay).dismiss_more = C.char(0));
     ((C.ttyDisplay).color = C.NO_COLOR);
+    C.ttyDisplay.framecolor = C.NO_COLOR;
     ((C.ttyDisplay).attrs = 0);
     ((C.ttyDisplay).topl_utf8 = 0);
     ((C.ttyDisplay).mixed = 0);

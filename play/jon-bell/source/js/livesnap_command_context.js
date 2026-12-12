@@ -139,9 +139,9 @@ export const COMMAND_CONTEXT = mapped('commandContextState', {
     novel: ['novel', { object: 'id', passageCount: 'count', passageIndices: countedList('pasg', 'count', same) }],
     achievementTracking: ['achieveo', {
         minesPrize: 'mines_prize_oid', sokobanPrize: 'soko_prize_oid', castlePrize: 'castle_prize_old',
-        minesPrizeType: prizeType('mines_prize_oid', 'mines_prize_otyp'),
+        minesPrizeType: prizeType('mines_prize_oid', 'mines_prize_otyp', 'mines_prize_mod'),
         sokobanPrizeType: prizeType('soko_prize_oid', 'soko_prize_otyp', 'soko_prize_mod'),
-        castlePrizeType: prizeType('castle_prize_old', 'castle_prize_otyp'),
+        castlePrizeType: prizeType('castle_prize_old', 'castle_prize_otyp', 'castle_prize_mod'),
         minetownReached: {
             enc: (a, ctx) => !!(a?.minetn_reached || ctx.game.svc?.context?.achieveo?.minetn_reached),
             dec: (w, ctx, a) => { a.minetn_reached = (((ctx.game.svc ??= {}).context ??= {}).achieveo ??= {}).minetn_reached = !!w; },

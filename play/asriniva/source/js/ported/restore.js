@@ -29,11 +29,8 @@ export function find_lev_obj()
 {
     let fobjtmp = 0;
     let otmp;
-    let x, y;
 
-    for (x = 0; x < C.COLNO; x++)
-        for (y = 0; y < C.ROWNO; y++)
-            C.svl.level.objects[x][y] = 0;
+    C.clearPointerGrid(C.svl.level.objects);
 
     /*
      * Reverse the entire fobj chain, which is necessary so that we can
@@ -919,7 +916,6 @@ export function getlev(nhfp, pid, lev)
     let trap;
     let mtmp;
     let br;
-    let x, y;
     let elapsed = 0n;
     let hpid = 0;
     let dlvl = 0;
@@ -1030,9 +1026,7 @@ export function getlev(nhfp, pid, lev)
     C.rest_engravings(nhfp);
 
     /* reset level.monsters for new level */
-    for (x = 0; x < C.COLNO; x++)
-        for (y = 0; y < C.ROWNO; y++)
-            C.svl.level.monsters[x][y] = 0;
+    C.clearPointerGrid(C.svl.level.monsters);
     /* Floor placement checks shop ownership. */
     for (mtmp = C.fmon; mtmp; mtmp = mtmp.nmon)
         if (mtmp.isshk)

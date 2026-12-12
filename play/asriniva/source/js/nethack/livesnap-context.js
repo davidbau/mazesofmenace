@@ -165,7 +165,7 @@ export function writeContext(env, s, entities, historicalCache) {
     env.memory.writeString(c.jingle.address,s.jingle);
     const dig=c.digging;
     scalars(dig,s.digging,{effort:'effort',lastDigMove:'lastdigtime',down:'down',chewing:'chew',warned:'warned',quiet:'quiet'});
-    [dig.pos.x,dig.pos.y]=s.digging.position;
+    scalars(dig.pos,s.digging.position,['x','y']);
     if(s.digging.level)env.resolve('get_level')(dig.level.address,id(s.digging.level));
     else{dig.level.dnum=0;dig.level.dlevel=0;}
     scalars(c.tin,s.tin,{usedTurns:'usedtime',requiredTurns:'reqtime'});c.tin.tin=resolve('objects',s.tin.object);
@@ -173,6 +173,7 @@ export function writeContext(env, s, entities, historicalCache) {
     scalars(c.spbook,s.spellbook,{remainingDelay:'delay'});c.spbook.book=resolve('objects',s.spellbook.object);
     c.spbook.o_id=c.spbook.book?.o_id??0;
     scalars(c.takeoff,s.takeoff,{remainingMask:'mask',currentMask:'what',remainingDelay:'delay',cancelledPuttingOn:'cancelled_don'});
+    if (!['', 'disrobing', 'disarming'].includes(s.takeoff.verb)) throw Error('Invalid Livesnap takeoff verb');
     env.memory.writeString(c.takeoff.disrobing.address,s.takeoff.verb);
     scalars(c.victual,s.meal,{usedTurns:'usedtime',requiredTurns:'reqtime',nutritionPerTurnCode:'nmod',couldChoke:'canchoke',
         fullWarningGiven:'fullwarn',eating:'eating',resetAtTurnEnd:'doreset'});
@@ -184,7 +185,7 @@ export function writeContext(env, s, entities, historicalCache) {
     if(bytes.includes('\0') || e.nextCharacterIndex>bytes.length)throw Error('Invalid Livesnap engraving text or cursor');
     env.memory.writeString(engr.text.address,bytes);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
     engr.stylus=resolve('objects',e.stylus);engr.type=['none','dust','engraving','burn','mark','blood','headstone'].indexOf(e.type);
-    engr.actionct=e.actionCount;[engr.pos.x,engr.pos.y]=e.position;
+    scalars(engr,e,{actionCount:'actionct'});scalars(engr.pos,e.position,['x','y']);
     for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
         c.warntype[field]=(s.warningTarget[key]??[]).reduce((mask,k)=>mask|BigInt(enums.migrationTrait.find(t=>t.key===k).cValue),0n);
     }

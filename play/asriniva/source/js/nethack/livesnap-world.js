@@ -161,11 +161,13 @@ export function transferWorld(environment, saved, extensions) {
             const min = 'oc_'+kind+'_minseen', max = 'oc_'+kind+'_maxseen';
             const low = kind+'PriceMinimumSeen', high = kind+'PriceMaximumSeen';
             if (writing) {
+                const minimum = BigInt(known[low] ?? '18446744073709551615');
+                const maximum = BigInt(known[high] ?? 0);
                 if ((known[low] == null) !== (known[high] == null)
-                    || (known[low] != null && BigInt(known[low]) > BigInt(known[high])))
+                    || (known[low] != null && (minimum < 0n || minimum > maximum || BigInt.asUintN(64,maximum) !== maximum)))
                     throw Error('Invalid Livesnap '+kind+' price bounds for '+slot.key);
-                obj[min]=BigInt(known[low]??'18446744073709551615');
-                obj[max]=BigInt(known[high]??0);
+                obj[min]=minimum;
+                obj[max]=maximum;
             } else if (obj[min]<=obj[max]) {
                 known[low]=String(obj[min]); known[high]=String(obj[max]);
             }

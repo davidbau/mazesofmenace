@@ -3,9 +3,11 @@ import {
     levelId, dungeonName, bitFlags, schema, enumOf, listOf, point, mapEntries, constant, mapSymbol,
     objectKey, monsterKey, alignMask, species, deferredFieldCodecs as lazy, mapped, historic,
     countedList, record, flag, bool, terrain, coord, roomId, encode, decode, orAbsent, nativeText,
-    prefixed, objChain, int64,
+    prefixed, objChain, int64, moduleObjectTypeByKey,
 } from './livesnap_codecs.js';
 import { depth, ledger_no } from './dungeon.js';
+import { game } from './gstate.js';
+import { stateRoot } from './state.js';
 
 const defs = schema.$defs;
 export const MONSTER_SHELL = { nmon: null, minvent: null, mw: null, mextra: null, mtrack: null };
@@ -51,21 +53,60 @@ const M_AP_TYPMASK = 7, M_AP_F_DKNOWN = 8;
 const APPEARANCE_KINDS = ['self', 'map feature', 'object', 'monster'];
 const APPEARANCE_VALUES = [constant(null), mapSymbol, objectKey, monsterKey];
 const SPECIES_OBJECTS = ['corpse', 'statue', 'figurine', 'egg', 'tin'];
+// Module objects share a native otyp. Keep their disguise identity separately,
+// but invalidate it on native appearance writes, including same-otyp writes.
+// DKNOWN changes alone preserve it. The ordinary numeric fields still drive
+// native glyphs and object tests. Graph copies flatten accessors; rebind them
+// after Undo and before capturing a natively restored game.
+function bindModuleAppearance(entry) {
+    const mon = entry.mon;
+    if (Object.getOwnPropertyDescriptor(mon, 'mappearance')?.get) return;
+    for (const field of ['m_ap_type', 'mappearance']) {
+        Object.defineProperty(mon, field, {
+            enumerable: true, configurable: true,
+            get() { return entry[field]; },
+            set(value) {
+                if (field === 'mappearance' || (value & M_AP_TYPMASK) !== 2) entry.key = null;
+                entry[field] = value;
+            },
+        });
+    }
+}
+const moduleAppearances = () => game.ext?.mimicAppearances ?? [];
+stateRoot(() => {
+    const entries = moduleAppearances();
+    entries.forEach(bindModuleAppearance);
+    return entries;
+}, (entries = []) => entries.forEach(bindModuleAppearance));
 /** m_ap_type, mappearance and the mextra.mcorpsenm detail that goes with them. */
 const appearance = {
     enc: mon => {
-        const kind = mon.m_ap_type & M_AP_TYPMASK, detail = mon.mextra?.mcorpsenm, value = APPEARANCE_VALUES[kind].enc(mon.mappearance);
+        const kind = mon.m_ap_type & M_AP_TYPMASK, detail = mon.mextra?.mcorpsenm;
+        const value = (kind === 2 && moduleAppearances().find(e => e.mon === mon)?.key)
+            || APPEARANCE_VALUES[kind].enc(mon.mappearance);
+        const detailType = kind === 2 ? objectKey.enc(mon.mappearance) : value;
         return {
             kind: APPEARANCE_KINDS[kind], value, descriptionKnown: !!(mon.m_ap_type & M_AP_F_DKNOWN),
-            ...value === 'altar' && { altarAlignment: alignMask.enc(detail) },
-            ...value === 'slime mold' && { fruit: `fruit:${detail}` },
-            ...SPECIES_OBJECTS.includes(value) && { objectSpecies: species.enc(detail) },
+            ...detailType === 'altar' && { altarAlignment: alignMask.enc(detail) },
+            ...detailType === 'slime mold' && { fruit: `fruit:${detail}` },
+            ...SPECIES_OBJECTS.includes(detailType) && { objectSpecies: species.enc(detail) },
         };
     },
     dec: (w, ctx, mon) => {
         const kind = APPEARANCE_KINDS.indexOf(w.kind);
         mon.m_ap_type = kind | (w.descriptionKnown && M_AP_F_DKNOWN);
-        mon.mappearance = APPEARANCE_VALUES[kind].dec(w.value) ?? 0;
+        const type = kind === 2 && moduleObjectTypeByKey(w.value);
+        mon.mappearance = type ? type.like : APPEARANCE_VALUES[kind].dec(w.value) ?? 0;
+        if (type) {
+            const entries = (game.ext.mimicAppearances ??= []);
+            let entry = entries.find(e => e.mon === mon);
+            if (!entry) {
+                entry = { mon, m_ap_type: mon.m_ap_type, mappearance: mon.mappearance };
+                entries.push(entry);
+                bindModuleAppearance(entry);
+            }
+            entry.key = w.value;
+        }
         const detail = w.altarAlignment !== undefined ? alignMask.dec(w.altarAlignment)
             : w.fruit ? Number(w.fruit.slice(6)) : w.objectSpecies !== undefined ? species.dec(w.objectSpecies) : null;
         if (detail !== null) (mon.mextra ??= {}).mcorpsenm = detail;

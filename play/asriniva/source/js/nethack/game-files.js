@@ -1,14 +1,15 @@
 // Runtime-independent save/bones state transport. The filesystem and persistence
 // policy are injected; no Emscripten, host files or global storage is accessed.
 // The {files,deleted} payload remains compatible with the existing adapter.
-export function filesUnder(filesystem, directory, result = {}) {
+export function filesUnder(filesystem, directory, result = {}, shouldRead) {
     for (const name of filesystem.readdir(directory)) {
         if (name === '.' || name === '..') continue;
         const path = `${directory}/${name}`;
         const stat = filesystem.stat(path);
-        if (filesystem.isDir(stat.mode)) filesUnder(filesystem, path, result);
+        if (filesystem.isDir(stat.mode)) filesUnder(filesystem, path, result, shouldRead);
         else if (filesystem.isFile(stat.mode))
-            result[path] = filesystem.snapshotFile ? filesystem.snapshotFile(path) : filesystem.readFile(path);
+            result[path] = shouldRead && !shouldRead(path) ? null
+                : filesystem.snapshotFile ? filesystem.snapshotFile(path) : filesystem.readFile(path);
     }
     return result;
 }
@@ -53,10 +54,10 @@ function sameFileBytes(original, data) {
 
 export function captureGameFiles(filesystem, baseline, shouldPersist) {
     if (typeof shouldPersist !== 'function') throw new TypeError('Game-file persistence policy is required');
-    const after = filesUnder(filesystem, '/nethack');
+    const after = filesUnder(filesystem, '/nethack', {}, shouldPersist);
     const state = { files: {}, deleted: Object.keys(baseline).filter(path => !(path in after)) };
     for (const [path, data] of Object.entries(after)) {
-        if (!shouldPersist(path)) continue;
+        if (data === null) continue;
         const original = baseline[path];
         if (!sameFileBytes(original, data))
             state.files[path] = encodeFileBytes(data);

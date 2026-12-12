@@ -626,7 +626,7 @@ function globalDocument(ctx) {
 // deferred flushes, and symset changes). These caches have no core wire fields;
 // the optional presentation extension preserves them for self reloads. Reference
 // records without it use the specified docrt + drawnGlyphs reconstruction.
-const TTY_FIELDS = '_messageStarts _msg_semantics _ckptToplSlot _ckptToplHistoryLength _ckptToplMove _blTemp bl_hilite_moves _blTimeBank _blPctSlots _blExpPercent _blOldGoldSym _blRndencodeNew _goldLabelCache _statusFieldColors _hpbarPlain _hpbarTitleHl _statusHiliteHeld _statusHeldUhs _statusHeldRow _ttyDismissMore _status1Whole _status1FinalX _ttyClipY _ttyClipYmax'.split(' ');
+const TTY_FIELDS = '_messageStarts _msg_semantics _ckptToplSlot _ckptToplHistoryLength _ckptToplMove _blTemp bl_hilite_moves _blTimeBank _blPctSlots _blExpPercent _blOldGoldSym _blRndencodeNew _goldLabelCache _statusFieldColors _hpbarPlain _hpbarTitleHl _statusHiliteHeld _statusHeldUhs _statusHeldRow _ttyDismissMore _status1Whole _status1FinalX _ttyClipY _ttyClipYmax _redrawClean'.split(' ');
 // These two caches index the port's unbounded history. Wire indices are
 // relative to its end because importing retains only the configured ring.
 function ttyField(key, value, offset) {
@@ -672,7 +672,10 @@ function presentationDocument(level, topline, ctx) {
             const drawn = held ? F.drawnDescriptor(held.glyph, cell)
                 : (!painted || loc.disp_ch === ' ') ? F.drawnGlyph(loc, cell) : { kind: 'unexplored' };
             const buffered = F.drawnGlyph(loc, cell);
-            if (JSON.stringify(buffered) !== JSON.stringify(drawn)) buffer.push({ x, y, glyph: buffered });
+            // Retain raw buffer paint even without a redraw cache; a remembered ghost can have no character.
+            if (JSON.stringify(buffered) !== JSON.stringify(drawn)) buffer.push({ x, y, glyph: buffered,
+                paint: [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr],
+                ...loc.disp_cls === 'mon' && loc.disp_mon_pm == null && { monster: [loc.disp_mon_kind, loc.disp_mon_female] } });
             if (JSON.stringify(drawn) !== JSON.stringify(F.glyph.enc(loc.remembered_glyph, cell))) drawnGlyphs.push({ x, y, glyph: drawn });
         }
     }
@@ -692,7 +695,8 @@ function presentationDocument(level, topline, ctx) {
             // Air's incremental boundary pointers need not equal a fresh rebuild.
             ...Is_airlevel(game.u.uz) && { visionPointers: { left: vision.left, right: vision.right } },
             screen: game._screen_output, unwrappedMessages: [...game._getlin_hist ?? []],
-            fields: mapEntries(TTY_FIELDS.filter(k => game[k] !== undefined), k => [k, ttyField(k, game[k], -game._msg_history.length)]),
+            // A consecutive redraw reuses its settled paint; losing this cache advances the status banks again.
+            fields: mapEntries(TTY_FIELDS.filter(k => game[k] !== undefined && (k !== '_redrawClean' || game[k])), k => [k, ttyField(k, game[k], -game._msg_history.length)]),
             options: mapEntries(TTY_OPTIONS.filter(k => game.iflags[k] !== undefined), k => [k, game.iflags[k]]),
             paint: [...painted ?? []].map(([at, c]) => [at, c.ch, c.color, c.dec, c.attr]), buffer,
             epyx: game._epyxPhys ? [...game._epyxPhys] : null,
@@ -1209,8 +1213,19 @@ export async function importPortableSave(record) {
         for (const [target, keys, src, rebase] of [[game, TTY_FIELDS, tty.fields, true], [game.iflags, TTY_OPTIONS, tty.options, false]])
             for (const k of keys) if (k in src) target[k] = rebase ? ttyField(k, src[k], len) : src[k]; else delete target[k];
         game._r1wipe = r1WipeWire(tty.r1wipe, true) ?? null;
+        // Painted glyphs can differ from the buffer after a menu as well as a cached redraw.
+        const painted = capture_painted_frame()?.cells;
+        const bufferedPaint = new Map();
         game.program_state.in_docrt = true;
-        try { for (const { x, y, glyph: wire } of tty.buffer) drawGlyph(x, y, game.level.locations[x][y], wire, ctx); }
+        try { for (const { x, y, glyph: wire, paint, monster } of tty.buffer) {
+            const loc = game.level.locations[x][y];
+            drawGlyph(x, y, loc, wire, ctx, !!painted);
+            if (monster) {
+                loc.disp_mon_pm = null; [loc.disp_mon_kind, loc.disp_mon_female] = monster;
+                if (paint) loc.disp_glyphmap_color = paint[1];
+            }
+            if (painted) bufferedPaint.set(y * COLNO + x, paint ?? [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr]);
+        } }
         finally { game.program_state.in_docrt = false; }
         game._epyxPhys = tty.epyx && new Map(tty.epyx);
         const paint = new Map(tty.paint.map(([at, ...cell]) => [at, cell]));
@@ -1221,9 +1236,19 @@ export async function importPortableSave(record) {
                 if (loc.disp_ch !== '\x01')
                     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint.get(y * COLNO + x) ?? [' ', 8 /* NO_COLOR */, false, 0];
                 loc.disp_capture_cell = loc.disp_capture_cache = null;
+                const buffered = bufferedPaint.get(y * COLNO + x);
+                if (buffered) {
+                    // A missing raw character is already blank; an artificial held cell would erase its metadata on menu close.
+                    loc.disp_capture_cell = buffered[0] == null && !painted.has(y * COLNO + x) ? null : {
+                        ...(painted.get(y * COLNO + x) ?? game._epyxPhys?.get(y * COLNO + x) ?? { glyph: { cls: 'unexplored' } }),
+                        ch: loc.disp_ch, color: loc.disp_color, dec: loc.disp_decgfx, attr: loc.disp_attr };
+                    [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = buffered;
+                }
             }
             invalidate_map_row(y);
         }
+        // Restoring map paint invalidates the redraw cache; reinstall its boundary value last.
+        game._redrawClean = tty.fields._redrawClean ?? false;
         return (game._screen_output = tty.screen);
     };
 }
@@ -1258,15 +1283,18 @@ function showGlyph(x, y, desc) {
     else show_glyph_cell(x, y, ' ', undefined, false, 0, 'unexplored');
 }
 /** Draw one drawnGlyphs entry, unless the redraw has drawn just that already. */
-function drawGlyph(x, y, loc, wire, ctx) {
+function drawGlyph(x, y, loc, wire, ctx, buffered = false) {
     if (JSON.stringify(wire) === JSON.stringify(F.drawnGlyph(loc, { ...ctx, loc }))) return;
     const mndx = wire.species && monsterKey.dec(wire.species);
     if (wire.kind === 'swallow') _show_swallow_sym(x, y, mapSymbol.dec(wire.symbol), mndx, mndx);
     // a module species has no glyph of its own: the redraw drew it as its module declares
-    else if (wire.kind === 'monster' && ext_mon(mndx)) return;
+    else if (wire.kind === 'monster' && ext_mon(mndx) && !buffered) return;
     else {
         showGlyph(x, y, F.glyph.dec(wire, ctx));
-        if (wire.kind === 'monster') loc.disp_mon_kind = wire.presentation;
+        if (wire.kind === 'monster') {
+            loc.disp_mon_kind = wire.presentation;
+            if (buffered) loc.disp_mon_pm = mndx;
+        }
     }
 }
 
