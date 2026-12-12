@@ -12,7 +12,7 @@ import { createNativeRecordViews } from './native/record-views.js';
 import { decodeNativeText, encodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, reservedLuaStream, savedLedger } from './livesnap-state.js';
 import { cemeteryBytesExtension, levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, initialThreeLineClip, mapTtyExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
+import { overlapRowExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, initialThreeLineClip, mapTtyExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
 import { soundOptionExtension, configOptionsExtension, crashOptionsExtension, writeCrashOptions, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension, writeOptions } from './livesnap-options.js';
 import { tutorialAlignmentCache, writeContext } from './livesnap-context.js';
 import { annotationBytesExtension, fruitBytesExtension, killerBytesExtension, nativeSpelling, overviewFallbackExtension, transferWorld, typeNameBytesExtension } from './livesnap-world.js';
@@ -163,15 +163,21 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             }
         }
     }
+    function validTtyRow(row) {
+        return closed(row,['bytes']) && Array.isArray(row.bytes) && row.bytes.length>0 && row.bytes.length<=320
+            && row.bytes.length%4===0 && row.bytes.every((n,i)=>Number.isInteger(n) && n>=0 && n<=[255,15,7,1][i%4]
+                && (i%4!==0 || n===0 || n>=32));
+    }
     const row=presentation?.extensions?.[inactiveMessageRowExtension];
     if(row!==undefined){
         const bytes=row?.bytes;
-        requireValue(closed(row,['bytes']) && !presentation.messageWindow.currentMessages?.length
-            && Array.isArray(bytes) && bytes.length>0 && bytes.length<=320 && bytes.length%4===0
-            && bytes.every((n,i)=>Number.isInteger(n) && n>=0 && n<=[255,15,7,1][i%4]
-                && (i%4!==0 || n===0 || n>=32))
+        requireValue(validTtyRow(row) && !presentation.messageWindow.currentMessages?.length
             && (bytes.at(-4)>32 || ![0,7].includes(bytes.at(-3)) || bytes.at(-2)), 'inactive tty message row');
     }
+    const overlap=presentation?.extensions?.[overlapRowExtension];
+    if(overlap!==undefined)
+        requireValue(validTtyRow(overlap) && overlap.bytes.length===320 && presentation.displayOptions?.statusLines==='three'
+            && !mapTty?.viewport, 'overlapping tty status row');
     const power=presentation?.extensions?.[displayedPowerExtension];
     if (power!==undefined)
         requireValue(closed(power,['current']) && Number.isInteger(power.current) && (power.current|0)===power.current &&
@@ -203,6 +209,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             'inconsistent level address ' + address.levelId);
     }
     const generated = global.dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
+    requireValue(global.dungeon.dungeons[global.dungeon.mainDungeon]?.ledgerStart === 0, 'inconsistent main dungeon');
     if (global.dungeon.invocationPosition != null) {
         const [x,y] = global.dungeon.invocationPosition;
         requireValue(x >= 1 && x < 80 && y >= 0 && y < 21, 'invocation position outside the map');
@@ -213,6 +220,9 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             'steering bubble on an inactive level');
         requireValue(!level.map.columns.room?.some(id => id !== null && !own(level.rooms ?? {}, id)),
             'unresolved tile room ID');
+        for (const room of Object.values(level.rooms ?? {}))
+            requireValue(room.roomNumberIndex <= 127 && room.doorCount <= 127 && room.firstDoorIndex <= 0x7fffffff,
+                'room field outside native range');
         const {fountainCount, sinkCount, temperature} = level.flags;
         requireValue(fountainCount <= 255 && sinkCount <= 255 && temperature >= -128 && temperature <= 127,
             'level flags outside native byte range');
@@ -236,6 +246,10 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     for (const [id, row] of Object.entries(overview)) {
         requireValue(own(generated,id) && row.level === id, 'inconsistent overview level ' + id);
         requireValue(!row.customName?.includes('\0'), 'level annotation contains NUL');
+        requireValue(row.features.altarAlignment !== 'unaligned', 'overview altar alignment');
+        const shop = row.features.shopType;
+        requireValue(shop == null || shop === 'untended' || enumIndex('roomType',shop) >= enumIndex('roomType','shop base'),
+            'overview shop type');
         if (row.knownBranch != null)
             requireValue(global.dungeon.branches?.[row.knownBranch]?.endpointA?.level === id, 'inconsistent overview branch ' + id);
     }
@@ -407,8 +421,9 @@ function initializeRuntime(env, saved) {
         // Selecting three lines during play clips the 80x24 tty to 20 map rows.
         // cliparound(hero) fixes the origin at either edge. Between them, a
         // stock record cannot distinguish prior scrolling from the initial origin.
+        env.implicitOverlapRow=!saved.presentation?.extensions?.[overlapRowExtension];
         env.implicitThreeLineClip=saved.implicitThreeLineClip ??
-            (statusLines===3 && flags.wc2_statuslines!==3 && !saved.presentation.extensions?.[mapTtyExtension]);
+            (statusLines===3 && flags.wc2_statuslines!==3 && env.implicitOverlapRow && !saved.presentation.extensions?.[mapTtyExtension]);
         if (env.implicitThreeLineClip && statusLines===3)
             saved.mapClip??=initialThreeLineClip(saved.global.hero.position[1]);
         flags.wc2_statuslines=statusLines;

@@ -1,5 +1,6 @@
 import { gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
 import { createNativeRecordViews } from './native/record-views.js';
+import lightAbi from './light-abi.json' with { type: 'json' };
 
 export const timerIdentities = 'org.nethack.timer-identities';
 const maxTimerId = 0xffffffffffffffffn;
@@ -83,6 +84,7 @@ export function validateLights(global, levels, currentLevel) {
         const part=owners.get(scope||'global'), light=part?.entities.lightSources?.[id];
         if(!light || light.id!==id || seen.has(light))
             throw TypeError('Invalid Livesnap light directory entry '+ref.$ref);
+        if(light.radius>lightAbi.layout.MAX_RADIUS)throw TypeError('Invalid Livesnap light radius for '+id);
         seen.add(light);
         if(light.heroAttached){
             if(part!==global || light.target || id!=='light:hero')throw TypeError('Invalid Livesnap hero light '+id);

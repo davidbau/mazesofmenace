@@ -9,6 +9,7 @@ import { nativeStateFor } from './native/state-bridge.js';
 import { callCmd } from './bindings/cmd.js';
 import { createCTypes } from './c-types.js';
 import { enableAddressPort } from './address-ports.js';
+import { forgetMapDescriptions } from './map-descriptions.js';
 let typeMetadata;
 export function enableCommands(environment, layouts) {
     const ctypes = createCTypes(environment.memory, typeMetadata ??= {
@@ -37,6 +38,10 @@ export function enableCommands(environment, layouts) {
         ctypes
     });
     group.expose(['cmdbind_add']);
+    group.services.rm_mapseen = ledger => {
+        forgetMapDescriptions(environment, 'level:' + ledger);
+        return environment.resolve('rm_mapseen')(ledger);
+    };
     group.services.nativeCommandFunctions = createNativeCommandFunctions(environment, nativeStateFor(
         environment));
     group.services.extensionBox = index => environment.extensionBox?.(index);

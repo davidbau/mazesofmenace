@@ -1,5 +1,5 @@
 import { reflectionBacking } from './livesnap-glyph.js';
-import { pendingRegionExtension, readPendingRegions } from './livesnap-regions.js';
+import { pendingRegionExtension, readPendingRegions, resolveRegionAttachments } from './livesnap-regions.js';
 import { readPendingTransfer, pendingTransferExtension } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
@@ -85,6 +85,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     const parts=new Map(env.livesnapLevels);
     parts.set(levelId,level);
     for(const part of parts.values())if(part instanceof Error)throw part;
+    resolveRegionAttachments(parts,data.globalEntities);
     const overviewFallbacks = [];
     for(const part of parts.values()){
         const memory=world.knowledge.levelOverview[part.levelId];
@@ -154,7 +155,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
             for(const key of Object.keys(object.extensions??{}))requirements.add(key);
             for(const key of Object.keys(object.extra.attachedMonster?.extensions??{}))requirements.add(key);
         }
-        for(const kind of ['monsters','engravings'])
+        for(const kind of ['monsters','engravings','regions'])
             for(const entity of Object.values(part.entities[kind]??{}))
                 for(const key of Object.keys(entity.extensions??{}))requirements.add(key);
     }

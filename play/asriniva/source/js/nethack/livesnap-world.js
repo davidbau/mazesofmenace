@@ -410,7 +410,14 @@ export function transferWorld(environment, saved, extensions) {
         else {wire.type=branchTypes[b.type];wire.endOrientation=b.end1_up?'endpoint A upward':'endpoint B upward';}
         for(const [key,loc] of [['endpointA',b.end1],['endpointB',b.end2]]){
             if(writing){
-                if(wire[key].kind==='unplaced'){loc.dnum=names.length;loc.dlevel=0;}
+                if(wire[key].kind==='unplaced'){
+                    loc.dnum=names.length;loc.dlevel=0;
+                    // Floating Knox keeps its original main-dungeon level for named level teleport.
+                    if(key==='endpointA' && wire.endpointB.kind==='level' && wire.endpointB.level===dungeon.levelAnchors.knox){
+                        const knox=topology.d_knox_level;
+                        loc.dlevel=svd.dungeons[knox.dnum].depth_start+knox.dlevel-ordered[0].depthStart;
+                    }
+                }
                 else writeLevel(loc,wire[key].level);
             }else wire[key]=loc.dnum>=names.length?{kind:'unplaced'}:{kind:'level',level:readLevel(loc)};
         }
@@ -465,7 +472,12 @@ export function transferWorld(environment, saved, extensions) {
             item.custom_lth=annotation.length;
             item.feat.msalign=altar.indexOf(wire.features.altarAlignment??null);
             item.feat.shoptype=wire.features.shopType==='untended'?13:wire.features.shopType?enumIndex('roomType',wire.features.shopType):0;
-            for(const room of wire.rooms??[])flags(item.msrooms[Number(room.room.slice(5))],room,{seen:'seen',untended:'untended'},true);
+            for(const room of wire.rooms??[]){
+                const slot=Number(room.room?.slice(5));
+                if(room.room!=='room:'+slot || !Number.isInteger(slot) || slot<0 || slot>=item.msrooms.length)
+                    throw Error('Invalid Livesnap overview room slot');
+                flags(item.msrooms[slot],room,{seen:'seen',untended:'untended'},true);
+            }
         } else {
             if(item.final_resting_place)wire.finalRestingPlaces=readCemetery(environment,item.final_resting_place,extensions,id);
             if(item.br)wire.knownBranch='branch:'+item.br.id;

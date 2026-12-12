@@ -103,7 +103,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (spaced) spacedCommands.set(point, { ...captured, extra:spaced.extra });
         // Counts and prompts change how often we capture. Keep the older
         // checkpoints spread across the retained moves regardless of that rate.
-        const intervals = moduleSession ? Math.min(25, Math.max(12, Math.ceil(limit / 7))) : 6;
+        const intervals = moduleSession ? Math.min(25, Math.max(12, Math.ceil(limit / 7)))
+            : Math.min(12, Math.max(6, Math.ceil(limit / 20)));
         const cutoff = history[position - Math.ceil(limit / intervals)];
         let oldestExtra;
         for (const [prior, saved] of spacedCommands) {
@@ -123,7 +124,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (spacedCommands.size > Math.min(limit, intervals) + 1) spacedCommands.delete(oldestExtra ?? spacedCommands.keys().next().value);
     }
     class DeferredCallback {}
-    let pendingPhase, discardedMessage, insideEditor = false, allowPreview = true;
+    let pendingPhase, discardedPrompt, insideEditor = false, allowPreview = true;
     function discardPending() {
         pendingPhase = undefined;
         alternateRuntime = undefined;
@@ -447,6 +448,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             extensionCalls = redoCalls;
             redoRuntime = redoCalls = redoScope = undefined;
         }
+        // The navigation command may have called a module after the last retained move.
+        while (extensionCalls.length && extensionCalls.at(-1).offset > history.at(-1).end)
+            extensionCalls.pop();
         keys = timeline.slice(0, point.end);
         branchStart = null;
         const keepTip = knownSelection && origin === history.at(-1) && origin.end - point.end >= 128
@@ -620,7 +624,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (wait.page) env.pendingTextPage = wait.page;
             const kind = !usesExtensions() && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
             const predicted = preferEscape[kind] ? '\x1b' : wait.previewKey;
-            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary, kind, predicted });
+            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary, kind, predicted,
+                endgameMenu: kind === 'menu' && replayPoints.length > 0 && !!gameGlobals(env)('program_state','struct sinfo').gameover });
             phase = 'terminal';
             keys += predicted;
         }
@@ -700,8 +705,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 return enterCheckpoint(true);
             }
         }
-        const promptRead = discardedMessage ?? (endgamePrompt ? lastRead : undefined);
-        discardedMessage = undefined;
+        const promptRead = discardedPrompt ?? (endgamePrompt ? lastRead : undefined);
+        discardedPrompt = undefined;
         const pointBeforeWrite = replayPointForInput(!!promptRead);
         if (pointBeforeWrite && promptRead) checkedRead = promptRead;
         // A checkpoint may already have consumed a bones file present at launch.
@@ -1056,8 +1061,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         files = undefined;
                         return advance(true);
                     }
-                    if (head.kind === 'message' && replayPoints.length && position === history.length - 1)
-                        discardedMessage = { ...head.read, offset };
+                    if (replayPoints.length && position === history.length - 1 && (head.kind === 'message' || head.endgameMenu))
+                        discardedPrompt = { ...head.read, offset };
                     discardPending();
                     phase = 'prompt';
                 }

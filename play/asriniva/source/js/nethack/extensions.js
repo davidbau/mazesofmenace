@@ -111,7 +111,8 @@ function installSessionScope(scope, selected, namespaces) {
     return installExtensions(selected,namespaces,apiFor,(...args) => scope.recordStateWrite?.(...args),
         (id, method, key, value) => {
             if (!scope.installed) return;
-            if (method === 'on') {
+            // A second listener keeps the native event boundary. Replay its registration in order.
+            if (method === 'on' && !(scope.installed.hasListeners(key) && (scope.playback || scope.history?.recording))) {
                 scope.dynamicRegistration = true;
                 if (scope.playback) scope.playback.unsupported();
                 scope.history?.discard();

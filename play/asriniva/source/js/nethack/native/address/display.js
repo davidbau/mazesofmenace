@@ -1573,6 +1573,7 @@ function docrt_flags(refresh_flags)
      */
         const redraw = { appearances: Object.create(null), cleared: !nocls && !C.readInt8At(C.staticAddress("cls.in_cls")) };
         if(Number(!(nocls))) cls();
+        redraw.reflection = C.extensionReflection;
         /* Only monster glyphs can change appearance with location during this pass. */
         const map = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
         const size = C.sizes["struct rm"];
@@ -1719,7 +1720,7 @@ function show_glyph(x,y,glyph, redraw = undefined)
     let announce = false;
     /* don't process map glyphs when saving, restoring, or in_mklev */
     if (!redraw && drawingSuspended()) return;
-    glyph = C.extensionReflection?.(x,y,glyph) ?? glyph;
+    glyph = (redraw ? redraw.reflection : C.extensionReflection)?.(x,y,glyph) ?? glyph;
     if (redraw?.blankMatches && glyph === C.GLYPH_UNEXPLORED_OFF) return;
     //if (glyph == 3972 || glyph == 3988)
     //    __debugbreak();
@@ -2030,6 +2031,7 @@ function flush_screen(cursor_on_u)
             glyphSlot = C.display_address_glyphinfo_glyph(background);
         }
         if (!nativeFrame) allocateBackground();
+        let plainFrame = nativeFrame && C.display_read_win_settings_map_frame_color(C.display_address_instance_globals_w_wsettings(C.gw)) === 8;
 
         for (let y = 0; y < 21; y++) {
             let x = C.readInt16At(start + y * 2);
@@ -2038,7 +2040,7 @@ function flush_screen(cursor_on_u)
                 let frame;
                 if (nativeFrame) {
                     // TTY displays the frame color. Other ports receive the full background glyph.
-                    frame = backgroundFrameColor(x, y);
+                    frame = plainFrame ? 8 : backgroundFrameColor(x, y);
                 } else {
                     get_bkglyph_and_framecolor(x, y, glyphSlot, frameColor);
                     frame = C.display_read_glyphinfo_framecolor(background);
@@ -2050,6 +2052,7 @@ function flush_screen(cursor_on_u)
                     if (!nativeFrame || !C.printGlyphFrame(C.display_read_window_procs_win_print_glyph(C.windowprocs),
                         C.mapWindowIdentifier(), x, y, foreground, frame)) {
                         if (nativeFrame) {
+                            plainFrame = false; // A custom window callback can change the settings.
                             if (!background) allocateBackground();
                             get_bkglyph_and_framecolor(x, y, glyphSlot, frameColor);
                         }

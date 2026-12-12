@@ -163,7 +163,10 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
             environment.pendingTextPage = undefined;
         },
         readMenuChoice(win, cw, resp, gacc, noChoices, read, resume) {
-            if (cw.how === L.PICK_ONE || !environment.lineInputExhausted) return read();
+            if (!environment.lineInputExhausted) return read();
+            const pickOne = cw.how === L.PICK_ONE;
+            // Guessing Space during character selection can generate a dungeon the next key discards.
+            if (pickOne && !environment.ctypes.getField('struct sinfo', environment.requireGlobal('program_state'), 'in_role_selection', 'int')) return read();
             const previous = environment.retainedMenuInput;
             const singlePage = noChoices && cw.how === L.PICK_NONE && Number(cw.npages) === 1;
             environment.retainedMenuInput = singlePage ? {
@@ -173,7 +176,7 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
             try { return read(); }
             catch (error) {
                 const input = environment.resumeMoreInput;
-                if (error === environment.lineInputExhausted && input) {
+                if (!pickOne && error === environment.lineInputExhausted && input) {
                     // Window items stay live. Only the response arrays belong to the C stack.
                     const keys = memory.HEAPU8.slice(resp, resp + 128);
                     const groups = memory.HEAPU8.slice(gacc, gacc + 128);

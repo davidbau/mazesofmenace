@@ -1,19 +1,21 @@
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
+import { pendingTransferExtension } from './extension-travel.js';
 import { killerBytesExtension } from './livesnap-world.js';
 import { timerIdentities } from './livesnap-queues.js';
 import { reflectionBacking } from './livesnap-glyph.js';
 import { extendedPromptKey, engravingCommandBytes, terrainBuilderExtension, trapSettingExtension, travelCursorExtension } from './livesnap-context.js';
-import { inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
+import { overlapRowExtension, statusRuleBytesExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
 import { bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
 import { menuPatternBytesExtension } from './livesnap-menu-options.js';
 import { mapDescriptionExtension } from './map-descriptions.js';
 import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
 import { customerNameBytes, monsterNameBytes, objectNameBytes, saddleHistory } from './livesnap-entities.js';
+import { absentAttachment } from './livesnap-regions.js';
 import schema from '../../phase2/state/livesnap.schema.json' with {type:'json'};
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
 
-const optionalTtyExtensions = [menuPatternBytesExtension, inactiveMessageRowExtension, statusHighlightsExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension];
+const optionalTtyExtensions = [overlapRowExtension, menuPatternBytesExtension, statusRuleBytesExtension, inactiveMessageRowExtension, statusHighlightsExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension];
 const {objectWornMask, monsterAggregateFlags} = ruleset.bitsets;
 const objectMask = BigInt(objectWornMask.allowedMask);
 const maskFor = names => objectWornMask.flags.reduce((mask, flag) =>
@@ -252,6 +254,13 @@ export function validateReferences(manifest,parts) {
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))throw TypeError('Invalid Livesnap timer position '+timer.id);
     function checkKitExtensionOwner(value,owner,part) {
+        if (Object.hasOwn(value,absentAttachment)) {
+            const state=value[absentAttachment], id=state?.monster;
+            if (part.entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
+                || typeof id!=='string' || !/^monster:[1-9]\d*$/.test(id) || Number(id.slice(8))>0xffffffff
+                || Object.keys(state).length!==1 || Object.values(parts).some(p=>p.entities?.monsters?.[id]))
+                throw TypeError('Invalid Livesnap absent region monster');
+        }
         if (Object.hasOwn(value,timerIdentities) && owner!==global)
             throw TypeError('Invalid Livesnap timer identity aliases owner');
         if (Object.hasOwn(value,killerBytesExtension) && owner!==global)
@@ -341,6 +350,8 @@ export function validateReferences(manifest,parts) {
                 || !Object.keys(flags).length || !Object.entries(flags).every(([k,v])=>Object.hasOwn(wizardOptionFields,k) && typeof v==='boolean'))
                 throw TypeError('Invalid Livesnap wizard options');
         }
+        if (Object.hasOwn(value,pendingTransferExtension) && owner!==global)
+            throw TypeError('Invalid Livesnap pending hero transfer owner');
         if (Object.hasOwn(value,'ai.mazesofmenace.phase2.modules.v1') && owner!==global)
             throw TypeError('Invalid Livesnap module extension owner');
         if (Object.hasOwn(value,reflectionBacking) && (owner!==parts[manifest.currentLevel]
@@ -375,6 +386,7 @@ export function validateReferences(manifest,parts) {
         }
         if(Object.hasOwn(value,'$ref')){
             const [scope,kind,id]=value.$ref.split(/#\/entities\/|\//);
+            if(scope===part)throw TypeError('Invalid Livesnap same-part reference '+value.$ref);
             if(!Object.hasOwn(parts[scope||part]?.entities?.[kind]??{},id))
                 throw TypeError('Unresolved Livesnap reference '+value.$ref+' in '+part);
             return;

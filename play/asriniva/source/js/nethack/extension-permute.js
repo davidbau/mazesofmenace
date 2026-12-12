@@ -14,13 +14,14 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         throw TypeError('Invalid rectangle permutation');
     const {width,height}=rectangles[0], positions=new Set();
     for(const r of rectangles){
-        if(Object.keys(r).sort().join(' ')!=='height width x y'||!Object.values(r).every(Number.isInteger)||
+        if(Object.keys(r).length!==4||!['x','y','width','height'].every(k=>Object.hasOwn(r,k)&&Number.isInteger(r[k]))||
             r.width!==width||r.height!==height||width<1||height<1||r.x<1||r.y<0||r.x+width>80||r.y+height>21)
             throw TypeError('Invalid map rectangle');
         for(let x=r.x;x<r.x+width;x++)for(let y=r.y;y<r.y+height;y++){
             const key=80*y+x;if(positions.has(key))throw TypeError('Overlapping map rectangles');positions.add(key);
         }
     }
+    if(!options||typeof options!=='object'||Array.isArray(options))throw TypeError('Invalid map animation');
     const {animationWeights:weights,animationStep:step=1}=options;
     if(Object.keys(options).some(k=>!['animationWeights','animationStep'].includes(k))||
         !Number.isInteger(step)||step<1||step>79||(Object.hasOwn(options,'animationWeights')&&(Object.hasOwn(options,'animationStep')||!Array.isArray(weights)||

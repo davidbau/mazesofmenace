@@ -43,14 +43,22 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
     env.levelHasModuleTypes = () => {
         const types = env.extensionTypes;
         if (!types) return false;
+        function remnantSpecies(otyp,species) {
+            return types.find('monster',species)
+                && ['corpse','statue','figurine','egg','tin'].includes(enums.object.find(row=>row.cIndex===otyp)?.stateKind);
+        }
         function moduleMonster(mon) {
-            return mon && (types.find('monster', mon.mnum) || types.find('monster', mon.cham));
+            if (!mon) return false;
+            if (types.find('monster',mon.mnum) || types.find('monster',mon.cham) || types.find('monster',mon.mextra?.ebones?.mnum)) return true;
+            const kind=mon.m_ap_type & layouts.mon.M_AP_TYPMASK;
+            if (kind===layouts.mon.M_AP_MONSTER) return types.find('monster',mon.mappearance);
+            return kind===layouts.mon.M_AP_OBJECT && (types.find('object',mon.mappearance)
+                || remnantSpecies(mon.mappearance,mon.mextra?.mcorpsenm));
         }
         function moduleObjects(list) {
             for (let obj = list; obj; obj = obj.nobj) {
                 if (types.find('object', obj.otyp) || moduleMonster(obj.oextra?.omonst)) return true;
-                if (types.find('monster', obj.corpsenm)
-                    && ['corpse','statue','figurine','egg','tin'].includes(enums.object.find(row => row.cIndex === obj.otyp)?.stateKind)) return true;
+                if (remnantSpecies(obj.otyp,obj.corpsenm)) return true;
                 if (obj.cobj && moduleObjects(obj.cobj)) return true;
             }
             return false;

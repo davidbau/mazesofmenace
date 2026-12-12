@@ -35,7 +35,7 @@ export function readPendingTransfer(env) {
 export function installPendingTransfer(env, saved) {
     const {place, at, message} = saved;
     if (!env.extensions?.installed || typeof place !== 'string' || !/^dungeon:\d+:\d+$/.test(place)
-        || (message !== undefined && typeof message !== 'string')
+        || (message !== undefined && (typeof message !== 'string' || message.includes('\0')))
         || Object.keys(saved).some(key => !['place', 'at', 'message'].includes(key)))
         throw TypeError('Invalid pending hero transfer');
     checkLanding(at);

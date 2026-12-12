@@ -324,7 +324,7 @@ export function extensionGame(env, scope = {}) {
         moveObject(id,x,y) {
             const o = objByID(id);
             if(!o||!inMap(x,y)||level.locations[x][y].typ<enumIndex('terrain','door'))return false;
-            if(o.otyp===layouts.nhlobj.BOULDER || ['uball','uchain'].some(name=>
+            if(o.otyp===layouts.mkobj.BOULDER || ['uball','uchain'].some(name=>
                 env.memory.view.getBigUint64(env.requireGlobal(name),true)===BigInt(Number(o))))return false;
             const {ox,oy}=o;
             call('obj_extract_self',Number(o));call('place_object',Number(o),x,y);

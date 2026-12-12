@@ -1377,7 +1377,7 @@ export function parseNethackrc(rc, only = null) {
             /* Phase II: which extension modules to enable; interpreted by the
              * extension host (phase2/extensions/API.md, "The mods option"). */
             if (menuname === 'mods') {
-                ext_mods_option(menunegated || menusep < 0 ? '' : menuopts.slice(menusep + 1),
+                ext_mods_option(menunegated ? '' : menuval,
                     (message) => config_error_add('%s', message));
                 continue;
             }
@@ -1734,13 +1734,13 @@ export function parseNethackrc(rc, only = null) {
             }
             if (menuname.length >= 5 && 'menustyle'.startsWith(menuname)) {
                 optfn_menustyle_set(result.flags, menuopts,
-                    menusep < 0 ? '' : menuopts.slice(menusep + 1), menunegated);
+                    menuval, menunegated);
                 continue;
             }
             /* C options.c:2190 optfn_menu_headings(do_set) + coloratt.c:261
              * color_attr_parse_str: "color&attr" (either order) or one of them. */
             if (menuname.length >= 6 && 'menu_headings'.startsWith(menuname)) {
-                const op = menusep < 0 ? '' : menuopts.slice(menusep + 1);
+                const op = menuval;
                 if (!op) {
                     result.iflags.menu_headings = { color: 8 /* NO_COLOR */, attr: menunegated ? 0 : 7 };
                 } else if (menunegated) {
@@ -1754,7 +1754,7 @@ export function parseNethackrc(rc, only = null) {
             }
             // C options.c:2299-2308: atoi, accept only menuinvertmode 0..2.
             if (menuname.length >= 5 && 'menuinvertmode'.startsWith(menuname)) {
-                const op = menusep < 0 ? '' : menuopts.slice(menusep + 1);
+                const op = menuval;
                 const mode = c_atoi(op) || 0;
                 if (op && (mode < 0 || mode > 2))
                     config_error_add(`Illegal menuinvertmode parameter '${op}'`);
@@ -1766,7 +1766,7 @@ export function parseNethackrc(rc, only = null) {
              * use_menu_glyphs = bits 1 or 2 (options.c:7450). */
             if (menuname.length >= 7 && 'menu_objsyms'.startsWith(menuname)) {
                 const OBJSYM_NAMES = ['none', 'headers', 'entries', 'both', 'conditional', 'one-or-other'];
-                const op = menusep < 0 ? '' : menuopts.slice(menusep + 1);
+                const op = menuval;
                 let osyms;
                 if (menunegated) osyms = 0;
                 else if (!op) osyms = 1;
@@ -1828,7 +1828,7 @@ export function parseNethackrc(rc, only = null) {
                 /* C options.c:620-623 duplicate_opt_detection() runs before the
                  * option function (optlist.h sortdiscoveries is not dupeok). */
                 compoundDuplicate('sortdiscoveries');
-                if (optfn_sortdiscoveries_set(menusep < 0 ? '' : menuopts.slice(menusep + 1), menunegated, result.flags, menuopts))
+                if (optfn_sortdiscoveries_set(menuval, menunegated, result.flags, menuopts))
                     continue;
             }
             let negated = menunegated;

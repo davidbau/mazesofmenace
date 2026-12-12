@@ -2995,15 +2995,13 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         }
 /* we don't link with termcap.o if NO_TERMS is defined */
         let customColor;
-        if (landmark?.color == null && (C.tty_procs.wincap2 & C.WC2_EXTRACOLORS) && (customColor = C.glyphCustomColor(glyphinfo))
-            && C.iflags.colorcount >= 256 && !C.calling_from_update_inventory) {
-            if (!(customColor & C.NH_BASIC_COLOR)) {
+        if (landmark?.color == null && (customColor = C.glyphCustomColor(glyphinfo)) && !C.calling_from_update_inventory) {
+            if (customColor & C.NH_BASIC_COLOR) {
+                color = customColor & 0xffffff;
+            } else if ((C.tty_procs.wincap2 & C.WC2_EXTRACOLORS) && C.iflags.colorcount >= 256) {
                 C.term_start_extracolor(customColor, C.glyphColorIndex(glyphinfo));
                 (display.colorflags = C.uint(0));
                 (colordone = C.TRUE);
-            }
-            else {
-                color = customColor & 0xffffff;
             }
         }
         if (Number(!(colordone))) {

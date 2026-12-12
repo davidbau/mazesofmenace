@@ -44,7 +44,9 @@ const symbolOverrides = (fieldName, init) => ({
                 if (fieldName === 'ov_rogue_syms' && (ov[idx] || 96) !== b) out.push({ symbol, codePoint: ov[idx] || 96 });
             } else if (ov[idx]) out.push({ symbol, codePoint: ov[idx] });
         }
-        return out;
+        // The wire arrays retain their order even though the native tables are indexed.
+        const order = [...g._livesnapSymbolOverrideOrder?.[fieldName] ?? [], ...out.map(r => r.symbol)];
+        return out.sort((a, b) => order.indexOf(a.symbol) - order.indexOf(b.symbol));
     },
     dec: (w, ctx, g) => {
         const b = g.go?.[fieldName]?.[BOULDER_IDX] || 0;
@@ -55,6 +57,7 @@ const symbolOverrides = (fieldName, init) => ({
             if (idx === undefined) throw new Error(`livesnap: unknown symbol override ${symbol}`);
             g.go[fieldName][idx] = codePoint;
         }
+        (g._livesnapSymbolOverrideOrder ??= {})[fieldName] = w.map(r => r.symbol);
     },
 });
 const DEF_WARN = [48, 49, 50, 51, 52, 53], ATTR_VALUES = [0, 1, 2, 3, 4, 5, 7];

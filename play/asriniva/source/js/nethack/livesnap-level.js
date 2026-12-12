@@ -303,7 +303,8 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
             bounds:rect(c),firstDoorIndex:c.fdoor,doorCount:c.doorct};
         for(const [key,source] of [['lit','rlit'],['needsFilling','needfill'],['needsJoining','needjoining'],['irregular','irregular']])if(c[source])room[key]=true;
         if(c.needfill===2)room.fillingMode='level flags only';
-        if(c.nsubrooms)room.subrooms=Array.from({length:c.nsubrooms},(_,n)=>'room:'+c.sbrooms[n].roomnoidx);
+        if(c.nsubrooms)room.subrooms=Array.from({length:c.nsubrooms},(_,n)=>
+            'room:'+((c.sbrooms[n].address-r.address)/env.ctypes.size('struct mkroom')));
         if(c.resident)room.resident={$ref:'#/entities/monsters/monster:'+c.resident.m_id};
         rooms[id]=room;roomOrder.push(id);
     }

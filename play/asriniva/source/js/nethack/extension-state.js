@@ -64,7 +64,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
     }
     const modules = [], objectTypes = [], monsterTypes = [], artifactTypes = [];
     const owners = new Set(), segments = /^[a-z][a-z0-9_]{1,31}$/;
-    for (const { id, version, replaces } of choices) {
+    for (const [moduleIndex, { id, version, replaces }] of choices.entries()) {
         const ns = namespaces.get(id);
         if (typeof ns?.install !== 'function') throw new TypeError(id + ': missing install(api)');
         const namespace = ns.content?.namespace ?? null;
@@ -170,8 +170,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 if (typeof callback !== 'function' || !(admissions.has(event) || notifications.has(event)
                     || handled.has(event) || event === 'door_message' || event === 'object_used'))
                     throw new TypeError(id + ': invalid event registration ' + event);
-                if (!hooks.has(event)) hooks.set(event, []);
-                hooks.get(event).push(callback);
+                if (!hooks.has(event)) hooks.set(event, choices.map(() => []));
+                hooks.get(event)[moduleIndex].push(callback);
             }
         });
         apis.set(id, api);
@@ -231,12 +231,14 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             for (const [id, data] of replacements) states.set(id, cloneValue(data));
         },
         async dispatch(event, payload) {
-            for (const handler of hooks.get(event) ?? []) {
-                const result = await handler(structuredClone(payload));
-                if ((admissions.has(event) && result === false) || (event === 'cmd_before' && result === 'handled')
-                    || (handled.has(event) && result === true) || (event === 'door_message' && typeof result === 'string' && result)
-                    || (event === 'object_used' && ['apply','dip','invoke','read'].includes(payload?.how)
-                        && (result === true || result === 'used_up'))) return result;
+            for (const listeners of hooks.get(event) ?? []) {
+                for (const handler of listeners) {
+                    const result = await handler(structuredClone(payload));
+                    if ((admissions.has(event) && result === false) || (event === 'cmd_before' && result === 'handled')
+                        || (handled.has(event) && result === true) || (event === 'door_message' && typeof result === 'string' && result)
+                        || (event === 'object_used' && ['apply','dip','invoke','read'].includes(payload?.how)
+                            && (result === true || result === 'used_up'))) return result;
+                }
             }
         }
     };

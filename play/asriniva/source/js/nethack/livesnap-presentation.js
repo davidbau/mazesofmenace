@@ -4,7 +4,7 @@ import { enumKey, enumIndex, enums, gameGlobals, decodeNativeText, encodeNativeT
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines } from './livesnap-options.js';
-import { transferMenuOptions } from './livesnap-menu-options.js';
+import { patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
 import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-options.js';
 import { descriptionDrawing } from './map-descriptions.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
@@ -31,7 +31,8 @@ function optionFlags(i,wire,flags,writing){
     }
 }
 
-function transferStatusOptions(env, display, writing) {
+export const statusRuleBytesExtension='org.nethack.status-rule-bytes';
+function transferStatusOptions(env, display, writing, extensions) {
     const G=gameGlobals(env), gc=G('gc'), tests=env.requireGlobal('condtests');
     const views=createNativeRecordViews(env), type='struct condtests_t', size=env.ctypes.size(type);
     if(writing)gc.condmenu_sortorder=Number(display.statusConditionSort==='ranking');
@@ -54,15 +55,17 @@ function transferStatusOptions(env, display, writing) {
     if(writing){
         env.resolve('clear_status_hilites')();
         for(let n=0;n<gc.cond_hilites.length;n++)gc.cond_hilites[n]=0n;
-        for(const rule of display.statusHighlightRules??[]){
-            if(!env.resolve('parse_status_hl1')(env.services.literal(encodeNativeText(rule)),1))throw Error('Invalid status highlight '+rule);
+        const rules=display.statusHighlightRules??[], spellings=patternSpellings(rules,extensions,statusRuleBytesExtension,null);
+        for(const [index,rule] of rules.entries()){
+            if(!env.resolve('parse_status_hl1')(env.services.literal(spellings?.get(index)??encodeNativeText(rule)),1))throw Error('Invalid status highlight '+rule);
         }
     }else{
         if(changed)display.statusConditions=enabled;
         const prefix='OPTIONS=hilite_status: ';
         for(const line of optionLines(env,'count_status_hilites','all_options_statushilites')){
             if(!line.startsWith(prefix))throw Error('Unexpected status highlight '+line);
-            (display.statusHighlightRules??=[]).push(decodeNativeText(line.slice(prefix.length)));
+            const rules=display.statusHighlightRules??=[];
+            rules.push(savePattern(line.slice(prefix.length),extensions,statusRuleBytesExtension,rules.length));
         }
     }
 }
@@ -111,6 +114,8 @@ export function restoreUtf8Shadow(env, bytes, cells) {
     };
 }
 
+export const overlapRowExtension = 'org.nethack.tty-overlapping-status-row';
+const overlapOffset=21*80*4;
 export const inactiveMessageRowExtension = 'org.nethack.tty-inactive-message-row';
 export const statusHighlightsExtension = 'org.nethack.tty-status-highlights';
 export const displayedGoldExtension = 'org.nethack.tty-displayed-gold';
@@ -266,8 +271,8 @@ export function readPresentation(env,history,screen) {
     if(i.getloc_filter)mapWindow.locationFilter=['none','view','area'][i.getloc_filter];
     if(i.wc2_petattr!==7)mapWindow.petHighlightAttribute=attrs[i.wc2_petattr];
     if(i.wc2_statuslines===3)displayOptions.statusLines='three';
-    transferStatusOptions(env,displayOptions,false);
     const extensions={};
+    transferStatusOptions(env,displayOptions,false,extensions);
     transferMenuOptions(env,displayOptions,false,extensions);
     if(i.hilite_delta)displayOptions.statusHighlightTurns=Number(i.hilite_delta);
     const idx=G('gn').now_or_before_idx;
@@ -285,6 +290,12 @@ export function readPresentation(env,history,screen) {
         let end=bytes.length;
         while(end && (!bytes[end-4] || bytes[end-4]===32) && (!bytes[end-3] || bytes[end-3]===7) && !bytes[end-2])end-=4;
         if(end)extensions[inactiveMessageRowExtension]={bytes:Array.from(bytes.subarray(0,end))};
+    }
+    // Map row 20 and status row 0 share terminal row 21 in this layout.
+    if (i.wc2_statuslines===3 && !env.memory.HEAPU8[env.requireGlobal('clipping')]
+        && !(env.implicitOverlapRow && env.positionInputOffset?.()===0)) {
+        const at=env.requireGlobal('nomux_buf')+overlapOffset;
+        extensions[overlapRowExtension]={bytes:Array.from(env.memory.HEAPU8.subarray(at,at+320))};
     }
     if (mapTty) extensions[mapTtyExtension]=mapTty;
     if (highlights) extensions[statusHighlightsExtension]=highlights;
@@ -378,7 +389,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
     i.getloc_filter=['none','view','area'].indexOf(map.locationFilter??'none');
     i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
     i.wc2_statuslines=d.statusLines==='three'?3:2;
-    transferStatusOptions(env,d,true);
+    transferStatusOptions(env,d,true,presentation?.extensions);
     transferMenuOptions(env,d,true,presentation?.extensions??{});
     i.hilite_delta=BigInt(d.statusHighlightTurns??0);
     const call=(name,...args)=>env.resolve(name)(...args);
@@ -396,6 +407,9 @@ export function writePresentation(env, presentation, global, writeSlot) {
         symbolsChanged=true;
     }
     if(transferSymbolOptions(env,d,true) || symbolsChanged || G('gc').currentgraphics!==activeSet)call('assign_graphics',activeSet);
+    // reglyph_darkroom also rewrites remembered tiles, which already came from the save.
+    const {S_darkroom,S_room,SYM_OFF_X,SYM_NOTHING}=layouts.symbols, symbols=G('gs').showsyms;
+    symbols[S_darkroom]=symbols[global.gameplayFlags.darkRoom && i.wc_color ? S_room : SYM_OFF_X+SYM_NOTHING];
     if(global.gameplayFlags.terrainStatus)call('classify_terrain');
     call('status_initialize',1); // Reassess fields after restoring options and polymorph.
     const drawn = presentation?.drawnGlyphs;
@@ -443,4 +457,6 @@ export function writePresentation(env, presentation, global, writeSlot) {
     call('curs_on_u');
     const row=presentation?.extensions?.[inactiveMessageRowExtension];
     if(row)m.HEAPU8.set(row.bytes,env.requireGlobal('nomux_buf'));
+    const overlap=presentation?.extensions?.[overlapRowExtension];
+    if(overlap)m.HEAPU8.set(overlap.bytes,env.requireGlobal('nomux_buf')+overlapOffset);
 }
