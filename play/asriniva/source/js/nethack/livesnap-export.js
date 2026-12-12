@@ -95,7 +95,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
         }
     }
     const hero=transferHero(env),moves=String(G('svm').moves);
-    if(data.inventory.length)hero.inventory=data.inventory;
+    hero.inventory=data.inventory;
     hero.equipment=data.equipment;
     const gameId=env.livesnapGameId??'game:'+config.seed, p=G('svp'),nextEntity=String(G('svc').context.ident);
     const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true);

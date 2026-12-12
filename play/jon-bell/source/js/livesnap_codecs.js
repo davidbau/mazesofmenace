@@ -1,25 +1,16 @@
-// livesnap_codecs.js — bidirectional value codecs for Livesnap (phase2/state/FIELDS.md 1, 3.1).
-// Every table in js/livesnap_fields.js is an array of [wireName, ownerPath, codec] rows walked
-// symmetrically by encode() and decode() (empty ownerPath '' passes `owner` itself).
-//   - mapped(name, paths, opts) (subsumed the older `fields()` helper): derives codecs via
-//     schemaCodec() from schema.$defs[name] (`#/$defs/int64`->int64, `coord`->point, `entityRef`->ref(),
-//     `id`->historic()/levelId/roomId(), `enum_monster`->species/monsterKey, `enum_artifact`->orNull(artifactKey)/
-//     artifactKey, `enum_object`->objectKey, other `enum_*`->enumOf(), inline `enum`->schemaChoice(),
-//     arrays->roomString/listOf(point)/listOf(enumOf)/same, primitives->int/booleans/text);
-//     a [path, codec|values] tuple or bare codec overrides a row; a plain object spec recursively
-//     builds record(mapped(childDef, objSpec)) from the property's `$ref`; `opts.auto`
-//     ('same'|'snake'|'lower'|fn) expands unlisted schema keys; `opts.prefix` prepends to plain paths
-//     (leading '.' escapes to root owner).
-//   - schemaChoice() wraps schema inline enums + defaults.
-//   - enumOf()/bitNames()/objectSlot read phase2/state/nethack-5.0.0.json; extended() layers
-//     module monster/artifact types ("mod:<id>", FIELDS.md 4.1.1) onto base enums.
-//   - nativeText boxes changed UTF-8 byte strings for js/livesnap.js unbox() / importRecord() tty.v1.
-// Groups: builders/walkers (schemaChoice, mapped, encode, decode, mapEntries); scalars (int, flag,
-// bool, text, nativeText, int64, charCode, same, constant, orNull, orAbsent, withDefault, listOf,
-// record, coord, point, bitFlags, countedList, dualSync); vocabularies (enumOf, choice, extended,
-// monsterKey, artifactKey, objectSlot, bitNames); IDs/$refs (dungeonName, levelId, ledgerLevel,
-// prefixed, coordId, historic, ref, objectRef, monsterRef, entityId, members, linkList, linked,
-// chain, objChain, monChain, roomId, roomString).
+// Field tables pair a wire name with a path in the native owner and a
+// codec. mapped builds explicit rows first, then appends auto-mapped
+// properties in schema order. encode reads paths and decode writes them
+// back. An empty path passes the whole owner for multi-field conversions.
+//
+// Scalar codecs convert values directly. Registry codecs translate indexes
+// to portable names, including module types. Live entity references need
+// the bundle context from livesnap.js to find owners on export and shared
+// shells on import. A historical id alone creates no live entity.
+// A codec can return undefined to omit an inapplicable field. For values
+// actually encoded, livesnap_defaults.js removes only declared defaults
+// after the bundle is assembled. It expands them before decode.
+
 import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { frameTextUtf8 } from './frame_utf8.js';
@@ -65,8 +56,6 @@ function schemaCodec(name, wire, node, booleans) {
         if (/(?:^l|L)evel$/.test(wire)) return levelId;
         if (/Room$/.test(wire)) return roomId();
     }
-    // Above: unwrap nullable `anyOf`/`oneOf` -> `inner` & `refId`: `int64`->int64, `coord`->point,
-    // `entityRef`->ref(targetKind), `id`->historic(historicalKind)/levelId(/Level$/)/roomId()(/Room$/).
     if (refId?.startsWith('#/$defs/enum_')) {
         const e = refId.slice(13);
         return e === 'monster' ? (nullable ? species : monsterKey)
@@ -109,7 +98,9 @@ export function mapped(name, paths = {}, opts = flag) {
         else rows.push([wire, qualify(spec), schemaCodec(name, wire, props[wire], booleans)]);
     };
     for (const [wire, spec] of Object.entries(paths)) add(wire, spec);
-    if (rule) for (const [wire, node] of Object.entries(props)) if (!(wire in paths) && wire !== 'extensions') add(wire, rule(wire, node));
+    if (rule) for (const [wire, node] of Object.entries(props)) {
+        if (!(wire in paths) && wire !== 'extensions') add(wire, rule(wire, node));
+    }
     return rows;
 }
 
@@ -138,7 +129,7 @@ export function encode(table, owner, ctx) {
 /**
  * Walk `table` in order, decoding `wire[name]` into `owner`.  Row order matters
  * when later rows inspect fields decoded by earlier rows (e.g., MONSTER.placement
- * before MIGRATION, OBJECT.type before typeState).  Passes the current value at
+ * before MIGRATION, OBJECT.type before its type-specific fields).  Passes the current value at
  * `path` as the 4th arg so nested `record()`/`coord()` codecs can populate in place.
  */
 export function decode(table, owner, wire, ctx) {
@@ -287,14 +278,14 @@ export function ledgerLevel(ledger) {
     const dnum = game.dungeons.findLastIndex(dgn => dgn.ledger_start < ledger);
     return { dnum, dlevel: ledger - game.dungeons[dnum].ledger_start };
 }
-/** A plain "<kind>:<number>" identity that need not resolveSchemaReference; 0 is null. */
+/** A plain "<kind>:<number>" identity. Zero means null. */
 export const historic = kind => orNull(prefixed(kind), 0);
 /**
  * A JSON Pointer `$ref` to an object or monster record (FIELDS.md 0 & 3.1).
  * Export writes `#/entities/<kind>s/<id>` within the same part (`ctx.part`), or
  * `<partId>#/entities/<kind>s/<id>` across parts using `ctx.savePartOwner`.
  * Import calls `ctx.resolveEntity(kind, id)` which lazily creates a shared shell on first
- * mention so forward references and cycles resolveSchemaReference in one pass.
+ * mention so forward references and cycles share the same object.
  */
 export const crossPartEntityReference = kind => ({
     enc: (v, ctx) => {

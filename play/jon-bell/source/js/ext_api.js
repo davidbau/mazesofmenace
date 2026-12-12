@@ -1,47 +1,23 @@
+// The extension API has one dispatch table, OPERATIONS. ext_provides checks
+// names during module loading. ext_api turns the same dotted names into
+// namespaces and binds the calling module as the first argument. This lets
+// handlers select the right state map, listener list and ownership checks
+// even when the module passes a method around on its own.
+//
+// Views copy public fields out of live objects. Operations that change an
+// entity look it up again by id. Construction uses sp_lev's current region
+// in a builder and absolute map coordinates at runtime. Rectangle animation
+// and relocation share one implementation in ext_permute.js.
+
 import { object_material } from './mkobj_erosion_meta.js';
 import { frameTextUtf8 } from './frame_utf8.js';
-// ext_api.js — the bound `api` surface that extension modules call during
-// install(api), build(api), and gameplay hooks (phase2/extensions/API.md).
-//
-// Spec sections implemented here:
-//   - Section 1 ("Execution, State, and Data Views"): api.on, api.state.{get,set},
-//     and plain-copy semantic views `object_view` / `monster_view` (registered on
-//     `ext_views` so ext_host.js hook dispatchers never leak engine structs).
-//   - Section 4 ("Level Construction"): api.des.* (19 operations) and
-//     api.selection.area, bridged to sp_lev.js via `design_value()` and `design_call()`.
-//     Coordinates are origin-relative inside build(api) (a construction coder active)
-//     and absolute (0, 0) at runtime (temporary coder with saved level.flags).
-//   - Section 5 ("Runtime Queries and Effects"):
-//       Core & Inventory: hero, moves, monsters, monsterAt, objects_at, rn2,
-//         displayRn2, pline, yn, passage, createObject, setLock, markPrize,
-//         consume, step, shove, moveObject, sendObject, hurtle, teleport, transfer
-//       Map (api.map.*): getmap, canSee, isLit, reveal, setDescription,
-//         setStructure, setTerrain, reflect, unreflect, permuteRectangles
-//         (implemented in ext_permute.js)
-//       Monster (api.monster.*): current, create, take, stow, transfer,
-//         inventory, name, anger, flee, remove (all scoped via `own_monster()`
-//         to species declared by the calling module).
-//
-// Data structures & host bridges:
-//   - `OPERATIONS`: flat table keyed by dotted path ("map.getmap" -> api.map.getmap);
-//     every handler receives `(mod, ...args)`.  `ext_api(mod)` binds it into a
-//     nested Proxy-guarded object per module (throwing ExtensionError on any
-//     unprovided property access); `ext_provides(name)` lets ext_host.js
-//     statically refuse modules referencing unsupported operations before start.
-//   - `selections` (WeakSet): marks opaque l_selection_fillrect handles from
-//     api.selection.area so `design_value()` passes them straight to sp_lev.js.
-//   - `game.ext.making`: temporary module type id read by mkobj.js during
-//     mksobj() / des.object() so newly created `like` objects receive `obj.mod_id`.
-//   - `game.ext.transfer`: `{ at }` landing paired with schedule_goto() so
-//     do.js deferred_goto() relocates the hero after level_travel hooks run.
-//
-// Lifecycle: dynamically imported by ext_host.js ext_load() only when at least
-// one module is enabled.  Bound `api` objects stay on `loaded` outside `game`
-// (surviving undo/redo unchanged; rebuilt by ext_load() on Livesnap import).
 import { game } from './gstate.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import { pline } from './pline.js';
-import { isString, intRange, cloneData, ext_listen, ext_storable, ext_types, ext_obj, ext_mon, ext_level_id, ext_branch, ext_views, ext_float_at, ext_artifact, Is_container, ExtensionError } from './ext_host.js';
+import {
+    isString, intRange, cloneData, ext_listen, ext_storable, ext_types, ext_obj, ext_mon,
+    ext_level_id, ext_branch, ext_views, ext_float_at, ext_artifact, Is_container, ExtensionError,
+} from './ext_host.js';
 import { set_malign, makemon, permonstTemplate, monPmname } from './makemon.js';
 import { monflee } from './monmove.js';
 import { relobj, mpickobj } from './steal.js';
@@ -68,7 +44,6 @@ import { dunlevs_in_dungeon, ledger_no, on_level } from './dungeon.js';
 import { canspotmon, Hallucination, newsym, native_newsym, show_reflection, display_glyph_number } from './display.js';
 import { LOADSYMS } from './symbols.js';
 import { colornames } from './coloratt.js';
-import { NO_COLOR } from './terminal.js';
 import { cansee, Blind, recalc_block_point, vision_recalc } from './vision.js';
 import { acurr } from './attrib.js';
 import { dist2 } from './hacklib.js';
@@ -113,7 +88,10 @@ function monster_view(mon) {
 const require_ok = (ok, msg) => { if (!ok) throw new TypeError(msg); };
 // Native text buffers hold one UTF-8 byte per JS character.
 // One extra UTF-16 unit keeps a surrogate pair at the byte limit intact.
-const native_text = (text, limit = Infinity) => Array.from(new TextEncoder().encode(typeof text === 'string' ? text.slice(0, limit + 1) : text).subarray(0, limit), (b) => String.fromCharCode(b)).join('');
+const native_text = (text, limit = Infinity) => Array.from(
+    new TextEncoder().encode(typeof text === 'string' ? text.slice(0, limit + 1) : text).subarray(0, limit),
+    byte => String.fromCharCode(byte)
+).join('');
 const obj_chain = (first) => chain(first, 'nobj');
 const mon_chain = (first) => chain(first, 'nmon');
 const live_monsters = () => mon_chain(game.fmon).filter((m) => m.mhp > 0);
@@ -321,11 +299,16 @@ const set_square = (x, y, typ, flags, horizontal) => {
 
 const OPERATIONS = {
     on: ext_listen,
+    // Look up the map on every call. Undo and import can both replace it
+    // while the bound method survives. Neither reads nor writes lend out
+    // mutable references to the game's copy.
     'state.get': (mod, key) => {
         const state = game.ext.state[mod.id];
         return Object.hasOwn(state, key) ? cloneData(state[key]) : undefined;
     },
-    'state.set': (mod, key, value) => { game.ext.state[mod.id][key] = ext_storable(key, value); },
+    'state.set': (mod, key, value) => {
+        game.ext.state[mod.id][key] = ext_storable(key, value);
+    },
     moves: () => game.moves,
     rn2: (_, n) => rn2(n),
     displayRn2: (_, n) => rn2_on_display_rng(n),
@@ -349,8 +332,7 @@ const OPERATIONS = {
         return mon ? monster_view(mon) : null;
     },
     // Floor objects oldest-placed first (game.fobj is prepended newest-first).
-    objects_at: (_, x, y) => obj_chain(game.fobj)
-        .filter((obj) => obj.ox === x && obj.oy === y).map(object_view).reverse(),
+    objects_at: (_, x, y) => obj_chain(game.fobj).filter(obj => obj.ox === x && obj.oy === y).map(object_view).reverse(),
     'monster.current': (mod, mid) => {
         const mon = owned_monster(mod, mid);
         return mon ? { ...monster_view(mon), hp: mon.mhp, max_hp: mon.mhpmax } : null;
@@ -591,9 +573,12 @@ const OPERATIONS = {
         if (typ === DOOR) flags.nodoor = bits === D_NODOOR;
         const stair = (typ === STAIRS || typ === LADDER) && stairway_at(x, y);
         if (stair) flags.up = !!stair.up;
-        return { glyph: display_glyph_number(loc.remembered_glyph ?? { cls: 'unexplored' }, loc), typ, typ_name: levltyp[typ], mapchr: mapchr(typ), seenv: loc.seenv | 0,
+        return {
+            glyph: display_glyph_number(loc.remembered_glyph ?? { cls: 'unexplored' }, loc),
+            typ, typ_name: levltyp[typ], mapchr: mapchr(typ), seenv: loc.seenv | 0,
             horizontal: !!loc.horizontal, lit: !!loc.lit, waslit: !!loc.waslit, roomno: loc.roomno | 0,
-            edge: !!loc.edge, candig: !!loc.candig, has_trap: !!t_at(x, y), flags };
+            edge: !!loc.edge, candig: !!loc.candig, has_trap: !!t_at(x, y), flags,
+        };
     },
     'map.isLit': (_, x, y) => !!on_map(x, y).lit || !!(game.viz_array[y][x] & TEMP_LIT),
     // Set, replace, or clear (text === null) the farlook/landmark map_description
@@ -746,20 +731,20 @@ const OPERATIONS = {
 // Whether `name` is an operation, or a group of operations (api.map).
 export const ext_provides = (name) => Object.keys(OPERATIONS).some((known) => known === name || known.startsWith(`${name}.`));
 
-// Wrap `api` and each sub-namespace in a Proxy so accessing an unprovided
-// operation (even through an alias or destructuring) throws ExtensionError.
+// Guard the root and each namespace. Promise resolution probes "then" even
+// on an ordinary object, so that lookup must be allowed to miss.
 export function ext_api(mod) {
-    const modId = mod.id;
+    const moduleId = mod.id;
     const guard = (target, prefix) => new Proxy(target, {
         get(obj, prop) {
             if (Object.hasOwn(obj, prop)) return obj[prop];
             if (typeof prop === 'string' && prop !== 'then')
-                throw new ExtensionError(`extension ${modId}: it uses ${prefix}.${prop}, which this host does not provide`);
+                throw new ExtensionError(`extension ${moduleId}: it uses ${prefix}.${prop}, which this host does not provide`);
         },
     });
     const api = {};
-    for (const [name, operation] of Object.entries(OPERATIONS)) {
-        const [group, key] = name.split('.');
+    for (const [path, operation] of Object.entries(OPERATIONS)) {
+        const [group, key] = path.split('.');
         const target = key ? (api[group] ??= guard({}, `api.${group}`)) : api;
         target[key ?? group] = operation.bind(null, mod);
     }

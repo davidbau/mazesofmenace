@@ -1,11 +1,10 @@
 import { is_ice } from './dbridge.js';
 import { stateRoot } from './state.js';
 // mkmaze.js — set_levltyp / set_levltyp_lit
-// Phase II Livesnap & undo hooks (FIELDS.md 9.10, 11.1):
-//   - `bubbles_state()` gets/sets Plane of Water bubbles & Plane of Air clouds for active levels
-//     (js/livesnap_fields.js `waterLevel` <-> js/livesnap.js `levelDocument()` / `importRecord()`).
-//   - `bubbles_up()` gets/sets global `dungeon.planeBubbleTraversal` ('forward' / 'reverse')
-//     for js/livesnap.js `dungeonState()` & `importDungeon()`.
+// Livesnap saves the active bubble list via bubbles_state. Stored
+// levels use bubbles_save_snapshot. Water and Air share one traversal
+// direction, carried by dungeon.planeBubbleTraversal. Undo captures
+// that global and the active list together, including hero steering.
 // Ported from nethack-c/src/mkmaze.c:77-140
 
 import { game } from './gstate.js';
@@ -829,8 +828,10 @@ export async function fumaroles() {
 
 /* C mkmaze.c: svx.xmin / svy.ymin / svx.xmax / svy.ymax, set by
  * setup_waterlevel() and read by the gbxmin/gbymin/gbxmax/gbymax macros. */
-let _wl_xmin = 3, _wl_ymin = 1, _wl_xmax = 78, _wl_ymax = 20;
-/* C mkmaze.c:1523-1527 — the bubble movement boundaries. */
+let _wl_xmin = 3, _wl_xmax = 78;
+let _wl_ymin = 1, _wl_ymax = 20;
+// The outer rectangle belongs to the runtime. Bubbles bounce one cell
+// inside it. Livesnap waterLevel.bounds stores these inclusive limits.
 const gbxmin = () => _wl_xmin + 1;
 const gbymin = () => _wl_ymin + 1;
 const gbxmax = () => _wl_xmax - 1;

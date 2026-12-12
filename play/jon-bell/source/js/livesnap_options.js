@@ -19,7 +19,12 @@ const defs = schema.$defs;
 export const IDENTITY = mapped('identityState', {
     nextEntity: 'context.ident', nextTimer: ['svt.timer_id', withDefault(int64, 1)],
     nextLightSource: 'context.ident',
-    nextDungeonBranch: ['context.branch_id', { enc: (v, ctx, g) => String(v ?? g._dungeon_branches.length), dec: int64.dec }],
+    // Allocated dungeon connections. The port can derive the initial
+    // counter from the layout when setup did not store a separate value.
+    nextDungeonBranch: ['context.branch_id', {
+        enc: (allocated, ctx, g) => String(allocated ?? g._dungeon_branches.length),
+        dec: int64.dec,
+    }],
     heroSequence: 'hero_seq',
 });
 export const TIME = mapped('timeState', {
@@ -101,11 +106,10 @@ const AUTOPICKUP_EXCEPTION = mapped('autopickupException', {
 }, 'same');
 const emptyAsNull = codec => ({ enc: codec.enc, dec: (w, ctx) => w.length ? codec.dec(w, ctx) : null });
 const MESSAGE_ACTIONS = schemaChoice('messageRule', 'action', ['show', 'hide', 'stop', 'norep']);
-// Linux reference records (no `tty.v1` presentation extension: `ctx.referenceGnuErePatterns =
-// !presentation?.extensions?.[TTY_EXTENSION]` set in js/livesnap.js `importRecord()`) may contain
-// GNU ERE syntax absent from the ordinary BSD rc parser; `regcomp(p, ctx.referenceGnuErePatterns)` enables glibc mode.
+// Supplied Linux records can use GNU ERE syntax. importPortableSave
+// selects this mode when the private tty extension is absent.
 const compilePortableGnuErePattern = (p, ctx) => {
-    try { return regcomp(p, ctx.referenceGnuErePatterns); }
+    try { return regcomp(p, ctx.referenceGnuErePatterns || p === ''); }
     catch { try { return new RegExp(p.replace(/^([+*?])/, '\\$1')); } catch { return { test: () => false }; } }
 };
 const messageRule = {
@@ -116,13 +120,16 @@ const messageRule = {
 const commandBindings = {
     enc: g => {
         const list = members(g.Cmd.cmdbinds), keys = new Set(list.map(b => b.key));
+        // Runtime tables have no record of the supplied override sequence.
+        const order = g._livesnapCommandBindingOrder ?? [];
+        const rank = key => order.includes(key) ? order.indexOf(key) : 256 + key;
         return [
             ...list.filter(b => b.userbind && b.cmd && b.cmd.key !== b.key)
                 .map(b => [b.key, b.cmd.name + (b.cmd.flags & 0x4000 ? `(${b.param})` : '')]),
             ...EXTCMDLIST.filter(ec => ec.key && !keys.has(ec.key)).map(ec => [ec.key, 'nothing']),
             ...spkeys_binds.filter(b => b.name && g.Cmd.spkeys[b.nhkf] !== b.key)
                 .map(b => [g.Cmd.spkeys[b.nhkf], b.name]),
-        ].sort((a, b) => a[0] - b[0]).map(([key, command]) => ({ key: key2txt(key), command }));
+        ].sort((a, b) => rank(a[0]) - rank(b[0])).map(([key, command]) => ({ key: key2txt(key), command }));
     },
     dec: (w, ctx, g) => {
         // derivations.json: rebuild command table cleanly from ruleset defaults + directionKeyLayout + restOnSpace first
@@ -130,16 +137,26 @@ const commandBindings = {
         delete g._command_binding_statics;
         reset_commands(true);
         reset_commands(false);
-        for (const { key, command } of w)
-            if (!bind_specialkey(txt2key(key), command)) bind_key(txt2key(key), command, true);
+        g._livesnapCommandBindingOrder = w.map(({ key, command }) => {
+            const byte = txt2key(key);
+            if (!bind_specialkey(byte, command)) bind_key(byte, command, true);
+            return byte;
+        });
     },
 };
 /** AUTOCOMPLETE lines: the extended commands whose autocompletion is not the default (cmd.js parseautocomplete). */
 const AUTOCOMPLETE = 0x0002, AUTOCOMP_ADJ = 0x2000;
 const commandAutocompletions = {
-    enc: () => EXTCMDLIST.filter(command => command.flags & AUTOCOMP_ADJ)
-        .map(command => ({ command: command.name, enabled: !!(command.flags & AUTOCOMPLETE) })),
-    dec: w => { for (const { command, enabled } of w) parseautocomplete(command, enabled); },
+    enc: g => {
+        const rows = EXTCMDLIST.filter(command => command.flags & AUTOCOMP_ADJ)
+            .map(command => ({ command: command.name, enabled: !!(command.flags & AUTOCOMPLETE) }));
+        const order = [...g._livesnapAutocompleteOrder ?? [], ...rows.map(r => r.command)];
+        return rows.sort((a, b) => order.indexOf(a.command) - order.indexOf(b.command));
+    },
+    dec: (w, ctx, g) => {
+        for (const { command, enabled } of w) parseautocomplete(command, enabled);
+        g._livesnapAutocompleteOrder = w.map(r => r.command);
+    },
 };
 
 // 4.6 GameplayFlags — helper codecs defined above:
@@ -155,7 +172,7 @@ const commandAutocompletions = {
 //     `messageRules` (`messageRule`: `MESSAGE_ACTIONS` show/hide/stop/norep + `compilePortableGnuErePattern(p, ctx)` ->
 //     `regcomp(p, ctx.referenceGnuErePatterns)` for GNU ERE support on reference saves).
 //   - `commandBindings`: exports non-default `Cmd.cmdbinds` userbinds (incl. `flags & 0x4000` params), unbound
-//     `EXTCMDLIST` defaults as `'nothing'`, and changed `spkeys_binds` sorted by `key2txt`;
+//     `EXTCMDLIST` defaults as `'nothing'`, and changed `spkeys_binds` in supplied order, then byte order;
 //     decode calls `reset_commands(true); reset_commands(false)` then `bind_specialkey`/`bind_key`.
 //   - `commandAutocompletions`: `EXTCMDLIST` entries with `AUTOCOMP_ADJ` (0x2000) replayed via `parseautocomplete()`.
 export const GAMEPLAY_FLAGS = mapped('gameplayFlags', {

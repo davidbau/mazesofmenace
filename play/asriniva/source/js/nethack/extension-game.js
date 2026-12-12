@@ -48,7 +48,10 @@ export function extensionGame(env, scope = {}) {
         return { mid:m.m_id,name,type:type?.id ?? name,called:text(m.mextra?.mgivenname),
             x:m.mx,y:m.my,peaceful:!!m.mpeaceful,tame:!!m.mtame };
     }
-    const monByID = id => chain(level.monlist,'nmon').find(m => m.m_id === id && m.mhp > 0);
+    function monByID(id) {
+        for (let m = level.monlist; m; m = m.nmon)
+            if (m.m_id === id && m.mhp > 0) return m;
+    }
     function ownedMonster(owner,id) {
         const m=monByID(id);
         return m && monsterKey(m)?.startsWith('mod:'+owner+':') ? m : null;
@@ -380,7 +383,10 @@ export function extensionGame(env, scope = {}) {
             const first = V.record('struct obj',head);
             if (!first.v.v_nexthere) return [object(first)];
             // The API orders floor objects by placement, even when the pile order differs.
-            return chain(level.objlist,'nobj').filter(o=>o.ox===x&&o.oy===y).reverse().map(object);
+            const items = [];
+            for (let o=level.objlist; o; o=o.nobj)
+                if (o.ox===x && o.oy===y) items.push(object(o));
+            return items.reverse();
         },
         monsterAt(x,y){const m=inMap(x,y)&&level.monsters[x][y];return m&&m.mhp>0?monster(m):null;},
         monsters:()=>chain(level.monlist,'nmon').filter(m=>m.mhp>0 && (call('canseemon',Number(m)) || call('sensemon',Number(m)))).map(monster),
@@ -529,7 +535,7 @@ export function extensionGame(env, scope = {}) {
         }
         return actions;
     }
-    const apiFor = (owner, namespace=owner) => recordedActions(owner, namespace, {...api,
+    const actionsFor = (owner, namespace) => recordedActions(owner, namespace, {...api,
         monster:{
             transfer:asyncEffect('monsterTransfer',owner,namespace),
             create:async (...args)=>effect('createMonster')(prepareMonster(namespace,...args)),
@@ -549,5 +555,7 @@ export function extensionGame(env, scope = {}) {
         transfer:asyncEffect('transfer',owner),
         sendObject:asyncEffect('sendObject',owner),
         markPrize:id=>effect('markPrize')(owner,id)});
+    // The string "null" is a valid content namespace; an absent namespace owns no types.
+    const apiFor = (owner, namespace=owner) => actionsFor(owner, namespace ?? '');
     return {apiFor,dispatch,captureCommand,recordStateWrite:(id,key,value)=>journals.at(-1)?.ops.push({name:'stateWrite',args:[id,key,value]})};
 }

@@ -157,38 +157,29 @@ const VAULT_GUARD = mapped('vaultGuardExtra', {
     fakeCorridor: countedList('fakecorr', 'fcend', fakeCorridorCell, { pad: FCSIZ, empty: () => ({ fx: 0, fy: 0, ftyp: 0, flags: 0 }) }),
 });
 const optional = table => ({ enc: (e, ctx) => e ? encode(table, e, ctx) : null, dec: (w, ctx) => w ? decode(table, {}, w, ctx) : undefined });
-// 6.1 mextra subrecords: givenName (`mgivenname`), vaultGuard (`egd`), priest (`epri`),
-// shopkeeper (`eshk`), minion (`emin`), pet (`edog`), and bones (`ebones`), each optional
-// via `optional(table)`. Each subrecord starts with `parentMonster` (`enc`: `ctx.monsterId`,
-// `dec`: `extra.parentmid = Number(w.slice(8))`).
+// Fill each optional extra from its enclosing monster. Stale parentmid
+// cookies cannot select another owner.
 const EXTRA = [
     ['givenName', 'mextra.mgivenname', orAbsent(nativeText)],
     ...[['vaultGuard', 'egd', VAULT_GUARD], ['priest', 'epri', PRIEST], ['shopkeeper', 'eshk', SHOPKEEPER],
         ['minion', 'emin', MINION], ['pet', 'edog', PET], ['bones', 'ebones', BONES]]
         .map(([wire, field, table]) => [wire, `mextra.${field}`, optional(table)]),
 ];
-const I_SPECIAL = 0x20000000, MIGR_LEFTOVERS = 8192, MSTATE_TYPED = 0x1fe, MTSZ = 4;
+const I_SPECIAL = 0x20000000, MIGR_LEFTOVERS = 8192, TRANSIT_BITS = 0x1f0, MTSZ = 4;
 
-/**
- * 6.1 Monster — row order is significant on decode: `placement`, `transitState`,
- * and `unmodeledState` populate `mon.mstate` first so `whenInTransit()` (`mon.mstate & MON_MIGRATING`)
- * knows whether `track`, `believedHeroPosition`, `MIGRATION`, and `wormState` read the
- * migrating layout (`mux`/`muy` = destinationLevel, `mtrack[0].x` = arrivalMode, `mtrack[0].y` bits 1/2 =
- * arrivingFromDeeperLevel/originWasWizardTower, `mtrack[1]` = preferredPosition, `mtrack[2]` = originLevel;
- * wire `track: []`, `believedHeroPosition: [0,0]`) or the on-level layout (`mux`/`muy` = believedHeroPosition,
- * 4-slot `mtrack` = `track`).
- * `placementOf()`: `MON_LIMBO`(0x08) -> 'limbo', `MON_MIGRATING`(0x04) -> 'migrating', `MON_DETACH`(0x02) ->
- * 'detached' (`mhp>0`) / 'deleted', `ctx.following.has(mon)` -> 'following', else 'floor'.
- * `transit`: `bitFlags` derived from `schema.$defs.monsterTransitState.properties` (`0x10 << i`, covering `0x10..0x100`;
- * `MSTATE_TYPED = 0x1fe`); `PLACEMENT_BITS` maps wire placement to `mstate`.
- */
+// Placement and transit flags reconstruct the typed bits of mstate.
+// A saved raw word supersedes both before the remaining rows interpret
+// mux/muy and mtrack as either a migration route or hero tracking data.
 export const MONSTER = mapped('monster', {
     id: ['m_id', prefixed('monster')], species: 'mnum', originalShapechangerSpecies: 'cham',
     // placement first: on import it decides how the fields after it are read
     placement: { enc: placementOf, dec: (w, ctx, mon) => { mon.mstate = PLACEMENT_BITS[w]; if (w === 'following') ctx.following.add(mon); } },
     transitState: { enc: mon => transit.enc(mon.mstate), dec: (w, ctx, mon) => { mon.mstate |= transit.dec(w); } },
     unmodeledState: {
-        enc: (mon, ctx) => (mon.mstate | 0) === (PLACEMENT_BITS[placementOf(mon, ctx)] | mon.mstate & MSTATE_TYPED & ~0xe) ? {} : { mstate: mon.mstate },
+        enc: (mon, ctx) => {
+            const typed = PLACEMENT_BITS[placementOf(mon, ctx)] | (mon.mstate & TRANSIT_BITS);
+            return (mon.mstate | 0) === typed ? {} : { mstate: mon.mstate };
+        },
         dec: (w, ctx, mon) => { mon.mstate = w.mstate ?? mon.mstate; },
     },
     track: whenInTransit({ enc: () => [], dec: (w, ctx, mon) => { mon.mtrack = [0, 1, 2, 3].map(() => ({ x: 0, y: 0 })); } },
@@ -203,7 +194,9 @@ export const MONSTER = mapped('monster', {
     lastMove: 'mlstmv', specialCooldown: 'mspec_used', eatingTurns: 'meating', tameness: 'mtame',
     fleeTurns: 'mfleetim', blindTurns: 'mblinded', frozenTurns: 'mfrozen',
     strategy: ['mstrategy', { enc: v => String(v < 0 ? v >>> 0 : v ?? 0), dec: w => Number(w) }],
-    trapKnowledge: 'mtrapseen', intrinsicResistances: 'mintrinsics', extrinsicResistances: 'mextrinsics',
+    // Unlike strategy, all trap bits set is the signed long -1.
+    trapKnowledge: ['mtrapseen', int64],
+    intrinsicResistances: 'mintrinsics', extrinsicResistances: 'mextrinsics',
     observedHeroResistances: 'seen_resistance',
     statuses: ['', {
         female: 'female', invisible: 'minvis', invisibilityBlocked: 'invis_blkd', intrinsicallyInvisible: 'perminvis',

@@ -57,7 +57,7 @@ import { newsym, map_invisible } from './display.js';
 import { weight } from './weight.js';
 import { OC_WEIGHT } from './oc_weight.generated.js';
 import { trapname } from './trap.js';
-import { menu_heading_text } from './tty_menu.js'; // wintty.c:2688
+import { menu_heading_text, show_obj_syms } from './tty_menu.js'; // wintty.c:2688
 /* C ref: hack.c:4478 money_cnt — the single ported implementation lives in
  * js/com_pager.js; re-used here rather than the `return 0` stub this file
  * used to carry, which made every affordability test read as "hero is broke". */
@@ -615,7 +615,7 @@ async function menu_pick_pay_items(ibillct, ibill) {
     }
 
     /* C wintty.c:1386-1393 show_obj_syms; the title is a header row */
-    const showGlyph = g.iflags?.use_menu_glyphs && !((g.iflags.menuobjsyms | 0) & 4);
+    const showGlyph = show_obj_syms();
     const renderLines = () => {
         const out = [menu_heading_text('Pay for which items?'), ''];
         for (let i = 0; i < entries.length; i++) {

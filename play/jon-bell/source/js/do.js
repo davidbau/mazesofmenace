@@ -1253,7 +1253,7 @@ export async function doddrop() {
     for (const oc of carried) {
         let name = OCLASS_NAME[oc];
         // C pickup.c:1360, invent.c:4829-4836: let_to_name with showsym.
-        if (g.iflags?.menu_head_objsym)
+        if (g.iflags?.menuobjsyms & 1)
             name += ' '.repeat(Math.max(0, 7 - name.length)) + `  ('${def_oc_syms_chars[oc]}')`;
         windowLines.push(menucolor_row(`${String.fromCharCode(invlet++)} - ${name}`));
     }

@@ -460,6 +460,7 @@ export function apply_customizations(which_set, docustomize) {
     let at_least_one = false;
     const do_colors = ((docustomize & do_custom_colors) !== 0);
     const do_symbols = ((docustomize & do_custom_symbols) !== 0);
+    if (do_colors) game._glyphColorSlot = which_set;
     if (do_symbols && game.iflags.customsymbols !== false) apply_pending_s_utf8();
 
     for (let custs = 0; custs < custom_count; ++custs) {

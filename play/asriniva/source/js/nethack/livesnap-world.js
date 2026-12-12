@@ -8,7 +8,7 @@ const spellDirections = ['not applicable','non-directional','immediate','ray'];
 const weaponDirections = ['none','piercing','slashing','piercing and slashing','whacking',
     'piercing and whacking','slashing and whacking','piercing, slashing, and whacking'];
 
-export function writeObjectDiscoveries(keys, disco, classBases) {
+export function writeObjectDiscoveries(keys = [], disco, classBases) {
     const bases = Array.from(classBases), next = bases.slice();
     let previous = -1;
     if (new Set(keys).size !== keys.length) throw Error('Duplicate Livesnap object discovery');
@@ -45,6 +45,7 @@ export function transferVitality(environment,vitals,progress,knowledge,writing) 
         numbers(vital,entry,{born:'born',died:'died'},writing);
         flags(vital,entry,{seenClose:'seen_close',photographed:'photographed'},writing);
         if (writing) {
+            if (species.baseIndex != null && entry.genocided) throw Error('Invalid Livesnap genocide of '+species.key);
             const monster = views.record('struct permonst',environment.requireGlobal('mons')+species.cIndex*environment.ctypes.size('struct permonst'));
             vital.mvflags = (monster.geno&16)|(entry.extinct?1:0)|(entry.genocided?18:0)|(knowledge.eggKnowledge?.[species.key]?8:0);
         }
@@ -152,6 +153,8 @@ export function transferWorld(environment, saved, extensions) {
         }
         if (!named) continue;
         const known = writing ? knowledge.objectTypeKnowledge[slot.key] : (knowledge.objectTypeKnowledge[slot.key]={});
+        if (writing && slot.baseIndex != null && !(known.encountered && known.nameKnown))
+            throw Error('Invalid Livesnap added object knowledge for '+slot.key);
         flags(obj,known,{nameKnown:'oc_name_known',encountered:'oc_encountered'},writing);
         if (writing) {
             if (known.userName?.includes('\0')) throw Error('Invalid Livesnap object type name');
@@ -188,18 +191,20 @@ export function transferWorld(environment, saved, extensions) {
             if(!starts[cls])starts[cls]=starts[cls+1];
         environment.resolve('init_oclass_probs')();
         // disco[] reserves one contiguous slice per class, even with empty slots.
-        writeObjectDiscoveries(knowledge.objectDiscoveries??[],svd.disco,starts);
+        writeObjectDiscoveries(knowledge.objectDiscoveries,svd.disco,starts);
     } else for(let i=0;i<svd.disco.length;i++) {
         if(svd.disco[i]) knowledge.objectDiscoveries.push(enumKey('object',svd.disco[i]));
     }
 
     transferVitality(environment,svm.mvitals,progress,knowledge,writing);
-    const artifactFlags={exists:'exists',found:'found',gift:'gift',wish:'wish',named:'named',
+    const origins={gift:'gift',wish:'wish',named:'named',
         viaDip:'viadip',levelDefined:'lvldef',bones:'bones',randomlyGenerated:'rndm'};
+    const artifactFlags={exists:'exists',found:'found',...origins}, originKeys=Object.keys(origins);
     const artBase=requireGlobal('artiexist'), artDiscovery=views.array('short',requireGlobal('artidisco'),enums.artifact.length+(types?.artifact.length??0));
     for(const art of types ? [...enums.artifact,...types.artifact] : enums.artifact) {
         const info=row('struct arti_info',artBase,art.cIndex);
         const wire=writing?progress.artifacts[art.key]:(progress.artifacts[art.key]={});
+        if (writing && originKeys.filter(key=>wire[key]).length>1) throw Error('Conflicting Livesnap artifact origins for '+art.key);
         flags(info,wire,artifactFlags,writing);
     }
     if(writing && new Set(progress.artifactDiscoveryOrder).size !== (progress.artifactDiscoveryOrder?.length??0))

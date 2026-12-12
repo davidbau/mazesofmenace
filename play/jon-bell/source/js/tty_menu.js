@@ -79,6 +79,13 @@ export function menu_heading_text(str) {
     return sgr.length ? `\x1b[${sgr.join(';')}m${str}\x1b[0m` : str;
 }
 
+// Read the saved mode directly: parser-era symbol flags can be stale after import.
+// Conditional entry symbols (bit 4) require a menu without headings.
+export function show_obj_syms(hasHeaders = true) {
+    const mode = game.iflags?.menuobjsyms ?? 4;
+    return (mode & 6) && !(mode & 4 && hasHeaders);
+}
+
 /* C ref: include/wintty.h / include/winprocs.h */
 export const PICK_NONE = 0;
 export { PICK_ONE };
@@ -232,8 +239,7 @@ export class TtyMenu {
                 + `\x1b[${sgr.join(';')}m` + gapped + ESC_RESET;
             /* C wintty.c:1386-1393,1477-1486 show_obj_syms: an unselected
              * entry's object glyph replaces the '-' of "x - ". */
-            if (curr.glyph && !curr.selected && game.iflags.use_menu_glyphs
-                && !((game.iflags.menuobjsyms & 4) && this.mlist.some(c => !c.aInt)))
+            if (curr.glyph && !curr.selected && show_obj_syms(this.mlist.some(c => !c.aInt)))
                 text = text.slice(0, 2) + menu_item_marker(curr, 0, true) + text.slice(3);
             lines.push(' ' + text);
         }

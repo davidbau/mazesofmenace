@@ -1,9 +1,10 @@
 // Hero attributes, properties, polymorph, equipment and conduct.
 import {
     schema, mapEntries, mapped, registry, encode, decode, schemaChoice, enumOf,
-    deferredFieldCodecs as lazy, coord, levelId, bool, objChain, countedList, bitNames,
+    deferredFieldCodecs as lazy, coord, levelId, bool, objChain, countedList, bitNames, same,
 } from './livesnap_codecs.js';
 import { DEAF, TIMEOUT } from './const.js';
+import { MAXSPELL } from './spell.js';
 
 const defs = schema.$defs;
 // ── 3.3 Attributes: six parallel arrays indexed A_STR..A_CHA ───────────────
@@ -61,12 +62,14 @@ const skillMap = {
     enc: (skills, ctx) => mapEntries(registry.enums.skill, ({ key, cIndex }) => [key, encode(SKILL, skills?.[cIndex] ?? {}, ctx)]),
     dec: (w, ctx) => registry.enums.skill.map(({ key }) => w?.[key] ? decode(SKILL, {}, w[key], ctx) : { skill: 0, max_skill: 0, advance: 0 }),
 };
-/** Learned spells: spl_book[] up to its first empty (NO_SPELL) slot. */
+// Save occupied slots in order. Knowledge is remaining retention time
+// in turns. Only the menu converts it to a percentage. Rebuild the full
+// book, including the spare slot initialized by u_init, for later learning.
 const SPELL = mapped('spellState', { spell: 'sp_id', level: 'sp_lev', knowledge: 'sp_know' });
 const spells = {
     enc: (book, ctx) => (book ?? []).filter(slot => slot.sp_id).map(slot => encode(SPELL, slot, ctx)),
-    dec: (w, ctx) => Array.from({ length: 43 }, (_, i) =>
-        w[i] ? decode(SPELL, {}, w[i], ctx) : { sp_id: 0, sp_lev: 0, sp_know: 0 }),
+    dec: (learned, ctx) => Array.from({ length: MAXSPELL + 1 }, (_, i) =>
+        learned[i] ? decode(SPELL, {}, learned[i], ctx) : { sp_id: 0, sp_lev: 0, sp_know: 0 }),
 };
 /** u.uachieved[]: a negative entry is a rank title earned while female. */
 const achievementKey = enumOf('achievement');
@@ -81,27 +84,27 @@ const achievements = {
 // Forward refs via `lazy`: `HERO.polymorph` -> `lazy.appearance`, `underGlyph` (`HERO.punishment`) -> `lazy.glyph`,
 // and `VAULT_GUARD` (`savedTerrain` for `fakeCorridor`) -> `lazy.terrainFlags`.
 const NO_GLYPH = -1, BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
+const sicknessMask = bitNames('sicknessKind');
+const sicknessKinds = {
+    enc: (mask, ctx, g) => {
+        const keys = sicknessMask.enc(mask), order = [...g._livesnapSicknessOrder ?? [], ...keys];
+        return keys.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    },
+    dec: (keys, ctx, g) => {
+        g._livesnapSicknessOrder = keys.slice();
+        return sicknessMask.dec(keys);
+    },
+};
 /** u.bglyph and u.cglyph: what lay under the ball and the chain when last felt. */
 const underGlyph = {
     enc: (desc, ctx) => desc === undefined || desc === NO_GLYPH ? { kind: 'unexplored' } : lazy.glyph.enc(desc, ctx),
     dec: (w, ctx) => lazy.glyph.dec(w, ctx),
 };
 
-/**
- * 5.1 — `owner` is the game: plain paths read `game.u.<path>`, leading '.' reads `game.<path>`;
- * unlisted hero flags (`moved`, `mortality`, `inWater`, `buried`, `undetected`) map to `u.<'u'+lower>`.
- * Helper codecs defined above / nested inside `HERO`:
- *   - `levelTransition`: `u.utotype` -> `{ mechanism: 'stairs'(1)|'falling'(2)|'portal'(4)|'ordinary', removePortal: 0x10, deferred: 0x20 }`.
- *   - `heroTrap`: `{ kind: u.utrap ? TRAP_KINDS[utraptype] : 'none', remainingTurns: utrap }`.
- *   - `sicknessKinds`: `u.usick_type` bits 1 ('food poisoning'), 2 ('illness') via `bitNames('sicknessKind')`.
- *   - `skills` (inline nested spec): slices `u.skill_record` by `u.skills_advanced` + `skillMap` over `registry.enums.skill`.
- *   - `spells`: filters non-zero `sp_id`; decodes back to full 43-slot `spl_book` (`{ sp_id: 0, sp_lev: 0, sp_know: 0 }`).
- *   - `achievements`: rank codes 23..30 encode `gender: 'female'` as negative; `polymorph` maps `umonster`/`umonnum`/
- *     `.youmonst.cham`/`mh`/`mhmax`/`mtimedone`/`macurr`+`mamax` (via `attributeSet`)/`mfemale` + `lazy.appearance`;
- *     `punishment` maps `uball`/`uchain`/`bc_felt`/`bc_order` (`BC_ORDERS`)/`bglyph`+`cglyph` (`underGlyph` -> `lazy.glyph`),
- *     and `importRecord()` mirrors `game.uball = u.uball`, `game.uchain = u.uchain`.
- *   - `handedness`: `u.uhandedness` via `enumOf('handedness', [1, 0])`.
- */
+// The owner is game. Plain paths start at u and a leading dot selects
+// the game itself. Unlisted flags map to u plus the lowercase field name.
+// Conduct includes reserved1, the number of branches after Undo. The
+// timeline itself stays in the session even when this hero is suspended.
 export const HERO = mapped('hero', {
     position: ['.u', coord('ux', 'uy')], previousPosition: ['.u', coord('ux0', 'uy0')],
     direction: ['.u', {}, 'same'],
@@ -112,7 +115,9 @@ export const HERO = mapped('hero', {
     corridorTurnBias: 'last_str_turn', movementPoints: 'umovement',
     experience: ['.u', {
         currentLevel: 'ulevel', highestRecoverableLevel: 'ulevelmax', highestLevelEver: 'ulevelpeak',
-        experiencePoints: 'uexp', scoreExperience: 'urexp', levelHpGains: 'uhpinc', levelEnergyGains: 'ueninc',
+        experiencePoints: 'uexp', scoreExperience: 'urexp',
+        // Keep all MAXULEV slots (30), including the unused zero entries.
+        levelHpGains: ['uhpinc', same], levelEnergyGains: ['ueninc', same],
     }],
     health: ['.u', { current: 'uhp', maximum: 'uhpmax', peakMaximum: 'uhppeak' }],
     energy: ['.u', { current: 'uen', maximum: 'uenmax', peakMaximum: 'uenpeak' }],
@@ -175,7 +180,7 @@ export const HERO = mapped('hero', {
     achievements: ['uachieved', achievements],
     graveAriseSpecies: 'ugrave_arise', moneyAtStart: 'umoney0', vaultTurns: 'uinvault',
     sleepStartMove: 'usleep', lycanthropeSpecies: 'ulycn',
-    sicknessKinds: ['usick_type', bitNames('sicknessKind')], confuseMonsterCharges: 'umconf',
+    sicknessKinds: ['usick_type', sicknessKinds], confuseMonsterCharges: 'umconf',
     creamBlindnessTurns: 'ucreamed', canSenseUnsafeFood: 'uedibility', lastCleansedMove: 'ucleansed',
     handedness: ['uhandedness', [1, 0]],
 }, { prefix: 'u.', auto: wire => `u${wire.toLowerCase()}` });

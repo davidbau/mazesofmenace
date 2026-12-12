@@ -1,9 +1,7 @@
-// worm.js — port of nethack-c/src/worm.c (scaffold: functions are added here
-// Phase II Livesnap, Extension & undo hooks (FIELDS.md 9.6, API.md Section 5):
-//   - `stateRoot()` snapshots `[wheads, wtails, wgrowtime]` and `_seg_occ` for undo/resetState.
-//   - `worms_save_snapshot()` / `worms_rest_snapshot()` / `place_wsegs()` are called by
-//     js/livesnap.js levelViews() & importRecord() to export/restore long worms.
-//   - `shift_worm_segs()` shifts all worm segments during `api.map.permuteRectangles` (js/ext_permute.js).
+// The tail chain ends with an invisible helper at the monster head.
+// Livesnap saves that final segment too. On import, place_wsegs only
+// registers body squares on the active map. Undo captures both the
+// chains and their occupancy through stateRoot.
 
 import { MAX_NUM_WORMS, NON_PM, MCORPSENM, NORMAL_SPEED, MHPMAX } from './const.js';
 import { stateRoot } from './state.js';
@@ -415,11 +413,13 @@ export async function worm_move(worm) {
     seg.nseg = new_seg;     /* attach it to the end of the list */
     wheads[wnum] = new_seg; /* move the end pointer */
 
-    if (wgrowtime[wnum] <= (game.moves | 0)) {
+    // A zero deadline in a new or restored worm schedules its first growth here.
+    const nextGrowthMove = wgrowtime[wnum];
+    if (nextGrowthMove <= (game.moves | 0)) {
         let wsegs = count_wsegs(worm);
 
         /* first set up for the next time to grow */
-        if (!wgrowtime[wnum]) {
+        if (!nextGrowthMove) {
             /* new worm; usually grow a tail segment on its next turn */
             wgrowtime[wnum] = (game.moves | 0) + rnd(5);
         } else {

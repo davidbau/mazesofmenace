@@ -553,7 +553,8 @@ export function load_symset(name, which_set) {
     gs_symset(which_set).name = name;
     if (read_symbol_file(which_set)) {
         switch_symbols(true);
-        apply_customizations(game.gc?.currentgraphics || 0, 3);
+        // Match do_symset: loading even the inactive slot clears applied colours.
+        apply_customizations(which_set, 3);
     } else {
         clear_symsetentry(which_set, true);
         return 0;

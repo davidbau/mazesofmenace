@@ -6,10 +6,6 @@ import { enums, enumKey, enumIndex, savedLedger } from './livesnap-state.js';
 const attributes = ['strength', 'intelligence', 'wisdom', 'dexterity', 'constitution', 'charisma'];
 export const hungerCategories = ['satiated', 'not hungry', 'hungry', 'weak', 'fainting', 'fainted', 'starved'];
 const traps = ['none', 'bear trap', 'pit', 'web', 'lava', 'embedded in floor', 'buried ball'];
-const equipment = {primaryWeapon:'uwep',secondaryWeapon:'uswapwep',quiver:'uquiver',armor:'uarm',
-    cloak:'uarmc',helmet:'uarmh',shield:'uarms',gloves:'uarmg',boots:'uarmf',shirt:'uarmu',
-    amulet:'uamul',leftRing:'uleft',rightRing:'uright',facewear:'ublindf',skin:'uskin'};
-
 // The source names and wire keys below apply in both directions. Prefixes
 // describe the schema encoding of an individual scalar (boolean or decimal).
 function scalars(c, out, mapping, writing) {
@@ -165,27 +161,18 @@ export function transferHero(environment, saved, entities, suspended) {
     const spellbook = suspended?.gmst_spl_book ?? global('svs','struct instance_globals_saved_s').spl_book;
     if(writing){
         if (hero.spells.length >= spellbook.length) throw Error('Invalid Livesnap spell list length');
+        const firstSpell = enumIndex('object', 'spellbook of dig'), blankPaper = enumIndex('object', 'spellbook of blank paper');
         for(let i=0;i<spellbook.length;i++){
             const spell=hero.spells[i], slot=spellbook[i];
             slot.sp_id=spell ? enumIndex('object',spell.spell) : 0;
             if (spell && !slot.sp_id) throw Error('Invalid Livesnap empty learned spell');
+            if (spell && (slot.sp_id < firstSpell || slot.sp_id >= blankPaper)) throw Error('Invalid Livesnap learned spell type');
             writeNumber(slot, 'sp_lev', spell?.level ?? 0, 'spell level');
             writeNumber(slot, 'sp_know', spell?.knowledge ?? 0, 'spell knowledge');
         }
     }else{
         hero.spells=[];
         for(const spell of spellbook){if(!spell.sp_id)break;hero.spells.push({spell:enumKey('object',spell.sp_id),level:spell.sp_lev,knowledge:spell.sp_know});}
-    }
-    // Entity references are reconnected after both owning parts have allocated their objects.
-    if(!writing && !suspended){
-        hero.inventory=[];
-        for(let obj=global('gi','struct instance_globals_i').invent;obj;obj=obj.nobj)hero.inventory.push('object:'+obj.o_id);
-        hero.equipment={};
-        for(const [key,name] of Object.entries(equipment)){
-            const at=Number(memory.view.getBigUint64(requireGlobal(name),true));
-            if(at)hero.equipment[key]={$ref:'#/entities/objects/object:'+views.record('struct obj',at).o_id};
-        }
-        if(global('gu','struct instance_globals_u').unweapon)hero.equipment.showBashingReminder=true;
     }
     const monster=global('gy','struct instance_globals_y').youmonst;
     if(suspended) {

@@ -54,7 +54,7 @@ import { impossible } from './pline.js';
 import { topl_force_break_now, flush_pending_messages } from './display.js';
 import { build_window_screen, tty_window_offx, menu_search_getlin, display_text_window } from './com_pager.js';
 import { pmatchi } from './strutil.js';
-import { menu_heading_text, ATR_NONE } from './tty_menu.js';
+import { menu_heading_text, ATR_NONE, show_obj_syms } from './tty_menu.js';
 import { menucolor_row, menucolor_text } from './coloratt.js';
 import { menuitem_invert_test } from './windows.js';
 import { nhgetch } from './input.js';
@@ -195,7 +195,7 @@ const _QC_CLASS_NAME = {
  * iflags.menu_head_objsym the class symbol follows the padded name. */
 function _qc_heading(oc) {
     let hdr = _QC_CLASS_NAME[oc] ?? 'Items';
-    if (game.iflags?.menu_head_objsym)
+    if (game.iflags?.menuobjsyms & 1)
         hdr += ' '.repeat(Math.max(0, 7 - hdr.length)) + `  ('${_QC_CLASS_SYM[oc]}')`;
     return hdr;
 }
@@ -1031,7 +1031,7 @@ async function _menu_loot_items(chainHead, contents, action, useInvlet) {
                  * before tty_add_menu prefixes "%c - " (wintty.c:2604-2611),
                  * so the funnel matches the pre-clip text — same as the
                  * query_category twin above. */
-                const showGlyph = game.iflags?.use_menu_glyphs && !((game.iflags.menuobjsyms | 0) & 4);
+                const showGlyph = show_obj_syms();
                 out.push(`${e.item.sel} ${menu_item_marker(e.item, page, showGlyph, menucolor_text(e.text))} ${menucolor_text(e.text)}`);
                 itemByLine.push(e.item);
             }

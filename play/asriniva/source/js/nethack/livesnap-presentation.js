@@ -180,7 +180,8 @@ export function readHistory(env, extensions = {}) {
         if(text){messages.push({text,...moves[slot]!=null&&{move:moves[slot]}});indices.push(slot);}
     }
     const out={messages,gameLog:owner.chronicle.map((entry,i)=>({
-        move:String(entry.turn),text:historyText(entry.text,'gameLog:'+i),attributes:enums.gameLogAttribute.filter(a=>BigInt(a.cValue)&entry.flags).map(a=>a.key)
+        move:String(entry.turn),text:historyText(entry.text,'gameLog:'+i),
+        ...(entry.flags && {attributes:enums.gameLogAttribute.filter(a=>BigInt(a.cValue)&entry.flags).map(a=>a.key)})
     }))};
     const wishes=readWishHistory(env);
     if(wishes.length)out.wishHistory=wishes.map((bytes,i)=>historyText(bytes,i,wishBytesExtension));
@@ -373,7 +374,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
     storage.pendingMove=h.pendingMessage?.move??null;
     if(h.versionInformationInitialized)env.resolve('get_lua_version')();
     owner.chronicle.splice(0,owner.chronicle.length,...(h.gameLog??[]).map((e,i)=>({
-        turn:BigInt(e.move),text:historyBytes(e.text,'gameLog:'+i),flags:e.attributes.reduce((bits,key)=>bits|BigInt(enums.gameLogAttribute.find(a=>a.key===key).cValue),0n)})));
+        turn:BigInt(e.move),text:historyBytes(e.text,'gameLog:'+i),flags:(e.attributes??[]).reduce((bits,key)=>bits|BigInt(enums.gameLogAttribute.find(a=>a.key===key).cValue),0n)})));
     const i=G('iflags','struct instance_flags');
     i.last_msg=messageKinds.indexOf(h.lastMessageKind??'none');
     i.prev_decor=enumIndex('terrain',h.lastMentionedDecor??'stone');

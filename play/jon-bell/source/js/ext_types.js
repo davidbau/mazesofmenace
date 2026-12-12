@@ -39,7 +39,7 @@
 //     config.jsModules order so indexes are deterministic across saves.
 //   - Undo / redo: types are static for the session and need no rebuild.
 //   - Livesnap import: ext_load() rebuilds the exact same indexes before
-//     importRecord() decodes monster/artifact keys (livesnap_codecs.js).
+//     importPortableSave() decodes monster/artifact keys (livesnap_codecs.js).
 import monAcPack from './makemon_ac.json' with { type: 'json' };
 import corpsePack from './eat_corpse_data.json' with { type: 'json' };
 import { NATTK, SPBOOK_CLASS, COIN_CLASS } from './const.js';

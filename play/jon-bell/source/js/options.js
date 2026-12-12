@@ -696,6 +696,8 @@ function set_boulder_symbol(target, opts, op, negated, report) {
     game.go ||= {};
     (game.go.ov_primary_syms ||= [])[idx] = sym.charCodeAt(0);
     (game.go.ov_rogue_syms ||= [])[idx] = sym.charCodeAt(0);
+    if (game._livesnapBoulderCodePoint !== undefined)
+        game._livesnapBoulderCodePoint = sym.charCodeAt(0);
     return true;
 }
 
@@ -1519,7 +1521,7 @@ export function parseNethackrc(rc, only = null) {
                     config_error_add('The perminv_mode option may not both have a value and be negated.');
                 } else if (menuval) {
                     const op = menuval.toLowerCase();
-                    const mode = perminv_modes.findIndex((names, i) => names
+                    const mode = perminv_choices.findIndex((names, i) => names
                         && (names[0].startsWith(op) || names[1].startsWith(op) || op[0] === String(i)));
                     if (mode < 0)
                         config_error_add("Unknown %s parameter '%s'", 'perminv_mode', menuval);
@@ -4513,14 +4515,20 @@ export async function handler_pickup_burden(preserveStatus = false) {
     if (count > 0) (game.flags ||= {}).pickup_burden = picks[0] - 1;
 }
 
-/* C options.c:225-240 perminv_modes[] without TTY_PERM_INVENT's "+grid" rows. */
+/* C options.c:225-240 perminv_modes[], including saved TTY_PERM_INVENT modes. */
 const perminv_modes = [
     ['none', 'off', 'no permanent inventory window'],
     ['all', 'on', 'all inventory except for gold'],
     ['full', 'gold', 'full inventory including gold'],
-    null, null, null, null, null,
+    null, null,
+    ['on+grid', null, 'all except gold, plus unused letters'],
+    ['gold+grid', null, 'full inventory, plus unused letters'],
+    null,
     ['in-use', 'inuse-only', 'subset: items currently in use'],
 ];
+
+// This tty build describes saved grid modes but does not offer them as choices.
+const perminv_choices = perminv_modes.map((mode, i) => i === 5 || i === 6 ? null : mode);
 
 /* C options.c:3115-3133 optfn_perminv_mode(get_val); `op` is null when
  * handler_perminv_mode() reports the mode it has just set. */
@@ -4536,7 +4544,7 @@ export function perminv_mode_val(op) {
 async function handler_perminv_mode(preserveStatus = false) {
     const fl = game.iflags, oldPi = fl.perminv_mode | 0, oldOn = !!fl.perm_invent;
     const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
-    perminv_modes.forEach((mode, i) => mode && m.add_menu(i + 1, mode[0][0], ATR_NONE, (fl.menu_tab_sep ? mode[0] + '\t' : mode[0].padEnd(11)) + mode[2], false, i === oldPi, String(i)));
+    perminv_choices.forEach((mode, i) => mode && m.add_menu(i + 1, mode[0][0], ATR_NONE, (fl.menu_tab_sep ? mode[0] + '\t' : mode[0].padEnd(11)) + mode[2], false, i === oldPi, String(i)));
     m.end_menu('Choose permanent inventory mode:');
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count < 0) return; /* ESC */

@@ -11,7 +11,9 @@ function signature(record) {
     return JSON.stringify(record, Object.keys(record).concat(Object.keys(record.detail ?? {})).sort());
 }
 function register(number, record) {
-    glyphs.set(number, record);
+    // Internal maps share descriptors. JSON serialization gives callers independent cells.
+    Object.freeze(record.detail);
+    glyphs.set(number, Object.freeze(record));
     numbers.set(signature(record), number);
 }
 const terrain=(n, i, wallSet)=>register(n,{kind:'terrain',symbol:enums.mapSymbol.find(v=>v.cIndex===i).key,...wallSet&&{wallSet}});
@@ -61,9 +63,10 @@ export function glyphRecord(number) {
     if(offset>=0&&offset<enums.monster.length*8)return {kind:'swallow',species:enums.monster[offset>>3].key,symbol:swallowSymbols[offset&7].key};
     const record=glyphs.get(number===-1?c.GLYPH_UNEXPLORED_OFF:number);
     if(!record)throw Error('Unrepresentable remembered glyph '+number);
-    return { ...record, ...record.detail && {detail:{...record.detail}} };
+    return record;
 }
 export function glyphNumber(record) {
+    if(record.kind==='unexplored' && Object.keys(record).length===1)return c.GLYPH_UNEXPLORED_OFF;
     if(record.kind==='swallow'){
         const symbol=swallowSymbols.findIndex(row=>row.key===record.symbol),species=enums.monster.find(row=>row.key===record.species);
         if(symbol<0||!species)throw Error('Unknown swallowed glyph');

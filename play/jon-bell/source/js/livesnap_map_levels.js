@@ -2,15 +2,16 @@
 import {
     bool, same, enumOf, choice, alignMask, registry, terrain, mapEntries, deferredFieldCodecs as lazy,
     schema, objectKey, monsterKey, objectSlot, mapSymbol, moduleObjectTypeByKey as extObjectByKey,
-    mapped, record, int, listOf, coordId, coord, dungeonName, charCode, snakeCase, levelId, prefixed,
-    constant, linked, orNull, orAbsent, historic, int64, nativeText, point, schemaChoice, objectRef,
-    monsterRef, members, linkList, countedList, encode, decode,
+    mapped, record, int, listOf, coordId, coord, dungeonName, charCode, snakeCase, levelId, prefixed as plainId,
+    constant, linked, orNull, orAbsent, int64, nativeText, point, schemaChoice, objectRef,
+    monsterRef, countedList, encode, decode,
 } from './livesnap_codecs.js';
 import { objectType } from './livesnap_objects.js';
 import { remembered_glyph_cell, GLYPH_OBJ_OFF, displayed_glyph_descriptor } from './display.js';
 import { savedTerrain } from './livesnap_monsters.js';
 import { bubbles_state } from './mkmaze.js';
 import { cmap_to_glyph } from './region.js';
+import { engr_text_prefix } from './mklev.js';
 
 const defs = schema.$defs;
 const masked = codec => ({ enc: v => codec.enc(v) ?? null, dec: w => w === null ? 0 : codec.dec(w) });
@@ -55,28 +56,29 @@ const terrainFlags = {
     }, w.terrainTransitionResidue ?? 0),
 };
 lazy.terrainFlags = terrainFlags;
-/** The terrains whose `horizontal` bit is an orientation, and its two other meanings. */
-const ORIENTED = key => key in TERRAIN_FLAGS && (TERRAIN_FLAGS[key] === WALL_FLAGS || /door|bars|drawbridge/.test(key));
-const SHARED_ROOMS = masked(enumOf('roomMembershipSearch'));
-/**
- * One map square, as the values of every MapColumns field (their defaults when not applicable).
- * Both `enc` and `dec` split `loc.horizontal` into `fountainBlessed` (fountain), `graveDisturbed`
- * (grave), or `orientation` (`'horizontal'`/`'vertical'` for `ORIENTED`, else null), and `loc.candig`
- * into `arborealSecretDoor` (secret door) or `digDownAllowed` (all other terrains).
- * (`doorState` in `TERRAIN_FLAGS` encodes highest set `doormask` bit: D_LOCKED 8/'locked', D_CLOSED 4/'closed',
- * D_ISOPEN 2/'open', D_BROKEN 1/'broken', else 0/'doorway', and decodes back to that single bit.)
- */
+// A set horizontal bit survives terrain replacement, even on a floor.
+// Only structural terrain interprets a clear bit as vertical. Fountains
+// and graves reuse the bit for unrelated flags.
+function orientation(key, horizontal) {
+    if (key === 'fountain' || key === 'grave') return null;
+    if (horizontal) return 'horizontal';
+    const structural = TERRAIN_FLAGS[key] === WALL_FLAGS || /door|bars|drawbridge/.test(key);
+    return key in TERRAIN_FLAGS && structural ? 'vertical' : null;
+}
+const neighborSearch = masked(enumOf('roomMembershipSearch'));
 export const mapCell = {
     enc: loc => {
         const cell = terrainFlags.enc(loc.typ, loc.flags | 0), key = cell.terrain;
+        // roomno 1 and 2 select a neighbor search. Direct rooms start at 3.
+        const room = loc.roomno >= 3 ? `room:${loc.roomno - 3}` : null;
         return {
             ...cell,
-            orientation: key === 'fountain' || key === 'grave' ? null : loc.horizontal ? 'horizontal' : ORIENTED(key) ? 'vertical' : null,
+            orientation: orientation(key, loc.horizontal),
             fountainBlessed: key === 'fountain' && !!loc.horizontal, graveDisturbed: key === 'grave' && !!loc.horizontal,
             digDownAllowed: key !== 'secret door' && !!loc.candig, arborealSecretDoor: key === 'secret door' && !!loc.candig,
             lit: !!loc.lit, wasLit: !!loc.waslit, seenDirections: loc.seenv | 0,
-            roomMembershipSearch: SHARED_ROOMS.enc(loc.roomno | 0),
-            room: loc.roomno >= 3 ? `room:${loc.roomno - 3}` : null, roomEdge: !!loc.edge,
+            roomMembershipSearch: neighborSearch.enc(loc.roomno | 0),
+            room, roomEdge: !!loc.edge,
         };
     },
     terrainKey: typ => terrain.enc(typ), terrainCode: key => terrain.dec(key),
@@ -85,7 +87,7 @@ export const mapCell = {
         horizontal: w.orientation === 'horizontal' || !!w.fountainBlessed || !!w.graveDisturbed,
         candig: !!w.digDownAllowed || !!w.arborealSecretDoor,
         lit: !!w.lit, waslit: !!w.wasLit, seenv: w.seenDirections ?? 0,
-        roomno: w.room ? Number(w.room.slice(5)) + 3 : SHARED_ROOMS.dec(w.roomMembershipSearch ?? null),
+        roomno: w.room ? Number(w.room.slice(5)) + 3 : neighborSearch.dec(w.roomMembershipSearch ?? null),
         edge: !!w.roomEdge,
     }),
 };
@@ -112,12 +114,8 @@ const objectDetail = g => g.savedDetail ?? (g.otyp === STATUE && g.corpsenm != n
     : g.otyp > 0 && g.otyp < FIRST_OBJECT - 1 ? { kind: 'object class', objectClass: objectType(g).class }
     : objectKey.toKey.has(g.otyp) ? { kind: 'object', object: objectKey.enc(g.otyp) }
     : { kind: 'appearance', appearance: objectSlot.enc(g.otyp) });
-// `altarGlyphAlignment(desc, loc)` maps CLR_RED(1)->'unaligned', CLR_BRIGHT_MAGENTA(13)->null, else `desc.altarAlign ?? (loc.flags & AM_MASK)`.
-// Module objects use their prototype's glyph (API.md, Object fields); entity types retain module identity.
-// `objectDetail(g)` encodes `STATUE` (with `corpsenm != null`) ->
-// `{ kind: 'statue', species, gender }`, `CORPSE` -> `{ kind: 'corpse', species }`, generic otyp 1..16 ->
-// `{ kind: 'object class', objectClass }`, `objectKey` -> `{ kind: 'object', object }`, else `{ kind: 'appearance', appearance: objectSlot.enc(otyp) }`.
-// `glyph.dec` rebuilds port descriptors via `remembered_glyph_cell()` (js/display.js), including `'nothing'` and `'unexplored'`.
+// Module objects use their prototype's glyph. Their entity records
+// retain module identity separately from the remembered appearance.
 export const glyph = {
     enc: (desc, ctx) => {
         if (desc?.nothing) return { kind: 'nothing' };
@@ -187,7 +185,7 @@ export const drawnGlyph = (loc, ctx) => drawnDescriptor(displayed_glyph_descript
 
 // ── 8.1, 8.3, 9 Level records ──────────────────────────────────────────────
 // Stored levels keep `stasis_until` relative to `omoves` (save.c:570): `exportLevelEntitiesAndOrdering()` adds `view.omoves`,
-// and `importRecord()` subtracts `stored.omoves` back on stored levels.
+// and `importPortableSave()` subtracts `stored.omoves` back on stored levels.
 export const LEVEL_FLAGS = mapped('levelFlags', {
     fountainCount: 'nfountains', sinkCount: 'nsinks', stasisUntilMove: 'stasis_until',
     noTeleport: 'noteleport', hardFloor: 'hardfloor', noMagicMapping: 'nommap', shortSightedMonsters: 'shortsighted',
@@ -213,11 +211,8 @@ export const ROOM = mapped('room', {
     roomNumberIndex: { enc: room => room.madeAs ?? room.roomnoidx, dec: (w, ctx, room) => { room.madeAs = w; } },
     subrooms: ['sbrooms', listOf({ enc: (room, ctx) => ctx.roomIds.get(room), dec: (w, ctx) => ctx.room(w) })],
 }, 'same');
-// Level misc tables (serialized in `exportLevelEntitiesAndOrdering()`, restored in `restoreLevelOrderingAndOccupancy()`):
-//   - `STAIRWAY` (`stair:<x>:<y>`, linked via `next`), `EXCLUSION_ZONE` (`mapped('exclusionZone', { type: 'zonetype', rectangle: rect })`),
-//   - `arrivalDestination` (`area` `lx..hy` + `exclusionArea` `nlx..nhy`), `HERO_TRACK` (import slices off capacity via `HERO_TRACK.slice(1)`),
-//   - `cemetery` (`level.bonesinfo`: `who`/`how`/`when`/`frpx,frpy`/`bonesknown`) and `shopDamage` (`level.damagelist`:
-//     `when`/`cost`/`place`/`savedTerrain('typ','flags')`), both via `linked(record(...))` preserving C's chain order.
+// This chain can survive terrain replacement. Store only the local position
+// and the destination level, independent of the map's terrain and flags.
 export const STAIRWAY = mapped('stairway', {
     id: coordId('stair', 'sx', 'sy'), position: coord('sx', 'sy'),
     ladder: 'isladder', destinationLevel: 'tolev', traversedByHero: 'u_traversed',
@@ -251,7 +246,7 @@ const floatingEndpoint = {
     dec: (w, ctx, branch) => { branch.end1 = endpoint.dec(w); branch.end1_floating = w.kind === 'unplaced'; },
 };
 export const BRANCH = mapped('branchRecord', {
-    id: ['id', prefixed('branch')], endpointA: floatingEndpoint, endpointB: ['end2', endpoint],
+    id: ['id', plainId('branch')], endpointA: floatingEndpoint, endpointB: ['end2', endpoint],
     type: 'type', endOrientation: ['end1_up', [1, 0]],
 });
 export const SPECIAL_LEVEL = mapped('specialLevelAssignment', {
@@ -294,7 +289,7 @@ export const LEVEL_MEMORY = mapped('levelMemory', {
         shopType: ['shoptype', orNull(shopType)],
     }, 'same'],
     flags: ['flags', record(LEVEL_MEMORY_FLAGS)],
-    customName: ['custom', orAbsent(nativeText)], knownBranch: ['br.id', orAbsent(historic('branch'))],
+    customName: ['custom', orAbsent(nativeText)], knownBranch: ['br.id', orAbsent(plainId('branch'))],
     finalRestingPlaces: ['final_resting_place', cemetery],
     rooms: ['msrooms', {
         enc: rooms => Object.entries(rooms ?? {}).flatMap(([slot, room]) => room?.seen || room?.untended
@@ -338,18 +333,14 @@ export const ZAP_DIRECTIONS = DIRECTIONS.slice(1, 5);
 /** oc_dir is a zap direction for wands/spellbooks, otherwise a strike mask. */
 export const objectDirection = { enc: (dir, zaps) => zaps ? ZAP_DIRECTIONS[dir] : dir ? DIRECTIONS[dir + 4] : 'none' };
 
-// ── 12.1 CommandContextState ───────────────────────────────────────────────
+// Trap fields depend on type. Only emit the matching fields and leave
+// the shell's initial values in place when a field is absent.
 const typed = (types, codec) => ({
     enc: (trap, ctx) => types.includes(trapKey.enc(trap.ttyp)) ? codec.enc(trap, ctx) : undefined,
     dec: (w, ctx, trap) => w === undefined ? undefined : codec.dec(w, ctx, trap, trap),
 });
 const DESTINATIONS = ['level teleporter', 'magic portal', 'trap door', 'hole'], PITS = ['pit', 'spiked pit'];
 const field = (name, codec) => ({ enc: owner => codec.enc(owner[name]), dec: (w, ctx, owner) => { owner[name] = codec.dec(w); } });
-/**
- * 9.1 — trap.launch and trap.vl are read according to the trap's type via `typed(types, codec)`
- * (gates on `types.includes(trapKey.enc(trap.ttyp))`): `DESTINATIONS` = `['level teleporter',
- * 'magic portal', 'trap door', 'hole']`, `PITS` = `['pit', 'spiked pit']`.
- */
 export const TRAP = mapped('trapRecord', {
     id: coordId('trap', 'tx', 'ty'), type: ['ttyp', trapKey], position: coord('tx', 'ty'),
     destinationLevel: {
@@ -357,9 +348,8 @@ export const TRAP = mapped('trapRecord', {
         dec: (w, ctx, trap) => { trap.dst = w ? levelId.dec(w) : { dnum: -1, dlevel: -1 }; },
     },
     seen: 'tseen', triggeredOnce: 'once', madeByHero: 'madeby_u',
-    // Above: `destinationLevel` gates on `DESTINATIONS = ['level teleporter','magic portal','trap door','hole']`
-    // (`dst.dlevel > 0 ? levelId : null`; decodes null -> `{-1,-1}`); `typed(types, codec)` gates on
-    // `types.includes(trapKey.enc(trap.ttyp))`; `PITS = ['pit','spiked pit']`; `field(name, codec)` reads/writes `owner[name]`.
+    // Teleport traps use two native names for the same destination.
+    // Preserve that alias so permutation shifts the endpoint only once.
     destinationPosition: typed(['teleportation trap'], {
         enc: trap => { const d = trap.teledest?.x >= 0 ? trap.teledest : trap.launch; return d?.x >= 0 ? point.enc(d) : undefined; },
         dec: (w, ctx, trap) => { trap.launch = trap.teledest = point.dec(w); },
@@ -373,10 +363,12 @@ export const TRAP_SHELL = () => ({ vl: {}, launch: { x: -1, y: -1 }, teledest: {
     launch_otyp: 0, launch2: { x: 0, y: 0 }, ntrap: null });
 
 /** 9.2 — text and remembered are the visible suffixes; `off` characters before them were wiped. */
-const hiddenPrefix = (fieldName, hidden) => ({
-    enc: engr => engr[hidden] > 0 || engr[hidden + '_explicit'] ? nativeText.enc(' '.repeat(engr[hidden]) + engr[fieldName]) : undefined,
+const recoverableText = (visibleSuffix, hidden) => ({
+    enc: engr => engr[hidden] > 0 || engr[hidden + '_explicit'] ? nativeText.enc(engr_text_prefix(engr, hidden) + engr[visibleSuffix]) : undefined,
     dec: (w, ctx, engr) => {
-        engr[hidden] = w === undefined ? 0 : nativeText.dec(w).length - engr[fieldName].length;
+        const saved = w === undefined ? '' : nativeText.dec(w);
+        engr[hidden] = w === undefined ? 0 : saved.length - engr[visibleSuffix].length;
+        engr[hidden + '_prefix'] = saved.slice(0, engr[hidden]);
         engr[hidden + '_explicit'] = w !== undefined;
     },
 });
@@ -385,9 +377,9 @@ export const ENGRAVING = mapped('engraving', {
     type: ['engr_type', schemaChoice('engravingContext', 'type')], completionMove: 'engr_time',
     actualText: ['text', nativeText], rememberedText: ['remembered', nativeText], pristineText: ['pristine', nativeText],
     guardsObjects: 'guardobjects', wipeproof: 'nowipeout', read: 'eread', revealed: 'erevealed',
-    // wiping hides leading blanks of the stored text (engr.off of them) until a level save re-exposes them;
-    // Preserve explicit default members too: the kit's comparator does not restoreOmittedDefaults these dynamic defaults.
-    recoverableText: hiddenPrefix('text', 'off'), recoverableRememberedText: hiddenPrefix('remembered', 'remembered_off'),
+    // Wiping hides leading blanks until level save. An explicitly supplied
+    // recoverable value must survive even when it equals the visible text.
+    recoverableText: recoverableText('text', 'off'), recoverableRememberedText: recoverableText('remembered', 'remembered_off'),
 });
 /** 9.10 WaterLevelState: the Plane of Water's bubbles or the Plane of Air's clouds (mkmaze.js bubbles_state). */
 const decodeBubbles = ({ bounds, bubbles, order }) => ({
@@ -418,7 +410,7 @@ export const waterLevel = {
 /** 9.5 — a timer's target is an object, or a map square packed as (x << 16) | y. */
 const TIMER_OBJECT = 3;
 export const TIMER = mapped('timer', {
-    id: ['tid', prefixed('timer')], deadline: 'timeout', action: 'func_index',
+    id: ['tid', plainId('timer')], deadline: 'timeout', action: 'func_index',
     target: {
         enc: (timer, ctx) => timer.kind === TIMER_OBJECT ? objectRef.enc(timer.arg.a_obj, ctx)
             : { level: ctx.levelOfTimer(timer), position: [timer.arg.a_long >>> 16, timer.arg.a_long & 0xffff] },
@@ -453,10 +445,10 @@ export const lightSource = {
 };
 
 /** 9.6 — a worm's segments from its tail to the helper segment under its head. */
-export const wormSegments = {
-    enc: tail => members(tail, 'nseg').map(seg => [seg.wx, seg.wy]),
-    dec: w => linkList(w.map(([wx, wy]) => ({ wx, wy, nseg: null })), 'nseg'),
-};
+export const wormSegments = linked({
+    enc: seg => [seg.wx, seg.wy],
+    dec: ([wx, wy]) => ({ wx, wy, nseg: null }),
+}, 'nseg');
 
 /** 9.7 — a gas cloud; C's remaining ttl is written as the move it expires on. */
 const REG_HERO_INSIDE = 1, REG_NOT_HEROS = 2;
@@ -479,7 +471,8 @@ const REGION = mapped('region', {
     }],
     heroInside: { enc: r => !!(r.player_flags & REG_HERO_INSIDE), dec: (w, ctx, r) => { r.player_flags |= w && REG_HERO_INSIDE; } },
     blamedOnHero: { enc: r => !(r.player_flags & REG_NOT_HEROS), dec: (w, ctx, r) => { r.player_flags |= !w && REG_NOT_HEROS; } },
-    monstersInside: countedList('monsters', 'n_monst', prefixed('monster'), { setCount: true }),
+    // This roster can outlive its members. Only attachment uses a live reference.
+    monstersInside: countedList('monsters', 'n_monst', plainId('monster'), { setCount: true }),
     visible: 'visible',
     displaySymbol: {
         enc: r => r.arg.a_int > 0 ? 'poison cloud' : 'cloud',
@@ -503,5 +496,6 @@ export const region = {
     },
 };
 
-// ── 14 Presentation ────────────────────────────────────────────────────────
+// Keep each exclusion as one record. The level's chain already carries
+// the partition and order produced by construction or permutation.
 export const EXCLUSION_ZONE = mapped('exclusionZone', { type: 'zonetype', rectangle: rect });

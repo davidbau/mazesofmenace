@@ -2664,9 +2664,10 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
         }
     }
     }
-    // Keep the native physical backdrop beneath Extension landmarks, reflections and slide
-    // images; UTF8's held-paint path must restore it when the overlay leaves.
-    // Keep the backdrop in the captured cache, whose lifetime follows Undo.
+    // A UTF-8 glyph can hold the last physical cell instead of repainting it.
+    // A landmark, slide image or reflection may cover that cell for several
+    // flushes. Save the first backdrop because later flushes see the overlay.
+    // It travels with the Location through Undo and in Livesnap's tty.backdrops.
     const enhanced = gs.symset?.[PRIMARYSET]?.handling === H_UTF8;
     const reflected = enhanced && ext_reflection(x, y);
     const overlay = landmark || resolved || reflected;
@@ -2754,6 +2755,8 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
      * wrapped topline text still covers that unchanged glyph. */
     else if (!sameUnexplored && !(loc.disp_capture_cell?.toplSpill && !_glyphChanged))
         loc.disp_capture_cell = null;
+    // Give the held cell above first use of the backdrop. Drop the
+    // wrapper now so the next overlay can capture its own starting paint.
     if (!overlay && loc.disp_capture_cache?.backdrop)
         loc.disp_capture_cache = loc.disp_capture_cache.cell;
     /* C display.c:2033-2052 compares glyph identity AND buffered paint.
@@ -5827,7 +5830,8 @@ export function displayed_glyph_descriptor(loc) {
         level: loc.disp_warning_level ?? null, swallowSymbol: loc.disp_swallow_sym,
     };
 }
-// Replace cached paint without losing its Undo-owned physical underlay.
+// The cache normally holds just a cell. While covered, replace the visible
+// cell and retain the backdrop. Earlier Undo images may share the old pair.
 function _cache_paint(loc, cell, backdrop = loc.disp_capture_cache?.backdrop) {
     loc.disp_capture_cache = backdrop ? { cell, backdrop } : cell;
     return cell;

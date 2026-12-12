@@ -477,13 +477,14 @@ export function transferAppearance(env,c,a,writing){
         if(!c.mextra)c.mextra=env.resolve('newmextra')();
         return c.mextra;
     }
+    const object = kind === 2 ? env.extensions?.installed?.baseKey('object',a.value) ?? a.value : null;
     if(a.value==='altar'){
         const mask={0:'unaligned',1:'chaotic',2:'neutral',4:'lawful'};
         if(writing)ensure().mcorpsenm=Number(Object.keys(mask).find(k=>mask[k]===a.altarAlignment));
         else a.altarAlignment=mask[c.mextra?.mcorpsenm??0];
-    }else if(a.value==='slime mold'){
+    }else if(object==='slime mold'){
         if(writing)ensure().mcorpsenm=numericId(a.fruit,'fruit');else a.fruit='fruit:'+c.mextra.mcorpsenm;
-    }else if(kind===2&&['corpse','statue','figurine','egg','tin'].includes(a.value)){
+    }else if(['corpse','statue','figurine','egg','tin'].includes(object)){
         if(writing){if(a.objectSpecies)ensure().mcorpsenm=typeIndex(env,'monster',a.objectSpecies);}
         else if(c.mextra&&c.mextra.mcorpsenm>=0)a.objectSpecies=typeKey(env,'monster',c.mextra.mcorpsenm);
     }
@@ -815,8 +816,11 @@ export function writeEntities(env, global, levelPart) {
     const tailed=Object.values(levelPart.entities.monsters??{}).filter(m=>m.wormState.kind==='level worm');
     if(wormIds.length!==tailed.length || wormIds.length!==Object.keys(worms).length)
         throw Error('Invalid Livesnap worm ownership');
+    let previousSlot=0;
     for(const id of wormIds){
         const row=worms[id],slot=numericId(id,'worm'),mon=lookup(monsters,row.monster.$ref.split('/').at(-1));
+        if(slot<=previousSlot)throw Error('Invalid Livesnap worm slot order');
+        previousSlot=slot;
         if(row.id!==id || mon.wormno!==slot)throw Error('Invalid Livesnap worm reference');
         env.withWormSegments(w=>{
             if(w.wtails[slot])throw Error('Duplicate Livesnap worm slot');

@@ -1,4 +1,8 @@
-// Interrupted actions, repeat commands and gameplay command context.
+// A command prompt can still have work to resume. The global commandContext
+// records those actions and their object references, plus the repeat queue
+// for control-A. Repeat input survives import. Undo and redo points do not.
+// Plain paths below are relative to game.context. A leading dot selects
+// another path on game, such as the lock attempt or repeat queue.
 import { align_shift_cache, permonstTemplate } from './makemon.js';
 import {
     orNull, objectKey, moduleObjectTypeByKey as extObjectByKey, objectRef, point, schema, mapped,
@@ -8,8 +12,10 @@ import {
 import { migrationTraits } from './livesnap_objects.js';
 import { HUNGER } from './livesnap_hero.js';
 
-const defs = schema.$defs;
-const alignmentCache = g => align_shift_cache()[0] === g.moves ? align_shift_cache() : [0, null];
+function alignmentCache(g) {
+    const cached = align_shift_cache();
+    return cached[0] === g.moves ? cached : [0, null];
+}
 const prizeType = (oidField, otypField, modField) => ({
     enc: a => !a?.[oidField] ? null : modField && a[modField] ? `mod:${a[modField]}` : orNull(objectKey).enc(a[otypField]),
     dec: (w, ctx, a) => {
@@ -34,7 +40,7 @@ const lockAttempt = {
         door: (w.door ?? (w.target?.kind === 'door' ? w.target.position : null)) && point.dec(w.door ?? w.target.position),
     },
 };
-const REPEAT_KINDS = defs.repeatCommandEntry.oneOf.map(arm => arm.properties.kind.const);
+const REPEAT_KINDS = schema.$defs.repeatCommandEntry.oneOf.map(arm => arm.properties.kind.const);
 /** One node of the saved command queue that the repeat command replays. */
 const repeatEntry = {
     enc: node => [
@@ -44,33 +50,33 @@ const repeatEntry = {
         () => ({ kind: 'user input' }),
         () => ({ kind: 'integer', value: node.intval }),
     ][node.typ](),
-    dec: (w, ctx) => ({
-        typ: REPEAT_KINDS.indexOf(w.kind), key: w.character?.charCodeAt(0), ec_entry: w.command && ctx.command(w.command),
-        dirx: w.direction?.dx, diry: w.direction?.dy, dirz: w.direction?.dz, intval: w.value, next: null,
+    dec: ({ kind, character, command, direction, value }, ctx) => ({
+        typ: REPEAT_KINDS.indexOf(kind), key: character?.charCodeAt(0),
+        ec_entry: command && ctx.command(command),
+        dirx: direction?.dx, diry: direction?.dy, dirz: direction?.dz,
+        intval: value, next: null,
     }),
 };
 const tipsShown = {
     enc: tips => String((tips ?? []).reduce((mask, shown, tip) => mask | (shown && 1 << tip), 0)),
     dec: w => Array.from({ length: 4 }, (_, tip) => !!(Number(w) & 1 << tip)),
 };
-/**
- * 12.1 CommandContextState — `owner` is `game`; plain paths read `game.context.<path>`, leading '.' reads `game.<path>`;
- * unlisted keys (`travel`, `jingle`, `resumeWish`) map to `context.<snake_case>`.
- * Helper tables/codecs:
- *   - Nested records (`digging`, `tin`, `spellbook`, `takeoff`, `meal`, `engraving`, `warningTarget`, `polearm`,
- *     `splitObjects`, `tribute`, `novel`, `achievementTracking`, `lifeLists`) derive their child `$def` from schema `$ref`.
- *   - `lockAttempt` (`game.xlock`, null unless box/door/usedtime): `picktyp > 1` -> `{ kind:'picking', tool }`,
- *     else `{ kind:'forcing', force: picktyp ? 'blade' : 'blunt' }`; decode also accepts legacy `w.target`.
- *   - `achievementTracking` (`context.achieveo`): `prizeType` encodes module `soko_prize_mod` as `mod:<id>`
- *     (decoding back to `soko_prize_otyp = type.like` + `soko_prize_mod = type.id`); `minetownReached` syncs
- *     both `context.achieveo` and `svc.context.achieveo` (like dual-stored `madeAmulet`, `objectBypassesPresent`,
- *     and `lastHitPosition`: `dualSync('gb.bhitpos', 'bhitpos', point)`).
- *   - `repeatCommand`: `.gc.command_queue.1` via `linked(repeatEntry)` (resolving commands through `ctx.command`).
- *   - `heroMovesThisCycle` is `constant(true)`; `savedMealHungerCategory` emits `g._saved_hs ? HUNGER.enc(g._save_hs | 0) : null`
- *     and restores both `g._saved_hs = w !== null` and `g._save_hs = w === null ? 0 : HUNGER.dec(w)`;
- *     `resumeWish` also causes `importRecord()` to set `game.iflags.term_gone = 1`.
- */
-// A transfer scheduled by a free end_turn hook is still pending at the prompt.
+// Warning masks are native bitsets, but their portable ordered sets retain supplied order.
+const warningTraits = field => ({
+    enc: (mask, ctx, warning) => {
+        const keys = migrationTraits.enc(mask), order = [...warning._livesnapTraitOrder?.[field] ?? [], ...keys];
+        return keys.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    },
+    dec: (keys, ctx, warning) => {
+        (warning._livesnapTraitOrder ??= {})[field] = keys.slice();
+        return migrationTraits.dec(keys);
+    },
+});
+// A free end_turn hook can leave a transfer pending. The kit extension
+// carries the landing. Our private extensions retain its before/after text
+// and the fallback message clock for later paging. That clock is independent
+// of the standing message. importPortableSave reinstates it after message
+// recall, which would otherwise overwrite it.
 const TRANSFER_LANDING = 'ai.mazesofmenace.phase2.transfer-landing';
 const GOTO_MESSAGES = 'org.mazesofmenace.deferred-goto-messages.v1';
 export const PENDING_TOPLINE_MOVE = 'org.mazesofmenace.pending-topline-move.v1';
@@ -121,13 +127,15 @@ export const COMMAND_CONTEXT = mapped('commandContextState', {
     engraving: ['engraving', {
         text: ['text', nativeText], nextCharacterIndex: ['nextc', { enc: v => typeof v === 'number' ? v : 0, dec: w => w }],
         stylus: ['stylus', {
-            enc: (v, ctx) => v?.hands ? { $ref: '#/entities/objects/object:0' } : objectRef.enc(v, ctx),
-            dec: (w, ctx) => w?.$ref === '#/entities/objects/object:0' ? { hands: true } : objectRef.dec(w, ctx),
+            // C's hands_obj has no entity ID. Keep reading the old object:0 sentinel.
+            enc: (v, ctx) => v?.hands ? null : objectRef.enc(v, ctx),
+            dec: (w, ctx, eng) => (!w && eng.text) || w?.$ref === '#/entities/objects/object:0'
+                ? { hands: true } : objectRef.dec(w, ctx),
         }],
         position: 'pos', actionCount: 'actionct',
     }, 'same'],
     warningTarget: ['warntype', {
-        objectTraits: ['obj', migrationTraits], polymorphedTraits: ['polyd', migrationTraits],
+        objectTraits: ['obj', warningTraits('obj')], polymorphedTraits: ['polyd', warningTraits('polyd')],
         species: {
             enc: w => w.species ? monsterKey.enc(w.speciesidx) : null,
             dec: (w, ctx, warn) => { warn.speciesidx = species.dec(w); warn.species = w ? permonstTemplate(warn.speciesidx) : null; },

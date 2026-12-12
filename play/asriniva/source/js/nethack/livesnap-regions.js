@@ -44,7 +44,10 @@ export function resolveRegionAttachments(levels, globalEntities) {
             const target = owner === undefined ? undefined : owner + '#/entities/monsters/' + id;
             if (owner === '' && target === ref) continue;
             // A remote owner can move without changing this cached inactive level.
-            if (output === level) levels.set(levelId, output = structuredClone(level));
+            if (output === level) {
+                output = {...level, entities:{...level.entities, regions:structuredClone(level.entities.regions)}};
+                levels.set(levelId,output);
+            }
             const row = output.entities.regions[region.id];
             if (target) {
                 row.attachment = {kind:'monster', monster:{$ref:target}};

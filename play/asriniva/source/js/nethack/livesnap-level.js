@@ -327,7 +327,8 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         if(p.tseen)trap.seen=true;
         if(p.once)trap.triggeredOnce=true;
         if(p.madeby_u)trap.madeByHero=true;
-        if(['level teleporter','magic portal','trap door','hole'].includes(type)&&p.dst.dlevel>0)
+        if (['level teleporter','magic portal','trap door','hole'].includes(type) && p.dst.dlevel>0
+            && p.dst.dnum>=0 && p.dst.dnum<G('svn').n_dgns)
             trap.destinationLevel='level:'+env.resolve('ledger_no')(p.dst.address);
         if(type==='teleportation trap'&&p.launch.x>=0)trap.destinationPosition=[p.launch.x,p.launch.y];
         if(type==='rolling boulder trap'){

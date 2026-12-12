@@ -3,10 +3,10 @@ import { checkpoint_topline, pline_more, message_started, file_unfiled_toplines 
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
 //   - Observation phase 'command': parse() sets `game.program_state.command_boundary = starts_command`;
 //     readchar_core() clears `command_boundary = false` on the first key read.
-//   - Undo/Redo extended commands (#undo [N], #redo [N], cancelled '#'):
-//     un-autocompleted in EXTCMDLIST; tty_get_ext_cmd_inner() parses counted forms when
-//     `iflags.undo !== false` and queues via requestHistory() (js/undo.js); doextcmd()
-//     signals cancelled '#' via requestHistory(); dispatch_command() handles doundo/doredo.
+//   - tty_get_ext_cmd_inner parses positive #undo and #redo counts when
+//     enabled. The command handler sends a signed move count to js/undo.js.
+//     doextcmd sends an empty request for cancellation and none for an
+//     unknown command, which counts as a move.
 //   - Extension hooks: can_do_extcmd() dispatches `cmd_before` ('handled' = 1 turn, false = veto);
 //     _pickup_lift_list() dispatches `pickup`; _do_look_lookat() supplies mapdesc text
 //     for farlook, including unambiguous symbols, traps and engravings; _drop_doname()/doname_body()/_weapon_prinv_line() suppress "empty " when
@@ -400,7 +400,7 @@ import { Yobjnam2, objName as _objName_full, thesimpleoname } from './objnam.js'
 import { dec_mode, generic_symset, see_monsters, see_objects, see_traps } from './display.js';
 import { Norep as _Norep } from './pline.js';
 import { PICK_NONE, PICK_ONE, PICK_ANY } from './const.js';
-import { TtyMenu, tty_menu_text, menu_heading_text } from './tty_menu.js';
+import { TtyMenu, tty_menu_text, menu_heading_text, show_obj_syms } from './tty_menu.js';
 import { prepare_discoveries, get_sortdisco, discovery_line, disco_output_sorted, discovery_entries, discovery_special_rows, show_special_discoveries, discovery_class_title } from './o_init.js';
 import { def_oc_syms_chars, def_char_to_objclass, MAXOCLASSES } from './drawing.js';
 import { SYM_BOULDER } from './const.js';
@@ -1463,18 +1463,21 @@ async function tty_get_ext_cmd_inner() {
      * resolved and before it is quoted in the "unknown extended command"
      * message. */
     buf = mungspaces(buf);
-    /* phase2/UNDO.md: "#undo N" and "#redo N", N at least 1, are the counted
-     * forms while the undo option is on; doundo()/doredo() pick the count up. */
-    const [, counted, count] = /^(undo|redo) (\d+)$/i.exec(buf) ?? [];
-    const n = g.iflags.undo !== false && Number(count);
-    extHistoryCount = n > 0 ? n : 1;
-    const cmdName = n > 0 ? counted : buf;
-    if (!extcmd_exact_match(cmdName)) {
-        if (buf === '') return -1;
-        await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
-        return EXT_CMD_UNKNOWN;
+    // Only strip a positive argument when seeking is enabled. Otherwise
+    // the whole line (including " 0", for example) must match a command.
+    // Unknown lines count as moves. An empty line cancels the prompt.
+    const [, verb, digits] = /^(undo|redo) (\d+)$/i.exec(buf) ?? [];
+    extHistoryCount = 1;
+    let name = buf;
+    if (g.iflags.undo !== false && Number(digits) > 0) {
+        extHistoryCount = Number(digits);
+        name = verb;
     }
-    return EXTCMDLIST.indexOf(extcmd_exact_match(cmdName));
+    const match = extcmd_exact_match(name);
+    if (match) return EXTCMDLIST.indexOf(match);
+    if (buf === '') return -1;
+    await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
+    return EXT_CMD_UNKNOWN;
 }
 
 // ── C cmd.c:1560 domonability() — #monster: use the poly'd form's ability. ────
@@ -2278,6 +2281,8 @@ function inventory_special_choice(lets, want_reply) {
 export async function inventory_menu_legacy(opts) {
     const g = game;
     const u = g.u || {};
+    // Derive symbol flags from the saved mode; a restored game can retain
+    // parser-era menu_head_objsym/use_menu_glyphs caches from another mode.
     const useInvlet = opts?.useInvlet !== false;
     const initrole = (g.flags?.initrole ?? -1) | 0;
     /* C invent.c:3130-3132 display_pickinv builds its item count from gi.invent
@@ -2379,8 +2384,7 @@ export async function inventory_menu_legacy(opts) {
             const symTxt = gc === 7 || gc === 8 ? sym
                 : `\x1b[${ansiColor(gc)}m${sym}\x1b[39m`;
             // C wintty.c:1383-1390: conditional glyphs require no headers.
-            const showGlyph = (g.iflags?.use_menu_glyphs ?? true)
-                && !(((g.iflags?.menuobjsyms ?? 4) | 0) & 4 && (opts?.title || special));
+            const showGlyph = show_obj_syms(!!(opts?.title || special));
             // C invent.c:3320-3330: format and release the same obuf even
             // without class headings; later names can read its retained bytes.
             const formatted = await doname(obj);
@@ -2421,7 +2425,7 @@ export async function inventory_menu_legacy(opts) {
         // opts.headShowsym===false forces that form for this caller.
         if (opts?.headShowsym === false
             ? false
-            : (!opts?.queryObjlist || !opts?.pickNone) && g.iflags?.menu_head_objsym) {
+            : (!opts?.queryObjlist || !opts?.pickNone) && (g.iflags?.menuobjsyms & 1)) {
             hdr += ' '.repeat(Math.max(0, 8 - hdr.length - 1))
                 + `  ('${def_oc_syms_chars[oclass]}')`;
         }
@@ -2436,8 +2440,7 @@ export async function inventory_menu_legacy(opts) {
             /* C wintty.c:1383-1390,1475-1483 show_obj_syms: iflags.use_menu_glyphs,
              * and with menu_objsyms bit 4 (conditional) only when the menu has
              * no headers; the entry's class glyph replaces the "-" separator. */
-            if (g.iflags?.use_menu_glyphs
-                && !((g.iflags.menuobjsyms | 0) & 4)) {
+            if (show_obj_syms()) {
                 const sym = og.ch;
                 const gc = g.iflags?.use_color === false ? 8 : og.color | 0;
                 const symTxt = gc === 7 || gc === 8 ? sym
@@ -6012,8 +6015,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
             const symTxt = gc === 7 || gc === 8 ? sym
                 : `\x1b[${ansiColor(gc)}m${sym}\x1b[39m`;
             // bit 4 suppresses them when any identifier-zero header exists.
-            const showGlyph = (g.iflags?.use_menu_glyphs ?? true)
-                && !(((g.iflags?.menuobjsyms ?? 4) | 0) & 4 && (_specialHdr || _queryHdr));
+            const showGlyph = show_obj_syms(_specialHdr || _queryHdr);
             windowLines.push(!showGlyph
                 ? `${String.fromCharCode(obj.invlet | 0)} - ${menucolor_text((await doname_body(obj, hand)).slice(0, 74))}`
                 : `${String.fromCharCode(obj.invlet | 0)} ${symTxt} `
@@ -6034,7 +6036,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
         /* C invent.c:3291-3294 let_to_name(let, FALSE, withsym), withsym = want_reply
          * && menu_head_objsym; invbuf_sympadding 8 (invent.c:4800,4825-4833). */
         let hdr = PICKINV_CLASS_HEADER[oclass];
-        if (g.iflags?.menu_head_objsym)
+        if (g.iflags?.menuobjsyms & 1)
             hdr += ' '.repeat(Math.max(0, 8 - hdr.length - 1))
                 + `  ('${def_oc_syms_chars[oclass]}')`;
         windowLines.push(menu_heading_text(hdr));
@@ -6046,8 +6048,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
              * iflags.use_menu_glyphs (menu_objsyms entries/both) the entry's
              * class glyph replaces the "-" separator.  Class headings are
              * identifier-0 rows, so conditional (bit 4) draws none here. */
-            if ((g.iflags?.use_menu_glyphs ?? true)
-                && !(((g.iflags?.menuobjsyms ?? 4) | 0) & 4)) {
+            if (show_obj_syms()) {
                 const sym = og.ch ?? def_oc_syms_chars[obj.oclass | 0];
                 const gc = g.iflags?.use_color === false ? 8 : og.color | 0;
                 const symTxt = gc === 7 || gc === 8 ? sym

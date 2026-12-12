@@ -1,72 +1,58 @@
-// ext_permute.js — implements `api.map.permuteRectangles(rectangles, order, options)`
-// (phase2/extensions/API.md Section 5, "Map Operations"): atomically permutes
-// equal-sized disjoint map rectangles and everything on them, preceded by
-// frame-by-frame sliding animation, with 0 turns and 0 RNG.
+// api.map.permuteRectangles maps source i to the one-based slot order[i].
+// Bad arguments throw. A valid permutation can still split a structure,
+// so check each displacement before painting anything or changing the map.
 //
-// Four-stage pipeline:
-//   1. Argument validation (`check_arguments`): equal-sized, disjoint, in-bounds
-//      `{ x, y, width, height }` rectangles; 1-based bijection `order` where
-//      rectangle `i` moves to the slot of `rectangles[order[i] - 1]`; options
-//      holding exactly one of `animationStep` (default 1) or `animationWeights`.
-//   2. Atomic refusal check (`structures`): before mutating anything, checks
-//      every indivisible structure — `'split_room'` (level.rooms), `'split_arrival'`
-//      (updest/dndest), `'split_trap'` (trap + launch/launch2/teledest), `'split_pit'`
-//      (conjoined pits), `'split_worm'` (head + worm_tail_cells), `'split_drawbridge'`
-//      (drawbridge + portcullis) — so every cell of a structure receives the same
-//      displacement vector; otherwise returns `{ ok: false, reason }` untouched.
-//   3. Sliding animation (`rectangleAnimationFrameOffsets` + `animateRectangleImages`): captures displayed
-//      cells of non-stone moving rectangles, settles unseen messages (`--More--`
-//      matching wintty display_nhwindow(WIN_MESSAGE, FALSE)), and paints each
-//      frame in 3 passes (clear old footprints -> still open-ground endpoints ->
-//      moving open-ground then non-ground, hero's image last), flushing +
-//      emitting one animation frame (`nh_delay_output()`) per step.
-//      Captured paint bypasses symset remapping; live reflection overlays
-//      are suspended so each frame uses the same frozen image. Outside the
-//      original footprints, clearing restores map memory, not live actors.
-//   4. Atomic commit (`permute_rectangles`): disables vision (`vision_recalc(2)`),
-//      lifts & lands `level.locations` and `level.levelObjects` (preserving
-//      `lastseentyp` at the original map square), shifts floor/buried objects,
-//      worm segments + monsters, hero (snapping `ux0`/`uy0` so no trail stays),
-//      traps + deduplicated endpoints, stairs, doors, `MELT_ICE_AWAY` timers,
-//      rooms/arrival regions, engravings, `level.mapdesc`, and `exclusion_zones`
-//      (re-packed via `row_runs()`), then calls `fix_wall_spines()`,
-//      `set_wall_state()`, `vision_reset()`, and `docrt()`.
-//
-// Undo / import: permutes only plain state inside `game` and `game.level`, so
-// undo snapshots and Livesnap capture the result automatically.
+// Animation slides frozen images of the displayed cells while the engine
+// still sees the old world. Only after the last frame do we move the grids,
+// translate linked entities and coordinate indexes, then rebuild vision.
+// This keeps overlapping paths independent of the final occupancy and
+// leaves Undo and Livesnap with an ordinary, fully relocated level.
+
 import { game } from './gstate.js';
 import { intRange } from './ext_host.js';
 import { COLNO, ROWNO, STONE, isok, is_pit, IS_DRAWBRIDGE, DB_DIR, TIMER_LEVEL, MELT_ICE_AWAY,
     xdir, ydir } from './const.js';
 import { worm_tail_cells, shift_worm_segs } from './worm.js';
-import { show_glyph_cell, _show_remembered_glyph, flush_screen, flush_pending_messages, force_more_pages, docrt, set_wall_state, GLYPHCLS_CMAP, GLYPHCLS_UNEXPLORED, S_STONE_C,
-    S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C } from './display.js';
+import {
+    show_glyph_cell, _show_remembered_glyph, flush_screen, flush_pending_messages, force_more_pages,
+    docrt, set_wall_state, GLYPHCLS_CMAP, GLYPHCLS_UNEXPLORED,
+    S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C,
+} from './display.js';
 import { vision_recalc, vision_reset } from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { nh_delay_output } from './animframes.js';
-import { engr_at, rloc_engr } from './engrave.js';
+import { _engr_map, refile_engr_at } from './mklev.js';
 
 export async function permute_rectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
     check_arguments(rectangles, order, options);
     const { level, u } = game;
-    const moves = rectangles.map((r, i) => [rectangles[order[i] - 1].x - r.x, rectangles[order[i] - 1].y - r.y]);
+    const moves = rectangles.map((r, i) => [
+        rectangles[order[i] - 1].x - r.x,
+        rectangles[order[i] - 1].y - r.y,
+    ]);
     const index = new Map(rectangles.flatMap((r, i) => cells(r).map((sq) => [String(sq), i])));
     const shift = (sq) => add_xy(sq, moves[index.get(String(sq))] ?? [0, 0]);
+    // Compare destinations relative to the first square. Two different
+    // rectangles may carry parts of one structure by the same displacement.
     for (const [reason, squares] of structures()) {
-        const [x0, y0] = squares[0], [dx, dy] = shift(squares[0]);
+        const [x0, y0] = squares[0], [toX, toY] = shift(squares[0]);
         const area = LISTED.includes(reason) ? squares : box_cells(x0, y0, squares[1][0], squares[1][1]);
-        if (area.some((sq) => String(shift(sq)) !== String([sq[0] + dx - x0, sq[1] + dy - y0])))
+        if (area.some((sq) => String(shift(sq)) !== String([sq[0] + toX - x0, sq[1] + toY - y0])))
             return { ok: false, reason };
     }
-    await animateRectangleImages(rectangles, moves, rectangleAnimationFrameOffsets(moves, options));
+    await animateRectangles(rectangles, moves, animationOffsets(moves, options));
     vision_recalc(2);
-    // Commit: everything that has a square moves through `shift`.
+    // Read the entire source grid first. Writing one square at a time
+    // would overwrite a later source in the same cycle.
     const moved = [...index.keys()].map((key) => key.split(',').map(Number));
     const lift = (grid) => moved.map(([x, y]) => grid[x]?.[y]);
     // Remembered `lastseentyp` belongs to the map coordinate, not the sliding cell.
     const lastSeen = moved.map(([x, y]) => level.locations[x][y].lastseentyp);
-    const land = (grid, lifted) => moved.forEach((sq, k) => { const [x, y] = shift(sq); (grid[x] ??= [])[y] = lifted[k]; });
+    const land = (grid, lifted) => moved.forEach((sq, k) => {
+        const [x, y] = shift(sq);
+        (grid[x] ??= [])[y] = lifted[k];
+    });
     for (const grid of [level.locations, level.levelObjects]) land(grid, lift(grid));
     moved.forEach(([x, y], k) => { level.locations[x][y].lastseentyp = lastSeen[k]; });
     const relocate = (things, xKey, yKey) => {
@@ -79,9 +65,9 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         if (worm.wormno) shift_worm_segs(worm, x - worm.mx, y - worm.my);
     }
     relocate(mons, 'mx', 'my');
-    const heroMovedWithRectangle = index.has(`${u.ux},${u.uy}`);
+    const carriesHero = index.has(`${u.ux},${u.uy}`);
     relocate([u], 'ux', 'uy');
-    if (heroMovedWithRectangle) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
+    if (carriesHero) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
     relocate(traps, 'tx', 'ty');
     // Deduplicate trap endpoint objects via Set so aliased records shift once.
     relocate(new Set(traps.flatMap((t) => [t.launch, t.launch2, t.teledest]).filter((e) => e?.x > 0)), 'x', 'y');
@@ -102,13 +88,17 @@ export async function permute_rectangles(rectangles, order, options = {}) {
             [area.nhx, area.nhy] = shift([area.nhx, area.nhy]);
         }
     }
-    // Snapshot engravings before relocating so swapping rectangles cannot clobber each other.
-    const engravings = moved.map((sq) => engr_at(...sq));
-    engravings.forEach((e, k) => e && rloc_engr(e, ...shift(moved[k])));
+    // Re-key the whole engraving chain in its original order, without random relocation
+    // or overwriting another engraving while swapping its square.
+    const engravings = [..._engr_map];
+    _engr_map.clear();
+    for (const [at, e] of engravings) refile_engr_at(e, ...shift(at.split(',').map(Number)));
     if (level.mapdesc)
         level.mapdesc = Object.fromEntries(Object.entries(level.mapdesc)
             .map(([k, d]) => [String(shift(k.split(',').map(Number))), d]));
-    // A permutation can split an exclusion rectangle; shift every square and re-pack rows.
+    // Only a successful permutation repacks exclusions. A zone can split,
+    // so build row runs per original zone, keeping overlaps and zone order.
+    // Creation and save/load must preserve the supplied rectangles intact.
     game.exclusion_zones = (game.exclusion_zones ?? []).flatMap((z) =>
         row_runs(box_cells(z.lx, z.ly, z.hx, z.hy).map(shift)).map((run) => ({ ...z, ...run })));
     fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
@@ -120,7 +110,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
 
 // How far each rectangle has travelled after each frame: [[dx, dy] per
 // rectangle] per frame, the last frame being the whole way.
-function rectangleAnimationFrameOffsets(moves, { animationStep, animationWeights }) {
+function animationOffsets(moves, { animationStep, animationWeights }) {
     const sign = Math.sign, abs = Math.abs;
     if (animationWeights) {
         const totalWeight = animationWeights.reduce((sum, weight) => sum + weight, 0);
@@ -128,7 +118,8 @@ function rectangleAnimationFrameOffsets(moves, { animationStep, animationWeights
         return animationWeights.map((weight) => {
             cumulativeWeight += weight;
             // Integer round-half-up of |d| * P_k / T (API.md Section 5 formula).
-            return moves.map((move) => move.map((d) => sign(d) * Math.floor((abs(d) * cumulativeWeight * 2 + totalWeight) / (2 * totalWeight))));
+            return moves.map(move => move.map(d =>
+                sign(d) * Math.floor((abs(d) * cumulativeWeight * 2 + totalWeight) / (2 * totalWeight))));
         });
     }
     const frames = Math.ceil(Math.max(0, ...moves.flat().map(abs)) / animationStep);
@@ -137,7 +128,11 @@ function rectangleAnimationFrameOffsets(moves, { animationStep, animationWeights
 }
 
 const OPEN_GROUND = [S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C];
-export const chain = (first, next) => { const all = []; for (let node = first; node; node = node[next]) all.push(node); return all; };
+export const chain = (first, next) => {
+    const all = [];
+    for (let node = first; node; node = node[next]) all.push(node);
+    return all;
+};
 const cells = ({ x, y, width, height }) =>
     Array.from({ length: width * height }, (_, at) => [x + (at % width), y + Math.trunc(at / width)]);
 const box_cells = (lx, ly, hx, hy) => cells({ x: lx, y: ly, width: hx - lx + 1, height: hy - ly + 1 });
@@ -181,7 +176,8 @@ function* structures() {
         if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
     for (let x = 1; x < COLNO; x++) for (let y = 0; y < ROWNO; y++) {
         const loc = level.at(x, y);
-        if (IS_DRAWBRIDGE(loc.typ)) yield ['split_drawbridge', [[x, y], [x + PORTCULLIS[loc.drawbridgemask & DB_DIR][0], y + PORTCULLIS[loc.drawbridgemask & DB_DIR][1]]]];
+        if (IS_DRAWBRIDGE(loc.typ))
+            yield ['split_drawbridge', [[x, y], add_xy([x, y], PORTCULLIS[loc.drawbridgemask & DB_DIR])]];
     }
 }
 // Where a drawbridge's portcullis stands, by the bridge's direction (DB_NORTH, DB_SOUTH, DB_EAST, DB_WEST).
@@ -202,7 +198,7 @@ const BLANK = { ch: ' ', cls: GLYPHCLS_CMAP, cmap: S_STONE_C };
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.
-async function animateRectangleImages(rectangles, moves, offsets) {
+async function animateRectangles(rectangles, moves, offsets) {
     const images = rectangles.map((rectangle, index) => ({ index, from: cells(rectangle), move: moves[index], drawn: [0, 0] }))
         .filter(({ from, move }) => (move[0] || move[1]) && from.some(([x, y]) => game.level.at(x, y).typ !== STONE));
     if (!images.length) return;
@@ -222,15 +218,16 @@ async function animateRectangleImages(rectangles, moves, offsets) {
         if (!isok(...sq)) return;
         if (cell) paint(sq, cell);
         else {
+            // Outside the original footprints, uncover remembered terrain
+            // with its own landmark. A live redraw could expose an actor.
             game.level.mapdesc = descriptions;
             _show_remembered_glyph(...sq, game.level.at(...sq).remembered_glyph ?? { ch: ' ', cls: GLYPHCLS_UNEXPLORED });
             game.level.mapdesc = undefined;
         }
     };
     const moving = images.filter((img) => !img.still).sort((a, b) => a.hero - b.hero);
-    // Hide mapdesc during frame painting: captured `shown` cells already hold
-    // each square's landmark glyph/color, so show_glyph_cell() must not overlay
-    // the destination square's old mapdesc on top of a passing image.
+    // Freeze landmarks and reflections into the source image. Applying the
+    // destination's overlays as well would paint them onto a passing image.
     const descriptions = game.level.mapdesc;
     const reflections = game.ext.reflect;
     game.level.mapdesc = undefined;
@@ -251,7 +248,10 @@ async function animateRectangleImages(rectangles, moves, offsets) {
             for (const ground of [true, false])
                 for (const img of moving) {
                     img.drawn = offset[img.index];
-                    img.from.forEach((sq, k) => { if (open_ground(img.shown[k]) === ground) cover(add_xy(sq, img.drawn), img.shown[k]); });
+                    img.from.forEach((sq, k) => {
+                        if (open_ground(img.shown[k]) === ground)
+                            cover(add_xy(sq, img.drawn), img.shown[k]);
+                    });
                 }
             await flush_screen(1);
             nh_delay_output();

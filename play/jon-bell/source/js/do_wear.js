@@ -4193,7 +4193,7 @@ async function menu_remarm(retry) {
         if (!any) continue;
         let name = OCLASS_NAME[oc] ?? '';
         // C pickup.c:1362-1364, invent.c:4825-4836: let_to_name with showsym.
-        if (g.iflags?.menu_head_objsym)
+        if (g.iflags?.menuobjsyms & 1)
             name += ' '.repeat(Math.max(0, 7 - name.length))
                 + `  ('${def_oc_syms_chars[oc]}')`;
         pushRow(`${String.fromCharCode(invlet++)} - ${name}`,

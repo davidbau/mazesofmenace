@@ -914,18 +914,25 @@ export function engravings_list() {
  * wholesale.  clear_level_structures() below still clears _engr_map on the
  * NEW-level path (mklev), which is the same net effect as C's save-then-build.
  * Both are RNG-free. */
+export function engr_text_prefix(ep, offset) {
+    const count = ep[offset] | 0;
+    return (ep[offset + '_prefix'] ?? '').padEnd(count, ' ').slice(0, count);
+}
+
 export function engr_reset_text_pointers() {
     for (const ep of _engr_map.values()) {
         if ((ep.off | 0) > 0) {
-            ep.text = ' '.repeat(ep.off | 0) + ep.text;
+            ep.text = engr_text_prefix(ep, 'off') + ep.text;
             ep.off = 0;
+            delete ep.off_prefix;
         }
         // C engrave.c:1564-1565 resets the remembered pointer too. Its
         // leading spaces survive in the backing buffer after rest_engravings
         // advances the pointer (engrave.c:1612-1613).
         if ((ep.remembered_off | 0) > 0) {
-            ep.remembered = ' '.repeat(ep.remembered_off | 0) + ep.remembered;
+            ep.remembered = engr_text_prefix(ep, 'remembered_off') + ep.remembered;
             ep.remembered_off = 0;
+            delete ep.remembered_off_prefix;
         }
     }
 }

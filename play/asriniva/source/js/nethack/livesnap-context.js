@@ -204,6 +204,8 @@ export function writeContext(env, global, entities) {
     const legacy=attempt&&!attempt.box&&!attempt.door?attempt.target:null;
     const box=attempt?.box??(legacy?.kind==='box'?legacy.object:null);
     const door=attempt?.door??(legacy?.kind==='door'?legacy.position:null);
+    if (attempt && !box && !door && !attempt.usedTurns) throw Error('Invalid Livesnap empty lock attempt');
+    if (door && (door[0]<1 || door[0]>=80 || door[1]<0 || door[1]>=21)) throw Error('Invalid Livesnap lock door position');
     lock.box=resolve('objects',box);
     lock.door=door?G('svl').level.locations[door[0]][door[1]]:0;
     lock.usedtime=attempt?.usedTurns??0;
@@ -229,6 +231,7 @@ export function writeContext(env, global, entities) {
     scalars(c.tin,s.tin,{usedTurns:'usedtime',requiredTurns:'reqtime'});
     restoreOccupation(c.tin,'tin',s.tin.object);
     scalars(c.spbook,s.spellbook,{remainingDelay:'delay'});
+    if (c.spbook.delay > 0) throw Error('Invalid Livesnap positive spellbook delay');
     restoreOccupation(c.spbook,'book',s.spellbook.object);
     scalars(c.takeoff,s.takeoff,{remainingMask:'mask',currentMask:'what',remainingDelay:'delay',cancelledPuttingOn:'cancelled_don'});
     if (!['', 'disrobing', 'disarming'].includes(s.takeoff.verb)) throw Error('Invalid Livesnap takeoff verb');
@@ -278,7 +281,7 @@ export function writeContext(env, global, entities) {
     G('gn').noisetime=BigInt(s.lastMonsterCombatNoiseMove);G('gf').far_noise=Number(!!s.lastMonsterCombatNoiseWasFar);
     G('gw').wailmsg=BigInt(s.lastWarningWailMove);G('gf').followmsg=BigInt(s.lastShopkeeperFollowMessageMove);
     G('gd').disintegested=Number(!!s.lastMonsterCorpseDestroyed);
-    [b.bhitpos.x,b.bhitpos.y]=s.lastHitPosition??[0,0];G('gl').lastinvnr=s.inventoryLetterCursor??51;
+    scalars(b.bhitpos,s.lastHitPosition??[0,0],['x','y']);G('gl').lastinvnr=s.inventoryLetterCursor??51;
     const iFlags=G('iflags','struct instance_flags');
     const setting=extensions[trapSettingExtension];
     if(setting){

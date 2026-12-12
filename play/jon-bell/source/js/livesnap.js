@@ -1,82 +1,33 @@
-// livesnap.js — portable JSON save export, validation and import (phase2/state/FIELDS.md).
+// Livesnap translates one settled command boundary between a live object
+// graph and a portable JSON bundle (phase2/state/FIELDS.md). The adapter
+// owns the session and Undo timeline. The history in this bundle is the
+// game's message history, log and related state.
 //
-// Responsibilities (paired with livesnap_fields.js tables and livesnap_codecs.js):
-//   - Envelope & manifest (FIELDS.md 0, 2.1-2.6): `mazes-phase2-session-3` wrapper,
-//     `nethack-livesnap-bundle-1`, ruleset metadata, sorted level directory, and
-//     `manifest.requirements` for active Phase II extensions.
-//   - Parts & ownership (FIELDS.md 4, 8-12, 14):
-//       * `parts.global`       — identity, time, RNG streams (core, display, unused lua),
-//                                player, tutorial, flags, hero, dungeon, knowledge, progress,
-//                                overlays, Lua scriptState, commandContext, history, global
-//                                entity/transit chains, timers, light ordering, `modules.v1`,
-//                                and enabled wizard switches absent from the core schema.
-//       * `parts['level:<N>']` — one per retained level (active level via collectActiveAndStoredLevels()
-//                                plus inactive levels in game.levelStore), with MapColumns,
-//                                rooms, entities, chains, waterLevel, and `map-descriptions.v1`.
-//       * `parts.presentation` — messageWindow, mapWindow, displayOptions, sparse drawnGlyphs
-//                                diff against remembered glyphs, statusTimeShown, and
-//                                a port tty extension for transient status, the physical frame,
-//                                buffered glyphs, and window controls.
-//   - Text (FIELDS.md 3.2, 12.2): native UTF-8 byte buffers become Unicode without
-//     normalization; update_topl wrapping/cursor skips become semantic history text.
-//     The private tty sidecar retains changed strings' bytes and unwrapped-line
-//     provenance so our own saves resume the original tty representation exactly.
-//     Message moves come from each logical pline's start, including deferred result
-//     producers; a joined line keeps the first message's move. UTF-8 glyph
-//     descriptions preserve semantic bytes independently of the physical paint.
-//     Joining an Escape-suppressed pline to an early-filed history entry retires
-//     that pline's queued start too, so a later repeat gets its own move.
-//     Insurance checkpoint copies retain their own text and move until the
-//     next ring write, even when another pline joins the live buffer.
-//   - Schema defaults (FIELDS.md 1): `portableSaveDefaults()` walks livesnap.schema.json to elide
-//     defaults on export (canonical JSON) and restoreOmittedDefaults them on import before decoding.
-//     Water/air bubble velocities are integer-normalized so reflection's -0 is the wire enum's 0.
+// Export first assigns each entity an owning part so a reference can cross
+// parts without duplicating an object. exportPortableSave writes the global,
+// per-level and presentation parts, then omits schema defaults. The order
+// of a chain, the order of level batches and the manifest directory each
+// have their own rules. Equivalent sets of records can resume differently.
 //
-// Export flow (`exportPortableSave(config, topline)`):
-//   1. Unify active level + game.levelStore via collectActiveAndStoredLevels().
-//   2. Walk every entity chain (assignObjectSavePart / assignMonsterSavePart) to map each entity to its single
-//      owning part (`ctx.savePartOwner`), and gather billObjects, timers, and lightSources in batch
-//      order (current level first, then stored levels by ascending numeric ledger, 10.2-10.3).
-//   3. Encode global, each level part (manifest.levels sorted lexicographically by levelId,
-//      2.1), presentation, and manifest; then strip schema defaults.
+// The adapter checks launch compatibility before closing the current session.
+// It starts a game with the saved character and modules to build runtime
+// tables. importPortableSave expands defaults, fills shared entity shells,
+// relinks chains and rebuilds the active map. Its returned callback installs
+// the saved RNG and finishes presentation after the first input wait.
 //
-// Import & game re-entry flow (`validatePortableSaveBeforeSessionClose` -> `prepareSavedCharacterWithoutPrompts` -> `importPortableSave`):
-//   1. `validatePortableSaveBeforeSessionClose()` validates format, ruleset 5.0.x, no boundaryReseeding, exact launch
-//      config (ignoring historyLimit, normalizing tzOffset), byte-identical ordered modules,
-//      non-empty `modules.v1` / `moduleState` membership, and `nextLightSource` bounds
-//      BEFORE touching game state (FIELDS.md 0, 4.1.1, 4.2).
-//   2. phase2-adapter.mjs starts a bootstrap NethackGame with `beforeChargen: () => prepareSavedCharacterWithoutPrompts()`
-//      so newgame() builds all port tables/caches and loads enabled modules without prompts.
-//   3. `importPortableSave()` expands schema defaults, preserves `manifest.gameId`, overwrites
-//      global/dungeon/hero/entities/levels (rebuilding command bindings/autocompletions from
-//      ruleset defaults + direction layout + restOnSpace), switches the active level out of
-//      levelStore, applies derivations.json rebuilds (Monk `tux_penalty`, prize `nomerge`,
-//      off-map monster `_mapRemoved`, `purge_monsters`, `pending_terrain_effects`, worms,
-//      regions, schedules, Lua callbacks, module state), sets `context.move = 0` and
-//      `resumed_at_prompt = true`, applies display options (symsets, boulder/symbol/warning
-//      overrides, menuColorRules, status highlights), runs `docrt()` without learning new
-//      objects, spotting monsters or revealing engravings, and restores map columns/memory,
-//      drawnGlyphs, statusTimeShown, and history.
-//   4. `importPortableSave()` returns an `installRng` callback that phase2-adapter.mjs runs once
-//      moveloop_core() parks at the command boundary — installing the saved ISAAC64 contexts
-//      and ^P recall cursor LAST so import reports `rng: []` regardless of bootstrap draws.
-//      For our own saves it also restores the tty extension after the re-entry paint;
-//      the adapter replaces that initial captured screen with the restored physical paint.
-//   Core presentation has no live status-highlight timers, the tty viewport, or
-//   unpainted control-glyph residue. The tty sidecar retains these physical details;
-//   records without it resume from docrt() and their semantic drawn glyphs.
-//   Continuation paints share the inventory ANSI color mapper. Animation cursors follow
-//   direct status writes and Escape-suppressed pline flushes, including deferred pages.
-function importWorms(part) {
-    const worms = { wheads: Array(MAX_NUM_WORMS).fill(null), wtails: Array(MAX_NUM_WORMS).fill(null), wgrowtime: Array(MAX_NUM_WORMS).fill(0) };
-    for (const w of Object.values(part.entities.worms)) {
-        const n = Number(w.id.slice(5)), tail = F.wormSegments.dec(w.segments);
-        worms.wtails[n] = tail; worms.wheads[n] = members(tail, 'nseg').at(-1) ?? null; worms.wgrowtime[n] = Number(w.nextGrowthMove);
-    }
-    return worms;
-}
+// Import checks for presentation.extensions[TTY_EXTENSION] regardless
+// of who supplied the record. With portable fields alone, redraw from
+// level memory, drawn glyphs and message state.
+// Our own saves also retain paint, overlays, vision caches and native
+// bytes for continuation. Neither path recovers an Undo stack.
+//
+// livesnap_fields.js re-exports the tables for individual records.
+// livesnap_command_context.js carries interrupted work across the prompt.
+// livesnap_history.js handles message recall. Both run before the adapter
+// commits the first point to the new session's command history.
 
-function portableLaunchConfigWithoutHistoryLimitOrDisabledModules(config) {
+// Enabled modules travel in launch order. The receiving host sets historyLimit.
+function portableLaunchConfig(config) {
     return {
         tzOffset: 0, ...mapEntries(CONFIG_KEYS.filter(k => config[k] !== undefined), k => [k, config[k]]),
         ...ext_loaded().length && { jsModules: config.jsModules.filter(m => game.ext.enabled.includes(m.id)) },
@@ -92,12 +43,12 @@ function exportPortablePrngStreams() {
     };
 }
 
-function restorePortablePrngStreamsAfterImportDraws(savedPrngStreams) {
-    game.coreCtx = restoreIsaac64Stream(savedPrngStreams.core);
-    game.dispCtx = restoreIsaac64Stream(savedPrngStreams.display);
+function restorePrngStreams(streams) {
+    game.coreCtx = restoreIsaac64Stream(streams.core);
+    game.dispCtx = restoreIsaac64Stream(streams.display);
 }
 
-async function redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge(global, ctx, activeMons, colors, symbols, visionClear = [], visionPointers) {
+async function redrawWithoutLearning(global, ctx, activeMons, colors, symbols, visionClear = [], visionPointers, colorSlot) {
     // Redraw rebuilds visibility, but notice_all_mons must not rewrite the saved spotting history.
     const savedMonsterSpotting = activeMons.map(m => [m, m.mspotted, m.meverseen]);
     const savedObjectDiscovery = [...ctx.made.values()].filter(o => 'o_id' in o).map(o => [o, o.dknown]);
@@ -108,6 +59,10 @@ async function redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge
     // Reapplying an unchanged set would erase its installed branch wall colors.
     if (symbols !== (game.iflags.customsymbols !== false)) reset_customsymbols();
     if (colors !== (game.iflags.customcolors !== false)) reset_customcolors();
+    if (colorSlot === 0 || colorSlot === 1) {
+        clear_all_glyphmap_colors();
+        apply_customizations(colorSlot, 1);
+    }
     check_gold_symbol(); reglyph_darkroom(); vision_reset();
     // Bubble movement can unblock a square still covered by a gas cloud.
     // Replay the incremental grid's exceptions before deriving visibility.
@@ -149,7 +104,7 @@ import { docrt, newclipping, _show_remembered_glyph, show_glyph_cell, show_detec
 import { bot, timebot, check_gold_symbol } from './botl.js';
 import { assign_graphics } from './symbols.js';
 import { reset_customsymbols } from './utf8map.js';
-import { reset_customcolors } from './glyphs.js';
+import { reset_customcolors, clear_all_glyphmap_colors, apply_customizations } from './glyphs.js';
 import { worn } from './worn.js';
 import { is_weptool } from './mhitm.js';
 import { adj_erinys } from './mon.js';
@@ -193,13 +148,6 @@ const GLOBAL_TABLES = [
     ['gameplayFlags', F.GAMEPLAY_FLAGS], ['hero', F.HERO], ['commandContext', F.COMMAND_CONTEXT],
 ];
 
-// ── schema defaults ────────────────────────────────────────────────────────
-// The schema marks every defaultable property (`x-livesnap-default: true`).
-// `portableSaveDefaults(value, node, restoreOmittedDefaults)` resolves `$ref` and `oneOf`/`anyOf` unions via `matchesSchemaUnionArm()`
-// (which maps module object/monster keys through `moduleLikeTypes` filled by `learnModuleDefaultTypes()`),
-// then for each object property with `x-livesnap-default: true`, omits keys whose serialized
-// value equals `property.default` when `restoreOmittedDefaults=false` (export) and inserts
-// `structuredClone(property.default)` for absent keys when `restoreOmittedDefaults=true` (import).
 // ── export ─────────────────────────────────────────────────────────────────
 const hex64 = w => w.toString(16).padStart(16, '0'), u64 = h => BigInt(`0x${h}`);
 const exportIsaac64Stream = c => ({
@@ -233,31 +181,25 @@ function collectActiveAndStoredLevels() {
     return new Map(game._livesnapLevelOrder.map(l => [l, views.get(l)]));
 }
 
-/** Every object of a chain with everything inside it, each mapped to its owning part. */
-function assignObjectSavePart(ctx, part, head) {
-    for (const obj of members(head, 'nobj')) { ctx.savePartOwner.set(obj, part); assignObjectSavePart(ctx, part, obj.cobj); }
+// Global and level registries partition one graph. Use the same owner
+// index here and when resolving relative and cross-part references.
+function ownedEntities(ctx) {
+    const rows = (field, kind, encodeRow) => mapEntries(
+        [...ctx.savePartOwner].filter(([entity, part]) => part === ctx.part && field in entity),
+        ([entity]) => [entityId(kind, entity), encodeRow(entity, ctx)]);
+    return {
+        monsters: rows('m_id', 'monster', m => encode(F.MONSTER, m, ctx)),
+        objects: rows('o_id', 'object', F.object.enc),
+    };
 }
-function assignMonsterSavePart(ctx, part, head) {
-    for (const mon of members(head, 'nmon')) { ctx.savePartOwner.set(mon, part); assignObjectSavePart(ctx, part, mon.minvent); }
-}
-/** The records of the entities `part` owns, keyed by id. */
-const entities = (ctx, part, kind, codec) => mapEntries(
-    [...ctx.savePartOwner].filter(([entity, owner]) => owner === part && kind in entity),
-    ([entity]) => [entityId(kind === 'o_id' ? 'object' : 'monster', entity), codec(entity, ctx)]);
+const partLights = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
 
-/**
- * MapColumns and cell memory: scans row-major (`y` 0..ROWNO-1, `x` 0..COLNO-1),
- * builds one column array per MapColumns field, and omits any column where every
- * cell equals `MAP_DEFAULTS[field]` (or `false`); omits `rememberedGlyph` if all
- * `{ kind: 'unexplored' }` and `lastSeenTerrain` if all `'stone'`.
- * Import counterpart: `restoreMapMemoryAndDrawnGlyphs(level, map, drawnGlyphs, ctx, x0 = 1)` — shared by
- * `restoreLevelOrderingAndOccupancy()` (`x0 = 0, drawnGlyphs = null`) and `importPortableSave()` (after `docrt()`,
- * under `program_state.in_docrt = true`, `x0 = 1`): decodes `mapCell` fields, restores
- * `loc.remembered_glyph` (default `{ kind: 'unexplored' }`) and `loc.lastseentyp` (default `'stone'`),
- * and when `drawnGlyphs` is present calls `drawGlyph(x, y, loc, drawn.get(at) ?? rem, ctx)`
- * (skipping `ext_mon` species and delegating to `showGlyph()`).
- */
+// A column covers the entire map (80 × 21 cells), one value per y * width + x.
+// Compress whole columns only. Default cells inside a present column stay.
+// Upstream memory comes from rememberedGlyph and lastSeenTerrain. Its
+// decomposed object, objectColor, trap etc. have no independent source.
 function compressMapColumns(level, ctx) {
+    const mapCellCount = COLNO * ROWNO;
     const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
     const initial = f => f in F.MAP_DEFAULTS ? F.MAP_DEFAULTS[f] : false;
     for (let y = 0; y < ROWNO; y++) {
@@ -265,7 +207,7 @@ function compressMapColumns(level, ctx) {
             const at = y * COLNO + x, loc = level.locations[x][y], cell = F.mapCell.enc(loc);
             // Insertion order is the first row-major occurrence of each field.
             for (const f of Object.keys(cell)) {
-                const col = allColumns[f] ??= Array(COLNO * ROWNO).fill(initial(f));
+                const col = allColumns[f] ??= Array(mapCellCount).fill(initial(f));
                 col[at] = cell[f];
             }
             glyphCtx.loc = loc;
@@ -276,10 +218,15 @@ function compressMapColumns(level, ctx) {
     }
     const varies = (f, col) => { const def = initial(f); return col.some(v => v !== def); };
     const columns = Object.fromEntries(Object.entries(allColumns).filter(([f, col]) => varies(f, col)));
+    // Keep supplied constant-column shape while deriving values from live cells.
+    const supplied = level._livesnapConstantColumns;
+    for (const f of supplied?.columns ?? []) columns[f] ??= Array(mapCellCount).fill(initial(f));
     return {
         width: COLNO, height: ROWNO, cellOrder: 'row-major-yx', columns,
         memory: {
-            ...rememberedGlyph.some(s => s.kind !== 'unexplored') && { rememberedGlyph },
+            ...mapEntries((supplied?.memory ?? []).filter(f => f !== 'rememberedGlyph'),
+                f => [f, Array(mapCellCount).fill(schema.$defs.cellMemoryColumns.properties[f]['x-livesnap-columnDefault'])]),
+            ...(rememberedGlyph.some(s => s.kind !== 'unexplored') || supplied?.memory.includes('rememberedGlyph')) && { rememberedGlyph },
             ...varies('terrain', lastSeenTerrain) && { lastSeenTerrain },
         },
     };
@@ -289,32 +236,17 @@ function compressMapColumns(level, ctx) {
 const wallSet = uz => In_mines(uz) ? 'Mines' : In_hell(uz) ? 'Gehennom' : Is_knox_level(uz) ? 'Fort Ludios'
     : In_sokoban(uz) ? 'Sokoban' : 'main';
 
-/**
- * Encode one `level:<ledger>` part (active or stored); paired with `restoreLevelOrderingAndOccupancy()` / `importPortableSave()`:
- *   - rooms/subrooms: `SUBROOM_BASE = MAXNROFROOMS + 1` (41); `restoreLevelOrderingAndOccupancy()` splits at `roomnoidx > MAXNROFROOMS`,
- *     appends `{ hx: -1 }` sentinels, mirrors subrooms into `level.rooms[SUBROOM_BASE + i]`, sets `nsubrooms`.
- *   - ordering.piles: row-major `level.levelObjects[x][y]` via `pileChain = chain('object', 'nexthere')`,
- *     independent of `ordering.floorObjects` (`objChain = chain('object', 'nobj')` from `view.fobj`);
- *     `restoreLevelOrderingAndOccupancy()` decodes `ordering.piles` via `pileChain.dec()` into `level.levelObjects[x][y]`.
- *   - billobjs & misc: `restoreLevelOrderingAndOccupancy()` rebuilds `billobjs` by filtering `ctx.billObjects` to objects
- *     whose `placement.shopkeeper.$ref.startsWith(part.partId + '#')`; also restores `stairs` (`next`),
- *     `exclusions` (`EXCLUSION_ZONE`), `updest`/`dndest` (`arrivalDestination`), `track` (`HERO_TRACK.slice(1)`),
- *     `bonesinfo` (`cemetery`), and `damagelist` (`shopDamage`).
- *   - stasis_until: stored levels add `view.omoves` (save.c:570); `importPortableSave()` subtracts `stored.omoves` back.
- *   - engravings: reversed newest-first on export, reversed back to creation order in `restoreLevelOrderingAndOccupancy()`;
- *     traps: `ftrap` linked newest-first, `level.traps` reversed to creation order in `restoreLevelOrderingAndOccupancy()`.
- *   - worms (`collectActiveAndStoredLevels` calls `worms_save_snapshot` -> `worm:<n>` <-> `importWorms` rebuilds `wheads`/`wtails`/`wgrowtime`
- *     + `importPortableSave` calls `worms_rest_snapshot` & `place_wsegs(mon, null)`);
- *     regions (`regions_save_snapshot` -> `region:<i+1>` <-> `regions_rest_snapshot(view.regions, 0, true)`).
- *   - waterLevel: emitted on Plane of Water/Air (via `waterLevel.enc` / `bubbles_state()`, active or stored `view.bubbles`);
- *     `restoreLevelOrderingAndOccupancy()` builds stored snapshot via `waterLevel.toSnapshot()`, `importPortableSave()` calls `waterLevel.dec()` on active level.
- */
+// For each chain keep the records keyed by id and the traversal order
+// separately. In particular piles and floorObjects link the same objects
+// through different pointers. Preserve exclusion rectangles as filed,
+// including the row runs a previous permutation may have produced.
 function exportLevelEntitiesAndOrdering(ledger, view, base) {
     const part = `level:${ledger}`, uz = ledgerLevel(ledger), { level } = view;
     // C getlev() reconstructs a stored level's doorindex from its last main room.
     const lastRoom = level.rooms[level.nroom - 1], doorindex = view.stored
         ? (lastRoom?.fdoor | 0) + (lastRoom?.doorct | 0) : level.doorindex;
     const ctx = { ...base, part, wallSet: wallSet(uz) };
+    // The sentinel after the 40 main slots puts the first subroom at room:41.
     const rooms = [...level.rooms.slice(0, level.nroom), ...(level._subrooms ?? []).slice(0, level._nsubroom | 0)];
     ctx.roomIds = new Map(rooms.map((r, i) => [r, `room:${i < level.nroom ? i : SUBROOM_BASE + i - level.nroom}`]));
     const roomRecords = rooms.map(r => ({ ...encode(F.ROOM, r, ctx), id: ctx.roomIds.get(r) }));
@@ -325,7 +257,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         const [engr_x, engr_y] = at.split(',').map(Number);
         return encode(F.ENGRAVING, { ...engr, engr_x, engr_y }, ctx);
     });
-    const lights = ctx.lights.filter(l => l.part === part).map(l => l.record);
+    const lights = partLights(ctx);
     const worms = (view.worms?.wtails ?? []).flatMap((tail, n) => tail ? [{
         id: `worm:${n}`, monster: monsterRef.enc(members(view.fmon, 'nmon').find(m => m.wormno === n), ctx),
         segments: F.wormSegments.enc(tail), nextGrowthMove: int64.enc(view.worms.wgrowtime[n]),
@@ -349,8 +281,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         map: compressMapColumns(level, ctx), doors: level.doors.slice(0, doorindex).map(point.enc),
         rooms: keyed(roomRecords), roomOrder: ids(roomRecords),
         entities: {
-            monsters: entities(ctx, part, 'm_id', m => encode(F.MONSTER, m, ctx)),
-            objects: entities(ctx, part, 'o_id', o => F.object.enc(o, ctx)),
+            ...ownedEntities(ctx),
             traps: keyed(traps), engravings: keyed(engravings), stairs: keyed(stairs), regions: keyed(regions),
             lightSources: keyed(lights), worms: keyed(worms),
             cemetery: F.cemetery.enc(level.bonesinfo, ctx), shopDamage: F.shopDamage.enc(level.damagelist, ctx),
@@ -370,12 +301,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     };
 }
 
-/**
- * `ai.mazesofmenace.phase2.map-descriptions.v1`: encodes `level.mapdesc` ("x,y" -> description)
- * as row-major sorted `{ position: [x, y], ...description }` (omitted if empty).
- * Import counterpart (`restoreLevelOrderingAndOccupancy()`): maps `part.extensions[MAP_DESCRIPTIONS].descriptions`
- * back into `level.mapdesc` keyed by `String(position)`.
- */
+// The runtime uses coordinate keys. The level extension uses row-major positions.
 function mapDescriptions(level) {
     const descriptions = Object.entries(level.mapdesc ?? {})
         .map(([at, d]) => ({ position: at.split(',').map(Number), ...d }))
@@ -383,13 +309,8 @@ function mapDescriptions(level) {
     return descriptions.length ? { [MAP_DESCRIPTIONS]: { descriptions } } : {};
 }
 
-/**
- * `ai.mazesofmenace.phase2.modules.v1` (`MODULES`): enabled `modules` (`{ id, version, namespace }`),
- * `moduleState` (`structuredClone(game.ext.state)`), `objectTypes`/`monsterTypes` (`{ key, like }`),
- * and `artifactTypes` (`{ key: 'mod:'+id }`).
- * Import counterpart: `importPortableSave()` calls `ext_restore(global.extensions[MODULES].moduleState)`
- * (js/ext_host.js) to validate schema_version, replace `game.ext.state` wholesale, and rebuild `game.ext.reflect`.
- */
+// Kit module state belongs to global, independent of the private tty extension.
+// Bootstrap registers types in module order before ext_restore installs state.
 function modulesExtension() {
     const typeList = (types, like) => Object.values(types).map(t => ({ key: moduleKey(t), ...like && { like: like.enc(t.like) } }));
     return ext_loaded().length ? { [MODULES]: {
@@ -431,7 +352,8 @@ function generatedDungeonState(views, ctx) {
             themedRoomsAlignmentOrder: game._luathemes_loaded?.[dnum] ? game._themedAlign.map(n => THEME_ALIGNMENTS[n]) : null,
         }]),
         // C sorts a branch whose near end is not placed yet after all the others
-        branches: keyed(branchRecords), branchOrder: ids([...branches].sort((a, b) => (a.endpointA.kind === 'unplaced') - (b.endpointA.kind === 'unplaced'))),
+        branches: keyed(branchRecords), branchOrder: ids(game._livesnapBranchTraversal === ids(branches).join() ? branches
+            : [...branches].sort((a, b) => (a.endpointA.kind === 'unplaced') - (b.endpointA.kind === 'unplaced'))),
         specialLevels: Object.fromEntries(specials), specialLevelOrder: specials.map(([id]) => id),
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: F.levelAddress.enc(ledgerLevel(ledger), ctx),
@@ -449,10 +371,12 @@ const objectRow = otyp => new Proxy(game, { get: (g, col) => g[col]?.[otyp] });
 // The port keeps mapseen's flags (all LEVEL_MEMORY_FLAGS except `oracle`) in `_level_<table>` maps.
 const OVERVIEW_FLAGS = F.LEVEL_MEMORY_FLAGS.map(([, f]) => f).filter(f => f !== 'oracle')
     .map(f => [f, f === 'unreachable' ? 'notreachable' : f === 'sokosolved' ? 'soko_solved' : f]);
-function overviewMemory(seen) {
+function overviewMemory(seen, level) {
     const key = `${seen.dnum}:${seen.dlevel}`, feat = game._mapseen_features?.[key] ?? seen.feat ?? {};
     return {
         ...seen, feat, custom: game._level_custom?.[key], msrooms: game._level_msrooms?.[key],
+        // FIELDS 11.2: recalc_mapseen has not necessarily cloned this cemetery yet.
+        final_resting_place: seen.final_resting_place ?? level?.bonesinfo,
         flags: { ...seen.flags, oracle: feat.oracle, ...mapEntries(OVERVIEW_FLAGS, ([fl, tbl]) => [fl, game[`_level_${tbl}`]?.[key] ?? seen.flags?.[fl]]) },
     };
 }
@@ -470,8 +394,8 @@ function knowledgeState(ctx) {
             ...Object.values(ext_types.objects).map(type => [moduleKey(type), { encountered: true, nameKnown: true }]),
         ]),
         levelOverview: mapEntries(game._mapseen_entries ?? [], seen => {
-            const lev = { dnum: seen.dnum, dlevel: seen.dlevel };
-            return [`level:${ledger_no(lev)}`, encode(F.LEVEL_MEMORY, { ...overviewMemory(seen), lev }, ctx)];
+            const lev = { dnum: seen.dnum, dlevel: seen.dlevel }, ledger = ledger_no(lev);
+            return [`level:${ledger}`, encode(F.LEVEL_MEMORY, { ...overviewMemory(seen, ctx.views.get(ledger)?.level), lev }, ctx)];
         }),
         eggKnowledge: eggKnowledge(game.mvitals),
     };
@@ -587,13 +511,9 @@ const scriptState = () => ({
     },
 });
 
-// Global part (`parts.global`).  Note:
-//   - `identity.gameId` comes from `ctx.gameId` (`game._livesnapGameId ?? 'game:'+seed+':'+datetime`)
-//     and is restored to `game._livesnapGameId = manifest.gameId` in `importPortableSave()`.
-//   - `rng.lua` is a reserved untouched stream seeded from `currentSeed` (FIELDS.md 4.4); on import,
-//     `importPortableSave()` restores ONLY `coreCtx` and `dispCtx` via `restoreIsaac64Stream()` in `installRng` and ignores `rng.lua`.
-//   - `extensions[WIZARD_OPTIONS]` (`org.mazesofmenace.wizard-options.v1`: `{ noHunger, noMonsterGeneration }`)
-//     preserves `iflags.debug_hunger`/`debug_mongen` when set, restored in `importPortableSave()`.
+// Preserve an imported gameId across exports. A new game derives one
+// from the launch seed and time. Lua has a reserved stream on the wire,
+// while only core and display consume random numbers during play.
 function globalDocument(ctx) {
     const tables = mapEntries(GLOBAL_TABLES, ([k, tbl]) => [k, encode(tbl, game, ctx)]);
     return {
@@ -603,9 +523,8 @@ function globalDocument(ctx) {
         tutorial: tutorialSuspensionState(ctx), dungeon: generatedDungeonState(ctx.views, ctx), knowledge: knowledgeState(ctx),
         progress: progressState(ctx), staticOverlays: staticOverlays(), scriptState: scriptState(), history: exportMessageHistory(ctx),
         entities: {
-            monsters: entities(ctx, 'global', 'm_id', m => encode(F.MONSTER, m, ctx)),
-            objects: entities(ctx, 'global', 'o_id', o => F.object.enc(o, ctx)),
-            timers: keyed(ctx.timers), lightSources: keyed(ctx.lights.filter(l => l.part === 'global').map(l => l.record)),
+            ...ownedEntities(ctx),
+            timers: keyed(ctx.timers), lightSources: keyed(partLights(ctx)),
         },
         ordering: {
             migratingMonsters: monChain.enc(game.migrating_mons), migratingObjects: objChain.enc(game.migrating_objs),
@@ -636,21 +555,10 @@ function ttyField(key, value, offset) {
     return value;
 }
 const TTY_OPTIONS = '_blTerrain sounds getloc_travelmode'.split(' ');
-// Private `org.mazesofmenace.tty.v1` (`TTY_EXTENSION`) holds `screen` (`_screen_output`),
-// `unwrappedMessages` (`_getlin_hist`), `fields` (TTY_FIELDS with `_ckptToplHistoryLength` &
-// `_msg_semantics` rebased by `-_msg_history.length` via `ttyField`), `options` (TTY_OPTIONS),
-// `paint`, `buffer`, `epyx` (physical paint retained under control-byte glyphs),
-// optional `r1wipe` (statuslines:3 partial row-1 overlay via `r1WipeWire`),
-// plus `nativeText` added by `unbox()`.
-// `presentationDocument()` also builds `messageWindow: { currentMessages: topline ? [topline] : [],
-// requiresAcknowledgement: !!topline && topline === standing, stagedMessages: standing ? [standing] : [] }`
-// and sparsifies `drawnGlyphs` by pushing `{ x, y, glyph: drawn }` only when `drawn` differs from
-// `F.glyph.enc(loc.remembered_glyph, cell)`.
-// On import, `installRng` restores `_getlin_hist`, `TTY_FIELDS` (rebased `+game._msg_history.length`),
-// `TTY_OPTIONS`, `_r1wipe` (`r1WipeWire`), `tty.buffer` via `drawGlyph()` under `in_docrt = true`,
-// `tty.paint` (`disp_ch`/`disp_color`/`disp_decgfx`/`disp_attr`, clearing `disp_capture_cell`/
-// `disp_capture_cache` + `invalidate_map_row`), and returns `game._screen_output = tty.screen`.
-// Reference saves omit `tty.v1`, mirror `_blPctSlots`, and use `docrt()` + `restoreMapMemoryAndDrawnGlyphs()`.
+// A cell can have three different glyphs. The level stores what the hero
+// remembers. Presentation records what is visible as differences from that
+// memory. Our tty extension keeps the pending buffer where it differs from
+// the visible glyph, plus actual paint and any backdrop under an overlay.
 const TTY_EXTENSION = 'org.mazesofmenace.tty.v1';
 const r1WipeWire = (w, dec) => w && {
     ...w, lvl: dec ? game.level : undefined,
@@ -665,32 +573,44 @@ function presentationDocument(level, topline, ctx) {
         for (let x = 0; x < COLNO; x++)
             if (Number(row[x]) !== Number(!does_block(x, y))) visionClear.push([x, y, Number(row[x])]);
     const painted = (game._inMovemonMore ? game._paintedSnapshot : capture_painted_frame())?.cells;
-    const drawnGlyphs = [], buffer = [], backdrops = [], standing = game._toplEmptyAfterSuppress ? null : game._msg_history?.at(-1);
+    const drawnGlyphs = [], buffer = [], backdrops = [];
+    const standing = game._toplEmptyAfterSuppress ? null : game._msg_history?.at(-1);
     for (let y = 0; y < ROWNO; y++) {
         for (let x = 1; x < COLNO; x++) {
-            const loc = level.locations[x][y], cell = { ...ctx, loc }, held = painted?.get(y * COLNO + x);
+            const at = y * COLNO + x, loc = level.locations[x][y], cell = { ...ctx, loc }, held = painted?.get(at);
             // An overlay can hide historical paint which neither glyph nor visible tty paint records.
-            if (loc.disp_capture_cache?.backdrop) backdrops.push([y * COLNO + x, loc.disp_capture_cache.backdrop]);
+            if (loc.disp_capture_cache?.backdrop) backdrops.push([at, loc.disp_capture_cache.backdrop]);
             // A blank stone glyph still has an identity for look and travel, even though it paints no cell.
-            const drawn = held ? F.drawnDescriptor(held.glyph, cell)
-                : (!painted || loc.disp_ch === ' ') ? F.drawnGlyph(loc, cell) : { kind: 'unexplored' };
             const buffered = F.drawnGlyph(loc, cell);
+            const drawn = held ? F.drawnDescriptor(held.glyph, cell)
+                : (!painted || loc.disp_ch === ' ') ? buffered : { kind: 'unexplored' };
             // Retain raw buffer paint even without a redraw cache; a remembered ghost can have no character.
-            if (JSON.stringify(buffered) !== JSON.stringify(drawn)) buffer.push({ x, y, glyph: buffered,
+            if (JSON.stringify(buffered) !== JSON.stringify(drawn)) buffer.push({
+                x, y, glyph: buffered,
                 paint: [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr],
-                ...loc.disp_cls === 'mon' && loc.disp_mon_pm == null && { monster: [loc.disp_mon_kind, loc.disp_mon_female] } });
-            if (JSON.stringify(drawn) !== JSON.stringify(F.glyph.enc(loc.remembered_glyph, cell))) drawnGlyphs.push({ x, y, glyph: drawn });
+                ...loc.disp_cls === 'mon' && loc.disp_mon_pm == null
+                    && { monster: [loc.disp_mon_kind, loc.disp_mon_female] },
+            });
+            if (JSON.stringify(drawn) !== JSON.stringify(F.glyph.enc(loc.remembered_glyph, cell)))
+                drawnGlyphs.push({ x, y, glyph: drawn });
         }
     }
     return {
         format: 'nethack-livesnap-presentation-1', schemaVersion: 1, partId: 'presentation',
         terminal: { columns: COLNO, rows: ROWNO + 3 },
-        messageWindow: { currentMessages: topline ? [topline] : [], requiresAcknowledgement: !!topline && topline === standing, stagedMessages: standing ? [standing] : [] },
+        messageWindow: {
+            currentMessages: topline ? [topline] : [],
+            requiresAcknowledgement: !!topline && topline === standing,
+            stagedMessages: standing ? [standing] : [],
+        },
         mapWindow: encode(F.MAP_WINDOW, game, ctx), displayOptions: encode(F.DISPLAY_OPTIONS, game, ctx), drawnGlyphs,
         statusTimeShown: game.flags.time && game._botlPaintedMoves != null && game._botlPaintedMoves !== game.moves ? int64.enc(game._botlPaintedMoves) : null,
         // A glyph can still occupy nul_gbuf's literal blank, or have paint from an earlier
         // symset/colour option. Glyph identity alone cannot describe these tty cells.
         extensions: { [TTY_EXTENSION]: structuredClone({
+            // Slot names give import order, not the last applied colour state.
+            ...game._glyphColorSlot != null && game._glyphColorSlot !== (game.gs.symset[1].name ? 1 : 0)
+                && { colorSlot: game._glyphColorSlot },
             // Tutorial exit rewinds moves, making an older alignment cache live again.
             ...game.gg.gmst_stored && { tutorialAlignment: [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`] },
             ...visionClear.length && { visionClear },
@@ -701,6 +621,10 @@ function presentationDocument(level, topline, ctx) {
             // A consecutive redraw reuses its settled paint; losing this cache advances the status banks again.
             fields: mapEntries(TTY_FIELDS.filter(k => game[k] !== undefined && (k !== '_redrawClean' || game[k])), k => [k, ttyField(k, game[k], -game._msg_history.length)]),
             options: mapEntries(TTY_OPTIONS.filter(k => game.iflags[k] !== undefined), k => [k, game.iflags[k]]),
+            // Per-field changes already request the next paint. Retain a lone
+            // text/condition notification after unhilite has started running.
+            ...game._blChg && game.bl_hilite_moves != null
+                && !Object.values(game._blTemp ?? {}).some(h => h.chg) && { statusChanged: true },
             paint: [...painted ?? []].map(([at, c]) => [at, c.ch, c.color, c.dec, c.attr]), buffer,
             epyx: game._epyxPhys ? [...game._epyxPhys] : null,
             ...backdrops.length && { backdrops },
@@ -710,36 +634,50 @@ function presentationDocument(level, topline, ctx) {
     };
 }
 
-/**
- * Export the running game at a command boundary as `mazes-phase2-session-3` (`{ format, config, settings,
- * game: { format: 'nethack-livesnap-bundle-1', schemaVersion: 1, manifest, parts } }`) where `manifest` has
- * format `'nethack-livesnap-manifest-1'`, schemaVersion 1, profile `'continuous'`, ruleset `RULESET`,
- * `gameId`, `generation`, `checkpoint` (`top-level-command-boundary`, `moves`/`inputSequence`/`turnSequence`),
- * `currentLevel`, `global`/`presentation` part refs, lexicographically sorted `levels`, sorted `requirements`.
- * Ownership (`ctx.savePartOwner`): `global` owns `invent`, `gg.gmst_invent`, `migrating_objs`, `migrating_mons`,
- * `mydogs`, and all levels' `billobjs` (`ctx.billOwner` matches `eshk.bill` `bo_id`; `ctx.billObjects` in batch
- * order; `restoreLevelOrderingAndOccupancy()` filters `ctx.billObjects` by `placement.shopkeeper.$ref.startsWith(part.partId + '#')`);
- * each `level:<N>` owns its `fmon`, `fobj`, `buriedobjlist`. `unbox()` moves boxed `nativeText` to `tty.v1`.
- */
-export function exportPortableSave(config, topline) {
-    const current = ledger_no(game.u.uz), currentLevel = `level:${current}`;
-    const ctx = { game, part: 'global', savePartOwner: new Map(), moduleMemory: [], gameId: game._livesnapGameId ?? `game:${config.seed}:${config.datetime}` };
+// Ownership follows the outer chain through nested containers and monster
+// inventories. Inventory, tutorial and transit chains belong to global.
+// Used-up bill objects are also global, but their shopkeepers belong to
+// levels. Assign every owner before encoding any cross-part references.
+function exportContext(config, current) {
+    const ctx = {
+        game, part: 'global', savePartOwner: new Map(), moduleMemory: [],
+        gameId: game._livesnapGameId ?? `game:${config.seed}:${config.datetime}`,
+    };
     const views = ctx.views = collectActiveAndStoredLevels();
-    for (const head of [game.invent, game.gg.gmst_invent, game.migrating_objs]) assignObjectSavePart(ctx, 'global', head);
-    for (const head of [game.migrating_mons, game.mydogs]) assignMonsterSavePart(ctx, 'global', head);
+    function ownObjects(part, head) {
+        for (const obj of members(head, 'nobj')) {
+            ctx.savePartOwner.set(obj, part);
+            ownObjects(part, obj.cobj);
+        }
+    }
+    function ownMonsters(part, head) {
+        for (const mon of members(head, 'nmon')) {
+            ctx.savePartOwner.set(mon, part);
+            ownObjects(part, mon.minvent);
+        }
+    }
+
+    // During the tutorial gmst_invent orders the suspended real hero's free objects.
+    for (const head of [game.invent, game.gg.gmst_invent, game.migrating_objs]) ownObjects('global', head);
+    for (const head of [game.migrating_mons, game.mydogs]) ownMonsters('global', head);
     ctx.following = new Set(members(game.mydogs, 'nmon'));
     for (const [ledger, view] of views) {
-        const lp = `level:${ledger}`;
-        assignMonsterSavePart(ctx, lp, view.fmon);
-        assignObjectSavePart(ctx, lp, view.fobj);
-        assignObjectSavePart(ctx, lp, view.level.buriedobjlist);
-        assignObjectSavePart(ctx, 'global', view.billobjs);   // 10.2: used-up shop goods are global, in level batches
+        const part = `level:${ledger}`;
+        ownMonsters(part, view.fmon);
+        ownObjects(part, view.fobj);
+        ownObjects(part, view.level.buriedobjlist);
+        ownObjects('global', view.billobjs);   // 10.2: used-up shop goods are global, in level batches
     }
     // Swallowing lifts the ball and chain off the level's object chains.
     for (const obj of [game.u.uball, game.u.uchain])
         if (obj && !ctx.savePartOwner.has(obj)) ctx.savePartOwner.set(obj, 'global');
-    // 10.2, 10.3: the batch in play first, then each stored level's in ledger order
-    const batches = [[current, views.get(current)], ...[...views].filter(([l]) => l !== current).sort((a, b) => a[0] - b[0])];
+
+    // Bill objects, timers and lights share a traversal order. The active
+    // batch comes first, then inactive levels by numeric ledger number.
+    const batches = [
+        [current, views.get(current)],
+        ...[...views].filter(([ledger]) => ledger !== current).sort((a, b) => a[0] - b[0]),
+    ];
     const monsters = new Map([...ctx.savePartOwner.keys()].filter(e => 'm_id' in e).map(m => [m.m_id, m]));
     ctx.monsterById = mid => monsters.get(mid);
     const shopkeepers = [...monsters.values()].filter(m => m.mextra?.eshk);
@@ -752,8 +690,16 @@ export function exportPortableSave(config, topline) {
         const part = ctx.savePartOwner.get(light.id.a_obj ?? light.id.a_monst) ?? 'global';
         return { part, record: F.lightSource.enc(light, { ...ctx, part }) };
     });
+    return ctx;
+}
+
+// Serialize in parts order, sort only the manifest directory, then
+// separate native bytes from portable strings before omitting defaults.
+export function exportPortableSave(config, topline) {
+    const current = ledger_no(game.u.uz), currentLevel = `level:${current}`;
+    const ctx = exportContext(config, current);
     const parts = { global: globalDocument(ctx) }, levels = [];
-    for (const [ledger, view] of views) {
+    for (const [ledger, view] of ctx.views) {
         const part = parts[`level:${ledger}`] = exportLevelEntitiesAndOrdering(ledger, view, ctx);
         levels.push({ levelId: part.partId, part: partRef(part), roomOrder: part.roomOrder });
     }
@@ -767,28 +713,32 @@ export function exportPortableSave(config, topline) {
         gameId: ctx.gameId, generation: moves,
         checkpoint: { kind: 'top-level-command-boundary', moves, inputSequence: moves, turnSequence: moves },
         currentLevel, global: partRef(parts.global), presentation: partRef(parts.presentation), levels,
-        requirements: [...Object.values(parts).some(p => p.extensions?.[MAP_DESCRIPTIONS]) ? [MAP_DESCRIPTIONS] : [], ...Object.keys(parts.global.extensions)].sort(),
+        requirements: [
+            ...Object.values(parts).some(p => p.extensions?.[MAP_DESCRIPTIONS]) ? [MAP_DESCRIPTIONS] : [],
+            ...Object.keys(parts.global.extensions),
+        ].sort(),
     };
-    // `record.config.jsModules` is emitted iff `ext_loaded().length > 0`, filtered to `game.ext.enabled` (omitted, never `[]`).
     const record = {
         format: 'mazes-phase2-session-3',
-        config: portableLaunchConfigWithoutHistoryLimitOrDisabledModules(config),
+        config: portableLaunchConfig(config),
         settings: { historyEnabled: game.iflags.undo !== false },
         game: { format: 'nethack-livesnap-bundle-1', schemaVersion: 1, manifest, parts },
     };
     // Native text codecs temporarily box strings so the tty sidecar can retain exact
     // pre-decoding bytes by bundle path; portable fields themselves remain Unicode.
-    const native = [];
+    const nativeBytes = [];
     const unbox = (val, path = []) => {
         for (const k of Object.keys(val)) {
             const child = val[k];
             if (!child || typeof child !== 'object') continue;
-            if (child instanceof String) { native.push([[...path, k], child.bytes]); val[k] = String(child); }
-            else unbox(child, [...path, k]);
+            if (child instanceof String) {
+                nativeBytes.push([[...path, k], child.bytes]);
+                val[k] = String(child);
+            } else unbox(child, [...path, k]);
         }
     };
     unbox(record.game);
-    if (native.length) parts.presentation.extensions[TTY_EXTENSION].nativeText = native;
+    if (nativeBytes.length) parts.presentation.extensions[TTY_EXTENSION].nativeText = nativeBytes;
     learnModuleDefaultTypes(record.game);
     record.game = portableSaveDefaults(record.game, schema.$defs.bundle, OMIT_SCHEMA_DEFAULTS);
     return record;
@@ -838,14 +788,9 @@ function validatePortableWornMasks(parts, refuse) {
     }
 }
 
-/**
- * Refuse a record this engine cannot resume, before any game owns input (FIELDS.md 0, 4.1.1, 4.2).
- * Checks: format `mazes-phase2-session-3`, ruleset `5.0.*`, no `boundaryReseeding`, exact match on
- * `CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path']`
- * (normalizing `tzOffset ?? 0` and ignoring `historyLimit`), no empty `jsModules: []`, byte-identical
- * ordered modules in `config.jsModules`, non-empty `MODULES` (`ai.mazesofmenace.phase2.modules.v1`)
- * and `moduleState` membership, and `identity.nextLightSource` > every anonymous `/light:<n>`.
- */
+// Preflight runs while the previous session is still live. Compare only
+// portable launch settings. The host chooses historyLimit for this session.
+// The loaded modules' versions and namespaces are checked after bootstrap.
 export function validatePortableSaveBeforeSessionClose(record, config) {
     const refuse = why => { throw new Error(`livesnap: ${why}`); };
     if (record?.format !== 'mazes-phase2-session-3') refuse('not a mazes-phase2-session-3 record');
@@ -859,7 +804,7 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
     const presentation = record.game.parts.presentation;
     for (const rules of [global.gameplayFlags?.autopickupExceptions, global.gameplayFlags?.messageRules,
         presentation?.displayOptions?.menuColorRules])
-        for (const { pattern } of rules ?? []) regcomp(nativeText.dec(pattern), !presentation?.extensions?.[TTY_EXTENSION]);
+        for (const { pattern } of rules ?? []) regcomp(nativeText.dec(pattern), !presentation?.extensions?.[TTY_EXTENSION] || pattern === '');
     // FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
     for (const { command } of global.gameplayFlags?.commandBindings ?? []) {
         if (command === 'nothing' || spkeys_binds.some(b => b.name === command)) continue;
@@ -876,13 +821,15 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
     const norm = c => ({ ...c, tzOffset: c?.tzOffset ?? 0 }), launch = norm(config), saved = norm(record.config);
     for (const k of CONFIG_KEYS) if (saved[k] !== launch[k]) refuse(`launch setting ${k} differs from the record`);
     if (Array.isArray(record.config?.jsModules) && !record.config.jsModules.length) refuse('empty jsModules must be omitted');
-    // the record's modules must be configured, in the same order, with the same bytes
+    // Export includes only enabled modules. Match them as an ordered
+    // subsequence of the launch listing, allowing extra disabled modules.
+    // Sort file entries within a module, preserving the source text exactly.
     const bytes = ({ id, entry, files }) => JSON.stringify([id, entry, Object.entries(files ?? {}).sort()]);
     const configured = (config?.jsModules ?? []).map(bytes);
-    let after = 0;
+    let searchFrom = 0;
     for (const mod of record.config?.jsModules ?? []) {
-        after = configured.indexOf(bytes(mod), after) + 1;
-        if (!after) refuse(`module ${mod.id} is not configured as the record has it`);
+        searchFrom = configured.indexOf(bytes(mod), searchFrom) + 1;
+        if (!searchFrom) refuse(`module ${mod.id} is not configured as the record has it`);
     }
     const modExt = global.extensions?.[MODULES];
     if (modExt) {
@@ -897,8 +844,9 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
     }
 }
 
-// Shared lazy shell cache: `OBJECT_SHELL` below, and `F.MONSTER_SHELL` in js/livesnap_fields.js
-// (`{ nmon: null, minvent: null, mw: null, mextra: null, mtrack: null }`).
+// A worn slot or linked list can reference a record we have yet to decode.
+// Allocate once on first mention, then fill that same object when its part
+// arrives. All paths to a given id must still alias after import.
 const OBJECT_SHELL = { nobj: null, nexthere: null, cobj: null, oextra: null, lua_ref_cnt: 0, in_use: 0, nomerge: 0, named_how: 0, usecount: 0, ox: 0, oy: 0 };
 const MON_DETACH = 0x02, MON_LIMBO = 0x08;
 function createEntityShellRegistry() {
@@ -958,44 +906,51 @@ function restoreEntityRecords(part, ctx) {
     }
 }
 
-/**
- * Decode one level part into a `levelStore` view (see `collectActiveAndStoredLevels()` / `exportLevelEntitiesAndOrdering()`):
- *   - Restores `map.columns` + `remembered_glyph` + `lastseentyp` via `restoreMapMemoryAndDrawnGlyphs(level, part.map, null, ctx, 0)`,
- *     splits main rooms vs subrooms (`SUBROOM_BASE = MAXNROFROOMS + 1 = 41`) with `{ hx: -1 }` sentinels and `nsubrooms`,
- *     restores `level.mapdesc` from `MAP_DESCRIPTIONS`, `bonesinfo` (`cemetery`), `damagelist`
- *     (`shopDamage`), `levelObjects[x][y]` from `ordering.piles` (`nexthere`), `ftrap` + reversed
- *     `level.traps`, `stairs` (`next`), reversed `engravings`, `fmon` (`_mapRemoved` on limbo/detached),
- *     `worms` (`importWorms`), `bubbles` (`waterLevel.toSnapshot`), `regions`, `billobjs` (filtered by
- *     shopkeeper `$ref` starting with `${part.partId}#`), `updest`/`dndest`, and `track` (`HERO_TRACK.slice(1)`).
- */
-function restoreLevelOrderingAndOccupancy(part, base) {
+// The invisible head helper is the last serialized segment. Reuse the
+// node in the tail chain so movement can extend it through either pointer.
+function importWorms(part) {
+    const slots = value => Array(MAX_NUM_WORMS).fill(value);
+    const wheads = slots(null), wtails = slots(null), wgrowtime = slots(0);
+    for (const { id, segments, nextGrowthMove } of Object.values(part.entities.worms)) {
+        const n = Number(id.slice(5));
+        wtails[n] = F.wormSegments.dec(segments);
+        wheads[n] = members(wtails[n], 'nseg').at(-1) ?? null;
+        wgrowtime[n] = Number(nextGrowthMove);
+    }
+    return { wheads, wtails, wgrowtime };
+}
+
+// Decode positions and map bits before connecting the chains. A stair
+// records a local square and a destination level. Its presence neither
+// supplies a remote coordinate nor repaints terrain changed by a wizard.
+// The active level leaves the store only after all views have been built.
+function restoreLevelView(part, base) {
+    const { ordering, entities } = part;
     const made = new Map(), room = id => made.get(id) ?? made.set(id, {}).get(id);
     const ctx = { ...base, part: part.partId, room }, level = new GameMap();
     restoreMapMemoryAndDrawnGlyphs(level, part.map, null, ctx, 0);
     const rooms = part.roomOrder.map(id => Object.assign(decode(F.ROOM, ctx.room(id), part.rooms[id], ctx), { roomnoidx: Number(id.slice(5)) }));
-    const mainCount = rooms.findIndex(r => r.roomnoidx > MAXNROFROOMS);
+    const mainCount = rooms.findIndex(r => r.roomnoidx >= SUBROOM_BASE);
     level.nroom = mainCount < 0 ? rooms.length : mainCount;
     level.rooms = [...rooms.slice(0, level.nroom), { hx: -1 }];
     level._subrooms = [...rooms.slice(level.nroom), { hx: -1 }];
     level._nsubroom = rooms.length - level.nroom;
     if (level._nsubroom) level._subrooms.forEach((r, i) => { level.rooms[SUBROOM_BASE + i] = r; });
     for (const r of rooms) r.nsubrooms = r.sbrooms.length;
-    // Rebuilds `level.levelObjects[x][y]` via `pileChain.dec(objects, ctx)` from `part.ordering.piles`,
-    // separate from `fobj: objChain.dec(part.ordering.floorObjects, ctx)`.
     const described = part.extensions?.[MAP_DESCRIPTIONS]?.descriptions;
     if (described) level.mapdesc = mapEntries(described, ({ position, ...desc }) => [String(position), desc]);
-    level.bonesinfo = F.cemetery.dec(part.entities.cemetery, ctx);
-    level.damagelist = F.shopDamage.dec(part.entities.shopDamage, ctx);
+    level.bonesinfo = F.cemetery.dec(entities.cemetery, ctx);
+    level.damagelist = F.shopDamage.dec(entities.shopDamage, ctx);
     level.doors = part.doors.map(point.dec);
     level.doorindex = level.doors.length;
     decode(F.LEVEL_FLAGS, level.flags, part.flags, ctx);
-    for (const { at: [x, y], objects } of part.ordering.piles) level.levelObjects[x][y] = pileChain.dec(objects, ctx);
-    level.buriedobjlist = objChain.dec(part.ordering.buriedObjects, ctx);
-    const traps = part.ordering.traps.map(id => decode(F.TRAP, F.TRAP_SHELL(), part.entities.traps[id], ctx));
+    for (const { at: [x, y], objects } of ordering.piles) level.levelObjects[x][y] = pileChain.dec(objects, ctx);
+    level.buriedobjlist = objChain.dec(ordering.buriedObjects, ctx);
+    const traps = ordering.traps.map(id => decode(F.TRAP, F.TRAP_SHELL(), entities.traps[id], ctx));
     const ftrap = linkList(traps, 'ntrap');
     level.traps = traps.toReversed();   // the port's array is in creation order, the chain newest first
-    const stairs = linkList(part.ordering.stairs.map(id => decode(F.STAIRWAY, { tolev: {} }, part.entities.stairs[id], ctx)));
-    const fmon = monChain.dec(part.ordering.monsters, ctx), grid = new Map();
+    const stairs = linkList(ordering.stairs.map(id => decode(F.STAIRWAY, { tolev: {} }, entities.stairs[id], ctx)));
+    const fmon = monChain.dec(ordering.monsters, ctx), grid = new Map();
     for (const mon of members(fmon, 'nmon')) {
         if (mon.mstate & (MON_LIMBO | MON_DETACH)) { mon._mapRemoved = true; continue; }
         const at = (mon.mx | 0) * 256 + (mon.my | 0), prev = grid.get(at);
@@ -1003,11 +958,12 @@ function restoreLevelOrderingAndOccupancy(part, base) {
         if (mon === game.u.usteed) { mon._mapRemoved = true; grid.delete(at); }
         else grid.set(at, mon);
     }
-    const regionList = part.ordering.regions.map(id => F.region.dec(part.entities.regions[id], { ...ctx, lastActive: Number(part.lastActiveMove) }));
+    const omoves = Number(part.lastActiveMove);
+    const regionList = ordering.regions.map(id => F.region.dec(entities.regions[id], { ...ctx, lastActive: omoves }));
     return {
-        level, omoves: Number(part.lastActiveMove), stairs, fmon, fobj: objChain.dec(part.ordering.floorObjects, ctx), ftrap,
+        level, omoves, stairs, fmon, fobj: objChain.dec(ordering.floorObjects, ctx), ftrap,
         exclusion_zones: part.exclusions.map(z => decode(F.EXCLUSION_ZONE, {}, z, ctx)),
-        engravings: new Map(part.ordering.engravings.map(id => decode(F.ENGRAVING, { off: 0, remembered_off: 0 }, part.entities.engravings[id], ctx))
+        engravings: new Map(ordering.engravings.map(id => decode(F.ENGRAVING, { off: 0, remembered_off: 0 }, entities.engravings[id], ctx))
             .reverse().map(e => [`${e.engr_x},${e.engr_y}`, e])),
         worms: importWorms(part), bubbles: part.waterLevel ? F.waterLevel.toSnapshot(part.waterLevel) : null, timers: [], light_sources: [],
         regions: { regions: regionList, n_regions: regionList.length, max_regions: part.regionAllocationCapacity ?? regionList.length },
@@ -1042,42 +998,26 @@ function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
     lights_rest_snapshot({ global: active.lights.reverse(), local: [] });   // it prepends each in turn
 }
 
-/**
- * Overwrite the newly built game with the record's, leaving it ready for the game loop:
- *   1. `learnModuleDefaultTypes()` + `portableSaveDefaults(..., true)` expands schema defaults; re-boxes
- *      `tty.v1.nativeText` paths so `nativeText.dec()` recovers raw bytes; sets `ctx.referencePatterns =
- *      !presentation?.extensions?.[TTY_EXTENSION]` so js/livesnap_fields.js `compilePattern()` enables
- *      GNU ERE mode (`regcomp(p, glibc)` in js/posixregex.js) for Linux reference records.
- *   2. Preserves `game._livesnapGameId = manifest.gameId` (reused by future `exportPortableSave()`),
- *      restores `game.iflags.undo = record.settings?.historyEnabled !== false`, decodes dungeon,
- *      identity/time/player/flags/hero/commandContext, runs `role_init()` + restores `pl_character`,
- *      restores `WIZARD_OPTIONS` (`debug_hunger`/`debug_mongen`), sets `iflags.term_gone = 1` if
- *      `context.resume_wish`, syncs `game.uball`/`game.uchain`, rebuilds `u.uprops[0].extrinsic`
- *      from `worn` items (excl. `W_SWAPWEP|W_QUIVER`, `!MKOBJ_OC_OPROP[o.otyp]`, `W_WEP` requiring
- *      `oclass === 2 || is_weptool(o)`), imports entities/knowledge/tutorial/levels (extracting active
- *      level from `levelStore`, subtracting `omoves` from stored `stasis_until`), rebuilds derived fields,
- *      runs `ext_restore(global.extensions[MODULES].moduleState)`, applies display options, snapshots
- *      `[mon, mspotted, meverseen]` (`fmon`), `[obj, dknown]` (`ctx.made`), `[engr, erevealed]` (`_engr_map`),
- *      and `u.bc_felt` before `await docrt()` (temporarily zeroing `u.uhp = 0` when `polyDead`: `(uhp|0) === -1 &&
- *      umonnum !== umonster`, then calling `await bot()` and restoring `u.uhp = -1`), restores `dknown`/`erevealed`,
- *      re-runs `importKnowledge(global, ctx)`, and restores `mspotted`/`meverseen`/`bc_felt` before `restoreMapMemoryAndDrawnGlyphs()`
- *      (under `program_state.in_docrt = true`), `showStatusTime()`, and `restoreMessageHistory()`.
- *   3. Returns `installRng` callback for `phase2-adapter.mjs` `atPrompt`: restores ^P recall, `coreCtx`/`dispCtx`
- *      (ignoring `rng.lua`); if `tty.v1` is absent, mirrors `_blPctSlots` banks (`s.fill(s[0] || s[1])`) and returns;
- *      when `tty.v1` is present restores `_getlin_hist`, `TTY_FIELDS` (rebased `+length` via `ttyField()`),
- *      `TTY_OPTIONS`, `_r1wipe` (`r1WipeWire(tty.r1wipe, true) ?? null`), `tty.buffer` (`drawGlyph()` under
- *      `in_docrt`), `tty.paint` (`disp_ch`/`disp_color`/`disp_decgfx`/`disp_attr`, clearing `disp_capture_cell`/
- *      `disp_capture_cache` + `invalidate_map_row`), returning `tty.screen`.
- */
+// Decode over the bootstrap game. Resolve references across all parts
+// before making the current level live. Restore display options before
+// redraw, and saved memory afterwards because redraw observes the world.
+// The adapter calls the returned function at the first command boundary.
 export async function importPortableSave(record) {
     learnModuleDefaultTypes(record.game);
     const { manifest, parts } = portableSaveDefaults(record.game, schema.$defs.bundle, RESTORE_SCHEMA_DEFAULTS);
-    for (const [path, bytes] of parts.presentation?.extensions?.[TTY_EXTENSION]?.nativeText ?? []) {
+    const { global, presentation } = parts;
+    const savedTty = presentation?.extensions?.[TTY_EXTENSION];
+    // Restore byte strings before the field codecs see their Unicode values.
+    for (const [path, bytes] of savedTty?.nativeText ?? []) {
         const key = path.at(-1), owner = path.slice(0, -1).reduce((v, k) => v[k], { manifest, parts });
         owner[key] = Object.assign(new String(owner[key]), { bytes });
     }
-    const { global, presentation } = parts, ctx = Object.assign(createEntityShellRegistry(), { global, billObjects: global.ordering.billObjects, referenceGnuErePatterns: !presentation?.extensions?.[TTY_EXTENSION] });
-    const savedModules = global.extensions?.[MODULES]?.modules ?? [], loadedModules = ext_loaded();
+    const ctx = Object.assign(createEntityShellRegistry(), {
+        global, billObjects: global.ordering.billObjects,
+        referenceGnuErePatterns: !savedTty,
+    });
+    const modules = global.extensions?.[MODULES];
+    const savedModules = modules?.modules ?? [], loadedModules = ext_loaded();
     if (savedModules.length !== loadedModules.length || savedModules.some(({ id, version, namespace }, i) => {
         const loaded = loadedModules[i];
         return id !== loaded.id || version !== loaded.version || namespace !== (loaded.content?.namespace ?? null);
@@ -1087,7 +1027,7 @@ export async function importPortableSave(record) {
     restoreDungeonMetadata(global.dungeon, global.knowledge, ctx);
     for (const [k, tbl] of GLOBAL_TABLES) decode(tbl, game, global[k], ctx);
     // Portable retravel memory supplies the executor target when travel is inactive.
-    if (!presentation?.extensions?.[TTY_EXTENSION] && !global.hero.travelTarget && global.commandContext.rememberedTravelTarget)
+    if (!savedTty && !global.hero.travelTarget && global.commandContext.rememberedTravelTarget)
         [game.u.tx, game.u.ty] = global.commandContext.rememberedTravelTarget;
     // restore.c: role_init() also sets Priest clerical light spell and resets `pl_character`
     // to the default masculine role name, so restore `global.player.characterCode` afterward
@@ -1099,7 +1039,7 @@ export async function importPortableSave(record) {
     // zap.c makewish defers only after getlin reports a gone terminal.
     if (game.context.resume_wish) game.iflags.term_gone = 1;
     adj_erinys(game.u.ualign.abuse);
-    const [cachedOn, special] = presentation?.extensions?.[TTY_EXTENSION]?.tutorialAlignment
+    const [cachedOn, special] = savedTty?.tutorialAlignment
         ?? [global.commandContext.monsterAlignmentCacheMove, global.commandContext.monsterAlignmentCacheSpecialLevel];
     align_shift_cache([Number(cachedOn), game._sp_levchn.find(lev => special && `level:${ledger_no(lev.dlevel)}` === special) ?? null]);
     for (const part of Object.values(parts)) if (part.entities) restoreEntityRecords(part, ctx);
@@ -1117,7 +1057,7 @@ export async function importPortableSave(record) {
     }
     // derivations.json rebuilds on import: `adj_erinys`, `align_shift_cache`, `tux_penalty` (Monk
     // body-armor penalty when wearing `u.uarm`), prize `nomerge = 1` (`mines_prize_oid`/`soko_prize_oid`),
-    // off-map `_mapRemoved` (`MON_LIMBO|MON_DETACH` in `restoreLevelOrderingAndOccupancy()` and `u.usteed` below),
+    // off-map `_mapRemoved` (`MON_LIMBO|MON_DETACH` in `restoreLevelView()` and `u.usteed` below),
     // `iflags.purge_monsters`, `pending_terrain_effects`, `youmonst` template, and `place_wsegs()`.
     game.iflags.tux_penalty = !!(game.u.uarm && game.urole?.mnum === PM_MONK && game.urole.spelarmr);
     for (const oid of [game.context.achieveo?.mines_prize_oid, game.context.achieveo?.soko_prize_oid]) {
@@ -1126,7 +1066,12 @@ export async function importPortableSave(record) {
     }
     importKnowledge(global, ctx);
     restoreTutorialSuspension(global.tutorial, ctx);
-    game.levelStore = new Map(Object.keys(parts).filter(id => manifest.levels.some(l => l.levelId === id)).map(id => [Number(id.slice(6)), restoreLevelOrderingAndOccupancy(parts[id], ctx)]));
+    // The manifest sorts level ids lexicographically. Preserve the supplied parts
+    // order separately so moving the active level out of storage and back
+    // does not silently reorder the next export.
+    game.levelStore = new Map(Object.keys(parts)
+        .filter(id => manifest.levels.some(level => level.levelId === id))
+        .map(id => [Number(id.slice(6)), restoreLevelView(parts[id], ctx)]));
     game._livesnapLevelOrder = [...game.levelStore.keys()];
     // the current level leaves the store and becomes the level in play
     const current = ledger_no(game.u.uz), view = game.levelStore.get(current);
@@ -1138,7 +1083,8 @@ export async function importPortableSave(record) {
     Object.assign(game._track, view.track);
     _engr_map.clear();
     for (const [at, engr] of view.engravings) _engr_map.set(at, engr);
-    if (parts[manifest.currentLevel].waterLevel) F.waterLevel.dec(parts[manifest.currentLevel].waterLevel);
+    const activePart = parts[manifest.currentLevel];
+    if (activePart.waterLevel) F.waterLevel.dec(activePart.waterLevel);
     worms_rest_snapshot(view.worms);
     regions_rest_snapshot(view.regions, 0, true);
     const activeMons = members(game.fmon, 'nmon');
@@ -1154,7 +1100,7 @@ export async function importPortableSave(record) {
         const enabled = !!global.scriptState.data.callbacks[name].length;
         if (!!game.nhcb_counts[i] !== enabled) await nhl_callback(nhcb_name[i], TUTORIAL_FUNCTIONS[i], !enabled);
     }
-    if (global.extensions?.[MODULES]) ext_restore(global.extensions[MODULES].moduleState);
+    if (modules) ext_restore(modules.moduleState);
     game.context.move = 0;   // allmain.c:94 moveloop_preamble(): no time passes before the first command
     game.program_state.resumed_at_prompt = true;   // nor is the map redrawn for it (allmain.js faithful_input_redraw)
     game._ff_sanity_done = true;   // pre-prompt sanity check already ran before the checkpoint
@@ -1165,7 +1111,7 @@ export async function importPortableSave(record) {
     if (presentation?.displayOptions) decode(F.DISPLAY_OPTIONS, game, presentation.displayOptions, ctx);
     if (statusLines !== (game.iflags.wc2_statuslines ?? 2)) newclipping();
     // Reuse the saved viewport before docrt parks the import cursor on the hero.
-    const ttyFields = presentation?.extensions?.[TTY_EXTENSION]?.fields;
+    const ttyFields = savedTty?.fields;
     if (ttyFields) for (const k of ['_ttyClipY', '_ttyClipYmax']) if (k in ttyFields) game[k] = ttyFields[k];
     // Sync aliased color flag and drop stale bootstrap terrain status before redraw.
     game.iflags.use_color = game.iflags.wc_color !== false;
@@ -1174,16 +1120,23 @@ export async function importPortableSave(record) {
     game.iflags.terrain_typ = MAX_TYPE;
     // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
     for (const k of Object.keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(k)) delete game[k];
-    await redrawImportedMapPreservingDiscoverySpottingAndEngravingKnowledge(global, ctx, activeMons, colors, symbols, presentation?.extensions?.[TTY_EXTENSION]?.visionClear, presentation?.extensions?.[TTY_EXTENSION]?.visionPointers);
-    // Portable drawn glyphs already resolve reflections, including hallucinations.
-    const reflections = !presentation?.extensions?.[TTY_EXTENSION] && presentation?.drawnGlyphs && structuredClone(game.ext.reflect);
+    await redrawWithoutLearning(global, ctx, activeMons, colors, symbols,
+        savedTty?.visionClear, savedTty?.visionPointers, savedTty?.colorSlot);
+    // Supplied drawn glyphs already resolve reflections, including
+    // hallucinations. Suspend live overlays through the first input paint
+    // to avoid resolving the same reflection twice.
+    const reflections = !savedTty && presentation?.drawnGlyphs && structuredClone(game.ext.reflect);
     if (reflections) game.ext.reflect = {};
     // Applying saved glyphs is part of the redraw, not newly discovered terrain to announce.
     game.program_state.in_docrt = true;
-    try { restoreMapMemoryAndDrawnGlyphs(game.level, parts[manifest.currentLevel].map, presentation?.drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) }); }
-    finally { game.program_state.in_docrt = false; }
+    try {
+        restoreMapMemoryAndDrawnGlyphs(game.level, activePart.map,
+            presentation?.drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) });
+    } finally {
+        game.program_state.in_docrt = false;
+    }
     // Public object glyphs name the prototype; own saves retain module memory separately.
-    for (const [part, at, id] of presentation?.extensions?.[TTY_EXTENSION]?.moduleMemory ?? []) {
+    for (const [part, at, id] of savedTty?.moduleMemory ?? []) {
         const level = part === manifest.currentLevel ? game.level : game.levelStore.get(Number(part.slice(6)))?.level;
         const loc = level?.locations[at % COLNO]?.[Math.floor(at / COLNO)];
         if (loc?.remembered_glyph) loc.remembered_glyph.mod_id = id;
@@ -1194,15 +1147,11 @@ export async function importPortableSave(record) {
     // A standing message's move is not the resumable action's fallback clock.
     if (pendingToplineMove !== undefined || resumableCommandWork(game))
         game._topl_move = pendingToplineMove == null ? null : Number(pendingToplineMove);
-    // `installRng` callback: runs in phase2-adapter.mjs `atPrompt` once moveloop_core() parks at
-    // the command boundary.  Restores ^P recall offsets (`_prevmsg_next`, `_prevmsg_history_length`,
-    // `_prevmsg_combo`, `_prevmsg_emptyTopl`, `_prevmsg_cycleEmpty`, `_prevmsg_emptyLen`, `_msg_moves[last]`),
-    // installs saved `coreCtx`/`dispCtx` via `restoreIsaac64Stream()` LAST (ignoring reserved `rng.lua`, erasing
-    // bootstrap/docrt draws), and for self-exports with `org.mazesofmenace.tty.v1` (`TTY_EXTENSION`)
-    // restores `_getlin_hist`, `TTY_FIELDS` (rebased `+length` via `ttyField`), `TTY_OPTIONS`, `tty.buffer`
-    // via `drawGlyph()`, physical `tty.paint` (`invalidate_map_row`), and returns `game._screen_output = tty.screen`.
-    return function installSavedRngAndPresentationAtCommandBoundary() {
-        // The import-boundary history frame reuses this callback after undo.
+
+    // Input housekeeping can file the standing message and draw again.
+    // Wait for it before setting recall offsets, RNG streams and tty paint.
+    // Undo can revisit this boundary, so each call needs fresh mutable data.
+    return function finishImportAtPrompt() {
         if (reflections) game.ext.reflect = structuredClone(reflections);
         const { history } = global, pending = history.pendingMessage, len = game._msg_history.length, off = history.messageRecallOffset;
         if (off) Object.assign(game, {
@@ -1210,19 +1159,31 @@ export async function importPortableSave(record) {
             _prevmsg_emptyTopl: !pending, _prevmsg_cycleEmpty: !pending, _prevmsg_emptyLen: len,
         });
         if (pending?.move != null && game._msg_history.at(-1) === nativeText.dec(pending.text).replace(/\n/g, ' ')) game._msg_moves[len - 1] = Number(pending.move);
-        restorePortablePrngStreamsAfterImportDraws(global.rng);
-        // Re-entry can paint bot() once more, including over map row 20. Restore the
-        // delivered fields and physical frame after that paint; do not evaluate bot() again.
-        const tty = structuredClone(presentation?.extensions?.[TTY_EXTENSION]);
-        if (!tty) {
-            // Initial import bot() wrote only one _blPctSlots bank; mirror it so the first HP/Pw drop is not read as UP.
-            for (const s of Object.values(game._blPctSlots ?? {})) s.fill(s[0] || s[1]);
-            return;
-        }
+        restorePrngStreams(global.rng);
+        if (savedTty) return restorePrivateTty(structuredClone(savedTty), len);
+
+        // Portable-only import keeps the redraw. It populated just one
+        // status bank. Seed both so the next HP or Pw drop compares correctly.
+        for (const slots of Object.values(game._blPctSlots ?? {})) slots.fill(slots[0] || slots[1]);
+    };
+
+    // Re-entry can paint bot() once more, including over map row 20.
+    // Restore the physical frame after that paint without evaluating bot().
+    function restorePrivateTty(tty, historyLength) {
         restoreStaleVisionState(tty.staleVision);
         game._getlin_hist = new Set(tty.unwrappedMessages ?? []);
-        for (const [target, keys, src, rebase] of [[game, TTY_FIELDS, tty.fields, true], [game.iflags, TTY_OPTIONS, tty.options, false]])
-            for (const k of keys) if (k in src) target[k] = rebase ? ttyField(k, src[k], len) : src[k]; else delete target[k];
+        for (const [target, keys, src, rebase] of [
+            [game, TTY_FIELDS, tty.fields, true],
+            [game.iflags, TTY_OPTIONS, tty.options, false],
+        ]) {
+            for (const k of keys) {
+                if (k in src) target[k] = rebase ? ttyField(k, src[k], historyLength) : src[k];
+                else delete target[k];
+            }
+        }
+        // Restored field changes request their own paint; docrt's initial
+        // notification belongs only to games before their first unhilite turn.
+        game._blChg = !!tty.statusChanged || tty.fields.bl_hilite_moves == null;
         game._r1wipe = r1WipeWire(tty.r1wipe, true) ?? null;
         // Painted glyphs can differ from the buffer after a menu as well as a cached redraw.
         const painted = capture_painted_frame()?.cells;
@@ -1245,43 +1206,44 @@ export async function importPortableSave(record) {
         const paint = new Map(tty.paint.map(([at, ...cell]) => [at, cell]));
         for (let y = 0; y < ROWNO; y++) {
             for (let x = 1; x < COLNO; x++) {
-                const loc = game.level.locations[x][y];
+                const at = y * COLNO + x, loc = game.level.locations[x][y];
                 // Control glyphs keep their buffer identity and the physical paint beneath it.
                 if (loc.disp_ch !== '\x01')
-                    [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint.get(y * COLNO + x) ?? [' ', 8 /* NO_COLOR */, false, 0];
+                    [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint.get(at) ?? [' ', 8 /* NO_COLOR */, false, 0];
                 loc.disp_capture_cell = null;
-                if (loc.disp_capture_cache?.backdrop)
-                    loc.disp_capture_cache = { cell: null, backdrop: loc.disp_capture_cache.backdrop };
-                else loc.disp_capture_cache = null;
-                const buffered = bufferedPaint.get(y * COLNO + x);
+                const backdrop = loc.disp_capture_cache?.backdrop;
+                loc.disp_capture_cache = backdrop ? { cell: null, backdrop } : null;
+                const buffered = bufferedPaint.get(at);
                 // Retain physical descriptors, including erased blanks and dormant Rogue colours.
-                const physical = game._epyxPhys?.get(y * COLNO + x);
+                const physical = game._epyxPhys?.get(at), glyph = physical?.glyph;
                 if (physical && loc.disp_ch !== '\x01') {
                     loc.disp_capture_cell = physical;
                     loc.disp_color = physical.color;
                     if (!buffered) {
-                        if (physical.glyph?.cls === 'obj') loc.disp_obj_mod_id = physical.glyph.mod_id;
-                        if (physical.glyph?.swallowSymbol !== undefined) loc.disp_swallow_sym = physical.glyph.swallowSymbol;
+                        if (glyph?.cls === 'obj') loc.disp_obj_mod_id = glyph.mod_id;
+                        if (glyph?.swallowSymbol !== undefined) loc.disp_swallow_sym = glyph.swallowSymbol;
                     }
                 }
                 if (buffered) {
                     if (physical) loc.disp_flushed_cell = physical;
                     // A missing raw character is already blank; an artificial held cell would erase its metadata on menu close.
-                    loc.disp_capture_cell = buffered[0] == null && !painted.has(y * COLNO + x)
-                        && (!physical || (loc.disp_cls === 'mon' && physical.glyph?.cls === 'mon')) ? null : physical ?? {
-                        ...(painted.get(y * COLNO + x) ?? { glyph: { cls: 'unexplored' } }),
+                    loc.disp_capture_cell = buffered[0] == null && !painted.has(at)
+                        && (!physical || (loc.disp_cls === 'mon' && glyph?.cls === 'mon')) ? null : physical ?? {
+                        ...(painted.get(at) ?? { glyph: { cls: 'unexplored' } }),
                         ch: loc.disp_ch, color: loc.disp_color, dec: loc.disp_decgfx, attr: loc.disp_attr };
                     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = buffered;
                 }
             }
             invalidate_map_row(y);
         }
+        // Overlay removal needs the original physical cell, even when
+        // neither the visible image nor the buffered glyph contains it.
         for (const [at, backdrop] of tty.backdrops ?? [])
             game.level.locations[at % COLNO][Math.trunc(at / COLNO)].disp_capture_cache = { cell: null, backdrop };
         // Restoring map paint invalidates the redraw cache; reinstall its boundary value last.
         game._redrawClean = tty.fields._redrawClean ?? false;
         return (game._screen_output = tty.screen);
-    };
+    }
 }
 
 // docrt() looks again at every square in view, which rewrites what the hero
@@ -1289,8 +1251,11 @@ export async function importPortableSave(record) {
 // record's memory is the exporter's: put it back.  With the exporter's drawnGlyphs the map
 // window becomes the exporter's too: each square shows its entry, or else
 // its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
-// list keeps the redraw.  Also called by `restoreLevelOrderingAndOccupancy()` with `x0 = 0, drawnGlyphs = null`.
+// list keeps the redraw.  Also called by `restoreLevelView()` with `x0 = 0, drawnGlyphs = null`.
 function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, x0 = 1) {
+    if (x0 === 0) level._livesnapConstantColumns = mapEntries([['columns', columns, 'mapColumns'], ['memory', memory, 'cellMemoryColumns']],
+        ([group, values, def]) => [group, Object.keys(values).filter(f => f !== 'lastSeenTerrain'
+            && values[f].every(v => JSON.stringify(v) === JSON.stringify(schema.$defs[def].properties[f]['x-livesnap-columnDefault'])))]);
     const colEntries = Object.entries(columns), drawn = drawnGlyphs && new Map(drawnGlyphs.map(e => [e.y * COLNO + e.x, e.glyph]));
     // mapCell.dec consumes these scalars immediately; reuse the row across cells.
     const cell = { terrain: 'stone' };
@@ -1390,11 +1355,3 @@ function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceD
         probabilities: MKOBJ_OC_PROB, classTotals: MKOBJ_OCLASS_PROB_TOTALS,
     });
 }
-
-// The port files the line standing on row 0 (gt.toplines) into its ^P history at the next key read, as it
-// did for the exporter, so that line is put back as shown-but-unfiled: a message as itself, an answered
-// prompt as the prompt with its answer to come.  Any other standing line is filed already, and what the
-// screen shows instead (a recalled line, or a prompt that was never gt.toplines) is not to be filed.
-// Note: `messageRecallOffset` (`_prevmsg_next`, `_prevmsg_history_length`, `_prevmsg_combo`,
-// `_prevmsg_emptyTopl`, `_prevmsg_cycleEmpty`, `_prevmsg_emptyLen`) is restored in the deferred
-// `installRng` callback returned by `importPortableSave()` after nhgetch files the standing line.

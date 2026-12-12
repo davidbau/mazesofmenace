@@ -264,6 +264,7 @@ export function createStdio(memory, filesystem, libc, {
     }
 
     function discardInput(f, ignoreSeekFailure = false) {
+        if (!f.readEnd && !f.readPos && !f.unget.length) return;
         const unread = f.readEnd - f.readPos + f.unget.length;
         if (unread) try {
             if (f.fd === 0 && !regular(0)) {

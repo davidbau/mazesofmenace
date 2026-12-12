@@ -1,4 +1,8 @@
-// Portable message history, pending toplines and module-static notices.
+// Portable message recall (^P), independent of the Undo timeline. The
+// history ring, standing message and visible top line can all differ.
+// Export separates them so import can tell what the next key will file.
+// The deferred callback in livesnap.js restores the recall cursor after
+// that first input wait, when the final history length is known.
 import { game } from './gstate.js';
 import {
     encode, decode, mapped, int64, nativeText, orNull, listOf, schemaChoice, bool, bitNames,
@@ -38,8 +42,6 @@ function normalizeMessageHistoryText(text, semantic = text, unwrapped = game._ge
     // getlin/putmsghistory bypass that loop. Terminal cursor skips are spaces.
     let wire = semantic.replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(Number(n)));
     if (!unwrapped) {
-        // Replaces /\x1b\[(\d+)C/g cursor-right escapes with spaces, then wraps lines >= 80 chars
-        // unless exempted by `game._getlin_hist?.has(text)` (getlin/putmsghistory bypass update_topl).
         const rows = [];
         while (wire.length >= 80) {
             let i = 79;
@@ -54,31 +56,36 @@ function normalizeMessageHistoryText(text, semantic = text, unwrapped = game._ge
     wire = nativeText.enc(wire);
     return String(wire) === text ? wire : Object.assign(new String(wire), { bytes: text });
 }
-// Export: splices `_ckptToplSlot`/`_ckptToplMove` at index 0 when `_ckptToplHistoryLength === _msg_history.length`
-// (`oldestAtNextWrite = copied || messages.length === capacity`), computes `messageRecallOffset` from `_prevmsg_next`/`_prevmsg_combo`.
-// Import (`restoreMessageHistory(history, messageWindow)`): `shown = messageWindow.currentMessages.join('\n')`,
-// `standing = history.pendingMessage`, `answered = standing.text !== shown && standing.text.startsWith(shown)`,
-// `filedAtNextKey = standing?.text === shown || answered`; checkpoint copy when `oldestAtNextWrite && messages.length < iflags.msg_history`
-// (`_ckptToplSlot`/`_ckptToplMove` from `messages[0]`, sliced off `lines`); sets `_pending_message = shown`,
-// `_topl_answered`, `_topl_suppress_once = !!shown && !standing`, `_topl_history_recall = shown && standing && !filedAtNextKey ? shown : null`,
-// `_toplEmptyAfterSuppress = !standing`. Deferred `installRng` restores `_prevmsg_next`/`_prevmsg_combo`/`_prevmsg_emptyTopl`/`_msg_moves[last]`.
+// A suppressed line may still be waiting to enter history. Put it last
+// before separating the standing message from the bounded ring.
 export function exportMessageHistory(ctx) {
     topline_started();
-    const filed = (game._msg_history ?? []).map((t, i) => ({ text: normalizeMessageHistoryText(t, game._msg_semantics?.[i] ?? t), move: nullableInt64.enc(game._msg_moves[i]) }));
+    const filed = (game._msg_history ?? []).map((text, i) => ({
+        text: normalizeMessageHistoryText(text, game._msg_semantics?.[i] ?? text),
+        move: nullableInt64.enc(game._msg_moves[i]),
+    }));
     const hidden = game._topl_unfiled;
-    if (hidden) filed.push({ text: normalizeMessageHistoryText(hidden), move: nullableInt64.enc(game._messageStarts?.find(s => hidden === s.text || hidden.startsWith(s.text + '  '))?.move) });
+    if (hidden) filed.push({
+        text: normalizeMessageHistoryText(hidden),
+        move: nullableInt64.enc(game._messageStarts?.find(s =>
+            hidden === s.text || hidden.startsWith(s.text + '  '))?.move),
+    });
     const standing = !hidden && game._toplEmptyAfterSuppress ? null : filed.pop() ?? null;
-    const cap = game.iflags.msg_history | 0, messages = cap ? filed.slice(-cap) : [];
+    const capacity = game.iflags.msg_history | 0, messages = capacity ? filed.slice(-capacity) : [];
     // topl.c:186 remember_topl() under a level change's checkpoint copies the standing line into the ring's
     // next slot without advancing (_ckptToplSlot): until the next ring write, that copy is the oldest
-    const copied = cap > 0 && !!standing && !!game._ckptToplSlot && game._ckptToplHistoryLength === game._msg_history.length;
-    if (copied) messages.splice(0, messages.length === cap ? 1 : 0, { text: normalizeMessageHistoryText(game._ckptToplSlot), move: nullableInt64.enc(game._ckptToplMove) });
+    const copied = capacity > 0 && !!standing && !!game._ckptToplSlot && game._ckptToplHistoryLength === game._msg_history.length;
+    if (copied) messages.splice(0, messages.length === capacity ? 1 : 0, {
+        text: normalizeMessageHistoryText(game._ckptToplSlot),
+        move: nullableInt64.enc(game._ckptToplMove),
+    });
     const recalling = game._prevmsg_next != null && game._prevmsg_history_length === game._msg_history.length;
-    const offset = !recalling || game._prevmsg_next === -1 ? 0 : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
+    const offset = !recalling || game._prevmsg_next === -1 ? 0
+        : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
         : filed.length - game._prevmsg_next;
     return {
         messageRecallOffset: Math.max(0, Math.min(messages.length, offset)),
-        messages, pendingMessage: standing, oldestAtNextWrite: copied || messages.length === cap,
+        messages, pendingMessage: standing, oldestAtNextWrite: copied || messages.length === capacity,
         repeatSuppressionMessage: nativeText.enc(game._prevmsg),
         gameLog: (game.gamelog ?? []).map(e => encode(GAME_LOG_ENTRY, e, ctx)),
         ...encode(HISTORY, game, ctx),
@@ -91,6 +98,9 @@ export function restoreMessageHistory(history, messageWindow) {
     const msgs = history.messages.map(l => ({ ...l, text: nativeText.dec(l.text) }));
     const standing = history.pendingMessage && { ...history.pendingMessage, text: nativeText.dec(history.pendingMessage.text) };
     const shown = messageWindow?.currentMessages?.join('\n') ?? '';
+    // Input will file a displayed standing line, including a prompt whose
+    // answer is already in the saved text. A recalled line may cover the
+    // real standing message, in which case we must file that message now.
     const answered = !!standing && !!shown && standing.text !== shown && standing.text.startsWith(shown);
     const filedAtNextKey = standing?.text === shown || answered;
     // a ring that is not full yet has an oldest-at-next-write entry only as a checkpoint's copy of the standing line

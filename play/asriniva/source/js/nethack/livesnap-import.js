@@ -126,7 +126,8 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const global = part(manifest.global, 'global', 'nethack-livesnap-global-1');
     requireValue(global.identity?.gameId === manifest.gameId && global.time?.moves === manifest.checkpoint.moves &&
         global.hero?.level === manifest.currentLevel, 'inconsistent game identity, move or current level');
-    const levels = manifest.levels.map(({ levelId, part: ref, roomOrder = [] }) => {
+    const levels = manifest.levels.map(({ levelId, part: ref, roomOrder = [] }, i) => {
+        requireValue(!i || manifest.levels[i-1].levelId < levelId, 'manifest level order');
         const level = part(ref, levelId, 'nethack-livesnap-level-1');
         requireValue(level.levelId === levelId && level.identity?.levelId === levelId &&
             levelId === 'level:' + level.identity.ledger && JSON.stringify(roomOrder) === JSON.stringify(level.roomOrder ?? []),
@@ -465,6 +466,7 @@ function installPlayer(env, global) {
         [G('gh').horsename,p.horseName]]) setString(env,target,value);
     env.resolve('role_init')({leader:enumIndex('gender',global.progress.quest.leaderGender),
         nemesis:enumIndex('gender',global.progress.quest.nemesisGender)});
+    env.resolve('hack_artifacts')();
     setString(env,ident.pl_character,p.characterCode);
     if (p.preferredPet) {
         const pet = {kitten:'c','little dog':'d',pony:'h'};
@@ -478,18 +480,35 @@ function installPlayer(env, global) {
     G('svc').context.ident = Number(global.identity.nextEntity);
 }
 
-function installLevel(env, global, wire, actors) {
+// Session-owned map documents are immutable. Both native arrays contain only scalar fields.
+const packedMaps = new WeakMap();
+function installMap(env, state, map, owned) {
+    if (!owned) return writeMap(state.level,state.lastseentyp,map);
+    const tiles = state.level.locations.address, seen = state.lastseentyp.address;
+    const heap = env.memory.HEAPU8, packed = packedMaps.get(map);
+    if (packed) {
+        heap.set(packed.tiles,tiles);
+        heap.set(packed.seen,seen);
+        return;
+    }
+    writeMap(state.level,state.lastseentyp,map);
+    const count = map.width * map.height;
+    packedMaps.set(map,{tiles:heap.slice(tiles,tiles + count * env.ctypes.size('struct rm')),seen:heap.slice(seen,seen + count)});
+}
+
+function installLevel(env, global, wire, actors, owned) {
     const G = gameGlobals(env), V = createNativeRecordViews(env);
     const level = G('svl').level, flags = level.flags;
     requireValue(wire.specialState.kind==='none','unsupported special level state');
     writeBubbles(env,wire);
     writeRegions(env,wire);
-    writeMap(level,G('svl').lastseentyp,wire.map);
+    installMap(env,G('svl'),wire.map,owned);
     writeLevelFeatures(env,wire);
     flags.nfountains = wire.flags.fountainCount; flags.nsinks = wire.flags.sinkCount;
     flags.temperature = wire.flags.temperature; flags.stasis_until = BigInt(wire.flags.stasisUntilMove);
     for (const [key,name] of Object.entries(levelFlags)) flags[name] = Number(!!wire.flags[key]);
     const rect = (c,r,p='') => {
+        if (r) requireValue(Object.values(r).every(n=>n>=-32768 && n<=32767),'rectangle coordinate outside native range');
         c[p+'lx']=r?.lowX??0; c[p+'ly']=r?.lowY??0; c[p+'hx']=r?.highX??0; c[p+'hy']=r?.highY??0;
     };
     for (const [target,source] of [[G('svu').updest,wire.arrival.upDestination],[G('svd').dndest,wire.arrival.downDestination]]) {
@@ -503,6 +522,7 @@ function installLevel(env, global, wire, actors) {
     for (const [i,[x,y]] of doors.entries()) {
         const dest=V.record('struct nhcoord',G('svd').doors.address+i*env.ctypes.size('coord'));
         dest.x=x; dest.y=y;
+        requireValue(dest.x===x && dest.y===y,'door coordinate outside native range');
     }
     const rooms=G('svr').rooms, order=wire.roomOrder ?? [];
     let main=0, sub=0;
@@ -604,7 +624,7 @@ function installInactiveLevels(env,saved) {
         const actors=writeEntities(env,inventory,level);
         const emptyEntityExtras=restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
         installQueues(env,saved.global,level,actors,false);
-        installLevel(env,saved.global,level,actors);
+        installLevel(env,saved.global,level,actors,saved.ownedLevels);
         const file=env.resolve('create_levelfile')(ledger,0);
         requireValue(file,'cannot create inactive level file '+level.levelId);
         const nhfp=V.record('struct nh_file',env.address(file));
@@ -655,7 +675,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     transferWorld(env,global);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,partitionBillObjects(global,currentLevel.levelId,true),currentLevel);
-    installLevel(env,global,currentLevel,actors);
+    installLevel(env,global,currentLevel,actors,saved.ownedLevels);
     transferHero(env,global.hero,actors);
     installQueues(env,global,currentLevel,actors,true);
     if (global.extensions?.[pendingRegionExtension]) installPendingRegions(env,G,global.extensions[pendingRegionExtension]);
@@ -689,7 +709,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     // Derive line of sight without revealing terrain, actors or engravings.
     state.restoring=1;
     try { env.resolve('vision_recalc')(0); } finally { state.restoring=0; }
-    writeMap(G('svl').level,G('svl').lastseentyp,currentLevel.map);
+    installMap(env,G('svl'),currentLevel.map,saved.ownedLevels);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;
     state.in_moveloop=1;
@@ -763,7 +783,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     if (saved.presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
         const levelState = gameGlobals(env)('svl');
-        writeMap(levelState.level,levelState.lastseentyp,saved.currentLevel.map);
+        installMap(env,levelState,saved.currentLevel.map,saved.ownedLevels);
         writeRng(env,saved.global.rng);
     }
     env.restoreConfigOptions(saved.global.extensions?.[configOptionsExtension]?.names ?? []);

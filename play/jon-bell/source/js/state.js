@@ -1,41 +1,15 @@
-// state.js — the whole mutable state of a game as one value.
+// In-memory Undo checkpoints. Capture game and all registered module roots
+// in one graph so a reference shared across roots still names one object.
+// The adapter unwinds the old parser stack before applyState refills game
+// and setter-less roots in place. resetState uses the first such snapshot
+// to isolate successive sessions, including Livesnap bootstraps.
 //
-// Used by three subsystems:
-//   1. Undo keyframes (js/undo.js + phase2-adapter.mjs: captureState / applyState)
-//   2. Livesnap import (js/jsmain.js calls resetState before rebuilding a game)
-//   3. Session isolation (resetState restores every module root between sessions)
-//
-// Public API:
-//   stateRoot(get, set)      a module declares mutable state it keeps outside `game`
-//   stateShared(...objects)  defines non-enumerable `[IMMUTABLE]: true` on extensible
-//                            static tables (else `shared` Set) so cloneGraph skips them
-//   IMMUTABLE                symbol on value objects (terminal cells, paint caches)
-//                            that never mutate and can be shared by reference
-//   CLONE                    symbol for custom cloners (js/game.js GameMap/Location)
-//   copyGraph(value)         detached save copy, including immutable cells and buffer aliases
-//   captureState()           independent snapshot, sharing unchanged scalar/immutable leaves
-//   applyState(snapshot)     install a fresh copy of `snapshot` into live state in place
-//                            (reuses dying live `game.level.locations` via `copies._reuseLocs`)
-//   resetState()             restore every root to its first-load value (fresh process)
-//
-// Data structures and flow:
-//   - `roots` holds { get, set } entries registered beside module-level declarations.
-//     A single `cloneGraph` pass clones { game, roots } together so cross-root aliases
-//     survive intact.  `refill(target, source)` refills in-place targets keeping identity:
-//     TypedArrays use `.set()` (returns false), Maps/Sets `.clear()` (returns source),
-//     Arrays zero `.length` (returns null), plain objects delete only keys missing from
-//     `source` (`!Object.hasOwn`) before `Object.assign` (returns target).
-//   - `startPass()` thaws stale/re-entered `frozen` entries (`thaw()` clears `twin` pairs
-//     and `frozen`) and seeds `copies` with self-mapped handles (`game.mockStorage`,
-//     `game.gl.luacore`, `game.gl.luathemes`); `copyStoredLevel()` freezes untouched
-//     `game.levelStore` entries in bidirectional `twin`/`frozen` maps unless aliased outside.
-//   - `pristine` captures module-load state once on the first resetState() call.
-//
-// Stack-safety invariant:
-//   Code parked across applyState() would retain references into the replaced graph,
-//   so applyState() is called ONLY while no game code is on the async stack: the
-//   adapter (phase2-adapter.mjs) unwinds the parked call chain first and re-enters at
-//   moveloop_core() afterwards.
+// History images can share immutable tables, unchanged scalar records and
+// map cells (GameMap[CLONE]). Restoring creates writable live copies. The
+// level store gets a separate pass so we know which inactive levels have
+// references from outside. Independent ones can stay shared until read.
+// copyGraph takes a detached copy for saves that need their own buffers.
+
 import { game } from './gstate.js';
 
 /** Marker on immutable value objects (js/terminal.js cells, js/display.js capture caches)
@@ -68,7 +42,7 @@ export function stateShared(...objects) {
     }
 }
 
-// Thaw any stored level the game has modified or re-entered, and return the
+// Thaw stored entries that have been replaced or re-entered, and return the
 // per-pass copy map seeded with host/Lua handles that must never be cloned:
 //   - mockStorage is owned by the host and rolled back via phase2-adapter.mjs's journal
 //   - luacore / luathemes are Lua VMs whose closures bind their environment and cannot
@@ -85,9 +59,14 @@ function startPass(live = false) {
 }
 
 // Make `target` hold what `source` holds, keeping its identity.
-// Returns `target` for plain objects, `null` for containers, `false` for views.
+// The worklist needs the original Map/Set for iteration, null for an
+// indexed array, and the refilled object for named properties. A view is
+// already complete, so false skips the second pass.
 function refill(target, source) {
-    if (ArrayBuffer.isView(target)) return target.set(source), false;
+    if (ArrayBuffer.isView(target)) {
+        target.set(source);
+        return false;
+    }
     if (target instanceof Map || target instanceof Set) { target.clear(); return source; }
     if (Array.isArray(target)) target.length = 0;
     else for (const k of Object.keys(target)) if (!Object.hasOwn(source, k)) delete target[k];
@@ -175,7 +154,8 @@ function copyStoredLevel(ledger, entry, copies) {
 function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere, detached = false, sharing = false } = {}) {
     const pending = [];
     const copyOf = value => {
-        if (typeof value !== 'object' || value === null || (!detached && (value[IMMUTABLE] || (shared.size && shared.has(value))))) return value;
+        if (typeof value !== 'object' || value === null) return value;
+        if (!detached && (value[IMMUTABLE] || (shared.size && shared.has(value)))) return value;
         let copy = copies.get(value);
         if (copy !== undefined) return copy;
         if (elsewhere && (copy = elsewhere(value)) !== undefined) return copy;
@@ -210,8 +190,10 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
         }
         // Only containers need a second pass to reconnect their children.
         let src = false;
-        if (Array.isArray(value)) { copy = value.slice(); src = detached ? Object.assign(copy, value) : null; }
-        else {
+        if (Array.isArray(value)) {
+            copy = value.slice();
+            src = detached ? Object.assign(copy, value) : null;
+        } else {
             const proto = Object.getPrototypeOf(value);
             if (proto === Object.prototype) {
                 // Scalar records usually stay unchanged across moves. Compare before
@@ -342,6 +324,8 @@ export function applyState(snapshot) {
         inPlace.push(snapshot.roots[i]);
     });
     const state = cloneGraph(snapshot, copies, { inPlace, useTwins: true });
+    // Reuse an untouched live twin, defer an independent image, or copy
+    // through the same map as the active game to preserve outside aliases.
     for (const [ledger, entry] of stored ?? []) {
         const live = twin.get(entry)?.other;
         if (frozen.has(live)) levels.set(ledger, live);

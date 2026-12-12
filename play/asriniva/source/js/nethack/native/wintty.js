@@ -2949,7 +2949,10 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         C.term_start_attr((C.iflags).wc2_petattr);
         (petattr = C.TRUE);
     }
-    else if (special && Number(!!((Number(!!(Number(!!((Number(!!(Number((C.uint((special & C.MG_OBJPILE))) != C.uint(0)) && (C.iflags).hilite_pile))) || (Number(!!(Number(!!(Number((C.uint((special & C.MG_FEMALE))) != C.uint(0)) && (C.flags).debug)) && (C.iflags).wizmgender))))) || (Number((C.uint((special & C.uint((C.int((C.int((C.int((C.int((C.MG_DETECT | C.MG_BW_LAVA)) | C.MG_BW_ICE)) | C.MG_BW_SINK)) | C.MG_BW_ENGR))))))) != C.uint(0)))))) && (C.iflags).use_inverse))) {
+    else if (special && (((special & C.MG_OBJPILE) && C.iflags.hilite_pile)
+        || ((special & C.MG_FEMALE) && C.flags.debug && C.iflags.wizmgender)
+        || (special & (C.MG_DETECT | C.MG_BW_LAVA | C.MG_BW_ICE | C.MG_BW_SINK | C.MG_BW_ENGR)))
+        && C.iflags.use_inverse) {
         C.term_start_attr(C.ATR_INVERSE);
         (inverse_on = C.TRUE);
     }
@@ -3703,34 +3706,36 @@ function check_fields(forcefields, sz) {
         (update_right = C.FALSE);
         for ((i = 0); Number(((idx = C.int(C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.fieldorder, row, "const enum statusfields[19]"), "const enum statusfields[19]"), i, "const enum statusfields"), "const enum statusfields")))) != C.BL_FLUSH); (i = C.int((i + 1)))) {
             if (Number(!(C.deref(C.ptrAdd(C.status_activefields, idx, "boolean"), "boolean")))) continue;
-            if (Number(!((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).valid))) (valid = C.FALSE);
+            const current = C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields");
+            const previous = C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.BEFORE, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields");
+            if (Number(!(current.valid))) (valid = C.FALSE);
 /* might be called more than once for shrink tests, so need
                to reset these (redraw and x at any rate) each time */
-            ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).redraw = C.FALSE);
-            ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).y = row);
-            ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).x = col);
+            (current.redraw = C.FALSE);
+            (current.y = row);
+            (current.x = col);
 /* On a change to the field location, everything further
                to the right must be updated as well.  (Not necessarily
                everything; it's possible for complementary changes across
                multiple fields to put stuff further right back in sync.) */
-            if (Number(C.ulong((C.ulong((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).x) + (C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).lth)) != C.ulong((C.ulong((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.BEFORE, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).x) + (C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.BEFORE, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).lth)))) (update_right = C.TRUE);
-            else if (Number(!!(Number((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).lth != (C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.BEFORE, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).lth) || Number((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).x != (C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.BEFORE, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).x)))) ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).redraw = C.TRUE);
+            if (Number(C.ulong((C.ulong(current.x) + current.lth)) != C.ulong((C.ulong(previous.x) + previous.lth)))) (update_right = C.TRUE);
+            else if (Number(!!(Number(current.lth != previous.lth) || Number(current.x != previous.x)))) (current.redraw = C.TRUE);
             else /* in case update_right is set, we're back in sync now */
             (update_right = C.FALSE);
             (matchprev = C.FALSE);
 /* assume failure */
-            if (Number(!!(Number(!!(Number(!!(valid && Number(!(update_right)))) && Number(!(forcefields)))) && Number(!((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).redraw))))) {
+            if (Number(!!(Number(!!(Number(!!(valid && Number(!(update_right)))) && Number(!(forcefields)))) && Number(!(current.redraw))))) {
 /*
                  * Check values against those already on the display.
                  *  - Is the additional processing time for this worth it?
                  */
-                if (Number(!!(Number(!!(Number(!!(C.do_field_opt && Number(idx != C.BL_CONDITION))) && (Number((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).color == (C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.BEFORE, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).color)))) && (Number((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).attr == (C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.BEFORE, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).attr))))) /* color/attr checks aren't right for 'condition'
+                if (Number(!!(Number(!!(Number(!!(C.do_field_opt && Number(idx != C.BL_CONDITION))) && (Number(current.color == previous.color)))) && (Number(current.attr == previous.attr))))) /* color/attr checks aren't right for 'condition'
                        and neither is examining status_vals[BL_CONDITION]
                        so skip same-contents optimization for conditions */
 {
                     (matchprev = C.TRUE);
 /* assume success */
-                    if ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).dirty) {
+                    if (current.dirty) {
 /* compare values */
                         let ob;
                         let nb;
@@ -3754,8 +3759,8 @@ function check_fields(forcefields, sz) {
                     }
                 }
             }
-            if (Number(!!(Number(!!(forcefields || update_right)) || (Number(!!((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).dirty && Number(!(matchprev)))))))) ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).redraw = C.TRUE);
-            (col = C.int(C.ulong((C.ulong(col) + (C.deref(C.ptrAdd(C.deref(C.ptrAdd(C.tty_status, C.NOW, "struct tty_status_fields[27]"), "struct tty_status_fields[27]"), idx, "struct tty_status_fields"), "struct tty_status_fields")).lth))));
+            if (Number(!!(Number(!!(forcefields || update_right)) || (Number(!!(current.dirty && Number(!(matchprev)))))))) (current.redraw = C.TRUE);
+            (col = C.int(C.ulong((C.ulong(col) + current.lth))));
         }
         C.store(C.ptrAdd(sz, row, "int"), "int", col);
     }

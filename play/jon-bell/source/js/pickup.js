@@ -36,7 +36,7 @@ import { _topl_stash_result, newsym, newsym_force, flush_screen, obj_to_glyph, m
 import { pline, Norep, You_see, You, Your, You_cant } from './pline.js';
 import { pline_with_more, build_window_screen, tty_window_offx, menu_search_case, menu_fullscreen_frame } from './com_pager.js';
 import { money_cnt } from './hack.js';
-import { menu_heading_text } from './tty_menu.js';
+import { menu_heading_text, show_obj_syms } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
 import { autokey, pick_lock, u_have_forceable_weapon } from './lock.js';
 import { getdir } from './cmd.js';
@@ -1113,8 +1113,7 @@ async function _select_menu_run(items, how, paint = null) {
                     rowItems.push(null);
                 }
                 lastHeading = it.heading;
-                const showGlyph = it.glyph && game.iflags?.use_menu_glyphs
-                    && !((game.iflags.menuobjsyms | 0) & 4);
+                const showGlyph = it.glyph && show_obj_syms();
                 const styled = menucolor_text(it.text);
                 all.push(`${it.sel} ${menu_item_marker(it, page, showGlyph, styled)} ${styled}`); /* windows.c:1803 add_menu() */
                 rowItems.push(it);
@@ -1423,7 +1422,7 @@ async function query_objlist(qstr, objchain, qflags, how, allow) {
             }
             if (!allow(obj)) continue;
             let heading = oclass !== null ? _QO_CLASS_NAME[oclass] : null;
-            if (heading && how !== PICK_NONE && game.iflags?.menu_head_objsym)
+            if (heading && how !== PICK_NONE && (game.iflags?.menuobjsyms & 1))
                 heading += ' '.repeat(Math.max(0, 7 - heading.length))
                     + `  ('${def_oc_syms_chars[oclass]}')`;
             const glyph = obj_to_glyph(obj); // includes map_glyphinfo(0,0,...)
@@ -3082,7 +3081,7 @@ async function _tip_target_destination(box) {
     let floorSelected = true;
     const on_the_surface = `on the ${surface(game.u.ux, game.u.uy)}`;
     const floorRow = () => `- ${floorSelected ? '*' : '-'} ${menucolor_text(on_the_surface)}`;
-    const showGlyph = game.iflags?.use_menu_glyphs && !((game.iflags.menuobjsyms | 0) & 4);
+    const showGlyph = show_obj_syms();
     const lines = [title, '', floorRow(), ''];
     let handsAvailable = null;
     for (let obj = game.invent; obj; obj = obj.nobj) {

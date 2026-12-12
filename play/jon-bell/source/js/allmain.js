@@ -1,7 +1,7 @@
 import { remember_stopped_toplines } from './display.js';
 import { checkpoint_topline, topline_started } from './display.js';
 // Phase II game-loop hooks (FIELDS.md, API.md Section 3):
-//   - Livesnap resume guards: js/livesnap.js importRecord() sets `game.context.move = 0` and
+//   - Livesnap resume guards: js/livesnap.js importPortableSave() sets `game.context.move = 0` and
 //     `game.program_state.resumed_at_prompt = true`; faithful_input_redraw() immediately clears
 //     and returns without redrawing the imported screen, and moveloop_core_impl() skips
 //     `resume_wish` while `resumed_at_prompt` is true.
@@ -5735,7 +5735,7 @@ async function moveloop_core_impl(cancelledExtcmd = false) {
      * this pass performs (_resumeWishChecked). */
     if (g._resumeWishChecked) g._resumeWishChecked = false;
     /* A Livesnap resumed at a command boundary already completed its pre-prompt
-     * phase (js/livesnap.js importRecord sets resumed_at_prompt). */
+     * phase (js/livesnap.js importPortableSave sets resumed_at_prompt). */
     else if (g.context?.resume_wish && !g.program_state.resumed_at_prompt && !cancelledExtcmd) {
         /* The meal's last line ("You're finally finished.") is still the
          * painted, unacknowledged topline (eat_occupation_turn keeps it in

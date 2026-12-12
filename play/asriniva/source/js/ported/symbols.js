@@ -322,7 +322,7 @@ export function parse_sym_line(buf, which_set)
 {
     let val, i;
     let symp = 0;
-    let bufp, commentp, altp;
+    let bufp, commentp;
     const glyph = C.intLocal(C.NO_GLYPH);
     let enhanced_unavailable = 0, is_glyph = 0;
 
@@ -341,11 +341,7 @@ export function parse_sym_line(buf, which_set)
         C.storeChar(commentp + (-1), ('\0').charCodeAt(0));
 
     /* find the '=' or ':' */
-    bufp = C.strchr(buf, ('=').charCodeAt(0));
-    altp = C.strchr(buf, (':').charCodeAt(0));
-
-    if (!bufp || (altp && altp < bufp))
-        bufp = altp;
+    bufp = symbolDelimiter(buf);
 
     if (!bufp) {
         if (C.strncmpi(buf, "finish", 6) == 0) {
@@ -358,12 +354,12 @@ export function parse_sym_line(buf, which_set)
         C.config_error_add("No \"finish\"");
         return 0;
     }
+    symp = match_sym(buf, bufp);
     /* skip '=' and space which follows, if any */
     ++bufp;
     if (C.loadChar(bufp) == (' ').charCodeAt(0))
         ++bufp;
 
-    symp = match_sym(buf);
     if (!symp && C.loadChar(buf + (0)) == ('G').charCodeAt(0) && C.loadChar(buf + (1)) == ('_').charCodeAt(0)) {
         if (C.gc.chosen_symset_start) {
             is_glyph = C.match_glyph(buf);
@@ -706,7 +702,13 @@ export function parsesymbols(opts, which_set)
     return 1;
 }
 
-export function match_sym(buf)
+function symbolDelimiter(buf)
+{
+    const eq = C.strchr(buf, ('=').charCodeAt(0)), colon = C.strchr(buf, (':').charCodeAt(0));
+    return !eq || (colon && colon < eq) ? colon : eq;
+}
+
+export function match_sym(buf, p = symbolDelimiter(buf))
 {
     const alternates = [
         { altnm: "S_armour", nm: "S_armor" },
@@ -718,8 +720,7 @@ export function match_sym(buf)
         { altnm: "S_explode8", nm: "S_expl_bc" }, { altnm: "S_explode9", nm: "S_expl_br" },
     ];
     let i;
-    let len = C.strlen(buf);
-    let p = C.strchr(buf, (':').charCodeAt(0)), q = C.strchr(buf, ('=').charCodeAt(0));
+    let len;
 
     /* G_ lines will never match here */
     if ((C.loadChar(buf + (0)) == ('G').charCodeAt(0)
@@ -727,15 +728,13 @@ export function match_sym(buf)
         && C.loadChar(buf + (1)) == ('_').charCodeAt(0))
         return 0;
 
-    if (!p || (q && q < p))
-        p = q;
     if (p) {
         /* note: there will be at most one space before the '='
            because caller has condensed buf[] with mungspaces() */
         if (p > buf && C.loadChar(p + (-1)) == (' ').charCodeAt(0))
             p--;
         len = C.int(p - buf);
-    }
+    } else len = C.strlen(buf);
     if (Object.hasOwn(C, "symbolNameAt")) {
         const name = C.symbolNameAt(buf, len);
         const entry = C.findSymbolName(name);

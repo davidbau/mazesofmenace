@@ -44,7 +44,7 @@ function validateHero(hero, objects, travel) {
         if (expected.has(id)) throw TypeError('Multiple Livesnap hero equipment slots for '+id);
         expected.set(id,bits);
     }
-    for (const id of hero.inventory) {
+    for (const id of hero.inventory ?? []) {
         if (!objects?.[id] || (BigInt(objects[id].wornMask) & heroMask) !== (expected.get(id) ?? 0n))
             throw TypeError('Inconsistent Livesnap hero equipment for '+id);
         expected.delete(id);
@@ -250,6 +250,8 @@ export function validateReferences(manifest,parts) {
             throw TypeError('Invalid Livesnap punishment '+slot);
         attached.add(id);
     }
+    const target=parts.global.commandContext.rememberedTravelTarget;
+    if(target && !onMap(target))throw TypeError('Invalid Livesnap remembered travel target');
     if(!onMap(parts.global.hero.position))throw TypeError('Invalid Livesnap hero position');
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))throw TypeError('Invalid Livesnap timer position '+timer.id);
