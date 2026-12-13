@@ -6,7 +6,7 @@ import { timerIdentities } from './livesnap-queues.js';
 import { reflectionBacking } from './livesnap-glyph.js';
 import { extendedPromptKey, engravingCommandBytes, terrainBuilderExtension, trapSettingExtension, travelCursorExtension } from './livesnap-context.js';
 import { combinationRecallExtension, overlapRowExtension, statusRuleBytesExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
-import { bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
+import { bindingOrderExtension, bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
 import { menuPatternBytesExtension } from './livesnap-menu-options.js';
 import { mapDescriptionExtension } from './map-descriptions.js';
 import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
@@ -310,14 +310,23 @@ export function validateReferences(manifest,parts) {
             throw TypeError('Invalid Livesnap tty presentation owner');
         if(owner!==global && (Object.hasOwn(value,bindingBytesExtension) || Object.hasOwn(value,rulePatternExtensions.messageRules) || Object.hasOwn(value,rulePatternExtensions.autopickupExceptions)))
             throw TypeError('Invalid Livesnap rule pattern owner');
+        if (Object.hasOwn(value,bindingOrderExtension)) {
+            const state=value[bindingOrderExtension], keys=state?.keys, stock=state?.stock, moved=state?.moved;
+            if(owner!==global || (!Object.hasOwn(value,coveredBindingsExtension) && !stock && !moved && !global.gameplayFlags.commandBindings?.some(bind=>bind.command!=='nothing')) || !Array.isArray(keys)
+                || Object.keys(state).some(key=>key!=='keys' && key!=='stock' && key!=='moved')
+                || [stock,moved].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || new Set(list).size!==list.length || list.some(key=>!keys.includes(key))))
+                || keys.length<2 || keys.length>255 || new Set(keys).size!==keys.length
+                || keys.some(key=>!Number.isInteger(key) || key<1 || key>255))
+                throw TypeError('Invalid Livesnap binding order');
+        }
         if (Object.hasOwn(value,coveredBindingsExtension)) {
             const state=value[coveredBindingsExtension], layouts=['vi','vi swapped y/z','keypad','phone digit','pc meta-0','space'];
             if(owner!==global || !state || !Object.keys(state).length || !Object.entries(state).every(([kind,rows])=>
-                ['covered','released','backups'].includes(kind) && Array.isArray(rows) && rows.length && rows.every((r,i)=>{
+                ['covered','released','backups','assignments'].includes(kind) && Array.isArray(rows) && rows.length && rows.every((r,i)=>{
                     if(!r || !Number.isInteger(r.byte) || r.byte<1 || r.byte>255 || (i && rows[i-1].byte>=r.byte)
                         || typeof r.command!=='string')return false;
                     if(kind==='backups')return Object.keys(r).length===2 && [25,26,89,90,121,122].includes(r.byte);
-                    if(kind==='released' && Object.keys(r).length===2)return [25,89,121].includes(r.byte);
+                    if(kind==='released' && Object.keys(r).length===2)return [25,26,89,90,121,122].includes(r.byte);
                     return typeof r.original==='string' && layouts.includes(r.layout) && (Object.keys(r).length===4 ||
                         (kind==='covered' && r.swapped===true && Object.keys(r).length===5));
                 })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte && (!c.swapped || r.original!==undefined))))
@@ -358,8 +367,10 @@ export function validateReferences(manifest,parts) {
         }
         if (Object.hasOwn(value,mapOptionsExtension)) {
             const state=value[mapOptionsExtension];
-            if (owner!==global || !state || Object.keys(state).length!==3 ||
-                !['backgroundColors','pendingRedraw','pendingGlyphReset'].every(k=>typeof state[k]==='boolean'))
+            const required=['backgroundColors','pendingRedraw','pendingGlyphReset'];
+            const allowed=[...required,'guiColor','wrapText','asciiMap','tiledMap'];
+            if (owner!==global || !state || !required.every(k=>Object.hasOwn(state,k))
+                || !Object.entries(state).every(([k,v])=>allowed.includes(k) && typeof v==='boolean'))
                 throw TypeError('Invalid Livesnap map options');
         }
         if (Object.hasOwn(value,wizardOptionsExtension)) {

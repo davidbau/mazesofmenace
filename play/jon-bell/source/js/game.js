@@ -126,22 +126,40 @@ Object.defineProperty(rmProto, 'arboreal_sdoor', {
 });
 // A single map cell. Mirrors C's struct rm.  Declaring the display paint
 // fields here keeps cells in V8 fast in-object mode instead of dictionary mode.
+function defaultLocation() {
+    const loc = {};
+    loc.typ = STONE; // terrain type (STONE, ROOM, CORR, DOOR, etc.)
+    loc.roomno = 0; // room number (0 = not in a room)
+    loc.lit = false; // is this cell lit?
+    loc.waslit = false; // was this cell lit last time we checked?
+    loc.flags = 0; // C struct rm::flags — single bitfield, shared by all aliases
+    loc.seenv = 0; // which angles the hero has seen this wall from
+    loc.horizontal = false; // is this a horizontal wall?
+    loc.edge = false; // is this at the edge of the map?
+    loc.candig = false; // C struct rm::candig; also aliased as arboreal_sdoor in rm.h
+    loc.disp_ch = ' '; // current display character
+    loc.disp_is_warning = false;
+    loc.disp_color = NO_COLOR;
+    loc.disp_decgfx = false;
+    loc.disp_attr = 0;
+    loc.gnew = 0; // dirty flag for flush_glyph_buf
+    loc.glyph_symidx = -1; // S_* symbol index
+    loc.remembered_glyph = undefined; // { ch, color, decgfx, symidx }
+    // Reserve the remaining paint fields before deriving the copy layout.
+    for (const field of `disp_glyph_color disp_glyph_ch
+        disp_glyph_decgfx disp_glyphmap_color disp_cls disp_cmap disp_warning_level disp_mon_pm disp_mon_kind
+        disp_mon_female disp_obj_corpsenm disp_obj_otyp disp_obj_pile disp_obj_female disp_obj_mod_id
+        disp_trap_type disp_ttychar disp_framed disp_nul_gbuf disp_gnew_epoch disp_unmapped disp_flush_epoch
+        disp_forced_epoch disp_flushed_cell disp_capture_cell disp_capture_cache disp_swallow_sym lastseentyp`.split(/\s+/))
+        loc[field] = undefined;
+    return loc;
+}
+const DEFAULT_LOC = defaultLocation();
 // Keep copy and comparison in the same field order. Compile fixed accesses
 // once, as below, so undo does not do dynamic lookups for every map cell.
-const LOCATION_FIELDS = `typ roomno lit waslit flags seenv horizontal edge candig disp_ch disp_is_warning disp_color
-    disp_decgfx disp_attr gnew glyph_symidx remembered_glyph disp_glyph_color disp_glyph_ch
-    disp_glyph_decgfx disp_glyphmap_color disp_cls disp_cmap disp_warning_level disp_mon_pm disp_mon_kind
-    disp_mon_female disp_obj_corpsenm disp_obj_otyp disp_obj_pile disp_obj_female disp_obj_mod_id
-    disp_trap_type disp_ttychar disp_framed disp_nul_gbuf disp_gnew_epoch disp_unmapped disp_flush_epoch
-    disp_forced_epoch disp_flushed_cell disp_capture_cell disp_capture_cache disp_swallow_sym lastseentyp`.split(/\s+/);
+const LOCATION_FIELDS = Object.keys(DEFAULT_LOC);
 const copyLocation = Function('d', 's', LOCATION_FIELDS
     .map(key => `d.${key} = s.${key};`).join('') + 'return d;');
-const DEFAULT_LOC = copyLocation({}, {
-    typ: STONE, roomno: 0, lit: false, waslit: false, flags: 0, seenv: 0,
-    horizontal: false, edge: false, candig: false, disp_ch: ' ',
-    disp_is_warning: false, disp_color: NO_COLOR, disp_decgfx: false,
-    disp_attr: 0, gnew: 0, glyph_symidx: -1,
-});
 export function Location(s) {
     copyLocation(this, s || DEFAULT_LOC);
 }

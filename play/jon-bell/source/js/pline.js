@@ -1,7 +1,7 @@
 // C src/pline.c:impossible. Only qualified callers are migrated here; existing
 // caller-local diagnostic stubs are not silently enabled across the game.
 import { game } from './gstate.js';
-import { ext_door, ext_door_pending, ext_door_message } from './ext_host.js';
+import * as ext from './ext.js';
 import { BUFSZ, DEVTEAM_EMAIL, PLINE_NOREPEAT, DUMPLOG_MSG_COUNT } from './const.js';
 import { nh_sprintf } from './display.js';
 import { paniclog } from './files.js';
@@ -163,11 +163,11 @@ async function _pline(msg, ...args) {
         game._topl_urgent_next = false;
         return await game._base_topline.put(args.length ? nh_sprintf(String(msg), args) : String(msg), urgent);
     }
-    /* API.md Section 3 door_message: armed one-shot by ext_door() (ext_host.js);
-     * ext_door_message() disarms immediately so only a door's first line
+    /* API.md Section 3 door_message: armed one-shot by ext.door() (ext_host.js);
+     * ext.door_message() disarms immediately so only a door's first line
      * (e.g. b_trapped()'s opening blast line) can be replaced by a listener. */
-    if (ext_door_pending()) {
-        const instead = await ext_door_message(args.length ? nh_sprintf(String(msg), args) : String(msg));
+    if (ext.door_pending()) {
+        const instead = await ext.door_message(args.length ? nh_sprintf(String(msg), args) : String(msg));
         if (instead) [msg, args] = [instead, []];
     }
     const deferred = args.length === 0 && game._deferredPline;
@@ -240,7 +240,7 @@ export function You_feel(line, ...args) {
 export function You_hear(line, ...args) {
     const unaware = Unaware();
     if ((_live_deaf() && !unaware) || !(game.flags?.acoustics ?? true)) {
-        ext_door();
+        ext.door();
         return Promise.resolve();
     }
     const prefix = game.u?.uinwater ? 'You barely hear '

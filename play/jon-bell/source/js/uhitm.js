@@ -1,11 +1,10 @@
 // Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
-//   - `cleave_clockwise()` exposes Cleaver sweep direction for js/livesnap_fields.js
-//     `HISTORY.nextCleaverSweepDirection` (`held()`) and `stateRoot()`.
-//   - `ext_attack_refused()` checks `attack_monster` / `hero_attack_monster`.
-import { object_material } from './mkobj_erosion_meta.js';
+//   - `cleave_clockwise()` exposes Cleaver sweep direction for js/livesnap_history.js
+//     `HISTORY.nextCleaverSweepDirection` (`moduleStatic()`) and `stateRoot()`.
+//   - `ext.attack_refused()` checks `attack_monster` / `hero_attack_monster`.
+import * as ext from './ext.js';
 import { Your, pline_The, verbalize, pline_mon, You } from './pline.js';
 import { stateRoot } from './state.js';
-import { ext_attack_refused } from './ext_host.js';
 import { nh_delay_output } from './animframes.js';
 import { SR_DART, SR_BOW, SR_ELVEN_BOW, SR_ORCISH_BOW, SR_YUMI, SR_SLING, SR_CROSSBOW, SR_LUCKSTONE, SR_LOADSTONE, SR_FLINT, SR_BOULDER, SR_CORPSE, SR_EGG, SR_CREAM_PIE, SR_GEM_CLASS, SR_S_KOP, SR_NON_PM, SR_NO_WEAPON_WANTED, SR_W_ARMS, SR_W_WEP, SR_SILVER, SR_ART_SNICKERSNEE, SR_P_BOW, SR_P_SLING, SR_P_CROSSBOW, SR_M1_MINDLESS, SR_M1_ANIMAL, SR_M2_STRONG, SR_M2_ROCKTHROW, SR_M2_JEWELS, SR_rwep, SR_pwep, SR_arwep, SR_BIMANUAL, SH_DWARVISH_MATTOCK, SH_BATTLE_AXE, SH_AXE, SH_BULLWHIP, SH_CLUB, SH_PICK_AXE, SH_W_ARMG, SH_M2_GIANT, SH_NO_WEAPON_WANTED, SH_NEED_WEAPON, SH_NEED_HTH_WEAPON, SH_NEED_RANGED_WEAPON, SH_NEED_PICK_AXE, SH_NEED_AXE, SH_NEED_PICK_OR_AXE, SH_hwep, SH_BIMANUAL } from './weapon.js'; // weapon.c object-type tables
 import { Mgender, hcolor } from './do_name.js';
@@ -1092,9 +1091,9 @@ export function hmon_hitmon_knockback(mon) {
 /* hitum_cleave's `static boolean clockwise` (uhitm.c:660) — BSS, so FALSE
  * at every process start (each restored segment), never saved. */
 let _cleave_clockwise = false;
-stateRoot(() => _cleave_clockwise, saved => { _cleave_clockwise = saved; });
 /* The static above, for a Livesnap record; given a value, that becomes the static. */
 export const cleave_clockwise = (saved = _cleave_clockwise) => (_cleave_clockwise = saved);
+stateRoot(cleave_clockwise, cleave_clockwise);
 export function hitum_cleave_reset_process_state() {
     _cleave_clockwise = false;
 }
@@ -1228,7 +1227,7 @@ export async function do_attack(mtmpOrX, y, kickOnly = false) {
     /* uhitm.c:515: the extension modules' attack_monster listeners (for one of
      * their own species) and hero_attack_monster listeners may refuse the
      * melee attack; the turn is spent. */
-    if (!kickOnly && await ext_attack_refused(mtmp, 'melee')) return true;
+    if (!kickOnly && await ext.attack_refused(mtmp, 'melee')) return true;
     /* C uhitm.c:515 — go.override_confirmation = FALSE (set by attack_checks) */
     if (!kickOnly) {
         (game.go ||= {}).override_confirmation = false;
@@ -6656,7 +6655,7 @@ export async function hmon(mon, obj, thrown, dieroll) {
      * (uhitm.c:826); an applied polearm only attack_monster (dothrow.c:2257).
      * A refused hit does no damage. */
     const missile = thrown === HMON_THROWN || thrown === HMON_KICKED;
-    if (missile && await ext_attack_refused(mon, 'projectile', true)) return true;
+    if (missile && await ext.attack_refused(mon, 'projectile', true)) return true;
     const anger_guards = (mon.mpeaceful
         && (mon.ispriest || mon.isshk
             || mon.data?.pmidx === PM_WATCHMAN || mon.data?.pmidx === PM_WATCH_CAPTAIN));
@@ -6699,12 +6698,13 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
     const uwep = u.uwep || null;
     const uarm = u.uarm || null;
     const uarms = u.uarms || null;
-    const twoWeaponHitCount = (game.gt && game.gt.twohits) ? (game.gt.twohits | 0) : 0;
+    // Only melee uses the two-weapon hit count from game.gt.twohits.
+    const gt_twohits = (game.gt && game.gt.twohits) ? (game.gt.twohits | 0) : 0;
 
     const hmd = {
         dmg: 0,
         thrown,
-        twohits: thrown ? 0 : twoWeaponHitCount,
+        twohits: thrown ? 0 : gt_twohits,
         dieroll,
         mdat: mon.data,
         use_weapon_skill: false,
@@ -7296,7 +7296,7 @@ const ART_OGRESMASHER = 16; /* artilist.h */
 const LEATHER = 7;          /* objclass.h:20 */
 
 /* obj.h is_flimsy(): oc_material <= LEATHER or RUBBER_HOSE (otyp 78) */
-const is_flimsy_dm = (otmp) => object_material(otmp) <= LEATHER
+const is_flimsy_dm = (otmp) => ext.material(otmp) <= LEATHER
     || (otmp.otyp | 0) === 78 /* RUBBER_HOSE */;
 
 export async function mhitm_knockback(magr, mdef, mattk, mhm, weapon_used) {

@@ -18,6 +18,7 @@ import { game } from './gstate.js';
 import { cloneData, replaceInstalledState } from './ext_state.js';
 export { cloneData, ext_storable } from './ext_state.js';
 import { DUNGEON_LUA_TABLE } from './dungeon_data.js';
+import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 
 const MODULE_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\/-]+\.mjs$/;
 export const isString = (pattern) => (value) => typeof value === 'string' && pattern.test(value);
@@ -47,8 +48,7 @@ function resetModules() {
 }
 
 const stopOnAnswer = (...stopping) => (answer) => stopping.includes(answer);
-const observeAllListeners = () => false;
-const hookGroup = (names, rule) => Object.fromEntries(names.split(' ').map((n) => [n, rule]));
+const hookGroup = (names, rule = () => false) => Object.fromEntries(names.split(' ').map((n) => [n, rule]));
 const HOOK_STOP_RULES = {
     // 1. Admission (first `false` stops; cmd_before also stops on 'handled')
     cmd_before: stopOnAnswer(false, 'handled'),
@@ -59,7 +59,7 @@ const HOOK_STOP_RULES = {
     // 3. Message replacement (first non-empty string stops)
     door_message: (answer) => typeof answer === 'string' && answer !== '',
     // 4. Observation-only (every listener runs)
-    ...hookGroup('hero_bump pickup monster_killed level_leave level_travel end_turn', observeAllListeners),
+    ...hookGroup('hero_bump pickup monster_killed level_leave level_travel end_turn'),
 };
 
 export function ext_listen(mod, event, listener) {
@@ -87,18 +87,18 @@ export function ext_hook(event, payload) {
 
 // door_message (API.md Section 3): `print(...args)` prints one of NetHack's
 // door lines about (x, y), or starts a booby trap's blast (b_trapped), whose
-// first pline() is the door line.  pline.js checks ext_door_pending() and calls
-// ext_door_message(), which clears `pendingDoorMessage` immediately so only that first
+// first pline() is the door line.  pline.js checks door_pending() and calls
+// door_message(), which clears `pendingDoorMessage` immediately so only that first
 // line is intercepted (leaving later blast/damage lines native).  Passing
 // `x === undefined` (e.g., a box lock or non-door dig line) disarms the hook.
 let pendingDoorMessage = null;
-export function ext_door(x, y, action, command, print, ...args) {
+export function door(x, y, action, command, print, ...args) {
     pendingDoorMessage = loaded.length && x !== undefined ? { x, y, level: ext_level_id(), action, command } : null;
     if (!print) return;
     return (async () => { try { return await print(...args); } finally { pendingDoorMessage = null; } })();
 }
-export const ext_door_pending = () => pendingDoorMessage !== null;
-export function ext_door_message(message) {
+export const door_pending = () => pendingDoorMessage !== null;
+export function door_message(message) {
     const event = { ...pendingDoorMessage, message };
     pendingDoorMessage = null;
     return ext_hook('door_message', event);
@@ -107,13 +107,18 @@ export function ext_door_message(message) {
 
 // The loaded modules' types (ext_types.js builds them): object and artifact
 // types by id, monster types by species index.
-export const ext_types = { objects: {}, monsters: {}, artifacts: {}, artifactsByIndex: {} };
+export const emptyTypes = () => ({ objects: {}, monsters: {}, artifacts: {}, artifactsByIndex: {} });
+export const ext_types = emptyTypes();
 // The module type of an object, or of the species `mndx`; undefined for
 // NetHack's own.
 export const ext_obj = (obj) => obj?.mod_id ? ext_types.objects[obj.mod_id] : undefined;
 export const ext_mon = (mndx) => ext_types.monsters[mndx];
 // The module artifact an object is, if it is one.
 export const ext_artifact = (obj) => obj?.oartifact ? ext_types.artifactsByIndex[obj.oartifact] : undefined;
+// A module type overrides its prototype's material for every native effect.
+export function object_material(obj) {
+    return (ext_obj(obj)?.material ?? MKOBJ_OC_MATERIAL[obj.otyp | 0]) | 0;
+}
 // obj.h Is_box() and Is_container() for any object: a module type made like
 // "large box" or "chest" has box=true; one made like "sack" (e.g. Quendor's
 // folded raft) has box=false so it is NOT treated as a container despite
@@ -128,6 +133,9 @@ let typesBuilt = false;
 // A refusal of a module, at launch or when it is loaded; it names the module.
 export class ExtensionError extends Error {}
 
+export const exactKeys = (record, keys) => Object.keys(record ?? {}).sort().join() === keys;
+const distinct = values => new Set(values).size === values.length;
+const idsOf = entries => entries.map(entry => entry.id);
 const find_listed = (id) => listing.find((m) => m.id === id);
 
 // Read the configured modules' listings; no module code runs.  A module that
@@ -137,7 +145,7 @@ export function ext_configure(jsModules = []) {
     listing = jsModules.map((record) => {
         const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
         const { id, entry, files } = record ?? {};
-        if (Object.keys(record ?? {}).sort().join() !== 'entry,files,id' || !files || typeof files !== 'object' || Array.isArray(files))
+        if (!exactKeys(record, 'entry,files,id') || !files || typeof files !== 'object' || Array.isArray(files))
             refuse('bad record');
         for (const [path, text] of Object.entries(files)) {
             if (path !== 'module.json' && !MODULE_PATH.test(path)) refuse(`bad path ${path}`);
@@ -154,14 +162,14 @@ export function ext_configure(jsModules = []) {
         if (json.id !== id || json.entry !== entry) refuse('id/entry mismatch');
         return { ...json, files };
     });
-    if (new Set(listing.map((m) => m.id)).size !== listing.length)
+    if (!distinct(idsOf(listing)))
         throw new ExtensionError('extension: duplicate id');
 }
 
 // A new game starts with the modules that are enabled by default.
 export function ext_new_game() {
     game.ext = { enabled: [], state: {}, reflect: {} };
-    select(listing.filter((m) => m.defaultEnabled).map((m) => m.id));
+    select(idsOf(listing.filter(m => m.defaultEnabled)));
 }
 
 // The configured modules, each with whether this game has it enabled.
@@ -179,7 +187,7 @@ function select(ids, conflict = () => {}) {
         if (rival && rival !== mod) conflict(mod, rival);
         else chosen.push(mod);
     }
-    game.ext.enabled = listing.filter((m) => chosen.includes(m)).map((m) => m.id);
+    game.ext.enabled = idsOf(listing.filter(m => chosen.includes(m)));
 }
 
 // OPTIONS=mods:<ids separated by spaces or '+'>.  The list is the whole
@@ -309,8 +317,9 @@ export async function ext_load() {
 
 // ── The replaced branch ───────────────────────────────────────────────────
 // What a `definition` and each of its levels may hold.
+const LEVEL_STATE_KEYS = 'completionState floatState stashState reflectionState'.split(' ');
 const DEFINITION_FIELDS = 'id nativeRole displayName rulesName conducts direction levels'.split(' ');
-const LEVEL_FIELDS = 'id displayName completionState waterNames stashState floatState reflectionState build'.split(' ');
+const LEVEL_FIELDS = ['id', 'displayName', 'waterNames', 'build', ...LEVEL_STATE_KEYS];
 const branchId = isString(/^[a-z][a-z0-9-]{1,31}$/);
 const stateKey = isString(/^[a-z][a-z0-9_]{1,31}$/);
 const title = isString(/^[ -~]{1,40}$/);
@@ -319,7 +328,6 @@ function check_definition(mod) {
     const { definition } = mod;
     const only = (record, fields) => Object.keys(record).every((field) => fields.includes(field));
     const levels = definition.levels ?? [];
-    const distinct = (values) => new Set(values).size === values.length;
     const optional = (value, test) => value === undefined || test(value);
     const conducts = definition.conducts ?? [];
     // each state key a level may name: a key, and no two levels the same one
@@ -333,8 +341,8 @@ function check_definition(mod) {
         id === l.name || Array.from({ length: l.nlevels ?? 0 }, (_, i) => `${l.name}-${i + 1}`).includes(id)));
     const valid = only(definition, DEFINITION_FIELDS) && branchId(definition.id)
         && title(definition.displayName) && optional(definition.rulesName, title) && definition.direction === 'up'
-        && Array.isArray(levels) && levels.length >= 1 && levels.length <= 5 && distinct(levels.map((level) => level.id))
-        && ['completionState', 'floatState', 'stashState', 'reflectionState'].every(keyed)
+        && Array.isArray(levels) && intRange(levels.length, 1, 5) && distinct(idsOf(levels))
+        && LEVEL_STATE_KEYS.every(keyed)
         && Array.isArray(conducts) && conducts.length <= 4 && distinct(conducts.map((conduct) => conduct.state))
         && conducts.every(({ state, text }) => stateKey(state) && MODULE_JSON.name(text))
         && levels.every((level) => only(level, LEVEL_FIELDS) && branchId(level.id) && !nativeLevel(level.id)
@@ -384,23 +392,23 @@ export function ext_float_at(x, y) {
 }
 
 // What the current branch level calls the deep water at (x, y) (level.waterNames).
-export const ext_water_name = (x, y) => here()?.waterNames
+export const water_name = (x, y) => here()?.waterNames
     ?.find(({ area }) => !area || (x >= area[0] && y >= area[1] && x <= area[2] && y <= area[3]))?.name;
 
 // The replaced branch in the game's own text: its displayName, a leading
 // "The " lowered, or dropped before a noun; without a replacement, Sokoban.
-export const ext_branch_name = (beforeNoun) =>
+export const branch_name = (beforeNoun) =>
     (branchMod?.definition.displayName ?? 'Sokoban').replace(/^The /, beforeNoun ? '' : 'the ');
 // The conduct disclosure of the branch: the name of its boulder rules, and the
 // module's own conducts that are still kept.
-export const ext_rules_name = () => branchMod?.definition.rulesName;
-export const ext_conducts = () => (branchMod?.definition.conducts ?? [])
+export const rules_name = () => branchMod?.definition.rulesName;
+export const conducts = () => (branchMod?.definition.conducts ?? [])
     .filter(({ state }) => branch_state(state) !== true).map(({ text }) => text);
 // Resolve each level's stashState container (API.md Section 2, level.stashState):
 // checks floor (`fobj`) and buried (`buriedobjlist`) on that level (live or in
 // levelStore), plus `migrating_objs` tagged with `(ox=dnum, oy=dlevel)` after
 // endgame retention (do.js cant_go_back).  Uncarried containers only; 0 RNG.
-export function ext_stashes() {
+export function stashes() {
     const result = [], levels = branchLevels() ?? [], dnum = game.sokoban_dnum;
     for (const [i, level] of levels.entries()) {
         const oid = branch_state(level.stashState), dlevel = levels.length - i;
@@ -416,13 +424,13 @@ export function ext_stashes() {
     return result;
 }
 // Whether the branch level at dungeon level `dlevel` is solved: its completionState is true.
-export function ext_level_solved(dlevel) {
+export function level_solved(dlevel) {
     const levels = branchLevels();
     return levels && branch_state(levels[levels.length - dlevel]?.completionState) === true;
 }
 
 // A special level's name in the wizard's level lists and the overview.
-export const ext_level_name = (id) =>
+export const level_name = (id) =>
     branchLevels()?.find((level) => level.id === id)?.displayName ?? id;
 
 // dat/dungeon.lua as the game reads it: with a replacement branch, Sokoban's
@@ -438,7 +446,7 @@ export function ext_dungeon_table(table) {
 }
 
 // The loaded modules' license notices, as rows of the '?' help menu.
-export const ext_notices = () => loaded.flatMap((mod) => mod.notices ?? [])
+export const notices = () => loaded.flatMap((mod) => mod.notices ?? [])
     .map(({ title, text }) => ({ text: title, lines: text.replace(/\n$/, '').split('\n') }));
 
 // ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────
@@ -447,12 +455,12 @@ export const ext_notices = () => loaded.flatMap((mod) => mod.notices ?? [])
 //   - hero_step/hero_bump: js/hack.js domove_core()
 //   - hero_kick:           js/dokick.js dokick()
 //   - hero_climb:          js/do.js doup()
-//   - pick_lock:           js/lock.js pick_lock() via ext_pick_lock()
-//   - door_message:        js/pline.js pline() via ext_door()/ext_door_message()
+//   - pick_lock:           js/lock.js pick_lock() via ext.pick_lock()
+//   - door_message:        js/pline.js pline() via ext.door()/ext.door_message()
 //                          (wrapped in lock.js, dokick.js, dig.js, zap.js, monmove.js)
 //   - attack_monster / hero_attack_monster: ext_attack_refused(mon, kind, hero) calls
-//                          ext_own_monster_hook('attack_monster', ...) then (if hero)
-//                          ext_monster_hook('hero_attack_monster', ...) from uhitm.js,
+//                          own_monster_hook('attack_monster', ...) then (if hero)
+//                          monster_hook('hero_attack_monster', ...) from uhitm.js,
 //                          dothrow.js, mthrowu.js, zap.js, explode.js, muse.js,
 //                          read.js, mhitm.js, mhitu.js
 //   - monster_lifesave:    js/mon.js lifesaved_monster() (when mlifesaver() has no amulet)
@@ -467,25 +475,25 @@ export const ext_notices = () => loaded.flatMap((mod) => mod.notices ?? [])
 export const ext_views = {};
 const view_hook = (kind) => (event, entity, extra) =>
     loaded.length ? ext_hook(event, { ...ext_views[kind](entity), ...extra }) : undefined;
-export const ext_monster_hook = view_hook('monster');
+export const monster_hook = view_hook('monster');
 export const ext_object_hook = view_hook('object');
 
 // Only module-defined entities trigger these hooks. Dispatch still visits
 // the event's listeners across all loaded modules.
-export const ext_own_monster_hook = (event, mon, extra) =>
-    (ext_mon(mon.mnum) ? ext_monster_hook(event, mon, extra) : undefined);
+export const own_monster_hook = (event, mon, extra) =>
+    (ext_mon(mon.mnum) ? monster_hook(event, mon, extra) : undefined);
 export const ext_own_object_hook = (event, obj, extra) => (ext_obj(obj) ? ext_object_hook(event, obj, extra) : undefined);
 
 // Whether an attack of `kind` on `mon` is refused by the module-monster
 // attack_monster listeners or, for the hero's attacks, by hero_attack_monster.
 export async function ext_attack_refused(mon, kind, heroAttack = true) {
-    return await ext_own_monster_hook('attack_monster', mon, { kind }) === false
-        || (heroAttack && await ext_monster_hook('hero_attack_monster', mon, { kind }) === false);
+    return await own_monster_hook('attack_monster', mon, { kind }) === false
+        || (heroAttack && await monster_hook('hero_attack_monster', mon, { kind }) === false);
 }
 
 // pick_lock: an attempt with `tool` (null for none) on the door at (x, y),
 // or on `box` there.
-export const ext_pick_lock = (tool, x, y, box) => (!loaded.length ? undefined : ext_hook('pick_lock', {
+export const pick_lock = (tool, x, y, box) => (!loaded.length ? undefined : ext_hook('pick_lock', {
     tool: tool && ext_views.object(tool), target: box ? 'box' : 'door', x, y, ...(box && { object: ext_views.object(box) }) }));
 
 // ── Reflection overlays (API.md Section 5, api.map.reflect) ───────────────
@@ -493,8 +501,8 @@ export const ext_pick_lock = (tool, x, y, box) => (!loaded.length ? undefined : 
 // current level as [[targetX, targetY], [sourceX, sourceY]].  Cleared on level
 // leave in js/do.js goto_level() right after `level_leave` hooks; rebuilt on
 // Livesnap import from `level.reflectionState` in ext_restore() below.
-export const ext_reflection = (x, y) => (loaded.length ? game.ext.reflect[`${x},${y}`] : undefined);
-export const ext_reflections = () => (!loaded.length ? []
+export const reflection = (x, y) => (loaded.length ? game.ext.reflect[`${x},${y}`] : undefined);
+export const reflections = () => (!loaded.length ? []
     : Object.entries(game.ext.reflect).map(([target, source]) => [target.split(',').map(Number), source]));
 
 // ── Restoring (API.md Section 1, "On import" / "Versioning", & reflectionState)

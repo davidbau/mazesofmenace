@@ -1,5 +1,5 @@
 import { message_started, pline_started, flush_pending_messages } from './display.js';
-import { object_material } from './mkobj_erosion_meta.js';
+import * as ext from './ext.js';
 // apply.js — C ref: apply.c.
 import { BOULDER } from './dig.js';
 import { boulder_hits_pool } from './do.js';
@@ -7,7 +7,6 @@ import { game } from './gstate.js';
 import { is_pool_or_lava } from './dbridge.js';
 import { update_inventory } from './invent.js';
 import { ext_object_used } from './invent.js';
-import { ext_obj } from './ext_host.js';
 import { obj_extract_self } from './mkobj.js';
 import { clear_splitobjs } from './mkobj.js';
 import { sobj_at } from './invent.js';
@@ -975,8 +974,8 @@ async function use_stone(tstone) {
     let oclass = obj.oclass | 0;
     /* prevent non-gemstone rings from being treated like gems */
     if (oclass === _RING_CLASS
-        && object_material(obj) !== _MAT_GEMSTONE
-        && object_material(obj) !== _MAT_MINERAL)
+        && ext.material(obj) !== _MAT_GEMSTONE
+        && ext.material(obj) !== _MAT_MINERAL)
         oclass = _RANDOM_CLASS;
 
     switch (oclass) {
@@ -994,7 +993,7 @@ async function use_stone(tstone) {
             return ECMD_TIME;
         } else {
             /* either a ring or the touchstone was not effective */
-            if (object_material(obj) === _MAT_GLASS) {
+            if (ext.material(obj) === _MAT_GLASS) {
                 do_scratch = true;
                 break;
             }
@@ -1005,7 +1004,7 @@ async function use_stone(tstone) {
         break; /* gem or ring */
 
     default:
-        switch (object_material(obj)) {
+        switch (ext.material(obj)) {
         case _MAT_CLOTH:
             await pline(`${Tobjnam(tstone, 'look')} a little more polished now.`);
             return ECMD_TIME;
@@ -2889,7 +2888,7 @@ export async function doapply() {
         g.context.move = 1;
         return ECMD_TIME;
     }
-    if (ext_obj(selObj) && !ext_obj(selObj).box) {
+    if (ext.obj(selObj) && !ext.obj(selObj).box) {
         await pline("Sorry, I don't know how to use that.");
         g.context.move = 0;
         return ECMD_OK;

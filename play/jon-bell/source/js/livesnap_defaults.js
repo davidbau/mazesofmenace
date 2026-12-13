@@ -2,7 +2,7 @@
 // bundle first so a module key selects its native template's union arm.
 // Only properties marked x-livesnap-default can disappear on export.
 // Import fills absent defaults before any field codec reads the record.
-import { schema } from './livesnap_codecs.js';
+import { defs } from './livesnap_codecs.js';
 export const MODULES = 'ai.mazesofmenace.phase2.modules.v1';
 
 // Schema nodes are immutable; reuse their resolved shape across cells and saves.
@@ -10,7 +10,7 @@ const resolved = new WeakMap();
 const resolveRef = node => {
     if (!node?.$ref) return node;
     if (!resolved.has(node))
-        resolved.set(node, { ...resolveRef(schema.$defs[node.$ref.slice(8)]), ...node, $ref: undefined });
+        resolved.set(node, { ...resolveRef(defs[node.$ref.slice(8)]), ...node, $ref: undefined });
     return resolved.get(node);
 };
 const jsonValueType = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
@@ -30,7 +30,7 @@ function bundleDefaults(bundle, restore) {
     const { objectTypes = [], monsterTypes = [] } = bundle.parts.global.extensions?.[MODULES] ?? {};
     moduleTemplates.clear();
     for (const { key, like } of [...objectTypes, ...monsterTypes]) moduleTemplates.set(key, like);
-    return portableSaveDefaults(bundle, schema.$defs.bundle, restore);
+    return portableSaveDefaults(bundle, defs.bundle, restore);
 }
 export const omitSchemaDefaults = bundle => bundleDefaults(bundle, false);
 export const restoreSchemaDefaults = bundle => bundleDefaults(bundle, true);

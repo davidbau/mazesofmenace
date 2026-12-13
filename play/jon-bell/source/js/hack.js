@@ -3,12 +3,12 @@
 //   - `hero_step` / `hero_bump`: domove_core() dispatches `hero_step` after test_move()
 //     admits a step (false cancels; hero relocated returns immediately spending 1 turn) and
 //     `hero_bump` when test_move() refuses a step.
-//   - `level.floatState` (ext_float_at): domove_core() skips swim_move_danger() on a supported
+//   - `level.floatState` (ext.float_at): domove_core() skips swim_move_danger() on a supported
 //     water square; pooleffects() clears uinwater and skips immersion/drowning/water damage.
-//     (Other ext_float_at() sites: js/dothrow.js hurtle_step, js/do.js transfer_landing,
+//     (Other ext.float_at() sites: js/dothrow.js hurtle_step, js/do.js transfer_landing,
 //      and js/ext_api.js map.setStructure & teleport.)
-//   - Branch name text: passwall refusal in a replacement branch uses ext_branch_name(true).
-import { ext_hook, ext_level_id, ext_float_at, ext_branch_name } from './ext_host.js';
+//   - Branch name text: passwall refusal in a replacement branch uses ext.branch_name(true).
+import * as ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot } from './state.js';
 import './allmain.js';
@@ -94,8 +94,7 @@ import { A_DEX, FROMFORM, FROMOUTSIDE, NO_KILLER_PREFIX, W_ARTI } from './const.
 import { Boots_off, LEVITATION_BOOTS_OTYP_DW, RIN_LEVITATION_OTYP, Ring_off, off_msg, stop_donning } from './do_wear.js'; // relocate-fns
 import { is_weptool } from './mhitm.js'; // relocate-fns
 import { doname } from './objnam.js'; // relocate-fns
-import { doname_with_price_and_cgender } from './objnam.js';
-import { check_for_puzzling_nonmerge } from './invent.js';
+import { check_for_puzzling_nonmerge, doname_for_list } from './invent.js';
 import { rn1 } from './rng.js'; // relocate-fns
 import { selftouch } from './trap.js'; // relocate-fns
 import { _fumble_hallucinating, stop_occupation } from './allmain.js'; // relocate-fns
@@ -2034,7 +2033,7 @@ async function _pickup_menu(atTile, count = 0) {
      * repaint must not re-run doname, whose currency() draws rn2 while
      * Hallucination (invent.c:1550). */
     check_for_puzzling_nonmerge(atTile[0]); /* pickup.c:1082 */
-    const _pickup_nameOf = async (it) => it.nameStr ??= await doname_with_price_and_cgender(it.obj);
+    const _pickup_nameOf = async (it) => it.nameStr ??= await doname_for_list(it.obj, true);
     /* C wintty.c:1466-1470 — a page-entry paint marks a selected count==-1
      * entry '*', while set_item_state's in-place rewrite (wintty.c:1175)
      * marks it '+'; '#' is a typed count, '-' unselected.  This renderer
@@ -4374,7 +4373,7 @@ async function domove_core(dx, dy) {
     /* hack.c:2843: test_move(DO_MOVE) refused the step, and has said so; the
      * extension modules' hero_bump listeners hear of it. */
     const bumped = async () => {
-        await ext_hook('hero_bump', { from: { x: u.ux, y: u.uy }, to: { x: newx, y: newy }, level: ext_level_id() });
+        await ext.hook('hero_bump', { from: { x: u.ux, y: u.uy }, to: { x: newx, y: newy }, level: ext.level_id() });
         if (u.utotype) game.context.move = 1; /* a listener's level change spends the turn */
     };
     game.context.door_opened = false;
@@ -4592,7 +4591,7 @@ async function domove_core(dx, dy) {
                 } else if (_uprop_active('PASSES_WALLS') && !may_passwall(newx, newy)
                            && In_sokoban(u.uz)) {          /* hack.c:1052-1055 */
                     /* soko restriction stays even after puzzle is solved */
-                    await pline(`The ${ext_branch_name(true)} walls resist your ability.`);
+                    await pline(`The ${ext.branch_name(true)} walls resist your ability.`);
                 } else if (game.flags?.mention_walls) { /* hack.c:1056-1068 */
                     /* pline_dir(xytodir(dx, dy), ...): set_msg_dir = hero + dir */
                     set_msg_xy(newx, newy);
@@ -4700,13 +4699,13 @@ async function domove_core(dx, dy) {
      * listener may still refuse it (no time passes), or move the hero itself
      * (the turn counts and this step ends here). */
     const from = { x: u.ux, y: u.uy };
-    if (await ext_hook('hero_step', { from, to: { x: newx, y: newy }, level: ext_level_id() }) === false) {
+    if (await ext.hook('hero_step', { from, to: { x: newx, y: newy }, level: ext.level_id() }) === false) {
         game.context.move = 0;
         nomul(0);
         return;
     }
     if (u.ux !== from.x || u.uy !== from.y) return;
-    if (!(pooleffects_is_pool(newx, newy) && ext_float_at(newx, newy)))
+    if (!(pooleffects_is_pool(newx, newy) && ext.float_at(newx, newy)))
     if (await swim_move_danger(newx, newy)) {
         game.context.move = 0;
         nomul(0);
@@ -5489,7 +5488,7 @@ export async function pooleffects(newspot) {
     const u = g.u || (g.u = {});
 
     /* water an extension's floatState supports carries the hero dry */
-    if (pooleffects_is_pool(u.ux, u.uy) && ext_float_at(u.ux, u.uy)) {
+    if (pooleffects_is_pool(u.ux, u.uy) && ext.float_at(u.ux, u.uy)) {
         await set_uinwater(0);
         return false;
     }

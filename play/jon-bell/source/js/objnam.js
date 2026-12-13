@@ -1,14 +1,14 @@
 // Phase II extension rules (API.md Section 2):
 //   - `identified: true` artifacts: obj_is_pname() exempts `bknown` and (for Is_box) `lknown`
 //     when testing not_fully_identified(), keeping proper-name formatting without revealing curse/lock.
-//   - `holds: false` boxes: doname_base() omits the "empty " prefix when `ext_obj(obj)?.holds === false`.
-//   - Custom objects & artifacts: ARTILIST / ARTI_NOGEN are extended by js/ext_types.js; wishes and
-//     xname() resolve module names (`ext_obj(obj)`) and `like: "novel"` book naming.
+//   - `holds: false` boxes: doname_base() omits the "empty " prefix when `ext.obj(obj)?.holds === false`.
+//   - Custom objects & artifacts: ARTILIST / ARTI_NOGEN are extended by js/ext.types.js; wishes and
+//     xname() resolve module names (`ext.obj(obj)`) and `like: "novel"` book naming.
 import { is_flammable as _is_flammable, is_rottable as _is_rottable } from './mkobj.js';
 import { is_rustprone as _is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable, is_damageable as _is_damageable } from './mklev.js';
 import { ARMOR_CLASS, TOOL_CLASS, WEAPON_CLASS } from './const.js';
 import { stateRoot } from './state.js';
-import { ext_obj, ext_types, ext_artifact, Is_box, Is_container } from './ext_host.js';
+import * as ext from './ext.js';
 import { is_unpaid, unpaid_cost, get_cost_of_shop_item, record_price_quote, append_price_quote, currency, obfree, delete_contents } from './shk.js';
 import { alter_cost, shk_your } from './shk.js'; // C do_name.c:410
 import { lookup_novel, mon_pmname } from './do_name.js';
@@ -1266,7 +1266,7 @@ export function rnd_otyp_by_namedesc_js(name, oclass, xtra_prob) {
     }
     /* The search runs on to the extension modules' types (oc_prob 0); one of
      * them is returned as its type record. */
-    if (!oclass) for (const type of Object.values(ext_types.objects)) {
+    if (!oclass) for (const type of Object.values(ext.types.objects)) {
         if (!wishymatch(name, type.name, true)) continue;
         validobjs.push(type);
         maxprob += xtra_prob;
@@ -2102,7 +2102,7 @@ async function readobjnam_postparse1(d) {
     // A module's singular name may itself end in s (for example, "canvas").
     // Preserve it so wishing by its declared name reaches the type lookup.
     if (d.bp && strcmpi(d.bp, 'tricks') && strcmpi(d.bp, 'clothes')
-        && !Object.values(ext_types.objects).some(type => wishymatch(d.bp, type.name, true))) {
+        && !Object.values(ext.types.objects).some(type => wishymatch(d.bp, type.name, true))) {
         const s = makesingular(d.bp);
         if (s !== d.bp) {
             if (d.cnt === 1) d.cnt = 2;
@@ -2254,9 +2254,11 @@ function readobjnam_postparse3(d) {
         return (d.typ = found.like ?? found);
     };
     if (named(d.actualn) !== STRANGE_OBJECT
-        || (d.dn !== d.actualn && named(d.dn) !== STRANGE_OBJECT)
+        || (d.dn !== d.actualn
+            && named(d.dn) !== STRANGE_OBJECT)
         || named(d.un) !== STRANGE_OBJECT
-        || (d.origbp !== d.actualn && named(d.origbp) !== STRANGE_OBJECT))
+        || (d.origbp !== d.actualn
+            && named(d.origbp) !== STRANGE_OBJECT))
         return 2;
     d.typ = 0;
     if (d.actualn) {
@@ -3802,8 +3804,8 @@ export function obj_is_pname(obj) {
         return false;
     if (!game.program_state.gameover && !game.iflags.override_ID) {
         /* an extension's `identified` artifact needs neither its curse status nor its lock known */
-        if (not_fully_identified(!ext_artifact(obj)?.identified ? obj
-            : { ...obj, bknown: 1, lknown: Is_box(obj) ? 1 : obj.lknown }))
+        if (not_fully_identified(!ext.artifact(obj)?.identified ? obj
+            : { ...obj, bknown: 1, lknown: ext.isBox(obj) ? 1 : obj.lknown }))
             return false;
     }
     return true;
@@ -4059,8 +4061,8 @@ export function not_fully_identified(otmp) {
     if (!otmp.known || !otmp.dknown || (!otmp.bknown && otyp !== SCR_MAIL_OTYP) || !nn)
         return true;
     /* C: (!cknown && (Is_container || STATUE)) || (!lknown && Is_box) */
-    if ((!otmp.cknown && (Is_container(otmp) || otyp === STATUE))
-        || (!otmp.lknown && Is_box(otmp)))
+    if ((!otmp.cknown && (ext.isContainer(otmp) || otyp === STATUE))
+        || (!otmp.lknown && ext.isBox(otmp)))
         return true;
     /* C invent.c: oartifact && undiscovered_artifact(oartifact) (artifact.c:1131);
      * game.artidisco is the discovery list (js/cmd.js discover_artifact). */
@@ -4197,7 +4199,7 @@ function _xn_ctx(obj, cxn_flags, side_effects) {
         known: false, dknown: false, bknown: false,
     };
     /* An extension module's type is always known by its own name. */
-    const modType = ext_obj(obj);
+    const modType = ext.obj(obj);
     if (modType) Object.assign(c, { nn: true, actualn: modType.name, dn: null, un: null });
     /* C:605-609 */
     if (!modType && _Role_if(ROLE_IDX_SAMURAI)) {
@@ -4665,13 +4667,10 @@ export async function doname_vague_quan(obj) {
 export async function doname_with_price(obj) {
     return await doname_base(obj, DONAME_WITH_PRICE);
 }
-/* Name of object including corpse genders. */
-export async function doname_with_cgender(obj) {
-    return await doname_base(obj, DONAME_FORCE_GENDER);
-}
-/* doname with both price and corpse gender */
-export async function doname_with_price_and_cgender(obj) {
-    return await doname_base(obj, DONAME_WITH_PRICE | DONAME_FORCE_GENDER);
+/* Object lists distinguish corpse genders, even when omitting prices. */
+export async function doname_for_list(obj, withPrice) {
+    const flags = DONAME_FORCE_GENDER | (withPrice ? DONAME_WITH_PRICE : 0);
+    return await doname_base(obj, flags);
 }
 
 /* C obj.h:208/249 is_weptool(o) — TOOL_CLASS && oc_skill != P_NONE. */
@@ -4705,6 +4704,12 @@ function add_erosion_words(obj) {
     const iscrys = (obj.otyp | 0) === CRYSKNIFE;
     const rknown = (game.iflags && game.iflags.override_ID)
         ? true : !!(obj.rknown | 0);
+    return erosion_words(obj, iscrys, rknown && (obj.oerodeproof | 0));
+}
+
+// Both naming paths use the same material predicates. Keep the caller's
+// crysknife test and knowledge flags, including wizard identification.
+export function erosion_words(obj, iscrys, showProof) {
     if (!_is_damageable(obj) && !iscrys)
         return '';
     let s = '';
@@ -4721,7 +4726,7 @@ function add_erosion_words(obj) {
         else if (er2 === 3) s += 'thoroughly ';
         s += _is_corrodeable(obj) ? 'corroded ' : 'rotted ';
     }
-    if (rknown && (obj.oerodeproof | 0))
+    if (showProof)
         s += iscrys ? 'fixed '
            : _is_rustprone(obj) ? 'rustproof '
            : _is_corrodeable(obj) ? 'corrodeproof '
@@ -4816,7 +4821,7 @@ async function doname_base(obj, doname_flags) {
     if (cknown
         && ((otyp === BAG_OF_TRICKS || otyp === HORN_OF_PLENTY)
             ? ((obj.spe | 0) === 0 && !known)
-            : ((Is_container(obj) || otyp === STATUE) && !has_contents && ext_obj(obj)?.holds !== false)))
+            : ((ext.isContainer(obj) || otyp === STATUE) && !has_contents && ext.obj(obj)?.holds !== false)))
         prefix += 'empty ';
 
     /* C:1321-1348 — the BUC word. */

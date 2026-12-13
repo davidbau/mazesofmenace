@@ -1,7 +1,6 @@
-import { object_material } from './mkobj_erosion_meta.js';
+import * as ext from './ext.js';
 // explode.js — C ref: explode.c.
 import { nh_delay_output } from './animframes.js';
-import { ext_attack_refused } from './ext_host.js';
 import { exercise } from './attrib.js';
 import { ACID_RES, A_STR, BURNING_OIL, COLD_RES, DISINT_RES, EXPL_DARK, EXPL_FIERY, EXPL_FROSTY, EXPL_MAGICAL, EXPL_NOXIOUS, FEMALE, FIRE_RES, INVULNERABLE, KILLED_BY, KILLED_BY_AN, LOST_EXPLODING, MALE, MAXEXPCHARS, MON_EXPLODE, M_AP_TYPE, PLNMSG_CAUGHT_IN_EXPLOSION, PLNMSG_TOWER_OF_FLAME, POISON_RES, SHOCK_RES, TRAP_EXPLODE, Upolyd, engulfing_u, isok, u_at } from './const.js';
 import { DISP_BEAM, DISP_CHANGE, DISP_END, _more_never_dismissed, _topline_more_pending, canspotmon, explode_shield_effect, flush_pending_messages, flush_screen, map_invisible, tmp_at, unmap_invisible } from './display.js';
@@ -533,7 +532,7 @@ export async function explode(x, y, type, dam, olet, expltype) {
 
                 const target = m_at(xx, yy) || (u_at(xx, yy) ? u.usteed : null);
                 /* attack_monster "magic:blast": a module monster may evade; the floor is still hit */
-                const evaded = target && await ext_attack_refused(target, 'magic:blast', false);
+                const evaded = target && await ext.attack_refused(target, 'magic:blast', false);
                 if (!(u.uswallow && !_expl_mon_moving()))
                     await zap_over_floor(xx, yy, type, expl_shopdamage, false,
                                          exploding_wand_typ);
@@ -977,7 +976,7 @@ export async function scatter(sx, sy, blastforce, scflags, obj) {
          * exceptions, even when either exception guarantees a break test. */
         const destroy_roll = (scflags & MAY_DESTROY)
             && (!rn2(10)
-                || object_material(otmp) === _KO_GLASS_MATERIAL
+                || ext.material(otmp) === _KO_GLASS_MATERIAL
                 || (otmp.otyp | 0) === _KO_EGG_OTYP);
         if (destroy_roll) {
             if (await breaks(otmp, sx, sy))

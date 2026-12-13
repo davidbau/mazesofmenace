@@ -1,5 +1,4 @@
-import { object_material } from './mkobj_erosion_meta.js';
-import { ext_branch_name, ext_monster_hook, Is_container as _wd_Is_container, Is_box as _wd_Is_box } from './ext_host.js';
+import * as ext from './ext.js';
 import { M1_ANIMAL, M1_MINDLESS } from './mhitm.js';
 import { nh_delay_output } from './animframes.js';
 import { noit_Monnam } from './do_name.js';
@@ -493,7 +492,7 @@ function _mk_nonliving(mtmp) {
  * listeners (mon.c:3428), unless the monster's life was saved. */
 export async function monkilled_trap(mtmp, fltxt = '', nocorpse = false) {
     await monkilled_dies(mtmp, fltxt, nocorpse);
-    if (mtmp.mhp < 1) await ext_monster_hook('monster_killed', mtmp, { how: 'other' });
+    if (mtmp.mhp < 1) await ext.monster_hook('monster_killed', mtmp, { how: 'other' });
 }
 export async function monkilled_dies(mtmp, fltxt, nocorpse) {
     const g = game;
@@ -1217,7 +1216,7 @@ export function maybe_finish_sokoban() {
     const sokonum = (dgn?.entry_lev | 0) - (uz.dlevel | 0) + 1;
     flags.sokoban_rules = false;
     game.sokoban = false;
-    livelog_printf(LL_MINORAC | LL_DUMP, `completed ${sokonum}${ordin(sokonum)} ${ext_branch_name(true)} level`);
+    livelog_printf(LL_MINORAC | LL_DUMP, `completed ${sokonum}${ordin(sokonum)} ${ext.branch_name(true)} level`);
 }
 export function sokoban_guilt() {
     if (game.level?.flags?.sokoban_rules ?? game.sokoban) {
@@ -3144,7 +3143,7 @@ function Blind_thitu() {
  * artifact, no CORPSE, no SLIME_MOLD.  `xname` plus the article rule at the
  * end of that function. */
 function _thitu_stone_missile(o) { /* obj.h:274 */
-    const m = object_material(o);
+    const m = ext.material(o);
     return (m === 20 || m === 21) && (o.oclass | 0) !== 4;
 }
 /* C hacklib.c upstart — capitalise first letter in place. */
@@ -3639,7 +3638,7 @@ async function _set_wounded_legs(side, timex) {
 }
 function _wearing_iron_shoes(mtmp) {
     const armf = which_armor(mtmp, W_ARMF);
-    return !!armf && object_material(armf) === _IMM_MAT_IRON;
+    return !!armf && ext.material(armf) === _IMM_MAT_IRON;
 }
 function _body_part(_part) { return body_part_real(FOOT); }
 function _mbodypart(mon, _part) { return mbodypart_real(mon, FOOT); }
@@ -3850,7 +3849,7 @@ function _tr_passes_rocks(pm) {
  * for the HERO, whose W_ARMF slot is u.uarmf. */
 function _u_wearing_iron_shoes() {
     const armf = game.u?.uarmf;
-    return !!armf && object_material(armf) === _IMM_MAT_IRON;
+    return !!armf && ext.material(armf) === _IMM_MAT_IRON;
 }
 function _tr_Role_if(pm) {
     return ((game.urole && game.urole.mnum) | 0) === (pm | 0);
@@ -4552,7 +4551,7 @@ async function trapeffect_poly_trap_mon(mtmp, trap) {
 
     /* C trap.c:1098 wearing_iron_shoes: which_armor(W_ARMF) material == IRON */
     const armf_ps = which_armor(mtmp, W_ARMF);
-    if (armf_ps && object_material(armf_ps) === 11 /* IRON */) {
+    if (armf_ps && ext.material(armf_ps) === 11 /* IRON */) {
         /* C trap.c:2496-2515: remove and readd the shoes to forcibly unwear
          * them, poly_obj them (IRON_SHOES <-> KICKING_BOOTS), re-equip */
         let shoes = armf_ps;
@@ -5432,7 +5431,7 @@ export async function water_damage(obj, ostr, force) {
             }
         }
         return ER_GREASED;
-    } else if (_wd_Is_container(obj)
+    } else if (ext.isContainer(obj)
                && (!_wd_Waterproof_container(obj)
                    || (obj.cursed && !rn2(3)))) {
         /* C trap.c:4750-4757 — water gets into a non-waterproof container (or a
@@ -5598,7 +5597,7 @@ const _WD_LARGE_BOX = 214, _WD_CHEST = 215, _WD_ICE_BOX = 216,
       _WD_OILSKIN_SACK = 218, _WD_BAG_OF_TRICKS = 220;
 function _wd_Waterproof_container(o) {
     const t = o.otyp | 0;
-    return t === _WD_OILSKIN_SACK || t === _WD_ICE_BOX || _wd_Is_box(o);
+    return t === _WD_OILSKIN_SACK || t === _WD_ICE_BOX || ext.isBox(o);
 }
 const _CAN_OF_GREASE_OTYP = 240, _TOWEL_OTYP = 234;  /* js/read.js:91, js/engrave.js:37 */
 const _WD_SCROLL_CLASS = 9, _WD_SPBOOK_CLASS = 10, _WD_POTION_CLASS = 8;
@@ -5657,7 +5656,7 @@ function _is_flammable(otmp) {
     const otyp = otmp.otyp | 0;
     if (otyp === _TALLOW_CANDLE || otyp === _WAX_CANDLE) return false;
     if (otyp === _WAN_FIRE_OTYP) return false;
-    const omat = object_material(otmp);
+    const omat = ext.material(otmp);
     return (omat <= _MAT_WOOD && omat !== _MAT_LIQUID) || omat === _MAT_PLASTIC;
 }
 function _erode_vtense(subj, verb) {
@@ -5818,7 +5817,7 @@ export async function burnarmor(victim) {
             const item = hitting_u ? _hero_worn(W_ARMH, u.uarmh) : _which_armor(victim, W_ARMH);
             let nm = 'helmet';
             /* C trap.c:117-119: "%s %s" of materialnm[oc_material], helm_simple_name */
-            if (item) nm = `${_MATERIALNM_FT[object_material(item)]} ${helm_simple_name(item)}`;
+            if (item) nm = `${_MATERIALNM_FT[ext.material(item)]} ${helm_simple_name(item)}`;
             if (!(await burn_dmg(item, item ? nm : 'helmet')))
                 continue;
             break;
@@ -5917,7 +5916,7 @@ const _IMM_AT_MAGC = 255, _IMM_AT_BREA = 12;
  * the mismatched IRON=7 kept by this file's own erode_obj helpers). */
 const _IMM_MAT_IRON = 11;
 /* C ref: objclass.h:200 is_rustprone(otmp) := objects[otmp->otyp].oc_material == IRON. */
-function _imm_is_rustprone(otmp) { return object_material(otmp) === _IMM_MAT_IRON; }
+function _imm_is_rustprone(otmp) { return ext.material(otmp) === _IMM_MAT_IRON; }
 function _imm_is_floater(pm) { return pm.mlet === _IMM_S_EYE || pm.mlet === _IMM_S_LIGHT; }
 const is_floater = _imm_is_floater;
 function is_animal(ptr) { return !!((ptr?.mflags1 | 0) & M1_ANIMAL); }

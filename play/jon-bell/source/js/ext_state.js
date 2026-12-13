@@ -16,11 +16,11 @@ export const stateOperations = {
 };
 
 export function replaceInstalledState(loaded, moduleState) {
-    for (const mod of loaded) {
-        const saved = moduleState[mod.id];
-        if ('schema_version' in saved && saved.schema_version !== mod.version)
-            throw new TypeError(`extension ${mod.id}: version ${saved.schema_version} != ${mod.version}`);
-        game.ext.state[mod.id] = cloneData(saved);
+    for (const { id, version } of loaded) {
+        const saved = moduleState[id];
+        if ('schema_version' in saved && saved.schema_version !== version)
+            throw new TypeError(`extension ${id}: version ${saved.schema_version} != ${version}`);
+        game.ext.state[id] = cloneData(saved);
     }
 }
 

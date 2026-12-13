@@ -144,8 +144,10 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         ? part(manifest.presentation, 'presentation', 'nethack-livesnap-presentation-1') : undefined;
     requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
     validateDocuments(manifest,global,levels,presentation,privateLevelSchemas);
+    const rulesetWithDefaults = value => ({tableDigests:{}, ...value});
+    const manifestRuleset = rulesetWithDefaults(manifest.ruleset);
     for (const part of [global, ...levels])
-        requireValue(isDeepStrictEqual(part.ruleset, manifest.ruleset), 'ruleset mismatch for ' + part.partId);
+        requireValue(isDeepStrictEqual(rulesetWithDefaults(part.ruleset), manifestRuleset), 'ruleset mismatch for ' + part.partId);
     const mapTty=presentation?.extensions?.[mapTtyExtension];
     if (mapTty!==undefined) {
         const range=(n,min,max)=>Number.isInteger(n) && n>=min && n<=max;
@@ -729,6 +731,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
 export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const env=program.environment;
     const actors=installLivesnapCore(program,saved,resumeModuleLoad);
+    env.livesnapRuleset=structuredClone(record.game.manifest.ruleset);
     restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
     if(saved.mapClip){
         env.memory.HEAPU8[env.requireGlobal('clipping')]=1;
@@ -739,13 +742,17 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     writeOptions(env,gameplayFlags,ext);
     const flags=G('iflags','struct instance_flags');
     writeDisplayFlags(env,flags,saved.presentation);
-    const {toggles,messages,parsed}=menuToggles(env,global), map=ext[mapOptionsExtension];
+    const {toggles,messages,parsed,display}=menuToggles(env,global), map=ext[mapOptionsExtension];
     if (toggles || map) {
         const options=G('go');
         options.opt_need_redraw=Number(!!map?.pendingRedraw);
         options.opt_need_glyph_reset=Number(!!map?.pendingGlyphReset);
         const colors=map?.backgroundColors ?? toggles?.bgcolors;
         if(colors!=null)flags.bgcolors=Number(colors);
+        for (const [name,field] of Object.entries({guiColor:'wc2_guicolor',wrapText:'wc2_wraptext',asciiMap:'wc_ascii_map',tiledMap:'wc_tiled_map'})) {
+            const value=map?.[name] ?? display[name];
+            if(value!=null)flags[field]=Number(value);
+        }
     }
     if(toggles?.sounds!=null && !ext[soundOptionExtension])flags.sounds=Number(toggles.sounds);
     if(toggles && gameplayFlags.debugMode && !saved.wizardFlags)

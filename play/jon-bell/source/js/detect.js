@@ -1,7 +1,7 @@
 // detect.js — detection redraw helpers and clairvoyance map scan.
 // C ref: nethack-c-v5/upstream/src/detect.c.
 import { game } from './gstate.js';
-import { object_material as _oc_material_gd } from './mkobj_erosion_meta.js';
+import { object_material as _oc_material_gd } from './ext_host.js';
 import { COLNO, ROWNO,
          TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, I_SPECIAL, IN_SIGHT,
          CLAIRVOYANT, CONFUSION, DETECT_MONSTERS, SVALL, COULD_SEE, NO_PART } from './const.js';
@@ -545,7 +545,8 @@ export function premap_detect(rect = null) {
             if (!loc || skip_premap_detect(loc))
                 continue;
             loc.seenv = SVALL;
-            if (!rect || !cansee(x, y)) loc.waslit = true;
+            if (!rect || !cansee(x, y))
+                loc.waslit = true;
             /* C 2147-2148: an SDOOR loses its wall_info here — see rm.h */
             if (loc.typ === SDOOR)
                 loc.wall_info = 0;

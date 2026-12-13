@@ -659,7 +659,8 @@ export class NethackGame {
                     cursor: game._rawCursorFrozen ? game._rawCursorFrozen.slice()
                         : disp ? [disp.cursorCol ?? 0, disp.cursorRow ?? 0, 1] : null });
             }
-            if (slice) nhGame._rngSlices.push(slice);
+            if (slice)
+                nhGame._rngSlices.push(slice);
             nhGame._animByStep.push(animFrames);
             // Keep the marker through stale brown-mold frames; clear it only
             if (game._rehumanizeDisplayPending)

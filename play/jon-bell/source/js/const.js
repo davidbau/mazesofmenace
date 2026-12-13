@@ -1343,6 +1343,9 @@ export const TERRAIN_FALLOUT_MASK = 0x70000000;
 export const MON_OFF_MAP_BITS = MON_OFFMAP | MON_DETACH | MON_LIMBO | MON_MIGRATING
     | MON_ENDGAME_FREE | MON_ENDGAME_MIGR | MON_BUBBLEMOVE | MON_PARKED;
 export const mon_offmap = (mon) => (mon.mstate & MON_OFF_MAP_BITS) !== 0;
+// Monster chain walks can still encounter dead or displaced monsters.
+// Test the native integer HP first, before consulting the placement bits.
+export const live_on_map = mon => (mon.mhp | 0) > 0 && !mon_offmap(mon);
 export const PARKEDMONSTER = (mon) => !!mon.isgd && mon.mx === 0;
 // hack.h enum mon_terrain_effects: set on mon.mstate, beyond the MON_ range
 export const nonflyer_vs_liquid = 0x10000000;

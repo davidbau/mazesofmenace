@@ -1,6 +1,6 @@
 import { urgent_pline, pline_The, You, Your } from './pline.js';
 import { pline_mon } from './pline.js';
-import { ext_own_monster_hook } from './ext_host.js';
+import * as ext from './ext.js';
 import { Monnam as Monnam_real } from './uhitm.js';
 import { Mgender } from './do_name.js';
 import { reset_occupations } from './cmd.js';
@@ -4789,7 +4789,7 @@ export async function mattacku(mtmp) {
                 && mattk.adtyp === AD_DRIN_))
             continue;
         if (mattk.aatyp !== AT_NONE_) { /* monster_attack_hero (mhitu.c:791) */
-            const monsterAttackRefusedByModule = await ext_own_monster_hook('monster_attack_hero', mtmp, { slot: i + 1 }) === false;
+            const monsterAttackRefusedByModule = await ext.own_monster_hook('monster_attack_hero', mtmp, { slot: i + 1 }) === false;
             if (DEADMONSTER(mtmp)) return 1;
             if (monsterAttackRefusedByModule) continue;
         }

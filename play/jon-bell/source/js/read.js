@@ -5,7 +5,7 @@ import { map_menu_cmd } from './options.js';
 import { readchar } from './cmd.js';
 import { compactify } from './invent.js';
 import { ext_object_used } from './invent.js';
-import { ext_obj, ext_object_hook, ext_attack_refused } from './ext_host.js';
+import * as ext from './ext.js';
 import { _restrict_name, costly_alteration, _sortloot_within_class, key2txt } from './cmd.js';
 import { ggetobj, fully_identify_obj as fully_identify_obj_cmd, prinv } from './invent.js';
 import { A_WIS, ONAME, has_oname, COST_UNCHRG, COST_DEGRD, COST_DECHNT, COST_UNCURS } from './const.js';
@@ -1151,7 +1151,7 @@ export async function doread() {
             return ECMD_OK;
         }
     }
-    if (scroll && !ext_obj(scroll) && (scroll.otyp | 0) === SCR_MAIL) {
+    if (scroll && !ext.obj(scroll) && (scroll.otyp | 0) === SCR_MAIL) {
         scroll._mail_confusion_override = true;   /* C read.c:581 confused = FALSE */
         const _lit = (game.u?.uconduct?.literate) | 0;
         if (!_lit && !(scroll.spe | 0)) {
@@ -1166,7 +1166,7 @@ export async function doread() {
         }
     }
     if (scroll) {
-        const _otyp = ext_obj(scroll) ? 0 : scroll.otyp | 0;
+        const _otyp = ext.obj(scroll) ? 0 : scroll.otyp | 0;
         if (_otyp !== SPE_BOOK_OF_THE_DEAD_RD && _otyp !== SPE_NOVEL_RD
             && _otyp !== SPE_BLANK_PAPER_RD && _otyp !== SCR_BLANK_PAPER_RD) {
             const _u = g.u || (g.u = {});
@@ -1181,7 +1181,7 @@ export async function doread() {
         }
     }
     if (scroll && (scroll.oclass | 0) === SPBOOK_CLASS_OC) {
-        if (ext_obj(scroll)) { /* object_used "read" (read.c:609) */
+        if (ext.obj(scroll)) { /* object_used "read" (read.c:609) */
             if (!await ext_object_used(scroll, 'read')) await pline('Nothing happens.');
             return ECMD_TIME;
         }
@@ -1528,7 +1528,7 @@ async function read_scroll(scroll) {
     const confused = !scroll._mail_confusion_override && (_Confusion() !== 0);
     scroll.in_use = true; /* C read.c:611 */
     /* C read.c:612-634 */
-    const isMod = !!ext_obj(scroll);
+    const isMod = !!ext.obj(scroll);
     if (isMod || otyp !== SCR_BLANK_PAPER) {
         const silently = !_can_chant();
         const nodisappear = !isMod && (otyp === SCR_FIRE
@@ -1555,7 +1555,7 @@ async function read_scroll(scroll) {
          * gk.known) else trycall.  gk.known is set TRUE by the seffects that
          * self-identify (light, magic mapping, confuse monster); doread resets
          * it to FALSE on entry (read.c:354). */
-        if (!ext_obj(scroll) && !_oc_name_known(otyp)) { /* a module type is always named */
+        if (!ext.obj(scroll) && !_oc_name_known(otyp)) { /* a module type is always named */
             if (g._gk_known) learnscroll(scroll);
             else await trycall(scroll);
         }
@@ -2188,7 +2188,7 @@ async function seffect_scare_monster(sobjp) {
         if ((mtmp.mhp | 0) < 1)                  /* C DEADMONSTER(mtmp) */
             continue;
         if (cansee(mtmp.mx | 0, mtmp.my | 0)) {
-            if (otyp === SPE_CAUSE_FEAR && await ext_attack_refused(mtmp, 'magic:fear', false)) continue;
+            if (otyp === SPE_CAUSE_FEAR && await ext.attack_refused(mtmp, 'magic:fear', false)) continue;
             if (confused || scursed) {
                 mtmp.mflee = 0;
                 mtmp.mfrozen = 0;
@@ -2515,8 +2515,8 @@ export async function seffects(sobj) {
     const otyp = sobj.otyp | 0;
     if (_scroll_oc_magic(otyp))
         exercise(A_WIS, true); /* read.c:2200 — rn2(19) */
-    if (ext_obj(sobj)) { /* object_used "read" (read.c:2201); doread() uses the scroll up */
-        if (!await ext_object_hook('object_used', sobj, { how: 'read' })) await _strange_feeling(null, null);
+    if (ext.obj(sobj)) { /* object_used "read" (read.c:2201); doread() uses the scroll up */
+        if (!await ext.object_hook('object_used', sobj, { how: 'read' })) await _strange_feeling(null, null);
         return 0;
     }
     switch (otyp) {
@@ -2699,7 +2699,7 @@ const ALL_SPELLS = 0x2; /* bitmask for all spells; value doesn't matter since fo
 
 /* C read.c:1044 maybe_tame — monster is hit by scroll of taming's effect */
 async function maybe_tame(mtmp, sobj) {
-    if (sobj.oclass === SPBOOK_CLASS && await ext_attack_refused(mtmp, 'magic:charm', false)) return 0;
+    if (sobj.oclass === SPBOOK_CLASS && await ext.attack_refused(mtmp, 'magic:charm', false)) return 0;
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
 

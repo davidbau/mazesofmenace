@@ -16,7 +16,7 @@ import { game } from './gstate.js';
  *  so cloneGraph shares them by reference instead of cloning thousands of cells per frame. */
 export const IMMUTABLE = Symbol('immutable');
 export const CLONE = Symbol('clone');
-const registeredRoots = [];
+const roots = [];
 const shared = new Set();
 // Capture-only leaf copies: no mutable children, cycles, or live restore targets.
 // Weak keys release entries with their live objects when a history is discarded.
@@ -29,7 +29,7 @@ let pristine = null;
 /** Declare module-level state.  A container that is never reassigned needs no
  *  `set`: it keeps its identity and is refilled in place. */
 export function stateRoot(get, set) {
-    registeredRoots.push({ get, set });
+    roots.push({ get, set });
 }
 
 /** Declare objects whose identity matters and whose content is not game state
@@ -76,7 +76,7 @@ class StoredLevels extends Map {
     get(key) {
         let entry = super.get(key);
         if (this.pending.delete(key)) {
-            entry = cloneGraph(entry, startPass(true), { useTwins: true });
+            entry = cloneGraph(entry, startPass(true));
             super.set(key, entry);
         }
         return entry;
@@ -113,10 +113,10 @@ const byteView = v => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
 // monster/object/worm chains), keeping aliasing and prototypes.  `copies` maps
 // objects that already have a counterpart; of those, the `inPlace` ones are
 // refilled from their original; `elsewhere` looks up the rest.  A frozen
-// level's object stands for its twin when `useTwins`; met during a normal
-// capture (`useTwins` false), it shows the level is referenced outside
-// levelStore and must be thawed.
-function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere, detached = false, capture = false } = {}) {
+// level's object stands for its twin on restore or a stored-level copy.
+// When a normal capture finds such an object outside levelStore, thaw
+// the level so the two references will still share one copy.
+function cloneGraph(source, copies, { inPlace = [], useTwins = copies._live, elsewhere, detached = false, capture = false } = {}) {
     const pending = [];
     const copyOf = value => {
         if (typeof value !== 'object' || value === null) return value;
@@ -140,7 +140,7 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere,
             leaves.set(copy, leaf);
         } else if (capture && Array.isArray(value) && value.length >= 16 && value.every(scalar)) {
             const previous = leaves.get(value);
-            let same = previous && previous.length === value.length;
+            let same = previous?.length === value.length;
             for (let i = 0; same && i < value.length; i++)
                 same = Object.is(value[i], previous[i]) && (i in value) === (i in previous);
             if (same) copy = previous;
@@ -259,7 +259,7 @@ export function captureState() {
     const store = game.levelStore;
     const images = store && new Map();
     if (store) copies.set(store, images);
-    const snapshot = cloneGraph({ game, roots: registeredRoots.map(r => r.get()) }, copies, { capture: true });
+    const snapshot = cloneGraph({ game, roots: roots.map(r => r.get()) }, copies, { capture: true });
 
     // Copy a stored level for a snapshot whose other objects are in `copies`, and
     // freeze the level if none of those objects is part of it.
@@ -309,22 +309,22 @@ export function applyState(snapshot) {
     // so every module holding a direct reference sees the restored contents.
     const inPlace = [snapshot.game];
     copies.set(snapshot.game, game);
-    registeredRoots.forEach((root, i) => {
+    roots.forEach((root, i) => {
         if (root.set) return;
         const image = snapshot.roots[i];
         copies.set(image, root.get());
         inPlace.push(image);
     });
-    const state = cloneGraph(snapshot, copies, { inPlace, useTwins: true });
+    const state = cloneGraph(snapshot, copies, { inPlace });
     // Reuse an untouched live twin, defer an independent image, or copy
     // through the same map as the active game to preserve outside aliases.
     for (const [ledger, entry] of stored ?? []) {
         const live = twin.get(entry)?.other;
         if (frozen.has(live)) levels.set(ledger, live);
         else if (storedImages.has(entry)) levels.defer(ledger, entry);
-        else levels.set(ledger, cloneGraph(entry, copies, { useTwins: true }));
+        else levels.set(ledger, cloneGraph(entry, copies));
     }
-    registeredRoots.forEach((root, i) => root.set?.(state.roots[i]));
+    roots.forEach((root, i) => root.set?.(state.roots[i]));
     startPass(); // release obsolete frozen pairs without materializing stored images
 }
 

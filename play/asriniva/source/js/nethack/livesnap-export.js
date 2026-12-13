@@ -17,7 +17,7 @@ import { readContext, trapSettingExtension } from './livesnap-context.js';
 import { menuToggles, configOptionsExtension, crashOptionsExtension, readCrashOptions, ttyOptionsExtension, mapOptionsExtension, readMapOptionState, readOptions, readWizardOptions, wizardOptionsExtension } from './livesnap-options.js';
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
-const ruleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
+const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
 const partRef=(id,format)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undefined) {
@@ -25,7 +25,7 @@ function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undef
     const levelId='level:'+ledger;
     const identity={levelId,ledger,depth:Number(env.resolve('depth')(u.uz.address)),
         dungeon:env.memory.readString(G('svd').dungeons[u.uz.dnum].dname.address)};
-    const level=readCurrentLevel(env,ruleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly,emptyEntityExtras});
+    const level=readCurrentLevel(env,env.livesnapRuleset??defaultRuleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly,emptyEntityExtras});
     const descriptions=readMapDescriptions(env,levelId);
     if(descriptions)(level.extensions??={})[mapDescriptionExtension]=descriptions;
     const queues=readQueues(env,levelId,data,levelOnly);
@@ -64,6 +64,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     const text=p=>decodeNativeText(env.memory.readString(p.address));
     const extensions={};
     const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env,undefined,extensions);
+    const {ruleset}=level;
     const backing = env.readReflectionBacking?.();
     if (backing) (level.extensions??={})[reflectionBacking] = backing;
     const parts=new Map(env.livesnapLevels);
@@ -95,7 +96,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     if(preference===100)player.preferredPet='little dog';
     if(preference===104)player.preferredPet='pony';
     const commandContext=readContext(env,extensions,history,world.dungeon,data.globalEntities);
-    const {toggles,messages,parsed,ambiguous}=menuToggles(env,{commandContext,history});
+    const {toggles,messages,parsed,ambiguous,display}=menuToggles(env,{commandContext,history});
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
@@ -124,8 +125,12 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     if(env.configuredMapOptions){
         const state=readMapOptionState(env);
         const initial=env.configuredMapOptions;
-        if(toggles ? state.pendingRedraw || state.pendingGlyphReset || state.backgroundColors!==(toggles.bgcolors ?? initial.backgroundColors)
-            : Object.keys(state).some(k=>state[k]!==initial[k]))extensions[mapOptionsExtension]=state;
+        // Omit flags recoverable from the launch config and retained toggle messages.
+        for (const name of ['guiColor','wrapText','asciiMap','tiledMap'])
+            if (state[name]===(display[name] ?? initial[name])) delete state[name];
+        if (Object.keys(state).length>3 || (toggles ? state.pendingRedraw || state.pendingGlyphReset
+            || state.backgroundColors!==(toggles.bgcolors ?? initial.backgroundColors)
+            : Object.keys(state).some(k=>state[k]!==initial[k]))) extensions[mapOptionsExtension]=state;
     }
     if (f.debug && env.configuredWizardOptions) {
         const overrides = Object.entries(readWizardOptions(env)).filter(([name,value]) => value !== (toggles?.[name] ?? env.configuredWizardOptions[name]));

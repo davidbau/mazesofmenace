@@ -1,4 +1,4 @@
-import { object_material as _oc_material_dip } from './mkobj_erosion_meta.js';
+import { object_material as _oc_material_dip, ext_obj } from './ext_host.js';
 // @ts-nocheck
 // potion.js — Potion subsystem + fountain interactions.
 // C ref: nethack-c/src/potion.c, nethack-c/src/fountain.c
@@ -14,7 +14,6 @@ import { cmdq_peek, cmdq_pop, cmdq_add_key, SetVoice } from './cmd.js';
 import { check_unpaid } from './shk.js';
 import { prinv, useup } from './invent.js';
 import { ext_object_used } from './invent.js';
-import { ext_obj } from './ext_host.js';
 import { fire_damage } from './trap.js';
 import { enlightenment } from './insight.js';
 import { discover_artifact } from './artifact.js';

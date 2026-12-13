@@ -1,8 +1,8 @@
 // Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
 //   - `wish_history_list()` exposes wish history for js/livesnap_fields.js `HISTORY.wishHistory` (`held()`).
-//   - `ext_attack_refused()` checks `attack_monster`/`hero_attack_monster`; `ext_door()` wraps door lines.
+//   - `ext.attack_refused()` checks `attack_monster`/`hero_attack_monster`; `ext.door()` wraps door lines.
 import { pline_started } from './display.js';
-import { object_material } from './mkobj_erosion_meta.js';
+import * as ext from './ext.js';
 import { msgtype_type } from './options.js';
 import { stateRoot } from './state.js';
 import { nh_delay_output } from './animframes.js';
@@ -111,7 +111,6 @@ import { NO_COLOR } from './terminal.js';
 import { flush_screen, newsym, feel_newsym, canspotmon, canseemon, _topl_joins_snapshot, _topline_more_pending, _defer_until_more_dismissed, tmp_at, zapdir_to_glyph, map_invisible, unmap_invisible, DISP_BEAM, DISP_CHANGE, DISP_END, DISP_FLASH, newsym_force, _topl_merge_result, shieldeff as shieldeff_real, explode_shield_effect, Deaf as _live_deaf_reading } from './display.js';
 import { pline, Norep } from './pline.js';
 import { topl_park_cursor, _topl_stash_result, flush_pending_messages, _more_never_dismissed } from './display.js';
-import { ext_door, ext_attack_refused } from './ext_host.js';
 import { OC_NAME } from './oc_name_data.js';
 import { see_monsters, force_more, GLYPHCLS_INVIS, Unaware } from './display.js';
 import { Sting_effects } from './artifact.js';
@@ -1144,7 +1143,7 @@ async function maybe_destroy_item_elec(obj, dmgtyp) {
  * the destruction roll at zap.c:5897. */
 const MAT_IRON_ZP = 11, MAT_MITHRIL_ZP = 17;
 function _is_metallic(obj) {
-    const m = object_material(obj);
+    const m = ext.material(obj);
     return m >= MAT_IRON_ZP && m <= MAT_MITHRIL_ZP;
 }
 /* ---------------------------------------------------------------------------
@@ -2519,7 +2518,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
             if (type >= 0)
                 mon.mstrategy = (mon.mstrategy | 0) & ~STRAT_WAITMASK;
             g.notonhead = (mon.mx !== g.bhitpos.x || mon.my !== g.bhitpos.y);
-            if (!await ext_attack_refused(mon, `magic:${RAY_KIND[damgtype]}`, type >= 0)) {
+            if (!await ext.attack_refused(mon, `magic:${RAY_KIND[damgtype]}`, type >= 0)) {
             if (!forcemiss && zap_hit(find_mac(mon), spell_type)) {
                 /* C zap.c:4873-4884 — a hit can bounce off the target instead
                  * of damaging it.  This branch was MISSING entirely: every
@@ -2577,7 +2576,7 @@ export async function dobuzz(type, nd, sxIn, syIn, dxIn, dyIn, sayhit, saymiss, 
                  * exactly as the jump does. */
                 const steed = u.usteed;
                 g.notonhead = (steed.mx !== g.bhitpos.x || steed.my !== g.bhitpos.y);
-                if (!await ext_attack_refused(steed, `magic:${RAY_KIND[damgtype]}`, false)) {
+                if (!await ext.attack_refused(steed, `magic:${RAY_KIND[damgtype]}`, false)) {
                 if (!forcemiss && zap_hit(find_mac(steed), spell_type)) {
                     if (await _buzz_hit_monster(steed, type, nd, fltyp, sayhit))
                         break;
@@ -2968,7 +2967,7 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
         cvt_sdoor_to_door(lev); /* .typ = DOOR */
         recalc_block_point(x, y);
         newsym(x, y);
-        if (see_it) ext_door(x, y, 'revealed', 'magic');
+        if (see_it) ext.door(x, y, 'revealed', 'magic');
         if (see_it)
             await pline(`${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`);
         else if (Is_rogue_level(game.u?.uz))
@@ -3024,7 +3023,7 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
                 handled = true;
             }
             if (!handled) {
-                ext_door(x, y, 'absorbed', 'magic');
+                ext.door(x, y, 'absorbed', 'magic');
                 if (see_it) {
                     /* "the door absorbs the blast" would be inaccurate for an
                        exploding wand since other adjacent locations still get
@@ -3049,7 +3048,7 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
             }
             lev.doormask = new_doormask;
             recalc_block_point(x, y); /* vision */
-            ext_door(x, y, DOOR_ZAPPED[damgtype] ?? 'crashed_open', 'magic');
+            ext.door(x, y, DOOR_ZAPPED[damgtype] ?? 'crashed_open', 'magic');
             if (see_it) {
                 await pline(see_txt);
                 newsym(x, y);
@@ -3058,7 +3057,7 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
             } else if (hear_txt) {
                 await You_hear(hear_txt);
             }
-            ext_door();
+            ext.door();
             if (picking_at(x, y)) {
                 await stop_occupation();
                 reset_pick();
@@ -4043,7 +4042,7 @@ async function do_osshock(obj) {
         /* some may metamorphose */
         for (let i = obj.quan | 0; i; i--) {
             if (!rn2(_zp_Luck() + 45)) {
-                g._poly_zapped = object_material(obj);
+                g._poly_zapped = ext.material(obj);
                 break;
             }
         }
@@ -4215,8 +4214,8 @@ export async function poly_obj(obj, id) {
         break;
     case ZP_GEM_CLASS:
         if ((otmp.quan | 0) > rnd(4)
-            && object_material(obj) === ZP_MINERAL
-            && object_material(otmp) !== ZP_MINERAL) {
+            && ext.material(obj) === ZP_MINERAL
+            && ext.material(otmp) !== ZP_MINERAL) {
             otmp.otyp = ZP_ROCK;           /* transmutation backfired */
             otmp.quan = Math.trunc((otmp.quan | 0) / 2);
         }
@@ -4448,7 +4447,7 @@ const STF_S_GOLEM = 55; /* defsym.h S_GOLEM */
 async function stone_to_flesh_obj(obj) {
     let res = 1; /* affected object by default */
 
-    const material = object_material(obj);
+    const material = ext.material(obj);
     if (material !== STF_MINERAL && material !== GEMSTONE)
         return 0;
     /* Heart of Ahriman usually resists; ordinary items rarely do */
@@ -4815,7 +4814,7 @@ async function polyuse(objhdr, mat, minwt) {
             continue; /* preserve unique objects */
         if (otmp.otyp === 364 /* SCR_MAIL; C zap.c:1517, MAIL_STRUCTURES */)
             continue;
-        if ((object_material(otmp) === mat) === (rn2(minwt + 1) !== 0)) {
+        if ((ext.material(otmp) === mat) === (rn2(minwt + 1) !== 0)) {
             /* appropriately add damage to bill */
             if (costly_spot(otmp.ox | 0, otmp.oy | 0)) {
                 if (g.u.ushops && g.u.ushops[0])
@@ -5086,7 +5085,7 @@ async function _zap_map_probing(x, y, obj) {
         recalc_block_point(x, y);
         newsym(x, y);
         if (cansee(x, y)) {
-            ext_door(x, y, 'revealed', 'magic');
+            ext.door(x, y, 'revealed', 'magic');
             await pline('Probing reveals a secret door.');
             learn_it = true;
         } else if (Is_rogue_level(game.u?.uz))
@@ -5611,7 +5610,7 @@ function _bhitm_disguised_box_or_door(mtmp) {
 async function _bhitm_wand(mtmp, obj) {
     const otyp = obj ? (obj.otyp | 0) : 0;
     const kind = BHITM_KIND[OC_NAME[otyp]];
-    if (kind && await ext_attack_refused(mtmp, `magic:${kind}`)) return 0; /* zap.c:160 */
+    if (kind && await ext.attack_refused(mtmp, `magic:${kind}`)) return 0; /* zap.c:160 */
     const bhitpos = game.bhitpos || { x: 0, y: 0 };
     game.notonhead = (game.gn ||= {}).notonhead = mtmp.mx !== bhitpos.x || mtmp.my !== bhitpos.y;
     if (otyp === WAN_STRIKING || otyp === SPE_FORCE_BOLT) {

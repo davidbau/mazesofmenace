@@ -1,19 +1,19 @@
 import { pline_started, pline_more, checkpoint_topline } from './display.js';
 // Phase II level-transition & extension hooks (API.md Section 2, 3, 5):
 //   - `level.stashState` endgame retention: in goto_level() / cant_go_back (`newdungeon && In_endgame`),
-//     detaches each ext_stashes() container, recursively stops timers, resets lock-picking context,
+//     detaches each ext.stashes() container, recursively stops timers, resets lock-picking context,
 //     clears no_charge, and moves it onto migrating_objs (MIGR_RANDOM, origin/dest = its branch level),
 //     which discard_migrations preserves across endgame planes.
 //   - `level_leave` / `level_travel` hooks & reflections: goto_level() dispatches `level_leave`,
 //     clears `game.ext.reflect` right after `level_leave` finishes, and dispatches `level_travel` on arrival.
 //   - `api.transfer` landing: deferred_goto() calls transfer_landing(x, y) after `level_travel`,
-//     landing via u_on_newpos when monster-free and ACCESSIBLE or ext_float_at(x, y), else falling
+//     landing via u_on_newpos when monster-free and ACCESSIBLE or ext.float_at(x, y), else falling
 //     back to enexto_out() (logging impossible() if none), then printing dfr_post_msg.
-//   - `hero_climb` hook: doup() ('<') calls ext_hook('hero_climb', ...) before "You can't go up here.".
+//   - `hero_climb` hook: doup() ('<') calls ext.hook('hero_climb', ...) before "You can't go up here.".
 import { MIGR_RANDOM, ACCESSIBLE } from './const.js';
 import { add_to_migration } from './mkobj.js';
 import { Soundeffect } from './mon.js';
-import { ext_hook, ext_level_id, ext_float_at, ext_stashes } from './ext_host.js';
+import * as ext from './ext.js';
 import { on_level } from './dungeon.js';
 // do.js — C ref: do.c.
 import { monster_nearby } from './hack.js'; // C hack.c:4106
@@ -1998,7 +1998,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     await nh_callback_run(NHCB_LVL_LEAVE);
     /* The extension modules' level_leave listeners; the old level's
      * reflection overlays go with it. */
-    await ext_hook('level_leave');
+    await ext.hook('level_leave');
     game.ext.reflect = {};
     // C do.c:1594-1595: recover the tether before saving the old level.
     if (u.utrap && u.utraptype === TT_BURIEDBALL)
@@ -2119,7 +2119,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     /* API.md Section 2, level.stashState — endgame retention (cant_go_back):
      * preserve each branch stash container on migrating_objs before non-endgame levels drop. */
     if (newdungeon && In_endgame(newlevel)) {
-        for (const { obj, level, owner, field, current } of ext_stashes()) {
+        for (const { obj, level, owner, field, current } of ext.stashes()) {
             if (field === 'migrating_objs') continue;
             const stop = (item) => {
                 obj_stop_timers(item);
@@ -3227,7 +3227,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     /* do.c:2014: the arrival is complete; the extension modules' level_travel
      * listeners see it. */
     if (!g.program_state?.gameover && !g._pendingDeath)
-        await ext_hook('level_travel', { from: oldUz, new_level: newLevel,
+        await ext.hook('level_travel', { from: oldUz, new_level: newLevel,
             to: { dnum: u.uz.dnum, dlevel: u.uz.dlevel, x: u.ux, y: u.uy } });
 }
 
@@ -3350,7 +3350,7 @@ export async function deferred_goto() {
  * can stand on it, and else on the nearest square where he can (enexto). */
 async function transfer_landing(x, y) {
     const u = game.u, from = [u.ux, u.uy], typ = game.level.at(x, y).typ;
-    if (m_at(x, y) || !(ACCESSIBLE(typ) || (IS_POOL(typ) && ext_float_at(x, y)))) {
+    if (m_at(x, y) || !(ACCESSIBLE(typ) || (IS_POOL(typ) && ext.float_at(x, y)))) {
         const near = enexto_out(x, y, null);
         if (!near) return lifecycle_impossible('extension hero transfer could not use its requested landing');
         ({ x, y } = near);
@@ -3583,7 +3583,7 @@ export async function doup() {
     if (!stway || (stway && !stway.up)) {
         /* do.c:1314: no way up here; an extension module's hero_climb
          * listener may make something of the attempt, for a turn. */
-        if (await ext_hook('hero_climb', { at: { x: u.ux, y: u.uy }, level: ext_level_id() }) === false) {
+        if (await ext.hook('hero_climb', { at: { x: u.ux, y: u.uy }, level: ext.level_id() }) === false) {
             g.context.move = 1;
             return ECMD_TIME;
         }

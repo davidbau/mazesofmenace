@@ -1,13 +1,12 @@
 // Phase II extension & Livesnap hooks (API.md Section 2 & 3, FIELDS.md):
-//   - `fixed` module objects: can_carry() returns 0 and meatobj() skips `ext_obj(otmp)?.fixed`.
-//   - `monster_lifesave` / `monster_killed`: lifesaved_monster() invokes `ext_monster_hook('monster_lifesave', mon)`
+//   - `fixed` module objects: can_carry() returns 0 and meatobj() skips `ext.obj(otmp)?.fixed`.
+//   - `monster_lifesave` / `monster_killed`: lifesaved_monster() invokes `ext.monster_hook('monster_lifesave', mon)`
 //     when mlifesaver() finds no amulet; mondead() / xkilled() invoke `monster_killed`.
 //   - Livesnap derivation: adj_erinys(abuse) is called by js/livesnap.js importRecord().
-import { object_material } from './mkobj_erosion_meta.js';
+import * as ext from './ext.js';
 import { discard_minvent, obj_nexto } from './mkobj.js';
 import { stateRoot } from './state.js';
 // mon.js — C ref: mon.c.
-import { ext_monster_hook, ext_obj } from './ext_host.js';
 import { obj_resists } from './zap.js';
 import { adjalign } from './attrib.js';
 import { SetVoice, flooreffects_obj_meld, flooreffects_obj_nexto_xy, flooreffects_pudding_merge_message, is_mines_prize, is_soko_prize } from './cmd.js';
@@ -22,7 +21,7 @@ import { mwelded } from './wield.js';
 import { flooreffects } from './do.js';
 import { ALLOW_ALL, ALLOW_BARS, ALLOW_DIG, ALLOW_M, ALLOW_MDISP, ALLOW_ROCK, ALLOW_SANCT, ALLOW_SSM, ALLOW_TM, ALLOW_TRAPS, ALLOW_U, ALLOW_WALL, ARTICLE_A, ARTICLE_NONE, ARTICLE_THE, ARTICLE_YOUR, BOLT_LIM, BUSTDOOR, COLNO, CORPSTAT_BURIED, CORPSTAT_FEMALE, CORPSTAT_INIT, CORPSTAT_MALE, CORPSTAT_NONE, CORPSTAT_SPE_VAL, DB_LAVA, DB_MOAT, DB_UNDER, DISMOUNT_GENERIC, DISPLACED, DRAWBRIDGE_UP, D_BROKEN, D_CLOSED, D_LOCKED, EXPL_FIERY, FIRE_RES, FLYING, FOUNTAIN, HATCH_EGG, HEADSTONE, INVIS, IRONBARS, IS_DOOR, IS_OBSTRUCTED, IS_TREE, IS_WATERWALL, In_endgame, Is_earthlevel, Is_juiblex_level, Is_rogue_level, Is_stronghold, Is_waterlevel, LAVAPOOL, LAVAWALL, LEVITATION, LOW_PM, LS_MONSTER, MAGICAL_BREATHING, M_AP_MONSTER, M_AP_NOTHING, M_AP_TYPMASK, HALLUC as MK_HALLUC, INVIS as MK_INVIS, TELEPAT as MK_TELEPAT, MOAT, MON_DETACH, MON_ENDGAME_FREE, MON_FLOOR, M_POISONGAS_BAD, M_POISONGAS_MINOR, M_POISONGAS_OK, NC_SHOW_MSG, NC_VIA_WAND_OR_SPELL, NO_NC_FLAGS, NEED_WEAPON, NOGARLIC, NOTONL, NO_WEAPON_WANTED, OPENDOOR, PLNMSG_GROWL, PLNMSG_HIDE_UNDER, POISON_RES, POOL, RLOC_NOMSG, ROOM, ROWNO, SHOPBASE, STONE, STONE_RES, STRAT_CLOSE, STRAT_WAITFORU, SUPPRESS_SADDLE, TAINT_AGE, TELEP_TRAP, TEMPLE, TRAPNUM, UNLOCKDOOR, Upolyd, WATER, W_AMUL, W_ARM, W_ARMG, W_ARMS, W_NONDIGGABLE, XKILL_NOMSG, engulfing_u, is_pit, ismnum, isok, u_at, MSLOW } from './const.js';
 import { bury_an_obj, is_pick } from './dig.js';
-import { TERRAIN_FALLOUT_MASK, candrown_vs_liquid, mon_offmap, nonflyer_vs_liquid } from './const.js';
+import { TERRAIN_FALLOUT_MASK, candrown_vs_liquid, mon_offmap, live_on_map, nonflyer_vs_liquid } from './const.js';
 import { Flying, Levitation } from './do_wear.js';
 import { unpunish } from './read.js';
 import { Deaf as Deaf_live, GLYPHCLS_INVIS, canseemon, canspotmon, newsym, sensemon, swallowed, unmap_object } from './display.js';
@@ -1568,7 +1567,7 @@ export async function meatobj(mtmp) {
         otmp2 = otmp.nexthere;
 
         /* avoid special items */
-        if (is_mines_prize(otmp) || is_soko_prize(otmp) || ext_obj(otmp)?.fixed)
+        if (is_mines_prize(otmp) || is_soko_prize(otmp) || ext.obj(otmp)?.fixed)
             continue;
 
         /* touch sensitive items */
@@ -1829,7 +1828,7 @@ export async function m_consume_obj(mtmp, otmp) {
 
     /* C: non-pets heal by the raw objects[].oc_weight column. */
     if (!ispet && (mtmp.mhp | 0) < (mtmp.mhpmax | 0))
-        healmon(mtmp, ext_obj(otmp)?.weight ?? (OC_WEIGHT[otmp.otyp | 0] | 0), 0);
+        healmon(mtmp, ext.obj(otmp)?.weight ?? (OC_WEIGHT[otmp.otyp | 0] | 0), 0);
 
     if (Has_contents(otmp))
         await meatbox_consume(mtmp, otmp);
@@ -1992,7 +1991,7 @@ export async function lifesaved_monster(mon) {
     if (!amulet) {
         /* mon.c:2857: no amulet.  An extension module's monster_lifesave
          * listener may save the monster in its place, in its own words. */
-        if (await ext_monster_hook('monster_lifesave', mon) === true) {
+        if (await ext.monster_hook('monster_lifesave', mon) === true) {
             mon.mcanmove = 1;
             mon.mfrozen = 0;
             mon.mhpmax = Math.max(mon.mhpmax | 0, 10);
@@ -3874,7 +3873,7 @@ async function m_restartcham(mon) {
 export async function restartcham() {
     for (let mon = game.fmon, next; mon; mon = next) {
         next = mon.nmon;
-        if ((mon.mhp | 0) < 1 || mon_offmap(mon))
+        if (!live_on_map(mon))
             continue;
         await m_restartcham(mon);
     }
@@ -3885,7 +3884,7 @@ export async function rescham() {
      * before the next monster; the general iter_mons has synchronous callers. */
     for (let mon = game.fmon, next; mon; mon = next) {
         next = mon.nmon;
-        if ((mon.mhp | 0) < 1 || mon_offmap(mon))
+        if (!live_on_map(mon))
             continue;
         await normal_shape(mon);
     }
@@ -4985,7 +4984,7 @@ export async function mpickgold(grd) {
     const gold = g_at(grd.mx | 0, grd.my | 0);
     if (!gold)
         return;
-    const mat_idx = game._objMaterials?.[gold.otyp] ?? object_material(gold);
+    const mat_idx = game._objMaterials?.[gold.otyp] ?? ext.material(gold);
     obj_extract_self(gold);
     await add_to_minv(grd, gold);
     if (cansee(grd.mx | 0, grd.my | 0)) {
@@ -5092,7 +5091,7 @@ export function can_carry(mtmp, otmp) {
     const newload = obj_weight(otmp);
 
     /* C: notake(mdat) → can't carry anything */
-    if ((mflags1 & M1_NOTAKE) || ext_obj(otmp)?.fixed)
+    if ((mflags1 & M1_NOTAKE) || ext.obj(otmp)?.fixed)
         return 0;
 
     if (otyp === CORPSE_OTYP) {
@@ -5107,7 +5106,7 @@ export function can_carry(mtmp, otmp) {
     /* objects[otyp].oc_material: MKOBJ_OC_MATERIAL is the RUNTIME table --
      * o_init.js shuffle writes the swapped materials back into it
      * (C o_init.c:141-146), so a shuffled silver appearance is seen here. */
-    if ((object_material(otmp) === SILVER_DM) && mon_hates_silver(mtmp)
+    if ((ext.material(otmp) === SILVER_DM) && mon_hates_silver(mtmp)
         && (otyp !== BELL_OF_OPENING_DM
             || (((mtmp.data?.mflags3 | 0) & M3_COVETOUS_DM) === 0 /* !is_covetous */)))
         return 0;
@@ -6380,7 +6379,7 @@ async function _xkilled_adjust_alignment(mtmp, mndx) {
             const guardnum = quest_info(MS_GUARDIAN) | 0;
             for (let m = game.fmon, next; m; m = next) {
                 next = m.nmon; // C mon.c:4532: cache before setmangry can change the chain.
-                if ((m.mhp | 0) < 1 || mon_offmap(m)) continue; /* DEADMONSTER || mon_offmap */
+                if (!live_on_map(m)) continue; /* DEADMONSTER || mon_offmap */
                 if ((m.data?.pmidx | 0) === guardnum)
                     await setmangry(m, true);
             }
@@ -6429,7 +6428,7 @@ async function _xkilled_adjust_alignment(mtmp, mndx) {
     /* C mon.c:3714-3715 — malign was already adjusted for u.ualign.type and
      * randomization; apply it.  Fires for EVERY kill. */
     adjalign(mtmp.malign | 0);
-    await ext_monster_hook('monster_killed', mtmp, { how: 'hero' });
+    await ext.monster_hook('monster_killed', mtmp, { how: 'hero' });
 }
 
 const A_NONE_U = -128; /* align.h:19 */
@@ -6471,7 +6470,7 @@ export async function monkilled(mon, msg, adtyp) {
             : adtyp === AD_DCAY && completelyrots(pd) ? 'rot' : null;
         if (rxt) await pline('May %s %s in peace.', noit_mon_nam(mon), rxt);
     }
-    await ext_monster_hook('monster_killed', mon, { how: 'other' }); /* mon.c:3428 */
+    await ext.monster_hook('monster_killed', mon, { how: 'other' }); /* mon.c:3428 */
 }
 
 const AD_RBRE = 242; /* monattk.h:89 */

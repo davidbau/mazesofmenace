@@ -1,4 +1,4 @@
-import { object_material } from './mkobj_erosion_meta.js';
+import * as ext from './ext.js';
 // @ts-nocheck
 import { There, pline_The } from './pline.js';
 // polyself.c — hero polymorph (poly_self / polyself / polymon / newman / set_uasmon).
@@ -329,6 +329,13 @@ function polysense(mndx) {
  * saved value no longer matches has been re-entered by another form change. */
 let heroFormGeneration = 0;
 
+// A nested effect can change the hero and then restore the same species.
+// Check the generation, since comparing the species would miss that case.
+function trackHeroForm() {
+    const initial = heroFormGeneration;
+    return () => heroFormGeneration !== initial;
+}
+
 // ── C polyself.c:38 set_uasmon() — set youmonst.data to the new form. ─────────
 // RNG-free (float_vs_flight/polysense draw none on this path).
 export function set_uasmon() {
@@ -579,7 +586,7 @@ export async function polymon(mntmp) {
     u.umonnum = mntmp;
     set_uasmon();
     uasmon_light(old_light);
-    const formGenerationAtStart = heroFormGeneration, formChangedDuringReentrantEffect = () => heroFormGeneration !== formGenerationAtStart;
+    const formChanged = trackHeroForm();
 
     // C polyself.c:818-833 — newMaxStr; strongmonst sets ABASE=AMAX, else cap.
     const newMaxStr = uasmon_maxStr(mntmp, ptr);
@@ -655,7 +662,7 @@ export async function polymon(mntmp) {
     /* C polyself.c:916-927: the calls from here on can re-enter a form change
      * (rehumanize() through losehp(), polymon() through petrification); stop
      * at each such boundary rather than configure a form the hero has lost. */
-    if (formChangedDuringReentrantEffect()) return 1;
+    if (formChanged()) return 1;
     find_ac();
     // C polyself.c:892-894 — recheck hiding under objects with the new body;
     // don't auto-hide a hero who wasn't already hiding under something.
@@ -703,7 +710,7 @@ export async function polymon(mntmp) {
                 await pline(`${canspotmon(swallower) ? Monnam(swallower) : ustuckNam} can no longer contain you.`);
             await expels_gu(swallower, swallower.data?.pmidx, !newUnsolid);
             was_expelled = true;
-            if (formChangedDuringReentrantEffect()) return 1;
+            if (formChanged()) return 1;
         }
     } else if (u.ustuck && !sticking
                && (sticks(ptr) || ((ptr.mflags1 & 0x00100000) !== 0))) {
@@ -729,7 +736,7 @@ export async function polymon(mntmp) {
     }
     if (u.usteed && !_can_ride_poly(ptr, u.usteed))
         await dismount_steed_real(DISMOUNT_POLY);
-    if (formChangedDuringReentrantEffect()) return 1;
+    if (formChanged()) return 1;
 
     // C polyself.c:967 find_ac() (repeated).
     find_ac();
@@ -742,7 +749,7 @@ export async function polymon(mntmp) {
     if (((!levitating && !u.ustuck && !flying && is_pool_or_lava(u.ux, u.uy))
          || (u.uinwater && !swimming)) && !was_expelled)
         await spoteffects(true);
-    if (formChangedDuringReentrantEffect()) return 1;
+    if (formChanged()) return 1;
     const ydat = g.youmonst.data;
     const newUnsolid = (ydat.mflags1 & 0x00100000) !== 0; /* M1_UNSOLID */
     const newWhirly = _is_whirly(ydat);
@@ -800,7 +807,7 @@ export async function polymon(mntmp) {
     // losing stone resistance while wielding a cockatrice corpse can petrify
     // the hero (or life-saving can unwield it).
     await retouch_equipment(2);
-    if (formChangedDuringReentrantEffect()) return 1;
+    if (formChanged()) return 1;
     if (!u.uarmg)
         await selftouch(NO_LONGER_PETRIFY_RESISTANT);
 
@@ -873,7 +880,7 @@ async function break_armor() {
     const g = game;
     const u = g.u;
     const uptr = g.youmonst.data;
-    const formGenerationAtStart = heroFormGeneration, formChangedDuringReentrantEffect = () => heroFormGeneration !== formGenerationAtStart;
+    const formChanged = trackHeroForm();
 
     if (breakarm(uptr)) {
         let otmp = u.uarm;
@@ -969,7 +976,7 @@ async function break_armor() {
         }
         /* C polyself.c:1306-1315: drop_weapon() can end an invoked levitation
          * and revert the form; every test below asks about the lost 'uptr'. */
-        if (formChangedDuringReentrantEffect()) return;
+        if (formChanged()) return;
         otmp = u.uarms;
         if (otmp) {
             await pline('You can no longer hold your shield!');
@@ -985,7 +992,7 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
-    if (formChangedDuringReentrantEffect()) return;
+    if (formChanged()) return;
     if (_nohands(uptr) || _verysmall(uptr) || _slithy(uptr) || (uptr.mlet | 0) === S_CENTAUR) {
         const otmp = u.uarmf;
         if (otmp) {
@@ -999,7 +1006,7 @@ async function break_armor() {
         }
     }
     /* eyewear shouldn't stay worn without a head to wear it on */
-    if (formChangedDuringReentrantEffect()) return; /* Boots_off() -> spoteffects() is another re-entrant boundary */
+    if (formChanged()) return; /* Boots_off() -> spoteffects() is another re-entrant boundary */
     if (u.ublindf && !_has_head(uptr)) {
         const eyewearObj = u.ublindf;
         let eyewear = simpleonames(eyewearObj);
@@ -1123,7 +1130,7 @@ const _is_vampire = (ptr) => (ptr.mlet | 0) === S_VAMPIRE_LET;
 function is_flimsy(otmp) {
     const RUBBER_HOSE = 78;
     const LEATHER = 7;
-    return object_material(otmp) <= LEATHER || (otmp.otyp | 0) === RUBBER_HOSE;
+    return ext.material(otmp) <= LEATHER || (otmp.otyp | 0) === RUBBER_HOSE;
 }
 /* C objects.h oc_skill range P_SHORT_SWORD(4)..P_SABER(10) within WEAPON_CLASS. */
 function is_sword(otmp) {

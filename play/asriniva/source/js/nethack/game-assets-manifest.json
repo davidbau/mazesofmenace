@@ -960,7 +960,7 @@
     "preparedPristineDifferencesSha256": "0c5ecda6f3dcc297239cf8ede9fc1dc40d9c456c13588851115cf8c1abe09acd",
     "exporterSha256": "a0ee75d396074fe6c95ce309327c84300036a080885b7ca13db04396b4cbd18b",
     "originalCBuilderSha256": "e213ad0460e54ce445958cafff2e3fe4668bfe45002b9e3b4136c562706d2998",
-    "loaderSha256": "ad729bcac618e4ca485c5fac90bae261483a5b02c35318cb3d7016bbf5329858",
+    "loaderSha256": "daa9591de6bb8bc97a471b29a1c05c56664ae2390d4210873258bf48a32eccdb",
     "phase2": "Text changes from the f08b2abe3 recorder install; nhcore.lua and nhlib.lua retain their prepared Phase I header lines."
   },
   "licenses": {

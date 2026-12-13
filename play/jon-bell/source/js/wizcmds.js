@@ -1,5 +1,4 @@
-import { object_material } from './mkobj_erosion_meta.js';
-import { ext_level_name } from './ext_host.js';
+import * as ext from './ext.js';
 import { menuitem_invert_test } from './windows.js';
 import { MENU_ITEMFLAGS_SKIPINVERT } from './const.js';
 import { TERRAIN_FALLOUT_MASK } from './const.js';
@@ -430,7 +429,7 @@ export async function touch_artifact_youmonst(otmp) {
         /* C artifact.c:953 */
         let dmg = d(_ta_Antimagic() ? 2 : 4, self_willed ? 10 : 4);
         /* C artifact.c:955-956 — half (maybe quarter) of the silver bonus. */
-        if (object_material(otmp) === SILVER_MATERIAL && _ta_Hate_silver()) {
+        if (ext.material(otmp) === SILVER_MATERIAL && _ta_Hate_silver()) {
             const tmp = rnd(10);
             dmg += _ta_Maybe_Half_Phys(tmp);
         }
@@ -2581,7 +2580,7 @@ async function print_dungeon_text() {
         for (const slev of spLevchn) {
             if (slev.dlevel.dnum !== i) continue;
             print_branch(win, i, last_level, slev.dlevel.dlevel, false, null, branches, dungeonsFull, end1_dnum);
-            let lbuf = `${_pd_chr_u_on_lvl(slev.dlevel)} ${ext_level_name(slev.proto)}: `
+            let lbuf = `${_pd_chr_u_on_lvl(slev.dlevel)} ${ext.level_name(slev.proto)}: `
                 + `${_pd_depth(slev.dlevel, dungeonsFull)}`;
             if (Is_stronghold(slev.dlevel))
                 lbuf += ` (tune ${g._tune || ''})`;

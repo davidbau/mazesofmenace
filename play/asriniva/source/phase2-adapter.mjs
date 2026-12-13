@@ -108,7 +108,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (spaced) spacedCommands.set(point, { ...captured, extra:spaced.extra });
         // Counts and prompts change how often we capture. Keep the older
         // checkpoints spread across the retained moves regardless of that rate.
-        const intervals = moduleSession ? Math.min(25, Math.max(12, Math.ceil(limit / 7)))
+        const intervals = moduleSession ? Math.max(12, Math.ceil(limit / 7))
             : Math.min(12, Math.max(6, Math.ceil(limit / 20)));
         const cutoff = history[position - Math.ceil(limit / intervals)];
         let oldestExtra;

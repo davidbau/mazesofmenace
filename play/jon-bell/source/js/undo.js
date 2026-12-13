@@ -16,7 +16,7 @@
 import { game } from './gstate.js';
 
 const CTRL_Y = 0x19, CTRL_Z = 0x1a;
-const CANCEL = Symbol('cancel'), GAME_PROMPT = null;
+const CANCEL = Symbol('cancel');
 let request = null;
 // Only the argument after the verb counts. Leave an invalid or disabled
 // counted form intact for cmd.js to report as an unknown command.
@@ -40,7 +40,7 @@ export const clearHistoryRequest = () => { request = null; };
 export class UndoHistory {
     points = [];
     cursor = -1;
-    prefix = GAME_PROMPT; // '' at a fresh boundary, digits or keypad n while counting
+    prefix = null; // null inside a command, '' at its boundary, digits or keypad n while counting
     keySent = false; // whether the current command has received a key
     live = true; // false until the adapter reinstalls the selected frame
     frame = null;
@@ -64,8 +64,8 @@ export class UndoHistory {
     // belong to that reader until it returns to a command boundary.
     rawUndoMoves(code) {
         const count = this.prefix;
-        this.prefix = GAME_PROMPT;
-        if (count === GAME_PROMPT) return;
+        this.prefix = null;
+        if (count === null) return;
         const { undoKey, numberPad } = this.point;
         if (code === undoKey) {
             const digits = numberPad ? count.slice(1) : count;
@@ -93,21 +93,19 @@ export class UndoHistory {
         clearHistoryRequest();
         if (moves !== null) return this.seek(moves);
 
-        if (cancelled) return this.replacePoint(observation);
-
-        // Every other command commits a move, even a free redraw or an
-        // unknown command. Disabled Undo still records moves.
-        this.cursor++;
-        this.points.length = this.cursor;
-        storage?.discardRedo();
-        if (this.cursor === this.maxPoints) {
-            this.points.shift();
-            this.cursor--;
+        // A cancellation at the tip replaces the point in place. Every other
+        // command commits a move, even a free redraw or an unknown command.
+        // Disabled Undo still records moves.
+        if (!cancelled) {
+            this.cursor++;
+            this.points.length = this.cursor;
+            storage?.discardRedo();
+            if (this.cursor === this.maxPoints) {
+                this.points.shift();
+                this.cursor--;
+            }
         }
-        return this.replacePoint(observation);
-    }
 
-    replacePoint(observation) {
         // The reached point owns its bindings. Undoing an options change
         // can disable seeking again. With number_pad -1, ^Y undoes and
         // ^Z passes to the game. Menus always read their own keys.

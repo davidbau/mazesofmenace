@@ -1,4 +1,4 @@
-import { object_material } from './mkobj_erosion_meta.js';
+import * as ext from './ext.js';
 import { in_rooms } from './hack.js';
 import { cmd_from_dir, movecmd, dxdy_moveok, revive_nasty } from './cmd.js';
 import { obj_to_any } from './hack.js';
@@ -37,7 +37,6 @@ import { unblock_point, does_block, Blind, vision_recalc } from './vision.js';
 import { scatter } from './explode.js';
 import { MAY_HIT, Is_stronghold, MM_NOMSG } from './const.js';
 import { b_trapped } from './trap.js';
-import { ext_door } from './ext_host.js';
 import { NO_PART } from './const.js';
 import { acurr, exercise, adjalign } from './attrib.js';
 import { acurrstr } from './dokick.js';
@@ -1262,7 +1261,7 @@ export async function dig() {
             unblock_point(dpx, dpy);
         feel_newsym(dpx, dpy);
         if (digtxt && !d.quiet) { /* a door_message when the line tells of a door */
-            if (/door/.test(digtxt)) ext_door(dpx, dpy, 'broken', 'dig');
+            if (/door/.test(digtxt)) ext.door(dpx, dpy, 'broken', 'dig');
             await pline(digtxt);
         }
         if (dmgtxt)
@@ -1276,7 +1275,7 @@ export async function dig() {
         /* C dig.c:534-539 — destroying a trapped door sets off its blast. */
         if (IS_DOOR(lev.typ) && (lev.doormask & D_TRAPPED)) {
             lev.doormask = D_NODOOR;
-            await ext_door(dpx, dpy, 'trapped', 'dig', b_trapped, 'door', NO_PART);
+            await ext.door(dpx, dpy, 'trapped', 'dig', b_trapped, 'door', NO_PART);
             recalc_block_point(dpx, dpy);
             newsym(dpx, dpy);
         }
@@ -1768,7 +1767,7 @@ function findBallChain() {
 
 // C objclass.h:193 is_organic(otmp) := objects[otmp->otyp].oc_material <= WOOD.
 function is_organic(otmp) {
-    return object_material(otmp) <= WOOD;
+    return ext.material(otmp) <= WOOD;
 }
 
 
@@ -2474,7 +2473,7 @@ export async function zap_dig() {
             if (room.typ === SDOOR)
                 room.typ = DOOR;                    /* C dig.c:1674-1675 */
             else if (cansee(zx, zy)) {
-                ext_door(zx, zy, 'razed', 'magic');
+                ext.door(zx, zy, 'razed', 'magic');
                 await pline('The door is razed!');  /* C dig.c:1676-1677 */
             }
             await watch_dig(null, zx, zy, true);    /* C dig.c:1678 */

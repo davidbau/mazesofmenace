@@ -62,8 +62,9 @@ export function enableCommands(environment, layouts) {
         const prior = changes.get(key), layout = environment.commandBindingLayout(key);
         const active = previous ? Number(ctypes.getField('Cmd_bind', previous, 'cmd', 'struct ext_func_tab *')) : 0;
         const original = prior && (layout === prior.layout || active === prior.command) ? prior.original : active;
-        if (original === command) changes.delete(key);
-        else changes.set(key, {original, command, layout});
+        const moved = prior?.moved || (!previous && command && original);
+        if (original === command && !moved) changes.delete(key);
+        else changes.set(key, {original, command, layout, ...(moved && {moved:true})});
     };
     nativeStateFor(environment).repeatCommands = group.services.repeatCommands;
     environment.repeatCommandEntries = () => group.services.repeatCommands.entries;

@@ -1,7 +1,7 @@
 // @ts-nocheck
 // teleport.c — collect_coords, enexto_core (C ref: teleport.c:86-275, 578-713).
 // @ts-nocheck — js sibling imports.
-import { ext_level_name } from './ext_host.js';
+import * as ext from './ext.js';
 import { BOULDER } from './const.js';
 import { pushRngLogEntry } from './rng.js';
 import { rn2, rnd } from './rnd.js';
@@ -2602,7 +2602,7 @@ async function print_dungeon_menu() {
         for (const slev of spLevchn) {
             if (slev.dlevel.dnum !== i) continue;
             print_branch(0, i, last_level, slev.dlevel.dlevel, true, tport_menu, branches, dungeonsFull, null);
-            let lbuf = `${_pd_chr_u_on_lvl(slev.dlevel)} ${ext_level_name(slev.proto)}: ${_pd_depth(slev.dlevel, dungeonsFull)}`;
+            let lbuf = `${_pd_chr_u_on_lvl(slev.dlevel)} ${ext.level_name(slev.proto)}: ${_pd_depth(slev.dlevel, dungeonsFull)}`;
             if (Is_stronghold(slev.dlevel))
                 lbuf += ` (tune ${g._tune || ''})`;
             tport_menu(lbuf, slev.dlevel, _pd_unreachable_level(slev.dlevel, unplaced));

@@ -1,9 +1,8 @@
-import { object_material } from './mkobj_erosion_meta.js';
+import { object_material, ext_obj, Is_container } from './ext_host.js';
 // @ts-nocheck
 // shk.js — Shopkeeper AI and commerce.
 // C ref: nethack-c/src/shk.c
 
-import { ext_obj, Is_container } from './ext_host.js';
 import { nh_qsort } from './nhsort.js';
 import { nh_delay_output } from './animframes.js';
 import { verbalize } from './pline.js';
@@ -83,7 +82,7 @@ import { getpos } from './getpos.js';
 import { um_dist } from './apply.js';
 import { carrying, count_unpaid, currency, merge_choice } from './invent.js';
 import { getobj } from './invent.js';
-import { GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, GETOBJ_SUGGEST, mon_offmap } from './const.js';
+import { GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, GETOBJ_SUGGEST, live_on_map } from './const.js';
 import { record_achievement } from './insight.js';
 import { dropy, obj_no_longer_held } from './do.js';
 import { dbase_display_window as dbase_display_window_cmd } from './cmd.js';
@@ -1943,45 +1942,47 @@ export async function stolen_container(obj, shkp, price = 0, ininv = false) {
 /* C shk.c:3760 stolen_value().  The bill mutation happens before credit and
  * anger accounting, matching C's ordering; callers which need the displayed
  * warning must await this because the shared message helpers are async. */
-export async function stolen_value(stolenObject, x, y, peaceful, silent) {
-    if (!stolenObject) return 0;
+export async function stolen_value(obj, x, y, peaceful, silent) {
+    if (!obj) return 0;
     let value = 0;
     let gvalue = 0;
     let billamt = 0;
-    const owner = await find_objowner(stolenObject, x | 0, y | 0);
+    const owner = await find_objowner(obj, x | 0, y | 0);
     const rooms = in_rooms(x | 0, y | 0, SHOPBASE);
     const roomno = owner ? (ESHK(owner)?.shoproom | 0) : (rooms[0] | 0);
-    const wasUnpaid = !!stolenObject.unpaid;
-    const cCount = Has_contents(stolenObject)
-        ? count_contents(stolenObject, true, false, true, false) : 0;
-    const uCount = Has_contents(stolenObject)
-        ? count_contents(stolenObject, true, false, false, false) : 0;
+    const wasUnpaid = !!obj.unpaid;
+    const cCount = Has_contents(obj)
+        ? count_contents(obj, true, false, true, false) : 0;
+    const uCount = Has_contents(obj)
+        ? count_contents(obj, true, false, false, false) : 0;
 
     const billOwner = { value: null };
-    const isBillable = await billable(billOwner, stolenObject, roomno, true);
+    const isBillable = await billable(billOwner, obj, roomno, true);
     let shkp = billOwner.value;
     let bp = null;
     if (!isBillable) {
-        bp = (await onbill(stolenObject, shkp, false));
+        bp = (await onbill(obj, shkp, false));
         if (bp) {
-            shkp = billOwner.value || (await find_objowner(stolenObject, x | 0, y | 0));
+            shkp = billOwner.value || (await find_objowner(obj, x | 0, y | 0));
             billamt = (bp.bquan | 0) * (bp.price | 0);
-            if (shkp) await sub_one_frombill(stolenObject, shkp);
+            if (shkp) await sub_one_frombill(obj, shkp);
         }
         if (!bp && !uCount) return 0;
     }
     if (!shkp) return 0;
 
-    if ((stolenObject.oclass | 0) === COIN_CLASS) {
-        gvalue += stolenObject.quan | 0;
+    if ((obj.oclass | 0) === COIN_CLASS) {
+        gvalue += obj.quan | 0;
     } else {
         if (billamt) value += billamt;
-        else if (!stolenObject.no_charge)
-            value += get_pricing_units(stolenObject) * get_cost(stolenObject, shkp);
-        if (Has_contents(stolenObject)) {
-            const containerOnPerson = (stolenObject.where | 0) === OBJ_INVENT;
-            value += (await stolen_container(stolenObject, shkp, 0, containerOnPerson));
-            if (!containerOnPerson) gvalue += contained_gold(stolenObject, true);
+        else if (!obj.no_charge)
+            value += get_pricing_units(obj) * get_cost(obj, shkp);
+        if (Has_contents(obj)) {
+            // Only inventory counts as carried. A detached container (OBJ_FREE)
+            // still contributes its gold to the value of the theft.
+            const containerOnPerson = (obj.where | 0) === OBJ_INVENT;
+            value += (await stolen_container(obj, shkp, 0, containerOnPerson));
+            if (!containerOnPerson) gvalue += contained_gold(obj, true);
         }
     }
     if ((gvalue + value) === 0) return 0;
@@ -2006,7 +2007,7 @@ export async function stolen_value(stolenObject, x, y, peaceful, silent) {
             const still = creditUse ? 'still ' : '';
             let text = `${still}owe ${shkname(shkp)} ${value} ${currency(value)}`;
             if (uCount) text += ` for ${wasUnpaid ? 'it and ' : ''}${cCount > uCount ? 'some of ' : ''}its contents`;
-            else if ((stolenObject.oclass | 0) !== COIN_CLASS) text += ` for ${stolenObject.quan > 1 ? 'them' : 'it'}`;
+            else if ((obj.oclass | 0) !== COIN_CLASS) text += ` for ${obj.quan > 1 ? 'them' : 'it'}`;
             await You_real(`${text}!`);
         }
     } else {
@@ -3603,6 +3604,9 @@ function discard_damage_struct(damg) {
 }
 function helpless(shkp) { return !!(shkp.msleeping || !shkp.mcanmove); }
 export async function inherits(shkp, numsk, croaked, silently) {
+    // All inheritance messages flush dirty status before printing, unless
+    // the message would be suppressed. Ordinary shop chatter uses plain pline.
+    const pline = pline_with_status_flush;
     const g = game;
     const u = g.u || {};
     let loss = 0;
@@ -3627,7 +3631,7 @@ export async function inherits(shkp, numsk, croaked, silently) {
                  * numeric HEAD=8 bodypart_types enum value, which the throw-
                  * away stub masked (it ignored its part argument entirely). */
                 takes = `, shakes ${noit_mhis(shkp)} ${mbodypart(shkp, HEAD)},`;
-            await _shk_pline("%s %slooks at your corpse%s and %s.", Shknam(shkp),
+            await pline("%s %slooks at your corpse%s and %s.", Shknam(shkp),
                   helpless(shkp) ? 'wakes up, ' : '',
                   takes, !inhishop(shkp) ? 'disappears' : 'sighs');
         }
@@ -3642,7 +3646,7 @@ export async function inherits(shkp, numsk, croaked, silently) {
         && !eshkp.following && (u.ugrave_arise | 0) < LOW_PM_SHK) {
         taken = !!g.invent;
         if (taken && !silently) {
-            await _shk_pline('%s gratefully inherits all your possessions.', Shknam(shkp));
+            await pline('%s gratefully inherits all your possessions.', Shknam(shkp));
         }
         return await _inherits_clear(shkp, taken);
     }
@@ -3677,14 +3681,14 @@ export async function inherits(shkp, numsk, croaked, silently) {
                 if (game.disp) game.disp.botl = true;
             }
             if (!silently) {
-                await _shk_pline('%s %s all your possessions.', Shknam(shkp), takes);
+                await pline('%s %s all your possessions.', Shknam(shkp), takes);
             }
             taken = true;
         } else {
             await money2mon(shkp, loss);
             if (game.disp) game.disp.botl = true;
             if (!silently) {
-                await _shk_pline('%s %s the %ld %s %sowed %s.', Shknam(shkp), takes, loss,
+                await pline('%s %s the %ld %s %sowed %s.', Shknam(shkp), takes, loss,
                       currency(loss),
                       (String(eshkp.customer || '').slice(0, PL_NSIZ)
                        !== String(g.plname ?? g.u?.plname ?? '').slice(0, PL_NSIZ))
@@ -3716,7 +3720,7 @@ async function _inherits_clear(shkp, taken) {
         set_repo_loc(shkp);
     return taken;
 }
-async function _shk_pline(fmt, ...args) {
+async function pline_with_status_flush(fmt, ...args) {
     if (!msgtype_suppressed(nh_sprintf(fmt, ...args)))
         await _shk_vpline_flush();
     await pline(fmt, ...args);
@@ -4835,14 +4839,15 @@ export async function onbill(obj, shkp, silent) {
  * old and newly computed prices.  A nonzero positive amount is another
  * increase-only quote; a negative amount is the special exact-price form
  * used by bill_dummy_object() to preserve the pre-alteration cost. */
-export async function alter_cost(pricedObject, requestedPrice) {
-    for (let billingShopkeeper = next_shkp(game.fmon, true); billingShopkeeper;
-         billingShopkeeper = next_shkp(billingShopkeeper.nmon, true)) {
-        const billEntry = await onbill(pricedObject, billingShopkeeper, true);
+export async function alter_cost(obj, amt) {
+    // As in onbill, shkp is the shopkeeper and ESHK(shkp) holds the bill.
+    for (let shkp = next_shkp(game.fmon, true); shkp;
+         shkp = next_shkp(shkp.nmon, true)) {
+        const billEntry = await onbill(obj, shkp, true);
         if (!billEntry)
             continue;
-        const amount = Number(requestedPrice) || 0;
-        const newPrice = amount === 0 ? get_cost(pricedObject, billingShopkeeper)
+        const amount = Number(amt) || 0;
+        const newPrice = amount === 0 ? get_cost(obj, shkp)
             : amount < 0 ? -amount : amount;
         if (newPrice > billEntry.price || amount < 0) {
             billEntry.price = newPrice;
@@ -4857,21 +4862,21 @@ export async function alter_cost(pricedObject, requestedPrice) {
  * and re-prices the entries whose object is of type oindx (or any gem when
  * oindx is STRANGE_OBJECT).  Called by o_init.c discover_object (:489) and
  * undiscover_object (:521).  RNG-free. */
-export function repriceIdentifiedGemBillEntries(identifiedGemTypeIndex) {
-    for (let billingShopkeeper = next_shkp(game.fmon, true); billingShopkeeper;
-         billingShopkeeper = next_shkp(billingShopkeeper.nmon, true)) {
-        const shopkeeperBill = ESHK(billingShopkeeper);
-        if (!shopkeeperBill || !shopkeeperBill.bill_p) continue;
-        for (let billIndex = 0; billIndex < (shopkeeperBill.billct | 0); ++billIndex) {
-            const billEntry = shopkeeperBill.bill_p[billIndex];
+export function repriceIdentifiedGemBillEntries(oindx) {
+    for (let shkp = next_shkp(game.fmon, true); shkp;
+         shkp = next_shkp(shkp.nmon, true)) {
+        const eshkp = ESHK(shkp);
+        if (!eshkp || !eshkp.bill_p) continue;
+        for (let billIndex = 0; billIndex < (eshkp.billct | 0); ++billIndex) {
+            const billEntry = eshkp.bill_p[billIndex];
             /* used up items are on the billobjs list, which find_oid()
                doesn't search, so they won't be found and aren't repriced */
-            const billedObject = find_oid(billEntry.bo_id >>> 0);
-            if (!billedObject)
+            const obj = find_oid(billEntry.bo_id >>> 0);
+            if (!obj)
                 continue;
-            if ((identifiedGemTypeIndex | 0) !== STRANGE_OBJECT ? ((billedObject.otyp | 0) === (identifiedGemTypeIndex | 0))
-                                  : ((billedObject.oclass | 0) === GEM_CLASS_SHK))
-                billEntry.price = get_cost(billedObject, billingShopkeeper);
+            if ((oindx | 0) !== STRANGE_OBJECT ? ((obj.otyp | 0) === (oindx | 0))
+                                  : ((obj.oclass | 0) === GEM_CLASS_SHK))
+                billEntry.price = get_cost(obj, shkp);
         }
     }
 }
@@ -5393,7 +5398,7 @@ export async function make_happy_shoppers(silentkops) {
     /* C mon.c:5758 pacify_guards(): is_watch() monsters become peaceful. */
     for (let mon = game.fmon; mon; mon = mon.nmon) {
         const pm = mon.mndx ?? mon.data?.pmidx ?? mon.data?.mndx;
-        if ((mon.mhp | 0) > 0 && !mon_offmap(mon)
+        if (live_on_map(mon)
             && (pm === PM_WATCHMAN || pm === PM_WATCH_CAPTAIN))
             mon.mpeaceful = 1;
     }

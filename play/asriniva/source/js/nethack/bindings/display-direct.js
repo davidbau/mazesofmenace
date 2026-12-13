@@ -19,7 +19,7 @@ export function installDirectDisplayFields(env,memory,ptr,arena){
   const bytes=pointer?8:enumeration?enumeration.size:Number(method.match(/\d+/)[0])/8;
   const load=(at)=>{
    at=base(at);
-   const pos=at+offset,dv=arena?.view??memory();
+   const pos=at+offset,dv=arena?.memory.view??memory();
    if(!Number.isSafeInteger(pos)||pos<0)throw new RangeError('Unrepresentable C address');
    if(pos<16||pos+bytes>dv.byteLength)throw new RangeError('C memory access outside addressable range');
    return dv[method](pos,true);

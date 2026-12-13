@@ -33,7 +33,7 @@ export class RegexError extends Error {
     }
 }
 
-const DUPMAX = 255; /* RE_DUP_MAX */
+const BSD_DUPMAX = 255; /* RE_DUP_MAX */
 
 /* C-locale ctype for the [:class:] table (BSD cclass.h) */
 const isdigit = (c) => c >= 48 && c <= 57;
@@ -88,9 +88,11 @@ const GNU_ESCAPES = {
  * GNU matching semantics; keep diagnostic wording independent of that choice. */
 export function regcomp(s, glibc = true) {
     s = String(s);
-    let next = 0, groups = 0;
+    let next = 0;
+    let groups = 0;
     const closedGroups = new Set();
-    const end = s.length, dupmax = glibc ? 32767 : DUPMAX;
+    const end = s.length;
+    const DUPMAX = glibc ? 32767 : BSD_DUPMAX;
     const MORE = () => next < end;
     const MORE2 = () => next + 1 < end;
     const PEEK = () => s.charCodeAt(next);
@@ -106,7 +108,7 @@ export function regcomp(s, glibc = true) {
     function p_count() {
         let count = 0;
         while (MORE() && isdigit(PEEK())) {
-            count = Math.min(count * 10 + (GETNEXT() - 48), dupmax + 1);
+            count = Math.min(count * 10 + (GETNEXT() - 48), DUPMAX + 1);
         }
         return count;
     }
@@ -116,7 +118,7 @@ export function regcomp(s, glibc = true) {
         let count2 = count;
         if (EAT(',')) count2 = (MORE() && isdigit(PEEK())) ? p_count() : Infinity;
         REQUIRE(count <= count2, REG_BADBR);
-        REQUIRE(count <= dupmax && (count2 === Infinity || count2 <= dupmax), REG_BADMAX);
+        REQUIRE(count <= DUPMAX && (count2 === Infinity || count2 <= DUPMAX), REG_BADMAX);
         REQUIRE(MORE(), REG_EBRACE);
         REQUIRE(EAT('}'), REG_BADBR);
         return `{${count},${count2 === Infinity ? '' : count2}}`;

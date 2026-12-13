@@ -66,7 +66,9 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
     }
     // Each value is already a private JSON copy. Detach the module's keys on its first write after capture.
     function writeState(id, key, value) {
-        const data = states.get(id);
+        const data = states.get(id), previous = data[key];
+        if (Object.hasOwn(data, key) && (Object.is(previous, value) ||
+            (Array.isArray(value) && !value.length && Array.isArray(previous) && !previous.length))) return;
         if (checkpointValues.has(data)) states.set(id, { ...data, [key]: value });
         else data[key] = value;
     }

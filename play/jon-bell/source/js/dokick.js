@@ -1,4 +1,4 @@
-import { object_material } from './mkobj_erosion_meta.js';
+import * as ext from './ext.js';
 import { free_oname } from './do_name.js';
 import { nh_delay_output } from './animframes.js';
 import { disturb_grave, u_wipe_engr } from './engrave.js';
@@ -181,7 +181,6 @@ import { find_trap } from './detect.js';
 import { hero_breaks } from './dothrow.js';
 import { breakchestlock } from './lock.js';
 import { b_trapped } from './trap.js';
-import { ext_hook, ext_level_id, ext_door } from './ext_host.js';
 import { FOOT, AIR, CLOUD, IS_POOL } from './const.js';
 import { find_objowner, costly_adjacent } from './shk.js';
 import { doname, singular } from './objnam.js';
@@ -428,12 +427,12 @@ export async function kick_nondoor(x, y, avrg_attrib) {
             /* C: Soundeffect(se_crash_door, 40) — no RNG */
             /* C: pline("Crash!  %s a secret door!", ...) */
             const locked_only = (maploc.doormask & (D_LOCKED | D_TRAPPED)) === D_LOCKED;
-            ext_door(x, y, 'revealed', 'kick');
+            ext.door(x, y, 'revealed', 'kick');
             await pline(`Crash!  ${locked_only ? "Your kick uncovers" : "You kick open"} a secret door!`);
             exercise(A_DEX, true);
             if (maploc.doormask & D_TRAPPED) {
                 maploc.doormask = D_NODOOR;
-                await ext_door(x, y, 'trapped', 'kick', b_trapped, "door", FOOT);
+                await ext.door(x, y, 'trapped', 'kick', b_trapped, "door", FOOT);
             }
             else if (maploc.doormask !== D_NODOOR
                 && !(maploc.doormask & D_LOCKED)) {
@@ -831,22 +830,22 @@ async function kick_door(x, y, avrg_attrib) {
         const shopdoor = in_rooms(x, y, SHOPBASE).length ? true : false;
         /* break the door */
         if (maploc.doormask & D_TRAPPED) {
-            if (g.flags.verbose) ext_door(x, y, 'kicked', 'kick');
+            if (g.flags.verbose) ext.door(x, y, 'kicked', 'kick');
             if (g.flags.verbose) await pline("You kick the door.");
             exercise(A_STR, false);
             maploc.doormask = D_NODOOR;
-            await ext_door(x, y, 'trapped', 'kick', b_trapped, "door", FOOT);
+            await ext.door(x, y, 'trapped', 'kick', b_trapped, "door", FOOT);
         }
         else if ((acurr(u, A_STR) | 0) > 18 && !rn2(5) && !shopdoor) {
             Soundeffect(se_kick_door_it_shatters, 50);
-            ext_door(x, y, 'shattered', 'kick');
+            ext.door(x, y, 'shattered', 'kick');
             await pline("As you kick the door, it shatters to pieces!");
             exercise(A_STR, true);
             maploc.doormask = D_NODOOR;
         }
         else {
             Soundeffect(se_kick_door_it_crashes_open, 50);
-            ext_door(x, y, 'crashed_open', 'kick');
+            ext.door(x, y, 'crashed_open', 'kick');
             await pline("As you kick the door, it crashes open!");
             exercise(A_STR, true);
             maploc.doormask = D_BROKEN;
@@ -878,7 +877,7 @@ async function kick_door(x, y, avrg_attrib) {
             feel_location(x, y); /* dokick.c:961 we know we hit it */
         exercise(A_STR, true);
         /* C: pline("%s!!", (Deaf || !rn2(3)) ? "Thwack" : "Whammm") */
-        ext_door(x, y, 'resisted', 'kick');
+        ext.door(x, y, 'resisted', 'kick');
         await pline(`${(_Deaf_dk() || !rn2(3)) ? "Thwack" : "Whammm"}!!`);
         if (in_town(x, y)) {
             /* C mon.c:4562 get_iter_mons_xy, with the same async boundary. */
@@ -1239,7 +1238,7 @@ export async function container_impact_dmg(obj, x, y) {
     while (otmp) {
         const otmp2 = otmp.nobj;
         let result = null;
-        if (object_material(otmp) === _KO_GLASS_MATERIAL
+        if (ext.material(otmp) === _KO_GLASS_MATERIAL
             && (otmp.oclass | 0) !== _KO_GEM_CLASS
             && !obj_resists(otmp, 33, 100)) {
             result = 'shatter';
@@ -1848,7 +1847,7 @@ export async function dokick_resolve() {
     /* C dokick.c:1393 / API.md Section 3: hero_kick runs after direction,
      * wake_nearby(), and u_wipe_engr(2) and before target tests; a false
      * return replaces native resolution while keeping the 1-turn cost. */
-    if (await ext_hook('hero_kick', { from: { x: u.ux, y: u.uy }, to: { x, y }, level: ext_level_id() }) === false)
+    if (await ext.hook('hero_kick', { from: { x: u.ux, y: u.uy }, to: { x, y }, level: ext.level_id() }) === false)
         return ECMD_TIME;
     /* C dokick.c:1404-1442 -- the first of the five ordered tests: monsters. */
     if (mtmp) {
@@ -2231,7 +2230,7 @@ export async function ship_object(otmp, x, y, shop_floor_obj) {
 
     if (breaktest(otmp)) {
         let result;
-        if (object_material(otmp) === GLASS
+        if (ext.material(otmp) === GLASS
             || otmp.otyp === EXPENSIVE_CAMERA) {
             if (otmp.otyp === MIRROR)
                 change_luck(-2);

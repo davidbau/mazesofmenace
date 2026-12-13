@@ -7,8 +7,8 @@ import {
 //
 // Phase II hooks (API.md Section 2, UNDO.md):
 //   - Module monster `killer` override: done_in_by() replaces killer name with
-//     `ext_mon(mndx).killer` (KILLED_BY_AN) when declared.
-//   - `level.stashState` end-of-game handling: `stashes()` reads ext_stashes() (js/ext_host.js);
+//     `ext.mon(mndx).killer` (KILLED_BY_AN) when declared.
+//   - `level.stashState` end-of-game handling: `stashes()` reads ext.stashes() (js/ext_host.js);
 //     really_done() recursively identifies stashes and contents (with Schroedinger's box check)
 //     and adds contained_gold / get_valuables / artifact_score; disclose() prompts when invent OR
 //     any stash has contents and calls container_contents({ ...box, nobj: null }, ...).
@@ -39,7 +39,7 @@ import {
 // command-read boundary (cmd.js rhack).  This preserves both the RNG order (the
 // prompt draws nothing) and the message order (the fatal hit is the last message-
 // keystrokes be consumed by the prompt instead of leaking to rhack.
-import { ext_mon, ext_stashes } from './ext_host.js';
+import * as ext from './ext.js';
 import { contained_gold } from './shk.js';
 import { upstart } from './hacklib.js';
 import { game, wizard, discover } from './gstate.js';
@@ -497,7 +497,7 @@ export function done_in_by(mtmp, how) {
     }
     /* C end.c:284; an extension species' `killer` is the whole name with KILLED_BY_AN */
     g.svk.killer.name = buf;
-    const modKiller = ext_mon(mptr?.pmidx)?.killer;
+    const modKiller = ext.mon(mptr?.pmidx)?.killer;
     if (modKiller) { g.svk.killer.name = modKiller; g.svk.killer.format = KILLED_BY_AN; }
     /* C end.c:286-313 — multireasonbuf holds "m_id:reason" and multi_reason
      * points past the colon; when the killer caused the helplessness, cut the
@@ -1857,7 +1857,7 @@ function should_query_disclose_option(category) {
 /* The containers an extension branch names as its end-of-game stashes: not
  * carried, on the floor of this level or of a saved level of the branch, or
  * buried there. */
-const stashes = () => ext_stashes().map(({ obj }) => obj);
+const stashes = () => ext.stashes().map(({ obj }) => obj);
 const loneStashes = () => stashes().map((box) => ({ ...box, nobj: null }));
 
 async function disclose(how, taken) {
@@ -2286,7 +2286,8 @@ async function really_done(how) {
             // The hero's inventory identifies only its top-level objects; stashes
             // also identify their contents, in the same outside-in order.
             const identify = async (obj, contents) => {
-                if (!obj.mod_id) discover_object(obj.otyp | 0, true, true, false);
+                if (!obj.mod_id)
+                    discover_object(obj.otyp | 0, true, true, false);
                 obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
                 set_cknown_lknown(obj);
                 if (SchroedingersBox(obj)) {

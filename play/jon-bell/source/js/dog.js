@@ -1,4 +1,4 @@
-import { ext_stashes } from './ext_host.js';
+import * as ext from './ext.js';
 // @ts-nocheck
 import { pline_mon } from './pline.js';
 import { ledger_no } from './dungeon.js';
@@ -44,7 +44,7 @@ import { acurr } from './attrib.js';
 /* ── imports for the level-migration chain (mon_leaving_level / relmon /
  * mon_leave / migrate_to_level, below).  Each names its C home. ── */
 import { isok, Has_contents, MON_MIGRATING, MAX_NUM_WORMS } from './const.js';
-import { MON_STILL_ARRIVING, TERRAIN_FALLOUT_MASK, mon_offmap } from './const.js';
+import { MON_STILL_ARRIVING, TERRAIN_FALLOUT_MASK, live_on_map } from './const.js';
 import { within_bounded_area } from './rect.js';   /* C rect.c */
 import { newsym, force_more_from_cls, docrt } from './display.js';    /* C display.c */
 import { remove_worm, wormgone, count_wsegs } from './worm.js';
@@ -515,7 +515,7 @@ export async function discard_migrations() {
     otmp = game.migrating_objs;
     while (otmp != null) {
         dest = { dnum: otmp.ox, dlevel: otmp.oy };
-        if (In_endgame(dest) || ext_stashes().some(({ obj }) => obj === otmp)) {
+        if (In_endgame(dest) || ext.stashes().some(({ obj }) => obj === otmp)) {
             prevObj = otmp;
             otmp = otmp.nobj;
         } else {
@@ -820,13 +820,14 @@ export function mon_catchup_elapsed_time(mtmp, nmv) {
 /* C stairs.c:50-61 stairway_find(fromdlev) lives in js/stairs.js. */
 const stairway_find_arrive = stairway_find;
 
-/* C dog.c:420-626 mon_arrive().  All called placement and catch-up routines
- * are synchronous; keeping this function synchronous is required by losedogs
- * and by the level restore path. */
-export async function mon_arrive(mtmp, arrivalTiming) {
+/* C dog.c:420-626 mon_arrive(). The caller sets when relative to the
+ * hero's arrival. Followers (With_you) try to land next to the hero,
+ * while Wiz_arrive changes the migration destination. Restore a shape
+ * changer only after placement so its redraw uses the arrival square. */
+export async function mon_arrive(mtmp, when) {
     if (typeof process !== 'undefined' && ENV?.FF_MIG_TRACE === '1') {
         pushRngLogEntry(`^migrate_trace[id=${mtmp?.m_id | 0} mndx=${mtmp?.mndx ?? mtmp?.data?.pmidx ?? -1}`
-            + ` when=${arrivalTiming | 0} xy=${mtmp?.mx | 0},${mtmp?.my | 0} mig=${mtmp?.migflags | 0}]`);
+            + ` when=${when | 0} xy=${mtmp?.mx | 0},${mtmp?.my | 0} mig=${mtmp?.migflags | 0}]`);
     }
     const u = game.u;
     const Wiz_arrive = -1;
@@ -873,7 +874,7 @@ export async function mon_arrive(mtmp, arrivalTiming) {
         return; /* don't place steed on the map */
     }
 
-    if (arrivalTiming === With_you) {
+    if (when === With_you) {
         const odds = mtmp.mtame ? 10 : mtmp.mpeaceful ? 5 : 2;
         if (!m_at(u.ux, u.uy) && !rn2(odds))
             await rloc_to(mtmp, u.ux | 0, u.uy | 0);
@@ -883,7 +884,7 @@ export async function mon_arrive(mtmp, arrivalTiming) {
             await restore_cham(mtmp);
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return;
-    } else if (arrivalTiming === Wiz_arrive) {
+    } else if (when === Wiz_arrive) {
         xyloc = MIGR_WITH_HERO;
     }
 
@@ -1001,7 +1002,7 @@ export async function mon_arrive(mtmp, arrivalTiming) {
         ? await mnearto(mtmp, xlocale, ylocale, false, RLOC_NOMSG)
         : await rloc(mtmp, RLOC_NOMSG);
     if (!placed) {
-        if (arrivalTiming !== Wiz_arrive) {
+        if (when !== Wiz_arrive) {
             /* C: relmon(mtmp, &failed_arrivals).  losedogs handles retries
              * after both migrating-monster passes have finished. */
             await relmon(mtmp, 'failed_arrivals');
@@ -1362,7 +1363,7 @@ export { sticks } from './mondata.js'; // C mondata.c:654; preserve existing imp
 
 export function update_mlstmv() {
     for (let mtmp = game.fmon; mtmp; mtmp = mtmp.nmon) {
-        if ((mtmp.mhp | 0) < 1 || mon_offmap(mtmp)) continue;
+        if (!live_on_map(mtmp)) continue;
         mtmp.mlstmv = game.moves;
     }
 }

@@ -62,8 +62,11 @@ function decodeRow(line, state) {
     let col = 0;
     for (let i = 0; i < line.length; i++) {
         const c = line.charCodeAt(i);
-        if (c === 0x0e || c === 0x0f) graphics = c === 0x0e;
-        else if (c === 0x1b) {
+        if (c === 0x0e || c === 0x0f) {
+            graphics = c === 0x0e;
+            continue;
+        }
+        if (c === 0x1b) {
             CSI.lastIndex = i;
             const match = CSI.exec(line);
             if (match) {
@@ -84,20 +87,18 @@ function decodeRow(line, state) {
                     else attr |= SGR_ATTR[code] ?? 0;
                 }
                 i += seq.length - 1;
-            } else {
-                if (col < COLS) cells[col] = styledCell('\x1b', color, attr);
-                col++;
+                continue;
             }
-        } else {
-            let shown;
-            if (c < 0x80) shown = graphics ? DEC_TO_UNICODE[line[i]] ?? line[i] : line[i];
-            else { shown = String.fromCodePoint(line.codePointAt(i)); i += shown.length - 1; }
-            if (col < COLS) {
-                cells[col] = shown === ' ' && color === 'default' && !attr
-                    ? BLANK_CELL : styledCell(shown, color, attr);
-            }
-            col++;
+            // An incomplete escape occupies one cell like any other byte.
         }
+        let shown = line[i];
+        if (c >= 0x80) {
+            shown = String.fromCodePoint(line.codePointAt(i));
+            i += shown.length - 1;
+        } else if (graphics) shown = DEC_TO_UNICODE[shown] ?? shown;
+        if (col < COLS) cells[col] = shown === ' ' && color === 'default' && !attr
+            ? BLANK_CELL : styledCell(shown, color, attr);
+        col++;
     }
     return { cells: Object.freeze(cells), out: (graphics ? 1 : 0) | (attr << 1) | ((color === 'default' ? 256 : color) << 4) };
 }
@@ -158,15 +159,14 @@ function journalUndoStorage(storage) {
         const previous = storage.getItem(key);
         change();
         journal.length = position;
-        journal.push([key, previous]);
-        position++;
+        position = journal.push([key, previous]);
     };
     // Crossing a write swaps the file with its saved value. Crossing it again
     // redoes it, without running gameplay or retaining a second file copy.
     const swap = index => {
-        const entry = journal[index], current = storage.getItem(entry[0]);
-        if (entry[1] === null) storage.removeItem(entry[0]);
-        else storage.setItem(entry[0], entry[1]);
+        const entry = journal[index], key = entry[0], current = storage.getItem(key);
+        if (entry[1] === null) storage.removeItem(key);
+        else storage.setItem(key, entry[1]);
         entry[1] = current;
     };
     return {
@@ -297,13 +297,14 @@ class Session {
         this.onFirstPrompt = () => {
             game._prevLevelFlushFrame = null;
             const screen = finishImport();
-            if (screen !== undefined) this.nhGame._screens[this.nhGame._screens.length - 1] = screen.replace(/[\x80-\xff]/g, '\x1b[1C');
+            const screens = this.nhGame._screens;
+            if (screen !== undefined) screens[screens.length - 1] = screen.replace(/[\x80-\xff]/g, '\x1b[1C');
             this.rngSeen = getRngLog().length;
         };
         this.building = false;
         game._prevLevelFlushFrame = null;
         if (game._lastFlushFrame?.level !== game.level) game._lastFlushFrame = null;
-        for (const k of '_screens _cursors _blankFrames _animByStep _rngSlices'.split(' ')) this.nhGame[k].length = 0;
+        this.trimCapture(true);
     }
 
     // Abandon the game's call chain where it waits for a key.
@@ -316,15 +317,25 @@ class Session {
 
     // Retain only the latest captured screen/cursor (jsmain.js reads _cursors.at(-1))
     // so long sessions and repeated seeks do not retain every keystroke.
-    trimCapture() {
-        const g = this.nhGame, blank = g._blankFrames.at(-1);
-        const isBlank = blank?.at === g._screens.length;
-        for (const k of ['_screens', '_cursors']) if (g[k].length > 1) {
-            g[k][0] = g[k].at(-1);
-            g[k].length = 1;
+    // Imported games also discard the bootstrap's last frame.
+    trimCapture(reset = false) {
+        const { _screens, _cursors, _blankFrames, _animByStep, _rngSlices } = this.nhGame;
+        // Blank terminals have a cursor but no entry in _screens.
+        const blank = _blankFrames.at(-1);
+        const isBlank = !reset && blank?.at === _screens.length;
+        for (const list of [_screens, _cursors]) {
+            if (reset) list.length = 0;
+            else if (list.length > 1) {
+                list[0] = list.at(-1);
+                list.length = 1;
+            }
         }
-        g._blankFrames.length = g._animByStep.length = g._rngSlices.length = 0;
-        if (isBlank) g._blankFrames.push({ at: g._screens.length, cursor: blank.cursor });
+        _blankFrames.length = _animByStep.length = _rngSlices.length = 0;
+        if (isBlank) {
+            _blankFrames.push({ at: _screens.length, cursor: blank.cursor });
+            return { text: '', cursor: blank.cursor };
+        }
+        return { text: _screens.at(-1) ?? '', cursor: _cursors.at(-1) };
     }
 
     // The suspended parser still owns references into the old game. Let its
@@ -343,21 +354,11 @@ class Session {
         this.history.live = true;
     }
 
-    // The terminal as last captured: its text and cursor.
-    shot() {
-        const { _screens, _cursors, _blankFrames } = this.nhGame;
-        // A capture of an empty terminal is filed in _blankFrames, not in _screens.
-        const blank = _blankFrames.at(-1);
-        return blank?.at === _screens.length ? { text: '', cursor: blank.cursor }
-            : { text: _screens.at(-1) ?? '', cursor: _cursors.at(-1) };
-    }
-
     observe() {
-        const { text, cursor } = this.shot();
         const animationFrames = [];
         for (const frames of this.nhGame._animByStep)
             for (const frame of frames) animationFrames.push(decodeScreen(frame.screen, frame.cursor));
-        this.trimCapture();
+        const { text, cursor } = this.trimCapture();
         const log = getRngLog();
         const rng = [];
         // Deferred paging can run ahead of C's blocking more(). Report those

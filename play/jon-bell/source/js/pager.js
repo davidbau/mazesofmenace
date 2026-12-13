@@ -1,9 +1,9 @@
 import { menu_entry_page, message_started, msgtype_is_stop } from './display.js';
 // pager.js — C ref: pager.c.
 // Phase II extension UI hooks (API.md Section 2):
-//   - License `notices`: '?' help menu inserts `ext_notices()` (js/ext_host.js) right after
+//   - License `notices`: '?' help menu inserts `ext.notices()` (js/ext_host.js) right after
 //     "The NetHack license." and before "Support information." in load order.
-//   - `level.waterNames`: waterbody_name(x, y) returns `ext_water_name(x, y)` for deep water
+//   - `level.waterNames`: waterbody_name(x, y) returns `ext.water_name(x, y)` for deep water
 //     squares inside an extension branch (overriding "moat" in farlook).
 import { tty_cliparound, map_curs_row } from './display.js';
 import { checkfile_keys, dbase_scan } from './data_base.js';
@@ -26,7 +26,7 @@ import { BEAR_TRAP, BOLT_LIM, BUFSZ, CMDQ_KEY, COLNO, CORR, CQ_CANNED, DEBUGHELP
 import { checkfile_entries, checkfile_lookup, dbase_entry_lines } from './data_base.js'; // relocate-fns
 import { is_lava, is_pool } from './dbridge.js'; // relocate-fns
 import { DEFSYM_EXPLANATION } from './defsym_data.js'; // relocate-fns
-import { ext_notices, ext_water_name } from './ext_host.js';
+import * as ext from './ext.js';
 import { HELP, HISTORY, KEYHELP, LICENSE, OPTIONFILE, OPTMENUHELP, SHELP, USAGEHELP, dlb_file_lines } from './dispfile.js'; // relocate-fns
 import { GLYPHCLS_CMAP, _threeStatusLines, _topline_more_pending, await_menu_key, await_topl_more_dismiss, canspotself, collectScreenDescriptionClasses, dec_mode, docorner_blank_utf8_captures, docrt, flush_screen, force_more, glyph_is_warning_at, msgtype_suppressed, pager_boulder_symbol, pager_glyph_prefix, pager_mixed_text, pager_showsyms, pager_text_glyph, use_last_flush_snapshot } from './display.js'; // relocate-fns
 import { sticks } from './dog.js'; // relocate-fns
@@ -342,7 +342,7 @@ export async function dohelp() {
     /* The enabled extension modules' license notices follow NetHack's own
      * license, and are shown as it is (phase2/extensions/API.md, "notices"). */
     const license = HELP_MENU_ITEMS.findIndex((item) => item.f === 'dispfile_license') + 1;
-    const items = [...HELP_MENU_ITEMS.slice(0, license), ...ext_notices(), ...HELP_MENU_ITEMS.slice(license)];
+    const items = [...HELP_MENU_ITEMS.slice(0, license), ...ext.notices(), ...HELP_MENU_ITEMS.slice(license)];
     for (const item of items) {
         if (!wiz && item.f === 'dispfile_debughelp')
             continue;
@@ -1168,7 +1168,7 @@ export function add_quoted_engraving(x, y, buf, force) {
 
 /* C ref: pager.c:2141-2228 look_engrs(nearby) — '/e' and '/E'. */
 async function look_engrs(nearby) {
-    const engravingLines = [];
+    const lines = [];
     let count = 0;
     const { lo_x, lo_y, hi_x, hi_y } = look_region_nearby(nearby);
     for (let y = lo_y; y <= hi_y; y++) {
@@ -1180,18 +1180,19 @@ async function look_engrs(nearby) {
             if (!e)
                 continue;
             const is_headstone = IS_GRAVE(loc.lastseentyp);
-            let engravingDescription = ` (${is_headstone ? 'grave' : 'engraving'}`;
-            ({ buf: engravingDescription } = add_quoted_engraving(x, y, engravingDescription, true));
+            let lookbuf = ` (${is_headstone ? 'grave' : 'engraving'}`;
+            ({ buf: lookbuf } = add_quoted_engraving(x, y, lookbuf, true));
             /* the paren is used by farlook and add_quoted_engraving() expected
                to see it; we don't want it here (pager.c:2172-2183) */
             if (is_headstone) {
-                engravingDescription = strsubst(engravingDescription, '(grave with ', '');
-                engravingDescription = strsubst(engravingDescription, '(grave whose ', '');
+                lookbuf = strsubst(lookbuf, '(grave with ', '');
+                lookbuf = strsubst(lookbuf, '(grave whose ', '');
             } else {
-                engravingDescription = strsubst(engravingDescription, '(engraving with ', '');
-                engravingDescription = strsubst(engravingDescription, '(engraving ', 'engraving ');
+                lookbuf = strsubst(lookbuf, '(engraving with ', '');
+                lookbuf = strsubst(lookbuf, '(engraving ', 'engraving ');
             }
-            let glyph = _glyph_at(x, y), untruncatedObscuringGlyph = '';
+            let glyph = _glyph_at(x, y);
+            let obscuringSuffix = '';
             /* C pager.c:2183-2184 also accepts the S_grave cmap glyph. */
             if (glyph && (glyph.cls === 'engr'
                           || (glyph.cls === GLYPHCLS_CMAP && glyph.cmap === S_grave))) {
@@ -1201,7 +1202,7 @@ async function look_engrs(nearby) {
                 /* engraving or grave covered by object(s); kept separate
                    from lookbuf so that truncating the engraving text can't
                    cut the encoded glyph in half */
-                untruncatedObscuringGlyph = `, obscured by ${_encglyph(glyph)}`;
+                obscuringSuffix = `, obscured by ${_encglyph(glyph)}`;
                 /* C pager.c:2191-2192: retain cmap identity so putmixed
                  * resolves the active symbol, independently of map paint. */
                 glyph = { cmap: is_headstone ? S_grave
@@ -1209,26 +1210,28 @@ async function look_engrs(nearby) {
                           cls: 'engr' };
                 ++count;
             }
-            if (engravingDescription) { /* (redundant) */
+            if (lookbuf) { /* (redundant) */
                 const cmode = _getpos_cmode();
                 if (count === 1) {
-                    engravingLines.push(upstart(`${nearby ? 'nearby ' : ''}seen or remembered engravings${
+                    lines.push(upstart(`${nearby ? 'nearby ' : ''}seen or remembered engravings${
                                             nearby ? '' : ' on this level'}:`));
-                    engravingLines.push('    '); /* separator (Qt fixed-width hack) */
+                    lines.push('    '); /* separator (Qt fixed-width hack) */
                 }
                 /* prefix: "coords  C " where 'C' is the engrvng|grave symbol —
                  * note ONE trailing space here, unlike look_all/look_traps
                  * (pager.c:2219). */
-                const engravingCoordinateAndGlyphPrefix = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
-                /* guard against potential overflow; C counts each glyph encoded */
-                const encodedObscuringGlyphLength = untruncatedObscuringGlyph ? untruncatedObscuringGlyph.length + ENCGLYPH_LEN - 1 : 0;
-                engravingDescription = engravingDescription.slice(0, BUFSZ - engravingCoordinateAndGlyphPrefix.length - ENCGLYPH_LEN - encodedObscuringGlyphLength);
-                engravingLines.push(engravingCoordinateAndGlyphPrefix + pager_mixed_text(engravingDescription + untruncatedObscuringGlyph));
+                const outbuf = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
+                // Reserve space for the coordinate and glyph prefix (outbuf)
+                // and the entire obscuring suffix. Only the engraving text
+                // in lookbuf may be truncated. C counts each glyph encoded.
+                const encodedSuffixLength = obscuringSuffix ? obscuringSuffix.length + ENCGLYPH_LEN - 1 : 0;
+                lookbuf = lookbuf.slice(0, BUFSZ - outbuf.length - ENCGLYPH_LEN - encodedSuffixLength);
+                lines.push(outbuf + pager_mixed_text(lookbuf + obscuringSuffix));
             }
         }
     }
     if (count)
-        await display_text_window(engravingLines);
+        await display_text_window(lines);
     else
         await pline(`No engravings seen or remembered${nearby ? ' nearby' : ''}.`);
 }
@@ -1493,7 +1496,7 @@ export async function dowhatis() {
         /* C ref: pager.c:1897-1961 do_look()'s from_screen loop — extracted so
          * doquickwhatis() (';', C do_look(1,NULL)) runs the SAME body with
          * quick=TRUE instead of its own degenerate stand-in.  See below. */
-        keepTopline = !(await farlookFromScreen(false));
+        keepTopline = !(await _do_look_from_screen(false));
         break;
     }
     case 'i': {
@@ -1669,14 +1672,14 @@ const _LOOK_ALL_IDENTS = ['m', 'M', 'o', 'O', 't', 'T', 'e', 'E'];
 // RNG: do_look(1)/getpos consume no RNG and no turn (GENERALCMD, ECMD_OK).
 export async function doquickwhatis() {
     const g = game;
-    const esc = await farlookFromScreen(true);
+    const esc = await _do_look_from_screen(true);
     if (esc)
         g._pending_message = '';
     /* C pager.c:2331: returns do_look(1, NULL)'s result (ECMD_OK); rhack() maps it. */
     return ECMD_OK;
 }
 
-async function farlookFromScreen(quick) {
+async function _do_look_from_screen(quick) {
     const g = game, u = g.u || {};
     /* "something on the map": cursor selection via getpos (pager.c:1902-1913,
      * getpos.c:771-914).  do_look's do-while loop (from_screen=TRUE,
@@ -1759,12 +1762,11 @@ async function farlookFromScreen(quick) {
         const tipShown = await handle_tip(TIP_GETPOS);
 
         /* C ref: getpos.c:843-847 verbose instructions line. */
-        const _instr0 = g.flags.verbose ? `(For instructions type a '${visctrl(spkey_of(25))}')` : '';
-        const instrMsg = _instr0 && !msgtype_suppressed(_instr0) ? _instr0 : '';
+        const visibleMessage = text => msgtype_suppressed(text) ? '' : text;
+        const instrMsg = g.flags.verbose ? visibleMessage(`(For instructions type a '${visctrl(spkey_of(25))}')`) : '';
         /* C ref: getpos.c:838-839,860-864 — show_goal_msg only if the tip
          * was shown just now. */
-        const _goal0 = tipShown ? 'Move cursor to a monster, object or location:' : '';
-        const goalMsg = _goal0 && !msgtype_suppressed(_goal0) ? _goal0 : '';
+        const goalMsg = tipShown ? visibleMessage('Move cursor to a monster, object or location:') : '';
         if (instrMsg && goalMsg && g.iflags?.debug_fuzzer) {
             await pline(instrMsg);
             await pline(goalMsg);
@@ -2151,13 +2153,13 @@ async function farlookFromScreen(quick) {
                 const glyphPrefix = pager_glyph_prefix(target.glyphChar, target.glyphDec, cx, cy);
                 // pager.c do_screen_description only calls lookat for multiple
                 // descriptions (or a separately requested detailed lookup).
-                const farlookDescriptionPrefixLength = ENCGLYPH_LEN + 8 + target.classText.length;
+                const prefixLength = ENCGLYPH_LEN + 8 + target.classText.length;
                 // C pager.c:1617 reserves room for ')' in the complete description.
                 const detail = target.needsLook || target.classCount !== 1
                     ? ` (${target.lookedFirstmatch ?? target.firstmatch}`
-                        .slice(0, Math.max(0, BUFSZ - 2 - farlookDescriptionPrefixLength)) + ')' : '';
+                        .slice(0, Math.max(0, BUFSZ - 2 - prefixLength)) + ')' : '';
                 const seen = (target.seenVia ? ` [seen: ${target.seenVia}]` : '')
-                    .slice(0, Math.max(0, BUFSZ - 1 - farlookDescriptionPrefixLength - detail.length));
+                    .slice(0, Math.max(0, BUFSZ - 1 - prefixLength - detail.length));
                 /* pager.c:1922 putmixed(): decode_mixed (windows.c:1475-1510) swallows a backslash
                  * ahead of an ordinary character, e.g. engraving text "Elb\\rion"; the glyph prefix
                  * is already decoded and must not be scanned again. */
@@ -2343,7 +2345,7 @@ export function waterbody_name(x, y) {
     if (ltyp === POOL)
         return `pool of ${hliquid("water")}`;
     if (ltyp === MOAT) {
-        const named = ext_water_name(x, y);
+        const named = ext.water_name(x, y);
         if (named) return hallucinate ? "deep water" : named;
         /* a bit of extra flavor over general moat */
         if (hallucinate)

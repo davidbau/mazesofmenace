@@ -42,14 +42,14 @@
 //     importPortableSave() decodes monster/artifact keys (livesnap_codecs.js).
 import monAcPack from './makemon_ac.json' with { type: 'json' };
 import corpsePack from './eat_corpse_data.json' with { type: 'json' };
-import { NATTK, SPBOOK_CLASS, COIN_CLASS } from './const.js';
+import * as NH from './const.js';
 import { NO_COLOR } from './terminal.js';
 import { OC_NAME } from './oc_name_data.js';
 import { MKOBJ_OC_CLASS } from './mkobj_data.js';
 import { colornames } from './coloratt.js';
 import { mstrength } from './mondata.js';
 import { NUMMONS, MONS, MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MATTK, MONS_MSOUND, MONS_PMNAMES, MONS_MCONVEYS } from './makemon.js';
-import { ext_types, isString, intRange } from './ext_host.js';
+import { ext_types, emptyTypes, isString, intRange } from './ext_host.js';
 import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN } from './objnam.js';
 import './artifact.js';
@@ -84,7 +84,7 @@ function object_type(spec) {
     const type = { ...spec, like, name: spec.name ?? default_name(spec.id) };
     // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom;
     // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
-    if ((oclass === SPBOOK_CLASS && spec.like !== 'novel') || [COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
+    if ((oclass === NH.SPBOOK_CLASS && spec.like !== 'novel') || [NH.COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
         throw new Error(`${spec.id} may not be like ${spec.like}`);
     type.box = ['large box', 'chest'].includes(spec.like);
     if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
@@ -130,6 +130,8 @@ const default_name = (id) => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
 const color_of = (name) => colornames.find((entry) => entry.name === name && entry.color !== NO_COLOR)?.color
     ?? named({}, name, 'color');
 
+export const monster_named = id => Object.values(ext_types.monsters).find(type => type.id === id);
+
 function monster_type(spec) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
     const like = MONS_PMNAMES.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
@@ -157,9 +159,9 @@ function monster_type(spec) {
     if (spec.sound !== undefined) type.sound = named(SOUND, spec.sound, 'sound');
     if (spec.color !== undefined) type.mcolor = color_of(spec.color);
     const none = { aatyp: 0, adtyp: 0, damn: 0, damd: 0 };
-    if (spec.attacks !== undefined && (!Array.isArray(spec.attacks) || spec.attacks.length > NATTK))
+    if (spec.attacks !== undefined && (!Array.isArray(spec.attacks) || spec.attacks.length > NH.NATTK))
         throw new Error(`${spec.id} has too many attacks`);
-    type.mattk = !spec.attacks ? MONS_MATTK[like] : Array.from({ length: NATTK }, (unused, slot) => {
+    type.mattk = !spec.attacks ? MONS_MATTK[like] : Array.from({ length: NH.NATTK }, (unused, slot) => {
         const attack = spec.attacks[slot];
         if (attack && (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100)))
             throw new Error(`${spec.id} has an attack out of range`);
@@ -207,7 +209,7 @@ export function ext_build_types(loaded) {
             }
         };
         addAll(objects, (id) => ext_types.objects[id], (s) => { ext_types.objects[s.id] = object_type(s); });
-        addAll(monsters, (id) => Object.values(ext_types.monsters).find((m) => m.id === id), (s) => {
+        addAll(monsters, monster_named, (s) => {
             const mndx = MONS.length, type = { ...monster_type(s), mndx };
             for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);
             // Recompute monster difficulty after all MONSTER_COLUMNS rows exist (API.md Section 2).
@@ -225,5 +227,5 @@ export function ext_build_types(loaded) {
 export function ext_forget_types() {
     for (const [table] of MONSTER_COLUMNS) table.length = NUMMONS;
     while (ARTILIST.length > NROFARTIFACTS) ARTI_NOGEN.delete(ARTILIST.length), ARTILIST.pop();
-    Object.assign(ext_types, { objects: {}, monsters: {}, artifacts: {}, artifactsByIndex: {} });
+    Object.assign(ext_types, emptyTypes());
 }

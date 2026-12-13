@@ -2,14 +2,14 @@
 // dungeon_rng.js — RNG parity for dungeon.c prototype init (excluding init_castle_tune).
 // init_dungeon_dungeons / init_level / place_level / parent_dlevel / add_branch
 // Phase II Extension Sokoban replacement (API.md Section 2, "Replacing Sokoban during dungeon setup"):
-//   - `consumeDungeonInitRng()` passes `DUNGEON_LUA_TABLE` through `ext_dungeon_table()`
+//   - `consumeDungeonInitRng()` builds the active `DUNGEON_LUA_TABLE` with `ext_dungeon_table(baseDungeons)`
 //     (js/ext_host.js), rewriting Sokoban's entry with the replacement branch's levels
 //     (entry level first, `base = levels.length - i`, no `nlevels` variant roll, no `bonetag`).
 import { game } from './gstate.js';
 import { rn1 } from './rng.js';
 import { rn2 } from './rnd.js';
 import { MAXLEVEL, MAXDUNGEON } from './const.js';
-import { DUNGEON_LUA_TABLE } from './dungeon_data.js';
+import { DUNGEON_LUA_TABLE as baseDungeons } from './dungeon_data.js';
 import { ext_dungeon_table, ext_branch } from './ext_host.js';
 export { insertBranch }; // relocate-fns
 export function dungeonWizardLike() {
@@ -440,8 +440,8 @@ export function consumeDungeonInitRng() {
         _bonetag: [],
     };
     const wizardLike = dungeonWizardLike();
-    const table = ext_dungeon_table(DUNGEON_LUA_TABLE);
-    const svn = { val: table.length };
+    const DUNGEON_LUA_TABLE = ext_dungeon_table(baseDungeons);
+    const svn = { val: DUNGEON_LUA_TABLE.length };
     const unconnected = [];
     /* C dungeon.c:1088-1093 — the per-dungeon flag word (see ingestDungeonLua). */
     const dgnFlagWords = [];
@@ -453,8 +453,8 @@ export function consumeDungeonInitRng() {
     /** @type {number} C dungeon assignment index */
     let dIx = 0;
     /** @type {number} luaIdx unused after loop iteration */
-    for (let ix = 0; ix < table.length; ix++) {
-        const du = table[ix];
+    for (let ix = 0; ix < DUNGEON_LUA_TABLE.length; ix++) {
+        const du = DUNGEON_LUA_TABLE[ix];
         const ok = ingestDungeonLua(du, dIx, pd, wizardLike, svn, unconnected, nums, ents, depthStarts, branches, dgnFlagWords);
         if (ok) {
             for (; cl < pd.n_levs; cl++)

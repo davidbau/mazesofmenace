@@ -4499,7 +4499,8 @@ export async function handler_petattr(preserveStatus = false) {
         /* C: iflags.hilite_pet = (wc2_petattr != ATR_NONE); the port's storage
          * is the wc_hilite_pet spelling (optlist.h:366, flag.h:508 alias). */
         iflags.wc_hilite_pet = tmp !== 0;
-        if (!game.go?.opt_initial) (game.go ||= {}).opt_need_redraw = true;
+        if (!game.go?.opt_initial)
+            (game.go ||= {}).opt_need_redraw = true;
     }
 }
 
@@ -5089,7 +5090,8 @@ export async function doset() {
                         // C cfgfiles.c:1552-1562 config_erradd(): interactive
                         // option errors get a period unless already punctuated.
                         for (const hlmsg of optfn_hilite_status_set(mungspaces(abuf)) || [])
-                            await pline('%s%s', hlmsg, /[.!?]$/.test(hlmsg) ? '' : '.');
+                            await pline('%s%s', hlmsg,
+                                        /[.!?]$/.test(hlmsg) ? '' : '.');
                     } else if (abuf !== '\x1b' && ent.row.name === 'statushilites') {
                         optfn_statushilites_set(g.iflags, mungspaces(abuf));
                     } else if (abuf !== '\x1b' && (ent.row.name === 'crash_email' || ent.row.name === 'crash_name')) {

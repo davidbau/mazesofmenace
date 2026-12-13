@@ -1,11 +1,10 @@
-import { object_material } from './mkobj_erosion_meta.js';
+import * as ext from './ext.js';
 // @ts-nocheck
 // mkobj.js — Container-fill helpers that mirror nethack-c/src/mklev.c and
 // nethack-c/src/mkobj.c logic that mklev.js cannot carry without merge conflicts.
 //
 // C ref: nethack-c/src/mklev.c:1055-1132 (fill_supply_chest body)
 //        nethack-c/src/mkobj.c:2680-2699  (add_to_container)
-import { ext_obj } from './ext_host.js';
 import { CORPSE, CANDELABRUM_OF_INVOCATION, SCR_SCARE_MONSTER, SPBOOK_FIRST_OTYP } from './const.js';
 import { ARMOR_CLASS, FOOD_CLASS, GEM_CLASS, HEAVY_IRON_BALL, POTION_CLASS, POT_EXTRA_HEALING, POT_GAIN_ENERGY, POT_HEALING, POT_SPEED, RING_CLASS, SCROLL_CLASS, SCR_CONFUSE_MONSTER, SCR_ENCHANT_ARMOR, SCR_ENCHANT_WEAPON, SPBOOK_CLASS, SPE_HEALING, TALLOW_CANDLE, WAN_DIGGING, WEAPON_CLASS } from "./const.js"; // shared class/otyp constants
 import { rn2 } from './rnd.js';
@@ -58,7 +57,7 @@ import { COIN_CLASS } from "./const.js"; // objclass.h COIN_CLASS
 export function weight(obj) {
     if (!obj) return 0;
     const otyp = obj.otyp | 0;
-    let wt = ext_obj(obj)?.weight ?? ((otyp >= 0 && otyp < OC_WEIGHT.length) ? (OC_WEIGHT[otyp] | 0) : 0);
+    let wt = ext.obj(obj)?.weight ?? ((otyp >= 0 && otyp < OC_WEIGHT.length) ? (OC_WEIGHT[otyp] | 0) : 0);
 
     /* C mkobj.c:1892,1958,1968: quan stays long through the validity test,
      * corpse product, and coin division; only the coin quotient is cast. */
@@ -1655,12 +1654,12 @@ export function is_flammable(otmp) {
         return false;
     if (obj_oc_oprop(otyp) === FIRE_RES || otyp === WAN_FIRE)
         return false;
-    const omat = object_material(otmp);
+    const omat = ext.material(otmp);
     return (omat <= WOOD && omat !== LIQUID) || omat === PLASTIC;
 }
 
 export function is_rottable(otmp) {
-    const omat = object_material(otmp);
+    const omat = ext.material(otmp);
     return (omat <= WOOD && omat !== LIQUID) || omat === DRAGON_HIDE;
 }
 
@@ -2638,9 +2637,11 @@ function place_object_valid(otmp, xi, yi) {
     // C mkobj.c:2328 — otmp2 = svl.level.objects[x][y]
     let otmp2 = (game.level?.levelObjects?.[xi]?.[yi]) ?? null;
     // C mkobj.c:2330, after reading the pile and before linking the object.
-    const pendingCrysknifeReversionOutsideLevelRestore = game.program_state?.in_getlev ? null : obj_no_longer_held(otmp);
-    if (pendingCrysknifeReversionOutsideLevelRestore)
-        return pendingCrysknifeReversionOutsideLevelRestore.then(() => place_object_core(otmp, xi, yi, otmp2));
+    // A saved crysknife stays intact while the level is being restored.
+    const restoringLevel = game.program_state?.in_getlev;
+    const pending = restoringLevel ? null : obj_no_longer_held(otmp);
+    if (pending)
+        return pending.then(() => place_object_core(otmp, xi, yi, otmp2));
     return place_object_core(otmp, xi, yi, otmp2);
 }
 

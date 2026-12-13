@@ -3,7 +3,7 @@ import { S_HUMAN_MLET } from './const.js';
 // js/monmove.js — Monster movement support: distfleeck + set_apparxy + m_move.
 // C ref: nethack-c/src/monmove.c
 // @ts-nocheck — js sibling imports.
-import { ext_mon, ext_monster_hook, ext_door, ext_obj, Is_container } from './ext_host.js';
+import * as ext from './ext.js';
 import { HALLUC, HALLUC_RES, PROT_FROM_SHAPE_CHANGERS } from "./const.js";
 import { stop_occupation } from './allmain.js';
 import { rn1, pushRngLogEntry } from './rng.js';
@@ -123,7 +123,7 @@ import { pline_mon } from './pline.js'; // relocate-fns
 /* C pline.c:126-149,175-190: these messages carry a map location even
  * when the monster cannot be seen. The display pline does not add this prefix. */
 // Arm door_message for the door a monster stands in.
-const mon_door = (mon, action) => ext_door(mon.mx, mon.my, action, 'monster');
+const mon_door = (mon, action) => ext.door(mon.mx, mon.my, action, 'monster');
 
 async function monmove_message(mon, text) {
     const x = mon === game.youmonst ? 0 : mon.mx;
@@ -1208,7 +1208,7 @@ function searches_for_item_mv(mon, obj) {
                    && mndx !== PM_KI_RIN_MV;
         if (typ === FROST_HORN_MV || typ === FIRE_HORN_MV)
             return (obj.spe | 0) > 0 && can_blow(mon);
-        if (Is_container(obj)
+        if (ext.isContainer(obj)
             && !((typ === BAG_OF_HOLDING_MV || typ === BAG_OF_TRICKS_MV)
                  && (obj.cursed | 0)) /* Is_mbag && cursed */
             && !(obj.olocked | 0))
@@ -1716,7 +1716,7 @@ async function postmov_door(mtmp, _didseeit_pm, _mf1_ct, can_tunnel_mv) {
                         if (!deaf)
                             await You_hear('a door unlock and open.');
                     }
-                    ext_door();
+                    ext.door();
                 }
                 if (_topline_more_pending() && _more_never_dismissed())
                     await flush_pending_messages();
@@ -1815,7 +1815,7 @@ async function postmov_door(mtmp, _didseeit_pm, _mf1_ct, can_tunnel_mv) {
                                || game.u?.uprops?.[DEAF]?.extrinsic
                                || game.u?.uroleplay?.deaf))
                         await You_hear('a door crash open.');
-                    ext_door();
+                    ext.door();
                 }
                 if (in_rooms(mtmp.mx | 0, mtmp.my | 0, SHOPBASE_MV).length)
                     add_damage(mtmp.mx | 0, mtmp.my | 0, 0);
@@ -2968,7 +2968,7 @@ function metallivorous_mv(ptr) {
  * js/mklev.js obj_oc_material and js/do_wear.js read. */
 const MAT_IRON_MV = 11, MAT_MITHRIL_MV = 17;
 function is_metallic_mv(otmp) {
-    const m = ext_obj(otmp)?.material ?? _oc_material_mv(otmp.otyp | 0);
+    const m = ext.obj(otmp)?.material ?? _oc_material_mv(otmp.otyp | 0);
     return m >= MAT_IRON_MV && m <= MAT_MITHRIL_MV;
 }
 
@@ -3144,12 +3144,12 @@ export async function dochugw(mtmp, chug) {
     /* monmove.c:690: an extension module's monster_action listeners surround
      * each turn of one of its own species; false from "before" takes the
      * turn in place of NetHack's AI. */
-    const owned = chug && ext_mon(mtmp.mnum);
-    const replaced = owned && await ext_monster_hook('monster_action', mtmp, { phase: 'before' }) === false;
+    const owned = chug && ext.mon(mtmp.mnum);
+    const replaced = owned && await ext.monster_hook('monster_action', mtmp, { phase: 'before' }) === false;
     /* a monster its "before" listener let die or leave has had its turn (dochug() returns 1) */
     const rd = !chug || replaced ? 0 : owned && (mtmp.mhp < 1 || mon_offmap(mtmp)) ? 1 : await dochug(mtmp);
     if (owned && !replaced && mtmp.mhp > 0 && !mon_offmap(mtmp))
-        await ext_monster_hook('monster_action', mtmp, { phase: 'after' });
+        await ext.monster_hook('monster_action', mtmp, { phase: 'after' });
 
     /* Check whether hero notices monster and stops current activity.
      * All conditions must be true for stop_occupation() to be called.
@@ -3633,7 +3633,7 @@ export async function mb_trapped(mtmp, canseeit) {
             await pline_mon(mtmp, "KABOOM!!  You see a door explode.");
         else if (!_dig_deaf())
             await You_hear(`a ${(mdistu_dig(mtmp) > 7 * 7) ? 'distant' : 'nearby'} explosion.`);
-        ext_door();
+        ext.door();
     }
     wake_nearto(mtmp.mx, mtmp.my, 7 * 7);
     mtmp.mstun = 1;

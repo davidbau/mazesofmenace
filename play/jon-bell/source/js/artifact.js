@@ -1,5 +1,5 @@
 // artifact.js — C ref: artifact.c.
-import { ext_obj } from './ext_host.js';
+import * as ext from './ext.js';
 import { ART_NONARTIFACT, arti_cary_adtyp, arti_cspfx, arti_defn_adtyp, arti_inv_prop, arti_spfx, exercise, LUCKSTONE, SPFX_LUCK } from './attrib.js';
 import { AD_COLD_ART, AD_DISN_ART, AD_DRLI_ART, AD_DRST_ART, AD_ELEC_ART, AD_FIRE_ART, AD_MAGM_ART, ART_SUNSWORD, BLND_RES_ART, CRYSTAL_BALL_OTYP, DEADMONSTER, ENERGY_REGENERATION_ART, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, HALF_PHDAM_ART, HALF_SPDAM_ART, LAST_PROP_ART, MS_NEMESIS, OTYP_ARROW, PROTECTION_ART, REGENERATION_ART, Role_if, SPFX_EREGEN_ART, SPFX_ESP_ART, SPFX_HALRES_ART, SPFX_HPHDAM_ART, SPFX_HSPDAM_ART, SPFX_PROTECT_ART, SPFX_REFLECT_ART, SPFX_REGEN_ART, SPFX_SEARCH_ART, SPFX_STLTH_ART, SPFX_TCTRL_ART, SPFX_WARN_ART, SPFX_XRAY_ART, W_WEP_C, Your, _Blind_cmd, _IA_BELL_OF_OPENING_OTYP, _You_feel, _hero_Blind, _is_demon, _ld_carried, _retouch_ag, _retouch_dmg, _uprop_active, enlightenment_menu, getObjFromGetobj, ledger_no_cmd, spelleffects, tty_menu_pick_one_ext, untrap_at, verbalize } from './cmd.js';
 import { invocation_pos } from './hack.js';
@@ -210,7 +210,8 @@ function invoke_ok(obj) {
 
     const otyp = obj.otyp | 0;
     const oc_unique = !!(game._oc_unique && game._oc_unique[otyp]);
-    if ((obj.oartifact | 0) || oc_unique || ext_obj(obj)?.invokable
+    if ((obj.oartifact | 0) || oc_unique
+        || ext.obj(obj)?.invokable
         || (otyp === FAKE_AMULET_OF_YENDOR_OTYP && !obj.known))
         return GETOBJ_SUGGEST;
 
@@ -382,7 +383,7 @@ export async function arti_invoke(obj) {
         await real_impossible('arti_invoke without obj');
         return ECMD_OK;
     }
-    if (ext_obj(obj)?.invokable) { /* object_used "invoke" (artifact.c:2140) */
+    if (ext.obj(obj)?.invokable) { /* object_used "invoke" (artifact.c:2140) */
         if (!await ext_object_used(obj, 'invoke')) await pline("Nothing happens.");
         return ECMD_TIME;
     }
@@ -390,7 +391,7 @@ export async function arti_invoke(obj) {
     const inv_prop = ARTI_INV_PROP[arti] | 0;
 
     if (!arti || !inv_prop) {
-        if ((obj.otyp | 0) === CRYSTAL_BALL_OTYP && !ext_obj(obj)) {
+        if ((obj.otyp | 0) === CRYSTAL_BALL_OTYP && !ext.obj(obj)) {
             /* C artifact.c:2143 use_crystal_ball(&obj) (detect.c:1078). */
             await use_crystal_ball(obj);
         } else {
@@ -889,7 +890,7 @@ export function artiname(artinum) {
 
 export function arti_cost(otmp) {
     if (!otmp.oartifact)
-        return BigInt(ext_obj(otmp)?.cost ?? OC_COST[otmp.otyp]);
+        return BigInt(ext.obj(otmp)?.cost ?? OC_COST[otmp.otyp]);
     const a = ARTILIST[otmp.oartifact - 1];
     if (a.cost || a.mod_id)
         return a.cost;

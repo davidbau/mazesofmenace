@@ -5,8 +5,7 @@
 //     while allowing that box to be placed inside other containers; tip_target_candidate()
 //     skips `holds === false` boxes as `#tip` targets.
 //   - Box/container checks use Is_box / Is_container (js/ext_host.js).
-import { object_material } from './mkobj_erosion_meta.js';
-import { ext_obj, ext_object_hook, ext_own_object_hook, Is_box, Is_container as isContainer } from './ext_host.js';
+import * as ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
 import { set_cursor } from './read.js';
 import { body_part } from './polyself.js';
@@ -91,8 +90,7 @@ import { hliquid, x_monnam } from './do_name.js';
  * bodies from their owning files, imported read-only. */
 import { is_pool } from './dbridge.js';
 import { will_feel_cockatrice, look_here } from './invent.js';
-import { check_for_puzzling_nonmerge } from './invent.js';
-import { doname_with_price_and_cgender } from './objnam.js';
+import { check_for_puzzling_nonmerge, doname_for_list } from './invent.js';
 import { t_at } from './trap.js';
 import { extract_from_minvent } from './worn.js';
 import { can_reach_floor } from './engrave.js';
@@ -207,7 +205,7 @@ export function container_at(x, y, countem) {
     let containerCount = 0;
 
     for (let cobj = lobj; cobj; cobj = cobj.nexthere) {
-        if (isContainer(cobj)) {
+        if (ext.isContainer(cobj)) {
             containerCount++;
             if (!countem)
                 break;
@@ -598,7 +596,7 @@ async function doloot_core() {
                 const containers = [];
                 for (let cobj = g.level?.levelObjects?.[cc.x]?.[cc.y];
                      cobj; cobj = cobj.nexthere) {
-                    if (isContainer(cobj))
+                    if (ext.isContainer(cobj))
                         containers.push(cobj);
                 }
                 const menuItems = [];
@@ -639,7 +637,7 @@ async function doloot_core() {
                 let cobj = lvlObjs?.[cc.x]?.[cc.y] ?? null;
                 while (cobj) {
                     const nobj = cobj.nexthere;
-                    if (isContainer(cobj)) {
+                    if (ext.isContainer(cobj)) {
                         anyfound = true;
                         const ref = { obj: cobj };
                         timepassed |= await do_loot_cont(ref, 1, 1);
@@ -1000,7 +998,7 @@ export async function autopick_testobj(otmp, calc_costly) {
     if (_autopick_costly && !otmp.no_charge)
         return false;
     /* or if it's in use, such as a bag of holding blowing up */
-    if (otmp.in_use || ext_obj(otmp)?.fixed)
+    if (otmp.in_use || ext.obj(otmp)?.fixed)
         return false;
 
     if ((g.flags?.pickup_thrown ?? true) /* default On, optlist.h:579 */ && (otmp.how_lost | 0) === LOST_THROWN)
@@ -1269,13 +1267,13 @@ function _pu_loot_subclass(obj, discovered) {
         if (obj.dknown && discovered
             && (t === 220 || t === 252))
             return 2;
-        if (isContainer(obj)) return 1;
+        if (ext.isContainer(obj)) return 1;
         return ((t >= 247 && t <= 251) || t === 253 || t === 254
                 || (t >= 256 && t <= 258) || t === 252) ? 3 : 4;
     }
     if ((obj.oclass | 0) === 13 /* GEM_CLASS */) {
         const seen = !!obj.dknown;
-        switch (object_material(obj)) {
+        switch (ext.material(obj)) {
         case 20: return !seen ? 1 : !discovered ? 2 : 3; // GEMSTONE
         case 19: return !seen ? 1 : !discovered ? 2 : 4; // GLASS
         default: return !seen ? 5 : obj.otyp !== 474 ? (!discovered ? 6 : 7) : 8;
@@ -1431,7 +1429,7 @@ async function query_objlist(qstr, objchain, qflags, how, allow) {
                 sel: (qflags & USE_INVLET) ? obj.invlet
                     : first && obj.oclass === _COIN_CLASS ? '$' : null,
                 gsel: def_oc_syms_chars[MKOBJ_OC_CLASS[obj.otyp]],
-                text: await doname_with_price_and_cgender(obj) });
+                text: await doname_for_list(obj, true) });
             first = false;
         }
     }
@@ -1623,8 +1621,8 @@ export async function lift_object(obj, container, cnt, telekinesis) {
         await You("cannot get your %s around this %s.", _cmd_mod.body_part(HAND), xname(obj));
         return -1;
     }
-    if (ext_obj(obj)?.fixed) {
-        await pline('%s', ext_obj(obj).fixed);
+    if (ext.obj(obj)?.fixed) {
+        await pline('%s', ext.obj(obj).fixed);
         return -1;
     }
     const throwsRocks = throws_rocks(g.youmonst?.data);
@@ -1865,7 +1863,7 @@ export async function pickup_object(obj, count, telekinesis) {
     if (g.u?.uwep && g.u.uwep === picked)
         (g.gm || (g.gm = {})).mrg_to_wielded = true; // C pickup.c:1882
     await pickup_prinv(picked, cnt.v, 'lifting');
-    await ext_object_hook('pickup', picked, { quantity: cnt.v || picked.quan });
+    await ext.object_hook('pickup', picked, { quantity: cnt.v || picked.quan });
     if (picked.ghostly)
         await fix_ghostly_obj(picked); // C pickup.c:1884-1885
     if (g.gm) g.gm.mrg_to_wielded = false; // C pickup.c:1886
@@ -2475,13 +2473,13 @@ export async function mbag_item_gone(held, item, silent) {
 }
 
 /* C pickup.c:2515-2533 do_boh_explosion() */
-export async function do_boh_explosion(bagOfHolding, bagStartedOnFloorBeforeExplosion) {
+export async function do_boh_explosion(bagOfHolding, onFloor) {
     bagOfHolding.in_use = BAG_IN_USE_DURING_EXPLOSION;
     for (let it = bagOfHolding.cobj; it;) {
         const next = it.nobj;
         if (is_boh_item_gone()) {
             obj_extract_self(it);
-            await mbag_item_gone(!bagStartedOnFloorBeforeExplosion, it, true);
+            await mbag_item_gone(!onFloor, it, true);
         } else {
             it.ox = game.u.ux | 0;
             it.oy = game.u.uy | 0;
@@ -2745,7 +2743,9 @@ export async function in_container(obj) {
         return 0;
     }
     const u = g.u;
-    const containerStartedOnFloor = !_carried_box(box);
+    // Remember where the bag started. If it explodes, shop billing for
+    // each lost item uses this position even after the item is detached.
+    const floorContainer = !_carried_box(box);
     let wasUnpaid = false;
     /* C:2566-2569 uball/uchain, C:2570-2572 the container itself. */
     if (obj === u.uball || obj === u.uchain) {
@@ -2791,8 +2791,8 @@ export async function in_container(obj) {
     /* C:2617-2622 — boxes, boulders and big statues do not fit. */
     const type = obj.otyp | 0;
     /* an extension's box that holds nothing takes nothing, and fits as any small object */
-    if (ext_obj(box)?.holds === false
-        || (ext_obj(obj) ? Is_box(obj) && ext_obj(obj).holds !== false
+    if (ext.obj(box)?.holds === false
+        || (ext.obj(obj) ? ext.isBox(obj) && ext.obj(obj).holds !== false
             : type === ICE_BOX_OTYP || type === 214 /* LARGE_BOX */ || type === 215 /* CHEST */)
         || type === 475 /* BOULDER */
         || (type === 476 /* STATUE */
@@ -2808,7 +2808,7 @@ export async function in_container(obj) {
      * site, and the one door every object leaves gi.invent through.  freeinv()
      * on the line above already ran it; repeating it would deduct twice. */
 
-    if (containerStartedOnFloor && costly_spot(u.ux, u.uy)
+    if (floorContainer && costly_spot(u.ux, u.uy)
         && (obj.oclass | 0) !== COIN_CLASS) {
         wasUnpaid = !!obj.unpaid;
         if (g.gs.sellobj_first) {
@@ -2844,13 +2844,13 @@ export async function in_container(obj) {
         if ((obj.otyp | 0) === BAG_OF_HOLDING_OTYP)
             await do_boh_explosion(obj, (obj.where | 0) === OBJ_FLOOR);
         await obfree(obj, null);
-        if (containerStartedOnFloor && costly_spot(box.ox, box.oy)) {
+        if (floorContainer && costly_spot(box.ox, box.oy)) {
             const noCharge = box.no_charge;
             await addtobill(box, false, false, false);
             box.no_charge = noCharge;
         }
-        await do_boh_explosion(box, containerStartedOnFloor);
-        if (!containerStartedOnFloor)
+        await do_boh_explosion(box, floorContainer);
+        if (!floorContainer)
             await useup(box);
         else if ((box.where | 0) === OBJ_FLOOR) /* the blast may have moved the hero */
             await useupf(box, box.quan);
@@ -2869,7 +2869,7 @@ export async function in_container(obj) {
     await pline(`You put ${(await doname(obj))} into ${containerName}.`);
     /* C:2702-2704: gold credit follows the put message, before linking the
      * object into the container. sellobj itself checks the shop at ox,oy. */
-    if (containerStartedOnFloor && (obj.oclass | 0) === COIN_CLASS)
+    if (floorContainer && (obj.oclass | 0) === COIN_CLASS)
         await sellobj(obj, box.ox, box.oy);
     await add_to_container(box, obj);                               /* C:2705 */
     box.owt = weight(box);                                    /* C:2706 */
@@ -3048,7 +3048,7 @@ function tip_target_candidate(box, otmp) {
     const typ = otmp.otyp | 0;
     /* bag of tricks passes the Is_container() test, only include it if it
        isn't known to be a bag of tricks */
-    return otmp !== box && Is_container(otmp) && ext_obj(otmp)?.holds !== false
+    return otmp !== box && Is_container(otmp) && ext.obj(otmp)?.holds !== false
         && !(typ === 220 && otmp.dknown && game._oc_name_known?.[typ]);
 }
 
@@ -3260,7 +3260,7 @@ async function _tip_target_destination(box) {
 }
 
 // object_used "loot": a module's box has been tipped (or found empty).
-const ext_tipped = (box) => ext_own_object_hook('object_used', box, { how: 'loot' });
+const ext_tipped = (box) => ext.own_object_hook('object_used', box, { how: 'loot' });
 
 async function _tip_carried_contents(box, target) {
     const srcheld = box.where === 3; /* OBJ_INVENT */

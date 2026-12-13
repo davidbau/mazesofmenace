@@ -1,12 +1,11 @@
-import { CQ_REPEAT, mon_offmap } from './const.js';
+import { live_on_map } from './const.js';
 import { message_started } from './display.js';
-import { object_material } from './mkobj_erosion_meta.js';
-import { ext_obj } from './ext_host.js';
+import * as ext from './ext.js';
 // @ts-nocheck
 // eat.ts — Hunger and digestion.
 // Phase II Livesnap & undo hook (FIELDS.md 12.2):
 //   - `cannibal_check_move()` exposes the module-static cannibalism cooldown for
-//     js/livesnap_fields.js `HISTORY.lastCannibalismCheckMove` (`held()`) and `stateRoot()`.
+//     js/livesnap_history.js `HISTORY.lastCannibalismCheckMove` (`moduleStatic()`) and `stateRoot()`.
 // C ref: nethack-c/src/eat.c — gethungry (line 3163), newuhs (line 3363).
 // @ts-nocheck — sibling imports from hand-maintained js/*.js (no .d.ts yet).
 import { rn1 } from './rng.js';
@@ -73,7 +72,7 @@ import { pluslvl } from './exper.js';
 import { nhgetch } from './input.js';
 import { savelife, deadhero, pending_death_is_final, do_death_sequence, done as done_end, delayed_killer } from './end.js';
 import { yn_function, doprev_message } from './cmd.js';
-import { cmdq_add_key } from './cmd.js';
+import { cmdq_answer } from './cmd.js';
 import { set_cursor } from './read.js';
 /* C trap.c:1046 reset_utrap(msg) — real body lives in js/trap.js (which
  * already imports You from this file, so this is also a circular import,
@@ -301,7 +300,7 @@ export { getrumor };
  * Returns 0 for safe food, 1 to stop, or 2 to eat despite the warning. */
 async function _edibility_prompts(otmp) {
     const cadaver = (otmp.otyp | 0) === CORPSE_OTYP;
-    const material = object_material(otmp);
+    const material = ext.material(otmp);
     const mnum = otmp.corpsenm | 0;
     let stoneorslime = false, rotted = 0;
     const foodsmell = Tobjnam_eat(otmp, 'smell');
@@ -523,7 +522,7 @@ async function eatspecial() {
         vault_gd_watching(GD_EATGOLD);
         return;
     }
-    if (object_material(otmp) === PAPER) {
+    if (ext.material(otmp) === PAPER) {
         // C eat.c:2434-2440; v5 global.h always enables MAIL_STRUCTURES.
         if (otmp.otyp === 364 /* SCR_MAIL */)
             await pline('This junk mail is less than satisfying.');
@@ -569,7 +568,7 @@ function nonfood_nutrition(otmp) {
     switch (otmp.oclass) {
     case 4: return 15; // RING
     case 5: return typ === FAKE_AMULET_OF_YENDOR ? 1 : 20;
-    case 6: return (!otmp.mod_id && typ === 262) ? 200 : (!otmp.mod_id && typ === 263) ? 50 : (ext_obj(otmp)?.weight ?? (OC_WEIGHT[typ] | 0));
+    case 6: return (!otmp.mod_id && typ === 262) ? 200 : (!otmp.mod_id && typ === 263) ? 50 : (ext.obj(otmp)?.weight ?? (OC_WEIGHT[typ] | 0));
     case 8: return 10; // POTION
     case 9: return 6; // SCROLL
     case 10: return 20; // SPBOOK
@@ -579,7 +578,7 @@ function nonfood_nutrition(otmp) {
     case 14: return typ === 475 ? 2000 : 2500; // boulder/statue
     case 15: case 16: return 200; // BALL, CHAIN
     case 17: return 0; // VENOM
-    default: return ext_obj(otmp)?.weight ?? (OC_WEIGHT[typ] | 0);
+    default: return ext.obj(otmp)?.weight ?? (OC_WEIGHT[typ] | 0);
     }
 }
 
@@ -606,7 +605,7 @@ async function doeat_nonfood(otmp) {
         livelog_printf(LL_CONDUCT, 'ate for the first time (%s)', await _food_xname(otmp, false));
     }
     conduct.food = (conduct.food | 0) + 1;
-    const material = object_material(otmp);
+    const material = ext.material(otmp);
     if (material === LEATHER || material === BONE
         || material === DRAGON_HIDE || material === WAX) {
         if (!(conduct.unvegan | 0) && !ll_conduct) {
@@ -1508,9 +1507,9 @@ export function Popeye(threat) {
     }
 }
 let _ate_brains = 0;
-stateRoot(() => _ate_brains, saved => { _ate_brains = saved; });
 /* The static above, for a Livesnap record; given a value, that becomes the static. */
 export const cannibal_check_move = (saved = _ate_brains) => (_ate_brains = saved);
+stateRoot(cannibal_check_move, cannibal_check_move);
 /* C eat.c CANNIBAL_ALLOWED(): Caveman role or Orc race. */
 function _cannibal_allowed() {
     const g = game;
@@ -2152,10 +2151,10 @@ function _foodword(otmp) {
      * corpse (FLESH, which would read "meat") is called "food". */
     if ((otmp.oclass | 0) === FOOD_CLASS) return 'food';
     /* C eat.c:2502-2504. */
-    if ((otmp.oclass | 0) === GEM_CLASS && object_material(otmp) === GLASS
+    if ((otmp.oclass | 0) === GEM_CLASS && ext.material(otmp) === GLASS
         && otmp.dknown)
         discover_object(otmp.otyp | 0, true, true, true);
-    return FOODWORDS[object_material(otmp)] ?? 'stuff';
+    return FOODWORDS[ext.material(otmp)] ?? 'stuff';
 }
 
 /* Prop accessors mirroring the validated ones in js/zap.js (_Blind) and
@@ -2600,7 +2599,7 @@ async function _iter_mons(vfunc) {
     let mtmp2;
     for (let mtmp = game.fmon; mtmp; mtmp = mtmp2) {
         mtmp2 = mtmp.nmon;
-        if ((mtmp.mhp | 0) < 1 || mon_offmap(mtmp))
+        if (!live_on_map(mtmp))
             continue;
         if (mtmp.data === undefined)
             mtmp.data = permonstTemplate(mtmp.mnum);
@@ -3560,13 +3559,13 @@ async function _tin_y_n(question) {
         /* C topl.c:537-539 rewrites gt.toplines as prompt + key2txt(q) and
          * remember_topl() files that answered prompt in the ^P history. */
         if (c === '\x1b' || c === '\r' || c === '\n' || c === ' ') {
-            if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, 110);
+            cmdq_answer(g, 'n');
             putmsghistory(prompt + ' n');
             return 'n'; /* ESC / activator -> the default */
         }
         const lc = c.toLowerCase();
         if (lc === 'y' || lc === 'n') {
-            if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, lc.charCodeAt(0));
+            cmdq_answer(g, lc);
             putmsghistory(prompt + ' ' + lc);
             return lc;
         }
@@ -4037,13 +4036,13 @@ function _is_edible_metallivorous(mondata) {
 
 function _is_edible_metallic(obj) {
     const IRON = 11, MITHRIL = 17;
-    const omat = object_material(obj);
+    const omat = ext.material(obj);
     return ((omat | 0) >= IRON && (omat | 0) <= MITHRIL);
 }
 
 function _is_edible_rustprone(obj) {
     const IRON = 11;
-    const omat = object_material(obj);
+    const omat = ext.material(obj);
     return ((omat | 0) === IRON);
 }
 
@@ -4054,7 +4053,7 @@ function _is_edible_rustprone(obj) {
 
 function _is_edible_organic(obj) {
     const WOOD = 8;
-    const omat = object_material(obj);
+    const omat = ext.material(obj);
     return ((omat | 0) <= WOOD);
 }
 
@@ -4718,25 +4717,27 @@ export async function ynq(prompt) {
 export { doname };
 export { thesimpleoname };
 
-export async function floorfood(foodOrOfferingVerb, corpsecheck) {
+export async function floorfood(verb, corpsecheck) {
     const g = game;
     const u = g.u;
     const uptr = g.youmonst && g.youmonst.data;
-    const feeding = foodOrOfferingVerb === "eat";        /* corpsecheck==0 */
-    const offering = foodOrOfferingVerb === "sacrifice"; /* corpsecheck==1 */
+    const feeding = verb === "eat";        /* corpsecheck==0 */
+    const offering = verb === "sacrifice"; /* corpsecheck==1 */
 
     g.getobj_else = 0;
     let otmp = null;
 
-    let skipFloorFoodAndOfferings = false;
+    // Eating and sacrificing share the floor prompt. Riding prevents
+    // eating off the floor but still allows an offering.
+    let skipfloor = false;
     if ((g.iflags && g.iflags.menu_requested)
         || !can_reach_floor(true) || (feeding && u.usteed)
         || (is_pool_or_lava(u.ux, u.uy)
             && (Wwalking() || is_clinger(uptr) || (Flying() && !Breathless())))) {
-        skipFloorFoodAndOfferings = true;
+        skipfloor = true;
     }
 
-    if (!skipFloorFoodAndOfferings) {
+    if (!skipfloor) {
 
     if (feeding && _is_edible_metallivorous(uptr)) {
         let gold;
@@ -4841,7 +4842,7 @@ export async function floorfood(foodOrOfferingVerb, corpsecheck) {
                 return null;
             }
             let qbuf = "There " + otense(otmp, "are") + " ";
-            let qsfx = " here; " + foodOrOfferingVerb + " " + (one ? "it" : "one") + "?";
+            let qsfx = " here; " + verb + " " + (one ? "it" : "one") + "?";
             /* C eat.c:3695-3696 — safe_qbuf(..., doname, ansimpleoname, ...) */
             qbuf = (await safe_qbuf_real(qbuf, qbuf, qsfx, otmp, doname, ansimpleoname,
                              one ? "something" : "things"));
@@ -4878,14 +4879,14 @@ export async function floorfood(foodOrOfferingVerb, corpsecheck) {
     } else if (offering) {
         otmp = await getObjFromGetobj("sacrifice", offer_ok, GETOBJ_NOFLAGS);
     } else if (corpsecheck === 2) {
-        otmp = await getobj(foodOrOfferingVerb, tin_ok, GETOBJ_NOFLAGS);
+        otmp = await getobj(verb, tin_ok, GETOBJ_NOFLAGS);
     } else {
-        impossible_eat("floorfood: unknown request (%s)", foodOrOfferingVerb);
+        impossible_eat("floorfood: unknown request (%s)", verb);
         otmp = null;
     }
     if (otmp && corpsecheck && !(offering && otmp.oclass === AMULET_CLASS)) {
         if (otmp.otyp !== CORPSE_OTYP || (corpsecheck === 2 && !tinnable(otmp))) {
-            await You_cant(foodOrOfferingVerb + " that!");
+            await You_cant(verb + " that!");
             otmp = null;
         }
     }

@@ -862,7 +862,7 @@ export function lspo_engraving(...callArgs) {
 // ═══════════════════════════════════════════════════════════════════════════
 
 // ─── mapfragment module — C ref: sp_lev.c:204-313 ───────────────────────────
-// mapfrag_get / splev_chr2typ live in mklev.js; the mapfragment is { lines, wid, hei }.
+// mapfrag_get reads a map fragment (mf) with fields { lines, wid, hei }.
 
 /** C ref: sp_lev.c:217-225 — match typ against levl typ (MATCH_WALL / transparency). */
 export function match_maptyps(typ, levltyp) {
@@ -1058,7 +1058,7 @@ export function mapfrag_fromstr(str) {
     }
 
     // mapfragment contract (this file's own comment, line ~498) is
-    // { lines, wid, hei } — mapfrag_get (js/mklev.js) reads mf.lines[y].
+    // { lines, wid, hei } — mapfrag_get reads mf.lines[y].
     // C's own mapfrag_get (sp_lev.c:266-273) indexes the flat buffer as
     // data[y*(wid+1)+x], i.e. assumes every line is exactly `wid` chars
     // wide (the trailing '\n' is the (wid+1)th byte). The array-based split
@@ -4116,11 +4116,15 @@ function _flip_keep_gbuf_in_place(a, b) {
     const paint = k => typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_');
     for (const k of Reflect.ownKeys(a)) {
         if (!paint(k)) continue;
-        const t = a[k]; a[k] = b[k]; b[k] = t;
+        const t = a[k];
+        a[k] = b[k];
+        b[k] = t;
     }
     for (const k of Reflect.ownKeys(b)) {
         if (!paint(k) || Object.hasOwn(a, k)) continue;
-        const t = a[k]; a[k] = b[k]; b[k] = t;
+        const t = a[k];
+        a[k] = b[k];
+        b[k] = t;
     }
 }
 
@@ -6697,11 +6701,13 @@ export async function fill_special_room(croom) {
     }
 }
 
-export function mapfrag_get(mapFragment, x, y) {
-    if (y < 0 || x < 0 || y > mapFragment.hei - 1 || x > mapFragment.wid - 1)
+// The map fragment (mf) can contain rows shorter than its declared width.
+export function mapfrag_get(mf, x, y) {
+    if (y < 0 || x < 0 || y > mf.hei - 1 || x > mf.wid - 1)
         return INVALID_TYPE;
-    const desMapRow = mapFragment.lines[y];
-    return splev_chr2typ_mklev(x < desMapRow.length ? desMapRow[x] : ' ');
+    const row = mf.lines[y];
+    const ch = x < row.length ? row[x] : ' ';
+    return splev_chr2typ_mklev(ch);
 }
 
 // C ref: sp_lev.c:1090-1106 shared_with_room()

@@ -1,7 +1,7 @@
 import { ansiColor, menu_entry_page, pline_started, pline_more, msgtype_suppressed } from './display.js';
 // invent.js — C ref: invent.c.
 import { nh_qsort } from './nhsort.js';
-import { ext_object_hook } from './ext_host.js';
+import * as ext from './ext.js';
 import { obj_extract_self_general } from './cmd.js';
 import { inv_cnt } from './hack.js';
 import { FUMBLING, MENU_TRADITIONAL, ONAME, ONAME_SKIP_INVUPD, SHRINK_GLOB, Upolyd, W_QUIVER, W_SWAPWEP, W_WEP, has_oname } from './const.js';
@@ -33,7 +33,7 @@ import { build_window_screen, menu_search_case, tty_window_offx, menu_search_cor
 import { _topl_joins_committed, docorner_blank_utf8_captures, docrt, flush_screen, obj_to_glyph, status_r1_menu_docrt, use_last_flush_snapshot } from './display.js'; // relocate-fns
 import { nhgetch } from './input.js'; // relocate-fns
 import { doname_with_price, not_fully_identified } from './objnam.js'; // relocate-fns
-import { doname_with_cgender, doname_with_price_and_cgender, puzzling_index } from './objnam.js';
+import { doname_for_list, puzzling_index } from './objnam.js';
 import { CORPSTAT_MALE, CORPSTAT_FEMALE, ismnum } from './const.js';
 import { map_menu_cmd } from './options.js'; // relocate-fns
 import { set_cursor, topline_more_loop } from './read.js'; // relocate-fns
@@ -615,6 +615,15 @@ function count_unidentified(chain) {
     return n;
 }
 
+// Inventory text embeds a colour switch except for gray and NO_COLOR.
+// The caller resolves the glyph first, including any hallucination roll.
+export function menu_symbol(symbol, color) {
+    return color === 7 || color === 8 ? symbol : `\x1b[${ansiColor(color)}m${symbol}\x1b[39m`;
+}
+
+// List builders use the same naming rules after checking the object chain.
+export { doname_for_list };
+
 /* C invent.c:2701 check_for_puzzling_nonmerge() — mark the puzzling items:
  * inventory letters whose corpses share a species but not a gender. */
 export function check_for_puzzling_nonmerge(objchn) {
@@ -849,7 +858,7 @@ async function _identify_objlist_menu_body(promptText) {
     for (const oc of classOrder)
         for (const e of entries)
             if ((e.obj.oclass | 0) === oc)
-                e.name = await doname_with_price_and_cgender(e.obj);
+                e.name = await doname_for_list(e.obj, true);
 
     const LETTERSET = new Map(entries.map(e => [e.obj.invlet | 0, e]));
     let escaped = false;
@@ -1253,10 +1262,10 @@ export async function look_here(obj_cnt = 0, lookhere_flags = LOOKHERE_NOFLAGS) 
         for (; o; o = o.nexthere) {
             if ((o.otyp | 0) === _CORPSE_OTYP && will_feel_cockatrice(o, false)) {
                 felt = true;
-                lines.push(`${await doname_with_cgender(o)}...`);
+                lines.push(`${await doname_for_list(o, false)}...`);
                 break;
             }
-            lines.push(await doname_with_price_and_cgender(o));
+            lines.push(await doname_for_list(o, true));
         }
         await displayLookWindow(lines);
         if (felt) await _feel_cockatrice_lk(o, false); /* C reuses the loop var itself */
@@ -1775,8 +1784,7 @@ async function dispinv_inuse_menu(lets, altLabel, want_reply = true) {
             if (show_obj_syms()) {
                 const sym = og.ch;
                 const gc = g.iflags?.use_color === false ? 8 : og.color | 0;
-                const symTxt = gc === 7 || gc === 8 ? sym
-                    : `\x1b[${ansiColor(gc)}m${sym}\x1b[39m`;
+                const symTxt = menu_symbol(sym, gc);
                 txt = txt.replace(/^(.) - /, (_m, c) => `${c} ${symTxt} `);
             }
             windowLines.push(txt);
@@ -2137,7 +2145,7 @@ export async function display_minventory(mon, title) {
 // object_used for an "apply", "dip", "invoke" or book "read" of `obj`: whether
 // a listener handled it; one that answered "used_up" has NetHack use it up.
 export async function ext_object_used(obj, how) {
-    const answer = await ext_object_hook('object_used', obj, { how });
+    const answer = await ext.object_hook('object_used', obj, { how });
     if (answer === 'used_up') await useup(obj);
     return !!answer;
 }
@@ -3466,7 +3474,8 @@ export function set_cknown_lknown(obj) {
  * no display updating. */
 export function fully_identify_obj(otmp) {
     const EGG = 266;
-    if (!otmp.mod_id) makeknown(otmp.otyp);
+    if (!otmp.mod_id)
+        makeknown(otmp.otyp);
     if (otmp.oartifact)
         discover_artifact(otmp.oartifact | 0);
     observe_object(otmp);

@@ -2,11 +2,11 @@
 //
 // Phase II extension rules (API.md Section 2, content.artifacts):
 //   - `identified: true` module artifacts: right after artifact_exists() in oname(),
-//     if `ext_artifact(obj)?.identified` is set, saves `obj.bknown`, calls fully_identify_obj(obj)
+//     if `ext.artifact(obj)?.identified` is set, saves `obj.bknown`, calls fully_identify_obj(obj)
 //     (0 RNG), and restores `obj.bknown` so everything except curse status is known.
 //   - Module objects are excluded from `#call` (call_ok) and matched by `mod_id` in do_oname()/oname().
 
-import { ext_artifact } from './ext_host.js';
+import * as ext from './ext.js';
 import { fully_identify_obj } from './invent.js';
 import { monPmname, permonstTemplate } from './makemon.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
@@ -935,7 +935,7 @@ export async function oname(obj, name, oflgs) {
     if (lth)
         artifact_exists(obj, nm, true, oflgs);
     /* An extension's artifact declared `identified` is, all but its curse status. */
-    if (ext_artifact(obj)?.identified) {
+    if (ext.artifact(obj)?.identified) {
         const savedCurseKnowledge = obj.bknown;
         fully_identify_obj(obj);
         obj.bknown = savedCurseKnowledge;

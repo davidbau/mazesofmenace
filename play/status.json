@@ -51,12 +51,12 @@
       "startMs": null
     },
     "asriniva": {
-      "commit": "70411871099e888ea18e780623c419078d982573",
-      "sourceSha256": "c4cd894675896a1a2dd510bc9001efc7c2560a37109c9e7bd63d4281c7575e83",
+      "commit": "668146a62484fd7d9ddd3741186f169cee368c87",
+      "sourceSha256": "e85bb60ff45b646b7d8cc6b8a58c2074031d9c83041f8af156b1fd4ae006caae",
       "playable": false,
-      "reason": "Failed to fetch dynamically imported module: http://127.0.0.1:46343/play/asriniva/source/phase2-adapter.mjs",
+      "reason": "Failed to fetch dynamically imported module: http://127.0.0.1:44753/play/asriniva/source/phase2-adapter.mjs",
       "startMs": null,
-      "checkedAt": "2026-12-13T13:30:56.429Z"
+      "checkedAt": "2026-12-13T19:58:39.370Z"
     },
     "chanting-monks": {
       "commit": "741fbfe4e451ab83173c78e828bfcfd2bd0c01aa",
@@ -171,11 +171,11 @@
       "startMs": null
     },
     "jon-bell": {
-      "commit": "b5b1f3c8c0a48d4863c6ad7f9237536f7174c1ba",
-      "sourceSha256": "bbc3e2d52012fb136b3038fbbe6adb4a18b9b609f68612b466f1eb1f10b68fb7",
+      "commit": "9671819f2ea0ba8f1804a187e75f6ca7506624a5",
+      "sourceSha256": "c6d0b33bc85c2a3828814e81790835df6d19ba43a54496714a2c8464fd42f08f",
       "playable": true,
-      "startMs": 22943,
-      "checkedAt": "2026-12-13T13:31:52.135Z"
+      "startMs": 31485,
+      "checkedAt": "2026-12-13T19:59:54.575Z"
     },
     "vtjeng": {
       "commit": "3ac9602500b44b1b7bd9bb03a877cf49bb965c55",

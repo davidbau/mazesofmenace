@@ -2,14 +2,13 @@
 // scripts/export-standalone-game-assets.py generates the Phase II text changes.
 import bundle from './game-assets.json' with {type:'json'};
 import updates from './game-asset-updates.json' with {type:'json'};
+import { decodeFileBytes } from './game-files.js';
 
 export function loadGameAssets() {
     if (bundle.version !== 1 || bundle.root !== '/nethack') throw Error('Unknown bundled game asset format');
     const assets = Object.create(null);
     for (const entry of bundle.entries) {
-        const raw = atob(entry.base64);
-        let bytes = new Uint8Array(raw.length);
-        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        let bytes = decodeFileBytes(entry.base64);
         const edits = updates[entry.path];
         if (edits) {
             const lines = new TextDecoder('utf-8', {fatal: true}).decode(bytes).split('\n');

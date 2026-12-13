@@ -5,6 +5,7 @@ import { decodeNativeText, encodeNativeText, enumKey, enumIndex, enums, gameGlob
 
 // Option names from optlist.h and their fields in struct instance_flags.
 export const wizardOptionsExtension = 'org.nethack.wizard-options';
+export const bindingOrderExtension = 'org.nethack.binding-order';
 export const coveredBindingsExtension = 'org.nethack.covered-bindings';
 export const rulePatternExtensions={autopickupExceptions:'org.nethack.pickup-pattern-bytes',messageRules:'org.nethack.message-pattern-bytes'};
 export const configOptionsExtension = 'org.nethack.config-options';
@@ -38,6 +39,7 @@ export function writeCrashOptions(env, state) {
 // Recall is oldest first. A pending confirmation can outlive the repeat command.
 export function menuToggles(env,{commandContext,history}) {
     let toggles = env.menuChanges?.(), messages = env.configuredOptionMessages, parsed=false, ambiguous;
+    const display={};
     const entries=[...(history.messages ?? []), history.pendingMessage];
     for (const [index,entry] of entries.entries()) {
         if (!entry) continue;
@@ -75,6 +77,13 @@ export function menuToggles(env,{commandContext,history}) {
             const match=/^'([a-zA-Z_]+)' option toggled (on|off)\.$/.exec(text);
             if (match) {
                 (toggles ??= {})[match[1]]=match[2]==='on';
+                const enabled=toggles[match[1]];
+                if (match[1]==='guicolor') display.guiColor=enabled;
+                if (match[1]==='wraptext') display.wrapText=enabled;
+                if (match[1]==='ascii_map' || match[1]==='tiled_map') {
+                    display.asciiMap=match[1]==='ascii_map' ? enabled : !enabled;
+                    display.tiledMap=!display.asciiMap;
+                }
                 messages=true;
             }
         }
@@ -84,12 +93,13 @@ export function menuToggles(env,{commandContext,history}) {
     // Closing the compact menu restores give_opt_msg. A menu prefix opens the full menu instead.
     if (repeat?.length===1 && repeat[0].command==='options') messages=true;
     if (!toggles && repeat?.some(({command})=>command==='options'||command==='optionsfull')) toggles={};
-    return {toggles,messages,parsed,ambiguous};
+    return {toggles,messages,parsed,ambiguous,display};
 }
 
 export function readMapOptionState(env) {
-    const G=gameGlobals(env), options=G('go');
-    return {backgroundColors:Boolean(G('iflags','struct instance_flags').bgcolors),
+    const G=gameGlobals(env), options=G('go'), flags=G('iflags','struct instance_flags');
+    return {backgroundColors:Boolean(flags.bgcolors), guiColor:Boolean(flags.wc2_guicolor), wrapText:Boolean(flags.wc2_wraptext),
+        asciiMap:Boolean(flags.wc_ascii_map), tiledMap:Boolean(flags.wc_tiled_map),
         pendingRedraw:Boolean(options.opt_need_redraw), pendingGlyphReset:Boolean(options.opt_need_glyph_reset)};
 }
 export const wizardOptionFields = {
@@ -180,8 +190,8 @@ export function undoKeyBindings(env, saved) {
     const relocate = p => !p ? 0 : p === saved.space ? space : base + (p - saved.base);
     directionSlots().set(saved.directions.map(p => BigInt(relocate(Number(p)))));
     env.memory.view.setBigUint64(underSpace, BigInt(relocate(saved.underSpace)), true);
-    env.commandBindingChanges = new Map(saved.changes.map(([key, {original, command, layout}]) =>
-        [key, {original: relocate(original), command: relocate(command), layout}]));
+    env.commandBindingChanges = new Map(saved.changes.map(([key, change]) =>
+        [key, {...change, original: relocate(change.original), command: relocate(change.command)}]));
 }
 
 function pairedLayoutKey(byte, before, after) {
@@ -298,6 +308,12 @@ export function readOptions(env, extensions, toggles) {
             const at=active.get(byte), command=at && pointer(at+fields.cmd.offset);
             if(command && tracked.get(byte)?.command!==command)tracked.set(byte,{command});
         }
+        // Releasing a Y/Z backup can also replace the normal z command after a later rebind.
+        if(i.num_pad || !(i.num_pad_mode&1))for(const byte of [26,90,122]){
+            const at=active.get(byte), command=at && pointer(at+fields.cmd.offset);
+            if(command && !view.getUint8(at+fields.userbind.offset) && view.getUint8(command+commandFields.key.offset)!==byte
+                && tracked.get(byte)?.command!==command)tracked.set(byte,{command});
+        }
         for(const [byte,original] of env.alternateCommandBindings??[])
             if(!active.has(byte) && !tracked.has(byte))tracked.set(byte,{original});
         for(const [byte,change] of [...tracked].sort(([a],[b])=>a-b)){
@@ -326,6 +342,37 @@ export function readOptions(env, extensions, toggles) {
             const key=env.memory.readString(Number(env.resolve('key2txt')(byte,buf)));
             if(!out.commandBindings?.some(binding=>binding.key===key))
                 addBinding(key,command);
+        }
+        // Rebinding the visible key on import can attribute a swapped assignment to its partner.
+        if(extensions && env.commandBindingChanges?.size){
+            const affected=new Set(), changes=[...env.commandBindingChanges].sort(([a],[b])=>a-b);
+            for(const [byte,change] of changes){
+                const paired=pairedLayoutKey(byte,change.layout,env.commandBindingLayout(byte)), state=extensions[coveredBindingsExtension];
+                if(!paired || !change.command || state?.covered?.some(r=>r.byte===byte) || state?.released?.some(r=>r.byte===byte && r.original!==undefined))continue;
+                if([byte,paired].some(key=>{
+                    const at=active.get(key);
+                    return at && view.getUint8(at+fields.userbind.offset) && pointer(at+fields.cmd.offset)===change.command
+                        && view.getUint8(change.command+commandFields.key.offset)!==key;
+                })){affected.add(byte);affected.add(paired);}
+            }
+            for(const [byte,change] of changes)if(affected.has(byte))remember('assignments',byte,nameOf(change.command),change);
+        }
+        if(extensions && active.size>1){
+            const stock=[], moved=[];
+            let passedExisting=false, needsOrder=false;
+            for(const [key,at] of active){
+                const change=env.commandBindingChanges?.get(key);
+                const assigned=view.getUint8(at+fields.userbind.offset) && pointer(at+fields.cmd.offset);
+                if(change?.moved)moved.push(key);
+                // Import prepends aliases on unused keys. A layout switch can put movement keys ahead of them.
+                if(assigned && change && !change.original && change.command===assigned)needsOrder ||= passedExisting;
+                else passedExisting=true;
+                if(assigned && view.getUint8(assigned+commandFields.key.offset)===key)
+                    stock.push(key);
+            }
+            // Rebinding an ordinary key after removing it moves it ahead of stock keys.
+            if(extensions[coveredBindingsExtension] || stock.length || moved.length || needsOrder)
+                extensions[bindingOrderExtension]={keys:[...active.keys()],...stock.length&&{stock},...moved.length&&{moved}};
         }
     });
     for(const line of optionLines(env,'count_autocompletions','all_options_autocomplete')){
@@ -356,19 +403,34 @@ function optionBits(G,f,i,out,writing) {
 const messageActions=['show','suppress repeats','hide','stop for acknowledgement'];
 
 // Existing command nodes keep their list position when C rebinds them.
-function restoreBindingOrder(env,cmd,bytes) {
+function restoreBindingOrder(env,cmd,bytes,includeHidden=false,stock,moved) {
     if(bytes.size<2)return;
     const fields=cmdAbi.records.Cmd_bind.fields, commands=cmdAbi.records.ext_func_tab.fields;
     const view=env.memory.view, nodes=[], indices=[], visible=new Map();
     for(let p=Number(cmd.cmdbinds);p;p=Number(view.getBigUint64(p+fields.next.offset,true))){
         const byte=view.getUint8(p+fields.key.offset), command=Number(view.getBigUint64(p+fields.cmd.offset,true));
-        if(bytes.has(byte) && command && view.getUint8(p+fields.userbind.offset) && view.getUint8(command+commands.key.offset)!==byte){
+        if(moved?.delete(byte)){
+            if(!command)throw Error('Invalid moved binding');
+            const changes=env.commandBindingChanges??=new Map();
+            const prior=changes.get(byte)??{original:command,command,layout:env.commandBindingLayout(byte)};
+            changes.set(byte,{...prior,moved:true});
+        }
+        if(stock?.has(byte)){
+            if(!command || view.getUint8(command+commands.key.offset)!==byte)throw Error('Invalid stock binding');
+            view.setUint8(p+fields.userbind.offset,1);
+            stock.delete(byte);
+        }
+        if(bytes.has(byte) && (includeHidden || (command && view.getUint8(p+fields.userbind.offset) && view.getUint8(command+commands.key.offset)!==byte))){
             indices.push(nodes.length);
             visible.set(byte,p);
         }
         nodes.push(p);
     }
-    const ordered=Array.from(bytes.keys()).reverse().filter(byte=>visible.has(byte)).map(byte=>visible.get(byte));
+    if(stock?.size)throw Error('Missing stock binding');
+    if(moved?.size)throw Error('Missing moved binding');
+    const keys=[...bytes.keys()];
+    if(!includeHidden)keys.reverse(); // The changed-bindings menu traverses the list in reverse order.
+    const ordered=keys.filter(byte=>visible.has(byte)).map(byte=>visible.get(byte));
     if(indices.every((index,i)=>nodes[index]===ordered[i]))return;
     indices.forEach((index,i)=>{nodes[index]=ordered[i];});
     nodes.forEach((p,i)=>view.setBigUint64(p+fields.next.offset,BigInt(nodes[i+1]??0),true));
@@ -410,9 +472,10 @@ export function writeOptions(env,saved,extensions) {
     const call=(name,...args)=>env.resolve(name)(...args);
     if (oldPad!==i.num_pad || oldMode!==i.num_pad_mode || oldRest!==f.rest_on_space) call('reset_commands',0);
     const bindingState=extensions?.[coveredBindingsExtension];
+    const order=extensions?.[bindingOrderExtension];
     const bindings=saved.commandBindings??[];
     const spellings=patternSpellings(bindings,extensions,bindingBytesExtension,'command');
-    if(bindings.length || saved.commandAutocompletions?.length || bindingState) {
+    if(bindings.length || saved.commandAutocompletions?.length || bindingState || order) {
         const commands=new Map(), addresses=bindingState && new Map(), bytes=new Map(), completions=new Set();
         const {fields,size}=cmdAbi.records.ext_func_tab, view=env.memory.view;
         for(let at=env.requireGlobal('extcmdlist');;at+=size){
@@ -445,6 +508,7 @@ export function writeOptions(env,saved,extensions) {
             for(const [kind,rows] of Object.entries(bindingState))for(const {byte,command,original,layout,swapped} of rows){
                 const cmd=address(command), prior=address(original);
                 if(cmd===undefined || (original!==undefined && prior===undefined))throw Error('Invalid saved command binding');
+                if(kind==='assignments')continue;
                 if(kind!=='released'){
                     const target=swapped ? pairedLayoutKey(byte,layout,env.commandBindingLayout(byte)) : byte;
                     const slot=target && coveredSlot(env,target);
@@ -457,9 +521,10 @@ export function writeOptions(env,saved,extensions) {
                     if(!cmd || ((commands.get(command)&16384) ? bytes.has(byte) : bytes.get(byte)!==command))
                         throw Error('Invalid released command binding');
                     call('cmdbind_add',byte,cmd,0);
-                    // The standard Y/Z fallback describes a layout default, not a user assignment.
+                    // A released Y/Z backup can outlive the explicit assignment that created it.
                     if(original===undefined){
-                        if(!i.num_pad && !(i.num_pad_mode&1))throw Error('Invalid released layout default');
+                        const swapped=Boolean(i.num_pad_mode&1);
+                        if(!i.num_pad && swapped!==[25,89,121].includes(byte))throw Error('Invalid released layout default');
                         // The same byte may still own a change hidden on its swapped partner.
                         if(!bindingState.covered?.some(c=>c.byte===byte))changes.delete(byte);
                         continue;
@@ -467,7 +532,23 @@ export function writeOptions(env,saved,extensions) {
                 }
                 changes.set(byte,{command:cmd,original:prior,layout});
             }
+            if(bindingState.assignments){
+                const affected=new Set();
+                for(const {byte,layout,command} of bindingState.assignments){
+                    const paired=pairedLayoutKey(byte,layout,env.commandBindingLayout(byte));
+                    if(paired && [byte,paired].some(key=>bytes.get(key)?.split('(')[0]===command)){
+                        affected.add(byte);affected.add(paired);
+                    }
+                }
+                for(const byte of affected)changes.delete(byte);
+                for(const {byte,command,original,layout} of bindingState.assignments){
+                    if(!affected.has(byte))throw Error('Invalid saved assignment history');
+                    changes.set(byte,{command:address(command),original:address(original),layout});
+                }
+            }
         }
+        if(order)restoreBindingOrder(env,G('gc').Cmd,new Set(order.keys),true,
+            order.stock && new Set(order.stock),order.moved && new Set(order.moved));
         restoreBindingOrder(env,G('gc').Cmd,bytes);
         for(const {command,enabled} of saved.commandAutocompletions??[]){
             const flags=commands.get(command);

@@ -19,6 +19,7 @@ import { ledger_no } from './dungeon.js';
 import { ext_types, ext_branch } from './ext_host.js';
 
 export { registry, schema };
+export const defs = schema.$defs, enums = registry.enums;
 
 /** Native UTF-8 byte buffers become Unicode wire strings without normalization. */
 export const nativeText = {
@@ -29,7 +30,9 @@ export const nativeText = {
     dec: w => w?.bytes ?? String.fromCharCode(...new TextEncoder().encode(w ?? '')),
 };
 
-export const deferredFieldCodecs = {};
+// The mutually dependent field tables install these codecs during
+// module initialization. Read them only when encoding or decoding a save.
+export const lazy = {};
 export const moduleObjectTypeByKey = key => Object.values(ext_types.objects).find(type => moduleKey(type) === key);
 
 export const snakeCase = k => k.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`);
@@ -42,7 +45,7 @@ export function inSavedOrder(rows, saved, key = v => v) {
 }
 
 const AUTO_RULES = { same: k => k, snake: snakeCase, lower: k => k.toLowerCase() };
-const schemaProps = name => schema.$defs[name].properties ?? schema.$defs[name].oneOf?.[0]?.properties;
+const schemaProps = name => defs[name].properties ?? defs[name].oneOf?.[0]?.properties;
 const isCodec = v => v && typeof v === 'object' && 'enc' in v;
 
 /** An inline wire vocabulary in the schema, in its declared order. */
@@ -51,7 +54,7 @@ export const schemaChoice = (name, field, values) => {
     return node['x-livesnap-default'] ? withDefault(codec, codec.dec(node.default)) : codec;
 };
 
-/** Derive a codec directly from a schema property node in schema.$defs[name]. */
+/** Derive a codec directly from a schema property node in defs[name]. */
 function schemaCodec(name, wire, node, booleans) {
     const union = node.anyOf ?? node.oneOf, nullable = !!union?.some(a => a.type === 'null');
     const inner = nullable ? union.find(a => a.type !== 'null') : node, refId = inner?.$ref;
@@ -201,6 +204,12 @@ export const coord = (x = 'x', y = 'y') => ({
 });
 /** A {x, y} object of its own. */
 export const point = { enc: v => [v?.x | 0, v?.y | 0], dec: w => ({ x: w[0], y: w[1] }) };
+/** One boolean in a shared mask. Decode accumulates bits over preceding
+ * rows (or the shell's initial value). Some native bits mean the inverse. */
+export const maskBit = (bit, whenSet = true) => ({
+    enc: mask => !!(mask & bit) === whenSet,
+    dec: (w, ctx, owner, mask) => mask | (!!w === whenSet ? bit : 0),
+});
 /** Named booleans packed into one bitmask integer. */
 export const bitFlags = pairs => ({
     enc: mask => mapEntries(pairs, ([k, b]) => [k, !!(mask & b)]),
@@ -229,7 +238,7 @@ const enumCache = new Map();
  */
 export function enumOf(name, values = null) {
     if (!values && enumCache.has(name)) return enumCache.get(name);
-    const entries = registry.enums[name];
+    const entries = enums[name];
     const codec = choice(entries.map(e => e.key),
         values ? Array.from(values) : entries.map((e, i) => e.cValue ?? e.cIndex ?? i), 0);
     if (!values) enumCache.set(name, codec);
@@ -276,7 +285,7 @@ export const objectSlot = (() => {
 export const objectKey = objectSlot.types;
 /** The keys of the set bits of a mask, in registry order. */
 export const bitNames = name => {
-    const entries = registry.enums[name].map((e, i) => [e.key, e.cValue ?? (1 << i)]);
+    const entries = enums[name].map((e, i) => [e.key, e.cValue ?? (1 << i)]);
     return {
         enc: v => entries.filter(([, b]) => v & b).map(([k]) => k),
         dec: w => w.reduce((m, k) => m | entries.find(([key]) => key === k)[1], 0),

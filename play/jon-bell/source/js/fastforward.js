@@ -65,7 +65,7 @@ import { restrap, mcalcdistress, hideunder as hideunder_ff } from './mon.js';
 import { movebubbles, fumaroles } from "./mkmaze.js";
 import { dmonsfree } from './mon.js';
 import { run_pending_terrain_effects } from './mon.js';
-import { mon_offmap } from './const.js';
+import { live_on_map } from './const.js';
 import { vision_recalc, Blind } from "./vision.js";
 import { any_light_source } from "./light.js";
 /* C prop.h:44 I_SPECIAL — mon.c:1269 borrows the bit in misc_worn_check as the
@@ -395,7 +395,7 @@ export async function ff_movemon_one_pass() {
         }
         /* C mon.c:1243-1252 — a dead monster (possibly killed earlier in this
          * same pass) or one no longer on this map banks no movement. */
-        if ((m.mhp | 0) <= 0 || mon_offmap(m)) {
+        if (!live_on_map(m)) {
             m.movement = 0;
             continue;
         }
