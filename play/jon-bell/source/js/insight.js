@@ -1328,7 +1328,7 @@ export async function show_conduct(final) {
         let presentverb = "have violated", pastverb = "violated";
         const rules = ext_rules_name();
         let buf = rules ? ` the ${rules} rules ` : " the special Sokoban rules ";
-        const sokocheat = uconduct.sokocheat | 0;
+        const sokocheat = uconduct.sokocheat;
         switch (sokocheat) {
         case 0:
             presentverb = "have not violated";
@@ -1353,7 +1353,7 @@ export async function show_conduct(final) {
     }
 
     /* phase2/UNDO.md "Undo conduct": the last conduct line */
-    if (uconduct.reserved1 | 0)
+    if (uconduct.reserved1 > 0)
         enl_msg(final, _CONDUCT_You_, "have used", "used", ` undo ${_N_times(uconduct.reserved1)}`, "");
 
     await show_achievements(final);

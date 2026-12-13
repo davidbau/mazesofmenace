@@ -3,9 +3,9 @@ import { checkpoint_topline, pline_more, message_started, file_unfiled_toplines 
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
 //   - Observation phase 'command': parse() sets `game.program_state.command_boundary = starts_command`;
 //     readchar_core() clears `command_boundary = false` on the first key read.
-//   - tty_get_ext_cmd_inner parses positive #undo and #redo counts when
-//     enabled. The command handler sends a signed move count to js/undo.js.
-//     doextcmd sends an empty request for cancellation and none for an
+//   - tty_get_ext_cmd_inner passes the normalized # line to js/undo.js.
+//     Only a dispatched undo or redo requests a seek.
+//     doextcmd signals cancellation explicitly and sends no request for an
 //     unknown command, which counts as a move.
 //   - Extension hooks: can_do_extcmd() dispatches `cmd_before` ('handled' = 1 turn, false = veto);
 //     _pickup_lift_list() dispatches `pickup`; _do_look_lookat() supplies mapdesc text
@@ -14,7 +14,7 @@ import { checkpoint_topline, pline_more, message_started, file_unfiled_toplines 
 import { object_material } from './mkobj_erosion_meta.js';
 import { _IA_EXPENSIVE_CAMERA_OTYP } from './const.js';
 import { stateRoot, stateShared } from './state.js';
-import { requestHistory } from './undo.js';
+import { cancelExtcmd, parseSeekCount, requestSeek } from './undo.js';
 import { ext_hook, ext_obj, ext_object_hook, Is_box, Is_container } from './ext_host.js';
 import { encumber_msg } from './pickup.js';
 export { _interesting_to_discover, _disco_typename, _disco_append_price_quote, _sortloot_classify, OCLASS_NAME, INV_ORDER };
@@ -597,7 +597,6 @@ stateShared(...EXTCMDLIST);
 stateRoot(() => Uint32Array.from(EXTCMDLIST, e => e.flags), saved => {
     for (let i = 0; i < EXTCMDLIST.length; i++) EXTCMDLIST[i].flags = saved[i];
 });
-let extHistoryCount = 1;
 import { toggle_bool_option } from './options.js';
 import { reassign, update_inventory, NOINVSYM } from './invent.js';
 import { skill_name, skill_level_name, P_SKILL } from './skills.js';
@@ -890,10 +889,9 @@ async function doextcmd() {
     let command, outcome;
     do {
         const idx = await tty_get_ext_cmd();
+        if (idx === EXT_CMD_UNKNOWN) return ECMD_OK; // commit the unknown command
         if (idx < 0) {
-            /* phase2/UNDO.md "Cancelling": an abandoned or empty prompt is
-             * not a move; "#foo: unknown extended command." is one. */
-            if (idx !== EXT_CMD_UNKNOWN) requestHistory();
+            cancelExtcmd();
             return ECMD_OK;
         }
         command = EXTCMDLIST[idx];
@@ -1463,17 +1461,7 @@ async function tty_get_ext_cmd_inner() {
      * resolved and before it is quoted in the "unknown extended command"
      * message. */
     buf = mungspaces(buf);
-    // Only strip a positive argument when seeking is enabled. Otherwise
-    // the whole line (including " 0", for example) must match a command.
-    // Unknown lines count as moves. An empty line cancels the prompt.
-    const [, verb, digits] = /^(undo|redo) (\d+)$/i.exec(buf) ?? [];
-    extHistoryCount = 1;
-    let name = buf;
-    if (g.iflags.undo !== false && Number(digits) > 0) {
-        extHistoryCount = Number(digits);
-        name = verb;
-    }
-    const match = extcmd_exact_match(name);
+    const match = extcmd_exact_match(parseSeekCount(buf));
     if (match) return EXTCMDLIST.indexOf(match);
     if (buf === '') return -1;
     await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
@@ -10648,11 +10636,11 @@ function _you_have(attr, ps) { return _enlght_line('You ', _enl_tense('have ', '
 function _you_can(attr, ps) { return _enlght_line('You ', _enl_tense('can ', 'could '), attr, ps || ''); }
 /* C insight.c:360 N_times(n, outbuf) — "once" / "twice" / "thrice" / "%ld times". */
 function _N_times(n) {
-    switch (n | 0) {
+    switch (n) {
     case 1: return 'once';
     case 2: return 'twice';
     case 3: return 'thrice';
-    default: return `${n | 0} times`;
+    default: return `${n} times`;
     }
 }
 /* C ref: attrib.c attrname[] — indexed by A_*, NOT by the display order the
@@ -13004,13 +12992,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
         return true;
     case "doundo":
     case "doredo": {
-        /* phase2/UNDO.md: #undo and #redo are not moves.  They ask the session
-         * (phase2-adapter.mjs) to step through its history once this command
-         * is back at the prompt: by the count, by 1, or with the undo option
-         * off not at all, which still restores the screen from before '#'. */
-        const moves = g.iflags.undo === false ? 0 : extHistoryCount;
-        extHistoryCount = 1;
-        requestHistory(command.func === 'doundo' ? -moves : moves);
+        requestSeek(command.func);
         outcome.value = _rhack_cmd_move(ECMD_OK);
         return true;
     }

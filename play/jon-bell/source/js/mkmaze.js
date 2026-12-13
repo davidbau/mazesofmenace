@@ -832,6 +832,9 @@ let _wl_xmin = 3, _wl_xmax = 78;
 let _wl_ymin = 1, _wl_ymax = 20;
 // The outer rectangle belongs to the runtime. Bubbles bounce one cell
 // inside it. Livesnap waterLevel.bounds stores these inclusive limits.
+export function bubbleBounceBounds([xmin, ymin, xmax, ymax]) {
+    return { lowX: xmin + 1, highX: xmax - 1, lowY: ymin + 1, highY: ymax - 1 };
+}
 const gbxmin = () => _wl_xmin + 1;
 const gbymin = () => _wl_ymin + 1;
 const gbxmax = () => _wl_xmax - 1;

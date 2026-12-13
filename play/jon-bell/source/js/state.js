@@ -16,20 +16,20 @@ import { game } from './gstate.js';
  *  so cloneGraph shares them by reference instead of cloning thousands of cells per frame. */
 export const IMMUTABLE = Symbol('immutable');
 export const CLONE = Symbol('clone');
-const roots = [];
+const registeredRoots = [];
 const shared = new Set();
 // Capture-only leaf copies: no mutable children, cycles, or live restore targets.
 // Weak keys release entries with their live objects when a history is discarded.
 const leaves = new WeakMap();
 // Restoring an image seeds the live copy's next capture with this same metadata.
 const leafImages = new WeakMap();
-const capturedViews = new WeakMap();
+const viewImages = new WeakMap();
 let pristine = null;
 
 /** Declare module-level state.  A container that is never reassigned needs no
  *  `set`: it keeps its identity and is refilled in place. */
 export function stateRoot(get, set) {
-    roots.push({ get, set });
+    registeredRoots.push({ get, set });
 }
 
 /** Declare objects whose identity matters and whose content is not game state
@@ -122,25 +122,65 @@ function thaw(entry) {
 function copyStoredLevel(ledger, entry, copies) {
     if (frozen.has(entry)) return twin.get(entry).other;
     const own = new Map();
-    let inUse = false;
+    let aliased = false;
     const copy = cloneGraph(entry, own, {
         useTwins: true,
         elsewhere(object) {
             const known = copies.get(object);
-            inUse ||= known !== undefined && known !== object;
+            aliased ||= known !== undefined && known !== object;
             return known;
         },
     });
     for (const [object, other] of own) {
-        if (inUse) copies.set(object, other);
+        if (aliased) copies.set(object, other);
         // Bidirectional pairing: live->copy lets future captures reuse `other`,
         // copy->live lets applyState() with useTwins reuse the untouched live entry.
         else twin.set(object, { other, entry }).set(other, { other: object, entry });
     }
-    if (!inUse) {
+    if (!aliased) {
         frozen.set(entry, { ledger, objects: [...own.keys()] });
         storedImages.add(copy);
     }
+    return copy;
+}
+
+// Only captures share scalar leaves. On restore, leafImages identifies
+// saved records and rows that need a shallow writable copy, with no
+// children to reconnect. Keep symbol keys and sparse row holes distinct.
+const scalar = v => v === null || typeof v !== 'object' || v[IMMUTABLE];
+const sameFields = (value, keys, image) => keys.length === image.keys.length
+    && keys.every((k, i) => k === image.keys[i] && Object.is(value[k], image.copy[k]));
+
+function captureSparseRow(row) {
+    const previous = leaves.get(row);
+    let same = previous && previous.length === row.length;
+    for (let i = 0; same && i < row.length; i++)
+        same = Object.is(row[i], previous[i]) && (i in row) === (i in previous);
+    if (same) return previous;
+    const copy = row.slice();
+    leafImages.set(copy, copy);
+    leaves.set(row, copy);
+    return copy;
+}
+
+// Compare bytes to preserve signed zero and NaN payloads. Only captures
+// can reuse an old image. Restore needs writable storage and seeds the
+// next comparison with the image we just restored.
+const byteView = v => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+function sameBytes(view, previous) {
+    if (view.byteLength !== previous.byteLength) return false;
+    const a = byteView(view), b = byteView(previous);
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+}
+function copyCheckpointView(view, capture, live) {
+    const previous = capture && viewImages.get(view);
+    if (previous && sameBytes(view, previous)) return previous;
+    const copy = view instanceof DataView
+        ? new DataView(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength))
+        : view.slice();
+    if (capture) viewImages.set(view, copy);
+    else if (live) viewImages.set(copy, view);
     return copy;
 }
 
@@ -151,101 +191,60 @@ function copyStoredLevel(ledger, entry, copies) {
 // level's object stands for its twin when `useTwins`; met during a normal
 // capture (`useTwins` false), it shows the level is referenced outside
 // levelStore and must be thawed.
-function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere, detached = false, sharing = false } = {}) {
+function cloneGraph(source, copies, { inPlace = [], useTwins = false, elsewhere, detached = false, capture = false } = {}) {
     const pending = [];
     const copyOf = value => {
         if (typeof value !== 'object' || value === null) return value;
         if (!detached && (value[IMMUTABLE] || (shared.size && shared.has(value)))) return value;
-        let copy = copies.get(value);
+        let copy = copies.get(value) ?? elsewhere?.(value);
         if (copy !== undefined) return copy;
-        if (elsewhere && (copy = elsewhere(value)) !== undefined) return copy;
         if (!detached && frozen.size) {
             const pair = twin.get(value);
-            if (pair && useTwins) return pair.other;
-            if (pair) thaw(pair.entry);
+            if (pair) {
+                if (useTwins) return pair.other;
+                thaw(pair.entry);
+            }
         }
-        const cloneFn = value[CLONE];
-        if (cloneFn) return cloneFn(value, copies, copyOf, detached);
-        const leaf = !sharing && !detached && leafImages.get(value);
-        // Fresh scalar copies avoid enumerating and refilling the previous live records.
+        const clone = value[CLONE];
+        if (clone) return clone(value, copies, copyOf, detached);
+        // Only containers need a second pass to reconnect their children.
+        let src = false;
+        const leaf = !capture && !detached && leafImages.get(value);
         if (leaf) {
             copy = Array.isArray(value) ? value.slice() : { ...value };
             leaves.set(copy, leaf);
-            copies.set(value, copy);
-            return copy;
-        }
-        // Share unchanged scalar/immutable rows, including the terminal grid.
-        // Apply and detached copies must allocate their own mutable arrays.
-        if (sharing && Array.isArray(value) && value.length >= 16
-            && value.every(v => v === null || typeof v !== 'object' || v[IMMUTABLE])) {
-            const previous = leaves.get(value);
-            let same = previous && previous.length === value.length;
-            for (let i = 0; same && i < value.length; i++)
-                same = Object.is(value[i], previous[i]) && (i in value) === (i in previous);
-            copy = same ? previous : value.slice();
-            if (!same) leafImages.set(copy, copy);
-            leaves.set(value, copy);
-            copies.set(value, copy);
-            return copy;
-        }
-        // Only containers need a second pass to reconnect their children.
-        let src = false;
-        if (Array.isArray(value)) {
+        } else if (capture && Array.isArray(value) && value.length >= 16 && value.every(scalar)) {
+            copy = captureSparseRow(value);
+        } else if (Array.isArray(value)) {
             copy = value.slice();
             src = detached ? Object.assign(copy, value) : null;
         } else {
             const proto = Object.getPrototypeOf(value);
             if (proto === Object.prototype) {
-                // Scalar records usually stay unchanged across moves. Compare before
-                // spreading them; changed records take the ordinary copy path.
-                const previous = sharing && leaves.get(value);
-                if (previous) {
-                    const keys = Object.keys(value);
-                    if (keys.length === previous.keys.length && !Object.getOwnPropertySymbols(value).length
-                        && keys.every((k, i) => k === previous.keys[i] && Object.is(value[k], previous.copy[k]))) {
-                        copies.set(value, previous.copy);
-                        return previous.copy;
-                    }
+                // Compare before spreading the common unchanged plain record.
+                const previous = capture && leaves.get(value);
+                if (previous && !Object.getOwnPropertySymbols(value).length
+                    && sameFields(value, Object.keys(value), previous)) {
+                    copies.set(value, previous.copy);
+                    return previous.copy;
                 }
                 copy = { ...value };
-                if (sharing) {
-                    const keys = Reflect.ownKeys(copy);
-                    if (keys.every(k => copy[k] === null || typeof copy[k] !== 'object' || copy[k][IMMUTABLE])) {
-                        const same = previous && keys.length === previous.keys.length
-                            && keys.every((k, i) => k === previous.keys[i] && Object.is(copy[k], previous.copy[k]));
-                        if (same) copy = previous.copy;
-                        else {
-                            const image = { keys, copy };
-                            leaves.set(value, image);
-                            leafImages.set(copy, image);
-                        }
-                        copies.set(value, copy);
-                        return copy;
-                    }
+                const keys = capture && Reflect.ownKeys(copy);
+                if (!keys || !keys.every(k => scalar(copy[k]))) src = copy;
+                else if (previous && sameFields(copy, keys, previous)) copy = previous.copy;
+                else {
+                    const image = { keys, copy };
+                    leaves.set(value, image);
+                    leafImages.set(copy, image);
                 }
-                src = copy;
             }
             else if (value instanceof Map) { copy = new Map(); src = value; }
             else if (value instanceof Set) { copy = new Set(); src = value; }
             else if (ArrayBuffer.isView(value)) {
-                if (detached) copy = new value.constructor(copyOf(value.buffer), value.byteOffset,
-                    value instanceof DataView ? value.byteLength : value.length);
-                else {
-                    // Compare bytes, retaining signed zero and NaN payloads exactly.
-                    // Restore always allocates a private mutable view.
-                    const previous = sharing && capturedViews.get(value);
-                    let same = previous && previous.byteLength === value.byteLength;
-                    if (same) {
-                        const a = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-                        const b = new Uint8Array(previous.buffer, previous.byteOffset, previous.byteLength);
-                        for (let i = 0; same && i < a.length; i++) same = a[i] === b[i];
-                    }
-                    copy = same ? previous : value instanceof DataView
-                        ? new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
-                        : value.slice();
-                    if (sharing) capturedViews.set(value, copy);
-                    else if (copies._live) capturedViews.set(copy, value);
-                }
+                // Detached graphs preserve aliases between views of one buffer.
+                copy = detached ? new value.constructor(copyOf(value.buffer), value.byteOffset,
+                    value instanceof DataView ? value.byteLength : value.length)
+                    : copyCheckpointView(value, capture, copies._live);
             }
             else if (value instanceof RegExp) {
                 copy = new RegExp(value.source, value.flags);
@@ -297,12 +296,12 @@ export function captureState() {
     // Pre-register an empty replacement Map for `levelStore` so the main pass
     // does not walk stored levels; copyStoredLevel() runs afterwards, once
     // `copies` contains every object reachable from the active game and roots.
-    const { levelStore } = game;
-    const storedLevels = levelStore && new Map();
-    if (levelStore) copies.set(levelStore, storedLevels);
-    const snapshot = cloneGraph({ game, roots: roots.map(r => r.get()) }, copies, { sharing: true });
-    for (const [ledger, entry] of levelStore ? Map.prototype.entries.call(levelStore) : [])
-        storedLevels.set(ledger, levelStore instanceof StoredLevels && levelStore.pending.has(ledger)
+    const store = game.levelStore;
+    const images = store && new Map();
+    if (store) copies.set(store, images);
+    const snapshot = cloneGraph({ game, roots: registeredRoots.map(r => r.get()) }, copies, { capture: true });
+    if (store) for (const [ledger, entry] of Map.prototype.entries.call(store))
+        images.set(ledger, store instanceof StoredLevels && store.pending.has(ledger)
             ? entry : copyStoredLevel(ledger, entry, copies));
     return snapshot;
 }
@@ -313,15 +312,16 @@ export function applyState(snapshot) {
     if (stored) copies.set(stored, levels);
     // Reuse the dying live level's Location grid in place (new GameMap identity
     // still resets display caches, without allocating 1,680 Location copies).
-    if (game.level?.locations) copies._reuseLocs = game.level.locations;
+    copies._reuseLocs = game.level?.locations;
     // Refill the exported `game` singleton and setter-less container roots in place
     // so every module holding a direct reference sees the restored contents.
     const inPlace = [snapshot.game];
     copies.set(snapshot.game, game);
-    roots.forEach((root, i) => {
+    registeredRoots.forEach((root, i) => {
         if (root.set) return;
-        copies.set(snapshot.roots[i], root.get());
-        inPlace.push(snapshot.roots[i]);
+        const image = snapshot.roots[i];
+        copies.set(image, root.get());
+        inPlace.push(image);
     });
     const state = cloneGraph(snapshot, copies, { inPlace, useTwins: true });
     // Reuse an untouched live twin, defer an independent image, or copy
@@ -332,12 +332,12 @@ export function applyState(snapshot) {
         else if (storedImages.has(entry)) levels.defer(ledger, entry);
         else levels.set(ledger, cloneGraph(entry, copies, { useTwins: true }));
     }
-    roots.forEach((root, i) => root.set?.(state.roots[i]));
+    registeredRoots.forEach((root, i) => root.set?.(state.roots[i]));
     startPass(); // release obsolete frozen pairs without materializing stored images
 }
 
 export function resetState() {
     pristine ??= captureState();
-    for (const entry of [...frozen.keys()]) thaw(entry);
+    for (const entry of frozen.keys()) thaw(entry);
     applyState(pristine);
 }

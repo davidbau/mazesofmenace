@@ -76,13 +76,20 @@ export function enableOptions(environment, layouts) {
             undefined);
     }
     local.__isspace = c => services.isspace(c);
-    local.bind_key = (key, command, user) => environment.restoringConfig && user
-        ? 1 : environment.resolve('bind_key')(key, command, user);
+    // Rebinding alone leaves the prompt unchanged until reset_commands runs.
+    let pad = 0, boundPad = 0;
+    const layout = () => flags.num_pad ? flags.num_pad_mode + 1 : -flags.num_pad_mode;
+    environment.promptKey = () => layout() === boundPad ? 35
+        : environment.resolve('cmd_from_func')(environment.functionPointer('doextcmd', 'i')) & 255;
+    local.bind_key = (key, command, user) => {
+        if (user && environment.phase2 && !environment.changedConfigOptions && (key === 35 || memory.readString(command) === '#'))
+            boundPad = pad;
+        return environment.restoringConfig && user ? 1 : environment.resolve('bind_key')(key, command, user);
+    };
     local.reset_commands = initial => {
+        if (!initial) pad = layout();
         if (environment.restoringConfig && !initial) {
-            // The saved layout is applied after rc parsing. Entering keypad mode here
-            // would discard alternate bindings when the saved layout switches it off.
-            const flags = nativeViews.record('struct instance_flags', environment.requireGlobal('iflags'));
+            // Apply the saved layout only after parsing the rc file to preserve alternate bindings.
             flags.num_pad = flags.num_pad_mode = 0;
             return;
         }
@@ -171,17 +178,18 @@ export function enableOptions(environment, layouts) {
     const nativeOwner = nativeStateFor(environment),
         nativeViews = createNativeRecordViews(environment),
         gp = nativeViews.record('struct instance_globals_p', environment.requireGlobal('gp'));
+    const flags = nativeViews.record('struct instance_flags', environment.requireGlobal('iflags'));
     const cmd = nativeViews.record('struct instance_globals_c', environment.requireGlobal('gc')).Cmd;
     // Identify only the layout switches which affect this key in reset_commands.
     environment.commandBindingLayout = key => {
         if (key === 32) return 'space';
         const ascii = key & 127;
-        if (cmd.num_pad) {
+        if (cmd.num_pad && ![26,90,122].includes(ascii)) {
             if (key === 176 && cmd.pcHack_compat) return 'pc meta-0';
             if (cmd.phone_layout && '123789'.includes(String.fromCharCode(ascii))) return 'phone digit';
             return 'keypad';
         }
-        return cmd.swap_yz && [25, 26].includes(ascii & 31) ? 'vi swapped y/z' : 'vi';
+        return cmd.swap_yz && [25,26,89,90,121,122].includes(ascii) ? 'vi swapped y/z' : 'vi';
     };
     environment.undoOptions = () => ({
         enabled: Boolean(memory.HEAPU8[undo]),
@@ -228,16 +236,33 @@ export function enableOptions(environment, layouts) {
                 const marks = environment.requireGlobal('options.opt_set_in_config');
                 const initial = memory.HEAPU8.slice(marks, marks + L.OPTCOUNT);
                 const optionNames = context.readOptionNames();
+                const f = nativeViews.record('struct flag', environment.requireGlobal('flags'));
+                const fruitName = nativeViews.record('struct instance_globals_saved_p', environment.requireGlobal('svp')).pl_fruit.address;
+                // Only settings which cannot change through ordinary play (e.g. exclude @).
+                const menu = number_pad => ({
+                    number_pad, fruit:memory.readString(fruitName), pickup_types:memory.readString(f.pickup_types.address),
+                    pickup_burden:f.pickup_burden, dropped_nopick:f.nopick_dropped, pickup_thrown:f.pickup_thrown,
+                    pickup_stolen:f.pickup_stolen, price_quotes:flags.pricequotes, cmdassist:flags.cmdassist,
+                    fireassist:flags.fireassist, autodig:f.autodig, autoopen:f.autoopen, autoquiver:f.autoquiver,
+                    pushweapon:f.pushweapon, time:f.time, showexp:f.showexp, color:flags.wc_color
+                });
+                const configured = menu(pad);
+                environment.menuChanges = () => {
+                    let changes;
+                    const now = menu(layout());
+                    for (const name in configured) if (now[name] !== configured[name]) (changes ??= {})[name] = true;
+                    return changes;
+                };
                 environment.changedConfigOptions = () => optionNames.filter((_, i) => !initial[i] && memory.HEAPU8[marks+i]);
-                environment.restoreConfigOptions = names => {
+                environment.restoreConfigOptions = (names,toggles) => {
                     const selected = new Set(names);
                     memory.HEAPU8.set(initial, marks);
-                    for (const [i,name] of optionNames.entries()) if (selected.delete(name)) memory.HEAPU8[marks+i]=1;
+                    for (const [i,name] of optionNames.entries()) if (selected.delete(name) || (!names && toggles?.[name]!=null)) memory.HEAPU8[marks+i]=1;
                     if (selected.size) throw TypeError('Unknown Livesnap configured option');
                 };
                 environment.configuredCrashOptions = readCrashOptions(environment);
-                environment.configuredSounds = Boolean(nativeViews.record('struct instance_flags', environment.requireGlobal('iflags')).sounds);
-                environment.configuredNullPadding = Boolean(nativeViews.record('struct flag', environment.requireGlobal('flags')).null);
+                environment.configuredSounds = Boolean(flags.sounds);
+                environment.configuredNullPadding = Boolean(f.null);
                 environment.configuredMapOptions = readMapOptionState(environment);
                 const fruit = nativeViews.record('struct instance_globals_f', environment.requireGlobal('gf')).ffruit;
                 if (fruit) environment.configuredFruit = {id:'fruit:'+fruit.fid, bytes:memory.readString(fruit.fname.address)};

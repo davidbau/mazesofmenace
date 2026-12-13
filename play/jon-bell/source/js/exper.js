@@ -150,7 +150,6 @@ export function newpw() {
     const re = (initrole >= 0 && initrole < ROLE_ENADV.length) ? ROLE_ENADV[initrole] : null;
     const rr = (initrace >= 0 && initrace < RACE_ENADV.length) ? RACE_ENADV[initrace] : null;
     const xlev = (initrole >= 0 && initrole < ROLE_XLEV.length) ? ROLE_XLEV[initrole] : 14;
-    const MAXULEV = 30;
     if ((u.ulevel | 0) === 0) {
         /* C exper.c:49-54: initial spell power.
          *   en = role.enadv.infix + race.enadv.infix;
@@ -165,7 +164,7 @@ export function newpw() {
         /* C exper.c:66-79: shared tail (en<=0 → 1, ueninc cap). */
         if (en <= 0) en = 1;
         if ((u.ulevel | 0) < MAXULEV) {
-            if (!u.ueninc) u.ueninc = new Array(MAXULEV).fill(0);
+            u.ueninc ||= newLevelGains();
             u.ueninc[u.ulevel | 0] = en;
         }
         return en;
@@ -187,7 +186,7 @@ export function newpw() {
     if (en <= 0) en = 1;
     /* C exper.c:68-79: cap at MAXULEV; throttle after level 30 */
     if ((u.ulevel | 0) < MAXULEV) {
-        if (!u.ueninc) u.ueninc = new Array(MAXULEV).fill(0);
+        u.ueninc ||= newLevelGains();
         u.ueninc[u.ulevel | 0] = en;
     } else {
         /* C: char lim = 4 - u.uenmax / 200; lim = max(lim, 1); */
@@ -206,7 +205,6 @@ export function newpw() {
 export async function pluslvl(incr) {
     const g = game;
     const u = g.u || {};
-    const MAXULEV = 30;
     if (!incr) {
         await pline('You feel more experienced.');
         await flush_screen(1);
@@ -439,7 +437,7 @@ export async function losexp(drainer) {
     if (g.disp) g.disp.botl = 1; /* SET_BOTL */
 }
 
-import { MAXULEV } from './const.js'; // C: include/global.h
+import { MAXULEV, newLevelGains } from './const.js'; // C: include/global.h
 import { PM_MAIL_DAEMON } from './pm.generated.js'; // relocate-fns
 import { AD_BLND_UH, AD_DRLI_UH, AD_PHYS_UH, AD_SLIM_UH, AD_STON_UH, AD_WRAP_UH, AT_BUTT_UH, AT_MAGC_UH, AT_WEAP_UH, MONS_MATTK, NATTK_UH, NORMAL_SPEED_UH, S_EEL_UH, _MONS } from './uhitm.js'; // relocate-fns
 import { find_mac } from './worn.js'; // relocate-fns

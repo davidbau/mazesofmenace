@@ -13,12 +13,13 @@ export function loadGameAssets() {
         const edits = updates[entry.path];
         if (edits) {
             const lines = new TextDecoder('utf-8', {fatal: true}).decode(bytes).split('\n');
-            // Line numbers refer to the unmodified base. Apply changes from the end.
+            // Each splice uses a zero-based line index in the original file.
+            // Apply edits backwards so earlier indices stay valid.
             for (let i = edits.length - 1; i >= 0; i--) {
-                const {line, remove, add} = edits[i];
-                if (line < 1 || line - 1 + remove > lines.length)
-                    throw Error('Invalid asset edit at ' + entry.path + ':' + line);
-                lines.splice(line - 1, remove, ...add);
+                const [start, remove] = edits[i];
+                if (start < 0 || remove < 0 || start + remove > lines.length)
+                    throw Error('Invalid asset edit at ' + entry.path + ':' + (start + 1));
+                lines.splice(...edits[i]);
             }
             bytes = new TextEncoder().encode(lines.join('\n'));
         }

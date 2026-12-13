@@ -8,6 +8,7 @@ import {
     orNull, objectKey, moduleObjectTypeByKey as extObjectByKey, objectRef, point, schema, mapped,
     historic, withDefault, int64, dualSync, bool, constant, flag, levelId, nativeText, monsterKey,
     species, countedList, same, linked,
+    inSavedOrder,
 } from './livesnap_codecs.js';
 import { migrationTraits } from './livesnap_objects.js';
 import { HUNGER } from './livesnap_hero.js';
@@ -63,10 +64,7 @@ const tipsShown = {
 };
 // Warning masks are native bitsets, but their portable ordered sets retain supplied order.
 const warningTraits = field => ({
-    enc: (mask, ctx, warning) => {
-        const keys = migrationTraits.enc(mask), order = [...warning._livesnapTraitOrder?.[field] ?? [], ...keys];
-        return keys.sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    },
+    enc: (mask, ctx, warning) => inSavedOrder(migrationTraits.enc(mask), warning._livesnapTraitOrder?.[field]),
     dec: (keys, ctx, warning) => {
         (warning._livesnapTraitOrder ??= {})[field] = keys.slice();
         return migrationTraits.dec(keys);

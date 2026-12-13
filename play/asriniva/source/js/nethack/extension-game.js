@@ -26,14 +26,18 @@ export function extensionGame(env, scope = {}) {
     const installed = () => env.extensions.installed;
     const text = p => p ? decodeNativeText(env.memory.readString(Number(p))) : null;
     const call = (name,...args) => env.resolve(name)(...args);
-    const objectClasses = env.requireGlobal('objects'), descriptors = env.requireGlobal('obj_descr');
+    function table(name,type) {
+        const base=env.requireGlobal(name), size=env.ctypes.size(type);
+        return i=>V.record(type,base+i*size);
+    }
+    const objectClass=table('objects','struct objclass'), descriptor=table('obj_descr','struct objdescr');
+    const classSymbol=table('def_oc_syms','struct class_sym');
     function object(o) {
         const key = env.extensionTypes ? env.extensionTypes.find('object',o.otyp)?.key : installed().entityType('object',o.o_id);
         const type = key && installed().type('object',key);
-        const cls = V.record('struct objclass',objectClasses + o.otyp * env.ctypes.size('struct objclass'));
-        const desc = V.record('struct objdescr',descriptors + cls.oc_name_idx * env.ctypes.size('struct objdescr'));
+        const cls = objectClass(o.otyp), desc = descriptor(cls.oc_name_idx);
         const name = type?.name ?? (type ? type.id.split(':')[1].replaceAll('_',' ') : text(desc.oc_name));
-        const symbol = V.record('struct class_sym',env.requireGlobal('def_oc_syms') + o.oclass * env.ctypes.size('struct class_sym'));
+        const symbol = classSymbol(o.oclass);
         return { oid:o.o_id, id:name, type:type?.id ?? name, quantity:Number(o.quan), class:String.fromCharCode(symbol.sym),
             material:type?.material ?? enumKey('material',cls.oc_material), called:text(o.oextra?.oname), eroded:o.oeroded,
             artifact:(env.extensionTypes?.find('artifact',o.oartifact)?.key ?? installed().entityType('artifact',o.o_id))?.slice(4) ?? null, locked:!!o.olocked, broken:!!o.obroken };
@@ -56,7 +60,6 @@ export function extensionGame(env, scope = {}) {
         const m=monByID(id);
         return m && monsterKey(m)?.startsWith('mod:'+owner+':') ? m : null;
     }
-    const objByID = id => chain(level.objlist,'nobj').find(obj => obj.o_id === id);
     const currentBranch = () => u.uz.dnum === G('svd').dungeon_topology.d_sokoban_dnum
         ? [...installed().definitions.values()].find(def => def.nativeRole === 'sokoban') : undefined;
     const floorId = def => def?.levels[def.levels.length-u.uz.dlevel]?.id ?? null;
@@ -64,8 +67,7 @@ export function extensionGame(env, scope = {}) {
     function hero(oid) {
         const {dnum,dlevel} = u.uz, svd = G('svd'), topology = svd.dungeon_topology;
         const def = currentBranch();
-        const inventory = chain(G('gi').invent,'nobj');
-        const carries = items => items.some(o=>o.o_id === oid || carries(chain(o.cobj,'nobj')));
+        const inventory = G('gi').invent;
         const name = text(svd.dungeons[dnum].dname.address);
         const sanctum = topology.d_sanctum_level;
         let zone = null;
@@ -75,9 +77,9 @@ export function extensionGame(env, scope = {}) {
         else if (dnum === topology.d_sokoban_dnum && !def) zone = 'sokoban';
         return {x:u.ux,y:u.uy,...env.extensionHeroSenses(),dex:call('acurr',3),cha:call('acurr',5),
             female:!!G('flags','struct flag').female,role:text(G('gu').urole.name.m),
-            inventory:inventory.map(o=>({...object(o),lit:!!o.lamplit})),amulet:!!u.uhave.amulet,
+            inventory:chain(inventory,'nobj').map(o=>({...object(o),lit:!!o.lamplit})),amulet:!!u.uhave.amulet,
             level:floorId(def),dungeon:name,
-            place:`dungeon:${dnum}:${dlevel}`,zone, ...(oid!=null&&{carries:carries(inventory)})};
+            place:`dungeon:${dnum}:${dlevel}`,zone, ...(oid!=null&&{carries:!!findIn(inventory,oid)})};
     }
     function refreshMovedLight(m) {
         const lights = G('gl').light_base;
@@ -113,7 +115,11 @@ export function extensionGame(env, scope = {}) {
     const reflections = new Map();
     const actorAt = (x,y) => (u.ux===x && u.uy===y) || level.monsters[x][y];
     const occupied = (x,y) => actorAt(x,y) || level.objects[x][y];
-    env.captureReflections = () => structuredClone(reflections);
+    function copyReflections(source, target = new Map()) {
+        for (const [key, entry] of source) target.set(key, entry.slice());
+        return target;
+    }
+    env.captureReflections = () => copyReflections(reflections);
     function* declaredReflections() {
         if (u.uz.dnum !== G('svd').dungeon_topology.d_sokoban_dnum) return;
         for (const [id, definition] of installed().definitions) {
@@ -137,7 +143,7 @@ export function extensionGame(env, scope = {}) {
     env.restoreReflections = (saved, backing) => {
         reflections.clear();
         if (saved) {
-            for (const [key, entry] of saved) reflections.set(key, [...entry]);
+            copyReflections(saved, reflections);
             return;
         }
         for (const [sx,sy,x,y] of declaredReflections()) {
@@ -227,13 +233,16 @@ export function extensionGame(env, scope = {}) {
         }
         return lines;
     }
-    const {prepareMonster,...objectActions} = extensionObjectActions(env,G,V,object,monster,ownedMonster);
+    const {findIn,prepareMonster,...objectActions} = extensionObjectActions(env,G,V,object,monster,ownedMonster);
     const {floatingAt,isLit,getmap,canSee,...mapActions}=extensionMap(env);
     const ops = {
         runtimeDes:op=>runtimeDes(env,G,op),
         trap:(...args)=>runtimeTrap(env,G,...args),
         map_description(spec) { setMapDescription(env, spec, {refresh:true}); },
-        stateWrite:(id,key,value)=>installed().writeState(id,key,value),
+        stateWrite(id, changes) {
+            const store = installed();
+            for (let i = 0; i < changes.length; i += 2) store.writeState(id, changes[i], changes[i + 1]);
+        },
         passage(lines) {
             const win = call('create_nhwindow', layouts.wintty.NHW_MENU);
             env.transport.scoped(() => {
@@ -325,7 +334,8 @@ export function extensionGame(env, scope = {}) {
         pline(message) { call('pline',env.services.literal('%s'),env.services.literal(encodeNativeText(message))); },
         step:(...args)=>moveMonster(...args,true),shove:(...args)=>moveMonster(...args,false),
         moveObject(id,x,y) {
-            const o = objByID(id);
+            let o = level.objlist;
+            while (o && o.o_id !== id) o = o.nobj;
             if(!o||!inMap(x,y)||level.locations[x][y].typ<enumIndex('terrain','door'))return false;
             if(o.otyp===layouts.mkobj.BOULDER || ['uball','uchain'].some(name=>
                 env.memory.view.getBigUint64(env.requireGlobal(name),true)===BigInt(Number(o))))return false;
@@ -478,12 +488,12 @@ export function extensionGame(env, scope = {}) {
     state.extensionMonsterLifesave = target => installed()?.hasListeners('monster_lifesave')
         && dispatch('monster_lifesave',monster(liveMonster(target)));
     function captureCommand() {
-        const saved = structuredClone(reflections), restore = installed()?.captureCommand();
-        const transfer = structuredClone(env.pendingExtensionTransfer);
+        const saved = env.captureReflections(), restore = installed()?.captureCommand();
+        // Scheduling copies the landing square. Arrival clears the whole request.
+        const transfer = env.pendingExtensionTransfer;
         return () => {
-            env.pendingExtensionTransfer = structuredClone(transfer);
-            reflections.clear();
-            for (const [position, source] of saved) reflections.set(position, [...source]);
+            env.pendingExtensionTransfer = transfer;
+            env.restoreReflections(saved);
             restore?.();
         };
     }
@@ -557,5 +567,12 @@ export function extensionGame(env, scope = {}) {
         markPrize:id=>effect('markPrize')(owner,id)});
     // The string "null" is a valid content namespace; an absent namespace owns no types.
     const apiFor = (owner, namespace=owner) => actionsFor(owner, namespace ?? '');
-    return {apiFor,dispatch,captureCommand,recordStateWrite:(id,key,value)=>journals.at(-1)?.ops.push({name:'stateWrite',args:[id,key,value]})};
+    function recordStateWrite(id, key, value) {
+        const journal = journals.at(-1);
+        if (!journal) return;
+        const last = journal.ops.at(-1);
+        if (last?.name === 'stateWrite' && last.args[0] === id) last.args[1].push(key, value);
+        else journal.ops.push({name:'stateWrite', args:[id, [key, value]]});
+    }
+    return {apiFor,dispatch,captureCommand,recordStateWrite};
 }

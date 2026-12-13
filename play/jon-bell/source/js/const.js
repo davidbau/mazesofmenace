@@ -745,6 +745,10 @@ export const PL_NSIZ_PLUS = (PL_NSIZ + 4 * (1 + 3) + 1);
 export const MAXSTAIRS = 1;
 export const ALIGNWEIGHT = 4;
 export const MAXULEV = 30;
+// Level drain needs the increments at their original indices. Livesnap
+// carries both full arrays, including unused zero slots, at every level.
+export const newLevelGains = () => Array(MAXULEV).fill(0);
+
 export const MHPMAX = 500;
 export const MAX_MSG_HISTORY = 128;
 export const LL_NONE = 0x0000;
@@ -2063,6 +2067,7 @@ export const WM_C_INNER = 2;
 
 // Maximum values
 export const MAXNROFROOMS = 40;
+export const SUBROOM_BASE = MAXNROFROOMS + 1; // leave space for the main-room sentinel
 export const MAXDUNGEON = 16;
 export const MAXLEVEL = 32;
 // MAXOCLASSES: canonical home is objects.js; MAXMCLASSES: canonical home is symbols.js

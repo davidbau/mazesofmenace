@@ -1,6 +1,6 @@
 // Gameplay object operations use the same native instances as inventory and Livesnap.
 import { resolveBranchLevel } from './extension-travel.js';
-import { enums } from './livesnap-state.js';
+import { enums, objectTypes } from './livesnap-state.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
 export function extensionObjectActions(env, G, views, objectView, monsterView, ownedMonster) {
@@ -23,17 +23,17 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if(!obj || obj.owornmask) return false;
         let outer=obj;
         while(outer.where===layouts.nhlobj.OBJ_CONTAINED) outer=outer.v.v_ocontainer;
-        const x=outer.ox,y=outer.oy,container=obj.where===layouts.nhlobj.OBJ_CONTAINED && obj.v.v_ocontainer;
+        const x=outer.ox,y=outer.oy;
         call('obj_extract_self',Number(obj));
-        if(container) call('container_weight',Number(container));
         if (obj.lamplit) G('gv').vision_full_recalc = 1;
         call('add_to_migration',Number(obj));
         obj.ox=dest.dnum;obj.oy=dest.dlevel;obj.owornmask=1024n; // MIGR_RANDOM | MIGR_NOBREAK
         call('newsym',x,y);
         return true;
     }
+    const accessibleObject = id => findIn(G('gi').invent,id) || findIn(level.objlist,id);
     function findObject(id) {
-        const found = findIn(G('gi').invent,id) || findIn(level.objlist,id) || findIn(level.buriedobjlist,id);
+        const found = accessibleObject(id) || findIn(level.buriedobjlist,id);
         if (found) return found;
         for (let m=level.monlist; m; m=m.nmon) {
             const carried = findIn(m.minvent,id);
@@ -45,7 +45,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (!types) return false;
         function remnantSpecies(otyp,species) {
             return types.find('monster',species)
-                && ['corpse','statue','figurine','egg','tin'].includes(enums.object.find(row=>row.cIndex===otyp)?.stateKind);
+                && ['corpse','statue','figurine','egg','tin'].includes(objectTypes.byIndex.get(otyp)?.stateKind);
         }
         function moduleMonster(mon) {
             if (!mon) return false;
@@ -73,17 +73,15 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         return views.record('struct arti_info',env.requireGlobal('artiexist') + env.ctypes.size('struct arti_info') * index);
     }
     function monsterTake(owner,mid,id) {
-        const m=ownedMonster(owner,mid), obj=findObject(id);
-        if(!m || !obj || obj.owornmask) return false;
+        const m=ownedMonster(owner,mid);
+        if (!m) return false;
+        const obj=accessibleObject(id);
+        if (!obj || obj.owornmask) return false;
         let root=obj;
         while(root.where===layouts.nhlobj.OBJ_CONTAINED) root=root.v.v_ocontainer;
-        if(root.where!==layouts.nhlobj.OBJ_FLOOR && root.where!==layouts.nhlobj.OBJ_INVENT) return false;
-        const container=obj.where===layouts.nhlobj.OBJ_CONTAINED && obj.v.v_ocontainer;
         const floor=root.where===layouts.nhlobj.OBJ_FLOOR;
         const x=root.ox,y=root.oy;
-        if(obj.where===layouts.nhlobj.OBJ_INVENT) call('freeinv',Number(obj));
-        else call('obj_extract_self',Number(obj));
-        if(container) call('container_weight',Number(container));
+        call('obj_extract_self',Number(obj));
         if (obj.lamplit) G('gv').vision_full_recalc = 1;
         call('mpickobj',Number(m),Number(obj));
         if(floor) call('newsym',x,y);
@@ -110,21 +108,19 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         return true;
     }
     function consume(id) {
-        const obj=findObject(id);
+        const obj=accessibleObject(id);
         if (!obj) return false;
-        let root=obj;
-        while (root.where===layouts.nhlobj.OBJ_CONTAINED) root=root.v.v_ocontainer;
-        const carried=root.where===layouts.nhlobj.OBJ_INVENT;
-        if (!carried && root.where!==layouts.nhlobj.OBJ_FLOOR) return false;
+        const carried=obj.where===layouts.nhlobj.OBJ_INVENT;
         const weaponSlots=0x700n; // W_WEP | W_QUIVER | W_SWAPWEP
-        if (carried && obj===root && (obj.owornmask & ~weaponSlots)) return false;
+        if (carried && (obj.owornmask & ~weaponSlots)) return false;
         const artifact=obj.quan===1n && env.extensionTypes?.find('artifact',obj.oartifact);
         const info=artifact && artifactState(artifact.cIndex);
-        if (Number(root)!==Number(obj)) {
-            const container=obj.v.v_ocontainer;
-            if (obj.quan>1n) {obj.quan--;obj.owt=call('weight',Number(obj));}
-            else {call('obj_extract_self',Number(obj));call('obfree',Number(obj),0);}
-            call('container_weight',Number(container));
+        if (obj.where===layouts.nhlobj.OBJ_CONTAINED) {
+            if (obj.quan>1n) {
+                obj.quan--;
+                obj.owt=call('weight',Number(obj));
+                call('container_weight',Number(obj.v.v_ocontainer));
+            } else {call('obj_extract_self',Number(obj));call('obfree',Number(obj),0);}
         } else if (carried) call('useup',Number(obj));
         else call('useupf',Number(obj),1n);
         if (info) for (const flag of originFlags) info[flag]=0;
@@ -135,7 +131,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (!spec || typeof spec.id !== 'string') throw TypeError('Missing object id');
         const types=env.extensionTypes;
         let type=types?.find('object','mod:'+spec.id)
-            ?? enums.object.find(row => row.key === spec.id);
+            ?? objectTypes.byKey.get(spec.id);
         if (!type && spec.id && !spec.id.includes(':')) {
             const descriptors=env.requireGlobal('obj_descr'), size=env.ctypes.size('struct objdescr');
             type=enums.object.find(({cIndex})=>{
@@ -146,7 +142,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (!type || (spec.id.includes(':') && !spec.id.startsWith(owner+':'))) throw TypeError('Unknown object '+spec.id);
         if (spec.quantity!==undefined && (!Number.isSafeInteger(spec.quantity)||spec.quantity<1)) throw TypeError('Invalid object quantity');
         if (spec.spe!==undefined && (!Number.isInteger(spec.spe)||spec.spe < -128||spec.spe>127)) throw TypeError('Invalid object enchantment');
-        if (spec.buc!==undefined && !Object.hasOwn(blessing,spec.buc)) throw TypeError('Invalid object blessing');
+        if (spec.buc!==undefined && (typeof spec.buc!=='string' || !Object.hasOwn(blessing,spec.buc))) throw TypeError('Invalid object blessing');
         return type;
     }
     function configureObject(obj, spec) {
@@ -156,10 +152,10 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         obj.owt=call('weight',Number(obj));
     }
     function createObject(owner, spec, x, y) {
-        const type=objectType(owner,spec);
-        const artifact=spec.artifact && env.extensionTypes?.find('artifact','mod:'+spec.artifact);
+        const type=objectType(owner,spec), id=spec.artifact;
+        const artifact=typeof id==='string' && env.extensionTypes?.find('artifact','mod:'+id);
         const definition=artifact && env.extensions.installed.type('artifact',artifact.key);
-        if (spec.artifact && (!definition || definition.object !== spec.id)) throw TypeError('Invalid object artifact');
+        if (id!==undefined && definition?.object!==spec.id) throw TypeError('Invalid object artifact');
         const onFloor=x!==undefined || y!==undefined;
         if (onFloor && (!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20)) throw TypeError('Invalid object position');
         let obj=asObject(call('mksobj',type.cIndex,0,0));
@@ -185,7 +181,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         return objectView(obj);
     }
     function prepareMonster(owner, spec, x, y) {
-        const type = env.extensionTypes?.find('monster','mod:'+spec?.id);
+        const type = typeof spec?.id === 'string' && env.extensionTypes?.find('monster','mod:'+spec.id);
         if (!type || !type.key.startsWith('mod:'+owner+':')) throw TypeError('Unknown monster '+spec?.id);
         if (!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20) throw TypeError('Invalid monster position');
         if (spec.inventory !== undefined && !Array.isArray(spec.inventory)) throw TypeError('Invalid monster inventory');
@@ -237,12 +233,12 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (!['locked','unlocked','broken'].includes(lock) || (known!=null && typeof known!=='boolean'))
             throw TypeError('Invalid box lock');
         const obj=findObject(id), type=obj && env.extensionTypes?.find('object',obj.otyp);
-        if (!type || !type.key.startsWith('mod:'+owner+':') || !['large box','chest'].includes(enums.object[type.baseIndex]?.key)) return false;
+        if (!type || !type.key.startsWith('mod:'+owner+':') || !['large box','chest'].includes(objectTypes.byIndex.get(type.baseIndex)?.key)) return false;
         obj.olocked=Number(lock==='locked'); obj.obroken=Number(lock==='broken');
         if (known!=null) obj.lknown=Number(known);
         if (obj.where===layouts.nhlobj.OBJ_INVENT) call('update_inventory');
         else if (obj.where===layouts.nhlobj.OBJ_FLOOR) call('newsym',obj.ox,obj.oy);
         return true;
     }
-    return {sendObject,createObject,prepareMonster,createMonster,setLock,consume,markPrize,monsterTake,monsterStow};
+    return {findIn,sendObject,createObject,prepareMonster,createMonster,setLock,consume,markPrize,monsterTake,monsterStow};
 }

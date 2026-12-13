@@ -7,6 +7,7 @@ const enumTables = Object.fromEntries(Object.entries(enums).map(([group, rows]) 
     byIndex: new Map(rows.map(row => [row.cValue ?? row.cIndex, row])),
     byKey: new Map(rows.map(row => [row.key, row]))
 }]));
+export const objectTypes = enumTables.object;
 export const delayedShapeChanges = ['none', 'polymorph', 'lycanthropy'];
 
 const utf8Decoder = new TextDecoder('utf-8', {ignoreBOM:true});

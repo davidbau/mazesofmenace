@@ -16,10 +16,16 @@ function cloneValue(value) {
 
 function validate(value, depth) {
     if (depth > 256) throw new TypeError('Extension state exceeds 256 levels');
-    if (typeof value === 'string' && value.length > 1048576 && [...value].length > 1048576)
-        throw new TypeError('Extension state string too long');
+    if (typeof value === 'string' && value.length > 1048576) {
+        let points = 0;
+        for (let i = 0; i < value.length; i++) {
+            if (++points > 1048576) throw new TypeError('Extension state string too long');
+            if (value.codePointAt(i) > 0xffff) i++;
+        }
+    }
     if (value === null || typeof value !== 'object') return;
-    for (const [key, child] of Object.entries(value)) {
+    for (const key of Object.keys(value)) {
+        const child = value[key];
         if (key === '__proto__' || (key === 'constructor' && child && Object.hasOwn(child, 'prototype')))
             throw new TypeError('Invalid extension state member ' + key);
         validate(key, depth);
@@ -46,7 +52,7 @@ function validWaterName(entry) {
 }
 
 // Rebuilt callback installations can share these maps and restore each other's checkpoints.
-const checkpointLabels = new WeakSet();
+const checkpointValues = new WeakSet();
 export function installExtensions(choices, namespaces, host, recordStateWrite, observeState) {
     const levelPrototypes = new Map();
     const hooks = new Map(), definitions = new Map(), builders = new Map(), notices = [];
@@ -58,9 +64,11 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         const data = states.get(id);
         return Object.hasOwn(data, key) ? data[key] : undefined;
     }
-    // Values are private JSON copies. Replace the map entry so checkpoints retain its prior contents.
+    // Each value is already a private JSON copy. Detach the module's keys on its first write after capture.
     function writeState(id, key, value) {
-        states.set(id, { ...states.get(id), [key]: value });
+        const data = states.get(id);
+        if (checkpointValues.has(data)) states.set(id, { ...data, [key]: value });
+        else data[key] = value;
     }
     const modules = [], objectTypes = [], monsterTypes = [], artifactTypes = [];
     const owners = new Set(), segments = /^[a-z][a-z0-9_]{1,31}$/;
@@ -198,12 +206,13 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         entityType(group, id) { return entities[group]?.get(String(id)); },
         setEntityType(group, id, key) {
             if (!types[group]?.has(key)) throw new TypeError('Unknown extension ' + group + ' ' + key);
-            if (checkpointLabels.has(entities[group])) entities[group] = new Map(entities[group]);
+            if (checkpointValues.has(entities[group])) entities[group] = new Map(entities[group]);
             entities[group].set(String(id), key);
         },
         captureCommand() {
             const saved = new Map(states), labels = {...entities};
-            for (const map of Object.values(labels)) checkpointLabels.add(map);
+            for (const data of saved.values()) checkpointValues.add(data);
+            for (const map of Object.values(labels)) checkpointValues.add(map);
             return () => {
                 for (const [id, value] of saved) states.set(id, value);
                 Object.assign(entities, labels);
@@ -233,7 +242,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         async dispatch(event, payload) {
             for (const listeners of hooks.get(event) ?? []) {
                 for (const handler of listeners) {
-                    const result = await handler(structuredClone(payload));
+                    const result = await handler(typeof payload === 'string' ? payload
+                        : event === 'end_turn' ? {...payload} : structuredClone(payload));
                     if ((admissions.has(event) && result === false) || (event === 'cmd_before' && result === 'handled')
                         || (handled.has(event) && result === true) || (event === 'door_message' && typeof result === 'string' && result)
                         || (event === 'object_used' && ['apply','dip','invoke','read'].includes(payload?.how)

@@ -24,14 +24,13 @@ import { DEC_TO_UNICODE } from './js/terminal.js';
 let livesnap;
 const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
 import { ext_configure, ExtensionError } from './js/ext_host.js';
-import { applyState, captureState, resetState, stateRoot } from './js/state.js';
-import { History, hasHistorySeek, takeHistoryRequest } from './js/undo.js';
+import { captureState, applyState, resetState, stateRoot } from './js/state.js';
+import { UndoHistory, historyRequested, clearHistoryRequest } from './js/undo.js';
 
 const ROWS = 24, COLS = 80, KIT_RUN_MIN = 5;
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
 const CSI = /\x1b\[([\d;]*)(.)/y;
 const SGR_ATTR = { 1: 2, 4: 4, 7: 1 }; // bold, underline, inverse
-const CTRL_Y = 0x19, CTRL_Z = 0x1a;
 const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
 
 // The port keeps the terminal as text: rows separated by '\n', SGR colour and
@@ -152,7 +151,8 @@ stateRoot(() => liveSession && {
 
 // Each checkpoint stores just the write position. Keep the values on both
 // sides of that position available until a new write or command branches.
-function journalUndoStorage(storage, journal) {
+function journalUndoStorage(storage) {
+    const journal = [];
     let position = 0;
     const write = (key, change) => {
         const previous = storage.getItem(key);
@@ -176,6 +176,8 @@ function journalUndoStorage(storage, journal) {
         key: index => storage.key(index),
         get length() { return storage.length; },
         get position() { return position; },
+        discardRedo() { journal.length = position; },
+        clearJournal() { journal.length = 0; },
         seek(target) {
             while (position > target) swap(--position);
             while (position < target) swap(position++);
@@ -190,8 +192,7 @@ class Session {
     constructor(config, storage, record = null) {
         this.config = config;
         this.record = record;
-        this.journal = [];
-        this.storage = storage ? journalUndoStorage(storage, this.journal) : null;
+        this.storage = storage ? journalUndoStorage(storage) : null;
         ext_configure(config.jsModules);
         this.nhGame = new NethackGame({
             seed: config.seed,
@@ -217,10 +218,9 @@ class Session {
         // C emits tty input boundaries even when the fuzzer supplies the answer.
         display.readFuzzerKey = display.readKey;
         this.display = this.nhGame._pendingDisplay = display;
-        this.history = new History(config.historyLimit);
-        // null delegates input to the game. Only a fresh boundary starts
-        // an empty raw count, which also marks the legal export point.
-        this.rawCount = null;
+        // Even an imported session starts with zero moves. Its first
+        // command observation becomes point zero, with the saved options.
+        this.history = new UndoHistory(config.historyLimit);
         this.rngSeen = 0;
         this.ended = false;
     }
@@ -231,8 +231,8 @@ class Session {
         const parked = new Promise(resolve => { this.parked = resolve; });
         go();
         await parked;
-        this.atPrompt?.();
-        this.atPrompt = null;
+        this.onFirstPrompt?.();
+        this.onFirstPrompt = null;
     }
 
     // begin either starts a game or resumes the command interrupted by a seek.
@@ -245,27 +245,25 @@ class Session {
     async play(begin) {
         try {
             await begin();
-            // parse_input calls this before reading the first command key.
-            // Frame zero of an import also needs the pending atPrompt callback
-            // because the saved RNG and final paint are still to be installed.
             const { history } = this;
+            // The parser also enters here during a seek. Preserve the chosen
+            // checkpoint until its first input wait has been restored.
             game._captureUndo = () => {
-                if (history.live)
-                    history.frame = { state: captureState(), atPrompt: this.atPrompt };
+                if (history.live) history.frame = { state: captureState(), onFirstPrompt: this.onFirstPrompt };
             };
             for (;;) {
                 // Also guard the command completed by begin() after a restore.
                 // #undo, #redo, and a cancelled '#' with a redo tail seek immediately
                 // without entering the next moveloop_core() (which could fire deferred
                 // prompts like resume_wish before returning to parse()).
-                if (history.live && hasHistorySeek(history.hasTail)) {
+                if (history.live && history.requestedSeek !== null) {
                     game.program_state.command_boundary = true;
                     await this.display.readKey();
                 }
                 // A cancelled '#' without a redo tail joins the previous move.
                 // Keep its post-cancel screen, but leave any deferred wish for
                 // the next actual move, just as at an imported command boundary.
-                await moveloop_core(false, history.live && hasHistorySeek(true));
+                await moveloop_core(false, history.live && historyRequested());
             }
         } catch (error) {
             // NetHack leaves through nh_terminate(); anything else is a defect in the
@@ -296,7 +294,7 @@ class Session {
             currentMessages: [game._pending_message.replace(/ +(?=\n|$)/g, '')] } : messageWindow;
         game._topl_show_only = game._pending_message;
         this.nhGame._beforeChargen = this.record = null;
-        this.atPrompt = () => {
+        this.onFirstPrompt = () => {
             game._prevLevelFlushFrame = null;
             const screen = finishImport();
             if (screen !== undefined) this.nhGame._screens[this.nhGame._screens.length - 1] = screen.replace(/[\x80-\xff]/g, '\x1b[1C');
@@ -309,7 +307,7 @@ class Session {
     }
 
     // Abandon the game's call chain where it waits for a key.
-    async unwind() {
+    async unwindParser() {
         this.unwinding = true;
         this.awaitedKey?.reject(new Error(END_OF_INPUT));
         await this.running;
@@ -333,13 +331,13 @@ class Session {
     // finally blocks run before applyState refills the shared roots. Keep
     // history.live false through re-entry so parse_input cannot replace the
     // checkpoint we just selected.
-    async restoreCommandCheckpoint() {
-        const { state, atPrompt } = this.history.point.frame;
-        await this.unwind();
+    async restoreCheckpoint() {
+        const { state, onFirstPrompt } = this.history.point.frame;
+        await this.unwindParser();
         applyState(state);
-        this.atPrompt = atPrompt;
+        this.onFirstPrompt = onFirstPrompt;
         await this.advance(() => this.launch(() => moveloop_core(true)));
-        takeHistoryRequest();
+        clearHistoryRequest();
         this.rngSeen = getRngLog().length;
         this.trimCapture();
         this.history.live = true;
@@ -378,95 +376,37 @@ class Session {
         return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
     }
 
-    // What undo and redo report: the stored screen and turn of a history point.
-    showHistoryPoint(point) {
-        this.rawCount = '';
-        return { phase: 'command', turn: point.turn, screen: point.screen, rng: [], animationFrames: [] };
-    }
-
-    // Only a completed move drops the redo tail. A cancelled # with a tail
-    // seeks by zero to recover the pre-prompt screen. Without a tail the
-    // post-cancel screen becomes the current point, even at position zero.
-    settleCommandBoundary() {
-        const observation = this.observe();
-        if (observation.phase !== 'command') return observation;
-        const { history } = this;
-        const seek = hasHistorySeek(history.hasTail);
-        const request = takeHistoryRequest();
-        if (seek) return this.showHistoryPoint(history.seek(request.moves ?? 0));
-        // Bind raw keys to the reached point. Undoing an options command
-        // also restores its old preference, even when that disables undo.
-        const { screen, turn } = observation;
-        const point = {
-            screen, turn,
-            undoKey: game.iflags.undo === false ? null : game.Cmd.swap_yz ? CTRL_Y : CTRL_Z,
-            numberPad: game.Cmd.num_pad,
-        };
-        if (request) history.join(point);
-        else {
-            history.commit(point);
-            this.journal.length = this.storage?.position ?? 0;
-        }
-        this.rawCount = '';
-        return observation;
-    }
-
-    // Match the raw boundary prefix, not the game's edited count. Once a
-    // non-count key (including Backspace) reaches the game, later keys
-    // belong to that reader until it returns to a command boundary.
-    rawUndoMoves(code) {
-        const count = this.rawCount;
-        this.rawCount = null;
-        if (count === null) return;
-        const { undoKey, numberPad } = this.history.point;
-        if (code === undoKey) {
-            const digits = numberPad ? count.slice(1) : count;
-            if (!digits) return 1; // bare undo or keypad n with no digits
-            return Number(digits) || undefined; // all zeros pass the key through
-        }
-        const key = String.fromCharCode(code);
-        if (numberPad && !count) {
-            if (key === 'n') this.rawCount = key;
-        } else if (/\d/.test(key)) this.rawCount = count + key;
-    }
-
     async step(key) {
         if (liveSession !== this) throw new Error('phase2-adapter: this session is closed');
         const { history } = this;
         if (this.ended || String(key) === '')
-            return history.live ? this.observe() : this.showHistoryPoint(history.point);
+            return history.live ? this.observe() : history.savedObservation();
         const code = String(key).charCodeAt(0) & 0xff;
-        const undoMoves = this.rawUndoMoves(code);
-        // Restore on ^Z itself so the next move starts from the settled boundary.
+        const undoMoves = history.rawUndoMoves(code);
+        let observation;
         if (undoMoves) {
-            const point = history.seek(-undoMoves);
-            if (!history.live) await this.restoreCommandCheckpoint();
-            return this.showHistoryPoint(point);
+            observation = history.seek(-undoMoves);
+        } else {
+            if (!history.live) await this.restoreCheckpoint();
+            // The first key delivered to the game ends immediate re-export.
+            game._importedPresentation = null;
+            if (game._importedMessageWindow)
+                game._importedMessageWindow = game._topl_show_only = null;
+            history.beforeGameKey();
+            // NetHack's tty reads Enter as LF.
+            await this.advance(() => this.awaitedKey.resolve(code === 0x0d ? 0x0a : code));
+            observation = history.settle(this.observe(), this.storage);
         }
-        if (!history.live) await this.restoreCommandCheckpoint();
-        // The first actual input ends the immediate re-export window.
-        game._importedPresentation = null;
-        if (game._importedMessageWindow) {
-            game._importedMessageWindow = game._topl_show_only = null;
-        }
-        // UNDO.md "Undo conduct": bump reserved1 before the first key of a branching
-        // move.  If that move turns out to be #undo/#redo or a cancelled '#' prompt,
-        // seek discards this tentative change along with the prompt state.
-        if (!history.pending && history.hasTail) game.u.uconduct.reserved1++;
-        history.pending = true;
-        // Normalize CR to LF so replays match NetHack's tty Enter handling.
-        await this.advance(() => this.awaitedKey.resolve(code === 0x0d ? 0x0a : code));
-        const observation = this.settleCommandBoundary();
-        // After #undo/#redo, catch up now rather than on the next key, which
-        // forward play would otherwise pay for.
-        if (!history.live) await this.restoreCommandCheckpoint();
+        // Both raw and extended seeks return the selected observation.
+        // Re-enter its parser now so the next key pays no restore cost.
+        if (!history.live) await this.restoreCheckpoint();
         return observation;
     }
 
     async exportLivesnap() {
         // Export reads the selected point without committing it or discarding redo.
-        if (this.rawCount !== '') throw new Error('phase2-adapter: not at a command boundary');
-        if (!this.history.live) await this.restoreCommandCheckpoint();
+        if (!this.history.atCommandBoundary) throw new Error('phase2-adapter: not at a command boundary');
+        if (!this.history.live) await this.restoreCheckpoint();
         const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
         const record = (await loadLivesnap()).exportPortableSave(this.config, topLine);
         if (game._importedPresentation)
@@ -479,14 +419,14 @@ class Session {
     async close() {
         if (liveSession !== this) return;
         liveSession = null;
-        await this.unwind();
+        await this.unwindParser();
         this.history.points.length = 0;
         this.history.frame = null;
-        this.journal.length = 0;
+        this.storage?.clearJournal();
         this.config = this.record = null;
-        takeHistoryRequest();
+        clearHistoryRequest();
         resetState();
-        this.nhGame = this.display = this.storage = this.awaitedKey = this.atPrompt = null;
+        this.nhGame = this.display = this.storage = this.awaitedKey = this.onFirstPrompt = null;
         // End the microtask chain so pending garbage collection can finish between games.
         await new Promise(resolve => setTimeout(resolve, 0));
     }
@@ -498,7 +438,7 @@ async function openSession(config, context, record, shouldThrow) {
     const session = liveSession = new Session(config, context.storage, record);
     await session.advance(() => session.launch(() => session.bootstrapGameAndImportLivesnap()));
     if (shouldThrow(session.crash)) throw session.crash;
-    return { session, observation: session.settleCommandBoundary() };
+    return { session, observation: session.history.settle(session.observe(), session.storage) };
 }
 
 export const createSession = (config, context = {}) =>

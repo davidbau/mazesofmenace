@@ -1063,8 +1063,11 @@ function parse_id(id, findwhat, fillingOwnedCache = false)
                         j = glyph - C.GLYPH_SWALLOW_OFF;
                         cmap = C.glyph_to_swallow(glyph);
                         mnum = Math.trunc(j / ((C.S_sw_br - C.S_sw_tl) + 1));
-                        if (!C.monsterCanEngulf(mnum))
+                        // Each monster has one contiguous group of swallow symbols.
+                        if (!cmap && !C.monsterCanEngulf(mnum)) {
+                            glyph += C.S_sw_br - C.S_sw_tl;
                             continue;
+                        }
                         C.Strcpy(buf[3], "swallow ");
                         C.Strcat(buf[3], C.monsdump[mnum].nm);
                         C.Strcat(buf[3], " ");

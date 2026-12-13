@@ -4,7 +4,7 @@ import {
     init_ov_primary_symbols, init_ov_rogue_symbols,
 } from './symbols.js';
 import { SYM_BOULDER } from './const.js';
-import { mapped, nativeText, schemaChoice } from './livesnap_codecs.js';
+import { mapped, nativeText, schemaChoice, inSavedOrder } from './livesnap_codecs.js';
 import { attr2attrname, clr2colorname, color_attr_parse_str } from './coloratt.js';
 import { compilePortableGnuErePattern, option, autoOption } from './livesnap_options.js';
 import { CONDTESTS, cond_enabled_arr, store_status_hilite } from './options.js';
@@ -33,22 +33,23 @@ const customGlyphOverrides = field => ({
         } else delete g[field];
     },
 });
-const BOULDER_IDX = SYM_OFFSETS.X + SYM_BOULDER;
-const SYM_BY_IDX = new Map(LOADSYMS.filter(sp => sp.range !== 1).map(sp => [sp.idx, sp.name]));
-const SYM_BY_NAME = new Map(LOADSYMS.filter(sp => sp.range !== 1).map(sp => [sp.name, sp.idx]));
+const BOULDER_IDX = SYM_OFFSETS.X + SYM_BOULDER, BOULDER_DEFAULT = 96;
+const boulderCodePoint = g => g._livesnapBoulderCodePoint ?? (g.go?.ov_primary_syms?.[BOULDER_IDX] || BOULDER_DEFAULT);
+const symbols = LOADSYMS.filter(sp => sp.range !== 1);
+const SYM_BY_IDX = new Map(symbols.map(sp => [sp.idx, sp.name]));
+const SYM_BY_NAME = new Map(symbols.map(sp => [sp.name, sp.idx]));
 const symbolOverrides = (fieldName, init) => ({
     enc: g => {
-        const ov = g.go?.[fieldName] ?? [], b = g._livesnapBoulderCodePoint ?? (g.go?.ov_primary_syms?.[BOULDER_IDX] || DEFAULT_BOULDER_CODE_POINT), out = [];
+        const ov = g.go?.[fieldName] ?? [], b = boulderCodePoint(g), out = [];
         const supplied = g._livesnapSymbolOverrideOrder?.[fieldName] ?? [];
         for (const [idx, symbol] of SYM_BY_IDX) {
             if (supplied.includes(symbol) && SYM_BY_NAME.get(symbol) === idx) out.push({ symbol, codePoint: ov[idx] });
             else if (idx === BOULDER_IDX) {
-                if (fieldName === 'ov_rogue_syms' && (ov[idx] || 96) !== (b || 96)) out.push({ symbol, codePoint: ov[idx] || 96 });
+                if (fieldName === 'ov_rogue_syms' && (ov[idx] || BOULDER_DEFAULT) !== (b || BOULDER_DEFAULT)) out.push({ symbol, codePoint: ov[idx] || BOULDER_DEFAULT });
             } else if (ov[idx]) out.push({ symbol, codePoint: ov[idx] });
         }
         // The wire arrays retain their order even though the native tables are indexed.
-        const order = [...g._livesnapSymbolOverrideOrder?.[fieldName] ?? [], ...out.map(r => r.symbol)];
-        return out.sort((a, b) => order.indexOf(a.symbol) - order.indexOf(b.symbol));
+        return inSavedOrder(out, supplied, r => r.symbol);
     },
     dec: (w, ctx, g) => {
         const b = g.go?.[fieldName]?.[BOULDER_IDX] || 0;
@@ -69,22 +70,21 @@ const DEF_WARN = [48, 49, 50, 51, 52, 53], ATTR_VALUES = [0, 1, 2, 3, 4, 5, 7];
 //   - `warningCodePoints`: `gw.warnsyms ?? DEF_WARN` (6); `menuColorRules`: reversed `menu_colorings` + `color_attr_parse_str` + `regcomp`.
 //   - `statusConditions`: `CONDTESTS`/`cond_enabled_arr()` -> `game._condEnabled`;
 //     `statusHighlightRules`: `status_hilite_linestr_gather()` (js/botl.js) <-> `store_status_hilite()` (js/options.js).
-const DEFAULT_BOULDER_CODE_POINT = 96, WARNING_CODE_POINT_COUNT = 6;
 export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
     primarySymbolSet: portableSymbolSet(0), rogueSymbolSet: portableSymbolSet(1),
     primaryCustomGlyphOverrides: customGlyphOverrides('_primaryCustomGlyphOverrides'),
     rogueCustomGlyphOverrides: customGlyphOverrides('_rogueCustomGlyphOverrides'),
     boulderCodePoint: {
-        enc: g => g._livesnapBoulderCodePoint ?? (g.go?.ov_primary_syms?.[BOULDER_IDX] || DEFAULT_BOULDER_CODE_POINT),
+        enc: boulderCodePoint,
         dec: (w, ctx, g) => {
             g._livesnapBoulderCodePoint = w;
             init_ov_primary_symbols(); init_ov_rogue_symbols();
-            if (w !== DEFAULT_BOULDER_CODE_POINT) g.go.ov_primary_syms[BOULDER_IDX] = g.go.ov_rogue_syms[BOULDER_IDX] = w;
+            if (w !== BOULDER_DEFAULT) g.go.ov_primary_syms[BOULDER_IDX] = g.go.ov_rogue_syms[BOULDER_IDX] = w;
         },
     },
     primarySymbolOverrides: symbolOverrides('ov_primary_syms', init_ov_primary_symbols),
     rogueSymbolOverrides: symbolOverrides('ov_rogue_syms', init_ov_rogue_symbols),
-    warningCodePoints: { enc: g => (g.gw?.warnsyms ?? DEF_WARN).slice(0, WARNING_CODE_POINT_COUNT), dec: (w, ctx, g) => { (g.gw ??= {}).warnsyms = w.slice(); } },
+    warningCodePoints: { enc: g => (g.gw?.warnsyms ?? DEF_WARN).slice(0, DEF_WARN.length), dec: (w, ctx, g) => { (g.gw ??= {}).warnsyms = w.slice(); } },
     persistentInventoryMode: ['iflags.perminv_mode', [0, 1, 2, 5, 6, 8]],
     menuHeadingColor: ['iflags.menu_headings.color', [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 8]],
     menuHeadingAttribute: ['iflags.menu_headings.attr', ATTR_VALUES],
@@ -107,8 +107,7 @@ export const DISPLAY_OPTIONS = mapped('displayOptionsPresentation', {
     statusConditions: {
         enc: g => {
             const keys = CONDTESTS.filter((_, i) => cond_enabled_arr()[i]).map(row => row[0]);
-            const order = [...g._livesnapStatusConditionOrder ?? [], ...keys];
-            return keys.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+            return inSavedOrder(keys, g._livesnapStatusConditionOrder);
         },
         dec: (keys, ctx, g) => {
             g._condEnabled = CONDTESTS.map(row => keys.includes(row[0]));

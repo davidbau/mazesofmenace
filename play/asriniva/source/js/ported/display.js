@@ -2564,6 +2564,7 @@ export function show_glyph(x, y, glyph, redraw = undefined)
     }
     const oldMap = C.display_address_glyphinfo_gm(previous);
     if (oldGlyph !== glyph
+        || (!redraw && C.nativeEnvironment?.extensionFrameLandmarks)
         || C.display_read_glyphinfo_ttychar(previous) !== appearance.ttychar
         || C.display_read_glyph_map_entry_customcolor(oldMap) !== C.display_read_glyph_map_entry_customcolor(appearance.source)
         || C.display_read_glyph_map_entry_glyphflags(oldMap) !== appearance.flags
@@ -2576,7 +2577,6 @@ export function show_glyph(x, y, glyph, redraw = undefined)
            glyph does too (changing boulder symbol would be an exception,
            but that triggers full redraw so doesn't matter here); still,
            be thorough and check everything */
-        C.field(previous, "glyphinfo", "glyph").value = glyph;
         C.field(cell, "gbuf_entry", "gnew").value = 1;
         C.field(previous, "glyphinfo", "glyph").value = glyph;
         C.field(previous, "glyphinfo", "ttychar").value = appearance.ttychar;

@@ -64,9 +64,9 @@ function validArrayItems(values, check) {
     }
     return true;
 }
-function compile(modules) {
+function compile(types = []) {
     const cache=new WeakMap();
-    const additions=Object.fromEntries(groups.map(group=>[group,modules?.[group+'Types']??[]]));
+    const additions=Object.fromEntries(groups.map((group,i)=>[group,types[i]??[]]));
     const registries=new Map();
     for (const [group,fields] of Object.entries({
         object:['staticOverlays.objectDefinitions','knowledgeState.objectTypeKnowledge'],
@@ -121,13 +121,24 @@ function compile(modules) {
         }
         if(node.anyOf || node.oneOf){
             const choices=node.anyOf??node.oneOf, branches=choices.map(validator);
+            const oneMatch=v=>branches.reduce((count,test)=>count+Number(test(v)),0)===1;
             const kinds=choices.map(choice=>choice.properties?.kind?.const);
-            if(choices.every((choice,i)=>choice.type==='object' && choice.required?.includes('kind') &&
+            if (node===schema.$defs.object) {
+                const byType=new Map(), acceptsType=choices.map(choice=>validator(choice.properties.type));
+                for (const {key} of [...ruleset.enums.object,...additions.object]) {
+                    const matches=branches.filter((_,i)=>acceptsType[i](key));
+                    if (matches.length===1) byType.set(key,matches[0]);
+                }
+                tests.push(v=>(byType.get(v?.type)??oneMatch)(v));
+            } else if(choices.every((choice,i)=>choice.type==='object' && choice.required?.includes('kind') &&
                 typeof kinds[i]==='string' && !groups.some(group=>primitiveSets[group].has(kinds[i]))) &&
                 new Set(kinds).size===kinds.length){
                 const byKind=new Map(kinds.map((kind,i)=>[kind,branches[i]]));
                 tests.push(v=>byKind.get(v?.kind)?.(v)??false);
-            }else tests.push(node.oneOf?v=>branches.reduce((count,test)=>count+Number(test(v)),0)===1:v=>branches.some(test=>test(v)));
+            } else if (node===schema.$defs.moduleJsonValue) {
+                const byType=new Map(choices.map((choice,i)=>[choice.type,branches[i]]));
+                tests.push(v=>byType.get(jsonType(v))?.(v)??false);
+            }else tests.push(node.oneOf?oneMatch:v=>branches.some(test=>test(v)));
         }
         if(node.allOf)tests.push(...node.allOf.map(validator));
         if(node.if){const cond=validator(node.if),then=validator(node.then);tests.push(v=>!cond(v)||then(v));}
@@ -171,8 +182,8 @@ export function validateDocuments(manifest, global, levels, presentation, privat
     const modules=global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
     let checks;
     if (modules) {
-        const key=JSON.stringify(groups.map(group=>modules[group+'Types']??[]));
-        if (lastModuleSchema?.key!==key) lastModuleSchema={key,checks:compile(modules)};
+        const types=groups.map(group=>modules[group+'Types']??[]), key=JSON.stringify(types);
+        if (lastModuleSchema?.key!==key) lastModuleSchema={key,checks:compile(types)};
         checks=lastModuleSchema.checks;
     } else checks=standard??=compile();
     for(const [kind,doc] of [['manifest',manifest],['globalDocument',global],...levels.map(level=>['levelDocument',level])]){
@@ -269,7 +280,7 @@ export function validateReferences(manifest,parts) {
             throw TypeError('Invalid Livesnap killer name bytes owner');
         if(Object.hasOwn(value,extendedPromptKey)){
             const state=value[extendedPromptKey],byte=state?.byte;
-            if(owner!==global || !Number.isInteger(byte) || byte<0 || byte>255 || byte===35 || Object.keys(state).length!==1)
+            if(owner!==global || !Number.isInteger(byte) || byte<0 || byte>255 || Object.keys(state).length!==1)
                 throw TypeError('Invalid Livesnap extended command prompt key');
         }
         if (Object.hasOwn(value,engravingCommandBytes) && owner!==global)
@@ -309,7 +320,7 @@ export function validateReferences(manifest,parts) {
                     if(kind==='released' && Object.keys(r).length===2)return [25,89,121].includes(r.byte);
                     return typeof r.original==='string' && layouts.includes(r.layout) && (Object.keys(r).length===4 ||
                         (kind==='covered' && r.swapped===true && Object.keys(r).length===5));
-                })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte)))
+                })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte && (!c.swapped || r.original!==undefined))))
                 throw TypeError('Invalid Livesnap covered bindings');
         }
         if (Object.hasOwn(value,configOptionsExtension)) {

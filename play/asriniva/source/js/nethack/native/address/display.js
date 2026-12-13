@@ -1867,6 +1867,7 @@ function show_glyph(x,y,glyph, redraw = undefined)
     }
     const oldMap = C.display_address_glyphinfo_gm(previous);
     if (oldGlyph !== glyph
+        || (!redraw && C.nativeEnvironment?.extensionFrameLandmarks)
         || C.display_read_glyphinfo_ttychar(previous) !== appearance.ttychar
         || C.display_read_glyph_map_entry_customcolor(oldMap) !== C.display_read_glyph_map_entry_customcolor(appearance.source)
         || C.display_read_glyph_map_entry_glyphflags(oldMap) !== appearance.flags
@@ -1879,7 +1880,6 @@ function show_glyph(x,y,glyph, redraw = undefined)
            glyph does too (changing boulder symbol would be an exception,
            but that triggers full redraw so doesn't matter here); still,
            be thorough and check everything */
-        W43(previous,glyph);
         W35(cell,1);
         W43(previous,glyph);
         W44(previous,appearance.ttychar);

@@ -15,6 +15,8 @@
 // Keys absent from the save stay absent even if install created them.
 
 import { game } from './gstate.js';
+import { cloneData, replaceInstalledState } from './ext_state.js';
+export { cloneData, ext_storable } from './ext_state.js';
 import { DUNGEON_LUA_TABLE } from './dungeon_data.js';
 
 const MODULE_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\/-]+\.mjs$/;
@@ -35,9 +37,14 @@ const MODULE_JSON = {
 };
 
 let listing = [];
-let loaded = [];
-let branchMod;
-let listenersByEvent = {};
+let loaded, branchMod, listenersByEvent;
+resetModules();
+
+function resetModules() {
+    loaded = [];
+    branchMod = undefined;
+    listenersByEvent = {};
+}
 
 const stopOnAnswer = (...stopping) => (answer) => stopping.includes(answer);
 const observeAllListeners = () => false;
@@ -54,15 +61,6 @@ const HOOK_STOP_RULES = {
     // 4. Observation-only (every listener runs)
     ...hookGroup('hero_bump pickup monster_killed level_leave level_travel end_turn', observeAllListeners),
 };
-
-export function cloneData(v) {
-    if (v == null || typeof v !== 'object') return v;
-    if (Array.isArray(v)) return v.length ? v.map(cloneData) : [];
-    const copy = { ...v };
-    for (const k in copy)
-        if (copy[k] != null && typeof copy[k] === 'object') copy[k] = cloneData(copy[k]);
-    return copy;
-}
 
 export function ext_listen(mod, event, listener) {
     if (!HOOK_STOP_RULES[event] || typeof listener !== 'function') throw new TypeError(`api.on: no event ${event}`);
@@ -135,9 +133,7 @@ const find_listed = (id) => listing.find((m) => m.id === id);
 // Read the configured modules' listings; no module code runs.  A module that
 // breaks a rule refuses the launch, naming itself and the rule.
 export function ext_configure(jsModules = []) {
-    loaded = [];
-    branchMod = undefined;
-    listenersByEvent = {};
+    resetModules();
     listing = jsModules.map((record) => {
         const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
         const { id, entry, files } = record ?? {};
@@ -275,9 +271,7 @@ function check_api_uses(files, ext_provides) {
 // selection is final.  Nothing here draws a random number.  A module that
 // cannot be loaded refuses the game.
 export async function ext_load() {
-    loaded = [];
-    branchMod = undefined;
-    listenersByEvent = {};
+    resetModules();
     for (const id of game.ext.enabled)
         if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
     for (const listed of ext_enabled()) {
@@ -317,7 +311,9 @@ export async function ext_load() {
 // What a `definition` and each of its levels may hold.
 const DEFINITION_FIELDS = 'id nativeRole displayName rulesName conducts direction levels'.split(' ');
 const LEVEL_FIELDS = 'id displayName completionState waterNames stashState floatState reflectionState build'.split(' ');
-const BRANCH_ID = /^[a-z][a-z0-9-]{1,31}$/, STATE_KEY = /^[a-z][a-z0-9_]{1,31}$/, TITLE = /^[ -~]{1,40}$/;
+const branchId = isString(/^[a-z][a-z0-9-]{1,31}$/);
+const stateKey = isString(/^[a-z][a-z0-9_]{1,31}$/);
+const title = isString(/^[ -~]{1,40}$/);
 
 function check_definition(mod) {
     const { definition } = mod;
@@ -325,21 +321,23 @@ function check_definition(mod) {
     const levels = definition.levels ?? [];
     const distinct = (values) => new Set(values).size === values.length;
     const optional = (value, test) => value === undefined || test(value);
-    const title = isString(TITLE), conducts = definition.conducts ?? [];
+    const conducts = definition.conducts ?? [];
     // each state key a level may name: a key, and no two levels the same one
-    const keyed = (field) => { const keys = levels.map((level) => level[field]).filter((key) => key !== undefined);
-        return distinct(keys) && keys.every(isString(STATE_KEY)); };
+    const keyed = field => {
+        const keys = levels.map(level => level[field]).filter(key => key !== undefined);
+        return distinct(keys) && keys.every(stateKey);
+    };
     const waterArea = (a) => Array.isArray(a) && a.length === 4 && a.every(Number.isInteger)
         && a[0] >= 0 && a[2] <= 79 && a[0] <= a[2] && a[1] >= 0 && a[3] <= 20 && a[1] <= a[3];
     const nativeLevel = (id) => DUNGEON_LUA_TABLE.some((d) => d.levels.some((l) =>
         id === l.name || Array.from({ length: l.nlevels ?? 0 }, (_, i) => `${l.name}-${i + 1}`).includes(id)));
-    const valid = only(definition, DEFINITION_FIELDS) && isString(BRANCH_ID)(definition.id)
+    const valid = only(definition, DEFINITION_FIELDS) && branchId(definition.id)
         && title(definition.displayName) && optional(definition.rulesName, title) && definition.direction === 'up'
         && Array.isArray(levels) && levels.length >= 1 && levels.length <= 5 && distinct(levels.map((level) => level.id))
         && ['completionState', 'floatState', 'stashState', 'reflectionState'].every(keyed)
         && Array.isArray(conducts) && conducts.length <= 4 && distinct(conducts.map((conduct) => conduct.state))
-        && conducts.every(({ state, text }) => isString(STATE_KEY)(state) && MODULE_JSON.name(text))
-        && levels.every((level) => only(level, LEVEL_FIELDS) && isString(BRANCH_ID)(level.id) && !nativeLevel(level.id)
+        && conducts.every(({ state, text }) => stateKey(state) && MODULE_JSON.name(text))
+        && levels.every((level) => only(level, LEVEL_FIELDS) && branchId(level.id) && !nativeLevel(level.id)
             && level.completionState !== undefined && typeof level.build === 'function' && optional(level.displayName, title)
             && optional(level.waterNames, (names) => Array.isArray(names) && names.length > 0
                 && names.every(({ name, area }) => isString(/^[a-z][a-z ]{0,29}$/)(name) && optional(area, waterArea))));
@@ -353,6 +351,7 @@ export const ext_loaded = () => loaded;
 
 // The loaded module that replaces Sokoban, or undefined.
 export const ext_branch = () => branchMod;
+const branchLevels = () => branchMod?.definition.levels;
 
 // The module builder that makes the special level `file` in place of its
 // .lua script (a branch level, or a module's replacement for a native level).
@@ -368,14 +367,14 @@ export function ext_builder(file) {
 // Sokoban climbs upward from its entry level (levels[0] at dlevel = n) to its
 // top level (levels[n-1] at dlevel = 1), hence `levels[levels.length - dlevel]`.
 export function ext_level_id() {
-    const levels = ext_branch()?.definition.levels, { dnum, dlevel } = game.u.uz;
+    const levels = branchLevels(), { dnum, dlevel } = game.u.uz;
     return (levels && dnum === game.sokoban_dnum && levels[levels.length - dlevel]?.id) || null;
 }
 
 // The definition of the branch level the hero is on, and what the branch's
 // module has stored under `key`.
-const here = () => ext_branch()?.definition.levels.find((level) => level.id === ext_level_id());
-const branch_state = (key) => key && game.ext.state[ext_branch().id][key];
+const here = () => branchLevels()?.find((level) => level.id === ext_level_id());
+const branch_state = (key) => key && game.ext.state[branchMod.id][key];
 
 // Whether (x, y) is the square the current branch level's floatState names:
 // water there carries the hero (API.md, level.floatState).
@@ -391,20 +390,20 @@ export const ext_water_name = (x, y) => here()?.waterNames
 // The replaced branch in the game's own text: its displayName, a leading
 // "The " lowered, or dropped before a noun; without a replacement, Sokoban.
 export const ext_branch_name = (beforeNoun) =>
-    (ext_branch()?.definition.displayName ?? 'Sokoban').replace(/^The /, beforeNoun ? '' : 'the ');
+    (branchMod?.definition.displayName ?? 'Sokoban').replace(/^The /, beforeNoun ? '' : 'the ');
 // The conduct disclosure of the branch: the name of its boulder rules, and the
 // module's own conducts that are still kept.
-export const ext_rules_name = () => ext_branch()?.definition.rulesName;
-export const ext_conducts = () => (ext_branch()?.definition.conducts ?? [])
+export const ext_rules_name = () => branchMod?.definition.rulesName;
+export const ext_conducts = () => (branchMod?.definition.conducts ?? [])
     .filter(({ state }) => branch_state(state) !== true).map(({ text }) => text);
 // Resolve each level's stashState container (API.md Section 2, level.stashState):
 // checks floor (`fobj`) and buried (`buriedobjlist`) on that level (live or in
 // levelStore), plus `migrating_objs` tagged with `(ox=dnum, oy=dlevel)` after
 // endgame retention (do.js cant_go_back).  Uncarried containers only; 0 RNG.
 export function ext_stashes() {
-    const result = [], branch = ext_branch()?.definition, dnum = game.sokoban_dnum;
-    for (const [i, level] of (branch?.levels ?? []).entries()) {
-        const oid = branch_state(level.stashState), dlevel = branch.levels.length - i;
+    const result = [], levels = branchLevels() ?? [], dnum = game.sokoban_dnum;
+    for (const [i, level] of levels.entries()) {
+        const oid = branch_state(level.stashState), dlevel = levels.length - i;
         if (!Number.isSafeInteger(oid) || oid < 1) continue;
         const current = game.u.uz.dnum === dnum && game.u.uz.dlevel === dlevel;
         const owner = current ? game : game.levelStore?.get(game.dungeons[dnum].ledger_start + dlevel);
@@ -418,20 +417,20 @@ export function ext_stashes() {
 }
 // Whether the branch level at dungeon level `dlevel` is solved: its completionState is true.
 export function ext_level_solved(dlevel) {
-    const levels = ext_branch()?.definition.levels;
+    const levels = branchLevels();
     return levels && branch_state(levels[levels.length - dlevel]?.completionState) === true;
 }
 
 // A special level's name in the wizard's level lists and the overview.
 export const ext_level_name = (id) =>
-    ext_branch()?.definition.levels.find((level) => level.id === id)?.displayName ?? id;
+    branchLevels()?.find((level) => level.id === id)?.displayName ?? id;
 
 // dat/dungeon.lua as the game reads it: with a replacement branch, Sokoban's
 // entry lists that branch's levels, entry level first, and nothing else
 // (API.md, "Replacing Sokoban during dungeon setup").  Omitting `nlevels`
 // drops native Sokoban's rnd(2) variant roll; omitting `bonetag` disables bones.
 export function ext_dungeon_table(table) {
-    const levels = ext_branch()?.definition.levels;
+    const levels = branchLevels();
     return !levels ? table : table.map((dungeon) => (dungeon.name !== 'Sokoban' ? dungeon : {
         name: 'Sokoban', base: levels.length, alignment: 'neutral', flags: ['mazelike'], entry: -1, branches: [],
         levels: levels.map((level, index) => ({ name: level.id, base: levels.length - index })),
@@ -441,36 +440,6 @@ export function ext_dungeon_table(table) {
 // The loaded modules' license notices, as rows of the '?' help menu.
 export const ext_notices = () => loaded.flatMap((mod) => mod.notices ?? [])
     .map(({ title, text }) => ({ text: title, lines: text.replace(/\n$/, '').split('\n') }));
-
-// ── Module state (API.md Section 1, "Persistent State") ───────────────────
-// In a Livesnap global part, a stored value lives at depth 5:
-// global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
-// Limits: <= 256 total nesting levels, <= 1,048,576 Unicode code points/string.
-const STATE_DEPTH = 256, VALUE_DEPTH = 5, STRING_LIMIT = 1048576;
-
-// Match a JSON round trip even on the scalar fast paths. In particular,
-// writing undefined leaves a present null, distinguishable from a missing key.
-export function ext_storable(key, value) {
-    if (key === '__proto__' || typeof value === 'string') {
-        check(key, value, VALUE_DEPTH);
-        return value;
-    }
-    if (value === undefined || value === null || typeof value === 'boolean') return value ?? null;
-    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-    if (Array.isArray(value) && !value.length) return [];
-    const clone = JSON.parse(JSON.stringify(value));
-    function check(name, member, depth) {
-        // Fast-path UTF-16 length <= STRING_LIMIT before counting code points.
-        if (name === '__proto__' || depth > STATE_DEPTH
-            || (typeof member === 'string' && member.length > STRING_LIMIT && [...member].length > STRING_LIMIT)
-            || (name === 'constructor' && member && Object.hasOwn(member, 'prototype')))
-            throw new TypeError(`api.state.set: a save cannot hold ${name}`);
-        if (member && typeof member === 'object')
-            for (const [inner, value] of Object.entries(member)) check(inner, value, depth + 1);
-    }
-    check(key, clone, VALUE_DEPTH);
-    return clone;
-}
 
 // ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────
 // Engine call sites by event:
@@ -535,12 +504,7 @@ export const ext_reflections = () => (!loaded.length ? []
 // merging), and the active level's transient reflection overlays are rebuilt
 // directly from its `reflectionState` ([sx, sy, tx, ty] -> "tx,ty": [sx, sy]).
 export function ext_restore(moduleState) {
-    for (const mod of loaded) {
-        const saved = moduleState[mod.id];
-        if ('schema_version' in saved && saved.schema_version !== mod.version)
-            throw new TypeError(`extension ${mod.id}: version ${saved.schema_version} != ${mod.version}`);
-        game.ext.state[mod.id] = cloneData(saved);
-    }
+    replaceInstalledState(loaded, moduleState);
     const targets = branch_state(here()?.reflectionState);
     game.ext.reflect = Object.fromEntries((Array.isArray(targets) ? targets : [])
         .map(([sx, sy, tx, ty]) => [`${tx},${ty}`, [sx, sy]]));

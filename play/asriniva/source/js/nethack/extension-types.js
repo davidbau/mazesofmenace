@@ -57,13 +57,15 @@ export function installNativeTypes(env) {
     const installed=env.extensions?.installed, state=installed?.identities;
     if(!state?.modules.length || env.extensionTypes)return;
     const views=createNativeRecordViews(env), G=gameGlobals(env);
-    const groups={object:[],monster:[],artifact:[]}, names={object:new Map(),monster:new Map(),artifact:new Map()};
+    const groups={object:[],monster:[],artifact:[]}, names={}, types={};
     function record(global,kind,index){
         const base=env.requireGlobal(global), width=env.ctypes.size(kind);
         if(!env.extensionTableLengths.has(base) || index>=env.extensionTableLengths.get(base).length)throw Error('Extension table capacity ' + global);
         return views.record(kind,base+index*width);
     }
     for(const [group,identities,first] of [['object',state.objectTypes,481],['monster',state.monsterTypes,383],['artifact',state.artifactTypes,34]]){
+        names[group]=new Map();
+        types[group]=new Map();
         if(!identities.length)continue;
         const nativeNames=new Map(), genderNames=new Set();
         for(const entry of enums[group]){
@@ -117,24 +119,24 @@ export function installNativeTypes(env) {
                 if(prototype.class==='wand')obj.oc_dir=1;
                 Object.assign(record('obj_descr','struct objdescr',cIndex),{oc_name:ptr,oc_descr:0});
             }else{
-                const object=groups.object.find(row=>row.key==='mod:'+spec.object);
+                const object=types.object.get('mod:'+spec.object);
                 if(!object || spec.object.split(':')[0] !== spec.id.split(':')[0])throw Error('Unknown artifact object '+spec.object);
                 const cls=record('objects','struct objclass',object.cIndex);
                 Object.assign(record('artilist','struct artifact',cIndex),{otyp:object.cIndex,name:ptr,spfx:3n,alignment:-128,
                     role:-1,race:-1,cost:BigInt(number(spec.cost===undefined ? cls.oc_cost : spec.cost,0,100000))});
             }
             const row={...prototype,key,cIndex,baseIndex:prototype?.cIndex,name};
-            groups[group].push(row); names[group].set(name.toLowerCase(),row);
+            groups[group].push(row); types[group].set(key,row).set(cIndex,row); names[group].set(name.toLowerCase(),row);
         }
     }
     function monsterColor(x,y,glyphIndex){
         if(x<1||x>=80||y<0||y>=21)return;
         const m=G('svl').level.monsters[x][y];
-        const row=m&&groups.monster.find(entry=>entry.cIndex===m.mnum);
+        const row=m&&types.monster.get(m.mnum);
         if(!row||row.baseIndex!==glyphIndex||installed.type('monster',row.key).color===undefined ||
             env.extensionHeroSenses?.().hallucinating)return;
         return m.data.mcolor;
     }
-    env.extensionTypes={groups,monsterColor, find:(group,key)=>groups[group]?.find(row=>row.key===key||row.cIndex===key),
+    env.extensionTypes={groups,monsterColor, find:(group,key)=>types[group]?.get(key),
         byName:(group,name)=>names[group].get(name.toLowerCase())};
 }

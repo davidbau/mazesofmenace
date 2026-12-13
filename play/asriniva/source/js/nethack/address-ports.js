@@ -183,7 +183,9 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     const wrappers=Object.fromEntries(Object.entries(namespace).filter(([key,fn])=>typeof fn==='function'&&(!only||only.includes(key))&&!/StaticInitializers$/.test(key)&&(!schema.functionTypes||Object.hasOwn(schema.functionTypes,key))).map(([key])=>[key,bind(key)]));
     environment.register(name,wrappers,local);
     for(const[key,call]of Object.entries(wrappers))nativeState.functions.set(key,call);
-    environment.deferFunctions(name,Object.fromEntries(publicFunctionNames.filter(fn=>typeof namespace[fn]==='function'&&!Object.hasOwn(wrappers,fn)).map(fn=>[fn,bind(fn)])));
+    // Built-in module exports are fixed across engine rebuilds. Callbacks belong to this engine.
+    const names = providedAdapter ? publicFunctionNames : (pair.publicNames ??= publicFunctionNames.filter(fn => typeof namespace[fn] === 'function'));
+    environment.deferFunctions(name,Object.fromEntries(names.filter(fn=>typeof namespace[fn]==='function'&&!Object.hasOwn(wrappers,fn)).map(fn=>[fn,bind(fn)])));
     return{
         services:local,layout:keys,nativeExecution:execution,
         expose:names=>{for(const key of names)if(typeof namespace[key]!=='function')throw new Error('Unknown '+name+' export '+key);const extra=Object.fromEntries(names.map(key=>[key,bind(key)]));environment.extend(name,extra);for(const[key,call]of Object.entries(extra))nativeState.functions.set(key,call);},

@@ -48,9 +48,9 @@ function entryURL({ files, entry, id }, urls) {
 const identifier = /^[A-Za-z_]\w*$/;
 let previousTrees = [];
 
-async function compileTree(record, urls, entryNames) {
+async function compileTree(record, paths, entryNames) {
     const files = new Map(), dependencies = new Map(), entryPath = record.entry;
-    for (const path of urls.keys()) {
+    for (const path of paths) {
         const source = record.files[path], [imports, exports] = parse(source, path);
         if (/\\u|\b(?:arguments|eval|__dependencies)\b/.test(source)) return;
         const deps = [], bindings = [], edits = [], declarations = [];
@@ -137,17 +137,23 @@ export async function buildExtensionImports(records) {
             && Object.keys(r.files).length === Object.keys(record.files).length
             && Object.keys(r.files).every(k => r.files[k] === record.files[k]));
         let namespace;
+        // Only a second load needs factories. The first uses the native module graph.
+        if (tree?.plan) {
+            tree.instantiate = await compileTree(record, ...tree.plan);
+            tree.plan = null;
+        }
         if (tree?.instantiate) namespace = await Promise.resolve().then(tree.instantiate);
         else {
             const urls = new Map();
             namespace = await import(entryURL(record, urls));
             if (!tree) tree = {id:record.id, entry:record.entry, files:{...record.files},
-                instantiate:Object.prototype.toString.call(namespace) === '[object Module]'
-                    && await compileTree(record, urls, Object.keys(namespace))};
+                plan:Object.prototype.toString.call(namespace) === '[object Module]'
+                    && [[...urls.keys()], Object.keys(namespace)]};
         }
         current.push(tree);
         result.set(record.id, namespace);
     }
-    previousTrees = current;
+    // Alternating saves can return to earlier source trees. Keep factories, never game instances.
+    previousTrees = [...new Set([...current, ...previousTrees])].slice(0, Math.max(8, current.length));
     return result;
 }

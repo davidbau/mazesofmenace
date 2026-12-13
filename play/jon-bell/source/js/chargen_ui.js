@@ -1735,6 +1735,7 @@ const K_BS = 8, K_LF = 10, K_CR = 13, K_ESC = 27, K_DEL = 127;
  * selection, search, menu bindings and counts use the native menu semantics;
  * changed selection marks inherit the item's menucolor (tty set_item_state). */
 const K_SELECTOR = 63;   // '?'
+const DESCRIPTION_INDENT = '    ';
 async function extSelector(read) {
     const items = ext_listing().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
         letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
@@ -1747,7 +1748,7 @@ async function extSelector(read) {
             lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}`, colorMarker: x.colorMarker });
             for (let d = x.description || ''; d;) {
                 const sp = d.length > 72 ? d.lastIndexOf(' ', 72) : -1, cut = sp > 0 ? sp : 72;
-                lines.push({ content: '    ' + d.slice(0, cut) });
+                lines.push({ content: DESCRIPTION_INDENT + d.slice(0, cut) });
                 d = d.slice(sp > 0 ? cut + 1 : cut);
             }
         }

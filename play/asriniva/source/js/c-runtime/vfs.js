@@ -395,13 +395,14 @@ export class CVFS {
             node = next;
         }
     }
-    readdir(path) {
+    directoryEntries(path) {
         const node = this._lookup(path);
         if (node.type !== 'dir') fail('ENOTDIR', path);
         // MEMFS uses Object.keys: integer-like names precede other insertion-order names.
-        return ['.', '..', ...Object.keys(Object.fromEntries([...node.children.keys()].map(name => [name,
-            0
-        ])))];
+        return Object.fromEntries(node.children);
+    }
+    readdir(path) {
+        return ['.', '..', ...Object.keys(this.directoryEntries(path))];
     }
     rmdir(path) {
         if (this._parts(path).length === 0) fail('EBUSY', path);

@@ -8,6 +8,7 @@ import {
     mapped, bool, flag, orAbsent, nativeText, prefixed, charCode, int64, constant, record, objChain,
 } from './livesnap_codecs.js';
 import { levelAddress, arrival, MONSTER, MONSTER_SHELL } from './livesnap_monsters.js';
+import { OBJ_FLOOR, OBJ_BURIED, OBJ_MIGRATING, MIGR_NOBREAK, MIGR_TO_SPECIES } from './const.js';
 import { ext_obj } from './ext_host.js';
 import { permonstTemplate } from './makemon.js';
 
@@ -16,7 +17,7 @@ function objectRecordFields() {
         id: ['o_id', prefixed('object')], type: savedObjectType, placement,
         position: { enc: obj => onMap(obj) ? [obj.ox, obj.oy] : null, dec: (w, ctx, obj) => { if (w) [obj.ox, obj.oy] = w; } },
         quantity: 'quan', weight: 'owt', inventoryLetter: ['invlet', charCode], artifact: 'oartifact', age: 'age',
-        wornMask: { enc: obj => int64.enc(obj.where === OBJ_MIGRATING ? 0 : obj.owornmask), dec: (w, ctx, obj) => { obj.owornmask ??= Number(w); } },
+        wornMask: { enc: obj => obj.where === OBJ_MIGRATING ? '0' : int64.enc(obj.owornmask), dec: (w, ctx, obj) => { obj.owornmask ??= Number(w); } },
         propertiesMask: constant('0'), nutritionRemaining: 'oeaten', timersAttached: 'timed', condition: record(OBJECT_CONDITION),
         blessed: ['blessed', bool], cursed: ['cursed', bool],
         knownExact: 'known', knownDescription: 'dknown', knownBuc: 'bknown', knownErosionProof: 'rknown',
@@ -40,30 +41,31 @@ function objectRecordFields() {
 }
 
 const defs = schema.$defs;
-const OBJ_FLOOR = 1, OBJ_CONTAINED = 2, OBJ_MINVENT = 4, OBJ_MIGRATING = 5, OBJ_BURIED = 6, OBJ_ONBILL = 7;
 const PLACEMENT_KINDS = ['free', 'floor', 'contained', 'hero-inventory', 'monster-inventory', 'migrating',
     'buried', 'shop-bill', 'free', 'deleted'];
-const MIGR_NOBREAK = 1024, MIGR_TO_SPECIES = 4096;
 const migrationFlags = bitFlags(Object.keys(defs.objectPlacement.oneOf.find(a => a.properties.kind?.const === 'migrating').properties).slice(4, 8).map((k, i) => [k, MIGR_NOBREAK << i]));
 const migrationTraits = bitNames('migrationTrait');
 /** Where an object is: obj.where plus whichever owner pointer goes with it. */
 const placement = {
     enc: (obj, ctx) => {
-        const kind = PLACEMENT_KINDS[obj.where], owner = {
-            [OBJ_FLOOR]: () => ({ level: ctx.part }), [OBJ_BURIED]: () => ({ level: ctx.part }),
-            [OBJ_CONTAINED]: () => ({ container: objectRef.enc(obj.ocontainer, ctx) }),
-            [OBJ_MINVENT]: () => ({ monster: monsterRef.enc(obj.ocarry, ctx) }),
-            [OBJ_ONBILL]: () => ({ shopkeeper: monsterRef.enc(ctx.billOwner(obj), ctx) }),
-            // Migrating objects pack arrival + migrationFlags into `obj.owornmask` (wire `wornMask` is '0'),
-            // so `OBJECT` decodes `placement` before `wornMask` (`obj.owornmask ??= Number(w)`).
-            [OBJ_MIGRATING]: () => ({
+        const kind = PLACEMENT_KINDS[obj.where];
+        switch (kind) {
+        case 'floor':
+        case 'buried': return { kind, level: ctx.part };
+        case 'contained': return { kind, container: objectRef.enc(obj.ocontainer, ctx) };
+        case 'monster-inventory': return { kind, monster: monsterRef.enc(obj.ocarry, ctx) };
+        case 'shop-bill': return { kind, shopkeeper: monsterRef.enc(ctx.billOwner(obj), ctx) };
+        case 'migrating':
+            // The native mask holds arrival flags here. The wire wornMask is zero.
+            return {
+                kind,
                 destination: levelAddress.enc({ dnum: obj.ox, dlevel: obj.oy }, ctx),
                 migrationOrigin: levelAddress.enc({ dnum: obj.omigr_from_dnum, dlevel: obj.omigr_from_dlevel }, ctx),
                 arrival: arrival.enc(obj.owornmask & (MIGR_NOBREAK - 1)), ...migrationFlags.enc(obj.owornmask),
                 migrationTraits: obj.owornmask & MIGR_TO_SPECIES ? migrationTraits.enc(obj.corpsenm) : [],
-            }),
-        }[obj.where];
-        return { kind, ...owner?.() };
+            };
+        default: return { kind };
+        }
     },
     dec: (w, ctx, obj) => {
         obj.where = PLACEMENT_KINDS.indexOf(w.kind);
@@ -87,7 +89,8 @@ const speIs = value => ({ enc: spe => spe === value, dec: (w, ctx, obj) => w ? v
 const spe1 = speIs(1);
 // Use the range minimum for a typed field outside 0..7. The comparison
 // in unmodeledState keeps the original spe, e.g. after a wizard wish.
-const speInRange0To7 = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: int.dec };
+const speRange = (min, max) => ({ enc: spe => spe >= min && spe <= max ? spe : min, dec: int.dec });
+const boundedSpe = speRange(0, 7);
 const speChoice = (codec, fallback) => ({ enc: v => codec.enc(v) ?? fallback, dec: codec.dec });
 const speSchemaEnum = field => {
     const keys = defs.object.oneOf.find(arm => arm.properties[field]).properties[field].enum;
@@ -114,7 +117,7 @@ const STATE_KINDS = {
     'egg': [['species', 'corpsenm', species], ['laidByHero', 'spe', spe1], ['royalJellyUpgraded', 'spe', speIs(2)]],
     'fruit': speRow('fruit', historic('fruit')),
     'candy wrapper': speRow('wrapper', speChoice(enumOf('candyWrapper'), 'Apollo')),
-    'towel': speRow('wetness', speInRange0To7), 'candelabrum': speRow('attachedCandles', speInRange0To7), 'stack variant': speRow('stackVariant', speInRange0To7),
+    'towel': speRow('wetness', boundedSpe), 'candelabrum': speRow('attachedCandles', boundedSpe), 'stack variant': speRow('stackVariant', boundedSpe),
     'magic lamp': speRow('djinniPresent', spe1), 'venom': speRow('createdByHero', spe1),
     'special container': speEnum('specialContents'), 'scare monster scroll': speEnum('pickupState'), 'mail scroll': speEnum('provenance'),
     'leash': [['leashedMonster', 'corpsenm', {
@@ -204,7 +207,7 @@ const OBJECT_EXTRA = [
         dec: (w, ctx, obj) => { if (w) (obj.oextra ??= {}).omid = formerMonster.dec(w); },
     }],
     ['billingWeight', '', {
-        enc: obj => obj.globby && obj.oextra?.omid || null,
+        enc: obj => obj.globby ? obj.oextra?.omid || null : null,
         dec: (w, ctx, obj) => { if (w) (obj.oextra ??= {}).omid = w; },
     }],
 ];

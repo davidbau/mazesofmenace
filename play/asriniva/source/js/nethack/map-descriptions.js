@@ -3,20 +3,18 @@ import { createNativeRecordViews } from './native/record-views.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
 export const mapDescriptionExtension='ai.mazesofmenace.phase2.map-descriptions.v1';
-const owners=new WeakMap();
 const display=layouts.detect;
 const room=display.GLYPH_CMAP_A_OFF+display.S_room-display.S_ndoor;
 const darkRoom=display.GLYPH_CMAP_A_OFF+display.S_darkroom-display.S_ndoor;
 
 function state(env) {
-    let s=owners.get(env);
-    if(!s){
+    if(!env.landmarks){
         const G=gameGlobals(env);
-        s={levels:new Map(),symbols:new Map(),drawingPositions:new Set(),hero:G('u','struct you'),dungeons:G('svd').dungeons,
+        env.landmarks={levels:new Map(),colors:new Map(enums.color.map(c=>[c.key,c])),symbols:new Map(),
+            drawingPositions:new Uint8Array(80*21),hero:G('u','struct you'),dungeons:G('svd').dungeons,
             symbolsShown:G('gs').showsyms,views:createNativeRecordViews(env)};
-        owners.set(env,s);
     }
-    return s;
+    return env.landmarks;
 }
 
 // A command checkpoint can retain these maps. Rows are replaced as whole records.
@@ -48,7 +46,7 @@ export function namedMapColor(env,color) {
     return env.resolve('match_str2clr')(env.services.literal(color),1);
 }
 
-function change(env,levelId,spec,replace){
+function change(env,levelId,spec,replace,preserveColor){
     const {x,y,text,glyph}=spec,s=state(env);
     let color=spec.color;
     if(!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20)throw TypeError('Invalid map-description position');
@@ -64,24 +62,29 @@ function change(env,levelId,spec,replace){
         if(typeof glyph!=='string'||!glyph.startsWith('S_'))throw TypeError('Invalid map glyph');
         symbol(env,s,glyph);
     }
-    if(color!=null&&!enums.color.some(c=>c.key===color)){
-        const index=namedMapColor(env,color);
-        const entry=enums.color.find(c=>c.cIndex===index);
-        if(!entry)throw TypeError('Invalid map color '+color);
-        color=entry.key;
+    if(color!=null){
+        let entry=s.colors.get(color);
+        if(!entry){
+            const index=namedMapColor(env,color);
+            entry=enums.color.find(c=>c.cIndex===index);
+            if(!entry)throw TypeError('Invalid map color '+color);
+            if(preserveColor)s.colors.set(color,entry);
+        }
+        if(!preserveColor)color=entry.key;
     }
-    if(prev?.text===text&&prev.glyph===(glyph??undefined)&&prev.color===(color??undefined))return false;
+    if(prev?.text===text&&prev.glyph===(glyph??undefined)&&s.colors.get(prev.color)===s.colors.get(color))return false;
     const levels=writableLevels(s);
     let level=levels.get(levelId);
     if(!level){level=new Map();levels.set(levelId,level);}
     // A superset across levels and undo branches avoids a level lookup for most cells.
-    if(glyph!=null||color!=null)s.drawingPositions.add(id);
+    if(glyph!=null||color!=null)s.drawingPositions[id]=1;
     level.set(id,{position:[x,y],text,...glyph!=null&&{glyph},...color!=null&&{color}});
     return true;
 }
 
 export function setMapDescription(env,spec,{replace=false,refresh=false}={}) {
-    const changed=change(env,currentLevel(state(env)),spec,replace);
+    // A replacement without a repaint moves an existing row during a permutation.
+    const changed=change(env,currentLevel(state(env)),spec,replace,replace&&!refresh);
     // The logical drawn glyph is unchanged. Repaint even when the display
     // buffer sees the same glyph, without rerolling a hallucinated actor.
     if(changed&&refresh)env.resolve('row_refresh')(spec.x,spec.x,spec.y);
@@ -89,31 +92,30 @@ export function setMapDescription(env,spec,{replace=false,refresh=false}={}) {
 }
 
 export function getMapDescription(env,x,y) {
-    const s=owners.get(env);
+    const s=env.landmarks;
     return s?.levels.get(currentLevel(s))?.get(y*80+x);
 }
 
 export function captureMapDescriptions(env) {
-    const saved = owners.get(env);
+    const saved = env.landmarks;
     const levels = saved?.levels;
     if (saved) saved.shared = true;
     return () => {
         if (saved) {
             saved.levels = levels;
             saved.shared = true;
-            owners.set(env,saved);
         }
-        else owners.delete(env);
+        env.landmarks = saved;
     };
 }
 
 export function forgetMapDescriptions(env,levelId) {
-    const s=owners.get(env);
+    const s=env.landmarks;
     if(s?.levels.has(levelId))writableLevels(s).delete(levelId);
 }
 
 export function readMapDescriptions(env,levelId) {
-    const rows=owners.get(env)?.levels.get(levelId);
+    const rows=env.landmarks?.levels.get(levelId);
     if(rows?.size)return {descriptions:structuredClone([...rows.entries()].sort(([a],[b])=>a-b).map(([,row])=>row))};
 }
 
@@ -122,15 +124,15 @@ export function installMapDescriptions(env,parts) {
         const data=part.extensions?.[mapDescriptionExtension];
         if(!data)continue;
         forgetMapDescriptions(env,part.levelId);
-        for(const {position:[x,y],...row} of data.descriptions)change(env,part.levelId,{x,y,...row},false);
+        for(const {position:[x,y],...row} of data.descriptions)change(env,part.levelId,{x,y,...row},false,true);
     }
 }
 
 export function descriptionDrawing(env,x,y,glyphInfo){
     const frame=env.extensionFrameLandmarks,position=80*y+x;
     const animated=frame?.has(position);
-    const s=owners.get(env);
-    if(!s||(!animated&&!s.drawingPositions.has(position)))return;
+    const s=env.landmarks;
+    if(!s||(!animated&&!s.drawingPositions[position]))return;
     const row=animated?frame.get(position):s.levels.get(currentLevel(s))?.get(position);
     if(!row||(!row.glyph&&!row.color))return;
     if(!animated){
@@ -140,6 +142,6 @@ export function descriptionDrawing(env,x,y,glyphInfo){
     }
     const out={};
     if(row.glyph)out.ch=row.glyph.length===1?row.glyph.charCodeAt(0):s.symbolsShown[symbol(env,s,row.glyph)];
-    if(row.color)out.color=enums.color.find(c=>c.key===row.color).cIndex;
+    if(row.color)out.color=s.colors.get(row.color).cIndex;
     return out;
 }

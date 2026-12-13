@@ -13,8 +13,8 @@ export function canReplayEffect(op) {
 }
 
 const squareArguments = new Array(80 * 21).fill(undefined);
-export function callbackArguments(method, args) {
-    if (method === 'objects_at' && args.length === 2 && !('toJSON' in args)) {
+export function callbackArguments(args) {
+    if (args.length === 2 && !('toJSON' in args)) {
         const x = args[0], y = args[1];
         if (Number.isInteger(x) && x >= 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21)
             return squareArguments[y * 80 + x] ??= JSON.stringify(args);
@@ -26,48 +26,48 @@ export function callbackArguments(method, args) {
 // private JS variables. Record the inputs of flat event handlers so
 // a fresh installation can reconstruct those variables without running NetHack.
 export function createCallbackHistory() {
-    let bytes = 0, active, paused;
-    const previous = new Map(), samples = new Map();
+    let bytes = 0, active, paused, previous = Object.create(null);
+    const samples = new Map();
     const limit = 4 * 1024 * 1024;
     function charge(size) {
         bytes += size;
         if (bytes <= limit) return true;
-        previous.clear();
+        previous = undefined;
         samples.clear();
         discard();
         return false;
     }
-    function shareScan(entry) {
-        const record = entry.callback, calls = record.calls;
-        if (calls.length < 16 || typeof entry.key !== 'string') return;
-        const sample = samples.get(entry.key);
+    function shareScan({key, callback}) {
+        const {calls} = callback;
+        if (calls.length < 16 || typeof key !== 'string') return;
+        // Keep a short scan from displacing a full map scan for the same event.
+        key += ':' + Math.clz32(calls.length);
+        const sample = samples.get(key);
         if (sample) {
             // A shared midpoint aligns a scan even when its prefix changes.
             const mid = calls.length >> 1, match = sample.indexOf(calls[mid]);
             const offset = match < 0 ? sample.length - calls.length : match - mid;
-            let length = 0, start;
-            for (let i = 0, run = 0; i < calls.length; i++) {
-                run = calls[i] === sample[i + offset] ? run + 1 : 0;
-                if (run > length) {
-                    length = run;
-                    start = i + 1 - run;
-                }
+            // Numbers encode runs of identical calls in the aligned sample.
+            const changes = [];
+            for (let i = 0; i < calls.length;) {
+                const start = i;
+                while (i < calls.length && calls[i] === sample[i + offset]) i++;
+                if (i > start) changes.push(i - start);
+                if (i < calls.length) changes.push(calls[i++]);
             }
-            // A persistent change inside a scan can split the match in half.
-            // Refresh the sample once instead of storing that half every turn.
-            if (length >= 16 && length >= calls.length * 0.75) {
-                record.calls = calls.slice(0, start).concat(calls.slice(start + length));
-                record.shared = {calls: sample, start, length, offset};
-                bytes -= length * 8 - 80;
+            const saved = calls.length - changes.length;
+            if (saved >= 16 && saved >= calls.length * 0.8) {
+                callback.calls = changes;
+                callback.shared = {calls: sample, offset};
+                bytes -= saved * 8 - 80;
                 return;
             }
         }
         // Only flat, already charged arrays become samples.
-        if (sample && calls.length < sample.length * 0.75) return;
-        const slot = sample ? 0 : 64 + 2 * entry.key.length;
+        const slot = sample ? 0 : 64 + 2 * key.length;
         if (bytes + slot <= limit) {
             bytes += slot;
-            samples.set(entry.key, calls);
+            samples.set(key, calls);
         }
     }
     function discard() {
@@ -95,7 +95,7 @@ export function createCallbackHistory() {
         host(id, method, args, value, promised) {
             if (!this.recording) return;
             if (value && typeof value.then === 'function') { discard(); return; }
-            try { this.note(id, method, callbackArguments(method, args), value, promised); }
+            try { this.note(id, method, callbackArguments(args), value, promised); }
             catch { discard(); }
         },
         note(id, method, key, value, promised) {
@@ -115,14 +115,15 @@ export function createCallbackHistory() {
             } else text = JSON.stringify(value);
             // Map scans often ask the same question of every square each turn.
             // Keep the latest answer per method and argument list.
-            const signature = id + ':' + method + ':' + key;
-            let call = previous.get(signature);
+            const methods = previous[id] ??= Object.create(null);
+            const answers = methods[method] ??= new Map();
+            let call = answers.get(key);
             if (call && call.text === text && call.promised === promised) {
                 if (!charge(8)) return;
             } else {
-                if (!charge(96 + 2 * (signature.length + (text?.length ?? 0)))) return;
+                if (!charge(100 + 2 * (id.length + method.length + key.length + (text?.length ?? 0)))) return;
                 call = {id, method, key, text, promised};
-                previous.set(signature, call);
+                answers.set(key, call);
             }
             active.callback.calls.push(call);
         }
@@ -130,7 +131,7 @@ export function createCallbackHistory() {
 }
 
 export function callbackPlayback() {
-    let calls = [], index = 0, invalid = false, shared;
+    let calls = [], index = 0, cursor = 0, end = 0, invalid = false, shared;
     let heroCall, hero;
     const unsupported = () => {
         invalid = true;
@@ -138,11 +139,15 @@ export function callbackPlayback() {
     };
     return {
         unsupported,
-        start(entry) { ({calls, shared} = entry.callback); index = 0; },
+        start(entry) { ({calls, shared} = entry.callback); index = cursor = end = 0; },
         consume(id, method, key, value) {
-            const i = index++;
-            const call = !shared || i < shared.start ? calls[i]
-                : i < shared.start + shared.length ? shared.calls[i + shared.offset] : calls[i - shared.length];
+            let call;
+            if (index >= end) {
+                call = calls[cursor++];
+                if (typeof call === 'number') end = index + call;
+            }
+            if (index < end) call = shared.calls[index + shared.offset];
+            index++;
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
             // hero() contains scalar fields and an inventory of flat object views.
             if (method === 'hero') {
@@ -158,6 +163,6 @@ export function callbackPlayback() {
             }
             if (JSON.stringify(value) !== call.text) unsupported();
         },
-        finish() { if (invalid || index !== calls.length + (shared?.length ?? 0)) unsupported(); }
+        finish() { if (invalid || index < end || cursor !== calls.length) unsupported(); }
     };
 }

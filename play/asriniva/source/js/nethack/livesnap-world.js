@@ -1,7 +1,7 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { createNativeRecordViews } from './native/record-views.js';
 import { readCemetery, writeCemetery } from './livesnap-level.js';
-import { enums, enumKey, enumIndex, decodeNativeText, encodeNativeText, savedLedger } from './livesnap-state.js';
+import { enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, savedLedger } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 const spellDirections = ['not applicable','non-directional','immediate','ray'];
@@ -104,12 +104,11 @@ export function transferWorld(environment, saved, extensions) {
     const row = (type, base, index) => views.record(type, base + ctypes.size(type)*index);
     const svd = global('svd'), svm = global('svm');
     const objects = requireGlobal('objects');
-    const descriptions = requireGlobal('obj_descr');
     const types=environment.extensionTypes?.groups;
     const allObjects=types ? [...objectSlots,...types.object] : objectSlots;
     for (const slot of allObjects) {
         const obj = row('struct objclass', objects, slot.cIndex);
-        const named = Object.hasOwn(slot,'stateKind');
+        const named = slot.stateKind;
         const table = named ? overlays.objectDefinitions : overlays.appearanceDefinitions;
         const overlay = writing ? table[slot.key] : (table[slot.key] = {});
         const spell = slot.class==='wand' || slot.class==='spellbook';
@@ -125,7 +124,7 @@ export function transferWorld(environment, saved, extensions) {
                     throw Error('Invalid Livesnap added object definition for '+slot.key);
             }
             obj.oc_name_idx = slot.cIndex;
-            obj.oc_descr_idx = source ? allObjects.find(other=>other.key===source).cIndex : slot.cIndex;
+            obj.oc_descr_idx = source ? (objectTypes.byKey.get(source) ?? allObjects.find(o=>o.key===source)).cIndex : slot.cIndex;
             obj.oc_color = enumIndex('color',overlay.color);
             obj.oc_material = enumIndex('material',overlay.material);
             obj.oc_tough = Number(Boolean(overlay.tough));
@@ -140,9 +139,10 @@ export function transferWorld(environment, saved, extensions) {
             }
         } else {
             const source = allObjects[obj.oc_descr_idx];
-            const desc = row('struct objdescr',descriptions,source.cIndex).oc_descr;
-            if (desc) overlay.unidentifiedDescription = text(desc);
-            if (source.key !== slot.key) overlay.descriptionSource = source.key;
+            // Module types inherit a prototype but have no unidentified appearance.
+            const desc = source.defaultAppearance ?? source.description;
+            if (source.baseIndex == null && desc) overlay.unidentifiedDescription = desc;
+            if (source !== slot) overlay.descriptionSource = source.key;
             overlay.color = enumKey('color',obj.oc_color);
             overlay.material = enumKey('material',obj.oc_material);
             if (obj.oc_tough) overlay.tough = true;

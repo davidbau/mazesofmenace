@@ -24,7 +24,7 @@ export function recorderKey(code) {
     return code === 13 ? 10 : code & 0xff;
 }
 
-export async function prepareRecorderLaunch(input, profile, epoch) {
+export async function prepareRecorderLaunch(input, profile, epoch, stdio) {
     const { assets, layouts } = await data();
     const env = {
         NETHACKDIR: '/nethack',
@@ -71,9 +71,10 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
         }
     }
     const { createStandaloneProgram } = await import('./nethack/program.js');
-    return (readKey, previous, preservePublishedSaveCursor = false, extensionTypeCounts) => {
+    return (readKey, previous, preservePublishedSaveCursor = false, extensionTypeCounts, baseline) => {
         const program = createStandaloneProgram({
             layouts,
+            stdio,
             terminalOptions: { preservePublishedSaveCursor },
             assets: installed,
             directories: [profile.home, '/nethack/save'],
@@ -97,7 +98,7 @@ export async function prepareRecorderLaunch(input, profile, epoch) {
         program.environment.phase2 = profile.phase2 === true;
         program.environment.recordedUserConfigPath = profile.configPath && encodeNativeText(profile.configPath);
         program.environment.filesystem.chdir('/nethack');
-        const baseline = program.environment.fileBaseline();
+        baseline ??= program.environment.fileBaseline();
         if (previous) program.environment.restoreFiles(previous);
         return { program, baseline, name };
     };

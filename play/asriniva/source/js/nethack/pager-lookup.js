@@ -253,7 +253,7 @@ export function enablePagerLookup(environment, layouts) {
     const bridge = createPagerBridge(L, {
         get once() { return memory.HEAPU8[once]; },
         set once(value) { memory.HEAPU8[once] = value; }
-    }),
+    }, local),
         callLookup = (name, ...args) => transport.scoped(() => bridge(local, name, ...args));
     const names = [...new Set(['checkfile', ...Object.keys(meta.functions).filter(n => Object.hasOwn(
         publicFunctions.functions, n))])].filter(n => !environment.hasFunction(n));

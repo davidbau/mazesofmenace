@@ -34,6 +34,13 @@ export const moduleObjectTypeByKey = key => Object.values(ext_types.objects).fin
 
 export const snakeCase = k => k.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`);
 export const mapEntries = (items, fn) => Object.fromEntries(items.map(fn));
+// Restore the supplied order of an ordered set after reading native flags.
+// New entries follow in their native traversal order. Only sort fresh rows.
+export function inSavedOrder(rows, saved, key = v => v) {
+    const order = [...saved ?? [], ...rows.map(key)];
+    return rows.sort((a, b) => order.indexOf(key(a)) - order.indexOf(key(b)));
+}
+
 const AUTO_RULES = { same: k => k, snake: snakeCase, lower: k => k.toLowerCase() };
 const schemaProps = name => schema.$defs[name].properties ?? schema.$defs[name].oneOf?.[0]?.properties;
 const isCodec = v => v && typeof v === 'object' && 'enc' in v;

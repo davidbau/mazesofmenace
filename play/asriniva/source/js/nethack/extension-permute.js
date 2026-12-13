@@ -43,7 +43,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
                 objects:level.objects[sx][sy],monster:level.monsters[sx][sy],
                 terrain:tile.typ,glyph,landmark,shown:shownLandmark(sx,sy,glyph,landmark)});
         }
-        return {...r,cells,dx:dest.x-r.x,dy:dest.y-r.y,hero:inside(r,u.ux,u.uy)};
+        return {...r,cells,destination:order[i]-1,dx:dest.x-r.x,dy:dest.y-r.y,hero:inside(r,u.ux,u.uy)};
     });
     const shift=(x,y)=>{
         const image=images.find(r=>inside(r,x,y));return image?[x+image.dx,y+image.dy]:[x,y];
@@ -135,12 +135,16 @@ export function permuteRectangles(env,rectangles,order,options={}) {
     if(art.length){
         call('tty_display_nhwindow',env.memory.view.getInt32(env.requireGlobal('WIN_MESSAGE'),true),0);
         const n=weights?.length??Math.ceil(Math.max(...art.map(r=>Math.max(Math.abs(r.dx),Math.abs(r.dy))))/step);
-        const total=weights?.reduce((a,b)=>a+b,0),blank=glyphNumber({kind:'unexplored'});
+        const total=weights?.reduce((a,b)=>a+b,0);
         const paint=(x,y,g,landmark)=>{
             if(x<=0||x>=80||y<0||y>=21)return;
             env.extensionFrameLandmarks.set(y*80+x,landmark??null);
-            call('show_glyph',x,y,g===blank?stone:blank);call('show_glyph',x,y,g);
+            call('show_glyph',x,y,g);
         };
+        // Each moving footprint has exactly one destination and at most one visible arrival.
+        for(const r of art)images[r.destination].landing=r.cells;
+        const groundImages=art.filter(r=>!r.hero&&r.cells.every(c=>openGround.has(c.glyph)));
+        const moving=art.filter(r=>!groundImages.includes(r)).sort((a,b)=>Number(a.hero)-Number(b.hero));
         let previous=art.flatMap(r=>r.cells.map(c=>[r.x+c.x,r.y+c.y])),cum=0;
         try{
             env.extensionFrameLandmarks=new Map();
@@ -149,9 +153,8 @@ export function permuteRectangles(env,rectangles,order,options={}) {
                 const offset=d=>Math.sign(d)*(weights?Math.floor((2*Math.abs(d)*cum+total)/(2*total)):Math.min(Math.abs(d),k*step));
                 for(const [x,y] of previous){
                     const original=art.find(r=>inside(r,x,y));
-                    const landing=original&&art.find(r=>inside({x:r.x+r.dx,y:r.y+r.dy,width,height},x,y));
                     if(original){
-                        const c=landing?.cells[(y-landing.y-landing.dy)*width+x-landing.x-landing.dx];
+                        const c=original.landing?.[(y-original.y)*width+x-original.x];
                         if(c && openGround.has(c.glyph))paint(x,y,c.glyph,c.shown);
                         else paint(x,y,stone,null);
                     }
@@ -161,13 +164,11 @@ export function permuteRectangles(env,rectangles,order,options={}) {
                     }
                 }
                 previous=[];
-                const groundImages=art.filter(r=>!r.hero&&r.cells.every(c=>openGround.has(c.glyph)));
-                const moving=art.filter(r=>!groundImages.includes(r)).sort((a,b)=>Number(a.hero)-Number(b.hero));
-                const draw=(r,dx,dy,filter)=>{for(const c of r.cells)if(filter(c)){
+                const draw=(r,dx,dy,pass)=>{for(const c of r.cells)if(pass===undefined||openGround.has(c.glyph)===pass){
                     const x=r.x+dx+c.x,y=r.y+dy+c.y;paint(x,y,c.glyph,c.shown);previous.push([x,y]);}};
-                for(const r of groundImages){draw(r,0,0,()=>true);draw(r,r.dx,r.dy,()=>true);}
+                for(const r of groundImages){draw(r,0,0);draw(r,r.dx,r.dy);}
                 for(const pass of [true,false])for(const r of moving)
-                    draw(r,offset(r.dx),offset(r.dy),c=>openGround.has(c.glyph)===pass);
+                    draw(r,offset(r.dx),offset(r.dy),pass);
                 call('flush_screen',1);call('tty_delay_output');
             }
         }finally{delete env.extensionFrameLandmarks;}

@@ -14,7 +14,7 @@ import { decodeNativeText,delayedShapeChanges,enums,enumKey,gameGlobals,readRng 
 import { overviewFallbackExtension, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext, trapSettingExtension } from './livesnap-context.js';
-import { configOptionsExtension, crashOptionsExtension, readCrashOptions, ttyOptionsExtension, mapOptionsExtension, readMapOptionState, readOptions, readWizardOptions, wizardOptionsExtension } from './livesnap-options.js';
+import { menuToggles, configOptionsExtension, crashOptionsExtension, readCrashOptions, ttyOptionsExtension, mapOptionsExtension, readMapOptionState, readOptions, readWizardOptions, wizardOptionsExtension } from './livesnap-options.js';
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
 const ruleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
@@ -63,22 +63,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     const env=program.environment,G=gameGlobals(env), f=G('flags','struct flag');
     const text=p=>decodeNativeText(env.memory.readString(p.address));
     const extensions={};
-    const configOptions=env.changedConfigOptions?.();
-    if (configOptions?.length) extensions[configOptionsExtension]={names:configOptions};
-    if (env.configuredCrashOptions) {
-        const changes=Object.entries(readCrashOptions(env)).filter(([key,value])=>value!==env.configuredCrashOptions[key]);
-        if (changes.length) extensions[crashOptionsExtension]=Object.fromEntries(changes);
-    }
-    if (env.configuredNullPadding !== undefined && Boolean(f.null) !== env.configuredNullPadding)
-        extensions[ttyOptionsExtension] = {nullPadding:Boolean(f.null)};
-    if(env.configuredMapOptions){
-        const state=readMapOptionState(env);
-        if(Object.keys(state).some(k=>state[k]!==env.configuredMapOptions[k]))extensions[mapOptionsExtension]=state;
-    }
-    if (f.debug && env.configuredWizardOptions) {
-        const overrides = Object.entries(readWizardOptions(env)).filter(([name,value]) => value !== env.configuredWizardOptions[name]);
-        if (overrides.length) extensions[wizardOptionsExtension] = Object.fromEntries(overrides);
-    }
     const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env,undefined,extensions);
     const backing = env.readReflectionBacking?.();
     if (backing) (level.extensions??={})[reflectionBacking] = backing;
@@ -110,13 +94,33 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     if(preference===99)player.preferredPet='kitten';
     if(preference===100)player.preferredPet='little dog';
     if(preference===104)player.preferredPet='pony';
+    const commandContext=readContext(env,extensions,history,world.dungeon,data.globalEntities);
+    const toggles=menuToggles(env,{commandContext,history});
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
-        player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions),commandContext:readContext(env,extensions,history,world.dungeon,data.globalEntities),scheduler:{},
+        player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(G('urealtime','struct u_realtime').realtime),
             birthDatetime:new Date(Number(born)*1000).toISOString().replace('.000Z','Z')},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G('svt').timer_id),
             nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G('gh').hero_seq)}};
+    const configOptions=env.changedConfigOptions?.();
+    if (configOptions?.some(name=>toggles?.[name]==null)) extensions[configOptionsExtension]={names:configOptions};
+    if (env.configuredCrashOptions) {
+        const changes=Object.entries(readCrashOptions(env)).filter(([key,value])=>value!==env.configuredCrashOptions[key]);
+        if (changes.length) extensions[crashOptionsExtension]=Object.fromEntries(changes);
+    }
+    if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
+        extensions[ttyOptionsExtension] = {nullPadding:Boolean(f.null)};
+    if(env.configuredMapOptions){
+        const state=readMapOptionState(env);
+        const initial=env.configuredMapOptions;
+        if(toggles ? state.pendingRedraw || state.pendingGlyphReset || state.backgroundColors!==(toggles.bgcolors ?? initial.backgroundColors)
+            : Object.keys(state).some(k=>state[k]!==initial[k]))extensions[mapOptionsExtension]=state;
+    }
+    if (f.debug && env.configuredWizardOptions) {
+        const overrides = Object.entries(readWizardOptions(env)).filter(([name,value]) => value !== (toggles?.[name] ?? env.configuredWizardOptions[name]));
+        if (overrides.length) extensions[wizardOptionsExtension] = Object.fromEntries(overrides);
+    }
     if (overviewFallbacks.length) global.extensions[overviewFallbackExtension] = {levels:overviewFallbacks.sort()};
     const suspension=transferTutorialSuspension(env);
     const hungerWarningCompleted=transferTutorialWarning(env);

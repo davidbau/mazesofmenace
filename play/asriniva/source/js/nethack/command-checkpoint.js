@@ -4,33 +4,31 @@ import { nativeStateFor } from './native/state-bridge.js';
 import { captureWishHistory } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
-// CMemory aligns every allocation and its end to 16 bytes. Compare complete
-// words and let adjacent checkpoints share unchanged 16 KiB pages.
+// Share unchanged 16 KiB pages. Only the live heap view may alias C memory.
 function captureHeapRange(memory, start, end, previous) {
-    const words = new Uint32Array(memory.buffer, start, (end - start) / 4);
-    const bytes = typeof Buffer === 'undefined' ? undefined : Buffer.from(memory.buffer, start, end - start);
+    const heap = memory.HEAPU8;
+    // CMemory aligns both bounds to 16 bytes.
+    const words = typeof Buffer === 'undefined' && new Uint32Array(memory.buffer, 0, end / 4);
     const pages = [];
-    for (let at = 0; at < words.length; at += 4096) {
-        const length = Math.min(4096, words.length - at);
+    for (let at = start; at < end; at += 16384) {
+        const stop = Math.min(at + 16384, end);
         const page = previous?.[pages.length];
-        let matched = 0;
-        if (page?.length === length) {
-            if (bytes) {
-                const saved = Buffer.from(page.buffer, page.byteOffset, page.byteLength);
-                if (bytes.compare(saved, 0, saved.length, at * 4, (at + length) * 4) === 0) matched = length;
-            } else {
-                while (matched < length && page[matched] === words[at + matched]) matched++;
-            }
+        let same = page?.length === stop - at;
+        if (same && !words) same = Buffer.prototype.compare.call(heap, page, 0, page.length, at, stop) === 0;
+        else if (same) {
+            const saved = new Uint32Array(page.buffer), offset = at / 4;
+            for (let i = 0; same && i < saved.length; i++) same = words[offset + i] === saved[i];
         }
-        pages.push(matched === length ? page : words.slice(at, at + length));
+        pages.push(same ? page : heap.slice(at, stop));
     }
     return pages;
 }
 
 function restoreHeapRange(memory, start, pages) {
+    const heap = memory.HEAPU8;
     for (const page of pages) {
-        new Uint32Array(memory.buffer, start, page.length).set(page);
-        start += page.byteLength;
+        heap.set(page, start);
+        start += page.length;
     }
 }
 
@@ -44,6 +42,11 @@ function copyRngState(state) {
         return {...stream, rng_state:{...rng, m:rng.m.slice(), r:rng.r.slice()}};
     });
     return {...state, rnglist};
+}
+
+function trackAllocations(memory, live = new Map(memory.live),
+    sizes = Uint32Array.from(live.values(), block => block.size)) {
+    return memory.commandAllocationChanges = { live, sizes, added: new Set(), resized: new Map() };
 }
 
 export function captureCommand(program) {
@@ -74,17 +77,15 @@ export function captureCommand(program) {
     const overflow = arena.overflow, end = memory.end;
     const before = captureHeapRange(memory, 0, arena.base, memory.commandPages?.before);
     const after = captureHeapRange(memory, arena.base + arena.capacity, end, memory.commandPages?.after);
-    memory.commandPages = { before, after };
+    const pages = memory.commandPages = { before, after };
     const previous = memory.commandAllocationChanges;
-    const unchanged = previous && !previous.added.size && !previous.resized.size;
-    const live = unchanged ? previous.live : new Map(memory.live);
-    const sizes = unchanged ? previous.sizes : Uint32Array.from(live.values(), block => block.size);
+    const { live, sizes } = previous && !previous.added.size && !previous.resized.size
+        ? previous : trackAllocations(memory);
     const free = copyFreeList(memory.available);
-    const trackAllocations = () => ({ live, sizes, added: new Set(), resized: new Map() });
-    memory.commandAllocationChanges = trackAllocations();
     const rng = env.state('rnd'), randomState = copyRngState(rng);
     const owner = nativeStateFor(env);
-    const repeat = structuredClone(owner.repeatCommands.entries), messages = { ...owner.plineState };
+    // Repeat entries are read-only. Peeking materializes mutable nodes in the heap.
+    const repeat = owner.repeatCommands.entries?.slice(), messages = { ...owner.plineState };
     const history = owner.toplHistory, moves = history.moves.slice(), pending = history.pendingMove;
     const chronicle = owner.chronicle.slice();
     const { movement, turn, worms } = program.commandState;
@@ -138,6 +139,7 @@ export function captureCommand(program) {
         }
         restoreHeapRange(memory, 0, before);
         restoreHeapRange(memory, arena.base + arena.capacity, after);
+        memory.commandPages = pages;
         memory.HEAPU8.fill(0, end, memory.end);
         memory.end = end;
         for (let i = staticCount; i < statics.length; i++) {
@@ -168,12 +170,12 @@ export function captureCommand(program) {
             memory.live = new Map(live);
             let index = 0;
             for (const block of live.values()) block.size = sizes[index++];
-            memory.commandAllocationChanges = trackAllocations();
+            trackAllocations(memory, live, sizes);
         }
         memory.available = copyFreeList(free);
         Object.assign(rng, copyRngState(randomState));
         Object.assign(owner.plineState, messages);
-        owner.repeatCommands.entries = structuredClone(repeat);
+        owner.repeatCommands.entries = repeat?.slice() ?? null;
         history.moves = moves.slice();
         history.pendingMove = pending;
         owner.chronicle.splice(0, owner.chronicle.length, ...chronicle);

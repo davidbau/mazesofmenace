@@ -128,9 +128,8 @@ export function createWinttyEnvironment(services,L,state){
     };
     C.store=(p,t,v)=>{
         if (t === 'char' && Number.isSafeInteger(p) && p >= 0 && typeof v === 'number') {
-            const view = dv();
-            view.setInt8(p,v);
-            return view.getInt8(p);
+            dv().setInt8(p,v);
+            return v << 24 >> 24;
         }
         if(isTable(p)){p.table[p.index]=v;return v;}return write(p,t,v);
     };
@@ -150,7 +149,7 @@ export function createWinttyEnvironment(services,L,state){
         return t.includes('*')?ptr(p,t.slice(0,t.lastIndexOf('*'))):p;
     };
     C.argument=(v,t)=>{
-        if(native && typeof v==='number' && Number.isFinite(v)){
+        if(native && Number.isFinite(v)){
             if(t==='winid' || t==='int')return v|0;
             if(t==='coordxy')return v<<16>>16;
         }

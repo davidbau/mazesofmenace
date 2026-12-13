@@ -2954,7 +2954,6 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
     bkglyphinfo = C.glyphInput(bkglyphinfo);
     let inverse_on = C.FALSE;
     let colordone = C.FALSE;
-    let glyphdone = C.FALSE;
     let petattr = C.FALSE;
     let ch;
     let color;
@@ -3032,14 +3031,13 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         (inverse_on = C.TRUE);
     }
     let utf8;
-    if (landmark?.ch == null && !glyphdone && (C.tty_procs.wincap2 & C.WC2_U_UTF8STR)
-        && C.currentGraphicsHandling() === C.H_UTF8 && (utf8 = C.glyphUtf8(glyphinfo))) {
+    if (C.currentGraphicsHandling() === C.H_UTF8 && landmark?.ch == null
+        && (C.tty_procs.wincap2 & C.WC2_U_UTF8STR) && (utf8 = C.glyphUtf8(glyphinfo))) {
 /* we have a sequence to do */
         g_pututf8(utf8);
         C.moduleKey?.restoreUtf8ShadowCell?.(display);
-        (glyphdone = C.TRUE);
     }
-    if (Number(!(glyphdone))) g_putch(ch);
+    else g_putch(ch);
 /* print the character */
     if (inverse_on) C.term_end_attr(C.ATR_INVERSE);
     else if (petattr) C.term_end_attr((C.iflags).wc2_petattr);

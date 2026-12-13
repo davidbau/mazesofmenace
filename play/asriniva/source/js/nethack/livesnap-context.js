@@ -34,7 +34,7 @@ function terrainInitialized(dungeon,level) {
 export function readContext(env, extensions = {}, history, dungeon, globalEntities) {
     const G=gameGlobals(env);
     const initiator=G('gc').Cmd.extcmd_char&255;
-    if(initiator!==35)extensions[extendedPromptKey]={byte:initiator};
+    if(initiator!==env.promptKey())extensions[extendedPromptKey]={byte:initiator};
     const c=G('svc').context, b=G('gb'), text=p=>env.memory.readString(Number(p.address??p));
     const coord=p=>[p.x,p.y], dig=c.digging, meal=c.victual, engr=c.engraving;
     const activeLevel='level:'+env.resolve('ledger_no')(G('u','struct you').uz.address);
@@ -151,9 +151,12 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
             default:throw Error('Unknown repeat command entry '+p.typ);
         }
     });
-    const initialized=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]);
-    const icedPools=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]);
-    if(dungeon && (initialized!==terrainInitialized(dungeon,activeLevel) || icedPools))extensions[terrainBuilderExtension]={initialized,icedPools};
+    // Base level generation resets these flags. Live module callbacks can reuse them.
+    if(env.extensions?.installed?.identities.modules.length){
+        const initialized=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]);
+        const icedPools=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]);
+        if(initialized!==terrainInitialized(dungeon,activeLevel) || icedPools)extensions[terrainBuilderExtension]={initialized,icedPools};
+    }
     const active=Boolean(iFlags.getloc_travelmode);
     if(history && active!==travelCursorFromHistory(out,history))extensions[travelCursorExtension]={active};
     return out;
@@ -162,7 +165,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
 export function writeContext(env, global, entities) {
     const {commandContext:s,history,extensions={}}=global;
     const G=gameGlobals(env),c=G('svc').context,b=G('gb');
-    if(extensions[extendedPromptKey])G('gc').Cmd.extcmd_char=extensions[extendedPromptKey].byte;
+    G('gc').Cmd.extcmd_char=extensions[extendedPromptKey]?.byte??env.promptKey();
     const scalars=(node,wire,fields)=>{for(const [key,field] of Object.entries(fields)){
         const value=typeof node[field]==='bigint'?BigInt(wire[key]??0):Number(wire[key]??0);
         node[field]=value;
@@ -272,8 +275,7 @@ export function writeContext(env, global, entities) {
         c.achieveo[field]=id(s.achievementTracking[key+'Prize']);
         const prizeType = s.achievementTracking[key+'PrizeType'];
         if (!c.achieveo[field] && prizeType != null) throw TypeError('Livesnap '+key+' prize type without an object identity');
-        c.achieveo[type]=c.achieveo[field] ? (env.extensionTypes?.find('object',prizeType) ??
-            enums.object.find(a=>a.key===prizeType)).cIndex : 0;
+        c.achieveo[type]=c.achieveo[field] ? typeIndex(env,'object',prizeType) : 0;
     }
     scalars(c.lifelist,s.lifeLists,{seenUpClose:'total_seen_upclose',photographed:'total_photographed'});
     scalars(G('gm'),s,{makeObjectTrapWarningCount:'mkot_trap_warn_count'});
@@ -312,13 +314,12 @@ export function writeContext(env, global, entities) {
         case 'user input':call('cmdq_add_userinput',1);break;
         case 'integer':call('cmdq_add_int',1,entry.value);break;
         case 'command':{
-            const ext=cmdAbi.records.ext_func_tab;
-            let addr;
-            for(let i=0;;i++){
-                addr=Number(call('extcmds_getentry',i));
-                if(!addr)throw Error('Unknown repeat command '+entry.command);
-                const p=env.memory.view.getBigUint64(addr+ext.fields.ef_txt.offset,true);
-                if(p&&env.memory.readString(Number(p))===entry.command)break;
+            const {fields,size}=cmdAbi.records.ext_func_tab;
+            let addr=env.requireGlobal('extcmdlist');
+            for(;;addr+=size){
+                const p=env.memory.view.getBigUint64(addr+fields.ef_txt.offset,true);
+                if(!p)throw Error('Unknown repeat command '+entry.command);
+                if(env.memory.readString(Number(p))===entry.command)break;
             }
             // "name" and "call" share a function, but cmd_before receives the entry's name.
             env.repeatCommandEntries().push({typ:1,ec_entry:addr});break;

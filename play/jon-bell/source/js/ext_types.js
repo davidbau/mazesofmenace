@@ -75,12 +75,8 @@ const BALL_CLASS = 15, CHAIN_CLASS = 16, VENOM_CLASS = 17;   // objclass.h
 const G_UNIQ = 0x1000, G_NOGEN = 0x0200, G_GENO = 0x0020, G_NOCORPSE = 0x0010;
 const M1_FLY = 0x1, M1_BREATHLESS = 0x400, M1_DIET = 0xe0000000;
 const DIET = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
-const MONS_ROW = { mlevel: 1, difficulty: 2, geno: 3, maligntyp: 4, mresists: 5, mflags1: 6, mmove: 9 };
+const LEVEL = 1, DIFFICULTY = 2, GENO = 3, ALIGNMENT = 4, RESISTS = 5, FLAGS1 = 6, SPEED = 9;
 
-// Every per-species parallel table, with the row builder for a module species;
-// `type` is the finished spec and `like` is the native template's mndx.
-// Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
-// for every gender; has_weap_atk is derived from the overridden `mattk`.
 function object_type(spec) {
     const like = find_objtype(spec.like, 0) || named({}, spec.like, 'object');
     const oclass = MKOBJ_OC_CLASS[like];
@@ -99,7 +95,10 @@ function object_type(spec) {
     return type;
 }
 
-
+// Every per-species parallel table, with the row builder for a module species;
+// `type` is the finished spec and `like` is the native template's mndx.
+// Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
+// for every gender; has_weap_atk is derived from the overridden `mattk`.
 const col = (table, field) => [table, (type, like) => type[field] ?? table[like]];
 const MONSTER_COLUMNS = [
     [MONS, (t) => t.row],
@@ -115,8 +114,7 @@ const MONSTER_COLUMNS = [
     col(corpsePack.cwt, 'weight'),
     col(corpsePack.cnutrit, 'nutrition'),
 ];
-const PLAIN_NAME = /^[ -9;-~]{1,40}$/;   // 1 to 40 printable characters, no ':'
-const isPlain = isString(PLAIN_NAME);
+const isPlain = isString(/^[ -9;-~]{1,40}$/);   // 1 to 40 printable characters, no ':'
 const within = (value, low, high) => value === undefined || intRange(value, low, high);
 const valid_ranges = (spec, ranges) => ranges.every(([field, low, high]) => within(spec[field], low, high));
 const MONSTER_RANGES = [['level', 0, 49], ['speed', 0, 60], ['ac', -40, 10],
@@ -137,23 +135,23 @@ function monster_type(spec) {
     const like = MONS_PMNAMES.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
     const row = [...(MONS[like] ?? named({}, spec.like, 'monster'))];
     const type = { ...spec, like, name: spec.name ?? default_name(spec.id), row };
-    if (row[MONS_ROW.geno] & G_UNIQ) throw new Error(`${spec.id} is like a unique monster`);
+    if (row[GENO] & G_UNIQ) throw new Error(`${spec.id} is like a unique monster`);
     if (!valid_ranges(spec, MONSTER_RANGES)
         || !isPlain(type.name) || (spec.killer !== undefined && !isPlain(spec.killer))
         || MONS_PMNAMES.some((names) => names.includes(type.name)))
         type_error(spec.id);
-    for (const [field, index] of [['level', MONS_ROW.mlevel], ['speed', MONS_ROW.mmove], ['alignment', MONS_ROW.maligntyp]])
+    for (const [field, index] of [['level', LEVEL], ['speed', SPEED], ['alignment', ALIGNMENT]])
         row[index] = spec[field] ?? row[index];
-    row[MONS_ROW.geno] = (row[MONS_ROW.geno] & ~G_GENO) | G_NOGEN;
+    row[GENO] = (row[GENO] & ~G_GENO) | G_NOGEN;
     const set = (index, bit, on) => { if (on !== undefined) row[index] = (on ? row[index] | bit : row[index] & ~bit) >>> 0; };
-    set(MONS_ROW.geno, G_NOCORPSE, spec.no_corpse);
-    set(MONS_ROW.mflags1, M1_FLY, spec.flying);
-    set(MONS_ROW.mflags1, M1_BREATHLESS, spec.breathless);
-    if (spec.diet !== undefined) row[MONS_ROW.mflags1] = ((row[MONS_ROW.mflags1] & ~M1_DIET) | named(DIET, spec.diet, 'diet')) >>> 0;
+    set(GENO, G_NOCORPSE, spec.no_corpse);
+    set(FLAGS1, M1_FLY, spec.flying);
+    set(FLAGS1, M1_BREATHLESS, spec.breathless);
+    if (spec.diet !== undefined) row[FLAGS1] = ((row[FLAGS1] & ~M1_DIET) | named(DIET, spec.diet, 'diet')) >>> 0;
     if (spec.resistances !== undefined) {
         if (!Array.isArray(spec.resistances) || new Set(spec.resistances).size !== spec.resistances.length)
             throw new Error(`${spec.id} repeats a resistance`);
-        row[MONS_ROW.mresists] = spec.resistances.reduce((bits, word) => bits | (1 << named(RESISTANCE, word, 'resistance')), 0);
+        row[RESISTS] = spec.resistances.reduce((bits, word) => bits | (1 << named(RESISTANCE, word, 'resistance')), 0);
     }
     // Resolve the sound override once, as object_type does for material.
     if (spec.sound !== undefined) type.sound = named(SOUND, spec.sound, 'sound');
@@ -176,7 +174,7 @@ function monster_type(spec) {
 // An artifact follows NetHack's own in artilist[]: never generated, never
 // made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
 // 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
-function registerModuleArtifactWithoutRandomGeneration(mod, spec) {
+function registerArtifact(mod, spec) {
     const object = ext_types.objects[spec.object];
     if (!object?.mods.has(mod)) named({}, spec.object, 'object type of the module');
     const type = { ...spec, object, index: ARTILIST.length + 1 };
@@ -211,11 +209,11 @@ export function ext_build_types(loaded) {
             const mndx = MONS.length, type = { ...monster_type(s), mndx };
             for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);
             // Recompute monster difficulty after all MONSTER_COLUMNS rows exist (API.md Section 2).
-            type.row[MONS_ROW.difficulty] = mstrength(mndx);
+            type.row[DIFFICULTY] = mstrength(mndx);
             ext_types.monsters[mndx] = type;
         });
         addAll(artifacts, (id) => ext_types.artifacts[id], (s) => {
-            const art = registerModuleArtifactWithoutRandomGeneration(mod.id, s);
+            const art = registerArtifact(mod.id, s);
             ext_types.artifacts[s.id] = ext_types.artifactsByIndex[art.index] = art;
         });
     }

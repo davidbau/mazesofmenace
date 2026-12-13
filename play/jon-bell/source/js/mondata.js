@@ -1859,7 +1859,7 @@ export function mon_knows_traps(mtmp, ttyp) {
 /* C ref: mondata.c:1628 mon_learns_traps */
 export function mon_learns_traps(mtmp, ttyp) {
     if (ttyp === ALL_TRAPS)
-        mtmp.mtrapseen = ~0;
+        mtmp.mtrapseen = -1; // all bits of the signed long, including on export
     else if (ttyp === NO_TRAP)
         mtmp.mtrapseen = 0;
     else

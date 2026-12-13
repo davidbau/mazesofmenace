@@ -903,11 +903,12 @@ export function getpos(ccp, force, goal, saved)
             break nxtc;
         }
 
-        // A rebound direction can invoke another UI. Resume that action with its caller.
+        // Target cycling can reuse the saved lists. Menus and caller callbacks need the original command.
         if (cursorOnly && c !== 60 && c !== 62 && c !== 32 && c !== 10 && c !== 13) {
             if (!force || C.redraw_cmd(c)) return;
             for (let key = C.NHKF_GETPOS_SELF; key <= C.NHKF_GETPOS_MOVESKIP; key++)
-                if (c === C.gc.Cmd.spkeys[key]) return;
+                if (c === C.gc.Cmd.spkeys[key] && (key < C.NHKF_GETPOS_MON_NEXT
+                    || key > C.NHKF_GETPOS_VALID_PREV || C.iflags.getloc_usemenu || C.getpos_getvalid)) return;
         }
         if (c == C.gc.Cmd.spkeys[C.NHKF_GETPOS_HELP] || C.redraw_cmd(c)) {
             /* '?' will redraw twice, first when removing popup text window

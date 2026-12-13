@@ -633,7 +633,7 @@ export function createStdio(memory, filesystem, libc, {
         ftell: p => operation(p, f => BigInt(seekDescriptor(f.fd, 0, f.append && f.writeEnd ? 2 : 1) - f
             .readEnd + f.readPos - f.unget.length + f.writeEnd), -1n, false),
         commandCheckpoint() {
-            const entries = [...files].map(([p, f]) => [p, f, structuredClone(f)]);
+            const entries = [...files].map(([p, f]) => [p, f, { ...f, unget: f.unget.slice() }]);
             const lengths = output.map(parts => parts.length);
             const initialOffset = inputOffset, initialSequence = temporarySequence;
             const initialFlags = standardFlags.slice(), closed = [...closedStandard];

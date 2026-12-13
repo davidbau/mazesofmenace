@@ -2,13 +2,15 @@
 // policy are injected; no Emscripten, host files or global storage is accessed.
 // The {files,deleted} payload remains compatible with the existing adapter.
 export function filesUnder(filesystem, directory, result = {}, shouldRead, select) {
-    for (const name of filesystem.readdir(directory)) {
+    const entries = filesystem.directoryEntries?.(directory);
+    for (const name of entries ? Object.keys(entries) : filesystem.readdir(directory)) {
         if (name === '.' || name === '..') continue;
         const path = `${directory}/${name}`;
-        const stat = filesystem.stat(path);
-        if (filesystem.isDir(stat.mode)) filesUnder(filesystem, path, result, shouldRead, select);
-        else if (filesystem.isFile(stat.mode)) {
+        const node = entries?.[name], mode = node?.mode ?? filesystem.stat(path).mode;
+        if (filesystem.isDir(mode)) filesUnder(filesystem, path, result, shouldRead, select);
+        else if (filesystem.isFile(mode)) {
             if (shouldRead && !shouldRead(path)) result[path] = null;
+            else if (node) result[path] = select ? select(node.bytes, path) : node.bytes.slice();
             else if (select && filesystem.withFileBytes) result[path] = filesystem.withFileBytes(path, select);
             else {
                 const bytes = filesystem.snapshotFile ? filesystem.snapshotFile(path) : filesystem.readFile(path);

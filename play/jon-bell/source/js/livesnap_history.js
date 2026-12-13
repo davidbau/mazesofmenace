@@ -18,35 +18,34 @@ import { msgmv, set_msgmv } from './mon.js';
 const nullableInt64 = orNull(int64, null);
 
 /** A C function-static the port keeps in a module, through that module's accessor. */
-const moduleStaticAccessor = (accessor, codec) => ({ enc: (g, ctx) => codec.enc(accessor(), ctx), dec: (w, ctx) => { accessor(codec.dec(w, ctx)); } });
+const moduleStatic = (accessor, codec) => ({ enc: (g, ctx) => codec.enc(accessor(), ctx), dec: (w, ctx) => { accessor(codec.dec(w, ctx)); } });
 /** The facts of 12.2 beside the message ring: one-time notices given, message cooldowns, and what the last message was about. */
 const HISTORY = mapped('historyState', {
     lastMessageKind: 'iflags.last_msg', lastHidingMonster: 'l.last_hider', whatDoesIntroShown: '_whatdoes_once',
     versionInformationInitialized: { enc: lua_version_known, dec: w => { if (w) get_lua_version(); } },
     simpleOptionsHelpEnabled: 'simple_options_help', warningArtifactVisibleMonsterCount: 'warn_obj_cnt',
     autoSelectHintWithoutConfirmationCount: 'ga.A_first_hint', autoSelectHintWithConfirmationCount: 'ga.A_second_hint',
-    returningWeaponMessageCooldownMove: moduleStaticAccessor(mtoss_annoy_move, int64),
+    returningWeaponMessageCooldownMove: moduleStatic(mtoss_annoy_move, int64),
     elementalSiegeMessageCooldownMove: { enc: () => int64.enc(msgmv), dec: w => set_msgmv(Number(w)) },
-    nextCleaverSweepDirection: moduleStaticAccessor(cleave_clockwise, schemaChoice('historyState', 'nextCleaverSweepDirection', [true, false])),
+    nextCleaverSweepDirection: moduleStatic(cleave_clockwise, schemaChoice('historyState', 'nextCleaverSweepDirection', [true, false])),
     pendingDelayedShapeChange: 'mvl_change',
-    lastCannibalismCheckMove: moduleStaticAccessor(cannibal_check_move, int64),
-    lastMentionedDecor: 'iflags.prev_decor', wishHistory: moduleStaticAccessor(wish_history_list, listOf(nativeText)),
+    lastCannibalismCheckMove: moduleStatic(cannibal_check_move, int64),
+    lastMentionedDecor: 'iflags.prev_decor', wishHistory: moduleStatic(wish_history_list, listOf(nativeText)),
 }, bool);
 const GAME_LOG_ENTRY = mapped('gameLogEntry', {
     move: 'turn', text: ['text', nativeText], attributes: ['flags', bitNames('gameLogAttribute')],
 });
 
 /** 12.2: the ^P ring, gt.toplines (not yet in the ring) and the game log. */
-function normalizeMessageHistoryText(text, semantic = text, unwrapped = game._getlin_hist?.has(text)) {
+function recallText(text, semantic = text, unwrapped = game._getlin_hist?.has(text)) {
     // update_topl replaces wrapping spaces with newlines in the semantic buffer.
     // getlin/putmsghistory bypass that loop. Terminal cursor skips are spaces.
     let wire = semantic.replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(Number(n)));
     if (!unwrapped) {
         const rows = [];
         while (wire.length >= 80) {
-            let i = 79;
-            while (i && wire[i] !== ' ') --i;
-            if (!i) i = wire.indexOf(' ');
+            let i = wire.lastIndexOf(' ', 79);
+            if (i < 0) i = wire.indexOf(' ');
             if (i < 0) break;
             rows.push(wire.slice(0, i));
             wire = wire.slice(i + 1);
@@ -61,12 +60,12 @@ function normalizeMessageHistoryText(text, semantic = text, unwrapped = game._ge
 export function exportMessageHistory(ctx) {
     topline_started();
     const filed = (game._msg_history ?? []).map((text, i) => ({
-        text: normalizeMessageHistoryText(text, game._msg_semantics?.[i] ?? text),
+        text: recallText(text, game._msg_semantics?.[i] ?? text),
         move: nullableInt64.enc(game._msg_moves[i]),
     }));
     const hidden = game._topl_unfiled;
     if (hidden) filed.push({
-        text: normalizeMessageHistoryText(hidden),
+        text: recallText(hidden),
         move: nullableInt64.enc(game._messageStarts?.find(s =>
             hidden === s.text || hidden.startsWith(s.text + '  '))?.move),
     });
@@ -76,7 +75,7 @@ export function exportMessageHistory(ctx) {
     // next slot without advancing (_ckptToplSlot): until the next ring write, that copy is the oldest
     const copied = capacity > 0 && !!standing && !!game._ckptToplSlot && game._ckptToplHistoryLength === game._msg_history.length;
     if (copied) messages.splice(0, messages.length === capacity ? 1 : 0, {
-        text: normalizeMessageHistoryText(game._ckptToplSlot),
+        text: recallText(game._ckptToplSlot),
         move: nullableInt64.enc(game._ckptToplMove),
     });
     const recalling = game._prevmsg_next != null && game._prevmsg_history_length === game._msg_history.length;
@@ -95,8 +94,9 @@ export function exportMessageHistory(ctx) {
 export function restoreMessageHistory(history, messageWindow) {
     game._msg_semantics = {};
     game._messageStarts = []; // bootstrap messages have no part in the restored tty stream.
-    const msgs = history.messages.map(l => ({ ...l, text: nativeText.dec(l.text) }));
-    const standing = history.pendingMessage && { ...history.pendingMessage, text: nativeText.dec(history.pendingMessage.text) };
+    const decodeLine = line => ({ ...line, text: nativeText.dec(line.text) });
+    const msgs = history.messages.map(decodeLine);
+    const standing = history.pendingMessage && decodeLine(history.pendingMessage);
     const shown = messageWindow?.currentMessages?.join('\n') ?? '';
     // Input will file a displayed standing line, including a prompt whose
     // answer is already in the saved text. A recalled line may cover the
@@ -109,7 +109,7 @@ export function restoreMessageHistory(history, messageWindow) {
     // Use an unwrapped buffer only when exporting it reproduces the exact saved text.
     const unwrap = s => {
         const flat = s.replace(/\n/g, ' ');
-        return String(normalizeMessageHistoryText(flat, flat, false)) === String(nativeText.enc(s)) ? flat : s;
+        return String(recallText(flat, flat, false)) === String(nativeText.enc(s)) ? flat : s;
     };
     Object.assign(game, {
         _ckptToplSlot: copied ? unwrap(msgs[0].text) : null,

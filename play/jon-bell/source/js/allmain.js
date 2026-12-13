@@ -10,7 +10,7 @@ import { checkpoint_topline, topline_started } from './display.js';
 import { reroll_menu } from './invent.js';
 import { tty_cliparound } from './display.js';
 import { ext_hook } from './ext_host.js';
-import { hasHistorySeek } from './undo.js';
+import { historyRequested } from './undo.js';
 import { u_init_inventory_attrs } from './u_init.js';
 import { nhlib_com_pager_rng } from './nhlib.js';
 // @ts-nocheck
@@ -2820,7 +2820,7 @@ export async function end_turn_callbacks() {
     /* A command that already ran its world turn ran this end too (apply.js doapply). */
     if (game._endTurnDone) return void (game._endTurnDone = false);
     // An abandoned '#' is not a move; leave end-turn work for actual commands.
-    if (game._pendingDeath || game.program_state?.gameover || hasHistorySeek(true)) return;
+    if (game._pendingDeath || game.program_state?.gameover || historyRequested()) return;
     await nh_callback_run(NHCB_END_TURN);
     const clean = game._redrawClean;
     /* An unknown command's line is shown outside gt.toplines (custompline
@@ -3437,7 +3437,7 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, {
     // Executes any level change scheduled by schedule_goto() (e.g. wiz_level_tele /
     // A free end_turn callback can leave travel pending at this boundary.
     // Seeks and an abandoned '#' must leave it for the next actual command.
-    if (g.u?.utotype && !hasHistorySeek(true)) {
+    if (g.u?.utotype && !historyRequested()) {
         await deferred_goto();
     }
     if (g.context?.move && !_occInsteadOfRhack) {
@@ -5629,17 +5629,21 @@ export async function _flushTrailingWorldBlock() {
 // callers observe the game-over they are testing for.  A caller that ignores the
 // flag and loops again re-enters with program_state.exiting still set and gets
 // the throw, so runSegment still terminates and no loop spins.
-export async function moveloop_core(resuming = false, cancelledExtcmd = false) {
+export async function moveloop_core(resumeAfterRewind = false, cancelledExtcmd = false) {
     if (game?.program_state?.exiting) {
         const over = new Error('nh_terminate: game over');
         over.status = 0;
         throw over;
     }
     try {
-        if (resuming) {
-            const [faithful, level, message, studying] = game._undoCommand;
-            return faithful ? await moveloop_command_faithful(level, message, { _learnBegunEarlier: studying, resuming: true })
-                : await moveloop_command(level, message, true);
+        // Both command paths save their locals in _undoCommand just
+        // before rhack. Resume at input, skipping the turn setup and
+        // deferred actions that already ran before the checkpoint.
+        if (resumeAfterRewind) {
+            const [faithful, preMoveUz, message, _learnBegunEarlier] = game._undoCommand;
+            return faithful
+                ? await moveloop_command_faithful(preMoveUz, message, { _learnBegunEarlier, resuming: true })
+                : await moveloop_command(preMoveUz, message, true);
         }
         if (await moveloop_core_impl(cancelledExtcmd)) return await moveloop_core_faithful();
         return;

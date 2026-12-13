@@ -9,7 +9,7 @@ import {
 import { objectType } from './livesnap_objects.js';
 import { remembered_glyph_cell, GLYPH_OBJ_OFF, displayed_glyph_descriptor } from './display.js';
 import { savedTerrain } from './livesnap_monsters.js';
-import { bubbles_state } from './mkmaze.js';
+import { bubbles_state, bubbleBounceBounds } from './mkmaze.js';
 import { cmap_to_glyph } from './region.js';
 import { engr_text_prefix } from './mklev.js';
 
@@ -77,7 +77,7 @@ export const mapCell = {
             fountainBlessed: key === 'fountain' && !!loc.horizontal, graveDisturbed: key === 'grave' && !!loc.horizontal,
             digDownAllowed: key !== 'secret door' && !!loc.candig, arborealSecretDoor: key === 'secret door' && !!loc.candig,
             lit: !!loc.lit, wasLit: !!loc.waslit, seenDirections: loc.seenv | 0,
-            roomMembershipSearch: neighborSearch.enc(loc.roomno | 0),
+            roomMembershipSearch: room ? null : neighborSearch.enc(loc.roomno | 0),
             room, roomEdge: !!loc.edge,
         };
     },
@@ -381,19 +381,21 @@ export const ENGRAVING = mapped('engraving', {
     // recoverable value must survive even when it equals the visible text.
     recoverableText: recoverableText('text', 'off'), recoverableRememberedText: recoverableText('remembered', 'remembered_off'),
 });
-/** 9.10 WaterLevelState: the Plane of Water's bubbles or the Plane of Air's clouds (mkmaze.js bubbles_state). */
+// Water and Air store the inclusive bounce limits. The ordinary 80 x 21
+// map has outer x = 3..78, y = 1..20, so the wire uses x = 4..77, y = 2..19.
+// Expand by one when restoring the runtime rectangle, including stored levels.
 const decodeBubbles = ({ bounds, bubbles, order }) => ({
     bounds: [bounds.lowX - 1, bounds.lowY - 1, bounds.highX + 1, bounds.highY + 1],
     bubbles: order.map(id => bubbles[id]).map(b => ({ x: b.origin[0], y: b.origin[1], ...b.velocity, bm: [b.width, b.height, ...b.rows] })),
 });
 export const waterLevel = {
     enc: (water, saved = null) => {
-        const { bounds: [xmin, ymin, xmax, ymax], bubbles, hero } = saved
+        const { bounds, bubbles, hero } = saved
             ? { bounds: [saved.xmin, saved.ymin, saved.xmax, saved.ymax], bubbles: saved.records, hero: -1 }
             : bubbles_state(), id = i => `bubble:${i + 1}`;
         return {
             kind: water ? 'water bubbles' : 'air clouds',
-            bounds: { lowX: xmin + 1, highX: xmax - 1, lowY: ymin + 1, highY: ymax - 1 },
+            bounds: bubbleBounceBounds(bounds),
             // bm is C's bitmap: width, height, then one row of bits per line
             bubbles: mapEntries(bubbles, (b, i) => [id(i), { id: id(i), origin: [b.x, b.y], velocity: { dx: b.dx | 0, dy: b.dy | 0 },
                 width: b.bm[0], height: b.bm[1], rows: b.bm.slice(2, 2 + b.bm[1]) }]),

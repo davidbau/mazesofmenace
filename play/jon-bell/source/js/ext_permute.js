@@ -70,7 +70,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     if (carriesHero) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
     relocate(traps, 'tx', 'ty');
     // Deduplicate trap endpoint objects via Set so aliased records shift once.
-    relocate(new Set(traps.flatMap((t) => [t.launch, t.launch2, t.teledest]).filter((e) => e?.x > 0)), 'x', 'y');
+    relocate(new Set(traps.flatMap(trapEndpoints)), 'x', 'y');
     relocate(chain(game.stairs, 'next'), 'sx', 'sy');
     relocate(level.doors ?? [], 'x', 'y');
     for (const timer of chain(game.gt?.timer_base, 'next')) {
@@ -104,7 +104,9 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
     set_wall_state();
     vision_reset();
-    await docrt();
+    // The final cls() pages a pending message even without animation
+    // and erases any line left visible by Esc during the slide.
+    await docrt(true);
     return { ok: true };
 }
 
@@ -154,6 +156,8 @@ function check_arguments(rectangles, order, options) {
     if (!valid) throw new TypeError('api.map.permuteRectangles: bad rectangles, order or options');
 }
 
+const trapEndpoints = t => [t.launch, t.launch2, t.teledest].filter(end => end?.x > 0);
+
 // The structures that must move as one: each as the list of its squares.
 // Yields [reason, squares] for all 6 indivisible checks (atomic refusal before animation/mutation):
 //   rectangle bounds (`LISTED` excludes these): 'split_room' (level.rooms), 'split_arrival' (updest/dndest)
@@ -167,7 +171,7 @@ function* structures() {
         for (const p of ['', 'n'])
             if (region?.[p + 'lx']) yield ['split_arrival', [[region[p + 'lx'], region[p + 'ly']], [region[p + 'hx'], region[p + 'hy']]]];
     for (const trap of level.traps ?? []) {
-        const ends = [trap.launch, trap.launch2, trap.teledest].filter((end) => end?.x > 0);
+        const ends = trapEndpoints(trap);
         if (ends.length) yield ['split_trap', [[trap.tx, trap.ty], ...ends.map((end) => [end.x, end.y])]];
         const joined = [0, 1, 2, 3, 4, 5, 6, 7].filter((dir) => is_pit(trap.ttyp) && (trap.conjoined & (1 << dir)));
         if (joined.length) yield ['split_pit', [[trap.tx, trap.ty], ...joined.map((dir) => [trap.tx + xdir[dir], trap.ty + ydir[dir]])]];
@@ -199,8 +203,10 @@ const BLANK = { ch: ' ', cls: GLYPHCLS_CMAP, cmap: S_STONE_C };
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.
 async function animateRectangles(rectangles, moves, offsets) {
-    const images = rectangles.map((rectangle, index) => ({ index, from: cells(rectangle), move: moves[index], drawn: [0, 0] }))
-        .filter(({ from, move }) => (move[0] || move[1]) && from.some(([x, y]) => game.level.at(x, y).typ !== STONE));
+    const drawable = ({ from, move }) => (move[0] || move[1]) && from.some(([x, y]) => game.level.at(x, y).typ !== STONE);
+    const images = rectangles.map((r, index) => ({
+        index, from: cells(r), move: moves[index], drawn: [0, 0],
+    })).filter(drawable);
     if (!images.length) return;
     // As display_nhwindow(WIN_MESSAGE, FALSE): a message still unseen is acknowledged first.
     if (game._pending_message || game._resultMessage) {

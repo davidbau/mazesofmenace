@@ -13,7 +13,7 @@ import { decodeNativeText, encodeNativeText, delayedShapeChanges, enumIndex, enu
 import { cemeteryBytesExtension, levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { overlapRowExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, initialThreeLineClip, mapTtyExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
-import { soundOptionExtension, configOptionsExtension, crashOptionsExtension, writeCrashOptions, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension, writeOptions } from './livesnap-options.js';
+import { menuToggles, soundOptionExtension, configOptionsExtension, crashOptionsExtension, writeCrashOptions, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension, writeOptions } from './livesnap-options.js';
 import { tutorialAlignmentCache, writeContext } from './livesnap-context.js';
 import { annotationBytesExtension, fruitBytesExtension, killerBytesExtension, nativeSpelling, overviewFallbackExtension, transferWorld, typeNameBytesExtension } from './livesnap-world.js';
 import { validateDocuments, validateReferences } from './livesnap-validation.js';
@@ -725,46 +725,33 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         env.memory.HEAPU8[env.requireGlobal('clipping')]=1;
         for(const [name,value] of Object.entries(saved.mapClip))env.memory.view.setInt32(env.requireGlobal(name),value,true);
     }
-    program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(saved.global.history.pendingDelayedShapeChange ?? 'none');
-    writeOptions(env,saved.global.gameplayFlags,saved.global.extensions);
-    // Options menus and bound toggles finish by applying and clearing pending visual changes.
-    const toggles = saved.global.history.pendingMessage?.text.split('  ')
-        .map(message => /^'([a-z_]+)' option toggled (on|off)\.$/.exec(message));
-    const confirmed = toggles?.every(Boolean);
-    if (saved.global.commandContext.repeatCommand?.some(entry => entry.kind === 'command'
-        && (entry.command==='options' || entry.command==='optionsfull' || (confirmed && entry.command==='toggle')))) {
-        const options = gameGlobals(env)('go');
-        options.opt_need_redraw = options.opt_need_glyph_reset = 0;
-        if (confirmed) {
-            const flags = gameGlobals(env)('iflags','struct instance_flags');
-            for (const [,name,value] of toggles) {
-                if (name==='null') gameGlobals(env)('flags','struct flag').null=Number(value==='on');
-                else if (name==='sounds' && !saved.global.extensions?.[soundOptionExtension])flags.sounds=Number(value==='on');
-                else if (name==='bgcolors') flags.bgcolors=Number(value==='on');
-                else if (saved.global.gameplayFlags.debugMode && !saved.wizardFlags && !saved.global.extensions?.[wizardOptionsExtension]
-                    && Object.hasOwn(wizardOptionFields,name)) flags[wizardOptionFields[name]] = Number(value === 'on');
-            }
-        }
+    const {global}=saved, {extensions:ext={},gameplayFlags}=global, G=gameGlobals(env);
+    program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(global.history.pendingDelayedShapeChange ?? 'none');
+    writeOptions(env,gameplayFlags,ext);
+    const toggles=menuToggles(env,global), map=ext[mapOptionsExtension];
+    const flags=G('iflags','struct instance_flags');
+    if (toggles || map) {
+        const options=G('go');
+        options.opt_need_redraw=Number(!!map?.pendingRedraw);
+        options.opt_need_glyph_reset=Number(!!map?.pendingGlyphReset);
+        const colors=map?.backgroundColors ?? toggles?.bgcolors;
+        if(colors!=null)flags.bgcolors=Number(colors);
     }
-    const crashOptions=saved.global.extensions?.[crashOptionsExtension];
-    if (crashOptions) writeCrashOptions(env,crashOptions);
-    const ttyOptions=saved.global.extensions?.[ttyOptionsExtension];
-    if (ttyOptions) gameGlobals(env)('flags','struct flag').null=Number(ttyOptions.nullPadding);
-    const mapOptions=saved.global.extensions?.[mapOptionsExtension];
-    if(mapOptions){
-        const G=gameGlobals(env), options=G('go');
-        G('iflags','struct instance_flags').bgcolors=Number(mapOptions.backgroundColors);
-        options.opt_need_redraw=Number(mapOptions.pendingRedraw);
-        options.opt_need_glyph_reset=Number(mapOptions.pendingGlyphReset);
-    }
-    writeContext(env,saved.global,actors);
+    if(toggles?.sounds!=null && !ext[soundOptionExtension])flags.sounds=Number(toggles.sounds);
+    if(toggles && gameplayFlags.debugMode && !saved.wizardFlags)
+        for(const [name,value] of Object.entries(toggles))
+            if(Object.hasOwn(wizardOptionFields,name) && ext[wizardOptionsExtension]?.[name]==null)flags[wizardOptionFields[name]]=Number(value);
+    if(ext[crashOptionsExtension])writeCrashOptions(env,ext[crashOptionsExtension]);
+    const padding=ext[ttyOptionsExtension]?.nullPadding ?? toggles?.null;
+    if(padding!=null)G('flags','struct flag').null=Number(padding);
+    writeContext(env,global,actors);
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
-    const notices = gameGlobals(env)('a11y','struct accessibility_data');
-    const hero = saved.displayedPower === undefined ? null : gameGlobals(env)('u','struct you');
+    const notices = G('a11y','struct accessibility_data');
+    const hero = saved.displayedPower === undefined ? null : G('u','struct you');
     const gold=saved.presentation?.extensions?.[displayedGoldExtension];
     if (gold!==undefined) {
         if (typeof gold?.current!=='string' || Object.keys(gold).length!==1 || !/^(0|[1-9]\d{0,18})$/.test(gold.current)
-            || BigInt(gold.current)>0x7fffffffffffffffn || BigInt(gold.current)===env.resolve('money_cnt')(gameGlobals(env)('gi').invent?.address??0))
+            || BigInt(gold.current)>0x7fffffffffffffffn || BigInt(gold.current)===env.resolve('money_cnt')(G('gi').invent?.address??0))
             throw Error('Invalid Livesnap displayed gold');
         env.restoringStatusGold=BigInt(gold.current);
     }
@@ -773,20 +760,20 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         const cells=saved.presentation?.extensions?.[mapTtyExtension]?.cells;
         if (saved.utf8Shadow || cells) env.restoreUtf8ShadowCell = restoreUtf8Shadow(env, saved.utf8Shadow, cells);
         if (hero) hero.uen = saved.displayedPower;
-        writePresentation(env,saved.presentation,saved.global,saved.messageWriteSlot);
+        writePresentation(env,saved.presentation,global,saved.messageWriteSlot);
     } finally {
         delete env.restoringStatusGold;
         env.restoreUtf8ShadowCell = undefined;
-        if (hero) hero.uen = saved.global.hero.energy.current;
+        if (hero) hero.uen = global.hero.energy.current;
         notices.mon_notices_blocked--;
     }
     if (saved.presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
-        const levelState = gameGlobals(env)('svl');
+        const levelState = G('svl');
         installMap(env,levelState,saved.currentLevel.map,saved.ownedLevels);
-        writeRng(env,saved.global.rng);
+        writeRng(env,global.rng);
     }
-    env.restoreConfigOptions(saved.global.extensions?.[configOptionsExtension]?.names ?? []);
+    env.restoreConfigOptions(ext[configOptionsExtension]?.names, toggles);
     env.resolve('nomux_capture_write_input_boundary')();
     if (saved.enabledModules.length) env.restoreReflections(undefined,saved.currentLevel.extensions?.[reflectionBacking]);
     return program.terminal.frames.at(-1);

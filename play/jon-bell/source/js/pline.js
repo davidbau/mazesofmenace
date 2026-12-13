@@ -148,7 +148,7 @@ export async function urgent_pline(msg, ...args) {
 
 // Synchronous helpers (e.g. adjattrib) may call pline() without awaiting it
 // while async callers await game._blockingPline; mark such parked promises
-// handled so Session.unwind() does not trigger unhandledRejection.
+// handled so Session.unwindParser() does not trigger unhandledRejection.
 export function pline(msg, ...args) {
     const p = _pline(msg, ...args);
     if (game._blockingPline) p.catch(() => {});

@@ -2,6 +2,7 @@
 import {
     schema, mapEntries, mapped, registry, encode, decode, schemaChoice, enumOf,
     deferredFieldCodecs as lazy, coord, levelId, bool, objChain, countedList, bitNames, same,
+    inSavedOrder,
 } from './livesnap_codecs.js';
 import { DEAF, TIMEOUT } from './const.js';
 import { MAXSPELL } from './spell.js';
@@ -86,10 +87,7 @@ const achievements = {
 const NO_GLYPH = -1, BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
 const sicknessMask = bitNames('sicknessKind');
 const sicknessKinds = {
-    enc: (mask, ctx, g) => {
-        const keys = sicknessMask.enc(mask), order = [...g._livesnapSicknessOrder ?? [], ...keys];
-        return keys.sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    },
+    enc: (mask, ctx, g) => inSavedOrder(sicknessMask.enc(mask), g._livesnapSicknessOrder),
     dec: (keys, ctx, g) => {
         g._livesnapSicknessOrder = keys.slice();
         return sicknessMask.dec(keys);

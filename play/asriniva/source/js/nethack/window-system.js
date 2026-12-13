@@ -139,8 +139,12 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
             if (module === 'wintty') {
                 invoke.nativeState = owner;
                 invoke.nativeDirect = true;
-                if (name === 'tty_print_glyph') invoke.nativeGlyphFrame = (win, x, y, foreground, frame) =>
-                    callWintty(t, L, name, win, x, y, foreground, 0, frame);
+                if (name === 'tty_print_glyph') invoke.nativeGlyphFrame = (win, x, y, foreground, frame) => {
+                    const saved = services.stackSave();
+                    owner.enter();
+                    try { t.nativeContext.nativeNamespace.tty_print_glyph(win, x, y, foreground, 0, frame); }
+                    finally { owner.leave(); services.stackRestore(saved); }
+                };
             }
         }
         return environment.functionPointer(own && !Object.hasOwn(publicFunctions.functions, name) ? module +

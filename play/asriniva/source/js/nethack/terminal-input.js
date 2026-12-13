@@ -123,6 +123,7 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
                                 }
                             }));
                         };
+                        environment.resumeLineInput.extendedCommand = hook === getline.ext_cmd_getlin_hook;
                     }
                     throw error;
                 }

@@ -157,20 +157,26 @@ class Parser {
     this.closedGroups = 0; this.hasBackreference = false;
   }
   peek(n = 0) { return this.bytes[this.at + n] || 0; }
+  checkLinuxBracketName(delimiter) {
+    // glibc permits up to 31 bytes between the opener and its matching terminator.
+    for (let i = 2; i <= 33 && this.peek(i); ++i)
+      if (this.peek(i) === delimiter && this.peek(i + 1) === 93) return;
+    fail(REG_EBRACK);
+  }
   bracketElement() {
     const delimiter = this.peek(1);
-    if (this.native && this.peek() === 91 && !delimiter) fail(REG_EBRACK);
+    if (this.native && !this.linux && this.peek() === 91 && !delimiter) fail(REG_EBRACK);
     if (this.peek() !== 91 || delimiter !== 46 && delimiter !== 61)
       return { value: codeUnit(this.bytes[this.at++]), equivalent: false };
     if (!this.native) fail(REG_ECOLLATE);
+    if (this.linux) this.checkLinuxBracketName(delimiter);
     this.at += 2;
     let name = '';
     while (this.peek() && !(this.peek() === delimiter && this.peek(1) === 93))
       name += String.fromCharCode(this.bytes[this.at++]);
     const value = name.length === 1
       ? codeUnit(name.charCodeAt(0)) : this.linux ? undefined : nativeCollatingElements.get(name);
-    if (this.linux && !this.peek()) fail(REG_EBRACK);
-    if (!this.peek() || value === undefined) fail(REG_ECOLLATE);
+    if (!this.peek() || (value === undefined && (!this.linux || delimiter === 61))) fail(REG_ECOLLATE);
     this.at += 2;
     // Darwin treats a named element such as [=space=] as its collating
     // character when it starts a range. A one-byte equivalence class
@@ -187,37 +193,37 @@ class Parser {
       if (b === 93 && this.at !== start) { ++this.at; return character(ranges, classes, negate); }
       if (b === 45 && this.at !== start && this.peek(1) !== 93) {
         // A character class or a completed range cannot start a new range.
-        if (this.native && !this.peek(1)) fail(REG_EBRACK);
+        if (this.native && !this.linux && !this.peek(1)) fail(REG_EBRACK);
         if (this.native || this.peek(1) !== 45 || this.peek(2) === 93) fail(REG_ERANGE);
       }
       if (b === 91 && this.peek(1) === 58) {
+        if (this.linux) this.checkLinuxBracketName(58);
         this.at += 2;
         let name = '';
         while (this.peek() && this.peek() !== 58 && name.length < 14)
           name += String.fromCharCode(this.bytes[this.at++]);
         const known = CLASS_NAMES.has(name) || this.native && !this.linux && DARWIN_CLASS_NAMES.has(name);
-        if (!known || this.peek() !== 58 || this.peek(1) !== 93) {
-          // glibc first requires a closing ":]", even for an unknown class.
-          if (this.linux && !this.bytes.subarray(this.at).some((b, i, rest) => b === 58 && rest[i + 1] === 93))
-            fail(REG_EBRACK);
-          fail(REG_ECTYPE);
-        }
+        if (!known || this.peek() !== 58 || this.peek(1) !== 93) fail(REG_ECTYPE);
         this.at += 2; classes.push(name);
         if (negate && classes.length > 64) fail(REG_ESPACE);
       } else {
         const first = this.bracketElement();
         const min = first.value;
         let max = min;
+        if (min === undefined && !this.peek()) fail(REG_EBRACK);
         if (this.peek() === 45 && this.peek(1) !== 93) {
           ++this.at;
+          if (first.equivalent && (this.linux || this.peek())) fail(REG_ERANGE);
           if (!this.peek()) fail(this.native ? REG_EBRACK : REG_ERANGE);
-          if (first.equivalent) fail(REG_ERANGE);
           // A range must end in a character or a collating element.
-          if (this.native && this.peek() === 91 && (this.peek(1) === 58 || this.peek(1) === 61))
+          if (this.native && this.peek() === 91 && (this.peek(1) === 58 || this.peek(1) === 61)) {
+            if (this.linux) this.checkLinuxBracketName(this.peek(1));
             fail(REG_ERANGE);
+          }
           max = this.native ? this.bracketElement().value : codeUnit(this.bytes[this.at++]);
-          if (min > max) fail(REG_ERANGE);
         }
+        if (min === undefined || max === undefined) fail(REG_ECOLLATE);
+        if (min > max) fail(REG_ERANGE);
         ranges.push([min, max]);
       }
       if (ranges.length + classes.length > 32768) fail(REG_ESPACE);
@@ -287,17 +293,23 @@ class Parser {
       let value = 0;
       while (digit(this.peek())) {
         value = 10 * value + this.bytes[this.at++] - 48;
-        if (value > limit) break;
+        if (value > limit) {
+          if (this.linux) while (digit(this.peek())) ++this.at;
+          return limit + 1;
+        }
       }
       return value;
     };
     const min = this.linux && this.peek() === 44 ? 0 : count();
     const max = this.peek() === 44 ? (++this.at, count()) : min;
-    if (this.native && (min > limit || max > limit)) fail(this.linux ? 15 : DARWIN_REG_BADMAX);
-    if (this.linux && this.peek() !== 125 && this.bytes.indexOf(125, this.at) < 0) fail(REG_EBRACE);
-    if (min < 0 || min > limit || max > limit || max >= 0 && max < min) fail(REG_BADBR);
+    const oversized = min > limit || max > limit;
+    if (!this.linux && oversized) fail(this.native ? DARWIN_REG_BADMAX : REG_BADBR);
+    if (this.linux && this.peek() !== 125 && this.bytes.indexOf(125, this.at) < 0)
+      fail(this.bytes.indexOf(44, this.at) < 0 ? REG_EBRACE : REG_BADBR);
+    if (min < 0 || max >= 0 && max < min) fail(REG_BADBR);
     if (this.native && !this.peek()) fail(REG_EBRACE);
     if (this.bytes[this.at++] !== 125) fail(REG_BADBR);
+    if (oversized) fail(15);
     return [min, max];
   }
   repetitions(node, assertionAtom = false) {

@@ -13,6 +13,10 @@ export const bindingBytesExtension='org.nethack.binding-bytes';
 export const soundOptionExtension='org.nethack.sound-option';
 export const ttyOptionsExtension = 'org.nethack.tty-options';
 export const mapOptionsExtension = 'org.nethack.map-options';
+const disclosures=['inventory','attributes','vanquished','genocided','conduct','overview'];
+const policyKeys='ny?+-#', policies=['prompt no','prompt yes','prompt choose order','always','never','always choose order'];
+const layouts=['numeric keypad','numeric keypad with pc compatibility','phone keypad','phone keypad with pc compatibility'];
+const invertModes=['toggle every row','skip protected rows when selecting','never toggle protected rows'];
 const crashTextOptions = ['crash_email','crash_name'];
 
 export function readCrashOptions(env) {
@@ -29,6 +33,30 @@ export function writeCrashOptions(env, state) {
         gc[key]=state[key]===null ? 0 : env.memory.cstring(state[key]);
     }
     if (Object.hasOwn(state,'crash_urlmax')) gc.crash_urlmax=state.crash_urlmax;
+}
+
+// Recall is oldest first. A pending confirmation can outlive the repeat command.
+export function menuToggles(env,{commandContext,history}) {
+    let toggles = env.menuChanges?.();
+    for (const entry of [...(history.messages ?? []), history.pendingMessage]) {
+        if (!entry) continue;
+        // getlin echoes have no move. Only the prompt identifies a menu, never the answer.
+        if (entry.move==null) {
+            const prompt=/^What new (autopickup exception|menucolor|message) pattern\?/.exec(entry.text);
+            if (prompt) {
+                const name={'autopickup exception':'autopickup exceptions',menucolor:'menu colors',message:'message types'}[prompt[1]];
+                (toggles ??= {})[name]=true;
+            }
+            continue;
+        }
+        if (!entry.text.includes(' option toggled ')) continue;
+        for (const text of entry.text.split('  ')) {
+            const match=/^'([a-z_]+)' option toggled (on|off)\.$/.exec(text);
+            if (match) (toggles ??= {})[match[1]]=match[2]==='on';
+        }
+    }
+    // Closing a menu clears redraw requests even if no option changed.
+    return toggles ?? (commandContext.repeatCommand?.some(({command})=>command==='options'||command==='optionsfull') ? {} : undefined);
 }
 
 export function readMapOptionState(env) {
@@ -68,17 +96,15 @@ export function optionLines(env,counter,writer) {
     });
 }
 
-export function mayStartLevelTravel(env, byte, includeExtended = true) {
+export function boundCommand(env, byte) {
     const fields = cmdAbi.records.Cmd_bind.fields, view = env.memory.view;
     const pointer = at => Number(view.getBigUint64(at, true));
     for (let at = Number(gameGlobals(env)('gc').Cmd.cmdbinds); at; at = pointer(at + fields.next.offset)) {
         if (view.getUint8(at + fields.key.offset) !== byte) continue;
         const command = pointer(at + fields.cmd.offset);
-        if (!command) return false;
-        const name = env.memory.readString(pointer(command + cmdAbi.records.ext_func_tab.fields.ef_txt.offset));
-        return (includeExtended && name === '#') || name === 'up' || name === 'down' || name === 'wizlevelport';
+        if (command) return env.memory.readString(pointer(command + cmdAbi.records.ext_func_tab.fields.ef_txt.offset));
+        return;
     }
-    return false;
 }
 
 // Native reset_commands keeps the commands hidden by movement keys until the layout changes.
@@ -150,9 +176,9 @@ function coveredSlot(env, byte) {
     return slot < 0 || keys.lastIndexOf(byte)!==slot ? 0 : env.requireGlobal('cmd.reset_commands.back_dir_cmd') + 8 * slot;
 }
 
-export function readOptions(env, extensions) {
+export function readOptions(env, extensions, toggles) {
     const G=gameGlobals(env), f=G('flags','struct flag'), i=G('iflags','struct instance_flags');
-    if(extensions && env.configuredSounds!==undefined && Boolean(i.sounds)!==env.configuredSounds)
+    if(extensions && env.configuredSounds!==undefined && Boolean(i.sounds)!==(toggles?.sounds ?? env.configuredSounds))
         extensions[soundOptionExtension]={enabled:Boolean(i.sounds)};
     const text=a=>env.memory.readString(a.address);
     const classes=a=>Array.from(text(a),c=>enumKey('objectClass',c.charCodeAt(0)));
@@ -166,15 +192,13 @@ export function readOptions(env, extensions) {
         lootSort:order('lootSort','nlf'.indexOf(String.fromCharCode(f.sortloot))),inventoryClassOrder:classes(f.inv_order),
         menuStyle:enumKey('menuStyle',f.menu_style),lootLetterStyle:order('lootLetterStyle',Number(!!f.lootabc)),
         runDisplayMode:enumKey('runDisplayMode',f.runmode),disclosurePolicy:{}};
-    const policy={'n':'prompt no','y':'prompt yes','?':'prompt choose order','+':'always','-':'never','#':'always choose order'};
-    ['inventory','attributes','vanquished','genocided','conduct','overview'].forEach((key,n)=>{
-        out.disclosurePolicy[key]=policy[String.fromCharCode(f.end_disclose[n])];
+    disclosures.forEach((key,n)=>{
+        out.disclosurePolicy[key]=policies[policyKeys.indexOf(String.fromCharCode(f.end_disclose[n]))];
     });
     optionBits(G,f,i,out,false);
-    const layouts=['numeric keypad','numeric keypad with pc compatibility','phone keypad','phone keypad with pc compatibility'];
     if(i.num_pad)out.directionKeyLayout=layouts[i.num_pad_mode&3];
     else if(i.num_pad_mode&1)out.directionKeyLayout='vi with y-z swap';
-    if(i.menuinvertmode!==1)out.menuInvertBehavior=['toggle every row','skip protected rows when selecting','never toggle protected rows'][i.menuinvertmode];
+    if(i.menuinvertmode!==1)out.menuInvertBehavior=invertModes[i.menuinvertmode];
     if(i.prevmsg_window!==115)out.previousMessageDisplay={99:'combination',102:'full history',114:'reversed history'}[i.prevmsg_window];
     if(!f.nopick_dropped)out.pickupDropped=true;
     if(!i.status_updates)out.statusUpdates=false;
@@ -223,7 +247,9 @@ export function readOptions(env, extensions) {
                 slot=coveredSlot(env,paired);
             }
             const at=active.get(coveredByte);
+            // An empty backup is already the default for a plain movement key.
             if(slot && pointer(slot)===change.command && at
+                && (change.command || byte===32 || env.alternateCommandBindings?.has(coveredByte))
                 && (pointer(at+fields.cmd.offset)!==change.command || change.layout!==env.commandBindingLayout(byte))
                 && (byte!==32 || f.rest_on_space)){
                 coveredKeys.add(coveredByte);
@@ -241,8 +267,8 @@ export function readOptions(env, extensions) {
         // A fresh keypad or swapped layout leaves the three vi northwest keys unbound.
         // A previous y/z swap can leave the z commands on those keys instead.
         if(i.num_pad || (i.num_pad_mode&1))for(const byte of [25,89,121]){
-            const at=active.get(byte);
-            if(at)tracked.set(byte,{command:pointer(at+fields.cmd.offset),layout:env.commandBindingLayout(byte)});
+            const at=active.get(byte), command=at && pointer(at+fields.cmd.offset);
+            if(command && tracked.get(byte)?.command!==command)tracked.set(byte,{command});
         }
         for(const [byte,original] of env.alternateCommandBindings??[])
             if(!active.has(byte) && !tracked.has(byte))tracked.set(byte,{original});
@@ -253,7 +279,7 @@ export function readOptions(env, extensions) {
                 const explicit=view.getUint8(at+fields.userbind.offset);
                 // Restoring a covered key clears its native userbind flag.
                 if(cmd===change.original || (explicit ? view.getUint8(cmd+commandFields.key.offset)!==byte
-                    : cmd!==change.command || env.commandBindingLayout(byte)!==change.layout))continue;
+                    : cmd!==change.command || coveredKeys.has(byte)))continue;
                 command=env.memory.readString(pointer(cmd+commandFields.ef_txt.offset));
                 const param=pointer(at+fields.param.offset);
                 const missingParam=!param && (view.getUint32(cmd+commandFields.flags.offset,true)&16384);
@@ -265,8 +291,10 @@ export function readOptions(env, extensions) {
                     continue;
                 }
                 if(param)command+='('+env.memory.readString(param)+')';
-            } else if(!change.original || (change.command && change.layout!==env.commandBindingLayout(byte)
-                && !env.alternateCommandBindings?.has(byte)))continue;
+            // An unbinding only matters when the new layout has a default for this byte.
+            } else if(!change.original || (change.layout!==env.commandBindingLayout(byte)
+                && !env.alternateCommandBindings?.has(byte)
+                && (change.command || view.getUint8(change.original+commandFields.key.offset)!==byte)))continue;
             const key=env.memory.readString(Number(env.resolve('key2txt')(byte,buf)));
             if(!out.commandBindings?.some(binding=>binding.key===key))
                 addBinding(key,command);
@@ -342,14 +370,12 @@ export function writeOptions(env,saved,extensions) {
     for(const [a,keys] of [[f.inv_order,saved.inventoryClassOrder],[f.pickup_types,saved.pickupClasses??[]]]) {
         keys.forEach((key,j)=>{a[j]=enumIndex('objectClass',key);});a[keys.length]=0;
     }
-    const policy={'prompt no':'n','prompt yes':'y','prompt choose order':'?','always':'+','never':'-','always choose order':'#'};
-    ['inventory','attributes','vanquished','genocided','conduct','overview'].forEach((key,n)=>{
-        f.end_disclose[n]=policy[saved.disclosurePolicy[key]].charCodeAt(0);
+    disclosures.forEach((key,n)=>{
+        f.end_disclose[n]=policyKeys.charCodeAt(policies.indexOf(saved.disclosurePolicy[key]));
     });
-    const layouts=['numeric keypad','numeric keypad with pc compatibility','phone keypad','phone keypad with pc compatibility'];
     const layout=layouts.indexOf(saved.directionKeyLayout);
     i.num_pad=Number(layout>=0);i.num_pad_mode=layout>=0?layout:Number(saved.directionKeyLayout==='vi with y-z swap');
-    i.menuinvertmode=['toggle every row','skip protected rows when selecting','never toggle protected rows'].indexOf(saved.menuInvertBehavior??'skip protected rows when selecting');
+    i.menuinvertmode=invertModes.indexOf(saved.menuInvertBehavior??invertModes[1]);
     i.prevmsg_window=({'single message':'s','combination':'c','full history':'f','reversed history':'r'}[saved.previousMessageDisplay??'single message']).charCodeAt(0);
     f.nopick_dropped=Number(!saved.pickupDropped);i.status_updates=Number(saved.statusUpdates!==false);
     if('altmeta' in i)i.altmeta=Number(!!saved.combineMetaEscape);
@@ -406,7 +432,8 @@ export function writeOptions(env,saved,extensions) {
                     // The standard Y/Z fallback describes a layout default, not a user assignment.
                     if(original===undefined){
                         if(!i.num_pad && !(i.num_pad_mode&1))throw Error('Invalid released layout default');
-                        changes.delete(byte);
+                        // The same byte may still own a change hidden on its swapped partner.
+                        if(!bindingState.covered?.some(c=>c.byte===byte))changes.delete(byte);
                         continue;
                     }
                 }

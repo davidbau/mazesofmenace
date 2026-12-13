@@ -3,7 +3,7 @@
 // Only properties marked x-livesnap-default can disappear on export.
 // Import fills absent defaults before any field codec reads the record.
 import { schema } from './livesnap_codecs.js';
-const MODULES = 'ai.mazesofmenace.phase2.modules.v1';
+export const MODULES = 'ai.mazesofmenace.phase2.modules.v1';
 
 // Schema nodes are immutable; reuse their resolved shape across cells and saves.
 const resolved = new WeakMap();
@@ -14,23 +14,27 @@ const resolveRef = node => {
     return resolved.get(node);
 };
 const jsonValueType = v => v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
-const emptyProperties = {}, propertyRows = new WeakMap();
-function propertyRowsFor(props) {
+const noFields = {}, propertyRows = new WeakMap();
+function fieldsOf(props) {
     let rows = propertyRows.get(props);
     if (!rows) {
         rows = Object.entries(props).map(([k, prop]) =>
-            [k, prop, prop['x-livesnap-default'] === true, JSON.stringify(prop.default)]);
+            [k, prop, prop['x-livesnap-default'] === true ? JSON.stringify(prop.default) : null]);
         propertyRows.set(props, rows);
     }
     return rows;
 }
 /** A module type has the record shape of the ruleset type it is `like` (4.1.1): its key -> that type's. */
 const moduleTemplates = new Map();
-export function learnModuleDefaultTypes(bundle) {
+function bundleDefaults(bundle, restore) {
     const { objectTypes = [], monsterTypes = [] } = bundle.parts.global.extensions?.[MODULES] ?? {};
     moduleTemplates.clear();
     for (const { key, like } of [...objectTypes, ...monsterTypes]) moduleTemplates.set(key, like);
+    return portableSaveDefaults(bundle, schema.$defs.bundle, restore);
 }
+export const omitSchemaDefaults = bundle => bundleDefaults(bundle, false);
+export const restoreSchemaDefaults = bundle => bundleDefaults(bundle, true);
+
 /** Whether `value` is in the union arm `node`, judged by its type and tags. */
 function matchesArm(value, node) {
     const arm = resolveRef(node), tag = moduleTemplates.get(value) ?? value, vt = jsonValueType(value);
@@ -40,37 +44,35 @@ function matchesArm(value, node) {
     if (arm.enum) return arm.enum.includes(tag);
     if (vt !== 'object') return true;
     return (arm.required ?? []).every(k => k in value)
-        && propertyRowsFor(arm.properties ?? emptyProperties).every(([k, prop]) => !(k in value)
+        && fieldsOf(arm.properties ?? noFields).every(([k, prop]) => !(k in value)
             || jsonValueType(value[k]) === 'object' || matchesArm(value[k], prop));
 }
-export function portableSaveDefaults(value, node, restoreDefaults) {
+export function portableSaveDefaults(value, node, restore) {
     if (value === null || typeof value !== 'object') return value;
     let at = resolveRef(node);
     for (let arms; (arms = at?.oneOf ?? at?.anyOf);)
         at = resolveRef(arms.find(arm => matchesArm(value, arm)) ?? arms[0]);
     if (Array.isArray(value)) {
         if (!at?.items) return value;
-        return value.map(item => item === null || typeof item !== 'object'
-            ? item : portableSaveDefaults(item, at.items, restoreDefaults));
+        // Both fixed arrays and variable lists retain every position.
+        return value.map(item => portableSaveDefaults(item, at.items, restore));
     }
-    const out = {}, props = at?.properties ?? emptyProperties;
-    for (const [k, prop, hasWireDefault, defaultJSON] of propertyRowsFor(props)) {
+    const out = {}, props = at?.properties ?? noFields;
+    for (const [k, prop, defaultJSON] of fieldsOf(props)) {
+        // No explicit default means keep the value, including zero and
+        // fixed arrays of zeros. An empty list can have a default of [].
         if (k in value) {
-            const member = portableSaveDefaults(value[k], prop, restoreDefaults);
-            // Required values, even zero and fixed arrays of zeros, survive
-            // unless this property explicitly allows omission of that value.
-            if (!restoreDefaults && hasWireDefault && JSON.stringify(member) === defaultJSON) continue;
+            const member = portableSaveDefaults(value[k], prop, restore);
+            if (!restore && defaultJSON !== null && JSON.stringify(member) === defaultJSON) continue;
             out[k] = member;
-        } else if (restoreDefaults && hasWireDefault) {
-            // Mutable defaults belong to this record. Never lend a shared
-            // schema array or object to the running game.
-            out[k] = prop.default === null || typeof prop.default !== 'object'
-                ? prop.default : structuredClone(prop.default);
+        } else if (restore && defaultJSON !== null) {
+            const initial = prop.default;
+            out[k] = initial && typeof initial === 'object' ? structuredClone(initial) : initial;
         }
     }
     // Preserve dictionary entries and extension payloads. This walk
     // applies defaults only. It does not validate closed core records.
     for (const k of Object.keys(value))
-        if (!Object.hasOwn(props, k)) out[k] = portableSaveDefaults(value[k], at?.additionalProperties, restoreDefaults);
+        if (!Object.hasOwn(props, k)) out[k] = portableSaveDefaults(value[k], at?.additionalProperties, restore);
     return out;
 }

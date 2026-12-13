@@ -48,12 +48,13 @@ function restorePrngStreams(streams) {
     game.dispCtx = restoreIsaac64Stream(streams.display);
 }
 
-async function redrawWithoutLearning(global, ctx, activeMons, colors, symbols, visionClear = [], visionPointers, colorSlot) {
+async function redrawWithoutLearning(global, ctx, activeMons, colors, symbols, tty) {
+    const { visionClear = [], visionPointers, colorSlot } = tty ?? {};
     // Redraw rebuilds visibility, but notice_all_mons must not rewrite the saved spotting history.
-    const savedMonsterSpotting = activeMons.map(m => [m, m.mspotted, m.meverseen]);
-    const savedObjectDiscovery = [...ctx.made.values()].filter(o => 'o_id' in o).map(o => [o, o.dknown]);
-    const savedEngravingKnowledge = [..._engr_map.values()].map(e => [e, e.erevealed]);
-    const savedPunishmentFeeling = game.u.bc_felt;
+    const spotting = activeMons.map(m => [m, m.mspotted, m.meverseen]);
+    const discovery = [...ctx.made.values()].filter(o => 'o_id' in o).map(o => [o, o.dknown]);
+    const engravings = [..._engr_map.values()].map(e => [e, e.erevealed]);
+    const { bc_felt } = game.u;
     // restore.c selects Rogue graphics; do.c's level-change check derives the gold fallback.
     assign_graphics(Is_rogue_level(game.u.uz) ? 1 : 0);
     // Reapplying an unchanged set would erase its installed branch wall colors.
@@ -73,11 +74,11 @@ async function redrawWithoutLearning(global, ctx, activeMons, colors, symbols, v
     if (polyDead) game.u.uhp = 0;
     await docrt();
     if (polyDead) { await bot(); game.u.uhp = -1; }
-    for (const [o, dknown] of savedObjectDiscovery) o.dknown = dknown;
-    for (const [e, wasRevealed] of savedEngravingKnowledge) e.erevealed = wasRevealed;
+    for (const [o, dknown] of discovery) o.dknown = dknown;
+    for (const [e, wasRevealed] of engravings) e.erevealed = wasRevealed;
     importKnowledge(global, ctx);
-    for (const [m, wasSpotted, everSeen] of savedMonsterSpotting) Object.assign(m, { mspotted: wasSpotted, meverseen: everSeen });
-    game.u.bc_felt = savedPunishmentFeeling;
+    for (const [m, mspotted, meverseen] of spotting) Object.assign(m, { mspotted, meverseen });
+    game.u.bc_felt = bc_felt;
 }
 
 /** Make newgame() build the record's character without asking anything. */
@@ -92,7 +93,7 @@ export function prepareSavedCharacterWithoutPrompts(record) {
 import { game } from './gstate.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
-import { COLNO, ROWNO, MAXNROFROOMS, MAX_NUM_WORMS, MAX_TYPE, CMD_PARAM, INTERNALCMD, VISITED, LFILE_EXISTS, MV_KNOWS_EGG, NHCORE_ENTER_TUTORIAL, W_WEP, W_SWAPWEP, W_QUIVER, In_mines, In_sokoban, Is_knox_level, Is_waterlevel, Is_airlevel, Is_rogue_level } from './const.js';
+import { COLNO, ROWNO, SUBROOM_BASE, MAX_NUM_WORMS, MAX_TYPE, CMD_PARAM, INTERNALCMD, VISITED, LFILE_EXISTS, MV_KNOWS_EGG, NHCORE_ENTER_TUTORIAL, W_WEP, W_SWAPWEP, W_QUIVER, In_mines, In_sokoban, Is_knox_level, Is_waterlevel, Is_airlevel, Is_rogue_level } from './const.js';
 import { PM_MONK } from './pm.generated.js';
 import { role_init } from './role.js';
 import { GameMap, newobj, copy_you } from './game.js';
@@ -127,17 +128,15 @@ import { ext_types, ext_loaded, ext_restore, ext_mon } from './ext_host.js';
 import { isWanNothingNodir, object_tough, object_runtime_rest_snapshot } from './o_init.js';
 import * as F from './livesnap_fields.js';
 import { PENDING_TOPLINE_MOVE, resumableCommandWork } from './livesnap_command_context.js';
-import { learnModuleDefaultTypes, portableSaveDefaults } from './livesnap_defaults.js';
+import { MODULES, omitSchemaDefaults, restoreSchemaDefaults } from './livesnap_defaults.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
 import { regcomp } from './posixregex.js';
 import { spkeys_binds } from './cmd.js';
 
-/** C keeps subrooms after the main rooms: rooms[MAXNROFROOMS + 1 ..]. */
-const SUBROOM_BASE = MAXNROFROOMS + 1, RULESET = registry.ruleset;
-const OMIT_SCHEMA_DEFAULTS = false, RESTORE_SCHEMA_DEFAULTS = true;
+const RULESET = registry.ruleset;
 const CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
 /** The two kit extensions (FIELDS.md 4.1.1): a game's modules, a level's farlook descriptions. */
-const MODULES = 'ai.mazesofmenace.phase2.modules.v1', MAP_DESCRIPTIONS = 'ai.mazesofmenace.phase2.map-descriptions.v1';
+const MAP_DESCRIPTIONS = 'ai.mazesofmenace.phase2.map-descriptions.v1';
 // Wizard switches have no core schema fields; preserve enabled switches for our own saves.
 const WIZARD_OPTIONS = 'org.mazesofmenace.wizard-options.v1';
 const pileChain = chain('object', 'nexthere');
@@ -197,9 +196,10 @@ const partLights = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l
 // A column covers the entire map (80 × 21 cells), one value per y * width + x.
 // Compress whole columns only. Default cells inside a present column stay.
 // Upstream memory comes from rememberedGlyph and lastSeenTerrain. Its
-// decomposed object, objectColor, trap etc. have no independent source.
+// decomposed fields have no independent source. Empty object and
+// objectColor columns both use null, even for a colored remembered glyph.
 function compressMapColumns(level, ctx) {
-    const mapCellCount = COLNO * ROWNO;
+    const mapColumn = value => Array(COLNO * ROWNO).fill(value);
     const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
     const initial = f => f in F.MAP_DEFAULTS ? F.MAP_DEFAULTS[f] : false;
     for (let y = 0; y < ROWNO; y++) {
@@ -207,7 +207,7 @@ function compressMapColumns(level, ctx) {
             const at = y * COLNO + x, loc = level.locations[x][y], cell = F.mapCell.enc(loc);
             // Insertion order is the first row-major occurrence of each field.
             for (const f of Object.keys(cell)) {
-                const col = allColumns[f] ??= Array(mapCellCount).fill(initial(f));
+                const col = allColumns[f] ??= mapColumn(initial(f));
                 col[at] = cell[f];
             }
             glyphCtx.loc = loc;
@@ -220,12 +220,12 @@ function compressMapColumns(level, ctx) {
     const columns = Object.fromEntries(Object.entries(allColumns).filter(([f, col]) => varies(f, col)));
     // Keep supplied constant-column shape while deriving values from live cells.
     const supplied = level._livesnapConstantColumns;
-    for (const f of supplied?.columns ?? []) columns[f] ??= Array(mapCellCount).fill(initial(f));
+    for (const f of supplied?.columns ?? []) columns[f] ??= mapColumn(initial(f));
     return {
         width: COLNO, height: ROWNO, cellOrder: 'row-major-yx', columns,
         memory: {
             ...mapEntries((supplied?.memory ?? []).filter(f => f !== 'rememberedGlyph'),
-                f => [f, Array(mapCellCount).fill(schema.$defs.cellMemoryColumns.properties[f]['x-livesnap-columnDefault'])]),
+                f => [f, mapColumn(schema.$defs.cellMemoryColumns.properties[f]['x-livesnap-columnDefault'])]),
             ...(rememberedGlyph.some(s => s.kind !== 'unexplored') || supplied?.memory.includes('rememberedGlyph')) && { rememberedGlyph },
             ...varies('terrain', lastSeenTerrain) && { lastSeenTerrain },
         },
@@ -257,7 +257,6 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         const [engr_x, engr_y] = at.split(',').map(Number);
         return encode(F.ENGRAVING, { ...engr, engr_x, engr_y }, ctx);
     });
-    const lights = partLights(ctx);
     const worms = (view.worms?.wtails ?? []).flatMap((tail, n) => tail ? [{
         id: `worm:${n}`, monster: monsterRef.enc(members(view.fmon, 'nmon').find(m => m.wormno === n), ctx),
         segments: F.wormSegments.enc(tail), nextGrowthMove: int64.enc(view.worms.wgrowtime[n]),
@@ -265,6 +264,9 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     const live = view.regions?.regions?.slice(0, view.regions.n_regions) ?? [];
     const regions = live.map((reg, i) => ({ id: `region:${i + 1}`,
         ...F.region.enc(reg, { ...ctx, lastActive: view.omoves, current: !!view.regions.current }) }));
+    // Each of these chains supplies both a dictionary and its ordered
+    // ids. Keep the same field order in both sections of the record.
+    const chains = Object.entries({ traps, engravings, stairs, regions, lightSources: partLights(ctx), worms });
     // `ordering.piles` walks `levelObjects[x][y]` in row-major order via `pileChain` (`nexthere`),
     // independent of `ordering.floorObjects` (`objChain.enc(view.fobj)` along `nobj`).
     const piles = [];
@@ -282,15 +284,13 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         rooms: keyed(roomRecords), roomOrder: ids(roomRecords),
         entities: {
             ...ownedEntities(ctx),
-            traps: keyed(traps), engravings: keyed(engravings), stairs: keyed(stairs), regions: keyed(regions),
-            lightSources: keyed(lights), worms: keyed(worms),
+            ...mapEntries(chains, ([name, rows]) => [name, keyed(rows)]),
             cemetery: F.cemetery.enc(level.bonesinfo, ctx), shopDamage: F.shopDamage.enc(level.damagelist, ctx),
         },
         ordering: {
             monsters: monChain.enc(view.fmon), floorObjects: objChain.enc(view.fobj),
             buriedObjects: objChain.enc(level.buriedobjlist), piles,
-            traps: ids(traps), engravings: ids(engravings), stairs: ids(stairs), regions: ids(regions),
-            lightSources: ids(lights), worms: ids(worms),
+            ...mapEntries(chains, ([name, rows]) => [name, ids(rows)]),
         },
         exclusions: (view.exclusion_zones ?? []).map(z => encode(F.EXCLUSION_ZONE, z, ctx)),
         heroTrack: encode(F.HERO_TRACK, view.track, ctx),
@@ -339,8 +339,9 @@ const THEME_ALIGNMENTS = { law: 'lawful', neutral: 'neutral', chaos: 'chaotic' }
 function generatedDungeonState(views, ctx) {
     const branches = game._dungeon_branches.map(b => encode(F.BRANCH, b, ctx));
     // The dictionary's insertion order can differ from the traversal order (floating branches).
-    const branchRecords = game._livesnapBranchTraversal === ids(branches).join()
-        ? game._livesnapBranchKeys.map(id => branches.find(b => b.id === id)) : branches;
+    const traversal = ids(branches);
+    const unchanged = game._livesnapBranchTraversal === traversal.join();
+    const branchRecords = unchanged ? game._livesnapBranchKeys.map(id => branches.find(b => b.id === id)) : branches;
     const specials = game._sp_levchn.map((s, i) => [`special:${i + 1}`, encode(F.SPECIAL_LEVEL, s, ctx)]);
     const generated = new Set([...views.keys(),
         ...Object.keys(game.level_info ?? {}).filter(l => game.level_info[l].flags & VISITED).map(Number),
@@ -352,8 +353,9 @@ function generatedDungeonState(views, ctx) {
             themedRoomsAlignmentOrder: game._luathemes_loaded?.[dnum] ? game._themedAlign.map(n => THEME_ALIGNMENTS[n]) : null,
         }]),
         // C sorts a branch whose near end is not placed yet after all the others
-        branches: keyed(branchRecords), branchOrder: ids(game._livesnapBranchTraversal === ids(branches).join() ? branches
-            : [...branches].sort((a, b) => (a.endpointA.kind === 'unplaced') - (b.endpointA.kind === 'unplaced'))),
+        branches: keyed(branchRecords),
+        branchOrder: unchanged ? traversal
+            : ids(branches.toSorted((a, b) => (a.endpointA.kind === 'unplaced') - (b.endpointA.kind === 'unplaced'))),
         specialLevels: Object.fromEntries(specials), specialLevelOrder: specials.map(([id]) => id),
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: F.levelAddress.enc(ledgerLevel(ledger), ctx),
@@ -639,26 +641,29 @@ function presentationDocument(level, topline, ctx) {
 // Used-up bill objects are also global, but their shopkeepers belong to
 // levels. Assign every owner before encoding any cross-part references.
 function exportContext(config, current) {
+    const owners = new Map();
     const ctx = {
-        game, part: 'global', savePartOwner: new Map(), moduleMemory: [],
+        game, part: 'global', savePartOwner: owners, moduleMemory: [],
         gameId: game._livesnapGameId ?? `game:${config.seed}:${config.datetime}`,
     };
     const views = ctx.views = collectActiveAndStoredLevels();
     function ownObjects(part, head) {
         for (const obj of members(head, 'nobj')) {
-            ctx.savePartOwner.set(obj, part);
+            owners.set(obj, part);
             ownObjects(part, obj.cobj);
         }
     }
     function ownMonsters(part, head) {
         for (const mon of members(head, 'nmon')) {
-            ctx.savePartOwner.set(mon, part);
+            owners.set(mon, part);
             ownObjects(part, mon.minvent);
         }
     }
 
     // During the tutorial gmst_invent orders the suspended real hero's free objects.
-    for (const head of [game.invent, game.gg.gmst_invent, game.migrating_objs]) ownObjects('global', head);
+    ownObjects('global', game.invent);
+    ownObjects('global', game.gg.gmst_invent);
+    ownObjects('global', game.migrating_objs);
     for (const head of [game.migrating_mons, game.mydogs]) ownMonsters('global', head);
     ctx.following = new Set(members(game.mydogs, 'nmon'));
     for (const [ledger, view] of views) {
@@ -670,24 +675,23 @@ function exportContext(config, current) {
     }
     // Swallowing lifts the ball and chain off the level's object chains.
     for (const obj of [game.u.uball, game.u.uchain])
-        if (obj && !ctx.savePartOwner.has(obj)) ctx.savePartOwner.set(obj, 'global');
+        if (obj && !owners.has(obj)) owners.set(obj, 'global');
 
-    // Bill objects, timers and lights share a traversal order. The active
-    // batch comes first, then inactive levels by numeric ledger number.
-    const batches = [
-        [current, views.get(current)],
-        ...[...views].filter(([ledger]) => ledger !== current).sort((a, b) => a[0] - b[0]),
-    ];
-    const monsters = new Map([...ctx.savePartOwner.keys()].filter(e => 'm_id' in e).map(m => [m.m_id, m]));
+    const monsters = new Map([...owners.keys()].filter(e => 'm_id' in e).map(m => [m.m_id, m]));
     ctx.monsterById = mid => monsters.get(mid);
     const shopkeepers = [...monsters.values()].filter(m => m.mextra?.eshk);
     ctx.billOwner = obj => shopkeepers.find(s => s.mextra.eshk.bill?.slice(0, s.mextra.eshk.billct | 0).some(e => e.bo_id === obj.o_id));
+
+    // This traversal is independent of the parts directory and entity ids.
+    const inactive = [...views].filter(([ledger]) => ledger !== current);
+    inactive.sort((a, b) => a[0] - b[0]);
+    const batches = [[current, views.get(current)], ...inactive];
     ctx.billObjects = batches.flatMap(([, v]) => objChain.enc(v.billobjs));
     const timerLevels = new Map(batches.flatMap(([l, v]) => (v.timers ?? []).map(t => [t, `level:${l}`])));
     ctx.levelOfTimer = t => timerLevels.get(t);
     ctx.timers = [...timerLevels.keys()].map(t => encode(F.TIMER, t, ctx));
     ctx.lights = batches.flatMap(([, v]) => v.light_sources ?? []).map(light => {
-        const part = ctx.savePartOwner.get(light.id.a_obj ?? light.id.a_monst) ?? 'global';
+        const part = owners.get(light.id.a_obj ?? light.id.a_monst) ?? 'global';
         return { part, record: F.lightSource.enc(light, { ...ctx, part }) };
     });
     return ctx;
@@ -739,8 +743,7 @@ export function exportPortableSave(config, topline) {
     };
     unbox(record.game);
     if (nativeBytes.length) parts.presentation.extensions[TTY_EXTENSION].nativeText = nativeBytes;
-    learnModuleDefaultTypes(record.game);
-    record.game = portableSaveDefaults(record.game, schema.$defs.bundle, OMIT_SCHEMA_DEFAULTS);
+    record.game = omitSchemaDefaults(record.game);
     return record;
 }
 
@@ -769,9 +772,10 @@ function validatePortableWornMasks(parts, refuse) {
             }
         }
     };
-    const globalObjects = parts.global.entities.objects;
-    for (const hero of [parts.global.hero, parts.global.tutorial?.suspension?.hero].filter(Boolean)) {
-        const inventory = (hero.inventory ?? []).map(id => globalObjects[id]);
+    const { global } = parts;
+    // Active and suspended hero inventories both order global objects.
+    for (const hero of [global.hero, global.tutorial?.suspension?.hero].filter(Boolean)) {
+        const inventory = (hero.inventory ?? []).map(id => global.entities.objects[id]);
         checkSlots(hero.equipment, rules.heroEquipmentSlots, inventory, 'global');
         checkSlots(hero.punishment, rules.punishmentSlots, inventory, 'global');
     }
@@ -801,12 +805,12 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
     validatePortableWornMasks(record.game.parts, refuse);
     if (global.rng?.boundaryReseeding) refuse('boundary reseeding is not supported');
     // FIELDS.md 747-754, 3073-3079: compile saved rules before publishing a game.
-    const presentation = record.game.parts.presentation;
-    for (const rules of [global.gameplayFlags?.autopickupExceptions, global.gameplayFlags?.messageRules,
+    const { presentation } = record.game.parts, flags = global.gameplayFlags;
+    for (const rules of [flags?.autopickupExceptions, flags?.messageRules,
         presentation?.displayOptions?.menuColorRules])
         for (const { pattern } of rules ?? []) regcomp(nativeText.dec(pattern), !presentation?.extensions?.[TTY_EXTENSION] || pattern === '');
     // FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
-    for (const { command } of global.gameplayFlags?.commandBindings ?? []) {
+    for (const { command } of flags?.commandBindings ?? []) {
         if (command === 'nothing' || spkeys_binds.some(b => b.name === command)) continue;
         const match = /^([^()]+)(?:\((.+)\))?$/.exec(command);
         const entry = EXTCMDLIST.find(e => e.name === match?.[1] && !(e.flags & INTERNALCMD));
@@ -814,7 +818,7 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
             refuse(`invalid command binding ${command}`);
     }
     const commands = new Set();
-    for (const { command } of global.gameplayFlags?.commandAutocompletions ?? []) {
+    for (const { command } of flags?.commandAutocompletions ?? []) {
         if (!EXTCMDLIST.some(e => e.name === command) || commands.has(command)) refuse(`invalid autocomplete ${command}`);
         commands.add(command);
     }
@@ -913,8 +917,9 @@ function importWorms(part) {
     const wheads = slots(null), wtails = slots(null), wgrowtime = slots(0);
     for (const { id, segments, nextGrowthMove } of Object.values(part.entities.worms)) {
         const n = Number(id.slice(5));
-        wtails[n] = F.wormSegments.dec(segments);
-        wheads[n] = members(wtails[n], 'nseg').at(-1) ?? null;
+        let headHelper = wtails[n] = F.wormSegments.dec(segments);
+        while (headHelper?.nseg) headHelper = headHelper.nseg;
+        wheads[n] = headHelper;
         wgrowtime[n] = Number(nextGrowthMove);
     }
     return { wheads, wtails, wgrowtime };
@@ -1003,8 +1008,7 @@ function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
 // redraw, and saved memory afterwards because redraw observes the world.
 // The adapter calls the returned function at the first command boundary.
 export async function importPortableSave(record) {
-    learnModuleDefaultTypes(record.game);
-    const { manifest, parts } = portableSaveDefaults(record.game, schema.$defs.bundle, RESTORE_SCHEMA_DEFAULTS);
+    const { manifest, parts } = restoreSchemaDefaults(record.game);
     const { global, presentation } = parts;
     const savedTty = presentation?.extensions?.[TTY_EXTENSION];
     // Restore byte strings before the field codecs see their Unicode values.
@@ -1012,8 +1016,9 @@ export async function importPortableSave(record) {
         const key = path.at(-1), owner = path.slice(0, -1).reduce((v, k) => v[k], { manifest, parts });
         owner[key] = Object.assign(new String(owner[key]), { bytes });
     }
+    const { ordering, commandContext } = global;
     const ctx = Object.assign(createEntityShellRegistry(), {
-        global, billObjects: global.ordering.billObjects,
+        global, billObjects: ordering.billObjects,
         referenceGnuErePatterns: !savedTty,
     });
     const modules = global.extensions?.[MODULES];
@@ -1027,8 +1032,8 @@ export async function importPortableSave(record) {
     restoreDungeonMetadata(global.dungeon, global.knowledge, ctx);
     for (const [k, tbl] of GLOBAL_TABLES) decode(tbl, game, global[k], ctx);
     // Portable retravel memory supplies the executor target when travel is inactive.
-    if (!savedTty && !global.hero.travelTarget && global.commandContext.rememberedTravelTarget)
-        [game.u.tx, game.u.ty] = global.commandContext.rememberedTravelTarget;
+    if (!savedTty && !global.hero.travelTarget && commandContext.rememberedTravelTarget)
+        [game.u.tx, game.u.ty] = commandContext.rememberedTravelTarget;
     // restore.c: role_init() also sets Priest clerical light spell and resets `pl_character`
     // to the default masculine role name, so restore `global.player.characterCode` afterward
     // to preserve any post-polymorph sex-change name.
@@ -1040,12 +1045,12 @@ export async function importPortableSave(record) {
     if (game.context.resume_wish) game.iflags.term_gone = 1;
     adj_erinys(game.u.ualign.abuse);
     const [cachedOn, special] = savedTty?.tutorialAlignment
-        ?? [global.commandContext.monsterAlignmentCacheMove, global.commandContext.monsterAlignmentCacheSpecialLevel];
+        ?? [commandContext.monsterAlignmentCacheMove, commandContext.monsterAlignmentCacheSpecialLevel];
     align_shift_cache([Number(cachedOn), game._sp_levchn.find(lev => special && `level:${ledger_no(lev.dlevel)}` === special) ?? null]);
     for (const part of Object.values(parts)) if (part.entities) restoreEntityRecords(part, ctx);
-    game.migrating_mons = monChain.dec(global.ordering.migratingMonsters, ctx);
-    game.mydogs = monChain.dec(global.ordering.followersInTransit, ctx);
-    _gm_migrating().migrating_objs = objChain.dec(global.ordering.migratingObjects, ctx);
+    game.migrating_mons = monChain.dec(ordering.migratingMonsters, ctx);
+    game.mydogs = monChain.dec(ordering.followersInTransit, ctx);
+    _gm_migrating().migrating_objs = objChain.dec(ordering.migratingObjects, ctx);
     // The port reads punishment through both the global and hero worn-slot views.
     game.uball = game.u.uball; game.uchain = game.u.uchain;
     // worn.c:setworn tracks worn items with oc_oprop == 0 in u.uprops[0].extrinsic.
@@ -1120,8 +1125,7 @@ export async function importPortableSave(record) {
     game.iflags.terrain_typ = MAX_TYPE;
     // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
     for (const k of Object.keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(k)) delete game[k];
-    await redrawWithoutLearning(global, ctx, activeMons, colors, symbols,
-        savedTty?.visionClear, savedTty?.visionPointers, savedTty?.colorSlot);
+    await redrawWithoutLearning(global, ctx, activeMons, colors, symbols, savedTty);
     // Supplied drawn glyphs already resolve reflections, including
     // hallucinations. Suspend live overlays through the first input paint
     // to avoid resolving the same reflection twice.
@@ -1143,7 +1147,7 @@ export async function importPortableSave(record) {
     }
     if (presentation?.statusTimeShown != null) await showStatusTime(Number(presentation.statusTimeShown));
     restoreMessageHistory(global.history, presentation?.messageWindow);
-    const pendingToplineMove = global.commandContext.extensions?.[PENDING_TOPLINE_MOVE];
+    const pendingToplineMove = commandContext.extensions?.[PENDING_TOPLINE_MOVE];
     // A standing message's move is not the resumable action's fallback clock.
     if (pendingToplineMove !== undefined || resumableCommandWork(game))
         game._topl_move = pendingToplineMove == null ? null : Number(pendingToplineMove);

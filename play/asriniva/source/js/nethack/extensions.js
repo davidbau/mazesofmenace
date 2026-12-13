@@ -46,11 +46,13 @@ function readManifest(record) {
 // Route both to the native game currently replaying this session.
 const recordedHosts = new Set(['hero', 'moves', 'objects_at', 'monsters', 'monsterAt', 'monster.current', 'monster.inventory', 'map.getmap', 'map.isLit', 'map.permuteRectangles', 'rn2', 'displayRn2', 'markPrize', ...recordedAsyncActions]);
 
+const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
+
 // Creation accepts named types. Monster specs can also contain booleans and inventory records.
 function plainArguments(value, method, depth = 0) {
     if (typeof value === 'string') return method !== 'map.permuteRectangles';
     if (typeof value === 'boolean') return method === 'monster.create' || method === 'des.trap';
-    if (typeof value === 'number') return Number.isSafeInteger(value) && !Object.is(value, -0);
+    if (typeof value === 'number') return integer(value);
     if (!value || typeof value !== 'object' || depth >= (method === 'monster.create' ? 4 : 3)) return false;
     const array = Array.isArray(value);
     if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
@@ -64,29 +66,40 @@ function plainArguments(value, method, depth = 0) {
     });
 }
 
+function argumentCheck(method) {
+    if (!recordedHosts.has(method)) return () => false;
+    if (['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method))
+        return args => plainArguments(args, method);
+    if (method === 'monster.transfer')
+        return a => a.length === 4 && typeof a[1] === 'string' && integer(a[0]) && integer(a[2]) && integer(a[3]);
+    if (method === 'monster.remove')
+        return a => integer(a[0]) && (a.length === 1 || a.length === 2 && typeof a[1] === 'boolean');
+    if (['monster.name','sendObject','setLock'].includes(method))
+        return a => integer(a[0]) && typeof a[1] === 'string'
+            && (a.length === 2 || method === 'setLock' && a.length === 3 && (a[2] === null || typeof a[2] === 'boolean'));
+    if (['pline','yn','passage'].includes(method))
+        return a => a.length === 1 && typeof a[0] === 'string';
+    const text = ['map.setDescription','map.setStructure','map.setTerrain'].includes(method);
+    return args => {
+        for (const arg of args)
+            if (arg !== null && !integer(arg) && !(text && typeof arg === 'string')) return false;
+        return true;
+    };
+}
+
 function routeMethods(api, current, scope, id, prefix = '') {
     return Object.fromEntries(Object.entries(api).map(([name, value]) => {
         const method = prefix + name;
         if (typeof value !== 'function')
             return [name, routeMethods(value, () => current()[name], scope, id, method + '.')];
-        const known = recordedHosts.has(method), asynchronous = recordedAsyncActions.includes(method);
-        const structured = ['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method);
+        const asynchronous = recordedAsyncActions.includes(method);
+        const accepts = argumentCheck(method);
         return [name, (...args) => {
             if (!scope.playback && !scope.history?.recording) return current()[name](...args);
-            const supported = known && (structured ? plainArguments(args, method)
-                : method === 'monster.transfer' ? args.length === 4 && typeof args[1] === 'string'
-                    && [args[0],args[2],args[3]].every(n => Number.isSafeInteger(n) && !Object.is(n,-0))
-                : method === 'monster.name' || method === 'sendObject' ? args.length === 2 && Number.isSafeInteger(args[0]) && !Object.is(args[0], -0) && typeof args[1] === 'string'
-                : method === 'monster.remove' ? Number.isSafeInteger(args[0]) && !Object.is(args[0], -0)
-                    && (args.length === 1 || args.length === 2 && typeof args[1] === 'boolean')
-                : method === 'setLock' ? Number.isSafeInteger(args[0]) && !Object.is(args[0], -0) && typeof args[1] === 'string'
-                    && (args.length === 2 || args.length === 3 && (args[2] === null || typeof args[2] === 'boolean'))
-                : ['pline','yn','passage'].includes(method) ? args.length === 1 && typeof args[0] === 'string'
-                : args.every(arg => arg === null || (typeof arg === 'string' && ['map.setDescription','map.setStructure','map.setTerrain'].includes(method))
-                    || Number.isSafeInteger(arg) && !Object.is(arg, -0)));
+            const supported = accepts(args);
             if (scope.playback) {
                 if (!supported) scope.playback.unsupported();
-                const result = scope.playback.consume(id, method, callbackArguments(method, args));
+                const result = scope.playback.consume(id, method, callbackArguments(args));
                 return asynchronous ? Promise.resolve(result) : result;
             }
             if (!supported) scope.history?.discard();
@@ -135,13 +148,11 @@ export function createExtensionCatalogue(modules = []) {
         for (const id of ids) {
             const choice = byId.get(id);
             if (!choice) report?.(`mods: no extension named '${id}'`);
-            else if (!enabled.has(id)) {
-                if (choice.replaces && branches.has(choice.replaces)) {
-                    report?.(`mods: '${id}' replaces the same branch as '${branches.get(choice.replaces)}'`);
-                } else {
-                    enabled.add(id);
-                    if (choice.replaces) branches.set(choice.replaces, id);
-                }
+            else if (choice.replaces && branches.has(choice.replaces))
+                report?.(`mods: '${id}' replaces the same branch as '${branches.get(choice.replaces)}'`);
+            else {
+                enabled.add(id);
+                if (choice.replaces) branches.set(choice.replaces, id);
             }
         }
     }
@@ -214,7 +225,7 @@ export function createExtensionCatalogue(modules = []) {
         parseOption(text, report) {
             const match = /^(!?mods)(?:\s*[:=]\s*(.*))?$/i.exec(text);
             if (!match) return false;
-            const ids = (match[2] ?? '').toLowerCase().split(/[ +]+/).filter(Boolean);
+            const ids = [...new Set((match[2] ?? '').toLowerCase().split(/[ +]+/).filter(Boolean))];
             explicit = match[1][0] !== '!' && ids.length > 0;
             if (!explicit) select(defaults);
             else select(ids.length === 1 && ids[0] === 'none' ? [] : ids, report);

@@ -101,7 +101,7 @@ export class CMemory {
         const block = this.live.get(address);
         if (!block) throw new RangeError('Invalid or repeated C memory free');
         // Restoring a deleted original entry also requires its original Map order.
-        if (this.commandAllocationChanges && !this.commandAllocationChanges.added.delete(address))
+        if (this.commandAllocationChanges?.added.delete(address) === false)
             this.commandAllocationChanges = undefined;
         this.live.delete(address);
         const previous=this.available,released={address,capacity:block.capacity};
@@ -115,6 +115,7 @@ export class CMemory {
         if (!block) throw new RangeError('Invalid C memory realloc');
         if (!Number.isSafeInteger(size) || size < 0 || size > this.maximumBytes) return 0;
         if (size === 0) { this.free(address); return 0; }
+        if (size === block.size) return address;
         if (size <= block.capacity) {
             const changes = this.commandAllocationChanges;
             if (changes && !changes.added.has(address) && !changes.resized.has(block))

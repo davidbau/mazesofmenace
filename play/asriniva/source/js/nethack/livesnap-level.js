@@ -71,12 +71,16 @@ const bits=Object.entries({wallNonDiggable:8,wallNonPassable:16,doorTrapped:16,f
 const doors={doorway:0,broken:1,open:2,closed:4,locked:8};
 
 const terrainFormats=[];
-function writeTerrainFlags(typ,val){
+function writeTerrainFlags(typ,val,booleans=bits){
     let format=terrainFormats[typ];
     if(!format){
-        const fields=new Set();
-        const mask=readTerrainFlags(typ,0,key=>fields.add(key));
-        format=terrainFormats[typ]={fields,mask};
+        const fields=new Set(), required=[];
+        // Non-default fields at zero flags encode real choices, including north and moat.
+        const mask=readTerrainFlags(typ,0,(key,value,zero)=>{
+            fields.add(key);
+            if(value!==zero)required.push(key);
+        });
+        format=terrainFormats[typ]={fields,mask,required};
     }
     function named(key,mask){
         if(!format.fields.has(key))throw TypeError('Invalid Livesnap terrain field '+key);
@@ -84,14 +88,15 @@ function writeTerrainFlags(typ,val){
     }
     const residue=val('terrainTransitionResidue',0);
     if(residue & format.mask)throw TypeError('Terrain transition residue overlaps named terrain flags');
+    for(const key of format.required)
+        if(val(key)==null)throw TypeError('Missing Livesnap '+key);
     const door=val('doorState');
-    if(typ===23 ? !door : door && (typ!==14 || door!=='locked'))
+    if(door && typ!==23 && (typ!==14 || door!=='locked'))
         throw TypeError('Invalid door state for Livesnap terrain');
     let flags=residue;
     const wallMode=val('wallMode');
-    if(wallMode==null && format.fields.has('wallMode'))throw TypeError('Missing Livesnap wall mode');
     if(wallMode!=null)flags|=named('wallMode',wallMode);
-    for(const [key,mask] of bits)if(val(key,false))flags|=named(key,mask);
+    for(const [key,mask] of booleans)if(val(key,false))flags|=named(key,mask);
     if(door)flags|=doors[door];
     for(const key of ['drawbridgeDirection','drawbridgeSubstrate','ladderDirection','iceOrigin']){
         const value=val(key);
@@ -115,11 +120,11 @@ export function writeSavedTerrain(state){
 
 const orientedTerrain=typ=>(typ>=1&&typ<=12)||typ===14||typ===19||typ===22||typ===23||typ===34;
 
+const mapColumns=grid=>Array.from({length:80},(_,x)=>grid[x]);
+
 export function readMap(level, lastSeen) {
     const width=80,height=21, columns={},memory={};
-    const locations=level.locations;
-    const tiles=Array.from({length:width},(_,x)=>locations[x]);
-    const seen=Array.from({length:width},(_,x)=>lastSeen[x]);
+    const tiles=mapColumns(level.locations), seen=mapColumns(lastSeen);
     for(let y=0;y<height;y++)for(let x=0;x<width;x++) {
         const tile=tiles[x][y], i=y*width+x, typ=tile.typ, flags=tile.flags;
         const secret=typ===14;
@@ -148,9 +153,8 @@ export function readMap(level, lastSeen) {
 export function writeMap(level, lastSeen, map) {
     if (map.width !== 80 || map.height !== 21 || map.cellOrder !== 'row-major-yx')
         throw Error('Unsupported NetHack map dimensions or cell order');
-    const locations=level.locations;
-    const tiles=Array.from({length:map.width},(_,x)=>locations[x]);
-    const seen=Array.from({length:map.width},(_,x)=>lastSeen[x]);
+    const booleans=bits.filter(([key])=>map.columns[key]);
+    const tiles=mapColumns(level.locations), seen=mapColumns(lastSeen);
     for(let y=0;y<21;y++)for(let x=0;x<80;x++){
         const j=80*y+x,tile=tiles[x][y];
         const val=(key,zero)=>map.columns[key]?.[j]??zero;
@@ -161,7 +165,7 @@ export function writeMap(level, lastSeen, map) {
             || (val('fountainBlessed') && typ!==28) || (val('graveDisturbed') && typ!==31))
             throw TypeError('Invalid orientation for Livesnap terrain');
         tile.horizontal=Number(orientation==='horizontal'||val('fountainBlessed',false)||val('graveDisturbed',false));
-        tile.flags=writeTerrainFlags(typ,val);
+        tile.flags=writeTerrainFlags(typ,val,booleans);
         if(val(typ===14?'digDownAllowed':'arborealSecretDoor',false)) throw TypeError('Invalid digging flag for Livesnap terrain');
         tile.candig=Number(val(typ===14?'arborealSecretDoor':'digDownAllowed',false));
         tile.lit=Number(val('lit',false));tile.waslit=Number(val('wasLit',false));

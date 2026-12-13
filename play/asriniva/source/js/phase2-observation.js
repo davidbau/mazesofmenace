@@ -1,4 +1,4 @@
-import { DEC_TO_UNICODE } from './terminal.js';
+import { DEC_TO_UNICODE } from './dec-graphics.js';
 
 // The recorder emits SGR, cursor-forward runs and DEC shift-in/shift-out.
 export function decodeFrame({ screen, cursor: [col, row] }) {
@@ -9,7 +9,8 @@ export function decodeFrame({ screen, cursor: [col, row] }) {
         if (control === 'C') {
             x += Number(params) || 1;
         } else if (control === 'm') {
-            for (const n of params.split(';').map(Number)) {
+            for (const part of params.includes(';') ? params.split(';') : [params]) {
+                const n = Number(part);
                 if (n === 0) { color = 'default'; attr = 0; }
                 else if (n === 1) attr |= 2;
                 else if (n === 4) attr |= 4;

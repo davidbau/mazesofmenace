@@ -54,25 +54,24 @@ applyPrototypeAliases(name,prototype,'termcap');return prototype;});
     });
     for(const [name,value]of Object.entries(layout))if(name.startsWith('constwidth_')){const k=name.slice(11);env[k]=Number(value)===8?(Number(layout['constsigned_'+k])?BigInt.asIntN(64,BigInt(layout[k])):BigInt.asUintN(64,BigInt(layout[k]))):Number(layout['constsigned_'+k])?Number(BigInt.asIntN(32,BigInt(layout[k]))):Number(BigInt.asUintN(32,BigInt(layout[k])));}
     for(const [name,sch]of Object.entries(schemas))for(const f of sch.fields)if(!f.bit&&width(f.d)!==Number(layout['width_'+name+'_'+f.name]))throw Error('Review changed TERMCAP field width: '+name+'.'+f.name);
-    CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr,Boolean(scope?.fixed && services.nativeOwner));
+    const fixedGlobals=Boolean(scope?.fixed && services.nativeOwner);
+    CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr,fixedGlobals);
     // One live storage region, shared with every existing pointer/record view.
     // Reacquire at routine boundaries and after callbacks which may grow memory.
     const screenGlobal=globals.findIndex(g=>g.name==='nomux_buf');
     const cellKind=names.indexOf('nomux_cell');
     const attributeGlobals=['nomux_fg_cur','nomux_attr_cur','nomux_decgfx_cur'].map(name=>globals.findIndex(g=>g.name===name));
-    const fixedGlobals=Boolean(scope?.fixed && services.nativeOwner);
     let screenViews;
     env.nomuxScreenViews=()=>{
+        if(fixedGlobals && screenViews && screenViews.bytes.buffer===scope.memory?.buffer)return screenViews;
         const at=addr(services.global(screenGlobal)),buffer=services.heap().buffer;
         if(!screenViews||screenViews.bytes.buffer!==buffer||screenViews.address!==at){
             if(Number(layout.nomux_cellSize)!==4)throw Error('Review changed NOMUX cell size');
             for(let i=0;i<4;i++)if(addr(services.address(cellKind,at,i))-at!==i)
                 throw Error('Review changed NOMUX cell field offset '+i);
-            screenViews={attributes:[],address:at,bytes:new Uint8Array(buffer,at,24*80*4),signed:new Int8Array(buffer,at,24*80*4),heap8:new Int8Array(buffer)};
+            screenViews={address:at,bytes:new Uint8Array(buffer,at,24*80*4),signed:new Int8Array(buffer,at,24*80*4),heap8:new Int8Array(buffer)};
         }
-        if(!fixedGlobals || !screenViews.attributes.length){
-            for(const [i,global] of attributeGlobals.entries()) screenViews.attributes[i]=addr(services.global(global));
-        }
+        screenViews.attributes=attributeGlobals.map(i=>addr(services.global(i)));
         return screenViews;
     };
     if(services.nativeOwner&&typeof services.nativeFrameCapture==='function'&&typeof services.nativeMarkerKind==='function')env.captureNativeFrame=createNativeFrameCapture(env,namespace,services);
