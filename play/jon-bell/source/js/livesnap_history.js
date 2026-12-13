@@ -97,15 +97,14 @@ export function restoreMessageHistory(history, messageWindow) {
     const decodeLine = line => ({ ...line, text: nativeText.dec(line.text) });
     const msgs = history.messages.map(decodeLine);
     const standing = history.pendingMessage && decodeLine(history.pendingMessage);
-    const shown = messageWindow?.currentMessages?.join('\n') ?? '';
-    // Input will file a displayed standing line, including a prompt whose
-    // answer is already in the saved text. A recalled line may cover the
-    // real standing message, in which case we must file that message now.
-    const answered = !!standing && !!shown && standing.text !== shown && standing.text.startsWith(shown);
-    const filedAtNextKey = standing?.text === shown || answered;
+    // Trim before tty hard wrapping so padding cannot push the next row down.
+    const shown = messageWindow?.currentMessages?.join('\n').replace(/ +(?=\n|$)/g, '') ?? '';
     // a ring that is not full yet has an oldest-at-next-write entry only as a checkpoint's copy of the standing line
     const copied = history.oldestAtNextWrite && msgs.length < game.iflags.msg_history;
-    const lines = [...msgs.slice(copied ? 1 : 0), ...standing && !filedAtNextKey ? [standing] : []];
+    // As after ^P, the window is paint only. Restore the logical buffer
+    // from HistoryState even when the same text happens to be visible.
+    const lines = msgs.slice(copied ? 1 : 0);
+    if (standing) lines.push(standing);
     // Use an unwrapped buffer only when exporting it reproduces the exact saved text.
     const unwrap = s => {
         const flat = s.replace(/\n/g, ' ');
@@ -116,13 +115,12 @@ export function restoreMessageHistory(history, messageWindow) {
         _ckptToplMove: copied ? nullableInt64.dec(msgs[0].move) : null,
         _msg_history: lines.map(l => unwrap(l.text)),
         _getlin_hist: new Set([...copied ? [msgs[0]] : [], ...lines].map(l => l.text).filter(t => t.length >= 80 && unwrap(t) === t)),
-        _ckptToplHistoryLength: lines.length + Number(filedAtNextKey),
+        _ckptToplHistoryLength: lines.length,
         _msg_moves: lines.map(l => nullableInt64.dec(l.move)),
         _topl_move: nullableInt64.dec(standing?.move ?? null),
         _toplEmptyAfterSuppress: !standing, _pending_message: shown,
-        _topl_answered: answered ? standing.text : null,
         _topl_suppress_once: !!shown && !standing,
-        _topl_history_recall: shown && standing && !filedAtNextKey ? shown : null,
+        _topl_history_recall: shown && standing ? shown : null,
         _msg_ring_imported: msgs.length >= Math.max(game.iflags.msg_history | 0, 20),
         _prevmsg: nativeText.dec(history.repeatSuppressionMessage),
         gamelog: history.gameLog.map(e => decode(GAME_LOG_ENTRY, {}, e, {})),

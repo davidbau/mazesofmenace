@@ -52,7 +52,8 @@ import { NUMMONS, MONS, MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MATTK, MONS_
 import { ext_types, isString, intRange } from './ext_host.js';
 import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN } from './objnam.js';
-import { appendModuleArtifactExcludedFromRandomGeneration } from './artifact.js';
+import './artifact.js';
+import { OC_COST } from './oc_cost_data.js';
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 
 const NROFARTIFACTS = ARTILIST.length;
@@ -180,7 +181,9 @@ function registerArtifact(mod, spec) {
     if (!isPlain(spec.name) || !within(spec.cost, 0, 100000)
         || ARTILIST.some((other) => other.name.toLowerCase() === spec.name.toLowerCase()))
         type_error(spec.id);
-    appendModuleArtifactExcludedFromRandomGeneration(spec, object, type);
+    ARTILIST.push({ name: spec.name, otyp: object.like, mod_id: object.id,
+        cost: BigInt(spec.cost ?? object.cost ?? OC_COST[object.like]) });
+    ARTI_NOGEN.add(type.index);
     return type;
 }
 

@@ -44,7 +44,8 @@ const A_WIS = 2;
 const A_DEX = 3;
 const A_CON = 4;
 const A_CHA = 5;
-import { A_MAX, MAXULEV, newLevelGains } from './const.js';
+import { A_MAX } from './const.js';
+import { MAXULEV, newLevelGains } from './const.js';
 export { newLevelGains };
 /* u.acurr.a[] and u.amax.a[] are stored in DISPLAY order by init_attr()
  * in u_init.js: [St=0, Dx=1, Co=2, In=3, Wi=4, Ch=5].  Every function

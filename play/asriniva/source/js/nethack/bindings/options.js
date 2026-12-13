@@ -29,7 +29,16 @@ export function createOptionsEnvironment(services,suppliedLayout){
    if(!Array.isArray(value)||value.length>count)throw Error('OPTIONS initializer array '+t);
    value.forEach((v,i)=>initialize(at+i*stride,base,v));return;
   }
-  if(!t.includes('*')&&(t.startsWith('struct ')||t.startsWith('union '))){const name=t.replace(/^(struct|union) /,''),fields=schema.schema[name].fields;if(!Array.isArray(value)||value.length!==fields.length)throw Error('OPTIONS initializer record '+t);value.forEach((v,i)=>{const f=fields[i];if(f.canonical.includes('[')||f.canonical.startsWith('struct '))initialize(env.field(at,name,f.name).address,f.canonical,v);else env.field(at,name,f.name).value=v;});return;}
+  if(!t.includes('*')&&(t.startsWith('struct ')||t.startsWith('union '))){
+   const name=t.replace(/^(struct|union) /,''),fields=schema.schema[name].fields,kind=kinds.indexOf(name);
+   if(!Array.isArray(value)||value.length!==fields.length)throw Error('OPTIONS initializer record '+t);
+   value.forEach((v,i)=>{
+    const f=fields[i];
+    if(f.canonical.includes('[')||f.canonical.startsWith('struct '))initialize(env.field(at,name,f.name).address,f.canonical,v);
+    else services.write(kind,ptr(at),i,BigInt.asUintN(64,BigInt(v)));
+   });
+   return;
+  }
   env.cell(at,t).value=value;
  };
  env.zero=(at,size)=>services.heap().fill(0,ptr(at),ptr(at)+size);

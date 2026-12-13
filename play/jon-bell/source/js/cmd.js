@@ -184,7 +184,8 @@ import { exit_nhwindows } from './rawterm.js';
 import { ROLE_RANKS, rank_of_roleidx, role_index_by_name } from './rank_data.js';
 import { qt_pager, com_pager, find_quest_artifact, ldrname, bind_cmdmod } from './questpgr.js';
 import { checkfile_lookup, dbase_entry_lines, checkfile_entries } from './data_base.js';
-import { applyModuleMapDescriptionToFarlookTarget } from './pager.js';
+import './pager.js';
+import { map_landmark } from './display.js';
 import { howmonseen } from './vision.js';
 import { collectScreenDescriptionClasses } from './display.js';
 import { pager_warning_classes } from './display.js';
@@ -15361,6 +15362,8 @@ function _tree_class_description(tg, dglyph) {
              needsLook: classes.needsLook };
 }
 
+const NOT_MAP_SYMBOLS = 'self monster object invisible warning swallowed-interior unexplored unreconnoitered'.split(' ');
+
 /* Farlook of a square an extension module describes (phase2/extensions/
  * API.md, api.des.map_description): where a map symbol is shown, the module's
  * text stands in place of the symbol's own explanation, and of lookat()'s
@@ -15368,7 +15371,10 @@ function _tree_class_description(tg, dglyph) {
  * is the own symbol's character, drawn in the landmark symbol's character set. */
 async function _do_look_lookat(x, y) {
     const target = await native_lookat(x, y);
-    return applyModuleMapDescriptionToFarlookTarget(target, x, y);
+    const text = game.level.mapdesc?.[`${x},${y}`]?.text, loc = game.level.at(x, y);
+    const isNothing = target?.kind === 'nothing' && game.level.at(x, y)?.remembered_glyph?.cmap !== 20;
+    return !text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind) ? target
+        : { ...target, glyphDec: map_landmark(loc, x, y, null, loc.disp_cmap)?.decgfx ?? target.glyphDec, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
 }
 
 async function native_lookat(x, y) {

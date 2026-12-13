@@ -3101,11 +3101,13 @@ async function m_calcdistress(mtmp) {
  * square may now harm; terrain_effects() acts on it in the monster phase. */
 export function maybe_set_terrain_effects(mtmp) {
     const mdat = mtmp.data;
-    const aloft = (p) => ((p.mflags1 & M1_FLY_ML) !== 0 || p.mlet === S_EYE_ML || p.mlet === S_LIGHT_ML)
-        && !(mtmp === game.u.usteed && (Flying() || Levitation()));
     if (is_pool_or_lava(mtmp.mx, mtmp.my) || Is_waterlevel(game.u.uz) || game.level.at(mtmp.mx, mtmp.my)?.typ === FOUNTAIN) {
-        for (const [ok, bit] of [[aloft, nonflyer_vs_liquid], [_cant_drown_ml, candrown_vs_liquid]]) {
-            if (ok(mdat)) continue;
+        for (const [ok, bit] of [
+            [() => ((mdat.mflags1 & M1_FLY_ML) !== 0 || mdat.mlet === S_EYE_ML || mdat.mlet === S_LIGHT_ML)
+                && !(mtmp === game.u.usteed && (Flying() || Levitation())), nonflyer_vs_liquid],
+            [() => (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0, candrown_vs_liquid]
+        ]) {
+            if (ok()) continue;
             game.pending_terrain_effects |= bit;
             mtmp.mstate |= bit;
         }
@@ -3156,8 +3158,6 @@ const M1_AMPHIBIOUS_ML = 0x00000200; /* C monflag.h */
  * const.js export is the same 0x02. */
 const RLOC_MSG_ML = 0x02;
 
-const _cant_drown_ml = (ptr) =>
-    (ptr.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0;
 
 async function minliquid_core(mtmp) {
     const ptr = mtmp && mtmp.data;

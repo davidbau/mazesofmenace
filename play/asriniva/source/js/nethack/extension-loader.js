@@ -4,7 +4,7 @@ import { encodeFileBytes } from './game-files.js';
 
 let instance = 0;
 function resolvePath(from, request) {
-    if (typeof request !== 'string' || !/^\.\.?\/[A-Za-z0-9_./-]+\.mjs$/.test(request))
+    if (typeof request !== 'string' || !/^\.\.?\/[A-Za-z0-9_./-]*\.mjs$/.test(request))
         throw Error('Expected a relative .mjs import in ' + from);
     const parts = from.split('/').slice(0, -1);
     for (const part of request.split('/')) {

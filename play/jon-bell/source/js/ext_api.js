@@ -31,8 +31,8 @@ import { hurtle } from './dothrow.js';
 import { In_W_tower_wz as In_W_tower } from './dochug.js';
 import { obj_extract_self, place_object, mksobj, weight, bless, curse, unbless, uncurse, add_to_migration, add_to_container } from './mkobj.js';
 import { hold_another_object, useup, useupf, update_inventory, freeinv } from './invent.js';
-import { christen_monst } from './do_name.js';
-import { nameAndDiscoverCreatedModuleArtifact, exist_artifact } from './artifact.js';
+import { christen_monst, oname } from './do_name.js';
+import { discover_artifact, exist_artifact } from './artifact.js';
 import { _artiexist, The, aobjnam } from './objnam.js';
 import { obfree } from './shk.js';
 import { schedule_goto } from './do.js';
@@ -57,7 +57,7 @@ import { isok, IS_DOOR, IS_WALL, ACCESSIBLE, TEMP_LIT, In_endgame, In_sokoban, A
     FOUNTAIN, THRONE, SINK, ALTAR, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED,
     COLNO, ROWNO, OBJ_INVENT, W_WEP, W_SWAPWEP, W_QUIVER,
     MIGR_RANDOM, MIGR_NOBREAK, MIGR_EXACT_XY, LR_UPTELE, NO_MINVENT, MM_NOMSG, MM_ANGRY, GP_AVOID_MONPOS,
-    ACH_SOKO_PRIZE, SYM_PCHAR } from './const.js';
+    ACH_SOKO_PRIZE, SYM_PCHAR, ONAME_LEVEL_DEF, ONAME_KNOW_ARTI } from './const.js';
 import * as SPLEV from './sp_lev.js';
 import { l_selection_fillrect } from './nhlsel.js';
 import { LuaTable } from './lua/interp.js';
@@ -432,7 +432,9 @@ const OPERATIONS = {
             }
             // Clear a kept-artifact entry so oname() accepts and stamps ONAME_LEVEL_DEF.
             delete existence[artifact.index];
-            await nameAndDiscoverCreatedModuleArtifact(obj, artifact);
+            await oname(obj, artifact.name, ONAME_LEVEL_DEF | ONAME_KNOW_ARTI);
+            obj.dknown = obj.known = obj.rknown = 1;
+            discover_artifact(artifact.index);
         }
         if (x !== undefined) {
             place_object(obj, x, y);

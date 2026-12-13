@@ -74,9 +74,11 @@ export function done2()
             C.u.usleep = 0;
         }
 
-        if (abandon_tutorial)
+        if (abandon_tutorial) {
+            C.readTutorialDecor?.();
             C.schedule_goto(C.u.ucamefrom, C.UTOTYPE_ATSTAIRS,
                           "Resuming regular play.", 0);
+        }
         return C.ECMD_OK;
     }
 

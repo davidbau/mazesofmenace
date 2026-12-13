@@ -171,7 +171,8 @@ import { exercise_steed, rider_cant_reach, stucksteed } from './steed.js'; // re
 import { random_teleport_level, rloco } from './teleport.js'; // relocate-fns
 import { peek_timer, spot_stop_timers, start_timer, stop_timer } from './timeout.js'; // relocate-fns
 import { blow_up_landmine, climb_pit, deltrap, feeltrap, fill_pit, float_up, immune_to_trap, into_vs_onto, launch_obj, mintrap, reset_utrap, seetrap, sokoban_guilt, uteetering_at_seen_pit } from './trap.js'; // relocate-fns
-import { menu_heading_text, show_obj_syms } from './tty_menu.js'; // relocate-fns
+import { menu_heading_text } from './tty_menu.js';
+import { show_obj_syms } from './tty_menu.js'; // relocate-fns
 import { DEADMONSTER, do_attack, mon_nam, more_experienced, stumble_onto_mimic } from './uhitm.js'; // relocate-fns
 import { Blind as _vision_Blind, cansee, couldsee, vision_recalc } from './vision.js'; // relocate-fns
 import { use_skill, uwep_skill_type, weapon_descr } from './weapon.js'; // relocate-fns

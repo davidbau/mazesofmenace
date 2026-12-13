@@ -48,14 +48,15 @@ export function captureStashes(env, ledger) {
     }
     (env.departedStashes ??= new Map()).set(levelId, rows);
 }
-function resolveStashes(env) {
+function resolveStashes(env, forDisclosure = false) {
     const G=gameGlobals(env), u=G('u','struct you'), level=G('svl').level;
+    const includeRetained = forDisclosure && u.uz.dnum === G('svd').dungeon_topology.d_astral_level.dnum;
     const result=[];
     for (const stash of declarations(env)) {
         const {id,dest,levelId}=stash;
-        let box=find(env,G('gm').migrating_objs,id);
+        let box=includeRetained && find(env,G('gm').migrating_objs,id);
         if (box && box.ox===dest.dnum && box.oy===dest.dlevel) {
-            result.push({...stash,box,migrating:true});
+            result.push({...stash,box});
             continue;
         }
         const active=u.uz.dnum===dest.dnum && u.uz.dlevel===dest.dlevel;
@@ -77,8 +78,9 @@ function stopTimers(env, obj, active) {
     for (let sub=obj.cobj;sub;sub=sub.nobj) stopTimers(env,sub,active);
 }
 export function retainEndgameStashes(env) {
-    for (const {box,active,dest,migrating} of resolveStashes(env)) {
-        if (migrating) continue;
+    // discard_migrations examines each migrating object once after this transfer.
+    const retained = env.retainedStashIds = new Set();
+    for (const {box,active,dest} of resolveStashes(env)) {
         stopTimers(env,box,active);
         env.resolve('maybe_reset_pick')(Number(box));
         if (active) env.resolve('obj_extract_self')(Number(box));
@@ -88,12 +90,12 @@ export function retainEndgameStashes(env) {
         box.ox=box.omigr_from_dnum=dest.dnum;
         box.oy=box.omigr_from_dlevel=dest.dlevel;
         box.owornmask=0n; // MIGR_RANDOM
+        retained.add(box.o_id);
     }
 }
 export function isRetainedStash(env,obj) {
-    return declarations(env).some(({id,dest}) => obj.o_id===id
-        && obj.ox===dest.dnum && obj.oy===dest.dlevel && isContainer(env,obj.otyp));
+    return env.retainedStashIds?.delete(obj.o_id);
 }
 export function endStashAddresses(env) {
-    return env.finalStashAddresses ??= resolveStashes(env).map(({box})=>Number(box));
+    return env.finalStashAddresses ??= resolveStashes(env,true).map(({box})=>Number(box));
 }

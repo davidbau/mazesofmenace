@@ -29,19 +29,6 @@ import { obfree } from './shk.js'; // relocate-fns
 import { MAXSPELL } from './spell.js'; // relocate-fns
 import { setnotworn, setworn } from './worn.js'; // relocate-fns
 
-export function get_table_boolean_opt(args, name, defval) {
-    const value = args.get(name);
-    if (value == null) return defval;
-    if (typeof value === 'boolean') return value ? 1 : 0;
-    if (value === 0 || value === 1) return value;
-    if (typeof value === 'string') {
-        const word = value.toLowerCase();
-        if (['true', 'yes'].includes(word)) return 1;
-        if (['false', 'no'].includes(word)) return 0;
-    }
-    throw new Error('Expected a boolean');
-}
-
 // C nhlua.c get_lua_version(): the bundled Lua's version, without starting an interpreter.
 let lua_ver = '', lua_copyright = '';
 /* Whether get_lua_version() has run in this game, for a Livesnap record. */
@@ -90,16 +77,6 @@ export async function nhl_done(L) {
 
 // ASTs are read-only code; interpreter environments hold the per-game values.
 const luaAstCache = new Map();
-function luaAst(source) {
-    let ast = luaAstCache.get(source);
-    if (!ast) {
-        ast = parse(tokenize(source));
-        if (luaAstCache.size === 8) luaAstCache.delete(luaAstCache.keys().next().value);
-    }
-    luaAstCache.delete(source);
-    luaAstCache.set(source, ast);
-    return ast;
-}
 
 export async function nhl_loadlua(L, name) {
     /* dat_content() is called OUTSIDE any catch on purpose: a "this name
@@ -110,7 +87,14 @@ export async function nhl_loadlua(L, name) {
         await impossible('nhl_loadlua: Error opening (%s)', name);
         return false;
     }
-    await L.run(luaAst(source));
+    let ast = luaAstCache.get(source);
+    if (!ast) {
+        ast = parse(tokenize(source));
+        if (luaAstCache.size === 8) luaAstCache.delete(luaAstCache.keys().next().value);
+    }
+    luaAstCache.delete(source);
+    luaAstCache.set(source, ast);
+    await L.run(ast);
     return true;
 }
 
@@ -337,6 +321,19 @@ export function get_table_mapchr_opt(args, name, defval) {
     if (typ === INVALID_TYPE)
         throw new Error('Erroneous map char');
     return typ;
+}
+
+export function get_table_boolean_opt(args, name, defval) {
+    const value = args.get(name);
+    if (value == null) return defval;
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    if (value === 0 || value === 1) return value;
+    if (typeof value === 'string') {
+        const word = value.toLowerCase();
+        if (['true', 'yes'].includes(word)) return 1;
+        if (['false', 'no'].includes(word)) return 0;
+    }
+    throw new Error('Expected a boolean');
 }
 
 // get_table_option: map string through allowed list → index (like luaL_checkoption)

@@ -24,7 +24,7 @@ import { COST_BRKLCK, TIMEOUT } from './const.js';
 import { bhp_is_lava as is_lava, verbalize } from './cmd.js';
 import { is_pool } from './look.js';
 import { hliquid } from './do_name.js';
-import { touch_artifact, moduleArtifactProtectedFromForceDestruction } from './artifact.js';
+import { touch_artifact } from './artifact.js';
 import { untrap_at, cmdq_add_ec, cmdq_add_dir, ysimple_name } from './cmd.js';
 import { set_msg_xy } from './pline.js';
 import { ext_door, ext_obj, ext_own_object_hook, ext_pick_lock } from './ext_host.js';
@@ -916,7 +916,7 @@ export async function forcelock() {
     /* C lock.c:252 — breakchestlock(box, destroyit), destroyit = !picktyp && !rn2(3). */
     const destroyit = !x.picktyp && !rn2(3);
     /* a module's artifact box is never destroyed: its lock breaks */
-    const protectedModuleArtifact = moduleArtifactProtectedFromForceDestruction(box);
+    const protectedModuleArtifact = ext_obj(box) && box.oartifact;
     await breakchestlock(box, destroyit && !protectedModuleArtifact);
     reset_pick();
     return 0;

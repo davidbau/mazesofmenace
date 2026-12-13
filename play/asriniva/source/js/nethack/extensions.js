@@ -5,7 +5,7 @@ import { installExtensions } from './extension-state.js';
 export { buildExtensionImports } from './extension-loader.js';
 
 const moduleId = /^[a-z][a-z0-9_-]{1,31}$/;
-const sourcePath = /^(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+\.mjs$/;
+const sourcePath = /^(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]*\.mjs$/;
 
 function isObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);

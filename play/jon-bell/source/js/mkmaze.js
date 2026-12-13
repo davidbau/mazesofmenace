@@ -828,8 +828,7 @@ export async function fumaroles() {
 
 /* C mkmaze.c: svx.xmin / svy.ymin / svx.xmax / svy.ymax, set by
  * setup_waterlevel() and read by the gbxmin/gbymin/gbxmax/gbymax macros. */
-let _wl_xmin = 3, _wl_xmax = 78;
-let _wl_ymin = 1, _wl_ymax = 20;
+let _wl_xmin = 3, _wl_ymin = 1, _wl_xmax = 78, _wl_ymax = 20;
 // The outer rectangle belongs to the runtime. Bubbles bounce one cell
 // inside it. Livesnap waterLevel.bounds stores these inclusive limits.
 export function bubbleBounceBounds([xmin, ymin, xmax, ymax]) {

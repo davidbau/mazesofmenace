@@ -148,7 +148,7 @@ export function ext_configure(jsModules = []) {
         try { json = JSON.parse(files['module.json']); } catch { refuse('bad module.json'); }
         if (!json || typeof json !== 'object') refuse('bad module.json');
         for (const [field, valid] of Object.entries(MODULE_JSON))
-            if (!valid(json[field])) refuse(`bad module.json "${field}"`);
+            if (!valid(json[field])) refuse(`bad module.json "${field}"` + (field === 'replaces' ? `: ${JSON.stringify(json[field])}` : ''));
         for (const field of Object.keys(json))
             if (!Object.hasOwn(MODULE_JSON, field)) refuse(`extra module.json "${field}"`);
         if (json.id !== id || json.entry !== entry) refuse('id/entry mismatch');
@@ -278,7 +278,7 @@ export async function ext_load() {
         try {
             const { ext_api, ext_provides } = await import('./ext_api.js');
             check_api_uses(listed.files, ext_provides);
-            const mod = { ...listed, ...await import(module_entry_url(listed.files, listed.entry)), listeners: {} };
+            const mod = { ...await import(module_entry_url(listed.files, listed.entry)), ...listed, listeners: {} };
             if (typeof mod.install !== 'function') throw new Error('no install(api)');
             if (mod.definition) check_definition(mod);
             for (const [name, build] of Object.entries(mod.levels ?? {}))

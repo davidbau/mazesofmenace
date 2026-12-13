@@ -9,10 +9,10 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
     const level = G('svl').level;
     const asObject = pointer => pointer && views.record('struct obj', Number(pointer));
 
-    function findIn(list, id) {
+    function findIn(list, id, field = 'o_id') {
         for (let obj=list; obj; obj=obj.nobj) {
-            if (obj.o_id === id) return obj;
-            const nested = obj.cobj && findIn(obj.cobj,id);
+            if (obj[field] === id) return obj;
+            const nested = obj.cobj && findIn(obj.cobj,id,field);
             if (nested) return nested;
         }
     }
@@ -123,8 +123,19 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             } else {call('obj_extract_self',Number(obj));call('obfree',Number(obj),0);}
         } else if (carried) call('useup',Number(obj));
         else call('useupf',Number(obj),1n);
-        if (info) for (const flag of originFlags) info[flag]=0;
+        if (info && !artifactInPlay(artifact)) for (const flag of originFlags) info[flag]=0;
         return true;
+    }
+    function artifactInPlay(artifact) {
+        const gm = G('gm');
+        const carries = list => findIn(list,artifact.cIndex,'oartifact');
+        if ([G('gi').invent,level.objlist,level.buriedobjlist,gm.migrating_objs].some(carries)) return true;
+        for (const head of [level.monlist,gm.migrating_mons,gm.mydogs])
+            for (let m=head; m; m=m.nmon) if (carries(m.minvent)) return true;
+        const current = 'level:'+call('ledger_no',G('u','struct you').uz.address);
+        for (const [id,part] of env.livesnapLevels ?? [])
+            if (id !== current && Object.values(part.entities?.objects ?? {}).some(o => o.artifact === artifact.key)) return true;
+        return false;
     }
     const blessing={blessed:'bless',uncursed:'uncurse',cursed:'curse'};
     function objectType(owner, spec) {
@@ -163,7 +174,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (artifact) {
             const name=literal(definition.name);
             const info=artifactState(artifact.cIndex);
-            if (info.exists && originFlags.some(flag=>info[flag])) {call('obfree',Number(obj),0);return null;}
+            if (info.exists && (originFlags.some(flag=>info[flag]) || artifactInPlay(artifact))) {call('obfree',Number(obj),0);return null;}
             if (info.exists) info.exists=0; // Reclaim an artifact previously kept by the module.
             obj=asObject(call('oname',Number(obj),name,layouts.artifact.ONAME_LEVEL_DEF|layouts.artifact.ONAME_KNOW_ARTI));
             obj.dknown=obj.known=obj.rknown=1;

@@ -39,7 +39,8 @@ import { weight } from './weight.js';
 // @ts-nocheck — js sibling imports.
 import { rn2 } from './rnd.js';
 import { game, wizard } from './gstate.js';
-import { paranoid_query, yn_function } from './cmd.js';
+import { paranoid_query } from './cmd.js';
+import { yn_function } from './cmd.js';
 import { vfsReadFile, vfsWriteFile, vfsDeleteFile } from './storage.js';
 import { savelev } from './save.js';
 import { encode_save_graph, decode_save_graph } from './save_graph.js';

@@ -465,23 +465,6 @@ export function set_uasmon() {
     g.gw.were_changes = 0;
 }
 
-/* C polyself.c:206 uasmon_light(old_light) — move the hero's light source to
- * the form set_uasmon() has just installed. */
-function uasmon_light(old_light) {
-    const youmonst = game.youmonst;
-    let new_light = emits_light(youmonst.data);
-
-    if (old_light !== new_light) {
-        if (old_light)
-            del_light_source(LS_MONSTER, monst_to_any(youmonst));
-        if (new_light === 1)
-            ++new_light; /* otherwise it's undetectable */
-        if (new_light)
-            new_light_source(game.u.ux, game.u.uy, new_light, LS_MONSTER,
-                             monst_to_any(youmonst));
-    }
-}
-
 // ── C polyself.c:735 polymon(mntmp) — make a mntmp monster of the player. ──────
 // Returns 1 on success, 0 if the form is genocided.
 function mon_nam_poly(mon) {
@@ -1574,6 +1557,23 @@ export const POLY_CONTROLLED = 0x01;
 const POLY_MONSTER = 0x02;
 const POLY_REVERT = 0x04;
 const POLY_LOW_CTRL = 0x08;
+
+/* C polyself.c:206 uasmon_light(old_light) — move the hero's light source to
+ * the form set_uasmon() has just installed. */
+function uasmon_light(old_light) {
+    const youmonst = game.youmonst;
+    let new_light = emits_light(youmonst.data);
+
+    if (old_light !== new_light) {
+        if (old_light)
+            del_light_source(LS_MONSTER, monst_to_any(youmonst));
+        if (new_light === 1)
+            ++new_light; /* otherwise it's undetectable */
+        if (new_light)
+            new_light_source(game.u.ux, game.u.uy, new_light, LS_MONSTER,
+                             monst_to_any(youmonst));
+    }
+}
 
 export async function polyself(psflags) {
     const g = game;

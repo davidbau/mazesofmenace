@@ -37,7 +37,8 @@ import { doname_with_cgender, doname_with_price_and_cgender, puzzling_index } fr
 import { CORPSTAT_MALE, CORPSTAT_FEMALE, ismnum } from './const.js';
 import { map_menu_cmd } from './options.js'; // relocate-fns
 import { set_cursor, topline_more_loop } from './read.js'; // relocate-fns
-import { menu_heading_text, show_obj_syms } from './tty_menu.js'; // relocate-fns
+import { menu_heading_text } from './tty_menu.js';
+import { show_obj_syms } from './tty_menu.js'; // relocate-fns
 import { getObjFromGetobj, instapetrify as instapetrify_eat } from './cmd.js'; // relocate-fns
 import { body_part } from './polyself.js';
 import { HAND } from './const.js'; // relocate-fns

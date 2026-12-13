@@ -36,7 +36,8 @@ import { _topl_stash_result, newsym, newsym_force, flush_screen, obj_to_glyph, m
 import { pline, Norep, You_see, You, Your, You_cant } from './pline.js';
 import { pline_with_more, build_window_screen, tty_window_offx, menu_search_case, menu_fullscreen_frame } from './com_pager.js';
 import { money_cnt } from './hack.js';
-import { menu_heading_text, show_obj_syms } from './tty_menu.js';
+import { menu_heading_text } from './tty_menu.js';
+import { show_obj_syms } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
 import { autokey, pick_lock, u_have_forceable_weapon } from './lock.js';
 import { getdir } from './cmd.js';

@@ -175,7 +175,8 @@ import { onscary } from './monmove.js';
 import { which_armor } from './worn.js';
 import { ENV } from './hostenv.js';
 import { nhgetch } from './input.js';
-import { raw_print, reset_raw_mode } from './rawterm.js';
+import { raw_print } from './rawterm.js';
+import { reset_raw_mode } from './rawterm.js';
 import { get_configfile, config_error_secure } from './cfgfiles.js';
 import { config_error_init, config_error_done } from './cfgfiles.js';
 import { dobjsfree, clear_splitobjs } from './mkobj.js';
@@ -189,7 +190,8 @@ import { MONS, S_EEL_FF, _uasmon_mlet } from './fastforward.js';
 import { mcalcmove } from './mon.js'; // relocate-fns
 import { depth as dungeon_depth } from './dungeon.js'; // relocate-fns
 import { makemon } from './makemon.js'; // relocate-fns
-import { msgtype_type, parseNethackrc } from './options.js';
+import { msgtype_type } from './options.js';
+import { parseNethackrc } from './options.js';
 import { obj_sanity_check } from './mkobj.js'; // relocate-fns
 import { levl_sanity_check, you_sanity_check } from './wizcmds.js'; // relocate-fns
 import { levitation_dialogue, slip_or_trip } from './timeout.js'; // relocate-fns

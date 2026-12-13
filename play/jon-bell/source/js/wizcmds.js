@@ -1063,7 +1063,8 @@ import { PM_GRID_BUG } from './pm.generated.js'; // relocate-fns
 import { float_vs_flight } from './polyself.js'; // relocate-fns
 import { make_deaf, make_glib, make_hallucinated, make_sick, make_slimed, make_stoned, make_stunned, make_vomiting } from './potion.js'; // relocate-fns
 import { do_mapping } from './detect.js'; // relocate-fns
-import { TtyMenu, menu_heading_text, show_obj_syms } from './tty_menu.js'; // relocate-fns
+import { TtyMenu, menu_heading_text } from './tty_menu.js';
+import { show_obj_syms } from './tty_menu.js'; // relocate-fns
 import { menucolor_text } from './coloratt.js';
 import { menucolor_row } from './coloratt.js';
 import { get_feature_notice_ver } from './version.js'; // relocate-fns

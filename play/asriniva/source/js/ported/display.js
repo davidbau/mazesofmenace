@@ -2425,7 +2425,8 @@ export function show_glyph(x, y, glyph, redraw = undefined)
     /*
      * Check for bad positions and glyphs.
      */
-    if (Number(!(C.isok(x, y)))) {
+    // The full redraw visits only playable coordinates.
+    if (!redraw && !C.isok(x, y)) {
         let text = C.literal("");
         let offset = C.i32((-1));
         /* column 0 is invalid, but it's often used as a flag, so ignore it */
@@ -2529,8 +2530,11 @@ export function show_glyph(x, y, glyph, redraw = undefined)
     /* without UNBUFFERED_GLYPHINFO defined the glyphinfo values are buffered
        alongside the glyphs themselves for better performance, increased
        buffer size */
-    const appearance = redraw && !monsterGlyph(glyph)
-        ? (redraw.appearances[glyph] ??= glyphAppearance(x, y, glyph, 0)) : glyphAppearance(x, y, glyph, 0);
+    let appearance = redraw?.appearances[glyph];
+    if (!appearance) {
+        appearance = glyphAppearance(x, y, glyph, 0);
+        if (redraw && !monsterGlyph(glyph)) redraw.appearances[glyph] = appearance;
+    }
     const cell = C.display_address_instance_globals_g_gbuf(C.gg)
         + (y * 80 + x) * C.sizes["gbuf_entry"];
     // cls() gave every cell the same starting bytes and marked every row dirty.

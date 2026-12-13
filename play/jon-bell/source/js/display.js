@@ -179,7 +179,8 @@ import { is_pool_or_lava } from './dbridge.js';
 import { cosmic_display_push_owner as cosmic_push_owner_real, cosmic_display_pop_owner as cosmic_pop_owner_real, pushRngLogEntry, getRngLog } from './rng.js';
 import { rn2_on_display_rng } from './rnd.js';
 import { nhgetch } from './input.js';
-import { raw_print, reset_raw_mode } from './rawterm.js';
+import { raw_print } from './rawterm.js';
+import { reset_raw_mode } from './rawterm.js';
 import { near_capacity } from './hack.js';
 import { describe_level_buf, on_level } from './dungeon.js';
 import { update_inventory, is_youmonst } from './mhitm.js';
@@ -6700,11 +6701,6 @@ function _statusLine1Raw() {
      * so the physical status rows stay blank for the whole game. */
     if (!u || game.iflags?.status_updates === false)
         return '';
-    /* C botl.c:260 — bot() paints only when iflags.status_updates; with
-     * OPTIONS=!status_updates nothing ever reaches the tty status window,
-     * so both rows stay blank for the whole game. */
-    if (game.iflags?.status_updates === false)
-        return '';
     // C ref: botl.c:58-60 — capitalize first letter of plname
     const rawName = game.plname || 'Hero';
     const name = (rawName.length > 0 && rawName[0] >= 'a' && rawName[0] <= 'z')
@@ -6800,11 +6796,6 @@ function _statusLine2Parts() {
     /* C botl.c:259-260 bot(): nothing is painted while !iflags.status_updates,
      * so the physical status rows stay blank for the whole game. */
     if (!u || game.iflags?.status_updates === false)
-        return null;
-    /* C botl.c:260 — bot() paints only when iflags.status_updates; with
-     * OPTIONS=!status_updates nothing ever reaches the tty status window,
-     * so both rows stay blank for the whole game. */
-    if (game.iflags?.status_updates === false)
         return null;
     // C ref: botl.c:bot2() — gold via money_cnt(gi.invent); Xp: always shows level;
     //   /exp shown only when showexp set; T: (turn count) shown only when time set.
@@ -8007,8 +7998,6 @@ function _status_temp_hilites(row, cells) {
         ..._STATUS_BOT_FIELDS,
         ...extraEntries,
     ];
-    const tm = /\sT:(\d+)/.exec(row);
-    const rowMoves = tm ? +tm[1] : (game.moves | 0);
     for (const [fname, re, span, valOf, preMatched] of fields) {
         const m = preMatched ?? re.exec(row);
         if (!m) continue;
@@ -8080,6 +8069,8 @@ function _status_temp_hilites(row, cells) {
         /* A frozen row (a --More-- frame holding the pline-time paint, its T:
          * behind svm.moves) predates the bot() eval that already saw the newer
          * value; repainting it is not a change. */
+        const tm = /\sT:(\d+)/.exec(row);
+        const rowMoves = tm ? +tm[1] : (game.moves | 0);
         const frozen = botField && rowMoves < (game.moves | 0);
         let chg = frozen ? 0
             : fname === 'experience' && h.percentSlots ? 0
@@ -8479,10 +8470,6 @@ function _status_rows3_pinned() {
     const pinned = game._inMovemonMore ? game._paintedSnapshot?.botl?.row3 : undefined;
     return _statusRows3(pinned);
 }
-function clearShrinkingStatuslines3ConditionTail(row, finalx, previousFinalx) {
-    return !previousFinalx || finalx < previousFinalx ? row.slice(0, finalx) : row;
-}
-
 export function _statusRows3(pinnedRow) {
     const p = _statusLine2Parts();
     const l1 = _statusLine1();
@@ -8614,7 +8601,7 @@ function _statusRow3(p, row1, row2, extras) {
         st.fields[f.id] = { x: f.x, text: f.text };
     }
     /* wintty.c:5251-5255: erase the tail only when finalx shrinks. */
-    row = clearShrinkingStatuslines3ConditionTail(row, finalx, st.finalx);
+    if (!st.finalx || finalx < st.finalx) row = row.slice(0, finalx);
     st.finalx = finalx;
     st.seq = seq;
     st.signature = signature;

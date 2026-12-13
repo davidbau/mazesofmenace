@@ -116,6 +116,7 @@ export function restoreUtf8Shadow(env, bytes, cells) {
 
 export const overlapRowExtension = 'org.nethack.tty-overlapping-status-row';
 const overlapOffset=21*80*4;
+export const combinationRecallExtension = 'org.nethack.tty-combination-recall';
 export const inactiveMessageRowExtension = 'org.nethack.tty-inactive-message-row';
 export const statusHighlightsExtension = 'org.nethack.tty-status-highlights';
 export const displayedGoldExtension = 'org.nethack.tty-displayed-gold';
@@ -289,6 +290,9 @@ export function readPresentation(env,history,screen) {
     if(i.wc2_petattr!==7)mapWindow.petHighlightAttribute=attrs[i.wc2_petattr];
     if(i.wc2_statuslines===3)displayOptions.statusLines='three';
     const extensions={};
+    const capacity=Number(window.rows), cursor=Number(window.maxrow);
+    if (history.messages.length===capacity && cursor!==1%capacity)
+        extensions[combinationRecallExtension]={messagesUntilWrap:(capacity-cursor)%capacity};
     transferStatusOptions(env,displayOptions,false,extensions);
     transferMenuOptions(env,displayOptions,false,extensions);
     if(i.hilite_delta)displayOptions.statusHighlightTurns=Number(i.hilite_delta);
@@ -380,6 +384,12 @@ export function writePresentation(env, presentation, global, writeSlot) {
     let cursor=ring.length;
     if(ring.length===cap)cursor=1%cap;
     else if(ring.length && h.oldestAtNextWrite)cursor--;
+    if (Object.hasOwn(presentation?.extensions??{},combinationRecallExtension)) {
+        const state=presentation.extensions[combinationRecallExtension], wrap=state?.messagesUntilWrap;
+        if (!Number.isInteger(wrap) || wrap<0 || wrap>=cap || ring.length!==cap || Object.keys(state).length!==1)
+            throw Error('Invalid Livesnap combination message recall');
+        cursor=(cap-wrap)%cap;
+    }
     if(writeSlot!==undefined){
         if(writeSlot>=cap)throw Error('Message history write slot exceeds tty capacity');
         cursor=writeSlot;

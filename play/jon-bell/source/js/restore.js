@@ -31,7 +31,8 @@ import { In_hell, Is_branchlev, on_level, assign_level, ledger_no } from './dung
 import { deltrap } from './trap.js';
 import { restore_cham, hide_monst, hideunder, set_ustuck } from './mon.js';
 import { restore_luadata, l_nhcore_call, NHCORE_RESTORE_OLD_GAME } from './nhlua.js';
-import { regions_rest_snapshot, regions_copy_snapshot } from './region.js';
+import { regions_rest_snapshot } from './region.js';
+import { regions_copy_snapshot } from './region.js';
 import { restore_timer_order, restore_timers_level, run_timers } from './timeout.js';
 import { mon_catchup_elapsed_time } from './dog.js';
 import {

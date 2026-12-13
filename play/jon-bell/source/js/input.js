@@ -133,7 +133,8 @@ export async function nhgetch() {
         game._prevmsg_next = null;
     if (game._pending_message && !_suppressHist) {
         let text = String(game._pending_message);
-        if (text.endsWith('--More--'))
+        // A recalled line can itself end in the literal text --More--.
+        if (text !== game._topl_history_recall && text.endsWith('--More--'))
             text = text.slice(0, -8);
         /* C topl.c:538-539 tty_yn_function rewrites gt.toplines as prompt + answer. */
         if (game._topl_answered && game._topl_answered.startsWith(text)) {

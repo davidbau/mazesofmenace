@@ -291,7 +291,7 @@ class Session {
         // Restored message rows are already displayed. They owe no new more().
         const messageWindow = presentation?.messageWindow;
         game._importedMessageWindow = game._pending_message ? { ...messageWindow,
-            currentMessages: [game._pending_message.replace(/ +(?=\n|$)/g, '')] } : messageWindow;
+            currentMessages: [game._pending_message] } : messageWindow;
         game._topl_show_only = game._pending_message;
         this.nhGame._beforeChargen = this.record = null;
         this.onFirstPrompt = () => {

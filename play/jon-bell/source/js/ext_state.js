@@ -49,8 +49,8 @@ export function ext_storable(key, value) {
         return value;
     }
     if (value == null || typeof value === 'boolean') return value ?? null;
-    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-    if (Array.isArray(value) && !value.length) return [];
+    // JSON writes -0 as 0. Even an empty array can supply its own toJSON.
+    if (typeof value === 'number') return Number.isFinite(value) ? value || 0 : null;
     const clone = JSON.parse(JSON.stringify(value));
     function check(name, member, depth) {
         // Fast-path UTF-16 length <= STRING_LIMIT before counting code points.

@@ -213,9 +213,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             // The abandoned future may have changed private JS variables.
             // Reconstruct them from the inputs to each accepted callback.
             if ((moduleScope.entries[index] || Object.hasOwn(entry,'value')) && moduleScope.entries[index] !== entry) {
-                // Only a pending Redo scope can bring the old module callbacks back.
-                if (!redoScope && alternateRuntime?.scope) alternateRuntime = undefined;
                 function restartScope() {
+                    if (!redoScope && alternateRuntime?.scope) alternateRuntime = undefined;
                     if (moduleScope === redoScope && (recentCommands.size || spacedCommands.size)) {
                         // This input may still cancel or redo. Keep the original
                         // runtime and its checkpoints together until it commits.
@@ -242,6 +241,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     suspend(buildExtensionImports(knownSelection.selected).then(namespaces =>
                         catalogue.reconstruct(original, namespaces, prefix, identities ?? env.savedExtensionState)).then(fresh => {
                         if (redoScope) redoRuntime = { shared: catalogue, opened };
+                        // Reconstruction verified this callback prefix and shared the checkpoint's state maps.
+                        if (!redoScope && alternateRuntime?.scope) {
+                            const count = alternateRuntime.command.extensionIndex;
+                            if (alternateRuntime.scope === original && count <= index && alternateRuntime.last === prefix[count - 1]) {
+                                alternateRuntime.scope = fresh;
+                                alternateRuntime.navigationOnly = true;
+                            } else alternateRuntime = undefined;
+                        }
                         moduleScope = fresh;
                     }, restartScope));
                 }
@@ -489,6 +496,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             || (nearer && alternate.point.end >= (replayPointForInput()?.prefix.length ?? 0))) : nearer;
         if (switchRuntime) {
             alternateRuntime = retainRuntime(candidates, origin.end);
+            if (alternateRuntime && alternate.navigationOnly) alternateRuntime.navigationOnly = true;
             opened = alternate.opened;
             if (resumeModule) {
                 // The module's saved API wrappers route through the current native host.
@@ -671,10 +679,18 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return recorderKey(keys.charCodeAt(nextKey++));
     }
 
-    function enterCheckpoint(resumeModuleLoad = false) {
-        // An imported module game can supply names for later private restores. Always build its own native table.
-        if (!resumeModuleLoad && saved.enabledModules.length && !startupGlyphMemo.entries)
-            opened.program.environment.startupGlyphMemo = () => startupGlyphMemo.entries ? undefined : startupGlyphMemo;
+    function enterCheckpoint(resumeModuleLoad = false, reuseNames = false) {
+        if (!resumeModuleLoad && saved.enabledModules.length) {
+            opened.program.environment.startupGlyphMemo = () => {
+                if (!startupGlyphMemo.entries) return startupGlyphMemo;
+                if (reuseNames) {
+                    // Skipping the first table build changes addresses written to native saves.
+                    reuseNames = false;
+                    alteredAllocationLayout = true;
+                    return startupGlyphMemo;
+                }
+            };
+        }
         restoreLivesnap(opened.program, saved, checkpoint, resumeModuleLoad);
         if (!keys.length) {
             phase = 'command';
@@ -700,13 +716,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
 
     function restart() { return runHistoricalCommands(restartNative); }
     function restartNative(tryEarlierPoint = true) {
-        // A binary-save rebuild must start from the original storage image.
+        // Rebuild native saves from the original storage image and allocation order.
+        const reuseNames = keys.length > 0 && !rebuildSave;
         if (rebuildSave) replayPoints = [];
         const restoredPrompt = !knownSelection && replayPoints.length && opened && lastRead && !lastRead.command
             && ((waiting.travelCursor && lastRead.inputEnd === keys.length - 1)
                 || (nextKey === keys.length - 1 && gameGlobals(opened.program.environment)('program_state','struct sinfo').gameover));
         // A provisional branch can need its own redo runtime. Drop the extra module tip before launching another game.
-        if (alternateRuntime?.scope && redoRuntime?.opened && alternateRuntime.opened !== redoRuntime.opened)
+        if (alternateRuntime?.navigationOnly || (alternateRuntime?.scope && redoRuntime?.opened && alternateRuntime.opened !== redoRuntime.opened))
             alternateRuntime = undefined;
         opened = retry = checkedRead = undefined;
         invalidateRetry();
@@ -830,7 +847,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 throw reachedRestoredCommand;
             return resumeCommand();
         }
-        if (checkpoint) return enterCheckpoint();
+        if (checkpoint) return enterCheckpoint(false, reuseNames);
         return opened.program.run(['-u', opened.name], { programName: 'nethack' });
     }
 
@@ -996,6 +1013,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 branchStart = null;
                 redoRuntime = redoCalls = redoScope = undefined;
             }
+            if (alternateRuntime?.navigationOnly) alternateRuntime = undefined;
             timeline = keys;
             if (storage && files === undefined) files = snapshotFiles();
             const boundary = { end: keys.length, turn, frame, files, rng, options: env.undoOptions() };

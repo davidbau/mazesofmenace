@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { reflectionBacking } from './livesnap-glyph.js';
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
 import { installPendingTransfer, pendingTransferExtension } from './extension-travel.js';
@@ -143,6 +144,8 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         ? part(manifest.presentation, 'presentation', 'nethack-livesnap-presentation-1') : undefined;
     requireValue(Object.keys(parts).length === seen.size, 'unlisted parts');
     validateDocuments(manifest,global,levels,presentation,privateLevelSchemas);
+    for (const part of [global, ...levels])
+        requireValue(isDeepStrictEqual(part.ruleset, manifest.ruleset), 'ruleset mismatch for ' + part.partId);
     const mapTty=presentation?.extensions?.[mapTtyExtension];
     if (mapTty!==undefined) {
         const range=(n,min,max)=>Number.isInteger(n) && n>=min && n<=max;
@@ -195,10 +198,11 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const ctx = global.commandContext;
     for (const counter of [global.time.moves, global.identity.heroSequence, ctx.lastBoulderPushMessageMove,
         ctx.lastMonsterCombatNoiseMove, ctx.lastWarningWailMove, ctx.lastShopkeeperFollowMessageMove,
-        ctx.lastShopkeeperPickComplaintMove ?? 0]) {
+        ctx.lastShopkeeperPickComplaintMove ?? 0, ...levels.map(level => level.lastActiveMove)]) {
         const value = BigInt(counter);
         requireValue(BigInt.asIntN(64, value) === value, 'turn counter outside native range');
     }
+    requireValue(parts[manifest.currentLevel].lastActiveMove === global.time.moves, 'current level last active move');
     const birth = global.time.birthDatetime;
     requireValue(new Date(birth).toJSON() === birth.replace('Z', '.000Z'), 'birth datetime');
     requireValue(global.time.elapsedSimulationSeconds === '0' && global.time.realTimeSeconds === '0', 'pinned clock counters');
@@ -217,6 +221,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     }
     for (const level of levels) {
         checkLevelAddress(level.identity);
+        requireValue(BigInt(level.lastActiveMove) <= BigInt(global.time.moves), 'level last active move is in the future');
         requireValue(level.levelId === manifest.currentLevel || level.waterLevel?.heroSteeringBubble == null,
             'steering bubble on an inactive level');
         requireValue(!level.map.columns.room?.some(id => id !== null && !own(level.rooms ?? {}, id)),

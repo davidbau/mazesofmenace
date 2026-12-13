@@ -77,6 +77,7 @@ export function enableEndLifecycle(environment, layouts) {
             const type = environment.extensionTypes.find('monster', index);
             return type && environment.extensions.installed.type('monster', type.key).killer;
         },
+        readTutorialDecor: () => resolve('rcfile_only_this_option')(layouts.options.opt_mention_decor),
         branchDisplayName: dnum => replacementBranchName(environment, dnum),
         extensionContainerBase: obj => environment.extensionTypes?.find('object',obj.otyp)?.baseIndex ?? obj.otyp,
         endStashAddresses: () => endStashAddresses(environment),

@@ -1062,7 +1062,7 @@ export function query_objlist(qstr, olist_p, qflags, pick_list, how, allow)
                     (printed_type_name = (C.i8(1)));
                 }
                 (C.field(any, "any", "a_obj").value = curr);
-                (tmpglyph = (((Number(C.i32(C.field((curr), "obj", "otyp").value) == C.STATUE)) ? ((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                (tmpglyph = C.moduleProjectileGlyph?.(curr) ?? (((Number(C.i32(C.field((curr), "obj", "otyp").value) == C.STATUE)) ? ((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
                     && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
                     || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value))))))))) ? (C.i32((((C.rn2_on_display_rng(C.NUMMONS))) + (((Number(!(C.rn2_on_display_rng(2)))) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : (C.i32((C.field((curr), "obj", "corpsenm").value + (((Number((C.i32((C.i32(C.field((curr), "obj", "spe").value) & 3))) == 1)) ? (((Number(!!(Number(!!(Number(C.i32(C.field((curr), "obj", "where").value) == 1)
                     && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((curr), "obj", "ox").value) * (8 * 21)) + Number(C.field((curr), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
@@ -3756,7 +3756,8 @@ export function tipcontainer_gettarget(box, cancelled, countOnly = false)
             C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
             (C.field(any, "any", "a_obj").value = (Number(!(exclude_it)) ? otmp : 0));
             C.variadic(114, buf, C.literal("%s%s"), (Number(!(exclude_it)) ? C.literal("") : C.literal("    ")), C.doname(otmp));
-            C.add_menu(win, C.nul_glyphinfo, any, C.i8((Number(!(exclude_it)) ? C.i32(C.field(otmp, "obj", "invlet").value) : 0)), C.i8(0), 0, clr, buf, 0);
+            C.map_glyphinfo(0,0,C.objectGlyph(otmp),0,glyphinfo);
+            C.add_menu(win, glyphinfo, any, C.i8((Number(!(exclude_it)) ? C.i32(C.field(otmp, "obj", "invlet").value) : 0)), C.i8(0), 0, clr, buf, 0);
         }
     }
     visitTargets(false);
@@ -3775,6 +3776,7 @@ export function tipcontainer_gettarget(box, cancelled, countOnly = false)
     C.variadic(115, buf, C.literal("on the %s"), C.surface(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value));
     C.add_menu(win, C.nul_glyphinfo, any, C.i8(45), C.i8(0), 0, clr, buf, 1);
     C.add_menu_str(win, C.literal(""));
+    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
     visitTargets(true);
     C.variadic(115, buf, C.literal("Where to tip the contents of %s"), C.doname(box));
     C.indirect(40, (C.field(C.windowprocs, "window_procs", "win_end_menu").value), win, buf);

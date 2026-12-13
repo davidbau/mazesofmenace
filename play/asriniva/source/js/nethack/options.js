@@ -272,6 +272,7 @@ export function enableOptions(environment, layouts) {
                 environment.needsExplicitOptionMarks = toggles => toggles && optionNames.some((name,i) =>
                     Object.hasOwn(toggles,name) && (!memory.HEAPU8[marks+i] || (go.opt_from_file && usesParser(i))));
                 environment.restoreConfigOptions = (names,toggles,parsed) => {
+                    environment.resolve('heed_this_option')(L.opt_mention_decor);
                     const selected = new Set(names);
                     // Deferred OPTIONS lines leave parseoptions in file mode until an interactive parse.
                     if (parsed) go.opt_from_file = 0;

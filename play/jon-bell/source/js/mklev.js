@@ -2242,23 +2242,6 @@ async function themeroom_fill_spider_nest(croom, difficulty) {
         await themeroom_des_trap(WEB, c.x, c.y, spider_on_web);
     }
 }
-/* themerms.lua "Meat" fill; des.object / des.monster place into coder->croom. */
-async function themeroom_fill_meat(croom, difficulty) {
-    const meats = ['meatball', 'meatball', 'meat ring', 'meat stick', 'enormous meatball'];
-    create_des_coder();
-    const coder = game.gc.coder, outer = coder.croom;
-    coder.croom = croom;
-    let i = 0;
-    for (let d = 0; d < 5; d++) i += nhlib_math_random_two_arg(1, 5);
-    while (i > 0) {
-        const idx = 1 + rn2(meats.length);
-        await lspo_object(meats[idx - 1]);
-        i -= idx;
-    }
-    if (difficulty > 8 && nhlib_percent(75))
-        await lspo_monster({ type: 'table', get: k => ({ id: 'flesh golem', waiting: true })[k] ?? null });
-    coder.croom = outer;
-}
 // C ref: themerms.lua themeroom_fill() lines 1009-1048
 // Reservoir-samples one fill from THEMEROOM_FILL_META using rn2().
 // Called immediately after des.room() creates the room (inside lspo_room in C).
@@ -2719,7 +2702,21 @@ async function themeroom_fill_rng(aroom, difficulty) {
             }
         }
         else if (pick.name === 'Meat') {
-            await themeroom_fill_meat(aroom, difficulty);
+            /* themerms.lua "Meat" fill; des.object / des.monster place into coder->croom. */
+            const meats = ['meatball', 'meatball', 'meat ring', 'meat stick', 'enormous meatball'];
+            create_des_coder();
+            const coder = game.gc.coder, outer = coder.croom;
+            coder.croom = aroom;
+            let i = 0;
+            for (let d = 0; d < 5; d++) i += nhlib_math_random_two_arg(1, 5);
+            while (i > 0) {
+                const idx = 1 + rn2(meats.length);
+                await lspo_object(meats[idx - 1]);
+                i -= idx;
+            }
+            if (difficulty > 8 && nhlib_percent(75))
+                await lspo_monster({ type: 'table', get: k => ({ id: 'flesh golem', waiting: true })[k] ?? null });
+            coder.croom = outer;
         }
     }
 }
