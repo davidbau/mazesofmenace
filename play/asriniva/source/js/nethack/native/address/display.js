@@ -1573,14 +1573,18 @@ function docrt_flags(refresh_flags)
      */
         const redraw = { appearances: Object.create(null), cleared: !nocls && !C.readInt8At(C.staticAddress("cls.in_cls")) };
         if(Number(!(nocls))) cls();
-        redraw.reflection = C.extensionReflection;
+        const reflect = C.extensionReflection;
         /* Only monster glyphs can change appearance with location during this pass. */
         const map = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
         const size = C.sizes["struct rm"];
         if (!drawingSuspended()) for (let x = 1; x < 80; x++) {
             let cell = map + x * 21 * size;
-            for (let y = 0; y < 21; y++, cell += size)
-                show_glyph(x, y, C.display_read_rm_glyph(cell), redraw);
+            for (let y = 0; y < 21; y++, cell += size) {
+                const glyph = C.readInt32At(cell); // struct rm starts with int glyph.
+                const shown = reflect?.(x,y,glyph) ?? glyph;
+                if (!redraw.blankMatches || shown !== C.GLYPH_UNEXPLORED_OFF)
+                    show_glyph(x, y, shown, redraw);
+            }
         }
         /* see what is to be seen */
         C.vision_recalc(0);
@@ -1720,8 +1724,7 @@ function show_glyph(x,y,glyph, redraw = undefined)
     let announce = false;
     /* don't process map glyphs when saving, restoring, or in_mklev */
     if (!redraw && drawingSuspended()) return;
-    glyph = (redraw ? redraw.reflection : C.extensionReflection)?.(x,y,glyph) ?? glyph;
-    if (redraw?.blankMatches && glyph === C.GLYPH_UNEXPLORED_OFF) return;
+    if (!redraw) glyph = C.extensionReflection?.(x,y,glyph) ?? glyph;
     //if (glyph == 3972 || glyph == 3988)
     //    __debugbreak();
     /*

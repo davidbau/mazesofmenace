@@ -14,7 +14,7 @@ import { COLNO, ROWNO, STONE, isok, is_pit, IS_DRAWBRIDGE, DB_DIR, TIMER_LEVEL, 
     xdir, ydir } from './const.js';
 import { worm_tail_cells, shift_worm_segs } from './worm.js';
 import {
-    show_glyph_cell, _show_remembered_glyph, flush_screen, flush_pending_messages, force_more_pages,
+    show_glyph_cell, _show_remembered_glyph, flush_screen, flush_pending_messages, force_more_pages, restore_command_topline,
     docrt, set_wall_state, GLYPHCLS_CMAP, GLYPHCLS_UNEXPLORED,
     S_STONE_C, S_ROOM_C, S_DARKROOM_C, S_CORR_C, S_LITCORR_C,
 } from './display.js';
@@ -81,11 +81,11 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     }
     for (const area of [...(level.rooms ?? []).filter((r) => r?.hx >= 0), game.updest, game.dndest]) {
         if (!area?.lx) continue;
-        [area.lx, area.ly] = shift([area.lx, area.ly]);
-        [area.hx, area.hy] = shift([area.hx, area.hy]);
+        relocate([area], 'lx', 'ly');
+        relocate([area], 'hx', 'hy');
         if (area.nlx) {
-            [area.nlx, area.nly] = shift([area.nlx, area.nly]);
-            [area.nhx, area.nhy] = shift([area.nhx, area.nhy]);
+            relocate([area], 'nlx', 'nly');
+            relocate([area], 'nhx', 'nhy');
         }
     }
     // Re-key the whole engraving chain in its original order, without random relocation
@@ -207,7 +207,11 @@ async function animateRectangles(rectangles, moves, offsets) {
     const images = rectangles.map((r, index) => ({
         index, from: cells(r), move: moves[index], drawn: [0, 0],
     })).filter(drawable);
-    if (!images.length) return;
+    if (!images.length) {
+        // No pre-animation flush. Leave the command's line for the final cls().
+        restore_command_topline();
+        return;
+    }
     // As display_nhwindow(WIN_MESSAGE, FALSE): a message still unseen is acknowledged first.
     if (game._pending_message || game._resultMessage) {
         await flush_pending_messages();

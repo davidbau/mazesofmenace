@@ -3,7 +3,7 @@ import {
     levelId, dungeonName, bitFlags, schema, enumOf, listOf, point, mapEntries, constant, mapSymbol,
     objectKey, monsterKey, alignMask, species, deferredFieldCodecs as lazy, mapped, historic,
     countedList, record, flag, bool, terrain, coord, roomId, encode, decode, orAbsent, nativeText,
-    prefixed, objChain, int64, moduleObjectTypeByKey,
+    prefixed, objChain, int64, moduleObjectTypeByKey, field,
 } from './livesnap_codecs.js';
 import { depth, ledger_no } from './dungeon.js';
 import { game } from './gstate.js';
@@ -40,8 +40,8 @@ const arrival = enumOf('migrationArrival'), track = listOf(point);
 const transitBit = bit => ({ enc: m => !!(m.mtrack[0].y & bit), dec: (w, ctx, m) => { m.mtrack[0].y |= w && bit; } });
 const MIGRATION = mapEntries(Object.entries({
     destinationLevel: { enc: m => levelId.enc({ dnum: m.mux, dlevel: m.muy }), dec: (w, ctx, m) => { ({ dnum: m.mux, dlevel: m.muy } = levelId.dec(w)); } },
-    arrivalMode: { enc: m => arrival.enc(m.mtrack[0].x), dec: (w, ctx, m) => { m.mtrack[0].x = arrival.dec(w); } },
-    preferredPosition: { enc: m => point.enc(m.mtrack[1]), dec: (w, ctx, m) => { m.mtrack[1] = point.dec(w); } },
+    arrivalMode: field('mtrack.0.x', arrival),
+    preferredPosition: field('mtrack.1', point),
     originLevel: {
         enc: (m, ctx) => levelAddress.enc({ dnum: m.mtrack[2].x, dlevel: m.mtrack[2].y }, ctx),
         dec: (w, ctx, m) => { ({ dnum: m.mtrack[2].x, dlevel: m.mtrack[2].y } = levelAddress.dec(w)); },

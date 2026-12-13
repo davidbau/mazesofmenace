@@ -43,7 +43,6 @@ export function createNativeRecordViews(environment) {
         arrays = new Map(),
         definitions = new Map(),
         viewDefinitions = new WeakMap(),
-        sharedDescriptors = new Map(),
         shapes = new Map(),
         recordTypes = new Map();
     const address = environment.address;
@@ -138,11 +137,12 @@ export function createNativeRecordViews(environment) {
         return kind ? arena.scalar(kind, p).get() : ctypes.load(type, p);
     }
 
-    function sharedDescriptor(type, name, field, slot) {
-        const key = definition(type).type + ':' + name;
-        if (sharedDescriptors.has(key)) return sharedDescriptors.get(key);
-        const scalar = ctypes.abiType(field.ctype.replace(new RegExp('\\s+' + name + '$'), '')),
-            offset = field.offset;
+    function fieldDeclaration(name, field) {
+        return field.ctype.replace(/\s+(\w+)$/, (suffix, word) => word === name ? '' : suffix);
+    }
+
+    function sharedDescriptor(field, slot, declared, scalar) {
+        const offset = field.offset;
         let result;
         if (field.bits !== undefined && field.shift + field.bits <= 32) {
             const bytes = Math.ceil((field.shift + field.bits) / 8),
@@ -187,7 +187,6 @@ export function createNativeRecordViews(environment) {
             };
         }
         if (!result && field.bits === undefined) {
-            const declared = field.ctype.replace(new RegExp('\\s+' + name + '$'), '');
             if (field.record || scalar.includes('[') || isRecord(scalar)) {
                 const nested = field.record ?? scalar,
                     size = field.record ? definition(field.record).size : undefined;
@@ -282,12 +281,11 @@ export function createNativeRecordViews(environment) {
                 }
             }
         }
-        sharedDescriptors.set(key, result);
         return result;
     }
 
     function descriptor(type, p, name, field) {
-        const declared = field.ctype.replace(new RegExp('\\s+' + name + '$'), ''),
+        const declared = fieldDeclaration(name, field),
             scalar = ctypes.abiType(declared),
             at = p + field.offset;
         if (field.bits !== undefined) {
@@ -356,14 +354,14 @@ export function createNativeRecordViews(environment) {
         };
     }
 
-    function shape(type, row) {
+    function shape(row) {
         if (shapes.has(row.type)) return shapes.get(row.type);
         const fields = Object.entries(row.fields).map(([name, field], slot) => {
-            const scalar = ctypes.abiType(field.ctype.replace(new RegExp('\\s+' + name + '$'), ''));
+            const declared = fieldDeclaration(name, field), scalar = ctypes.abiType(declared);
             return {
                 name,
                 field,
-                shared: sharedDescriptor(type, name, field, slot),
+                shared: sharedDescriptor(field, slot, declared, scalar),
                 counted: field.bits === undefined && !field.record && !scalar.includes('[') && !
                     isRecord(scalar) && scalar !== 'float' && scalar !== 'double'
             };
@@ -428,7 +426,7 @@ export function createNativeRecordViews(environment) {
         });
         if (!Object.hasOwn(out, Symbol.toPrimitive) && !Object.hasOwn(out, 'valueOf')) Object.defineProperty(
             out, Symbol.toPrimitive, { value: nativeStorageAddress });
-        const recordShape = shape(type, row);
+        const recordShape = shape(row);
         for (const { name, field, shared, counted }
             of recordShape.fields)
             if (!Object.hasOwn(out, name)) {

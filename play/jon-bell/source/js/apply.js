@@ -85,7 +85,10 @@ import { obj_extract_self as _objExtractSelf_useupf, bill_dummy_object, costly_a
 import { MKOBJ_OC_COLOR } from './mkobj_data.js'; // relocate-fns
 import { MKOBJ_OC_MAGIC, MKOBJ_OC_MATERIAL, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js'; // relocate-fns
 import { mkundead } from './mkroom.js'; // relocate-fns
-import { killed, see_monster_closeup, see_nearby_monsters, set_ustuck, wake_nearto, wakeup } from './mon.js'; // relocate-fns
+import {
+    killed, see_monster_closeup, see_nearby_monsters, set_ustuck, wake_nearto, wakeup,
+    run_pending_terrain_effects,
+} from './mon.js'; // relocate-fns
 import { can_blow as can_blow_real, can_blnd, poly_when_stoned } from './mondata.js'; // relocate-fns
 import { accessible, closed_door, monflee } from './monmove.js'; // relocate-fns
 import { observe_object } from './o_init.js'; // relocate-fns
@@ -123,7 +126,6 @@ import { mwelded, setuqwep, setuswapwep, setuwep, welded, wield_tool } from './w
 import { mon_adjust_speed, setnotworn } from './worn.js'; // relocate-fns
 import { dowrite } from './write.js'; // relocate-fns
 import { BlindedTimeout, HBlinded, _bhitm_wand_epilogue, _mon_reflects_zap as _um_mon_reflects, bhitm, bhito, bhitpile, get_obj_location, incr_HBlinded, make_blinded, obj_resists, release_hold, set_HBlinded, zappable, zapsetup, zapwrapup, zapyourself } from './zap.js'; // relocate-fns
-import { run_pending_terrain_effects } from './mon.js';
 
 // C ref: apply.c:3895-3905 maybe_dunk_boulders(x,y) — while x,y has lava or
 // water, dunk any boulder sitting there into it.  RNG-free (obj_extract_self

@@ -73,20 +73,19 @@ export function selection_clear(sel, val) {
 }
 
 /** C ref: selvar.c:65-85 — selection_clone: deep-copy a selectionvar */
-export function selection_clone(sourceSelection) {
-    const clonedSelection = {
-        wid: sourceSelection.wid,
-        hei: sourceSelection.hei,
-        bounds_dirty: sourceSelection.bounds_dirty,
+export function selection_clone(source) {
+    return {
+        wid: source.wid,
+        hei: source.hei,
+        bounds_dirty: source.bounds_dirty,
         bounds: {
-            lx: sourceSelection.bounds.lx,
-            ly: sourceSelection.bounds.ly,
-            hx: sourceSelection.bounds.hx,
-            hy: sourceSelection.bounds.hy,
+            lx: source.bounds.lx,
+            ly: source.bounds.ly,
+            hx: source.bounds.hx,
+            hy: source.bounds.hy,
         },
-        map: sourceSelection.map.slice(),
+        map: source.map.slice(),
     };
-    return clonedSelection;
 }
 
 /* set a point in a selection */

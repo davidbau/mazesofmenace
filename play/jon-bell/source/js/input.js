@@ -160,6 +160,8 @@ export async function nhgetch() {
             h.push(text);
         }
     }
+    // redotoplin leaves NEED_MORE even when ^P shows an older ring entry.
+    game._recalledTopline = game._topl_unacknowledged ? game._topl_history_recall : null;
     game._topl_history_recall = null;
     /* One pline's remember_topl decision is consumed by the commit key that
      * reads its line; a later pending writer (a prompt echo, an occupation

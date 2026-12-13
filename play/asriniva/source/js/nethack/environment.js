@@ -219,7 +219,9 @@ export function createStandaloneEnvironment(options = {}) {
         if (!entry || !counts[entry[0]]) return allocateFixedGlobal(name, bytes);
         const [group, type, length, offset = 0] = entry;
         const count = counts[group];
-        if (!Number.isSafeInteger(count) || count < 0 || length + count > (group === 'artifact' ? 128 : 32767))
+        // artiexist has one slot per ID including zero. artilist also has a terminator.
+        const remaining = group === 'artifact' ? 128 - extensionTables.artiexist[2] : 32767 - length;
+        if (!Number.isSafeInteger(count) || count < 0 || count > remaining)
             throw Error('Invalid extension ' + group + ' table size');
         const p = allocateFixedGlobal(name, bytes + count * ctypes.size(type));
         extensionTableLengths.set(p + offset, { type, length: length + count });

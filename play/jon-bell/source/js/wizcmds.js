@@ -1899,6 +1899,7 @@ export async function wiz_identify() {
          * without a separate flush_screen before the handler returns. */
         return ECMD_OK;
     }
+    await menu_entry_page();
     /* C invent.c:3227-3236 — Sprintf(prompt, "Debug Identify") with no
      * " -- unidentified..." suffix (unid_cnt == 0), then the one add_menu_str. */
     const windowLines = [
@@ -2356,6 +2357,7 @@ export async function wiz_intrinsic() {
             : propname;
         mlist.push({ str: buf, selectable: true, propIdx: i, prop: p });
     }
+    await menu_entry_page();
     const picks = await tty_menu_pick_any(mlist, 'Which intrinsics?', { menucolors: true });
     /* C: destroy_nhwindow(win) — the tty dismisses a full-screen menu by
      * redrawing the map underneath it. */

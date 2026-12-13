@@ -335,6 +335,7 @@ async function findone(zx, zy, found) {
     found.x = zx; found.y = zy; /* ft_cc, detect.c:1648 */
     const lev = game.level?.at(zx, zy);
     if (!lev) return;
+    const flash = glyph => flash_glyph_at(zx, zy, glyph, FOUND_FLASH_COUNT);
     let mtmp = m_at(zx, zy);
     const ttmp = t_at(zx, zy);
     /* C detect.c:1648: drop dead monsters / dormant guards. */
@@ -342,7 +343,7 @@ async function findone(zx, zy, found) {
         mtmp = null;
 
     if (lev.typ === SDOOR) {
-        await flash_glyph_at(zx, zy, cmap_glyph(lev.horizontal ? S_hcdoor : S_vcdoor), FOUND_FLASH_COUNT);
+        await flash(cmap_glyph(lev.horizontal ? S_hcdoor : S_vcdoor));
         /* C detect.c:1657-1662: cvt_sdoor_to_door → typ=DOOR; reveal. */
         cvt_sdoor_to_door(lev);
         recalc_block_point(zx, zy);
@@ -362,7 +363,7 @@ async function findone(zx, zy, found) {
         }
         found.num_sdoors++;
     } else if (lev.typ === SCORR) {
-        await flash_glyph_at(zx, zy, cmap_glyph(S_corr), FOUND_FLASH_COUNT);
+        await flash(cmap_glyph(S_corr));
         /* C detect.c:1663-1670: magic_map_background, then foundone. */
         lev.typ = CORR;
         unblock_point(zx, zy);
@@ -384,7 +385,7 @@ async function findone(zx, zy, found) {
 
     /* C detect.c:1672-1679: an unseen, non-statue trap is revealed. */
     if (ttmp && !ttmp.tseen && (ttmp.ttyp | 0) !== STATUE_TRAP) {
-        await flash_glyph_at(zx, zy, trap_to_glyph(ttmp), FOUND_FLASH_COUNT);
+        await flash(trap_to_glyph(ttmp));
         ttmp.tseen = 1;
         sense_trap(ttmp, zx, zy, 0);
         foundone(zx, zy, GLYPHCLS_TRAP);
@@ -394,7 +395,7 @@ async function findone(zx, zy, found) {
     if (lev.typ === DOOR
         && (lev.doormask & (D_CLOSED | D_LOCKED))
         && (lev.doormask & D_TRAPPED)) {
-        await flash_glyph_at(zx, zy, trap_to_glyph({ ttyp: TRAPPED_DOOR }), FOUND_FLASH_COUNT);
+        await flash(trap_to_glyph({ ttyp: TRAPPED_DOOR }));
         sense_trap({ tx: zx, ty: zy, ttyp: TRAPPED_DOOR, tseen: 1 }, zx, zy, 0);
         foundone(zx, zy, GLYPHCLS_TRAP);
         found.num_traps = (found.num_traps + 1) & 0xff;
@@ -409,12 +410,12 @@ async function findone(zx, zy, found) {
     /* C detect.c:1695-1721: hidden / unspottable monster. */
     if (mtmp && (!canspotmon(mtmp) || mtmp.mundetected || mtmp.m_ap_type)) {
         if (mtmp.m_ap_type) {
-            await flash_glyph_at(zx, zy, mon_to_glyph(mtmp), FOUND_FLASH_COUNT);
+            await flash(mon_to_glyph(mtmp));
             seemimic(mtmp); /* detect.c:1699: also unblocks a boulder-mimic's vision */
             found.num_mons++;
         } else if (mtmp.mundetected
                    && (is_hider(mtmp.data) || hides_under(mtmp.data) || mtmp.data?.mlet === S_EEL)) {
-            await flash_glyph_at(zx, zy, mon_to_glyph(mtmp), FOUND_FLASH_COUNT);
+            await flash(mon_to_glyph(mtmp));
             mtmp.mundetected = 0;
             newsym(zx, zy);
             found.num_mons++;
@@ -422,7 +423,7 @@ async function findone(zx, zy, found) {
         /* C5 detect.c:1712-1720 tests the remembered glyph, not the screen. */
         if (lev.remembered_glyph?.cls !== GLYPHCLS_INVIS) {
             if (!canspotmon(mtmp)) {
-                await flash_glyph_at(zx, zy, { ch: 'I', color: NO_COLOR, cls: GLYPHCLS_INVIS }, FOUND_FLASH_COUNT);
+                await flash({ ch: 'I', color: NO_COLOR, cls: GLYPHCLS_INVIS });
                 map_invisible(zx, zy);
                 found.num_invis++;
             }
@@ -430,7 +431,7 @@ async function findone(zx, zy, found) {
             found.num_kept_invis++;
         }
     } else if (unmap_invisible(zx, zy)) {
-        await flash_glyph_at(zx, zy, { ch: 'I', color: NO_COLOR, cls: GLYPHCLS_INVIS }, FOUND_FLASH_COUNT);
+        await flash({ ch: 'I', color: NO_COLOR, cls: GLYPHCLS_INVIS });
         found.num_cleared_invis++;
     }
 }

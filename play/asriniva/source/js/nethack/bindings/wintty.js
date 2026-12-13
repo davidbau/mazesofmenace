@@ -189,11 +189,11 @@ export function createWinttyEnvironment(services,L,state){
         if(type.includes('('))return ()=>dv().getBigUint64(at(),true);
         if(type.endsWith('*')){
             const target=canonical(type.slice(0,-1));
-            const pointer=()=>native.nativeArena.pointer(at());
+            const pointer=index=>native.nativeArena.pointer(at(index));
             if (!schema.records[target]) return pointer;
             let lastAddress, lastRecord;
-            return () => {
-                const address = pointer();
+            return index => {
+                const address = pointer(index);
                 if (address !== lastAddress) {
                     lastRecord = nativeRecord(address,target);
                     lastAddress = address;
@@ -219,7 +219,7 @@ export function createWinttyEnvironment(services,L,state){
     if(fixed){
         const wins=fixedGlobals.get('wins')(),glyphGraphics=fixedGlobals.get('gc')()+L.offset_struct_instance_globals_c_currentgraphics;
         const symbols=fixedGlobals.get('gs')()+L.offset_struct_instance_globals_s_symset;
-        C.windowAt=window=>nativeRecord(native.nativeArena.pointer(wins+window*8),'struct WinDesc');
+        C.windowAt=globalReader(window=>wins+window*8,'struct WinDesc *');
         C.currentGraphicsHandling=()=>{
             const graphics=dv().getInt32(glyphGraphics,true);
             return dv().getUint32(symbols+graphics*L.struct_symsetentry_size+L.offset_struct_symsetentry_handling,true);

@@ -120,6 +120,20 @@ function writePath(owner, path, value) {
     keys.reduce((at, key) => at[key] ??= {}, owner)[last] = value;
 }
 
+/** Apply a scalar codec to one path of the owner. */
+export const field = (path, codec) => ({
+    enc: (owner, ctx) => codec.enc(readPath(owner, path), ctx),
+    dec: (w, ctx, owner) => { writePath(owner, path, codec.dec(w, ctx)); },
+});
+/** A mask codec whose wire keys retain the order supplied on import. */
+export const orderedSet = (codec, path) => ({
+    enc: (v, ctx, owner) => inSavedOrder(codec.enc(v), readPath(owner, path)),
+    dec: (keys, ctx, owner) => {
+        writePath(owner, path, keys.slice());
+        return codec.dec(keys);
+    },
+});
+
 /**
  * Walk `table` in order, reading each `path` from `owner` (or `owner` itself when
  * `path === ''`) and omitting keys whose codec returns `undefined`.

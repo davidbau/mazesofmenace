@@ -74,6 +74,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     let alteredAllocationLayout = false, rebuildSave = false;
     const retryFromLaunch = {}, reachedRestoredCommand = {};
     const pendingSpaces = [];
+    // Disclosures often repeat a response. Keep the actual question visible until its key arrives.
+    const disclosureAnswer = {previewKey: 'y'};
     const preferEscape = { message:false, menu:false };
     let recentCommands = new Map(), spacedCommands = new Map();
     let commandsSinceCapture = 0, alternateRuntime, retainedEnd = -1;
@@ -211,6 +213,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             // The abandoned future may have changed private JS variables.
             // Reconstruct them from the inputs to each accepted callback.
             if ((moduleScope.entries[index] || Object.hasOwn(entry,'value')) && moduleScope.entries[index] !== entry) {
+                // Only a pending Redo scope can bring the old module callbacks back.
+                if (!redoScope && alternateRuntime?.scope) alternateRuntime = undefined;
                 function restartScope() {
                     if (moduleScope === redoScope && (recentCommands.size || spacedCommands.size)) {
                         // This input may still cancel or redo. Keep the original
@@ -471,7 +475,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         branchStart = null;
         const keepTip = knownSelection && origin === history.at(-1)
             && !rebuildSave && !rebuildingScope && !moduleScope.dynamicRegistration
-            && retry && retryOffset === origin.end && retryExtensionIndex === extensionIndex;
+            && retry && retryOffset === origin.end && retryExtensionIndex === extensionCalls.length;
         retry = checkedRead = undefined;
         let restored;
         let candidates = new Map([...spacedCommands,...recentCommands]);
@@ -631,23 +635,24 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         }
         const boundary = nextKey === keys.length && { inputEnd: nextKey, command: isCommand,
             frame: opened.program.terminal.frames.at(-1), rng: env.state('rnd').rng_call_count };
+        const wait = env.waitingForSpace || (boundary && env.endgameQuestion && !usesExtensions() && disclosureAnswer);
         const startupMore = position < 0 && env.extensions.installed && !extensionCalls.length
             && (env.waitingForSpace?.page || (env.savedExtensionState && env.waitingForSpace?.message));
         if (nextKey === keys.length && !isCommand && !insideEditor
             && allowPreview && (!retry || opened.program.environment.filePagerDepth)
-            && env.waitingForSpace && !rebuildSave && pendingSpaces.length < (env.waitingForSpace.page?.file ? 16 : 8)
+            && wait && !rebuildSave && pendingSpaces.length < (wait.page?.file ? 16
+                : wait === disclosureAnswer || pendingSpaces.some(p => p.wait === disclosureAnswer) ? 24 : 8)
             // A module waiting on its own prompt still needs the player's actual response.
             && (!usesExtensions() || startupMore || (position >= 0 && branchStart === null
                 && (env.waitingForSpace.message || (pendingSpaces.at(-1)?.wait.message && env.waitingForSpace.page?.file === false))
                 && extensionCalls.every(entry => Object.hasOwn(entry,'value'))))) {
             phase = 'prompt';
             if (storage && files === undefined) files = snapshotFiles();
-            const env = opened.program.environment, wait = env.waitingForSpace;
             if (wait.page) env.pendingTextPage = wait.page;
-            const kind = !usesExtensions() && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
+            const kind = wait !== disclosureAnswer && !usesExtensions() && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
             const predicted = preferEscape[kind] ? '\x1b' : wait.previewKey;
             pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary, kind, predicted,
-                endgameMenu: kind === 'menu' && replayPoints.length > 0 && !!gameGlobals(env)('program_state','struct sinfo').gameover });
+                endgameMenu: kind === 'menu' && !!gameGlobals(env)('program_state','struct sinfo').gameover });
             phase = 'terminal';
             keys += predicted;
         }
@@ -820,6 +825,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 return restartNative(false);
             }
             alteredAllocationLayout = true;
+            // Capture the restored branch boundary before the next module callback.
+            if (knownSelection && nextKey === branchStart && nextKey === history[position].end)
+                throw reachedRestoredCommand;
             return resumeCommand();
         }
         if (checkpoint) return enterCheckpoint();
@@ -842,7 +850,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         try {
             let status;
             const cursor = opened?.program.environment.resumePositionInput;
-            if (!finishTurn && !resumingHook && previousPhase === 'prompt' && !retry && cursor?.finishTravel && !usesExtensions())
+            if (!finishTurn && !resumingHook && previousPhase === 'prompt' && cursor?.finishTravel && !usesExtensions())
                 finishTurn = cursor.finishTravel(recorderKey(keys.charCodeAt(keys.length - 1)));
             if (finishTurn) status = runHistoricalCommands(finishTurn);
             // A newer portable checkpoint can skip a long replay from the retained native command.
@@ -983,7 +991,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 for (const cache of [recentCommands, spacedCommands])
                     for (const prior of cache.keys()) if (prior.end > branchStart) cache.delete(prior);
                 while (history.length > position + 1) forgetPoint(history.pop());
-                if (alternateRuntime && !history.includes(alternateRuntime.point)) alternateRuntime = undefined;
+                if (alternateRuntime && ((alternateRuntime.scope && alternateRuntime.scope !== moduleScope)
+                    || !history.includes(alternateRuntime.point))) alternateRuntime = undefined;
                 branchStart = null;
                 redoRuntime = redoCalls = redoScope = undefined;
             }
@@ -1028,13 +1037,15 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 if (pendingSpaces.length) {
                     const head = pendingSpaces[0], offset = keys.length - pendingSpaces.length;
                     const stays = (key === '>' && head.wait.nextPageStays) || (key === '.' && head.wait.selectAllStays);
-                    if (stays || head.wait.rejects(recorderKey(key.charCodeAt(0)))) {
+                    if (stays || head.wait.rejects?.(recorderKey(key.charCodeAt(0)))) {
                         if (!stays) head.wait.ring();
                         keys = keys.slice(0,offset) + key + keys.slice(offset);
                         nextKey++;
                         return {...head.observation,rng:[],animationFrames:[]};
                     }
                     const code = recorderKey(key.charCodeAt(0));
+                    if (head.wait === disclosureAnswer && 'ynYN \n'.includes(String.fromCharCode(code)))
+                        disclosureAnswer.previewKey = String.fromCharCode(code);
                     if (head.kind && (code === 10 || code === 27 || code === 32)) preferEscape[head.kind] = code === 27;
                     const defaultPrediction = head.predicted === head.wait.previewKey;
                     // The unobserved cancellation flag belonged to a now-destroyed
@@ -1046,11 +1057,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     const page = head.wait.page;
                     const pageReturn = defaultPrediction && code === 10 && page?.file && page.destroyed === undefined
                         && pendingSpaces[1]?.wait.page?.window === page.window;
-                    // The next message wait resets morc. At a map cursor, retain the actual menu key.
+                    // The next message or endgame text page resets morc. At a map cursor, retain the actual menu key.
                     const cursorAfterMenu = pendingSpaces.length === 1 && pendingPhase === 'prompt' && !!waiting.travelCursor;
-                    const menuSpace = defaultPrediction && code === 32 && (pendingSpaces[1]?.wait.message || cursorAfterMenu)
-                        && head.wait.acceptMenuSpace(cursorAfterMenu);
-                    const acknowledged = menuSpace || pageReturn || (defaultPrediction && head.wait.acceptMessageReturn(code));
+                    const menuSpace = defaultPrediction && code === 32 && (pendingSpaces[1]?.wait.message || cursorAfterMenu
+                        || (head.endgameMenu && pendingSpaces[1]?.wait.page?.file === false))
+                        && head.wait.acceptMenuSpace?.(cursorAfterMenu);
+                    const acknowledged = menuSpace || pageReturn || (defaultPrediction && head.wait.acceptMessageReturn?.(code));
                     const sameKey = code === head.predicted.charCodeAt(0);
                     if ((sameKey && key !== head.predicted) || closedPage || acknowledged) {
                         keys = keys.slice(0,offset) + key + keys.slice(offset+1);
@@ -1087,7 +1099,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         return advance(true);
                     }
                     if (replayPoints.length && position === history.length - 1
-                        && (head.kind === 'message' || head.endgameMenu || (!knownSelection && cursorAfterMenu)))
+                        && (head.wait === disclosureAnswer || head.kind === 'message' || head.endgameMenu || (!knownSelection && cursorAfterMenu)))
                         discardedPrompt = { ...head.read, offset };
                     discardPending();
                     phase = 'prompt';

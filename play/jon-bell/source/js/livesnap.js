@@ -566,7 +566,7 @@ const r1WipeWire = (w, dec) => w && {
     ...w, lvl: dec ? game.level : undefined,
     ...mapEntries(['cell', 'over', 'overDel'].filter(k => w[k]), k => [k, dec ? new Map(w[k]) : [...w[k]]]),
 };
-function presentationDocument(level, topline, ctx) {
+function presentationDocument(level, topline, history, ctx) {
     const vision = vision_debug_snapshot();
     const staleVision = captureStaleVisionState();
     const [alignmentMove, alignmentLevel] = align_shift_cache();
@@ -602,8 +602,8 @@ function presentationDocument(level, topline, ctx) {
         terminal: { columns: COLNO, rows: ROWNO + 3 },
         messageWindow: {
             currentMessages: topline ? [topline] : [],
-            requiresAcknowledgement: !!topline && topline === standing,
-            stagedMessages: standing ? [standing] : [],
+            requiresAcknowledgement: !!topline && (topline === standing || topline === game._recalledTopline),
+            stagedMessages: history.pendingMessage ? [String(history.pendingMessage.text)] : [],
         },
         mapWindow: encode(F.MAP_WINDOW, game, ctx), displayOptions: encode(F.DISPLAY_OPTIONS, game, ctx), drawnGlyphs,
         statusTimeShown: game.flags.time && game._botlPaintedMoves != null && game._botlPaintedMoves !== game.moves ? int64.enc(game._botlPaintedMoves) : null,
@@ -620,6 +620,11 @@ function presentationDocument(level, topline, ctx) {
             // Air's incremental boundary pointers need not equal a fresh rebuild.
             ...Is_airlevel(game.u.uz) && { visionPointers: { left: vision.left, right: vision.right } },
             screen: game._screen_output, unwrappedMessages: [...game._getlin_hist ?? []],
+            ...game._topl_unfiled && { unfiled: true },
+            // Combination ^P opens its window one key earlier at ring wrap.
+            ...game.iflags.prevmsg_window === 'c' && !game._msg_ring_imported
+                && history.messages.length === game.iflags.msg_history
+                && { comboLength: game._msg_history.length + (game._comboSkipped || 0) },
             // A consecutive redraw reuses its settled paint; losing this cache advances the status banks again.
             fields: mapEntries(TTY_FIELDS.filter(k => game[k] !== undefined && (k !== '_redrawClean' || game[k])), k => [k, ttyField(k, game[k], -game._msg_history.length)]),
             options: mapEntries(TTY_OPTIONS.filter(k => game.iflags[k] !== undefined), k => [k, game.iflags[k]]),
@@ -710,7 +715,7 @@ export function exportPortableSave(config, topline) {
     // FIELDS.md 2.1: manifest.levels MUST be sorted lexicographically by levelId
     // ("level:10" before "level:2"), distinct from the numeric batch order above.
     levels.sort((a, b) => a.levelId < b.levelId ? -1 : 1);
-    parts.presentation = presentationDocument(game.level, topline, { ...ctx, part: currentLevel, wallSet: wallSet(game.u.uz) });
+    parts.presentation = presentationDocument(game.level, topline, parts.global.history, { ...ctx, part: currentLevel, wallSet: wallSet(game.u.uz) });
     const moves = int64.enc(game.moves);
     const manifest = {
         format: 'nethack-livesnap-manifest-1', schemaVersion: 1, profile: 'continuous', ruleset: RULESET,
@@ -1174,6 +1179,17 @@ export async function importPortableSave(record) {
     // Re-entry can paint bot() once more, including over map row 20.
     // Restore the physical frame after that paint without evaluating bot().
     function restorePrivateTty(tty, historyLength) {
+        // Esc can leave the pending line outside the port's array. Its queued
+        // start still belongs to that line, not to a later identical pline.
+        if (tty.unfiled && global.history.pendingMessage) {
+            game._topl_unfiled = game._msg_history.pop();
+            game._msg_moves.pop();
+            historyLength--;
+        }
+        if (tty.comboLength != null) {
+            game._comboSkipped = tty.comboLength - historyLength;
+            game._msg_ring_imported = false;
+        }
         restoreStaleVisionState(tty.staleVision);
         game._getlin_hist = new Set(tty.unwrappedMessages ?? []);
         for (const [target, keys, src, rebase] of [

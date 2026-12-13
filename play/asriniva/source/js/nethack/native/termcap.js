@@ -723,8 +723,8 @@ function nomux_putch(ch)
     ch=C.int(ch);
     const display = C.ttyDisplay;
     if (!display || ch < 32) return;
-    const row = C.int(display.cury);
-    const col = C.int(display.curx);
+    const row = display.cury;
+    const col = display.curx;
     if (Number(Boolean(row >= 0 && row < 24 && col >= 0 && col < 80))) {
         const screen = C.nomuxScreenViews(), cells = screen.bytes;
         const at = (row * 80 + col) * 4;
@@ -1576,7 +1576,7 @@ function term_start_color(color)
         xputs(C.nh_HE); /* inline term_end_color() */
     else if (color < C.CLR_MAX) {
         const hilite = C.hilites[color];
-        if (hilite && C.HEAP8[C.charPointer(hilite)]) xputs(hilite);
+        if (hilite && C.HEAP8[hilite]) xputs(hilite);
     }
 }
 

@@ -225,8 +225,11 @@ export function readHistory(env, extensions = {}) {
 function captureMapTty(env, G, display, window, firstGlyph, stride) {
     let viewport=captureMapClip(env);
     const cells=[];
-    if (G('gs').symset[G('gc').currentgraphics].handling===layouts.wintty.H_UTF8 &&
-        (G('tty_procs','struct window_procs').wincap2 & BigInt(layouts.wintty.WC2_U_UTF8STR))) {
+    const utf8=G('gs').symset[G('gc').currentgraphics].handling===layouts.wintty.H_UTF8 &&
+        (G('tty_procs','struct window_procs').wincap2 & BigInt(layouts.wintty.WC2_U_UTF8STR));
+    {
+        const flags=G('iflags','struct instance_flags');
+        const petAttr=flags.wc_hilite_pet ? ([0,2,0,0,4,0,0,1][flags.wc2_petattr]??0) : 0;
         const view=env.memory.view, wins=env.requireGlobal('wins');
         const id=view.getInt32(env.requireGlobal('WIN_MAP'),true);
         const map=createNativeRecordViews(env).record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
@@ -237,9 +240,11 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
         for(let y=clipy;y<clipymax;y++)for(let x=clipx+1;x<clipxmax;x++){
             const col=x-1+map.offx-clipx, row=y+map.offy-clipy;
             if (col<0 || col>=80 || row<=messageBottom || row>=24) continue;
-            const glyph=firstGlyph+(y*80+x)*stride, u=Number(view.getBigUint64(glyph+unicode,true));
-            if (!u || !view.getBigUint64(u+L.offset_struct_unicode_representation_utf8str,true)) continue;
+            const glyph=firstGlyph+(y*80+x)*stride, u=utf8 && Number(view.getBigUint64(glyph+unicode,true));
             const at=shadow+(row*80+col)*size;
+            // Selecting petattr can leave a previously drawn pet untouched until a redraw.
+            if (!(u && view.getBigUint64(u+L.offset_struct_unicode_representation_utf8str,true))
+                && !(view.getUint8(at+2)!==petAttr && (view.getUint32(glyph+L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_glyphflags,true)&L.MG_PET))) continue;
             const [ch,fg,attr,decgfx]=env.memory.HEAPU8.subarray(at,at+size);
             if ((!ch || ch===32) && (fg===7 || !fg) && !attr) continue;
             if (descriptionDrawing(env,x,y,glyph)?.ch!=null) continue;
@@ -320,6 +325,19 @@ export function readPresentation(env,history,screen) {
         ...Object.keys(mapWindow).length&&{mapWindow},...storedTime!==G('svm').moves&&{statusTimeShown:String(storedTime)}};
 }
 
+// Restore display preferences before identifying changes made through the options menu.
+export function writeDisplayFlags(env,i,presentation) {
+    const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
+    optionFlags(i,d,displayFlags,true);
+    const style=map.coordinateDisplay??'none';
+    i.getpos_coords=Object.entries(coordStyles).find(([,key])=>key===style)[0].charCodeAt(0);
+    i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
+    i.wc2_statuslines=d.statusLines==='three'?3:2;
+    transferStatusOptions(env,d,true,presentation?.extensions);
+    transferMenuOptions(env,d,true,presentation?.extensions??{});
+    i.hilite_delta=BigInt(d.statusHighlightTurns??0);
+}
+
 export function writePresentation(env, presentation, global, writeSlot) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
@@ -393,17 +411,10 @@ export function writePresentation(env, presentation, global, writeSlot) {
     G('gs').simple_options_help=Number(!!h.simpleOptionsHelpEnabled);
     G('gw').warn_obj_cnt=h.warningArtifactVisibleMonsterCount??0;
     const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
-    optionFlags(i,d,displayFlags,true);
     i.perminv_mode=inventoryModes.indexOf(d.persistentInventoryMode??'none');
     (d.warningCodePoints??warningDefaults).forEach((value,n)=>{G('gw').warnsyms[n]=value;});
     optionFlags(i,map,mapFlags,true);
-    i.getpos_coords=Object.entries(coordStyles).find(([,key])=>key===(map.coordinateDisplay??'none'))[0].charCodeAt(0);
     i.getloc_filter=['none','view','area'].indexOf(map.locationFilter??'none');
-    i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
-    i.wc2_statuslines=d.statusLines==='three'?3:2;
-    transferStatusOptions(env,d,true,presentation?.extensions);
-    transferMenuOptions(env,d,true,presentation?.extensions??{});
-    i.hilite_delta=BigInt(d.statusHighlightTurns??0);
     const call=(name,...args)=>env.resolve(name)(...args);
     const rogue=G('svd').dungeon_topology.d_rogue_level, uz=G('u','struct you').uz;
     const activeSet=Number(!!(rogue.dnum || rogue.dlevel) && uz.dnum===rogue.dnum && uz.dlevel===rogue.dlevel);
@@ -440,6 +451,9 @@ export function writePresentation(env, presentation, global, writeSlot) {
         for(let y=0;y<21;y++)for(let x=1;x<80;x++)call('show_glyph',x,y,overlay.get(80*y+x)??locations[x][y].glyph);
     }
     call('flush_screen',1);
+    // Restore visible map cells before message and status rows can cover them.
+    for (const {row,col} of presentation?.extensions?.[mapTtyExtension]?.cells??[])
+        env.restoreUtf8ShadowCell({cury:row,curx:col});
     if(presentation?.statusTimeShown!=null){
         const shown = BigInt(presentation.statusTimeShown);
         if (BigInt.asIntN(64, shown) !== shown) throw Error('Invalid Livesnap statusTimeShown outside native range');

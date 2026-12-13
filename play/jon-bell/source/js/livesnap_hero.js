@@ -2,7 +2,7 @@
 import {
     schema, mapEntries, mapped, registry, encode, decode, schemaChoice, enumOf,
     deferredFieldCodecs as lazy, coord, levelId, bool, objChain, countedList, bitNames, same,
-    inSavedOrder,
+    orderedSet,
 } from './livesnap_codecs.js';
 import { DEAF, TIMEOUT } from './const.js';
 import { MAXSPELL } from './spell.js';
@@ -86,13 +86,7 @@ const achievements = {
 // and `VAULT_GUARD` (`savedTerrain` for `fakeCorridor`) -> `lazy.terrainFlags`.
 const NO_GLYPH = -1, BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
 const sicknessMask = bitNames('sicknessKind');
-const sicknessKinds = {
-    enc: (mask, ctx, g) => inSavedOrder(sicknessMask.enc(mask), g._livesnapSicknessOrder),
-    dec: (keys, ctx, g) => {
-        g._livesnapSicknessOrder = keys.slice();
-        return sicknessMask.dec(keys);
-    },
-};
+const sicknessKinds = orderedSet(sicknessMask, '_livesnapSicknessOrder');
 /** u.bglyph and u.cglyph: what lay under the ball and the chain when last felt. */
 const underGlyph = {
     enc: (desc, ctx) => desc === undefined || desc === NO_GLYPH ? { kind: 'unexplored' } : lazy.glyph.enc(desc, ctx),

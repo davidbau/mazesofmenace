@@ -95,7 +95,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     if(preference===100)player.preferredPet='little dog';
     if(preference===104)player.preferredPet='pony';
     const commandContext=readContext(env,extensions,history,world.dungeon,data.globalEntities);
-    const toggles=menuToggles(env,{commandContext,history});
+    const {toggles,messages,parsed,ambiguous}=menuToggles(env,{commandContext,history});
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
@@ -103,8 +103,18 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
             birthDatetime:new Date(Number(born)*1000).toISOString().replace('.000Z','Z')},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G('svt').timer_id),
             nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G('gh').hero_seq)}};
-    const configOptions=env.changedConfigOptions?.();
-    if (configOptions?.some(name=>toggles?.[name]==null)) extensions[configOptionsExtension]={names:configOptions};
+    // Retain a preconfigured selection when only parser mode distinguishes Enter from Esc.
+    const configOptions=env.changedConfigOptions?.(ambiguous && !parsed && !G('go').opt_from_file ? ambiguous : undefined);
+    if (configOptions) {
+        const actual=Boolean(env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]);
+        if (actual!==messages || env.needsExplicitOptionMarks(toggles)) extensions[configOptionsExtension]={names:configOptions,messages:actual};
+        else if (configOptions.some(name=>toggles?.[name]==null)) extensions[configOptionsExtension]={names:configOptions};
+        if (!parsed && env.missingOptionParse(extensions[configOptionsExtension]?.names,toggles))
+            (extensions[configOptionsExtension] ??= {names:configOptions}).parsed=true;
+        const options=G('go');
+        if (options.opt_initial!==options.opt_from_file)
+            (extensions[configOptionsExtension] ??= {names:configOptions}).initial=Boolean(options.opt_initial);
+    }
     if (env.configuredCrashOptions) {
         const changes=Object.entries(readCrashOptions(env)).filter(([key,value])=>value!==env.configuredCrashOptions[key]);
         if (changes.length) extensions[crashOptionsExtension]=Object.fromEntries(changes);

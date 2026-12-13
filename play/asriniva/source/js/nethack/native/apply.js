@@ -17,56 +17,9 @@ const Q10=C.nativeArgumentPlan("long");
 /*-Copyright (c) Robert Patrick Rankin, 2012. */
 /* NetHack may be freely redistributed.  See license for details. */
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
  /* occupation callback */
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const no_elbow_room = "don't have enough elbow-room to maneuver.";
-
 
 function do_blinding_ray(obj)
 {
@@ -86,7 +39,6 @@ obj=Q0(obj);
        to be deferred until after flash_hits_mon() */
     C.transient_light_cleanup();
 }
-
 
 function use_camera(obj)
 {
@@ -120,7 +72,6 @@ obj=Q0(obj);
     }
     return C.ECMD_TIME;
 }
-
 
 function use_towel(obj)
 {
@@ -419,7 +370,8 @@ obj=Q0(obj);
         } else if (mtmp.mappearance) {
             let what = "thing";
             let use_plural = 0;
-            const dummyobj = C.localRecord("struct obj"); let odummy;
+            const dummyobj = C.localRecord("struct obj");
+            let odummy;
 
             switch (C.M_AP_TYPE(mtmp)) {
             case C.M_AP_OBJECT:
@@ -459,7 +411,7 @@ obj=Q0(obj);
             C.map_invisible(rx, ry);
         return res.value;
     }
-    if (C.unmap_invisible(rx,ry))
+    if (C.unmap_invisible(rx, ry))
         C.pline_The("invisible monster must have moved.");
 
     lev = C.levl[rx][ry];
@@ -487,7 +439,6 @@ obj=Q0(obj);
 const whistle_str = "produce a %s whistling sound.",
                   alt_whistle_str = "produce a %s, sharp vibration.";
 
-
 function use_whistle(obj)
 {
 obj=Q0(obj);
@@ -506,7 +457,6 @@ obj=Q0(obj);
             C.vault_summon_gd();
     }
 }
-
 
 function use_magic_whistle(obj)
 {
@@ -698,14 +648,11 @@ obj=Q0(obj);
     return;
 }
 
-
-
 function um_dist(x, y, n)
 {
 x=Q1(x);y=Q1(y);n=Q1(n);
     return C.boolean((Number(Boolean(C.abs(C.u.ux - x) > n || C.abs(C.u.uy - y) > n))));
 }
-
 
 function number_leashed()
 {
@@ -771,8 +718,6 @@ function unleash_all()
         mtmp.mleashed = 0;
 }
 
-
-
 function leashable(mtmp)
 {
 mtmp=Q3(mtmp);
@@ -780,7 +725,6 @@ mtmp=Q3(mtmp);
                        && !C.unsolid(mtmp.data)
                        && (!C.nolimbs(mtmp.data) || C.has_head(mtmp.data))))));
 }
-
 
 function use_leash(obj)
 {
@@ -833,7 +777,6 @@ obj=Q0(obj);
     use_leash_core(obj, mtmp, cc, C.canspotmon(mtmp));
     return C.ECMD_TIME;
 }
-
 
 function use_leash_core(obj, mtmp, cc, spotmon)
 {
@@ -906,7 +849,6 @@ mtmp=Q3(mtmp);
     return otmp;
 }
 
-
 function mleashed_next2u(mtmp)
 {
 mtmp=Q3(mtmp);
@@ -933,8 +875,6 @@ mtmp=Q3(mtmp);
     return 0;
 }
 
-
-
 function next_to_u()
 {
 
@@ -946,7 +886,6 @@ function next_to_u()
         return 0;
     return 1;
 }
-
 
 function check_leash(x, y)
 {
@@ -1035,7 +974,6 @@ function beautiful()
 }
 
 const look_str = "look %s.";
-
 
 function use_mirror(obj)
 {
@@ -1220,7 +1158,6 @@ obj=Q0(obj);
     return C.ECMD_TIME;
 }
 
-
 function use_bell(optr)
 {
 optr=Q7(optr);
@@ -1338,7 +1275,6 @@ optr=Q7(optr);
         C.wake_nearby(1);
 }
 
-
 function use_candelabrum(obj)
 {
 obj=Q0(obj);
@@ -1406,7 +1342,6 @@ obj=Q0(obj);
     }
     C.begin_burn(obj, 0);
 }
-
 
 function use_candle(optr)
 {
@@ -1502,7 +1437,8 @@ otmp=Q0(otmp);
     if ((candle || otmp.otyp == C.CANDELABRUM_OF_INVOCATION)
         && otmp.lamplit) {
         let buf = C.stackAlloc(256);
-        const x = C.localScalar("short"); const y = C.localScalar("short");
+        const x = C.localScalar("short");
+        const y = C.localScalar("short");
         let many = candle ? (otmp.quan > 1n) : (otmp.spe > 1);
 
         C.get_obj_location(otmp, x, y, 0);
@@ -1523,7 +1459,8 @@ otmp=Q0(otmp);
 function snuff_lit(obj)
 {
 obj=Q0(obj);
-    const x = C.localScalar("short"); const y = C.localScalar("short");
+    const x = C.localScalar("short");
+    const y = C.localScalar("short");
 
     if (obj.lamplit) {
         if (obj.otyp == C.OIL_LAMP || obj.otyp == C.MAGIC_LAMP
@@ -1568,7 +1505,8 @@ obj=Q0(obj);
                    /* don't assume that lit lantern has been swallowed;
                       a nymph might have stolen it or picked it up */
                    && ((mtmp = obj.ocarry), C.humanoid(mtmp.data))) {
-            const x = C.localScalar("short"); const y = C.localScalar("short");
+            const x = C.localScalar("short");
+            const y = C.localScalar("short");
 
             useeit = Number(Boolean(C.get_obj_location(obj, x, y, 0) && C.cansee(x.value, y.value)));
             uhearit = Number(Boolean(C.couldsee(x.value, y.value) && C.distu(x.value, y.value) < 5 * 5));
@@ -1605,7 +1543,8 @@ obj=Q0(obj);
 function catch_lit(obj)
 {
 obj=Q0(obj);
-    const x = C.localScalar("short"); const y = C.localScalar("short");
+    const x = C.localScalar("short");
+    const y = C.localScalar("short");
 
     if (!obj.lamplit && C.ignitable(obj) && C.get_obj_location(obj, x, y, 0)) {
         if (((obj.otyp == C.MAGIC_LAMP /* spe==0 => no djinni inside */
@@ -1728,7 +1667,6 @@ obj=Q0(obj);
         C.begin_burn(obj, 0);
     }
 }
-
 
 function light_cocktail(optr)
 {
@@ -1922,7 +1860,6 @@ arg=Q8(arg);x=Q1(x);y=Q1(y);
     return 1;
 }
 
-
 function is_valid_jump_pos(x, y, magic, showmsg)
 {
 x=Q1(x);y=Q1(y);magic=Q6(magic);showmsg=Q4(showmsg);
@@ -1952,7 +1889,8 @@ x=Q1(x);y=Q1(y);magic=Q6(magic);showmsg=Q4(showmsg);
            passage through doorways: horizontal, vertical, or diagonal;
            since knight's jump and other irregular directions are
            possible, we flatten those out to simplify door checks */
-        let diag; const traj = C.localScalar("int");
+        let diag;
+        const traj = C.localScalar("int");
         let dx = x - C.u.ux, dy = y - C.u.uy,
                 ax = C.abs(dx), ay = C.abs(dy);
 
@@ -1989,7 +1927,6 @@ x=Q1(x);y=Q1(y);magic=Q6(magic);showmsg=Q4(showmsg);
     return 1;
 }
 
-
 function get_valid_jump_position(x, y)
 {
 x=Q1(x);y=Q1(y);
@@ -1997,7 +1934,6 @@ x=Q1(x);y=Q1(y);
             && (C.ACCESSIBLE(C.levl[x][y].typ) || C.Passes_walls)
             && is_valid_jump_pos(x, y, C.gj.jumping_is_magic, 0))));
 }
-
 
 function display_jump_positions(on_off)
 {
@@ -2019,7 +1955,6 @@ on_off=Q4(on_off);
         C.tmp_at(C.DISP_END, 0);
     }
 }
-
 
 function jump(magic)
 /* 0=Physical, otherwise skill level */
@@ -2108,7 +2043,8 @@ magic=Q6(magic);
     } else {
         const uc = C.localRecord("struct nhcoord");
         let side;
-        const range = C.localScalar("int"); let  temp;
+        const range = C.localScalar("int");
+        let  temp;
         let wastrapped = 0;
 
         if (C.u.utrap) {
@@ -2201,7 +2137,6 @@ magic=Q6(magic);
     }
 }
 
-
 function tinnable(corpse)
 {
 corpse=Q0(corpse);
@@ -2211,7 +2146,6 @@ corpse=Q0(corpse);
         return 0;
     return 1;
 }
-
 
 function use_tinning_kit(obj)
 {
@@ -2295,7 +2229,6 @@ obj=Q0(obj);
         C.impossible("Tinning failed.");
 }
 
-
 function use_unicorn_horn(optr)
 {
 optr=Q7(optr);
@@ -2343,7 +2276,6 @@ optr=Q7(optr);
         }
         return;
     }
-
 
     trouble_count = unfixable_trbl = did_prop = 0;
 
@@ -2424,7 +2356,6 @@ optr=Q7(optr);
         C.disp.botl = 1;
     else
         C.pline("%s", C.nothing_seems_to_happen);
-
 }
 
 /*
@@ -2540,7 +2471,6 @@ arg=Q9(arg);timeout=Q10(timeout);
         C.newsym(cc.x, cc.y);
 }
 
-
 function figurine_location_checks(obj, cc, quietly)
 {
 obj=Q0(obj);cc=Q5(cc);quietly=Q4(quietly);
@@ -2573,7 +2503,6 @@ obj=Q0(obj);cc=Q5(cc);quietly=Q4(quietly);
     }
     return 1;
 }
-
 
 function use_figurine(optr)
 {
@@ -2635,7 +2564,6 @@ obj=Q0(obj);
      * greased. */
     return C.GETOBJ_SUGGEST;
 }
-
 
 function use_grease(obj)
 {
@@ -2711,7 +2639,6 @@ obj=Q0(obj);
 
     return C.GETOBJ_DOWNPLAY;
 }
-
 
 /* touchstones - by Ken Arnold */
 
@@ -2847,7 +2774,6 @@ tstone=Q0(tstone);
         C.pline(scritch);
     return C.ECMD_TIME;
 }
-
 
 function reset_trapset()
 {
@@ -2993,7 +2919,6 @@ function set_trap()
     return 0;
 }
 
-
 function use_whip(obj)
 {
 obj=Q0(obj);
@@ -3013,7 +2938,7 @@ obj=Q0(obj);
         return C.ECMD_OK;
     }
     if (!C.getdir(0))
-        return (res|C.ECMD_CANCEL);
+        return (res | C.ECMD_CANCEL);
 
     if (C.u.uswallow) {
         mtmp = C.u.ustuck;
@@ -3174,7 +3099,6 @@ obj=Q0(obj);
     }
     }
     if (whip_target === 1) {
-
         otmp = 0; /* if monster is unseen, can't attempt to disarm it */
         if (!C.canspotmon(mtmp)) {
             let spotitnow;
@@ -3308,14 +3232,15 @@ const not_enough_room = "There's not enough room here to use that.",
     cant_see_spot = "won't hit anything if you can't see that spot.",
     cant_reach = "can't reach that spot from here.";
 
-
 /* find pos of monster in range, if only one monster */
 
 function find_poleable_mon(pos)
 {
 pos=Q5(pos);
     let mtmp;
-    const mpos = C.localRecord("struct nhcoord"); mpos.x = 0; mpos.y = 0; /* no candidate location yet */
+    const mpos = C.localRecord("struct nhcoord");
+    mpos.x = 0;
+    mpos.y = 0; /* no candidate location yet */
     let impaired;
     let x, y, lo_x, hi_x, lo_y, hi_y, rt;
     let glyph;
@@ -3348,7 +3273,6 @@ pos=Q5(pos);
     return 1;
 }
 
-
 function get_valid_polearm_position(x, y)
 {
 x=Q1(x);y=Q1(y);
@@ -3361,7 +3285,6 @@ x=Q1(x);y=Q1(y);
             && (C.cansee(x, y) || (C.couldsee(x, y)
                                  && (C.glyph_is_monster(glyph) || C.glyph_is_invisible(glyph) || C.glyph_is_statue(glyph)))))));
 }
-
 
 function display_polearm_positions(on_off)
 {
@@ -3416,7 +3339,6 @@ min_range=Q2(min_range);max_range=Q2(max_range);
 
     C.gp.polearm_range_min = min_range.value;
     C.gp.polearm_range_max = max_range.value;
-
 }
 
 /* return TRUE if hero is wielding a polearm and there's
@@ -3425,7 +3347,8 @@ min_range=Q2(min_range);max_range=Q2(max_range);
 function could_pole_mon()
 {
 
-    const min_range = C.localScalar("int"); const max_range = C.localScalar("int");
+    const min_range = C.localScalar("int");
+    const max_range = C.localScalar("int");
     const cc = C.localRecord("struct nhcoord");
     let hitm = C.svc.context.polearm.hitmon;
 
@@ -3463,7 +3386,10 @@ function use_pole(obj, autohit)
 {
 obj=Q0(obj);autohit=Q4(autohit);
     const thump = "Thump!  Your blow bounces harmlessly off the %s.";
-    let res = C.ECMD_OK; const max_range = C.localScalar("int"); const min_range = C.localScalar("int"); let  glyph;
+    let res = C.ECMD_OK;
+    const max_range = C.localScalar("int");
+    const min_range = C.localScalar("int");
+    let  glyph;
     const cc = C.localRecord("struct nhcoord");
     let mtmp;
     let hitm = C.svc.context.polearm.hitmon;
@@ -3598,8 +3524,6 @@ obj=Q0(obj);autohit=Q4(autohit);
     return freehit ? C.ECMD_OK : C.ECMD_TIME;
 }
 
-
-
 function use_cream_pie(obj)
 {
 obj=Q0(obj);
@@ -3648,7 +3572,6 @@ obj=Q0(obj);
 
     return C.GETOBJ_EXCLUDE;
 }
-
 
 function use_royal_jelly(optr)
 {
@@ -3712,7 +3635,6 @@ optr=Q7(optr);
         C.pline("The %s %s briefly.", C.xname(eobj), C.otense(eobj, "quiver"));
     else
         C.pline("%s", C.nothing_seems_to_happen);
-
     }
 
     /* not useup() because we've already done freeinv() */
@@ -3721,7 +3643,6 @@ optr=Q7(optr);
     optr.value = 0;
     return C.ECMD_TIME;
 }
-
 
 function grapple_range()
 {
@@ -3738,13 +3659,11 @@ function grapple_range()
     return max_range;
 }
 
-
 function can_grapple_location(x, y)
 {
 x=Q1(x);y=Q1(y);
     return (Number(Boolean(C.isok(x, y) && C.cansee(x, y) && C.distu(x, y) <= grapple_range())));
 }
-
 
 function display_grapple_positions(on_off)
 {
@@ -3767,7 +3686,6 @@ on_off=Q4(on_off);
         C.tmp_at(C.DISP_END, 0);
     }
 }
-
 
 function use_grapple(obj)
 {
@@ -3915,7 +3833,6 @@ obj=Q0(obj);
     return C.ECMD_TIME;
 }
 
-
 function discard_broken_wand()
 {
 
@@ -3927,7 +3844,6 @@ function discard_broken_wand()
         C.delobj(obj);
     C.nomul(0);
 }
-
 
 function broken_wand_explode(obj, dmg, expltype)
 {
@@ -3946,7 +3862,7 @@ x=Q1(x);y=Q1(y);
 
     while (C.is_pool_or_lava(x, y) && (otmp = C.sobj_at(C.BOULDER, x, y)) != 0) {
         C.obj_extract_self(otmp);
-        C.boulder_hits_pool(otmp, x,y, 0);
+        C.boulder_hits_pool(otmp, x, y, 0);
     }
 }
 
@@ -4528,7 +4444,6 @@ is_horn=Q4(is_horn);
     return unfixable_trbl;
 }
 
-
 function flip_through_book(obj)
 {
 obj=Q0(obj);
@@ -4582,7 +4497,6 @@ obj=Q0(obj);
 
     return C.ECMD_TIME;
 }
-
 
 function flip_coin(obj)
 {

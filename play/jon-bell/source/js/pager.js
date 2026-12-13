@@ -6,7 +6,7 @@ export function applyModuleMapDescriptionToFarlookTarget(target, x, y) {
         : { ...target, glyphDec: map_landmark(loc, x, y, null, loc.disp_cmap)?.decgfx ?? target.glyphDec, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
 }
 
-import { message_started, msgtype_is_stop, map_landmark } from './display.js';
+import { menu_entry_page, message_started, msgtype_is_stop, map_landmark } from './display.js';
 // pager.js — C ref: pager.c.
 // Phase II extension UI hooks (API.md Section 2):
 //   - License `notices`: '?' help menu inserts `ext_notices()` (js/ext_host.js) right after
@@ -323,6 +323,7 @@ async function docontact() {
 
 
 export async function dohelp() {
+    await menu_entry_page();
     const g = game;
     /* C ref: pager.c:2862-2896 — create_nhwindow(NHW_MENU), one add_menu per
      * help_menu_items[] row that survives the two skips, end_menu("Select one
@@ -529,7 +530,7 @@ export async function dohelp() {
             /* wintty.c:1921-1923: a standing topline (docrt's monster notices)
              * keeps its --More-- for the new menu; doextlist pages it. */
             if (!fullScreen) g._pending_message = '';
-            await doextlist(false);
+            await doextlist();
             await flush_screen(1);
             return ECMD_OK;
         }
@@ -1395,7 +1396,10 @@ export async function dowhatis() {
         if (cmdqEnt.typ === CMDQ_KEY) queuedSel = cmdqEnt.key | 0;
         else { cmdq_clear(CQ_CANNED); return ECMD_OK; }
     }
-    if (queuedSel === null) await showWhatisMenu();
+    if (queuedSel === null) {
+        await menu_entry_page();
+        await showWhatisMenu();
+    }
     /* C ref: pager.c:1804 select_menu(win, PICK_ONE, &pick_list) -> win/tty/
      * wintty.c process_menu_window.  This was a BARE nhgetch(): ANY key closed
      * the menu, and 'q' was even given its own return arm.  C rings the bell and
@@ -1729,7 +1733,9 @@ async function farlookFromScreen(quick) {
          * rule drops it in vpline (pline.c:246-264) before anything paints,
          * so there is no --More-- before the tip (mac-d-msgtype-dot-055
          * step 4: "." hides it and the tip window is the next frame). */
+        // Let pline join or page an unread line before the getpos tip.
         if ((tipWillShow || verbose) && !g.iflags?.debug_fuzzer && !winStopLive
+            && !(tipWillShow && g._pending_message)
             && !msgtype_suppressed(preMsg)) {
             // pager.c:1905-1908 uses pline; vpline (pline.c:282) records
             // the prompt even when its display is paged separately below.

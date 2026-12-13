@@ -8,7 +8,7 @@ import {
     orNull, objectKey, moduleObjectTypeByKey as extObjectByKey, objectRef, point, schema, mapped,
     historic, withDefault, int64, dualSync, bool, constant, flag, levelId, nativeText, monsterKey,
     species, countedList, same, linked,
-    inSavedOrder,
+    orderedSet,
 } from './livesnap_codecs.js';
 import { migrationTraits } from './livesnap_objects.js';
 import { HUNGER } from './livesnap_hero.js';
@@ -63,13 +63,7 @@ const tipsShown = {
     dec: w => Array.from({ length: 4 }, (_, tip) => !!(Number(w) & 1 << tip)),
 };
 // Warning masks are native bitsets, but their portable ordered sets retain supplied order.
-const warningTraits = field => ({
-    enc: (mask, ctx, warning) => inSavedOrder(migrationTraits.enc(mask), warning._livesnapTraitOrder?.[field]),
-    dec: (keys, ctx, warning) => {
-        (warning._livesnapTraitOrder ??= {})[field] = keys.slice();
-        return migrationTraits.dec(keys);
-    },
-});
+const warningTraits = field => orderedSet(migrationTraits, `_livesnapTraitOrder.${field}`);
 // A free end_turn hook can leave a transfer pending. The kit extension
 // carries the landing. Our private extensions retain its before/after text
 // and the fallback message clock for later paging. That clock is independent

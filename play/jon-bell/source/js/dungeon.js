@@ -1,6 +1,7 @@
 // dungeon.js — port of nethack-c/src/dungeon.c (scaffold: functions are added here
 
 import { ext_level_name, ext_level_solved } from './ext_host.js';
+import { menu_entry_page } from './display.js';
 import { tty_cliparound } from './display.js';
 import { game } from './gstate.js';
 import { In_quest, In_endgame, In_V_tower, Is_knox_level, SHOPBASE, VISITED } from './const.js';
@@ -1432,6 +1433,7 @@ export async function show_overview(why, reason) {
                                                undefined, undefined, WIN_COL === 1);
         set_cursor(WIN_COL + '(end)'.length + 1, lines.length - 1);
     };
+    await menu_entry_page();
     await showOverviewMenu();
     /* C dungeon.c:3328: ordinary overview/disclosure uses PICK_NONE.
      * The selectable 'm' form is handled above by the shared tty menu. */

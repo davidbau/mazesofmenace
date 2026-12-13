@@ -34,11 +34,13 @@ import { restore_luadata, l_nhcore_call, NHCORE_RESTORE_OLD_GAME } from './nhlua
 import { regions_rest_snapshot, regions_copy_snapshot } from './region.js';
 import { restore_timer_order, restore_timers_level, run_timers } from './timeout.js';
 import { mon_catchup_elapsed_time } from './dog.js';
-import { stored_level, savefile_name, isSavedGameKey, merge_c_struct, SAVED_CONTAINER_FIELDS, C_FLAG_FIELDS, C_CONTEXT_FIELDS } from './save.js';
+import {
+    stored_level, savefile_name, isSavedGameKey, merge_c_struct, SAVED_CONTAINER_FIELDS, C_FLAG_FIELDS,
+    C_CONTEXT_FIELDS, _remember_and_clear_topl,
+} from './save.js';
 import { vfsReadFile, vfsDeleteFile, vfsWriteFile } from './storage.js';
 import { docrt, cls, clear_glyph_buffer, see_monsters, _topline_more_pending, flush_screen, reglyph_darkroom, reset_glyphmap } from './display.js';
 import { checkpoint_topline } from './display.js';
-import { _remember_and_clear_topl } from './save.js';
 import { max_rank_sz } from './botl.js';
 import { assign_graphics } from './symbols.js';
 import { pline, You } from './pline.js';

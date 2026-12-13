@@ -1,5 +1,4 @@
-import { ansiColor } from './display.js';
-import { pline_started, pline_more, msgtype_suppressed } from './display.js';
+import { ansiColor, menu_entry_page, pline_started, pline_more, msgtype_suppressed } from './display.js';
 // invent.js — C ref: invent.c.
 import { nh_qsort } from './nhsort.js';
 import { ext_object_hook } from './ext_host.js';
@@ -2469,6 +2468,7 @@ export async function dotypeinv() {
     const tiBuild = (lines) => tiFullScreen
         ? menu_fullscreen_frame(lines)
         : build_window_screen(lines, WIN_COL, uac);
+    if (!directCategory && tradChoice === null) await menu_entry_page();
     const screenOutput = tiBuild(windowLines);
     /* Cursor after '(end)': WIN_COL + len('(end)') + 1, row = last line. */
     const endRow = windowLines.length - 1;

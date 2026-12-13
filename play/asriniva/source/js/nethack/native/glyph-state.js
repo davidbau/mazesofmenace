@@ -232,8 +232,8 @@ export function createNativeGlyphsBridge(layout) {
                 arena.view.setInt32(at, Number(value), true);
                 return { address: at };
             },
-            loadChar: (p, i = 0) => arena.view.getInt8(address(p) + Number(i)),
-            storeChar: (p, v) => arena.view.setInt8(address(p), Number(v)),
+            loadChar: (p, i = 0) => arena.memory.view.getInt8(address(p) + Number(i)),
+            storeChar: (p, v) => arena.memory.view.setInt8(address(p), Number(v)),
             storeInt: (p, v) => arena.view.setInt32(address(p), Number(v), true),
             samePtr: (a, b) => raw(a) === raw(b),
             nhUse() {},
@@ -241,7 +241,7 @@ export function createNativeGlyphsBridge(layout) {
                 const fields = abi.fields.find(row => row.kind === 'map').fields;
                 const color = fields.find(field => field.name === 'customcolor').offset;
                 const index = fields.find(field => field.name === 'color256idx').offset;
-                const start = address(services.element(0, 0, 0)), view = arena.view;
+                const start = address(services.element(0, 0, 0)), view = arena.memory.view;
                 for (let i = 0, at = start; i < count; ++i, at += layout.mapSize) {
                     view.setUint32(at + color, 0, true);
                     view.setUint16(at + index, 0, true);

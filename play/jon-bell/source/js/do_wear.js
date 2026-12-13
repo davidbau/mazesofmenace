@@ -1746,6 +1746,7 @@ import { count_buc, count_unpaid, ggetobj, is_worn, wearing_armor } from './inve
 import { menucolor_row } from './coloratt.js'; // relocate-fns
 import { build_window_screen, menu_search_case, menu_fullscreen_frame } from './com_pager.js'; // relocate-fns
 import { ALL_FINISHED, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GLIB, MENU_COMBINATION, MENU_FULL, MENU_TRADITIONAL, PICK_ANY, W_AMUL as W_AMUL_TO, W_ARMC as W_ARMC_TO, W_ARMF as W_ARMF_TO, W_ARMG as W_ARMG_TO, W_ARMH as W_ARMH_TO, W_ARMS as W_ARMS_TO, W_ARMU as W_ARMU_TO, W_ARM as W_ARM_TO, W_QUIVER as W_QUIVER_TO, W_RINGL as W_RINGL_TO, W_RINGR as W_RINGR_TO, W_SWAPWEP as W_SWAPWEP_TO, W_TOOL as W_TOOL_TO, W_WEP as W_WEP_TO } from './const.js'; // relocate-fns
+import { menu_entry_page } from './display.js';
 import { await_menu_key, docorner_blank_utf8_captures } from './display.js'; // relocate-fns
 import { def_oc_syms_chars } from './drawing.js'; // relocate-fns
 import { makeplural as makeplural_objnam } from './objnam.js'; // relocate-fns
@@ -4165,6 +4166,7 @@ async function menu_remarm(retry) {
 
     /* C pickup.c:1313 show_a = ((qflags & ALL_TYPES) != 0 && ccount > 1). */
     const show_a = ccount > 1;
+    await menu_entry_page();
     const prompt = 'What type of things do you want to take off?';
     const windowLines = [];
     windowLines.push(menu_heading_text(prompt));  /* end_menu prompt, wintty.c:2688 */

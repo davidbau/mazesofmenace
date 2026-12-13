@@ -324,7 +324,7 @@ const UNSAVED_GLOBALS = [
     'followmsg', 'far_noise', 'noisetime',
     /* gb./gg./gh./gi./gk./gl. */
     'bhitpos', 'initial_don', 'in_mklev', 'in_mk_themerooms', 'in_doagain',
-    'kickedloc', 'gk_kickedobj', 'known', 'last_hider', 'last_msg', 'lev_message',
+    'kickedloc', 'gk_kickedobj', 'known', 'last_hider', 'last_msg', 'lev_message', 'lua_ver',
     'launchplace', 'objs_deleted', 'uinit_nocreate',
     /* gm./gn./go. */
     'made_branch', 'marcher', 'mtarget', 'mswallower', 'mentioned_water',

@@ -30,15 +30,14 @@ import { MAXSPELL } from './spell.js'; // relocate-fns
 import { setnotworn, setworn } from './worn.js'; // relocate-fns
 
 export function get_table_boolean_opt(args, name, defval) {
-    const optionValue = args.get(name);
-    if (optionValue == null) return defval;
-    const optionType = typeof optionValue;
-    if (optionType === 'boolean') return optionValue ? 1 : 0;
-    if (optionType === 'number' && (optionValue === 0 || optionValue === 1)) return optionValue;
-    if (optionType === 'string') {
-        const booleanString = optionValue.toLowerCase();
-        if (booleanString === 'true' || booleanString === 'yes') return 1;
-        if (booleanString === 'false' || booleanString === 'no') return 0;
+    const value = args.get(name);
+    if (value == null) return defval;
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    if (value === 0 || value === 1) return value;
+    if (typeof value === 'string') {
+        const word = value.toLowerCase();
+        if (['true', 'yes'].includes(word)) return 1;
+        if (['false', 'no'].includes(word)) return 0;
     }
     throw new Error('Expected a boolean');
 }

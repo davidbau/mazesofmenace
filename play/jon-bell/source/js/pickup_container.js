@@ -54,7 +54,7 @@ import { impossible } from './pline.js';
 import { topl_force_break_now, flush_pending_messages } from './display.js';
 import { build_window_screen, tty_window_offx, menu_search_getlin, display_text_window } from './com_pager.js';
 import { pmatchi } from './strutil.js';
-import { menu_heading_text, ATR_NONE, show_obj_syms } from './tty_menu.js';
+import { menu_heading_text, show_obj_syms } from './tty_menu.js';
 import { menucolor_row, menucolor_text } from './coloratt.js';
 import { menuitem_invert_test } from './windows.js';
 import { nhgetch } from './input.js';

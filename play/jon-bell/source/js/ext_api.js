@@ -42,7 +42,7 @@ import { _obstructed_stub as obstructed } from './lock.js';
 import { liquid_flow_ } from './dig.js';
 import { tamedog, migrate_to_level } from './dog.js';
 import { dunlevs_in_dungeon, ledger_no, on_level } from './dungeon.js';
-import { canspotmon, Hallucination, newsym, native_newsym, show_reflection, display_glyph_number } from './display.js';
+import { canspotmon, Hallucination, newsym, native_newsym, show_reflection, display_glyph_number, restore_command_topline } from './display.js';
 import { LOADSYMS } from './symbols.js';
 import { colornames } from './coloratt.js';
 import { cansee, Blind, recalc_block_point, vision_recalc } from './vision.js';
@@ -104,7 +104,7 @@ const owned_monster = (mod, mid) => {
 };
 const can_move_mon = (mon) => mon && !mon.wormno && !mon.mtrapped && mon !== game.u.usteed && mon !== game.u.ustuck;
 const on_map = (x, y) => {
-    check(Number.isInteger(x) && Number.isInteger(y) && isok(x, y), `(${x}, ${y}) off map`);
+    check(map_pair([x, y]), `(${x}, ${y}) off map`);
     return game.level.at(x, y);
 };
 
@@ -309,7 +309,10 @@ const OPERATIONS = {
     rn2: (_, n) => rn2(n),
     displayRn2: (_, n) => rn2_on_display_rng(n),
     pline: (_, text) => pline('%s', native_text(text)),
-    yn: (_, q) => yn_function(native_text(q), 'yn', 'n', QUEUE_REPEAT_REPLIES),
+    yn: (_, q) => {
+        restore_command_topline();
+        return yn_function(native_text(q), 'yn', 'n', QUEUE_REPEAT_REPLIES);
+    },
     hero: (_, oid) => {
         const { u } = game;
         const view = {
@@ -409,6 +412,8 @@ const OPERATIONS = {
     },
     passage: (_, text) => {
         check(isString(/^[ -~\n]{0,65536}$/)(text), 'bad passage');
+        // A command's result is still on the tty when end_turn opens a window.
+        restore_command_topline();
         return dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(passage_lines));
     },
 

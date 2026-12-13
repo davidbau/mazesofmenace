@@ -150,7 +150,7 @@ import { Adjmonnam as Adjmonnam_gz } from './do_name.js';
 import { resists_blnd as resists_blnd_gz } from './mondata.js';
 import { mhitm_ad_blnd as mhitm_ad_blnd_gz } from './uhitm.js';
 import { seemimic } from './mon.js';
-import { TERRAIN_FALLOUT_MASK, mon_offmap } from './const.js';
+import { TERRAIN_FALLOUT_MASK, mon_offmap, MON_ENDGAME_FREE, In_endgame } from './const.js';
 import { resists_magm as resists_magm_dm, defended as defended_dm, Resists_Elem } from './mondata.js';
 import { slimeproof, M2_NEUTER, ROCK_CLASS, G_NOCORPSE, G_GENOD } from './mklev.js';
 import { MONS_CWT } from './mklev.js';
@@ -160,7 +160,6 @@ import { is_rustprone, clone_mon_ml as clone_mon, split_mon_ml } from './mklev.j
 import { On_stairs } from './stairs.js';
 import { mfndpos, make_corpse, zombie_form } from './mon.js';
 import { isok, is_pit, ARTICLE_A, ARTICLE_NONE, MON_DETACH, CORPSTAT_NONE, CORPSTAT_FEMALE, CORPSTAT_MALE, CORPSTAT_HISTORIC, G_GONE, CONFLICT as CONFLICT_DM, engulfing_u as engulfing_u_const, MAGIC_PORTAL } from './const.js';
-import { MON_ENDGAME_FREE, In_endgame } from './const.js';
 import { thiefdead } from './steal.js';
 import { otrapped_of } from './const.js';   /* obj.h:139 #define opoisoned otrapped */
 import { should_displace, undesirable_disp, _can_open_mv, _passes_bars_mv, m_avoid_soko_push_loc, m_avoid_kicked_loc, m_digweapon_check } from './monmove.js';

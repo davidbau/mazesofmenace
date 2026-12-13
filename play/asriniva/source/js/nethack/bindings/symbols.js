@@ -37,6 +37,8 @@ export function createSymbolsEnvironment(services,layout){
  });
  Object.defineProperties(env,{loadsyms:{get(){return symparse(services.storage(0));}},saved_symbols:{get(){return saved(pointer(address(services.storage(3))));},set(v){view().setBigUint64(address(services.storage(3)),BigInt(address(v)),true);}},decgraphics_mode_callback:{get(){return services.callback(0);}},utf8graphics_mode_callback:{get(){return services.callback(1);}},SYMBOLS:{get(){return services.fileName();}}});
  if(Object.hasOwn(services,'nativeSymbolNames')){
+  // Both fixed symbol-set records remain live through their field accessors.
+  gs.symset=[gs.symset[0],gs.symset[1]];
   const table=address(services.storage(0));
   const cached=new Map();
   env.symbolNameAt=(at,length)=>{

@@ -37,11 +37,26 @@ export function writeCrashOptions(env, state) {
 
 // Recall is oldest first. A pending confirmation can outlive the repeat command.
 export function menuToggles(env,{commandContext,history}) {
-    let toggles = env.menuChanges?.();
-    for (const entry of [...(history.messages ?? []), history.pendingMessage]) {
+    let toggles = env.menuChanges?.(), messages = env.configuredOptionMessages, parsed=false, ambiguous;
+    const entries=[...(history.messages ?? []), history.pendingMessage];
+    for (const [index,entry] of entries.entries()) {
         if (!entry) continue;
-        // getlin echoes have no move. Only the prompt identifies a menu, never the answer.
+        // getlin echoes have no move. Do not treat typed text as a confirmation.
         if (entry.move==null) {
+            // Esc and empty input echo the same prompt. Both close the menu.
+            const input=/^Set (scores|statushilites|pile_limit|suppress_alert) to what\? (.*)$/.exec(entry.text);
+            if (input) {
+                toggles ??= {};
+                const [,name,answer]=input, next=entries[index+1]?.text;
+                // A rejected value still ran parseoptions and ended file mode.
+                const missing=next==="Missing parameter for '"+name+":'.";
+                if (answer || missing) parsed=true;
+                else if (name!=='scores') ambiguous=name;
+                if (name==='scores') {
+                    if (answer.trim() && !/^(Unknown scores parameter |Values for scores:)/.test(next)) toggles.scores=true;
+                } else if (answer || missing
+                    || (name==='statushilites' && env.statusDurationReset())) toggles[name]=true;
+            }
             const prompt=/^What new (autopickup exception|menucolor|message) pattern\?/.exec(entry.text);
             if (prompt) {
                 const name={'autopickup exception':'autopickup exceptions',menucolor:'menu colors',message:'message types'}[prompt[1]];
@@ -49,14 +64,27 @@ export function menuToggles(env,{commandContext,history}) {
             }
             continue;
         }
-        if (!entry.text.includes(' option toggled ')) continue;
+        if (!entry.text.includes(' option toggled ') && !entry.text.includes('idlecheckpoint') && !entry.text.includes('sortvanquished')) continue;
         for (const text of entry.text.split('  ')) {
-            const match=/^'([a-z_]+)' option toggled (on|off)\.$/.exec(text);
-            if (match) (toggles ??= {})[match[1]]=match[2]==='on';
+            if (text==="There is no underlying support for 'idlecheckpoint' compiled in.") {
+                (toggles ??= {}).idlecheckpoint=false;
+                messages=false;
+            }
+            if (/^'sortvanquished' (changed to|not changed, still) ".: .+"\.$/.test(text))
+                (toggles ??= {}).sortvanquished=true;
+            const match=/^'([a-zA-Z_]+)' option toggled (on|off)\.$/.exec(text);
+            if (match) {
+                (toggles ??= {})[match[1]]=match[2]==='on';
+                messages=true;
+            }
         }
     }
     // Closing a menu clears redraw requests even if no option changed.
-    return toggles ?? (commandContext.repeatCommand?.some(({command})=>command==='options'||command==='optionsfull') ? {} : undefined);
+    const repeat=commandContext.repeatCommand;
+    // Closing the compact menu restores give_opt_msg. A menu prefix opens the full menu instead.
+    if (repeat?.length===1 && repeat[0].command==='options') messages=true;
+    if (!toggles && repeat?.some(({command})=>command==='options'||command==='optionsfull')) toggles={};
+    return {toggles,messages,parsed,ambiguous};
 }
 
 export function readMapOptionState(env) {

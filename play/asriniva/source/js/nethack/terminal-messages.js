@@ -107,10 +107,16 @@ export function enableTerminalMessages(environment, layouts) {
             result = cast(prototype[1]);
         const call = (...values) => {
             const saved = owner.depth ? undefined : transport.stackSave();
+            let disclosure;
             owner.enter();
             try {
-                return result(policies[name](...values.map((v, i) => args[i](v))));
+                const converted = values.map((v, i) => args[i](v));
+                disclosure = name === 'tty_yn_function' && environment.lineInputExhausted && !environment.endgameQuestion
+                    && context.program_state.gameover && converted[1] && ['ynq', 'ynaq'].includes(memory.readString(converted[1]));
+                if (disclosure) environment.endgameQuestion = true;
+                return result(policies[name](...converted));
             } finally {
+                if (disclosure) environment.endgameQuestion = false;
                 owner.leave();
                 if (saved !== undefined) transport.stackRestore(saved);
             }

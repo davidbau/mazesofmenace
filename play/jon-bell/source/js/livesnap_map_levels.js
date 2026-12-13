@@ -4,7 +4,7 @@ import {
     schema, objectKey, monsterKey, objectSlot, mapSymbol, moduleObjectTypeByKey as extObjectByKey,
     mapped, record, int, listOf, coordId, coord, dungeonName, charCode, snakeCase, levelId, prefixed as plainId,
     constant, linked, orNull, orAbsent, int64, nativeText, point, schemaChoice, objectRef,
-    monsterRef, countedList, encode, decode,
+    monsterRef, countedList, encode, decode, field,
 } from './livesnap_codecs.js';
 import { objectType } from './livesnap_objects.js';
 import { remembered_glyph_cell, GLYPH_OBJ_OFF, displayed_glyph_descriptor } from './display.js';
@@ -340,7 +340,6 @@ const typed = (types, codec) => ({
     dec: (w, ctx, trap) => w === undefined ? undefined : codec.dec(w, ctx, trap, trap),
 });
 const DESTINATIONS = ['level teleporter', 'magic portal', 'trap door', 'hole'], PITS = ['pit', 'spiked pit'];
-const field = (name, codec) => ({ enc: owner => codec.enc(owner[name]), dec: (w, ctx, owner) => { owner[name] = codec.dec(w); } });
 export const TRAP = mapped('trapRecord', {
     id: coordId('trap', 'tx', 'ty'), type: ['ttyp', trapKey], position: coord('tx', 'ty'),
     destinationLevel: {

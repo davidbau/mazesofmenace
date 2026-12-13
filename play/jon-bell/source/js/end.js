@@ -1,4 +1,7 @@
-import { message_started } from './display.js';
+import {
+    message_started, rebuild_screen_output, putmsghistory, Unaware, pline_flush_point,
+    msgtype_suppressed, msgtype_is_stop, delay_flushing_hold_terminal,
+} from './display.js';
 // @ts-nocheck
 // end.js — C ref: nethack-c/src/end.c
 //
@@ -49,7 +52,6 @@ import { yn_function_menu, randomkey, readchar, keyhelp_compress_str } from './c
 import { bot } from './botl.js';
 import { pline, urgent_pline } from './pline.js';
 import { topl_park_cursor, canspotmon, _threeStatusLines, remember_stopped_toplines } from './display.js';
-import { rebuild_screen_output, putmsghistory, Unaware, pline_flush_point, msgtype_suppressed, msgtype_is_stop, delay_flushing_hold_terminal } from './display.js';
 import { livelog_printf } from './pline.js';
 import { LL_LIFESAVE, LL_DUMP, BUFSZ } from './const.js';
 import { cmdq_pop, cmdq_clear, cmdq_add_key, cmdq_add_ec, key2txt, Role_if } from './cmd.js';
@@ -2281,10 +2283,10 @@ async function really_done(how) {
             g._topl_sticky_prompt = null; /* EMPTY, no longer an answered NON_EMPTY prompt */
         }
         if (how !== PANICKED) {
-            for (let obj = g.invent, nextobj = null; obj; obj = nextobj) {
-                nextobj = obj.nobj;
-                if (!obj.mod_id)
-                discover_object(obj.otyp | 0, true, true, false);
+            // The hero's inventory identifies only its top-level objects; stashes
+            // also identify their contents, in the same outside-in order.
+            const identify = async (obj, contents) => {
+                if (!obj.mod_id) discover_object(obj.otyp | 0, true, true, false);
                 obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
                 set_cknown_lknown(obj);
                 if (SchroedingersBox(obj)) {
@@ -2296,22 +2298,14 @@ async function really_done(how) {
                         obj.spe = 0;
                     }
                 }
-            }
-            /* an extension branch's stash, and all it holds, is identified too */
-            const identify = async (obj) => {
-                if (!obj.mod_id) discover_object(obj.otyp | 0, true, true, false);
-                obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
-                set_cknown_lknown(obj);
-                if (SchroedingersBox(obj)) {
-                    if (g._schroedingers_cat) obj.spe = 0;
-                    else {
-                        await observe_quantum_cat(obj, false, false);
-                        if (SchroedingersBox(obj)) g._schroedingers_cat = true;
-                    }
-                }
-                for (let held = obj.cobj; held; held = held.nobj) await identify(held);
+                if (contents)
+                    for (let held = obj.cobj; held; held = held.nobj) await identify(held, true);
             };
-            for (const box of stashes()) await identify(box);
+            for (let obj = g.invent, nextobj = null; obj; obj = nextobj) {
+                nextobj = obj.nobj;
+                await identify(obj, false);
+            }
+            for (const box of stashes()) await identify(box, true);
         }
         if (how !== PANICKED && _end_disclose() !== 'none')
             await disclose(how, taken);

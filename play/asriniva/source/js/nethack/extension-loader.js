@@ -20,16 +20,16 @@ function moduleURL(source) {
     return 'data:text/javascript;base64,' + encodeFileBytes(new TextEncoder().encode(source));
 }
 
-function entryURL({ files, entry, id }, urls) {
-    const serial = ++instance, active = new Set();
+function entryURL({ files, entry, id }, parsed) {
+    const serial = ++instance, active = new Set(), urls = new Map();
     function visit(path) {
         if (urls.has(path)) return urls.get(path);
         if (!Object.hasOwn(files, path)) throw Error(id + ': missing import ' + path);
         if (active.has(path)) throw Error(id + ': cyclic import at ' + path);
         active.add(path);
         let source = files[path];
-        const [imports] = parse(source, path);
-        for (const { s, e, d, n } of imports.reverse()) {
+        const [imports, exports] = parse(source, path);
+        for (const { s, e, d, n } of imports.slice().reverse()) {
             if (d === -2) continue; // import.meta is local to the evaluated module.
             const target = visit(resolvePath(path, n));
             source = source.slice(0, s) + (d === -1 ? target : JSON.stringify(target)) + source.slice(e);
@@ -38,6 +38,7 @@ function entryURL({ files, entry, id }, urls) {
         const url = moduleURL(source) + '#' + serial + '/' + id + '/' + path;
         active.delete(path);
         urls.set(path, url);
+        parsed.push([path, imports, exports]);
         return url;
     }
     return visit(entry);
@@ -48,10 +49,10 @@ function entryURL({ files, entry, id }, urls) {
 const identifier = /^[A-Za-z_]\w*$/;
 let previousTrees = [];
 
-async function compileTree(record, paths, entryNames) {
+async function compileTree(record, parsed, entryNames) {
     const files = new Map(), dependencies = new Map(), entryPath = record.entry;
-    for (const path of paths) {
-        const source = record.files[path], [imports, exports] = parse(source, path);
+    for (const [path, imports, exports] of parsed) {
+        const source = record.files[path];
         if (/\\u|\b(?:arguments|eval|__dependencies)\b/.test(source)) return;
         const deps = [], bindings = [], edits = [], declarations = [];
         for (const { ss, se, d, n, a } of imports) {
@@ -139,19 +140,19 @@ export async function buildExtensionImports(records) {
         let namespace;
         // Only a second load needs factories. The first uses the native module graph.
         if (tree?.plan) {
-            tree.instantiate = await compileTree(record, ...tree.plan);
+            tree.instantiate = await compileTree(tree, ...tree.plan);
             tree.plan = null;
         }
         if (tree?.instantiate) namespace = await Promise.resolve().then(tree.instantiate);
         else {
-            const urls = new Map();
-            namespace = await import(entryURL(record, urls));
-            if (!tree) tree = {id:record.id, entry:record.entry, files:{...record.files},
-                plan:Object.prototype.toString.call(namespace) === '[object Module]'
-                    && [[...urls.keys()], Object.keys(namespace)]};
+            const parsed = [], firstLoad = !tree;
+            tree ??= {id:record.id, entry:record.entry, files:{...record.files}};
+            namespace = await import(entryURL(tree, parsed));
+            if (firstLoad) tree.plan = Object.prototype.toString.call(namespace) === '[object Module]'
+                && [parsed, Object.keys(namespace)];
         }
         current.push(tree);
-        result.set(record.id, namespace);
+        result.set(tree.id, namespace);
     }
     // Alternating saves can return to earlier source trees. Keep factories, never game instances.
     previousTrees = [...new Set([...current, ...previousTrees])].slice(0, Math.max(8, current.length));

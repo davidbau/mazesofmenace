@@ -14566,8 +14566,12 @@ async function _flush_screen_body(mode, repaint = true) {
              * WIN_STOP (topl.c:150) and swallowed(1)'s cls() wipes the line. */
             if (pageHasIncomingOwner && game._pending_message) {
                 const _fk = _topl_force_break_entry(remainder.slice(0, _headEnd));
-                if (_fk >= 0 && game._topl_force_breaks[_fk].clears)
+                if (_fk >= 0 && game._topl_force_breaks[_fk].clears) {
+                    // cls() consumed this break under WIN_STOP. A later
+                    // Ctrl-P can display the same text without paging it.
+                    game._topl_force_breaks.splice(_fk, 1);
                     game._pending_message = '';
+                }
                 /* The cls() can also follow a LATER, suppressed pline: allmain.c
                  * :383 unmul's "You survived that attempt on your life." owns
                  * the ESC'd page and is drawn, then Boots_on -> pooleffects

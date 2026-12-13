@@ -1,5 +1,4 @@
-import { remember_stopped_toplines } from './display.js';
-import { checkpoint_topline, topline_started } from './display.js';
+import { remember_stopped_toplines, checkpoint_topline, topline_started } from './display.js';
 // Phase II game-loop hooks (FIELDS.md, API.md Section 3):
 //   - Livesnap resume guards: js/livesnap.js importPortableSave() sets `game.context.move = 0` and
 //     `game.program_state.resumed_at_prompt = true`; faithful_input_redraw() immediately clears

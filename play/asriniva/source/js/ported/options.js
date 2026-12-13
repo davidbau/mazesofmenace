@@ -300,6 +300,8 @@ export function parseoptions(opts, tinitial, tfrom_file)
             }
         }
     }
+    // Remember the launch declaration even though tutorial setup defers its value.
+    if (tinitial && got_match && matchidx===C.opt_mention_decor) C.deferredDecor=true;
     /* allow optfn's to test whether they were called from parseoptions() */
     (() => {const ref = C.field(C.program_state, "sinfo", "in_parseoptions");const old = ref.value;ref.value = C.i32((old + 1));return old;})();
     if (Number(!!(Number(!!(C.i32(got_match)
@@ -5436,7 +5438,7 @@ export function handler_versinfo()
     C.add_menu(tmpwin, C.nul_glyphinfo, any, C.i8(103), C.i8(C.i32((n + 48))), 0, 8, C.literal("game name"), ((C.i32((vi & n))) ? 1 : 0));
     (C.field(any, "any", "a_int").value = (n = 4));
     /* 4 */
-    C.add_menu(tmpwin, C.nul_glyphinfo, any, C.i8(98), C.i8(C.i32((n + 48))), 0, 8, ((C.i32(have_branch) ? C.literal("development branch") : C.literal("(not applicable)"))), ((C.i32((vi & n))) ? 1 : 0));
+    C.add_menu(tmpwin, C.nul_glyphinfo, any, C.i8(98), C.i8(C.i32((n + 48))), 0, 8, ((C.i32(have_branch) ? C.literal("development branch") : C.literal(C.moduleKey?.phase2 ? "(not available)" : "(not applicable)"))), ((C.i32((vi & n))) ? 1 : 0));
     C.callback(84, (C.field(C.windowprocs, "window_procs", "win_end_menu").value), tmpwin, C.literal("Select version information flags:"));
     (n = C.select_menu(tmpwin, 2, vi_pick.address));
     if (Number(n > 0)) {
@@ -8627,6 +8629,7 @@ export function enhance_menu_text(buf, sz, whichpass, bool_p, thisopt)
 
 export function heed_all_options()
 {
+    C.heed_this_config_statement?.(0); // OPTIONS
     let i;
     for ((i = 0); Number(i < C.OPTCOUNT); (() => {const old = i; i = C.i32((old + 1)); return old; })()) (C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "disregarded").value = (C.i8(0)));
 }
@@ -8639,6 +8642,7 @@ export function disregard_all_options()
 
 export function heed_this_option(optidx)
 {
+    C.heed_this_config_statement?.(0); // OPTIONS
     if (Number(!!(Number(C.i32(optidx) >= 0)
         && Number(C.i32(optidx) < C.i32(C.i32(C.OPTCOUNT)))))) (C.field((C.staticAddress("allopt") + Number(optidx) * C.sizes["struct allopt_t"]), "allopt_t", "disregarded").value = (C.i8(0)));
 }

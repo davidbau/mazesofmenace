@@ -65,7 +65,7 @@ import { acurr, exercise, change_luck, adjalign, adjattrib, minuhpmax, setuhpmax
 import { losexp } from './exper.js';
 /* dofiretrap's Underwater/Drain_resistance guards (trap.c:4247, :4291). */
 import { HALF_PHDAM, DRAIN_RES, MON_DETACH, SHOPBASE, UTOTYPE_FALLING, UTOTYPE_NONE } from './const.js';
-import { MON_ENDGAME_FREE } from './const.js';
+import { MON_ENDGAME_FREE, TERRAIN_FALLOUT_MASK } from './const.js';
 import { canseemon, canspotmon, newsym, map_trap, tmp_at, obj_to_glyph, remembered_glyph_is_invisible, unmap_object, Unaware as _trap_Unaware, feel_newsym, map_invisible, shieldeff, topl_force_break_now, flush_pending_messages } from './display.js';
 import { bot } from './botl.js';
 import { pline, pline_xy, Norep, You_hear, You_hear as _trap_You_hear, livelog_printf } from './pline.js';
@@ -6373,7 +6373,6 @@ import { TRAPNUM } from './const.js'; // relocate-fns
 import { Hallucination } from './makemon.js'; // relocate-fns
 import { rn2_on_display_rng } from './rnd.js'; // relocate-fns
 import { XKILL_NOMSG } from './const.js'; // relocate-fns
-import { TERRAIN_FALLOUT_MASK } from './const.js';
 import { mon_to_stone, monstone, vamp_stone } from './mon.js'; // relocate-fns
 import { resists_ston as resists_ston_real } from './mklev.js'; // relocate-fns
 import { xkilled } from './mon.js'; // relocate-fns

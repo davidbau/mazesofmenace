@@ -2914,9 +2914,7 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
     const useColor = C.iflags.use_color;
     if (useColor) {
         (display.colorflags = C.NH_BASIC_COLOR);
-        if (Number(color != display.color)) {
-            if (Number(display.color != C.NO_COLOR)) C.term_end_color();
-        }
+        if (display.color !== C.NO_COLOR && display.color !== color) C.term_end_color();
 /* we don't link with termcap.o if NO_TERMS is defined */
         let customColor;
         if (landmark?.color == null && (customColor = C.glyphCustomColor(glyphinfo)) && !C.calling_from_update_inventory) {
@@ -2970,11 +2968,11 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
 /* turn off color as well, turning off ATR_INVERSE may have done
           this already and if so, we won't know the current state unless
           we do it explicitly */
-        if (Number(!!(Number(display.color != C.NO_COLOR) || Number(display.framecolor != C.NO_COLOR)))) {
+        if (display.color !== C.NO_COLOR || display.framecolor !== C.NO_COLOR) {
             C.term_end_color();
-            (display.color = (display.framecolor = C.NO_COLOR));
+            display.color = display.framecolor = C.NO_COLOR;
         }
-        if (Number(display.colorflags != C.NH_BASIC_COLOR)) C.term_end_extracolor();
+        if (display.colorflags !== C.NH_BASIC_COLOR) C.term_end_extracolor();
     }
     ;
     const current = C.windowAt(window);

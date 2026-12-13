@@ -71,7 +71,7 @@ export function withNetHackEnums(metadata) {
     for (const [type, row] of Object.entries(records)) {
         let fields;
         for (const [name, field] of Object.entries(row.fields)) {
-            const declared = field.ctype.replace(new RegExp('\\b' + name + '$'), '').trim(),
+            const declared = field.ctype.replace(/\b\w+$/, word => word === name ? '' : word).trim(),
                 target = recordType(declared);
             if (opaqueScalars[declared]) {
                 fields ??= {

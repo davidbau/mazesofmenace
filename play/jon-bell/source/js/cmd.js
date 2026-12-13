@@ -1,5 +1,7 @@
-import { ansiColor } from './display.js';
-import { checkpoint_topline, pline_more, message_started, file_unfiled_toplines } from './display.js';
+import {
+    ansiColor, checkpoint_topline, pline_more, message_started, file_unfiled_toplines,
+    note_pline_cursor,
+} from './display.js';
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
 //   - Observation phase 'command': parse() sets `game.program_state.command_boundary = starts_command`;
 //     readchar_core() clears `command_boundary = false` on the first key read.
@@ -104,7 +106,6 @@ import { You_feel } from './pline.js';
 import { rogue_graphics, ibm_mode } from './display.js';
 import { pager_water_classes, pager_mixed_text, pager_description_mbufs, tty_yn_count_echo } from './display.js';
 import { reset_glyphmap, use_last_flush_snapshot, cls as display_cls, map_background, reglyph_darkroom, trap_glyph_char, trap_glyph_entry, newsym, newsym_force, flush_screen, nh_sprintf, mon_visible, sensemon, docrt, canspotmon, canseemon, level_transition_capture_old_paint, level_transition_arrival_more, canspotself, _topl_record_join, force_more, topl_force_break_now, await_more_dismiss, await_topl_more_dismiss, await_menu_key, see_nearby_objects, terrain_glyph, _topl_visualLen, map_trap, map_engraving, _topl_merge_result, _topl_joins_snapshot, _topl_snapshot_result, _topl_stash_result, _topl_more_pages, _topline_more_pending, capture_painted_frame_with_status, capture_painted_frame, map_object, map_invisible, feel_location, unmap_object, feel_newsym, unmap_invisible, under_water, under_ground, GLYPHCLS_INVIS, GLYPHCLS_SWALLOW, GLYPHCLS_OBJ, GLYPHCLS_MON, show_glyph_cell, GLYPHCLS_CMAP, GLYPHCLS_TRAP, GLYPHCLS_ENGR, GLYPHCLS_UNEXPLORED, display_self, glyph_is_this_trap, glyph_is_invisible_at, glyph_is_warning_at, last_flush_forced_cursor, last_flush_status_end, topl_park_cursor, topl_cursor_walker, getobj_never_mind, putmsghistory, warning_of as warning_of_real, pager_boulder_symbol, pager_showsyms, pager_text_glyph, pager_glyph_prefix, pager_obj_glyph_utf8, pager_cmap_description } from './display.js';
-import { note_pline_cursor } from './display.js';
 import { update_lastseentyp } from './dungeon.js';
 import { pline, livelog_printf, You_hear, You_see } from './pline.js';
 import { docorner_status_rows } from './display.js';
@@ -909,7 +910,7 @@ async function doextcmd() {
         g.ge.ext_tlist = command;
         outcome = {};
         if (command.func === 'doextlist')
-            outcome.value = await doextlist(true);
+            outcome.value = await doextlist();
         else if (!(await dispatch_command(command, outcome)))
             throw new Error('not yet ported: command ' + command.func);
     } while (command.func === 'doextlist');
@@ -3869,6 +3870,7 @@ export async function y_n_default(query, def) {
     }
 }
 async function doterrain() {
+    await menu_entry_page();
     const g = game;
     recalc_mapseen_rooms();
     const items = [
@@ -4058,7 +4060,7 @@ const TER_FULL = 0x10;
 /* C ref: cmd.c:562-721 doextlist().  This is a PICK_ONE NHW_MENU, despite
  * being reached from Help like the neighboring text topics.  The tty puts 23
  * menu records on each page and a separate `(n of N)' footer on row 23. */
-async function doextlist(restoreExtPrompt = false) {
+async function doextlist() {
     const g = game;
     const PAGE_LINES = 23;
     const AUTOCOMPLETE = 0x0002, WIZMODECMD = 0x0004;
@@ -4073,7 +4075,7 @@ async function doextlist(restoreExtPrompt = false) {
     const selRow = (sel, s) => ` ${sel} - ${menucolor_text(s)}`;
     /* wintty.c:1921-1922 tty_display_nhwindow(NHW_MENU): a standing topline
      * (docrt's notice_all_mons announcements) gets its --More-- first. */
-    if (!restoreExtPrompt) await menu_entry_page();
+    await menu_entry_page();
 
     for (;;) {
         // C cmd.c:604-606 omits the search phrase if it won't fit QBUFSZ.
@@ -4414,7 +4416,7 @@ export async function doprev_message(liveTopline) {
          * and that one line; the window arm (:52-71 else) is never reached,
          * however many ^P arrive. */
         const limit = remembered < 2 ? Infinity
-            : remembered % ring === 0 && !g._msg_ring_imported ? 1 : 2;
+            : (remembered + (g._comboSkipped || 0)) % ring === 0 && !g._msg_ring_imported ? 1 : 2;
         _comboCycle = remembered === 1 ? 2 : 0;
         /* topl.c:44-71: the window opens only once the walk has descended past
          * data[maxrow-1]; a getlin's else-arm CONTINUES that walk, never forces it. */
@@ -12777,7 +12779,6 @@ async function showWizbornDiedBornTotals() {
         }
     }
     lines.push('', fmt(totalDied, totalBorn, ' ', ''));
-    g._pending_message = '';
     await display_text_window(lines);
     return ECMD_OK;
 }
@@ -12956,6 +12957,15 @@ export async function dolookaround_cmd() {
     return ECMD_OK;
 }
 
+// tty_doprev_message reads gt.toplines and tty_display_file clears the
+// row without discarding its text. Finish any earlier overflow first.
+async function retain_topline(g) {
+    if (_topline_more_pending()) await flush_screen(1, false);
+    const line = g._pending_message;
+    if (line && line !== g._topl_history_recall)
+        (g._msg_history ||= []).push(line);
+}
+
 async function dispatch_command(command, outcome = {}, queued = false) {
     if (command.func !== 'doredraw') game._redrawClean = false;
     const control = COMMAND_CONTROL_FUNCTIONS[command.func];
@@ -13008,7 +13018,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
     case "doextlist": {
         /* C ref: cmd.c extcmdlist { M('?'), "?", ..., doextlist } — the meta
          * key reaches doextlist() straight from rhack(), not via '#'. */
-        outcome.value = await doextlist(false);
+        outcome.value = await doextlist();
     }
         return true;
     case "doextcmd": {
@@ -13476,6 +13486,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
     }
         return true;
     case "doprev_message": {
+        await retain_topline(g);
         // C ref: cmd.c:2476 — C('p') (charCode 16, Ctrl+P) → doprev_message()
         // (cmd.c:829).  Recalls the message-history ring in a window; no turn, no RNG.
         /* cmd.c parse() clear_nhwindow(WIN_MESSAGE) blanked row 0 (wintty.c
@@ -13489,17 +13500,14 @@ async function dispatch_command(command, outcome = {}, queued = false) {
         // C ref: cmd.c:2489 — C('r') (charCode 18, Ctrl+R) → doredraw() (display.c:1733).
         // doredraw → docrt() → docrt_flags(docrtRecalc): re-renders the map and clears
         // the message line (cls() empties the topline). Returns ECMD_OK — no turn, no RNG.
-        // The clear models that cls(), so it precedes docrt: vision_recalc(0)
-        // runs after cls() and its notice_all_mons (vision.c:856) re-announces
-        // every monster vision_recalc(2) un-spotted ("You see a newt."), which
-        // C leaves standing on the redrawn topline.
-        game._pending_message = '';
+        // A menu-prefix warning or cmd_before listener can leave a message.
+        // Let cls() page that line before vision_recalc(0)'s new notices.
         // Consecutive redraws of an unchanged ordinary game need no map paint.
         // Keep the command itself: parse/repeat state and undo history still advance.
         const cacheable = !_cmd_Hallucination() && !g.a11y?.mon_notices && !g.iflags.debug_fuzzer
             && !g.u.uswallow && !g.u.uinwater && !g.u.uburied;
-        if (!cacheable || !g._redrawClean) {
-            await docrt();
+        if (!cacheable || !g._redrawClean || g._pending_message) {
+            await docrt(true);
             g._redrawClean = cacheable;
         }
         outcome.value = _rhack_cmd_move(ECMD_OK);
@@ -13823,6 +13831,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
         } else if (game.flags.menu_style === MENU_PARTIAL && rows.length === 1) {
             choice = rows[0];
         } else {
+            await menu_entry_page();
             await showClassPrompt();
             let pickKey = await await_menu_key(
                 showClassPrompt, rows.map(r => r.ch).join(''), rows.map(rowGacc).join(''),
@@ -13997,6 +14006,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
     case "dohistory": {
         /* C pager.c:2961 dohistory() — display_file(HISTORY, TRUE); ECMD_OK. */
         const lines_hist = dlb_file_lines(HISTORY);
+        await retain_topline(g);
         g._pending_message = '';
         if (lines_hist) await display_text_window(lines_hist);
         await flush_screen(1);
@@ -17844,6 +17854,7 @@ async function doherecmdmenu() {
     };
     /* wintty.c:1938-1939: an overlaid menu runs tty_clear_nhwindow(WIN_MESSAGE),
      * erasing getpos's "(For instructions ...)" left on the topline. */
+    await menu_entry_page();
     g._pending_message = '';
     g._topl_sticky = '';
     await _show();

@@ -325,7 +325,12 @@ export function validateReferences(manifest,parts) {
         }
         if (Object.hasOwn(value,configOptionsExtension)) {
             const state=value[configOptionsExtension], names=state?.names;
-            if (owner!==global || !Array.isArray(names) || !names.length || Object.keys(state).length!==1 ||
+            if (owner!==global || !Array.isArray(names) ||
+                (Object.hasOwn(state,'parsed') && state.parsed!==true) ||
+                (Object.hasOwn(state,'initial') && typeof state.initial!=='boolean') ||
+                (Object.hasOwn(state,'messages') && typeof state.messages!=='boolean') ||
+                (!names.length && !state.parsed && state.initial===undefined && state.messages===undefined) ||
+                Object.keys(state).some(key=>!['names','messages','parsed','initial'].includes(key)) ||
                 !names.every(name=>typeof name==='string') || new Set(names).size!==names.length)
                 throw TypeError('Invalid Livesnap configured options');
         }

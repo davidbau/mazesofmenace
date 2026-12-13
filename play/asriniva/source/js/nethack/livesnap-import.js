@@ -12,7 +12,7 @@ import { createNativeRecordViews } from './native/record-views.js';
 import { decodeNativeText, encodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, reservedLuaStream, savedLedger } from './livesnap-state.js';
 import { cemeteryBytesExtension, levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { overlapRowExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, initialThreeLineClip, mapTtyExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writePresentation } from './livesnap-presentation.js';
+import { overlapRowExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, initialThreeLineClip, mapTtyExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writeDisplayFlags, writePresentation } from './livesnap-presentation.js';
 import { menuToggles, soundOptionExtension, configOptionsExtension, crashOptionsExtension, writeCrashOptions, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension, writeOptions } from './livesnap-options.js';
 import { tutorialAlignmentCache, writeContext } from './livesnap-context.js';
 import { annotationBytesExtension, fruitBytesExtension, killerBytesExtension, nativeSpelling, overviewFallbackExtension, transferWorld, typeNameBytesExtension } from './livesnap-world.js';
@@ -221,9 +221,12 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             'steering bubble on an inactive level');
         requireValue(!level.map.columns.room?.some(id => id !== null && !own(level.rooms ?? {}, id)),
             'unresolved tile room ID');
-        for (const room of Object.values(level.rooms ?? {}))
+        for (const room of Object.values(level.rooms ?? {})) {
             requireValue(room.roomNumberIndex <= 127 && room.doorCount <= 127 && room.firstDoorIndex <= 0x7fffffff,
                 'room field outside native range');
+            const children = room.subrooms;
+            requireValue(!children || (children.length <= 24 && new Set(children).size === children.length), 'room subroom list');
+        }
         const {fountainCount, sinkCount, temperature} = level.flags;
         requireValue(fountainCount <= 255 && sinkCount <= 255 && temperature >= -128 && temperature <= 127,
             'level flags outside native byte range');
@@ -246,6 +249,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     }
     for (const [id, row] of Object.entries(overview)) {
         requireValue(own(generated,id) && row.level === id, 'inconsistent overview level ' + id);
+        if (row.rooms) requireValue(new Set(row.rooms.map(r => r.room)).size === row.rooms.length, 'duplicate overview room slot');
         requireValue(!row.customName?.includes('\0'), 'level annotation contains NUL');
         requireValue(row.features.altarAlignment !== 'unaligned', 'overview altar alignment');
         const shop = row.features.shopType;
@@ -728,8 +732,9 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const {global}=saved, {extensions:ext={},gameplayFlags}=global, G=gameGlobals(env);
     program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(global.history.pendingDelayedShapeChange ?? 'none');
     writeOptions(env,gameplayFlags,ext);
-    const toggles=menuToggles(env,global), map=ext[mapOptionsExtension];
     const flags=G('iflags','struct instance_flags');
+    writeDisplayFlags(env,flags,saved.presentation);
+    const {toggles,messages,parsed}=menuToggles(env,global), map=ext[mapOptionsExtension];
     if (toggles || map) {
         const options=G('go');
         options.opt_need_redraw=Number(!!map?.pendingRedraw);
@@ -773,7 +778,10 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         installMap(env,levelState,saved.currentLevel.map,saved.ownedLevels);
         writeRng(env,global.rng);
     }
-    env.restoreConfigOptions(ext[configOptionsExtension]?.names, toggles);
+    const configured=ext[configOptionsExtension];
+    env.restoreConfigOptions(configured?.names, toggles, parsed || configured?.parsed);
+    if (configured?.initial!==undefined) G('go').opt_initial=Number(configured.initial);
+    env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]=Number(configured?.messages ?? messages);
     env.resolve('nomux_capture_write_input_boundary')();
     if (saved.enabledModules.length) env.restoreReflections(undefined,saved.currentLevel.extensions?.[reflectionBacking]);
     return program.terminal.frames.at(-1);

@@ -1013,8 +1013,7 @@ export function mapfrag_get(mapFragment, x, y) {
     if (y < 0 || x < 0 || y > mapFragment.hei - 1 || x > mapFragment.wid - 1)
         return INVALID_TYPE;
     const desMapRow = mapFragment.lines[y];
-    const paddedDesMapCharacter = x < desMapRow.length ? desMapRow[x] : ' ';
-    return splev_chr2typ_mklev(paddedDesMapCharacter);
+    return splev_chr2typ_mklev(x < desMapRow.length ? desMapRow[x] : ' ');
 }
 
 /** C ref: sp_lev.c:227-254 — mapfrag_fromstr: create mapfragment from string.

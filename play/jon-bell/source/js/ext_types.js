@@ -116,7 +116,6 @@ const MONSTER_COLUMNS = [
 ];
 const isPlain = isString(/^[ -9;-~]{1,40}$/);   // 1 to 40 printable characters, no ':'
 const within = (value, low, high) => value === undefined || intRange(value, low, high);
-const valid_ranges = (spec, ranges) => ranges.every(([field, low, high]) => within(spec[field], low, high));
 const MONSTER_RANGES = [['level', 0, 49], ['speed', 0, 60], ['ac', -40, 10],
     ['magic_resistance', 0, 100], ['alignment', -20, 20], ['weight', 0, 30000], ['nutrition', 0, 30000]];
 const type_error = (id) => { throw new Error(`${id} has a field out of range or a name in use`); };
@@ -136,7 +135,7 @@ function monster_type(spec) {
     const row = [...(MONS[like] ?? named({}, spec.like, 'monster'))];
     const type = { ...spec, like, name: spec.name ?? default_name(spec.id), row };
     if (row[GENO] & G_UNIQ) throw new Error(`${spec.id} is like a unique monster`);
-    if (!valid_ranges(spec, MONSTER_RANGES)
+    if (!MONSTER_RANGES.every(([field, low, high]) => within(spec[field], low, high))
         || !isPlain(type.name) || (spec.killer !== undefined && !isPlain(spec.killer))
         || MONS_PMNAMES.some((names) => names.includes(type.name)))
         type_error(spec.id);

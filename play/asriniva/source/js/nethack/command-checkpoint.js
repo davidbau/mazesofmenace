@@ -4,14 +4,14 @@ import { nativeStateFor } from './native/state-bridge.js';
 import { captureWishHistory } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
-// Share unchanged 16 KiB pages. Only the live heap view may alias C memory.
+// Share unchanged 8 KiB pages. Only the live heap view may alias C memory.
 function captureHeapRange(memory, start, end, previous) {
     const heap = memory.HEAPU8;
     // CMemory aligns both bounds to 16 bytes.
     const words = typeof Buffer === 'undefined' && new Uint32Array(memory.buffer, 0, end / 4);
     const pages = [];
-    for (let at = start; at < end; at += 16384) {
-        const stop = Math.min(at + 16384, end);
+    for (let at = start; at < end; at += 8192) {
+        const stop = Math.min(at + 8192, end);
         const page = previous?.[pages.length];
         let same = page?.length === stop - at;
         if (same && !words) same = Buffer.prototype.compare.call(heap, page, 0, page.length, at, stop) === 0;
@@ -44,8 +44,12 @@ function copyRngState(state) {
     return {...state, rnglist};
 }
 
-function trackAllocations(memory, live = new Map(memory.live),
-    sizes = Uint32Array.from(live.values(), block => block.size)) {
+function trackAllocations(memory, live = new Map(memory.live), sizes) {
+    if (!sizes) {
+        sizes = new Uint32Array(live.size);
+        let i = 0;
+        for (const block of live.values()) sizes[i++] = block.size;
+    }
     return memory.commandAllocationChanges = { live, sizes, added: new Set(), resized: new Map() };
 }
 
