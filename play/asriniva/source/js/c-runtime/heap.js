@@ -21,7 +21,7 @@ function insertFreeRange(previous,released){
     if(joinsRight)survivor.capacity+=right.capacity;
     const removed=Number(joinsLeft)+Number(joinsRight);
     if(previous.length-removed===1)return[survivor];
-    const merged=previous.slice();if(removed){const at=index+(joinsLeft?0:1);merged.copyWithin(at,at+removed);merged.length-=removed;}return merged;
+    return removed ? previous.toSpliced(index + (joinsLeft ? 0 : 1), removed) : previous.slice();
 }
 
 export class CMemory {

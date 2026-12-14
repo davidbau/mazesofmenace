@@ -4,7 +4,7 @@
 import { pline_started } from './display.js';
 import ext from './ext.js';
 import { msgtype_type } from './options.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { nh_delay_output } from './animframes.js';
 import { fixup_oil, get_mtraits, free_omid, free_omonst, recreate_pile_at, replace_object, stone_object_type, stone_furniture_type, corpse_revive_type } from './mkobj.js';
 import { POT_OIL } from './const.js';

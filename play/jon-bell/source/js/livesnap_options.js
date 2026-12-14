@@ -31,25 +31,25 @@ export const TIME = C.mapped('timeState', {
     birthDatetime: ['u.ubirthday', { enc: s => new Date(s * 1000).toISOString().replace('.000', ''), dec: w => Date.parse(w) / 1000 }],
     realTimeSeconds: 'urealtime.realtime',
 });
-const PREFERRED_PET_LETTERS = C.choice([null, 'little dog', 'kitten', 'pony'], [undefined, 'd', 'c', 'h']);
+const preferredPet = C.choice([null, 'little dog', 'kitten', 'pony'], [undefined, 'd', 'c', 'h']);
 export const PLAYER = C.mapped('playerIdentity', {
-    name: ['plname', C.nativeText], role: 'flags.initrole', race: 'flags.initrace',
+    name: 'plname', role: 'flags.initrole', race: 'flags.initrace',
     gender: 'flags.female', initialGender: 'flags.initgend', alignment: 'u.ualignbase.1',
-    characterCode: 'pl_character',
-    preferredPet: ['preferred_pet', { enc: v => PREFERRED_PET_LETTERS.enc(v) ?? null, dec: PREFERRED_PET_LETTERS.dec }],
-    dogName: ['flags.dogname', C.nativeText], catName: ['flags.catname', C.nativeText],
-    horseName: ['flags.horsename', C.nativeText], fruitName: ['pl_fruit', C.nativeText], gameSeed: ['currentSeed', C.int64],
+    characterCode: ['pl_character', C.text],
+    preferredPet: ['preferred_pet', C.withFallback(preferredPet, null)],
+    dogName: 'flags.dogname', catName: 'flags.catname',
+    horseName: 'flags.horsename', fruitName: 'pl_fruit', gameSeed: ['currentSeed', C.int64],
 });
 
 // ── 4.6 GameplayFlags ──────────────────────────────────────────────────────
 /** A boolean option, read from where the options table says it is stored. */
 const optionRows = new Map(DOSET_BOOLS.map(row => [row.name, row]));
-const option = (name, codec = C.bool) => {
+export const option = (name, codec = C.bool) => {
     const { box, fld, init } = optionRows.get(name);
     return [`.${box}.${fld}`, C.withDefault(codec, init)];
 };
 /** Match a schema boolean wire name to a DOSET_BOOLS option via snake_case, lowercase, or common prefix/suffix rules. */
-const autoOption = (wire, node) => {
+export const autoOption = (wire, node) => {
     if (node.type !== 'boolean') return null;
     const match = [C.snakeCase(wire), wire.toLowerCase(),
         wire.replace(/(?:Command)?Enabled$/, '').toLowerCase(), wire.replace(/^use|^show/, '').toLowerCase()]
@@ -84,7 +84,7 @@ const suppressAlert = {
 const KEY_LAYOUTS = C.defs.gameplayFlags.properties.directionKeyLayout.enum;
 /** number_pad:-1,0 are the two vi layouts; 1..4 the keypad ones. */
 const directionKeyLayout = {
-    enc: iflags => KEY_LAYOUTS[iflags.num_pad ? 2 + (iflags.num_pad_mode | 0) : (iflags.num_pad_mode | 0)],
+    enc: iflags => KEY_LAYOUTS[(iflags.num_pad ? 2 : 0) + (iflags.num_pad_mode | 0)],
     dec: (w, ctx, g, iflags) => {
         const at = KEY_LAYOUTS.indexOf(w);
         iflags.num_pad = at >= 2;
@@ -99,17 +99,17 @@ const pattern = {
     enc: rule => C.nativeText.enc(rule.pattern),
     dec: (w, ctx, rule) => {
         rule.pattern = C.nativeText.dec(w);
-        rule.regex = compilePortableGnuErePattern(rule.pattern, ctx);
+        rule.regex = compileRulePattern(rule.pattern, ctx);
     },
 };
 const AUTOPICKUP_EXCEPTION = C.mapped('autopickupException', {
     pattern,
     action: ['grab', [true, false]],
-}, 'same');
+}, C.direct);
 const emptyAsNull = codec => ({ enc: codec.enc, dec: (w, ctx) => w.length ? codec.dec(w, ctx) : null });
 // Supplied Linux records can use GNU ERE syntax. importPortableSave
 // selects this mode when the private tty extension is absent.
-const compilePortableGnuErePattern = (p, ctx) => {
+export const compileRulePattern = (p, ctx) => {
     try { return regcomp(p, ctx.referenceGnuErePatterns || p === ''); }
     catch { try { return new RegExp(p.replace(/^([+*?])/, '\\$1')); } catch { return { test: () => false }; } }
 };
@@ -147,17 +147,13 @@ const commandBindings = {
 };
 /** AUTOCOMPLETE lines: the extended commands whose autocompletion is not the default (cmd.js parseautocomplete). */
 const AUTOCOMPLETE = 0x0002, AUTOCOMP_ADJ = 0x2000;
-const commandAutocompletions = {
-    enc: g => {
-        const rows = EXTCMDLIST.filter(command => command.flags & AUTOCOMP_ADJ)
-            .map(command => ({ command: command.name, enabled: !!(command.flags & AUTOCOMPLETE) }));
-        return C.inSavedOrder(rows, g._livesnapAutocompleteOrder, r => r.command);
-    },
-    dec: (w, ctx, g) => {
+const commandAutocompletions = C.orderedSet({
+    enc: () => EXTCMDLIST.filter(command => command.flags & AUTOCOMP_ADJ)
+        .map(command => ({ command: command.name, enabled: !!(command.flags & AUTOCOMPLETE) })),
+    dec: w => {
         for (const { command, enabled } of w) Commands.parseautocomplete(command, enabled);
-        g._livesnapAutocompleteOrder = w.map(r => r.command);
     },
-};
+}, '_livesnapAutocompleteOrder', row => row.command);
 
 // 4.6 GameplayFlags — helper codecs defined above:
 //   - `option(name)` (`autoOption` + `RENAMED_OPTIONS`): looks up `{ box, fld, init }` in `optionRows`
@@ -169,7 +165,7 @@ const commandAutocompletions = {
 //   - `directionKeyLayout`: `KEY_LAYOUTS` index `num_pad ? 2 + num_pad_mode : num_pad_mode`
 //     (decode sets `iflags.num_pad = at >= 2`, `iflags.num_pad_mode = at >= 2 ? at - 2 : at`).
 //   - `autopickupExceptions` (`emptyAsNull` + `AUTOPICKUP_EXCEPTION`: `pattern`, `grab` <-> never/always pick up);
-//     `messageRules` (`messageRule`: show/hide/stop/norep + `compilePortableGnuErePattern(p, ctx)` ->
+//     `messageRules` (`messageRule`: show/hide/stop/norep + `compileRulePattern(p, ctx)` ->
 //     `regcomp(p, ctx.referenceGnuErePatterns)` for GNU ERE support on reference saves).
 //   - `commandBindings`: exports non-default `Cmd.cmdbinds` userbinds (incl. `flags & 0x4000` params), unbound
 //     `EXTCMDLIST` defaults as `'nothing'`, and changed `spkeys_binds` in supplied order, then byte order;
@@ -189,7 +185,7 @@ export const GAMEPLAY_FLAGS = C.mapped('gameplayFlags', {
     vanquishedSort: 'vanq_sortmode', selectedPantheon: 'pantheon',
     suppressAlertsBefore: ['suppress_alert', suppressAlert],
     discoverySort: ['discosort', C.withDefault(C.enumOf('discoverySort', 'osca'), 'o')],
-    lootSort: ['sortloot', [...'nlf']], inventoryClassOrder: 'inv_order',
+    lootSort: ['sortloot', [...'nlf']], inventoryClassOrder: ['inv_order', C.listOf(objectClass)],
     // the port keeps pickup_types as the classes' symbols
     pickupClasses: ['pickup_types', {
         enc: syms => [...syms ?? ''].map(s => objectClass.enc(def_oc_syms_chars.indexOf(s))),
@@ -203,5 +199,3 @@ export const GAMEPLAY_FLAGS = C.mapped('gameplayFlags', {
     autopickupExceptions: ['.apelist', emptyAsNull(C.listOf(C.record(AUTOPICKUP_EXCEPTION)))],
     messageRules: ['.msgtypes', C.listOf(messageRule)], commandBindings, commandAutocompletions,
 }, { booleans: C.bool, prefix: 'flags.', auto: autoOption });
-
-export { compilePortableGnuErePattern, option, autoOption };

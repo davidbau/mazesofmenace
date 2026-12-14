@@ -383,7 +383,7 @@ export const initblstats_initial = [
     "val": 0,
     "valwidth": 10,
     "idxmax": {
-      "constant": "BL_EXP"
+      "constant": "BL_XP"
     },
     "fld": {
       "constant": "BL_XP"

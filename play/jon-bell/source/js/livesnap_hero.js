@@ -10,8 +10,10 @@ import { MAXSPELL } from './spell.js';
 // Display index -> C exercise index (this permutation is its own inverse).
 const EXERCISE_INDEX = [0, 3, 4, 1, 2, 5];
 const ATTRIBUTE_NAMES = EXERCISE_INDEX.map(i => Object.keys(C.defs.attributes.properties)[i]);
-const ATTRIBUTE_FIELDS = ['acurr', 'amax', 'abon', 'aexe', 'atemp', 'atime'];
-const ATTRIBUTE_PARTS = Object.keys(C.defs.attributeValue.properties).map((part, i) => [part, ATTRIBUTE_FIELDS[i]]);
+const ATTRIBUTE_PARTS = Object.entries({
+    current: 'acurr', maximum: 'amax', bonus: 'abon',
+    exercise: 'aexe', temporary: 'atemp', temporaryTimeout: 'atime',
+});
 const attributes = {
     enc: u => C.mapEntries(ATTRIBUTE_NAMES, (name, i) =>
         [name, C.mapEntries(ATTRIBUTE_PARTS, ([part, field]) => [part, u[field]?.a[field === 'aexe' ? EXERCISE_INDEX[i] : i] ?? 0])]),
@@ -25,15 +27,20 @@ const attributeSet = {
     dec: w => ({ a: ATTRIBUTE_NAMES.map(name => w[name]) }),
 };
 
+// Properties, skills and spells have flat, zero-initialized native slots.
+// A missing row gets its own writable copy in the same field order.
+const readSlot = (table, row, ctx) => row ? C.decode(table, {}, row, ctx)
+    : C.mapEntries(table, ([, field]) => [field, 0]);
+
 // ── 3.4 Properties: u.uprops[] keyed by every ruleset property ─────────────
-const PROPERTY = C.mapped('propertyState', {}, 'same');
+const PROPERTY = C.mapped('propertyState', {}, C.direct);
 /** C's one HDeaf is two words in the port: u.uprops[NH.DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
 const properties = {
     enc: (u, ctx) => C.mapEntries(C.enums.property, ({ key, cIndex }) => [key, C.encode(PROPERTY,
         cIndex === NH.DEAF ? { ...u.uprops[cIndex], intrinsic: ((u.uprops[cIndex]?.intrinsic | u.HDeaf) & ~NH.TIMEOUT)
             | Math.max(u.uprops[cIndex]?.intrinsic & NH.TIMEOUT, u.HDeaf & NH.TIMEOUT) } : u.uprops[cIndex] ?? {}, ctx)]),
     dec: (w, ctx, g, u) => {
-        for (const { key, cIndex } of C.enums.property) u.uprops[cIndex] = w?.[key] ? C.decode(PROPERTY, {}, w[key], ctx) : { intrinsic: 0, extrinsic: 0, blocked: 0 };
+        for (const { key, cIndex } of C.enums.property) u.uprops[cIndex] = readSlot(PROPERTY, w?.[key], ctx);
         u.HDeaf = u.uprops[NH.DEAF].intrinsic;
     },
 };
@@ -56,7 +63,7 @@ const HUNGER = C.schemaChoice('hungerState', 'category');
 const SKILL = C.mapped('skillEntry', { current: 'skill', maximum: 'max_skill', advance: 'advance' });
 const skillMap = {
     enc: (skills, ctx) => C.mapEntries(C.enums.skill, ({ key, cIndex }) => [key, C.encode(SKILL, skills?.[cIndex] ?? {}, ctx)]),
-    dec: (w, ctx) => C.enums.skill.map(({ key }) => w?.[key] ? C.decode(SKILL, {}, w[key], ctx) : { skill: 0, max_skill: 0, advance: 0 }),
+    dec: (w, ctx) => C.enums.skill.map(({ key }) => readSlot(SKILL, w?.[key], ctx)),
 };
 // Save occupied slots in order. Knowledge is remaining retention time
 // in turns. Only the menu converts it to a percentage. Rebuild the full
@@ -64,8 +71,7 @@ const skillMap = {
 const SPELL = C.mapped('spellState', { spell: 'sp_id', level: 'sp_lev', knowledge: 'sp_know' });
 const spells = {
     enc: (book, ctx) => (book ?? []).filter(slot => slot.sp_id).map(slot => C.encode(SPELL, slot, ctx)),
-    dec: (learned, ctx) => Array.from({ length: MAXSPELL + 1 }, (_, i) =>
-        learned[i] ? C.decode(SPELL, {}, learned[i], ctx) : { sp_id: 0, sp_lev: 0, sp_know: 0 }),
+    dec: (learned, ctx) => Array.from({ length: MAXSPELL + 1 }, (_, i) => readSlot(SPELL, learned[i], ctx)),
 };
 /** u.uachieved[]: a negative entry is a rank title earned while female. */
 const achievementKey = C.enumOf('achievement');
@@ -87,7 +93,7 @@ const BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
 // timeline itself stays in the session even when this hero is suspended.
 export const HERO = C.mapped('hero', {
     position: ['.u', C.coord('ux', 'uy')], previousPosition: ['.u', C.coord('ux0', 'uy0')],
-    direction: ['.u', {}, 'same'],
+    direction: ['.u', {}, C.direct],
     travelTarget: { enc: g => g.context.travel ? [g.u.tx | 0, g.u.ty | 0] : null, dec: (w, ctx, g) => { if (w) [g.u.tx, g.u.ty] = w; } },
     level: 'uz', previousLevel: 'uz0',
     destinationLevel: ['utolev', { enc: (level, ctx, g) => g.u.utotype ? C.levelId.enc(level) : null, dec: C.levelId.dec }],
@@ -97,7 +103,7 @@ export const HERO = C.mapped('hero', {
         currentLevel: 'ulevel', highestRecoverableLevel: 'ulevelmax', highestLevelEver: 'ulevelpeak',
         experiencePoints: 'uexp', scoreExperience: 'urexp',
         // Keep all MAXULEV slots (30), including the unused zero entries.
-        levelHpGains: 'uhpinc', levelEnergyGains: 'ueninc',
+        levelHpGains: ['uhpinc', C.same], levelEnergyGains: ['ueninc', C.same],
     }],
     health: pool('uhp'), energy: pool('uen'),
     polymorph: ['', {
@@ -150,14 +156,14 @@ export const HERO = C.mapped('hero', {
         animalFood: 'unvegetarian', animalProduct: 'unvegan', weaponHits: 'weaphit', kills: 'killer',
         objectPolymorphs: 'polypiles', selfPolymorphs: 'polyselfs', artifactWishes: 'wisharti',
         historicElbereth: 'hf_reserved1', sokobanCheats: 'sokocheat', petsObtained: 'pets',
-    }, 'same'],
-    roleplay: ['uroleplay', { rerollEnabled: 'reroll', bonesFilesLoaded: 'numbones', rerollsUsed: 'numrerolls' }, { booleans: C.bool, auto: 'same' }],
+    }, C.direct],
+    roleplay: ['uroleplay', { rerollEnabled: 'reroll', bonesFilesLoaded: 'numbones', rerollsUsed: 'numrerolls' }, { booleans: C.bool, ...C.direct }],
     events: ['uevent', {
         questCalled: 'qcalled', questExpelled: 'qexpelled', questCompleted: 'qcompleted',
         castleTuneKnowledge: 'uheard_tune', openedCastleDrawbridge: 'uopened_dbridge',
         enteredGehennom: 'gehennom_entered', handOfElbereth: 'uhand_of_elbereth', demigod: 'udemigod', vibratingSquare: 'uvibrated',
-    }, 'snake'],
-    possessions: ['uhave', { candelabrum: 'menorah', questArtifact: 'questart' }, 'same'],
+    }, C.snake],
+    possessions: ['uhave', { candelabrum: 'menorah', questArtifact: 'questart' }, C.direct],
     achievements: ['uachieved', achievements],
     graveAriseSpecies: 'ugrave_arise', moneyAtStart: 'umoney0', vaultTurns: 'uinvault',
     sleepStartMove: 'usleep', lycanthropeSpecies: 'ulycn',

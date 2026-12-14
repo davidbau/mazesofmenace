@@ -107,17 +107,17 @@ export const COMMAND_CONTEXT = C.mapped('commandContextState', {
     digging: ['digging', {
         level: ['level', { enc: lev => lev?.dlevel > 0 ? C.levelId.enc(lev) : null, dec: C.levelId.dec }],
         position: 'pos', lastDigMove: 'lastdigtime', chewing: 'chew',
-    }, 'same'],
+    }, C.direct],
     lockAttempt: ['.xlock', lockAttempt],
     tin: ['tin', { object: 'tin', usedTurns: 'usedtime', requiredTurns: 'reqtime' }],
     spellbook: ['spbook', { object: 'book', remainingDelay: 'delay' }],
-    takeoff: ['takeoff', { remainingMask: 'mask', currentMask: 'what', remainingDelay: 'delay', cancelledPuttingOn: 'cancelled_don', verb: 'disrobing' }],
+    takeoff: ['takeoff', { remainingMask: 'mask', currentMask: 'what', remainingDelay: 'delay', cancelledPuttingOn: 'cancelled_don', verb: ['disrobing', C.text] }],
     meal: ['victual', {
         object: 'piece', usedTurns: 'usedtime', requiredTurns: 'reqtime', nutritionPerTurnCode: 'nmod',
         couldChoke: 'canchoke', fullWarningGiven: 'fullwarn', resetAtTurnEnd: 'doreset',
-    }, 'same'],
+    }, C.direct],
     engraving: ['engraving', {
-        text: ['text', C.nativeText], nextCharacterIndex: ['nextc', { enc: v => typeof v === 'number' ? v : 0, dec: w => w }],
+        text: 'text', nextCharacterIndex: ['nextc', { enc: v => typeof v === 'number' ? v : 0, dec: w => w }],
         stylus: ['stylus', {
             // C's hands_obj has no entity ID. Keep reading the old object:0 sentinel.
             enc: (v, ctx) => v?.hands ? null : C.objectRef.enc(v, ctx),
@@ -125,7 +125,7 @@ export const COMMAND_CONTEXT = C.mapped('commandContextState', {
                 ? { hands: true } : C.objectRef.dec(w, ctx),
         }],
         position: 'pos', actionCount: 'actionct',
-    }, 'same'],
+    }, C.direct],
     warningTarget: ['warntype', {
         objectTraits: warningTraits('obj'), polymorphedTraits: warningTraits('polyd'),
         species: {
@@ -162,4 +162,5 @@ export const COMMAND_CONTEXT = C.mapped('commandContextState', {
     lastReportedBurden: '.u._oldcap', inventoryLetterCursor: '._lastinvnr',
     rememberedTravelTarget: ['.iflags.travelcc', { enc: cc => cc && cc.x > 0 ? C.point.enc(cc) : null, dec: w => w ? C.point.dec(w) : { x: 0, y: 0 } }],
     unsafeWaitWarningCount: '.gd.did_nothing_flag', unsafeSearchWarningCount: '.ga.already_found_flag',
-}, { prefix: 'context.', auto: 'snake' });
+    jingle: ['jingle', C.text],
+}, { prefix: 'context.', ...C.snake });

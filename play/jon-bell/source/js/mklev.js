@@ -1,6 +1,6 @@
 import ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { xname } from './do_wear.js';
 import { nh_delay_output } from './animframes.js';
 import { WAND_CLASS } from './const.js';

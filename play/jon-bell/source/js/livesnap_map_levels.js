@@ -1,8 +1,6 @@
 // Terrain, glyphs, rooms, dungeon metadata and ordered level entities.
 import * as C from './livesnap_codecs.js';
-import { objectType } from './livesnap_objects.js';
-import { remembered_glyph_cell, GLYPH_OBJ_OFF } from './display.js';
-import { savedTerrain } from './livesnap_monsters.js';
+import { remembered_glyph_cell as remember, GLYPH_OBJ_OFF, WALL_NAMES } from './display.js';
 import { bubbles_state } from './mkmaze.js';
 import { cmap_to_glyph } from './region.js';
 import { engr_text_prefix } from './mklev.js';
@@ -45,7 +43,14 @@ const terrainFlags = {
         return flags | (value === true ? bits : value & bits);
     }, w.terrainTransitionResidue ?? 0),
 };
-C.lazy.terrainFlags = terrainFlags;
+/** TerrainFlagState (9.8): a terrain and its five flag bits set aside in two fields of the owner, to be put back later. */
+export function savedTerrain(typ) {
+    return {
+        enc: owner => Object.fromEntries(Object.entries(terrainFlags.enc(owner[typ], owner.flags))
+            .filter(([, value]) => value !== null && value !== false)),
+        dec: (w, ctx, owner) => { owner[typ] = C.terrain.dec(w.terrain); owner.flags = terrainFlags.dec(w); },
+    };
+}
 // A set horizontal bit survives terrain replacement, even on a floor.
 // Only structural terrain interprets a clear bit as vertical. Fountains
 // and graves reuse the bit for unrelated flags.
@@ -85,7 +90,7 @@ export const mapCell = {
 // The port keeps a glyph as a descriptor {cls, cmap | otyp, corpsenm, female,
 // objpile | pm, kind | trap | level}; the wire names the same facts.
 const CORR = C.terrain.dec('corridor'), S_ENGROOM = 21, S_ENGRCORR = 24;
-const FIRST_WALL = 1, LAST_WALL = 11, S_ALTAR = 33, FIRST_TRAP = 49, LAST_TRAP = 71, FIRST_OBJECT = 18;
+const S_ALTAR = 33, FIRST_TRAP = 49, LAST_TRAP = 71, FIRST_OBJECT = 18;
 const trapKey = C.enumOf('trap');
 /**
  * display.h altar_colors: the port remembers an altar glyph by its colour, red for an unaligned altar, bright
@@ -98,7 +103,7 @@ const sex = female => female ? 'female' : 'male';
 // Both generic-object union arms are valid; preserve the imported arm for reload equality.
 const objectDetail = g => g.savedDetail ?? (g.otyp === STATUE && g.corpsenm != null ? { kind: 'statue', species: C.monsterKey.enc(g.corpsenm), gender: sex(g.female) }
     : g.otyp === CORPSE ? { kind: 'corpse', species: C.monsterKey.enc(g.corpsenm) }
-    : g.otyp > 0 && g.otyp < FIRST_OBJECT - 1 ? { kind: 'object class', objectClass: objectType(g).class }
+    : g.otyp > 0 && g.otyp < FIRST_OBJECT - 1 ? { kind: 'object class', objectClass: C.objectType(g.otyp).class }
     : C.objectKey.toKey.has(g.otyp) ? { kind: 'object', object: C.objectKey.enc(g.otyp) }
     : { kind: 'appearance', appearance: C.objectSlot.enc(g.otyp) });
 // Module objects use their prototype's glyph. Their entity records
@@ -115,7 +120,7 @@ export const glyph = {
             if (cmap >= FIRST_TRAP && cmap <= LAST_TRAP) return { kind: 'trap', trap: trapKey.enc(cmap - FIRST_TRAP + 1) };
             return {
                 kind: 'terrain', symbol: C.mapSymbol.enc(cmap),
-                wallSet: cmap >= FIRST_WALL && cmap <= LAST_WALL ? desc.wallSet ?? ctx.wallSet : null,
+                wallSet: WALL_NAMES[cmap] ? desc.wallSet ?? ctx.wallSet : null,
                 altarAlignment: cmap === S_ALTAR ? altarGlyphAlignment(desc, ctx.loc) : null,
             };
         }
@@ -133,31 +138,30 @@ export const glyph = {
         switch (w.kind) {
         case 'terrain': {
             const cmap = C.mapSymbol.dec(w.symbol);
-            if (cmap === S_ENGROOM || cmap === S_ENGRCORR) return remembered_glyph_cell({ cls: 'engr', bwengr: cmap === S_ENGRCORR });
-            return remembered_glyph_cell({ cls: 'cmap', cmap, ...w.wallSet && { wallSymbol: WALL_NAMES[cmap], wallSet: w.wallSet },
+            if (cmap === S_ENGROOM || cmap === S_ENGRCORR) return remember({ cls: 'engr', bwengr: cmap === S_ENGRCORR });
+            return remember({ cls: 'cmap', cmap, ...w.wallSet && { wallSymbol: WALL_NAMES[cmap], wallSet: w.wallSet },
                 ...cmap === S_ALTAR && { color: w.altarAlignment === 'unaligned' ? CLR_RED : w.altarAlignment ? CLR_GRAY : CLR_BRIGHT_MAGENTA,
                     ...w.altarAlignment && { altarAlign: C.alignMask.dec(w.altarAlignment) } } });
         }
-        case 'trap': return remembered_glyph_cell({ cls: 'trap', ttyp: trapKey.dec(w.trap) });
+        case 'trap': return remember({ cls: 'trap', ttyp: trapKey.dec(w.trap) });
         case 'object': {
             const { detail } = w, modObj = detail.object && C.moduleObjectTypeByKey(detail.object);
             const otyp = modObj ? modObj.like : detail.kind === 'statue' ? STATUE : detail.kind === 'corpse' ? CORPSE
                 : detail.kind === 'object class' ? C.enums.object.find(e => e.class === detail.objectClass && e.cIndex > 0 && e.cIndex < FIRST_OBJECT).cIndex
                 : C.objectSlot.dec(detail.object ?? detail.appearance);
-            return remembered_glyph_cell({ cls: 'obj', otyp, objpile: w.pileTop, female: detail.gender === 'female',
+            return remember({ cls: 'obj', otyp, objpile: w.pileTop, female: detail.gender === 'female',
                 ...otyp > 0 && otyp < FIRST_OBJECT && { savedDetail: { ...detail } },
                 ...otyp === STATUE && detail.kind === 'object' && { glyph: GLYPH_OBJ_OFF + otyp },
                 ...modObj && { mod_id: modObj.id }, ...detail.species && { corpsenm: C.monsterKey.dec(detail.species) } });
         }
         case 'monster': return { cls: 'mon', pm: C.monsterKey.dec(w.species), female: w.gender === 'female', kind: w.presentation };
-        case 'invisible monster': return remembered_glyph_cell({ cls: 'invis' });
+        case 'invisible monster': return remember({ cls: 'invis' });
         case 'warning': return { cls: 'warning', level: w.level };
         case 'nothing': return { cls: 'cmap', nothing: true, ch: ' ', color: 8, decgfx: false };
         default: return undefined;
         }
     },
 };
-const WALL_NAMES = [, ...'vwall hwall tlcorn trcorn blcorn brcorn crwall tuwall tdwall tlwall trwall'.split(' ')];
 /** The glyph a map square shows now, from the display's own record of it. */
 export const drawnDescriptor = (desc, ctx) => {
     // Remembered monsters/warnings can reach the tty without their identity fields.
@@ -176,7 +180,7 @@ export const LEVEL_FLAGS = C.mapped('levelFlags', {
     noTeleport: 'noteleport', hardFloor: 'hardfloor', noMagicMapping: 'nommap', shortSightedMonsters: 'shortsighted',
     maze: 'is_maze_lev', cavernous: 'is_cavernous_lev', corridorMaze: 'corrmaze',
     randomMonsterGeneration: 'rndmongen', deathDrops: 'deathdrops', noAutoSearch: 'noautosearch',
-}, { booleans: C.bool, auto: 'snake' });
+}, { booleans: C.bool, ...C.snake });
 const rectangle = (prefix = '') => C.record(C.mapped('rectangle', {
     lowX: 'lx', highX: 'hx', lowY: 'ly', highY: 'hy',
 }, { prefix }));
@@ -201,15 +205,15 @@ export const ROOM = C.mapped('room', {
     needsJoining: ['needjoining', C.bool], firstDoorIndex: 'fdoor', doorCount: 'doorct', irregular: ['irregular', C.bool],
     roomNumberIndex: { enc: room => room.madeAs ?? room.roomnoidx, dec: (w, ctx, room) => { room.madeAs = w; } },
     subrooms: ['sbrooms', C.listOf({ enc: (room, ctx) => ctx.roomIds.get(room), dec: (w, ctx) => ctx.room(w) })],
-}, 'same');
+}, C.direct);
 // This chain can survive terrain replacement. Store only the local position
 // and the destination level, independent of the map's terrain and flags.
 export const stairs = C.linked(C.record(C.mapped('stairway', {
     id: C.coordId('stair', 'sx', 'sy'), position: C.coord('sx', 'sy'),
     ladder: 'isladder', destinationLevel: 'tolev', traversedByHero: 'u_traversed',
-}, 'same'), () => ({ tolev: {} })));
+}, C.direct), () => ({ tolev: {} })));
 export const HERO_TRACK = C.mapped('heroTrack', {
-    capacity: 'utrack.length', count: 'utcnt', nextIndex: 'utpnt', slots: 'utrack',
+    capacity: 'utrack.length', count: 'utcnt', nextIndex: 'utpnt', slots: ['utrack', C.listOf(C.point)],
 });
 
 // ── 11.1 DungeonState ──────────────────────────────────────────────────────
@@ -217,7 +221,7 @@ const dungeonFlags = { booleans: C.bool, auto: wire => `flags.${C.snakeCase(wire
 const dungeonKey = { enc: C.dungeonName, dec: (w, ctx) => ctx.game.dungeons.findIndex((_, dnum) => C.dungeonName(dnum) === w) };
 export const DUNGEON = C.mapped('dungeonRecord', {
     displayName: C.derived((dungeon, ctx) => C.dungeonName(ctx.game.dungeons.indexOf(dungeon))),
-    prototype: 'proto', bonesKey: ['boneid', C.charCode], fillLevel: 'fill_lvl', themedRooms: 'themerms',
+    prototype: ['proto', C.text], bonesKey: ['boneid', C.charCode], fillLevel: ['fill_lvl', C.text], themedRooms: ['themerms', C.text],
     themedRoomsAlignmentOrder: null, entryLevelNumber: 'entry_lev', reachedLevelNumber: 'dunlev_ureached',
     levelCount: 'num_dunlevs', ledgerStart: 'ledger_start', depthStart: 'depth_start', alignment: ['flags.align', C.alignMask],
 }, dungeonFlags);
@@ -242,7 +246,7 @@ export const BRANCH = C.mapped('branchRecord', {
     type: 'type', endOrientation: ['end1_up', [1, 0]],
 });
 export const SPECIAL_LEVEL = C.mapped('specialLevelAssignment', {
-    key: 'proto', level: 'dlevel', bonesKey: ['boneid', C.charCode], variantCount: 'rndlevs',
+    key: ['proto', C.text], level: 'dlevel', bonesKey: ['boneid', C.charCode], variantCount: 'rndlevs',
     alignment: ['flags.align', C.alignMask], flags: ['', {}, dungeonFlags],
 });
 /** The C variables that name special levels, by their levelAnchors field. */
@@ -264,13 +268,13 @@ const shopType = { enc: v => v === 13 ? 'untended' : roomType.enc(v), dec: w => 
 export const LEVEL_MEMORY_FLAGS = C.mapped('levelMemoryFlags', {
     notReachable: 'unreachable', forgotten: 'forgot', sokobanSolved: 'sokosolved', castleTuneKnown: 'castletune',
     sanctum: 'msanctum', questSummons: 'quest_summons', vibratingSquare: 'vibrating_square',
-}, 'lower');
+}, { auto: key => key.toLowerCase() });
 /** 9.8: level.bonesinfo and level.damagelist, each a chain in C's order. */
 export const cemetery = C.linked(C.record(C.mapped('cemeteryEntry', {
-    who: ['who', C.nativeText], deathReason: ['how', C.nativeText], deathDatetime: 'when', position: C.coord('frpx', 'frpy'), known: 'bonesknown',
+    who: 'who', deathReason: 'how', deathDatetime: ['when', C.text], position: C.coord('frpx', 'frpy'), known: 'bonesknown',
 }, C.bool)));
 export const shopDamage = C.linked(C.record(C.mapped('shopDamage', {
-    createdMove: 'when', repairCost: 'cost', position: 'place', originalTerrain: savedTerrain('typ', 'flags'),
+    createdMove: 'when', repairCost: 'cost', position: 'place', originalTerrain: savedTerrain('typ'),
 })));
 export const LEVEL_MEMORY = C.mapped('levelMemory', {
     level: 'lev',
@@ -279,9 +283,9 @@ export const LEVEL_MEMORY = C.mapped('levelMemory', {
         trees: 'ntree', shops: 'nshop', temples: 'ntemple',
         altarAlignment: ['msalign', C.orNull(C.choice([null, 'chaotic', 'neutral', 'lawful']))],
         shopType: ['shoptype', C.orNull(shopType)],
-    }, 'same'],
+    }, C.direct],
     flags: ['flags', C.record(LEVEL_MEMORY_FLAGS)],
-    customName: ['custom', C.orAbsent(C.nativeText)], knownBranch: ['br.id', C.orAbsent(C.prefixed('branch'))],
+    customName: 'custom', knownBranch: ['br.id', C.orAbsent(C.prefixed('branch'))],
     finalRestingPlaces: ['final_resting_place', cemetery],
     rooms: ['msrooms', {
         enc: rooms => Object.entries(rooms ?? {}).flatMap(([slot, room]) => room?.seen || room?.untended
@@ -296,7 +300,7 @@ const priceBound = (side, end) => ['_oc_price_seen', {
     dec: (w, ctx, row, q) => (w === null ? q : { ...UNQUOTED, ...q, [`oc_${side}_${end}seen`]: Number(w) }),
 }];
 export const OBJECT_KNOWLEDGE = C.mapped('objectTypeKnowledge', {
-    nameKnown: '_oc_name_known', encountered: '_oc_encountered', userName: ['_oc_uname', C.orAbsent(C.nativeText)],
+    nameKnown: '_oc_name_known', encountered: '_oc_encountered', userName: '_oc_uname',
     sellPriceMinimumSeen: priceBound('sell', 'min'), sellPriceMaximumSeen: priceBound('sell', 'max'),
     buyPriceMinimumSeen: priceBound('buy', 'min'), buyPriceMaximumSeen: priceBound('buy', 'max'),
 });
@@ -309,13 +313,13 @@ export const QUEST = C.mapped('questState', {
     cheatingDetected: 'cheater', receivedThanks: 'got_thanks', leaderDead: 'leader_is_dead',
     readinessRejections: 'not_ready', goalVisits: 'made_goal',
     leaderGender: 'ldrgend', nemesisGender: 'nemgend', deityGender: 'godgend', leader: 'leader_m_id',
-}, { booleans: C.bool, auto: 'snake' });
-export const ARTIFACT = C.mapped('artifactState', { viaDip: 'viadip', levelDefined: 'lvldef', randomlyGenerated: 'rndm' }, 'same');
+}, { booleans: C.bool, ...C.snake });
+export const ARTIFACT = C.mapped('artifactState', { viaDip: 'viadip', levelDefined: 'lvldef', randomlyGenerated: 'rndm' }, C.direct);
 const G_EXTINCT = 1, G_GENOD = 2;
 export const MONSTER_VITALITY = C.mapped('monsterVitality', {
     genocided: ['mvflags', C.maskBit(G_GENOD)], extinct: ['mvflags', C.maskBit(G_EXTINCT)],
-}, 'snake');
-export const KILLER = C.mapped('immediateKiller', { format: 'format', name: ['name', C.nativeText] });
+}, C.snake);
+export const KILLER = C.mapped('immediateKiller', {}, C.direct);
 export const delayedKillers = C.linked(C.record([['property', 'id', C.enumOf('property')], ...KILLER]));
 
 // ── 11.4 StaticOverlays ────────────────────────────────────────────────────
@@ -368,7 +372,7 @@ const recoverableText = (visibleSuffix, hidden) => ({
 export const ENGRAVING = C.mapped('engraving', {
     id: C.coordId('engraving', 'engr_x', 'engr_y'), position: C.coord('engr_x', 'engr_y'),
     type: ['engr_type', C.schemaChoice('engravingContext', 'type')], completionMove: 'engr_time',
-    actualText: ['text', C.nativeText], rememberedText: ['remembered', C.nativeText], pristineText: ['pristine', C.nativeText],
+    actualText: 'text', rememberedText: 'remembered', pristineText: 'pristine',
     guardsObjects: 'guardobjects', wipeproof: 'nowipeout', read: 'eread', revealed: 'erevealed',
     // Wiping hides leading blanks until level save. An explicitly supplied
     // recoverable value must survive even when it equals the visible text.
@@ -410,7 +414,7 @@ export const TIMER = C.mapped('timer', {
             timer.arg = target ? { a_obj: target, a_monst: target, a_long: null } : { a_long: w.position[0] << 16 | w.position[1] };
         },
     },
-}, 'same');
+}, C.direct);
 
 /**
  * 9.4 — the target's kind stands for LS_OBJECT / LS_MONSTER; the hero is monster 1.
@@ -435,12 +439,6 @@ export const lightSource = {
         return { type: isObject ? LS_OBJECT : LS_MONSTER, id: { a_obj: target, a_monst: target }, range: w.radius, flags: 0, x: 0, y: 0, next: null };
     },
 };
-
-/** 9.6 — a worm's segments from its tail to the helper segment under its head. */
-export const wormSegments = C.linked({
-    enc: seg => [seg.wx, seg.wy],
-    dec: ([wx, wy]) => ({ wx, wy, nseg: null }),
-}, 'nseg');
 
 /** 9.7 — a gas cloud; C's remaining ttl is written as the move it expires on. */
 const REG_HERO_INSIDE = 1, REG_NOT_HEROS = 2;

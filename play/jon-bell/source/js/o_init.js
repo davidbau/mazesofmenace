@@ -12,7 +12,7 @@
 //
 // Object type ordinals: from nethack-c/include/objects.h enum (post-SCR_MAIL fix).
 import { nh_qsort } from './nhsort.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { strncmpi } from './hacklib.js';
 import { game, wizard } from './gstate.js';
 import { yn_function } from './cmd.js';

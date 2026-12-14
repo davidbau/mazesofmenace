@@ -688,11 +688,19 @@ function matchBackreferences(root, bytes, flags, emptyGroups, emptyBoundary = fa
         // An enclosing repetition can revisit the group at different positions.
         if (body.kind === 'empty' || body.kind === 'assert') return advance(node.min ? body : EMPTY, states);
       }
+      // Duplicating a captured unbounded character run in an interval can
+      // consume the input without leaving a span for a later backreference.
+      const run = node.child.kind === 'capture' && charRepeat(node.child.child, true);
+      const unboundedRun = run?.min > 0 && run.max < 0;
+      const duplicatedRun = unboundedRun && (node.min > 1 || (node.min === 0 && node.max > 1));
+      // From one starting state, a span long enough to split between copies loses its capture.
+      const splitRun = unboundedRun && node.min === 1 && node.max !== 1 && !repeated && states.size === 1;
       for (let count = 0; states.size; ++count) {
         if (count >= node.min) {
           for (const [key, state] of states) {
             if (node.max < 0 && next.has(key)) states.delete(key);
-            else if (node.child.kind === 'capture' && count > node.min && count < node.max) {
+            else if (node.child.kind === 'capture' && (duplicatedRun || (count > node.min && count < node.max)
+                || (splitRun && (count > 1 || state.pos - state.captures[2 * node.child.group] >= 2 * run.min)))) {
               // glibc aliases directly nested captures. A partial optional copy supplies none of them.
               const captures = state.captures.slice();
               for (let capture = node.child; capture.kind === 'capture'; capture = capture.child)

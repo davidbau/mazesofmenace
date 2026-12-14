@@ -10,7 +10,7 @@
 //   - Branch name text: passwall refusal in a replacement branch uses ext.branch_name(true).
 import ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import './allmain.js';
 import { pooleffects_is_flyer } from './cmd.js';
 import { set_msg_xy } from './pline.js';

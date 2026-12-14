@@ -20,7 +20,7 @@
 import ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot, IMMUTABLE } from './state.js';
-import { SYM_PCHAR, PARKEDMONSTER, COPYRIGHT_BANNER_C } from './const.js';
+import * as NH from './const.js';
 import { hcolor } from './do_name.js';
 import { decode_mixed } from './windows.js';
 import { mixed_to_utf8 } from './utf8map.js';
@@ -1030,6 +1030,8 @@ export function ibm_mode() {
 /* wall_angle() keys -> defsym.h cmap index */
 const _WALL_KEY_CMAP = { stone: 0, vwall: 1, hwall: 2, tlcorn: 3, trcorn: 4, blcorn: 5,
     brcorn: 6, crwall: 7, tuwall: 8, tdwall: 9, tlwall: 10, trwall: 11 };
+// The table follows cmap order. Leave stone (index zero) out of wall symbol lookups.
+export const WALL_NAMES = [, ...Object.keys(_WALL_KEY_CMAP).slice(1)];
 /* The cmap index C's back_to_glyph() (display.c:2340-2440) picked for a cell
  * this port painted with defsyms[idx].sym at loc; -1 when the cell is not
  * that terrain glyph (another glyph was painted instead). */
@@ -1100,7 +1102,6 @@ function _default_cmap_at(loc, ch, color) {
  * custom_ureps entry (OPTIONS=glyph:G_name:U+xxxx) to glyphmap[].u. */
 let _pendingMonGlyph = -1;
 let _pendingObjFemale = false;
-let _pendingObjModId = null;
 
 function _monster_glyph_id(mndx, female, kind) {
     const offset = kind === 'pet' ? (female ? GLYPH_PET_FEM_OFF : GLYPH_PET_MALE_OFF)
@@ -2466,20 +2467,19 @@ export function map_landmark(loc, x, y, ch, cmap) {
     if (cmap != null ? cmap !== own.cmap && !(isRoom && cmap === S_DARKROOM_C)
         : ch !== own.ch && !(isRoom && ch === cmap_glyph(S_DARKROOM_C).ch)) return;
     const sym = glyph && (glyph.length === 1 ? { ch: glyph, decgfx: false }
-        : cmap_glyph(LOADSYMS.find((s) => s.range === SYM_PCHAR && s.name === glyph).idx));
+        : cmap_glyph(LOADSYMS.find((s) => s.range === NH.SYM_PCHAR && s.name === glyph).idx));
     return { ch: sym?.ch, decgfx: sym?.decgfx, color: color ? match_str2clr(color, true) : undefined };
 }
 
 export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr = 0,
                                 cls = GLYPHCLS_CMAP, isWarning = false,
                                 objectType = null, objectCorpsenm = null, trapType = null,
-                                cmap = null, objpile = false, warningLevel = null, resolved = false) {
+                                cmap = null, objpile = false, warningLevel = null, resolved = false,
+                                objectGlyph = null) {
     const monGlyph = _pendingMonGlyph;
     const objFemale = _pendingObjFemale;
-    const objModId = _pendingObjModId;
     _pendingMonGlyph = -1;
     _pendingObjFemale = false;
-    _pendingObjModId = null;
     // C display.c:1885-1887: resolved cells use the same output guard as glyph IDs.
     if (suppress_map_output())
         return;
@@ -2496,6 +2496,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     const _mmOldCls = loc.disp_cls, _mmOldGnew = loc.disp_gnew_epoch === _flush_epoch;
     const _mmOldWarn = !!loc.disp_is_warning;
     const paintedBefore = _buffered_capture_cell(loc, x, y);
+    const isMonster = cls === GLYPHCLS_MON;
     /* C display.c:3079-3084 resolves color in glyphmap, and show_glyph stores
      * that glyphinfo in gbuf. Changing the option cannot recolor cells already
      * buffered: cls() may page a message before docrt paints the new glyphs. */
@@ -2725,7 +2726,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
             || ((objectType === CORPSE || objectType === STATUE)
                 && (loc.disp_obj_corpsenm !== objectCorpsenm
                     || (objectType === STATUE && !!loc.disp_obj_female !== !!objFemale)))))
-        || (cls === GLYPHCLS_MON && monGlyph >= 0
+        || (isMonster && monGlyph >= 0
             && _monster_glyph_id(loc.disp_mon_pm, loc.disp_mon_female, loc.disp_mon_kind) !== monGlyph)
         || (cls === GLYPHCLS_TRAP && loc.disp_trap_type !== trapType)
         || !!loc.disp_is_warning !== !!isWarning
@@ -2809,15 +2810,15 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_cmap = cls === GLYPHCLS_CMAP ? (cmapOverride ? cmapIndex : cmap)
         : cls === GLYPHCLS_ENGR ? (loc.typ === CORR ? 24 : 21) : null;
     loc.disp_mon_pm = cls === GLYPHCLS_SWALLOW ? monGlyph
-        : cls === GLYPHCLS_MON && monGlyph >= 0 ? glyph_to_mon(monGlyph) : null;
+        : isMonster && monGlyph >= 0 ? glyph_to_mon(monGlyph) : null;
     if (cls === GLYPHCLS_SWALLOW) loc.disp_swallow_sym = cmap; // C's gbuf names the species and stomach symbol.
     const monOffset = monGlyph - loc.disp_mon_pm;
     // display.h:554-565: normal, pet, detected and ridden glyphs have
     // distinct offsets even when their terminal symbol and color agree.
-    const monKind = cls !== GLYPHCLS_MON ? null : monOffset >= GLYPH_RIDDEN_MALE_OFF ? 'ridden'
+    const monKind = !isMonster ? null : monOffset >= GLYPH_RIDDEN_MALE_OFF ? 'ridden'
         : monOffset >= GLYPH_DETECT_MALE_OFF ? 'detected' : monOffset >= GLYPH_PET_MALE_OFF ? 'pet' : 'normal';
     // Species zero gives the base offset of the female glyphs for this kind.
-    loc.disp_mon_female = cls === GLYPHCLS_MON && monOffset === _monster_glyph_id(0, true, monKind);
+    loc.disp_mon_female = isMonster && monOffset === _monster_glyph_id(0, true, monKind);
     loc.disp_mon_kind = monKind;
     // C gbuf keeps the trap identity even when no ftrap node exists.
     loc.disp_trap_type = cls === GLYPHCLS_TRAP ? trapType : null;
@@ -2837,7 +2838,9 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
      * objnum_to_glyph(BOULDER) only. */
     loc.disp_obj_pile = loc.disp_obj_otyp !== null && !!objpile;
     loc.disp_obj_female = (loc.disp_obj_otyp === STATUE) ? !!objFemale : false;
-    loc.disp_obj_mod_id = loc.disp_obj_otyp !== null ? objModId : null;
+    // Reflections carry the source glyph as-is (its mod_id can be
+    // undefined). Ordinary cells without a module id store null.
+    loc.disp_obj_mod_id = loc.disp_obj_otyp !== null && objectGlyph ? objectGlyph.mod_id : null;
     loc.disp_is_warning = !!isWarning;
     loc.disp_warning_level = warningLevel;
     if (backdrop && overlay)
@@ -3222,8 +3225,14 @@ export function bw_terrain_inverse_at(loc) {
         loc.disp_cmap ?? _default_cmap_at(loc, loc.disp_ch,
                                           loc.disp_glyph_color)) === 1;
 }
-const _mon_mlet = (mndx) => { const m = ext.mon(mndx)?.like ?? mndx; return (m >= 0 && m < MON_MLET.length) ? MON_MLET[m] : 53; };
-const _mon_mcolor = (mndx, fallback = 7) => { const t = ext.mon(mndx), m = t?.like ?? mndx; return t?.mcolor ?? ((m >= 0 && m < MON_MCOLOR.length) ? MON_MCOLOR[m] : fallback); };
+// Callers pass integer species indexes. Module species borrow a native
+// glyph and optionally override its color. Keep the human/gray defaults.
+const _mon_mlet = mndx => MON_MLET[ext.mon(mndx)?.like ?? mndx] ?? 53;
+function _mon_mcolor(mndx, fallback = 7) {
+    const type = ext.mon(mndx);
+    return type?.mcolor ?? MON_MCOLOR[type?.like ?? mndx] ?? fallback;
+}
+
 function _obj_to_glyph(obj, raw = false) {
     const otyp = (obj.otyp | 0);
     /* C display.c:2788-2821 — MG_OBJPILE, applied by the tty as ATR_INVERSE. */
@@ -3266,7 +3275,7 @@ function _obj_to_glyph(obj, raw = false) {
     const corpsenm = (obj.corpsenm | 0);
     const shufCol = obj.mod_id ? undefined : game._objColors?.[otyp];
     const ocol = isCorpse
-        ? _mon_mcolor(corpsenm, 7)
+        ? _mon_mcolor(corpsenm)
         : (shufCol !== undefined
             ? shufCol
             : ((otyp >= 0 && otyp < MKOBJ_OC_COLOR.length)
@@ -3587,11 +3596,10 @@ export function map_object(obj, show) {
             _pendingMonGlyph = glyph.glyph;
         if (glyph.cls === GLYPHCLS_OBJ && glyph.otyp === STATUE)
             _pendingObjFemale = !!glyph.female;
-        if (glyph.cls === GLYPHCLS_OBJ && glyph.mod_id)
-            _pendingObjModId = glyph.mod_id;
         show_glyph_cell(x, y, glyph.ch, glyph.color, glyph.decgfx,
                         _glyph_attr(glyph), glyph.cls, false, glyph.otyp,
-                        glyph.corpsenm, null, null, glyph.objpile);
+                        glyph.corpsenm, null, null, glyph.objpile,
+                        null, false, glyph.mod_id ? glyph : null);
     }
     /* A hallucinated statue is stored as a random MONSTER glyph (display.h:950-953);
      * glyph_to_mon() on it (uhitm.c:6245 that_is_a_mimic) needs the species. */
@@ -3806,10 +3814,11 @@ function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detect
     const _hallu = _hallucinating_dsp();
     /* An extension module's species has no glyphs: it is drawn with the glyph
      * of the species it is like, in the colour it declares, if any. */
-    const modType = _hallu || worm_tail ? undefined : ext.mon((mon.mnum ?? mon.mndx) | 0);
-    const mndx = _hallu
+    let mndx = _hallu
         ? rn2_on_display_rng(MON_MCOLOR.length)
-        : (worm_tail ? PM_LONG_WORM_TAIL_DISP : modType ? modType.like : ((mon.mnum ?? mon.mndx) | 0));
+        : (worm_tail ? PM_LONG_WORM_TAIL_DISP : ((mon.mnum ?? mon.mndx) | 0));
+    const modType = _hallu || worm_tail ? undefined : ext.mon(mndx);
+    if (modType) mndx = modType.like;
     const mlet = (mndx >= 0 && mndx < MON_MLET.length) ? MON_MLET[mndx] : 53; // 53='@' human fallback
     const mch = monster_symbol(mlet);
     let mcol = (mndx >= 0 && mndx < MON_MCOLOR.length) ? MON_MCOLOR[mndx] : 7;
@@ -4010,7 +4019,7 @@ function _maybe_display_usteed() {
             ch: monster_symbol(mlet),
             /* C display.c:2986-3003: GLYPH_RIDDEN_*_OFF has NO_COLOR under has_rogue_color */
             color: rogue_ibm_color() ? NO_COLOR
-                                     : _mon_mcolor(mndx, 7),
+                                     : _mon_mcolor(mndx),
         };
     }
     return _hero_glyph();
@@ -4122,7 +4131,7 @@ export function mon_overrides_region(mon, mx, my) {
  * its source square (the hero, else a monster, else the top object), painted
  * over what the square shows and never remembered. */
 export function show_reflection(x, y, [sx, sy]) {
-    const { u } = game, isHero = sx === u.ux && sy === u.uy, fem = !!game.flags?.female;
+    const isHero = u_at(sx, sy), fem = !!game.flags?.female;
     const mon = !isHero && _m_at(sx, sy), obj = game.level.levelObjects[sx]?.[sy];
     /* a hallucinating hero sees a random monster for himself there too */
     let cell = null;
@@ -4131,15 +4140,14 @@ export function show_reflection(x, y, [sx, sy]) {
         cell = { ch: hg.ch, color: rogue_ibm_color() ? (fem ? NO_COLOR : CLR_YELLOW) : hg.color, decgfx: false,
             cls: GLYPHCLS_MON, attr: _wizmgender_attr(fem), glyph: _monster_glyph_id(hg.mndx, fem, 'normal') };
     } else if (isHero || mon) {
-        cell = mon_to_glyph(mon || { ...game.youmonst, female: fem }, x === u.ux && y === u.uy ? null : _m_at(x, y));
+        cell = mon_to_glyph(mon || { ...game.youmonst, female: fem }, u_at(x, y) ? null : _m_at(x, y));
     } else if (obj) cell = _obj_to_glyph(obj);
     if (cell) {
         // Carry the selected identity into gbuf without rerolling hallucinations.
         _pendingObjFemale = !!cell.female;
-        _pendingObjModId = cell.mod_id;
         if (cell.cls === GLYPHCLS_MON) _pendingMonGlyph = cell.glyph;
         show_glyph_cell(x, y, cell.ch, cell.color, cell.decgfx, _glyph_attr(cell), cell.cls,
-            false, cell.otyp, cell.corpsenm, cell.ttyp, cell.cmap, cell.objpile);
+            false, cell.otyp, cell.corpsenm, cell.ttyp, cell.cmap, cell.objpile, null, false, cell);
     }
     return !!cell;
 }
@@ -4508,7 +4516,7 @@ export function see_monsters() {
     /* loop through level.monsters (aka fmon) */
     let new_warn_obj_cnt = 0;
     for (let mon = game.fmon; mon; mon = mon.nmon) {
-        if (_see_monsters_DEADMONSTER(mon) || PARKEDMONSTER(mon))
+        if (_see_monsters_DEADMONSTER(mon) || NH.PARKEDMONSTER(mon))
             continue;
         if ((mon.mstate | 0) & 0x100 /* MON_STILL_ARRIVING */)
             continue;
@@ -5839,7 +5847,7 @@ export function displayed_glyph_descriptor(loc) {
 }
 // The cache normally holds just a cell. While covered, replace the visible
 // cell and retain the backdrop. Earlier Undo images may share the old pair.
-function _cache_paint(loc, cell, backdrop = loc.disp_capture_cache?.backdrop) {
+export function _cache_paint(loc, cell, backdrop = loc.disp_capture_cache?.backdrop) {
     loc.disp_capture_cache = backdrop ? { cell, backdrop } : cell;
     return cell;
 }
@@ -6154,8 +6162,8 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
     const heroX = heroColor ? u?.ux | 0 : -1;
     const heroY = heroColor ? u?.uy | 0 : -1;
     const petAttrVal = (game.iflags?.wc_hilite_pet ? (game.iflags?.wc2_petattr ?? 7) : 0);
-    const live = !(game._inMovemonMore && game._paintedSnapshot)
-        && !game._levelgenPaintFreeze && !game._physBlankToDocrt && !game._epyxPhys && !game._map_blanked;
+    const live = !(game._inMovemonMore && game._paintedSnapshot) && !game._map_blanked
+        && !game._levelgenPaintFreeze && !game._physBlankToDocrt && !game._epyxPhys;
     const version = game.level ? _map_paint_cache(game.level).versions[y] : -1;
     const sameMode = cache.rogueMap === rogueMap && cache.rogueColor === rogueColor
         && cache.decAllowed === decAllowed && cache.heroColor === heroColor
@@ -9189,7 +9197,7 @@ export async function tty_restore_menu() {
     const allNormal = saves.every(save => save.mode === '-');
     const menu = new TtyMenu({ overlay: true, baseWindow: true });
     for (const line of [COPYRIGHT_BANNER_A, COPYRIGHT_BANNER_B,
-        COPYRIGHT_BANNER_C,
+        NH.COPYRIGHT_BANNER_C,
         COPYRIGHT_BANNER_D, '', 'Select one of your saved games']) menu.add_menu_str(line);
     // Only the saved descriptions carry MENU_ITEMFLAGS_SKIPMENUCOLORS
     // (restore.c:1581-1582); the banner lines above and the new/quit entries
@@ -9219,7 +9227,7 @@ export async function tty_restore_base_topline(bannerShown, background) {
     background = background?.slice() ?? Array(13).fill('');
     if (bannerShown)
         [COPYRIGHT_BANNER_A, COPYRIGHT_BANNER_B,
-         COPYRIGHT_BANNER_C, COPYRIGHT_BANNER_D]
+         NH.COPYRIGHT_BANNER_C, COPYRIGHT_BANNER_D]
             .forEach((line, i) => { background[4 + i] = line; });
     const read = async (screen, cursor) => {
         game._screen_output = screen;
@@ -13863,6 +13871,14 @@ export async function report_raw_print_waits() {
 export const DEFAULT_MENU_CMDS = '^|><.-@,\\~:';
 
 
+// wintty.c:1570-1602 uses AppendLongDigit for signed 64-bit counts. Overflow
+// leaves reset_count set, just like a leading zero. Keep all digits exact
+// until the menu needs a Number for an item count.
+export function menu_count_digit(count, key) {
+    const next = BigInt(count) * 10n + BigInt(key - 48);
+    return next > 0x7fffffffffffffffn ? 0n : next;
+}
+
 export async function await_menu_key(rerender, selectors, gacc, how, onToggle, search) {
     const sel = String(selectors ?? '');
     const grp = String(gacc ?? '');
@@ -13903,15 +13919,9 @@ export async function await_menu_key(rerender, selectors, gacc, how, onToggle, s
             return c;
         if (c >= 48 && c <= 57 && (counting || !(grp.includes(String.fromCharCode(c))
                                                    || sel.includes(String.fromCharCode(c))))) {
-            /* C wintty.c:1583-1602: AppendLongDigit returns -1L on 64-bit signed
-             * long overflow and continues with reset_count still TRUE. */
-            countBig = countBig * 10n + BigInt(c - 48);
-            if (countBig > 0x7fffffffffffffffn) {
-                if (rerender) await rerender();
-                continue;
-            }
+            countBig = menu_count_digit(countBig, c);
             count = Number(countBig);
-            if (countBig !== 0n) { counting = true; reset_count = false; }
+            if (count !== 0) { counting = true; reset_count = false; }
             if (rerender) await rerender();
             continue;
         }
@@ -14688,11 +14698,17 @@ async function _flush_screen_body(mode, repaint = true) {
     // unless its guarded bot()/timebot() called curs_on_u() first.
     if (repaint) _flush_screen_repaint(mode);
 }
+
+// A cached redraw also needs both the message line and status lines settled.
+export function text_is_clean() {
+    const { disp } = game;
+    return !game._pending_message && !game._topl_sticky && !disp?.botl && !disp?.botlx && !disp?.time_botl;
+}
+
 function _flush_screen_repaint(mode) {
     // A settled consecutive redraw has no new glyphs or status to deliver.
     if (mode === 1 && typeof game._redrawClean === 'string'
-        && !game._pending_message && !game._topl_sticky && !_forced_gnew
-        && !game.disp?.botl && !game.disp?.botlx && !game.disp?.time_botl) {
+        && !_forced_gnew && text_is_clean()) {
         _buildScreenOutput();
         _flush_ran_bot = _last_flush_forced_cursor = false;
         _last_flush_status_end = null;
@@ -16508,15 +16524,13 @@ function _show_remembered_glyph(x, y, rg) {
     const glyph = _remembered_glyph_cell(rg);
     if (glyph.cls === GLYPHCLS_OBJ && glyph.otyp === STATUE)
         _pendingObjFemale = !!glyph.female;
-    if (glyph.cls === GLYPHCLS_OBJ && glyph.mod_id)
-        _pendingObjModId = glyph.mod_id;
     show_glyph_cell(x, y, glyph.ch, glyph.color, glyph.decgfx,
                     _glyph_attr(glyph),
                     glyph.nothing ? GLYPHCLS_NOTHING : glyph.cls ?? GLYPHCLS_CMAP,
                     false, glyph.otyp, glyph.corpsenm, glyph.ttyp,
                     glyph.wallSymbol ? (_WALL_KEY_CMAP[glyph.wallSymbol] ?? null)
                         : glyph.cmap ?? null,
-                    glyph.objpile);
+                    glyph.objpile, null, false, glyph.mod_id ? glyph : null);
 }
 
 /* C display.c:2004 map_glyphinfo resolves the stored glyph, rather than
@@ -17944,19 +17958,17 @@ export function redraw_map(cursor_on_u) {
                  * species, gender) survives the repaint. */
                 const monPm = loc.disp_mon_pm, monFemale = loc.disp_mon_female,
                     monKind = loc.disp_mon_kind, objFemale = loc.disp_obj_female;
-                const objModId = loc.disp_obj_mod_id;
                 if (loc.disp_cls === GLYPHCLS_MON && Number.isInteger(monPm) && monPm >= 0)
                     _pendingMonGlyph = _monster_glyph_id(monPm, !!monFemale, monKind || 'normal');
                 if (loc.disp_cls === GLYPHCLS_OBJ && loc.disp_obj_otyp === STATUE)
                     _pendingObjFemale = !!objFemale;
-                if (loc.disp_cls === GLYPHCLS_OBJ && objModId)
-                    _pendingObjModId = objModId;
                 show_glyph_cell(x, y, loc.disp_ch, loc.disp_color,
                                 loc.disp_decgfx, loc.disp_attr, loc.disp_cls,
                                 loc.disp_is_warning, loc.disp_obj_otyp,
                                 loc.disp_obj_corpsenm, loc.disp_trap_type,
                                 loc.disp_cmap, loc.disp_obj_pile,
-                                loc.disp_warning_level);
+                                loc.disp_warning_level, false,
+                                loc.disp_obj_mod_id ? { mod_id: loc.disp_obj_mod_id } : null);
                 if (loc.disp_cls === GLYPHCLS_MON) {
                     loc.disp_mon_pm = monPm;
                     loc.disp_mon_female = monFemale;

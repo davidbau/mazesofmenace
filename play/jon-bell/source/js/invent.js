@@ -1,4 +1,4 @@
-import { ansiColor, menu_entry_page, pline_started, pline_more, msgtype_suppressed } from './display.js';
+import * as Display from './display.js';
 // invent.js — C ref: invent.c.
 import { nh_qsort } from './nhsort.js';
 import ext from './ext.js';
@@ -618,7 +618,7 @@ function count_unidentified(chain) {
 // Inventory text embeds a colour switch except for gray and NO_COLOR.
 // The caller resolves the glyph first, including any hallucination roll.
 export function menu_symbol(symbol, color) {
-    return color === 7 || color === 8 ? symbol : `\x1b[${ansiColor(color)}m${symbol}\x1b[39m`;
+    return color === 7 || color === 8 ? symbol : `\x1b[${Display.ansiColor(color)}m${symbol}\x1b[39m`;
 }
 
 // List builders use the same naming rules after checking the object chain.
@@ -1831,7 +1831,7 @@ async function _display_pickinv_window(lets, want_reply) {
         if (!otmp) return 0;
         const text = await xprname(otmp, null, lets[0], true, 0, 0);
         if (!want_reply) {await pline(text); return 0;}
-        const morc = await pline_more(text, otmp.invlet);
+        const morc = await Display.pline_more(text, otmp.invlet);
         g._topl_win_stop = g._topl_win_stop_armed = false; /* wintty.c:2843 WIN_CANCELLED == WIN_STOP */
         return morc === otmp.invlet || morc === 27 ? morc : 0;
     }
@@ -2477,7 +2477,7 @@ export async function dotypeinv() {
     const tiBuild = (lines) => tiFullScreen
         ? menu_fullscreen_frame(lines)
         : build_window_screen(lines, WIN_COL, uac);
-    if (!directCategory && tradChoice === null) await menu_entry_page();
+    if (!directCategory && tradChoice === null) await Display.menu_entry_page();
     const screenOutput = tiBuild(windowLines);
     /* Cursor after '(end)': WIN_COL + len('(end)') + 1, row = last line. */
     const endRow = windowLines.length - 1;
@@ -3683,8 +3683,8 @@ export function addinv_core2(obj, msgSink) {
          * pline("You decipher the label on %s.", yname(obj)). */
         const _decipher = _plineVFmt("You decipher the label on %s.", [yname(obj)]);
         if (msgSink) {
-            if (!msgtype_suppressed(_decipher)) {
-                pline_started(_decipher);
+            if (!Display.msgtype_suppressed(_decipher)) {
+                Display.pline_started(_decipher);
                 msgSink.push(_decipher);
             }
         } else

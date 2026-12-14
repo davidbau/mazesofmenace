@@ -2,7 +2,7 @@
 // dungeon_rng.js — RNG parity for dungeon.c prototype init (excluding init_castle_tune).
 // init_dungeon_dungeons / init_level / place_level / parent_dlevel / add_branch
 // Phase II Extension Sokoban replacement (API.md Section 2, "Replacing Sokoban during dungeon setup"):
-//   - `consumeDungeonInitRng()` builds the active `DUNGEON_LUA_TABLE` with `ext_dungeon_table(baseDungeons)`
+//   - `consumeDungeonInitRng()` builds the active `DUNGEON_LUA_TABLE` with `ext.dungeon_table(baseDungeons)`
 //     (js/ext_host.js), rewriting Sokoban's entry with the replacement branch's levels
 //     (entry level first, `base = levels.length - i`, no `nlevels` variant roll, no `bonetag`).
 import { game } from './gstate.js';
@@ -10,7 +10,7 @@ import { rn1 } from './rng.js';
 import { rn2 } from './rnd.js';
 import { MAXLEVEL, MAXDUNGEON } from './const.js';
 import { DUNGEON_LUA_TABLE as baseDungeons } from './dungeon_data.js';
-import { ext_dungeon_table, branch } from './ext.js';
+import ext from './ext.js';
 export { insertBranch }; // relocate-fns
 export function dungeonWizardLike() {
     return !!(game.flags && game.flags.debug);
@@ -440,7 +440,7 @@ export function consumeDungeonInitRng() {
         _bonetag: [],
     };
     const wizardLike = dungeonWizardLike();
-    const DUNGEON_LUA_TABLE = ext_dungeon_table(baseDungeons);
+    const DUNGEON_LUA_TABLE = ext.dungeon_table(baseDungeons);
     const svn = { val: DUNGEON_LUA_TABLE.length };
     const unconnected = [];
     /* C dungeon.c:1088-1093 — the per-dungeon flag word (see ingestDungeonLua). */
@@ -564,7 +564,7 @@ export function consumeDungeonInitRng() {
             continue;
         const lv = { dnum: fl.dnum, dlevel: fl.dlevel };
         /* A replacement branch's top level takes soko1's part (dungeon.c:751). */
-        if (fl.proto === branch()?.definition.levels.at(-1).id) game.sokoend_level = lv;
+        if (fl.proto === ext.branch()?.definition.levels.at(-1).id) game.sokoend_level = lv;
         switch (fl.proto) {
             case 'bigrm': game.bigroom_level = lv;
                 break;
@@ -689,5 +689,5 @@ export function consumeDungeonInitRng() {
     }
     /* A replacement branch is "Sokoban" to dungeon.lua and to the dungeon
      * set-up above; from here on the game's text names it as its module does. */
-    if (branch()) game.dungeons[game.sokoban_dnum].dname = branch().definition.displayName;
+    if (ext.branch()) game.dungeons[game.sokoban_dnum].dname = ext.branch().definition.displayName;
 }

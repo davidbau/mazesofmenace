@@ -227,34 +227,35 @@ class Session {
         this.ended = false;
     }
 
-    // Run the game until it next waits for a key, or ends.  `go` starts it or
-    // hands it the awaited key.
-    async advance(go) {
+    // Wait for the next input prompt or termination. Without a key, start
+    // the game loop from the initial config or the selected checkpoint.
+    async advance(code) {
         const parked = new Promise(resolve => { this.parked = resolve; });
-        go();
+        if (code === undefined) {
+            this.running = this.play();
+            // One termination handler per game loop, independent of key count.
+            this.running.then(() => this.parked());
+        } else {
+            // NetHack's tty reads Enter as LF.
+            this.awaitedKey.resolve(code === 0x0d ? 0x0a : code);
+        }
         await parked;
         this.onFirstPrompt?.();
         this.onFirstPrompt = null;
     }
 
-    // begin either starts a game or resumes the command interrupted by a seek.
-    launch(begin) {
-        this.running = this.play(begin);
-        // Wake the current advance on termination without retaining a handler for every key.
-        this.running.then(() => this.parked());
-    }
-
-    async play(begin) {
+    async play() {
         try {
-            await begin();
             const { history } = this;
+            if (history.live) await this.bootstrap();
+            else await moveloop_core(true);
             // The parser also enters here during a seek. Preserve the chosen
             // checkpoint until its first input wait has been restored.
             game._captureUndo = () => {
                 if (history.live) history.frame = { state: captureState(), onFirstPrompt: this.onFirstPrompt };
             };
             for (;;) {
-                // Also guard the command completed by begin() after a restore.
+                // Also guard the first command completed after a restore.
                 // #undo, #redo, and a cancelled '#' with a redo tail seek immediately
                 // without entering the next moveloop_core() (which could fire deferred
                 // prompts like resume_wish before returning to parse()).
@@ -280,7 +281,7 @@ class Session {
     // build drew and printed is forgotten; the record's PRNG states go in once
     // the game loop has reached the command prompt. Bootstrap draws must
     // neither change the saved streams nor appear in the first observation.
-    async bootstrapGameAndImportLivesnap() {
+    async bootstrap() {
         this.building = !!this.record;
         await this.nhGame.start();
         if (!this.record) return;
@@ -321,7 +322,7 @@ class Session {
     // so long sessions and repeated seeks do not retain every keystroke.
     // Imported games also discard the bootstrap's last frame.
     trimCapture(reset = false) {
-        const { _screens, _cursors, _blankFrames, _animByStep, _rngSlices } = this.nhGame;
+        const { _screens, _cursors, _blankFrames, _animByStep } = this.nhGame;
         // Blank terminals have a cursor but no entry in _screens.
         const blank = _blankFrames.at(-1);
         const isBlank = !reset && blank?.at === _screens.length;
@@ -330,7 +331,7 @@ class Session {
             if (reset) list.length = 0;
             else if (list.length > 1) list.splice(0, list.length - 1);
         }
-        _blankFrames.length = _animByStep.length = _rngSlices.length = 0;
+        _blankFrames.length = _animByStep.length = 0;
         if (isBlank) {
             _blankFrames.push({ at: _screens.length, cursor: blank.cursor });
             return { text: '', cursor: blank.cursor };
@@ -340,14 +341,14 @@ class Session {
 
     // The suspended parser still owns references into the old game. Let its
     // finally blocks run before applyState refills the shared roots. Keep
-    // history.live false through re-entry so parse_input cannot replace the
+    // history.live false through re-entry so parse cannot replace the
     // checkpoint we just selected.
     async restoreCheckpoint() {
         const { state, onFirstPrompt } = this.history.point.frame;
         await this.unwindParser();
         applyState(state);
         this.onFirstPrompt = onFirstPrompt;
-        await this.advance(() => this.launch(() => moveloop_core(true)));
+        await this.advance();
         clearHistoryRequest();
         this.rngSeen = getRngLog().length;
         this.trimCapture();
@@ -380,25 +381,22 @@ class Session {
     async step(key) {
         if (liveSession !== this) throw new Error('phase2-adapter: this session is closed');
         const { history } = this;
-        if (this.ended || String(key) === '')
-            return history.live ? this.observe() : history.savedObservation();
+        if (this.ended || String(key) === '') return this.observe();
         const code = String(key).charCodeAt(0) & 0xff;
         const undoMoves = history.rawUndoMoves(code);
         let observation;
         if (undoMoves) {
             observation = history.seek(-undoMoves);
         } else {
-            if (!history.live) await this.restoreCheckpoint();
             // The first key delivered to the game ends immediate re-export.
             if (game._importedPresentation?.messageWindow) game._topl_show_only = null;
             game._importedPresentation = null;
             history.beforeGameKey();
-            // NetHack's tty reads Enter as LF.
-            await this.advance(() => this.awaitedKey.resolve(code === 0x0d ? 0x0a : code));
+            await this.advance(code);
             observation = history.settle(this.observe(), this.storage);
         }
-        // Both raw and extended seeks return the selected observation.
-        // Re-enter its parser now so the next key pays no restore cost.
+        // Both raw and extended seeks finish here. Restore before returning
+        // so the next step or export always starts with a live parser.
         if (!history.live) await this.restoreCheckpoint();
         return observation;
     }
@@ -406,7 +404,6 @@ class Session {
     async exportLivesnap() {
         // Export reads the selected point without committing it or discarding redo.
         if (!this.history.atCommandBoundary) throw new Error('phase2-adapter: not at a command boundary');
-        if (!this.history.live) await this.restoreCheckpoint();
         const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
         const record = (await loadLivesnap()).exportPortableSave(this.config, topLine);
         if (game._importedPresentation)
@@ -430,19 +427,21 @@ class Session {
     }
 }
 
-async function openSession(config, context, record, shouldThrow) {
+async function openSession(config, context, record = null) {
     ({ NethackGame, moveloop_core, getRngLog } = await import('./js/jsmain.js'));
     await liveSession?.close();   // the port holds one game per module graph
     const session = liveSession = new Session(config, context.storage, record);
-    await session.advance(() => session.launch(() => session.bootstrapGameAndImportLivesnap()));
-    if (shouldThrow(session.crash)) throw session.crash;
+    await session.advance();
+    // Fresh games can report a terminal screen for a port failure. An
+    // import must complete before we can expose the saved game.
+    if (record ? session.crash : session.crash instanceof ExtensionError) throw session.crash;
     return { session, observation: session.history.settle(session.observe(), session.storage) };
 }
 
 export const createSession = (config, context = {}) =>
-    openSession(config, context, null, err => err instanceof ExtensionError);
+    openSession(config, context);
 
 export async function importLivesnap(record, config = record?.config, context = {}) {
     (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
-    return openSession(config, context, record, Boolean);
+    return openSession(config, context, record);
 }

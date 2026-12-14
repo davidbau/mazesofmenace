@@ -1,7 +1,7 @@
 import ext from './ext.js';
 // weapon.js — C ref: weapon.c.
 import { Monnam, mon_nam } from './do_name.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { menucolor_row } from './coloratt.js';
 import { is_ammo } from './cmd.js';
 import { build_window_screen, menu_search_case, menu_search_docorner } from './com_pager.js';

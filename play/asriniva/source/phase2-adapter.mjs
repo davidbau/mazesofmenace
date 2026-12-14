@@ -98,8 +98,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const recentLimit = Math.min(limit + 1, moduleSession ? 4 : 8);
         while (recentCommands.size > recentLimit) {
             const entries = recentCommands.keys(), oldest = entries.next().value;
-            // Keep one branch or module Redo boundary while history can still reach it.
-            if (oldest.end === retainedEnd && oldest.end >= history[0].end && !spacedCommands.has(oldest)) {
+            // Keep one branch or Redo boundary while history can still reach it.
+            if (oldest.end === retainedEnd && oldest.end >= history[0].end) {
                 if (recentCommands.size <= recentLimit + 1) break;
                 recentCommands.delete(entries.next().value);
             } else recentCommands.delete(oldest);
@@ -108,8 +108,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (spaced) spacedCommands.set(point, { ...captured, extra:spaced.extra });
         // Counts and prompts change how often we capture. Keep the older
         // checkpoints spread across the retained moves regardless of that rate.
-        const intervals = moduleSession ? Math.max(12, Math.ceil(limit / 7))
-            : Math.min(12, Math.max(6, Math.ceil(limit / 20)));
+        const intervals = Math.max(moduleSession ? 12 : 6, Math.ceil(limit / 4));
         const cutoff = history[position - Math.ceil(limit / intervals)];
         let oldestExtra;
         for (const [prior, saved] of spacedCommands) {
@@ -522,7 +521,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         }
         for (const [prior,restoreCommand] of [...candidates].sort(([a],[b]) => b.end-a.end)) {
             if (opened && prior.end <= point.end && restoreCommand.restore()) {
-                if (knownSelection && prior === point && point.end > origin.end) retainedEnd = point.end;
+                if (prior === point && delta > 0) retainedEnd = point.end;
                 extensionIndex = restoreCommand.extensionIndex;
                 nextKey = prior.end;
                 opened.program.terminal.frames.splice(0, opened.program.terminal.frames.length, prior.frame);
@@ -1002,7 +1001,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (phase === 'command') {
             tipCounts = undefined;
             if (branchStart !== null) {
-                retainedEnd = branchStart;
+                retainedEnd = position ? branchStart : keys.length;
                 if (replayPoints[0]?.prefix.length > branchStart) {
                     replayPoints = replayPoints.filter(point => point.prefix.length <= branchStart);
                     nextDeparture = branchStart;
@@ -1012,6 +1011,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 conductMarks.add(branchStart);
                 for (const cache of [recentCommands, spacedCommands])
                     for (const prior of cache.keys()) if (prior.end > branchStart) cache.delete(prior);
+                // A branch at the history floor supersedes every older spaced checkpoint.
+                if (!position && recentCommands.has(point))
+                    spacedCommands = new Map([[point, recentCommands.get(point)]]);
                 while (history.length > position + 1) forgetPoint(history.pop());
                 if (alternateRuntime && ((alternateRuntime.scope && alternateRuntime.scope !== moduleScope)
                     || !history.includes(alternateRuntime.point))) alternateRuntime = undefined;
@@ -1023,7 +1025,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (storage && files === undefined) files = snapshotFiles();
             const boundary = { end: keys.length, turn, frame, files, rng, options: env.undoOptions() };
             if (cancelled && position >= 0) {
-                forgetPoint(history[position]);
+                if (retainedEnd === point.end) {
+                    retainedEnd = boundary.end;
+                    retry = undefined;
+                }
+                forgetPoint(point);
                 history[position] = boundary;
             } else {
                 history.push(boundary);
@@ -1163,7 +1169,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 const previous = exportedPoints.get(token);
                 if (previous) return JSON.parse(previous);
                 const exact = replayPoints.find(saved => saved.exportToken === token);
-                if (exact) return structuredClone(exact.record);
+                function copy(text) {
+                    if (exportSize + text.length <= exportBudget) {
+                        exportedPoints.set(token, text);
+                        exportSize += text.length;
+                    }
+                    return JSON.parse(text);
+                }
+                if (exact) return copy(JSON.stringify(exact.record));
                 if (parked) {
                     parked = false;
                     if (!checkedRead) opened = undefined;
@@ -1209,10 +1222,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         exportSize -= text.length;
                     }
                     rememberReplayPoint({exportedText:serialized});
-                    exportedPoints.set(token, serialized);
-                    exportSize += serialized.length;
                 }
-                return JSON.parse(serialized);
+                return copy(serialized);
             },
             close() {
                 if (closed) return;

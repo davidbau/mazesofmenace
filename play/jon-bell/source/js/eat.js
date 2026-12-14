@@ -5,11 +5,11 @@ import ext from './ext.js';
 // eat.ts — Hunger and digestion.
 // Phase II Livesnap & undo hook (FIELDS.md 12.2):
 //   - `cannibal_check_move()` exposes the module-static cannibalism cooldown for
-//     js/livesnap_history.js `HISTORY.lastCannibalismCheckMove` (`moduleStatic()`) and `stateRoot()`.
+//     js/livesnap_history.js `HISTORY.lastCannibalismCheckMove` (`moduleStatic()`) and `stateValue()`.
 // C ref: nethack-c/src/eat.c — gethungry (line 3163), newuhs (line 3363).
 // @ts-nocheck — sibling imports from hand-maintained js/*.js (no .d.ts yet).
 import { rn1 } from './rng.js';
-import { stateRoot } from './state.js';
+import { stateValue } from './state.js';
 import { rn2, rnd, d } from './rnd.js';
 import { Blind as hero_Blind, vision_recalc } from './vision.js';
 import { PM_KILLER_BEE, PM_QUEEN_BEE, PM_STONE_GOLEM, PM_DWARF,
@@ -1507,8 +1507,7 @@ export function Popeye(threat) {
 }
 let _ate_brains = 0;
 /* The static above, for a Livesnap record; given a value, that becomes the static. */
-export const cannibal_check_move = (saved = _ate_brains) => (_ate_brains = saved);
-stateRoot(cannibal_check_move, cannibal_check_move);
+export const cannibal_check_move = stateValue((saved = _ate_brains) => (_ate_brains = saved));
 /* C eat.c CANNIBAL_ALLOWED(): Caveman role or Orc race. */
 function _cannibal_allowed() {
     const g = game;

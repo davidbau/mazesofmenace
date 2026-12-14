@@ -23,7 +23,7 @@ export const COMMIT_NUMBER = '0';
 export const TELEPORT_BUILD_DATE = '2026-04-18';
 // No imports from non-constant files — const.js is a leaf in the DAG
 import { game } from './gstate.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { NUMMONS } from './pm.generated.js';
 import monsPack from './makemon_mons.json' with { type: 'json' };
 import { CLR_BLACK, CLR_BLUE, CLR_BRIGHT_BLUE, CLR_BRIGHT_CYAN, CLR_BRIGHT_GREEN, CLR_BRIGHT_MAGENTA, CLR_BROWN, CLR_CYAN, CLR_GRAY, CLR_GREEN, CLR_MAGENTA, CLR_ORANGE, CLR_RED, CLR_WHITE, CLR_YELLOW, NO_COLOR } from './terminal.js';

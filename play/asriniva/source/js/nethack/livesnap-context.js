@@ -11,7 +11,7 @@ export const travelCursorExtension = 'org.nethack.travel-cursor';
 export const engravingCommandBytes = 'org.nethack.engraving-command-bytes';
 export const terrainBuilderExtension = 'org.nethack.terrain-placement';
 
-function travelCursorFromHistory(context, history) {
+function travelCursorFromHistory(context, history, env, move) {
     if (context.travel || context.rememberedTravelTarget) return false;
     const repeat=context.repeatCommand, messages=history.messages??[];
     if (repeat?.[0]?.command==='reqmenu' && repeat[1]?.command==='travel') return false;
@@ -19,8 +19,12 @@ function travelCursorFromHistory(context, history) {
     let confirmation;
     for (let i=messages.length; i>=0; --i) {
         const message=i===messages.length ? history.pendingMessage : messages[i];
-        if (message?.text.startsWith('Where do you want to travel to?'))
+        if (message?.text.startsWith('Where do you want to travel to?')) {
+            // A hidden confirmation leaves the question pending. Esc clears the repeat command.
+            if (message===history.pendingMessage && message.move===String(move) && repeat?.[0]?.command==='travel')
+                return env.resolve('msgtype_type')(env.services.literal('You are already here.'),0)===2; // MSGTYP_NOSHOW
             return !!confirmation && (message.move==null || confirmation.move==null || message.move===confirmation.move);
+        }
         if (message?.text==='You are already here.') {
             // MSGTYPE can suppress the question without suppressing its answer.
             if (message===history.pendingMessage && repeat?.[0]?.command==='travel') return true;
@@ -162,7 +166,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
         if(initialized!==terrainInitialized(dungeon,activeLevel) || icedPools)extensions[terrainBuilderExtension]={initialized,icedPools};
     }
     const active=Boolean(iFlags.getloc_travelmode);
-    if(history && active!==travelCursorFromHistory(out,history))extensions[travelCursorExtension]={active};
+    if(history && active!==travelCursorFromHistory(out,history,env,move))extensions[travelCursorExtension]={active};
     return out;
 }
 
@@ -300,7 +304,7 @@ export function writeContext(env, global, entities) {
     const terrain=extensions[terrainBuilderExtension];
     env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]=Number(terrain?.initialized??terrainInitialized(global.dungeon,global.hero.level));
     env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]=Number(terrain?.icedPools??false);
-    iFlags.getloc_travelmode=Number(extensions[travelCursorExtension]?.active??travelCursorFromHistory(s,history));
+    iFlags.getloc_travelmode=Number(extensions[travelCursorExtension]?.active??travelCursorFromHistory(s,history,env,global.time.moves));
     [iFlags.travelcc.x,iFlags.travelcc.y]=s.rememberedTravelTarget??[0,0];
     // #retravel checks travelcc but pathfinds with the hero's target.
     if(!s.travel && s.rememberedTravelTarget){

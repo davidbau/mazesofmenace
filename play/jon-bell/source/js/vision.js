@@ -2,7 +2,7 @@
 // vision.js — C ref: vision.c Algorithm C shadow-casting
 // Visibility, incremental blocking, sensing, and area callbacks from vision.c.
 import { game } from './gstate.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { Is_airlevel } from './const.js';
 import { is_pool } from './look.js';
 import { is_moat } from './dbridge.js';

@@ -7,7 +7,7 @@ import * as Display from './display.js';
 //   - `cmap_to_glyph()` is exported for js/livesnap_fields.js `region` codec.
 
 import { NHF_BONESFILE, DOOR, MAGICAL_BREATHING, TELEDS_NO_FLAGS, PLNMSG_ENVELOPED_IN_GAS, HALF_PHDAM, COLNO, ROWNO } from './const.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { game } from './gstate.js';
 import { rn2, rnd, d } from './rnd.js';
 const TOWEL = 234; /* C objects.h TOWEL; youprop.h Half_gas_damage */

@@ -30,21 +30,17 @@ export const nativeText = {
     dec: w => w?.bytes ?? String.fromCharCode(...new TextEncoder().encode(w ?? '')),
 };
 
-// The mutually dependent field tables install these codecs during
-// module initialization. Read them only when encoding or decoding a save.
-export const lazy = {};
+/** Registry data for a native object type or a module's native template.
+ * Appearance-only slots leave gaps, so look up cIndex explicitly. */
+export const objectType = index => enums.object.find(entry => entry.cIndex === index);
 export const moduleObjectTypeByKey = key => Object.values(ext.types.objects).find(type => moduleKey(type) === key);
 
 export const snakeCase = k => k.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`);
 export const mapEntries = (items, fn) => Object.fromEntries(items.map(fn));
-// Restore the supplied order of an ordered set after reading native flags.
-// New entries follow in their native traversal order. Only sort fresh rows.
-export function inSavedOrder(rows, saved, key = v => v) {
-    const order = [...saved ?? [], ...rows.map(key)];
-    return rows.sort((a, b) => order.indexOf(key(a)) - order.indexOf(key(b)));
-}
 
-const AUTO_RULES = { same: k => k, snake: snakeCase, lower: k => k.toLowerCase() };
+// Common auto-mapping options for native field names.
+export const direct = { auto: key => key };
+export const snake = { auto: snakeCase };
 const schemaProps = name => defs[name].properties ?? defs[name].oneOf?.[0]?.properties;
 // All schema references are local, beginning with #/$defs/.
 const definition = node => node?.$ref?.slice(8);
@@ -57,31 +53,27 @@ export const schemaChoice = (name, field, values) => {
 };
 
 /** Derive a codec directly from a schema property node in defs[name]. */
-function schemaCodec(name, wire, node, booleans) {
-    const union = node.anyOf ?? node.oneOf, nullable = !!union?.some(a => a.type === 'null');
-    const inner = nullable ? union.find(a => a.type !== 'null') : node, ref = definition(inner);
+function schemaCodec(name, wire, node, booleans, values) {
+    // Auto-mapped unions in this kit are [value, null]. Other unions
+    // have an explicit codec in their field table.
+    const inner = node.anyOf?.[0] ?? node, nullable = inner !== node, ref = definition(inner);
     if (ref === 'int64') return int64;
     if (ref === 'coord') return point;
-    if (ref === 'entityRef') return crossPartEntityReference(inner['x-livesnap-targetKinds'][0].slice(0, -1));
+    if (ref === 'entityRef') return entityRef(inner['x-livesnap-targetKinds'][0].slice(0, -1));
     if (ref === 'id') {
-        if (inner['x-livesnap-historicalKind']) return historic(inner['x-livesnap-historicalKind'].slice(0, -1));
+        const kind = inner['x-livesnap-historicalKind'];
+        if (kind) return historic(kind.slice(0, -1));
         if (/(?:^l|L)evel$/.test(wire)) return levelId;
         if (/Room$/.test(wire)) return roomId();
     }
-    if (ref?.startsWith('enum_')) {
-        const e = ref.slice(5);
-        return e === 'monster' ? (nullable ? species : monsterKey)
-            : e === 'artifact' ? (nullable ? orNull(artifactKey) : artifactKey)
-            : e === 'object' ? objectKey : enumOf(e);
-    }
-    if (inner?.enum) return schemaChoice(name, wire);
-    if (inner?.type === 'array') {
-        const item = definition(inner.items);
-        if (item === 'id' && /(?:Rooms|Shops)$/.test(wire)) return roomString;
-        return item === 'coord' ? listOf(point)
-            : item?.startsWith('enum_') ? listOf(enumOf(item.slice(5))) : same;
-    }
-    const codec = { integer: int, boolean: booleans, string: nullable ? orAbsent(text) : text }[inner?.type];
+    if (!values && ref === 'enum_monster') return nullable ? species : monsterKey;
+    if (ref?.startsWith('enum_')) return enumOf(ref.slice(5), values);
+    if (inner?.enum) return schemaChoice(name, wire, values);
+    // Only room and shop membership use arrays of room ids.
+    if (definition(inner?.items) === 'id') return roomString;
+    // Default to native buffers for strings. Plain JS strings (such as
+    // dungeon keys) use text explicitly. Nullable buffers default to absent.
+    const codec = { integer: int, boolean: booleans, string: nullable ? orAbsent(nativeText) : nativeText }[inner?.type];
     if (!codec) throw new Error(`livesnap: ${name}.${wire} needs a codec`);
     return codec;
 }
@@ -90,31 +82,27 @@ function schemaCodec(name, wire, node, booleans) {
  * A field map with codecs and nested subrecord `$defs` derived from livesnap.schema.json.
  * Entries in `paths`: path string | `[path, codec|values]` | `[path, nestedSpec, nestedOpts?]` |
  * bare codec (path `''`) | bare nestedSpec (path `''`) | `null` (skip under `opts.auto`).
- * `opts` may be a boolean codec (`flag`/`bool`), an auto rule (`'same'|'snake'|'lower'`),
- * or `{ booleans, auto, prefix }`.
+ * Options may be a boolean codec or { booleans, auto, prefix }.
+ * auto maps each remaining wire key to its native name.
  * A leading dot starts at the owner, even when this table has a prefix.
  */
 export function mapped(name, paths = {}, opts = flag) {
-    const { booleans = flag, auto = null, prefix = '' } = isCodec(opts) ? { booleans: opts }
-        : typeof opts === 'string' ? { auto: opts } : opts;
-    const rule = typeof auto === 'string' ? AUTO_RULES[auto] : auto;
+    const { booleans = isCodec(opts) ? opts : flag, auto, prefix = '' } = opts;
     const props = schemaProps(name), rows = [];
     const qualify = p => !p ? p : p[0] === '.' ? p.slice(1) : prefix + p;
     const add = (wire, spec) => {
         if (spec === null) return;
-        const [path, field, options] = typeof spec !== 'object' ? [spec, schemaCodec(name, wire, props[wire], booleans)]
-            : Array.isArray(spec) ? spec : ['', spec];
-        const ref = definition(props[wire]);
-        let codec = field;
-        if (Array.isArray(field))
-            codec = ref?.startsWith('enum_') ? enumOf(ref.slice(5), field) : schemaChoice(name, wire, field);
-        else if (!isCodec(field))
-            codec = record(mapped(ref, field, options ?? booleans));
+        const [path, field, options] = Array.isArray(spec) ? spec : typeof spec === 'string' ? [spec] : ['', spec];
+        // A value list overrides the native codes of a schema enum.
+        const node = props[wire];
+        const codec = isCodec(field) ? field
+            : field === undefined || Array.isArray(field) ? schemaCodec(name, wire, node, booleans, field)
+            : record(mapped(definition(node), field, options ?? booleans));
         rows.push([wire, qualify(path), codec]);
     };
     for (const [wire, spec] of Object.entries(paths)) add(wire, spec);
-    if (rule) for (const [wire, node] of Object.entries(props)) {
-        if (!(wire in paths) && wire !== 'extensions') add(wire, rule(wire, node));
+    if (auto) for (const [wire, node] of Object.entries(props)) {
+        if (!(wire in paths) && wire !== 'extensions') add(wire, auto(wire, node));
     }
     return rows;
 }
@@ -128,12 +116,20 @@ function writePath(owner, path, value) {
     keys.reduce((at, key) => at[key] ??= {}, owner)[last] = value;
 }
 
-/** A mask codec whose wire keys retain the order supplied on import. */
-export const orderedSet = (codec, path) => ({
-    enc: (v, ctx, owner) => inSavedOrder(codec.enc(v), readPath(owner, path)),
-    dec: (keys, ctx, owner) => {
-        writePath(owner, path, keys.slice());
-        return codec.dec(keys);
+// Restore the supplied order of an ordered set after reading native flags.
+// New entries follow in their native traversal order. Only sort fresh rows.
+// Symbol tables also use the saved keys to identify explicit zero overrides.
+export const orderedSet = (codec, path, key = v => v) => ({
+    enc: (v, ctx, owner) => {
+        const saved = readPath(owner, path) ?? [];
+        const rows = codec.enc(v, saved);
+        const order = [...saved, ...rows.map(key)];
+        return rows.sort((a, b) => order.indexOf(key(a)) - order.indexOf(key(b)));
+    },
+    dec: (rows, ctx, owner) => {
+        const value = codec.dec(rows, ctx, owner);
+        writePath(owner, path, rows.map(key));
+        return value;
     },
 });
 
@@ -171,6 +167,7 @@ export const int = { enc: v => Number(v ?? 0), dec: v => v };
 export const flag = { enc: v => !!v, dec: Number };
 /** An option or flag the port keeps as true or false. */
 export const bool = { enc: v => !!v, dec: w => w };
+/** A JS string, already in the form used on the wire. */
 export const text = { enc: v => v ?? '', dec: v => v };
 /** A single ASCII code (0 when absent) encoded as a 0-or-1-character string. */
 export const charCode = { enc: v => v ? String.fromCharCode(v) : '', dec: w => w.charCodeAt(0) || 0 };
@@ -190,6 +187,8 @@ export const orNull = (codec, none = 0) => nullable(codec, none);
 export const orAbsent = codec => nullable(codec, undefined);
 /** `codec`, reading a field the port has not set yet as `initial`. */
 export const withDefault = (codec, initial) => ({ enc: (v, ...rest) => codec.enc(v ?? initial, ...rest), dec: codec.dec });
+/** Keep the regular decoder, but substitute a wire value for unknown native codes. */
+export const withFallback = (codec, fallback) => ({ enc: v => codec.enc(v) ?? fallback, dec: codec.dec });
 export const listOf = codec => ({
     enc: (v, ctx, owner) => [...v ?? []].map(item => codec.enc(item, ctx, owner)),
     dec: (w, ctx, owner) => w.map(item => codec.dec(item, ctx, owner)),
@@ -266,7 +265,10 @@ export function choice(keys, values = keys.map((_, i) => i), initial = values[0]
  * A ruleset enum that the game's modules extend (FIELDS.md 4.1.1): an added
  * type is written "mod:<its content id>".  `added()` lists [port value, type].
  */
-function extended(base, added) {
+function extended(kind, index) {
+    const base = enumOf(kind);
+    // The host replaces its tables on load, so look up the live one each time.
+    const added = () => Object.values(ext.types[kind + 's']).map(type => [type[index], type]);
     return {
         ...base,
         enc: v => base.toKey.get(v) ?? moduleKey(added().find(([val]) => val === v)?.[1]),
@@ -276,20 +278,20 @@ function extended(base, added) {
     };
 }
 export const moduleKey = type => type && `mod:${type.id}`;
-/** A module species has the index ext.types gave it, after NetHack's own. */
-export const monsterKey = extended(enumOf('monster'), () => Object.entries(ext.types.monsters).map(([m, t]) => [Number(m), t]));
-export const artifactKey = extended(enumOf('artifact'), () => Object.values(ext.types.artifacts).map(t => [t.index, t]));
+export const monsterKey = extended('monster', 'mndx');
+export const artifactKey = extended('artifact', 'index');
 export const species = orNull(monsterKey, -1);
 export const terrain = enumOf('terrain');
 export const mapSymbol = enumOf('mapSymbol');
 /** C's AM_* mask (align.h Amask2align). */
 export const alignMask = enumOf('alignment', [4, 2, 1, 0]);
 /** Every slot of the object table: object types and appearance-only slots. */
-export const objectSlot = (() => {
-    const types = enumOf('object'), looks = enumOf('objectAppearance');
-    return { enc: v => types.toKey.get(v) ?? looks.toKey.get(v), dec: w => types.toValue.get(w) ?? looks.toValue.get(w), types, looks };
-})();
-export const objectKey = objectSlot.types;
+export const objectKey = enumOf('object');
+const looks = enumOf('objectAppearance');
+export const objectSlot = {
+    enc: v => objectKey.toKey.get(v) ?? looks.toKey.get(v),
+    dec: w => objectKey.toValue.get(w) ?? looks.toValue.get(w),
+};
 /** The keys of the set bits of a mask, in registry order. */
 export const bitNames = name => {
     const entries = enums[name].map((e, i) => [e.key, e.cValue ?? (1 << i)]);
@@ -324,7 +326,7 @@ export const historic = kind => orNull(prefixed(kind), 0);
  * Import calls `ctx.resolveEntity(kind, id)` which lazily creates a shared shell on first
  * mention so forward references and cycles share the same object.
  */
-export const crossPartEntityReference = kind => ({
+const entityRef = kind => ({
     enc: (v, ctx) => {
         if (!v) return null;
         const part = ctx.owners.get(v);
@@ -332,7 +334,7 @@ export const crossPartEntityReference = kind => ({
     },
     dec: (w, ctx) => w === null ? null : ctx.resolveEntity(kind, w.$ref.slice(w.$ref.lastIndexOf('/') + 1)),
 });
-export const objectRef = crossPartEntityReference('object'), monsterRef = crossPartEntityReference('monster');
+export const objectRef = entityRef('object'), monsterRef = entityRef('monster');
 export const entityId = (kind, e) => `${kind}:${kind === 'object' ? e.o_id : e.m_id}`;
 export { members };
 /** Link an array of nodes in place via `next` and return its head (or null if empty). */

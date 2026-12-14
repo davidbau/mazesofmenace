@@ -129,9 +129,6 @@ export class UndoHistory {
         this.prefix = '';
         this.keySent = false;
         this.cursor = next;
-        return this.savedObservation();
-    }
-    savedObservation() {
         const { turn, screen } = this.point;
         return { phase: 'command', turn, screen, rng: [], animationFrames: [] };
     }

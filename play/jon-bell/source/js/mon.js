@@ -5,7 +5,7 @@
 //   - Livesnap derivation: adj_erinys(abuse) is called by js/livesnap.js importRecord().
 import ext from './ext.js';
 import { discard_minvent, obj_nexto } from './mkobj.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 // mon.js — C ref: mon.c.
 import { obj_resists } from './zap.js';
 import { adjalign } from './attrib.js';

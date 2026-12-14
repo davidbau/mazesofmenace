@@ -46,7 +46,7 @@ import { an } from './objnam.js';
 import { gr as roleGlobals } from './roles.js';
 import { PORT_ID } from './platform_identity.js';
 import { game } from './gstate.js';
-import { ext_listing, ext_selector_accept } from './ext.js';
+import ext from './ext.js';
 import { menu_heading_text } from './tty_menu.js'; // wintty.c:2688
 import { tty_menu_overlay, tty_base_window_prompt, tty_base_window_messages, tty_getlin_prompt, putmsghistory, tty_getlin_history, asknameRowText } from './display.js';
 import { pmatchi } from './strutil.js';
@@ -1816,22 +1816,19 @@ export async function playChargen(ctx) {
      * selection, search, menu bindings and counts use the native menu semantics;
      * changed selection marks inherit the item's menucolor (tty set_item_state). */
     const K_SELECTOR = 63;   // '?'
-    const DESCRIPTION_INDENT = '    ';
     async function extSelector() {
-        const items = ext_listing().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
+        const items = ext.list().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
             letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
-        let count = 0, row0Blank = false;
+        // Modules are toggles. Only a positive count affects the marker and Esc.
+        let counted = false, row0Blank = false;
         const set = (x, on, mark = on ? '+' : '-') => { x.enabled = on; x.mark = mark; x.colorMarker = true; };
-        const toggle = (x) => set(x, count > 0 || !x.enabled, count > 0 ? '#' : undefined);
+        const toggle = (x) => set(x, counted || !x.enabled, counted ? '#' : undefined);
         while (items.length) {
             const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
             for (const x of items) {
                 lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}`, colorMarker: x.colorMarker });
-                for (let d = x.description || ''; d;) {
-                    const sp = d.length > 72 ? d.lastIndexOf(' ', 72) : -1, cut = sp > 0 ? sp : 72;
-                    lines.push({ content: DESCRIPTION_INDENT + d.slice(0, cut) });
-                    d = d.slice(sp > 0 ? cut + 1 : cut);
-                }
+                for (const row of ext.wrap_text(x.description, true))
+                    lines.push({ content: '    ' + row });
             }
             lines.push({ content: '(end)' });
             const menu = renderMenu('Enable which game extensions?', lines, true);
@@ -1840,9 +1837,9 @@ export async function playChargen(ctx) {
             const item = items.find((x) => x.letter === String.fromCharCode(raw));
             const key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
             if (item) toggle(item);
-            else if (ch >= '0' && ch <= '9') { count = count * 10 + Number(ch); continue; }
-            else if (isMenuDefaultKey(key) || !key) { ext_selector_accept(items.filter((x) => x.enabled).map((x) => x.id)); break; }
-            else if (key === K_ESC) { if (!count) break; }
+            else if (ch >= '0' && ch <= '9') { counted ||= ch !== '0'; continue; }
+            else if (isMenuDefaultKey(key) || !key) { ext.selector_accept(ext.idsOf(ext.enabled(items))); break; }
+            else if (key === K_ESC) { if (!counted) break; }
             else if ('.-,\\@~'.includes(ch)) {
                 for (const x of items) {
                     const on = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !x.enabled;
@@ -1853,7 +1850,7 @@ export async function playChargen(ctx) {
                 row0Blank = true;
                 if (buf) for (const x of items) if (pmatchi(`*${buf}*`, `${x.letter} - ${x.name}`)) toggle(x);
             } else if (!'<>^|'.includes(ch)) continue;
-            count = 0;
+            counted = false;
         }
         return items.length > 0;
     }

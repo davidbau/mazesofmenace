@@ -21,7 +21,7 @@ export function createWinttyEnvironment(services,L,state){
     const nativeTypes=new Map(Object.keys(schema.records).map(type=>[canonical(type).replace(/^(struct |union )/,''),canonical(type)]));
     const recordType=o=>nativeRecords?nativeTypes.get(nativeRecords.kindOf(o))??o.nativeType:o.nativeType;
     let dataView;
-    const dv=()=>{if(native?.nativeArena)return native.nativeArena.view;const buffer=services.heap().buffer;if(dataView?.buffer!==buffer)dataView=new DataView(buffer);return dataView;};
+    const dv=()=>{if(native?.nativeArena)return native.nativeArena.memory.view;const buffer=services.heap().buffer;if(dataView?.buffer!==buffer)dataView=new DataView(buffer);return dataView;};
     const raw=v=>CAdapter.unsignedPointer(v);
     const address=v=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?(v===0?0:v):Number(raw(typeof v==='string'?services.literal(v):v));
     const isTable=v=>!!v&&typeof v==='object'&&!!v.table;

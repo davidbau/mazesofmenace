@@ -4,14 +4,14 @@ import { nativeStateFor } from './native/state-bridge.js';
 import { captureWishHistory } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
-// Share unchanged 8 KiB pages. Only the live heap view may alias C memory.
+// Share unchanged 4 KiB pages. Only the live heap view may alias C memory.
 function captureHeapRange(memory, start, end, previous) {
     const heap = memory.HEAPU8;
     // CMemory aligns both bounds to 16 bytes.
     const words = typeof Buffer === 'undefined' && new Uint32Array(memory.buffer, 0, end / 4);
     const pages = [];
-    for (let at = start; at < end; at += 8192) {
-        const stop = Math.min(at + 8192, end);
+    for (let at = start; at < end; at += 4096) {
+        const stop = Math.min(at + 4096, end);
         const page = previous?.[pages.length];
         let same = page?.length === stop - at;
         if (same && !words) same = Buffer.prototype.compare.call(heap, page, 0, page.length, at, stop) === 0;

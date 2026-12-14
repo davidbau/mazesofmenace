@@ -13,7 +13,7 @@
 // between two input markers under the later step (the step whose key caused
 // it), and the hook takes the pending list at exactly that boundary.
 import { game } from './gstate.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { anim_frame_info } from './display.js';
 
 let _pending = [];

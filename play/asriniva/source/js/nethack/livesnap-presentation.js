@@ -123,12 +123,25 @@ export const statusHighlightsExtension = 'org.nethack.tty-status-highlights';
 export const displayedGoldExtension = 'org.nethack.tty-displayed-gold';
 export const displayedPowerExtension = 'org.nethack.tty-displayed-power';
 
+// When a temporary rule expires without a value change, botl can evaluate
+// percentage rules at zero. A full redraw would use the current percentage.
+function mixedRules(field) {
+    let temporary=false, percentage=false;
+    for(let r=field.thresholds;r;r=r.next){
+        temporary ||= r.behavior===layouts.botl.BL_TH_UPDOWN;
+        percentage ||= r.behavior===layouts.botl.BL_TH_VAL_PERCENTAGE;
+    }
+    return temporary && percentage;
+}
+
 function captureStatusHighlights(env) {
     const gb=gameGlobals(env)('gb'), fields=[];
     for (let index=0;index<layouts.botl.MAXBLSTATS;index++) {
         const field=gb.blstats[0][index], rule=field.hilite_rule;
-        if (rule && rule.behavior===layouts.botl.BL_TH_UPDOWN)
-            fields.push({index, relation:rule.rel, color:rule.coloridx, time:String(field.time), changed:field.chg});
+        const temporary=rule && rule.behavior===layouts.botl.BL_TH_UPDOWN;
+        if (temporary || mixedRules(field))
+            fields.push({index, relation:rule ? rule.rel : null, color:rule ? rule.coloridx : layouts.botl.NO_COLOR,
+                ...!temporary && {behavior:rule ? rule.behavior : null}, time:String(field.time), changed:field.chg});
     }
     if (fields.length) return {moves:String(gb.bl_hilite_moves),fields};
 }
@@ -141,14 +154,17 @@ function restoreStatusHighlights(env,G,saved) {
         throw Error('Invalid Livesnap status highlight timers');
     gb.bl_hilite_moves=BigInt(saved.moves);
     let previous=-1;
-    for (const {index,relation,color,time,changed} of saved.fields) {
+    for (const {index,relation,color,time,changed,behavior=layouts.botl.BL_TH_UPDOWN} of saved.fields) {
         if (!Number.isInteger(index) || index<=previous || index>=layouts.botl.MAXBLSTATS || !turn(time) || (changed!==0 && changed!==1))
             throw Error('Invalid Livesnap status highlight field');
         previous=index;
-        let rule=gb.blstats[0][index].thresholds;
-        while (rule && !(rule.behavior===layouts.botl.BL_TH_UPDOWN && rule.rel===relation && rule.coloridx===color))
+        const source=gb.blstats[0][index];
+        if (behavior!==layouts.botl.BL_TH_UPDOWN && !mixedRules(source)) throw Error('Unexpected status highlight selection');
+        let rule=source.thresholds;
+        while (rule && !(rule.behavior===behavior && rule.rel===relation && rule.coloridx===color))
             rule=rule.next;
-        if (!rule) throw Error('Missing temporary status highlight rule');
+        if (!rule && !(behavior===null && relation===null && color===layouts.botl.NO_COLOR))
+            throw Error('Missing status highlight rule');
         for (const bank of [0,1]) {
             const field=gb.blstats[bank][index];
             field.hilite_rule=rule;
@@ -174,9 +190,14 @@ function historySpelling(env,G,text,extension,line) {
         const shown=line?.slice(1)===text.slice(1) ? decBytes.get(line[0]) : undefined;
         let symbol=shown && (shown.charCodeAt(0)|128);
         if(!symbol){
-            const first=text.slice(9).split(/ or | \(|\n/,1)[0].replace(/^(?:an?|the) /,'');
+            // pager.c lists the monster interior first when a map glyph doubles as a swallow symbol.
+            const body=text.slice(9), terrain=body.replace(/^the interior of a monster or /,'');
+            const first=terrain.split(/ or | \(|\n/,1)[0].replace(/^(?:an?|the) /,'');
+            const symbols=G('gs').showsyms, {S_sw_tl,S_sw_br}=layouts.pager;
+            const interior=body!==terrain && Array.from(symbols).slice(S_sw_tl,S_sw_br+1);
             for(const [i,row] of defsyms.entries())if(first && first===row.explanation){
-                const ch=G('gs').showsyms[i];
+                const ch=symbols[i];
+                if(interior && !interior.includes(ch))continue;
                 if(symbol!=null && symbol!==ch)return bytes;
                 symbol=ch;
             }
@@ -348,6 +369,7 @@ export function readPresentation(env,history,screen) {
 // Restore display preferences before identifying changes made through the options menu.
 export function writeDisplayFlags(env,i,presentation) {
     const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
+    i.perminv_mode=inventoryModes.indexOf(d.persistentInventoryMode??'none');
     optionFlags(i,d,displayFlags,true);
     optionFlags(i,map,mapFlags,true);
     const style=map.coordinateDisplay??'none';
@@ -418,7 +440,6 @@ export function writePresentation(env, presentation, global, writeSlot) {
     G('gs').simple_options_help=Number(!!h.simpleOptionsHelpEnabled);
     G('gw').warn_obj_cnt=h.warningArtifactVisibleMonsterCount??0;
     const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
-    i.perminv_mode=inventoryModes.indexOf(d.persistentInventoryMode??'none');
     (d.warningCodePoints??warningDefaults).forEach((value,n)=>{G('gw').warnsyms[n]=value;});
     i.getloc_filter=['none','view','area'].indexOf(map.locationFilter??'none');
     const call=(name,...args)=>env.resolve(name)(...args);

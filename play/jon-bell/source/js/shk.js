@@ -1,4 +1,4 @@
-import { material, ext_obj, Is_container } from './ext.js';
+import ext, { material, Is_container } from './ext.js';
 // @ts-nocheck
 // shk.js — Shopkeeper AI and commerce.
 // C ref: nethack-c/src/shk.c
@@ -11,7 +11,7 @@ import { y_monnam as y_monnam_shk, a_monnam } from './do_name.js';
 import { growl, yelp } from './sounds.js';
 import { pronoun_gender } from './mondata.js';
 import { game } from './gstate.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { x_monnam as x_monnam_shk } from './do_name.js';
 import { locomotion } from './mondata.js';
 import { ARTICLE_THE as ARTICLE_THE_SHK, ANY_SHOP, Upolyd } from './const.js';
@@ -54,7 +54,6 @@ import { t_at, deltrap } from './trap.js';
 import { block_point } from './vision.js';
 import { newsym, map_invisible } from './display.js';
 import { weight } from './weight.js';
-import { OC_WEIGHT } from './oc_weight.generated.js';
 import { trapname } from './trap.js';
 import { menu_heading_text } from './tty_menu.js';
 /* C ref: hack.c:4478 money_cnt — the single ported implementation lives in
@@ -157,10 +156,6 @@ import { sobj_at } from './invent.js';
 import { unplacebc, placebc } from './ball.js';
 import { obj_typename } from './objnam.js';
 import { bill_dummy_object } from './mkobj.js';
-
-function shopkeeperDoorwayHasShopRoom(roomno) {
-    return !(roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET));
-}
 
 // SELL_NORMAL constant from hack.h:1070
 const SELL_NORMAL = 0;
@@ -2779,13 +2774,19 @@ export async function fix_shop_damage() {
     }
 }
 
+// Both doorway checks get a room number from in_rooms. shop_keeper
+// takes that number directly, while IS_SHOP expects a rooms[] index.
+function outsideShop(roomno) {
+    return roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET);
+}
+
 /* C ref: shk.c:5826 block_entry — shopkeeper blocks broken-door entry? */
 export function block_entry(x, y) {
-    const shopGame = game;
-    const u = shopGame.u;
+    const g = game;
+    const u = g.u;
 
     /* player must be on a broken door */
-    const loc = shopGame.level?.locations?.[u.ux | 0]?.[u.uy | 0];
+    const loc = g.level?.locations?.[u.ux | 0]?.[u.uy | 0];
     if (!loc) return false;
     if (!(IS_DOOR(loc.typ) && loc.doormask === D_BROKEN))
         return false;
@@ -2793,7 +2794,7 @@ export function block_entry(x, y) {
     /* x,y must be in a shop room */
     const shops = in_rooms(x, y, SHOPBASE);
     const roomno = shops.length > 0 ? shops[0] : 0;
-    if (!shopkeeperDoorwayHasShopRoom(roomno))
+    if (outsideShop(roomno))
         return false;
 
     const shkp = shop_keeper(roomno);
@@ -2824,15 +2825,15 @@ export function block_entry(x, y) {
 
 /* C ref: shk.c:5792 block_door — shopkeeper blocks a door */
 export function block_door(x, y) {
-    const shopGame = game;
-    const u = shopGame.u;
+    const g = game;
+    const u = g.u;
 
     const shops = in_rooms(x, y, SHOPBASE);
     const roomno = shops.length > 0 ? shops[0] : 0;
-    if (!shopkeeperDoorwayHasShopRoom(roomno))
+    if (outsideShop(roomno))
         return false;
 
-    const loc = shopGame.level?.locations?.[x]?.[y];
+    const loc = g.level?.locations?.[x]?.[y];
     if (!loc)
         return false;
     if (!IS_DOOR(loc.typ))
@@ -4607,7 +4608,7 @@ function corpsenm_price_adj(obj) {
  * multipliers.  oc_cost is js/oc_cost_data.js, generated from objects.h. */
 export function getprice(obj, shk_buying) {
     const otyp = obj.otyp | 0;
-    let tmp = ext_obj(obj)?.cost ?? (OC_COST[otyp] | 0);
+    let tmp = ext.obj(obj)?.cost ?? (OC_COST[otyp] | 0);
 
     if (obj.oartifact) {
         // This table price is bounded by the compiled artifact/object costs;
@@ -4649,7 +4650,7 @@ export function getprice(obj, shk_buying) {
 export function get_pricing_units(obj) {
     let units = obj.quan | 0;
     if (obj.globby) {
-        const unit_weight = ext_obj(obj)?.weight ?? (OC_WEIGHT[obj.otyp | 0] | 0);
+        const unit_weight = ext.unit_weight(obj);
         const wt = obj.owt > 0 ? obj.owt : weight(obj);
         if (unit_weight)
             units = Math.trunc((wt + unit_weight - 1) / unit_weight);

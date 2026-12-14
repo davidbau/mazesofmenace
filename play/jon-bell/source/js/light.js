@@ -25,7 +25,7 @@
 // so those nine cells fell through to the hero's Warning glyphs and blank
 
 import { nh_delay_output } from './animframes.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { freed_obj_chunks } from './game.js';
 import { game } from './gstate.js';
 import {

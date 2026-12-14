@@ -465,13 +465,9 @@ export class TtyMenu {
              * choice even when it is a digit (menu_objsyms uses '0'..'5'). */
             if (morc >= '0' && morc <= '9'
                 && !this.mlist.slice(from, to).some((c) => c.aInt && c.selector === morc)) {
-                /* C wintty.c:1570-1602: digits build a count via AppendLongDigit;
-                 * on 64-bit signed long overflow it returns -1L and continues
-                 * with reset_count still TRUE.  Leading zeros are ignored. */
-                countBig = countBig * 10n + BigInt(key - 48);
-                if (countBig > 0x7fffffffffffffffn) continue;
+                countBig = Display.menu_count_digit(countBig, key);
                 count = Number(countBig);
-                if (countBig !== 0n) { counting = true; reset_count = false; }
+                if (count !== 0) { counting = true; reset_count = false; }
             } else if (key === 27 && counting) {
                 /* C: ESC only stops the count. */
             } else if (key === 27 /* '\033' */) {

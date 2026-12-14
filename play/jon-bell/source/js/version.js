@@ -1,12 +1,12 @@
 // Phase II extension UI hook (API.md, "Module identity and loading"):
-//   - `#version` (doextversion()): appends `'Extensions: ' + ext_enabled().map(m => `${m.name} ${m.version}`).join(', ')`
+//   - `#version` (doextversion()): appends `'Extensions: ' + ext.enabled().map(m => `${m.name} ${m.version}`).join(', ')`
 //     right below the version banner when at least one extension module is enabled.
 import { strip_newline, tabexpand } from './hacklib.js'; // relocate-fns
 import { do_runtime_info } from './mdlib.js'; // relocate-fns
 import { mdlib_version_string } from './mdlib.js';
 import { get_lua_version, nhl_lua_copyright, nhl_lua_ver } from './nhlua.js'; // relocate-fns
 import { PORT_ID } from './platform_identity.js'; // relocate-fns
-import { ext_enabled } from './ext.js';
+import ext from './ext.js';
 // version.js — Build version info
 export const VERSION = '0.1.0';
 export const BUILD_DATE = '2026-04-18';
@@ -143,7 +143,7 @@ export function doextversion() {
     win.push(buf);
     if (tail !== null)
         win.push(tail);
-    const extensions = ext_enabled().map((mod) => `${mod.name} ${mod.version}`);
+    const extensions = ext.enabled().map((mod) => `${mod.name} ${mod.version}`);
     if (extensions.length) win.push('Extensions: ' + extensions.join(', '));
 
     prolog = true; /* to skip indented program name */

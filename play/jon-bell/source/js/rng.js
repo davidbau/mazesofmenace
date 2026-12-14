@@ -2,7 +2,7 @@
 // rng.js — PRNG wrappers around ISAAC64.
 // C ref: rng.c — three RNG contexts: core, display, lua.
 import { isaac64_init, isaac64_next_uint64 } from './isaac64.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { game } from './gstate.js';
 import { ENV } from './hostenv.js';
 let _rngLog = [];

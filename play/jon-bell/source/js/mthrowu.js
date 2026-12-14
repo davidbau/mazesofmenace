@@ -5,7 +5,7 @@ import ext from './ext.js';
 //     js/livesnap_history.js `HISTORY.returningWeaponMessageCooldownMove` (`moduleStatic()`).
 //   - `ext.attack_refused()` checks `attack_monster` / `hero_attack_monster`.
 import { nh_delay_output } from './animframes.js';
-import { stateRoot } from './state.js';
+import { stateValue } from './state.js';
 import { exercise } from './attrib.js';
 import { ACID_RES, A_CON, A_STR, IS_OBSTRUCTED, KILLED_BY_AN, LAVAWALL, OBJ_DELETED, W_WEP, isok } from './const.js';
 import { losehp } from './hack.js';
@@ -502,8 +502,7 @@ import { BlindedTimeout as BlindedTimeout_mu, dobuzz, exclam as exclam_mu, hit a
  * process lifetime in C, so it is module state here. */
 let _mtoss_do_not_annoy = 0;
 /* The static above, for a Livesnap record; given a value, that becomes the static. */
-export const mtoss_annoy_move = (saved = _mtoss_do_not_annoy) => (_mtoss_do_not_annoy = saved);
-stateRoot(mtoss_annoy_move, mtoss_annoy_move);
+export const mtoss_annoy_move = stateValue((saved = _mtoss_do_not_annoy) => (_mtoss_do_not_annoy = saved));
 
 /* je_Monnam (mcastu.js Monnam) and VENOM_CLASS_MU are ALREADY bound in this
  * file (:66 and :1369) — re-importing either is a duplicate-declaration

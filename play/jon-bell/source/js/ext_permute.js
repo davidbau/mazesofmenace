@@ -11,9 +11,9 @@
 import { game, listNodes as chain } from './gstate.js';
 import { intRange, exactKeys } from './ext.js';
 import * as NH from './const.js';
-import { worm_tail_cells, shift_worm_segs } from './worm.js';
+import * as Worm from './worm.js';
 import * as Display from './display.js';
-import { vision_recalc, vision_reset } from './vision.js';
+import * as Vision from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { nh_delay_output } from './animframes.js';
 import { _engr_map, refile_engr_at } from './mklev.js';
@@ -37,7 +37,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
             return { ok: false, reason };
     }
     await animateRectangles(rectangles, moves, animationOffsets(moves, options));
-    vision_recalc(2);
+    Vision.vision_recalc(2);
     // Read the entire source grid first. Writing one square at a time
     // would overwrite a later source in the same cycle.
     const parseSquare = key => key.split(',').map(Number);
@@ -58,7 +58,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     relocate([...chain(game.fobj, 'nobj'), ...chain(level.buriedobjlist, 'nobj')], 'ox', 'oy');
     const mons = chain(game.fmon, 'nmon'), traps = level.traps ?? [];
     for (const worm of mons)
-        if (worm.wormno) shift_worm_segs(worm, ...displacement([worm.mx, worm.my]));
+        if (worm.wormno) Worm.shift_worm_segs(worm, ...displacement([worm.mx, worm.my]));
     relocate(mons, 'mx', 'my');
     const carriesHero = index.has(`${u.ux},${u.uy}`);
     relocate([u], 'ux', 'uy');
@@ -98,7 +98,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         row_runs(box_cells(z).map(shift)).map((run) => ({ ...z, ...run })));
     fix_wall_spines(1, 0, NH.COLNO - 1, NH.ROWNO - 1);
     Display.set_wall_state();
-    vision_reset();
+    Vision.vision_reset();
     // The final cls() pages a pending message even without animation
     // and erases any line left visible by Esc during the slide.
     await Display.docrt(true);
@@ -167,7 +167,7 @@ function* structures() {
         if (joined.length) yield ['split_pit', [[trap.tx, trap.ty], ...joined.map((dir) => [trap.tx + NH.xdir[dir], trap.ty + NH.ydir[dir]])]];
     }
     for (const worm of chain(game.fmon, 'nmon'))
-        if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
+        if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...Worm.worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
     for (let x = 1; x < NH.COLNO; x++) for (let y = 0; y < NH.ROWNO; y++) {
         const loc = level.at(x, y);
         if (NH.IS_DRAWBRIDGE(loc.typ))

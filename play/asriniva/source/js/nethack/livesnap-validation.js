@@ -6,7 +6,7 @@ import { timerIdentities } from './livesnap-queues.js';
 import { reflectionBacking } from './livesnap-glyph.js';
 import { extendedPromptKey, engravingCommandBytes, terrainBuilderExtension, trapSettingExtension, travelCursorExtension } from './livesnap-context.js';
 import { combinationRecallExtension, overlapRowExtension, statusRuleBytesExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
-import { directionBinding, restoredZOrder, viDirections, keypadDirections, bindingOrderExtension, bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
+import { directionBinding, restoredLayoutOrder, viDirections, keypadDirections, bindingOrderExtension, bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
 import { menuPatternBytesExtension } from './livesnap-menu-options.js';
 import { mapDescriptionExtension } from './map-descriptions.js';
 import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
@@ -25,6 +25,7 @@ const heroMask = heroSlots.reduce((mask,[,bits]) => mask | bits, 0n);
 const ballBit = maskFor(ruleset.bitsets.punishmentSlots.ball), chainBit = maskFor(ruleset.bitsets.punishmentSlots.chain);
 const punishmentMask = ballBit | chainBit;
 const weaponBit = maskFor(['primary weapon']), monsterMask = maskFor(monsterAggregateFlags);
+const equipmentMask = heroMask | monsterMask;
 
 function validateHero(hero, objects, travel) {
     const {reserved1, reserved2, reserved3, reserved4} = hero.conduct;
@@ -45,7 +46,7 @@ function validateHero(hero, objects, travel) {
         expected.set(id,bits);
     }
     for (const id of hero.inventory ?? []) {
-        if (!objects?.[id] || (BigInt(objects[id].wornMask) & heroMask) !== (expected.get(id) ?? 0n))
+        if (!objects?.[id] || (BigInt(objects[id].wornMask) & equipmentMask) !== (expected.get(id) ?? 0n))
             throw TypeError('Inconsistent Livesnap hero equipment for '+id);
         expected.delete(id);
     }
@@ -311,12 +312,13 @@ export function validateReferences(manifest,parts) {
         if(owner!==global && (Object.hasOwn(value,bindingBytesExtension) || Object.hasOwn(value,rulePatternExtensions.messageRules) || Object.hasOwn(value,rulePatternExtensions.autopickupExceptions)))
             throw TypeError('Invalid Livesnap rule pattern owner');
         if (Object.hasOwn(value,bindingOrderExtension)) {
-            const state=value[bindingOrderExtension], keys=state?.keys, stock=state?.stock, moved=state?.moved;
+            const state=value[bindingOrderExtension], stock=state?.stock, moved=state?.moved;
+            const compact=state?.missing && Object.keys(state).length===1, keys=compact?state.missing:state?.keys;
             if(owner!==global || !Array.isArray(keys) || (!Object.hasOwn(value,coveredBindingsExtension) && !stock && !moved
-                && !global.gameplayFlags.commandBindings?.some(bind=>bind.command!=='nothing') && !restoredZOrder(keys,global.gameplayFlags.directionKeyLayout))
-                || Object.keys(state).some(key=>key!=='keys' && key!=='stock' && key!=='moved')
-                || [stock,moved].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || new Set(list).size!==list.length || list.some(key=>!keys.includes(key))))
-                || keys.length<2 || keys.length>255 || new Set(keys).size!==keys.length
+                && !global.gameplayFlags.commandBindings?.some(bind=>bind.command!=='nothing') && !restoredLayoutOrder(keys,global.gameplayFlags.directionKeyLayout))
+                || Object.keys(state).some(key=>!['keys','stock','moved','missing'].includes(key))
+                || [stock,moved,state.missing].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || new Set(list).size!==list.length || list.some(key=>!keys.includes(key))))
+                || keys.length<(compact?1:2) || keys.length>255 || new Set(keys).size!==keys.length
                 || keys.some(key=>!Number.isInteger(key) || key<1 || key>255))
                 throw TypeError('Invalid Livesnap binding order');
         }
@@ -474,6 +476,8 @@ export function validateReferences(manifest,parts) {
                 checkFruit(row.fruit ?? row.appearance?.fruit);
                 checkFruit(row.extra?.attachedMonster?.appearance?.fruit);
                 const worn = BigInt(row.wornMask), allowed = kind === 'objects' ? objectMask : monsterMask;
+                if (kind === 'objects' && (worn & equipmentMask) && ['contained','floor','buried'].includes(row.placement.kind))
+                    throw TypeError('Uncarried Livesnap equipment '+id);
                 if (kind === 'objects' && (worn & punishmentMask) && !attached.has(id))
                     throw TypeError('Unattached Livesnap punishment object '+id);
                 if ((worn & ~allowed) !== 0n ||
@@ -488,7 +492,8 @@ export function validateReferences(manifest,parts) {
                         const mask = BigInt(object.wornMask);
                         if (Boolean(mask & weaponBit) !== (item === wielded))
                             throw TypeError('Invalid Livesnap wielded weapon for '+id);
-                        if (armor & mask) throw TypeError('Competing Livesnap monster equipment for '+id);
+                        const slots = mask & equipmentMask;
+                        if ((slots & ~(monsterMask | weaponBit)) || (slots & (slots - 1n)) || (armor & mask)) throw TypeError('Competing Livesnap monster equipment for '+id);
                         armor |= mask & monsterMask;
                     }
                     if ((wielded && !pack.includes(wielded)) || armor !== worn)

@@ -1,9 +1,9 @@
-import { message_started, pline_more } from './display.js';
+import { message_started, pline_more, menu_count_digit } from './display.js';
 // @ts-nocheck
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
 // Phase II options (API.md "The mods option", UNDO.md "The undo option", README.md):
-//   - `OPTIONS=mods:<ids>`: routes to ext_mods_option() (js/ext_host.js), reporting unknown
+//   - `OPTIONS=mods:<ids>`: routes to ext.mods_option() (js/ext_host.js), reporting unknown
 //     or branch-conflicting ids via config_error_add().
 //   - `OPTIONS=undo` / `!undo`: boolean `iflags.undo` (default true, js/doset_data.js), saved
 //     in Livesnap `settings.historyEnabled`.
@@ -33,7 +33,7 @@ import { optfn_suppress_alert_set } from './feature_alert.js';
 import { optfn_number_pad_set, set_misc_menu_command } from './cmd_config.js';
 import { parseautocomplete } from './cmd.js';
 import { config_error_add } from './cfgfiles.js';
-import { ext_mods_option, ext_listing, ext_enabled } from './ext.js';
+import ext from './ext.js';
 import { nh_basename } from './files.js';
 import { gr as roleGlobals } from './roles.js';
 import { str2role, str2race, str2gend, str2align, setrolefilter, rolefilterstring } from './role.js';
@@ -723,7 +723,7 @@ export async function optfn_boulder_set(op) {
 // C options.c:1145,1235,1546: the option menu reads the live compound value.
 export function compound_option_value(name) {
     if (name === 'sortdiscoveries') return get_sortdisco();
-    if (name === 'mods' && ext_listing().length) return ext_enabled().map((mod) => mod.id).join(' ') || 'none';
+    if (name === 'mods' && ext.list().length) return ext.idsOf(ext.enabled()).join(' ') || 'none';
     if (name === 'autounlock') {
         const bits = game.flags?.autounlock ?? 2;
         return bits ? ['untrap', 'apply-key', 'kick', 'force']
@@ -1379,7 +1379,7 @@ export function parseNethackrc(rc, only = null) {
             /* Phase II: which extension modules to enable; interpreted by the
              * extension host (phase2/extensions/API.md, "The mods option"). */
             if (menuname === 'mods') {
-                ext_mods_option(menunegated ? '' : menuval,
+                ext.mods_option(menunegated ? '' : menuval,
                     (message) => config_error_add('%s', message));
                 continue;
             }
@@ -3797,11 +3797,7 @@ export async function doset_simple() {
             ? rawKey : map_menu_cmd(rawKey);
         const ch = String.fromCharCode(key);
         if (key >= 48 && key <= 57) {
-            /* C wintty.c:1583-1602: AppendLongDigit returns -1L on 64-bit signed
-             * long overflow and continues with reset_count still TRUE. */
-            const next = BigInt(count) * 10n + BigInt(key - 48);
-            if (next > 0x7fffffffffffffffn) continue;
-            count = next;
+            count = menu_count_digit(count, key);
             if (count) { counting = true; reset_count = false; }
             continue;
         }

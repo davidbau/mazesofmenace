@@ -10,7 +10,10 @@ import { permonstTemplate } from './makemon.js';
 
 const PLACEMENT_KINDS = ['free', 'floor', 'contained', 'hero-inventory', 'monster-inventory', 'migrating',
     'buried', 'shop-bill', 'free', 'deleted'];
-const migrationFlags = C.bitFlags(Object.keys(C.defs.objectPlacement.oneOf.find(a => a.properties.kind?.const === 'migrating').properties).slice(4, 8).map((k, i) => [k, NH.MIGR_NOBREAK << i]));
+const migrationFlags = C.bitFlags([
+    ['doNotBreak', NH.MIGR_NOBREAK], ['doNotScatter', NH.MIGR_NOSCATTER],
+    ['toSpecies', NH.MIGR_TO_SPECIES], ['leftovers', NH.MIGR_LEFTOVERS],
+]);
 const migrationTraits = C.bitNames('migrationTrait');
 const migrationLevels = [
     ['destination', '', levelAt('ox', 'oy')],
@@ -51,7 +54,8 @@ const placement = {
 // Type-conditioned state: the registry's stateKind names the rows that read
 // spe, corpsenm and usecount for that object type.
 const CORPSTAT_GENDER = 3, CORPSTAT_HISTORIC = 4, SPINACH = 1;
-const gender = C.choice(['unspecified', 'female', 'male', 'neuter']);
+// Corpse and statue spe codes in registry order (male, female, neuter, unspecified).
+const gender = C.enumOf('gender', [2, 1, 3, 0]);
 const corpseGender = ['gender', 'spe', {
     enc: spe => gender.enc(spe & CORPSTAT_GENDER),
     dec: (w, ctx, obj, spe) => spe | gender.dec(w),
@@ -61,13 +65,7 @@ const speIs = value => ({ enc: spe => spe === value, dec: (w, ctx, obj) => w ? v
 const spe1 = speIs(1);
 // Use the range minimum for a typed field outside 0..7. The comparison
 // in unmodeledState keeps the original spe, e.g. after a wizard wish.
-const speRange = (min, max) => ({ enc: spe => spe >= min && spe <= max ? spe : min, dec: C.int.dec });
-const boundedSpe = speRange(0, 7);
-const speChoice = (codec, fallback) => ({ enc: v => codec.enc(v) ?? fallback, dec: codec.dec });
-const speSchemaEnum = field => {
-    const keys = C.defs.object.oneOf.find(arm => arm.properties[field]).properties[field].enum;
-    return speChoice(C.choice(keys), keys[0]);
-};
+const boundedSpe = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: C.int.dec };
 const tinPreparation = C.enumOf('tinPreparation');
 /** eat.c/objnam.c: spe 1 is spinach, a negative spe -(variety + 1), corpsenm the species. */
 const tin = {
@@ -85,14 +83,17 @@ const tin = {
     },
 };
 const speRow = (wire, codec = C.int) => [[wire, 'spe', codec]];
-const speEnum = wire => speRow(wire, speSchemaEnum(wire));
+const speEnum = wire => {
+    const keys = C.defs.object.oneOf.find(arm => arm.properties[wire]).properties[wire].enum;
+    return speRow(wire, C.withFallback(C.choice(keys), keys[0]));
+};
 const STATE_KINDS = {
     'none': [], 'tin': [], 'enchantment': speRow('enchantment'), 'charges': speRow('charges'),
     'corpse': SPECIES_GENDER, 'figurine': SPECIES_GENDER,
     'statue': [...SPECIES_GENDER, ['historic', 'spe', C.maskBit(CORPSTAT_HISTORIC)]],
     'egg': [['species', 'corpsenm', C.species], ['laidByHero', 'spe', spe1], ['royalJellyUpgraded', 'spe', speIs(2)]],
     'fruit': speRow('fruit', C.historic('fruit')),
-    'candy wrapper': speRow('wrapper', speChoice(C.enumOf('candyWrapper'), 'Apollo')),
+    'candy wrapper': speRow('wrapper', C.withFallback(C.enumOf('candyWrapper'), 'Apollo')),
     'towel': speRow('wetness', boundedSpe), 'candelabrum': speRow('attachedCandles', boundedSpe), 'stack variant': speRow('stackVariant', boundedSpe),
     'magic lamp': speRow('djinniPresent', spe1), 'venom': speRow('createdByHero', spe1),
     'special container': speEnum('specialContents'), 'scare monster scroll': speEnum('pickupState'), 'mail scroll': speEnum('provenance'),
@@ -105,8 +106,6 @@ const STATE_KINDS = {
     'novel': [['novelIndex', 'corpsenm', C.int], ['studyCount', 'usecount', C.int]],
     'light origin': speRow('transformedFromSpecialLight', { enc: spe => spe !== 1, dec: w => w ? 0 : 1 }),
 };
-/** The registry entry of an object's otyp (a module type's is its `like` type's). */
-const objectType = obj => C.enums.object.find(entry => entry.cIndex === obj.otyp);
 /** An object's type: its otyp, or the module type it names in mod_id (4.1.1). */
 const savedObjectType = {
     enc: obj => C.moduleKey(ext.obj(obj)) ?? C.objectKey.enc(obj.otyp),
@@ -118,7 +117,7 @@ const savedObjectType = {
 };
 const migratingToSpecies = obj => obj.where === NH.OBJ_MIGRATING && (obj.owornmask & NH.MIGR_TO_SPECIES);
 function decodeTypeFields(w, ctx, obj) {
-    const { stateKind, key } = objectType(obj);
+    const { stateKind, key } = C.objectType(obj.otyp);
     if (!migratingToSpecies(obj))
         obj.corpsenm = obj.globby ? C.monsterKey.dec(key.slice(8))
             : ['boulder', 'loadstone'].includes(key) ? 0 : -1;
@@ -147,10 +146,10 @@ function unmodeledState(obj, typed, condition, ctx) {
 }
 // Hazard, damage and lock bits belong to condition only when the type
 // gives them that meaning. Otherwise they survive in unmodeledState.
-const gatedCond = (pred, codec) => ({ enc: (v, ctx, obj) => !!v && pred(objectType(obj).conditionSemantics), dec: codec.dec });
+const gatedCond = (pred, codec) => ({ enc: (v, ctx, obj) => !!v && pred(C.objectType(obj.otyp).conditionSemantics), dec: codec.dec });
 const OBJECT_CONDITION = C.mapped('objectCondition', {
     primaryDamage: 'oeroded', secondaryDamage: 'oeroded2', damageProof: 'oerodeproof', rechargeCount: 'recharged',
-    onIce: C.derived(obj => objectType(obj).conditionSemantics.recharge === 'on ice' && !!obj.recharged),
+    onIce: C.derived(obj => C.objectType(obj.otyp).conditionSemantics.recharge === 'on ice' && !!obj.recharged),
     locked: ['olocked', gatedCond(m => m.broken === 'broken lock', C.bool)],
     broken: ['obroken', gatedCond(m => m.broken !== 'none', C.flag)],
     hazardActive: ['otrapped', gatedCond(m => m.hazard !== 'none', C.flag)],
@@ -181,19 +180,19 @@ const OBJECT_EXTRA = [
 const SADDLE = C.objectKey.dec('saddle');
 const onMap = obj => obj.where === NH.OBJ_FLOOR || obj.where === NH.OBJ_BURIED;
 
-// Index by native how_lost code, including thrown items under 'other'.
-const lossReason = C.choice(['none', 'other', 'dropped', 'stolen', 'destroyed', 'used', 'sold', 'migrated']);
 const OBJECT = C.mapped('object', {
     id: ['o_id', C.prefixed('object')], type: savedObjectType, placement,
     position: { enc: obj => onMap(obj) ? [obj.ox, obj.oy] : null, dec: (w, ctx, obj) => { if (w) [obj.ox, obj.oy] = w; } },
-    quantity: 'quan', weight: 'owt', inventoryLetter: ['invlet', C.charCode], artifact: 'oartifact', age: 'age',
+    quantity: 'quan', weight: 'owt', inventoryLetter: ['invlet', C.charCode], artifact: ['oartifact', C.orNull(C.artifactKey)], age: 'age',
     wornMask: { enc: obj => obj.where === NH.OBJ_MIGRATING ? '0' : C.int64.enc(obj.owornmask), dec: (w, ctx, obj) => { obj.owornmask ??= Number(w); } },
     propertiesMask: C.constant('0'), nutritionRemaining: 'oeaten', timersAttached: 'timed', condition: C.record(OBJECT_CONDITION),
     blessed: ['blessed', C.bool], cursed: ['cursed', C.bool],
     knownExact: 'known', knownDescription: 'dknown', knownBuc: 'bknown', knownErosionProof: 'rknown',
     knownContents: 'cknown', knownLock: 'lknown', knownTrap: 'tknown', unpaid: 'unpaid', noCharge: 'no_charge',
     lit: 'lamplit', greased: 'greased', globby: 'globby', pickedUpPreviously: 'pickup_prev', ghostly: 'ghostly',
-    lossReason: ['how_lost', lossReason],
+    // Native how_lost in registry order (none, used, destroyed, stolen,
+    // sold, dropped, migrated, other). Thrown items fall under 'other'.
+    lossReason: ['how_lost', [0, 5, 4, 3, 6, 2, 7, 1]],
     nameSource: C.derived(obj => obj.oextra?.oname == null ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player'),
     contents: ['cobj', C.objChain],
 });
@@ -207,7 +206,7 @@ export const object = {
         record.extra = C.encode(OBJECT_EXTRA, obj, ctx);
         record.extensions = obj.otyp === SADDLE && obj.where !== NH.OBJ_MIGRATING && obj.corpsenm > 0
             ? { [SADDLE_HISTORY]: { formerCarrier: `monster:${obj.corpsenm}` } } : {};
-        const { stateKind } = objectType(obj);
+        const { stateKind } = C.objectType(obj.otyp);
         const typed = stateKind === 'tin' ? tin.enc(obj) : C.encode(STATE_KINDS[stateKind], obj, ctx);
         record.unmodeledState = unmodeledState(obj, typed, record.condition, ctx);
         return Object.assign(record, typed);
@@ -222,4 +221,4 @@ export const object = {
     },
 };
 
-export { objectType, migrationTraits };
+export { migrationTraits };

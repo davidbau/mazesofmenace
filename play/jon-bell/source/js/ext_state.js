@@ -29,8 +29,7 @@ export function cloneData(v) {
     if (v == null || typeof v !== 'object') return v;
     if (Array.isArray(v)) return v.length ? v.map(cloneData) : [];
     const copy = { ...v };
-    for (const k in copy)
-        if (copy[k] != null && typeof copy[k] === 'object') copy[k] = cloneData(copy[k]);
+    for (const k of Object.keys(copy)) copy[k] = cloneData(copy[k]);
     return copy;
 }
 

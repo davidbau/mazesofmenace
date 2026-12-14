@@ -3,7 +3,7 @@
 // C ref: nethack-c/src/sp_lev.c
 //
 // Phase II Extension level builders (API.md Section 2 & 4):
-//   - `load_special()` checks `ext_builder(name)` (js/ext_host.js) right after `nhl_init()`
+//   - `load_special()` checks `ext.builder(name)` (js/ext_host.js) right after `nhl_init()`
 //     and invokes the module's `build(mod.api)` in place of a `.lua` special-level script,
 //     with the active origin-relative level coder (`game.gc.coder`) running `api.des.*`.
 //
@@ -13,9 +13,9 @@
 //
 // RNG parity is the #1 correctness signal (Cardinal Rule 2).  Every rn2/rnd
 // call in this file must match C's sp_lev.c in order and argument.
-import { ext_builder, ext_mon } from './ext.js';
+import ext from './ext.js';
 import { game } from './gstate.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { okdoor } from './mklev.js';
 import { Can_dig_down } from './dungeon.js';
 import { rn1, pushRngLogEntry } from './rng.js';
@@ -3187,7 +3187,7 @@ function sp_amask_to_amask(sp_amask) {
 
 export function find_montype(s) {
     const { mntmp: i, gender: nameGend } = name_to_mon(s, null);
-    if (i >= LOW_PM && (i < NUMMONS || ext_mon(i))) {
+    if (i >= LOW_PM && (i < NUMMONS || ext.mon(i))) {
         let mgend;
         if (is_male_mndx(i) || is_female_mndx(i))
             mgend = is_female_mndx(i) ? FEMALE : MALE;
@@ -4812,7 +4812,7 @@ async function loadLuaFile(name) {
     try {
         /* An extension module's level is built by its builder, run here in
          * place of the level's Lua script. */
-        const build = ext_builder(name);
+        const build = ext.builder(name);
         if (build) return await build(), true;
         return await nhl_loadlua(interp, name);
     } finally {

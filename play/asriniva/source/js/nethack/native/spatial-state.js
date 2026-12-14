@@ -126,8 +126,7 @@ export function nativeSpatialFor(environment, layouts) {
             }
         },
     };
-    const monsters = occupancy('monsters', 'struct monst'),
-        objects = occupancy('objects', 'struct obj');
+    let monsters, objects;
     const u = views.record('struct you', at('u')),
         svd = views.record('struct instance_globals_saved_d', at('svd')),
         svm = views.record('struct instance_globals_saved_m', at('svm')),
@@ -234,8 +233,8 @@ export function nativeSpatialFor(environment, layouts) {
         itemLists,
         monsterTurns,
         cells,
-        monsters,
-        objects,
+        get monsters() { return monsters ??= occupancy('monsters', 'struct monst'); },
+        get objects() { return objects ??= occupancy('objects', 'struct obj'); },
         geometry,
         terrain,
         engravings,

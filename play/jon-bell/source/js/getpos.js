@@ -7,7 +7,7 @@ import { visctrl as _binds_visctrl } from './cmd_binds.js'; // relocate-fns
 import { CMDQ_DIR, CMDQ_KEY, COLNO, CQ_CANNED, CQ_REPEAT, DIR_ERR, MV_RUN, MV_RUSH, MV_WALK, NHKF_GETPOS_AUTODESC, NHKF_GETPOS_LIMITVIEW, NHKF_GETPOS_MENU, NHKF_GETPOS_MOVESKIP, NHKF_GETPOS_PICK, NHKF_GETPOS_PICK_O, NHKF_GETPOS_PICK_Q, NHKF_GETPOS_PICK_V, NHKF_GETPOS_SELF, NHKF_GETPOS_SHOWVALID, NHKF_GETPOS_VALID_NEXT, NHKF_GETPOS_VALID_PREV, NUM_GFILTER, OVERRIDE_MSGTYPE, ROWNO, TRAVP_VALID, isok } from './const.js'; // relocate-fns
 import { GLYPHCLS_CMAP, _topl_joins_snapshot, _topl_more_pages, flush_screen, force_more_lone_frame, last_flush_forced_cursor, last_flush_status_end } from './display.js'; // relocate-fns
 import { game } from './gstate.js'; // relocate-fns
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { visctrl } from './hacklib.js'; // relocate-fns
 import { pline } from './pline.js'; // relocate-fns
 import { set_cursor } from './read.js'; // relocate-fns

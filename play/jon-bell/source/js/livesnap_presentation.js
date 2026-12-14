@@ -2,9 +2,9 @@
 import * as Symbols from './symbols.js';
 import { SYM_BOULDER } from './const.js';
 import * as C from './livesnap_codecs.js';
-import { attr2attrname, clr2colorname, color_attr_parse_str } from './coloratt.js';
-import { compilePortableGnuErePattern, option, autoOption } from './livesnap_options.js';
-import { CONDTESTS, cond_enabled_arr, store_status_hilite } from './options.js';
+import * as Colors from './coloratt.js';
+import { compileRulePattern, option, autoOption } from './livesnap_options.js';
+import * as Options from './options.js';
 import { status_hilite_linestr_gather } from './botl.js';
 import { stateShared } from './state.js';
 
@@ -33,38 +33,34 @@ const customGlyphOverrides = field => ({
 const BOULDER_IDX = Symbols.SYM_OFFSETS.X + SYM_BOULDER, BOULDER_DEFAULT = 96;
 const boulderCodePoint = g => g._livesnapBoulderCodePoint ?? (g.go?.ov_primary_syms?.[BOULDER_IDX] || BOULDER_DEFAULT);
 const symbols = Symbols.LOADSYMS.filter(sp => sp.range !== 1);
-const SYM_BY_IDX = new Map(symbols.map(sp => [sp.idx, sp.name]));
-const SYM_BY_NAME = new Map(symbols.map(sp => [sp.name, sp.idx]));
-const symbolOverrides = (fieldName, init) => ({
-    enc: g => {
-        const ov = g.go?.[fieldName] ?? [], b = boulderCodePoint(g), out = [];
-        const supplied = g._livesnapSymbolOverrideOrder?.[fieldName] ?? [];
-        for (const [idx, symbol] of SYM_BY_IDX) {
+const symbolNames = C.choice(symbols.map(sp => sp.name), symbols.map(sp => sp.idx));
+const symbolOverrides = (field, init) => C.orderedSet({
+    enc: (g, supplied) => {
+        const ov = g.go?.[field] ?? [], b = boulderCodePoint(g), out = [];
+        for (const [idx, symbol] of symbolNames.toKey) {
             let codePoint = ov[idx];
             // Keep even an explicit zero from a supplied override.
-            if (!(supplied.includes(symbol) && SYM_BY_NAME.get(symbol) === idx)) {
+            if (!(supplied.includes(symbol) && symbolNames.toValue.get(symbol) === idx)) {
                 if (idx === BOULDER_IDX) {
                     codePoint ||= BOULDER_DEFAULT;
-                    if (fieldName !== 'ov_rogue_syms' || codePoint === (b || BOULDER_DEFAULT)) continue;
+                    if (field !== 'ov_rogue_syms' || codePoint === (b || BOULDER_DEFAULT)) continue;
                 } else if (!codePoint) continue;
             }
             out.push({ symbol, codePoint });
         }
-        // The wire arrays retain their order even though the native tables are indexed.
-        return C.inSavedOrder(out, supplied, r => r.symbol);
+        return out;
     },
     dec: (w, ctx, g) => {
-        const b = g.go?.[fieldName]?.[BOULDER_IDX] || 0;
+        const b = g.go?.[field]?.[BOULDER_IDX] || 0;
         init();
-        if (b) g.go[fieldName][BOULDER_IDX] = b;
+        if (b) g.go[field][BOULDER_IDX] = b;
         for (const { symbol, codePoint } of w) {
-            const idx = SYM_BY_NAME.get(symbol);
+            const idx = symbolNames.toValue.get(symbol);
             if (idx === undefined) throw new Error(`livesnap: unknown symbol override ${symbol}`);
-            g.go[fieldName][idx] = codePoint;
+            g.go[field][idx] = codePoint;
         }
-        (g._livesnapSymbolOverrideOrder ??= {})[fieldName] = w.map(r => r.symbol);
     },
-});
+}, `_livesnapSymbolOverrideOrder.${field}`, row => row.symbol);
 const DEF_WARN = [48, 49, 50, 51, 52, 53], ATTR_VALUES = [0, 1, 2, 3, 4, 5, 7];
 // 14 DisplayOptionsPresentation — helper codecs:
 //   - `portableSymbolSet(0/1)`: `gs.symset[slot].name` (`load_symset` or `clear_symsetentry` + `init_*_symbols` when changed).
@@ -94,35 +90,29 @@ export const DISPLAY_OPTIONS = C.mapped('displayOptionsPresentation', {
     menuColorRules: {
         enc: g => (g.menu_colorings ?? []).toReversed().map(r => ({
             pattern: C.nativeText.enc(r.origstr ?? r.match.source),
-            colorSpec: clr2colorname(r.color) + (r.attr ? `&${attr2attrname(r.attr)}` : ''),
+            colorSpec: Colors.clr2colorname(r.color) + (r.attr ? `&${Colors.attr2attrname(r.attr)}` : ''),
         })),
         dec: (w, ctx, g) => {
             g.menu_colorings = w.length ? w.toReversed().map(({ pattern, colorSpec }) => {
                 const ca = {};
-                if (!color_attr_parse_str(ca, colorSpec)) throw new Error(`livesnap: invalid menuColorRule ${colorSpec}`);
+                if (!Colors.color_attr_parse_str(ca, colorSpec)) throw new Error(`livesnap: invalid menuColorRule ${colorSpec}`);
                 const p = C.nativeText.dec(pattern);
-                return { match: compilePortableGnuErePattern(p, ctx), color: ca.color, attr: ca.attr, origstr: p };
+                return { match: compileRulePattern(p, ctx), color: ca.color, attr: ca.attr, origstr: p };
             }) : null;
         },
     },
     statusConditionSort: 'condmenu_sortorder',
-    statusConditions: {
-        enc: g => {
-            const keys = CONDTESTS.filter((_, i) => cond_enabled_arr()[i]).map(row => row[0]);
-            return C.inSavedOrder(keys, g._livesnapStatusConditionOrder);
-        },
-        dec: (keys, ctx, g) => {
-            g._condEnabled = CONDTESTS.map(row => keys.includes(row[0]));
-            g._livesnapStatusConditionOrder = keys.slice();
-        },
-    },
+    statusConditions: C.orderedSet({
+        enc: () => Options.CONDTESTS.filter((_, i) => Options.cond_enabled_arr()[i]).map(row => row[0]),
+        dec: (keys, ctx, g) => { g._condEnabled = Options.CONDTESTS.map(row => keys.includes(row[0])); },
+    }, '_livesnapStatusConditionOrder'),
     statusLines: ['iflags.wc2_statuslines', [2, 3]],
     statusHighlightTurns: 'iflags.hilite_delta',
     statusHighlightRules: {
         enc: () => status_hilite_linestr_gather().map(line => C.nativeText.enc(line.str)),
         dec: (rules, ctx, game) => {
             game.status_field_hilites = []; game.status_condition_hilites = [];
-            for (const rule of rules) store_status_hilite(C.nativeText.dec(rule));
+            for (const rule of rules) Options.store_status_hilite(C.nativeText.dec(rule));
         },
     },
     persistentInventory: option('perm_invent'), useMenuColor: option('menucolors'), topScoresWindow: option('toptenwin'),

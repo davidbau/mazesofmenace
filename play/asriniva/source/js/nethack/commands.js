@@ -1,3 +1,4 @@
+import { viDirections } from './livesnap-options.js';
 import { createNativeCommandFunctions } from './native/command-functions.js';
 // Original CMD adapter on measured standalone records and command tables.
 import abi from './command-abi.json' with { type: 'json' };
@@ -66,8 +67,13 @@ export function enableCommands(environment, layouts) {
         // In either case the new binding may be out of stock order until removed.
         const moved = command && (prior?.moved || (!previous && original)
             || (!active && environment.alternateCommandBindings?.has(key)));
-        if (original === command && !moved) changes.delete(key);
-        else changes.set(key, {original, command, layout, ...(moved && {moved:true})});
+        // A Y/Z or keypad layout change can leave a custom command as the original binding.
+        if (original !== command || moved
+            || (layout === 'keypad' && viDirections.includes(key) && command !== (environment.alternateCommandBindings?.get(key) ?? 0))
+            || (command && [25,26,49,50,51,52,54,55,56,57,89,90,121,122].includes(key)
+                && ctypes.getField('ext_func_tab', command, 'key', 'uchar') !== key))
+            changes.set(key, {original, command, layout, ...(moved && {moved:true})});
+        else changes.delete(key);
     };
     nativeStateFor(environment).repeatCommands = group.services.repeatCommands;
     environment.repeatCommandEntries = () => group.services.repeatCommands.entries;

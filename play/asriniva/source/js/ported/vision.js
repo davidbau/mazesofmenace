@@ -274,10 +274,8 @@ export function get_unused_cs(rows, rmin, rmax)
     C.memset(rows.value[0], 0,
                   C.ROWNO * C.COLNO * C.seenVSize); /* see nothing */
     for (row = 0; row < C.ROWNO; row++) { /* set row min & max */
-        nrmin[0] = C.COLNO - 1;
-        nrmin = C.advance(nrmin, 1);
-        nrmax[0] = 1;
-        nrmax = C.advance(nrmax, 1);
+        nrmin[row] = C.COLNO - 1;
+        nrmax[row] = 1;
     }
 }
 

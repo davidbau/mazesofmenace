@@ -2,7 +2,7 @@
 import { game } from './gstate.js'; // relocate-fns
 import { gs, BUFSZ } from './const.js';
 import { glyphmap, apply_customizations, find_matching_customization } from './glyphs.js';
-import { dirty_glyphmap, mutable_customizations } from './glyphs.js';
+import * as Glyphs from './glyphs.js';
 import { decode_glyph } from './windows.js';
 import { map_glyphinfo } from './display.js';
 import { primary_showsym } from './symbols.js';
@@ -38,13 +38,13 @@ export function set_map_u(gm, utf32ch, utf8str) {
     gm.u = gm.u || {};
     gm.u.utf32ch = utf32ch | 0;
     gm.u.utf8str = String(utf8str ?? '');
-    dirty_glyphmap();
+    Glyphs.dirty_glyphmap();
     return 1;
 }
 
 /* C utf8map.c:59-80 free_all_glyphmap_u — clear glyphmap[].u and cached gg.gbuf pointers. */
 export function free_all_glyphmap_u() {
-    dirty_glyphmap();
+    Glyphs.dirty_glyphmap();
     for (const gm of glyphmap) gm.u = null;
     for (const row of game.gg?.gbuf ?? [])
         for (const cell of row ?? [])
@@ -99,7 +99,7 @@ export function mixed_to_utf8(str, bufsz = BUFSZ, retflags = null) {
 
 /* C utf8map.c:148-207 add_custom_urep_entry — update or append a custom_ureps entry. */
 export function add_custom_urep_entry(customization_name, glyphidx, utf32ch, utf8str, which_set) {
-    mutable_customizations();
+    Glyphs.mutable_customizations();
     gs.sym_customizations ||= Array.from({ length: NUM_GRAPHICS + 1 }, () =>
         Array.from({ length: custom_count }, () => ({
             customization_name: null, count: 0, custtype: 0, details: null, details_end: null,

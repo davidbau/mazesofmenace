@@ -3,7 +3,7 @@
 // The mklev RNG calls are now consumed by the real mklev.js implementation.
 //
 import { rn1, pushRngLogEntry } from "./rng.js";
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { rn2, rnd, d, rnl } from './rnd.js';
 import { m_canseeu } from "./dochug.js";
 import { dochug } from './monmove.js';

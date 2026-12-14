@@ -8,6 +8,10 @@ const spellDirections = ['not applicable','non-directional','immediate','ray'];
 const weaponDirections = ['none','piercing','slashing','piercing and slashing','whacking',
     'piercing and whacking','slashing and whacking','piercing, slashing, and whacking'];
 
+function appearancePhrase(slot) {
+    return slot.baseIndex == null ? (slot.defaultAppearance ?? slot.description) || null : null;
+}
+
 export function writeObjectDiscoveries(keys = [], disco, classBases) {
     const bases = Array.from(classBases), next = bases.slice();
     let previous = -1;
@@ -124,7 +128,10 @@ export function transferWorld(environment, saved, extensions) {
                     throw Error('Invalid Livesnap added object definition for '+slot.key);
             }
             obj.oc_name_idx = slot.cIndex;
-            obj.oc_descr_idx = source ? (objectTypes.byKey.get(source) ?? allObjects.find(o=>o.key===source)).cIndex : slot.cIndex;
+            const appearance = source != null ? objectTypes.byKey.get(source) ?? allObjects.find(o=>o.key===source) : slot;
+            if (!appearance || source === slot.key || (overlay.unidentifiedDescription ?? null) !== appearancePhrase(appearance))
+                throw Error('Invalid Livesnap appearance for '+slot.key);
+            obj.oc_descr_idx = appearance.cIndex;
             obj.oc_color = enumIndex('color',overlay.color);
             obj.oc_material = enumIndex('material',overlay.material);
             obj.oc_tough = Number(Boolean(overlay.tough));
@@ -132,16 +139,16 @@ export function transferWorld(environment, saved, extensions) {
                 obj.oc_prob = overlay.generationProbability;
                 if (obj.oc_prob !== overlay.generationProbability) throw Error('Invalid Livesnap generation weight for '+slot.key);
                 // Early v1 used "none" for both zero and NODIR.
-                const dir = spell && overlay.directionBehavior==='none'
-                    ? Number(obj.oc_dir!==0) : directions.indexOf(overlay.directionBehavior);
+                const dir = spell && overlay.directionBehavior==='none' && obj.oc_dir<=1
+                    ? obj.oc_dir : directions.indexOf(overlay.directionBehavior);
                 if(dir<0)throw Error('Invalid Livesnap direction for '+slot.key);
                 obj.oc_dir = dir;
             }
         } else {
             const source = allObjects[obj.oc_descr_idx];
             // Module types inherit a prototype but have no unidentified appearance.
-            const desc = source.defaultAppearance ?? source.description;
-            if (source.baseIndex == null && desc) overlay.unidentifiedDescription = desc;
+            const desc = appearancePhrase(source);
+            if (desc) overlay.unidentifiedDescription = desc;
             if (source !== slot) overlay.descriptionSource = source.key;
             overlay.color = enumKey('color',obj.oc_color);
             overlay.material = enumKey('material',obj.oc_material);

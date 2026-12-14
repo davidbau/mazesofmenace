@@ -242,10 +242,12 @@ export function enableOptions(environment, layouts) {
                 const fruitName = nativeViews.record('struct instance_globals_saved_p', environment.requireGlobal('svp')).pl_fruit.address;
                 // Only settings which cannot change through ordinary play (e.g. exclude @).
                 const menu = number_pad => ({
+                    // Enabling perm_invent alone promotes None to On without selecting a mode.
+                    perminv_mode:flags.perminv_mode || L.InvOptOn,
                     menustyle:f.menu_style, menuinvertmode:flags.menuinvertmode, msg_window:flags.prevmsg_window,
                     runmode:f.runmode, sortloot:f.sortloot, pile_limit:f.pile_limit, whatis_coord:flags.getpos_coords,
                     autounlock:f.autounlock, paranoid_confirmation:f.paranoia_bits, versinfo:f.versinfo,
-                    suppress_alert:f.suppress_alert,
+                    suppress_alert:f.suppress_alert, scores:[f.end_top,f.end_around,f.end_own].join(),
                     disclose:memory.readString(f.end_disclose.address), packorder:memory.readString(f.inv_order.address),
                     menu_objsyms:flags.menuobjsyms, menu_headings:[flags.menu_headings.color,flags.menu_headings.attr].join(),
                     statuslines:flags.wc2_statuslines===3, petattr:flags.wc2_petattr,
@@ -258,22 +260,32 @@ export function enableOptions(environment, layouts) {
                 const initialValues = environment.booleanOptionValues();
                 const configured = menu(pad), duration = flags.hilite_delta;
                 environment.statusDurationReset = () => duration !== 3n && flags.hilite_delta === 3n;
-                environment.menuChanges = tutorial => {
+                // tut-1.lua sets these via nh.parse_config before the player can open a menu.
+                const gg = nativeViews.record('struct instance_globals_g', environment.requireGlobal('gg'));
+                const tutorialOption = name => ['lit_corridor','mention_decor','mention_walls'].includes(name) && gg.gmst_stored;
+                environment.menuChanges = (entries, wrapped) => {
                     let changes;
                     const now = menu(layout()), values = environment.booleanOptionValues();
                     for (const [i,name] of optionNames.entries()) if (values[i] !== initialValues[i] && !indirect.includes(name)
-                        && !(tutorial && ['lit_corridor','mention_decor','mention_walls'].includes(name))
+                        && !tutorialOption(name)
                         && !(i===L.opt_mention_decor && initial[i])
                         && !(i===L.opt_menucolors && flags.use_menu_color && environment.resolve('count_menucolors')())
                         && memory.view.getInt32(optionTable+i*optionLayout.size+optionLayout.fields.setwhere.offset,true) === L.set_in_game)
                         (changes ??= {})[name] = true;
+                    // @ announces its change without setting a config mark. After recall wraps,
+                    // only infer a bulk boolean edit when the pickup class list stayed fixed.
+                    if (!initial[L.opt_autopickup] && values[L.opt_autopickup] !== initialValues[L.opt_autopickup]
+                        && !gp.plinemsg_types && (!wrapped || (changes && now.pickup_types===configured.pickup_types))
+                        && !entries.some(m => m?.text.includes('Autopickup: '))) (changes ??= {}).autopickup = true;
                     for (const name in configured) if (now[name] !== configured[name]) (changes ??= {})[name] = true;
+                    // Adding a status rule can automatically enable a three-turn highlight.
+                    if (flags.hilite_delta !== duration && flags.hilite_delta !== 3n) (changes ??= {}).statushilites = true;
                     // Setting petattr also changes highlighting without selecting hilite_pet.
                     if (changes?.petattr) delete changes.hilite_pet;
                     return changes;
                 };
                 environment.changedConfigOptions = repeated => optionNames.filter((name,i) =>
-                    (!initial[i] || name===repeated) && memory.HEAPU8[marks+i]);
+                    ((!initial[i] && !tutorialOption(name)) || name===repeated) && memory.HEAPU8[marks+i]);
                 const go = nativeViews.record('struct instance_globals_o', environment.requireGlobal('go'));
                 const initiallyFromFile = go.opt_from_file;
                 const usesParser = i => i === L.opt_pickup_types || !memory.HEAPU8[optionTable+i*optionLayout.size+optionLayout.fields.has_handler.offset];
@@ -288,9 +300,9 @@ export function enableOptions(environment, layouts) {
                     if (parsed) go.opt_from_file = 0;
                     go.opt_initial = go.opt_from_file;
                     memory.HEAPU8.set(initial, marks);
-                    for (const [i,name] of optionNames.entries()) if (selected.delete(name) || (!names && toggles?.[name]!=null)) {
+                    for (const [i,name] of optionNames.entries()) if (selected.delete(name) || tutorialOption(name) || (!names && toggles?.[name]!=null)) {
                         memory.HEAPU8[marks+i]=1;
-                        if (usesParser(i)) go.opt_initial = go.opt_from_file = 0;
+                        if (usesParser(i) && (!tutorialOption(name) || toggles?.[name]!=null)) go.opt_initial = go.opt_from_file = 0;
                     }
                     if (selected.size) throw TypeError('Unknown Livesnap configured option');
                 };

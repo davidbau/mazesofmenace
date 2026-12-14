@@ -402,10 +402,11 @@ async function findone(zx, zy, found) {
     }
 
     /* C detect.c:1687-1693: trapped chests. */
-    await detect_obj_traps(game.level?.buriedobjlist, true, 0, found);
-    await detect_obj_traps(game.fobj, true, 0, found);
-    if (mtmp) await detect_obj_traps(mtmp.minvent, true, 0, found);
-    if (u_at(zx, zy)) await detect_obj_traps(game.invent, true, 0, found);
+    const scan = list => detect_obj_traps(list, true, 0, found);
+    await scan(game.level?.buriedobjlist);
+    await scan(game.fobj);
+    if (mtmp) await scan(mtmp.minvent);
+    if (u_at(zx, zy)) await scan(game.invent);
 
     /* C detect.c:1695-1721: hidden / unspottable monster. */
     if (mtmp && (!canspotmon(mtmp) || mtmp.mundetected || mtmp.m_ap_type)) {
@@ -2296,13 +2297,14 @@ async function display_trap_map(cursed_src) {
     const wasConstrained = unconstrain_map();
     g._sensed_at_hero = false;
     try {
-        await detect_obj_traps(g.level?.buriedobjlist, true, cursed_src, null);
-        await detect_obj_traps(g.fobj, true, cursed_src, null);
+        const scan = list => detect_obj_traps(list, true, cursed_src, null);
+        await scan(g.level?.buriedobjlist);
+        await scan(g.fobj);
         for (let mon = g.fmon; mon; mon = mon.nmon) {
             if ((mon.mhp | 0) < 1 || (mon.isgd && !mon.mx)) continue;
-            await detect_obj_traps(mon.minvent, true, cursed_src, null);
+            await scan(mon.minvent);
         }
-        await detect_obj_traps(g.invent, true, cursed_src, null);
+        await scan(g.invent);
         for (let t = g.ftrap; t; t = t.ntrap)
             sense_trap(t, 0, 0, cursed_src);
         const doors = g.level?.doors || [];

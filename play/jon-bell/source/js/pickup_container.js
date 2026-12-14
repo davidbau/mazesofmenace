@@ -1,6 +1,6 @@
 import { Is_container, own_object_hook } from './ext.js';
 import { sortloot_objs, SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK } from './cmd.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { body_part } from './polyself.js';
 // @ts-nocheck
 // pickup_container.js — use_container() take-out / put-in menu.

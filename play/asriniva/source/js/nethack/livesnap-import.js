@@ -198,12 +198,18 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     requireValue(Object.entries(reservedLuaStream(saved.seed)).every(([key,value]) => Array.isArray(value)
         ? value.every((word,i) => word === lua[key][i]) : value === lua[key]), 'reserved Lua RNG stream');
     const ctx = global.commandContext;
-    for (const counter of [global.time.moves, global.identity.heroSequence, ctx.lastBoulderPushMessageMove,
-        ctx.lastMonsterCombatNoiseMove, ctx.lastWarningWailMove, ctx.lastShopkeeperFollowMessageMove,
-        ctx.lastShopkeeperPickComplaintMove ?? 0, ...levels.map(level => level.lastActiveMove)]) {
+    function checkTurn(counter) {
         const value = BigInt(counter);
         requireValue(BigInt.asIntN(64, value) === value, 'turn counter outside native range');
     }
+    const history = global.history;
+    for (const counter of [global.time.moves, global.tutorial?.suspension?.moves ?? 0, global.identity.heroSequence, ctx.lastBoulderPushMessageMove,
+        ctx.lastMonsterCombatNoiseMove, ctx.lastWarningWailMove, ctx.lastShopkeeperFollowMessageMove,
+        ctx.lastShopkeeperPickComplaintMove ?? 0, history.returningWeaponMessageCooldownMove ?? 0,
+        history.elementalSiegeMessageCooldownMove ?? 0, history.lastCannibalismCheckMove ?? 0,
+        history.pendingMessage?.move ?? 0, ...levels.map(level => level.lastActiveMove)]) checkTurn(counter);
+    for (const entry of history.messages ?? []) if (entry.move != null) checkTurn(entry.move);
+    for (const entry of history.gameLog ?? []) checkTurn(entry.move);
     requireValue(parts[manifest.currentLevel].lastActiveMove === global.time.moves, 'current level last active move');
     const birth = global.time.birthDatetime;
     requireValue(new Date(birth).toJSON() === birth.replace('Z', '.000Z'), 'birth datetime');
@@ -231,8 +237,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         for (const room of Object.values(level.rooms ?? {})) {
             requireValue(room.roomNumberIndex <= 127 && room.doorCount <= 127 && room.firstDoorIndex <= 0x7fffffff,
                 'room field outside native range');
-            const children = room.subrooms;
-            requireValue(!children || (children.length <= 24 && new Set(children).size === children.length), 'room subroom list');
+            requireValue((room.subrooms?.length ?? 0) <= 24, 'room subroom list');
         }
         const {fountainCount, sinkCount, temperature} = level.flags;
         requireValue(fountainCount <= 255 && sinkCount <= 255 && temperature >= -128 && temperature <= 127,
@@ -559,6 +564,13 @@ function installLevel(env, global, wire, actors, owned) {
         });
         if (isMain) main++; else sub++;
     }
+    // save_room recursively follows children starting from the main rooms.
+    const reached = new Set(order.slice(0,main));
+    for (const id of reached) for (const child of wire.rooms[id].subrooms ?? []) {
+        requireValue(!reached.has(child),'room subroom list');
+        reached.add(child);
+    }
+    requireValue(reached.size === order.length,'room subroom detached');
     G('svn').nroom=main; G('gn').nsubroom=sub;
     rooms[main].hx=-1; rooms[41+sub].hx=-1;
     const dungeons=Object.values(global.dungeon.dungeons).sort((a,b)=>a.ledgerStart-b.ledgerStart);

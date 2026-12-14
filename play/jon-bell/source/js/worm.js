@@ -4,7 +4,7 @@
 // chains and their occupancy through stateRoot.
 
 import { MAX_NUM_WORMS, NON_PM, MCORPSENM, NORMAL_SPEED, MHPMAX } from './const.js';
-import { stateRoot } from './state.js';
+import stateRoot from './state.js';
 import { PM_LONG_WORM, PM_LONG_WORM_TAIL, NUMMONS } from './pm.generated.js';
 import { HALLUC, HALLUC_RES } from './const.js';
 import { rnd_nextto_goodpos } from './trap.js';
