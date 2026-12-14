@@ -21,7 +21,11 @@ function travelCursorFromHistory(context, history) {
         const message=i===messages.length ? history.pendingMessage : messages[i];
         if (message?.text.startsWith('Where do you want to travel to?'))
             return !!confirmation && (message.move==null || confirmation.move==null || message.move===confirmation.move);
-        if (message?.text==='You are already here.') confirmation=message;
+        if (message?.text==='You are already here.') {
+            // MSGTYPE can suppress the question without suppressing its answer.
+            if (message===history.pendingMessage && repeat?.[0]?.command==='travel') return true;
+            confirmation=message;
+        }
     }
     return false;
 }

@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { spoteffects } from './hack.js';
 import { gulp_blnd_check } from './mhitu.js';
 import { is_pool } from './look.js';

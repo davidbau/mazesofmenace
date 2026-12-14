@@ -1,5 +1,5 @@
 import { game } from './gstate.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { canspotmon, map_invisible, glyph_at as displayed_glyph_at, glyph_to_mon } from './display.js';
 import { pline } from './pline.js';
 import { helpless } from './mhitm.js';

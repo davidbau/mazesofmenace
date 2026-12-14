@@ -7,7 +7,7 @@ import { stateRoot } from './state.js';
 // that global and the active list together, including hero steering.
 // Ported from nethack-c/src/mkmaze.c:77-140
 
-import { game } from './gstate.js';
+import { game, listNodes } from './gstate.js';
 import { ledger_no } from './dungeon.js';
 import { get_level } from './dungeon.js';
 import { unplacebc_and_covet_placebc, lift_covet_and_placebc } from './ball.js';
@@ -829,11 +829,7 @@ export async function fumaroles() {
 /* C mkmaze.c: svx.xmin / svy.ymin / svx.xmax / svy.ymax, set by
  * setup_waterlevel() and read by the gbxmin/gbymin/gbxmax/gbymax macros. */
 let _wl_xmin = 3, _wl_ymin = 1, _wl_xmax = 78, _wl_ymax = 20;
-// The outer rectangle belongs to the runtime. Bubbles bounce one cell
-// inside it. Livesnap waterLevel.bounds stores these inclusive limits.
-export function bubbleBounceBounds([xmin, ymin, xmax, ymax]) {
-    return { lowX: xmin + 1, highX: xmax - 1, lowY: ymin + 1, highY: ymax - 1 };
-}
+/* C mkmaze.c:1523-1527 — the bubble movement boundaries. */
 const gbxmin = () => _wl_xmin + 1;
 const gbymin = () => _wl_ymin + 1;
 const gbxmax = () => _wl_xmax - 1;
@@ -851,19 +847,22 @@ let _hero_bubble = null;
 stateRoot(() => [_wl_xmin, _wl_ymin, _wl_xmax, _wl_ymax, _bbubbles, _ebubbles, _wportal, _bubbles_up, _hero_bubble],
     saved => { [_wl_xmin, _wl_ymin, _wl_xmax, _wl_ymax, _bbubbles, _ebubbles, _wportal, _bubbles_up, _hero_bubble] = saved; });
 
-/* The bubbles of the level in play for a Livesnap record: the bounds, the bubbles in list order and the place
- * of hero_bubble among them.  Given such a state, the bubbles become it; unlike a level load, none moves. */
-export function bubbles_state(saved) {
+// Livesnap uses the same bounds and record order as a level snapshot,
+// plus the hero's index in the live chain. Unlike a level load, relinking
+// these freshly decoded records must not move the bubbles.
+export function bubbles_state(saved, hero) {
     if (saved) {
-        [_wl_xmin, _wl_ymin, _wl_xmax, _wl_ymax] = saved.bounds;
-        saved.bubbles.forEach((b, i) => Object.assign(b, { cons: null, prev: saved.bubbles[i - 1] ?? null, next: saved.bubbles[i + 1] ?? null }));
-        [_bbubbles = null] = saved.bubbles;
-        _ebubbles = saved.bubbles.at(-1) ?? null;
-        _hero_bubble = saved.bubbles[saved.hero] ?? null;
+        const { records } = saved;
+        _wl_xmin = saved.xmin; _wl_ymin = saved.ymin;
+        _wl_xmax = saved.xmax; _wl_ymax = saved.ymax;
+        records.forEach((b, i) => Object.assign(b, { cons: null, prev: records[i - 1] ?? null, next: records[i + 1] ?? null }));
+        _bbubbles = records[0] ?? null;
+        _ebubbles = records.at(-1) ?? null;
+        _hero_bubble = records[hero] ?? null;
     }
-    const bubbles = [];
-    for (let b = _bbubbles; b; b = b.next) bubbles.push(b);
-    return { bounds: [_wl_xmin, _wl_ymin, _wl_xmax, _wl_ymax], bubbles, hero: bubbles.indexOf(_hero_bubble) };
+    const records = listNodes(_bbubbles, 'next');
+    return { xmin: _wl_xmin, ymin: _wl_ymin, xmax: _wl_xmax, ymax: _wl_ymax,
+        records, hero: records.indexOf(_hero_bubble) };
 }
 
 export function bubbles_clear_level() {

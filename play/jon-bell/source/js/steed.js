@@ -10,7 +10,7 @@ import { MONS_NAMES, m_at as monster_at } from './uhitm.js';
 import { use_skill } from './weapon.js';
 import { isok, MON_FLOOR, W_SADDLE, P_RIDING, DISMOUNT_FELL,
          ARTICLE_YOUR, SUPPRESS_SADDLE, NON_PM } from './const.js';
-import { MON_OFF_MAP_BITS, MON_PARKED, PARKEDMONSTER } from './const.js';
+import * as NH from './const.js';
 import { PM_LONG_WORM, PM_LONG_WORM_TAIL } from './pm.generated.js';
 import { monPmname } from './makemon.js';
 import { which_armor } from './worn.js';
@@ -130,7 +130,7 @@ export function place_monster(mon, x, y, selfInGrid) {
     /* normal map bounds are <1..COLNO-1,0..ROWNO-1> but sometimes
        vault guards (either living or dead) are parked at <0,0>;
        their mstate should have the MON_PARKED bit set (post-5.0.0) */
-    if (!isok(x, y) && !((mon.mstate & MON_PARKED) || PARKEDMONSTER(mon))) {
+    if (!isok(x, y) && !((mon.mstate & NH.MON_PARKED) || NH.PARKEDMONSTER(mon))) {
         buf = describe_level_buf(0);
         impossible("trying to place %s at <%d,%d> mstate:%lx on %s",
                    minimal_monnam(mon, true), x, y, mon.mstate, buf);
@@ -175,7 +175,7 @@ export function place_monster(mon, x, y, selfInGrid) {
     delete mon._mapRemoved;
     /* svl.level.monsters[x][y] = mon — only mon now occupies this grid slot. */
     /* MON_OBLITERATE, MON_STILL_ARRIVING and the terrain bits are kept */
-    mon.mstate &= ~MON_OFF_MAP_BITS;
+    mon.mstate &= ~NH.MON_OFF_MAP_BITS;
 }
 
 /* helper: MON_AT(x,y) — find monster at position in fmon chain.  `excl` is the

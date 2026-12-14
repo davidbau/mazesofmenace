@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 // weapon.js — C ref: weapon.c.
 import { Monnam, mon_nam } from './do_name.js';
 import { stateRoot } from './state.js';

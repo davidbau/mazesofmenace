@@ -23,7 +23,7 @@ import { DEC_TO_UNICODE } from './js/terminal.js';
 // Ordinary play does not need the portable-save schema and codecs.
 let livesnap;
 const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
-import { ext_configure, ExtensionError } from './js/ext_host.js';
+import { ext_configure, ExtensionError } from './js/ext.js';
 import { captureState, applyState, resetState, stateRoot } from './js/state.js';
 import { UndoHistory, historyRequested, clearHistoryRequest } from './js/undo.js';
 
@@ -31,6 +31,9 @@ const ROWS = 24, COLS = 80, KIT_RUN_MIN = 5;
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
 const CSI = /\x1b\[([\d;]*)(.)/y;
 const SGR_ATTR = { 1: 2, 4: 4, 7: 1 }; // bold, underline, inverse
+// Pack the 16 ANSI colours and the default in the same numeric slot
+// for both the per-row state and the cell cache. Expose 'default' on output.
+const DEFAULT_COLOR = 16;
 const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
 
 // The port keeps the terminal as text: rows separated by '\n', SGR colour and
@@ -44,10 +47,12 @@ const rowCache = Array(ROWS);
 // Animation frames repeatedly paint the same immutable glyph/style combinations.
 const cellCache = new Map();
 function styledCell(ch, color, attr) {
-    const key = ch.codePointAt(0) * 256 + (color === 'default' ? 16 : color) * 8 + attr;
+    if (ch === ' ' && color === DEFAULT_COLOR && !attr) return BLANK_CELL;
+    const key = ch.codePointAt(0) * 256 + color * 8 + attr;
     let cell = cellCache.get(key);
     if (!cell) {
         if (cellCache.size === 4096) cellCache.clear();
+        if (color === DEFAULT_COLOR) color = 'default';
         cellCache.set(key, cell = Object.freeze({ ch, color, attr }));
     }
     return cell;
@@ -55,13 +60,13 @@ function styledCell(ch, color, attr) {
 
 function decodeRow(line, state) {
     if (!line) return { cells: BLANK_ROW, out: state };
-    let color = (state >>> 4) === 256 ? 'default' : (state >>> 4);
+    let color = state >>> 4;
     let attr = (state >>> 1) & 7, graphics = (state & 1) !== 0;
     if (HIGH_BYTE.test(line)) line = frameTextUtf8(line);
     const cells = Array(COLS).fill(BLANK_CELL);
     let col = 0;
     for (let i = 0; i < line.length; i++) {
-        const c = line.charCodeAt(i);
+        const c = line.codePointAt(i);
         if (c === 0x0e || c === 0x0f) {
             graphics = c === 0x0e;
             continue;
@@ -75,13 +80,13 @@ function decodeRow(line, state) {
                     // The recorder writes five or more blanks as one skip, keeping their
                     // colour and attributes; a shorter skip passes over unpainted cells.
                     const end = Math.min(col + (Number(params) || 1), COLS);
-                    if (end - col >= KIT_RUN_MIN && (attr || color !== 'default')) cells.fill(styledCell(' ', color, attr), col, end);
+                    if (end - col >= KIT_RUN_MIN) cells.fill(styledCell(' ', color, attr), col, end);
                     col = end;
                 }
                 else if (final === 'm') for (const s of (params || '0').split(';')) {
                     const code = Number(s);
-                    if (!code) { color = 'default'; attr = 0; }
-                    else if (code === 39) color = 'default';
+                    if (!code) { color = DEFAULT_COLOR; attr = 0; }
+                    else if (code === 39) color = DEFAULT_COLOR;
                     else if (code >= 30 && code <= 37) color = code - 30;
                     else if (code >= 90 && code <= 97) color = code - 82;
                     else attr |= SGR_ATTR[code] ?? 0;
@@ -92,22 +97,19 @@ function decodeRow(line, state) {
             // An incomplete escape occupies one cell like any other byte.
         }
         let shown = line[i];
-        if (c >= 0x80) {
-            shown = String.fromCodePoint(line.codePointAt(i));
-            i += shown.length - 1;
-        } else if (graphics) shown = DEC_TO_UNICODE[shown] ?? shown;
-        if (col < COLS) cells[col] = shown === ' ' && color === 'default' && !attr
-            ? BLANK_CELL : styledCell(shown, color, attr);
+        if (c > 0xffff) shown += line[++i];
+        else if (graphics && c < 0x80) shown = DEC_TO_UNICODE[shown] ?? shown;
+        if (col < COLS) cells[col] = styledCell(shown, color, attr);
         col++;
     }
-    return { cells: Object.freeze(cells), out: (graphics ? 1 : 0) | (attr << 1) | ((color === 'default' ? 256 : color) << 4) };
+    return { cells: Object.freeze(cells), out: (color << 4) | (attr << 1) | graphics };
 }
 
 // Attribute and graphics state can cross a newline. A cached row must
 // match both its text and the state left by the preceding row.
 function decodeCells(text) {
     const lines = text.split('\n');
-    let state = 256 << 4;
+    let state = DEFAULT_COLOR << 4;
     return Object.freeze(Array.from({ length: ROWS }, (_, r) => {
         const line = lines[r] ?? '', cached = rowCache[r];
         const row = cached?.line === line && cached.input === state ? cached
@@ -286,13 +288,13 @@ class Session {
         // Re-entry can repaint the map and status. Keep the supplied presentation
         // for an immediate re-export, with the pending message as displayed.
         // The first key sent to the engine releases these overrides.
-        const { presentation } = this.record.game.parts;
-        game._importedPresentation = structuredClone(presentation);
+        const presentation = structuredClone(this.record.game.parts.presentation);
+        game._importedPresentation = presentation;
         // Restored message rows are already displayed. They owe no new more().
-        const messageWindow = presentation?.messageWindow;
-        game._importedMessageWindow = game._pending_message ? { ...messageWindow,
-            currentMessages: [game._pending_message] } : messageWindow;
         game._topl_show_only = game._pending_message;
+        // restoreMessageHistory derives a nonempty line only from currentMessages.
+        if (game._pending_message)
+            presentation.messageWindow.currentMessages = [game._pending_message];
         this.nhGame._beforeChargen = this.record = null;
         this.onFirstPrompt = () => {
             game._prevLevelFlushFrame = null;
@@ -323,12 +325,10 @@ class Session {
         // Blank terminals have a cursor but no entry in _screens.
         const blank = _blankFrames.at(-1);
         const isBlank = !reset && blank?.at === _screens.length;
+        // Drop earlier captures in place. On reset, discard the last one too.
         for (const list of [_screens, _cursors]) {
             if (reset) list.length = 0;
-            else if (list.length > 1) {
-                list[0] = list.at(-1);
-                list.length = 1;
-            }
+            else if (list.length > 1) list.splice(0, list.length - 1);
         }
         _blankFrames.length = _animByStep.length = _rngSlices.length = 0;
         if (isBlank) {
@@ -390,9 +390,8 @@ class Session {
         } else {
             if (!history.live) await this.restoreCheckpoint();
             // The first key delivered to the game ends immediate re-export.
+            if (game._importedPresentation?.messageWindow) game._topl_show_only = null;
             game._importedPresentation = null;
-            if (game._importedMessageWindow)
-                game._importedMessageWindow = game._topl_show_only = null;
             history.beforeGameKey();
             // NetHack's tty reads Enter as LF.
             await this.advance(() => this.awaitedKey.resolve(code === 0x0d ? 0x0a : code));
@@ -412,8 +411,6 @@ class Session {
         const record = (await loadLivesnap()).exportPortableSave(this.config, topLine);
         if (game._importedPresentation)
             record.game.parts.presentation = structuredClone(game._importedPresentation);
-        if (game._importedMessageWindow)
-            record.game.parts.presentation.messageWindow = structuredClone(game._importedMessageWindow);
         return record;
     }
 
@@ -447,18 +444,5 @@ export const createSession = (config, context = {}) =>
 
 export async function importLivesnap(record, config = record?.config, context = {}) {
     (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
-    const bindings = record.game.parts.global.gameplayFlags.commandBindings ?? [];
-    if (bindings.length) {
-        const { txt2key } = await import('./js/options.js');
-        const keys = new Set();
-        for (const { key } of bindings) {
-            const code = txt2key(key);
-            // Portable spellings can alias one byte (^J and <enter>, for example).
-            if (!/^(?:(?:M-)?(?:[ -~]|\^[!-~])|<(?:space|enter|esc|del)>)$/.test(key)
-                || !code || keys.has(code))
-                throw new Error('livesnap: invalid or duplicate command binding key');
-            keys.add(code);
-        }
-    }
     return openSession(config, context, record, Boolean);
 }

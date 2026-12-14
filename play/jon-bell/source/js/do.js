@@ -13,7 +13,7 @@ import { pline_started, pline_more, checkpoint_topline } from './display.js';
 import { MIGR_RANDOM, ACCESSIBLE } from './const.js';
 import { add_to_migration } from './mkobj.js';
 import { Soundeffect } from './mon.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { on_level } from './dungeon.js';
 // do.js — C ref: do.c.
 import { monster_nearby } from './hack.js'; // C hack.c:4106

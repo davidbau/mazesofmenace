@@ -29,6 +29,13 @@ export function tty_doprev_message()
         } else if (C.iflags.prevmsg_window == 99) { /* combination */
             do {
                 C.morc = 0;
+                // Imported recall of the entry at the write slot.
+                if (cw.maxcol == -1n) {
+                    cw.maxcol = cw.maxrow;
+                    C.ttyDisplay.dismiss_more = C.C(112);
+                    C.callLocal(redotoplin, cw.data[cw.maxrow]);
+                    continue;
+                }
                 if (cw.maxcol == cw.maxrow) {
                     C.ttyDisplay.dismiss_more = C.C(112); /* ^P ok at --More-- */
                     C.callLocal(redotoplin, C.gt.toplines);
@@ -90,6 +97,12 @@ export function tty_doprev_message()
         C.ttyDisplay.dismiss_more = C.C(112); /* <ctrl/P> allowed at --More-- */
         do {
             C.morc = 0;
+            // Imported recall of the entry at the write slot.
+            if (cw.maxcol < 0) {
+                cw.maxcol = cw.maxrow;
+                C.callLocal(redotoplin, cw.data[cw.maxrow]);
+                continue;
+            }
             if (cw.maxcol == cw.maxrow)
                 C.callLocal(redotoplin, C.gt.toplines);
             else if (cw.data[cw.maxcol])

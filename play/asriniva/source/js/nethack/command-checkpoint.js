@@ -75,7 +75,6 @@ export function captureCommand(program) {
     const restoreRegexHandles = env.captureRegexHandles();
     const restoreGetpos = env.captureGetpos();
     const restoreHiliteMenu = env.captureHiliteMenu();
-    const conduct = env.undoConduct;
     const glyphPreferences=env.customGlyphPreferences;
     const arena = env.transport.commandLiteralArena();
     const overflow = arena.overflow, end = memory.end;
@@ -160,7 +159,6 @@ export function captureCommand(program) {
         restoreRegexHandles();
         restoreGetpos();
         restoreHiliteMenu();
-        env.undoConduct = conduct;
         env.customGlyphPreferences=glyphPreferences;
         restoreDescriptions?.();
         restoreExtension?.();

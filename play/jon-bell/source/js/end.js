@@ -1,7 +1,4 @@
-import {
-    message_started, rebuild_screen_output, putmsghistory, Unaware, pline_flush_point,
-    msgtype_suppressed, msgtype_is_stop, delay_flushing_hold_terminal,
-} from './display.js';
+import { message_started, msgtype_is_stop } from './display.js';
 // @ts-nocheck
 // end.js — C ref: nethack-c/src/end.c
 //
@@ -39,7 +36,7 @@ import {
 // command-read boundary (cmd.js rhack).  This preserves both the RNG order (the
 // prompt draws nothing) and the message order (the fatal hit is the last message-
 // keystrokes be consumed by the prompt instead of leaking to rhack.
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { contained_gold } from './shk.js';
 import { upstart } from './hacklib.js';
 import { game, wizard, discover } from './gstate.js';
@@ -52,6 +49,7 @@ import { yn_function_menu, randomkey, readchar, keyhelp_compress_str } from './c
 import { bot } from './botl.js';
 import { pline, urgent_pline } from './pline.js';
 import { topl_park_cursor, canspotmon, _threeStatusLines, remember_stopped_toplines } from './display.js';
+import { rebuild_screen_output, putmsghistory, Unaware, pline_flush_point, msgtype_suppressed, delay_flushing_hold_terminal } from './display.js';
 import { livelog_printf } from './pline.js';
 import { LL_LIFESAVE, LL_DUMP, BUFSZ } from './const.js';
 import { cmdq_pop, cmdq_clear, cmdq_add_key, cmdq_add_ec, key2txt, Role_if } from './cmd.js';

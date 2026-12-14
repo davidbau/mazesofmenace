@@ -1,4 +1,4 @@
-import { object_material, ext_obj, Is_container } from './ext_host.js';
+import { material, ext_obj, Is_container } from './ext.js';
 // @ts-nocheck
 // shk.js — Shopkeeper AI and commerce.
 // C ref: nethack-c/src/shk.c
@@ -28,7 +28,7 @@ import { m_canseeu } from './dochug.js';
 import { dochug } from './monmove.js';
 import { newobj } from './game.js';
 import { topl_park_cursor, force_more, impossible_sync } from './display.js';
-import { msgtype_suppressed, nh_sprintf, obj_to_glyph, menu_item_marker } from './display.js';
+import * as Display from './display.js';
 import { pline, You_hear, Norep, pline_The, There, You_cant, Your } from './pline.js';
 /* C pline.c You/Your — use the shared async formatters.  Sale settlement
  * awaits these message boundaries; older unrelated callers retain their
@@ -57,7 +57,6 @@ import { weight } from './weight.js';
 import { OC_WEIGHT } from './oc_weight.generated.js';
 import { trapname } from './trap.js';
 import { menu_heading_text } from './tty_menu.js';
-import { show_obj_syms } from './tty_menu.js'; // wintty.c:2688
 /* C ref: hack.c:4478 money_cnt — the single ported implementation lives in
  * js/com_pager.js; re-used here rather than the `return 0` stub this file
  * used to carry, which made every affordability test read as "hero is broke". */
@@ -81,8 +80,8 @@ import { inv_cnt, check_special_room } from './hack.js';
 import { getpos } from './getpos.js';
 import { um_dist } from './apply.js';
 import { carrying, count_unpaid, currency, merge_choice } from './invent.js';
-import { getobj } from './invent.js';
-import { GETOBJ_EXCLUDE, GETOBJ_NOFLAGS, GETOBJ_SUGGEST, live_on_map } from './const.js';
+import { getobj, show_obj_syms } from './invent.js';
+import * as NH from './const.js';
 import { record_achievement } from './insight.js';
 import { dropy, obj_no_longer_held } from './do.js';
 import { dbase_display_window as dbase_display_window_cmd } from './cmd.js';
@@ -610,7 +609,7 @@ async function menu_pick_pay_items(ibillct, ibill) {
             selector,
             text: `${String(amt).padStart(amt_width)} Zm, ${p}`,
             indx: i, page: entryPage, selected: false, mark: '-',
-            glyph: obj_to_glyph(otmp),
+            glyph: Display.obj_to_glyph(otmp),
         });
     }
 
@@ -633,7 +632,7 @@ async function menu_pick_pay_items(ibillct, ibill) {
             /* set_item_state (wintty.c:1176-1192) paints a toggled row's '-'
              * in the item's colour too; an untouched row keeps the plain '-' */
             out.push(`${e.selector} ${e.mark === '-' && !e.touched
-                ? (showGlyph ? menu_item_marker({ glyph: e.glyph }, 0, true) : e.mark)
+                ? (showGlyph ? Display.menu_item_marker({ glyph: e.glyph }, 0, true) : e.mark)
                 : menucolor_text(e.mark, e.text)} ${menucolor_text(e.text)}`);
         }
         for (let i = 0; i < out.length; i++) {
@@ -1157,7 +1156,7 @@ async function buy_container(shkp, indx, ibillct, ibill) {
 /* C shk.c:1772 ia_buy() — the item action's "buy this item" (internal command
  * "altbuy"); consumes the action's selection before any billing prompts. */
 export async function ia_buy() {
-    const obj = await getobj('buy', o => o?.unpaid ? GETOBJ_SUGGEST : GETOBJ_EXCLUDE, GETOBJ_NOFLAGS);
+    const obj = await getobj('buy', o => o?.unpaid ? NH.GETOBJ_SUGGEST : NH.GETOBJ_EXCLUDE, NH.GETOBJ_NOFLAGS);
     return obj?.unpaid ? await dopay(obj) : ECMD_CANCEL;
 }
 
@@ -2124,7 +2123,7 @@ export function set_cost(obj, shkp) {
     else if (((game.urole?.mnum | 0) === (PM_TOURIST | 0) && (u.ulevel | 0) < 15)
              || (u.uarmu && !u.uarm && !u.uarmc)) divisor *= 3;
     else divisor *= 2;
-    const mat = object_material(obj);
+    const mat = material(obj);
     if (!obj.dknown || !(game._oc_name_known && game._oc_name_known[obj.otyp | 0])) {
         if ((obj.oclass | 0) === 13) {
             // C shk.c:3165-3174: mineral gems also bypass the non-gem discount.
@@ -3721,7 +3720,7 @@ async function _inherits_clear(shkp, taken) {
     return taken;
 }
 async function pline_with_status_flush(fmt, ...args) {
-    if (!msgtype_suppressed(nh_sprintf(fmt, ...args)))
+    if (!Display.msgtype_suppressed(Display.nh_sprintf(fmt, ...args)))
         await _shk_vpline_flush();
     await pline(fmt, ...args);
 }
@@ -5398,7 +5397,7 @@ export async function make_happy_shoppers(silentkops) {
     /* C mon.c:5758 pacify_guards(): is_watch() monsters become peaceful. */
     for (let mon = game.fmon; mon; mon = mon.nmon) {
         const pm = mon.mndx ?? mon.data?.pmidx ?? mon.data?.mndx;
-        if (live_on_map(mon)
+        if (NH.live_on_map(mon)
             && (pm === PM_WATCHMAN || pm === PM_WATCH_CAPTAIN))
             mon.mpeaceful = 1;
     }

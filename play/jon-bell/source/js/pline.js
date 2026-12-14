@@ -1,7 +1,7 @@
 // C src/pline.c:impossible. Only qualified callers are migrated here; existing
 // caller-local diagnostic stubs are not silently enabled across the game.
 import { game } from './gstate.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { BUFSZ, DEVTEAM_EMAIL, PLINE_NOREPEAT, DUMPLOG_MSG_COUNT } from './const.js';
 import { nh_sprintf } from './display.js';
 import { paniclog } from './files.js';

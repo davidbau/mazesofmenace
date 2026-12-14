@@ -5,6 +5,7 @@
 import { luaAuxError } from './aux-error.js';
 import { openLuaIO } from './io-library.js';
 import { createLuaCState } from './lapi.js';
+import { LUA_GCCOUNT, LUA_GCCOUNTB } from './lgc.js';
 import {
     LuaError,
     LuaTable,
@@ -715,8 +716,12 @@ export function createLuaAbi(options = {}) {
         // A raw table read can push a value and intern one short key. Defer to
         // normal rollback invalidation if it could run Lua or grow the stack.
         saveLookup(undo, handle, operation, a, b) {
-            if (operation === 'lua_type') return true;
-            if (operation !== 'lua_getglobal' && operation !== 'lua_getfield') return false;
+            if (operation === 'lua_type' || operation === 'lua_gettop') return true;
+            if (operation === 'lua_gc' && (typeof a === 'number' || typeof a === 'bigint')) {
+                const control = i32(a);
+                return control === LUA_GCCOUNT || control === LUA_GCCOUNTB;
+            }
+            if (!undo || undo.length >= 1024 || (operation !== 'lua_getglobal' && operation !== 'lua_getfield')) return false;
             const state = states.get(Number(handle))?.state;
             if (!state || state.closed) return false;
             const vm = state.vm, heap = vm.heap;

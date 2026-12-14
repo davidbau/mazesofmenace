@@ -1,6 +1,6 @@
 // dungeon.js — port of nethack-c/src/dungeon.c (scaffold: functions are added here
 
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { menu_entry_page } from './display.js';
 import { tty_cliparound } from './display.js';
 import { game } from './gstate.js';

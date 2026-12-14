@@ -10,7 +10,7 @@ import { rn1 } from './rng.js';
 import { rn2 } from './rnd.js';
 import { MAXLEVEL, MAXDUNGEON } from './const.js';
 import { DUNGEON_LUA_TABLE as baseDungeons } from './dungeon_data.js';
-import { ext_dungeon_table, ext_branch } from './ext_host.js';
+import { ext_dungeon_table, branch } from './ext.js';
 export { insertBranch }; // relocate-fns
 export function dungeonWizardLike() {
     return !!(game.flags && game.flags.debug);
@@ -564,7 +564,7 @@ export function consumeDungeonInitRng() {
             continue;
         const lv = { dnum: fl.dnum, dlevel: fl.dlevel };
         /* A replacement branch's top level takes soko1's part (dungeon.c:751). */
-        if (fl.proto === ext_branch()?.definition.levels.at(-1).id) game.sokoend_level = lv;
+        if (fl.proto === branch()?.definition.levels.at(-1).id) game.sokoend_level = lv;
         switch (fl.proto) {
             case 'bigrm': game.bigroom_level = lv;
                 break;
@@ -689,5 +689,5 @@ export function consumeDungeonInitRng() {
     }
     /* A replacement branch is "Sokoban" to dungeon.lua and to the dungeon
      * set-up above; from here on the game's text names it as its module does. */
-    if (ext_branch()) game.dungeons[game.sokoban_dnum].dname = ext_branch().definition.displayName;
+    if (branch()) game.dungeons[game.sokoban_dnum].dname = branch().definition.displayName;
 }

@@ -48,8 +48,20 @@ export function createScalarEnvironment(services, layout, ptr) {
     });
 }
 
-export function installDescriptorGlobals(globals, env, services, read, write, addr, stableInline = false) {
+export function installDescriptorGlobals(globals, env, services, read, write, addr, stableInline = false, arena) {
     globals.forEach((g, i) => {
+        if (stableInline && arena && (g.d.t === 'u8' || g.d.p)) {
+            const at = addr(services.global(i));
+            let last;
+            Object.defineProperty(env, g.name, {
+                get: g.d.p ? () => {
+                    if (last?.address !== arena.pointer(at)) last = read(g.d, at);
+                    return last;
+                } : () => arena.Uint8[at],
+                set: g.d.p ? v => write(g.d, at, v) : v => { arena.Uint8[at] = Number(v); }
+            });
+            return;
+        }
         let ready = false,
             provider, projection;
         const get = stableInline && (g.d.s || g.d.a) ? () => {

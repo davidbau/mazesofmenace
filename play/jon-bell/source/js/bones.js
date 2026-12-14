@@ -71,13 +71,13 @@ import { dismount_steed } from './steed.js';
 import { update_mlstmv } from './dog.js';
 import { restpriest } from './priest.js';
 import { DISMOUNT_BONES } from './const.js';
-import { Has_contents, mon_offmap } from './const.js';
+import * as NH from './const.js';
 import { clear_bypasses } from './worn.js';
 import { yyyymmddhhmmss } from './calendar.js';
 import { age_is_relative } from './timeout.js';
 import { permonstTemplate } from './makemon.js';
 import { safe_oname } from './do_name.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 
 /* monflag.h G_UNIQ — the geno bit unique_corpstat() tests (see resetobjs). */
 const G_UNIQ = 0x1000;
@@ -177,7 +177,7 @@ async function resetobjs(ochain, restore) {
         if (otmp.in_use) {
             /* a bag of holding that was blowing up when the hero died
                takes what it still holds with it */
-            if (Has_contents(otmp))
+            if (NH.Has_contents(otmp))
                 await delete_contents(otmp);
             obj_extract_self(otmp);
             await dealloc_obj(otmp);
@@ -400,7 +400,7 @@ export async function savebones(how, when, corpse) {
         const { dmonsfree } = await import('./mkmaze.js');
         for (let mtmp = g.fmon, next; mtmp; mtmp = next) {
             next = mtmp.nmon;
-            if (mtmp.mhp > 0 && !mon_offmap(mtmp))
+            if (mtmp.mhp > 0 && !NH.mon_offmap(mtmp))
                 await remove_mon_from_bones(mtmp, mongone);
         }
         await dmonsfree();

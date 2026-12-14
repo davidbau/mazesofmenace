@@ -8,7 +8,7 @@ import { take_gold, rndcurse } from './sit.js';
 import { game } from './gstate.js';
 import { impossible } from './pline.js';
 import { OC_NAME } from './oc_name_data.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { MKOBJ_SVB_BASES } from './mkobj_data.js';
 import { PM_WIZARD, PM_VAMPIRE, PM_VAMPIRE_LORD, PM_VLAD_THE_IMPALER } from './pm.generated.js';
 import { P_NONE, P_MASTER, P_GRAND_MASTER, MAX_SPELL_STUDY } from './const.js';

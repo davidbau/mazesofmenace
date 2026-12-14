@@ -258,5 +258,5 @@ export async function replayBuilder(installed, entry, playback) {
         if (!canRecordBuilderOp(op)) playback.unsupported();
         return playback.consume(builder.moduleId, 'build', JSON.stringify([op]));
     });
-    if (JSON.stringify(installed.exportState()) !== JSON.stringify(entry.value.state)) playback.unsupported();
+    if (installed.serializeState() !== JSON.stringify(entry.value.state)) playback.unsupported();
 }

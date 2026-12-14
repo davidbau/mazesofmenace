@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 // @ts-nocheck
 /* js/sit.js — Throne sit effects.
  * C ref: nethack-c/src/sit.c:38  throne_sit_effect()

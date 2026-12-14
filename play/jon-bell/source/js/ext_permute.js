@@ -8,8 +8,8 @@
 // This keeps overlapping paths independent of the final occupancy and
 // leaves Undo and Livesnap with an ordinary, fully relocated level.
 
-import { game } from './gstate.js';
-import { intRange, exactKeys } from './ext_host.js';
+import { game, listNodes as chain } from './gstate.js';
+import { intRange, exactKeys } from './ext.js';
 import * as NH from './const.js';
 import { worm_tail_cells, shift_worm_segs } from './worm.js';
 import * as Display from './display.js';
@@ -17,6 +17,8 @@ import { vision_recalc, vision_reset } from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { nh_delay_output } from './animframes.js';
 import { _engr_map, refile_engr_at } from './mklev.js';
+
+export { chain };
 
 export async function permute_rectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
@@ -27,12 +29,11 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         rectangles[order[i] - 1].y - r.y,
     ]);
     const index = new Map(rectangles.flatMap((r, i) => cells(r).map(sq => [String(sq), moves[i]])));
-    const shift = sq => add_xy(sq, index.get(String(sq)) ?? [0, 0]);
+    const displacement = sq => index.get(String(sq)) ?? [0, 0];
+    const shift = sq => add_xy(sq, displacement(sq));
     // Different rectangles can carry parts of one structure by the same displacement.
     for (const [reason, squares] of structures()) {
-        if (!squares.length) continue;
-        const [x0, y0] = squares[0], [toX, toY] = shift(squares[0]);
-        if (squares.some((sq) => String(shift(sq)) !== String([sq[0] + toX - x0, sq[1] + toY - y0])))
+        if (new Set(squares.map(sq => String(displacement(sq)))).size > 1)
             return { ok: false, reason };
     }
     await animateRectangles(rectangles, moves, animationOffsets(moves, options));
@@ -51,24 +52,22 @@ export async function permute_rectangles(rectangles, order, options = {}) {
         });
     }
     moved.forEach(([x, y], k) => { level.locations[x][y].lastseentyp = lastSeen[k]; });
-    const relocate = (things, xKey, yKey) => {
+    const relocate = (things, xKey = 'x', yKey = 'y') => {
         for (const thing of things) [thing[xKey], thing[yKey]] = shift([thing[xKey], thing[yKey]]);
     };
     relocate([...chain(game.fobj, 'nobj'), ...chain(level.buriedobjlist, 'nobj')], 'ox', 'oy');
     const mons = chain(game.fmon, 'nmon'), traps = level.traps ?? [];
-    for (const worm of mons) {
-        const [x, y] = shift([worm.mx, worm.my]);
-        if (worm.wormno) shift_worm_segs(worm, x - worm.mx, y - worm.my);
-    }
+    for (const worm of mons)
+        if (worm.wormno) shift_worm_segs(worm, ...displacement([worm.mx, worm.my]));
     relocate(mons, 'mx', 'my');
     const carriesHero = index.has(`${u.ux},${u.uy}`);
     relocate([u], 'ux', 'uy');
     if (carriesHero) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
     relocate(traps, 'tx', 'ty');
     // Deduplicate trap endpoint objects via Set so aliased records shift once.
-    relocate(new Set(traps.flatMap(trapEndpoints)), 'x', 'y');
+    relocate(new Set(traps.flatMap(trapEndpoints)));
     relocate(chain(game.stairs, 'next'), 'sx', 'sy');
-    relocate(level.doors ?? [], 'x', 'y');
+    relocate(level.doors ?? []);
     for (const timer of chain(game.gt?.timer_base, 'next')) {
         if (timer.kind !== NH.TIMER_LEVEL || timer.func_index !== NH.MELT_ICE_AWAY) continue;
         // MELT_ICE_AWAY packs (x, y) into a_long as (x << 16) | y.
@@ -126,11 +125,6 @@ function animationOffsets(moves, { animationStep, animationWeights }) {
 }
 
 const OPEN_GROUND = [Display.S_STONE_C, Display.S_ROOM_C, Display.S_DARKROOM_C, Display.S_CORR_C, Display.S_LITCORR_C];
-export const chain = (first, next) => {
-    const all = [];
-    for (let node = first; node; node = node[next]) all.push(node);
-    return all;
-};
 const cells = ({ x, y, width, height }) =>
     Array.from({ length: width * height }, (_, at) => [x + (at % width), y + Math.trunc(at / width)]);
 function box_cells(bounds, prefix = '') {
@@ -186,7 +180,7 @@ const PORTCULLIS = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 const displayed = ([x, y]) => {
     const loc = game.level.at(x, y);
     return { ch: loc.disp_ch, color: loc.disp_color, decgfx: loc.disp_decgfx, attr: loc.disp_attr, cls: loc.disp_cls,
-        cmap: loc.disp_cmap, hero: x === game.u.ux && y === game.u.uy };
+        cmap: loc.disp_cmap, hero: NH.u_at(x, y) };
 };
 const open_ground = (cell) => cell.cls === Display.GLYPHCLS_CMAP && OPEN_GROUND.includes(cell.cmap);
 const paint = ([x, y], cell) => Display.show_glyph_cell(x, y, cell.ch, cell.color, cell.decgfx, cell.attr, cell.cls,

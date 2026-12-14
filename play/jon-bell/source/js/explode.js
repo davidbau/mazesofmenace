@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 // explode.js — C ref: explode.c.
 import { nh_delay_output } from './animframes.js';
 import { exercise } from './attrib.js';

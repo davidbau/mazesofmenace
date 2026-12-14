@@ -6,7 +6,7 @@
 //     (0 RNG), and restores `obj.bknown` so everything except curse status is known.
 //   - Module objects are excluded from `#call` (call_ok) and matched by `mod_id` in do_oname()/oname().
 
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { fully_identify_obj } from './invent.js';
 import { monPmname, permonstTemplate } from './makemon.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';

@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot } from './state.js';
 import { xname } from './do_wear.js';
@@ -1151,13 +1151,12 @@ export function clear_level_structures(newMapseen = false) {
 
 // C ref: mklev.c makelevel()
 /* C decl.c level_status_init(): making/loading state of the current level; not saved. */
-export function level_status_init() {
-    game.level_status = { making: 0, loading: 0, shkready: 0, ready: 0 };
+export function level_status_init(phase) {
+    game.level_status = { making: 0, loading: 0, shkready: 0, ready: 0, ...phase };
 }
 
 async function makelevel() {
-    level_status_init();
-    game.level_status.making = 1;
+    level_status_init({ making: 1 });
     await makelevel_generate();
     game.level_status.shkready = 1;
     await makelevel_postprocess();

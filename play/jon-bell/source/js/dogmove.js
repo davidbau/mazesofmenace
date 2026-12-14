@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { xname } from './do_wear.js'; // re-export of objnam.js
 import { Monnam, mon_nam } from './do_name.js';
 import { You_feel, You, pline_mon } from './pline.js';
@@ -150,7 +150,8 @@ import { Adjmonnam as Adjmonnam_gz } from './do_name.js';
 import { resists_blnd as resists_blnd_gz } from './mondata.js';
 import { mhitm_ad_blnd as mhitm_ad_blnd_gz } from './uhitm.js';
 import { seemimic } from './mon.js';
-import { TERRAIN_FALLOUT_MASK, mon_offmap, MON_ENDGAME_FREE, In_endgame } from './const.js';
+import { mon_offmap } from './const.js';
+import { prepare_mon_detach } from './mon.js';
 import { resists_magm as resists_magm_dm, defended as defended_dm, Resists_Elem } from './mondata.js';
 import { slimeproof, M2_NEUTER, ROCK_CLASS, G_NOCORPSE, G_GENOD } from './mklev.js';
 import { MONS_CWT } from './mklev.js';
@@ -291,7 +292,7 @@ const BALL_CLASS  = 15;
 const CHAIN_CLASS = 16;
 const COIN_CLASS_  = 12;        /* alias for clarity in weight() */
 
-const OC_WEIGHT = [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,5,30,30,30,35,36,20,25,10,10,10,12,10,5,5,5,20,20,60,120,30,30,30,30,40,40,70,70,40,150,40,60,40,80,50,50,75,150,120,125,60,80,120,150,100,120,180,30,36,120,50,30,20,40,15,15,20,30,30,30,30,3,50,3,30,40,3,4,4,10,40,30,50,50,50,40,40,40,40,40,40,40,40,40,40,40,40,40,40,40,40,40,40,40,40,450,415,450,400,350,150,150,300,300,250,200,250,250,150,30,5,5,3,10,10,10,10,15,10,15,10,10,10,10,30,30,30,40,50,50,100,100,50,10,10,30,10,10,50,20,20,15,20,15,50,20,15,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,20,20,20,20,20,20,20,20,20,20,20,20,20,350,600,900,15,15,15,15,3,4,1,2,2,30,20,20,12,13,150,3,2,5,200,12,4,100,4,15,50,2,200,200,3,3,5,5,18,18,18,18,30,30,30,10,25,25,100,30,20,10,10,10,0,1,1,1,400,5,20,20,20,20,1,1,2,2,2,5,2,2,1,1,5,2,10,2,1,2,5,15,20,10,10,10,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,50,10,50,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,10,500,10,10,10,6000,2500,480,120,1,1,0];
+import { OC_WEIGHT } from './oc_weight.generated.js';
 
 const MZ_LARGE     = 3;
 const MZ_HUGE      = 4;
@@ -328,7 +329,7 @@ const LARGEST_INT  = 32767;
 function obj_weight(obj) {
     const otyp = obj.otyp | 0;
     const quan = Math.max(1, (obj.quan ?? 1) | 0);
-    let wt = ext.obj(obj)?.weight ?? ((otyp >= 0 && otyp < OC_WEIGHT.length) ? (OC_WEIGHT[otyp] | 0) : 0);
+    const wt = ext.unit_weight(obj);
 
     if (Object.hasOwn(obj, 'globby') && obj.globby)
         return (obj.owt | 0);
@@ -989,7 +990,7 @@ function _oc_nutrition_nonfood(obj) {
     const otyp = obj.otyp | 0;
     switch (obj.oclass | 0) {
     case 2: case 3: case 6: /* WEAPON, ARMOR, TOOL */
-        return ext.obj(obj)?.weight ?? (OC_WEIGHT[otyp] | 0);
+        return ext.unit_weight(obj);
     case 4: return 15;  /* RING */
     case 5: return 20;  /* AMULET */
     case 8: return 10;  /* POTION */
@@ -2214,8 +2215,7 @@ export async function mondied_dm(mdef, mondead_only = false) {
                     if ((mv.died | 0) < 255) mv.died = (mv.died | 0) + 1;
                 }
                 record_death_achievement(mndx_dead, mdef);
-                mdef.mstate &= ~TERRAIN_FALLOUT_MASK;
-                if (In_endgame(game.u.uz)) mdef.mstate |= MON_ENDGAME_FREE;
+                prepare_mon_detach(mdef);
                 mdef.mstate = (mdef.mstate | 0) | MON_DETACH;
                 game.iflags.purge_monsters = (game.iflags.purge_monsters | 0) + 1; /* C mon.c:2796 m_detach */
                 if (mdef.m_id === game.stealmid) thiefdead(); // C mon.c:2782-2783
@@ -2293,8 +2293,7 @@ export async function mondied_dm(mdef, mondead_only = false) {
     /* C mon.c:2700 leaves mx/my untouched on death (the zeroing is #if 0'd
      * out in C itself — "too many places assume that the stale monst->mx,my
      * values are still valid"). Off-map status is carried by mstate alone. */
-    mdef.mstate &= ~TERRAIN_FALLOUT_MASK;
-    if (In_endgame(game.u.uz)) mdef.mstate |= MON_ENDGAME_FREE;
+    prepare_mon_detach(mdef);
     mdef.mstate = (mdef.mstate | 0) | MON_DETACH;
     game.iflags.purge_monsters = (game.iflags.purge_monsters | 0) + 1; /* C mon.c:2796 m_detach */
     /* C mon.c:2709-2710 mon_leaving_level(): a long worm takes its whole tail

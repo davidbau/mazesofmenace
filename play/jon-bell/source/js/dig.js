@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { in_rooms } from './hack.js';
 import { cmd_from_dir, movecmd, dxdy_moveok, revive_nasty } from './cmd.js';
 import { obj_to_any } from './hack.js';

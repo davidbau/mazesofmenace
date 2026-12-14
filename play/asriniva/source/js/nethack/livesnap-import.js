@@ -329,7 +329,9 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
                     && Array.isArray(bytes) && bytes.length>0 && bytes.length<limit
                     && bytes.every(n=>Number.isInteger(n) && n>0 && n<=255), label);
                 const native=String.fromCharCode(...bytes);
-                requireValue(decodeNativeText(native)===name && (fruit || native!==encodeNativeText(name)), label);
+                // A literal U+FFFD can have the same spelling as a decoded farlook glyph.
+                requireValue(decodeNativeText(native)===name && (fruit || native!==encodeNativeText(name)
+                    || (key===messageBytesExtension && name.startsWith('\uFFFD        '))), label);
             }
         }
         if (own(part.extensions ?? {}, tutorialAlignmentCache)) {
@@ -741,6 +743,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(global.history.pendingDelayedShapeChange ?? 'none');
     writeOptions(env,gameplayFlags,ext);
     const flags=G('iflags','struct instance_flags');
+    env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     writeDisplayFlags(env,flags,saved.presentation);
     const {toggles,messages,parsed,display}=menuToggles(env,global), map=ext[mapOptionsExtension];
     if (toggles || map) {
@@ -762,7 +765,6 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const padding=ext[ttyOptionsExtension]?.nullPadding ?? toggles?.null;
     if(padding!=null)G('flags','struct flag').null=Number(padding);
     writeContext(env,global,actors);
-    env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     const notices = G('a11y','struct accessibility_data');
     const hero = saved.displayedPower === undefined ? null : G('u','struct you');
     const gold=saved.presentation?.extensions?.[displayedGoldExtension];

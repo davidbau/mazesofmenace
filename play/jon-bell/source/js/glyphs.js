@@ -774,17 +774,22 @@ function wizcustom_callback(menu, glyphnum, id) {
     if (!menu || !id) return;
     const gm = glyphmap[glyphnum];
     if (!gm.u && !gm.customcolor) return;
-    const t = game.iflags.menu_tab_sep, s = t ? '\t' : ' ';
-    const a = `[${String(glyphnum).padStart(4, '0')}]${s}${t ? id + s : id.padEnd(45)}`;
+    const tabs = game.iflags.menu_tab_sep;
+    const number = `[${String(glyphnum).padStart(4, '0')}]`;
     const symidx = gm.sym?.symidx ?? 0;
     const sym = (game.gs?.showsyms ?? gs.showsyms)?.[symidx] ?? primary_showsym(symidx);
-    const bufb = `'\\${String(sym).padStart(3, '0')}'${s}${String(gm.sym?.color ?? NO_COLOR).padStart(2, '0')}`;
+    const bufb = `'\\${String(sym).padStart(3, '0')}' ${String(gm.sym?.color ?? NO_COLOR).padStart(2, '0')}`;
     const bufc = (gm.customcolor >>> 0).toString(16).padStart(11, '0');
     let bufu = '';
     if (gm.u?.utf8str) {
         const bytes = new TextEncoder().encode(gm.u.utf8str);
         bufu = 'U+' + gm.u.utf32ch.toString(16).padStart(4, '0')
-            + [...bytes].map((b, i) => `${i ? ' ' : s}<${b}>`).join('');
+            + [...bytes].map(b => ` <${b}>`).join('');
     }
-    menu.add_menu(glyphnum + 1, 0, 0, `${a}${bufb}${s}${bufc}${s}${bufu}`.slice(0, 255));
+    // In tab mode the first UTF-8 byte starts a column. Later bytes
+    // stay in that column, separated by spaces.
+    const row = tabs
+        ? [number, id, bufb.replace("' ", "'\t"), bufc, bufu.replace(' ', '\t')].join('\t')
+        : `${number} ${id.padEnd(45)}${bufb} ${bufc} ${bufu}`;
+    menu.add_menu(glyphnum + 1, 0, 0, row.slice(0, 255));
 }

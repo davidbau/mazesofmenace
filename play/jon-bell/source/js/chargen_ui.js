@@ -46,7 +46,7 @@ import { an } from './objnam.js';
 import { gr as roleGlobals } from './roles.js';
 import { PORT_ID } from './platform_identity.js';
 import { game } from './gstate.js';
-import { ext_listing, ext_selector_accept } from './ext_host.js';
+import { ext_listing, ext_selector_accept } from './ext.js';
 import { menu_heading_text } from './tty_menu.js'; // wintty.c:2688
 import { tty_menu_overlay, tty_base_window_prompt, tty_base_window_messages, tty_getlin_prompt, putmsghistory, tty_getlin_history, asknameRowText } from './display.js';
 import { pmatchi } from './strutil.js';
@@ -1727,64 +1727,6 @@ function fillRest(screens, cursors, total) {
 
 const K_BS = 8, K_LF = 10, K_CR = 13, K_ESC = 27, K_DEL = 127;
 
-/* The "Game extensions" selector (phase2/extensions/API.md, "Module identity
- * and loading"): '?' at a character-creation prompt opens a PICK_ANY menu of
- * the configured modules on a page of its own.  Enter accepts the selection,
- * Escape leaves it as it was; the caller then repaints its prompt.  Returns
- * false, showing nothing, when no module is configured.  Tty PICK_ANY bulk
- * selection, search, menu bindings and counts use the native menu semantics;
- * changed selection marks inherit the item's menucolor (tty set_item_state). */
-const K_SELECTOR = 63;   // '?'
-const DESCRIPTION_INDENT = '    ';
-async function extSelector(read) {
-    const items = ext_listing().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
-        letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
-    let count = 0, row0Blank = false;
-    const set = (x, on, mark = on ? '+' : '-') => { x.enabled = on; x.mark = mark; x.colorMarker = true; };
-    const toggle = (x) => set(x, count > 0 || !x.enabled, count > 0 ? '#' : undefined);
-    while (items.length) {
-        const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
-        for (const x of items) {
-            lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}`, colorMarker: x.colorMarker });
-            for (let d = x.description || ''; d;) {
-                const sp = d.length > 72 ? d.lastIndexOf(' ', 72) : -1, cut = sp > 0 ? sp : 72;
-                lines.push({ content: DESCRIPTION_INDENT + d.slice(0, cut) });
-                d = d.slice(sp > 0 ? cut + 1 : cut);
-            }
-        }
-        lines.push({ content: '(end)' });
-        const menu = renderMenu('Enable which game extensions?', lines, true);
-        if (row0Blank) menu.screen = menu.screen.replace(/^[^\n]*/, '');
-        const raw = await read(menu.screen, menu.cursor);
-        const item = items.find((x) => x.letter === String.fromCharCode(raw));
-        const key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
-        if (item) toggle(item);
-        else if (ch >= '0' && ch <= '9') { count = count * 10 + Number(ch); continue; }
-        else if (isMenuDefaultKey(key) || !key) { ext_selector_accept(items.filter((x) => x.enabled).map((x) => x.id)); break; }
-        else if (key === K_ESC) { if (!count) break; }
-        else if ('.-,\\@~'.includes(ch)) {
-            for (const x of items) {
-                const on = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !x.enabled;
-                if (on !== x.enabled) set(x, on);
-            }
-        } else if (ch === ':') {
-            const prompt = tty_getlin_prompt('Search for:');
-            let buf = '';
-            for (const rows = menu.screen.split('\n');;) {
-                const { screen, cursor } = prompt.render(rows), k = await read(screen, cursor);
-                if (k === K_CR || k === K_LF || (k === K_ESC && !buf)) break;
-                if (k === K_ESC) { prompt.reset(); buf = ''; }
-                else if (k === K_BS || k === K_DEL) { if (buf) { prompt.erase(1); buf = buf.slice(0, -1); } }
-                else if (k === 21) { prompt.erase(buf.length); buf = ''; }
-                else if (k >= 32 && buf.length < 80) { const s = String.fromCharCode(k); buf += s; prompt.append(s); }
-            }
-            row0Blank = true;
-            if (buf) for (const x of items) if (pmatchi(`*${buf}*`, `${x.letter} - ${x.name}`)) toggle(x);
-        } else if (!'<>^|'.includes(ch)) continue;
-        count = 0;
-    }
-    return items.length > 0;
-}
 /* C cmd.c:3225 key2txt (hacklib.c:532 visctrl for the rest). */
 function _yn_key2txt(c) {
     if (c === 32) return '<space>';
@@ -1866,6 +1808,56 @@ export async function playChargen(ctx) {
                           gender: st.gender, align: st.align, quit: true, bail });
     const ASKNAME_BAIL = 'Giving up after 10 tries.';   // wintty.c:674
 
+    /* The "Game extensions" selector (phase2/extensions/API.md, "Module identity
+     * and loading"): '?' at a character-creation prompt opens a PICK_ANY menu of
+     * the configured modules on a page of its own.  Enter accepts the selection,
+     * Escape leaves it as it was; the caller then repaints its prompt.  Returns
+     * false, showing nothing, when no module is configured.  Tty PICK_ANY bulk
+     * selection, search, menu bindings and counts use the native menu semantics;
+     * changed selection marks inherit the item's menucolor (tty set_item_state). */
+    const K_SELECTOR = 63;   // '?'
+    const DESCRIPTION_INDENT = '    ';
+    async function extSelector() {
+        const items = ext_listing().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
+            letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
+        let count = 0, row0Blank = false;
+        const set = (x, on, mark = on ? '+' : '-') => { x.enabled = on; x.mark = mark; x.colorMarker = true; };
+        const toggle = (x) => set(x, count > 0 || !x.enabled, count > 0 ? '#' : undefined);
+        while (items.length) {
+            const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
+            for (const x of items) {
+                lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}`, colorMarker: x.colorMarker });
+                for (let d = x.description || ''; d;) {
+                    const sp = d.length > 72 ? d.lastIndexOf(' ', 72) : -1, cut = sp > 0 ? sp : 72;
+                    lines.push({ content: DESCRIPTION_INDENT + d.slice(0, cut) });
+                    d = d.slice(sp > 0 ? cut + 1 : cut);
+                }
+            }
+            lines.push({ content: '(end)' });
+            const menu = renderMenu('Enable which game extensions?', lines, true);
+            if (row0Blank) menu.screen = menu.screen.replace(/^[^\n]*/, '');
+            const raw = await read(menu.screen, menu.cursor);
+            const item = items.find((x) => x.letter === String.fromCharCode(raw));
+            const key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
+            if (item) toggle(item);
+            else if (ch >= '0' && ch <= '9') { count = count * 10 + Number(ch); continue; }
+            else if (isMenuDefaultKey(key) || !key) { ext_selector_accept(items.filter((x) => x.enabled).map((x) => x.id)); break; }
+            else if (key === K_ESC) { if (!count) break; }
+            else if ('.-,\\@~'.includes(ch)) {
+                for (const x of items) {
+                    const on = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !x.enabled;
+                    if (on !== x.enabled) set(x, on);
+                }
+            } else if (ch === ':') {
+                const buf = await searchPickAny(menu, '');
+                row0Blank = true;
+                if (buf) for (const x of items) if (pmatchi(`*${buf}*`, `${x.letter} - ${x.name}`)) toggle(x);
+            } else if (!'<>^|'.includes(ch)) continue;
+            count = 0;
+        }
+        return items.length > 0;
+    }
+
     // ── askname ──────────────────────────────────────────────────────────
     // frameFor(typedSoFar, echoHigh, cleared) -> {screen, cursor}; supplied
     // by the caller of doAskname because the first prompt sits at row 12
@@ -1883,7 +1875,7 @@ export async function playChargen(ctx) {
             const f = frameFor(ct, echoHigh, tryct > 1);
             const key = await read(tryct > 1 ? withAsknameRetryLine(f.screen, f.cursor[1], background) : f.screen,
                                    f.cursor);
-            if (key === K_SELECTOR && !ct && await extSelector(read)) continue;
+            if (key === K_SELECTOR && !ct && await extSelector()) continue;
             if (key === K_LF || key === K_CR || key === K_ESC) {
                 if (key === K_ESC) ct = '';
                 // C: `while (ct == 0)` re-prompts on an empty name.
@@ -1962,7 +1954,7 @@ export async function playChargen(ctx) {
             /* topl.c:534-537 clean_up: gt.toplines = prompt + key2txt(q)
              * (cmd.c:3225), so <enter>/<space>/^P are spelled out. */
             if (key !== K_ESC) putmsghistory(prompt + ' ' + _yn_key2txt(key), false);
-            if (key === K_SELECTOR && await extSelector(read)) continue;
+            if (key === K_SELECTOR && await extSelector()) continue;
             if (key === K_ESC || a === 'q') return quit();
             if (a === ' ' || a === '\n' || a === '\r') a = 'y';
             else if (a === '@' || a === '*') a = 'a';
@@ -2268,12 +2260,7 @@ export async function playChargen(ctx) {
         }
     }
 
-    // reset_role_filtering() — C ref: role.c:2727.  Opens the PICK_ANY filter
-    // menu, applies the selection to gr.rfilter, and clears every facet so the
-    // caller re-picks under the new filter.  Returns TRUE when at least one
-    // entry was picked (role.c:2769), which is what tells the race/gender/
-    // alignment callers to restart at RS_ROLE.  Draws no RNG.
-    async function resetRoleFiltering() {
+    function filterPages() {
         menuBackground.fill(''); // C tty_display_nhwindow:1927: full-screen menu
         const items = buildFilterMenuItems();
         // end_menu() prepends a blank and the prompt, in that order, so the
@@ -2285,32 +2272,43 @@ export async function playChargen(ctx) {
         // wintty.c:2693 — lmax = min(52, ttyDisplay->rows - 1); npages rounds up.
         const LMAX = Math.min(52, 24 - 1);
         const npages = Math.ceil(all.length / LMAX);
-        let page = 0, needDraw = true, cancelled = false, row0Blank = false;
-        // C ref: wintty.c:1700-1730 MENU_SEARCH + getline.c — tty_getlin over
-        // the live page; only rows the prompt reaches change.
-        async function searchGetlin(frame) {
-            const prompt = tty_getlin_prompt('Search for:');
-            let buf = '';
-            for (;;) {
-                const rows = frame.screen.split('\n');
-                const fr = prompt.render(rows);
-                const k = await read(fr.screen, fr.cursor);
-                if (k === K_ESC) {
-                    if (buf.length > 0) { prompt.reset(); buf = ''; continue; }
-                    return '\x1b';
-                }
-                if (k === K_CR || k === K_LF) return buf;
-                if (k === 127 || k === 8) {
-                    if (buf.length > 0) { prompt.erase(1); buf = buf.slice(0, -1); }
-                    continue;
-                }
-                if (k === 21) { prompt.erase(buf.length); buf = ''; continue; }
-                if (k >= 32 && k !== 127 /* getline.c:165: unsigned compare, high bytes accepted */ && buf.length < 80) {
-                    buf += String.fromCharCode(k);
-                    prompt.append(String.fromCharCode(k));
-                }
+        return { all, LMAX, npages };
+    }
+
+    // C ref: wintty.c:1700-1730 MENU_SEARCH + getline.c — tty_getlin over
+    // the live page; only rows the prompt reaches change.
+    async function searchPickAny(frame, cancel = '\x1b') {
+        const prompt = tty_getlin_prompt('Search for:');
+        let buf = '';
+        for (;;) {
+            const rows = frame.screen.split('\n');
+            const fr = prompt.render(rows);
+            const k = await read(fr.screen, fr.cursor);
+            if (k === K_ESC) {
+                if (buf.length > 0) { prompt.reset(); buf = ''; continue; }
+                return cancel;
+            }
+            if (k === K_CR || k === K_LF) return buf;
+            if (k === 127 || k === 8) {
+                if (buf.length > 0) { prompt.erase(1); buf = buf.slice(0, -1); }
+                continue;
+            }
+            if (k === 21) { prompt.erase(buf.length); buf = ''; continue; }
+            if (k >= 32 && k !== 127 /* getline.c:165: unsigned compare, high bytes accepted */ && buf.length < 80) {
+                buf += String.fromCharCode(k);
+                prompt.append(String.fromCharCode(k));
             }
         }
+    }
+
+    // reset_role_filtering() — C ref: role.c:2727.  Opens the PICK_ANY filter
+    // menu, applies the selection to gr.rfilter, and clears every facet so the
+    // caller re-picks under the new filter.  Returns TRUE when at least one
+    // entry was picked (role.c:2769), which is what tells the race/gender/
+    // alignment callers to restart at RS_ROLE.  Draws no RNG.
+    async function resetRoleFiltering() {
+        const { all, LMAX, npages } = filterPages();
+        let page = 0, needDraw = true, cancelled = false, row0Blank = false;
         let counting = false, count = 0, resetCount = true;
         // wintty.c:1111 toggle_menu_curr + set_item_state's '+'/'#' mark
         const toggleCurr = (it, inView) => {
@@ -2363,7 +2361,7 @@ export async function playChargen(ctx) {
             if (code === K_ESC) game._ttyDismissMore = 1; /* getline.c:245-247 */
             if (code === K_ESC && counting) continue;   // wintty.c:1604 only stops count
             if (ch === ':') {               // wintty.c:1700 MENU_SEARCH
-                const answer = await searchGetlin(f);
+                const answer = await searchPickAny(f);
                 row0Blank = true;           // getline.c:213 clear_nhwindow; page not repainted
                 if (answer && answer !== '\x1b') {
                     const searchbuf = `*${answer}*`;

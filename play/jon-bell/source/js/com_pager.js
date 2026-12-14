@@ -1,4 +1,4 @@
-import { topline_started, painted_blank, ansiColor, raw_more_background } from './display.js';
+import * as Display from './display.js';
 // @ts-nocheck
 // com_pager.js — Minimal port of questpgr.c com_pager("legacy") for newgame Book intro.
 // C ref: nethack-c/src/questpgr.c:624 com_pager(), 468 com_pager_core()
@@ -178,7 +178,7 @@ function render_map_row_clipped(y, clipX) {
         /* wintty.c:3930-3964 prints inverse spaces too (a sensed ghost/shade) */
         /* C wintty.c:3930-3964 paints an ATR_INVERSE blank (sensed ghost/shade),
          * so it bounds the row like any glyph (js/display.js render_map_row). */
-        if (loc?.disp_ch && (loc.disp_ch !== ' ' || painted_blank(loc.disp_attr, loc.disp_color))) {
+        if (loc?.disp_ch && (loc.disp_ch !== ' ' || Display.painted_blank(loc.disp_attr, loc.disp_color))) {
             if (firstCol < 0)
                 firstCol = x;
             lastCol = x;
@@ -225,7 +225,7 @@ function render_map_row_clipped(y, clipX) {
          * (same rule as js/display.js render_map_row). */
         /* A blank with ATR_INVERSE (MG_DETECT / MG_BW_* highlight on a dark-part
          * or stone glyph) is a painted cell in C, not a gap (wintty.c:3927). */
-        if (ch === ' ' && !painted_blank(inverse, color)) {
+        if (ch === ' ' && !Display.painted_blank(inverse, color)) {
             // A blank map cell (S_stone / dark void) is always emitted at the
             // terminal default color in C, and the reset is written BEFORE the
             // blank run — `\e[33m+\e[39m\e[5C`, not `\e[33m+\e[5C\e[39m`.  This
@@ -245,7 +245,7 @@ function render_map_row_clipped(y, clipX) {
             }
             let run = 1;
             while (x + run <= lastCol && (cellAt(x + run)?.disp_ch ?? ' ') === ' '
-                   && !painted_blank(cellAt(x + run)?.disp_attr, cellAt(x + run)?.disp_color))
+                   && !Display.painted_blank(cellAt(x + run)?.disp_attr, cellAt(x + run)?.disp_color))
                 run++;
             if (activeDec) {
                 output += '\x0f';
@@ -269,7 +269,7 @@ function render_map_row_clipped(y, clipX) {
             output += '\x1b[7m';
             activeInverse = true;
         }
-        const wantAnsi = ansiColor(color);
+        const wantAnsi = Display.ansiColor(color);
         /* petattr:underline / bold (terminal.js attr 4 / 2): SGR fused with the
          * colour and closed by \e[0m right after the glyph, as display.js does. */
         const sgrA = inverse ? 0 : (((loc?.disp_attr | 0) & 2) ? 1 : (((loc?.disp_attr | 0) & 4) ? 4 : 0));
@@ -1272,7 +1272,7 @@ export async function topl_more_page(msg, uacAtCapture) {
         // Row 23: status line 2 (with uac = actual post-find_ac value)
         output += _statusLine2(uacAtCapture);
     }
-    output = raw_more_background(output, _statusLine2(uacAtCapture));
+    output = Display.raw_more_background(output, _statusLine2(uacAtCapture));
     g._screen_output = output;
     // Cursor at end of '--More--'
     const disp = g?.nhDisplay;
@@ -1479,7 +1479,7 @@ export async function menu_search_getlin(frameRows) {
         if (text.length > 0) {
             /* topl.c:170-190 remember_topl() stores query+answer once, then
              * clears gt.toplines; a menu search is one history entry. */
-            topline_started(null);
+            Display.topline_started(null);
             hist().push(text);
             /* The stored line never went through update_topl's word wrap
              * (getline.c:81 is a plain strcat), so a ^P recall must

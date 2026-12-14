@@ -84,7 +84,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     hero.equipment=data.equipment;
     const gameId=env.livesnapGameId??'game:'+config.seed, p=G('svp'),nextEntity=String(G('svc').context.ident);
     const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true);
-    const history=readHistory(env,extensions);
+    const history=readHistory(env,extensions,screen);
     const pending=program.commandState.turn.mvl_change;
     if(pending)history.pendingDelayedShapeChange=delayedShapeChanges[pending];
     const player={name:text(p.plname),characterCode:text(p.pl_character),fruitName:text(p.pl_fruit),

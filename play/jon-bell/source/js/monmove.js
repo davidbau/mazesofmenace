@@ -3,7 +3,7 @@ import { S_HUMAN_MLET } from './const.js';
 // js/monmove.js — Monster movement support: distfleeck + set_apparxy + m_move.
 // C ref: nethack-c/src/monmove.c
 // @ts-nocheck — js sibling imports.
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { HALLUC, HALLUC_RES, PROT_FROM_SHAPE_CHANGERS } from "./const.js";
 import { stop_occupation } from './allmain.js';
 import { rn1, pushRngLogEntry } from './rng.js';

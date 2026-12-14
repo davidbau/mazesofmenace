@@ -198,7 +198,9 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         }
     }
     const identities = { modules, objectTypes, monsterTypes, artifactTypes };
+    const serializeState = () => JSON.stringify({ ...identities, moduleState: Object.fromEntries(states) });
     return {
+        serializeState,
         definitions, builders, levelPrototypes, notices, apis, identities, readState, writeState,
         shareCommandState(target) { target.useCommandState(states, entities); },
         useCommandState(maps, labels) { states = maps; entities = labels; },
@@ -221,7 +223,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             };
         },
         exportState() {
-            return !modules.length ? undefined : cloneValue({ ...identities, moduleState: Object.fromEntries(states) });
+            return modules.length ? JSON.parse(serializeState()) : undefined;
         },
         restoreState(saved, {builderReplay = false} = {}) {
             const sorted = value => Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object'

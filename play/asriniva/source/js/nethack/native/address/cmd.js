@@ -1984,9 +1984,9 @@ function handler_rebind_keys_add(keyfirst)
         const prevbind = cmdbind_get(key);
         const prevcmd = prevbind ? R3(prevbind) : 0;
         if(bind_key(key,cmdstr,(C.i8(1)))) {
-            if(Number(!!(prevbind&&Number(prevcmd!=ec)))) {
+            if(Number(!!(prevcmd&&Number(prevcmd!=ec)))) {
                 C.variadic(48,C.literal("Changed key '%s' from \"%s\" to \"%s\"."),key2txt(key,buf2),R60(prevcmd),cmdstr);
-            } else if(Number(!(prevbind))) {
+            } else if(Number(!(prevcmd))) {
                 C.variadic(49,C.literal("Bound key '%s' to \"%s\"."),key2txt(key,buf2),cmdstr);
             }
         } else {

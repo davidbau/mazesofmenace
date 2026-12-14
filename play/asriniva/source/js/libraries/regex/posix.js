@@ -541,16 +541,41 @@ function characterMatches(state, c) {
   return state.negate ? !result : result;
 }
 
-// A backreference can consume different lengths at the same input position.
-// Keep each distinct set of capture boundaries until the rest of the pattern matches.
-function matchBackreferences(root, bytes, flags) {
-  let nullable;
+// glibc can use an empty capture from another path at the candidate start.
+// Assertions have zero width here. The actual match still checks their conditions.
+function initialEmptyGroups(root) {
+  let groups = 0;
+  function visit(node) {
+    switch (node.kind) {
+      case 'char': return false;
+      case 'reference': return Boolean(groups & (1 << node.group));
+      case 'concat': return node.parts.every(visit);
+      case 'alt': {
+        let nullable = false;
+        for (const part of node.parts) if (visit(part)) nullable = true;
+        return nullable;
+      }
+      case 'repeat': return visit(node.child) || node.min === 0;
+      case 'capture':
+        if (!visit(node.child)) return false;
+        groups |= 1 << node.group;
+    }
+    return true;
+  }
+  visit(root);
+  return groups;
+}
+
+// Keep distinct capture boundaries until the rest of the expression matches.
+function matchBackreferences(root, bytes, flags, emptyGroups, emptyBoundary = false) {
+  let nullable, initialPos;
   function matchesSpan(start, end, pos) {
     if (start === undefined || pos < 0 || pos + end - start > bytes.length) return false;
     for (let i = start; i < end; ++i) if (bytes[i] !== bytes[pos + i - start]) return false;
     return true;
   }
   function charRepeat(node, allowRange = false) {
+    if (allowRange && node?.kind === 'char') return {child:node, min:1, max:1};
     return node?.kind === 'repeat' && (allowRange || (node.min === 0 && node.max === 1))
         && node.child.kind === 'char' ? node : null;
   }
@@ -570,6 +595,11 @@ function matchBackreferences(root, bytes, flags) {
   // capture paths reaching the same position. A repeated character between
   // references can advance the split. An optional suffix can consume the last byte.
   function matchRunEnd(states, parts, startIndex, lastIndex, earliestEnd) {
+    // Initial empty groups can satisfy the whole run before any byte is consumed.
+    if (earliestEnd <= initialPos && parts.slice(startIndex, lastIndex + 1).every(part =>
+        part.kind === 'reference' ? emptyGroups & (1 << part.group) : part.min === 0)) {
+      for (const state of states.values()) if (state.pos === initialPos) return initialPos;
+    }
     let splits = new Map();
     const first = 2 * parts[startIndex].group, second = 2 * parts[lastIndex].group;
     const between = charRepeat(parts[startIndex + 1], true);
@@ -608,9 +638,9 @@ function matchBackreferences(root, bytes, flags) {
   function add(states, pos, captures) {
     states.set(pos + ':' + captures.join(','), {pos, captures});
   }
-  function advance(node, states, earliestEnd = -1) {
+  function advance(node, states, earliestEnd = -1, repeated = false) {
     // No later reference reads this terminal group's offsets. Its child can use all incoming paths.
-    if (node.kind === 'capture' && earliestEnd >= 0) return advance(node.child, states, earliestEnd);
+    if (node.kind === 'capture' && earliestEnd >= 0) return advance(node.child, states, earliestEnd, repeated);
     if (node.kind === 'concat') {
       const parts = node.parts;
       // All positions from earliestEnd through the end can finish the enclosing suffix.
@@ -630,7 +660,7 @@ function matchBackreferences(root, bytes, flags) {
       for (let i = 0; i < parts.length; i++) {
         const part = parts[i];
         if (i >= first && i < last && part.kind === 'reference' && bytes.length && !(flags & REG_NOTEOL)
-            && (nullable ??= matchBackreferences(root, [], flags) === REG_OK)) {
+            && (nullable ??= matchBackreferences(root, [], flags, emptyGroups, true) === REG_OK)) {
           const result = new Map();
           const matched = matchRunEnd(states, parts, i, last, beforeSuffix);
           if (matched >= 0) {
@@ -641,7 +671,7 @@ function matchBackreferences(root, bytes, flags) {
           if (earliestEnd === bytes.length && i + (charRepeat(parts[i + 1], true) ? 2 : 1) === last) return result;
         }
         const ending = i === last ? beforeSuffix : i === end - 1 ? earliestEnd : -1;
-        states = advance(part, states, ending);
+        states = advance(part, states, ending, repeated);
         if (!states.size) break;
       }
       return states;
@@ -649,8 +679,15 @@ function matchBackreferences(root, bytes, flags) {
     const next = new Map();
     if (node.kind === 'alt') {
       for (const part of node.parts)
-        for (const [key, state] of advance(part, states, earliestEnd)) next.set(key, state);
+        for (const [key, state] of advance(part, states, earliestEnd, repeated)) next.set(key, state);
     } else if (node.kind === 'repeat') {
+      if (!repeated && (node.min > 1 || (node.min === 0 && node.max > 1))) {
+        let body = node.child;
+        while (body.kind === 'capture') body = body.child;
+        // At a single cursor, duplicate zero-width copies have no distinct capture.
+        // An enclosing repetition can revisit the group at different positions.
+        if (body.kind === 'empty' || body.kind === 'assert') return advance(node.min ? body : EMPTY, states);
+      }
       for (let count = 0; states.size; ++count) {
         if (count >= node.min) {
           for (const [key, state] of states) {
@@ -665,20 +702,22 @@ function matchBackreferences(root, bytes, flags) {
           }
         }
         if (count === node.max || !states.size) break;
-        states = advance(node.child, states);
+        states = advance(node.child, states, -1, repeated || node.max !== 1);
       }
     } else for (const [key, state] of states) {
       const {pos, captures} = state;
       switch (node.kind) {
         case 'empty': next.set(key, state); break;
         case 'assert':
-          if (assertionMatches(node.assertion, pos, bytes, flags)) next.set(key, state);
+          // A word boundary can consume zero bytes even when an empty subject has no word.
+          if ((emptyBoundary && ['linuxWb','bow','eow'].includes(node.assertion))
+              || assertionMatches(node.assertion, pos, bytes, flags)) next.set(key, state);
           break;
         case 'char':
           if (pos < bytes.length && characterMatches(node, codeUnit(bytes[pos]))) add(next, pos + 1, captures);
           break;
         case 'capture':
-          for (const end of advance(node.child, new Map([[key, state]]), earliestEnd).values()) {
+          for (const end of advance(node.child, new Map([[key, state]]), earliestEnd, repeated).values()) {
             const saved = end.captures.slice();
             saved[2 * node.group] = pos;
             saved[2 * node.group + 1] = end.pos;
@@ -688,15 +727,16 @@ function matchBackreferences(root, bytes, flags) {
         case 'reference': {
           const start = captures[2 * node.group], end = captures[2 * node.group + 1];
           if (matchesSpan(start, end, pos)) add(next, pos + end - start, captures);
+          else if (start === undefined && pos === initialPos && (emptyGroups & (1 << node.group))) next.set(key, state);
           break;
         }
       }
     }
     return next;
   }
-  for (let pos = 0; pos <= bytes.length; ++pos) {
+  for (initialPos = 0; initialPos <= bytes.length; ++initialPos) {
     const initial = new Map();
-    add(initial, pos, []);
+    add(initial, initialPos, []);
     if (advance(root, initial).size) return REG_OK;
   }
   return REG_NOMATCH;
@@ -710,7 +750,10 @@ export function execPosixRegex(handle, text, flags = 0) {
   const compiled = handles.get(handle);
   if (!compiled) return REG_BADPAT;
   const bytes = cBytes(text), { states, initial, final, linux } = compiled;
-  if (compiled.root) return matchBackreferences(compiled.root, bytes, flags);
+  if (compiled.root) {
+    compiled.emptyGroups ??= initialEmptyGroups(compiled.root);
+    return matchBackreferences(compiled.root, bytes, flags, compiled.emptyGroups);
+  }
   let active = new Set();
   for (let pos = 0; pos <= bytes.length; ++pos) {
     for (const position of initial)

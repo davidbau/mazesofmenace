@@ -2943,7 +2943,8 @@ export function map_glyphinfo(x, y, glyph, mgflags, glyphinfo)
 
 function glyphAppearance(x, y, glyph, mgflags)
 {
-    const isYou = monsterGlyph(glyph) && heroPosition(x, y);
+    const monster = monsterGlyph(glyph);
+    const isYou = monster && heroPosition(x, y);
     /* verify hero or steed (not something underneath
                          when hero is invisible without see invisible,
                          or a temporary display effect like an explosion);
@@ -3013,12 +3014,11 @@ function glyphAppearance(x, y, glyph, mgflags)
         symidx = C.display_read_permonst_mlet(C.mons + index * C.sizes["struct permonst"])
             + C.MAXPCHARS + C.MAXOCLASSES;
     }
-    if(!isYou && C.extensionMonsterColor && monsterGlyph(glyph) &&
-        !(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg) & 2n)){
-        const bank=[C.GLYPH_MON_MALE_OFF,C.GLYPH_MON_FEM_OFF,C.GLYPH_PET_MALE_OFF,C.GLYPH_PET_FEM_OFF,
-            C.GLYPH_DETECT_MALE_OFF,C.GLYPH_DETECT_FEM_OFF,C.GLYPH_RIDDEN_MALE_OFF,C.GLYPH_RIDDEN_FEM_OFF]
-            .find(first=>glyphInRange(glyph,first));
-        color=C.extensionMonsterColor(x,y,glyph-bank) ?? color;
+    if (monster && !isYou && C.extensionMonsterColor &&
+        !(C.display_read_instance_globals_g_glyphmap_perlevel_flags(C.gg) & 2n)) {
+        // Only the invisible glyph breaks the alignment of NUMMONS-sized banks.
+        const first = glyph < C.GLYPH_DETECT_MALE_OFF ? C.GLYPH_MON_MALE_OFF : C.GLYPH_DETECT_MALE_OFF;
+        color = C.extensionMonsterColor(x, y, (glyph - first) % C.NUMMONS) ?? color;
     }
     const ttychar = C.readUint8At(C.display_address_instance_globals_s_showsyms(C.gs) + symidx);
     const override = symidx !== baseSymbol || color !== baseColor || flags !== baseFlags;

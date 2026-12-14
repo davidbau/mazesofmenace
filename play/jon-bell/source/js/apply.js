@@ -1,5 +1,5 @@
 import { message_started, pline_started, flush_pending_messages } from './display.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 // apply.js — C ref: apply.c.
 import { BOULDER } from './dig.js';
 import { boulder_hits_pool } from './do.js';
@@ -12,7 +12,7 @@ import { clear_splitobjs } from './mkobj.js';
 import { sobj_at } from './invent.js';
 import { change_luck } from './attrib.js'; // relocate-fns
 import { BUFSZ, ECMD_TIME, HALLUC, HALLUC_RES, M_AP_TYPMASK, NO_TRAP_FLAGS, PLNMSG_MON_TAKES_OFF_ITEM, RLOC_MSG, RLOC_NONE } from './const.js'; // relocate-fns
-import { SUPPRESS_MAPPEARANCE, mon_offmap } from './const.js';
+import * as NH from './const.js';
 import { Deaf, canspotmon, newsym, remember_stopped_toplines } from './display.js'; // relocate-fns
 import { upstart } from './hacklib.js'; // relocate-fns
 import { tele_to_rnd_pet } from './teleport.js'; // relocate-fns
@@ -85,7 +85,7 @@ import { MKOBJ_OC_COLOR } from './mkobj_data.js'; // relocate-fns
 import { MKOBJ_OC_MAGIC, MKOBJ_OC_MATERIAL, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js'; // relocate-fns
 import { mkundead } from './mkroom.js'; // relocate-fns
 import { killed, see_monster_closeup, set_ustuck, wake_nearto, wakeup } from './mon.js';
-import { see_nearby_monsters, run_pending_terrain_effects } from './mon.js'; // relocate-fns
+import * as Mon from './mon.js'; // relocate-fns
 import { can_blow as can_blow_real, can_blnd, poly_when_stoned } from './mondata.js'; // relocate-fns
 import { accessible, closed_door, monflee } from './monmove.js'; // relocate-fns
 import { observe_object } from './o_init.js'; // relocate-fns
@@ -328,7 +328,7 @@ export function unleash_all() {
 export async function next_to_u() {
     for (let mtmp = game.fmon, next; mtmp; mtmp = next) {
         next = mtmp.nmon; /* C mon.c:4550: mnexto can migrate this monster. */
-        if (mtmp.mhp <= 0 || mon_offmap(mtmp))
+        if (mtmp.mhp <= 0 || NH.mon_offmap(mtmp))
             continue;
         if (!mtmp.mleashed)
             continue;
@@ -665,7 +665,7 @@ async function use_stethoscope(obj) {
         const mnm = x_monnam(mtmp, _ARTICLE_A_STETH, null,
             /* stethoscope reveals true form; seemimic below will clear
                mtmp->mappearance */
-            _SUPPRESS_IT | _SUPPRESS_INVISIBLE | SUPPRESS_MAPPEARANCE, false);
+            _SUPPRESS_IT | _SUPPRESS_INVISIBLE | NH.SUPPRESS_MAPPEARANCE, false);
         /* C apply.c:396-397 — gb.bhitpos is what mstatusline() reads to pick the
          * right segment of a long worm; gn.notonhead likewise. */
         g.bhitpos = (g.gb ||= {}).bhitpos = { x: rx, y: ry };
@@ -3177,7 +3177,7 @@ export async function doapply() {
                  * runs after the dig below.  Running the full block here made
                  * the dig turn a second world block. */
                 u.umovement = ((u.umovement || 0) - 12) | 0;
-                await run_pending_terrain_effects(); /* C allmain.c:208-211 */
+                await Mon.run_pending_terrain_effects(); /* C allmain.c:208-211 */
                 await ff_movemon_phase();
                 g.hero_seq = (g.hero_seq | 0) + 1; // C allmain.c:397, even without a new turn.
             } else {
@@ -3301,7 +3301,7 @@ export async function doapply() {
                 under_water(0);
             else if (u.uburied)
                 under_ground(0);
-            see_nearby_monsters(); /* C allmain.c:436, also on the folded wield turn */
+            Mon.see_nearby_monsters(); /* C allmain.c:436, also on the folded wield turn */
             clear_splitobjs(); // C allmain.c:444, before the canned command.
             const _cannedSurvived = !!cmdq_peek(CQ_CANNED);
             cmdq_clear(CQ_CANNED);

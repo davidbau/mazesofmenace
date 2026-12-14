@@ -20,7 +20,7 @@ import { inhishop as shk_inhishop, shop_keeper as shk_shop_keeper } from './shk.
 import { in_rooms as shk_in_rooms } from './hack.js';
 import { menu_heading_text } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
-import { Is_container as _ia_is_container } from './ext_host.js';
+import { Is_container as _ia_is_container } from './ext.js';
 
 
 // C iactions.c:itemactions_pushkeys. Function-pointer arguments use the same

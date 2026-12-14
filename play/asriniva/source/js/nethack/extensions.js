@@ -194,7 +194,7 @@ export function createExtensionCatalogue(modules = []) {
                 fresh.playback.finish();
                 if (result !== entry.value.result) fresh.playback.unsupported();
             }
-            if (JSON.stringify(store.exportState()) !== JSON.stringify(installed.exportState()))
+            if (store.serializeState() !== installed.serializeState())
                 fresh.playback.unsupported();
             fresh.playback = undefined;
             fresh.recordStateWrite = game.recordStateWrite;

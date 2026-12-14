@@ -367,10 +367,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             for (const [id,part] of reused) record.game.parts[id] = part;
             const configText = JSON.stringify(record.config);
             if (text.includes('\uFFFD')) {
-                // Config and module JSON preserve their JS strings. Native text can lose the original bytes and tty width.
-                const state = record.game.parts.global.extensions?.['ai.mazesofmenace.phase2.modules.v1']?.moduleState;
-                if (!state && !configText.includes('\uFFFD')) return;
-                const nativeText = JSON.stringify(record.game, (key, value) => value === state ? undefined : value);
+                // History preserves native bytes, and staged messages duplicate its pending line.
+                const {global, presentation} = record.game.parts;
+                const state = global.extensions?.['ai.mazesofmenace.phase2.modules.v1']?.moduleState;
+                const staged = presentation?.messageWindow?.stagedMessages;
+                const nativeText = JSON.stringify(record.game, (key, value) =>
+                    value === state || value === global.history || value === staged ? undefined : value);
                 if (nativeText.includes('\uFFFD')) return;
             }
             if (previousConfig && JSON.stringify(previousConfig) === configText) record.config = previousConfig;
@@ -540,13 +542,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const tip = keepTip && recentCommands.get(origin) && (origin.end - point.end >= 128
                 || extensionCalls.findLast(call => call.key === 'event:level_travel')?.offset > point.end);
             if (switchRuntime) alternateRuntime = undefined;
-            else if (tip) {
-                alternateRuntime = retainRuntime(candidates, origin.end);
-                recentCommands = new Map();
-                spacedCommands = new Map();
-            }
-            else if (!knownSelection) {
-                alternateRuntime = retainRuntime(candidates, origin.end) ?? alternateRuntime;
+            else if (tip || !knownSelection) {
+                // Another Base rewind must not evict the exact full-Redo checkpoint.
+                if (tip || alternate?.point !== history.at(-1))
+                    alternateRuntime = retainRuntime(candidates, origin.end) ?? alternate;
                 recentCommands = new Map();
                 spacedCommands = new Map();
             }
@@ -707,11 +706,17 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     }
 
     function preferReplayPoint() {
-        if (rebuildSave || !checkedRead?.park || checkedRead.offset - nextKey < 128) return false;
-        const target = checkedRead.offset;
+        if (rebuildSave || !checkedRead?.park) return false;
         const point = replayPointForInput();
-        return point && point.prefix.length <= target && (point.exportToken === history[position].exportToken
-            || (knownSelection && point.prefix.length - nextKey >= 256));
+        if (!point || point.prefix.length > checkedRead.offset) return false;
+        const skipped = point.prefix.length - nextKey;
+        // Base checkpoints are spaced by input count. Skip a full interval even
+        // when the target lies between two checkpoints.
+        if (!knownSelection) return skipped >= 128;
+        return skipped >= 256 || (skipped >= 80 && point.exportToken === history[position].exportToken)
+            // Replaying several level changes can cost more than loading the newer checkpoint.
+            || extensionCalls.slice(extensionIndex, point.extensionIndex)
+                .filter(call => call.key === 'event:level_travel').length >= 3;
     }
 
     function restart() { return runHistoricalCommands(restartNative); }

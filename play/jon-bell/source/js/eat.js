@@ -1,6 +1,6 @@
 import { live_on_map } from './const.js';
 import { message_started } from './display.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 // @ts-nocheck
 // eat.ts — Hunger and digestion.
 // Phase II Livesnap & undo hook (FIELDS.md 12.2):
@@ -162,7 +162,6 @@ import { s_suffix } from './mhitm.js';
 import { SICK_VOMITABLE } from './const.js';
 import { corpse_xname, CXN_SINGULAR, CXN_PFX_THE, CXN_ARTICLE, xname as xname_eat, singular, objName, Tobjnam as Tobjnam_eat, an as an_eat } from './objnam.js';
 import { mondied } from './mon.js';
-import { OC_WEIGHT } from './oc_weight.generated.js';
 import { obj_is_pname, getObjDescr } from './objnam.js';
 import { Ring_gone } from './do_wear.js';
 import { float_up } from './trap.js';
@@ -568,7 +567,7 @@ function nonfood_nutrition(otmp) {
     switch (otmp.oclass) {
     case 4: return 15; // RING
     case 5: return typ === FAKE_AMULET_OF_YENDOR ? 1 : 20;
-    case 6: return (!otmp.mod_id && typ === 262) ? 200 : (!otmp.mod_id && typ === 263) ? 50 : (ext.obj(otmp)?.weight ?? (OC_WEIGHT[typ] | 0));
+    case 6: return (!otmp.mod_id && typ === 262) ? 200 : (!otmp.mod_id && typ === 263) ? 50 : ext.unit_weight(otmp);
     case 8: return 10; // POTION
     case 9: return 6; // SCROLL
     case 10: return 20; // SPBOOK
@@ -578,7 +577,7 @@ function nonfood_nutrition(otmp) {
     case 14: return typ === 475 ? 2000 : 2500; // boulder/statue
     case 15: case 16: return 200; // BALL, CHAIN
     case 17: return 0; // VENOM
-    default: return ext.obj(otmp)?.weight ?? (OC_WEIGHT[typ] | 0);
+    default: return ext.unit_weight(otmp);
     }
 }
 

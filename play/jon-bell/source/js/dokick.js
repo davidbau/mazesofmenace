@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { free_oname } from './do_name.js';
 import { nh_delay_output } from './animframes.js';
 import { disturb_grave, u_wipe_engr } from './engrave.js';
@@ -816,6 +816,7 @@ async function kick_door(x, y, avrg_attrib) {
         return;
     }
     exercise(A_DEX, true);
+    const report = ext.doorAt(x, y, 'kick');
     /* C dokick.c:927; mondata.h:107 — giant forms skip the success roll. */
     const M2_GIANT = 0x00002000; /* monflag.h:136 */
     const doorbuster = Upolyd(u) && ((g.youmonst.data.mflags2 & M2_GIANT) !== 0);
@@ -830,22 +831,22 @@ async function kick_door(x, y, avrg_attrib) {
         const shopdoor = in_rooms(x, y, SHOPBASE).length ? true : false;
         /* break the door */
         if (maploc.doormask & D_TRAPPED) {
-            if (g.flags.verbose) ext.door(x, y, 'kicked', 'kick');
+            if (g.flags.verbose) report('kicked');
             if (g.flags.verbose) await pline("You kick the door.");
             exercise(A_STR, false);
             maploc.doormask = D_NODOOR;
-            await ext.door(x, y, 'trapped', 'kick', b_trapped, "door", FOOT);
+            await report('trapped', b_trapped, "door", FOOT);
         }
         else if ((acurr(u, A_STR) | 0) > 18 && !rn2(5) && !shopdoor) {
             Soundeffect(se_kick_door_it_shatters, 50);
-            ext.door(x, y, 'shattered', 'kick');
+            report('shattered');
             await pline("As you kick the door, it shatters to pieces!");
             exercise(A_STR, true);
             maploc.doormask = D_NODOOR;
         }
         else {
             Soundeffect(se_kick_door_it_crashes_open, 50);
-            ext.door(x, y, 'crashed_open', 'kick');
+            report('crashed_open');
             await pline("As you kick the door, it crashes open!");
             exercise(A_STR, true);
             maploc.doormask = D_BROKEN;
@@ -877,7 +878,7 @@ async function kick_door(x, y, avrg_attrib) {
             feel_location(x, y); /* dokick.c:961 we know we hit it */
         exercise(A_STR, true);
         /* C: pline("%s!!", (Deaf || !rn2(3)) ? "Thwack" : "Whammm") */
-        ext.door(x, y, 'resisted', 'kick');
+        report('resisted');
         await pline(`${(_Deaf_dk() || !rn2(3)) ? "Thwack" : "Whammm"}!!`);
         if (in_town(x, y)) {
             /* C mon.c:4562 get_iter_mons_xy, with the same async boundary. */
@@ -1847,7 +1848,7 @@ export async function dokick_resolve() {
     /* C dokick.c:1393 / API.md Section 3: hero_kick runs after direction,
      * wake_nearby(), and u_wipe_engr(2) and before target tests; a false
      * return replaces native resolution while keeping the 1-turn cost. */
-    if (await ext.hook('hero_kick', { from: { x: u.ux, y: u.uy }, to: { x, y }, level: ext.level_id() }) === false)
+    if (await ext.hero_target('hero_kick', { x: u.ux, y: u.uy }, x, y) === false)
         return ECMD_TIME;
     /* C dokick.c:1404-1442 -- the first of the five ordered tests: monsters. */
     if (mtmp) {

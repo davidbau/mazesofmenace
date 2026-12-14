@@ -126,8 +126,7 @@ export function createStandaloneLua(environment, options = {}) {
     });
 
     function checkLookup(L,operation,a,b) {
-        const undo = environment.luaLookupUndo;
-        if (undo && undo.length < 1024 && runtime.saveLookup(undo,L,operation,a,b)) return;
+        if (runtime.saveLookup(environment.luaLookupUndo,L,operation,a,b)) return;
         environment.invalidateCommandRetry?.();
     }
 

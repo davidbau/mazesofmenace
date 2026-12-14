@@ -726,12 +726,12 @@ function nomux_putch(ch)
     const row = display.cury;
     const col = display.curx;
     if (Number(Boolean(row >= 0 && row < 24 && col >= 0 && col < 80))) {
-        const screen = C.nomuxScreenViews(), cells = screen.bytes;
+        const cells = C.nomuxScreenViews().bytes;
         const at = (row * 80 + col) * 4;
         cells[at] = ch;
-        cells[at + 1] = screen.heap8[screen.attributes[0]];
-        cells[at + 2] = screen.heap8[screen.attributes[1]];
-        cells[at + 3] = screen.heap8[screen.attributes[2]];
+        cells[at + 1] = C.nomux_fg_cur;
+        cells[at + 2] = C.nomux_attr_cur;
+        cells[at + 3] = C.nomux_decgfx_cur;
     }
 }
 
@@ -1575,7 +1575,7 @@ function term_start_color(color)
     if (color == C.NO_COLOR)
         xputs(C.nh_HE); /* inline term_end_color() */
     else if (color < C.CLR_MAX) {
-        const hilite = C.hilites[color];
+        const hilite = C.colorHilite(color);
         if (hilite && C.HEAP8[hilite]) xputs(hilite);
     }
 }

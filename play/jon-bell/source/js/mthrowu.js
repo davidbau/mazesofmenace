@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 // mthrowu.js — C ref: mthrowu.c.
 // Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
 //   - `mtoss_annoy_move()` exposes the returning-weapon message cooldown for

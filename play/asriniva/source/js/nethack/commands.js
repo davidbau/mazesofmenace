@@ -62,7 +62,10 @@ export function enableCommands(environment, layouts) {
         const prior = changes.get(key), layout = environment.commandBindingLayout(key);
         const active = previous ? Number(ctypes.getField('Cmd_bind', previous, 'cmd', 'struct ext_func_tab *')) : 0;
         const original = prior && (layout === prior.layout || active === prior.command) ? prior.original : active;
-        const moved = prior?.moved || (!previous && command && original);
+        // Layout changes can remove a default key or leave it in an empty slot.
+        // In either case the new binding may be out of stock order until removed.
+        const moved = command && (prior?.moved || (!previous && original)
+            || (!active && environment.alternateCommandBindings?.has(key)));
         if (original === command && !moved) changes.delete(key);
         else changes.set(key, {original, command, layout, ...(moved && {moved:true})});
     };

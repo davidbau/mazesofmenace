@@ -1,7 +1,7 @@
 import { ansiColor, menu_entry_page, pline_started, pline_more, msgtype_suppressed } from './display.js';
 // invent.js — C ref: invent.c.
 import { nh_qsort } from './nhsort.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { obj_extract_self_general } from './cmd.js';
 import { inv_cnt } from './hack.js';
 import { FUMBLING, MENU_TRADITIONAL, ONAME, ONAME_SKIP_INVUPD, SHRINK_GLOB, Upolyd, W_QUIVER, W_SWAPWEP, W_WEP, has_oname } from './const.js';
@@ -34,7 +34,7 @@ import { _topl_joins_committed, docorner_blank_utf8_captures, docrt, flush_scree
 import { nhgetch } from './input.js'; // relocate-fns
 import { doname_with_price, not_fully_identified } from './objnam.js'; // relocate-fns
 import { doname_for_list, puzzling_index } from './objnam.js';
-import { CORPSTAT_MALE, CORPSTAT_FEMALE, ismnum } from './const.js';
+import * as NH from './const.js';
 import { map_menu_cmd } from './options.js'; // relocate-fns
 import { set_cursor, topline_more_loop } from './read.js'; // relocate-fns
 import { menu_heading_text } from './tty_menu.js';
@@ -622,19 +622,19 @@ export function menu_symbol(symbol, color) {
 }
 
 // List builders use the same naming rules after checking the object chain.
-export { doname_for_list };
+export { doname_for_list, menu_heading_text, show_obj_syms };
 
 /* C invent.c:2701 check_for_puzzling_nonmerge() — mark the puzzling items:
  * inventory letters whose corpses share a species but not a gender. */
-export function check_for_puzzling_nonmerge(objchn) {
+export function mark_corpse_pairs(objchn) {
     const mnums = new Array(invlet_basic + 1).fill(0), gndr = mnums.slice(), ilets = mnums.slice();
     let cnt = 0, any = false;
     for (let o = objchn; o; o = o.nobj) {
-        if (o.otyp === _CORPSE_OTYP && ismnum(o.corpsenm)) {
+        if (o.otyp === _CORPSE_OTYP && NH.ismnum(o.corpsenm)) {
             const idx = puzzling_index(o.invlet);
             if (idx < invlet_basic) {
                 mnums[idx] = o.corpsenm;
-                gndr[idx] = (o.spe & CORPSTAT_MALE) ? CORPSTAT_MALE : CORPSTAT_FEMALE;
+                gndr[idx] = (o.spe & NH.CORPSTAT_MALE) ? NH.CORPSTAT_MALE : NH.CORPSTAT_FEMALE;
                 any = true;
             }
         }
@@ -854,7 +854,7 @@ async function _identify_objlist_menu_body(promptText) {
      * type names), not the appearance-only partial namer, so the menu width
      * and hence offx match C.  Names are built once in class order; a toggle
      * cannot change them. */
-    check_for_puzzling_nonmerge(game.invent);
+    mark_corpse_pairs(game.invent);
     for (const oc of classOrder)
         for (const e of entries)
             if ((e.obj.oclass | 0) === oc)
@@ -1164,7 +1164,7 @@ export async function look_here(obj_cnt = 0, lookhere_flags = LOOKHERE_NOFLAGS) 
     }
 
     let otmp = g.level?.levelObjects?.[x]?.[y] ?? null;
-    check_for_puzzling_nonmerge(otmp);
+    mark_corpse_pairs(otmp);
     const df = _dfeature_at(x, y);
     let dfeature = df ? df.text : null;
     /* C invent.c:4180-4181 — Underwater suppresses "pool of water". */

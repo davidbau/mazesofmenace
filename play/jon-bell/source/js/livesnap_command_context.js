@@ -3,13 +3,13 @@
 // for control-A. Repeat input survives import. Undo and redo points do not.
 // Plain paths below are relative to game.context. A leading dot selects
 // another path on game, such as the lock attempt or repeat queue.
-import { align_shift_cache, permonstTemplate } from './makemon.js';
+import * as Makemon from './makemon.js';
 import * as C from './livesnap_codecs.js';
 import { migrationTraits } from './livesnap_objects.js';
 import { HUNGER } from './livesnap_hero.js';
 
 function alignmentCache(g) {
-    const cached = align_shift_cache();
+    const cached = Makemon.align_shift_cache();
     return cached[0] === g.moves ? cached : [0, null];
 }
 // Prize fields share a prefix for the identity, native type and optional module id.
@@ -130,7 +130,7 @@ export const COMMAND_CONTEXT = C.mapped('commandContextState', {
         objectTraits: warningTraits('obj'), polymorphedTraits: warningTraits('polyd'),
         species: {
             enc: w => w.species ? C.monsterKey.enc(w.speciesidx) : null,
-            dec: (w, ctx, warn) => { warn.speciesidx = C.species.dec(w); warn.species = w ? permonstTemplate(warn.speciesidx) : null; },
+            dec: (w, ctx, warn) => { warn.speciesidx = C.species.dec(w); warn.species = w ? Makemon.permonstTemplate(warn.speciesidx) : null; },
         },
     }],
     polearm: ['.svc.context.polearm', { lastTarget: 'hitmon' }],
@@ -142,10 +142,7 @@ export const COMMAND_CONTEXT = C.mapped('commandContextState', {
         minesPrizeType: prizeType('mines_prize'),
         sokobanPrizeType: prizeType('soko_prize'),
         castlePrizeType: prizeType('castle_prize', 'castle_prize_old'),
-        minetownReached: {
-            enc: (a, ctx) => !!(a?.minetn_reached || ctx.game.svc?.context?.achieveo?.minetn_reached),
-            dec: (w, ctx, a) => { a.minetn_reached = (((ctx.game.svc ??= {}).context ??= {}).achieveo ??= {}).minetn_reached = !!w; },
-        },
+        minetownReached: C.dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', { enc: Boolean, dec: Boolean }),
     }],
     lifeLists: ['lifelist', { seenUpClose: 'total_seen_upclose', photographed: 'total_photographed' }],
     repeatCommand: ['.gc.command_queue.1', C.linked(repeatEntry)],
@@ -160,8 +157,8 @@ export const COMMAND_CONTEXT = C.mapped('commandContextState', {
     },
     lastShopkeeperPickComplaintMove: '._pickmovetime', deferredDecorPending: '.gd.decor_fumble_override',
     // makemon.c align_shift()'s cache is read only on the move it was made: on any other it is written neutral
-    monsterAlignmentCacheMove: { enc: g => C.int64.enc(alignmentCache(g)[0]), dec: () => {} },
-    monsterAlignmentCacheSpecialLevel: { enc: g => C.levelId.enc(alignmentCache(g)[1]?.dlevel), dec: () => {} },
+    monsterAlignmentCacheMove: C.derived(g => C.int64.enc(alignmentCache(g)[0])),
+    monsterAlignmentCacheSpecialLevel: C.derived(g => C.levelId.enc(alignmentCache(g)[1]?.dlevel)),
     lastReportedBurden: '.u._oldcap', inventoryLetterCursor: '._lastinvnr',
     rememberedTravelTarget: ['.iflags.travelcc', { enc: cc => cc && cc.x > 0 ? C.point.enc(cc) : null, dec: w => w ? C.point.dec(w) : { x: 0, y: 0 } }],
     unsafeWaitWarningCount: '.gd.did_nothing_flag', unsafeSearchWarningCount: '.ga.already_found_flag',

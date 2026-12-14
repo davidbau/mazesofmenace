@@ -1,4 +1,4 @@
-import { status_cursor_after_bot, status_cursor_after_time } from './display.js';
+import * as Display from './display.js';
 // botl.js — C ref: botl.c.
 // Phase II Livesnap presentation hooks (FIELDS.md 14):
 //   - `statusTimeShown`: painting the status line records `game._botlPaintedMoves`;
@@ -378,7 +378,7 @@ export async function bot() {
             const previous = _rows.slice();
             _rows[22] = _status_sgr(_statusLine1());
             _rows[23] = _status_sgr(_statusLine2());
-            if (!_flush_screen_in_progress()) status_cursor_after_bot(previous, _rows.slice(22), game.disp?.botlx);
+            if (!_flush_screen_in_progress()) Display.status_cursor_after_bot(previous, _rows.slice(22), game.disp?.botlx);
             game._screen_output = _rows.join('\n');
         }
     }
@@ -452,7 +452,7 @@ export async function bot() {
         game._statusHilitesResetNow = false;
         if (_threeStatusLines() && !_flush_screen_in_progress()) {
             const previous = String(game._screen_output || '').split('\n');
-            if (previous.length === 24) status_cursor_after_bot(previous,
+            if (previous.length === 24) Display.status_cursor_after_bot(previous,
                 _statusRows3().map(row => _status_sgr(row)), game.disp.botlx);
         }
     }
@@ -563,7 +563,7 @@ export function timebot() {
         const oldTime = g._blTimeBank?.shown;
         _bl_time_bank_store(false);
         if (ttyValid && oldTime !== g._blTimeBank?.shown)
-            status_cursor_after_time(oldTime);
+            Display.status_cursor_after_time(oldTime);
         _status_note_pushed_time();
         /* stat_update_time() -> tty_status_update(BL_TIME) writes only the T:
          * field; over rows cls() blanked (and bot() declined, botl.c:259) it is

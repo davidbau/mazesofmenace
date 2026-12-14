@@ -184,7 +184,8 @@ export function enableOptions(environment, layouts) {
     environment.commandBindingLayout = key => {
         if (key === 32) return 'space';
         const ascii = key & 127;
-        if (cmd.num_pad && ![26,90,122].includes(ascii)) {
+        // Meta-Ctrl-Y, Meta-Y and Meta-y swap with Z but are never keypad directions.
+        if (cmd.num_pad && ![26,90,122].includes(ascii) && ![153,217,249].includes(key)) {
             if (key === 176 && cmd.pcHack_compat) return 'pc meta-0';
             if (cmd.phone_layout && '123789'.includes(String.fromCharCode(ascii))) return 'phone digit';
             return 'keypad';
@@ -249,24 +250,33 @@ export function enableOptions(environment, layouts) {
                     menu_objsyms:flags.menuobjsyms, menu_headings:[flags.menu_headings.color,flags.menu_headings.attr].join(),
                     statuslines:flags.wc2_statuslines===3, petattr:flags.wc2_petattr,
                     number_pad, fruit:memory.readString(fruitName), pickup_types:memory.readString(f.pickup_types.address),
-                    pickup_burden:f.pickup_burden, dropped_nopick:f.nopick_dropped, pickup_thrown:f.pickup_thrown,
-                    pickup_stolen:f.pickup_stolen, price_quotes:flags.pricequotes, cmdassist:flags.cmdassist,
-                    fireassist:flags.fireassist, autodig:f.autodig, autoopen:f.autoopen, autoquiver:f.autoquiver,
-                    pushweapon:f.pushweapon, time:f.time, showexp:f.showexp, color:flags.wc_color
+                    pickup_burden:f.pickup_burden
                 });
+                // These can change outside the menu or are restored separately from the public flags.
+                const indirect = ('autopickup autodescribe whatis_menu whatis_moveskip perm_invent '
+                    + 'ascii_map bgcolors guicolor null sounds tiled_map wraptext idlecheckpoint').split(' ');
+                const initialValues = environment.booleanOptionValues();
                 const configured = menu(pad), duration = flags.hilite_delta;
                 environment.statusDurationReset = () => duration !== 3n && flags.hilite_delta === 3n;
-                environment.menuChanges = () => {
+                environment.menuChanges = tutorial => {
                     let changes;
-                    const now = menu(layout());
+                    const now = menu(layout()), values = environment.booleanOptionValues();
+                    for (const [i,name] of optionNames.entries()) if (values[i] !== initialValues[i] && !indirect.includes(name)
+                        && !(tutorial && ['lit_corridor','mention_decor','mention_walls'].includes(name))
+                        && !(i===L.opt_mention_decor && initial[i])
+                        && !(i===L.opt_menucolors && flags.use_menu_color && environment.resolve('count_menucolors')())
+                        && memory.view.getInt32(optionTable+i*optionLayout.size+optionLayout.fields.setwhere.offset,true) === L.set_in_game)
+                        (changes ??= {})[name] = true;
                     for (const name in configured) if (now[name] !== configured[name]) (changes ??= {})[name] = true;
+                    // Setting petattr also changes highlighting without selecting hilite_pet.
+                    if (changes?.petattr) delete changes.hilite_pet;
                     return changes;
                 };
                 environment.changedConfigOptions = repeated => optionNames.filter((name,i) =>
                     (!initial[i] || name===repeated) && memory.HEAPU8[marks+i]);
                 const go = nativeViews.record('struct instance_globals_o', environment.requireGlobal('go'));
                 const initiallyFromFile = go.opt_from_file;
-                const usesParser = i => !memory.HEAPU8[optionTable+i*optionLayout.size+optionLayout.fields.has_handler.offset];
+                const usesParser = i => i === L.opt_pickup_types || !memory.HEAPU8[optionTable+i*optionLayout.size+optionLayout.fields.has_handler.offset];
                 environment.missingOptionParse = (names,toggles) => initiallyFromFile && !go.opt_from_file
                     && !optionNames.some((name,i) => (names ? names.includes(name) : toggles?.[name]!=null) && usesParser(i));
                 environment.needsExplicitOptionMarks = toggles => toggles && optionNames.some((name,i) =>

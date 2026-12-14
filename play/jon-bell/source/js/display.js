@@ -17,7 +17,7 @@
 //     and displayed_glyph_descriptor(loc) feed presentationDocument() in js/livesnap.js;
 //     painted_blank() marks colored/inverse blanks; topline_started() files message metadata.
 //   - Undo perf: cached paint cells carry `IMMUTABLE` (js/state.js) for reference sharing.
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot, IMMUTABLE } from './state.js';
 import { SYM_PCHAR, PARKEDMONSTER, COPYRIGHT_BANNER_C } from './const.js';
@@ -2621,7 +2621,6 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     const cmapOverride = cmapIndex >= 0
         && game.go.ov_primary_syms[cmapIndex === 20 && !game._symsetDarkroomPending
             ? (_darkroom_alias_blank() ? SYM_OFFSETS.X : 19) : cmapIndex];
-    const _ovCmap = cmapOverride && cmap == null ? _default_cmap_at(loc, ch, loc.disp_glyph_color) : cmap;
     /* C display.c:2653,2864: stomach cells use showsyms for every set,
      * including the hand-modelled IBM/DEC sets and SYMBOLS overrides. */
     const rogueOverride = rogue_graphics() && (gs.symset?.[1]?.name
@@ -2807,17 +2806,19 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_cls = cls;
     loc.disp_unmapped = undefined; // painted on this level; see goto_level's gbuf carry
     // C's gbuf retains glyph identity even when colors are disabled.
-    loc.disp_cmap = cls === GLYPHCLS_CMAP ? _ovCmap
+    loc.disp_cmap = cls === GLYPHCLS_CMAP ? (cmapOverride ? cmapIndex : cmap)
         : cls === GLYPHCLS_ENGR ? (loc.typ === CORR ? 24 : 21) : null;
     loc.disp_mon_pm = cls === GLYPHCLS_SWALLOW ? monGlyph
         : cls === GLYPHCLS_MON && monGlyph >= 0 ? glyph_to_mon(monGlyph) : null;
     if (cls === GLYPHCLS_SWALLOW) loc.disp_swallow_sym = cmap; // C's gbuf names the species and stomach symbol.
     const monOffset = monGlyph - loc.disp_mon_pm;
-    loc.disp_mon_female = cls === GLYPHCLS_MON && [GLYPH_MON_FEM_OFF, GLYPH_PET_FEM_OFF, GLYPH_DETECT_FEM_OFF, GLYPH_RIDDEN_FEM_OFF].includes(monOffset);
     // display.h:554-565: normal, pet, detected and ridden glyphs have
     // distinct offsets even when their terminal symbol and color agree.
-    loc.disp_mon_kind = cls !== GLYPHCLS_MON ? null : monOffset >= GLYPH_RIDDEN_MALE_OFF ? 'ridden'
+    const monKind = cls !== GLYPHCLS_MON ? null : monOffset >= GLYPH_RIDDEN_MALE_OFF ? 'ridden'
         : monOffset >= GLYPH_DETECT_MALE_OFF ? 'detected' : monOffset >= GLYPH_PET_MALE_OFF ? 'pet' : 'normal';
+    // Species zero gives the base offset of the female glyphs for this kind.
+    loc.disp_mon_female = cls === GLYPHCLS_MON && monOffset === _monster_glyph_id(0, true, monKind);
+    loc.disp_mon_kind = monKind;
     // C gbuf keeps the trap identity even when no ftrap node exists.
     loc.disp_trap_type = cls === GLYPHCLS_TRAP ? trapType : null;
     /* C's display buffer retains the full glyph number.  Object farlook needs
@@ -5686,10 +5687,9 @@ export async function level_transition_arrival_more(msg, oldPaint) {
             r1whole: _frame.r1whole,
             r1physical: _frame.r1physical,
         };
-        g._moreRngMark = _frame.rngMark ?? null;
-        g._moreMoves = _frame.turn;
+        mark_more(_frame);
         const _morc = await _topl_more(_pg);
-        g._moreRngMark = g._moreMoves = null;
+        clear_more_mark();
         if (_morc === 27) {
             /* wintty.c:2277-2283: a LATER urgent message clears WIN_STOP and
              * wipes the window, so paging resumes from it (placebc_core's
@@ -10264,7 +10264,7 @@ function _buildScreenOutput() {
          * topl.c:331-332 wraps only BEFORE writing the next character. */
         if (promptLine.includes('\n') || _topl_visualLen(promptLine) > TOPL_CO - 1) {
             _buildScreenOutputWithMoreRows(_topl_hardwrap(promptLine));
-            if (game._importedMessageWindow)
+            if (game._importedPresentation?.messageWindow)
                 display.setCursor(game.u.ux - 1, map_curs_row(game.u.uy));
             return;
         }
@@ -12558,6 +12558,16 @@ export function _defer_until_more_dismissed(fn) {
         pushRngLogEntry(`^topl_more_queue[count=${game._deferred_post_more.length|0}]`);
 }
 
+// The adapter reports the turn and RNG position of the message that raised
+// this page. Leave them in place until the caller resumes after dismissal.
+function mark_more(frame) {
+    game._moreRngMark = frame?.rngMark ?? null;
+    game._moreMoves = frame?.turn;
+}
+function clear_more_mark() {
+    game._moreRngMark = game._moreMoves = null;
+}
+
 // C ref: win/tty/topl.c more() — display "<topline>--More--", wait for a dismiss
 // key, consuming (but ignoring) any non-dismiss keys.  No RNG is consumed.
 async function _topl_more(committed, dismissMore) {
@@ -13485,10 +13495,9 @@ export async function force_more(committed, dismissMore, alreadyPainted = false,
          * C blocks INSIDE the pline that raised this page, so a recording that
          * ends here drew nothing past it (runSegment trims to the mark). */
         const rngFrame = _fbFrame?.rngMark != null ? _fbFrame : _nextPlineFrame ? _pf : null;
-        g._moreRngMark = rngFrame?.rngMark ?? null;
-        g._moreMoves = rngFrame?.turn;
+        mark_more(rngFrame);
         _morc = await _topl_more(_pages[i], dismissMore);
-        g._moreRngMark = g._moreMoves = null;
+        clear_more_mark();
         if (_usePlineFrame || _fbFrame || _staleSnap || _ownFlushSuperseded) g._paintedSnapshot = _sv;
         if (_morc === 27 && i === _pages.length - 2 && _pages[i + 1] === 'You die...'
             && _pages[i].length + 2 + _pages[i + 1].length >= TOPL_LIMIT) {
@@ -14050,11 +14059,9 @@ export async function occupation_force_more(committed, frame, framesMoves, frame
                               botl: plineFrame.botl, r1whole: plineFrame.r1whole,
                               r1physical: plineFrame.r1physical };
     // C blocks inside the incoming pline, before later occupation turns.
-    const incoming = plineContext?.frame || plineFrame;
-    g._moreRngMark = incoming?.rngMark ?? null;
-    g._moreMoves = incoming?.turn;
+    mark_more(plineContext?.frame || plineFrame);
     const morc = await _topl_more(committed);
-    g._moreRngMark = g._moreMoves = null;
+    clear_more_mark();
     // Page-cleanup: drop the snapshot we installed (so the post-dismiss render uses the
     // live buffer), matching flush_screen's post-more() snapshot drop.  Leave any
     // pre-existing snapshot we did not install alone.
@@ -14349,10 +14356,9 @@ async function _flush_screen_body(mode, repaint = true) {
             && !(_topl_joins_for(fullTopl) || []).some((j) => j > consumed && j < consumed + committed.length);
         const rngFrame = _forcedFrame?.rngMark != null ? _forcedFrame
             : (_plineFrameRaisedPage || _ownWrapPage) ? plineFrame : null;
-        game._moreRngMark = rngFrame?.rngMark ?? null;
-        game._moreMoves = rngFrame?.turn;
+        mark_more(rngFrame);
         const _morc = await _topl_more(committed);
-        game._moreRngMark = game._moreMoves = null;
+        clear_more_mark();
         const _late = game._flushLateMsgs;
         game._flushLateMsgs = null;
         if (_late && _late.length) {
@@ -14855,15 +14861,10 @@ function _flush_screen_repaint(mode) {
     // and the cursor it leaves behind are the same statement.
     // display.c:2326-2330: a flush without writes or curs_on_u leaves the
     // terminal cursor where the previous print put it.
-    const writtenCursor = _forcedCurs || _last_flush_status_end || (!mode && previousCursor);
-    if (writtenCursor && !mode) {
-        const disp = game?.nhDisplay;
-        if (disp) {
-            disp.cursorCol = writtenCursor[0];
-            disp.cursorRow = writtenCursor[1];
-        }
-    }
-    if (_forcedCurs || _last_flush_status_end || mode) {
+    const writtenCursor = _forcedCurs || _last_flush_status_end;
+    const disp = game?.nhDisplay;
+    if (!mode && disp) [disp.cursorCol, disp.cursorRow] = writtenCursor || previousCursor;
+    if (writtenCursor || mode) {
         note_pline_cursor(false);
         ttyCursor.hadTopline = !String(game._screen_output).startsWith('\n');
     }
@@ -15280,7 +15281,7 @@ export async function debugpline(filename, fmt, ...args) {
 /* Deferred paint can file several logical plines after their originating turns.
  * Match the start of each filed buffer against the queued pline starts; joined
  * lines retain the first message's move. Prompts/history-only lines stay null. */
-const _match_start = (line) => (s) => line === s.text || line.startsWith(s.text + '  ');
+export const matches_start = (line) => (s) => line === s.text || line.startsWith(s.text + '  ');
 export function message_started(text, move = game.moves, semanticText) {
     (game._messageStarts ??= []).push({ text: String(text), move, ...semanticText != null && { semanticText } });
 }
@@ -15304,13 +15305,13 @@ export function checkpoint_topline() {
     const text = pages.at(-1);
     g._ckptToplSlot = (g.flags.ins_chkpt ?? true) ? text || null : null;
     g._ckptToplHistoryLength = h.length + (text ? pages.length - 1 - pages.lastIndexOf(last) : 0);
-    const start = (g._messageStarts ?? []).find(_match_start(text));
+    const start = (g._messageStarts ?? []).find(matches_start(text));
     g._ckptToplMove = start ? start.move : last === text ? g._msg_moves.at(-1) : g._topl_move;
 }
 export function topline_started(move = game._topl_move) {
     const g = game, moves = (g._msg_moves ??= []), hist = _msg_history_arr(), starts = g._messageStarts ?? [];
     while (moves.length < hist.length) {
-        const line = hist[moves.length], i = starts.findIndex(_match_start(line));
+        const line = hist[moves.length], i = starts.findIndex(matches_start(line));
         if (i < 0) moves.push(g._topl_move ?? null);
         else {
             moves.push(starts[i].move);

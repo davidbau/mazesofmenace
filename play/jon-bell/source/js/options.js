@@ -33,7 +33,7 @@ import { optfn_suppress_alert_set } from './feature_alert.js';
 import { optfn_number_pad_set, set_misc_menu_command } from './cmd_config.js';
 import { parseautocomplete } from './cmd.js';
 import { config_error_add } from './cfgfiles.js';
-import { ext_mods_option, ext_listing, ext_enabled } from './ext_host.js';
+import { ext_mods_option, ext_listing, ext_enabled } from './ext.js';
 import { nh_basename } from './files.js';
 import { gr as roleGlobals } from './roles.js';
 import { str2role, str2race, str2gend, str2align, setrolefilter, rolefilterstring } from './role.js';
@@ -1520,9 +1520,10 @@ export function parseNethackrc(rc, only = null) {
                 if (menunegated && menuval) {
                     config_error_add('The perminv_mode option may not both have a value and be negated.');
                 } else if (menuval) {
+                    const modes = perminv_modes.map(mode => mode?.[1] && mode.slice(0, 2));
                     const op = menuval.toLowerCase();
-                    const mode = perminv_choices.findIndex((names, i) => names
-                        && (names[0].startsWith(op) || names[1].startsWith(op) || op[0] === String(i)));
+                    const mode = modes.findIndex((names, i) => names
+                        && (names.some(n => n.startsWith(op)) || op[0] === String(i)));
                     if (mode < 0)
                         config_error_add("Unknown %s parameter '%s'", 'perminv_mode', menuval);
                     result.iflags.perminv_mode = mode < 0 ? 0 : mode;
@@ -4516,7 +4517,9 @@ export async function handler_pickup_burden(preserveStatus = false) {
     if (count > 0) (game.flags ||= {}).pickup_burden = picks[0] - 1;
 }
 
-/* C options.c:225-240 perminv_modes[], including saved TTY_PERM_INVENT modes. */
+/* C options.c:225-240 perminv_modes[]: name, alias, description.
+ * Grid modes can appear in saves. A missing alias excludes them from
+ * both this build's option parser and its interactive menu. */
 const perminv_modes = [
     ['none', 'off', 'no permanent inventory window'],
     ['all', 'on', 'all inventory except for gold'],
@@ -4527,9 +4530,6 @@ const perminv_modes = [
     null,
     ['in-use', 'inuse-only', 'subset: items currently in use'],
 ];
-
-// This tty build describes saved grid modes but does not offer them as choices.
-const perminv_choices = perminv_modes.map((mode, i) => i === 5 || i === 6 ? null : mode);
 
 /* C options.c:3115-3133 optfn_perminv_mode(get_val); `op` is null when
  * handler_perminv_mode() reports the mode it has just set. */
@@ -4545,7 +4545,11 @@ export function perminv_mode_val(op) {
 async function handler_perminv_mode(preserveStatus = false) {
     const fl = game.iflags, oldPi = fl.perminv_mode | 0, oldOn = !!fl.perm_invent;
     const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
-    perminv_choices.forEach((mode, i) => mode && m.add_menu(i + 1, mode[0][0], ATR_NONE, (fl.menu_tab_sep ? mode[0] + '\t' : mode[0].padEnd(11)) + mode[2], false, i === oldPi, String(i)));
+    perminv_modes.forEach((mode, i) => {
+        if (!mode?.[1]) return;
+        const [name, , description] = mode;
+        m.add_menu(i + 1, name[0], ATR_NONE, (fl.menu_tab_sep ? name + '\t' : name.padEnd(11)) + description, false, i === oldPi, String(i));
+    });
     m.end_menu('Choose permanent inventory mode:');
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count < 0) return; /* ESC */

@@ -1,4 +1,3 @@
-import * as ext from './ext.js';
 // @ts-nocheck
 import { There, pline_The } from './pline.js';
 // polyself.c — hero polymorph (poly_self / polyself / polymon / newman / set_uasmon).
@@ -45,6 +44,7 @@ import { newhp, newpw } from './exper.js';
 import {
     find_ac, donning, encumber_msg, Shield_off, Armor_gone, Boots_off, Blindf_off, Cloak_off, Gloves_off, Helmet_off, worn_invent_obj, cancel_don,
 } from './do_wear.js';
+import { is_flimsy } from './do_wear.js';
 import { could_twoweap, yname, You_cant, youhiding_enlightenment } from './cmd.js';
 import { useup } from './invent.js';
 import { surface, ceiling } from './dungeon.js';
@@ -1126,12 +1126,6 @@ const _lays_eggs = (ptr) => ((ptr.mflags1 | 0) & M1_OVIPAROUS) !== 0;
 const _eggs_in_water = (ptr) => _lays_eggs(ptr) && (ptr.mlet | 0) === S_EEL_LET && _is_swimmer(ptr);
 const _is_vampire = (ptr) => (ptr.mlet | 0) === S_VAMPIRE_LET;
 
-/* C obj.h:418 is_flimsy(otmp) — oc_material <= LEATHER (== 5) or rubber hose. */
-function is_flimsy(otmp) {
-    const RUBBER_HOSE = 78;
-    const LEATHER = 7;
-    return ext.material(otmp) <= LEATHER || (otmp.otyp | 0) === RUBBER_HOSE;
-}
 /* C objects.h oc_skill range P_SHORT_SWORD(4)..P_SABER(10) within WEAPON_CLASS. */
 function is_sword(otmp) {
     const WEAPON_CLASS = 2;

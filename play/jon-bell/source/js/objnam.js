@@ -8,7 +8,7 @@ import { is_flammable as _is_flammable, is_rottable as _is_rottable } from './mk
 import { is_rustprone as _is_rustprone, is_corrodeable as _is_corrodeable, is_crackable as _is_crackable, is_damageable as _is_damageable } from './mklev.js';
 import { ARMOR_CLASS, TOOL_CLASS, WEAPON_CLASS } from './const.js';
 import { stateRoot } from './state.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { is_unpaid, unpaid_cost, get_cost_of_shop_item, record_price_quote, append_price_quote, currency, obfree, delete_contents } from './shk.js';
 import { alter_cost, shk_your } from './shk.js'; // C do_name.c:410
 import { lookup_novel, mon_pmname } from './do_name.js';

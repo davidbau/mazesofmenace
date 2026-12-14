@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 // @ts-nocheck
 /* js/mhitm.js — passive() hero-side passive counterattack dispatcher.
  * C ref: nethack-c/src/uhitm.c:5866-6121 passive()

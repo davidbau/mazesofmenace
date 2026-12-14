@@ -1,4 +1,4 @@
-import { object_material, ext_attack_refused, Is_container } from './ext_host.js';
+import { material, attack_refused, Is_container } from './ext.js';
 // @ts-nocheck
 // muse.js — monsters using objects: the OFFENSIVE half of muse.c.
 // C ref: nethack-c-v5/upstream/src/muse.c
@@ -269,7 +269,7 @@ export async function mplayhorn(mtmp, otmp, self) {
  * target on the beam.  mtmp is &gy.youmonst when the beam is hitting the hero.
  * Only the WAN_STRIKING case is ported. */
 async function mbhitm(mtmp, otmp) {
-    if (!is_youmonst(mtmp) && await ext_attack_refused(mtmp, 'magic:wand', false)) return 0; /* muse.c:1597 */
+    if (!is_youmonst(mtmp) && await attack_refused(mtmp, 'magic:wand', false)) return 0; /* muse.c:1597 */
     let tmp, tgt_x = 0, tgt_y = 0;
     let reveal_invis = false, learnit = false;
     const hits_you = is_youmonst(mtmp);
@@ -1763,7 +1763,7 @@ export function find_misc(mtmp) {
                          * material == IRON (objclass.h IRON = 11) */
                         const armf_ws = which_armor(mtmp, W_ARMF);
                         if (t.ttyp === POLY_TRAP
-                            && !(armf_ws && object_material(armf_ws) === 11)) {
+                            && !(armf_ws && material(armf_ws) === 11)) {
                             game.trapx = xx;
                             game.trapy = yy;
                             game.has_misc = MUSE_POLY_TRAP;
@@ -3085,7 +3085,7 @@ export async function use_misc(mtmp) {
                 await pline_The("whip slips free.");
                 return 1;
             } else if (where_to === 3 && mon_hates_silver(mtmp)
-                       && object_material(obj) === SILVER) {
+                       && material(obj) === SILVER) {
                 where_to = 2;
             }
             await remove_worn_item(obj, false);

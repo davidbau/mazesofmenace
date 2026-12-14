@@ -1,7 +1,7 @@
 // @ts-nocheck
 // teleport.c — collect_coords, enexto_core (C ref: teleport.c:86-275, 578-713).
 // @ts-nocheck — js sibling imports.
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { BOULDER } from './const.js';
 import { pushRngLogEntry } from './rng.js';
 import { rn2, rnd } from './rnd.js';

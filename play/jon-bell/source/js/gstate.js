@@ -6,6 +6,14 @@ import {FIRST_AMULET, LAST_AMULET, FIRST_REAL_GEM, LAST_REAL_GEM,
 import { resetStatics } from './statics.js';
 import { MAXNROFROOMS } from './const.js';
 export let game = {};
+
+/** Nodes of a linked list in head-first order. */
+export function listNodes(head, next = 'next') {
+    const nodes = [];
+    for (let n = head; n; n = n[next]) nodes.push(n);
+    return nodes;
+}
+
 // C ref: include/flag.h:30-33
 //     #define wizard  flags.debug
 //     #define discover flags.explore

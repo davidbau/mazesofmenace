@@ -1,4 +1,4 @@
-import { object_material as _oc_material_dip, ext_obj } from './ext_host.js';
+import { material as _oc_material_dip, ext_obj } from './ext.js';
 // @ts-nocheck
 // potion.js — Potion subsystem + fountain interactions.
 // C ref: nethack-c/src/potion.c, nethack-c/src/fountain.c

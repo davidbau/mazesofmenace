@@ -1,4 +1,4 @@
-import * as ext from './ext.js';
+import ext from './ext.js';
 // @ts-nocheck
 import { pline_mon } from './pline.js';
 import { ledger_no } from './dungeon.js';

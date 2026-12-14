@@ -1,4 +1,4 @@
-import { pline_started, msgtype_suppressed, msgtype_is_stop, _pline_stop } from './display.js';
+import * as Display from './display.js';
 // region.js — port of nethack-c/src/region.c (scaffold: functions are added here
 // Phase II Livesnap & undo hooks (FIELDS.md 9.7):
 //   - `stateRoot()` snapshots `[svn, gr, gm, svm, gg]` for undo/resetState.
@@ -154,14 +154,14 @@ function u_at(x, y) {
 function region_pline_sync(msg) {
     const g = game;
     if (!g || !msg) return;
-    if (msgtype_suppressed(msg)) return;
+    if (Display.msgtype_suppressed(msg)) return;
     if (g.vision_full_recalc)
         vision_recalc(0);
     pline_flush_point();
     /* C ref: pline.c:282 — gp.prevmsg is refreshed by every shown pline, so a
      * later Norep() of different text (fumaroles' "You hear a whoosh!") is not
      * suppressed against a stale earlier copy. */
-    pline_started(msg);
+    Display.pline_started(msg);
     /* topl.c:257 skip = (flags & (WIN_STOP|WIN_NOSTOP)) == WIN_STOP: after an ESC
      * at a --More-- the message updates gt.toplines but is never drawn. */
     if (g._topl_win_stop) {
@@ -771,7 +771,7 @@ async function region_pline_vision_first(msg) {
     while (game._mentionMapPending)
         await game._mentionMapPending;
     region_pline_sync(msg);
-    if (msgtype_is_stop(msg) && !msgtype_suppressed(msg)) await _pline_stop();
+    if (Display.msgtype_is_stop(msg) && !Display.msgtype_suppressed(msg)) await Display._pline_stop();
 }
 export async function run_regions() {
     let i, j, k;

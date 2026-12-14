@@ -146,12 +146,12 @@ function defaultLocation() {
     loc.glyph_symidx = -1; // S_* symbol index
     loc.remembered_glyph = undefined; // { ch, color, decgfx, symidx }
     // Reserve the remaining paint fields before deriving the copy layout.
-    for (const field of `disp_glyph_color disp_glyph_ch
-        disp_glyph_decgfx disp_glyphmap_color disp_cls disp_cmap disp_warning_level disp_mon_pm disp_mon_kind
-        disp_mon_female disp_obj_corpsenm disp_obj_otyp disp_obj_pile disp_obj_female disp_obj_mod_id
-        disp_trap_type disp_ttychar disp_framed disp_nul_gbuf disp_gnew_epoch disp_unmapped disp_flush_epoch
-        disp_forced_epoch disp_flushed_cell disp_capture_cell disp_capture_cache disp_swallow_sym lastseentyp`.split(/\s+/))
-        loc[field] = undefined;
+    for (const field of `glyph_color glyph_ch glyph_decgfx glyphmap_color cls cmap
+        warning_level mon_pm mon_kind mon_female obj_corpsenm obj_otyp obj_pile obj_female obj_mod_id
+        trap_type ttychar framed nul_gbuf gnew_epoch unmapped flush_epoch forced_epoch
+        flushed_cell capture_cell capture_cache swallow_sym`.split(/\s+/))
+        loc['disp_' + field] = undefined;
+    loc.lastseentyp = undefined;
     return loc;
 }
 const DEFAULT_LOC = defaultLocation();
@@ -159,7 +159,7 @@ const DEFAULT_LOC = defaultLocation();
 // once, as below, so undo does not do dynamic lookups for every map cell.
 const LOCATION_FIELDS = Object.keys(DEFAULT_LOC);
 const copyLocation = Function('d', 's', LOCATION_FIELDS
-    .map(key => `d.${key} = s.${key};`).join('') + 'return d;');
+    .map(key => `d.${key} = s.${key};`).join(''));
 export function Location(s) {
     copyLocation(this, s || DEFAULT_LOC);
 }

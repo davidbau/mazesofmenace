@@ -1,4 +1,4 @@
-import { remember_stopped_toplines, checkpoint_topline, topline_started } from './display.js';
+import * as Display from './display.js';
 // Phase II game-loop hooks (FIELDS.md, API.md Section 3):
 //   - Livesnap resume guards: js/livesnap.js importPortableSave() sets `game.context.move = 0` and
 //     `game.program_state.resumed_at_prompt = true`; faithful_input_redraw() immediately clears
@@ -8,7 +8,7 @@ import { remember_stopped_toplines, checkpoint_topline, topline_started } from '
 //     and flushes the screen (`flush_screen(1)`) only when at least one listener is registered.
 import { reroll_menu } from './invent.js';
 import { tty_cliparound } from './display.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { historyRequested } from './undo.js';
 import { u_init_inventory_attrs } from './u_init.js';
 import { nhlib_com_pager_rng } from './nhlib.js';
@@ -574,7 +574,7 @@ export async function newgame() {
     }
     // The insurance checkpoint follows the legacy synopsis and copies its
     // standing line without advancing the tty ring (even if greetings hide).
-    checkpoint_topline();
+    Display.checkpoint_topline();
     // C allmain.c:835-836 — elapsed play starts after the introduction.
     g.urealtime = { realtime: 0, start_timing: getnow(), finish_time: 0 };
     // C ref: allmain.c:840 — useful data now exists (impossible() reads this).
@@ -730,7 +730,7 @@ export async function newgame() {
             .filter(m => msgtype_type(m) !== 'hide');
         if (startupMsgs.length) {
             g._prevmsg = startupMsgs.at(-1);
-            topline_started(g.moves);
+            Display.topline_started(g.moves);
         }
         if (tutorialNoticeBeforePreamble)
             deferredPreambleParts = preambleMsgs.filter(m => msgtype_type(m) !== 'hide');
@@ -2020,7 +2020,7 @@ async function eat_occupation_turn() {
         const partUrgent = (_fromPreEat && preEatUrgent.has(part))
             || (g._topl_urgent_marks || []).includes(part);
         if (partUrgent && g._topl_win_stop) {
-            remember_stopped_toplines(); // C wintty.c:2347-2348 clears and remembers it.
+            Display.remember_stopped_toplines(); // C wintty.c:2347-2348 clears and remembers it.
             g._topl_win_stop = false;
             g._topl_win_stop_buf = null;
             _committed = '';
@@ -3377,14 +3377,16 @@ async function moveloop_core_faithful() {
         await flush_screen(1);
         return;
     }
-    return await moveloop_command_faithful(preMoveUz, _learnBegunEarlier);
+    return await moveloop_command_faithful(preMoveUz, undefined, _learnBegunEarlier);
 }
 
 // A rewind resumes directly at rhack with the saved message. A fresh turn
 // first continues any ongoing study, or prepares to read or repeat a command.
-async function moveloop_command_faithful(preMoveUz, _learnBegunEarlier, _preRhackMsg, resuming = false) {
+async function moveloop_command_faithful(preMoveUz, _preRhackMsg, _learnBegunEarlier, resuming = false) {
     const g = game;
-    let _occInsteadOfRhack = false, _countRepeatInsteadOfRhack = false;
+    // A rewind can only land on the input path. A fresh turn can
+    // instead advance an occupation or the tail of a counted command.
+    let action = 'command';
     if (!resuming) {
         // Continue an existing study before reading another key.
         // A study begun by the COUNTED-REPEAT dispatch (allmain.c:530
@@ -3421,21 +3423,22 @@ async function moveloop_command_faithful(preMoveUz, _learnBegunEarlier, _preRhac
         // C ref: allmain.c:543-558 — a pending occupation (autodig's set_occupation(dig)
         // started inside the counted-move repeat loop) runs INSTEAD of rhack; no key is
         // read.  The dig driver below then plays that occupation turn.
-        _occInsteadOfRhack = (g.occupation === dig || g.occupation === 'engrave') && (g.multi | 0) >= 0;
+        const _occInsteadOfRhack = (g.occupation === dig || g.occupation === 'engrave') && (g.multi | 0) >= 0;
         // C ref: allmain.c:573-599 — a counted command whose eat occupation has now
         // ended (the early return at :557 above leaves gm.multi > 0) takes the
         // `gm.multi > 0` repeat branch of THIS invocation instead of reading a key:
         // lookaround(), --multi, rhack(cmd_key).  The head world block above already
         // ran, so the repeat loop below must not run another.
-        _countRepeatInsteadOfRhack = !_occInsteadOfRhack && !g.occupation
+        const _countRepeatInsteadOfRhack = !_occInsteadOfRhack && !g.occupation
             && (g.multi | 0) > 0 && !g.context.mv && !g.context.run
             && !!g._eatCountRepeat;
         if (_countRepeatInsteadOfRhack) {
+            action = 'repeat';
             g._eatCountRepeat = false;
             g.context.move = 0;
-        }
+        } else if (_occInsteadOfRhack) action = 'occupation';
     }
-    if (!_occInsteadOfRhack && !_countRepeatInsteadOfRhack) {
+    if (action === 'command') {
         g._undoCommand = [true, preMoveUz, _preRhackMsg, _learnBegunEarlier];
         await rhack(0, resuming);
     }
@@ -3446,7 +3449,7 @@ async function moveloop_command_faithful(preMoveUz, _learnBegunEarlier, _preRhac
     if (g.u?.utotype && !historyRequested()) {
         await deferred_goto();
     }
-    if (g.context?.move && !_occInsteadOfRhack) {
+    if (g.context?.move && action !== 'occupation') {
         // C ref: win/tty/topl.c — the command's own pline stays on the topline
         // until the next tty_nhgetch.  In the common time-consuming-command case
         // the per-turn movemon plines of the NEXT turn replace it, so we clear it
@@ -3565,7 +3568,7 @@ async function moveloop_command_faithful(preMoveUz, _learnBegunEarlier, _preRhac
     // ===================== go.occupation DRIVER — DIG (faithful) =====================
     // C allmain.c:558: end-turn callbacks follow command and vision effects,
     // before the next invocation's occupation/world block.
-    if (!_occInsteadOfRhack && !_countRepeatInsteadOfRhack)
+    if (action === 'command')
         await end_turn_callbacks();
     // C ref: allmain.c:543-558 — when gm.multi>=0 and go.occupation is set, C's
     // outer for(;;) re-enters moveloop_core, runs the FULL per-turn world block,
@@ -5249,7 +5252,7 @@ async function moveloop_command_faithful(preMoveUz, _learnBegunEarlier, _preRhac
      * moveloop_core pass, which runs the occupation before rhack() reads a key. */
     let occContinue = false;
     const _resumeAfterOcc = !!g._ff_input_tail_done && !g.occupation && !(g.context && g.context.move);
-    let _resumeIterTailOwed = _countRepeatInsteadOfRhack || _resumeAfterOcc;
+    let _resumeIterTailOwed = action === 'repeat' || _resumeAfterOcc;
     if (_resumeAfterOcc && (g.multi | 0) > 0)
         g._ff_input_tail_done = false;
     while ((g.multi | 0) > 0 || occContinue) {
@@ -5633,13 +5636,13 @@ export async function moveloop_core(resumeAfterRewind = false, cancelledExtcmd =
     }
     try {
         // Both command paths save their locals in _undoCommand just
-        // before rhack. Resume at input, skipping the turn setup and
+        // before rhack, in parameter order with the path flag first.
+        // Resume at input, skipping the turn setup and
         // deferred actions that already ran before the checkpoint.
         if (resumeAfterRewind) {
-            const [faithful, preMoveUz, message, _learnBegunEarlier] = game._undoCommand;
-            return faithful
-                ? await moveloop_command_faithful(preMoveUz, _learnBegunEarlier, message, true)
-                : await moveloop_command(preMoveUz, message, true);
+            const [faithful, ...args] = game._undoCommand;
+            const resume = faithful ? moveloop_command_faithful : moveloop_command;
+            return await resume(...args, true);
         }
         if (await moveloop_core_impl(cancelledExtcmd)) return await moveloop_core_faithful();
         return;

@@ -19,7 +19,7 @@
 // General multi-page overlay dismissal remains separate work.
 import { game } from './gstate.js';
 import { overlay_flushed_cells } from './display.js';
-import { menu_entry_page, menu_item_marker } from './display.js';
+import * as Display from './display.js';
 import { PICK_ONE } from './const.js';
 import { nhgetch } from './input.js';
 /* C ref: wintty.c:1704 MENU_SEARCH → tty_getlin("Search for:", tmpbuf), and
@@ -240,7 +240,7 @@ export class TtyMenu {
             /* C wintty.c:1386-1393,1477-1486 show_obj_syms: an unselected
              * entry's object glyph replaces the '-' of "x - ". */
             if (curr.glyph && !curr.selected && show_obj_syms(this.mlist.some(c => !c.aInt)))
-                text = text.slice(0, 2) + menu_item_marker(curr, 0, true) + text.slice(3);
+                text = text.slice(0, 2) + Display.menu_item_marker(curr, 0, true) + text.slice(3);
             lines.push(' ' + text);
         }
         return lines;
@@ -387,7 +387,7 @@ export class TtyMenu {
     }
 
     async select_menu(how) {
-        await menu_entry_page();
+        await Display.menu_entry_page();
         /* C wintty.c:1925-1937 tty_display_nhwindow: !menu_overlay forces
          * offx 0 for every menu, clearing the screen and using docrt on
          * dismissal even when the menu would otherwise fit in a corner. */

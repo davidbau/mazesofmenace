@@ -6,7 +6,7 @@
 // How the three type kinds are represented (and why they differ):
 //   - Monsters -> REAL species indexes starting at NUMMONS (383), appended to
 //     every per-species parallel table in MONSTER_COLUMNS and indexed in
-//     `ext_types.monsters[mndx]`.  Appending gives NetHack's field/flag tests
+//     `ext.types.monsters[mndx]`.  Appending gives NetHack's field/flag tests
 //     the overridden stats automatically while ensuring species-equality checks
 //     (e.g. touch_petrifies, gremlin water-split) never match a module type.
 //     G_NOGEN is set and G_GENO cleared so random spawns and genocide skip it.
@@ -20,11 +20,11 @@
 //     cost, material, invokable, fixed, holds, box) through `ext_obj(obj)` and
 //     `Is_box()`/`Is_container()` (ext_host.js).  This avoids resizing ~30
 //     per-otyp tables (12 of them fixed-length TypedArrays).  Stored by id in
-//     `ext_types.objects[spec.id]`.
+//     `ext.types.objects[spec.id]`.
 //   - Artifacts -> appended to objnam.js `ARTILIST` (1-based `oartifact` index
 //     after NROFARTIFACTS) and added to `ARTI_NOGEN` (`SPFX_NOGEN | SPFX_RESTR`)
 //     with `mod_id` linking back to the module object type.  Stored by id in
-//     `ext_types.artifacts[spec.id]`.
+//     `ext.types.artifacts[spec.id]`.
 //
 //   - Shared content across modules: a type with the same id and identical
 //     canonical JSON in two enabled modules is registered once with both module
@@ -49,7 +49,7 @@ import { MKOBJ_OC_CLASS } from './mkobj_data.js';
 import { colornames } from './coloratt.js';
 import { mstrength } from './mondata.js';
 import { NUMMONS, MONS, MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MATTK, MONS_MSOUND, MONS_PMNAMES, MONS_MCONVEYS } from './makemon.js';
-import { ext_types, emptyTypes, isString, intRange } from './ext_host.js';
+import ext from './ext.js';
 import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN } from './objnam.js';
 import './artifact.js';
@@ -88,9 +88,9 @@ function object_type(spec) {
         throw new Error(`${spec.id} may not be like ${spec.like}`);
     type.box = ['large box', 'chest'].includes(spec.like);
     if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
-        || OC_NAME.includes(type.name) || Object.values(ext_types.objects).some((other) => other.name === type.name)
+        || OC_NAME.includes(type.name) || Object.values(ext.types.objects).some((other) => other.name === type.name)
         || (spec.holds === false && !type.box)
-        || (spec.fixed !== undefined && !isString(/^[ -~]{1,80}$/)(spec.fixed)))
+        || (spec.fixed !== undefined && !ext.isString(/^[ -~]{1,80}$/)(spec.fixed)))
         type_error(spec.id);
     if (spec.material !== undefined) type.material = named(MATERIAL, spec.material, 'material');
     return type;
@@ -115,8 +115,8 @@ const MONSTER_COLUMNS = [
     col(corpsePack.cwt, 'weight'),
     col(corpsePack.cnutrit, 'nutrition'),
 ];
-const isPlain = isString(/^[ -9;-~]{1,40}$/);   // 1 to 40 printable characters, no ':'
-const within = (value, low, high) => value === undefined || intRange(value, low, high);
+const isPlain = ext.isString(/^[ -9;-~]{1,40}$/);   // 1 to 40 printable characters, no ':'
+const within = (value, low, high) => value === undefined || ext.intRange(value, low, high);
 const MONSTER_RANGES = [['level', 0, 49], ['speed', 0, 60], ['ac', -40, 10],
     ['magic_resistance', 0, 100], ['alignment', -20, 20], ['weight', 0, 30000], ['nutrition', 0, 30000]];
 const type_error = (id) => { throw new Error(`${id} has a field out of range or a name in use`); };
@@ -130,7 +130,7 @@ const default_name = (id) => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
 const color_of = (name) => colornames.find((entry) => entry.name === name && entry.color !== NO_COLOR)?.color
     ?? named({}, name, 'color');
 
-export const monster_named = id => Object.values(ext_types.monsters).find(type => type.id === id);
+export const monster_named = id => Object.values(ext.types.monsters).find(type => type.id === id);
 
 function monster_type(spec) {
     // Only native species (< NUMMONS) qualify as `like` templates (API.md Section 2).
@@ -163,7 +163,7 @@ function monster_type(spec) {
         throw new Error(`${spec.id} has too many attacks`);
     type.mattk = !spec.attacks ? MONS_MATTK[like] : Array.from({ length: NH.NATTK }, (unused, slot) => {
         const attack = spec.attacks[slot];
-        if (attack && (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100)))
+        if (attack && (!ext.intRange(attack.dice, 0, 100) || !ext.intRange(attack.sides, 0, 100)))
             throw new Error(`${spec.id} has an attack out of range`);
         return !attack ? none : { aatyp: named(ATTACK_TYPE, attack.type, 'attack type'),
             adtyp: named(DAMAGE_TYPE, attack.damage ?? 'physical', 'damage type'), damn: attack.dice, damd: attack.sides };
@@ -177,7 +177,7 @@ function monster_type(spec) {
 // made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
 // 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
 function registerArtifact(mod, spec) {
-    const object = ext_types.objects[spec.object];
+    const object = ext.types.objects[spec.object];
     if (!object?.mods.has(mod)) named({}, spec.object, 'object type of the module');
     const type = { ...spec, object, index: ARTILIST.length + 1 };
     if (!isPlain(spec.name) || !within(spec.cost, 0, 100000)
@@ -208,17 +208,17 @@ export function ext_build_types(loaded) {
                 } else create({ ...spec, mods: new Set([mod.id]), specText: text });
             }
         };
-        addAll(objects, (id) => ext_types.objects[id], (s) => { ext_types.objects[s.id] = object_type(s); });
+        addAll(objects, (id) => ext.types.objects[id], (s) => { ext.types.objects[s.id] = object_type(s); });
         addAll(monsters, monster_named, (s) => {
             const mndx = MONS.length, type = { ...monster_type(s), mndx };
             for (const [table, row] of MONSTER_COLUMNS) table[mndx] = row(type, type.like);
             // Recompute monster difficulty after all MONSTER_COLUMNS rows exist (API.md Section 2).
             type.row[DIFFICULTY] = mstrength(mndx);
-            ext_types.monsters[mndx] = type;
+            ext.types.monsters[mndx] = type;
         });
-        addAll(artifacts, (id) => ext_types.artifacts[id], (s) => {
+        addAll(artifacts, (id) => ext.types.artifacts[id], (s) => {
             const art = registerArtifact(mod.id, s);
-            ext_types.artifacts[s.id] = ext_types.artifactsByIndex[art.index] = art;
+            ext.types.artifacts[s.id] = ext.types.artifactsByIndex[art.index] = art;
         });
     }
 }
@@ -227,5 +227,5 @@ export function ext_build_types(loaded) {
 export function ext_forget_types() {
     for (const [table] of MONSTER_COLUMNS) table.length = NUMMONS;
     while (ARTILIST.length > NROFARTIFACTS) ARTI_NOGEN.delete(ARTILIST.length), ARTILIST.pop();
-    Object.assign(ext_types, emptyTypes());
+    Object.assign(ext.types, ext.emptyTypes());
 }

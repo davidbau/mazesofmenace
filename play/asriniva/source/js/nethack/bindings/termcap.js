@@ -55,12 +55,15 @@ applyPrototypeAliases(name,prototype,'termcap');return prototype;});
     for(const [name,value]of Object.entries(layout))if(name.startsWith('constwidth_')){const k=name.slice(11);env[k]=Number(value)===8?(Number(layout['constsigned_'+k])?BigInt.asIntN(64,BigInt(layout[k])):BigInt.asUintN(64,BigInt(layout[k]))):Number(layout['constsigned_'+k])?Number(BigInt.asIntN(32,BigInt(layout[k]))):Number(BigInt.asUintN(32,BigInt(layout[k])));}
     for(const [name,sch]of Object.entries(schemas))for(const f of sch.fields)if(!f.bit&&width(f.d)!==Number(layout['width_'+name+'_'+f.name]))throw Error('Review changed TERMCAP field width: '+name+'.'+f.name);
     const fixedGlobals=Boolean(scope?.fixed && services.nativeOwner);
-    CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr,fixedGlobals);
+    const arena = fixedGlobals && services.nativeOwner.nativeArena;
+    CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr,fixedGlobals,arena);
+    const hilites = globals.findIndex(g => g.name === 'hilites');
+    env.colorHilite = color => arena && color >= 0 && color < env.CLR_MAX
+        ? arena.pointer(addr(services.global(hilites)) + 8 * color) : env.hilites[color];
     // One live storage region, shared with every existing pointer/record view.
     // Reacquire at routine boundaries and after callbacks which may grow memory.
     const screenGlobal=globals.findIndex(g=>g.name==='nomux_buf');
     const cellKind=names.indexOf('nomux_cell');
-    const attributeGlobals=['nomux_fg_cur','nomux_attr_cur','nomux_decgfx_cur'].map(name=>globals.findIndex(g=>g.name===name));
     let screenViews;
     env.nomuxScreenViews=()=>{
         if(fixedGlobals && screenViews && screenViews.bytes.buffer===scope.memory?.buffer)return screenViews;
@@ -71,7 +74,6 @@ applyPrototypeAliases(name,prototype,'termcap');return prototype;});
                 throw Error('Review changed NOMUX cell field offset '+i);
             screenViews={address:at,bytes:new Uint8Array(buffer,at,24*80*4),signed:new Int8Array(buffer,at,24*80*4),heap8:new Int8Array(buffer)};
         }
-        screenViews.attributes=attributeGlobals.map(i=>addr(services.global(i)));
         return screenViews;
     };
     if(services.nativeOwner&&typeof services.nativeFrameCapture==='function'&&typeof services.nativeMarkerKind==='function')env.captureNativeFrame=createNativeFrameCapture(env,namespace,services);

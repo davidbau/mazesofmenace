@@ -26,14 +26,13 @@ function fieldsOf(props) {
 }
 /** A module type has the record shape of the ruleset type it is `like` (4.1.1): its key -> that type's. */
 const moduleTemplates = new Map();
-function bundleDefaults(bundle, restore) {
+/** @param {"omit" | "restore"} mode */
+export function bundleDefaults(bundle, mode) {
     const { objectTypes = [], monsterTypes = [] } = bundle.parts.global.extensions?.[MODULES] ?? {};
     moduleTemplates.clear();
     for (const { key, like } of [...objectTypes, ...monsterTypes]) moduleTemplates.set(key, like);
-    return portableSaveDefaults(bundle, defs.bundle, restore);
+    return portableSaveDefaults(bundle, defs.bundle, mode === 'restore');
 }
-export const omitSchemaDefaults = bundle => bundleDefaults(bundle, false);
-export const restoreSchemaDefaults = bundle => bundleDefaults(bundle, true);
 
 /** Whether `value` is in the union arm `node`, judged by its type and tags. */
 function matchesArm(value, node) {

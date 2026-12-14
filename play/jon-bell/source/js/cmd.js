@@ -1,7 +1,4 @@
-import {
-    checkpoint_topline, pline_more, message_started, file_unfiled_toplines,
-    note_pline_cursor, map_landmark,
-} from './display.js';
+import * as Display from './display.js';
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
 //   - Observation phase 'command': parse() sets `game.program_state.command_boundary = starts_command`;
 //     readchar_core() clears `command_boundary = false` on the first key read.
@@ -13,7 +10,7 @@ import {
 //     _pickup_lift_list() dispatches `pickup`; _do_look_lookat() supplies mapdesc text
 //     for farlook, including unambiguous symbols, traps and engravings; _drop_doname()/doname_body()/_weapon_prinv_line() suppress "empty " when
 //     `ext_obj(obj)?.holds === false` and use `Is_box`/`Is_container`.
-import { object_material, ext_hook, ext_obj, ext_object_hook, Is_box, Is_container } from './ext_host.js';
+import { material, ext_hook, ext_obj, object_hook, Is_box, Is_container } from './ext.js';
 import { _IA_EXPENSIVE_CAMERA_OTYP } from './const.js';
 import { stateRoot, stateShared } from './state.js';
 import { cancelExtcmd, parseSeekCount, requestSeek } from './undo.js';
@@ -26,7 +23,7 @@ import { DEFAULT_MENU_CMDS, glyph_matches_monster_at, glyph_matches_hero_at, men
 import { glow_color, glow_verb } from './artifact.js';
 import { pline_The, There as There_real, You_cant as You_cant_real, Your as Your_real, verbalize as verbalize_real, pline_The as pline_The_real, You_cant, Your, verbalize } from './pline.js';
 import { delobj, assigninvlet } from './invent.js';
-import { o_on, check_for_puzzling_nonmerge, doname_for_list, menu_symbol } from './invent.js';
+import { o_on, mark_corpse_pairs, doname_for_list, menu_symbol } from './invent.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { unpunish as unpunish_invent } from './read.js';
 import { noveltitle, bogusmon, Mgender, Monnam } from './do_name.js';
@@ -4380,7 +4377,7 @@ export async function doprev_message(liveTopline) {
      * Leaving the flag set from call 1 skipped the caller's park and parked
      * the cursor on the hero instead (df-xa214c7db92 step 33: C [37,0,1]). */
     g._prevmsg_window_shown = false;
-    file_unfiled_toplines(); // The port's live history view must include retained gt.toplines.
+    Display.file_unfiled_toplines(); // The port's live history view must include retained gt.toplines.
     const stored = Array.isArray(g._msg_history) ? g._msg_history : [];
     // getline.c:82 rebuilds gt.toplines with the query before each read.
     const history = liveTopline === undefined ? stored : [...stored, liveTopline];
@@ -5370,7 +5367,7 @@ async function _pickinv_item_text(obj, hand, with_price, glyphInfo) {
     // C invent.c:3320-3330: format in the shared obuf, then release it after
     // add_menu copies the text.  Retained bytes matter to later object names.
     /* C invent.c:3260,3366; pickup.c:1082,1143 */
-    check_for_puzzling_nonmerge(game.invent);
+    mark_corpse_pairs(game.invent);
     const formatted = await doname_for_list(obj, with_price);
     const body = formatted.slice(0, 78 - 4);
     maybereleaseobuf(formatted);
@@ -5868,7 +5865,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
              * so space / CR / LF answer "no selection" and the accelerator
              * answers with itself. */
             const letCode = otmp.invlet | 0;
-            message_started(mesg); // tty_message_menu calls tty_putstr, preserving gp.prevmsg.
+            Display.message_started(mesg); // tty_message_menu calls tty_putstr, preserving gp.prevmsg.
             const morc = await force_more(mesg, letCode);
             g._topl_win_stop = g._topl_win_stop_armed = false; /* wintty.c:2843 */
             if (morc === letCode && countRef)
@@ -5886,7 +5883,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
     if (xtraChoice && allowedLets == null && !g.invent
         && !g.iflags?.force_invmenu && !g.iflags?.menu_requested) {
         const mesg = `- - ${xtraChoice}.`;
-        message_started(mesg);
+        Display.message_started(mesg);
         const morc = await force_more(mesg, 45 /* HANDS_SYM */);
         g._topl_win_stop = g._topl_win_stop_armed = false; /* wintty.c:2843 */
         if (morc === 45 && countRef) countRef.count = -1;
@@ -6630,7 +6627,7 @@ export async function getObjFromGetobj(word, okfn, ctrlflags) {
                  * Mac macx2 arm t24-a-regex-v021 (MSGTYPE=hide "x{0,255}"). */
                 if (g.iflags?.debug_fuzzer || msgtype_suppressed('No count allowed with this command.'))
                     await pline('No count allowed with this command.');
-                else await pline_more('No count allowed with this command.');
+                else await Display.pline_more('No count allowed with this command.');
                 hadRetry = true;
                 /* C topl.c:394 TOPLINE_SPECIAL_PROMPT: the re-prompt hard-wraps too. */
                 if (g.vision_full_recalc) vision_recalc(0);
@@ -6815,7 +6812,7 @@ export async function getObjFromGetobj(word, okfn, ctrlflags) {
         if (!msgtype_suppressed("You don't have that object.")) {
             // C invent.c:2059 You() reaches pline.c:274 before the pager.
             pline_flush_point();
-            await pline_more("You don't have that object.");
+            await Display.pline_more("You don't have that object.");
         }
         hadRetry = true;
         /* C topl.c:394 TOPLINE_SPECIAL_PROMPT: the re-prompt hard-wraps too. */
@@ -7095,7 +7092,7 @@ function _st_Wounded_legs() {
  * (_oc_material, cmd.js:6167); objclass.h orders IRON(11) METAL(12) COPPER(13)
  * SILVER(14) GOLD(15) PLATINUM(16) MITHRIL(17), so ">= IRON" is ">= 11". */
 function is_metallic_st(obj) {
-    const m = object_material(obj);
+    const m = material(obj);
     return m >= _MAT_IRON && m <= 17; /* objclass.h:194 — ">= IRON && <= MITHRIL" */
 }
 /* C do_name.c:1152-1156: use the shared article and saddle-suppression wrapper. */
@@ -10496,7 +10493,7 @@ const _CB_TER_DETECT = 0x20; /* TER_DETECT, detect.c use_crystal_ball()/furnitur
  * (u.ulycn >= LOW_PM || hates_silver(youmonst.data)). */
 function _retouch_ag(obj) {
     const u = game.u || {};
-    return object_material(obj) === 14 /* SILVER */
+    return material(obj) === 14 /* SILVER */
         && (((u.ulycn | 0) >= LOW_PM && (u.ulycn | 0) !== 0)
             || hates_silver(game.youmonst?.data || {}));
 }
@@ -11501,7 +11498,7 @@ async function _look_here_pile(objCnt = null, pickedSome = false, skipDfeature =
      * supplies every decoration, including wizard weight, exactly once. */
     const objLines = [];
     let feltCockatrice = null;
-    check_for_puzzling_nonmerge(head); /* invent.c:4228 */
+    mark_corpse_pairs(head); /* invent.c:4228 */
     for (let o = head; o; o = o.nexthere) {
         if ((o.otyp | 0) === 265 /* CORPSE */ && will_feel_cockatrice(o, false)) {
             feltCockatrice = o;
@@ -11936,7 +11933,7 @@ function _sortloot_classify_core(obj, discovered) {
         k = _sortloot_food_subclass(obj);
         break;
     case _SL_GEM_CLASS:
-        switch (object_material(obj)) {
+        switch (material(obj)) {
         case _SL_GEMSTONE: k = !seen ? 1 : !discovered ? 2 : 3; break;
         case _SL_GLASS:    k = !seen ? 1 : !discovered ? 2 : 4; break;
         default:           k = !seen ? 5 : (otyp !== _SL_ROCK) ? (!discovered ? 6 : 7) : 8; break;
@@ -12608,7 +12605,7 @@ async function _pickup_lift_list(pickOrder, _oldcap) {
                     }
                 }
             }
-            await ext_object_hook('pickup', _mergeStack || _addedInvNode, { quantity: _liftCount.v || (_mergeStack || _addedInvNode).quan });
+            await object_hook('pickup', _mergeStack || _addedInvNode, { quantity: _liftCount.v || (_mergeStack || _addedInvNode).quan });
             if (game._pending_message) _topl_stash_result();
             // C pickup.c:1884-1885: fix the surviving object's handedness after prinv.
             if ((_mergeStack || _addedInvNode).ghostly) {
@@ -15352,7 +15349,7 @@ async function _do_look_lookat(x, y) {
     const text = game.level.mapdesc?.[`${x},${y}`]?.text, loc = game.level.at(x, y);
     const isNothing = target?.kind === 'nothing' && game.level.at(x, y)?.remembered_glyph?.cmap !== 20;
     return !text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind) ? target
-        : { ...target, glyphDec: map_landmark(loc, x, y, null, loc.disp_cmap)?.decgfx ?? target.glyphDec, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
+        : { ...target, glyphDec: Display.map_landmark(loc, x, y, null, loc.disp_cmap)?.decgfx ?? target.glyphDec, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
 }
 
 async function native_lookat(x, y) {
@@ -16889,7 +16886,7 @@ function _result_append_join(g, msg) {
     /* C pline.c:281: this message channel also clears the classification. */
     (g.iflags ||= {}).last_msg = PLNMSG_UNKNOWN;
     g._prevmsg = String(msg);
-    message_started(msg);
+    Display.message_started(msg);
     /* C ref: win/tty/topl.c — ONE gt.toplines.  When the result channel is empty
      * but the LIVE topline already carries text an earlier step of this run
      * committed (js/allmain.js _run_commit_result, which sets _toplRunCommitted),
@@ -16931,7 +16928,7 @@ function _result_append_join(g, msg) {
             _pline_flush_frame_record(-2, String(msg));
         }
     }
-    note_pline_cursor(); /* this channel also calls C's putmesg() */
+    Display.note_pline_cursor(); /* this channel also calls C's putmesg() */
 }
 
 /* C ref: drawing.c def_oc_syms — the per-object-class symbol, indexed by
@@ -17737,17 +17734,14 @@ async function _ynq_cmd(query) {
     return ch;
 }
 
-/* C cmd.c:4852-4877 act_on_act(): the menu choices that queue one command. */
-const MCMD_EXTCMD = { PRAY: 'dopray', ENGRAVE: 'doengrave',
-    ATTRIBUTES: 'doattributes', JUMP: 'dojump' };
-
 async function doherecmdmenu() {
     const g = game;
     const u = g.u || {};
     const x = u.ux | 0, y = u.uy | 0;
     const loc = g.level?.at(x, y);
     const typ = loc ? (loc.typ | 0) : STONE;
-    const items = [];   /* { act, txt } in C's add order */
+    // C cmd.c act_on_act order. Simple choices can name their queued command directly.
+    const items = [];
 
     /* ── there_cmd_menu_self (cmd.c) ─────────────────────────────────────── */
     if ((IS_FOUNTAIN(typ) || IS_SINK(typ)) && can_reach_floor(false))
@@ -17790,8 +17784,8 @@ async function doherecmdmenu() {
     items.push({ act: 'SEARCH', txt: 'Search around you' });
     items.push({ act: 'LOOK_HERE', txt: 'Look at what is here' });
     items.push(
-        { act: 'PRAY', txt: 'Pray here' }, { act: 'ENGRAVE', txt: 'Engrave here' },
-        { act: 'ATTRIBUTES', txt: 'View attributes' }, { act: 'PREVIOUS_MESSAGES', txt: 'Access memories' });
+        { command: 'dopray', txt: 'Pray here' }, { command: 'doengrave', txt: 'Engrave here' },
+        { command: 'doattributes', txt: 'View attributes' }, { act: 'PREVIOUS_MESSAGES', txt: 'Access memories' });
 
     if (num_spells() > 0)
         items.push({ act: 'CAST_SPELL', txt: 'Cast a spell' });
@@ -17805,7 +17799,7 @@ async function doherecmdmenu() {
     }
     const jumping = u.uprops?.[JUMPING]; /* youprop.h Jumping */
     if (jumping?.intrinsic || jumping?.extrinsic || u.HJumping)
-        items.push({ act: 'JUMP', txt: 'Jump' });
+        items.push({ command: 'dojump', txt: 'Jump' });
 
     /* C cmd.c:4650: test the buffered glyph itself.  Mapping can leave a
      * trap or engraving over a visible hero without changing hero state. */
@@ -17929,8 +17923,8 @@ async function doherecmdmenu() {
     } else if (pick >= 0 && items[pick].act === 'PICKUP') {
         // C cmd.c act_on_act(MCMD_PICKUP).
         cmdq_add_ec(CQ_CANNED, 'dopickup');
-    } else if (pick >= 0 && MCMD_EXTCMD[items[pick].act]) {
-        cmdq_add_ec(CQ_CANNED, MCMD_EXTCMD[items[pick].act]);
+    } else if (items[pick]?.command) {
+        cmdq_add_ec(CQ_CANNED, items[pick].command);
     } else if (pick >= 0 && items[pick].act === 'PREVIOUS_MESSAGES') {
         cmdq_add_key(CQ_CANNED, 16); // C('p')
     } else if (pick >= 0)
@@ -18755,7 +18749,7 @@ const _FLIMSY_RUBBER_HOSE = 78; /* objects.h RUBBER_HOSE (JS otyp) */
 function is_flimsy(obj) {
     if (!obj) return false;
     const t = obj.otyp | 0;
-    return object_material(obj) <= _FLIMSY_LEATHER || t === _FLIMSY_RUBBER_HOSE;
+    return material(obj) <= _FLIMSY_LEATHER || t === _FLIMSY_RUBBER_HOSE;
 }
 
 
@@ -18816,7 +18810,7 @@ async function hit_bars_hero(obj, objx, objy, barsx, barsy, str, breakflags = 0x
         return true;
     }
     const flimsy = is_flimsy(obj), harmless = harmless_missile(obj);
-    const mat = object_material(obj);
+    const mat = material(obj);
     let noise = 0;
     const se = [se_zero_invalid, se_bars_whang, se_bars_whap, se_bars_flapp, se_bars_clink, se_bars_clonk];
     const barsounds = ['', 'Whang', 'Whap', 'Flapp', 'Clink', 'Clonk'];
@@ -19328,7 +19322,7 @@ function pooleffects_lava_flag_inventory() {
             if (protect.length < 4) { protect.push(obj.o_id | 0); obj.in_use = 0; }
             continue;
         }
-        const organic = object_material(obj) <= 8;
+        const organic = material(obj) <= 8;
         const fireproof = (MKOBJ_OC_OPROP[obj.otyp | 0] | 0) === FIRE_RES;
         const potion = (obj.oclass | 0) === 8;
         if ((organic || potion) && !obj.oerodeproof && !fireproof
@@ -19427,7 +19421,7 @@ export async function pooleffects_lava_effects() {
     /* C trap.c:6858-6869 — boots burn first, so that water walking is gone
        before the sink test below. */
     if (u.uarmf && (u.uarmf.in_use
-                    || (object_material(u.uarmf) <= 8
+                    || (material(u.uarmf) <= 8
                         && !u.uarmf.oerodeproof))) {
         const boots = u.uarmf;
         await pline(`${Yobjnam2(boots, 'burst')} into flame!`);
@@ -20114,7 +20108,7 @@ export async function makemap_prepost(pre, wiztower) {
          * including those just set by the room-entry greeting above.
          * Checkpoint defaults to On (optlist.h:225-227). */
         if (g.flags.ins_chkpt ?? true) {
-            checkpoint_topline();
+            Display.checkpoint_topline();
             /* savelev(WRITING) first purges dead monsters (save.c:487-488) —
              * e.g. a statue trap's mk_trap_statue() leftover from the level
              * just loaded — so a no-time level teleport right after cannot
@@ -20189,7 +20183,7 @@ async function handler_rebind_keys_add(keyfirst) {
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count > 0) {
         const i = picks[0];
-        let ec = null, cmdstr, cmdstrFormatted = false;
+        let ec = null, cmdstr;
         if (i === -1) {
             cmdstr = 'nothing';
         } else {
@@ -20197,7 +20191,6 @@ async function handler_rebind_keys_add(keyfirst) {
             if (ec.flags & 0x4000 /* CMD_PARAM */) {
                 const parambuf = mungspaces(await getlin(`Command ${ec.name} requires a parameter:`));
                 cmdstr = nh_snprintf(null, BUFSZ - 1, '%s(%s)', ec.name, parambuf);
-                cmdstrFormatted = true;
             } else {
                 cmdstr = ec.name;
             }
@@ -20220,11 +20213,11 @@ async function handler_rebind_keys_add(keyfirst) {
         }
         /* Save the old command before bind_key overwrites or frees
            the binding returned by cmdbind_get. */
-        const prevcmd = cmdbind_get(key);
-        const savedCommand = prevcmd?.cmd;
+        const binding = cmdbind_get(key);
+        const prevcmd = binding && { cmd: binding.cmd };
         if (bind_key(key, cmdstr, true)) {
-            if (prevcmd && savedCommand !== ec)
-                flushed = true, await pline(`Changed key '${key2txt(key)}' from "${savedCommand.name}" to "${cmdstr}".`);
+            if (prevcmd && prevcmd.cmd !== ec)
+                flushed = true, await pline(`Changed key '${key2txt(key)}' from "${prevcmd.cmd.name}" to "${cmdstr}".`);
             else if (!prevcmd)
                 flushed = true, await pline(`Bound key '${key2txt(key)}' to "${cmdstr}".`);
         } else {
@@ -20937,8 +20930,8 @@ export function commands_init() {
     bind_key(M('N'), 'name', false);
 }
 
-const _extFuncTabMap = new Map();
-for (const extcmd of EXTCMDLIST) if (!_extFuncTabMap.has(extcmd.func)) _extFuncTabMap.set(extcmd.func, extcmd);
+// Insert aliases in reverse so the first listed command wins each lookup.
+const _extFuncTabMap = new Map(EXTCMDLIST.toReversed().map(entry => [entry.func, entry]));
 export function ext_func_tab_from_func(fn) {
     return _extFuncTabMap.get(fn) ?? null;
 }

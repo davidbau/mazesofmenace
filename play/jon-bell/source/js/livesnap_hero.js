@@ -1,6 +1,8 @@
 // Hero attributes, properties, polymorph, equipment and conduct.
 import * as C from './livesnap_codecs.js';
-import { DEAF, TIMEOUT } from './const.js';
+import { glyph } from './livesnap_map_levels.js';
+import { appearance } from './livesnap_monsters.js';
+import * as NH from './const.js';
 import { MAXSPELL } from './spell.js';
 
 // ── 3.3 Attributes: six parallel arrays indexed A_STR..A_CHA ───────────────
@@ -25,27 +27,25 @@ const attributeSet = {
 
 // ── 3.4 Properties: u.uprops[] keyed by every ruleset property ─────────────
 const PROPERTY = C.mapped('propertyState', {}, 'same');
-/** C's one HDeaf is two words in the port: u.uprops[DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
+/** C's one HDeaf is two words in the port: u.uprops[NH.DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
 const properties = {
     enc: (u, ctx) => C.mapEntries(C.enums.property, ({ key, cIndex }) => [key, C.encode(PROPERTY,
-        cIndex === DEAF ? { ...u.uprops[DEAF], intrinsic: ((u.uprops[DEAF]?.intrinsic | u.HDeaf) & ~TIMEOUT)
-            | Math.max((u.uprops[DEAF]?.intrinsic | 0) & TIMEOUT, (u.HDeaf | 0) & TIMEOUT) } : u.uprops[cIndex] ?? {}, ctx)]),
+        cIndex === NH.DEAF ? { ...u.uprops[cIndex], intrinsic: ((u.uprops[cIndex]?.intrinsic | u.HDeaf) & ~NH.TIMEOUT)
+            | Math.max(u.uprops[cIndex]?.intrinsic & NH.TIMEOUT, u.HDeaf & NH.TIMEOUT) } : u.uprops[cIndex] ?? {}, ctx)]),
     dec: (w, ctx, g, u) => {
         for (const { key, cIndex } of C.enums.property) u.uprops[cIndex] = w?.[key] ? C.decode(PROPERTY, {}, w[key], ctx) : { intrinsic: 0, extrinsic: 0, blocked: 0 };
-        u.HDeaf = u.uprops[DEAF].intrinsic;
+        u.HDeaf = u.uprops[NH.DEAF].intrinsic;
     },
 };
 
 // ── 5 Hero ─────────────────────────────────────────────────────────────────
-const UTOTYPE_ATSTAIRS = 1, UTOTYPE_FALLING = 2, UTOTYPE_PORTAL = 4, UTOTYPE_RMPORTAL = 0x10, UTOTYPE_DEFERRED = 0x20;
-const MECHANISMS = [['stairs', UTOTYPE_ATSTAIRS], ['falling', UTOTYPE_FALLING], ['portal', UTOTYPE_PORTAL]];
+const mechanism = C.firstFlag({
+    stairs: NH.UTOTYPE_ATSTAIRS, falling: NH.UTOTYPE_FALLING, portal: NH.UTOTYPE_PORTAL,
+}, 'ordinary');
+const transitionFlags = C.bitFlags([['removePortal', NH.UTOTYPE_RMPORTAL], ['deferred', NH.UTOTYPE_DEFERRED]]);
 const levelTransition = {
-    enc: utotype => ({
-        mechanism: MECHANISMS.find(([, bit]) => utotype & bit)?.[0] ?? 'ordinary',
-        removePortal: !!(utotype & UTOTYPE_RMPORTAL), deferred: !!(utotype & UTOTYPE_DEFERRED),
-    }),
-    dec: w => (MECHANISMS.find(([name]) => name === w.mechanism)?.[1] ?? 0)
-        | (w.removePortal && UTOTYPE_RMPORTAL) | (w.deferred && UTOTYPE_DEFERRED),
+    enc: mask => ({ mechanism: mechanism.enc(mask), ...transitionFlags.enc(mask) }),
+    dec: w => (typeof w.mechanism === 'string' && mechanism.dec(w.mechanism)) | transitionFlags.dec(w),
 };
 const TRAP_KINDS = C.defs.heroTrapState.properties.kind.enum;
 const heroTrap = {
@@ -77,16 +77,9 @@ const achievements = {
     dec: w => w.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
 };
 
-// Forward refs via `C.lazy`: `HERO.polymorph` -> `C.lazy.appearance`, `underGlyph` (`HERO.punishment`) -> `C.lazy.glyph`,
-// and `VAULT_GUARD` (`savedTerrain` for `fakeCorridor`) -> `C.lazy.terrainFlags`.
-const NO_GLYPH = -1, BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
-const sicknessMask = C.bitNames('sicknessKind');
-const sicknessKinds = C.orderedSet(sicknessMask, '_livesnapSicknessOrder');
-/** u.bglyph and u.cglyph: what lay under the ball and the chain when last felt. */
-const underGlyph = {
-    enc: (desc, ctx) => desc === undefined || desc === NO_GLYPH ? { kind: 'unexplored' } : C.lazy.glyph.enc(desc, ctx),
-    dec: (w, ctx) => C.lazy.glyph.dec(w, ctx),
-};
+// HP and energy use the same current, maximum and peak fields.
+const pool = field => ['.u', { current: field, maximum: field + 'max', peakMaximum: field + 'peak' }];
+const BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
 
 // The owner is game. Plain paths start at u and a leading dot selects
 // the game itself. Unlisted flags map to u plus the lowercase field name.
@@ -97,23 +90,22 @@ export const HERO = C.mapped('hero', {
     direction: ['.u', {}, 'same'],
     travelTarget: { enc: g => g.context.travel ? [g.u.tx | 0, g.u.ty | 0] : null, dec: (w, ctx, g) => { if (w) [g.u.tx, g.u.ty] = w; } },
     level: 'uz', previousLevel: 'uz0',
-    destinationLevel: { enc: g => g.u.utotype ? C.levelId.enc(g.u.utolev) : null, dec: (w, ctx, g) => { g.u.utolev = C.levelId.dec(w); } },
+    destinationLevel: ['utolev', { enc: (level, ctx, g) => g.u.utotype ? C.levelId.enc(level) : null, dec: C.levelId.dec }],
     destinationType: ['utotype', levelTransition], cameFromLevel: 'ucamefrom',
     corridorTurnBias: 'last_str_turn', movementPoints: 'umovement',
     experience: ['.u', {
         currentLevel: 'ulevel', highestRecoverableLevel: 'ulevelmax', highestLevelEver: 'ulevelpeak',
         experiencePoints: 'uexp', scoreExperience: 'urexp',
         // Keep all MAXULEV slots (30), including the unused zero entries.
-        levelHpGains: ['uhpinc', C.same], levelEnergyGains: ['ueninc', C.same],
+        levelHpGains: 'uhpinc', levelEnergyGains: 'ueninc',
     }],
-    health: ['.u', { current: 'uhp', maximum: 'uhpmax', peakMaximum: 'uhppeak' }],
-    energy: ['.u', { current: 'uen', maximum: 'uenmax', peakMaximum: 'uenpeak' }],
+    health: pool('uhp'), energy: pool('uen'),
     polymorph: ['', {
         baseSpecies: 'umonster', currentSpecies: 'umonnum', chameleonBaseSpecies: '.youmonst.cham',
         currentHp: 'mh', maximumHp: 'mhmax', remainingTurns: 'mtimedone',
         savedHumanCurrentAttributes: ['macurr', attributeSet], savedHumanMaximumAttributes: ['mamax', attributeSet],
         savedHumanGender: 'mfemale',
-        appearance: ['.youmonst', { enc: (m, ctx) => C.lazy.appearance.enc(m, ctx), dec: (w, ctx, g) => C.lazy.appearance.dec(w, ctx, g.youmonst) }],
+        appearance: ['.youmonst', appearance],
     }, { prefix: 'u.' }],
     attributes: ['.u', attributes], properties: ['.u', properties],
     visionRanges: ['.u', { night: 'nv_range', xray: 'xray_range', unblindTelepathy: 'unblind_telepat_range' }],
@@ -137,14 +129,16 @@ export const HERO = C.mapped('hero', {
     punishment: ['', {
         ball: 'uball', chain: 'uchain', feltMask: 'bc_felt',
         displayOrder: ['bc_order', { enc: o => BC_ORDERS[o | 0], dec: w => BC_ORDERS.findIndex(n => n[0] === w[0]) }],
-        ballUnderlyingGlyph: ['bglyph', underGlyph], chainUnderlyingGlyph: ['cglyph', underGlyph],
+        // Like map memory, the glyph under either object defaults to unexplored
+        // for both an unset descriptor and the native NO_GLYPH (-1).
+        ballUnderlyingGlyph: ['bglyph', glyph], chainUnderlyingGlyph: ['cglyph', glyph],
     }, { prefix: 'u.' }],
-    equipment: ['.u', {
+    equipment: ['', {
         primaryWeapon: 'uwep', secondaryWeapon: 'uswapwep', quiver: 'uquiver', armor: 'uarm', cloak: 'uarmc',
         helmet: 'uarmh', shield: 'uarms', gloves: 'uarmg', boots: 'uarmf', shirt: 'uarmu', amulet: 'uamul',
         leftRing: 'uleft', rightRing: 'uright', facewear: 'ublindf', skin: 'uskin',
-        showBashingReminder: { enc: (u, ctx) => !!ctx.game.unweapon, dec: (w, ctx) => { ctx.game.unweapon = w; } },
-    }],
+        showBashingReminder: ['.unweapon', C.bool],
+    }, { prefix: 'u.' }],
     inventory: ['.invent', C.objChain],
     skills: ['.u', {
         slots: 'weapon_slots', advances: 'skills_advanced',
@@ -167,7 +161,8 @@ export const HERO = C.mapped('hero', {
     achievements: ['uachieved', achievements],
     graveAriseSpecies: 'ugrave_arise', moneyAtStart: 'umoney0', vaultTurns: 'uinvault',
     sleepStartMove: 'usleep', lycanthropeSpecies: 'ulycn',
-    sicknessKinds: ['usick_type', sicknessKinds], confuseMonsterCharges: 'umconf',
+    sicknessKinds: ['usick_type', C.orderedSet(C.bitNames('sicknessKind'), '_livesnapSicknessOrder')],
+    confuseMonsterCharges: 'umconf',
     creamBlindnessTurns: 'ucreamed', canSenseUnsafeFood: 'uedibility', lastCleansedMove: 'ucleansed',
     handedness: ['uhandedness', [1, 0]],
 }, { prefix: 'u.', auto: wire => `u${wire.toLowerCase()}` });

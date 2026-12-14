@@ -5,7 +5,7 @@ import { map_menu_cmd } from './options.js';
 import { readchar } from './cmd.js';
 import { compactify } from './invent.js';
 import { ext_object_used } from './invent.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { _restrict_name, costly_alteration, _sortloot_within_class, key2txt } from './cmd.js';
 import { ggetobj, fully_identify_obj as fully_identify_obj_cmd, prinv } from './invent.js';
 import { A_WIS, ONAME, has_oname, COST_UNCHRG, COST_DEGRD, COST_DECHNT, COST_UNCURS } from './const.js';

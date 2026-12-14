@@ -8,7 +8,7 @@
 //     (Other ext.float_at() sites: js/dothrow.js hurtle_step, js/do.js transfer_landing,
 //      and js/ext_api.js map.setStructure & teleport.)
 //   - Branch name text: passwall refusal in a replacement branch uses ext.branch_name(true).
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
 import { stateRoot } from './state.js';
 import './allmain.js';
@@ -94,7 +94,7 @@ import { A_DEX, FROMFORM, FROMOUTSIDE, NO_KILLER_PREFIX, W_ARTI } from './const.
 import { Boots_off, LEVITATION_BOOTS_OTYP_DW, RIN_LEVITATION_OTYP, Ring_off, off_msg, stop_donning } from './do_wear.js'; // relocate-fns
 import { is_weptool } from './mhitm.js'; // relocate-fns
 import { doname } from './objnam.js'; // relocate-fns
-import { check_for_puzzling_nonmerge, doname_for_list } from './invent.js';
+import * as Invent from './invent.js';
 import { rn1 } from './rng.js'; // relocate-fns
 import { selftouch } from './trap.js'; // relocate-fns
 import { _fumble_hallucinating, stop_occupation } from './allmain.js'; // relocate-fns
@@ -171,7 +171,6 @@ import { random_teleport_level, rloco } from './teleport.js'; // relocate-fns
 import { peek_timer, spot_stop_timers, start_timer, stop_timer } from './timeout.js'; // relocate-fns
 import { blow_up_landmine, climb_pit, deltrap, feeltrap, fill_pit, float_up, immune_to_trap, into_vs_onto, launch_obj, mintrap, reset_utrap, seetrap, sokoban_guilt, uteetering_at_seen_pit } from './trap.js'; // relocate-fns
 import { menu_heading_text } from './tty_menu.js';
-import { show_obj_syms } from './tty_menu.js'; // relocate-fns
 import { DEADMONSTER, do_attack, mon_nam, more_experienced, stumble_onto_mimic } from './uhitm.js'; // relocate-fns
 import { Blind as _vision_Blind, cansee, couldsee, vision_recalc } from './vision.js'; // relocate-fns
 import { use_skill, uwep_skill_type, weapon_descr } from './weapon.js'; // relocate-fns
@@ -2032,8 +2031,8 @@ async function _pickup_menu(atTile, count = 0) {
     /* The name is computed ONCE per entry (add_menu stores the string); a
      * repaint must not re-run doname, whose currency() draws rn2 while
      * Hallucination (invent.c:1550). */
-    check_for_puzzling_nonmerge(atTile[0]); /* pickup.c:1082 */
-    const _pickup_nameOf = async (it) => it.nameStr ??= await doname_for_list(it.obj, true);
+    Invent.mark_corpse_pairs(atTile[0]); /* pickup.c:1082 */
+    const _pickup_nameOf = async (it) => it.nameStr ??= await Invent.doname_for_list(it.obj, true);
     /* C wintty.c:1466-1470 — a page-entry paint marks a selected count==-1
      * entry '*', while set_item_state's in-place rewrite (wintty.c:1175)
      * marks it '+'; '#' is a typed count, '-' unselected.  This renderer
@@ -2046,7 +2045,7 @@ async function _pickup_menu(atTile, count = 0) {
      * symbols in conditional mode, headings or not.  An unselected entry's
      * freshly painted marker is the object's class symbol instead of '-'; an
      * in-place set_item_state rewrite stays '-'. */
-    const _showObjSyms = show_obj_syms();
+    const _showObjSyms = Invent.show_obj_syms();
     const _indFresh = (e) => (e.indStyled = false, e.selected ? ((e.count | 0) > 0 ? '#' : '*')
         : (_showObjSyms && e.glyph) ? _menu_item_marker({ selected: false, count: -1, glyph: e.glyph }, 0, true) : '-');
     /* Render helper: the menu window lines with current selection state. */
@@ -4373,7 +4372,7 @@ async function domove_core(dx, dy) {
     /* hack.c:2843: test_move(DO_MOVE) refused the step, and has said so; the
      * extension modules' hero_bump listeners hear of it. */
     const bumped = async () => {
-        await ext.hook('hero_bump', { from: { x: u.ux, y: u.uy }, to: { x: newx, y: newy }, level: ext.level_id() });
+        await ext.hero_target('hero_bump', { x: u.ux, y: u.uy }, newx, newy);
         if (u.utotype) game.context.move = 1; /* a listener's level change spends the turn */
     };
     game.context.door_opened = false;
@@ -4699,7 +4698,7 @@ async function domove_core(dx, dy) {
      * listener may still refuse it (no time passes), or move the hero itself
      * (the turn counts and this step ends here). */
     const from = { x: u.ux, y: u.uy };
-    if (await ext.hook('hero_step', { from, to: { x: newx, y: newy }, level: ext.level_id() }) === false) {
+    if (await ext.hero_target('hero_step', from, newx, newy) === false) {
         game.context.move = 0;
         nomul(0);
         return;

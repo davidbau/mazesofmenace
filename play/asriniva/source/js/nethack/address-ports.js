@@ -80,7 +80,7 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         };
     }
     if(name==='muse') local.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
-    if(name==='mkmaze') local.selectTeleportSquare = (x,y) => environment.selectTeleportSquare?.(x,y);
+    if(name==='mkmaze') Object.defineProperty(local,'selectTeleportSquare',{get:()=>environment.selectTeleportSquare});
     if(name==='invent' || name==='pickup') local.corpseMenuNames = head => environment.corpseMenuNames(head);
     if(name==='mkobj') local.extensionMonster = index => environment.extensionTypes?.find('monster',index);
     if(['invent','pickup','mkobj','muse','detect','shk'].includes(name)) local.extensionBox = index => environment.extensionBox?.(index);

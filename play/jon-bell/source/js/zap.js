@@ -2,7 +2,7 @@
 //   - `wish_history_list()` exposes wish history for js/livesnap_fields.js `HISTORY.wishHistory` (`held()`).
 //   - `ext.attack_refused()` checks `attack_monster`/`hero_attack_monster`; `ext.door()` wraps door lines.
 import { pline_started } from './display.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { msgtype_type } from './options.js';
 import { stateRoot } from './state.js';
 import { nh_delay_output } from './animframes.js';

@@ -60,7 +60,7 @@ import { A_NONE, A_LAWFUL, A_NEUTRAL, A_CHAOTIC, BUFSZ } from './const.js';
 import { update_inventory } from './invent.js';
 import { _interesting_to_discover, _disco_typename, _disco_append_price_quote, _sortloot_classify, OCLASS_NAME, INV_ORDER } from './cmd.js';
 import { align_str } from './insight.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 
 /* C ref: include/objects.h:80-108 — MARKER(FIRST_OBJECT, LAST_GENERIC + 1),
  * with LAST_GENERIC == GENERIC_VENOM, the seventeenth and last GENERIC() row.

@@ -54,7 +54,11 @@ export function attacktype_fordmg(ptr, atyp, dtyp)
 export function attacktype(ptr, atyp)
 {
     atyp = C.int(atyp);
-    return attacktype_fordmg(ptr, atyp, C.AD_ANY) ? 1 : 0;
+    // The predicate needs only the unsigned type byte of each entry.
+    const first = ptr.address + C.pm_mattk + C.atk_aatyp;
+    for (let i = 0; i < C.NATTK; i++)
+        if ((C.loadChar(first + i * C.attackSize) & 255) === atyp) return 1;
+    return 0;
 }
 
 /* returns True if monster doesn't attack, False if it does */

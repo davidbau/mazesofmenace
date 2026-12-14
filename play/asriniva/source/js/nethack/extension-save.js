@@ -19,14 +19,14 @@ export function attachExtensionSave(env, beforeSave) {
         const frozen = Array.from(env.livesnapLevels ?? [], ([id, part]) =>
             part instanceof Error ? [id, null, part.message] : [id, part]);
         const inactive = frozen.length ? {frozen, queues:[...env.livesnapQueues]} : undefined;
-        if (!state) return inactive;
         const levels = [];
-        const last = env.resolve('maxledgerno')();
+        const last = env.landmarks ? env.resolve('maxledgerno')() : 0;
         for (let ledger = 1; ledger <= last; ledger++) {
             const levelId = 'level:' + ledger;
             const data = readMapDescriptions(env, levelId);
             if (data) levels.push({levelId, extensions:{[mapDescriptionExtension]:data}});
         }
+        if (!state) return levels.length ? {levels, ...inactive} : inactive;
         return {modules:env.extensions.enabledConfig(), state, levels, ...inactive,
             ...(env.departedStashes?.size && {stashes:[...env.departedStashes]}),
             ...(env.pendingExtensionTransfer && {transfer:readPendingTransfer(env)})};

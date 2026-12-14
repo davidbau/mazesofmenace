@@ -6,7 +6,7 @@ import { timerIdentities } from './livesnap-queues.js';
 import { reflectionBacking } from './livesnap-glyph.js';
 import { extendedPromptKey, engravingCommandBytes, terrainBuilderExtension, trapSettingExtension, travelCursorExtension } from './livesnap-context.js';
 import { combinationRecallExtension, overlapRowExtension, statusRuleBytesExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
-import { bindingOrderExtension, bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
+import { directionBinding, restoredZOrder, viDirections, keypadDirections, bindingOrderExtension, bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
 import { menuPatternBytesExtension } from './livesnap-menu-options.js';
 import { mapDescriptionExtension } from './map-descriptions.js';
 import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
@@ -312,7 +312,8 @@ export function validateReferences(manifest,parts) {
             throw TypeError('Invalid Livesnap rule pattern owner');
         if (Object.hasOwn(value,bindingOrderExtension)) {
             const state=value[bindingOrderExtension], keys=state?.keys, stock=state?.stock, moved=state?.moved;
-            if(owner!==global || (!Object.hasOwn(value,coveredBindingsExtension) && !stock && !moved && !global.gameplayFlags.commandBindings?.some(bind=>bind.command!=='nothing')) || !Array.isArray(keys)
+            if(owner!==global || !Array.isArray(keys) || (!Object.hasOwn(value,coveredBindingsExtension) && !stock && !moved
+                && !global.gameplayFlags.commandBindings?.some(bind=>bind.command!=='nothing') && !restoredZOrder(keys,global.gameplayFlags.directionKeyLayout))
                 || Object.keys(state).some(key=>key!=='keys' && key!=='stock' && key!=='moved')
                 || [stock,moved].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || new Set(list).size!==list.length || list.some(key=>!keys.includes(key))))
                 || keys.length<2 || keys.length>255 || new Set(keys).size!==keys.length
@@ -325,10 +326,10 @@ export function validateReferences(manifest,parts) {
                 ['covered','released','backups','assignments'].includes(kind) && Array.isArray(rows) && rows.length && rows.every((r,i)=>{
                     if(!r || !Number.isInteger(r.byte) || r.byte<1 || r.byte>255 || (i && rows[i-1].byte>=r.byte)
                         || typeof r.command!=='string')return false;
-                    if(kind==='backups')return Object.keys(r).length===2 && [25,26,89,90,121,122].includes(r.byte);
-                    if(kind==='released' && Object.keys(r).length===2)return [25,26,89,90,121,122].includes(r.byte);
+                    if(kind==='backups' || (kind==='released' && Object.keys(r).length===2))
+                        return Object.keys(r).length===2 && (keypadDirections.includes(kind==='backups' ? r.byte&127 : r.byte) || viDirections.includes(r.byte) || [25,26,32,89,90,121,122].includes(r.byte));
                     return typeof r.original==='string' && layouts.includes(r.layout) && (Object.keys(r).length===4 ||
-                        (kind==='covered' && r.swapped===true && Object.keys(r).length===5));
+                        ((kind==='covered' && r.swapped===true || kind==='assignments' && directionBinding(r.byte) && r.moved===true) && Object.keys(r).length===5));
                 })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte && (!c.swapped || r.original!==undefined))))
                 throw TypeError('Invalid Livesnap covered bindings');
         }

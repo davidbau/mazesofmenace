@@ -14,9 +14,9 @@
 import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { frameTextUtf8 } from './frame_utf8.js';
-import { game } from './gstate.js';
+import { game, listNodes as members } from './gstate.js';
 import { ledger_no } from './dungeon.js';
-import { ext_types, ext_branch } from './ext_host.js';
+import ext from './ext.js';
 
 export { registry, schema };
 export const defs = schema.$defs, enums = registry.enums;
@@ -33,7 +33,7 @@ export const nativeText = {
 // The mutually dependent field tables install these codecs during
 // module initialization. Read them only when encoding or decoding a save.
 export const lazy = {};
-export const moduleObjectTypeByKey = key => Object.values(ext_types.objects).find(type => moduleKey(type) === key);
+export const moduleObjectTypeByKey = key => Object.values(ext.types.objects).find(type => moduleKey(type) === key);
 
 export const snakeCase = k => k.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`);
 export const mapEntries = (items, fn) => Object.fromEntries(items.map(fn));
@@ -46,6 +46,8 @@ export function inSavedOrder(rows, saved, key = v => v) {
 
 const AUTO_RULES = { same: k => k, snake: snakeCase, lower: k => k.toLowerCase() };
 const schemaProps = name => defs[name].properties ?? defs[name].oneOf?.[0]?.properties;
+// All schema references are local, beginning with #/$defs/.
+const definition = node => node?.$ref?.slice(8);
 const isCodec = v => v && typeof v === 'object' && 'enc' in v;
 
 /** An inline wire vocabulary in the schema, in its declared order. */
@@ -57,27 +59,27 @@ export const schemaChoice = (name, field, values) => {
 /** Derive a codec directly from a schema property node in defs[name]. */
 function schemaCodec(name, wire, node, booleans) {
     const union = node.anyOf ?? node.oneOf, nullable = !!union?.some(a => a.type === 'null');
-    const inner = nullable ? union.find(a => a.type !== 'null') : node, refId = inner?.$ref;
-    if (refId === '#/$defs/int64') return int64;
-    if (refId === '#/$defs/coord') return point;
-    if (refId === '#/$defs/entityRef') return crossPartEntityReference(inner['x-livesnap-targetKinds'][0].slice(0, -1));
-    if (refId === '#/$defs/id') {
+    const inner = nullable ? union.find(a => a.type !== 'null') : node, ref = definition(inner);
+    if (ref === 'int64') return int64;
+    if (ref === 'coord') return point;
+    if (ref === 'entityRef') return crossPartEntityReference(inner['x-livesnap-targetKinds'][0].slice(0, -1));
+    if (ref === 'id') {
         if (inner['x-livesnap-historicalKind']) return historic(inner['x-livesnap-historicalKind'].slice(0, -1));
         if (/(?:^l|L)evel$/.test(wire)) return levelId;
         if (/Room$/.test(wire)) return roomId();
     }
-    if (refId?.startsWith('#/$defs/enum_')) {
-        const e = refId.slice(13);
+    if (ref?.startsWith('enum_')) {
+        const e = ref.slice(5);
         return e === 'monster' ? (nullable ? species : monsterKey)
             : e === 'artifact' ? (nullable ? orNull(artifactKey) : artifactKey)
             : e === 'object' ? objectKey : enumOf(e);
     }
     if (inner?.enum) return schemaChoice(name, wire);
     if (inner?.type === 'array') {
-        const ir = inner.items?.$ref;
-        if (ir === '#/$defs/id' && /(?:Rooms|Shops)$/.test(wire)) return roomString;
-        return ir === '#/$defs/coord' ? listOf(point)
-            : ir?.startsWith('#/$defs/enum_') ? listOf(enumOf(ir.slice(13))) : same;
+        const item = definition(inner.items);
+        if (item === 'id' && /(?:Rooms|Shops)$/.test(wire)) return roomString;
+        return item === 'coord' ? listOf(point)
+            : item?.startsWith('enum_') ? listOf(enumOf(item.slice(5))) : same;
     }
     const codec = { integer: int, boolean: booleans, string: nullable ? orAbsent(text) : text }[inner?.type];
     if (!codec) throw new Error(`livesnap: ${name}.${wire} needs a codec`);
@@ -90,22 +92,25 @@ function schemaCodec(name, wire, node, booleans) {
  * bare codec (path `''`) | bare nestedSpec (path `''`) | `null` (skip under `opts.auto`).
  * `opts` may be a boolean codec (`flag`/`bool`), an auto rule (`'same'|'snake'|'lower'`),
  * or `{ booleans, auto, prefix }`.
+ * A leading dot starts at the owner, even when this table has a prefix.
  */
 export function mapped(name, paths = {}, opts = flag) {
     const { booleans = flag, auto = null, prefix = '' } = isCodec(opts) ? { booleans: opts }
         : typeof opts === 'string' ? { auto: opts } : opts;
     const rule = typeof auto === 'string' ? AUTO_RULES[auto] : auto;
     const props = schemaProps(name), rows = [];
-    const qualify = p => !p || !prefix ? p : p[0] === '.' ? p.slice(1) : prefix + p;
-    const toCodec = (wire, spec, nestedOpts) => isCodec(spec) ? spec
-        : Array.isArray(spec) ? (props[wire].$ref?.startsWith('#/$defs/enum_')
-            ? enumOf(props[wire].$ref.slice(13), spec) : schemaChoice(name, wire, spec))
-        : record(mapped(props[wire].$ref.slice(8), spec, nestedOpts ?? booleans));
+    const qualify = p => !p ? p : p[0] === '.' ? p.slice(1) : prefix + p;
     const add = (wire, spec) => {
         if (spec === null) return;
-        if (Array.isArray(spec)) rows.push([wire, qualify(spec[0]), toCodec(wire, spec[1], spec[2])]);
-        else if (spec && typeof spec === 'object') rows.push([wire, '', toCodec(wire, spec)]);
-        else rows.push([wire, qualify(spec), schemaCodec(name, wire, props[wire], booleans)]);
+        const [path, field, options] = typeof spec !== 'object' ? [spec, schemaCodec(name, wire, props[wire], booleans)]
+            : Array.isArray(spec) ? spec : ['', spec];
+        const ref = definition(props[wire]);
+        let codec = field;
+        if (Array.isArray(field))
+            codec = ref?.startsWith('enum_') ? enumOf(ref.slice(5), field) : schemaChoice(name, wire, field);
+        else if (!isCodec(field))
+            codec = record(mapped(ref, field, options ?? booleans));
+        rows.push([wire, qualify(path), codec]);
     };
     for (const [wire, spec] of Object.entries(paths)) add(wire, spec);
     if (rule) for (const [wire, node] of Object.entries(props)) {
@@ -123,11 +128,6 @@ function writePath(owner, path, value) {
     keys.reduce((at, key) => at[key] ??= {}, owner)[last] = value;
 }
 
-/** Apply a scalar codec to one path of the owner. */
-export const field = (path, codec) => ({
-    enc: (owner, ctx) => codec.enc(readPath(owner, path), ctx),
-    dec: (w, ctx, owner) => { writePath(owner, path, codec.dec(w, ctx)); },
-});
 /** A mask codec whose wire keys retain the order supplied on import. */
 export const orderedSet = (codec, path) => ({
     enc: (v, ctx, owner) => inSavedOrder(codec.enc(v), readPath(owner, path)),
@@ -168,7 +168,7 @@ export function decode(table, owner, wire, ctx) {
 // ── scalars ──────────────────────────────────────────────────────────────
 export const int = { enc: v => Number(v ?? 0), dec: v => v };
 /** A C bitfield or boolean the port keeps as 0 or 1 (its code compares them with numbers). */
-export const flag = { enc: v => !!v, dec: w => Number(w) };
+export const flag = { enc: v => !!v, dec: Number };
 /** An option or flag the port keeps as true or false. */
 export const bool = { enc: v => !!v, dec: w => w };
 export const text = { enc: v => v ?? '', dec: v => v };
@@ -178,7 +178,9 @@ export const charCode = { enc: v => v ? String.fromCharCode(v) : '', dec: w => w
 export const int64 = { enc: v => String(BigInt(Math.trunc(Number(v ?? 0)))), dec: v => Number(v ?? 0) };
 /** A value the port keeps as-is and the wire keeps as-is. */
 export const same = { enc: v => v, dec: v => v };
-export const constant = value => ({ enc: () => value, dec: () => undefined });
+/** Derived wire fields have no independent value to restore. */
+export const derived = enc => ({ enc, dec: () => {} });
+export const constant = value => derived(() => value);
 /** `codec`, with the port's `none` value written as null. */
 const nullable = (codec, none) => ({
     enc: (v, ...args) => v == null || v === none ? null : codec.enc(v, ...args),
@@ -204,16 +206,21 @@ export const coord = (x = 'x', y = 'y') => ({
 });
 /** A {x, y} object of its own. */
 export const point = { enc: v => [v?.x | 0, v?.y | 0], dec: w => ({ x: w[0], y: w[1] }) };
+// For exclusive states, the first matching bit in declaration order wins.
+export const firstFlag = (bits, fallback) => ({
+    enc: mask => Object.keys(bits).find(name => mask & bits[name]) ?? fallback,
+    dec: name => bits[name] ?? 0,
+});
 /** One boolean in a shared mask. Decode accumulates bits over preceding
  * rows (or the shell's initial value). Some native bits mean the inverse. */
 export const maskBit = (bit, whenSet = true) => ({
     enc: mask => !!(mask & bit) === whenSet,
     dec: (w, ctx, owner, mask) => mask | (!!w === whenSet ? bit : 0),
 });
-/** Named booleans packed into one bitmask integer. */
+/** Named booleans packed into a mask. As with maskBit, keep bits from earlier rows. */
 export const bitFlags = pairs => ({
     enc: mask => mapEntries(pairs, ([k, b]) => [k, !!(mask & b)]),
-    dec: w => pairs.reduce((m, [k, b]) => m | (w[k] && b), 0),
+    dec: (w, ctx, owner, mask = 0) => pairs.reduce((m, [k, b]) => m | (w[k] && b), mask),
 });
 /** A prefix-counted array (`owner[list].slice(0, owner[count])`), optionally setting count or padding on decode. */
 export const countedList = (list, count, item, { setCount = false, pad = 0, empty = null } = {}) => ({
@@ -224,10 +231,10 @@ export const countedList = (list, count, item, { setCount = false, pad = 0, empt
         if (setCount) o[count] = items.length;
     },
 });
-/** A field mirrored across two port paths (e.g., `context.X` and `svc.context.X`). */
+/** A field on the row owner mirrored at a second path rooted at the game. */
 export const dualSync = (a, b, codec) => ({
-    enc: (o, ctx) => codec.enc(readPath(o, a) || readPath(o, b), ctx),
-    dec: (w, ctx, o) => { const v = codec.dec(w, ctx); writePath(o, a, v); writePath(o, b, v); },
+    enc: (o, ctx) => codec.enc(readPath(o, a) || readPath(ctx.game, b), ctx),
+    dec: (w, ctx, o) => { const v = codec.dec(w, ctx); writePath(o, a, v); writePath(ctx.game, b, v); },
 });
 
 // ── registry vocabularies ────────────────────────────────────────────────
@@ -269,9 +276,9 @@ function extended(base, added) {
     };
 }
 export const moduleKey = type => type && `mod:${type.id}`;
-/** A module species has the index ext_types gave it, after NetHack's own. */
-export const monsterKey = extended(enumOf('monster'), () => Object.entries(ext_types.monsters).map(([m, t]) => [Number(m), t]));
-export const artifactKey = extended(enumOf('artifact'), () => Object.values(ext_types.artifacts).map(t => [t.index, t]));
+/** A module species has the index ext.types gave it, after NetHack's own. */
+export const monsterKey = extended(enumOf('monster'), () => Object.entries(ext.types.monsters).map(([m, t]) => [Number(m), t]));
+export const artifactKey = extended(enumOf('artifact'), () => Object.values(ext.types.artifacts).map(t => [t.index, t]));
 export const species = orNull(monsterKey, -1);
 export const terrain = enumOf('terrain');
 export const mapSymbol = enumOf('mapSymbol');
@@ -294,11 +301,11 @@ export const bitNames = name => {
 
 // ── identities ───────────────────────────────────────────────────────────
 /** A dungeon's name in a record: a branch a module replaces keeps Sokoban's (FIELDS.md 4.1.1). */
-export const dungeonName = dnum => ext_branch() && dnum === game.sokoban_dnum ? 'Sokoban' : game.dungeons[dnum].dname;
+export const dungeonName = dnum => ext.branch() && dnum === game.sokoban_dnum ? 'Sokoban' : game.dungeons[dnum].dname;
 /** A numeric id formatted as "<prefix>:<n>". */
 export const prefixed = p => ({ enc: v => `${p}:${v}`, dec: w => Number(w.slice(p.length + 1)) });
 /** A coordinate-derived id "<prefix>:<x>:<y>" (discarded on decode; position holds x/y). */
-export const coordId = (p, x, y) => ({ enc: o => `${p}:${o[x]}:${o[y]}`, dec: () => {} });
+export const coordId = (p, x, y) => derived(o => `${p}:${o[x]}:${o[y]}`);
 /** A d_level; a level that was never set (dlevel 0) is null. */
 export const levelId = {
     enc: v => v?.dlevel ? `level:${ledger_no(v)}` : null,
@@ -313,26 +320,21 @@ export const historic = kind => orNull(prefixed(kind), 0);
 /**
  * A JSON Pointer `$ref` to an object or monster record (FIELDS.md 0 & 3.1).
  * Export writes `#/entities/<kind>s/<id>` within the same part (`ctx.part`), or
- * `<partId>#/entities/<kind>s/<id>` across parts using `ctx.savePartOwner`.
+ * `<partId>#/entities/<kind>s/<id>` across parts using `ctx.owners`.
  * Import calls `ctx.resolveEntity(kind, id)` which lazily creates a shared shell on first
  * mention so forward references and cycles share the same object.
  */
 export const crossPartEntityReference = kind => ({
     enc: (v, ctx) => {
         if (!v) return null;
-        const part = ctx.savePartOwner.get(v);
+        const part = ctx.owners.get(v);
         return { $ref: `${part === ctx.part ? '' : part}#/entities/${kind}s/${entityId(kind, v)}` };
     },
     dec: (w, ctx) => w === null ? null : ctx.resolveEntity(kind, w.$ref.slice(w.$ref.lastIndexOf('/') + 1)),
 });
 export const objectRef = crossPartEntityReference('object'), monsterRef = crossPartEntityReference('monster');
 export const entityId = (kind, e) => `${kind}:${kind === 'object' ? e.o_id : e.m_id}`;
-/** Nodes of a linked list in head-first order. */
-export function members(head, next = 'next') {
-    const nodes = [];
-    for (let n = head; n; n = n[next]) nodes.push(n);
-    return nodes;
-}
+export { members };
 /** Link an array of nodes in place via `next` and return its head (or null if empty). */
 export function linkList(nodes, next = 'next') {
     nodes.forEach((n, i) => { n[next] = nodes[i + 1] ?? null; });
@@ -344,10 +346,10 @@ export const linked = (codec, next = 'next') => ({
     dec: (w, ctx) => linkList(w.map(v => codec.dec(v, ctx)), next),
 });
 /** A chain of entities (nobj, nmon, ...) as an array of ids, head first. */
-export const chain = (kind, next) => ({
-    enc: head => members(head, next).map(n => entityId(kind, n)),
-    dec: (w, ctx) => linkList(w.map(id => ctx.resolveEntity(kind, id)), next),
-});
+export const chain = (kind, next) => linked({
+    enc: entity => entityId(kind, entity),
+    dec: (id, ctx) => ctx.resolveEntity(kind, id),
+}, next);
 export const objChain = chain('object', 'nobj'), monChain = chain('monster', 'nmon');
 /** A room number biased by C's ROOMOFFSET, or an unbiased one. */
 export const roomId = (offset = 3) => ({ enc: v => `room:${v - offset}`, dec: w => Number(w.slice(5)) + offset });

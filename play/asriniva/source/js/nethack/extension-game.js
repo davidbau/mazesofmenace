@@ -311,8 +311,11 @@ export function extensionGame(env, scope = {}) {
         teleport(x,y) {
             if (!arguments.length) {
                 let destination;
+                const {lx, ly, hx, hy, nlx, nly, nhx, nhy} = G('svu').updest;
                 env.selectTeleportSquare=(tx,ty)=>{destination=[tx,ty];return true;};
-                try {call('u_on_rndspot',1);} finally {delete env.selectTeleportSquare;}
+                try {
+                    call('place_lregion', lx, ly, hx, hy, nlx, nly, nhx, nhy, layouts.sp_lev.LR_UPTELE, 0);
+                } finally { delete env.selectTeleportSquare; }
                 if(!destination) return false;
                 call('teleds',...destination,0);
                 return true;

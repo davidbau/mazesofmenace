@@ -3,7 +3,7 @@
 //   - `monster_lifesave` / `monster_killed`: lifesaved_monster() invokes `ext.monster_hook('monster_lifesave', mon)`
 //     when mlifesaver() finds no amulet; mondead() / xkilled() invoke `monster_killed`.
 //   - Livesnap derivation: adj_erinys(abuse) is called by js/livesnap.js importRecord().
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { discard_minvent, obj_nexto } from './mkobj.js';
 import { stateRoot } from './state.js';
 // mon.js — C ref: mon.c.
@@ -21,7 +21,7 @@ import { mwelded } from './wield.js';
 import { flooreffects } from './do.js';
 import { ALLOW_ALL, ALLOW_BARS, ALLOW_DIG, ALLOW_M, ALLOW_MDISP, ALLOW_ROCK, ALLOW_SANCT, ALLOW_SSM, ALLOW_TM, ALLOW_TRAPS, ALLOW_U, ALLOW_WALL, ARTICLE_A, ARTICLE_NONE, ARTICLE_THE, ARTICLE_YOUR, BOLT_LIM, BUSTDOOR, COLNO, CORPSTAT_BURIED, CORPSTAT_FEMALE, CORPSTAT_INIT, CORPSTAT_MALE, CORPSTAT_NONE, CORPSTAT_SPE_VAL, DB_LAVA, DB_MOAT, DB_UNDER, DISMOUNT_GENERIC, DISPLACED, DRAWBRIDGE_UP, D_BROKEN, D_CLOSED, D_LOCKED, EXPL_FIERY, FIRE_RES, FLYING, FOUNTAIN, HATCH_EGG, HEADSTONE, INVIS, IRONBARS, IS_DOOR, IS_OBSTRUCTED, IS_TREE, IS_WATERWALL, In_endgame, Is_earthlevel, Is_juiblex_level, Is_rogue_level, Is_stronghold, Is_waterlevel, LAVAPOOL, LAVAWALL, LEVITATION, LOW_PM, LS_MONSTER, MAGICAL_BREATHING, M_AP_MONSTER, M_AP_NOTHING, M_AP_TYPMASK, HALLUC as MK_HALLUC, INVIS as MK_INVIS, TELEPAT as MK_TELEPAT, MOAT, MON_DETACH, MON_ENDGAME_FREE, MON_FLOOR, M_POISONGAS_BAD, M_POISONGAS_MINOR, M_POISONGAS_OK, NC_SHOW_MSG, NC_VIA_WAND_OR_SPELL, NO_NC_FLAGS, NEED_WEAPON, NOGARLIC, NOTONL, NO_WEAPON_WANTED, OPENDOOR, PLNMSG_GROWL, PLNMSG_HIDE_UNDER, POISON_RES, POOL, RLOC_NOMSG, ROOM, ROWNO, SHOPBASE, STONE, STONE_RES, STRAT_CLOSE, STRAT_WAITFORU, SUPPRESS_SADDLE, TAINT_AGE, TELEP_TRAP, TEMPLE, TRAPNUM, UNLOCKDOOR, Upolyd, WATER, W_AMUL, W_ARM, W_ARMG, W_ARMS, W_NONDIGGABLE, XKILL_NOMSG, engulfing_u, is_pit, ismnum, isok, u_at, MSLOW } from './const.js';
 import { bury_an_obj, is_pick } from './dig.js';
-import { TERRAIN_FALLOUT_MASK, candrown_vs_liquid, mon_offmap, live_on_map, nonflyer_vs_liquid } from './const.js';
+import * as NH from './const.js';
 import { Flying, Levitation } from './do_wear.js';
 import { unpunish } from './read.js';
 import { Deaf as Deaf_live, GLYPHCLS_INVIS, canseemon, canspotmon, newsym, sensemon, swallowed, unmap_object } from './display.js';
@@ -76,7 +76,6 @@ import { discover_object as lifesave_discover_object, objdescr_is } from './o_in
 import { The as The_rc, ansimpleoname, distant_name as distant_name_nc, doname as doname_nc, makeplural, vtense, xname } from './objnam.js';
 import { oname } from './do_name.js';
 import { is_quest_artifact, quest_info } from './questpgr.js';
-import { OC_WEIGHT } from './oc_weight.generated.js';
 import { impossible as lifecycle_impossible } from './pline.js';
 import { PM_SCORPIUS, PM_SCORPION, PM_AIR_ELEMENTAL, PM_ASMODEUS, PM_BABY_PURPLE_WORM, PM_BALROG, PM_BARBARIAN, PM_BLACK_UNICORN, PM_BLACK_UNICORN as PM_BLACK_UNICORN_MC, PM_CAVEMAN, PM_CHICKATRICE, PM_COCKATRICE, PM_DISPATER, PM_DWARF, PM_ELF, PM_FIRE_ELEMENTAL, PM_FLOATING_EYE, PM_FOG_CLOUD, PM_GELATINOUS_CUBE, PM_GIANT, PM_GNOME, PM_GRAY_DRAGON, PM_GRAY_OOZE as PM_GRAY_OOZE_MK, PM_GRAY_UNICORN, PM_GREEN_SLIME, PM_GREMLIN as PM_GREMLIN_ML, PM_GRID_BUG, PM_HEZROU, PM_HORNED_DEVIL, PM_HUMAN_WEREJACKAL, PM_HUMAN_WERERAT, PM_HUMAN_WEREWOLF, PM_IRON_GOLEM as PM_IRON_GOLEM_ML, PM_JELLYFISH, PM_KOBOLD, PM_LONG_WORM, PM_MAIL_DAEMON, PM_MANES, PM_MINOTAUR, PM_NEANDERTHAL, PM_NURSE, PM_ORC, PM_ORCUS, PM_OWLBEAR, PM_PONY, PM_PURPLE_WORM as PM_PURPLE_WORM_MK, PM_PYROLISK, PM_ROTHE, PM_SALAMANDER, PM_SHRIEKER, PM_STEAM_VORTEX, PM_VAMPIRE, PM_VAMPIRE_BAT, PM_VAMPIRE_LORD, PM_VIOLET_FUNGUS, PM_VLAD_THE_IMPALER, PM_VROCK, PM_WATCHMAN, PM_WATCH_CAPTAIN, PM_WEREJACKAL, PM_WERERAT, PM_WEREWOLF, PM_WHITE_UNICORN, PM_WHITE_UNICORN as PM_WHITE_UNICORN_MC, PM_WOLF, PM_YEENOGHU, PM_YELLOW_DRAGON as PM_YELLOW_DRAGON_MC } from './pm.generated.js';
 import { healup } from './potion.js';
@@ -1514,7 +1513,7 @@ export async function kill_genocided_monsters() {
 export async function mcalcdistress() {
     for (let mtmp = game.fmon, mtmp2; mtmp; mtmp = mtmp2) {
         mtmp2 = mtmp.nmon;
-        if (!mtmp || mtmp.mhp <= 0 || mon_offmap(mtmp))
+        if (!mtmp || mtmp.mhp <= 0 || NH.mon_offmap(mtmp))
             continue;
         await m_calcdistress(mtmp);
     }
@@ -1828,7 +1827,7 @@ export async function m_consume_obj(mtmp, otmp) {
 
     /* C: non-pets heal by the raw objects[].oc_weight column. */
     if (!ispet && (mtmp.mhp | 0) < (mtmp.mhpmax | 0))
-        healmon(mtmp, ext.obj(otmp)?.weight ?? (OC_WEIGHT[otmp.otyp | 0] | 0), 0);
+        healmon(mtmp, ext.unit_weight(otmp), 0);
 
     if (Has_contents(otmp))
         await meatbox_consume(mtmp, otmp);
@@ -3103,8 +3102,8 @@ export function maybe_set_terrain_effects(mtmp) {
     if (is_pool_or_lava(mtmp.mx, mtmp.my) || Is_waterlevel(game.u.uz) || game.level.at(mtmp.mx, mtmp.my)?.typ === FOUNTAIN) {
         for (const [ok, bit] of [
             [() => ((mdat.mflags1 & M1_FLY_ML) !== 0 || mdat.mlet === S_EYE_ML || mdat.mlet === S_LIGHT_ML)
-                && !(mtmp === game.u.usteed && (Flying() || Levitation())), nonflyer_vs_liquid],
-            [() => (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0, candrown_vs_liquid]
+                && !(mtmp === game.u.usteed && (Flying() || Levitation())), NH.nonflyer_vs_liquid],
+            [() => (mdat.mflags1 & (M1_SWIM_ML | M1_AMPHIBIOUS_ML | M1_BREATHLESS_ML)) !== 0, NH.candrown_vs_liquid]
         ]) {
             if (ok()) continue;
             game.pending_terrain_effects |= bit;
@@ -3118,10 +3117,10 @@ export async function run_pending_terrain_effects() {
     if (!game.pending_terrain_effects) return;
     for (let m = game.fmon, next; m; m = next) {
         next = m.nmon;
-        if (m.mstate & TERRAIN_FALLOUT_MASK) {
-            if (!DEADMONSTER_nc(m) && (m.mstate & (nonflyer_vs_liquid | candrown_vs_liquid))) await minliquid(m);
+        if (m.mstate & NH.TERRAIN_FALLOUT_MASK) {
+            if (!DEADMONSTER_nc(m) && (m.mstate & (NH.nonflyer_vs_liquid | NH.candrown_vs_liquid))) await minliquid(m);
             /* always clear these bits, even if DEADMONSTER */
-            m.mstate &= ~TERRAIN_FALLOUT_MASK;
+            m.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
         }
     }
     game.pending_terrain_effects = 0;
@@ -3873,7 +3872,7 @@ async function m_restartcham(mon) {
 export async function restartcham() {
     for (let mon = game.fmon, next; mon; mon = next) {
         next = mon.nmon;
-        if (!live_on_map(mon))
+        if (!NH.live_on_map(mon))
             continue;
         await m_restartcham(mon);
     }
@@ -3884,7 +3883,7 @@ export async function rescham() {
      * before the next monster; the general iter_mons has synchronous callers. */
     for (let mon = game.fmon, next; mon; mon = next) {
         next = mon.nmon;
-        if (!live_on_map(mon))
+        if (!NH.live_on_map(mon))
             continue;
         await normal_shape(mon);
     }
@@ -3929,7 +3928,7 @@ export function iter_mons(fn) {
         next = mtmp.nmon;
         if ((mtmp.mhp | 0) < 1)
             continue;
-        if (mon_offmap(mtmp))
+        if (NH.mon_offmap(mtmp))
             continue;
         fn(mtmp);
     }
@@ -4021,7 +4020,7 @@ export function get_iter_mons(bfunc) {
         next = mtmp.nmon;
         if ((mtmp.mhp | 0) < 1)       /* DEADMONSTER */
             continue;
-        if (mon_offmap(mtmp))
+        if (NH.mon_offmap(mtmp))
             continue;
         if (mtmp.data === undefined)
             mtmp.data = permonstTemplate(mtmp.mnum);
@@ -5393,7 +5392,7 @@ export async function elemental_clog(mon) {
     const victim = foreign || home || weakest || other || pet;
     if (victim) {
         const x = victim.mx | 0, y = victim.my | 0;
-        victim.mstate &= ~TERRAIN_FALLOUT_MASK;
+        victim.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
         victim.mstate = ((victim.mstate | 0) | MON_OBLITERATE) >>> 0;
         await mongone(victim);
         await rloc_to(mon, x, y);
@@ -5508,7 +5507,7 @@ export async function mnearto(mtmp, x, y, move_other, rlocflags) {
            but for the moment it is leaving */
         await mon_leaving_level(othermon);
         othermon.mx = 0; othermon.my = 0; /* 'othermon' is not on the map */
-        othermon.mstate &= ~TERRAIN_FALLOUT_MASK;
+        othermon.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
         othermon.mstate = ((othermon.mstate | 0) | MON_OFFMAP_TP) >>> 0;
     }
 
@@ -5876,13 +5875,19 @@ async function unlink_mon(mtmp, onmap) {
     forget_polearm_target(mtmp);
 }
 
+// Clear deferred terrain effects and set the free flag in the endgame.
+// Callers handle duplicate detachments and the purge count separately.
+export function prepare_mon_detach(mtmp) {
+    mtmp.mstate &= ~NH.TERRAIN_FALLOUT_MASK;
+    if (In_endgame(game.u.uz))
+        mtmp.mstate = (mtmp.mstate | 0) | MON_ENDGAME_FREE;
+}
+
 /* C mon.c:2788-2796: mark a detached monster only after relobj, shkgone
  * and wormgone. A dropped boulder can kill the hero and enter savebones
  * before this point; dmonsfree must still see the old purge counter. */
 async function finish_mon_detach(mtmp) {
-    mtmp.mstate &= ~TERRAIN_FALLOUT_MASK;
-    if (In_endgame(game.u.uz))
-        mtmp.mstate = (mtmp.mstate | 0) | MON_ENDGAME_FREE;
+    prepare_mon_detach(mtmp);
     if ((mtmp.mstate | 0) & MON_DETACH) {
         await lifecycle_impossible('m_detach: %s is already detached?', minimal_monnam(mtmp, false));
     } else {
@@ -6379,7 +6384,7 @@ async function _xkilled_adjust_alignment(mtmp, mndx) {
             const guardnum = quest_info(MS_GUARDIAN) | 0;
             for (let m = game.fmon, next; m; m = next) {
                 next = m.nmon; // C mon.c:4532: cache before setmangry can change the chain.
-                if (!live_on_map(m)) continue; /* DEADMONSTER || mon_offmap */
+                if (!NH.live_on_map(m)) continue; /* DEADMONSTER || mon_offmap */
                 if ((m.data?.pmidx | 0) === guardnum)
                     await setmangry(m, true);
             }

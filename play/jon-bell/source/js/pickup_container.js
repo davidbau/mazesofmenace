@@ -1,4 +1,4 @@
-import { Is_container, ext_own_object_hook } from './ext_host.js';
+import { Is_container, own_object_hook } from './ext.js';
 import { sortloot_objs, SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK } from './cmd.js';
 import { stateRoot } from './state.js';
 import { body_part } from './polyself.js';
@@ -43,7 +43,7 @@ const COIN_CLASS = 12; /* objclass.h COIN_CLASS — gold */
 import { strncmpi, upstart } from './hacklib.js';
 import { game } from './gstate.js';
 import { update_inventory } from './invent.js';
-import { check_for_puzzling_nonmerge, doname_for_list } from './invent.js';
+import { mark_corpse_pairs, doname_for_list, menu_heading_text, show_obj_syms } from './invent.js';
 import { chest_trap } from './trap.js';
 import { nomul } from './hack.js';
 import { obj_to_glyph, flush_screen, force_more, canspotmon, docorner_blank_utf8_captures, docrt, status_r1_menu_docrt, DEFAULT_MENU_CMDS, _threeStatusLines, menu_item_marker } from './display.js';
@@ -53,7 +53,6 @@ import { impossible } from './pline.js';
 import { topl_force_break_now, flush_pending_messages } from './display.js';
 import { build_window_screen, tty_window_offx, menu_search_getlin, display_text_window } from './com_pager.js';
 import { pmatchi } from './strutil.js';
-import { menu_heading_text, show_obj_syms } from './tty_menu.js';
 import { menucolor_row, menucolor_text } from './coloratt.js';
 import { menuitem_invert_test } from './windows.js';
 import { nhgetch } from './input.js';
@@ -1006,7 +1005,7 @@ async function _menu_loot_items(chainHead, contents, action, useInvlet) {
     }
     /* C:1140 doname_with_price(curr) — evaluated once, AFTER sortloot has set
      * dknown, and cached so the row text cannot change mid-menu. */
-    check_for_puzzling_nonmerge(chainHead);
+    mark_corpse_pairs(chainHead);
     for (const e of entries)
         if (e.item) {
             e.text = await doname_for_list(e.item.obj, true);
@@ -1466,7 +1465,7 @@ async function _containerdone(box, used, cobjRef, inspected) {
     sellobj_state(SELL_NORMAL);
     if (cobjRef) cobjRef.obj = g.current_container || null;
     /* object_used "loot" (pickup.c:3240): a module's box, used or looked into */
-    if (g.current_container && (used || inspected)) await ext_own_object_hook('object_used', box, { how: 'loot' });
+    if (g.current_container && (used || inspected)) await own_object_hook('object_used', box, { how: 'loot' });
     if (g.current_container) {
         g.current_container = 0;
     } else {

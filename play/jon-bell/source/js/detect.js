@@ -1,7 +1,7 @@
 // detect.js — detection redraw helpers and clairvoyance map scan.
 // C ref: nethack-c-v5/upstream/src/detect.c.
 import { game } from './gstate.js';
-import { object_material as _oc_material_gd } from './ext_host.js';
+import { material as _oc_material_gd } from './ext.js';
 import { COLNO, ROWNO,
          TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, I_SPECIAL, IN_SIGHT,
          CLAIRVOYANT, CONFUSION, DETECT_MONSTERS, SVALL, COULD_SEE, NO_PART } from './const.js';

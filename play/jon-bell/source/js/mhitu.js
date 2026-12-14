@@ -1,6 +1,6 @@
 import { urgent_pline, pline_The, You, Your } from './pline.js';
 import { pline_mon } from './pline.js';
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { Monnam as Monnam_real } from './uhitm.js';
 import { Mgender } from './do_name.js';
 import { reset_occupations } from './cmd.js';

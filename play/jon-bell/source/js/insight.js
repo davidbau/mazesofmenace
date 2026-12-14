@@ -4,7 +4,7 @@
 //   - `definition.conducts`: show_conduct() lists un-broken module conducts via ext.conducts() ("You have been ...").
 //   - Undo conduct (`u.uconduct.reserved1`): show_conduct() prints "You have used undo ..." / "You used undo ..."
 //     as the last conduct line (after wishes and Sokoban/extension rules, before achievements).
-import * as ext from './ext.js';
+import ext from './ext.js';
 import { nh_qsort } from './nhsort.js';
 import { youhiding_enlightenment } from './cmd.js';
 import { ceiling, surface } from './dungeon.js';

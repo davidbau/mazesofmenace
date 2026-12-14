@@ -191,14 +191,11 @@ export function createWinttyEnvironment(services,L,state){
             const target=canonical(type.slice(0,-1));
             const pointer=index=>native.nativeArena.pointer(at(index));
             if (!schema.records[target]) return pointer;
-            let lastAddress, lastRecord;
+            let last;
             return index => {
                 const address = pointer(index);
-                if (address !== lastAddress) {
-                    lastRecord = nativeRecord(address,target);
-                    lastAddress = address;
-                }
-                return lastRecord;
+                if (last?.address !== address) last = nativeRecord(address,target);
+                return last;
             };
         }
         if(schema.records[type]){
