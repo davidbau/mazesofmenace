@@ -2635,14 +2635,16 @@ async function place_object_checked(otmp, x, y) {
 
 function place_object_valid(otmp, xi, yi) {
     // C mkobj.c:2328 — otmp2 = svl.level.objects[x][y]
-    let otmp2 = (game.level?.levelObjects?.[xi]?.[yi]) ?? null;
+    const pileHead = (game.level?.levelObjects?.[xi]?.[yi]) ?? null;
     // C mkobj.c:2330, after reading the pile and before linking the object.
     // A saved crysknife stays intact while the level is being restored.
     const restoringLevel = game.program_state?.in_getlev;
-    const pending = restoringLevel ? null : obj_no_longer_held(otmp);
-    if (pending)
-        return pending.then(() => place_object_core(otmp, xi, yi, otmp2));
-    return place_object_core(otmp, xi, yi, otmp2);
+    if (!restoringLevel) {
+        const pendingCrysknifeReversion = obj_no_longer_held(otmp);
+        if (pendingCrysknifeReversion)
+            return pendingCrysknifeReversion.then(() => place_object_core(otmp, xi, yi, pileHead));
+    }
+    return place_object_core(otmp, xi, yi, pileHead);
 }
 
 function place_object_core(otmp, xi, yi, otmp2) {

@@ -4724,15 +4724,13 @@ export async function floorfood(verb, corpsecheck) {
 
     // Eating and sacrificing share the floor prompt. Riding prevents
     // eating off the floor but still allows an offering.
-    let skipfloor = false;
-    if ((g.iflags && g.iflags.menu_requested)
+    const inventoryOnly = g.iflags && g.iflags.menu_requested;
+    const skipFloorPrompts = inventoryOnly
         || !can_reach_floor(true) || (feeding && u.usteed)
         || (is_pool_or_lava(u.ux, u.uy)
-            && (Wwalking() || is_clinger(uptr) || (Flying() && !Breathless())))) {
-        skipfloor = true;
-    }
+            && (Wwalking() || is_clinger(uptr) || (Flying() && !Breathless())));
 
-    if (!skipfloor) {
+    if (!skipFloorPrompts) {
 
     if (feeding && _is_edible_metallivorous(uptr)) {
         let gold;

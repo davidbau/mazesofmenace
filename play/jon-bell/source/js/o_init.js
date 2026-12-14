@@ -729,6 +729,12 @@ export function discovery_special_rows() {
     return rows;
 }
 
+// Both discovery menus show the module's own object name when available.
+// registerArtifact indexes it by the same one-based number used in artidisco.
+function artifact_base_name(art, otyp) {
+    return ext.types.artifactsByIndex[art]?.object.name ?? simple_typename(otyp);
+}
+
 // C doclassdisco:1049-1080; artifact.c:1147-1210 supplies the artifact lists.
 export async function show_special_discoveries(key) {
     if (key !== 'u' && key !== 'r' && key !== 'a') return false;
@@ -751,12 +757,12 @@ export async function show_special_discoveries(key) {
         }
     } else {
         for (const art of game.artidisco || []) {
-            const { name, otyp, mod_id } = ARTILIST[art - 1];
+            const { name, otyp } = ARTILIST[art - 1];
             let al = ARTI_PROPS[art]?.al ?? A_NONE;
             if ((al !== A_NONE && ARTI_GIFT_ROLE[art] === game.flags.initrole)
                 || art === quest_info(0))
                 al = [A_LAWFUL, A_NEUTRAL, A_CHAOTIC][game.flags.initalign];
-            lines.push(`  ${name} [${al === A_NONE ? 'non-aligned' : align_str(al)} ${ext.types.objects[mod_id]?.name ?? simple_typename(otyp)}]`);
+            lines.push(`  ${name} [${al === A_NONE ? 'non-aligned' : align_str(al)} ${artifact_base_name(art, otyp)}]`);
         }
     }
     if (lines.length > 1) {
@@ -817,13 +823,13 @@ export async function dodiscovered() {
     /* C o_init.c:814; artifact.c:1147-1176, with hack_artifacts():88-105. */
     for (const [i, art] of (g.artidisco || []).entries()) {
         if (i === 0) lines.push(menu_heading_attr_text('Artifacts'));
-        const { name, otyp, mod_id } = ARTILIST[art - 1];
+        const { name, otyp } = ARTILIST[art - 1];
         let al = ARTI_PROPS[art]?.al ?? A_NONE;
         if ((al !== A_NONE && ARTI_GIFT_ROLE[art] === g.flags.initrole)
             || art === quest_info(0))
             al = [A_LAWFUL, A_NEUTRAL, A_CHAOTIC][g.flags.initalign];
         const algnstr = al === A_NONE ? 'non-aligned' : align_str(al);
-        lines.push(`  ${name} [${algnstr} ${ext.types.objects[mod_id]?.name ?? simple_typename(otyp)}]`);
+        lines.push(`  ${name} [${algnstr} ${artifact_base_name(art, otyp)}]`);
         ct++;
     }
     /* C o_init.c:782-784 */

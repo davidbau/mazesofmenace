@@ -11,8 +11,10 @@
 const luaMons = (rows, pct) => rows.map(([id, name, female, keep]) =>
     `${pct ? `if percent(${pct}) then ` : ''}des.monster({id="${id}",name="${name}",female=${female},peaceful=1${keep ? '' : ',keep_default_invent=false'}})${pct ? ' end' : ''}`).join('\n');
 
-const LUA_CALLBACKS_IN_NAME_ORDER = ['   for k, v in pairs(nh_lua_variables[cbname]) do',
+const LUA_EVENT_CALLBACKS_IN_NAME_ORDER = ['   for k, v in pairs(nh_lua_variables[cbname]) do',
     'local names={}; $& names[#names+1]=k; end; table.sort(names); for _,k in ipairs(names) do'];
+
+const UNLOCK_WATER_VAULT_CHEST_FOR_GLASS = ['olocked = "no"', 'locked = false'];
 
 const DAT_EDITS = {
     // two encyclopedia typos
@@ -68,8 +70,8 @@ des.map({halign="center",valign="center",map=formations[math.random(#formations)
 if percent(75) then des.replace_terrain({selection=selection.negate(),fromterrain="L",toterrain="P"}); end
 des.wallify();des.stair("up");des.stair("down")
 -- Objects`]],
-    // callbacks run in name order, not in pairs() order
-    'nhcore.lua': [LUA_CALLBACKS_IN_NAME_ORDER],
+    // Run each event's callbacks in name order.
+    'nhcore.lua': [LUA_EVENT_CALLBACKS_IN_NAME_ORDER],
     // table_stringify() visits keys in sorted order
     'nhlib.lua': [['   for key, value in pairs(tbl) do',
         'local keys={}; for key in pairs(tbl) do keys[#keys+1]=key; end; table.sort(keys,function(a,b) return tostring(a)<tostring(b) end); for _,key in ipairs(keys) do local value=tbl[key];']],
@@ -83,7 +85,7 @@ while i>0 do local m=math.random(#meats); des.object({id=meats[m]}); i=i-m; end
 if nh.level_difficulty()>8 and percent(75) then des.monster({id="flesh golem",waiting=true}); end
 end},
 $&`],
-        ['olocked = "no"', 'locked = false'],
+        UNLOCK_WATER_VAULT_CHEST_FOR_GLASS,
     ],
     // Tourist quest: Ankh-Morpork citizens on the first filler level
     'Tou-fila.lua': [[/$/,

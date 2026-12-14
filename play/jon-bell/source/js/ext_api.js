@@ -25,7 +25,7 @@ import * as Obj from './mkobj.js';
 import * as Invent from './invent.js';
 import { christen_monst, oname } from './do_name.js';
 import { discover_artifact, exist_artifact } from './artifact.js';
-import { _artiexist, The, aobjnam } from './objnam.js';
+import { _artiexist, The, aobjnam, OC_NAME } from './objnam.js';
 import { obfree } from './shk.js';
 import { place_lregion, set_levltyp } from './mkmaze.js';
 import { _obstructed_stub as obstructed } from './lock.js';
@@ -44,7 +44,6 @@ import { levltyp } from './wizcmds.js';
 import * as SPLEV from './sp_lev.js';
 import { LuaTable } from './lua/interp.js';
 import { check_mapchr } from './nhlua.js';
-import { OC_NAME } from './oc_name_data.js';
 import { def_oc_syms_chars } from './drawing.js';
 import { MATERIAL_NAMES, monster_named } from './ext_types.js';
 import { permute_rectangles, chain } from './ext_permute.js';
@@ -68,6 +67,7 @@ function monster_view(mon) {
         x: mon.mx, y: mon.my, peaceful: !!mon.mpeaceful, tame: !!mon.mtame };
 }
 
+const { assign, entries, hasOwn, fromEntries } = Object;
 const check = (ok, msg) => { if (!ok) throw new TypeError(msg); };
 // Native text buffers hold one UTF-8 byte per JS character.
 // One extra UTF-16 unit keeps a surrogate pair at the byte limit intact.
@@ -91,7 +91,7 @@ const on_map = (x, y) => {
 
 // Invert the native special-level character lookup for getmap's supported glyphs.
 // Other terrain keeps the wall-or-unknown fallback of nhl_getmap.
-const MAPCHR = Object.fromEntries([...' |SHP}TLF+#{.'].map((ch) => [check_mapchr(ch), ch]));
+const MAPCHR = fromEntries([...' |SHP}TLF+#{.'].map((ch) => [check_mapchr(ch), ch]));
 const mapchr = (typ) => MAPCHR[typ] ?? (typ >= NH.HWALL && typ <= NH.DBWALL ? '-' : 'x');
 // The flags table of nhl_getmap, by terrain: each name with its bit of the
 // square's flags (stairs and ladders report their stairway instead).
@@ -106,7 +106,7 @@ const EDITABLE_TERRAIN = [NH.STONE, NH.ROOM, NH.CORR, NH.POOL, NH.MOAT, NH.VWALL
 const water = typ => typ === NH.POOL || typ === NH.MOAT;
 const TERRAIN = { floor: NH.ROOM, pool: NH.POOL, moat: NH.MOAT };
 function map_kind(table, kind) {
-    check(typeof kind === 'string' && Object.hasOwn(table, kind), `bad kind "${kind}"`);
+    check(typeof kind === 'string' && hasOwn(table, kind), `bad kind "${kind}"`);
     return table[kind];
 }
 
@@ -192,7 +192,7 @@ async function make_object(spec) {
 const CLEARED_ORIGINS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
 const kept_artifact = (record) => !!record?.exists && Object.keys(CLEARED_ORIGINS).every((bit) => !record[bit]);
 
-Object.assign(ext.views, { monster: monster_view, object: object_view });
+assign(ext.views, { monster: monster_view, object: object_view });
 
 // ── Level construction (api.des.*, api.selection.*) ───────────────────────
 // A module's JavaScript arguments as the special-level functions take them
@@ -203,7 +203,7 @@ function design_value(value) {
     if (typeof value === 'string') return native_text(value);
     if (value === null || typeof value !== 'object' || selections.has(value)) return value;
     const table = new LuaTable();
-    for (const [key, member] of Object.entries(value))
+    for (const [key, member] of entries(value))
         if (member !== undefined) table.set(Array.isArray(value) ? Number(key) + 1 : key, design_value(member));
     return table;
 }
@@ -224,11 +224,11 @@ function beginRuntimeDesign(createCoder = true) {
     if (createCoder) {
         const flags = { ...game.level.flags };
         SPLEV.create_des_coder();
-        Object.assign(game.level.flags, flags);
+        assign(game.level.flags, flags);
         runtimeCoder = game.gc.coder;
     }
-    Object.assign(game.gx, { xstart: 0, xsize: NH.COLNO });
-    Object.assign(game.gy, { ystart: 0, ysize: NH.ROWNO });
+    assign(game.gx, { xstart: 0, xsize: NH.COLNO });
+    assign(game.gy, { ystart: 0, ysize: NH.ROWNO });
     return () => {
         if (createCoder) {
             game.splev_map = map;
@@ -238,8 +238,8 @@ function beginRuntimeDesign(createCoder = true) {
         // A top-level des call keeps its new origin. Nested calls and
         // selection arguments always leave the caller's origin intact.
         if (coder || !createCoder) {
-            Object.assign(game.gx, { xstart, xsize });
-            Object.assign(game.gy, { ystart, ysize });
+            assign(game.gx, { xstart, xsize });
+            assign(game.gy, { ystart, ysize });
         }
     };
 }
@@ -284,11 +284,12 @@ const with_owned_monster = (fn) => async (mod, mid, ...args) => {
 };
 const set_square = (x, y, typ, flags, horizontal) => {
     set_levltyp(x, y, typ);
-    Object.assign(game.level.at(x, y), { flags, horizontal });
+    assign(game.level.at(x, y), { flags, horizontal });
     recalc_block_point(x, y);
 };
 
-const OPERATIONS = {
+// Enumerate once so preflight and installation visit the same ordered handlers.
+const OPERATIONS = entries({
     on: ext.listen,
     ...ext.stateOperations,
     moves: () => game.moves,
@@ -439,15 +440,17 @@ const OPERATIONS = {
         if (!found) return false;
         const { obj, within } = found, artifact = ext.artifact(obj);
         if (within.length) {
-            if (obj.quan > 1) obj.owt = Obj.weight(Object.assign(obj, { quan: obj.quan - 1 }));
-            else Obj.obj_extract_self(obj);
+            if (obj.quan > 1) {
+                obj.quan -= 1;
+                obj.owt = Obj.weight(obj);
+            } else Obj.obj_extract_self(obj);
             reweigh_containers(within);
             if (obj.where === NH.OBJ_FREE) await obfree(obj, null);
             if (held) Invent.update_inventory();
         } else if (!held) await Invent.useupf(obj, 1);
         else if (obj.owornmask & ~(NH.W_WEP | NH.W_SWAPWEP | NH.W_QUIVER)) return false;
         else await Invent.useup(obj);
-        if (artifact) Object.assign(_artiexist()[artifact.index], CLEARED_ORIGINS);
+        if (artifact) assign(_artiexist()[artifact.index], CLEARED_ORIGINS);
         return true;
     },
     async setLock(mod, oid, lock, known) {
@@ -465,7 +468,7 @@ const OPERATIONS = {
     markPrize(mod, oid) {
         const obj = level_object(oid)?.obj, prize = (game.context.achieveo ??= {});
         if (!obj || ext.branch()?.id !== mod.id || prize.soko_prize_oid || game.u.uachieved?.includes(NH.ACH_SOKO_PRIZE)) return false;
-        Object.assign(prize, { soko_prize_oid: oid, soko_prize_otyp: obj.otyp, soko_prize_mod: obj.mod_id });
+        assign(prize, { soko_prize_oid: oid, soko_prize_otyp: obj.otyp, soko_prize_mod: obj.mod_id });
         obj.nomerge = 1;
         return true;
     },
@@ -477,7 +480,7 @@ const OPERATIONS = {
         const { ox, oy } = found.within[0] ?? found.obj;
         extract_object(found);
         Obj.add_to_migration(found.obj);
-        Object.assign(found.obj, { ox: level.dnum, oy: level.dlevel, owornmask: NH.MIGR_RANDOM | NH.MIGR_NOBREAK });
+        assign(found.obj, { ox: level.dnum, oy: level.dlevel, owornmask: NH.MIGR_RANDOM | NH.MIGR_NOBREAK });
         newsym(ox, oy);
         return true;
     },
@@ -533,7 +536,7 @@ const OPERATIONS = {
         const migrating = chain(game.migrating_mons, 'nmon').find((m) => m.m_id === mid && ext.mon(m.mnum)?.mods.has(mod.id));
         if (!map_pair([x, y]) || !(mon ?? migrating)) return false;
         if (mon) await Dog.migrate_to_level(mon, ledger_no(level), NH.MIGR_EXACT_XY, { x, y });
-        else Object.assign(migrating, { mux: level.dnum, muy: level.dlevel,
+        else assign(migrating, { mux: level.dnum, muy: level.dlevel,
             mtrack: [{ x: NH.MIGR_EXACT_XY, y: migrating.mtrack[0].y }, { x, y }, ...migrating.mtrack.slice(2)] });
         return true;
     },
@@ -563,7 +566,7 @@ const OPERATIONS = {
 
     'map.getmap'(_, x, y) {
         const loc = on_map(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
-        for (const [k, bit] of Object.entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
+        for (const [k, bit] of entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
         if (typ === NH.DOOR) flags.nodoor = bits === NH.D_NODOOR;
         const stair = (typ === NH.STAIRS || typ === NH.LADDER) && Makemon.stairway_at(x, y);
         if (stair) flags.up = !!stair.up;
@@ -660,7 +663,7 @@ const OPERATIONS = {
         return true;
     },
 
-    ...Object.fromEntries(DES_PLAIN.map((name) => [`des.${name}`, (_, ...args) => design_call(name, ...args)])),
+    ...fromEntries(DES_PLAIN.map((name) => [`des.${name}`, (_, ...args) => design_call(name, ...args)])),
     'selection.area'(_, ...corners) {
         // Selection needs the absolute origin but no temporary des coder.
         const restore = beginRuntimeDesign(false);
@@ -713,10 +716,10 @@ const OPERATIONS = {
         if ((game.level.mapdesc ??= {})[key]) throw new Error(`map_description: ${key} exists`);
         game.level.mapdesc[key] = ext_description(text, color, glyph);
     },
-};
+});
 
 // Whether `name` is an operation, or a group of operations (api.map).
-export const ext_provides = (name) => Object.keys(OPERATIONS).some((known) => known === name || known.startsWith(`${name}.`));
+export const ext_provides = (name) => OPERATIONS.some(([known]) => known === name || known.startsWith(`${name}.`));
 
 function missingApi(id, path) {
     throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`);
@@ -731,7 +734,7 @@ export function check_api_uses({ id, files }) {
         const name = group ? `${group}.${key}` : key;
         if (!ext_provides(name)) missingApi(id, `api.${name}`);
     };
-    for (const [path, src] of Object.entries(files)) {
+    for (const [path, src] of entries(files)) {
         if (path === 'module.json' || typeof src !== 'string') continue;
         const matches = pattern => src.matchAll(new RegExp(pattern.replaceAll('$G', API_GROUPS), 'g'));
         for (const [, name] of matches('\\bapi\\.((?:(?:$G)\\.)?\\w+)')) check(name);
@@ -752,13 +755,13 @@ export function ext_api(mod) {
     const moduleId = mod.id;
     const guard = (target, prefix) => new Proxy(target, {
         get(obj, prop) {
-            if (Object.hasOwn(obj, prop)) return obj[prop];
+            if (hasOwn(obj, prop)) return obj[prop];
             if (typeof prop === 'string' && prop !== 'then')
                 missingApi(moduleId, `${prefix}.${prop}`);
         },
     });
     const api = {};
-    for (const [path, operation] of Object.entries(OPERATIONS)) {
+    for (const [path, operation] of OPERATIONS) {
         const [group, key] = path.split('.');
         const target = key ? (api[group] ??= guard({}, `api.${group}`)) : api;
         target[key ?? group] = operation.bind(null, mod);

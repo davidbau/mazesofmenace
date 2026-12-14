@@ -216,11 +216,11 @@ function m_next2u(m) {
 }
 
 
-/* C shk.c:2777 find_oid(id) — locate an object by o_id across every list the
- * game keeps.  gm.migrating_objs / gm.mydogs / level.buriedobjlist have no
+/* C shk.c:2777 find_oid(id) — search live objects by o_id, excluding billobjs.
+ * gm.migrating_objs / gm.mydogs / level.buriedobjlist have no
  * writers on the paths this reaches; they are scanned anyway (reading an
  * absent global as null is the same empty chain C would walk). */
-function find_oid(id) {
+function findLiveObjectById(id) {
     const g = game;
     let obj = o_on(id, g.invent);
     if (obj) return obj;
@@ -240,9 +240,10 @@ function find_oid(id) {
 }
 
 /* C shk.c:1121 bp_to_obj(bp) — the object a bill entry refers to. */
-function bp_to_obj(bp) {
-    const id = bp.bo_id >>> 0;
-    return bp.useup ? o_on(id, game.billobjs) : find_oid(id);
+function bp_to_obj(billEntry) {
+    const id = billEntry.bo_id >>> 0;
+    if (billEntry.useup) return o_on(id, game.billobjs);
+    return findLiveObjectById(id);
 }
 
 /* C shk.c:4197 doinvbill(mode) — mode 0: count the used-up bill entries (so
@@ -435,18 +436,18 @@ const MIRROR_OTYP = 230;
  * and not-enough-gold (cost>0) refusals, each with its own message. */
 async function insufficient_funds(shkp, item, cost) {
     const eshkp = ESHK(shkp);
-    const umoney = money_cnt(game.invent);
-    const ecredit = eshkp ? (eshkp.credit | 0) : 0;
+    const cash = money_cnt(game.invent);
+    const shopCredit = eshkp ? (eshkp.credit | 0) : 0;
 
-    if (!cost && umoney + ecredit === 0) {
+    if (!cost && cash + shopCredit === 0) {
         const stashed_gold = hidden_gold(true);
         await pline(`You ${(stashed_gold > 0) ? 'seem to ' : ''}have no gold or credit left.`);
         return true;
     }
-    if (cost && umoney + ecredit < cost) {
+    if (cost && cash + shopCredit < cost) {
         const stashed_gold = hidden_gold(true);
         await pline(`You don't${(stashed_gold > 0) ? ' seem to' : ''} have gold`
-                    + `${(ecredit > 0) ? ' or credit' : ''} enough to pay for ${(await paydoname(item))}.`);
+                    + `${(shopCredit > 0) ? ' or credit' : ''} enough to pay for ${(await paydoname(item))}.`);
         return true;
     }
     return false;
@@ -994,8 +995,7 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
     const ebillct = eshkp.billct | 0;
     const more_than_one = (ebillct > 1 || (otmp.quan | 0) < (bp.bquan | 0)
                            || ibill[0].usedup === UndisclosedContainer);
-    if (!purchase)
-    if ((umoney + (eshkp.credit | 0)) < cheapest_item(ibillct, ibill)) {
+    if (!purchase && (umoney + (eshkp.credit | 0)) < cheapest_item(ibillct, ibill)) {
         await pline(`You don't have enough gold to buy${more_than_one ? ' any of' : ''}`
                     + ` the item${plur(more_than_one ? 2 : 1)}`
                     + ` ${(ebillct > 1) ? "you've picked" : 'on your bill'}.`);
@@ -1007,27 +1007,25 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
     let via_menu = (_menu_style() !== MENU_TRADITIONAL);
     if (game.iflags?.menu_requested)
         via_menu = !via_menu;
-    let itemize = false, queuedpay = false;
+    let itemize = false, payOnlyQueuedItems = false;
     do {
         if (purchase) {
             /* A partly used stack can have two bill lines. */
-            let price = 0;
-
-            for (let indx = 0; indx < ibillct; ++indx)
-                if (ibill[indx].obj === purchase) {
-                    ibill[indx].queuedpay = true;
-                    price += ibill[indx].cost;
-                }
-            if (await insufficient_funds(shkp, purchase, price))
+            let purchaseTotal = 0;
+            for (let indx = 0; indx < ibillct; ++indx) {
+                if (ibill[indx].obj !== purchase) continue;
+                ibill[indx].queuedpay = true;
+                purchaseTotal += ibill[indx].cost;
+            }
+            if (await insufficient_funds(shkp, purchase, purchaseTotal))
                 return false;
-            queuedpay = true;
+            payOnlyQueuedItems = true;
             itemize = false;
             via_menu = false;
-        } else
-        if (via_menu) {
+        } else if (via_menu) {
             if (!await menu_pick_pay_items(ibillct, ibill))
                 return true;
-            queuedpay = true;
+            payOnlyQueuedItems = true;
             itemize = false;
             via_menu = false; /* reset so that we don't loop */
         } else {
@@ -1054,7 +1052,7 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
     } while (via_menu);
 
     for (let indx = 0; indx < ibillct; ++indx) {
-        if (queuedpay && !ibill[indx].queuedpay)
+        if (payOnlyQueuedItems && !ibill[indx].queuedpay)
             continue;
 
         otmp = ibill[indx].obj;
@@ -1085,7 +1083,7 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
             continue;
         if (buy === PAY_BUY) {
             paidBox.value = true;
-            if (itemize || queuedpay) {
+            if (itemize || payOnlyQueuedItems) {
                 update_inventory();
                 await bot();
             }
@@ -1909,7 +1907,7 @@ export function contained_gold(obj, even_if_unknown) {
 /* C shk.c:3713 stolen_container().  This is deliberately separate from
  * contained_cost(): theft removes an existing bill entry as it transfers the
  * value into the shopkeeper's debit/robbed accounting. */
-export async function stolen_container(obj, shkp, price = 0, ininv = false) {
+export async function stolen_container(obj, shkp, price = 0, containerOnPerson = false) {
     if (!obj || !shkp) return price | 0;
     for (let otmp = obj.cobj; otmp; otmp = otmp.nobj) {
         if ((otmp.oclass | 0) === COIN_CLASS) continue;
@@ -1923,10 +1921,10 @@ export async function stolen_container(obj, shkp, price = 0, ininv = false) {
             await sub_one_frombill(otmp, shkp);
         }
         if (billamt) price += billamt;
-        else if (ininv ? !!otmp.unpaid : !otmp.no_charge)
+        else if (containerOnPerson ? !!otmp.unpaid : !otmp.no_charge)
             price += get_pricing_units(otmp) * get_cost(otmp, shkp);
         if (Has_contents(otmp))
-            price = (await stolen_container(otmp, shkp, price, ininv));
+            price = (await stolen_container(otmp, shkp, price, containerOnPerson));
     }
     return price;
 }
@@ -2775,7 +2773,9 @@ export async function fix_shop_damage() {
 // Both doorway checks get a room number from in_rooms. shop_keeper
 // takes that number directly, while IS_SHOP expects a rooms[] index.
 function outsideShop(roomno) {
-    return roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET);
+    if (roomno < ROOMOFFSET) return true;
+    const roomIndex = roomno - ROOMOFFSET;
+    return !IS_SHOP(roomIndex);
 }
 
 /* C ref: shk.c:5826 block_entry — shopkeeper blocks broken-door entry? */
@@ -2858,9 +2858,9 @@ export function block_door(x, y) {
     return false;
 }
 
-export function IS_SHOP(roomno) {
+export function IS_SHOP(roomIndex) {
     const g = game;
-    const r = g.level?.rooms?.[roomno];
+    const r = g.level?.rooms?.[roomIndex];
     return r ? r.rtype >= SHOPBASE : false;
 }
 
@@ -4838,14 +4838,13 @@ export async function onbill(obj, shkp, silent) {
  * increase-only quote; a negative amount is the special exact-price form
  * used by bill_dummy_object() to preserve the pre-alteration cost. */
 export async function alter_cost(obj, amt) {
-    // As in onbill, shkp is the shopkeeper and ESHK(shkp) holds the bill.
-    for (let shkp = next_shkp(game.fmon, true); shkp;
-         shkp = next_shkp(shkp.nmon, true)) {
-        const billEntry = await onbill(obj, shkp, true);
+    for (let billingShopkeeper = next_shkp(game.fmon, true); billingShopkeeper;
+         billingShopkeeper = next_shkp(billingShopkeeper.nmon, true)) {
+        const billEntry = await onbill(obj, billingShopkeeper, true);
         if (!billEntry)
             continue;
         const amount = Number(amt) || 0;
-        const newPrice = amount === 0 ? get_cost(obj, shkp)
+        const newPrice = amount === 0 ? get_cost(obj, billingShopkeeper)
             : amount < 0 ? -amount : amount;
         if (newPrice > billEntry.price || amount < 0) {
             billEntry.price = newPrice;
@@ -4860,21 +4859,22 @@ export async function alter_cost(obj, amt) {
  * and re-prices the entries whose object is of type oindx (or any gem when
  * oindx is STRANGE_OBJECT).  Called by o_init.c discover_object (:489) and
  * undiscover_object (:521).  RNG-free. */
-export function gem_learned(oindx) {
+export function gem_learned(gemType) {
     for (let shkp = next_shkp(game.fmon, true); shkp;
          shkp = next_shkp(shkp.nmon, true)) {
         const eshkp = ESHK(shkp);
         if (!eshkp || !eshkp.bill_p) continue;
         for (let billIndex = 0; billIndex < (eshkp.billct | 0); ++billIndex) {
             const billEntry = eshkp.bill_p[billIndex];
-            /* used up items are on the billobjs list, which find_oid()
-               doesn't search, so they won't be found and aren't repriced */
-            const obj = find_oid(billEntry.bo_id >>> 0);
-            if (!obj)
+            // Used-up items live on billobjs. Skip them and keep scanning the bill.
+            const item = findLiveObjectById(billEntry.bo_id >>> 0);
+            if (!item)
                 continue;
-            if ((oindx | 0) !== STRANGE_OBJECT ? ((obj.otyp | 0) === (oindx | 0))
-                                  : ((obj.oclass | 0) === GEM_CLASS_SHK))
-                billEntry.price = get_cost(obj, shkp);
+            const matchesGem = (gemType | 0) !== STRANGE_OBJECT
+                ? (item.otyp | 0) === (gemType | 0)
+                : (item.oclass | 0) === GEM_CLASS_SHK;
+            if (matchesGem)
+                billEntry.price = get_cost(item, shkp);
         }
     }
 }

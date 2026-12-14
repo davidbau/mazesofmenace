@@ -771,7 +771,8 @@ export function what_datamodel_is_this(retidx, szshort, szint, szlong, szll, szp
  * bounded vsnprintf wrapper that always NUL-terminates within size bytes
  * (at most size - 1 characters). */
 export function nh_snprintf(_str, size, fmt, ...args) {
-    const max = Math.max(0, (size >>> 0) - 1);
-    const out = c_string(nh_sprintf(c_string(String(fmt)), args));
-    return out.slice(0, max);
+    const bufferSize = size >>> 0;
+    const roomForText = Math.max(0, bufferSize - 1);
+    const text = c_string(nh_sprintf(c_string(String(fmt)), args));
+    return text.slice(0, roomForText);
 }

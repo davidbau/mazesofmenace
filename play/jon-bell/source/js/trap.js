@@ -4425,8 +4425,11 @@ async function trapeffect_landmine_u(trap, trflags) {
     await losehp(Maybe_Half_Phys_lo(damage), 'land mine', KILLED_BY_AN);
     await blow_up_landmine(trap);
     /* the blast can throw the saddle into lava, where it burns up */
-    if (steed_mid && saddle && !u.usteed && o_on(saddle.o_id, game.fobj))
-        await keep_saddle_with_steedcorpse(steed_mid, game.fobj, saddle);
+    if (steed_mid && saddle && !u.usteed) {
+        const saddleInFloorChain = o_on(saddle.o_id, game.fobj);
+        if (saddleInFloorChain)
+            await keep_saddle_with_steedcorpse(steed_mid, game.fobj, saddle);
+    }
     newsym(u.ux | 0, u.uy | 0); /* update trap symbol */
     /* fall recursively into the pit... */
     const t2 = t_at(u.ux | 0, u.uy | 0);

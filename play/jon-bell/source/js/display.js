@@ -8523,7 +8523,7 @@ function _shrinkConds(s, level) {
         s = s.replace(new RegExp(` ${names[0]}(?= |$)`), ` ${names[level]}`);
     return s;
 }
-function _statusRow3(p, row1, row2, extras) {
+function _statusRow3(p, row1, row2, weaponArmorTerrain) {
     const seq = game._botlPaintSeq | 0;
     const st = game._st3 ||= { fields: {}, row: '', seq: -1 };
     const reset = st.seq !== seq && !!game.disp?.botlx;
@@ -8533,7 +8533,7 @@ function _statusRow3(p, row1, row2, extras) {
     const v = _painted_version_text();
     const vers = v ? [['version', ` ${v}`]] : [];
     const fitLen = (d, c) => d.length + p.time.length + c.length
-        + extras.reduce((a, [, t]) => a + t.length, 0) + (vers.length ? vers[0][1].length : 0);
+        + weaponArmorTerrain.reduce((a, [, t]) => a + t.length, 0) + (vers.length ? vers[0][1].length : 0);
     if (fitLen(desc, conds) > 79) {
         for (let level = 1; level <= 2; level++) {
             conds = _shrinkConds(p.conds, level);
@@ -8542,7 +8542,7 @@ function _statusRow3(p, row1, row2, extras) {
         if (fitLen(desc, conds) > 79)
             desc = desc.replace(/^(?:Dlvl|Tutorial):/, 'Dl:');
     }
-    const fields = [['desc', desc], ['time', p.time], ...extras,
+    const fields = [['desc', desc], ['time', p.time], ...weaponArmorTerrain,
         ['conditions', conds], ...vers];
     const signature = JSON.stringify([row1, row2, fields]);
     if (signature === st.signature && !reset) { st.seq = seq; return st.row; }
@@ -8565,7 +8565,7 @@ function _statusRow3(p, row1, row2, extras) {
     /* wintty.c:1083-1095 tty_clear_nhwindow(NHW_STATUS) blanks the physical rows (cl_end);
      * a repaint after cls() must not keep the stale tail of the previous row. */
     if (game._statusBlankAfterDocrt === true) { st.row = ''; st.cattr = []; }
-    let row = st.row, finalx = 0;
+    let row = st.row, rightmostEnd = 0;
     /* wintty.c:5080-5097: each condition word is written with its own
      * condcolor()/condattr(); every other write (padding, later fields)
      * replaces those cells.  Keep the per-cell condition attributes with
@@ -8585,9 +8585,9 @@ function _statusRow3(p, row1, row2, extras) {
                  * position, independent of alignment's colour escapes. */
                 const hungerX = _status_plain_len(row2.slice(0, row2.length - p.hunger.length));
                 /* wintty.c:5049-5051: 'version' might follow conditions */
-                const last_col = 80 - (measured[i + 1]?.text.length ?? 0);
-                const start = x < hungerX && hungerX + f.text.length < last_col - 2
-                    ? hungerX : x + f.text.length < 78 ? last_col - f.text.length - 1 : x;
+                const conditionLimit = 80 - (measured[i + 1]?.text.length ?? 0);
+                const start = x < hungerX && hungerX + f.text.length < conditionLimit - 2
+                    ? hungerX : x + f.text.length < 78 ? conditionLimit - f.text.length - 1 : x;
                 if (start > x) { put(x, ' '.repeat(start - x)); x = start; }
                 f.x = x;
             } else if (f.id === 'version') {
@@ -8611,12 +8611,14 @@ function _statusRow3(p, row1, row2, extras) {
                 put(x, f.text);
             }
         }
-        finalx = Math.max(finalx, x + f.text.length);
+        rightmostEnd = Math.max(rightmostEnd, x + f.text.length);
         st.fields[f.id] = { x: f.x, text: f.text };
     }
-    /* wintty.c:5251-5255: erase the tail only when finalx shrinks. */
-    if (!st.finalx || finalx < st.finalx) row = row.slice(0, finalx);
-    st.finalx = finalx;
+    // Indented conditions can extend past the nominal end of the last field.
+    // Erase stale characters when the painted part of the row shrinks.
+    if (!st.finalx || rightmostEnd < st.finalx)
+        row = row.slice(0, rightmostEnd);
+    st.finalx = rightmostEnd;
     st.seq = seq;
     st.signature = signature;
     st.row = row.slice(0, 79).trimEnd();
@@ -15672,11 +15674,12 @@ async function _pline_body_now(msg, alreadyFlushed, putmesg = null, ...args) {
     const previousLoneFrame = game._lonePlineFrame;
     /* show_topl() leaves text on screen without putting it in gt.toplines.
      * Queued Lua input, like the fuzzer, can leave it awaiting acknowledgement. */
-    if (prev && game._topl_show_only === prev) {
+    const previousMessageHasNoHistory = prev && game._topl_show_only === prev;
+    if (previousMessageHasNoHistory) {
         if (!game.iflags?.debug_fuzzer)
             await force_more(prev, undefined, true);
         game._topl_show_only = null;
-        prev = '';
+        prev = ''; // start a fresh line instead of joining the two messages
     }
     if (prev && prev.length > 0) {
         /* C topl.c:262-265: this pair joins onto gt.toplines only when the

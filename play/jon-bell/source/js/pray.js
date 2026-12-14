@@ -237,7 +237,7 @@ async function _offer_too_soon(altaralign) {
 }
 
 /* C ref: pray.c:1446 consume_offering(otmp). */
-async function _consume_offering(otmp) {
+async function _consume_offering(offering) {
     const u = game.u;
     const t = u.ualign.type | 0;
     if (_cmd_Hallucination())
@@ -258,9 +258,14 @@ async function _consume_offering(otmp) {
         await pline(`Your sacrifice is consumed in a ${t === A_LAWFUL ? 'flash of light'
                    : t === A_NEUTRAL ? 'plume of smoke' : 'burst of flame'}!`);
     let carried = false;
-    for (let o = game.invent; o; o = o.nobj) if (o === otmp) { carried = true; break; }
-    if (carried) await useup(otmp);
-    else await useupf(otmp, 1);
+    for (let item = game.invent; item; item = item.nobj) {
+        if (item === offering) {
+            carried = true;
+            break;
+        }
+    }
+    if (carried) await useup(offering);
+    else await useupf(offering, 1);
     exercise(A_WIS, true);
 }
 

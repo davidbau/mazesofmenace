@@ -69,7 +69,9 @@ export function enableTerminalMessages(environment, layouts) {
     for (const name of ['backsp', 'cl_end', 'end_glyphout', 'home', 'readchar', 'standoutbeg', 'standoutend',
             'tty_nhbell'
         ]) local[name] = () => resolve(name)();
-    for (const name of ['g_putch', 'nomux_putch', 'putchar']) local[name] = value => resolve(name)(transport
+    // A saved screen already contains the visible text. Repaint all UTF-8 bytes.
+    local.nomux_putch = value => resolve('nomux_putch')(owner.toplHistory.painting ? transport.uchar(value) : transport.int(value));
+    for (const name of ['g_putch', 'putchar']) local[name] = value => resolve(name)(transport
         .int(value));
     local.docorner = (a, b, c) => resolve('docorner')(transport.int(a), transport.int(b), transport.int(c));
     local.dumplogmsg = value => resolve('dumplogmsg')(text(value));

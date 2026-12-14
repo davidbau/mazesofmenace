@@ -87,7 +87,10 @@ export function enableOptions(environment, layouts) {
         return environment.restoringConfig && user ? 1 : environment.resolve('bind_key')(key, command, user);
     };
     local.reset_commands = initial => {
-        if (!initial) pad = layout();
+        if (!initial) {
+            pad = layout();
+            if (!environment.changedConfigOptions) environment.configuredViReset = !pad;
+        }
         if (environment.restoringConfig && !initial) {
             // Apply the saved layout only after parsing the rc file to preserve alternate bindings.
             flags.num_pad = flags.num_pad_mode = 0;

@@ -297,11 +297,11 @@ function objectState(env, c, row, placement, writing, commandContext) {
     } else if (kind !== 'none') unsupported('object state ' + kind);
     else if(!writing && c.spe)residual('spe',c.spe);
     if (writing && (baseType === 'loadstone' || baseType === 'boulder')) c.corpsenm = 0;
-    const saddle = baseType === 'saddle' && placement.kind !== 'migrating';
+    const saddle = baseType === 'saddle' && !toSpecies, migrating = placement.kind === 'migrating';
     const wornBy = saddle && placement.kind === 'monster-inventory' && (c.owornmask & 0x100000n) && placement.monster.$ref;
     if (writing && Object.hasOwn(row.extensions ?? {}, saddleHistory)) {
         const history = row.extensions[saddleHistory];
-        if (!saddle || !history?.formerCarrier || Object.keys(history).length !== 1 ||
+        if (!saddle || migrating || !history?.formerCarrier || Object.keys(history).length !== 1 ||
             row.unmodeledState?.corpsenm != null || (wornBy && wornBy !== '#/entities/monsters/' + history.formerCarrier))
             unsupported('saddle carrier history');
         const carrier = numericId(history.formerCarrier,'monster');
@@ -309,7 +309,7 @@ function objectState(env, c, row, placement, writing, commandContext) {
         c.corpsenm = carrier;
     } else if (!writing && saddle && c.corpsenm !== -1) {
         const formerCarrier = 'monster:' + (c.corpsenm >>> 0);
-        if (c.corpsenm === 0 || (wornBy && wornBy !== '#/entities/monsters/' + formerCarrier))
+        if (migrating || c.corpsenm === 0 || (wornBy && wornBy !== '#/entities/monsters/' + formerCarrier))
             residual('corpsenm',c.corpsenm);
         else (row.extensions??={})[saddleHistory]={formerCarrier};
     }

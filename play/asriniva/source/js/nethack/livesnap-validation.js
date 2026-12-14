@@ -5,8 +5,8 @@ import { killerBytesExtension } from './livesnap-world.js';
 import { timerIdentities } from './livesnap-queues.js';
 import { reflectionBacking } from './livesnap-glyph.js';
 import { extendedPromptKey, engravingCommandBytes, terrainBuilderExtension, trapSettingExtension, travelCursorExtension } from './livesnap-context.js';
-import { combinationRecallExtension, overlapRowExtension, statusRuleBytesExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
-import { directionBinding, restoredLayoutOrder, viDirections, keypadDirections, bindingOrderExtension, bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
+import { moreKeyExtension, combinationRecallExtension, overlapRowExtension, statusRuleBytesExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
+import { directionBinding, viDirections, keypadDirections, bindingOrderExtension, bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
 import { menuPatternBytesExtension } from './livesnap-menu-options.js';
 import { mapDescriptionExtension } from './map-descriptions.js';
 import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
@@ -15,7 +15,7 @@ import { absentAttachment } from './livesnap-regions.js';
 import schema from '../../phase2/state/livesnap.schema.json' with {type:'json'};
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
 
-const optionalTtyExtensions = [combinationRecallExtension, overlapRowExtension, menuPatternBytesExtension, statusRuleBytesExtension, inactiveMessageRowExtension, statusHighlightsExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension];
+const optionalTtyExtensions = [moreKeyExtension, combinationRecallExtension, overlapRowExtension, menuPatternBytesExtension, statusRuleBytesExtension, inactiveMessageRowExtension, statusHighlightsExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension];
 const {objectWornMask, monsterAggregateFlags} = ruleset.bitsets;
 const objectMask = BigInt(objectWornMask.allowedMask);
 const maskFor = names => objectWornMask.flags.reduce((mask, flag) =>
@@ -314,8 +314,7 @@ export function validateReferences(manifest,parts) {
         if (Object.hasOwn(value,bindingOrderExtension)) {
             const state=value[bindingOrderExtension], stock=state?.stock, moved=state?.moved;
             const compact=state?.missing && Object.keys(state).length===1, keys=compact?state.missing:state?.keys;
-            if(owner!==global || !Array.isArray(keys) || (!Object.hasOwn(value,coveredBindingsExtension) && !stock && !moved
-                && !global.gameplayFlags.commandBindings?.some(bind=>bind.command!=='nothing') && !restoredLayoutOrder(keys,global.gameplayFlags.directionKeyLayout))
+            if(owner!==global || !Array.isArray(keys)
                 || Object.keys(state).some(key=>!['keys','stock','moved','missing'].includes(key))
                 || [stock,moved,state.missing].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || new Set(list).size!==list.length || list.some(key=>!keys.includes(key))))
                 || keys.length<(compact?1:2) || keys.length>255 || new Set(keys).size!==keys.length

@@ -921,12 +921,12 @@ export function parseNethackrc(rc, only = null) {
     const alignmentState = facetStates.align;
     const compoundSeen = new Set();
     let lineIsDup = false;
-    let lineDupDone = false; /* parseoptions() calls complain_about_duplicate() once per line */
+    let lineDupDone = false; /* report a compound duplicate once per option */
     /* C options.c:107,521,612 `using_alias` is a file static that every
      * parseoptions() call clears after it has recursed on the rest of the
      * line, so complain_about_duplicate() prints " (via alias: %s)" only for
      * an element that was itself matched through an alias. */
-    let lineAliasSticky = false;
+    let currentOptionUsedAlias = false;
     const viaAlias = (opts) => {
         const allopt = option_state().allopt;
         for (const r of allopt) {
@@ -939,7 +939,7 @@ export function parseNethackrc(rc, only = null) {
         if (lineDupDone) return;
         lineDupDone = true;
         lineIsDup = compoundSeen.has(name);
-        if (!alias && lineAliasSticky)
+        if (!alias && currentOptionUsedAlias)
             alias = option_state().allopt.find(r => r.name === name)?.alias ?? '(null)';
         if (compoundSeen.has(name))
             config_error_add('compound option specified multiple times: %s%s', name, alias ? ` (via alias: ${alias})` : '');
@@ -1087,7 +1087,7 @@ export function parseNethackrc(rc, only = null) {
         // parseoptions() handles the suffix recursively before the first
         // entry. Across RC lines, the ordinary file order is retained.
         for (const optText of optMatch[1].split(',').reverse()) {
-            lineAliasSticky = false;   /* options.c:521: reset after the recursion */
+            currentOptionUsedAlias = false;   /* options.c:521: reset after the recursion */
             /* C cfgfiles.c read_config_file -> parseoptions(): the option text is
              * the FILE's bytes, so every handler below (and every config_error_add
              * quoting a value: "Unknown role 'caf\xc3\xa9'", a packorder class per
@@ -1116,11 +1116,11 @@ export function parseNethackrc(rc, only = null) {
             let menuname = (menusep < 0 ? menuopts : menuopts.slice(0, menusep)).replace(C_SPACE_EDGES, '').toLowerCase();
             if (only && !(menuname.length >= 3 && only.startsWith(menuname))) continue;
             const menuval = menusep < 0 ? '' : menuopts.slice(menusep + 1);
-            if (viaAlias(menuopts)) lineAliasSticky = true;   /* C options.c:610 */
+            if (viaAlias(menuopts)) currentOptionUsedAlias = true;   /* C options.c:610 */
             const compoundAlias = option_state().allopt.find(r => r.type === 'C'
                 && r.alias === menuname && r.name !== 'paranoid_confirmation');
             if (compoundAlias) menuname = compoundAlias.name;
-            const boolAlias = lineAliasSticky && OPTION_DEFINITIONS.find(d => d.type === 'B'
+            const boolAlias = currentOptionUsedAlias && OPTION_DEFINITIONS.find(d => d.type === 'B'
                 && d.name !== 'female' && d.alias && match_optname(menuopts, d.alias, d.alias.length, true));
             if (boolAlias) menuname = boolAlias.name;
             /* C options.c:620-628: duplicate_opt_detection() + complain_about_duplicate()
@@ -1262,7 +1262,7 @@ export function parseNethackrc(rc, only = null) {
             }
             if (menuname.length >= 3 && ('female'.startsWith(menuname) || 'male'.startsWith(menuname))) {
                 if (bool_dup_seen.has('female'))
-                    config_error_add(`boolean option specified multiple times: female${('male'.startsWith(menuname) || lineAliasSticky) ? ' (via alias: male)' : ''}`);
+                    config_error_add(`boolean option specified multiple times: female${('male'.startsWith(menuname) || currentOptionUsedAlias) ? ' (via alias: male)' : ''}`);
                 bool_dup_seen.add('female');
                 let isFemale = 'female'.startsWith(menuname) ? !menunegated : menunegated;
                 const op = menuval.toLowerCase();
@@ -1516,6 +1516,7 @@ export function parseNethackrc(rc, only = null) {
             // build has no TTY_PERM_INVENT, so modes 5/6 (+grid) are absent.
             const perminv = option_state().allopt.find(r => r.name === 'perminv_mode');
             if (menuname.length >= perminv.minmatch && perminv.name.startsWith(menuname)) {
+                const PERMINV_NONE = 0;
                 if (menunegated && menuval) {
                     config_error_add('The perminv_mode option may not both have a value and be negated.');
                 } else if (menuval) {
@@ -1525,11 +1526,10 @@ export function parseNethackrc(rc, only = null) {
                         && (names.some(n => n.startsWith(op)) || op[0] === String(i)));
                     if (mode < 0)
                         config_error_add("Unknown %s parameter '%s'", 'perminv_mode', menuval);
-                    result.iflags.perminv_mode = mode < 0 ? 0 : mode;
-                    // "none" means perm_invent is off
-                    result.iflags.perm_invent = mode > 0;
+                    result.iflags.perminv_mode = mode < 0 ? PERMINV_NONE : mode;
+                    result.iflags.perm_invent = mode > PERMINV_NONE;
                 } else if (menunegated) {
-                    result.iflags.perminv_mode = 0;
+                    result.iflags.perminv_mode = PERMINV_NONE;
                     result.iflags.perm_invent = false;
                 } else {
                     config_error_add("Missing parameter for '%s'", menuopts);
@@ -2978,7 +2978,8 @@ const PAGES = [
 // flag default-on table (defaults match optlist.h Off/On).  A boolean's
 // displayed value is game.flags[flag] if defined, else its default.
 let simpleStorage;
-function getSimpleStorage() {
+// Exact menu names and defaults are also used by the Livesnap option codecs.
+export function getSimpleStorage() {
     return simpleStorage ??= new Map(DOSET_BOOLS.map((r) => [r.name, r]));
 }
 
@@ -4538,21 +4539,23 @@ export function perminv_mode_val(op) {
 
 /* C options.c:6033-6103 handler_perminv_mode. */
 async function handler_perminv_mode(preserveStatus = false) {
-    const fl = game.iflags, oldPi = fl.perminv_mode | 0, oldOn = !!fl.perm_invent;
+    const fl = game.iflags, oldMode = fl.perminv_mode | 0, wasEnabled = !!fl.perm_invent;
     const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
     perminv_modes.forEach((mode, i) => {
         if (!mode?.[1]) return;
         const [name, , description] = mode;
-        m.add_menu(i + 1, name[0], ATR_NONE, (fl.menu_tab_sep ? name + '\t' : name.padEnd(11)) + description, false, i === oldPi, String(i));
+        m.add_menu(i + 1, name[0], ATR_NONE, (fl.menu_tab_sep ? name + '\t' : name.padEnd(11)) + description, false, i === oldMode, String(i));
     });
     m.end_menu('Choose permanent inventory mode:');
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count < 0) return; /* ESC */
-    const newPi = count > 0 ? (fl.perminv_mode = picks[count > 1 && picks[0] - 1 === oldPi ? 1 : 0] - 1) : oldPi;
-    await pline("'perminv_mode' %s '%s' (%s).", newPi !== oldPi ? 'changed to' : 'is still', perminv_modes[newPi][0], perminv_mode_val(null));
-    if (newPi && !oldOn) fl.perm_invent = can_set_perm_invent();
-    else if (!newPi && oldOn) fl.perm_invent = false;
-    if (newPi !== oldPi || !!fl.perm_invent !== oldOn) game.go.opt_need_redraw = true;
+    const newMode = count > 0
+        ? (fl.perminv_mode = picks[count > 1 && picks[0] - 1 === oldMode ? 1 : 0] - 1)
+        : oldMode;
+    await pline("'perminv_mode' %s '%s' (%s).", newMode !== oldMode ? 'changed to' : 'is still', perminv_modes[newMode][0], perminv_mode_val(null));
+    if (newMode && !wasEnabled) fl.perm_invent = can_set_perm_invent();
+    else if (!newMode && wasEnabled) fl.perm_invent = false;
+    if (newMode !== oldMode || !!fl.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
 }
 
 const runmodes = ['teleport', 'run', 'walk', 'crawl'];
@@ -5660,7 +5663,8 @@ export function txt2key(txt) {
     if (txt === '<enter>') return 10;
     if (txt === '<space>') return 32;
     if (txt === '<esc>') return 27;
-    if (txt === '<del>') return 127; /* key2txt() writes it for #saveoptions */
+    // Accept the same Delete spelling that key2txt writes in a BIND line.
+    if (txt === '<del>') return 127;
     if (txt[0] === '\\') return at(escapes(txt.slice(0, 127)), 0); // QBUFSZ - 1
     if (highc(at(txt, 0)) === 77) {
         txt = txt.slice(1);
@@ -5753,16 +5757,16 @@ export function parsebindings(bindings) {
     bind = bindings.indexOf(':');
     if (bind < 0) return false;
     const command = trimspaces(bindings.slice(bind + 1));
-    bindings = bindings.slice(0, bind);
+    const keyText = bindings.slice(0, bind);
     const mousebtn_names = ['mouse1', 'mouse2'];
     for (let i = 0; i < mousebtn_names.length; i++) {
-        if (bindings !== mousebtn_names[i]) continue;
+        if (keyText !== mousebtn_names[i]) continue;
         if (!bind_mousebtn(i + 1, command)) config_error_add('Error binding mouse button %i', i + 1);
         else return ret;
     }
-    const key = txt2key(bindings);
+    const key = txt2key(keyText);
     if (!key) {
-        config_error_add("Unknown key binding key '%s'", bindings);
+        config_error_add("Unknown key binding key '%s'", keyText);
         return false;
     }
     if (bind_specialkey(key, command)) return ret;

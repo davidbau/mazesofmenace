@@ -560,6 +560,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     function onHistoryCommand(action, count = 1) {
         if (position < 0 || nextKey !== keys.length) return;
         if (action === 'cancel') {
+            // A repeated # prompt may follow a completed action in this move.
+            const G = gameGlobals(opened.program.environment);
+            if (G('gc').command_count > G('gm').multi + 1n) return;
             if (!insideEditor || branchStart === null) {
                 cancelled = true;
                 return;

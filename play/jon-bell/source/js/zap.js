@@ -983,7 +983,8 @@ async function maybe_destroy_item(obj, dmgtyp) {
                 setnotworn(obj);
         }
         /* C zap.c:5924-5926: if (obj == gc.current_wand) gc.current_wand = 0. */
-        if (obj === game.gc_current_wand)
+        const destroyingCurrentWand = obj === game.gc_current_wand;
+        if (destroyingCurrentWand)
             game.gc_current_wand = 0;
         /* C zap.c:5928-5933: useup(obj) cnt times. */
         for (let i = 0; i < cnt; i++)
@@ -1111,7 +1112,8 @@ async function maybe_destroy_item_elec(obj, dmgtyp) {
             else
                 setnotworn(obj);
         }
-        if (obj === game.gc_current_wand)
+        const destroyingCurrentWand = obj === game.gc_current_wand;
+        if (destroyingCurrentWand)
             game.gc_current_wand = 0;
         /* C zap.c:5928-5933: useup(obj) cnt times. */
         for (let i = 0; i < cnt; i++)
@@ -1499,7 +1501,7 @@ export async function zapyourself(obj, ordinary) {
     const otyp = obj.otyp | 0;
     let learn_it = false;
     /* dozap() tracks the wand being zapped through gc.current_wand */
-    const tracked = obj === game.gc_current_wand;
+    const wasCurrentWand = obj === game.gc_current_wand;
     let damage = 0;
     let orig_dmg = 0;
     switch (otyp) {
@@ -1925,7 +1927,7 @@ export async function zapyourself(obj, ordinary) {
     }
     /* the effect might have used up the wand (dealloc_obj() clears
        current_wand when it does) */
-    if (learn_it && !(tracked && !game.gc_current_wand))
+    if (learn_it && (!wasCurrentWand || game.gc_current_wand))
         learnwand(obj);
     return damage;
 }
@@ -5386,7 +5388,7 @@ export async function weffects(obj) {
     g._oc_name_known = g._oc_name_known || {};
     const was_unkn = !g._oc_name_known[otyp];
     /* dozap() tracks the wand being zapped through gc.current_wand */
-    const tracked = obj === g.gc_current_wand;
+    const wasCurrentWand = obj === g.gc_current_wand;
     exercise(A_WIS, true);
     /* C zap.c:3429: disclose stays FALSE unless a branch sets it (steed or the
      * directional RAY/spell else-branch); IMMEDIATE and NODIR do NOT disclose. */
@@ -5434,7 +5436,7 @@ export async function weffects(obj) {
     }
     /* angering a temple priest brings down his god's lightning, which
        might have destroyed the wand */
-    if (tracked && !g.gc_current_wand)
+    if (wasCurrentWand && !g.gc_current_wand)
         disclose = false;
     if (disclose) {
         learnwand(obj);
@@ -5448,7 +5450,7 @@ async function _bhit_zapped_wand(ddx, ddy, range, obj) {
     let x = u.ux | 0, y = u.uy | 0;
     let shopdoor = false; /* C zap.c:3839 */
     /* dozap() tracks the wand being zapped through gc.current_wand */
-    const tracked = obj === g.gc_current_wand;
+    const wasCurrentWand = obj === g.gc_current_wand;
     g.bhitpos = (g.gb ||= {}).bhitpos = { x, y }; // one C impact position, shared by both port spellings
     while (range-- > 0) {
         x = g.bhitpos.x + ddx; y = g.bhitpos.y + ddy;
@@ -5496,7 +5498,7 @@ async function _bhit_zapped_wand(ddx, ddy, range, obj) {
                 return;
             /* angering a temple priest brings down his god's
                lightning, which might have destroyed the wand */
-            if (tracked && !g.gc_current_wand)
+            if (wasCurrentWand && !g.gc_current_wand)
                 break;
             range -= 3;
         } else if ((obj.otyp | 0) === WAN_PROBING && glyph_is_invisible_at(x, y)) {
@@ -5571,7 +5573,7 @@ const _WAND_PM_KNIGHT = 335;
 export async function _bhitm_wand_epilogue(mtmp, helpful_gesture, reveal_invis, learn_it, obj) {
     const g = game;
     /* dozap() tracks the wand being zapped through gc.current_wand */
-    const tracked = obj === g.gc_current_wand;
+    const wasCurrentWand = obj === g.gc_current_wand;
     if (!DEADMONSTER(mtmp)) {
         await wakeup_attack(mtmp, !helpful_gesture);
         await m_respond(mtmp);
@@ -5586,7 +5588,7 @@ export async function _bhitm_wand_epilogue(mtmp, helpful_gesture, reveal_invis, 
     }
     /* angering a temple priest brings down his god's lightning, which
        might have destroyed the wand */
-    if (learn_it && obj && !(tracked && !g.gc_current_wand))
+    if (learn_it && obj && (!wasCurrentWand || g.gc_current_wand))
         learnwand(obj);
     return 0;
 }
@@ -6265,7 +6267,7 @@ export async function dozap() {
     else if (need_dir && !dx && !dy && !dz) {
         /* the effect might use up the wand, so name it first and track
            it through current_wand, which dealloc_obj() clears */
-        const buf = `zapped ${game.flags?.female ? 'herself' : 'himself'} with ${killer_xname(obj)}`;
+        const selfZapCause = `zapped ${game.flags?.female ? 'herself' : 'himself'} with ${killer_xname(obj)}`;
         g.gc_current_wand = obj;
         const damage = await zapyourself(obj, true);
         obj = g.gc_current_wand;
@@ -6274,7 +6276,7 @@ export async function dozap() {
             if (!game.svk) game.svk = {};
             if (!game.svk.killer)
                 game.svk.killer = { id: 0, format: 0, name: '', next: null };
-            game.svk.killer.name = buf;
+            game.svk.killer.name = selfZapCause;
             game.svk.killer.format = NO_KILLER_PREFIX_ZAP;
             await losehp(_zap_Maybe_Half_Phys(damage), game.svk.killer.name,
                 NO_KILLER_PREFIX_ZAP);
@@ -6303,7 +6305,8 @@ export async function dozap() {
      * instead of being freed.  RNG-free either way (useupall/update_inventory
      * are pure bookkeeping), so this cannot move the RNG-tape residual —
      * it is a screen/inventory-state fix, not an RNG one. */
-    if (obj && (obj.spe | 0) < 0) {
+    const spentWand = obj && (obj.spe | 0) < 0;
+    if (spentWand) {
         await pline(`${Tobjnam(obj, 'turn')} to dust.`);
         await useupall(obj); // C invent.c:1312: worn cleanup, freeinv, obfree.
         // Count actual deletions; obfree retains unpaid objects for billing.

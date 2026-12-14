@@ -117,6 +117,7 @@ export function restoreUtf8Shadow(env, bytes, cells) {
 
 export const overlapRowExtension = 'org.nethack.tty-overlapping-status-row';
 const overlapOffset=21*80*4;
+export const moreKeyExtension = 'org.nethack.tty-more-key';
 export const combinationRecallExtension = 'org.nethack.tty-combination-recall';
 export const inactiveMessageRowExtension = 'org.nethack.tty-inactive-message-row';
 export const statusHighlightsExtension = 'org.nethack.tty-status-highlights';
@@ -217,7 +218,7 @@ export function readHistory(env, extensions = {}, screen) {
     function historyText(bytes, key, extension = messageBytesExtension) {
         const text=decodeNativeText(bytes);
         if(text.includes('\uFFFD') && historySpelling(env,G,text,extension,
-            key==='pendingMessage' && display.toplin && !w.cury ? screen?.cells[0].map(c=>c.ch).join('').trimEnd() : null)!==bytes)
+            key==='pendingMessage' && display.toplin && !w.cury ? screen?.cells[0].map(c=>c.ch).join('').replace(/ +$/,'') : null)!==bytes)
             (extensions[extension]??={})[key]=Array.from(bytes,ch=>ch.charCodeAt(0));
         return text;
     }
@@ -313,7 +314,7 @@ export function readPresentation(env,history,screen) {
     if(history.pendingMessage)messageWindow.stagedMessages=[history.pendingMessage.text];
     if(display.toplin){
         messageWindow.currentMessages=screen?.cells?
-            [screen.cells.slice(0,Number(window.cury)+1).map(row=>row.map(cell=>cell.ch).join('').trimEnd()).join('\n')]:
+            [screen.cells.slice(0,Number(window.cury)+1).map(row=>row.map(cell=>cell.ch).join('').replace(/ +$/,'')).join('\n')]:
             messageWindow.stagedMessages?.slice()??[];
         if(display.toplin===1 && messageWindow.currentMessages.length)messageWindow.requiresAcknowledgement=true;
     }
@@ -328,6 +329,7 @@ export function readPresentation(env,history,screen) {
     if(i.wc2_petattr!==7)mapWindow.petHighlightAttribute=attrs[i.wc2_petattr];
     if(i.wc2_statuslines===3)displayOptions.statusLines='three';
     const extensions={};
+    if (display.dismiss_more) extensions[moreKeyExtension]={key:display.dismiss_more};
     const capacity=Number(window.rows), cursor=Number(window.maxrow);
     if (history.messages.length===capacity && cursor!==1%capacity)
         extensions[combinationRecallExtension]={messagesUntilWrap:(capacity-cursor)%capacity};
@@ -385,9 +387,16 @@ export function writeDisplayFlags(env,i,presentation) {
 export function writePresentation(env, presentation, global, writeSlot) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
+    const extra=presentation?.extensions;
+    if (extra && Object.hasOwn(extra,moreKeyExtension)) {
+        const key=extra[moreKeyExtension]?.key;
+        if (!Number.isInteger(key) || key < -128 || key > 127) throw TypeError('Invalid Livesnap More key');
+        display.dismiss_more=key;
+    }
     const lines=presentation?.messageWindow?.currentMessages??[];
     const visible=lines.join('\n').replace(/ +(?=\n|$)/g,'');
     function historyBytes(text, key, extension = messageBytesExtension) {
+        if(text.includes('\0'))throw Error('Invalid Livesnap NUL in history text');
         const raw=global.extensions?.[extension]?.[key];
         return raw ? String.fromCharCode(...raw) : historySpelling(env,G,text,extension,key==='pendingMessage'?visible:null);
     }
@@ -403,9 +412,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
     const cap=Number(w.rows), ring=h.messages??[];
     if (!lines.length && presentation?.messageWindow?.requiresAcknowledgement)
         throw Error('Invalid Livesnap acknowledgement without a visible message');
-    if (ring.some(entry => entry.text.includes('\0')) || h.pendingMessage?.text.includes('\0')
-        || h.repeatSuppressionMessage?.includes('\0') || lines.some(line => line.includes('\0')))
-        throw Error('Invalid Livesnap NUL in tty message');
+    if (visible.includes('\0')) throw Error('Invalid Livesnap NUL in tty message');
     if(ring.length>cap)throw Error('Message history exceeds tty capacity');
     if (h.oldestAtNextWrite ? !ring.length : ring.length === cap)
         throw Error('Invalid Livesnap message history replacement flag');
@@ -459,7 +466,10 @@ export function writePresentation(env, presentation, global, writeSlot) {
         }
         symbolsChanged=true;
     }
-    if(transferSymbolOptions(env,d,true) || symbolsChanged || G('gc').currentgraphics!==activeSet)call('assign_graphics',activeSet);
+    if(transferSymbolOptions(env,d,true) || symbolsChanged || G('gc').currentgraphics!==activeSet){
+        call('assign_graphics',activeSet);
+        call('check_gold_symbol');
+    }
     // reglyph_darkroom also rewrites remembered tiles, which already came from the save.
     const {S_darkroom,S_room,SYM_OFF_X,SYM_NOTHING}=layouts.symbols, symbols=G('gs').showsyms;
     symbols[S_darkroom]=symbols[global.gameplayFlags.darkRoom && i.wc_color ? S_room : SYM_OFF_X+SYM_NOTHING];
@@ -526,7 +536,11 @@ export function writePresentation(env, presentation, global, writeSlot) {
                 call('graph_on');
                 call('addtopl',env.services.literal(Array.from(run,ch=>decBytes.get(ch)).join('')));
                 call('graph_off');
-            }else call('addtopl',env.services.literal(run));
+            }else{
+                storage.painting=true;
+                try { call('addtopl',env.services.literal(encodeNativeText(run))); }
+                finally { storage.painting=false; }
+            }
         }
     }
     display.toplin=!lines.length?0:presentation.messageWindow.requiresAcknowledgement?1:2;

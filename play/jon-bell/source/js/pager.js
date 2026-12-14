@@ -340,8 +340,8 @@ export async function dohelp() {
     let nextLetter = 0x61;                /* 'a' */
     /* The enabled extension modules' license notices follow NetHack's own
      * license, and are shown as it is (phase2/extensions/API.md, "notices"). */
-    const license = HELP_MENU_ITEMS.findIndex((item) => item.f === 'dispfile_license') + 1;
-    const items = [...HELP_MENU_ITEMS.slice(0, license), ...ext.notices(), ...HELP_MENU_ITEMS.slice(license)];
+    const items = HELP_MENU_ITEMS.flatMap(item =>
+        item.f === 'dispfile_license' ? [item, ...ext.notices()] : item);
     for (const item of items) {
         if (!wiz && item.f === 'dispfile_debughelp')
             continue;
@@ -1153,12 +1153,12 @@ async function look_traps(nearby) {
 /* C ref: pager.c:1629-1666 add_quoted_engraving(x, y, buf, force).  force is TRUE
  * from look_engrs, so the engraving text is appended whatever buf holds. */
 export function add_quoted_engraving(x, y, buf, force) {
-    const ep = engr_at(x, y);
+    const engraving = engr_at(x, y);
     const floorengr = (buf === ' (engraving'), headstone = (buf === ' (grave');
-    if (!ep) return { buf, found: false };
+    if (!engraving) return { buf, found: false };
     if (!floorengr && !headstone && !force) return { buf, found: false };
-    if (ep.eread)
-        buf += ` with ${headstone ? 'headstone reading' : 'remembered text'}: "${ep.remembered ?? ep.text ?? ''}"`;
+    if (engraving.eread)
+        buf += ` with ${headstone ? 'headstone reading' : 'remembered text'}: "${engraving.remembered ?? engraving.text ?? ''}"`;
     else
         buf += ` ${headstone ? 'whose headstone' : 'that'} you haven't read`;
     buf = buf.slice(0, BUFSZ - 1); /* pager.c:1662: strncat's remaining space */
@@ -1219,13 +1219,12 @@ async function look_engrs(nearby) {
                 /* prefix: "coords  C " where 'C' is the engrvng|grave symbol —
                  * note ONE trailing space here, unlike look_all/look_traps
                  * (pager.c:2219). */
-                const outbuf = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
-                // Reserve space for the coordinate and glyph prefix (outbuf)
-                // and the entire obscuring suffix. Only the engraving text
-                // in lookbuf may be truncated. C counts each glyph encoded.
+                const engravingPrefix = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
+                // Count each glyph at its encoded length. Only the engraving can be clipped.
                 const encodedSuffixLength = obscuringSuffix ? obscuringSuffix.length + ENCGLYPH_LEN - 1 : 0;
-                lookbuf = lookbuf.slice(0, BUFSZ - outbuf.length - ENCGLYPH_LEN - encodedSuffixLength);
-                lines.push(outbuf + pager_mixed_text(lookbuf + obscuringSuffix));
+                const clippedEngraving = lookbuf.slice(0,
+                    BUFSZ - engravingPrefix.length - ENCGLYPH_LEN - encodedSuffixLength);
+                lines.push(engravingPrefix + pager_mixed_text(clippedEngraving + obscuringSuffix));
             }
         }
     }
@@ -1767,6 +1766,7 @@ async function _do_look_from_screen(quick) {
             return [instrMsg, goalMsg].map(text => text && msgtype_suppressed(text) ? '' : text);
         }
         const [instrMsg, goalMsg] = getposPrompts();
+        let paintedPrompt;
         if (instrMsg && goalMsg && g.iflags?.debug_fuzzer) {
             await pline(instrMsg);
             await pline(goalMsg);
@@ -1793,14 +1793,13 @@ async function _do_look_from_screen(quick) {
             g._prevmsg = goalMsg; // getpos.c:861 pline -> pline.c:282.
             g._pending_message = goalMsg;
             await flush_screen(1);
-            /* pline.c:283-284: a MSGTYPE=stop goal line pages itself. */
-            if (msgtype_is_stop(goalMsg)) { await force_more(goalMsg); g._pending_message = ''; await flush_screen(1); }
+            paintedPrompt = goalMsg;
         } else if (instrMsg && !winStopLive) {
             message_started(instrMsg);
             g._prevmsg = instrMsg; // getpos.c:845 pline -> pline.c:282.
             g._pending_message = instrMsg;
             await flush_screen(1);
-            if (msgtype_is_stop(instrMsg)) { await force_more(instrMsg); g._pending_message = ''; await flush_screen(1); }
+            paintedPrompt = instrMsg;
         } else if (instrMsg) {
             /* winStopLive and no tip read happened (goalMsg empty), so
              * nothing cleared WIN_STOP: getpos.c:845's pline takes the
@@ -1820,6 +1819,13 @@ async function _do_look_from_screen(quick) {
          * tipWillShow dismiss above) stays as the pending topline for
          * the cursor loop's first nhgetch, matching pager.c/getpos.c
          * issuing no additional pline here. */
+
+        // pline.c:283-284. The manually drawn prompt still obeys MSGTYPE=stop.
+        if (paintedPrompt && msgtype_is_stop(paintedPrompt)) {
+            await force_more(paintedPrompt);
+            g._pending_message = '';
+            await flush_screen(1);
+        }
 
         /* C ref: getpos.c:848-852 — cx=cy=ccp->x/y (carried over from the
          * PREVIOUS getpos() round's pick, or hero position on this
@@ -2153,17 +2159,17 @@ async function _do_look_from_screen(quick) {
                 const glyphPrefix = pager_glyph_prefix(target.glyphChar, target.glyphDec, cx, cy);
                 // pager.c do_screen_description only calls lookat for multiple
                 // descriptions (or a separately requested detailed lookup).
-                const prefixLength = ENCGLYPH_LEN + 8 + target.classText.length;
+                const encodedPrefixLength = ENCGLYPH_LEN + 8 + target.classText.length;
                 // C pager.c:1617 reserves room for ')' in the complete description.
-                const detail = target.needsLook || target.classCount !== 1
+                const farlookDetail = target.needsLook || target.classCount !== 1
                     ? ` (${target.lookedFirstmatch ?? target.firstmatch}`
-                        .slice(0, Math.max(0, BUFSZ - 2 - prefixLength)) + ')' : '';
+                        .slice(0, Math.max(0, BUFSZ - 2 - encodedPrefixLength)) + ')' : '';
                 const seen = (target.seenVia ? ` [seen: ${target.seenVia}]` : '')
-                    .slice(0, Math.max(0, BUFSZ - 1 - prefixLength - detail.length));
+                    .slice(0, Math.max(0, BUFSZ - 1 - encodedPrefixLength - farlookDetail.length));
                 /* pager.c:1922 putmixed(): decode_mixed (windows.c:1475-1510) swallows a backslash
                  * ahead of an ordinary character, e.g. engraving text "Elb\\rion"; the glyph prefix
                  * is already decoded and must not be scanned again. */
-                const out_str = `${glyphPrefix}${pager_mixed_text(`${target.classText}${detail}${seen}`)}`;
+                const out_str = `${glyphPrefix}${pager_mixed_text(`${target.classText}${farlookDetail}${seen}`)}`;
                 message_started(out_str, undefined, glyphPrefix.semantic != null
                     ? glyphPrefix.semantic + out_str.slice(String(glyphPrefix).length) : undefined);
                 if (quick) {

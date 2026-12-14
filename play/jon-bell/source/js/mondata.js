@@ -35,6 +35,9 @@ import { DEF_MONSYMS_EXPLAIN, MONS, MONS_MATTK, MONS_PMNAMES, NUMMONS, S_ELEMENT
 import { makesingular } from './objnam.js'; // relocate-fns
 import { PM_LONG_WORM } from './pm.generated.js'; // relocate-fns
 
+// The armor class column grows with the other species tables at module load.
+export const MONS_AC = monAcPack.ac;
+
 /* ---------------------------------------------------------------------------
  * MONSYM class ordinals (permonst.mlet) — C ref: nethack-c/include/defsym.h
  * MONSYM(idx, ch, basename, sym, desc) => `sym = idx`, so S_* is the ORDINAL,

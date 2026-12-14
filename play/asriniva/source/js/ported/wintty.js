@@ -2986,6 +2986,17 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         C.backsp();
     }
     const useColor = C.iflags.use_color;
+    // DEC graphics are already active, so this byte needs no shift or attribute change.
+    if (ch >= 128 && ch <= 255 && !special && useColor && color < 16 && color !== C.NO_COLOR
+        && frameColor === C.NO_COLOR && !C.glyphCustomColor(glyphinfo)
+        && display.color === C.NO_COLOR && display.framecolor === C.NO_COLOR
+        && C.GFlag && !C.HE_resets_AS && C.currentGraphicsHandling() === C.H_DEC
+        && C.moduleKey?.drawBasicGlyph?.(ch,color)) {
+        display.colorflags = C.NH_BASIC_COLOR;
+        C.windowAt(window).curx += 1n;
+        display.curx++;
+        return;
+    }
     if (useColor) {
         (display.colorflags = C.NH_BASIC_COLOR);
         if (display.color !== C.NO_COLOR && display.color !== color) C.term_end_color();

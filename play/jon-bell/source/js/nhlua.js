@@ -323,9 +323,9 @@ export function get_table_mapchr_opt(args, name, defval) {
     return typ;
 }
 
-export function get_table_boolean_opt(args, name, defval) {
-    const value = args.get(name);
-    if (value == null) return defval;
+export function get_table_boolean_opt(luaOptions, name, defaultValue) {
+    const value = luaOptions.get(name);
+    if (value == null) return defaultValue;
     if (typeof value === 'boolean') return value ? 1 : 0;
     if (value === 0 || value === 1) return value;
     if (typeof value === 'string') {

@@ -51,6 +51,8 @@ import { getObjName } from './o_init.js';
 import { OC_NAME } from './oc_name_data.js';
 import { OC_DESCR } from './oc_descr_data.js';
 import { OC_CHARGED, OC_COST } from './oc_cost_data.js';
+// Native prototype columns for extension object and artifact names.
+export { OC_NAME, MKOBJ_OC_CLASS, OC_COST };
 import { hard_helmet, oc_armcat, doffing, donning } from './do_wear.js';
 import { permonstTemplate, monPmname } from './makemon.js';
 import { name_to_mon } from './mondata.js';

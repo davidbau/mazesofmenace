@@ -2742,9 +2742,7 @@ export async function in_container(obj) {
         return 0;
     }
     const u = g.u;
-    // Remember where the bag started. If it explodes, shop billing for
-    // each lost item uses this position even after the item is detached.
-    const floorContainer = !_carried_box(box);
+    const startedOnFloor = !_carried_box(box);
     let wasUnpaid = false;
     /* C:2566-2569 uball/uchain, C:2570-2572 the container itself. */
     if (obj === u.uball || obj === u.uchain) {
@@ -2807,7 +2805,7 @@ export async function in_container(obj) {
      * site, and the one door every object leaves gi.invent through.  freeinv()
      * on the line above already ran it; repeating it would deduct twice. */
 
-    if (floorContainer && costly_spot(u.ux, u.uy)
+    if (startedOnFloor && costly_spot(u.ux, u.uy)
         && (obj.oclass | 0) !== COIN_CLASS) {
         wasUnpaid = !!obj.unpaid;
         if (g.gs.sellobj_first) {
@@ -2843,18 +2841,20 @@ export async function in_container(obj) {
         if ((obj.otyp | 0) === BAG_OF_HOLDING_OTYP)
             await do_boh_explosion(obj, (obj.where | 0) === OBJ_FLOOR);
         await obfree(obj, null);
-        if (floorContainer && costly_spot(box.ox, box.oy)) {
+        if (startedOnFloor && costly_spot(box.ox, box.oy)) {
             const noCharge = box.no_charge;
             await addtobill(box, false, false, false);
             box.no_charge = noCharge;
         }
-        await do_boh_explosion(box, floorContainer);
-        if (!floorContainer)
+        await do_boh_explosion(box, startedOnFloor);
+        if (!startedOnFloor) {
             await useup(box);
-        else if ((box.where | 0) === OBJ_FLOOR) /* the blast may have moved the hero */
+        } else {
+            // The blast can move the hero away from the bag.
+            if ((box.where | 0) !== OBJ_FLOOR)
+                throw new Error('in_container: bag not found');
             await useupf(box, box.quan);
-        else
-            throw new Error('in_container: bag not found');
+        }
         await losehp(d(6, 6), 'magical explosion', KILLED_BY_AN);
         g.current_container = null;
     }
@@ -2868,7 +2868,7 @@ export async function in_container(obj) {
     await pline(`You put ${(await doname(obj))} into ${containerName}.`);
     /* C:2702-2704: gold credit follows the put message, before linking the
      * object into the container. sellobj itself checks the shop at ox,oy. */
-    if (floorContainer && (obj.oclass | 0) === COIN_CLASS)
+    if (startedOnFloor && (obj.oclass | 0) === COIN_CLASS)
         await sellobj(obj, box.ox, box.oy);
     await add_to_container(box, obj);                               /* C:2705 */
     box.owt = weight(box);                                    /* C:2706 */

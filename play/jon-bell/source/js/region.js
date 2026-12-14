@@ -599,15 +599,16 @@ export function regions_save_snapshot() {
 export function regions_copy_snapshot(saved, moves, omoves) {
     if (!saved) return;
     const elapsed = moves - (saved.moves ?? omoves);
-    for (let i = 0; i < saved.n_regions; i++) {
-        const reg = saved.regions[i];
+    const { regions } = saved;
+    // Each region has its own record. Walk backwards so remove_region's
+    // swap with the last live entry brings in an already aged survivor.
+    for (let i = saved.n_regions - 1; i >= 0; i--) {
+        const reg = regions[i];
         reg.max_monst = reg.n_monst;
         if (reg.ttl >= 0) reg.ttl = Math.max(0, reg.ttl - elapsed);
+        if (reg.ttl === 0) regions[i] = regions[--saved.n_regions];
     }
-    for (let i = saved.n_regions - 1; i >= 0; i--)
-        if (saved.regions[i].ttl === 0)
-            saved.regions[i] = saved.regions[--saved.n_regions];
-    if (saved.regions) saved.regions.length = saved.n_regions;
+    if (regions) regions.length = saved.n_regions;
     saved.max_regions = saved.n_regions;
     saved.moves = moves;
 }

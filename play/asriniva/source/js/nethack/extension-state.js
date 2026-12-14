@@ -14,6 +14,21 @@ function cloneValue(value) {
     return JSON.parse(JSON.stringify(value === undefined ? null : value));
 }
 
+function cloneStateValue(value) {
+    if (value == null || ['string', 'number', 'boolean', 'symbol'].includes(typeof value)) return cloneValue(value);
+    // JSON invokes getters and toJSON before the replacer. Bound that traversal
+    // even when the engine uses a recursive serializer for these objects.
+    const depths = new WeakMap();
+    return JSON.parse(JSON.stringify(value, function (key, child) {
+        if (child && typeof child === 'object') {
+            const depth = (depths.get(this) ?? 4) + 1;
+            if (depth > 256) throw new TypeError('Extension state exceeds 256 levels');
+            depths.set(child, depth);
+        }
+        return child;
+    }));
+}
+
 function validate(value, depth) {
     if (depth > 256) throw new TypeError('Extension state exceeds 256 levels');
     if (typeof value === 'string' && value.length > 1048576) {
@@ -168,7 +183,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 },
                 set(key, value) {
                     key = String(key);
-                    const copy = cloneValue(value);
+                    const copy = cloneStateValue(value);
                     validate({ [key]: copy }, 4);
                     writeState(id, key, copy);
                     observeState?.(id, 'set', key, copy);

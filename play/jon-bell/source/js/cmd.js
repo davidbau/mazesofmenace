@@ -9834,9 +9834,9 @@ function _mapseen_feat(dnum, dlevel) {
                  * a remembered door; the throne itself need not be seen, and
                  * is four columns to either side (the level may be flipped). */
                 if (Is_knox_level({ dnum: dnum | 0, dlevel: dlevel | 0 })) {
-                    const throne = (tx, ty) => isok(tx, ty) && IS_THRONE(map.at(tx, ty).typ);
+                    const fortLudiosThrone = (tx, ty) => isok(tx, ty) && IS_THRONE(map.at(tx, ty).typ);
                     for (let ty = y - 1; ty <= y + 1; ++ty) {
-                        if (throne(x - 4, ty) || throne(x + 4, ty)) {
+                        if (fortLudiosThrone(x - 4, ty) || fortLudiosThrone(x + 4, ty)) {
                             (g._level_ludios ||= {})[`${dnum | 0}:${dlevel | 0}`] = 1;
                             break;
                         }
@@ -12740,10 +12740,10 @@ function _rhack_cmd_move(res) {
 // The shared rhack owns prefix/repeat control and the common ECMD tail.
 // Legacy callee adapters below still need paired return/state migrations.
 /* C insight.c:3145 doborn(): "died born" table of monster creation/death counts. */
-async function doborn_cmd() {
+async function showWizbornTotals() {
     const g = game;
     const pad = (n, w) => String(n).padStart(w);
-    const fmt = (died, born, c, name) => `${pad(died, 4)} ${pad(born, 4)} ${c} ${name.padEnd(30)}`;
+    const formatRow = (died, born, c, name) => `${pad(died, 4)} ${pad(born, 4)} ${c} ${name.padEnd(30)}`;
     const lines = ['died born'];
     let totalBorn = 0, totalDied = 0;
     for (let i = LOW_PM; i < NUMMONS; i++) {
@@ -12751,14 +12751,14 @@ async function doborn_cmd() {
         if (!mv) continue;
         const gone = (mv.mvflags | 0) & G_GONE;
         if ((mv.born | 0) || (mv.died | 0) || gone !== 0) {
-            lines.push(fmt(mv.died | 0, mv.born | 0,
+            lines.push(formatRow(mv.died | 0, mv.born | 0,
                 gone === G_EXTINCT ? 'E' : gone === G_GENOD ? 'G' : gone !== 0 ? 'X' : ' ',
                 monPmnamesPack.pmnames[i]?.[NEUTRAL] ?? ''));
             totalBorn += mv.born | 0;
             totalDied += mv.died | 0;
         }
     }
-    lines.push('', fmt(totalDied, totalBorn, ' ', ''));
+    lines.push('', formatRow(totalDied, totalBorn, ' ', ''));
     await display_text_window(lines);
     return ECMD_OK;
 }
@@ -14005,7 +14005,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
         return true;
     case "doborn": {
         /* C insight.c:3145 doborn() — #wizborn, an NHW_TEXT window, no turn. */
-        outcome.value = await doborn_cmd();
+        outcome.value = await showWizbornTotals();
         g.context.move = 0;
     }
         return true;
@@ -19358,7 +19358,7 @@ async function pooleffects_lava_destroy_inventory(usurvive = false, bootsBurned 
         /* taking off burning gloves while wielding a cockatrice corpse
            turns the hero to stone, and life-saving then uses up the
            amulet, which might be next */
-        const nextoid = next ? next.o_id : 0;
+        const nextInventoryId = next ? next.o_id : 0;
         if (obj.owornmask) {
             /* trap.c emits a burn line for each worn object on the life-saved /
              * wizard-survival arm before remove_worn_item(). */
@@ -19374,8 +19374,10 @@ async function pooleffects_lava_destroy_inventory(usurvive = false, bootsBurned 
         }
         await useupall(obj);
         count++;
-        /* if so, start over; whatever was already burned is gone */
-        if (nextoid && !o_on(nextoid, g.invent))
+        // Removing worn gear can consume the next item (a life-saving amulet).
+        // Restart the burn at the head if that item disappeared.
+        const nextItemConsumed = nextInventoryId && !o_on(nextInventoryId, g.invent);
+        if (nextItemConsumed)
             next = g.invent;
     }
     g._lavaBurnCount = count;
@@ -20187,16 +20189,16 @@ async function handler_rebind_keys_add(keyfirst) {
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count > 0) {
         const i = picks[0];
-        let ec = null, cmdstr;
+        let selectedCommand = null, commandText;
         if (i === -1) {
-            cmdstr = 'nothing';
+            commandText = 'nothing';
         } else {
-            ec = EXTCMDLIST[i - 1];
-            if (ec.flags & 0x4000 /* CMD_PARAM */) {
-                const parambuf = mungspaces(await getlin(`Command ${ec.name} requires a parameter:`));
-                cmdstr = nh_snprintf(null, BUFSZ - 1, '%s(%s)', ec.name, parambuf);
+            selectedCommand = EXTCMDLIST[i - 1];
+            if (selectedCommand.flags & 0x4000 /* CMD_PARAM */) {
+                const parambuf = mungspaces(await getlin(`Command ${selectedCommand.name} requires a parameter:`));
+                commandText = nh_snprintf(null, BUFSZ - 1, '%s(%s)', selectedCommand.name, parambuf);
             } else {
-                cmdstr = ec.name;
+                commandText = selectedCommand.name;
             }
         }
         if (!key) {
@@ -20218,12 +20220,16 @@ async function handler_rebind_keys_add(keyfirst) {
         /* Save the old command before bind_key overwrites or frees
            the binding returned by cmdbind_get. */
         const binding = cmdbind_get(key);
-        const prevcmd = binding && { cmd: binding.cmd };
-        if (bind_key(key, cmdstr, true)) {
-            if (prevcmd && prevcmd.cmd !== ec)
-                flushed = true, await pline(`Changed key '${key2txt(key)}' from "${prevcmd.cmd.name}" to "${cmdstr}".`);
-            else if (!prevcmd)
-                flushed = true, await pline(`Bound key '${key2txt(key)}' to "${cmdstr}".`);
+        const previousBinding = binding && { cmd: binding.cmd };
+        if (bind_key(key, commandText, true)) {
+            const rebinding = previousBinding && previousBinding.cmd !== selectedCommand;
+            if (rebinding) {
+                flushed = true;
+                await pline(`Changed key '${key2txt(key)}' from "${previousBinding.cmd.name}" to "${commandText}".`);
+            } else if (!previousBinding) {
+                flushed = true;
+                await pline(`Bound key '${key2txt(key)}' to "${commandText}".`);
+            }
         } else {
             await pline('Key binding failed?!');
             flushed = true;

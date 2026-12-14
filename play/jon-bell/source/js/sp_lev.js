@@ -1056,19 +1056,20 @@ export function mapfrag_fromstr(str) {
         mf.hei++;
     }
 
-    // mapfragment contract (this file's own comment, line ~498) is
-    // { lines, wid, hei } — mapfrag_get reads mf.lines[y].
-    // C's own mapfrag_get (sp_lev.c:266-273) indexes the flat buffer as
-    // data[y*(wid+1)+x], i.e. assumes every line is exactly `wid` chars
-    // wide (the trailing '\n' is the (wid+1)th byte). The array-based split
-    // here instead lets mapfrag_get pad short rows with ' ' — observationally
-    // equivalent to C only when every line is the same width (true for
-    // tut-1/tut-2's map blocks, verified rectangular). A future
-    // non-rectangular map string would misalign C's flat-index read; that
+    // Keep row boundaries intact. mapfrag_get supplies spaces up to mf.wid.
     mf.lines = mf.data.split('\n');
 
     // return mf;
     return mf;
+}
+
+// The map fragment (mf) can contain rows shorter than its declared width.
+export function mapfrag_get(fragment, x, y) {
+    if (y < 0 || x < 0 || y > fragment.hei - 1 || x > fragment.wid - 1)
+        return INVALID_TYPE;
+    const row = fragment.lines[y];
+    const shortRowPadding = ' ';
+    return splev_chr2typ_mklev(x < row.length ? row[x] : shortRowPadding);
 }
 
 export function create_des_coder() {
@@ -1566,12 +1567,12 @@ export function lspo_map(args) {
         /* Load the map (sp_lev.c:6286-6306) */
         for (let y = g.gy.ystart; y < Math.min(ROWNO, g.gy.ystart + g.gy.ysize); y++) {
             for (let x = g.gx.xstart; x < Math.min(COLNO, g.gx.xstart + g.gx.xsize); x++) {
-                const mptyp = mapfrag_get(mf, x - g.gx.xstart, y - g.gy.ystart);
-                if (mptyp === INVALID_TYPE) {
+                const mapTerrain = mapfrag_get(mf, x - g.gx.xstart, y - g.gy.ystart);
+                if (mapTerrain === INVALID_TYPE) {
                     /* TODO: warn about illegal map char */
                     continue;
                 }
-                if (mptyp >= MAX_TYPE)
+                if (mapTerrain >= MAX_TYPE)
                     continue;
                 /* clear out levl: load_common_data may set them */
                 const loc = game.level.at(x, y);
@@ -1589,7 +1590,7 @@ export function lspo_map(args) {
                     g.splev_map = new Uint8Array(COLNO * ROWNO);
                 g.splev_map[x * ROWNO + y] = 1;
                 selection_setpoint(x, y, sel, 1);
-                sel_set_ter(x, y, { ter: mptyp, tlit: lit });
+                sel_set_ter(x, y, { ter: mapTerrain, tlit: lit });
             }
         }
     }
@@ -6693,15 +6694,6 @@ export async function fill_special_room(croom) {
         default:
             break;
     }
-}
-
-// The map fragment (mf) can contain rows shorter than its declared width.
-export function mapfrag_get(mf, x, y) {
-    if (y < 0 || x < 0 || y > mf.hei - 1 || x > mf.wid - 1)
-        return INVALID_TYPE;
-    const row = mf.lines[y];
-    const ch = x < row.length ? row[x] : ' ';
-    return splev_chr2typ_mklev(ch);
 }
 
 // C ref: sp_lev.c:1090-1106 shared_with_room()

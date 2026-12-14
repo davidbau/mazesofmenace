@@ -200,13 +200,15 @@ export function regcomp(s, glibc = true) {
     /* regcomp.c p_bracket */
     function p_bracket() {
         /* Dept of Truly Sickening Special-Case Kludges */
-        if (!glibc && next + 5 < end && s.startsWith('[:<:]]', next)) {
-            next += 6;
-            return `(?<!${WORD})(?=${WORD})`; /* OBOW */
-        }
-        if (!glibc && next + 5 < end && s.startsWith('[:>:]]', next)) {
-            next += 6;
-            return `(?<=${WORD})(?!${WORD})`; /* OEOW */
+        if (!glibc) {
+            if (next + 5 < end && s.startsWith('[:<:]]', next)) {
+                next += 6;
+                return `(?<!${WORD})(?=${WORD})`; /* OBOW */
+            }
+            if (next + 5 < end && s.startsWith('[:>:]]', next)) {
+                next += 6;
+                return `(?<=${WORD})(?!${WORD})`; /* OEOW */
+            }
         }
         const cs = new Set();
         const invert = EAT('^');
@@ -261,9 +263,17 @@ export function regcomp(s, glibc = true) {
             break;
         case '\\': {
             REQUIRE(MORE(), REG_EESCAPE);
-            const code = GETNEXT(), ch = String.fromCharCode(code);
-            if (glibc && /[1-9]/.test(ch)) REQUIRE(closedGroups.has(+ch), REG_ESUBREG);
-            atom = glibc ? GNU_ESCAPES[ch] ?? (/[1-9]/.test(ch) ? '\\' + ch : lit(code)) : lit(code);
+            if (!glibc) {
+                atom = lit(GETNEXT());
+                break;
+            }
+            const ch = s[next++];
+            if (/[1-9]/.test(ch)) {
+                REQUIRE(closedGroups.has(+ch), REG_ESUBREG);
+                atom = '\\' + ch;
+            } else {
+                atom = GNU_ESCAPES[ch] ?? lit(ch.charCodeAt(0));
+            }
             break;
         }
         case '{': /* okay as ordinary except if digit follows */
@@ -274,29 +284,21 @@ export function regcomp(s, glibc = true) {
         default: atom = lit(c); break;
         }
 
-        if (!MORE()) return atom;
-        const isrep = (c) => c === '*' || c === '+' || c === '?' || (c === '{' && MORE2() && (isdigit(PEEK2()) || glibc && s[next + 1] === ','));
-        let r = s[next];
-        /* glibc also permits an omitted lower bound, as in a{,3}. */
-        if (!isrep(r))
-            return atom;
-        do {
+        // GNU accepts nested repetitions and an omitted lower bound in {,3}.
+        // BSD rejects a second repetition before looking inside its bounds.
+        let repeated = false;
+        while (MORE()) {
+            const r = s[next];
+            const bounded = r === '{' && (isdigit(PEEK2()) || glibc && s[next + 1] === ',');
+            if (!bounded && !'*+?'.includes(r)) break;
+            REQUIRE(glibc || !repeated, REG_BADRPT);
             next++;
-            if (r === '{') {
-                const bound = p_bound();
-                REQUIRE(!wascaret, REG_BADRPT);
-                atom = `(?:${atom})${bound}`;
-            } else {
-                REQUIRE(!wascaret, REG_BADRPT);
-                atom = `(?:${atom})${r}`;
-            }
-        } while (glibc && MORE() && isrep(r = s[next]));
-
-        if (!MORE()) return atom;
-        r = s[next];
-        if (!isrep(r))
-            return atom;
-        throw new RegexError(REG_BADRPT);
+            const bound = bounded ? p_bound() : r;
+            REQUIRE(!wascaret, REG_BADRPT);
+            atom = `(?:${atom})${bound}`;
+            repeated = true;
+        }
+        return atom;
     }
 
     /* regcomp.c p_ere: alternatives of nonempty concatenations */

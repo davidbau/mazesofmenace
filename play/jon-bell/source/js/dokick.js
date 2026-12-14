@@ -1974,27 +1974,21 @@ export async function impact_drop(missile, x, y, dlev) {
     }
 
     let isrock = (missile && missile.otyp === ROCK);
-    let oct = 0, dct = 0;
-    let obj = obj_at(x, y);
-    while (obj) {
-        let obj2 = obj.nexthere;
-        if (obj === missile) {
-            obj = obj2;
+    let pileCount = 0, fallenCount = 0;
+    for (let obj = obj_at(x, y), nextInPile; obj; obj = nextInPile) {
+        nextInPile = obj.nexthere;
+        if (obj === missile)
             continue;
-        }
-        /* number of objects in the pile */
-        oct += obj.quan;
-        /* an object in use, such as a bag of holding blowing up, stays */
-        if (obj === u.uball || obj === u.uchain || obj.in_use) {
-            obj = obj2;
+
+        pileCount += obj.quan;
+        // Count an exploding bag in the pile, but skip its chance to fall through a hole.
+        const cannotFall = obj === u.uball || obj === u.uchain || obj.in_use;
+        if (cannotFall)
             continue;
-        }
         /* boulders can fall too, but rarely & never due to rocks */
         if ((isrock && obj.otyp === BOULDER)
-            || rn2(obj.otyp === BOULDER ? 30 : 3)) {
-            obj = obj2;
+            || rn2(obj.otyp === BOULDER ? 30 : 3))
             continue;
-        }
         obj_extract_self(obj);
 
         if (costly) {
@@ -2018,26 +2012,23 @@ export async function impact_drop(missile, x, y, dlev) {
         obj.oy = cc.y;
         obj.owornmask = toloc;
 
-        /* number of fallen objects */
-        dct += obj.quan;
-
-        obj = obj2;
+        fallenCount += obj.quan;
     }
 
-    if (dct && cansee(x, y)) { /* at least one object fell */
-        let what = (dct === 1 ? "object falls" : "objects fall");
+    if (fallenCount && cansee(x, y)) { /* at least one object fell */
+        let what = (fallenCount === 1 ? "object falls" : "objects fall");
 
         if (missile) {
-            let prefix = (dct === oct ? "the " : dct === 1 ? "an" : "");
+            let prefix = (fallenCount === pileCount ? "the " : fallenCount === 1 ? "an" : "");
             await pline("From the impact, %sother %s.", prefix, what);
-        } else if (oct === dct) {
+        } else if (pileCount === fallenCount) {
             await pline("%s adjacent %s %s.",
-                  dct === 1 ? "The" : "All the", what,
+                  fallenCount === 1 ? "The" : "All the", what,
                   g.gg?.gate_str);
         } else {
             await pline("%s adjacent %s %s.",
-                  dct === 1 ? "One of the" : "Some of the",
-                  dct === 1 ? "objects falls" : what, g.gg?.gate_str);
+                  fallenCount === 1 ? "One of the" : "Some of the",
+                  fallenCount === 1 ? "objects falls" : what, g.gg?.gate_str);
         }
     }
 
@@ -2094,9 +2085,9 @@ export function down_gate(x, y) {
         g.gg.gate_str = "down the ladder";
         return MIGR_LADDER_UP;
     }
-    let ttmp = t_at(x, y);
-    if (ttmp && ttmp.tseen && is_hole(ttmp.ttyp)) {
-        g.gg.gate_str = (ttmp.ttyp === TRAPDOOR) ? "through the trap door" : "through the hole";
+    const trap = t_at(x, y);
+    if (trap && trap.tseen && is_hole(trap.ttyp)) {
+        g.gg.gate_str = (trap.ttyp === TRAPDOOR) ? "through the trap door" : "through the hole";
         return MIGR_RANDOM;
     }
     return MIGR_NOWHERE;

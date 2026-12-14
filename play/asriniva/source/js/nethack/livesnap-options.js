@@ -26,10 +26,10 @@ function transferDisclosure(bytes,policy,writing) {
     });
 }
 export const keypadDirections=[49,50,51,52,54,55,56,57];
-export function restoredLayoutOrder(keys,layout,spaceBound) {
-    // Import resets once for non-default layouts. Each reset toggles the empty Space slot.
+function restoredLayoutOrder(keys,layout,spaceBound,viReset) {
+    // Explicit number_pad:0 also resets vi. Each reset toggles the empty Space slot.
     const space=keys.indexOf(32);
-    if(space>0 || (!spaceBound && space!==(layout && layout!=='vi'?0:-1)))return true;
+    if(space>0 || (!spaceBound && space!==(viReset || layout && layout!=='vi'?0:-1)))return true;
     if(layouts.includes(layout)){
         // After reset_commands releases the vi directions, these keypad defaults normally appear as j, ^N, N, ^L, l, u, k, h.
         const positions=[106,14,78,12,108,117,107,104].map(key=>keys.indexOf(key)).filter(i=>i>=0);
@@ -484,7 +484,7 @@ export function readOptions(env, extensions, toggles) {
                     stock.push(key);
             }
             // Rebinding an ordinary key after removing it moves it ahead of stock keys.
-            if(active.size>1 && (extensions[coveredBindingsExtension] || stock.length || moved.length || needsOrder || restoredLayoutOrder(keys,out.directionKeyLayout,active.has(32))))
+            if(active.size>1 && (extensions[coveredBindingsExtension] || stock.length || moved.length || needsOrder || restoredLayoutOrder(keys,out.directionKeyLayout,active.has(32),env.configuredViReset)))
                 extensions[bindingOrderExtension]={keys,...stock.length&&{stock},...moved.length&&{moved}};
             if(missing.length)(extensions[bindingOrderExtension]??={}).missing=missing;
         }
@@ -582,10 +582,16 @@ export function writeOptions(env,saved,extensions) {
     f.nopick_dropped=Number(!saved.pickupDropped);i.status_updates=Number(saved.statusUpdates!==false);
     if('altmeta' in i)i.altmeta=Number(!!saved.combineMetaEscape);
     const call=(name,...args)=>env.resolve(name)(...args);
-    if (oldPad!==i.num_pad || oldMode!==i.num_pad_mode || oldRest!==f.rest_on_space) call('reset_commands',0);
     const bindingState=extensions?.[coveredBindingsExtension];
     const order=extensions?.[bindingOrderExtension];
     const bindings=saved.commandBindings??[];
+    // With an explicit vi reset either Space position can occur, including in older saves.
+    if(order && !bindingState && !order.stock && !order.moved
+        && !(env.configuredViReset && layout<0 && !i.num_pad_mode && order.keys)
+        && !bindings.some(bind=>bind.command!=='nothing') && !restoredLayoutOrder(order.keys??order.missing,saved.directionKeyLayout))
+        throw TypeError('Invalid Livesnap binding order');
+    if (oldPad!==i.num_pad || oldMode!==i.num_pad_mode || oldRest!==f.rest_on_space || (env.configuredViReset && !order?.keys))
+        call('reset_commands',0);
     const spellings=patternSpellings(bindings,extensions,bindingBytesExtension,'command');
     if(bindings.length || saved.commandAutocompletions?.length || bindingState || order) {
         const commands=new Map(), addresses=(bindingState || order?.missing) && new Map(), bytes=new Map(), completions=new Set();

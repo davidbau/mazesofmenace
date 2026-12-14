@@ -2833,11 +2833,11 @@ export async function end_turn_callbacks() {
     const clean = game._redrawClean;
     /* An unknown command's line is shown outside gt.toplines (custompline
      * SUPPRESS_HISTORY), so a listener's message pages it with --More--. */
-    const shown = game._topl_suppress_once && game._pending_message;
-    if (shown) game._topl_show_only = shown;
+    const noHistoryMessage = game._topl_suppress_once && game._pending_message;
+    if (noHistoryMessage) game._topl_show_only = noHistoryMessage;
     const listening = ext.hook('end_turn', { timeSpent: !!game.context.move });
     await listening;
-    if (shown && game._topl_show_only === shown) game._topl_show_only = null;
+    if (noHistoryMessage && game._topl_show_only === noHistoryMessage) game._topl_show_only = null;
     if (listening) {
         await flush_screen(1);
         if (clean && Display.text_is_clean()

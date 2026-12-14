@@ -1184,18 +1184,13 @@ export async function make_stoned(xtime, msg, killedby, killername) {
         delayed_killer(STONED, killedby, killername);
 }
 
-/* C potion.c:460-467  make_glib(int xtime) — set or clear "slippery fingers".
- *
- *     disp.botl |= (!Glib ^ !!xtime);
- *
- * ported EXACTLY, including its bug: `!Glib` is 1 when Glib is CLEAR, so the
- * XOR is true when the state does NOT change (clear->clear, set->set) and false
- * when it does.  Cardinal Rule 1 — if this is ever "fixed", fix it in C first. */
+// Changing the duration alone does not change the status line.
+// Worn gloves still need their inventory description refreshed.
 export function make_glib(xtime) {
     const pg = _uprop(GLIB);
-    const glib = pg.intrinsic | 0;
-
-    if (!!glib !== !!xtime)
+    const hadSlipperyFingers = !!(pg.intrinsic | 0);
+    const statusChanged = hadSlipperyFingers !== !!xtime;
+    if (statusChanged)
         SET_BOTL();
     _set_prop_itimeout(pg, xtime);
     /* may change "(being worn)" to "(being worn; slippery)" or vice versa */

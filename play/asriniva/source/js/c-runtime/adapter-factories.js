@@ -565,14 +565,16 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
             });
     }
 
-    env.cell = (at, t) => {
-        at = cellAddress(at);
+    // Share the accessors, never the address or the current memory view.
+    const cellDescriptors = new Map();
+    function cellDescriptor(t) {
         const d = type(t);
         if (!d) throw Error(errors[1] + t);
         const bits = d === 'p' ? 64 : +d.slice(1);
         return {
-            address: at,
-            get value() {
+            enumerable: true, configurable: true,
+            get() {
+                const at = this.address;
                 if (cached) {
                     const dv = memory();
                     return bits === 64 ? decode(t, dv.getBigUint64(at, true)) : dv[(d[0] === 'i' ?
@@ -580,10 +582,16 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
                 }
                 return Crt.readIntegerCell(memory, decode, t, bits, at);
             },
-            set value(v) {
-                return Crt.writeIntegerCell(memory, at, bits, v);
+            set(v) {
+                return Crt.writeIntegerCell(memory, this.address, bits, v);
             }
         };
+    }
+    env.cell = (at, t) => {
+        at = cellAddress(at);
+        let descriptor = cellDescriptors.get(t);
+        if (!descriptor) cellDescriptors.set(t, descriptor = cellDescriptor(t));
+        return Object.defineProperty({address: at}, 'value', descriptor);
     };
     let kinds;
     if (cached) {

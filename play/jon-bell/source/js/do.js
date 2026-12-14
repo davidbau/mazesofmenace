@@ -315,7 +315,7 @@ async function flooreffects_useupf(obj, numused) { return await useupf(obj, numu
 // the hero in a trapped pit.
 // js/dokick.js, js/mklev.js, js/steal.js, js/uhitm.js call sites through this
 export async function flooreffects(obj, x, y, verb) {
-    let res = false;
+    let handledByFloor = false;
 
     if ((obj.where | 0) !== OBJ_FREE)
         flooreffects_panic('flooreffects: obj not free');
@@ -334,7 +334,7 @@ export async function flooreffects(obj, x, y, verb) {
     Object.assign(bhitpos, { x, y });
 
     if ((obj.otyp | 0) === BOULDER_OTYP && await boulder_hits_pool(obj, x, y, false)) {
-        res = true;
+        handledByFloor = true;
     } else if ((obj.otyp | 0) === BOULDER_OTYP && t_at(x, y) != null
                && (is_pit(t_at(x, y).ttyp) || is_hole(t_at(x, y).ttyp))) {
         let t = t_at(x, y);
@@ -365,7 +365,7 @@ export async function flooreffects(obj, x, y, verb) {
                         await flooreffects_hmon(mtmp, obj, HMON_THROWN, dieroll);
                     }
                     if (!DEADMONSTER(mtmp) && !flooreffects_is_whirly(mtmp.data))
-                        res = false; /* still alive, boulder still intact */
+                        handledByFloor = false; /* still alive, boulder still intact */
                 }
                 mtmp.mtrapped = 0;
             } else {
@@ -402,9 +402,9 @@ export async function flooreffects(obj, x, y, verb) {
         await flooreffects_useupf(obj, 1);
         await flooreffects_bury_objs(x, y);
         newsym(x, y);
-        res = true;
+        handledByFloor = true;
     } else if (flooreffects_is_lava(x, y)) {
-        res = await flooreffects_lava_damage(obj, x, y);
+        handledByFloor = await flooreffects_lava_damage(obj, x, y);
     } else if (flooreffects_is_pool(x, y)) {
         const Blind = _uprop_active('BLINDED');
         if ((Blind || (pooleffects_Levitation() || pooleffects_Flying())) && !_hero_Deaf() && u_at(x, y)) {
@@ -418,7 +418,7 @@ export async function flooreffects(obj, x, y, verb) {
             map_background(x, y, 0);
             newsym(x, y);
         }
-        res = await water_damage(obj, null, false) === ER_DESTROYED;
+        handledByFloor = await water_damage(obj, null, false) === ER_DESTROYED;
     } else if (u_at(x, y) && t_at(x, y) != null
                && (uteetering_at_seen_pit(t_at(x, y)) || uescaped_shaft(t_at(x, y)))) {
         const t = t_at(x, y);
@@ -431,7 +431,7 @@ export async function flooreffects(obj, x, y, verb) {
                 pline('%s into %s pit.', Tobjnam(obj, 'tumble'), flooreffects_the_your[t.madeby_u ? 1 : 0]);
             }
         } else if (await ship_object(obj, x, y, false)) {
-            res = true;
+            handledByFloor = true;
         }
     } else if (obj.globby) {
         let globbyobj = obj;
@@ -443,7 +443,7 @@ export async function flooreffects(obj, x, y, verb) {
             const survivor = await flooreffects_obj_meld(globbyobj, otmp);
             globbyobj = (survivor === globbyobj) ? survivor : null;
         }
-        res = !globbyobj;
+        handledByFloor = !globbyobj;
     } else if (g.context && g.context.mon_moving && IS_ALTAR(_levlAt(x, y) ? _levlAt(x, y).typ : -1)
                && cansee(x, y)) {
         await doaltarobj(obj);
@@ -465,13 +465,13 @@ export async function flooreffects(obj, x, y, verb) {
                 await flooreffects_You_hear('a shattering noise.');
             }
             await breakobj(obj, x, y, false, false);
-            res = true;
+            handledByFloor = true;
         }
     }
 
     Object.assign(bhitpos, save_bhitpos);
     g.bhitpos = g.gb.bhitpos = bhitpos;
-    return res;
+    return handledByFloor;
 }
 
 export async function doaltarobj(obj) {
@@ -4056,7 +4056,8 @@ export function obj_no_longer_held(obj) {
     // Keep the usual path synchronous; billing can wait for a shopkeeper's
     // message. Contents still finish before their parent (C do.c:897-901).
     const finish = () => {
-        if (obj.otyp === CRYSKNIFE && (!obj.oerodeproof || !rn2(10))) {
+        const revertCrysknife = obj.otyp === CRYSKNIFE && (!obj.oerodeproof || !rn2(10));
+        if (revertCrysknife) {
             const revert = () => {
                 obj.otyp = WORM_TOOTH;
                 obj.oerodeproof = 0;

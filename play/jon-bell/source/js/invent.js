@@ -73,7 +73,6 @@ export const GOLD_SYM = 0x24;
 /* objects.h otyps. */
 const CORPSE = 265, CRYSKNIFE = 43;
 import { LOADSTONE } from './cmd.js';
-import { Is_box } from './cmd.js';
 import { suppress_map_output } from './display.js'; // relocate-fns
 import { shim_update_inventory, tty_update_inventory } from './inventory_refresh.js'; // relocate-fns
 import { Has_contents, OBJ_CONTAINED, OBJ_FLOOR } from './const.js'; // relocate-fns
@@ -625,21 +624,28 @@ export { doname_for_list, menu_heading_text, show_obj_syms };
 /* C invent.c:2701 check_for_puzzling_nonmerge() — mark the puzzling items:
  * inventory letters whose corpses share a species but not a gender. */
 export function mark_corpse_pairs(objchn) {
-    const mnums = new Array(invlet_basic + 1).fill(0), gndr = mnums.slice(), ilets = mnums.slice();
-    let cnt = 0, any = false;
+    const species = Array(invlet_basic + 1).fill(0), ilets = species.slice();
+    // Leave unused slots distinct from either gender, including for species zero.
+    const male = [];
     for (let o = objchn; o; o = o.nobj) {
-        if (o.otyp === _CORPSE_OTYP && NH.ismnum(o.corpsenm)) {
-            const idx = puzzling_index(o.invlet);
-            if (idx < invlet_basic) {
-                mnums[idx] = o.corpsenm;
-                gndr[idx] = (o.spe & NH.CORPSTAT_MALE) ? NH.CORPSTAT_MALE : NH.CORPSTAT_FEMALE;
-                any = true;
+        if (o.otyp !== _CORPSE_OTYP || !NH.ismnum(o.corpsenm)) continue;
+        const idx = puzzling_index(o.invlet);
+        if (idx < invlet_basic) {
+            species[idx] = o.corpsenm;
+            male[idx] = !!(o.spe & NH.CORPSTAT_MALE);
+        }
+    }
+    let cnt = 0;
+    // Each pair needs at least one occupied slot. Compare through the
+    // full alphabet on the right to keep the species-zero case above.
+    for (let i = 0; i < male.length; ++i) {
+        for (let k = i + 1; k < invlet_basic; ++k) {
+            if (species[k] === species[i] && male[k] !== male[i]) {
+                ++cnt;
+                ilets[i] = ilets[k] = 1;
             }
         }
     }
-    if (any) for (let i = 0; i < invlet_basic; ++i)
-        for (let k = i + 1; k < invlet_basic; ++k)
-            if (mnums[k] === mnums[i] && gndr[k] !== gndr[i]) { ++cnt; ilets[i] = ilets[k] = 1; }
     /* C's gp.puzzling_criteria == 411 is "puzzling_ilets is set" here */
     (game.gp ||= {}).puzzling_ilets = cnt ? ilets : null;
     return cnt;
@@ -2005,7 +2011,7 @@ async function cinv_doname(obj) {
     /* doname() includes "trapped" when the trap status is known; only
        insert it here when doname() couldn't, to avoid "trapped trapped" */
     if (obj.otrapped
-        && !(Is_box(obj) && obj.tknown && obj.dknown)
+        && !(ext.isBox(obj) && obj.tknown && obj.dknown)
         && result.length + 'trapped '.length + 1 <= QBUFSZ_CMD) {
         const lower = result.toLowerCase();
         const p = lower.indexOf(' locked'), q = lower.indexOf(' unlocked');

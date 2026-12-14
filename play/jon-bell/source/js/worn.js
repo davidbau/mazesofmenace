@@ -2,12 +2,12 @@ import ext from './ext.js';
 // @ts-nocheck
 // C ref: nethack-c-v5/upstream/src/worn.c — shared worn-gear bookkeeping.
 import { game } from './gstate.js';
-import monAcPack from './makemon_ac.json' with { type: 'json' };
 import { cancel_doff, is_elven_armor, oc_armcat } from './do_wear.js';
 import { MKOBJ_OC_OPROP, MKOBJ_OC_MERGE } from './mkobj_erosion_meta.js';
 import './trap.js';
 import { is_weptool, monstunseesu } from './mhitm.js';
 import { cvt_prop_to_mseenres, raceptr } from './mondata.js';
+import { MONS_AC } from './mondata.js';
 import { update_inventory } from './invent.js';
 import { set_twoweap } from './wield.js';
 import { set_artifact_intrinsic } from './artifact.js';
@@ -251,10 +251,6 @@ export function racial_exception(mon, obj) {
     return 0;
 }
 
-/* find_mac(mon) = mon->data->ac  (worn.c:709, unarmored common case); the
- * per-mndx table includes module species (ext_types.js MONSTER_COLUMNS). */
-const MONS_AC = monAcPack.ac;
-
 /* C you.h:472 AC_MAX — abs(base) capped at 99 for monster AC too
  * (worn.c:733, "same cap as for hero [find_ac(do_wear.c)]"). */
 const FIND_MAC_AC_MAX = 99;
@@ -265,6 +261,7 @@ const FIND_MAC_AC_MAX = 99;
  * js/do_wear.js AMULET_OF_GUARDING. */
 const FIND_MAC_AMULET_OF_GUARDING = 210;
 
+/* The shared MONS_AC table includes module species (ext_types.js MONSTER_COLUMNS). */
 export function find_mac(mtmp) {
     const mndx = (mtmp.mndx ?? mtmp.mnum ?? -1) | 0;
     let base = (mtmp.data?.ac ?? ((mndx >= 0 && mndx < MONS_AC.length) ? MONS_AC[mndx] : 10)) | 0;

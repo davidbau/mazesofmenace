@@ -3850,7 +3850,8 @@ export function healmon(mtmp, amt, overheal) {
 
 export async function restore_cham(mon) {
     /* C mon.c:4651 — arriving monsters must honor the hero's protection. */
-    if (Protection_from_shape_changers_nc() || mon.mcan) {
+    const revertToNormalShape = Protection_from_shape_changers_nc() || mon.mcan;
+    if (revertToNormalShape) {
         await normal_shape(mon);
     } else if (mon.cham === NON_PM) {
         mon.cham = pm_to_cham(mon.data.pmidx);

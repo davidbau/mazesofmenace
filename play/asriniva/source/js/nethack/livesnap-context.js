@@ -15,19 +15,26 @@ function travelCursorFromHistory(context, history, env, move) {
     if (context.travel || context.rememberedTravelTarget) return false;
     const repeat=context.repeatCommand, messages=history.messages??[];
     if (repeat?.[0]?.command==='reqmenu' && repeat[1]?.command==='travel') return false;
-    // Selecting the current square leaves travel mode on. Esc leaves a newer unanswered prompt.
+    // Esc clears repeat. Hiding both messages leaves the prior line pending.
+    const pending=history.pendingMessage, travel=repeat?.[0]?.command==='travel';
+    const question='Where do you want to travel to?', answer='You are already here.';
+    const hidden=text=>env.resolve('msgtype_type')(env.services.literal(text),0)===2;
+    if (travel && pending && hidden(answer)) {
+        if (pending.move===String(move) && pending.text.startsWith(question)) return true;
+        if (hidden(question)) {
+            const u=gameGlobals(env)('u','struct you');
+            if (pending.move===String(move) || (u.ux===u.ux0 && u.uy===u.uy0)) return true;
+        }
+    }
     let confirmation;
     for (let i=messages.length; i>=0; --i) {
-        const message=i===messages.length ? history.pendingMessage : messages[i];
-        if (message?.text.startsWith('Where do you want to travel to?')) {
-            // A hidden confirmation leaves the question pending. Esc clears the repeat command.
-            if (message===history.pendingMessage && message.move===String(move) && repeat?.[0]?.command==='travel')
-                return env.resolve('msgtype_type')(env.services.literal('You are already here.'),0)===2; // MSGTYP_NOSHOW
+        const message=i===messages.length ? pending : messages[i];
+        if (message?.text.startsWith(question)) {
             return !!confirmation && (message.move==null || confirmation.move==null || message.move===confirmation.move);
         }
-        if (message?.text==='You are already here.') {
+        if (message?.text===answer) {
             // MSGTYPE can suppress the question without suppressing its answer.
-            if (message===history.pendingMessage && repeat?.[0]?.command==='travel') return true;
+            if (message===pending && travel) return true;
             confirmation=message;
         }
     }

@@ -949,9 +949,7 @@ export async function learn() {
     const study = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
     const book = study.book;
 
-    /* the book can be destroyed mid-study without interrupting the hero
-       (burned by a fire explosion, for one); book_disappears() has
-       cleared the pointer, so just stop */
+    // book_disappears can clear the spellbook without interrupting the occupation.
     if (!book) {
         study.delay = 0;
         study.o_id = 0;
@@ -2433,13 +2431,13 @@ export async function book_cursed(book) {
  * C ref: spell.c:367-373 book_disappears()
  * @param {object} obj - the spellbook object that is disappearing
  */
-export function book_disappears(obj) {
+export function book_disappears(spellbook) {
     const g = game;
     g.context = g.context || {};
-    const sp = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
-    if (obj === sp.book) {
-        sp.book = null;
-        sp.o_id = 0;
+    const study = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
+    if (spellbook === study.book) {
+        study.book = null;
+        study.o_id = 0;
     }
 }
 

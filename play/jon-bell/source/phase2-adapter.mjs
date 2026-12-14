@@ -38,9 +38,8 @@ const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
 // The port keeps the terminal as text: rows separated by '\n', SGR colour and
 // attribute changes, ESC[nC to skip columns, and SO/SI around DECgraphics bytes.
 // Decoded screens are immutable, so observations and history can share their rows.
-const HIGH_BYTE = /[\x80-\xff]/;
 const BLANK_ROW = Object.freeze(Array(COLS).fill(BLANK_CELL));
-let decodedText, decodedCells, decodedScreen;
+let decodedText, decodedScreen;
 const rowCache = Array(ROWS);
 
 // Animation frames repeatedly paint the same immutable glyph/style combinations.
@@ -57,24 +56,24 @@ function styledCell(ch, color, attr) {
     return cell;
 }
 
-function decodeRow(line, state) {
-    if (!line) return { cells: BLANK_ROW, out: state };
-    let color = state >>> 4;
-    let attr = (state >>> 1) & 7, graphics = (state & 1) !== 0;
-    if (HIGH_BYTE.test(line)) line = frameTextUtf8(line);
+function decodeRow(line, input) {
+    if (!line) return { line, input, cells: BLANK_ROW, out: input };
+    let color = input >>> 4;
+    let attr = (input >>> 1) & 7, graphics = (input & 1) !== 0;
+    const text = frameTextUtf8(line);
     const cells = Array(COLS).fill(BLANK_CELL);
     let col = 0;
-    for (let i = 0; i < line.length; i++) {
-        const c = line.codePointAt(i);
+    for (let i = 0; i < text.length; i++) {
+        const c = text.codePointAt(i);
         if (c === 0x0e || c === 0x0f) {
             graphics = c === 0x0e;
             continue;
         }
         if (c === 0x1b) {
             CSI.lastIndex = i;
-            const match = CSI.exec(line);
+            const match = CSI.exec(text);
             if (match) {
-                const [seq, params, final] = match;
+                const [, params, final] = match;
                 if (final === 'C') {
                     // The recorder writes five or more blanks as one skip, keeping their
                     // colour and attributes; a shorter skip passes over unpainted cells.
@@ -82,51 +81,55 @@ function decodeRow(line, state) {
                     if (end - col >= KIT_RUN_MIN) cells.fill(styledCell(' ', color, attr), col, end);
                     col = end;
                 }
-                else if (final === 'm') for (const s of (params || '0').split(';')) {
-                    const code = Number(s);
+                else if (final === 'm') for (const s of params.split(';')) {
+                    const code = Number(s); // An empty SGR parameter also means reset.
                     if (!code) { color = DEFAULT_COLOR; attr = 0; }
                     else if (code === 39) color = DEFAULT_COLOR;
                     else if (code >= 30 && code <= 37) color = code - 30;
                     else if (code >= 90 && code <= 97) color = code - 82;
                     else attr |= SGR_ATTR[code] ?? 0;
                 }
-                i += seq.length - 1;
+                i = CSI.lastIndex - 1;
                 continue;
             }
             // An incomplete escape occupies one cell like any other byte.
         }
-        let shown = line[i];
-        if (c > 0xffff) shown += line[++i];
+        let shown = text[i];
+        if (c > 0xffff) shown += text[++i];
         else if (graphics && c < 0x80) shown = DEC_TO_UNICODE[shown] ?? shown;
         if (col < COLS) cells[col] = styledCell(shown, color, attr);
         col++;
     }
-    return { cells: Object.freeze(cells), out: (color << 4) | (attr << 1) | graphics };
+    return { line, input, cells: Object.freeze(cells), out: (color << 4) | (attr << 1) | graphics };
 }
 
 // Attribute and graphics state can cross a newline. A cached row must
 // match both its text and the state left by the preceding row.
 function decodeCells(text) {
-    const lines = text.split('\n');
+    const lines = text.split('\n'), cells = Array(ROWS);
     let state = DEFAULT_COLOR << 4;
-    return Object.freeze(Array.from({ length: ROWS }, (_, r) => {
-        const line = lines[r] ?? '', cached = rowCache[r];
-        const row = cached?.line === line && cached.input === state ? cached
-            : (rowCache[r] = { line, input: state, ...decodeRow(line, state) });
+    for (let r = 0; r < ROWS; r++) {
+        const line = lines[r] ?? '';
+        let row = rowCache[r];
+        if (row?.line !== line || row.input !== state) {
+            row = decodeRow(line, state);
+            rowCache[r] = row;
+        }
+        cells[r] = row.cells;
         state = row.out;
-        return row.cells;
-    }));
+    }
+    return Object.freeze(cells);
 }
 
 function decodeScreen(text, cursor) {
-    if (text !== decodedText) {
-        decodedCells = decodeCells(text);
+    // The cursor can move without changing the grid, even beyond the last row.
+    const row = cursor?.[1] | 0, col = cursor?.[0] | 0;
+    const cached = text === decodedText ? decodedScreen : null;
+    if (!cached || cached.cursor.row !== row || cached.cursor.col !== col) {
+        const cells = cached?.cells ?? decodeCells(text);
+        decodedScreen = Object.freeze({ cells, cursor: Object.freeze({ row, col, visible: true }) });
         decodedText = text;
     }
-    // C's raw terminal cursor counts lines beyond the shadow grid without scrolling.
-    const row = cursor?.[1] | 0, col = cursor?.[0] | 0;
-    if (decodedScreen?.cells !== decodedCells || decodedScreen.cursor.row !== row || decodedScreen.cursor.col !== col)
-        decodedScreen = Object.freeze({ cells: decodedCells, cursor: Object.freeze({ row, col, visible: true }) });
     return decodedScreen;
 }
 

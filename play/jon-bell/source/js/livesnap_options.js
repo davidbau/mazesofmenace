@@ -1,10 +1,9 @@
 // Player identity, time, counters, gameplay options and command bindings.
 import * as C from './livesnap_codecs.js';
-import { DOSET_BOOLS } from './doset_data.js';
 import { regcomp } from './posixregex.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import * as Commands from './cmd.js';
-import { txt2key } from './options.js';
+import { txt2key, getSimpleStorage } from './options.js';
 import { def_oc_syms_chars } from './drawing.js';
 
 // The import checks use the same command tables and parsers as the codecs.
@@ -43,7 +42,7 @@ export const PLAYER = C.mapped('playerIdentity', {
 
 // ── 4.6 GameplayFlags ──────────────────────────────────────────────────────
 /** A boolean option, read from where the options table says it is stored. */
-const optionRows = new Map(DOSET_BOOLS.map(row => [row.name, row]));
+const optionRows = getSimpleStorage();
 export const option = (name, codec = C.bool) => {
     const { box, fld, init } = optionRows.get(name);
     return [`.${box}.${fld}`, C.withDefault(codec, init)];

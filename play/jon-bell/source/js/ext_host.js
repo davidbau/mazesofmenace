@@ -19,6 +19,8 @@ import { DUNGEON_LUA_TABLE } from './dungeon_data.js';
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 import { OC_WEIGHT } from './oc_weight.generated.js';
 
+const { keys, entries, fromEntries, hasOwn } = Object;
+const { isArray } = Array;
 const MODULE_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9._\/-]+\.mjs$/;
 export const isString = (pattern) => (value) => typeof value === 'string' && pattern.test(value);
 export const intRange = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
@@ -47,7 +49,7 @@ function resetModules() {
 }
 
 const stopOnAnswer = (...stopping) => (answer) => stopping.includes(answer);
-const hookGroup = (names, rule = () => false) => Object.fromEntries(names.split(' ').map((n) => [n, rule]));
+const hookGroup = (names, rule = () => false) => fromEntries(names.split(' ').map((n) => [n, rule]));
 const HOOK_STOP_RULES = {
     // 1. Admission (first `false` stops; cmd_before also stops on 'handled')
     cmd_before: stopOnAnswer(false, 'handled'),
@@ -138,13 +140,13 @@ let typesBuilt = false;
 // A refusal of a module, at launch or when it is loaded; it names the module.
 export class ExtensionError extends Error {}
 
-export const exactKeys = (record, keys) => Object.keys(record ?? {}).sort().join() === keys;
+export const exactKeys = (record, expected) => keys(record ?? {}).sort().join() === expected;
 // Definition, source and content errors acquire their module context in load().
 export function invalid(message) {
     throw new Error(message);
 }
 export const distinct = values => new Set(values).size === values.length;
-export const idsOf = entries => entries.map(entry => entry.id);
+export const idsOf = items => items.map(entry => entry.id);
 const find_listed = (id) => listing.find((m) => m.id === id);
 
 // Read the configured modules' listings; no module code runs.  A module that
@@ -154,9 +156,9 @@ export function ext_configure(jsModules = []) {
     listing = jsModules.map((record) => {
         const refuse = (rule) => { throw new ExtensionError(`extension ${record?.id}: ${rule}`); };
         const { id, entry, files } = record ?? {};
-        if (!exactKeys(record, 'entry,files,id') || !files || typeof files !== 'object' || Array.isArray(files))
+        if (!exactKeys(record, 'entry,files,id') || !files || typeof files !== 'object' || isArray(files))
             refuse('bad record');
-        for (const [path, text] of Object.entries(files)) {
+        for (const [path, text] of entries(files)) {
             if (path !== 'module.json' && !MODULE_PATH.test(path)) refuse(`bad path ${path}`);
             if (typeof text !== 'string') refuse(`bad text ${path}`);
         }
@@ -164,10 +166,10 @@ export function ext_configure(jsModules = []) {
         let json;
         try { json = JSON.parse(files['module.json']); } catch { /* checked below */ }
         if (!json || typeof json !== 'object') refuse('bad module.json');
-        for (const [field, valid] of Object.entries(MODULE_JSON))
+        for (const [field, valid] of entries(MODULE_JSON))
             if (!valid(json[field])) refuse(`bad module.json "${field}"` + (field === 'replaces' ? `: ${JSON.stringify(json[field])}` : ''));
-        for (const field of Object.keys(json))
-            if (!Object.hasOwn(MODULE_JSON, field)) refuse(`extra module.json "${field}"`);
+        for (const field of keys(json))
+            if (!hasOwn(MODULE_JSON, field)) refuse(`extra module.json "${field}"`);
         if (json.id !== id || json.entry !== entry) refuse('id/entry mismatch');
         return { ...json, files };
     });
@@ -268,7 +270,7 @@ function module_url(files, path, urls = new Map(), importers = []) {
 // Rebuilding nested data URLs otherwise allocates several MiB on every reload.
 let cachedModule;
 function module_entry_url(files, entry) {
-    const key = JSON.stringify([entry, Object.entries(files).sort()]);
+    const key = JSON.stringify([entry, entries(files).sort()]);
     if (key !== cachedModule?.key)
         cachedModule = { key, url: module_url(files, entry) };
     return cachedModule.url;
@@ -288,7 +290,7 @@ export async function load() {
             const mod = { ...await import(module_entry_url(listed.files, listed.entry)), ...listed, listeners: {} };
             if (typeof mod.install !== 'function') invalid('no install(api)');
             if (mod.definition) check_definition(mod);
-            for (const [name, build] of Object.entries(mod.levels ?? {}))
+            for (const [name, build] of entries(mod.levels ?? {}))
                 if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
             // Seed state and push to `loaded` before install(api) so install can
             // call api.state.set() and api.on() synchronously.
@@ -297,7 +299,7 @@ export async function load() {
             if (!branchMod && mod.definition) branchMod = mod;
             mod.api = ext_api(mod);
             mod.install(mod.api);
-            if (mod.notices !== undefined && !Array.isArray(mod.notices)) invalid('bad notices');
+            if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
             for (const { title, text } of mod.notices ?? [])
                 if (!MODULE_JSON.name(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
                     invalid(`bad notice "${title}"`);
@@ -324,28 +326,28 @@ const stateKey = isString(/^[a-z][a-z0-9_]{1,31}$/);
 const title = isString(/^[ -~]{1,40}$/);
 
 function check_definition({ definition: branch, replaces }) {
-    const only = (record, fields) => Object.keys(record).every((field) => fields.includes(field));
+    const only = (record, fields) => keys(record).every((field) => fields.includes(field));
     const levels = branch.levels ?? [];
     const optional = (value, test) => value === undefined || test(value);
     const conducts = branch.conducts ?? [];
     // each state key a level may name: a key, and no two levels the same one
     const keyed = field => {
-        const keys = levels.map(level => level[field]).filter(key => key !== undefined);
-        return distinct(keys) && keys.every(stateKey);
+        const names = levels.map(level => level[field]).filter(key => key !== undefined);
+        return distinct(names) && names.every(stateKey);
     };
-    const waterArea = (a) => Array.isArray(a) && a.length === 4 && a.every(Number.isInteger)
+    const waterArea = a => isArray(a) && a.length === 4 && a.every(Number.isInteger)
         && a[0] >= 0 && a[2] <= 79 && a[0] <= a[2] && a[1] >= 0 && a[3] <= 20 && a[1] <= a[3];
     const nativeLevel = (id) => DUNGEON_LUA_TABLE.some((d) => d.levels.some((l) =>
         id === l.name || Array.from({ length: l.nlevels ?? 0 }, (_, i) => `${l.name}-${i + 1}`).includes(id)));
     const valid = only(branch, DEFINITION_FIELDS) && branchId(branch.id)
         && title(branch.displayName) && optional(branch.rulesName, title) && branch.direction === 'up'
-        && Array.isArray(levels) && intRange(levels.length, 1, 5) && distinct(idsOf(levels))
+        && isArray(levels) && intRange(levels.length, 1, 5) && distinct(idsOf(levels))
         && LEVEL_STATE_KEYS.every(keyed)
-        && Array.isArray(conducts) && conducts.length <= 4 && distinct(conducts.map((conduct) => conduct.state))
+        && isArray(conducts) && conducts.length <= 4 && distinct(conducts.map((conduct) => conduct.state))
         && conducts.every(({ state, text }) => stateKey(state) && MODULE_JSON.name(text))
         && levels.every((level) => only(level, LEVEL_FIELDS) && branchId(level.id) && !nativeLevel(level.id)
             && level.completionState !== undefined && typeof level.build === 'function' && optional(level.displayName, title)
-            && optional(level.waterNames, (names) => Array.isArray(names) && names.length > 0
+            && optional(level.waterNames, (names) => isArray(names) && names.length > 0
                 && names.every(({ name, area }) => isString(/^[a-z][a-z ]{0,29}$/)(name) && optional(area, waterArea))));
     if (!valid) invalid('its definition is not a valid one-to-five level branch');
     if (branch.nativeRole !== (replaces ?? 'sokoban'))
@@ -385,7 +387,7 @@ const branch_state = (key) => key && game.ext.state[branchMod.id][key];
 // water there carries the hero (API.md, level.floatState).
 export function float_at(x, y) {
     const square = branch_state(here()?.floatState);
-    return Array.isArray(square) && square.length === 2 && square[0] === x && square[1] === y;
+    return isArray(square) && square.length === 2 && square[0] === x && square[1] === y;
 }
 
 // What the current branch level calls the deep water at (x, y) (level.waterNames).
@@ -455,7 +457,7 @@ export const stateOperations = {
     // mutable references to the game's copy.
     'state.get'(mod, key) {
         const state = game.ext.state[mod.id];
-        return Object.hasOwn(state, key) ? cloneData(state[key]) : undefined;
+        return hasOwn(state, key) ? cloneData(state[key]) : undefined;
     },
     'state.set'(mod, key, value) {
         game.ext.state[mod.id][key] = ext_storable(key, value);
@@ -474,9 +476,9 @@ export function replaceInstalledState(loaded, moduleState) {
 // Reads and event payloads already contain data values.
 export function cloneData(v) {
     if (v == null || typeof v !== 'object') return v;
-    if (Array.isArray(v)) return v.length ? v.map(cloneData) : [];
+    if (isArray(v)) return v.length ? v.map(cloneData) : [];
     const copy = { ...v };
-    for (const k of Object.keys(copy)) copy[k] = cloneData(copy[k]);
+    for (const k of keys(copy)) copy[k] = cloneData(copy[k]);
     return copy;
 }
 
@@ -502,10 +504,10 @@ export function ext_storable(key, value) {
         // Fast-path UTF-16 length <= STRING_LIMIT before counting code points.
         if (name === '__proto__' || depth > STATE_DEPTH
             || (typeof member === 'string' && member.length > STRING_LIMIT && [...member].length > STRING_LIMIT)
-            || (name === 'constructor' && member && Object.hasOwn(member, 'prototype')))
+            || (name === 'constructor' && member && hasOwn(member, 'prototype')))
             throw new TypeError(`api.state.set: a save cannot hold ${name}`);
         if (member && typeof member === 'object')
-            for (const [inner, value] of Object.entries(member)) check(inner, value, depth + 1);
+            for (const [inner, value] of entries(member)) check(inner, value, depth + 1);
     }
     check(key, clone, VALUE_DEPTH);
     return clone;
@@ -568,7 +570,7 @@ export const pick_lock = (tool, x, y, box) => (!loaded.length ? undefined : ext_
 // Livesnap import from `level.reflectionState` in restore() below.
 export const reflection = (x, y) => (loaded.length ? game.ext.reflect[`${x},${y}`] : undefined);
 export const reflections = () => (!loaded.length ? []
-    : Object.entries(game.ext.reflect).map(([target, source]) => [target.split(',').map(Number), source]));
+    : entries(game.ext.reflect).map(([target, source]) => [target.split(',').map(Number), source]));
 
 // ── Restoring (API.md Section 1, "On import" / "Versioning", & reflectionState)
 // Put back the module state of a saved game whose modules load() has just
@@ -579,7 +581,7 @@ export const reflections = () => (!loaded.length ? []
 export function restore(moduleState) {
     replaceInstalledState(loaded, moduleState);
     const targets = branch_state(here()?.reflectionState);
-    game.ext.reflect = Object.fromEntries((Array.isArray(targets) ? targets : [])
+    game.ext.reflect = fromEntries((isArray(targets) ? targets : [])
         .map(([sx, sy, tx, ty]) => [`${tx},${ty}`, [sx, sy]]));
 }
 

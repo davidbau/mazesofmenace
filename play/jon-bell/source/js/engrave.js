@@ -1,4 +1,4 @@
-import { message_started } from './display.js';
+import { pline_started } from './display.js';
 // engrave.js — the 'E' engrave command.
 // C ref: nethack-c-v5/upstream/src/engrave.c.
 // Implements the player command and its implement effects, with the shared
@@ -1502,9 +1502,7 @@ async function _pline_paged(msg, last, redrawPending) {
         // C engrave.c:397 emits this line once. Its own wrapping more()
         // acknowledges it; replaying the pline here prints a second copy.
     } else if (!last || redrawPending || wouldWrap) {
-        message_started(msg);
-        game._prevmsg = msg;
-        game.iflags.last_msg = 0;
+        pline_started(msg);
         routeTag('_pline_paged', msg); /* telemetry only; inert when env unset */
         await force_more(msg);
     } else {
@@ -1551,11 +1549,9 @@ export async function read_engr_at(x, y, redrawPending = false) {
         default: await real_impossible('Something is written in a very strange way.'); msg = ''; break;
         }
         if (msg !== null) {
-            /* A line MSGTYPE drops (pline.c:246-262) leaves the other one alone
-             * on the topline: nothing to join, so nothing pages for the pair. */
-            const _joins = !msg || msgtype_suppressed(msg) || msgtype_suppressed(_reveal_text(ep))
-                || (_reveal_text(ep).length + msg.length + 3) < (80 - 8);
-            const _revHidden = msgtype_suppressed(_reveal_text(ep));
+            // _pline_paged applies MSGTYPE to each line when it is printed.
+            // Both lines can end the current page (last = true).
+            // An arrival redraw forces paging regardless of last.
             const _arrivalPages = redrawPending && !!msg
                 && (_reveal_text(ep).length + msg.length + 3) >= (80 - 8);
             if (msg) {
@@ -1566,7 +1562,7 @@ export async function read_engr_at(x, y, redrawPending = false) {
                 if (ep.engr_type === ENGR_BLOOD && _directPline)
                     await You_see('a message scrawled in blood here.');
                 else
-                    await _pline_paged(msg, _revHidden || _joins || !_arrivalPages, _arrivalPages);
+                    await _pline_paged(msg, true, _arrivalPages);
             }
             /* C ref: engrave.c:397 — SECOND pline of read_engr_at:
              * the literal text reveal.  You("%s: \"%s\"%s",

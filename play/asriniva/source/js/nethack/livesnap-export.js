@@ -14,7 +14,7 @@ import { decodeNativeText,delayedShapeChanges,enums,enumKey,gameGlobals,readRng 
 import { overviewFallbackExtension, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext, trapSettingExtension } from './livesnap-context.js';
-import { menuToggles, configOptionsExtension, crashOptionsExtension, readCrashOptions, ttyOptionsExtension, mapOptionsExtension, readMapOptionState, readOptions, readWizardOptions, wizardOptionsExtension } from './livesnap-options.js';
+import { coveredBindingsExtension, menuToggles, configOptionsExtension, crashOptionsExtension, readCrashOptions, ttyOptionsExtension, mapOptionsExtension, readMapOptionState, readOptions, readWizardOptions, wizardOptionsExtension } from './livesnap-options.js';
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
 const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
@@ -128,9 +128,12 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
         // Omit flags recoverable from the launch config and retained toggle messages.
         for (const name of ['guiColor','wrapText','asciiMap','tiledMap'])
             if (state[name]===(display[name] ?? initial[name])) delete state[name];
-        if (Object.keys(state).length>3 || (toggles ? state.pendingRedraw || state.pendingGlyphReset
-            || state.backgroundColors!==(toggles.bgcolors ?? initial.backgroundColors)
-            : Object.keys(state).some(k=>state[k]!==initial[k]))) extensions[mapOptionsExtension]=state;
+        // Both option menus clear redraw requests before use. Only a bound toggle can consume them first.
+        const pending=state.pendingRedraw || state.pendingGlyphReset;
+        if (Object.keys(state).length>3 || state.backgroundColors!==(toggles?.bgcolors ?? initial.backgroundColors)
+            || (toggles ? pending : (pending || extensions[coveredBindingsExtension]
+                || global.gameplayFlags.commandBindings?.some(b=>b.command.startsWith('toggle(')))
+                && Object.keys(state).some(k=>state[k]!==initial[k]))) extensions[mapOptionsExtension]=state;
     }
     if (f.debug && env.configuredWizardOptions) {
         const overrides = Object.entries(readWizardOptions(env)).filter(([name,value]) => value !== (toggles?.[name] ?? env.configuredWizardOptions[name]));
