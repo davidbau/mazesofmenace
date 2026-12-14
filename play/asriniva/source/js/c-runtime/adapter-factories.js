@@ -728,9 +728,9 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
                     services[writeName](kind, at, index, BigInt.asUintN(64, BigInt(v)));
                 }
             }, entry = { at, accessor };
-            bucket.entries.set(at, entry);
+            // Keep repeated table scans from evicting the whole cache. Reserve one slot for last.
+            if (bucket.entries.size < 127) bucket.entries.set(at, entry);
             bucket.last = entry;
-            if (bucket.entries.size > 128) bucket.entries.delete(bucket.entries.keys().next().value);
             return accessor;
         };
     }

@@ -17,7 +17,7 @@ function alignmentCache(g) {
 function prizeType(prefix, oid = prefix + '_oid') {
     const otyp = prefix + '_otyp', mod = prefix + '_mod';
     return {
-        enc: a => !a?.[oid] ? null : a[mod] ? `mod:${a[mod]}` : C.orNull(C.objectKey).enc(a[otyp]),
+        enc: a => !a?.[oid] ? null : a[mod] ? `mod:${a[mod]}` : C.orNull(C.objectKey, 0).enc(a[otyp]),
         dec: (w, ctx, a) => {
             if (!w) { a[otyp] = 0; delete a[mod]; return; }
             const type = C.moduleObjectTypeByKey(w);

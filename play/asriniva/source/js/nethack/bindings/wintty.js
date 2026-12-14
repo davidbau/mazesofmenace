@@ -52,6 +52,7 @@ export function createWinttyEnvironment(services,L,state){
         return schema.records[t]?record(p,t):raw(p)>9007199254740991n?raw(p):address(p);
     }
     function read(p,t){
+        if(native && t==='char *')return native.nativeArena.pointer(address(p));
         t=canonical(t);const a=arrayType(t);
         if(a)return address(p);
         if(t.includes('('))return dv().getBigUint64(address(p),true);

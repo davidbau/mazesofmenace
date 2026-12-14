@@ -3194,7 +3194,7 @@ export function handler_rebind_keys_add(keyfirst)
         if (bind_key(key, cmdstr, (C.i8(1)))) {
             if (Number(!!(prevcmd && Number(prevcmd != ec)))) {
                 C.variadic(48, C.literal("Changed key '%s' from \"%s\" to \"%s\"."), key2txt(key, buf2), C.field(prevcmd, "ext_func_tab", "ef_txt").value, cmdstr);
-            } else if (Number(!(prevcmd))) {
+            } else if (!prevbind || (!prevcmd && ec)) {
                 C.variadic(49, C.literal("Bound key '%s' to \"%s\"."), key2txt(key, buf2), cmdstr);
             }
         } else {

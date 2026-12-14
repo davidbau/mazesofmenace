@@ -72,7 +72,7 @@ export function worms_rest_snapshot(saved) {
 function newseg() { return {}; }
 
 const _seg_occ = new Map();          /* (x<<8|y) -> the worm whose segment is here */
-stateRoot(() => _seg_occ);
+stateRoot(_seg_occ);
 const _seg_key = (x, y) => (((x | 0) << 8) | (y & 0xff));
 /* C rm.h:533 place_worm_seg(m, x, y) — `svl.level.monsters[x][y] = m`. */
 function place_worm_seg(worm, x, y) { _seg_occ.set(_seg_key(x, y), worm); }

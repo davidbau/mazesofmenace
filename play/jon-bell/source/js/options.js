@@ -1,4 +1,4 @@
-import { message_started, pline_more, menu_count_digit } from './display.js';
+import { message_started, pline_more, menu_count_digit, ext } from './play.js';
 // @ts-nocheck
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
@@ -33,7 +33,6 @@ import { optfn_suppress_alert_set } from './feature_alert.js';
 import { optfn_number_pad_set, set_misc_menu_command } from './cmd_config.js';
 import { parseautocomplete } from './cmd.js';
 import { config_error_add } from './cfgfiles.js';
-import ext from './ext.js';
 import { nh_basename } from './files.js';
 import { gr as roleGlobals } from './roles.js';
 import { str2role, str2race, str2gend, str2align, setrolefilter, rolefilterstring } from './role.js';

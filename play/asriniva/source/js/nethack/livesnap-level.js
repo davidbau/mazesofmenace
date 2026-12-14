@@ -10,7 +10,7 @@ const recoverableTextKeys = ['recoverableText','recoverableRememberedText'];
 function engravingText(row, key) {
     if (row[key].includes('\0')) throw TypeError('Invalid Livesnap engraving text containing NUL');
     const bytes = row.extensions?.[engravingBytesExtension]?.[key];
-    return bytes ? Buffer.from(bytes).toString('latin1') : encodeNativeText(row[key]);
+    return bytes ? bytes.map(b => String.fromCharCode(b)).join('') : encodeNativeText(row[key]);
 }
 export function validateEngravingBytes(row) {
     const fields = row.extensions[engravingBytesExtension];

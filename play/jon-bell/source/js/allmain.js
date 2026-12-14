@@ -1,4 +1,4 @@
-import * as Display from './display.js';
+import { Display, ext } from './play.js';
 // Phase II game-loop hooks (FIELDS.md, API.md Section 3):
 //   - Livesnap resume guards: js/livesnap.js importPortableSave() sets `game.context.move = 0` and
 //     `game.program_state.resumed_at_prompt = true`; faithful_input_redraw() immediately clears
@@ -8,7 +8,6 @@ import * as Display from './display.js';
 //     and flushes the screen (`flush_screen(1)`) only when at least one listener is registered.
 import { reroll_menu } from './invent.js';
 import { tty_cliparound } from './display.js';
-import ext from './ext.js';
 import { historyRequested } from './undo.js';
 import { u_init_inventory_attrs } from './u_init.js';
 import { nhlib_com_pager_rng } from './nhlib.js';

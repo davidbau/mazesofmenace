@@ -14,9 +14,8 @@
 import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { frameTextUtf8 } from './frame_utf8.js';
-import { game, listNodes as members } from './gstate.js';
+import { game, listNodes as members, ext } from './runtime.js';
 import { ledger_no } from './dungeon.js';
-import ext from './ext.js';
 
 export { registry, schema };
 export const defs = schema.$defs, enums = registry.enums;
@@ -44,7 +43,6 @@ export const snake = { auto: snakeCase };
 const schemaProps = name => defs[name].properties ?? defs[name].oneOf?.[0]?.properties;
 // All schema references are local, beginning with #/$defs/.
 const definition = node => node?.$ref?.slice(8);
-const isCodec = v => v && typeof v === 'object' && 'enc' in v;
 
 /** An inline wire vocabulary in the schema, in its declared order. */
 export const schemaChoice = (name, field, values) => {
@@ -73,7 +71,7 @@ function schemaCodec(name, wire, node, booleans, values) {
     if (definition(inner?.items) === 'id') return roomString;
     // Default to native buffers for strings. Plain JS strings (such as
     // dungeon keys) use text explicitly. Nullable buffers default to absent.
-    const codec = { integer: int, boolean: booleans, string: nullable ? orAbsent(nativeText) : nativeText }[inner?.type];
+    const codec = { integer: int, boolean: booleans, string: nullable ? optionalText : nativeText }[inner?.type];
     if (!codec) throw new Error(`livesnap: ${name}.${wire} needs a codec`);
     return codec;
 }
@@ -87,7 +85,7 @@ function schemaCodec(name, wire, node, booleans, values) {
  * A leading dot starts at the owner, even when this table has a prefix.
  */
 export function mapped(name, paths = {}, opts = flag) {
-    const { booleans = isCodec(opts) ? opts : flag, auto, prefix = '' } = opts;
+    const { booleans = opts.enc ? opts : flag, auto, prefix = '' } = opts;
     const props = schemaProps(name), rows = [];
     const qualify = p => !p ? p : p[0] === '.' ? p.slice(1) : prefix + p;
     const add = (wire, spec) => {
@@ -95,7 +93,7 @@ export function mapped(name, paths = {}, opts = flag) {
         const [path, field, options] = Array.isArray(spec) ? spec : typeof spec === 'string' ? [spec] : ['', spec];
         // A value list overrides the native codes of a schema enum.
         const node = props[wire];
-        const codec = isCodec(field) ? field
+        const codec = field?.enc ? field
             : field === undefined || Array.isArray(field) ? schemaCodec(name, wire, node, booleans, field)
             : record(mapped(definition(node), field, options ?? booleans));
         rows.push([wire, qualify(path), codec]);
@@ -108,8 +106,10 @@ export function mapped(name, paths = {}, opts = flag) {
 }
 
 // Most rows name a direct field; avoid allocating a path array for each entity.
-const readPath = (owner, path) => path.includes('.')
-    ? path.split('.').reduce((at, key) => at?.[key], owner) : owner?.[path];
+function readPath(owner, path) {
+    if (!path) return owner;
+    return path.includes('.') ? path.split('.').reduce((at, key) => at?.[key], owner) : owner?.[path];
+}
 function writePath(owner, path, value) {
     if (!path.includes('.')) { owner[path] = value; return; }
     const keys = path.split('.'), last = keys.pop();
@@ -140,7 +140,7 @@ export const orderedSet = (codec, path, key = v => v) => ({
 export function encode(table, owner, ctx) {
     const wire = {};
     for (const [name, path, codec] of table) {
-        const value = codec.enc(path ? readPath(owner, path) : owner, ctx, owner);
+        const value = codec.enc(readPath(owner, path), ctx, owner);
         if (value !== undefined) wire[name] = value;
     }
     return wire;
@@ -155,7 +155,7 @@ export function encode(table, owner, ctx) {
 export function decode(table, owner, wire, ctx) {
     for (const [name, path, codec] of table) {
         // a codec gets the table's owner and what is at the row's path now
-        const value = codec.dec(wire[name], ctx, owner, path ? readPath(owner, path) : owner);
+        const value = codec.dec(wire[name], ctx, owner, readPath(owner, path));
         if (path && value !== undefined) writePath(owner, path, value);
     }
     return owner;
@@ -172,26 +172,27 @@ export const text = { enc: v => v ?? '', dec: v => v };
 /** A single ASCII code (0 when absent) encoded as a 0-or-1-character string. */
 export const charCode = { enc: v => v ? String.fromCharCode(v) : '', dec: w => w.charCodeAt(0) || 0 };
 /** A C long or unsigned long, as a decimal string. */
-export const int64 = { enc: v => String(BigInt(Math.trunc(Number(v ?? 0)))), dec: v => Number(v ?? 0) };
+export const int64 = { enc: v => String(BigInt(Math.trunc(int.enc(v)))), dec: int.enc };
 /** A value the port keeps as-is and the wire keeps as-is. */
 export const same = { enc: v => v, dec: v => v };
 /** Derived wire fields have no independent value to restore. */
 export const derived = enc => ({ enc, dec: () => {} });
 export const constant = value => derived(() => value);
-/** `codec`, with the port's `none` value written as null. */
-const nullable = (codec, none) => ({
+/** A null wire value decodes to the native sentinel. Omitting it
+ *  leaves the field absent (decode skips undefined). */
+export const orNull = (codec, none) => ({
     enc: (v, ...args) => v == null || v === none ? null : codec.enc(v, ...args),
     dec: (w, ...args) => w === null ? none : codec.dec(w, ...args),
 });
-export const orNull = (codec, none = 0) => nullable(codec, none);
-export const orAbsent = codec => nullable(codec, undefined);
+export const optionalText = orNull(nativeText);
 /** `codec`, reading a field the port has not set yet as `initial`. */
 export const withDefault = (codec, initial) => ({ enc: (v, ...rest) => codec.enc(v ?? initial, ...rest), dec: codec.dec });
 /** Keep the regular decoder, but substitute a wire value for unknown native codes. */
 export const withFallback = (codec, fallback) => ({ enc: v => codec.enc(v) ?? fallback, dec: codec.dec });
-export const listOf = codec => ({
+// Autopickup keeps a null head for an empty list. Other fields keep an array.
+export const listOf = (codec, { emptyAsNull } = {}) => ({
     enc: (v, ctx, owner) => [...v ?? []].map(item => codec.enc(item, ctx, owner)),
-    dec: (w, ctx, owner) => w.map(item => codec.dec(item, ctx, owner)),
+    dec: (w, ctx, owner) => emptyAsNull && !w.length ? null : w.map(item => codec.dec(item, ctx, owner)),
 });
 /** A nested record whose fields are `table` rows read from the same owner. */
 export const record = (table, make = null) => ({
@@ -204,7 +205,7 @@ export const coord = (x = 'x', y = 'y') => ({
     dec: (w, ctx, o, at) => { at[x] = w[0]; at[y] = w[1]; },
 });
 /** A {x, y} object of its own. */
-export const point = { enc: v => [v?.x | 0, v?.y | 0], dec: w => ({ x: w[0], y: w[1] }) };
+export const point = { enc: coord().enc, dec: w => ({ x: w[0], y: w[1] }) };
 // For exclusive states, the first matching bit in declaration order wins.
 export const firstFlag = (bits, fallback) => ({
     enc: mask => Object.keys(bits).find(name => mask & bits[name]) ?? fallback,
@@ -237,18 +238,14 @@ export const dualSync = (a, b, codec) => ({
 });
 
 // ── registry vocabularies ────────────────────────────────────────────────
-const enumCache = new Map();
 /**
  * A ruleset enum.  The port's value of an entry is `values[i]` when given,
  * else the registry's cValue, else its cIndex, else its position.
  */
 export function enumOf(name, values = null) {
-    if (!values && enumCache.has(name)) return enumCache.get(name);
     const entries = enums[name];
-    const codec = choice(entries.map(e => e.key),
+    return choice(entries.map(e => e.key),
         values ? Array.from(values) : entries.map((e, i) => e.cValue ?? e.cIndex ?? i), 0);
-    if (!values) enumCache.set(name, codec);
-    return codec;
 }
 /** An inline vocabulary, in the order of its port values. */
 export function choice(keys, values = keys.map((_, i) => i), initial = values[0]) {

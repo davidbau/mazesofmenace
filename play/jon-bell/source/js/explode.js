@@ -1,4 +1,4 @@
-import ext from './ext.js';
+import { NH, ext } from './runtime.js';
 // explode.js — C ref: explode.c.
 import { nh_delay_output } from './animframes.js';
 import { exercise } from './attrib.js';
@@ -34,7 +34,6 @@ import { stop_occupation } from './allmain.js';
 import { nomul } from './hack.js'; // relocate-fns
 import { obj_extract_self_general } from './cmd.js'; // relocate-fns
 import { IS_SINK, LARGEST_INT, MAY_DESTROY, MAY_FRACTURE, MAY_HITMON, MAY_HITYOU, N_DIRS, SHOPBASE, STATUE_TRAP, STONE, ZAP_POS, xdir, ydir } from './const.js'; // relocate-fns
-import { NON_PM, ismnum } from './const.js';
 import { newsym } from './display.js'; // relocate-fns
 import { flooreffects } from './do.js'; // relocate-fns
 import { _KO_BOULDER_OTYP, _KO_COIN_CLASS, _KO_EGG_OTYP, _KO_GLASS_MATERIAL, _dk_Maybe_Half_Phys, _km_bigmonst } from './dokick.js'; // relocate-fns
@@ -860,8 +859,8 @@ export async function mon_explodes(mon, mattk) {
     /* C explode.c:1046-1051 — kill it now so it won't appear to be caught in its
        own explosion.  Already dead when this arrives from an AT_BOOM attack upon
        death, which is corpse_chance()'s caller. */
-    const recent_altform = ismnum(mon.cham) && is_shapeshifter_nc(permonstTemplate(mon.cham))
-        ? mon.data.pmidx : NON_PM;
+    const recent_altform = NH.ismnum(mon.cham) && is_shapeshifter_nc(permonstTemplate(mon.cham))
+        ? mon.data.pmidx : NH.NON_PM;
     if (!DEADMONSTER(mon))
         await mondead_zap(mon);
 
@@ -872,7 +871,7 @@ export async function mon_explodes(mon, mattk) {
     game.svk.killer.name =
         s_suffix(monPmname((mon.mndx ?? mon.mnum) | 0, mon.female ? FEMALE : MALE))
         + ' explosion';
-    if (recent_altform !== NON_PM && is_shapeshifter_nc(mon.data)) {
+    if (recent_altform !== NH.NON_PM && is_shapeshifter_nc(mon.data)) {
         const g = mon.female ? FEMALE : MALE;
         game.svk.killer.name = `explosion of ${an(monPmname((mon.mndx ?? mon.mnum) | 0, g))} morphed into ${an(monPmname(recent_altform, g))}`;
     }

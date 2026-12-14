@@ -1,10 +1,8 @@
 // Monster identity, placement, migration, disguise and extra records.
 import * as C from './livesnap_codecs.js';
 import { savedTerrain } from './livesnap_map_levels.js';
-import * as NH from './const.js';
 import { depth, ledger_no } from './dungeon.js';
-import { game } from './gstate.js';
-import stateRoot from './state.js';
+import { NH, game, stateRoot } from './runtime.js';
 
 export const MONSTER_SHELL = { nmon: null, minvent: null, mw: null, mextra: null, mtrack: null };
 
@@ -157,10 +155,10 @@ const VAULT_GUARD = C.mapped('vaultGuardExtra', {
 // Fill each optional extra from its enclosing monster. Stale parentmid
 // cookies cannot select another owner.
 const EXTRA = [
-    ['givenName', 'mextra.mgivenname', C.orAbsent(C.nativeText)],
+    ['givenName', 'mextra.mgivenname', C.optionalText],
     ...[['vaultGuard', 'egd', VAULT_GUARD], ['priest', 'epri', PRIEST], ['shopkeeper', 'eshk', SHOPKEEPER],
         ['minion', 'emin', MINION], ['pet', 'edog', PET], ['bones', 'ebones', BONES]]
-        .map(([wire, field, table]) => [wire, `mextra.${field}`, C.orAbsent(C.record(table, Object))]),
+        .map(([wire, field, table]) => [wire, `mextra.${field}`, C.orNull(C.record(table, Object))]),
 ];
 const TRANSIT_BITS = 0x1f0;
 

@@ -1,7 +1,5 @@
-import ext from './ext.js';
 import { menuitem_invert_test } from './windows.js';
 import { MENU_ITEMFLAGS_SKIPINVERT } from './const.js';
-import { TERRAIN_FALLOUT_MASK } from './const.js';
 // @ts-nocheck
 // wizcmds.js — Wizard-mode extended commands.
 // C ref: nethack-c/src/wizcmds.c — wiz_level_change() and related.
@@ -24,7 +22,7 @@ import { nhgetch } from './input.js';
 import { vision_recalc } from './vision.js';
 import { oc_merge } from './oc_merge.generated.js';
 import { canspotmon, unmap_invisible } from './display.js';
-import { pline_more } from './display.js';
+import { NH, ext, pline_more } from './play.js';
 import { flash_mon } from './mon.js';
 import { pline, There, gamelog_add, livelog_printf } from './pline.js';
 import { topl_park_cursor, TOPL_LIMIT, _topl_more_pages, use_last_flush_snapshot, restore_occupation_topline, restore_command_topline } from './display.js';
@@ -2962,7 +2960,7 @@ async function makemap_unmakemon(mtmp, migratory) {
     }
     if (migratory) {
         mtmp.mstate = ((mtmp.mstate | 0) | 0x01 /* MON_OFFMAP */)
-            & ~(0x04 | 0x08 | 0x40 | TERRAIN_FALLOUT_MASK); /* ~(MIGRATING|LIMBO|ENDGAME_MIGR|...) */
+            & ~(0x04 | 0x08 | 0x40 | NH.TERRAIN_FALLOUT_MASK); /* ~(MIGRATING|LIMBO|ENDGAME_MIGR|...) */
         mtmp.nmon = g.fmon;
         g.fmon = mtmp;
     }

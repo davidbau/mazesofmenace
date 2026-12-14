@@ -1,4 +1,4 @@
-import { material, attack_refused, Is_container } from './ext.js';
+import { NH, material, attack_refused, Is_container } from './runtime.js';
 // @ts-nocheck
 // muse.js — monsters using objects: the OFFENSIVE half of muse.c.
 // C ref: nethack-c-v5/upstream/src/muse.c
@@ -139,7 +139,6 @@ import { weight } from './weight.js'; // relocate-fns
 import { welded } from './wield.js'; // relocate-fns
 import { mon_has_amulet, mon_has_special } from './wizard.js'; // relocate-fns
 import { extract_from_minvent, mon_set_minvis, which_armor } from './worn.js'; // relocate-fns
-import { live_on_map } from './const.js';
 
 /* C ref: muse.c:1272-1290 — the offensive MUSE_* values, verbatim. */
 const MUSE_WAN_STRIKING = 7;
@@ -1685,7 +1684,7 @@ function See_invisible() {
 function m_next2u(mon) { return dist2(mon.mx, mon.my, game.u.ux, game.u.uy) <= 2; }
 
 function m_next2m(mtmp) {
-    if (!live_on_map(mtmp))
+    if (!NH.live_on_map(mtmp))
         return false;
     for (let x = mtmp.mx - 1; x <= mtmp.mx + 1; x++)
         for (let y = mtmp.my - 1; y <= mtmp.my + 1; y++) {

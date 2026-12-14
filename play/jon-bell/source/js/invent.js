@@ -1,7 +1,6 @@
-import * as Display from './display.js';
+import { Display, NH, ext } from './play.js';
 // invent.js — C ref: invent.c.
 import { nh_qsort } from './nhsort.js';
-import ext from './ext.js';
 import { obj_extract_self_general } from './cmd.js';
 import { inv_cnt } from './hack.js';
 import { FUMBLING, MENU_TRADITIONAL, ONAME, ONAME_SKIP_INVUPD, SHRINK_GLOB, Upolyd, W_QUIVER, W_SWAPWEP, W_WEP, has_oname } from './const.js';
@@ -34,7 +33,6 @@ import { _topl_joins_committed, docorner_blank_utf8_captures, docrt, flush_scree
 import { nhgetch } from './input.js'; // relocate-fns
 import { doname_with_price, not_fully_identified } from './objnam.js'; // relocate-fns
 import { doname_for_list, puzzling_index } from './objnam.js';
-import * as NH from './const.js';
 import { map_menu_cmd } from './options.js'; // relocate-fns
 import { set_cursor, topline_more_loop } from './read.js'; // relocate-fns
 import { menu_heading_text } from './tty_menu.js';

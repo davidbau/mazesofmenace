@@ -1,4 +1,4 @@
-import { message_started, msgtype_is_stop } from './display.js';
+import { message_started, msgtype_is_stop, ext } from './play.js';
 // @ts-nocheck
 // end.js — C ref: nethack-c/src/end.c
 //
@@ -36,7 +36,6 @@ import { message_started, msgtype_is_stop } from './display.js';
 // command-read boundary (cmd.js rhack).  This preserves both the RNG order (the
 // prompt draws nothing) and the message order (the fatal hit is the last message-
 // keystrokes be consumed by the prompt instead of leaking to rhack.
-import ext from './ext.js';
 import { contained_gold } from './shk.js';
 import { upstart } from './hacklib.js';
 import { game, wizard, discover } from './gstate.js';

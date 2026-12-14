@@ -16,8 +16,20 @@ export const ttyOptionsExtension = 'org.nethack.tty-options';
 export const mapOptionsExtension = 'org.nethack.map-options';
 const disclosures=['inventory','attributes','vanquished','genocided','conduct','overview'];
 const policyKeys='ny?+-#', policies=['prompt no','prompt yes','prompt choose order','always','never','always choose order'];
+function transferDisclosure(bytes,policy,writing) {
+    disclosures.forEach((key,n)=>{
+        const i=writing ? policies.indexOf(policy[key]) : policyKeys.indexOf(String.fromCharCode(bytes[n]));
+        if(i<0 || (policies[i].endsWith(' order') && key!=='vanquished' && key!=='genocided'))
+            throw Error('Invalid Livesnap disclosure policy');
+        if(writing)bytes[n]=policyKeys.charCodeAt(i);
+        else policy[key]=policies[i];
+    });
+}
 export const keypadDirections=[49,50,51,52,54,55,56,57];
-export function restoredLayoutOrder(keys,layout) {
+export function restoredLayoutOrder(keys,layout,spaceBound) {
+    // Import resets once for non-default layouts. Each reset toggles the empty Space slot.
+    const space=keys.indexOf(32);
+    if(space>0 || (!spaceBound && space!==(layout && layout!=='vi'?0:-1)))return true;
     if(layouts.includes(layout)){
         // After reset_commands releases the vi directions, these keypad defaults normally appear as j, ^N, N, ^L, l, u, k, h.
         const positions=[106,14,78,12,108,117,107,104].map(key=>keys.indexOf(key)).filter(i=>i>=0);
@@ -182,7 +194,7 @@ export function boundCommand(env, byte) {
         if (view.getUint8(at + fields.key.offset) !== byte) continue;
         const command = pointer(at + fields.cmd.offset);
         if (command) return env.memory.readString(pointer(command + cmdAbi.records.ext_func_tab.fields.ef_txt.offset));
-        return;
+        return null;
     }
 }
 
@@ -273,9 +285,7 @@ export function readOptions(env, extensions, toggles) {
         lootSort:order('lootSort','nlf'.indexOf(String.fromCharCode(f.sortloot))),inventoryClassOrder:classes(f.inv_order),
         menuStyle:enumKey('menuStyle',f.menu_style),lootLetterStyle:order('lootLetterStyle',Number(!!f.lootabc)),
         runDisplayMode:enumKey('runDisplayMode',f.runmode),disclosurePolicy:{}};
-    disclosures.forEach((key,n)=>{
-        out.disclosurePolicy[key]=policies[policyKeys.indexOf(String.fromCharCode(f.end_disclose[n]))];
-    });
+    transferDisclosure(f.end_disclose,out.disclosurePolicy,false);
     optionBits(G,f,i,out,false);
     if(i.num_pad)out.directionKeyLayout=layouts[i.num_pad_mode&3];
     else if(i.num_pad_mode&1)out.directionKeyLayout='vi with y-z swap';
@@ -311,6 +321,8 @@ export function readOptions(env, extensions, toggles) {
         for(let at=Number(G('gc').Cmd.cmdbinds);at;at=pointer(at+fields.next.offset)){
             const byte=view.getUint8(at+fields.key.offset), command=pointer(at+fields.cmd.offset);
             if(!command){
+                // Rebinding an empty Space slot keeps its position in the changed-key menu.
+                if(byte===32){keys.push(byte);continue;}
                 // A later Y/Z or phone layout swap requires both nodes, even when one command is empty.
                 if(!extensions || !emptyDirection(i,byte))continue;
                 const state=extensions[coveredBindingsExtension]??={};
@@ -454,14 +466,15 @@ export function readOptions(env, extensions, toggles) {
         }
         if(extensions){
             const stock=[], moved=[], missing=[];
-            let passedExisting=false, needsOrder=false;
+            let passedExisting=keys[0]===32 && !active.has(32), needsOrder=false;
             for(const [key,at] of active){
                 const change=tracked.get(key);
                 const assigned=view.getUint8(at+fields.userbind.offset) && pointer(at+fields.cmd.offset);
                 // The tty prints a null parameter and the literal text "(null)" identically.
                 if(assigned && (view.getUint32(assigned+commandFields.flags.offset,true)&16384) && !pointer(at+fields.param.offset))
                     missing.push(key);
-                if(assigned && change?.moved && !metaYZ(key))moved.push(key);
+                // Space already retains its list position through the option backup or assignment.
+                if(assigned && change?.moved && key!==32 && !metaYZ(key))moved.push(key);
                 // Import prepends aliases on unused keys. A layout switch can put movement keys ahead of them.
                 if(assigned && ((change && !change.original && change.command===assigned)
                     || metaYZ(key)
@@ -471,7 +484,7 @@ export function readOptions(env, extensions, toggles) {
                     stock.push(key);
             }
             // Rebinding an ordinary key after removing it moves it ahead of stock keys.
-            if(active.size>1 && (extensions[coveredBindingsExtension] || stock.length || moved.length || needsOrder || restoredLayoutOrder(keys,out.directionKeyLayout)))
+            if(active.size>1 && (extensions[coveredBindingsExtension] || stock.length || moved.length || needsOrder || restoredLayoutOrder(keys,out.directionKeyLayout,active.has(32))))
                 extensions[bindingOrderExtension]={keys,...stock.length&&{stock},...moved.length&&{moved}};
             if(missing.length)(extensions[bindingOrderExtension]??={}).missing=missing;
         }
@@ -561,9 +574,7 @@ export function writeOptions(env,saved,extensions) {
     for(const [a,keys] of [[f.inv_order,saved.inventoryClassOrder],[f.pickup_types,saved.pickupClasses??[]]]) {
         keys.forEach((key,j)=>{a[j]=enumIndex('objectClass',key);});a[keys.length]=0;
     }
-    disclosures.forEach((key,n)=>{
-        f.end_disclose[n]=policyKeys.charCodeAt(policies.indexOf(saved.disclosurePolicy[key]));
-    });
+    transferDisclosure(f.end_disclose,saved.disclosurePolicy,true);
     const layout=layouts.indexOf(saved.directionKeyLayout);
     i.num_pad=Number(layout>=0);i.num_pad_mode=layout>=0?layout:Number(saved.directionKeyLayout==='vi with y-z swap');
     i.menuinvertmode=invertModes.indexOf(saved.menuInvertBehavior??invertModes[1]);
@@ -665,10 +676,19 @@ export function writeOptions(env,saved,extensions) {
                 for(const byte of affected)changes.delete(byte);
                 for(const {byte,command,original,layout,moved} of bindingState.assignments){
                     if(!affected.has(byte))throw Error('Invalid saved assignment history');
-                    changes.set(byte,{command:address(command),original:address(original),layout,...moved && {moved}});
+                    // The option's Wait and the bindable Wait have different native addresses.
+                    const prior=byte===32 && original==='wait' ? env.requireGlobal('cmd.update_rest_on_space.restonspace') : address(original);
+                    changes.set(byte,{command:address(command),original:prior,layout,...moved && {moved}});
                 }
             }
         }
+        // A layout reset can leave an empty Space node that would capture the next rebind.
+        // Without an explicit order, a saved empty Space could only have been first.
+        const head=Number(G('gc').Cmd.cmdbinds), space=boundCommand(env,32);
+        if(!f.rest_on_space && !bytes.has(32) && (order?.keys ? !order.keys.includes(32)
+            : space===null && env.memory.HEAPU8[head+cmdAbi.records.Cmd_bind.fields.key.offset]!==32))
+            call('bind_key',32,env.services.literal('nothing'),0);
+        if(order?.keys?.includes(32) && !f.rest_on_space && space===undefined)call('cmdbind_add',32,0,0);
         if(order?.keys)restoreBindingOrder(env,G('gc').Cmd,new Set(order.keys),true,
             order.stock && new Set(order.stock),order.moved && new Set(order.moved));
         restoreBindingOrder(env,G('gc').Cmd,bytes);

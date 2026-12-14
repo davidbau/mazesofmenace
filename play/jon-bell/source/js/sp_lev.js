@@ -13,9 +13,8 @@
 //
 // RNG parity is the #1 correctness signal (Cardinal Rule 2).  Every rn2/rnd
 // call in this file must match C's sp_lev.c in order and argument.
-import ext from './ext.js';
+import { ext, stateRoot } from './runtime.js';
 import { game } from './gstate.js';
-import stateRoot from './state.js';
 import { okdoor } from './mklev.js';
 import { Can_dig_down } from './dungeon.js';
 import { rn1, pushRngLogEntry } from './rng.js';
@@ -2278,9 +2277,9 @@ const container_obj = new Array(MAX_CONTAINMENT).fill(null);
  * create_monster (CUSTOM_INVENT branch), read by create_object's containment
  * check, reset by spo_end_moninvent. */
 let invent_carrying_monster = null;
-stateRoot(() => [container_idx, container_obj.slice(), invent_carrying_monster, splev_init_present, icedpools], saved => {
-    container_obj.splice(0, MAX_CONTAINMENT, ...saved[1]);
-    [container_idx, , invent_carrying_monster, splev_init_present, icedpools] = saved;
+stateRoot(container_obj);
+stateRoot(() => [container_idx, invent_carrying_monster, splev_init_present, icedpools], saved => {
+    [container_idx, invent_carrying_monster, splev_init_present, icedpools] = saved;
 });
 const SADDLE = 235; /* objects.h SADDLE otyp — module-local per project convention
                         (js/u_init.js duplicates the same value). */
@@ -4111,17 +4110,12 @@ function flip_visuals(flp, minx, miny, maxx, maxy) {
 }
 
 function _flip_keep_gbuf_in_place(a, b) {
-    // Swapping an a-only key creates it on b; the second pass then skips it.
-    // This keeps the union of own paint fields without quadratic key searches.
-    const paint = k => typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_');
-    for (const k of Reflect.ownKeys(a)) {
-        if (!paint(k)) continue;
-        const t = a[k];
-        a[k] = b[k];
-        b[k] = t;
-    }
-    for (const k of Reflect.ownKeys(b)) {
-        if (!paint(k) || Object.hasOwn(a, k)) continue;
+    // Keep each paint field in place once, including fields present on only one cell.
+    const keys = Reflect.ownKeys(a);
+    for (const k of Reflect.ownKeys(b))
+        if (!Object.hasOwn(a, k)) keys.push(k);
+    for (const k of keys) {
+        if (typeof k !== 'symbol' && k !== 'gnew' && k !== 'lastseentyp' && !k.startsWith('disp_')) continue;
         const t = a[k];
         a[k] = b[k];
         b[k] = t;

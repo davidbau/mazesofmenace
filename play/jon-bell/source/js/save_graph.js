@@ -75,7 +75,7 @@ export function encode_save_graph(root) {
 
 export function decode_save_graph(body) {
     const graph = JSON.parse(body);
-    if ((graph.version !== 1 && graph.version !== 2) || !Array.isArray(graph.nodes)) throw new TypeError('Invalid save graph');
+    if (![1, 2].includes(graph.version) || !Array.isArray(graph.nodes)) throw new TypeError('Invalid save graph');
     const objects = new Array(graph.nodes.length);
     const protoByName = new Map([...prototypes].map(([proto, name]) => [name, proto]));
     function edge(value) {
@@ -118,7 +118,6 @@ export function decode_save_graph(body) {
         if (!ctor) throw new TypeError('Unknown save view');
         objects[i] = new ctor(buffer, node.offset, node.length);
     });
-    const property = { value: null, enumerable: true, writable: true, configurable: true };
     graph.nodes.forEach((node, i) => {
         const value = objects[i];
         if (node.type === 'map') for (const [k, v] of node.entries) value.set(edge(k), edge(v));
@@ -126,8 +125,11 @@ export function decode_save_graph(body) {
         // Version 2 flattens property pairs and interns their keys across the graph.
         const props = graph.version === 1 ? node.props.flat() : node.props;
         for (let j = 0; j < props.length; j += 2) {
-            property.value = edge(props[j + 1]);
-            Object.defineProperty(value, graph.version === 1 ? props[j] : graph.keys[props[j]], property);
+            const key = graph.version === 1 ? props[j] : graph.keys[props[j]];
+            const item = props[j + 1];
+            Object.defineProperty(value, key, {
+                value: edge(item), enumerable: true, writable: true, configurable: true,
+            });
         }
     });
     return edge(graph.entry);

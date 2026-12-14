@@ -3,16 +3,16 @@
 // Phase II Livesnap StaticOverlays hooks (FIELDS.md 11.4):
 //   - `isWanNothingNodir()` & `object_tough()` supply `staticOverlays.objectDefinitions`
 //     on export (js/livesnap.js staticOverlays()).
-//   - `object_runtime_rest_snapshot({ wandNothingDirection, probabilities, classTotals })`
-//     restores wand-of-nothing direction and object generation probabilities on import
-//     (js/livesnap.js importObjectTable()).
+//   - `restoreObjectDefinitionsAndAppearances()` writes the live tables from
+//     `object_runtime_save_snapshot()` and restores the wand of nothing's
+//     randomized direction via `setWandDirection()`.
 // @ts-nocheck — sibling imports from hand-maintained js/*.js (see zap.ts).
 // C ref: NetHack 3.7 o_init.c randomize_gem_colors(83-109), setgemprobs(54-81),
 //        oinit(369-372), init_objects preamble.
 //
 // Object type ordinals: from nethack-c/include/objects.h enum (post-SCR_MAIL fix).
 import { nh_qsort } from './nhsort.js';
-import stateRoot from './state.js';
+import { stateRoot, ext } from './runtime.js';
 import { strncmpi } from './hacklib.js';
 import { game, wizard } from './gstate.js';
 import { yn_function } from './cmd.js';
@@ -20,10 +20,10 @@ import { maxledgerno } from './dungeon.js';
 import { pushRngLogEntry } from './rng.js';
 import { rn2 } from './rnd.js';
 import { exercise } from './attrib.js';
-import { repriceIdentifiedGemBillEntries } from './shk.js';
+import { gem_learned } from './shk.js';
 import { MKOBJ_OC_PROB, MKOBJ_SVB_BASES, MKOBJ_OCLASS_PROB_TOTALS, MKOBJ_OC_CLASS, MKOBJ_OC_COLOR, } from './mkobj_data.js';
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
-for (const table of [MKOBJ_OC_PROB, MKOBJ_OCLASS_PROB_TOTALS, MKOBJ_OC_MATERIAL]) stateRoot(() => table);
+stateRoot(MKOBJ_OC_PROB, MKOBJ_OCLASS_PROB_TOTALS, MKOBJ_OC_MATERIAL);
 
 /* Pre-shuffle objects[].oc_material.  MKOBJ_OC_MATERIAL stands in for C's
  * global objects[] array, which init_objects() mutates in place (o_init.c:141-146),
@@ -60,7 +60,6 @@ import { A_NONE, A_LAWFUL, A_NEUTRAL, A_CHAOTIC, BUFSZ } from './const.js';
 import { update_inventory } from './invent.js';
 import { _interesting_to_discover, _disco_typename, _disco_append_price_quote, _sortloot_classify, OCLASS_NAME, INV_ORDER } from './cmd.js';
 import { align_str } from './insight.js';
-import ext from './ext.js';
 
 /* C ref: include/objects.h:80-108 — MARKER(FIRST_OBJECT, LAST_GENERIC + 1),
  * with LAST_GENERIC == GENERIC_VENOM, the seventeenth and last GENERIC() row.
@@ -205,7 +204,8 @@ const NODIR = 1;
 const IMMEDIATE = 2;
 /** Runtime oc_dir value for WAN_NOTHING, set by init_objects(). */
 let _wan_nothing_oc_dir = IMMEDIATE; /* default IMMEDIATE until init */
-stateRoot(() => _wan_nothing_oc_dir, saved => { _wan_nothing_oc_dir = saved; });
+export const setWandDirection = saved => { _wan_nothing_oc_dir = saved; };
+stateRoot(() => _wan_nothing_oc_dir, setWandDirection);
 /** True when WAN_NOTHING was assigned NODIR by init_objects(). */
 export function isWanNothingNodir() {
     return _wan_nothing_oc_dir === NODIR;
@@ -452,7 +452,7 @@ export function discover_object(oindx, mark_as_known, mark_as_encountered, credi
              * gameover => final disclosure */
             if ((g.program_state?.in_moveloop | 0) && !g.program_state?.gameover) {
                 if ((MKOBJ_OC_CLASS[oindx | 0] | 0) === GEM_CLASS)
-                    repriceIdentifiedGemBillEntries(oindx); /* could affect price of unpaid gems */
+                    gem_learned(oindx); /* Reprice unpaid gems of this type. */
                 update_inventory();
             }
         }
@@ -491,7 +491,7 @@ export async function undiscover_object(oindx) {
         await impossible('named object not in disco'); // C o_init.c:518
     /* C o_init.c:520-521 */
     if ((MKOBJ_OC_CLASS[idx] | 0) === GEM_CLASS)
-        repriceIdentifiedGemBillEntries(idx); /* ok, it's actually been unlearned */
+        gem_learned(idx); /* Forgetting the type also changes its price. */
 }
 
 /* C o_init.c:441-452 observe_object(obj) — "make the object dknown and mark it

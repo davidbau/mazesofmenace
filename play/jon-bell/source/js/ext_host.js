@@ -15,8 +15,6 @@
 // Keys absent from the save stay absent even if install created them.
 
 import { game } from './gstate.js';
-import { cloneData, replaceInstalledState } from './ext_state.js';
-export * from './ext_state.js';
 import { DUNGEON_LUA_TABLE } from './dungeon_data.js';
 import { MKOBJ_OC_MATERIAL } from './mkobj_erosion_meta.js';
 import { OC_WEIGHT } from './oc_weight.generated.js';
@@ -141,7 +139,11 @@ let typesBuilt = false;
 export class ExtensionError extends Error {}
 
 export const exactKeys = (record, keys) => Object.keys(record ?? {}).sort().join() === keys;
-const distinct = values => new Set(values).size === values.length;
+// Definition, source and content errors acquire their module context in load().
+export function invalid(message) {
+    throw new Error(message);
+}
+export const distinct = values => new Set(values).size === values.length;
 export const idsOf = entries => entries.map(entry => entry.id);
 const find_listed = (id) => listing.find((m) => m.id === id);
 
@@ -160,7 +162,7 @@ export function ext_configure(jsModules = []) {
         }
         if (typeof files[entry] !== 'string') refuse('missing entry');
         let json;
-        try { json = JSON.parse(files['module.json']); } catch { refuse('bad module.json'); }
+        try { json = JSON.parse(files['module.json']); } catch { /* checked below */ }
         if (!json || typeof json !== 'object') refuse('bad module.json');
         for (const [field, valid] of Object.entries(MODULE_JSON))
             if (!valid(json[field])) refuse(`bad module.json "${field}"` + (field === 'replaces' ? `: ${JSON.stringify(json[field])}` : ''));
@@ -247,13 +249,13 @@ export function selector_accept(ids) {
 const IMPORT_FROM = /^[ \t]*(?:import|export)\b[^'"`;]*?\bfrom\s*(['"])(.+?)\1|^[ \t]*import\s*(['"])(.+?)\3/gm;
 function module_url(files, path, urls = new Map(), importers = []) {
     if (urls.has(path)) return urls.get(path);
-    if (importers.includes(path)) throw new Error(`${path} imports itself`);
-    if (/\bimport\s*\(/.test(files[path])) throw new Error(`${path} uses import()`);
+    if (importers.includes(path)) invalid(`${path} imports itself`);
+    if (/\bimport\s*\(/.test(files[path])) invalid(`${path} uses import()`);
     const source = files[path].replace(IMPORT_FROM, (statement, q1, from, q2, bare) => {
         const specifier = from ?? bare;
         const target = specifier.startsWith('.') && new URL(specifier, `module:/${path}`).pathname.slice(1);
         if (!MODULE_PATH.test(target) || typeof files[target] !== 'string')
-            throw new Error(`${path} imports ${specifier}, which is not a file of the module`);
+            invalid(`${path} imports ${specifier}, which is not a file of the module`);
         return statement.replace(specifier, module_url(files, target, urls, [...importers, path]));
     });
     // Keep spaces literal: repeated encoding of nested URLs otherwise balloons.
@@ -272,30 +274,6 @@ function module_entry_url(files, entry) {
     return cachedModule.url;
 }
 
-// Catch recognizable API references before install, including simple aliases.
-// A computed property can escape this scan. The proxy in ext_api checks the
-// actual name when code reads it.
-const API_GROUPS = 'des|map|monster|selection|state';
-const api_re = (src) => new RegExp(src.replaceAll('$G', API_GROUPS), 'g');
-function check_api_uses(files, ext_provides) {
-    const check = name => {
-        if (!ext_provides(name)) throw new Error(`it uses api.${name}, which this host does not provide`);
-    };
-    const checkGroup = (grp, k) => check(grp ? `${grp}.${k}` : k);
-    for (const [path, src] of Object.entries(files)) {
-        if (path === 'module.json' || typeof src !== 'string') continue;
-        for (const [, name] of src.matchAll(api_re('\\bapi\\.((?:(?:$G)\\.)?\\w+)'))) check(name);
-        for (const [, grp, key] of src.matchAll(api_re('\\bapi(?:\\.($G))?\\[[\'"](\\w+)[\'"]\\]'))) checkGroup(grp, key);
-        for (const [, list, grp] of src.matchAll(api_re('\\{([^{}]*)\\}\\s*=\\s*api(?:\\.($G))?(?![.\\w])')))
-            for (const item of list.split(',')) {
-                const key = item.trim().split(/[:=\s]/)[0];
-                if (/^\w+$/.test(key)) checkGroup(grp, key);
-            }
-        for (const [, alias, grp] of src.matchAll(api_re('\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*api(?:\\.($G))?(?![.\\w])')))
-            for (const [, op] of src.matchAll(api_re(`\\b${alias}\\.((?:(?:$G)\\.)?\\w+)`))) checkGroup(grp, op);
-    }
-}
-
 // Import and install the enabled modules, in listing order, once the
 // selection is final.  Nothing here draws a random number.  A module that
 // cannot be loaded refuses the game.
@@ -305,13 +283,13 @@ export async function load() {
         if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
     for (const listed of enabled()) {
         try {
-            const { ext_api, ext_provides } = await import('./ext_api.js');
-            check_api_uses(listed.files, ext_provides);
+            const { ext_api, check_api_uses } = await import('./ext_api.js');
+            check_api_uses(listed);
             const mod = { ...await import(module_entry_url(listed.files, listed.entry)), ...listed, listeners: {} };
-            if (typeof mod.install !== 'function') throw new Error('no install(api)');
+            if (typeof mod.install !== 'function') invalid('no install(api)');
             if (mod.definition) check_definition(mod);
             for (const [name, build] of Object.entries(mod.levels ?? {}))
-                if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') throw new Error(`bad level "${name}"`);
+                if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
             // Seed state and push to `loaded` before install(api) so install can
             // call api.state.set() and api.on() synchronously.
             game.ext.state[mod.id] = { __host_enabled: true };
@@ -319,10 +297,10 @@ export async function load() {
             if (!branchMod && mod.definition) branchMod = mod;
             mod.api = ext_api(mod);
             mod.install(mod.api);
-            if (mod.notices !== undefined && !Array.isArray(mod.notices)) throw new Error('bad notices');
+            if (mod.notices !== undefined && !Array.isArray(mod.notices)) invalid('bad notices');
             for (const { title, text } of mod.notices ?? [])
                 if (!MODULE_JSON.name(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
-                    throw new Error(`bad notice "${title}"`);
+                    invalid(`bad notice "${title}"`);
         } catch (error) {
             throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
         }
@@ -345,12 +323,11 @@ const branchId = isString(/^[a-z][a-z0-9-]{1,31}$/);
 const stateKey = isString(/^[a-z][a-z0-9_]{1,31}$/);
 const title = isString(/^[ -~]{1,40}$/);
 
-function check_definition(mod) {
-    const { definition } = mod;
+function check_definition({ definition: branch, replaces }) {
     const only = (record, fields) => Object.keys(record).every((field) => fields.includes(field));
-    const levels = definition.levels ?? [];
+    const levels = branch.levels ?? [];
     const optional = (value, test) => value === undefined || test(value);
-    const conducts = definition.conducts ?? [];
+    const conducts = branch.conducts ?? [];
     // each state key a level may name: a key, and no two levels the same one
     const keyed = field => {
         const keys = levels.map(level => level[field]).filter(key => key !== undefined);
@@ -360,8 +337,8 @@ function check_definition(mod) {
         && a[0] >= 0 && a[2] <= 79 && a[0] <= a[2] && a[1] >= 0 && a[3] <= 20 && a[1] <= a[3];
     const nativeLevel = (id) => DUNGEON_LUA_TABLE.some((d) => d.levels.some((l) =>
         id === l.name || Array.from({ length: l.nlevels ?? 0 }, (_, i) => `${l.name}-${i + 1}`).includes(id)));
-    const valid = only(definition, DEFINITION_FIELDS) && branchId(definition.id)
-        && title(definition.displayName) && optional(definition.rulesName, title) && definition.direction === 'up'
+    const valid = only(branch, DEFINITION_FIELDS) && branchId(branch.id)
+        && title(branch.displayName) && optional(branch.rulesName, title) && branch.direction === 'up'
         && Array.isArray(levels) && intRange(levels.length, 1, 5) && distinct(idsOf(levels))
         && LEVEL_STATE_KEYS.every(keyed)
         && Array.isArray(conducts) && conducts.length <= 4 && distinct(conducts.map((conduct) => conduct.state))
@@ -370,9 +347,9 @@ function check_definition(mod) {
             && level.completionState !== undefined && typeof level.build === 'function' && optional(level.displayName, title)
             && optional(level.waterNames, (names) => Array.isArray(names) && names.length > 0
                 && names.every(({ name, area }) => isString(/^[a-z][a-z ]{0,29}$/)(name) && optional(area, waterArea))));
-    if (!valid) throw new Error('its definition is not a valid one-to-five level branch');
-    if (definition.nativeRole !== (mod.replaces ?? 'sokoban'))
-        throw new Error(`its definition replaces ${definition.nativeRole}, but module.json says ${mod.replaces}`);
+    if (!valid) invalid('its definition is not a valid one-to-five level branch');
+    if (branch.nativeRole !== (replaces ?? 'sokoban'))
+        invalid(`its definition replaces ${branch.nativeRole}, but module.json says ${replaces}`);
 }
 
 // The modules this game plays with, as loaded: listing fields and exports.
@@ -468,6 +445,71 @@ export function dungeon_table(table) {
 // The loaded modules' license notices, as rows of the '?' help menu.
 export const notices = () => loaded.flatMap((mod) => mod.notices ?? [])
     .map(({ title, text }) => ({ text: title, lines: text.replace(/\n$/, '').split('\n') }));
+
+// Persistent Extension state. The host creates each map before install.
+// Livesnap replaces the installed maps and Undo restores them with game.
+
+export const stateOperations = {
+    // Look up the map on every call. Undo and import can both replace it
+    // while the bound method survives. Neither reads nor writes lend out
+    // mutable references to the game's copy.
+    'state.get'(mod, key) {
+        const state = game.ext.state[mod.id];
+        return Object.hasOwn(state, key) ? cloneData(state[key]) : undefined;
+    },
+    'state.set'(mod, key, value) {
+        game.ext.state[mod.id][key] = ext_storable(key, value);
+    },
+};
+
+export function replaceInstalledState(loaded, moduleState) {
+    for (const { id, version } of loaded) {
+        const saved = moduleState[id];
+        if ('schema_version' in saved && saved.schema_version !== version)
+            throw new TypeError(`extension ${id}: version ${saved.schema_version} != ${version}`);
+        game.ext.state[id] = cloneData(saved);
+    }
+}
+
+// Reads and event payloads already contain data values.
+export function cloneData(v) {
+    if (v == null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.length ? v.map(cloneData) : [];
+    const copy = { ...v };
+    for (const k of Object.keys(copy)) copy[k] = cloneData(copy[k]);
+    return copy;
+}
+
+// In a Livesnap global part, a stored value lives at depth 5:
+// global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
+// Limits: <= 256 total nesting levels, <= 1,048,576 Unicode code points/string.
+const STATE_DEPTH = 256, VALUE_DEPTH = 5, STRING_LIMIT = 1048576;
+
+// A missing key reads as undefined. Writing undefined stores null.
+// JSON.parse also supplies the SyntaxError for a non-JSON top-level value
+// such as a function. Validate the resulting data tree, including array holes
+// that JSON.stringify converted to null.
+export function ext_storable(key, value) {
+    if (key === '__proto__' || typeof value === 'string') {
+        check(key, value, VALUE_DEPTH);
+        return value;
+    }
+    if (value == null || typeof value === 'boolean') return value ?? null;
+    // JSON writes -0 as 0. Even an empty array can supply its own toJSON.
+    if (typeof value === 'number') return Number.isFinite(value) ? value || 0 : null;
+    const clone = JSON.parse(JSON.stringify(value));
+    function check(name, member, depth) {
+        // Fast-path UTF-16 length <= STRING_LIMIT before counting code points.
+        if (name === '__proto__' || depth > STATE_DEPTH
+            || (typeof member === 'string' && member.length > STRING_LIMIT && [...member].length > STRING_LIMIT)
+            || (name === 'constructor' && member && Object.hasOwn(member, 'prototype')))
+            throw new TypeError(`api.state.set: a save cannot hold ${name}`);
+        if (member && typeof member === 'object')
+            for (const [inner, value] of Object.entries(member)) check(inner, value, depth + 1);
+    }
+    check(key, clone, VALUE_DEPTH);
+    return clone;
+}
 
 // ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────
 // Engine call sites by event:

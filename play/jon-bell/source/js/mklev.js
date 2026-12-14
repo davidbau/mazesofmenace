@@ -1,6 +1,5 @@
-import ext from './ext.js';
+import { NH, ext, stateRoot } from './runtime.js';
 import { nh_qsort } from './nhsort.js';
-import stateRoot from './state.js';
 import { xname } from './do_wear.js';
 import { nh_delay_output } from './animframes.js';
 import { WAND_CLASS } from './const.js';
@@ -838,7 +837,7 @@ function sgn_mklev(n) {
 }
 // C ref: engrave.c — minimal engraving storage for wipe_engr_at
 const _engr_map = new Map();
-stateRoot(() => _engr_map);
+stateRoot(_engr_map);
 
 // C ref: rumors.c get_rnd_line — pick a line from a pre-built section by random byte offset.
 // lines: array of decoded text lines, offsets: cumulative byte offset array (len = lines.length+1),
@@ -955,7 +954,6 @@ import { sobj_at } from './invent.js'; // relocate-fns
 import { attach_fig_transform_timeout } from './timeout.js'; // relocate-fns
 import { mk_artifact } from './artifact.js';
 import { MM_ADJACENTOK } from './const.js'; // relocate-fns
-import { INEDIBLE_AGE } from './const.js';
 import { make_engr_at, make_grave, random_engraving, wipe_engr_at } from './engrave.js'; // relocate-fns
 import { makemon, set_mimic_sym } from './makemon.js'; // relocate-fns
 import { add_to_buried, add_to_container, dealloc_obj, is_flammable, is_rottable, mkcorpstat, mkgold, mkobj, mkobj_at, mksobj, mksobj_at, next_ident, obj_extract_self, place_object, set_corpsenm } from './mkobj.js'; // relocate-fns
@@ -5033,7 +5031,7 @@ async function mktrap_victim(trap) {
     // No RNG. Makes the trap-victim corpse "old" so dogfood()/eat classify it as
     // rotted (peek_at_iced_corpse_age(obj) + 50 <= moves is always true at age=-50).
     if (otmp)
-        otmp.age -= (INEDIBLE_AGE + 1);
+        otmp.age -= (NH.INEDIBLE_AGE + 1);
 }
 async function mktrap_room(croom) {
     const mktrapflags = MKTRAP_NOFLAGS;

@@ -23,8 +23,7 @@ import { DEC_TO_UNICODE } from './js/terminal.js';
 // Ordinary play does not need the portable-save schema and codecs.
 let livesnap;
 const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
-import { ext_configure, ExtensionError } from './js/ext.js';
-import { captureState, applyState, resetState, stateRoot } from './js/state.js';
+import { ext_configure, ExtensionError, captureState, applyState, resetState, stateRoot } from './js/runtime.js';
 import { UndoHistory, historyRequested, clearHistoryRequest } from './js/undo.js';
 
 const ROWS = 24, COLS = 80, KIT_RUN_MIN = 5;
@@ -124,9 +123,8 @@ function decodeScreen(text, cursor) {
         decodedCells = decodeCells(text);
         decodedText = text;
     }
-    const [cursorCol, cursorRow] = cursor ?? [0, 0];
     // C's raw terminal cursor counts lines beyond the shadow grid without scrolling.
-    const row = cursorRow | 0, col = cursorCol | 0;
+    const row = cursor?.[1] | 0, col = cursor?.[0] | 0;
     if (decodedScreen?.cells !== decodedCells || decodedScreen.cursor.row !== row || decodedScreen.cursor.col !== col)
         decodedScreen = Object.freeze({ cells: decodedCells, cursor: Object.freeze({ row, col, visible: true }) });
     return decodedScreen;
@@ -157,9 +155,9 @@ stateRoot(() => liveSession && {
 function journalUndoStorage(storage) {
     const journal = [];
     let position = 0;
-    const write = (key, change) => {
+    const write = method => (key, ...args) => {
         const previous = storage.getItem(key);
-        change();
+        storage[method](key, ...args);
         journal.length = position;
         position = journal.push([key, previous]);
     };
@@ -173,8 +171,8 @@ function journalUndoStorage(storage) {
     };
     return {
         getItem: key => storage.getItem(key),
-        setItem: (key, value) => write(key, () => storage.setItem(key, value)),
-        removeItem: key => write(key, () => storage.removeItem(key)),
+        setItem: write('setItem'),
+        removeItem: write('removeItem'),
         key: index => storage.key(index),
         get length() { return storage.length; },
         get position() { return position; },
@@ -327,10 +325,8 @@ class Session {
         const blank = _blankFrames.at(-1);
         const isBlank = !reset && blank?.at === _screens.length;
         // Drop earlier captures in place. On reset, discard the last one too.
-        for (const list of [_screens, _cursors]) {
-            if (reset) list.length = 0;
-            else if (list.length > 1) list.splice(0, list.length - 1);
-        }
+        for (const list of [_screens, _cursors])
+            list.splice(0, reset ? list.length : list.length - 1);
         _blankFrames.length = _animByStep.length = 0;
         if (isBlank) {
             _blankFrames.push({ at: _screens.length, cursor: blank.cursor });
@@ -356,9 +352,8 @@ class Session {
     }
 
     observe() {
-        const animationFrames = [];
-        for (const frames of this.nhGame._animByStep)
-            for (const frame of frames) animationFrames.push(decodeScreen(frame.screen, frame.cursor));
+        const animationFrames = this.nhGame._animByStep.flatMap(frames =>
+            frames.map(({ screen, cursor }) => decodeScreen(screen, cursor)));
         const { text, cursor } = this.trimCapture();
         const log = getRngLog();
         const rng = [];

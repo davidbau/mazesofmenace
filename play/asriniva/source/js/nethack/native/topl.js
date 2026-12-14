@@ -6,16 +6,6 @@ export function createNativeTopl(C){
 /*-Copyright (c) Michael Allison, 2009. */
 /* NetHack may be freely redistributed.  See license for details. */
 
-
-
-
-
-
-
-
-
-
-
 function tty_doprev_message()
 {
     let cw = C.wins[C.WIN_MESSAGE];
@@ -130,7 +120,6 @@ function tty_doprev_message()
     return 0;
 }
 
-
 function redotoplin(str)
 {
     let otoplin = C.int(C.ttyDisplay.toplin);
@@ -185,8 +174,10 @@ function remember_topl()
     let idx = C.int(cw.maxrow);
     let len = C.uint(C.strlen(C.gt.toplines) + C.long(1));
 
-    if ((cw.flags & C.WIN_LOCKHISTORY) || !C.byte(C.gt.toplines).value)
-        return;
+    if (cw.flags & C.WIN_LOCKHISTORY) return;
+    // An empty pending line expires without taking a history slot.
+    C.historyStorage?.commitLine(len > 1 ? idx : null, C.program_state.in_checkpoint);
+    if (len === 1) return;
 
     if (len > C.uint(cw.datlen[idx])) {
         if (cw.data[idx])
@@ -197,13 +188,11 @@ function remember_topl()
         cw.datlen[idx] = C.short(len);
     }
     C.Strcpy(cw.data[idx], C.gt.toplines);
-    C.historyStorage?.commitLine(idx, C.program_state.in_checkpoint);
     if (!C.program_state.in_checkpoint) {
         C.byte(C.gt.toplines).value = 0;
         cw.maxcol = cw.maxrow = (C.long(idx + 1)) % cw.rows;
     }
 }
-
 
 function addtopl(s)
 {
@@ -214,7 +203,6 @@ function addtopl(s)
     C.cl_end();
     C.ttyDisplay.toplin = C.TOPLINE_NEED_MORE;
 }
-
 
 function more()
 {
@@ -261,7 +249,6 @@ function more()
     C.ttyDisplay.inmore = 0;
 }
 
-
 function update_topl(bp)
 {
     let tl, otl;
@@ -294,7 +281,7 @@ function update_topl(bp)
     remember_topl();
     C.historyStorage?.startLine();
     C.strncpy(C.gt.toplines, bp, C.TBUFSZ);
-    C.byte(C.gt.toplines+C.TBUFSZ-1).value = 0;
+    C.byte(C.gt.toplines + C.TBUFSZ - 1).value = 0;
 
     for (tl = C.gt.toplines; n0 >= C.CO; ) {
         otl = tl;
@@ -315,7 +302,6 @@ function update_topl(bp)
     if (!skip)
         redotoplin(C.text(C.gt.toplines));
 }
-
 
 function topl_putsym(c)
 {
@@ -356,13 +342,11 @@ function topl_putsym(c)
     { let svx = C.int(C.ttyDisplay.curx); C.ttyDisplay.curx--; C.nomux_putch(c); C.ttyDisplay.curx = svx; }
 }
 
-
 function putsyms(str)
 {
     while (C.byte(str).value)
         topl_putsym(C.char(C.byte(str++).value));
 }
-
 
 function removetopl(n)
 {
@@ -421,7 +405,7 @@ function tty_yn_function(query, resp, def)
         if ((rb = C.strchr(respbuf, 27)) != 0)
             C.byte(rb).value = 0;
         C.strncpy(prompt, query, C.QBUFSZ - 1);
-        C.byte(prompt+(C.QBUFSZ - 1)).value = 0;
+        C.byte(prompt + (C.QBUFSZ - 1)).value = 0;
         C.Sprintf(C.eos(prompt), " [%s]", respbuf);
         if (def)
             C.Sprintf(C.eos(prompt), " (%c)", def);
@@ -492,9 +476,9 @@ function tty_yn_function(query, resp, def)
             let value = C.long(0);
 
             addtopl(C.text("#")), n_len++;
-            C.byte(digit_string+(1)).value = 0;
+            C.byte(digit_string + (1)).value = 0;
             if (q != 35) {
-                C.byte(digit_string+(0)).value = q;
+                C.byte(digit_string + (0)).value = q;
                 addtopl(C.text(digit_string)), n_len++;
                 value = C.long(q - 48);
                 q = C.char(35);
@@ -510,7 +494,7 @@ function tty_yn_function(query, resp, def)
                     value = C.long(C.AppendLongDigit(value, dgt));
                     if (value < 0)
                         break; /* overflow: try again */
-                    C.byte(digit_string+(0)).value = z;
+                    C.byte(digit_string + (0)).value = z;
                     addtopl(C.text(digit_string)), n_len++;
                 } else if (z == 121 || C.strchr(C.quitchars, z)) {
                     if (z == 27)
@@ -540,7 +524,6 @@ function tty_yn_function(query, resp, def)
             }
         }
     } while (!q);
-
     }
     if (C.yn_number)
         C.Sprintf(rtmp, "#%ld", C.yn_number);
@@ -560,7 +543,6 @@ function tty_yn_function(query, resp, def)
 }
 
 /* shared by tty_getmsghistory() and tty_putmsghistory() */
-
 
 /* collect currently available message history data into a sequential array;
    optionally, purge that data from the active circular buffer set as we go */
@@ -647,7 +629,6 @@ function free_msghistory_snapshot(purged)
 
 function tty_getmsghistory(init)
 {
-
     let nextmesg;
     let result = 0;
 
@@ -687,7 +668,6 @@ function tty_getmsghistory(init)
 
 function tty_putmsghistory(msg, restoring_msghist)
 {
-
     let idx;
 
     if (restoring_msghist && !C.initd) {

@@ -65,7 +65,7 @@ async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tty) {
         Glyphs.clear_all_glyphmap_colors();
         Glyphs.apply_customizations(colorSlot, 1);
     }
-    check_gold_symbol(); Display.reglyph_darkroom(); Vision.vision_reset();
+    Display.check_gold_symbol(); Display.reglyph_darkroom(); Vision.vision_reset();
     // Bubble movement can unblock a square still covered by a gas cloud.
     // Replay the incremental grid's exceptions before deriving visibility.
     for (const [x, y, clear] of visionClear) (clear ? Vision.unblock_point : Vision.block_point)(x, y);
@@ -74,7 +74,7 @@ async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tty) {
     const polyDead = (u.uhp | 0) === -1 && (u.umonnum | 0) !== (u.umonster | 0);
     if (polyDead) u.uhp = 0;
     await Display.docrt();
-    if (polyDead) { await bot(); game.u.uhp = -1; }
+    if (polyDead) { await Display.bot(); game.u.uhp = -1; }
     for (const [o, dknown] of discovery) o.dknown = dknown;
     for (const [e, wasRevealed] of engravings) e.erevealed = wasRevealed;
     importKnowledge(ctx);
@@ -93,10 +93,9 @@ export function prepareSavedCharacterWithoutPrompts(record) {
     game.ext.enabled = ids(record.config.jsModules ?? []);
 }
 
-import { game } from './gstate.js';
+import { NH, game, ext, types, idsOf as ids } from './runtime.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
-import * as NH from './const.js';
 import { PM_MONK } from './pm.generated.js';
 import { role_init } from './role.js';
 import { GameMap, newobj, copy_you } from './game.js';
@@ -104,7 +103,6 @@ import { permonstTemplate, align_shift_cache } from './makemon.js';
 import { clear_level_structures, _engr_map, _gm_migrating } from './mklev.js';
 import * as Vision from './vision.js';
 import * as Display from './display.js';
-import { bot, timebot, check_gold_symbol } from './botl.js';
 import { assign_graphics } from './symbols.js';
 import { reset_customsymbols } from './utf8map.js';
 import * as Glyphs from './glyphs.js';
@@ -114,11 +112,11 @@ import { adj_erinys } from './mon.js';
 import { oracle_keys } from './rumors.js';
 import * as Lua from './nhlua.js';
 import {
-    encode, decode, members, linkList, defs, enums, registry, int64, nativeText, orAbsent, ledgerLevel, dungeonName, point,
+    encode, decode, members, linkList, defs, enums, registry, int64, nativeText, optionalText, ledgerLevel, dungeonName, point,
     chain, objChain, monChain, monsterRef, entityId, objectType, objectSlot, objectKey, monsterKey, artifactKey, moduleKey, mapSymbol, terrain, enumOf, mapEntries,
 } from './livesnap_codecs.js';
-import { MKOBJ_OC_PROB, MKOBJ_OC_CLASS, MKOBJ_OC_COLOR, MKOBJ_OCLASS_PROB_TOTALS } from './mkobj_data.js';
-import { MKOBJ_OC_MATERIAL, MKOBJ_OC_OPROP } from './mkobj_erosion_meta.js';
+import { MKOBJ_OC_CLASS, MKOBJ_OC_COLOR } from './mkobj_data.js';
+import { MKOBJ_OC_OPROP } from './mkobj_erosion_meta.js';
 import { OC_DESCR } from './oc_descr_data.js';
 import { OC_DIR } from './nhlobj.js';
 import { bubbles_up } from './mkmaze.js';
@@ -126,7 +124,6 @@ import { quest_text_loaded } from './nhlib.js';
 import { light_chain, lights_rest_snapshot } from './light.js';
 import * as Worm from './worm.js';
 import * as Region from './region.js';
-import ext, { types, idsOf as ids } from './ext.js';
 import * as Objects from './o_init.js';
 import * as F from './livesnap_fields.js';
 import { MODULES, bundleDefaults } from './livesnap_defaults.js';
@@ -342,7 +339,6 @@ function modulesExtension() {
 
 // ── 11 dungeon, knowledge, progress, overlays ──────────────────────────────
 /** The port keeps a level's #annotate text in game._level_custom["dnum:dlevel"] (dungeon.js). */
-const annotation = orAbsent(nativeText);
 const annotationKey = ledger => Object.values(ledgerLevel(ledger)).join(':');
 const THEME_ALIGNMENTS = { law: 'lawful', neutral: 'neutral', chaos: 'chaotic' };
 // Export counterpart of `restoreDungeonMetadata()` (and `knowledgeState()`, which merges `_mapseen_entries`,
@@ -380,7 +376,7 @@ function generatedDungeonState(ctx) {
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: F.levelAddress.enc(ledgerLevel(ledger), ctx),
             visited: !!(game.level_info?.[ledger]?.flags & NH.VISITED), partExists: ctx.views.has(ledger),
-            annotation: annotation.enc(game._level_custom?.[annotationKey(ledger)]),
+            annotation: optionalText.enc(game._level_custom?.[annotationKey(ledger)]),
         }]),
         ...encode(F.DUNGEON_NUMBERS, game, ctx), levelAnchors: encode(F.LEVEL_ANCHORS, game, ctx),
         planeBubbleTraversal: bubbles_up() ? 'forward' : 'reverse',
@@ -486,22 +482,26 @@ function progressState(ctx) {
     };
 }
 
+// o_init keeps these three tables live across shuffles and restores.
+// Read the wand direction separately, since that scalar changes on each reset.
+const { materials, probabilities, classTotals } = Objects.object_runtime_save_snapshot();
+const colorKey = enumOf('color'), materialKey = enumOf('material');
 const WAN_NOTHING = objectKey.dec('wand of nothing'), ZAP_CLASSES = ['wand', 'spellbook'];
 /** The mutable part of one object-table slot (o_init.c shuffles and gem probabilities). */
 function objectDefinition({ cIndex, class: oclass }) {
     const shown = game._objDescrIdx?.[cIndex] ?? cIndex;
     return {
         unidentifiedDescription: OC_DESCR[shown] ?? null,
-        color: enumOf('color').enc(game._objColors?.[cIndex] ?? MKOBJ_OC_COLOR[cIndex]),
-        material: enumOf('material').enc(MKOBJ_OC_MATERIAL[cIndex]),
-        tough: Objects.object_tough(cIndex), generationProbability: MKOBJ_OC_PROB[cIndex],
+        color: colorKey.enc(game._objColors?.[cIndex] ?? MKOBJ_OC_COLOR[cIndex]),
+        material: materialKey.enc(materials[cIndex]),
+        tough: Objects.object_tough(cIndex), generationProbability: probabilities[cIndex],
         directionBehavior: F.objectDirection.enc(cIndex === WAN_NOTHING && Objects.isWanNothingNodir() ? 1 : OC_DIR[cIndex], ZAP_CLASSES.includes(oclass)),
         descriptionSource: shown === cIndex ? null : objectSlot.enc(shown),
     };
 }
-// Export counterpart of `restoreObjectDefinitionsAndAppearances()` (which restores MKOBJ_OC_MATERIAL, MKOBJ_OC_PROB,
+// Export counterpart of `restoreObjectDefinitionsAndAppearances()` (which restores materials, probabilities,
 // `_objDescrIdx`/`_objDescriptions`/`_objColors`/`_objMaterials`/`_objTough`, recomputes
-// MKOBJ_OCLASS_PROB_TOTALS, and calls `object_runtime_rest_snapshot()` in js/o_init.js).
+// classTotals, and calls `setWandDirection()` in js/o_init.js).
 // `appearanceDefinitions` encodes `enums.objectAppearance` via `objectDefinition(e)`
 // omitting `generationProbability` and `directionBehavior`.
 function staticOverlays() {
@@ -515,7 +515,7 @@ function staticOverlays() {
                 return [moduleKey(type), {
                     ...objectDefinition(like), unidentifiedDescription: null, descriptionSource: null, generationProbability: 0,
                     ...like.class === 'wand' && { directionBehavior: 'non-directional' },
-                    ...type.material !== undefined && { material: enumOf('material').enc(type.material) },
+                    ...type.material !== undefined && { material: materialKey.enc(type.material) },
                 }];
             }),
         ]),
@@ -1276,8 +1276,8 @@ export async function importPortableSave(record) {
         for (const slots of Object.values(game._blPctSlots ?? {})) slots.fill(slots[0] || slots[1]);
     };
 
-    // Re-entry can paint bot() once more, including over map row 20.
-    // Restore the physical frame after that paint without evaluating bot().
+    // Re-entry can paint Display.bot() once more, including over map row 20.
+    // Restore the physical frame after that paint without evaluating Display.bot().
     function restorePrivateTty(tty, historyLength) {
         // Esc can leave the pending line outside the port's array. Its queued
         // start still belongs to that line, not to a later identical pline.
@@ -1405,12 +1405,12 @@ function drawGlyph(x, y, loc, wire, ctx, buffered = false) {
     }
 }
 
-/** What timebot() does with `moves` equal to the turn the exporter's status line showed (FIELDS.md, "Status time shown"). */
+/** What Display.timebot() does with `moves` equal to the turn the exporter's status line showed (FIELDS.md, "Status time shown"). */
 async function showStatusTime(shown) {
     const { moves } = game;
-    await bot();
+    await Display.bot();
     game.moves = shown; game.disp.time_botl = true;
-    timebot();
+    Display.timebot();
     game.moves = moves;
     game._timeBotlFrozenMoves = shown;
 }
@@ -1443,21 +1443,18 @@ function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceD
     for (const { key, cIndex } of [...enums.object, ...enums.objectAppearance]) {
         const slot = objectDefinitions[key] ?? appearanceDefinitions[key];
         const shown = slot.descriptionSource ? objectSlot.dec(slot.descriptionSource) : cIndex;
-        MKOBJ_OC_MATERIAL[cIndex] = enumOf('material').dec(slot.material);
-        MKOBJ_OC_PROB[cIndex] = slot.generationProbability ?? 0;
+        materials[cIndex] = materialKey.dec(slot.material);
+        probabilities[cIndex] = slot.generationProbability ?? 0;
         // the port keeps appearance columns only for the ranges o_init.c shuffles
         if (cIndex in game._objDescrIdx) {
             game._objDescrIdx[cIndex] = shown;
             game._objDescriptions[cIndex] = OC_DESCR[shown];
-            game._objColors[cIndex] = enumOf('color').dec(slot.color);
+            game._objColors[cIndex] = colorKey.dec(slot.color);
         }
-        if (cIndex in game._objMaterials) game._objMaterials[cIndex] = MKOBJ_OC_MATERIAL[cIndex];
+        if (cIndex in game._objMaterials) game._objMaterials[cIndex] = materials[cIndex];
         if (cIndex in game._objTough) game._objTough[cIndex] = slot.tough;
     }
-    MKOBJ_OCLASS_PROB_TOTALS.fill(0);
-    MKOBJ_OC_PROB.forEach((prob, otyp) => { MKOBJ_OCLASS_PROB_TOTALS[MKOBJ_OC_CLASS[otyp]] += prob; });
-    Objects.object_runtime_rest_snapshot({
-        wandNothingDirection: F.ZAP_DIRECTIONS.indexOf(objectDefinitions['wand of nothing'].directionBehavior),
-        probabilities: MKOBJ_OC_PROB, classTotals: MKOBJ_OCLASS_PROB_TOTALS,
-    });
+    classTotals.fill(0);
+    probabilities.forEach((prob, otyp) => { classTotals[MKOBJ_OC_CLASS[otyp]] += prob; });
+    Objects.setWandDirection(F.ZAP_DIRECTIONS.indexOf(objectDefinitions['wand of nothing'].directionBehavior));
 }

@@ -1,5 +1,4 @@
-import { pline_more, msgtype_is_stop } from './display.js';
-import ext from './ext.js';
+import { pline_more, msgtype_is_stop, ext } from './play.js';
 // dothrow.js — C ref: dothrow.c.
 import { nh_qsort } from './nhsort.js';
 import { stop_occupation } from './allmain.js';

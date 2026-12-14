@@ -17,10 +17,8 @@
 //     and displayed_glyph_descriptor(loc) feed presentationDocument() in js/livesnap.js;
 //     painted_blank() marks colored/inverse blanks; topline_started() files message metadata.
 //   - Undo perf: cached paint cells carry `IMMUTABLE` (js/state.js) for reference sharing.
-import ext from './ext.js';
+import { NH, ext, stateRoot, IMMUTABLE } from './runtime.js';
 import { nh_qsort } from './nhsort.js';
-import { stateRoot, IMMUTABLE } from './state.js';
-import * as NH from './const.js';
 import { hcolor } from './do_name.js';
 import { decode_mixed } from './windows.js';
 import { mixed_to_utf8 } from './utf8map.js';
@@ -5803,7 +5801,7 @@ export async function level_transition_arrival_more(msg, oldPaint) {
 // snapshot cell (the C-flushed physical paint); otherwise the live disp_* cell.
 const ROGUE_HERO_CH = '\x01';
 const _PHYS_BLANK = { cells: new Map() };
-stateRoot(() => _PHYS_BLANK.cells);
+stateRoot(_PHYS_BLANK.cells);
 // Cell descriptions are immutable: each change publishes a new value so
 // saved physical frames can retain the previous paint. Validate the scalar
 // fields on reads too, since buffer clears also write them directly.
@@ -9786,7 +9784,7 @@ const ttyCursor = {
     status: undefined,  // position left by a direct status paint
     hadTopline: false,  // message present when a flush last moved the cursor
 };
-stateRoot(() => ttyCursor);
+stateRoot(ttyCursor);
 export function note_pline_cursor(on = true) {
     ttyCursor.afterPline = on;
     ttyCursor.status = undefined;

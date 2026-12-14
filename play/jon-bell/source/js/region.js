@@ -1,4 +1,4 @@
-import * as Display from './display.js';
+import { Display, stateRoot } from './play.js';
 // region.js — port of nethack-c/src/region.c (scaffold: functions are added here
 // Phase II Livesnap & undo hooks (FIELDS.md 9.7):
 //   - `stateRoot()` snapshots `[svn, gr, gm, svm, gg]` for undo/resetState.
@@ -7,7 +7,6 @@ import * as Display from './display.js';
 //   - `cmap_to_glyph()` is exported for js/livesnap_fields.js `region` codec.
 
 import { NHF_BONESFILE, DOOR, MAGICAL_BREATHING, TELEDS_NO_FLAGS, PLNMSG_ENVELOPED_IN_GAS, HALF_PHDAM, COLNO, ROWNO } from './const.js';
-import stateRoot from './state.js';
 import { game } from './gstate.js';
 import { rn2, rnd, d } from './rnd.js';
 const TOWEL = 234; /* C objects.h TOWEL; youprop.h Half_gas_damage */
@@ -49,7 +48,7 @@ let svm = { moves: 0 };
 // C ref: decl.h — gg.gas_cloud_diss_within / gg.gas_cloud_diss_seen, the
 // per-turn dissipation-message accumulators reset and drained by run_regions().
 let gg = { gas_cloud_diss_within: false, gas_cloud_diss_seen: 0 };
-stateRoot(() => [svn, gr, gm, svm, gg], saved => { [svn, gr, gm, svm, gg] = saved; });
+stateRoot(svn, gr, gm, svm, gg);
 
 // C ref: region.c:13 — #define NO_CALLBACK (-1), and region.c:45-50 the
 // `callbacks[]` table.  A region stores an INDEX into that table (short

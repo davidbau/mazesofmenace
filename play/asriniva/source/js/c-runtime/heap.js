@@ -37,11 +37,11 @@ export class CMemory {
         this.live = new Map();
         this.available = [];
         this.generation = 0;
+        this.view = new DataView(this.buffer);
+        this.HEAPU8 = new Uint8Array(this.buffer);
     }
     // Match persistent heap views; a replacement buffer retires every cached view.
-    get HEAPU8() { if(!this._heapU8||this._heapU8.buffer!==this.buffer)this._heapU8=new Uint8Array(this.buffer);return this._heapU8; }
     get HEAP8() { if(!this._heap8||this._heap8.buffer!==this.buffer)this._heap8=new Int8Array(this.buffer);return this._heap8; }
-    get view() { if(!this._dataView||this._dataView.buffer!==this.buffer)this._dataView=new DataView(this.buffer);return this._dataView; }
     onGrow(listener) {if(typeof listener!=='function')throw new TypeError('Growth listener must be a function');this._growListeners??=new Set();this._growListeners.add(listener);return()=>this._growListeners.delete(listener);}
     bounds(address, length = 1) {
         if (!Number.isSafeInteger(address) || !Number.isSafeInteger(length)
@@ -60,7 +60,9 @@ export class CMemory {
                 new Uint8Array(replacement).set(this.HEAPU8);
                 this.buffer = replacement;
             }
-            this._heapU8=this._heap8=this._dataView=undefined;
+            this._heap8=undefined;
+            this.view = new DataView(this.buffer);
+            this.HEAPU8 = new Uint8Array(this.buffer);
             this.generation++;
         } catch (error) {
             if (error instanceof RangeError) return false;

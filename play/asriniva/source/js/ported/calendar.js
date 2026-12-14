@@ -36,8 +36,9 @@ export function getnow()
     let datetime = 0n;
 
     if (fixed_dt && C.HEAP8[fixed_dt]) {
-        let parsed = time_from_yyyymmddhhmmss(fixed_dt);
-        if (parsed != 0n)
+        // The Phase II launch clock can represent both sentinel seconds, -1 and 0.
+        const parsed = time_from_yyyymmddhhmmss(fixed_dt, C.fixedClock);
+        if (parsed != 0n || (C.fixedClock && C.strlen(fixed_dt) === 14))
             return parsed;
     }
     datetime = C.time();
@@ -117,7 +118,7 @@ export function yyyymmddhhmmss(date)
     return datestr;
 }
 
-export function time_from_yyyymmddhhmmss(buf)
+export function time_from_yyyymmddhhmmss(buf, pinned = false)
 {
     let k;
     let timeresult = 0n;
@@ -170,7 +171,7 @@ export function time_from_yyyymmddhhmmss(buf)
             t.tm_sec = C.atoi(s);
             timeresult = C.mktime(t);
         }
-        if (timeresult == -1n)
+        if (!pinned && timeresult == -1n)
             ;
 /*
 TODO: set_debugpline1, debugpline1 -> function pointer

@@ -1,4 +1,4 @@
-import { menu_entry_page, message_started, msgtype_is_stop } from './display.js';
+import { menu_entry_page, message_started, msgtype_is_stop, ext } from './play.js';
 // pager.js — C ref: pager.c.
 // Phase II extension UI hooks (API.md Section 2):
 //   - License `notices`: '?' help menu inserts `ext.notices()` (js/ext_host.js) right after
@@ -26,7 +26,6 @@ import { BEAR_TRAP, BOLT_LIM, BUFSZ, CMDQ_KEY, COLNO, CORR, CQ_CANNED, DEBUGHELP
 import { checkfile_entries, checkfile_lookup, dbase_entry_lines } from './data_base.js'; // relocate-fns
 import { is_lava, is_pool } from './dbridge.js'; // relocate-fns
 import { DEFSYM_EXPLANATION } from './defsym_data.js'; // relocate-fns
-import ext from './ext.js';
 import { HELP, HISTORY, KEYHELP, LICENSE, OPTIONFILE, OPTMENUHELP, SHELP, USAGEHELP, dlb_file_lines } from './dispfile.js'; // relocate-fns
 import { GLYPHCLS_CMAP, _threeStatusLines, _topline_more_pending, await_menu_key, await_topl_more_dismiss, canspotself, collectScreenDescriptionClasses, dec_mode, docorner_blank_utf8_captures, docrt, flush_screen, force_more, glyph_is_warning_at, msgtype_suppressed, pager_boulder_symbol, pager_glyph_prefix, pager_mixed_text, pager_showsyms, pager_text_glyph, use_last_flush_snapshot } from './display.js'; // relocate-fns
 import { sticks } from './dog.js'; // relocate-fns
@@ -1761,12 +1760,13 @@ async function _do_look_from_screen(quick) {
 
         const tipShown = await handle_tip(TIP_GETPOS);
 
-        /* C ref: getpos.c:843-847 verbose instructions line. */
-        const visibleMessage = text => msgtype_suppressed(text) ? '' : text;
-        const instrMsg = g.flags.verbose ? visibleMessage(`(For instructions type a '${visctrl(spkey_of(25))}')`) : '';
-        /* C ref: getpos.c:838-839,860-864 — show_goal_msg only if the tip
-         * was shown just now. */
-        const goalMsg = tipShown ? visibleMessage('Move cursor to a monster, object or location:') : '';
+        // getpos.c:838-847. A hidden line never participates in paging.
+        function getposPrompts() {
+            const instrMsg = g.flags.verbose ? `(For instructions type a '${visctrl(spkey_of(25))}')` : '';
+            const goalMsg = tipShown ? 'Move cursor to a monster, object or location:' : '';
+            return [instrMsg, goalMsg].map(text => text && msgtype_suppressed(text) ? '' : text);
+        }
+        const [instrMsg, goalMsg] = getposPrompts();
         if (instrMsg && goalMsg && g.iflags?.debug_fuzzer) {
             await pline(instrMsg);
             await pline(goalMsg);

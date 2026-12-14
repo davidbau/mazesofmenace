@@ -226,7 +226,7 @@ export function readHistory(env, extensions = {}, screen) {
         const slot=(cursor+i)%capacity, addr=pointer(Number(w.data)+8*slot);
         if(!addr) continue;
         const text=historyText(env.memory.readString(addr),'messages:'+messages.length);
-        if(text){messages.push({text,...moves[slot]!=null&&{move:moves[slot]}});indices.push(slot);}
+        if(text || moves[slot]!==undefined){messages.push({text,...moves[slot]!=null&&{move:moves[slot]}});indices.push(slot);}
     }
     const out={messages,gameLog:owner.chronicle.map((entry,i)=>({
         move:String(entry.turn),text:historyText(entry.text,'gameLog:'+i),
@@ -243,8 +243,9 @@ export function readHistory(env, extensions = {}, screen) {
     if(indices[0]===cursor)out.oldestAtNextWrite=true;
     const recall=Number(w.maxcol), offset=recall<0 ? -recall : (cursor-recall+capacity)%capacity;
     if(offset)out.messageRecallOffset=Math.min(offset,messages.length);
-    const pending=env.memory.readString(G('gt').toplines.address), move=owner.toplHistory.pendingMove;
-    if(pending)out.pendingMessage={text:historyText(pending,'pendingMessage'),...move!=null&&{move}};
+    const text=env.memory.readString(G('gt').toplines.address), {pending}=owner.toplHistory;
+    if(text)out.pendingMessage={text:historyText(text,'pendingMessage'),...pending?.move!=null&&{move:pending.move}};
+    else if(pending?.text==='')out.pendingMessage=pending;
     const prev=env.memory.readString(G('gp').prevmsg.address);
     if(prev)out.repeatSuppressionMessage=historyText(prev,'repeatSuppressionMessage');
     const i=G('iflags','struct instance_flags');
@@ -385,9 +386,10 @@ export function writePresentation(env, presentation, global, writeSlot) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
     const lines=presentation?.messageWindow?.currentMessages??[];
+    const visible=lines.join('\n').replace(/ +(?=\n|$)/g,'');
     function historyBytes(text, key, extension = messageBytesExtension) {
         const raw=global.extensions?.[extension]?.[key];
-        return raw ? String.fromCharCode(...raw) : historySpelling(env,G,text,extension,key==='pendingMessage'?lines[0]:null);
+        return raw ? String.fromCharCode(...raw) : historySpelling(env,G,text,extension,key==='pendingMessage'?visible:null);
     }
     writeWishHistory(env,(h.wishHistory??[]).map((text,i)=>historyBytes(text,i,wishBytesExtension)));
     env.enableMthrowu().context.do_not_annoy=BigInt(h.returningWeaponMessageCooldownMove??0);
@@ -413,7 +415,8 @@ export function writePresentation(env, presentation, global, writeSlot) {
     for(let slot=0;slot<cap;slot++){
         const at=Number(w.data)+8*slot,p=pointer(at);
         if(p)m.view.setUint8(p,0);
-        storage.moves[slot]=null;
+        // An imported empty string is still committed. Null means its move is unknown.
+        storage.moves[slot]=undefined;
     }
     // When the next write replaces the oldest entry, that entry sits at
     // the cursor followed by the unused slots, then the remaining history.
@@ -477,7 +480,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
         if(bytes.length>=buffer.length)throw Error('Message exceeds native buffer');
         m.writeString(buffer.address,bytes);
     }
-    storage.pendingMove=h.pendingMessage?.move??null;
+    storage.pending=h.pendingMessage;
     if(h.versionInformationInitialized)env.resolve('get_lua_version')();
     owner.chronicle.splice(0,owner.chronicle.length,...(h.gameLog??[]).map((e,i)=>({
         turn:BigInt(e.move),text:historyBytes(e.text,'gameLog:'+i),flags:(e.attributes??[]).reduce((bits,key)=>bits|BigInt(enums.gameLogAttribute.find(a=>a.key===key).cValue),0n)})));
@@ -517,8 +520,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
     call('tty_clear_nhwindow',id);
     w.curx=w.cury=0n;
     if(lines.length){
-        const text=lines.join('\n').replace(/ +(?=\n|$)/g,'');
-        for(const run of text.split(decRuns)){
+        for(const run of visible.split(decRuns)){
             if(!run)continue;
             if(decBytes.has(run[0])){
                 call('graph_on');

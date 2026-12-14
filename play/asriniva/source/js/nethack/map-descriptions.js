@@ -72,7 +72,8 @@ function change(env,levelId,spec,replace,preserveColor){
         }
         if(!preserveColor)color=entry.key;
     }
-    if(prev?.text===text&&prev.glyph===(glyph??undefined)&&s.colors.get(prev.color)===s.colors.get(color))return false;
+    if(prev?.text===text&&prev.glyph===(glyph??undefined)
+        && (preserveColor ? prev.color===(color??undefined) : s.colors.get(prev.color)===s.colors.get(color)))return false;
     const levels=writableLevels(s);
     let level=levels.get(levelId);
     if(!level){level=new Map();levels.set(levelId,level);}

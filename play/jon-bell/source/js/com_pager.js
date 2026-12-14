@@ -424,14 +424,17 @@ export function tty_text_window_utf8_line(line) {
             // later signed bytes pass to putchar and leave their cell blank.
             // Keep skips one byte wide until first-byte handling is finished.
             const painted = rest.replace(/[\x80-\xff]/g, '\x80');
-            const finish = text => text.replace(/\x80/g, start ? '\x1b[0m ' + start : ' ');
-            if (!utf8 && first.charCodeAt(0) >= 0x80) {
-                const x = first.charCodeAt(0) ^ 0x80;
-                const xs = x < 32 || x === 127 ? ' ' : dec ? `\x0e${String.fromCharCode(x)}\x0f` : String.fromCharCode(x);
-                const second = rest.length && rest.charCodeAt(0) < 0x80 ? rest[0] : xs;
-                return finish(start + ' ' + second + painted.slice(1) + end);
+            // Restore attributes around skipped bytes only once the row has its final width.
+            function paintRow() {
+                if (!utf8 && first.charCodeAt(0) >= 0x80) {
+                    const x = first.charCodeAt(0) ^ 0x80;
+                    const xs = x < 32 || x === 127 ? ' ' : dec ? `\x0e${String.fromCharCode(x)}\x0f` : String.fromCharCode(x);
+                    const second = rest.length && rest.charCodeAt(0) < 0x80 ? rest[0] : xs;
+                    return start + ' ' + second + painted.slice(1) + end;
+                }
+                return (utf8 ? ' ' : '') + start + (utf8 ? (painted || first) : first + painted) + end;
             }
-            return finish((utf8 ? ' ' : '') + start + (utf8 ? (painted || first) : first + painted) + end);
+            return paintRow().replace(/\x80/g, start ? '\x1b[0m ' + start : ' ');
         });
 }
 /* The first n cells of a window line: the DEC shift bytes around a g_putch
@@ -601,9 +604,11 @@ export function build_window_screen(windowLines, WIN_COL, uacStep0, statusClipAr
      * _status_sgr() has already turned such a byte into a cursor move, which
      * tokenises as a blank in the field's attributes, so the title read as
      * changed and was repainted over the map row.  Hand it the raw row. */
+    const overlaidTitle = () => docorner_status_row(21, _status_row1_map_overlay(st3[0]));
     /* bot() can repaint status before those rows are serialized again. */
     const statusStillBlank = (game._statusBlankAfterDocrt === true)
-        || (game._statusBlankAfterDocrt !== false && !!_prevRows && _prevRows.length >= 24
+        || (!!_prevRows && _prevRows.length >= 24
+        && game._statusBlankAfterDocrt !== false
         && (rows3 ? _prevRows[21] === '' : true)
         && _prevRows[22] === '' && _prevRows[23] === '' && statusClipCol == null
         && _prevRows.slice(1, 22).some((r) => r.includes('\x0e')
@@ -747,7 +752,7 @@ export function build_window_screen(windowLines, WIN_COL, uacStep0, statusClipAr
                 /* docorner's physical clip applies even without pickinv metadata;
                  * rebuilding the title here resurrects the erased cells. */
                 const status = rows3 && screenRow === 21
-                    ? docorner_status_row(21, _status_row1_map_overlay(st3[0]))
+                    ? overlaidTitle()
                     : rowStatus(screenRow);
                 /* docorner() clears only offx..79, so every status cell left of
                  * priorWinCol-2 survives (title, cursor-forward gap, and any
@@ -808,7 +813,7 @@ export function build_window_screen(windowLines, WIN_COL, uacStep0, statusClipAr
                  * there (map glyphs where they wiped the title), not the title. */
                 let clipped = _overlay_status_line(
                     rows3 && screenRow === 21 && !game._status1Whole
-                        ? docorner_status_row(21, _status_row1_map_overlay(st3[0])) : rowStatus(screenRow),
+                        ? overlaidTitle() : rowStatus(screenRow),
                     leftStatus, '');
                 let run = Math.max(1, col - leftStatus);
                 const base0 = run;
@@ -827,7 +832,7 @@ export function build_window_screen(windowLines, WIN_COL, uacStep0, statusClipAr
                  * including map cells that already erased status row 1. */
                 output += _overlay_status_line(
                     rows3 && screenRow === 21
-                        ? docorner_status_row(21, _status_row1_map_overlay(st3[0])) : rowStatus(screenRow),
+                        ? overlaidTitle() : rowStatus(screenRow),
                     statusClipCol, '');
                 /* wintty.c:3703-3714: docorner()'s row_refresh() then reprints the
                  * gbuf cells of map y=20 (screen row 21 under statuslines:3)
@@ -857,7 +862,7 @@ export function build_window_screen(windowLines, WIN_COL, uacStep0, statusClipAr
                  * the tail past the text can still show map glyphs. */
                 output += game._status1Whole
                     ? docorner_status_row(21, _status_row1_whole_with_tail(st3[0]))
-                    : docorner_status_row(21, _status_row1_map_overlay(st3[0]));
+                    : overlaidTitle();
             }
             else {
                 output += rowStatus(screenRow);

@@ -4,8 +4,7 @@
 // fields before raw overrides so unusual native values survive a reload.
 import * as C from './livesnap_codecs.js';
 import { levelAt, arrival, MONSTER, MONSTER_SHELL } from './livesnap_monsters.js';
-import * as NH from './const.js';
-import ext from './ext.js';
+import { NH, ext } from './runtime.js';
 import { permonstTemplate } from './makemon.js';
 
 const PLACEMENT_KINDS = ['free', 'floor', 'contained', 'hero-inventory', 'monster-inventory', 'migrating',
@@ -156,7 +155,7 @@ const OBJECT_CONDITION = C.mapped('objectCondition', {
 });
 const formerMonster = C.historic('monster');
 const OBJECT_EXTRA = [
-    ['givenName', 'oextra.oname', C.orAbsent(C.nativeText)],
+    ['givenName', 'oextra.oname', C.optionalText],
     ['attachedMonster', 'oextra.omonst', {
         enc: (mon, ctx) => mon ? C.encode(MONSTER, mon, ctx) : null,
         dec: (w, ctx) => {
@@ -183,7 +182,7 @@ const onMap = obj => obj.where === NH.OBJ_FLOOR || obj.where === NH.OBJ_BURIED;
 const OBJECT = C.mapped('object', {
     id: ['o_id', C.prefixed('object')], type: savedObjectType, placement,
     position: { enc: obj => onMap(obj) ? [obj.ox, obj.oy] : null, dec: (w, ctx, obj) => { if (w) [obj.ox, obj.oy] = w; } },
-    quantity: 'quan', weight: 'owt', inventoryLetter: ['invlet', C.charCode], artifact: ['oartifact', C.orNull(C.artifactKey)], age: 'age',
+    quantity: 'quan', weight: 'owt', inventoryLetter: ['invlet', C.charCode], artifact: ['oartifact', C.orNull(C.artifactKey, 0)], age: 'age',
     wornMask: { enc: obj => obj.where === NH.OBJ_MIGRATING ? '0' : C.int64.enc(obj.owornmask), dec: (w, ctx, obj) => { obj.owornmask ??= Number(w); } },
     propertiesMask: C.constant('0'), nutritionRemaining: 'oeaten', timersAttached: 'timed', condition: C.record(OBJECT_CONDITION),
     blessed: ['blessed', C.bool], cursed: ['cursed', C.bool],

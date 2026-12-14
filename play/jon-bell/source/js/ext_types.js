@@ -42,14 +42,13 @@
 //     importPortableSave() decodes monster/artifact keys (livesnap_codecs.js).
 import monAcPack from './makemon_ac.json' with { type: 'json' };
 import corpsePack from './eat_corpse_data.json' with { type: 'json' };
-import * as NH from './const.js';
 import { NO_COLOR } from './terminal.js';
 import { OC_NAME } from './oc_name_data.js';
 import { MKOBJ_OC_CLASS } from './mkobj_data.js';
 import { colornames } from './coloratt.js';
 import { mstrength } from './mondata.js';
 import { NUMMONS, MONS, MON_HAS_WEAP_ATK, MONS_MSIZE, MONS_MR, MONS_MATTK, MONS_MSOUND, MONS_PMNAMES, MONS_MCONVEYS } from './makemon.js';
-import { types, emptyTypes, intRange, isString } from './ext.js';
+import { NH, types, emptyTypes, invalid, distinct, intRange, isString } from './runtime.js';
 import { find_objtype } from './sp_lev.js';
 import { ARTILIST, ARTI_NOGEN } from './objnam.js';
 import './artifact.js';
@@ -85,7 +84,7 @@ function object_type(spec) {
     // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom;
     // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
     if ((oclass === NH.SPBOOK_CLASS && spec.like !== 'novel') || [NH.COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
-        throw new Error(`${spec.id} may not be like ${spec.like}`);
+        invalid(`${spec.id} may not be like ${spec.like}`);
     type.box = ['large box', 'chest'].includes(spec.like);
     if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
         || OC_NAME.includes(type.name) || Object.values(types.objects).some((other) => other.name === type.name)
@@ -119,11 +118,11 @@ const isPlain = isString(/^[ -9;-~]{1,40}$/);   // 1 to 40 printable characters,
 const within = (value, low, high) => value === undefined || intRange(value, low, high);
 const MONSTER_RANGES = [['level', 0, 49], ['speed', 0, 60], ['ac', -40, 10],
     ['magic_resistance', 0, 100], ['alignment', -20, 20], ['weight', 0, 30000], ['nutrition', 0, 30000]];
-const type_error = (id) => { throw new Error(`${id} has a field out of range or a name in use`); };
+const type_error = id => invalid(`${id} has a field out of range or a name in use`);
 const canonical = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
     ? Object.fromEntries(Object.entries(x).sort()) : x));
 const named = (table, word, what) => {
-    if (!(word in table)) throw new Error(`no ${what} "${word}"`);
+    if (!(word in table)) invalid(`no ${what} "${word}"`);
     return table[word];
 };
 const default_name = (id) => id.slice(id.indexOf(':') + 1).replaceAll('_', ' ');
@@ -137,7 +136,7 @@ function monster_type(spec) {
     const like = MONS_PMNAMES.findIndex((names, mndx) => mndx < NUMMONS && names.includes(spec.like));
     const row = [...(MONS[like] ?? named({}, spec.like, 'monster'))];
     const type = { ...spec, like, name: spec.name ?? default_name(spec.id), row };
-    if (row[GENO] & G_UNIQ) throw new Error(`${spec.id} is like a unique monster`);
+    if (row[GENO] & G_UNIQ) invalid(`${spec.id} is like a unique monster`);
     if (!MONSTER_RANGES.every(([field, low, high]) => within(spec[field], low, high))
         || !isPlain(type.name) || (spec.killer !== undefined && !isPlain(spec.killer))
         || MONS_PMNAMES.some((names) => names.includes(type.name)))
@@ -150,21 +149,22 @@ function monster_type(spec) {
     set(FLAGS1, M1_FLY, spec.flying);
     set(FLAGS1, M1_BREATHLESS, spec.breathless);
     if (spec.diet !== undefined) row[FLAGS1] = ((row[FLAGS1] & ~M1_DIET) | named(DIET, spec.diet, 'diet')) >>> 0;
-    if (spec.resistances !== undefined) {
-        if (!Array.isArray(spec.resistances) || new Set(spec.resistances).size !== spec.resistances.length)
-            throw new Error(`${spec.id} repeats a resistance`);
-        row[RESISTS] = spec.resistances.reduce((bits, word) => bits | (1 << named(RESISTANCE, word, 'resistance')), 0);
+    const { resistances, attacks } = spec;
+    if (resistances !== undefined) {
+        if (!Array.isArray(resistances) || !distinct(resistances))
+            invalid(`${spec.id} repeats a resistance`);
+        row[RESISTS] = resistances.reduce((bits, word) => bits | (1 << named(RESISTANCE, word, 'resistance')), 0);
     }
     // Resolve the sound override once, as object_type does for material.
     if (spec.sound !== undefined) type.sound = named(SOUND, spec.sound, 'sound');
     if (spec.color !== undefined) type.mcolor = color_of(spec.color);
     const none = { aatyp: 0, adtyp: 0, damn: 0, damd: 0 };
-    if (spec.attacks !== undefined && (!Array.isArray(spec.attacks) || spec.attacks.length > NH.NATTK))
-        throw new Error(`${spec.id} has too many attacks`);
-    type.mattk = !spec.attacks ? MONS_MATTK[like] : Array.from({ length: NH.NATTK }, (unused, slot) => {
-        const attack = spec.attacks[slot];
+    if (attacks !== undefined && (!Array.isArray(attacks) || attacks.length > NH.NATTK))
+        invalid(`${spec.id} has too many attacks`);
+    type.mattk = !attacks ? MONS_MATTK[like] : Array.from({ length: NH.NATTK }, (unused, slot) => {
+        const attack = attacks[slot];
         if (attack && (!intRange(attack.dice, 0, 100) || !intRange(attack.sides, 0, 100)))
-            throw new Error(`${spec.id} has an attack out of range`);
+            invalid(`${spec.id} has an attack out of range`);
         return !attack ? none : { aatyp: named(ATTACK_TYPE, attack.type, 'attack type'),
             adtyp: named(DAMAGE_TYPE, attack.damage ?? 'physical', 'damage type'), damn: attack.dice, damd: attack.sides };
     });
@@ -200,10 +200,10 @@ export function ext_build_types(loaded) {
         const { namespace, objects = [], monsters = [], artifacts = [] } = mod.content ?? {};
         const addAll = (specs, find, create) => {
             for (const spec of specs) {
-                if (!String(spec.id).startsWith(`${namespace}:`)) throw new Error(`${spec.id} outside ${namespace}`);
+                if (!String(spec.id).startsWith(`${namespace}:`)) invalid(`${spec.id} outside ${namespace}`);
                 const text = canonical(spec), existing = find(spec.id);
                 if (existing) {
-                    if (existing.specText !== text) throw new Error(`${spec.id} conflicts across modules`);
+                    if (existing.specText !== text) invalid(`${spec.id} conflicts across modules`);
                     existing.mods.add(mod.id);
                 } else create({ ...spec, mods: new Set([mod.id]), specText: text });
             }

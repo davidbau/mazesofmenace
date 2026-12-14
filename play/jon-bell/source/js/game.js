@@ -164,14 +164,11 @@ export function Location(s) {
     copyLocation(this, s || DEFAULT_LOC);
 }
 Location.prototype = rmProto;
+// A standalone cell needs just its fixed layout in history. Save files
+// also include extra properties and own the objects behind them.
 rmProto[CLONE] = (src, copies, copyOf, detached) => {
-    const copy = new Location(src);
-    copies.set(src, copy);
-    if (detached) {
-        Object.assign(copy, src);
-        for (const key of Object.keys(copy)) copy[key] = copyOf(copy[key]);
-    }
-    return copy;
+    const cell = new Location(src);
+    return detached ? Object.assign(cell, src) : cell;
 };
 export function makeLocation() {
     return new Location();
@@ -224,9 +221,10 @@ const sameLocation = Function('a', 'b', 'return b && ' + LOCATION_FIELDS
     .map(key => `a.${key} === b.${key}`).join(' && '));
 GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
     const copy = { __proto__: GameMap.prototype, ...src };
+    if (detached) return copy;
     copies.set(src, copy);
     const locs = src.locations;
-    if (locs && !detached) {
+    if (locs) {
         const reuse = copies._reuseLocs;
         const canReuse = reuse && reuse.length === locs.length && reuse[0]?.length === locs[0]?.length;
         const previous = !copies._live && capturedMaps.get(src);
@@ -248,6 +246,6 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
         else capturedMaps.set(src, out);
     }
     for (const k of Object.keys(copy))
-        if ((k !== 'locations' || detached) && typeof copy[k] === 'object' && copy[k] !== null) copy[k] = copyOf(copy[k]);
+        if (k !== 'locations') copy[k] = copyOf(copy[k]);
     return copy;
 };

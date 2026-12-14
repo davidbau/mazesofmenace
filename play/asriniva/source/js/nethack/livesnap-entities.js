@@ -228,6 +228,11 @@ function objectState(env, c, row, placement, writing, commandContext) {
     } else if (['corpse','statue','figurine','egg'].includes(kind)) {
         if (writing) c.corpsenm = row.species ? typeIndex(env,'monster',row.species) : -1;
         else if (corpsenm >= 0) row.species = typeKey(env,'monster',corpsenm);
+        else if (kind !== 'egg' && def.baseIndex != null) {
+            // Module types skip native otyp initialization. Keep NON_PM behind a valid species.
+            row.species = typeKey(env,'monster',0);
+            residual('corpsenm',corpsenm);
+        }
         if (kind === 'egg') {
             if (writing && row.laidByHero && row.royalJellyUpgraded) unsupported('egg provenance');
             if (writing) c.spe = row.laidByHero ? 1 : row.royalJellyUpgraded ? 2 : 0;
@@ -262,12 +267,18 @@ function objectState(env, c, row, placement, writing, commandContext) {
             else if(c.spe!==0 && c.spe!==1)residual('spe',c.spe);
         }
     } else if(kind==='fruit'){
-        if(writing)c.spe=numericId(row.fruit,'fruit');else row.fruit='fruit:'+c.spe;
+        if(writing)c.spe=numericId(row.fruit,'fruit');
+        else if(env.resolve('fruit_from_indx')(c.spe))row.fruit='fruit:'+c.spe;
+        else {
+            row.fruit='fruit:'+gameGlobals(env)('svc').context.current_fruit;
+            residual('spe',c.spe);
+        }
     } else if(kind==='candy wrapper'){
         if(writing)c.spe=enumIndex('candyWrapper',row.wrapper);
         else{const wrapper=enums.candyWrapper.find(e=>e.cIndex===c.spe);row.wrapper=(wrapper??enums.candyWrapper[0]).key;if(!wrapper)residual('spe',c.spe);}
     } else if(kind==='leash'){
         if(writing)c.corpsenm=row.leashedMonster?numericId(row.leashedMonster.$ref.split('/').at(-1),'monster'):0;
+        else if(corpsenm===-1 && def.baseIndex!=null)residual('corpsenm',corpsenm);
         else if(corpsenm)row.leashedMonster={$ref:'#/entities/monsters/monster:'+(corpsenm >>> 0)};
     } else if(['towel','candelabrum','stack variant'].includes(kind)){
         const key={towel:'wetness',candelabrum:'attachedCandles','stack variant':'stackVariant'}[kind];
@@ -650,6 +661,7 @@ export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={
         }
         return nodes.map(objId);
     }
+    if (!levelOnly) objects(globals('go').objs_deleted,{kind:'deleted'},globalEntities);
     if(!levelOnly && globals('gg').gmst_invent) objects(globals('gg').gmst_invent,{kind:'free'},globalEntities);
     if (!levelOnly) for (const name of ['uball','uchain']) {
         const piece=views.record('struct obj',env.transport.pointer(env.requireGlobal(name)));
@@ -792,6 +804,8 @@ export function writeEntities(env, global, levelPart) {
             }
         });
     }
+    const deleted = Object.keys(global.entities.objects ?? {}).filter(id => global.entities.objects[id].placement.kind === 'deleted');
+    if (deleted.length) globals('go').objs_deleted = objectChain(deleted,'deleted',global);
     if(global.tutorial?.suspension && global.hero.level)
         globals('gg').gmst_invent = objectChain(global.tutorial.suspension.hero.inventory,'free',global);
     globals('gi').invent = objectChain(global.hero.inventory,'hero-inventory',global);
@@ -845,7 +859,7 @@ export function writeEntities(env, global, levelPart) {
     gm.mydogs=monChain(global.ordering?.followersInTransit,global,'following');
     gm.migrating_objs=objectChain(global.ordering?.migratingObjects,'migrating',global);
     globals('gb').billobjs=objectChain(global.ordering?.billObjects,'shop-bill',global);
-    // Free and deleted objects have no ownership chain. Walk from all roots:
+    // Free and deleted objects have no active ownership index. Walk from all roots:
     // link adds children to the same Set, so a disconnected cycle stays unlinked.
     for (const [id,obj] of objects) if (obj.where === 0 || obj.where === 9) ordered.add(id);
     for (const id of ordered) {

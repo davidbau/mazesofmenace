@@ -1,10 +1,8 @@
 // Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
 //   - `wish_history_list()` exposes wish history for js/livesnap_fields.js `HISTORY.wishHistory` (`held()`).
 //   - `ext.attack_refused()` checks `attack_monster`/`hero_attack_monster`; `ext.door()` wraps door lines.
-import { pline_started } from './display.js';
-import ext from './ext.js';
+import { pline_started, NH, ext, stateRoot } from './play.js';
 import { msgtype_type } from './options.js';
-import stateRoot from './state.js';
 import { nh_delay_output } from './animframes.js';
 import { fixup_oil, get_mtraits, free_omid, free_omonst, recreate_pile_at, replace_object, stone_object_type, stone_furniture_type, corpse_revive_type } from './mkobj.js';
 import { POT_OIL } from './const.js';
@@ -91,7 +89,6 @@ import { ENGRAVE, HEADSTONE, ARM } from './const.js';
 import { In_mines } from './const.js';
 import { GETOBJ_SUGGEST, GETOBJ_EXCLUDE, GETOBJ_NOFLAGS } from './const.js';
 import { LARGEST_INT, ARTICLE_A, SUPPRESS_SADDLE, has_mgivenname, G_GENOD, MM_NOMSG } from './const.js';
-import { MGIVENNAME } from './const.js';
 import { addtobill, check_unpaid_usage } from './shk.js';
 import { ECMD_OK, ECMD_CANCEL, ECMD_TIME } from './const.js';
 import { POOL, MOAT, DRAWBRIDGE_DOWN, IS_FOUNTAIN, Is_waterlevel, Is_airlevel } from './const.js';
@@ -1384,7 +1381,7 @@ export async function revive(corpse, by_hero) {
             }
             if (ghost.mtame && !mon.mtame && await tamedog(mon, null, false)) mon.mtame = ghost.mtame;
             if (has_mgivenname(ghost)) {
-                mon = christen_monst(mon, MGIVENNAME(ghost));
+                mon = christen_monst(mon, NH.MGIVENNAME(ghost));
                 use_corpse_name = false;
             }
             copy_mextra(mon, ghost); /* pass on struct ebones */
@@ -6352,8 +6349,8 @@ export async function dozap() {
 const MAX_WISH_HISTORY = 20;
 const wish_history = new Array(MAX_WISH_HISTORY).fill(null);
 let wish_history_idx = 0;
-stateRoot(() => [wish_history.slice(), wish_history_idx],
-    saved => { wish_history.splice(0, MAX_WISH_HISTORY, ...saved[0]); wish_history_idx = saved[1]; });
+stateRoot(wish_history);
+stateRoot(() => wish_history_idx, saved => { wish_history_idx = saved; });
 /* The ring oldest first, for a Livesnap record; given such a list, the ring holds it. */
 export function wish_history_list(saved) {
     if (saved) {

@@ -1,5 +1,5 @@
 import { game } from './gstate.js';
-import ext from './ext.js';
+import { NH, ext } from './runtime.js';
 import { canspotmon, map_invisible, glyph_at as displayed_glyph_at, glyph_to_mon } from './display.js';
 import { pline } from './pline.js';
 import { helpless } from './mhitm.js';
@@ -1284,7 +1284,6 @@ import { noisy_shop, tended_shop } from './shk.js'; // relocate-fns
 import { gd_sound, vault_occupied } from './vault.js'; // relocate-fns
 import { priest_talk } from './priest.js'; // relocate-fns
 import { price_quote } from './shk.js'; // relocate-fns
-import { live_on_map } from './const.js';
 
 
 
@@ -1394,7 +1393,7 @@ function _ushops_has(roomch) {
 async function get_iter_mons_aw(bfunc) {
     for (let mtmp = game.fmon, next; mtmp; mtmp = next) {
         next = mtmp.nmon;
-        if (!live_on_map(mtmp))
+        if (!NH.live_on_map(mtmp))
             continue;
         if (await bfunc(mtmp))
             return mtmp;

@@ -31,7 +31,8 @@ export function anim_frames_take() {
     const due = [];
     const later = [];
     for (const e of _pending) {
-        let at = e.base + e.owed, screen = e.frame.screen, cursor = e.frame.cursor;
+        let at = e.base + e.owed, screen = e.frame.screen;
+        let cursor = e.frame.cursor;
         for (let i = e.base; i < at; i++) {
             /* escScreens[] is null where the page's owner was urgent or
              * "You die": ESC there leaves WIN_STOP clear (topl.c:232-235). */
@@ -44,7 +45,7 @@ export function anim_frames_take() {
             }
         }
         if (at > _dismissed) later.push(e);
-        else due.push(screen === e.frame.screen && cursor === e.frame.cursor ? e.frame : { ...e.frame, screen, cursor });
+        else due.push({ screen, cursor });
     }
     _pending = later;
     return due;
@@ -63,7 +64,7 @@ export function nh_delay_output() {
         escScreens: escScreens || [],
         frame: {
             screen,
-            cursor: cursor ?? (disp ? [disp.cursorCol ?? 0, disp.cursorRow ?? 0, 1] : [0, 0, 1]),
+            cursor: cursor ?? [disp?.cursorCol ?? 0, disp?.cursorRow ?? 0, 1],
         },
     });
 }

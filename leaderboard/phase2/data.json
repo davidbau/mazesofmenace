@@ -1,6 +1,6 @@
 {
   "format": "mazes-phase2-leaderboard-4",
-  "generatedAt": "2026-12-14T08:44:35.217Z",
+  "generatedAt": "2026-12-14T14:24:48.273Z",
   "maximumScore": 100,
   "kit": {
     "version": "2.0.0-private.40",
@@ -27,11 +27,11 @@
     {
       "owner": "vtjeng",
       "repository": "vtjeng/teleport-contest",
-      "commit": "018b981672166eec04cc8369ddee94feacf2e1a2",
-      "sourceSha256": "1be5a3be46f726549934af03cbaa3d24e7a373fa21bc080ea1553627aae8c51e",
+      "commit": "a5d1593bafb2502dc7e7a2b85a9c71f7406fb1a0",
+      "sourceSha256": "04e546a93e5baa9ec4e780b569efd6993032e0bc370cdd8ef79b549353a68913",
       "correctness": {
         "status": "complete",
-        "score": 96.37383601680844,
+        "score": 97.43229135637537,
         "matchedScreens": 28240,
         "components": [
           {
@@ -59,9 +59,9 @@
             "label": "Undo / redo rollback",
             "points": 25,
             "status": "complete",
-            "fraction": 0.9569951197506563,
-            "pointsEarned": 23.92487799376641,
-            "passing": 61,
+            "fraction": 0.9993333333333334,
+            "pointsEarned": 24.983333333333334,
+            "passing": 63,
             "cases": 64
           },
           {
@@ -75,17 +75,17 @@
             "cases": 62
           }
         ],
-        "resultSha256": "3e0c56de94c35b5edfeed9c7361fdc94c15b6b50e7c2432e9a602bae67fe1aaf"
+        "resultSha256": "684955ebf9d67f8a178404d416a76c967353ee220d28208e5fcd5213970d610a"
       },
       "codeDelta": {
         "status": "current",
-        "weightedDeltaBytes": 387403,
-        "rawPoints": 45.34863715874148,
-        "reportSha256": "f576150be1256306dbe8705f8ff2443dfaf48804bb1417a53070acebd06c9a40",
+        "weightedDeltaBytes": 398953,
+        "rawPoints": 45.016792838004534,
+        "reportSha256": "af010b37d1675f51a89ffe01e70c4451bed3ca5ded7f2706f11b13cdfc7f70d5",
         "diffStat": {
-          "filesChanged": 154,
-          "linesAdded": 13338,
-          "linesDeleted": 2726
+          "filesChanged": 162,
+          "linesAdded": 13812,
+          "linesDeleted": 4459
         }
       },
       "readability": {
@@ -110,14 +110,14 @@
       },
       "maintainability": {
         "status": "provisional",
-        "score": 82.28613715874148,
-        "rawPoints": 82.28613715874148,
+        "score": 81.95429283800453,
+        "rawPoints": 81.95429283800453,
         "cap": 100,
         "capped": false,
-        "codeDeltaPoints": 45.34863715874148,
+        "codeDeltaPoints": 45.016792838004534,
         "diffReadabilityPoints": 36.9375
       },
-      "composite": 79.30230688993159,
+      "composite": 79.84994537698165,
       "rankEligible": true,
       "lastFullyEvaluated": {
         "commit": "49d09039c1674935c36430d49e06c7294eb117cc",
@@ -289,11 +289,11 @@
     {
       "owner": "jon-bell",
       "repository": "jon-bell/teleport-contest-soln",
-      "commit": "cc1103123ca023e4bb35eae44c3da47fd878c9f2",
-      "sourceSha256": "e59ef70785ed70d554064f61157b014e8955a332daaa07b23ef6d7e127cff132",
+      "commit": "be3668e2a3c90581f989f17a174ddcaa3d38ee48",
+      "sourceSha256": "50aff38d679a8ef6f77f130125b4ad241b8ed97c4366fae9cbcdcd7853b5982c",
       "correctness": {
         "status": "complete",
-        "score": 97.22763120420714,
+        "score": 97.43270932920714,
         "matchedScreens": 28242,
         "components": [
           {
@@ -321,9 +321,9 @@
             "label": "Undo / redo rollback",
             "points": 25,
             "status": "complete",
-            "fraction": 0.9911302083333333,
-            "pointsEarned": 24.778255208333334,
-            "passing": 62,
+            "fraction": 0.9993333333333334,
+            "pointsEarned": 24.983333333333334,
+            "passing": 63,
             "cases": 64
           },
           {
@@ -337,17 +337,17 @@
             "cases": 62
           }
         ],
-        "resultSha256": "a4c05208f7cf105cd20ce5801e8adffd39c355c0d4ae2e6612f8f44e03e3150b"
+        "resultSha256": "5986fcb50cd0e83ee0350a4bc768023ab42bb507c0768862952774e0195befd3"
       },
       "codeDelta": {
         "status": "current",
-        "weightedDeltaBytes": 417802,
-        "rawPoints": 44.50024030098546,
-        "reportSha256": "268bf505f2cb5e525acc23207f7068ad8c5cf19610c7f5872a146bb31255d0d6",
+        "weightedDeltaBytes": 412772,
+        "rawPoints": 44.63519407200366,
+        "reportSha256": "a71b83dcf814cc0e8dc414fc0ca1ca210f1bf155d4d5730914f51b9b828622d7",
         "diffStat": {
-          "filesChanged": 148,
-          "linesAdded": 11687,
-          "linesDeleted": 3056
+          "filesChanged": 149,
+          "linesAdded": 11632,
+          "linesDeleted": 3054
         }
       },
       "readability": {
@@ -372,14 +372,14 @@
       },
       "maintainability": {
         "status": "provisional",
-        "score": 77.75024030098547,
-        "rawPoints": 77.75024030098547,
+        "score": 77.88519407200366,
+        "rawPoints": 77.88519407200366,
         "cap": 100,
         "capped": false,
-        "codeDeltaPoints": 44.50024030098546,
+        "codeDeltaPoints": 44.63519407200366,
         "diffReadabilityPoints": 33.25
       },
-      "composite": 75.59471690022698,
+      "composite": 75.8856547506642,
       "rankEligible": true,
       "lastFullyEvaluated": {
         "commit": "3c1dcd837b884d4140b3b33e3f836e08ec0548dc",
@@ -962,20 +962,20 @@
     {
       "owner": "asriniva",
       "repository": "asriniva/teleport-contest",
-      "commit": "db661540db8618cce6c057bb49f9c641dcf68959",
-      "sourceSha256": "d053a800b2f9200cf1f75a7518597aa3a189feef68526a90e594b31c4231ffaa",
+      "commit": "a45f34538f5d9d45a961a16e448ed5e91a003adf",
+      "sourceSha256": "8fd038ba3671adbbec533130ea0cd59ca2534cc77b4f4c8664297ef1fecd8d02",
       "correctness": {
         "status": "complete",
-        "score": 80.2002961770453,
-        "matchedScreens": 24956,
+        "score": 81.0575667327767,
+        "matchedScreens": 25520,
         "components": [
           {
             "id": "base",
             "label": "Base NetHack parity",
             "points": 25,
             "status": "complete",
-            "fraction": 0.9784571602885753,
-            "pointsEarned": 24.461429007214385,
+            "fraction": 0.9769084683944155,
+            "pointsEarned": 24.422711709860387,
             "passing": 111,
             "cases": 125
           },
@@ -984,9 +984,9 @@
             "label": "Livesnap portable state",
             "points": 25,
             "status": "complete",
-            "fraction": 0.7795000000000004,
-            "pointsEarned": 19.48750000000001,
-            "passing": 136,
+            "fraction": 0.7995000000000004,
+            "pointsEarned": 19.98750000000001,
+            "passing": 140,
             "cases": 161
           },
           {
@@ -994,9 +994,9 @@
             "label": "Undo / redo rollback",
             "points": 25,
             "status": "complete",
-            "fraction": 0.4801673022851958,
-            "pointsEarned": 12.004182557129894,
-            "passing": 30,
+            "fraction": 0.48452923725512514,
+            "pointsEarned": 12.113230931378128,
+            "passing": 31,
             "cases": 64
           },
           {
@@ -1004,23 +1004,23 @@
             "label": "Extension parity",
             "points": 25,
             "status": "complete",
-            "fraction": 0.9698873845080405,
-            "pointsEarned": 24.247184612701012,
-            "passing": 55,
+            "fraction": 0.9813649636615276,
+            "pointsEarned": 24.53412409153819,
+            "passing": 56,
             "cases": 62
           }
         ],
-        "resultSha256": "401b2bfb40bbe6099922ea4127da08eb8787fade60b7615501de2f7dead0a785"
+        "resultSha256": "0248321aae88cc99588cd4f49b87f3d9337e8527203507d66b5388229fb0068a"
       },
       "codeDelta": {
         "status": "current",
-        "weightedDeltaBytes": 855315,
-        "rawPoints": 37.202614559528925,
-        "reportSha256": "99c551ac8903f6ec1f99766d0a3aff7b9875bea2e31edb55538ae3c255525e37",
+        "weightedDeltaBytes": 861557,
+        "rawPoints": 37.1350472624607,
+        "reportSha256": "0e308166b9d82a8ef44a20207ffe2d47e92262182f70115667b3067e3b71700e",
         "diffStat": {
-          "filesChanged": 355,
-          "linesAdded": 18022,
-          "linesDeleted": 2581
+          "filesChanged": 356,
+          "linesAdded": 18158,
+          "linesDeleted": 2635
         }
       },
       "readability": {
@@ -1045,14 +1045,14 @@
       },
       "maintainability": {
         "status": "provisional",
-        "score": 54.140114559528925,
-        "rawPoints": 54.140114559528925,
+        "score": 54.0725472624607,
+        "rawPoints": 54.0725472624607,
         "cap": 100,
         "capped": false,
-        "codeDeltaPoints": 37.202614559528925,
+        "codeDeltaPoints": 37.1350472624607,
         "diffReadabilityPoints": 16.9375
       },
-      "composite": 43.42053222733383,
+      "composite": 43.829891081381305,
       "rankEligible": true,
       "lastFullyEvaluated": {
         "commit": "ca642e84364fb5cbba9a03264fcda9320d7036c8",
@@ -1477,5 +1477,5 @@
       "lastFullyEvaluated": null
     }
   ],
-  "resultSha256": "399ef96d4d3767386d395b9b7f4f1fdb1855fdcd2e1bb5412d382e452a28d186"
+  "resultSha256": "738cfec79b001cfa906994b4a8b7d881cc1f14a2204daac0b45a0076b627cd91"
 }

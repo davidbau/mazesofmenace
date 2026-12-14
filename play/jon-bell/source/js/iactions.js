@@ -6,7 +6,6 @@ import { carrying, check_invent_gold } from './invent.js';
 import { surface } from './dungeon.js';
 import { build_window_screen, menu_search_case } from './com_pager.js';
 import { CQ_CANNED, ECMD_OK, HANDS_SYM, Has_contents, IS_ALTAR, ONAME, PICK_ONE, ROOMOFFSET, SHOPBASE, has_oname } from './const.js';
-import { FM_FMON } from './const.js';
 import { ia_checkfile } from './pager.js';
 import { _threeStatusLines, await_menu_key, docorner_blank_utf8_captures, docrt, flush_screen, force_more } from './display.js';
 import { call_ok, name_ok } from './do_name.js';
@@ -20,7 +19,7 @@ import { inhishop as shk_inhishop, shop_keeper as shk_shop_keeper } from './shk.
 import { in_rooms as shk_in_rooms } from './hack.js';
 import { menu_heading_text } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
-import { Is_container as _ia_is_container } from './ext.js';
+import { NH, Is_container as _ia_is_container } from './runtime.js';
 
 
 // C iactions.c:itemactions_pushkeys. Function-pointer arguments use the same
@@ -226,7 +225,7 @@ export async function itemactions(otmp, priorWinCol, priorWinRows) {
         add('a', IA_APPLY_OBJ, 'Use this kit to tin a corpse');
     } else if (otyp === _IA_LEASH_OTYP) {
         add('a', IA_APPLY_OBJ, !otmp.leashmon ? 'Attach this leash to a pet'
-            : `Detach this leash from ${some_mon_nam(find_mid(otmp.leashmon, FM_FMON))}`);
+            : `Detach this leash from ${some_mon_nam(find_mid(otmp.leashmon, NH.FM_FMON))}`);
     } else if (otyp === _IA_SADDLE_OTYP) {
         add('a', IA_APPLY_OBJ, 'Place this saddle on a pet');
     } else if (otyp === _IA_MAGIC_WHISTLE_OTYP || otyp === _IA_TIN_WHISTLE_OTYP) {

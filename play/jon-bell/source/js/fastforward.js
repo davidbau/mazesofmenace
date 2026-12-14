@@ -3,7 +3,7 @@
 // The mklev RNG calls are now consumed by the real mklev.js implementation.
 //
 import { rn1, pushRngLogEntry } from "./rng.js";
-import stateRoot from './state.js';
+import { NH, stateRoot } from './runtime.js';
 import { rn2, rnd, d, rnl } from './rnd.js';
 import { m_canseeu } from "./dochug.js";
 import { dochug } from './monmove.js';
@@ -65,7 +65,6 @@ import { restrap, mcalcdistress, hideunder as hideunder_ff } from './mon.js';
 import { movebubbles, fumaroles } from "./mkmaze.js";
 import { dmonsfree } from './mon.js';
 import { run_pending_terrain_effects } from './mon.js';
-import { live_on_map } from './const.js';
 import { vision_recalc, Blind } from "./vision.js";
 import { any_light_source } from "./light.js";
 /* C prop.h:44 I_SPECIAL — mon.c:1269 borrows the bit in misc_worn_check as the
@@ -395,7 +394,7 @@ export async function ff_movemon_one_pass() {
         }
         /* C mon.c:1243-1252 — a dead monster (possibly killed earlier in this
          * same pass) or one no longer on this map banks no movement. */
-        if (!live_on_map(m)) {
+        if (!NH.live_on_map(m)) {
             m.movement = 0;
             continue;
         }

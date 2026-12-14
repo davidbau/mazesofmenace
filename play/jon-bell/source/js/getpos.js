@@ -21,7 +21,7 @@ export const HiliteBackground = 2;
 
 // The cursor loops and callback installation currently live in cmd.js.
 export const getpos_hilite_state = { current: HiliteNormalMap, default: HiliteNormalMap };
-stateRoot(() => getpos_hilite_state);
+stateRoot(getpos_hilite_state);
 
 // C getpos.c:752-768. Refresh the existing glyph buffer after help or redraw;
 // do not regenerate terrain or vision (which would discard detection maps).

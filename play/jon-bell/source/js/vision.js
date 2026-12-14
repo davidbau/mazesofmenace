@@ -123,9 +123,7 @@ export function get_viz_clear(x, y) {
 const cs_rmax0 = new Int16Array(ROWNO);
 const cs_rmin1 = new Int16Array(ROWNO);
 const cs_rmax1 = new Int16Array(ROWNO);
-for (const table of [viz_clear, left_ptrs, right_ptrs, cs_buf0, cs_buf1, cs_rmin0, cs_rmax0, cs_rmin1, cs_rmax1]) {
-    stateRoot(() => table);
-}
+stateRoot(viz_clear, left_ptrs, right_ptrs, cs_buf0, cs_buf1, cs_rmin0, cs_rmax0, cs_rmin1, cs_rmax1);
 // Livesnap state restoration; incremental edge pointers retain their history.
 export function restoreVisionPointerState({ left, right }) {
     for (let y = 0; y < ROWNO; y++) {

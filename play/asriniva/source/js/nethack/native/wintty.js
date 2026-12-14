@@ -2756,7 +2756,7 @@ function end_glyphout() {
 
 function g_putch(in_ch) {
     in_ch = C.argument(in_ch, "int");
-    let ch = C.char(in_ch);
+    const ch = in_ch << 24 >> 24;
     do {
         if ((C.program_state).done_hup) {
             (C.morc = C.char(27));
@@ -2775,7 +2775,7 @@ function g_putch(in_ch) {
 /* IBM-compatible displays don't need other stuff */
         C.putchar(ch);
     }
-    else if (C.int((ch & 128))) {
+    else if (ch & 128) {
         if (Number(!!(Number(!(C.GFlag)) || C.HE_resets_AS))) {
             C.graph_on();
             (C.GFlag = C.TRUE);
@@ -2800,7 +2800,7 @@ function g_putch(in_ch) {
 /* WIN32CON */
 /* WIN32CON */
 /* Strip high bit for DEC graphics, matching putchar(ch ^ 0x80) */
-    C.nomux_putch(C.int(C.uchar(((((C.int((ch & 128)))) ? (C.int((ch ^ 128))) : ch)))));
+    C.nomux_putch(ch & 127);
     return;
 }
 

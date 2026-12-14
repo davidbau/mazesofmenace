@@ -1,6 +1,4 @@
-import { live_on_map } from './const.js';
-import { message_started } from './display.js';
-import ext from './ext.js';
+import { message_started, NH, ext, stateValue } from './play.js';
 // @ts-nocheck
 // eat.ts — Hunger and digestion.
 // Phase II Livesnap & undo hook (FIELDS.md 12.2):
@@ -9,7 +7,6 @@ import ext from './ext.js';
 // C ref: nethack-c/src/eat.c — gethungry (line 3163), newuhs (line 3363).
 // @ts-nocheck — sibling imports from hand-maintained js/*.js (no .d.ts yet).
 import { rn1 } from './rng.js';
-import { stateValue } from './state.js';
 import { rn2, rnd, d } from './rnd.js';
 import { Blind as hero_Blind, vision_recalc } from './vision.js';
 import { PM_KILLER_BEE, PM_QUEEN_BEE, PM_STONE_GOLEM, PM_DWARF,
@@ -2597,7 +2594,7 @@ async function _iter_mons(vfunc) {
     let mtmp2;
     for (let mtmp = game.fmon; mtmp; mtmp = mtmp2) {
         mtmp2 = mtmp.nmon;
-        if (!live_on_map(mtmp))
+        if (!NH.live_on_map(mtmp))
             continue;
         if (mtmp.data === undefined)
             mtmp.data = permonstTemplate(mtmp.mnum);

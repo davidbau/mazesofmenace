@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import { reflectionBacking } from './livesnap-glyph.js';
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
 import { installPendingTransfer, pendingTransferExtension } from './extension-travel.js';
@@ -10,7 +9,7 @@ import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions, mapDescriptionExtension } from './map-descriptions.js';
 import { createNativeRecordViews } from './native/record-views.js';
-import { decodeNativeText, encodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, reservedLuaStream, savedLedger } from './livesnap-state.js';
+import { sameJson, decodeNativeText, encodeNativeText, delayedShapeChanges, enumIndex, enums, gameGlobals, writeRng, reservedLuaStream, savedLedger } from './livesnap-state.js';
 import { cemeteryBytesExtension, levelFlags, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { overlapRowExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, initialThreeLineClip, mapTtyExtension, messageBytesExtension, restoreUtf8Shadow, wishBytesExtension, writeDisplayFlags, writePresentation } from './livesnap-presentation.js';
@@ -147,7 +146,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const rulesetWithDefaults = value => ({tableDigests:{}, ...value});
     const manifestRuleset = rulesetWithDefaults(manifest.ruleset);
     for (const part of [global, ...levels])
-        requireValue(isDeepStrictEqual(rulesetWithDefaults(part.ruleset), manifestRuleset), 'ruleset mismatch for ' + part.partId);
+        requireValue(sameJson(rulesetWithDefaults(part.ruleset), manifestRuleset), 'ruleset mismatch for ' + part.partId);
     const mapTty=presentation?.extensions?.[mapTtyExtension];
     if (mapTty!==undefined) {
         const range=(n,min,max)=>Number.isInteger(n) && n>=min && n<=max;
@@ -426,13 +425,13 @@ function initializeRuntime(env, saved) {
         transport.storeInt(argc,1);
         env.resolve('early_init')(1,argv);
         G('gh').hname=transport.pointer(argv);
-        env.resolve('rng_log_init')();
         env.resolve('choose_windows')(services.literal('tty'));
         env.restoringConfig = true;
         try { env.resolve('initoptions')(); } finally {
             delete env.restoringConfig;
             delete env.startupGlyphMemo;
         }
+        env.resolve('rng_log_init')();
         // The tty windows and level glyph map initialize before presentation restore.
         const flags=G('iflags','struct instance_flags');
         flags.msg_history=saved.global.gameplayFlags.messageHistoryLimit;
@@ -732,8 +731,11 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     env.resolve('max_rank_sz')();
     env.resolve('vision_reset')();
     // Derive line of sight without revealing terrain, actors or engravings.
+    const notices=G('a11y','struct accessibility_data');
     state.restoring=1;
-    try { env.resolve('vision_recalc')(0); } finally { state.restoring=0; }
+    notices.mon_notices_blocked++;
+    try { env.resolve('vision_recalc')(0); }
+    finally { notices.mon_notices_blocked--; state.restoring=0; }
     installMap(env,G('svl'),currentLevel.map,saved.ownedLevels);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;

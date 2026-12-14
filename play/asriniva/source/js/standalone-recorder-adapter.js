@@ -46,10 +46,11 @@ export async function prepareRecorderLaunch(input, profile, epoch, stdio) {
         NETHACK_RNGLOG: '/rng.log'
     };
     const configPath = profile.configPath ?? profile.home + '/.nethackrc';
+    const configBytes = new TextEncoder().encode(input.nethackrc ?? '');
     const installed = {
         ...assets,
         [configPath.startsWith('/') ? configPath : '/nethack/' + configPath]: {
-            bytes: new TextEncoder().encode(input.nethackrc ?? ''),
+            bytes: configBytes,
             mode: 0o666
         },
         '/nethack/sysconf': {
@@ -84,6 +85,7 @@ export async function prepareRecorderLaunch(input, profile, epoch, stdio) {
                 libc: { consumeIncompleteHexPrefix: profile.phase2 === true },
                 regexDialect: profile.phase2 ? 'linux' : 'native',
                 randomDevice: profile.randomDevice,
+                fixedClock: profile.phase2 === true,
                 allowPre1900: profile.phase2 === true,
                 filesystem: { caseInsensitive: !profile.phase2 },
                 now: () => epoch * 1000,
@@ -99,7 +101,10 @@ export async function prepareRecorderLaunch(input, profile, epoch, stdio) {
         program.environment.recordedUserConfigPath = profile.configPath && encodeNativeText(profile.configPath);
         program.environment.filesystem.chdir('/nethack');
         baseline ??= program.environment.fileBaseline();
-        if (previous) program.environment.restoreFiles(previous);
+        if (previous) {
+            program.environment.restoreFiles(previous);
+            if (profile.phase2) program.environment.filesystem.writeFile(configPath, configBytes);
+        }
         return { program, baseline, name };
     };
 }

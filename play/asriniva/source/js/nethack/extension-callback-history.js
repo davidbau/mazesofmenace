@@ -103,7 +103,8 @@ export function createCallbackHistory() {
             if (typeof key !== 'string') { discard(); return; }
             let text;
             if (method === 'objects_at' && Array.isArray(value) && !value.length && !('toJSON' in value)) text = '[]';
-            else if (method !== 'get' && method !== 'set' && value !== undefined) {
+            // extension-game.hero builds JSON scalars and a flat inventory before the module sees them.
+            else if (method !== 'get' && method !== 'set' && method !== 'hero' && value !== undefined) {
                 // A JSON replay must preserve every own property and number.
                 let safe = true;
                 text = JSON.stringify(value, (name, field) => {

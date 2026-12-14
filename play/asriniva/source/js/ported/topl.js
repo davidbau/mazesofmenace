@@ -172,8 +172,10 @@ export function remember_topl()
     let idx = C.int(cw.maxrow);
     let len = C.uint(C.strlen(C.gt.toplines) + C.long(1));
 
-    if ((cw.flags & C.WIN_LOCKHISTORY) || !C.byte(C.gt.toplines).value)
-        return;
+    if (cw.flags & C.WIN_LOCKHISTORY) return;
+    // An empty pending line expires without taking a history slot.
+    C.historyStorage?.commitLine(len > 1 ? idx : null, C.program_state.in_checkpoint);
+    if (len === 1) return;
 
     if (len > C.uint(cw.datlen[idx])) {
         if (cw.data[idx])
@@ -184,7 +186,6 @@ export function remember_topl()
         cw.datlen[idx] = C.short(len);
     }
     C.Strcpy(cw.data[idx], C.gt.toplines);
-    C.historyStorage?.commitLine(idx, C.program_state.in_checkpoint);
     if (!C.program_state.in_checkpoint) {
         C.byte(C.gt.toplines).value = 0;
         cw.maxcol = cw.maxrow = (C.long(idx + 1)) % cw.rows;

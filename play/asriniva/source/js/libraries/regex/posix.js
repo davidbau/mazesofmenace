@@ -569,6 +569,10 @@ function initialEmptyGroups(root) {
 // Keep distinct capture boundaries until the rest of the expression matches.
 function matchBackreferences(root, bytes, flags, emptyGroups, emptyBoundary = false) {
   let nullable, initialPos;
+  const tail = root.kind === 'concat' ? root.parts : [];
+  const refIndex = tail.length - (tail.at(-1)?.assertion === 'eol' ? 2 : 1);
+  const terminalRun = tail[refIndex]?.kind === 'reference' && tail[refIndex - 1]?.child?.group === tail[refIndex].group
+      ? tail[refIndex - 1] : null;
   function matchesSpan(start, end, pos) {
     if (start === undefined || pos < 0 || pos + end - start > bytes.length) return false;
     for (let i = start; i < end; ++i) if (bytes[i] !== bytes[pos + i - start]) return false;
@@ -693,14 +697,26 @@ function matchBackreferences(root, bytes, flags, emptyGroups, emptyBoundary = fa
       const run = node.child.kind === 'capture' && charRepeat(node.child.child, true);
       const unboundedRun = run?.min > 0 && run.max < 0;
       const duplicatedRun = unboundedRun && (node.min > 1 || (node.min === 0 && node.max > 1));
-      // From one starting state, a span long enough to split between copies loses its capture.
-      const splitRun = unboundedRun && node.min === 1 && node.max !== 1 && !repeated && states.size === 1;
+      // A final backreference loses a multi-copy capture even with several starting offsets.
+      const singleStart = states.size === 1;
+      // Adjacent starts with identical earlier captures share the last possible closing boundary.
+      // An open interval duplicates its required copies before entering the loop.
+      const overlapCount = node.max < 0 ? node.min : node.max;
+      let overlapEnd = -1;
+      if (run?.min > 0 && run.max > run.min && overlapCount > 1) {
+        const first = states.values().next().value;
+        if (singleStart || Array.from(states.values()).every((state, i) =>
+            state.pos === first.pos + i && state.captures === first.captures))
+          overlapEnd = first.pos + states.size - 1 + (overlapCount - 1) * run.max;
+      }
+      const splitRun = unboundedRun && node.min === 1 && node.max !== 1 && !repeated
+          && (singleStart || node === terminalRun);
       for (let count = 0; states.size; ++count) {
         if (count >= node.min) {
           for (const [key, state] of states) {
             if (node.max < 0 && next.has(key)) states.delete(key);
-            else if (node.child.kind === 'capture' && (duplicatedRun || (count > node.min && count < node.max)
-                || (splitRun && (count > 1 || state.pos - state.captures[2 * node.child.group] >= 2 * run.min)))) {
+            else if (node.child.kind === 'capture' && (duplicatedRun || ((node.max < 0 || count === node.max) && state.pos <= overlapEnd) || (count > node.min && count < node.max)
+                || (splitRun && (count > 1 || singleStart && state.pos - state.captures[2 * node.child.group] >= 2 * run.min)))) {
               // glibc aliases directly nested captures. A partial optional copy supplies none of them.
               const captures = state.captures.slice();
               for (let capture = node.child; capture.kind === 'capture'; capture = capture.child)

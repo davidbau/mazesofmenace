@@ -20,8 +20,7 @@ const scalars = {
     'unsigned long long': 'BigUint64'
 };
 const owners = new WeakMap(),
-    storageAddress = Symbol('native record storage'),
-    projectionCache = Symbol('native record projections');
+    storageAddress = Symbol('native record storage');
 
 function nativeStorageAddress() {
     return this[storageAddress];
@@ -39,7 +38,10 @@ export function createNativeRecordViews(environment) {
     if (owners.has(environment)) return owners.get(environment);
     const { ctypes, memory } = environment, owner = nativeStateFor(environment), arena = owner.nativeArena;
     if (!arena) throw new Error('Native record views require typed state');
-    const records = new Map(),
+    // Each game installs its own field accessors. Keep their cache key local so
+    // restored games can share a record shape within each game.
+    const projectionCache = Symbol('native record projections'),
+        records = new Map(),
         arrays = new Map(),
         definitions = new Map(),
         viewDefinitions = new WeakMap(),

@@ -1,4 +1,4 @@
-import ext from './ext.js';
+import { NH, ext } from './runtime.js';
 import { xname } from './do_wear.js'; // re-export of objnam.js
 import { Monnam, mon_nam } from './do_name.js';
 import { You_feel, You, pline_mon } from './pline.js';
@@ -150,7 +150,6 @@ import { Adjmonnam as Adjmonnam_gz } from './do_name.js';
 import { resists_blnd as resists_blnd_gz } from './mondata.js';
 import { mhitm_ad_blnd as mhitm_ad_blnd_gz } from './uhitm.js';
 import { seemimic } from './mon.js';
-import { mon_offmap } from './const.js';
 import { prepare_mon_detach } from './mon.js';
 import { resists_magm as resists_magm_dm, defended as defended_dm, Resists_Elem } from './mondata.js';
 import { slimeproof, M2_NEUTER, ROCK_CLASS, G_NOCORPSE, G_GENOD } from './mklev.js';
@@ -2147,7 +2146,7 @@ function touch_petrifies_dm(data) {
 
 function mon_offmap_dm(mdef) {
     if (!mdef) return true;
-    return mon_offmap(mdef);
+    return NH.mon_offmap(mdef);
 }
 
 function objects_material_dm(otyp) {

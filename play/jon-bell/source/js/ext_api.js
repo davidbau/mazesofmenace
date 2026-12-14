@@ -9,20 +9,17 @@
 // in a builder and absolute map coordinates at runtime. Rectangle animation
 // and relocation share one implementation in ext_permute.js.
 
-import ext from './ext.js';
+import { NH, ext, game } from './runtime.js';
 import { frameTextUtf8 } from './frame_utf8.js';
-import { game } from './gstate.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import { pline } from './pline.js';
 import * as Makemon from './makemon.js';
-import { monflee } from './monmove.js';
 import { relobj, mpickobj } from './steal.js';
 import { mongone, minliquid } from './mon.js';
 import * as Cmd from './cmd.js';
 import { m_at } from './uhitm.js';
 import { goodpos, rloc_to, teleds } from './teleport.js';
 import { place_monster } from './steed.js';
-import { hurtle } from './dothrow.js';
 import { In_W_tower_wz as In_W_tower } from './dochug.js';
 import * as Obj from './mkobj.js';
 import * as Invent from './invent.js';
@@ -30,8 +27,6 @@ import { christen_monst, oname } from './do_name.js';
 import { discover_artifact, exist_artifact } from './artifact.js';
 import { _artiexist, The, aobjnam } from './objnam.js';
 import { obfree } from './shk.js';
-import { schedule_goto } from './do.js';
-import { pooleffects } from './hack.js';
 import { place_lregion, set_levltyp } from './mkmaze.js';
 import { _obstructed_stub as obstructed } from './lock.js';
 import { liquid_flow_ } from './dig.js';
@@ -45,9 +40,7 @@ import { acurr } from './attrib.js';
 import { dist2 } from './hacklib.js';
 import { t_at } from './trap.js';
 import { premap_detect } from './detect.js';
-import { stairway_at } from './stairs.js';
 import { levltyp } from './wizcmds.js';
-import * as NH from './const.js';
 import * as SPLEV from './sp_lev.js';
 import { LuaTable } from './lua/interp.js';
 import { check_mapchr } from './nhlua.js';
@@ -110,6 +103,7 @@ const TERRAIN_FLAGS = {
 
 // Terrain edits accept these tiles. Structures may also replace doors and bars.
 const EDITABLE_TERRAIN = [NH.STONE, NH.ROOM, NH.CORR, NH.POOL, NH.MOAT, NH.VWALL, NH.HWALL];
+const water = typ => typ === NH.POOL || typ === NH.MOAT;
 const TERRAIN = { floor: NH.ROOM, pool: NH.POOL, moat: NH.MOAT };
 function map_kind(table, kind) {
     check(typeof kind === 'string' && Object.hasOwn(table, kind), `bad kind "${kind}"`);
@@ -122,14 +116,14 @@ const STRUCTURES = { 'vertical wall': [NH.VWALL, 0], 'horizontal wall': [NH.HWAL
     'open door': [NH.DOOR, NH.D_ISOPEN] };
 
 // api.setLock's states.
-const LOCKS = { locked: { olocked: 1, obroken: 0 }, unlocked: { olocked: 0, obroken: 0 }, broken: { olocked: 0, obroken: 1 } };
+const LOCKS = ['locked', 'unlocked', 'broken'];
 
 // The zone of api.hero(): the special part of the dungeon the hero is in.
 function hero_zone() {
-    const { u } = game;
-    return NH.In_endgame(u.uz) ? 'endgame' : on_level(u.uz, game.sanctum_level) ? 'sanctum'
-        : In_W_tower(u.ux, u.uy, u.uz) ? 'wizard_tower'
-        : NH.In_sokoban(u.uz) && !ext.branch() ? 'sokoban' : null;
+    const { ux, uy, uz } = game.u;
+    return NH.In_endgame(uz) ? 'endgame' : on_level(uz, game.sanctum_level) ? 'sanctum'
+        : In_W_tower(ux, uy, uz) ? 'wizard_tower'
+        : NH.In_sokoban(uz) && !ext.branch() ? 'sokoban' : null;
 }
 
 // Object `oid` in the chain `first` or inside a container of it: { obj,
@@ -145,7 +139,9 @@ function find_nested(first, oid, within = []) {
 // floor, buried, or with a monster.
 const level_object = (oid) => [game.invent, game.fobj, game.level.buriedobjlist,
     ...live_monsters().map((m) => m.minvent)].reduce((hit, first) => hit ?? find_nested(first, oid), undefined);
-const reweigh_containers = (within) => { for (let i = within.length - 1; i >= 0; i--) within[i].owt = Obj.weight(within[i]); };
+function reweigh_containers(within) {
+    for (const box of within.toReversed()) box.owt = Obj.weight(box);
+}
 // Take a located object out of whatever holds it; recompute enclosing
 // containers' weights innermost-first so outer containers see updated `owt`.
 function extract_object({ obj, within }) {
@@ -169,7 +165,7 @@ const map_pair = (at) => Array.isArray(at) && at.length === 2 && at.every(Number
 // NetHack object name): mksobj(otyp, FALSE, FALSE) skips random BUC/enchant/
 // box-init rolls, while `game.ext.making` tells mkobj.js to stamp `obj.mod_id`
 // onto the new instance before quantity, spe, and BUC overrides are applied.
-const BUC = { blessed: Obj.bless, cursed: Obj.curse, uncursed: async (obj) => { await Obj.unbless(obj); await Obj.uncurse(obj); } };
+const BUC = { blessed: Obj.bless, cursed: Obj.curse, async uncursed(obj) { await Obj.unbless(obj); await Obj.uncurse(obj); } };
 const with_making = (type, fn) => {
     game.ext.making = type?.id;
     return fn().finally(() => { delete game.ext.making; });
@@ -299,12 +295,12 @@ const OPERATIONS = {
     rn2: (_, n) => rn2(n),
     displayRn2: (_, n) => rn2_on_display_rng(n),
     pline: (_, text) => pline('%s', native_text(text)),
-    yn: (_, q) => {
+    yn(_, q) {
         restore_command_topline();
         // Modules ask again on repeat. Skip reading and recording queued replies.
         return Cmd.yn_function(native_text(q), 'yn', 'n', false);
     },
-    hero: (_, oid) => {
+    hero(_, oid) {
         const { u } = game;
         const view = {
             x: u.ux, y: u.uy, blind: Blind(), hallucinating: Hallucination(),
@@ -317,15 +313,15 @@ const OPERATIONS = {
         return view;
     },
     monsters: () => live_monsters().filter(canspotmon).map(monster_view),
-    monsterAt: (_, x, y) => {
+    monsterAt(_, x, y) {
         const mon = NH.isok(x, y) && m_at(x, y);
         return mon ? monster_view(mon) : null;
     },
-    objects_at: (_, x, y) => {
-        const newestFirst = obj_chain(game.fobj).filter(obj => obj.ox === x && obj.oy === y);
-        return newestFirst.map(object_view).reverse();
+    objects_at(_, x, y) {
+        return obj_chain(game.fobj).filter(obj => obj.ox === x && obj.oy === y)
+            .map(object_view).reverse();
     },
-    'monster.current': (mod, mid) => {
+    'monster.current'(mod, mid) {
         const mon = owned_monster(mod, mid);
         return mon ? { ...monster_view(mon), hp: mon.mhp, max_hp: mon.mhpmax } : null;
     },
@@ -333,7 +329,7 @@ const OPERATIONS = {
     // in exact row-major order (dy outer, dx inner), breaking ties in favor of
     // the earlier neighbor (`< bestDist`), forbidding diagonal doorway moves,
     // and leaving `mtrack` / traps / liquids untouched.
-    step: async (_, mid, x, y) => {
+    async step(_, mid, x, y) {
         const mon = live_monster(mid);
         if (!can_move_mon(mon)) return false;
         let best = null, bestDist = dist2(mon.mx, mon.my, x, y);
@@ -352,14 +348,14 @@ const OPERATIONS = {
         newsym(...best);
         return true;
     },
-    shove: async (_, mid, x, y) => {
+    async shove(_, mid, x, y) {
         const mon = live_monster(mid);
         if (!can_move_mon(mon) || NH.u_at(x, y) || (x === mon.mx && y === mon.my)
             || !map_pair([x, y]) || !goodpos(x, y, mon, 0)) return false;
         await rloc_to(mon, x, y);
         return true;
     },
-    moveObject: async (_, oid, x, y) => {
+    async moveObject(_, oid, x, y) {
         const obj = obj_chain(game.fobj).find((o) => o.o_id === oid);
         if (!obj || obj.where !== NH.OBJ_FLOOR || OC_NAME[obj.otyp] === 'boulder' || obj === game.uball || obj === game.uchain
             || !map_pair([x, y]) || !NH.ACCESSIBLE(game.level.at(x, y).typ)) return false;
@@ -370,12 +366,12 @@ const OPERATIONS = {
         newsym(x, y);
         return true;
     },
-    hurtle: (_, dx, dy, dist) => hurtle(dx, dy, dist, false),
+    hurtle: (_, dx, dy, dist) => Cmd.hurtle(dx, dy, dist, false),
     // To (x, y); or, with no square, to where an arrival from below would land.
     // place_lregion() writes its chosen spot into u.ux/u.uy, so we restore
     // `from` before teleds() so teleds() redraws the old square and handles
     // trap/ball/vision teardown cleanly (API.md Section 5, api.teleport).
-    teleport: async (_, x, y) => {
+    async teleport(_, x, y) {
         const { u } = game;
         if (x === undefined && y === undefined) {
             const from = [u.ux, u.uy], r = game.updest ?? {};
@@ -386,29 +382,29 @@ const OPERATIONS = {
             if (!placed) return false;
         } else {
             const typ = on_map(x, y).typ;
-            if ((!NH.ACCESSIBLE(typ) && !((typ === NH.POOL || typ === NH.MOAT) && ext.float_at(x, y))) || m_at(x, y)) return false;
+            if ((!NH.ACCESSIBLE(typ) && !(water(typ) && ext.float_at(x, y))) || m_at(x, y)) return false;
         }
         await teleds(x, y, 0);
         return true;
     },
     // The hero goes to another level at the end of the command, as a level
     // teleport takes him; deferred_goto() (do.js) lands him on `at`.
-    transfer: async (mod, levelId, message, at) => {
+    async transfer(mod, levelId, message, at) {
         const level = level_named(mod, levelId);
         check(!on_level(level, game.u.uz) && typeof message === 'string' && (at === undefined || map_pair(at)), 'bad transfer');
         if (game.ext.transfer) return false;
         game.ext.transfer = { at: at ?? null };
-        schedule_goto(level, 0, null, message ? native_text(message) : null);
+        Cmd.schedule_goto(level, 0, null, message ? native_text(message) : null);
         return true;
     },
-    passage: (_, text) => {
+    passage(_, text) {
         check(ext.isString(/^[ -~\n]{0,65536}$/)(text), 'bad passage');
         // A command's result is still on the tty when end_turn opens a window.
         restore_command_topline();
         return Cmd.dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(line => ext.wrap_text(line)));
     },
 
-    createObject: async (_, spec, x, y) => {
+    async createObject(_, spec, x, y) {
         if (x !== undefined) on_map(x, y);
         const artifact = ext.types.artifacts[spec.artifact];
         check(spec.artifact === undefined || artifact?.object.id === spec.id, `bad artifact "${spec.artifact}"`);
@@ -438,7 +434,7 @@ const OPERATIONS = {
     // Use up one of an object the hero carries unworn (wielded/quivered items
     // are unwielded by useup()), or on this level's floor, or inside a container
     // in either place.  A consumed module artifact becomes "kept" (CLEARED_ORIGINS).
-    consume: async (_, oid) => {
+    async consume(_, oid) {
         const held = find_nested(game.invent, oid), found = held ?? find_nested(game.fobj, oid);
         if (!found) return false;
         const { obj, within } = found, artifact = ext.artifact(obj);
@@ -454,17 +450,19 @@ const OPERATIONS = {
         if (artifact) Object.assign(_artiexist()[artifact.index], CLEARED_ORIGINS);
         return true;
     },
-    setLock: async (mod, oid, lock, known) => {
-        check(typeof lock === 'string' && Object.hasOwn(LOCKS, lock) && [undefined, null, true, false].includes(known), `bad lock "${lock}"`);
+    async setLock(mod, oid, lock, known) {
+        check(LOCKS.includes(lock) && [undefined, null, true, false].includes(known), `bad lock "${lock}"`);
         const obj = level_object(oid)?.obj, type = ext.obj(obj);
         if (!type?.box || !type.mods.has(mod.id)) return false;
-        Object.assign(obj, LOCKS[lock], known != null && { lknown: known ? 1 : 0 });
+        obj.olocked = Number(lock === 'locked');
+        obj.obroken = Number(lock === 'broken');
+        if (known != null) obj.lknown = Number(known);
         if (obj.where === NH.OBJ_INVENT) Invent.update_inventory();
         else if (obj.where === NH.OBJ_FLOOR) newsym(obj.ox, obj.oy);
         return true;
     },
     // The branch's prize, as Sokoban's bag or amulet is: one a game.
-    markPrize: (mod, oid) => {
+    markPrize(mod, oid) {
         const obj = level_object(oid)?.obj, prize = (game.context.achieveo ??= {});
         if (!obj || ext.branch()?.id !== mod.id || prize.soko_prize_oid || game.u.uachieved?.includes(NH.ACH_SOKO_PRIZE)) return false;
         Object.assign(prize, { soko_prize_oid: oid, soko_prize_otyp: obj.otyp, soko_prize_mod: obj.mod_id });
@@ -473,7 +471,7 @@ const OPERATIONS = {
     },
     // Send a floor object, loose or in a container, to another level of the
     // branch, as a trap door sends what falls through it.
-    sendObject: async (mod, oid, levelId) => {
+    async sendObject(mod, oid, levelId) {
         const level = level_named(mod, levelId, true), found = find_nested(game.fobj, oid);
         if (!found || on_level(level, game.u.uz)) return false;
         const { ox, oy } = found.within[0] ?? found.obj;
@@ -486,7 +484,7 @@ const OPERATIONS = {
 
     // Validate owned type, coordinates, and inventory specs before goodpos()
     // so blocked squares return null with 0 RNG; tamedog() runs before inventory.
-    'monster.create': async (mod, { id, peaceful, tame, inventory = [] }, x, y) => {
+    async 'monster.create'(mod, { id, peaceful, tame, inventory = [] }, x, y) {
         const mndx = monster_named(id)?.mndx;
         check(ext.mon(mndx)?.mods.has(mod.id), `bad monster ${id}`);
         on_map(x, y);
@@ -530,7 +528,7 @@ const OPERATIONS = {
     // Send the monster to (x, y) of another level via migrate_to_level(); if it
     // is already in migrating_mons, redirect its destination and exact landing
     // slot (mtrack[0].x = MIGR_EXACT_XY, mtrack[1] = { x, y }) in place.
-    'monster.transfer': async (mod, mid, levelId, x, y) => {
+    async 'monster.transfer'(mod, mid, levelId, x, y) {
         const level = level_named(mod, levelId), mon = owned_monster(mod, mid);
         const migrating = chain(game.migrating_mons, 'nmon').find((m) => m.m_id === mid && ext.mon(m.mnum)?.mods.has(mod.id));
         if (!map_pair([x, y]) || !(mon ?? migrating)) return false;
@@ -554,7 +552,7 @@ const OPERATIONS = {
     }),
     'monster.flee': with_owned_monster(async (mon, turns) => {
         if (!ext.intRange(turns, 1, 127)) return false;
-        await monflee(mon, turns, true, false);
+        await Makemon.monflee(mon, turns, true, false);
         return true;
     }),
     'monster.remove': with_owned_monster(async (mon, drop) => {
@@ -563,11 +561,11 @@ const OPERATIONS = {
         return true;
     }),
 
-    'map.getmap': (_, x, y) => {
+    'map.getmap'(_, x, y) {
         const loc = on_map(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
         for (const [k, bit] of Object.entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
         if (typ === NH.DOOR) flags.nodoor = bits === NH.D_NODOOR;
-        const stair = (typ === NH.STAIRS || typ === NH.LADDER) && stairway_at(x, y);
+        const stair = (typ === NH.STAIRS || typ === NH.LADDER) && Makemon.stairway_at(x, y);
         if (stair) flags.up = !!stair.up;
         return {
             glyph: display_glyph_number(loc.remembered_glyph ?? { cls: 'unexplored' }, loc),
@@ -583,7 +581,7 @@ const OPERATIONS = {
     // js/cmd.js _do_look_lookat() (farlook `;` reads level.mapdesc["x,y"]?.text unless
     // target.kind is in NOT_MAP_SYMBOLS), and js/ext_permute.js (hides mapdesc during
     // slide animation, shifts keys on commit).
-    'map.setDescription': async (_, x, y, text, color, glyph) => {
+    async 'map.setDescription'(_, x, y, text, color, glyph) {
         on_map(x, y);
         check(text !== null || (color == null && glyph == null), 'bad clear');
         const all = (game.level.mapdesc ??= {}), key = `${x},${y}`;
@@ -597,13 +595,13 @@ const OPERATIONS = {
     // Refusal order: (1) non-convertible terrain, (2) water holding hero/monster/
     // object/floatState, (3) already matching typ+doormask, (4) non-open-door
     // with hero or obstructed(x, y, true).  0 RNG.
-    'map.setStructure': async (_, x, y, kind) => {
+    async 'map.setStructure'(_, x, y, kind) {
         const loc = on_map(x, y);
         const [typ, doormask] = map_kind(STRUCTURES, kind);
         const occupied = !!m_at(x, y) || !!game.level.levelObjects[x]?.[y];
-        const here = NH.u_at(x, y), water = loc.typ === NH.POOL || loc.typ === NH.MOAT;
+        const here = NH.u_at(x, y);
         if (![...EDITABLE_TERRAIN, NH.SDOOR, NH.DOOR, NH.IRONBARS].includes(loc.typ)
-            || (water && (here || occupied || ext.float_at(x, y)))
+            || (water(loc.typ) && (here || occupied || ext.float_at(x, y)))
             || (loc.typ === typ && (loc.flags | 0) === doormask)
             || (kind !== 'open door' && (here || await obstructed(x, y, true)))) return false;
         const wall = (dx, dy) => NH.isok(x + dx, y + dy) && NH.IS_WALL(game.level.at(x + dx, y + dy).typ);
@@ -614,7 +612,7 @@ const OPERATIONS = {
         return true;
     },
     // Map a rectangle into the hero's memory, as premap_detect() maps a level.
-    'map.reveal': async (_, x1, y1, x2, y2) => {
+    async 'map.reveal'(_, x1, y1, x2, y2) {
         on_map(x1, y1);
         on_map(x2, y2);
         check(x1 <= x2 && y1 <= y2, 'bad rect');
@@ -624,19 +622,19 @@ const OPERATIONS = {
     },
     // Turn rock, floor, a wall or water into floor or water, with NetHack's
     // own consequences for whoever and whatever is there.
-    'map.setTerrain': async (_, x, y, kind) => {
+    async 'map.setTerrain'(_, x, y, kind) {
         const loc = on_map(x, y), typ = map_kind(TERRAIN, kind);
         if (!EDITABLE_TERRAIN.includes(loc.typ) || loc.typ === typ) return false;
         set_square(x, y, typ, 0, 0);
         game.vision_full_recalc = 1;
         if (typ !== NH.ROOM) await liquid_flow_(x, y, typ, t_at(x, y), null);
-        else if (NH.u_at(x, y)) await pooleffects(false);
+        else if (NH.u_at(x, y)) await Cmd.pooleffects(false);
         else if (m_at(x, y)) await minliquid(m_at(x, y));
         vision_recalc(0);
         newsym(x, y);
         return true;
     },
-    'map.canSee': async (_, x, y) => {
+    async 'map.canSee'(_, x, y) {
         on_map(x, y);
         if (game.vision_full_recalc) vision_recalc(0);
         return !!cansee(x, y);
@@ -645,7 +643,7 @@ const OPERATIONS = {
     // the source square (display only; display.js show_reflection/newsym/_flush_screen_repaint).
     // Cleared on level leave in js/do.js goto_level() right after `level_leave` hooks,
     // and rebuilt from `level.reflectionState` on Livesnap import by ext_host.js restore().
-    'map.reflect': async (_, sx, sy, tx, ty) => {
+    async 'map.reflect'(_, sx, sy, tx, ty) {
         on_map(sx, sy);
         on_map(tx, ty);
         game.ext.reflect[`${tx},${ty}`] = [sx, sy];
@@ -655,7 +653,7 @@ const OPERATIONS = {
         return occupied;
     },
     'map.permuteRectangles': (_, ...args) => permute_rectangles(...args),
-    'map.unreflect': async (_, tx, ty) => {
+    async 'map.unreflect'(_, tx, ty) {
         on_map(tx, ty);
         delete game.ext.reflect[`${tx},${ty}`];
         native_newsym(tx, ty);
@@ -663,7 +661,7 @@ const OPERATIONS = {
     },
 
     ...Object.fromEntries(DES_PLAIN.map((name) => [`des.${name}`, (_, ...args) => design_call(name, ...args)])),
-    'selection.area': (_, ...corners) => {
+    'selection.area'(_, ...corners) {
         // Selection needs the absolute origin but no temporary des coder.
         const restore = beginRuntimeDesign(false);
         try {
@@ -677,7 +675,7 @@ const OPERATIONS = {
     // An object of a module type is created through its `like` native name while
     // `game.ext.making` stamps `obj.mod_id`; `contents` runs while sp_lev's
     // container frame is pushed, then spo_pop_container() closes it.
-    'des.object': async (_, spec) => {
+    async 'des.object'(_, spec) {
         const type = ext.types.objects[spec?.id];
         const made = await with_making(type, () => design_call('object', native_spec(spec, type && OC_NAME[type.like])));
         const view = made.obj && object_view(made.obj);
@@ -687,7 +685,7 @@ const OPERATIONS = {
     },
     // A module monster resolves by its registered pmnames name; `inventory` runs
     // before spo_end_moninvent() (which calls m_dowear).
-    'des.monster': async (_, spec) => {
+    async 'des.monster'(_, spec) {
         const made = await design_call('monster', native_spec(spec, monster_named(spec?.id)?.name));
         const view = made.mtmp && monster_view(made.mtmp);
         if (made.hasCustomInvent && typeof spec?.inventory === 'function') {
@@ -696,7 +694,7 @@ const OPERATIONS = {
         }
         return view;
     },
-    'des.trap': async (_, spec) => {
+    async 'des.trap'(_, spec) {
         const building = inBuilder(), at = spec?.coord ?? [spec?.x, spec?.y];
         // maketrap replaces vl even when recreating an identical existing trap.
         const before = !building && !map_pair(at) && new Map(chain(game.ftrap, 'ntrap').map(t => [t, t.vl]));
@@ -707,10 +705,11 @@ const OPERATIONS = {
                 if (!before.has(t) || before.get(t) !== t.vl) newsym(t.tx, t.ty);
         }
     },
-    'des.map_description': (_, { x, y, text, glyph, color }) => {
-        const ax = x + (inBuilder() ? game.gx.xstart : 0), ay = y + (inBuilder() ? game.gy.ystart : 0);
-        on_map(ax, ay);
-        const key = `${ax},${ay}`;
+    'des.map_description'(_, { x, y, text, glyph, color }) {
+        x += inBuilder() ? game.gx.xstart : 0;
+        y += inBuilder() ? game.gy.ystart : 0;
+        on_map(x, y);
+        const key = `${x},${y}`;
         if ((game.level.mapdesc ??= {})[key]) throw new Error(`map_description: ${key} exists`);
         game.level.mapdesc[key] = ext_description(text, color, glyph);
     },
@@ -718,6 +717,34 @@ const OPERATIONS = {
 
 // Whether `name` is an operation, or a group of operations (api.map).
 export const ext_provides = (name) => Object.keys(OPERATIONS).some((known) => known === name || known.startsWith(`${name}.`));
+
+function missingApi(id, path) {
+    throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`);
+}
+
+// Catch recognizable API references before install, including simple aliases.
+// A computed property can escape this scan. The proxy in ext_api checks the
+// actual name when code reads it.
+const API_GROUPS = 'des|map|monster|selection|state';
+export function check_api_uses({ id, files }) {
+    const check = (key, group) => {
+        const name = group ? `${group}.${key}` : key;
+        if (!ext_provides(name)) missingApi(id, `api.${name}`);
+    };
+    for (const [path, src] of Object.entries(files)) {
+        if (path === 'module.json' || typeof src !== 'string') continue;
+        const matches = pattern => src.matchAll(new RegExp(pattern.replaceAll('$G', API_GROUPS), 'g'));
+        for (const [, name] of matches('\\bapi\\.((?:(?:$G)\\.)?\\w+)')) check(name);
+        for (const [, grp, key] of matches('\\bapi(?:\\.($G))?\\[[\'"](\\w+)[\'"]\\]')) check(key, grp);
+        for (const [, list, grp] of matches('\\{([^{}]*)\\}\\s*=\\s*api(?:\\.($G))?(?![.\\w])'))
+            for (const item of list.split(',')) {
+                const key = item.trim().split(/[:=\s]/)[0];
+                if (/^\w+$/.test(key)) check(key, grp);
+            }
+        for (const [, alias, grp] of matches('\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*api(?:\\.($G))?(?![.\\w])'))
+            for (const [, op] of matches(`\\b${alias}\\.((?:(?:$G)\\.)?\\w+)`)) check(op, grp);
+    }
+}
 
 // Guard the root and each namespace. Promise resolution probes "then" even
 // on an ordinary object, so that lookup must be allowed to miss.
@@ -727,7 +754,7 @@ export function ext_api(mod) {
         get(obj, prop) {
             if (Object.hasOwn(obj, prop)) return obj[prop];
             if (typeof prop === 'string' && prop !== 'then')
-                throw new ext.ExtensionError(`extension ${moduleId}: it uses ${prefix}.${prop}, which this host does not provide`);
+                missingApi(moduleId, `${prefix}.${prop}`);
         },
     });
     const api = {};

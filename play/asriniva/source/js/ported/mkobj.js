@@ -2560,7 +2560,10 @@ export function add_to_minv(mon, obj)
     let otmpAddress = C.stackAlloc(8);
     if (Number(C.i32(C.field(C.cell(objAddress, "struct obj *").value, "obj", "where").value) != 0)) C.variadic(25, C.literal("add_to_minv: obj where=%d, not free"), C.i32(C.field(C.cell(objAddress, "struct obj *").value, "obj", "where").value));
     /* merge if possible */
-    for ((C.cell(otmpAddress, "struct obj *").value = C.field(mon, "monst", "minvent").value); C.cell(otmpAddress, "struct obj *").value; (C.cell(otmpAddress, "struct obj *").value = C.field(C.cell(otmpAddress, "struct obj *").value, "obj", "nobj").value)) if (C.merged(otmpAddress, objAddress)) return 1;
+    for ((C.cell(otmpAddress, "struct obj *").value = C.field(mon, "monst", "minvent").value); C.cell(otmpAddress, "struct obj *").value; (C.cell(otmpAddress, "struct obj *").value = C.field(C.cell(otmpAddress, "struct obj *").value, "obj", "nobj").value)) if (C.merged(otmpAddress, objAddress)) {
+        C.builderInventoryMerge?.(obj, C.cell(otmpAddress, "struct obj *").value);
+        return 1;
+    }
 
     /* obj merged and then free'd */
     /* else insert; don't bother forcing it to end of chain */

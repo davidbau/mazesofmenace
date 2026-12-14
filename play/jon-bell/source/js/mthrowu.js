@@ -1,11 +1,10 @@
-import ext from './ext.js';
+import { ext, stateValue } from './runtime.js';
 // mthrowu.js — C ref: mthrowu.c.
 // Phase II Livesnap & Extension hooks (FIELDS.md 12.2, API.md Section 3):
 //   - `mtoss_annoy_move()` exposes the returning-weapon message cooldown for
 //     js/livesnap_history.js `HISTORY.returningWeaponMessageCooldownMove` (`moduleStatic()`).
 //   - `ext.attack_refused()` checks `attack_monster` / `hero_attack_monster`.
 import { nh_delay_output } from './animframes.js';
-import { stateValue } from './state.js';
 import { exercise } from './attrib.js';
 import { ACID_RES, A_CON, A_STR, IS_OBSTRUCTED, KILLED_BY_AN, LAVAWALL, OBJ_DELETED, W_WEP, isok } from './const.js';
 import { losehp } from './hack.js';

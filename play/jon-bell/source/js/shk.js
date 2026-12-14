@@ -1,4 +1,4 @@
-import ext, { material, Is_container } from './ext.js';
+import { NH, ext, material, Is_container, stateRoot } from './runtime.js';
 // @ts-nocheck
 // shk.js — Shopkeeper AI and commerce.
 // C ref: nethack-c/src/shk.c
@@ -11,7 +11,6 @@ import { y_monnam as y_monnam_shk, a_monnam } from './do_name.js';
 import { growl, yelp } from './sounds.js';
 import { pronoun_gender } from './mondata.js';
 import { game } from './gstate.js';
-import stateRoot from './state.js';
 import { x_monnam as x_monnam_shk } from './do_name.js';
 import { locomotion } from './mondata.js';
 import { ARTICLE_THE as ARTICLE_THE_SHK, ANY_SHOP, Upolyd } from './const.js';
@@ -80,7 +79,6 @@ import { getpos } from './getpos.js';
 import { um_dist } from './apply.js';
 import { carrying, count_unpaid, currency, merge_choice } from './invent.js';
 import { getobj, show_obj_syms } from './invent.js';
-import * as NH from './const.js';
 import { record_achievement } from './insight.js';
 import { dropy, obj_no_longer_held } from './do.js';
 import { dbase_display_window as dbase_display_window_cmd } from './cmd.js';
@@ -4862,7 +4860,7 @@ export async function alter_cost(obj, amt) {
  * and re-prices the entries whose object is of type oindx (or any gem when
  * oindx is STRANGE_OBJECT).  Called by o_init.c discover_object (:489) and
  * undiscover_object (:521).  RNG-free. */
-export function repriceIdentifiedGemBillEntries(oindx) {
+export function gem_learned(oindx) {
     for (let shkp = next_shkp(game.fmon, true); shkp;
          shkp = next_shkp(shkp.nmon, true)) {
         const eshkp = ESHK(shkp);

@@ -27,10 +27,12 @@ const leaves = new WeakMap();
 const leafImages = new WeakMap();
 let pristine = null;
 
-/** Declare module-level state.  A container that is never reassigned needs no
- *  `set`: it keeps its identity and is refilled in place. */
-export default function stateRoot(get, set) {
-    roots.push({ get, set });
+/** Register a getter and setter for reassignable state, or pass fixed
+ *  containers directly. Undo refills each fixed container in place. */
+export default function stateRoot(...args) {
+    const [get, set] = args;
+    if (typeof get === 'function') roots.push({ get, set });
+    else for (const container of args) roots.push({ get: () => container });
 }
 
 export { stateRoot };
@@ -80,20 +82,17 @@ const storedImages = new WeakSet();
 // Inactive levels are independent checkpoint images. Copy one before exposing it
 // to game code; all Map reads that expose values go through get(). Capturing
 // history uses raw entries so it can retain images without materializing them.
+// Only captureState adds to storedImages. A normal set() writes a live
+// entry, so replacing or deleting a level also ends its deferred restore.
 class StoredLevels extends Map {
-    pending = new Set();
-    defer(key, image) { super.set(key, image); this.pending.add(key); }
     get(key) {
         let entry = super.get(key);
-        if (this.pending.delete(key)) {
+        if (storedImages.has(entry)) {
             entry = cloneGraph(entry, startPass(true));
             super.set(key, entry);
         }
         return entry;
     }
-    set(key, entry) { this.pending.delete(key); return super.set(key, entry); }
-    delete(key) { this.pending.delete(key); return super.delete(key); }
-    clear() { this.pending.clear(); super.clear(); }
     *entries() { for (const key of super.keys()) yield [key, this.get(key)]; }
     *values() { for (const key of super.keys()) yield this.get(key); }
     [Symbol.iterator]() { return this.entries(); }
@@ -118,12 +117,13 @@ const sameFields = (value, keys, image) => keys.length === image.keys.length
 // Compare bytes to preserve signed zero and NaN payloads. Only captures
 // can reuse an old image. Restore needs writable storage and seeds the
 // next comparison with the image we just restored.
-// A sparse array distinguishes a hole from an explicit undefined.
-// Byte views are dense, so only their contents need comparison.
-function sameElements(a, b, sparse = false) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++)
-        if (!Object.is(a[i], b[i]) || (sparse && (i in a) !== (i in b))) return false;
+// Read the length once and keep byte loads separate from array loads.
+// Only sparse rows distinguish holes from explicit undefined.
+function sameElements(a, b, sparse) {
+    let i = a.length;
+    if (i !== b.length) return false;
+    while (i--)
+        if (sparse ? !Object.is(a[i], b[i]) || (i in a) !== (i in b) : a[i] !== b[i]) return false;
     return true;
 }
 const byteView = v => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
@@ -151,10 +151,13 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = copies._live, els
             }
         }
         const clone = value[CLONE];
-        if (clone) return clone(value, copies, copyOf, detached);
         const previous = capture && leaves.get(value);
         const leaf = !capture && !detached && leafImages.get(value);
-        if (leaf) {
+        if (clone) {
+            copy = clone(value, copies, copyOf, detached);
+            // Save copies walk every field, including the whole location grid.
+            if (detached) pending.push(copy);
+        } else if (leaf) {
             copy = Array.isArray(value) ? value.slice() : { ...value };
             leaves.set(copy, leaf);
         } else if (capture && Array.isArray(value) && value.length >= 16 && value.every(scalar)) {
@@ -275,7 +278,7 @@ export function captureState() {
     // this level, so it must join `copies` instead of being frozen.
     if (store) for (const [ledger, entry] of Map.prototype.entries.call(store)) {
         let copy = entry;
-        if (!(store instanceof StoredLevels && store.pending.has(ledger))) {
+        if (!storedImages.has(entry)) {
             if (frozen.has(entry)) copy = twin.get(entry).other;
             else {
                 const own = new Map();
@@ -328,8 +331,7 @@ export function applyState(snapshot) {
     for (const [ledger, entry] of stored ?? []) {
         const live = twin.get(entry)?.other;
         if (frozen.has(live)) levels.set(ledger, live);
-        else if (storedImages.has(entry)) levels.defer(ledger, entry);
-        else levels.set(ledger, cloneGraph(entry, copies));
+        else levels.set(ledger, storedImages.has(entry) ? entry : cloneGraph(entry, copies));
     }
     roots.forEach((root, i) => root.set?.(state.roots[i]));
     startPass(); // release obsolete frozen pairs without materializing stored images

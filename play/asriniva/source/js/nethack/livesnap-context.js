@@ -206,9 +206,14 @@ export function writeContext(env, global, entities) {
         if(!node)throw Error('Missing '+key+' while installing command context');
         return node;
     };
+    function liveObject(ref){
+        const obj=resolve('objects',ref);
+        if(obj.where===9)throw Error('Deleted object in Livesnap command context');
+        return obj;
+    }
     function restoreOccupation(node,field,ref){
         const scope=ref?.$ref.split('#')[0];
-        node[field]=scope && scope!==global.hero.level && scope!=='global'?0:resolve('objects',ref);
+        node[field]=scope && scope!==global.hero.level && scope!=='global'?0:liveObject(ref);
         node.o_id=id(ref?.$ref);
     }
     const lock=G('gx').xlock,attempt=s.lockAttempt;
@@ -217,7 +222,7 @@ export function writeContext(env, global, entities) {
     const door=attempt?.door??(legacy?.kind==='door'?legacy.position:null);
     if (attempt && !box && !door && !attempt.usedTurns) throw Error('Invalid Livesnap empty lock attempt');
     if (door && (door[0]<1 || door[0]>=80 || door[1]<0 || door[1]>=21)) throw Error('Invalid Livesnap lock door position');
-    lock.box=resolve('objects',box);
+    lock.box=liveObject(box);
     lock.door=door?G('svl').level.locations[door[0]][door[1]]:0;
     lock.usedtime=attempt?.usedTurns??0;
     scalars(lock,attempt??{},{successChance:'chance'});

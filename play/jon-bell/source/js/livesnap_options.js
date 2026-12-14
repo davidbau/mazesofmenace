@@ -51,9 +51,8 @@ export const option = (name, codec = C.bool) => {
 /** Match a schema boolean wire name to a DOSET_BOOLS option via snake_case, lowercase, or common prefix/suffix rules. */
 export const autoOption = (wire, node) => {
     if (node.type !== 'boolean') return null;
-    const match = [C.snakeCase(wire), wire.toLowerCase(),
-        wire.replace(/(?:Command)?Enabled$/, '').toLowerCase(), wire.replace(/^use|^show/, '').toLowerCase()]
-        .find(name => optionRows.has(name));
+    const plain = wire.replace(/^use|^show|(?:Command)?Enabled$/, '').toLowerCase();
+    const match = [C.snakeCase(wire), plain].find(name => optionRows.has(name));
     return match ? option(match) : null;
 };
 const RENAMED_OPTIONS = C.mapEntries(Object.entries({
@@ -106,7 +105,6 @@ const AUTOPICKUP_EXCEPTION = C.mapped('autopickupException', {
     pattern,
     action: ['grab', [true, false]],
 }, C.direct);
-const emptyAsNull = codec => ({ enc: codec.enc, dec: (w, ctx) => w.length ? codec.dec(w, ctx) : null });
 // Supplied Linux records can use GNU ERE syntax. importPortableSave
 // selects this mode when the private tty extension is absent.
 export const compileRulePattern = (p, ctx) => {
@@ -149,7 +147,7 @@ const commandBindings = {
 const AUTOCOMPLETE = 0x0002, AUTOCOMP_ADJ = 0x2000;
 const commandAutocompletions = C.orderedSet({
     enc: () => EXTCMDLIST.filter(command => command.flags & AUTOCOMP_ADJ)
-        .map(command => ({ command: command.name, enabled: !!(command.flags & AUTOCOMPLETE) })),
+        .map(({ name, flags }) => ({ command: name, enabled: !!(flags & AUTOCOMPLETE) })),
     dec: w => {
         for (const { command, enabled } of w) Commands.parseautocomplete(command, enabled);
     },
@@ -196,6 +194,6 @@ export const GAMEPLAY_FLAGS = C.mapped('gameplayFlags', {
     runDisplayMode: 'runmode', disclosurePolicy: ['end_disclose', disclosurePolicy],
     directionKeyLayout: ['.iflags', directionKeyLayout], menuInvertBehavior: '.iflags.menuinvertmode',
     previousMessageDisplay: ['.iflags.prevmsg_window', [...'scfr']],
-    autopickupExceptions: ['.apelist', emptyAsNull(C.listOf(C.record(AUTOPICKUP_EXCEPTION)))],
+    autopickupExceptions: ['.apelist', C.listOf(C.record(AUTOPICKUP_EXCEPTION), { emptyAsNull: true })],
     messageRules: ['.msgtypes', C.listOf(messageRule)], commandBindings, commandAutocompletions,
 }, { booleans: C.bool, prefix: 'flags.', auto: autoOption });

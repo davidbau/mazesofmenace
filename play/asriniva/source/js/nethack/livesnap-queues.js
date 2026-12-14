@@ -58,7 +58,7 @@ export function validateTimers(global, levels, currentLevel) {
             const [scope,objectId]=timer.target.$ref?.split('#/entities/objects/')??[];
             owner=!scope || scope==='global' ? global : owners.get(scope);
             const object=owner?.entities.objects?.[objectId];
-            if(!object)throw TypeError('Invalid Livesnap timer object for '+id);
+            if(!object || object.placement.kind==='deleted')throw TypeError('Invalid Livesnap timer object for '+id);
             counts.set(object,(counts.get(object)??0)+1);
         }else{
             owner=owners.get(timer.target.level);
@@ -90,7 +90,8 @@ export function validateLights(global, levels, currentLevel) {
             if(part!==global || light.target || id!=='light:hero')throw TypeError('Invalid Livesnap hero light '+id);
         }else{
             const [owner,kind,target]=light.target?.$ref.split(/#\/entities\/|\//)??[];
-            if((owner||part.partId)!==part.partId || !['objects','monsters'].includes(kind) || id!=='light:'+target)
+            if((owner||part.partId)!==part.partId || !['objects','monsters'].includes(kind) || id!=='light:'+target
+                || (kind==='objects' && part.entities.objects?.[target]?.placement.kind==='deleted'))
                 throw TypeError('Invalid Livesnap light target for '+id);
         }
         const ledger=part===global || part.levelId===currentLevel ? 0 : part.identity.ledger;

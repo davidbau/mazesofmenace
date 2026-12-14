@@ -204,7 +204,7 @@ export function container_at(x, y, countem) {
     let containerCount = 0;
 
     for (let cobj = lobj; cobj; cobj = cobj.nexthere) {
-        if (ext.isContainer(cobj)) {
+        if (Is_container(cobj)) {
             containerCount++;
             if (!countem)
                 break;
@@ -595,7 +595,7 @@ async function doloot_core() {
                 const containers = [];
                 for (let cobj = g.level?.levelObjects?.[cc.x]?.[cc.y];
                      cobj; cobj = cobj.nexthere) {
-                    if (ext.isContainer(cobj))
+                    if (Is_container(cobj))
                         containers.push(cobj);
                 }
                 const menuItems = [];
@@ -636,7 +636,7 @@ async function doloot_core() {
                 let cobj = lvlObjs?.[cc.x]?.[cc.y] ?? null;
                 while (cobj) {
                     const nobj = cobj.nexthere;
-                    if (ext.isContainer(cobj)) {
+                    if (Is_container(cobj)) {
                         anyfound = true;
                         const ref = { obj: cobj };
                         timepassed |= await do_loot_cont(ref, 1, 1);
@@ -1266,7 +1266,7 @@ function _pu_loot_subclass(obj, discovered) {
         if (obj.dknown && discovered
             && (t === 220 || t === 252))
             return 2;
-        if (ext.isContainer(obj)) return 1;
+        if (Is_container(obj)) return 1;
         return ((t >= 247 && t <= 251) || t === 253 || t === 254
                 || (t >= 256 && t <= 258) || t === 252) ? 3 : 4;
     }
@@ -2960,8 +2960,7 @@ export async function dotip() {
             /* C pickup.c:3605 if (!Is_container(cobj)) */
             if (!Is_container(cobj))
                 continue;
-            const target_count = await count_tip_targets(cobj);
-            const prompt_part2 = ` here, tip it${target_count ? ''
+            const prompt_part2 = ` here, tip it${await has_tip_target(cobj) ? ''
                 : ` onto the ${surface(cobj.ox, cobj.oy)}`}?`;
             const query = await safe_qbuf_invent('', 'There is ', prompt_part2,
                 cobj, doname, ansimpleoname, 'container');
@@ -3051,21 +3050,22 @@ function tip_target_candidate(box, otmp) {
         && !(typ === 220 && otmp.dknown && game._oc_name_known?.[typ]);
 }
 
-/* tipcontainer_gettarget() looppass 0: count the eligible tip targets other
- * than the floor. */
-async function count_tip_targets(box) {
-    let hands = null, count = 0;
-
-    for (let o = game.invent; o; o = o.nobj) {
-        if (!tip_target_candidate(box, o)) continue;
-        if (hands === null) hands = await u_handsy(); /* might issue message */
-        if (hands && !(o.olocked && o.lknown)) count++;
+// Both the prompt and menu only need to know whether the floor is the
+// sole choice. Check hands once on the first candidate, even if locked,
+// because u_handsy can print a message before the menu opens.
+async function has_tip_target(box) {
+    let hands;
+    for (let obj = game.invent; obj; obj = obj.nobj) {
+        if (!tip_target_candidate(box, obj)) continue;
+        hands ??= await u_handsy();
+        if (!hands) return false;
+        if (!(obj.olocked && obj.lknown)) return true;
     }
-    return count;
+    return false;
 }
 
 async function _tip_target_destination(box) {
-    if (!await count_tip_targets(box))
+    if (!await has_tip_target(box))
         return { cancelled: false, target: null }; /* nothing but the floor */
     /* C tipcontainer_gettarget() builds the menu before tipcontainer_checks()
      * marks the source known.  That ordering is observable: a freshly wished

@@ -1559,7 +1559,7 @@ function term_end_raw_bold()
 function term_end_color()
 {
     
-    xputs(C.nh_HE);
+    if (!C.shadowColorsOnly) xputs(C.nh_HE);
                     
     nomux_end_fg();
     nomux_end_attr();
@@ -1571,6 +1571,7 @@ function term_start_color(color)
     color=C.int(color);
                     
     nomux_set_fg(color);
+    if (C.shadowColorsOnly) return;
       
     if (color == C.NO_COLOR)
         xputs(C.nh_HE); /* inline term_end_color() */

@@ -3,7 +3,7 @@
 //
 // For browser play, see nethack.js.
 import { game, resetGame } from './gstate.js';
-import { resetState } from './state.js';
+import { resetState, ext } from './runtime.js';
 import { init_symbols, get_othersym, SYM_OFFSETS } from './symbols.js';
 import { vfsDeleteFile, vfsReadFile } from './storage.js';
 import { savefile_name, SAVE_TRUNCATED } from './save.js';
@@ -11,7 +11,6 @@ import { initRng, enableRngLog, getRngLog, pushRngLogEntry } from './rng.js';
 import { newgame, report_config_errors, moveloop_core, _flushTrailingWorldBlock } from './allmain.js';
 import { FF_FAITHFUL, register_trap_fns } from './fastforward.js';
 import { parseNethackrc, init_fruit_chain } from './options.js';
-import ext from './ext.js';
 import { sf_init } from './sfbase.js';
 import { reset_commands, update_rest_on_space } from './cmd.js';
 import { set_configfile_for_session } from './cfgfiles.js';
@@ -498,6 +497,9 @@ export class NethackGame {
     _installCaptureHook() {
         const nhGame = this;
         game._nomuxRawEmitHook = nomuxRawEmitApply;
+        // Only ordinary frames need conversion. Keep one result per hook
+        // so repeated input waits can share it even after capture trimming.
+        let lastOutput, lastText;
         game._preNhgetchHook = () => {
             const keyIdx = nhGame._nhgetchCount++;
             // Keep diagnostics tied to the exact input boundary that produced
@@ -642,12 +644,11 @@ export class NethackGame {
                  * first): ^X titles " Fran  ois the Wizard's attributes:". */
                 const rawFrame = raw_term_active() && (game._screen_output || '') === raw_term_screen();
                 const output = game._screen_output || '';
-                if (nhGame._captureRaw !== output || nhGame._captureIsRaw !== rawFrame) {
-                    nhGame._captureRaw = output;
-                    nhGame._captureIsRaw = rawFrame;
-                    nhGame._captureText = rawFrame ? output : output.replace(/[\x80-\xff]/g, '\x1b[1C');
+                if (!rawFrame && output !== lastOutput) {
+                    lastOutput = output;
+                    lastText = output.replace(/[\x80-\xff]/g, '\x1b[1C');
                 }
-                nhGame._screens.push(nhGame._captureText);
+                nhGame._screens.push(rawFrame ? output : lastText);
                 nhGame._cursors.push(game._rawCursorFrozen ? game._rawCursorFrozen.slice()
                     : disp ? [disp.cursorCol ?? 0, disp.cursorRow ?? 0, 1] : null);
             }

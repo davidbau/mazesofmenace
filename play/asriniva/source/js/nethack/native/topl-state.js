@@ -86,11 +86,11 @@ export function createNativeToplState(environment, layouts, services, owner) {
     const svm = views.record('struct instance_globals_saved_m', environment.requireGlobal('svm'));
     const historyStorage = {
         moves: [],
-        pendingMove: null,
-        startLine() { this.pendingMove = String(svm.moves); },
+        pending: null,
+        startLine() { this.pending = {move: String(svm.moves)}; },
         commitLine(index, checkpoint) {
-            this.moves[index] = this.pendingMove;
-            if (!checkpoint) this.pendingMove = null;
+            if (index !== null) this.moves[index] = this.pending?.move ?? null;
+            if (!checkpoint) this.pending = null;
         },
         slot(index, length) {
             return index >= 0 && index < maxRows && length <= capacity ? base + index * capacity :

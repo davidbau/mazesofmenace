@@ -2,6 +2,15 @@ import { createNativeRecordViews } from "./native/record-views.js";
 import registry from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { isaac64_init } from '../isaac64.js';
 
+// Portable rulesets and glyphs are JSON records. Object key order is immaterial.
+export function sameJson(a, b) {
+    if (Object.is(a, b)) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object'
+        || Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && sameJson(a[k], b[k]));
+}
+
 export const enums = registry.enums;
 const enumTables = Object.fromEntries(Object.entries(enums).map(([group, rows]) => [group, {
     byIndex: new Map(rows.map(row => [row.cValue ?? row.cIndex, row])),

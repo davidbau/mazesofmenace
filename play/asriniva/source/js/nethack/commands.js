@@ -62,13 +62,15 @@ export function enableCommands(environment, layouts) {
         const changes = environment.commandBindingChanges ??= new Map();
         const prior = changes.get(key), layout = environment.commandBindingLayout(key);
         const active = previous ? Number(ctypes.getField('Cmd_bind', previous, 'cmd', 'struct ext_func_tab *')) : 0;
-        const original = prior && (layout === prior.layout || active === prior.command) ? prior.original : active;
+        // rest_on_space can replace Space's command without changing its layout.
+        const original = prior && (active === prior.command || (key !== 32 && layout === prior.layout)) ? prior.original : active;
         // Layout changes can remove a default key or leave it in an empty slot.
         // In either case the new binding may be out of stock order until removed.
         const moved = command && (prior?.moved || (!previous && original)
             || (!active && environment.alternateCommandBindings?.has(key)));
         // A Y/Z or keypad layout change can leave a custom command as the original binding.
-        if (original !== command || moved
+        // A cleared Z key still overrides its stock command on reload after a Y/Z swap.
+        if (original !== command || moved || (!command && [26,90,122].includes(key))
             || (layout === 'keypad' && viDirections.includes(key) && command !== (environment.alternateCommandBindings?.get(key) ?? 0))
             || (command && [25,26,49,50,51,52,54,55,56,57,89,90,121,122].includes(key)
                 && ctypes.getField('ext_func_tab', command, 'key', 'uchar') !== key))

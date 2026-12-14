@@ -1412,7 +1412,7 @@ export function term_end_raw_bold()
 
 export function term_end_color()
 {
-    C.callLocal(xputs, C.nh_HE);
+    if (!C.shadowColorsOnly) C.callLocal(xputs, C.nh_HE);
 
     C.callLocal(nomux_end_fg,);
     C.callLocal(nomux_end_attr,);
@@ -1423,6 +1423,7 @@ export function term_start_color(color)
     color = C.int(color);
 
     C.callLocal(nomux_set_fg, color);
+    if (C.shadowColorsOnly) return;
 
     if (color == C.NO_COLOR)
         C.callLocal(xputs, C.nh_HE); /* inline term_end_color() */

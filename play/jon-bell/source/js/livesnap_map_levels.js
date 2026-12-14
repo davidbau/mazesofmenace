@@ -281,11 +281,11 @@ export const LEVEL_MEMORY = C.mapped('levelMemory', {
     features: ['feat', {
         fountains: 'nfount', sinks: 'nsink', altars: 'naltar', thrones: 'nthrone', graves: 'ngrave',
         trees: 'ntree', shops: 'nshop', temples: 'ntemple',
-        altarAlignment: ['msalign', C.orNull(C.choice([null, 'chaotic', 'neutral', 'lawful']))],
-        shopType: ['shoptype', C.orNull(shopType)],
+        altarAlignment: ['msalign', C.orNull(C.choice([null, 'chaotic', 'neutral', 'lawful']), 0)],
+        shopType: ['shoptype', C.orNull(shopType, 0)],
     }, C.direct],
     flags: ['flags', C.record(LEVEL_MEMORY_FLAGS)],
-    customName: 'custom', knownBranch: ['br.id', C.orAbsent(C.prefixed('branch'))],
+    customName: 'custom', knownBranch: ['br.id', C.orNull(C.prefixed('branch'))],
     finalRestingPlaces: ['final_resting_place', cemetery],
     rooms: ['msrooms', {
         enc: rooms => Object.entries(rooms ?? {}).flatMap(([slot, room]) => room?.seen || room?.untended

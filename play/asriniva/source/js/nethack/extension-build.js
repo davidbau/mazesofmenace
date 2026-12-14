@@ -58,7 +58,9 @@ function entityType(installed,nativeTypes,name,values,label = name) {
 
 function placeWithContents(env,L,op,label,installed,onClose) {
     const priorEntity = env.builderEntity, priorClose = env.deferBuilderClose;
-    let created, close, room;
+    let created, close, room, mergedFrom, mergedInto;
+    const priorMerge = env.builderInventoryMerge;
+    if (op.name === 'object') env.builderInventoryMerge = (from, into) => { mergedFrom = from; mergedInto = into; };
     env.builderEntity = (kind,ptr) => { if (kind === op.name && ptr) created = ptr; };
     env.deferBuilderClose = (release,ptr,getTypeName) => {
         if (!op.hasContents || (op.name === 'region') !== !!ptr) return false;
@@ -67,11 +69,11 @@ function placeWithContents(env,L,op,label,installed,onClose) {
         return true;
     };
     try { executeLua(env,L,op.source,label); }
-    finally { env.builderEntity = priorEntity; env.deferBuilderClose = priorClose; }
+    finally { env.builderInventoryMerge = priorMerge; env.builderEntity = priorEntity; env.deferBuilderClose = priorClose; }
     if (op.hasContents) onClose(close);
     if (op.name === 'region') return room;
     if (!created) return null;
-    const view = env.builderEntityView(op.name,created);
+    const view = env.builderEntityView(op.name,created === mergedFrom ? mergedInto : created);
     if (op.type) installed.setEntityType(op.name,view.oid ?? view.mid,op.type);
     return view;
 }
