@@ -182,7 +182,8 @@ export function optionLines(env,counter,writer) {
         try {
             env.resolve(writer)(at);
             const str=env.ctypes.getField('struct strbuf',at,'str','char *');
-            return str?env.memory.readString(Number(str)).trimEnd().split('\n'):[];
+            // Status titles can contain newlines. The parser lowercases selectors, keeping directive names distinct.
+            return str?env.memory.readString(Number(str)).trimEnd().split(/\n(?=OPTIONS=|AUTOCOMPLETE=)/):[];
         } finally {env.resolve('strbuf_empty')(at);}
     });
 }
@@ -308,18 +309,22 @@ export function readOptions(env, extensions, toggles) {
         const rows=out.commandBindings??=[];
         rows.push({key,command:savePattern(bytes,extensions,bindingBytesExtension,rows.length)});
     };
-    for(const line of optionLines(env,'count_bind_keys','get_changed_key_binds')){
-        const match=/^BIND=(.+?):([^:(]+(?:\(.*\))?)$/.exec(line);
-        if(!match)throw Error('Unrepresentable command binding '+line);
-        addBinding(match[1],match[2]);
-    }
-    if(env.alternateCommandBindings?.size || env.commandBindingChanges?.size)env.transport.scoped(()=>{
+    if(env.alternateCommandBindings?.size || env.commandBindingChanges?.size || env.resolve('count_bind_keys')())env.transport.scoped(()=>{
         const buf=env.transport.stackAlloc(128), fields=cmdAbi.records.Cmd_bind.fields;
         const commandFields=cmdAbi.records.ext_func_tab.fields, view=env.memory.view;
         const pointer=at=>Number(view.getBigUint64(at,true));
-        const active=new Map(), keys=[];
+        const nameOf=cmd=>cmd ? env.memory.readString(pointer(cmd+commandFields.ef_txt.offset)) : 'nothing';
+        const keyOf=byte=>env.memory.readString(Number(env.resolve('key2txt')(byte,buf)));
+        const active=new Map(), keys=[], present=new Uint8Array(256);
         for(let at=Number(G('gc').Cmd.cmdbinds);at;at=pointer(at+fields.next.offset)){
             const byte=view.getUint8(at+fields.key.offset), command=pointer(at+fields.cmd.offset);
+            present[byte]=1;
+            // Match get_changed_key_binds without splitting a parameter at embedded newlines.
+            if(command && view.getUint8(at+fields.userbind.offset) && view.getUint8(command+commandFields.key.offset)!==byte){
+                const param=pointer(at+fields.param.offset);
+                addBinding(keyOf(byte),nameOf(command)+(view.getUint32(command+commandFields.flags.offset,true)&16384
+                    ? '('+(param ? env.memory.readString(param) : '(null)')+')' : ''));
+            }
             if(!command){
                 // Rebinding an empty Space slot keeps its position in the changed-key menu.
                 if(byte===32){keys.push(byte);continue;}
@@ -331,8 +336,13 @@ export function readOptions(env, extensions, toggles) {
             keys.push(byte);
             if(byte<128 || command)active.set(byte,at);
         }
+        for(let at=env.requireGlobal('extcmdlist');pointer(at+commandFields.ef_txt.offset);at+=cmdAbi.records.ext_func_tab.size){
+            const byte=view.getUint8(at+commandFields.key.offset);
+            if(byte && !present[byte])addBinding(keyOf(byte),'nothing');
+        }
         const tracked=new Map(env.commandBindingChanges);
-        const nameOf=cmd=>cmd ? env.memory.readString(pointer(cmd+commandFields.ef_txt.offset)) : 'nothing';
+        // Space already has its live binding and rest_on_space backup. Only explicit removal needs tracking.
+        if(tracked.get(32)?.command)tracked.delete(32);
         const remember=(kind,byte,command,change,swapped=false)=>{
             const state=extensions[coveredBindingsExtension]??={};
             (state[kind]??=[]).push({byte,command,...change.original!==undefined&&{original:nameOf(change.original),layout:change.layout},
@@ -425,7 +435,7 @@ export function readOptions(env, extensions, toggles) {
             } else if(!zKeys.includes(byte) && !env.alternateCommandBindings?.has(byte) && !(byte===32 && f.rest_on_space)
                 && !(i.num_pad ? keypadDirections.includes(byte&127) || (byte===176 && (i.num_pad_mode&1))
                     : viDirections.includes(byte) || !(i.num_pad_mode&1) && northwestKeys.includes(byte)))continue;
-            const key=env.memory.readString(Number(env.resolve('key2txt')(byte,buf)));
+            const key=keyOf(byte);
             if(!out.commandBindings?.some(binding=>binding.key===key))
                 addBinding(key,command);
         }

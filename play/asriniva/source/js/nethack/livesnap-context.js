@@ -19,31 +19,37 @@ function travelCursorFromHistory(context, history, env, move) {
     const pending=history.pendingMessage, travel=repeat?.[0]?.command==='travel';
     const question='Where do you want to travel to?', answer='You are already here.';
     const hidden=text=>env.resolve('msgtype_type')(env.services.literal(text),0)===2;
-    if (travel && pending && hidden(answer)) {
-        if (pending.move===String(move) && pending.text.startsWith(question)) return true;
-        if (hidden(question)) {
-            const u=gameGlobals(env)('u','struct you');
-            if (pending.move===String(move) || (u.ux===u.ux0 && u.uy===u.uy0)) return true;
-        }
+    if (travel && pending && hidden(answer) && hidden(question)) {
+        const u=gameGlobals(env)('u','struct you');
+        if (pending.move===String(move) || (u.ux===u.ux0 && u.uy===u.uy0)) return true;
     }
     let confirmation;
     for (let i=messages.length; i>=0; --i) {
         const message=i===messages.length ? pending : messages[i];
         if (message?.text.startsWith(question)) {
+            // A later command can commit the question even when MSGTYPE hid the answer.
+            if (!confirmation && repeat?.length && hidden(answer)) return true;
             return !!confirmation && (message.move==null || confirmation.move==null || message.move===confirmation.move);
         }
         if (message?.text===answer) {
             // MSGTYPE can suppress the question without suppressing its answer.
-            if (message===pending && travel) return true;
+            if ((message===pending && travel) || (repeat?.length && hidden(question))) return true;
             confirmation=message;
         }
     }
     return false;
 }
 
-// Named special levels normally run level_init. Revisits can retain another builder's flags.
-function terrainInitialized(dungeon,level) {
-    return Object.values(dungeon.specialLevels??{}).some(special=>special.level===level);
+// Room-based towns and quest fillers skip level_init. Revisits may retain other flags.
+function terrainDefaults(dungeon,level,G) {
+    const special=Object.values(dungeon.specialLevels??{}).find(s=>s.level===level);
+    const branch=dungeon.generatedLevels[level].address.dungeon, quest=branch===dungeon.questDungeon;
+    let initialized=special ? level!==dungeon.levelAnchors.oracle : !!dungeon.dungeons[branch].fillLevel;
+    if(special?.flags?.town || (quest && !special)){
+        const flags=G('svl').level.flags;
+        initialized=!!(flags.is_maze_lev || flags.is_cavernous_lev);
+    }
+    return {initialized,icedPools:quest && enumKey('role',G('flags','struct flag').initrole)==='valkyrie'};
 }
 
 export function readContext(env, extensions = {}, history, dungeon, globalEntities) {
@@ -170,7 +176,9 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
     if(env.extensions?.installed?.identities.modules.length){
         const initialized=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]);
         const icedPools=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]);
-        if(initialized!==terrainInitialized(dungeon,activeLevel) || icedPools)extensions[terrainBuilderExtension]={initialized,icedPools};
+        const defaults=terrainDefaults(dungeon,activeLevel,G);
+        if(initialized!==defaults.initialized || icedPools!==defaults.icedPools)
+            extensions[terrainBuilderExtension]={initialized,icedPools};
     }
     const active=Boolean(iFlags.getloc_travelmode);
     if(history && active!==travelCursorFromHistory(out,history,env,move))extensions[travelCursorExtension]={active};
@@ -313,9 +321,9 @@ export function writeContext(env, global, entities) {
         trap.time_needed=setting.remainingTurns;
         trap.force_bungle=Number(setting.forceBungle);
     }
-    const terrain=extensions[terrainBuilderExtension];
-    env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]=Number(terrain?.initialized??terrainInitialized(global.dungeon,global.hero.level));
-    env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]=Number(terrain?.icedPools??false);
+    const terrain=extensions[terrainBuilderExtension]??terrainDefaults(global.dungeon,global.hero.level,G);
+    env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]=Number(terrain.initialized);
+    env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]=Number(terrain.icedPools);
     iFlags.getloc_travelmode=Number(extensions[travelCursorExtension]?.active??travelCursorFromHistory(s,history,env,global.time.moves));
     [iFlags.travelcc.x,iFlags.travelcc.y]=s.rememberedTravelTarget??[0,0];
     // #retravel checks travelcc but pathfinds with the hero's target.

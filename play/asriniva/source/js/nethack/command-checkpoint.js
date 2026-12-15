@@ -203,7 +203,7 @@ export function captureCommand(program) {
         if (readCount && !retainedReads && luaReads[readCount - 1] === lastRead)
             retainedReads = luaReads.slice(0, readCount);
         for (const entry of descriptors) {
-            if (entry.stream.node.name === 'rng.log') entry.rngBytes ??= entry.stream.node.bytes.slice(0, entry.length);
+            if (entry.length && entry.stream.node.name === 'rng.log') entry.rngBytes ??= entry.stream.node.bytes.slice(0, entry.length);
         }
         return true;
     };

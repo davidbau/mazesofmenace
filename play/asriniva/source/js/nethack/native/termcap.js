@@ -747,7 +747,7 @@ function nomux_set_attr(attr)
 
 function nomux_end_attr()
 {
-     C.nomux_attr_cur = C.uchar(0); }
+     C.nomux_attr_cur = 0; }
 
 function nomux_set_fg(color)
 {
@@ -759,13 +759,13 @@ function nomux_set_fg(color)
      * the *visible* color, not the nominal index, or the capture
      * will diverge from what the terminal (and JS) sees. */
     if (Number(Boolean(color == C.CLR_BLACK && C.iflags.wc2_darkgray)))
-        color = C.int(8);  /* index 8 -> ANSI 90m (bright black / dark gray) */
-    C.nomux_fg_cur = C.uchar((Number(Boolean(color < 0 || color >= 16))) ? 7 : C.uchar( color));
+        color = 8;  /* index 8 -> ANSI 90m (bright black / dark gray) */
+    C.nomux_fg_cur = color < 0 || color >= 16 ? 7 : color;
 }
 
 function nomux_end_fg()
 {
-     C.nomux_fg_cur = C.uchar(7); }
+     C.nomux_fg_cur = 7; }
 
 function nomux_sgr_fg(fg)
 {

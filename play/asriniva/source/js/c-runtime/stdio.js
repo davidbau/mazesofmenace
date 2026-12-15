@@ -655,7 +655,7 @@ export function createStdio(memory, filesystem, libc, {
                 for (const fd of closed) closedStandard.add(fd);
             };
             restore.keepForRedo = () => {
-                if (!savedOutput) {
+                if (!savedOutput && lengths.some(Boolean)) {
                     if (output.some((parts, i) => parts.length < lengths[i])) return false;
                     savedOutput = output.map((parts, i) => parts.slice(0, lengths[i]));
                 }

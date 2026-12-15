@@ -2986,20 +2986,10 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         C.backsp();
     }
     const useColor = C.iflags.use_color;
-    // DEC graphics are already active, so this byte needs no shift or attribute change.
-    if (ch >= 128 && ch <= 255 && !special && useColor && color < 16 && color !== C.NO_COLOR
-        && frameColor === C.NO_COLOR && !C.glyphCustomColor(glyphinfo)
-        && display.color === C.NO_COLOR && display.framecolor === C.NO_COLOR
-        && C.GFlag && !C.HE_resets_AS && C.currentGraphicsHandling() === C.H_DEC
-        && C.moduleKey?.drawBasicGlyph?.(ch,color)) {
-        display.colorflags = C.NH_BASIC_COLOR;
-        C.windowAt(window).curx += 1n;
-        display.curx++;
-        return;
-    }
     if (useColor) {
         (display.colorflags = C.NH_BASIC_COLOR);
-        if (display.color !== C.NO_COLOR && display.color !== color) C.term_end_color();
+        const previous = display.color;
+        if (previous !== C.NO_COLOR && previous !== color) C.term_end_color();
 /* we don't link with termcap.o if NO_TERMS is defined */
         let customColor;
         if (landmark?.color == null && (customColor = C.glyphCustomColor(glyphinfo)) && !C.calling_from_update_inventory) {
@@ -3012,6 +3002,16 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
             }
         }
         if (Number(!(colordone))) {
+            // DEC graphics are already active, so this byte needs no shift or attribute change.
+            if (ch >= 128 && ch <= 255 && !special && color < 16 && color !== C.NO_COLOR
+                && frameColor === C.NO_COLOR
+                && previous === C.NO_COLOR && display.framecolor === C.NO_COLOR
+                && C.GFlag && !C.HE_resets_AS && C.currentGraphicsHandling() === C.H_DEC
+                && C.moduleKey?.drawBasicGlyph?.(ch,color)) {
+                C.windowAt(window).curx += 1n;
+                display.curx++;
+                return;
+            }
             (display.color = color);
             if (Number(color != C.NO_COLOR)) C.term_start_color(C.int(color));
         }
