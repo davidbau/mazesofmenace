@@ -28,7 +28,7 @@ import { def_char_to_objclass } from './drawing.js';
 import { regcomp, regex_error_desc } from './posixregex.js';
 import { DOSET_BOOLS } from './doset_data.js';
 import { optfn_menustyle_set } from './menustyle.js';
-import { option_state } from './options_runtime.js';
+import { option_state, writable_option_state } from './options_runtime.js';
 import { optfn_suppress_alert_set } from './feature_alert.js';
 import { optfn_number_pad_set, set_misc_menu_command } from './cmd_config.js';
 import { parseautocomplete } from './cmd.js';
@@ -5313,7 +5313,7 @@ async function option_error(message) {
 }
 
 export function reset_duplicate_opt_detection() {
-    for (const row of option_state().allopt) row.dupdetected = 0;
+    for (const row of writable_option_state().allopt) row.dupdetected = 0;
 }
 
 function duplicate_opt_detection(optidx) {
@@ -5335,7 +5335,7 @@ async function complain_about_duplicate(optidx) {
 // options.c:489. Keep the recursive order and even C's early-return
 // in_parseoptions leak on bad negation: caller-visible state is part of parity.
 export async function parseoptions(opts, tinitial, tfrom_file) {
-    const state = option_state(), allopt = state.allopt, go = game.go;
+    const state = writable_option_state(), allopt = state.allopt, go = game.go;
     let got_match = false, pfx_match = false, matchidx = -1, optresult = optn_err;
     let retval = true;
     state.duplicate = 0;

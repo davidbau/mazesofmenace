@@ -22,7 +22,7 @@ const shared = new Set();
 // Weak keys release entries with their live objects when a history is discarded.
 // One image per live leaf. Records include their key lists, while arrays
 // and views are compared directly with their previous contents.
-const leaves = new WeakMap();
+let leaves = new WeakMap();
 // Restoring an image seeds the live copy's next capture with this same metadata.
 const leafImages = new WeakMap();
 let pristine = null;
@@ -239,9 +239,14 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = copies._live, els
             for (const [k, v] of pending.pop()) copy.set(copyOf(k), copyOf(v));
         } else if (copy instanceof Set) {
             for (const v of pending.pop()) copy.add(copyOf(v));
+        } else if (!detached && Array.isArray(copy)) {
+            // History slices have only indices. Leave holes untouched.
+            for (let i = 0; i < copy.length; i++) {
+                const v = copy[i];
+                if (needsCopy(v)) copy[i] = copyOf(v);
+            }
         } else {
-            const keys = !detached && Array.isArray(copy) ? Array.prototype.keys.call(copy) : Object.keys(copy);
-            for (const k of keys) {
+            for (const k of Object.keys(copy)) {
                 const v = copy[k];
                 if (needsCopy(v)) copy[k] = copyOf(v);
             }
@@ -262,6 +267,11 @@ export function immutableCopy(value) {
 }
 
 export function captureState() {
+    // Display owns this Map and copies it before writing. Imported paint
+    // can contain mutable records, which still need the normal graph walk.
+    const phys = game._epyxPhys;
+    if (phys && !phys[IMMUTABLE] && phys.values().every(cell => cell?.[IMMUTABLE]))
+        phys[IMMUTABLE] = true;
     const copies = startPass();
     // Pre-register an empty replacement Map for `levelStore` so the main pass
     // does not walk stored levels; copy them afterwards, once
@@ -309,6 +319,9 @@ export function captureState() {
 }
 
 export function applyState(snapshot) {
+    // Replace the live comparison cache along with the live graph. Keep
+    // leafImages for every retained snapshot so restore can seed it anew.
+    leaves = new WeakMap();
     const copies = startPass(true);
     const stored = snapshot.game.levelStore, levels = stored && new StoredLevels();
     if (stored) copies.set(stored, levels);

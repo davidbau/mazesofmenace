@@ -3,7 +3,6 @@
 //
 // For browser play, see nethack.js.
 import { game, resetGame } from './gstate.js';
-import { resetState, ext } from './runtime.js';
 import { init_symbols, get_othersym, SYM_OFFSETS } from './symbols.js';
 import { vfsDeleteFile, vfsReadFile } from './storage.js';
 import { savefile_name, SAVE_TRUNCATED } from './save.js';
@@ -21,7 +20,8 @@ import { frameTextUtf8 } from './frame_utf8.js';
 import monsPack from './makemon_mons.json' with { type: 'json' };
 import { roleOptionToIndex, raceOptionToIndex, genderOptionToIndex, alignOptionToIndex, genlPlayerSetupRandomPicksForY, sessionNeedsRandomPlayerPicks, extractChargenPreInitRng, replayChargenPreInitRng, detectInteractiveChargenFromSession, } from './roles.js';
 import { GameDisplay } from './game_display.js';
-import { reglyph_darkroom, tty_restore_menu, tty_restore_base_topline, nomuxRawEmitApply } from './display.js';
+import { resetState, ext, reglyph_darkroom, tty_restore_menu,
+    tty_restore_base_topline, nomuxRawEmitApply } from './play.js';
 import { pline } from './pline.js';
 import { generateChargenFrames, chargenShallAnswer, playChargen } from './chargen_ui.js';
 import { rn2 } from './rnd.js';

@@ -2950,7 +2950,7 @@ function exportPlayerIdentity(config) {
     // FIELDS.md 4.5: pl_character, the masculine role name from character
     // creation (role.c:2000) until change_sex() (polyself.c:324-327)
     return exportFields(game, PLAYER_IDENTITY, { gameSeed: String(config.seed), characterCode: game.pl_character ?? game.urole.name.m,
-        gender: GENDER(game.u.Upolyd ? game.u.mfemale : game.flags.female),
+        gender: GENDER(game.flags.female),
         preferredPet: PREFERRED_PETS[game.preferred_pet] ?? null });
 }
 

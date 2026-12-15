@@ -5,7 +5,7 @@ import { message_started, msgtype_is_stop, ext } from './play.js';
 // Phase II hooks (API.md Section 2, UNDO.md):
 //   - Module monster `killer` override: done_in_by() replaces killer name with
 //     `ext.mon(mndx).killer` (KILLED_BY_AN) when declared.
-//   - `level.stashState` end-of-game handling: `stashes()` reads ext.stashes() (js/ext_host.js);
+//   - `level.stashState` end-of-game handling uses ext.stashes() (js/ext_host.js).
 //     really_done() recursively identifies stashes and contents (with Schroedinger's box check)
 //     and adds contained_gold / get_valuables / artifact_score; disclose() prompts when invent OR
 //     any stash has contents and calls container_contents({ ...box, nobj: null }, ...).
@@ -1851,16 +1851,14 @@ function should_query_disclose_option(category) {
     }
 }
 
-/* The containers an extension branch names as its end-of-game stashes: not
- * carried, on the floor of this level or of a saved level of the branch, or
- * buried there. */
-const stashes = () => ext.stashes().map(({ obj }) => obj);
-const loneStashes = () => stashes().map((box) => ({ ...box, nobj: null }));
+// A stash can share its floor or buried chain with unrelated objects.
+// Limit list walkers to one box and its contents without unlinking the box.
+const loneStashes = () => ext.stashes().map(({ obj }) => ({ ...obj, nobj: null }));
 
 async function disclose(how, taken) {
     const g = game;
     let c = '\0';
-    if ((g.invent || stashes().some((box) => box.cobj)) && !done_stopprint()) {
+    if ((g.invent || ext.stashes().some(({ obj }) => obj.cobj)) && !done_stopprint()) {
         const qbuf = taken
             ? `Do you want to see what you had when you ${(how === QUIT) ? 'quit' : 'died'}?`
             : 'Do you want your possessions identified?';
@@ -2171,7 +2169,7 @@ export function artifact_score(list, counting, endwin) {
                 game.u.urexp = nowrap_add(game.u.urexp, points);
             } else {
                 if (!otmp.mod_id)
-                discover_object(otmp.otyp, true, true, false);
+                    discover_object(otmp.otyp, true, true, false);
                 otmp.known = otmp.dknown = otmp.bknown = otmp.rknown = 1;
                 // Evaluate format arguments in the retained C build's order.
                 const unit = currency(value);
@@ -2280,9 +2278,15 @@ async function really_done(how) {
             g._topl_sticky_prompt = null; /* EMPTY, no longer an answered NON_EMPTY prompt */
         }
         if (how !== PANICKED) {
-            // The hero's inventory identifies only its top-level objects; stashes
-            // also identify their contents, in the same outside-in order.
-            const identify = async (obj, contents) => {
+            // Identify carried items at the top level only. For each stash,
+            // identify the box itself and then its contents from the outside in.
+            for (let obj = g.invent, nextobj = null; obj; obj = nextobj) {
+                nextobj = obj.nobj;
+                await identify(obj, false);
+            }
+            for (const { obj } of ext.stashes()) await identify(obj, true);
+
+            async function identify(obj, contents) {
                 if (!obj.mod_id)
                     discover_object(obj.otyp | 0, true, true, false);
                 obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
@@ -2296,14 +2300,11 @@ async function really_done(how) {
                         obj.spe = 0;
                     }
                 }
-                if (contents)
-                    for (let held = obj.cobj; held; held = held.nobj) await identify(held, true);
-            };
-            for (let obj = g.invent, nextobj = null; obj; obj = nextobj) {
-                nextobj = obj.nobj;
-                await identify(obj, false);
+                if (contents) {
+                    for (let held = obj.cobj; held; held = held.nobj)
+                        await identify(held, true);
+                }
             }
-            for (const box of stashes()) await identify(box, true);
         }
         if (how !== PANICKED && _end_disclose() !== 'none')
             await disclose(how, taken);
@@ -2346,7 +2347,7 @@ async function really_done(how) {
         {
             const umoney = clong(clong(money_cnt(g.invent ?? null))
                                  + clong(hidden_gold(true))
-                                 + stashes().reduce((gold, box) => gold + clong(contained_gold(box, true)), 0n));
+                                 + ext.stashes().reduce((gold, { obj }) => gold + clong(contained_gold(obj, true)), 0n));
             g._done_money = umoney;
             let tmp = clong(umoney - clong(g.u?.umoney0));
             if (tmp < 0n) tmp = 0n;
@@ -2498,7 +2499,7 @@ async function really_done(how) {
                         if (MKOBJ_OC_CLASS[typ] !== GEM_CLASS || typ <= LAST_REAL_GEM) {
                             const otmp = await mksobj(typ, false, false);
                             if (!otmp.mod_id)
-                discover_object(otmp.otyp, true, true, false);
+                                discover_object(otmp.otyp, true, true, false);
                             otmp.dknown = 1;
                             otmp.known = 1;
                             if (has_oname(otmp)) free_oname(otmp);

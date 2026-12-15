@@ -1704,7 +1704,11 @@ export async function wiz_identify() {
         const stateDrawn = new Set();
         const searchPaint = menu_search_paint(WIN_COL_W + 2);
         // C wintty.c:1186-1193 set_item_state(): selection indicator takes the item's menuColor.
-        const styleMark = (row, sep, mark) => {
+        // Both page draws and deferred search repaints need the current selection.
+        const selectionMark = i => {
+            const o = lineObj[i], row = windowLines[i];
+            const mark = selected.has(o) ? (selectedCounts.has(o) ? '#' : '+') : '-';
+            const sep = wizGlyph.has(o) ? ` ${wizGlyph.get(o)} ` : ' - ';
             const at = row.indexOf(sep);
             const sgr = at >= 0 ? row.slice(at + sep.length).match(/^\x1b\[[0-9;]*m/)?.[0] : null;
             return sgr ? `${sgr}${mark}\x1b[0m` : mark;
@@ -1712,9 +1716,7 @@ export async function wiz_identify() {
         const drawState = (o) => {
             stateDrawn.add(o);
             const idx = lineObj.indexOf(o);
-            const sep = wizGlyph.has(o) ? ` ${wizGlyph.get(o)} ` : ' - ';
-            searchPaint.marker(idx, () => styleMark(windowLines[idx], sep,
-                selected.has(o) ? (selectedCounts.has(o) ? '#' : '+') : '-'));
+            searchPaint.marker(idx, () => selectionMark(idx));
         };
         let counting = false, count = 0n, resetCount = true;
         /* C ref: win/tty/getline.c:213 — tty_getlin's closing
@@ -1728,10 +1730,10 @@ export async function wiz_identify() {
             for (let i = 0; i < lineObj.length; i++) {
                 const o = lineObj[i];
                 if (o && (selected.has(o) || stateDrawn.has(o))) {
-                    const mark = selected.has(o)
-                        ? (selectedCounts.has(o) ? '#' : '+') : '-';
-                    const sep = wizGlyph.has(o) ? ` ${wizGlyph.get(o)} ` : ' - ';
-                    rows[i] = rows[i].replace(sep, ` ${styleMark(rows[i], sep, mark)} `);
+                    const mark = selectionMark(i);
+                    rows[i] = wizGlyph.has(o)
+                        ? rows[i].replace(` ${wizGlyph.get(o)} `, ` ${mark} `)
+                        : rows[i].replace(' - ', ` ${mark} `);
                 }
             }
             if (titleErased) rows[0] = '';

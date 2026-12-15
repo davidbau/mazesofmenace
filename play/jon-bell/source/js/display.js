@@ -4958,69 +4958,43 @@ function _capture_painted_cells() {
     const lvl = game?.level;
     const cells = new Map();
     if (!lvl) return cells;
-    if (!game._epyxPhys) {
-        const paint = _map_paint_cache(lvl);
-        const ux = game.u?.ux | 0, uy = game.u?.uy | 0;
-        const heroMon = lvl.at(ux, uy)?.disp_cls === GLYPHCLS_MON;
-        const heroSR = rogueClear && heroMon && rogue_hero_showrace_cell(ux, uy, null);
-        const key = (ux << 10) | (uy << 4) | (rogueClear ? 4 : 0) | (heroMon ? 2 : 0) | (heroSR ? 1 : 0);
-        const cacheable = !game._getpos_frame_sel;
-        if (cacheable && paint.snap && paint.snapGen === paint.gen && paint.snapKey === key)
-            return paint.snap;
-        const lf = game._lastFlushFrame;
-        if (cacheable && !game._mapDirty && paint.gen === 0 && lf?.level === lvl
-            && lf.cells?.[IMMUTABLE] && lf.snapKey === key) {
-            paint.snap = lf.cells; paint.snapGen = 0; paint.snapKey = key;
-            return lf.cells;
-        }
-        for (let y = 0; y < ROWNO; y++) {
-            let row = paint.captures[y];
-            if (!row || row.version !== paint.versions[y]) {
-                row = { version: paint.versions[y], entries: [] };
-                for (let x = 1; x < COLNO; x++) {
-                    const cell = _buffered_capture_cell(lvl.at(x, y), x, y);
-                    // This glyph needs history even before the first render.
-                    if (cell.ch === ROGUE_HERO_CH) {
-                        row.entries.push([x, _EMPTY_CAPTURE_CELL]);
-                    } else if (_painted(cell)) {
-                        row.entries.push([x, cell]);
-                    }
-                }
-                paint.captures[y] = row;
-            }
-            for (const [x, cell] of row.entries) {
-                if (_painted(cell))
-                    cells.set(y * COLNO + x, x === ux && y === uy
-                        && heroMon
-                        ? _capture_cell_rogue_color(cell, x, y, true, rogueClear)
-                        : _capture_cell_rogue_color(cell, x, y, false, rogueClear));
-            }
-        }
-        if (cacheable) {
-            cells[IMMUTABLE] = true;
-            paint.snap = cells; paint.snapGen = paint.gen; paint.snapKey = key;
-        }
-        return cells;
+    const paint = _map_paint_cache(lvl);
+    const ux = game.u?.ux | 0, uy = game.u?.uy | 0;
+    const heroMon = lvl.at(ux, uy)?.disp_cls === GLYPHCLS_MON;
+    const heroSR = rogueClear && heroMon && rogue_hero_showrace_cell(ux, uy, null);
+    const key = (ux << 10) | (uy << 4) | (rogueClear ? 4 : 0) | (heroMon ? 2 : 0) | (heroSR ? 1 : 0);
+    const cacheable = !game._getpos_frame_sel && !game._epyxPhys;
+    if (cacheable && paint.snap && paint.snapGen === paint.gen && paint.snapKey === key)
+        return paint.snap;
+    const lf = game._lastFlushFrame;
+    if (cacheable && !game._mapDirty && paint.gen === 0 && lf?.level === lvl
+        && lf.cells?.[IMMUTABLE] && lf.snapKey === key) {
+        paint.snap = lf.cells; paint.snapGen = 0; paint.snapKey = key;
+        return lf.cells;
     }
     for (let y = 0; y < ROWNO; y++) {
-        for (let x = 1; x < COLNO; x++) {
-            const loc = lvl.at(x, y);
-            let cell = _buffered_capture_cell(loc, x, y);
-            /* A control-byte hero (RogueEpyx S_human) paints nothing: the
-             * terminal keeps what it held there.  Resolve that NOW — _epyxPhys
-             * keeps changing as later flushes repaint, and a paged frame
-             * must show the cell as of the pline that raised it. */
-            if (cell.ch === ROGUE_HERO_CH)
-                cell = game._epyxPhys?.get(y * COLNO + x)
-                    ?? { ch: ' ', color: NO_COLOR, dec: false, attr: 0 };
-            /* An inverse blank (sensed ghost/shade, S_ghost ' ' with ATR_INVERSE)
-             * is a painted glyph in C (wintty.c:3930-3964), not a gap. */
-            if (_painted(cell))
-                cells.set(y * COLNO + x, (x === (game.u?.ux | 0) && y === (game.u?.uy | 0)
-                    && loc?.disp_cls === GLYPHCLS_MON)
-                    ? _capture_cell_rogue_color(cell, x, y, true, rogueClear)
-                    : _capture_cell_rogue_color(cell, x, y, false, rogueClear));
+        let row = paint.captures[y];
+        if (!row || row.version !== paint.versions[y]) {
+            row = { version: paint.versions[y], entries: [] };
+            for (let x = 1; x < COLNO; x++) {
+                const cell = _buffered_capture_cell(lvl.at(x, y), x, y);
+                if (cell.ch === ROGUE_HERO_CH || _painted(cell))
+                    row.entries.push([x, cell]);
+            }
+            paint.captures[y] = row;
         }
+        for (const [x, buffered] of row.entries) {
+            // A control byte leaves the physical paint underneath it.
+            // Resolve it at capture time, even on an unchanged buffer row.
+            const at = y * COLNO + x;
+            const cell = buffered.ch === ROGUE_HERO_CH ? game._epyxPhys?.get(at) : buffered;
+            if (cell && _painted(cell))
+                cells.set(at, _capture_cell_rogue_color(cell, x, y, x === ux && y === uy && heroMon, rogueClear));
+        }
+    }
+    if (cacheable) {
+        cells[IMMUTABLE] = true;
+        paint.snap = cells; paint.snapGen = paint.gen; paint.snapKey = key;
     }
     return cells;
 }
@@ -6034,7 +6008,7 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
             }
             if (loc?.disp_capture_cell || loc?.disp_cls === GLYPHCLS_UNEXPLORED)
                 loc.disp_capture_cell = _EMPTY_CAPTURE_CELL;
-            game._epyxPhys?.delete(y * COLNO + x);
+            if (game._epyxPhys) _writable_physical_cells().delete(key);
             /* row_refresh prints this part of gbuf even without a flush. */
             if (loc) {
                 /* wintty.c:3926-3936 tty_print_glyph applies pet, female and
@@ -6064,7 +6038,7 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
                 loc.disp_flushed_cell = _fc;
                 loc.disp_flush_epoch = _flush_epoch;
                 if (_fc.ch !== ROGUE_HERO_CH && _needs_epyx_phys())
-                    (game._epyxPhys ??= new Map()).set(key, _fc);
+                    _writable_physical_cells().set(key, _fc);
                 /* While delay_flushing holds a cls()ed terminal blank (goto_level,
                  * do.c:1720-1841), row_refresh still prints gbuf onto the rows it
                  * covers (display.c:2172-2185): a hero killed by drag_down's
@@ -6112,12 +6086,24 @@ function _snapCellAt(x, y, trackEpyx = _needs_epyx_phys()) {
      * glyph. Track physical cells before the first such write too: RogueEpyx
      * S_coin (\x0f), like S_human (\x01), preserves whatever was painted
      * here previously, even when no control-byte hero has appeared. */
-    if (!trackEpyx) return cell;
+    return trackEpyx ? _track_physical_cell(x, y, cell) : cell;
+}
+// Undo can share the physical map until a write actually changes it.
+function _writable_physical_cells() {
+    const phys = game._epyxPhys;
+    if (!phys || phys[IMMUTABLE]) game._epyxPhys = new Map(phys);
+    return game._epyxPhys;
+}
+function _track_physical_cell(x, y, cell) {
     const phys = (game._epyxPhys ??= new Map());
     const key = y * COLNO + x;
     if (cell.ch === ROGUE_HERO_CH)
         return phys.get(key) ?? { ch: ' ', color: NO_COLOR, dec: false, attr: 0 };
-    phys.set(key, cell);
+    if (phys.get(key) !== cell) {
+        _writable_physical_cells().set(key, cell);
+        const row = _SERIALIZED_MAP_ROWS.get(game)?.[y];
+        if (row) row.live = false;
+    }
     return cell;
 }
 /* A blank glyph the tty prints inverse or in a colour (S_air, a ghost's
@@ -6160,23 +6146,30 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
     const heroX = heroColor ? u?.ux | 0 : -1;
     const heroY = heroColor ? u?.uy | 0 : -1;
     const petAttrVal = (game.iflags?.wc_hilite_pet ? (game.iflags?.wc2_petattr ?? 7) : 0);
+    // A live row already recorded its physical cells. Row refresh invalidates
+    // the version, individual writes invalidate live, and clears replace the Map.
     const live = !(game._inMovemonMore && game._paintedSnapshot) && !game._map_blanked
-        && !game._levelgenPaintFreeze && !game._physBlankToDocrt && !game._epyxPhys;
+        && !game._levelgenPaintFreeze && !game._physBlankToDocrt;
     const version = game.level ? _map_paint_cache(game.level).versions[y] : -1;
     const sameMode = cache.rogueMap === rogueMap && cache.rogueColor === rogueColor
         && cache.decAllowed === decAllowed && cache.heroColor === heroColor
         && cache.heroX === heroX && cache.heroY === heroY
         && cache.petAttrVal === petAttrVal;
-    if (live && cache.live && cache.level === game.level
+    // Match the Map on entry. Painting the first row can create it, and
+    // after a menu clear the first row visited determines insertion order.
+    const phys = game._epyxPhys ?? null;
+    if (live && cache.live && cache.phys === phys && cache.level === game.level
         && cache.version === version && sameMode) return cache.output;
     const trackEpyx = _needs_epyx_phys();
     const cells = cache.cells;
     let same = cache.output !== undefined;
     let firstCol = -1, lastCol = -1;
     for (let x = xlo; x <= xhi; x++) {
-        const cell = live && !trackEpyx
-            ? _buffered_capture_cell(game.level.locations[x]?.[y], x, y)
-            : _snapCellAt(x, y, trackEpyx);
+        let cell;
+        if (live) {
+            cell = _buffered_capture_cell(game.level.locations[x]?.[y], x, y);
+            if (trackEpyx) cell = _track_physical_cell(x, y, cell);
+        } else cell = _snapCellAt(x, y, trackEpyx);
         const prev = cells[x];
         if (prev !== cell && (!prev || prev.ch !== cell.ch
             || prev.color !== cell.color || prev.dec !== cell.dec
@@ -6192,6 +6185,7 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
             lastCol = x;
         }
     }
+    cache.phys = phys;
     if (firstCol < 0) {
         Object.assign(cache, { rogueMap, rogueColor, decAllowed, heroColor,
             heroX, heroY, petAttrVal, live, level: game.level, version, output: '' });

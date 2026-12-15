@@ -366,7 +366,7 @@ async function doengrave_sfx_item_WAN(de) {
     case WAN_TELEPORTATION: /* (engrave.c:675-682) */
         if (de.oep && de.oep.engr_type !== HEADSTONE) {
             if (!blind) await pline(`The engraving on the ${surface(u.ux, u.uy)} vanishes!`);
-            if (!blind) de.hero_told_it_vanished = true;
+            de.hero_told_it_vanished = !blind;
             de.teleengr = true;
         }
         break;
@@ -406,7 +406,7 @@ async function doengrave_sfx_item_WAN(de) {
     case WAN_MAKE_INVISIBLE:
         if (de.oep && de.oep.engr_type !== HEADSTONE) {
             if (!blind) await pline(`The engraving on the ${surface(u.ux, u.uy)} vanishes!`);
-            if (!blind) de.hero_told_it_vanished = true;
+            de.hero_told_it_vanished = !blind;
             de.dengr = true;
         }
         break;
@@ -464,7 +464,8 @@ function doengrave_ctx_init(de) {
     Object.assign(de, {
         dengr: false, doblind: false, doknown: false, eow: false, jello: false,
         ptext: true, teleengr: false, zapwand: false, disprefresh: false,
-        adding: false, hero_told_it_vanished: false, post_engr_text: '',
+        adding: false, post_engr_text: '',
+        hero_told_it_vanished: false,
         ret: ECMD_OK, type: DUST, oetype: 0,
         otmp: null, oep: engr_at(u.ux, u.uy),
         buf: '', ebuf: '', fbuf: '', qbuf: '', writer: null,
@@ -661,20 +662,18 @@ export async function doengrave() {
         const o = moved || de.oep;
         o.eread = 0;
         o.erevealed = 0;
-        /* The old engraving indicator is probably still showing; get rid
-         * of it right now if the player has been told that it vanished. */
-        if (de.hero_told_it_vanished)
-            newsym(u.ux, u.uy);
         de.disprefresh = true;
         de.oep = null;
     }
     if (de.dengr) {
         del_engr_at(u.ux, u.uy);
         de.oep = null;
-        if (de.hero_told_it_vanished)
-            newsym(u.ux, u.uy);
         de.disprefresh = true;
     }
+    // A grave can cancel either effect after the wand's message.
+    // Clear the old indicator now only for a visible disappearance.
+    if (de.hero_told_it_vanished && (de.teleengr || de.dengr))
+        newsym(u.ux, u.uy);
     if (de.buf) {
         make_engr_at(u.ux, u.uy, de.buf, de.ebuf, game.moves | 0, de.type);
         const tmp_ep = engr_at(u.ux, u.uy);

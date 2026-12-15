@@ -259,12 +259,16 @@ async function animateRectangles(rectangles, moves, offsets) {
 // The squares of a moved exclusion zone as rectangles one row high: each
 // row's runs of adjacent squares, rows top to bottom.
 function row_runs(squares) {
-    const runs = [];
-    for (const [x, y] of squares.sort((a, b) => a[1] - b[1] || a[0] - b[0])) {
-        const last = runs.at(-1);
-        if (last?.ly === y && last.hx === x - 1) last.hx = x;
-        else runs.push({ lx: x, ly: y, hx: x, hy: y });
+    // Form runs in destination coordinates, but link each new run when its
+    // first source square is encountered. Each input zone has its own chain.
+    const runFor = new Map();
+    let run;
+    for (const square of [...squares].sort((a, b) => a[1] - b[1] || a[0] - b[0])) {
+        const [x, y] = square;
+        if (run?.ly === y && run.hx === x - 1) run.hx = x;
+        else run = { lx: x, ly: y, hx: x, hy: y };
+        runFor.set(square, run);
     }
-    return runs;
+    return [...new Set(squares.map(square => runFor.get(square)))];
 }
 
