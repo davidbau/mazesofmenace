@@ -12,6 +12,16 @@
 
 const NEWS_ITEMS = [
     {
+        date: '2026-12-15',
+        dateText: 'December 15, 2026',
+        href: '/reading-without-comments/',
+        html: `<strong>Reading Without Comments:</strong>
+        Phase Two readability is measured on your diff with the comments
+        stripped out. A side experiment shows why: comments almost always
+        make it harder for a reader on a budget to answer questions about
+        the code.`,
+    },
+    {
         date: '2026-11-29',
         dateText: 'November 29, 2026',
         href: '/phase-two/',
