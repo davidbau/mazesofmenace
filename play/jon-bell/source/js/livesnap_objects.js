@@ -129,12 +129,11 @@ function decodeTypeFields(w, ctx, obj) {
  * that must travel verbatim. Also retain active bits the condition codec left out.
  */
 function unmodeledState(obj, typed, condition, ctx) {
-    if (migratingToSpecies(obj)) return {};
     const projected = { otyp: obj.otyp, usecount: 0 };
     decodeTypeFields(typed, ctx, projected);
     const raw = {};
     const fields = ['spe', 'usecount'];
-    if (typed.fromSink !== undefined) fields.push('corpsenm');
+    if (typed.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
     for (const field of fields)
         if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
     if (obj.otrapped && !condition.hazardActive) raw.otrapped = 1;

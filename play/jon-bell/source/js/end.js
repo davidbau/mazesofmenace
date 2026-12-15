@@ -1099,11 +1099,11 @@ export async function do_death_sequence(opts) {
              * tracks its live buffer as the last history entry. */
             if (_wsBuf && g._msg_history?.at(-1) !== _wsBuf)
                 (g._msg_history ||= []).push(_wsBuf);
+            message_started('You die...');
             if (_wsBuf.length + 2 + 'You die...'.length < TOPL_LIMIT_END) {
                 g._topl_win_stop = false;
                 g._topl_win_stop_armed = false;
                 g._topl_win_stop_buf = null;
-                message_started('You die...');
                 g._pending_message = 'You die...';
                 /* topl.c:297 replaced gt.toplines; the eating driver's saved
                  * copy of the old line must not resurface at the Die? prompt. */
@@ -1114,7 +1114,6 @@ export async function do_death_sequence(opts) {
                 /* notdied stays 1: buffered, not drawn, WIN_STOP survives into
                  * tty_yn_function, which therefore raises no more(). */
                 g._topl_win_stop_buf = 'You die...';
-                message_started('You die...');
                 (g._msg_history ||= []).push('You die...');
                 _youDieFiled = true; /* gt.toplines is now "You die..." (topl.c:289-290): filed once, here */
             }

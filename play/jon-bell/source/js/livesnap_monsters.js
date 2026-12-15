@@ -207,9 +207,14 @@ export const MONSTER = C.mapped('monster', {
     gearRecheckPending: ['misc_worn_check', C.maskBit(NH.I_SPECIAL)],
     weaponPreference: 'weapon_check',
     wormState: ['wormno', {
-        enc: (wormno, ctx, mon) => !wormno ? { kind: 'none' }
-            : inTransit(mon) ? { kind: 'detached segments', segmentCount: wormno } : { kind: 'level worm', wormId: `worm:${wormno}` },
-        dec: w => w.segmentCount ?? Number(w.wormId?.slice(5) ?? 0),
+        // keepdogs also parks the segment count in wormno until mon_arrive.
+        enc: (n, ctx, mon) => (inTransit(mon) || ctx.following.has(mon)) && (n || mon.emptyDetachedTail)
+            ? { kind: 'detached segments', segmentCount: n }
+            : n ? { kind: 'level worm', wormId: `worm:${n}` } : { kind: 'none' },
+        dec: (w, ctx, mon) => {
+            if (w.segmentCount === 0) mon.emptyDetachedTail = true;
+            return w.segmentCount ?? Number(w.wormId?.slice(5) ?? 0);
+        },
     }],
     extra: {
         enc: (mon, ctx) => C.encode(EXTRA, mon, { ...ctx, monsterId: `monster:${mon.m_id}` }),

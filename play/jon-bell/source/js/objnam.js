@@ -5066,7 +5066,7 @@ async function doname_base(obj, doname_flags) {
         if (is_unpaid(obj)) {
             const price = await unpaid_cost(obj, COST_CONTENTS);
             ConcatF(0, ` (${obj.unpaid ? 'unpaid' : 'contents'}, ${price} ${currency(price)})`);
-            record_price_quote(otyp, Math.trunc(price / quan), true);
+            record_price_quote(obj, Math.trunc(price / quan), true);
         } else if ((doname_flags | 0) & DONAME_WITH_PRICE) {
             const nochrg = { value: 0 };
             const price = get_cost_of_shop_item(obj, nochrg);
@@ -5077,7 +5077,7 @@ async function doname_base(obj, doname_flags) {
             } else if (g.iflags?.pricequotes && !g._oc_name_known?.[otyp]) {
                 bp = quote();
             }
-            if (price > 0) record_price_quote(otyp, Math.trunc(price / quan), true);
+            if (price > 0) record_price_quote(obj, Math.trunc(price / quan), true);
         } else if (g.iflags?.pricequotes && !g._oc_name_known?.[otyp]) {
             bp = quote();
         }

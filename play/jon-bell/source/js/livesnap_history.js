@@ -105,16 +105,18 @@ export function restoreMessageHistory(history, messageWindow, checkpointDisplace
     const lines = msgs.slice(copied ? 1 : 0);
     if (checkpointDisplaced) lines.unshift(checkpointDisplaced);
     if (standing) lines.push(standing);
-    // Use an unwrapped buffer only when exporting it reproduces the exact saved text.
+    // Hard wrapping is keyed by text. Flattening a newline onto a verbatim
+    // long line would give both entries the same recall and export behavior.
+    const longLines = new Set([...copied ? [msgs[0]] : [], ...lines].map(l => l.text).filter(t => t.length >= 80));
     const unwrap = s => {
         const flat = s.replace(/\n/g, ' ');
-        return String(recallText(flat, flat, false)) === String(C.nativeText.enc(s)) ? flat : s;
+        return !longLines.has(flat) && String(recallText(flat, flat, false)) === String(C.nativeText.enc(s)) ? flat : s;
     };
     Object.assign(game, {
         _ckptToplSlot: copied ? unwrap(msgs[0].text) : null,
         _ckptToplMove: copied ? nullableInt64.dec(msgs[0].move) : null,
         _msg_history: lines.map(l => l === checkpointDisplaced ? l.text : unwrap(l.text)),
-        _getlin_hist: new Set([...copied ? [msgs[0]] : [], ...lines].map(l => l.text).filter(t => t.length >= 80 && unwrap(t) === t)),
+        _getlin_hist: new Set([...longLines].filter(t => unwrap(t) === t)),
         _ckptToplHistoryLength: lines.length,
         _msg_moves: lines.map(l => nullableInt64.dec(l.move)),
         _topl_move: nullableInt64.dec(standing?.move ?? null),

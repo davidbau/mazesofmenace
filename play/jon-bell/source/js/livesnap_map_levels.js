@@ -100,9 +100,10 @@ const CLR_RED = 1, CLR_GRAY = 7, CLR_BRIGHT_MAGENTA = 13, AM_MASK = 7;
 const altarGlyphAlignment = (desc, loc) => desc.color === CLR_RED ? 'unaligned' : desc.color === CLR_BRIGHT_MAGENTA ? null : C.alignMask.enc(desc.altarAlign ?? (loc?.flags & AM_MASK));
 const STATUE = C.objectKey.dec('statue'), CORPSE = C.objectKey.dec('corpse');
 const sex = female => female ? 'female' : 'male';
-// Both generic-object union arms are valid; preserve the imported arm for reload equality.
+// Preserve supplied generic arms and explicit module identities. Newly
+// drawn module objects still use their prototype's glyph (§4.1.1, API §2).
 const objectDetail = g => g.savedDetail ?? (g.otyp === STATUE && g.corpsenm != null ? { kind: 'statue', species: C.monsterKey.enc(g.corpsenm), gender: sex(g.female) }
-    : g.otyp === CORPSE ? { kind: 'corpse', species: C.monsterKey.enc(g.corpsenm) }
+    : g.otyp === CORPSE && g.corpsenm != null ? { kind: 'corpse', species: C.monsterKey.enc(g.corpsenm) }
     : g.otyp > 0 && g.otyp < FIRST_OBJECT - 1 ? { kind: 'object class', objectClass: C.objectType(g.otyp).class }
     : C.objectKey.toKey.has(g.otyp) ? { kind: 'object', object: C.objectKey.enc(g.otyp) }
     : { kind: 'appearance', appearance: C.objectSlot.enc(g.otyp) });
@@ -150,8 +151,8 @@ export const glyph = {
                 : detail.kind === 'object class' ? C.enums.object.find(e => e.class === detail.objectClass && e.cIndex > 0 && e.cIndex < FIRST_OBJECT).cIndex
                 : C.objectSlot.dec(detail.object ?? detail.appearance);
             return remember({ cls: 'obj', otyp, objpile: w.pileTop, female: detail.gender === 'female',
-                ...otyp > 0 && otyp < FIRST_OBJECT && { savedDetail: { ...detail } },
-                ...otyp === STATUE && detail.kind === 'object' && { glyph: GLYPH_OBJ_OFF + otyp },
+                ...(modObj || (otyp > 0 && otyp < FIRST_OBJECT)) && { savedDetail: { ...detail } },
+                ...(otyp === STATUE || otyp === CORPSE) && detail.kind === 'object' && { glyph: GLYPH_OBJ_OFF + otyp },
                 ...modObj && { mod_id: modObj.id }, ...detail.species && { corpsenm: C.monsterKey.dec(detail.species) } });
         }
         case 'monster': return { cls: 'mon', pm: C.monsterKey.dec(w.species), female: w.gender === 'female', kind: w.presentation };
@@ -296,8 +297,8 @@ export const LEVEL_MEMORY = C.mapped('levelMemory', {
 /** The prices quoted for a type so far (shk.js record_price_quote); never quoted is C's reversed pair, written null. */
 const UNQUOTED = { oc_sell_minseen: Infinity, oc_sell_maxseen: 0, oc_buy_minseen: Infinity, oc_buy_maxseen: 0 };
 const priceBound = (side, end) => ['_oc_price_seen', {
-    enc: q => q?.[`oc_${side}_minseen`] <= q?.[`oc_${side}_maxseen`] ? C.int64.enc(q[`oc_${side}_${end}seen`]) : null,
-    dec: (w, ctx, row, q) => (w === null ? q : { ...UNQUOTED, ...q, [`oc_${side}_${end}seen`]: Number(w) }),
+    enc: q => q?.[`oc_${side}_minseen`] <= q?.[`oc_${side}_maxseen`] ? String(q[`oc_${side}_${end}seen`]) : null,
+    dec: (w, ctx, row, q) => (w === null ? q : { ...UNQUOTED, ...q, [`oc_${side}_${end}seen`]: BigInt(w) }),
 }];
 export const OBJECT_KNOWLEDGE = C.mapped('objectTypeKnowledge', {
     nameKnown: '_oc_name_known', encountered: '_oc_encountered', userName: '_oc_uname',

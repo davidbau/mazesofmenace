@@ -493,8 +493,13 @@ export function flip_worm_segs_horizontal(worm, minx, maxx) {
  * extension's api.map.permuteRectangles moves the squares under a worm). */
 export function shift_worm_segs(worm, dx, dy) {
     const segments = worm_tail_cells(worm), head = wheads[worm.wormno];
-    for (const seg of segments) _seg_occ.delete(_seg_key(seg.wx, seg.wy));
-    for (const seg of [...segments, head]) [seg.wx, seg.wy] = [seg.wx + dx, seg.wy + dy];
+    for (const seg of segments) {
+        worm_seg_clear_at(seg.wx, seg.wy);
+        seg.wx += dx;
+        seg.wy += dy;
+    }
+    head.wx += dx;
+    head.wy += dy;
     for (const seg of segments) place_worm_seg(worm, seg.wx, seg.wy);
 }
 

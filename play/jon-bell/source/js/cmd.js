@@ -4488,7 +4488,8 @@ export async function doprev_message(liveTopline) {
             /* topl.c:106-107 redotoplin(gt.toplines): inside hooked_tty_getlin
              * gt.toplines is the live "query buf" line (getline.c:82), not the
              * blank a SUPPRESS_HISTORY line leaves behind. */
-            const text = _blankFirst ? (g._getlin_toplines ?? '') : history[g._prevmsg_next];
+            const text = _blankFirst ? (g._getlin_toplines ?? '')
+                : g._prevmsg_next === -2 ? g._ckptToplSlot : history[g._prevmsg_next];
             /* topl.c:121-142 redotoplin putsyms() hard-wraps at CO-1; only update_topl
              * word-wrapped (with '\n') the lines it stored.  A getlin line (getline.c:97)
              * was never word-wrapped — including the LIVE gt.toplines the getlin
@@ -5386,7 +5387,7 @@ async function _doname_price_tail(obj, with_price) {
         return '';
     if (shk_is_unpaid(obj)) {
         const quotedprice = await shk_unpaid_cost(obj, SHK_COST_CONTENTS);
-        record_price_quote(obj.otyp | 0,
+        record_price_quote(obj,
                            Math.trunc(quotedprice / (obj.quan | 0 || 1)), true);
         return ` (${obj.unpaid ? 'unpaid' : 'contents'}, `
              + `${quotedprice} ${shk_currency(quotedprice)})`;
@@ -5395,7 +5396,7 @@ async function _doname_price_tail(obj, with_price) {
         const nochrg = { value: 0 };
         const price = get_cost_of_shop_item(obj, nochrg);
         if (price > 0) {
-            record_price_quote(obj.otyp | 0,
+            record_price_quote(obj,
                                Math.trunc(price / (obj.quan | 0 || 1)), true);
             return ` (${nochrg.value ? 'contents' : 'for sale'}, `
                  + `${price} ${shk_currency(price)})`;
@@ -17744,7 +17745,7 @@ async function doherecmdmenu() {
     const x = u.ux | 0, y = u.uy | 0;
     const loc = g.level?.at(x, y);
     const typ = loc ? (loc.typ | 0) : STONE;
-    // C cmd.c act_on_act order. Simple choices can name their queued command directly.
+    // C cmd.c act_on_act order. Simple choices carry the command or key to queue.
     const items = [];
 
     /* ── there_cmd_menu_self (cmd.c) ─────────────────────────────────────── */
@@ -17788,8 +17789,10 @@ async function doherecmdmenu() {
     items.push({ act: 'SEARCH', txt: 'Search around you' });
     items.push({ act: 'LOOK_HERE', txt: 'Look at what is here' });
     items.push(
-        { command: 'dopray', txt: 'Pray here' }, { command: 'doengrave', txt: 'Engrave here' },
-        { command: 'doattributes', txt: 'View attributes' }, { act: 'PREVIOUS_MESSAGES', txt: 'Access memories' });
+        { command: 'dopray', txt: 'Pray here' },
+        { command: 'doengrave', txt: 'Engrave here' },
+        { command: 'doattributes', txt: 'View attributes' },
+        { key: 16, txt: 'Access memories' }); // Ctrl-P recalls previous messages
 
     if (num_spells() > 0)
         items.push({ act: 'CAST_SPELL', txt: 'Cast a spell' });
@@ -17929,8 +17932,8 @@ async function doherecmdmenu() {
         cmdq_add_ec(CQ_CANNED, 'dopickup');
     } else if (items[pick]?.command) {
         cmdq_add_ec(CQ_CANNED, items[pick].command);
-    } else if (pick >= 0 && items[pick].act === 'PREVIOUS_MESSAGES') {
-        cmdq_add_key(CQ_CANNED, 16); // C('p')
+    } else if (items[pick]?.key != null) {
+        cmdq_add_key(CQ_CANNED, items[pick].key);
     } else if (pick >= 0)
         game._uncomputable_herecmdmenu = `act_on_act ${items[pick].act}`;
 

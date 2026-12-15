@@ -253,6 +253,9 @@ function compressMapColumns(level, ctx) {
 const wallSet = uz => NH.In_mines(uz) ? 'Mines' : In_hell(uz) ? 'Gehennom' : NH.Is_knox_level(uz) ? 'Fort Ludios'
     : NH.In_sokoban(uz) ? 'Sokoban' : 'main';
 
+// On the level chain a limbo worm carries a detached segment count.
+const levelWorm = mon => !(mon.mstate & NH.MON_MIGRATING) && mon.wormno;
+
 // For each chain keep the records keyed by id and the traversal order
 // separately. In particular piles and floorObjects link the same objects
 // through different pointers. Preserve exclusion rectangles as filed,
@@ -275,7 +278,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         return encode(F.ENGRAVING, { ...engr, engr_x, engr_y }, ctx);
     });
     const worms = (view.worms?.wtails ?? []).flatMap((tail, n) => tail ? [{
-        id: `worm:${n}`, monster: monsterRef.enc(members(view.fmon, 'nmon').find(m => m.wormno === n), ctx),
+        id: `worm:${n}`, monster: monsterRef.enc(members(view.fmon, 'nmon').find(m => levelWorm(m) === n), ctx),
         segments: members(tail, 'nseg').map(seg => [seg.wx, seg.wy]), nextGrowthMove: int64.enc(view.worms.wgrowtime[n]),
     }] : []);
     const live = view.regions?.regions?.slice(0, view.regions.n_regions) ?? [];
@@ -419,7 +422,9 @@ function knowledgeState(ctx) {
         objectDiscoveries: discoveryOrder(game._disco),
         objectTypeKnowledge: fromEntries([
             ...enums.object.map(({ key, cIndex }) => [key, encode(F.OBJECT_KNOWLEDGE, objectRow(cIndex), ctx)]),
-            ...values(types.objects).map(type => [moduleKey(type), { encountered: true, nameKnown: true }]),
+            ...values(types.objects).map(moduleKey).map(key => [key, {
+                ...encode(F.OBJECT_KNOWLEDGE, objectRow(key), ctx), encountered: true, nameKnown: true,
+            }]),
         ]),
         levelOverview: mapEntries(game._mapseen_entries ?? [], seen => overviewEntry(seen, ctx)),
         eggKnowledge: eggKnowledge(game.mvitals),
@@ -709,6 +714,10 @@ function exportContext(config, current) {
         own(part, view.level.buriedobjlist);
         own('global', view.billobjs);   // 10.2: used-up shop goods are global, in level batches
     }
+    own('global', game.objs_deleted);
+    // Free roots have no ownership index (§10.4). Include their contents.
+    for (const obj of game.looseObjects ?? [])
+        if (obj.o_id && obj.where === NH.OBJ_FREE) own('global', obj);
     // Swallowing lifts the ball and chain off the level's object chains.
     for (const obj of [game.u.uball, game.u.uchain])
         if (obj && !owners.has(obj)) owners.set(obj, 'global');
@@ -965,6 +974,12 @@ function restoreEntityRecords(part, ctx) {
         const obj = F.object.dec(rec, ctx, ctx.resolveEntity('object', id));
         obj.oclass = MKOBJ_OC_CLASS[obj.otyp];
         ctx.owners.set(obj, part.partId);
+        // Bootstrap drains objs_deleted before input. Keep these objects in
+        // the first undo checkpoint until the prompt installs the queue.
+        if (obj.where === NH.OBJ_DELETED) (game._pendingDeleted ??= []).push(obj);
+        if (obj.where === NH.OBJ_FREE && obj !== game.u.uball && obj !== game.u.uchain
+            && !ctx.global.tutorial.suspension?.hero.inventory.includes(id))
+            (game.looseObjects ??= []).push(obj);
     }
     for (const [id, rec] of entries(part.entities.monsters ?? {})) {
         const mon = decode(F.MONSTER, ctx.resolveEntity('monster', id), rec, ctx);
@@ -1215,7 +1230,7 @@ export async function importPortableSave(record) {
     Worm.worms_rest_snapshot(view.worms);
     Region.regions_rest_snapshot(view.regions, 0, true);
     const activeMons = members(game.fmon, 'nmon');
-    for (const mon of activeMons) if (mon.wormno) await Worm.place_wsegs(mon, null);
+    for (const mon of activeMons) if (levelWorm(mon)) await Worm.place_wsegs(mon, null);
     iflags.purge_monsters = activeMons.filter(m => (m.mstate & NH.MON_DETACH) && m.mhp <= 0).length;
     game.pending_terrain_effects = activeMons.reduce((mask, m) => mask | (m.mstate & 0x30000000), 0);
     restoreTimerQueueAndLightSourceOrder(parts, views, currentLevel, ctx);
@@ -1294,10 +1309,17 @@ export async function importPortableSave(record) {
     // Wait for it before setting recall offsets, RNG streams and tty paint.
     // Undo can revisit this boundary, so each call needs fresh mutable data.
     return function finishImportAtPrompt() {
+        if (game._pendingDeleted) {
+            game.objs_deleted = linkList(game._pendingDeleted, 'nobj');
+            delete game._pendingDeleted;
+        }
         if (reflections) game.ext.reflect = structuredClone(reflections);
         const pending = history.pendingMessage, len = game._msg_history.length, off = history.messageRecallOffset;
         if (off) assign(game, {
-            _prevmsg_next: len - Number(!!pending) - off, _prevmsg_history_length: len, _prevmsg_combo: off,
+            // A partial ring holds its oldest copy outside _msg_history.
+            // Reserve -2 for that slot since -1 recalls a blank live line.
+            _prevmsg_next: pending && off === len ? -2 : len - Number(!!pending) - off,
+            _prevmsg_history_length: len, _prevmsg_combo: off,
             _prevmsg_emptyTopl: !pending, _prevmsg_cycleEmpty: !pending, _prevmsg_emptyLen: len,
         });
         restorePrngStreams(global.rng);
@@ -1450,7 +1472,7 @@ async function showStatusTime(shown) {
 function importKnowledge(ctx) {
     const { knowledge, progress, staticOverlays } = ctx.global;
     for (const [, col] of F.OBJECT_KNOWLEDGE) game[col] = {};
-    for (const { key, cIndex } of enums.object) {
+    for (const { key, cIndex = key } of [...enums.object, ...values(types.objects).map(t => ({ key: moduleKey(t) }))]) {
         if (!knowledge.objectTypeKnowledge[key]) continue;
         const row = decode(F.OBJECT_KNOWLEDGE, {}, knowledge.objectTypeKnowledge[key], ctx);
         for (const [col, val] of entries(row)) if (val != null) game[col][cIndex] = val;

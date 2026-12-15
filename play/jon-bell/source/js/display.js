@@ -10868,22 +10868,19 @@ export function _status_row1_map_overlay(status1) {
     return out.replace(/(?: |\x1b\[\d+C)+$/, '');
 }
 export function raw_more_background(output, status2 = _statusLine2()) {
-    const g = game;
     /* read_wizkit()'s raw_printf starts a blank nomux capture (patch 006).
      * Later bot() paints only the changed AC field; more() retains the rest
      * of that background (wintty.c tty_status_update, files.c:2487). */
-    if (g._map_blanked) {
-        const rows = output.split('\n');
-        const statusRow = _threeStatusLines() ? 22 : 23;
-        const blanked = rows.slice(0, statusRow - 1);
-        while (blanked.length < statusRow) blanked.push('');
-        if (statusRow === 22) status2 = rows[22];
-        /* the AC field sits at its column in status line 2 (botl.c) */
-        const ac = /AC:-?\d+/.exec(status2.replace(/\x1b\[[0-9;]*m/g, ''));
-        blanked.push(ac ? `\x1b[${ac.index}C${ac[0]}` : '');
-        output = blanked.join('\n');
-    }
-    return output;
+    if (!game._map_blanked) return output;
+    const rows = output.split('\n');
+    const acRow = _threeStatusLines() ? 22 : 23;
+    if (acRow === 22) status2 = rows[acRow];
+    // Keep the rows above status. Its first line is blank and only AC
+    // has been redrawn on its second line.
+    rows.length = acRow - 1;
+    const ac = /AC:-?\d+/.exec(status2.replace(/\x1b\[[0-9;]*m/g, ''));
+    rows.push('', ac ? `\x1b[${ac.index}C${ac[0]}` : '');
+    return rows.join('\n');
 }
 
 function _buildScreenOutputWithMoreRows(rows) {
@@ -10921,17 +10918,16 @@ function _buildScreenOutputWithMoreRows(rows) {
                    : _r1Live && !_r1Whole ? _status_row1_map_overlay(_r3[0])
                    : _r1Live ? _status_row1_whole_with_tail(_r3[0])
                    : _statusOut3(_r3[0])) + '\n' + _statusOut3(_r3[1]) + '\n' + _statusOut3(_r3[2]);
-        game._screen_output = raw_more_background(_docrt_text_frame(output, M));
-        return;
+    } else {
+        const _promptStatusRows = _promptStatusRows3?.slice(-2);
+        const _blankStatus = !!(game._status_blanked || _status_blank_after_docrt());
+        /* tty paints the hilite_status SGR on every status refresh, a multi-row
+         * --More-- frame included (wintty.c tty_putstatusfield / term_start_color). */
+        output += (_promptStatusRows?.[0] ?? (_blankStatus ? '' : _status_sgr(_statusLine1()))) + '\n'; /* row 22 */
+        output += (_promptStatusRows?.[1] ?? (_blankStatus ? '' : _status_sgr(_statusLine2())));        /* row 23 */
     }
-    const _promptStatusRows = _promptStatusRows3?.slice(-2);
-    const _blankStatus = !!(game._status_blanked || _status_blank_after_docrt());
-    /* tty paints the hilite_status SGR on every status refresh, a multi-row
-     * --More-- frame included (wintty.c tty_putstatusfield / term_start_color). */
-    output += (_promptStatusRows?.[0] ?? (_blankStatus ? '' : _status_sgr(_statusLine1()))) + '\n'; /* row 22 */
-    output += (_promptStatusRows?.[1] ?? (_blankStatus ? '' : _status_sgr(_statusLine2())));        /* row 23 */
     game._screen_output = raw_more_background(_docrt_text_frame(output, M));
-    if (display.grid) {
+    if (!_rows3 && display.grid) {
         display.clearScreen();
         for (let r = 0; r < M; r++) {
             const line = rows[r] || '';

@@ -19,10 +19,6 @@ const typedArrays = new Map([
 
 export function encode_save_graph(root) {
     const ids = new Map(), keyIds = new Map(), nodes = [];
-    function intern(table, value) {
-        if (!table.has(value)) table.set(value, table.size);
-        return table.get(value);
-    }
     function edge(value) {
         if (value === undefined) return { special: 'undefined' };
         if (typeof value === 'bigint') return { bigint: String(value) };
@@ -32,7 +28,8 @@ export function encode_save_graph(root) {
             return value;
         if (typeof value !== 'object')
             throw new TypeError(`Nonpersistent save value: ${typeof value}`);
-        return { ref: intern(ids, value) };
+        if (!ids.has(value)) ids.set(value, ids.size);
+        return { ref: ids.get(value) };
     }
     const entry = edge(root);
     // Map iteration follows discovery order and visits objects appended by
@@ -67,7 +64,8 @@ export function encode_save_graph(root) {
             if (!('value' in descriptor)) throw new TypeError(`Save accessor: ${key}`);
             if (node.type === 'location' && Object.hasOwn(locationDefaults, key)
                 && Object.is(descriptor.value, locationDefaults[key])) continue;
-            node.props.push(intern(keyIds, key), edge(descriptor.value));
+            if (!keyIds.has(key)) keyIds.set(key, keyIds.size);
+            node.props.push(keyIds.get(key), edge(descriptor.value));
         }
         nodes.push(JSON.stringify(node));
     }

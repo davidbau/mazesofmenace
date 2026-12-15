@@ -842,6 +842,7 @@ export async function mon_arrive(mtmp, when) {
         set_residency(mtmp, false);
 
     const num_segs = mtmp.wormno | 0;
+    if (mtmp.emptyDetachedTail) delete mtmp.emptyDetachedTail;
     const monnum = (mtmp.data?.pmidx ?? mtmp.mnum) | 0;
     if (monnum === PM_LONG_WORM) {
         mtmp.wormno = get_wormno();

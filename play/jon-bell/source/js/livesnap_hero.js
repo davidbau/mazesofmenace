@@ -83,6 +83,8 @@ const achievements = {
     dec: w => w.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
 };
 
+// The experience system keeps both C longs as BigInts, including after resume.
+const experience = { enc: v => String(v ?? 0), dec: BigInt };
 // HP and energy use the same current, maximum and peak fields.
 const pool = field => ['.u', { current: field, maximum: field + 'max', peakMaximum: field + 'peak' }];
 const BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
@@ -101,7 +103,7 @@ export const HERO = C.mapped('hero', {
     corridorTurnBias: 'last_str_turn', movementPoints: 'umovement',
     experience: ['.u', {
         currentLevel: 'ulevel', highestRecoverableLevel: 'ulevelmax', highestLevelEver: 'ulevelpeak',
-        experiencePoints: 'uexp', scoreExperience: 'urexp',
+        experiencePoints: ['uexp', experience], scoreExperience: ['urexp', experience],
         // Keep all MAXULEV slots (30), including the unused zero entries.
         levelHpGains: ['uhpinc', C.same], levelEnergyGains: ['ueninc', C.same],
     }],

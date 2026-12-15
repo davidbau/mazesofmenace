@@ -1673,7 +1673,7 @@ export async function sellobj(obj, x, y) {
             await pline("%s cannot pay you at present.", Shknam(shkp));
             let qbuf = Sprintf("Will you accept %ld %s in credit for ", tmpcr,
                                 currency(tmpcr));
-            record_price_quote(obj.otyp, Math.trunc(tmpcr / obj.quan), false);
+            record_price_quote(obj, Math.trunc(tmpcr / obj.quan), false);
             qbuf = (await safe_qbuf(qbuf, qbuf, "?", obj, doname, thesimpleoname,
                              (obj.quan === 1) ? "that" : "those"));
             c = await yn_function_shk(qbuf, 'ynaq', 'y', true);
@@ -1748,7 +1748,7 @@ export async function sellobj(obj, x, y) {
                                : and_its_contents)
                         : "",
                     one ? "it" : "them");
-            record_price_quote(obj.otyp, Math.trunc(offer / obj.quan), false);
+            record_price_quote(obj, Math.trunc(offer / obj.quan), false);
             qbuf = (await safe_qbuf(qbuf, qbuf, qsfx, obj, xname, simpleonames,
                              one ? "that" : "those"));
         } else
@@ -4915,10 +4915,12 @@ export async function billable(shkpBox, obj, roomno, reset_nocharge) {
     return shkp ? true : false;
 }
 
-export function record_price_quote(otyp, price, buyprice) {
+export function record_price_quote(obj, price, buyprice) {
     const g = game;
     const tbl = (g._oc_price_seen ||= {});
-    const oc = (tbl[otyp | 0] ||= { oc_sell_minseen: Infinity, oc_sell_maxseen: 0,
+    // A module type has its own quote history even when it shares a glyph.
+    const key = obj.mod_id ? `mod:${obj.mod_id}` : obj.otyp | 0;
+    const oc = (tbl[key] ||= { oc_sell_minseen: Infinity, oc_sell_maxseen: 0,
                                     oc_buy_minseen: Infinity, oc_buy_maxseen: 0 });
     if (buyprice) {
         if (price > oc.oc_buy_maxseen) oc.oc_buy_maxseen = price;
@@ -4994,7 +4996,7 @@ async function add_one_tobill(obj, dummy, shkp) {
     }
     eshkp.billct = bct + 1;
     obj.unpaid = 1;
-    record_price_quote(obj.otyp | 0, bp.price, true);
+    record_price_quote(obj, bp.price, true);
 }
 
 /* C shk.c:3602 append_honorific(buf) — THE RNG SITE this whole subsystem was
