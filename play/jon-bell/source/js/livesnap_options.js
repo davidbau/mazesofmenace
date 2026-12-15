@@ -7,7 +7,7 @@ import { txt2key, getSimpleStorage } from './options.js';
 import { def_oc_syms_chars } from './drawing.js';
 
 // The import checks use the same command tables and parsers as the codecs.
-export { EXTCMDLIST, Commands, regcomp, txt2key };
+export { EXTCMDLIST, Commands, txt2key };
 
 // ── 4.2-4.5 identity, time, player ─────────────────────────────────────────
 // Note: `identity.gameId` is added by js/livesnap.js `globalDocument()` from `ctx.gameId`
@@ -104,11 +104,14 @@ const AUTOPICKUP_EXCEPTION = C.mapped('autopickupException', {
     pattern,
     action: ['grab', [true, false]],
 }, C.direct);
-// Supplied Linux records can use GNU ERE syntax. importPortableSave
-// selects this mode when the private tty extension is absent.
+// Preserve the existing interpretation of saved tty rules. If that parser
+// rejects a rule, try the GNU syntax accepted at launch (e.g. x{256}).
+// Preflight and installation must agree, including on invalid patterns.
 export const compileRulePattern = (p, ctx) => {
-    try { return regcomp(p, ctx.referenceGnuErePatterns || p === ''); }
-    catch { try { return new RegExp(p.replace(/^([+*?])/, '\\$1')); } catch { return { test: () => false }; } }
+    if (!ctx.referenceGnuErePatterns && p) {
+        try { return regcomp(p, false); } catch {}
+    }
+    return regcomp(p);
 };
 // Reserve the native type and regex slots in their original order.
 const messageRule = C.record(C.mapped('messageRule', {
@@ -162,8 +165,7 @@ const commandAutocompletions = C.orderedSet({
 //   - `directionKeyLayout`: `KEY_LAYOUTS` index `num_pad ? 2 + num_pad_mode : num_pad_mode`
 //     (decode sets `iflags.num_pad = at >= 2`, `iflags.num_pad_mode = at >= 2 ? at - 2 : at`).
 //   - `autopickupExceptions` (`emptyAsNull` + `AUTOPICKUP_EXCEPTION`: `pattern`, `grab` <-> never/always pick up);
-//     `messageRules` (`messageRule`: show/hide/stop/norep + `compileRulePattern(p, ctx)` ->
-//     `regcomp(p, ctx.referenceGnuErePatterns)` for GNU ERE support on reference saves).
+//     `messageRules` (`messageRule`: show/hide/stop/norep + `compileRulePattern(p, ctx)`).
 //   - `commandBindings`: exports non-default `Cmd.cmdbinds` userbinds (incl. `flags & 0x4000` params), unbound
 //     `EXTCMDLIST` defaults as `'nothing'`, and changed `spkeys_binds` in supplied order, then byte order;
 //     decode calls `reset_commands(true); reset_commands(false)` then `bind_specialkey`/`bind_key`.

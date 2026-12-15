@@ -1,6 +1,6 @@
 {
   "format": "mazes-phase2-leaderboard-4",
-  "generatedAt": "2026-12-15T07:05:31.006Z",
+  "generatedAt": "2026-12-15T12:50:40.765Z",
   "maximumScore": 100,
   "kit": {
     "version": "2.0.0-private.40",
@@ -289,8 +289,8 @@
     {
       "owner": "jon-bell",
       "repository": "jon-bell/teleport-contest-soln",
-      "commit": "ed7d49d9a39a2483d2ae1234c5c85829fa45dae6",
-      "sourceSha256": "13e10244926ac28e61c802a87ec5645b8e5f01454deea80ab85162f9d010f3ba",
+      "commit": "0879332fc62bede9dc8bcf4f7935990d97a979df",
+      "sourceSha256": "18efb0f8ca0d817d60f90b1df48f7f504ba45bb887733ebfddb760e9d2e81af6",
       "correctness": {
         "status": "complete",
         "score": 97.43270932920714,
@@ -337,16 +337,16 @@
             "cases": 62
           }
         ],
-        "resultSha256": "7b05dd37a7fc6e459490f4371fedaca942bb3eac47863dfb8fbc7e1f20f7018e"
+        "resultSha256": "390c34187cd850ec53bdd668ff246043b1d46144c55644ad28537ad7b549e7ca"
       },
       "codeDelta": {
         "status": "current",
-        "weightedDeltaBytes": 425352,
-        "rawPoints": 44.301442245241105,
-        "reportSha256": "eba813132e2268cc04f9d44ae18f7067d0da16de760762496aa77908356e374f",
+        "weightedDeltaBytes": 425714,
+        "rawPoints": 44.292021461284584,
+        "reportSha256": "92a0572488ab88602c5edcd968451eb8cbb2c1d6c9c328eec25d0e9cf8d12625",
         "diffStat": {
           "filesChanged": 152,
-          "linesAdded": 12078,
+          "linesAdded": 12097,
           "linesDeleted": 3386
         }
       },
@@ -372,14 +372,14 @@
       },
       "maintainability": {
         "status": "provisional",
-        "score": 77.5514422452411,
-        "rawPoints": 77.5514422452411,
+        "score": 77.54202146128458,
+        "rawPoints": 77.54202146128458,
         "cap": 100,
         "capped": false,
-        "codeDeltaPoints": 44.301442245241105,
+        "codeDeltaPoints": 44.292021461284584,
         "diffReadabilityPoints": 33.25
       },
-      "composite": 75.56047130341372,
+      "composite": 75.55129237836482,
       "rankEligible": true,
       "lastFullyEvaluated": {
         "commit": "3c1dcd837b884d4140b3b33e3f836e08ec0548dc",
@@ -1477,5 +1477,5 @@
       "lastFullyEvaluated": null
     }
   ],
-  "resultSha256": "2c240c4e588db734c16d0ec80fe2321a5a09f6a959d5af40a5e053669eb99745"
+  "resultSha256": "398bc77b0e3d2f319a1b34168eef47ec7d483a5720107d0eb67ab3e67bd8a737"
 }

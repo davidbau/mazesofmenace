@@ -134,17 +134,27 @@ export function restoreVisionPointerState({ left, right }) {
 // The unused work buffer is cleared on the next recalc and has no authority here.
 export function captureStaleVisionState() {
     const u = game.u, range = Math.max(u.nv_range ?? 1, u.xray_range ?? -1);
-    if (Blind() || !game.level.locations.some((column, x) => column.some((loc, y) => {
+    // A forced move can leave the active view centered on the previous square.
+    // Ignore off-center area callbacks which don't fill the active buffer.
+    const displaced = game.cs_rows === game.viz_array
+        && (game.vis_start_col !== u.ux || game.vis_start_row !== u.uy);
+    const blind = Blind();
+    if (!displaced && !game.level.locations.some((column, x) => column.some((loc, y) => {
         const bits = game.viz_array[y][x];
+        // A fresh blind view never contains IN_SIGHT. A stale one still
+        // needs to repaint those squares when vision_recalc runs.
+        if (blind) return bits & IN_SIGHT;
         return !IS_WALL(loc.typ) && loc.typ !== DOOR && loc.typ !== SDOOR
             && Math.max(Math.abs(x - u.ux), Math.abs(y - u.uy)) > range
             && (bits & COULD_SEE) && !!(bits & IN_SIGHT) !== !!(loc.lit || (bits & TEMP_LIT));
     }))) return undefined;
-    return { rows: game.viz_array.map(row => Array.from(row)), min: Array.from(game._viz_rmin),
+    return { ...displaced && { origin: [game.vis_start_col, game.vis_start_row] },
+        rows: game.viz_array.map(row => Array.from(row)), min: Array.from(game._viz_rmin),
         max: Array.from(game._viz_rmax), dirty: game.vision_full_recalc };
 }
 export function restoreStaleVisionState(saved) {
     if (!saved) return;
+    if (saved.origin) [game.vis_start_col, game.vis_start_row] = saved.origin;
     game.viz_array.forEach((row, y) => row.set(saved.rows[y]));
     game._viz_rmin.set(saved.min); game._viz_rmax.set(saved.max);
     game.vision_full_recalc = saved.dirty;

@@ -367,7 +367,9 @@ const recoverableText = (visibleSuffix, hidden) => ({
         const saved = w === undefined ? '' : C.nativeText.dec(w);
         engr[hidden] = w === undefined ? 0 : saved.length - engr[visibleSuffix].length;
         engr[hidden + '_prefix'] = saved.slice(0, engr[hidden]);
-        engr[hidden + '_explicit'] = w !== undefined;
+        // A prefix forces emission until level save re-exposes it. Only an
+        // explicitly equal value needs a separate presence marker.
+        engr[hidden + '_explicit'] = w !== undefined && !engr[hidden];
     },
 });
 export const ENGRAVING = C.mapped('engraving', {

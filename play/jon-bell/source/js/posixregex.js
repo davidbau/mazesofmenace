@@ -90,7 +90,8 @@ export function regcomp(s, glibc = true) {
     s = String(s);
     let next = 0;
     let groups = 0;
-    const closedGroups = new Set();
+    // Group numbers index these flags; a backreference requires a closed group.
+    const closedGroups = [];
     const end = s.length;
     const DUPMAX = glibc ? 32767 : BSD_DUPMAX;
     const MORE = () => next < end;
@@ -245,7 +246,7 @@ export function regcomp(s, glibc = true) {
             REQUIRE(MORE(), REG_EPAREN);
             atom = SEE(')') ? '' : p_ere(')');
             REQUIRE(EAT(')'), REG_EPAREN);
-            closedGroups.add(group);
+            closedGroups[group] = true;
             atom = glibc ? `(${atom})` : `(?:${atom})`;
             break;
         }
@@ -269,7 +270,7 @@ export function regcomp(s, glibc = true) {
             }
             const ch = s[next++];
             if (/[1-9]/.test(ch)) {
-                REQUIRE(closedGroups.has(+ch), REG_ESUBREG);
+                REQUIRE(closedGroups[+ch], REG_ESUBREG);
                 atom = '\\' + ch;
             } else {
                 atom = GNU_ESCAPES[ch] ?? lit(ch.charCodeAt(0));

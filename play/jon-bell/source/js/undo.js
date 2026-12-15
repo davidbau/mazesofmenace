@@ -16,7 +16,7 @@
 import { game } from './gstate.js';
 
 const CTRL_Y = 0x19, CTRL_Z = 0x1a;
-const CANCEL = Symbol('cancel');
+const CANCEL = Symbol('cancel'), CANCEL_REPEAT = Symbol('cancel repeat');
 let request = null;
 // Only the argument after the verb counts. Leave an invalid or disabled
 // counted form intact for cmd.js to report as an unknown command.
@@ -33,7 +33,11 @@ export function requestSeek(func) {
     request = func === 'doundo' ? -moves : moves;
     argument = 1;
 }
-export const cancelExtcmd = () => { request = CANCEL; };
+// After e.g. 2#wait, Esc cancels just the repeated prompt. Suppress
+// callbacks for that prompt but commit the move that already spent a turn.
+export function cancelExtcmd() {
+    request = game._cmdRepeatNoKey ? CANCEL_REPEAT : CANCEL;
+}
 export const historyRequested = () => request !== null;
 export const clearHistoryRequest = () => { request = null; };
 
@@ -56,7 +60,7 @@ export class UndoHistory {
         // With redo waiting, undo the prompt itself. Otherwise cancellation
         // replaces the current point, including a newly imported start.
         if (request === CANCEL) return this.hasTail ? 0 : null;
-        return request;
+        return request === CANCEL_REPEAT ? null : request;
     }
 
     // Match the raw prefix starting at the boundary. Once a non-count

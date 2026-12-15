@@ -2355,6 +2355,8 @@ async function mhurtle_step(mon, x, y) {
             const str = `being hit by ${x_monnam(mon,
                 mon.mtame ? ARTICLE_YOUR : ARTICLE_A, 'hurtling',
                 EXACT_NAME | SUPPRESS_NAME, false)}`;
+            // C writes the name even when instapetrify returns for resistance.
+            ((game.svk ||= {}).killer ||= { format: KILLED_BY_AN }).name = str;
             await instapetrify(str);
             newsym(u.ux, u.uy);
         }

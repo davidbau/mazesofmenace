@@ -854,9 +854,10 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
     if (global.rng?.boundaryReseeding) refuse('boundary reseeding is not supported');
     // FIELDS.md 747-754, 3073-3079: compile saved rules before publishing a game.
     const flags = global.gameplayFlags;
+    const ctx = { referenceGnuErePatterns: !presentation?.extensions?.[TTY_EXTENSION] };
     for (const rules of [flags?.autopickupExceptions, flags?.messageRules,
         presentation?.displayOptions?.menuColorRules])
-        for (const { pattern } of rules ?? []) F.regcomp(nativeText.dec(pattern), !presentation?.extensions?.[TTY_EXTENSION] || pattern === '');
+        for (const { pattern } of rules ?? []) F.compileRulePattern(nativeText.dec(pattern), ctx);
     // FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
     for (const { command } of flags?.commandBindings ?? []) {
         if (command === 'nothing' || F.Commands.spkeys_binds.some(b => b.name === command)) continue;
