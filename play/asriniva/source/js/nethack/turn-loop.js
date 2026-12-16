@@ -138,6 +138,14 @@ export function enableTurnLoop(environment,layouts,startup){
   turnTaken:turnField('move'),monstersMoving:turnField('mon_moving'),
  });
  C.extensionEndTurn = () => {
+     // Direct stair travel can supersede a transfer queued after a free command.
+     if (environment.pendingExtensionTransfer && !C.u.utotype) {
+         environment.pendingExtensionTransfer = undefined;
+         if (C.gd.dfr_post_msg) {
+             services.free(Number(C.gd.dfr_post_msg));
+             C.gd.dfr_post_msg = 0;
+         }
+     }
      const modules = environment.extensions;
      if (!modules?.installed?.hasListeners('end_turn')) return;
      try { modules.dispatch('end_turn', {timeSpent:!!C.svc.context.move}); }

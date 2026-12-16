@@ -129,8 +129,10 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
     if(env.savedMealHunger!==null)out.savedMealHungerCategory=hungerCategories[env.savedMealHunger];
     if(c.run)out.runMode=enumKey('commandRunMode',c.run);
     if(c.current_fruit)out.currentFruit='fruit:'+c.current_fruit;
-    if(c.startingpet_mid)out.startingPet='monster:'+c.startingpet_mid;
-    if(c.startingpet_typ>=0)out.startingPetSpecies=typeKey(env,'monster',c.startingpet_typ);
+    if(c.startingpet_mid){
+        out.startingPet='monster:'+c.startingpet_mid;
+        out.startingPetSpecies=typeKey(env,'monster',c.startingpet_typ);
+    }
     if(dig.level.dlevel>0)out.digging.level='level:'+env.resolve('ledger_no')(dig.level.address);
     const lock=G('gx').xlock;
     if(lock.box||lock.door||lock.usedtime){

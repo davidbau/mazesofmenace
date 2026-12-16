@@ -36,24 +36,37 @@ function copyFreeList(ranges) {
     return ranges.map(({address, capacity}) => ({address, capacity}));
 }
 
-function copyRngState(state) {
+function copyRngState(state, env, restore) {
+    const cache = env.commandBatches ??= new WeakMap();
     const rnglist = state.rnglist.map(stream => {
         const rng = stream.rng_state;
-        return {...stream, rng_state:{...rng, m:rng.m.slice(), r:rng.r.slice()}};
+        // Only the live side is a key. Between ISAAC refills only n changes.
+        let batch = cache.get(rng);
+        if (batch?.c === rng.c) batch = {...batch, n:rng.n};
+        else {
+            batch = {...rng, m:rng.m.slice(), r:rng.r.slice()};
+            if (restore) cache.set(batch, rng);
+            else cache.set(rng, batch);
+        }
+        return {...stream, rng_state:batch};
     });
     return {...state, rnglist};
 }
 
 function trackAllocations(memory, live) {
     if (!live) {
-        // Keep Map order and block identity without retaining a second hash table.
-        live = new Array(3 * memory.live.size);
-        let i = 0;
+        // Share only a matching prefix in Map order. Reused addresses can have new blocks.
+        const tail = [];
+        let base = memory.commandAllocationBase ?? [], n = 0;
         memory.live.forEach((block, address) => {
-            live[i++] = address;
-            live[i++] = block;
-            live[i++] = block.size;
+            if (!tail.length && base[n] === address && base[n + 1] === block && base[n + 2] === block.size)
+                n += 3;
+            else tail.push(address, block, block.size);
         });
+        if (n < base.length) base = base.slice(0, n);
+        // Start a new base when most records differ. Older checkpoints keep their arrays.
+        live = n < tail.length ? [base.concat(tail)] : [base, tail];
+        memory.commandAllocationBase = live[0];
     }
     return memory.commandAllocationChanges = { live, added: new Set(), resized: new Map() };
 }
@@ -90,7 +103,7 @@ export function captureCommand(program) {
     const { live } = previous && !previous.added.size && !previous.resized.size
         ? previous : trackAllocations(memory);
     const free = copyFreeList(memory.available);
-    const rng = env.state('rnd'), randomState = copyRngState(rng);
+    const rng = env.state('rnd'), randomState = copyRngState(rng, env);
     const owner = nativeStateFor(env);
     // Repeat entries are read-only. Peeking materializes mutable nodes in the heap.
     const repeat = owner.repeatCommands.entries?.slice(), messages = { ...owner.plineState };
@@ -175,14 +188,14 @@ export function captureCommand(program) {
             changes.resized.clear();
         } else {
             memory.live = new Map();
-            for (let i = 0; i < live.length; i += 3) {
-                memory.live.set(live[i], live[i + 1]);
-                live[i + 1].size = live[i + 2];
+            for (const part of live) for (let i = 0; i < part.length; i += 3) {
+                memory.live.set(part[i], part[i + 1]);
+                part[i + 1].size = part[i + 2];
             }
             trackAllocations(memory, live);
         }
         memory.available = copyFreeList(free);
-        Object.assign(rng, copyRngState(randomState));
+        Object.assign(rng, copyRngState(randomState, env, true));
         Object.assign(owner.plineState, messages);
         owner.repeatCommands.entries = repeat?.slice() ?? null;
         history.moves = moves.slice();
@@ -205,13 +218,14 @@ export function captureCommand(program) {
         return true;
     };
     restore.keepForRedo = () => {
+        // Even an empty saved read list means the output and RNG bytes are retained too.
+        if (retainedReads) return true;
         if (descriptors.some(({stream, length, rngBytes}) => stream.node.name === 'rng.log'
             && !rngBytes && stream.node.bytes.length < length) || !restoreStdio.keepForRedo()) return false;
-        if (readCount && !retainedReads && luaReads[readCount - 1] === lastRead)
-            retainedReads = luaReads.slice(0, readCount);
         for (const entry of descriptors) {
             if (entry.length && entry.stream.node.name === 'rng.log') entry.rngBytes ??= entry.stream.node.bytes.slice(0, entry.length);
         }
+        if (luaReads[readCount - 1] === lastRead) retainedReads = luaReads.slice(0, readCount);
         return true;
     };
     return restore;

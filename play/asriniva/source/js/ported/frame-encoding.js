@@ -48,6 +48,7 @@ export function createRecorderFrameEncoder() {
     const raw = new Array(height);
     const encoded = new Array(height);
     const split = new Uint8Array(height);
+    let screen;
 
     return bytes => {
         verifyFrame(bytes);
@@ -69,6 +70,7 @@ export function createRecorderFrameEncoder() {
                 }
             }
             if (changed) {
+                screen = undefined;
                 const line = serializeRow(bytes, row);
                 raw[row] = line;
                 split[row] = Number(line.includes('\n'));
@@ -84,6 +86,6 @@ export function createRecorderFrameEncoder() {
         let end = encoded.length;
         while (end && encoded[end - 1] === '')
             end--;
-        return encoded.slice(0, end).join('\n');
+        return screen ??= encoded.slice(0, end).join('\n');
     };
 }

@@ -51,11 +51,11 @@
       "startMs": null
     },
     "asriniva": {
-      "commit": "f5c6046b469b27a8fddb04ab17e531ac14470444",
-      "sourceSha256": "035ee6dcdaf311ae070ee48415a3c2c41cc813332ba7b7f4a6eb766808ad950a",
+      "commit": "4d7ac5915a6d2d3487c41f8b32a2225c9ae4bdce",
+      "sourceSha256": "48fa1bab9438f277c27fa2728cb5c5ca20d3a53733b4bb1e690e861da3e34d1b",
       "playable": true,
-      "startMs": 5844,
-      "checkedAt": "2026-12-16T07:55:11.573Z"
+      "startMs": 6160,
+      "checkedAt": "2026-12-16T13:36:33.545Z"
     },
     "chanting-monks": {
       "commit": "741fbfe4e451ab83173c78e828bfcfd2bd0c01aa",

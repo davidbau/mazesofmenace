@@ -77,12 +77,11 @@ export function transferHero(environment, saved, entities, suspended) {
     const context=global('svc','struct instance_globals_saved_c').context;
     if(!suspended && (writing ? hero.travelTarget : context.travel))coord(u,hero,'travelTarget','tx','ty');
     const transition=hero.destinationType ??= {};
-    const mechanisms = {0:'ordinary',1:'stairs',2:'falling',4:'portal'};
-    if (writing) u.utotype = Number(Object.keys(mechanisms).find(k=>mechanisms[k]===transition.mechanism))
+    if (writing) u.utotype = enumIndex('arrivalMask',transition.mechanism)
         | (transition.removePortal ? 16 : 0) | (transition.deferred ? 32 : 0);
     else {
-        transition.mechanism=mechanisms[u.utotype & 15];
-        if(!transition.mechanism || (u.utotype&~55)) throw Error('Invalid hero transition '+u.utotype);
+        transition.mechanism=enumKey('arrivalMask',u.utotype & 15);
+        if(u.utotype&~55) throw Error('Invalid hero transition '+u.utotype);
         if(u.utotype&16)transition.removePortal=true;
         if(u.utotype&32)transition.deferred=true;
     }

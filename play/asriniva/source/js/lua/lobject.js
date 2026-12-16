@@ -224,6 +224,8 @@ export class LuaThread {
     }
 }
 export function byteString(bytes) {
+    if (typeof Buffer !== 'undefined' && bytes instanceof Uint8Array)
+        return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString('latin1');
     let value = '';
     for (const byte of bytes) value += String.fromCharCode(byte);
     return value;

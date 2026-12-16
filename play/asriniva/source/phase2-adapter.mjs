@@ -75,7 +75,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     const retryFromLaunch = {}, reachedRestoredCommand = {};
     const pendingSpaces = [];
     // Disclosures often repeat a response. Keep the actual question visible until its key arrives.
-    const disclosureAnswer = {previewKey: 'y'};
+    const disclosureAnswer = {previewKey: 'y'}, decline = {previewKey: 'n'};
     const dismissals = {};
     let recentCommands = new Map(), spacedCommands = new Map();
     let commandsSinceCapture = 0, alternateRuntime, retainedEnd = -1;
@@ -309,7 +309,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             // A rewind can land before the first departure. Keep periodic coverage there too,
             // and allow an earlier travel checkpoint halfway through the interval.
             if (!exportedText && nextKey < periodic) {
-                if (levels ? levels <= (prior ?? 1) : nextKey < periodic - checkpointInterval / 2) return;
+                if (levels ? levels <= (prior ?? 0) + 1 : nextKey < periodic - checkpointInterval / 2) return;
                 const name = key && boundCommand(env, recorderKey(key.charCodeAt(0)));
                 if (!['up', 'down', 'wizlevelport'].includes(name) && !(name === '#' && !levels && nextPeriodic)) return;
             }
@@ -426,6 +426,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         }
     }
     const commandAt = point => recentCommands.get(point) ?? spacedCommands.get(point);
+    function trimCommands(end, redo) {
+        for (const cache of [recentCommands, spacedCommands])
+            cache.forEach((command, point) => {
+                if (point.end > end && !(redo && command.restore.keepForRedo())) cache.delete(point);
+            });
+    }
     function nearest(end) {
         let point;
         for (const cache of [recentCommands, spacedCommands])
@@ -440,8 +446,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const point = nearest(end);
         if (!point) return;
         const command = commandAt(point);
-        if (!knownSelection) return {opened, point, command};
-        return {opened, point, command, scope:moduleScope, hosts:moduleScope.hosts,
+        // A second rewind can land just before the editor used to Redo.
+        const previous = nearest(point.end - 1);
+        const commands = new Map();
+        if (previous) commands.set(previous, commandAt(previous));
+        commands.set(point, command);
+        const runtime = {opened, point, command, previous, commands};
+        if (!knownSelection) return runtime;
+        return {...runtime, scope:moduleScope, hosts:moduleScope.hosts,
             recordStateWrite:moduleScope.recordStateWrite, last:extensionCalls[command.extensionIndex - 1]};
     }
 
@@ -485,10 +497,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const resumeModule = alternate?.scope && alternate.scope === moduleScope
             && !rebuildSave && !rebuildingScope && !moduleScope.dynamicRegistration
             && alternate.last === extensionCalls[alternate.command.extensionIndex - 1];
-        const nearer = alternate && alternate.point.end <= point.end
-            && (nearest(point.end)?.end ?? -1) < alternate.point.end;
-        const switchRuntime = knownSelection ? resumeModule && (alternate.point === point
-            || (nearer && alternate.point.end >= (replayPointForInput()?.prefix.length ?? 0))) : nearer;
+        const candidate = alternate?.point.end > point.end ? alternate.previous : alternate?.point;
+        const nearer = candidate && candidate.end <= point.end
+            && (nearest(point.end)?.end ?? -1) < candidate.end;
+        const switchRuntime = knownSelection ? resumeModule && (candidate === point
+            || (nearer && candidate.end >= (replayPointForInput()?.prefix.length ?? 0))) : nearer;
         if (switchRuntime) {
             alternateRuntime = retainRuntime(origin.end);
             if (alternateRuntime && alternate.navigationOnly) alternateRuntime.navigationOnly = true;
@@ -499,16 +512,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 moduleScope.recordStateWrite = alternate.recordStateWrite;
                 opened.program.environment.extensions.useScope(moduleScope);
             }
-            recentCommands = new Map([[alternate.point, alternate.command]]);
+            recentCommands = alternate.commands;
             spacedCommands = new Map();
             commandsSinceCapture = 0;
             alteredAllocationLayout = true;
             rebuildSave = false;
             lastRead = undefined;
         }
-        for (const cache of [recentCommands, spacedCommands])
-            for (const [prior, captured] of cache)
-                if (prior.end > point.end && !captured.restore.keepForRedo()) cache.delete(prior);
+        trimCommands(point.end, true);
         let restored = false;
         for (let prior = point; opened && prior; prior = nearest(prior.end - 1)) {
             const checkpoint = commandAt(prior);
@@ -647,14 +658,15 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         }
         const boundary = nextKey === keys.length && { inputEnd: nextKey, command: isCommand,
             frame: opened.program.terminal.frames.at(-1), rng: env.state('rnd').rng_call_count };
-        const wait = env.waitingForSpace || (boundary && env.endgameQuestion && !usesExtensions() && disclosureAnswer);
+        const wait = env.waitingForSpace || (boundary && env.promptAnswer && !usesExtensions()
+            && (env.promptAnswer === 'y' ? disclosureAnswer : retry && pendingSpaces.at(-1)?.wait.message && decline));
         const startupMore = position < 0 && env.extensions.installed && !extensionCalls.length
             && (env.waitingForSpace?.page || (env.savedExtensionState && env.waitingForSpace?.message));
         // Repeat and extended commands use the same single-page inventory window.
         const inventory = boundary && retry && env.pickWindow !== undefined
             && env.pickWindow === gameGlobals(env)('gc').cached_pickinv_win;
         if (nextKey === keys.length && !isCommand && !insideEditor
-            && allowPreview && (!retry || env.filePagerDepth || wait?.page || inventory)
+            && allowPreview && (!retry || env.filePagerDepth || wait === decline || wait?.page || inventory || (wait?.message && !usesExtensions()))
             && wait && !rebuildSave && pendingSpaces.length < (wait.page?.file ? 16
                 : wait === disclosureAnswer || pendingSpaces.some(p => p.wait === disclosureAnswer) ? 24 : 8)
             // A module waiting on its own prompt still needs the player's actual response.
@@ -1013,10 +1025,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (phase === 'command') {
             tipCounts = undefined;
             if (branchStart !== null) {
+                nextDeparture = branchStart;
                 retainedEnd = position ? branchStart : keys.length;
                 if (replayPoints[0]?.prefix.length > branchStart) {
                     replayPoints = replayPoints.filter(point => point.prefix.length <= branchStart);
-                    nextDeparture = branchStart;
                     // Short same-level forks can reuse native history until the next periodic save.
                     const replace = knownSelection && !replayPoints.length && (!position
                         || timeline.length - branchStart >= 128
@@ -1025,8 +1037,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 }
                 for (const offset of conductMarks) if (offset >= branchStart) conductMarks.delete(offset);
                 conductMarks.add(branchStart);
-                for (const cache of [recentCommands, spacedCommands])
-                    for (const prior of cache.keys()) if (prior.end > branchStart) cache.delete(prior);
+                trimCommands(branchStart);
                 // A branch at the history floor supersedes every older spaced checkpoint.
                 if (!position && recentCommands.has(point))
                     spacedCommands = new Map([[point, recentCommands.get(point)]]);
@@ -1139,7 +1150,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         phase = pendingPhase;
                         return observationAtBoundary();
                     }
-                    if ((page || head.kind === 'inventory') && retryOffset <= offset && rewindCommand(true)) {
+                    if ((page || head.kind === 'inventory' || head.kind === 'message' || head.wait === decline) && retryOffset <= offset && rewindCommand(true)) {
                         keys = keys.slice(0,offset) + key;
                         pendingSpaces.length = 0;
                         pendingPhase = undefined;

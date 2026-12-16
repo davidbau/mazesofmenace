@@ -27,15 +27,20 @@ const punishmentMask = ballBit | chainBit;
 const weaponBit = maskFor(['primary weapon']), monsterMask = maskFor(monsterAggregateFlags);
 const equipmentMask = heroMask | monsterMask;
 
+function invalid(reason) {
+    throw TypeError('Invalid Livesnap ' + reason);
+}
+
 function validateHero(hero, objects, travel) {
+    if (hero.swallowing.active && !hero.swallowing.stuckTo) invalid('missing swallower');
     const {reserved1, reserved2, reserved3, reserved4} = hero.conduct;
-    if (reserved1 < 0) throw TypeError('Invalid Livesnap negative undo count');
-    if (reserved2 || reserved3 || reserved4) throw TypeError('Invalid Livesnap reserved conduct counter');
+    if (reserved1 < 0) invalid('negative undo count');
+    if (reserved2 || reserved3 || reserved4) invalid('reserved conduct counter');
     const transition = hero.destinationType;
     const pending = transition.mechanism !== 'ordinary' || transition.removePortal || transition.deferred;
-    if (Boolean(pending) !== (hero.destinationLevel != null)) throw TypeError('Invalid Livesnap hero transition destination');
-    if (Boolean(travel) !== (hero.travelTarget != null)) throw TypeError('Invalid Livesnap hero travel target');
-    if (Math.abs(hero.corridorTurnBias) > 2) throw TypeError('Invalid Livesnap corridor turn bias');
+    if (Boolean(pending) !== (hero.destinationLevel != null)) invalid('hero transition destination');
+    if (Boolean(travel) !== (hero.travelTarget != null)) invalid('hero travel target');
+    if (Math.abs(hero.corridorTurnBias) > 2) invalid('corridor turn bias');
     const expected = new Map();
     if (hero.equipment.armor && hero.equipment.skin) throw TypeError('Competing Livesnap hero equipment for body armor');
     for (const [slot,bits] of heroSlots) {
@@ -191,10 +196,10 @@ export function validateDocuments(manifest, global, levels, presentation, privat
         const check=checks[kind];
         // Private checkpoints share level documents only after comparing their serialized contents.
         if(kind==='levelDocument' && privateLevelSchemas?.get(doc)===check)continue;
-        if(!check(doc))throw TypeError('Invalid Livesnap schema for '+(doc.partId??kind));
+        if(!check(doc))invalid('schema for '+(doc.partId??kind));
         if(kind==='levelDocument')privateLevelSchemas?.set(doc,check);
     }
-    if(presentation && !checks.presentationDocument(presentation))throw TypeError('Invalid Livesnap schema for presentation');
+    if(presentation && !checks.presentationDocument(presentation))invalid('schema for presentation');
 }
 
 function validateBoundaryStreams(streams) {
@@ -204,18 +209,18 @@ function validateBoundaryStreams(streams) {
         const prev = levels[i-1], next = levels[i];
         if (next.dungeonNumber < prev.dungeonNumber ||
             (next.dungeonNumber === prev.dungeonNumber && next.levelNumber <= prev.levelNumber))
-            throw TypeError('Invalid Livesnap level-stream order');
+            invalid('level-stream order');
     }
     const keyed = streams.keyed;
     if (!keyed) return;
     const events = schema.$defs.keyedEventStream.properties.key.enum;
     if (keyed.keys.some((row,i) => row.key !== events[i]))
-        throw TypeError('Invalid Livesnap event-stream order');
+        invalid('event-stream order');
     for (const [rows,field] of [[keyed.counts,'label'], [keyed.labels,'label'], [keyed.monsters,'monsterId']])
         if (rows?.some((row,i) => i > 0 && row[field] <= rows[i-1][field]))
-            throw TypeError('Invalid Livesnap keyed-stream order');
+            invalid('keyed-stream order');
     if (keyed.labels?.some(({label}) => !events.some(event => label.startsWith(event + '|'))))
-        throw TypeError('Invalid Livesnap event-stream label');
+        invalid('event-stream label');
 }
 
 export function validateReferences(manifest,parts) {
@@ -394,7 +399,6 @@ export function validateReferences(manifest,parts) {
             throw TypeError('Invalid Livesnap map description extension owner');
     }
     function visit(part,key,value,owner){
-        if(!value || typeof value!=='object')return;
         if(key==='extensions'){
             checkKitExtensionOwner(value,owner,parts[part]);
             if (Object.hasOwn(value,engravingBytesExtension)) {
@@ -423,7 +427,7 @@ export function validateReferences(manifest,parts) {
             return;
         }
         if(Array.isArray(value)){
-            for(const child of value)if(child && typeof child==='object')visit(part,'',child);
+            value.forEach(child=>{if(child && typeof child==='object')visit(part,'',child);});
             return;
         }
         for(const name of Object.keys(value)){

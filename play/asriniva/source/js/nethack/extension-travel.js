@@ -25,6 +25,8 @@ function checkLanding(at) {
 
 export const pendingTransferExtension = 'org.nethack.pending-hero-transfer';
 
+const sameLevel = (a,b) => a.dnum === b.dnum && a.dlevel === b.dlevel;
+
 export function readPendingTransfer(env) {
     const {dnum, dlevel, at} = env.pendingExtensionTransfer;
     const message = gameGlobals(env)('gd').dfr_post_msg;
@@ -34,14 +36,15 @@ export function readPendingTransfer(env) {
 
 export function installPendingTransfer(env, saved) {
     const {place, at, message} = saved;
-    if (!env.extensions?.installed || typeof place !== 'string' || !/^dungeon:\d+:\d+$/.test(place)
+    const G = gameGlobals(env), {uz, utolev} = G('u','struct you');
+    if (!env.extensions?.installed || place !== `dungeon:${utolev.dnum}:${utolev.dlevel}` || sameLevel(uz, utolev)
         || (message !== undefined && (typeof message !== 'string' || message.includes('\0')))
         || Object.keys(saved).some(key => !['place', 'at', 'message'].includes(key)))
         throw TypeError('Invalid pending hero transfer');
     checkLanding(at);
     env.pendingExtensionTransfer = {...resolvePlace(env, undefined, place), at: at?.slice()};
     if (message !== undefined)
-        gameGlobals(env)('gd').dfr_post_msg = env.resolve('dupstr')(env.services.literal(encodeNativeText(message)));
+        G('gd').dfr_post_msg = env.resolve('dupstr')(env.services.literal(encodeNativeText(message)));
 }
 
 export function extensionTransfer(env) {
@@ -50,7 +53,7 @@ export function extensionTransfer(env) {
     const call = (name, ...args) => env.resolve(name)(...args);
     function transfer(owner, id, message, at) {
         const dest = resolvePlace(env,owner,id);
-        if (dest.dnum === hero.uz.dnum && dest.dlevel === hero.uz.dlevel)
+        if (sameLevel(dest, hero.uz))
             throw TypeError('Cannot transfer to current level');
         if (typeof message !== 'string') throw TypeError('Invalid transfer message');
         checkLanding(at);
@@ -66,7 +69,7 @@ export function extensionTransfer(env) {
     env.finishExtensionTransfer = () => {
         const pending = env.pendingExtensionTransfer;
         env.pendingExtensionTransfer = undefined;
-        if (!pending?.at || hero.uz.dnum !== pending.dnum || hero.uz.dlevel !== pending.dlevel) return;
+        if (!pending?.at || !sameLevel(pending, hero.uz)) return;
         let [x, y] = pending.at;
         if (!env.canLandAt(x, y)) {
             const found = env.transport.scoped(() => {

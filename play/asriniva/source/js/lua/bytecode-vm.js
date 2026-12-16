@@ -414,7 +414,7 @@ export class LuaBytecodeVM extends LuaVM {
                         set(target, key, value, receiver) {
                             const n = index(key);
                             if (n !== null) physical.set(native.base + n, { value });
-                            return Reflect.set(target, key, value, receiver);
+                            return Reflect.set(target, key, value, receiver === R ? target : receiver);
                         }
                     });
                     state = {

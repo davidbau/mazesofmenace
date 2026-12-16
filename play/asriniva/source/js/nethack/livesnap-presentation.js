@@ -243,12 +243,16 @@ export function readHistory(env, extensions = {}, screen) {
             (extensions[extension]??={})[key]=Array.from(bytes,ch=>ch.charCodeAt(0));
         return text;
     }
-    const messages=[],indices=[];
+    const messages=[], data=Number(w.data);
+    let oldest;
     for(let i=0;i<capacity;i++) {
-        const slot=(cursor+i)%capacity, addr=pointer(Number(w.data)+8*slot);
+        const slot=(cursor+i)%capacity, addr=pointer(data+8*slot);
         if(!addr) continue;
-        const text=historyText(env.memory.readString(addr),'messages:'+messages.length);
-        if(text || moves[slot]!==undefined){messages.push({text,...moves[slot]!=null&&{move:moves[slot]}});indices.push(slot);}
+        const move=moves[slot], text=historyText(env.memory.readString(addr),'messages:'+messages.length);
+        if(text || move!==undefined){
+            oldest??=slot;
+            messages.push({text,...move!=null&&{move}});
+        }
     }
     const out={messages,gameLog:owner.chronicle.map((entry,i)=>({
         move:String(entry.turn),text:historyText(entry.text,'gameLog:'+i),
@@ -262,7 +266,7 @@ export function readHistory(env, extensions = {}, screen) {
     if(env.lastCannibalismCheckMove.value)out.lastCannibalismCheckMove=String(env.lastCannibalismCheckMove.value);
     if(env.memory.HEAPU8[G('gl').lua_ver.address])out.versionInformationInitialized=true;
     if(env.memory.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')])out.whatDoesIntroShown=true;
-    if(indices[0]===cursor)out.oldestAtNextWrite=true;
+    if(oldest===cursor)out.oldestAtNextWrite=true;
     const recall=Number(w.maxcol), offset=recall<0 ? -recall : (cursor-recall+capacity)%capacity;
     if(offset)out.messageRecallOffset=Math.min(offset,messages.length);
     const text=env.memory.readString(G('gt').toplines.address), {pending}=owner.toplHistory;
@@ -293,13 +297,13 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
         const petAttr=flags.wc_hilite_pet ? ([0,2,0,0,4,0,0,1][flags.wc2_petattr]??0) : 0;
         const view=env.memory.view, wins=env.requireGlobal('wins');
         const id=view.getInt32(env.requireGlobal('WIN_MAP'),true);
-        const map=createNativeRecordViews(env).record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
+        const {offx,offy}=createNativeRecordViews(env).record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
         const {clipx,clipy,clipxmax,clipymax}=viewport??{clipx:0,clipy:0,clipxmax:80,clipymax:21};
         const L=layouts.wintty, unicode=L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_u;
         const shadow=env.requireGlobal('nomux_buf'), size=env.ctypes.size('nomux_cell');
         const messageBottom=display.toplin ? Number(window.cury) : -1;
         for(let y=clipy;y<clipymax;y++)for(let x=clipx+1;x<clipxmax;x++){
-            const col=x-1+map.offx-clipx, row=y+map.offy-clipy;
+            const col=x-1+offx-clipx, row=y+offy-clipy;
             if (col<0 || col>=80 || row<=messageBottom || row>=24) continue;
             const glyph=firstGlyph+(y*80+x)*stride, u=utf8 && Number(view.getBigUint64(glyph+unicode,true));
             const at=shadow+(row*80+col)*size;

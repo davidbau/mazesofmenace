@@ -1898,14 +1898,15 @@ export function tty_curs(window, x, y) /* coordinates (and curx-x) must be signe
         C.morc = C.char(27);
         return;
     }
-    moveCursor(window, x, y, window === -1 ? 0 : C.windowAt(window), C.ttyDisplay);
+    moveCursor(window, x, y, C.ttyDisplay);
 }
 
-function moveCursor(window, x, y, cw, display, advance = 0) {
+function moveCursor(window, x, y, display, advance = 0) {
+    const cw = window === -1 ? 0 : C.windowAt(window);
     if (!cw) C.panic(C.winpanicstr, window, C.literal("tty_curs"), "ip");
     let {curx:cx, cury:cy} = display;
     display.lastwin = window;
-    if (x < 1 || y < 0 || y >= cw.rows || x > cw.cols) {
+    if (x < 1 || y < 0 || y >= Number(cw.rows) || x > Number(cw.cols)) {
         let s = C.literal("[unknown type]");
         switch ((cw).type) {
             case C.NHW_MESSAGE:
@@ -2979,8 +2980,8 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
     special = C.glyphFlags(glyphinfo);
     ;
 /* Move the cursor. */
-    const current = window === -1 ? 0 : C.windowAt(window), display = C.ttyDisplay;
-    moveCursor(window, x, y, current, display, 1);
+    const display = C.ttyDisplay;
+    moveCursor(window, x, y, display, 1);
     ;
     if (Number(!!((C.tc_lcl_data).tc_ul_hack && Number(ch == 95)))) {
 /* non-destructive underscore */

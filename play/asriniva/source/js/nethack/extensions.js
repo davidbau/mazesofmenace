@@ -137,8 +137,10 @@ function installSessionScope(scope, selected, namespaces) {
 
 export function createExtensionCatalogue(modules = []) {
     if (!Array.isArray(modules)) throw new TypeError('jsModules must be an array');
-    const records = structuredClone(modules);
-    const choices = records.map(readManifest);
+    const choices = modules.map(readManifest);
+    // Validated module records contain only strings and a flat file table.
+    const copy = record => ({...record, files:{...record.files}});
+    const records = modules.map(copy);
     const byId = new Map(choices.map(choice => [choice.id, choice]));
     if (byId.size !== choices.length) throw new TypeError('Duplicate extension id');
     let enabled, installed, game, explicit = false;
@@ -220,7 +222,7 @@ export function createExtensionCatalogue(modules = []) {
         },
         restoreState: saved => installed.restoreState(saved),
         isEnabled: id => enabled.has(id),
-        enabledConfig: () => structuredClone(records.filter(record => enabled.has(record.id))),
+        enabledConfig: () => records.filter(record => enabled.has(record.id)).map(copy),
         optionValue: () => choices.filter(choice => enabled.has(choice.id)).map(choice => choice.id).join(' ') || 'none',
         get optionWasSet() { return explicit; },
         parseOption(text, report) {

@@ -211,7 +211,9 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     for (const entry of history.gameLog ?? []) checkTurn(entry.move);
     requireValue(parts[manifest.currentLevel].lastActiveMove === global.time.moves, 'current level last active move');
     const birth = global.time.birthDatetime;
-    requireValue(new Date(birth).toJSON() === birth.replace('Z', '.000Z'), 'birth datetime');
+    const local = new Date(Date.parse(birth) - saved.tzOffset * 60000);
+    requireValue(new Date(birth).toJSON() === birth.replace('Z', '.000Z')
+        && local.toJSON()?.replace(/\D/g, '') === saved.datetime + '000', 'birth datetime');
     requireValue(global.time.elapsedSimulationSeconds === '0' && global.time.realTimeSeconds === '0', 'pinned clock counters');
     function checkLevelAddress(address) {
         const dungeon = global.dungeon.dungeons[address.dungeon];
@@ -393,7 +395,9 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
     for (const level of Object.values(specialLevels))
         requireValue(level.variantCount <= 255, 'special level variant count');
-    requireValue((BigInt(global.commandContext.tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
+    const {startingPet, startingPetSpecies, tipsShown} = global.commandContext;
+    requireValue((startingPet == null) === (startingPetSpecies == null), 'incomplete starting pet');
+    requireValue((BigInt(tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
     const options = global.gameplayFlags;
     for (const field of ['pileLimit','scoreListTop','scoreListAround'])
         requireValue(options[field] >= -2147483648 && options[field] <= 2147483647, field);

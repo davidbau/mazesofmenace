@@ -258,20 +258,12 @@ function fill_glyphid_cache()
 
     if (Object.hasOwn(C, "glyphCache")) {
         if (!glyphid_cache_status()) init_glyph_cache();
-        const cache = C.glyphCache, memo = cache.startupMemo;
-        if (memo?.entries) {
-            cache.entries = memo.entries.map(entry => ({ ...entry }));
-            cache.byGlyph = new Map(memo.byGlyph);
-            return;
-        }
+        if (C.glyphCache.filled) return;
         const find = C.glyphsState.glyphcache_find;
         C.copyFind(find, C.zero_find);
         find.restype = C.res_fill_cache;
         if (!parse_id(0, find, true)) free_glyphid_cache();
-        else if (memo) {
-            memo.entries = cache.entries.map(entry => ({ ...entry, pointer: 0 }));
-            memo.byGlyph = new Map(cache.byGlyph);
-        }
+        else C.glyphCache.remember();
         return;
     }
     if (!C.glyphsState.glyphid_cache) {
@@ -313,8 +305,7 @@ function init_glyph_cache()
     }
 
     if (Object.hasOwn(C, "glyphCache")) {
-        C.glyphCache.entries = new Array(Number(C.glyphsState.glyphid_cache_size));
-        C.glyphCache.byGlyph.clear();
+        C.glyphCache.reset(Number(C.glyphsState.glyphid_cache_size));
         return;
     }
     C.glyphsState.glyphid_cache = C.cacheArray(C.alloc(C.glyphsState.glyphid_cache_size * BigInt(C.cacheEntrySize)));
@@ -330,10 +321,9 @@ function free_glyphid_cache()
 
     if (Object.hasOwn(C, "glyphCache")) {
         if (C.glyphCache.entries) {
-            for (const entry of C.glyphCache.entries)
+            if (!C.glyphCache.shared) for (const entry of C.glyphCache.entries)
                 if (entry?.pointer) C.free(entry.pointer);
-            C.glyphCache.entries = null;
-            C.glyphCache.byGlyph.clear();
+            C.glyphCache.reset();
         }
         return;
     }
@@ -352,7 +342,7 @@ function free_glyphid_cache()
 function add_glyph_to_cache(glyphnum, id)
 {
     if (Object.hasOwn(C, "glyphCache")) {
-        const {entries, byGlyph} = C.glyphCache;
+        const {entries, byGlyph} = C.glyphCache.writable();
         const original = C.glyphCache.read(id);
         const text = foldGlyphName(original);
         for (const index of glyphCacheProbes(text, entries.length)) {
@@ -423,7 +413,7 @@ function find_glyphid_in_cache_by_glyphnum(glyphnum)
     let idx;
 
     if (Object.hasOwn(C, "glyphCache")) {
-        const {entries, byGlyph} = C.glyphCache;
+        const {entries, byGlyph} = C.glyphCache.writable();
         const match = entries?.[byGlyph.get(Number(glyphnum))];
         return match ? (match.pointer ||= C.dupstr(match.original)) : 0;
     }

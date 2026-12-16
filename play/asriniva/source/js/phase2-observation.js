@@ -4,10 +4,10 @@ import { DEC_TO_UNICODE } from './dec-graphics.js';
 export function decodeFrame({ screen, cursor: [col, row] }) {
     const cells = new Array(24);
     for (let i = 0; i < 24; i++) cells[i] = new Array(80);
-    const tokens = /\x1b\[([\d;]*)([Cm])|([^\x1b\n\x0e\x0f]+|[\s\S])/gu;
+    const tokens = /\x1b\[([\d;]*)([Cm])|[^\x1b]+|\x1b/gu;
     let x = 0, y = 0, color = 'default', attr = 0, dec = false;
     for (let match; (match = tokens.exec(screen));) {
-        const [, params, control, run] = match;
+        const [run, params, control] = match;
         if (control === 'C') {
             x += Number(params) || 1;
         } else if (control === 'm') {
@@ -24,13 +24,10 @@ export function decodeFrame({ screen, cursor: [col, row] }) {
                 else if (n >= 30 && n <= 37) color = n - 30;
                 else if (n >= 90 && n <= 97) color = n - 90 + 8;
             }
-        } else if (run === '\n') {
-            y++;
-            x = 0;
-        } else if (run === '\x0e' || run === '\x0f') {
-            dec = run === '\x0e';
         } else {
             for (const ch of run) {
+                if (ch === '\n') { y++; x = 0; continue; }
+                if (ch === '\x0e' || ch === '\x0f') { dec = ch === '\x0e'; continue; }
                 if (y < 24 && x < 80) cells[y][x] = { ch: (dec && DEC_TO_UNICODE[ch]) || ch, color, attr };
                 x++;
             }

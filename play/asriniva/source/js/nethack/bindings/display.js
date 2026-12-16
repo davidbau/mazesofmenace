@@ -26,7 +26,13 @@ export function createDisplayEnvironment(services){
  env.variadic=(site,...args)=>{const entry=schema.variadics[site];if(!entry||entry.site!==site)throw Error('Review DISPLAY vararg site');return services['var'+site](...args);};
  env.ownedFunctionPointer=name=>{const i=schema.ownedFunctionPointers.indexOf(name);if(i<0)throw Error('Review DISPLAY owned callback '+name);return services.ownedFunctionPointer(i);};
  env.nativeFunctionPointer=name=>{const i=schema.nativeFunctionPointers.indexOf(name);if(i<0)throw Error('Review DISPLAY native function identity '+name);return services.nativeFunctionPointer(i);};
- env.indirect=(site,fn,...args)=>{if(!schema.callbackCalls[site])throw Error('Review DISPLAY indirect call');return services['indirect'+site](fn,...args);};
+ env.indirect=(site,fn,...args)=>{
+  if(!schema.callbackCalls[site])throw Error('Review DISPLAY indirect call');
+  // redraw_map and row_refresh already computed the background frame.
+  if((site===3||site===4)&&env.printGlyphFrame?.(fn,args[0],args[1],args[2],args[3],
+    env.display_read_glyphinfo_framecolor(args[4])))return;
+  return services['indirect'+site](fn,...args);
+ };
  env.dynamicVariadic=(target,site,...args)=>{if(!schema.dynamicVariadics[site]?.targets.includes(target))throw Error('Review DISPLAY dynamic vararg target');return services['dynamic'+site+'_'+target](...args);};
  const recordKey=t=>Object.keys(schema.schema).find(k=>schema.schema[k].ctype===t)??t.replace(/^(struct|union) /,'');
  const sizeOf=t=>{return Crt.typeSize(types,env,sizeOf,t);};

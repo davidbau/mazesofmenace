@@ -101,13 +101,13 @@ export function createCallbackHistory() {
         discard,
         get recording() { return !paused && active?.callback; },
         host(id, method, args, value, promised) {
-            if (!this.recording) return;
+            if (!active || paused) return;
             if (value && typeof value.then === 'function') { discard(); return; }
             try { this.note(id, method, callbackArguments(args), value, promised); }
             catch { discard(); }
         },
         note(id, method, key, value, promised) {
-            if (!this.recording) return;
+            if (!active || paused) return;
             if (typeof key !== 'string') { discard(); return; }
             let text;
             if (method === 'objects_at' && Array.isArray(value) && !value.length && !('toJSON' in value)) text = '[]';
@@ -125,14 +125,13 @@ export function createCallbackHistory() {
             // Map scans often ask the same question of every square each turn.
             // Keep the latest answer per method and argument list.
             const methods = previous[id] ??= Object.create(null);
-            const answers = methods[method] ??= new Map();
-            let call = answers.get(key);
+            const answers = methods[method] ??= Object.create(null);
+            let call = answers[key];
             if (call && call.text === text && call.promised === promised) {
                 if (!charge(8)) return;
             } else {
                 if (!charge(100 + 2 * (id.length + method.length + key.length + (text?.length ?? 0)))) return;
-                call = {id, method, key, text, promised};
-                answers.set(key, call);
+                answers[key] = call = {id, method, key, text, promised};
             }
             active.callback.calls.push(call);
         }
