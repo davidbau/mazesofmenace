@@ -51,11 +51,11 @@
       "startMs": null
     },
     "asriniva": {
-      "commit": "6800ed0db048165f871e483768819ec9f944717f",
-      "sourceSha256": "a0fcdec49473800202fc65f01abc0d79ac522101326ea00e7359b90a730ca44a",
+      "commit": "04264091ec6aceb30588d24d5e6b7c5f17257f4c",
+      "sourceSha256": "f62e76a4cdd93111f026c9b57c36e30efb4b066ba259f1b36b1965ec1d885244",
       "playable": true,
-      "startMs": 6266,
-      "checkedAt": "2026-12-15T19:42:36.015Z"
+      "startMs": 4884,
+      "checkedAt": "2026-12-16T01:52:14.002Z"
     },
     "chanting-monks": {
       "commit": "741fbfe4e451ab83173c78e828bfcfd2bd0c01aa",
@@ -107,11 +107,11 @@
       "startMs": null
     },
     "lockwo": {
-      "commit": "bffd7fb8aa7f7693bb7e4ab3af992939981b83c0",
-      "sourceSha256": "3a6a78bb8bf9e4dd7ab927e0b237ce641c8a7f97dc9512c4ac81ef1652c720ad",
+      "commit": "e61bcb7120a9e80129378fa7b70cdc593fe721fd",
+      "sourceSha256": "a5ef7a39d1ad32ef03f58b7a285353e32ca509eafde297a922a3fd2ca5c11fab",
       "playable": true,
-      "startMs": 1541,
-      "checkedAt": "2026-12-15T07:07:15.350Z"
+      "startMs": 1537,
+      "checkedAt": "2026-12-16T01:52:23.268Z"
     },
     "richie3366": {
       "commit": "89829cd37e62cb44043a2a52db19821d65d1071a",

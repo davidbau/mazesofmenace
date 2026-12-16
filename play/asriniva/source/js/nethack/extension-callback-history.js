@@ -76,6 +76,14 @@ export function createCallbackHistory() {
         paused = false;
     }
     return {
+        // Exhaustion cleared both lookup tables. A fork can retain the charged
+        // prefix without paying for callbacks in its discarded future.
+        resumeBudget(prior) {
+            if (!previous) {
+                bytes = prior?.callback.bytes ?? 0;
+                previous = Object.create(null);
+            }
+        },
         begin(entry, payload) {
             if (active) { discard(); return; }
             if (entry.callback === false || bytes > limit) return;
@@ -87,7 +95,7 @@ export function createCallbackHistory() {
                 active = entry;
             }
         },
-        end(entry) { if (active === entry) { shareScan(entry); active = undefined; paused = false; } },
+        end(entry) { if (active === entry) { shareScan(entry); entry.callback.bytes = bytes; active = undefined; paused = false; } },
         pause() { paused = !!active; },
         resume(entry) { if (entry === active) paused = false; },
         discard,

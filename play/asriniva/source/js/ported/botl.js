@@ -2220,7 +2220,8 @@ const MAX_THRESH = 21;
         hsbuf[i][0] = 0;
     }
     while ((+!!((+!!(C.loadChar(op) && fldnum < MAX_THRESH)) && ccount < (C.QBUFSZ - 2)))) {
-        c = C.lowc(C.loadChar(op));
+        // Livesnap keeps selector spelling. Source 3 marks literal menu text, including embedded slashes.
+        c = from_configfile >= 2 && (fldnum & 1) ? C.loadChar(op) : C.lowc(C.loadChar(op));
         if (c == 32) {
             if (fldnum >= 1) {
                 if ((+!!(fldnum == 1 && C.strcmpi(hsbuf[0], "title") == 0))) {
@@ -2241,7 +2242,7 @@ const MAX_THRESH = 21;
             }
             fldnum = 0;
             ccount = 0;
-        } else if (c == 47) {
+        } else if (c == 47 && !(from_configfile === 3 && fldnum === 1 && C.strchr(op + 1, 47))) {
             fldnum++;
             ccount = 0;
         } else {
@@ -2481,7 +2482,10 @@ export function parse_status_hl2(s, from_configfile)
         hilite.set = 0; /* mark it "unset" */
         hilite.fld = fld;
 
-        if ((+!!(C.loadChar(s[sidx + 1]) == 0 || !C.strcmpi(s[sidx], "always")))) {
+        if (from_configfile === 3 && C.initblstats[fld].anytype === C.ANY_STR) {
+            txt = s[sidx];
+            txtval = 1;
+        } else if ((+!!(C.loadChar(s[sidx + 1]) == 0 || !C.strcmpi(s[sidx], "always")))) {
             /* "field/always/color" OR "field/color" */
             always = 1;
             if (C.loadChar(s[sidx + 1]) == 0)
@@ -2517,7 +2521,8 @@ export function parse_status_hl2(s, from_configfile)
             changed = 1;
         } else if ((+!!(fld == C.BL_HP && !C.strcmpi(s[sidx], "criticalhp")))) {
             criticalhp = 1;
-        } else if (C.callLocal(is_ltgt_percentnumber, s[sidx])) {
+        } else if (!(from_configfile === 2 && C.initblstats[fld].anytype === C.ANY_STR)
+                   && C.callLocal(is_ltgt_percentnumber, s[sidx])) {
             let op;
 
             tmp = s[sidx]; /* is_ltgt_() guarantees [<>]?=?[-+]?[0-9]+%? */

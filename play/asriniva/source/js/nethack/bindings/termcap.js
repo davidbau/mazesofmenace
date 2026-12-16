@@ -189,8 +189,7 @@ export function bindNativeTermcap(services,layout,memory) {
         // The recorder discards stdout. Keep the native shadow color conversions and resets.
         services.moduleKey.drawBasicGlyph = (ch,color) => {
             if (!services.shadowColorsOnly) return false;
-            source.term_start_color(color);
-            source.nomux_putch(ch & 127);
+            source.nomux_putch(ch & 127, color === env.CLR_BLACK && env.iflags.wc2_darkgray ? 8 : color);
             source.term_end_color();
             return true;
         };

@@ -368,6 +368,7 @@ export function extensionGame(env, scope = {}) {
         const journal = journals.at(-1);
         if(!journal)throw Error('Extension action outside gameplay callback: '+name);
         const op = {name,args:structuredClone(args)};
+        journal.hero = undefined;
         journal.ops.push(op);
         try { return (journal.opsForResume ?? ops)[name](...args); }
         catch (error) {
@@ -388,7 +389,14 @@ export function extensionGame(env, scope = {}) {
     const passage = text => effect('passage')(passageLines(text));
     env.extensionWaterSupport=(x,y)=>floatingAt(x,y) && !!call('is_pool',x,y);
     const api = {
-        hero, moves:()=>Number(G('svm').moves),
+        // State writes leave the hero unchanged. Game effects invalidate the view before entering C.
+        hero(oid) {
+            const journal = journals.at(-1);
+            if (oid != null || !journal || journal.opsForResume) return hero(oid);
+            const view = journal.hero ??= hero();
+            return {...view, inventory:view.inventory.map(item=>({...item}))};
+        },
+        moves:()=>Number(G('svm').moves),
         objects_at(x,y) {
             const head = inMap(x,y) && state.nativeArena.pointer(floorGrid + (21*x+y)*pointerSize);
             if (!head) return [];

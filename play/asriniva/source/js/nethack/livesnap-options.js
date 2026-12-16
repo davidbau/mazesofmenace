@@ -83,7 +83,10 @@ export function writeCrashOptions(env, state) {
 // Recall is oldest first. A pending confirmation can outlive the repeat command.
 export function menuToggles(env,{commandContext,history}) {
     const entries=[...(history.messages ?? []), history.pendingMessage];
-    let toggles = env.menuChanges?.(entries,history.oldestAtNextWrite), messages = env.configuredOptionMessages, parsed=!!toggles?.scores, ambiguous, scoreAccepted;
+    const repeat=commandContext.repeatCommand;
+    // A bare #toggle fails. Visible confirmations below already identify the option.
+    const toggle=repeat?.[0]?.command==='toggle' && !/Use #optionsfull to set any option instead| option toggled /.test(history.pendingMessage?.text);
+    let toggles = env.menuChanges?.(entries,history.oldestAtNextWrite,toggle), messages = env.configuredOptionMessages, parsed=!!toggles?.scores, ambiguous, scoreAccepted;
     // Even an invalid score list clears the old values before parsing.
     if (parsed) {
         const f=gameGlobals(env)('flags','struct flag');
@@ -108,13 +111,10 @@ export function menuToggles(env,{commandContext,history}) {
                 } else if (answer || missing
                     || (name==='statushilites' && env.statusDurationReset())) toggles[name]=true;
             }
-            const prompt=/^What new (autopickup exception|menucolor|message) pattern\?/.exec(entry.text);
-            if (prompt) {
-                const name={'autopickup exception':'autopickup exceptions',menucolor:'menu colors',message:'message types'}[prompt[1]];
-                (toggles ??= {})[name]=true;
-            }
+            if (/^What new (autopickup exception|menucolor|message) pattern\?/.test(entry.text)) toggles ??= {};
             continue;
         }
+        if (entry.text.trimEnd()==='Bind which key?' || entry.text.startsWith('Added hilite ')) toggles ??= {};
         if (!/ option toggled |idlecheckpoint|sortvanquished|perminv_mode/.test(entry.text)) continue;
         for (const text of entry.text.split('  ')) {
             if (text==="There is no underlying support for 'idlecheckpoint' compiled in.") {
@@ -141,10 +141,9 @@ export function menuToggles(env,{commandContext,history}) {
     }
     if (scoreAccepted) toggles.scores=true;
     else if (scoreAccepted===false) delete toggles.scores;
-    // Closing a menu clears redraw requests even if no option changed.
-    const repeat=commandContext.repeatCommand;
     // Closing the compact menu restores give_opt_msg. A menu prefix opens the full menu instead.
     if (repeat?.length===1 && repeat[0].command==='options') messages=true;
+    // Closing a menu clears redraw requests even if no option changed.
     if (!toggles && repeat?.some(({command})=>command==='options'||command==='optionsfull')) toggles={};
     return {toggles,messages,parsed,ambiguous,display};
 }

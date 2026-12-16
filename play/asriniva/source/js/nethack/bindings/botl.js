@@ -54,7 +54,7 @@ export function createBotlEnvironment(services,layout){
     for(const [name,sch]of Object.entries(schemas))for(const f of sch.fields)if(!f.bit&&f.d.t&&layout['signed_'+name+'_'+f.name]!==Number(f.d.t[0]==='i'))throw Error('Review changed BOTL field signedness: '+name+'.'+f.name);
     // Arrays carry their actual descriptor, including primitive multidimensional strides.
     env.arrayAddress=(o,...ix)=>{let d=o.descriptor,at=o.address;for(const i of ix){const child=d.a.length===1?d.e:{a:d.a.slice(1),e:d.e};at+=i*width(child);d=child;}return at;};
-    CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr);
+    CAdapter.installDescriptorGlobals(globals,env,services,read,write,addr,services.nativeGlobalBindings===true);
 
 
 

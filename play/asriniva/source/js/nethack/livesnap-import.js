@@ -778,7 +778,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     if(ext[crashOptionsExtension])writeCrashOptions(env,ext[crashOptionsExtension]);
     const padding=ext[ttyOptionsExtension]?.nullPadding ?? toggles?.null;
     if(padding!=null)G('flags','struct flag').null=Number(padding);
-    writeContext(env,global,actors);
+    writeContext(env,global,actors,saved.presentation);
     const notices = G('a11y','struct accessibility_data');
     const hero = saved.displayedPower === undefined ? null : G('u','struct you');
     const gold=saved.presentation?.extensions?.[displayedGoldExtension];
@@ -807,7 +807,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         writeRng(env,global.rng);
     }
     const configured=ext[configOptionsExtension];
-    env.restoreConfigOptions(configured?.names, toggles, parsed || configured?.parsed);
+    env.restoreConfigOptions(configured?.names, toggles, parsed || configured?.parsed, saved.presentation?.displayOptions?.statusConditions);
     if (configured?.initial!==undefined) G('go').opt_initial=Number(configured.initial);
     env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]=Number(configured?.messages ?? messages);
     env.resolve('nomux_capture_write_input_boundary')();

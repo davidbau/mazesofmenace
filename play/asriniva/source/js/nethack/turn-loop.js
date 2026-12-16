@@ -142,6 +142,11 @@ export function enableTurnLoop(environment,layouts,startup){
      if (!modules?.installed?.hasListeners('end_turn')) return;
      try { modules.dispatch('end_turn', {timeSpent:!!C.svc.context.move}); }
      catch (error) {
+         // Inventory preview stopped before dispatch. Enter the native turn only after dismissal.
+         if (error?.deferEndTurn) error.resumeEndTurn = () => {
+             C.nativeTurn(C.extensionEndTurn);
+             return allmain.continueMoveloop(C);
+         };
          if (error?.canFinishTurn) error.finishTurn = () => {
              C.nativeTurn(() => environment.resolve('flush_screen')(1));
              return allmain.continueMoveloop(C);

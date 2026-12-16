@@ -604,7 +604,7 @@ export function nomux_clear_to_eol(row, col)
     }
 }
 
-export function nomux_putch(ch)
+export function nomux_putch(ch, fg)
 {
     ch = C.int(ch);
     const display = C.ttyDisplay;
@@ -615,7 +615,7 @@ export function nomux_putch(ch)
         const cells = C.nomuxScreenViews().bytes;
         const at = (row * 80 + col) * 4;
         cells[at] = ch;
-        cells[at + 1] = C.nomux_fg_cur;
+        cells[at + 1] = fg ?? C.nomux_fg_cur;
         cells[at + 2] = C.nomux_attr_cur;
         cells[at + 3] = C.nomux_decgfx_cur;
     }

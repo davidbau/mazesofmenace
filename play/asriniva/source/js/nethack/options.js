@@ -1,7 +1,7 @@
 import { createNativeMessageFilter } from './native/message-filter.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { createNativeRecordViews } from './native/record-views.js';
-import { readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
+import { optionLines, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
 // Unchanged OPTIONS adapter owns its initializer tables and option policies.
 import abi from './options-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
@@ -77,19 +77,21 @@ export function enableOptions(environment, layouts) {
     }
     local.__isspace = c => services.isspace(c);
     // Rebinding alone leaves the prompt unchanged until reset_commands runs.
-    let pad = 0, boundPad = 0;
+    let pad = 0, rebound = false, promptPad = 0;
     const layout = () => flags.num_pad ? flags.num_pad_mode + 1 : -flags.num_pad_mode;
-    environment.promptKey = () => layout() === boundPad ? 35
+    environment.promptKey = () => layout() === promptPad ? 35
         : environment.resolve('cmd_from_func')(environment.functionPointer('doextcmd', 'i')) & 255;
     local.bind_key = (key, command, user) => {
         if (user && environment.phase2 && !environment.changedConfigOptions && (key === 35 || memory.readString(command) === '#'))
-            boundPad = pad;
+            rebound = true;
         return environment.restoringConfig && user ? 1 : environment.resolve('bind_key')(key, command, user);
     };
     local.reset_commands = initial => {
-        if (!initial) {
+        if (!initial && !environment.changedConfigOptions) {
             pad = layout();
-            if (!environment.changedConfigOptions) environment.configuredViReset = !pad;
+            environment.configuredViReset = !pad;
+            // Even a reset to the same layout picks up earlier prompt bindings.
+            promptPad = rebound ? undefined : pad;
         }
         if (environment.restoringConfig && !initial) {
             // Apply the saved layout only after parsing the rc file to preserve alternate bindings.
@@ -258,18 +260,31 @@ export function enableOptions(environment, layouts) {
                     pickup_burden:f.pickup_burden
                 });
                 // These can change outside the menu or are restored separately from the public flags.
-                const indirect = ('autopickup autodescribe whatis_menu whatis_moveskip perm_invent '
-                    + 'ascii_map bgcolors guicolor null sounds tiled_map wraptext idlecheckpoint').split(' ');
+                const indirect = 'autopickup autodescribe whatis_menu whatis_moveskip perm_invent'.split(' ');
+                const separate = 'ascii_map bgcolors guicolor null sounds tiled_map wraptext idlecheckpoint'.split(' ');
                 const initialValues = environment.booleanOptionValues();
                 const configured = menu(pad), duration = flags.hilite_delta;
+                const conditions = Array.from({length:layouts.botl.CONDITION_COUNT}, (_,i) =>
+                    nativeViews.record('struct condtests_t', environment.requireGlobal('condtests') + i*layouts.botl.condtests_tSize));
+                const completions = () => optionLines(environment,'count_autocompletions','all_options_autocomplete');
+                const configuredCompletions = completions();
+                // Undo rc overrides before the saved command list replaces them, even when empty.
+                if (environment.restoringConfig) for (const line of configuredCompletions)
+                    environment.resolve('parseautocomplete')(services.literal(line.slice('AUTOCOMPLETE='.length)),0);
+                const enabled = conditions.map(row => row.enabled);
                 environment.statusDurationReset = () => duration !== 3n && flags.hilite_delta === 3n;
                 // tut-1.lua sets these via nh.parse_config before the player can open a menu.
                 const gg = nativeViews.record('struct instance_globals_g', environment.requireGlobal('gg'));
                 const tutorialOption = name => ['lit_corridor','mention_decor','mention_walls'].includes(name) && gg.gmst_stored;
-                environment.menuChanges = (entries, wrapped) => {
+                environment.menuChanges = (entries, wrapped, toggle) => {
                     let changes;
                     const now = menu(layout()), values = environment.booleanOptionValues();
-                    for (const [i,name] of optionNames.entries()) if (values[i] !== initialValues[i] && !indirect.includes(name)
+                    const pickupMessage = () => entries.some(m => m?.text.includes('Autopickup: '));
+                    // A filtered confirmation can leave a bound toggle as the only evidence of parsing.
+                    for (const [i,name] of optionNames.entries()) if (values[i] !== initialValues[i] && !separate.includes(name)
+                        && (!indirect.includes(name) || (toggle && gp.plinemsg_types
+                            && !(i===L.opt_autopickup && pickupMessage()) && environment.resolve('msgtype_type')(
+                                services.literal(`'${name}' option toggled ${values.charCodeAt(i)?'on':'off'}.`),0)===2))
                         && !tutorialOption(name)
                         && !(i===L.opt_mention_decor && initial[i])
                         && !(i===L.opt_menucolors && flags.use_menu_color && environment.resolve('count_menucolors')())
@@ -279,16 +294,21 @@ export function enableOptions(environment, layouts) {
                     // only infer a bulk boolean edit when the pickup class list stayed fixed.
                     if (!initial[L.opt_autopickup] && values[L.opt_autopickup] !== initialValues[L.opt_autopickup]
                         && !gp.plinemsg_types && (!wrapped || (changes && now.pickup_types===configured.pickup_types))
-                        && !entries.some(m => m?.text.includes('Autopickup: '))) (changes ??= {}).autopickup = true;
+                        && !pickupMessage()) (changes ??= {}).autopickup = true;
                     for (const name in configured) if (now[name] !== configured[name]) (changes ??= {})[name] = true;
                     // Adding a status rule can automatically enable a three-turn highlight.
                     if (flags.hilite_delta !== duration && flags.hilite_delta !== 3n) (changes ??= {}).statushilites = true;
                     // Setting petattr also changes highlighting without selecting hilite_pet.
                     if (changes?.petattr) delete changes.hilite_pet;
+                    // These menu edits clear redraw requests without setting a scalar option mark.
+                    if (!changes && (flags.hilite_delta !== duration || conditions.some((row,i) => row.enabled !== enabled[i])
+                        || completions().join() !== configuredCompletions.join())) return {};
                     return changes;
                 };
+                // all_options_strbuf skips OthrOpt marks and writes their contents separately.
                 environment.changedConfigOptions = repeated => optionNames.filter((name,i) =>
-                    ((!initial[i] && !tutorialOption(name)) || name===repeated) && memory.HEAPU8[marks+i]);
+                    ((!initial[i] && !tutorialOption(name)) || name===repeated) && memory.HEAPU8[marks+i]
+                    && i!==L.pfx_cond_ && memory.view.getInt32(optionTable+i*optionLayout.size+optionLayout.fields.opttyp.offset,true)!==L.OthrOpt);
                 const go = nativeViews.record('struct instance_globals_o', environment.requireGlobal('go'));
                 const initiallyFromFile = go.opt_from_file;
                 const usesParser = i => i === L.opt_pickup_types || !memory.HEAPU8[optionTable+i*optionLayout.size+optionLayout.fields.has_handler.offset];
@@ -296,13 +316,15 @@ export function enableOptions(environment, layouts) {
                     && !optionNames.some((name,i) => (names ? names.includes(name) : toggles?.[name]!=null) && usesParser(i));
                 environment.needsExplicitOptionMarks = toggles => toggles && optionNames.some((name,i) =>
                     Object.hasOwn(toggles,name) && (!memory.HEAPU8[marks+i] || (go.opt_from_file && usesParser(i))));
-                environment.restoreConfigOptions = (names,toggles,parsed) => {
+                environment.restoreConfigOptions = (names,toggles,parsed,conditions) => {
                     environment.resolve('heed_this_option')(L.opt_mention_decor);
                     const selected = new Set(names);
                     // Deferred OPTIONS lines leave parseoptions in file mode until an interactive parse.
                     if (parsed) go.opt_from_file = 0;
                     go.opt_initial = go.opt_from_file;
                     memory.HEAPU8.set(initial, marks);
+                    // all_options_conds emits only differences from the default conditions.
+                    if (conditions) memory.HEAPU8[marks+L.pfx_cond_]=1;
                     for (const [i,name] of optionNames.entries()) if (selected.delete(name) || tutorialOption(name) || (!names && toggles?.[name]!=null)) {
                         memory.HEAPU8[marks+i]=1;
                         if (usesParser(i) && (!tutorialOption(name) || toggles?.[name]!=null)) go.opt_initial = go.opt_from_file = 0;

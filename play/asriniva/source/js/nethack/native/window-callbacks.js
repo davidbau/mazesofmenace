@@ -53,6 +53,7 @@ export function createNativeWindowCallbacks(environment, owner) {
             functions.indirect, token, signature, ...args.map((value, i) => signature[i + 1] === 'p' &&
                 isNativeValueReference(value) ? value.address : value));
     }
+    const glyph = slots.get('win_print_glyph');
     return Object.freeze({
         invoke(name, signature, ...args) {
             const slot = checkedSlot(name, signature);
@@ -66,7 +67,7 @@ export function createNativeWindowCallbacks(environment, owner) {
             return (token, ...args) => invokeSlot(slot, token, args);
         },
         printGlyphFrame(token, window, x, y, foreground, frame) {
-            const fn = callbackFor(slots.get('win_print_glyph'), token);
+            const fn = callbackFor(glyph, token);
             if (fn.nativeState !== owner || typeof fn.nativeGlyphFrame !== 'function') return false;
             fn.nativeGlyphFrame(window, x, y, foreground, frame);
             return true;

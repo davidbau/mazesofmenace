@@ -178,6 +178,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         env.runExtensionBoundary = (key, execute, replay) => {
             if (pendingSpaces.length) {
                 const paused = new DeferredCallback();
+                if (key === 'event:end_turn' && pendingSpaces[0].kind === 'inventory') paused.deferEndTurn = true;
                 if (key === 'event:level_travel' && branchStart === null && !extensionCalls[extensionIndex] && !moduleScope.entries[extensionIndex]) {
                     paused.canResumeArrival = true;
                     paused.invoke = () => env.runExtensionBoundary(key, execute, replay);
@@ -194,6 +195,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 entry = {key, offset: nextKey};
                 // A later callback cannot reconstruct a missing earlier one.
                 if (index && !extensionCalls[index - 1]?.callback) entry.callback = false;
+                else callbackHistory.resumeBudget(extensionCalls[index - 1]);
                 extensionCalls.push(entry);
             }
             // The abandoned future may have changed private JS variables.
@@ -304,11 +306,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const prior = replayPoints[0]?.record.game.manifest.levels.length;
             const periodic = nextPeriodic === undefined ? (levels >= 8 ? 0 : checkpointInterval)
                 : nextPeriodic - (prior && levels >= prior + 3 ? checkpointInterval - 24 : 0);
-            // Two new floors can already be costly to replay. Save before the next direct departure.
-            if (!exportedText && (!levels || nextKey < periodic)) {
-                if (levels ? levels <= (prior ?? 1) : nextKey < (nextPeriodic ?? checkpointInterval / 2)) return;
+            // A rewind can land before the first departure. Keep periodic coverage there too,
+            // and allow an earlier travel checkpoint halfway through the interval.
+            if (!exportedText && nextKey < periodic) {
+                if (levels ? levels <= (prior ?? 1) : nextKey < periodic - checkpointInterval / 2) return;
                 const name = key && boundCommand(env, recorderKey(key.charCodeAt(0)));
-                if (!['up', 'down', 'wizlevelport'].includes(name) && !(name === '#' && nextKey >= periodic)) return;
+                if (!['up', 'down', 'wizlevelport'].includes(name) && !(name === '#' && !levels && nextPeriodic)) return;
             }
         }
         if (!exportedText) {
@@ -521,7 +524,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         // Only order the fallback checkpoints when the requested one is unavailable.
         const restored = opened && (restoreFrom(point, candidates.get(point))
             || [...candidates].sort(([a],[b]) => b.end-a.end).some(([p,c]) => p !== point && restoreFrom(p,c)));
-        parked = opened && point.editor;
+        parked = point.editor;
         if (!restored && (switchRuntime || !parked)) {
             // Keep the native tip when Redo would otherwise have to replay a level crossing.
             const tip = keepTip && recentCommands.get(origin) && (origin.end - point.end >= 128
@@ -535,7 +538,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 spacedCommands = new Map();
             }
             opened = undefined;
-            parked = false;
         }
         editorFrames = [];
         phase = 'command';
@@ -549,7 +551,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             // A repeated # prompt may follow a completed action in this move.
             const G = gameGlobals(opened.program.environment);
             if (G('gc').command_count > G('gm').multi + 1n) return;
-            if (!insideEditor || branchStart === null) {
+            if (branchStart === null) {
                 cancelled = true;
                 return;
             }
@@ -647,18 +649,21 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const wait = env.waitingForSpace || (boundary && env.endgameQuestion && !usesExtensions() && disclosureAnswer);
         const startupMore = position < 0 && env.extensions.installed && !extensionCalls.length
             && (env.waitingForSpace?.page || (env.savedExtensionState && env.waitingForSpace?.message));
+        // A one-page inventory can close on Space or Escape. An item choice replays from retry.
+        const inventory = boundary && retry && env.waitingForSpace && !wait.message && !wait.page
+            && history[position]?.end === nextKey - 1 && boundCommand(env, recorderKey(keys.charCodeAt(nextKey - 1))) === 'inventory';
         if (nextKey === keys.length && !isCommand && !insideEditor
-            && allowPreview && (!retry || opened.program.environment.filePagerDepth)
+            && allowPreview && (!retry || env.filePagerDepth || wait?.page || inventory)
             && wait && !rebuildSave && pendingSpaces.length < (wait.page?.file ? 16
                 : wait === disclosureAnswer || pendingSpaces.some(p => p.wait === disclosureAnswer) ? 24 : 8)
             // A module waiting on its own prompt still needs the player's actual response.
             && (!usesExtensions() || startupMore || (position >= 0 && branchStart === null
-                && (env.waitingForSpace.message || (pendingSpaces.at(-1)?.wait.message && env.waitingForSpace.page?.file === false))
+                && (inventory || env.waitingForSpace.message || (pendingSpaces.at(-1)?.wait.message && env.waitingForSpace.page?.file === false))
                 && extensionCalls.every(entry => Object.hasOwn(entry,'value'))))) {
             phase = 'prompt';
             if (storage && files === undefined) files = snapshotFiles();
             if (wait.page) env.pendingTextPage = wait.page;
-            const kind = wait !== disclosureAnswer && !usesExtensions() && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
+            const kind = inventory ? 'inventory' : wait !== disclosureAnswer && !usesExtensions() && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
             const predicted = preferEscape[kind] ? '\x1b' : wait.previewKey;
             pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary, kind, predicted,
                 endgameMenu: kind === 'menu' && !!gameGlobals(env)('program_state','struct sinfo').gameover });
@@ -780,6 +785,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         // The adapter consumes shadow colors and discards stdout.
         opened.program.terminal.services.shadowColorsOnly = true;
         const env = opened.program.environment;
+        // Command checkpoints copy the free ranges and retain no allocator aliases.
+        env.memory.privateFreeList = true;
         extensionIndex = 0;
         attachExtensions(env);
         enableLevelCapture(env);
@@ -871,7 +878,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
 
     function advance(resumingHook = false, finishTurn) {
         const previousPhase = phase;
-        if (!finishTurn) cancelled = false;
         phase = 'terminal';
         try {
             let status;
@@ -973,7 +979,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             phase = 'prompt';
             return pendingSpaces[0].observation;
         }
-        if (cancelled && branchStart !== null) return restore();
         const { environment: env, terminal } = opened.program;
         const bytes = drainRngLog(env.filesystem);
         const frames = terminal.frames;
@@ -1010,7 +1015,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 if (replayPoints[0]?.prefix.length > branchStart) {
                     replayPoints = replayPoints.filter(point => point.prefix.length <= branchStart);
                     nextDeparture = branchStart;
-                    nextPeriodic = branchStart + (knownSelection && !replayPoints.length ? 0 : 128);
+                    // Short same-level forks can reuse native history until the next periodic save.
+                    const replace = knownSelection && !replayPoints.length && (!position
+                        || timeline.length - branchStart >= 128
+                        || redoCalls?.findLast(call => call.key === 'event:level_travel')?.offset > branchStart);
+                    nextPeriodic = branchStart + (replace ? 0 : 128);
                 }
                 for (const offset of conductMarks) if (offset >= branchStart) conductMarks.delete(offset);
                 conductMarks.add(branchStart);
@@ -1053,6 +1062,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             step(key) {
                 if (closed || phase === 'terminal') throw Error('NetHack session has ended');
                 if (typeof key !== 'string' || key.length !== 1) throw TypeError('Expected one key');
+                // Dismissing a post-cancel message can replay the same move.
+                if (phase === 'command') cancelled = false;
                 // A repeated count at the same tip can navigate without materializing the discarded command.
                 const tip = history[position];
                 let savedCount = false;
@@ -1107,6 +1118,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         if (pendingPhase instanceof DeferredCallback) {
                             const paused = pendingPhase;
                             pendingPhase = undefined;
+                            if (paused.resumeEndTurn) return advance(false, paused.resumeEndTurn);
                             if (paused.confirmArrival) return advance(false, () => {
                                 try { paused.confirmArrival(); }
                                 catch (error) {
@@ -1124,7 +1136,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         phase = pendingPhase;
                         return observationAtBoundary();
                     }
-                    if (page?.file && retryOffset <= offset && rewindCommand(true)) {
+                    if ((page || head.kind === 'inventory') && retryOffset <= offset && rewindCommand(true)) {
                         keys = keys.slice(0,offset) + key;
                         pendingSpaces.length = 0;
                         pendingPhase = undefined;

@@ -33,6 +33,8 @@ function optionFlags(i,wire,flags,writing){
 }
 
 export const statusRuleBytesExtension='org.nethack.status-rule-bytes';
+export const literalStatusExtension='org.nethack.status-literals';
+const ambiguousText=/^(?:weapon|armor|terrain|dungeon-level|version)\/(?:always|changed|up|down|[^/]*\/.*)\/[^/]+$/i;
 function transferStatusOptions(env, display, writing, extensions) {
     const G=gameGlobals(env), gc=G('gc'), tests=env.requireGlobal('condtests');
     const views=createNativeRecordViews(env), type='struct condtests_t', size=env.ctypes.size(type);
@@ -57,8 +59,17 @@ function transferStatusOptions(env, display, writing, extensions) {
         env.resolve('clear_status_hilites')();
         for(let n=0;n<gc.cond_hilites.length;n++)gc.cond_hilites[n]=0n;
         const rules=display.statusHighlightRules??[], spellings=patternSpellings(rules,extensions,statusRuleBytesExtension,null);
+        const literals=extensions?.[literalStatusExtension]?.indices;
+        if(extensions && Object.hasOwn(extensions,literalStatusExtension) && (!Array.isArray(literals)
+            || !literals.length || literals.some((i,n)=>!Number.isInteger(i) || i<=(literals[n-1]??-1) || !ambiguousText.test(rules[i]))))
+            throw Error('Invalid status literal');
         for(const [index,rule] of rules.entries()){
-            if(!env.resolve('parse_status_hl1')(env.services.literal(spellings?.get(index)??encodeNativeText(rule)),1))throw Error('Invalid status highlight '+rule);
+            // The writer coalesces conditions, but botl.c splitsubfields accepts only 15 at once.
+            const text=spellings?.get(index)??encodeNativeText(rule);
+            const group=/^condition\/([^/]+)\/([^/]+)$/.exec(text);
+            const parts=group ? group[1].split('+').map(key=>'condition/'+key+'/'+group[2]) : [text];
+            for(const part of parts)
+                if(!env.resolve('parse_status_hl1')(env.services.literal(part),literals?.includes(index)?3:2))throw Error('Invalid status highlight '+rule);
         }
     }else{
         if(changed)display.statusConditions=enabled;
@@ -67,6 +78,15 @@ function transferStatusOptions(env, display, writing, extensions) {
             if(!line.startsWith(prefix))throw Error('Unexpected status highlight '+line);
             const rules=display.statusHighlightRules??=[];
             rules.push(savePattern(line.slice(prefix.length),extensions,statusRuleBytesExtension,rules.length));
+        }
+        // Match status_hilite_linestr_gather order. Grouped conditions follow all field rules.
+        const rules=display.statusHighlightRules;
+        if(rules?.some(rule=>ambiguousText.test(rule))){
+            let index=0;
+            for(const field of G('gb').blstats[0])
+                for(let r=field.thresholds;r;r=r.next,index++)
+                    if(r.behavior===layouts.botl.BL_TH_TEXTMATCH && ambiguousText.test(rules[index]))
+                        (extensions[literalStatusExtension]??={indices:[]}).indices.push(index);
         }
     }
 }
@@ -124,15 +144,12 @@ export const statusHighlightsExtension = 'org.nethack.tty-status-highlights';
 export const displayedGoldExtension = 'org.nethack.tty-displayed-gold';
 export const displayedPowerExtension = 'org.nethack.tty-displayed-power';
 
-// When a temporary rule expires without a value change, botl can evaluate
-// percentage rules at zero. A full redraw would use the current percentage.
-function mixedRules(field) {
-    let temporary=false, percentage=false;
-    for(let r=field.thresholds;r;r=r.next){
-        temporary ||= r.behavior===layouts.botl.BL_TH_UPDOWN;
-        percentage ||= r.behavior===layouts.botl.BL_TH_VAL_PERCENTAGE;
-    }
-    return temporary && percentage;
+// A menu edit can leave a matching rule pending until the next field update.
+// A redraw can also select a different percentage rule after a temporary one.
+function retainSelection(field, unselected) {
+    for (let r=field.thresholds;r;r=r.next)
+        if (r.behavior!==layouts.botl.BL_TH_UPDOWN) return unselected || !!field.thresholds.next;
+    return false;
 }
 
 function captureStatusHighlights(env) {
@@ -140,11 +157,15 @@ function captureStatusHighlights(env) {
     for (let index=0;index<layouts.botl.MAXBLSTATS;index++) {
         const field=gb.blstats[0][index], rule=field.hilite_rule;
         const temporary=rule && rule.behavior===layouts.botl.BL_TH_UPDOWN;
-        if (temporary || mixedRules(field))
-            fields.push({index, relation:rule ? rule.rel : null, color:rule ? rule.coloridx : layouts.botl.NO_COLOR,
+        if (temporary || retainSelection(field,!rule)) {
+            // The parser uses LT_VALUE for rules without a comparison, the menu leaves zero.
+            const relation=rule && (rule.behavior===layouts.botl.BL_TH_ALWAYS_HILITE
+                || rule.behavior===layouts.botl.BL_TH_CRITICALHP) ? layouts.botl.LT_VALUE : rule?.rel ?? null;
+            fields.push({index, relation, color:rule ? rule.coloridx : layouts.botl.NO_COLOR,
                 ...!temporary && {behavior:rule ? rule.behavior : null}, time:String(field.time), changed:field.chg});
+        }
     }
-    if (fields.length) return {moves:String(gb.bl_hilite_moves),fields};
+    if (fields.length) return {moves:fields.some(f=>f.time!=='0') ? String(gb.bl_hilite_moves) : '0',fields};
 }
 
 function restoreStatusHighlights(env,G,saved) {
@@ -160,7 +181,7 @@ function restoreStatusHighlights(env,G,saved) {
             throw Error('Invalid Livesnap status highlight field');
         previous=index;
         const source=gb.blstats[0][index];
-        if (behavior!==layouts.botl.BL_TH_UPDOWN && !mixedRules(source)) throw Error('Unexpected status highlight selection');
+        if (behavior!==layouts.botl.BL_TH_UPDOWN && !retainSelection(source,behavior===null)) throw Error('Unexpected status highlight selection');
         let rule=source.thresholds;
         while (rule && !(rule.behavior===behavior && rule.rel===relation && rule.coloridx===color))
             rule=rule.next;
@@ -512,6 +533,12 @@ export function writePresentation(env, presentation, global, writeSlot) {
         for(let y=0;y<21;y++)for(let x=1;x<80;x++)call('show_glyph',x,y,overlay.get(80*y+x)??locations[x][y].glyph);
     }
     call('flush_screen',1);
+    // A redraw can rotate the status buffers without calculating the percentage twice.
+    const stats=G('gb').blstats;
+    for(const index of [layouts.botl.BL_HP,layouts.botl.BL_ENE,layouts.botl.BL_EXP]){
+        const a=stats[0][index], b=stats[1][index];
+        a.percent_value=b.percent_value=a.percent_value || b.percent_value;
+    }
     // Restore visible map cells before message and status rows can cover them.
     for (const {row,col} of presentation?.extensions?.[mapTtyExtension]?.cells??[])
         env.restoreUtf8ShadowCell({cury:row,curx:col});

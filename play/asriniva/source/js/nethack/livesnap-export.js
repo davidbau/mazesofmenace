@@ -95,7 +95,8 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     if(preference===99)player.preferredPet='kitten';
     if(preference===100)player.preferredPet='little dog';
     if(preference===104)player.preferredPet='pony';
-    const commandContext=readContext(env,extensions,history,world.dungeon,data.globalEntities);
+    const presentation=readPresentation(env,history,screen);
+    const commandContext=readContext(env,extensions,history,world.dungeon,data.globalEntities,presentation);
     const {toggles,messages,parsed,ambiguous,display}=menuToggles(env,{commandContext,history});
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
@@ -159,7 +160,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     };
     if (data.trapSetting) extensions[trapSettingExtension] = data.trapSetting;
     if (data.engravingStylus) global.commandContext.engraving.stylus = data.engravingStylus;
-    const presentation=readPresentation(env,history,screen);
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
         currentLevel:levelId,global:partRef('global','global'),presentation:partRef('presentation','presentation'),

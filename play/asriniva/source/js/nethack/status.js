@@ -87,6 +87,7 @@ export function enableStatus(environment, layouts) {
     const cptr = v => typeof v === 'string' ? services.literal(v) : environment.address(v);
     Object.assign(local, {
         nativeOwner: owner,
+        nativeGlobalBindings: true,
         dataInitialized: false,
         moduleKey: environment,
         branchDisplayName: dnum => {
@@ -127,6 +128,7 @@ export function enableStatus(environment, layouts) {
                 local, L, name, ...args));
         },
         alloc: n => environment.alloc('alloc', Number(n)),
+        dupstr: p => environment.alloc('dupstr', cptr(p)),
         free: p => services.free(environment.address(p)),
         memset: (p, v, n) => services.memset(environment.address(p), v, n),
         qsort: (base, count, size, compare) => environment.resolve('nh_deterministic_qsort')(

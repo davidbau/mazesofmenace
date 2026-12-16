@@ -11,24 +11,49 @@ export const travelCursorExtension = 'org.nethack.travel-cursor';
 export const engravingCommandBytes = 'org.nethack.engraving-command-bytes';
 export const terrainBuilderExtension = 'org.nethack.terrain-placement';
 
-function travelCursorFromHistory(context, history, env, move) {
-    if (context.travel || context.rememberedTravelTarget) return false;
+function travelCursorFromHistory(context, history, env, move, presentation) {
+    if (context.travel || context.rememberedTravelTarget || context.runMode==='automatic travel') return false;
     const repeat=context.repeatCommand, messages=history.messages??[];
     if (repeat?.[0]?.command==='reqmenu' && repeat[1]?.command==='travel') return false;
     // Esc clears repeat. Hiding both messages leaves the prior line pending.
     const pending=history.pendingMessage, travel=repeat?.[0]?.command==='travel';
     const question='Where do you want to travel to?', answer='You are already here.';
     const hidden=text=>env.resolve('msgtype_type')(env.services.literal(text),0)===2;
-    if (travel && pending && hidden(answer) && hidden(question)) {
-        const u=gameGlobals(env)('u','struct you');
-        if (pending.move===String(move) || (u.ux===u.ux0 && u.uy===u.uy0)) return true;
+    if (travel && hidden(answer) && hidden(question)) {
+        // Moving the cursor replaces the top line even if an earlier trip cleared the pending message.
+        const G=gameGlobals(env), u=G('u','struct you');
+        if (G('iflags','struct instance_flags').autodescribe) {
+            if (!presentation) return !!pending;
+            const line=presentation.messageWindow.currentMessages?.at(-1)?.trimEnd();
+            // getpos.c can append map, screen or compass coordinates to self_lookat.
+            const label=(presentation.mapWindow?.coordinateDisplay??'none')==='none' ? line
+                : line?.replace(/ (?:<\d+,\d+>|\[\d+,\d+\]|\(here\))$/, '');
+            return !line || label.endsWith(' called '+env.memory.readString(G('svp').plname.address));
+        }
+        if (pending && (pending.move===String(move) || (u.ux===u.ux0 && u.uy===u.uy0))) return true;
     }
     let confirmation;
     for (let i=messages.length; i>=0; --i) {
         const message=i===messages.length ? pending : messages[i];
+        // Choosing the current square costs no turn. Older lines predate a completed trip.
+        if (travel && message?.move!=null && message.move!==String(move)) break;
         if (message?.text.startsWith(question)) {
-            // A later command can commit the question even when MSGTYPE hid the answer.
-            if (!confirmation && repeat?.length && hidden(answer)) return true;
+            if (!confirmation && repeat?.length && hidden(answer)) {
+                // A later command can replace travel in the repeat queue. settrack
+                // records the destination before the move counter advances.
+                const age=Number(BigInt(move)-BigInt(message.move??move));
+                if (age<=0 || message===pending) return true;
+                const next=messages[i+1]??pending;
+                if (next?.move===message.move && /^(Pardon me, |You move right into )/.test(next.text)) return false;
+                const {utrack,utcnt,utpnt}=env.state('track'), size=utrack.length-1;
+                if (age>utcnt || age===size) return true;
+                if (age===utcnt) {
+                    const u=gameGlobals(env)('u','struct you');
+                    return u.ux===u.ux0 && u.uy===u.uy0;
+                }
+                const at=(utpnt+size-age)%size, before=utrack[(at+size-1)%size], after=utrack[at];
+                return before.x===after.x && before.y===after.y;
+            }
             return !!confirmation && (message.move==null || confirmation.move==null || message.move===confirmation.move);
         }
         if (message?.text===answer) {
@@ -52,7 +77,7 @@ function terrainDefaults(dungeon,level,G) {
     return {initialized,icedPools:quest && enumKey('role',G('flags','struct flag').initrole)==='valkyrie'};
 }
 
-export function readContext(env, extensions = {}, history, dungeon, globalEntities) {
+export function readContext(env, extensions = {}, history, dungeon, globalEntities, presentation) {
     const G=gameGlobals(env);
     const initiator=G('gc').Cmd.extcmd_char&255;
     if(initiator!==env.promptKey())extensions[extendedPromptKey]={byte:initiator};
@@ -181,11 +206,11 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
             extensions[terrainBuilderExtension]={initialized,icedPools};
     }
     const active=Boolean(iFlags.getloc_travelmode);
-    if(history && active!==travelCursorFromHistory(out,history,env,move))extensions[travelCursorExtension]={active};
+    if(history && active!==travelCursorFromHistory(out,history,env,move,presentation))extensions[travelCursorExtension]={active};
     return out;
 }
 
-export function writeContext(env, global, entities) {
+export function writeContext(env, global, entities, presentation) {
     const {commandContext:s,history,extensions={}}=global;
     const G=gameGlobals(env),c=G('svc').context,b=G('gb');
     G('gc').Cmd.extcmd_char=extensions[extendedPromptKey]?.byte??env.promptKey();
@@ -324,7 +349,7 @@ export function writeContext(env, global, entities) {
     const terrain=extensions[terrainBuilderExtension]??terrainDefaults(global.dungeon,global.hero.level,G);
     env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]=Number(terrain.initialized);
     env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]=Number(terrain.icedPools);
-    iFlags.getloc_travelmode=Number(extensions[travelCursorExtension]?.active??travelCursorFromHistory(s,history,env,global.time.moves));
+    iFlags.getloc_travelmode=Number(extensions[travelCursorExtension]?.active??travelCursorFromHistory(s,history,env,global.time.moves,presentation));
     [iFlags.travelcc.x,iFlags.travelcc.y]=s.rememberedTravelTarget??[0,0];
     // #retravel checks travelcc but pathfinds with the hero's target.
     if(!s.travel && s.rememberedTravelTarget){

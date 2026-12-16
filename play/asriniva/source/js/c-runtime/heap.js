@@ -8,17 +8,22 @@ const ALIGN = 16;
 const aligned = size => Math.ceil(size / ALIGN) * ALIGN;
 
 // The input is the allocator-owned sorted, coalesced free list.
-function insertFreeRange(previous,released){
+function insertFreeRange(previous,released,privateList){
     const address=released.address,length=previous.length;let index;
     if(address>=previous[length-1].address)index=length;
     else if(address<previous[0].address)index=0;
     else{let low=0,high=length;while(low<high){const mid=Math.floor((low+high)/2);if(previous[mid].address<=address)low=mid+1;else high=mid;}index=low;}
-    if(index===length)previous.push(released);else if(index===0)previous.unshift(released);else previous.splice(index,0,released);
-    const left=index?previous[index-1]:null,right=index<length?previous[index+1]:null;
+    const left=index?previous[index-1]:null,right=index<length?previous[index]:null;
     const joinsLeft=Boolean(left&&left.address+left.capacity===address),joinsRight=Boolean(right&&address+released.capacity===right.address);
     const survivor=joinsLeft?left:released;
     if(joinsLeft)survivor.capacity+=released.capacity;
     if(joinsRight)survivor.capacity+=right.capacity;
+    if(privateList){
+        if(!joinsLeft)previous.splice(index,Number(joinsRight),released);
+        else if(joinsRight)previous.splice(index,1);
+        return previous;
+    }
+    if(index===length)previous.push(released);else if(index===0)previous.unshift(released);else previous.splice(index,0,released);
     const removed=Number(joinsLeft)+Number(joinsRight);
     if(previous.length-removed===1)return[survivor];
     return removed ? previous.toSpliced(index + (joinsLeft ? 0 : 1), removed) : previous.slice();
@@ -108,7 +113,7 @@ export class CMemory {
         this.live.delete(address);
         const previous=this.available,released={address,capacity:block.capacity};
         if(!previous.length){previous.push(released);this.available=[released];return;}
-        this.available=insertFreeRange(previous,released);
+        this.available=insertFreeRange(previous,released,this.privateFreeList);
     }
 
     realloc(address, size) {

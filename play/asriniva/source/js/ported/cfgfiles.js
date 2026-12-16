@@ -1134,15 +1134,16 @@ export function parse_conf_buf(p, proc)
             let len;
             let ignoreline = (C.i8(0));
             let oldline = (C.i8(0));
-            /* line continuation (trailing '\') */
-            (C.field(p, "_cnf_parser_state", "morelines").value = C.i8((Number(!!(Number((C.field(p, "_cnf_parser_state", "ep").value = C.ptr((C.field(p, "_cnf_parser_state", "ep").value - Number(1)))) >= C.field(p, "_cnf_parser_state", "inbuf").value)
-                && Number(C.i32(C.cell(C.field(p, "_cnf_parser_state", "ep").value, "char").value) == 92))))));
-            if (C.field(p, "_cnf_parser_state", "morelines").value) (C.cell(C.field(p, "_cnf_parser_state", "ep").value, "char").value = C.i8(0));
-            /* trim off spaces at end of line */
-            while (Number(!!(Number(C.field(p, "_cnf_parser_state", "ep").value >= C.field(p, "_cnf_parser_state", "inbuf").value)
-                && (Number(!!(Number(!!(Number(C.i32(C.cell(C.field(p, "_cnf_parser_state", "ep").value, "char").value) == 32)
-                || Number(C.i32(C.cell(C.field(p, "_cnf_parser_state", "ep").value, "char").value) == 9)))
-                || Number(C.i32(C.cell(C.field(p, "_cnf_parser_state", "ep").value, "char").value) == 13))))))) (C.cell(((C.field(p, "_cnf_parser_state", "ep").value = C.ptr((C.field(p, "_cnf_parser_state", "ep").value - Number(1)))) + Number(1)), "char").value = C.i8(0));
+            const end = C.field(p, "_cnf_parser_state", "ep");
+            const start = C.field(p, "_cnf_parser_state", "inbuf").value;
+            const continued = --end.value >= start && C.readInt8At(end.value) === 92;
+            C.field(p, "_cnf_parser_state", "morelines").value = Number(continued);
+            if (continued) C.writeInt8At(end.value, 0);
+            else while (end.value >= start) {
+                const ch = C.readInt8At(end.value);
+                if (ch !== 32 && ch !== 9 && ch !== 13) break;
+                C.writeInt8At(end.value--, 0);
+            }
 
             if (Number(!(config_error_nextline(C.field(p, "_cnf_parser_state", "inbuf").value)))) {
                 (C.field(p, "_cnf_parser_state", "rv").value = C.i32((C.i8(0))));

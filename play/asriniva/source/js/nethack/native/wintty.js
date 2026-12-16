@@ -1842,18 +1842,17 @@ function tty_curs(window, x, y) /* coordinates (and curx-x) must be signed */
     window = C.argument(window, "winid");
     x = C.argument(x, "int");
     y = C.argument(y, "int");
-    let cw = 0;
-    let {curx:cx, cury:cy} = C.ttyDisplay;
-    do {
-        if ((C.program_state).done_hup) {
-            (C.morc = C.char(27));
-            return;
-        }
+    if (C.program_state.done_hup) {
+        C.morc = C.char(27);
+        return;
     }
-    while (0);
-    if (window === -1 || !(cw = C.windowAt(window))) C.panic(C.winpanicstr, window, C.literal("tty_curs"), "ip");
-    ((C.ttyDisplay).lastwin = window);
-    ;
+    moveCursor(window, x, y, window === -1 ? 0 : C.windowAt(window), C.ttyDisplay);
+}
+
+function moveCursor(window, x, y, cw, display) {
+    if (!cw) C.panic(C.winpanicstr, window, C.literal("tty_curs"), "ip");
+    let {curx:cx, cury:cy} = display;
+    display.lastwin = window;
     if (x < 1 || y < 0 || y >= cw.rows || x > cw.cols) {
         let s = C.literal("[unknown type]");
         switch ((cw).type) {
@@ -2902,8 +2901,8 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
     special = C.glyphFlags(glyphinfo);
     ;
 /* Move the cursor. */
-    tty_curs(window, x, y);
-    const display = C.ttyDisplay;
+    const current = window === -1 ? 0 : C.windowAt(window), display = C.ttyDisplay;
+    moveCursor(window, x, y, current, display);
     ;
     if (Number(!!((C.tc_lcl_data).tc_ul_hack && Number(ch == 95)))) {
 /* non-destructive underscore */
@@ -2933,7 +2932,7 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
                 && previous === C.NO_COLOR && display.framecolor === C.NO_COLOR
                 && C.GFlag && !C.HE_resets_AS && C.currentGraphicsHandling() === C.H_DEC
                 && C.moduleKey?.drawBasicGlyph?.(ch,color)) {
-                C.windowAt(window).curx += 1n;
+                current.curx += 1n;
                 display.curx++;
                 return;
             }
@@ -2985,7 +2984,6 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         if (display.colorflags !== C.NH_BASIC_COLOR) C.term_end_extracolor();
     }
     ;
-    const current = C.windowAt(window);
     current.curx += 1n;
 /* one character over */
     display.curx += 1;
