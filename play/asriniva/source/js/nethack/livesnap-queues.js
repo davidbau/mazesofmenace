@@ -1,4 +1,4 @@
-import { gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
+import { invalid, gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
 import { createNativeRecordViews } from './native/record-views.js';
 import lightAbi from './light-abi.json' with { type: 'json' };
 
@@ -32,47 +32,47 @@ export function validateTimers(global, levels, currentLevel) {
     const owners=new Map(levels.map(level=>[level.levelId,level]));
     const aliases=global.extensions?.[timerIdentities];
     const next=BigInt(global.identity.nextTimer);
-    if(next<0n || next>maxTimerId)throw TypeError('Invalid Livesnap timer allocation counter');
+    if(next<0n || next>maxTimerId)invalid('timer allocation counter');
     // Bones keep the previous game’s timer IDs and do not advance this game’s allocation counter.
     if(aliases!==undefined && (!aliases || typeof aliases!=='object' || Array.isArray(aliases)
         || !Object.keys(aliases).length || Object.keys(aliases).some(id=>!remaining.has(id))))
-        throw TypeError('Invalid Livesnap timer identity aliases');
+        invalid('timer identity aliases');
     let candidate=maxTimerId, previousLedger=0;
     for(const id of queue){
         const timer=timers[id];
         if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxTimerId)
-            throw TypeError('Invalid Livesnap timer identity or queue entry '+id);
+            invalid('timer identity or queue entry '+id);
         if(aliases && Object.hasOwn(aliases,id)){
             const native=aliases[id];
             while(Object.hasOwn(timers,'timer:'+candidate) && !Object.hasOwn(aliases,'timer:'+candidate))candidate--;
             if(id!=='timer:'+candidate-- || typeof native!=='string' || !Object.hasOwn(timers,native)
                 || Object.hasOwn(aliases,native) || remaining.has(native))
-                throw TypeError('Invalid Livesnap timer identity alias '+id);
+                invalid('timer identity alias '+id);
         }
         const deadline=BigInt(timer.deadline);
-        if(BigInt.asIntN(64,deadline)!==deadline)throw TypeError('Invalid Livesnap timer deadline for '+id);
+        if(BigInt.asIntN(64,deadline)!==deadline)invalid('timer deadline for '+id);
         if(enums.timerAction.find(row=>row.key===timer.action)?.targetKind!==timer.kind)
-            throw TypeError('Invalid Livesnap timer action for '+id);
+            invalid('timer action for '+id);
         let owner;
         if(timer.kind==='object'){
             const [scope,objectId]=timer.target.$ref?.split('#/entities/objects/')??[];
             owner=!scope || scope==='global' ? global : owners.get(scope);
             const object=owner?.entities.objects?.[objectId];
-            if(!object || object.placement.kind==='deleted')throw TypeError('Invalid Livesnap timer object for '+id);
+            if(!object || object.placement.kind==='deleted')invalid('timer object for '+id);
             counts.set(object,(counts.get(object)??0)+1);
         }else{
             owner=owners.get(timer.target.level);
-            if(!owner)throw TypeError('Invalid Livesnap timer level for '+id);
+            if(!owner)invalid('timer level for '+id);
         }
         const ledger=owner===global || owner.levelId===currentLevel ? 0 : owner.identity.ledger;
-        if(ledger<previousLedger)throw TypeError('Invalid Livesnap timer batch order');
+        if(ledger<previousLedger)invalid('timer batch order');
         previousLedger=ledger;
     }
-    if(remaining.size)throw TypeError('Invalid Livesnap timer missing from queue');
+    if(remaining.size)invalid('timer missing from queue');
     for(const part of [global,...levels])
         for(const object of Object.values(part.entities.objects??{}))
             if((object.timersAttached??0)!==(counts.get(object)??0))
-                throw TypeError('Invalid Livesnap timer count for '+object.id);
+                invalid('timer count for '+object.id);
 }
 
 export function validateLights(global, levels, currentLevel) {
@@ -83,30 +83,30 @@ export function validateLights(global, levels, currentLevel) {
         const [scope,id]=ref.$ref.split('#/entities/lightSources/');
         const part=owners.get(scope||'global'), light=part?.entities.lightSources?.[id];
         if(!light || light.id!==id || seen.has(light))
-            throw TypeError('Invalid Livesnap light directory entry '+ref.$ref);
-        if(light.radius>lightAbi.layout.MAX_RADIUS)throw TypeError('Invalid Livesnap light radius for '+id);
+            invalid('light directory entry '+ref.$ref);
+        if(light.radius>lightAbi.layout.MAX_RADIUS)invalid('light radius for '+id);
         seen.add(light);
         if(light.heroAttached){
-            if(part!==global || light.target || id!=='light:hero')throw TypeError('Invalid Livesnap hero light '+id);
+            if(part!==global || light.target || id!=='light:hero')invalid('hero light '+id);
         }else{
             const [owner,kind,target]=light.target?.$ref.split(/#\/entities\/|\//)??[];
             if((owner||part.partId)!==part.partId || !['objects','monsters'].includes(kind) || id!=='light:'+target
                 || (kind==='objects' && part.entities.objects?.[target]?.placement.kind==='deleted'))
-                throw TypeError('Invalid Livesnap light target for '+id);
+                invalid('light target for '+id);
         }
         const ledger=part===global || part.levelId===currentLevel ? 0 : part.identity.ledger;
-        if(ledger<previousLedger)throw TypeError('Invalid Livesnap light batch order');
+        if(ledger<previousLedger)invalid('light batch order');
         previousLedger=ledger;
         if(part!==global){
             const i=localOrders.get(part)??0;
-            if(part.ordering.lightSources?.[i]!==id)throw TypeError('Invalid Livesnap local light order');
+            if(part.ordering.lightSources?.[i]!==id)invalid('local light order');
             localOrders.set(part,i+1);
         }
     }
     for(const part of owners.values()){
         if(Object.values(part.entities.lightSources??{}).some(light=>!seen.has(light)) ||
             (part!==global && (part.ordering.lightSources?.length??0)!==(localOrders.get(part)??0)))
-            throw TypeError('Invalid Livesnap light directory membership');
+            invalid('light directory membership');
     }
 }
 

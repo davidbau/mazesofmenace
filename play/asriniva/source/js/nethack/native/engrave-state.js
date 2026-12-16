@@ -35,19 +35,7 @@ export function createNativeEngraveState(environment, layouts, services, source,
             gu: 'instance_globals_u'
         })) roots[name] = views.record('struct ' + type, environment.requireGlobal(name));
 
-    function table(type, base, stride, length) {
-        const out = Array(length);
-        for (let i = 0; i < length; i++) Object.defineProperty(out, i, {
-            enumerable: true,
-            configurable: true,
-            get() {
-                const value = views.record(type, base + i * stride);
-                Object.defineProperty(out, i, { value, enumerable: true });
-                return value;
-            }
-        });
-        return out;
-    }
+    const { table } = views;
     const props = table('struct prop', roots.u.address + L.u_uprops, L.propSize, roots.u.uprops.length),
         skills = table('struct skills', roots.u.address + L.u_weapon_skills, L.skillSize, roots.u
             .weapon_skills.length);

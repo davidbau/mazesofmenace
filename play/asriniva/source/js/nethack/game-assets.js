@@ -11,16 +11,17 @@ export function loadGameAssets() {
         let bytes = decodeFileBytes(entry.base64);
         const edits = updates[entry.path];
         if (edits) {
-            const lines = new TextDecoder('utf-8', {fatal: true}).decode(bytes).split('\n');
-            // Each splice uses a zero-based line index in the original file.
-            // Apply edits backwards so earlier indices stay valid.
-            for (let i = edits.length - 1; i >= 0; i--) {
-                const [start, remove] = edits[i];
-                if (start < 0 || remove < 0 || start + remove > lines.length)
-                    throw Error('Invalid asset edit at ' + entry.path + ':' + (start + 1));
-                lines.splice(...edits[i]);
+            const source = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
+            // Edits refer to UTF-16 offsets in the unmodified text.
+            let cursor = 0, result = '';
+            for (const [start, remove, text] of edits) {
+                if (!Number.isInteger(start) || !Number.isInteger(remove) || typeof text !== 'string'
+                    || start < cursor || remove < 0 || start + remove > source.length)
+                    throw Error('Invalid asset edit at ' + entry.path + ':' + start);
+                result += source.slice(cursor, start) + text;
+                cursor = start + remove;
             }
-            bytes = new TextEncoder().encode(lines.join('\n'));
+            bytes = new TextEncoder().encode(result + source.slice(cursor));
         }
         assets[bundle.root + '/' + entry.path] = {bytes, mode: entry.mode};
     }

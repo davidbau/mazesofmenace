@@ -1119,9 +1119,10 @@ export async function doforce() {
         _topl_stash_result();
         g._forceMsgs = [];
         g._forceMsgBotls = [];
+        const noDoorLeftFromEarlierAttempt = null;
         Object.assign(attempt, {
             box,
-            door: null,
+            door: noDoorLeftFromEarlierAttempt,
             chance: (WEAPON_WLDAM[uwep.otyp | 0] | 0) * 2,
             picktyp, magic_key: false, usedtime: 0,
         });

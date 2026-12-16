@@ -658,7 +658,10 @@ function installInactiveLevels(env,saved) {
         try {
             env.resolve('bufon')(nhfp.fd);
             nhfp.mode=6; // WRITING | FREEING, as in a level change
+            // Preserve the imported VISITED bit while savelev stages the file.
+            const info=G('svl').level_info[ledger], flags=info.flags;
             env.resolve('savelev')(file,ledger);
+            info.flags=flags;
         } finally { env.resolve('close_nhfile')(file); }
         // Session-owned documents can share their untouched columns and entities with the cache.
         const cached = saved.ownedLevels

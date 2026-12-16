@@ -1538,35 +1538,6 @@ export function throwing_weapon(obj)
     /* special cases [might want to add AXE] */
 }
 
-// Shared expansion of obj_to_glyph with the display RNG.
-function projectileGlyph(obj) {
-    return C.moduleProjectileGlyph?.(obj) ?? (((Number(C.i32(C.field((obj), "obj", "otyp").value) == C.STATUE)) ? ((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
-            && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-            || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value))))))))) ? (C.i32((((C.rn2_on_display_rng(C.NUMMONS))) + (((Number(!(C.rn2_on_display_rng(2)))) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : (C.i32((C.field((obj), "obj", "corpsenm").value + (((Number((C.i32((C.i32(C.field((obj), "obj", "spe").value) & 3))) == 1)) ? (((Number(!!(Number(!!(Number(C.i32(C.field((obj), "obj", "where").value) == 1)
-            && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((obj), "obj", "ox").value) * (8 * 21)) + Number(C.field((obj), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-            && (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) != C.BOULDER)
-            || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_STATUE_FEM_PILETOP_OFF : C.GLYPH_STATUE_FEM_OFF)) : (((Number(!!(Number(!!(Number(C.i32(C.field((obj), "obj", "where").value) == 1)
-            && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((obj), "obj", "ox").value) * (8 * 21)) + Number(C.field((obj), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-            && (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) != C.BOULDER)
-            || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_STATUE_MALE_PILETOP_OFF : C.GLYPH_STATUE_MALE_OFF))))))))) : (((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
-            && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-            || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value))))))))) ? (((Number(((C.field(C.go, "instance_globals_o", "otg_temp").value = (C.i32((C.rn2_on_display_rng(C.i32((C.NUM_OBJECTS - C.FIRST_OBJECT))) + C.FIRST_OBJECT))))) == C.CORPSE)) ? (C.i32(((C.rn2_on_display_rng(C.NUMMONS)) + C.GLYPH_BODY_OFF))) : (C.i32((C.field(C.go, "instance_globals_o", "otg_temp").value + C.GLYPH_OBJ_OFF))))) : ((Number(C.i32(C.field((obj), "obj", "otyp").value) == C.CORPSE)) ? ((C.i32((C.field((obj), "obj", "corpsenm").value + (((Number(!!(Number(!!(Number(C.i32(C.field((obj), "obj", "where").value) == 1)
-            && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((obj), "obj", "ox").value) * (8 * 21)) + Number(C.field((obj), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-            && (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) != C.BOULDER)
-            || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_BODY_PILETOP_OFF : C.GLYPH_BODY_OFF)))))) : ((Number(!!(Number(!(C.field((obj), "obj", "dknown").value))
-            && (Number(!!(Number(!!(Number(C.i32(C.field((obj), "obj", "oclass").value) == C.POTION_CLASS)
-            || (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.FIRST_REAL_GEM)
-            && (Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.LAST_GLASS_GEM)))))))
-            || (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.FIRST_SPELL)
-            && (Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.LAST_SPELL))))))))))) ? ((C.i32((C.i32(C.field((obj), "obj", "oclass").value) + (((Number(!!(Number(!!(Number(C.i32(C.field((obj), "obj", "where").value) == 1)
-            && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((obj), "obj", "ox").value) * (8 * 21)) + Number(C.field((obj), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-            && (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) != C.BOULDER)
-            || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((C.i32(C.field((obj), "obj", "otyp").value) + (((Number(!!(Number(!!(Number(C.i32(C.field((obj), "obj", "where").value) == 1)
-            && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((obj), "obj", "ox").value) * (8 * 21)) + Number(C.field((obj), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-            && (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) != C.BOULDER)
-            || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))))))));
-}
-
 /* the currently thrown object is returning to you (not for boomerangs) */
 export function sho_obj_return_to_u(obj)
 {
@@ -1578,7 +1549,7 @@ export function sho_obj_return_to_u(obj)
         || Number(C.i32(C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "y").value) != C.i32(C.field(C.u, "you", "uy").value)))))))) {
         let x = C.i32((C.i32(C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "x").value) - C.field(C.u, "you", "dx").value));
         let y = C.i32((C.i32(C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "y").value) - C.field(C.u, "you", "dy").value));
-        C.tmp_at(C.i16((C.i32((-4)))), C.i16(projectileGlyph(obj)));
+        C.tmp_at(C.i16((C.i32((-4)))), C.i16(C.objectGlyph(obj)));
         while (Number(!!(C.isok(C.i16(x), C.i16(y))
             && (Number(!!(Number(x != C.i32(C.field(C.u, "you", "ux").value))
             || Number(y != C.i32(C.field(C.u, "you", "uy").value)))))))) {
@@ -1739,7 +1710,7 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
         (mon = C.field(C.u, "you", "ustuck").value);
         (C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "x").value = C.field(mon, "monst", "mx").value);
         (C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "y").value = C.field(mon, "monst", "my").value);
-        if (tethered_weapon) C.tmp_at(C.i16((C.i32((-3)))), C.i16(projectileGlyph(obj.value)));
+        if (tethered_weapon) C.tmp_at(C.i16((C.i32((-3)))), C.i16(C.objectGlyph(obj.value)));
     } else if (C.field(C.u, "you", "dz").value) {
         if (Number(!!(Number(!!(Number(C.field(C.u, "you", "dz").value < 0)
             && C.field(C.iflags, "instance_flags", "returning_missile").value))
@@ -1905,24 +1876,28 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
                         redrawTarget();
                     }
                     if (Number(!(dmg.value))) {
-                        if (tethered_weapon)
+                        if (tethered_weapon) {
                             C.variadic(53, C.literal("Your tethered %s snaps back but the tether slips from your %s."), C.simpleonames(obj.value), C.body_part(C.ARM));
-                        else C.variadic(52, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("%s lands %s your %s.") : C.literal("%s back to you, landing %s your %s.")), ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.field(C.c_common_strings, "c_common_strings", "c_Something").value : C.Tobjnam(obj.value, C.literal("return"))), ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("beneath") : C.literal("at")), C.makeplural(C.body_part(C.FOOT)));
+                        } else {
+                            C.variadic(52, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("%s lands %s your %s.") : C.literal("%s back to you, landing %s your %s.")), ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.field(C.c_common_strings, "c_common_strings", "c_Something").value : C.Tobjnam(obj.value, C.literal("return"))), ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.LEVITATION) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("beneath") : C.literal("at")), C.makeplural(C.body_part(C.FOOT)));
+                        }
                     } else {
                         (dmg.value = C.i32(dmg.value + ((C.i32(C.rng_log_enabled()) ? ((C.rng_log_set_caller(C.literal("dothrow.c"), 1739, (C.literal("throwit"))), C.rnd(3))) : C.rnd(3)))));
-                        if (tethered_weapon)
+                        if (tethered_weapon) {
                             C.variadic(53, C.literal("Your tethered %s returns and hits your %s!"), C.simpleonames(obj.value), C.body_part(C.ARM));
-                        else C.variadic(53, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("%s your %s!") : C.literal("%s back toward you, hitting your %s!")), C.Tobjnam(obj.value, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                            || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
-                            && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("hit") : C.literal("fly"))), C.body_part(C.ARM));
+                        } else {
+                            C.variadic(53, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("%s your %s!") : C.literal("%s back toward you, hitting your %s!")), C.Tobjnam(obj.value, ((Number(!!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "intrinsic").value
+                                || C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "extrinsic").value)))
+                                && Number(!(C.field((C.field(C.u, "you", "uprops").address + Number(C.BLINDED) * C.sizes["struct prop"]), "prop", "blocked").value))))) ? C.literal("hit") : C.literal("fly"))), C.body_part(C.ARM));
+                        }
                         if (C.field(obj.value, "obj", "oartifact").value) C.artifact_hit(0, C.field(C.gy, "instance_globals_y", "youmonst").address, obj.value, dmg.address, 0);
                         C.losehp(((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALF_PHDAM) * C.sizes["struct prop"]), "prop", "intrinsic").value
                             || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALF_PHDAM) * C.sizes["struct prop"]), "prop", "extrinsic").value)))) ? (C.i32(Math.trunc(((C.i32(((dmg.value) + 1))) / 2)))) : (dmg.value))), C.killer_xname(obj.value), C.i8(1));
@@ -1965,7 +1940,7 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
             || Number(C.i32(C.field(obj.value, "obj", "oclass").value) == C.VENOM_CLASS)))) {
             /* venom [via #monster to spit while poly'd] fails breaktest()
                but we want to force breakage even when location IS_SOFT() */
-            C.tmp_at(C.i16((C.i32((-4)))), C.i16(projectileGlyph(obj.value)));
+            C.tmp_at(C.i16((C.i32((-4)))), C.i16(C.objectGlyph(obj.value)));
             C.tmp_at(C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "x").value, C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "y").value);
             C.indirect(5, (C.field(C.windowprocs, "window_procs", "win_delay_output").value));
             C.tmp_at(C.i16((C.i32((-7)))), C.i16(0));

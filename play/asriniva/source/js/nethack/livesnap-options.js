@@ -520,7 +520,7 @@ export function readOptions(env, extensions, toggles) {
                 if(assigned && ((change && !change.original && change.command===assigned)
                     || metaYZ(key)
                     || ((i.num_pad || (i.num_pad_mode&1)) && northwestKeys.includes(key))))needsOrder ||= passedExisting;
-                else passedExisting=true;
+                else if(key!==32 || !f.rest_on_space || assigned)passedExisting=true;
                 if(assigned && view.getUint8(assigned+commandAt.key)===key)
                     stock.push(key);
             }
@@ -724,6 +724,11 @@ export function writeOptions(env,saved,extensions) {
             : space===null && env.memory.HEAPU8[head+bindAt.key]!==32))
             call('bind_key',32,env.services.literal('nothing'),0);
         if(order?.keys?.includes(32) && !f.rest_on_space && space===undefined)call('cmdbind_add',32,0,0);
+        // Without a saved order, the option's Wait precedes aliases added during import.
+        if(f.rest_on_space && !order?.keys && !bytes.has(32) && space==='wait' && env.memory.HEAPU8[head+bindAt.key]!==32){
+            call('cmdbind_add',32,0,0);
+            call('update_rest_on_space');
+        }
         if(order?.keys)restoreBindingOrder(env,G('gc').Cmd,new Set(order.keys),true,
             order.stock && new Set(order.stock),order.moved && new Set(order.moved));
         restoreBindingOrder(env,G('gc').Cmd,bytes);

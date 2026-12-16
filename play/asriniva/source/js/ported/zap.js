@@ -3839,58 +3839,10 @@ export function bhit(ddx, ddy, range, weapon, fhitm, fhito, pobj) /* direction a
         (tethered_weapon = (C.char(1)));
         (weapon = C.int(C.THROWN_WEAPON));
 /* simplify 'if's that follow below */
-        C.tmp_at(C.DISP_TETHER, C.short(C.moduleKey?.moduleProjectileGlyph?.(obj.address) ?? ((((Number(((obj)).otyp == C.STATUE))) ? (((((Number(!!((C.deref(C.ptrAdd((C.u).uprops, C.HALLUC, "struct prop"), "struct prop")).intrinsic
-            && Number(!((Number(!!((C.deref(C.ptrAdd((C.u).uprops, C.HALLUC_RES, "struct prop"), "struct prop")).intrinsic
-            || (C.deref(C.ptrAdd((C.u).uprops, C.HALLUC_RES, "struct prop"), "struct prop")).extrinsic)))))))))) ? (C.int((((C.callIndirect((C.deref(C.callback("rn2_on_display_rng", C.rn2_on_display_rng), "int (int)")), "int (*)(int)", C.NUMMONS))) + ((((Number(!(C.rn2_on_display_rng(2))))) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : (C.int((((obj)).corpsenm + ((((Number((C.int((((obj)).spe & 3))) == 1))) ? ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-            && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-            && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-            || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_STATUE_FEM_PILETOP_OFF : C.GLYPH_STATUE_FEM_OFF)) : ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-            && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-            && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-            || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_STATUE_MALE_PILETOP_OFF : C.GLYPH_STATUE_MALE_OFF))))))))) : ((((Number(!!((C.deref(C.ptrAdd((C.u).uprops, C.HALLUC, "struct prop"), "struct prop")).intrinsic
-            && Number(!((Number(!!((C.deref(C.ptrAdd((C.u).uprops, C.HALLUC_RES, "struct prop"), "struct prop")).intrinsic
-            || (C.deref(C.ptrAdd((C.u).uprops, C.HALLUC_RES, "struct prop"), "struct prop")).extrinsic)))))))))) ? ((((Number((((C.go).otg_temp = (C.int((C.callIndirect((C.deref(C.callback("rn2_on_display_rng", C.rn2_on_display_rng), "int (int)")), "int (*)(int)", C.int((C.NUM_OBJECTS - C.FIRST_OBJECT))) + C.FIRST_OBJECT))))) == C.CORPSE))) ? (C.int(((C.callIndirect((C.deref(C.callback("rn2_on_display_rng", C.rn2_on_display_rng), "int (int)")), "int (*)(int)", C.NUMMONS)) + C.GLYPH_BODY_OFF))) : (C.int(((C.go).otg_temp + C.GLYPH_OBJ_OFF))))) : (((Number(((obj)).otyp == C.CORPSE))) ? ((C.int((((obj)).corpsenm + ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-            && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-            && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-            || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_BODY_PILETOP_OFF : C.GLYPH_BODY_OFF)))))) : (((Number(!!(Number(!(((obj)).dknown))
-            && (Number(!!(Number(!!(Number(((obj)).oclass == C.POTION_CLASS)
-            || (Number(!!(Number(((obj)).otyp >= C.FIRST_REAL_GEM)
-            && (Number(((obj)).otyp <= C.LAST_GLASS_GEM)))))))
-            || (Number(!!(Number(((obj)).otyp >= C.FIRST_SPELL)
-            && (Number(((obj)).otyp <= C.LAST_SPELL)))))))))))) ? ((C.int((((obj)).oclass + ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-            && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-            && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-            || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.int((((obj)).otyp + ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-            && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-            && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-            || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))))))))));
+        C.tmp_at(C.DISP_TETHER, C.short(C.moduleKey.objectGlyph(obj.address)));
     }
     else if (Number(!!(Number(C.uint(weapon) != C.uint(C.ZAPPED_WAND))
-        && Number(C.uint(weapon) != C.uint(C.INVIS_BEAM))))) C.tmp_at(C.DISP_FLASH, C.short(C.moduleKey?.moduleProjectileGlyph?.(obj.address) ?? ((((Number(((obj)).otyp == C.STATUE))) ? (((((Number(!!((C.deref(C.ptrAdd((C.u).uprops, C.HALLUC, "struct prop"), "struct prop")).intrinsic
-        && Number(!((Number(!!((C.deref(C.ptrAdd((C.u).uprops, C.HALLUC_RES, "struct prop"), "struct prop")).intrinsic
-        || (C.deref(C.ptrAdd((C.u).uprops, C.HALLUC_RES, "struct prop"), "struct prop")).extrinsic)))))))))) ? (C.int((((C.callIndirect((C.deref(C.callback("rn2_on_display_rng", C.rn2_on_display_rng), "int (int)")), "int (*)(int)", C.NUMMONS))) + ((((Number(!(C.rn2_on_display_rng(2))))) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : (C.int((((obj)).corpsenm + ((((Number((C.int((((obj)).spe & 3))) == 1))) ? ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-        && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-        && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-        || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_STATUE_FEM_PILETOP_OFF : C.GLYPH_STATUE_FEM_OFF)) : ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-        && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-        && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-        || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_STATUE_MALE_PILETOP_OFF : C.GLYPH_STATUE_MALE_OFF))))))))) : ((((Number(!!((C.deref(C.ptrAdd((C.u).uprops, C.HALLUC, "struct prop"), "struct prop")).intrinsic
-        && Number(!((Number(!!((C.deref(C.ptrAdd((C.u).uprops, C.HALLUC_RES, "struct prop"), "struct prop")).intrinsic
-        || (C.deref(C.ptrAdd((C.u).uprops, C.HALLUC_RES, "struct prop"), "struct prop")).extrinsic)))))))))) ? ((((Number((((C.go).otg_temp = (C.int((C.callIndirect((C.deref(C.callback("rn2_on_display_rng", C.rn2_on_display_rng), "int (int)")), "int (*)(int)", C.int((C.NUM_OBJECTS - C.FIRST_OBJECT))) + C.FIRST_OBJECT))))) == C.CORPSE))) ? (C.int(((C.callIndirect((C.deref(C.callback("rn2_on_display_rng", C.rn2_on_display_rng), "int (int)")), "int (*)(int)", C.NUMMONS)) + C.GLYPH_BODY_OFF))) : (C.int(((C.go).otg_temp + C.GLYPH_OBJ_OFF))))) : (((Number(((obj)).otyp == C.CORPSE))) ? ((C.int((((obj)).corpsenm + ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-        && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-        && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-        || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_BODY_PILETOP_OFF : C.GLYPH_BODY_OFF)))))) : (((Number(!!(Number(!(((obj)).dknown))
-        && (Number(!!(Number(!!(Number(((obj)).oclass == C.POTION_CLASS)
-        || (Number(!!(Number(((obj)).otyp >= C.FIRST_REAL_GEM)
-        && (Number(((obj)).otyp <= C.LAST_GLASS_GEM)))))))
-        || (Number(!!(Number(((obj)).otyp >= C.FIRST_SPELL)
-        && (Number(((obj)).otyp <= C.LAST_SPELL)))))))))))) ? ((C.int((((obj)).oclass + ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-        && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-        && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-        || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.int((((obj)).otyp + ((((Number(!!(Number(!!(Number(((obj)).where == 1)
-        && (C.ptrCompare((((C.go).otg_otmp = ((C.deref(C.ptrAdd(C.deref(C.ptrAdd(((C.svl).level).objects, ((obj)).ox, "struct obj *[21]"), "struct obj *[21]"), ((obj)).oy, "struct obj *"), "struct obj *")).v).v_nexthere)), 0, "!="))))
-        && (Number(!!(Number(((obj)).otyp != C.BOULDER)
-        || Number(((C.go).otg_otmp).otyp == C.BOULDER)))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))))))))));
+        && Number(C.uint(weapon) != C.uint(C.INVIS_BEAM))))) C.tmp_at(C.DISP_FLASH, C.short(C.moduleKey.objectGlyph(obj.address)));
     while (Number(((range = C.int((range - 1))), C.int((range + 1))) > 0)) {
         let x;
         let y;

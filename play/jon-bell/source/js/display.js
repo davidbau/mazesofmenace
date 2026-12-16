@@ -8536,13 +8536,13 @@ function _statusRow3(p, row1, row2, weaponArmorTerrain) {
         if (fitLen(desc, conds) > 79)
             desc = desc.replace(/^(?:Dlvl|Tutorial):/, 'Dl:');
     }
-    const fields = [['desc', desc], ['time', p.time], ...weaponArmorTerrain,
+    const conditionsAfterEquipmentFields = [['desc', desc], ['time', p.time], ...weaponArmorTerrain,
         ['conditions', conds], ...vers];
-    const signature = JSON.stringify([row1, row2, fields]);
+    const signature = JSON.stringify([row1, row2, conditionsAfterEquipmentFields]);
     if (signature === st.signature && !reset) { st.seq = seq; return st.row; }
     const force = reset || !st.signature;
     let col = 0, updateRight = false;
-    const measured = fields.map(([id, text]) => {
+    const measured = conditionsAfterEquipmentFields.map(([id, text]) => {
         const prev = st.fields[id];
         let redraw = false;
         if (!prev || col + text.length !== prev.x + prev.text.length)

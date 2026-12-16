@@ -1,6 +1,6 @@
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
-import { decodeNativeText, encodeNativeText, enumIndex, enumKey, gameGlobals, savedLedger } from './livesnap-state.js';
+import { invalid, decodeNativeText, encodeNativeText, enumIndex, enumKey, gameGlobals, savedLedger } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
@@ -8,21 +8,21 @@ export const engravingBytesExtension = 'org.nethack.engraving-text-bytes';
 const visibleTextKeys = ['actualText','rememberedText','pristineText'];
 const recoverableTextKeys = ['recoverableText','recoverableRememberedText'];
 function engravingText(row, key) {
-    if (row[key].includes('\0')) throw TypeError('Invalid Livesnap engraving text containing NUL');
+    if (row[key].includes('\0')) invalid('engraving text containing NUL');
     const bytes = row.extensions?.[engravingBytesExtension]?.[key];
     return bytes ? bytes.map(b => String.fromCharCode(b)).join('') : encodeNativeText(row[key]);
 }
 export function validateEngravingBytes(row) {
     const fields = row.extensions[engravingBytesExtension];
     if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length)
-        throw TypeError('Invalid Livesnap engraving text bytes');
+        invalid('engraving text bytes');
     for (const [key,bytes] of Object.entries(fields)) {
         if ((!visibleTextKeys.includes(key) && !recoverableTextKeys.includes(key)) || typeof row[key] !== 'string'
             || !Array.isArray(bytes) || !bytes.every(b=>Number.isInteger(b) && b>0 && b<=255))
-            throw TypeError('Invalid Livesnap engraving text bytes');
+            invalid('engraving text bytes');
         const raw = engravingText(row,key);
         if (decodeNativeText(raw)!==row[key] || encodeNativeText(row[key])===raw)
-            throw TypeError('Invalid Livesnap engraving text bytes');
+            invalid('engraving text bytes');
     }
     for (const [i,key] of recoverableTextKeys.entries())
         if (row[key]!=null && !engravingText(row,key).endsWith(engravingText(row,visibleTextKeys[i])))
@@ -79,7 +79,7 @@ function writeTerrainFlags(typ,val,booleans=bits){
         format=terrainFormats[typ]={fields,mask,required};
     }
     function named(key,mask){
-        if(!format.fields.has(key))throw TypeError('Invalid Livesnap terrain field '+key);
+        if(!format.fields.has(key))invalid('terrain field '+key);
         return mask;
     }
     const residue=val('terrainTransitionResidue',0);
@@ -168,7 +168,7 @@ export function writeMap(level, lastSeen, map) {
         if(room && val('roomMembershipSearch'))throw TypeError('Conflicting Livesnap room membership');
         tile.roomno=room?Number(room.slice(5))+3:
             val('roomMembershipSearch')?enumIndex('roomMembershipSearch',val('roomMembershipSearch')):0;
-        if(room && (tile.roomno<3 || room!=='room:'+(tile.roomno-3)))throw TypeError('Invalid Livesnap tile room ID');
+        if(room && (tile.roomno<3 || room!=='room:'+(tile.roomno-3)))invalid('tile room ID');
         seen[x][y]=enumIndex('terrain',map.memory.lastSeenTerrain?.[j]??'stone');
         tile.glyph=glyphNumber(map.memory.rememberedGlyph?.[j]??{kind:'unexplored'});
     }

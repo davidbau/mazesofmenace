@@ -1062,31 +1062,7 @@ export function query_objlist(qstr, olist_p, qflags, pick_list, how, allow)
                     (printed_type_name = (C.i8(1)));
                 }
                 (C.field(any, "any", "a_obj").value = curr);
-                (tmpglyph = C.moduleProjectileGlyph?.(curr) ?? (((Number(C.i32(C.field((curr), "obj", "otyp").value) == C.STATUE)) ? ((((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                    && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                    || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value))))))))) ? (C.i32((((C.rn2_on_display_rng(C.NUMMONS))) + (((Number(!(C.rn2_on_display_rng(2)))) ? C.GLYPH_MON_MALE_OFF : C.GLYPH_MON_FEM_OFF))))) : (C.i32((C.field((curr), "obj", "corpsenm").value + (((Number((C.i32((C.i32(C.field((curr), "obj", "spe").value) & 3))) == 1)) ? (((Number(!!(Number(!!(Number(C.i32(C.field((curr), "obj", "where").value) == 1)
-                    && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((curr), "obj", "ox").value) * (8 * 21)) + Number(C.field((curr), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-                    && (Number(!!(Number(C.i32(C.field((curr), "obj", "otyp").value) != C.BOULDER)
-                    || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_STATUE_FEM_PILETOP_OFF : C.GLYPH_STATUE_FEM_OFF)) : (((Number(!!(Number(!!(Number(C.i32(C.field((curr), "obj", "where").value) == 1)
-                    && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((curr), "obj", "ox").value) * (8 * 21)) + Number(C.field((curr), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-                    && (Number(!!(Number(C.i32(C.field((curr), "obj", "otyp").value) != C.BOULDER)
-                    || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_STATUE_MALE_PILETOP_OFF : C.GLYPH_STATUE_MALE_OFF))))))))) : (((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                    && Number(!((Number(!!(C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "intrinsic").value
-                    || C.field((C.field(C.u, "you", "uprops").address + Number(C.HALLUC_RES) * C.sizes["struct prop"]), "prop", "extrinsic").value))))))))) ? (((Number(((C.field(C.go, "instance_globals_o", "otg_temp").value = (C.i32((C.rn2_on_display_rng(C.i32((C.NUM_OBJECTS - C.FIRST_OBJECT))) + C.FIRST_OBJECT))))) == C.CORPSE)) ? (C.i32(((C.rn2_on_display_rng(C.NUMMONS)) + C.GLYPH_BODY_OFF))) : (C.i32((C.field(C.go, "instance_globals_o", "otg_temp").value + C.GLYPH_OBJ_OFF))))) : ((Number(C.i32(C.field((curr), "obj", "otyp").value) == C.CORPSE)) ? ((C.i32((C.field((curr), "obj", "corpsenm").value + (((Number(!!(Number(!!(Number(C.i32(C.field((curr), "obj", "where").value) == 1)
-                    && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((curr), "obj", "ox").value) * (8 * 21)) + Number(C.field((curr), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-                    && (Number(!!(Number(C.i32(C.field((curr), "obj", "otyp").value) != C.BOULDER)
-                    || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_BODY_PILETOP_OFF : C.GLYPH_BODY_OFF)))))) : ((Number(!!(Number(!(C.field((curr), "obj", "dknown").value))
-                    && (Number(!!(Number(!!(Number(C.i32(C.field((curr), "obj", "oclass").value) == C.POTION_CLASS)
-                    || (Number(!!(Number(C.i32(C.field((curr), "obj", "otyp").value) >= C.FIRST_REAL_GEM)
-                    && (Number(C.i32(C.field((curr), "obj", "otyp").value) <= C.LAST_GLASS_GEM)))))))
-                    || (Number(!!(Number(C.i32(C.field((curr), "obj", "otyp").value) >= C.FIRST_SPELL)
-                    && (Number(C.i32(C.field((curr), "obj", "otyp").value) <= C.LAST_SPELL))))))))))) ? ((C.i32((C.i32(C.field((curr), "obj", "oclass").value) + (((Number(!!(Number(!!(Number(C.i32(C.field((curr), "obj", "where").value) == 1)
-                    && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((curr), "obj", "ox").value) * (8 * 21)) + Number(C.field((curr), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-                    && (Number(!!(Number(C.i32(C.field((curr), "obj", "otyp").value) != C.BOULDER)
-                    || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF)))))) : ((C.i32((C.i32(C.field((curr), "obj", "otyp").value) + (((Number(!!(Number(!!(Number(C.i32(C.field((curr), "obj", "where").value) == 1)
-                    && (Number(((C.field(C.go, "instance_globals_o", "otg_otmp").value = C.field(C.field(C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field((curr), "obj", "ox").value) * (8 * 21)) + Number(C.field((curr), "obj", "oy").value) * 8), "struct obj *").value, "obj", "v").address, "vptrs", "v_nexthere").value)) != 0))))
-                    && (Number(!!(Number(C.i32(C.field((curr), "obj", "otyp").value) != C.BOULDER)
-                    || Number(C.i32(C.field(C.field(C.go, "instance_globals_o", "otg_otmp").value, "obj", "otyp").value) == C.BOULDER))))))) ? C.GLYPH_OBJ_PILETOP_OFF : C.GLYPH_OBJ_OFF))))))))))));
+                tmpglyph = C.objectGlyph(curr);
                 C.map_glyphinfo(C.i16(0), C.i16(0), tmpglyph, 0, tmpglyphinfo);
                 C.add_menu(win, tmpglyphinfo, any, C.i8(((C.i32((qflags & 8))) ? C.i32(C.field(curr, "obj", "invlet").value) : ((Number(!!(C.i32(first)
                     && Number(C.i32(C.field(curr, "obj", "oclass").value) == C.COIN_CLASS)))) ? 36 : 0))), C.field((C.def_oc_syms + Number(C.i32(C.field((C.objects + Number(C.field(curr, "obj", "otyp").value) * C.sizes["struct objclass"]), "objclass", "oc_class").value)) * C.sizes["struct class_sym"]), "class_sym", "sym").value, 0, clr, corpseName?.(curr, true) ?? C.doname_with_price(curr), 0);
@@ -3400,8 +3376,8 @@ export function choose_tip_container_menu()
     let any = C.stackAlloc(C.sizes["union any"]);
     let pick_list = C.local("struct mi *", 0);
     let dummyobj = C.stackAlloc(C.sizes["struct obj"]);
-    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
     let otmp;
+    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
     let clr = 8;
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
     (win = C.indirect(34, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));

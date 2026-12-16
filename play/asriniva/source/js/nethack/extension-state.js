@@ -11,22 +11,26 @@ for (const {path} of assets.files) {
 }
 
 function cloneValue(value) {
+    if (Array.isArray(value) && !value.length) return [];
     return JSON.parse(JSON.stringify(value === undefined ? null : value));
 }
 
 function cloneStateValue(value) {
-    if (value == null || ['string', 'number', 'boolean', 'symbol'].includes(typeof value)) return cloneValue(value);
+    if (value == null) return null;
+    if (typeof value === 'number') return Number.isFinite(value) ? value || 0 : null;
+    if (typeof value === 'string' || typeof value === 'boolean') return value;
     // JSON invokes getters and toJSON before the replacer. Bound that traversal
     // even when the engine uses a recursive serializer for these objects.
     const depths = new WeakMap();
-    return JSON.parse(JSON.stringify(value, function (key, child) {
+    const text = JSON.stringify(value, function (key, child) {
         if (child && typeof child === 'object') {
             const depth = (depths.get(this) ?? 4) + 1;
             if (depth > 256) throw new TypeError('Extension state exceeds 256 levels');
             depths.set(child, depth);
         }
         return child;
-    }));
+    });
+    return text === '[]' ? [] : JSON.parse(text);
 }
 
 function validate(value, depth) {
@@ -39,13 +43,14 @@ function validate(value, depth) {
         }
     }
     if (value === null || typeof value !== 'object') return;
-    for (const key of Object.keys(value)) {
-        const child = value[key];
-        if (key === '__proto__' || (key === 'constructor' && child && Object.hasOwn(child, 'prototype')))
-            throw new TypeError('Invalid extension state member ' + key);
-        validate(key, depth);
-        validate(child, depth + 1);
-    }
+    for (const key of Object.keys(value)) validateMember(key, value[key], depth);
+}
+
+function validateMember(key, child, depth) {
+    if (key === '__proto__' || (key === 'constructor' && child && Object.hasOwn(child, 'prototype')))
+        throw new TypeError('Invalid extension state member ' + key);
+    validate(key, depth);
+    validate(child, depth + 1);
 }
 
 const admissions = new Set(['cmd_before','hero_step','hero_kick','hero_climb','pick_lock','monster_action',
@@ -184,7 +189,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 set(key, value) {
                     key = String(key);
                     const copy = cloneStateValue(value);
-                    validate({ [key]: copy }, 4);
+                    validateMember(key, copy, 4);
                     writeState(id, key, copy);
                     observeState?.(id, 'set', key, copy);
                     recordStateWrite?.(id,key,copy);

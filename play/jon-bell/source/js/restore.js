@@ -181,13 +181,13 @@ function loadfruitchn(head) {
  * In particular, doors added after that last room (for example a niche door)
  * remain in doors[] but fall outside doorindex after a read, just as in C. */
 function rest_rooms(level) {
-    const clearResidentsInPlace = (room) => {
+    const clearResidentsKeepingSubroomSlots = (room) => {
         room.resident = null;
         for (let i = 0; i < (room.nsubrooms | 0); i++)
-            clearResidentsInPlace(room.sbrooms[i]);
+            clearResidentsKeepingSubroomSlots(room.sbrooms[i]);
     };
     for (let i = 0; i < (level.nroom | 0); i++)
-        clearResidentsInPlace(level.rooms[i]);
+        clearResidentsKeepingSubroomSlots(level.rooms[i]);
     /* C restore.c:1132-1139 — gd.doorindex is recomputed from the last room
      * rather than restored, because rest_rooms does not carry it. */
     if (level) {
@@ -243,7 +243,8 @@ export async function getlev(lev, restoreFloor = null) {
     rest_rooms(g.level);
     restdamage_reverse(g.level, g.program_state?.reading_bonesfile
         ? (g.moves | 0) - (snap.omoves | 0) : 0);
-    g.stairs = snap.stairs;
+    const { stairs: stairsInSavedOrder, ftrap: trapsInSavedOrder } = snap;
+    g.stairs = stairsInSavedOrder;
     g.fmon = snap.fmon;
     restmonchn_data(g.fmon);
     for (let mon = g.fmon; mon; mon = mon.nmon)
@@ -259,7 +260,7 @@ export async function getlev(lev, restoreFloor = null) {
      * its objects' bypass bit cleared by restobjchn(). */
     restobjchn_clear_level_bypass(g.fmon, g.fobj, g.level?.buriedobjlist,
                                   g.billobjs, (g.moves | 0) - (snap.omoves | 0));
-    g.ftrap = snap.ftrap;
+    g.ftrap = trapsInSavedOrder;
     g.updest = snap.updest;
     g.dndest = snap.dndest;
     g.made_branch = snap.made_branch;
@@ -374,7 +375,8 @@ export async function getlev(lev, restoreFloor = null) {
             await hide_monst(mtmp);
     }
     await bubbles_rest_snapshot(snap.bubbles);
-    g.exclusion_zones = snap.exclusion_zones ?? [];
+    const zonesInSavedOrder = snap.exclusion_zones ?? [];
+    g.exclusion_zones = zonesInSavedOrder;
 
     /* C restore.c:1230-1291 — a bones level's stairs and portals are the dead
      * hero's; re-aim them at this game's dungeon. */

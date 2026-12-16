@@ -1,7 +1,7 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { createNativeRecordViews } from './native/record-views.js';
 import { readCemetery, writeCemetery } from './livesnap-level.js';
-import { enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, savedLedger } from './livesnap-state.js';
+import { invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, savedLedger } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 const spellDirections = ['not applicable','non-directional','immediate','ray'];
@@ -20,7 +20,7 @@ export function writeObjectDiscoveries(keys = [], disco, classBases) {
     for (const key of keys) {
         const id = enumIndex('object',key);
         const cls = bases.findLastIndex(start => start <= id);
-        if (cls < 0 || cls < previous) throw Error('Invalid Livesnap object discovery '+key);
+        if (cls < 0 || cls < previous) invalidState('object discovery '+key);
         disco[next[cls]++] = id;
         previous = cls;
     }
@@ -49,7 +49,7 @@ export function transferVitality(environment,vitals,progress,knowledge,writing) 
         numbers(vital,entry,{born:'born',died:'died'},writing);
         flags(vital,entry,{seenClose:'seen_close',photographed:'photographed'},writing);
         if (writing) {
-            if (species.baseIndex != null && entry.genocided) throw Error('Invalid Livesnap genocide of '+species.key);
+            if (species.baseIndex != null && entry.genocided) invalidState('genocide of '+species.key);
             const monster = views.record('struct permonst',environment.requireGlobal('mons')+species.cIndex*environment.ctypes.size('struct permonst'));
             vital.mvflags = (monster.geno&16)|(entry.extinct?1:0)|(entry.genocided?18:0)|(knowledge.eggKnowledge?.[species.key]?8:0);
         }
@@ -97,7 +97,7 @@ export function transferWorld(environment, saved, extensions) {
     const readChar = n => n ? String.fromCharCode(n & 255) : '';
     const bonesByte = key => {
         const byte = key.charCodeAt(0) || 0;
-        if (readChar(byte) !== key) throw Error('Invalid Livesnap bones key');
+        if (readChar(byte) !== key) invalidState('bones key');
         return byte;
     };
     const storeText = (buffer, value) => {
@@ -125,23 +125,23 @@ export function transferWorld(environment, saved, extensions) {
                 if (overlay.generationProbability !== 0 || source != null || overlay.unidentifiedDescription != null
                     || (material != null && overlay.material !== material)
                     || (slot.class === 'wand' && !['non-directional','none'].includes(overlay.directionBehavior)))
-                    throw Error('Invalid Livesnap added object definition for '+slot.key);
+                    invalidState('added object definition for '+slot.key);
             }
             obj.oc_name_idx = slot.cIndex;
             const appearance = source != null ? objectTypes.byKey.get(source) ?? allObjects.find(o=>o.key===source) : slot;
             if (!appearance || source === slot.key || (overlay.unidentifiedDescription ?? null) !== appearancePhrase(appearance))
-                throw Error('Invalid Livesnap appearance for '+slot.key);
+                invalidState('appearance for '+slot.key);
             obj.oc_descr_idx = appearance.cIndex;
             obj.oc_color = enumIndex('color',overlay.color);
             obj.oc_material = enumIndex('material',overlay.material);
             obj.oc_tough = Number(Boolean(overlay.tough));
             if (named) {
                 obj.oc_prob = overlay.generationProbability;
-                if (obj.oc_prob !== overlay.generationProbability) throw Error('Invalid Livesnap generation weight for '+slot.key);
+                if (obj.oc_prob !== overlay.generationProbability) invalidState('generation weight for '+slot.key);
                 // Early v1 used "none" for both zero and NODIR.
                 const dir = spell && overlay.directionBehavior==='none' && obj.oc_dir<=1
                     ? obj.oc_dir : directions.indexOf(overlay.directionBehavior);
-                if(dir<0)throw Error('Invalid Livesnap direction for '+slot.key);
+                if(dir<0)invalidState('direction for '+slot.key);
                 obj.oc_dir = dir;
             }
         } else {
@@ -161,10 +161,10 @@ export function transferWorld(environment, saved, extensions) {
         if (!named) continue;
         const known = writing ? knowledge.objectTypeKnowledge[slot.key] : (knowledge.objectTypeKnowledge[slot.key]={});
         if (writing && slot.baseIndex != null && !(known.encountered && known.nameKnown))
-            throw Error('Invalid Livesnap added object knowledge for '+slot.key);
+            invalidState('added object knowledge for '+slot.key);
         flags(obj,known,{nameKnown:'oc_name_known',encountered:'oc_encountered'},writing);
         if (writing) {
-            if (known.userName?.includes('\0')) throw Error('Invalid Livesnap object type name');
+            if (known.userName?.includes('\0')) invalidState('object type name');
             const spelling=saved.extensions?.[typeNameBytesExtension]?.[slot.key];
             obj.oc_uname=known.userName == null ? 0 : memory.cstring(spelling ? String.fromCharCode(...spelling) : encodeNativeText(known.userName));
         } else if (obj.oc_uname) known.userName=portableName(typeNameBytesExtension,slot.key,text(obj.oc_uname));
@@ -176,7 +176,7 @@ export function transferWorld(environment, saved, extensions) {
                 const maximum = BigInt(known[high] ?? 0);
                 if ((known[low] == null) !== (known[high] == null)
                     || (known[low] != null && (minimum < 0n || minimum > maximum || BigInt.asUintN(64,maximum) !== maximum)))
-                    throw Error('Invalid Livesnap '+kind+' price bounds for '+slot.key);
+                    invalidState(kind+' price bounds for '+slot.key);
                 obj[min]=minimum;
                 obj[max]=maximum;
             } else if (obj[min]<=obj[max]) {
@@ -216,7 +216,7 @@ export function transferWorld(environment, saved, extensions) {
     }
     if(writing && new Set(progress.artifactDiscoveryOrder).size !== (progress.artifactDiscoveryOrder?.length??0))
         throw Error('Duplicate Livesnap artifact discovery');
-    if(writing && progress.artifactDiscoveryOrder?.length>artDiscovery.length)throw Error('Invalid Livesnap artifact discovery count');
+    if(writing && progress.artifactDiscoveryOrder?.length>artDiscovery.length)invalidState('artifact discovery count');
     if(writing)for(let i=0;i<artDiscovery.length;i++)artDiscovery[i]=progress.artifactDiscoveryOrder?.[i]?
         (environment.extensionTypes?.find('artifact',progress.artifactDiscoveryOrder[i])?.cIndex ?? enumIndex('artifact',progress.artifactDiscoveryOrder[i])):0;
     else for(let i=0;i<artDiscovery.length && artDiscovery[i];i++)
@@ -292,11 +292,11 @@ export function transferWorld(environment, saved, extensions) {
         for(const fruit of [...(overlays.fruits ?? [])].reverse()){
             const rec=views.record('struct fruit',memory.calloc(1,ctypes.size('struct fruit')));
             rec.fid=Number(fruit.id.slice(6));
-            if(fruit.name.includes('\0'))throw Error('Invalid Livesnap fruit name');
+            if(fruit.name.includes('\0'))invalidState('fruit name');
             const original=fruit.id===saved.commandContext.currentFruit?preferred:launchNames.get(rec.fid);
             const fallback=nativeSpelling(fruit.name,original), override=spellings?.[fruit.id];
             const bytes=override ? String.fromCharCode(...override) : fallback;
-            if(bytes.length>=rec.fname.length || (override && bytes===fallback))throw Error('Invalid Livesnap fruit name bytes');
+            if(bytes.length>=rec.fname.length || (override && bytes===fallback))invalidState('fruit name bytes');
             memory.writeString(rec.fname.address,bytes);
             rec.nextf=gf.ffruit;gf.ffruit=rec;
         }
@@ -486,7 +486,7 @@ export function transferWorld(environment, saved, extensions) {
             for(const room of wire.rooms??[]){
                 const slot=Number(room.room?.slice(5));
                 if(room.room!=='room:'+slot || !Number.isInteger(slot) || slot<0 || slot>=item.msrooms.length)
-                    throw Error('Invalid Livesnap overview room slot');
+                    invalidState('overview room slot');
                 flags(item.msrooms[slot],room,{seen:'seen',untended:'untended'},true);
             }
         } else {

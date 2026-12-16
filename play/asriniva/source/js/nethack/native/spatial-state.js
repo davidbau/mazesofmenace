@@ -109,6 +109,7 @@ export function nativeSpatialFor(environment, layouts) {
             flagMask,
         monsterAt: (x, y) => views.record('struct monst', arena.pointer(monsterBase + (x * height + y) *
             8)),
+        hasObject: (x, y) => Boolean(arena.pointer(objectBase + (x * height + y) * 8)),
         containsObjectType: (x, y, type) => itemLists.floor(type, x, y) !== 0,
     };
     const monsterHead = field('dlevel_t', level, 'monlist');

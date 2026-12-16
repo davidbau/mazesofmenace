@@ -207,6 +207,16 @@ function browse_map(ter_typ,ter_explain)
     } finally {C.stackRestore(stackFrame); }
 }
 
+function monsterGlyph(mon, male = C.GLYPH_MON_MALE_OFF, female = C.GLYPH_MON_FEM_OFF) {
+    const props = A122(C.u), size = C.sizes["struct prop"];
+    const active = props + C.HALLUC * size, resist = props + C.HALLUC_RES * size;
+    const hallucinating = R102(active)
+        && !R102(resist) && !R100(resist);
+    const species = hallucinating ? C.callProc(C.functionPointer("rn2_on_display_rng"), "int (int)", C.NUMMONS)
+        : monsterGlyphIndex(mon);
+    return species + (R68(mon) ? female : male);
+}
+
 function monsterGlyphIndex(mon) {
     const index = R97(R61(mon));
     return index >= C.NUMMONS && C.extensionGlyphIndex ? C.extensionGlyphIndex('monster',index) : index;
@@ -216,7 +226,10 @@ function monsterGlyphIndex(mon) {
 function map_monst(mtmp,showtail)
 {
     showtail=C.i8(showtail);
-    let glyph=((Number(C.i32((R5(C.def_monsyms+Number(C.i32(R98(R61(mtmp))))*C.sizes["struct class_sym"])))==32))?(C.i32(((((Number(!!(R102(A122(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R102(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R100(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))?(C.callProc((C.functionPointer("rn2_on_display_rng")),"int (int)",C.NUMMONS)):C.i32((monsterGlyphIndex(mtmp)))))+(((Number(C.i32(R68(mtmp))==0))?C.GLYPH_DETECT_MALE_OFF:C.GLYPH_DETECT_FEM_OFF))))):(C.i32(R67(mtmp))?(C.i32(((((Number(!!(R102(A122(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R102(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R100(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))?(C.callProc((C.functionPointer("rn2_on_display_rng")),"int (int)",C.NUMMONS)):C.i32((monsterGlyphIndex(mtmp)))))+(((Number(C.i32(R68(mtmp))==0))?C.GLYPH_PET_MALE_OFF:C.GLYPH_PET_FEM_OFF))))):(C.i32(((((Number(!!(R102(A122(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R102(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R100(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))?(C.callProc((C.functionPointer("rn2_on_display_rng")),"int (int)",C.NUMMONS)):C.i32((monsterGlyphIndex(mtmp)))))+(((Number(C.i32(R68(mtmp))==0))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF)))))));
+    const symbol = C.def_monsyms + R98(R61(mtmp)) * C.sizes["struct class_sym"];
+    const glyph = R5(symbol) === 32
+        ? monsterGlyph(mtmp, C.GLYPH_DETECT_MALE_OFF, C.GLYPH_DETECT_FEM_OFF)
+        : R67(mtmp) ? monsterGlyph(mtmp, C.GLYPH_PET_MALE_OFF, C.GLYPH_PET_FEM_OFF) : monsterGlyph(mtmp);
     C.show_glyph(R62(mtmp),R63(mtmp),glyph);
     if(Number(!!(C.i32(showtail)&&Number(R61(mtmp)==(C.mons+Number(C.PM_LONG_WORM)*C.sizes["struct permonst"]))))) C.detect_wsegs(mtmp,C.i8(0));
 }
@@ -820,7 +833,7 @@ function monster_detect(otmp,mclass)
                 (woken=(C.i8(1)));
             }
         }
-        if(Number(!(swallowed))) C.show_glyph(R119(C.u),R120(C.u),(((Number(!!(R132(C.u)&&C.mon_visible(R132(C.u)))))?(C.i32(((((Number(!!(R102(A122(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R102(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R100(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))?(C.callProc((C.functionPointer("rn2_on_display_rng")),"int (int)",C.NUMMONS)):C.i32((monsterGlyphIndex(R132(C.u))))))+(((Number(C.i32(R68(R132(C.u)))==0))?C.GLYPH_RIDDEN_MALE_OFF:C.GLYPH_RIDDEN_FEM_OFF))))):(((Number((C.i32((C.i32(R66(A56(C.gy)))&7)))==C.M_AP_NOTHING))?(C.i32(((((Number(!!((Number(R124(C.u)!=R123(C.u)))||Number(!(R28(C.flags))))))?R124(C.u):C.i32(R1(A54(C.gu)))))+(((Number((((((((Number(R124(C.u)!=R123(C.u)))?C.i32(R127(C.u)):C.i32(R25(C.flags))))?1:0))))==C.MALE))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))):((Number((C.i32((C.i32(R66(A56(C.gy)))&7)))==C.M_AP_FURNITURE))?(((Number((C.i32(R65(A56(C.gy))))==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.i32(R65(A56(C.gy))))<=C.S_trwall))?(C.i32((C.i32(((C.i32(R65(A56(C.gy))))-C.S_vwall))+((C.i32(C.In_mines(A121(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(A121(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(R9(A16(A50(C.svd))))||C.i32(R8(A16(A50(C.svd)))))))&&C.i32(C.on_level(A121(C.u),A16(A50(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(R8(A121(C.u)))==C.i32((R15(A50(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.i32(R65(A56(C.gy))))<C.S_altar))?(C.i32(((C.i32(((C.i32(R65(A56(C.gy))))-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.i32(R65(A56(C.gy))))==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.i32(R65(A56(C.gy))))<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.i32(R65(A56(C.gy))))-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.i32(R65(A56(C.gy))))<=C.S_goodpos))?(C.i32(((C.i32(((C.i32(R65(A56(C.gy))))-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH))))))):((Number((C.i32((C.i32(R66(A56(C.gy)))&7)))==C.M_AP_OBJECT))?(C.i32(((C.i32(R65(A56(C.gy))))+C.GLYPH_OBJ_OFF))):(C.i32(((C.i32(R65(A56(C.gy))))+(((Number(((((((Number(R124(C.u)!=R123(C.u)))?C.i32(R127(C.u)):C.i32(R25(C.flags))))?1:0)))==C.MALE))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))))))))));
+        if (!swallowed) C.show_glyph(R119(C.u), R120(C.u), C.heroDisplayGlyph());
         C.variadic(15,C.literal("sense the presence of monsters."));
         if(woken) C.variadic(16,C.literal("Monsters sense the presence of you."));
         if(Number(!!((Number(!!(otmp&&C.i32(R89(otmp)))))&&Number(!(unconstrained))))) {
@@ -1557,12 +1570,12 @@ function findone(zx,zy,whatfound)
     if((Number(!!(Number(C.i32((zx))==C.i32(R119(C.u)))&&Number(C.i32((zy))==C.i32(R120(C.u))))))) detect_obj_traps(R45(C.gi),(C.i8(1)),0,found_p);
     if(Number(!!(mtmp&&(Number(!!(Number(!!(Number(!((Number(!!(C.canseemon(mtmp)||C.sensemon(mtmp))))))||C.i32(R69(mtmp))))||(C.i32((C.i32(R66(mtmp))&7))))))))) {
         if((C.i32((C.i32(R66(mtmp))&7)))) {
-            C.flash_glyph_at(zx,zy,(C.i32(((((Number(!!(R102(A122(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R102(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R100(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))?(C.callProc((C.functionPointer("rn2_on_display_rng")),"int (int)",C.NUMMONS)):C.i32((monsterGlyphIndex(mtmp)))))+(((Number(C.i32(R68(mtmp))==0))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))),6);
+            C.flash_glyph_at(zx, zy, monsterGlyph(mtmp), 6);
             C.seemimic(mtmp);
             /*foundone(zx, zy, mon_to_glyph(mtmp, rn2_on_display_rng);*/
             ((W33(found_p,C.u8((R33(found_p)+1))))-1);
         } else if(Number(!!(C.i32(R69(mtmp))&&(Number(!!(Number(!!((Number((C.u64((R99(R61(mtmp))&C.u64(256n))))!=C.u64(0n)))||(Number((C.u64((R99(R61(mtmp))&C.u64(128n))))!=C.u64(0n)))))||Number(C.i32(R98(R61(mtmp)))==C.S_EEL))))))) {
-            C.flash_glyph_at(zx,zy,(C.i32(((((Number(!!(R102(A122(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R102(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R100(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))?(C.callProc((C.functionPointer("rn2_on_display_rng")),"int (int)",C.NUMMONS)):C.i32((monsterGlyphIndex(mtmp)))))+(((Number(C.i32(R68(mtmp))==0))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))),6);
+            C.flash_glyph_at(zx, zy, monsterGlyph(mtmp), 6);
             (W69(mtmp,C.u32(0)));
             /*foundone(zx, zy, mon_to_glyph(mtmp, rn2_on_display_rng);*/
             C.newsym(zx,zy);
@@ -1754,7 +1767,7 @@ function find_trap(trap)
         /* There's too much clutter to see your find otherwise */
         C.cls();
         C.map_trap(trap,1);
-        C.show_glyph(R119(C.u),R120(C.u),(((Number(!!(R132(C.u)&&C.mon_visible(R132(C.u)))))?(C.i32(((((Number(!!(R102(A122(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R102(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R100(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))?(C.callProc((C.functionPointer("rn2_on_display_rng")),"int (int)",C.NUMMONS)):C.i32((monsterGlyphIndex(R132(C.u))))))+(((Number(C.i32(R68(R132(C.u)))==0))?C.GLYPH_RIDDEN_MALE_OFF:C.GLYPH_RIDDEN_FEM_OFF))))):(((Number((C.i32((C.i32(R66(A56(C.gy)))&7)))==C.M_AP_NOTHING))?(C.i32(((((Number(!!((Number(R124(C.u)!=R123(C.u)))||Number(!(R28(C.flags))))))?R124(C.u):C.i32(R1(A54(C.gu)))))+(((Number((((((((Number(R124(C.u)!=R123(C.u)))?C.i32(R127(C.u)):C.i32(R25(C.flags))))?1:0))))==C.MALE))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))):((Number((C.i32((C.i32(R66(A56(C.gy)))&7)))==C.M_AP_FURNITURE))?(((Number((C.i32(R65(A56(C.gy))))==C.S_stone))?C.GLYPH_CMAP_STONE_OFF:((Number((C.i32(R65(A56(C.gy))))<=C.S_trwall))?(C.i32((C.i32(((C.i32(R65(A56(C.gy))))-C.S_vwall))+((C.i32(C.In_mines(A121(C.u)))?C.GLYPH_CMAP_MINES_OFF:(C.i32(C.In_hell(A121(C.u)))?C.GLYPH_CMAP_GEH_OFF:(((Number(!!((Number(!!(C.i32(R9(A16(A50(C.svd))))||C.i32(R8(A16(A50(C.svd)))))))&&C.i32(C.on_level(A121(C.u),A16(A50(C.svd))))))))?C.GLYPH_CMAP_KNOX_OFF:((Number(C.i32(R8(A121(C.u)))==C.i32((R15(A50(C.svd))))))?C.GLYPH_CMAP_SOKO_OFF:C.GLYPH_CMAP_MAIN_OFF)))))))):((Number((C.i32(R65(A56(C.gy))))<C.S_altar))?(C.i32(((C.i32(((C.i32(R65(A56(C.gy))))-C.S_ndoor)))+C.GLYPH_CMAP_A_OFF))):((Number((C.i32(R65(A56(C.gy))))==C.S_altar))?(((Number((C.i32(((2)&16)))==16))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_other))):((Number((C.i32(((2)&7)))==4))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_lawful))):((Number((C.i32(((2)&7)))==2))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_neutral))):((Number((C.i32(((2)&7)))==1))?(C.i32((C.GLYPH_ALTAR_OFF+C.altar_chaotic))):(C.i32((C.GLYPH_ALTAR_OFF+C.altar_unaligned)))))))):((Number((C.i32(R65(A56(C.gy))))<C.i32((C.S_arrow_trap+(C.i32((C.TRAPNUM-1)))))))?(C.i32(((C.i32(((C.i32(R65(A56(C.gy))))-C.S_grave)))+C.GLYPH_CMAP_B_OFF))):((Number((C.i32(R65(A56(C.gy))))<=C.S_goodpos))?(C.i32(((C.i32(((C.i32(R65(A56(C.gy))))-C.S_digbeam)))+C.GLYPH_CMAP_C_OFF))):C.MAX_GLYPH))))))):((Number((C.i32((C.i32(R66(A56(C.gy)))&7)))==C.M_AP_OBJECT))?(C.i32(((C.i32(R65(A56(C.gy))))+C.GLYPH_OBJ_OFF))):(C.i32(((C.i32(R65(A56(C.gy))))+(((Number(((((((Number(R124(C.u)!=R123(C.u)))?C.i32(R127(C.u)):C.i32(R25(C.flags))))?1:0)))==C.MALE))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))))))))));
+        C.show_glyph(R119(C.u), R120(C.u), C.heroDisplayGlyph());
         (cleared=(C.i8(1)));
     }
     C.set_msg_xy(R112(trap),R113(trap));
@@ -1971,7 +1984,7 @@ function reveal_terrain_getglyph(x,y,swallowed,default_glyph,which_subset)
            an object, replacing any object or trap at its spot) */
         (glyph=(Number(!(swallowed))?C.glyph_at(x,y):levl_glyph));
         if(Number(!!(Number(!!(C.i32(keep_mons)&&(Number(!!(Number(C.i32((x))==C.i32(R119(C.u)))&&Number(C.i32((y))==C.i32(R120(C.u))))))))&&swallowed))) {
-            (glyph=(C.i32(((((Number(!!(R102(A122(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R102(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R100(A122(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))?(C.callProc((C.functionPointer("rn2_on_display_rng")),"int (int)",C.NUMMONS)):C.i32((monsterGlyphIndex(R131(C.u))))))+(((Number(C.i32(R68(R131(C.u)))==0))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))));
+            glyph = monsterGlyph(R131(C.u));
         } else if(Number(!!((Number(!!(Number(!(keep_mons))&&(Number(!!((Number(!!(Number(!!(Number(!!((Number(!!((Number(!!(Number((glyph)>=C.GLYPH_MON_MALE_OFF)&&Number((glyph)<(C.i32((C.GLYPH_MON_MALE_OFF+C.NUMMONS)))))))||(Number(!!(Number((glyph)>=C.GLYPH_MON_FEM_OFF)&&Number((glyph)<(C.i32((C.GLYPH_MON_FEM_OFF+C.NUMMONS))))))))))||(Number(!!((Number(!!(Number((glyph)>=C.GLYPH_PET_MALE_OFF)&&Number((glyph)<(C.i32((C.GLYPH_PET_MALE_OFF+C.NUMMONS)))))))||(Number(!!(Number((glyph)>=C.GLYPH_PET_FEM_OFF)&&Number((glyph)<(C.i32((C.GLYPH_PET_FEM_OFF+C.NUMMONS))))))))))))||(Number(!!((Number(!!(Number((glyph)>=C.GLYPH_RIDDEN_MALE_OFF)&&Number((glyph)<(C.i32((C.GLYPH_RIDDEN_MALE_OFF+C.NUMMONS)))))))||(Number(!!(Number((glyph)>=C.GLYPH_RIDDEN_FEM_OFF)&&Number((glyph)<(C.i32((C.GLYPH_RIDDEN_FEM_OFF+C.NUMMONS))))))))))))||(Number(!!((Number(!!(Number((glyph)>=C.GLYPH_DETECT_MALE_OFF)&&Number((glyph)<(C.i32((C.GLYPH_DETECT_MALE_OFF+C.NUMMONS)))))))||(Number(!!(Number((glyph)>=C.GLYPH_DETECT_FEM_OFF)&&Number((glyph)<(C.i32((C.GLYPH_DETECT_FEM_OFF+C.NUMMONS)))))))))))))||(Number(!!(Number((glyph)>=C.GLYPH_WARNING_OFF)&&Number((glyph)<(C.i32((C.GLYPH_WARNING_OFF+6)))))))))))))||(Number(!!(Number((glyph)>=C.GLYPH_SWALLOW_OFF)&&Number((glyph)<((C.i32(((C.i32((C.NUMMONS<<3)))+C.GLYPH_SWALLOW_OFF))))))))))) {
             (glyph=levl_glyph);
             (was_mon=(C.i8(1)));

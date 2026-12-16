@@ -1,6 +1,6 @@
 // Persistent NetHack 5 regions are gas clouds. Keep their native table and roster order.
 import { createNativeRecordViews } from './native/record-views.js';
-import { decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { invalidState, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 const monsterId = id => 'monster:' + id;
 const monsterNumber = id => Number(id.slice('monster:'.length));
@@ -67,14 +67,14 @@ export function writeRegions(env, level) {
     const r = env.enableRegion().context, ids = level.ordering.regions ?? [];
     const capacity = level.regionAllocationCapacity ?? ids.length;
     if (capacity < ids.length || capacity > 0x7fffffff || ids.length !== Object.keys(level.entities.regions ?? {}).length)
-        throw Error('Invalid Livesnap region table');
+        invalidState('region table');
     r.gm.max_regions = capacity;
     r.gr.regions = capacity ? env.memory.calloc(capacity, r.pointerSize) : 0;
     r.svn.n_regions = ids.length;
     for (const [i,id] of ids.entries()) {
         const row = level.entities.regions[id];
         if (id !== 'region:' + (i+1) || row?.id !== id ||
-            row.displaySymbol !== (row.damage ? 'poison cloud' : 'cloud')) throw Error('Invalid Livesnap gas cloud');
+            row.displaySymbol !== (row.damage ? 'poison cloud' : 'cloud')) invalidState('gas cloud');
         const n = row.rectangles.length, roster = row.monstersInside ?? [];
         const rosterCapacity = row.monsterRosterCapacity ?? roster.length;
         if (row.enterMessage?.includes('\0') || row.leaveMessage?.includes('\0'))
@@ -82,13 +82,13 @@ export function writeRegions(env, level) {
         for (const id of roster) {
             const number = monsterNumber(id);
             if (!Number.isInteger(number) || number < 1 || number > 0xffffffff || monsterId(number) !== id)
-                throw Error('Invalid Livesnap gas cloud monster ID');
+                invalidState('gas cloud monster ID');
         }
         if (row.damage > 0x7fffffff || n > 0x7fff || row.rectangles.some(q =>
             Object.values(q).some(value => value < -32768 || value > 32767)))
             throw Error('Unrepresentable Livesnap gas cloud');
         if (rosterCapacity < roster.length || rosterCapacity > 0x7fff)
-            throw Error('Invalid Livesnap region roster capacity');
+            invalidState('region roster capacity');
         const address = env.memory.calloc(n, r.rectSize);
         const rectangles = r.rectArray(address, n);
         for (const [j,q] of row.rectangles.entries())

@@ -6202,8 +6202,8 @@ export async function mdrop_obj_md(mon, obj, verbosely) {
         await pline_mon(mon, "%s drops %s.", Monnam(mon), obj_name);
     /* C steal.c:837-843.  obj_no_longer_held(obj) is done by place_object(),
      * as C's own comment at steal.c:834 says. */
-    const handledByFloor = await flooreffects(obj, omx, omy, "fall");
-    if (!handledByFloor) {
+    const consumedByFloorEffects = await flooreffects(obj, omx, omy, "fall");
+    if (!consumedByFloorEffects) {
         await place_object(obj, omx, omy);
         await stackobj(obj);
     }

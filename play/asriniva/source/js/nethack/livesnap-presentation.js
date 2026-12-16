@@ -1,7 +1,7 @@
 import { defsyms } from '../ported/drawing.js';
 import { createNativeRecordViews } from './native/record-views.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { enumKey, enumIndex, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { invalidState, enumKey, enumIndex, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines } from './livesnap-options.js';
@@ -173,12 +173,12 @@ function restoreStatusHighlights(env,G,saved) {
     const turn = value => typeof value==='string' && value.length<=20 && /^-?(0|[1-9]\d*)$/.test(value)
         && BigInt.asIntN(64,BigInt(value)).toString()===value;
     if (!turn(saved?.moves) || !Array.isArray(saved.fields) || !saved.fields.length || saved.fields.length>layouts.botl.MAXBLSTATS)
-        throw Error('Invalid Livesnap status highlight timers');
+        invalidState('status highlight timers');
     gb.bl_hilite_moves=BigInt(saved.moves);
     let previous=-1;
     for (const {index,relation,color,time,changed,behavior=layouts.botl.BL_TH_UPDOWN} of saved.fields) {
         if (!Number.isInteger(index) || index<=previous || index>=layouts.botl.MAXBLSTATS || !turn(time) || (changed!==0 && changed!==1))
-            throw Error('Invalid Livesnap status highlight field');
+            invalidState('status highlight field');
         previous=index;
         const source=gb.blstats[0][index];
         if (behavior!==layouts.botl.BL_TH_UPDOWN && !retainSelection(source,behavior===null)) throw Error('Unexpected status highlight selection');
@@ -421,7 +421,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
     const lines=presentation?.messageWindow?.currentMessages??[];
     const visible=lines.join('\n').replace(/ +(?=\n|$)/g,'');
     function historyBytes(text, key, extension = messageBytesExtension) {
-        if(text.includes('\0'))throw Error('Invalid Livesnap NUL in history text');
+        if(text.includes('\0'))invalidState('NUL in history text');
         const raw=global.extensions?.[extension]?.[key];
         return raw ? String.fromCharCode(...raw) : historySpelling(env,G,text,extension,key==='pendingMessage'?visible:null);
     }
@@ -436,11 +436,11 @@ export function writePresentation(env, presentation, global, writeSlot) {
     env.lastCannibalismCheckMove.value=BigInt(h.lastCannibalismCheckMove??0);
     const cap=Number(w.rows), ring=h.messages??[];
     if (!lines.length && presentation?.messageWindow?.requiresAcknowledgement)
-        throw Error('Invalid Livesnap acknowledgement without a visible message');
-    if (visible.includes('\0')) throw Error('Invalid Livesnap NUL in tty message');
+        invalidState('acknowledgement without a visible message');
+    if (visible.includes('\0')) invalidState('NUL in tty message');
     if(ring.length>cap)throw Error('Message history exceeds tty capacity');
     if (h.oldestAtNextWrite ? !ring.length : ring.length === cap)
-        throw Error('Invalid Livesnap message history replacement flag');
+        invalidState('message history replacement flag');
     const {messageRecallOffset:recall=0}=h;
     if(!Number.isSafeInteger(recall)||recall<0||recall>ring.length)throw Error('Invalid message recall offset');
     const storage=owner.toplHistory;
@@ -461,7 +461,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
     if (Object.hasOwn(presentation?.extensions??{},combinationRecallExtension)) {
         const state=presentation.extensions[combinationRecallExtension], wrap=state?.messagesUntilWrap;
         if (!Number.isInteger(wrap) || wrap<0 || wrap>=cap || ring.length!==cap || Object.keys(state).length!==1)
-            throw Error('Invalid Livesnap combination message recall');
+            invalidState('combination message recall');
         cursor=(cap-wrap)%cap;
     }
     if(writeSlot!==undefined){
@@ -548,7 +548,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
         env.restoreUtf8ShadowCell({cury:row,curx:col});
     if(presentation?.statusTimeShown!=null){
         const shown = BigInt(presentation.statusTimeShown);
-        if (BigInt.asIntN(64, shown) !== shown) throw Error('Invalid Livesnap statusTimeShown outside native range');
+        if (BigInt.asIntN(64, shown) !== shown) invalidState('statusTimeShown outside native range');
         const svm=G('svm'),gu=G('gu'),moves=svm.moves,update=gu.update_all;
         try {
             gu.update_all=1;svm.moves=shown;

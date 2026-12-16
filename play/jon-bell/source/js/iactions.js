@@ -77,12 +77,15 @@ export function itemactions_pushkeys(otmp, act) {
         cmdq_add_ec(CQ_CANNED, 'adjust_split');
         cmdq_add_key(CQ_CANNED, otmp.invlet);
         break;
-    case IA_SACRIFICE:
-        /* The selected corpse or amulet is in inventory. */
-        cmdq_add_ec(CQ_CANNED, 'do_reqmenu');
+    case IA_SACRIFICE: {
+        /* The selected corpse or amulet is in inventory, so the request-menu
+           prefix makes #offer skip whatever lies on the altar. */
+        const offerFromInventoryOnly = 'do_reqmenu';
+        cmdq_add_ec(CQ_CANNED, offerFromInventoryOnly);
         cmdq_add_ec(CQ_CANNED, 'dosacrifice');
         cmdq_add_key(CQ_CANNED, otmp.invlet);
         break;
+    }
     case IA_BUY_OBJ:
         cmdq_add_ec(CQ_CANNED, 'ia_buy');
         cmdq_add_key(CQ_CANNED, otmp.invlet);

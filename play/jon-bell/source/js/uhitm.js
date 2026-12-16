@@ -1429,8 +1429,9 @@ export async function do_attack(mtmpOrX, y, kickOnly = false) {
          * Bare-handed: hmon_hitmon_barehands, rnd(2)/rnd(4) [uhitm.c:848].
          * Armed: the real dmgval(obj, mon) below, which derives bigmonst
          * from mon.data internally (weapon.c:224). */
-        const uwep = weapon; /* C: known_hitum(mon, <this swing's weapon>, ...) */
+        let uwep = weapon; /* C: known_hitum(mon, <this swing's weapon>, ...) */
         const hmd = {
+            obj_gone: false,
             thrown: 0, twohits,
             mdat: mtmp.data, material: uwep ? sr_oc_material(uwep.otyp) : 0,
             saved_oname: uwep ? (artifact_light(uwep) && uwep.lamplit
@@ -1494,6 +1495,8 @@ export async function do_attack(mtmpOrX, y, kickOnly = false) {
             if (isRangedMelee) {
                 const _rh = await _uh_hmon_hitmon_weapon_ranged(uwep, mtmp);
                 dmg = _rh.dmg;
+                // Only a wielded boomerang can splinter. A stack stays wielded.
+                _wepDestroyed = _rh.hittxt && !u.uwep;
                 if (_rh.hittxt) _potHittxt = true;
             } else if (isWeaponClassHit) {
                 dmg = dmgval(uwep, mtmp);
@@ -1782,6 +1785,8 @@ export async function do_attack(mtmpOrX, y, kickOnly = false) {
         hmd.get_dmg_bonus = !_noDmgBonus;
         hmd.use_weapon_skill = useWeaponSkillHit;
         hmd.train_weapon_skill = trainWeaponSkill;
+        // Inline melee tracks used-up stacks in _wepDestroyed. Shared helpers set obj_gone.
+        if (_wepDestroyed || hmd.obj_gone) uwep = null;
         if (hmd.dmg > 0) await hmon_hitmon_dmg_recalc(hmd, uwep);
         let totalDmg = hmd.dmg;
 
@@ -1803,6 +1808,7 @@ export async function do_attack(mtmpOrX, y, kickOnly = false) {
         hmd.jousting = jousting;
         hmd.hittxt = artiHittxt;
         await hmon_hitmon_special(hmd, mtmp, uwep);
+        if (hmd.obj_gone) uwep = null;
         totalDmg = hmd.dmg;
 
         // C uhitm.c:1839-1850: record the first weapon hit before a kill.
@@ -5476,6 +5482,7 @@ async function hmon_hitmon_mirror(hmd, obj) {
         await You(`break ${await ysimple_name_hit(obj)}.  That's bad luck!`);
         change_luck_uh(-2);
         await useup(obj);
+        hmd.obj_gone = true;
         hmd.unarmed = false;
         hmd.get_dmg_bonus = false;
         hmd.hittxt = true;
@@ -5624,7 +5631,7 @@ async function hmon_mhurtle_to_doom(hmd, mon) {
     }
 }
 
-// C uhitm.c:1540-1566. C only nulls its local obj after consuming the lance.
+// C uhitm.c:1548-1576. A shattered lance can't split a pudding.
 async function hmon_hitmon_jousting(hmd, mon, obj) {
     const u = game.u;
     hmd.dmg += d(2, obj === u.uwep ? 10 : 2);
@@ -5635,6 +5642,7 @@ async function hmon_hitmon_jousting(hmd, mon, obj) {
         if (obj === u.uwep) await uwepgone();
         await pline(Yname2(obj) + ' shatters on impact!');
         await useup(obj);
+        hmd.obj_gone = true;
     }
     await hmon_mhurtle_to_doom(hmd, mon);
     hmd.hittxt = true;
@@ -5936,6 +5944,7 @@ export async function hmon_egg_petrify(hmd, mon, obj) {
     obj.known = 1;
     if (hmd.thrown) await obfree(obj, null); /* useup_eggs: obfree (dealloc_obj stops the hatch timer) */
     else await useupall(obj);
+    hmd.obj_gone = true;
     if (!(await munstone(mon, true)))
         await minstapetrify(mon, true);
     if (sh_resists_ston(mon))
@@ -6728,9 +6737,12 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
         dryit: false,
         doreturn: false,
         retval: false,
+        obj_gone: false,
     };
 
     await hmon_hitmon_do_hit(hmd, mon, obj, _hmon_hitmon_weapon, _hmon_hitmon_misc_obj);
+    // C uhitm.c:1805-1809. Helpers receive obj by value.
+    if (hmd.obj_gone) obj = null;
     if (hmd.doreturn)
         return hmd.retval;
 
@@ -6748,7 +6760,7 @@ export async function hmon_hitmon(mon, obj, thrown, dieroll) {
     await hmon_hitmon_special(hmd, mon, obj);
     let maybe_knockback = false;
     if (hmd.jousting) {
-        /* handled by hmon_hitmon_special above */
+        if (hmd.obj_gone) obj = null; // lance shattered
     } else if (hmd.unarmed && hmd.dmg > 1 && !thrown && !obj && !Upolyd(u)) {
         /* handled by hmon_hitmon_special above */
     } else if (!hmd.unarmed && hmd.dmg > 1 && !thrown && !Upolyd(u)
@@ -6985,6 +6997,7 @@ async function _hmon_hitmon_misc_obj(hmd, mon, obj) {
             await place_object(obj, mon.mx, mon.my);
             return;
         }
+        hmd.obj_gone = true; // both remaining arms use up the eggs
         if ((cn | 0) === 11 /* PM_PYROLISK */) {
             await obfree(obj, null);
             await explode(mon.mx, mon.my, -11, d(3, 6), 0, 5 /* EXPL_FIERY */);
@@ -7029,6 +7042,7 @@ async function _hmon_hitmon_misc_obj(hmd, mon, obj) {
             await setmangry(mon, true);
         }
         game.thrownobj = null;
+        hmd.obj_gone = obj.quan <= 1;
         hmd.hittxt = true;
         hmd.get_dmg_bonus = false;
         hmd.dmg = 0;   /* C uhitm.c:1317 — the pie itself does NO damage */
@@ -7050,6 +7064,7 @@ async function _hmon_hitmon_misc_obj(hmd, mon, obj) {
             hmd.dmg = dmgval(obj, mon);
         }
         game.thrownobj = null;
+        hmd.obj_gone = obj.quan <= 1;
         hmd.hittxt = true;
         hmd.get_dmg_bonus = false;
         return;

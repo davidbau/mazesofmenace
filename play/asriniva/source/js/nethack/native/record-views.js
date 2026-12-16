@@ -102,7 +102,8 @@ export function createNativeRecordViews(environment) {
             const out = createArrayView(target, {
                 length: extension?.type === child ? Math.max(length, extension.length) : length,
                 allowLeadingZeroes: true,
-                propertyCount: aggregate ? length : undefined,
+                // Object catalogs are mostly used by address. Project their rows on demand.
+                propertyCount: aggregate && child !== 'struct objclass' && child !== 'struct objdescr' ? length : undefined,
                 cacheReads: aggregate,
                 read,
                 write: (i, v) => {
@@ -417,7 +418,8 @@ export function createNativeRecordViews(environment) {
             return old;
         }
         memory.bounds(at, row.size);
-        const out = (sharedType ? owner.records.get(sharedType + ':' + at) : undefined) ?? { address: at };
+        const prior = sharedType && owner.records.get(sharedType + ':' + at);
+        const out = prior ?? { address: at };
         byAddress.set(at, out);
         if (sharedType) owner.records.set(sharedType + ':' + at, out);
         viewDefinitions.set(out, row);
@@ -430,7 +432,7 @@ export function createNativeRecordViews(environment) {
         const recordShape = shape(row);
         for (const { name, field, shared, counted }
             of recordShape.fields)
-            if (!Object.hasOwn(out, name)) {
+            if (!prior || !Object.hasOwn(out, name)) {
                 if (shared && counted) owner.fields++;
                 Object.defineProperty(out, name, shared ?? descriptor(type, at, name, field));
             }
@@ -443,8 +445,31 @@ export function createNativeRecordViews(environment) {
     }
     owner.completeRecordTypes = new Set([...owner.sharedTypes].filter(isRecord));
     owner.registerSchemas(new Map([...owner.completeRecordTypes].map(type => [type, p => record(type, p)])));
+    // Native adapters share fixed record tables within a game. The extension
+    // reservation can add rows before the entries themselves are populated.
+    const tables = new Map();
+    function table(type, base, stride, length, addressed = false) {
+        const extension = environment.extensionTableLengths?.get(base);
+        if (extension?.type === type) length = extension.length;
+        const key = [type, base, stride, length, addressed].join(':');
+        if (tables.has(key)) return tables.get(key);
+        const out = Array(length);
+        if (addressed) Object.defineProperty(out, 'address', { value: base });
+        for (let i = 0; i < length; i++) Object.defineProperty(out, i, {
+            enumerable: true,
+            configurable: true,
+            get() {
+                const value = record(type, base + i * stride);
+                Object.defineProperty(out, i, { value, enumerable: true });
+                return value;
+            }
+        });
+        tables.set(key, out);
+        return out;
+    }
     const result = {
         record,
+        table,
         value,
         argument: record,
         kindOf: value => value && typeof value === 'object' ? viewDefinitions.get(value)?.type :

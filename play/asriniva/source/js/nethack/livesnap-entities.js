@@ -1,7 +1,7 @@
 import { createNativeRecordViews } from './native/record-views.js';
 import { nativeSpelling } from './livesnap-world.js';
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
-import { enums, objectTypes, enumIndex, enumKey, gameGlobals, decodeNativeText, encodeNativeText, savedLedger } from './livesnap-state.js';
+import { invalidState, enums, objectTypes, enumIndex, enumKey, gameGlobals, decodeNativeText, encodeNativeText, savedLedger } from './livesnap-state.js';
 
 const losses = ['none', 'other', 'dropped', 'stolen', 'destroyed'];
 const speeds = ['normal', 'slowed', 'fast'];
@@ -41,7 +41,7 @@ export const objectNameBytes = 'org.nethack.object-name-bytes';
 export const customerNameBytes = 'org.nethack.shop-customer-name-bytes';
 export const saddleHistory = 'org.nethack.saddle-carrier-history';
 function numericId(id, prefix) {
-    if (!new RegExp('^' + prefix + ':[1-9][0-9]*$').test(id)) throw Error('Invalid Livesnap entity ID ' + id);
+    if (!new RegExp('^' + prefix + ':[1-9][0-9]*$').test(id)) invalidState('entity ID ' + id);
     const number = Number(id.slice(prefix.length + 1));
     if (!Number.isSafeInteger(number) || number > 0xffffffff) throw Error('Out-of-range entity ID ' + id);
     return number;
@@ -407,7 +407,7 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
                 r.previousPosition=[p.ogx,p.ogy];
             }
             if(p.fcbeg<0 || p.fcbeg>p.fcend || p.fcend>p.fakecorr.length ||
-                (writing && (r.fakeCorridor?.length??0)!==p.fcend))throw Error('Invalid Livesnap vault corridor extent');
+                (writing && (r.fakeCorridor?.length??0)!==p.fcend))invalidState('vault corridor extent');
             for(let i=0;i<p.fcend;i++){
                 const cell=p.fakecorr[i];
                 if(writing){
@@ -450,7 +450,7 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
             if(writing){
                 let bytes=nativeSpelling(r[name],player);
                 if(customer) bytes=nativeTextBytes(row,customerNameBytes,'shop customer name bytes',r[name],p[f].length,bytes) ?? bytes;
-                if(bytes.includes('\0'))throw Error('Invalid Livesnap '+name);
+                if(bytes.includes('\0'))invalidState(name);
                 if(bytes.length>=p[f].length)throw Error('Shopkeeper name too long');
                 env.memory.writeString(p[f].address,bytes);
             }else{
@@ -577,15 +577,15 @@ function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
     if(writing ? row.wormState.kind!=='none' : c.wormno){
         if(['migrating','following','limbo'].includes(row.placement)){
             if(writing){
-                if(row.wormState.kind!=='detached segments')throw Error('Invalid Livesnap detached worm');
+                if(row.wormState.kind!=='detached segments')invalidState('detached worm');
                 c.wormno=row.wormState.segmentCount;
-                if(c.wormno!==row.wormState.segmentCount)throw Error('Invalid Livesnap detached worm length');
+                if(c.wormno!==row.wormState.segmentCount)invalidState('detached worm length');
             }else row.wormState={kind:'detached segments',segmentCount:c.wormno};
         }else if(writing){
-            if(row.wormState.kind!=='level worm')throw Error('Invalid Livesnap level worm');
+            if(row.wormState.kind!=='level worm')invalidState('level worm');
             const slot=numericId(row.wormState.wormId,'worm');
             c.wormno=slot;
-            if(c.wormno!==slot)throw Error('Invalid Livesnap worm number');
+            if(c.wormno!==slot)invalidState('worm number');
         }else row.wormState={kind:'level worm',wormId:'worm:'+c.wormno};
     }
     monsterExtra(env,c,row,writing,allocate,commandContext);
@@ -823,7 +823,7 @@ export function writeEntities(env, global, levelPart) {
             if(row.wielded)mon.mw=lookup(objects,row.wielded.$ref.split('/').at(-1));
             if(id===steed){
                 if(part!==levelPart || row.placement!=='floor' || mon.mx!==global.hero.position[0] || mon.my!==global.hero.position[1])
-                    throw Error('Invalid Livesnap steed placement '+id);
+                    invalidState('steed placement '+id);
             } else if(row.placement==='floor')level.monsters[mon.mx][mon.my]=mon;
             if(part===levelPart){
                 if(row.placement==='deleted')globals('iflags','struct instance_flags').purge_monsters++;
@@ -837,13 +837,13 @@ export function writeEntities(env, global, levelPart) {
     const worms=levelPart.entities.worms??{},wormIds=levelPart.ordering.worms??[];
     const tailed=Object.values(levelPart.entities.monsters??{}).filter(m=>m.wormState.kind==='level worm');
     if(wormIds.length!==tailed.length || wormIds.length!==Object.keys(worms).length)
-        throw Error('Invalid Livesnap worm ownership');
+        invalidState('worm ownership');
     let previousSlot=0;
     for(const id of wormIds){
         const row=worms[id],slot=numericId(id,'worm'),mon=lookup(monsters,row.monster.$ref.split('/').at(-1));
-        if(slot<=previousSlot)throw Error('Invalid Livesnap worm slot order');
+        if(slot<=previousSlot)invalidState('worm slot order');
         previousSlot=slot;
-        if(row.id!==id || mon.wormno!==slot)throw Error('Invalid Livesnap worm reference');
+        if(row.id!==id || mon.wormno!==slot)invalidState('worm reference');
         env.withWormSegments(w=>{
             if(w.wtails[slot])throw Error('Duplicate Livesnap worm slot');
             let last;

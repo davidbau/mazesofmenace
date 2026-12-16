@@ -1,668 +1,680 @@
 {
   "Mon-loca.lua": [
     [
+      2,
+      122,
+      " $NHDT-Header: NetHack 5.0 Mon-loca.lua 2026/06/20_22:34:29 NetHack-5.0:1.7 $"
+    ],
+    [
+      309,
+      20,
+      "mines\", fg = \".\", smoothed = true, joined = true, lit = 1, walled = true"
+    ],
+    [
+      362,
       0,
-      1,
-      "-- $NHDT-Header: NetHack 5.0 Mon-loca.lua 2026/06/20_22:34:29 NetHack-5.0:1.7 $"
+      ", \"noflip\""
     ],
     [
-      5,
-      1,
-      "des.level_init({ style = \"mines\", fg = \".\", smoothed = true, joined = true, lit = 1, walled = true });"
+      366,
+      1803,
+      "local floor = selection.match(\".\"):grow();\ndes.terrain({ selection = floor, typ = \".\", lit = 1 });\ndes.terrain({ selection = selection.rect(00,00,78,20), typ = \" \" });"
     ],
     [
-      7,
+      2227,
       1,
-      "des.level_flags(\"mazelevel\", \"noflip\");"
+      "8"
     ],
     [
-      9,
-      26,
-      "local floor = selection.match(\".\"):grow();",
-      "des.terrain({ selection = floor, typ = \".\", lit = 1 });",
-      "des.terrain({ selection = selection.rect(00,00,78,20), typ = \" \" });"
+      2241,
+      0,
+      "des.non_diggable(selection.area(00,00,75,20))\n\n\n\nlocal formations = {\n\n-- wu wei\n[[\n......................xxxx\n..L............L...L....xx\n..LLLLLLLLL.....L..L.....x\n.L.L.L.L.L....LLLLLLLLL..x\n...L.L.L.L........L...L...\n.LLLLLLLLLLL.....LLLLLLL..\n...L.L.L.L.......L.....L..\n...L.L.L.L......LLLLLLLLL.\n..LLLLLLLLL....L........L.\n..............L.L.L.L.L.L.\n..L.L..L..L.....L.L.L...L.\n.L...L..L..L...L..L....LL.\n..........................\n]],\n\n[[\n..........................\n.LLLLL.L...........LLLLL..\n...L...LLLLL.......L......\n...L...L..L....LLLLLLLLLL.\n..L..L.L..L....L...L....L.\n.LLLL.L.L.L....L.LLLLLL...\n...L....L.L....L...L...L..\n...L.....L.....L...LLLL...\n.LLLLL...L.....L.L.L.L.L..\n...L....L.L....L.LLL.LLL..\n...LLL..L.L...L....L.L....\n.LLL...L...L..L.LLLLLLLLL.\n..........................\n]],\n\n};\n\ndes.map({ halign = \"center\", valign = \"center\",\n          map = formations[math.random(#formations)], lit = 1,\n          contents = function() end });\n\nif (percent(75)) then\n   des.replace_terrain({ selection = selection.negate(), fromterrain =\"L\", toterrain = \"P\" });\nend\n\ndes.wallify();\n\n"
     ],
     [
-      37,
-      1,
-      "des.region(selection.area(00,00,78,20), \"lit\")",
-      "des.non_diggable(selection.area(00,00,75,20))",
-      "",
-      "",
-      "",
-      "local formations = {",
-      "",
-      "-- wu wei",
-      "[[",
-      "......................xxxx",
-      "..L............L...L....xx",
-      "..LLLLLLLLL.....L..L.....x",
-      ".L.L.L.L.L....LLLLLLLLL..x",
-      "...L.L.L.L........L...L...",
-      ".LLLLLLLLLLL.....LLLLLLL..",
-      "...L.L.L.L.......L.....L..",
-      "...L.L.L.L......LLLLLLLLL.",
-      "..LLLLLLLLL....L........L.",
-      "..............L.L.L.L.L.L.",
-      "..L.L..L..L.....L.L.L...L.",
-      ".L...L..L..L...L..L....LL.",
-      "..........................",
-      "]],",
-      "",
-      "[[",
-      "..........................",
-      ".LLLLL.L...........LLLLL..",
-      "...L...LLLLL.......L......",
-      "...L...L..L....LLLLLLLLLL.",
-      "..L..L.L..L....L...L....L.",
-      ".LLLL.L.L.L....L.LLLLLL...",
-      "...L....L.L....L...L...L..",
-      "...L.....L.....L...LLLL...",
-      ".LLLLL...L.....L.L.L.L.L..",
-      "...L....L.L....L.LLL.LLL..",
-      "...LLL..L.L...L....L.L....",
-      ".LLL...L...L..L.LLLLLLLLL.",
-      "..........................",
-      "]],",
-      "",
-      "};",
-      "",
-      "des.map({ halign = \"center\", valign = \"center\",",
-      "          map = formations[math.random(#formations)], lit = 1,",
-      "          contents = function() end });",
-      "",
-      "if (percent(75)) then",
-      "   des.replace_terrain({ selection = selection.negate(), fromterrain =\"L\", toterrain = \"P\" });",
-      "end",
-      "",
-      "des.wallify();",
+      2285,
+      68,
       ""
-    ],
-    [
-      41,
-      2
     ]
   ],
   "Tou-fila.lua": [
     [
-      0,
-      1,
-      "-- $NHDT-Header: NetHack 5.0 Tou-fila.lua 2026/06/20_22:34:34 NetHack-5.0:1.6 $"
+      2,
+      123,
+      " $NHDT-Header: NetHack 5.0 Tou-fila.lua 2026/06/20_22:34:34 NetHack-5.0:1.6"
     ],
     [
-      35,
+      980,
       0,
-      "-- Ankh-Morpork citizens",
-      "des.monster({ id = \"dwarf\", peaceful = 1})",
-      "if percent(50) then",
-      "\tdes.monster({ id = \"dwarf\", peaceful = 1})",
-      "\tdes.monster({ id = \"dwarf\", peaceful = 1})",
-      "end;",
-      "if percent(50) then",
-      "\tdes.monster({ id = \"rock troll\", peaceful = 1})",
-      "\tdes.monster({ id = \"rock troll\", peaceful = 1})",
-      "end;"
+      "-- Ankh-Morpork citizens\ndes.monster({ id = \"dwarf\", peaceful = 1})\nif percent(50) then\n\tdes.monster({ id = \"dwarf\", peaceful = 1})\n\tdes.monster({ id = \"dwarf\", peaceful = 1})\nend;\nif percent(50) then\n\tdes.monster({ id = \"rock troll\", peaceful = 1})\n\tdes.monster({ id = \"rock troll\", peaceful = 1})\nend;\n"
     ]
   ],
   "Tou-loca.lua": [
     [
-      0,
-      1,
-      "-- $NHDT-Header: NetHack 5.0 Tou-loca.lua 2026/11/02_21:05:17 NetHack-5.0:1.11 $"
+      2,
+      123,
+      " $NHDT-Header: NetHack 5.0 Tou-loca.lua 2026/11/02_21:05:17 NetHack-5.0:1.11"
     ],
     [
-      153,
+      6147,
       0,
-      "-- Selection of Discworld NPCs",
-      "if percent(10) then",
-      "\tdes.monster({id=\"wizard\", name=\"Rincewind\", female=0, peaceful=1, keep_default_invent=false})",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"barbarian\", name=\"Cohen\", female=0, peaceful=1, keep_default_invent=false})",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"barbarian\", name=\"Hrun\", female=0, peaceful=1, keep_default_invent=false})",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"wizard\", name=\"Ridcully\", female=0, peaceful=1, keep_default_invent=false})",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"wizard\", name=\"the Bursar\", female=0, peaceful=1, keep_default_invent=false})",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"cleric\", name=\"Mightily Oats\", female=0, peaceful=1, keep_default_invent=false})",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"watch captain\", name=\"Vimes\", female=0, peaceful=1})",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"dwarf\", name=\"Cheery\", female=1, peaceful=1, keep_default_invent=false}) -- no pick-axe",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"clay golem\", name=\"Dorfl\", female=0, peaceful=1, keep_default_invent=false})",
-      "end",
-      "if percent(10) then",
-      "\tdes.monster({id=\"clay golem\", name=\"Gladys\", female=1, peaceful=1, keep_default_invent=false})",
-      "end"
-    ],
-    [
-      154,
-      0,
-      "",
-      "",
-      "",
-      ""
+      "-- Selection of Discworld NPCs\nif percent(10) then\n\tdes.monster({id=\"wizard\", name=\"Rincewind\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"barbarian\", name=\"Cohen\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"barbarian\", name=\"Hrun\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"wizard\", name=\"Ridcully\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"wizard\", name=\"the Bursar\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"cleric\", name=\"Mightily Oats\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"watch captain\", name=\"Vimes\", female=0, peaceful=1})\nend\nif percent(10) then\n\tdes.monster({id=\"dwarf\", name=\"Cheery\", female=1, peaceful=1, keep_default_invent=false}) -- no pick-axe\nend\nif percent(10) then\n\tdes.monster({id=\"clay golem\", name=\"Dorfl\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"clay golem\", name=\"Gladys\", female=1, peaceful=1, keep_default_invent=false})\nend\n\n\n\n\n"
     ]
   ],
   "Tou-strt.lua": [
     [
-      0,
-      1,
-      "-- $NHDT-Header: NetHack 5.0 Tou-strt.lua 2026/06/20_22:34:35 NetHack-5.0:1.9 $"
-    ],
-    [
-      23,
-      1,
-      "..................}}...........   ....   ..................................."
-    ],
-    [
-      25,
-      1,
-      "......|.....|.......}}}}}}..}}}}  ....  }}}}..}}}}..}}}....................."
-    ],
-    [
-      116,
       2,
-      "des.monster({id=\"watchman\", x=35, y=08, name=\"Sergeant Colon\", female=0})",
-      "des.monster({id=\"watchman\", x=36, y=08, name=\"Corporal Nobbs\", female=0})"
+      123,
+      " $NHDT-Header: NetHack 5.0 Tou-strt.lua 2026/06/20_22:34:35 NetHack-5.0:1.9"
     ],
     [
-      124,
+      1207,
+      4,
+      "...."
+    ],
+    [
+      1361,
+      4,
+      "...."
+    ],
+    [
+      4555,
+      50,
+      "{id=\"watchman\", x=35, y=08, name=\"Sergeant Colon\", female=0})\ndes.monster({id=\"watchman\", x=36, y=08, name=\"Corporal Nobbs\", female=0}"
+    ],
+    [
+      4780,
       0,
-      "-- a few more Discworld NPCs for flavour",
-      "des.monster({id=\"barbarian\", peaceful=1, name=\"Bravd\", female=0, keep_default_invent=false})",
-      "des.monster({id=\"rogue\", peaceful=1, name=\"the Weasel\", female=0, keep_default_invent=false})",
-      "des.monster({id=\"werewolf\", peaceful=1, name=\"Angua\", female=1})",
-      "des.monster({id=\"rock troll\", peaceful=1, name=\"Detritus\", female=0})",
-      "-- the Brass Bridge is lined with statues of 'hippos'",
-      "des.object({id=\"statue\", montype=\"wumpus\", x=34,y=8, historic=1, contents=0})",
-      "des.object({id=\"statue\", montype=\"wumpus\", x=37,y=8, historic=1, contents=0})",
-      "des.object({id=\"statue\", montype=\"wumpus\", x=34,y=10, historic=1, contents=0})",
-      "des.object({id=\"statue\", montype=\"wumpus\", x=37,y=10, historic=1, contents=0})"
+      "-- a few more Discworld NPCs for flavour\ndes.monster({id=\"barbarian\", peaceful=1, name=\"Bravd\", female=0, keep_default_invent=false})\ndes.monster({id=\"rogue\", peaceful=1, name=\"the Weasel\", female=0, keep_default_invent=false})\ndes.monster({id=\"werewolf\", peaceful=1, name=\"Angua\", female=1})\ndes.monster({id=\"rock troll\", peaceful=1, name=\"Detritus\", female=0})\n-- the Brass Bridge is lined with statues of 'hippos'\ndes.object({id=\"statue\", montype=\"wumpus\", x=34,y=8, historic=1, contents=0})\ndes.object({id=\"statue\", montype=\"wumpus\", x=37,y=8, historic=1, contents=0})\ndes.object({id=\"statue\", montype=\"wumpus\", x=34,y=10, historic=1, contents=0})\ndes.object({id=\"statue\", montype=\"wumpus\", x=37,y=10, historic=1, contents=0})\n"
     ]
   ],
   "data": [
     [
-      1593,
+      19565,
       1,
-      "\t\t[ The Gospel According to Matthew, 13:37-40, 49-50 ]"
+      "0"
     ],
     [
-      1628,
-      1,
-      "\tAnu features strongly in the _akitu_ festival in"
+      21354,
+      3,
+      "kit"
     ]
   ],
   "history": [
     [
-      332,
+      17640,
       1,
-      "development of NetHack 5.0 began over eleven years ago, included"
+      ""
     ]
   ],
   "knox.lua": [
     [
-      0,
-      1,
-      "-- $NHDT-Header: NetHack 5.0 knox.lua 2026/10/13_22:05:24 NetHack-5.0:1.9 $"
+      2,
+      116,
+      " $NHDT-Header: NetHack 5.0 knox.lua 2026/10/13_22:05:24 NetHack-5.0:1.9"
     ],
     [
-      81,
+      3591,
       0,
-      "",
-      "--  Monsters are not allowed to spawn in the vault and treasuries",
-      "des.exclusion({ type = \"monster-generation\", region = {21,08,35,11} })",
-      "des.exclusion({ type = \"monster-generation\", region = {19,06,21,06} })",
-      "des.exclusion({ type = \"monster-generation\", region = {19,13,21,13} })",
-      "des.exclusion({ type = \"monster-generation\", region = {46,06,48,06} })",
-      "des.exclusion({ type = \"monster-generation\", region = {46,13,48,13} })",
-      ""
+      "\n--  Monsters are not allowed to spawn in the vault and treasuries\ndes.exclusion({ type = \"monster-generation\", region = {21,08,35,11} })\ndes.exclusion({ type = \"monster-generation\", region = {19,06,21,06} })\ndes.exclusion({ type = \"monster-generation\", region = {19,13,21,13} })\ndes.exclusion({ type = \"monster-generation\", region = {46,06,48,06} })\ndes.exclusion({ type = \"monster-generation\", region = {46,13,48,13} })\n\n"
     ]
   ],
   "medusa-1.lua": [
     [
-      0,
-      1,
-      "-- $NHDT-Header: NetHack 5.0 medusa-1.lua 2026/10/05_16:04:29 NetHack-5.0:1.10 $"
+      2,
+      122,
+      " $NHDT-Header: NetHack 5.0 medusa-1.lua 2026/10/05_16:04:29 NetHack-5.0:1.10"
     ],
     [
-      106,
+      4386,
       1,
-      "des.monster(\"jellyfish\",03,02)"
+      "3"
     ]
   ],
   "nhcore.lua": [
     [
-      47,
+      1441,
       0,
-      "   -- run the callbacks in a fixed order (by name): pairs() visits string",
-      "   -- keys in an order that depends on Lua's per-process hash seed, so",
-      "   -- which callback ran first, and could stop the others, varied by run",
-      "   local names = {};"
+      "   -- run the callbacks in a fixed order (by name): pairs() visits string\n   -- keys in an order that depends on Lua's per-process hash seed, so\n   -- which callback ran first, and could stop the others, varied by run\n   local names = {};\n"
     ],
     [
-      48,
+      1491,
       0,
-      "      names[#names + 1] = k;",
-      "   end",
-      "   table.sort(names);",
-      "   for _, k in ipairs(names) do"
+      "      names[#names + 1] = k;\n   end\n   table.sort(names);\n   for _, k in ipairs(names) do\n"
     ]
   ],
   "nhlib.lua": [
     [
-      158,
-      1,
-      "   -- visit keys in sorted order so that the same table always produces",
-      "   -- the same string; pairs() order depends on Lua's per-process seed",
-      "   local keys = {};",
-      "   for key in pairs(tbl) do",
-      "      keys[#keys + 1] = key;",
-      "   end",
-      "   table.sort(keys, function(a, b) return tostring(a) < tostring(b) end);",
-      "   for _, key in ipairs(keys) do",
-      "      local value = tbl[key];"
+      4852,
+      0,
+      "   -- visit keys in sorted order so that the same table always produces\n   -- the same string; pairs() order depends on Lua's per-process seed\n   local keys = {};\n"
+    ],
+    [
+      4862,
+      7,
+      ""
+    ],
+    [
+      4887,
+      0,
+      "      keys[#keys + 1] = key;\n   end\n   table.sort(keys, function(a, b) return tostring(a) < tostring(b) end);\n   for _, key in ipairs(keys) do\n      local value = tbl[key];\n"
     ]
   ],
   "options": [
     [
+      25,
       1,
-      1,
-      "    NetHack version 5.0.1 [work-in-progress]"
+      "1 [work-in-progress]"
     ],
     [
-      5,
+      97,
+      23,
+      ""
+    ],
+    [
+      139,
+      4,
+      ""
+    ],
+    [
+      168,
+      0,
+      "\n   "
+    ],
+    [
+      216,
+      4,
+      ""
+    ],
+    [
+      239,
+      0,
+      "\n   "
+    ],
+    [
+      293,
+      4,
+      ""
+    ],
+    [
+      316,
+      0,
+      "\n   "
+    ],
+    [
+      368,
+      17,
+      " matching via\n   "
+    ],
+    [
+      441,
+      4,
+      ""
+    ],
+    [
+      462,
+      0,
+      "\n   "
+    ],
+    [
+      517,
+      4,
+      ""
+    ],
+    [
+      537,
+      0,
+      "\n   "
+    ],
+    [
+      585,
+      4,
+      ""
+    ],
+    [
+      605,
+      0,
+      "\n   "
+    ],
+    [
+      659,
       11,
-      "    I32LP64 data model, color, deferred handling of hangup signal, insurance",
-      "    files for recovering from crashes, live logging support, log file,",
-      "    extended log file, errors and warnings log file, mail daemon, news file,",
-      "    internal pager used for viewing help files, pattern matching via",
-      "    :PATMATCH:, pseudo random numbers generated by ISAAC64, strong PRNG seed",
-      "    from /dev/random, restore saved games via menu, screen clipping, shell",
-      "    command, traditional status display, status via windowport with",
-      "    highlighting, suspend command, terminal info library, system",
-      "    configuration at run-time, show stack trace on error, launch browser to",
-      "    report issues, save and bones files accepted from versions 5.0.0 through",
-      "    5.0.1, and basic NetHack features."
+      " system\n   "
+    ],
+    [
+      731,
+      15,
+      " browser to\n   "
+    ],
+    [
+      804,
+      15,
+      "s 5.0.0 through\n    5.0.1"
     ]
   ],
   "quest.lua": [
     [
+      2,
+      113,
+      " $NHDT-Header: NetHack 5.0 quest.lua 2026/11/02_21:05:17 NetHack-5.0:1.23"
+    ],
+    [
+      103555,
+      46,
+      "es, you've become a great %c since I last saw you"
+    ],
+    [
+      103605,
+      195,
+      "Sadly, things haven't been going so well here in %H.  A new\n%nt was appointed, and he hosted a dinner to meet other civic\nleaders.  At the door, one of his henchmen offered to look after my wallet"
+    ],
+    [
+      103804,
+      186,
+      "I know what you're thinking:  'How kind!'  But it turns out that even in the\nThieves' Guild, there are people you can't trust.  My wallet contained -- you\nknow the Royal Mint has been trialing credit cards, so we won't have to carry\nbags of gold around?  Most of the prototypes haven't worked, and are only\ngood for picking locks.  This one, %o, is\none of a kind.  As the highest spending and most often mugged resident of\n%H, it was entrusted to me.  But when I got my wallet back,\nthe Card was missing.  I appealed to the Patrician, and he said the matter\nfell under the doctrine of _detectores custodes_"
+    ],
+    [
+      103994,
+      159,
+      "We believe %n has the Card, and that he's holed himself\nup in %i.  With the power of\n%o, the Thieves are bolder than ever.\nCitizens are frightened, and tourism is down.  We need somebody to find\ntheir way into %i and recover the Card before there\nare no %cp left!\n\n\"So, %p, are you ready for a little Detour?"
+    ],
+    [
+      104307,
+      87,
+      "Oh, %p, you haven't stayed true to the %a path.  You know\n%d doesn't like it when you stray.  You can't possibly go after\n%n like this!"
+    ],
+    [
+      104397,
+      193,
+      "Get back to the Dungeon.  Work on yourself.  Come back when you're truly\n%a, and we'll talk"
+    ],
+    [
+      104719,
+      151,
+      "%pC, you're still only %ra.  I don't think you're\nprepared to take on %n yet"
+    ],
+    [
+      104874,
+      55,
+      "Carry on with your Tour.  Explore.  Take photos.  Learn things.  Come back\nwhen you're a %R, and you might stand a chance.\n%nC will still be here when you're ready for him"
+    ],
+    [
+      104979,
+      33,
+      "beat %l real bad and I'll beat you even worse"
+    ],
+    [
+      105034,
+      41,
+      "Not even %d"
+    ],
+    [
+      105124,
+      25,
+      ", and maybe I'll consider thinking about going easy"
+    ],
+    [
+      105174,
+      51,
+      "You coulda made a good Thief if you weren't so damn %a.\\\"\",\n         \"\\\"Write your postcards, %p.  Your Tour ends her"
+    ],
+    [
+      105244,
+      107,
+      "Couldn't %l send me a better %c to beat up?"
+    ],
+    [
+      105375,
+      46,
+      ", I'm gonna run up a bill that'll bankrupt %H"
+    ],
+    [
+      105439,
+      34,
+      "Nobody defeats %n.  NOBODY"
+    ],
+    [
+      105491,
+      61,
+      "Poor, naive %l.  Did he send you to ask me nicely to give %o back?"
+    ],
+    [
+      105601,
+      67,
+      "make sure your grave is spelled right"
+    ],
+    [
+      105715,
+      45,
+      "Who'd have thought %n would be such a criminal!"
+    ],
+    [
+      105777,
+      35,
+      "Look out for the traps on the way to %i.  Some date back to the Mage Wars!\\\"\",\n         \"\\\"Get %o back, and hopefully I can cancel %ns transaction"
+    ],
+    [
+      105837,
+      50,
+      "'re stuck, try praying to %d. %dH's whimsical, but %dh sometimes helps %cp out"
+    ],
+    [
+      105905,
+      104,
+      "You have to defeat %n, or %nh'"
+    ],
+    [
+      106050,
+      49,
+      "If you can grab %o from %n, it might help you beat %ni"
+    ],
+    [
+      106117,
+      14,
+      "Hurry, %p!  We're all depending on you.\\\"\",\n         \"\\\"I know you won't let me down"
+    ],
+    [
+      106153,
+      47,
+      "Stay %a.  Remember, %cp don't take sides, we take photos"
+    ],
+    [
+      106221,
+      43,
+      "anybody gives you trouble, remember: a smile can go a long way"
+    ],
+    [
+      106270,
+      113,
+      ""
+    ],
+    [
+      106437,
+      14,
+      "'re"
+    ],
+    [
+      106468,
+      20,
+      "it's still ominously quiet"
+    ],
+    [
+      106537,
       0,
-      1,
-      "-- $NHDT-Header: NetHack 5.0 quest.lua 2026/11/02_21:05:17 NetHack-5.0:1.23 $"
+      "You come round to find yourself looking at the familiar sights of\n%H.  "
     ],
     [
-      2433,
-      1,
-      "         text = [[\"Yes, you've become a great %c since I last saw you."
+      106565,
+      61,
+      ", taking in the polluted air"
     ],
     [
-      2435,
-      3,
-      "\"Sadly, things haven't been going so well here in %H.  A new",
-      "%nt was appointed, and he hosted a dinner to meet other civic",
-      "leaders.  At the door, one of his henchmen offered to look after my wallet."
+      106629,
+      340,
+      "But this isn't %H as you remember it.  The streets are... quiet?\nDoors close, curtains twitch, and a few residents scurry about nervously, but\nyou can't hear the hawkers selling their ropy meat pies, or the cargo barges\nbulldozing their way along the river.  A whiff of rotten cabbages suggests\nthat the fields outside the city aren't being tended properly.\n\nSomething isn't right.  Hopefully, it's all some sort of misunderstanding.\n%lC will sort it out, when you find him"
     ],
     [
-      2439,
-      4,
-      "\"I know what you're thinking:  'How kind!'  But it turns out that even in the",
-      "Thieves' Guild, there are people you can't trust.  My wallet contained -- you",
-      "know the Royal Mint has been trialing credit cards, so we won't have to carry",
-      "bags of gold around?  Most of the prototypes haven't worked, and are only",
-      "good for picking locks.  This one, %o, is",
-      "one of a kind.  As the highest spending and most often mugged resident of",
-      "%H, it was entrusted to me.  But when I got my wallet back,",
-      "the Card was missing.  I appealed to the Patrician, and he said the matter",
-      "fell under the doctrine of _detectores custodes_."
+      107022,
+      17,
+      "'re back at"
     ],
     [
-      2444,
-      3,
-      "\"We believe %n has the Card, and that he's holed himself",
-      "up in %i.  With the power of",
-      "%o, the Thieves are bolder than ever.",
-      "Citizens are frightened, and tourism is down.  We need somebody to find",
-      "their way into %i and recover the Card before there",
-      "are no %cp left!",
-      "",
-      "\"So, %p, are you ready for a little Detour?\"]],"
-    ],
-    [
-      2451,
-      2,
-      "         text = [[\"Oh, %p, you haven't stayed true to the %a path.  You know",
-      "%d doesn't like it when you stray.  You can't possibly go after",
-      "%n like this!"
-    ],
-    [
-      2454,
-      3,
-      "\"Get back to the Dungeon.  Work on yourself.  Come back when you're truly",
-      "%a, and we'll talk.\"]],"
-    ],
-    [
-      2461,
-      3,
-      "         text = [[\"%pC, you're still only %ra.  I don't think you're",
-      "prepared to take on %n yet."
-    ],
-    [
-      2465,
-      1,
-      "\"Carry on with your Tour.  Explore.  Take photos.  Learn things.  Come back",
-      "when you're a %R, and you might stand a chance.",
-      "%nC will still be here when you're ready for him.\"]],"
-    ],
-    [
-      2468,
-      10,
-      "         \"\\\"I beat %l real bad and I'll beat you even worse, %p.\\\"\",",
-      "         \"\\\"Not even %d can help you here.\\\"\",",
-      "         \"\\\"Beg for mercy, and maybe I'll consider thinking about going easy on you.\\\"\",",
-      "         \"\\\"You coulda made a good Thief if you weren't so damn %a.\\\"\",",
-      "         \"\\\"Write your postcards, %p.  Your Tour ends here.\\\"\",",
-      "         \"\\\"Couldn't %l send me a better %c to beat up?\\\"\",",
-      "         \"\\\"With %o, I'm gonna run up a bill that'll bankrupt %H.\\\"\",",
-      "         \"\\\"Nobody defeats %n.  NOBODY!\\\"\",",
-      "         \"\\\"Poor, naive %l.  Did he send you to ask me nicely to give %o back?\\\"\",",
-      "         \"\\\"How do you spell %p?  I want to make sure your grave is spelled right.\\\"\","
-    ],
-    [
-      2480,
-      10,
-      "         \"\\\"Who'd have thought %n would be such a criminal!\\\"\",",
-      "         \"\\\"Look out for the traps on the way to %i.  Some date back to the Mage Wars!\\\"\",",
-      "         \"\\\"Get %o back, and hopefully I can cancel %ns transactions.\\\"\",",
-      "         \"\\\"If you're stuck, try praying to %d. %dH's whimsical, but %dh sometimes helps %cp out.\\\"\",",
-      "         \"\\\"You have to defeat %n, or %nh'll follow you back here!\\\"\",",
-      "         \"\\\"If you can grab %o from %n, it might help you beat %ni.\\\"\",",
-      "         \"\\\"Hurry, %p!  We're all depending on you.\\\"\",",
-      "         \"\\\"I know you won't let me down, %p!\\\"\",",
-      "         \"\\\"Stay %a.  Remember, %cp don't take sides, we take photos.\\\"\",",
-      "         \"\\\"If anybody gives you trouble, remember: a smile can go a long way.\\\"\","
-    ],
-    [
-      2492,
-      1,
-      "         synopsis = \"[You're back at %H, but it's still ominously quiet.]\","
-    ],
-    [
-      2494,
-      2,
-      "         text = [[You come round to find yourself looking at the familiar sights of",
-      "%H.  You breathe a sigh of relief, taking in the polluted air."
-    ],
-    [
-      2497,
+      107103,
       5,
-      "But this isn't %H as you remember it.  The streets are... quiet?",
-      "Doors close, curtains twitch, and a few residents scurry about nervously, but",
-      "you can't hear the hawkers selling their ropy meat pies, or the cargo barges",
-      "bulldozing their way along the river.  A whiff of rotten cabbages suggests",
-      "that the fields outside the city aren't being tended properly.",
-      "",
-      "Something isn't right.  Hopefully, it's all some sort of misunderstanding.",
-      "%lC will sort it out, when you find him.]],"
+      "feel"
     ],
     [
-      2504,
+      107127,
+      0,
+      " nearby"
+    ],
+    [
+      107181,
+      62,
+      "'ll find %o this time, for sure!"
+    ],
+    [
+      107298,
+      30,
+      "feel contented as you pick up %o.  Now to r"
+    ],
+    [
+      107391,
       1,
-      "         text = \"You're back at %ns lair.\","
+      "You feel a rich contentment a"
     ],
     [
-      2507,
-      1,
-      "         text = \"You feel the presence of %o nearby.\","
+      107408,
+      122,
+      ".\nThat'll do nicely!  You'd better return it to %l as soon as possible"
     ],
     [
-      2510,
-      2,
-      "         text = [[You'll find %o this time, for sure!]],"
+      108501,
+      65,
+      "%pC!  And you foun"
     ],
     [
-      2514,
-      1,
-      "         synopsis = \"[You feel contented as you pick up %o.  Now to return it to %l.]\","
+      108588,
+      19,
+      "?  Amazing!"
     ],
     [
-      2516,
-      3,
-      "         text = [[You feel a rich contentment as you pick up %o.",
-      "That'll do nicely!  You'd better return it to %l as soon as possible.]],"
+      108608,
+      44,
+      ""
     ],
     [
-      2537,
-      3,
-      "         text = [[\"%pC!  And you found the Amulet of Yendor?  Amazing!"
+      108654,
+      219,
+      "But you can't keep it here in %H.  It won't be safe!\n\n\"Besides, the Amulet isn't for us %cp, it's for %d.  I've heard\n%dh has a temple on the Astral Plane, which incidentally is a gorgeous place\nto visit this time of year.  Find your way there, then offer it to %d\non %dj high altar.  %dH'll be delighted to have it to %dIself at last!\n\nSafe journey, %p."
     ],
     [
-      2541,
+      109012,
+      102,
+      "%nC' body buckles.  As he gasps for breath, %nh manages to\n"
+    ],
+    [
+      109122,
       4,
-      "\"But you can't keep it here in %H.  It won't be safe!",
-      "",
-      "\"Besides, the Amulet isn't for us %cp, it's for %d.  I've heard",
-      "%dh has a temple on the Astral Plane, which incidentally is a gorgeous place",
-      "to visit this time of year.  Find your way there, then offer it to %d",
-      "on %dj high altar.  %dH'll be delighted to have it to %dIself at last!",
-      "",
-      "Safe journey, %p.\"]],"
+      ""
     ],
     [
-      2549,
-      2,
-      "         text = [[%nC' body buckles.  As he gasps for breath, %nh manages to",
-      "curse:"
+      109131,
+      101,
+      "won't get away, %p!  My guys will come after you wherever\nyou go, and take %o back for the Thieves.\"\nAnd he's gone.\n\nFor a moment, a black cloaked figure flickers in the corner of your eye, and\nyou thought you could hear hoofbeats."
     ],
     [
-      2552,
-      2,
-      "\"You won't get away, %p!  My guys will come after you wherever",
-      "you go, and take %o back for the Thieves.\"",
-      "And he's gone.",
-      "",
-      "For a moment, a black cloaked figure flickers in the corner of your eye, and",
-      "you thought you could hear hoofbeats.]],"
-    ],
-    [
-      2556,
+      109322,
       1,
-      "         synopsis = \"[Someone must defeat %n.  Are you ready?]\","
+      ""
     ],
     [
-      2558,
-      3,
-      "         text = [[\"Aloha %p, it's so good to see you!  How goes your Tour?"
+      109379,
+      132,
+      "Aloha %p, it's so good to see you!  How goes your Tour?"
     ],
     [
-      2562,
+      109512,
+      53,
+      ""
+    ],
+    [
+      109566,
       1,
-      "Listen, I'm so sorry to cut your vacation short, but we've got a little bit",
-      "of a situation here.  Somebody has to do something about",
-      "%n!  Could that somebody be you?",
-      "Let me take a look at you...\"]],"
+      ""
     ],
     [
-      2567,
-      2,
-      "         text = [[\"Oh, no, %p.  You're no %c.  Leave %H, and don't show your",
-      "face here again.  Your membership of the %H Guild of Trespassers",
-      "is revoked.  Aloha.\"]],"
+      109568,
+      45,
+      "isten, I'm so sorry to cut your vacation short, but we've got a little bit\nof a situation here.  Somebody has to do something about\n%n!  Could that somebody be you?\nLet me take a look at you.."
     ],
     [
-      2571,
-      1,
-      "         text = \"\\\"Aloha again, %p.  Feeling ready this time?\\\"\","
+      109747,
+      89,
+      "Oh, no, %p.  You're no %c.  Leave %H, and don't show your\nface here again.  Your membership of the %H Guild of Trespassers\nis revoked.  Aloha"
     ],
     [
-      2574,
-      1,
-      "         text = \"\\\"I hope you've prepared yourself this time.\\\"\","
+      109892,
+      67,
+      "Aloha again, %p.  Feeling ready this time?"
     ],
     [
-      2577,
-      1,
-      "         synopsis = \"[You %x the handiwork of %ns flunkies.]\","
+      110022,
+      30,
+      "you'"
     ],
     [
-      2579,
-      2,
-      "         text = [[This isn't the friendliest part of town.  There are Thieves' marks",
-      "everywhere, and %ns flunkies creep along the alleyways.]],"
+      110170,
+      9,
+      "flunkie"
     ],
     [
-      2583,
-      1,
-      "         text = \"You know that this time you'll have to destroy %n.\","
+      110229,
+      98,
+      "This isn't the friendliest part of town.  There are Thieves' marks\neverywhere, and %ns flunkies creep along the alleyways"
     ],
     [
-      2588,
-      2,
-      "         text = [[\"So, %p, %l thinks you're gonna take",
-      "%o from me.  How cute is that?"
+      110407,
+      14,
+      "'ll have to"
     ],
     [
-      2591,
+      110581,
+      30,
+      "you're gonna take\n%o from me.  How cute is that?"
+    ],
+    [
+      110614,
+      67,
+      "He sends %ra"
+    ],
+    [
+      110697,
+      113,
+      "Me!  When this is over, I'll put you\nin cement shoes and throw you onto the river!"
+    ],
+    [
+      110876,
+      80,
+      "get away the last time, %p.  This\ntime, I'll destroy you"
+    ],
+    [
+      111118,
       4,
-      "\"He sends %ra to defeat me.  Me!  When this is over, I'll put you",
-      "in cement shoes and throw you onto the river!\"]],"
+      "are starting"
     ],
     [
-      2597,
-      2,
-      "         text = [[\"I let you get away the last time, %p.  This",
-      "time, I'll destroy you.\"]],"
+      111139,
+      28,
+      "'re eating into my precious\nscheming time"
     ],
     [
-      2603,
-      2,
-      "         text = [[\"These meetings are starting to bore me.  You're eating into my precious",
-      "scheming time."
-    ],
-    [
-      2606,
-      2,
-      "\"If you don't run away now, I'm gonna make you suffer so bad that %l",
-      "will feel guilty for sending you here.\"]],"
-    ],
-    [
-      2612,
-      2,
-      "         text = [[\"You putz.  You don't even know how to use",
-      "%o.  Give it back to me and I'll teach you,",
-      "and together, we can rule %H.  And we really can!  I'm not just",
-      "saying that so you'll give me %o back, I",
-      "swear.  Thief's honor!"
-    ],
-    [
-      2615,
-      2,
-      "\"But do it now, 'cause I'm running out of patience.\"]],\t"
-    ],
-    [
-      2624,
-      2,
-      "         text = [[%lC takes %o and",
-      "flexes it in his hand, then looks up and smiles."
-    ],
-    [
-      2627,
-      1,
-      "\"%pC, while you were away, %d appeared to me, and suggested I",
-      "transfer %o to you.  Carry it with you on",
-      "your quest for the Amulet of Yendor, and you'll travel in good company."
-    ],
-    [
-      2629,
-      4,
-      "\"Remember -- there are some things gold can buy.  For everything else,",
-      "there's %o.\"]],"
-    ],
-    [
-      2637,
-      2,
-      "         text = [[\"%oC is yours.  Don't leave home without it!",
-      "%Z are right on the other side of the magic portal you used",
-      "to get here.\"]],"
-    ],
-    [
-      2641,
+      111180,
       3,
-      "         text = [[You are back at %H.  Things are looking so dead,",
-      "you feel there may soon be no %cp here at all.]],"
+      "n'"
     ],
     [
-      2646,
-      2,
-      "         text = [[\"Just look at you, %p!  Tell me all about your Tour.  Did you",
-      "find the Amulet of Yendor yet?\"]],"
+      111200,
+      47,
+      "'m gonna make you suffer so bad that %l\n"
+    ],
+    [
+      111268,
+      30,
+      "sending you here."
+    ],
+    [
+      111453,
+      57,
+      "putz.  You don't even know how to use\n%o.  Give it back to me and I'll teach you,"
+    ],
+    [
+      111511,
+      0,
+      "and together, we can rule %H.  And we really can!  I'm not just\nsaying that so you'll give me %o back, I\nswear.  Thief's honor!\n"
+    ],
+    [
+      111513,
+      128,
+      "But do it now, 'cause I'm running out of patience.\"]],\t"
+    ],
+    [
+      111870,
+      89,
+      "%lC takes %o and\nflexes it in his hand, then looks up and smiles"
+    ],
+    [
+      111962,
+      31,
+      "\"%pC, while you were away, %d appeared to me, and suggested I\ntransfer %o to you.  Carry it with you on\nyour quest for the Amulet of Yendor, and you'll travel in good company."
+    ],
+    [
+      111995,
+      0,
+      "\"Remember"
+    ],
+    [
+      111996,
+      227,
+      "-- there are some things gold can buy.  For everything else,\nthere's %o"
+    ],
+    [
+      112386,
+      35,
+      ".  Don't leave home without it!\n%Z are right on the other side of"
+    ],
+    [
+      112439,
+      16,
+      "you used\nto get"
+    ],
+    [
+      112532,
+      93,
+      "  Things are looking so dead,\nyou feel there may soon be no %cp here at all"
+    ],
+    [
+      112678,
+      96,
+      "Just look at you, %p!  Tell me all about your Tour.  Did you\nfind"
+    ],
+    [
+      112795,
+      1,
+      " yet?"
     ]
   ],
   "themerms.lua": [
     [
-      0,
-      1,
-      "-- $NHDT-Header: NetHack 5.0 themerms.lua 2026/06/20_22:34:49 NetHack-5.0:1.47 $"
+      2,
+      118,
+      " $NHDT-Header: NetHack 5.0 themerms.lua 2026/06/20_22:34:49 NetHack-5.0:1.47 $"
     ],
     [
-      279,
+      9726,
       0,
-      "",
-      "   {",
-      "      name = \"Meat\",",
-      "      contents = function(rm)",
-      "         local meats = { \"meatball\", \"meatball\", \"meat ring\",",
-      "                         \"meat stick\", \"enormous meatball\" };",
-      "         local i = d(5, 5);",
-      "         while (i > 0) do",
-      "            local meatidx = math.random(#meats);",
-      "            des.object({ id = meats[meatidx] });",
-      "            i = i - meatidx;",
-      "         end",
-      "         if (nh.level_difficulty() > 8 and percent(75)) then",
-      "            des.monster({ id = \"flesh golem\", waiting = true });",
-      "         end",
-      "      end,",
-      "   },",
-      ""
+      "\n   {\n      name = \"Meat\",\n      contents = function(rm)\n         local meats = { \"meatball\", \"meatball\", \"meat ring\",\n                         \"meat stick\", \"enormous meatball\" };\n         local i = d(5, 5);\n         while (i > 0) do\n            local meatidx = math.random(#meats);\n            des.object({ id = meats[meatidx] });\n            i = i - meatidx;\n         end\n         if (nh.level_difficulty() > 8 and percent(75)) then\n            des.monster({ id = \"flesh golem\", waiting = true });\n         end\n      end,\n   },\n\n"
     ],
     [
-      798,
-      1,
-      "                                    locked = false });"
+      22776,
+      14,
+      "locked = false"
     ]
   ],
   "tut-1.lua": [
     [
-      62,
-      1
+      2403,
+      51,
+      ""
     ],
     [
-      68,
+      2620,
       0,
-      "",
-      "-- BUG? this sets the movement-hint engraving to HJKL or 4286 depending on",
-      "-- the setting of number_pad at the time the level is created, but it doesn't",
-      "-- change to match new value if the player uses 'm O' to change number_pad",
-      "-- while in the tutorial.",
-      "-- [Don't bother with a complex fix; a player who can use 'm O' doesn't need",
-      "-- the tutorial.]"
+      "\n-- BUG? this sets the movement-hint engraving to HJKL or 4286 depending on\n-- the setting of number_pad at the time the level is created, but it doesn't\n-- change to match new value if the player uses 'm O' to change number_pad\n-- while in the tutorial.\n-- [Don't bother with a complex fix; a player who can use 'm O' doesn't need\n-- the tutorial.]\n"
     ],
     [
-      304,
+      12950,
       0,
-      "des.engraving({ coord = { 70,13 }, type = \"burn\", text = \"Drop multiple items with '\" .. tut_key(\"droptype\") .. \"'\", degrade = false });"
+      "des.engraving({ coord = { 70,13 }, type = \"burn\", text = \"Drop multiple items with '\" .. tut_key(\"droptype\") .. \"'\", degrade = false });\n"
     ]
   ]
 }

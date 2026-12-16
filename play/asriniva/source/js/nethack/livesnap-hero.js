@@ -1,20 +1,20 @@
 import { createNativeRecordViews } from './native/record-views.js';
 import { transferAppearance, typeIndex, typeKey } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
-import { enums, enumKey, enumIndex, savedLedger } from './livesnap-state.js';
+import { invalidState, enums, enumKey, enumIndex, savedLedger } from './livesnap-state.js';
 
 const attributes = ['strength', 'intelligence', 'wisdom', 'dexterity', 'constitution', 'charisma'];
 export const hungerCategories = ['satiated', 'not hungry', 'hungry', 'weak', 'fainting', 'fainted', 'starved'];
 const traps = ['none', 'bear trap', 'pit', 'web', 'lava', 'embedded in floor', 'buried ball'];
 // The source names and wire keys below apply in both directions. Prefixes
 // describe the schema encoding of an individual scalar (boolean or decimal).
-function scalars(c, out, mapping, writing) {
+export function scalars(c, out, mapping, writing) {
     for (const pair of mapping.split(' ')) {
         let [key, field] = pair.split(':');
         field ??= key;
         const mode = field[0];
         if (mode === '?' || mode === '$') field = field.slice(1);
-        if (!(field in c)) throw Error('Missing NetHack hero field ' + field);
+        if (!(field in c)) throw Error('Missing NetHack field ' + field);
         if (writing) {
             if (mode === '?') c[field] = Number(!!out[key]);
             else writeNumber(c, field, out[key] ?? 0, key);
@@ -25,7 +25,7 @@ function scalars(c, out, mapping, writing) {
 function writeNumber(c, field, value, key) {
     c[field] = typeof c[field] === 'bigint' ? BigInt(value) : Number(value);
     if (typeof value === 'string' ? BigInt(c[field]) !== BigInt(value) : Number(c[field]) !== value)
-        throw Error('Invalid Livesnap hero ' + key + ' outside native range');
+        invalidState(key + ' outside native range');
 }
 
 export function transferHero(environment, saved, entities, suspended) {
@@ -48,7 +48,7 @@ export function transferHero(environment, saved, entities, suspended) {
     }
     function list(c, out, key) {
         if (writing) {
-            if (out[key].length !== c.length) throw Error('Invalid Livesnap hero '+key+' length');
+            if (out[key].length !== c.length) invalidState('hero '+key+' length');
             for (let i=0;i<c.length;i++) writeNumber(c, i, out[key][i], key);
         } else out[key]=Array.from({length:c.length},(_,i)=>Number(c[i]));
     }
@@ -134,7 +134,7 @@ export function transferHero(environment, saved, entities, suspended) {
     if (writing) {
         const history = skills.advancementHistory ?? [];
         if (history.length !== skills.advances || history.length > u.skill_record.length)
-            throw Error('Invalid Livesnap skill advancement history');
+            invalidState('skill advancement history');
         history.forEach((key, i) => u.skill_record[i] = enumIndex('skill', key));
     } else if(u.skills_advanced)skills.advancementHistory=Array.from({length:u.skills_advanced},(_,i)=>enumKey('skill',u.skill_record[i]));
     const t=group('trap',u,'remainingTurns:utrap');
@@ -150,7 +150,7 @@ export function transferHero(environment, saved, entities, suspended) {
             for(let i=0;i<slots.length;i++){
                 slots[i]=i<rooms.length ? Number(rooms[i].slice(5))+3 : 0;
                 if(i<rooms.length && (slots[i]<3 || rooms[i]!=='room:'+(slots[i]-3)))
-                    throw Error('Invalid Livesnap room membership '+key);
+                    invalidState('room membership '+key);
             }
         }else {
             const rooms=[];for(let i=0;i<slots.length&&slots[i];i++)rooms.push('room:'+(slots[i]-3));
@@ -159,13 +159,13 @@ export function transferHero(environment, saved, entities, suspended) {
     }
     const spellbook = suspended?.gmst_spl_book ?? global('svs','struct instance_globals_saved_s').spl_book;
     if(writing){
-        if (hero.spells.length >= spellbook.length) throw Error('Invalid Livesnap spell list length');
+        if (hero.spells.length >= spellbook.length) invalidState('spell list length');
         const firstSpell = enumIndex('object', 'spellbook of dig'), blankPaper = enumIndex('object', 'spellbook of blank paper');
         for(let i=0;i<spellbook.length;i++){
             const spell=hero.spells[i], slot=spellbook[i];
             slot.sp_id=spell ? enumIndex('object',spell.spell) : 0;
-            if (spell && !slot.sp_id) throw Error('Invalid Livesnap empty learned spell');
-            if (spell && (slot.sp_id < firstSpell || slot.sp_id >= blankPaper)) throw Error('Invalid Livesnap learned spell type');
+            if (spell && !slot.sp_id) invalidState('empty learned spell');
+            if (spell && (slot.sp_id < firstSpell || slot.sp_id >= blankPaper)) invalidState('learned spell type');
             writeNumber(slot, 'sp_lev', spell?.level ?? 0, 'spell level');
             writeNumber(slot, 'sp_know', spell?.knowledge ?? 0, 'spell knowledge');
         }
@@ -191,11 +191,11 @@ export function transferHero(environment, saved, entities, suspended) {
     if(writing) {
         const entries=hero.achievements??[];
         if(entries.length>=u.uachieved.length || new Set(entries.map(row=>row.achievement)).size!==entries.length)
-            throw Error('Invalid Livesnap achievement list');
+            invalidState('achievement list');
         for(let i=0;i<u.uachieved.length;i++){
             const row=entries[i];
             if(row && (row.achievement.startsWith('attained rank ') ? !['male','female'].includes(row.gender) : row.gender!=null))
-                throw Error('Invalid Livesnap achievement gender');
+                invalidState('achievement gender');
             u.uachieved[i]=row?enumIndex('achievement',row.achievement)*(row.gender==='female'?-1:1):0;
         }
     } else {

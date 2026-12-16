@@ -51,7 +51,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     const limit = config.historyLimit ?? 100;
     if (!Number.isInteger(limit) || limit < 1 || limit > 250) throw RangeError('Invalid history limit');
     const history = [];
-    // A history point's portable record is immutable. Keep at most 8 Mi UTF-16
+    // A history point's portable record is immutable. Keep at most 16 Mi UTF-16
     // code units so repeated exports after a level crossing can skip reconstruction.
     const exportedPoints = new Map();
     const exportBudget = 8 * 1024 * 1024;
@@ -75,7 +75,13 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     const retryFromLaunch = {}, reachedRestoredCommand = {};
     const pendingSpaces = [];
     // Disclosures often repeat a response. Keep the actual question visible until its key arrives.
-    const disclosureAnswer = {previewKey: 'y'}, decline = {previewKey: 'n'};
+    // Prompts with yn, ynq and ynaq ring and reprompt on other printable keys. Ctrl-P can change the next read.
+    const answer = (previewKey, choices) => ({previewKey,
+        rejects: code => code > 32 && code < 127 && !choices.includes(String.fromCharCode(code))
+            && !keys.includes('\x10', history[position]?.end),
+        ring: () => opened.program.environment.resolve('tty_nhbell')()
+    });
+    const disclosureAnswer = answer('y', 'ynaqYNAQ'), decline = answer('n', 'ynYN');
     const dismissals = {};
     let recentCommands = new Map(), spacedCommands = new Map();
     let commandsSinceCapture = 0, alternateRuntime, retainedEnd = -1;
@@ -85,7 +91,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     function invalidateRetry() {
         retry = undefined;
         retainedEnd = -1;
-        if (opened?.program.environment.luaLookupUndo) opened.program.environment.luaLookupUndo.length = 0;
+        if (opened) opened.program.environment.luaLookupUndo = undefined;
         recentCommands.clear();
         spacedCommands.clear();
     }
@@ -306,10 +312,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const prior = replayPoints[0]?.record.game.manifest.levels.length;
             const periodic = nextPeriodic === undefined ? (levels >= 8 ? 0 : checkpointInterval)
                 : nextPeriodic - (prior && levels >= prior + 3 ? checkpointInterval - 24 : 0);
-            // A rewind can land before the first departure. Keep periodic coverage there too,
-            // and allow an earlier travel checkpoint halfway through the interval.
+            // A rewind can land before the first departure. Keep periodic coverage there too
+            // and allow earlier travel checkpoints on return trips between known levels.
             if (!exportedText && nextKey < periodic) {
-                if (levels ? levels <= (prior ?? 0) + 1 : nextKey < periodic - checkpointInterval / 2) return;
+                if (levels <= (prior ?? 0) + 1
+                    && nextKey < periodic - checkpointInterval + (levels ? 24 : checkpointInterval / 2)) return;
                 const name = key && boundCommand(env, recorderKey(key.charCodeAt(0)));
                 if (!['up', 'down', 'wizlevelport'].includes(name) && !(name === '#' && !levels && nextPeriodic)) return;
             }
@@ -528,8 +535,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             extensionIndex = checkpoint.extensionIndex;
             nextKey = prior.end;
             opened.program.terminal.frames.splice(0, opened.program.terminal.frames.length, prior.frame);
-            const env = opened.program.environment;
-            env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;
             files = prior.files;
             checkedRead = { command: true, frame: point.frame, rng: point.rng, offset: point.end,
                 park: prior.end < point.end, prior, checkpoint };
@@ -590,6 +595,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         }
     }
 
+    const startsCount = (point, key) => point.options.numberPad ? key === 'n' : /^[0-9]$/.test(key);
     function controlUndo(key, savedCount = false) {
         if (position < 0) return 0;
         const point = history[position];
@@ -659,7 +665,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const boundary = nextKey === keys.length && { inputEnd: nextKey, command: isCommand,
             frame: opened.program.terminal.frames.at(-1), rng: env.state('rnd').rng_call_count };
         const wait = env.waitingForSpace || (boundary && env.promptAnswer && !usesExtensions()
-            && (env.promptAnswer === 'y' ? disclosureAnswer : retry && pendingSpaces.at(-1)?.wait.message && decline));
+            && (env.promptAnswer === 'y' ? disclosureAnswer
+                : (retry && pendingSpaces.at(-1)?.wait.message || gameGlobals(env)('program_state','struct sinfo').gameover) && decline));
         const startupMore = position < 0 && env.extensions.installed && !extensionCalls.length
             && (env.waitingForSpace?.page || (env.savedExtensionState && env.waitingForSpace?.message));
         // Repeat and extended commands use the same single-page inventory window.
@@ -719,7 +726,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     }
 
     function replayPointForInput(verifyPrompt = false) {
-        if (rebuildingScope || !(knownSelection ? moduleScope.installed : verifyPrompt || position < history.length - 1)) return;
+        // A full Redo can leave the runtime parked far behind the latest move.
+        if (rebuildingScope || !(knownSelection ? moduleScope.installed : verifyPrompt || editorFrames || position < history.length - 1)) return;
         return replayPoints.find(point => keys.startsWith(point.prefix)
             && (branchStart === null || branchStart >= point.prefix.length)
             && extensionCalls[point.extensionIndex - 1] === point.last);
@@ -885,8 +893,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (!opened || !retry?.(discardReadFile)) return false;
         nextKey = retryOffset;
         extensionIndex = retryExtensionIndex;
-        const env = opened.program.environment;
-        env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;
         return true;
     }
 
@@ -905,10 +911,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 const point = history[position];
                 // Counts and extended commands can navigate without making a move.
                 const key = keys[nextKey], env = opened.program.environment;
-                const startsPrompt = point?.options.enabled && nextKey === point.end && keys.length === nextKey + 1
-                    && ((point.options.numberPad ? key === 'n' : /^[0-9]$/.test(key))
-                        || (env.commandBindingChanges?.size ? boundCommand(env, recorderKey(key.charCodeAt(0))) : key) === '#');
-                if (!resumingHook && (!retry || usesExtensions() || ++commandsSinceCapture >= 4 || startsPrompt)) {
+                if (!resumingHook && (!retry || usesExtensions() || ++commandsSinceCapture >= 4
+                    || (point?.options.enabled && nextKey === point.end && keys.length === nextKey + 1
+                        && (startsCount(point, key)
+                            || (env.commandBindingChanges?.size ? boundCommand(env, recorderKey(key.charCodeAt(0))) : key) === '#')))) {
                     commandsSinceCapture = 0;
                     // Replay can start at an earlier checkpoint than the requested boundary.
                     const {prior, checkpoint} = checkedRead ?? {};
@@ -1091,7 +1097,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     }
                     savedCount = tipCounts.frames.has(prefix);
                 }
-                rememberReplayPoint({key});
                 if (pendingSpaces.length) {
                     const head = pendingSpaces[0], offset = keys.length - pendingSpaces.length;
                     const stays = (key === '>' && head.wait.nextPageStays) || (key === '.' && head.wait.selectAllStays);
@@ -1171,6 +1176,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     if (phase === 'prompt' && !parked) rememberEditor(keys.slice(tip.end) + key, -undo);
                     return restore(-undo);
                 }
+                // Defer periodic saves while a count can still become Undo.
+                if (phase === 'command' && !(tip.options.enabled && startsCount(tip, key))) rememberReplayPoint({key});
                 // Replay the cached digits and the new key together only after ruling out Undo.
                 if (savedCount) phase = 'command';
                 if (phase === 'command' && position < history.length - 1) {
@@ -1206,7 +1213,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 if (previous) return JSON.parse(previous);
                 const exact = replayPoints.find(saved => saved.exportToken === token);
                 function copy(text) {
-                    if (exportSize + text.length <= exportBudget) {
+                    if (exportSize + text.length <= 2 * exportBudget) {
                         exportedPoints.set(token, text);
                         exportSize += text.length;
                     }
@@ -1253,7 +1260,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     screen: decodeFrame(point.frame) });
                 if (serialized.length <= exportBudget) {
                     for (const [prior, text] of exportedPoints) {
-                        if (exportSize + serialized.length <= exportBudget) break;
+                        if (exportSize + serialized.length <= 2 * exportBudget) break;
                         exportedPoints.delete(prior);
                         exportSize -= text.length;
                     }

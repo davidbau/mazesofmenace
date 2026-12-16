@@ -32,19 +32,7 @@ export function createNativeSteedState(environment, layouts, services, namespace
         })) roots[name] = views.record('struct ' + type, environment.requireGlobal(name));
     const { u, gy, gu, gi, gv, disp, iflags, flags } = roots;
 
-    function table(type, base, stride, length) {
-        const out = Array(length);
-        for (let i = 0; i < length; i++) Object.defineProperty(out, i, {
-            enumerable: true,
-            configurable: true,
-            get() {
-                const value = views.record(type, base + i * stride);
-                Object.defineProperty(out, i, { value, enumerable: true });
-                return value;
-            }
-        });
-        return out;
-    }
+    const { table } = views;
     const mons = table('struct permonst', environment.requireGlobal('mons'), layout.permonstSize, layouts
         .makemon.NUMMONS);
     const objects = table('struct objclass', environment.requireGlobal('objects'), layout.objectClassSize,

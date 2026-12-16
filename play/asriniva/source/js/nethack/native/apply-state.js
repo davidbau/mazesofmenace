@@ -39,7 +39,7 @@ export function createNativeApplyState(services,L){
   else if(a&&a[1]!=='char'){
    const n=a[2]?Number(a[2]):name==='genders'?services.nativeLayouts.role.genderCount:name==='c_obj_colors'?services.nativeLayouts.decl.size_c_obj_colors/8:services.nativeLayouts.decl['size_'+name]/ctypes.size(a[1]);
    if(!Number.isInteger(n)||n<=0)throw Error('Unknown native APPLY table extent '+name);
-   if(records[a[1]]){const out=Array(n);Object.defineProperty(out,'address',{value:p});for(let i=0;i<n;i++)Object.defineProperty(out,i,{configurable:true,enumerable:true,get(){const value=record(a[1],p+i*size(a[1]));Object.defineProperty(out,i,{value,enumerable:true});return value;}});env[name]=out;}else env[name]=views.array(a[1],p,n);
+   env[name]=records[a[1]]?views.table(nativeType(a[1]),p,size(a[1]),n,true):views.array(a[1],p,n);
   }else if(a)env[name]=p;
   else Object.defineProperty(env,name,{get:()=>read(t,p),set:v=>write(t,p,v)});
  }

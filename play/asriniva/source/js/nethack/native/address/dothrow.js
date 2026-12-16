@@ -1400,11 +1400,6 @@ function throwing_weapon(obj)
     /* special cases [might want to add AXE] */
 }
 
-// Shared expansion of obj_to_glyph with the display RNG.
-function projectileGlyph(obj) {
-    return C.moduleProjectileGlyph?.(obj) ?? (((Number(C.i32(R87(obj))==C.STATUE))?((((Number(!!(R133(A161(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R133(A161(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"]))))))))))?(C.i32((((C.rn2_on_display_rng(C.NUMMONS)))+(((Number(!(C.rn2_on_display_rng(2))))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))):(C.i32((R109(obj)+(((Number((C.i32((C.i32(R90(obj))&3)))==1))?(((Number(!!(Number(!!(Number(C.i32(R94(obj))==1)&&(Number(((W37(C.go,R145(A82(C.cell(((A15(A41(C.svl))+Number(R85(obj))*(8*21))+Number(R86(obj))*8),"struct obj *").value)))))!=0))))&&(Number(!!(Number(C.i32(R87(obj))!=C.BOULDER)||Number(C.i32(R87(R37(C.go)))==C.BOULDER)))))))?C.GLYPH_STATUE_FEM_PILETOP_OFF:C.GLYPH_STATUE_FEM_OFF)):(((Number(!!(Number(!!(Number(C.i32(R94(obj))==1)&&(Number(((W37(C.go,R145(A82(C.cell(((A15(A41(C.svl))+Number(R85(obj))*(8*21))+Number(R86(obj))*8),"struct obj *").value)))))!=0))))&&(Number(!!(Number(C.i32(R87(obj))!=C.BOULDER)||Number(C.i32(R87(R37(C.go)))==C.BOULDER)))))))?C.GLYPH_STATUE_MALE_PILETOP_OFF:C.GLYPH_STATUE_MALE_OFF))))))))):(((Number(!!(R133(A161(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(R133(A161(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"]))))))))))?(((Number(((W36(C.go,C.i32((C.rn2_on_display_rng(C.i32((C.NUM_OBJECTS-C.FIRST_OBJECT)))+C.FIRST_OBJECT)))))==C.CORPSE))?(C.i32(((C.rn2_on_display_rng(C.NUMMONS))+C.GLYPH_BODY_OFF))):(C.i32((R36(C.go)+C.GLYPH_OBJ_OFF))))):((Number(C.i32(R87(obj))==C.CORPSE))?((C.i32((R109(obj)+(((Number(!!(Number(!!(Number(C.i32(R94(obj))==1)&&(Number(((W37(C.go,R145(A82(C.cell(((A15(A41(C.svl))+Number(R85(obj))*(8*21))+Number(R86(obj))*8),"struct obj *").value)))))!=0))))&&(Number(!!(Number(C.i32(R87(obj))!=C.BOULDER)||Number(C.i32(R87(R37(C.go)))==C.BOULDER)))))))?C.GLYPH_BODY_PILETOP_OFF:C.GLYPH_BODY_OFF)))))):((Number(!!(Number(!(R101(obj)))&&(Number(!!(Number(!!(Number(C.i32(R91(obj))==C.POTION_CLASS)||(Number(!!(Number(C.i32(R87(obj))>=C.FIRST_REAL_GEM)&&(Number(C.i32(R87(obj))<=C.LAST_GLASS_GEM)))))))||(Number(!!(Number(C.i32(R87(obj))>=C.FIRST_SPELL)&&(Number(C.i32(R87(obj))<=C.LAST_SPELL)))))))))))?((C.i32((C.i32(R91(obj))+(((Number(!!(Number(!!(Number(C.i32(R94(obj))==1)&&(Number(((W37(C.go,R145(A82(C.cell(((A15(A41(C.svl))+Number(R85(obj))*(8*21))+Number(R86(obj))*8),"struct obj *").value)))))!=0))))&&(Number(!!(Number(C.i32(R87(obj))!=C.BOULDER)||Number(C.i32(R87(R37(C.go)))==C.BOULDER)))))))?C.GLYPH_OBJ_PILETOP_OFF:C.GLYPH_OBJ_OFF)))))):((C.i32((C.i32(R87(obj))+(((Number(!!(Number(!!(Number(C.i32(R94(obj))==1)&&(Number(((W37(C.go,R145(A82(C.cell(((A15(A41(C.svl))+Number(R85(obj))*(8*21))+Number(R86(obj))*8),"struct obj *").value)))))!=0))))&&(Number(!!(Number(C.i32(R87(obj))!=C.BOULDER)||Number(C.i32(R87(R37(C.go)))==C.BOULDER)))))))?C.GLYPH_OBJ_PILETOP_OFF:C.GLYPH_OBJ_OFF)))))))))));
-}
-
 /* the currently thrown object is returning to you (not for boomerangs) */
 function sho_obj_return_to_u(obj)
 {
@@ -1412,7 +1407,7 @@ function sho_obj_return_to_u(obj)
     /* might already be our location (bounced off a wall) */
     if(Number(!!((Number(!!(R150(C.u)||R151(C.u))))&&(Number(!!(Number(C.i32(R79(A25(C.gb)))!=C.i32(R148(C.u)))||Number(C.i32(R80(A25(C.gb)))!=C.i32(R149(C.u))))))))) {
         let x=C.i32((C.i32(R79(A25(C.gb)))-R150(C.u))); let y=C.i32((C.i32(R80(A25(C.gb)))-R151(C.u)));
-        C.tmp_at(C.i16((C.i32((-4)))),C.i16(projectileGlyph(obj)));
+        C.tmp_at(C.i16((C.i32((-4)))),C.i16(C.objectGlyph(obj)));
         while(Number(!!(C.isok(C.i16(x),C.i16(y))&&(Number(!!(Number(x!=C.i32(R148(C.u)))||Number(y!=C.i32(R149(C.u))))))))) {
             C.tmp_at(C.i16(x),C.i16(y));
             C.indirect(4,(R147(C.windowprocs)));
@@ -1526,7 +1521,7 @@ function throwit(obj,wep_mask,twoweap,oldslot)
         (mon=R181(C.u));
         (W79(A25(C.gb),R58(mon)));
         (W80(A25(C.gb),R59(mon)));
-        if(tethered_weapon) C.tmp_at(C.i16((C.i32((-3)))),C.i16(projectileGlyph(obj.value)));
+        if(tethered_weapon) C.tmp_at(C.i16((C.i32((-3)))),C.i16(C.objectGlyph(obj.value)));
     } else if(R152(C.u)) {
         if(Number(!!(Number(!!(Number(R152(C.u)<0)&&R24(C.iflags)))&&Number(!(impaired))))) {
             /* Mjollnir must we wielded to be thrown--caller verifies this;
@@ -1654,14 +1649,18 @@ function throwit(obj,wep_mask,twoweap,oldslot)
                         redrawTarget();
                     }
                     if(Number(!(dmg.value))) {
-                        if (tethered_weapon)
+                        if (tethered_weapon) {
                             C.variadic(53, C.literal("Your tethered %s snaps back but the tether slips from your %s."), C.simpleonames(obj.value), C.body_part(C.ARM));
-                        else C.variadic(52,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("%s lands %s your %s."):C.literal("%s back to you, landing %s your %s.")),((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?R6(C.c_common_strings):C.Tobjnam(obj.value,C.literal("return"))),((Number(!!((Number(!!(R133(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))))?C.literal("beneath"):C.literal("at")),C.makeplural(C.body_part(C.FOOT)));
+                        } else {
+                            C.variadic(52,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("%s lands %s your %s."):C.literal("%s back to you, landing %s your %s.")),((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?R6(C.c_common_strings):C.Tobjnam(obj.value,C.literal("return"))),((Number(!!((Number(!!(R133(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))))?C.literal("beneath"):C.literal("at")),C.makeplural(C.body_part(C.FOOT)));
+                        }
                     } else {
                         (dmg.value=C.i32(dmg.value+((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("dothrow.c",1739,"throwit"),C.rnd(3))):C.rnd(3)))));
-                        if (tethered_weapon)
+                        if (tethered_weapon) {
                             C.variadic(53, C.literal("Your tethered %s returns and hits your %s!"), C.simpleonames(obj.value), C.body_part(C.ARM));
-                        else C.variadic(53,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("%s your %s!"):C.literal("%s back toward you, hitting your %s!")),C.Tobjnam(obj.value,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("hit"):C.literal("fly"))),C.body_part(C.ARM));
+                        } else {
+                            C.variadic(53,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("%s your %s!"):C.literal("%s back toward you, hitting your %s!")),C.Tobjnam(obj.value,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("hit"):C.literal("fly"))),C.body_part(C.ARM));
+                        }
                         if(R93(obj.value)) C.artifact_hit(0,A48(C.gy),obj.value,dmg.address,0);
                         C.losehp(((((Number(!!(R133(A161(C.u)+Number(C.HALF_PHDAM)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.HALF_PHDAM)*C.sizes["struct prop"])))))?(C.i32(Math.trunc(((C.i32(((dmg.value)+1)))/2)))):(dmg.value))),C.killer_xname(obj.value),C.i8(1));
                     }
@@ -1698,7 +1697,7 @@ function throwit(obj,wep_mask,twoweap,oldslot)
         if(Number(!!((Number(!!(Number(!((Number(!!(Number(!!(Number(C.i32((R135((A14(A41(C.svl))+Number(R79(A25(C.gb)))*(C.sizes["struct rm"]*21))+Number(R80(A25(C.gb)))*C.sizes["struct rm"])))==C.AIR)||Number(C.i32((R135((A14(A41(C.svl))+Number(R79(A25(C.gb)))*(C.sizes["struct rm"]*21))+Number(R80(A25(C.gb)))*C.sizes["struct rm"])))==C.CLOUD)))||(Number(!!(Number(C.i32((R135((A14(A41(C.svl))+Number(R79(A25(C.gb)))*(C.sizes["struct rm"]*21))+Number(R80(A25(C.gb)))*C.sizes["struct rm"])))>=C.POOL)&&Number(C.i32((R135((A14(A41(C.svl))+Number(R79(A25(C.gb)))*(C.sizes["struct rm"]*21))+Number(R80(A25(C.gb)))*C.sizes["struct rm"])))<=C.DRAWBRIDGE_UP)))))))))&&C.i32(breaktest(obj.value)))))||Number(C.i32(R91(obj.value))==C.VENOM_CLASS)))) {
             /* venom [via #monster to spit while poly'd] fails breaktest()
                but we want to force breakage even when location IS_SOFT() */
-            C.tmp_at(C.i16((C.i32((-4)))),C.i16(projectileGlyph(obj.value)));
+            C.tmp_at(C.i16((C.i32((-4)))),C.i16(C.objectGlyph(obj.value)));
             C.tmp_at(R79(A25(C.gb)),R80(A25(C.gb)));
             C.indirect(5,(R147(C.windowprocs)));
             C.tmp_at(C.i16((C.i32((-7)))),C.i16(0));

@@ -15,7 +15,7 @@ export function createNativeMonState(services,layout,state={itermonarr:0,itermon
  const record=(value,kind)=>{if(!schema[kind])throw Error('Unknown native MON record '+kind);return views.record(kind==='dlevel'?'dlevel_t':schema[kind][0],value);};
  const scalarTypes={Int8:'signed char',Uint8:'unsigned char',Int16:'short',Uint16:'unsigned short',Int32:'int',Uint32:'unsigned int',BigInt64:'long',BigUint64:'unsigned long'};
  function array(at,kind,dims){if(dims.length!==1||!dims[0])throw Error('Native MON array needs a fixed extent');const type=scalarTypes[kind]??(kind==='ptr:raw'?'char *':kind==='ptr:mon'?'struct monst *':schema[kind]?.[0]);if(!type)throw Error('Unknown native MON array '+kind);return views.array(type,at,dims[0]);}
- function table(at,kind,length){length=environment.extensionTableLengths.get(at)?.length??length;const type=schema[kind]?.[0];if(!type)throw Error('Unknown native MON table '+kind);const stride=ctypes.size(type),out=Array(length);Object.defineProperty(out,'address',{value:at});for(let i=0;i<length;i++)Object.defineProperty(out,i,{enumerable:true,configurable:true,get(){const v=record(at+i*stride,kind);Object.defineProperty(out,i,{value:v,enumerable:true});return v;}});return out;}
+ function table(at,kind,length){const type=schema[kind][0];return views.table(type,at,ctypes.size(type),length,true);}
  function copyStruct(out,src,n){const heap=memory.HEAPU8;heap.copyWithin(address(out),address(src),address(src)+Number(n));return out;}
  const snapshots=new WeakSet(),links=nativeStateLinksFor(environment),nativeIntCells=new WeakMap();
  function nativeMonsterSnapshot(count){const out=Array(uint(count));snapshots.add(out);return out;}

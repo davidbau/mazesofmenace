@@ -4838,8 +4838,9 @@ export async function onbill(obj, shkp, silent) {
  * increase-only quote; a negative amount is the special exact-price form
  * used by bill_dummy_object() to preserve the pre-alteration cost. */
 export async function alter_cost(obj, amt) {
+    const nextBillingShopkeeperAfter = (shkp) => next_shkp(shkp.nmon, true);
     for (let billingShopkeeper = next_shkp(game.fmon, true); billingShopkeeper;
-         billingShopkeeper = next_shkp(billingShopkeeper.nmon, true)) {
+         billingShopkeeper = nextBillingShopkeeperAfter(billingShopkeeper)) {
         const billEntry = await onbill(obj, billingShopkeeper, true);
         if (!billEntry)
             continue;

@@ -45,7 +45,7 @@ export function enableMonsterCreation(environment, layouts, selection) {
     };
     const context = layout => {
         const local = Object.create(null);
-        for (const [key, value] of Object.entries(layout)) {
+        for (const key of Object.keys(layout)) {
             let owner = env,
                 descriptor;
             while (owner && !descriptor) {
@@ -56,7 +56,7 @@ export function enableMonsterCreation(environment, layouts, selection) {
             // Shared-state getters/setters must remain live and must never receive them.
             if (descriptor && (descriptor.get || descriptor.set || descriptor.writable === false))
                 continue;
-            Object.defineProperty(local, key, { value, writable: true, configurable: true });
+            Object.defineProperty(local, key, { value: layout[key], writable: true, configurable: true });
         }
         return Object.setPrototypeOf(local, env);
     };

@@ -140,7 +140,8 @@ export function enableGetpos(environment, layouts) {
                     call('getpos', 0, force, description, saved);
             };
             resume.finishTravel = code => {
-                if (!cursor.finishTurn) return;
+                // Ctrl-A still needs do_repeat to restore the queue and clear in_doagain.
+                if (!cursor.finishTurn || context.gi.in_doagain) return;
                 const keys = context.gc.Cmd.spkeys;
                 if (cursor.cancelLook && keys[context.NHKF_ESC] !== code) return;
                 if (![context.NHKF_ESC, context.NHKF_GETPOS_PICK, context.NHKF_GETPOS_PICK_Q,

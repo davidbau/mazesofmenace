@@ -24,7 +24,7 @@ import {callInvent} from './bindings/invent.js';
 import * as dothrow from '../ported/dothrow.js';
 import {callDothrow} from './bindings/dothrow.js';
 import * as display from '../ported/display.js';
-import {callDisplay} from './bindings/display.js';
+import {callDisplay,initializeDisplay} from './bindings/display.js';
 import * as dungeon from '../ported/dungeon.js';
 import {callDungeon} from './bindings/dungeon.js';
 import * as mkobj from '../ported/mkobj.js';
@@ -37,7 +37,7 @@ import * as detect from '../ported/detect.js';
 import {createDetectEnvironment} from './bindings/detect.js';
 import * as spLev from '../ported/sp_lev.js';
 import {callSpLev} from './bindings/sp_lev.js';
-import {withCEnvironment} from '../c-runtime/context.js';
+import {C, withCEnvironment} from '../c-runtime/context.js';
 const publicFunctionNames = Object.keys(publicFunctions.functions);
 const ports={mklev:[mklev,callMklev],mkmaze:[mkmaze,callMkmaze],pickup:[pickup,callPickup],shk:[shk,callShk],invent:[invent,callInvent],dothrow:[dothrow,callDothrow],display:[display,callDisplay],dungeon:[dungeon,callDungeon],
     mkobj:[mkobj,createMkobjEnvironment,'factory'],muse:[muse,createMuseEnvironment,'factory'],pray:[pray,createPrayEnvironment,'factory'],detect:[detect,createDetectEnvironment,'factory'],sp_lev:[spLev,(s,l,n,...a)=>callSpLev(s,l,spLev,n,...a),'layout']};
@@ -58,7 +58,6 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         bind:key=>bind(key),
     });
     const local=binding.services,keys=binding.layout,resolve=binding.resolve;
-    if(['invent','pickup','dothrow'].includes(name)) local.moduleProjectileGlyph = obj => environment.moduleProjectileGlyph?.(obj);
     if(name==='dothrow') {
         local.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);
         local.moduleProjectileHit = mon => nativeState.extensionAttackMonster?.(mon,'projectile',false);
@@ -93,17 +92,24 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     if(name==='sp_lev') {
         local.extensionTypeIndex=(group,p)=>p&&environment.extensionTypes?.find(group,environment.memory.readString(p))?.cIndex;
         local.builderEntity = (kind,ptr) => environment.builderEntity?.(kind,ptr);
-        local.deferBuilderClose = (...args) => environment.deferBuilderClose?.(...args);
+        // Ported callbacks use the current C scope after the builder returns.
+        // Native callbacks already close over their own environment.
+        local.deferBuilderClose = function (close, ...args) {
+            if (this === C) close = withCEnvironment.bind(null, C, close);
+            return environment.deferBuilderClose?.(close, ...args);
+        };
     }
-    if(name==='display' || name==='pickup' || name==='shk')local.objectGlyph = obj => environment.objectGlyph(obj);
+    if(['display','pickup','shk','invent','dothrow'].includes(name))local.objectGlyph = obj => environment.objectGlyph(obj);
     if (name === 'dothrow') local.simpleonames = obj => environment.resolve('simpleonames')(obj);
     if (name === 'shk') {
         local.glyphInfoSize = ctypes.size('struct glyphinfo');
         local.map_glyphinfo = (...args) => environment.resolve('map_glyphinfo')(...args);
     }
+    if(name==='detect')local.heroDisplayGlyph = () => environment.heroDisplayGlyph();
     if(name==='display' || name==='detect')
         local.extensionGlyphIndex=(group,index)=>environment.extensionTypes?.find(group,index)?.baseIndex ?? index;
     if(name==='display'){
+        environment.heroDisplayGlyph = () => initializeDisplay(local).heroDisplayGlyph();
         local.isVaultGuard = mon => ctypes.getField('struct monst', environment.address(mon), 'isgd', 'unsigned int');
         Object.defineProperty(local,'extensionReflection',{get:()=>environment.extensionReflection});
         local.refreshReflections = () => environment.refreshReflections?.();

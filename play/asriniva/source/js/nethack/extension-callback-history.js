@@ -55,6 +55,11 @@ export function createCallbackHistory() {
                 if (i > start) changes.push(i - start);
                 if (i < calls.length) changes.push(calls[i++]);
             }
+            if (changes.length === 1 && changes[0] === sample.length && !offset) {
+                callback.calls = sample;
+                bytes -= calls.length * 8;
+                return;
+            }
             const saved = calls.length - changes.length;
             if (saved >= 16 && saved >= calls.length * 0.8) {
                 callback.calls = changes;
@@ -145,6 +150,21 @@ export function callbackPlayback() {
         invalid = true;
         throw Error('Callback requires native replay');
     };
+    function decode(call, method, value) {
+        // hero() contains scalar fields and an inventory of flat object views.
+        if (method === 'hero') {
+            if (heroCall !== call) {
+                hero = JSON.parse(call.text);
+                heroCall = call;
+            }
+            return {...hero, inventory: hero.inventory.map(item => ({...item}))};
+        }
+        if (method !== 'get' && method !== 'set') {
+            const result = call.text === undefined ? undefined : call.text === '[]' ? [] : JSON.parse(call.text);
+            return call.promised ? Promise.resolve(result) : result;
+        }
+        if (JSON.stringify(value) !== call.text) unsupported();
+    }
     return {
         unsupported,
         start(entry) { ({calls, shared} = entry.callback); index = cursor = end = 0; },
@@ -157,19 +177,8 @@ export function callbackPlayback() {
             if (index < end) call = shared.calls[index + shared.offset];
             index++;
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
-            // hero() contains scalar fields and an inventory of flat object views.
-            if (method === 'hero') {
-                if (heroCall !== call) {
-                    hero = JSON.parse(call.text);
-                    heroCall = call;
-                }
-                return {...hero, inventory: hero.inventory.map(item => ({...item}))};
-            }
-            if (method !== 'get' && method !== 'set') {
-                const result = call.text === undefined ? undefined : call.text === '[]' ? [] : JSON.parse(call.text);
-                return call.promised ? Promise.resolve(result) : result;
-            }
-            if (JSON.stringify(value) !== call.text) unsupported();
+            if (call.text === '[]' && !call.promised && method === 'objects_at') return [];
+            return decode(call, method, value);
         },
         finish() { if (invalid || index < end || cursor !== calls.length) unsupported(); }
     };

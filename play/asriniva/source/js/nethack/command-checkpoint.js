@@ -215,6 +215,8 @@ export function captureCommand(program) {
             if (rngBytes) filesystem.restoreFileBytes(stream.node, rngBytes);
             else if (stream.node.name === 'rng.log') stream.node.bytes = stream.node.bytes.subarray(0, length);
         }
+        // A pending editor belongs to the abandoned command.
+        env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;
         return true;
     };
     restore.keepForRedo = () => {

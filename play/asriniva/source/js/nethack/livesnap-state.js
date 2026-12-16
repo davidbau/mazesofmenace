@@ -2,6 +2,14 @@ import { createNativeRecordViews } from "./native/record-views.js";
 import registry from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { isaac64_init } from '../isaac64.js';
 
+export function invalid(reason) {
+    throw TypeError('Invalid Livesnap ' + reason);
+}
+
+export function invalidState(reason) {
+    throw Error('Invalid Livesnap ' + reason);
+}
+
 // Portable rulesets and glyphs are JSON records. Object key order is immaterial.
 export function sameJson(a, b) {
     if (Object.is(a, b)) return true;
@@ -32,7 +40,7 @@ const utf8Encoder = new TextEncoder();
 export function savedLedger(env, id) {
     const ledger = Number(id.slice(6));
     if (id !== 'level:' + ledger || !Number.isInteger(ledger) || ledger < 1 || ledger > env.resolve('maxledgerno')())
-        throw TypeError('Invalid Livesnap level ID ' + id);
+        invalid('level ID ' + id);
     return ledger;
 }
 

@@ -70,23 +70,9 @@ export function createNativeDogState(environment, layouts, services, owner) {
         program_state
     } = roots;
 
-    function table(type, base, stride, length) {
-        const out = Array(length);
-        for (let i = 0; i < length; i++) Object.defineProperty(out, i, {
-            enumerable: true,
-            configurable: true,
-            get() {
-                const value = views.record(type, base + i * stride);
-                Object.defineProperty(out, i, { value, enumerable: true });
-                return value;
-            }
-        });
-        return out;
-    }
-    const monsterSlots = environment.extensionTableLengths.get(global(22))?.length ?? layout.NUMMONS + 1;
-    const mons = table('struct permonst', global(22), layout.pmSize, monsterSlots),
-        objects = table('struct objclass', global(23), ctypes.size('struct objclass'),
-            environment.extensionTableLengths.get(global(23))?.length ?? layout.NUM_OBJECTS),
+    const { table } = views;
+    const mons = table('struct permonst', global(22), layout.pmSize, layout.NUMMONS + 1),
+        objects = table('struct objclass', global(23), ctypes.size('struct objclass'), layout.NUM_OBJECTS),
         props = table('struct prop', global(0) + layout.u_uprops, layout.propSize, u.uprops.length),
         skills = table('struct skills', global(0) + layout.u_weapon_skills, layout.skillSize, u.weapon_skills
             .length),

@@ -59,12 +59,19 @@ export function gettrack(x, y)
 }
 /* !SFCTOOL */
 
+// A partial Livesnap trail can wrap. Full rings keep native file order.
+function* trackSlots()
+{
+    const first = T.utcnt == UTSZ ? 0 : T.utpnt + UTSZ - T.utcnt;
+    for (let i = 0; i < T.utcnt; i++) yield (first + i) % UTSZ;
+}
+
 /* return TRUE if x,y has hero tracks on it */
 export function hastrack(x, y)
 {
     let i;
 
-    for (i = 0; i < T.utcnt; i++)
+    for (i of trackSlots())
         if (T.utrack[i].x == x && T.utrack[i].y == y)
             return 1;
 
@@ -79,7 +86,7 @@ export function save_track(nhfp)
 
         C.Sfo_int(nhfp, T.utcntAddress, "track-utcnt");
         C.Sfo_int(nhfp, T.utpntAddress, "track-utpnt");
-        for (i = 0; i < T.utcnt; i++) {
+        for (i of trackSlots()) {
             C.Sfo_nhcoord(nhfp, T.utrack[i].address, "utrack");
         }
     }
@@ -97,7 +104,7 @@ export function rest_track(nhfp)
 
     if (T.utcnt > UTSZ || T.utpnt > UTSZ)
         C.trackPanic();
-    for (i = 0; i < T.utcnt; i++) {
+    for (i of trackSlots()) {
         C.Sfi_nhcoord(nhfp, T.utrack[i].address, "utrack");
     }
 }

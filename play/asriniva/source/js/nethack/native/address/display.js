@@ -177,36 +177,6 @@ const R172=NF.readers[172],W172=NF.writers[172],A172=NF.addresses[172];
  */
 /*#define WA_VERBOSE*/
 /* give (x,y) locations for all "bad" spots */
-function heroDisplayGlyph() {
-    const steed = C.display_read_you_usteed(C.u);
-    if (steed && mon_visible(steed)) {
-        const props = C.display_address_you_uprops(C.u), size = C.sizes["struct prop"];
-        const resist = props + C.HALLUC_RES * size;
-        const hallucinating = C.display_read_prop_intrinsic(props + C.HALLUC * size)
-            && !C.display_read_prop_intrinsic(resist) && !C.display_read_prop_extrinsic(resist);
-        const species = hallucinating ? C.rn2_on_display_rng(C.NUMMONS)
-            : C.display_read_permonst_pmidx(C.display_read_monst_data(steed));
-        return species + (R87(steed) ? C.GLYPH_RIDDEN_FEM_OFF : C.GLYPH_RIDDEN_MALE_OFF);
-    }
-    const self = C.display_address_instance_globals_y_youmonst(C.gy);
-    const kind = C.display_read_monst_m_ap_type(self) & 7;
-    const appearance = C.display_read_monst_mappearance(self);
-    if (kind === C.M_AP_FURNITURE) return fn_cmap_to_glyph(appearance);
-    if (kind === C.M_AP_OBJECT) {
-        const object = appearance >= C.NUM_OBJECTS ? C.extensionGlyphIndex('object', appearance) : appearance;
-        return object + C.GLYPH_OBJ_OFF;
-    }
-    const form = C.display_read_you_umonnum(C.u), polymorphed = form !== C.display_read_you_umonster(C.u);
-    const female = polymorphed ? R171(C.u) : C.display_read_flag_female(C.flags);
-    let species = appearance;
-    if (kind === C.M_AP_NOTHING) {
-        species = polymorphed || !C.display_read_flag_showrace(C.flags) ? form
-            : C.display_read_Race_mnum(C.display_address_instance_globals_u_urace(C.gu));
-    }
-    if (species >= C.NUMMONS) species = C.extensionGlyphIndex('monster', species);
-    return species + (female ? C.GLYPH_MON_FEM_OFF : C.GLYPH_MON_MALE_OFF);
-}
-
 /*
  *      See display.h for descriptions of tp_sensemon() through
  *      is_safemon().  Some of these were generating an awful lot of
@@ -370,14 +340,7 @@ function map_object(obj,show)
     obj=C.ptr(obj);
     show=C.i32(show);
     let x=C.display_read_obj_ox(obj); let y=C.display_read_obj_oy(obj);
-    function glyphForObject() {
-        const otyp = C.display_read_obj_otyp(obj);
-        if (C.objectGlyph && (otyp >= C.NUM_OBJECTS ||
-            ((otyp === C.CORPSE || otyp === C.STATUE) && C.display_read_obj_corpsenm(obj) >= C.NUMMONS))) return C.objectGlyph(obj);
-        let glyph=(((Number(C.i32(C.display_read_obj_otyp(obj))==C.STATUE))?((((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"]))))))))))?(C.i32((((C.rn2_on_display_rng(C.NUMMONS)))+(((Number(!(C.rn2_on_display_rng(2))))?C.GLYPH_MON_MALE_OFF:C.GLYPH_MON_FEM_OFF))))):(C.i32((C.display_read_obj_corpsenm(obj)+(((Number((C.i32((C.i32(C.display_read_obj_spe(obj))&3)))==1))?(((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj))==1)&&(Number(((W60(C.go,C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl))+Number(C.display_read_obj_ox(obj))*(8*21))+Number(C.display_read_obj_oy(obj))*8)))))))!=0))))&&(Number(!!(Number(C.i32(C.display_read_obj_otyp(obj))!=C.BOULDER)||Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go)))==C.BOULDER)))))))?C.GLYPH_STATUE_FEM_PILETOP_OFF:C.GLYPH_STATUE_FEM_OFF)):(((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj))==1)&&(Number(((W60(C.go,C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl))+Number(C.display_read_obj_ox(obj))*(8*21))+Number(C.display_read_obj_oy(obj))*8)))))))!=0))))&&(Number(!!(Number(C.i32(C.display_read_obj_otyp(obj))!=C.BOULDER)||Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go)))==C.BOULDER)))))))?C.GLYPH_STATUE_MALE_PILETOP_OFF:C.GLYPH_STATUE_MALE_OFF))))))))):(((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"]))))))))))?(((Number(((W59(C.go,C.i32((C.rn2_on_display_rng(C.i32((C.NUM_OBJECTS-C.FIRST_OBJECT)))+C.FIRST_OBJECT)))))==C.CORPSE))?(C.i32(((C.rn2_on_display_rng(C.NUMMONS))+C.GLYPH_BODY_OFF))):(C.i32((C.display_read_instance_globals_o_otg_temp(C.go)+C.GLYPH_OBJ_OFF))))):((Number(C.i32(C.display_read_obj_otyp(obj))==C.CORPSE))?((C.i32((C.display_read_obj_corpsenm(obj)+(((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj))==1)&&(Number(((W60(C.go,C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl))+Number(C.display_read_obj_ox(obj))*(8*21))+Number(C.display_read_obj_oy(obj))*8)))))))!=0))))&&(Number(!!(Number(C.i32(C.display_read_obj_otyp(obj))!=C.BOULDER)||Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go)))==C.BOULDER)))))))?C.GLYPH_BODY_PILETOP_OFF:C.GLYPH_BODY_OFF)))))):((Number(!!(Number(!(R106(obj)))&&(Number(!!(Number(!!(Number(C.i32(C.display_read_obj_oclass(obj))==C.POTION_CLASS)||(Number(!!(Number(C.i32(C.display_read_obj_otyp(obj))>=C.FIRST_REAL_GEM)&&(Number(C.i32(C.display_read_obj_otyp(obj))<=C.LAST_GLASS_GEM)))))))||(Number(!!(Number(C.i32(C.display_read_obj_otyp(obj))>=C.FIRST_SPELL)&&(Number(C.i32(C.display_read_obj_otyp(obj))<=C.LAST_SPELL)))))))))))?((C.i32((C.i32(C.display_read_obj_oclass(obj))+(((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj))==1)&&(Number(((W60(C.go,C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl))+Number(C.display_read_obj_ox(obj))*(8*21))+Number(C.display_read_obj_oy(obj))*8)))))))!=0))))&&(Number(!!(Number(C.i32(C.display_read_obj_otyp(obj))!=C.BOULDER)||Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go)))==C.BOULDER)))))))?C.GLYPH_OBJ_PILETOP_OFF:C.GLYPH_OBJ_OFF)))))):((C.i32((C.i32(C.display_read_obj_otyp(obj))+(((Number(!!(Number(!!(Number(C.i32(C.display_read_obj_where(obj))==1)&&(Number(((W60(C.go,C.display_read_vptrs_v_nexthere(C.display_address_obj_v(C.readPointerAt(((C.display_address_dlevel_t_objects(C.display_address_instance_globals_saved_l_level(C.svl))+Number(C.display_read_obj_ox(obj))*(8*21))+Number(C.display_read_obj_oy(obj))*8)))))))!=0))))&&(Number(!!(Number(C.i32(C.display_read_obj_otyp(obj))!=C.BOULDER)||Number(C.i32(C.display_read_obj_otyp(C.display_read_instance_globals_o_otg_otmp(C.go)))==C.BOULDER)))))))?C.GLYPH_OBJ_PILETOP_OFF:C.GLYPH_OBJ_OFF)))))))))));
-        return glyph;
-    }
-    let glyph = glyphForObject();
+    let glyph = C.objectGlyph(obj);
     /* if this object is already displayed as a generic object, it might
        become a specific one now */
     if(Number(!!(Number(!!((Number(!!((Number(!!(Number((glyph)>C.GLYPH_OBJ_OFF)&&Number((glyph)<C.i32((C.i32((C.GLYPH_OBJ_OFF+C.FIRST_OBJECT))-1))))))||(Number(!!(Number((glyph)>C.GLYPH_OBJ_PILETOP_OFF)&&Number((glyph)<C.i32((C.i32((C.GLYPH_OBJ_PILETOP_OFF+C.FIRST_OBJECT))-1)))))))))&&(Number((C.i32((C.i32(C.readUint8At((C.readPointerAt((C.display_read_instance_globals_v_viz_array(C.gv)+Number(y)*8))+Number(x)*1)))&2)))!=0))))&&Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC)*C.sizes["struct prop"])&&Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.HALLUC_RES)*C.sizes["struct prop"])))))))))))))) {
@@ -389,7 +352,7 @@ function map_object(obj,show)
         /* same as r*r + r*(r-1) */
         if(Number(C.dist2((x),(y),C.display_read_you_ux(C.u),C.display_read_you_uy(C.u))<=neardist)) {
             C.observe_object(obj);
-            glyph = glyphForObject();
+            glyph = C.objectGlyph(obj);
         }
     }
     if(R75(C.display_address_dlevel_t_flags(C.display_address_instance_globals_saved_l_level(C.svl)))) {
@@ -881,7 +844,7 @@ function newsym(x,y)
     }
     /* only permit updating the hero when swallowed */
     if(R168(C.u)) {
-        if (heroPosition(x, y)) show_glyph(x, y, heroDisplayGlyph());
+        if (heroPosition(x, y)) show_glyph(x, y, C.heroDisplayGlyph());
         return;
     }
     if(Number(!!(C.i32((R169(C.u)))&&Number(!(((Number(!!((Number(!!(C.i32(C.display_read_d_level_dlevel(C.display_address_dgn_topology_d_water_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))||C.i32(C.display_read_d_level_dnum(C.display_address_dgn_topology_d_water_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd)))))))&&C.i32(C.on_level(C.display_address_you_uz(C.u),C.display_address_dgn_topology_d_water_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd))))))))))))) {
@@ -937,12 +900,12 @@ function newsym(x,y)
             }
         }
         if (heroPosition(x, y)) {
-            let see_self=(Number(!!((Number(!!(Number(!!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))||C.i32(R168(C.u))))||(Number(!!(Number(!((Number(!!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.INVIS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.INVIS)*C.sizes["struct prop"]))))&&Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u)+Number(C.INVIS)*C.sizes["struct prop"]))))))&&Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.SEE_INVIS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.SEE_INVIS)*C.sizes["struct prop"])))))))))))&&Number(!(R170(C.u)))))))))||(Number(!!((C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.TELEPAT)*C.sizes["struct prop"]))||(Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.DETECT_MONSTERS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.DETECT_MONSTERS)*C.sizes["struct prop"]))))))))));
+            const see_self = C.canSpotSelf(R168(C.u), R170(C.u));
             /* update map information for <u.ux,u.uy> (remembered topology
                and object/known trap/terrain glyph) but only display it if
                hero can't see him/herself, then show self if appropriate */
             map_location(x, y, Number(!see_self));
-            if(see_self) show_glyph(x, y, heroDisplayGlyph());
+            if(see_self) show_glyph(x, y, C.heroDisplayGlyph());
         } else {
             let show=(C.i8(0));
             (see_it=Number(!!(mon&&(Number(!!((Number(!!((Number(!!(Number(!(R88(mon)))||(Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.SEE_INVIS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.SEE_INVIS)*C.sizes["struct prop"])))))))&&Number(!(R89(mon))))))||(Number(!!(Number(!(worm_tail))&&(Number(!!((Number(!!((Number(!((Number((C.u64((C.display_read_permonst_mflags1(C.display_read_monst_data(mon))&C.u64(65536n))))!=C.u64(0n))))))&&(Number(!!((Number(!!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))&&(Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.TELEPAT)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.TELEPAT)*C.sizes["struct prop"])))))))||(Number(!!((C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.TELEPAT)*C.sizes["struct prop"]))&&(Number(C.dist2((C.display_read_monst_mx(mon)),(C.display_read_monst_my(mon)),C.display_read_you_ux(C.u),C.display_read_you_uy(C.u))<=C.display_read_you_unblind_telepat_range(C.u))))))))))))||(Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.WARN_OF_MON)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.WARN_OF_MON)*C.sizes["struct prop"]))))&&(Number(!!(Number(!!(Number((C.u64((C.display_read_warntype_info_obj(C.display_address_context_info_warntype(C.display_address_instance_globals_saved_c_context(C.svc)))&C.display_read_permonst_mflags2(C.display_read_monst_data(mon)))))!=C.u64(0))||Number((C.u64((C.display_read_warntype_info_polyd(C.display_address_context_info_warntype(C.display_address_instance_globals_saved_c_context(C.svc)))&C.display_read_permonst_mflags2(C.display_read_monst_data(mon)))))!=C.u64(0))))||(Number(!!(C.display_read_warntype_info_species(C.display_address_context_info_warntype(C.display_address_instance_globals_saved_c_context(C.svc)))&&(Number(C.display_read_warntype_info_species(C.display_address_context_info_warntype(C.display_address_instance_globals_saved_c_context(C.svc)))==C.display_read_monst_data(mon))))))))))))))))))))))));
@@ -971,7 +934,7 @@ function newsym(x,y)
         if (heroPosition(x, y)) {
             feel_location(C.display_read_you_ux(C.u),C.display_read_you_uy(C.u));
             /* forces an update */
-            if((Number(!!((Number(!!(Number(!!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))||C.i32(R168(C.u))))||(Number(!!(Number(!((Number(!!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.INVIS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.INVIS)*C.sizes["struct prop"]))))&&Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u)+Number(C.INVIS)*C.sizes["struct prop"]))))))&&Number(!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.SEE_INVIS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.SEE_INVIS)*C.sizes["struct prop"])))))))))))&&Number(!(R170(C.u)))))))))||(Number(!!((C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.TELEPAT)*C.sizes["struct prop"]))||(Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.DETECT_MONSTERS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.DETECT_MONSTERS)*C.sizes["struct prop"]))))))))))) show_glyph(C.display_read_you_ux(C.u),C.display_read_you_uy(C.u),heroDisplayGlyph());
+            if (C.canSpotSelf(R168(C.u), R170(C.u))) show_glyph(C.display_read_you_ux(C.u),C.display_read_you_uy(C.u),C.heroDisplayGlyph());
         } else if(Number(!!(Number(((mon=(C.readPointerAt(((C.display_address_dlevel_t_monsters(C.display_address_instance_globals_saved_l_level(C.svl))+Number(x)*(8*21))+Number(y)*8)))))!=0)&&(Number(!!(Number(((see_it=(Number(!!(Number(!!((Number(!!((Number(!((Number((C.u64((C.display_read_permonst_mflags1(C.display_read_monst_data(mon))&C.u64(65536n))))!=C.u64(0n))))))&&(Number(!!((Number(!!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))&&(Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.TELEPAT)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.TELEPAT)*C.sizes["struct prop"])))))))||(Number(!!((C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.TELEPAT)*C.sizes["struct prop"]))&&(Number(C.dist2((C.display_read_monst_mx(mon)),(C.display_read_monst_my(mon)),C.display_read_you_ux(C.u),C.display_read_you_uy(C.u))<=C.display_read_you_unblind_telepat_range(C.u))))))))))))||(Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.WARN_OF_MON)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.WARN_OF_MON)*C.sizes["struct prop"]))))&&(Number(!!(Number(!!(Number((C.u64((C.display_read_warntype_info_obj(C.display_address_context_info_warntype(C.display_address_instance_globals_saved_c_context(C.svc)))&C.display_read_permonst_mflags2(C.display_read_monst_data(mon)))))!=C.u64(0))||Number((C.u64((C.display_read_warntype_info_polyd(C.display_address_context_info_warntype(C.display_address_instance_globals_saved_c_context(C.svc)))&C.display_read_permonst_mflags2(C.display_read_monst_data(mon)))))!=C.u64(0))))||(Number(!!(C.display_read_warntype_info_species(C.display_address_context_info_warntype(C.display_address_instance_globals_saved_c_context(C.svc)))&&(Number(C.display_read_warntype_info_species(C.display_address_context_info_warntype(C.display_address_instance_globals_saved_c_context(C.svc)))==C.display_read_monst_data(mon))))))))))))))||(Number(!!((Number(!!(Number(!!(Number(!!(Number(!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))))&&(Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.INFRAVISION)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.INFRAVISION)*C.sizes["struct prop"]))))))&&((C.i32((C.i32(C.display_read_permonst_mflags3(C.display_read_monst_data(mon)))&512))))))&&(Number((C.i32((C.i32(C.readUint8At((C.readPointerAt((C.display_read_instance_globals_v_viz_array(C.gv)+Number(C.display_read_monst_my(mon))*8))+Number(C.display_read_monst_mx(mon))*1)))&1)))!=0)))))&&(Number(!!((Number(!!(Number(!(R88(mon)))||(Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.SEE_INVIS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.SEE_INVIS)*C.sizes["struct prop"])))))))&&Number(!(R89(mon))))))))))))))!=0)||(Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.DETECT_MONSTERS)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.DETECT_MONSTERS)*C.sizes["struct prop"]))))&&Number(!((Number(!!((mon)&&(Number(!!((Number(C.i32(x)!=C.i32(C.display_read_monst_mx(mon))))||(Number(C.i32(y)!=C.i32(C.display_read_monst_my(mon))))))))))))))))))))) {
             /* Seen or sensed monsters are printed every time.
                This also gets rid of any invisibility glyph. */
@@ -1255,7 +1218,7 @@ function swallowed(first)
         if(rght_ok) show_glyph(C.i16(C.i32((C.i32(C.display_read_you_ux(C.u))+1))),C.i16(C.i32((C.i32(C.display_read_you_uy(C.u))-1))),swallow_to_glyph(swallower,C.S_sw_tr));
     }
     if(left_ok) show_glyph(C.i16(C.i32((C.i32(C.display_read_you_ux(C.u))-1))),C.display_read_you_uy(C.u),swallow_to_glyph(swallower,C.S_sw_ml));
-    show_glyph(C.display_read_you_ux(C.u),C.display_read_you_uy(C.u),heroDisplayGlyph());
+    show_glyph(C.display_read_you_ux(C.u),C.display_read_you_uy(C.u),C.heroDisplayGlyph());
     if(rght_ok) show_glyph(C.i16(C.i32((C.i32(C.display_read_you_ux(C.u))+1))),C.display_read_you_uy(C.u),swallow_to_glyph(swallower,C.S_sw_mr));
     if(C.isok(C.display_read_you_ux(C.u),C.i16(C.i32((C.i32(C.display_read_you_uy(C.u))+1))))) {
         if(left_ok) show_glyph(C.i16(C.i32((C.i32(C.display_read_you_ux(C.u))-1))),C.i16(C.i32((C.i32(C.display_read_you_uy(C.u))+1))),swallow_to_glyph(swallower,C.S_sw_bl));
@@ -2511,6 +2474,8 @@ function reset_glyphmap(trigger)
          *  Warning:  For speed, this makes an assumption on the order of
          *            offsets.  The order is set in display.h.
          */
+        // Skip the upper ranges together when rebuilding lower glyphs.
+        if (glyph >= C.GLYPH_EXPLODE_DARK_OFF) {
         if(Number(((offset=(C.i32((glyph-C.GLYPH_NOTHING_OFF)))))>=0)) {
             (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.SYM_NOTHING+(C.i32(((C.i32(((C.i32(((C.i32(((0)+C.MAXPCHARS)))+C.MAXOCLASSES)))+C.MAXMCLASSES)))+6)))))));
             (color=8);
@@ -2587,6 +2552,7 @@ function reset_glyphmap(trigger)
         } else if(Number(((offset=(C.i32((glyph-C.GLYPH_EXPLODE_DARK_OFF)))))>=0)) {
             (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32((C.i32((C.S_expl_tl+offset))+(0)))));
             (color=(C.i32((colorOption ?? C.display_read_instance_flags_wc_color(C.iflags)))?C.readInt32At((C.staticAddress("explodecolors")+Number(C.expl_dark)*4)):8));
+        }
         } else if(Number(((offset=(C.i32((glyph-C.GLYPH_SWALLOW_OFF)))))>=0)) {
             /* see swallow_to_glyph() in display.c */
             (W7(C.display_address_glyph_map_entry_sym(gmap),C.i32(((C.i32((C.S_sw_tl+(C.i32((offset&7))))))+(0)))));
