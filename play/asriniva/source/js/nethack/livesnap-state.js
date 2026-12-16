@@ -12,7 +12,13 @@ export function sameJson(a, b) {
 }
 
 export const enums = registry.enums;
-const enumTables = Object.fromEntries(Object.entries(enums).map(([group, rows]) => [group, {
+// Terrain and dungeon masks use zero followed by one bit per choice.
+const masks = (...keys) => keys.map((key,i) => ({key, cValue:i ? 2 ** (i-1) : 0}));
+const enumTables = Object.fromEntries(Object.entries({
+    ...enums,
+    alignmentMask: masks('unaligned','chaotic','neutral','lawful'),
+    doorMask: masks('doorway','broken','open','closed','locked')
+}).map(([group, rows]) => [group, {
     byIndex: new Map(rows.map(row => [row.cValue ?? row.cIndex, row])),
     byKey: new Map(rows.map(row => [row.key, row]))
 }]));

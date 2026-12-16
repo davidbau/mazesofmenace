@@ -223,6 +223,12 @@ export function transferHero(environment, saved, entities, suspended) {
         const node=entityRef(target,key,u[field],'monsters');
         if(writing)u[field]=node;
     }
+    // setworn tracks rings without a named property in slot zero, outside the save table.
+    if (writing) for (const key of ['leftRing','rightRing']) {
+        const ring = entityRef(hero.equipment,key,0,'objects');
+        if (ring && !views.advance(global('objects','struct objclass'),ring.otyp).oc_oprop)
+            u.uprops[0].extrinsic |= ring.owornmask;
+    }
     if(suspended) return hero; // Equipment comes from the sequestered inventory's worn masks.
     const pieces={};
     for(const [key,name] of [['ball','uball'],['chain','uchain']]){

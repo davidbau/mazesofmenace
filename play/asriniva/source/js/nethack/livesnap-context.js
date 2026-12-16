@@ -1,4 +1,4 @@
-import cmdAbi from './command-abi.json' with { type: 'json' };
+import { commandName, commandLookup } from './livesnap-options.js';
 import { decodeNativeText, encodeNativeText, enumKey, enums, gameGlobals } from './livesnap-state.js';
 import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
@@ -152,19 +152,21 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
             const scope=[1,4,6].includes(root.where) && !globalEntities?.objects?.[name]?activeLevel:'';
             out[key][field]={$ref:scope+'#/entities/objects/'+name};
         }
-    for(const [key,objectId] of [['meal',meal.o_id],['tin',c.tin.o_id],['spellbook',c.spbook.o_id]]){
-        if(!objectId || out[key].object)continue;
-        const name='object:'+objectId;
-        for(const [scope,level] of env.livesnapLevels??[]){
-            if(scope!==activeLevel && level.entities?.objects?.[name]){
-                out[key].object={$ref:scope+'#/entities/objects/'+name};
-                break;
-            }
-        }
-    }
     if(c.polearm.hitmon){
         const name='monster:'+c.polearm.hitmon.m_id;
         out.polearm.lastTarget={$ref:(globalEntities?.monsters?.[name]?'':activeLevel)+'#/entities/monsters/'+name};
+    }
+    for(const [key,target,field='object',kind='object'] of [
+        ['meal',meal.o_id],['tin',c.tin.o_id],['spellbook',c.spbook.o_id],
+        ['polearm',c.polearm.m_id,'lastTarget','monster']]){
+        if(!target || out[key][field])continue;
+        const name=kind+':'+target;
+        for(const [scope,level] of env.livesnapLevels??[]){
+            if(scope!==activeLevel && level.entities?.[kind+'s']?.[name]){
+                out[key][field]={$ref:scope+'#/entities/'+kind+'s/'+name};
+                break;
+            }
+        }
     }
     for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
         const traits=enums.migrationTrait.filter(row=>c.warntype[field]&BigInt(row.cValue));
@@ -190,7 +192,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
     if(queue.length)out.repeatCommand=queue.map(p=>{
         switch(p.typ){
             case 0:return {kind:'key',character:String.fromCharCode(p.key&255)};
-            case 1:{const at=env.address(p.ec_entry)+cmdAbi.records.ext_func_tab.fields.ef_txt.offset;return {kind:'command',command:text(env.memory.view.getBigUint64(at,true))};}
+            case 1:return {kind:'command',command:commandName(env,env.address(p.ec_entry))};
             case 2:return {kind:'direction',direction:{dx:p.dirx,dy:p.diry,dz:p.dirz}};
             case 3:return {kind:'user input'};
             case 4:return {kind:'integer',value:p.intval};
@@ -251,10 +253,11 @@ export function writeContext(env, global, entities, presentation) {
         if(obj.where===9)throw Error('Deleted object in Livesnap command context');
         return obj;
     }
-    function restoreOccupation(node,field,ref){
+    function restoreTarget(node,field,ref){
+        const monster=field==='hitmon';
         const scope=ref?.$ref.split('#')[0];
-        node[field]=scope && scope!==global.hero.level && scope!=='global'?0:liveObject(ref);
-        node.o_id=id(ref?.$ref);
+        node[field]=scope && scope!==global.hero.level && scope!=='global'?0:monster?resolve('monsters',ref):liveObject(ref);
+        node[monster?'m_id':'o_id']=monster && node[field]?0:id(ref?.$ref);
     }
     const lock=G('gx').xlock,attempt=s.lockAttempt;
     const legacy=attempt&&!attempt.box&&!attempt.door?attempt.target:null;
@@ -285,16 +288,16 @@ export function writeContext(env, global, entities, presentation) {
     if(s.digging.level)env.resolve('get_level')(dig.level.address,id(s.digging.level));
     else{dig.level.dnum=0;dig.level.dlevel=0;}
     scalars(c.tin,s.tin,{usedTurns:'usedtime',requiredTurns:'reqtime'});
-    restoreOccupation(c.tin,'tin',s.tin.object);
+    restoreTarget(c.tin,'tin',s.tin.object);
     scalars(c.spbook,s.spellbook,{remainingDelay:'delay'});
     if (c.spbook.delay > 0) throw Error('Invalid Livesnap positive spellbook delay');
-    restoreOccupation(c.spbook,'book',s.spellbook.object);
+    restoreTarget(c.spbook,'book',s.spellbook.object);
     scalars(c.takeoff,s.takeoff,{remainingMask:'mask',currentMask:'what',remainingDelay:'delay',cancelledPuttingOn:'cancelled_don'});
     if (!['', 'disrobing', 'disarming'].includes(s.takeoff.verb)) throw Error('Invalid Livesnap takeoff verb');
     env.memory.writeString(c.takeoff.disrobing.address,s.takeoff.verb);
     scalars(c.victual,s.meal,{usedTurns:'usedtime',requiredTurns:'reqtime',nutritionPerTurnCode:'nmod',couldChoke:'canchoke',
         fullWarningGiven:'fullwarn',eating:'eating',resetAtTurnEnd:'doreset'});
-    restoreOccupation(c.victual,'piece',s.meal.object);
+    restoreTarget(c.victual,'piece',s.meal.object);
     const engr=c.engraving, e=s.engraving;
     const bytes=nativeTextBytes(global,engravingCommandBytes,'engraving command bytes',e.text,engr.text.length) ?? encodeNativeText(e.text);
     if(bytes.length>=engr.text.length)throw Error('Livesnap engraving text exceeds its native field');
@@ -311,7 +314,7 @@ export function writeContext(env, global, entities, presentation) {
         c.warntype.speciesidx=typeIndex(env,'monster',s.warningTarget.species);
         c.warntype.species=env.requireGlobal('mons')+c.warntype.speciesidx*env.ctypes.size('struct permonst');
     }else{c.warntype.species=0;c.warntype.speciesidx=-1;}
-    c.polearm.hitmon=resolve('monsters',s.polearm.lastTarget);
+    restoreTarget(c.polearm,'hitmon',s.polearm.lastTarget);
     c.objsplit.parent_oid=id(s.splitObjects.parent);c.objsplit.child_oid=id(s.splitObjects.child);
     scalars(c.tribute,s.tribute,{enabled:'enabled',bookStocked:'bookstock',deathNoticed:'Deathnotice'});
     const passages=s.novel.passageIndices??[];
@@ -360,6 +363,7 @@ export function writeContext(env, global, entities, presentation) {
     G('go').oldcap=enums.burden.find(row=>row.key===(s.lastReportedBurden??'unencumbered')).cIndex;
     const call=(name,...args)=>env.resolve(name)(...args);
     call('cmdq_clear',1);
+    const lookup=commandLookup(env);
     for(const entry of s.repeatCommand??[]){
         switch(entry.kind){
         case 'key':call('cmdq_add_key',1,entry.character.charCodeAt(0));break;
@@ -367,13 +371,8 @@ export function writeContext(env, global, entities, presentation) {
         case 'user input':call('cmdq_add_userinput',1);break;
         case 'integer':call('cmdq_add_int',1,entry.value);break;
         case 'command':{
-            const {fields,size}=cmdAbi.records.ext_func_tab;
-            let addr=env.requireGlobal('extcmdlist');
-            for(;;addr+=size){
-                const p=env.memory.view.getBigUint64(addr+fields.ef_txt.offset,true);
-                if(!p)throw Error('Unknown repeat command '+entry.command);
-                if(env.memory.readString(Number(p))===entry.command)break;
-            }
+            const addr=lookup(entry.command)?.at;
+            if(!addr)throw Error('Unknown repeat command '+entry.command);
             // "name" and "call" share a function, but cmd_before receives the entry's name.
             env.repeatCommandEntries().push({typ:1,ec_entry:addr});break;
         }

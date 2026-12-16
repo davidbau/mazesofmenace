@@ -126,13 +126,23 @@ export function typeKey(env,group,index){
     return env.extensionTypes?.find(group,index)?.key ?? enumKey(group,index);
 }
 
+const maxSpe={'candelabrum':7,'stack variant':7,towel:7,'light origin':1,'magic lamp':1,venom:1,'scare monster scroll':1,'mail scroll':2,'special container':2,
+    corpse:3,figurine:3,statue:7,egg:2,leash:0,'potion origin':0,'spellbook study':0,novel:0};
+const numbers={towel:'wetness',candelabrum:'attachedCandles','stack variant':'stackVariant'};
+const toggles={'magic lamp':'djinniPresent',venom:'createdByHero','light origin':'transformedFromSpecialLight'};
+const choices={
+    'special container':['specialContents',['ordinary',"Schrodinger's cat",'royal coffers']],
+    'scare monster scroll':['pickupState',['untouched','picked up']],
+    'mail scroll':['provenance',['normal','bones or wish','written']]
+};
+
 function objectState(env, c, row, placement, writing, commandContext) {
     const ext=env.extensions?.installed, base=ext?.baseKey('object',row.type)??row.type;
     const def = writing ? objectTypes.byKey.get(base) : (env.extensionTypes?.find('object',c.otyp) ?? objectTypes.byIndex.get(c.otyp));
     if (!def) unsupported('object type');
     if (writing) {
         c.otyp = env.extensionTypes?.find('object',row.type)?.cIndex ?? def.cIndex;
-        c.corpsenm = base.startsWith('glob of ') ? enumIndex('monster', base.slice(8)) : -1;
+        c.corpsenm = row.globby && base.startsWith('glob of ') ? enumIndex('monster', base.slice(8)) : -1;
         c.oclass = enumIndex('objectClass', def.class);
         c.where = index(where, placement.kind);
         c.o_id = numericId(row.id, 'object');
@@ -201,8 +211,6 @@ function objectState(env, c, row, placement, writing, commandContext) {
         unsupported('object state conflicts with species-targeted migration');
     const corpsenm = toSpecies ? (kind === 'egg' || kind === 'tin' ? -1 : 0) : c.corpsenm;
     const residual=(name,value)=>{ (row.unmodeledState??={})[name]=value; };
-    const maxSpe={'candelabrum':7,'stack variant':7,towel:7,'light origin':1,'magic lamp':1,venom:1,'scare monster scroll':1,'mail scroll':2,'special container':2,
-        corpse:3,figurine:3,statue:7,egg:2,leash:0,'potion origin':0,'spellbook study':0,novel:0};
     const spe=c.spe>=0 && c.spe<=maxSpe[kind] ? c.spe : 0;
     if(!writing && kind in maxSpe && spe!==c.spe)residual('spe',c.spe);
     if(!writing){
@@ -280,23 +288,19 @@ function objectState(env, c, row, placement, writing, commandContext) {
         if(writing)c.corpsenm=row.leashedMonster?numericId(row.leashedMonster.$ref.split('/').at(-1),'monster'):0;
         else if(corpsenm===-1 && def.baseIndex!=null)residual('corpsenm',corpsenm);
         else if(corpsenm)row.leashedMonster={$ref:'#/entities/monsters/monster:'+(corpsenm >>> 0)};
-    } else if(['towel','candelabrum','stack variant'].includes(kind)){
-        const key={towel:'wetness',candelabrum:'attachedCandles','stack variant':'stackVariant'}[kind];
+    } else if(numbers[kind]){
+        const key=numbers[kind];
         if(writing)c.spe=row[key]??0;else if(spe)row[key]=spe;
-    } else if(['magic lamp','venom','light origin'].includes(kind)){
-        const key={'magic lamp':'djinniPresent',venom:'createdByHero','light origin':'transformedFromSpecialLight'}[kind];
+    } else if(toggles[kind]){
+        const key=toggles[kind];
         const reverse=kind==='light origin';
         if(writing)c.spe=Number(Boolean(row[key])!==reverse);else if(Boolean(spe)!==reverse)row[key]=true;
-    } else if(['special container','scare monster scroll','mail scroll'].includes(kind)){
-        const [key,values]={
-            'special container':['specialContents',['ordinary',"Schrodinger's cat",'royal coffers']],
-            'scare monster scroll':['pickupState',['untouched','picked up']],
-            'mail scroll':['provenance',['normal','bones or wish','written']]
-        }[kind];
+    } else if(choices[kind]){
+        const [key,values]=choices[kind];
         if(writing)c.spe=index(values,row[key]??values[0]);else if(spe)row[key]=values[spe];
     } else if (kind !== 'none') unsupported('object state ' + kind);
     else if(!writing && c.spe)residual('spe',c.spe);
-    if (writing && (baseType === 'loadstone' || baseType === 'boulder')) c.corpsenm = 0;
+    if (writing && (baseType === 'loadstone' || baseType === 'boulder' || (base === row.type && def.class === 'gem'))) c.corpsenm = 0;
     const saddle = baseType === 'saddle' && !toSpecies, migrating = placement.kind === 'migrating';
     const wornBy = saddle && placement.kind === 'monster-inventory' && (c.owornmask & 0x100000n) && placement.monster.$ref;
     if (writing && Object.hasOwn(row.extensions ?? {}, saddleHistory)) {
@@ -490,9 +494,8 @@ export function transferAppearance(env,c,a,writing){
     }
     const object = kind === 2 ? env.extensions?.installed?.baseKey('object',a.value) ?? a.value : null;
     if(a.value==='altar'){
-        const mask={0:'unaligned',1:'chaotic',2:'neutral',4:'lawful'};
-        if(writing)ensure().mcorpsenm=Number(Object.keys(mask).find(k=>mask[k]===a.altarAlignment));
-        else a.altarAlignment=mask[c.mextra?.mcorpsenm??0];
+        if(writing)ensure().mcorpsenm=enumIndex('alignmentMask',a.altarAlignment);
+        else a.altarAlignment=enumKey('alignmentMask',c.mextra?.mcorpsenm??0);
     }else if(object==='slime mold'){
         if(writing)ensure().mcorpsenm=numericId(a.fruit,'fruit');else a.fruit='fruit:'+c.mextra.mcorpsenm;
     }else if(['corpse','statue','figurine','egg','tin'].includes(object)){

@@ -44,13 +44,18 @@ function copyRngState(state) {
     return {...state, rnglist};
 }
 
-function trackAllocations(memory, live = new Map(memory.live), sizes) {
-    if (!sizes) {
-        sizes = new Uint32Array(live.size);
+function trackAllocations(memory, live) {
+    if (!live) {
+        // Keep Map order and block identity without retaining a second hash table.
+        live = new Array(3 * memory.live.size);
         let i = 0;
-        for (const block of live.values()) sizes[i++] = block.size;
+        memory.live.forEach((block, address) => {
+            live[i++] = address;
+            live[i++] = block;
+            live[i++] = block.size;
+        });
     }
-    return memory.commandAllocationChanges = { live, sizes, added: new Set(), resized: new Map() };
+    return memory.commandAllocationChanges = { live, added: new Set(), resized: new Map() };
 }
 
 export function captureCommand(program) {
@@ -82,7 +87,7 @@ export function captureCommand(program) {
     const after = captureHeapRange(memory, arena.base + arena.capacity, end, memory.commandPages?.after);
     const pages = memory.commandPages = { before, after };
     const previous = memory.commandAllocationChanges;
-    const { live, sizes } = previous && !previous.added.size && !previous.resized.size
+    const { live } = previous && !previous.added.size && !previous.resized.size
         ? previous : trackAllocations(memory);
     const free = copyFreeList(memory.available);
     const rng = env.state('rnd'), randomState = copyRngState(rng);
@@ -169,10 +174,12 @@ export function captureCommand(program) {
             changes.added.clear();
             changes.resized.clear();
         } else {
-            memory.live = new Map(live);
-            let index = 0;
-            for (const block of live.values()) block.size = sizes[index++];
-            trackAllocations(memory, live, sizes);
+            memory.live = new Map();
+            for (let i = 0; i < live.length; i += 3) {
+                memory.live.set(live[i], live[i + 1]);
+                live[i + 1].size = live[i + 2];
+            }
+            trackAllocations(memory, live);
         }
         memory.available = copyFreeList(free);
         Object.assign(rng, copyRngState(randomState));

@@ -313,10 +313,9 @@ export function transferWorld(environment, saved, extensions) {
     const dungeonFields={entryLevelNumber:'entry_lev',reachedLevelNumber:'dunlev_ureached',levelCount:'num_dunlevs',
         ledgerStart:'ledger_start',depthStart:'depth_start'};
     const dungeonFlags={hellish:'hellish',mazeLike:'maze_like',rogueLike:'rogue_like',unconnected:'unconnected'};
-    const alignments={0:'unaligned',1:'chaotic',2:'neutral',4:'lawful'};
     const alignment = (raw,wire) => {
-        if(writing) raw.align=Number(Object.keys(alignments).find(i=>alignments[i]===wire.alignment));
-        else wire.alignment=alignments[raw.align];
+        if(writing) raw.align=enumIndex('alignmentMask',wire.alignment);
+        else wire.alignment=enumKey('alignmentMask',raw.align);
     };
     const names = [];
     if(writing) count.n_dgns=Object.keys(dungeon.dungeons).length;

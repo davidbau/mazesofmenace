@@ -95,25 +95,26 @@ function routeMethods(api, current, scope, id, prefix = '') {
         const asynchronous = recordedAsyncActions.includes(method);
         const accepts = argumentCheck(method);
         return [name, (...args) => {
-            if (!scope.playback && !scope.history?.recording) return current()[name](...args);
-            const supported = accepts(args);
-            if (scope.playback) {
-                if (!supported) scope.playback.unsupported();
-                const result = scope.playback.consume(id, method, callbackArguments(args));
+            const {playback, history} = scope;
+            if (playback) {
+                if (!accepts(args)) playback.unsupported();
+                const result = playback.consume(id, method, callbackArguments(args));
                 return asynchronous ? Promise.resolve(result) : result;
             }
-            if (!supported) scope.history?.discard();
-            const permutation = method === 'map.permuteRectangles' && scope.history.recording;
+            if (!history?.recording) return current()[name](...args);
+            const supported = accepts(args);
+            if (!supported) history.discard();
+            const permutation = method === 'map.permuteRectangles' && history.recording;
             let result;
             try { result = current()[name](...args); }
-            catch (error) { scope.history.discard(); throw error; }
+            catch (error) { history.discard(); throw error; }
             // An animated permutation can suspend to acknowledge the previous message.
             if (permutation && result instanceof Promise) {
                 const original = structuredClone(args);
                 result.then(value => {
-                    if (scope.history.recording === permutation) scope.history.host(id, method, original, value, true);
+                    if (history.recording === permutation) history.host(id, method, original, value, true);
                 }, () => {});
-            } else if (supported && !asynchronous) scope.history?.host(id, method, args, result);
+            } else if (supported && !asynchronous) history.host(id, method, args, result);
             return result;
         }];
     }));

@@ -516,7 +516,6 @@ function installMap(env, state, map, owned) {
 function installLevel(env, global, wire, actors, owned) {
     const G = gameGlobals(env), V = createNativeRecordViews(env);
     const level = G('svl').level, flags = level.flags;
-    requireValue(wire.specialState.kind==='none','unsupported special level state');
     writeBubbles(env,wire);
     writeRegions(env,wire);
     installMap(env,G('svl'),wire.map,owned);
@@ -663,6 +662,8 @@ function installInactiveLevels(env,saved) {
         // NetHack 5.0 stores the remembered glyph and last-seen terrain on each square.
         for (const key of ['background','object','objectColor','trap','invisibleMonster'])
             delete cached.map.memory[key];
+        const seen = cached.map.memory.lastSeenTerrain;
+        if (seen?.includes(null)) cached.map.memory.lastSeenTerrain = seen.map(t => t ?? 'stone');
         env.livesnapLevels.set(level.levelId,cached);
         env.livesnapQueues.set(level.levelId,{...savedLevelQueues(saved.global,level.levelId),
             emptyEntityExtras,billObjects:inventory.ordering.billObjects,billRecords:inventory.entities.objects});
@@ -720,8 +721,12 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     G('gx').xstart=G('gy').ystart=0;
     G('gh').hero_seq=BigInt(global.identity.heroSequence);
     G('svt').timer_id=BigInt(global.identity.nextTimer);
-    G('gy').youmonst.cham=hero.mcham;
-    env.resolve('set_uasmon')();
+    // A live change of form would recalculate properties already supplied by the save.
+    const monster=G('gy').youmonst;
+    monster.m_id=1;
+    monster.mnum=hero.umonnum;
+    monster.data=env.requireGlobal('mons')+hero.umonnum*env.ctypes.size('struct permonst');
+    monster.cham=hero.mcham;
     if (saved.wizardFlags) Object.assign(G('iflags','struct instance_flags'), saved.wizardFlags);
     else if (global.extensions?.[wizardOptionsExtension]) {
         const flags = G('iflags','struct instance_flags');

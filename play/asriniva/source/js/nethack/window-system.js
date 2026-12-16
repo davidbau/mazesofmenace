@@ -172,10 +172,10 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
             // Guessing Space during character selection can generate a dungeon the next key discards.
             const roleMenu = pickOne && environment.ctypes.getField('struct sinfo', environment.requireGlobal('program_state'), 'in_role_selection', 'int');
             const resumeMenu = !pickOne || (!roleMenu && Number(cw.npages) > 1);
-            if (!resumeMenu && !roleMenu) return read();
             const previous = environment.retainedMenuInput;
             const singlePage = noChoices && cw.how === L.PICK_NONE && Number(cw.npages) === 1;
-            environment.retainedMenuInput = singlePage ? {
+            if (!resumeMenu && !roleMenu) environment.pickWindow = win;
+            else environment.retainedMenuInput = singlePage ? {
                 nextPageStays: t.map_menu_cmd(62) === 62, selectAllStays: t.map_menu_cmd(46) === 46,
                 spaceCloses: t.map_menu_cmd(32) === 32
             } : true;
@@ -193,7 +193,10 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
                     };
                 }
                 throw error;
-            } finally { environment.retainedMenuInput = previous; }
+            } finally {
+                environment.pickWindow = undefined;
+                environment.retainedMenuInput = previous;
+            }
         },
         suspendNameInput(error, saved) {
             if (error === environment.lineInputExhausted) environment.resumeLineInput = () => {

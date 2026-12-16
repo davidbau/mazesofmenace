@@ -1901,7 +1901,7 @@ export function tty_curs(window, x, y) /* coordinates (and curx-x) must be signe
     moveCursor(window, x, y, window === -1 ? 0 : C.windowAt(window), C.ttyDisplay);
 }
 
-function moveCursor(window, x, y, cw, display) {
+function moveCursor(window, x, y, cw, display, advance = 0) {
     if (!cw) C.panic(C.winpanicstr, window, C.literal("tty_curs"), "ip");
     let {curx:cx, cury:cy} = display;
     display.lastwin = window;
@@ -1945,7 +1945,7 @@ function moveCursor(window, x, y, cw, display) {
     }
 /* DEBUG */
     x = (x - 1) | 0;
-    cw.curx = BigInt(x);
+    cw.curx = BigInt(x + advance);
 /* column 0 is not used */
     cw.cury = BigInt(y);
     x = (x + cw.offx) | 0;
@@ -2945,11 +2945,14 @@ export function tty_cliparound(x, y) {
  *  position and glyph are always correct (checked there)!
  */
 export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = undefined) {
-    window = C.argument(window, "winid");
-    x = C.argument(x, "coordxy");
-    y = C.argument(y, "coordxy");
-    glyphinfo = C.glyphInput(glyphinfo);
-    bkglyphinfo = C.glyphInput(bkglyphinfo);
+    // flush_screen already supplies native coordinates and a glyph address.
+    if (frameColor === undefined) {
+        window = C.argument(window, "winid");
+        x = C.argument(x, "coordxy");
+        y = C.argument(y, "coordxy");
+        glyphinfo = C.glyphInput(glyphinfo);
+        bkglyphinfo = C.glyphInput(bkglyphinfo);
+    }
     let inverse_on = C.FALSE;
     let colordone = C.FALSE;
     let petattr = C.FALSE;
@@ -2977,7 +2980,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
     ;
 /* Move the cursor. */
     const current = window === -1 ? 0 : C.windowAt(window), display = C.ttyDisplay;
-    moveCursor(window, x, y, current, display);
+    moveCursor(window, x, y, current, display, 1);
     ;
     if (Number(!!((C.tc_lcl_data).tc_ul_hack && Number(ch == 95)))) {
 /* non-destructive underscore */
@@ -3007,7 +3010,6 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
                 && previous === C.NO_COLOR && display.framecolor === C.NO_COLOR
                 && C.GFlag && !C.HE_resets_AS && C.currentGraphicsHandling() === C.H_DEC
                 && C.moduleKey?.drawBasicGlyph?.(ch,color)) {
-                current.curx += 1n;
                 display.curx++;
                 return;
             }
@@ -3059,7 +3061,6 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
         if (display.colorflags !== C.NH_BASIC_COLOR) C.term_end_extracolor();
     }
     ;
-    current.curx += 1n;
 /* one character over */
     display.curx += 1;
 /* the real cursor moved too */

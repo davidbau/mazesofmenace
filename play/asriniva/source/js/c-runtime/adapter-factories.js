@@ -58,7 +58,7 @@ export function installDescriptorGlobals(globals, env, services, read, write, ad
                     if (last?.address !== arena.pointer(at)) last = read(g.d, at);
                     return last;
                 } : () => arena.Uint8[at],
-                set: g.d.p ? v => write(g.d, at, v) : v => { arena.Uint8[at] = Number(v); }
+                set: g.d.p ? v => write(g.d, at, v) : v => { v = Number(v); arena.Uint8[at] = v; }
             });
             return;
         }

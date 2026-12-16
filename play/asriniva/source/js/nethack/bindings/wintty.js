@@ -12,7 +12,14 @@ const nativeReturns = {"addtopl":"void","alloc":"long *","backsp":"void","bot":"
 const states = new WeakMap();
 export function createWinttyEnvironment(services,L,state){
     const C=Object.assign(Object.create(services),L);
-    const memo=fn=>{const values=new Map();return key=>{if(!values.has(key))values.set(key,fn(key));return values.get(key);};};
+    const memo=fn=>{
+        const values=new Map();
+        return key=>{
+            let value=values.get(key);
+            if(value===undefined) values.set(key,value=fn(key));
+            return value;
+        };
+    };
     const clean=memo(t=>t.replace(/\b(?:const|volatile)\b/g,'').replace(/\s+/g,' ').trim());
     const canonical=memo(t=>{t=clean(t);const seen=new Set();while(schema.aliases[t]&&!seen.has(t)){seen.add(t);const enumKey='enum_signed_'+t.replace(/\W+/g,'_').replace(/^_|_$/g,'');t=t.startsWith('enum ')&&L[enumKey]!==undefined?(Number(L[enumKey])?'int':'unsigned int'):clean(schema.aliases[t]);}return t;});
     const key=memo(t=>canonical(t).replace(/\W+/g,'_').replace(/^_|_$/g,''));
@@ -52,6 +59,8 @@ export function createWinttyEnvironment(services,L,state){
         return schema.records[t]?record(p,t):raw(p)>9007199254740991n?raw(p):address(p);
     }
     function read(p,t){
+        if(t==='char'||t==='const char')return dv().getInt8(address(p));
+        if(t==='short')return dv().getInt16(address(p),true);
         if(native && t==='char *')return native.nativeArena.pointer(address(p));
         t=canonical(t);const a=arrayType(t);
         if(a)return address(p);
@@ -61,6 +70,14 @@ export function createWinttyEnvironment(services,L,state){
         return scalar(p,t);
     }
     function write(p,t,value){
+        if(t==='char'&&typeof value==='number'){
+            dv().setInt8(address(p),value);
+            return value<<24>>24;
+        }
+        if(t==='short'&&typeof value==='number'){
+            dv().setInt16(address(p),value,true);
+            return value<<16>>16;
+        }
         t=canonical(t);
         if(t.includes('(')){dv().setBigUint64(address(p),raw(value),true);return raw(value);}
         if(t.endsWith('*')){dv().setBigUint64(address(p),raw(typeof value==='string'?services.literal(value):value),true);return ptr(value,t.slice(0,-1));}
@@ -123,17 +140,8 @@ export function createWinttyEnvironment(services,L,state){
         else{x=raw(a);y=raw(b);}
         switch(op){case'==':return Number(x===y);case'!=':return Number(x!==y);case'<':return Number(x<y);case'>':return Number(x>y);case'<=':return Number(x<=y);case'>=':return Number(x>=y);default:throw Error('WINTTY pointer comparison');}
     };
-    C.deref=(p,t)=>{
-        if ((t === 'char' || t === 'const char') && Number.isSafeInteger(p) && p >= 0) return dv().getInt8(p);
-        return t.includes('(')&&!t.includes('(*')?raw(p):isTable(p)?p.table[p.index]:read(p,t);
-    };
-    C.store=(p,t,v)=>{
-        if (t === 'char' && Number.isSafeInteger(p) && p >= 0 && typeof v === 'number') {
-            dv().setInt8(p,v);
-            return v << 24 >> 24;
-        }
-        if(isTable(p)){p.table[p.index]=v;return v;}return write(p,t,v);
-    };
+    C.deref=(p,t)=>t.includes('(')&&!t.includes('(*')?raw(p):isTable(p)?p.table[p.index]:read(p,t);
+    C.store=(p,t,v)=>{if(isTable(p)){p.table[p.index]=v;return v;}return write(p,t,v);};
     C.reference=(p,t)=>({address:address(p),get value(){return C.deref(p,t);},set value(v){C.store(p,t,v);}});
     C.fieldRef=(o,f)=>{
         f=schema.fieldAliases[recordType(o)]?.[f]??f;

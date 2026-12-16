@@ -349,7 +349,8 @@ export function createNativeTrapState(environment, schema, layout, owner, pointe
         data,
         global: name => nativeGlobal(name)(),
         offset: (base, index, stride) => isRef(base) ? ref(base.root, base.offset + Number(index) *
-            stride) : address(base) + Number(index) * stride,
+            stride) : base === globals.get('mons') ? views.record('struct permonst', base + Number(index) * stride)
+            : address(base) + Number(index) * stride,
         indirect: (site, token, ...args) => {
             const row = schema.callSites[site];
             if (!row?.indirect) throw Error('Unknown native TRAP indirect ' + site);

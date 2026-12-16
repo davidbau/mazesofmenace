@@ -1237,10 +1237,7 @@ export function newsym(x, y)
     let see_it;
     let worm_tail;
     /* don't try to produce map output when level is in a state of flux */
-    if ((Number(!!(Number(!!(Number(!!(C.i32(C.display_read_instance_globals_i_in_mklev(C.gi))
-        || C.display_read_sinfo_saving(C.program_state)))
-        || C.display_read_sinfo_restoring(C.program_state)))
-        || C.display_read_sinfo_done_hup(C.program_state))))) return;
+    if (drawingSuspended()) return;
     /* should never happen; same error handling as u_on_newpos() */
     if (Number(!(C.isok(x, y)))) {
         let errfunc;
@@ -1254,8 +1251,7 @@ export function newsym(x, y)
     }
     /* only permit updating the hero when swallowed */
     if (C.field(C.u, "you", "uswallow").value) {
-        if ((Number(!!(Number(C.i32((x)) == C.i32(C.display_read_you_ux(C.u)))
-            && Number(C.i32((y)) == C.i32(C.display_read_you_uy(C.u))))))) show_glyph(C.display_read_you_ux(C.u), C.display_read_you_uy(C.u), heroDisplayGlyph());
+        if (heroPosition(x, y)) show_glyph(x, y, heroDisplayGlyph());
         return;
     }
     if (Number(!!(C.i32((C.field(C.u, "you", "uinwater").value))
@@ -1320,7 +1316,7 @@ export function newsym(x, y)
                 return;
             }
         }
-        if ((Number(!!(Number(C.i32((x)) == C.i32(C.display_read_you_ux(C.u))) && Number(C.i32((y)) == C.i32(C.display_read_you_uy(C.u))))))) {
+        if (heroPosition(x, y)) {
             let see_self = (Number(!!((Number(!!(Number(!!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.BLINDED) * C.sizes["struct prop"])
                 || C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u) + Number(C.BLINDED) * C.sizes["struct prop"]))))
                 && Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u) + Number(C.BLINDED) * C.sizes["struct prop"]))))))
@@ -1338,7 +1334,7 @@ export function newsym(x, y)
                and object/known trap/terrain glyph) but only display it if
                hero can't see him/herself, then show self if appropriate */
             map_location(x, y, Number(!see_self));
-            if (see_self) show_glyph(C.display_read_you_ux(C.u), C.display_read_you_uy(C.u), heroDisplayGlyph());
+            if (see_self) show_glyph(x, y, heroDisplayGlyph());
         } else {
             let show = (C.i8(0));
             (see_it = Number(!!(mon
@@ -1396,7 +1392,7 @@ export function newsym(x, y)
         }
         /* Can't see the location. */
     } else {
-        if ((Number(!!(Number(C.i32((x)) == C.i32(C.display_read_you_ux(C.u))) && Number(C.i32((y)) == C.i32(C.display_read_you_uy(C.u))))))) {
+        if (heroPosition(x, y)) {
             feel_location(C.display_read_you_ux(C.u), C.display_read_you_uy(C.u));
             /* forces an update */
             if ((Number(!!((Number(!!(Number(!!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u) + Number(C.BLINDED) * C.sizes["struct prop"])

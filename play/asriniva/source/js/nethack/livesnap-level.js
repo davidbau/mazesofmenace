@@ -42,8 +42,7 @@ function readTerrainFlags(typ,flags,column){
     if(typ===0||wall||typ===13||typ===22){bit('wallNonDiggable',8);bit('wallNonPassable',16);}
     if(door||secret){
         if(door) {
-            const kinds={0:'doorway',1:'broken',2:'open',4:'closed',8:'locked'};
-            used|=15;column('doorState',kinds[flags&15],null);
+            used|=15;column('doorState',enumKey('doorMask',flags&15),null);
         } else {used|=8;column('doorState',flags&8?'locked':null,null);}
         bit('doorTrapped',16);
     }
@@ -57,9 +56,7 @@ function readTerrainFlags(typ,flags,column){
     if(typ===27){used|=3;column('ladderDirection',flags&3?enumKey('ladderDirection',flags&3):null,null);}
     if(typ===33){used|=24;column('iceOrigin',flags&24?enumKey('iceOrigin',flags&24):null,null);}
     if(typ===32){
-        const align=['unaligned','chaotic','neutral',null,'lawful'][flags&7];
-        if(!align)throw Error('Unsupported altar alignment '+flags);
-        used|=7;column('altarAlignment',align,null);bit('altarShrine',8);bit('altarSanctum',16);
+        used|=7;column('altarAlignment',enumKey('alignmentMask',flags&7),null);bit('altarShrine',8);bit('altarSanctum',16);
     }
     column('terrainTransitionResidue',flags&~used,0);
     return used;
@@ -68,7 +65,6 @@ function readTerrainFlags(typ,flags,column){
 const bits=Object.entries({wallNonDiggable:8,wallNonPassable:16,doorTrapped:16,fountainLooted:1,fountainWarned:2,
     sinkLootedPudding:1,sinkLootedDishwasher:2,sinkLootedRing:4,treeLooted:1,treeSwarmReleased:2,
     throneLooted:1,graveEmpty:1,altarShrine:8,altarSanctum:16});
-const doors={doorway:0,broken:1,open:2,closed:4,locked:8};
 
 const terrainFormats=[];
 function writeTerrainFlags(typ,val,booleans=bits){
@@ -97,13 +93,13 @@ function writeTerrainFlags(typ,val,booleans=bits){
     const wallMode=val('wallMode');
     if(wallMode!=null)flags|=named('wallMode',wallMode);
     for(const [key,mask] of booleans)if(val(key,false))flags|=named(key,mask);
-    if(door)flags|=doors[door];
+    if(door!=null)flags|=enumIndex('doorMask',door);
     for(const key of ['drawbridgeDirection','drawbridgeSubstrate','ladderDirection','iceOrigin']){
         const value=val(key);
         if(value)flags|=named(key,enumIndex(key,value));
     }
     const alignment=val('altarAlignment');
-    if(alignment)flags|=named('altarAlignment',{unaligned:0,chaotic:1,neutral:2,lawful:4}[alignment]);
+    if(alignment!=null)flags|=named('altarAlignment',enumIndex('alignmentMask',alignment));
     return flags;
 }
 
@@ -151,8 +147,6 @@ export function readMap(level, lastSeen) {
 }
 
 export function writeMap(level, lastSeen, map) {
-    if (map.width !== 80 || map.height !== 21 || map.cellOrder !== 'row-major-yx')
-        throw Error('Unsupported NetHack map dimensions or cell order');
     const booleans=bits.filter(([key])=>map.columns[key]);
     const tiles=mapColumns(level.locations), seen=mapColumns(lastSeen);
     for(let y=0;y<21;y++)for(let x=0;x<80;x++){

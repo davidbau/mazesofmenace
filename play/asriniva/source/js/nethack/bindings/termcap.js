@@ -190,7 +190,7 @@ export function bindNativeTermcap(services,layout,memory) {
         services.moduleKey.drawBasicGlyph = (ch,color) => {
             if (!services.shadowColorsOnly) return false;
             source.nomux_putch(ch & 127, color === env.CLR_BLACK && env.iflags.wc2_darkgray ? 8 : color);
-            source.term_end_color();
+            if (env.nomux_fg_cur !== 7 || env.nomux_attr_cur) source.term_end_color();
             return true;
         };
     }

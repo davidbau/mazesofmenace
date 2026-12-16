@@ -381,8 +381,10 @@ export function restmonchn(nhfp)
             C.restpriest(mtmp, ghostly);
 
         if (!ghostly) {
-            if (mtmp.m_id == C.svc.context.polearm.m_id)
+            if (mtmp.m_id == C.svc.context.polearm.m_id) {
                 C.svc.context.polearm.hitmon = mtmp;
+                C.svc.context.polearm.m_id = 0;
+            }
         }
 /* !SFCTOOL */
         mtmp2 = mtmp;

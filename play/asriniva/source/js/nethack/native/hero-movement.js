@@ -4315,7 +4315,7 @@ function weight_cap()
        confer are enabled at the start rather than the end; that
        causes message sequencing issues for boots of levitation
        so defer their encumbrance benefit until they're fully worn */
-    if (Number(Boolean(C.pointerEqual(C.ga.afternmv,C.Boots_on) && (C.long((C.long(C.ELevitation)) & (C.long(C.W_ARMF)))) != 0n))) {
+    if ((save_ELev & C.long(C.W_ARMF)) && C.pointerEqual(C.ga.afternmv,C.Boots_on)) {
         C.ELevitation = C.long(C.long(C.long(C.ELevitation) & C.long(~C.W_ARMF)));
         C.float_vs_flight(); /* in case Levitation is blocking Flying */
     }

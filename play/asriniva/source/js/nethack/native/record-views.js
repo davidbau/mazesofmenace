@@ -238,6 +238,7 @@ export function createNativeRecordViews(environment) {
                     const normalize = scalar.includes('*') ? v => BigInt.asUintN(64, BigInt(typeof v ===
                         'string' && declared.includes('*') ? environment.services.literal(v) : v
                         ?.address ?? v ?? 0)) : normalizers[kind];
+                    const write = DataView.prototype['set' + kind];
                     result = {
                         enumerable: true,
                         get() {
@@ -262,11 +263,8 @@ export function createNativeRecordViews(environment) {
                             return old.value;
                         },
                         set(v) {
-                            const at = this[storageAddress] + offset;
                             v = normalize(v);
-                            if (!littleHost || at % 8 || arena[kind][at / 8] === undefined) memory
-                                .view['set' + kind](at, v, true);
-                            else arena[kind][at / 8] = v;
+                            write.call(memory.view, this[storageAddress] + offset, v, true);
                         }
                     };
                 } else if (scalar === 'float' || scalar === 'double') {
@@ -277,7 +275,8 @@ export function createNativeRecordViews(environment) {
                             return memory.view['get' + kind](this[storageAddress] + offset, true);
                         },
                         set(v) {
-                            memory.view['set' + kind](this[storageAddress] + offset, Number(v), true);
+                            v = Number(v);
+                            memory.view['set' + kind](this[storageAddress] + offset, v, true);
                         }
                     };
                 }
