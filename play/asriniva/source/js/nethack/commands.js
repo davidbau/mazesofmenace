@@ -1,4 +1,4 @@
-import { viDirections } from './livesnap-options.js';
+import { viDirections, coveredSlot } from './livesnap-options.js';
 import { createNativeCommandFunctions } from './native/command-functions.js';
 // Original CMD adapter on measured standalone records and command tables.
 import abi from './command-abi.json' with { type: 'json' };
@@ -61,8 +61,10 @@ export function enableCommands(environment, layouts) {
         const changes = environment.commandBindingChanges ??= new Map();
         const prior = changes.get(key), layout = environment.commandBindingLayout(key);
         const active = previous ? Number(ctypes.getField('Cmd_bind', previous, 'cmd', 'struct ext_func_tab *')) : 0;
-        // rest_on_space can replace Space's command without changing its layout.
-        let original = prior && (active === prior.command || (key !== 32 && layout === prior.layout)) ? prior.original : active;
+        // A reset installs movement even if the prior alias used that same command.
+        // Space can change without a layout switch.
+        const unchanged = active === prior?.command && (key === 32 || !active || !coveredSlot(environment, key, true));
+        let original = unchanged || (key !== 32 && layout === prior?.layout) ? prior.original : active;
         // A layout reset can release a user binding. Only the private Wait is a Space default.
         if (key === 32 && original !== environment.requireGlobal('cmd.update_rest_on_space.restonspace')) original = 0;
         // Layout changes can remove a default key or leave it in an empty slot.

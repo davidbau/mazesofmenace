@@ -1,3 +1,4 @@
+import { gameGlobals } from './livesnap-state.js';
 import { queueMonsterTerrain, applyMonsterTerrain } from '../ported/monster-terrain.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 import { createNativeMonEntries } from './native/mon-entries.js';
@@ -158,7 +159,16 @@ export function enableMonsterLifecycle(environment, layouts) {
         }
         return context;
     };
-    const gp = nativeState.nativeRecords.record('struct instance_globals_p', environment.requireGlobal('gp'));
+    const G = gameGlobals(environment), gp = G('gp'), gg = G('gg');
+    // The tutorial backs up the hero and inventory, but pets stay live.
+    nativeState.updateTutorialPet = (mon, replacement = 0) => {
+        if (!gg.gmst_stored) return;
+        const rider = nativeState.nativeRecords.record('struct you', gg.gmst_ubak);
+        if (rider.usteed?.address === mon.address) rider.usteed = replacement;
+        // m_unleash only sees the active pack. The saved leash holds an unsigned ID.
+        if (!replacement) for (let obj = gg.gmst_invent; obj; obj = obj.nobj)
+            if (obj.otyp === L.LEASH && (obj.corpsenm >>> 0) === mon.m_id) obj.corpsenm = 0;
+    };
     local.queueMonsterTerrain = mon => queueMonsterTerrain(getContext(), gp, mon);
     environment.queueMonsterTerrain = address => local.queueMonsterTerrain(getContext().monster(address));
     environment.applyMonsterTerrain = () => applyMonsterTerrain(getContext(), gp);

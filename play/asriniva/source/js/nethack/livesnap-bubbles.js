@@ -1,5 +1,4 @@
-import { gameGlobals, nativeLevel } from './livesnap-state.js';
-import { createNativeRecordViews } from './native/record-views.js';
+import { recordViews, gameGlobals, nativeLevel } from './livesnap-state.js';
 
 function planeKind(G, here) {
     const topology = G('svd').dungeon_topology;
@@ -30,7 +29,7 @@ export function writeBubbles(env, wire) {
     const G = gameGlobals(env), kind = planeKind(G, {dnum,dlevel});
     if (!kind && !state) return;
     if (state?.kind !== kind || !state) throw Error('Missing or misplaced Livesnap plane bubble state');
-    const views = createNativeRecordViews(env), order = state.order ?? [], registry = state.bubbles;
+    const views = recordViews(env), order = state.order ?? [], registry = state.bubbles;
     const steering = state.heroSteeringBubble;
     if (order.length !== Object.keys(registry).length || order.some((id,i) => id !== 'bubble:' + (i+1)) ||
         (steering && (kind !== 'water bubbles' || !order.includes(steering)))) throw Error('Invalid plane bubble order or steering');

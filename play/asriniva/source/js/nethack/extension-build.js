@@ -1,6 +1,5 @@
 import { setMapDescription } from './map-descriptions.js';
-import { gameGlobals } from './livesnap-state.js';
-import { createNativeRecordViews } from './native/record-views.js';
+import { recordViews, gameGlobals } from './livesnap-state.js';
 
 const desNames = ['door','engraving','exclusion','feature','ladder','level_flags','level_init','levregion',
     'map','map_description','monster','non_diggable','non_passwall','object','region','stair','teleport_region','terrain','trap'];
@@ -36,14 +35,14 @@ function executeLua(env,L,source,label,op) {
         if (makingArea) {
             // Keep the resolved rectangle; the builder's Lua state is closed after generation.
             const ptr = call('l_selection_check')(L,-1);
-            const {bounds} = createNativeRecordViews(env).record('struct selectionvar',env.address(ptr));
+            const {bounds} = recordViews(env).record('struct selectionvar',env.address(ptr));
             return [bounds.lx,bounds.ly,bounds.hx,bounds.hy];
         }
     } finally { call('lua_settop')(L,top); }
 }
 
 function roomView(env,ptr,getTypeName) {
-    const r = createNativeRecordViews(env).record('struct mkroom',ptr);
+    const r = recordViews(env).record('struct mkroom',ptr);
     return {width:r.hx-r.lx+1, height:r.hy-r.ly+1, region:{x1:r.lx,y1:r.ly,x2:r.hx,y2:r.hy},
         lit:!!r.rlit, irregular:!!r.irregular, needjoining:!!r.needjoining, type:env.memory.readString(getTypeName())};
 }

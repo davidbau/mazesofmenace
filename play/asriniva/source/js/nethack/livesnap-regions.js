@@ -1,10 +1,8 @@
-import * as snap from './livesnap-extensions.js';
 // Persistent NetHack 5 regions are gas clouds. Keep their native table and roster order.
-import { createNativeRecordViews } from './native/record-views.js';
-import { invalidState, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { recordViews, snap, entityNumber, invalidState, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 const monsterId = id => 'monster:' + id;
-const monsterNumber = id => Number(id.slice('monster:'.length));
+const monsterNumber = id => entityNumber(id,'monster') || invalidState('gas cloud monster ID');
 const monsterRef = id => ({$ref:'#/entities/monsters/' + monsterId(id)});
 const rectangle = r => ({lowX:r.lx, lowY:r.ly, highX:r.hx, highY:r.hy});
 
@@ -32,37 +30,6 @@ export function readRegions(env, entities, ordering, inactive) {
     }
 }
 
-export function resolveRegionAttachments(levels, globalEntities) {
-    for (const [levelId, level] of levels) {
-        let output = level;
-        for (const region of Object.values(level.entities.regions ?? {})) {
-            const ref = region.attachment.monster?.$ref;
-            const id = ref?.split('/').at(-1) ?? region.extensions?.[snap.absentMonster]?.monster;
-            if (!id) continue;
-            const owner = level.entities.monsters?.[id] ? '' : globalEntities.monsters?.[id] ? 'global'
-                : levels.values().find(other => other.entities.monsters?.[id])?.levelId;
-            const target = owner === undefined ? undefined : owner + '#/entities/monsters/' + id;
-            if (owner === '' && target === ref) continue;
-            // A remote owner can move without changing this cached inactive level.
-            if (output === level) {
-                output = {...level, entities:{...level.entities, regions:structuredClone(level.entities.regions)}};
-                levels.set(levelId,output);
-            }
-            const row = output.entities.regions[region.id];
-            if (target) {
-                row.attachment = {kind:'monster', monster:{$ref:target}};
-                if (row.extensions) {
-                    delete row.extensions[snap.absentMonster];
-                    if (!Object.keys(row.extensions).length) delete row.extensions;
-                }
-            } else {
-                row.attachment = {kind:'none'};
-                (row.extensions ??= {})[snap.absentMonster] = {monster:id};
-            }
-        }
-    }
-}
-
 export function writeRegions(env, level) {
     const r = env.enableRegion().context, ids = level.ordering.regions ?? [];
     const capacity = level.regionAllocationCapacity ?? ids.length;
@@ -79,11 +46,6 @@ export function writeRegions(env, level) {
         const rosterCapacity = row.monsterRosterCapacity ?? roster.length;
         if (row.enterMessage?.includes('\0') || row.leaveMessage?.includes('\0'))
             throw Error('Unrepresentable Livesnap gas cloud message');
-        for (const id of roster) {
-            const number = monsterNumber(id);
-            if (!Number.isInteger(number) || number < 1 || number > 0xffffffff || monsterId(number) !== id)
-                invalidState('gas cloud monster ID');
-        }
         if (row.damage > 0x7fffffff || n > 0x7fff || row.rectangles.some(q =>
             Object.values(q).some(value => value < -32768 || value > 32767)))
             throw Error('Unrepresentable Livesnap gas cloud');
@@ -127,7 +89,7 @@ const corners = ['x1','y1','x2','y2'];
 export function readPendingRegions(env,G) {
     const count = G('gn').num_lregions;
     if (!count) return;
-    const base = Number(G('gl').lregions), size = env.ctypes.size('lev_region'), views = createNativeRecordViews(env);
+    const base = Number(G('gl').lregions), size = env.ctypes.size('lev_region'), views = recordViews(env);
     const regions = Array.from({length:count}, (_,i) => {
         const p = views.record('lev_region',base + i*size);
         const region = corners.map(k=>p.inarea[k]), exclude = corners.map(k=>p.delarea[k]);
@@ -140,7 +102,7 @@ export function readPendingRegions(env,G) {
 
 export function installPendingRegions(env,G,{regions}) {
     const size = env.ctypes.size('lev_region'), base = env.memory.calloc(regions.length,size);
-    const views = createNativeRecordViews(env);
+    const views = recordViews(env);
     for (const [i,row] of regions.entries()) {
         const p = views.record('lev_region',base + i*size);
         p.rtype = pendingRegionTypes.indexOf(row.type);

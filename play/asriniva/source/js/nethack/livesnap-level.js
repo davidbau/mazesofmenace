@@ -1,9 +1,7 @@
-import * as snap from './livesnap-extensions.js';
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
-import { engravingTypes, defs, scalars, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, gameGlobals, nativeLevel } from './livesnap-state.js';
+import { roomIndex, writeList, recordViews, snap, engravingTypes, defs, scalars, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, gameGlobals, nativeLevel } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
-import { createNativeRecordViews } from './native/record-views.js';
 
 const visibleTextKeys = ['actualText','rememberedText','pristineText'];
 const recoverableTextKeys = ['recoverableText','recoverableRememberedText'];
@@ -154,9 +152,9 @@ export function writeMap(level, lastSeen, map) {
         tile.seenv=val('seenDirections',0);tile.edge=Number(val('roomEdge',false));
         const room=val('room');
         if(room && val('roomMembershipSearch'))throw TypeError('Conflicting Livesnap room membership');
-        tile.roomno=room?Number(room.slice(5))+3:
+        // Six-bit roomno with ROOMOFFSET 3.
+        tile.roomno=room?roomIndex(room,61,'tile room ID')+3:
             val('roomMembershipSearch')?enumIndex('roomMembershipSearch',val('roomMembershipSearch')):0;
-        if(room && (tile.roomno<3 || room!=='room:'+(tile.roomno-3)))invalid('tile room ID');
         seen[x][y]=enumIndex('terrain',map.memory.lastSeenTerrain?.[j]??'stone');
         tile.glyph=glyphNumber(map.memory.rememberedGlyph?.[j]??{kind:'unexplored'});
     }
@@ -202,10 +200,7 @@ export function readCemetery(env,head,extensions,id){
 }
 
 export function writeCemetery(env,entries,extensions,id){
-    const views=createNativeRecordViews(env);
-    let head=0;
-    for(let i=(entries?.length??0)-1;i>=0;i--){
-        const row=entries[i], p=views.allocate('struct cemetery');
+    return writeList(recordViews(env),'struct cemetery',entries,(p,row,i)=>{
         for(const [field,key] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
             const raw=extensions?.[snap.cemeteryBytes]?.[id+':'+i+':'+key];
             const bytes=raw ? String.fromCharCode(...raw) : encodeNativeText(row[key]);
@@ -213,37 +208,27 @@ export function writeCemetery(env,entries,extensions,id){
             env.memory.writeString(field.address,bytes);
         }
         [p.frpx,p.frpy]=row.position;
-        p.bonesknown=Number(!!row.known);p.next=head;head=p;
-    }
-    return head;
+        p.bonesknown=Number(!!row.known);
+    });
 }
 
 export function writeLevelFeatures(env,wire) {
-    const G=gameGlobals(env),{allocate}=createNativeRecordViews(env);
-    scalars(G('svl').level.flags,wire.flags,levelFields,true);
-    let head=0;
-    for(const row of (wire.entities.shopDamage??[]).toReversed()){
-        const damage=allocate('struct damage');
+    const G=gameGlobals(env),views=recordViews(env),level=G('svl').level;
+    scalars(level.flags,wire.flags,levelFields,true);
+    level.damagelist=writeList(views,'struct damage',wire.entities.shopDamage,(damage,row)=>{
         damage.when=BigInt(row.createdMove);
         damage.cost=BigInt(row.repairCost);
         [damage.place.x,damage.place.y]=row.position;
         [damage.typ,damage.flags]=writeSavedTerrain(row.originalTerrain);
-        damage.next=head;head=damage;
-    }
-    G('svl').level.damagelist=head;
-    G('svl').level.bonesinfo=writeCemetery(env,wire.entities.cemetery,wire.extensions,wire.levelId);
-    head=0;
-    for(const row of (wire.exclusions??[]).toReversed()){
-        const p=allocate('struct exclusion_zone'),r=row.rectangle;
+    });
+    level.bonesinfo=writeCemetery(env,wire.entities.cemetery,wire.extensions,wire.levelId);
+    G('sve').exclusion_zones=writeList(views,'struct exclusion_zone',wire.exclusions,(p,row)=>{
         p.zonetype=exclusionTypes.indexOf(row.type);
         if(p.zonetype<0)throw Error('Unknown exclusion '+row.type);
-        rect(p,'',r);
-        p.next=head;head=p;
-    }
-    G('sve').exclusion_zones=head;
-    head=0;
-    for(const id of (wire.ordering.traps??[]).toReversed()){
-        const row=wire.entities.traps[id],p=allocate('struct trap');
+        rect(p,'',row.rectangle);
+    });
+    G('gf').ftrap=writeList(views,'struct trap',wire.ordering.traps,(p,id)=>{
+        const row=wire.entities.traps[id];
         [p.tx,p.ty]=row.position;p.ttyp=enumIndex('trap',row.type);
         scalars(p,row,trapFields,true);
         if(row.destinationLevel)[p.dst.dnum,p.dst.dlevel]=nativeLevel(env,row.destinationLevel);
@@ -261,17 +246,15 @@ export function writeLevelFeatures(env,wire) {
         }
         if(row.adjacentPitMask)p.vl.v_conjoined=row.adjacentPitMask;
         if(row.noteIndex)p.vl.v_tnote=row.noteIndex;
-        p.ntrap=head;head=p;
-    }
-    G('gf').ftrap=head;
-    head=0;
+    },'ntrap');
+    let head=0;
     for(const id of (wire.ordering.engravings??[]).toReversed()){
         const row=wire.entities.engravings[id];
         const visible=visibleTextKeys.map(key=>engravingText(row,key));
         const recoverable=[row.recoverableText==null?visible[0]:engravingText(row,'recoverableText'),
             row.recoverableRememberedText==null?visible[1]:engravingText(row,'recoverableRememberedText'),visible[2]];
         const size=Math.max(...recoverable.map(v=>v.length))+1;
-        const p=allocate('struct engr',3*size),base=p.address+env.ctypes.size('struct engr');
+        const p=views.allocate('struct engr',3*size),base=p.address+env.ctypes.size('struct engr');
         p.engr_alloc=3*size;p.engr_szeach=size;
         [p.engr_x,p.engr_y]=row.position;
         p.engr_type=engravingTypes.indexOf(row.type);
@@ -288,7 +271,7 @@ export function writeLevelFeatures(env,wire) {
 }
 
 export function readCurrentLevel(env, ruleset, identity, inactive = false) {
-    const G=gameGlobals(env), V=createNativeRecordViews(env);
+    const G=gameGlobals(env), V=recordViews(env);
     const locations=G('svl'), level=locations.level, f=level.flags;
     const g=G('gd'), gd=G('svd'), r=G('svr').rooms;
     const flags={};

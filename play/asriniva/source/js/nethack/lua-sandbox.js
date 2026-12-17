@@ -1,5 +1,5 @@
 import { buildExtensionLevel } from './extension-build.js';
-// Unchanged NHLUA policy on shared JavaScript storage and the existing Lua VM.
+// NHLUA policy on shared JavaScript storage and the existing Lua VM.
 import { nh_getenv } from '../ported/options.js';
 import callbackABI from './lua-callbacks-abi.json' with { type: 'json' };
 import * as nhlua from '../ported/nhlua.js';
@@ -89,6 +89,13 @@ export function enableLuaSandbox(environment, layouts) {
         api: (site, ...args) => {
             const call = schema.callSites[site];
             if (!call?.name) throw new Error('Unknown NHLUA call ' + site);
+            // nhl_gamestate allocates and copies the complete mvitals table
+            // on tutorial entry and copies it back on return.
+            if (site === 368 || site === 369 || site === 358) {
+                const bytes = environment.vitalityCount * environment.ctypes.size('struct mvitals');
+                if (site === 368) args[0] = bytes;
+                else args[2] = BigInt(bytes);
+            }
             // Both NHLUA newline searches receive terminated buffers. Stop at the first matching byte.
             if (call.name === 'strchr' && args[1] === 10) {
                 const bytes = memory.HEAPU8;

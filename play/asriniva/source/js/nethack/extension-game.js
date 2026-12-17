@@ -1,4 +1,4 @@
-import { copyHero, recordedAsyncActions } from './extension-callback-history.js';
+import { copyHero, monsterEffects, recordedAsyncActions } from './extension-callback-history.js';
 import { glyphNumber, glyphRecord } from './livesnap-glyph.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { extensionObjectActions } from './extension-objects.js';
@@ -7,9 +7,8 @@ import { setMapDescription } from './map-descriptions.js';
 import { runtimeDes, runtimeMapBuilderApi, runtimeTrap } from './extension-build.js';
 import { extensionMap } from './extension-map.js';
 import { permuteRectangles } from './extension-permute.js';
-import { sameJson, decodeNativeText, encodeNativeText, gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
+import { recordViews, sameJson, decodeNativeText, encodeNativeText, gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { createNativeRecordViews } from './native/record-views.js';
 
 const inMap = (x,y) => Number.isInteger(x) && x > 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21;
 function chain(node, next) {
@@ -19,7 +18,7 @@ function chain(node, next) {
 }
 
 export function extensionGame(env, scope = {}) {
-    const G = gameGlobals(env), V = createNativeRecordViews(env);
+    const G = gameGlobals(env), V = recordViews(env);
     const u = G('u'), level = G('svl').level;
     const floorGrid = level.objects.address, pointerSize = env.ctypes.size('struct obj *');
     const installed = () => env.extensions.installed;
@@ -527,7 +526,9 @@ export function extensionGame(env, scope = {}) {
         return how === 'apply' && ['large box','chest'].includes(spec.like) ? 'box' : false;
     };
     // Bind each action once, then expose its asynchronous interface with optional recording.
-    function asyncActions(owner, actions) {
+    function asyncActions(owner, namespace, actions) {
+        for (const [name, op] of Object.entries(monsterEffects))
+            actions.monster[name] = effect(op).bind(null,namespace);
         actions.map = {...actions.map};
         actions.des = {...actions.des};
         for (const method of recordedAsyncActions) {
@@ -553,18 +554,12 @@ export function extensionGame(env, scope = {}) {
         }
         return actions;
     }
-    const actionsFor = (owner, namespace) => asyncActions(owner, {...api,
+    const actionsFor = (owner, namespace) => asyncActions(owner, namespace, {...api,
         monster:{
             transfer:effect('monsterTransfer').bind(null,owner,namespace),
             create:async (...args)=>effect('createMonster')(prepareMonster(namespace,...args)),
             current(id){const m=ownedMonster(namespace,id);return m?{...monster(m),hp:m.mhp,max_hp:m.mhpmax}:null;},
             inventory(id){return chain(ownedMonster(namespace,id)?.minvent,'nobj').map(object);},
-            name:effect('monsterName').bind(null,namespace),
-            anger:effect('monsterAnger').bind(null,namespace),
-            flee:effect('monsterFlee').bind(null,namespace),
-            take:effect('monsterTake').bind(null,namespace),
-            stow:effect('monsterStow').bind(null,namespace),
-            remove:effect('monsterRemove').bind(null,namespace),
         },
         passage,
         consume:effect('consume'),

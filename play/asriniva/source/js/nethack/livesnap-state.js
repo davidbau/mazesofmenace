@@ -11,6 +11,21 @@ export function distinct(values) {
     return new Set(values).size === values.length;
 }
 
+// Native object and monster IDs are positive unsigned integers. A zero
+// remnant ID is handled separately by the attached-monster reader.
+export function entityNumber(id, kind) {
+    if (typeof id !== 'string') return 0;
+    const n = Number(id.slice(kind.length + 1));
+    return Number.isInteger(n) && n > 0 && n <= 0xffffffff && id === kind + ':' + n ? n : 0;
+}
+
+// Membership strings and overview slots can outlive the room they named.
+export function roomIndex(id, count, label) {
+    const i = Number(id?.slice(5));
+    if (!Number.isInteger(i) || i < 0 || i >= count || id !== 'room:' + i) invalid(label);
+    return i;
+}
+
 export function invalid(reason) {
     throw TypeError('Invalid Livesnap ' + reason);
 }
@@ -31,7 +46,8 @@ export function sameJson(a, b) {
 // The version-1 schema also supplies choices whose order matches native indices.
 export const defs = schema.$defs;
 export const engravingTypes = defs.engravingContext.properties.type.enum;
-export { ruleset };
+export { ruleset, createNativeRecordViews as recordViews };
+export * as snap from './livesnap-extensions.js';
 export const enums = ruleset.enums;
 // Terrain, dungeon and transition masks use zero followed by one bit per choice.
 const masks = (...keys) => keys.map((key,i) => ({key, cValue:i ? 2 ** (i-1) : 0}));
@@ -52,6 +68,13 @@ const utf8Encoder = new TextEncoder();
 
 export function nativeLevel(env, id) {
     return env.levelAddresses.get(id) ?? invalid('level ID ' + id);
+}
+
+// A saved location is a ledger identity, independent of the hero's current branch.
+// Both zero and the invalidated digging sentinel (-1) mean no remembered level.
+export function transferLevel(env, location, row, key, writing) {
+    if (writing) [location.dnum,location.dlevel] = row[key] == null ? [0,0] : nativeLevel(env,row[key]);
+    else if (location.dlevel > 0) row[key] = 'level:'+env.resolve('ledger_no')(location.address);
 }
 
 export function decodeNativeText(bytes) {
@@ -170,6 +193,18 @@ export function writeNumber(c, field, value, key) {
     c[field] = typeof c[field] === 'bigint' ? BigInt(value) : Number(value);
     if (typeof value === 'string' ? BigInt(c[field]) !== BigInt(value) : Number(c[field]) !== value)
         invalidState(key + ' outside native range');
+}
+
+// Wire order starts at the head. Allocate tail first to preserve native list order.
+export function writeList(views, type, rows, fill, link='next') {
+    let head=0;
+    for(let i=(rows?.length??0)-1;i>=0;i--){
+        const node=views.allocate(type);
+        fill(node,rows[i],i);
+        node[link]=head;
+        head=node;
+    }
+    return head;
 }
 
 // Globals whose C record tag differs from their symbol.

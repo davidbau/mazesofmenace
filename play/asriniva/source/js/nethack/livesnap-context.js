@@ -1,6 +1,5 @@
-import * as snap from './livesnap-extensions.js';
 import { commandName, commandLookup } from './livesnap-options.js';
-import { onMap, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumIndex, enumKey, enums, gameGlobals } from './livesnap-state.js';
+import { snap, onMap, transferLevel, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumIndex, enumKey, enums, gameGlobals } from './livesnap-state.js';
 import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
 
@@ -84,6 +83,7 @@ function transferContextFields(env,G,c,s,writing) {
     scalars(G('gd'),s,'lastMonsterCorpseDestroyed:?disintegested',writing);
     scalars(G('iflags'),s,'deferredDecorPending:?defer_decor',writing);
     const b=G('gb');
+    transferLevel(env,c.digging.level,s.digging,'level',writing);
     coord(writing,c.digging.pos,s.digging,'position');
     coord(writing,c.engraving.pos,s.engraving,'position');
     if(writing && !s.lastHitPosition)b.bhitpos.x=b.bhitpos.y=0;
@@ -143,7 +143,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
     const initiator=G('gc').Cmd.extcmd_char&255;
     if(initiator!==env.promptKey())extensions[snap.promptKey]={byte:initiator};
     const c=G('svc').context, text=p=>env.memory.readString(Number(p.address??p));
-    const dig=c.digging, meal=c.victual, engr=c.engraving;
+    const meal=c.victual, engr=c.engraving;
     const activeLevel='level:'+env.resolve('ledger_no')(G('u').uz.address);
     const engravingText = text(engr.text);
     const out={jingle:text(c.jingle),heroMovesThisCycle:true,
@@ -173,7 +173,6 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
         out.startingPet='monster:'+c.startingpet_mid;
         out.startingPetSpecies=typeKey(env,'monster',c.startingpet_typ);
     }
-    if(dig.level.dlevel>0)out.digging.level='level:'+env.resolve('ledger_no')(dig.level.address);
     const lock=G('gx').xlock;
     if(lock.box||lock.door||lock.usedtime){
         const method=lock.picktyp<=1?{kind:'forcing',force:lock.picktyp?'blade':'blunt'}:
@@ -242,9 +241,8 @@ export function writeContext(env, global, entities, presentation) {
     selection.oldmoves=historicalCache || cachedMove===G('svm').moves ? cachedMove : 0n;
     selection.lev=0;
     if(selection.oldmoves && cache.monsterAlignmentCacheSpecialLevel){
-        const ledger=id(cache.monsterAlignmentCacheSpecialLevel);
         let level=G('svs').sp_levchn;
-        while(level && env.resolve('ledger_no')(level.dlevel.address)!==ledger)level=level.next;
+        while(level && 'level:'+env.resolve('ledger_no')(level.dlevel.address)!==cache.monsterAlignmentCacheSpecialLevel)level=level.next;
         if(!level)throw Error('Missing special level for monster alignment cache');
         selection.lev=level;
     }
@@ -283,9 +281,6 @@ export function writeContext(env, global, entities, presentation) {
     c.startingpet_typ=s.startingPetSpecies?typeIndex(env,'monster',s.startingPetSpecies):-1;
     if(s.jingle.includes('\0'))invalidState('jingle');
     env.memory.writeString(c.jingle.address,s.jingle);
-    const dig=c.digging;
-    if(s.digging.level)env.resolve('get_level')(dig.level.address,id(s.digging.level));
-    else{dig.level.dnum=0;dig.level.dlevel=0;}
     restoreTarget(c.tin,'tin',s.tin.object);
     if (c.spbook.delay > 0) invalidState('positive spellbook delay');
     restoreTarget(c.spbook,'book',s.spellbook.object);

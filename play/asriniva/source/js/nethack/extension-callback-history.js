@@ -1,13 +1,15 @@
+// These monster actions bind only the owner's namespace before the supplied arguments.
 export const monsterEffects = {
-    'monster.transfer': 'monsterTransfer', 'monster.remove': 'monsterRemove', 'monster.flee': 'monsterFlee', 'monster.stow': 'monsterStow',
-    'monster.create': 'createMonster', 'monster.take': 'monsterTake', 'monster.name': 'monsterName', 'monster.anger': 'monsterAnger',
+    name:'monsterName', anger:'monsterAnger', flee:'monsterFlee',
+    take:'monsterTake', stow:'monsterStow', remove:'monsterRemove'
 };
 
 export const recordedAsyncActions = ['step', 'shove', 'hurtle', 'moveObject', 'transfer', 'sendObject', 'consume', 'createObject', 'setLock', 'teleport', 'pline', 'yn', 'passage', 'map.reflect', 'map.unreflect',
-    'map.canSee', 'map.setDescription', 'map.setStructure', 'map.setTerrain', 'map.reveal', 'des.trap', ...Object.keys(monsterEffects)];
+    'map.canSee', 'map.setDescription', 'map.setStructure', 'map.setTerrain', 'map.reveal', 'des.trap', 'monster.transfer', 'monster.create',
+    ...Object.keys(monsterEffects).map(name => 'monster.' + name)];
 
 const replayable = new Set(['stateWrite','rn2','displayRn2','permuteRectangles','markPrize','trap',
-    ...Object.values(monsterEffects), ...recordedAsyncActions]);
+    'monsterTransfer', 'createMonster', ...Object.values(monsterEffects), ...recordedAsyncActions]);
 
 export function canReplayEffect(op) {
     return !op.failed && (replayable.has(op.name) || replayable.has('map.' + op.name));
@@ -18,7 +20,7 @@ export function canReplayEffect(op) {
 function stateValue(value) {
     if (typeof value === 'string') return ':' + value;
     if (!value || typeof value !== 'object') return value;
-    return Array.isArray(value) && !value.length ? '[]' : JSON.stringify(value);
+    return JSON.stringify(value);
 }
 
 const squareArguments = new Array(80 * 21).fill(undefined);
@@ -55,44 +57,47 @@ export function createCallbackHistory() {
     function shareScan({key, callback}) {
         const {calls} = callback;
         if (calls.length < 16 || typeof key !== 'string') return;
-        // Keep a short scan from displacing a full map scan for the same event.
-        key += ':' + Math.clz32(calls.length);
-        const sample = samples.get(key);
-        if (sample) {
+        const scans = samples.get(key) ?? [];
+        nextScan: for (const sample of scans) {
             // A conditional query can shift the rest of a scan. Store each
-            // matching run as [exclusive end, offset]. Bound realignment
-            // searches so unrelated scans still take linear time.
+            // matching run as [exclusive end, offset]. For frequent shifts, index
+            // the sample once for this comparison so unrelated scans stay linear.
             const changes = [];
-            let offset = 0, searches = 8;
+            let offset = 0, positions, misses = 0;
             for (let i = 0; i < calls.length;) {
-                if (calls[i] !== sample[i + offset] && searches-- > 0) {
-                    const match = sample.indexOf(calls[i]);
+                if (calls[i] !== sample[i + offset]) {
+                    if (++misses === 8) {
+                        positions = new Map();
+                        // Keep the first occurrence, as indexOf does, for repeated squares.
+                        for (let j = sample.length; j--;) positions.set(sample[j], j);
+                    }
+                    const match = positions ? positions.get(calls[i]) : sample.indexOf(calls[i]);
                     if (match >= 0) offset = match - i;
                 }
                 const start = i;
                 while (i < calls.length && calls[i] === sample[i + offset]) i++;
                 if (i > start) changes.push(i, offset);
                 else changes.push(calls[i++]);
+                if (changes.length > calls.length / 5) continue nextScan;
             }
-            if (changes.length === 2 && changes[0] === sample.length) {
-                callback.calls = sample;
-                bytes -= calls.length * 8;
-                return;
-            }
-            const saved = calls.length - changes.length;
-            if (saved >= Math.max(16, calls.length * 0.8)) {
+            bytes -= calls.length * 8;
+            if (changes.length === 2 && changes[0] === sample.length) callback.calls = sample;
+            else {
                 callback.calls = changes;
                 callback.shared = sample;
-                bytes -= saved * 8 - 40;
-                return;
+                bytes += changes.length * 8 + 40;
             }
+            return;
         }
-        // Only flat, already charged arrays become samples.
-        const slot = sample ? 0 : 64 + 2 * key.length;
-        if (bytes + slot <= limit) {
+        // Flat samples are already charged. Bound additional references per event.
+        if (!scans.length) {
+            const slot = 160 + 2 * key.length;
+            if (bytes + slot > limit) return;
             bytes += slot;
-            samples.set(key, calls);
+            samples.set(key, scans);
         }
+        if (scans.length === 4) scans.pop();
+        scans.unshift(calls);
     }
     function discard() {
         delete active?.callback;

@@ -2385,6 +2385,7 @@ function replmon(mtmp,mtmp2)
     (C.fmon = mtmp2);
     if (C.samePtr(C.u.ustuck, mtmp))
         set_ustuck(mtmp2);
+    C.nativeState?.updateTutorialPet?.(mtmp, mtmp2);
     if (C.samePtr(C.u.usteed, mtmp))
         (C.u.usteed = mtmp2);
     if (mtmp2.isshk)
@@ -2631,6 +2632,7 @@ function m_detach(mtmp,mptr,/* reflects mtmp->data _prior_ to mtmp's death */ du
         C.iflags.purge_monsters++;
     }
 
+    C.nativeState?.updateTutorialPet?.(mtmp);
     /* hero is thrown from his steed when it dies or gets genocided */
     if (C.samePtr(mtmp, C.u.usteed))
         C.dismount_steed(C.DISMOUNT_GENERIC);

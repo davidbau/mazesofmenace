@@ -1,13 +1,12 @@
-import * as snap from './livesnap-extensions.js';
 import { patternSpellings, savePattern } from './livesnap-menu-options.js';
 import cmdAbi from './command-abi.json' with {type:'json'};
-import { createNativeRecordViews } from './native/record-views.js';
-import { defs, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
+import { recordViews, snap, defs, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, gameGlobals } from './livesnap-state.js';
 
 // Option names from optlist.h and their fields in struct instance_flags.
 const rulePatternExtensions = {autopickupExceptions:snap.pickupPattern, messageRules:snap.messagePattern};
-const disclosures=['inventory','attributes','vanquished','genocided','conduct','overview'];
-const policyKeys='ny?+-#', policies=['prompt no','prompt yes','prompt choose order','always','never','always choose order'];
+// Native bytes in the order of the version-1 disclosure choices.
+const disclosures=defs.disclosurePolicy.required;
+const policyKeys='-+yn#?', policies=defs.disclosurePolicy.properties.inventory.enum;
 function transferDisclosure(bytes,policy,writing) {
     disclosures.forEach((key,n)=>{
         const i=writing ? policies.indexOf(policy[key]) : policyKeys.indexOf(String.fromCharCode(bytes[n]));
@@ -53,9 +52,7 @@ function keypadHistory(env,byte,layout,command,original,moved){
 const clearedMetaDigit=(env,byte,layout)=>layout!=='vi' && keypadDirections.includes(byte-128) && !env.alternateCommandBindings?.has(byte);
 const releasedMetaDigits=state=>state?.backups?.some(row=>row.byte!==178 && keypadDirections.includes(row.byte-128) && row.command==='nothing');
 const choices=defs.gameplayFlags.properties;
-const previousMessages=choices.previousMessageDisplay.enum, messageCodes=[115,99,102,114]; // s, c, f, r
 const layouts=choices.directionKeyLayout.enum.slice(2);
-const invertModes=choices.menuInvertBehavior.enum;
 const crashTextOptions = ['crash_email','crash_name'];
 
 export function readCrashOptions(env) {
@@ -143,7 +140,7 @@ export function menuToggles(env,{commandContext,history}) {
 }
 
 export function conditionRows(env,botl) {
-    const views=createNativeRecordViews(env), at=env.requireGlobal('condtests');
+    const views=recordViews(env), at=env.requireGlobal('condtests');
     return Array.from({length:botl.CONDITION_COUNT}, (_,i) =>
         views.record('struct condtests_t', at + i*botl.condtests_tSize));
 }
@@ -225,49 +222,24 @@ export function boundCommand(env, byte) {
     return visitBindings(env, (at,key,command) => commandName(env,command), byte);
 }
 
-// Native reset_commands keeps the commands hidden by movement keys until the layout changes.
+// LiveSnap rebuilds the list, including empty slots and movement backups.
+// Check the actual commands and parameters too before continuing private replay.
 export function undoKeyBindings(env, saved) {
     const base = env.requireGlobal('extcmdlist'), space = env.requireGlobal('cmd.update_rest_on_space.restonspace');
-    const directionSlots = () => new BigUint64Array(env.memory.buffer, env.requireGlobal('cmd.reset_commands.back_dir_cmd'), 24);
-    const underSpace = env.requireGlobal('cmd.update_rest_on_space.unrestonspace');
-    const cmd = gameGlobals(env)('gc').Cmd;
-    const nodes = saved ? new Map() : [];
-    let view = env.memory.view;
+    const index = p => !p ? 0 : p === space ? 1 : 2 + (p - base) / commandSize;
+    const backup = env.requireGlobal('cmd.reset_commands.back_dir_cmd');
+    const state = [gameGlobals(env)('gc').Cmd.extcmd_char];
+    for (let at = backup; at < backup + 24 * 8; at += 8)
+        state.push(index(env.memory.view.getUint32(at,true)));
+    state.push(index(env.memory.view.getUint32(env.requireGlobal('cmd.update_rest_on_space.unrestonspace'),true)));
     visitBindings(env, (at,byte,command,explicit,param) => {
-        if (!command && (explicit || param)) throw Error('Unexpected empty command binding');
-        if (saved) nodes.set(byte,{at,command});
-        else nodes.push(byte + (command ? 0 : 256) + (explicit ? 512 : 0));
+        state.push(byte, index(command), explicit, param && env.memory.readString(param));
     });
-    if (!saved) return {base, space, initiator: cmd.extcmd_char, directions: directionSlots().slice(),
-        order: new Uint16Array(nodes),
-        underSpace: env.memory.view.getUint32(underSpace, true), changes: [...(env.commandBindingChanges ?? [])]};
-    // cmd_from_func selects the first printable alias. Layout changes can also leave empty nodes.
-    let next = 0;
-    for (let i = saved.order.length - 1; i >= 0; --i) {
-        const entry = saved.order[i], key = entry & 255, empty = !!(entry & 256);
-        const node = nodes.get(key);
-        if (Boolean(node?.command) === empty) throw Error('Replay checkpoint changed command binding');
-        let p = node?.at;
-        if (!p) {
-            p = env.memory.calloc(1, cmdAbi.records.Cmd_bind.size);
-            if (!p) throw Error('Unable to restore empty command binding');
-            view = env.memory.view;
-            view.setUint8(p + bindAt.key, key);
-        }
-        nodes.delete(key);
-        view.setUint8(p + bindAt.userbind, Number(!!(entry & 512)));
-        view.setBigUint64(p + bindAt.next, BigInt(next), true);
-        next = p;
-    }
-    for (const {at:p,command} of nodes.values()) {
-        if (command) throw Error('Replay checkpoint added command binding');
-        env.memory.free(p);
-    }
-    cmd.cmdbinds = next;
-    cmd.extcmd_char = saved.initiator;
+    const bindings = JSON.stringify(state);
+    if (!saved) return {base, space, bindings, changes: [...(env.commandBindingChanges ?? [])]};
+    if (bindings !== saved.bindings) throw Error('Replay checkpoint changed command binding');
+    // Only the edit history still refers to the old command table.
     const relocate = p => !p ? 0 : p === saved.space ? space : base + (p - saved.base);
-    directionSlots().set(saved.directions.map(p => BigInt(relocate(Number(p)))));
-    env.memory.view.setBigUint64(underSpace, BigInt(relocate(saved.underSpace)), true);
     env.commandBindingChanges = new Map(saved.changes.map(([key, change]) =>
         [key, {...change, original: relocate(change.original), command: relocate(change.command)}]));
 }
@@ -287,30 +259,30 @@ function pairedLayoutKey(byte, before, after) {
 
 // Keypad run and rush share a byte. On release, the first backup determines
 // whether the second empty backup removes a node or inserts an empty one.
-function coveredSlot(env, byte, allowShared=false) {
+export function coveredSlot(env, byte, allowShared=false) {
     if (byte === 32) return env.requireGlobal('cmd.update_rest_on_space.unrestonspace');
     const start = env.requireGlobal('cmd.reset_commands.back_dir_key');
     const keys = env.memory.HEAPU8.subarray(start,start+24), slot = keys.indexOf(byte);
     return slot < 0 || !allowShared && keys.lastIndexOf(byte)!==slot ? 0 : env.requireGlobal('cmd.reset_commands.back_dir_cmd') + 8 * slot;
 }
 
+function classes(env,field) {
+    return Array.from(env.memory.readString(field.address),c=>enumKey('objectClass',c.charCodeAt(0)));
+}
+
 export function readOptions(env, extensions, toggles) {
     const G=gameGlobals(env), f=G('flags'), i=G('iflags');
     if(extensions && env.configuredSounds!==undefined && Boolean(i.sounds)!==(toggles?.sounds ?? env.configuredSounds))
         extensions[snap.soundOption]={enabled:Boolean(i.sounds)};
-    const text=a=>env.memory.readString(a.address);
-    const classes=a=>Array.from(text(a),c=>enumKey('objectClass',c.charCodeAt(0)));
     const out={suppressAlertsBefore:f.suppress_alert?
         [24n,16n,8n].map(n=>String(f.suppress_alert>>n&255n)).join('.'):'',
-        inventoryClassOrder:classes(f.inv_order),disclosurePolicy:{}};
+        inventoryClassOrder:classes(env,f.inv_order),disclosurePolicy:{}};
     transferOptions(G,f,i,out,false);
     if(i.num_pad)out.directionKeyLayout=layouts[i.num_pad_mode&3];
     else if(i.num_pad_mode&1)out.directionKeyLayout='vi with y-z swap';
-    if(i.menuinvertmode!==1)out.menuInvertBehavior=invertModes[i.menuinvertmode];
-    if(i.prevmsg_window!==messageCodes[0])out.previousMessageDisplay=previousMessages[messageCodes.indexOf(i.prevmsg_window)];
     if(!f.nopick_dropped)out.pickupDropped=true;
     if(i.altmeta)out.combineMetaEscape=true;
-    if(f.pickup_types[0])out.pickupClasses=classes(f.pickup_types);
+    if(f.pickup_types[0])out.pickupClasses=classes(env,f.pickup_types);
     function addRule(field,rule,action){
         const rows=out[field]??=[];
         const pattern=savePattern(env.memory.readString(rule.pattern),extensions,rulePatternExtensions[field],rows.length);
@@ -524,15 +496,20 @@ function transferOptions(G,f,i,out,writing) {
         if(writing)f[field]=enumIndex(group,out[key]);
         else out[key]=enumKey(group,f[field]);
     }
-    // These choices use registry order, with character codes for the two sort options.
-    for(const [key,field,codes] of [['vanquishedSort','vanq_sortmode'],['lootLetterStyle','lootabc'],
-        ['discoverySort','discosort','osca'],['lootSort','sortloot','nlf']]){
+    // The native sort and menu settings use registry indices or single-byte codes.
+    for(const [owner,key,field,codes] of [
+        [f,'vanquishedSort','vanq_sortmode'],[f,'lootLetterStyle','lootabc'],
+        [f,'discoverySort','discosort','osca'],[f,'lootSort','sortloot','nlf'],
+        [i,'menuInvertBehavior','menuinvertmode'],[i,'previousMessageDisplay','prevmsg_window','scfr']
+    ]){
+        const choice=choices[key], values=choice.enum??defs['enum_'+key].enum;
         if(writing){
-            const index=enums[key].findIndex(row=>row.key===out[key]);
-            f[field]=codes?codes.charCodeAt(index):index;
+            const index=values.indexOf(out[key]??choice.default);
+            owner[field]=codes?codes.charCodeAt(index):index;
         }else{
-            const index=codes?codes.indexOf(String.fromCharCode(f[field])):field==='lootabc'?Number(!!f[field]):f[field];
-            out[key]=enums[key][index].key;
+            const value=owner[field];
+            const index=codes?codes.indexOf(String.fromCharCode(value)):field==='lootabc'?Number(!!value):value;
+            if(values[index]!==choice.default)out[key]=values[index];
         }
     }
     scalars(f,out,`paranoidConfirmations:$paranoia_bits versionComponents:$versinfo autoUnlockActions:$autounlock
@@ -606,13 +583,14 @@ export function writeOptions(env,saved,extensions) {
             || saved.suppressAlertsBefore==='0.0.0')throw Error('Invalid Livesnap alert version');
         f.suppress_alert=parts.reduce((v,n,j)=>v|(BigInt(n)<<BigInt(24-j*8)),0n);
     }
-    for(const [a,keys] of [[f.inv_order,saved.inventoryClassOrder],[f.pickup_types,saved.pickupClasses??[]]]) {
-        keys.forEach((key,j)=>{a[j]=enumIndex('objectClass',key);});a[keys.length]=0;
-    }
+    // packorder fills omitted classes at option entry. A snapshot carries the full order.
+    const orderClasses=saved.inventoryClassOrder, initial=classes(env,f.inv_order);
+    if(orderClasses.length!==initial.length || !initial.every(key=>orderClasses.includes(key)))
+        throw TypeError('Invalid Livesnap inventory class order');
+    for(const [field,keys] of [[f.inv_order,orderClasses],[f.pickup_types,saved.pickupClasses??[]]])
+        env.memory.writeString(field.address,Uint8Array.from(keys,key=>enumIndex('objectClass',key)));
     const layout=layouts.indexOf(saved.directionKeyLayout);
     i.num_pad=Number(layout>=0);i.num_pad_mode=layout>=0?layout:Number(saved.directionKeyLayout==='vi with y-z swap');
-    i.menuinvertmode=invertModes.indexOf(saved.menuInvertBehavior??invertModes[1]);
-    i.prevmsg_window=messageCodes[previousMessages.indexOf(saved.previousMessageDisplay??previousMessages[0])];
     f.nopick_dropped=Number(!saved.pickupDropped);
     if('altmeta' in i)i.altmeta=Number(!!saved.combineMetaEscape);
     const call=(name,...args)=>env.resolve(name)(...args);
@@ -736,7 +714,7 @@ export function writeOptions(env,saved,extensions) {
             call('parseautocomplete',env.services.literal(command),Number(!!enabled));
         }
     }
-    const V=createNativeRecordViews(env);
+    const V=recordViews(env);
     for(const [name,owner,field,type,release] of [
             ['autopickupExceptions',G('ga'),'apelist','struct autopickup_exception','free_autopickup_exceptions'],
             ['messageRules',G('gp'),'plinemsg_types','struct plinemsg_type','msgtype_free']]){

@@ -1,14 +1,13 @@
-import { createNativeRecordViews } from './native/record-views.js';
 import { transferAppearance, typeIndex, typeKey } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
-import { distinct, coord, scalars, gameGlobals, writeNumber, invalidState, enums, enumKey, enumIndex, nativeLevel } from './livesnap-state.js';
+import { roomIndex, recordViews, defs, distinct, coord, scalars, gameGlobals, writeNumber, invalidState, enums, enumKey, enumIndex, transferLevel } from './livesnap-state.js';
 
 const attributes = ['strength', 'intelligence', 'wisdom', 'dexterity', 'constitution', 'charisma'];
-export const hungerCategories = ['satiated', 'not hungry', 'hungry', 'weak', 'fainting', 'fainted', 'starved'];
-const traps = ['none', 'bear trap', 'pit', 'web', 'lava', 'embedded in floor', 'buried ball'];
+export const hungerCategories = defs.hungerState.properties.category.enum;
+const traps = defs.heroTrapState.properties.kind.enum;
 export function transferHero(environment, saved, entities, suspended) {
     const { ctypes, memory, requireGlobal } = environment;
-    const views = createNativeRecordViews(environment);
+    const views = recordViews(environment);
     const global = gameGlobals(environment);
     const u = suspended ? views.record('struct you',environment.address(suspended.gmst_ubak)) : global('u');
     const writing = saved !== undefined;
@@ -36,8 +35,7 @@ export function transferHero(environment, saved, entities, suspended) {
         else if(!optional || c[field]>=0)out[key]=typeKey(environment,'monster',c[field]);
     }
     function level(c,key) {
-        if(writing)[c.dnum,c.dlevel]=saved[key]==null?[0,0]:nativeLevel(environment,saved[key]);
-        else if(c.dlevel)hero[key]='level:'+environment.resolve('ledger_no')(c.address);
+        transferLevel(environment,c,hero,key,writing);
     }
     coord(writing,u,hero,'position','ux','uy');
     coord(writing,u,hero,'previousPosition','ux0','uy0');
@@ -116,11 +114,9 @@ export function transferHero(environment, saved, entities, suspended) {
         if(writing){
             const rooms=hero.rooms[key]??[];
             if(rooms.length>=slots.length) throw Error('Unterminated Livesnap room membership '+key);
-            for(let i=0;i<slots.length;i++){
-                slots[i]=i<rooms.length ? Number(rooms[i].slice(5))+3 : 0;
-                if(i<rooms.length && (slots[i]<3 || rooms[i]!=='room:'+(slots[i]-3)))
-                    invalidState('room membership '+key);
-            }
+            // Signed byte membership with ROOMOFFSET 3.
+            for(let i=0;i<slots.length;i++)
+                slots[i]=i<rooms.length ? roomIndex(rooms[i],125,'room membership '+key)+3 : 0;
         }else {
             const rooms=[];for(let i=0;i<slots.length&&slots[i];i++)rooms.push('room:'+(slots[i]-3));
             if(rooms.length)hero.rooms[key]=rooms;
@@ -179,7 +175,9 @@ export function transferHero(environment, saved, entities, suspended) {
     function entityRef(target,key,node,pool) {
         if(!writing&&node){
             const id=pool==='monsters'?'monster:'+node.m_id:'object:'+node.o_id;
-            const part=pool==='monsters'||node.where===1?hero.level:'';
+            // A suspended rider stays on the entry level, but the pony travels with the live hero.
+            const part=suspended && key==='steed' ? 'level:'+environment.resolve('ledger_no')(global('u').uz.address)
+                : pool==='monsters'||node.where===1?hero.level:'';
             target[key]={$ref:part+'#/entities/'+pool+'/'+id};
         }
         if(!writing||!target[key])return 0;

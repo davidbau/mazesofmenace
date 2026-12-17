@@ -790,6 +790,8 @@ export function keepdogs(pets_only)
             mtmp.mcanmove = 1;
         }
         if (((C.monnear(mtmp, C.u.ux, C.u.uy) && C.levl_follower(mtmp))
+             /* Tutorial exit restores the rider's old coordinates before keepdogs. */
+             || C.samePtr(mtmp, C.u.usteed)
              /* the wiz will level t-port from anywhere to chase
                 the amulet; if you don't have it, will chase you
                 only if in range. -3. */

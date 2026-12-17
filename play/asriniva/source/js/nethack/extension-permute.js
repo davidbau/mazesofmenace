@@ -1,5 +1,4 @@
-import { gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
-import { createNativeRecordViews } from './native/record-views.js';
+import { recordViews, gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
 import { getMapDescription, setMapDescription } from './map-descriptions.js';
 import { glyphNumber } from './livesnap-glyph.js';
 
@@ -27,7 +26,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         !Number.isInteger(step)||step<1||step>79||(Object.hasOwn(options,'animationWeights')&&(Object.hasOwn(options,'animationStep')||!Array.isArray(weights)||
         !weights.length||weights.length>80||![...weights].every(w=>Number.isInteger(w)&&w>=1&&w<=79))))
         throw TypeError('Invalid map animation');
-    const G=gameGlobals(env), V=createNativeRecordViews(env), call=(name,...args)=>env.resolve(name)(...args);
+    const G=gameGlobals(env), V=recordViews(env), call=(name,...args)=>env.resolve(name)(...args);
     const level=G('svl').level, u=G('u');
     function shownLandmark(x,y,glyph,landmark){
         if(!landmark)return null;

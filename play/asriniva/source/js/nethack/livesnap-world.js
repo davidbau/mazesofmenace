@@ -1,13 +1,11 @@
-import * as snap from './livesnap-extensions.js';
 // World tables which remain mutable after NetHack initializes its ruleset.
-import { createNativeRecordViews } from './native/record-views.js';
 import { readCemetery, writeCemetery } from './livesnap-level.js';
-import { distinct, nativeSpelling, portableText, scalars, gameGlobals, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
+import { roomIndex, writeList, recordViews, snap, defs, distinct, nativeSpelling, portableText, scalars, gameGlobals, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
-const spellDirections = ['not applicable','non-directional','immediate','ray'];
-const weaponDirections = ['none','piercing','slashing','piercing and slashing','whacking',
-    'piercing and whacking','slashing and whacking','piercing, slashing, and whacking'];
+// Spell directions start at zero. Weapon strike bits share only the neutral slot.
+const directionKeys=defs.enum_objectDirection.enum;
+const spellDirections=directionKeys.slice(1,5), weaponDirections=[directionKeys[0],...directionKeys.slice(5)];
 
 function appearancePhrase(slot) {
     return slot.baseIndex == null ? (slot.defaultAppearance ?? slot.description) || null : null;
@@ -28,7 +26,7 @@ export function writeObjectDiscoveries(keys = [], disco, classBases) {
 }
 
 export function transferVitality(environment,vitals,progress,knowledge,writing) {
-    const views=createNativeRecordViews(environment), types=environment.extensionTypes?.groups;
+    const views=recordViews(environment), types=environment.extensionTypes?.groups;
     for (const species of types ? [...enums.monster,...types.monster] : enums.monster) {
         const vital = vitals[species.cIndex];
         const entry = writing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key]={});
@@ -48,7 +46,7 @@ export function transferVitality(environment,vitals,progress,knowledge,writing) 
 
 export function transferWorld(environment, saved, extensions) {
     const { ctypes, memory, requireGlobal } = environment;
-    const views = createNativeRecordViews(environment);
+    const views = recordViews(environment);
     const writing = saved !== undefined;
     const global = gameGlobals(environment);
     const world = saved ?? {
@@ -189,7 +187,7 @@ export function transferWorld(environment, saved, extensions) {
         (environment.extensionTypes?.find('artifact',progress.artifactDiscoveryOrder[i])?.cIndex ?? enumIndex('artifact',progress.artifactDiscoveryOrder[i])):0;
     else for(let i=0;i<artDiscovery.length && artDiscovery[i];i++)
         (progress.artifactDiscoveryOrder??=[]).push(environment.extensionTypes?.find('artifact',artDiscovery[i])?.key ?? enumKey('artifact',artDiscovery[i]));
-    const killer=global('svk').killer, formats=['killed by an','killed by','no prefix'];
+    const killer=global('svk').killer, formats=defs.delayedKiller.properties.format.enum;
     function transferKiller(raw, entry, key) {
         if (writing) {
             const bytes=saved.extensions?.[snap.killerBytes]?.[key];
@@ -200,10 +198,9 @@ export function transferWorld(environment, saved, extensions) {
     }
     if (writing) transferKiller(killer,progress.immediateKiller,'immediate');
     else if (killer.name[0]) progress.immediateKiller=transferKiller(killer,undefined,'immediate');
-    let delayedIndex=progress.delayedKillers?.length??0; // The reader prepends each node in reverse order.
-    chain(killer,'next','struct kinfo',progress.delayedKillers??[],(raw,entry)=>{
+    chain(killer,'next','struct kinfo',progress.delayedKillers,(raw,entry,index)=>{
         if (writing) {
-            transferKiller(raw,entry,--delayedIndex);
+            transferKiller(raw,entry,index);
             raw.id=enumIndex('property',entry.property);
         } else (progress.delayedKillers??=[]).push({...transferKiller(raw,undefined,entry-1),property:enumKey('property',raw.id)});
     });
@@ -362,18 +359,13 @@ export function transferWorld(environment, saved, extensions) {
     else dungeon.planeBubbleTraversal=memory.HEAPU8[bubble]?'forward':'reverse';
 
     function chain(group,field,type,ids,transfer){
-        if(writing){
-            group[field]=0;
-            for(const id of (ids ?? []).toReversed()){
-                const item=views.allocate(type);
-                item.next=group[field];group[field]=item;transfer(item,id);
-            }
-        } else {
+        if(writing)group[field]=writeList(views,type,ids,transfer);
+        else {
             let index=0;
             for(let item=group[field];item;item=item.next)transfer(item,++index);
         }
     }
-    const branchTypes=['stairs','no endpoint A','no endpoint B','portal'];
+    const branchTypes=defs.branchRecord.properties.type.enum;
     const branchPointers=new Map();
     chain(global('svb'),'branches','struct branch',dungeon.branchOrder,(b,index)=>{
         const id=writing?index:'branch:'+b.id;
@@ -446,9 +438,7 @@ export function transferWorld(environment, saved, extensions) {
             item.feat.msalign=altar.indexOf(wire.features.altarAlignment??null);
             item.feat.shoptype=wire.features.shopType==='untended'?13:wire.features.shopType?enumIndex('roomType',wire.features.shopType):0;
             for(const room of wire.rooms??[]){
-                const slot=Number(room.room?.slice(5));
-                if(room.room!=='room:'+slot || !Number.isInteger(slot) || slot<0 || slot>=item.msrooms.length)
-                    invalidState('overview room slot');
+                const slot=roomIndex(room.room,item.msrooms.length,'overview room slot');
                 scalars(item.msrooms[slot],room,'?seen ?untended',true);
             }
         } else {

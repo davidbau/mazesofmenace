@@ -1,5 +1,4 @@
-import { decodeNativeText, encodeNativeText, gameGlobals } from './livesnap-state.js';
-import { createNativeRecordViews } from './native/record-views.js';
+import { recordViews, decodeNativeText, encodeNativeText, gameGlobals } from './livesnap-state.js';
 
 export function resolveBranchLevel(env, owner, id) {
     const definition = env.extensions.installed.definitions.get(owner);
@@ -46,7 +45,7 @@ export function installPendingTransfer(env, saved) {
 }
 
 export function extensionTransfer(env) {
-    const G = gameGlobals(env), views = createNativeRecordViews(env);
+    const G = gameGlobals(env), views = recordViews(env);
     const hero = G('u');
     const call = (name, ...args) => env.resolve(name)(...args);
     function transfer(owner, id, message, at) {

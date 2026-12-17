@@ -1,6 +1,4 @@
-import * as snap from './livesnap-extensions.js';
-import { invalid, gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
-import { createNativeRecordViews } from './native/record-views.js';
+import { writeList, recordViews, snap, invalid, gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
 import lightAbi from './light-abi.json' with { type: 'json' };
 
 const maxTimerId = 0xffffffffffffffffn;
@@ -150,7 +148,7 @@ export function undoLightState(env, saved) {
 }
 
 export function readQueues(env,levelId,data,levelOnly) {
-    const G=gameGlobals(env),V=createNativeRecordViews(env),timers={},timerQueue=[],lights=[];
+    const G=gameGlobals(env),V=recordViews(env),timers={},timerQueue=[],lights=[];
     function owner(kind,id){
         if(data.levelEntities[kind]?.[id])return levelId;
         if(levelOnly||data.globalEntities[kind]?.[id])return 'global';
@@ -192,11 +190,9 @@ export function readQueues(env,levelId,data,levelOnly) {
 }
 
 export function installQueues(env,global,level,actors,{timers,timerQueue,lights}) {
-    const G=gameGlobals(env),{allocate}=createNativeRecordViews(env);
-    let head=0;
-    for(const id of timerQueue.toReversed()){
+    const G=gameGlobals(env),views=recordViews(env);
+    G('gt').timer_base=writeList(views,'struct fe',timerQueue,(p,id)=>{
         const t=timers[id];
-        const p=allocate('struct fe');
         p.tid=BigInt(t.id.slice(6));p.timeout=BigInt(t.deadline);p.kind=enumIndex('timerKind',t.kind);p.func_index=enumIndex('timerAction',t.action);
         if(t.kind==='level')p.arg.a_long=(BigInt(t.target.position[0])<<16n)|BigInt(t.target.position[1]);
         else {
@@ -204,20 +200,15 @@ export function installQueues(env,global,level,actors,{timers,timerQueue,lights}
             if(!obj)throw Error('Missing target of '+id);
             p.arg.a_void=obj.address;
         }
-        p.next=head;head=p;
-    }
-    G('gt').timer_base=head;
-    head=0;
-    for(const ref of lights.toReversed()){
+    });
+    G('gl').light_base=writeList(views,'struct ls_t',lights,(p,ref)=>{
         const [scope,id]=ref.$ref.split('#/entities/lightSources/');
-        const light=(scope?level:global).entities.lightSources[id],p=allocate('struct ls_t');
+        const light=(scope?level:global).entities.lightSources[id];
         const mon=light.heroAttached||light.target.$ref.includes('/monsters/');
         const actor=light.heroAttached?G('gy').youmonst:(mon?actors.monsters:actors.objects).get(light.target.$ref.split('/').at(-1));
         if(!actor)throw Error('Missing target for '+id);
         p.type=mon?2:1;p.id.a_void=actor.address;p.range=light.radius;
         const coord=name=>env.ctypes.fieldAddress('struct ls_t',p.address,name);
         env.resolve(mon?'get_mon_location':'get_obj_location')(actor.address,coord('x'),coord('y'),0);
-        p.next=head;head=p;
-    }
-    G('gl').light_base=head;
+    });
 }

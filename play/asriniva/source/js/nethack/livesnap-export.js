@@ -1,5 +1,4 @@
-import * as snap from './livesnap-extensions.js';
-import { readPendingRegions, resolveRegionAttachments } from './livesnap-regions.js';
+import { readPendingRegions } from './livesnap-regions.js';
 import { readPendingTransfer } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
@@ -10,7 +9,7 @@ import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
 import { levelAddress, readEntities } from './livesnap-entities.js';
-import { delayedShapeChanges,gameGlobals,readRng } from './livesnap-state.js';
+import { snap, delayedShapeChanges,gameGlobals,readRng } from './livesnap-state.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
@@ -56,7 +55,7 @@ export function exportLivesnap(program,config,options) {
     return JSON.parse(serializeLivesnap(program,config,options));
 }
 
-export function serializeLivesnap(program,config,{inputSequence=0,screen,omitInactive}={}) {
+export function serializeLivesnap(program,config,{inputSequence=0,screen,share}={}) {
     const emptyEntityExtras = [];
     const env=program.environment,G=gameGlobals(env), f=G('flags');
     const extensions={};
@@ -67,7 +66,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     const parts=new Map(env.livesnapLevels);
     parts.set(levelId,level);
     for(const part of parts.values())if(part instanceof Error)throw part;
-    resolveRegionAttachments(parts,data.globalEntities);
     const overviewFallbacks = [];
     for(const part of parts.values()){
         const memory=world.knowledge.levelOverview[part.levelId];
@@ -108,10 +106,13 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
         if (options.opt_initial!==options.opt_from_file)
             (extensions[snap.configOptions] ??= {names:configOptions}).initial=Boolean(options.opt_initial);
     }
-    if (env.configuredCrashOptions) {
-        const changes=Object.entries(readCrashOptions(env)).filter(([key,value])=>value!==env.configuredCrashOptions[key]);
-        if (changes.length) extensions[snap.crashOptions]=Object.fromEntries(changes);
+    function overrides(key,read,initial,changes) {
+        if (!initial) return;
+        const entries=Object.entries(read(env)).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
+        if (entries.length) extensions[key]=Object.fromEntries(entries);
     }
+    overrides(snap.crashOptions,readCrashOptions,env.configuredCrashOptions);
+    if (f.debug) overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
     if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
         extensions[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
     if(env.configuredMapOptions){
@@ -126,10 +127,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
             || (toggles ? pending : (pending || extensions[snap.covered]
                 || global.gameplayFlags.commandBindings?.some(b=>b.command.startsWith('toggle(')))
                 && Object.keys(state).some(k=>state[k]!==initial[k]))) extensions[snap.mapOptions]=state;
-    }
-    if (f.debug && env.configuredWizardOptions) {
-        const overrides = Object.entries(readWizardOptions(env)).filter(([name,value]) => value !== (toggles?.[name] ?? env.configuredWizardOptions[name]));
-        if (overrides.length) extensions[snap.wizardOptions] = Object.fromEntries(overrides);
     }
     if (overviewFallbacks.length) global.extensions[snap.overviewFallback] = {levels:overviewFallbacks.sort()};
     const suspension=transferTutorialSuspension(env,undefined,data);
@@ -161,29 +158,59 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     if (env.pendingExtensionTransfer) global.extensions[snap.transfer] = readPendingTransfer(env);
     const pendingRegions = readPendingRegions(env,G);
     if (pendingRegions) global.extensions[snap.pendingRegions] = pendingRegions;
-    const requirements=new Set();
-    for(const part of [global,...parts.values()]){
-        for(const key of Object.keys(part.extensions??{}))requirements.add(key);
-        for(const object of Object.values(part.entities.objects??{})){
-            for(const key of Object.keys(object.extensions??{}))requirements.add(key);
-            for(const key of Object.keys(object.extra.attachedMonster?.extensions??{}))requirements.add(key);
+    const requirements=new Set(), documents={};
+    function collect(row) {
+        for(const key of Object.keys(row?.extensions??{}))requirements.add(key);
+    }
+    // Replay can rebuild the cache in a different visit order.
+    const all=[global,...manifest.levels.map(l=>parts.get(l.levelId))];
+    for(const part of all){
+        collect(part);
+        let entities;
+        for(const kind of ['objects','monsters','engravings','regions']){
+            const rows=part.entities[kind];
+            for(let row of Object.values(rows??{})){
+                if(kind==='objects')collect(row.extra.attachedMonster);
+                const ref=row.leashedMonster?.$ref ?? row.attachment?.monster?.$ref;
+                const id=ref?.split('/').at(-1) ?? row.extensions?.[snap.absentMonster]?.monster;
+                if(id){
+                    const owner=all.find(p=>p.entities.monsters?.[id]);
+                    const target=owner && (owner===part?'':owner.partId)+'#/entities/monsters/'+id;
+                    // The monster may have moved independently of a cached level.
+                    if(target!==ref){
+                        entities??={...part.entities};
+                        if(entities[kind]===rows)entities[kind]={...rows};
+                        row=entities[kind][row.id]=structuredClone(row);
+                        if(kind==='objects'){
+                            if(target)row.leashedMonster={$ref:target};
+                            else {
+                                delete row.leashedMonster;
+                                (row.unmodeledState??={}).corpsenm=Number(id.slice(8))|0;
+                            }
+                        }else if(target){
+                            row.attachment={kind:'monster',monster:{$ref:target}};
+                            if(row.extensions){
+                                delete row.extensions[snap.absentMonster];
+                                if(!Object.keys(row.extensions).length)delete row.extensions;
+                            }
+                        }else{
+                            row.attachment={kind:'none'};
+                            (row.extensions??={})[snap.absentMonster]={monster:id};
+                        }
+                    }
+                }
+                collect(row);
+            }
         }
-        for(const kind of ['monsters','engravings','regions'])
-            for(const entity of Object.values(part.entities[kind]??{}))
-                for(const key of Object.keys(entity.extensions??{}))requirements.add(key);
+        const doc=entities?{...part,entities}:part;
+        documents[part.partId]=share && part!==global && part!==level ? share(part.partId,doc) : doc;
     }
     if(requirements.size)manifest.requirements=[...requirements].sort();
     const launch={seed:config.seed,datetime:config.datetime,nethackrc:config.nethackrc,tzOffset:config.tzOffset??0};
     for(const name of ['unix_username','configfile_path'])if(config[name]!==undefined)launch[name]=config[name];
     const modules=env.extensions?.enabledConfig();
     if(modules?.length)launch.jsModules=modules;
-    // A replay can rebuild the level cache in a different visit order.
-    const documents={global};
-    for (const {levelId:id} of manifest.levels) {
-        const part=parts.get(id);
-        documents[id]=id!==levelId && omitInactive?.(id,part) ? null : part;
-    }
     documents.presentation=presentation;
-    return JSON.stringify({format:'mazes-phase2-session-3',config:launch,settings:{historyEnabled:env.undoOptions().enabled},
+    return JSON.stringify({format:'mazes-phase2-session-3',config:share ? share('config',launch) : launch,settings:{historyEnabled:env.undoOptions().enabled},
         game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:documents}});
 }

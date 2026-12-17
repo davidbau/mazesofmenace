@@ -1,6 +1,5 @@
 // Native type catalogs share the allocation and record layouts used by gameplay.
-import { createNativeRecordViews } from './native/record-views.js';
-import { enums, enumIndex, gameGlobals } from './livesnap-state.js';
+import { recordViews, enums, enumIndex, gameGlobals } from './livesnap-state.js';
 import { namedMapColor } from './map-descriptions.js';
 
 const attacks = { claw:1,bite:2,kick:3,butt:4,touch:5,sting:6,hug:7,spit:10,breath:12,gaze:15,tentacle:16,weapon:254 };
@@ -56,7 +55,7 @@ function modifyMonster(mon, spec) {
 export function installNativeTypes(env) {
     const installed=env.extensions?.installed, state=installed?.identities;
     if(!state?.modules.length || env.extensionTypes)return;
-    const views=createNativeRecordViews(env), G=gameGlobals(env);
+    const views=recordViews(env), G=gameGlobals(env);
     const groups={object:[],monster:[],artifact:[]}, names={}, types={};
     function record(global,kind,index){
         const base=env.requireGlobal(global), width=env.ctypes.size(kind);

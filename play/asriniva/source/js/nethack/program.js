@@ -81,12 +81,19 @@ export function createStandaloneProgram({
     const commandInput = {
         reading: false,
         keysRead: 0,
-        suspendCount(error, resume) {
-            if (error !== env.lineInputExhausted) return;
-            env.resumeCountInput = () => {
-                env.resumeCountInput = undefined;
-                return turn.environment.nativeTurn(resume);
-            };
+        readCount(read, resume) {
+            const before = this.keysRead;
+            try { return read(); }
+            catch (error) {
+                // An interrupted multi-key read must replay its consumed prefix.
+                if (error === env.lineInputExhausted && this.keysRead === before) {
+                    env.resumeCountInput = () => {
+                        env.resumeCountInput = undefined;
+                        return turn.environment.nativeTurn(resume);
+                    };
+                }
+                throw error;
+            }
         }
     };
     env.enableTerminalInput(layouts, { readKey: () => {

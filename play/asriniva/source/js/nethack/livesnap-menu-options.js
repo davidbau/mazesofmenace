@@ -1,5 +1,4 @@
-import * as snap from './livesnap-extensions.js';
-import { defs, portableText, textSpelling, encodeNativeText, gameGlobals } from './livesnap-state.js';
+import { snap, defs, portableText, textSpelling, encodeNativeText, gameGlobals } from './livesnap-state.js';
 
 import { colornames, attrnames } from '../ported/coloratt.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};

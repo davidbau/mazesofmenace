@@ -1,16 +1,65 @@
-import * as snap from './livesnap-extensions.js';
-import { onMap, distinct, ruleset, defs, invalid, sameJson } from './livesnap-state.js';
+import { snap, entityNumber, onMap, distinct, ruleset, defs, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, viDirections, keypadDirections, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
 import { validateEngravingBytes } from './livesnap-level.js';
+import { pendingRegionTypes } from './livesnap-regions.js';
+import { isObject as object } from './extension-loader.js';
 
 const own = Object.hasOwn;
+export const range = (n,min,max) => Number.isInteger(n) && n >= min && n <= max;
+export const coordxy = n => range(n,-32768,32767);
+export function check(test, message) {
+    if (!test) throw new TypeError('Invalid Livesnap: ' + message);
+}
+export function closed(value, required, optional = []) {
+    return object(value) && required.every(key => own(value, key)) &&
+        Object.keys(value).every(key => required.includes(key) || optional.includes(key));
+}
+
+function validatePendingRegions(saved) {
+    check(closed(saved,['regions']) &&
+        Array.isArray(saved.regions) && saved.regions.length > 0, 'pending level regions');
+    // levregion_add retains signed coordxy values. Placement clamps them only when the level is built.
+    const bounds = r => Array.isArray(r) && r.length === 4 && [...r].every(coordxy);
+    for (const row of saved.regions) {
+        check(closed(row,['type','region'],['exclude','name','padding']) &&
+            pendingRegionTypes.includes(row.type) && bounds(row.region) && (!own(row,'exclude') || bounds(row.exclude)) &&
+            (!own(row,'padding') || coordxy(row.padding)) &&
+            (!own(row,'name') || (typeof row.name === 'string' && !row.name.includes('\0'))), 'pending level region');
+    }
+}
+
+function validateMapDescriptions(data) {
+    check(closed(data, ['descriptions']) &&
+        Array.isArray(data.descriptions) && data.descriptions.length > 0, 'map descriptions');
+    let previous = -1;
+    for (const row of data.descriptions) {
+        check(closed(row, ['position','text'], ['glyph','color']) &&
+            Array.isArray(row.position) && row.position.length === 2 &&
+            (!own(row, 'glyph') || typeof row.glyph === 'string') &&
+            (!own(row, 'color') || typeof row.color === 'string'), 'map description row');
+        const [x,y] = row.position, index = y * 80 + x;
+        check(range(x,1,79) && range(y,0,20) && index > previous, 'map description position or order');
+        previous = index;
+    }
+}
+
 const supported = new Set(Object.values(snap));
-const globalOnly = [snap.timerIds, snap.killerBytes, snap.stylusBytes, snap.bindingBytes,
-    snap.messagePattern, snap.pickupPattern, snap.fruitBytes, snap.wishBytes, snap.messageBytes,
-    snap.annotationBytes, snap.typeBytes, snap.alignmentCache, snap.emptyExtras, snap.pendingRegions,
-    snap.overviewFallback];
+const textLabels = new Map([
+    [snap.fruitBytes,'fruit name bytes'], [snap.wishBytes,'wish history bytes'],
+    [snap.killerBytes,'killer name bytes'], [snap.messageBytes,'message history bytes'],
+    [snap.annotationBytes,'level annotation bytes'], [snap.typeBytes,'object type name bytes'],
+    [snap.cemeteryBytes,'cemetery text bytes']
+]);
+const flagOptions = new Map([
+    [snap.terrain,['terrain placement flags',['initialized','icedPools']]],
+    [snap.travelCursor,['travel cursor',['active']]],
+    [snap.soundOption,['sound option',['enabled']]],
+    [snap.ttyOptions,['tty options',['nullPadding']]],
+    [snap.mapOptions,['map options',['backgroundColors','pendingRedraw','pendingGlyphReset'],mapOptionFields]],
+    [snap.wizardOptions,['wizard options',[],wizardOptionFields]]
+]);
 const optionalTtyExtensions = [snap.statusLiterals, snap.moreKey, snap.recall, snap.overlapRow, snap.menuPatternBytes, snap.statusBytes, snap.inactiveRow, snap.statusHighlights, snap.displayedGold, snap.displayedPower, snap.ttyMap];
 const {objectWornMask, monsterAggregateFlags} = ruleset.bitsets;
 const objectMask = BigInt(objectWornMask.allowedMask);
@@ -26,6 +75,7 @@ const equipmentMask = heroMask | monsterMask;
 function validateHero(hero, parts, travel) {
     const {objects} = parts.global.entities;
     const {active, stuckTo} = hero.swallowing, steed = hero.riding.steed;
+    if ((hero.trap.remainingTurns === 0) !== (hero.trap.kind === 'none')) invalid('hero trap duration');
     if (active && !stuckTo) invalid('missing swallower');
     if (active && steed) invalid('mounted while swallowed');
     // Ordinary grabs can be adjacent. Engulfing puts both actors on one square.
@@ -33,7 +83,9 @@ function validateHero(hero, parts, travel) {
     if (sharedSquare) {
         const [level,id] = sharedSquare.$ref.split('#/entities/monsters/');
         const monster = parts[level]?.entities.monsters?.[id];
-        if (level !== hero.level || monster?.placement !== 'floor' || !sameJson(monster.position,hero.position))
+        const travelingSteed = steed && hero !== parts.global.hero;
+        if (level !== (travelingSteed ? parts.global.hero.level : hero.level) || monster?.placement !== 'floor'
+            || (!travelingSteed && !sameJson(monster.position,hero.position)))
             invalid(active ? 'swallower placement' : 'steed placement');
     }
     const {reserved1, reserved2, reserved3, reserved4} = hero.conduct;
@@ -108,11 +160,8 @@ function compile(types = []) {
             if(kinds)return value=>check(value) && kinds.includes(value.$ref.split('/')[2]);
             const historical=node['x-livesnap-historicalKind'];
             if(historical){
-                const pattern=new RegExp('^'+historical.slice(0,-1)+':([1-9][0-9]{0,9})$');
-                return value=>{
-                    const match=typeof value==='string' && pattern.exec(value);
-                    return !!match && Number(match[1])<=0xffffffff && check(value);
-                };
+                const kind=historical.slice(0,-1);
+                return value=>!!entityNumber(value,kind);
             }
             return check;
         }
@@ -125,7 +174,7 @@ function compile(types = []) {
         // Version 1 uses single types. Every integer has both bounds and
         // the only number schema is an unrestricted module JSON value.
         const {type,minimum,maximum,minLength,maxLength}=node;
-        if(type==='integer')tests.push(v=>Number.isInteger(v) && v>=minimum && v<=maximum);
+        if(type==='integer')tests.push(v=>range(v,minimum,maximum));
         else if(type==='number')tests.push(Number.isFinite);
         else if(type==='array'){
             const item=validator(node.items), unique=node.uniqueItems && uniqueItems(node.items);
@@ -243,7 +292,7 @@ export function validateReferences(manifest,parts) {
     const fruitIds = new Set();
     for (const {id} of global.staticOverlays.fruits ?? []) {
         const number = Number(id.slice(6));
-        if (!Number.isInteger(number) || number < 1 || number > 127 || id !== 'fruit:' + number || fruitIds.has(id))
+        if (!range(number,1,127) || id !== 'fruit:' + number || fruitIds.has(id))
             invalid('fruit identity ' + id);
         fruitIds.add(id);
     }
@@ -281,66 +330,175 @@ export function validateReferences(manifest,parts) {
     if(!onMap(parts.global.hero.position))invalid('hero position');
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))invalid('timer position '+timer.id);
-    function checkKitExtensionOwner(value,owner,part) {
-        if (own(value,snap.absentMonster)) {
-            const state=value[snap.absentMonster], id=state?.monster;
-            if (part.entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
-                || typeof id!=='string' || !/^monster:[1-9]\d*$/.test(id) || Number(id.slice(8))>0xffffffff
+    const overview=global.knowledge.levelOverview ?? {};
+    function checkText(key,raw,part,label) {
+        check(object(raw) && Object.keys(raw).length, label);
+        const fruit=key===snap.fruitBytes;
+        for (const [id,bytes] of Object.entries(raw)) {
+            let name, limit;
+            if (key===snap.cemeteryBytes) {
+                const match=/^(level:[1-9]\d*):(0|[1-9]\d*):(who|deathReason)$/.exec(id);
+                check(match, label);
+                const [,levelId,i,field]=match;
+                const entries=part===global ? overview[levelId]?.finalRestingPlaces : part.entities.cemetery;
+                check(part===global ? !global.extensions?.[snap.overviewFallback]?.levels?.includes(levelId)
+                    : part.levelId===levelId, label);
+                name=entries?.[i]?.[field];
+                limit=field==='who' ? 49 : 101;
+            } else if (key===snap.killerBytes) {
+                name=id==='immediate' ? global.progress.immediateKiller?.name
+                    : /^(0|[1-9]\d*)$/.test(id) && global.progress.delayedKillers?.[id]?.name;
+                limit=256;
+            } else if (fruit) {
+                name=id==='preferred' ? global.player.fruitName : global.staticOverlays.fruits?.find(f=>f.id===id)?.name;
+                limit=32;
+            } else if (key===snap.typeBytes) {
+                name=global.knowledge.objectTypeKnowledge[id]?.userName;
+                limit=63;
+            } else if (key===snap.annotationBytes) {
+                name=overview[id]?.customName;
+                limit=256;
+            } else if (key===snap.wishBytes) {
+                name=/^(0|[1-9][0-9]?)$/.test(id) && global.history.wishHistory?.[id];
+                limit=256;
+            } else {
+                const entry=/^(messages|gameLog):(0|[1-9][0-9]*)$/.exec(id);
+                if (entry) name=global.history[entry[1]]?.[entry[2]]?.text;
+                else if (id==='pendingMessage') name=global.history.pendingMessage?.text;
+                else if (id==='repeatSuppressionMessage') name=global.history.repeatSuppressionMessage;
+                limit=entry?.[1]==='gameLog' ? 512 : id==='repeatSuppressionMessage' ? 256 : 300;
+            }
+            // Fruit and farlook use context-dependent spellings checked during restore.
+            const contextual = fruit || (key===snap.messageBytes && name?.startsWith?.('\uFFFD        '));
+            check(typeof name==='string' && name.includes('\uFFFD') && !name.includes('\0')
+                && textSpelling(bytes,name,limit,contextual ? '' : undefined), label);
+        }
+    }
+    function checkExtension(key,state,owner,part) {
+        if (!supported.has(key)) {
+            if (owner !== manifest || manifest.requirements?.includes(key)) invalid('unsupported extension ' + key);
+            return;
+        }
+        if (owner === manifest) invalid('manifest extension owner');
+        if (optionalTtyExtensions.includes(key)) {
+            if (owner !== parts.presentation) invalid('tty presentation owner');
+            return;
+        }
+        requirements.add(key);
+        const entities=part.entities;
+        switch (key) {
+        case snap.absentMonster: {
+            const id=state?.monster;
+            if (entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
+                || !entityNumber(id,'monster')
                 || Object.keys(state).length!==1 || Object.values(parts).some(p=>p.entities?.monsters?.[id]))
                 invalid('absent region monster');
+            return;
         }
-        for (const key of Object.keys(value)) {
-            if (!supported.has(key)) {
-                if (owner !== manifest || manifest.requirements?.includes(key)) invalid('unsupported extension ' + key);
-                continue;
+        case snap.engravingBytes:
+            if (entities?.engravings?.[owner.id]!==owner) invalid('engraving text bytes owner');
+            return validateEngravingBytes(owner);
+        case snap.saddleHistory:
+        case snap.objectBytes:
+            if (entities?.objects?.[owner.id]!==owner)
+                invalid(key===snap.saddleHistory?'saddle carrier history owner':'object name bytes owner');
+            return;
+        case snap.customerBytes:
+        case snap.monsterBytes:
+            if (key===snap.customerBytes && !owner.extra?.shopkeeper) invalid('shop customer name bytes owner');
+            if (entities?.monsters?.[owner.id]!==owner
+                && !Object.values(entities?.objects??{}).some(obj=>obj.extra.attachedMonster===owner))
+                invalid('monster name bytes owner');
+            return;
+        case snap.reflection:
+            if (owner!==parts[manifest.currentLevel] || !global.extensions?.[snap.modules])
+                invalid('reflection backing owner');
+            return;
+        case snap.descriptions:
+            check(owner===part && owner.format==='nethack-livesnap-level-1','map descriptions extension owner');
+            return validateMapDescriptions(state);
+        case snap.cemeteryBytes:
+            if (owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
+                invalid('cemetery text bytes owner');
+            return checkText(key,state,part,textLabels.get(key));
+        }
+        // All remaining capabilities describe the global document.
+        if (owner!==global) invalid(key===snap.transfer?'pending hero transfer owner':'global extension owner');
+        checkGlobal(key,state);
+    }
+    function checkGlobal(key,state) {
+        if (textLabels.has(key)) return checkText(key,state,global,textLabels.get(key));
+        if (key===snap.pendingRegions) return validatePendingRegions(state);
+        if (key===snap.alignmentCache) {
+            const context=global.commandContext;
+            check(closed(state, ['monsterAlignmentCacheMove'], ['monsterAlignmentCacheSpecialLevel'])
+                && typeof state.monsterAlignmentCacheMove === 'string' && /^[1-9][0-9]{0,18}$/.test(state.monsterAlignmentCacheMove)
+                && (!own(state, 'monsterAlignmentCacheSpecialLevel') || Object.values(global.dungeon.specialLevels ?? {})
+                    .some(level => level.level === state.monsterAlignmentCacheSpecialLevel))
+                && !BigInt(context.monsterAlignmentCacheMove ?? 0) && !context.monsterAlignmentCacheSpecialLevel,
+                'tutorial alignment cache');
+            const cached = BigInt(state.monsterAlignmentCacheMove), move = BigInt(global.time.moves), suspension = global.tutorial?.suspension;
+            check(cached <= 0x7fffffffffffffffn && cached !== move && (cached > move || (suspension && cached >= BigInt(suspension.moves))),
+                'unreachable tutorial alignment cache move');
+            return;
+        }
+        if (key===snap.emptyExtras || key===snap.overviewFallback) {
+            const extras=key===snap.emptyExtras, field=extras?'entities':'levels', ids=state?.[field];
+            check(closed(state,[field]) && Array.isArray(ids) && ids.length && distinct(ids),
+                extras?'empty entity extras':'overview cemetery levels');
+            if (extras) {
+                for (const id of ids) {
+                    check(typeof id === 'string' && /^(object|monster):(0|[1-9][0-9]*)$/.test(id), 'empty extra identity');
+                    const [kind, number] = id.split(':');
+                    const row = Object.values(parts).find(p => p.entities?.[kind+'s']?.[id])?.entities[kind+'s'][id];
+                    check(Number(number) <= 0xffffffff && row && Object.values(row.extra).every(v => v == null) &&
+                        row.appearance?.fruit == null && row.appearance?.altarAlignment == null &&
+                        row.appearance?.objectSpecies == null, 'empty extra owner');
+                }
+            } else for (const id of ids) {
+                const graves = parts[id]?.entities?.cemetery, places = overview[id]?.finalRestingPlaces;
+                check(typeof id === 'string' && Array.isArray(graves) && places?.length === graves.length &&
+                    graves.every((g,i) => g.who === places[i].who && g.deathReason === places[i].deathReason &&
+                        g.deathDatetime === places[i].deathDatetime && !!g.known === !!places[i].known &&
+                        g.position.every((n,j) => n === places[i].position[j])), 'overview cemetery fallback');
             }
-            if (owner === manifest) invalid('manifest extension owner');
-            if (optionalTtyExtensions.includes(key)) {
-                if (owner !== parts.presentation) invalid('tty presentation owner');
-            } else requirements.add(key);
+            return;
         }
-        if (owner !== global && globalOnly.some(key => own(value,key))) invalid('global extension owner');
-        if(own(value,snap.promptKey)){
-            const state=value[snap.promptKey],byte=state?.byte;
-            if(owner!==global || !Number.isInteger(byte) || byte<0 || byte>255 || Object.keys(state).length!==1)
+        const flags=flagOptions.get(key);
+        if (flags) {
+            const [label,required,optional]=flags;
+            if ((key===snap.wizardOptions && !global.gameplayFlags.debugMode)
+                || !state || !Object.keys(state).length || !required.every(k=>own(state,k))
+                || !Object.entries(state).every(([k,v])=>typeof v==='boolean' && (required.includes(k) || optional && own(optional,k))))
+                invalid(label);
+            return;
+        }
+        if (key===snap.promptKey){
+            const byte=state?.byte;
+            if(!range(byte,0,255) || Object.keys(state).length!==1)
                 invalid('extended command prompt key');
-        }
-        if (own(value,snap.trapSetting)) {
-            const setting=value[snap.trapSetting], id=setting?.object;
+        } else if (key===snap.trapSetting) {
+            const id=state?.object;
             const tool=global.entities.objects?.[id] ?? parts[manifest.currentLevel].entities.objects?.[id];
-            if (owner!==global || typeof id!=='string' || (tool?.type!=='beartrap' && tool?.type!=='land mine')
-                || !Array.isArray(setting.position) || setting.position.length!==2 || !setting.position.every(Number.isInteger)
-                || !onMap(setting.position) || !Number.isInteger(setting.remainingTurns)
-                || setting.remainingTurns<0 || setting.remainingTurns>14 || typeof setting.forceBungle!=='boolean'
-                || Object.keys(setting).length!==4)
+            if (typeof id!=='string' || (tool?.type!=='beartrap' && tool?.type!=='land mine')
+                || !Array.isArray(state.position) || state.position.length!==2 || !state.position.every(Number.isInteger)
+                || !onMap(state.position) || !range(state.remainingTurns,0,14) || typeof state.forceBungle!=='boolean'
+                || Object.keys(state).length!==4)
                 invalid('trap-setting state');
-        }
-        for (const [key,label,...fields] of [
-            [snap.terrain,'terrain placement flags','initialized','icedPools'],
-            [snap.travelCursor,'travel cursor','active'],
-            [snap.soundOption,'sound option','enabled'],
-            [snap.ttyOptions,'tty options','nullPadding'],
-        ]) {
-            if (!own(value,key)) continue;
-            const state = value[key];
-            if (owner !== global || !fields.every(k => typeof state?.[k] === 'boolean')
-                || Object.keys(state).length !== fields.length) invalid(label);
-        }
-        if (own(value,snap.bindingOrder)) {
-            const state=value[snap.bindingOrder], stock=state?.stock, moved=state?.moved;
+        } else if (key===snap.bindingOrder) {
+            const stock=state?.stock, moved=state?.moved;
             const compact=state?.missing && Object.keys(state).length===1, keys=compact?state.missing:state?.keys;
-            if(owner!==global || !Array.isArray(keys)
+            if(!Array.isArray(keys)
                 || Object.keys(state).some(key=>!['keys','stock','moved','missing'].includes(key))
                 || [stock,moved,state.missing].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || !distinct(list) || list.some(key=>!keys.includes(key))))
                 || keys.length<(compact?1:2) || keys.length>255 || !distinct(keys)
-                || keys.some(key=>!Number.isInteger(key) || key<1 || key>255))
+                || keys.some(key=>!range(key,1,255)))
                 invalid('binding order');
-        }
-        if (own(value,snap.covered)) {
-            const state=value[snap.covered], layouts=['vi','vi swapped y/z','keypad','phone digit','pc meta-0','space'];
-            if(owner!==global || !state || !Object.keys(state).length || !Object.entries(state).every(([kind,rows])=>
+        } else if (key===snap.covered) {
+            const layouts=['vi','vi swapped y/z','keypad','phone digit','pc meta-0','space'];
+            if(!state || !Object.keys(state).length || !Object.entries(state).every(([kind,rows])=>
                 ['covered','released','backups','assignments'].includes(kind) && Array.isArray(rows) && rows.length && rows.every((r,i)=>{
-                    if(!r || !Number.isInteger(r.byte) || r.byte<1 || r.byte>255 || (i && rows[i-1].byte>=r.byte)
+                    if(!r || !range(r.byte,1,255) || (i && rows[i-1].byte>=r.byte)
                         || typeof r.command!=='string')return false;
                     if(kind==='backups' || (kind==='released' && Object.keys(r).length===2))
                         return Object.keys(r).length===2 && (keypadDirections.includes(kind==='backups' ? r.byte&127 : r.byte) || viDirections.includes(r.byte) || [25,26,32,89,90,121,122].includes(r.byte));
@@ -348,10 +506,9 @@ export function validateReferences(manifest,parts) {
                         ((kind==='covered' && r.swapped===true || kind==='assignments' && directionBinding(r.byte) && r.moved===true) && Object.keys(r).length===5));
                 })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte && (!c.swapped || r.original!==undefined))))
                 invalid('covered bindings');
-        }
-        if (own(value,snap.configOptions)) {
-            const state=value[snap.configOptions], names=state?.names;
-            if (owner!==global || !Array.isArray(names) ||
+        } else if (key===snap.configOptions) {
+            const names=state?.names;
+            if (!Array.isArray(names) ||
                 (own(state,'parsed') && state.parsed!==true) ||
                 (own(state,'initial') && typeof state.initial!=='boolean') ||
                 (own(state,'messages') && typeof state.messages!=='boolean') ||
@@ -359,65 +516,33 @@ export function validateReferences(manifest,parts) {
                 Object.keys(state).some(key=>!['names','messages','parsed','initial'].includes(key)) ||
                 !names.every(name=>typeof name==='string') || !distinct(names))
                 invalid('configured options');
-        }
-        if (own(value,snap.crashOptions)) {
-            const state=value[snap.crashOptions];
-            if (owner!==global || !state || typeof state!=='object' || !Object.keys(state).length)
+        } else if (key===snap.crashOptions) {
+            if (!state || typeof state!=='object' || !Object.keys(state).length)
                 invalid('crash options');
             for (const [key,v] of Object.entries(state)) {
-                if (key==='crash_urlmax' && Number.isInteger(v) && (v===-1 || (v>=75 && v<=2147483647))) continue;
+                if (key==='crash_urlmax' && (v===-1 || range(v,75,2147483647))) continue;
                 // parseoptions accepts at most BUFSZ/2 native bytes in one option.
                 if ((key==='crash_email' || key==='crash_name') &&
                     (v===null || (typeof v==='string' && v.length<=128 && !/[^\x01-\xff]/.test(v)))) continue;
                 invalid('crash options');
             }
         }
-        if (own(value,snap.mapOptions)) {
-            const state=value[snap.mapOptions];
-            const required=['backgroundColors','pendingRedraw','pendingGlyphReset'];
-            const allowed=[...required,...Object.keys(mapOptionFields)];
-            if (owner!==global || !state || !required.every(k=>own(state,k))
-                || !Object.entries(state).every(([k,v])=>allowed.includes(k) && typeof v==='boolean'))
-                invalid('map options');
-        }
-        if (own(value,snap.wizardOptions)) {
-            const flags = value[snap.wizardOptions];
-            if (owner!==global || !global.gameplayFlags.debugMode || !flags || typeof flags!=='object' || Array.isArray(flags)
-                || !Object.keys(flags).length || !Object.entries(flags).every(([k,v])=>own(wizardOptionFields,k) && typeof v==='boolean'))
-                invalid('wizard options');
-        }
-        if (own(value,snap.transfer) && owner!==global)
-            invalid('pending hero transfer owner');
-        if (own(value,snap.modules) && owner!==global)
-            invalid('module extension owner');
-        if (own(value,snap.reflection) && (owner!==parts[manifest.currentLevel]
-            || !global.extensions?.[snap.modules]))
-            invalid('reflection backing owner');
-        if (own(value,snap.cemeteryBytes) && owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
-            invalid('cemetery text bytes owner');
-        if (own(value,snap.descriptions) && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
-            invalid('map description extension owner');
     }
     function visit(part,key,value,owner){
         // The validated v1 level map has no entity references or extension bags.
         if(key==='map' && owner===parts[part])return;
         if(key==='extensions'){
-            checkKitExtensionOwner(value,owner,parts[part]);
-            if (own(value,snap.engravingBytes)) {
-                if (parts[part].entities?.engravings?.[owner.id]!==owner)
-                    invalid('engraving text bytes owner');
-                validateEngravingBytes(owner);
-            }
-            if (own(value,snap.saddleHistory) && parts[part].entities?.objects?.[owner.id]!==owner)
-                invalid('saddle carrier history owner');
-            if (own(value,snap.objectBytes) && parts[part].entities?.objects?.[owner.id]!==owner)
-                invalid('object name bytes owner');
-            if (own(value,snap.customerBytes) && !owner.extra?.shopkeeper)
-                invalid('shop customer name bytes owner');
-            if ((own(value,snap.monsterBytes) || own(value,snap.customerBytes)) && parts[part].entities?.monsters?.[owner.id]!==owner
-                && !Object.values(parts[part].entities?.objects??{}).some(obj=>obj.extra.attachedMonster===owner))
-                invalid('monster name bytes owner');
+            for (const [name,state] of Object.entries(value)) checkExtension(name,state,owner,parts[part]);
             return; // Extension payloads own their internal identifiers.
+        }
+        // LevelAddress alone carries a numeric ledger in the closed v1 schema.
+        // Limbo monsters can retain one on any level, including inactive ones.
+        if(typeof value.ledger==='number'){
+            const {ledger,dungeon,levelId,depth}=value, branch=global.dungeon.dungeons[dungeon];
+            const local=ledger-branch?.ledgerStart;
+            check(branch && local>=1 && local<=branch.levelCount && levelId==='level:'+ledger
+                && depth===branch.depthStart+local-1, 'inconsistent level address '+levelId);
+            return;
         }
         if(own(value,'$ref')){
             const [scope,kind,id]=value.$ref.split(/#\/entities\/|\//);
@@ -435,7 +560,7 @@ export function validateReferences(manifest,parts) {
             if(child && typeof child==='object')visit(part,name,child,value);
         }
     }
-    if (manifest.extensions) checkKitExtensionOwner(manifest.extensions,manifest,manifest);
+    for (const [key,state] of Object.entries(manifest.extensions??{})) checkExtension(key,state,manifest,manifest);
     for(const [part,doc] of Object.entries(parts)){
         if(doc.format==='nethack-livesnap-level-1'){
             validateCemetery(doc.entities.cemetery);

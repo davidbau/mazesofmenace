@@ -1,8 +1,6 @@
-import * as snap from './livesnap-extensions.js';
 import { defsyms } from '../ported/drawing.js';
-import { createNativeRecordViews } from './native/record-views.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { defs, scalars, invalidState, enumKey, enumIndex, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { recordViews, snap, defs, scalars, invalidState, enumKey, enumIndex, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines, conditionRows } from './livesnap-options.js';
@@ -80,7 +78,7 @@ function transferStatusOptions(env, display, writing, extensions) {
 }
 
 function tty(env) {
-    const V=createNativeRecordViews(env), m=env.memory, addr=name=>env.requireGlobal(name);
+    const V=recordViews(env), m=env.memory, addr=name=>env.requireGlobal(name);
     const pointer=p=>Number(m.view.getBigUint64(p,true));
     const id=m.view.getInt32(addr('WIN_MESSAGE'),true);
     const window=V.record('struct WinDesc',pointer(addr('wins')+id*8));
@@ -287,7 +285,7 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
         const petAttr=flags.wc_hilite_pet ? ([0,2,0,0,4,0,0,1][flags.wc2_petattr]??0) : 0;
         const view=env.memory.view, wins=env.requireGlobal('wins');
         const id=view.getInt32(env.requireGlobal('WIN_MAP'),true);
-        const {offx,offy}=createNativeRecordViews(env).record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
+        const {offx,offy}=recordViews(env).record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
         const {clipx,clipy,clipxmax,clipymax}=viewport??{clipx:0,clipy:0,clipxmax:80,clipymax:21};
         const L=layouts.wintty, unicode=L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_u;
         const shadow=env.requireGlobal('nomux_buf'), size=env.ctypes.size('nomux_cell');

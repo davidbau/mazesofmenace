@@ -271,8 +271,10 @@ export function enableOptions(environment, layouts) {
                 const enabled = conditions.map(row => row.enabled);
                 environment.statusDurationReset = () => duration !== 3n && flags.hilite_delta === 3n;
                 // tut-1.lua sets these via nh.parse_config before the player can open a menu.
-                const gg = G('gg');
-                const tutorialOption = name => ['lit_corridor','mention_decor','mention_walls'].includes(name) && gg.gmst_stored;
+                // The visit survives exit. A direct wizard jump to tut-2 skips that script.
+                const svd = G('svd');
+                const tutorialOption = name => ['lit_corridor','mention_decor','mention_walls'].includes(name)
+                    && (G('svl').level_info[svd.dungeons[svd.dungeon_topology.d_tutorial_dnum].ledger_start+1].flags & 1);
                 environment.menuChanges = (entries, wrapped, toggle) => {
                     let changes;
                     const now = menu(layout()), values = environment.booleanOptionValues();

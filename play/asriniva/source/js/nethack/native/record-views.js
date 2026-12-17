@@ -244,25 +244,7 @@ export function createNativeRecordViews(environment) {
                     result = {
                         enumerable: true,
                         get() {
-                            const at = this[storageAddress] + offset;
-                            if (!littleHost || at % 8) return memory.view['get' + kind](at, true);
-                            const word = at / 4,
-                                lo = arena.Uint32[word],
-                                hi = arena.Uint32[word + 1];
-                            if (lo === undefined || hi === undefined) return memory.view['get' + kind]
-                                (at, true);
-                            const cache = this[projectionCache],
-                                old = cache[slot];
-                            if (!old || old.lo !== lo || old.hi !== hi) {
-                                const v = arena[kind][at / 8];
-                                if (old) {
-                                    old.lo = lo;
-                                    old.hi = hi;
-                                    old.value = v;
-                                } else cache[slot] = { lo, hi, value: v };
-                                return v;
-                            }
-                            return old.value;
+                            return memory.view['get' + kind](this[storageAddress] + offset, true);
                         },
                         set(v) {
                             v = normalize(v);
@@ -292,64 +274,12 @@ export function createNativeRecordViews(environment) {
             scalar = ctypes.abiType(declared),
             at = p + field.offset;
         if (field.bits !== undefined) {
-            const bytes = Math.ceil((field.shift + field.bits) / 8),
-                mask = 2 ** field.bits - 1;
-            if (field.shift + field.bits <= 32) {
-                const read = () => {
-                    let raw = 0;
-                    for (let i = 0; i < bytes; i++) raw += arena.Uint8[at + i] * 2 ** (i * 8);
-                    return raw;
-                };
-                return {
-                    enumerable: true,
-                    get: () => ((read() >>> field.shift) & mask) >>> 0,
-                    set(v) {
-                        v = typeof v === 'number' && Number.isInteger(v) ? v : Number(BigInt.asUintN(field
-                            .bits, BigInt(v)));
-                        const packed = mask << field.shift,
-                            raw = ((read() & ~packed) | ((v & mask) << field.shift)) >>> 0;
-                        for (let i = 0; i < bytes; i++) arena.Uint8[at + i] = raw / 2 ** (i * 8) & 255;
-                    }
-                };
-            }
             return {
                 enumerable: true,
                 get: () => ctypes.getField(type, p, name, scalar),
                 set: v => ctypes.setField(type, p, name, scalar, v)
             };
         }
-        if (field.record || scalar.includes('[') || isRecord(scalar)) {
-            let child, ready = false;
-            return {
-                enumerable: true,
-                get() {
-                    if (!ready) {
-                        child = value(field.record ?? scalar, at);
-                        ready = true;
-                    }
-                    return child;
-                },
-                set: v => {
-                    if (field.record) memory.memmove(at, address(v), definition(field.record).size);
-                    else ctypes.store(scalar, at, v);
-                }
-            };
-        }
-        if (scalar.endsWith('*')) {
-            const target = scalar.slice(0, -1).trim(),
-                decode = isRecord(target) ? raw => record(target, raw) : raw => raw;
-            const reference = owner.pointer(at, decode, v => v);
-            return {
-                enumerable: true,
-                get: reference.get,
-                set: v => arena.storePointer(at, typeof v === 'string' && declared.includes('*') ? environment
-                    .services.literal(v) : v)
-            };
-        }
-        const kind = scalar.includes('*') ? 'BigUint64' : scalars[scalar];
-        if (kind) return owner.scalar(at, kind, scalar.includes('*') ? v => BigInt.asUintN(64, BigInt(
-            typeof v === 'string' && declared.includes('*') ? environment.services.literal(
-            v) : v?.address ?? v ?? 0)) : normalizers[kind]);
         return {
             enumerable: true,
             get: () => ctypes.load(scalar, at),
@@ -359,7 +289,7 @@ export function createNativeRecordViews(environment) {
 
     function shape(row) {
         if (shapes.has(row.type)) return shapes.get(row.type);
-        // Bit fields and narrow scalars never index the projection cache.
+        // Only aggregate and pointer fields need projection slots.
         const slots = { next: 0 };
         const fields = Object.entries(row.fields).map(([name, field]) => {
             const declared = fieldDeclaration(name, field), scalar = ctypes.abiType(declared);
@@ -450,24 +380,19 @@ export function createNativeRecordViews(environment) {
     owner.registerSchemas(new Map([...owner.completeRecordTypes].map(type => [type, p => record(type, p)])));
     // Native adapters share fixed record tables within a game. The extension
     // reservation can add rows before the entries themselves are populated.
-    const tables = new Map();
     function table(type, base, stride, length, addressed = false) {
         const extension = environment.extensionTableLengths?.get(base);
         if (extension?.type === type) length = extension.length;
         const key = [type, base, stride, length, addressed].join(':');
-        if (tables.has(key)) return tables.get(key);
+        if (arrays.has(key)) return arrays.get(key);
         const out = Array(length);
         if (addressed) Object.defineProperty(out, 'address', { value: base });
-        for (let i = 0; i < length; i++) Object.defineProperty(out, i, {
-            enumerable: true,
-            configurable: true,
-            get() {
-                const value = record(type, base + i * stride);
-                Object.defineProperty(out, i, { value, enumerable: true });
-                return value;
-            }
-        });
-        tables.set(key, out);
+        for (let i = 0; i < length; i++) {
+            let row;
+            Object.defineProperty(out, i, { enumerable: true, configurable: true,
+                get: () => row ??= record(type, base + i * stride) });
+        }
+        arrays.set(key, out);
         return out;
     }
     const result = {

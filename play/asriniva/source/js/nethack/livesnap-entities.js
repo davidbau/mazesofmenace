@@ -1,7 +1,5 @@
-import * as snap from './livesnap-extensions.js';
-import { createNativeRecordViews } from './native/record-views.js';
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
-import { nativeSpelling, portableText, textSpelling, coord, writeNumber, scalars, invalidState, enums, objectTypes, enumIndex, enumKey, gameGlobals, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
+import { roomIndex, recordViews, snap, nativeSpelling, portableText, textSpelling, coord, writeNumber, scalars, entityNumber, invalidState, enums, objectTypes, enumIndex, enumKey, gameGlobals, decodeNativeText, encodeNativeText, nativeLevel, transferLevel } from './livesnap-state.js';
 
 const losses = ['none', 'other', 'dropped', 'stolen', 'destroyed'];
 const speeds = ['normal', 'slowed', 'fast'];
@@ -35,10 +33,7 @@ const equipmentRef = id => ({ $ref: '#/entities/objects/' + id });
 const objId = node => 'object:' + node.o_id;
 const monId = node => 'monster:' + node.m_id;
 function numericId(id, prefix) {
-    if (!new RegExp('^' + prefix + ':[1-9][0-9]*$').test(id)) invalidState('entity ID ' + id);
-    const number = Number(id.slice(prefix.length + 1));
-    if (!Number.isSafeInteger(number) || number > 0xffffffff) throw Error('Out-of-range entity ID ' + id);
-    return number;
+    return entityNumber(id,prefix) || invalidState('entity ID ' + id);
 }
 function label(labels, value) {
     if (labels[value] == null) throw Error('Unsupported native entity value ' + value);
@@ -97,15 +92,18 @@ export function typeKey(env,group,index){
     return env.extensionTypes?.find(group,index)?.key ?? enumKey(group,index);
 }
 
-const maxSpe={'candelabrum':7,'stack variant':7,towel:7,'light origin':1,'magic lamp':1,venom:1,'scare monster scroll':1,'mail scroll':2,'special container':2,
-    corpse:3,figurine:3,statue:7,egg:2,leash:0,'potion origin':0,'spellbook study':0,novel:0};
-const numbers={towel:'wetness',candelabrum:'attachedCandles','stack variant':'stackVariant'};
-const toggles={'magic lamp':'djinniPresent',venom:'createdByHero','light origin':'transformedFromSpecialLight'};
-const choices={
+// Values in native spe order. Omit the wire default, including ordinary lights (spe 1).
+const countValues=[0,1,2,3,4,5,6,7], flags=[false,true];
+const simpleState={
+    towel:['wetness',countValues], candelabrum:['attachedCandles',countValues], 'stack variant':['stackVariant',countValues],
+    'magic lamp':['djinniPresent',flags], venom:['createdByHero',flags],
+    'light origin':['transformedFromSpecialLight',[true,false]],
     'special container':['specialContents',['ordinary',"Schrodinger's cat",'royal coffers']],
     'scare monster scroll':['pickupState',['untouched','picked up']],
     'mail scroll':['provenance',['normal','bones or wish','written']]
 };
+
+const maxSpe={corpse:3,figurine:3,statue:7,egg:2,leash:0,'potion origin':0,'spellbook study':0,novel:0};
 
 function objectState(env, c, row, placement, writing, commandContext) {
     const ext=env.extensions?.installed, base=ext?.baseKey('object',row.type)??row.type;
@@ -182,8 +180,10 @@ function objectState(env, c, row, placement, writing, commandContext) {
         unsupported('object state conflicts with species-targeted migration');
     const corpsenm = toSpecies ? (kind === 'egg' || kind === 'tin' ? -1 : 0) : c.corpsenm;
     const residual=(name,value)=>{ (row.unmodeledState??={})[name]=value; };
-    const spe=c.spe>=0 && c.spe<=maxSpe[kind] ? c.spe : 0;
-    if(!writing && kind in maxSpe && spe!==c.spe)residual('spe',c.spe);
+    const simple=simpleState[kind];
+    const limit=simple ? simple[1].length-1 : maxSpe[kind];
+    const spe=c.spe>=0 && c.spe<=limit ? c.spe : 0;
+    if(!writing && limit!==undefined && spe!==c.spe)residual('spe',c.spe);
     if(!writing){
         if(c.bypass)residual('bypass',1);
         if(c.usecount && kind!=='novel' && kind!=='spellbook study')residual('usecount',c.usecount);
@@ -194,6 +194,8 @@ function objectState(env, c, row, placement, writing, commandContext) {
         ['broken','obroken',def.conditionSemantics.broken !== 'none'],
         ['hazardActive','otrapped',def.conditionSemantics.hazard !== 'none'],
     ]){
+        if(writing && meaningful && row.unmodeledState?.[field] != null && row.unmodeledState[field] !== c[field])
+            unsupported('object residue '+field);
         if(!meaningful && c[field]){
             if(writing)unsupported('object condition '+name);
             delete row.condition[name];residual(field,1);
@@ -259,16 +261,10 @@ function objectState(env, c, row, placement, writing, commandContext) {
         if(writing)c.corpsenm=row.leashedMonster?numericId(row.leashedMonster.$ref.split('/').at(-1),'monster'):0;
         else if(corpsenm===-1 && def.baseIndex!=null)residual('corpsenm',corpsenm);
         else if(corpsenm)row.leashedMonster={$ref:'#/entities/monsters/monster:'+(corpsenm >>> 0)};
-    } else if(numbers[kind]){
-        const key=numbers[kind];
-        if(writing)c.spe=row[key]??0;else if(spe)row[key]=spe;
-    } else if(toggles[kind]){
-        const key=toggles[kind];
-        const reverse=kind==='light origin';
-        if(writing)c.spe=Number(Boolean(row[key])!==reverse);else if(Boolean(spe)!==reverse)row[key]=true;
-    } else if(choices[kind]){
-        const [key,values]=choices[kind];
-        if(writing)c.spe=index(values,row[key]??values[0]);else if(spe)row[key]=values[spe];
+    } else if(simple){
+        const [key,values]=simple, fallback=kind==='light origin' ? false : values[0];
+        if(writing)c.spe=index(values,row[key]??fallback);
+        else if(values[spe]!==fallback)row[key]=values[spe];
     } else if (kind !== 'none') unsupported('object state ' + kind);
     else if(!writing && c.spe)residual('spe',c.spe);
     if (writing && (baseType === 'loadstone' || baseType === 'boulder' || (base === row.type && def.class === 'gem'))) c.corpsenm = 0;
@@ -321,17 +317,14 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
     }
     if(!writing&&c.mextra?.mgivenname)exportGivenName(env,row,c.mextra.mgivenname,snap.monsterBytes);
     function level(p,r,key){
-        if(writing)[p.dnum,p.dlevel]=nativeLevel(env,r[key]);
-        else r[key]='level:'+env.resolve('ledger_no')(p.address);
+        transferLevel(env,p,r,key,writing);
     }
     function enumField(p,r,key,field,group){
         if(writing)p[field]=typeIndex(env,group,r[key]);else r[key]=typeKey(env,group,p[field]);
     }
-    function room(p,field,r,key){
-        if(writing){
-            p[field]=Number(r[key].slice(5))+3;
-            if(r[key]!=='room:'+(p[field]-3))unsupported(key+' outside native room IDs');
-        }else r[key]='room:'+(p[field]-3);
+    function room(p,field,r,key,bias=3){
+        if(writing)p[field]=roomIndex(r[key],gameGlobals(env)('svr').rooms.length,key+' outside native room IDs')+bias;
+        else r[key]='room:'+(p[field]-bias);
     }
     for(const [key,field] of [['shopkeeper','eshk'],['priest','epri'],['minion','emin'],['pet','edog'],['bones','ebones'],['vaultGuard','egd']]){
         if(writing ? !extra[key] : !c.mextra?.[field])continue;
@@ -351,8 +344,7 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
             scalars(p,r,`restoreCursor:fcbeg constructedLength:fcend warningCount:warncnt dropGoldDemandCount:dropgoldcnt
         released:?gddone witnessFlags:$witness`,writing);
             level(p.gdlevel,r,'homeLevel');
-            if(writing)p.vroom=Number(r.vaultRoom.slice(5));
-            else r.vaultRoom='room:'+p.vroom;
+            room(p,'vroom',r,'vaultRoom',0);
             coord(writing,p,r,'goal','gdx','gdy');
             coord(writing,p,r,'previousPosition','ogx','ogy');
             if(p.fcbeg<0 || p.fcbeg>p.fcend || p.fcend>p.fakecorr.length ||
@@ -455,7 +447,7 @@ function monsterPlacement(chain, state, hp) {
     return state & 1 ? 'detached' : 'floor';
 }
 function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
-    const {allocate} = createNativeRecordViews(env);
+    const {allocate} = recordViews(env);
     const remnant = chainKind === 'remnant';
     let state=Number(c.mstate);
     if (writing) {
@@ -569,7 +561,7 @@ export function readStashTree(env, box, levelId) {
     return rows;
 }
 export function restoreStashTree(env, rows, root) {
-    const views=createNativeRecordViews(env);
+    const views=recordViews(env);
     function restore(row) {
         const obj=views.allocate('struct obj');
         objectState(env,obj,row,row.placement,true);
@@ -587,7 +579,7 @@ export function restoreStashTree(env, rows, root) {
 }
 
 export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={}) {
-    const globals = gameGlobals(env), views = createNativeRecordViews(env);
+    const globals = gameGlobals(env), views = recordViews(env);
     const level = globals('svl').level, globalEntities = {}, levelEntities = {}, equipment = {};
     const globalOrdering = {}, levelOrdering = {};
     const seenObjects = new Set();
@@ -681,10 +673,6 @@ export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={
         Object.assign(globalEntities.objects??={},billRecords);
         globalOrdering.billObjects=billObjects;
     }
-    for (const obj of Object.values(globalEntities.objects??{})) {
-        const ref=obj.leashedMonster;
-        if (ref && levelEntities.monsters?.[ref.$ref.split('/').at(-1)]) ref.$ref=levelId+ref.$ref;
-    }
     const pileCells = new Set();
     for (const id of levelOrdering.floorObjects ?? []) {
         const [x,y] = levelEntities.objects[id].position;
@@ -705,7 +693,7 @@ export function writeEntities(env, saved, levelPart) {
     const global={commandContext:source.commandContext,hero:active?source.hero:{inventory:[],equipment:{}},
         tutorial:active&&source.tutorial,entities:{...active&&source.entities,objects:billRecords},
         ordering:{...active&&source.ordering,billObjects}};
-    const globals = gameGlobals(env), views = createNativeRecordViews(env), level = globals('svl').level;
+    const globals = gameGlobals(env), views = recordViews(env), level = globals('svl').level;
     const monsters = new Map(), objects = new Map(), owner = new Map();
     for (const part of [global,levelPart]) {
         for (const [id,row] of Object.entries(part.entities?.objects ?? {})) {
