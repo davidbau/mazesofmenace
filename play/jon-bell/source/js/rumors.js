@@ -379,7 +379,7 @@ export async function doconsult(oracl) {
         return ECMD_OK;
     }
     let qbuf = `"Wilt thou settle for a minor consultation?" (${minor_cost} ${currency(minor_cost)})`;
-    const ans = await yn_function(qbuf, 'ynq', 'q');
+    const ans = await yn_function(qbuf, 'ynq', 'q', true);
     if (ans === 'y') {
         if (umoney < minor_cost) {
             await pline("You don't even have enough gold for that!");
@@ -396,7 +396,7 @@ export async function doconsult(oracl) {
             return ECMD_OK;
         }
         qbuf = `"Then dost thou desire a major one?" (${major_cost} ${currency(major_cost)})`;
-        if ((await yn_function(qbuf, 'yn', 'n')) !== 'y') {
+        if ((await yn_function(qbuf, 'yn', 'n', true)) !== 'y') {
             /* C rumors.c:733-737 returns without clear_nhwindow, so the
              * answered prompt stays physically on the topline (tty leaves
              * TOPLINE_NON_EMPTY); keep it painted via the sticky fallback. */

@@ -1,3 +1,4 @@
+import { containerType } from './container.js';
 import { C } from '../c-runtime/context.js';
 /* NetHack 5.0	pickup.c	$NHDT-Date: 1773373633 2026/03/12 19:47:13 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.386 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -1919,8 +1920,7 @@ export function encumber_msg()
 
 /* Is there a container at x,y. Optional: return count of containers at x,y */
 function isContainer(ptr) {
-    const type = C.field(ptr, "obj", "otyp").value;
-    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
+    return containerType(C, C.field(ptr, "obj", "otyp").value);
 }
 
 export function container_at(x, y, countem)

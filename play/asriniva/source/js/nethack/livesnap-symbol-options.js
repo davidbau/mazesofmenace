@@ -1,22 +1,18 @@
 import { transferCustomGlyphs } from './livesnap-custom-glyphs.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
-import { createNativeRecordViews } from './native/record-views.js';
+import { loadsyms } from '../ported/symbols.js';
 import { gameGlobals } from './livesnap-state.js';
 
 const L=layouts.symbols, boulder=L.SYM_OFF_X+L.SYM_BOULDER;
 const overrideFields=['primarySymbolOverrides','rogueSymbolOverrides'];
-const tables=new WeakMap();
-
-function symbolNames(env){
-    if(!tables.has(env)){
-        const names=new Map(),views=createNativeRecordViews(env),base=env.requireGlobal('loadsyms');
-        for(let n=0;n<L.loadsymsCount;n++){
-            const row=views.record('struct symparse',base+n*L.symparseSize);
-            if(row.name && row.range!==L.SYM_CONTROL)names.set(row.idx,env.memory.readString(row.name));
-        }
-        tables.set(env,names);
-    }
-    return tables.get(env);
+// Use the same field and optional class offset as the native loadsyms initializer.
+const symbolNames=[];
+export const terrainSymbols=new Map();
+for(const {range,idx,name} of loadsyms){
+    if(!name || range==='SYM_CONTROL')continue;
+    const [field,offset]=idx.split(' + '), index=L[field]+(offset?L[offset]:0);
+    symbolNames[index]=name;
+    if(range==='SYM_PCHAR')terrainSymbols.set(name,index);
 }
 
 // init_*_symbols uses get_othersym() for these six slots. Clear the prior
@@ -43,11 +39,10 @@ export function transferSymbolOptions(env,display,writing){
             if(display.boulderCodePoint!=null && display.boulderCodePoint!==96)desired[boulder]=display.boulderCodePoint;
             const seen=new Set();
             for(const {symbol,codePoint} of display[field]??[]){
-                const entry=env.resolve('match_sym')(env.services.literal(symbol));
-                const row=entry && createNativeRecordViews(env).record('struct symparse',env.address(entry));
-                if(!row || symbolNames(env).get(row.idx)!==symbol || seen.has(symbol))
+                const index=symbolNames.indexOf(symbol);
+                if(index<0 || seen.has(symbol))
                     throw Error('Invalid or duplicate symbol override '+symbol);
-                desired[row.idx]=codePoint;
+                desired[index]=codePoint;
                 seen.add(symbol);
             }
             for(let n=0;n<L.SYM_MAX;n++)if(table[n]!==desired[n]){
@@ -56,7 +51,7 @@ export function transferSymbolOptions(env,display,writing){
             }
         }else{
             for(let n=0;n<L.SYM_MAX;n++)if(table[n] && (n!==boulder || !shared || shared===96)){
-                const symbol=symbolNames(env).get(n);
+                const symbol=symbolNames[n];
                 if(!symbol)throw Error('Unknown symbol override '+n);
                 (display[field]??=[]).push({symbol,codePoint:table[n]});
             }

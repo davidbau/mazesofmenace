@@ -35,7 +35,7 @@ import { monst_to_any } from './hack.js';
 import { discard_minvent as discard_minvent_real } from './mkobj.js';
 import { stairway_find_from, stairway_find_dir, stairway_find } from './stairs.js';
 import { somexy } from './mkroom.js';
-import { set_ustuck, restore_cham as restoreShapeChanger, mongone, monnear } from './mon.js';
+import { set_ustuck, restore_cham, mongone, monnear } from './mon.js';
 import { enexto_core, rloc_to, rloc } from './teleport.js';
 import { mnexto, mnearto } from './mon.js';
 import { put_saddle_on_mon, impossible, place_monster } from './steed.js';
@@ -870,7 +870,7 @@ export async function mon_arrive(mtmp, when) {
      * to normal shape redisplays it at <mx,my> */
 
     if (mtmp === u.usteed) {
-        await restoreShapeChanger(mtmp); /* steed is already at the hero's spot */
+        await restore_cham(mtmp); /* steed is already at the hero's spot */
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return; /* don't place steed on the map */
     }
@@ -882,7 +882,7 @@ export async function mon_arrive(mtmp, when) {
         else
             await mnexto(mtmp, RLOC_NOMSG);
         if (mtmp.mx) /* mnexto() might have put it in limbo */
-            await restoreShapeChanger(mtmp);
+            await restore_cham(mtmp);
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return;
     } else if (when === Wiz_arrive) {
@@ -1003,7 +1003,7 @@ export async function mon_arrive(mtmp, when) {
         ? await mnearto(mtmp, xlocale, ylocale, false, RLOC_NOMSG)
         : await rloc(mtmp, RLOC_NOMSG);
     if (placed) {
-        await restoreShapeChanger(mtmp);
+        await restore_cham(mtmp);
     } else if (when !== Wiz_arrive) {
         // losedogs retries after both migrating-monster passes.
         await relmon(mtmp, 'failed_arrivals');

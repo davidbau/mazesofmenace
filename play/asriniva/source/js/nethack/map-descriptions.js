@@ -1,6 +1,6 @@
 import * as snap from './livesnap-extensions.js';
 import { gameGlobals, enums } from './livesnap-state.js';
-import { createNativeRecordViews } from './native/record-views.js';
+import { terrainSymbols } from './livesnap-symbol-options.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
 const display=layouts.detect;
@@ -10,9 +10,9 @@ const darkRoom=display.GLYPH_CMAP_A_OFF+display.S_darkroom-display.S_ndoor;
 function state(env) {
     if(!env.landmarks){
         const G=gameGlobals(env);
-        env.landmarks={levels:new Map(),colors:new Map(enums.color.map(c=>[c.key,c])),symbols:new Map(),
+        env.landmarks={levels:new Map(),colors:new Map(enums.color.map(c=>[c.key,c])),
             drawingPositions:new Uint8Array(80*21),hero:G('u'),dungeons:G('svd').dungeons,
-            symbolsShown:G('gs').showsyms,views:createNativeRecordViews(env)};
+            symbolsShown:G('gs').showsyms};
     }
     return env.landmarks;
 }
@@ -29,16 +29,6 @@ function writableLevels(s) {
 function currentLevel(s){
     const z=s.hero.uz;
     return 'level:'+(s.dungeons[z.dnum].ledger_start+z.dlevel);
-}
-
-function symbol(env,s,name) {
-    if(!s.symbols.has(name)){
-        const at=env.resolve('match_sym')(env.services.literal(name));
-        const sym=at?s.views.record('struct symparse',env.address(at)):null;
-        if(!sym||sym.range!==2||env.memory.readString(sym.name)!==name)throw TypeError('Unknown map symbol '+name);
-        s.symbols.set(name,sym.idx);
-    }
-    return s.symbols.get(name);
 }
 
 export function namedMapColor(env,color) {
@@ -60,7 +50,7 @@ function change(env,levelId,spec,replace,preserveColor){
     if(typeof text!=='string'||text.length<1||text.length>160||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
     if(glyph!=null&&!(typeof glyph==='string'&&glyph.length===1&&/^[!-~]$/.test(glyph))){
         if(typeof glyph!=='string'||!glyph.startsWith('S_'))throw TypeError('Invalid map glyph');
-        symbol(env,s,glyph);
+        if(!terrainSymbols.has(glyph))throw TypeError('Unknown map symbol '+glyph);
     }
     if(color!=null){
         let entry=s.colors.get(color);
@@ -142,7 +132,7 @@ export function descriptionDrawing(env,x,y,glyphInfo){
         if(glyph!==bg&&!(glyph===darkRoom&&bg===room))return;
     }
     const out={};
-    if(row.glyph)out.ch=row.glyph.length===1?row.glyph.charCodeAt(0):s.symbolsShown[symbol(env,s,row.glyph)];
+    if(row.glyph)out.ch=row.glyph.length===1?row.glyph.charCodeAt(0):s.symbolsShown[terrainSymbols.get(row.glyph)];
     if(row.color)out.color=s.colors.get(row.color).cIndex;
     return out;
 }

@@ -1638,7 +1638,9 @@ async function Mb_hit(magr, mdef, mb, dmg, dieroll, vis, hittee) {
         await pline_The("magic-absorbing blade %s %s!",
                         vtense(null, verb), hittee);
         if (attack_indx === 0 && !canspotmon(youdefend ? game.youmonst : mdef))
-            map_invisible(youdefend ? u.ux : mdef.mx, youdefend ? u.uy : mdef.my);
+            /* artifact.c:1310 passes mdef->mx,my; gy.youmonst.mx,my stay 0,0
+             * (polyself.c:9), so a probed unseen hero marks levl[0][0]. */
+            map_invisible(youdefend ? 0 : mdef.mx, youdefend ? 0 : mdef.my);
     }
 
     switch (attack_indx) {

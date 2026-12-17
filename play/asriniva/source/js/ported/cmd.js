@@ -1,3 +1,4 @@
+import { containerType } from './container.js';
 import { C } from '../c-runtime/context.js';
 /* NetHack 5.0	cmd.c	$NHDT-Date: 1762680996 2025/11/09 01:36:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.755 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -5019,8 +5020,7 @@ export function there_cmd_menu_self(win, x, y, act)
         let otmp = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(x) * (8 * 21)) + Number(y) * 8), "struct obj *").value;
         C.variadic(105, buf, C.literal("Pick up %s"), (C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value ? C.literal("items") : C.doname(otmp)));
         (mcmd_addmenu(win, C.MCMD_PICKUP, buf), (K = C.i32((K + 1))));
-        if (((Number(!!(Number(C.i32(C.field((otmp), "obj", "otyp").value) >= C.LARGE_BOX)
-            && Number(C.i32(C.field((otmp), "obj", "otyp").value) <= C.BAG_OF_TRICKS))) || C.extensionBox?.(C.field(otmp, "obj", "otyp").value)))) {
+        if (containerType(C, C.field(otmp, "obj", "otyp").value)) {
             C.variadic(106, buf, C.literal("Loot %s"), C.doname(otmp));
             (mcmd_addmenu(win, C.MCMD_LOOT, buf), (K = C.i32((K + 1))));
             C.variadic(107, buf, C.literal("Tip %s"), C.doname(otmp));
@@ -5454,8 +5454,10 @@ export function click_to_cmd(x, y, mod)
     mod = C.i32(mod);
     (C.field(C.field(C.gc, "instance_globals_c", "clicklook_cc").address, "nhcoord", "x").value = x);
     (C.field(C.field(C.gc, "instance_globals_c", "clicklook_cc").address, "nhcoord", "y").value = y);
-    if (C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "mousebtn").address + Number(C.i32((mod - 1))) * 8), "struct ext_func_tab *").value) {
-        cmdq_add_ec(C.CQ_CANNED, C.field(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "mousebtn").address + Number(C.i32((mod - 1))) * 8), "struct ext_func_tab *").value, "ext_func_tab", "ef_funct").value);
+    const buttons = C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "mousebtn").address;
+    const command = C.cell(buttons + C.i32(mod - 1) * 8, "struct ext_func_tab *").value;
+    if (command) {
+        cmdq_add_ec(C.CQ_CANNED, C.field(command, "ext_func_tab", "ef_funct").value);
         C.field(C.iflags, "instance_flags", "getdir_click").value = mod;
     }
 }
@@ -5493,8 +5495,8 @@ export function domouseaction()
                 cmdq_add_ec(C.CQ_CANNED, C.functionPointer("dodown"));
                 return 0;
             } else if (Number(((o = (C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(C.u, "you", "ux").value) * (8 * 21)) + Number(C.field(C.u, "you", "uy").value) * 8), "struct obj *").value))) != 0)) {
-                cmdq_add_ec(C.CQ_CANNED, (((Number(!!(Number(C.i32(C.field((o), "obj", "otyp").value) >= C.LARGE_BOX)
-                    && Number(C.i32(C.field((o), "obj", "otyp").value) <= C.BAG_OF_TRICKS))) || C.extensionBox?.(C.field(o, "obj", "otyp").value))) ? C.functionPointer("doloot") : C.functionPointer("dopickup")));
+                const loot = containerType(C, C.field(o, "obj", "otyp").value);
+                cmdq_add_ec(C.CQ_CANNED, loot ? C.functionPointer("doloot") : C.functionPointer("dopickup"));
                 return 0;
             } else {
                 cmdq_add_ec(C.CQ_CANNED, C.functionPointer("donull"));

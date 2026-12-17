@@ -1,10 +1,11 @@
 import * as snap from './livesnap-extensions.js';
-import { ruleset, defs, invalid, sameJson } from './livesnap-state.js';
+import { onMap, distinct, ruleset, defs, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, viDirections, keypadDirections, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
 import { validateEngravingBytes } from './livesnap-level.js';
 
+const own = Object.hasOwn;
 const supported = new Set(Object.values(snap));
 const globalOnly = [snap.timerIds, snap.killerBytes, snap.stylusBytes, snap.bindingBytes,
     snap.messagePattern, snap.pickupPattern, snap.fruitBytes, snap.wishBytes, snap.messageBytes,
@@ -15,8 +16,8 @@ const {objectWornMask, monsterAggregateFlags} = ruleset.bitsets;
 const objectMask = BigInt(objectWornMask.allowedMask);
 const maskFor = names => objectWornMask.flags.reduce((mask, flag) =>
     names.includes(flag.key) ? mask | BigInt(flag.value) : mask, 0n);
-const heroSlots = Object.entries(ruleset.bitsets.heroEquipmentSlots).map(([slot,names]) => [slot,maskFor(names)]);
-const heroMask = heroSlots.reduce((mask,[,bits]) => mask | bits, 0n);
+const heroSlots = new Map(Object.entries(ruleset.bitsets.heroEquipmentSlots).map(([slot,names]) => [maskFor(names),slot]));
+const heroMask = [...heroSlots.keys()].reduce((mask,bits) => mask | bits, 0n);
 const ballBit = maskFor(ruleset.bitsets.punishmentSlots.ball), chainBit = maskFor(ruleset.bitsets.punishmentSlots.chain);
 const punishmentMask = ballBit | chainBit;
 const weaponBit = maskFor(['primary weapon']), monsterMask = maskFor(monsterAggregateFlags);
@@ -43,27 +44,39 @@ function validateHero(hero, parts, travel) {
     if (Boolean(pending) !== (hero.destinationLevel != null)) invalid('hero transition destination');
     if (Boolean(travel) !== (hero.travelTarget != null)) invalid('hero travel target');
     if (Math.abs(hero.corridorTurnBias) > 2) invalid('corridor turn bias');
-    const expected = new Map();
-    if (hero.equipment.armor && hero.equipment.skin) throw TypeError('Competing Livesnap hero equipment for body armor');
-    for (const [slot,bits] of heroSlots) {
-        const ref = hero.equipment[slot];
-        if (!ref) continue;
-        const id = ref.$ref.split('/').at(-1);
-        if (expected.has(id)) throw TypeError('Multiple Livesnap hero equipment slots for '+id);
-        expected.set(id,bits);
+    const expected = equipmentFor(hero.inventory,objects);
+    for (const slot of heroSlots.values())
+        if (hero.equipment[slot]?.$ref !== expected[slot]?.$ref) invalid('hero equipment for '+slot);
+}
+
+// The tutorial retains only the worn bits. Both heroes use the same slot rules.
+export function equipmentFor(inventory,objects) {
+    const equipment = {};
+    let used = 0n;
+    for (const id of inventory ?? []) {
+        if (!objects?.[id]) invalid('inventory object '+id);
+        const mask = BigInt(objects[id].wornMask) & equipmentMask;
+        if (!mask) continue;
+        const slot = heroSlots.get(mask);
+        if (!slot) invalid('hero equipment mask for '+id);
+        if (used & mask) throw TypeError('Competing Livesnap hero equipment for '+slot);
+        used |= mask;
+        equipment[slot] = {$ref:'#/entities/objects/'+id};
     }
-    for (const id of hero.inventory ?? []) {
-        if (!objects?.[id] || (BigInt(objects[id].wornMask) & equipmentMask) !== (expected.get(id) ?? 0n))
-            throw TypeError('Inconsistent Livesnap hero equipment for '+id);
-        expected.delete(id);
-    }
-    if (expected.size) throw TypeError('Livesnap hero equipment outside inventory');
+    return equipment;
 }
 
 const jsonType=value=>value===null?'null':Array.isArray(value)?'array':typeof value;
 const groups=['object','monster','artifact'];
 const primitiveSets=Object.fromEntries(groups.map(group=>[group,new Set(defs['enum_'+group].enum)]));
-const canonical=value=>JSON.stringify(value,(_,v)=>jsonType(v)==='object' ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))) : v);
+// Version 1 only marks arrays of strings and flat override records unique.
+// Serialize records in schema field order so input key order does not matter.
+function uniqueItems(item) {
+    const fields=defs[item.$ref?.split('/').at(-1)]?.properties;
+    if(!fields)return distinct;
+    const keys=Object.keys(fields);
+    return rows=>distinct(rows.map(row=>JSON.stringify(row,keys)));
+}
 function validArrayItems(values, check) {
     let previous;
     for (const value of values) {
@@ -109,15 +122,17 @@ function compile(types = []) {
         const match=value=>check(value);
         cache.set(node,match);
         const tests=[];
-        if(node.type==='integer'){
-            const min=node.minimum??-Infinity, max=node.maximum??Infinity;
-            tests.push(v=>Number.isInteger(v) && v>=min && v<=max);
-        }else if(node.type==='number')tests.push(Number.isFinite);
-        else if(node.type){
-            const types=Array.isArray(node.type)?node.type:[node.type];
-            tests.push(v=>types.includes(jsonType(v)) || (types.includes('integer') && Number.isInteger(v)));
-        }
-        if(node.enum || Object.hasOwn(node,'const')){
+        // Version 1 uses single types. Every integer has both bounds and
+        // the only number schema is an unrestricted module JSON value.
+        const {type,minimum,maximum,minLength,maxLength}=node;
+        if(type==='integer')tests.push(v=>Number.isInteger(v) && v>=minimum && v<=maximum);
+        else if(type==='number')tests.push(Number.isFinite);
+        else if(type==='array'){
+            const item=validator(node.items), unique=node.uniqueItems && uniqueItems(node.items);
+            tests.push(v=>Array.isArray(v) && v.length>=(node.minItems??0) && v.length<=(node.maxItems??Infinity) &&
+                Object.keys(v).length===v.length && validArrayItems(v,item) && (!unique || unique(v)));
+        }else if(type)tests.push(v=>jsonType(v)===type);
+        if(node.enum || own(node,'const')){
             const allowed=new Set(node.enum??[node.const]);
             for(const group of groups){
                 if(![...allowed].every(key=>primitiveSets[group].has(key)))continue;
@@ -140,7 +155,7 @@ function compile(types = []) {
                 tests.push(v=>(byType.get(v?.type)??oneMatch)(v));
             } else if(choices.every((choice,i)=>choice.type==='object' && choice.required?.includes('kind') &&
                 typeof kinds[i]==='string' && !groups.some(group=>primitiveSets[group].has(kinds[i]))) &&
-                new Set(kinds).size===kinds.length){
+                distinct(kinds)){
                 const byKind=new Map(kinds.map((kind,i)=>[kind,branches[i]]));
                 tests.push(v=>byKind.get(v?.kind)?.(v)??false);
             } else if (node===defs.moduleJsonValue) {
@@ -150,36 +165,34 @@ function compile(types = []) {
         }
         if(node.allOf)tests.push(...node.allOf.map(validator));
         if(node.if){const cond=validator(node.if),then=validator(node.then);tests.push(v=>!cond(v)||then(v));}
-        if(node.pattern){const re=new RegExp(node.pattern,'u');tests.push(v=>typeof v!=='string'||re.test(v));}
+        if(node.pattern){const re=new RegExp(node.pattern,'u');tests.push(v=>re.test(v));}
         const decimalMax=node['x-livesnap-maximum'];
         if(decimalMax!==undefined)tests.push(v=>v.length<decimalMax.length ||
             (v.length===decimalMax.length && v<=decimalMax));
-        if(node.minLength!==undefined||node.maxLength!==undefined)tests.push(v=>typeof v!=='string'||
-            ([...v].length>=(node.minLength??0) && [...v].length<=(node.maxLength??Infinity)));
-        if(node.type!=='integer' && (node.minimum!==undefined||node.maximum!==undefined))tests.push(v=>typeof v!=='number'||
-            (v>=(node.minimum??-Infinity) && v<=(node.maximum??Infinity)));
-        if(node.items || node.minItems!==undefined || node.maxItems!==undefined || node.uniqueItems){
-            const item=node.items?validator(node.items):()=>true;
-            tests.push(v=>!Array.isArray(v)||(v.length>=(node.minItems??0) && v.length<=(node.maxItems??Infinity) &&
-                Object.keys(v).length===v.length && validArrayItems(v,item) && (!node.uniqueItems || new Set(v.map(canonical)).size===v.length)));
-        }
+        if(minLength!==undefined || maxLength!==undefined)tests.push(v=>{
+            const length=[...v].length;
+            return length>=(minLength??0) && length<=(maxLength??Infinity);
+        });
         if(node.properties||node.additionalProperties!==undefined||node.required||node.propertyNames){
             const props=new Map(Object.entries(node.properties??{}).map(([k,s])=>[k,validator(s)]));
             const extra=typeof node.additionalProperties==='object'?validator(node.additionalProperties):()=>node.additionalProperties!==false;
-            const registry=registries.get(node);
-            if (registry) {
-                tests.push(v=>{
-                    if(jsonType(v)!=='object')return true;
-                    const keys=Object.keys(v);
-                    return (!registry.complete || keys.length===registry.keys.size) && keys.every(k=>registry.keys.has(k) && extra(v[k]));
-                });
-            } else {
-                const allowed=node.propertyNames?validator(node.propertyNames):()=>true;
-                tests.push(v=>jsonType(v)!=='object'||((node.required??[]).every(k=>Object.hasOwn(v,k)) &&
-                    Object.keys(v).every(k=>allowed(k)&&(props.get(k)??extra)(v[k]))));
-            }
+            const registry=registries.get(node), allowed=node.propertyNames && validator(node.propertyNames);
+            const required=node.required??[];
+            tests.push(v=>{
+                if(jsonType(v)!=='object')return true;
+                for(const key of required)if(!own(v,key))return false;
+                let count=0;
+                for(const key in v)if(own(v,key)){
+                    if(registry && !registry.keys.has(key) || allowed && !allowed(key) || !(props.get(key)??extra)(v[key]))return false;
+                    count++;
+                }
+                return !registry?.complete || count===registry.keys.size;
+            });
         }
-        check=tests.length===1 ? tests[0] : v=>tests.every(test=>test(v));
+        check=tests.length===1 ? tests[0] : v=>{
+            for(const test of tests)if(!test(v))return false;
+            return true;
+        };
         cache.set(node,check);
         return check;
     }
@@ -218,9 +231,7 @@ function validateBoundaryStreams(streams) {
 export function validateReferences(manifest,parts) {
     const requirements=new Set(),ids=new Set();
     const billed=new Set(parts.global.ordering.billObjects??[]);
-    function onMap(position){
-        return position && position[0]>=1 && position[0]<80 && position[1]>=0 && position[1]<21;
-    }
+    const signed64 = value => String(BigInt.asIntN(64,BigInt(value)))===value;
     function validateCemetery(entries) {
         for (const grave of entries ?? []) {
             if (!onMap(grave.position) || !/^\d{14}$/.test(grave.deathDatetime)
@@ -245,7 +256,13 @@ export function validateReferences(manifest,parts) {
     for (const memory of Object.values(global.knowledge.levelOverview ?? {})) validateCemetery(memory.finalRestingPlaces);
     validateBoundaryStreams(global.rng.boundaryReseeding);
     validateHero(global.hero, parts, global.commandContext.travel);
-    if (global.tutorial?.suspension) validateHero(global.tutorial.suspension.hero, parts, false);
+    const suspended = global.tutorial?.suspension?.hero;
+    if (suspended) {
+        const level = parts[suspended.level];
+        if (!level || level.identity.dungeon === global.dungeon.tutorialDungeon || !onMap(suspended.position))
+            invalid('suspended hero location');
+        validateHero(suspended, parts, false);
+    }
     const punishment = global.hero.punishment, attached = new Set();
     if (Boolean(punishment.ball) !== Boolean(punishment.chain)) throw TypeError('Incomplete Livesnap punishment');
     for (const [slot,type,bit] of [['ball','heavy iron ball',ballBit],['chain','iron chain',chainBit]]) {
@@ -265,7 +282,7 @@ export function validateReferences(manifest,parts) {
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))invalid('timer position '+timer.id);
     function checkKitExtensionOwner(value,owner,part) {
-        if (Object.hasOwn(value,snap.absentMonster)) {
+        if (own(value,snap.absentMonster)) {
             const state=value[snap.absentMonster], id=state?.monster;
             if (part.entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
                 || typeof id!=='string' || !/^monster:[1-9]\d*$/.test(id) || Number(id.slice(8))>0xffffffff
@@ -282,13 +299,13 @@ export function validateReferences(manifest,parts) {
                 if (owner !== parts.presentation) invalid('tty presentation owner');
             } else requirements.add(key);
         }
-        if (owner !== global && globalOnly.some(key => Object.hasOwn(value,key))) invalid('global extension owner');
-        if(Object.hasOwn(value,snap.promptKey)){
+        if (owner !== global && globalOnly.some(key => own(value,key))) invalid('global extension owner');
+        if(own(value,snap.promptKey)){
             const state=value[snap.promptKey],byte=state?.byte;
             if(owner!==global || !Number.isInteger(byte) || byte<0 || byte>255 || Object.keys(state).length!==1)
                 invalid('extended command prompt key');
         }
-        if (Object.hasOwn(value,snap.trapSetting)) {
+        if (own(value,snap.trapSetting)) {
             const setting=value[snap.trapSetting], id=setting?.object;
             const tool=global.entities.objects?.[id] ?? parts[manifest.currentLevel].entities.objects?.[id];
             if (owner!==global || typeof id!=='string' || (tool?.type!=='beartrap' && tool?.type!=='land mine')
@@ -304,22 +321,22 @@ export function validateReferences(manifest,parts) {
             [snap.soundOption,'sound option','enabled'],
             [snap.ttyOptions,'tty options','nullPadding'],
         ]) {
-            if (!Object.hasOwn(value,key)) continue;
+            if (!own(value,key)) continue;
             const state = value[key];
             if (owner !== global || !fields.every(k => typeof state?.[k] === 'boolean')
                 || Object.keys(state).length !== fields.length) invalid(label);
         }
-        if (Object.hasOwn(value,snap.bindingOrder)) {
+        if (own(value,snap.bindingOrder)) {
             const state=value[snap.bindingOrder], stock=state?.stock, moved=state?.moved;
             const compact=state?.missing && Object.keys(state).length===1, keys=compact?state.missing:state?.keys;
             if(owner!==global || !Array.isArray(keys)
                 || Object.keys(state).some(key=>!['keys','stock','moved','missing'].includes(key))
-                || [stock,moved,state.missing].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || new Set(list).size!==list.length || list.some(key=>!keys.includes(key))))
-                || keys.length<(compact?1:2) || keys.length>255 || new Set(keys).size!==keys.length
+                || [stock,moved,state.missing].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || !distinct(list) || list.some(key=>!keys.includes(key))))
+                || keys.length<(compact?1:2) || keys.length>255 || !distinct(keys)
                 || keys.some(key=>!Number.isInteger(key) || key<1 || key>255))
                 invalid('binding order');
         }
-        if (Object.hasOwn(value,snap.covered)) {
+        if (own(value,snap.covered)) {
             const state=value[snap.covered], layouts=['vi','vi swapped y/z','keypad','phone digit','pc meta-0','space'];
             if(owner!==global || !state || !Object.keys(state).length || !Object.entries(state).every(([kind,rows])=>
                 ['covered','released','backups','assignments'].includes(kind) && Array.isArray(rows) && rows.length && rows.every((r,i)=>{
@@ -332,18 +349,18 @@ export function validateReferences(manifest,parts) {
                 })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte && (!c.swapped || r.original!==undefined))))
                 invalid('covered bindings');
         }
-        if (Object.hasOwn(value,snap.configOptions)) {
+        if (own(value,snap.configOptions)) {
             const state=value[snap.configOptions], names=state?.names;
             if (owner!==global || !Array.isArray(names) ||
-                (Object.hasOwn(state,'parsed') && state.parsed!==true) ||
-                (Object.hasOwn(state,'initial') && typeof state.initial!=='boolean') ||
-                (Object.hasOwn(state,'messages') && typeof state.messages!=='boolean') ||
+                (own(state,'parsed') && state.parsed!==true) ||
+                (own(state,'initial') && typeof state.initial!=='boolean') ||
+                (own(state,'messages') && typeof state.messages!=='boolean') ||
                 (!names.length && !state.parsed && state.initial===undefined && state.messages===undefined) ||
                 Object.keys(state).some(key=>!['names','messages','parsed','initial'].includes(key)) ||
-                !names.every(name=>typeof name==='string') || new Set(names).size!==names.length)
+                !names.every(name=>typeof name==='string') || !distinct(names))
                 invalid('configured options');
         }
-        if (Object.hasOwn(value,snap.crashOptions)) {
+        if (own(value,snap.crashOptions)) {
             const state=value[snap.crashOptions];
             if (owner!==global || !state || typeof state!=='object' || !Object.keys(state).length)
                 invalid('crash options');
@@ -355,55 +372,57 @@ export function validateReferences(manifest,parts) {
                 invalid('crash options');
             }
         }
-        if (Object.hasOwn(value,snap.mapOptions)) {
+        if (own(value,snap.mapOptions)) {
             const state=value[snap.mapOptions];
             const required=['backgroundColors','pendingRedraw','pendingGlyphReset'];
             const allowed=[...required,...Object.keys(mapOptionFields)];
-            if (owner!==global || !state || !required.every(k=>Object.hasOwn(state,k))
+            if (owner!==global || !state || !required.every(k=>own(state,k))
                 || !Object.entries(state).every(([k,v])=>allowed.includes(k) && typeof v==='boolean'))
                 invalid('map options');
         }
-        if (Object.hasOwn(value,snap.wizardOptions)) {
+        if (own(value,snap.wizardOptions)) {
             const flags = value[snap.wizardOptions];
             if (owner!==global || !global.gameplayFlags.debugMode || !flags || typeof flags!=='object' || Array.isArray(flags)
-                || !Object.keys(flags).length || !Object.entries(flags).every(([k,v])=>Object.hasOwn(wizardOptionFields,k) && typeof v==='boolean'))
+                || !Object.keys(flags).length || !Object.entries(flags).every(([k,v])=>own(wizardOptionFields,k) && typeof v==='boolean'))
                 invalid('wizard options');
         }
-        if (Object.hasOwn(value,snap.transfer) && owner!==global)
+        if (own(value,snap.transfer) && owner!==global)
             invalid('pending hero transfer owner');
-        if (Object.hasOwn(value,snap.modules) && owner!==global)
+        if (own(value,snap.modules) && owner!==global)
             invalid('module extension owner');
-        if (Object.hasOwn(value,snap.reflection) && (owner!==parts[manifest.currentLevel]
+        if (own(value,snap.reflection) && (owner!==parts[manifest.currentLevel]
             || !global.extensions?.[snap.modules]))
             invalid('reflection backing owner');
-        if (Object.hasOwn(value,snap.cemeteryBytes) && owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
+        if (own(value,snap.cemeteryBytes) && owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
             invalid('cemetery text bytes owner');
-        if (Object.hasOwn(value,snap.descriptions) && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
+        if (own(value,snap.descriptions) && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
             invalid('map description extension owner');
     }
     function visit(part,key,value,owner){
+        // The validated v1 level map has no entity references or extension bags.
+        if(key==='map' && owner===parts[part])return;
         if(key==='extensions'){
             checkKitExtensionOwner(value,owner,parts[part]);
-            if (Object.hasOwn(value,snap.engravingBytes)) {
+            if (own(value,snap.engravingBytes)) {
                 if (parts[part].entities?.engravings?.[owner.id]!==owner)
                     invalid('engraving text bytes owner');
                 validateEngravingBytes(owner);
             }
-            if (Object.hasOwn(value,snap.saddleHistory) && parts[part].entities?.objects?.[owner.id]!==owner)
+            if (own(value,snap.saddleHistory) && parts[part].entities?.objects?.[owner.id]!==owner)
                 invalid('saddle carrier history owner');
-            if (Object.hasOwn(value,snap.objectBytes) && parts[part].entities?.objects?.[owner.id]!==owner)
+            if (own(value,snap.objectBytes) && parts[part].entities?.objects?.[owner.id]!==owner)
                 invalid('object name bytes owner');
-            if (Object.hasOwn(value,snap.customerBytes) && !owner.extra?.shopkeeper)
+            if (own(value,snap.customerBytes) && !owner.extra?.shopkeeper)
                 invalid('shop customer name bytes owner');
-            if ((Object.hasOwn(value,snap.monsterBytes) || Object.hasOwn(value,snap.customerBytes)) && parts[part].entities?.monsters?.[owner.id]!==owner
+            if ((own(value,snap.monsterBytes) || own(value,snap.customerBytes)) && parts[part].entities?.monsters?.[owner.id]!==owner
                 && !Object.values(parts[part].entities?.objects??{}).some(obj=>obj.extra.attachedMonster===owner))
                 invalid('monster name bytes owner');
             return; // Extension payloads own their internal identifiers.
         }
-        if(Object.hasOwn(value,'$ref')){
+        if(own(value,'$ref')){
             const [scope,kind,id]=value.$ref.split(/#\/entities\/|\//);
             if(scope===part)invalid('same-part reference '+value.$ref);
-            if(!Object.hasOwn(parts[scope||part]?.entities?.[kind]??{},id))
+            if(!own(parts[scope||part]?.entities?.[kind]??{},id))
                 throw TypeError('Unresolved Livesnap reference '+value.$ref+' in '+part);
             return;
         }
@@ -411,7 +430,7 @@ export function validateReferences(manifest,parts) {
             value.forEach(child=>{if(child && typeof child==='object')visit(part,'',child);});
             return;
         }
-        for(const name of Object.keys(value)){
+        for(const name in value)if(own(value,name)){
             const child=value[name];
             if(child && typeof child==='object')visit(part,name,child,value);
         }
@@ -422,8 +441,8 @@ export function validateReferences(manifest,parts) {
             validateCemetery(doc.entities.cemetery);
             for(const damage of doc.entities.shopDamage??[]){
                 if(!onMap(damage.position))invalid('shop damage position in '+part);
-                for(const value of [BigInt(damage.createdMove),BigInt(damage.repairCost)])
-                    if(BigInt.asIntN(64,value)!==value)throw TypeError('Livesnap shop damage outside native range in '+part);
+                if(!signed64(damage.createdMove) || !signed64(damage.repairCost))
+                    throw TypeError('Livesnap shop damage outside native range in '+part);
             }
             let lastPile = -1;
             for (const {at} of doc.ordering.piles ?? []) {
@@ -437,7 +456,7 @@ export function validateReferences(manifest,parts) {
                     const row=rows[id];
                     if(!unlinked.delete(id) || row.id!==id || !onMap(row.position) || id!==prefix+':'+row.position.join(':'))
                         invalid(kind+' entry '+id+' in '+part);
-                    if(kind==='engravings' && BigInt.asIntN(64,BigInt(row.completionMove)).toString()!==row.completionMove)
+                    if(kind==='engravings' && !signed64(row.completionMove))
                         throw TypeError('Livesnap engraving completion move outside native range in '+part);
                     if(kind==='traps' && ((row.destinationLevel!=null && !['hole','trap door','level teleporter','magic portal'].includes(row.type))
                         || (row.destinationPosition && !onMap(row.destinationPosition))
@@ -461,7 +480,9 @@ export function validateReferences(manifest,parts) {
                 checkFruit(row.fruit ?? row.appearance?.fruit);
                 checkFruit(row.extra?.attachedMonster?.appearance?.fruit);
                 const worn = BigInt(row.wornMask), allowed = kind === 'objects' ? objectMask : monsterMask;
-                if (kind === 'objects' && (worn & equipmentMask) && ['contained','floor','buried'].includes(row.placement.kind))
+                if (kind === 'objects' && (worn & equipmentMask)
+                    && !['hero-inventory','monster-inventory'].includes(row.placement.kind)
+                    && !(row.placement.kind==='free' && suspended?.inventory?.includes(id)))
                     throw TypeError('Uncarried Livesnap equipment '+id);
                 if (kind === 'objects' && (worn & punishmentMask) && !attached.has(id))
                     throw TypeError('Unattached Livesnap punishment object '+id);
@@ -496,7 +517,7 @@ export function validateReferences(manifest,parts) {
                     const onLevel=row.placement.kind==='floor' || row.placement.kind==='buried';
                     if(onLevel ? row.placement.level!==part || !onMap(row.position) : row.position!=null)
                         invalid('object placement for '+id);
-                }else if(row.position && row.placement==='floor'){
+                }else if(row.placement==='floor' && (row.position || !row.statuses.vaultGuard)){
                     occupy(row.position,id,parts.global.hero.riding?.steed?.$ref === part+'#/entities/monsters/'+id);
                 }
                 if(ids.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
@@ -506,11 +527,10 @@ export function validateReferences(manifest,parts) {
         for(const [id,worm] of Object.entries(doc.entities?.worms??{})){
             const owner = doc.entities.monsters?.[worm.monster.$ref.split('/').at(-1)];
             if(owner?.wormState.wormId!==id)invalid('worm owner '+id);
-            const growth = BigInt(worm.nextGrowthMove);
-            if(BigInt.asIntN(64,growth)!==growth)invalid('worm growth deadline '+id);
+            if(!signed64(worm.nextGrowthMove))invalid('worm growth deadline '+id);
             if(owner.placement==='floor'){
                 const head = worm.segments.at(-1);
-                if(!onMap(head) || head[0]!==owner.position?.[0] || head[1]!==owner.position?.[1])
+                if(!onMap(head) || !sameJson(head,owner.position))
                     invalid('worm head '+id);
                 for(let i=0;i<worm.segments.length-1;i++)occupy(worm.segments[i],id);
             }

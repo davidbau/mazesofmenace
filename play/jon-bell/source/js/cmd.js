@@ -5906,7 +5906,7 @@ async function getobj_pickinv_menu(allowedLets, countRef = null, xtraChoice = nu
         /* Under iflags.force_invmenu getobj never calls yn_function
          * (invent.c:1922-1930), so no prompt stands: a plain pline. */
         if (g.iflags?.force_invmenu) await pline('Not carrying anything.');
-        else await force_more('Not carrying anything.');
+        else await Display.pline_more('Not carrying anything.');
         return 0;
     }
     /* flags.inv_order / let_to_name tables — module scope (see their
@@ -12744,7 +12744,7 @@ function _rhack_cmd_move(res) {
 async function showWizbornTotals() {
     const g = game;
     const pad = (n, w) => String(n).padStart(w);
-    const formatRow = (died, born, c, name) => `${pad(died, 4)} ${pad(born, 4)} ${c} ${name.padEnd(30)}`;
+    const fmt = (died, born, c, name) => `${pad(died, 4)} ${pad(born, 4)} ${c} ${name.padEnd(30)}`;
     const lines = ['died born'];
     let totalBorn = 0, totalDied = 0;
     for (let i = LOW_PM; i < NUMMONS; i++) {
@@ -12752,14 +12752,14 @@ async function showWizbornTotals() {
         if (!mv) continue;
         const gone = (mv.mvflags | 0) & G_GONE;
         if ((mv.born | 0) || (mv.died | 0) || gone !== 0) {
-            lines.push(formatRow(mv.died | 0, mv.born | 0,
+            lines.push(fmt(mv.died | 0, mv.born | 0,
                 gone === G_EXTINCT ? 'E' : gone === G_GENOD ? 'G' : gone !== 0 ? 'X' : ' ',
                 monPmnamesPack.pmnames[i]?.[NEUTRAL] ?? ''));
             totalBorn += mv.born | 0;
             totalDied += mv.died | 0;
         }
     }
-    lines.push('', formatRow(totalDied, totalBorn, ' ', ''));
+    lines.push('', fmt(totalDied, totalBorn, ' ', ''));
     await display_text_window(lines);
     return ECMD_OK;
 }
@@ -17014,7 +17014,10 @@ export async function _spoteffects_pickup(redrawPending = false) {
         /* pickup.c:724 `(gm.multi && !svc.context.run)` — e.g. life-saved hero
          * (multi = -1) teleported by drown() must not autopickup. */
         const _multi_busy = !!(g.multi | 0) && !(game.context?.run | 0);
-        if (ct >= 1 && game.flags?.pickup && !_notake && !_multi_busy) {
+        /* pickup.c:774-786: autopick() tests the attached chain too (only the
+         * menu filter is all_but_uchain), so a square holding just uchain still
+         * resets pickup_prev and observes the chain before pickup_object declines. */
+        if (game.flags?.pickup && !_notake && !_multi_busy) {
             const picks = [];
             for (let o = head; o; o = o.nexthere)
                 if (_autopick_testobj(o)) picks.push(o);
@@ -20192,16 +20195,16 @@ async function handler_rebind_keys_add(keyfirst) {
     const { count, picks } = await m.select_menu(PICK_ONE);
     if (count > 0) {
         const i = picks[0];
-        let selectedCommand = null, commandText;
+        let ec = null, cmdstr;
         if (i === -1) {
-            commandText = 'nothing';
+            cmdstr = 'nothing';
         } else {
-            selectedCommand = EXTCMDLIST[i - 1];
-            if (selectedCommand.flags & 0x4000 /* CMD_PARAM */) {
-                const parambuf = mungspaces(await getlin(`Command ${selectedCommand.name} requires a parameter:`));
-                commandText = nh_snprintf(null, BUFSZ - 1, '%s(%s)', selectedCommand.name, parambuf);
+            ec = EXTCMDLIST[i - 1];
+            if (ec.flags & 0x4000 /* CMD_PARAM */) {
+                const parambuf = mungspaces(await getlin(`Command ${ec.name} requires a parameter:`));
+                cmdstr = nh_snprintf(null, BUFSZ - 1, '%s(%s)', ec.name, parambuf);
             } else {
-                commandText = selectedCommand.name;
+                cmdstr = ec.name;
             }
         }
         if (!key) {
@@ -20224,14 +20227,14 @@ async function handler_rebind_keys_add(keyfirst) {
            the binding returned by cmdbind_get. */
         const binding = cmdbind_get(key);
         const previousBinding = binding && { cmd: binding.cmd };
-        if (bind_key(key, commandText, true)) {
-            const rebinding = previousBinding && previousBinding.cmd !== selectedCommand;
+        if (bind_key(key, cmdstr, true)) {
+            const rebinding = previousBinding && previousBinding.cmd !== ec;
             if (rebinding) {
                 flushed = true;
-                await pline(`Changed key '${key2txt(key)}' from "${previousBinding.cmd.name}" to "${commandText}".`);
+                await pline(`Changed key '${key2txt(key)}' from "${previousBinding.cmd.name}" to "${cmdstr}".`);
             } else if (!previousBinding) {
                 flushed = true;
-                await pline(`Bound key '${key2txt(key)}' to "${commandText}".`);
+                await pline(`Bound key '${key2txt(key)}' to "${cmdstr}".`);
             }
         } else {
             await pline('Key binding failed?!');

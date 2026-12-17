@@ -591,8 +591,7 @@ export function map_location(x, y, show)
             const terrain = C.display_read_rm_typ(lev);
             if ((terrain === C.CORR || terrain === C.ICE || terrain === C.ROOM)
                 && (ml_ep = C.engr_at(x, y)) && C.field(ml_ep, "engr", "erevealed").value
-                && !(C.is_pool(x, y) && !C.field(C.u, "you", "uinwater").value)
-                && C.display_read_rm_typ(lev) !== C.LAVAPOOL && C.display_read_rm_typ(lev) !== C.LAVAWALL)
+                && !(C.is_pool(x, y) && !C.field(C.u, "you", "uinwater").value))
                 map_engraving(ml_ep, show);
             else map_background(x, y, show);
         }
@@ -1391,20 +1390,9 @@ export function newsym(x, y)
          * They are dependent on the position being out of sight.
          */
         } else {
-            let glyph = C.display_read_rm_glyph(lev);
-            const offset = C.GLYPH_CMAP_A_OFF - C.S_ndoor;
-            const corridor = glyph === offset + C.S_litcorr && C.display_read_rm_typ(lev) === C.CORR;
-            const room = glyph === offset + C.S_room && C.display_read_rm_typ(lev) === C.ROOM;
-            if (corridor || room) {
-                const level = C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd));
-                const rogue = (C.display_read_d_level_dlevel(level) || C.display_read_d_level_dnum(level))
-                    && C.on_level(C.display_address_you_uz(C.u), level);
-                const wasLit = C.field(lev, "rm", "waslit").value;
-                if (rogue ? corridor || !wasLit : !wasLit || (C.display_read_flag_dark_room(C.flags) && C.display_read_instance_flags_wc_color(C.iflags))) {
-                    glyph = corridor ? offset + C.S_corr : rogue ? C.GLYPH_CMAP_STONE_OFF : offset + C.S_darkroom;
-                    C.field(lev, "rm", "glyph").value = glyph;
-                }
-            }
+            const old = C.display_read_rm_glyph(lev);
+            const glyph = C.rememberedTerrain(lev, old, C.field(lev, "rm", "waslit").value);
+            if (old !== glyph) C.field(lev, "rm", "glyph").value = glyph;
             show_glyph(x, y, glyph);
         }
     }
@@ -1950,21 +1938,11 @@ export function docrt_flags(refresh_flags)
      *      + fills the physical screen with the symbol for rock
      *      + clears the glyph buffer
      */
-        const redraw = { appearances: Object.create(null), cleared: !nocls && !C.readInt8At(C.staticAddress("cls.in_cls")) };
+        // A partial redraw caches appearances. After a clear, cache the completed cell address
+        // or zero when the glyph already matches the blank buffer.
+        const redraw = { __proto__: null, cleared: !nocls && !C.readInt8At(C.staticAddress("cls.in_cls")) };
         if (Number(!(nocls))) cls();
-        const reflect = C.extensionReflection;
-        /* Only monster glyphs can change appearance with location during this pass. */
-        const map = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
-        const size = C.sizes["struct rm"];
-        if (!drawingSuspended()) for (let x = 1; x < 80; x++) {
-            let cell = map + x * 21 * size;
-            for (let y = 0; y < 21; y++, cell += size) {
-                const glyph = C.readInt32At(cell); // struct rm starts with int glyph.
-                const shown = reflect?.(x,y,glyph) ?? glyph;
-                if (!redraw.blankMatches || shown !== C.GLYPH_UNEXPLORED_OFF)
-                    show_glyph(x, y, shown, redraw);
-            }
-        }
+        if (!drawingSuspended()) C.redrawMemory(redraw, show_glyph);
         /* see what is to be seen */
         C.vision_recalc(0);
         /* overlay with monsters */
@@ -2149,8 +2127,7 @@ export function show_glyph(x, y, glyph, redraw = undefined)
     /*
      * Check for bad positions and glyphs.
      */
-    // The full redraw visits only playable coordinates.
-    if (!redraw && !C.isok(x, y)) {
+    if (Number(!(C.isok(x, y)))) {
         let text = C.literal("");
         let offset = C.i32((-1));
         /* column 0 is invalid, but it's often used as a flag, so ignore it */
@@ -2254,21 +2231,11 @@ export function show_glyph(x, y, glyph, redraw = undefined)
     /* without UNBUFFERED_GLYPHINFO defined the glyphinfo values are buffered
        alongside the glyphs themselves for better performance, increased
        buffer size */
-    let appearance = redraw?.appearances[glyph];
-    if (!appearance) {
-        appearance = glyphAppearance(x, y, glyph, 0);
-        if (redraw && !monsterGlyph(glyph)) redraw.appearances[glyph] = appearance;
-    }
+    const appearance = redraw?.[glyph] ?? glyphAppearance(x, y, glyph, 0);
     const cell = C.display_address_instance_globals_g_gbuf(C.gg)
         + (y * 80 + x) * C.sizes["gbuf_entry"];
-    // cls() gave every cell the same starting bytes and marked every row dirty.
-    if (redraw?.cleared && redraw.appearances[glyph]) {
-        if (appearance.bufferedCell !== undefined) {
-            C.copy(cell, appearance.bufferedCell, C.sizes["gbuf_entry"]);
-            return;
-        }
-        appearance.bufferedCell = cell;
-    }
+    if (redraw && !monsterGlyph(glyph))
+        redraw[glyph] = redraw.cleared ? cell : appearance;
     const previous = C.display_address_gbuf_entry_glyphinfo(cell);
     const oldGlyph = C.display_read_glyphinfo_glyph(previous);
     if (C.display_read_accessibility_data_glyph_updates(C.a11y)
@@ -2316,9 +2283,9 @@ export function show_glyph(x, y, glyph, redraw = undefined)
         const last = C.display_address_instance_globals_g_gbuf_stop(C.gg) + y * 2;
         if (C.readInt16At(first) > x) C.writeInt16At(first, x);
         if (C.readInt16At(last) < x) C.writeInt16At(last, x);
-    } else if (redraw?.cleared && glyph === C.GLYPH_UNEXPLORED_OFF) {
-        // Each remaining untouched cell still contains the identical cleared entry.
-        redraw.blankMatches = true;
+    } else if (redraw?.cleared) {
+        // Unchanged cells already match the blank entry.
+        redraw[glyph] = 0;
     }
     if (announce) {
         const stackFrame = C.stackSave();
@@ -2472,7 +2439,6 @@ export function flush_screen(cursor_on_u)
             glyphSlot = C.display_address_glyphinfo_glyph(background);
         }
         if (!nativeFrame) allocateBackground();
-        let plainFrame = nativeFrame && C.display_read_win_settings_map_frame_color(C.display_address_instance_globals_w_wsettings(C.gw)) === 8;
 
         for (let y = 0; y < 21; y++) {
             let x = C.readInt16At(start + y * 2);
@@ -2481,7 +2447,7 @@ export function flush_screen(cursor_on_u)
                 let frame;
                 if (nativeFrame) {
                     // TTY displays the frame color. Other ports receive the full background glyph.
-                    frame = plainFrame ? 8 : backgroundFrameColor(x, y);
+                    frame = C.mapFrameColor === 8 ? 8 : backgroundFrameColor(x, y);
                 } else {
                     get_bkglyph_and_framecolor(x, y, glyphSlot, frameColor);
                     frame = C.display_read_glyphinfo_framecolor(background);
@@ -2493,7 +2459,6 @@ export function flush_screen(cursor_on_u)
                     if (!nativeFrame || !C.printGlyphFrame(C.display_read_window_procs_win_print_glyph(C.windowprocs),
                         C.mapWindowIdentifier(), x, y, foreground, frame)) {
                         if (nativeFrame) {
-                            plainFrame = false; // A custom window callback can change the settings.
                             if (!background) allocateBackground();
                             get_bkglyph_and_framecolor(x, y, glyphSlot, frameColor);
                         }

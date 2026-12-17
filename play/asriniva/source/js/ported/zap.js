@@ -1,3 +1,4 @@
+import { containerType } from './container.js';
 import { C } from '../c-runtime/context.js';
 
 /* NetHack 5.0	zap.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.584 $ */
@@ -566,16 +567,13 @@ function isBox(type) {
     return type === C.LARGE_BOX || type === C.CHEST || !!C.extensionBox?.(type);
 }
 
-function isContainer(type) {
-    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
-}
 
 export function probe_objchain(otmp) {
     otmp = C.argument(otmp, "struct obj *");
     for (; otmp; (otmp = (otmp).nobj)) {
         C.observe_object(otmp);
 /* treat as "seen" */
-        if (isContainer(otmp.otyp) || otmp.otyp === C.STATUE) {
+        if (containerType(C, otmp.otyp) || otmp.otyp === C.STATUE) {
             ((otmp).lknown = C.uint(1));
             if (Number(!((Number(!!(Number(((otmp)).otyp == C.LARGE_BOX) && Number(((otmp)).spe == 1))))))) ((otmp).cknown = C.uint(1));
         }
@@ -2149,7 +2147,7 @@ export function bhito(obj, otmp) {
                 (res = Number(!((obj).dknown)));
     /* target object has now been "seen (up close)" */
             C.observe_object(obj);
-            if (isContainer(obj.otyp) || obj.otyp === C.STATUE) {
+            if (containerType(C, obj.otyp) || obj.otyp === C.STATUE) {
                 ((obj).cknown = ((obj).lknown = C.uint(1)));
                 if (isBox(obj.otyp) && !obj.tknown) {
     /* obj->tknown applies to boxes and chests, not bags or

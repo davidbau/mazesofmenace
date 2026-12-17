@@ -144,7 +144,6 @@ export function enableRead(environment, layouts) {
         if (!row) throw new Error('Unknown READ ' + name + ' format shape ' + key);
         return invoke(row, args);
     };
-    local.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     local.readModuleObject = obj => environment.extensionUseObject?.(address(obj), 'read');
     local.extensionObjectBase = index => environment.extensionTypes?.find('object',index)?.baseIndex;
     const context = createReadEnvironment(local, L);

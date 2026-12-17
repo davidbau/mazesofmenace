@@ -186,9 +186,17 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
     const writeBytes = (p, n, v) => {
         for (let i = 0; i < n; i++) memory.HEAPU8[p + i] = v / 2 ** (8 * i) & 255;
     };
+    // Generated ports repeat fields of the same measured records. Plans close
+    // over this game's memory and are only interchangeable for its default ABI.
+    const plans = arena && ctypes === environment.ctypes && (owner.fieldPlans ??= Object.create(null));
     return Object.values(schema.schema).map(row => {
         const definition = ctypes.record(row.ctype);
         return row.fields.map(declaration => {
+            if (!plans) return compile(declaration);
+            const key = row.ctype + ':' + declaration.name + ':' + declaration.canonical;
+            return plans[key] ??= compile(declaration);
+        });
+        function compile(declaration) {
             const field = definition.fields[declaration.name];
             if (!field) throw Error('Unmeasured native field ' + row.ctype + '.' + declaration
                 .name);
@@ -343,6 +351,6 @@ export function compileNativeFieldPlans(environment, schema, ctypes = environmen
                     memory.view['set' + method](p, value, true);
                 },
             };
-        });
+        }
     });
 }

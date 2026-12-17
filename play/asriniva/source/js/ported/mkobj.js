@@ -1,3 +1,4 @@
+import { containerType } from './container.js';
 import { C } from '../c-runtime/context.js';
 /* NetHack 5.0	mkobj.c	$NHDT-Date: 1764044196 2025/11/24 20:16:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.326 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -1832,9 +1833,8 @@ export function weight(obj)
            general initialization is benignly redundant for globs] */
         return C.i32(C.field(obj, "obj", "owt").value);
     }
-    if (Number(!!((Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) >= C.LARGE_BOX)
-        && Number(C.i32(C.field((obj), "obj", "otyp").value) <= C.BAG_OF_TRICKS))))
-        || Number(C.i32(C.field(obj, "obj", "otyp").value) == C.STATUE))) || C.extensionBox?.(C.field(obj, "obj", "otyp").value)) {
+    const type = C.field(obj, "obj", "otyp").value;
+    if (type === C.STATUE || containerType(C, type)) {
         let contents;
         let cwt;
         if (Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.STATUE)
@@ -2614,7 +2614,7 @@ export function add_to_migration(obj)
     /* was only relevant while inside a shop */
     /* lock picking context becomes stale if it's for this object */
     const type = C.field(obj, "obj", "otyp").value;
-    if ((type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || C.extensionBox?.(type)) C.maybe_reset_pick(obj);
+    if (containerType(C, type)) C.maybe_reset_pick(obj);
     (C.field(obj, "obj", "where").value = C.i8(5));
     (C.field(obj, "obj", "nobj").value = C.field(C.gm, "instance_globals_m", "migrating_objs").value);
     (C.field(obj, "obj", "omigr_from_dnum").value = C.field(C.field(C.u, "you", "uz").address, "d_level", "dnum").value);

@@ -1,4 +1,4 @@
-import { recordedAsyncActions } from './extension-callback-history.js';
+import { copyHero, recordedAsyncActions } from './extension-callback-history.js';
 import { glyphNumber, glyphRecord } from './livesnap-glyph.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { extensionObjectActions } from './extension-objects.js';
@@ -392,8 +392,7 @@ export function extensionGame(env, scope = {}) {
         hero(oid) {
             const journal = journals.at(-1);
             if (oid != null || !journal || journal.opsForResume) return hero(oid);
-            const view = journal.hero ??= hero();
-            return {...view, inventory:view.inventory.map(item=>({...item}))};
+            return copyHero(journal.hero ??= hero());
         },
         moves:()=>Number(G('svm').moves),
         objects_at(x,y) {

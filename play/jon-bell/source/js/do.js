@@ -315,7 +315,7 @@ async function flooreffects_useupf(obj, numused) { return await useupf(obj, numu
 // the hero in a trapped pit.
 // js/dokick.js, js/mklev.js, js/steal.js, js/uhitm.js call sites through this
 export async function flooreffects(obj, x, y, verb) {
-    let handledByFloor = false;
+    let res = false;
 
     if ((obj.where | 0) !== OBJ_FREE)
         flooreffects_panic('flooreffects: obj not free');
@@ -334,7 +334,7 @@ export async function flooreffects(obj, x, y, verb) {
     Object.assign(bhitpos, { x, y });
 
     if ((obj.otyp | 0) === BOULDER_OTYP && await boulder_hits_pool(obj, x, y, false)) {
-        handledByFloor = true;
+        res = true;
     } else if ((obj.otyp | 0) === BOULDER_OTYP && t_at(x, y) != null
                && (is_pit(t_at(x, y).ttyp) || is_hole(t_at(x, y).ttyp))) {
         let t = t_at(x, y);
@@ -365,7 +365,7 @@ export async function flooreffects(obj, x, y, verb) {
                         await flooreffects_hmon(mtmp, obj, HMON_THROWN, dieroll);
                     }
                     if (!DEADMONSTER(mtmp) && !flooreffects_is_whirly(mtmp.data))
-                        handledByFloor = false; /* still alive, boulder still intact */
+                        res = false; /* still alive, boulder still intact */
                 }
                 mtmp.mtrapped = 0;
             } else {
@@ -402,9 +402,9 @@ export async function flooreffects(obj, x, y, verb) {
         await flooreffects_useupf(obj, 1);
         await flooreffects_bury_objs(x, y);
         newsym(x, y);
-        handledByFloor = true;
+        res = true;
     } else if (flooreffects_is_lava(x, y)) {
-        handledByFloor = await flooreffects_lava_damage(obj, x, y);
+        res = await flooreffects_lava_damage(obj, x, y);
     } else if (flooreffects_is_pool(x, y)) {
         const Blind = _uprop_active('BLINDED');
         if ((Blind || (pooleffects_Levitation() || pooleffects_Flying())) && !_hero_Deaf() && u_at(x, y)) {
@@ -418,7 +418,7 @@ export async function flooreffects(obj, x, y, verb) {
             map_background(x, y, 0);
             newsym(x, y);
         }
-        handledByFloor = await water_damage(obj, null, false) === ER_DESTROYED;
+        res = await water_damage(obj, null, false) === ER_DESTROYED;
     } else if (u_at(x, y) && t_at(x, y) != null
                && (uteetering_at_seen_pit(t_at(x, y)) || uescaped_shaft(t_at(x, y)))) {
         const t = t_at(x, y);
@@ -431,7 +431,7 @@ export async function flooreffects(obj, x, y, verb) {
                 pline('%s into %s pit.', Tobjnam(obj, 'tumble'), flooreffects_the_your[t.madeby_u ? 1 : 0]);
             }
         } else if (await ship_object(obj, x, y, false)) {
-            handledByFloor = true;
+            res = true;
         }
     } else if (obj.globby) {
         let globbyobj = obj;
@@ -443,7 +443,7 @@ export async function flooreffects(obj, x, y, verb) {
             const survivor = await flooreffects_obj_meld(globbyobj, otmp);
             globbyobj = (survivor === globbyobj) ? survivor : null;
         }
-        handledByFloor = !globbyobj;
+        res = !globbyobj;
     } else if (g.context && g.context.mon_moving && IS_ALTAR(_levlAt(x, y) ? _levlAt(x, y).typ : -1)
                && cansee(x, y)) {
         await doaltarobj(obj);
@@ -465,13 +465,13 @@ export async function flooreffects(obj, x, y, verb) {
                 await flooreffects_You_hear('a shattering noise.');
             }
             await breakobj(obj, x, y, false, false);
-            handledByFloor = true;
+            res = true;
         }
     }
 
     Object.assign(bhitpos, save_bhitpos);
     g.bhitpos = g.gb.bhitpos = bhitpos;
-    return handledByFloor;
+    return res;
 }
 
 export async function doaltarobj(obj) {
@@ -3500,7 +3500,7 @@ export async function dodown() {
             && !(u.uevent && u.uevent.gehennom_entered)) {
             await You('are standing at the gate to Gehennom.');
             await pline('Unspeakable cruelty and harm lurk down there.');
-            if ((await yn_function('Are you sure you want to enter?', 'yn', 'n')) !== 'y') {
+            if ((await yn_function('Are you sure you want to enter?', 'yn', 'n', true)) !== 'y') {
                 // tty_yn_function leaves the prompt painted (TOPLINE_NON_EMPTY).
                 // Under query_menu the menu arm's clear_nhwindow(WIN_MESSAGE)
                 // (cmd.c:5459) empties the topline instead — no residue.

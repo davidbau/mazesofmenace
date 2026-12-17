@@ -2021,6 +2021,7 @@ export async function playChargen(ctx) {
     // the live page; only rows the prompt reaches change.
     async function searchGetlin(frame) {
         const prompt = tty_getlin_prompt('Search for:');
+        if (game.iflags) game.iflags.last_msg = 0; /* getline.c:63 custompline -> pline.c:281 */
         let buf = '';
         /* getline.c:106-137 ^P inside the getlin: tty_doprev_message() walks
          * the message ring (topl.c:20-118) with cw->maxcol, which getlin's
@@ -2276,6 +2277,7 @@ export async function playChargen(ctx) {
     // the live page; only rows the prompt reaches change.
     async function searchPickAny(frame, cancel = '\x1b') {
         const prompt = tty_getlin_prompt('Search for:');
+        if (game.iflags) game.iflags.last_msg = 0; /* getline.c:63 custompline -> pline.c:281 */
         let buf = '';
         for (;;) {
             const rows = frame.screen.split('\n');

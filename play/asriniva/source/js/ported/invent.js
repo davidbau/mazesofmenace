@@ -1,3 +1,4 @@
+import { containerType } from './container.js';
 import { C } from '../c-runtime/context.js';
 /* NetHack 5.0	invent.c	$NHDT-Date: 1762680996 2025/11/09 01:36:36 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.543 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -18,9 +19,6 @@ import { C } from '../c-runtime/context.js';
    pointers aren't const because dispinv_with_action() might temporarily
    change "Accessories" to "Rings" or "Amulet", then back again */
 /* [4] shown first, [1] last */
-function isContainerType(type) {
-    return (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || !!C.extensionBox?.(type);
-}
 
 /* sortloot() classification for in-use sort;
    called at most once [per sort] for each object */
@@ -233,7 +231,7 @@ export function loot_classify(sort_item, obj)
                 && C.i32(discovered)))
                 && (Number(!!(Number(otyp == C.BAG_OF_TRICKS)
                 || Number(otyp == C.HORN_OF_PLENTY))))))) (k = 2);
- else if (isContainerType(otyp)) (k = 1);
+ else if (containerType(C, otyp)) (k = 1);
      else switch (otyp) {
                     /* known pseudo-container */
                     /* regular container or unknown bag of tricks */
@@ -2539,7 +2537,7 @@ export function set_cknown_lknown(obj)
 {
     obj = C.ptr(obj);
     const type = C.field(obj, "obj", "otyp").value;
-    if (isContainerType(type) || type === C.STATUE) (C.field(obj, "obj", "cknown").value = (C.field(obj, "obj", "lknown").value = C.u32(1)));
+    if (containerType(C, type) || type === C.STATUE) (C.field(obj, "obj", "cknown").value = (C.field(obj, "obj", "lknown").value = C.u32(1)));
  else if (Number(C.i32(C.field(obj, "obj", "otyp").value) == C.TIN)) (C.field(obj, "obj", "cknown").value = C.u32(1));
     /* TODO? cknown might be extended to candy bar, where it would mean that
        wrapper's text was known which in turn indicates candy bar's content */

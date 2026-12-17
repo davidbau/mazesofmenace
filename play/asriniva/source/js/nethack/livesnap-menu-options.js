@@ -1,7 +1,21 @@
 import * as snap from './livesnap-extensions.js';
-import { portableText, textSpelling, encodeNativeText, gameGlobals } from './livesnap-state.js';
+import { defs, portableText, textSpelling, encodeNativeText, gameGlobals } from './livesnap-state.js';
 
-const objectSymbols=['none','headers','entries','headers and entries','entries without headers','headers or entries'];
+import { colornames, attrnames } from '../ported/coloratt.js';
+import layouts from '../wasm/tu-layouts.json' with {type:'json'};
+
+const objectSymbols=defs.displayOptionsPresentation.properties.menuObjectSymbols.enum;
+// The first nameless entry separates the canonical names from the option parser's aliases.
+function canonicalNames(rows,field) {
+    const names=[];
+    for(const row of rows){
+        if(!row.name)break;
+        names[layouts.coloratt[row[field]]]=row.name;
+    }
+    return names;
+}
+export const colors=canonicalNames(colornames,'color');
+export const attrs=canonicalNames(attrnames,'attr');
 
 export function savePattern(bytes,extensions,extension,index) {
     return portableText(bytes, raw => {
@@ -28,25 +42,20 @@ export function transferMenuOptions(env, display, writing, extensions) {
     const G=gameGlobals(env), flags=G('iflags');
     const heading=flags.menu_headings, menu=G('gm');
     const call=(name,...args)=>env.resolve(name)(...args);
-    const nameOf=(kind,value)=>{
-        const text=call(kind==='color'?'clr2colorname':'attr2attrname',value);
-        return text?env.memory.readString(text):null;
-    };
-    const numberOf=(kind,name)=>{
-        const value=call(kind==='color'?'match_str2clr':'match_str2attr',env.services.literal(name),1);
-        if(value<0 || nameOf(kind,value)!==name)
-            throw Error('Invalid menu '+kind+' '+name);
+    const numberOf=(names,name)=>{
+        const value=names.indexOf(name);
+        if(value<0)throw Error('Invalid menu style '+name);
         return value;
     };
     if(!writing){
         if(flags.menuobjsyms!==4)display.menuObjectSymbols=objectSymbols[flags.menuobjsyms];
-        const color=nameOf('color',heading.color), attribute=nameOf('attribute',heading.attr);
+        const color=colors[heading.color], attribute=attrs[heading.attr];
         if(color!=='no color')display.menuHeadingColor=color;
         if(attribute!=='inverse')display.menuHeadingAttribute=attribute;
         const rules=[];
         for(let rule=menu.menu_colorings;rule;rule=rule.next){
-            const attr=rule.attr?'&'+nameOf('attribute',rule.attr):'';
-            rules.push({bytes:env.memory.readString(rule.origstr),colorSpec:nameOf('color',rule.color)+attr});
+            const attr=rule.attr?'&'+attrs[rule.attr]:'';
+            rules.push({bytes:env.memory.readString(rule.origstr),colorSpec:colors[rule.color]+attr});
         }
         if(rules.length)display.menuColorRules=rules.reverse().map(({bytes,colorSpec},index)=>
             ({pattern:savePattern(bytes,extensions,snap.menuPatternBytes,index),colorSpec}));
@@ -57,8 +66,8 @@ export function transferMenuOptions(env, display, writing, extensions) {
     flags.menuobjsyms=symbols;
     flags.menu_head_objsym=Number(!!(symbols&1));
     flags.use_menu_glyphs=Number(!!(symbols&6));
-    const color=numberOf('color',display.menuHeadingColor??'no color');
-    const attr=numberOf('attribute',display.menuHeadingAttribute??'inverse');
+    const color=numberOf(colors,display.menuHeadingColor??'no color');
+    const attr=numberOf(attrs,display.menuHeadingAttribute??'inverse');
     if(heading.color!==color || heading.attr!==attr){
         heading.color=color;
         heading.attr=attr;
@@ -71,7 +80,7 @@ export function transferMenuOptions(env, display, writing, extensions) {
     for(const [index,{pattern,colorSpec}] of rules.entries()){
         const [colorName,attribute='none',extra]=colorSpec.split('&');
         if(extra!==undefined || pattern.includes('\0') || !call('add_menu_coloring_parsed',env.services.literal(spellings?.get(index)??encodeNativeText(pattern)),
-            numberOf('color',colorName),numberOf('attribute',attribute)))throw Error('Invalid menu color rule '+pattern);
+            numberOf(colors,colorName),numberOf(attrs,attribute)))throw Error('Invalid menu color rule '+pattern);
     }
     // The native parser enables coloring when it adds a rule.
     flags.use_menu_color=Number(!!display.useMenuColor);

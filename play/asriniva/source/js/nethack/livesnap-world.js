@@ -2,7 +2,7 @@ import * as snap from './livesnap-extensions.js';
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { createNativeRecordViews } from './native/record-views.js';
 import { readCemetery, writeCemetery } from './livesnap-level.js';
-import { nativeSpelling, portableText, scalars, gameGlobals, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
+import { distinct, nativeSpelling, portableText, scalars, gameGlobals, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 const spellDirections = ['not applicable','non-directional','immediate','ray'];
@@ -16,7 +16,7 @@ function appearancePhrase(slot) {
 export function writeObjectDiscoveries(keys = [], disco, classBases) {
     const bases = Array.from(classBases), next = bases.slice();
     let previous = -1;
-    if (new Set(keys).size !== keys.length) throw Error('Duplicate Livesnap object discovery');
+    if (!distinct(keys)) throw Error('Duplicate Livesnap object discovery');
     for (let i=0;i<disco.length;i++) disco[i]=0;
     for (const key of keys) {
         const id = enumIndex('object',key);
@@ -182,7 +182,7 @@ export function transferWorld(environment, saved, extensions) {
         if (writing && originKeys.filter(key=>wire[key]).length>1) throw Error('Conflicting Livesnap artifact origins for '+art.key);
         scalars(info,wire,artifactFlags,writing);
     }
-    if(writing && new Set(progress.artifactDiscoveryOrder).size !== (progress.artifactDiscoveryOrder?.length??0))
+    if(writing && !distinct(progress.artifactDiscoveryOrder??[]))
         throw Error('Duplicate Livesnap artifact discovery');
     if(writing && progress.artifactDiscoveryOrder?.length>artDiscovery.length)invalidState('artifact discovery count');
     if(writing)for(let i=0;i<artDiscovery.length;i++)artDiscovery[i]=progress.artifactDiscoveryOrder?.[i]?
@@ -284,10 +284,10 @@ export function transferWorld(environment, saved, extensions) {
         if(writing) raw.align=enumIndex('alignmentMask',wire.alignment);
         else wire.alignment=enumKey('alignmentMask',raw.align);
     };
-    const names = [];
+    const names = environment.dungeonKeys ?? [];
     const info=global('svl').level_info;
     if(writing) environment.levelAddresses=new Map();
-    const ordered=writing ? Object.values(dungeon.dungeons).sort((a,b)=>a.ledgerStart-b.ledgerStart) : [];
+    const ordered=writing && names.map(key=>dungeon.dungeons[key]);
     if(writing) count.n_dgns=ordered.length;
     for(let i=0;i<count.n_dgns;i++){
         const d=svd.dungeons[i], wire=writing ? ordered[i] : {};
@@ -309,40 +309,31 @@ export function transferWorld(environment, saved, extensions) {
             if(writing)storeText(d[field],wire[key]); else wire[key]=decodeNativeText(text(d[field]));
         }
         if(writing)d.boneid=bonesByte(wire.bonesKey); else wire.bonesKey=readChar(d.boneid);
-        names.push(wire.displayName);
-        if(!writing)dungeon.dungeons[wire.displayName]=wire;
+        if(!writing){
+            if(!environment.dungeonKeys)names.push(wire.displayName);
+            dungeon.dungeons[names[i]]=wire;
+        }
         const themes=global('gl').luathemes[i];
         if(themes) {
-            const call=(name,...args)=>environment.resolve(name)(themes,...args);
+            const align=environment.peekLuaGlobal(themes,'align');
+            if(!align?.rawset)invalidState('themed room alignment table');
             const names={law:'lawful',neutral:'neutral',chaos:'chaotic'};
-            if (!writing) {
-                const align=environment.peekLuaGlobal(themes,'align');
-                const order=align?.rawget && [1n,2n,3n].map(index=>align.values.get(index));
-                if (order && order.every(word=>typeof word==='string' && Object.hasOwn(names,word))) {
-                    wire.themedRoomsAlignmentOrder=order.map(word=>names[word]);
-                    continue;
-                }
+            if(writing){
+                wire.themedRoomsAlignmentOrder.forEach((name,k)=>{
+                    align.rawset(BigInt(k+1),Object.keys(names).find(word=>names[word]===name));
+                });
+            }else{
+                wire.themedRoomsAlignmentOrder=[1n,2n,3n].map(index=>names[align.values.get(index)]);
             }
-            const top=call('lua_gettop');
-            try {
-                call('lua_getglobal',environment.services.literal('align'));
-                if(!writing) wire.themedRoomsAlignmentOrder=[];
-                for(let k=1;k<=3;k++){
-                    if(writing){
-                        const word=Object.keys(names).find(v=>names[v]===wire.themedRoomsAlignmentOrder[k-1]);
-                        call('lua_pushstring',environment.services.literal(word)); call('lua_rawseti',-2,BigInt(k));
-                    } else {
-                        call('lua_rawgeti',-1,BigInt(k));
-                        wire.themedRoomsAlignmentOrder.push(names[text(call('lua_tolstring',-1,0))]);
-                        call('lua_settop',top+1);
-                    }
-                }
-            } finally {call('lua_settop',top);}
         }
     }
     if(!writing)dungeon.mainDungeon=names[0];
     for(const name of ['tower','mines','sokoban','quest','tutorial']){
-        if(writing)topology['d_'+name+'_dnum']=names.indexOf(dungeon[name+'Dungeon']);
+        if(writing){
+            const index=names.indexOf(dungeon[name+'Dungeon']);
+            if(index<0)invalidState(name+' dungeon');
+            topology['d_'+name+'_dnum']=index;
+        }
         else dungeon[name+'Dungeon']=names[topology['d_'+name+'_dnum']];
     }
     function readLevel(raw) {

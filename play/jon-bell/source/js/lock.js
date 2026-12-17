@@ -743,12 +743,12 @@ function carried(o) {
  *       reset_pick();
  */
 export function maybe_reset_pick(container) {
-    const attempt = game.xlock || {};
+    const x = game.xlock || {};
     const changingLevels = container === null || container === undefined;
     if (changingLevels) {
-        if (!attempt.box || !carried(attempt.box))
+        if (!x.box || !carried(x.box))
             reset_pick();
-    } else if (container === attempt.box) {
+    } else if (container === x.box) {
         reset_pick();
     }
 }
@@ -1080,16 +1080,16 @@ export async function doforce() {
 
     g.xlock = g.xlock || { usedtime: 0, picktyp: 0, chance: 0, door: null, box: null, magic_key: false };
     // A new force attempt reuses the interrupted lock record.
-    const attempt = g.xlock;
+    const x = g.xlock;
 
     /* C lock.c:709 — resume an interrupted force attempt. */
-    if (attempt.usedtime && attempt.box && picktyp === attempt.picktyp) {
+    if (x.usedtime && x.box && picktyp === x.picktyp) {
         await pline('You resume your attempt to force the lock.');
         set_occupation(forcelock, 'forcing the lock', 0);
         return ECMD_TIME;
     }
 
-    attempt.box = null;
+    x.box = null;
     const lvlObjs = g.level?.levelObjects;
     for (let box = lvlObjs?.[u.ux | 0]?.[u.uy | 0] ?? null; box; box = box.nexthere) {
         if (!_Is_box(box)) continue;
@@ -1120,7 +1120,7 @@ export async function doforce() {
         g._forceMsgs = [];
         g._forceMsgBotls = [];
         const noDoorLeftFromEarlierAttempt = null;
-        Object.assign(attempt, {
+        Object.assign(x, {
             box,
             door: noDoorLeftFromEarlierAttempt,
             chance: (WEAPON_WLDAM[uwep.otyp | 0] | 0) * 2,
@@ -1130,7 +1130,7 @@ export async function doforce() {
     }
 
     /* C lock.c:752 — set up the occupation (or "decide not to force"). */
-    if (attempt.box) {
+    if (x.box) {
         set_occupation(forcelock, 'forcing the lock', 0);
     } else {
         await pline('You decide not to force the issue.');

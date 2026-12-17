@@ -9,7 +9,7 @@ import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
 import { createNativeRecordViews } from './native/record-views.js';
-import { textSpelling, ruleset, scalars, invalid, sameJson, delayedShapeChanges, enumIndex, gameGlobals, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
+import { onMap, distinct, textSpelling, ruleset, scalars, invalid, sameJson, delayedShapeChanges, enumIndex, gameGlobals, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
 import { rect, roomFields, stairFields, writeLevelFeatures, writeMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { initialThreeLineClip, restoreUtf8Shadow, writeDisplayFlags, writePresentation } from './livesnap-presentation.js';
@@ -177,25 +177,25 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const {castleTune, remainingOracles = [], immediateKiller} = global.progress;
     check(castleTune === '' || /^[A-G]{5}$/.test(castleTune), 'castle tune');
     check(!remainingOracles.length || (remainingOracles[0] === 'scornful oracle' &&
-        new Set(remainingOracles).size === remainingOracles.length), 'remaining oracle order');
+        distinct(remainingOracles)), 'remaining oracle order');
     check(immediateKiller?.name !== '', 'empty immediate killer');
     check(global.player.gameSeed === String(saved.seed), 'player game seed');
     const lua = global.rng.lua;
     check(Object.entries(reservedLuaStream(saved.seed)).every(([key,value]) => Array.isArray(value)
         ? value.every((word,i) => word === lua[key][i]) : value === lua[key]), 'reserved Lua RNG stream');
     const ctx = global.commandContext;
-    function checkTurn(counter) {
-        const value = BigInt(counter);
-        check(BigInt.asIntN(64, value) === value, 'turn counter outside native range');
+    function checkTurn(counter, label = 'turn counter') {
+        const value = BigInt(counter ?? 0);
+        check(BigInt.asIntN(64, value) === value, label+' outside native range');
     }
     const history = global.history;
-    for (const counter of [global.time.moves, global.tutorial?.suspension?.moves ?? 0, global.identity.heroSequence, ctx.lastBoulderPushMessageMove,
+    for (const counter of [global.time.moves, global.tutorial?.suspension?.moves, global.identity.heroSequence, ctx.lastBoulderPushMessageMove,
         ctx.lastMonsterCombatNoiseMove, ctx.lastWarningWailMove, ctx.lastShopkeeperFollowMessageMove,
-        ctx.lastShopkeeperPickComplaintMove ?? 0, history.returningWeaponMessageCooldownMove ?? 0,
-        history.elementalSiegeMessageCooldownMove ?? 0, history.lastCannibalismCheckMove ?? 0,
-        history.pendingMessage?.move ?? 0, ...levels.map(level => level.lastActiveMove)]) checkTurn(counter);
-    for (const entry of history.messages ?? []) if (entry.move != null) checkTurn(entry.move);
-    for (const entry of history.gameLog ?? []) checkTurn(entry.move);
+        ctx.lastShopkeeperPickComplaintMove, history.returningWeaponMessageCooldownMove,
+        history.elementalSiegeMessageCooldownMove, history.lastCannibalismCheckMove,
+        history.pendingMessage?.move, ...levels.map(level => level.lastActiveMove)]) checkTurn(counter);
+    for (const rows of [history.messages,history.gameLog])
+        for (const entry of rows ?? []) checkTurn(entry.move);
     check(parts[manifest.currentLevel].lastActiveMove === global.time.moves, 'current level last active move');
     const birth = global.time.birthDatetime;
     const local = new Date(Date.parse(birth) - saved.tzOffset * 60000);
@@ -211,10 +211,8 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     }
     const generated = global.dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
     check(global.dungeon.dungeons[global.dungeon.mainDungeon]?.ledgerStart === 0, 'inconsistent main dungeon');
-    if (global.dungeon.invocationPosition != null) {
-        const [x,y] = global.dungeon.invocationPosition;
-        check(x >= 1 && x < 80 && y >= 0 && y < 21, 'invocation position outside the map');
-    }
+    const invocation = global.dungeon.invocationPosition;
+    if (invocation) check(onMap(invocation), 'invocation position outside the map');
     for (const level of levels) {
         checkLevelAddress(level.identity);
         check(BigInt(level.lastActiveMove) <= BigInt(global.time.moves), 'level last active move is in the future');
@@ -230,16 +228,15 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         const {fountainCount, sinkCount, temperature} = level.flags;
         check(fountainCount <= 255 && sinkCount <= 255 && range(temperature,-128,127),
             'level flags outside native byte range');
-        const deadline = BigInt(level.flags.stasisUntilMove);
-        check(BigInt.asIntN(64, deadline) === deadline, 'level stasis deadline outside native range');
+        checkTurn(level.flags.stasisUntilMove, 'level stasis deadline');
         const memory = level.map.memory;
         check(!memory.objectColor?.some((color, i) => color !== null && memory.object?.[i] == null),
             'remembered object color without an object');
         const {capacity,count,nextIndex,slots} = level.heroTrack;
         check(capacity === 100 && slots.length === capacity && count <= capacity && nextIndex <= capacity,
             'hero track bounds');
-        check(slots.every(([x,y]) => coordxy(x) && coordxy(y)),
-            'hero track coordinate outside native range');
+        for (const [name,points] of [['hero track',slots],['door',level.doors??[]]])
+            check(points.every(([x,y]) => coordxy(x) && coordxy(y)), name+' coordinate outside native range');
         // The native cursor can point one past the final slot until the next move wraps it.
         for (let i = 0; i < capacity - count; i++) {
             const [x,y] = slots[(nextIndex + i) % capacity];
@@ -249,7 +246,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     }
     for (const [id, row] of Object.entries(overview)) {
         check(own(generated,id) && row.level === id, 'inconsistent overview level ' + id);
-        if (row.rooms) check(new Set(row.rooms.map(r => r.room)).size === row.rooms.length, 'duplicate overview room slot');
+        if (row.rooms) check(distinct(row.rooms.map(r => r.room)), 'duplicate overview room slot');
         check(!row.customName?.includes('\0'), 'level annotation contains NUL');
         check(row.features.altarAlignment !== 'unaligned', 'overview altar alignment');
         const shop = row.features.shopType;
@@ -274,6 +271,11 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             i === 0 || enumIndex('migrationTrait',key) > enumIndex('migrationTrait',traits[i-1])), 'migration traits');
         if (placement.destination) checkLevelAddress(placement.destination);
         checkLevelAddress(placement.migrationOrigin);
+    }
+    function globalList(part,key,field,label) {
+        const value=part.extensions[key], ids=value?.[field];
+        check(part===global && closed(value,[field]) && Array.isArray(ids) && ids.length && distinct(ids), label);
+        return ids;
     }
     let emptyEntityExtras;
     for (const part of Object.values(parts)) {
@@ -337,10 +339,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
                 'unreachable tutorial alignment cache move');
         }
         if (own(part.extensions ?? {}, snap.emptyExtras)) {
-            const value = part.extensions[snap.emptyExtras];
-            check(part === global && closed(value,['entities']) && Array.isArray(value.entities) &&
-                value.entities.length && new Set(value.entities).size === value.entities.length, 'empty entity extras');
-            emptyEntityExtras = value.entities;
+            emptyEntityExtras = globalList(part,snap.emptyExtras,'entities','empty entity extras');
             for (const id of emptyEntityExtras) {
                 check(typeof id === 'string' && /^(object|monster):(0|[1-9][0-9]*)$/.test(id), 'empty extra identity');
                 const [kind, number] = id.split(':');
@@ -353,10 +352,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         validateMapDescriptions(part, part.format === 'nethack-livesnap-level-1');
         validatePendingRegions(part);
         if (own(part.extensions ?? {}, snap.overviewFallback)) {
-            const value = part.extensions[snap.overviewFallback];
-            check(part === global && closed(value,['levels']) && Array.isArray(value.levels) &&
-                value.levels.length && new Set(value.levels).size === value.levels.length, 'overview cemetery levels');
-            for (const id of value.levels) {
+            for (const id of globalList(part,snap.overviewFallback,'levels','overview cemetery levels')) {
                 const graves = parts[id]?.entities?.cemetery, places = overview[id]?.finalRestingPlaces;
                 check(typeof id === 'string' && Array.isArray(graves) && places?.length === graves.length &&
                     graves.every((g,i) => g.who === places[i].who && g.deathReason === places[i].deathReason &&
@@ -470,11 +466,10 @@ function installLevel(env, wire, actors, owned) {
     G('svd').doors_alloc = doors.length;
     G('svd').doors = env.memory.calloc(doors.length,env.ctypes.size('coord'));
     G('gd').doorindex = doors.length;
-    for (const [i,[x,y]] of doors.entries()) {
+    doors.forEach(([x,y],i)=>{
         const dest=V.record('struct nhcoord',G('svd').doors.address+i*env.ctypes.size('coord'));
         dest.x=x; dest.y=y;
-        check(dest.x===x && dest.y===y,'door coordinate outside native range');
-    }
+    });
     const rooms=G('svr').rooms, order=wire.roomOrder ?? [];
     let main=0, sub=0;
     check(order.length===Object.keys(wire.rooms??{}).length,'room directory');
@@ -535,7 +530,12 @@ function installScripts(env, global) {
         if (global.scriptState.data.questTextLoaded)
             check(env.resolve('load_questtext')(0),'quest text unavailable');
         const slots=gameGlobals(env)('gl').luathemes;
-        Object.values(global.dungeon.dungeons).sort((a,b)=>a.ledgerStart-b.ledgerStart).forEach((d,i)=>{
+        // Display names can differ from the stable keys used in level addresses.
+        const {dungeons}=global.dungeon;
+        env.dungeonKeys=Object.keys(dungeons).sort((a,b)=>dungeons[a].ledgerStart-dungeons[b].ledgerStart);
+        env.dungeonKeys.forEach((key,i)=>{
+            check(ruleset.enums.dungeon.some(row=>row.key===key),'unknown dungeon '+key);
+            const d=dungeons[key];
             if (!d.themedRoomsAlignmentOrder) return;
             transport.scoped(()=>{
                 const sbi=transport.stackAlloc(16);

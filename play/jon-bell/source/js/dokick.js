@@ -1974,13 +1974,13 @@ export async function impact_drop(missile, x, y, dlev) {
     }
 
     let isrock = (missile && missile.otyp === ROCK);
-    let pileCount = 0, fallenCount = 0;
+    let oct = 0, dct = 0;
     for (let obj = obj_at(x, y), nextInPile; obj; obj = nextInPile) {
         nextInPile = obj.nexthere;
         if (obj === missile)
             continue;
 
-        pileCount += obj.quan;
+        oct += obj.quan;
         // Count an exploding bag in the pile, but skip its chance to fall through a hole.
         const cannotFall = obj === u.uball || obj === u.uchain || obj.in_use;
         if (cannotFall)
@@ -2012,23 +2012,23 @@ export async function impact_drop(missile, x, y, dlev) {
         obj.oy = cc.y;
         obj.owornmask = toloc;
 
-        fallenCount += obj.quan;
+        dct += obj.quan;
     }
 
-    if (fallenCount && cansee(x, y)) { /* at least one object fell */
-        let what = (fallenCount === 1 ? "object falls" : "objects fall");
+    if (dct && cansee(x, y)) { /* at least one object fell */
+        let what = (dct === 1 ? "object falls" : "objects fall");
 
         if (missile) {
-            let prefix = (fallenCount === pileCount ? "the " : fallenCount === 1 ? "an" : "");
+            let prefix = (dct === oct ? "the " : dct === 1 ? "an" : "");
             await pline("From the impact, %sother %s.", prefix, what);
-        } else if (pileCount === fallenCount) {
+        } else if (oct === dct) {
             await pline("%s adjacent %s %s.",
-                  fallenCount === 1 ? "The" : "All the", what,
+                  dct === 1 ? "The" : "All the", what,
                   g.gg?.gate_str);
         } else {
             await pline("%s adjacent %s %s.",
-                  fallenCount === 1 ? "One of the" : "Some of the",
-                  fallenCount === 1 ? "objects falls" : what, g.gg?.gate_str);
+                  dct === 1 ? "One of the" : "Some of the",
+                  dct === 1 ? "objects falls" : what, g.gg?.gate_str);
         }
     }
 

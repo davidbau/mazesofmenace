@@ -2271,7 +2271,7 @@ export async function dotele(break_the_rules) {
     let trap_once = false;
     if (trap) {
         if (trap.ttyp === LEVEL_TELEP && trap.tseen) {
-            if ((await yn_function('There is a level teleporter here. Trigger it?', 'yn', 'n')) === 'y') {
+            if ((await yn_function('There is a level teleporter here. Trigger it?', 'yn', 'n', true)) === 'y') {
                 await level_tele_trap_u(trap, FORCETRAP);
                 return 1;
             }
@@ -2280,7 +2280,7 @@ export async function dotele(break_the_rules) {
             trap_once = !!trap.once; /* trap may get deleted, save this */
             if (trap.once) {
                 await pline('This is a vault teleport, usable once only.');
-                if ((await yn_function('Jump in?', 'yn', 'n')) === 'n') {
+                if ((await yn_function('Jump in?', 'yn', 'n', true)) === 'n') {
                     trap = null;
                 } else {
                     deltrap(trap);

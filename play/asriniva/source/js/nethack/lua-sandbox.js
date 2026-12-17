@@ -268,7 +268,6 @@ function enableLuaRegistrations(environment, layouts, lua) {
         'l_obj_timer_start', 'l_obj_bury', 'l_obj_gc'
     ];
     Object.assign(object, {
-        extensionBox: type => environment.extensionBox?.(type),
         global: i => objectGlobals[i],
         storage: i => objectStorage[i],
         callbackPointer: i => functions.functionPointer((...args) => environment.resolve(callbacks[i])

@@ -1679,7 +1679,7 @@ async function floorfood_tin() {
                 const verb = (one ? 'is' : 'are');
                 const tail = one ? 'it' : 'one';
                 const qbuf = await safe_qbuf_invent('', `There ${verb} `, ` here; tin ${tail}?`, otmp, doname, ansimpleoname, one ? 'something' : 'things');
-                const cc = await yn_function(qbuf, 'ynq', 'n');
+                const cc = await yn_function(qbuf, 'ynq', 'n', true);
                 if (cc === 'y') return otmp;
                 if (cc === 'q') {
                     if (!g.iflags?.query_menu)
@@ -5654,7 +5654,7 @@ async function use_trap(otmp) {
         const chance = rnl(10) > (((otmp.cursed | 0) || _uprop_active('FUMBLING')) ? 3 : 5);
         await You(`aren't very skilled at reaching from ${mon_nam(u.usteed)}.`);
         const query = `Continue your attempt to set ${the(_apply_trapname(ttyp))}?`;
-        const answer = await yn_function(query, 'yn', 'n');
+        const answer = await yn_function(query, 'yn', 'n', true);
         /* topl.c:545-548 — tty_yn_function leaves the answered prompt on the
          * topline (TOPLINE_NON_EMPTY); tty_nhgetch cleared our copy while
          * reading the key, and C wipes it only at the NEXT key read. */

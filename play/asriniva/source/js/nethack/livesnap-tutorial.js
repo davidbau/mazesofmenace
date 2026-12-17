@@ -3,10 +3,7 @@ import { createNativeRecordViews } from './native/record-views.js';
 import { enumKey, gameGlobals } from './livesnap-state.js';
 import { transferHero } from './livesnap-hero.js';
 import { transferVitality, writeObjectDiscoveries } from './livesnap-world.js';
-
-const wornSlots = {armor:1n,cloak:2n,helmet:4n,shield:8n,gloves:16n,boots:32n,shirt:64n,
-    primaryWeapon:256n,quiver:512n,secondaryWeapon:1024n,amulet:65536n,leftRing:131072n,
-    rightRing:262144n,facewear:524288n};
+import { equipmentFor } from './livesnap-validation.js';
 
 export function transferTutorialSuspension(env, saved, actors) {
     const G=gameGlobals(env), gg=G('gg'), V=createNativeRecordViews(env);
@@ -32,21 +29,10 @@ export function transferTutorialSuspension(env, saved, actors) {
     if(writing && (saved.hero.travelTarget || saved.hero.equipment.showBashingReminder ||
         saved.hero.polymorph.appearance.kind!=='self')) throw Error('Invalid suspended hero context');
     const hero=transferHero(env,saved?.hero,actors,gg);
-    const equipment={},inventory=[];
-    for(let obj=gg.gmst_invent;obj;obj=obj.nobj) {
-        const id='object:'+obj.o_id;
-        inventory.push(id);
-        for(const [slot,mask] of Object.entries(wornSlots)) if(obj.owornmask&mask) {
-            const name=slot==='armor' && (obj.owornmask&0x20000000n) ? 'skin' : slot;
-            if(equipment[name])throw Error('Duplicate suspended equipment '+name);
-            equipment[name]={$ref:'#/entities/objects/'+id};
-        }
+    if (!writing) {
+        hero.inventory=actors.suspendedInventory;
+        hero.equipment=equipmentFor(hero.inventory,actors.globalEntities.objects);
+        wire.hero=hero;
     }
-    if(writing) {
-        for(const name of new Set([...Object.keys(equipment),...Object.keys(hero.equipment)])) {
-            if(name==='showBashingReminder' && !hero.equipment[name])continue;
-            if(equipment[name]?.$ref!==hero.equipment[name]?.$ref)throw Error('Inconsistent suspended equipment '+name);
-        }
-    } else Object.assign(wire,{hero:Object.assign(hero,{inventory,equipment})});
     return wire;
 }

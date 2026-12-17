@@ -45,7 +45,6 @@ export function enableCommands(environment, layouts) {
     };
     group.services.nativeCommandFunctions = createNativeCommandFunctions(environment, nativeStateFor(
         environment));
-    group.services.extensionBox = index => environment.extensionBox?.(index);
     group.services.extensionBeforeCommand = pointer => environment.extensions?.installed &&
         environment.extensions.dispatch('cmd_before', environment.memory.readString(pointer));
     group.services.heroCanJump = () => {

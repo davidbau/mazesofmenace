@@ -6173,7 +6173,7 @@ const OBJ_MINVENT_MD = 4;
  * from a (possibly dead) monster's inventory". */
 export async function mdrop_obj_md(mon, obj, verbosely) {
     const omx = mon.mx | 0, omy = mon.my | 0;
-    const wornSlotsBeforeDrop = obj.owornmask | 0;
+    const unwornmask = obj.owornmask | 0;
     obj.where = OBJ_MINVENT_MD;
     obj.ocarry = mon;
     const obj_name = await distant_name_nc(obj, doname_nc);
@@ -6189,7 +6189,7 @@ export async function mdrop_obj_md(mon, obj, verbosely) {
      * an array, so strchr() becomes includes().  The arm needs a TAME SADDLED
      * steed dying inside a shop the hero is standing in; it sets a
      * shop-billing flag and draws nothing. */
-    if (wornSlotsBeforeDrop && mon.mtame && (wornSlotsBeforeDrop & W_SADDLE) !== 0
+    if (unwornmask && mon.mtame && (unwornmask & W_SADDLE) !== 0
         && !obj.unpaid && costly_spot(omx, omy)
         && in_rooms(game.u.ux, game.u.uy, SHOPBASE)
             .includes(game.level?.locations?.[omx]?.[omy]?.roomno | 0))
@@ -6208,7 +6208,7 @@ export async function mdrop_obj_md(mon, obj, verbosely) {
         await stackobj(obj);
     }
     // Remove worn effects even when lava has already burned up the item.
-    if ((mon.mhp | 0) >= 1 && wornSlotsBeforeDrop)
+    if ((mon.mhp | 0) >= 1 && unwornmask)
         await update_mon_extrinsics(mon, obj, false, true);
 }
 

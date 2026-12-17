@@ -9,7 +9,7 @@ import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
-import { readEntities } from './livesnap-entities.js';
+import { levelAddress, readEntities } from './livesnap-entities.js';
 import { delayedShapeChanges,gameGlobals,readRng } from './livesnap-state.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
@@ -21,10 +21,8 @@ const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
 const partRef=(id,format)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undefined) {
-    const G=gameGlobals(env), u=G('u'), ledger=Number(env.resolve('ledger_no')(u.uz.address));
-    const levelId='level:'+ledger;
-    const identity={levelId,ledger,depth:Number(env.resolve('depth')(u.uz.address)),
-        dungeon:env.memory.readString(G('svd').dungeons[u.uz.dnum].dname.address)};
+    const {dnum,dlevel}=gameGlobals(env)('u').uz;
+    const identity=levelAddress(env,dnum,dlevel), {levelId}=identity;
     const level=readCurrentLevel(env,env.livesnapRuleset??defaultRuleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly,emptyEntityExtras});
     const descriptions=readMapDescriptions(env,levelId);
     if(descriptions)(level.extensions??={})[snap.descriptions]=descriptions;
@@ -134,7 +132,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
         if (overrides.length) extensions[snap.wizardOptions] = Object.fromEntries(overrides);
     }
     if (overviewFallbacks.length) global.extensions[snap.overviewFallback] = {levels:overviewFallbacks.sort()};
-    const suspension=transferTutorialSuspension(env);
+    const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
     const batches=[queues,...[...parts.values()].filter(p=>p.levelId!==levelId)
@@ -179,8 +177,13 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     for(const name of ['unix_username','configfile_path'])if(config[name]!==undefined)launch[name]=config[name];
     const modules=env.extensions?.enabledConfig();
     if(modules?.length)launch.jsModules=modules;
-    if (omitInactive) for (const [id,part] of parts)
-        if (id !== levelId && omitInactive(id,part)) parts.set(id,null);
+    // A replay can rebuild the level cache in a different visit order.
+    const documents={global};
+    for (const {levelId:id} of manifest.levels) {
+        const part=parts.get(id);
+        documents[id]=id!==levelId && omitInactive?.(id,part) ? null : part;
+    }
+    documents.presentation=presentation;
     return JSON.stringify({format:'mazes-phase2-session-3',config:launch,settings:{historyEnabled:env.undoOptions().enabled},
-        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:{global,...Object.fromEntries(parts),presentation}}});
+        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:documents}});
 }

@@ -1,4 +1,5 @@
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
+import { colors } from './livesnap-menu-options.js';
 import { gameGlobals } from './livesnap-state.js';
 
 const fields=['primaryCustomGlyphOverrides','rogueCustomGlyphOverrides'];
@@ -30,9 +31,9 @@ function withGlyphNames(env,fn){
     finally{if(!had)env.resolve('free_glyphid_cache')();}
 }
 
-function savedColor(env,rgb){
+function savedColor(rgb){
     return rgb&layouts.glyphs.NH_BASIC_COLOR
-        ?env.memory.readString(env.resolve('clr2colorname')(rgb&15))
+        ?colors[rgb&15]
         :'#'+rgb.toString(16).padStart(6,'0');
 }
 
@@ -42,7 +43,7 @@ function changes(env,slot,state){
     for(const [number,values] of nativeValues(env,slot)){
         const base=state.base.get(number), rule={};
         if(values.codePoint && values.codePoint!==base?.codePoint)rule.codePoint=values.codePoint;
-        if(values.color && values.color!==base?.color)rule.color=savedColor(env,values.color);
+        if(values.color && values.color!==base?.color)rule.color=savedColor(values.color);
         if(Object.keys(rule).length)changed.push([number,rule]);
     }
     return changed.length?withGlyphNames(env,cache=>changed.map(([n,rule])=>{
@@ -99,7 +100,7 @@ function omitGlyphDefaults(env,section,rules,glyphs){
         const base=byNumber.get(number);
         if(!base)return;
         if(found.unicode_val)base.codePoint=env.resolve('unicode_val')(found.unicode_val);
-        if(found.color)base.color=savedColor(env,Number(found.color));
+        if(found.color)base.color=savedColor(Number(found.color));
     }};
     const glyphsModule=env.enableGlyphs(layouts);
     let utf8=false;
@@ -132,11 +133,8 @@ function parseSavedGroups(env,rules,name){
                 throw Error('Invalid custom glyph override '+symbolSet+'/'+glyph);
             if(codePoint!=null && (!Number.isInteger(codePoint)||codePoint<1||codePoint>0x10ffff
                 || (codePoint>=0xd800 && codePoint<=0xdfff)))throw Error('Invalid custom glyph code point');
-            if(color!=null && !/^#[0-9a-f]{6}$/.test(color)){
-                const n=env.resolve('match_str2clr')(env.services.literal(color),1);
-                const p=env.resolve('clr2colorname')(n);
-                if(!p||env.memory.readString(p)!==color)throw Error('Invalid custom glyph color '+color);
-            }
+            if(color!=null && !/^#[0-9a-f]{6}$/.test(color) && !colors.includes(color))
+                throw Error('Invalid custom glyph color '+color);
             seen.add(id);
             if(!pending.has(key))pending.set(key,[]);
             pending.get(key).push({symbolSet,glyph,...codePoint!=null&&{codePoint},...color!=null&&{color:color==='#000000'?'black':color}});

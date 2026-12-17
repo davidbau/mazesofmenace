@@ -3,6 +3,14 @@ import schema from '../../phase2/state/livesnap.schema.json' with { type: 'json'
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { isaac64_init } from '../isaac64.js';
 
+export function onMap(position) {
+    return position && position[0]>=1 && position[0]<80 && position[1]>=0 && position[1]<21;
+}
+
+export function distinct(values) {
+    return new Set(values).size === values.length;
+}
+
 export function invalid(reason) {
     throw TypeError('Invalid Livesnap ' + reason);
 }

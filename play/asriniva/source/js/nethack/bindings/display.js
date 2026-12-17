@@ -65,11 +65,15 @@ export function createDisplayEnvironment(services){
   const mapWindowIdentifier=()=>arena.view.getInt32(mapWindow(),true);
   mapWindowIdentifier.nativeAddress=true;
   Object.defineProperty(env,'mapWindowIdentifier',{value:mapWindowIdentifier});
+  const frame=ctypes.fieldAddress('struct win_settings',env.display_address_instance_globals_w_wsettings(envOwner.requireGlobal('gw')),'map_frame_color');
+  Object.defineProperty(env,'mapFrameColor',{get:()=>arena.Uint32[frame/4]});
  }
  env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
  installNativeDisplayValues(env,services,schema,decode);
  installTetherDisplay(env);
  env.canSpotSelf=(swallowed,hidden)=>canSpotSelf(env,swallowed,hidden);
+ env.redrawMemory=(redraw,show)=>redrawMemory(env,redraw,show);
+ env.rememberedTerrain=(lev,glyph,wasLit)=>rememberedTerrain(env,lev,glyph,wasLit);
  env.heroDisplayGlyph=()=>heroDisplayGlyph(env);
  env.nativeNamespace=createNativeAddressNamespace(env);
  return env;
@@ -136,4 +140,38 @@ function heroDisplayGlyph(C) {
     }
     if (species >= C.NUMMONS) species = C.extensionGlyphIndex('monster', species);
     return species + (female ? C.GLYPH_MON_FEM_OFF : C.GLYPH_MON_MALE_OFF);
+}
+
+function rememberedTerrain(C, lev, glyph, wasLit) {
+    const offset = C.GLYPH_CMAP_A_OFF - C.S_ndoor;
+    const corridor = glyph === offset + C.S_litcorr && C.display_read_rm_typ(lev) === C.CORR;
+    const room = glyph === offset + C.S_room && C.display_read_rm_typ(lev) === C.ROOM;
+    if (corridor || room) {
+        const level = C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd));
+        const rogue = (C.display_read_d_level_dlevel(level) || C.display_read_d_level_dnum(level))
+            && C.on_level(C.display_address_you_uz(C.u), level);
+        if (rogue ? corridor || !wasLit : !wasLit || (C.display_read_flag_dark_room(C.flags) && C.display_read_instance_flags_wc_color(C.iflags))) {
+            return corridor ? offset + C.S_corr : rogue ? C.GLYPH_CMAP_STONE_OFF : offset + C.S_darkroom;
+        }
+    }
+    return glyph;
+}
+
+function redrawMemory(C, redraw, show_glyph) {
+    const reflect = C.extensionReflection, isok = C.isok;
+    const buffer = C.display_address_instance_globals_g_gbuf(C.gg), stride = C.sizes["gbuf_entry"];
+    /* Only monster glyphs can change appearance with location during this pass. */
+    const map = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
+    const size = C.sizes["struct rm"];
+    for (let x = 1; x < 80; x++) {
+        let cell = map + x * 21 * size;
+        for (let y = 0; y < 21; y++, cell += size) {
+            const glyph = C.readInt32At(cell); // struct rm starts with int glyph.
+            const shown = reflect?.(x,y,glyph) ?? glyph;
+            // After cls every destination is blank and every row is already dirty.
+            const source = redraw[shown];
+            if (!redraw.cleared || source === undefined) show_glyph(x, y, shown, redraw);
+            else if (source && isok(x,y)) C.copy(buffer + (y * 80 + x) * stride, source, stride);
+        }
+    }
 }

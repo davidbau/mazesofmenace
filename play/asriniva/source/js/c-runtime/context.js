@@ -20,3 +20,17 @@ export function withCEnvironment(environment, callback, ...args) {
         T = previousTrack;
     }
 }
+
+// Portable callbacks can enter another game synchronously. Resolve the live
+// context on each access and preserve the receiver for its methods.
+export const activeContext = new Proxy({}, {
+    get(_, key) {
+        const value = C[key];
+        return typeof value === 'function' ? value.bind(C) : value;
+    },
+    getOwnPropertyDescriptor(_, key) {
+        const descriptor = Object.getOwnPropertyDescriptor(C, key);
+        if (descriptor) return {...descriptor, configurable: true};
+    },
+    set(_, key, value) { return Reflect.set(C, key, value); }
+});

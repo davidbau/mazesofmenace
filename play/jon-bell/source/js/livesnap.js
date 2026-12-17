@@ -1172,7 +1172,7 @@ export async function importPortableSave(record) {
     for (const [k, tbl] of GLOBAL_TABLES) decode(tbl, game, global[k], ctx);
     const { u, iflags } = game;
     // Portable retravel memory supplies the executor target when travel is inactive.
-    if (!savedTty && !global.hero.travelTarget && commands.rememberedTravelTarget)
+    if (!global.hero.travelTarget && commands.rememberedTravelTarget)
         [u.tx, u.ty] = commands.rememberedTravelTarget;
     // restore.c: role_init() also sets Priest clerical light spell and resets `pl_character`
     // to the default masculine role name, so restore `global.player.characterCode` afterward

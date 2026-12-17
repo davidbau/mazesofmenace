@@ -679,7 +679,8 @@ function vision_recalc(control)
      *      Even so, that is not entirely correct.  But it seems close
      *      enough for now.
      */
-    C.colbump[C.u.ux] = C.colbump[C.u.ux + 1] = 1;
+    // The three columns of seenv_matrix correspond to left, center and right of the hero.
+    const ux = C.u.ux;
     for (row = 0; row < C.ROWNO; row++) {
         dy = C.u.uy - row;
         dy = C.sign(dy);
@@ -690,8 +691,8 @@ function vision_recalc(control)
         start = C.min(C.gv.viz_rmin[row], next_rmin[row]);
         stop = C.max(C.gv.viz_rmax[row], next_rmax[row]);
         const angles = C.seenv_matrix[dy + 1];
-        let angle = start < C.u.ux ? 0 : (start > C.u.ux ? 2 : 1);
-        for (col = start; col <= stop; angle += C.colbump[++col]) {
+        for (col = start; col <= stop; ++col) {
+            const angle = 1 + Math.sign(col - ux);
             lev = C.levl[col][row];
             not_in_sight: {
             sight: {
@@ -796,7 +797,6 @@ function vision_recalc(control)
 
         } /* end for col . . */
     }     /* end for row . .  */
-    C.colbump[C.u.ux] = C.colbump[C.u.ux + 1] = 0;
 
     }
     /* This newsym() caused a crash delivering msg about failure to open

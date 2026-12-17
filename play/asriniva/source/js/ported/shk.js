@@ -1,3 +1,4 @@
+import { containerType } from './container.js';
 import { C } from '../c-runtime/context.js';
 /* NetHack 5.0	shk.c	$NHDT-Date: 1736516428 2025/01/10 05:40:28 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.306 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -1034,7 +1035,7 @@ export function obfree(obj, merge)
     if (Number(C.i32(C.field(obj, "obj", "oclass").value) == C.SPBOOK_CLASS)) C.book_disappears(obj);
     if ((Number(C.field((obj), "obj", "cobj").value != 0))) delete_contents(obj);
     const type = C.field(obj, "obj", "otyp").value;
-    if ((type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS) || C.extensionBox?.(type)) C.maybe_reset_pick(obj);
+    if (containerType(C, type)) C.maybe_reset_pick(obj);
     if (Number(C.i32(C.field(obj, "obj", "otyp").value) == C.BOULDER)) (C.field(obj, "obj", "corpsenm").value = 0);
     (shkp = 0);
     if (C.field(obj, "obj", "unpaid").value) {

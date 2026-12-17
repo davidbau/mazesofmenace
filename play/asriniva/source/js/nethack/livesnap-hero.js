@@ -1,7 +1,7 @@
 import { createNativeRecordViews } from './native/record-views.js';
 import { transferAppearance, typeIndex, typeKey } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
-import { coord, scalars, gameGlobals, writeNumber, invalidState, enums, enumKey, enumIndex, nativeLevel } from './livesnap-state.js';
+import { distinct, coord, scalars, gameGlobals, writeNumber, invalidState, enums, enumKey, enumIndex, nativeLevel } from './livesnap-state.js';
 
 const attributes = ['strength', 'intelligence', 'wisdom', 'dexterity', 'constitution', 'charisma'];
 export const hungerCategories = ['satiated', 'not hungry', 'hungry', 'weak', 'fainting', 'fainted', 'starved'];
@@ -159,7 +159,7 @@ export function transferHero(environment, saved, entities, suspended) {
     else if(u.usick_type)hero.sicknessKinds=ailments.filter((_,i)=>u.usick_type&(1<<i));
     if(writing) {
         const entries=hero.achievements??[];
-        if(entries.length>=u.uachieved.length || new Set(entries.map(row=>row.achievement)).size!==entries.length)
+        if(entries.length>=u.uachieved.length || !distinct(entries.map(row=>row.achievement)))
             invalidState('achievement list');
         for(let i=0;i<u.uachieved.length;i++){
             const row=entries[i];

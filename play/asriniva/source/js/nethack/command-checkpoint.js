@@ -4,23 +4,32 @@ import { nativeStateFor } from './native/state-bridge.js';
 import { captureWishHistory } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
-// Share unchanged 4 KiB pages. Only the live heap view may alias C memory.
+// Keep untouched spans together. Bisect changed spans at 4 KiB boundaries.
 function captureHeapRange(memory, start, end, previous) {
-    const heap = memory.HEAPU8;
-    // CMemory aligns both bounds to 16 bytes.
+    const heap = memory.HEAPU8, pages = [];
     const words = typeof Buffer === 'undefined' && new Uint32Array(memory.buffer, 0, end / 4);
-    const pages = [];
-    for (let at = start; at < end; at += 4096) {
-        const stop = Math.min(at + 4096, end);
-        const page = previous?.[pages.length];
-        let same = page?.length === stop - at;
-        if (same && !words) same = Buffer.prototype.compare.call(heap, page, 0, page.length, at, stop) === 0;
-        else if (same) {
-            const saved = new Uint32Array(page.buffer), offset = at / 4;
-            for (let i = 0; same && i < saved.length; i++) same = words[offset + i] === saved[i];
-        }
-        pages.push(same ? page : heap.slice(at, stop));
+    function same(page) {
+        if (!words) return !Buffer.prototype.compare.call(heap, page, 0, page.length, start, start + page.length);
+        const saved = new Uint32Array(page.buffer, page.byteOffset, page.length / 4);
+        for (let i = 0; i < saved.length; i++) if (words[start / 4 + i] !== saved[i]) return false;
+        return true;
     }
+    function capture(page) {
+        if (same(page)) pages.push(page);
+        else if (page.length <= 4096) pages.push(heap.slice(start, start + page.length));
+        else {
+            const mid = Math.ceil(page.length / 8192) * 4096;
+            capture(page.subarray(0, mid));
+            capture(page.subarray(mid));
+            return;
+        }
+        start += page.length;
+    }
+    for (const page of previous ?? []) {
+        if (start + page.length > end) break;
+        capture(page);
+    }
+    if (start < end) pages.push(heap.slice(start, end));
     return pages;
 }
 
@@ -84,16 +93,21 @@ export function captureCommand(program) {
     const capitalizedNames = {...env.capitalizedMonsterNames};
     const restoreExtension = env.extensions?.captureCommand?.();
     const restoreDescriptions = restoreExtension && captureMapDescriptions(env);
-    const restoreWishes = captureWishHistory(env);
-    const projectiles = env.enableMthrowu().context, siege = env.enableMonsterLifecycle().siegeMessageMove;
-    const weaponMove = projectiles.do_not_annoy, siegeMove = siege.value;
-    const cannibalismMove = env.lastCannibalismCheckMove.value;
-    const mealHunger = env.savedMealHunger;
     const bindingChanges = env.commandBindingChanges?.size ? [...env.commandBindingChanges] : undefined;
-    const restoreRegexHandles = env.captureRegexHandles();
-    const restoreGetpos = env.captureGetpos();
-    const restoreHiliteMenu = env.captureHiliteMenu();
-    const glyphPreferences=env.customGlyphPreferences;
+    function field(object, key) {
+        const value = object[key];
+        return () => { object[key] = value; };
+    }
+    const resets = [
+        captureWishHistory(env),
+        field(env.enableMthrowu().context, 'do_not_annoy'),
+        field(env.enableMonsterLifecycle().siegeMessageMove, 'value'),
+        field(env.lastCannibalismCheckMove, 'value'),
+        field(env, 'savedMealHunger'),
+        () => { env.commandBindingChanges = bindingChanges && new Map(bindingChanges); },
+        env.captureRegexHandles(), env.captureGetpos(), env.captureHiliteMenu(),
+        field(env, 'customGlyphPreferences'), restoreDescriptions, restoreExtension
+    ];
     const arena = env.transport.commandLiteralArena();
     const overflow = arena.overflow, end = memory.end;
     const before = captureHeapRange(memory, 0, arena.base, memory.commandPages?.before);
@@ -117,8 +131,8 @@ export function captureCommand(program) {
     const restoreStdio = program.stdio.commandCheckpoint();
     const descriptors = [...filesystem.descriptors].map(([fd, stream]) =>
         ({ fd, stream, position: stream.position, length: stream.node.bytes?.length }));
-    const cwd = filesystem.currentPath, errno = env.libc.errno;
-    const stylusAllocation = env.engravingStylusAllocation;
+    const cwd = filesystem.currentPath, restoreErrno = field(env.libc, 'errno');
+    const restoreStylus = field(env, 'engravingStylusAllocation');
     const rc = env.undoOptionsFile, changedOptionsFile = env.changedOptionsFile;
     if (rc && !rc.bytes) rc.bytes = rc.node.bytes.slice();
 
@@ -144,7 +158,7 @@ export function captureCommand(program) {
             }
         }
         if (!restoreStack()) return false;
-        env.engravingStylusAllocation = stylusAllocation;
+        restoreStylus();
         if (rc && rc !== env.undoOptionsFile) {
             filesystem.restoreFileBytes(rc.node, rc.bytes);
             env.undoOptionsFile = rc;
@@ -168,18 +182,7 @@ export function captureCommand(program) {
             memory.HEAPU8.set(bytes, at);
         }
         if (env.capitalizedMonsterNames) Object.assign(env.capitalizedMonsterNames, capitalizedNames);
-        restoreWishes();
-        projectiles.do_not_annoy = weaponMove;
-        siege.value = siegeMove;
-        env.lastCannibalismCheckMove.value = cannibalismMove;
-        env.savedMealHunger = mealHunger;
-        env.commandBindingChanges = bindingChanges && new Map(bindingChanges);
-        restoreRegexHandles();
-        restoreGetpos();
-        restoreHiliteMenu();
-        env.customGlyphPreferences=glyphPreferences;
-        restoreDescriptions?.();
-        restoreExtension?.();
+        for (const reset of resets) reset?.();
         const changes = memory.commandAllocationChanges;
         if (changes?.live === live) {
             for (const address of changes.added) memory.live.delete(address);
@@ -209,7 +212,7 @@ export function captureCommand(program) {
         }
         worms.growtimeValues.set(growTimes);
         restoreStdio();
-        env.libc.errno = errno;
+        restoreErrno();
         for (const { stream, position, length, rngBytes } of descriptors) {
             stream.position = position;
             if (rngBytes) filesystem.restoreFileBytes(stream.node, rngBytes);

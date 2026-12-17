@@ -243,7 +243,7 @@ export async function createLevelLuaState() {
     interp.defineGlobal('nh.get_config_errors', l_get_config_errors);
     interp.defineGlobal('nh.parse_config', (...args) => {
         if (args.length !== 1) throw new Error('Wrong args');
-        const luaOptions = parse_lua_config(lua_checkstring(args[0]), parseNethackrc);
+        const parsed = parse_lua_config(lua_checkstring(args[0]), parseNethackrc);
         if (!game)
             return undefined;
         /* parseNethackrc seeds its result with startup defaults (iflags.hilite_delta
@@ -252,17 +252,17 @@ export async function createLevelLuaState() {
          * overwrite the live value (tut-1.lua's OPTIONS=mention_walls was
          * zeroing hilite_delta and with it every hilite_status rule). */
         const defaults = parseNethackrc('');
-        const nonDefaultOptions = (options, startup) => Object.fromEntries(Object.entries(options || {})
-            .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(startup?.[key])));
-        const flagChanges = nonDefaultOptions(luaOptions.flags, defaults.flags);
-        const instanceFlagChanges = nonDefaultOptions(luaOptions.iflags, defaults.iflags);
-        if (Object.keys(flagChanges).length) {
+        const fresh = (live, dflt) => Object.fromEntries(Object.entries(live || {})
+            .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(dflt?.[key])));
+        const pflags = fresh(parsed.flags, defaults.flags);
+        const piflags = fresh(parsed.iflags, defaults.iflags);
+        if (Object.keys(pflags).length) {
             if (!game.flags) game.flags = {};
-            Object.assign(game.flags, flagChanges);
+            Object.assign(game.flags, pflags);
         }
-        if (Object.keys(instanceFlagChanges).length) {
+        if (Object.keys(piflags).length) {
             if (!game.iflags) game.iflags = {};
-            Object.assign(game.iflags, instanceFlagChanges);
+            Object.assign(game.iflags, piflags);
         }
         return undefined;
     });

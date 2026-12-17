@@ -131,7 +131,6 @@ export function enableMovement(environment, layouts) {
     const prior = memory.readBytes(buffer, 5);
     environment.extensionHeroSenses = () => ({blind:!!getContext().Blind,hallucinating:!!getContext().Hallucination});
     local.branchAdjective = () => branchAdjectiveForFormat(environment);
-    local.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);
     local.extensionMove = (event,x,y) => {
         const pending = environment.pendingExtensionTransfer;
         const answer = dispatchPositionEvent(environment,event,x,y);

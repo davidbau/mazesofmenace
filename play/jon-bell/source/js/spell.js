@@ -946,37 +946,37 @@ export async function learn() {
     const g = game;
     g.context = g.context || {};
     // Keep this study record across prompts, even if the book disappears.
-    const study = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
-    const book = study.book;
+    const sp = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
+    const book = sp.book;
 
     // book_disappears can clear the spellbook without interrupting the occupation.
     if (!book) {
-        study.delay = 0;
-        study.o_id = 0;
+        sp.delay = 0;
+        sp.o_id = 0;
         return 0;
     }
 
     // C spell.c:365-367 — JDS: lenses give 50% faster reading.  The rn2(2)
     // is only drawn when delay != 0 and lenses are worn (&& short-circuit).
-    if (study.delay && g.u && g.u.ublindf
+    if (sp.delay && g.u && g.u.ublindf
         && (g.u.ublindf.otyp | 0) === LENSES && rn2(2))
-        study.delay = (study.delay | 0) + 1;
+        sp.delay = (sp.delay | 0) + 1;
 
     // C spell.c:368-375 — became confused while learning.
     if ((g.u?.uprops?.[CONFUSION]?.intrinsic | 0) !== 0) {
         await confused_book(book);
-        study.book = null;
-        study.o_id = 0;
-        nomul(study.delay);
+        sp.book = null;
+        sp.o_id = 0;
+        nomul(sp.delay);
         g.multi_reason = 'reading a book';
         g.nomovemsg = null;
-        study.delay = 0;
+        sp.delay = 0;
         return 0;
     }
 
     // C spell.c:378 — still counting down the study delay: return 1 (busy).
-    if (study.delay) {
-        study.delay = (study.delay | 0) + 1; // not delay++ in the test, so ends at 0
+    if (sp.delay) {
+        sp.delay = (sp.delay | 0) + 1; // not delay++ in the test, so ends at 0
         return 1;
     }
     let faded_to_blank = false;
@@ -1058,8 +1058,8 @@ export async function learn() {
         check_unpaid_usage(book, false);
     }
     // C spell.c:460-462 — done studying.
-    study.book = null;
-    study.o_id = 0;
+    sp.book = null;
+    sp.o_id = 0;
     return 0;
 }
 
@@ -2434,10 +2434,10 @@ export async function book_cursed(book) {
 export function book_disappears(spellbook) {
     const g = game;
     g.context = g.context || {};
-    const study = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
-    if (spellbook === study.book) {
-        study.book = null;
-        study.o_id = 0;
+    const sp = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
+    if (spellbook === sp.book) {
+        sp.book = null;
+        sp.o_id = 0;
     }
 }
 

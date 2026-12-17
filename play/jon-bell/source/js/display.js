@@ -2970,6 +2970,7 @@ export function map_invisible(x, y) {
     if (loc && game.level?.flags?.hero_memory)
         loc.remembered_glyph = { ch: 'I', color: NO_COLOR, decgfx: false,
                                  cls: GLYPHCLS_INVIS };
+    if ((x | 0) === 0) return; /* display.c:1939-1941 show_glyph ignores column 0 */
     show_glyph_cell(x, y, 'I', NO_COLOR, false, 0, GLYPHCLS_INVIS);
 }
 
@@ -8517,7 +8518,7 @@ function _shrinkConds(s, level) {
         s = s.replace(new RegExp(` ${names[0]}(?= |$)`), ` ${names[level]}`);
     return s;
 }
-function _statusRow3(p, row1, row2, weaponArmorTerrain) {
+function _statusRow3(p, row1, row2, extras) {
     const seq = game._botlPaintSeq | 0;
     const st = game._st3 ||= { fields: {}, row: '', seq: -1 };
     const reset = st.seq !== seq && !!game.disp?.botlx;
@@ -8527,7 +8528,7 @@ function _statusRow3(p, row1, row2, weaponArmorTerrain) {
     const v = _painted_version_text();
     const vers = v ? [['version', ` ${v}`]] : [];
     const fitLen = (d, c) => d.length + p.time.length + c.length
-        + weaponArmorTerrain.reduce((a, [, t]) => a + t.length, 0) + (vers.length ? vers[0][1].length : 0);
+        + extras.reduce((a, [, t]) => a + t.length, 0) + (vers.length ? vers[0][1].length : 0);
     if (fitLen(desc, conds) > 79) {
         for (let level = 1; level <= 2; level++) {
             conds = _shrinkConds(p.conds, level);
@@ -8536,7 +8537,7 @@ function _statusRow3(p, row1, row2, weaponArmorTerrain) {
         if (fitLen(desc, conds) > 79)
             desc = desc.replace(/^(?:Dlvl|Tutorial):/, 'Dl:');
     }
-    const conditionsAfterEquipmentFields = [['desc', desc], ['time', p.time], ...weaponArmorTerrain,
+    const conditionsAfterEquipmentFields = [['desc', desc], ['time', p.time], ...extras,
         ['conditions', conds], ...vers];
     const signature = JSON.stringify([row1, row2, conditionsAfterEquipmentFields]);
     if (signature === st.signature && !reset) { st.seq = seq; return st.row; }
@@ -8559,7 +8560,7 @@ function _statusRow3(p, row1, row2, weaponArmorTerrain) {
     /* wintty.c:1083-1095 tty_clear_nhwindow(NHW_STATUS) blanks the physical rows (cl_end);
      * a repaint after cls() must not keep the stale tail of the previous row. */
     if (game._statusBlankAfterDocrt === true) { st.row = ''; st.cattr = []; }
-    let row = st.row, rightmostEnd = 0;
+    let row = st.row, finalx = 0;
     /* wintty.c:5080-5097: each condition word is written with its own
      * condcolor()/condattr(); every other write (padding, later fields)
      * replaces those cells.  Keep the per-cell condition attributes with
@@ -8605,14 +8606,14 @@ function _statusRow3(p, row1, row2, weaponArmorTerrain) {
                 put(x, f.text);
             }
         }
-        rightmostEnd = Math.max(rightmostEnd, x + f.text.length);
+        finalx = Math.max(finalx, x + f.text.length);
         st.fields[f.id] = { x: f.x, text: f.text };
     }
     // Indented conditions can extend past the nominal end of the last field.
     // Erase stale characters when the painted part of the row shrinks.
-    if (!st.finalx || rightmostEnd < st.finalx)
-        row = row.slice(0, rightmostEnd);
-    st.finalx = rightmostEnd;
+    if (!st.finalx || finalx < st.finalx)
+        row = row.slice(0, finalx);
+    st.finalx = finalx;
     st.seq = seq;
     st.signature = signature;
     st.row = row.slice(0, 79).trimEnd();
@@ -10397,7 +10398,7 @@ function _buildScreenOutput() {
     output += _statusOut(_status2);
     const row2Highlights = _lastStatusHl;
     if (_rows3) output += '\n' + _statusOut(_status3);
-    const row3Highlights = _lastStatusHl;
+    const h3 = _lastStatusHl;
     game._screen_output = _docrt_text_frame(game._statusCornerClips
         ? output.split('\n').map((line, row) => docorner_status_row(row, line)).join('\n')
         : output);
@@ -10420,7 +10421,7 @@ function _buildScreenOutput() {
                 s1, row1Highlights ?? _status_condition_hilites(s1));
             _paint_grid_row(display, r0 + 1, null, _status2, row2Highlights);
             if (_rows3)
-                _paint_grid_row(display, 23, null, _status3, row3Highlights);
+                _paint_grid_row(display, 23, null, _status3, h3);
         }
         for (let r = 24; r < display.rows; r++) display.clearRow(r);
         if (game.u?.ux > 0)

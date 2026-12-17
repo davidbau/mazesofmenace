@@ -1567,12 +1567,12 @@ export function lspo_map(args) {
         /* Load the map (sp_lev.c:6286-6306) */
         for (let y = g.gy.ystart; y < Math.min(ROWNO, g.gy.ystart + g.gy.ysize); y++) {
             for (let x = g.gx.xstart; x < Math.min(COLNO, g.gx.xstart + g.gx.xsize); x++) {
-                const mapTerrain = mapfrag_get(mf, x - g.gx.xstart, y - g.gy.ystart);
-                if (mapTerrain === INVALID_TYPE) {
+                const mptyp = mapfrag_get(mf, x - g.gx.xstart, y - g.gy.ystart);
+                if (mptyp === INVALID_TYPE) {
                     /* TODO: warn about illegal map char */
                     continue;
                 }
-                if (mapTerrain >= MAX_TYPE)
+                if (mptyp >= MAX_TYPE)
                     continue;
                 /* clear out levl: load_common_data may set them */
                 const loc = game.level.at(x, y);
@@ -1590,7 +1590,7 @@ export function lspo_map(args) {
                     g.splev_map = new Uint8Array(COLNO * ROWNO);
                 g.splev_map[x * ROWNO + y] = 1;
                 selection_setpoint(x, y, sel, 1);
-                sel_set_ter(x, y, { ter: mapTerrain, tlit: lit });
+                sel_set_ter(x, y, { ter: mptyp, tlit: lit });
             }
         }
     }

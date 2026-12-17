@@ -473,7 +473,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
             if (u.uarmh)
                 await pline(`Fortunately, you are wearing ${an(helm_simple_name(u.uarmh))}!`);
         }
-        g.bhitpos = { x: _bx, y: _by };
+        g.bhitpos = (g.gb ||= {}).bhitpos = { x: _bx, y: _by }; /* dothrow.c:2750-2751 */
         if (await flooreffects(_landedObj, _bx, _by, 'fall'))
             return { thrownObj: null, throwResultMsg, early: true };
         if (u.dz > 0)

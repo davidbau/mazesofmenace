@@ -54,10 +54,10 @@ export function selection_free(sel, freesel) {
 }
 
 /* clear selection, setting all locations to value val */
-export function selection_clear(sel, pointValue) {
+export function selection_clear(sel, c) {
     for (let i = 0; i < COLNO * ROWNO; i++)
-        sel.map[i] = 1 + pointValue;
-    if (pointValue) {
+        sel.map[i] = 1 + c;
+    if (c) {
         sel.bounds.lx = 0;
         sel.bounds.ly = 0;
         sel.bounds.hx = COLNO - 1;
@@ -97,14 +97,14 @@ export function selection_getpoint(x, y, sel) {
 }
 
 /* set a point in a selection */
-export function selection_setpoint(x, y, sel, pointValue) {
+export function selection_setpoint(x, y, sel, c) {
     if (!sel || !sel.map)
         return;
     if (x < 0 || y < 0 || x >= sel.wid || y >= sel.hei)
         return;
 
     // Extend the bounds even when dirty. Clearing an empty point leaves them alone.
-    if (pointValue) {
+    if (c) {
         if (sel.bounds.lx > x)
             sel.bounds.lx = x;
         if (sel.bounds.ly > y)
@@ -117,7 +117,7 @@ export function selection_setpoint(x, y, sel, pointValue) {
         sel.bounds_dirty = true;
     }
 
-    sel.map[sel.wid * y + x] = pointValue + 1;
+    sel.map[sel.wid * y + x] = c + 1;
 }
 
 export function selection_do_line(x1, y1, x2, y2, ov) {

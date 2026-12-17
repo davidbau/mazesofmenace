@@ -1445,6 +1445,7 @@ export async function menu_search_getlin(frameRows) {
     /* C ref: getline.c:63 custompline() -> vpline() pline.c:282 strncpy(gp.prevmsg)
      * runs for the prompt too, so a later Norep() of an older message reprints. */
     g._prevmsg = query + ' ';
+    if (g.iflags) g.iflags.last_msg = 0; /* pline.c:281 */
     /* C getline.c:63 custompline -> redotoplin: home(); putsyms(query); cl_end()
      * physically overwrites row 0, so any topline residue (e.g. a "Die? [yn]"
      * prompt left standing under the menu) is gone for good. */

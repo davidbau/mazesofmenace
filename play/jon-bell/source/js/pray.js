@@ -237,7 +237,7 @@ async function _offer_too_soon(altaralign) {
 }
 
 /* C ref: pray.c:1446 consume_offering(otmp). */
-async function _consume_offering(offering) {
+async function _consume_offering(otmp) {
     const u = game.u;
     const t = u.ualign.type | 0;
     if (_cmd_Hallucination())
@@ -259,13 +259,13 @@ async function _consume_offering(offering) {
                    : t === A_NEUTRAL ? 'plume of smoke' : 'burst of flame'}!`);
     let carried = false;
     for (let item = game.invent; item; item = item.nobj) {
-        if (item === offering) {
+        if (item === otmp) {
             carried = true;
             break;
         }
     }
-    if (carried) await useup(offering);
-    else await useupf(offering, 1);
+    if (carried) await useup(otmp);
+    else await useupf(otmp, 1);
     exercise(A_WIS, true);
 }
 
@@ -1334,7 +1334,7 @@ export async function dopray() {
             force = await _paranoid_query_yn('Force the gods to be pleased?');
             if (g.gi) g.gi.in_doagain = save_doagain;
         } else {
-            force = await _paranoid_query_yn('Force the gods to be pleased?');
+            force = (await yn_function('Force the gods to be pleased?', 'yn', 'n', true)) === 'y'; /* pray.c:2248 y_n */
         }
         if (force) {
             u.ublesscnt = 0;                 /* pray.c:2250 */

@@ -6,7 +6,7 @@ import { defs, scalars, invalidState, enumKey, enumIndex, enums, gameGlobals, de
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines, conditionRows } from './livesnap-options.js';
-import { patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
+import { attrs, patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
 import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-options.js';
 import { descriptionDrawing } from './map-descriptions.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
@@ -20,10 +20,8 @@ const displayFlags=`useColor:!wc_color useInverse:!wc_inverse customColors:!cust
     useMenuColor:?use_menu_color topScoresWindow:?toptenwin`;
 const mapFlags=`highlightPets:?wc_hilite_pet highlightObjectPiles:?hilite_pile
     useLocationMenus:?getloc_usemenu skipSimilarTerrain:?getloc_moveskip`;
-const coordStyles={'n':'none','m':'map','c':'compass','f':'full compass','s':'screen'};
-const attrs=['none','bold','dim','italic','underline','blink',null,'inverse'];
-const inventoryModes=['none','all except gold','full including gold',null,null,'all except gold with unused letters',
-    'full including gold with unused letters',null,'items in use'];
+const displayProperties=defs.displayOptionsPresentation.properties;
+const mapProperties=defs.mapWindowPresentation.properties;
 const warningDefaults=[48,49,50,51,52,53];
 const ambiguousText=/^(?:weapon|armor|terrain|dungeon-level|version)\/(?:always|changed|up|down|[^/]*\/.*)\/[^/]+$/i;
 function transferStatusOptions(env, display, writing, extensions) {
@@ -317,16 +315,37 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
     if (viewport || cells.length) return {...viewport&&{viewport},...cells.length&&{cells}};
 }
 
-export function readPresentation(env,history,screen) {
-    const G=gameGlobals(env),{display,window}=tty(env), gb=G('gg').gbuf, map=G('svl').level.locations;
-    const drawnGlyphs=[];
-    const displayed=env.ctypes.fieldAddress('struct glyphinfo',gb[0][0].glyphinfo.address,'glyph');
-    const remembered=env.ctypes.fieldAddress('struct rm',map[0][0].address,'glyph');
-    const displayStride=env.ctypes.size('gbuf_entry'), mapStride=env.ctypes.size('struct rm'), view=env.memory.view;
+// Walk the saved differences and the native map in the same row-major order.
+function transferDrawn(env,G,drawn,firstGlyph,stride){
+    const show=firstGlyph===undefined && env.resolve('show_glyph');
+    const displayed=!show && env.ctypes.fieldAddress('struct glyphinfo',firstGlyph,'glyph');
+    const remembered=env.ctypes.fieldAddress('struct rm',G('svl').level.locations.address,'glyph');
+    const size=env.ctypes.size('struct rm'), view=env.memory.view;
+    let next=0;
     for(let y=0;y<21;y++)for(let x=1;x<80;x++){
-        const glyph=view.getInt32(displayed+(y*80+x)*displayStride,true);
-        if(glyph!==view.getInt32(remembered+(x*21+y)*mapStride,true))drawnGlyphs.push({x,y,glyph:glyphRecord(glyph)});
+        const tile=view.getInt32(remembered+(x*21+y)*size,true);
+        if(show){
+            const entry=drawn[next];
+            let glyph=tile;
+            if(entry?.x===x && entry.y===y){
+                glyph=glyphNumber(entry.glyph);
+                if(glyph===tile)invalidState('redundant drawn glyph');
+                next++;
+            }
+            show(x,y,glyph);
+        }else{
+            const glyph=view.getInt32(displayed+(y*80+x)*stride,true);
+            if(glyph!==tile)drawn.push({x,y,glyph:glyphRecord(glyph)});
+        }
     }
+    if(show && next!==drawn.length)invalidState('drawn glyph order or position');
+}
+
+export function readPresentation(env,history,screen) {
+    const G=gameGlobals(env),{display,window}=tty(env);
+    const first=G('gg').gbuf[0][0].glyphinfo.address, stride=env.ctypes.size('gbuf_entry');
+    const drawnGlyphs=[];
+    transferDrawn(env,G,drawnGlyphs,first,stride);
     const messageWindow={};
     if(history.pendingMessage)messageWindow.stagedMessages=[history.pendingMessage.text];
     if(display.toplin){
@@ -336,23 +355,14 @@ export function readPresentation(env,history,screen) {
         if(display.toplin===1 && messageWindow.currentMessages.length)messageWindow.requiresAcknowledgement=true;
     }
     const displayOptions={},mapWindow={},i=G('iflags');
-    scalars(i,displayOptions,displayFlags,false);
-    if(i.perminv_mode)displayOptions.persistentInventoryMode=inventoryModes[i.perminv_mode];
     const warnings=warningDefaults.map((_,n)=>G('gw').warnsyms[n]);
     if(warnings.some((value,n)=>value!==warningDefaults[n]))displayOptions.warningCodePoints=warnings;
-    scalars(i,mapWindow,mapFlags,false);
-    if(i.getpos_coords!==110)mapWindow.coordinateDisplay=coordStyles[String.fromCharCode(i.getpos_coords)];
-    if(i.getloc_filter)mapWindow.locationFilter=['none','view','area'][i.getloc_filter];
-    if(i.wc2_petattr!==7)mapWindow.petHighlightAttribute=attrs[i.wc2_petattr];
-    if(i.wc2_statuslines===3)displayOptions.statusLines='three';
     const extensions={};
     if (display.dismiss_more) extensions[snap.moreKey]={key:display.dismiss_more};
     const capacity=Number(window.rows), cursor=Number(window.maxrow);
     if (history.messages.length===capacity && cursor!==1%capacity)
         extensions[snap.recall]={messagesUntilWrap:(capacity-cursor)%capacity};
-    transferStatusOptions(env,displayOptions,false,extensions);
-    transferMenuOptions(env,displayOptions,false,extensions);
-    if(i.hilite_delta)displayOptions.statusHighlightTurns=Number(i.hilite_delta);
+    transferDisplayFlags(env,i,displayOptions,mapWindow,false,extensions);
     const idx=G('gn').now_or_before_idx;
     const storedTime=G('flags').time?G('gb').blstats[idx][16].a.a_long:G('svm').moves;
     const names=G('gs').symset;
@@ -361,7 +371,7 @@ export function readPresentation(env,history,screen) {
     transferSymbolOptions(env,displayOptions,false);
     const highlights=displayOptions.statusHighlightTurns && captureStatusHighlights(env);
     const power=G('gb').blstats[idx][layouts.botl.BL_ENE].rawval.a_int;
-    const mapTty=captureMapTty(env,G,display,window,gb[0][0].glyphinfo.address,displayStride);
+    const mapTty=captureMapTty(env,G,display,window,first,stride);
     if (!display.toplin) {
         const at=env.requireGlobal('nomux_buf'), bytes=env.memory.HEAPU8.subarray(at,at+80*4);
         // A tty menu can leave part of row zero visible after the logical message was cleared.
@@ -388,17 +398,30 @@ export function readPresentation(env,history,screen) {
 
 // Restore display preferences before identifying changes made through the options menu.
 export function writeDisplayFlags(env,i,presentation) {
-    const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
-    i.perminv_mode=inventoryModes.indexOf(d.persistentInventoryMode??'none');
-    scalars(i,d,displayFlags,true);
-    scalars(i,map,mapFlags,true);
-    const style=map.coordinateDisplay??'none';
-    i.getpos_coords=Object.entries(coordStyles).find(([,key])=>key===style)[0].charCodeAt(0);
-    i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
-    i.wc2_statuslines=d.statusLines==='three'?3:2;
-    transferStatusOptions(env,d,true,presentation?.extensions);
-    transferMenuOptions(env,d,true,presentation?.extensions??{});
-    i.hilite_delta=BigInt(d.statusHighlightTurns??0);
+    transferDisplayFlags(env,i,presentation?.displayOptions??{},presentation?.mapWindow??{},true,presentation?.extensions??{});
+}
+
+function transferDisplayFlags(env,i,d,map,writing,extensions){
+    scalars(i,d,displayFlags,writing);
+    scalars(i,map,mapFlags,writing);
+    function choice(row,key,field,codes){
+        const spec=(row===d?displayProperties:mapProperties)[key];
+        if(writing)i[field]=codes[spec.enum.indexOf(row[key]??spec.default)];
+        else {
+            const value=spec.enum[codes.indexOf(i[field])];
+            if(value!==spec.default)row[key]=value;
+        }
+    }
+    choice(d,'persistentInventoryMode','perminv_mode',[0,1,2,5,6,8]);
+    choice(d,'statusLines','wc2_statuslines',[2,3]);
+    choice(map,'coordinateDisplay','getpos_coords',[110,109,99,102,115]); // n m c f s
+    choice(map,'locationFilter','getloc_filter',[0,1,2]);
+    if(writing)i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
+    else if(i.wc2_petattr!==7)map.petHighlightAttribute=attrs[i.wc2_petattr];
+    transferStatusOptions(env,d,writing,extensions);
+    transferMenuOptions(env,d,writing,extensions);
+    if(writing)i.hilite_delta=BigInt(d.statusHighlightTurns??0);
+    else if(i.hilite_delta)d.statusHighlightTurns=Number(i.hilite_delta);
 }
 
 export function writePresentation(env, presentation, global, writeSlot) {
@@ -460,9 +483,8 @@ export function writePresentation(env, presentation, global, writeSlot) {
     i.prev_decor=enumIndex('terrain',h.lastMentionedDecor??'stone');
     G('gl').last_hider=h.lastHidingMonster?Number(h.lastHidingMonster.slice(8)):0;
     G('gs').simple_options_help=Number(!!h.simpleOptionsHelpEnabled);
-    const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
+    const d=presentation?.displayOptions??{};
     (d.warningCodePoints??warningDefaults).forEach((value,n)=>{G('gw').warnsyms[n]=value;});
-    i.getloc_filter=['none','view','area'].indexOf(map.locationFilter??'none');
     const call=(name,...args)=>env.resolve(name)(...args);
     const rogue=G('svd').dungeon_topology.d_rogue_level, uz=G('u').uz;
     const activeSet=Number(!!(rogue.dnum || rogue.dlevel) && uz.dnum===rogue.dnum && uz.dlevel===rogue.dlevel);
@@ -518,9 +540,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
             m.view.setInt16(env.requireGlobal('display.'+view+'.lastx'),hero.position[0],true);
             m.view.setInt16(env.requireGlobal('display.'+view+'.lasty'),hero.position[1],true);
         }
-        const overlay=new Map(drawn.map(({x,y,glyph})=>[80*y+x,glyphNumber(glyph)]));
-        const locations=G('svl').level.locations;
-        for(let y=0;y<21;y++)for(let x=1;x<80;x++)call('show_glyph',x,y,overlay.get(80*y+x)??locations[x][y].glyph);
+        transferDrawn(env,G,drawn);
     }
     call('flush_screen',1);
     // A redraw can rotate the status buffers without calculating the percentage twice.

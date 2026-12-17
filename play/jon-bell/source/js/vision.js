@@ -130,6 +130,25 @@ export function restoreVisionPointerState({ left, right }) {
         left_ptrs[y].set(left[y]); right_ptrs[y].set(right[y]);
     }
 }
+// Blocking changes outside the visible area need not dirty the current view.
+// Compare its geometry with a fresh cast without changing the live cast globals.
+function staleSightGeometry() {
+    const u = game.u;
+    if (Blind() || u.uswallow || u.uinwater || Is_rogue_level(u.uz)
+        || (u.utrap && u.utraptype === 2)) return false;
+    const rows = Array.from({ length: ROWNO }, () => new Uint8Array(COLNO));
+    const min = new Int16Array(ROWNO).fill(COLNO - 1), max = new Int16Array(ROWNO).fill(1);
+    const names = ['vis_start_col', 'vis_start_row', 'cs_rows', 'cs_left', 'cs_right',
+        'vis_func', 'vis_varg', 'vis_step'];
+    const held = names.map(key => [key, game[key]]);
+    try {
+        view_from(u.uy, u.ux, rows, min, max);
+    } finally {
+        for (const [key, value] of held) game[key] = value;
+    }
+    return rows.some((row, y) => row.some((bits, x) =>
+        !!(bits & COULD_SEE) !== !!(game.viz_array[y][x] & COULD_SEE)));
+}
 // Runtime lighting can leave the current sight grid out of step with the map.
 // The unused work buffer is cleared on the next recalc and has no authority here.
 export function captureStaleVisionState() {
@@ -139,7 +158,7 @@ export function captureStaleVisionState() {
     const displaced = game.cs_rows === game.viz_array
         && (game.vis_start_col !== u.ux || game.vis_start_row !== u.uy);
     const blind = Blind();
-    if (!displaced && !game.level.locations.some((column, x) => column.some((loc, y) => {
+    if (!displaced && !staleSightGeometry() && !game.level.locations.some((column, x) => column.some((loc, y) => {
         const bits = game.viz_array[y][x];
         // A fresh blind view never contains IN_SIGHT. A stale one still
         // needs to repaint those squares when vision_recalc runs.

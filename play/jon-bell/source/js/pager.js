@@ -1153,12 +1153,12 @@ async function look_traps(nearby) {
 /* C ref: pager.c:1629-1666 add_quoted_engraving(x, y, buf, force).  force is TRUE
  * from look_engrs, so the engraving text is appended whatever buf holds. */
 export function add_quoted_engraving(x, y, buf, force) {
-    const engraving = engr_at(x, y);
+    const ep = engr_at(x, y);
     const floorengr = (buf === ' (engraving'), headstone = (buf === ' (grave');
-    if (!engraving) return { buf, found: false };
+    if (!ep) return { buf, found: false };
     if (!floorengr && !headstone && !force) return { buf, found: false };
-    if (engraving.eread)
-        buf += ` with ${headstone ? 'headstone reading' : 'remembered text'}: "${engraving.remembered ?? engraving.text ?? ''}"`;
+    if (ep.eread)
+        buf += ` with ${headstone ? 'headstone reading' : 'remembered text'}: "${ep.remembered ?? ep.text ?? ''}"`;
     else
         buf += ` ${headstone ? 'whose headstone' : 'that'} you haven't read`;
     buf = buf.slice(0, BUFSZ - 1); /* pager.c:1662: strncat's remaining space */
@@ -1219,12 +1219,12 @@ async function look_engrs(nearby) {
                 /* prefix: "coords  C " where 'C' is the engrvng|grave symbol —
                  * note ONE trailing space here, unlike look_all/look_traps
                  * (pager.c:2219). */
-                const engravingPrefix = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
+                const outbuf = `${_coord_field(coord_desc(x, y, cmode), cmode)}  ${_encglyph(glyph)} `;
                 // Count each glyph at its encoded length. Only the engraving can be clipped.
                 const encodedSuffixLength = obscuringSuffix ? obscuringSuffix.length + ENCGLYPH_LEN - 1 : 0;
                 const clippedEngraving = lookbuf.slice(0,
-                    BUFSZ - engravingPrefix.length - ENCGLYPH_LEN - encodedSuffixLength);
-                lines.push(engravingPrefix + pager_mixed_text(clippedEngraving + obscuringSuffix));
+                    BUFSZ - outbuf.length - ENCGLYPH_LEN - encodedSuffixLength);
+                lines.push(outbuf + pager_mixed_text(clippedEngraving + obscuringSuffix));
             }
         }
     }

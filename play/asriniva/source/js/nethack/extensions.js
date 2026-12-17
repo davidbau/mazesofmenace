@@ -67,19 +67,10 @@ function argumentCheck(method) {
     if (!recordedHosts.has(method)) return () => false;
     if (['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method))
         return args => plainArguments(args, method);
-    if (method === 'monster.transfer')
-        return a => a.length === 4 && typeof a[1] === 'string' && integer(a[0]) && integer(a[2]) && integer(a[3]);
-    if (method === 'monster.remove')
-        return a => integer(a[0]) && (a.length === 1 || a.length === 2 && typeof a[1] === 'boolean');
-    if (['monster.name','sendObject','setLock'].includes(method))
-        return a => integer(a[0]) && typeof a[1] === 'string'
-            && (a.length === 2 || method === 'setLock' && a.length === 3 && (a[2] === null || typeof a[2] === 'boolean'));
-    if (['pline','yn','passage'].includes(method))
-        return a => a.length === 1 && typeof a[0] === 'string';
-    const text = ['map.setDescription','map.setStructure','map.setTerrain'].includes(method);
+    // The host validates each method. Replay only needs lossless argument keys.
     return args => {
         for (const arg of args)
-            if (arg !== null && !integer(arg) && !(text && typeof arg === 'string')) return false;
+            if (arg !== null && typeof arg !== 'string' && typeof arg !== 'boolean' && !integer(arg)) return false;
         return true;
     };
 }

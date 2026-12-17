@@ -761,6 +761,10 @@ export function createStandaloneEnvironment(options = {}) {
     register('runtime-public-calendar', Object.fromEntries(['phase_of_the_moon', 'friday_13th'].map(name => [
         name, () => base.calendar(name)
     ])));
+    // Module selection can install a new catalogue after the ports are bound.
+    services.extensionBox = index => environment.extensionBox?.(index);
+    services.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);
+    services.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     nativeStateFor(environment).nativeArena = new NativeTypedState(memory);
     createNativeRecordViews(environment);
     return environment;
