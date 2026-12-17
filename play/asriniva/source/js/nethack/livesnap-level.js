@@ -1,27 +1,24 @@
+import * as snap from './livesnap-extensions.js';
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
-import { invalid, decodeNativeText, encodeNativeText, enumIndex, enumKey, gameGlobals, savedLedger } from './livesnap-state.js';
+import { engravingTypes, defs, scalars, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, gameGlobals, nativeLevel } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
-export const engravingBytesExtension = 'org.nethack.engraving-text-bytes';
 const visibleTextKeys = ['actualText','rememberedText','pristineText'];
 const recoverableTextKeys = ['recoverableText','recoverableRememberedText'];
 function engravingText(row, key) {
     if (row[key].includes('\0')) invalid('engraving text containing NUL');
-    const bytes = row.extensions?.[engravingBytesExtension]?.[key];
+    const bytes = row.extensions?.[snap.engravingBytes]?.[key];
     return bytes ? bytes.map(b => String.fromCharCode(b)).join('') : encodeNativeText(row[key]);
 }
 export function validateEngravingBytes(row) {
-    const fields = row.extensions[engravingBytesExtension];
+    const fields = row.extensions[snap.engravingBytes];
     if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length)
         invalid('engraving text bytes');
     for (const [key,bytes] of Object.entries(fields)) {
         if ((!visibleTextKeys.includes(key) && !recoverableTextKeys.includes(key)) || typeof row[key] !== 'string'
-            || !Array.isArray(bytes) || !bytes.every(b=>Number.isInteger(b) && b>0 && b<=255))
-            invalid('engraving text bytes');
-        const raw = engravingText(row,key);
-        if (decodeNativeText(raw)!==row[key] || encodeNativeText(row[key])===raw)
+            || !textSpelling(bytes,row[key]))
             invalid('engraving text bytes');
     }
     for (const [i,key] of recoverableTextKeys.entries())
@@ -29,77 +26,67 @@ export function validateEngravingBytes(row) {
             throw TypeError('Invalid recoverable engraving text '+row.id);
 }
 function recordEngravingText(row,key,raw) {
-    const value = row[key] = decodeNativeText(raw);
-    if (value.includes('\uFFFD') && encodeNativeText(value)!==raw)
-        ((row.extensions??={})[engravingBytesExtension]??={})[key]=Array.from(raw,ch=>ch.charCodeAt(0));
+    row[key]=portableText(raw, bytes => ((row.extensions??={})[snap.engravingBytes]??={})[key]=bytes);
+}
+
+const terrainFields=new Set(), formats=[];
+for(const {cIndex:typ} of enums.terrain){
+    const fields=new Map(),required=[];
+    let used=0;
+    // A missing group denotes a bit. Null denotes a raw number.
+    function add(key,mask,group,optional=false){
+        terrainFields.add(key);
+        fields.set(key,{mask,group,optional});
+        used|=mask;
+        if(group!==undefined&&!optional)required.push(key);
+    }
+    const wall=typ>=1&&typ<=12;
+    if(wall||typ===14)add('wallMode',7,null);
+    if(typ===0||wall||typ===13||typ===22){add('wallNonDiggable',8);add('wallNonPassable',16);}
+    if(typ===23||typ===14){
+        add('doorState',typ===14?8:15,'doorMask',typ===14);
+        add('doorTrapped',16);
+    }
+    if(typ===19||typ===34){
+        add('drawbridgeDirection',3,'drawbridgeDirection');
+        add('drawbridgeSubstrate',28,'drawbridgeSubstrate');
+    }
+    if(typ===28){add('fountainLooted',1);add('fountainWarned',2);}
+    if(typ===30){add('sinkLootedPudding',1);add('sinkLootedDishwasher',2);add('sinkLootedRing',4);}
+    if(typ===13){add('treeLooted',1);add('treeSwarmReleased',2);}
+    if(typ===29)add('throneLooted',1);
+    if(typ===31)add('graveEmpty',1);
+    if(typ===27)add('ladderDirection',3,'ladderDirection',true);
+    if(typ===33)add('iceOrigin',24,'iceOrigin',true);
+    if(typ===32){add('altarAlignment',7,'alignmentMask');add('altarShrine',8);add('altarSanctum',16);}
+    formats[typ]={fields,required,used};
 }
 
 function readTerrainFlags(typ,flags,column){
-    const wall=typ>=1&&typ<=12, secret=typ===14, door=typ===23, bridge=typ===19||typ===34;
-    let used=0;
-    function bit(key,mask){used|=mask;column(key,!!(flags&mask),false);}
-    if(wall||secret){used|=7;column('wallMode',flags&7,null);}
-    if(typ===0||wall||typ===13||typ===22){bit('wallNonDiggable',8);bit('wallNonPassable',16);}
-    if(door||secret){
-        if(door) {
-            used|=15;column('doorState',enumKey('doorMask',flags&15),null);
-        } else {used|=8;column('doorState',flags&8?'locked':null,null);}
-        bit('doorTrapped',16);
-    }
-    if(bridge){used|=31;column('drawbridgeDirection',enumKey('drawbridgeDirection',flags&3),null);
-        column('drawbridgeSubstrate',enumKey('drawbridgeSubstrate',flags&28),null);}
-    if(typ===28){bit('fountainLooted',1);bit('fountainWarned',2);}
-    if(typ===30){bit('sinkLootedPudding',1);bit('sinkLootedDishwasher',2);bit('sinkLootedRing',4);}
-    if(typ===13){bit('treeLooted',1);bit('treeSwarmReleased',2);}
-    if(typ===29)bit('throneLooted',1);
-    if(typ===31)bit('graveEmpty',1);
-    if(typ===27){used|=3;column('ladderDirection',flags&3?enumKey('ladderDirection',flags&3):null,null);}
-    if(typ===33){used|=24;column('iceOrigin',flags&24?enumKey('iceOrigin',flags&24):null,null);}
-    if(typ===32){
-        used|=7;column('altarAlignment',enumKey('alignmentMask',flags&7),null);bit('altarShrine',8);bit('altarSanctum',16);
+    const {fields,used}=formats[typ];
+    for(const [key,{mask,group,optional}] of fields){
+        const n=flags&mask;
+        if(group===undefined)column(key,!!n,false);
+        else if(n||!optional)column(key,group?enumKey(group,n):n,null);
     }
     column('terrainTransitionResidue',flags&~used,0);
-    return used;
 }
 
-const bits=Object.entries({wallNonDiggable:8,wallNonPassable:16,doorTrapped:16,fountainLooted:1,fountainWarned:2,
-    sinkLootedPudding:1,sinkLootedDishwasher:2,sinkLootedRing:4,treeLooted:1,treeSwarmReleased:2,
-    throneLooted:1,graveEmpty:1,altarShrine:8,altarSanctum:16});
-
-const terrainFormats=[];
-function writeTerrainFlags(typ,val,booleans=bits){
-    let format=terrainFormats[typ];
-    if(!format){
-        const fields=new Set(), required=[];
-        // Non-default fields at zero flags encode real choices, including north and moat.
-        const mask=readTerrainFlags(typ,0,(key,value,zero)=>{
-            fields.add(key);
-            if(value!==zero)required.push(key);
-        });
-        format=terrainFormats[typ]={fields,mask,required};
-    }
-    function named(key,mask){
-        if(!format.fields.has(key))invalid('terrain field '+key);
-        return mask;
-    }
-    const residue=val('terrainTransitionResidue',0);
-    if(residue & format.mask)throw TypeError('Terrain transition residue overlaps named terrain flags');
-    for(const key of format.required)
+function writeTerrainFlags(typ,val,keys){
+    const {fields,required,used}=formats[typ];
+    let flags=val('terrainTransitionResidue',0);
+    if(flags&used)throw TypeError('Terrain transition residue overlaps named terrain flags');
+    for(const key of required)
         if(val(key)==null)throw TypeError('Missing Livesnap '+key);
-    const door=val('doorState');
-    if(door && typ!==23 && (typ!==14 || door!=='locked'))
-        throw TypeError('Invalid door state for Livesnap terrain');
-    let flags=residue;
-    const wallMode=val('wallMode');
-    if(wallMode!=null)flags|=named('wallMode',wallMode);
-    for(const [key,mask] of booleans)if(val(key,false))flags|=named(key,mask);
-    if(door!=null)flags|=enumIndex('doorMask',door);
-    for(const key of ['drawbridgeDirection','drawbridgeSubstrate','ladderDirection','iceOrigin']){
+    for(const key of keys){
         const value=val(key);
-        if(value)flags|=named(key,enumIndex(key,value));
+        if(value==null||value===false)continue;
+        if(key==='doorState'&&typ!==23&&(typ!==14||value!=='locked'))
+            throw TypeError('Invalid door state for Livesnap terrain');
+        const field=fields.get(key);
+        if(!field)invalid('terrain field '+key);
+        flags|=field.group===undefined?field.mask:field.group?enumIndex(field.group,value):value;
     }
-    const alignment=val('altarAlignment');
-    if(alignment!=null)flags|=named('altarAlignment',enumIndex('alignmentMask',alignment));
     return flags;
 }
 
@@ -111,7 +98,7 @@ export function readSavedTerrain(typ,flags){
 
 export function writeSavedTerrain(state){
     const typ=enumIndex('terrain',state.terrain);
-    return [typ,writeTerrainFlags(typ,(key,zero)=>state[key]??zero)];
+    return [typ,writeTerrainFlags(typ,(key,zero)=>state[key]??zero,terrainFields)];
 }
 
 const orientedTerrain=typ=>(typ>=1&&typ<=12)||typ===14||typ===19||typ===22||typ===23||typ===34;
@@ -147,11 +134,12 @@ export function readMap(level, lastSeen) {
 }
 
 export function writeMap(level, lastSeen, map) {
-    const booleans=bits.filter(([key])=>map.columns[key]);
+    const keys=Object.keys(map.columns).filter(key=>terrainFields.has(key));
+    let j=0;
+    const val=(key,zero)=>map.columns[key]?.[j]??zero;
     const tiles=mapColumns(level.locations), seen=mapColumns(lastSeen);
-    for(let y=0;y<21;y++)for(let x=0;x<80;x++){
-        const j=80*y+x,tile=tiles[x][y];
-        const val=(key,zero)=>map.columns[key]?.[j]??zero;
+    for(let y=0;y<21;y++)for(let x=0;x<80;x++,j++){
+        const tile=tiles[x][y];
         const typ=enumIndex('terrain',val('terrain','stone'));
         tile.typ=typ;
         const orientation=val('orientation');
@@ -159,7 +147,7 @@ export function writeMap(level, lastSeen, map) {
             || (val('fountainBlessed') && typ!==28) || (val('graveDisturbed') && typ!==31))
             throw TypeError('Invalid orientation for Livesnap terrain');
         tile.horizontal=Number(orientation==='horizontal'||val('fountainBlessed',false)||val('graveDisturbed',false));
-        tile.flags=writeTerrainFlags(typ,val,booleans);
+        tile.flags=writeTerrainFlags(typ,val,keys);
         if(val(typ===14?'digDownAllowed':'arborealSecretDoor',false)) throw TypeError('Invalid digging flag for Livesnap terrain');
         tile.candig=Number(val(typ===14?'arborealSecretDoor':'digDownAllowed',false));
         tile.lit=Number(val('lit',false));tile.waslit=Number(val('wasLit',false));
@@ -174,29 +162,39 @@ export function writeMap(level, lastSeen, map) {
     }
 }
 
-export const levelFlags={hasShop:'has_shop',hasVault:'has_vault',hasZoo:'has_zoo',hasCourt:'has_court',
-    hasMorgue:'has_morgue',hasBeehive:'has_beehive',hasBarracks:'has_barracks',hasTemple:'has_temple',
-    hasSwamp:'has_swamp',noTeleport:'noteleport',hardFloor:'hardfloor',noMagicMapping:'nommap',
-    heroMemory:'hero_memory',shortSightedMonsters:'shortsighted',graveyard:'graveyard',sokobanRules:'sokoban_rules',
-    maze:'is_maze_lev',cavernous:'is_cavernous_lev',arboreal:'arboreal',hasTown:'has_town',wizardBones:'wizard_bones',
-    corridorMaze:'corrmaze',randomMonsterGeneration:'rndmongen',deathDrops:'deathdrops',noAutoSearch:'noautosearch',
-    fumaroles:'fumaroles',stormy:'stormy'};
-const rect=(c,prefix='')=>({lowX:c[prefix+'lx'],lowY:c[prefix+'ly'],highX:c[prefix+'hx'],highY:c[prefix+'hy']});
+const levelFields=`fountainCount:nfountains sinkCount:nsinks temperature stasisUntilMove:$stasis_until
+    hasShop:?has_shop hasVault:?has_vault hasZoo:?has_zoo hasCourt:?has_court
+    hasMorgue:?has_morgue hasBeehive:?has_beehive hasBarracks:?has_barracks hasTemple:?has_temple
+    hasSwamp:?has_swamp noTeleport:?noteleport hardFloor:?hardfloor noMagicMapping:?nommap
+    heroMemory:?hero_memory shortSightedMonsters:?shortsighted ?graveyard sokobanRules:?sokoban_rules
+    maze:?is_maze_lev cavernous:?is_cavernous_lev ?arboreal hasTown:?has_town wizardBones:?wizard_bones
+    corridorMaze:?corrmaze randomMonsterGeneration:?rndmongen deathDrops:?deathdrops noAutoSearch:?noautosearch
+    ?fumaroles ?stormy`;
+const trapFields='seen:?tseen triggeredOnce:?once madeByHero:?madeby_u';
+const engravingFields='completionMove:$engr_time guardsObjects:?guardobjects wipeproof:?nowipeout read:?eread revealed:?erevealed';
+export const stairFields='?up ladder:?isladder traversedByHero:?u_traversed';
+export const roomFields=`roomNumberIndex:roomnoidx firstDoorIndex:fdoor doorCount:doorct
+    lit:?rlit needsFilling:?needfill needsJoining:?needjoining ?irregular`;
+
+export function rect(c,prefix='',source){
+    const row={};
+    for(const [key,field] of [['lowX','lx'],['lowY','ly'],['highX','hx'],['highY','hy']]){
+        if(source)writeNumber(c,prefix+field,source[key]??0,'rectangle coordinate');
+        else row[key]=c[prefix+field];
+    }
+    return row;
+}
 const dest=c=>({area:rect(c),exclusionArea:rect(c,'n')});
 
-const exclusionTypes=['down stair','up stair','portal','branch','teleport','up teleport','down teleport','monster generation'];
-const engravingTypes=['none','dust','engraving','burn','mark','blood','headstone'];
+const exclusionTypes=defs.exclusionZone.properties.type.enum;
 
-export const cemeteryBytesExtension = 'org.nethack.cemetery-text-bytes';
 export function readCemetery(env,head,extensions,id){
     const entries=[];
     for(let p=head;p;p=p.next){
         const row={deathDatetime:env.memory.readString(p.when.address),position:[p.frpx,p.frpy],...(p.bonesknown&&{known:true})};
         for(const [key,field] of [['who',p.who],['deathReason',p.how]]){
             const raw=env.memory.readString(field.address);
-            row[key]=decodeNativeText(raw);
-            if(row[key].includes('\uFFFD') && encodeNativeText(row[key])!==raw)
-                (extensions[cemeteryBytesExtension]??={})[id+':'+entries.length+':'+key]=Array.from(raw,ch=>ch.charCodeAt(0));
+            row[key]=portableText(raw, bytes => (extensions[snap.cemeteryBytes]??={})[id+':'+entries.length+':'+key]=bytes);
         }
         entries.push(row);
     }
@@ -207,9 +205,9 @@ export function writeCemetery(env,entries,extensions,id){
     const views=createNativeRecordViews(env);
     let head=0;
     for(let i=(entries?.length??0)-1;i>=0;i--){
-        const row=entries[i], p=views.record('struct cemetery',env.memory.calloc(1,env.ctypes.size('struct cemetery')));
+        const row=entries[i], p=views.allocate('struct cemetery');
         for(const [field,key] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
-            const raw=extensions?.[cemeteryBytesExtension]?.[id+':'+i+':'+key];
+            const raw=extensions?.[snap.cemeteryBytes]?.[id+':'+i+':'+key];
             const bytes=raw ? String.fromCharCode(...raw) : encodeNativeText(row[key]);
             if(bytes.length>=field.length)throw Error('Livesnap cemetery text exceeds its native field');
             env.memory.writeString(field.address,bytes);
@@ -221,11 +219,11 @@ export function writeCemetery(env,entries,extensions,id){
 }
 
 export function writeLevelFeatures(env,wire) {
-    const G=gameGlobals(env),V=createNativeRecordViews(env);
-    const make=(type,extra=0)=>V.record(type,env.memory.calloc(1,env.ctypes.size(type)+extra));
+    const G=gameGlobals(env),{allocate}=createNativeRecordViews(env);
+    scalars(G('svl').level.flags,wire.flags,levelFields,true);
     let head=0;
     for(const row of (wire.entities.shopDamage??[]).toReversed()){
-        const damage=make('struct damage');
+        const damage=allocate('struct damage');
         damage.when=BigInt(row.createdMove);
         damage.cost=BigInt(row.repairCost);
         [damage.place.x,damage.place.y]=row.position;
@@ -236,21 +234,25 @@ export function writeLevelFeatures(env,wire) {
     G('svl').level.bonesinfo=writeCemetery(env,wire.entities.cemetery,wire.extensions,wire.levelId);
     head=0;
     for(const row of (wire.exclusions??[]).toReversed()){
-        const p=make('struct exclusion_zone'),r=row.rectangle;
+        const p=allocate('struct exclusion_zone'),r=row.rectangle;
         p.zonetype=exclusionTypes.indexOf(row.type);
         if(p.zonetype<0)throw Error('Unknown exclusion '+row.type);
-        p.lx=r.lowX;p.ly=r.lowY;p.hx=r.highX;p.hy=r.highY;
+        rect(p,'',r);
         p.next=head;head=p;
     }
     G('sve').exclusion_zones=head;
     head=0;
     for(const id of (wire.ordering.traps??[]).toReversed()){
-        const row=wire.entities.traps[id],p=make('struct trap');
+        const row=wire.entities.traps[id],p=allocate('struct trap');
         [p.tx,p.ty]=row.position;p.ttyp=enumIndex('trap',row.type);
-        p.tseen=Number(!!row.seen);p.once=Number(!!row.triggeredOnce);p.madeby_u=Number(!!row.madeByHero);
-        if(row.destinationLevel){
-            const ledger=savedLedger(env,row.destinationLevel);
-            p.dst.dnum=env.resolve('ledger_to_dnum')(ledger);p.dst.dlevel=env.resolve('ledger_to_dlev')(ledger);
+        scalars(p,row,trapFields,true);
+        if(row.destinationLevel)[p.dst.dnum,p.dst.dlevel]=nativeLevel(env,row.destinationLevel);
+        else if(row.type==='magic portal'){
+            // A floating branch still carries its original depth for monster migration.
+            const [d,n]=nativeLevel(env,wire.levelId);
+            for(let b=G('svb').branches;b;b=b.next)
+                if(b.end1.dnum===G('svn').n_dgns && b.end2.dnum===d && b.end2.dlevel===n)
+                    [p.dst.dnum,p.dst.dlevel]=[b.end1.dnum,b.end1.dlevel];
         }
         if(row.type==='teleportation trap')[p.launch.x,p.launch.y]=row.destinationPosition??[-1,-1];
         if(row.type==='rolling boulder trap'){
@@ -269,11 +271,11 @@ export function writeLevelFeatures(env,wire) {
         const recoverable=[row.recoverableText==null?visible[0]:engravingText(row,'recoverableText'),
             row.recoverableRememberedText==null?visible[1]:engravingText(row,'recoverableRememberedText'),visible[2]];
         const size=Math.max(...recoverable.map(v=>v.length))+1;
-        const p=make('struct engr',3*size),base=p.address+env.ctypes.size('struct engr');
+        const p=allocate('struct engr',3*size),base=p.address+env.ctypes.size('struct engr');
         p.engr_alloc=3*size;p.engr_szeach=size;
-        [p.engr_x,p.engr_y]=row.position;p.engr_time=BigInt(row.completionMove);p.engr_type=engravingTypes.indexOf(row.type);
-        p.guardobjects=Number(!!row.guardsObjects);p.nowipeout=Number(!!row.wipeproof);
-        p.eread=Number(!!row.read);p.erevealed=Number(!!row.revealed);
+        [p.engr_x,p.engr_y]=row.position;
+        p.engr_type=engravingTypes.indexOf(row.type);
+        scalars(p,row,engravingFields,true);
         for(const [i,text] of recoverable.entries()){
             if(!text.endsWith(visible[i]))throw Error('Invalid recoverable engraving text '+id);
             const at=base+i*size;
@@ -289,17 +291,16 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     const G=gameGlobals(env), V=createNativeRecordViews(env);
     const locations=G('svl'), level=locations.level, f=level.flags;
     const g=G('gd'), gd=G('svd'), r=G('svr').rooms;
-    const flags={fountainCount:f.nfountains,sinkCount:f.nsinks,temperature:f.temperature,stasisUntilMove:String(f.stasis_until)};
-    for(const [key,field] of Object.entries(levelFlags))if(f[field])flags[key]=true;
+    const flags={};
+    scalars(f,flags,levelFields,false);
     const doors=Array.from({length:g.doorindex},(_,i)=>{
         const p=V.record('struct nhcoord',gd.doors.address+i*env.ctypes.size('coord'));return [p.x,p.y];
     });
     const rooms={},roomOrder=[];
     function addRoom(index){
         const c=r[index],id='room:'+index;
-        const room={id,roomNumberIndex:c.roomnoidx,type:enumKey('roomType',c.rtype),originalType:enumKey('roomType',c.orig_rtype),
-            bounds:rect(c),firstDoorIndex:c.fdoor,doorCount:c.doorct};
-        for(const [key,source] of [['lit','rlit'],['needsFilling','needfill'],['needsJoining','needjoining'],['irregular','irregular']])if(c[source])room[key]=true;
+        const room={id,type:enumKey('roomType',c.rtype),originalType:enumKey('roomType',c.orig_rtype),bounds:rect(c)};
+        scalars(c,room,roomFields,false);
         if(c.needfill===2)room.fillingMode='level flags only';
         if(c.nsubrooms)room.subrooms=Array.from({length:c.nsubrooms},(_,n)=>
             'room:'+((c.sbrooms[n].address-r.address)/env.ctypes.size('struct mkroom')));
@@ -322,9 +323,7 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     for(let p=G('gf').ftrap;p;p=p.ntrap){
         const id='trap:'+p.tx+':'+p.ty,type=enumKey('trap',p.ttyp);
         const trap={id,position:[p.tx,p.ty],type};
-        if(p.tseen)trap.seen=true;
-        if(p.once)trap.triggeredOnce=true;
-        if(p.madeby_u)trap.madeByHero=true;
+        scalars(p,trap,trapFields,false);
         if (['level teleporter','magic portal','trap door','hole'].includes(type) && p.dst.dlevel>0
             && p.dst.dnum>=0 && p.dst.dnum<G('svn').n_dgns)
             trap.destinationLevel='level:'+env.resolve('ledger_no')(p.dst.address);
@@ -341,7 +340,7 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     const engrAddr=Number(env.memory.view.getBigUint64(env.requireGlobal('head_engr'),true));
     for(let p=V.record('struct engr',engrAddr);p;p=p.nxt_engr){
         const id='engraving:'+p.engr_x+':'+p.engr_y;
-        const row={id,position:[p.engr_x,p.engr_y],type:engravingTypes[p.engr_type],completionMove:String(p.engr_time)};
+        const row={id,position:[p.engr_x,p.engr_y],type:engravingTypes[p.engr_type]};
         const base=p.address+env.ctypes.size('struct engr');
         for(const [i,key] of visibleTextKeys.entries()){
             const raw=env.memory.readString(p.engr_txt[i]);
@@ -351,17 +350,15 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
                 if(whole!==raw)recordEngravingText(row,recoverableTextKeys[i],whole);
             }
         }
-        if(p.guardobjects)row.guardsObjects=true;
-        if(p.nowipeout)row.wipeproof=true;
-        if(p.eread)row.read=true;
-        if(p.erevealed)row.revealed=true;
+        scalars(p,row,engravingFields,false);
         (entities.engravings??={})[id]=row;
         (ordering.engravings??=[]).push(id);
     }
     for(let p=G('gs').stairs;p;p=p.next){
         const id='stair:'+p.sx+':'+p.sy;
-        (entities.stairs??={})[id]={id,position:[p.sx,p.sy],destinationLevel:'level:'+env.resolve('ledger_no')(p.tolev.address),
-            ...p.up&&{up:true},...p.isladder&&{ladder:true},...p.u_traversed&&{traversedByHero:true}};
+        const stair={id,position:[p.sx,p.sy],destinationLevel:'level:'+env.resolve('ledger_no')(p.tolev.address)};
+        scalars(p,stair,stairFields,false);
+        (entities.stairs??={})[id]=stair;
         (ordering.stairs??=[]).push(id);
     }
     const exclusions=[];

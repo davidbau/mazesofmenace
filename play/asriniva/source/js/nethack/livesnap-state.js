@@ -1,5 +1,6 @@
 import { createNativeRecordViews } from "./native/record-views.js";
-import registry from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
+import schema from '../../phase2/state/livesnap.schema.json' with { type: 'json' };
+import ruleset from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { isaac64_init } from '../isaac64.js';
 
 export function invalid(reason) {
@@ -19,7 +20,11 @@ export function sameJson(a, b) {
     return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && sameJson(a[k], b[k]));
 }
 
-export const enums = registry.enums;
+// The version-1 schema also supplies choices whose order matches native indices.
+export const defs = schema.$defs;
+export const engravingTypes = defs.engravingContext.properties.type.enum;
+export { ruleset };
+export const enums = ruleset.enums;
 // Terrain, dungeon and transition masks use zero followed by one bit per choice.
 const masks = (...keys) => keys.map((key,i) => ({key, cValue:i ? 2 ** (i-1) : 0}));
 const enumTables = Object.fromEntries(Object.entries({
@@ -37,11 +42,8 @@ export const delayedShapeChanges = ['none', 'polymorph', 'lycanthropy'];
 const utf8Decoder = new TextDecoder('utf-8', {ignoreBOM:true});
 const utf8Encoder = new TextEncoder();
 
-export function savedLedger(env, id) {
-    const ledger = Number(id.slice(6));
-    if (id !== 'level:' + ledger || !Number.isInteger(ledger) || ledger < 1 || ledger > env.resolve('maxledgerno')())
-        invalid('level ID ' + id);
-    return ledger;
+export function nativeLevel(env, id) {
+    return env.levelAddresses.get(id) ?? invalid('level ID ' + id);
 }
 
 export function decodeNativeText(bytes) {
@@ -52,6 +54,26 @@ export function decodeNativeText(bytes) {
 export function encodeNativeText(text) {
     if (!/[^\x00-\x7f]/.test(text)) return text;
     return Array.from(utf8Encoder.encode(text), b => String.fromCharCode(b)).join('');
+}
+
+// A launch spelling can already reproduce a truncated native UTF-8 string.
+export function nativeSpelling(name, original) {
+    return original !== undefined && decodeNativeText(original) === name ? original : encodeNativeText(name);
+}
+
+// Preserve bytes only when the decoded text loses the original spelling.
+export function portableText(raw, store, original) {
+    const text = decodeNativeText(raw);
+    if (text.includes('\uFFFD') && raw !== nativeSpelling(text,original))
+        store(Array.from(raw,c=>c.charCodeAt(0)));
+    return text;
+}
+
+export function textSpelling(bytes, text, limit = Infinity, fallback) {
+    if (!Array.isArray(bytes) || !bytes.length || bytes.length >= limit) return;
+    for (const b of bytes) if (!Number.isInteger(b) || b < 1 || b > 255) return;
+    const raw = bytes.map(b=>String.fromCharCode(b)).join('');
+    if (decodeNativeText(raw) === text && raw !== (fallback ?? encodeNativeText(text))) return raw;
 }
 
 export function enumKey(group, index) {
@@ -103,12 +125,56 @@ export function writeRng(environment, saved) {
     }
 }
 
+// Static wire key -> native field mappings. ? and ! mark flags defaulting to false and true, $ a decimal
+// string. Omit the wire key and colon when the two names are identical.
+const mappings = new Map();
+export function scalarFields(mapping) {
+    if (!mappings.has(mapping)) {
+        mappings.set(mapping, mapping.split(/\s+/).map(pair => {
+            const [key, field = key] = pair.split(':');
+            const mode = field[0];
+            const name = mode === '?' || mode === '!' || mode === '$' ? field.slice(1) : field;
+            return [key === field ? name : key, name, mode];
+        }));
+    }
+    return mappings.get(mapping);
+}
+
+export function scalars(c, out, mapping, writing) {
+    for (const [key, field, mode] of scalarFields(mapping)) {
+        if (!(field in c)) throw Error('Missing NetHack field ' + field);
+        if (mode === '?' || mode === '!') {
+            const fallback = mode === '!';
+            if (writing) c[field] = Number(out[key] ?? fallback);
+            else if (Boolean(c[field]) !== fallback) out[key] = !fallback;
+        } else if (writing) writeNumber(c, field, out[key] ?? 0, key);
+        else out[key] = mode === '$' ? String(c[field]) : Number(c[field]);
+    }
+}
+export function coord(writing, c, out, key, x='x', y='y') {
+    if (writing) {
+        writeNumber(c, x, out[key][0], key);
+        writeNumber(c, y, out[key][1], key);
+    } else out[key] = [c[x], c[y]];
+}
+
+export function writeNumber(c, field, value, key) {
+    c[field] = typeof c[field] === 'bigint' ? BigInt(value) : Number(value);
+    if (typeof value === 'string' ? BigInt(c[field]) !== BigInt(value) : Number(c[field]) !== value)
+        invalidState(key + ' outside native range');
+}
+
+// Globals whose C record tag differs from their symbol.
+const globalRecords = {
+    u:'you', flags:'flag', iflags:'instance_flags', a11y:'accessibility_data',
+    urealtime:'u_realtime', program_state:'sinfo', sysopt:'sysopt_s', tty_procs:'window_procs'
+};
 export function gameGlobals(environment) {
     const views = createNativeRecordViews(environment), cache = new Map();
     return (name, type) => {
         if (!cache.has(name)) {
             type ??= name.startsWith('sv') ? 'struct instance_globals_saved_'+name.slice(2)
-                : name.length===2 && name[0]==='g' ? 'struct instance_globals_'+name[1] : 'struct '+name;
+                : name.length===2 && name[0]==='g' ? 'struct instance_globals_'+name[1] : 'struct '+(globalRecords[name] ?? name);
             cache.set(name, views.record(type,environment.requireGlobal(name)));
         }
         return cache.get(name);

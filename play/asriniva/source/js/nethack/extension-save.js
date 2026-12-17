@@ -1,7 +1,8 @@
+import * as snap from './livesnap-extensions.js';
 import { installNativeTypes } from './extension-types.js';
 import { installPendingTransfer, readPendingTransfer } from './extension-travel.js';
-import { sameModule } from './livesnap-import.js';
-import { installMapDescriptions, mapDescriptionExtension, readMapDescriptions } from './map-descriptions.js';
+import { sameModule } from './extension-loader.js';
+import { installMapDescriptions, readMapDescriptions } from './map-descriptions.js';
 
 export function attachExtensionSave(env, beforeSave) {
     const fs = env.filesystem;
@@ -24,7 +25,7 @@ export function attachExtensionSave(env, beforeSave) {
         for (let ledger = 1; ledger <= last; ledger++) {
             const levelId = 'level:' + ledger;
             const data = readMapDescriptions(env, levelId);
-            if (data) levels.push({levelId, extensions:{[mapDescriptionExtension]:data}});
+            if (data) levels.push({levelId, extensions:{[snap.descriptions]:data}});
         }
         if (!state) return levels.length ? {levels, ...inactive} : inactive;
         return {modules:env.extensions.enabledConfig(), state, levels, ...inactive,

@@ -13,7 +13,6 @@ const R44=NF.readers[44],W44=NF.writers[44],A44=NF.addresses[44];
 const R56=NF.readers[56],W56=NF.writers[56],A56=NF.addresses[56];
 const R57=NF.readers[57],W57=NF.writers[57],A57=NF.addresses[57];
 const R59=NF.readers[59],W59=NF.writers[59],A59=NF.addresses[59];
-const R60=NF.readers[60],W60=NF.writers[60],A60=NF.addresses[60];
 const R72=NF.readers[72],W72=NF.writers[72],A72=NF.addresses[72];
 const R75=NF.readers[75],W75=NF.writers[75],A75=NF.addresses[75];
 const R76=NF.readers[76],W76=NF.writers[76],A76=NF.addresses[76];
@@ -50,7 +49,6 @@ const R165=NF.readers[165],W165=NF.writers[165],A165=NF.addresses[165];
 const R168=NF.readers[168],W168=NF.writers[168],A168=NF.addresses[168];
 const R169=NF.readers[169],W169=NF.writers[169],A169=NF.addresses[169];
 const R170=NF.readers[170],W170=NF.writers[170],A170=NF.addresses[170];
-const R171=NF.readers[171],W171=NF.writers[171],A171=NF.addresses[171];
 const R172=NF.readers[172],W172=NF.writers[172],A172=NF.addresses[172];
 
 /* NetHack 5.0	display.c	$NHDT-Date: 1777000050 2026/04/23 19:07:30 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.263 $ */

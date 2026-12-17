@@ -1889,21 +1889,20 @@ export function erase_tty_screen() {
     (C.erasing_tty_screen = 0);
 }
 
-export function tty_curs(window, x, y) /* coordinates (and curx-x) must be signed */
+export function tty_curs(window, x, y, glyphDisplay = undefined)
 {
-    window = C.argument(window, "winid");
-    x = C.argument(x, "int");
-    y = C.argument(y, "int");
-    if (C.program_state.done_hup) {
-        C.morc = C.char(27);
-        return;
+    if (!glyphDisplay) {
+        window = C.argument(window, "winid");
+        x = C.argument(x, "int");
+        y = C.argument(y, "int");
+        if (C.program_state.done_hup) {
+            C.morc = C.char(27);
+            return;
+        }
     }
-    moveCursor(window, x, y, C.ttyDisplay);
-}
-
-function moveCursor(window, x, y, display, advance = 0) {
-    const cw = window === -1 ? 0 : C.windowAt(window);
-    if (!cw) C.panic(C.winpanicstr, window, C.literal("tty_curs"), "ip");
+    let cw = 0;
+    if (window === -1 || !(cw = C.windowAt(window))) C.panic(C.winpanicstr, window, C.literal("tty_curs"), "ip");
+    const display = glyphDisplay ?? C.ttyDisplay;
     let {curx:cx, cury:cy} = display;
     display.lastwin = window;
     if (x < 1 || y < 0 || y >= Number(cw.rows) || x > Number(cw.cols)) {
@@ -1946,7 +1945,7 @@ function moveCursor(window, x, y, display, advance = 0) {
     }
 /* DEBUG */
     x = (x - 1) | 0;
-    cw.curx = BigInt(x + advance);
+    cw.curx = BigInt(glyphDisplay ? x + 1 : x);
 /* column 0 is not used */
     cw.cury = BigInt(y);
     x = (x + cw.offx) | 0;
@@ -2981,9 +2980,9 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
     ;
 /* Move the cursor. */
     const display = C.ttyDisplay;
-    moveCursor(window, x, y, display, 1);
+    tty_curs(window, x, y, display);
     ;
-    if (Number(!!((C.tc_lcl_data).tc_ul_hack && Number(ch == 95)))) {
+    if (ch === 95 && C.tc_lcl_data.tc_ul_hack) {
 /* non-destructive underscore */
         C.putchar(C.char(32));
         C.backsp();
@@ -3005,12 +3004,7 @@ export function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor
             }
         }
         if (Number(!(colordone))) {
-            // DEC graphics are already active, so this byte needs no shift or attribute change.
-            if (ch >= 128 && ch <= 255 && !special && color < 16 && color !== C.NO_COLOR
-                && frameColor === C.NO_COLOR
-                && previous === C.NO_COLOR && display.framecolor === C.NO_COLOR
-                && C.GFlag && !C.HE_resets_AS && C.currentGraphicsHandling() === C.H_DEC
-                && C.moduleKey?.drawBasicGlyph?.(ch,color)) {
+            if (C.moduleKey?.drawBasicGlyph?.(C, display, ch, color, special, frameColor, previous)) {
                 display.curx++;
                 return;
             }

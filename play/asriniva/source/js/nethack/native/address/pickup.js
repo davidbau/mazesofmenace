@@ -61,8 +61,6 @@ const R93=NF.readers[93],W93=NF.writers[93],A93=NF.addresses[93];
 const R94=NF.readers[94],W94=NF.writers[94],A94=NF.addresses[94];
 const R95=NF.readers[95],W95=NF.writers[95],A95=NF.addresses[95];
 const R96=NF.readers[96],W96=NF.writers[96],A96=NF.addresses[96];
-const R97=NF.readers[97],W97=NF.writers[97],A97=NF.addresses[97];
-const R98=NF.readers[98],W98=NF.writers[98],A98=NF.addresses[98];
 const R99=NF.readers[99],W99=NF.writers[99],A99=NF.addresses[99];
 const R100=NF.readers[100],W100=NF.writers[100],A100=NF.addresses[100];
 const R101=NF.readers[101],W101=NF.writers[101],A101=NF.addresses[101];
@@ -939,7 +937,7 @@ function autopick_testobj(otmp,calc_costly)
     if(calc_costly) (WC1(C.staticAddress("autopick_testobj.costly"),C.i8((Number(!!(Number(C.i32(R137(otmp))==1)&&C.i32(C.costly_spot(R128(otmp),R129(otmp)))))))));
     /* first check: reject if an unpaid item in a shop */
     if(Number(!!(C.i32(RC1(C.staticAddress("autopick_testobj.costly")))&&Number(!(R142(otmp)))))) return (C.i8(0));
-    if (C.field(otmp, "obj", "in_use").value) return 0;
+    if (R161(otmp)) return 0;
     if (C.extensionObjectType?.(R130(otmp))?.fixed) return 0;
     /* pickup_thrown/pickup_stolen/nopick_dropped override pickup_types and
        exceptions */
@@ -2463,7 +2461,7 @@ function in_container(obj)
         C.variadic(73,C.literal("As you put %s inside, you are blasted by a magical explosion!"),C.doname(obj));
         /* did not actually insert obj yet */
         if(was_unpaid) C.addtobill(obj,(C.i8(0)),(C.i8(0)),(C.i8(1)));
-        C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "in_use").value = 1;
+        W161(R87(C.gc),1);
         if(Number(C.i32(R130(obj))==C.BAG_OF_HOLDING)) do_boh_explosion(obj,C.i8((Number(C.i32(R137(obj))==1))));
         /* one bag of holding into another */
         C.obfree(obj,0);
@@ -3307,7 +3305,7 @@ function dotip()
                     if(Number(!((isContainer(cobj))))) continue;
                     const targets = tipcontainer_gettarget(cobj, 0, true);
                     if (!targets) C.variadic(115, buf, C.literal(" here, tip it onto the %s?"),
-                                            C.surface(C.field(cobj, "obj", "ox").value, C.field(cobj, "obj", "oy").value));
+                                            C.surface(R128(cobj),R129(cobj)));
                     (c=C.yn_function(C.safe_qbuf(qbuf,C.literal("There is "),(targets ? C.literal(" here, tip it?") : buf),cobj,C.nativeFunctionPointer("doname"),C.nativeFunctionPointer("ansimpleoname"),C.literal("container")),C.ynqchars,C.i8(113),(C.i8(1))));
                     if(Number(C.i32(c)==113)) return 0;
                     if(Number(C.i32(c)==110)) continue;
@@ -3441,7 +3439,7 @@ function tipcontainer(box)
                     C.variadic(109,2n,C.literal("just blew up %s bag of holding via tipping"),(R0(C.genders+Number((C.i32(R47(C.flags))?1:0))*C.sizes["struct Gender"])));
                     /* explicitly mention what item is triggering explosion */
                     C.variadic(110,C.literal("As %s %s inside, you are blasted by a magical explosion!"),C.doname(otmp),C.otense(otmp,C.literal("tumble")));
-                    C.field(targetbox, "obj", "in_use").value = 1;
+                    W161(targetbox, 1);
                     /* if putting one bag of holding into another, first
                        blow up the one going in, then (below) blow up the
                        one it's going into */
@@ -3518,7 +3516,27 @@ function tipcontainer_gettarget(box,cancelled, countOnly = false)
     let hands_available=(C.i8(1)); let exclude_it;
     let clr=8;
     let eligible = 0;
-    function visitTargets(showMenu) {
+    // Count first. Only the menu pass may format names or draw glyphs.
+    for (let pass = 0; pass < 2; ++pass) {
+        let glyphinfo;
+        if (pass) {
+            if (countOnly) return eligible;
+            if (!eligible) {
+                WC1(cancelled, 0);
+                return 0;
+            }
+            (win=C.indirect(38,(R201(C.windowprocs)),4));
+            C.indirect(39,(R206(C.windowprocs)),win,C.u64(0));
+            C.copy(dummyobj,A36(C.cg),C.sizes["struct obj"]);
+            /* lint suppression; only its address matters */
+            C.copy(any,A37(C.cg),C.sizes["union any"]);
+            (W3(any,dummyobj));
+            /* tip to floor does not require free hands */
+            C.variadic(115, buf, C.literal("on the %s"), C.surface(R208(C.u),R209(C.u)));
+            C.add_menu(win,C.nul_glyphinfo,any,C.i8(45),C.i8(0),0,clr,buf,1);
+            C.add_menu_str(win,C.literal(""));
+            glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
+        }
         (n_conts=0);
         for((otmp=R91(C.gi));otmp;(otmp=R124(otmp))) {
             if(Number(otmp==box)) continue;
@@ -3531,7 +3549,7 @@ function tipcontainer_gettarget(box,cancelled, countOnly = false)
             /* container-to-container tip requires free hands;
                exclude container as possible target when known to be locked */
             (exclude_it=C.i8(Number(!!(Number(!(hands_available))||(Number(!!(C.i32(R156(otmp))&&C.i32(R150(otmp)))))))));
-            if (!showMenu) {
+            if (!pass) {
                 if (!exclude_it) ++eligible;
                 continue;
             }
@@ -3542,24 +3560,6 @@ function tipcontainer_gettarget(box,cancelled, countOnly = false)
             C.add_menu(win,glyphinfo,any,C.i8((Number(!(exclude_it))?C.i32(R135(otmp)):0)),C.i8(0),0,clr,buf,0);
         }
     }
-    visitTargets(false);
-    if (countOnly) return eligible;
-    if (!eligible) {
-        C.cell(cancelled, "signed char").value = 0;
-        return 0;
-    }
-    (win=C.indirect(38,(R201(C.windowprocs)),4));
-    C.indirect(39,(R206(C.windowprocs)),win,C.u64(0));
-    C.copy(dummyobj,A36(C.cg),C.sizes["struct obj"]);
-    /* lint suppression; only its address matters */
-    C.copy(any,A37(C.cg),C.sizes["union any"]);
-    (W3(any,dummyobj));
-    /* tip to floor does not require free hands */
-    C.variadic(115, buf, C.literal("on the %s"), C.surface(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value));
-    C.add_menu(win,C.nul_glyphinfo,any,C.i8(45),C.i8(0),0,clr,buf,1);
-    C.add_menu_str(win,C.literal(""));
-    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
-    visitTargets(true);
     C.variadic(115,buf,C.literal("Where to tip the contents of %s"),C.doname(box));
     C.indirect(40,(R207(C.windowprocs)),win,buf);
     (n=C.select_menu(win,1,pick_list.address));

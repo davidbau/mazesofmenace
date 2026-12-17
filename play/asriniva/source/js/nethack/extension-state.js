@@ -1,3 +1,4 @@
+import { sameJson } from './livesnap-state.js';
 import assets from './game-assets-manifest.json' with {type:'json'};
 
 // Native names from dungeon.lua, including prototypes with numbered variants.
@@ -12,7 +13,7 @@ for (const {path} of assets.files) {
 
 function cloneValue(value) {
     if (Array.isArray(value) && !value.length) return [];
-    return JSON.parse(JSON.stringify(value === undefined ? null : value));
+    return JSON.parse(JSON.stringify(value));
 }
 
 function cloneStateValue(value) {
@@ -246,10 +247,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             return modules.length ? JSON.parse(serializeState()) : undefined;
         },
         restoreState(saved, {builderReplay = false} = {}) {
-            const sorted = value => Array.isArray(value) ? value.map(sorted) : value && typeof value === 'object'
-                ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value;
             for (const key of Object.keys(identities)) {
-                if (JSON.stringify(sorted(saved?.[key] ?? [])) !== JSON.stringify(sorted(identities[key])))
+                if (!sameJson(saved?.[key] ?? [], identities[key]))
                     throw new TypeError('Invalid saved extension identities: ' + key);
             }
             const replacements = Object.entries(saved?.moduleState ?? {});

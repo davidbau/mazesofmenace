@@ -1,3 +1,4 @@
+import { isObject } from './extension-loader.js';
 import { callbackArguments, callbackPlayback, recordedAsyncActions } from './extension-callback-history.js';
 import { replayBuilder } from './extension-build.js';
 import { extensionGame } from './extension-game.js';
@@ -6,10 +7,6 @@ export { buildExtensionImports } from './extension-loader.js';
 
 const moduleId = /^[a-z][a-z0-9_-]{1,31}$/;
 const sourcePath = /^(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]*\.mjs$/;
-
-function isObject(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function readManifest(record) {
     const fail = rule => { throw new TypeError(`Extension ${record?.id ?? '(unnamed)'}: ${rule}`); };

@@ -970,9 +970,13 @@ function restoreDungeonMetadata(ctx) {
     game._level_custom = mapEntries(genLevels.filter(l => l.annotation != null), l => [annotationKey(l.address.ledger), nativeText.dec(l.annotation)]);
 }
 
-function restoreEntityRecords(part, ctx) {
+function restoreEntityRecords(part, ctx, parts) {
     for (const [id, rec] of entries(part.entities.objects)) {
-        const obj = F.object.dec(rec, ctx, ctx.resolveEntity('object', id));
+        // obfree can give a merged floor stack the discarded object's ID.
+        // The pending deletion must not reuse the live stack's shell.
+        const discarded = rec.placement.kind === 'deleted'
+            && values(parts).some(p => p !== part && p.entities?.objects[id]);
+        const obj = F.object.dec(rec, ctx, discarded ? newobj(OBJECT_SHELL) : ctx.resolveEntity('object', id));
         obj.oclass = MKOBJ_OC_CLASS[obj.otyp];
         ctx.owners.set(obj, part.partId);
         // Bootstrap drains objs_deleted before input. Keep these objects in
@@ -1183,7 +1187,7 @@ export async function importPortableSave(record) {
     const [cachedOn, special] = savedTty?.tutorialAlignment
         ?? [commands.monsterAlignmentCacheMove, commands.monsterAlignmentCacheSpecialLevel];
     align_shift_cache([Number(cachedOn), game._sp_levchn.find(lev => special && `level:${ledger_no(lev.dlevel)}` === special) ?? null]);
-    for (const part of values(parts)) if (part.entities) restoreEntityRecords(part, ctx);
+    for (const part of values(parts)) if (part.entities) restoreEntityRecords(part, ctx, parts);
     game.migrating_mons = monChain.dec(ordering.migratingMonsters, ctx);
     // The ordering array alone restores the follower chain. Placement marks followers on export.
     game.mydogs = monChain.dec(ordering.followersInTransit, ctx);

@@ -2,6 +2,18 @@
 import { parse } from '../vendor/es-module-lexer/lexer.js';
 import { encodeFileBytes } from './game-files.js';
 
+export function isObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function sameModule(installed, saved) {
+    if (!installed || installed.id !== saved.id || installed.entry !== saved.entry ||
+        !isObject(installed.files) || !isObject(saved.files)) return false;
+    return Object.keys(installed.files).length === Object.keys(saved.files).length &&
+        Object.keys(saved.files).every(name => Object.hasOwn(installed.files, name) &&
+            typeof saved.files[name] === 'string' && installed.files[name] === saved.files[name]);
+}
+
 let instance = 0;
 function resolvePath(from, request) {
     if (typeof request !== 'string' || !/^\.\.?\/[A-Za-z0-9_./-]*\.mjs$/.test(request))
@@ -134,9 +146,7 @@ async function compileTree(record, parsed, entryNames) {
 export async function buildExtensionImports(records) {
     const result = new Map(), current = [];
     for (const record of records) {
-        let tree = previousTrees.find(r => r.id === record.id && r.entry === record.entry
-            && Object.keys(r.files).length === Object.keys(record.files).length
-            && Object.keys(r.files).every(k => r.files[k] === record.files[k]));
+        let tree = previousTrees.find(prior => sameModule(record, prior));
         let namespace;
         // Only a second load needs factories. The first uses the native module graph.
         if (tree?.plan) {

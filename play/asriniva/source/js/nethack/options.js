@@ -1,7 +1,7 @@
 import { createNativeMessageFilter } from './native/message-filter.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { createNativeRecordViews } from './native/record-views.js';
-import { optionLines, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
+import { gameGlobals } from './livesnap-state.js';
+import { conditionRows, optionLines, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
 // Unchanged OPTIONS adapter owns its initializer tables and option policies.
 import abi from './options-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
@@ -180,11 +180,9 @@ export function enableOptions(environment, layouts) {
         optionLayout.size, value, true);
     const names = S.names.filter(name => !S.private.includes(name) && typeof options[name] === 'function' && !
         environment.hasFunction(name));
-    const nativeOwner = nativeStateFor(environment),
-        nativeViews = createNativeRecordViews(environment),
-        gp = nativeViews.record('struct instance_globals_p', environment.requireGlobal('gp'));
-    const flags = nativeViews.record('struct instance_flags', environment.requireGlobal('iflags'));
-    const cmd = nativeViews.record('struct instance_globals_c', environment.requireGlobal('gc')).Cmd;
+    const nativeOwner = nativeStateFor(environment), G = gameGlobals(environment);
+    const gp = G('gp'), flags = G('iflags');
+    const cmd = G('gc').Cmd;
     // Identify only the layout switches which affect this key in reset_commands.
     environment.commandBindingLayout = key => {
         if (key === 32) return 'space';
@@ -243,8 +241,8 @@ export function enableOptions(environment, layouts) {
                 const initial = memory.HEAPU8.slice(marks, marks + L.OPTCOUNT);
                 if (context.deferredDecor===true) initial[L.opt_mention_decor]=1;
                 const optionNames = context.readOptionNames();
-                const f = nativeViews.record('struct flag', environment.requireGlobal('flags'));
-                const fruitName = nativeViews.record('struct instance_globals_saved_p', environment.requireGlobal('svp')).pl_fruit.address;
+                const f = G('flags');
+                const fruitName = G('svp').pl_fruit.address;
                 // Only settings which cannot change through ordinary play (e.g. exclude @).
                 const menu = number_pad => ({
                     // Enabling perm_invent alone promotes None to On without selecting a mode.
@@ -264,8 +262,7 @@ export function enableOptions(environment, layouts) {
                 const separate = 'ascii_map bgcolors guicolor null sounds tiled_map wraptext idlecheckpoint'.split(' ');
                 const initialValues = environment.booleanOptionValues();
                 const configured = menu(pad), duration = flags.hilite_delta;
-                const conditions = Array.from({length:layouts.botl.CONDITION_COUNT}, (_,i) =>
-                    nativeViews.record('struct condtests_t', environment.requireGlobal('condtests') + i*layouts.botl.condtests_tSize));
+                const conditions = conditionRows(environment,layouts.botl);
                 const completions = () => optionLines(environment,'count_autocompletions','all_options_autocomplete');
                 const configuredCompletions = completions();
                 // Undo rc overrides before the saved command list replaces them, even when empty.
@@ -274,7 +271,7 @@ export function enableOptions(environment, layouts) {
                 const enabled = conditions.map(row => row.enabled);
                 environment.statusDurationReset = () => duration !== 3n && flags.hilite_delta === 3n;
                 // tut-1.lua sets these via nh.parse_config before the player can open a menu.
-                const gg = nativeViews.record('struct instance_globals_g', environment.requireGlobal('gg'));
+                const gg = G('gg');
                 const tutorialOption = name => ['lit_corridor','mention_decor','mention_walls'].includes(name) && gg.gmst_stored;
                 environment.menuChanges = (entries, wrapped, toggle) => {
                     let changes;
@@ -309,7 +306,7 @@ export function enableOptions(environment, layouts) {
                 environment.changedConfigOptions = repeated => optionNames.filter((name,i) =>
                     ((!initial[i] && !tutorialOption(name)) || name===repeated) && memory.HEAPU8[marks+i]
                     && i!==L.pfx_cond_ && memory.view.getInt32(optionTable+i*optionLayout.size+optionLayout.fields.opttyp.offset,true)!==L.OthrOpt);
-                const go = nativeViews.record('struct instance_globals_o', environment.requireGlobal('go'));
+                const go = G('go');
                 const initiallyFromFile = go.opt_from_file;
                 const usesParser = i => i === L.opt_pickup_types || !memory.HEAPU8[optionTable+i*optionLayout.size+optionLayout.fields.has_handler.offset];
                 environment.missingOptionParse = (names,toggles) => initiallyFromFile && !go.opt_from_file
@@ -336,7 +333,7 @@ export function enableOptions(environment, layouts) {
                 environment.configuredSounds = Boolean(flags.sounds);
                 environment.configuredNullPadding = Boolean(f.null);
                 environment.configuredMapOptions = readMapOptionState(environment);
-                const fruit = nativeViews.record('struct instance_globals_f', environment.requireGlobal('gf')).ffruit;
+                const fruit = G('gf').ffruit;
                 if (fruit) environment.configuredFruit = {id:'fruit:'+fruit.fid, bytes:memory.readString(fruit.fname.address)};
             }
         };

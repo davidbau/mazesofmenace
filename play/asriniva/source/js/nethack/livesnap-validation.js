@@ -1,22 +1,16 @@
-import { invalid } from './livesnap-state.js';
+import * as snap from './livesnap-extensions.js';
+import { ruleset, defs, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
-import { pendingTransferExtension } from './extension-travel.js';
-import { killerBytesExtension } from './livesnap-world.js';
-import { timerIdentities } from './livesnap-queues.js';
-import { reflectionBacking } from './livesnap-glyph.js';
-import { extendedPromptKey, engravingCommandBytes, terrainBuilderExtension, trapSettingExtension, travelCursorExtension } from './livesnap-context.js';
-import { literalStatusExtension, moreKeyExtension, combinationRecallExtension, overlapRowExtension, statusRuleBytesExtension, inactiveMessageRowExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension, statusHighlightsExtension } from './livesnap-presentation.js';
-import { directionBinding, viDirections, keypadDirections, bindingOrderExtension, bindingBytesExtension, soundOptionExtension, rulePatternExtensions, coveredBindingsExtension, configOptionsExtension, crashOptionsExtension, ttyOptionsExtension, mapOptionsExtension, wizardOptionFields, wizardOptionsExtension } from './livesnap-options.js';
-import { menuPatternBytesExtension } from './livesnap-menu-options.js';
-import { mapDescriptionExtension } from './map-descriptions.js';
-import { cemeteryBytesExtension, engravingBytesExtension, validateEngravingBytes } from './livesnap-level.js';
-import { customerNameBytes, monsterNameBytes, objectNameBytes, saddleHistory } from './livesnap-entities.js';
-import { absentAttachment } from './livesnap-regions.js';
-import schema from '../../phase2/state/livesnap.schema.json' with {type:'json'};
-import ruleset from '../../phase2/state/nethack-5.0.0.json' with {type:'json'};
+import { directionBinding, viDirections, keypadDirections, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
+import { validateEngravingBytes } from './livesnap-level.js';
 
-const optionalTtyExtensions = [literalStatusExtension, moreKeyExtension, combinationRecallExtension, overlapRowExtension, menuPatternBytesExtension, statusRuleBytesExtension, inactiveMessageRowExtension, statusHighlightsExtension, displayedGoldExtension, displayedPowerExtension, mapTtyExtension];
+const supported = new Set(Object.values(snap));
+const globalOnly = [snap.timerIds, snap.killerBytes, snap.stylusBytes, snap.bindingBytes,
+    snap.messagePattern, snap.pickupPattern, snap.fruitBytes, snap.wishBytes, snap.messageBytes,
+    snap.annotationBytes, snap.typeBytes, snap.alignmentCache, snap.emptyExtras, snap.pendingRegions,
+    snap.overviewFallback];
+const optionalTtyExtensions = [snap.statusLiterals, snap.moreKey, snap.recall, snap.overlapRow, snap.menuPatternBytes, snap.statusBytes, snap.inactiveRow, snap.statusHighlights, snap.displayedGold, snap.displayedPower, snap.ttyMap];
 const {objectWornMask, monsterAggregateFlags} = ruleset.bitsets;
 const objectMask = BigInt(objectWornMask.allowedMask);
 const maskFor = names => objectWornMask.flags.reduce((mask, flag) =>
@@ -28,8 +22,19 @@ const punishmentMask = ballBit | chainBit;
 const weaponBit = maskFor(['primary weapon']), monsterMask = maskFor(monsterAggregateFlags);
 const equipmentMask = heroMask | monsterMask;
 
-function validateHero(hero, objects, travel) {
-    if (hero.swallowing.active && !hero.swallowing.stuckTo) invalid('missing swallower');
+function validateHero(hero, parts, travel) {
+    const {objects} = parts.global.entities;
+    const {active, stuckTo} = hero.swallowing, steed = hero.riding.steed;
+    if (active && !stuckTo) invalid('missing swallower');
+    if (active && steed) invalid('mounted while swallowed');
+    // Ordinary grabs can be adjacent. Engulfing puts both actors on one square.
+    const sharedSquare = active ? stuckTo : steed;
+    if (sharedSquare) {
+        const [level,id] = sharedSquare.$ref.split('#/entities/monsters/');
+        const monster = parts[level]?.entities.monsters?.[id];
+        if (level !== hero.level || monster?.placement !== 'floor' || !sameJson(monster.position,hero.position))
+            invalid(active ? 'swallower placement' : 'steed placement');
+    }
     const {reserved1, reserved2, reserved3, reserved4} = hero.conduct;
     if (reserved1 < 0) invalid('negative undo count');
     if (reserved2 || reserved3 || reserved4) invalid('reserved conduct counter');
@@ -57,7 +62,7 @@ function validateHero(hero, objects, travel) {
 
 const jsonType=value=>value===null?'null':Array.isArray(value)?'array':typeof value;
 const groups=['object','monster','artifact'];
-const primitiveSets=Object.fromEntries(groups.map(group=>[group,new Set(schema.$defs['enum_'+group].enum)]));
+const primitiveSets=Object.fromEntries(groups.map(group=>[group,new Set(defs['enum_'+group].enum)]));
 const canonical=value=>JSON.stringify(value,(_,v)=>jsonType(v)==='object' ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))) : v);
 function validArrayItems(values, check) {
     let previous;
@@ -80,12 +85,12 @@ function compile(types = []) {
         const keys=new Set([...ruleset.enums[group],...(additions[group]??[])].map(row=>row.key));
         for (const path of fields) {
             const [owner,field]=path.split('.');
-            registries.set(schema.$defs[owner].properties[field],{keys,complete:field!=='eggKnowledge'});
+            registries.set(defs[owner].properties[field],{keys,complete:field!=='eggKnowledge'});
         }
     }
     function validator(node) {
         if(node.$ref){
-            const check=validator(schema.$defs[node.$ref.split('/').at(-1)]);
+            const check=validator(defs[node.$ref.split('/').at(-1)]);
             const kinds=node['x-livesnap-targetKinds'];
             if(kinds)return value=>check(value) && kinds.includes(value.$ref.split('/')[2]);
             const historical=node['x-livesnap-historicalKind'];
@@ -117,7 +122,7 @@ function compile(types = []) {
             for(const group of groups){
                 if(![...allowed].every(key=>primitiveSets[group].has(key)))continue;
                 for(const {key,like} of additions[group]){
-                    if(allowed.has(like) || (group==='artifact' && node===schema.$defs.enum_artifact))allowed.add(key);
+                    if(allowed.has(like) || (group==='artifact' && node===defs.enum_artifact))allowed.add(key);
                 }
             }
             tests.push(v=>allowed.has(v));
@@ -126,7 +131,7 @@ function compile(types = []) {
             const choices=node.anyOf??node.oneOf, branches=choices.map(validator);
             const oneMatch=v=>branches.reduce((count,test)=>count+Number(test(v)),0)===1;
             const kinds=choices.map(choice=>choice.properties?.kind?.const);
-            if (node===schema.$defs.object) {
+            if (node===defs.object) {
                 const byType=new Map(), acceptsType=choices.map(choice=>validator(choice.properties.type));
                 for (const {key} of [...ruleset.enums.object,...additions.object]) {
                     const matches=branches.filter((_,i)=>acceptsType[i](key));
@@ -138,7 +143,7 @@ function compile(types = []) {
                 new Set(kinds).size===kinds.length){
                 const byKind=new Map(kinds.map((kind,i)=>[kind,branches[i]]));
                 tests.push(v=>byKind.get(v?.kind)?.(v)??false);
-            } else if (node===schema.$defs.moduleJsonValue) {
+            } else if (node===defs.moduleJsonValue) {
                 const byType=new Map(choices.map((choice,i)=>[choice.type,branches[i]]));
                 tests.push(v=>byType.get(jsonType(v))?.(v)??false);
             }else tests.push(node.oneOf?oneMatch:v=>branches.some(test=>test(v)));
@@ -178,25 +183,15 @@ function compile(types = []) {
         cache.set(node,check);
         return check;
     }
-    return Object.fromEntries(['manifest','globalDocument','levelDocument','presentationDocument'].map(key=>[key,validator(schema.$defs[key])]));
+    return Object.fromEntries(['manifest','globalDocument','levelDocument','presentationDocument'].map(key=>[key,validator(defs[key])]));
 }
 let standard, lastModuleSchema;
-export function validateDocuments(manifest, global, levels, presentation, privateLevelSchemas) {
-    const modules=global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
-    let checks;
-    if (modules) {
-        const types=groups.map(group=>modules[group+'Types']??[]), key=JSON.stringify(types);
-        if (lastModuleSchema?.key!==key) lastModuleSchema={key,checks:compile(types)};
-        checks=lastModuleSchema.checks;
-    } else checks=standard??=compile();
-    for(const [kind,doc] of [['manifest',manifest],['globalDocument',global],...levels.map(level=>['levelDocument',level])]){
-        const check=checks[kind];
-        // Private checkpoints share level documents only after comparing their serialized contents.
-        if(kind==='levelDocument' && privateLevelSchemas?.get(doc)===check)continue;
-        if(!check(doc))invalid('schema for '+(doc.partId??kind));
-        if(kind==='levelDocument')privateLevelSchemas?.set(doc,check);
-    }
-    if(presentation && !checks.presentationDocument(presentation))invalid('schema for presentation');
+export function documentChecks(global) {
+    const modules=global?.extensions?.[snap.modules];
+    if (!modules) return standard??=compile();
+    const types=groups.map(group=>modules[group+'Types']??[]), key=JSON.stringify(types);
+    if (lastModuleSchema?.key!==key) lastModuleSchema={key,checks:compile(types)};
+    return lastModuleSchema.checks;
 }
 
 function validateBoundaryStreams(streams) {
@@ -210,7 +205,7 @@ function validateBoundaryStreams(streams) {
     }
     const keyed = streams.keyed;
     if (!keyed) return;
-    const events = schema.$defs.keyedEventStream.properties.key.enum;
+    const events = defs.keyedEventStream.properties.key.enum;
     if (keyed.keys.some((row,i) => row.key !== events[i]))
         invalid('event-stream order');
     for (const [rows,field] of [[keyed.counts,'label'], [keyed.labels,'label'], [keyed.monsters,'monsterId']])
@@ -249,8 +244,8 @@ export function validateReferences(manifest,parts) {
     checkFruit(global.tutorial?.suspension?.hero.polymorph.appearance?.fruit);
     for (const memory of Object.values(global.knowledge.levelOverview ?? {})) validateCemetery(memory.finalRestingPlaces);
     validateBoundaryStreams(global.rng.boundaryReseeding);
-    validateHero(global.hero, global.entities.objects, global.commandContext.travel);
-    if (global.tutorial?.suspension) validateHero(global.tutorial.suspension.hero, global.entities.objects, false);
+    validateHero(global.hero, parts, global.commandContext.travel);
+    if (global.tutorial?.suspension) validateHero(global.tutorial.suspension.hero, parts, false);
     const punishment = global.hero.punishment, attached = new Set();
     if (Boolean(punishment.ball) !== Boolean(punishment.chain)) throw TypeError('Incomplete Livesnap punishment');
     for (const [slot,type,bit] of [['ball','heavy iron ball',ballBit],['chain','iron chain',chainBit]]) {
@@ -270,26 +265,31 @@ export function validateReferences(manifest,parts) {
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))invalid('timer position '+timer.id);
     function checkKitExtensionOwner(value,owner,part) {
-        if (Object.hasOwn(value,absentAttachment)) {
-            const state=value[absentAttachment], id=state?.monster;
+        if (Object.hasOwn(value,snap.absentMonster)) {
+            const state=value[snap.absentMonster], id=state?.monster;
             if (part.entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
                 || typeof id!=='string' || !/^monster:[1-9]\d*$/.test(id) || Number(id.slice(8))>0xffffffff
                 || Object.keys(state).length!==1 || Object.values(parts).some(p=>p.entities?.monsters?.[id]))
                 invalid('absent region monster');
         }
-        if (Object.hasOwn(value,timerIdentities) && owner!==global)
-            invalid('timer identity aliases owner');
-        if (Object.hasOwn(value,killerBytesExtension) && owner!==global)
-            invalid('killer name bytes owner');
-        if(Object.hasOwn(value,extendedPromptKey)){
-            const state=value[extendedPromptKey],byte=state?.byte;
+        for (const key of Object.keys(value)) {
+            if (!supported.has(key)) {
+                if (owner !== manifest || manifest.requirements?.includes(key)) invalid('unsupported extension ' + key);
+                continue;
+            }
+            if (owner === manifest) invalid('manifest extension owner');
+            if (optionalTtyExtensions.includes(key)) {
+                if (owner !== parts.presentation) invalid('tty presentation owner');
+            } else requirements.add(key);
+        }
+        if (owner !== global && globalOnly.some(key => Object.hasOwn(value,key))) invalid('global extension owner');
+        if(Object.hasOwn(value,snap.promptKey)){
+            const state=value[snap.promptKey],byte=state?.byte;
             if(owner!==global || !Number.isInteger(byte) || byte<0 || byte>255 || Object.keys(state).length!==1)
                 invalid('extended command prompt key');
         }
-        if (Object.hasOwn(value,engravingCommandBytes) && owner!==global)
-            invalid('engraving command bytes owner');
-        if (Object.hasOwn(value,trapSettingExtension)) {
-            const setting=value[trapSettingExtension], id=setting?.object;
+        if (Object.hasOwn(value,snap.trapSetting)) {
+            const setting=value[snap.trapSetting], id=setting?.object;
             const tool=global.entities.objects?.[id] ?? parts[manifest.currentLevel].entities.objects?.[id];
             if (owner!==global || typeof id!=='string' || (tool?.type!=='beartrap' && tool?.type!=='land mine')
                 || !Array.isArray(setting.position) || setting.position.length!==2 || !setting.position.every(Number.isInteger)
@@ -298,23 +298,19 @@ export function validateReferences(manifest,parts) {
                 || Object.keys(setting).length!==4)
                 invalid('trap-setting state');
         }
-        if (Object.hasOwn(value,terrainBuilderExtension)) {
-            const flags=value[terrainBuilderExtension];
-            if (owner!==global || typeof flags?.initialized!=='boolean' || typeof flags.icedPools!=='boolean'
-                || Object.keys(flags).length!==2)
-                invalid('terrain placement flags');
+        for (const [key,label,...fields] of [
+            [snap.terrain,'terrain placement flags','initialized','icedPools'],
+            [snap.travelCursor,'travel cursor','active'],
+            [snap.soundOption,'sound option','enabled'],
+            [snap.ttyOptions,'tty options','nullPadding'],
+        ]) {
+            if (!Object.hasOwn(value,key)) continue;
+            const state = value[key];
+            if (owner !== global || !fields.every(k => typeof state?.[k] === 'boolean')
+                || Object.keys(state).length !== fields.length) invalid(label);
         }
-        if (Object.hasOwn(value,travelCursorExtension)) {
-            const cursor=value[travelCursorExtension];
-            if (owner!==global || typeof cursor?.active!=='boolean' || Object.keys(cursor).length!==1)
-                invalid('travel cursor');
-        }
-        if (owner!==parts.presentation && optionalTtyExtensions.some(key=>Object.hasOwn(value,key)))
-            invalid('tty presentation owner');
-        if(owner!==global && (Object.hasOwn(value,bindingBytesExtension) || Object.hasOwn(value,rulePatternExtensions.messageRules) || Object.hasOwn(value,rulePatternExtensions.autopickupExceptions)))
-            invalid('rule pattern owner');
-        if (Object.hasOwn(value,bindingOrderExtension)) {
-            const state=value[bindingOrderExtension], stock=state?.stock, moved=state?.moved;
+        if (Object.hasOwn(value,snap.bindingOrder)) {
+            const state=value[snap.bindingOrder], stock=state?.stock, moved=state?.moved;
             const compact=state?.missing && Object.keys(state).length===1, keys=compact?state.missing:state?.keys;
             if(owner!==global || !Array.isArray(keys)
                 || Object.keys(state).some(key=>!['keys','stock','moved','missing'].includes(key))
@@ -323,8 +319,8 @@ export function validateReferences(manifest,parts) {
                 || keys.some(key=>!Number.isInteger(key) || key<1 || key>255))
                 invalid('binding order');
         }
-        if (Object.hasOwn(value,coveredBindingsExtension)) {
-            const state=value[coveredBindingsExtension], layouts=['vi','vi swapped y/z','keypad','phone digit','pc meta-0','space'];
+        if (Object.hasOwn(value,snap.covered)) {
+            const state=value[snap.covered], layouts=['vi','vi swapped y/z','keypad','phone digit','pc meta-0','space'];
             if(owner!==global || !state || !Object.keys(state).length || !Object.entries(state).every(([kind,rows])=>
                 ['covered','released','backups','assignments'].includes(kind) && Array.isArray(rows) && rows.length && rows.every((r,i)=>{
                     if(!r || !Number.isInteger(r.byte) || r.byte<1 || r.byte>255 || (i && rows[i-1].byte>=r.byte)
@@ -336,8 +332,8 @@ export function validateReferences(manifest,parts) {
                 })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte && (!c.swapped || r.original!==undefined))))
                 invalid('covered bindings');
         }
-        if (Object.hasOwn(value,configOptionsExtension)) {
-            const state=value[configOptionsExtension], names=state?.names;
+        if (Object.hasOwn(value,snap.configOptions)) {
+            const state=value[snap.configOptions], names=state?.names;
             if (owner!==global || !Array.isArray(names) ||
                 (Object.hasOwn(state,'parsed') && state.parsed!==true) ||
                 (Object.hasOwn(state,'initial') && typeof state.initial!=='boolean') ||
@@ -347,8 +343,8 @@ export function validateReferences(manifest,parts) {
                 !names.every(name=>typeof name==='string') || new Set(names).size!==names.length)
                 invalid('configured options');
         }
-        if (Object.hasOwn(value,crashOptionsExtension)) {
-            const state=value[crashOptionsExtension];
+        if (Object.hasOwn(value,snap.crashOptions)) {
+            const state=value[snap.crashOptions];
             if (owner!==global || !state || typeof state!=='object' || !Object.keys(state).length)
                 invalid('crash options');
             for (const [key,v] of Object.entries(state)) {
@@ -359,61 +355,49 @@ export function validateReferences(manifest,parts) {
                 invalid('crash options');
             }
         }
-        if (Object.hasOwn(value,soundOptionExtension)) {
-            const state=value[soundOptionExtension];
-            if(owner!==global || typeof state?.enabled!=='boolean' || Object.keys(state).length!==1)
-                invalid('sound option');
-        }
-        if (Object.hasOwn(value,ttyOptionsExtension)) {
-            const state = value[ttyOptionsExtension];
-            if (owner !== global || typeof state?.nullPadding !== 'boolean' || Object.keys(state).length !== 1)
-                invalid('tty options');
-        }
-        if (Object.hasOwn(value,mapOptionsExtension)) {
-            const state=value[mapOptionsExtension];
+        if (Object.hasOwn(value,snap.mapOptions)) {
+            const state=value[snap.mapOptions];
             const required=['backgroundColors','pendingRedraw','pendingGlyphReset'];
-            const allowed=[...required,'guiColor','wrapText','asciiMap','tiledMap'];
+            const allowed=[...required,...Object.keys(mapOptionFields)];
             if (owner!==global || !state || !required.every(k=>Object.hasOwn(state,k))
                 || !Object.entries(state).every(([k,v])=>allowed.includes(k) && typeof v==='boolean'))
                 invalid('map options');
         }
-        if (Object.hasOwn(value,wizardOptionsExtension)) {
-            const flags = value[wizardOptionsExtension];
+        if (Object.hasOwn(value,snap.wizardOptions)) {
+            const flags = value[snap.wizardOptions];
             if (owner!==global || !global.gameplayFlags.debugMode || !flags || typeof flags!=='object' || Array.isArray(flags)
                 || !Object.keys(flags).length || !Object.entries(flags).every(([k,v])=>Object.hasOwn(wizardOptionFields,k) && typeof v==='boolean'))
                 invalid('wizard options');
         }
-        if (Object.hasOwn(value,pendingTransferExtension) && owner!==global)
+        if (Object.hasOwn(value,snap.transfer) && owner!==global)
             invalid('pending hero transfer owner');
-        if (Object.hasOwn(value,'ai.mazesofmenace.phase2.modules.v1') && owner!==global)
+        if (Object.hasOwn(value,snap.modules) && owner!==global)
             invalid('module extension owner');
-        if (Object.hasOwn(value,reflectionBacking) && (owner!==parts[manifest.currentLevel]
-            || !global.extensions?.['ai.mazesofmenace.phase2.modules.v1']))
+        if (Object.hasOwn(value,snap.reflection) && (owner!==parts[manifest.currentLevel]
+            || !global.extensions?.[snap.modules]))
             invalid('reflection backing owner');
-        if (Object.hasOwn(value,cemeteryBytesExtension) && owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
+        if (Object.hasOwn(value,snap.cemeteryBytes) && owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
             invalid('cemetery text bytes owner');
-        if (Object.hasOwn(value,mapDescriptionExtension) && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
+        if (Object.hasOwn(value,snap.descriptions) && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
             invalid('map description extension owner');
     }
     function visit(part,key,value,owner){
         if(key==='extensions'){
             checkKitExtensionOwner(value,owner,parts[part]);
-            if (Object.hasOwn(value,engravingBytesExtension)) {
+            if (Object.hasOwn(value,snap.engravingBytes)) {
                 if (parts[part].entities?.engravings?.[owner.id]!==owner)
                     invalid('engraving text bytes owner');
                 validateEngravingBytes(owner);
             }
-            if (Object.hasOwn(value,saddleHistory) && parts[part].entities?.objects?.[owner.id]!==owner)
+            if (Object.hasOwn(value,snap.saddleHistory) && parts[part].entities?.objects?.[owner.id]!==owner)
                 invalid('saddle carrier history owner');
-            if (Object.hasOwn(value,objectNameBytes) && parts[part].entities?.objects?.[owner.id]!==owner)
+            if (Object.hasOwn(value,snap.objectBytes) && parts[part].entities?.objects?.[owner.id]!==owner)
                 invalid('object name bytes owner');
-            if (Object.hasOwn(value,customerNameBytes) && !owner.extra?.shopkeeper)
+            if (Object.hasOwn(value,snap.customerBytes) && !owner.extra?.shopkeeper)
                 invalid('shop customer name bytes owner');
-            if ((Object.hasOwn(value,monsterNameBytes) || Object.hasOwn(value,customerNameBytes)) && parts[part].entities?.monsters?.[owner.id]!==owner
+            if ((Object.hasOwn(value,snap.monsterBytes) || Object.hasOwn(value,snap.customerBytes)) && parts[part].entities?.monsters?.[owner.id]!==owner
                 && !Object.values(parts[part].entities?.objects??{}).some(obj=>obj.extra.attachedMonster===owner))
                 invalid('monster name bytes owner');
-            // A reader can restore gameplay without transient tty values.
-            for (const k of Object.keys(value)) if (!optionalTtyExtensions.includes(k)) requirements.add(k);
             return; // Extension payloads own their internal identifiers.
         }
         if(Object.hasOwn(value,'$ref')){
@@ -473,6 +457,7 @@ export function validateReferences(manifest,parts) {
         }
         for(const kind of ['objects','monsters']){
             for(const [id,row] of Object.entries(doc.entities?.[kind]??{})){
+                if(row.id!==id)throw Error('Invalid '+kind.slice(0,-1)+' identity '+id);
                 checkFruit(row.fruit ?? row.appearance?.fruit);
                 checkFruit(row.extra?.attachedMonster?.appearance?.fruit);
                 const worn = BigInt(row.wornMask), allowed = kind === 'objects' ? objectMask : monsterMask;
@@ -533,13 +518,6 @@ export function validateReferences(manifest,parts) {
         visit(part,'',doc);
     }
     if(billed.size)throw TypeError('Missing Livesnap shop bill for '+billed.values().next().value);
-    let previousLedger = 0;
-    for (const id of global.ordering.billObjects ?? []) {
-        const level = global.entities.objects[id].placement.shopkeeper.$ref.split('#')[0];
-        const ledger = level === manifest.currentLevel ? 0 : parts[level].identity.ledger;
-        if (ledger < previousLedger) invalid('shop bill batch order');
-        previousLedger = ledger;
-    }
     if(JSON.stringify([...requirements].sort())!==JSON.stringify(manifest.requirements??[]))
         throw TypeError('Livesnap extension requirements do not match parts');
 }

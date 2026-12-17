@@ -3707,7 +3707,27 @@ export function tipcontainer_gettarget(box, cancelled, countOnly = false)
     let exclude_it;
     let clr = 8;
     let eligible = 0;
-    function visitTargets(showMenu) {
+    // Count first. Only the menu pass may format names or draw glyphs.
+    for (let pass = 0; pass < 2; ++pass) {
+        let glyphinfo;
+        if (pass) {
+            if (countOnly) return eligible;
+            if (!eligible) {
+                C.cell(cancelled, "signed char").value = 0;
+                return 0;
+            }
+            (win = C.indirect(38, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
+            C.indirect(39, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
+            C.copy(dummyobj, C.field(C.cg, "const_globals", "zeroobj").address, C.sizes["struct obj"]);
+            /* lint suppression; only its address matters */
+            C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
+            (C.field(any, "any", "a_obj").value = dummyobj);
+            /* tip to floor does not require free hands */
+            C.variadic(115, buf, C.literal("on the %s"), C.surface(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value));
+            C.add_menu(win, C.nul_glyphinfo, any, C.i8(45), C.i8(0), 0, clr, buf, 1);
+            C.add_menu_str(win, C.literal(""));
+            glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
+        }
         (n_conts = 0);
         for ((otmp = C.field(C.gi, "instance_globals_i", "invent").value); otmp; (otmp = C.field(otmp, "obj", "nobj").value)) {
             if (Number(otmp == box)) continue;
@@ -3725,7 +3745,7 @@ export function tipcontainer_gettarget(box, cancelled, countOnly = false)
             (exclude_it = C.i8(Number(!!(Number(!(hands_available))
                 || (Number(!!(C.i32(C.field(otmp, "obj", "olocked").value)
                 && C.i32(C.field(otmp, "obj", "lknown").value))))))));
-            if (!showMenu) {
+            if (!pass) {
                 if (!exclude_it) ++eligible;
                 continue;
             }
@@ -3736,24 +3756,6 @@ export function tipcontainer_gettarget(box, cancelled, countOnly = false)
             C.add_menu(win, glyphinfo, any, C.i8((Number(!(exclude_it)) ? C.i32(C.field(otmp, "obj", "invlet").value) : 0)), C.i8(0), 0, clr, buf, 0);
         }
     }
-    visitTargets(false);
-    if (countOnly) return eligible;
-    if (!eligible) {
-        C.cell(cancelled, "signed char").value = 0;
-        return 0;
-    }
-    (win = C.indirect(38, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
-    C.indirect(39, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-    C.copy(dummyobj, C.field(C.cg, "const_globals", "zeroobj").address, C.sizes["struct obj"]);
-    /* lint suppression; only its address matters */
-    C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
-    (C.field(any, "any", "a_obj").value = dummyobj);
-    /* tip to floor does not require free hands */
-    C.variadic(115, buf, C.literal("on the %s"), C.surface(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value));
-    C.add_menu(win, C.nul_glyphinfo, any, C.i8(45), C.i8(0), 0, clr, buf, 1);
-    C.add_menu_str(win, C.literal(""));
-    const glyphinfo = C.stackAlloc(C.sizes["struct glyphinfo"]);
-    visitTargets(true);
     C.variadic(115, buf, C.literal("Where to tip the contents of %s"), C.doname(box));
     C.indirect(40, (C.field(C.windowprocs, "window_procs", "win_end_menu").value), win, buf);
     (n = C.select_menu(win, 1, pick_list.address));

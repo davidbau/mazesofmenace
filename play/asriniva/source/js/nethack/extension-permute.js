@@ -28,7 +28,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         !weights.length||weights.length>80||![...weights].every(w=>Number.isInteger(w)&&w>=1&&w<=79))))
         throw TypeError('Invalid map animation');
     const G=gameGlobals(env), V=createNativeRecordViews(env), call=(name,...args)=>env.resolve(name)(...args);
-    const level=G('svl').level, u=G('u','struct you');
+    const level=G('svl').level, u=G('u');
     function shownLandmark(x,y,glyph,landmark){
         if(!landmark)return null;
         const background=call('back_to_glyph',x,y);

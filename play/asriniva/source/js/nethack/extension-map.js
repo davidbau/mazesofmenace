@@ -30,7 +30,7 @@ function checkPosition(x, y) {
 }
 
 export function extensionMap(env) {
-    const G = gameGlobals(env), level = G('svl').level, hero = G('u', 'struct you'), vision = G('gv');
+    const G = gameGlobals(env), level = G('svl').level, hero = G('u'), vision = G('gv');
     const call = (name, ...args) => env.resolve(name)(...args);
     const visibility = (x, y) => nativeStateFor(env).visibilityState.read(y, x);
     const heroAt = (x, y) => hero.ux === x && hero.uy === y;

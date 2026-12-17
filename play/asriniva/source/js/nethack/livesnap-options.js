@@ -1,19 +1,11 @@
+import * as snap from './livesnap-extensions.js';
 import { patternSpellings, savePattern } from './livesnap-menu-options.js';
 import cmdAbi from './command-abi.json' with {type:'json'};
 import { createNativeRecordViews } from './native/record-views.js';
-import { decodeNativeText, encodeNativeText, enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
+import { defs, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, enums, gameGlobals } from './livesnap-state.js';
 
 // Option names from optlist.h and their fields in struct instance_flags.
-export const wizardOptionsExtension = 'org.nethack.wizard-options';
-export const bindingOrderExtension = 'org.nethack.binding-order';
-export const coveredBindingsExtension = 'org.nethack.covered-bindings';
-export const rulePatternExtensions={autopickupExceptions:'org.nethack.pickup-pattern-bytes',messageRules:'org.nethack.message-pattern-bytes'};
-export const configOptionsExtension = 'org.nethack.config-options';
-export const crashOptionsExtension = 'org.nethack.crash-options';
-export const bindingBytesExtension='org.nethack.binding-bytes';
-export const soundOptionExtension='org.nethack.sound-option';
-export const ttyOptionsExtension = 'org.nethack.tty-options';
-export const mapOptionsExtension = 'org.nethack.map-options';
+const rulePatternExtensions = {autopickupExceptions:snap.pickupPattern, messageRules:snap.messagePattern};
 const disclosures=['inventory','attributes','vanquished','genocided','conduct','overview'];
 const policyKeys='ny?+-#', policies=['prompt no','prompt yes','prompt choose order','always','never','always choose order'];
 function transferDisclosure(bytes,policy,writing) {
@@ -60,8 +52,10 @@ function keypadHistory(env,byte,layout,command,original,moved){
 }
 const clearedMetaDigit=(env,byte,layout)=>layout!=='vi' && keypadDirections.includes(byte-128) && !env.alternateCommandBindings?.has(byte);
 const releasedMetaDigits=state=>state?.backups?.some(row=>row.byte!==178 && keypadDirections.includes(row.byte-128) && row.command==='nothing');
-const layouts=['numeric keypad','numeric keypad with pc compatibility','phone keypad','phone keypad with pc compatibility'];
-const invertModes=['toggle every row','skip protected rows when selecting','never toggle protected rows'];
+const choices=defs.gameplayFlags.properties;
+const previousMessages=choices.previousMessageDisplay.enum, messageCodes=[115,99,102,114]; // s, c, f, r
+const layouts=choices.directionKeyLayout.enum.slice(2);
+const invertModes=choices.menuInvertBehavior.enum;
 const crashTextOptions = ['crash_email','crash_name'];
 
 export function readCrashOptions(env) {
@@ -89,7 +83,7 @@ export function menuToggles(env,{commandContext,history}) {
     let toggles = env.menuChanges?.(entries,history.oldestAtNextWrite,toggle), messages = env.configuredOptionMessages, parsed=!!toggles?.scores, ambiguous, scoreAccepted;
     // Even an invalid score list clears the old values before parsing.
     if (parsed) {
-        const f=gameGlobals(env)('flags','struct flag');
+        const f=gameGlobals(env)('flags');
         if (!f.end_top && !f.end_around && !f.end_own) delete toggles.scores;
     }
     const display={};
@@ -148,30 +142,27 @@ export function menuToggles(env,{commandContext,history}) {
     return {toggles,messages,parsed,ambiguous,display};
 }
 
+export function conditionRows(env,botl) {
+    const views=createNativeRecordViews(env), at=env.requireGlobal('condtests');
+    return Array.from({length:botl.CONDITION_COUNT}, (_,i) =>
+        views.record('struct condtests_t', at + i*botl.condtests_tSize));
+}
+
+export const mapOptionFields = {
+    guiColor:'wc2_guicolor', wrapText:'wc2_wraptext', asciiMap:'wc_ascii_map', tiledMap:'wc_tiled_map'
+};
+function booleanOptions(flags,fields) {
+    return Object.fromEntries(Object.entries(fields).map(([name,field]) => [name,Boolean(flags[field])]));
+}
 export function readMapOptionState(env) {
-    const G=gameGlobals(env), options=G('go'), flags=G('iflags','struct instance_flags');
-    return {backgroundColors:Boolean(flags.bgcolors), guiColor:Boolean(flags.wc2_guicolor), wrapText:Boolean(flags.wc2_wraptext),
-        asciiMap:Boolean(flags.wc_ascii_map), tiledMap:Boolean(flags.wc_tiled_map),
+    const G=gameGlobals(env), options=G('go'), flags=G('iflags');
+    return {backgroundColors:Boolean(flags.bgcolors), ...booleanOptions(flags,mapOptionFields),
         pendingRedraw:Boolean(options.opt_need_redraw), pendingGlyphReset:Boolean(options.opt_need_glyph_reset)};
 }
-export const wizardOptionFields = {
-    debug_hunger:'debug_hunger', debug_mongen:'debug_mongen', debug_overwrite_stairs:'debug_overwrite_stairs',
-    menu_tab_sep:'menu_tab_sep', monpolycontrol:'mon_polycontrol', montelecontrol:'mon_telecontrol',
-    sanity_check:'sanity_check', travel_debug:'trav_debug', wizmgender:'wizmgender', wizweight:'wizweight'
-};
-
-export function readWizardOptions(env) {
-    const flags = gameGlobals(env)('iflags','struct instance_flags');
-    return Object.fromEntries(Object.entries(wizardOptionFields).map(([name,field]) => [name,Boolean(flags[field])]));
-}
-
-function booleans(record, output, writing, mapping) {
-    for (const [key,field] of Object.entries(mapping)) {
-        if (!(field in record)) throw Error('Missing option '+field);
-        if (writing) record[field]=Number(!!output[key]);
-        else if (record[field]) output[key]=true;
-    }
-}
+export const wizardOptionFields = Object.fromEntries(scalarFields(`debug_hunger debug_mongen debug_overwrite_stairs
+    menu_tab_sep monpolycontrol:mon_polycontrol montelecontrol:mon_telecontrol
+    sanity_check travel_debug:trav_debug wizmgender wizweight`));
+export const readWizardOptions = env => booleanOptions(gameGlobals(env)('iflags'),wizardOptionFields);
 
 export function optionLines(env,counter,writer) {
     if(!env.resolve(counter)())return [];
@@ -302,29 +293,20 @@ function coveredSlot(env, byte, allowShared=false) {
 }
 
 export function readOptions(env, extensions, toggles) {
-    const G=gameGlobals(env), f=G('flags','struct flag'), i=G('iflags','struct instance_flags');
+    const G=gameGlobals(env), f=G('flags'), i=G('iflags');
     if(extensions && env.configuredSounds!==undefined && Boolean(i.sounds)!==(toggles?.sounds ?? env.configuredSounds))
-        extensions[soundOptionExtension]={enabled:Boolean(i.sounds)};
+        extensions[snap.soundOption]={enabled:Boolean(i.sounds)};
     const text=a=>env.memory.readString(a.address);
     const classes=a=>Array.from(text(a),c=>enumKey('objectClass',c.charCodeAt(0)));
-    const order=(group,index)=>enums[group][index].key;
-    const out={paranoidConfirmations:String(f.paranoia_bits),versionComponents:String(f.versinfo),
-        autoUnlockActions:String(f.autounlock),pileLimit:f.pile_limit,scoreListTop:f.end_top,scoreListAround:f.end_around,
-        messageHistoryLimit:i.msg_history,pickupBurden:enumKey('burden',f.pickup_burden),vanquishedSort:order('vanquishedSort',f.vanq_sortmode),
-        selectedPantheon:enumKey('pantheon',f.pantheon),suppressAlertsBefore:f.suppress_alert?
-            [24n,16n,8n].map(n=>String(f.suppress_alert>>n&255n)).join('.'):'',
-        discoverySort:order('discoverySort','osca'.indexOf(String.fromCharCode(f.discosort))),
-        lootSort:order('lootSort','nlf'.indexOf(String.fromCharCode(f.sortloot))),inventoryClassOrder:classes(f.inv_order),
-        menuStyle:enumKey('menuStyle',f.menu_style),lootLetterStyle:order('lootLetterStyle',Number(!!f.lootabc)),
-        runDisplayMode:enumKey('runDisplayMode',f.runmode),disclosurePolicy:{}};
-    transferDisclosure(f.end_disclose,out.disclosurePolicy,false);
-    optionBits(G,f,i,out,false);
+    const out={suppressAlertsBefore:f.suppress_alert?
+        [24n,16n,8n].map(n=>String(f.suppress_alert>>n&255n)).join('.'):'',
+        inventoryClassOrder:classes(f.inv_order),disclosurePolicy:{}};
+    transferOptions(G,f,i,out,false);
     if(i.num_pad)out.directionKeyLayout=layouts[i.num_pad_mode&3];
     else if(i.num_pad_mode&1)out.directionKeyLayout='vi with y-z swap';
     if(i.menuinvertmode!==1)out.menuInvertBehavior=invertModes[i.menuinvertmode];
-    if(i.prevmsg_window!==115)out.previousMessageDisplay={99:'combination',102:'full history',114:'reversed history'}[i.prevmsg_window];
+    if(i.prevmsg_window!==messageCodes[0])out.previousMessageDisplay=previousMessages[messageCodes.indexOf(i.prevmsg_window)];
     if(!f.nopick_dropped)out.pickupDropped=true;
-    if(!i.status_updates)out.statusUpdates=false;
     if(i.altmeta)out.combineMetaEscape=true;
     if(f.pickup_types[0])out.pickupClasses=classes(f.pickup_types);
     function addRule(field,rule,action){
@@ -338,7 +320,7 @@ export function readOptions(env, extensions, toggles) {
         addRule('messageRules',rule,messageActions[Math.abs(rule.msgtype)]);
     const addBinding=(key,bytes)=>{
         const rows=out.commandBindings??=[];
-        rows.push({key,command:savePattern(bytes,extensions,bindingBytesExtension,rows.length)});
+        rows.push({key,command:savePattern(bytes,extensions,snap.bindingBytes,rows.length)});
     };
     if(env.alternateCommandBindings?.size || env.commandBindingChanges?.size || env.resolve('count_bind_keys')())env.transport.scoped(()=>{
         const buf=env.transport.stackAlloc(128);
@@ -362,7 +344,7 @@ export function readOptions(env, extensions, toggles) {
                 if(byte===32){keys.push(byte);continue;}
                 // A later Y/Z or phone layout swap requires both nodes, even when one command is empty.
                 if(!extensions || !emptyDirection(i,byte))continue;
-                const state=extensions[coveredBindingsExtension]??={};
+                const state=extensions[snap.covered]??={};
                 (state.backups??=[]).push({byte,command:'nothing'});
             }
             keys.push(byte);
@@ -377,7 +359,7 @@ export function readOptions(env, extensions, toggles) {
         // Space already has its live binding and rest_on_space backup. Only explicit removal needs tracking.
         if(tracked.get(32)?.command)tracked.delete(32);
         const remember=(kind,byte,command,change,swapped=false)=>{
-            const state=extensions[coveredBindingsExtension]??={};
+            const state=extensions[snap.covered]??={};
             (state[kind]??=[]).push({byte,command,...change.original!==undefined&&{original:nameOf(change.original),layout:change.layout},
                 ...swapped&&{swapped},...kind==='assignments' && change.moved && directionBinding(byte) && {moved:true}});
         };
@@ -412,7 +394,7 @@ export function readOptions(env, extensions, toggles) {
         if(extensions)for(const byte of [32,...(i.num_pad ? [...keypadDirections,...keypadDirections.map(b=>b+128)] : viDirections)]){
             const backup=pointer(coveredSlot(env,byte,true));
             if(nonDefault(byte,backup) && !coveredKeys.has(byte)){
-                const state=extensions[coveredBindingsExtension]??={};
+                const state=extensions[snap.covered]??={};
                 (state.backups??=[]).push({byte,command:nameOf(backup)});
             }
         }
@@ -421,10 +403,10 @@ export function readOptions(env, extensions, toggles) {
             const swap=!!(i.num_pad_mode&1), byte=normal+Number(swap), cmd=pointer(coveredSlot(env,byte));
             if(swap ? cmd && view.getUint8(cmd+commandAt.key)===byte : !cmd)continue;
             if(coveredKeys.has(byte))continue;
-            const state=extensions[coveredBindingsExtension]??={};
+            const state=extensions[snap.covered]??={};
             (state.backups??=[]).push({byte,command:nameOf(cmd)});
         }
-        extensions?.[coveredBindingsExtension]?.backups?.sort((a,b)=>a.byte-b.byte);
+        extensions?.[snap.covered]?.backups?.sort((a,b)=>a.byte-b.byte);
         for(const byte of [32,...(i.num_pad ? viDirections : keypadDirections)]){
             const at=active.get(byte), cmd=bound(at);
             if(cmd && nonDefault(byte,cmd) && !view.getUint8(at+bindAt.userbind)
@@ -476,7 +458,7 @@ export function readOptions(env, extensions, toggles) {
         if(extensions){
             const affected=new Set();
             for(const [byte,change] of changes){
-                const paired=pairedLayoutKey(byte,change.layout,env.commandBindingLayout(byte)), state=extensions[coveredBindingsExtension];
+                const paired=pairedLayoutKey(byte,change.layout,env.commandBindingLayout(byte)), state=extensions[snap.covered];
                 // Layout changes can cover both the original command and its position in the binding list.
                 // Meta-2 has a stock two-weapon binding. Releasing keypad movement can silently remove it.
                 if(byte===178){
@@ -525,9 +507,9 @@ export function readOptions(env, extensions, toggles) {
                     stock.push(key);
             }
             // Rebinding an ordinary key after removing it moves it ahead of stock keys.
-            if(active.size>1 && (extensions[coveredBindingsExtension] || stock.length || moved.length || needsOrder || restoredLayoutOrder(keys,out.directionKeyLayout,active.has(32),env.configuredViReset)))
-                extensions[bindingOrderExtension]={keys,...stock.length&&{stock},...moved.length&&{moved}};
-            if(missing.length)(extensions[bindingOrderExtension]??={}).missing=missing;
+            if(active.size>1 && (extensions[snap.covered] || stock.length || moved.length || needsOrder || restoredLayoutOrder(keys,out.directionKeyLayout,active.has(32),env.configuredViReset)))
+                extensions[snap.bindingOrder]={keys,...stock.length&&{stock},...moved.length&&{moved}};
+            if(missing.length)(extensions[snap.bindingOrder]??={}).missing=missing;
         }
     });
     for(const line of optionLines(env,'count_autocompletions','all_options_autocomplete')){
@@ -538,21 +520,45 @@ export function readOptions(env, extensions, toggles) {
     return out;
 }
 
-function optionBits(G,f,i,out,writing) {
-    booleans(f,out,writing,{acoustics:'acoustics',armorStatus:'armorstatus',autoDig:'autodig',autoQuiver:'autoquiver',autoOpen:'autoopen',
-        beginner:'beginner',mailEnabled:'biff',bonesEnabled:'bones',confirmTameAttack:'confirm',darkRoom:'dark_room',debugMode:'debug',
-        showOwnScores:'end_own',exploreMode:'explore',goldUsesUnknownClass:'goldX',helpEnabled:'help',tipsEnabled:'tips',tutorialEnabled:'tutorial',
-        ignoreInterrupts:'ignintr',implicitUncursed:'implicit_uncursed',insuranceCheckpoint:'ins_chkpt',constantInventoryLetters:'invlet_constant',
-        litCorridor:'lit_corridor',mentionDecor:'mention_decor',mentionWalls:'mention_walls',timedDelay:'nap',pickup:'pickup',pickupStolen:'pickup_stolen',
-        pickupThrown:'pickup_thrown',pushOldWeapon:'pushweapon',quickFarsight:'quick_farsight',restOnSpace:'rest_on_space',safePet:'safe_dog',
-        safeWait:'safe_wait',showExperience:'showexp',showScore:'showscore',showVersion:'showvers',silentBell:'silent',sortInventory:'sortpack',
-        sparkleEffects:'sparkle',standoutMore:'standout',terrainStatus:'terrainstatus',showTime:'time',tombstone:'tombstone',verboseCombat:'verbose',
-        weaponStatus:'weaponstatus',showHeroAsRace:'showrace',travelCommandEnabled:'travelcmd',fruitCreated:'made_fruit'});
-    booleans(i,out,writing,{commandAssistance:'cmdassist',fireAssist:'fireassist',autoDescribe:'autodescribe',eightBitInput:'wc_eight_bit_input',
-        inventorySelectionMenus:'force_invmenu',locationCommandMenu:'herecmd_menu',queryMenus:'query_menu',popupDialogs:'wc_popup_dialog',
-        showDamageMessages:'showdamage',showPriceQuotes:'pricequotes',extendedCommandMenu:'extmenu'});
-    booleans(G('a11y','struct accessibility_data'),out,writing,{accessibleMessages:'accessiblemsg',announceMonsterSpots:'mon_notices',
-        announceMonsterMovement:'mon_movement',announceMapChanges:'glyph_updates'});
+function transferOptions(G,f,i,out,writing) {
+    transferDisclosure(f.end_disclose,out.disclosurePolicy,writing);
+    for(const [key,field,group=key] of [['pickupBurden','pickup_burden','burden'],['selectedPantheon','pantheon','pantheon'],
+        ['menuStyle','menu_style'],['runDisplayMode','runmode']]){
+        if(writing)f[field]=enumIndex(group,out[key]);
+        else out[key]=enumKey(group,f[field]);
+    }
+    // These choices use registry order, with character codes for the two sort options.
+    for(const [key,field,codes] of [['vanquishedSort','vanq_sortmode'],['lootLetterStyle','lootabc'],
+        ['discoverySort','discosort','osca'],['lootSort','sortloot','nlf']]){
+        if(writing){
+            const index=enums[key].findIndex(row=>row.key===out[key]);
+            f[field]=codes?codes.charCodeAt(index):index;
+        }else{
+            const index=codes?codes.indexOf(String.fromCharCode(f[field])):field==='lootabc'?Number(!!f[field]):f[field];
+            out[key]=enums[key][index].key;
+        }
+    }
+    scalars(f,out,`paranoidConfirmations:$paranoia_bits versionComponents:$versinfo autoUnlockActions:$autounlock
+        pileLimit:pile_limit scoreListTop:end_top scoreListAround:end_around
+        ?acoustics armorStatus:?armorstatus autoDig:?autodig autoQuiver:?autoquiver autoOpen:?autoopen
+        ?beginner mailEnabled:?biff bonesEnabled:?bones confirmTameAttack:?confirm darkRoom:?dark_room
+        debugMode:?debug showOwnScores:?end_own exploreMode:?explore goldUsesUnknownClass:?goldX
+        helpEnabled:?help tipsEnabled:?tips tutorialEnabled:?tutorial ignoreInterrupts:?ignintr
+        implicitUncursed:?implicit_uncursed insuranceCheckpoint:?ins_chkpt
+        constantInventoryLetters:?invlet_constant litCorridor:?lit_corridor mentionDecor:?mention_decor
+        mentionWalls:?mention_walls timedDelay:?nap ?pickup pickupStolen:?pickup_stolen
+        pickupThrown:?pickup_thrown pushOldWeapon:?pushweapon quickFarsight:?quick_farsight
+        restOnSpace:?rest_on_space safePet:?safe_dog safeWait:?safe_wait showExperience:?showexp
+        showScore:?showscore showVersion:?showvers silentBell:?silent sortInventory:?sortpack
+        sparkleEffects:?sparkle standoutMore:?standout terrainStatus:?terrainstatus showTime:?time
+        ?tombstone verboseCombat:?verbose weaponStatus:?weaponstatus showHeroAsRace:?showrace
+        travelCommandEnabled:?travelcmd fruitCreated:?made_fruit`,writing);
+    scalars(i,out,`messageHistoryLimit:msg_history statusUpdates:!status_updates commandAssistance:?cmdassist fireAssist:?fireassist autoDescribe:?autodescribe
+        eightBitInput:?wc_eight_bit_input inventorySelectionMenus:?force_invmenu
+        locationCommandMenu:?herecmd_menu queryMenus:?query_menu popupDialogs:?wc_popup_dialog
+        showDamageMessages:?showdamage showPriceQuotes:?pricequotes extendedCommandMenu:?extmenu`,writing);
+    scalars(G('a11y'),out,`accessibleMessages:?accessiblemsg announceMonsterSpots:?mon_notices
+        announceMonsterMovement:?mon_movement announceMapChanges:?glyph_updates`,writing);
 }
 
 const messageActions=['show','suppress repeats','hide','stop for acknowledgement'];
@@ -592,38 +598,29 @@ function restoreBindingOrder(env,cmd,bytes,includeHidden=false,stock,moved) {
 }
 
 export function writeOptions(env,saved,extensions) {
-    const G=gameGlobals(env), f=G('flags','struct flag'), i=G('iflags','struct instance_flags');
-    if(extensions?.[soundOptionExtension])i.sounds=Number(extensions[soundOptionExtension].enabled);
+    const G=gameGlobals(env), f=G('flags'), i=G('iflags');
+    if(extensions?.[snap.soundOption])i.sounds=Number(extensions[snap.soundOption].enabled);
     const oldPad=i.num_pad, oldMode=i.num_pad_mode, oldRest=f.rest_on_space;
-    optionBits(G,f,i,saved,true);
-    const index=(group,key)=>enums[group].findIndex(row=>row.key===key);
-    f.paranoia_bits=Number(saved.paranoidConfirmations);f.versinfo=Number(saved.versionComponents);
-    f.autounlock=Number(saved.autoUnlockActions);f.pile_limit=saved.pileLimit;
-    f.end_top=saved.scoreListTop;f.end_around=saved.scoreListAround;i.msg_history=saved.messageHistoryLimit;
-    f.pickup_burden=enumIndex('burden',saved.pickupBurden);f.vanq_sortmode=index('vanquishedSort',saved.vanquishedSort);
-    f.pantheon=enumIndex('pantheon',saved.selectedPantheon);f.suppress_alert=0n;
+    transferOptions(G,f,i,saved,true);
+    f.suppress_alert=0n;
     if(saved.suppressAlertsBefore){
         const parts=saved.suppressAlertsBefore.split('.');
         if(parts.length!==3 || parts.some(n=>!/^(?:0|[1-9][0-9]{0,2})$/.test(n) || Number(n)>255)
             || saved.suppressAlertsBefore==='0.0.0')throw Error('Invalid Livesnap alert version');
         f.suppress_alert=parts.reduce((v,n,j)=>v|(BigInt(n)<<BigInt(24-j*8)),0n);
     }
-    f.discosort='osca'.charCodeAt(index('discoverySort',saved.discoverySort));
-    f.sortloot='nlf'.charCodeAt(index('lootSort',saved.lootSort));f.menu_style=enumIndex('menuStyle',saved.menuStyle);
-    f.lootabc=index('lootLetterStyle',saved.lootLetterStyle);f.runmode=enumIndex('runDisplayMode',saved.runDisplayMode);
     for(const [a,keys] of [[f.inv_order,saved.inventoryClassOrder],[f.pickup_types,saved.pickupClasses??[]]]) {
         keys.forEach((key,j)=>{a[j]=enumIndex('objectClass',key);});a[keys.length]=0;
     }
-    transferDisclosure(f.end_disclose,saved.disclosurePolicy,true);
     const layout=layouts.indexOf(saved.directionKeyLayout);
     i.num_pad=Number(layout>=0);i.num_pad_mode=layout>=0?layout:Number(saved.directionKeyLayout==='vi with y-z swap');
     i.menuinvertmode=invertModes.indexOf(saved.menuInvertBehavior??invertModes[1]);
-    i.prevmsg_window=({'single message':'s','combination':'c','full history':'f','reversed history':'r'}[saved.previousMessageDisplay??'single message']).charCodeAt(0);
-    f.nopick_dropped=Number(!saved.pickupDropped);i.status_updates=Number(saved.statusUpdates!==false);
+    i.prevmsg_window=messageCodes[previousMessages.indexOf(saved.previousMessageDisplay??previousMessages[0])];
+    f.nopick_dropped=Number(!saved.pickupDropped);
     if('altmeta' in i)i.altmeta=Number(!!saved.combineMetaEscape);
     const call=(name,...args)=>env.resolve(name)(...args);
-    const bindingState=extensions?.[coveredBindingsExtension];
-    const order=extensions?.[bindingOrderExtension];
+    const bindingState=extensions?.[snap.covered];
+    const order=extensions?.[snap.bindingOrder];
     const bindings=saved.commandBindings??[];
     // With an explicit vi reset either Space position can occur, including in older saves.
     if(order && !bindingState && !order.stock && !order.moved
@@ -632,7 +629,7 @@ export function writeOptions(env,saved,extensions) {
         throw TypeError('Invalid Livesnap binding order');
     if (oldPad!==i.num_pad || oldMode!==i.num_pad_mode || oldRest!==f.rest_on_space || (env.configuredViReset && !order?.keys))
         call('reset_commands',0);
-    const spellings=patternSpellings(bindings,extensions,bindingBytesExtension,'command');
+    const spellings=patternSpellings(bindings,extensions,snap.bindingBytes,'command');
     if(bindings.length || saved.commandAutocompletions?.length || bindingState || order) {
         const lookup=commandLookup(env,64), bytes=new Map(), completions=new Set();
         for(let index=bindings.length-1;index>=0;index--){
@@ -751,7 +748,7 @@ export function writeOptions(env,saved,extensions) {
         for(let index=rules.length-1;index>=0;index--){
             const entry=rules[index];
             if(entry.pattern.includes('\0'))throw Error('Invalid '+name+' expression');
-            const node=V.record(type,env.memory.calloc(1,env.ctypes.size(type)));
+            const node=V.allocate(type);
             const pattern=env.services.literal(spellings?.get(index)??encodeNativeText(entry.pattern));
             node.regex=call('regex_init');
             if(!call('regex_compile',pattern,env.address(node.regex)))throw Error('Invalid '+name+' expression');

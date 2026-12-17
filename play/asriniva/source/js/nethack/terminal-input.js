@@ -159,7 +159,8 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
             return;
         }
         const dismiss = context.ttyDisplay?.dismiss_more ?? 10;
-        const message = accepted === '\x1b ' && dismiss === 0;
+        // Escape leaves dismiss_more at 1. Ctrl-A is then also accepted by xwaitforspace.
+        const message = accepted === '\x1b ' && (dismiss === 0 || dismiss === 1);
         const menu = environment.retainedMenuInput;
         environment.waitingForSpace = menu !== true && !!context.iflags.cbreak
             && (accepted.includes(' ') || dismiss === 32) && {

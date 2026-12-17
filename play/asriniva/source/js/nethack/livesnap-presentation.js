@@ -1,10 +1,11 @@
+import * as snap from './livesnap-extensions.js';
 import { defsyms } from '../ported/drawing.js';
 import { createNativeRecordViews } from './native/record-views.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { invalidState, enumKey, enumIndex, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { defs, scalars, invalidState, enumKey, enumIndex, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
-import { optionLines } from './livesnap-options.js';
+import { optionLines, conditionRows } from './livesnap-options.js';
 import { patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
 import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-options.js';
 import { descriptionDrawing } from './map-descriptions.js';
@@ -13,41 +14,30 @@ import { DEC_TO_UNICODE } from '../dec-graphics.js';
 
 const decBytes=new Map(Object.entries(DEC_TO_UNICODE).map(([byte,glyph])=>[glyph,byte]));
 const decRuns=new RegExp('(['+[...decBytes.keys()].join('')+']+)','u');
-const messageKinds=['none','one item here','tower of flame','caught in explosion','enveloped in gas','object glows',
-    'object name only','okay do not die','back on ground','growl','hide under','monster removes item','not a specific message'];
-const displayFlags={useColor:['wc_color',true],useInverse:['wc_inverse',true],customColors:['customcolors',true],
-    customSymbols:['customsymbols',true],hitPointBar:['wc2_hitpointbar',false],persistentInventory:['perm_invent',false],
-    menuOverlay:['menu_overlay',true],useMenuColor:['use_menu_color',false],topScoresWindow:['toptenwin',false]};
-const mapFlags={highlightPets:['wc_hilite_pet',false],highlightObjectPiles:['hilite_pile',false],
-    useLocationMenus:['getloc_usemenu',false],skipSimilarTerrain:['getloc_moveskip',false]};
+const messageKinds=defs.historyState.properties.lastMessageKind.enum;
+const displayFlags=`useColor:!wc_color useInverse:!wc_inverse customColors:!customcolors customSymbols:!customsymbols
+    hitPointBar:?wc2_hitpointbar persistentInventory:?perm_invent menuOverlay:!menu_overlay
+    useMenuColor:?use_menu_color topScoresWindow:?toptenwin`;
+const mapFlags=`highlightPets:?wc_hilite_pet highlightObjectPiles:?hilite_pile
+    useLocationMenus:?getloc_usemenu skipSimilarTerrain:?getloc_moveskip`;
 const coordStyles={'n':'none','m':'map','c':'compass','f':'full compass','s':'screen'};
 const attrs=['none','bold','dim','italic','underline','blink',null,'inverse'];
 const inventoryModes=['none','all except gold','full including gold',null,null,'all except gold with unused letters',
     'full including gold with unused letters',null,'items in use'];
 const warningDefaults=[48,49,50,51,52,53];
-function optionFlags(i,wire,flags,writing){
-    for(const [key,[field,def]] of Object.entries(flags)){
-        if(writing)i[field]=Number(wire[key]??def);
-        else if(Boolean(i[field])!==def)wire[key]=Boolean(i[field]);
-    }
-}
-
-export const statusRuleBytesExtension='org.nethack.status-rule-bytes';
-export const literalStatusExtension='org.nethack.status-literals';
 const ambiguousText=/^(?:weapon|armor|terrain|dungeon-level|version)\/(?:always|changed|up|down|[^/]*\/.*)\/[^/]+$/i;
 function transferStatusOptions(env, display, writing, extensions) {
-    const G=gameGlobals(env), gc=G('gc'), tests=env.requireGlobal('condtests');
-    const views=createNativeRecordViews(env), type='struct condtests_t', size=env.ctypes.size(type);
+    const G=gameGlobals(env), gc=G('gc');
     if(writing)gc.condmenu_sortorder=Number(display.statusConditionSort==='ranking');
     else if(gc.condmenu_sortorder)display.statusConditionSort='ranking';
     const enabled=[];
     let changed=false;
-    for(let n=0;n<layouts.botl.CONDITION_COUNT;n++){
-        const row=views.record(type,tests+n*size), key=env.memory.readString(row.useroption);
+    for(const [n,row] of conditionRows(env,layouts.botl).entries()){
+        const key=env.memory.readString(row.useroption);
         if(writing){
             const chosen=display.statusConditions?display.statusConditions.includes(key):!!row.opt;
             if(chosen!==!!row.enabled){
-                const choice=env.ctypes.locate(type,row.address,'choice').at;
+                const choice=env.ctypes.locate('struct condtests_t',row.address,'choice').at;
                 env.resolve('condopt')(n,choice,Number(!chosen));
             }
         }else{
@@ -58,9 +48,9 @@ function transferStatusOptions(env, display, writing, extensions) {
     if(writing){
         env.resolve('clear_status_hilites')();
         for(let n=0;n<gc.cond_hilites.length;n++)gc.cond_hilites[n]=0n;
-        const rules=display.statusHighlightRules??[], spellings=patternSpellings(rules,extensions,statusRuleBytesExtension,null);
-        const literals=extensions?.[literalStatusExtension]?.indices;
-        if(extensions && Object.hasOwn(extensions,literalStatusExtension) && (!Array.isArray(literals)
+        const rules=display.statusHighlightRules??[], spellings=patternSpellings(rules,extensions,snap.statusBytes,null);
+        const literals=extensions?.[snap.statusLiterals]?.indices;
+        if(extensions && Object.hasOwn(extensions,snap.statusLiterals) && (!Array.isArray(literals)
             || !literals.length || literals.some((i,n)=>!Number.isInteger(i) || i<=(literals[n-1]??-1) || !ambiguousText.test(rules[i]))))
             throw Error('Invalid status literal');
         for(const [index,rule] of rules.entries()){
@@ -77,7 +67,7 @@ function transferStatusOptions(env, display, writing, extensions) {
         for(const line of optionLines(env,'count_status_hilites','all_options_statushilites')){
             if(!line.startsWith(prefix))throw Error('Unexpected status highlight '+line);
             const rules=display.statusHighlightRules??=[];
-            rules.push(savePattern(line.slice(prefix.length),extensions,statusRuleBytesExtension,rules.length));
+            rules.push(savePattern(line.slice(prefix.length),extensions,snap.statusBytes,rules.length));
         }
         // Match status_hilite_linestr_gather order. Grouped conditions follow all field rules.
         const rules=display.statusHighlightRules;
@@ -86,7 +76,7 @@ function transferStatusOptions(env, display, writing, extensions) {
             for(const field of G('gb').blstats[0])
                 for(let r=field.thresholds;r;r=r.next,index++)
                     if(r.behavior===layouts.botl.BL_TH_TEXTMATCH && ambiguousText.test(rules[index]))
-                        (extensions[literalStatusExtension]??={indices:[]}).indices.push(index);
+                        (extensions[snap.statusLiterals]??={indices:[]}).indices.push(index);
         }
     }
 }
@@ -113,7 +103,6 @@ export function captureUtf8Shadow(env) {
 }
 
 const clipBounds = ['clipx','clipy','clipxmax','clipymax'];
-export const mapTtyExtension = 'org.nethack.tty-map';
 export function initialThreeLineClip(heroY) {
     const clipy=Number(heroY>=19);
     return {clipx:0,clipy,clipxmax:80,clipymax:clipy+20};
@@ -135,14 +124,7 @@ export function restoreUtf8Shadow(env, bytes, cells) {
     };
 }
 
-export const overlapRowExtension = 'org.nethack.tty-overlapping-status-row';
 const overlapOffset=21*80*4;
-export const moreKeyExtension = 'org.nethack.tty-more-key';
-export const combinationRecallExtension = 'org.nethack.tty-combination-recall';
-export const inactiveMessageRowExtension = 'org.nethack.tty-inactive-message-row';
-export const statusHighlightsExtension = 'org.nethack.tty-status-highlights';
-export const displayedGoldExtension = 'org.nethack.tty-displayed-gold';
-export const displayedPowerExtension = 'org.nethack.tty-displayed-power';
 
 // A menu edit can leave a matching rule pending until the next field update.
 // A redraw can also select a different percentage rule after a temporary one.
@@ -200,13 +182,10 @@ function restoreStatusHighlights(env,G,saved) {
     update(layouts.botl.BL_FLUSH,0,0,0,0,0);
 }
 
-export const messageBytesExtension = 'org.nethack.message-history-bytes';
-export const wishBytesExtension = 'org.nethack.wish-history-bytes';
-
 // allmain copies the byte-limited plname into the greeting and first log entry.
 function historySpelling(env,G,text,extension,line) {
     const bytes=encodeNativeText(text);
-    if(extension!==messageBytesExtension || !text.includes('\uFFFD'))return bytes;
+    if(extension!==snap.messageBytes || !text.includes('\uFFFD'))return bytes;
     // Farlook prefixes its description with a single tty byte and eight spaces.
     if(text.startsWith('\uFFFD        ')){
         const shown=line?.slice(1)===text.slice(1) ? decBytes.get(line[0]) : undefined;
@@ -233,10 +212,30 @@ function historySpelling(env,G,text,extension,line) {
     return bytes;
 }
 
+function transferHistoryCounters(env,G,h,writing) {
+    const hints=G('ga');
+    for(const [key,owner,field='value'] of [
+        ['returningWeaponMessageCooldownMove',env.enableMthrowu().context,'do_not_annoy'],
+        ['elementalSiegeMessageCooldownMove',env.enableMonsterLifecycle().siegeMessageMove],
+        ['lastCannibalismCheckMove',env.lastCannibalismCheckMove]
+    ]) {
+        if(writing)owner[field]=BigInt(h[key]??0);
+        else if(owner[field])h[key]=String(owner[field]);
+    }
+    for(const [key,owner,field] of [
+        ['autoSelectHintWithoutConfirmationCount',hints,'A_first_hint'],
+        ['autoSelectHintWithConfirmationCount',hints,'A_second_hint'],
+        ['warningArtifactVisibleMonsterCount',G('gw'),'warn_obj_cnt']
+    ]) {
+        if(writing)owner[field]=h[key]??0;
+        else if(owner[field])h[key]=owner[field];
+    }
+}
+
 export function readHistory(env, extensions = {}, screen) {
     const G=gameGlobals(env), owner=nativeStateFor(env), {window:w,pointer,display}=tty(env);
     const moves=owner.toplHistory.moves, capacity=Number(w.rows), cursor=Number(w.maxrow);
-    function historyText(bytes, key, extension = messageBytesExtension) {
+    function historyText(bytes, key, extension = snap.messageBytes) {
         const text=decodeNativeText(bytes);
         if(text.includes('\uFFFD') && historySpelling(env,G,text,extension,
             key==='pendingMessage' && display.toplin && !w.cury ? screen?.cells[0].map(c=>c.ch).join('').replace(/ +$/,'') : null)!==bytes)
@@ -259,11 +258,8 @@ export function readHistory(env, extensions = {}, screen) {
         ...(entry.flags && {attributes:enums.gameLogAttribute.filter(a=>BigInt(a.cValue)&entry.flags).map(a=>a.key)})
     }))};
     const wishes=readWishHistory(env);
-    if(wishes.length)out.wishHistory=wishes.map((bytes,i)=>historyText(bytes,i,wishBytesExtension));
-    const weaponMove=env.enableMthrowu().context.do_not_annoy, siegeMove=env.enableMonsterLifecycle().siegeMessageMove.value;
-    if(weaponMove)out.returningWeaponMessageCooldownMove=String(weaponMove);
-    if(siegeMove)out.elementalSiegeMessageCooldownMove=String(siegeMove);
-    if(env.lastCannibalismCheckMove.value)out.lastCannibalismCheckMove=String(env.lastCannibalismCheckMove.value);
+    if(wishes.length)out.wishHistory=wishes.map((bytes,i)=>historyText(bytes,i,snap.wishBytes));
+    transferHistoryCounters(env,G,out,false);
     if(env.memory.HEAPU8[G('gl').lua_ver.address])out.versionInformationInitialized=true;
     if(env.memory.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')])out.whatDoesIntroShown=true;
     if(oldest===cursor)out.oldestAtNextWrite=true;
@@ -274,16 +270,12 @@ export function readHistory(env, extensions = {}, screen) {
     else if(pending?.text==='')out.pendingMessage=pending;
     const prev=env.memory.readString(G('gp').prevmsg.address);
     if(prev)out.repeatSuppressionMessage=historyText(prev,'repeatSuppressionMessage');
-    const i=G('iflags','struct instance_flags');
+    const i=G('iflags');
     if(i.last_msg)out.lastMessageKind=messageKinds[i.last_msg];
     if(i.prev_decor)out.lastMentionedDecor=enumKey('terrain',i.prev_decor);
     if(G('gl').last_hider)out.lastHidingMonster='monster:'+G('gl').last_hider;
     if(G('gs').simple_options_help)out.simpleOptionsHelpEnabled=true;
     if(env.enableUhitm().context.cleave_clockwise)out.nextCleaverSweepDirection='clockwise';
-    const hints=G('ga');
-    if(hints.A_first_hint)out.autoSelectHintWithoutConfirmationCount=hints.A_first_hint;
-    if(hints.A_second_hint)out.autoSelectHintWithConfirmationCount=hints.A_second_hint;
-    if(G('gw').warn_obj_cnt)out.warningArtifactVisibleMonsterCount=G('gw').warn_obj_cnt;
     return out;
 }
 
@@ -291,9 +283,9 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
     let viewport=captureMapClip(env);
     const cells=[];
     const utf8=G('gs').symset[G('gc').currentgraphics].handling===layouts.wintty.H_UTF8 &&
-        (G('tty_procs','struct window_procs').wincap2 & BigInt(layouts.wintty.WC2_U_UTF8STR));
+        (G('tty_procs').wincap2 & BigInt(layouts.wintty.WC2_U_UTF8STR));
     {
-        const flags=G('iflags','struct instance_flags');
+        const flags=G('iflags');
         const petAttr=flags.wc_hilite_pet ? ([0,2,0,0,4,0,0,1][flags.wc2_petattr]??0) : 0;
         const view=env.memory.view, wins=env.requireGlobal('wins');
         const id=view.getInt32(env.requireGlobal('WIN_MAP'),true);
@@ -319,7 +311,7 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
     // Preserve a stock save's omitted bounds at its load boundary. After input,
     // encode the actual viewport identically on uninterrupted and reloaded paths.
     if (viewport && env.implicitThreeLineClip && env.positionInputOffset?.()===0 && !cells.length) {
-        const initial=initialThreeLineClip(G('u','struct you').uy);
+        const initial=initialThreeLineClip(G('u').uy);
         if (clipBounds.every(key=>viewport[key]===initial[key])) viewport=undefined;
     }
     if (viewport || cells.length) return {...viewport&&{viewport},...cells.length&&{cells}};
@@ -343,26 +335,26 @@ export function readPresentation(env,history,screen) {
             messageWindow.stagedMessages?.slice()??[];
         if(display.toplin===1 && messageWindow.currentMessages.length)messageWindow.requiresAcknowledgement=true;
     }
-    const displayOptions={},mapWindow={},i=G('iflags','struct instance_flags');
-    optionFlags(i,displayOptions,displayFlags,false);
+    const displayOptions={},mapWindow={},i=G('iflags');
+    scalars(i,displayOptions,displayFlags,false);
     if(i.perminv_mode)displayOptions.persistentInventoryMode=inventoryModes[i.perminv_mode];
     const warnings=warningDefaults.map((_,n)=>G('gw').warnsyms[n]);
     if(warnings.some((value,n)=>value!==warningDefaults[n]))displayOptions.warningCodePoints=warnings;
-    optionFlags(i,mapWindow,mapFlags,false);
+    scalars(i,mapWindow,mapFlags,false);
     if(i.getpos_coords!==110)mapWindow.coordinateDisplay=coordStyles[String.fromCharCode(i.getpos_coords)];
     if(i.getloc_filter)mapWindow.locationFilter=['none','view','area'][i.getloc_filter];
     if(i.wc2_petattr!==7)mapWindow.petHighlightAttribute=attrs[i.wc2_petattr];
     if(i.wc2_statuslines===3)displayOptions.statusLines='three';
     const extensions={};
-    if (display.dismiss_more) extensions[moreKeyExtension]={key:display.dismiss_more};
+    if (display.dismiss_more) extensions[snap.moreKey]={key:display.dismiss_more};
     const capacity=Number(window.rows), cursor=Number(window.maxrow);
     if (history.messages.length===capacity && cursor!==1%capacity)
-        extensions[combinationRecallExtension]={messagesUntilWrap:(capacity-cursor)%capacity};
+        extensions[snap.recall]={messagesUntilWrap:(capacity-cursor)%capacity};
     transferStatusOptions(env,displayOptions,false,extensions);
     transferMenuOptions(env,displayOptions,false,extensions);
     if(i.hilite_delta)displayOptions.statusHighlightTurns=Number(i.hilite_delta);
     const idx=G('gn').now_or_before_idx;
-    const storedTime=G('flags','struct flag').time?G('gb').blstats[idx][16].a.a_long:G('svm').moves;
+    const storedTime=G('flags').time?G('gb').blstats[idx][16].a.a_long:G('svm').moves;
     const names=G('gs').symset;
     if(names[0].name)displayOptions.primarySymbolSet=env.memory.readString(names[0].name);
     if(names[1].name)displayOptions.rogueSymbolSet=env.memory.readString(names[1].name);
@@ -375,19 +367,19 @@ export function readPresentation(env,history,screen) {
         // A tty menu can leave part of row zero visible after the logical message was cleared.
         let end=bytes.length;
         while(end && (!bytes[end-4] || bytes[end-4]===32) && (!bytes[end-3] || bytes[end-3]===7) && !bytes[end-2])end-=4;
-        if(end)extensions[inactiveMessageRowExtension]={bytes:Array.from(bytes.subarray(0,end))};
+        if(end)extensions[snap.inactiveRow]={bytes:Array.from(bytes.subarray(0,end))};
     }
     // Map row 20 and status row 0 share terminal row 21 in this layout.
     if (i.wc2_statuslines===3 && !env.memory.HEAPU8[env.requireGlobal('clipping')]
         && !(env.implicitOverlapRow && env.positionInputOffset?.()===0)) {
         const at=env.requireGlobal('nomux_buf')+overlapOffset;
-        extensions[overlapRowExtension]={bytes:Array.from(env.memory.HEAPU8.subarray(at,at+320))};
+        extensions[snap.overlapRow]={bytes:Array.from(env.memory.HEAPU8.subarray(at,at+320))};
     }
-    if (mapTty) extensions[mapTtyExtension]=mapTty;
-    if (highlights) extensions[statusHighlightsExtension]=highlights;
+    if (mapTty) extensions[snap.ttyMap]=mapTty;
+    if (highlights) extensions[snap.statusHighlights]=highlights;
     const gold=G('gb').blstats[idx][layouts.botl.BL_GOLD].rawval.a_long;
-    if (gold!==env.resolve('money_cnt')(G('gi').invent?.address??0)) extensions[displayedGoldExtension]={current:String(gold)};
-    if (power!==G('u','struct you').uen) extensions[displayedPowerExtension]={current:power};
+    if (gold!==env.resolve('money_cnt')(G('gi').invent?.address??0)) extensions[snap.displayedGold]={current:String(gold)};
+    if (power!==G('u').uen) extensions[snap.displayedPower]={current:power};
     return {format:'nethack-livesnap-presentation-1',schemaVersion:1,partId:'presentation',
         ...Object.keys(extensions).length && {extensions},
         terminal:{columns:display.cols,rows:display.rows},messageWindow,drawnGlyphs,displayOptions,
@@ -398,8 +390,8 @@ export function readPresentation(env,history,screen) {
 export function writeDisplayFlags(env,i,presentation) {
     const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
     i.perminv_mode=inventoryModes.indexOf(d.persistentInventoryMode??'none');
-    optionFlags(i,d,displayFlags,true);
-    optionFlags(i,map,mapFlags,true);
+    scalars(i,d,displayFlags,true);
+    scalars(i,map,mapFlags,true);
     const style=map.coordinateDisplay??'none';
     i.getpos_coords=Object.entries(coordStyles).find(([,key])=>key===style)[0].charCodeAt(0);
     i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
@@ -413,27 +405,22 @@ export function writePresentation(env, presentation, global, writeSlot) {
     const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
     const extra=presentation?.extensions;
-    if (extra && Object.hasOwn(extra,moreKeyExtension)) {
-        const key=extra[moreKeyExtension]?.key;
+    if (extra && Object.hasOwn(extra,snap.moreKey)) {
+        const key=extra[snap.moreKey]?.key;
         if (!Number.isInteger(key) || key < -128 || key > 127) throw TypeError('Invalid Livesnap More key');
         display.dismiss_more=key;
     }
     const lines=presentation?.messageWindow?.currentMessages??[];
     const visible=lines.join('\n').replace(/ +(?=\n|$)/g,'');
-    function historyBytes(text, key, extension = messageBytesExtension) {
+    function historyBytes(text, key, extension = snap.messageBytes) {
         if(text.includes('\0'))invalidState('NUL in history text');
         const raw=global.extensions?.[extension]?.[key];
         return raw ? String.fromCharCode(...raw) : historySpelling(env,G,text,extension,key==='pendingMessage'?visible:null);
     }
-    writeWishHistory(env,(h.wishHistory??[]).map((text,i)=>historyBytes(text,i,wishBytesExtension)));
-    env.enableMthrowu().context.do_not_annoy=BigInt(h.returningWeaponMessageCooldownMove??0);
-    env.enableMonsterLifecycle().siegeMessageMove.value=BigInt(h.elementalSiegeMessageCooldownMove??0);
+    writeWishHistory(env,(h.wishHistory??[]).map((text,i)=>historyBytes(text,i,snap.wishBytes)));
+    transferHistoryCounters(env,G,h,true);
     m.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')]=Number(h.whatDoesIntroShown ?? false);
     env.enableUhitm().context.cleave_clockwise=Number(h.nextCleaverSweepDirection==='clockwise');
-    const hints=G('ga');
-    hints.A_first_hint=h.autoSelectHintWithoutConfirmationCount??0;
-    hints.A_second_hint=h.autoSelectHintWithConfirmationCount??0;
-    env.lastCannibalismCheckMove.value=BigInt(h.lastCannibalismCheckMove??0);
     const cap=Number(w.rows), ring=h.messages??[];
     if (!lines.length && presentation?.messageWindow?.requiresAcknowledgement)
         invalidState('acknowledgement without a visible message');
@@ -458,8 +445,8 @@ export function writePresentation(env, presentation, global, writeSlot) {
     let cursor=ring.length;
     if(ring.length===cap)cursor=1%cap;
     else if(ring.length && h.oldestAtNextWrite)cursor--;
-    if (Object.hasOwn(presentation?.extensions??{},combinationRecallExtension)) {
-        const state=presentation.extensions[combinationRecallExtension], wrap=state?.messagesUntilWrap;
+    if (Object.hasOwn(presentation?.extensions??{},snap.recall)) {
+        const state=presentation.extensions[snap.recall], wrap=state?.messagesUntilWrap;
         if (!Number.isInteger(wrap) || wrap<0 || wrap>=cap || ring.length!==cap || Object.keys(state).length!==1)
             invalidState('combination message recall');
         cursor=(cap-wrap)%cap;
@@ -468,17 +455,16 @@ export function writePresentation(env, presentation, global, writeSlot) {
         if(writeSlot>=cap)throw Error('Message history write slot exceeds tty capacity');
         cursor=writeSlot;
     }
-    const i=G('iflags','struct instance_flags');
+    const i=G('iflags');
     i.last_msg=messageKinds.indexOf(h.lastMessageKind??'none');
     i.prev_decor=enumIndex('terrain',h.lastMentionedDecor??'stone');
     G('gl').last_hider=h.lastHidingMonster?Number(h.lastHidingMonster.slice(8)):0;
     G('gs').simple_options_help=Number(!!h.simpleOptionsHelpEnabled);
-    G('gw').warn_obj_cnt=h.warningArtifactVisibleMonsterCount??0;
     const d=presentation?.displayOptions??{},map=presentation?.mapWindow??{};
     (d.warningCodePoints??warningDefaults).forEach((value,n)=>{G('gw').warnsyms[n]=value;});
     i.getloc_filter=['none','view','area'].indexOf(map.locationFilter??'none');
     const call=(name,...args)=>env.resolve(name)(...args);
-    const rogue=G('svd').dungeon_topology.d_rogue_level, uz=G('u','struct you').uz;
+    const rogue=G('svd').dungeon_topology.d_rogue_level, uz=G('u').uz;
     const activeSet=Number(!!(rogue.dnum || rogue.dlevel) && uz.dnum===rogue.dnum && uz.dlevel===rogue.dlevel);
     let symbolsChanged=false;
     for(const [slot,name] of [d.primarySymbolSet,d.rogueSymbolSet].entries()){
@@ -544,7 +530,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
         a.percent_value=b.percent_value=a.percent_value || b.percent_value;
     }
     // Restore visible map cells before message and status rows can cover them.
-    for (const {row,col} of presentation?.extensions?.[mapTtyExtension]?.cells??[])
+    for (const {row,col} of presentation?.extensions?.[snap.ttyMap]?.cells??[])
         env.restoreUtf8ShadowCell({cury:row,curx:col});
     if(presentation?.statusTimeShown!=null){
         const shown = BigInt(presentation.statusTimeShown);
@@ -555,8 +541,8 @@ export function writePresentation(env, presentation, global, writeSlot) {
             call('timebot');
         } finally {svm.moves=moves;gu.update_all=update;}
     }
-    if (Object.hasOwn(presentation?.extensions??{},statusHighlightsExtension))
-        restoreStatusHighlights(env,G,presentation.extensions[statusHighlightsExtension]);
+    if (Object.hasOwn(presentation?.extensions??{},snap.statusHighlights))
+        restoreStatusHighlights(env,G,presentation.extensions[snap.statusHighlights]);
     const id=m.view.getInt32(env.requireGlobal('WIN_MESSAGE'),true);
     call('tty_clear_nhwindow',id);
     w.curx=w.cury=0n;
@@ -576,8 +562,8 @@ export function writePresentation(env, presentation, global, writeSlot) {
     }
     display.toplin=!lines.length?0:presentation.messageWindow.requiresAcknowledgement?1:2;
     call('curs_on_u');
-    const row=presentation?.extensions?.[inactiveMessageRowExtension];
+    const row=presentation?.extensions?.[snap.inactiveRow];
     if(row)m.HEAPU8.set(row.bytes,env.requireGlobal('nomux_buf'));
-    const overlap=presentation?.extensions?.[overlapRowExtension];
+    const overlap=presentation?.extensions?.[snap.overlapRow];
     if(overlap)m.HEAPU8.set(overlap.bytes,env.requireGlobal('nomux_buf')+overlapOffset);
 }

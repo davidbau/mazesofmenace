@@ -1,4 +1,4 @@
-import { monsterEffects, recordedAsyncActions } from './extension-callback-history.js';
+import { recordedAsyncActions } from './extension-callback-history.js';
 import { glyphNumber, glyphRecord } from './livesnap-glyph.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { extensionObjectActions } from './extension-objects.js';
@@ -20,7 +20,7 @@ function chain(node, next) {
 
 export function extensionGame(env, scope = {}) {
     const G = gameGlobals(env), V = createNativeRecordViews(env);
-    const u = G('u','struct you'), level = G('svl').level;
+    const u = G('u'), level = G('svl').level;
     const floorGrid = level.objects.address, pointerSize = env.ctypes.size('struct obj *');
     const installed = () => env.extensions.installed;
     const text = p => p ? decodeNativeText(env.memory.readString(Number(p))) : null;
@@ -75,7 +75,7 @@ export function extensionGame(env, scope = {}) {
         else if (call('In_W_tower',u.ux,u.uy,u.uz.address)) zone = 'wizard_tower';
         else if (dnum === topology.d_sokoban_dnum && !def) zone = 'sokoban';
         return {x:u.ux,y:u.uy,...env.extensionHeroSenses(),dex:call('acurr',3),cha:call('acurr',5),
-            female:!!G('flags','struct flag').female,role:text(G('gu').urole.name.m),
+            female:!!G('flags').female,role:text(G('gu').urole.name.m),
             inventory:chain(inventory,'nobj').map(o=>({...object(o),lit:!!o.lamplit})),amulet:!!u.uhave.amulet,
             level:floorId(def),dungeon:name,
             place:`dungeon:${dnum}:${dlevel}`,zone, ...(oid!=null&&{carries:!!findIn(inventory,oid)})};
@@ -173,7 +173,7 @@ export function extensionGame(env, scope = {}) {
         const m = level.monsters[sx][sy], o = level.objects[sx][sy];
         const self=u.ux===sx && u.uy===sy;
         if (self || m) {
-            const flags=G('flags','struct flag'), polymorphed=u.umonnum!==u.umonster;
+            const flags=G('flags'), polymorphed=u.umonnum!==u.umonster;
             const female=self?(polymorphed?u.mfemale:flags.female):m.female;
             let species;
             if(env.extensionHeroSenses().hallucinating)species=env.services.rn2_on_display_rng(layouts.mon.NUMMONS);
@@ -384,7 +384,6 @@ export function extensionGame(env, scope = {}) {
             return journal.effect.promise;
         }
     };
-    const asyncEffect = (name,...bound) => async (...args) => effect(name)(...bound,...args);
     const builderApi = runtimeMapBuilderApi(effect('runtimeDes'),env);
     const passage = text => effect('passage')(passageLines(text));
     env.extensionWaterSupport=(x,y)=>floatingAt(x,y) && !!call('is_pool',x,y);
@@ -411,11 +410,11 @@ export function extensionGame(env, scope = {}) {
         monsterAt(x,y){const m=inMap(x,y)&&level.monsters[x][y];return m&&m.mhp>0?monster(m):null;},
         monsters:()=>chain(level.monlist,'nmon').filter(m=>m.mhp>0 && (call('canseemon',Number(m)) || call('sensemon',Number(m)))).map(monster),
         selection:{area:builderApi.area},
-        des:{...builderApi.des, trap:asyncEffect('trap'), map_description:effect('map_description')},
-        map:{ getmap, isLit, canSee:async (x,y)=>canSee(x,y), permuteRectangles:effect('permuteRectangles'),
-            ...Object.fromEntries([...Object.keys(mapActions),'reflect','unreflect'].map(name=>[name,asyncEffect(name)])) },
-        ...Object.fromEntries(['reflect','unreflect','permuteRectangles','rn2','displayRn2'].map(name=>[name,effect(name)])),
-        ...Object.fromEntries(['hurtle','teleport','yn','pline','step','shove','moveObject'].map(name=>[name,asyncEffect(name)]))
+        des:{...builderApi.des, trap:effect('trap'), map_description:effect('map_description')},
+        map:{ getmap, isLit, canSee, permuteRectangles:effect('permuteRectangles'),
+            ...Object.fromEntries([...Object.keys(mapActions),'reflect','unreflect'].map(name=>[name,effect(name)])) },
+        ...Object.fromEntries(['reflect','unreflect','permuteRectangles','rn2','displayRn2',
+            'hurtle','teleport','yn','pline','step','shove','moveObject'].map(name=>[name,effect(name)]))
     };
     Object.assign(ops,mapActions);
     function dispatch(event,payload) {
@@ -528,20 +527,18 @@ export function extensionGame(env, scope = {}) {
         if (!spec) return;
         return how === 'apply' && ['large box','chest'].includes(spec.like) ? 'box' : false;
     };
-    function recordedActions(owner, namespace, actions) {
-        if (!history) return actions;
+    // Bind each action once, then expose its asynchronous interface with optional recording.
+    function asyncActions(owner, actions) {
         actions.map = {...actions.map};
         actions.des = {...actions.des};
         for (const method of recordedAsyncActions) {
             const name = method.split('.').at(-1);
             const target = method === name ? actions : actions[method.split('.')[0]];
             const createsEntity = method === 'monster.create' || method === 'createObject';
-            const run = method === 'monster.create' ? actions.monster.create : name === 'canSee' ? canSee : name === 'passage' ? passage
-                : method === 'transfer' || method === 'sendObject' ? effect(name).bind(null, owner)
-                : method === 'monster.transfer' ? effect('monsterTransfer').bind(null, owner, namespace)
-                : monsterEffects[method] ? effect(monsterEffects[method]).bind(null, namespace)
-                : name === 'createObject' || name === 'setLock' ? effect(name).bind(null, namespace) : effect(name);
+            const run = target[name];
+            if (!history && method === 'monster.create') continue; // Already async.
             target[name] = async (...args) => {
+                if (!history) return run(...args);
                 const callback = history.recording;
                 let result = run(...args);
                 if ((name === 'yn' || name === 'pline' || name === 'passage' || createsEntity || name === 'hurtle') && result instanceof Promise) {
@@ -557,25 +554,25 @@ export function extensionGame(env, scope = {}) {
         }
         return actions;
     }
-    const actionsFor = (owner, namespace) => recordedActions(owner, namespace, {...api,
+    const actionsFor = (owner, namespace) => asyncActions(owner, {...api,
         monster:{
-            transfer:asyncEffect('monsterTransfer',owner,namespace),
+            transfer:effect('monsterTransfer').bind(null,owner,namespace),
             create:async (...args)=>effect('createMonster')(prepareMonster(namespace,...args)),
             current(id){const m=ownedMonster(namespace,id);return m?{...monster(m),hp:m.mhp,max_hp:m.mhpmax}:null;},
             inventory(id){return chain(ownedMonster(namespace,id)?.minvent,'nobj').map(object);},
-            name:asyncEffect('monsterName',namespace),
-            anger:asyncEffect('monsterAnger',namespace),
-            flee:asyncEffect('monsterFlee',namespace),
-            take:asyncEffect('monsterTake',namespace),
-            stow:asyncEffect('monsterStow',namespace),
-            remove:asyncEffect('monsterRemove',namespace),
+            name:effect('monsterName').bind(null,namespace),
+            anger:effect('monsterAnger').bind(null,namespace),
+            flee:effect('monsterFlee').bind(null,namespace),
+            take:effect('monsterTake').bind(null,namespace),
+            stow:effect('monsterStow').bind(null,namespace),
+            remove:effect('monsterRemove').bind(null,namespace),
         },
-        passage: async text => passage(text),
-        consume:asyncEffect('consume'),
-        createObject:asyncEffect('createObject',namespace),
-        setLock:asyncEffect('setLock',namespace),
-        transfer:asyncEffect('transfer',owner),
-        sendObject:asyncEffect('sendObject',owner),
+        passage,
+        consume:effect('consume'),
+        createObject:effect('createObject').bind(null,namespace),
+        setLock:effect('setLock').bind(null,namespace),
+        transfer:effect('transfer').bind(null,owner),
+        sendObject:effect('sendObject').bind(null,owner),
         markPrize:id=>effect('markPrize')(owner,id)});
     // The string "null" is a valid content namespace; an absent namespace owns no types.
     const apiFor = (owner, namespace=owner) => actionsFor(owner, namespace ?? '');

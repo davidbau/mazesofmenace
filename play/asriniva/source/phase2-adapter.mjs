@@ -1,3 +1,4 @@
+import * as snap from './js/nethack/livesnap-extensions.js';
 import { prepareRecorderLaunch, recorderKey } from './js/standalone-recorder-adapter.js';
 import { phase2RecordingProfile } from './js/recording-profile.js';
 import { DEFAULT_RECORDING_EPOCH, shouldPersistGameFile } from './js/wasm-replay-support.js';
@@ -144,7 +145,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     let moduleScope = {}, knownSelection, preparedModules, pendingModuleRestore, extensionIndex = 0;
     let callbackHistory = createCallbackHistory();
     const kinds = ['monster','object','artifact'];
-    let identities = saved?.global.extensions?.['ai.mazesofmenace.phase2.modules.v1'];
+    let identities = saved?.global.extensions?.[snap.modules];
     let savedTableSizes;
     if (saved?.enabledModules.length && kinds.every(kind => Array.isArray(identities?.[kind + 'Types'])))
         savedTableSizes = Object.fromEntries(kinds.map(kind => [kind, identities[kind + 'Types'].length]));
@@ -287,6 +288,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return size;
     }
     function rememberReplayPoint({leaving = false, key, exportedText}) {
+        const tip = history[position];
         const checkpointInterval = knownSelection ? 256 : 128;
         // The leave hook has rewound the uncommitted branch to its command boundary.
         const fork = leaving && branchStart === nextKey;
@@ -296,18 +298,18 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (replayPoints.length && (position === history.length - 1
                 || (!exportedFloor && nextKey >= replayPoints.at(-1).prefix.length))) return;
             if ((!nextKey && !replayPoints.length) || !lastRead?.frame
-                || !matchesBoundary(lastRead, true, history[position].frame, history[position].rng)) return;
+                || !matchesBoundary(lastRead, true, tip.frame, tip.rng)) return;
         } else {
             if (!nextKey || (!fork && position !== history.length - 1)) return;
             if (leaving ? nextKey < nextDeparture : phase !== 'command' || nextKey !== keys.length) return;
         }
         if (!opened || rebuildingScope || rebuildSave
-            || parked || (!fork && branchStart !== null) || nextKey !== history[position]?.end) return;
+            || parked || (!fork && branchStart !== null) || nextKey !== tip?.end) return;
+        const env = opened.program.environment;
         if (knownSelection) {
             if (!moduleScope.installed || (!exportedText && !leaving && nextKey < (nextPeriodic ?? checkpointInterval))) return;
         } else {
-            if (!history[position].options.enabled) return;
-            const env = opened.program.environment;
+            if (!tip.options.enabled) return;
             const levels = env.livesnapLevels.size;
             const prior = replayPoints[0]?.record.game.manifest.levels.length;
             const periodic = nextPeriodic === undefined ? (levels >= 8 ? 0 : checkpointInterval)
@@ -327,17 +329,17 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             nextDeparture = nextKey + (knownSelection ? moduleDelay : 96);
             nextPeriodic = nextKey + checkpointInterval;
             // A public export can already have retained this pre-departure boundary.
-            if (replayPoints.some(point => point.exportToken === history[position].exportToken
+            if (replayPoints.some(point => point.exportToken === tip.exportToken
                 && point.extensionIndex === extensionIndex && point.last === extensionCalls[extensionIndex - 1])) return;
         }
         // Level-file writes invalidate heap checkpoints. Keep recent portable
         // checkpoints in descending input order within the shared size budget.
-        const env = opened.program.environment, store = moduleScope.installed;
+        const store = moduleScope.installed;
         try {
             // Portable saves omit host files. Keep the persistent game files alongside the record.
             if (env.changedExternalFile) return;
             const optionsFile = env.changedOptionsFile ? env.filesystem.snapshotFile(env.changedOptionsFile) : undefined;
-            const disk = history[position].files ?? snapshotFiles();
+            const disk = tip.files ?? snapshotFiles();
             const neighbor = (exportedText && replayPoints.findLast(point => point.prefix.length >= nextKey)) || replayPoints[0];
             const reused = new Map();
             let omittedSize = 0;
@@ -349,8 +351,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 omittedSize += sharedSizes.get(previous) - 4; // JSON null placeholder
                 return true;
             }
-            const supplied = exportedText ?? exportedPoints.get(history[position].exportToken);
-            const text = supplied ?? serializeLivesnap(opened.program, config, {omitInactive,screen:decodeFrame(history[position].frame),
+            const supplied = exportedText ?? exportedPoints.get(tip.exportToken);
+            const text = supplied ?? serializeLivesnap(opened.program, config, {omitInactive,screen:decodeFrame(tip.frame),
                 inputSequence:BigInt(checkpoint?.game.manifest.checkpoint.inputSequence ?? 0) + BigInt(nextKey)});
             const utf8Shadow = captureUtf8Shadow(env);
             const keyBindings = undoKeyBindings(env), lightState = undoLightState(env);
@@ -364,7 +366,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             if (text.includes('\uFFFD')) {
                 // History preserves native bytes, and staged messages duplicate its pending line.
                 const {global, presentation} = record.game.parts;
-                const state = global.extensions?.['ai.mazesofmenace.phase2.modules.v1']?.moduleState;
+                const state = global.extensions?.[snap.modules]?.moduleState;
                 const staged = presentation?.messageWindow?.stagedMessages;
                 const nativeText = JSON.stringify(record.game, (key, value) =>
                     value === state || value === global.history || value === staged ? undefined : value);
@@ -397,12 +399,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             parts.implicitThreeLineClip = !!env.implicitThreeLineClip;
             // Public saves canonicalize this host marker even if the module changed it.
             const markers = parts.enabledModules.map(id => [id, structuredClone(store.readState(id, '__host_enabled'))]);
-            const flags = gameGlobals(env)('iflags','struct instance_flags');
+            const flags = gameGlobals(env)('iflags');
             parts.wizardFlags = Object.fromEntries(Object.values(wizardOptionFields).map(name => [name,flags[name]]));
             const {opt_need_redraw, opt_need_glyph_reset} = gameGlobals(env)('go');
-            const point = {record, parts, size, disk, optionsFile, exportToken:history[position].exportToken ??= Symbol(),
+            const point = {record, parts, size, disk, optionsFile, exportToken:tip.exportToken ??= Symbol(),
                 pendingVisuals:{opt_need_redraw, opt_need_glyph_reset},
-                prefix:keys.slice(0,nextKey), frame:history[position].frame, rng:history[position].rng, markers,
+                prefix:keys.slice(0,nextKey), frame:tip.frame, rng:tip.rng, markers,
                 keyBindings, lightState, booleanOptions,
                 reflections:env.captureReflections?.(), extensionIndex, last:extensionCalls[extensionIndex - 1]};
             if (exportedText && replayPoints.length && retainedSize([point, replayPoints[0]]) > exportBudget) return;
@@ -639,8 +641,41 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         return opened.program.resumeCommand();
     }
 
+    function previewInput(env,boundary) {
+        const base = !usesExtensions(), previous = pendingSpaces.at(-1)?.wait.message;
+        const wait = env.waitingForSpace || (base && env.promptAnswer
+            && (env.promptAnswer === 'y' ? disclosureAnswer
+                : (retry && previous || gameGlobals(env)('program_state').gameover) && decline));
+        if (!wait) return;
+        const startupMore = position < 0 && env.extensions.installed && !extensionCalls.length
+            && (wait.page || (env.savedExtensionState && wait.message));
+        // Repeat and extended commands use the same single-page inventory window.
+        const inventory = retry && env.pickWindow !== undefined
+            && env.pickWindow === gameGlobals(env)('gc').cached_pickinv_win;
+        if ((!retry || env.filePagerDepth || wait === decline || wait.page || inventory || (wait.message && base))
+            && pendingSpaces.length < (wait.page?.file ? 16
+                : wait === disclosureAnswer || pendingSpaces.some(p => p.wait === disclosureAnswer) ? 24 : 8)
+            // A module waiting on its own prompt still needs the player's actual response.
+            && (base || startupMore || (position >= 0 && branchStart === null
+                && (inventory || wait.message || (previous && wait.page?.file === false))
+                && extensionCalls.every(entry => Object.hasOwn(entry,'value'))))) {
+            phase = 'prompt';
+            if (storage && files === undefined) files = snapshotFiles();
+            if (wait.page) env.pendingTextPage = wait.page;
+            const kind = inventory ? 'inventory' : base && wait !== disclosureAnswer && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
+            // A player may skip arrival messages but read a travel prompt. Keep
+            // separate hints by the first input of the command that opened them.
+            const group = kind === 'message' ? keys[history[position]?.end] ?? kind : kind;
+            const predicted = dismissals[group] ?? wait.previewKey;
+            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary, kind, group, predicted,
+                endgameMenu: kind === 'menu' && !!gameGlobals(env)('program_state').gameover });
+            phase = 'terminal';
+            keys += predicted;
+        }
+    }
+
     function readKey(isCommand) {
-        const env = opened.program.environment;
+        const { environment: env, terminal } = opened.program;
         // Keep a starting point when replaying to export or resume a restored command.
         const replaying = !retry && nextKey >= history[0]?.end
             && (phase === 'command' || (checkedRead?.park && nextKey < checkedRead.offset));
@@ -649,47 +684,22 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             throw historicalCommand;
         }
         if (nextKey === keys.length) rebuildingScope = false;
-        opened.program.environment.resumingInputRead = false;
+        env.resumingInputRead = false;
         if (checkedRead && nextKey === (checkedRead.offset ?? keys.length - 1)) {
-            const frame = opened.program.terminal.frames.at(-1);
-            const matches = matchesBoundary(checkedRead, isCommand, frame, opened.program.environment.state('rnd').rng_call_count);
+            const frame = terminal.frames.at(-1);
+            const matches = matchesBoundary(checkedRead, isCommand, frame, env.state('rnd').rng_call_count);
             const { park, optional } = checkedRead;
             checkedRead = undefined;
             if (!matches) alternateRuntime = undefined;
             if (!matches && !optional) throw retryFromLaunch;
             if (matches && park) {
-                drainRngLog(opened.program.environment.filesystem);
+                drainRngLog(env.filesystem);
                 throw reachedRestoredCommand;
             }
         }
         const boundary = nextKey === keys.length && { inputEnd: nextKey, command: isCommand,
-            frame: opened.program.terminal.frames.at(-1), rng: env.state('rnd').rng_call_count };
-        const wait = env.waitingForSpace || (boundary && env.promptAnswer && !usesExtensions()
-            && (env.promptAnswer === 'y' ? disclosureAnswer
-                : (retry && pendingSpaces.at(-1)?.wait.message || gameGlobals(env)('program_state','struct sinfo').gameover) && decline));
-        const startupMore = position < 0 && env.extensions.installed && !extensionCalls.length
-            && (env.waitingForSpace?.page || (env.savedExtensionState && env.waitingForSpace?.message));
-        // Repeat and extended commands use the same single-page inventory window.
-        const inventory = boundary && retry && env.pickWindow !== undefined
-            && env.pickWindow === gameGlobals(env)('gc').cached_pickinv_win;
-        if (nextKey === keys.length && !isCommand && !insideEditor
-            && allowPreview && (!retry || env.filePagerDepth || wait === decline || wait?.page || inventory || (wait?.message && !usesExtensions()))
-            && wait && !rebuildSave && pendingSpaces.length < (wait.page?.file ? 16
-                : wait === disclosureAnswer || pendingSpaces.some(p => p.wait === disclosureAnswer) ? 24 : 8)
-            // A module waiting on its own prompt still needs the player's actual response.
-            && (!usesExtensions() || startupMore || (position >= 0 && branchStart === null
-                && (inventory || env.waitingForSpace.message || (pendingSpaces.at(-1)?.wait.message && env.waitingForSpace.page?.file === false))
-                && extensionCalls.every(entry => Object.hasOwn(entry,'value'))))) {
-            phase = 'prompt';
-            if (storage && files === undefined) files = snapshotFiles();
-            if (wait.page) env.pendingTextPage = wait.page;
-            const kind = inventory ? 'inventory' : wait !== disclosureAnswer && !usesExtensions() && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
-            const predicted = dismissals[kind] ?? wait.previewKey;
-            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, read:boundary, kind, predicted,
-                endgameMenu: kind === 'menu' && !!gameGlobals(env)('program_state','struct sinfo').gameover });
-            phase = 'terminal';
-            keys += predicted;
-        }
+            frame: terminal.frames.at(-1), rng: env.state('rnd').rng_call_count };
+        if (boundary && !isCommand && !insideEditor && allowPreview && !rebuildSave) previewInput(env,boundary);
         if (nextKey === keys.length) {
             delete waiting.travelCursor;
             lastRead = boundary;
@@ -697,11 +707,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             throw waiting;
         }
         // Only draws made after the accepted key belong to its observation.
-        drainRngLog(opened.program.environment.filesystem);
+        drainRngLog(env.filesystem);
         // A provisional branch supersedes marks from the abandoned future.
         const newBranch = branchStart !== null && nextKey >= branchStart;
-        if (newBranch ? nextKey === branchStart : conductMarks.has(nextKey)) opened.program.environment.undoConduct++;
-        opened.program.terminal.frames.length = 0;
+        if (newBranch ? nextKey === branchStart : conductMarks.has(nextKey)) env.undoConduct++;
+        terminal.frames.length = 0;
         return recorderKey(keys.charCodeAt(nextKey++));
     }
 
@@ -754,7 +764,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         if (rebuildSave) replayPoints = [];
         const restoredPrompt = !knownSelection && replayPoints.length && opened && lastRead && !lastRead.command
             && ((waiting.travelCursor && lastRead.inputEnd === keys.length - 1)
-                || (nextKey === keys.length - 1 && gameGlobals(opened.program.environment)('program_state','struct sinfo').gameover));
+                || (nextKey === keys.length - 1 && gameGlobals(opened.program.environment)('program_state').gameover));
         // A provisional branch can need its own redo runtime. Drop the extra module tip before launching another game.
         if (alternateRuntime?.navigationOnly || (alternateRuntime?.scope && redoRuntime?.opened && alternateRuntime.opened !== redoRuntime.opened))
             alternateRuntime = undefined;
@@ -923,7 +933,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     alteredAllocationLayout = true;
                     retryOffset = nextKey;
                     retryExtensionIndex = extensionIndex;
-                    rememberCommand(history[position]);
+                    rememberCommand(point);
                 }
                 status = resumeCommand();
             } else {
@@ -1098,37 +1108,38 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     savedCount = tipCounts.frames.has(prefix);
                 }
                 if (pendingSpaces.length) {
-                    const head = pendingSpaces[0], offset = keys.length - pendingSpaces.length;
-                    const stays = (key === '>' && head.wait.nextPageStays) || (key === '.' && head.wait.selectAllStays);
-                    if (stays || head.wait.rejects?.(recorderKey(key.charCodeAt(0)))) {
-                        if (!stays) head.wait.ring();
+                    const {wait, kind, group, predicted, read, observation, endgameMenu} = pendingSpaces[0];
+                    const offset = keys.length - pendingSpaces.length, code = recorderKey(key.charCodeAt(0));
+                    const stays = (key === '>' && wait.nextPageStays) || (key === '.' && wait.selectAllStays);
+                    if (stays || wait.rejects?.(code)) {
+                        if (!stays) wait.ring();
                         keys = keys.slice(0,offset) + key + keys.slice(offset);
                         nextKey++;
-                        return {...head.observation,rng:[],animationFrames:[]};
+                        return {...observation,rng:[],animationFrames:[]};
                     }
-                    const code = recorderKey(key.charCodeAt(0));
-                    if (head.wait === disclosureAnswer && 'ynYN \n'.includes(String.fromCharCode(code)))
-                        disclosureAnswer.previewKey = String.fromCharCode(code);
-                    if (head.kind && (code === 10 || code === 27 || code === 32))
-                        dismissals[head.kind] = code === 27 || head.kind === 'inventory' ? String.fromCharCode(code) : undefined;
-                    const defaultPrediction = head.predicted === head.wait.previewKey;
+                    const response = String.fromCharCode(code);
+                    if (wait === disclosureAnswer && 'ynYN \n'.includes(response))
+                        disclosureAnswer.previewKey = response;
+                    if (kind && (code === 10 || code === 27 || code === 32))
+                        dismissals[group] = code === 27 || kind === 'inventory' ? response : undefined;
+                    const defaultPrediction = predicted === wait.previewKey;
                     // The unobserved cancellation flag belonged to a now-destroyed
                     // read-only window. Preserve the actual tty response and input tape.
                     const closedPage = defaultPrediction && pendingSpaces.length === 1 && pendingPhase === 'command'
-                        && head.wait.page?.destroyed && (code === 10 || code === 27) && head.wait.acknowledge(code);
+                        && wait.page?.destroyed && (code === 10 || code === 27) && wait.acknowledge(code);
                     // The file reader only tests for Escape between pages. The next
                     // wait in that window resets morc before reading another key.
-                    const page = head.wait.page;
+                    const page = wait.page;
                     const pageReturn = defaultPrediction && code === 10 && page?.file && page.destroyed === undefined
                         && pendingSpaces[1]?.wait.page?.window === page.window;
                     // The next message or endgame text page resets morc. At a map cursor, retain the actual menu key.
                     const cursorAfterMenu = pendingSpaces.length === 1 && pendingPhase === 'prompt' && !!waiting.travelCursor;
                     const menuSpace = defaultPrediction && code === 32 && (pendingSpaces[1]?.wait.message || cursorAfterMenu
-                        || (head.endgameMenu && pendingSpaces[1]?.wait.page?.file === false))
-                        && head.wait.acceptMenuSpace?.(cursorAfterMenu);
-                    const acknowledged = menuSpace || pageReturn || (defaultPrediction && head.wait.acceptMessageReturn?.(code));
-                    const sameKey = code === head.predicted.charCodeAt(0);
-                    if ((sameKey && key !== head.predicted) || closedPage || acknowledged) {
+                        || (endgameMenu && pendingSpaces[1]?.wait.page?.file === false))
+                        && wait.acceptMenuSpace?.(cursorAfterMenu);
+                    const acknowledged = menuSpace || pageReturn || (defaultPrediction && wait.acceptMessageReturn?.(code));
+                    const sameKey = code === predicted.charCodeAt(0);
+                    if ((sameKey && key !== predicted) || closedPage || acknowledged) {
                         keys = keys.slice(0,offset) + key + keys.slice(offset+1);
                     }
                     if (sameKey || closedPage || acknowledged) {
@@ -1155,17 +1166,17 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         phase = pendingPhase;
                         return observationAtBoundary();
                     }
-                    if ((page || head.kind === 'inventory' || head.kind === 'message' || head.wait === decline) && retryOffset <= offset && rewindCommand(true)) {
+                    if ((page || kind === 'inventory' || kind === 'message' || wait === decline) && retryOffset <= offset && rewindCommand(true)) {
                         keys = keys.slice(0,offset) + key;
                         pendingSpaces.length = 0;
                         pendingPhase = undefined;
-                        checkedRead = head.read;
+                        checkedRead = read;
                         files = undefined;
                         return advance(true);
                     }
                     if (replayPoints.length && position === history.length - 1
-                        && (head.wait === disclosureAnswer || head.kind === 'message' || head.endgameMenu || (!knownSelection && cursorAfterMenu)))
-                        discardedPrompt = { ...head.read, offset };
+                        && (!knownSelection || wait === disclosureAnswer || kind === 'message' || endgameMenu))
+                        discardedPrompt = { ...read, offset };
                     discardPending();
                     phase = 'prompt';
                 }

@@ -23,8 +23,6 @@ function checkLanding(at) {
         at[0] >= 1 && at[0] < 80 && at[1] >= 0 && at[1] < 21)) throw TypeError('Invalid transfer landing');
 }
 
-export const pendingTransferExtension = 'org.nethack.pending-hero-transfer';
-
 const sameLevel = (a,b) => a.dnum === b.dnum && a.dlevel === b.dlevel;
 
 export function readPendingTransfer(env) {
@@ -36,7 +34,7 @@ export function readPendingTransfer(env) {
 
 export function installPendingTransfer(env, saved) {
     const {place, at, message} = saved;
-    const G = gameGlobals(env), {uz, utolev} = G('u','struct you');
+    const G = gameGlobals(env), {uz, utolev} = G('u');
     if (!env.extensions?.installed || place !== `dungeon:${utolev.dnum}:${utolev.dlevel}` || sameLevel(uz, utolev)
         || (message !== undefined && (typeof message !== 'string' || message.includes('\0')))
         || Object.keys(saved).some(key => !['place', 'at', 'message'].includes(key)))
@@ -49,7 +47,7 @@ export function installPendingTransfer(env, saved) {
 
 export function extensionTransfer(env) {
     const G = gameGlobals(env), views = createNativeRecordViews(env);
-    const hero = G('u', 'struct you');
+    const hero = G('u');
     const call = (name, ...args) => env.resolve(name)(...args);
     function transfer(owner, id, message, at) {
         const dest = resolvePlace(env,owner,id);

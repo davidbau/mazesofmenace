@@ -2,14 +2,23 @@ export const monsterEffects = {
     'monster.transfer': 'monsterTransfer', 'monster.remove': 'monsterRemove', 'monster.flee': 'monsterFlee', 'monster.stow': 'monsterStow',
     'monster.create': 'createMonster', 'monster.take': 'monsterTake', 'monster.name': 'monsterName', 'monster.anger': 'monsterAnger',
 };
-const replayableMonsterEffects = new Set(Object.values(monsterEffects));
 
 export const recordedAsyncActions = ['step', 'shove', 'hurtle', 'moveObject', 'transfer', 'sendObject', 'consume', 'createObject', 'setLock', 'teleport', 'pline', 'yn', 'passage', 'map.reflect', 'map.unreflect',
     'map.canSee', 'map.setDescription', 'map.setStructure', 'map.setTerrain', 'map.reveal', 'des.trap', ...Object.keys(monsterEffects)];
 
+const replayable = new Set(['stateWrite','rn2','displayRn2','permuteRectangles','markPrize','trap',
+    ...Object.values(monsterEffects), ...recordedAsyncActions]);
+
 export function canReplayEffect(op) {
-    return !op.failed && (op.name === 'stateWrite' || op.name === 'rn2' || op.name === 'displayRn2' || op.name === 'permuteRectangles' || op.name === 'markPrize'
-        || op.name === 'trap' || replayableMonsterEffects.has(op.name) || recordedAsyncActions.includes(op.name) || recordedAsyncActions.includes('map.' + op.name));
+    return !op.failed && (replayable.has(op.name) || replayable.has('map.' + op.name));
+}
+
+// Module state is already a private JSON copy. Keep scalar types, and
+// distinguish literal strings from serialized objects and arrays.
+function stateValue(value) {
+    if (typeof value === 'string') return ':' + value;
+    if (!value || typeof value !== 'object') return value;
+    return Array.isArray(value) && !value.length ? '[]' : JSON.stringify(value);
 }
 
 const squareArguments = new Array(80 * 21).fill(undefined);
@@ -26,7 +35,8 @@ export function callbackArguments(args) {
 // private JS variables. Record the inputs of flat event handlers so
 // a fresh installation can reconstruct those variables without running NetHack.
 export function createCallbackHistory() {
-    let bytes = 0, active, paused, previous = Object.create(null);
+    const dictionary = () => Object.create(null);
+    let bytes = 0, active, paused, previous = dictionary();
     const samples = new Map();
     const limit = 4 * 1024 * 1024;
     function charge(size) {
@@ -76,21 +86,23 @@ export function createCallbackHistory() {
         }
     }
     function discard() {
-        if (active) delete active.callback;
+        delete active?.callback;
         active = undefined;
         paused = false;
     }
     return {
-        // Exhaustion cleared both lookup tables. A fork can retain the charged
-        // prefix without paying for callbacks in its discarded future.
+        // Keep reusable map scans until the discarded charge exceeds free space.
+        // Redo can also return to a larger prefix after a cache reset.
         resumeBudget(prior) {
-            if (!previous) {
-                bytes = prior?.callback.bytes ?? 0;
-                previous = Object.create(null);
-            }
+            if (active) return;
+            const retained = prior?.callback.bytes ?? 0;
+            if (retained <= bytes && bytes - retained <= limit - bytes) return;
+            bytes = retained;
+            previous = dictionary();
+            samples.clear();
         },
         begin(entry, payload) {
-            if (active) { discard(); return; }
+            if (active) return discard();
             if (entry.callback === false || bytes > limit) return;
             let size;
             try { size = typeof payload === 'string' ? payload.length : JSON.stringify(payload)?.length ?? 0; }
@@ -107,17 +119,18 @@ export function createCallbackHistory() {
         get recording() { return !paused && active?.callback; },
         host(id, method, args, value, promised) {
             if (!active || paused) return;
-            if (value && typeof value.then === 'function') { discard(); return; }
+            if (value && typeof value.then === 'function') return discard();
             try { this.note(id, method, callbackArguments(args), value, promised); }
             catch { discard(); }
         },
         note(id, method, key, value, promised) {
             if (!active || paused) return;
-            if (typeof key !== 'string') { discard(); return; }
+            if (typeof key !== 'string') return discard();
             let text;
-            if (method === 'objects_at' && Array.isArray(value) && !value.length && !('toJSON' in value)) text = '[]';
+            if (method === 'get' || method === 'set') text = stateValue(value);
+            else if (method === 'objects_at' && Array.isArray(value) && !value.length && !('toJSON' in value)) text = '[]';
             // extension-game.hero builds JSON scalars and a flat inventory before the module sees them.
-            else if (method !== 'get' && method !== 'set' && method !== 'hero' && value !== undefined) {
+            else if (method !== 'hero' && value !== undefined) {
                 // A JSON replay must preserve every own property and number.
                 let safe = true;
                 text = JSON.stringify(value, (name, field) => {
@@ -125,18 +138,20 @@ export function createCallbackHistory() {
                         && (!Number.isFinite(field) || Object.is(field, -0))) safe = false;
                     return field;
                 });
-                if (!safe) { discard(); return; }
+                if (!safe) return discard();
             } else text = JSON.stringify(value);
-            // Map scans often ask the same question of every square each turn.
-            // Keep the latest answer per method and argument list.
-            const methods = previous[id] ??= Object.create(null);
-            const answers = methods[method] ??= Object.create(null);
-            let call = answers[key];
-            if (call && call.text === text && call.promised === promised) {
+            // Floor scans have many coordinates with the same contents.
+            // State and hero calls typically have a stable key and changing answers.
+            const [group, index] = method === 'objects_at' ? [text, key] : [key, text];
+            const table = (previous[id] ??= dictionary())[method] ??= dictionary();
+            const bucket = table[group] ??= new Map();
+            let call = bucket.get(index);
+            if (call && call.promised === promised) {
                 if (!charge(8)) return;
             } else {
-                if (!charge(100 + 2 * (id.length + method.length + key.length + (text?.length ?? 0)))) return;
-                answers[key] = call = {id, method, key, text, promised};
+                // Include the map on its first insertion.
+                if (!charge((bucket.size ? 100 : 300) + 2 * (id.length + method.length + key.length + (text?.length ?? 0)))) return;
+                bucket.set(index, call = {id, method, key, text, promised});
             }
             active.callback.calls.push(call);
         }
@@ -150,21 +165,6 @@ export function callbackPlayback() {
         invalid = true;
         throw Error('Callback requires native replay');
     };
-    function decode(call, method, value) {
-        // hero() contains scalar fields and an inventory of flat object views.
-        if (method === 'hero') {
-            if (heroCall !== call) {
-                hero = JSON.parse(call.text);
-                heroCall = call;
-            }
-            return {...hero, inventory: hero.inventory.map(item => ({...item}))};
-        }
-        if (method !== 'get' && method !== 'set') {
-            const result = call.text === undefined ? undefined : call.text === '[]' ? [] : JSON.parse(call.text);
-            return call.promised ? Promise.resolve(result) : result;
-        }
-        if (JSON.stringify(value) !== call.text) unsupported();
-    }
     return {
         unsupported,
         start(entry) { ({calls, shared} = entry.callback); index = cursor = end = 0; },
@@ -177,8 +177,23 @@ export function callbackPlayback() {
             if (index < end) call = shared.calls[index + shared.offset];
             index++;
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
-            if (call.text === '[]' && !call.promised && method === 'objects_at') return [];
-            return decode(call, method, value);
+            const text = call.text;
+            if (text === '[]' && !call.promised && method === 'objects_at') return [];
+            // hero() contains scalar fields and an inventory of flat object views.
+            if (method === 'hero') {
+                if (heroCall !== call) {
+                    hero = JSON.parse(text);
+                    heroCall = call;
+                }
+                return {...hero, inventory: hero.inventory.map(item => ({...item}))};
+            }
+            if (method === 'get' || method === 'set') {
+                // State values are already private JSON copies.
+                if (stateValue(value) !== text) unsupported();
+                return;
+            }
+            const result = text && JSON.parse(text);
+            return call.promised ? Promise.resolve(result) : result;
         },
         finish() { if (invalid || index < end || cursor !== calls.length) unsupported(); }
     };

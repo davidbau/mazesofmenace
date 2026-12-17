@@ -187,10 +187,15 @@ export function bindNativeTermcap(services,layout,memory) {
         environment=env;
         native=source;
         // The recorder discards stdout. Keep the native shadow color conversions and resets.
-        services.moduleKey.drawBasicGlyph = (ch,color) => {
-            if (!services.shadowColorsOnly) return false;
-            source.nomux_putch(ch & 127, color === env.CLR_BLACK && env.iflags.wc2_darkgray ? 8 : color);
-            if (env.nomux_fg_cur !== 7 || env.nomux_attr_cur) source.term_end_color();
+        services.moduleKey.drawBasicGlyph = (tty, display, ch, color, flags, frame, previous) => {
+            // The unexplored flag (2048) alone adds no tty attributes.
+            if (!services.shadowColorsOnly || (flags && flags !== 2048) || color >= 16
+                || frame !== tty.NO_COLOR || previous !== frame || display.framecolor !== frame
+                || !!tty.GFlag !== !!(ch & 128) || tty.HE_resets_AS || tty.currentGraphicsHandling() === tty.H_UTF8)
+                return false;
+            const fg = color === tty.NO_COLOR ? undefined : color === env.CLR_BLACK && env.iflags.wc2_darkgray ? 8 : color;
+            source.nomux_putch(ch & 127, fg, display);
+            if (fg != null && (env.nomux_fg_cur !== 7 || env.nomux_attr_cur)) source.term_end_color();
             return true;
         };
     }

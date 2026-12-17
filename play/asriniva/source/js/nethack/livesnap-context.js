@@ -1,15 +1,8 @@
+import * as snap from './livesnap-extensions.js';
 import { commandName, commandLookup } from './livesnap-options.js';
-import { invalidState, decodeNativeText, encodeNativeText, enumKey, enums, gameGlobals } from './livesnap-state.js';
+import { engravingTypes, scalars, invalidState, portableText, encodeNativeText, enumIndex, enumKey, enums, gameGlobals } from './livesnap-state.js';
 import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
-import { hungerCategories, scalars } from './livesnap-hero.js';
-
-export const tutorialAlignmentCache = 'org.nethack.tutorial-alignment-cache';
-export const extendedPromptKey='org.nethack.extended-prompt-key';
-export const trapSettingExtension = 'org.nethack.trap-setting';
-export const travelCursorExtension = 'org.nethack.travel-cursor';
-
-export const engravingCommandBytes = 'org.nethack.engraving-command-bytes';
-export const terrainBuilderExtension = 'org.nethack.terrain-placement';
+import { hungerCategories } from './livesnap-hero.js';
 
 function travelCursorFromHistory(context, history, env, move, presentation) {
     if (context.travel || context.rememberedTravelTarget || context.runMode==='automatic travel') return false;
@@ -19,10 +12,10 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
     const pending=history.pendingMessage, travel=repeat?.[0]?.command==='travel';
     const question='Where do you want to travel to?', answer='You are already here.';
     const hidden=text=>env.resolve('msgtype_type')(env.services.literal(text),0)===2;
-    const autoDescribe=travel && gameGlobals(env)('iflags','struct instance_flags').autodescribe;
+    const autoDescribe=travel && gameGlobals(env)('iflags').autodescribe;
     if (travel && hidden(answer) && hidden(question)) {
         // Moving the cursor replaces the top line even if an earlier trip cleared the pending message.
-        const G=gameGlobals(env), u=G('u','struct you');
+        const G=gameGlobals(env), u=G('u');
         if (autoDescribe) {
             if (!presentation) return !!pending;
             const line=presentation.messageWindow.currentMessages?.at(-1)?.trimEnd();
@@ -53,7 +46,7 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
                 if (age===utcnt) {
                     // A blocked final step resets the previous position but retains
                     // a direction. Picking the starting square sets no direction.
-                    const u=gameGlobals(env)('u','struct you');
+                    const u=gameGlobals(env)('u');
                     return !u.dx && !u.dy && u.ux===u.ux0 && u.uy===u.uy0;
                 }
                 const at=(utpnt+size-age)%size, before=utrack[(at+size-1)%size], after=utrack[at];
@@ -79,10 +72,38 @@ function terrainDefaults(dungeon,level,G) {
         const flags=G('svl').level.flags;
         initialized=!!(flags.is_maze_lev || flags.is_cavernous_lev);
     }
-    return {initialized,icedPools:quest && enumKey('role',G('flags','struct flag').initrole)==='valkyrie'};
+    return {initialized,icedPools:quest && enumKey('role',G('flags').initrole)==='valkyrie'};
 }
 
-function transferContextFields(G,c,s,writing) {
+const id=value=>value?Number(value.split(':').at(-1)):0;
+function transferContextFields(env,G,c,s,writing) {
+    scalars(G('gb'),s,'lastBoulderPushMessageMove:$bldrpushtime',writing);
+    scalars(G('gn'),s,'lastMonsterCombatNoiseMove:$noisetime',writing);
+    scalars(G('gw'),s,'lastWarningWailMove:$wailmsg',writing);
+    scalars(G('gf'),s,'lastShopkeeperFollowMessageMove:$followmsg lastMonsterCombatNoiseWasFar:?far_noise',writing);
+    scalars(G('gd'),s,'lastMonsterCorpseDestroyed:?disintegested',writing);
+    scalars(G('iflags'),s,'deferredDecorPending:?defer_decor',writing);
+    const a=c.achieveo, tracking=s.achievementTracking;
+    scalars(a,tracking,'minetownReached:?minetn_reached',writing);
+    for(const [key,field,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],
+            ['castle','castle_prize_old','castle_prize_otyp']]){
+        const prize=key+'Prize',kind=prize+'Type';
+        if(writing){
+            a[field]=id(tracking[prize]);
+            if(!a[field] && tracking[kind]!=null)throw TypeError('Livesnap '+key+' prize type without an object identity');
+            a[type]=a[field]?typeIndex(env,'object',tracking[kind]):0;
+        }else if(a[field]){
+            tracking[prize]='object:'+a[field];
+            tracking[kind]=typeKey(env,'object',a[type]);
+        }
+    }
+    for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
+        if(writing)c.warntype[field]=(s.warningTarget[key]??[]).reduce((mask,k)=>mask|BigInt(enumIndex('migrationTrait',k)),0n);
+        else{
+            const traits=enums.migrationTrait.filter(row=>c.warntype[field]&BigInt(row.cValue));
+            if(traits.length)s.warningTarget[key]=traits.map(row=>row.key);
+        }
+    }
     scalars(c,s,'wizardCount:no_of_wizards mysteriousForceCounter:mysteryforce randomizedEscapeIntroducer:rndencode warningLevel:warnlevel '
         + 'nextAttributeCheckMove:$next_attrib_check nextClairvoyanceMove:$seer_turn lastSnickersneeMove:$snickersnee_turn lastStethoscopeMove:$stethoscope_seq tipsShown:$tips '
         + 'travel:?travel firstTravelStep:?travel1 forceFight:?forcefight suppressPickup:?nopick madeAmulet:?made_amulet monstersMoving:?mon_moving '
@@ -102,26 +123,21 @@ function transferContextFields(G,c,s,writing) {
 export function readContext(env, extensions = {}, history, dungeon, globalEntities, presentation) {
     const G=gameGlobals(env);
     const initiator=G('gc').Cmd.extcmd_char&255;
-    if(initiator!==env.promptKey())extensions[extendedPromptKey]={byte:initiator};
+    if(initiator!==env.promptKey())extensions[snap.promptKey]={byte:initiator};
     const c=G('svc').context, b=G('gb'), text=p=>env.memory.readString(Number(p.address??p));
     const coord=p=>[p.x,p.y], dig=c.digging, meal=c.victual, engr=c.engraving;
-    const activeLevel='level:'+env.resolve('ledger_no')(G('u','struct you').uz.address);
+    const activeLevel='level:'+env.resolve('ledger_no')(G('u').uz.address);
     const engravingText = text(engr.text);
     const out={jingle:text(c.jingle),heroMovesThisCycle:true,
         digging:{position:coord(dig.pos)},tin:{},spellbook:{},meal:{},takeoff:{verb:text(c.takeoff.disrobing)},
-        engraving:{text:decodeNativeText(engravingText),type:['none','dust','engraving','burn','mark','blood','headstone'][engr.type],
+        engraving:{text:portableText(engravingText,bytes => extensions[snap.stylusBytes]={bytes}),type:engravingTypes[engr.type],
             position:coord(engr.pos),nextCharacterIndex:engr.nextc?Number(engr.nextc)-engr.text.address:0},
         warningTarget:{},polearm:{},splitObjects:{},tribute:{},novel:{passageCount:c.novel.count},achievementTracking:{},
         lifeLists:{},
-        lastBoulderPushMessageMove:String(b.bldrpushtime),lastMonsterCombatNoiseMove:String(G('gn').noisetime),
-        lastWarningWailMove:String(G('gw').wailmsg),lastShopkeeperFollowMessageMove:String(G('gf').followmsg),
         lastHitPosition:coord(b.bhitpos),inventoryLetterCursor:G('gl').lastinvnr};
-    if (out.engraving.text.includes('\uFFFD') && encodeNativeText(out.engraving.text) !== engravingText)
-        extensions[engravingCommandBytes] = {bytes:Array.from(engravingText, ch => ch.charCodeAt(0))};
-    transferContextFields(G,c,out,false);
-    const iFlags=G('iflags','struct instance_flags');
+    transferContextFields(env,G,c,out,false);
+    const iFlags=G('iflags');
     if(iFlags.travelcc.x)out.rememberedTravelTarget=coord(iFlags.travelcc);
-    if(iFlags.defer_decor)out.deferredDecorPending=true;
     if(G('gd').did_nothing_flag)out.unsafeWaitWarningCount=G('gd').did_nothing_flag;
     if(G('ga').already_found_flag)out.unsafeSearchWarningCount=G('ga').already_found_flag;
     const pickMove=env.ctypes.load('long',env.requireGlobal('shk.pick_pick.pickmovetime'));
@@ -129,7 +145,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
     const selection=env.start('monster-selection').environment;
     const move=G('svm').moves, cached=selection.oldmoves;
     if(cached>0n && (cached>=move || (G('gg').gmst_stored && cached>=G('gg').gmst_moves))){
-        const target=cached===move ? out : (extensions[tutorialAlignmentCache]={});
+        const target=cached===move ? out : (extensions[snap.alignmentCache]={});
         target.monsterAlignmentCacheMove=String(cached);
         if(selection.lev)target.monsterAlignmentCacheSpecialLevel='level:'+env.resolve('ledger_no')(selection.lev.dlevel.address);
     }
@@ -178,25 +194,12 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
             }
         }
     }
-    for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
-        const traits=enums.migrationTrait.filter(row=>c.warntype[field]&BigInt(row.cValue));
-        if(traits.length)out.warningTarget[key]=traits.map(row=>row.key);
-    }
     if(c.warntype.species)out.warningTarget.species=typeKey(env,'monster',c.warntype.speciesidx);
     if(c.objsplit.parent_oid)out.splitObjects.parent='object:'+c.objsplit.parent_oid;
     if(c.objsplit.child_oid)out.splitObjects.child='object:'+c.objsplit.child_oid;
     if(c.novel.id)out.novel.object='object:'+c.novel.id;
     if(c.novel.count)out.novel.passageIndices=Array.from(c.novel.pasg).slice(0,c.novel.count);
     if(b.bldrpush_oid)out.lastPushedBoulder='object:'+b.bldrpush_oid;
-    if(G('gd').disintegested)out.lastMonsterCorpseDestroyed=true;
-    if(G('gf').far_noise)out.lastMonsterCombatNoiseWasFar=true;
-    if(c.achieveo.minetn_reached)out.achievementTracking.minetownReached=true;
-    for(const [k,id,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],['castle','castle_prize_old','castle_prize_otyp']]){
-        if(c.achieveo[id]){
-            out.achievementTracking[k+'Prize']='object:'+c.achieveo[id];
-            out.achievementTracking[k+'PrizeType']=env.extensionTypes?.find('object',c.achieveo[type])?.key ?? enumKey('object',c.achieveo[type]);
-        }
-    }
     const queue=env.repeatCommandEntries()?.slice()??[];
     for(let p=G('gc').command_queue[1];p;p=p.next)queue.push(p);
     if(queue.length)out.repeatCommand=queue.map(p=>{
@@ -215,30 +218,29 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
         const icedPools=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]);
         const defaults=terrainDefaults(dungeon,activeLevel,G);
         if(initialized!==defaults.initialized || icedPools!==defaults.icedPools)
-            extensions[terrainBuilderExtension]={initialized,icedPools};
+            extensions[snap.terrain]={initialized,icedPools};
     }
     const active=Boolean(iFlags.getloc_travelmode);
-    if(history && active!==travelCursorFromHistory(out,history,env,move,presentation))extensions[travelCursorExtension]={active};
+    if(history && active!==travelCursorFromHistory(out,history,env,move,presentation))extensions[snap.travelCursor]={active};
     return out;
 }
 
 export function writeContext(env, global, entities, presentation) {
     const {commandContext:s,history,extensions={}}=global;
     const G=gameGlobals(env),c=G('svc').context,b=G('gb');
-    G('gc').Cmd.extcmd_char=extensions[extendedPromptKey]?.byte??env.promptKey();
-    transferContextFields(G,c,s,true);
-    const id=value=>value?Number(value.split(':').at(-1)):0;
+    G('gc').Cmd.extcmd_char=extensions[snap.promptKey]?.byte??env.promptKey();
+    transferContextFields(env,G,c,s,true);
     G('gd').did_nothing_flag=s.unsafeWaitWarningCount??0;
     G('ga').already_found_flag=s.unsafeSearchWarningCount??0;
     if(BigInt(s.lastShopkeeperPickComplaintMove??0)){
         // SHK initializes its statics on first use. A room lookup does no gameplay work.
-        const hero=G('u','struct you');
+        const hero=G('u');
         env.resolve('inside_shop')(hero.ux,hero.uy);
         env.ctypes.store('long',env.requireGlobal('shk.pick_pick.pickmovetime'),BigInt(s.lastShopkeeperPickComplaintMove));
     }
     env.savedMealHunger=s.savedMealHungerCategory==null?null:hungerCategories.indexOf(s.savedMealHungerCategory);
     const selection=env.start('monster-selection').environment;
-    const historicalCache=extensions[tutorialAlignmentCache], cache=historicalCache??s, cachedMove=BigInt(cache.monsterAlignmentCacheMove??0);
+    const historicalCache=extensions[snap.alignmentCache], cache=historicalCache??s, cachedMove=BigInt(cache.monsterAlignmentCacheMove??0);
     selection.oldmoves=historicalCache || cachedMove===G('svm').moves ? cachedMove : 0n;
     selection.lev=0;
     if(selection.oldmoves && cache.monsterAlignmentCacheSpecialLevel){
@@ -278,7 +280,7 @@ export function writeContext(env, global, entities, presentation) {
     lock.magic_key=Number(!!attempt?.magicKey);
     lock.picktyp=attempt?.method.kind==='picking'?typeIndex(env,'object',attempt.method.tool):
         Number(attempt?.method.force==='blade');
-    c.move=1;c.run=enums.commandRunMode.find(a=>a.key===(s.runMode??'none')).cValue;
+    c.move=1;c.run=enumIndex('commandRunMode',s.runMode??'none');
     c.current_fruit=id(s.currentFruit);c.startingpet_mid=id(s.startingPet);
     c.startingpet_typ=s.startingPetSpecies?typeIndex(env,'monster',s.startingPetSpecies):-1;
     if(s.jingle.includes('\0'))invalidState('jingle');
@@ -294,17 +296,14 @@ export function writeContext(env, global, entities, presentation) {
     env.memory.writeString(c.takeoff.disrobing.address,s.takeoff.verb);
     restoreTarget(c.victual,'piece',s.meal.object);
     const engr=c.engraving, e=s.engraving;
-    const bytes=nativeTextBytes(global,engravingCommandBytes,'engraving command bytes',e.text,engr.text.length) ?? encodeNativeText(e.text);
+    const bytes=nativeTextBytes(global,snap.stylusBytes,'engraving command bytes',e.text,engr.text.length) ?? encodeNativeText(e.text);
     if(bytes.length>=engr.text.length)throw Error('Livesnap engraving text exceeds its native field');
     if(bytes.includes('\0') || e.nextCharacterIndex>bytes.length)invalidState('engraving text or cursor');
     env.memory.writeString(engr.text.address,bytes);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
     engr.stylus=e.text && !e.stylus ? env.requireGlobal('hands_obj') : resolve('objects',e.stylus);
     env.engravingStylusAllocation=env.memory.live.get(engr.stylus?.address);
-    engr.type=['none','dust','engraving','burn','mark','blood','headstone'].indexOf(e.type);
+    engr.type=engravingTypes.indexOf(e.type);
     scalars(engr.pos,e.position,'0:x 1:y',true);
-    for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
-        c.warntype[field]=(s.warningTarget[key]??[]).reduce((mask,k)=>mask|BigInt(enums.migrationTrait.find(t=>t.key===k).cValue),0n);
-    }
     if(s.warningTarget.species){
         c.warntype.speciesidx=typeIndex(env,'monster',s.warningTarget.species);
         c.warntype.species=env.requireGlobal('mons')+c.warntype.speciesidx*env.ctypes.size('struct permonst');
@@ -319,21 +318,10 @@ export function writeContext(env, global, entities, presentation) {
         c.novel.pasg[i]=value;
         if(c.novel.pasg[i]!==value)throw Error('Livesnap novel passage index outside native range');
     });
-    c.achieveo.minetn_reached=Number(!!s.achievementTracking.minetownReached);
-    for(const [key,field,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],
-            ['castle','castle_prize_old','castle_prize_otyp']]){
-        c.achieveo[field]=id(s.achievementTracking[key+'Prize']);
-        const prizeType = s.achievementTracking[key+'PrizeType'];
-        if (!c.achieveo[field] && prizeType != null) throw TypeError('Livesnap '+key+' prize type without an object identity');
-        c.achieveo[type]=c.achieveo[field] ? typeIndex(env,'object',prizeType) : 0;
-    }
-    b.bldrpush_oid=id(s.lastPushedBoulder);b.bldrpushtime=BigInt(s.lastBoulderPushMessageMove);
-    G('gn').noisetime=BigInt(s.lastMonsterCombatNoiseMove);G('gf').far_noise=Number(!!s.lastMonsterCombatNoiseWasFar);
-    G('gw').wailmsg=BigInt(s.lastWarningWailMove);G('gf').followmsg=BigInt(s.lastShopkeeperFollowMessageMove);
-    G('gd').disintegested=Number(!!s.lastMonsterCorpseDestroyed);
+    b.bldrpush_oid=id(s.lastPushedBoulder);
     scalars(b.bhitpos,s.lastHitPosition??[0,0],'0:x 1:y',true);G('gl').lastinvnr=s.inventoryLetterCursor??51;
-    const iFlags=G('iflags','struct instance_flags');
-    const setting=extensions[trapSettingExtension];
+    const iFlags=G('iflags');
+    const setting=extensions[snap.trapSetting];
     if(setting){
         const trap=G('gt').trapinfo;
         trap.tobj=entities.objects.get(setting.object);
@@ -341,18 +329,17 @@ export function writeContext(env, global, entities, presentation) {
         trap.time_needed=setting.remainingTurns;
         trap.force_bungle=Number(setting.forceBungle);
     }
-    const terrain=extensions[terrainBuilderExtension]??terrainDefaults(global.dungeon,global.hero.level,G);
+    const terrain=extensions[snap.terrain]??terrainDefaults(global.dungeon,global.hero.level,G);
     env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]=Number(terrain.initialized);
     env.memory.HEAPU8[env.requireGlobal('sp_lev.icedpools')]=Number(terrain.icedPools);
-    iFlags.getloc_travelmode=Number(extensions[travelCursorExtension]?.active??travelCursorFromHistory(s,history,env,global.time.moves,presentation));
+    iFlags.getloc_travelmode=Number(extensions[snap.travelCursor]?.active??travelCursorFromHistory(s,history,env,global.time.moves,presentation));
     [iFlags.travelcc.x,iFlags.travelcc.y]=s.rememberedTravelTarget??[0,0];
     // #retravel checks travelcc but pathfinds with the hero's target.
     if(!s.travel && s.rememberedTravelTarget){
-        const hero=G('u','struct you');
+        const hero=G('u');
         [hero.tx,hero.ty]=s.rememberedTravelTarget;
     }
-    iFlags.defer_decor=Number(!!s.deferredDecorPending);
-    G('go').oldcap=enums.burden.find(row=>row.key===(s.lastReportedBurden??'unencumbered')).cIndex;
+    G('go').oldcap=enumIndex('burden',s.lastReportedBurden??'unencumbered');
     const call=(name,...args)=>env.resolve(name)(...args);
     call('cmdq_clear',1);
     const lookup=commandLookup(env);

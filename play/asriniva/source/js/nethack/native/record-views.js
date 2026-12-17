@@ -144,7 +144,7 @@ export function createNativeRecordViews(environment) {
         return field.ctype.replace(/\s+(\w+)$/, (suffix, word) => word === name ? '' : suffix);
     }
 
-    function sharedDescriptor(field, slot, declared, scalar) {
+    function sharedDescriptor(field, slots, declared, scalar) {
         const offset = field.offset;
         let result;
         if (field.bits !== undefined && field.shift + field.bits <= 32) {
@@ -190,6 +190,7 @@ export function createNativeRecordViews(environment) {
             };
         }
         if (!result && field.bits === undefined) {
+            const slot = slots.next++;
             if (field.record || scalar.includes('[') || isRecord(scalar)) {
                 const nested = field.record ?? scalar,
                     size = field.record ? definition(field.record).size : undefined;
@@ -214,7 +215,7 @@ export function createNativeRecordViews(environment) {
                     enumerable: true,
                     get() {
                         const raw = arena.pointer(this[storageAddress] + offset);
-                        if (!pointee) return raw;
+                        if (!pointee || !raw) return raw;
                         const cache = this[projectionCache],
                             old = cache[slot];
                         if (!old || old.raw !== raw || old.version !== owner.schemaVersion) {
@@ -358,12 +359,14 @@ export function createNativeRecordViews(environment) {
 
     function shape(row) {
         if (shapes.has(row.type)) return shapes.get(row.type);
-        const fields = Object.entries(row.fields).map(([name, field], slot) => {
+        // Bit fields and narrow scalars never index the projection cache.
+        const slots = { next: 0 };
+        const fields = Object.entries(row.fields).map(([name, field]) => {
             const declared = fieldDeclaration(name, field), scalar = ctypes.abiType(declared);
             return {
                 name,
                 field,
-                shared: sharedDescriptor(field, slot, declared, scalar),
+                shared: sharedDescriptor(field, slots, declared, scalar),
                 counted: field.bits === undefined && !field.record && !scalar.includes('[') && !
                     isRecord(scalar) && scalar !== 'float' && scalar !== 'double'
             };
@@ -469,6 +472,7 @@ export function createNativeRecordViews(environment) {
     }
     const result = {
         record,
+        allocate: (type, extra = 0) => record(type, memory.calloc(1, ctypes.size(type) + extra)),
         table,
         value,
         argument: record,

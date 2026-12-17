@@ -1,33 +1,33 @@
-import { reflectionBacking } from './livesnap-glyph.js';
-import { pendingRegionExtension, readPendingRegions, resolveRegionAttachments } from './livesnap-regions.js';
-import { readPendingTransfer, pendingTransferExtension } from './extension-travel.js';
+import * as snap from './livesnap-extensions.js';
+import { readPendingRegions, resolveRegionAttachments } from './livesnap-regions.js';
+import { readPendingTransfer } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
-import { readMapDescriptions,mapDescriptionExtension } from './map-descriptions.js';
+import { readMapDescriptions } from './map-descriptions.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
-import { emptyExtrasExtension, readEntities } from './livesnap-entities.js';
-import { decodeNativeText,delayedShapeChanges,enums,enumKey,gameGlobals,readRng } from './livesnap-state.js';
-import { overviewFallbackExtension, transferWorld } from './livesnap-world.js';
+import { readEntities } from './livesnap-entities.js';
+import { delayedShapeChanges,gameGlobals,readRng } from './livesnap-state.js';
+import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
-import { readContext, trapSettingExtension } from './livesnap-context.js';
-import { coveredBindingsExtension, menuToggles, configOptionsExtension, crashOptionsExtension, readCrashOptions, ttyOptionsExtension, mapOptionsExtension, readMapOptionState, readOptions, readWizardOptions, wizardOptionsExtension } from './livesnap-options.js';
+import { readContext } from './livesnap-context.js';
+import { menuToggles, readCrashOptions, readMapOptionState, readOptions, readWizardOptions, mapOptionFields } from './livesnap-options.js';
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
 const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
 const partRef=(id,format)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undefined) {
-    const G=gameGlobals(env), u=G('u','struct you'), ledger=Number(env.resolve('ledger_no')(u.uz.address));
+    const G=gameGlobals(env), u=G('u'), ledger=Number(env.resolve('ledger_no')(u.uz.address));
     const levelId='level:'+ledger;
     const identity={levelId,ledger,depth:Number(env.resolve('depth')(u.uz.address)),
         dungeon:env.memory.readString(G('svd').dungeons[u.uz.dnum].dname.address)};
     const level=readCurrentLevel(env,env.livesnapRuleset??defaultRuleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly,emptyEntityExtras});
     const descriptions=readMapDescriptions(env,levelId);
-    if(descriptions)(level.extensions??={})[mapDescriptionExtension]=descriptions;
+    if(descriptions)(level.extensions??={})[snap.descriptions]=descriptions;
     const queues=readQueues(env,levelId,data,levelOnly);
     Object.assign(level.entities,data.levelEntities);
     Object.assign(level.ordering,data.levelOrdering);
@@ -60,13 +60,12 @@ export function exportLivesnap(program,config,options) {
 
 export function serializeLivesnap(program,config,{inputSequence=0,screen,omitInactive}={}) {
     const emptyEntityExtras = [];
-    const env=program.environment,G=gameGlobals(env), f=G('flags','struct flag');
-    const text=p=>decodeNativeText(env.memory.readString(p.address));
+    const env=program.environment,G=gameGlobals(env), f=G('flags');
     const extensions={};
     const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env,undefined,extensions);
     const {ruleset}=level;
     const backing = env.readReflectionBacking?.();
-    if (backing) (level.extensions??={})[reflectionBacking] = backing;
+    if (backing) (level.extensions??={})[snap.reflection] = backing;
     const parts=new Map(env.livesnapLevels);
     parts.set(levelId,level);
     for(const part of parts.values())if(part instanceof Error)throw part;
@@ -82,26 +81,20 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     const hero=transferHero(env),moves=String(G('svm').moves);
     hero.inventory=data.inventory;
     hero.equipment=data.equipment;
-    const gameId=env.livesnapGameId??'game:'+config.seed, p=G('svp'),nextEntity=String(G('svc').context.ident);
+    const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G('svc').context.ident);
     const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true);
     const history=readHistory(env,extensions,screen);
     const pending=program.commandState.turn.mvl_change;
     if(pending)history.pendingDelayedShapeChange=delayedShapeChanges[pending];
-    const player={name:text(p.plname),characterCode:text(p.pl_character),fruitName:text(p.pl_fruit),
-        dogName:text(G('gd').dogname),catName:text(G('gc').catname),horseName:text(G('gh').horsename),
-        role:enumKey('role',f.initrole),race:enumKey('race',f.initrace),gender:enumKey('gender',f.female),initialGender:enumKey('gender',f.initgend),
-        alignment:enums.alignment.find(a=>a.cIndex===f.initalign).key,gameSeed:String(config.seed)};
-    const preference=G('gp').preferred_pet;
-    if(preference===99)player.preferredPet='kitten';
-    if(preference===100)player.preferredPet='little dog';
-    if(preference===104)player.preferredPet='pony';
+    const player=transferPlayer(env,G);
+    player.gameSeed=String(config.seed);
     const presentation=readPresentation(env,history,screen);
     const commandContext=readContext(env,extensions,history,world.dungeon,data.globalEntities,presentation);
     const {toggles,messages,parsed,ambiguous,display}=menuToggles(env,{commandContext,history});
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
-        extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(G('urealtime','struct u_realtime').realtime),
+        extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(G('urealtime').realtime),
             birthDatetime:new Date(Number(born)*1000).toISOString().replace('.000Z','Z')},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G('svt').timer_id),
             nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G('gh').hero_seq)}};
@@ -109,38 +102,38 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
     const configOptions=env.changedConfigOptions?.(ambiguous && !parsed && !G('go').opt_from_file ? ambiguous : undefined);
     if (configOptions) {
         const actual=Boolean(env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]);
-        if (actual!==messages || env.needsExplicitOptionMarks(toggles)) extensions[configOptionsExtension]={names:configOptions,messages:actual};
-        else if (configOptions.some(name=>toggles?.[name]==null)) extensions[configOptionsExtension]={names:configOptions};
-        if (!parsed && env.missingOptionParse(extensions[configOptionsExtension]?.names,toggles))
-            (extensions[configOptionsExtension] ??= {names:configOptions}).parsed=true;
+        if (actual!==messages || env.needsExplicitOptionMarks(toggles)) extensions[snap.configOptions]={names:configOptions,messages:actual};
+        else if (configOptions.some(name=>toggles?.[name]==null)) extensions[snap.configOptions]={names:configOptions};
+        if (!parsed && env.missingOptionParse(extensions[snap.configOptions]?.names,toggles))
+            (extensions[snap.configOptions] ??= {names:configOptions}).parsed=true;
         const options=G('go');
         if (options.opt_initial!==options.opt_from_file)
-            (extensions[configOptionsExtension] ??= {names:configOptions}).initial=Boolean(options.opt_initial);
+            (extensions[snap.configOptions] ??= {names:configOptions}).initial=Boolean(options.opt_initial);
     }
     if (env.configuredCrashOptions) {
         const changes=Object.entries(readCrashOptions(env)).filter(([key,value])=>value!==env.configuredCrashOptions[key]);
-        if (changes.length) extensions[crashOptionsExtension]=Object.fromEntries(changes);
+        if (changes.length) extensions[snap.crashOptions]=Object.fromEntries(changes);
     }
     if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
-        extensions[ttyOptionsExtension] = {nullPadding:Boolean(f.null)};
+        extensions[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
     if(env.configuredMapOptions){
         const state=readMapOptionState(env);
         const initial=env.configuredMapOptions;
         // Omit flags recoverable from the launch config and retained toggle messages.
-        for (const name of ['guiColor','wrapText','asciiMap','tiledMap'])
+        for (const name of Object.keys(mapOptionFields))
             if (state[name]===(display[name] ?? initial[name])) delete state[name];
         // Both option menus clear redraw requests before use. Only a bound toggle can consume them first.
         const pending=state.pendingRedraw || state.pendingGlyphReset;
         if (Object.keys(state).length>3 || state.backgroundColors!==(toggles?.bgcolors ?? initial.backgroundColors)
-            || (toggles ? pending : (pending || extensions[coveredBindingsExtension]
+            || (toggles ? pending : (pending || extensions[snap.covered]
                 || global.gameplayFlags.commandBindings?.some(b=>b.command.startsWith('toggle(')))
-                && Object.keys(state).some(k=>state[k]!==initial[k]))) extensions[mapOptionsExtension]=state;
+                && Object.keys(state).some(k=>state[k]!==initial[k]))) extensions[snap.mapOptions]=state;
     }
     if (f.debug && env.configuredWizardOptions) {
         const overrides = Object.entries(readWizardOptions(env)).filter(([name,value]) => value !== (toggles?.[name] ?? env.configuredWizardOptions[name]));
-        if (overrides.length) extensions[wizardOptionsExtension] = Object.fromEntries(overrides);
+        if (overrides.length) extensions[snap.wizardOptions] = Object.fromEntries(overrides);
     }
-    if (overviewFallbacks.length) global.extensions[overviewFallbackExtension] = {levels:overviewFallbacks.sort()};
+    if (overviewFallbacks.length) global.extensions[snap.overviewFallback] = {levels:overviewFallbacks.sort()};
     const suspension=transferTutorialSuspension(env);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
@@ -155,10 +148,10 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
         }
         if(batch.lights.length)(global.ordering.lightSources??=[]).push(...batch.lights);
     }
-    if (emptyEntityExtras.length) global.extensions[emptyExtrasExtension] = {
+    if (emptyEntityExtras.length) global.extensions[snap.emptyExtras] = {
         entities:emptyEntityExtras.sort()
     };
-    if (data.trapSetting) extensions[trapSettingExtension] = data.trapSetting;
+    if (data.trapSetting) extensions[snap.trapSetting] = data.trapSetting;
     if (data.engravingStylus) global.commandContext.engraving.stylus = data.engravingStylus;
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
@@ -166,10 +159,10 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,omitIna
         levels:[...parts.keys()].sort().map(levelId=>({
             levelId,part:partRef(levelId,'level'),roomOrder:parts.get(levelId).roomOrder??[]}))};
     const extensionState=env.extensions?.exportState();
-    if(extensionState)global.extensions['ai.mazesofmenace.phase2.modules.v1']=extensionState;
-    if (env.pendingExtensionTransfer) global.extensions[pendingTransferExtension] = readPendingTransfer(env);
+    if(extensionState)global.extensions[snap.modules]=extensionState;
+    if (env.pendingExtensionTransfer) global.extensions[snap.transfer] = readPendingTransfer(env);
     const pendingRegions = readPendingRegions(env,G);
-    if (pendingRegions) global.extensions[pendingRegionExtension] = pendingRegions;
+    if (pendingRegions) global.extensions[snap.pendingRegions] = pendingRegions;
     const requirements=new Set();
     for(const part of [global,...parts.values()]){
         for(const key of Object.keys(part.extensions??{}))requirements.add(key);

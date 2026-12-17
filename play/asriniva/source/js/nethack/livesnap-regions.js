@@ -1,3 +1,4 @@
+import * as snap from './livesnap-extensions.js';
 // Persistent NetHack 5 regions are gas clouds. Keep their native table and roster order.
 import { createNativeRecordViews } from './native/record-views.js';
 import { invalidState, decodeNativeText, encodeNativeText } from './livesnap-state.js';
@@ -5,7 +6,6 @@ import { invalidState, decodeNativeText, encodeNativeText } from './livesnap-sta
 const monsterId = id => 'monster:' + id;
 const monsterNumber = id => Number(id.slice('monster:'.length));
 const monsterRef = id => ({$ref:'#/entities/monsters/' + monsterId(id)});
-export const absentAttachment = 'org.nethack.absent-region-monster';
 const rectangle = r => ({lowX:r.lx, lowY:r.ly, highX:r.hx, highY:r.hy});
 
 export function readRegions(env, entities, ordering, inactive) {
@@ -37,7 +37,7 @@ export function resolveRegionAttachments(levels, globalEntities) {
         let output = level;
         for (const region of Object.values(level.entities.regions ?? {})) {
             const ref = region.attachment.monster?.$ref;
-            const id = ref?.split('/').at(-1) ?? region.extensions?.[absentAttachment]?.monster;
+            const id = ref?.split('/').at(-1) ?? region.extensions?.[snap.absentMonster]?.monster;
             if (!id) continue;
             const owner = level.entities.monsters?.[id] ? '' : globalEntities.monsters?.[id] ? 'global'
                 : levels.values().find(other => other.entities.monsters?.[id])?.levelId;
@@ -52,12 +52,12 @@ export function resolveRegionAttachments(levels, globalEntities) {
             if (target) {
                 row.attachment = {kind:'monster', monster:{$ref:target}};
                 if (row.extensions) {
-                    delete row.extensions[absentAttachment];
+                    delete row.extensions[snap.absentMonster];
                     if (!Object.keys(row.extensions).length) delete row.extensions;
                 }
             } else {
                 row.attachment = {kind:'none'};
-                (row.extensions ??= {})[absentAttachment] = {monster:id};
+                (row.extensions ??= {})[snap.absentMonster] = {monster:id};
             }
         }
     }
@@ -97,7 +97,7 @@ export function writeRegions(env, level) {
         env.services.free(address);
         cloud.attach_2_u = Number(row.attachment.kind === 'hero');
         if (row.attachment.kind === 'monster') cloud.attach_2_m = monsterNumber(row.attachment.monster.$ref.split('/').at(-1));
-        else if (row.extensions?.[absentAttachment]) cloud.attach_2_m = monsterNumber(row.extensions[absentAttachment].monster);
+        else if (row.extensions?.[snap.absentMonster]) cloud.attach_2_m = monsterNumber(row.extensions[snap.absentMonster].monster);
         if (row.enterMessage != null) cloud.enter_msg = env.memory.cstring(encodeNativeText(row.enterMessage));
         if (row.leaveMessage != null) cloud.leave_msg = env.memory.cstring(encodeNativeText(row.leaveMessage));
         if (row.expirationMove != null) {
@@ -120,7 +120,6 @@ export function writeRegions(env, level) {
     }
 }
 
-export const pendingRegionExtension = 'org.nethack.pending-level-regions';
 // Native lr_types order (dungeon.h). Coordinates have already been made absolute by levregion_add.
 export const pendingRegionTypes = ['stair-down','stair-up','portal','branch','teleport','teleport-up','teleport-down'];
 const corners = ['x1','y1','x2','y2'];

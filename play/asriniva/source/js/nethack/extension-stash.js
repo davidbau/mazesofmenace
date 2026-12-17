@@ -49,7 +49,7 @@ export function captureStashes(env, ledger) {
     (env.departedStashes ??= new Map()).set(levelId, rows);
 }
 function resolveStashes(env, forDisclosure = false) {
-    const G=gameGlobals(env), u=G('u','struct you'), level=G('svl').level;
+    const G=gameGlobals(env), u=G('u'), level=G('svl').level;
     const includeRetained = forDisclosure && u.uz.dnum === G('svd').dungeon_topology.d_astral_level.dnum;
     const result=[];
     for (const stash of declarations(env)) {

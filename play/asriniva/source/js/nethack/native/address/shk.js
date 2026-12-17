@@ -1680,14 +1680,14 @@ function dopay(purchase = 0)
             C.variadic(66, C.literal("This item is not on this shop's bill."));
             return 0;
         }
-        const mx = C.field(resident, "monst", "mx").value, my = C.field(resident, "monst", "my").value;
-        if (C.dist2(mx, my, C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value) > 2
+        const mx = R89(resident), my = R90(resident);
+        if (C.dist2(mx, my, R194(C.u), R195(C.u)) > 2
             && !C.canseemon(resident) && !C.sensemon(resident)) {
             C.variadic(66, C.literal("You cannot see the shopkeeper to pay."));
             return 0;
         }
-        const eshk = C.field(C.field(resident, "monst", "mextra").value, "mextra", "eshk").value;
-        if (C.field(eshk, "eshk", "debit").value) {
+        const eshk = R77(R104(resident));
+        if (R31(eshk)) {
             C.variadic(66, C.literal("You must settle your shop debt first."));
             return 0;
         }
@@ -1962,9 +1962,9 @@ function pay_billed_items(shkp,ibillct,ibill,stashed_gold,paid_p,purchase = 0)
             let price = 0n;
             for (let i = 0; i < ibillct; ++i) {
                 const entry = ibill + i * C.sizes["struct sortbill_item"];
-                if (C.field(entry, "sortbill_item", "obj").value !== purchase) continue;
-                C.field(entry, "sortbill_item", "queuedpay").value = 1;
-                price += C.field(entry, "sortbill_item", "cost").value;
+                if (R169(entry) !== purchase) continue;
+                W174(entry, 1);
+                price += R170(entry);
             }
             if (insufficient_funds(shkp, purchase, price)) return 0;
             queuedpay = 1;

@@ -1,4 +1,4 @@
-import { gameGlobals } from './livesnap-state.js';
+import { gameGlobals, nativeLevel } from './livesnap-state.js';
 import { createNativeRecordViews } from './native/record-views.js';
 
 function planeKind(G, here) {
@@ -9,7 +9,7 @@ function planeKind(G, here) {
 }
 
 export function readBubbles(env, inactive) {
-    const G = gameGlobals(env), kind = planeKind(G, G('u', 'struct you').uz);
+    const G = gameGlobals(env), kind = planeKind(G, G('u').uz);
     if (!kind) return;
     const x = G('svx'), y = G('svy'), bubbles = {}, order = [];
     const state = {kind, bounds:{lowX:x.xmin+1, highX:x.xmax-1, lowY:y.ymin+1, highY:y.ymax-1}, bubbles, order};
@@ -26,10 +26,8 @@ export function readBubbles(env, inactive) {
 }
 
 export function writeBubbles(env, wire) {
-    const state = wire.waterLevel, ledger = wire.identity.ledger;
-    const G = gameGlobals(env), kind = planeKind(G, {
-        dnum:env.resolve('ledger_to_dnum')(ledger), dlevel:env.resolve('ledger_to_dlev')(ledger)
-    });
+    const state = wire.waterLevel, [dnum,dlevel] = nativeLevel(env,wire.levelId);
+    const G = gameGlobals(env), kind = planeKind(G, {dnum,dlevel});
     if (!kind && !state) return;
     if (state?.kind !== kind || !state) throw Error('Missing or misplaced Livesnap plane bubble state');
     const views = createNativeRecordViews(env), order = state.order ?? [], registry = state.bubbles;
@@ -50,7 +48,7 @@ export function writeBubbles(env, wire) {
         const [bx,by] = row.origin;
         if (bx < lowX || bx > highX - row.width + 1 || by < lowY || by > highY - row.height + 1)
             throw Error('Plane bubble outside movement bounds: ' + id);
-        const b = views.record('struct bubble', env.memory.calloc(1,env.ctypes.size('struct bubble')));
+        const b = views.allocate('struct bubble');
         b.x = bx; b.y = by;
         b.dx = row.velocity.dx; b.dy = row.velocity.dy;
         b.bm[0] = row.width; b.bm[1] = row.height;

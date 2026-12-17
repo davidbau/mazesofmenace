@@ -1,14 +1,12 @@
-import { decodeNativeText, encodeNativeText, gameGlobals } from './livesnap-state.js';
+import * as snap from './livesnap-extensions.js';
+import { portableText, textSpelling, encodeNativeText, gameGlobals } from './livesnap-state.js';
 
 const objectSymbols=['none','headers','entries','headers and entries','entries without headers','headers or entries'];
 
-export const menuPatternBytesExtension='org.nethack.menu-pattern-bytes';
-
 export function savePattern(bytes,extensions,extension,index) {
-    const pattern=decodeNativeText(bytes);
-    if(extensions && pattern.includes('\uFFFD') && bytes!==encodeNativeText(pattern))
-        (extensions[extension]??={})[index]=Array.from(bytes,c=>c.charCodeAt(0));
-    return pattern;
+    return portableText(bytes, raw => {
+        if (extensions) (extensions[extension]??={})[index]=raw;
+    });
 }
 
 export function patternSpellings(rules,extensions,extension,field='pattern') {
@@ -18,17 +16,16 @@ export function patternSpellings(rules,extensions,extension,field='pattern') {
     if(!raw || typeof raw!=='object' || Array.isArray(raw) || !Object.keys(raw).length)
         throw Error('Invalid rule pattern bytes');
     for(const [key,bytes] of Object.entries(raw)){
-        if(!/^(0|[1-9][0-9]*)$/.test(key) || !rules[key] || !Array.isArray(bytes) || !bytes.length ||
-            !bytes.every(b=>Number.isInteger(b) && b>0 && b<=255))throw Error('Invalid rule pattern bytes');
-        const text=bytes.map(b=>String.fromCharCode(b)).join(''), pattern=field===null ? rules[key] : rules[key][field];
-        if(decodeNativeText(text)!==pattern || text===encodeNativeText(pattern))throw Error('Invalid rule pattern bytes');
+        const entry=/^(0|[1-9][0-9]*)$/.test(key) && rules[key];
+        const text=entry && textSpelling(bytes,field===null ? entry : entry[field]);
+        if(!text)throw Error('Invalid rule pattern bytes');
         spellings.set(Number(key),text);
     }
     return spellings;
 }
 
 export function transferMenuOptions(env, display, writing, extensions) {
-    const G=gameGlobals(env), flags=G('iflags','struct instance_flags');
+    const G=gameGlobals(env), flags=G('iflags');
     const heading=flags.menu_headings, menu=G('gm');
     const call=(name,...args)=>env.resolve(name)(...args);
     const nameOf=(kind,value)=>{
@@ -52,7 +49,7 @@ export function transferMenuOptions(env, display, writing, extensions) {
             rules.push({bytes:env.memory.readString(rule.origstr),colorSpec:nameOf('color',rule.color)+attr});
         }
         if(rules.length)display.menuColorRules=rules.reverse().map(({bytes,colorSpec},index)=>
-            ({pattern:savePattern(bytes,extensions,menuPatternBytesExtension,index),colorSpec}));
+            ({pattern:savePattern(bytes,extensions,snap.menuPatternBytes,index),colorSpec}));
         return;
     }
     const symbols=objectSymbols.indexOf(display.menuObjectSymbols??'entries without headers');
@@ -70,7 +67,7 @@ export function transferMenuOptions(env, display, writing, extensions) {
     }
     // free_menu_coloring also destroys the separate color-selection menu's rules.
     while(menu.menu_colorings)call('free_one_menu_coloring',0);
-    const rules=display.menuColorRules??[], spellings=patternSpellings(rules,extensions,menuPatternBytesExtension);
+    const rules=display.menuColorRules??[], spellings=patternSpellings(rules,extensions,snap.menuPatternBytes);
     for(const [index,{pattern,colorSpec}] of rules.entries()){
         const [colorName,attribute='none',extra]=colorSpec.split('&');
         if(extra!==undefined || pattern.includes('\0') || !call('add_menu_coloring_parsed',env.services.literal(spellings?.get(index)??encodeNativeText(pattern)),

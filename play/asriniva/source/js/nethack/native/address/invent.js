@@ -63,8 +63,6 @@ const R59=NF.readers[59],W59=NF.writers[59],A59=NF.addresses[59];
 const R60=NF.readers[60],W60=NF.writers[60],A60=NF.addresses[60];
 const R61=NF.readers[61],W61=NF.writers[61],A61=NF.addresses[61];
 const R62=NF.readers[62],W62=NF.writers[62],A62=NF.addresses[62];
-const R63=NF.readers[63],W63=NF.writers[63],A63=NF.addresses[63];
-const R64=NF.readers[64],W64=NF.writers[64],A64=NF.addresses[64];
 const R65=NF.readers[65],W65=NF.writers[65],A65=NF.addresses[65];
 const R66=NF.readers[66],W66=NF.writers[66],A66=NF.addresses[66];
 const R67=NF.readers[67],W67=NF.writers[67],A67=NF.addresses[67];

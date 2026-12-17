@@ -451,8 +451,8 @@ function mapfrag_fromstr(str)
         (()=>{const slot=C.field(mf,"mapfragment","hei");const old=slot.value;const next=C.i32((old+1));slot.value=next;return old;})();
     }
     const data = C.field(mf, "mapfragment", "data");
-    const width = C.field(mf, "mapfragment", "wid").value;
-    const height = C.field(mf, "mapfragment", "hei").value;
+    const width = R164(mf);
+    const height = R165(mf);
     const padded = C.alloc(height * (width + 1) + 1);
     let src = data.value, dst = padded;
     for (let row = 0; row < height; ++row) {
@@ -460,11 +460,11 @@ function mapfrag_fromstr(str)
         const length = end ? end - src : Number(C.strlen(src));
         C.memcpy(dst, src, BigInt(length));
         C.memset(dst + length, 32, BigInt(width - length));
-        C.cell(dst + width, "char").value = 10;
+        WC0(dst + width, 10);
         dst += width + 1;
         src += length + Number(Boolean(end));
     }
-    C.cell(dst, "char").value = 0;
+    WC0(dst, 0);
     C.free(data.value);
     data.value = padded;
     return mf;
