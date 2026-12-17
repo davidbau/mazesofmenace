@@ -1,3 +1,4 @@
+import { monsterGlyph } from '../monster-glyph.js';
 import {createNativeAddressFields} from '../native/address-fields.js';
 import {createNativeAddressNamespace} from '../native/address/detect.js';
 import * as CAdapter from '../../c-runtime/adapter-factories.js';
@@ -24,6 +25,8 @@ export function createDetectEnvironment(services,layout,namespace) {
     env.functionPointer=name=>{const fn=services.functionPointers[name];if(!fn)throw Error('Review DETECT function pointer '+name);return ptr(fn());};
     env.callProc=(fn,prototype,...args)=>{if(prototype==='int (int)')return services.callRng(fn,...args);if(prototype==='void (winid, boolean)')return services.callWindow(fn,...args);throw Error('Review DETECT callback prototype '+prototype);};
     env.variadic=(site,...args)=>{const entry=schema.variadics[site];if(!entry||entry.site!==site)throw Error('Review DETECT varargs site');return services['var'+site](...args);};
+    const displayRandom=n=>env.callProc(env.functionPointer('rn2_on_display_rng'),'int (int)',n);
+    env.monsterGlyph=(mon,male,female)=>monsterGlyph(env,mon,displayRandom,male,female);
     env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
  env.nativeNamespace=createNativeAddressNamespace(env);
  return env;

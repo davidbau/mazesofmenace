@@ -126,18 +126,16 @@ function parseSavedGroups(env,rules,name){
     const sections=new Map([...file.matchAll(/^\s*(?:start|begin)\s*[:=]\s*([^#\r\n]+)[^\n]*\n([\s\S]*?)^\s*finish\b/gim)]
         .map(match=>[match[1].trim().toLowerCase(),match[2]]));
     return withGlyphNames(env,cache=>{
-        const glyphs=new Map(cache.entries.filter(Boolean).map(entry=>[entry.text,entry.glyphnum])),seen=new Set();
-        for(const {symbolSet,glyph,codePoint,color} of rules){
+        const glyphs=new Map(rules.map(rule=>[rule.glyph,-1])),seen=new Set();
+        for(const entry of cache.entries)if(entry && glyphs.has(entry.text))glyphs.set(entry.text,entry.glyphnum);
+        for(const rule of rules){
+            const {symbolSet,glyph,codePoint,color}=rule;
             const key=symbolSet.toLowerCase(),id=key+'\n'+glyph;
-            if(!sections.has(key) || seen.has(id) || !glyphs.has(glyph) || (codePoint==null && color==null))
+            if(!sections.has(key) || seen.has(id) || glyphs.get(glyph)<0 || (codePoint==null && color==null))
                 throw Error('Invalid custom glyph override '+symbolSet+'/'+glyph);
-            if(codePoint!=null && (!Number.isInteger(codePoint)||codePoint<1||codePoint>0x10ffff
-                || (codePoint>=0xd800 && codePoint<=0xdfff)))throw Error('Invalid custom glyph code point');
-            if(color!=null && !/^#[0-9a-f]{6}$/.test(color) && !colors.includes(color))
-                throw Error('Invalid custom glyph color '+color);
             seen.add(id);
             if(!pending.has(key))pending.set(key,[]);
-            pending.get(key).push({symbolSet,glyph,...codePoint!=null&&{codePoint},...color!=null&&{color:color==='#000000'?'black':color}});
+            pending.get(key).push(color==='#000000'?{...rule,color:'black'}:{...rule});
         }
         for(const [key,group] of pending)if(key!==name?.toLowerCase())
             pending.set(key,omitGlyphDefaults(env,sections.get(key),group,glyphs));

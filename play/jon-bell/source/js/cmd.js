@@ -850,10 +850,14 @@ async function can_do_extcmd(extcmd) {
     const g = game;
     if (!lua_toboolean(await nh_callback_run(NHCB_CMD_BEFORE, extcmd.name)))
         return false;
-    /* The extension modules' cmd_before listeners: false vetoes the command,
-     * 'handled' takes its place for one turn. */
-    const answer = await ext_hook('cmd_before', extcmd.name);
-    if (answer !== undefined) return answer;
+    /* The extension modules' cmd_before listeners.  Either answer skips the
+     * native command: false vetoes it and no time passes; 'handled' takes its
+     * place and the callers spend one turn (ECMD_TIME). */
+    const cmdBeforeAnswer = await ext_hook('cmd_before', extcmd.name);
+    const vetoedSpendingNoTurn = cmdBeforeAnswer === false;
+    const handledSpendingOneTurn = cmdBeforeAnswer === 'handled';
+    if (vetoedSpendingNoTurn) return false;
+    if (handledSpendingOneTurn) return 'handled';
     if (!wizard() && (ecflags & WIZMODECMD_F)) {
         await pline(`Unavailable command '${extcmd.name}'.`);
         return false;
@@ -17742,16 +17746,22 @@ async function _ynq_cmd(query) {
     return ch;
 }
 
-async function doherecmdmenu() {
+/* C ref: cmd.c there_cmd_menu_self() — the entries of #herecmdmenu, the
+ * context menu for the hero's own square, in C's order.  An entry names a C
+ * `act`, or carries the `command` or `key` to queue when it is picked. */
+const HERECMDMENU_ALWAYS_OFFERED = [
+    { command: 'dopray', txt: 'Pray here' },
+    { command: 'doengrave', txt: 'Engrave here' },
+    { command: 'doattributes', txt: 'View attributes' },
+    { key: 16, txt: 'Access memories' }, // Ctrl-P recalls previous messages
+];
+async function there_cmd_menu_self(x, y) {
     const g = game;
     const u = g.u || {};
-    const x = u.ux | 0, y = u.uy | 0;
     const loc = g.level?.at(x, y);
     const typ = loc ? (loc.typ | 0) : STONE;
-    // C cmd.c act_on_act order. Simple choices carry the command or key to queue.
     const items = [];
 
-    /* ── there_cmd_menu_self (cmd.c) ─────────────────────────────────────── */
     if ((IS_FOUNTAIN(typ) || IS_SINK(typ)) && can_reach_floor(false))
         items.push({ act: 'QUAFF', txt: `Drink from the ${IS_FOUNTAIN(typ) ? 'fountain' : 'sink'}` });
     if (IS_FOUNTAIN(typ) && can_reach_floor(false))
@@ -17791,11 +17801,7 @@ async function doherecmdmenu() {
     items.push({ act: 'REST', txt: 'Rest one turn' });
     items.push({ act: 'SEARCH', txt: 'Search around you' });
     items.push({ act: 'LOOK_HERE', txt: 'Look at what is here' });
-    items.push(
-        { command: 'dopray', txt: 'Pray here' },
-        { command: 'doengrave', txt: 'Engrave here' },
-        { command: 'doattributes', txt: 'View attributes' },
-        { key: 16, txt: 'Access memories' }); // Ctrl-P recalls previous messages
+    items.push(...HERECMDMENU_ALWAYS_OFFERED);
 
     if (num_spells() > 0)
         items.push({ act: 'CAST_SPELL', txt: 'Cast a spell' });
@@ -17808,13 +17814,21 @@ async function doherecmdmenu() {
             items.push({ act: 'UNTRAP_HERE', txt: 'Attempt to disarm trap' });
     }
     const jumping = u.uprops?.[JUMPING]; /* youprop.h Jumping */
-    if (jumping?.intrinsic || jumping?.extrinsic || u.HJumping)
+    const heroCanJump = jumping?.intrinsic || jumping?.extrinsic || u.HJumping;
+    if (heroCanJump)
         items.push({ command: 'dojump', txt: 'Jump' });
 
     /* C cmd.c:4650: test the buffered glyph itself.  Mapping can leave a
      * trap or engraving over a visible hero without changing hero state. */
     if (Upolyd(u) || !glyph_matches_hero_at(x, y))
         items.push({ act: 'LOOK_AT', txt: 'Look at map symbol' });
+    return items;
+}
+
+async function doherecmdmenu() {
+    const g = game;
+    const x = g.u?.ux | 0, y = g.u?.uy | 0;
+    const items = await there_cmd_menu_self(x, y);
 
     /* ── the menu itself (tty end_menu + process_menu_window PICK_ONE) ─────
      * Same geometry every other PICK_ONE overlay in this file uses:

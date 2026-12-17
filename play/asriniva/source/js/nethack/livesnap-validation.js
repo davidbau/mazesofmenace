@@ -1,4 +1,4 @@
-import { snap, entityNumber, onMap, distinct, ruleset, defs, textSpelling, invalid, sameJson } from './livesnap-state.js';
+import { signed64, snap, entityNumber, onMap, distinct, ruleset, defs, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, viDirections, keypadDirections, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
@@ -53,6 +53,7 @@ const textLabels = new Map([
     [snap.cemeteryBytes,'cemetery text bytes']
 ]);
 const flagOptions = new Map([
+    [snap.configOptions,['configured options',['names'],{parsed:true,initial:true,messages:true}]],
     [snap.terrain,['terrain placement flags',['initialized','icedPools']]],
     [snap.travelCursor,['travel cursor',['active']]],
     [snap.soundOption,['sound option',['enabled']]],
@@ -118,9 +119,22 @@ export function equipmentFor(inventory,objects) {
     return equipment;
 }
 
-const jsonType=value=>value===null?'null':Array.isArray(value)?'array':typeof value;
-const groups=['object','monster','artifact'];
-const primitiveSets=Object.fromEntries(groups.map(group=>[group,new Set(defs['enum_'+group].enum)]));
+// Import clones records before validation. Built-ins such as Map survive
+// that clone but would lose their contents on the next JSON export.
+const primitives = {
+    boolean:v=>typeof v==='boolean',
+    string:v=>typeof v==='string',
+    null:v=>v===null,
+    number:Number.isFinite,
+    object:v=>object(v) && Object.getPrototypeOf(v)===Object.prototype
+};
+// Only these restricted object enums inherit a module object's base type.
+// Glyph kinds such as "corpse" and playable races remain closed.
+const objectFields=new Set([
+    ...defs.object.oneOf.map(c=>c.properties.type),
+    ...defs.monsterAppearance.oneOf.filter(c=>c.properties.kind.const==='object').map(c=>c.properties.value),
+    defs.lockAttemptMethod.oneOf[0].properties.tool
+]);
 // Version 1 only marks arrays of strings and flat override records unique.
 // Serialize records in schema field order so input key order does not matter.
 function uniqueItems(item) {
@@ -137,9 +151,8 @@ function validArrayItems(values, check) {
     }
     return true;
 }
-function compile(types = []) {
-    const cache=new WeakMap();
-    const additions=Object.fromEntries(groups.map((group,i)=>[group,types[i]??[]]));
+function compile(additions = {}) {
+    const cache=new WeakMap(), tags=new WeakMap();
     const registries=new Map();
     for (const [group,fields] of Object.entries({
         object:['staticOverlays.objectDefinitions','knowledgeState.objectTypeKnowledge'],
@@ -147,7 +160,10 @@ function compile(types = []) {
         artifact:['progressState.artifacts'],
         monster:['progressState.monsterVitality','knowledgeState.eggKnowledge','tutorialSuspension.monsterVitality','tutorialSuspension.eggKnowledge']
     })) {
-        const keys=new Set([...ruleset.enums[group],...(additions[group]??[])].map(row=>row.key));
+        const node=defs['enum_'+group];
+        const keys=new Set(node.enum);
+        for(const {key} of additions[group]??[])keys.add(key);
+        tags.set(node,keys);
         for (const path of fields) {
             const [owner,field]=path.split('.');
             registries.set(defs[owner].properties[field],{keys,complete:field!=='eggKnowledge'});
@@ -175,42 +191,37 @@ function compile(types = []) {
         // the only number schema is an unrestricted module JSON value.
         const {type,minimum,maximum,minLength,maxLength}=node;
         if(type==='integer')tests.push(v=>range(v,minimum,maximum));
-        else if(type==='number')tests.push(Number.isFinite);
         else if(type==='array'){
             const item=validator(node.items), unique=node.uniqueItems && uniqueItems(node.items);
             tests.push(v=>Array.isArray(v) && v.length>=(node.minItems??0) && v.length<=(node.maxItems??Infinity) &&
                 Object.keys(v).length===v.length && validArrayItems(v,item) && (!unique || unique(v)));
-        }else if(type)tests.push(v=>jsonType(v)===type);
+        }else if(type)tests.push(primitives[type]);
         if(node.enum || own(node,'const')){
-            const allowed=new Set(node.enum??[node.const]);
-            for(const group of groups){
-                if(![...allowed].every(key=>primitiveSets[group].has(key)))continue;
-                for(const {key,like} of additions[group]){
-                    if(allowed.has(like) || (group==='artifact' && node===defs.enum_artifact))allowed.add(key);
-                }
-            }
+            const allowed=tags.get(node)??new Set(node.enum??[node.const]);
+            if(objectFields.has(node))for(const {key,like} of additions.object??[])
+                if(allowed.has(like))allowed.add(key);
+            tags.set(node,allowed);
             tests.push(v=>allowed.has(v));
         }
-        if(node.anyOf || node.oneOf){
-            const choices=node.anyOf??node.oneOf, branches=choices.map(validator);
+        if(node.anyOf){
+            const branches=node.anyOf.map(validator);
+            tests.push(v=>branches.some(test=>test(v)));
+        }
+        if(node.oneOf){
+            const choices=node.oneOf, branches=choices.map(validator);
             const oneMatch=v=>branches.reduce((count,test)=>count+Number(test(v)),0)===1;
-            const kinds=choices.map(choice=>choice.properties?.kind?.const);
-            if (node===defs.object) {
-                const byType=new Map(), acceptsType=choices.map(choice=>validator(choice.properties.type));
-                for (const {key} of [...ruleset.enums.object,...additions.object]) {
-                    const matches=branches.filter((_,i)=>acceptsType[i](key));
-                    if (matches.length===1) byType.set(key,matches[0]);
-                }
-                tests.push(v=>(byType.get(v?.type)??oneMatch)(v));
-            } else if(choices.every((choice,i)=>choice.type==='object' && choice.required?.includes('kind') &&
-                typeof kinds[i]==='string' && !groups.some(group=>primitiveSets[group].has(kinds[i]))) &&
-                distinct(kinds)){
-                const byKind=new Map(kinds.map((kind,i)=>[kind,branches[i]]));
-                tests.push(v=>byKind.get(v?.kind)?.(v)??false);
-            } else if (node===defs.moduleJsonValue) {
-                const byType=new Map(choices.map((choice,i)=>[choice.type,branches[i]]));
-                tests.push(v=>byType.get(jsonType(v))?.(v)??false);
-            }else tests.push(node.oneOf?oneMatch:v=>branches.some(test=>test(v)));
+            // Use the same module-expanded tags as the field validators. Some
+            // appearances share a kind and still need the full oneOf check.
+            const field=['kind','type','placement'].find(key=>choices.every(c=>
+                c.required?.includes(key) && tags.has(c.properties[key])));
+            if(field){
+                const index=new Map();
+                choices.forEach((c,i)=>{
+                    for(const tag of tags.get(c.properties[field]))
+                        index.set(tag,index.has(tag) ? oneMatch : branches[i]);
+                });
+                tests.push(v=>index.get(v?.[field])?.(v)??false);
+            }else tests.push(oneMatch);
         }
         if(node.allOf)tests.push(...node.allOf.map(validator));
         if(node.if){const cond=validator(node.if),then=validator(node.then);tests.push(v=>!cond(v)||then(v));}
@@ -228,7 +239,7 @@ function compile(types = []) {
             const registry=registries.get(node), allowed=node.propertyNames && validator(node.propertyNames);
             const required=node.required??[];
             tests.push(v=>{
-                if(jsonType(v)!=='object')return true;
+                if(!type && !object(v))return true;
                 for(const key of required)if(!own(v,key))return false;
                 let count=0;
                 for(const key in v)if(own(v,key)){
@@ -251,7 +262,8 @@ let standard, lastModuleSchema;
 export function documentChecks(global) {
     const modules=global?.extensions?.[snap.modules];
     if (!modules) return standard??=compile();
-    const types=groups.map(group=>modules[group+'Types']??[]), key=JSON.stringify(types);
+    const types={object:modules.objectTypes,monster:modules.monsterTypes,artifact:modules.artifactTypes};
+    const key=JSON.stringify(types);
     if (lastModuleSchema?.key!==key) lastModuleSchema={key,checks:compile(types)};
     return lastModuleSchema.checks;
 }
@@ -280,7 +292,6 @@ function validateBoundaryStreams(streams) {
 export function validateReferences(manifest,parts) {
     const requirements=new Set(),ids=new Set();
     const billed=new Set(parts.global.ordering.billObjects??[]);
-    const signed64 = value => String(BigInt.asIntN(64,BigInt(value)))===value;
     function validateCemetery(entries) {
         for (const grave of entries ?? []) {
             if (!onMap(grave.position) || !/^\d{14}$/.test(grave.deathDatetime)
@@ -331,7 +342,8 @@ export function validateReferences(manifest,parts) {
     for(const timer of Object.values(parts.global.entities.timers??{}))
         if(timer.kind==='level' && !onMap(timer.target.position))invalid('timer position '+timer.id);
     const overview=global.knowledge.levelOverview ?? {};
-    function checkText(key,raw,part,label) {
+    function checkText(key,raw,part) {
+        const label=textLabels.get(key);
         check(object(raw) && Object.keys(raw).length, label);
         const fruit=key===snap.fruitBytes;
         for (const [id,bytes] of Object.entries(raw)) {
@@ -420,14 +432,14 @@ export function validateReferences(manifest,parts) {
         case snap.cemeteryBytes:
             if (owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
                 invalid('cemetery text bytes owner');
-            return checkText(key,state,part,textLabels.get(key));
+            return checkText(key,state,part);
         }
         // All remaining capabilities describe the global document.
         if (owner!==global) invalid(key===snap.transfer?'pending hero transfer owner':'global extension owner');
         checkGlobal(key,state);
     }
     function checkGlobal(key,state) {
-        if (textLabels.has(key)) return checkText(key,state,global,textLabels.get(key));
+        if (textLabels.has(key)) return checkText(key,state,global);
         if (key===snap.pendingRegions) return validatePendingRegions(state);
         if (key===snap.alignmentCache) {
             const context=global.commandContext;
@@ -467,10 +479,14 @@ export function validateReferences(manifest,parts) {
         const flags=flagOptions.get(key);
         if (flags) {
             const [label,required,optional]=flags;
-            if ((key===snap.wizardOptions && !global.gameplayFlags.debugMode)
-                || !state || !Object.keys(state).length || !required.every(k=>own(state,k))
-                || !Object.entries(state).every(([k,v])=>typeof v==='boolean' && (required.includes(k) || optional && own(optional,k))))
-                invalid(label);
+            if (!(closed(state,required,Object.keys(optional??{})) && Object.keys(state).length
+                && (key!==snap.wizardOptions || global.gameplayFlags.debugMode))) invalid(label);
+            for (const [field,value] of Object.entries(state)) {
+                if (field==='names') {
+                    if (!(Array.isArray(value) && (value.length || Object.keys(state).length>1)
+                        && value.every(name=>typeof name==='string') && distinct(value))) invalid(label);
+                } else if (field==='parsed' ? value!==true : typeof value!=='boolean') invalid(label);
+            }
             return;
         }
         if (key===snap.promptKey){
@@ -486,11 +502,10 @@ export function validateReferences(manifest,parts) {
                 || Object.keys(state).length!==4)
                 invalid('trap-setting state');
         } else if (key===snap.bindingOrder) {
-            const stock=state?.stock, moved=state?.moved;
-            const compact=state?.missing && Object.keys(state).length===1, keys=compact?state.missing:state?.keys;
-            if(!Array.isArray(keys)
-                || Object.keys(state).some(key=>!['keys','stock','moved','missing'].includes(key))
-                || [stock,moved,state.missing].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || !distinct(list) || list.some(key=>!keys.includes(key))))
+            const {stock,moved,missing,keys=missing}=state??{};
+            const compact=missing && Object.keys(state).length===1;
+            if(!Array.isArray(keys) || !compact && !closed(state,['keys'],['stock','moved','missing'])
+                || [stock,moved,missing].some(list=>list!==undefined && (!Array.isArray(list) || !list.length || !distinct(list) || list.some(key=>!keys.includes(key))))
                 || keys.length<(compact?1:2) || keys.length>255 || !distinct(keys)
                 || keys.some(key=>!range(key,1,255)))
                 invalid('binding order');
@@ -506,19 +521,8 @@ export function validateReferences(manifest,parts) {
                         ((kind==='covered' && r.swapped===true || kind==='assignments' && directionBinding(r.byte) && r.moved===true) && Object.keys(r).length===5));
                 })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte && (!c.swapped || r.original!==undefined))))
                 invalid('covered bindings');
-        } else if (key===snap.configOptions) {
-            const names=state?.names;
-            if (!Array.isArray(names) ||
-                (own(state,'parsed') && state.parsed!==true) ||
-                (own(state,'initial') && typeof state.initial!=='boolean') ||
-                (own(state,'messages') && typeof state.messages!=='boolean') ||
-                (!names.length && !state.parsed && state.initial===undefined && state.messages===undefined) ||
-                Object.keys(state).some(key=>!['names','messages','parsed','initial'].includes(key)) ||
-                !names.every(name=>typeof name==='string') || !distinct(names))
-                invalid('configured options');
         } else if (key===snap.crashOptions) {
-            if (!state || typeof state!=='object' || !Object.keys(state).length)
-                invalid('crash options');
+            if (!object(state) || !Object.keys(state).length) invalid('crash options');
             for (const [key,v] of Object.entries(state)) {
                 if (key==='crash_urlmax' && (v===-1 || range(v,75,2147483647))) continue;
                 // parseoptions accepts at most BUFSZ/2 native bytes in one option.
@@ -529,6 +533,11 @@ export function validateReferences(manifest,parts) {
         }
     }
     function visit(part,key,value,owner){
+        if(!value || typeof value!=='object')return;
+        if(Array.isArray(value)){
+            for(const child of value) visit(part,'',child);
+            return;
+        }
         // The validated v1 level map has no entity references or extension bags.
         if(key==='map' && owner===parts[part])return;
         if(key==='extensions'){
@@ -551,14 +560,7 @@ export function validateReferences(manifest,parts) {
                 throw TypeError('Unresolved Livesnap reference '+value.$ref+' in '+part);
             return;
         }
-        if(Array.isArray(value)){
-            value.forEach(child=>{if(child && typeof child==='object')visit(part,'',child);});
-            return;
-        }
-        for(const name in value)if(own(value,name)){
-            const child=value[name];
-            if(child && typeof child==='object')visit(part,name,child,value);
-        }
+        for(const name in value)if(own(value,name))visit(part,name,value[name],value);
     }
     for (const [key,state] of Object.entries(manifest.extensions??{})) checkExtension(key,state,manifest,manifest);
     for(const [part,doc] of Object.entries(parts)){
@@ -663,6 +665,6 @@ export function validateReferences(manifest,parts) {
         visit(part,'',doc);
     }
     if(billed.size)throw TypeError('Missing Livesnap shop bill for '+billed.values().next().value);
-    if(JSON.stringify([...requirements].sort())!==JSON.stringify(manifest.requirements??[]))
+    if(!sameJson([...requirements].sort(),manifest.requirements??[]))
         throw TypeError('Livesnap extension requirements do not match parts');
 }

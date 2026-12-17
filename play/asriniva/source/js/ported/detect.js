@@ -72,29 +72,14 @@ export function browse_map(ter_typ, ter_explain)
     } finally {C.stackRestore(stackFrame); }
 }
 
-function monsterGlyph(mon, male = C.GLYPH_MON_MALE_OFF, female = C.GLYPH_MON_FEM_OFF) {
-    const props = C.field(C.u, "you", "uprops").address, size = C.sizes["struct prop"];
-    const active = props + C.HALLUC * size, resist = props + C.HALLUC_RES * size;
-    const hallucinating = C.field(active, "prop", "intrinsic").value
-        && !C.field(resist, "prop", "intrinsic").value && !C.field(resist, "prop", "extrinsic").value;
-    const species = hallucinating ? C.callProc(C.functionPointer("rn2_on_display_rng"), "int (int)", C.NUMMONS)
-        : monsterGlyphIndex(mon);
-    return species + (C.field(mon, "monst", "female").value ? female : male);
-}
-
-function monsterGlyphIndex(mon) {
-    const index = C.field((C.field((mon), "monst", "data").value), "permonst", "pmidx").value;
-    return index >= C.NUMMONS && C.extensionGlyphIndex ? C.extensionGlyphIndex('monster',index) : index;
-}
-
 /* extracted from monster_detection() so can be shared by do_vicinity_map() */
 export function map_monst(mtmp, showtail)
 {
     showtail = C.i8(showtail);
     const symbol = C.def_monsyms + C.field(C.field(mtmp, "monst", "data").value, "permonst", "mlet").value * C.sizes["struct class_sym"];
     const glyph = C.field(symbol, "class_sym", "sym").value === 32
-        ? monsterGlyph(mtmp, C.GLYPH_DETECT_MALE_OFF, C.GLYPH_DETECT_FEM_OFF)
-        : C.field(mtmp, "monst", "mtame").value ? monsterGlyph(mtmp, C.GLYPH_PET_MALE_OFF, C.GLYPH_PET_FEM_OFF) : monsterGlyph(mtmp);
+        ? C.monsterGlyph(mtmp, C.GLYPH_DETECT_MALE_OFF, C.GLYPH_DETECT_FEM_OFF)
+        : C.field(mtmp, "monst", "mtame").value ? C.monsterGlyph(mtmp, C.GLYPH_PET_MALE_OFF, C.GLYPH_PET_FEM_OFF) : C.monsterGlyph(mtmp);
     C.show_glyph(C.field(mtmp, "monst", "mx").value, C.field(mtmp, "monst", "my").value, glyph);
     if (Number(!!(C.i32(showtail)
         && Number(C.field(mtmp, "monst", "data").value == (C.mons + Number(C.PM_LONG_WORM) * C.sizes["struct permonst"]))))) C.detect_wsegs(mtmp, C.i8(0));
@@ -1827,7 +1812,7 @@ export function findone(zx, zy, whatfound)
         || C.i32(C.field(mtmp, "monst", "mundetected").value)))
         || (C.i32((C.i32(C.field((mtmp), "monst", "m_ap_type").value) & 7))))))))) {
         if ((C.i32((C.i32(C.field((mtmp), "monst", "m_ap_type").value) & 7)))) {
-            C.flash_glyph_at(zx, zy, monsterGlyph(mtmp), 6);
+            C.flash_glyph_at(zx, zy, C.monsterGlyph(mtmp), 6);
             C.seemimic(mtmp);
             /*foundone(zx, zy, mon_to_glyph(mtmp, rn2_on_display_rng);*/
             ((C.field(found_p, "found_things", "num_mons").value = C.u8((C.field(found_p, "found_things", "num_mons").value + 1))) - 1);
@@ -1835,7 +1820,7 @@ export function findone(zx, zy, whatfound)
             && (Number(!!(Number(!!((Number((C.u64((C.field((C.field(mtmp, "monst", "data").value), "permonst", "mflags1").value & C.u64(256n)))) != C.u64(0n)))
             || (Number((C.u64((C.field((C.field(mtmp, "monst", "data").value), "permonst", "mflags1").value & C.u64(128n)))) != C.u64(0n)))))
             || Number(C.i32(C.field(C.field(mtmp, "monst", "data").value, "permonst", "mlet").value) == C.S_EEL))))))) {
-            C.flash_glyph_at(zx, zy, monsterGlyph(mtmp), 6);
+            C.flash_glyph_at(zx, zy, C.monsterGlyph(mtmp), 6);
             (C.field(mtmp, "monst", "mundetected").value = C.u32(0));
             /*foundone(zx, zy, mon_to_glyph(mtmp, rn2_on_display_rng);*/
             C.newsym(zx, zy);
@@ -2303,7 +2288,7 @@ export function reveal_terrain_getglyph(x, y, swallowed, default_glyph, which_su
             && (Number(!!(Number(C.i32((x)) == C.i32(C.field(C.u, "you", "ux").value))
             && Number(C.i32((y)) == C.i32(C.field(C.u, "you", "uy").value)))))))
             && swallowed))) {
-            glyph = monsterGlyph(C.field(C.u, "you", "ustuck").value);
+            glyph = C.monsterGlyph(C.field(C.u, "you", "ustuck").value);
         } else if (Number(!!((Number(!!(Number(!(keep_mons))
             && (Number(!!((Number(!!(Number(!!(Number(!!((Number(!!((Number(!!(Number((glyph) >= C.GLYPH_MON_MALE_OFF)
             && Number((glyph) < (C.i32((C.GLYPH_MON_MALE_OFF + C.NUMMONS)))))))

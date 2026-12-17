@@ -4,7 +4,7 @@ import { nativeStateFor } from './native/state-bridge.js';
 import { captureWishHistory } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
-// Keep untouched spans together. Bisect changed spans at 4 KiB boundaries.
+// Keep untouched spans together. Bisect changed spans at 2 KiB boundaries.
 function captureHeapRange(memory, start, end, previous) {
     const heap = memory.HEAPU8, pages = [];
     const words = typeof Buffer === 'undefined' && new Uint32Array(memory.buffer, 0, end / 4);
@@ -16,9 +16,9 @@ function captureHeapRange(memory, start, end, previous) {
     }
     function capture(page) {
         if (same(page)) pages.push(page);
-        else if (page.length <= 4096) pages.push(heap.slice(start, start + page.length));
+        else if (page.length <= 2048) pages.push(heap.slice(start, start + page.length));
         else {
-            const mid = Math.ceil(page.length / 8192) * 4096;
+            const mid = Math.ceil(page.length / 4096) * 2048;
             capture(page.subarray(0, mid));
             capture(page.subarray(mid));
             return;
@@ -122,10 +122,11 @@ export function captureCommand(program) {
     // Repeat entries are read-only. Peeking materializes mutable nodes in the heap.
     const repeat = owner.repeatCommands.entries?.slice(), messages = { ...owner.plineState };
     const history = owner.toplHistory, moves = history.moves.slice(), pending = history.pending;
-    const chronicle = owner.chronicle.slice();
     const { movement, turn, worms } = program.commandState;
     // The segment nodes are in the heap; their roots and growth clocks belong to WORM.
-    const heads = worms.wheads.slice(), tails = worms.wtails.slice(), growTimes = worms.growtimeValues.slice();
+    // Keep array identities for native bindings. A long game log can exceed the argument limit.
+    const arrays = [owner.chronicle, worms.wheads, worms.wtails, worms.growtimeValues];
+    const copies = arrays.map(array => array.slice());
     const movementState = { ...movement, spotloc: { ...movement.spotloc } }, turnState = { ...turn };
     const restoreStack = env.transport.captureStackChunks();
     const restoreStdio = program.stdio.commandCheckpoint();
@@ -203,14 +204,13 @@ export function captureCommand(program) {
         owner.repeatCommands.entries = repeat?.slice() ?? null;
         history.moves = moves.slice();
         history.pending = pending;
-        owner.chronicle.splice(0, owner.chronicle.length, ...chronicle);
         Object.assign(movement, movementState, { spotloc: { ...movementState.spotloc } });
         Object.assign(turn, turnState);
-        for (let i = 0; i < heads.length; ++i) {
-            worms.wheads[i] = heads[i];
-            worms.wtails[i] = tails[i];
-        }
-        worms.growtimeValues.set(growTimes);
+        owner.chronicle.length = copies[0].length;
+        arrays.forEach((array, i) => {
+            const saved = copies[i];
+            for (let j = 0; j < saved.length; j++) array[j] = saved[j];
+        });
         restoreStdio();
         restoreErrno();
         for (const { stream, position, length, rngBytes } of descriptors) {

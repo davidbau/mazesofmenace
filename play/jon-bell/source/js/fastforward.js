@@ -384,7 +384,8 @@ export async function ff_movemon_one_pass() {
         }
         /* C mon.c:1228-1240 movemon_singlemon: a vault guard parked at <0,0>
          * (not migrating) gets gd_move once per turn and is never dochug'd. */
-        if (m.isgd && !m.mx && !((m.mstate | 0) & MON_MIGRATING)) {
+        const parkedVaultGuard = m.isgd && !m.mx && !((m.mstate | 0) & MON_MIGRATING);
+        if (parkedVaultGuard) {
             if ((game.moves | 0) > (m.mlstmv | 0)) {
                 await gd_move(m);
                 m.mlstmv = game.moves | 0;
@@ -394,7 +395,8 @@ export async function ff_movemon_one_pass() {
         }
         /* C mon.c:1243-1252 — a dead monster (possibly killed earlier in this
          * same pass) or one no longer on this map banks no movement. */
-        if (!NH.live_on_map(m)) {
+        const deadOrOffMap = !NH.live_on_map(m);
+        if (deadOrOffMap) {
             m.movement = 0;
             continue;
         }

@@ -27,7 +27,8 @@ const monsterFields = `hitPoints:mhp maximumHitPoints:mhpmax level:m_lev alignme
         observedHeroResistances:$seen_resistance wornMask:$misc_worn_check`;
 const petFields = `heroTriedToKill:?killed_by_u abuse apport lastDropDistance:dropdist maximumHpPenalty:mhpmax_penalty revivals
         hungryAtMove:$hungrytime lastDropMove:$droptime lastWhistleMove:$whistletime`;
-const conditionInts = 'primaryDamage:oeroded secondaryDamage:oeroded2 rechargeCount:recharged';
+const conditionFields = `primaryDamage:oeroded secondaryDamage:oeroded2 rechargeCount:recharged
+    damageProof:?oerodeproof locked:?olocked broken:?obroken hazardActive:?otrapped`;
 const where = ['free','floor','contained','hero-inventory','monster-inventory','migrating','buried','shop-bill',null,'deleted'];
 const equipmentRef = id => ({ $ref: '#/entities/objects/' + id });
 const objId = node => 'object:' + node.o_id;
@@ -111,7 +112,6 @@ function objectState(env, c, row, placement, writing, commandContext) {
     if (!def) unsupported('object type');
     if (writing) {
         c.otyp = env.extensionTypes?.find('object',row.type)?.cIndex ?? def.cIndex;
-        c.corpsenm = row.globby && base.startsWith('glob of ') ? enumIndex('monster', base.slice(8)) : -1;
         c.oclass = enumIndex('objectClass', def.class);
         c.where = index(where, placement.kind);
         c.o_id = numericId(row.id, 'object');
@@ -163,8 +163,7 @@ function objectState(env, c, row, placement, writing, commandContext) {
         }
     }
     scalars(c,row,objectFields,writing);
-    scalars(c,row.condition,conditionInts,writing);
-    scalars(c,row.condition,'damageProof:?oerodeproof locked:?olocked broken:?obroken hazardActive:?otrapped',writing);
+    scalars(c,row.condition,conditionFields,writing);
     const kind = def.stateKind;
     if (writing && (row.condition.onIce ?? false) !== (kind === 'corpse' && c.recharged !== 0))
         unsupported('object recharge count or ice state');
@@ -178,7 +177,7 @@ function objectState(env, c, row, placement, writing, commandContext) {
         row.tinContents === 'monster' || row.preparation != null || row.leashedMonster || row.novelIndex || row.fromSink ||
         row.unmodeledState?.corpsenm != null || row.extensions?.[snap.saddleHistory]))
         unsupported('object state conflicts with species-targeted migration');
-    const corpsenm = toSpecies ? (kind === 'egg' || kind === 'tin' ? -1 : 0) : c.corpsenm;
+    const corpsenm = toSpecies ? -1 : c.corpsenm;
     const residual=(name,value)=>{ (row.unmodeledState??={})[name]=value; };
     const simple=simpleState[kind];
     const limit=simple ? simple[1].length-1 : maxSpe[kind];
@@ -201,19 +200,23 @@ function objectState(env, c, row, placement, writing, commandContext) {
             delete row.condition[name];residual(field,1);
         }
     }
-    if (kind === 'enchantment' || kind === 'charges') {
-        if (writing) {
-            c.spe = row[kind] ?? 0;
-            if (c.spe !== (row[kind] ?? 0)) unsupported('object ' + kind);
-        } else if (c.spe) row[kind] = c.spe;
-    } else if (['corpse','statue','figurine','egg'].includes(kind)) {
-        if (writing) c.corpsenm = row.species ? typeIndex(env,'monster',row.species) : -1;
-        else if (corpsenm >= 0) row.species = typeKey(env,'monster',corpsenm);
-        else if (kind !== 'egg' && def.baseIndex != null) {
-            // Module types skip native otyp initialization. Keep NON_PM behind a valid species.
-            row.species = typeKey(env,'monster',0);
-            residual('corpsenm',corpsenm);
+    // Reconstruct the overloaded field from the same defaults in both directions.
+    let stored = -1;
+    if (['corpse','statue','figurine','egg','tin'].includes(kind)) {
+        if (!writing) {
+            if (corpsenm >= 0) row.species = typeKey(env,'monster',corpsenm);
+            else if (def.baseIndex != null && kind !== 'egg' && kind !== 'tin')
+                row.species = typeKey(env,'monster',0);
         }
+        if (row.species) stored = typeIndex(env,'monster',row.species);
+    } else if (row.globby && baseType.startsWith('glob of ')) stored = enumIndex('monster',baseType.slice(8));
+    // Stock gems can start at zero or NON_PM. Both omit the field on the wire.
+    else if (baseType==='boulder' || baseType==='loadstone'
+        || (baseType===row.type && def.class==='gem' && (writing || corpsenm===0))) stored = 0;
+    if (kind === 'enchantment' || kind === 'charges') {
+        if (writing) writeNumber(c,'spe',row[kind] ?? 0,'object ' + kind,unsupported);
+        else if (c.spe) row[kind] = c.spe;
+    } else if (['corpse','statue','figurine','egg'].includes(kind)) {
         if (kind === 'egg') {
             if (writing && row.laidByHero && row.royalJellyUpgraded) unsupported('egg provenance');
             if (writing) c.spe = row.laidByHero ? 1 : row.royalJellyUpgraded ? 2 : 0;
@@ -227,21 +230,19 @@ function objectState(env, c, row, placement, writing, commandContext) {
     } else if (kind === 'novel' || kind === 'spellbook study') {
         if (writing) scalars(c,row,'studyCount:usecount',true); else if(c.usecount)row.studyCount=c.usecount;
         if (kind==='novel'){
-            if(writing)scalars(c,row,'novelIndex:corpsenm',true);else if(corpsenm)row.novelIndex=corpsenm;
+            if(!writing && !toSpecies && corpsenm)row.novelIndex=corpsenm;
+            stored=row.novelIndex??0;
         }
     } else if (kind === 'potion origin') {
-        if (writing) c.corpsenm = Number(!!row.fromSink);
-        else if (corpsenm === 1) row.fromSink = true;
-        else if(corpsenm!==0)residual('corpsenm',corpsenm);
+        if (!writing && corpsenm===1)row.fromSink=true;
+        stored=Number(!!row.fromSink);
     } else if(kind==='tin'){
         if(writing){
             const contents = row.tinContents === 'spinach' ? 'spinach' : row.species ? 'monster' : 'empty';
             if (contents !== row.tinContents || (contents !== 'monster' && row.preparation != null))
                 unsupported('tin contents or preparation');
-            c.corpsenm=row.species ? typeIndex(env,'monster',row.species) : -1;
             c.spe=row.tinContents==='spinach' ? 1 : row.preparation ? -(enumIndex('tinPreparation',row.preparation)+1) : 0;
         }else{
-            if(corpsenm>=0)row.species=typeKey(env,'monster',corpsenm);
             row.tinContents=c.spe===1?'spinach':row.species?'monster':'empty';
             if(row.tinContents==='monster' && c.spe<0 && -c.spe<=enums.tinPreparation.length)
                 row.preparation=enumKey('tinPreparation',-c.spe-1);
@@ -258,16 +259,15 @@ function objectState(env, c, row, placement, writing, commandContext) {
         if(writing)c.spe=enumIndex('candyWrapper',row.wrapper);
         else{const wrapper=enums.candyWrapper.find(e=>e.cIndex===c.spe);row.wrapper=(wrapper??enums.candyWrapper[0]).key;if(!wrapper)residual('spe',c.spe);}
     } else if(kind==='leash'){
-        if(writing)c.corpsenm=row.leashedMonster?numericId(row.leashedMonster.$ref.split('/').at(-1),'monster'):0;
-        else if(corpsenm===-1 && def.baseIndex!=null)residual('corpsenm',corpsenm);
-        else if(corpsenm)row.leashedMonster={$ref:'#/entities/monsters/monster:'+(corpsenm >>> 0)};
+        if(!writing && !toSpecies && corpsenm && !(corpsenm===-1 && def.baseIndex!=null))
+            row.leashedMonster={$ref:'#/entities/monsters/monster:'+(corpsenm >>> 0)};
+        stored=row.leashedMonster ? numericId(row.leashedMonster.$ref.split('/').at(-1),'monster')|0 : 0;
     } else if(simple){
         const [key,values]=simple, fallback=kind==='light origin' ? false : values[0];
         if(writing)c.spe=index(values,row[key]??fallback);
         else if(values[spe]!==fallback)row[key]=values[spe];
     } else if (kind !== 'none') unsupported('object state ' + kind);
     else if(!writing && c.spe)residual('spe',c.spe);
-    if (writing && (baseType === 'loadstone' || baseType === 'boulder' || (base === row.type && def.class === 'gem'))) c.corpsenm = 0;
     const saddle = baseType === 'saddle' && !toSpecies, migrating = placement.kind === 'migrating';
     const wornBy = saddle && placement.kind === 'monster-inventory' && (c.owornmask & 0x100000n) && placement.monster.$ref;
     if (writing && Object.hasOwn(row.extensions ?? {}, snap.saddleHistory)) {
@@ -277,26 +277,27 @@ function objectState(env, c, row, placement, writing, commandContext) {
             unsupported('saddle carrier history');
         const carrier = numericId(history.formerCarrier,'monster');
         if (carrier === 0xffffffff) unsupported('saddle carrier history');
-        c.corpsenm = carrier;
-    } else if (!writing && saddle && c.corpsenm !== -1) {
-        const formerCarrier = 'monster:' + (c.corpsenm >>> 0);
-        if (migrating || c.corpsenm === 0 || (wornBy && wornBy !== '#/entities/monsters/' + formerCarrier))
-            residual('corpsenm',c.corpsenm);
-        else (row.extensions??={})[snap.saddleHistory]={formerCarrier};
+        stored = carrier|0;
+    } else if (!writing && saddle && !migrating && corpsenm && corpsenm !== -1) {
+        const formerCarrier = 'monster:' + (corpsenm >>> 0);
+        if (!wornBy || wornBy === '#/entities/monsters/' + formerCarrier) {
+            (row.extensions??={})[snap.saddleHistory]={formerCarrier};
+            stored=corpsenm;
+        }
     }
     if (writing) {
+        writeNumber(c,'corpsenm',stored,'object corpsenm');
         const residue = row.unmodeledState ?? {};
         for (const key of Object.keys(residue)) {
             if (key === 'corpsenm' && baseType === 'boulder' && residue[key]) unsupported('boulder push flag');
             if (!['spe','otrapped','obroken','olocked','bypass','usecount','corpsenm'].includes(key)) unsupported('object residue ' + key);
-            c[key] = residue[key];
-            if (c[key] !== residue[key]) unsupported('object residue ' + key + ' outside native range');
+            writeNumber(c,key,residue[key],'object residue ' + key,unsupported);
         }
+        if(placement.kind==='migrating')migrateObject(env,c,placement,true);
+    } else if (!toSpecies && baseType !== 'boulder' && corpsenm !== stored) {
+        // Migration traits and the temporary next_boulder flag have no raw wire value.
+        residual('corpsenm',corpsenm);
     }
-    if(writing && placement.kind==='migrating')migrateObject(env,c,placement,true);
-    if (!writing && baseType === 'loadstone' && !placement.toSpecies && c.corpsenm)
-        residual('corpsenm', c.corpsenm);
-
 }
 function monsterExtra(env,c,row,writing,allocate,commandContext){
     function ensure(){
@@ -473,9 +474,9 @@ function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
     coord(writing,c.mgoal,row,'goal');
     const migrating=row.placement==='migrating' || row.placement==='limbo';
     // Migration reuses mux/muy and mtrack. Only one interpretation can survive a reload.
+    const placementBits={floor:0,following:0,detached:1,deleted:2,migrating:4,limbo:12}[row.placement];
     if(writing){
-        const bits={floor:0,following:0,detached:1,deleted:2,migrating:4,limbo:12};
-        state=bits[row.placement];
+        state=placementBits;
         for(const [key,mask] of Object.entries(transitBits))if(row.transitState?.[key])state|=mask;
         const residue=row.unmodeledState, raw=residue?.mstate??state;
         // monst.h reserves bits 0..9 and the three terrain-effect bits.
@@ -491,7 +492,8 @@ function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
         c.migflags=row.speciesLeftovers?8192n:0n;
     }else{
         for(const [key,mask] of Object.entries(transitBits))if(state&mask)row.transitState[key]=true;
-        if(state&0x70000200 || (state&1 && migrating))
+        // A living detached monster may have MON_DETACH instead of MON_OFFMAP, or both.
+        if((state & ~0x1f0) !== placementBits)
             row.unmodeledState={mstate:state};
         if(c.migflags&8192n)row.speciesLeftovers=true;
     }

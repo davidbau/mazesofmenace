@@ -1,5 +1,8 @@
 // Hero attributes, properties, polymorph, equipment and conduct.
-import * as C from './livesnap_codecs.js';
+import { bitFlags, bitNames, bool, choice, coord, countedList, decode, encode, fields, firstFlag, flag,
+    int, int64, levelId, mapEntries, monsterKey, monsterRef, objChain, objectKey, objectRef, orderedSet,
+    record, roomString, same, species, vocabulary,
+} from './livesnap_codecs.js';
 import { glyph } from './livesnap_map_levels.js';
 import { appearance } from './livesnap_monsters.js';
 import * as NH from './const.js';
@@ -9,170 +12,312 @@ import { MAXSPELL } from './spell.js';
 /** Base/bonus/temporary/parked arrays use status order; exercise uses C order. */
 // Display index -> C exercise index (this permutation is its own inverse).
 const EXERCISE_INDEX = [0, 3, 4, 1, 2, 5];
-const ATTRIBUTE_NAMES = EXERCISE_INDEX.map(i => Object.keys(C.defs.attributes.properties)[i]);
+const ATTRIBUTE_NAMES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
 const ATTRIBUTE_PARTS = Object.entries({
     current: 'acurr', maximum: 'amax', bonus: 'abon',
     exercise: 'aexe', temporary: 'atemp', temporaryTimeout: 'atime',
 });
 const attributes = {
-    enc: u => C.mapEntries(ATTRIBUTE_NAMES, (name, i) =>
-        [name, C.mapEntries(ATTRIBUTE_PARTS, ([part, field]) => [part, u[field]?.a[field === 'aexe' ? EXERCISE_INDEX[i] : i] ?? 0])]),
-    dec: (w, ctx, g, u) => ATTRIBUTE_PARTS.forEach(([part, field]) => {
-        u[field] = { a: ATTRIBUTE_NAMES.map((_, i) => w[ATTRIBUTE_NAMES[field === 'aexe' ? EXERCISE_INDEX[i] : i]][part]) };
+    enc: u => mapEntries(ATTRIBUTE_NAMES, (name, i) =>
+    [name, mapEntries(ATTRIBUTE_PARTS, ([part, field]) => [part, u[field]?.a[field === 'aexe' ? EXERCISE_INDEX[i] : i] ?? 0])]),
+    dec: (wire, ctx, state, u) => ATTRIBUTE_PARTS.forEach(([part, field]) => {
+        u[field] = { a: ATTRIBUTE_NAMES.map((_, i) => wire[ATTRIBUTE_NAMES[field === 'aexe' ? EXERCISE_INDEX[i] : i]][part]) };
     }),
 };
 /** One C `struct attribs` (the values parked while polymorphed). */
 const attributeSet = {
-    enc: v => C.mapEntries(ATTRIBUTE_NAMES, (name, i) => [name, v?.a[i] ?? 0]),
-    dec: w => ({ a: ATTRIBUTE_NAMES.map(name => w[name]) }),
+    enc: value => mapEntries(ATTRIBUTE_NAMES, (name, i) => [name, value?.a[i] ?? 0]),
+    dec: wire => ({ a: ATTRIBUTE_NAMES.map(name => wire[name]) }),
 };
 
 // Properties, skills and spells have flat, zero-initialized native slots.
 // A missing row gets its own writable copy in the same field order.
-const readSlot = (table, row, ctx) => row ? C.decode(table, {}, row, ctx)
-    : C.mapEntries(table, ([, field]) => [field, 0]);
+const readSlot = (table, row, ctx) => row ? decode(table, {}, row, ctx)
+: mapEntries(table, ([, field]) => [field, 0]);
 
 // ── 3.4 Properties: u.uprops[] keyed by every ruleset property ─────────────
-const PROPERTY = C.mapped('propertyState', {}, C.direct);
+const PROPERTY_SLOTS = [...vocabulary.property.toValue].map(([key, cIndex]) => ({ key, cIndex }));
+const SKILL_SLOTS = [...vocabulary.skill.toValue].map(([key, cIndex]) => ({ key, cIndex }));
+const PROPERTY = fields({
+    intrinsic: ["intrinsic", int64],
+    extrinsic: ["extrinsic", int64],
+    blocked: ["blocked", int64]
+});
 /** C's one HDeaf is two words in the port: u.uprops[NH.DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
 const properties = {
-    enc: (u, ctx) => C.mapEntries(C.enums.property, ({ key, cIndex }) => [key, C.encode(PROPERTY,
+    enc: (u, ctx) => mapEntries(PROPERTY_SLOTS, ({ key, cIndex }) => [key, encode(PROPERTY,
         cIndex === NH.DEAF ? { ...u.uprops[cIndex], intrinsic: ((u.uprops[cIndex]?.intrinsic | u.HDeaf) & ~NH.TIMEOUT)
             | Math.max(u.uprops[cIndex]?.intrinsic & NH.TIMEOUT, u.HDeaf & NH.TIMEOUT) } : u.uprops[cIndex] ?? {}, ctx)]),
-    dec: (w, ctx, g, u) => {
-        for (const { key, cIndex } of C.enums.property) u.uprops[cIndex] = readSlot(PROPERTY, w?.[key], ctx);
+    dec: (wire, ctx, state, u) => {
+        for (const { key, cIndex } of PROPERTY_SLOTS) u.uprops[cIndex] = readSlot(PROPERTY, wire?.[key], ctx);
         u.HDeaf = u.uprops[NH.DEAF].intrinsic;
     },
 };
 
 // ── 5 Hero ─────────────────────────────────────────────────────────────────
-const mechanism = C.firstFlag({
+const mechanism = firstFlag({
     stairs: NH.UTOTYPE_ATSTAIRS, falling: NH.UTOTYPE_FALLING, portal: NH.UTOTYPE_PORTAL,
 }, 'ordinary');
-const transitionFlags = C.bitFlags([['removePortal', NH.UTOTYPE_RMPORTAL], ['deferred', NH.UTOTYPE_DEFERRED]]);
+const transitionFlags = bitFlags([['removePortal', NH.UTOTYPE_RMPORTAL], ['deferred', NH.UTOTYPE_DEFERRED]]);
 const levelTransition = {
     enc: mask => ({ mechanism: mechanism.enc(mask), ...transitionFlags.enc(mask) }),
-    dec: w => (typeof w.mechanism === 'string' && mechanism.dec(w.mechanism)) | transitionFlags.dec(w),
+    dec: wire => (typeof wire.mechanism === 'string' && mechanism.dec(wire.mechanism)) | transitionFlags.dec(wire),
 };
-const TRAP_KINDS = C.defs.heroTrapState.properties.kind.enum;
+const TRAP_KINDS = ["none", "bear trap", "pit", "web", "lava", "embedded in floor", "buried ball"];
 const heroTrap = {
     enc: u => ({ kind: u.utrap ? TRAP_KINDS[u.utraptype | 0] : 'none', remainingTurns: u.utrap ?? 0 }),
-    dec: (w, ctx, g, u) => { u.utrap = w.remainingTurns; u.utraptype = Math.max(TRAP_KINDS.indexOf(w.kind), 0); },
+    dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = Math.max(TRAP_KINDS.indexOf(wire.kind), 0); },
 };
-const HUNGER = C.schemaChoice('hungerState', 'category');
-const SKILL = C.mapped('skillEntry', { current: 'skill', maximum: 'max_skill', advance: 'advance' });
+const HUNGER = choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"]);
+const SKILL = fields({
+    current: ["skill", int],
+    maximum: ["max_skill", int],
+    advance: ["advance", int]
+});
 const skillMap = {
-    enc: (skills, ctx) => C.mapEntries(C.enums.skill, ({ key, cIndex }) => [key, C.encode(SKILL, skills?.[cIndex] ?? {}, ctx)]),
-    dec: (w, ctx) => C.enums.skill.map(({ key }) => readSlot(SKILL, w?.[key], ctx)),
+    enc: (skills, ctx) => mapEntries(SKILL_SLOTS, ({ key, cIndex }) => [key, encode(SKILL, skills?.[cIndex] ?? {}, ctx)]),
+    dec: (wire, ctx) => SKILL_SLOTS.map(({ key }) => readSlot(SKILL, wire?.[key], ctx)),
 };
 // Save occupied slots in order. Knowledge is remaining retention time
 // in turns. Only the menu converts it to a percentage. Rebuild the full
 // book, including the spare slot initialized by u_init, for later learning.
-const SPELL = C.mapped('spellState', { spell: 'sp_id', level: 'sp_lev', knowledge: 'sp_know' });
+const SPELL = fields({
+    spell: ["sp_id", objectKey],
+    level: ["sp_lev", int],
+    knowledge: ["sp_know", int]
+});
 const spells = {
-    enc: (book, ctx) => (book ?? []).filter(slot => slot.sp_id).map(slot => C.encode(SPELL, slot, ctx)),
+    enc: (book, ctx) => (book ?? []).filter(slot => slot.sp_id).map(slot => encode(SPELL, slot, ctx)),
     dec: (learned, ctx) => Array.from({ length: MAXSPELL + 1 }, (_, i) => readSlot(SPELL, learned[i], ctx)),
 };
 /** u.uachieved[]: a negative entry is a rank title earned while female. */
-const achievementKey = C.enumOf('achievement');
+const achievementKey = vocabulary.achievement;
 const achievements = {
     enc: list => (list ?? []).filter(Boolean).map(code => {
         const rank = Math.abs(code) >= 23 && Math.abs(code) <= 30;
         return { achievement: achievementKey.enc(Math.abs(code)), gender: rank ? (code < 0 ? 'female' : 'male') : null };
     }),
-    dec: w => w.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
+    dec: wire => wire.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
 };
 
 // The experience system keeps both C longs as BigInts, including after resume.
-const experience = { enc: v => String(v ?? 0), dec: BigInt };
+const experience = { enc: value => String(value ?? 0), dec: BigInt };
 // HP and energy use the same current, maximum and peak fields.
-const pool = field => ['.u', { current: field, maximum: field + 'max', peakMaximum: field + 'peak' }];
 const BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
 
-// The owner is game. Plain paths start at u and a leading dot selects
-// the game itself. Unlisted flags map to u plus the lowercase field name.
+// Every path is explicit and starts at the game or its hero record.
 // Conduct includes reserved1, the number of branches after Undo. The
 // timeline itself stays in the session even when this hero is suspended.
-export const HERO = C.mapped('hero', {
-    position: ['.u', C.coord('ux', 'uy')], previousPosition: ['.u', C.coord('ux0', 'uy0')],
-    direction: ['.u', {}, C.direct],
-    travelTarget: { enc: g => g.context.travel ? [g.u.tx | 0, g.u.ty | 0] : null, dec: (w, ctx, g) => { if (w) [g.u.tx, g.u.ty] = w; } },
-    level: 'uz', previousLevel: 'uz0',
-    destinationLevel: ['utolev', { enc: (level, ctx, g) => g.u.utotype ? C.levelId.enc(level) : null, dec: C.levelId.dec }],
-    destinationType: ['utotype', levelTransition], cameFromLevel: 'ucamefrom',
-    corridorTurnBias: 'last_str_turn', movementPoints: 'umovement',
-    experience: ['.u', {
-        currentLevel: 'ulevel', highestRecoverableLevel: 'ulevelmax', highestLevelEver: 'ulevelpeak',
-        experiencePoints: ['uexp', experience], scoreExperience: ['urexp', experience],
-        // Keep all MAXULEV slots (30), including the unused zero entries.
-        levelHpGains: ['uhpinc', C.same], levelEnergyGains: ['ueninc', C.same],
-    }],
-    health: pool('uhp'), energy: pool('uen'),
-    polymorph: ['', {
-        baseSpecies: 'umonster', currentSpecies: 'umonnum', chameleonBaseSpecies: '.youmonst.cham',
-        currentHp: 'mh', maximumHp: 'mhmax', remainingTurns: 'mtimedone',
-        savedHumanCurrentAttributes: ['macurr', attributeSet], savedHumanMaximumAttributes: ['mamax', attributeSet],
-        savedHumanGender: 'mfemale',
-        appearance: ['.youmonst', appearance],
-    }, { prefix: 'u.' }],
-    attributes: ['.u', attributes], properties: ['.u', properties],
-    visionRanges: ['.u', { night: 'nv_range', xray: 'xray_range', unblindTelepathy: 'unblind_telepat_range' }],
-    hunger: ['.u', { nutrition: 'uhunger', category: 'uhs' }],
-    alignment: ['.u', { type: 'ualign.type', record: 'ualign.record', abuse: 'ualign.abuse', baseCurrent: 'ualignbase.0', baseOriginal: 'ualignbase.1' }],
-    luck: ['.u', { base: 'uluck', carriedBonus: 'moreluck' }],
-    combatBonuses: ['.u', {
-        toHit: 'uhitinc', damage: 'udaminc', armorClass: 'uac', spellProtection: 'uspellprot',
-        spellProtectionRemaining: 'usptime', spellProtectionInterval: 'uspmtime',
-    }],
-    prayer: ['.u', {
-        godAnger: 'ugangr', artifactGifts: 'ugifts', blessing: 'ublessed',
-        blessingCooldown: 'ublesscnt', invulnerable: 'uinvulnerable', demigodTurns: 'udg_cnt',
-    }, C.bool],
-    rooms: ['.u', {
-        currentRooms: 'urooms', previousRooms: 'urooms0', enteredRooms: 'uentered', currentShops: 'ushops',
-        previousShops: 'ushops0', enteredShops: 'ushops_entered', leftShops: 'ushops_left',
-    }], trap: ['.u', heroTrap],
-    swallowing: ['.u', { active: 'uswallow', swallowedTurns: 'uswldtim', stuckTo: 'ustuck' }],
-    riding: ['.u', { steed: 'usteed', gallopTurns: 'ugallop', totalRidingTurns: 'urideturns' }],
-    punishment: ['', {
-        ball: 'uball', chain: 'uchain', feltMask: 'bc_felt',
-        displayOrder: ['bc_order', { enc: o => BC_ORDERS[o | 0], dec: w => BC_ORDERS.findIndex(n => n[0] === w[0]) }],
-        // Like map memory, the glyph under either object defaults to unexplored
-        // for both an unset descriptor and the native NO_GLYPH (-1).
-        ballUnderlyingGlyph: ['bglyph', glyph], chainUnderlyingGlyph: ['cglyph', glyph],
-    }, { prefix: 'u.' }],
-    equipment: ['', {
-        primaryWeapon: 'uwep', secondaryWeapon: 'uswapwep', quiver: 'uquiver', armor: 'uarm', cloak: 'uarmc',
-        helmet: 'uarmh', shield: 'uarms', gloves: 'uarmg', boots: 'uarmf', shirt: 'uarmu', amulet: 'uamul',
-        leftRing: 'uleft', rightRing: 'uright', facewear: 'ublindf', skin: 'uskin',
-        showBashingReminder: ['.unweapon', C.bool],
-    }, { prefix: 'u.' }],
-    inventory: ['.invent', C.objChain],
-    skills: ['.u', {
-        slots: 'weapon_slots', advances: 'skills_advanced',
-        advancementHistory: C.countedList('skill_record', 'skills_advanced', C.enumOf('skill')),
-        skills: ['weapon_skills', skillMap], twoWeaponing: 'twoweap',
-    }],
-    spells: ['.spl_book', spells],
-    conduct: ['uconduct', {
-        animalFood: 'unvegetarian', animalProduct: 'unvegan', weaponHits: 'weaphit', kills: 'killer',
-        objectPolymorphs: 'polypiles', selfPolymorphs: 'polyselfs', artifactWishes: 'wisharti',
-        historicElbereth: 'hf_reserved1', sokobanCheats: 'sokocheat', petsObtained: 'pets',
-    }, C.direct],
-    roleplay: ['uroleplay', { rerollEnabled: 'reroll', bonesFilesLoaded: 'numbones', rerollsUsed: 'numrerolls' }, { booleans: C.bool, ...C.direct }],
-    events: ['uevent', {
-        questCalled: 'qcalled', questExpelled: 'qexpelled', questCompleted: 'qcompleted',
-        castleTuneKnowledge: 'uheard_tune', openedCastleDrawbridge: 'uopened_dbridge',
-        enteredGehennom: 'gehennom_entered', handOfElbereth: 'uhand_of_elbereth', demigod: 'udemigod', vibratingSquare: 'uvibrated',
-    }, C.snake],
-    possessions: ['uhave', { candelabrum: 'menorah', questArtifact: 'questart' }, C.direct],
-    achievements: ['uachieved', achievements],
-    graveAriseSpecies: 'ugrave_arise', moneyAtStart: 'umoney0', vaultTurns: 'uinvault',
-    sleepStartMove: 'usleep', lycanthropeSpecies: 'ulycn',
-    sicknessKinds: ['usick_type', C.orderedSet(C.bitNames('sicknessKind'), '_livesnapSicknessOrder')],
-    confuseMonsterCharges: 'umconf',
-    creamBlindnessTurns: 'ucreamed', canSenseUnsafeFood: 'uedibility', lastCleansedMove: 'ucleansed',
-    handedness: ['uhandedness', [1, 0]],
-}, { prefix: 'u.', auto: wire => `u${wire.toLowerCase()}` });
+export const HERO = fields({
+    position: ["u", coord('ux', 'uy')],
+    previousPosition: ["u", coord('ux0', 'uy0')],
+    direction: ["u", record(fields({
+        dx: ["dx", int],
+        dy: ["dy", int],
+        dz: ["dz", int]
+    }))],
+    travelTarget: ["", { enc: state => state.context.travel ? [state.u.tx | 0, state.u.ty | 0] : null, dec: (wire, ctx, state) => { if (wire) [state.u.tx, state.u.ty] = wire; } }],
+    level: ["u.uz", levelId],
+    previousLevel: ["u.uz0", levelId],
+    destinationLevel: ["u.utolev", { enc: (level, ctx, state) => state.u.utotype ? levelId.enc(level) : null, dec: levelId.dec }],
+    destinationType: ["u.utotype", levelTransition],
+    cameFromLevel: ["u.ucamefrom", levelId],
+    moved: ["u.umoved", flag],
+    corridorTurnBias: ["u.last_str_turn", int],
+    movementPoints: ["u.umovement", int],
+    experience: ["u", record(fields({
+        currentLevel: ["ulevel", int],
+        highestRecoverableLevel: ["ulevelmax", int],
+        highestLevelEver: ["ulevelpeak", int],
+        experiencePoints: ["uexp", experience],
+        scoreExperience: ["urexp", experience],
+        levelHpGains: ["uhpinc", same],
+        levelEnergyGains: ["ueninc", same]
+    }))],
+    health: ["u", record(fields({
+        current: ["uhp", int],
+        maximum: ["uhpmax", int],
+        peakMaximum: ["uhppeak", int]
+    }))],
+    energy: ["u", record(fields({
+        current: ["uen", int],
+        maximum: ["uenmax", int],
+        peakMaximum: ["uenpeak", int]
+    }))],
+    polymorph: ["", record(fields({
+        baseSpecies: ["u.umonster", monsterKey],
+        currentSpecies: ["u.umonnum", monsterKey],
+        chameleonBaseSpecies: ["youmonst.cham", species],
+        currentHp: ["u.mh", int],
+        maximumHp: ["u.mhmax", int],
+        remainingTurns: ["u.mtimedone", int],
+        savedHumanCurrentAttributes: ["u.macurr", attributeSet],
+        savedHumanMaximumAttributes: ["u.mamax", attributeSet],
+        savedHumanGender: ["u.mfemale", vocabulary.gender],
+        appearance: ["youmonst", appearance]
+    }))],
+    attributes: ["u", attributes],
+    properties: ["u", properties],
+    visionRanges: ["u", record(fields({
+        night: ["nv_range", int],
+        xray: ["xray_range", int],
+        unblindTelepathy: ["unblind_telepat_range", int]
+    }))],
+    hunger: ["u", record(fields({
+        nutrition: ["uhunger", int],
+        category: ["uhs", choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"])]
+    }))],
+    alignment: ["u", record(fields({
+        type: ["ualign.type", vocabulary.alignment],
+        record: ["ualign.record", int],
+        abuse: ["ualign.abuse", int],
+        baseOriginal: ["ualignbase.1", vocabulary.alignment],
+        baseCurrent: ["ualignbase.0", vocabulary.alignment]
+    }))],
+    luck: ["u", record(fields({
+        base: ["uluck", int],
+        carriedBonus: ["moreluck", int]
+    }))],
+    combatBonuses: ["u", record(fields({
+        toHit: ["uhitinc", int],
+        damage: ["udaminc", int],
+        armorClass: ["uac", int],
+        spellProtection: ["uspellprot", int],
+        spellProtectionRemaining: ["usptime", int],
+        spellProtectionInterval: ["uspmtime", int]
+    }))],
+    prayer: ["u", record(fields({
+        godAnger: ["ugangr", int],
+        artifactGifts: ["ugifts", int],
+        blessing: ["ublessed", int],
+        blessingCooldown: ["ublesscnt", int],
+        invulnerable: ["uinvulnerable", bool],
+        demigodTurns: ["udg_cnt", int]
+    }))],
+    rooms: ["u", record(fields({
+        currentRooms: ["urooms", roomString],
+        previousRooms: ["urooms0", roomString],
+        enteredRooms: ["uentered", roomString],
+        currentShops: ["ushops", roomString],
+        previousShops: ["ushops0", roomString],
+        enteredShops: ["ushops_entered", roomString],
+        leftShops: ["ushops_left", roomString]
+    }))],
+    trap: ["u", heroTrap],
+    swallowing: ["u", record(fields({
+        active: ["uswallow", flag],
+        swallowedTurns: ["uswldtim", int],
+        stuckTo: ["ustuck", monsterRef]
+    }))],
+    riding: ["u", record(fields({
+        steed: ["usteed", monsterRef],
+        gallopTurns: ["ugallop", int],
+        totalRidingTurns: ["urideturns", int64]
+    }))],
+    punishment: ["", record(fields({
+        ball: ["u.uball", objectRef],
+        chain: ["u.uchain", objectRef],
+        feltMask: ["u.bc_felt", int],
+        displayOrder: ["u.bc_order", { enc: owner => BC_ORDERS[owner | 0], dec: wire => BC_ORDERS.findIndex(n => n[0] === wire[0]) }],
+        ballUnderlyingGlyph: ["u.bglyph", glyph],
+        chainUnderlyingGlyph: ["u.cglyph", glyph]
+    }))],
+    equipment: ["", record(fields({
+        primaryWeapon: ["u.uwep", objectRef],
+        secondaryWeapon: ["u.uswapwep", objectRef],
+        quiver: ["u.uquiver", objectRef],
+        armor: ["u.uarm", objectRef],
+        cloak: ["u.uarmc", objectRef],
+        helmet: ["u.uarmh", objectRef],
+        shield: ["u.uarms", objectRef],
+        gloves: ["u.uarmg", objectRef],
+        boots: ["u.uarmf", objectRef],
+        shirt: ["u.uarmu", objectRef],
+        amulet: ["u.uamul", objectRef],
+        leftRing: ["u.uleft", objectRef],
+        rightRing: ["u.uright", objectRef],
+        facewear: ["u.ublindf", objectRef],
+        skin: ["u.uskin", objectRef],
+        showBashingReminder: ["unweapon", bool]
+    }))],
+    inventory: ["invent", objChain],
+    skills: ["u", record(fields({
+        slots: ["weapon_slots", int],
+        advances: ["skills_advanced", int],
+        advancementHistory: ["", countedList('skill_record', 'skills_advanced', vocabulary.skill)],
+        skills: ["weapon_skills", skillMap],
+        twoWeaponing: ["twoweap", flag]
+    }))],
+    spells: ["spl_book", spells],
+    conduct: ["u.uconduct", record(fields({
+        animalFood: ["unvegetarian", int],
+        animalProduct: ["unvegan", int],
+        food: ["food", int],
+        gnostic: ["gnostic", int],
+        weaponHits: ["weaphit", int],
+        kills: ["killer", int],
+        literate: ["literate", int],
+        objectPolymorphs: ["polypiles", int],
+        selfPolymorphs: ["polyselfs", int],
+        wishes: ["wishes", int],
+        artifactWishes: ["wisharti", int],
+        historicElbereth: ["hf_reserved1", int],
+        sokobanCheats: ["sokocheat", int],
+        petsObtained: ["pets", int],
+        reserved1: ["reserved1", int],
+        reserved2: ["reserved2", int],
+        reserved3: ["reserved3", int],
+        reserved4: ["reserved4", int]
+    }))],
+    roleplay: ["u.uroleplay", record(fields({
+        blind: ["blind", bool],
+        nudist: ["nudist", bool],
+        deaf: ["deaf", bool],
+        pauper: ["pauper", bool],
+        rerollEnabled: ["reroll", bool],
+        bonesFilesLoaded: ["numbones", int],
+        rerollsUsed: ["numrerolls", int]
+    }))],
+    events: ["u.uevent", record(fields({
+        minorOracle: ["minor_oracle", flag],
+        majorOracle: ["major_oracle", flag],
+        readTribute: ["read_tribute", flag],
+        questCalled: ["qcalled", flag],
+        questExpelled: ["qexpelled", flag],
+        questCompleted: ["qcompleted", flag],
+        castleTuneKnowledge: ["uheard_tune", int],
+        openedCastleDrawbridge: ["uopened_dbridge", flag],
+        invoked: ["invoked", flag],
+        enteredGehennom: ["gehennom_entered", flag],
+        handOfElbereth: ["uhand_of_elbereth", int],
+        demigod: ["udemigod", flag],
+        vibratingSquare: ["uvibrated", flag],
+        ascended: ["ascended", flag],
+        amuletWish: ["amulet_wish", flag]
+    }))],
+    possessions: ["u.uhave", record(fields({
+        amulet: ["amulet", flag],
+        bell: ["bell", flag],
+        book: ["book", flag],
+        candelabrum: ["menorah", flag],
+        questArtifact: ["questart", flag]
+    }))],
+    achievements: ["u.uachieved", achievements],
+    mortality: ["u.umortality", int],
+    moneyAtStart: ["u.umoney0", int64],
+    vaultTurns: ["u.uinvault", int],
+    sleepStartMove: ["u.usleep", int64],
+    sicknessKinds: ["u.usick_type", orderedSet(bitNames('sicknessKind'), '_livesnapSicknessOrder')],
+    graveAriseSpecies: ["u.ugrave_arise", species],
+    lycanthropeSpecies: ["u.ulycn", species],
+    confuseMonsterCharges: ["u.umconf", int],
+    creamBlindnessTurns: ["u.ucreamed", int],
+    inWater: ["u.uinwater", flag],
+    canSenseUnsafeFood: ["u.uedibility", flag],
+    lastCleansedMove: ["u.ucleansed", int64],
+    buried: ["u.uburied", flag],
+    undetected: ["u.uundetected", flag],
+    handedness: ["u.uhandedness", choice(vocabulary.handedness.keys, [1, 0], 0)]
+});
 
 export { HUNGER };

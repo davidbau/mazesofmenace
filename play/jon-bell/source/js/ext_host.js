@@ -49,10 +49,12 @@ function resetModules() {
 }
 
 const stopOnAnswer = (...stopping) => (answer) => stopping.includes(answer);
+// cmd_before: false vetoes the command (0 turns); 'handled' replaces it (1 turn).
+const cmdBeforeVetoedOrHandled = (answer) => answer === false || answer === 'handled';
 const hookGroup = (names, rule = () => false) => fromEntries(names.split(' ').map((n) => [n, rule]));
 const HOOK_STOP_RULES = {
     // 1. Admission (first `false` stops; cmd_before also stops on 'handled')
-    cmd_before: stopOnAnswer(false, 'handled'),
+    cmd_before: cmdBeforeVetoedOrHandled,
     ...hookGroup('hero_step hero_kick hero_climb pick_lock monster_action monster_attack_hero attack_monster hero_attack_monster', stopOnAnswer(false)),
     // 2. Handled (first `true` stops; object_used loot/broken are observation-only)
     ...hookGroup('monster_lifesave chat', stopOnAnswer(true)),
@@ -116,7 +118,9 @@ export const types = emptyTypes();
 // NetHack's own.
 export const ext_obj = (obj) => obj?.mod_id ? types.objects[obj.mod_id] : undefined;
 export const ext_mon = (mndx) => types.monsters[mndx];
-// The module artifact an object is, if it is one.
+// The module-registered artifact an object is, if it is one: undefined for
+// an ordinary object and for one of NetHack's own (native) artifacts, whose
+// `oartifact` index no module registered in types.artifactsByIndex.
 export const artifact = (obj) => obj?.oartifact ? types.artifactsByIndex[obj.oartifact] : undefined;
 // A module type overrides its prototype's material for every native effect.
 export function material(obj) {
@@ -127,8 +131,14 @@ export function material(obj) {
 // folded raft) has box=false so it is NOT treated as a container despite
 // sharing SACK's otyp (API.md Section 2, "Types made like a native one").
 const LARGE_BOX = 214, CHEST = 215, BAG_OF_TRICKS = 220;
-export const Is_box = (obj) => ext_obj(obj)?.box ?? (obj.otyp === LARGE_BOX || obj.otyp === CHEST);
-export const Is_container = (obj) => ext_obj(obj)?.box ?? (obj.otyp >= LARGE_BOX && obj.otyp <= BAG_OF_TRICKS);
+const isNativeBox = (obj) => obj.otyp === LARGE_BOX || obj.otyp === CHEST;
+const isNativeContainer = (obj) => obj.otyp >= LARGE_BOX && obj.otyp <= BAG_OF_TRICKS;
+// For a module type the answer is its `box` alone: true when made like
+// "large box" or "chest", false when made like "sack" or anything else.
+// A native object has no module type (undefined) and its otyp decides.
+const isCustomContainer = (obj) => ext_obj(obj)?.box;
+export const Is_box = (obj) => isCustomContainer(obj) ?? isNativeBox(obj);
+export const Is_container = (obj) => isCustomContainer(obj) ?? isNativeContainer(obj);
 
 // Weight of one uneaten item before quantity, contents or special-case adjustments.
 export const unit_weight = (obj) => ext_obj(obj)?.weight ?? (OC_WEIGHT[obj.otyp | 0] | 0);
@@ -448,21 +458,9 @@ export function dungeon_table(table) {
 export const notices = () => loaded.flatMap((mod) => mod.notices ?? [])
     .map(({ title, text }) => ({ text: title, lines: text.replace(/\n$/, '').split('\n') }));
 
-// Persistent Extension state. The host creates each map before install.
-// Livesnap replaces the installed maps and Undo restores them with game.
-
-export const stateOperations = {
-    // Look up the map on every call. Undo and import can both replace it
-    // while the bound method survives. Neither reads nor writes lend out
-    // mutable references to the game's copy.
-    'state.get'(mod, key) {
-        const state = game.ext.state[mod.id];
-        return hasOwn(state, key) ? cloneData(state[key]) : undefined;
-    },
-    'state.set'(mod, key, value) {
-        game.ext.state[mod.id][key] = ext_storable(key, value);
-    },
-};
+// Persistent Extension state (api.state.get and api.state.set in ext_api.js).
+// The host creates each map before install. Livesnap replaces the installed
+// maps and Undo restores them with game.
 
 export function replaceInstalledState(loaded, moduleState) {
     for (const { id, version } of loaded) {
@@ -484,33 +482,50 @@ export function cloneData(v) {
 
 // In a Livesnap global part, a stored value lives at depth 5:
 // global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
-// Limits: <= 256 total nesting levels, <= 1,048,576 Unicode code points/string.
-const STATE_DEPTH = 256, VALUE_DEPTH = 5, STRING_LIMIT = 1048576;
+const MAX_SAVE_NESTING_DEPTH = 256;
+const STATE_VALUE_NESTING_DEPTH = 5;
+const MAX_STRING_CODE_POINTS = 1048576;
 
-// A missing key reads as undefined. Writing undefined stores null.
-// JSON.parse also supplies the SyntaxError for a non-JSON top-level value
-// such as a function. Validate the resulting data tree, including array holes
-// that JSON.stringify converted to null.
-export function ext_storable(key, value) {
+function unsavable(name) {
+    throw new TypeError(`api.state.set: a save cannot hold ${name}`);
+}
+
+// Walk a value as JSON holds it, with the key or member name it is kept under.
+function assertSavable(name, value, depth) {
+    if (name === '__proto__') unsavable(name);
+    if (depth > MAX_SAVE_NESTING_DEPTH) unsavable(name);
+    // Only a string over the limit in UTF-16 units can be over it in code points.
+    if (typeof value === 'string' && value.length > MAX_STRING_CODE_POINTS
+        && [...value].length > MAX_STRING_CODE_POINTS) unsavable(name);
+    if (name === 'constructor' && value && hasOwn(value, 'prototype')) unsavable(name);
+    if (value && typeof value === 'object')
+        for (const [memberName, member] of entries(value)) assertSavable(memberName, member, depth + 1);
+}
+
+// What api.state.set(key, value) stores: a deep JSON clone of `value`, or a
+// throw.  undefined is stored as null; a bare function or symbol is a
+// SyntaxError; anything a save cannot hold is a TypeError "api.state.set: ...".
+export function storableStateValue(key, value) {
     if (key === '__proto__' || typeof value === 'string') {
-        check(key, value, VALUE_DEPTH);
+        assertSavable(key, value, STATE_VALUE_NESTING_DEPTH);
         return value;
     }
-    if (value == null || typeof value === 'boolean') return value ?? null;
-    // JSON writes -0 as 0. Even an empty array can supply its own toJSON.
+    // JSON has no undefined: api.state.set(key, undefined) stores null.
+    if (value === undefined || value === null) return null;
+    if (typeof value === 'boolean') return value;
+    // JSON writes NaN and the infinities as null, and -0 as 0.
     if (typeof value === 'number') return Number.isFinite(value) ? value || 0 : null;
-    const clone = JSON.parse(JSON.stringify(value));
-    function check(name, member, depth) {
-        // Fast-path UTF-16 length <= STRING_LIMIT before counting code points.
-        if (name === '__proto__' || depth > STATE_DEPTH
-            || (typeof member === 'string' && member.length > STRING_LIMIT && [...member].length > STRING_LIMIT)
-            || (name === 'constructor' && member && hasOwn(member, 'prototype')))
-            throw new TypeError(`api.state.set: a save cannot hold ${name}`);
-        if (member && typeof member === 'object')
-            for (const [inner, value] of entries(member)) check(inner, value, depth + 1);
-    }
-    check(key, clone, VALUE_DEPTH);
-    return clone;
+    // JSON.stringify throws a TypeError for a cycle or a BigInt, and drops
+    // undefined members and turns array holes into null.
+    const json = JSON.stringify(value);
+    // A bare function or symbol (typeof value === 'function' || typeof value
+    // === 'symbol') has no JSON text at all: stringify answers undefined, and
+    // the store throws the SyntaxError that JSON.parse(undefined) would.
+    const isBareFunctionOrSymbol = json === undefined;
+    if (isBareFunctionOrSymbol) throw new SyntaxError('"undefined" is not valid JSON');
+    const jsonClone = JSON.parse(json);
+    assertSavable(key, jsonClone, STATE_VALUE_NESTING_DEPTH);
+    return jsonClone;
 }
 
 // ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────

@@ -3,12 +3,12 @@ import { installPendingTransfer } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
 import { writeBubbles } from './livesnap-bubbles.js';
-import { installPendingRegions, writeRegions } from './livesnap-regions.js';
+import { transferPendingRegions, writeRegions } from './livesnap-regions.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
-import { writeList, recordViews, snap, onMap, distinct, ruleset, scalars, invalid, sameJson, delayedShapeChanges, enumIndex, gameGlobals, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
-import { rect, roomFields, stairFields, writeLevelFeatures, writeMap } from './livesnap-level.js';
+import { signed64, writeList, recordViews, snap, onMap, distinct, ruleset, scalars, invalid, sameJson, delayedShapeChanges, enumIndex, gameGlobals, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
+import { rect, roomFields, stairFields, writeLevelFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { initialThreeLineClip, restoreUtf8Shadow, writeDisplayFlags, writePresentation } from './livesnap-presentation.js';
 import { menuToggles, writeCrashOptions, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
@@ -25,17 +25,16 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     check(closed(record, ['format', 'config', 'settings', 'game']) &&
         record.format === 'mazes-phase2-session-3', 'session envelope');
     const saved = record.config;
-    check(closed(saved, ['seed','datetime','tzOffset','nethackrc'],
-        ['unix_username','configfile_path','jsModules']), 'saved config');
-    check(Number.isSafeInteger(saved.seed) && Number.isSafeInteger(saved.tzOffset) &&
-        typeof saved.nethackrc === 'string' && typeof saved.datetime === 'string' &&
-        /^\d{14}$/.test(saved.datetime), 'launch settings');
-    for (const name of ['unix_username','configfile_path'])
-        check(!own(saved, name) || typeof saved[name] === 'string', name);
+    const optional=['unix_username','configfile_path'];
+    check(closed(saved, ['seed','datetime','tzOffset','nethackrc'], [...optional,'jsModules']), 'saved config');
     check(object(config), 'launch config');
-    for (const name of ['seed','datetime','nethackrc','unix_username','configfile_path'])
-        check(saved[name] === config[name], 'launch mismatch for ' + name);
-    check((config.tzOffset ?? 0) === saved.tzOffset, 'launch mismatch for tzOffset');
+    for (const name of ['seed','tzOffset','datetime','nethackrc',...optional]) {
+        const value=saved[name], offset=name==='tzOffset';
+        if (offset || name==='seed') check(Number.isSafeInteger(value),'launch settings');
+        else if (own(saved,name)) check(typeof value==='string',name);
+        check(value===(offset ? config[name]??0 : config[name]), 'launch mismatch for ' + name);
+    }
+    check(/^\d{14}$/.test(saved.datetime),'launch settings');
     check(!own(saved, 'jsModules') || (Array.isArray(saved.jsModules) && saved.jsModules.length > 0),
         'empty saved module list');
     const installed = config.jsModules ?? [];
@@ -64,15 +63,18 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             value?.partId === id && value.format === ref.format, 'part ' + id);
         seen.add(id);
         // Only private replay checkpoints can reuse a previously validated level.
-        if (validate !== schema.levelDocument || privateLevelSchemas?.get(value) !== validate) {
+        const cache = validate === schema.levelDocument ? privateLevelSchemas : undefined;
+        if (cache?.get(value) !== validate) {
             if (!validate(value)) invalid('schema for ' + id);
-            if (validate === schema.levelDocument) privateLevelSchemas?.set(value, validate);
+            cache?.set(value, validate);
         }
         return value;
     }
     const global = part(manifest.global, 'global', schema.globalDocument);
-    check(global.identity?.gameId === manifest.gameId && global.time?.moves === manifest.checkpoint.moves &&
-        global.hero?.level === manifest.currentLevel, 'inconsistent game identity, move or current level');
+    const {identity, time, dungeon, history, commandContext} = global;
+    const {currentLevel} = manifest;
+    check(identity.gameId === manifest.gameId && time.moves === manifest.checkpoint.moves &&
+        global.hero?.level === currentLevel, 'inconsistent game identity, move or current level');
     const levels = manifest.levels.map(({ levelId, part: ref, roomOrder = [] }, i) => {
         check(!i || manifest.levels[i-1].levelId < levelId, 'manifest level order');
         const level = part(ref, levelId, schema.levelDocument);
@@ -83,7 +85,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             check(column.length === 1680, 'level column length');
         return level;
     });
-    check(global.partId !== manifest.currentLevel && seen.has(manifest.currentLevel), 'missing current level');
+    check(global.partId !== currentLevel && seen.has(currentLevel), 'missing current level');
     const presentation = own(manifest, 'presentation')
         ? part(manifest.presentation, 'presentation', schema.presentationDocument) : undefined;
     check(Object.keys(parts).length === seen.size, 'unlisted parts');
@@ -137,32 +139,37 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     check(immediateKiller?.name !== '', 'empty immediate killer');
     check(global.player.gameSeed === String(saved.seed), 'player game seed');
     check(sameJson(global.rng.lua,reservedLuaStream(saved.seed)), 'reserved Lua RNG stream');
-    const ctx = global.commandContext;
-    function checkTurn(counter, label = 'turn counter') {
-        const value = BigInt(counter ?? 0);
-        check(BigInt.asIntN(64, value) === value, label+' outside native range');
+    function checkTurn(value, label = 'turn counter') {
+        if (value != null && !signed64(value)) invalid(label+' outside native range');
     }
-    const history = global.history;
-    for (const counter of [global.time.moves, global.tutorial?.suspension?.moves, global.identity.heroSequence, ctx.lastBoulderPushMessageMove,
-        ctx.lastMonsterCombatNoiseMove, ctx.lastWarningWailMove, ctx.lastShopkeeperFollowMessageMove,
-        ctx.lastShopkeeperPickComplaintMove, history.returningWeaponMessageCooldownMove,
-        history.elementalSiegeMessageCooldownMove, history.lastCannibalismCheckMove,
-        history.pendingMessage?.move, ...levels.map(level => level.lastActiveMove)]) checkTurn(counter);
+    // A stale alignment cache is ignored, never installed as a native counter.
+    for (const row of [commandContext, history])
+        for (const [key,value] of Object.entries(row))
+            if (key.endsWith('Move') && key !== 'monsterAlignmentCacheMove') checkTurn(value, key);
+    checkTurn(time.moves);
+    checkTurn(global.tutorial?.suspension?.moves);
+    checkTurn(identity.heroSequence);
+    checkTurn(history.pendingMessage?.move);
     for (const rows of [history.messages,history.gameLog])
         for (const entry of rows ?? []) checkTurn(entry.move);
-    check(parts[manifest.currentLevel].lastActiveMove === global.time.moves, 'current level last active move');
-    const birth = global.time.birthDatetime;
+    check(parts[currentLevel].lastActiveMove === time.moves, 'current level last active move');
+    const birth = time.birthDatetime, original = global.extensions?.[snap.originalBirth];
+    const canonical = value => typeof value==='string' && value.length===20 &&
+        new Date(value).toJSON()===value.replace('Z','.000Z');
+    if (original!==undefined) check(closed(original,['birthDatetime']) &&
+        canonical(original.birthDatetime) && original.birthDatetime!==birth, 'original birth datetime');
     const local = new Date(Date.parse(birth) - saved.tzOffset * 60000);
-    check(new Date(birth).toJSON() === birth.replace('Z', '.000Z')
+    check(canonical(birth)
         && local.toJSON()?.replace(/\D/g, '') === saved.datetime + '000', 'birth datetime');
-    check(global.time.elapsedSimulationSeconds === '0' && global.time.realTimeSeconds === '0', 'pinned clock counters');
-    const generated = global.dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
-    check(global.dungeon.dungeons[global.dungeon.mainDungeon]?.ledgerStart === 0, 'inconsistent main dungeon');
-    const invocation = global.dungeon.invocationPosition;
+    check(time.elapsedSimulationSeconds === '0' && time.realTimeSeconds === '0', 'pinned clock counters');
+    const generated = dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
+    check(dungeon.dungeons[dungeon.mainDungeon]?.ledgerStart === 0, 'inconsistent main dungeon');
+    const invocation = dungeon.invocationPosition;
     if (invocation) check(onMap(invocation), 'invocation position outside the map');
     for (const level of levels) {
-        check(BigInt(level.lastActiveMove) <= BigInt(global.time.moves), 'level last active move is in the future');
-        check(level.levelId === manifest.currentLevel || level.waterLevel?.heroSteeringBubble == null,
+        checkTurn(level.lastActiveMove);
+        check(BigInt(level.lastActiveMove) <= BigInt(time.moves), 'level last active move is in the future');
+        check(level.levelId === currentLevel || level.waterLevel?.heroSteeringBubble == null,
             'steering bubble on an inactive level');
         check(!level.map.columns.room?.some(id => id !== null && !own(level.rooms ?? {}, id)),
             'unresolved tile room ID');
@@ -200,7 +207,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         check(shop == null || shop === 'untended' || enumIndex('roomType',shop) >= enumIndex('roomType','shop base'),
             'overview shop type');
         if (row.knownBranch != null)
-            check(global.dungeon.branches?.[row.knownBranch]?.endpointA?.level === id, 'inconsistent overview branch ' + id);
+            check(dungeon.branches?.[row.knownBranch]?.endpointA?.level === id, 'inconsistent overview branch ' + id);
     }
     for (const [id,row] of Object.entries(generated)) {
         check(id === row.level && id === row.address.levelId && !!row.partExists === own(parts,id) &&
@@ -214,10 +221,10 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         check(!!placement.toSpecies === (traits.length > 0) && traits.every((key,i) =>
             i === 0 || enumIndex('migrationTrait',key) > enumIndex('migrationTrait',traits[i-1])), 'migration traits');
     }
-    const {nextEntity, nextLightSource, nextDungeonBranch} = global.identity;
+    const {nextEntity, nextLightSource, nextDungeonBranch} = identity;
     check(BigInt(nextEntity) > 0n && BigInt(nextEntity) <= 0xffffffffn, 'entity allocation counter');
     check(nextLightSource === nextEntity, 'light allocation counter');
-    const {branches = {}, branchOrder = [], specialLevels = {}, specialLevelOrder = []} = global.dungeon;
+    const {branches = {}, branchOrder = [], specialLevels = {}, specialLevelOrder = []} = dungeon;
     const branchCount = Object.keys(branches).length;
     check(BigInt(nextDungeonBranch) === BigInt(branchCount), 'dungeon branch counter');
     check(branchOrder.length === branchCount && branchOrder.every((id,i) =>
@@ -228,7 +235,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
     for (const level of Object.values(specialLevels))
         check(level.variantCount <= 255, 'special level variant count');
-    const {startingPet, startingPetSpecies, tipsShown} = global.commandContext;
+    const {startingPet, startingPetSpecies, tipsShown} = commandContext;
     check((startingPet == null) === (startingPetSpecies == null), 'incomplete starting pet');
     check((BigInt(tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
     const options = global.gameplayFlags;
@@ -239,18 +246,18 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         check(mask >= 0n && mask <= 0xffffffffn, field);
     }
     for (const field of ['autoSelectHintWithoutConfirmationCount','autoSelectHintWithConfirmationCount','warningArtifactVisibleMonsterCount'])
-        check((global.history[field] ?? 0) <= 2147483647, field);
+        check((history[field] ?? 0) <= 2147483647, field);
     for (const field of ['unsafeWaitWarningCount', 'unsafeSearchWarningCount'])
-        check((global.commandContext[field] ?? 0) <= 2147483647, field);
-    for (const entry of global.commandContext.repeatCommand ?? []) {
+        check((commandContext[field] ?? 0) <= 2147483647, field);
+    for (const entry of commandContext.repeatCommand ?? []) {
         if (entry.kind === 'key') check(entry.character.codePointAt(0) <= 255, 'repeat command key');
         if (entry.kind === 'integer') check(int32(entry.value), 'repeat command integer');
         if (entry.kind === 'direction') check(Object.values(entry.direction).every(n => range(n,-128,127)), 'repeat command direction');
     }
     validateReferences(manifest,parts);
     const emptyEntityExtras=global.extensions?.[snap.emptyExtras]?.entities;
-    const queues=validateQueues(global,levels,manifest.currentLevel);
-    return { config, queues, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, ownedLevels, currentLevel: parts[manifest.currentLevel], presentation, mapClip:mapTty?.viewport, displayedPower:power?.current };
+    const queues=validateQueues(parts,levels,currentLevel);
+    return { config, queues, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, ownedLevels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport, displayedPower:power?.current };
 }
 
 function initializeRuntime(env, saved) {
@@ -293,7 +300,7 @@ function initializeRuntime(env, saved) {
 // Session-owned map documents are immutable. Both native arrays contain only scalar fields.
 const packedMaps = new WeakMap();
 function installMap(env, state, map, owned) {
-    if (!owned) return writeMap(state.level,state.lastseentyp,map);
+    if (!owned) return transferMap(state.level,state.lastseentyp,map);
     const tiles = state.level.locations.address, seen = state.lastseentyp.address;
     const heap = env.memory.HEAPU8, packed = packedMaps.get(map);
     if (packed) {
@@ -301,7 +308,7 @@ function installMap(env, state, map, owned) {
         heap.set(packed.seen,seen);
         return;
     }
-    writeMap(state.level,state.lastseentyp,map);
+    transferMap(state.level,state.lastseentyp,map);
     const count = map.width * map.height;
     packedMaps.set(map,{tiles:heap.slice(tiles,tiles + count * env.ctypes.size('struct rm')),seen:heap.slice(seen,seen + count)});
 }
@@ -467,7 +474,7 @@ function applyOptions(flags,fields,values,fallback) {
 // Install independent parts before reconnecting pointers owned by them.
 export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const env=program.environment, {global,currentLevel}=saved;
-    const moduleState=global.extensions?.[snap.modules];
+    const ext=global.extensions??{},moduleState=ext[snap.modules];
     const ids=saved.enabledModules;
     if (!resumeModuleLoad) {
         check(Boolean(global.tutorial?.suspension)===(currentLevel.identity.dungeon===global.dungeon.tutorialDungeon),'tutorial suspension and current dungeon');
@@ -485,7 +492,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     }
     const G=gameGlobals(env);
     transferPlayer(env,G,global);
-    env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse(global.time.birthDatetime)/1000),true);
+    env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse((ext[snap.originalBirth]??global.time).birthDatetime)/1000),true);
     G('svm').moves = BigInt(global.time.moves);
     G('svc').context.ident = Number(global.identity.nextEntity);
     G('svh').hackpid=env.services.getpid();
@@ -499,10 +506,10 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     installLevel(env,currentLevel,actors,saved.ownedLevels);
     transferHero(env,global.hero,actors);
     installQueues(env,global,currentLevel,actors,saved.queues.get(currentLevel.levelId));
-    if (global.extensions?.[snap.pendingRegions]) installPendingRegions(env,G,global.extensions[snap.pendingRegions]);
-    if (global.extensions?.[snap.transfer]) {
+    if (ext[snap.pendingRegions]) transferPendingRegions(env,G,ext[snap.pendingRegions]);
+    if (ext[snap.transfer]) {
         check(global.hero.destinationType.deferred && global.hero.destinationLevel, 'pending hero transfer destination');
-        installPendingTransfer(env, global.extensions[snap.transfer]);
+        installPendingTransfer(env, ext[snap.transfer]);
     }
     if(global.tutorial?.suspension)transferTutorialSuspension(env,global.tutorial.suspension,actors);
     const hero=G('u');
@@ -523,7 +530,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     monster.mnum=hero.umonnum;
     monster.data=env.requireGlobal('mons')+hero.umonnum*env.ctypes.size('struct permonst');
     monster.cham=hero.mcham;
-    applyOptions(G('iflags'),wizardOptionFields,saved.wizardFlags ?? global.extensions?.[snap.wizardOptions]);
+    applyOptions(G('iflags'),wizardOptionFields,saved.wizardFlags ?? ext[snap.wizardOptions]);
     env.resolve('reset_glyphmap')(2);
     env.resolve('max_rank_sz')();
     env.resolve('vision_reset')();

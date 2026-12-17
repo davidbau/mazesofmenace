@@ -3,6 +3,12 @@ import schema from '../../phase2/state/livesnap.schema.json' with { type: 'json'
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { isaac64_init } from '../isaac64.js';
 
+// Signed native turns and prices use canonical decimal strings on the wire.
+export function signed64(value) {
+    return typeof value === 'string' && value.length <= 20 && /^(0|-?[1-9]\d*)$/.test(value)
+        && String(BigInt.asIntN(64, BigInt(value))) === value;
+}
+
 export function onMap(position) {
     return position && position[0]>=1 && position[0]<80 && position[1]>=0 && position[1]<21;
 }
@@ -189,10 +195,10 @@ export function coord(writing, c, out, key, x='x', y='y') {
     } else out[key] = [c[x], c[y]];
 }
 
-export function writeNumber(c, field, value, key) {
+export function writeNumber(c, field, value, key, reject = invalidState) {
     c[field] = typeof c[field] === 'bigint' ? BigInt(value) : Number(value);
     if (typeof value === 'string' ? BigInt(c[field]) !== BigInt(value) : Number(c[field]) !== value)
-        invalidState(key + ' outside native range');
+        reject(key + ' outside native range');
 }
 
 // Wire order starts at the head. Allocate tail first to preserve native list order.

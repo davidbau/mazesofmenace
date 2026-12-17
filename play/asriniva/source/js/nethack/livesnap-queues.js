@@ -1,4 +1,4 @@
-import { writeList, recordViews, snap, invalid, gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
+import { signed64, writeList, recordViews, snap, invalid, gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
 import lightAbi from './light-abi.json' with { type: 'json' };
 
 const maxTimerId = 0xffffffffffffffffn;
@@ -6,28 +6,25 @@ const maxTimerId = 0xffffffffffffffffn;
 // Bones preserve native IDs. A repeated ID needs its own directory key in a portable save.
 export function collectTimers(global,batches) {
     let reserved, candidate=maxTimerId;
-    for(const batch of batches){
-        for(let i=0;i<batch.timerQueue.length;i++){
-            const key=batch.timerQueue[i], timer=batch.timers[key], native=timer.id;
-            const timers=global.entities.timers??={};
-            let id=native;
-            if(Object.hasOwn(timers,id)){
-                if(batch.timerQueue.indexOf(key)!==i)throw Error('Missing duplicate timer descriptor in saved level');
-                // Reserve even the native IDs on floors that have not been written yet.
-                reserved??=new Set(batches.flatMap(batch=>Object.values(batch.timers).map(timer=>timer.id)));
-                do { id='timer:'+candidate--; } while(reserved.has(id));
-                (global.extensions[snap.timerIds]??={})[id]=native;
-            }
-            timers[id]=id===native?timer:{...timer,id};
-            (global.scheduler.timerQueue??=[]).push(id);
+    for(const {timers} of batches)for(const timer of timers){
+        const directory=global.entities.timers??={};
+        let id=timer.id;
+        if(Object.hasOwn(directory,id)){
+            // Reserve even the native IDs on floors that have not been written yet.
+            reserved??=new Set(batches.flatMap(batch=>batch.timers.map(t=>t.id)));
+            do { id='timer:'+candidate--; } while(reserved.has(id));
+            (global.extensions[snap.timerIds]??={})[id]=timer.id;
         }
+        directory[id]=id===timer.id?timer:{...timer,id};
+        (global.scheduler.timerQueue??=[]).push(id);
     }
 }
 
 // A level file has its own lists. Global targets share the current level's
 // lists, in wire order even when deadlines or native timer IDs coincide.
-export function validateQueues(global, levels, currentLevel) {
-    const batches=new Map(levels.map(level=>[level.levelId,{timers:{},timerQueue:[],lights:[],billObjects:[],billRecords:{}}]));
+export function validateQueues(parts, levels, currentLevel) {
+    const {global}=parts;
+    const batches=new Map(levels.map(level=>[level.levelId,{timers:[],lights:[],billObjects:[],billRecords:{}}]));
     let previousLedger=0;
     function batch(part,kind) {
         const id=part===global ? currentLevel : part.levelId;
@@ -36,9 +33,8 @@ export function validateQueues(global, levels, currentLevel) {
         previousLedger=ledger;
         return batches.get(id);
     }
-    const timers=global.entities.timers??{}, queue=global.scheduler.timerQueue??[];
+    const timers=global.entities.timers??{};
     const remaining=new Set(Object.keys(timers)), counts=new Map();
-    const owners=new Map(levels.map(level=>[level.levelId,level]));
     // Bill objects have global IDs but travel with their shopkeeper's level file.
     const billed=new Map(), active=batches.get(currentLevel);
     function assign(id,target){
@@ -48,7 +44,7 @@ export function validateQueues(global, levels, currentLevel) {
     }
     for(const id of global.ordering.billObjects??[]){
         const level=global.entities.objects[id].placement.shopkeeper.$ref.split('#')[0];
-        const target=batch(owners.get(level),'shop bill');
+        const target=batch(parts[level],'shop bill');
         target.billObjects.push(id);
         assign(id,target);
     }
@@ -61,7 +57,7 @@ export function validateQueues(global, levels, currentLevel) {
         || !Object.keys(aliases).length || Object.keys(aliases).some(id=>!remaining.has(id))))
         invalid('timer identity aliases');
     let candidate=maxTimerId;
-    for(const id of queue){
+    for(const id of global.scheduler.timerQueue??[]){
         const timer=timers[id];
         if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxTimerId)
             invalid('timer identity or queue entry '+id);
@@ -72,42 +68,42 @@ export function validateQueues(global, levels, currentLevel) {
                 || Object.hasOwn(aliases,native) || remaining.has(native))
                 invalid('timer identity alias '+id);
         }
-        const deadline=BigInt(timer.deadline);
-        if(BigInt.asIntN(64,deadline)!==deadline)invalid('timer deadline for '+id);
+        if(!signed64(timer.deadline))invalid('timer deadline for '+id);
         if(enums.timerAction.find(row=>row.key===timer.action)?.targetKind!==timer.kind)
             invalid('timer action for '+id);
         let owner;
         if(timer.kind==='object'){
             const [scope,objectId]=timer.target.$ref?.split('#/entities/objects/')??[];
-            owner=!scope || scope==='global' ? global : owners.get(scope);
+            owner=parts[scope||'global'];
             const object=owner?.entities.objects?.[objectId];
             if(!object || object.placement.kind==='deleted')invalid('timer object for '+id);
             counts.set(object,(counts.get(object)??0)+1);
         }else{
-            owner=owners.get(timer.target.level);
-            if(!owner)invalid('timer level for '+id);
+            owner=parts[timer.target.level];
+            if(!batches.has(timer.target.level))invalid('timer level for '+id);
         }
-        const target=batch(owner,'timer');
-        target.timerQueue.push(id);
-        target.timers[id]=aliases?.[id]?{...timer,id:aliases[id]}:timer;
+        batch(owner,'timer').timers.push(aliases?.[id]?{...timer,id:aliases[id]}:timer);
     }
     if(remaining.size)invalid('timer missing from queue');
-    for(const part of [global,...levels])
+    const lights=new Map();
+    for(const part of [global,...levels]){
+        lights.set(part,new Set());
         for(const object of Object.values(part.entities.objects??{})){
             if((object.timersAttached??0)!==(counts.get(object)??0))
                 invalid('timer count for '+object.id);
             if(part===global)(billed.get(object.id)??active).billRecords[object.id]=object;
         }
-
-    const seen=new Set(), localOrders=new Map();
+    }
     previousLedger=0;
     for(const ref of global.ordering.lightSources??[]){
         const [scope,id]=ref.$ref.split('#/entities/lightSources/');
-        const part=scope ? owners.get(scope) : global, light=part?.entities.lightSources?.[id];
-        if(!light || light.id!==id || seen.has(light))
+        const part=parts[scope||'global'], light=part?.entities.lightSources?.[id];
+        const seen=lights.get(part);
+        if(!light || light.id!==id || seen.has(id))
             invalid('light directory entry '+ref.$ref);
         if(light.radius>lightAbi.layout.MAX_RADIUS)invalid('light radius for '+id);
-        seen.add(light);
+        if(part!==global && part.ordering.lightSources?.[seen.size]!==id)invalid('local light order');
+        seen.add(id);
         if(light.heroAttached){
             if(part!==global || light.target || id!=='light:hero')invalid('hero light '+id);
         }else{
@@ -117,87 +113,89 @@ export function validateQueues(global, levels, currentLevel) {
                 invalid('light target for '+id);
         }
         batch(part,'light').lights.push(ref);
-        if(part!==global){
-            const i=localOrders.get(part)??0;
-            if(part.ordering.lightSources?.[i]!==id)invalid('local light order');
-            localOrders.set(part,i+1);
-        }
     }
-    for(const part of [global,...levels]){
-        if(Object.values(part.entities.lightSources??{}).some(light=>!seen.has(light)) ||
-            (part!==global && (part.ordering.lightSources?.length??0)!==(localOrders.get(part)??0)))
+    for(const [part,seen] of lights){
+        if(Object.keys(part.entities.lightSources??{}).length!==seen.size ||
+            (part!==global && (part.ordering.lightSources?.length??0)!==seen.size))
             invalid('light directory membership');
     }
     return batches;
 }
 
-// The active lights are rebuilt in their saved order. A blind hero can move
-// before vision updates a light's cached position and visibility flags.
+// Private Undo only. A cloud outside sight can change the blockers without
+// updating the current view. Copy its active rows and bounds, never pointers.
 export function undoLightState(env, saved) {
     const fields = [];
-    let index = 0;
-    for (let p = gameGlobals(env)('gl').light_base; p; p = p.next) {
-        if (saved === undefined) fields.push(p.x, p.y, p.flags);
-        else {
-            if (index + 3 > saved.length) throw Error('Undo checkpoint light count changed');
-            p.x = saved[index++]; p.y = saved[index++]; p.flags = saved[index++];
-        }
+    const G=gameGlobals(env), v=G('gv'), {view,buffer}=env.memory;
+    const first=view.getBigUint64(Number(v.viz_array),true);
+    let i=0;
+    // Pack the contiguous 80-byte rows in the same units as the light fields.
+    for(const [address,n] of [[first,80*21/2],[v.viz_rmin,21],[v.viz_rmax,21]]){
+        const part=new Int16Array(buffer,Number(address),n);
+        if(saved)part.set(saved.subarray(i,i+n));
+        else fields.push(...part);
+        i+=n;
     }
-    if (saved === undefined) return Int16Array.from(fields);
-    if (index !== saved.length) throw Error('Undo checkpoint light count changed');
+    if(saved)v.vision_full_recalc=saved[i++];
+    else fields.push(v.vision_full_recalc);
+    for(let p=G('gl').light_base;p;p=p.next){
+        if(saved){p.x=saved[i++];p.y=saved[i++];p.flags=saved[i++];}
+        else fields.push(p.x,p.y,p.flags);
+    }
+    if(!saved)return Int16Array.from(fields);
+    if(i!==saved.length)throw Error('Undo checkpoint light count changed');
 }
 
 export function readQueues(env,levelId,data,levelOnly) {
-    const G=gameGlobals(env),V=recordViews(env),timers={},timerQueue=[],lights=[];
+    const G=gameGlobals(env),V=recordViews(env),timers=[],lights=[];
+    const objectId=ptr=>'object:'+V.record('struct obj',env.address(ptr)).o_id;
     function owner(kind,id){
         if(data.levelEntities[kind]?.[id])return levelId;
-        if(levelOnly||data.globalEntities[kind]?.[id])return 'global';
+        if(levelOnly||data.globalEntities[kind]?.[id])return '';
         throw Error('Missing owner of '+id);
     }
-    const ref=(part,kind,id)=>({$ref:(part==='global'?'':part)+'#/entities/'+kind+'/'+id});
+    const ref=(part,kind,id)=>({$ref:part+'#/entities/'+kind+'/'+id});
     for(let p=G('gt').timer_base;p;p=p.next){
         const kind=enumKey('timerKind',p.kind), id='timer:'+p.tid;
         let target;
         if(kind==='level'){
             const packed=p.arg.a_long;
-            target={level:levelId,position:[Number(packed>>16n),Number(packed&65535n)]};
+            target={level:levelId,position:[Number((packed>>16n)&65535n),Number(packed&65535n)]};
         } else {
-            const obj=V.record('struct obj',env.address(p.arg.a_void)), oid='object:'+obj.o_id,part=owner('objects',oid);
-            if(levelOnly&&part==='global')continue;
+            const oid=objectId(p.arg.a_void),part=owner('objects',oid);
+            if(levelOnly&&!part)continue;
             target=ref(part,'objects',oid);
         }
-        const key=Object.hasOwn(timers,id)?id+':'+timerQueue.length:id;
-        timers[key]={id,kind,deadline:String(p.timeout),action:enumKey('timerAction',p.func_index),target};
-        timerQueue.push(key);
+        timers.push({id,kind,deadline:String(p.timeout),action:enumKey('timerAction',p.func_index),target});
     }
     for(let p=G('gl').light_base;p;p=p.next){
-        let target,part,id;
+        let kind,actor;
         if(p.type===1){
-            const oid='object:'+V.record('struct obj',env.address(p.id.a_void)).o_id;
-            part=owner('objects',oid);id='light:'+oid;target={$ref:'#/entities/objects/'+oid};
+            kind='objects';
+            actor=objectId(p.id.a_void);
         } else if(p.type===2){
             const mon=V.record('struct monst',env.address(p.id.a_void));
-            if(mon.address===G('gy').youmonst.address){part='global';id='light:hero';}
-            else {const mid='monster:'+mon.m_id;part=owner('monsters',mid);id='light:'+mid;target={$ref:'#/entities/monsters/'+mid};}
+            kind='monsters';
+            if(mon.address!==G('gy').youmonst.address)actor='monster:'+mon.m_id;
         } else throw Error('Unsupported persistent light kind '+p.type);
-        if(levelOnly&&part==='global')continue;
-        const pool=part==='global'?data.globalEntities:data.levelEntities;
-        (pool.lightSources??={})[id]={id,radius:p.range,...target?{target}:{heroAttached:true}};
-        if(part!=='global')(data.levelOrdering.lightSources??=[]).push(id);
+        const part=actor?owner(kind,actor):'',id='light:'+(actor??'hero');
+        if(levelOnly&&!part)continue;
+        const pool=part?data.levelEntities:data.globalEntities;
+        (pool.lightSources??={})[id]={id,radius:p.range,...actor?{target:ref('',kind,actor)}:{heroAttached:true}};
+        if(part)(data.levelOrdering.lightSources??=[]).push(id);
         lights.push(ref(part,'lightSources',id));
     }
-    return {timers,timerQueue,lights};
+    return {timers,lights};
 }
 
-export function installQueues(env,global,level,actors,{timers,timerQueue,lights}) {
+export function installQueues(env,global,level,actors,{timers,lights}) {
     const G=gameGlobals(env),views=recordViews(env);
-    G('gt').timer_base=writeList(views,'struct fe',timerQueue,(p,id)=>{
-        const t=timers[id];
+    G('gt').timer_base=writeList(views,'struct fe',timers,(p,t)=>{
         p.tid=BigInt(t.id.slice(6));p.timeout=BigInt(t.deadline);p.kind=enumIndex('timerKind',t.kind);p.func_index=enumIndex('timerAction',t.action);
         if(t.kind==='level')p.arg.a_long=(BigInt(t.target.position[0])<<16n)|BigInt(t.target.position[1]);
         else {
             const obj=actors.objects.get(t.target.$ref.split('/').at(-1));
-            if(!obj)throw Error('Missing target of '+id);
+            if(!obj)throw Error('Missing target of '+t.id);
             p.arg.a_void=obj.address;
         }
     });

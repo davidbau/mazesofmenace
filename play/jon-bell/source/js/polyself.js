@@ -1569,7 +1569,7 @@ function uasmon_light(old_light) {
         if (old_light)
             del_light_source(LS_MONSTER, monst_to_any(youmonst));
         if (new_light === 1)
-            ++new_light; /* otherwise it's undetectable */
+            new_light = 2; /* otherwise it's undetectable */
         if (new_light)
             new_light_source(game.u.ux, game.u.uy, new_light, LS_MONSTER,
                              monst_to_any(youmonst));

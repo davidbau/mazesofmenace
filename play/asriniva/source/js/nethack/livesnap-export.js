@@ -1,4 +1,4 @@
-import { readPendingRegions } from './livesnap-regions.js';
+import { transferPendingRegions } from './livesnap-regions.js';
 import { readPendingTransfer } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
@@ -59,6 +59,9 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const emptyEntityExtras = [];
     const env=program.environment,G=gameGlobals(env), f=G('flags');
     const extensions={};
+    function include(key,value) {
+        if (value) extensions[key]=value;
+    }
     const {level,data,queues}=collectLevel(env,false,emptyEntityExtras),levelId=level.levelId, world=transferWorld(env,undefined,extensions);
     const {ruleset}=level;
     const backing = env.readReflectionBacking?.();
@@ -78,7 +81,10 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     hero.inventory=data.inventory;
     hero.equipment=data.equipment;
     const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G('svc').context.ident);
-    const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true);
+    // Restoring a game file resets the pinned launch clock but retains the character's birthday.
+    const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G('urealtime');
+    const instant=seconds=>new Date(Number(seconds)*1000).toISOString().replace('.000Z','Z');
+    include(snap.originalBirth,born!==clock.start_timing && {birthDatetime:instant(born)});
     const history=readHistory(env,extensions,screen);
     const pending=program.commandState.turn.mvl_change;
     if(pending)history.pendingDelayedShapeChange=delayedShapeChanges[pending];
@@ -90,26 +96,26 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
-        extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(G('urealtime').realtime),
-            birthDatetime:new Date(Number(born)*1000).toISOString().replace('.000Z','Z')},
+        extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(clock.realtime),
+            birthDatetime:instant(clock.start_timing)},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G('svt').timer_id),
             nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G('gh').hero_seq)}};
     // Retain a preconfigured selection when only parser mode distinguishes Enter from Esc.
-    const configOptions=env.changedConfigOptions?.(ambiguous && !parsed && !G('go').opt_from_file ? ambiguous : undefined);
-    if (configOptions) {
+    const options=G('go');
+    const names=env.changedConfigOptions?.(ambiguous && !parsed && !options.opt_from_file ? ambiguous : undefined);
+    if (names) {
         const actual=Boolean(env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]);
-        if (actual!==messages || env.needsExplicitOptionMarks(toggles)) extensions[snap.configOptions]={names:configOptions,messages:actual};
-        else if (configOptions.some(name=>toggles?.[name]==null)) extensions[snap.configOptions]={names:configOptions};
-        if (!parsed && env.missingOptionParse(extensions[snap.configOptions]?.names,toggles))
-            (extensions[snap.configOptions] ??= {names:configOptions}).parsed=true;
-        const options=G('go');
-        if (options.opt_initial!==options.opt_from_file)
-            (extensions[snap.configOptions] ??= {names:configOptions}).initial=Boolean(options.opt_initial);
+        const changed=actual!==messages || env.needsExplicitOptionMarks(toggles);
+        const retain=changed || names.some(name=>toggles?.[name]==null);
+        const missing=!parsed && env.missingOptionParse(retain ? names : undefined,toggles);
+        const initial=options.opt_initial!==options.opt_from_file;
+        if (retain || missing || initial) extensions[snap.configOptions]={names,
+            ...changed && {messages:actual}, ...missing && {parsed:true}, ...initial && {initial:Boolean(options.opt_initial)}};
     }
     function overrides(key,read,initial,changes) {
         if (!initial) return;
         const entries=Object.entries(read(env)).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
-        if (entries.length) extensions[key]=Object.fromEntries(entries);
+        include(key,entries.length && Object.fromEntries(entries));
     }
     overrides(snap.crashOptions,readCrashOptions,env.configuredCrashOptions);
     if (f.debug) overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
@@ -128,7 +134,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
                 || global.gameplayFlags.commandBindings?.some(b=>b.command.startsWith('toggle(')))
                 && Object.keys(state).some(k=>state[k]!==initial[k]))) extensions[snap.mapOptions]=state;
     }
-    if (overviewFallbacks.length) global.extensions[snap.overviewFallback] = {levels:overviewFallbacks.sort()};
+    include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks.sort()});
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
@@ -143,21 +149,17 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         }
         if(batch.lights.length)(global.ordering.lightSources??=[]).push(...batch.lights);
     }
-    if (emptyEntityExtras.length) global.extensions[snap.emptyExtras] = {
-        entities:emptyEntityExtras.sort()
-    };
-    if (data.trapSetting) extensions[snap.trapSetting] = data.trapSetting;
-    if (data.engravingStylus) global.commandContext.engraving.stylus = data.engravingStylus;
+    include(snap.emptyExtras,emptyEntityExtras.length && {entities:emptyEntityExtras.sort()});
+    include(snap.trapSetting,data.trapSetting);
+    if (data.engravingStylus) commandContext.engraving.stylus = data.engravingStylus;
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
         currentLevel:levelId,global:partRef('global','global'),presentation:partRef('presentation','presentation'),
         levels:[...parts.keys()].sort().map(levelId=>({
             levelId,part:partRef(levelId,'level'),roomOrder:parts.get(levelId).roomOrder??[]}))};
-    const extensionState=env.extensions?.exportState();
-    if(extensionState)global.extensions[snap.modules]=extensionState;
-    if (env.pendingExtensionTransfer) global.extensions[snap.transfer] = readPendingTransfer(env);
-    const pendingRegions = readPendingRegions(env,G);
-    if (pendingRegions) global.extensions[snap.pendingRegions] = pendingRegions;
+    include(snap.modules,env.extensions?.exportState());
+    include(snap.transfer,env.pendingExtensionTransfer && readPendingTransfer(env));
+    include(snap.pendingRegions,transferPendingRegions(env,G));
     const requirements=new Set(), documents={};
     function collect(row) {
         for(const key of Object.keys(row?.extensions??{}))requirements.add(key);
@@ -206,8 +208,8 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         documents[part.partId]=share && part!==global && part!==level ? share(part.partId,doc) : doc;
     }
     if(requirements.size)manifest.requirements=[...requirements].sort();
-    const launch={seed:config.seed,datetime:config.datetime,nethackrc:config.nethackrc,tzOffset:config.tzOffset??0};
-    for(const name of ['unix_username','configfile_path'])if(config[name]!==undefined)launch[name]=config[name];
+    const {seed,datetime,nethackrc,tzOffset,unix_username,configfile_path}=config;
+    const launch={seed,datetime,nethackrc,tzOffset:tzOffset??0,unix_username,configfile_path};
     const modules=env.extensions?.enabledConfig();
     if(modules?.length)launch.jsModules=modules;
     documents.presentation=presentation;

@@ -5436,7 +5436,8 @@ export async function weffects(obj) {
     }
     /* angering a temple priest brings down his god's lightning, which
        might have destroyed the wand */
-    if (wasCurrentWand && !g.gc_current_wand)
+    const wandDestroyed = wasCurrentWand && !g.gc_current_wand;
+    if (wandDestroyed)
         disclose = false;
     if (disclose) {
         learnwand(obj);
@@ -5498,7 +5499,8 @@ async function _bhit_zapped_wand(ddx, ddy, range, obj) {
                 return;
             /* angering a temple priest brings down his god's
                lightning, which might have destroyed the wand */
-            if (wasCurrentWand && !g.gc_current_wand)
+            const wandDestroyed = wasCurrentWand && !g.gc_current_wand;
+            if (wandDestroyed)
                 break;
             range -= 3;
         } else if ((obj.otyp | 0) === WAN_PROBING && glyph_is_invisible_at(x, y)) {

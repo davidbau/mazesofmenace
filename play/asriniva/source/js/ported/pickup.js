@@ -1928,15 +1928,26 @@ export function container_at(x, y, countem)
     x = C.i16(x);
     y = C.i16(y);
     countem = C.i8(countem);
+    return floorContainers(x, y, countem);
+}
+
+// Loot and Tip list the same objects in floor-chain order. A count alone
+// must not format a name or draw from the display RNG.
+function floorContainers(x, y, countem, win, any, glyphinfo) {
     let cobj;
     let nobj;
     let container_count = 0;
     for ((cobj = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(x) * (8 * 21)) + Number(y) * 8), "struct obj *").value); cobj; (cobj = nobj)) {
-        (nobj = C.field(C.field(cobj, "obj", "v").address, "vptrs", "v_nexthere").value);
         if ((isContainer(cobj))) {
             (() => {const __old = container_count;container_count = C.i32((__old + 1));return __old;})();
             if (Number(!(countem))) break;
+            if (glyphinfo) {
+                C.field(any, "any", "a_obj").value = cobj;
+                C.map_glyphinfo(0, 0, C.objectGlyph(cobj), 0, glyphinfo);
+                C.add_menu(win, glyphinfo, any, 0, 0, 0, 8, C.doname(cobj), 0);
+            }
         }
+        (nobj = C.field(C.field(cobj, "obj", "v").address, "vptrs", "v_nexthere").value);
     }
     return container_count;
 }
@@ -2084,7 +2095,6 @@ export function doloot_core()
     let prev_inquiry = C.local("int", 0);
     let prev_loot = C.local("signed char", (C.i8(0)));
     let num_conts = 0;
-    let clr = 8;
     (C.field(C.ga, "instance_globals_a", "abort_looting").value = (C.i8(0)));
     if (C.check_capacity(0)) {
         /* "Can't do that while carrying so much stuff." */
@@ -2140,11 +2150,8 @@ export function doloot_core()
                     (C.field(any, "any", "a_void").value = 0);
                     (win = C.indirect(21, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
                     C.indirect(22, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-                    for ((cobj.value = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(cc, "nhcoord", "x").value) * (8 * 21)) + Number(C.field(cc, "nhcoord", "y").value) * 8), "struct obj *").value); cobj.value; (cobj.value = C.field(C.field(cobj.value, "obj", "v").address, "vptrs", "v_nexthere").value)) if ((isContainer(cobj.value))) {
-                        (C.field(any, "any", "a_obj").value = cobj.value);
-                        C.map_glyphinfo(0,0,C.objectGlyph(cobj.value),0,glyphinfo);
-                        C.add_menu(win, glyphinfo, any, C.i8(0), C.i8(0), 0, clr, C.doname(cobj.value), 0);
-                    }
+                    floorContainers(C.field(cc, "nhcoord", "x").value, C.field(cc, "nhcoord", "y").value, true, win, any, glyphinfo);
+                    cobj.value = 0;
 
                     C.indirect(23, (C.field(C.windowprocs, "window_procs", "win_end_menu").value), win, C.literal("Loot which containers?"));
                     (n = C.select_menu(win, 2, pick_list.address));
@@ -2492,13 +2499,11 @@ export function in_container(obj)
     if (fatal_corpse_mistake(obj, (C.i8(0)))) return C.i32((-1));
     /* boxes, boulders, and big statues can't fit into any container */
     const targetType = C.extensionObjectType?.(C.field(C.field(C.gc, "instance_globals_c", "current_container").value, "obj", "otyp").value);
-    const itemType = C.extensionObjectType?.(C.field(obj, "obj", "otyp").value);
-    if (targetType?.holds === false || (itemType && itemType.holds !== false && C.extensionBox?.(C.field(obj, "obj", "otyp").value)) || Number(!!(Number(!!(Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.ICE_BOX)
-        || (Number(!!(Number(C.i32(C.field((obj), "obj", "otyp").value) == C.LARGE_BOX)
-        || Number(C.i32(C.field((obj), "obj", "otyp").value) == C.CHEST))))))
-        || Number(C.i32(C.field(obj, "obj", "otyp").value) == C.BOULDER)))
-        || (Number(!!(Number(C.i32(C.field(obj, "obj", "otyp").value) == C.STATUE)
-        && (Number(C.i32(C.field(((C.mons + Number(C.field(obj, "obj", "corpsenm").value) * C.sizes["struct permonst"])), "permonst", "msize").value) >= 3)))))))) {
+    const type = C.field(obj, "obj", "otyp").value;
+    const itemType = C.extensionObjectType?.(type);
+    if (targetType?.holds === false || (itemType && itemType.holds !== false && C.extensionBox?.(type))
+        || type === C.ICE_BOX || type === C.LARGE_BOX || type === C.CHEST || type === C.BOULDER
+        || (type === C.STATUE && C.field(C.mons + C.field(obj, "obj", "corpsenm").value * C.sizes["struct permonst"], "permonst", "msize").value >= 3)) {
         /* consumes multiple obufs but not enough to overwrite the result */
         C.strcpy(buf, C.the(C.xname(obj)));
         C.variadic(71, C.literal("cannot fit %s into %s."), buf, C.the(C.xname(C.field(C.gc, "instance_globals_c", "current_container").value)));
@@ -3382,12 +3387,7 @@ export function choose_tip_container_menu()
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
     (win = C.indirect(34, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
     C.indirect(35, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-    for (((otmp = C.cell(((C.field(C.field(C.svl, "instance_globals_saved_l", "level").address, "dlevel_t", "objects").address + Number(C.field(C.u, "you", "ux").value) * (8 * 21)) + Number(C.field(C.u, "you", "uy").value) * 8), "struct obj *").value), (i = 0)); otmp; (otmp = C.field(C.field(otmp, "obj", "v").address, "vptrs", "v_nexthere").value)) if ((isContainer(otmp))) {
-        (() => {const __old = i;i = C.i32((__old + 1));return i;})();
-        (C.field(any, "any", "a_obj").value = otmp);
-        C.map_glyphinfo(0,0,C.objectGlyph(otmp),0,glyphinfo);
-        C.add_menu(win, glyphinfo, any, C.i8(0), C.i8(0), 0, clr, C.doname(otmp), 0);
-    }
+    i = floorContainers(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, true, win, any, glyphinfo);
 
     if (C.field(C.gi, "instance_globals_i", "invent").value) {
         C.add_menu_str(win, C.literal(""));

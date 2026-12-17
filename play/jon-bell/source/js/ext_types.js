@@ -82,7 +82,10 @@ function object_type(spec) {
     // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
     if ((oclass === NH.SPBOOK_CLASS && spec.like !== 'novel') || [NH.COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
         invalid(`${spec.id} may not be like ${spec.like}`);
-    type.box = ['large box', 'chest'].includes(spec.like);
+    // Is_box() and Is_container() answer `box` for this type; a type made like
+    // "sack", "bag of holding" or any other template is not a container.
+    const isMadeLikeBox = spec.like === 'large box' || spec.like === 'chest';
+    type.box = isMadeLikeBox;
     if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
         || OC_NAME.includes(type.name) || Object.values(types.objects).some((other) => other.name === type.name)
         || (spec.holds === false && !type.box)

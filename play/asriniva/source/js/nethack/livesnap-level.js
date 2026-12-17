@@ -103,61 +103,58 @@ const orientedTerrain=typ=>(typ>=1&&typ<=12)||typ===14||typ===19||typ===22||typ=
 
 const mapColumns=grid=>Array.from({length:80},(_,x)=>grid[x]);
 
-export function readMap(level, lastSeen) {
-    const width=80,height=21, columns={},memory={};
-    const tiles=mapColumns(level.locations), seen=mapColumns(lastSeen);
-    for(let y=0;y<height;y++)for(let x=0;x<width;x++) {
-        const tile=tiles[x][y], i=y*width+x, typ=tile.typ, flags=tile.flags;
-        const secret=typ===14;
-        function column(key,value,zero,group=columns){
-            if(value===zero)return;
-            (group[key]??=new Array(width*height).fill(zero))[i]=value;
-        }
-        column('terrain',enumKey('terrain',typ),'stone');
-        if(orientedTerrain(typ))column('orientation',tile.horizontal?'horizontal':'vertical',null);
-        else if(typ===28)column('fountainBlessed',!!tile.horizontal,false);
-        else if(typ===31)column('graveDisturbed',!!tile.horizontal,false);
-        else if(tile.horizontal)column('orientation','horizontal',null);
-        readTerrainFlags(typ,flags,column);
-        column(secret?'arborealSecretDoor':'digDownAllowed',!!tile.candig,false);
-        column('lit',!!tile.lit,false);column('wasLit',!!tile.waslit,false);
-        column('seenDirections',tile.seenv,0);column('roomEdge',!!tile.edge,false);
-        if(tile.roomno>=3)column('room','room:'+(tile.roomno-3),null);
-        else if(tile.roomno)column('roomMembershipSearch',enumKey('roomMembershipSearch',tile.roomno),null);
-        const last=seen[x][y];
-        column('lastSeenTerrain',last<0?'stone':enumKey('terrain',last),'stone',memory);
-        (memory.rememberedGlyph??=[]).push(glyphRecord(tile.glyph));
-    }
-    return {width,height,cellOrder:'row-major-yx',columns,memory};
-}
+const unexplored=glyphRecord(-1),unexploredNumber=glyphNumber(unexplored);
 
-export function writeMap(level, lastSeen, map) {
-    const keys=Object.keys(map.columns).filter(key=>terrainFields.has(key));
-    let j=0;
-    const val=(key,zero)=>map.columns[key]?.[j]??zero;
-    const tiles=mapColumns(level.locations), seen=mapColumns(lastSeen);
-    for(let y=0;y<21;y++)for(let x=0;x<80;x++,j++){
-        const tile=tiles[x][y];
-        const typ=enumIndex('terrain',val('terrain','stone'));
+// Supply a wire map to restore it. Without one, export the native cells.
+export function transferMap(level,lastSeen,map) {
+    const width=80,height=21,count=width*height;
+    const {columns,memory}=map??{columns:{},memory:{}};
+    const keys=map&&Object.keys(columns).filter(key=>terrainFields.has(key));
+    const tiles=mapColumns(level.locations),seen=mapColumns(lastSeen);
+    let i=0;
+    const val=(key,zero)=>columns[key]?.[i]??zero;
+    function column(key,value,zero,group=columns){
+        if(value!==zero)(group[key]??=new Array(count).fill(zero))[i]=value;
+    }
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++,i++){
+        const tile=tiles[x][y],typ=map?enumIndex('terrain',val('terrain','stone')):tile.typ;
+        const dig=typ===14?'arborealSecretDoor':'digDownAllowed';
+        const special=typ===28?'fountainBlessed':typ===31?'graveDisturbed':null;
+        const oriented=orientedTerrain(typ);
+        if(!map){
+            column('terrain',enumKey('terrain',typ),'stone');
+            if(special)column(special,!!tile.horizontal,false);
+            else if(oriented||tile.horizontal)column('orientation',tile.horizontal?'horizontal':'vertical',null);
+            readTerrainFlags(typ,tile.flags,column);
+            column(dig,!!tile.candig,false);
+            column('lit',!!tile.lit,false);column('wasLit',!!tile.waslit,false);
+            column('seenDirections',tile.seenv,0);column('roomEdge',!!tile.edge,false);
+            const room=tile.roomno;
+            if(room>=3)column('room','room:'+(room-3),null);
+            else if(room)column('roomMembershipSearch',enumKey('roomMembershipSearch',room),null);
+            const last=seen[x][y];
+            column('lastSeenTerrain',last<0?'stone':enumKey('terrain',last),'stone',memory);
+            column('rememberedGlyph',glyphRecord(tile.glyph),unexplored,memory);
+            continue;
+        }
         tile.typ=typ;
-        const orientation=val('orientation');
-        if((orientation==null && orientedTerrain(typ)) || (orientation && (typ===28 || typ===31)) || (orientation==='vertical' && !orientedTerrain(typ))
-            || (val('fountainBlessed') && typ!==28) || (val('graveDisturbed') && typ!==31))
-            throw TypeError('Invalid orientation for Livesnap terrain');
-        tile.horizontal=Number(orientation==='horizontal'||val('fountainBlessed',false)||val('graveDisturbed',false));
+        const orientation=val('orientation'),blessed=val('fountainBlessed'),disturbed=val('graveDisturbed');
+        if((!orientation&&oriented)||(orientation&&special)||(orientation==='vertical'&&!oriented)
+            ||(blessed&&typ!==28)||(disturbed&&typ!==31))throw TypeError('Invalid orientation for Livesnap terrain');
+        tile.horizontal=Number(!!(orientation==='horizontal'||blessed||disturbed));
         tile.flags=writeTerrainFlags(typ,val,keys);
-        if(val(typ===14?'digDownAllowed':'arborealSecretDoor',false)) throw TypeError('Invalid digging flag for Livesnap terrain');
-        tile.candig=Number(val(typ===14?'arborealSecretDoor':'digDownAllowed',false));
+        if(val(typ===14?'digDownAllowed':'arborealSecretDoor'))throw TypeError('Invalid digging flag for Livesnap terrain');
+        tile.candig=Number(val(dig,false));
         tile.lit=Number(val('lit',false));tile.waslit=Number(val('wasLit',false));
         tile.seenv=val('seenDirections',0);tile.edge=Number(val('roomEdge',false));
-        const room=val('room');
-        if(room && val('roomMembershipSearch'))throw TypeError('Conflicting Livesnap room membership');
-        // Six-bit roomno with ROOMOFFSET 3.
-        tile.roomno=room?roomIndex(room,61,'tile room ID')+3:
-            val('roomMembershipSearch')?enumIndex('roomMembershipSearch',val('roomMembershipSearch')):0;
-        seen[x][y]=enumIndex('terrain',map.memory.lastSeenTerrain?.[j]??'stone');
-        tile.glyph=glyphNumber(map.memory.rememberedGlyph?.[j]??{kind:'unexplored'});
+        const room=val('room'),search=val('roomMembershipSearch');
+        if(room&&search)throw TypeError('Conflicting Livesnap room membership');
+        tile.roomno=room?roomIndex(room,61,'tile room ID')+3:search?enumIndex('roomMembershipSearch',search):0;
+        seen[x][y]=enumIndex('terrain',memory.lastSeenTerrain?.[i]??'stone');
+        const glyph=memory.rememberedGlyph?.[i];
+        tile.glyph=glyph==null?unexploredNumber:glyphNumber(glyph);
     }
+    if(!map)return {width,height,cellOrder:'row-major-yx',columns,memory};
 }
 
 const levelFields=`fountainCount:nfountains sinkCount:nsinks temperature stasisUntilMove:$stasis_until
@@ -357,6 +354,6 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     return {...waterLevel&&{waterLevel},...exclusions.length&&{exclusions},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,levelId:identity.levelId,partId:identity.levelId,
         lastActiveMove:String(G('svm').moves),regionAllocationCapacity:inactive?G('svn').n_regions:G('gm').max_regions,flags,
         arrival,
-        map:readMap(level,locations.lastseentyp),doors,rooms,roomOrder,entities,ordering,...Object.keys(extensions).length&&{extensions},
+        map:transferMap(level,locations.lastseentyp),doors,rooms,roomOrder,entities,ordering,...Object.keys(extensions).length&&{extensions},
         heroTrack:{capacity:slots.length,count:track.utcnt,nextIndex:track.utpnt,slots},specialState:{kind:'none',data:{}}};
 }

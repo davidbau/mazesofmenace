@@ -4,7 +4,9 @@
 // The deferred callback in livesnap.js restores the recall cursor after
 // that first input wait, when the final history length is known.
 import { game } from './gstate.js';
-import * as C from './livesnap_codecs.js';
+import { bitNames, bool, choice, decode, encode, fields, historic, int, int64, listOf, nativeText,
+    orNull, record, vocabulary, withDefault,
+} from './livesnap_codecs.js';
 import * as Display from './display.js';
 import { cannibal_check_move } from './eat.js';
 import { mtoss_annoy_move } from './mthrowu.js';
@@ -13,28 +15,45 @@ import { wish_history_list } from './zap.js';
 import * as Lua from './nhlua.js';
 import { msgmv, set_msgmv } from './mon.js';
 
-const nullableInt64 = C.orNull(C.int64, null);
+const nullableInt64 = orNull(int64, null);
 
 /** A C function-static the port keeps in a module, through that module's accessor. */
-const moduleStatic = (accessor, codec) => ({ enc: (g, ctx) => codec.enc(accessor(), ctx), dec: (w, ctx) => { accessor(codec.dec(w, ctx)); } });
-const gameLog = C.listOf(C.record(C.mapped('gameLogEntry', {
-    move: 'turn', text: 'text', attributes: ['flags', C.bitNames('gameLogAttribute')],
+const moduleStatic = (accessor, codec) => ({ enc: (state, ctx) => codec.enc(accessor(), ctx), dec: (wire, ctx) => { accessor(codec.dec(wire, ctx)); } });
+const gameLog = listOf(record(fields({
+    move: ["turn", int64],
+    text: ["text", nativeText],
+    attributes: ["flags", bitNames('gameLogAttribute')]
 })));
 
+const MAX_WISH_HISTORY_ENTRIES = 20;
+const wishHistoryCodec = {
+    enc: (list, ctx) => listOf(nativeText).enc((list ?? []).slice(0, MAX_WISH_HISTORY_ENTRIES), ctx),
+    dec: (wire, ctx) => {
+        if (wire.length > MAX_WISH_HISTORY_ENTRIES) throw new RangeError(`wishHistory exceeds ${MAX_WISH_HISTORY_ENTRIES} entries`);
+        return listOf(nativeText).dec(wire, ctx);
+    },
+};
+
 /** The facts of 12.2 beside the message ring: one-time notices given, message cooldowns, and what the last message was about. */
-const HISTORY = C.mapped('historyState', {
-    repeatSuppressionMessage: '_prevmsg', gameLog: ['gamelog', gameLog],
-    lastMessageKind: 'iflags.last_msg', lastHidingMonster: 'l.last_hider', whatDoesIntroShown: '_whatdoes_once',
-    versionInformationInitialized: { enc: Lua.lua_version_known, dec: w => { if (w) Lua.get_lua_version(); } },
-    simpleOptionsHelpEnabled: 'simple_options_help', warningArtifactVisibleMonsterCount: 'warn_obj_cnt',
-    autoSelectHintWithoutConfirmationCount: 'ga.A_first_hint', autoSelectHintWithConfirmationCount: 'ga.A_second_hint',
-    returningWeaponMessageCooldownMove: moduleStatic(mtoss_annoy_move, C.int64),
-    elementalSiegeMessageCooldownMove: { enc: () => C.int64.enc(msgmv), dec: w => set_msgmv(Number(w)) },
-    nextCleaverSweepDirection: moduleStatic(cleave_clockwise, C.schemaChoice('historyState', 'nextCleaverSweepDirection', [true, false])),
-    pendingDelayedShapeChange: 'mvl_change',
-    lastCannibalismCheckMove: moduleStatic(cannibal_check_move, C.int64),
-    lastMentionedDecor: 'iflags.prev_decor', wishHistory: moduleStatic(wish_history_list, C.listOf(C.nativeText)),
-}, C.bool);
+const HISTORY = fields({
+    repeatSuppressionMessage: ["_prevmsg", nativeText],
+    lastMessageKind: ["iflags.last_msg", withDefault(choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"]), 0)],
+    lastHidingMonster: ["l.last_hider", historic("monster")],
+    whatDoesIntroShown: ["_whatdoes_once", bool],
+    versionInformationInitialized: ["", { enc: Lua.lua_version_known, dec: wire => { if (wire) Lua.get_lua_version(); } }],
+    simpleOptionsHelpEnabled: ["simple_options_help", bool],
+    warningArtifactVisibleMonsterCount: ["warn_obj_cnt", int],
+    autoSelectHintWithoutConfirmationCount: ["ga.A_first_hint", int],
+    autoSelectHintWithConfirmationCount: ["ga.A_second_hint", int],
+    returningWeaponMessageCooldownMove: ["", moduleStatic(mtoss_annoy_move, int64)],
+    elementalSiegeMessageCooldownMove: ["", { enc: () => int64.enc(msgmv), dec: wire => set_msgmv(Number(wire)) }],
+    nextCleaverSweepDirection: ["", moduleStatic(cleave_clockwise, withDefault(choice(["clockwise","counterclockwise"], [true, false]), false))],
+    pendingDelayedShapeChange: ["mvl_change", withDefault(choice(["none","polymorph","lycanthropy"]), 0)],
+    lastCannibalismCheckMove: ["", moduleStatic(cannibal_check_move, int64)],
+    lastMentionedDecor: ["iflags.prev_decor", vocabulary.terrain],
+    gameLog: ["gamelog", gameLog],
+    wishHistory: ["", moduleStatic(wish_history_list, wishHistoryCodec)]
+});
 
 /** 12.2: the ^P ring, gt.toplines (not yet in the ring) and the game log. */
 function recallText(text, semantic = text, unwrapped = game._getlin_hist?.has(text)) {
@@ -52,10 +71,10 @@ function recallText(text, semantic = text, unwrapped = game._getlin_hist?.has(te
         }
         wire = [...rows, wire].join('\n');
     }
-    wire = C.nativeText.enc(wire);
+    wire = nativeText.enc(wire);
     return String(wire) === text ? wire : Object.assign(new String(wire), { bytes: text });
 }
-const decodeLine = line => ({ ...line, text: C.nativeText.dec(line.text) });
+const decodeLine = line => ({ ...line, text: nativeText.dec(line.text) });
 const recallLine = (text, move, semantic) => ({ text: recallText(text, semantic), move: nullableInt64.enc(move) });
 
 // A suppressed line may still be waiting to enter history. Put it last
@@ -63,7 +82,7 @@ const recallLine = (text, move, semantic) => ({ text: recallText(text, semantic)
 export function exportMessageHistory(ctx) {
     Display.topline_started();
     const filed = game._msg_history.map((text, i) =>
-        recallLine(text, game._msg_moves[i], game._msg_semantics?.[i] ?? text));
+    recallLine(text, game._msg_moves[i], game._msg_semantics?.[i] ?? text));
     const hidden = game._topl_unfiled;
     if (hidden) filed.push(recallLine(hidden, game._messageStarts?.find(Display.matches_start(hidden))?.move));
     const standing = !hidden && game._toplEmptyAfterSuppress ? null : filed.pop() ?? null;
@@ -80,12 +99,12 @@ export function exportMessageHistory(ctx) {
     }
     const recalling = game._prevmsg_next != null && game._prevmsg_history_length === game._msg_history.length;
     const offset = !recalling || game._prevmsg_next === -1 ? 0
-        : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
-        : filed.length - game._prevmsg_next;
+    : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
+    : filed.length - game._prevmsg_next;
     return {
         messageRecallOffset: Math.max(0, Math.min(messages.length, offset)),
         messages, pendingMessage: standing, oldestAtNextWrite: copied || full,
-        ...C.encode(HISTORY, game, ctx),
+        ...encode(HISTORY, game, ctx),
     };
 }
 
@@ -110,7 +129,7 @@ export function restoreMessageHistory(history, messageWindow, checkpointDisplace
     const longLines = new Set([...copied ? [msgs[0]] : [], ...lines].map(l => l.text).filter(t => t.length >= 80));
     const unwrap = s => {
         const flat = s.replace(/\n/g, ' ');
-        return !longLines.has(flat) && String(recallText(flat, flat, false)) === String(C.nativeText.enc(s)) ? flat : s;
+        return !longLines.has(flat) && String(recallText(flat, flat, false)) === String(nativeText.enc(s)) ? flat : s;
     };
     Object.assign(game, {
         _ckptToplSlot: copied ? unwrap(msgs[0].text) : null,
@@ -125,5 +144,5 @@ export function restoreMessageHistory(history, messageWindow, checkpointDisplace
         _topl_history_recall: shown && standing ? shown : null,
         _msg_ring_imported: msgs.length >= Math.max(game.iflags.msg_history | 0, 20),
     });
-    C.decode(HISTORY, game, history, {});
+    decode(HISTORY, game, history, {});
 }

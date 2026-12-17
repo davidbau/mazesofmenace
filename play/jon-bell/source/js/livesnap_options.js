@@ -1,9 +1,11 @@
 // Player identity, time, counters, gameplay options and command bindings.
-import * as C from './livesnap_codecs.js';
+import { bool, choice, constant, derived, fields, int, int64, listOf, mapEntries, members, nativeText,
+    orderedSet, record, text, vocabulary, withDefault, withFallback,
+} from './livesnap_codecs.js';
 import { regcomp } from './posixregex.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import * as Commands from './cmd.js';
-import { txt2key, getSimpleStorage } from './options.js';
+import { txt2key } from './options.js';
 import { def_oc_syms_chars } from './drawing.js';
 
 // The import checks use the same command tables and parsers as the codecs.
@@ -12,81 +14,62 @@ export { EXTCMDLIST, Commands, txt2key };
 // ── 4.2-4.5 identity, time, player ─────────────────────────────────────────
 // Note: `identity.gameId` is added by js/livesnap.js `globalDocument()` from `ctx.gameId`
 // (`game._livesnapGameId ?? 'game:'+seed+':'+datetime`) and restored from `manifest.gameId`.
-export const IDENTITY = C.mapped('identityState', {
-    nextEntity: 'context.ident', nextTimer: ['svt.timer_id', C.withDefault(C.int64, 1)],
-    nextLightSource: 'context.ident',
-    // Setup allocates seven dungeon connections in both ordinary play
-    // and Quendor. Undo branches leave this counter alone. Derive its
-    // counter from the layout when setup did not store a separate value.
-    nextDungeonBranch: ['context.branch_id', {
-        enc: (allocated, ctx, g) => String(allocated ?? g._dungeon_branches.length),
-        dec: C.int64.dec,
+export const IDENTITY = fields({
+    nextEntity: ["context.ident", int64],
+    nextTimer: ["svt.timer_id", withDefault(int64, 1)],
+    nextLightSource: ["context.ident", int64],
+    nextDungeonBranch: ["context.branch_id", {
+        enc: (allocated, ctx, state) => String(allocated ?? state._dungeon_branches.length),
+        dec: int64.dec,
     }],
-    heroSequence: 'hero_seq',
+    heroSequence: ["hero_seq", int64]
 });
-export const TIME = C.mapped('timeState', {
-    // The host's turn sequence is not the authoritative NetHack move counter.
-    moves: 'moves', turnSequence: ['moves', C.derived(C.int64.enc)], elapsedSimulationSeconds: C.constant('0'),
-    birthDatetime: ['u.ubirthday', { enc: s => new Date(s * 1000).toISOString().replace('.000', ''), dec: w => Date.parse(w) / 1000 }],
-    realTimeSeconds: 'urealtime.realtime',
+export const TIME = fields({
+    moves: ["moves", int64],
+    turnSequence: ["moves", derived(int64.enc)],
+    elapsedSimulationSeconds: ["", constant('0')],
+    birthDatetime: ["u.ubirthday", { enc: s => new Date(s * 1000).toISOString().replace('.000', ''), dec: wire => Date.parse(wire) / 1000 }],
+    realTimeSeconds: ["urealtime.realtime", int64]
 });
-const preferredPet = C.choice([null, 'little dog', 'kitten', 'pony'], [undefined, 'd', 'c', 'h']);
-export const PLAYER = C.mapped('playerIdentity', {
-    name: 'plname', role: 'flags.initrole', race: 'flags.initrace',
-    gender: 'flags.female', initialGender: 'flags.initgend', alignment: 'u.ualignbase.1',
-    characterCode: ['pl_character', C.text],
-    preferredPet: ['preferred_pet', C.withFallback(preferredPet, null)],
-    dogName: 'flags.dogname', catName: 'flags.catname',
-    horseName: 'flags.horsename', fruitName: 'pl_fruit', gameSeed: ['currentSeed', C.int64],
+const preferredPet = choice([null, 'little dog', 'kitten', 'pony'], [undefined, 'd', 'c', 'h']);
+export const PLAYER = fields({
+    name: ["plname", nativeText],
+    role: ["flags.initrole", vocabulary.role],
+    race: ["flags.initrace", vocabulary.race],
+    gender: ["flags.female", vocabulary.gender],
+    initialGender: ["flags.initgend", vocabulary.gender],
+    alignment: ["u.ualignbase.1", vocabulary.alignment],
+    characterCode: ["pl_character", text],
+    preferredPet: ["preferred_pet", withFallback(preferredPet, null)],
+    dogName: ["flags.dogname", nativeText],
+    catName: ["flags.catname", nativeText],
+    horseName: ["flags.horsename", nativeText],
+    fruitName: ["pl_fruit", nativeText],
+    gameSeed: ["currentSeed", int64]
 });
 
 // ── 4.6 GameplayFlags ──────────────────────────────────────────────────────
-/** A boolean option, read from where the options table says it is stored. */
-const optionRows = getSimpleStorage();
-export const option = (name, codec = C.bool) => {
-    const { box, fld, init } = optionRows.get(name);
-    return [`.${box}.${fld}`, C.withDefault(codec, init)];
-};
-/** Match a schema boolean wire name to a DOSET_BOOLS option via snake_case, lowercase, or common prefix/suffix rules. */
-export const autoOption = (wire, node) => {
-    if (node.type !== 'boolean') return null;
-    const plain = wire.replace(/^use|^show|(?:Command)?Enabled$/, '').toLowerCase();
-    const match = [C.snakeCase(wire), plain].find(name => optionRows.has(name));
-    return match ? option(match) : null;
-};
-const RENAMED_OPTIONS = C.mapEntries(Object.entries({
-    confirmTameAttack: 'confirm', ignoreInterrupts: 'ignintr', insuranceCheckpoint: 'checkpoint',
-    constantInventoryLetters: 'fixinv', pickup: 'autopickup', pushOldWeapon: 'pushweapon',
-    goldUsesUnknownClass: 'goldX', showExperience: 'showexp', showVersion: 'showvers', silentBell: 'silent',
-    sortInventory: 'sortpack', sparkleEffects: 'sparkle', standoutMore: 'standout', verboseCombat: 'verbose',
-    showHeroAsRace: 'showrace', commandAssistance: 'cmdassist', accessibleMessages: 'accessiblemsg',
-    combineMetaEscape: 'altmeta', eightBitInput: 'eight_bit_tty', extendedCommandMenu: 'extmenu',
-    inventorySelectionMenus: 'force_invmenu', locationCommandMenu: 'herecmd_menu', queryMenus: 'query_menu',
-    showDamageMessages: 'showdamage', showPriceQuotes: 'price_quotes', announceMonsterSpots: 'spot_monsters',
-    announceMonsterMovement: 'mon_movement', announceMapChanges: 'mention_map',
-}), ([wire, name]) => [wire, option(name)]);
-
-const objectClass = C.enumOf('objectClass');
-const DISCLOSE = C.schemaChoice('disclosurePolicy', 'inventory', ['-', '+', 'y', 'n', '#', '?']);
+const objectClass = vocabulary.objectClass;
+const DISCLOSE = choice(["never","always","prompt yes","prompt no","always choose order","prompt choose order"], ['-', '+', 'y', 'n', '#', '?']);
 /** flags.end_disclose: one character each for C's disclosure_options "iavgco"; 'none' is all '-'. */
-const DISCLOSURES = Object.keys(C.defs.disclosurePolicy.properties);
+const DISCLOSURES = ["inventory", "attributes", "vanquished", "genocided", "conduct", "overview"];
 const disclosurePolicy = {
-    enc: p => C.mapEntries(DISCLOSURES, (wire, i) => [wire, DISCLOSE.enc(p === 'none' ? '-' : p?.[i] ?? 'n')]),
-    dec: w => DISCLOSURES.map(wire => DISCLOSE.dec(w[wire])).join(''),
+    enc: p => mapEntries(DISCLOSURES, (wire, i) => [wire, DISCLOSE.enc(p === 'none' ? '-' : p?.[i] ?? 'n')]),
+    dec: wireValue => DISCLOSURES.map(wire => DISCLOSE.dec(wireValue[wire])).join(''),
 };
 /** flags.suppress_alert packs (major << 24) | (minor << 16) | (patch << 8). */
 const suppressAlert = {
-    enc: v => v ? `${v >>> 24}.${(v >> 16) & 0xff}.${(v >> 8) & 0xff}` : '',
-    dec: w => w ? w.split('.').reduce((packed, part, i) => packed | (part << (24 - 8 * i)), 0) : 0,
+    enc: value => value ? `${value >>> 24}.${(value >> 16) & 0xff}.${(value >> 8) & 0xff}` : '',
+    dec: wire => wire ? wire.split('.').reduce((packed, part, i) => packed | (part << (24 - 8 * i)), 0) : 0,
 };
-const KEY_LAYOUTS = C.defs.gameplayFlags.properties.directionKeyLayout.enum;
+const KEY_LAYOUTS = ["vi", "vi with y-z swap", "numeric keypad", "numeric keypad with pc compatibility", "phone keypad", "phone keypad with pc compatibility"];
 /** number_pad:-1,0 are the two vi layouts; 1..4 the keypad ones. */
 const directionKeyLayout = {
     enc: iflags => KEY_LAYOUTS[(iflags.num_pad ? 2 : 0) + (iflags.num_pad_mode | 0)],
-    dec: (w, ctx, g, iflags) => {
-        const at = KEY_LAYOUTS.indexOf(w);
-        iflags.num_pad = at >= 2;
-        iflags.num_pad_mode = at >= 2 ? at - 2 : at;
+    dec: (wire, ctx, state, iflags) => {
+        const target = KEY_LAYOUTS.indexOf(wire);
+        iflags.num_pad = target >= 2;
+        iflags.num_pad_mode = target >= 2 ? target - 2 : target;
     },
 };
 /** options.c:3021: pray, trap and swim are confirmed unless the rc says otherwise. */
@@ -94,16 +77,16 @@ const PARANOID_DEFAULT = 0xc20;
 
 /** The four rule lists of an options file, each in the order the game tests it (newest rule first). */
 const pattern = {
-    enc: rule => C.nativeText.enc(rule.pattern),
-    dec: (w, ctx, rule) => {
-        rule.pattern = C.nativeText.dec(w);
+    enc: rule => nativeText.enc(rule.pattern),
+    dec: (wire, ctx, rule) => {
+        rule.pattern = nativeText.dec(wire);
         rule.regex = compileRulePattern(rule.pattern, ctx);
     },
 };
-const AUTOPICKUP_EXCEPTION = C.mapped('autopickupException', {
-    pattern,
-    action: ['grab', [true, false]],
-}, C.direct);
+const AUTOPICKUP_EXCEPTION = fields({
+    pattern: ["", pattern],
+    action: ["grab", choice(["always pick up","never pick up"], [true, false])]
+});
 // Preserve the existing interpretation of saved tty rules. If that parser
 // rejects a rule, try the GNU syntax accepted at launch (e.g. x{256}).
 // Preflight and installation must agree, including on invalid patterns.
@@ -114,31 +97,32 @@ export const compileRulePattern = (p, ctx) => {
     return regcomp(p);
 };
 // Reserve the native type and regex slots in their original order.
-const messageRule = C.record(C.mapped('messageRule', {
-    pattern, action: ['type', ['show', 'hide', 'stop', 'norep']],
+const messageRule = record(fields({
+    pattern: ["", pattern],
+    action: ["type", choice(["show","hide","stop for acknowledgement","suppress repeats"], ['show', 'hide', 'stop', 'norep'])]
 }), () => ({ type: null, regex: null }));
 /** BIND lines: non-default bindings and unbound default keys (cmd.c:2257), by key. */
 const commandBindings = {
-    enc: g => {
-        const list = C.members(g.Cmd.cmdbinds), keys = new Set(list.map(b => b.key));
+    enc: state => {
+        const list = members(state.Cmd.cmdbinds), keys = new Set(list.map(binding => binding.key));
         // Runtime tables have no record of the supplied override sequence.
-        const order = g._livesnapCommandBindingOrder ?? [];
+        const order = state._livesnapCommandBindingOrder ?? [];
         const rank = key => order.includes(key) ? order.indexOf(key) : 256 + key;
         return [
-            ...list.filter(b => b.userbind && b.cmd && b.cmd.key !== b.key)
-                .map(b => [b.key, b.cmd.name + (b.cmd.flags & 0x4000 ? `(${b.param})` : '')]),
+            ...list.filter(binding => binding.userbind && binding.cmd && binding.cmd.key !== binding.key)
+                .map(binding => [binding.key, binding.cmd.name + (binding.cmd.flags & 0x4000 ? `(${binding.param})` : '')]),
             ...EXTCMDLIST.filter(ec => ec.key && !keys.has(ec.key)).map(ec => [ec.key, 'nothing']),
-            ...Commands.spkeys_binds.filter(b => b.name && g.Cmd.spkeys[b.nhkf] !== b.key)
-                .map(b => [g.Cmd.spkeys[b.nhkf], b.name]),
-        ].sort((a, b) => rank(a[0]) - rank(b[0])).map(([key, command]) => ({ key: Commands.key2txt(key), command }));
+            ...Commands.spkeys_binds.filter(binding => binding.name && state.Cmd.spkeys[binding.nhkf] !== binding.key)
+                .map(binding => [state.Cmd.spkeys[binding.nhkf], binding.name]),
+        ].sort((a, entry) => rank(a[0]) - rank(entry[0])).map(([key, command]) => ({ key: Commands.key2txt(key), command }));
     },
-    dec: (w, ctx, g) => {
+    dec: (wire, ctx, state) => {
         // derivations.json: rebuild command table cleanly from ruleset defaults + directionKeyLayout + restOnSpace first
-        g.Cmd.cmdbinds = null;
-        delete g._command_binding_statics;
+        state.Cmd.cmdbinds = null;
+        delete state._command_binding_statics;
         Commands.reset_commands(true);
         Commands.reset_commands(false);
-        g._livesnapCommandBindingOrder = w.map(({ key, command }) => {
+        state._livesnapCommandBindingOrder = wire.map(({ key, command }) => {
             const byte = txt2key(key);
             if (!Commands.bind_specialkey(byte, command)) Commands.bind_key(byte, command, true);
             return byte;
@@ -147,54 +131,108 @@ const commandBindings = {
 };
 /** AUTOCOMPLETE lines: the extended commands whose autocompletion is not the default (cmd.js parseautocomplete). */
 const AUTOCOMPLETE = 0x0002, AUTOCOMP_ADJ = 0x2000;
-const commandAutocompletions = C.orderedSet({
+const commandAutocompletions = orderedSet({
     enc: () => EXTCMDLIST.filter(command => command.flags & AUTOCOMP_ADJ)
         .map(({ name, flags }) => ({ command: name, enabled: !!(flags & AUTOCOMPLETE) })),
-    dec: w => {
-        for (const { command, enabled } of w) Commands.parseautocomplete(command, enabled);
+    dec: wire => {
+        for (const { command, enabled } of wire) Commands.parseautocomplete(command, enabled);
     },
 }, '_livesnapAutocompleteOrder', row => row.command);
 
-// 4.6 GameplayFlags — helper codecs defined above:
-//   - `option(name)` (`autoOption` + `RENAMED_OPTIONS`): looks up `{ box, fld, init }` in `optionRows`
-//     (from `DOSET_BOOLS`) to read/write `game[box][fld]`; `pickupDropped` inverts `dropped_nopick`,
-//     `lootLetterStyle` maps `option('lootabc')` to `'a/b/c'` vs `'object/inventory/both'`.
-//     29 boolean options match schema wire names automatically.
-//   - `disclosurePolicy`: 6-char `flags.end_disclose` ('none' -> all '-') via `DISCLOSE` ('-','+','y','n','#','?').
-//   - `suppressAlert`: packs/unpacks `(major << 24) | (minor << 16) | (patch << 8)` <-> 'major.minor.patch'.
-//   - `directionKeyLayout`: `KEY_LAYOUTS` index `num_pad ? 2 + num_pad_mode : num_pad_mode`
-//     (decode sets `iflags.num_pad = at >= 2`, `iflags.num_pad_mode = at >= 2 ? at - 2 : at`).
-//   - `autopickupExceptions` (`emptyAsNull` + `AUTOPICKUP_EXCEPTION`: `pattern`, `grab` <-> never/always pick up);
-//     `messageRules` (`messageRule`: show/hide/stop/norep + `compileRulePattern(p, ctx)`).
-//   - `commandBindings`: exports non-default `Cmd.cmdbinds` userbinds (incl. `flags & 0x4000` params), unbound
-//     `EXTCMDLIST` defaults as `'nothing'`, and changed `spkeys_binds` in supplied order, then byte order;
-//     decode calls `reset_commands(true); reset_commands(false)` then `bind_specialkey`/`bind_key`.
-//   - `commandAutocompletions`: `EXTCMDLIST` entries with `AUTOCOMP_ADJ` (0x2000) replayed via `parseautocomplete()`.
-export const GAMEPLAY_FLAGS = C.mapped('gameplayFlags', {
-    ...RENAMED_OPTIONS,
-    beginner: 'beginner', debugMode: 'debug', exploreMode: 'explore', timedDelay: 'nap',
-    pickupDropped: option('dropped_nopick', { enc: v => !v, dec: w => !w }),
-    showOwnScores: 'end_own', showScore: 'showscore', fruitCreated: 'made_fruit', popupDialogs: '.iflags.wc_popup_dialog',
-    paranoidConfirmations: ['paranoia_bits', C.withDefault(C.int64, PARANOID_DEFAULT)],
-    versionComponents: ['versinfo', C.withDefault(C.int64, 1)],
-    autoUnlockActions: ['autounlock', C.withDefault(C.int64, 2)],
-    pileLimit: ['pile_limit', C.withDefault(C.int, 5)],
-    scoreListTop: 'end_top', scoreListAround: 'end_around', messageHistoryLimit: '.iflags.msg_history',
-    pickupBurden: ['pickup_burden', C.withDefault(C.enumOf('burden'), 2)],
-    vanquishedSort: 'vanq_sortmode', selectedPantheon: 'pantheon',
-    suppressAlertsBefore: ['suppress_alert', suppressAlert],
-    discoverySort: ['discosort', C.withDefault(C.enumOf('discoverySort', 'osca'), 'o')],
-    lootSort: ['sortloot', [...'nlf']], inventoryClassOrder: ['inv_order', C.listOf(objectClass)],
-    // the port keeps pickup_types as the classes' symbols
-    pickupClasses: ['pickup_types', {
+export const GAMEPLAY_FLAGS = fields({
+    acoustics: ["flags.acoustics", withDefault(bool, true)],
+    autoDig: ["flags.autodig", withDefault(bool, false)],
+    autoQuiver: ["flags.autoquiver", withDefault(bool, false)],
+    autoOpen: ["flags.autoopen", withDefault(bool, true)],
+    beginner: ["flags.beginner", bool],
+    mailEnabled: ["flags.biff", withDefault(bool, true)],
+    bonesEnabled: ["flags.bones", withDefault(bool, true)],
+    confirmTameAttack: ["flags.confirm", withDefault(bool, true)],
+    debugMode: ["flags.debug", bool],
+    exploreMode: ["flags.explore", bool],
+    helpEnabled: ["flags.help", withDefault(bool, true)],
+    tipsEnabled: ["flags.tips", withDefault(bool, true)],
+    tutorialEnabled: ["flags.tutorial", withDefault(bool, true)],
+    ignoreInterrupts: ["flags.ignintr", withDefault(bool, false)],
+    insuranceCheckpoint: ["flags.ins_chkpt", withDefault(bool, true)],
+    constantInventoryLetters: ["flags.invlet_constant", withDefault(bool, true)],
+    mentionDecor: ["flags.mention_decor", withDefault(bool, false)],
+    mentionWalls: ["flags.mention_walls", withDefault(bool, false)],
+    timedDelay: ["flags.nap", bool],
+    pickupDropped: ["flags.nopick_dropped", withDefault({ enc: value => !value, dec: wire => !wire }, true)],
+    pickup: ["flags.pickup", withDefault(bool, false)],
+    pickupStolen: ["flags.pickup_stolen", withDefault(bool, true)],
+    pickupThrown: ["flags.pickup_thrown", withDefault(bool, true)],
+    pushOldWeapon: ["flags.pushweapon", withDefault(bool, false)],
+    quickFarsight: ["flags.quick_farsight", withDefault(bool, false)],
+    restOnSpace: ["flags.rest_on_space", withDefault(bool, false)],
+    safePet: ["flags.safe_dog", withDefault(bool, true)],
+    safeWait: ["flags.safe_wait", withDefault(bool, true)],
+    armorStatus: ["flags.armorstatus", withDefault(bool, false)],
+    darkRoom: ["flags.dark_room", withDefault(bool, true)],
+    goldUsesUnknownClass: ["flags.goldX", withDefault(bool, false)],
+    implicitUncursed: ["flags.implicit_uncursed", withDefault(bool, true)],
+    litCorridor: ["flags.lit_corridor", withDefault(bool, false)],
+    showOwnScores: ["flags.end_own", bool],
+    showExperience: ["flags.showexp", withDefault(bool, false)],
+    showScore: ["flags.showscore", bool],
+    showVersion: ["flags.showvers", withDefault(bool, false)],
+    silentBell: ["flags.silent", withDefault(bool, true)],
+    sortInventory: ["flags.sortpack", withDefault(bool, true)],
+    sparkleEffects: ["flags.sparkle", withDefault(bool, true)],
+    standoutMore: ["flags.standout", withDefault(bool, false)],
+    terrainStatus: ["flags.terrainstatus", withDefault(bool, false)],
+    showTime: ["flags.time", withDefault(bool, false)],
+    tombstone: ["flags.tombstone", withDefault(bool, true)],
+    verboseCombat: ["flags.verbose", withDefault(bool, true)],
+    weaponStatus: ["flags.weaponstatus", withDefault(bool, false)],
+    showHeroAsRace: ["flags.showrace", withDefault(bool, false)],
+    travelCommandEnabled: ["flags.travelcmd", withDefault(bool, true)],
+    fruitCreated: ["flags.made_fruit", bool],
+    commandAssistance: ["iflags.cmdassist", withDefault(bool, true)],
+    fireAssist: ["iflags.fireassist", withDefault(bool, true)],
+    autoDescribe: ["iflags.autodescribe", withDefault(bool, true)],
+    accessibleMessages: ["a11y.accessiblemsg", withDefault(bool, false)],
+    combineMetaEscape: ["iflags.altmeta", withDefault(bool, false)],
+    eightBitInput: ["iflags.wc_eight_bit_input", withDefault(bool, false)],
+    extendedCommandMenu: ["iflags.extmenu", withDefault(bool, false)],
+    inventorySelectionMenus: ["iflags.force_invmenu", withDefault(bool, false)],
+    locationCommandMenu: ["iflags.herecmd_menu", withDefault(bool, false)],
+    queryMenus: ["iflags.query_menu", withDefault(bool, false)],
+    popupDialogs: ["iflags.wc_popup_dialog", bool],
+    showDamageMessages: ["iflags.showdamage", withDefault(bool, false)],
+    showPriceQuotes: ["iflags.pricequotes", withDefault(bool, false)],
+    announceMonsterSpots: ["a11y.mon_notices", withDefault(bool, false)],
+    announceMonsterMovement: ["a11y.mon_movement", withDefault(bool, false)],
+    announceMapChanges: ["a11y.glyph_updates", withDefault(bool, false)],
+    statusUpdates: ["iflags.status_updates", withDefault(bool, true)],
+    paranoidConfirmations: ["flags.paranoia_bits", withDefault(int64, PARANOID_DEFAULT)],
+    versionComponents: ["flags.versinfo", withDefault(int64, 1)],
+    autoUnlockActions: ["flags.autounlock", withDefault(int64, 2)],
+    pileLimit: ["flags.pile_limit", withDefault(int, 5)],
+    scoreListTop: ["flags.end_top", int],
+    scoreListAround: ["flags.end_around", int],
+    messageHistoryLimit: ["iflags.msg_history", int],
+    pickupBurden: ["flags.pickup_burden", withDefault(vocabulary.burden, 2)],
+    vanquishedSort: ["flags.vanq_sortmode", vocabulary.vanquishedSort],
+    selectedPantheon: ["flags.pantheon", vocabulary.pantheon],
+    suppressAlertsBefore: ["flags.suppress_alert", suppressAlert],
+    discoverySort: ["flags.discosort", withDefault(choice(vocabulary.discoverySort.keys, [...'osca'], 0), 'o')],
+    lootSort: ["flags.sortloot", choice(vocabulary.lootSort.keys, [...'nlf'], 0)],
+    inventoryClassOrder: ["flags.inv_order", listOf(objectClass)],
+    pickupClasses: ["flags.pickup_types", {
         enc: syms => [...syms ?? ''].map(s => objectClass.enc(def_oc_syms_chars.indexOf(s))),
-        dec: w => w.map(k => def_oc_syms_chars[objectClass.dec(k)]).join(''),
+        dec: wire => wire.map(key => def_oc_syms_chars[objectClass.dec(key)]).join(''),
     }],
-    menuStyle: 'menu_style',
-    lootLetterStyle: option('lootabc', { enc: v => v ? 'a/b/c' : 'object/inventory/both', dec: w => w === 'a/b/c' }),
-    runDisplayMode: 'runmode', disclosurePolicy: ['end_disclose', disclosurePolicy],
-    directionKeyLayout: ['.iflags', directionKeyLayout], menuInvertBehavior: '.iflags.menuinvertmode',
-    previousMessageDisplay: ['.iflags.prevmsg_window', [...'scfr']],
-    autopickupExceptions: ['.apelist', C.listOf(C.record(AUTOPICKUP_EXCEPTION), { emptyAsNull: true })],
-    messageRules: ['.msgtypes', C.listOf(messageRule)], commandBindings, commandAutocompletions,
-}, { booleans: C.bool, prefix: 'flags.', auto: autoOption });
+    menuStyle: ["flags.menu_style", vocabulary.menuStyle],
+    lootLetterStyle: ["flags.lootabc", withDefault({ enc: value => value ? 'a/b/c' : 'object/inventory/both', dec: wire => wire === 'a/b/c' }, false)],
+    runDisplayMode: ["flags.runmode", vocabulary.runDisplayMode],
+    disclosurePolicy: ["flags.end_disclose", disclosurePolicy],
+    directionKeyLayout: ["iflags", directionKeyLayout],
+    menuInvertBehavior: ["iflags.menuinvertmode", withDefault(choice(["toggle every row","skip protected rows when selecting","never toggle protected rows"]), 1)],
+    previousMessageDisplay: ["iflags.prevmsg_window", withDefault(choice(["single message","combination","full history","reversed history"], [...'scfr']), "s")],
+    autopickupExceptions: ["apelist", listOf(record(AUTOPICKUP_EXCEPTION), { emptyAsNull: true })],
+    messageRules: ["msgtypes", listOf(messageRule)],
+    commandBindings: ["", commandBindings],
+    commandAutocompletions: ["", commandAutocompletions]
+});

@@ -43,21 +43,24 @@ export function copyHero(view) {
 // a fresh installation can reconstruct those variables without running NetHack.
 export function createCallbackHistory() {
     const dictionary = () => Object.create(null);
-    let bytes = 0, active, paused, previous = dictionary();
-    const samples = new Map();
+    let bytes = 0, active, paused, previous = dictionary(), samples = dictionary();
     const limit = 4 * 1024 * 1024;
     function charge(size) {
         bytes += size;
         if (bytes <= limit) return true;
-        previous = undefined;
-        samples.clear();
+        previous = samples = undefined;
         discard();
         return false;
     }
     function shareScan({key, callback}) {
         const {calls} = callback;
         if (calls.length < 16 || typeof key !== 'string') return;
-        const scans = samples.get(key) ?? [];
+        const scans = samples[key] ?? [];
+        // State reads and writes often vary at the ends. A matching middle
+        // call only selects the first candidate. Verify every shared run below.
+        const mid = calls.length >> 1;
+        const first = scans.findIndex(sample => sample[mid] === calls[mid]);
+        if (first > 0) scans.unshift(...scans.splice(first, 1));
         nextScan: for (const sample of scans) {
             // A conditional query can shift the rest of a scan. Store each
             // matching run as [exclusive end, offset]. For frequent shifts, index
@@ -91,12 +94,12 @@ export function createCallbackHistory() {
         }
         // Flat samples are already charged. Bound additional references per event.
         if (!scans.length) {
-            const slot = 160 + 2 * key.length;
+            const slot = 256 + 2 * key.length;
             if (bytes + slot > limit) return;
             bytes += slot;
-            samples.set(key, scans);
+            samples[key] = scans;
         }
-        if (scans.length === 4) scans.pop();
+        if (scans.length === 16) scans.pop();
         scans.unshift(calls);
     }
     function discard() {
@@ -113,7 +116,7 @@ export function createCallbackHistory() {
             if (retained <= bytes && bytes - retained <= limit - bytes) return;
             bytes = retained;
             previous = dictionary();
-            samples.clear();
+            samples = dictionary();
         },
         begin(entry, payload) {
             if (active) return discard();
@@ -133,16 +136,17 @@ export function createCallbackHistory() {
         get recording() { return !paused && active?.callback; },
         host(id, method, args, value, promised) {
             if (!active || paused) return;
-            if (value && typeof value.then === 'function') return discard();
+            if (typeof value?.then === 'function') return discard();
             try { this.note(id, method, callbackArguments(args), value, promised); }
             catch { discard(); }
         },
         note(id, method, key, value, promised) {
             if (!active || paused) return;
             if (typeof key !== 'string') return discard();
+            const scan = method === 'objects_at';
             let text, inventory;
             if (method === 'get' || method === 'set') text = stateValue(value);
-            else if (method === 'objects_at' && Array.isArray(value) && !value.length && !('toJSON' in value)) text = '[]';
+            else if (scan && Array.isArray(value) && !value.length && !('toJSON' in value)) text = '[]';
             else if (method === 'hero') {
                 inventory = JSON.stringify(value.inventory);
                 text = JSON.stringify({...value, inventory:null});
@@ -158,7 +162,6 @@ export function createCallbackHistory() {
             }
             // Group map queries by result and hero views by pack. A hero key is
             // empty or a complete JSON argument array followed by the view object.
-            const scan = method === 'objects_at';
             const group = inventory ?? (scan ? text : key);
             const index = inventory ? key + text : scan ? key : text;
             const table = (previous[id] ??= dictionary())[method] ??= dictionary();

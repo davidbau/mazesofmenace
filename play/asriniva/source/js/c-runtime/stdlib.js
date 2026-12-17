@@ -229,7 +229,7 @@ export function createCStdlib(memory, {
                 precision !== undefined && (!Number.isSafeInteger(precision) || precision > 1048576))
                 throw new RangeError('C printf field too large');
             if (argument >= args.length) throw new RangeError('Missing C printf argument');
-            const value = args[argument++];
+            let value = args[argument++];
             const bits = length === 'hh' ? 8 : length === 'h' ? 16 : length ? 64 : 32;
             let body, prefix = '',
                 floating = false,
@@ -244,6 +244,7 @@ export function createCStdlib(memory, {
             }
             if (conversion === 's') {
                 if (length) throw new RangeError('Wide strings are not supported');
+                if (typeof value === 'bigint') value = Number(value);
                 if (value !== 0 && typeof value !== 'string' && precision !== undefined) {
                     body = '';
                     const count = api.strnlen(value, precision);

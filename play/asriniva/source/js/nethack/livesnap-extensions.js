@@ -4,6 +4,7 @@ export const
     absentMonster = key('absent-region-monster'),
     alignmentCache = key('tutorial-alignment-cache'),
     annotationBytes = key('level-annotation-bytes'),
+    originalBirth = key('original-birth'),
     bindingBytes = key('binding-bytes'),
     bindingOrder = key('binding-order'),
     cemeteryBytes = key('cemetery-text-bytes'),

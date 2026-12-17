@@ -110,7 +110,7 @@ function routeMethods(api, current, scope, id, prefix = '') {
 
 function installSessionScope(scope, selected, namespaces) {
     const apiFor = id => routeMethods(scope.hosts.get(id), () => scope.hosts.get(id), scope, id);
-    return installExtensions(selected,namespaces,apiFor,(...args) => scope.recordStateWrite?.(...args),
+    const store = scope.installed = installExtensions(selected,namespaces,apiFor,(...args) => scope.recordStateWrite?.(...args),
         (id, method, key, value) => {
             if (!scope.installed) return;
             // A second listener keeps the native event boundary. Replay its registration in order.
@@ -121,6 +121,9 @@ function installSessionScope(scope, selected, namespaces) {
             } else if (scope.playback) scope.playback.consume(id, method, key, value);
             else scope.history?.note(id, method, key, value);
         });
+    scope.playback?.finish();
+    scope.reset = store.captureCommand();
+    return store;
 }
 
 export function createExtensionCatalogue(modules = []) {
@@ -148,45 +151,42 @@ export function createExtensionCatalogue(modules = []) {
         }
     }
 
-    const defaults = choices.filter(choice => choice.defaultEnabled).map(choice => choice.id);
+    const idOf = choice => choice.id;
+    const included = choice => enabled.has(choice.id);
+    const activeModules = () => choices.filter(included);
+    const defaults = choices.filter(choice => choice.defaultEnabled).map(idOf);
     select(defaults);
     return {
         choices,
         install(namespaces, environment, scope) {
             if (environment.memory) game = extensionGame(environment,scope);
-            const selected = choices.filter(choice => enabled.has(choice.id));
-            if (!scope) installed = installExtensions(selected,namespaces,game?.apiFor,game?.recordStateWrite);
+            const modules = activeModules();
+            if (!scope) installed = installExtensions(modules,namespaces,game?.apiFor,game?.recordStateWrite);
             else {
                 scope.recordStateWrite = game.recordStateWrite;
-                scope.hosts = new Map(selected.map(({id}) => [id,game.apiFor(id,namespaces.get(id).content?.namespace ?? null)]));
+                scope.hosts = new Map(modules.map(({id}) => [id,game.apiFor(id,namespaces.get(id).content?.namespace ?? null)]));
                 if (scope.installed) {
                     scope.reset();
                     installed = scope.installed;
-                } else {
-                    installed = installSessionScope(scope,selected,namespaces);
-                    scope.installed = installed;
-                    scope.reset = installed.captureCommand();
-                }
+                } else installed = installSessionScope(scope,modules,namespaces);
             }
             return installed;
         },
         async reconstruct(scope, namespaces, entries, initial) {
+            const playback = callbackPlayback();
             const fresh = {selection: scope.selection, entries, namespaces, hosts: scope.hosts,
-                playback: callbackPlayback(), history: scope.history};
-            const selected = choices.filter(choice => enabled.has(choice.id));
-            const store = fresh.installed = installSessionScope(fresh, selected, namespaces);
-            fresh.playback.finish();
-            fresh.reset = store.captureCommand();
+                playback, history: scope.history};
+            const store = installSessionScope(fresh, activeModules(), namespaces);
             if (initial) store.restoreState(initial);
             for (const entry of entries) {
-                fresh.playback.start(entry);
-                const result = entry.key.startsWith('level:') ? await replayBuilder(store, entry, fresh.playback)
+                playback.start(entry);
+                const result = entry.key.startsWith('level:') ? await replayBuilder(store, entry, playback)
                     : await store.dispatch(entry.key.slice(6), entry.callback.payload);
-                fresh.playback.finish();
-                if (result !== entry.value.result) fresh.playback.unsupported();
+                playback.finish();
+                if (result !== entry.value.result) playback.unsupported();
             }
             if (store.serializeState() !== installed.serializeState())
-                fresh.playback.unsupported();
+                playback.unsupported();
             fresh.playback = undefined;
             fresh.recordStateWrite = game.recordStateWrite;
             // The current native host can suspend a prompt before the next
@@ -210,8 +210,8 @@ export function createExtensionCatalogue(modules = []) {
         },
         restoreState: saved => installed.restoreState(saved),
         isEnabled: id => enabled.has(id),
-        enabledConfig: () => records.filter(record => enabled.has(record.id)).map(copy),
-        optionValue: () => choices.filter(choice => enabled.has(choice.id)).map(choice => choice.id).join(' ') || 'none',
+        enabledConfig: () => records.filter(included).map(copy),
+        optionValue: () => activeModules().map(idOf).join(' ') || 'none',
         get optionWasSet() { return explicit; },
         parseOption(text, report) {
             const match = /^(!?mods)(?:\s*[:=]\s*(.*))?$/i.exec(text);
@@ -224,7 +224,7 @@ export function createExtensionCatalogue(modules = []) {
         },
         selectFromMenu(ids) {
             const selected = new Set(ids);
-            const inOrder = choices.map(choice => choice.id).filter(id => selected.has(id));
+            const inOrder = choices.map(idOf).filter(id => selected.has(id));
             select([...inOrder.filter(id => !enabled.has(id)), ...inOrder.filter(id => enabled.has(id))]);
         }
     };
