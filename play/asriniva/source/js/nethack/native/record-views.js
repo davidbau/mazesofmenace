@@ -28,7 +28,7 @@ function nativeStorageAddress() {
 const littleHost = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 const normalizers = Object.fromEntries([...new Set(Object.values(scalars))].map(kind => {
     const bits = Number(kind.match(/\d+/)[0]);
-    return [kind, kind.startsWith('Big') ? value => BigInt.asUintN(64, BigInt(value)) : value =>
+    return [kind, kind.startsWith('Big') ? BigInt : value =>
         typeof value === 'number' && Number.isInteger(value) ? value : Number(BigInt[kind
             .startsWith('Uint') ? 'asUintN' : 'asIntN'](bits, BigInt(value)))
     ];

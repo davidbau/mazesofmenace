@@ -130,7 +130,7 @@ export function enableGameStartup(environment, layouts, creation) {
     env.prepareExtensions = () => environment.prepareExtensions?.();
     env.init_dungeons = () => {
         installNativeTypes(environment);
-        return initializeExtensionDungeon(environment, views);
+        return initializeExtensionDungeon(environment);
     };
     environment.register('game-startup', { newgame, welcome }, env);
     return {

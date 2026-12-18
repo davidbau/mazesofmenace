@@ -35,8 +35,18 @@ export function isaac64_mix(x) {
     }
 }
 
+// Undo copies the cursor and shares both arrays until the next write.
+function detachBatch(ctx) {
+    if (ctx.shared) {
+        ctx.m = ctx.m.slice();
+        ctx.r = ctx.r.slice();
+        ctx.shared = false;
+    }
+}
+
 // cf. isaac64.c:50 — generate next batch of 256 random values
 export function isaac64_update(ctx) {
+    detachBatch(ctx);
     const m = ctx.m;
     const r = ctx.r;
     let a = ctx.a;
@@ -122,6 +132,7 @@ export function isaac64_init(seed_bytes) {
 
 // cf. isaac64.c:124 — mix seed into state and reinitialize
 export function isaac64_reseed(ctx, seed_bytes) {
+    detachBatch(ctx);
     const m = ctx.m;
     const r = ctx.r;
     let nseed = seed_bytes ? seed_bytes.length : 0;

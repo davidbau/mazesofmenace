@@ -9,6 +9,13 @@ export function signed64(value) {
         && String(BigInt.asIntN(64, BigInt(value))) === value;
 }
 
+// Only active disguise details require storage. Ignore stale native appearance data.
+export function emptyExtra({extra,appearance:a}) {
+    return Object.values(extra).every(v=>v==null) && a?.fruit==null && a?.altarAlignment==null && a?.objectSpecies==null;
+}
+
+export const tty=env=>env.start('wintty').environment.nativeContext;
+
 export function inMap(x,y) {
     return Number.isInteger(x) && x > 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21;
 }
@@ -182,7 +189,6 @@ export function readRng(environment, seed) {
 }
 
 export function writeRng(environment, saved) {
-    environment.commandBatches = undefined;
     environment.boundaryReseeding = saved.boundaryReseeding;
     for (const [i, stream] of [saved.core, saved.display].entries()) {
         const ctx = environment.state('rnd').rnglist[i].rng_state;
@@ -191,15 +197,14 @@ export function writeRng(environment, saved) {
         ctx.b = word(stream.lastResult);
         ctx.c = word(stream.counter);
         ctx.n = stream.remaining;
-        for (let j=0;j<256;j++) {
-            ctx.m[j]=word(stream.memory[j]);
-            ctx.r[j]=word(stream.results[j]);
-        }
+        ctx.m = stream.memory.map(word);
+        ctx.r = stream.results.map(word);
+        ctx.shared = false;
     }
 }
 
 // Static wire key -> native field mappings. ? and ! mark flags defaulting to false and true, $ a decimal
-// string. Omit the wire key and colon when the two names are identical. A third component names a ruleset enum.
+// string. A lone wire key maps camelCase to snake_case. A third component names a ruleset enum.
 const mappings = new Map();
 export function scalarFields(mapping) {
     if (!mappings.has(mapping)) {
@@ -207,7 +212,8 @@ export function scalarFields(mapping) {
             const [key, field = key, group] = pair.split(':');
             const mode = field[0];
             const name = mode === '?' || mode === '!' || mode === '$' ? field.slice(1) : field;
-            return [key === field ? name : key, name, mode, group];
+            if (pair === key) return [name, name.replace(/[A-Z]/g, c => '_' + c.toLowerCase()), mode, group];
+            return [key, name, mode, group];
         }));
     }
     return mappings.get(mapping);

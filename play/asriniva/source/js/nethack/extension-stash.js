@@ -1,6 +1,6 @@
 // End-of-game stashes are selected by the module's current state and branch level.
 import { enumIndex } from './livesnap-state.js';
-import { readStashTree, restoreStashTree } from './livesnap-entities.js';
+import { readEntities, restoreStashTree } from './livesnap-entities.js';
 import { resolveBranchLevel } from './extension-travel.js';
 
 const firstBox = enumIndex('object','large box'), lastBox = enumIndex('object','bag of tricks');
@@ -37,16 +37,10 @@ function currentBox(env, level, id) {
 // Standalone games can leave an active level without a portable snapshot.
 export function captureStashes(env, ledger) {
     if (!env.extensions?.installed) return;
-    const G=env.globals, level=G.svl.level;
     const levelId = 'level:'+ledger;
     if (!declarations(env, false).some(stash => stash.levelId === levelId)) return;
-    const rows = {};
-    for (const head of [level.objlist, level.buriedobjlist]) {
-        for (let obj = head; obj; obj = obj.nobj) {
-            if (isContainer(env, obj.otyp)) Object.assign(rows, readStashTree(env, obj, levelId));
-        }
-    }
-    (env.departedStashes ??= new Map()).set(levelId, rows);
+    const {levelEntities} = readEntities(env, levelId, {stashFilter:obj => isContainer(env,obj.otyp)});
+    (env.departedStashes ??= new Map()).set(levelId, levelEntities.objects ?? {});
 }
 function resolveStashes(env, forDisclosure = false) {
     const G=env.globals, u=G.u, level=G.svl.level;

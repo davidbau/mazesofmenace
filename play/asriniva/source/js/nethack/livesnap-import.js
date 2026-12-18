@@ -1,3 +1,4 @@
+import { withLuaSource } from './extension-dungeon.js';
 import { sameModule, isObject as object } from './extension-loader.js';
 import { installPendingTransfer } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
@@ -7,10 +8,10 @@ import { transferPendingRegions, writeRegions } from './livesnap-regions.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
-import { refId, defs, signed64, writeList, snap, onMap, distinct, ruleset, scalars, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
-import { rect, roomFields, stairFields, writeLevelFeatures, transferMap } from './livesnap-level.js';
+import { tty, refId, defs, signed64, writeList, snap, onMap, distinct, ruleset, scalars, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel, invalidState } from './livesnap-state.js';
+import { transferDoors, rect, roomFields, stairFields, writeLevelFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { initialThreeLineClip, restoreUtf8Shadow, writeDisplayFlags, writePresentation } from './livesnap-presentation.js';
+import { blankCell, initialThreeLineClip, restoreUtf8Shadow, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
 import { menuToggles, writeCrashOptions, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
@@ -93,7 +94,8 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const manifestRuleset = rulesetWithDefaults(manifest.ruleset);
     for (const part of [global, ...levels])
         check(sameJson(rulesetWithDefaults(part.ruleset), manifestRuleset), 'ruleset mismatch for ' + part.partId);
-    const mapTty=presentation?.extensions?.[snap.ttyMap];
+    const extra=presentation?.extensions??{};
+    const mapTty=extra[snap.ttyMap];
     if (mapTty!==undefined) {
         check(closed(mapTty,[],['viewport','cells']) && Object.keys(mapTty).length, 'tty map');
         if (own(mapTty,'viewport')) {
@@ -108,7 +110,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             for (const c of cells) {
                 check(closed(c,['row','col','ch','fg','attr','decgfx']) && range(c.row,1,21) && range(c.col,0,79) &&
                     range(c.ch,32,255) && range(c.fg,0,15) && range(c.attr,0,7) && range(c.decgfx,0,1) &&
-                    (c.ch!==32 || c.fg!==7 && c.fg!==0 || c.attr) && c.row*80+c.col>previous, 'tty map cell');
+                    !blankCell(c.ch,c.fg,c.attr) && c.row*80+c.col>previous, 'tty map cell');
                 previous=c.row*80+c.col;
             }
         }
@@ -118,17 +120,17 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             && row.bytes.length%4===0 && row.bytes.every((n,i)=>range(n,0,[255,15,7,1][i%4])
                 && (i%4!==0 || n===0 || n>=32));
     }
-    const row=presentation?.extensions?.[snap.inactiveRow];
+    const row=extra[snap.inactiveRow];
     if(row!==undefined){
         const bytes=row?.bytes;
         check(validTtyRow(row) && !presentation.messageWindow.currentMessages?.length
-            && (bytes.at(-4)>32 || ![0,7].includes(bytes.at(-3)) || bytes.at(-2)), 'inactive tty message row');
+            && !blankCell(bytes.at(-4),bytes.at(-3),bytes.at(-2)), 'inactive tty message row');
     }
-    const overlap=presentation?.extensions?.[snap.overlapRow];
+    const overlap=extra[snap.overlapRow];
     if(overlap!==undefined)
         check(validTtyRow(overlap) && overlap.bytes.length===320 && presentation.displayOptions?.statusLines==='three'
             && !mapTty?.viewport, 'overlapping tty status row');
-    const power=presentation?.extensions?.[snap.displayedPower];
+    const power=extra[snap.displayedPower];
     if (power!==undefined)
         check(closed(power,['current']) && int32(power.current) &&
             power.current!==global.hero.energy.current, 'displayed power');
@@ -260,6 +262,8 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
 }
 
 function initializeRuntime(env, saved) {
+    const {displayOptions,extensions}=saved.presentation??{};
+    const {messageHistoryLimit}=saved.global.gameplayFlags;
     const {services,transport} = env, G=env.globals;
     transport.scoped(() => {
         const argv = transport.stackAlloc(16), argc = transport.stackAlloc(4);
@@ -276,23 +280,23 @@ function initializeRuntime(env, saved) {
         env.invoke('rng_log_init');
         // The tty windows and level glyph map initialize before presentation restore.
         const flags=G.iflags;
-        flags.msg_history=saved.global.gameplayFlags.messageHistoryLimit;
-        const statusLines=saved.presentation?.displayOptions?.statusLines==='three'?3:2;
+        flags.msg_history=messageHistoryLimit;
+        const statusLines=displayOptions?.statusLines==='three'?3:2;
         // Selecting three lines during play clips the 80x24 tty to 20 map rows.
         // cliparound(hero) fixes the origin at either edge. Between them, a
         // stock record cannot distinguish prior scrolling from the initial origin.
-        env.implicitOverlapRow=!saved.presentation?.extensions?.[snap.overlapRow];
+        env.implicitOverlapRow=!extensions?.[snap.overlapRow];
         env.implicitThreeLineClip=saved.implicitThreeLineClip ??
-            (statusLines===3 && flags.wc2_statuslines!==3 && env.implicitOverlapRow && !saved.presentation.extensions?.[snap.ttyMap]);
+            (statusLines===3 && flags.wc2_statuslines!==3 && env.implicitOverlapRow && !extensions?.[snap.ttyMap]);
         if (env.implicitThreeLineClip && statusLines===3)
             saved.mapClip??=initialThreeLineClip(saved.global.hero.position[1]);
         flags.wc2_statuslines=statusLines;
-        flags.wc_color=Number(saved.presentation?.displayOptions?.useColor??true);
+        flags.wc_color=Number(displayOptions?.useColor??true);
         env.invoke('tty_init_nhwindows', argc,argv);
     });
     env.invoke('vision_init');
     env.invoke('init_sound_disp_gamewindows');
-    check(G.iflags.msg_history===saved.global.gameplayFlags.messageHistoryLimit, 'messageHistoryLimit');
+    check(G.iflags.msg_history===messageHistoryLimit, 'messageHistoryLimit');
 }
 
 // Session-owned map documents are immutable. Both native arrays contain only scalar fields.
@@ -321,14 +325,7 @@ function installLevel(env, wire, actors, owned) {
         rect(target,'',source?.area??{}); rect(target,'n',source?.exclusionArea??{});
         if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
     }
-    const doors = wire.doors ?? [];
-    G.svd.doors_alloc = doors.length;
-    G.svd.doors = env.memory.calloc(doors.length,env.ctypes.size('coord'));
-    G.gd.doorindex = doors.length;
-    doors.forEach(([x,y],i)=>{
-        const dest=V.record('struct nhcoord',G.svd.doors.address+i*env.ctypes.size('coord'));
-        dest.x=x; dest.y=y;
-    });
+    transferDoors(env,wire.doors??[]);
     const rooms=G.svr.rooms, order=wire.roomOrder ?? [];
     let main=0, sub=0;
     check(order.length===Object.keys(wire.rooms??{}).length,'room directory');
@@ -339,7 +336,6 @@ function installLevel(env, wire, actors, owned) {
         check(!room.fillingMode || room.needsFilling,'room filling mode '+id);
         const c=rooms[i]; rect(c,'',room.bounds);
         scalars(c,room,roomFields,true);
-        c.rtype=enumIndex('roomType',room.type); c.orig_rtype=enumIndex('roomType',room.originalType);
         if (room.fillingMode==='level flags only') c.needfill=2;
         if (room.resident) c.resident=actors.monsters.get(refId(room.resident));
         c.nsubrooms=(room.subrooms ?? []).length;
@@ -371,26 +367,25 @@ function installLevel(env, wire, actors, owned) {
     return deferred;
 }
 
-function installScripts(env, global) {
-    const {filesystem,services,transport}=env, path='/nethack/nhlib.lua';
-    const original=filesystem.readFile(path), source=new TextDecoder().decode(original);
-    // Persistent script caches have already initialized their alignment order.
-    // Skip that single initialization while reopening the saved states.
-    const withoutShuffle=source.replace(/^shuffle\(align\);?$/m,'');
-    check(withoutShuffle!==source,'Lua helper library version');
-    filesystem.writeFile(path,withoutShuffle);
-    try {
+function installScripts(env, {global,levels}) {
+    const {services,transport,globals}=env;
+    // Persistent script caches already have an alignment order.
+    withLuaSource(env,'nhlib',source=>{
+        const edited=source.replace(/^shuffle\(align\);?$/m,'');
+        check(edited!==source,'Lua helper library version');
+        return edited;
+    },()=>{
         env.invoke('l_nhcore_init');
         transferCallbacks(env,global.scriptState.data);
         if(global.tutorial?.hungerWarningCompleted)transferTutorialWarning(env,true);
-        if (global.scriptState.data.questTextLoaded)
+        const {questTextLoaded}=global.scriptState.data;
+        if (questTextLoaded)
             check(env.invoke('load_questtext', 0),'quest text unavailable');
-        const slots=env.globals.gl.luathemes;
         // Display names can differ from the stable keys used in level addresses.
         const {dungeons}=global.dungeon;
         env.dungeonKeys=Object.keys(dungeons).sort((a,b)=>dungeons[a].ledgerStart-dungeons[b].ledgerStart);
         env.dungeonKeys.forEach((key,i)=>{
-            check(ruleset.enums.dungeon.some(row=>row.key===key),'unknown dungeon '+key);
+            check(defs.enum_dungeon.enum.includes(key),'unknown dungeon '+key);
             const d=dungeons[key];
             if (!d.themedRoomsAlignmentOrder) return;
             transport.scoped(()=>{
@@ -399,23 +394,22 @@ function installScripts(env, global) {
                     env.memory.view.setUint32(sbi+n*4,value,true);
                 const L=env.invoke('nhl_init', sbi);
                 check(L && env.invoke('nhl_loadlua', L,services.literal(d.themedRooms)),'themed rooms '+d.themedRooms);
-                slots[i]=L;
+                globals.gl.luathemes[i]=L;
+                // makerooms exits Lua. The opening pager runs after the first level.
+                globals.iflags.in_lua=questTextLoaded && levels.length===1 ? 1 : 0;
             });
         });
-    } finally { filesystem.writeFile(path,original); }
+    });
 }
 
 // Removing a name leaves the native extra allocated and counted by #stats.
 function restoreEmptyEntityExtras(env, actors, ids) {
     return ids?.filter(id => {
-        if (id.startsWith('monster:')) {
-            const mon = actors.monsters.get(id);
-            if (mon && !mon.mextra) mon.mextra = env.invoke('newmextra');
-            return !!mon;
-        }
-        const obj = actors.objects.get(id);
-        if (obj && !obj.oextra) obj.oextra = env.memory.calloc(1,env.ctypes.size('struct oextra'));
-        return !!obj;
+        const monster=id.startsWith('monster:');
+        const owner=(monster ? actors.monsters : actors.objects).get(id);
+        const field=monster ? 'mextra' : 'oextra';
+        if(owner && !owner[field])owner[field]=env.invoke('new'+field);
+        return !!owner;
     });
 }
 
@@ -498,7 +492,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     G.gl.locknum=global.gameplayFlags.debugMode?0:G.sysopt.maxplayers;
     env.invoke('getlock');
     env.invoke('set_savefile_name', 1);
-    installScripts(env,global);
+    installScripts(env,saved);
     transferWorld(env,global);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,saved,currentLevel);
@@ -560,15 +554,12 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const actors=installLivesnapCore(program,saved,resumeModuleLoad);
     env.livesnapRuleset=structuredClone(record.game.manifest.ruleset);
     restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
-    if(saved.mapClip){
-        env.memory.HEAPU8[env.requireGlobal('clipping')]=1;
-        for(const [name,value] of Object.entries(saved.mapClip))env.memory.view.setInt32(env.requireGlobal(name),value,true);
-    }
-    const {global}=saved, {extensions:ext={},gameplayFlags}=global, G=env.globals;
+    if(saved.mapClip)Object.assign(tty(env),{clipping:1},saved.mapClip);
+    const {global,presentation}=saved, {extensions:ext={},gameplayFlags}=global, G=env.globals;
     writeOptions(env,gameplayFlags,ext);
     const flags=G.iflags;
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
-    writeDisplayFlags(env,flags,saved.presentation);
+    transferDisplayFlags(env,flags,presentation,true);
     const {toggles,messages,parsed,display}=menuToggles(env,global), map=ext[snap.mapOptions];
     if (toggles || map) {
         const options=G.go;
@@ -584,37 +575,37 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     if(ext[snap.crashOptions])writeCrashOptions(env,ext[snap.crashOptions]);
     const padding=ext[snap.ttyOptions]?.nullPadding ?? toggles?.null;
     if(padding!=null)G.flags.null=Number(padding);
-    writeContext(env,global,actors,saved.presentation);
+    writeContext(env,global,actors,presentation);
     delete env.levelAddresses;
     const notices = G.a11y;
     const hero = saved.displayedPower === undefined ? null : G.u;
-    const gold=saved.presentation?.extensions?.[snap.displayedGold];
+    const gold=presentation?.extensions?.[snap.displayedGold];
     if (gold!==undefined) {
         if (typeof gold?.current!=='string' || Object.keys(gold).length!==1 || !/^(0|[1-9]\d{0,18})$/.test(gold.current)
             || BigInt(gold.current)>0x7fffffffffffffffn || BigInt(gold.current)===env.invoke('money_cnt', G.gi.invent?.address??0))
-            throw Error('Invalid Livesnap displayed gold');
+            invalidState('displayed gold');
         env.restoringStatusGold=BigInt(gold.current);
     }
     notices.mon_notices_blocked++;
     try {
-        const cells=saved.presentation?.extensions?.[snap.ttyMap]?.cells;
+        const cells=presentation?.extensions?.[snap.ttyMap]?.cells;
         if (saved.utf8Shadow || cells) env.restoreUtf8ShadowCell = restoreUtf8Shadow(env, saved.utf8Shadow, cells);
         if (hero) hero.uen = saved.displayedPower;
-        writePresentation(env,saved.presentation,global,saved.messageWriteSlot,program.commandState.turn);
+        writePresentation(env,presentation,global,saved.messageWriteSlot,program.commandState.turn);
     } finally {
         delete env.restoringStatusGold;
         env.restoreUtf8ShadowCell = undefined;
         if (hero) hero.uen = global.hero.energy.current;
         notices.mon_notices_blocked--;
     }
-    if (saved.presentation?.drawnGlyphs == null) {
+    if (presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
         const levelState = G.svl;
         installMap(env,levelState,saved.currentLevel.map,saved.ownedLevels);
         writeRng(env,global.rng);
     }
     const configured=ext[snap.configOptions];
-    env.restoreConfigOptions(configured?.names, toggles, parsed || configured?.parsed, saved.presentation?.displayOptions?.statusConditions);
+    env.restoreConfigOptions(configured?.names, toggles, parsed || configured?.parsed, presentation?.displayOptions?.statusConditions);
     if (configured?.initial!==undefined) G.go.opt_initial=Number(configured.initial);
     env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]=Number(configured?.messages ?? messages);
     env.invoke('nomux_capture_write_input_boundary');

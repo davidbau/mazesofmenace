@@ -9,13 +9,12 @@ export function filesUnder(filesystem, directory, result = {}, shouldRead, selec
         const node = entries?.[name], mode = node?.mode ?? filesystem.stat(path).mode;
         if (filesystem.isDir(mode)) filesUnder(filesystem, path, result, shouldRead, select);
         else if (filesystem.isFile(mode)) {
-            if (shouldRead && !shouldRead(path)) result[path] = null;
-            else if (node) result[path] = select ? select(node.bytes, path) : node.bytes.slice();
-            else if (select && filesystem.withFileBytes) result[path] = filesystem.withFileBytes(path, select);
-            else {
-                const bytes = filesystem.snapshotFile ? filesystem.snapshotFile(path) : filesystem.readFile(path);
-                result[path] = select ? select(bytes, path) : bytes;
+            if (shouldRead && !shouldRead(path)) {
+                result[path] = null;
+                continue;
             }
+            const bytes = node?.bytes ?? filesystem.readFile(path);
+            result[path] = select ? select(bytes, path) : node ? bytes.slice() : bytes;
         }
     }
     return result;
@@ -50,8 +49,8 @@ export function restoreGameFiles(filesystem, state) {
     }
 }
 
-function sameFileBytes(original, data) {
-    if (!original || original.length !== data.length) return false;
+export function sameFileBytes(original, data) {
+    if (original?.length !== data.length) return false;
     if (typeof Buffer !== 'undefined' && original instanceof Uint8Array && data instanceof Uint8Array)
         return Buffer.compare(original, data) === 0;
     for (let i = 0; i < data.length; i++)
@@ -61,8 +60,9 @@ function sameFileBytes(original, data) {
 
 export function captureGameFiles(filesystem, baseline, shouldPersist) {
     if (typeof shouldPersist !== 'function') throw new TypeError('Game-file persistence policy is required');
-    const after = filesUnder(filesystem, '/nethack', {}, shouldPersist,
-        (bytes, path) => sameFileBytes(baseline[path], bytes) ? null : encodeFileBytes(bytes));
-    const files = Object.fromEntries(Object.entries(after).filter(([, encoded]) => encoded !== null));
+    const files = {};
+    const after = filesUnder(filesystem, '/nethack', {}, shouldPersist, (bytes, path) => {
+        if (!sameFileBytes(baseline[path], bytes)) files[path] = encodeFileBytes(bytes);
+    });
     return { files, deleted: Object.keys(baseline).filter(path => !(path in after)) };
 }

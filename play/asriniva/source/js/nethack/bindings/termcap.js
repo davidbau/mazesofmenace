@@ -188,8 +188,9 @@ export function bindNativeTermcap(services,layout,memory) {
         native=source;
         // The recorder discards stdout. Keep the native shadow color conversions and resets.
         services.moduleKey.drawBasicGlyph = (tty, display, ch, color, flags, frame, previous) => {
-            // The unexplored flag (2048) alone adds no tty attributes.
-            if (!services.shadowColorsOnly || (flags && flags !== 2048) || color >= 16
+            // display.h flags with no tty attribute: hero, corpse, invisible, ridden,
+            // statue, nothing, unexplored and male. Unknown flags stay on the full path.
+            if (!services.shadowColorsOnly || (flags & ~0x1c67) || color >= 16
                 || frame !== tty.NO_COLOR || previous !== frame || display.framecolor !== frame
                 || !!tty.GFlag !== !!(ch & 128) || tty.HE_resets_AS || tty.currentGraphicsHandling() === tty.H_UTF8)
                 return false;

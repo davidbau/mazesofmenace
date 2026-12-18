@@ -1,3 +1,4 @@
+import { replacementBranchName } from './extension-dungeon.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { createNativeRecordViews } from './native/record-views.js';
 import { compileNativeFieldPlans } from './native/address-fields.js';
@@ -56,15 +57,15 @@ export function enableStatus(environment, layouts) {
         const row = abi.globals.find(g => g.name === name);
         environment.allocateGlobal(name, width(row.d));
     }
+    const forward = (fn, name) => (...args) =>
+        (fn ?? environment.resolve(name))(...args.map(v => v?.address ?? v));
     const local = new Proxy(Object.create(services), {
         get: (o, k, r) => {
             if (Reflect.has(o, k)) {
                 const value = Reflect.get(o, k, r);
-                return typeof value === 'function' && !Object.hasOwn(o, k) ? (...args) => value(
-                    ...args.map(v => v?.address ?? v)) : value;
+                return typeof value === 'function' && !Object.hasOwn(o, k) ? forward(value) : value;
             }
-            return typeof k === 'string' ? (...args) => environment.resolve(k)(...args.map(v => v
-                ?.address ?? v)) : undefined;
+            return typeof k === 'string' ? forward(null, k) : undefined;
         }
     });
     const kinds = Object.keys(abi.schemas),
@@ -91,14 +92,8 @@ export function enableStatus(environment, layouts) {
         dataInitialized: false,
         moduleKey: environment,
         branchDisplayName: dnum => {
-            const extensions = environment.extensions?.installed;
-            if (!extensions) return;
-            const branch = owner.nativeRecords.record('struct instance_globals_saved_d',
-                environment.requireGlobal('svd')).dungeon_topology.d_sokoban_dnum;
-            if (dnum === branch) {
-                for (const def of extensions.definitions.values())
-                    if (def.nativeRole === 'sokoban') return services.literal(def.displayName);
-            }
+            const name = replacementBranchName(environment, dnum);
+            if (name !== undefined) return services.literal(name);
         },
         heap: () => memory.HEAPU8,
         signedHeap: () => memory.HEAP8,

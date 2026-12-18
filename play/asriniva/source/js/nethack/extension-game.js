@@ -1,3 +1,4 @@
+import { replacementBranch } from './extension-dungeon.js';
 import { copyHero, monsterEffects, recordedAsyncActions } from './extension-callback-history.js';
 import { glyphNumber, glyphRecord } from './livesnap-glyph.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
@@ -57,8 +58,7 @@ export function extensionGame(env, scope = {}) {
         const m=monByID(id);
         return m && monsterKey(m)?.startsWith('mod:'+owner+':') ? m : null;
     }
-    const currentBranch = () => u.uz.dnum === G.svd.dungeon_topology.d_sokoban_dnum
-        ? [...installed().definitions.values()].find(def => def.nativeRole === 'sokoban') : undefined;
+    const currentBranch = () => replacementBranch(env, u.uz.dnum);
     const floorId = def => def?.levels[def.levels.length-u.uz.dlevel]?.id ?? null;
     env.extensionHeroPosition = () => ({x:u.ux, y:u.uy, level:floorId(currentBranch())});
     function hero(oid) {

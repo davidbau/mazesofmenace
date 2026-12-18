@@ -1,20 +1,21 @@
 import { defsyms } from '../ported/drawing.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { signed64, writeCString, snap, defs, scalars, invalidState, enumMask, maskKeys, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { tty, signed64, writeCString, snap, defs, scalars, invalidState, enumMask, maskKeys, decodeNativeText, encodeNativeText, invalid } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines, conditionRows, transferChoices } from './livesnap-options.js';
 import { attrs, patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
-import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-options.js';
+import { transferSymbolOptions } from './livesnap-symbol-options.js';
 import { descriptionDrawing } from './map-descriptions.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { DEC_TO_UNICODE } from '../dec-graphics.js';
 
+const {botl,wintty}=layouts;
 const decBytes=new Map(Object.entries(DEC_TO_UNICODE).map(([byte,glyph])=>[glyph,byte]));
 const decRuns=new RegExp('(['+[...decBytes.keys()].join('')+']+)','u');
 const displayFlags=`useColor:!wc_color useInverse:!wc_inverse customColors:!customcolors customSymbols:!customsymbols
-    hitPointBar:?wc2_hitpointbar persistentInventory:?perm_invent menuOverlay:!menu_overlay
-    useMenuColor:?use_menu_color topScoresWindow:?toptenwin`;
+    hitPointBar:?wc2_hitpointbar persistentInventory:?perm_invent !menuOverlay
+    ?useMenuColor topScoresWindow:?toptenwin`;
 const mapFlags=`highlightPets:?wc_hilite_pet highlightObjectPiles:?hilite_pile
     useLocationMenus:?getloc_usemenu skipSimilarTerrain:?getloc_moveskip`;
 const displayProperties=defs.displayOptionsPresentation.properties;
@@ -27,7 +28,7 @@ function transferStatusOptions(env, display, writing, extensions) {
     else if(gc.condmenu_sortorder)display.statusConditionSort='ranking';
     const enabled=[];
     let changed=false;
-    for(const [n,row] of conditionRows(env,layouts.botl).entries()){
+    for(const [n,row] of conditionRows(env,botl).entries()){
         const key=env.memory.readString(row.useroption);
         if(writing){
             const chosen=display.statusConditions?display.statusConditions.includes(key):!!row.opt;
@@ -70,29 +71,23 @@ function transferStatusOptions(env, display, writing, extensions) {
             let index=0;
             for(const field of G.gb.blstats[0])
                 for(let r=field.thresholds;r;r=r.next,index++)
-                    if(r.behavior===layouts.botl.BL_TH_TEXTMATCH && ambiguousText.test(rules[index]))
+                    if(r.behavior===botl.BL_TH_TEXTMATCH && ambiguousText.test(rules[index]))
                         (extensions[snap.statusLiterals]??={indices:[]}).indices.push(index);
         }
     }
 }
 
-function tty(env) {
-    const V=env.views, m=env.memory, addr=name=>env.requireGlobal(name);
-    const pointer=p=>Number(m.view.getBigUint64(p,true));
-    const id=m.view.getInt32(addr('WIN_MESSAGE'),true);
-    const window=V.record('struct WinDesc',pointer(addr('wins')+id*8));
-    const display=V.record('struct DisplayDesc',pointer(addr('ttyDisplay')));
-    return {window,display,pointer};
-}
+const messageWindowOf=t=>t.windowAt(t.WIN_MESSAGE);
+const rowText=row=>row.map(cell=>cell.ch).join('').replace(/ +$/,'');
 
 export function messageHistoryWriteSlot(env) {
-    return Number(tty(env).window.maxrow);
+    return Number(messageWindowOf(tty(env)).maxrow);
 }
 
 // g_pututf8 writes to the tty without updating the recorder's four-byte cell.
 export function captureUtf8Shadow(env) {
     const G = env.globals;
-    if (G.gs.symset[G.gc.currentgraphics].handling !== layouts.wintty.H_UTF8) return;
+    if (G.gs.symset[G.gc.currentgraphics].handling !== wintty.H_UTF8) return;
     const at = env.requireGlobal('nomux_buf');
     return env.memory.HEAPU8.slice(at, at + 24 * 80 * 4);
 }
@@ -104,8 +99,8 @@ export function initialThreeLineClip(heroY) {
 }
 
 export function captureMapClip(env) {
-    if (env.memory.HEAPU8[env.requireGlobal('clipping')])
-        return Object.fromEntries(clipBounds.map(name => [name,env.memory.view.getInt32(env.requireGlobal(name),true)]));
+    const t=tty(env);
+    if (t.clipping) return Object.fromEntries(clipBounds.map(name=>[name,t[name]]));
 }
 
 export function restoreUtf8Shadow(env, bytes, cells) {
@@ -121,24 +116,29 @@ export function restoreUtf8Shadow(env, bytes, cells) {
 
 const overlapOffset=21*80*4;
 
+// Empty cells and plain spaces with a default foreground leave no visible mark.
+export function blankCell(ch,fg,attr) {
+    return (!ch || ch===32) && (!fg || fg===7) && !attr;
+}
+
 // A menu edit can leave a matching rule pending until the next field update.
 // A redraw can also select a different percentage rule after a temporary one.
 function retainSelection(field, unselected) {
     for (let r=field.thresholds;r;r=r.next)
-        if (r.behavior!==layouts.botl.BL_TH_UPDOWN) return unselected || !!field.thresholds.next;
+        if (r.behavior!==botl.BL_TH_UPDOWN) return unselected || !!field.thresholds.next;
     return false;
 }
 
 function captureStatusHighlights(env) {
     const gb=env.globals.gb, fields=[];
-    for (let index=0;index<layouts.botl.MAXBLSTATS;index++) {
+    for (let index=0;index<botl.MAXBLSTATS;index++) {
         const field=gb.blstats[0][index], rule=field.hilite_rule;
-        const temporary=rule && rule.behavior===layouts.botl.BL_TH_UPDOWN;
+        const temporary=rule && rule.behavior===botl.BL_TH_UPDOWN;
         if (temporary || retainSelection(field,!rule)) {
             // The parser uses LT_VALUE for rules without a comparison, the menu leaves zero.
-            const relation=rule && (rule.behavior===layouts.botl.BL_TH_ALWAYS_HILITE
-                || rule.behavior===layouts.botl.BL_TH_CRITICALHP) ? layouts.botl.LT_VALUE : rule?.rel ?? null;
-            fields.push({index, relation, color:rule ? rule.coloridx : layouts.botl.NO_COLOR,
+            const relation=rule && (rule.behavior===botl.BL_TH_ALWAYS_HILITE
+                || rule.behavior===botl.BL_TH_CRITICALHP) ? botl.LT_VALUE : rule?.rel ?? null;
+            fields.push({index, relation, color:rule ? rule.coloridx : botl.NO_COLOR,
                 ...!temporary && {behavior:rule ? rule.behavior : null}, time:String(field.time), changed:field.chg});
         }
     }
@@ -147,20 +147,20 @@ function captureStatusHighlights(env) {
 
 function restoreStatusHighlights(env,G,saved) {
     const gb=G.gb, current=gb.blstats[G.gn.now_or_before_idx], update=env.resolve('tty_status_update');
-    if (!signed64(saved?.moves) || !Array.isArray(saved.fields) || !saved.fields.length || saved.fields.length>layouts.botl.MAXBLSTATS)
+    if (!signed64(saved?.moves) || !Array.isArray(saved.fields) || !saved.fields.length || saved.fields.length>botl.MAXBLSTATS)
         invalidState('status highlight timers');
     gb.bl_hilite_moves=BigInt(saved.moves);
     let previous=-1;
-    for (const {index,relation,color,time,changed,behavior=layouts.botl.BL_TH_UPDOWN} of saved.fields) {
-        if (!Number.isInteger(index) || index<=previous || index>=layouts.botl.MAXBLSTATS || !signed64(time) || (changed!==0 && changed!==1))
+    for (const {index,relation,color,time,changed,behavior=botl.BL_TH_UPDOWN} of saved.fields) {
+        if (!Number.isInteger(index) || index<=previous || index>=botl.MAXBLSTATS || !signed64(time) || (changed!==0 && changed!==1))
             invalidState('status highlight field');
         previous=index;
         const source=gb.blstats[0][index];
-        if (behavior!==layouts.botl.BL_TH_UPDOWN && !retainSelection(source,behavior===null)) throw Error('Unexpected status highlight selection');
+        if (behavior!==botl.BL_TH_UPDOWN && !retainSelection(source,behavior===null)) throw Error('Unexpected status highlight selection');
         let rule=source.thresholds;
         while (rule && !(rule.behavior===behavior && rule.rel===relation && rule.coloridx===color))
             rule=rule.next;
-        if (!rule && !(behavior===null && relation===null && color===layouts.botl.NO_COLOR))
+        if (!rule && !(behavior===null && relation===null && color===botl.NO_COLOR))
             throw Error('Missing status highlight rule');
         for (const bank of [0,1]) {
             const field=gb.blstats[bank][index];
@@ -172,7 +172,7 @@ function restoreStatusHighlights(env,G,saved) {
         if (!G.gv.valset[index]) env.invoke('anything_to_s', field.val,field.a.address,field.anytype);
         update(index,field.val,0,field.percent_value,color,0);
     }
-    update(layouts.botl.BL_FLUSH,0,0,0,0,0);
+    update(botl.BL_FLUSH,0,0,0,0,0);
 }
 
 // allmain copies the byte-limited plname into the greeting and first log entry.
@@ -221,19 +221,19 @@ function transferHistoryFields(env,G,h,writing,turn) {
 }
 
 export function readHistory(env, extensions = {}, screen, turn = {mvl_change:0}) {
-    const G=env.globals, owner=nativeStateFor(env), {window:w,pointer,display}=tty(env);
+    const G=env.globals, owner=nativeStateFor(env), t=tty(env), w=messageWindowOf(t);
     const moves=owner.toplHistory.moves, capacity=Number(w.rows), cursor=Number(w.maxrow);
     function historyText(bytes, key, extension = snap.messageBytes) {
         const text=decodeNativeText(bytes);
         if(text.includes('\uFFFD') && historySpelling(env,G,text,extension,
-            key==='pendingMessage' && display.toplin && !w.cury ? screen?.cells[0].map(c=>c.ch).join('').replace(/ +$/,'') : null)!==bytes)
+            key==='pendingMessage' && t.ttyDisplay.toplin && !w.cury && screen ? rowText(screen.cells[0]) : null)!==bytes)
             (extensions[extension]??={})[key]=Array.from(bytes,ch=>ch.charCodeAt(0));
         return text;
     }
     const messages=[], data=Number(w.data);
     let oldest;
     for(let i=0;i<capacity;i++) {
-        const slot=(cursor+i)%capacity, addr=pointer(data+8*slot);
+        const slot=(cursor+i)%capacity, addr=env.transport.pointer(data+8*slot);
         if(!addr) continue;
         const move=moves[slot], text=historyText(env.memory.readString(addr),'messages:'+messages.length);
         if(text || move!==undefined){
@@ -265,16 +265,14 @@ export function readHistory(env, extensions = {}, screen, turn = {mvl_change:0})
 function captureMapTty(env, G, display, window, firstGlyph, stride) {
     let viewport=captureMapClip(env);
     const cells=[];
-    const utf8=G.gs.symset[G.gc.currentgraphics].handling===layouts.wintty.H_UTF8 &&
-        (G.tty_procs.wincap2 & BigInt(layouts.wintty.WC2_U_UTF8STR));
+    const utf8=G.gs.symset[G.gc.currentgraphics].handling===wintty.H_UTF8 &&
+        (G.tty_procs.wincap2 & BigInt(wintty.WC2_U_UTF8STR));
     {
         const flags=G.iflags;
         const petAttr=flags.wc_hilite_pet ? ([0,2,0,0,4,0,0,1][flags.wc2_petattr]??0) : 0;
-        const view=env.memory.view, wins=env.requireGlobal('wins');
-        const id=view.getInt32(env.requireGlobal('WIN_MAP'),true);
-        const {offx,offy}=env.views.record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
+        const view=env.memory.view, t=tty(env), {offx,offy}=t.windowAt(t.WIN_MAP);
         const {clipx,clipy,clipxmax,clipymax}=viewport??{clipx:0,clipy:0,clipxmax:80,clipymax:21};
-        const L=layouts.wintty, unicode=L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_u;
+        const L=wintty, unicode=L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_u;
         const shadow=env.requireGlobal('nomux_buf'), size=env.ctypes.size('nomux_cell');
         const messageBottom=display.toplin ? Number(window.cury) : -1;
         for(let y=clipy;y<clipymax;y++)for(let x=clipx+1;x<clipxmax;x++){
@@ -286,7 +284,7 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
             if (!(u && view.getBigUint64(u+L.offset_struct_unicode_representation_utf8str,true))
                 && !(view.getUint8(at+2)!==petAttr && (view.getUint32(glyph+L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_glyphflags,true)&L.MG_PET))) continue;
             const [ch,fg,attr,decgfx]=env.memory.HEAPU8.subarray(at,at+size);
-            if ((!ch || ch===32) && (fg===7 || !fg) && !attr) continue;
+            if (blankCell(ch,fg,attr)) continue;
             if (descriptionDrawing(env,x,y,glyph)?.ch!=null) continue;
             cells.push({row,col,ch:ch||32,fg,attr,decgfx});
         }
@@ -327,7 +325,7 @@ function transferDrawn(env,G,drawn,firstGlyph,stride){
 }
 
 export function readPresentation(env,history,screen) {
-    const G=env.globals,{display,window}=tty(env);
+    const G=env.globals, t=tty(env), display=t.ttyDisplay, window=messageWindowOf(t);
     const first=G.gg.gbuf[0][0].glyphinfo.address, stride=env.ctypes.size('gbuf_entry');
     const drawnGlyphs=[];
     transferDrawn(env,G,drawnGlyphs,first,stride);
@@ -335,7 +333,7 @@ export function readPresentation(env,history,screen) {
     if(history.pendingMessage)messageWindow.stagedMessages=[history.pendingMessage.text];
     if(display.toplin){
         messageWindow.currentMessages=screen?.cells?
-            [screen.cells.slice(0,Number(window.cury)+1).map(row=>row.map(cell=>cell.ch).join('').replace(/ +$/,'')).join('\n')]:
+            [screen.cells.slice(0,Number(window.cury)+1).map(rowText).join('\n')]:
             messageWindow.stagedMessages?.slice()??[];
         if(display.toplin===1 && messageWindow.currentMessages.length)messageWindow.requiresAcknowledgement=true;
     }
@@ -347,32 +345,29 @@ export function readPresentation(env,history,screen) {
     const capacity=Number(window.rows), cursor=Number(window.maxrow);
     if (history.messages.length===capacity && cursor!==1%capacity)
         extensions[snap.recall]={messagesUntilWrap:(capacity-cursor)%capacity};
-    transferDisplayFlags(env,i,displayOptions,mapWindow,false,extensions);
+    transferDisplayFlags(env,i,{displayOptions,mapWindow,extensions},false);
     const idx=G.gn.now_or_before_idx;
     const storedTime=G.flags.time?G.gb.blstats[idx][16].a.a_long:G.svm.moves;
-    const names=G.gs.symset;
-    if(names[0].name)displayOptions.primarySymbolSet=env.memory.readString(names[0].name);
-    if(names[1].name)displayOptions.rogueSymbolSet=env.memory.readString(names[1].name);
     transferSymbolOptions(env,displayOptions,false);
     const highlights=displayOptions.statusHighlightTurns && captureStatusHighlights(env);
-    const power=G.gb.blstats[idx][layouts.botl.BL_ENE].rawval.a_int;
+    const power=G.gb.blstats[idx][botl.BL_ENE].rawval.a_int;
     const mapTty=captureMapTty(env,G,display,window,first,stride);
     if (!display.toplin) {
         const at=env.requireGlobal('nomux_buf'), bytes=env.memory.HEAPU8.subarray(at,at+80*4);
         // A tty menu can leave part of row zero visible after the logical message was cleared.
         let end=bytes.length;
-        while(end && (!bytes[end-4] || bytes[end-4]===32) && (!bytes[end-3] || bytes[end-3]===7) && !bytes[end-2])end-=4;
+        while(end && blankCell(bytes[end-4],bytes[end-3],bytes[end-2]))end-=4;
         if(end)extensions[snap.inactiveRow]={bytes:Array.from(bytes.subarray(0,end))};
     }
     // Map row 20 and status row 0 share terminal row 21 in this layout.
-    if (i.wc2_statuslines===3 && !env.memory.HEAPU8[env.requireGlobal('clipping')]
+    if (i.wc2_statuslines===3 && !t.clipping
         && !(env.implicitOverlapRow && env.positionInputOffset?.()===0)) {
         const at=env.requireGlobal('nomux_buf')+overlapOffset;
         extensions[snap.overlapRow]={bytes:Array.from(env.memory.HEAPU8.subarray(at,at+320))};
     }
     if (mapTty) extensions[snap.ttyMap]=mapTty;
     if (highlights) extensions[snap.statusHighlights]=highlights;
-    const gold=G.gb.blstats[idx][layouts.botl.BL_GOLD].rawval.a_long;
+    const gold=G.gb.blstats[idx][botl.BL_GOLD].rawval.a_long;
     if (gold!==env.invoke('money_cnt', G.gi.invent?.address??0)) extensions[snap.displayedGold]={current:String(gold)};
     if (power!==G.u.uen) extensions[snap.displayedPower]={current:power};
     return {format:'nethack-livesnap-presentation-1',schemaVersion:1,partId:'presentation',
@@ -381,13 +376,13 @@ export function readPresentation(env,history,screen) {
         ...Object.keys(mapWindow).length&&{mapWindow},...storedTime!==G.svm.moves&&{statusTimeShown:String(storedTime)}};
 }
 
-// Restore display preferences before identifying changes made through the options menu.
-export function writeDisplayFlags(env,i,presentation) {
-    transferDisplayFlags(env,i,presentation?.displayOptions??{},presentation?.mapWindow??{},true,presentation?.extensions??{});
-}
-
-function transferDisplayFlags(env,i,d,map,writing,extensions){
+export function transferDisplayFlags(env,i,presentation,writing){
+    const {displayOptions:d={}, mapWindow:map={}, extensions={}}=presentation??{};
+    const {customcolors,customsymbols}=i;
     scalars(i,d,displayFlags,writing);
+    // The launch glyph map can still hold overrides from the original configuration.
+    if(i.customcolors!==customcolors)env.invoke('reset_customcolors');
+    if(i.customsymbols!==customsymbols)env.invoke('reset_customsymbols');
     scalars(i,map,mapFlags,writing);
     transferChoices(writing,displayProperties,d,[
         [i,'persistentInventoryMode','perminv_mode',[0,1,2,5,6,8]],
@@ -406,14 +401,14 @@ function transferDisplayFlags(env,i,d,map,writing,extensions){
 
 export function writePresentation(env, presentation, global, writeSlot, turn) {
     const G=env.globals, owner=nativeStateFor(env), m=env.memory;
-    const {window:w,display,pointer}=tty(env), h=global.history;
-    const extra=presentation?.extensions;
-    if (extra && Object.hasOwn(extra,snap.moreKey)) {
+    const t=tty(env), w=messageWindowOf(t), display=t.ttyDisplay, h=global.history;
+    const {extensions:extra={}, messageWindow={}, statusTimeShown, displayOptions:d={}, drawnGlyphs:drawn}=presentation??{};
+    if (Object.hasOwn(extra,snap.moreKey)) {
         const key=extra[snap.moreKey]?.key;
-        if (!Number.isInteger(key) || key < -128 || key > 127) throw TypeError('Invalid Livesnap More key');
+        if (!Number.isInteger(key) || key < -128 || key > 127) invalid('More key');
         display.dismiss_more=key;
     }
-    const lines=presentation?.messageWindow?.currentMessages??[];
+    const lines=messageWindow.currentMessages??[];
     const visible=lines.join('\n').replace(/ +(?=\n|$)/g,'');
     function historyBytes(text, key, extension = snap.messageBytes) {
         if(text.includes('\0'))invalidState('NUL in history text');
@@ -424,7 +419,7 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
     transferHistoryFields(env,G,h,true,turn);
     m.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')]=Number(h.whatDoesIntroShown ?? false);
     const cap=Number(w.rows), ring=h.messages??[];
-    if (!lines.length && presentation?.messageWindow?.requiresAcknowledgement)
+    if (!lines.length && messageWindow.requiresAcknowledgement)
         invalidState('acknowledgement without a visible message');
     if (visible.includes('\0')) invalidState('NUL in tty message');
     if(ring.length>cap)throw Error('Message history exceeds tty capacity');
@@ -434,7 +429,7 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
     if(!Number.isSafeInteger(recall)||recall<0||recall>ring.length)throw Error('Invalid message recall offset');
     const storage=owner.toplHistory;
     for(let slot=0;slot<cap;slot++){
-        const at=Number(w.data)+8*slot,p=pointer(at);
+        const p=env.transport.pointer(Number(w.data)+8*slot);
         if(p)m.view.setUint8(p,0);
         // An imported empty string is still committed. Null means its move is unknown.
         storage.moves[slot]=undefined;
@@ -447,8 +442,8 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
     let cursor=ring.length;
     if(ring.length===cap)cursor=1%cap;
     else if(ring.length && h.oldestAtNextWrite)cursor--;
-    if (Object.hasOwn(presentation?.extensions??{},snap.recall)) {
-        const state=presentation.extensions[snap.recall], wrap=state?.messagesUntilWrap;
+    if (Object.hasOwn(extra,snap.recall)) {
+        const state=extra[snap.recall], wrap=state?.messagesUntilWrap;
         if (!Number.isInteger(wrap) || wrap<0 || wrap>=cap || ring.length!==cap || Object.keys(state).length!==1)
             invalidState('combination message recall');
         cursor=(cap-wrap)%cap;
@@ -459,23 +454,11 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
     }
     const i=G.iflags;
     G.gl.last_hider=h.lastHidingMonster?Number(h.lastHidingMonster.slice(8)):0;
-    const d=presentation?.displayOptions??{};
     (d.warningCodePoints??warningDefaults).forEach((value,n)=>{G.gw.warnsyms[n]=value;});
     const call=env.invoke;
     const rogue=G.svd.dungeon_topology.d_rogue_level, uz=G.u.uz;
     const activeSet=Number(!!(rogue.dnum || rogue.dlevel) && uz.dnum===rogue.dnum && uz.dlevel===rogue.dlevel);
-    let symbolsChanged=false;
-    for(const [slot,name] of [d.primarySymbolSet,d.rogueSymbolSet].entries()){
-        if(!prepareSymbolSet(env,slot,name))continue;
-        if(name){
-            if(!call('load_symset',env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
-        }else{
-            call('clear_symsetentry',slot,1);
-            call(slot?'init_rogue_symbols':'init_primary_symbols');
-        }
-        symbolsChanged=true;
-    }
-    if(transferSymbolOptions(env,d,true) || symbolsChanged || G.gc.currentgraphics!==activeSet){
+    if(transferSymbolOptions(env,d,true) || G.gc.currentgraphics!==activeSet){
         call('assign_graphics',activeSet);
         call('check_gold_symbol');
     }
@@ -486,7 +469,7 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
         const slot=h.oldestAtNextWrite&&i===0?cursor:(cursor+cap-ring.length+i)%cap;
         const text=historyBytes(entry.text,'messages:'+i), bytes=text.length+1, addr=storage.slot(slot,bytes);
         m.writeString(addr,text);
-        m.view.setBigUint64(Number(w.data)+8*slot,BigInt(addr),true);
+        env.transport.storePointer(Number(w.data)+8*slot,addr);
         m.view.setInt16(Number(w.datlen)+2*slot,bytes,true);
         storage.moves[slot]=entry.move??null;
     }
@@ -506,7 +489,6 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
     }
     if(global.gameplayFlags.terrainStatus)call('classify_terrain');
     call('status_initialize',1); // Reassess fields after restoring options and polymorph.
-    const drawn = presentation?.drawnGlyphs;
     call('docrt_flags', drawn == null ? 0 : 1);
     if (drawn != null) {
         // Replaying saved glyphs skips the redraw that remembers which cells to erase next.
@@ -522,25 +504,24 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
     call('flush_screen',1);
     // A redraw can rotate the status buffers without calculating the percentage twice.
     const stats=G.gb.blstats;
-    for(const index of [layouts.botl.BL_HP,layouts.botl.BL_ENE,layouts.botl.BL_EXP]){
+    for(const index of [botl.BL_HP,botl.BL_ENE,botl.BL_EXP]){
         const a=stats[0][index], b=stats[1][index];
         a.percent_value=b.percent_value=a.percent_value || b.percent_value;
     }
     // Restore visible map cells before message and status rows can cover them.
-    for (const {row,col} of presentation?.extensions?.[snap.ttyMap]?.cells??[])
+    for (const {row,col} of extra[snap.ttyMap]?.cells??[])
         env.restoreUtf8ShadowCell({cury:row,curx:col});
-    if(presentation?.statusTimeShown!=null){
-        if (!signed64(presentation.statusTimeShown)) invalidState('statusTimeShown outside native range');
+    if(statusTimeShown!=null){
+        if (!signed64(statusTimeShown)) invalidState('statusTimeShown outside native range');
         const svm=G.svm,gu=G.gu,moves=svm.moves,update=gu.update_all;
         try {
-            gu.update_all=1;svm.moves=BigInt(presentation.statusTimeShown);
+            gu.update_all=1;svm.moves=BigInt(statusTimeShown);
             call('timebot');
         } finally {svm.moves=moves;gu.update_all=update;}
     }
-    if (Object.hasOwn(presentation?.extensions??{},snap.statusHighlights))
-        restoreStatusHighlights(env,G,presentation.extensions[snap.statusHighlights]);
-    const id=m.view.getInt32(env.requireGlobal('WIN_MESSAGE'),true);
-    call('tty_clear_nhwindow',id);
+    if (Object.hasOwn(extra,snap.statusHighlights))
+        restoreStatusHighlights(env,G,extra[snap.statusHighlights]);
+    call('tty_clear_nhwindow',t.WIN_MESSAGE);
     w.curx=w.cury=0n;
     if(lines.length){
         for(const run of visible.split(decRuns)){
@@ -556,10 +537,10 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
             }
         }
     }
-    display.toplin=!lines.length?0:presentation.messageWindow.requiresAcknowledgement?1:2;
+    display.toplin=!lines.length?0:messageWindow.requiresAcknowledgement?1:2;
     call('curs_on_u');
-    const row=presentation?.extensions?.[snap.inactiveRow];
+    const row=extra[snap.inactiveRow];
     if(row)m.HEAPU8.set(row.bytes,env.requireGlobal('nomux_buf'));
-    const overlap=presentation?.extensions?.[snap.overlapRow];
+    const overlap=extra[snap.overlapRow];
     if(overlap)m.HEAPU8.set(overlap.bytes,env.requireGlobal('nomux_buf')+overlapOffset);
 }

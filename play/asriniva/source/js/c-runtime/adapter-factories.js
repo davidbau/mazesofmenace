@@ -502,6 +502,23 @@ export function createImmutableFieldMetadata(schema) {
     immutableFieldMetadata.set(facade, rows);
     return facade;
 }
+
+// Cache only the schema slot. Reentrant calls can supply a different address.
+export function localStatics(services, schema, ptr, unit, initialize) {
+    const slots = new Map();
+    return (owner, name, value) => {
+        const key = owner + '.' + name;
+        let index = slots.get(key);
+        if (index !== undefined) return ptr(services.global(schema.globals.length + index));
+        index = schema.backings.findIndex(row => row.name === key);
+        if (index < 0) throw Error('Review ' + unit + ' local static ' + key);
+        const at = ptr(services.global(schema.globals.length + index));
+        initialize(at, schema.backings[index], value);
+        slots.set(key, index);
+        return at;
+    };
+}
+
 export function createScalarAdapter(services, layout, schema, ptr, options) {
     const {
         profile,

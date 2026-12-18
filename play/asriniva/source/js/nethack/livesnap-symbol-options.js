@@ -1,4 +1,4 @@
-import { transferCustomGlyphs } from './livesnap-custom-glyphs.js';
+import { loadSymbolSet, transferCustomGlyphs } from './livesnap-custom-glyphs.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { loadsyms } from '../ported/symbols.js';
 
@@ -14,23 +14,33 @@ for(const {range,idx,name} of loadsyms){
     if(range==='SYM_PCHAR')terrainSymbols.set(name,index);
 }
 
-// init_*_symbols uses get_othersym() for these six slots. Clear the prior
-// set's fallback bytes and overrides before it builds the new named base.
-export function prepareSymbolSet(env,slot,name){
-    const G=env.globals,current=G.gs.symset[slot].name;
-    const over=slot?G.go.ov_rogue_syms:G.go.ov_primary_syms;
-    const base=slot?G.gr.rogue_syms:G.gp.primary_syms;
-    let reload=(current?env.memory.readString(current):null)!==(name??null);
-    for(let n=L.SYM_OFF_X;n<L.SYM_MAX;n++)if(over[n])reload=true;
-    if(reload)for(let n=L.SYM_OFF_X;n<L.SYM_MAX;n++)base[n]=over[n]=0;
-    return reload;
-}
-
+const symbolSets=['primarySymbolSet','rogueSymbolSet'];
 export function transferSymbolOptions(env,display,writing){
-    const go=env.globals.go, slots=[go.ov_primary_syms,go.ov_rogue_syms];
+    const G=env.globals, slots=[G.go.ov_primary_syms,G.go.ov_rogue_syms];
+    let changed=false;
+    for(const [slot,key] of symbolSets.entries()){
+        const p=G.gs.symset[slot].name,current=p?env.memory.readString(p):null;
+        if(!writing){
+            if(p)display[key]=current;
+            continue;
+        }
+        // init_*_symbols uses get_othersym() for these six slots. Clear the prior
+        // set's fallback bytes and overrides before it builds the new named base.
+        const name=display[key],over=slots[slot];
+        let reload=current!==(name??null);
+        for(let n=L.SYM_OFF_X;n<L.SYM_MAX;n++)if(over[n])reload=true;
+        if(!reload)continue;
+        const base=slot?G.gr.rogue_syms:G.gp.primary_syms;
+        for(let n=L.SYM_OFF_X;n<L.SYM_MAX;n++)base[n]=over[n]=0;
+        if(name)loadSymbolSet(env,slot,name);
+        else{
+            env.invoke('clear_symsetentry',slot,1);
+            env.invoke(slot?'init_rogue_symbols':'init_primary_symbols');
+        }
+        changed=true;
+    }
     const shared=slots[0][boulder]===slots[1][boulder]?slots[0][boulder]:0;
     if(!writing && shared && shared!==96)display.boulderCodePoint=shared;
-    let changed=false;
     for(const [slot,table] of slots.entries()){
         const field=overrideFields[slot];
         if(writing){

@@ -634,19 +634,18 @@ export function createStdio(memory, filesystem, libc, {
             .readEnd + f.readPos - f.unget.length + f.writeEnd), -1n, false),
         commandCheckpoint() {
             const entries = [...files].map(([p, f]) => [p, f, { ...f, unget: f.unget.slice() }]);
-            const lengths = output.map(parts => parts.length);
+            const savedOutput = output.map(parts => parts.length ? parts.slice() : null);
             const initialOffset = inputOffset, initialSequence = temporarySequence;
             const initialFlags = standardFlags.slice(), closed = [...closedStandard];
-            let savedOutput;
-            const restore = () => {
+            return () => {
                 files.clear();
                 for (const [p, f, data] of entries) {
                     Object.assign(f, data, { unget: data.unget.slice() });
                     files.set(p, f);
                 }
-                lengths.forEach((length, i) => {
-                    if (savedOutput) output[i] = savedOutput[i].slice();
-                    else output[i].length = length;
+                savedOutput.forEach((parts, i) => {
+                    if (parts) output[i] = parts.slice();
+                    else output[i].length = 0;
                 });
                 inputOffset = initialOffset;
                 temporarySequence = initialSequence;
@@ -654,14 +653,6 @@ export function createStdio(memory, filesystem, libc, {
                 closedStandard.clear();
                 for (const fd of closed) closedStandard.add(fd);
             };
-            restore.keepForRedo = () => {
-                if (!savedOutput && lengths.some(Boolean)) {
-                    if (output.some((parts, i) => parts.length < lengths[i])) return false;
-                    savedOutput = output.map((parts, i) => parts.slice(0, lengths[i]));
-                }
-                return true;
-            };
-            return restore;
         },
         captured(fd) {
             if (fd !== 1 && fd !== 2) throw new RangeError('Unknown output fd');

@@ -1896,23 +1896,18 @@ function isContainer(ptr) {
     return containerType ( C, R130(ptr));
 }
 
-function container_at(x,y,countem)
+function container_at(x,y,countem, win = 0, any, glyphinfo)
 {
     x=C.i16(x);
     y=C.i16(y);
     countem=C.i8(countem);
-    return floorContainers(x, y, countem);
-}
-
-// Loot and Tip list the same objects in floor-chain order. A count alone
-// must not format a name or draw from the display RNG.
-function floorContainers(x, y, countem, win, any, glyphinfo) {
     let cobj; let nobj;
     let container_count=0;
     for((cobj=C.cell(((A43(A106(C.svl))+Number(x)*(8*21))+Number(y)*8),"struct obj *").value);cobj;(cobj=nobj)) {
         if((isContainer(cobj))) {
             (()=>{const __old=container_count;container_count=C.i32((__old+1));return __old;})();
             if(Number(!(countem))) break;
+            // A count must not format names or draw display randomness.
             if (glyphinfo) {
                 W3(any,cobj);
                 C.map_glyphinfo(0, 0, C.objectGlyph(cobj), 0, glyphinfo);
@@ -2100,7 +2095,7 @@ function doloot_core()
                     (W2(any,0));
                     (win=C.indirect(21,(R201(C.windowprocs)),4));
                     C.indirect(22,(R206(C.windowprocs)),win,C.u64(0));
-                    floorContainers(R122(cc), R123(cc), true, win, any, glyphinfo);
+                    container_at(R122(cc), R123(cc), true, win, any, glyphinfo);
                     cobj.value = 0;
 
                     C.indirect(23,(R207(C.windowprocs)),win,C.literal("Loot which containers?"));
@@ -3237,7 +3232,7 @@ function choose_tip_container_menu()
     C.copy(any,A37(C.cg),C.sizes["union any"]);
     (win=C.indirect(34,(R201(C.windowprocs)),4));
     C.indirect(35,(R206(C.windowprocs)),win,C.u64(0));
-    i = floorContainers(R208(C.u), R209(C.u), true, win, any, glyphinfo);
+    i = container_at(R208(C.u), R209(C.u), true, win, any, glyphinfo);
 
     if(R91(C.gi)) {
         C.add_menu_str(win,C.literal(""));

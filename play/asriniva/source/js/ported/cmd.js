@@ -4381,17 +4381,14 @@ export function rhack(key, commandInput)
                     try { res = C.callProc(func, "int (void)"); }
                     catch (error) {
                         const cursor = error?.travelCursor;
-                        if (cursor?.cancelLook && !prefix_seen && func == C.functionPointer("doquickwhatis"))
-                            cursor.finishDispatch = () => { res = cursor.cancelLook(); finishResult(); };
-                        else if (cursor?.finishTravel && !prefix_seen && func == C.functionPointer("dotravel"))
-                            cursor.finishDispatch = choice => { res = cursor.finishTravel(choice); finishResult(); };
+                        if (cursor && !prefix_seen) C.resumeCursor(C, cursor, func, finishResult);
                         throw error;
                     }
                 }
                 // A cursor selection can finish this same command after its input stack unwinds.
-                if (finishResult()) continue got_prefix_input;
+                if (finishResult(res)) continue got_prefix_input;
                 return;
-                function finishResult() {
+                function finishResult(res) {
                     if (dispatched) {
                     /* perform the command */
                     /* if 'func' is doextcmd(), 'tlist' is for Cmd.commands['#']

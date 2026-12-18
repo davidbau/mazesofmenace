@@ -1923,17 +1923,11 @@ function isContainer(ptr) {
     return containerType(C, C.field(ptr, "obj", "otyp").value);
 }
 
-export function container_at(x, y, countem)
+export function container_at(x, y, countem, win = 0, any, glyphinfo)
 {
     x = C.i16(x);
     y = C.i16(y);
     countem = C.i8(countem);
-    return floorContainers(x, y, countem);
-}
-
-// Loot and Tip list the same objects in floor-chain order. A count alone
-// must not format a name or draw from the display RNG.
-function floorContainers(x, y, countem, win, any, glyphinfo) {
     let cobj;
     let nobj;
     let container_count = 0;
@@ -1941,6 +1935,7 @@ function floorContainers(x, y, countem, win, any, glyphinfo) {
         if ((isContainer(cobj))) {
             (() => {const __old = container_count;container_count = C.i32((__old + 1));return __old;})();
             if (Number(!(countem))) break;
+            // A count must not format names or draw display randomness.
             if (glyphinfo) {
                 C.field(any, "any", "a_obj").value = cobj;
                 C.map_glyphinfo(0, 0, C.objectGlyph(cobj), 0, glyphinfo);
@@ -2150,7 +2145,7 @@ export function doloot_core()
                     (C.field(any, "any", "a_void").value = 0);
                     (win = C.indirect(21, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
                     C.indirect(22, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-                    floorContainers(C.field(cc, "nhcoord", "x").value, C.field(cc, "nhcoord", "y").value, true, win, any, glyphinfo);
+                    container_at(C.field(cc, "nhcoord", "x").value, C.field(cc, "nhcoord", "y").value, true, win, any, glyphinfo);
                     cobj.value = 0;
 
                     C.indirect(23, (C.field(C.windowprocs, "window_procs", "win_end_menu").value), win, C.literal("Loot which containers?"));
@@ -3387,7 +3382,7 @@ export function choose_tip_container_menu()
     C.copy(any, C.field(C.cg, "const_globals", "zeroany").address, C.sizes["union any"]);
     (win = C.indirect(34, (C.field(C.windowprocs, "window_procs", "win_create_nhwindow").value), 4));
     C.indirect(35, (C.field(C.windowprocs, "window_procs", "win_start_menu").value), win, C.u64(0));
-    i = floorContainers(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, true, win, any, glyphinfo);
+    i = container_at(C.field(C.u, "you", "ux").value, C.field(C.u, "you", "uy").value, true, win, any, glyphinfo);
 
     if (C.field(C.gi, "instance_globals_i", "invent").value) {
         C.add_menu_str(win, C.literal(""));

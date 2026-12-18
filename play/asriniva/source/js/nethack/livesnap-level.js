@@ -156,18 +156,30 @@ export function transferMap(level,seen,map) {
 }
 
 const levelFields=`fountainCount:nfountains sinkCount:nsinks temperature stasisUntilMove:$stasis_until
-    hasShop:?has_shop hasVault:?has_vault hasZoo:?has_zoo hasCourt:?has_court
-    hasMorgue:?has_morgue hasBeehive:?has_beehive hasBarracks:?has_barracks hasTemple:?has_temple
-    hasSwamp:?has_swamp noTeleport:?noteleport hardFloor:?hardfloor noMagicMapping:?nommap
-    heroMemory:?hero_memory shortSightedMonsters:?shortsighted ?graveyard sokobanRules:?sokoban_rules
-    maze:?is_maze_lev cavernous:?is_cavernous_lev ?arboreal hasTown:?has_town wizardBones:?wizard_bones
+    ?hasShop ?hasVault ?hasZoo ?hasCourt
+    ?hasMorgue ?hasBeehive ?hasBarracks ?hasTemple
+    ?hasSwamp noTeleport:?noteleport hardFloor:?hardfloor noMagicMapping:?nommap
+    ?heroMemory shortSightedMonsters:?shortsighted ?graveyard ?sokobanRules
+    maze:?is_maze_lev cavernous:?is_cavernous_lev ?arboreal ?hasTown ?wizardBones
     corridorMaze:?corrmaze randomMonsterGeneration:?rndmongen deathDrops:?deathdrops noAutoSearch:?noautosearch
     ?fumaroles ?stormy`;
-const trapFields='seen:?tseen triggeredOnce:?once madeByHero:?madeby_u';
+const trapFields='type:ttyp:trap seen:?tseen triggeredOnce:?once madeByHero:?madeby_u';
 const engravingFields='completionMove:$engr_time guardsObjects:?guardobjects wipeproof:?nowipeout read:?eread revealed:?erevealed';
 export const stairFields='?up ladder:?isladder traversedByHero:?u_traversed';
-export const roomFields=`roomNumberIndex:roomnoidx firstDoorIndex:fdoor doorCount:doorct
+export const roomFields=`type:rtype:roomType originalType:orig_rtype:roomType roomNumberIndex:roomnoidx firstDoorIndex:fdoor doorCount:doorct
     lit:?rlit needsFilling:?needfill needsJoining:?needjoining ?irregular`;
+
+export function transferDoors(env,doors) {
+    const {svd,gd}=env.globals, size=env.ctypes.size('coord');
+    if(doors){
+        gd.doorindex=svd.doors_alloc=doors.length;
+        svd.doors=env.memory.calloc(doors.length,size);
+    }
+    const rows=doors??[];
+    for(let i=0;i<gd.doorindex;i++)
+        coord(!!doors,env.views.record('struct nhcoord',svd.doors.address+i*size),rows,i);
+    return rows;
+}
 
 export function rect(c,prefix='',source){
     const row={};
@@ -237,7 +249,7 @@ export function writeLevelFeatures(env,wire) {
     });
     G.gf.ftrap=writeList(views,'struct trap',wire.ordering.traps,(p,id)=>{
         const row=wire.entities.traps[id];
-        [p.tx,p.ty]=row.position;p.ttyp=enumIndex('trap',row.type);
+        [p.tx,p.ty]=row.position;
         if(row.destinationLevel)[p.dst.dnum,p.dst.dlevel]=nativeLevel(env,row.destinationLevel);
         else if(row.type==='magic portal'){
             // A floating branch still carries its original depth for monster migration.
@@ -274,16 +286,14 @@ export function writeLevelFeatures(env,wire) {
 export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     const G=env.globals, V=env.views;
     const locations=G.svl, level=locations.level, f=level.flags;
-    const g=G.gd, gd=G.svd, r=G.svr.rooms;
+    const gd=G.svd, r=G.svr.rooms;
     const flags={};
     scalars(f,flags,levelFields,false);
-    const doors=Array.from({length:g.doorindex},(_,i)=>{
-        const p=V.record('struct nhcoord',gd.doors.address+i*env.ctypes.size('coord'));return [p.x,p.y];
-    });
+    const doors=transferDoors(env);
     const rooms={},roomOrder=[];
     function addRoom(index){
         const c=r[index],id='room:'+index;
-        const room={id,type:enumKey('roomType',c.rtype),originalType:enumKey('roomType',c.orig_rtype),bounds:rect(c)};
+        const room={id,bounds:rect(c)};
         scalars(c,room,roomFields,false);
         if(c.needfill===2)room.fillingMode='level flags only';
         if(c.nsubrooms)room.subrooms=Array.from({length:c.nsubrooms},(_,n)=>
@@ -313,10 +323,9 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         return row;
     }
     for(let p=G.gf.ftrap;p;p=p.ntrap){
-        const trap=feature('trap',p.tx,p.ty),type=enumKey('trap',p.ttyp);
-        trap.type=type;
+        const trap=feature('trap',p.tx,p.ty);
         transferTrapData(p,trap,false);
-        if (['level teleporter','magic portal','trap door','hole'].includes(type) && p.dst.dlevel>0
+        if (['level teleporter','magic portal','trap door','hole'].includes(trap.type) && p.dst.dlevel>0
             && p.dst.dnum>=0 && p.dst.dnum<G.svn.n_dgns)
             trap.destinationLevel='level:'+env.invoke('ledger_no', p.dst.address);
     }

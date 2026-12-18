@@ -1856,7 +1856,10 @@ export function throwit(obj, wep_mask, twoweap, oldslot)
                     if (C.i64((C.field(obj.value, "obj", "owornmask").value & 512n))) C.setuqwep(0);
                 };
                 const redrawTarget = () => {
-                    if ((Number((C.i32((C.i32(C.cell((C.cell((C.field(C.gv, "instance_globals_v", "viz_array").value + Number(C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "y").value) * 8), "unsigned char *").value + Number(C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "x").value) * 1), "unsigned char").value) & 2))) != 0))) C.newsym(C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "x").value, C.field(C.field(C.gb, "instance_globals_b", "bhitpos").address, "nhcoord", "y").value);
+                    const pos = C.field(C.gb, "instance_globals_b", "bhitpos").address;
+                    const x = C.field(pos, "nhcoord", "x").value, y = C.field(pos, "nhcoord", "y").value;
+                    const row = C.cell(C.field(C.gv, "instance_globals_v", "viz_array").value + y * 8, "unsigned char *").value;
+                    if (C.cell(row + x, "unsigned char").value & 2) C.newsym(x, y);
                 };
                 if (tethered_weapon) C.tmp_at(C.i16((C.i32((-7)))), C.i16((C.i32((-1)))));
                     else sho_obj_return_to_u(obj.value);

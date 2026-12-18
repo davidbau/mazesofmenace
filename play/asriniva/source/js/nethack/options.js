@@ -1,6 +1,6 @@
 import { createNativeMessageFilter } from './native/message-filter.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { conditionRows, optionLines, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
+import { yzKeys, zKeys, metaYZ, conditionRows, optionLines, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
 // Unchanged OPTIONS adapter owns its initializer tables and option policies.
 import abi from './options-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
@@ -187,12 +187,12 @@ export function enableOptions(environment, layouts) {
         if (key === 32) return 'space';
         const ascii = key & 127;
         // Meta-Ctrl-Y, Meta-Y and Meta-y swap with Z but are never keypad directions.
-        if (cmd.num_pad && ![26,90,122].includes(ascii) && ![153,217,249].includes(key)) {
+        if (cmd.num_pad && !zKeys.includes(key) && !metaYZ(key)) {
             if (key === 176 && cmd.pcHack_compat) return 'pc meta-0';
             if (cmd.phone_layout && '123789'.includes(String.fromCharCode(ascii))) return 'phone digit';
             return 'keypad';
         }
-        return cmd.swap_yz && [25,26,89,90,121,122].includes(ascii) ? 'vi swapped y/z' : 'vi';
+        return cmd.swap_yz && yzKeys.includes(ascii) ? 'vi swapped y/z' : 'vi';
     };
     environment.undoOptions = () => ({
         enabled: Boolean(memory.HEAPU8[undo]),

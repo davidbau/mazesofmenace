@@ -1,5 +1,5 @@
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
-import { refId, entityLink, lookup, roomIndex, writeCString, snap, nativeSpelling, portableText, textLabel, textSpelling, coord, transferBits, writeNumber, scalars, entityNumber, invalidState, enums, enumMask, maskKeys, objectTypes, enumIndex, enumKey, decodeNativeText, encodeNativeText, nativeLevel, transferLevel } from './livesnap-state.js';
+import { emptyExtra, refId, entityLink, lookup, roomIndex, writeCString, snap, nativeSpelling, portableText, textLabel, textSpelling, coord, transferBits, writeNumber, scalars, entityNumber, invalidState, enums, enumMask, maskKeys, objectTypes, enumIndex, enumKey, decodeNativeText, encodeNativeText, nativeLevel, transferLevel, invalid } from './livesnap-state.js';
 
 const losses = ['none', 'other', 'dropped', 'stolen', 'destroyed'];
 const speeds = ['normal', 'slowed', 'fast'];
@@ -11,7 +11,7 @@ const equipmentSlots = {
 };
 const objectFields = `?blessed ?cursed knownExact:?known knownDescription:?dknown knownBuc:?bknown
         knownErosionProof:?rknown knownContents:?cknown knownLock:?lknown knownTrap:?tknown ?unpaid
-        noCharge:?no_charge lit:?lamplit ?greased ?globby pickedUpPreviously:?pickup_prev ?ghostly
+        ?noCharge lit:?lamplit ?greased ?globby pickedUpPreviously:?pickup_prev ?ghostly
         weight:owt nutritionRemaining:oeaten timersAttached:timed quantity:$quan $age wornMask:$owornmask`;
 const monBools = `?female invisible:?minvis invisibilityBlocked:?invis_blkd intrinsicallyInvisible:?perminvis
         cancelled:?mcan buried:?mburied undetected:?mundetected canSee:?mcansee revived:?mrevived
@@ -121,15 +121,15 @@ function objectState(env, c, row, placement, writing, commandContext) {
         const extra=row.extra;
         if ((row.globby && extra.associatedIdentity != null) || (extra.billingWeight != null &&
             (!row.globby || !Number.isInteger(extra.billingWeight) || extra.billingWeight < 1 || extra.billingWeight > 0xffffffff)))
-            throw TypeError('Invalid Livesnap object billing weight or associated identity');
+            invalid('object billing weight or associated identity');
         const named = extra.givenName != null;
         if (row.nameSource !== (named ? row.artifact ? 'artifact' : row.ghostly ? 'bones' : 'player' : 'none'))
             unsupported('object name source');
         const rawNamePointer = givenNameSource(env,row,snap.objectBytes);
         if(named || extra.associatedIdentity || extra.billingWeight || extra.attachedMonster){
-            c.oextra=env.memory.calloc(1,env.ctypes.size('struct oextra'));
+            c.oextra=env.invoke('newoextra');
             if(extra.attachedMonster){
-                c.oextra.omonst=env.memory.calloc(1,env.ctypes.size('struct monst'));
+                env.invoke('newomonst',c.address);
                 monsterState(env,c.oextra.omonst,extra.attachedMonster,true,'remnant',commandContext);
             }
             if(named)c.oextra.oname=importGivenName(env, extra.givenName, rawNamePointer);
@@ -290,11 +290,11 @@ function objectState(env, c, row, placement, writing, commandContext) {
         residual('corpsenm',corpsenm);
     }
 }
-function monsterExtra(env,c,row,writing,allocate,commandContext){
-    function ensure(){
-        if(!c.mextra){c.mextra=allocate('struct mextra');c.mextra.mcorpsenm=-1;}
-        return c.mextra;
-    }
+function monsterData(env,c){
+    if(!c.mextra)c.mextra=env.invoke('newmextra');
+    return c.mextra;
+}
+function monsterExtra(env,c,row,writing,commandContext){
     const extra=row.extra;
     if(writing){
         let source=givenNameSource(env,row,snap.monsterBytes);
@@ -305,7 +305,7 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
                 : species==='pony' ? G.gh.horsename : null;
             if(name && decodeNativeText(env.memory.readString(name.address))===extra.givenName)source=name.address;
         }
-        if(extra.givenName != null)ensure().mgivenname=importGivenName(env,extra.givenName,source);
+        if(extra.givenName != null)monsterData(env,c).mgivenname=importGivenName(env,extra.givenName,source);
     }
     if(!writing&&c.mextra?.mgivenname)exportGivenName(env,row,c.mextra.mgivenname,snap.monsterBytes);
     function level(p,r,key){
@@ -317,8 +317,8 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
     }
     for(const [key,field] of [['shopkeeper','eshk'],['priest','epri'],['minion','emin'],['pet','edog'],['bones','ebones'],['vaultGuard','egd']]){
         if(writing ? !extra[key] : !c.mextra?.[field])continue;
-        const r=writing?extra[key]:(extra[key]={}),mx=ensure();
-        if(writing)mx[field]=allocate('struct '+field);
+        const r=writing?extra[key]:(extra[key]={}),mx=monsterData(env,c);
+        if(writing)mx[field]=env.views.allocate('struct '+field);
         const p=mx[field];
         if(writing){
             if(r.parentMonster!==row.id)throw Error('Invalid parent for '+key);
@@ -361,13 +361,13 @@ function monsterExtra(env,c,row,writing,allocate,commandContext){
         if(key==='priest'){
             room(p,'shroom',r,'shrineRoom');
             coord(writing,p.shrpos,r,'shrinePosition');level(p.shrlevel,r,'shrineLevel');
-            scalars(p,r,`shrineAlignment:shralign:alignment cheapskateCount:cheapskate_count lastIntoneMove:$intone_time lastEnterMove:$enter_time
+            scalars(p,r,`shrineAlignment:shralign:alignment cheapskateCount lastIntoneMove:$intone_time lastEnterMove:$enter_time
         lastHostileMove:$hostile_time lastPeacefulMove:$peaceful_time`,writing);
             continue;
         }
         room(p,'shoproom',r,'shopRoom');
         coord(writing,p.shk,r,'homePosition');coord(writing,p.shd,r,'doorPosition');level(p.shoplevel,r,'shopLevel');
-        scalars(p,r,`shopType:shoptype:roomType $robbed $credit $debit $loan ?following ?surcharge dismissKops:?dismiss_kops
+        scalars(p,r,`shopType:shoptype:roomType $robbed $credit $debit $loan ?following ?surcharge ?dismissKops
         sequenceWasPeaceful:?seq_peaceful breakSequence:break_seq visitCount:visitct`,writing);
         for(const [name,f] of [['customerName','customer'],['shopkeeperName','shknam']]){
             const customer = name === 'customerName';
@@ -409,18 +409,14 @@ export function transferAppearance(env,c,a,writing){
         a.kind=label(kinds,kind);a.value=kind?typeKey(env,groups[kind],c.mappearance):null;
         if(c.m_ap_type&8)a.descriptionKnown=true;
     }
-    function ensure(){
-        if(!c.mextra)c.mextra=env.invoke('newmextra');
-        return c.mextra;
-    }
     const object = kind === 2 ? env.extensions?.installed?.baseKey('object',a.value) ?? a.value : null;
     if(a.value==='altar'){
-        if(writing)ensure().mcorpsenm=enumIndex('alignmentMask',a.altarAlignment);
+        if(writing)monsterData(env,c).mcorpsenm=enumIndex('alignmentMask',a.altarAlignment);
         else a.altarAlignment=enumKey('alignmentMask',c.mextra?.mcorpsenm??0);
     }else if(object==='slime mold'){
-        if(writing)ensure().mcorpsenm=numericId(a.fruit,'fruit');else a.fruit='fruit:'+c.mextra.mcorpsenm;
+        if(writing)monsterData(env,c).mcorpsenm=numericId(a.fruit,'fruit');else a.fruit='fruit:'+c.mextra.mcorpsenm;
     }else if(['corpse','statue','figurine','egg','tin'].includes(object)){
-        if(writing){if(a.objectSpecies)ensure().mcorpsenm=typeIndex(env,'monster',a.objectSpecies);}
+        if(writing){if(a.objectSpecies)monsterData(env,c).mcorpsenm=typeIndex(env,'monster',a.objectSpecies);}
         else if(c.mextra&&c.mextra.mcorpsenm>=0)a.objectSpecies=typeKey(env,'monster',c.mextra.mcorpsenm);
     }
 }
@@ -431,7 +427,6 @@ function monsterPlacement(chain, state, hp) {
     return state & 1 ? 'detached' : 'floor';
 }
 function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
-    const {allocate} = env.views;
     const remnant = chainKind === 'remnant';
     let state=Number(c.mstate);
     if (writing) {
@@ -508,7 +503,7 @@ function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
                 detached?'detached worm length':'worm number');
         }else row.wormState=detached?{kind,segmentCount:c.wormno}:{kind,wormId:'worm:'+c.wormno};
     }
-    monsterExtra(env,c,row,writing,allocate,commandContext);
+    monsterExtra(env,c,row,writing,commandContext);
     scalars(c,row,monsterFields,writing);
     scalars(c,row.statuses,monBools,writing);
     if(writing && row.gearRecheckPending)c.misc_worn_check|=0x20000000n;
@@ -528,18 +523,6 @@ function chain(head, link) {
     return nodes;
 }
 // A native level discarded upon endgame entry can still supply its designated container.
-export function readStashTree(env, box, levelId) {
-    const rows={};
-    function collect(obj, placement) {
-        const id=objId(obj), row=rows[id]={};
-        objectState(env,obj,row,placement,false);
-        if (obj.cobj) row.contents=chain(obj.cobj,c=>c.nobj).map(child=>
-            collect(child,{kind:'contained',container:equipmentRef(id)}));
-        return id;
-    }
-    collect(box,{kind:where[box.where],level:levelId});
-    return rows;
-}
 export function restoreStashTree(env, rows, root) {
     const views=env.views;
     function restore(row) {
@@ -558,7 +541,7 @@ export function restoreStashTree(env, rows, root) {
     return restore(root);
 }
 
-export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={}) {
+export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,emptyEntityExtras}={}) {
     const globals = env.globals, views = env.views;
     const level = globals.svl.level, globalEntities = {}, levelEntities = {}, equipment = {};
     const globalOrdering = {}, levelOrdering = {};
@@ -567,8 +550,9 @@ export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={
     const trap = !levelOnly && globals.gt.trapinfo;
     const trapAddress = trap && trap.tobj?.address;
     let engravingStylus, trapSetting;
-    function objects(head, placement, entities) {
-        const nodes = chain(head, o=>o.nobj);
+    function objects(head, placement, entities, filter) {
+        const list = chain(head, o=>o.nobj);
+        const nodes = filter ? list.filter(filter) : list;
         for (const obj of nodes) {
             const id = objId(obj), row = {};
             if (seenObjects.has(id)) {
@@ -606,8 +590,10 @@ export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={
     }
     if (!levelOnly && globals.gu.unweapon) equipment.showBashingReminder = true;
     for (const [list, head, kind] of [['floorObjects',level.objlist,'floor'],['buriedObjects',level.buriedobjlist,'buried']]) {
-        if (head) levelOrdering[list] = objects(head,{kind,level:levelId},levelEntities);
+        if (head) levelOrdering[list] = objects(head,{kind,level:levelId},levelEntities,stashFilter);
     }
+    // Only the roots are filtered. Each retained container owns its whole subtree.
+    if (stashFilter) return {levelEntities};
     const lists=[[level.monlist,'floor','monsters',levelEntities,levelOrdering]];
     if(!levelOnly){
         lists.push([globals.gm.migrating_mons,'migrating','migratingMonsters',globalEntities,globalOrdering],
@@ -619,7 +605,7 @@ export function readEntities(env, levelId, {levelOnly=false,emptyEntityExtras}={
         for(const mon of mons){
             const row={};
             monsterState(env,mon,row,false,placement);
-            if (emptyEntityExtras && mon.mextra && mon.mextra.mcorpsenm === -1 && !Object.keys(row.extra).length)
+            if (emptyEntityExtras && mon.mextra && emptyExtra(row))
                 emptyEntityExtras.push(row.id);
             (entities.monsters??={})[row.id]=row;
             if(row.wormState.kind==='level worm'){

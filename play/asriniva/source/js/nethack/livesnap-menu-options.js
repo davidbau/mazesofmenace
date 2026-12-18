@@ -1,4 +1,4 @@
-import { snap, defs, portableText, textSpelling, encodeNativeText } from './livesnap-state.js';
+import { tty, snap, defs, portableText, textSpelling, encodeNativeText } from './livesnap-state.js';
 
 import { colornames, attrnames } from '../ported/coloratt.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
@@ -60,8 +60,7 @@ export function transferMenuOptions(env, display, writing, extensions) {
             ({pattern:savePattern(bytes,extensions,snap.menuPatternBytes,index),colorSpec}));
         return;
     }
-    const symbols=objectSymbols.indexOf(display.menuObjectSymbols??'entries without headers');
-    if(symbols<0)throw Error('Invalid menu object symbols '+display.menuObjectSymbols);
+    const symbols=numberOf(objectSymbols,display.menuObjectSymbols??'entries without headers');
     flags.menuobjsyms=symbols;
     flags.menu_head_objsym=Number(!!(symbols&1));
     flags.use_menu_glyphs=Number(!!(symbols&6));
@@ -70,8 +69,7 @@ export function transferMenuOptions(env, display, writing, extensions) {
     if(heading.color!==color || heading.attr!==attr){
         heading.color=color;
         heading.attr=attr;
-        const inventory=env.memory.view.getInt32(env.requireGlobal('WIN_INVEN'),true);
-        call('adjust_menu_promptstyle',inventory,heading.address);
+        call('adjust_menu_promptstyle',tty(env).WIN_INVEN,heading.address);
     }
     // free_menu_coloring also destroys the separate color-selection menu's rules.
     while(menu.menu_colorings)call('free_one_menu_coloring',0);

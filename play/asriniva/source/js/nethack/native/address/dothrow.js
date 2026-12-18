@@ -1626,7 +1626,10 @@ function throwit(obj,wep_mask,twoweap,oldslot)
                     if(C.i64((R110(obj.value)&512n))) C.setuqwep(0);
                 };
                 const redrawTarget = () => {
-                    if((Number((C.i32((C.i32(RC2(C.cell((R46(C.gv)+Number(R80(A25(C.gb)))*8),"unsigned char *").value+Number(R79(A25(C.gb)))*1))&2)))!=0))) C.newsym(R79(A25(C.gb)),R80(A25(C.gb)));
+                    const pos = A25(C.gb);
+                    const x = R79(pos), y = R80(pos);
+                    const row = C.cell(R46(C.gv) + y * 8, "unsigned char *").value;
+                    if (RC2(row + x) & 2) C.newsym(x, y);
                 };
                 if(tethered_weapon) C.tmp_at(C.i16((C.i32((-7)))),C.i16((C.i32((-1)))));
  else sho_obj_return_to_u(obj.value);

@@ -672,13 +672,9 @@ export class CVFS {
         }
     }
     snapshotFile(path) {
-        return this.withFileBytes(path, bytes => bytes.slice());
-    }
-    // Synchronous inspection only. Consumers must not modify or retain the view.
-    withFileBytes(path, inspect) {
         const node = this._lookup(path);
         if (node.type !== 'file') fail('EINVAL', path);
-        return inspect(node.bytes, path);
+        return node.bytes.slice();
     }
     readFile(path, options = {}) {
         if (!['binary', 'utf8'].includes(options.encoding ?? 'binary')) fail('ENOTSUP');

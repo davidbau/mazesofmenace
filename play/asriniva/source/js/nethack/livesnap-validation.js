@@ -1,4 +1,4 @@
-import { refId, entityLink, signed64, snap, entityNumber, onMap, distinct, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
+import { emptyExtra, refId, entityLink, signed64, snap, entityNumber, onMap, distinct, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, viDirections, keypadDirections, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
@@ -460,9 +460,7 @@ export function validateReferences(manifest,parts) {
                     check(typeof id === 'string' && /^(object|monster):(0|[1-9][0-9]*)$/.test(id), 'empty extra identity');
                     const [kind, number] = id.split(':');
                     const row = Object.values(parts).find(p => p.entities?.[kind+'s']?.[id])?.entities[kind+'s'][id];
-                    check(Number(number) <= 0xffffffff && row && Object.values(row.extra).every(v => v == null) &&
-                        row.appearance?.fruit == null && row.appearance?.altarAlignment == null &&
-                        row.appearance?.objectSpecies == null, 'empty extra owner');
+                    check(Number(number) <= 0xffffffff && row && emptyExtra(row), 'empty extra owner');
                 }
             } else for (const id of ids) {
                 const graves = parts[id]?.entities?.cemetery, places = overview[id]?.finalRestingPlaces;

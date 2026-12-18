@@ -31,7 +31,7 @@ export function transferVitality(environment,vitals,progress,knowledge,writing) 
     for (const species of types ? [...enums.monster,...types.monster] : enums.monster) {
         const vital = vitals[species.cIndex];
         const entry = writing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key]={});
-        scalars(vital,entry,'born died seenClose:?seen_close ?photographed',writing);
+        scalars(vital,entry,'born died ?seenClose ?photographed',writing);
         if (writing) {
             if (species.baseIndex != null && entry.genocided) invalidState('genocide of '+species.key);
             const monster = views.record('struct permonst',environment.requireGlobal('mons')+species.cIndex*environment.ctypes.size('struct permonst'));
@@ -225,11 +225,11 @@ export function transferWorld(environment, saved, extensions) {
         oracles.oracle_loc=oracles.oracle_cnt=oracleState.oracle_flg=0;
     }
     const q=global.svq.quest_status;
-    scalars(q,progress.quest,`firstHomeReached:?first_start metLeader:?met_leader leaderAngry:?pissed_off questAssigned:?got_quest
+    scalars(q,progress.quest,`firstHomeReached:?first_start ?metLeader leaderAngry:?pissed_off questAssigned:?got_quest
         leaderKilled:?killed_leader firstLocateReached:?first_locate metIntermediary:?met_intermed
-        finalQuestAssigned:?got_final metNemesis:?met_nemesis nemesisKilled:?killed_nemesis
-        fightingNemesis:?in_battle cheatingDetected:?cheater touchedArtifact:?touched_artifact
-        offeredArtifact:?offered_artifact receivedThanks:?got_thanks leaderDead:?leader_is_dead
+        finalQuestAssigned:?got_final ?metNemesis nemesisKilled:?killed_nemesis
+        fightingNemesis:?in_battle cheatingDetected:?cheater ?touchedArtifact
+        ?offeredArtifact receivedThanks:?got_thanks leaderDead:?leader_is_dead
         readinessRejections:not_ready goalVisits:made_goal
         leaderGender:ldrgend:gender nemesisGender:nemgend:gender deityGender:godgend:gender`,writing);
     if(writing) q.leader_m_id=Number(progress.quest.leader?.split(':')[1]??0);
@@ -263,8 +263,8 @@ export function transferWorld(environment, saved, extensions) {
     const topology = svd.dungeon_topology;
     const count = global.svn;
     const dungeonFields=`entryLevelNumber:entry_lev reachedLevelNumber:dunlev_ureached levelCount:num_dunlevs
-        ledgerStart:ledger_start depthStart:depth_start`;
-    const dungeonFlags='?hellish mazeLike:?maze_like rogueLike:?rogue_like ?unconnected';
+        ledgerStart depthStart`;
+    const dungeonFlags='?hellish ?mazeLike ?rogueLike ?unconnected';
     const names = environment.dungeonKeys ?? [];
     const info=global.svl.level_info;
     if(writing) environment.levelAddresses=new Map();
@@ -278,7 +278,7 @@ export function transferWorld(environment, saved, extensions) {
             if(levelCount<1 || levelCount>32 || entryLevelNumber<1 || entryLevelNumber>levelCount ||
                 reachedLevelNumber<0 || reachedLevelNumber>levelCount || depthStart!==(depthStart|0) ||
                 ledgerStart!==(previous ? previous.ledgerStart+previous.levelCount : 0))
-                throw TypeError('Invalid Livesnap dungeon bounds for '+wire.displayName);
+                invalid('dungeon bounds for '+wire.displayName);
             for(let n=1;n<=levelCount;n++){
                 const ledger=ledgerStart+n, id='level:'+ledger, level=dungeon.generatedLevels[id];
                 environment.levelAddresses.set(id,[i,n]);
@@ -404,8 +404,8 @@ export function transferWorld(environment, saved, extensions) {
         thrones:nthrone trees:ntree water`;
     const memoryFlags=`notReachable:?notreachable forgotten:?forgot knownBones:?knownbones ?oracle
         sokobanSolved:?sokosolved bigRoom:?bigroom ?castle castleTuneKnown:?castletune ?valley
-        sanctum:?msanctum ?ludios rogueLevel:?roguelevel questSummons:?quest_summons ?questing
-        vibratingSquare:?vibrating_square`;
+        sanctum:?msanctum ?ludios rogueLevel:?roguelevel ?questSummons ?questing
+        ?vibratingSquare`;
     const overviewOrder=Object.keys(knowledge.levelOverview ?? {}).sort((a,b)=>Number(a.slice(6))-Number(b.slice(6)));
     chain(svm,'mapseenchn','struct mapseen',overviewOrder,(item,index)=>{
         const id=writing?index:readLevel(item.lev);

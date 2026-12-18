@@ -201,6 +201,44 @@ export function createLuaAbi(options = {}) {
         return callback;
     }
 
+    function saveTip(undo, handle, pointer, tip) {
+        const record = get(handle), {state} = record, {vm} = state, {heap} = vm;
+        const thread = heap.objects.get(vm.currentThread), tracker = heap.memoryTracker;
+        if (undo.length >= 1024 || !thread?.callinfo || !record.nativeFunctions.has(address(pointer))
+            || state.value(-1) !== vm.globals.rawget('show_getpos_tip')) return false;
+        const cycle = heap.cycle, start = vm.bytecodeInstructions;
+        // nh.text can grow the Lua call stack and allocate an ABI string.
+        // Native mirrors live in the ordinary command pages.
+        function snapshot() {
+            const maps = [record.strings, record.allocations, tracker.blocks, thread.blocks]
+                .map(map => [map, [...map]]);
+            const arrays = [state.stack, record.owned, thread.callinfo,
+                ...Array.from(record.debugTokens.values(), frame => frame.registers).filter(Array.isArray)]
+                .map(array => [array, array.slice()]);
+            const fields = [record, vm, tracker, heap.scheduler, thread].map(obj => [obj, {...obj}]);
+            return () => {
+                for (const [obj, values] of fields) Object.assign(obj, values);
+                for (const [map, entries] of maps) {
+                    map.clear();
+                    for (const [key,value] of entries) map.set(key,value);
+                }
+                for (const [array,values] of arrays) array.splice(0,array.length,...values);
+            };
+        }
+        const restore = snapshot();
+        tip.handle = handle;
+        tip.finish = () => {
+            // The bundled callback executes five instructions. Unexpected Lua
+            // execution or a collection requires ordinary replay.
+            if (heap.cycle !== cycle || vm.bytecodeInstructions !== start + 5) return false;
+            restore.redo = snapshot();
+            restore.identity = [restore];
+            undo.push(restore);
+            return true;
+        };
+        return true;
+    }
+
     function pushNativeClosure(record, pointer, count) {
         const state = record.state;
         pointer = address(pointer);
@@ -715,7 +753,11 @@ export function createLuaAbi(options = {}) {
         },
         // A raw table read can push a value and intern one short key. Defer to
         // normal rollback invalidation if it could run Lua or grow the stack.
-        saveLookup(undo, handle, operation, a, b) {
+        saveLookup(undo, handle, operation, a, b, tip) {
+            if (tip?.finish) return tip.handle === handle;
+            if (tip && operation === 'lua_pushcclosure') {
+                return saveTip(undo, handle, a, tip);
+            }
             if (operation === 'lua_type' || operation === 'lua_gettop') return true;
             if (operation === 'lua_gc' && (typeof a === 'number' || typeof a === 'bigint')) {
                 const control = i32(a);

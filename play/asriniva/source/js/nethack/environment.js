@@ -403,7 +403,7 @@ export function createStandaloneEnvironment(options = {}) {
         initialize = true,
         seed = 0n,
         displaySeed = seed,
-        luck = () => services.u?.uluck ?? 0,
+        luck = () => services.u ? services.u.uluck + services.u.moreluck : 0,
         level = () => services.u?.ulevel ?? 1,
         strongSeed = () => services.has_strong_rngseed ?? decl.has_strong_rngseed,
         randomSeed

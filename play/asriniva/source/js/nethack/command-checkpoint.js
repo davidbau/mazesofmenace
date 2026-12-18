@@ -41,19 +41,10 @@ function restoreHeapRange(memory, start, pages) {
     }
 }
 
-function copyRngState(state, env, restore) {
-    const cache = env.commandBatches ??= new WeakMap();
+function copyRngState(state) {
     const rnglist = state.rnglist.map(stream => {
-        const rng = stream.rng_state;
-        // Only the live side is a key. Between ISAAC refills only n changes.
-        let batch = cache.get(rng);
-        if (batch?.c === rng.c) batch = {...batch, n:rng.n};
-        else {
-            batch = {...rng, m:rng.m.slice(), r:rng.r.slice()};
-            if (restore) cache.set(batch, rng);
-            else cache.set(rng, batch);
-        }
-        return {...stream, rng_state:batch};
+        stream.rng_state.shared = true;
+        return {...stream, rng_state:{...stream.rng_state}};
     });
     return {...state, rnglist};
 }
@@ -122,7 +113,7 @@ export function captureCommand(program) {
     const { live } = previous && !previous.added.size && !previous.resized.size
         ? previous : trackAllocations(memory);
     const restoreFree = field(memory, 'available', ranges => ranges.map(range => ({ ...range })));
-    const rng = env.state('rnd'), randomState = copyRngState(rng, env);
+    const rng = env.state('rnd'), randomState = copyRngState(rng);
     // pline appends a fresh object per event. A shared event identifies its whole
     // prefix, even after branching. Worm slots can change independently.
     const arrays = [owner.chronicle, worms.wheads, worms.wtails, worms.growtimeValues];
@@ -134,8 +125,10 @@ export function captureCommand(program) {
     const pages = memory.commandPages = { before, after, copies };
     const restoreStack = env.transport.captureStackChunks();
     const restoreStdio = program.stdio.commandCheckpoint();
+    // A later branch can replace the log with different bytes of the same length.
     const descriptors = [...filesystem.descriptors].map(([fd, stream]) =>
-        ({ fd, stream, position: stream.position, length: stream.node.bytes?.length }));
+        ({ fd, stream, position: stream.position,
+            rngBytes: stream.node.name === 'rng.log' && stream.node.bytes.length ? stream.node.bytes.slice() : null }));
     const cwd = filesystem.currentPath, restoreErrno = field(env.libc, 'errno');
     const restoreStylus = field(env, 'engravingStylusAllocation');
     const rc = env.undoOptionsFile, changedOptionsFile = env.changedOptionsFile;
@@ -202,7 +195,7 @@ export function captureCommand(program) {
             trackAllocations(memory, live);
         }
         restoreFree();
-        Object.assign(rng, copyRngState(randomState, env, true));
+        Object.assign(rng, copyRngState(randomState));
         owner.chronicle.length = copies[0].length;
         arrays.forEach((array, i) => {
             const saved = copies[i];
@@ -213,24 +206,18 @@ export function captureCommand(program) {
         });
         restoreStdio();
         restoreErrno();
-        for (const { stream, position, length, rngBytes } of descriptors) {
+        for (const { stream, position, rngBytes } of descriptors) {
             stream.position = position;
             if (rngBytes) filesystem.restoreFileBytes(stream.node, rngBytes);
-            else if (stream.node.name === 'rng.log') stream.node.bytes = stream.node.bytes.subarray(0, length);
+            else if (stream.node.name === 'rng.log') stream.node.bytes = stream.node.bytes.subarray(0, 0);
         }
         // A pending editor belongs to the abandoned command.
         env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;
         return true;
     };
-    restore.keepForRedo = () => {
-        // Even an empty saved read list means the output and RNG bytes are retained too.
-        if (retainedReads) return true;
-        if (descriptors.some(({stream, length, rngBytes}) => stream.node.name === 'rng.log'
-            && !rngBytes && stream.node.bytes.length < length) || !restoreStdio.keepForRedo()) return false;
-        for (const entry of descriptors) {
-            if (entry.length && entry.stream.node.name === 'rng.log') entry.rngBytes ??= entry.stream.node.bytes.slice(0, entry.length);
-        }
-        if (luaReads[readCount - 1] === lastRead) retainedReads = luaReads.slice(0, readCount);
+    // One rewind visits checkpoints from one runtime. Each uses only its own prefix.
+    restore.keepForRedo = (redo = {}) => {
+        if (readCount && luaReads[readCount - 1] === lastRead) retainedReads ??= redo.reads ??= luaReads.slice();
         return true;
     };
     return restore;

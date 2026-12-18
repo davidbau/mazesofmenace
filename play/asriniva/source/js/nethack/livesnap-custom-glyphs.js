@@ -142,6 +142,10 @@ function parseSavedGroups(env,rules,name){
     });
 }
 
+export function loadSymbolSet(env,slot,name){
+    if(!env.invoke('load_symset', env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
+}
+
 export function transferCustomGlyphs(env,display,writing){
     const gs=env.globals.gs;
     let changed=false;
@@ -160,7 +164,7 @@ export function transferCustomGlyphs(env,display,writing){
             // Remove startup overrides, including the Unicode or color half
             // of a combined entry, by asking the native loader for its base.
             replaceSlot(env,slot,{pending});
-            if(!env.invoke('load_symset', env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
+            loadSymbolSet(env,slot,name);
             changed=true;
         }else if(activate(env,slot,name,state?.base??new Map(),pending))changed=true;
     }
