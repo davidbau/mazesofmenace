@@ -1,19 +1,19 @@
-import { recordViews, gameGlobals, nativeLevel } from './livesnap-state.js';
+import { nativeLevel } from './livesnap-state.js';
 
 function planeKind(G, here) {
-    const topology = G('svd').dungeon_topology;
+    const topology = G.svd.dungeon_topology;
     for (const [dest,kind] of [[topology.d_water_level,'water bubbles'],[topology.d_air_level,'air clouds']]) {
         if (here.dnum === dest.dnum && here.dlevel === dest.dlevel) return kind;
     }
 }
 
 export function readBubbles(env, inactive) {
-    const G = gameGlobals(env), kind = planeKind(G, G('u').uz);
+    const G = env.globals, kind = planeKind(G, G.u.uz);
     if (!kind) return;
-    const x = G('svx'), y = G('svy'), bubbles = {}, order = [];
+    const x = G.svx, y = G.svy, bubbles = {}, order = [];
     const state = {kind, bounds:{lowX:x.xmin+1, highX:x.xmax-1, lowY:y.ymin+1, highY:y.ymax-1}, bubbles, order};
     const steering = !inactive && Number(env.memory.view.getBigUint64(env.requireGlobal('mkmaze.hero_bubble'), true));
-    for (let b = G('svb').bbubbles; b; b = b.next) {
+    for (let b = G.svb.bbubbles; b; b = b.next) {
         if (b.cons) throw Error('Cannot save a moving plane bubble');
         const id = 'bubble:' + (order.length + 1), width = b.bm[0], height = b.bm[1];
         order.push(id);
@@ -26,19 +26,19 @@ export function readBubbles(env, inactive) {
 
 export function writeBubbles(env, wire) {
     const state = wire.waterLevel, [dnum,dlevel] = nativeLevel(env,wire.levelId);
-    const G = gameGlobals(env), kind = planeKind(G, {dnum,dlevel});
+    const G = env.globals, kind = planeKind(G, {dnum,dlevel});
     if (!kind && !state) return;
     if (state?.kind !== kind || !state) throw Error('Missing or misplaced Livesnap plane bubble state');
-    const views = recordViews(env), order = state.order ?? [], registry = state.bubbles;
+    const views = env.views, order = state.order ?? [], registry = state.bubbles;
     const steering = state.heroSteeringBubble;
     if (order.length !== Object.keys(registry).length || order.some((id,i) => id !== 'bubble:' + (i+1)) ||
         (steering && (kind !== 'water bubbles' || !order.includes(steering)))) throw Error('Invalid plane bubble order or steering');
     const {lowX,highX,lowY,highY} = state.bounds;
     // setup_waterlevel uses the same inclusive movement bounds on Air and Water.
     if (lowX !== 4 || highX !== 77 || lowY !== 2 || highY !== 19) throw Error('Invalid plane bubble bounds');
-    const x = G('svx'), y = G('svy');
+    const x = G.svx, y = G.svy;
     x.xmin = lowX-1; x.xmax = highX+1; y.ymin = lowY-1; y.ymax = highY+1;
-    G('gw').wportal = 0; // movebubbles locates the portal in the restored trap chain.
+    G.gw.wportal = 0; // movebubbles locates the portal in the restored trap chain.
     let previous = 0, head = 0, heroBubble = 0;
     for (const id of order) {
         const row = registry[id];
@@ -58,7 +58,7 @@ export function writeBubbles(env, wire) {
         if (id === steering) heroBubble = Number(b);
         previous = b;
     }
-    G('svb').bbubbles = head;
-    G('ge').ebubbles = previous;
+    G.svb.bbubbles = head;
+    G.ge.ebubbles = previous;
     env.transport.storePointer(env.requireGlobal('mkmaze.hero_bubble'), heroBubble);
 }

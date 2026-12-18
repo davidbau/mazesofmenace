@@ -395,8 +395,7 @@ export async function ff_movemon_one_pass() {
         }
         /* C mon.c:1243-1252 — a dead monster (possibly killed earlier in this
          * same pass) or one no longer on this map banks no movement. */
-        const deadOrOffMap = !NH.live_on_map(m);
-        if (deadOrOffMap) {
+        if (!NH.live_on_map(m)) {
             m.movement = 0;
             continue;
         }

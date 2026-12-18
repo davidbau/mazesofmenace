@@ -28,6 +28,8 @@ import { createObjectsState, createObjectsEnvironment } from './bindings/objects
 import * as monst from '../ported/monst.js';
 import { createMonstState, createMonstEnvironment } from './bindings/monst.js';
 import records from './records.json' with { type: 'json' };
+import commands from './command-abi.json' with { type: 'json' };
+const metadata = {...records, records: {...records.records, ...commands.records}};
 import { createStdio } from '../c-runtime/stdio.js';
 import { createStandaloneLua } from './lua.js';
 import { createRndState, createRndEnvironment } from './bindings/rnd.js';
@@ -143,7 +145,7 @@ export function createStandaloneEnvironment(options = {}) {
         bitfields,
         ctypes,
         services
-    } = createNetHackRuntime(base, records, inputs.getenv);
+    } = createNetHackRuntime(base, metadata, inputs.getenv);
     const variables = createEnvironmentServices(base.memory, {
         get: inputs.getenv,
         set: inputs.setBytes
@@ -767,6 +769,28 @@ export function createStandaloneEnvironment(options = {}) {
     services.extensionWaterSupport = (x,y) => environment.extensionWaterSupport?.(x,y);
     services.moduleAttack = (target,kind) => environment.extensionModuleAttack?.(target,kind);
     nativeStateFor(environment).nativeArena = new NativeTypedState(memory);
-    createNativeRecordViews(environment);
+    // Resolve lazily because catalogs and DECL storage are linked during startup.
+    // Record views read live memory even when Undo restores a different heap image.
+    const views = environment.views = createNativeRecordViews(environment);
+    const globals = environment.globals = Object.create(null);
+    function expose(name, tag) {
+        const type = 'struct ' + tag;
+        let value;
+        Object.defineProperty(globals, name, { get() {
+            // Shared records can acquire new providers after the first access.
+            if (type === 'struct you') return views.record(type, requireGlobal(name));
+            return value ??= views.record(type, requireGlobal(name));
+        } });
+    }
+    for (const {name} of declStorage.globals) {
+        if (/^g[a-z]$/.test(name)) expose(name, 'instance_globals_' + name[1]);
+        if (/^sv[a-z]$/.test(name)) expose(name, 'instance_globals_saved_' + name[2]);
+    }
+    for (const [name, tag] of Object.entries({
+        u:'you', flags:'flag', iflags:'instance_flags', a11y:'accessibility_data',
+        urealtime:'u_realtime', program_state:'sinfo', sysopt:'sysopt_s', tty_procs:'window_procs',
+        objects:'objclass'
+    })) expose(name, tag);
+    environment.invoke = (name, ...args) => environment.resolve(name)(...args);
     return environment;
 }

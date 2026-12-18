@@ -1,9 +1,9 @@
 // Monster identity, placement, migration, disguise and extra records.
 import {
     alignMask, bitFlags, bool, choice, constant, coord, countedList, decode, dungeonName, encode,
-    fields, fieldsOf, flag, historic, int, int64, levelId, mapSymbol, maskBit, moduleObjectTypeByKey,
-    monsterKey, nativeText, objChain, objectKey, objectRef, optionalText, orNull, point, prefixed,
-    record, recordOf, roomId, species, vocabulary,
+    fields, fieldsWithCodec, flag, numberedIdOrNull, int, int64, levelId, mapSymbol, maskBit, moduleObjectTypeByKey,
+    monsterKey, nativeText, objChain, objectKey, objectRef, optionalText, orNull, point, prefixedNumber,
+    record, recordWithCodec, roomId, species, vocabulary,
 } from './livesnap_codecs.js';
 import { savedTerrain } from './livesnap_map_levels.js';
 import { depth, ledger_no } from './dungeon.js';
@@ -127,8 +127,8 @@ export const appearance = {
 };
 
 /** `parentMonster` is the enclosing monster; parentmid is rebuilt from it. */
-const parentMonster = ['parentmid', { enc: (id, ctx) => ctx.monsterId, dec: prefixed('monster').dec }];
-const PET = fieldsOf(int, {
+const parentMonster = ['parentmid', { enc: (id, ctx) => ctx.monsterId, dec: prefixedNumber('monster').dec }];
+const PET = fieldsWithCodec(int, {
     parentMonster,
     lastDropMove: ["droptime", int64],
     lastDropDistance: "dropdist",
@@ -146,7 +146,7 @@ const MINION = fields({
     alignment: ["min_align", vocabulary.alignment],
     renegade: ["renegade", flag]
 });
-const PRIEST = fieldsOf(int64, {
+const PRIEST = fieldsWithCodec(int64, {
     parentMonster,
     shrineAlignment: ["shralign", vocabulary.alignment],
     shrineRoom: ["shroom", roomId()],
@@ -159,14 +159,14 @@ const PRIEST = fieldsOf(int64, {
     lastPeacefulMove: "peaceful_time"
 });
 const BILL_ENTRY = fields({
-    objectId: ["bo_id", historic('object')],
+    objectId: ["bo_id", numberedIdOrNull('object')],
     usedUp: ["useup", flag],
     unitPrice: ["price", int64],
     usedQuantity: ["bquan", int64]
 });
 /** eshk.bill_p is C's (struct bill_x *) -1000 while occupancy must be rechecked. */
 const BILL_RECHECK = -1000;
-const SHOPKEEPER = fieldsOf(int64, {
+const SHOPKEEPER = fieldsWithCodec(int64, {
     parentMonster,
     robbed: "robbed",
     credit: "credit",
@@ -206,7 +206,7 @@ const BONES = fields({
 });
 /** A fake-corridor cell: where it is and the terrain and flags the guard will put back. */
 const fakeCorridorCell = record([['position', '', coord('fx', 'fy')], ['state', '', savedTerrain('ftyp')]]);
-const VAULT_GUARD = fieldsOf(int, {
+const VAULT_GUARD = fieldsWithCodec(int, {
     parentMonster,
     restoreCursor: "fcbeg",
     constructedLength: "fcend",
@@ -230,11 +230,11 @@ const EXTRA = [
 ];
 const TRANSIT_BITS = 0x1f0;
 
-// Placement and transit flags reconstruct the typed bits of mstate.
+// Placement and transit flags reconstruct the onlyForTrapTypes bits of mstate.
 // A saved raw word supersedes both before the remaining rows interpret
 // mux/muy and mtrack as either a migration route or hero tracking data.
-export const MONSTER = fieldsOf(int, {
-    id: ["m_id", prefixed('monster')],
+export const MONSTER = fieldsWithCodec(int, {
+    id: ["m_id", prefixedNumber('monster')],
     species: ["mnum", monsterKey],
     originalShapechangerSpecies: ["cham", species, null],
     position: ["", { enc: mon => mon.mx || mon.my ? [mon.mx, mon.my] : null, dec: (wire, ctx, mon) => { [mon.mx, mon.my] = wire ?? [0, 0]; } }, null],
@@ -269,7 +269,7 @@ export const MONSTER = fieldsOf(int, {
     intrinsicResistances: ["mintrinsics", int64],
     extrinsicResistances: ["mextrinsics", int64],
     observedHeroResistances: ["seen_resistance", int64],
-    statuses: ["", recordOf(flag, {
+    statuses: ["", recordWithCodec(flag, {
         female: "female",
         invisible: "minvis",
         invisibilityBlocked: "invis_blkd",
@@ -329,8 +329,8 @@ export const MONSTER = fieldsOf(int, {
     speciesLeftovers: ["migflags", { enc: value => !!(value & NH.MIGR_LEFTOVERS), dec: wire => wire ? NH.MIGR_LEFTOVERS : 0 }, false],
     unmodeledState: ["", {
         enc: (mon, ctx) => {
-            const typed = PLACEMENT_BITS[placementOf(mon, ctx)] | (mon.mstate & TRANSIT_BITS);
-            return (mon.mstate | 0) === typed ? {} : { mstate: mon.mstate };
+            const onlyForTrapTypes = PLACEMENT_BITS[placementOf(mon, ctx)] | (mon.mstate & TRANSIT_BITS);
+            return (mon.mstate | 0) === onlyForTrapTypes ? {} : { mstate: mon.mstate };
         },
         dec: (wire, ctx, mon) => { mon.mstate = wire.mstate ?? mon.mstate; },
     }, {}],

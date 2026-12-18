@@ -1,18 +1,18 @@
-import { recordViews, decodeNativeText, encodeNativeText, gameGlobals } from './livesnap-state.js';
+import { decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 export function resolveBranchLevel(env, owner, id) {
     const definition = env.extensions.installed.definitions.get(owner);
     const index = definition?.levels.findIndex(level => level.id === id) ?? -1;
     if (index < 0) throw TypeError('Unknown branch level ' + id);
-    const topology = gameGlobals(env)('svd').dungeon_topology;
+    const topology = env.globals.svd.dungeon_topology;
     return {dnum: topology.d_sokoban_dnum, dlevel: definition.levels.length - index};
 }
 
 export function resolvePlace(env, owner, id) {
     const place = typeof id === 'string' && /^dungeon:(\d+):(\d+)$/.exec(id);
     const dest = place ? {dnum: Number(place[1]), dlevel: Number(place[2])} : resolveBranchLevel(env, owner, id);
-    const G=gameGlobals(env);
-    if (dest.dnum >= G('svn').n_dgns || dest.dlevel < 1 || dest.dlevel > G('svd').dungeons[dest.dnum].num_dunlevs)
+    const G=env.globals;
+    if (dest.dnum >= G.svn.n_dgns || dest.dlevel < 1 || dest.dlevel > G.svd.dungeons[dest.dnum].num_dunlevs)
         throw TypeError('Unknown dungeon place ' + id);
     return dest;
 }
@@ -26,14 +26,14 @@ const sameLevel = (a,b) => a.dnum === b.dnum && a.dlevel === b.dlevel;
 
 export function readPendingTransfer(env) {
     const {dnum, dlevel, at} = env.pendingExtensionTransfer;
-    const message = gameGlobals(env)('gd').dfr_post_msg;
+    const message = env.globals.gd.dfr_post_msg;
     return {place: `dungeon:${dnum}:${dlevel}`, ...(at && {at: at.slice()}),
         ...(message && {message: decodeNativeText(env.memory.readString(message))})};
 }
 
 export function installPendingTransfer(env, saved) {
     const {place, at, message} = saved;
-    const G = gameGlobals(env), {uz, utolev} = G('u');
+    const G = env.globals, {uz, utolev} = G.u;
     if (!env.extensions?.installed || place !== `dungeon:${utolev.dnum}:${utolev.dlevel}` || sameLevel(uz, utolev)
         || (message !== undefined && (typeof message !== 'string' || message.includes('\0')))
         || Object.keys(saved).some(key => !['place', 'at', 'message'].includes(key)))
@@ -41,13 +41,13 @@ export function installPendingTransfer(env, saved) {
     checkLanding(at);
     env.pendingExtensionTransfer = {...resolvePlace(env, undefined, place), at: at?.slice()};
     if (message !== undefined)
-        G('gd').dfr_post_msg = env.resolve('dupstr')(env.services.literal(encodeNativeText(message)));
+        G.gd.dfr_post_msg = env.invoke('dupstr', env.services.literal(encodeNativeText(message)));
 }
 
 export function extensionTransfer(env) {
-    const G = gameGlobals(env), views = recordViews(env);
-    const hero = G('u');
-    const call = (name, ...args) => env.resolve(name)(...args);
+    const G = env.globals, views = env.views;
+    const hero = G.u;
+    const call = env.invoke;
     function transfer(owner, id, message, at) {
         const dest = resolvePlace(env,owner,id);
         if (sameLevel(dest, hero.uz))

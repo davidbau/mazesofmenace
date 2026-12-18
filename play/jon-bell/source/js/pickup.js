@@ -2056,9 +2056,9 @@ export async function query_classes(action, objs, here, menu_on_demand) {
                         if (action === 'pick up') {
                             // C pickup's 28-byte array overflows into these flags at
                             // offsets 30/31 in the Linux recorder; each append writes a NUL too.
-                            const n = r.oclasses.length;
-                            if (n >= 30) r.one_at_a_time = n > 30;
-                            if (n >= 31) r.everything = n > 31;
+                            const classCount = r.oclasses.length;
+                            if (classCount >= 30) r.one_at_a_time = classCount > 30;
+                            if (classCount >= 31) r.everything = classCount > 31;
                         }
                     } else {
                         if (where === null)
@@ -2787,9 +2787,10 @@ export async function in_container(obj) {
     /* C:2617-2622 — boxes, boulders and big statues do not fit. */
     const type = obj.otyp | 0;
     /* an extension's box that holds nothing takes nothing, and fits as any small object */
-    if (ext.obj(box)?.holds === false
-        || (ext.obj(obj) ? ext.isBox(obj) && ext.obj(obj).holds !== false
-            : type === ICE_BOX_OTYP || type === 214 /* LARGE_BOX */ || type === 215 /* CHEST */)
+    const boxHoldsNothing = ext.obj(box)?.holds === false;
+    const objIsBox = ext.obj(obj) ? ext.isBox(obj) && ext.obj(obj).holds !== false
+        : type === ICE_BOX_OTYP || type === 214 /* LARGE_BOX */ || type === 215 /* CHEST */;
+    if (boxHoldsNothing || objIsBox
         || type === 475 /* BOULDER */
         || (type === 476 /* STATUE */
             && (permonstTemplate(obj.corpsenm)?.msize ?? 0) >= 3 /* MZ_LARGE */)) {
@@ -3044,7 +3045,7 @@ function tip_target_candidate(box, otmp) {
     /* bag of tricks passes the Is_container() test, only include it if it
        isn't known to be a bag of tricks */
     return otmp !== box && Is_container(otmp) && ext.obj(otmp)?.holds !== false
-        && !(typ === 220 && otmp.dknown && game._oc_name_known?.[typ]);
+        && !(typ === BAG_OF_TRICKS && otmp.dknown && game._oc_name_known?.[typ]);
 }
 
 // Both the prompt and menu only need to know whether the floor is the

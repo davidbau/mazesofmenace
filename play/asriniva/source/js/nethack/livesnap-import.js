@@ -7,7 +7,7 @@ import { transferPendingRegions, writeRegions } from './livesnap-regions.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
-import { refId, defs, signed64, writeList, recordViews, snap, onMap, distinct, ruleset, scalars, invalid, sameJson, delayedShapeChanges, enumIndex, gameGlobals, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
+import { refId, defs, signed64, writeList, snap, onMap, distinct, ruleset, scalars, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
 import { rect, roomFields, stairFields, writeLevelFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { initialThreeLineClip, restoreUtf8Shadow, writeDisplayFlags, writePresentation } from './livesnap-presentation.js';
@@ -260,23 +260,22 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
 }
 
 function initializeRuntime(env, saved) {
-    const {services,transport} = env, G=gameGlobals(env);
+    const {services,transport} = env, G=env.globals;
     transport.scoped(() => {
         const argv = transport.stackAlloc(16), argc = transport.stackAlloc(4);
         transport.storePointer(argv,services.literal('nethack'));
         transport.storePointer(argv+8,0);
         transport.storeInt(argc,1);
-        env.resolve('early_init')(1,argv);
-        G('gh').hname=transport.pointer(argv);
-        env.resolve('choose_windows')(services.literal('tty'));
+        env.invoke('early_init', 1,argv);
+        G.gh.hname=transport.pointer(argv);
+        env.invoke('choose_windows', services.literal('tty'));
         env.restoringConfig = true;
-        try { env.resolve('initoptions')(); } finally {
+        try { env.invoke('initoptions'); } finally {
             delete env.restoringConfig;
-            delete env.startupGlyphMemo;
         }
-        env.resolve('rng_log_init')();
+        env.invoke('rng_log_init');
         // The tty windows and level glyph map initialize before presentation restore.
-        const flags=G('iflags');
+        const flags=G.iflags;
         flags.msg_history=saved.global.gameplayFlags.messageHistoryLimit;
         const statusLines=saved.presentation?.displayOptions?.statusLines==='three'?3:2;
         // Selecting three lines during play clips the 80x24 tty to 20 map rows.
@@ -289,11 +288,11 @@ function initializeRuntime(env, saved) {
             saved.mapClip??=initialThreeLineClip(saved.global.hero.position[1]);
         flags.wc2_statuslines=statusLines;
         flags.wc_color=Number(saved.presentation?.displayOptions?.useColor??true);
-        env.resolve('tty_init_nhwindows')(argc,argv);
+        env.invoke('tty_init_nhwindows', argc,argv);
     });
-    env.resolve('vision_init')();
-    env.resolve('init_sound_disp_gamewindows')();
-    check(G('iflags').msg_history===saved.global.gameplayFlags.messageHistoryLimit, 'messageHistoryLimit');
+    env.invoke('vision_init');
+    env.invoke('init_sound_disp_gamewindows');
+    check(G.iflags.msg_history===saved.global.gameplayFlags.messageHistoryLimit, 'messageHistoryLimit');
 }
 
 // Session-owned map documents are immutable. Both native arrays contain only scalar fields.
@@ -313,24 +312,24 @@ function installMap(env, state, map, owned) {
 }
 
 function installLevel(env, wire, actors, owned) {
-    const G = gameGlobals(env), V = recordViews(env);
+    const G = env.globals, V = env.views;
     writeBubbles(env,wire);
     const deferred = writeRegions(env,wire);
-    installMap(env,G('svl'),wire.map,owned);
+    installMap(env,G.svl,wire.map,owned);
     writeLevelFeatures(env,wire);
-    for (const [target,source] of [[G('svu').updest,wire.arrival.upDestination],[G('svd').dndest,wire.arrival.downDestination]]) {
+    for (const [target,source] of [[G.svu.updest,wire.arrival.upDestination],[G.svd.dndest,wire.arrival.downDestination]]) {
         rect(target,'',source?.area??{}); rect(target,'n',source?.exclusionArea??{});
         if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
     }
     const doors = wire.doors ?? [];
-    G('svd').doors_alloc = doors.length;
-    G('svd').doors = env.memory.calloc(doors.length,env.ctypes.size('coord'));
-    G('gd').doorindex = doors.length;
+    G.svd.doors_alloc = doors.length;
+    G.svd.doors = env.memory.calloc(doors.length,env.ctypes.size('coord'));
+    G.gd.doorindex = doors.length;
     doors.forEach(([x,y],i)=>{
-        const dest=V.record('struct nhcoord',G('svd').doors.address+i*env.ctypes.size('coord'));
+        const dest=V.record('struct nhcoord',G.svd.doors.address+i*env.ctypes.size('coord'));
         dest.x=x; dest.y=y;
     });
-    const rooms=G('svr').rooms, order=wire.roomOrder ?? [];
+    const rooms=G.svr.rooms, order=wire.roomOrder ?? [];
     let main=0, sub=0;
     check(order.length===Object.keys(wire.rooms??{}).length,'room directory');
     for (const id of order) {
@@ -358,9 +357,9 @@ function installLevel(env, wire, actors, owned) {
         reached.add(child);
     }
     check(reached.size === order.length,'room subroom detached');
-    G('svn').nroom=main; G('gn').nsubroom=sub;
+    G.svn.nroom=main; G.gn.nsubroom=sub;
     rooms[main].hx=-1; rooms[41+sub].hx=-1;
-    G('gs').stairs=writeList(V,'struct stairway',wire.ordering.stairs,(p,id)=>{
+    G.gs.stairs=writeList(V,'struct stairway',wire.ordering.stairs,(p,id)=>{
         const stair=wire.entities.stairs[id];
         [p.sx,p.sy]=stair.position;
         scalars(p,stair,stairFields,true);
@@ -381,12 +380,12 @@ function installScripts(env, global) {
     check(withoutShuffle!==source,'Lua helper library version');
     filesystem.writeFile(path,withoutShuffle);
     try {
-        env.resolve('l_nhcore_init')();
+        env.invoke('l_nhcore_init');
         transferCallbacks(env,global.scriptState.data);
         if(global.tutorial?.hungerWarningCompleted)transferTutorialWarning(env,true);
         if (global.scriptState.data.questTextLoaded)
-            check(env.resolve('load_questtext')(0),'quest text unavailable');
-        const slots=gameGlobals(env)('gl').luathemes;
+            check(env.invoke('load_questtext', 0),'quest text unavailable');
+        const slots=env.globals.gl.luathemes;
         // Display names can differ from the stable keys used in level addresses.
         const {dungeons}=global.dungeon;
         env.dungeonKeys=Object.keys(dungeons).sort((a,b)=>dungeons[a].ledgerStart-dungeons[b].ledgerStart);
@@ -398,8 +397,8 @@ function installScripts(env, global) {
                 const sbi=transport.stackAlloc(16);
                 for (const [n,value] of [0x80000000,1048576,0,1048576].entries())
                     env.memory.view.setUint32(sbi+n*4,value,true);
-                const L=env.resolve('nhl_init')(sbi);
-                check(L && env.resolve('nhl_loadlua')(L,services.literal(d.themedRooms)),'themed rooms '+d.themedRooms);
+                const L=env.invoke('nhl_init', sbi);
+                check(L && env.invoke('nhl_loadlua', L,services.literal(d.themedRooms)),'themed rooms '+d.themedRooms);
                 slots[i]=L;
             });
         });
@@ -411,7 +410,7 @@ function restoreEmptyEntityExtras(env, actors, ids) {
     return ids?.filter(id => {
         if (id.startsWith('monster:')) {
             const mon = actors.monsters.get(id);
-            if (mon && !mon.mextra) mon.mextra = env.resolve('newmextra')();
+            if (mon && !mon.mextra) mon.mextra = env.invoke('newmextra');
             return !!mon;
         }
         const obj = actors.objects.get(id);
@@ -421,7 +420,7 @@ function restoreEmptyEntityExtras(env, actors, ids) {
 }
 
 function installInactiveLevels(env,saved) {
-    const G=gameGlobals(env),u=G('u'),V=recordViews(env);
+    const G=env.globals,u=G.u,V=env.views;
     env.importedArrivalDefaults=new Map();
     env.livesnapLevels=new Map();
     env.livesnapQueues=new Map();
@@ -429,23 +428,23 @@ function installInactiveLevels(env,saved) {
         if (level===saved.currentLevel) continue;
         const ledger=level.identity.ledger;
         [u.uz.dnum,u.uz.dlevel]=nativeLevel(env,level.levelId);
-        G('svm').moves=BigInt(level.lastActiveMove);
+        G.svm.moves=BigInt(level.lastActiveMove);
         const actors=writeEntities(env,saved,level);
         const emptyEntityExtras=restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
         const batch=saved.queues.get(level.levelId);
         installQueues(env,saved.global,level,actors,batch);
         installLevel(env,level,actors,saved.ownedLevels);
-        const file=env.resolve('create_levelfile')(ledger,0);
+        const file=env.invoke('create_levelfile', ledger,0);
         check(file,'cannot create inactive level file '+level.levelId);
         const nhfp=V.record('struct nh_file',env.address(file));
         try {
-            env.resolve('bufon')(nhfp.fd);
+            env.invoke('bufon', nhfp.fd);
             nhfp.mode=6; // WRITING | FREEING, as in a level change
             // Preserve the imported VISITED bit while savelev stages the file.
-            const info=G('svl').level_info[ledger], flags=info.flags;
-            env.resolve('savelev')(file,ledger);
+            const info=G.svl.level_info[ledger], flags=info.flags;
+            env.invoke('savelev', file,ledger);
             info.flags=flags;
-        } finally { env.resolve('close_nhfile')(file); }
+        } finally { env.invoke('close_nhfile', file); }
         // Like restore_regions, inactive files retain counts but no spare slots.
         const cached = saved.ownedLevels ? {...level,map:{...level.map}} : structuredClone(level);
         cached.regionAllocationCapacity = cached.ordering.regions?.length ?? 0;
@@ -460,7 +459,7 @@ function installInactiveLevels(env,saved) {
         env.livesnapLevels.set(level.levelId,cached);
         env.livesnapQueues.set(level.levelId,{...batch,emptyEntityExtras});
     }
-    G('svm').moves=BigInt(saved.global.time.moves);
+    G.svm.moves=BigInt(saved.global.time.moves);
 }
 
 function applyOptions(flags,fields,values,fallback) {
@@ -490,15 +489,15 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
         installNativeTypes(env);
         env.extensions.restoreState(moduleState);
     }
-    const G=gameGlobals(env);
+    const G=env.globals;
     transferPlayer(env,G,global);
     env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse((ext[snap.originalBirth]??global.time).birthDatetime)/1000),true);
-    G('svm').moves = BigInt(global.time.moves);
-    G('svc').context.ident = Number(global.identity.nextEntity);
-    G('svh').hackpid=env.services.getpid();
-    G('gl').locknum=global.gameplayFlags.debugMode?0:G('sysopt').maxplayers;
-    env.resolve('getlock')();
-    env.resolve('set_savefile_name')(1);
+    G.svm.moves = BigInt(global.time.moves);
+    G.svc.context.ident = Number(global.identity.nextEntity);
+    G.svh.hackpid=env.services.getpid();
+    G.gl.locknum=global.gameplayFlags.debugMode?0:G.sysopt.maxplayers;
+    env.invoke('getlock');
+    env.invoke('set_savefile_name', 1);
     installScripts(env,global);
     transferWorld(env,global);
     installInactiveLevels(env,saved);
@@ -512,43 +511,43 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
         installPendingTransfer(env, ext[snap.transfer]);
     }
     if(global.tutorial?.suspension)transferTutorialSuspension(env,global.tutorial.suspension,actors);
-    const hero=G('u');
-    env.resolve('adj_erinys')(hero.ualign.abuse);
-    const state=G('program_state');
-    G('iflags').tux_penalty=Number(Boolean(
-        global.hero.equipment.armor && global.player.role==='monk' && G('gu').urole.spelarmr));
-    const clock=G('urealtime');
+    const hero=G.u;
+    env.invoke('adj_erinys', hero.ualign.abuse);
+    const state=G.program_state;
+    G.iflags.tux_penalty=Number(Boolean(
+        global.hero.equipment.armor && global.player.role==='monk' && G.gu.urole.spelarmr));
+    const clock=G.urealtime;
     clock.realtime=BigInt(global.time.realTimeSeconds);
-    clock.start_timing=env.resolve('getnow')();
+    clock.start_timing=env.invoke('getnow');
     // level_finalize_topology clears script coordinate offsets for regular play.
-    G('gx').xstart=G('gy').ystart=0;
-    G('gh').hero_seq=BigInt(global.identity.heroSequence);
-    G('svt').timer_id=BigInt(global.identity.nextTimer);
+    G.gx.xstart=G.gy.ystart=0;
+    G.gh.hero_seq=BigInt(global.identity.heroSequence);
+    G.svt.timer_id=BigInt(global.identity.nextTimer);
     // A live change of form would recalculate properties already supplied by the save.
-    const monster=G('gy').youmonst;
+    const monster=G.gy.youmonst;
     monster.m_id=1;
     monster.mnum=hero.umonnum;
     monster.data=env.requireGlobal('mons')+hero.umonnum*env.ctypes.size('struct permonst');
     monster.cham=hero.mcham;
-    applyOptions(G('iflags'),wizardOptionFields,saved.wizardFlags ?? ext[snap.wizardOptions]);
-    env.resolve('reset_glyphmap')(2);
-    env.resolve('max_rank_sz')();
+    applyOptions(G.iflags,wizardOptionFields,saved.wizardFlags ?? ext[snap.wizardOptions]);
+    env.invoke('reset_glyphmap', 2);
+    env.invoke('max_rank_sz');
     // Rebuild the last view, then install later blockers without redrawing it.
-    env.resolve('vision_reset')();
+    env.invoke('vision_reset');
     // Derive line of sight without revealing terrain, actors or engravings.
-    const notices=G('a11y');
+    const notices=G.a11y;
     state.restoring=1;
     notices.mon_notices_blocked++;
-    try { env.resolve('vision_recalc')(0); }
+    try { env.invoke('vision_recalc', 0); }
     finally { notices.mon_notices_blocked--; state.restoring=0; }
     for (const cloud of deferred) {
         cloud.visible = 1;
         for (const r of cloud.rects)
             for (let x=Math.max(1,r.lx); x<=Math.min(79,r.hx); x++)
                 for (let y=Math.max(0,r.ly); y<=Math.min(20,r.hy); y++)
-                    env.resolve('block_point')(x,y);
+                    env.invoke('block_point', x,y);
     }
-    installMap(env,G('svl'),currentLevel.map,saved.ownedLevels);
+    installMap(env,G.svl,currentLevel.map,saved.ownedLevels);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;
     state.in_moveloop=1;
@@ -565,15 +564,14 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         env.memory.HEAPU8[env.requireGlobal('clipping')]=1;
         for(const [name,value] of Object.entries(saved.mapClip))env.memory.view.setInt32(env.requireGlobal(name),value,true);
     }
-    const {global}=saved, {extensions:ext={},gameplayFlags}=global, G=gameGlobals(env);
-    program.commandState.turn.mvl_change=delayedShapeChanges.indexOf(global.history.pendingDelayedShapeChange ?? 'none');
+    const {global}=saved, {extensions:ext={},gameplayFlags}=global, G=env.globals;
     writeOptions(env,gameplayFlags,ext);
-    const flags=G('iflags');
+    const flags=G.iflags;
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     writeDisplayFlags(env,flags,saved.presentation);
     const {toggles,messages,parsed,display}=menuToggles(env,global), map=ext[snap.mapOptions];
     if (toggles || map) {
-        const options=G('go');
+        const options=G.go;
         options.opt_need_redraw=Number(!!map?.pendingRedraw);
         options.opt_need_glyph_reset=Number(!!map?.pendingGlyphReset);
         const colors=map?.backgroundColors ?? toggles?.bgcolors;
@@ -585,15 +583,15 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         applyOptions(flags,wizardOptionFields,ext[snap.wizardOptions],toggles);
     if(ext[snap.crashOptions])writeCrashOptions(env,ext[snap.crashOptions]);
     const padding=ext[snap.ttyOptions]?.nullPadding ?? toggles?.null;
-    if(padding!=null)G('flags').null=Number(padding);
+    if(padding!=null)G.flags.null=Number(padding);
     writeContext(env,global,actors,saved.presentation);
     delete env.levelAddresses;
-    const notices = G('a11y');
-    const hero = saved.displayedPower === undefined ? null : G('u');
+    const notices = G.a11y;
+    const hero = saved.displayedPower === undefined ? null : G.u;
     const gold=saved.presentation?.extensions?.[snap.displayedGold];
     if (gold!==undefined) {
         if (typeof gold?.current!=='string' || Object.keys(gold).length!==1 || !/^(0|[1-9]\d{0,18})$/.test(gold.current)
-            || BigInt(gold.current)>0x7fffffffffffffffn || BigInt(gold.current)===env.resolve('money_cnt')(G('gi').invent?.address??0))
+            || BigInt(gold.current)>0x7fffffffffffffffn || BigInt(gold.current)===env.invoke('money_cnt', G.gi.invent?.address??0))
             throw Error('Invalid Livesnap displayed gold');
         env.restoringStatusGold=BigInt(gold.current);
     }
@@ -602,7 +600,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         const cells=saved.presentation?.extensions?.[snap.ttyMap]?.cells;
         if (saved.utf8Shadow || cells) env.restoreUtf8ShadowCell = restoreUtf8Shadow(env, saved.utf8Shadow, cells);
         if (hero) hero.uen = saved.displayedPower;
-        writePresentation(env,saved.presentation,global,saved.messageWriteSlot);
+        writePresentation(env,saved.presentation,global,saved.messageWriteSlot,program.commandState.turn);
     } finally {
         delete env.restoringStatusGold;
         env.restoreUtf8ShadowCell = undefined;
@@ -611,15 +609,15 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     }
     if (saved.presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
-        const levelState = G('svl');
+        const levelState = G.svl;
         installMap(env,levelState,saved.currentLevel.map,saved.ownedLevels);
         writeRng(env,global.rng);
     }
     const configured=ext[snap.configOptions];
     env.restoreConfigOptions(configured?.names, toggles, parsed || configured?.parsed, saved.presentation?.displayOptions?.statusConditions);
-    if (configured?.initial!==undefined) G('go').opt_initial=Number(configured.initial);
+    if (configured?.initial!==undefined) G.go.opt_initial=Number(configured.initial);
     env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]=Number(configured?.messages ?? messages);
-    env.resolve('nomux_capture_write_input_boundary')();
+    env.invoke('nomux_capture_write_input_boundary');
     if (saved.enabledModules.length) env.restoreReflections(undefined,saved.currentLevel.extensions?.[snap.reflection]);
     return program.terminal.frames.at(-1);
 }

@@ -1068,6 +1068,16 @@ export function hmon_hitmon_misc_obj(hmd, mon, obj)
 /* obj is not NULL */
 {
     const combat = combatFieldsFor(C);
+    function consume(all = false) {
+        const gone = all || obj.quan <= 1n;
+        if (hmd.thrown) C.obfree(obj, 0);
+        else if (all) C.useupall(obj);
+        else C.useup(obj);
+        if (gone) {
+            obj = 0;
+            consumedWeapons.add(hmd);
+        }
+    }
     switch (obj.otyp) {
     case C.BOULDER:         /* 1d20 */
     case C.HEAVY_IRON_BALL: /* 1d25 */
@@ -1148,7 +1158,7 @@ export function hmon_hitmon_misc_obj(hmd, mon, obj)
                   : "petrifying",
                   C.plur(cnt));
             obj.known = 1; /* (not much point...) */
-            do { if (hmd.thrown) C.obfree(obj, 0); else C.useupall(obj); obj = 0; consumedWeapons.add(hmd); } while (0);
+            consume(true);
             if (!C.munstone(mon, 1))
                 C.minstapetrify(mon, 1);
             if (C.resists_ston(mon))
@@ -1180,14 +1190,14 @@ export function hmon_hitmon_misc_obj(hmd, mon, obj)
                 if (hmd.thrown)
                     C.place_object(obj, monsterX(C, mon), monsterY(C, mon));
             } else if (obj.corpsenm == C.PM_PYROLISK) {
-                do { if (hmd.thrown) C.obfree(obj, 0); else C.useupall(obj); obj = 0; consumedWeapons.add(hmd); } while (0);
+                consume(true);
                 C.explode(monsterX(C, mon), monsterY(C, mon), -11, (C.rngSource(1246, 20), C.d(3, 6)), 0, C.EXPL_FIERY);
                 hmd.doreturn = 1;
                 hmd.retval = !C.DEADMONSTER(mon);
                 return;
             } else {
                 C.pline("Splat!");
-                do { if (hmd.thrown) C.obfree(obj, 0); else C.useupall(obj); obj = 0; consumedWeapons.add(hmd); } while (0);
+                consume(true);
                 C.exercise(C.A_WIS, 0);
             }
         }
@@ -1238,19 +1248,7 @@ export function hmon_hitmon_misc_obj(hmd, mon, obj)
             C.pline(obj.otyp == C.CREAM_PIE ? "Splat!" : "Splash!");
             C.setmangry(mon, 1);
         }
-        {
-             let more_than_1 = (obj.quan > 1n);
-
-            if (hmd.thrown)
-                C.obfree(obj, 0);
-            else
-                C.useup(obj);
-
-            if (!more_than_1) {
-                obj = 0;
-                consumedWeapons.add(hmd);
-            }
-        }
+        consume();
         hmd.hittxt = 1;
         hmd.get_dmg_bonus = 0;
         hmd.dmg = 0;
@@ -1263,19 +1261,7 @@ export function hmon_hitmon_misc_obj(hmd, mon, obj)
             C.Your("venom burns %s!", C.mon_nam(mon));
             hmd.dmg = C.dmgval(obj, mon);
         }
-        {
-             let more_than_1 = (obj.quan > 1n);
-
-            if (hmd.thrown)
-                C.obfree(obj, 0);
-            else
-                C.useup(obj);
-
-            if (!more_than_1) {
-                obj = 0;
-                consumedWeapons.add(hmd);
-            }
-        }
+        consume();
         hmd.hittxt = 1;
         hmd.get_dmg_bonus = 0;
         break;

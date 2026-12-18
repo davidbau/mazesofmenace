@@ -1,5 +1,5 @@
 import * as snap from './livesnap-extensions.js';
-import { gameGlobals, enums } from './livesnap-state.js';
+import { enums, inMap } from './livesnap-state.js';
 import { terrainSymbols } from './livesnap-symbol-options.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
@@ -9,10 +9,10 @@ const darkRoom=display.GLYPH_CMAP_A_OFF+display.S_darkroom-display.S_ndoor;
 
 function state(env) {
     if(!env.landmarks){
-        const G=gameGlobals(env);
+        const G=env.globals;
         env.landmarks={levels:new Map(),colors:new Map(enums.color.map(c=>[c.key,c])),
-            drawingPositions:new Uint8Array(80*21),hero:G('u'),dungeons:G('svd').dungeons,
-            symbolsShown:G('gs').showsyms};
+            drawingPositions:new Uint8Array(80*21),hero:G.u,dungeons:G.svd.dungeons,
+            symbolsShown:G.gs.showsyms};
     }
     return env.landmarks;
 }
@@ -39,7 +39,7 @@ export function namedMapColor(env,color) {
 function change(env,levelId,spec,replace,preserveColor){
     const {x,y,text,glyph}=spec,s=state(env);
     let color=spec.color;
-    if(!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20)throw TypeError('Invalid map-description position');
+    if(!inMap(x,y))throw TypeError('Invalid map-description position');
     const id=80*y+x;
     const prev=s.levels.get(levelId)?.get(id);
     if(!replace&&prev)throw TypeError('Duplicate map description');

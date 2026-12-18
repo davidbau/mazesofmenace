@@ -1010,9 +1010,9 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
     do {
         if (purchase) {
             /* A partly used stack can have two bill lines. */
-            const usedAndRemaining = ibill.slice(0, ibillct).filter((entry) => entry.obj === purchase);
+            const purchaseEntries = ibill.slice(0, ibillct).filter((entry) => entry.obj === purchase);
             let stackTotal = 0;
-            for (const entry of usedAndRemaining) {
+            for (const entry of purchaseEntries) {
                 entry.queuedpay = true;
                 stackTotal += entry.cost;
             }
@@ -1146,13 +1146,12 @@ async function buy_container(shkp, indx, ibillct, ibill) {
 /* C shk.c:1772 ia_buy() — the item action's "buy this item" (internal command
  * "altbuy"); consumes the action's selection before any billing prompts. */
 export async function ia_buy() {
-    const obj = await getobj('buy', o => o?.unpaid ? NH.GETOBJ_SUGGEST : NH.GETOBJ_EXCLUDE, NH.GETOBJ_NOFLAGS);
+    const obj = await getobj('buy', otmp => otmp?.unpaid ? NH.GETOBJ_SUGGEST : NH.GETOBJ_EXCLUDE, NH.GETOBJ_NOFLAGS);
     return obj?.unpaid ? await dopay(obj) : ECMD_CANCEL;
 }
 
 /* the #pay command (and C shk.c:1789 pay_for(purchase) when passed an unpaid object) */
-export async function dopay() {
-    const purchase = arguments[0] ?? null;
+export async function dopay(purchase = null) {
     const g = game;
     g.multi = 0;
 

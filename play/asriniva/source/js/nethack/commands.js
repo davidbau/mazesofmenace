@@ -2,24 +2,15 @@ import { viDirections, coveredSlot } from './livesnap-options.js';
 import { createNativeCommandFunctions } from './native/command-functions.js';
 // Original CMD adapter on measured standalone records and command tables.
 import abi from './command-abi.json' with { type: 'json' };
-import records from './records.json' with { type: 'json' };
 import publicFunctions from './public-functions.json' with { type: 'json' };
 import * as cmd from '../ported/cmd.js';
 import { createNativeCommandWindowDispatch } from './native/command-window-callbacks.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { callCmd } from './bindings/cmd.js';
-import { createCTypes } from './c-types.js';
 import { enableAddressPort } from './address-ports.js';
 import { forgetMapDescriptions } from './map-descriptions.js';
-let typeMetadata;
 export function enableCommands(environment, layouts) {
-    const ctypes = createCTypes(environment.memory, typeMetadata ??= {
-        ...records,
-        records: {
-            ...records.records,
-            ...abi.records
-        }
-    }, environment.bitfields);
+    const { ctypes } = environment;
     environment.register('history-commands', Object.fromEntries(['undo', 'redo'].map(action => [
         'do' + action, () => {
             environment.onHistoryCommand?.(action, 1);
@@ -38,7 +29,7 @@ export function enableCommands(environment, layouts) {
             )), 'layout'],
         ctypes
     });
-    group.expose(['cmdbind_add']);
+    group.expose(['cmdbind_add', 'cmdbind_get']);
     group.services.rm_mapseen = ledger => {
         forgetMapDescriptions(environment, 'level:' + ledger);
         return environment.resolve('rm_mapseen')(ledger);
@@ -48,10 +39,8 @@ export function enableCommands(environment, layouts) {
     group.services.extensionBeforeCommand = pointer => environment.extensions?.installed &&
         environment.extensions.dispatch('cmd_before', environment.memory.readString(pointer));
     group.services.heroCanJump = () => {
-        const props = environment.ctypes.locate('struct you', environment.requireGlobal('u'), 'uprops').at;
-        const at = props + layouts.worn.JUMPING * records.records.prop.size;
-        const prop = field => environment.ctypes.getField('struct prop', at, field, 'long');
-        return Boolean(prop('intrinsic') || prop('extrinsic'));
+        const { intrinsic, extrinsic } = environment.globals.u.uprops[layouts.worn.JUMPING];
+        return Boolean(intrinsic || extrinsic);
     };
     group.services.repeatCommands = {
         entries: []

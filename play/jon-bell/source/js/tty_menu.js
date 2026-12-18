@@ -81,9 +81,11 @@ export function menu_heading_text(str) {
 
 // Read the saved mode directly: parser-era symbol flags can be stale after import.
 // Conditional entry symbols (bit 4) require a menu without headings.
+const MENU_OBJSYMS_ENTRIES = 2, MENU_OBJSYMS_CONDITIONAL = 4;
 export function show_obj_syms(hasHeaders = true) {
-    const mode = game.iflags?.menuobjsyms ?? 4;
-    return (mode & 6) && !(mode & 4 && hasHeaders);
+    const mode = game.iflags?.menuobjsyms ?? MENU_OBJSYMS_CONDITIONAL;
+    const conditional = mode & MENU_OBJSYMS_CONDITIONAL;
+    return (mode & (MENU_OBJSYMS_ENTRIES | MENU_OBJSYMS_CONDITIONAL)) && !(conditional && hasHeaders);
 }
 
 /* C ref: include/wintty.h / include/winprocs.h */

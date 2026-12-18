@@ -4,7 +4,7 @@
 // The deferred callback in livesnap.js restores the recall cursor after
 // that first input wait, when the final history length is known.
 import { game } from './gstate.js';
-import { bitNames, bool, choice, decode, encode, fields, historic, int, int64, listOf, nativeText,
+import { setBitKeys, bool, choice, decode, encode, fields, numberedIdOrNull, int, int64, listOf, nativeText,
     orNull, record, vocabulary, withDefault,
 } from './livesnap_codecs.js';
 import * as Display from './display.js';
@@ -18,32 +18,32 @@ import { msgmv, set_msgmv } from './mon.js';
 const nullableInt64 = orNull(int64, null);
 
 /** A C function-static the port keeps in a module, through that module's accessor. */
-const moduleStatic = (accessor, codec) => ({ enc: (state, ctx) => codec.enc(accessor(), ctx), dec: (wire, ctx) => { accessor(codec.dec(wire, ctx)); } });
+const moduleVariable = (accessor, codec) => ({ enc: (state, ctx) => codec.enc(accessor(), ctx), dec: (wire, ctx) => { accessor(codec.dec(wire, ctx)); } });
 const gameLog = listOf(record({
     move: ["turn", int64],
     text: ["text", nativeText],
-    attributes: ["flags", bitNames('gameLogAttribute'), []]
+    attributes: ["flags", setBitKeys('gameLogAttribute'), []]
 }));
 
 /** The facts of 12.2 beside the message ring: one-time notices given, message cooldowns, and what the last message was about. */
 export const HISTORY = fields({
     repeatSuppressionMessage: ["_prevmsg", nativeText, ""],
     lastMessageKind: ["iflags.last_msg", choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"]), "none"],
-    lastHidingMonster: ["l.last_hider", historic("monster"), null],
+    lastHidingMonster: ["l.last_hider", numberedIdOrNull("monster"), null],
     whatDoesIntroShown: ["_whatdoes_once", bool],
     versionInformationInitialized: ["", { enc: Lua.lua_version_known, dec: wire => { if (wire) Lua.get_lua_version(); } }, false],
     simpleOptionsHelpEnabled: ["simple_options_help", bool],
     warningArtifactVisibleMonsterCount: ["warn_obj_cnt", int, 0],
     autoSelectHintWithoutConfirmationCount: ["ga.A_first_hint", int, 0],
     autoSelectHintWithConfirmationCount: ["ga.A_second_hint", int, 0],
-    returningWeaponMessageCooldownMove: ["", moduleStatic(mtoss_annoy_move, int64), "0"],
+    returningWeaponMessageCooldownMove: ["", moduleVariable(mtoss_annoy_move, int64), "0"],
     elementalSiegeMessageCooldownMove: ["", { enc: () => int64.enc(msgmv), dec: wire => set_msgmv(Number(wire)) }, "0"],
-    nextCleaverSweepDirection: ["", moduleStatic(cleave_clockwise, withDefault(choice(["clockwise","counterclockwise"], [true, false]), false)), "counterclockwise"],
+    nextCleaverSweepDirection: ["", moduleVariable(cleave_clockwise, withDefault(choice(["clockwise","counterclockwise"], [true, false]), false)), "counterclockwise"],
     pendingDelayedShapeChange: ["mvl_change", choice(["none","polymorph","lycanthropy"]), "none"],
-    lastCannibalismCheckMove: ["", moduleStatic(cannibal_check_move, int64), "0"],
+    lastCannibalismCheckMove: ["", moduleVariable(cannibal_check_move, int64), "0"],
     lastMentionedDecor: ["iflags.prev_decor", vocabulary.terrain, "stone"],
     gameLog: ["gamelog", gameLog, []],
-    wishHistory: ["", moduleStatic(wish_history_list, listOf(nativeText)), []]
+    wishHistory: ["", moduleVariable(wish_history_list, listOf(nativeText)), []]
 });
 
 /** 12.2: the ^P ring, gt.toplines (not yet in the ring) and the game log. */

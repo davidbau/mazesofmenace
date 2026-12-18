@@ -3230,7 +3230,7 @@ export async function doapply() {
              * turn, so the wield action can span more than one world turn. */
             while ((u.umovement | 0) < 12 /* NORMAL_SPEED */) {
                 g.moves = (g.moves || 1) + 1;
-            g.hero_seq = (g.moves << 3) + 1; // this path performs a complete wield turn.
+                g.hero_seq = (g.moves << 3) + 1; // this path performs a complete wield turn.
                 time_botl_moves_incremented((g.moves | 0) - 1);
                 if (u.ublesscnt) u.ublesscnt = (u.ublesscnt | 0) - 1;
                 g.context.mon_moving = true;

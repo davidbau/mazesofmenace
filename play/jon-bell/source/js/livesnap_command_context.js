@@ -5,9 +5,9 @@
 // queue name their native owners explicitly.
 import * as Makemon from './makemon.js';
 import {
-    bool, choice, constant, countedList, derived, dualSync, fieldsOf, flag, historic, int,
+    bool, choice, constant, countedList, derived, syncedWithGame, fieldsWithCodec, flag, numberedIdOrNull, int,
     int64, levelId, linked, moduleObjectTypeByKey, monsterKey, monsterRef, nativeText, objectKey,
-    objectRef, orNull, orderedSet, point, record, recordOf, same, species, text, vocabulary,
+    objectRef, orNull, orderedSet, point, record, recordWithCodec, same, species, text, vocabulary,
     withDefault,
 } from './livesnap_codecs.js';
 import { migrationTraits } from './livesnap_objects.js';
@@ -82,12 +82,12 @@ export const resumableCommandWork = state => state.u.utotype || state.context.re
     || state.context.victual?.piece || state.context.tin?.tin || state.context.spbook?.book
     || state.xlock?.usedtime || state.context.takeoff?.mask
     || (state.context.digging?.effort && state.context.digging.level?.dlevel > 0);
-export const COMMAND_CONTEXT = fieldsOf(flag, {
+export const COMMAND_CONTEXT = fieldsWithCodec(flag, {
     wizardCount: ["context.no_of_wizards", int],
     runMode: ["context.run", vocabulary.commandRunMode, "none"],
-    startingPet: ["context.startingpet_mid", historic("monster"), null],
+    startingPet: ["context.startingpet_mid", numberedIdOrNull("monster"), null],
     startingPetSpecies: ["context.startingpet_typ", species, null],
-    currentFruit: ["svc.context.current_fruit", historic('fruit'), null],
+    currentFruit: ["svc.context.current_fruit", numberedIdOrNull('fruit'), null],
     mysteriousForceCounter: ["context.mysteryforce", int],
     randomizedEscapeIntroducer: ["context.rndencode", int],
     warningLevel: ["context.warnlevel", int],
@@ -99,7 +99,7 @@ export const COMMAND_CONTEXT = fieldsOf(flag, {
     tipsShown: ["context.tips", tipsShown],
     jingle: ["context.jingle", text],
     lockAttempt: ["xlock", lockAttempt, null],
-    digging: ["context.digging", recordOf(flag, {
+    digging: ["context.digging", recordWithCodec(flag, {
         effort: ["effort", int],
         level: ["level", { enc: lev => lev?.dlevel > 0 ? levelId.enc(lev) : null, dec: levelId.dec }, null],
         position: ["pos", point],
@@ -125,7 +125,7 @@ export const COMMAND_CONTEXT = fieldsOf(flag, {
         cancelledPuttingOn: ["cancelled_don", flag],
         verb: ["disrobing", text]
     })],
-    meal: ["context.victual", recordOf(flag, {
+    meal: ["context.victual", recordWithCodec(flag, {
         object: ["piece", objectRef, null],
         usedTurns: ["usedtime", int],
         requiredTurns: ["reqtime", int],
@@ -160,8 +160,8 @@ export const COMMAND_CONTEXT = fieldsOf(flag, {
         lastTarget: ["hitmon", monsterRef, null]
     })],
     splitObjects: ["context.objsplit", record({
-        parent: ["parent_oid", historic("object"), null],
-        child: ["child_oid", historic("object"), null]
+        parent: ["parent_oid", numberedIdOrNull("object"), null],
+        child: ["child_oid", numberedIdOrNull("object"), null]
     })],
     tribute: ["context.tribute", record({
         enabled: ["enabled", bool],
@@ -169,18 +169,18 @@ export const COMMAND_CONTEXT = fieldsOf(flag, {
         deathNoticed: ["Deathnotice", flag]
     })],
     novel: ["context.novel", record({
-        object: ["id", historic("object"), null],
+        object: ["id", numberedIdOrNull("object"), null],
         passageCount: ["count", int],
         passageIndices: ["", countedList('pasg', 'count', same), []]
     })],
     achievementTracking: ["context.achieveo", record({
-        minesPrize: ["mines_prize_oid", historic("object"), null],
-        sokobanPrize: ["soko_prize_oid", historic("object"), null],
-        castlePrize: ["castle_prize_old", historic("object"), null],
+        minesPrize: ["mines_prize_oid", numberedIdOrNull("object"), null],
+        sokobanPrize: ["soko_prize_oid", numberedIdOrNull("object"), null],
+        castlePrize: ["castle_prize_old", numberedIdOrNull("object"), null],
         minesPrizeType: ["", prizeType('mines_prize'), null],
         sokobanPrizeType: ["", prizeType('soko_prize'), null],
         castlePrizeType: ["", prizeType('castle_prize', 'castle_prize_old'), null],
-        minetownReached: ["", dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', { enc: Boolean, dec: Boolean }), false]
+        minetownReached: ["", syncedWithGame('minetn_reached', 'svc.context.achieveo.minetn_reached', { enc: Boolean, dec: Boolean }), false]
     })],
     lifeLists: ["context.lifelist", record({
         seenUpClose: ["total_seen_upclose", int64],
@@ -203,7 +203,7 @@ export const COMMAND_CONTEXT = fieldsOf(flag, {
             state._dfr_post_msg = nativeText.dec(wire?.[GOTO_MESSAGES]?.after);
         },
     }, {}],
-    lastPushedBoulder: ["_bldrpush_oid", historic("object"), null],
+    lastPushedBoulder: ["_bldrpush_oid", numberedIdOrNull("object"), null],
     lastBoulderPushMessageMove: ["_bldrpushtime", int64],
     lastMonsterCombatNoiseMove: ["noisetime", int64],
     lastMonsterCombatNoiseWasFar: "far_noise",
@@ -218,7 +218,7 @@ export const COMMAND_CONTEXT = fieldsOf(flag, {
     rememberedTravelTarget: ["iflags.travelcc", { enc: cc => cc && cc.x > 0 ? point.enc(cc) : null, dec: wire => wire ? point.dec(wire) : { x: 0, y: 0 } }, null],
     unsafeWaitWarningCount: ["gd.did_nothing_flag", int, 0],
     unsafeSearchWarningCount: ["ga.already_found_flag", int, 0],
-    lastHitPosition: ["", dualSync('gb.bhitpos', 'bhitpos', point), [0,0]],
+    lastHitPosition: ["", syncedWithGame('gb.bhitpos', 'bhitpos', point), [0,0]],
     lastMonsterCorpseDestroyed: "gd.disintegested",
     savedMealHungerCategory: ["", {
         enc: state => state._saved_hs ? HUNGER.enc(state._save_hs | 0) : null,
@@ -228,11 +228,11 @@ export const COMMAND_CONTEXT = fieldsOf(flag, {
     firstTravelStep: "context.travel1",
     forceFight: "context.forcefight",
     suppressPickup: "context.nopick",
-    madeAmulet: ["", dualSync('svc.context.made_amulet', 'context.made_amulet', bool), false],
+    madeAmulet: ["", syncedWithGame('svc.context.made_amulet', 'context.made_amulet', bool), false],
     monstersMoving: ["context.mon_moving", bool],
     heroMovesThisCycle: ["", constant(true), false],
     movementInProgress: "context.mv",
-    objectBypassesPresent: ["", dualSync('context.bypasses', 'svc.context.bypasses', flag), false],
+    objectBypassesPresent: ["", syncedWithGame('context.bypasses', 'svc.context.bypasses', flag), false],
     doorOpenedThisMonsterTurn: ["context.door_opened", bool],
     resumeWish: "context.resume_wish"
 });

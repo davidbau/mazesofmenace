@@ -1493,7 +1493,7 @@ async function thit_gem_accept(mon, obj) {
     const known = !!(obj.dknown && game._oc_name_known?.[obj.otyp | 0]);
     const guessed = has_oname(obj)
         || !!(game._oc_uname && game._oc_uname[obj.otyp | 0]);
-    const is_gem = ext.material(obj) === 20 /* GEMSTONE */;
+    const is_gem = ext.material(obj) === THIT_MAT_GEMSTONE;
     const buddy = Math.sign(mon.data?.maligntyp | 0) === Math.sign(u.ualign?.type | 0);
     /* C dothrow.c:2322 Strcpy(buf, Monnam(mon)) — the name is taken before the
      * luck rolls and mpickobj (a hallucinated name draws the display RNG). */
@@ -1551,6 +1551,7 @@ async function thit_gem_accept(mon, obj) {
 const THIT_M2_DOMESTIC = 0x00400000; /* monflag.h:144 */
 
 const THIT_MAT_VEGGY = 3;            /* objclass.h:16 VEGGY */
+const THIT_MAT_GEMSTONE = 20;
 
 const THIT_PM_MONKEY = 233, THIT_PM_APE = 234; /* pm.generated.js */
 
@@ -2356,7 +2357,8 @@ async function mhurtle_step(mon, x, y) {
                 mon.mtame ? ARTICLE_YOUR : ARTICLE_A, 'hurtling',
                 EXACT_NAME | SUPPRESS_NAME, false)}`;
             // C writes the name even when instapetrify returns for resistance.
-            ((game.svk ||= {}).killer ||= { format: KILLED_BY_AN }).name = str;
+            const killer = (game.svk ||= {}).killer ||= { format: KILLED_BY_AN };
+            killer.name = str;
             await instapetrify(str);
             newsym(u.ux, u.uy);
         }

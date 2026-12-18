@@ -1,6 +1,5 @@
 import { createNativeMessageFilter } from './native/message-filter.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { gameGlobals } from './livesnap-state.js';
 import { conditionRows, optionLines, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
 // Unchanged OPTIONS adapter owns its initializer tables and option policies.
 import abi from './options-abi.json' with { type: 'json' };
@@ -180,9 +179,9 @@ export function enableOptions(environment, layouts) {
         optionLayout.size, value, true);
     const names = S.names.filter(name => !S.private.includes(name) && typeof options[name] === 'function' && !
         environment.hasFunction(name));
-    const nativeOwner = nativeStateFor(environment), G = gameGlobals(environment);
-    const gp = G('gp'), flags = G('iflags');
-    const cmd = G('gc').Cmd;
+    const nativeOwner = nativeStateFor(environment), G = environment.globals;
+    const gp = G.gp, flags = G.iflags;
+    const cmd = G.gc.Cmd;
     // Identify only the layout switches which affect this key in reset_commands.
     environment.commandBindingLayout = key => {
         if (key === 32) return 'space';
@@ -234,15 +233,15 @@ export function enableOptions(environment, layouts) {
     if (exports.initoptions) {
         const initialize = exports.initoptions;
         exports.initoptions = () => {
-            initialize();
+            try { initialize(); } finally { delete environment.startupGlyphMemo; }
             if (environment.phase2) {
                 environment.configuredWizardOptions = readWizardOptions(environment);
                 const marks = environment.requireGlobal('options.opt_set_in_config');
                 const initial = memory.HEAPU8.slice(marks, marks + L.OPTCOUNT);
                 if (context.deferredDecor===true) initial[L.opt_mention_decor]=1;
                 const optionNames = context.readOptionNames();
-                const f = G('flags');
-                const fruitName = G('svp').pl_fruit.address;
+                const f = G.flags;
+                const fruitName = G.svp.pl_fruit.address;
                 // Only settings which cannot change through ordinary play (e.g. exclude @).
                 const menu = number_pad => ({
                     // Enabling perm_invent alone promotes None to On without selecting a mode.
@@ -272,9 +271,9 @@ export function enableOptions(environment, layouts) {
                 environment.statusDurationReset = () => duration !== 3n && flags.hilite_delta === 3n;
                 // tut-1.lua sets these via nh.parse_config before the player can open a menu.
                 // The visit survives exit. A direct wizard jump to tut-2 skips that script.
-                const svd = G('svd');
+                const svd = G.svd;
                 const tutorialOption = name => ['lit_corridor','mention_decor','mention_walls'].includes(name)
-                    && (G('svl').level_info[svd.dungeons[svd.dungeon_topology.d_tutorial_dnum].ledger_start+1].flags & 1);
+                    && (G.svl.level_info[svd.dungeons[svd.dungeon_topology.d_tutorial_dnum].ledger_start+1].flags & 1);
                 environment.menuChanges = (entries, wrapped, toggle) => {
                     let changes;
                     const now = menu(layout()), values = environment.booleanOptionValues();
@@ -308,7 +307,7 @@ export function enableOptions(environment, layouts) {
                 environment.changedConfigOptions = repeated => optionNames.filter((name,i) =>
                     ((!initial[i] && !tutorialOption(name)) || name===repeated) && memory.HEAPU8[marks+i]
                     && i!==L.pfx_cond_ && memory.view.getInt32(optionTable+i*optionLayout.size+optionLayout.fields.opttyp.offset,true)!==L.OthrOpt);
-                const go = G('go');
+                const go = G.go;
                 const initiallyFromFile = go.opt_from_file;
                 const usesParser = i => i === L.opt_pickup_types || !memory.HEAPU8[optionTable+i*optionLayout.size+optionLayout.fields.has_handler.offset];
                 environment.missingOptionParse = (names,toggles) => initiallyFromFile && !go.opt_from_file
@@ -335,7 +334,7 @@ export function enableOptions(environment, layouts) {
                 environment.configuredSounds = Boolean(flags.sounds);
                 environment.configuredNullPadding = Boolean(f.null);
                 environment.configuredMapOptions = readMapOptionState(environment);
-                const fruit = G('gf').ffruit;
+                const fruit = G.gf.ffruit;
                 if (fruit) environment.configuredFruit = {id:'fruit:'+fruit.fid, bytes:memory.readString(fruit.fname.address)};
             }
         };

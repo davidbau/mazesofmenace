@@ -1063,9 +1063,10 @@ export async function dog_eat(mtmp, obj, x, y, devour) {
             && ((_MONS[_mndx][6] | 0) & M1_TUNNEL) !== 0; /* tunnels() */
         if (_tunnels)
             await pline_mon(mtmp, `${noit_Monnam(mtmp)} digs in.`);
+        else if (devour)
+            await pline_mon(mtmp, `${noit_or_your_Monnam(mtmp)} devours ${objName}.`);
         else
-            await pline_mon(mtmp, `${devour ? noit_or_your_Monnam(mtmp) : noit_Monnam(mtmp)
-                } ${devour ? 'devours' : 'eats'} ${objName}.`);
+            await pline_mon(mtmp, `${noit_Monnam(mtmp)} eats ${objName}.`);
     } else if (seeobj) {
         const objName = await dog_obj_name(obj);
         await pline(`It ${devour ? 'devours' : 'eats'} ${objName}.`);

@@ -160,8 +160,8 @@ const DEFAULT_LOC = defaultLocation();
 const LOCATION_FIELDS = Object.keys(DEFAULT_LOC);
 const copyLocation = Function('d', 's', LOCATION_FIELDS
     .map(key => `d.${key} = s.${key};`).join(''));
-export function Location(s) {
-    copyLocation(this, s || DEFAULT_LOC);
+export function Location(src) {
+    copyLocation(this, src || DEFAULT_LOC);
 }
 Location.prototype = rmProto;
 // A standalone cell needs just its fixed layout in history. Save files

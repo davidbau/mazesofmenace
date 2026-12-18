@@ -86,7 +86,6 @@ export function captureCommand(program) {
     const luaReads = env.luaLookupUndo ??= [];
     const readCount = luaReads.length, lastRead = luaReads.at(-1);
     let retainedReads;
-    const capitalizedNames = {...env.capitalizedMonsterNames};
     const restoreExtension = env.extensions?.captureCommand?.();
     const restoreDescriptions = restoreExtension && captureMapDescriptions(env);
     const owner = nativeStateFor(env);
@@ -94,7 +93,14 @@ export function captureCommand(program) {
         const saved = copy(object[key]);
         return () => { object[key] = copy(saved); };
     }
-    const resets = [
+    const { movement, turn, worms } = program.commandState;
+    // Movement owns a mutable coordinate pair. Save its fields as well as the reference.
+    const states = [env.capitalizedMonsterNames, owner.plineState, movement, movement.spotloc, turn];
+    const resets = states.filter(Boolean).map(state => {
+        const saved = { ...state };
+        return () => Object.assign(state, saved);
+    });
+    resets.push(
         field(owner.repeatCommands, 'entries', entries => entries?.slice() ?? null),
         field(owner.toplHistory, 'moves', moves => moves.slice()),
         field(owner.toplHistory, 'pending'),
@@ -107,7 +113,7 @@ export function captureCommand(program) {
         field(env, 'savedMealHunger'),
         env.captureRegexHandles(), env.captureGetpos(), env.captureHiliteMenu(),
         field(env, 'customGlyphPreferences'), restoreDescriptions, restoreExtension
-    ];
+    );
     const arena = env.transport.commandLiteralArena();
     const overflow = arena.overflow, end = memory.end;
     const before = captureHeapRange(memory, 0, arena.base, memory.commandPages?.before);
@@ -117,8 +123,6 @@ export function captureCommand(program) {
         ? previous : trackAllocations(memory);
     const restoreFree = field(memory, 'available', ranges => ranges.map(range => ({ ...range })));
     const rng = env.state('rnd'), randomState = copyRngState(rng, env);
-    const messages = { ...owner.plineState };
-    const { movement, turn, worms } = program.commandState;
     // pline appends a fresh object per event. A shared event identifies its whole
     // prefix, even after branching. Worm slots can change independently.
     const arrays = [owner.chronicle, worms.wheads, worms.wtails, worms.growtimeValues];
@@ -128,7 +132,6 @@ export function captureCommand(program) {
             : array.at(-1) === prior.at(-1)) ? prior : array.slice();
     });
     const pages = memory.commandPages = { before, after, copies };
-    const movementState = { ...movement, spotloc: { ...movement.spotloc } }, turnState = { ...turn };
     const restoreStack = env.transport.captureStackChunks();
     const restoreStdio = program.stdio.commandCheckpoint();
     const descriptors = [...filesystem.descriptors].map(([fd, stream]) =>
@@ -183,7 +186,6 @@ export function captureCommand(program) {
             const [at, bytes] = statics[i];
             memory.HEAPU8.set(bytes, at);
         }
-        if (env.capitalizedMonsterNames) Object.assign(env.capitalizedMonsterNames, capitalizedNames);
         for (const reset of resets) reset?.();
         const changes = memory.commandAllocationChanges;
         if (changes?.live === live) {
@@ -201,9 +203,6 @@ export function captureCommand(program) {
         }
         restoreFree();
         Object.assign(rng, copyRngState(randomState, env, true));
-        Object.assign(owner.plineState, messages);
-        Object.assign(movement, movementState, { spotloc: { ...movementState.spotloc } });
-        Object.assign(turn, turnState);
         owner.chronicle.length = copies[0].length;
         arrays.forEach((array, i) => {
             const saved = copies[i];

@@ -72,9 +72,58 @@ export function createDisplayEnvironment(services){
  env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
  installNativeDisplayValues(env,services,schema,decode);
  installTetherDisplay(env);
- env.canSpotSelf=(swallowed,hidden)=>canSpotSelf(env,swallowed,hidden);
- env.redrawMemory=(redraw,show)=>redrawMemory(env,redraw,show);
- env.rememberedTerrain=(lev,glyph,wasLit)=>rememberedTerrain(env,lev,glyph,wasLit);
+ // Sight and touch just searched this square. Only the built-in chain
+ // lookup is pure. External callbacks must still see each request.
+ const localEngravings=arena && services.engr_at.nativeState===services.nativeOwner;
+ env.floorEngraving=(x,y,known)=>{
+  if(!localEngravings)known=undefined;
+  if(known===0)return 0;
+  const terrain=env.display_read_rm_typ(mapCells(env)+(x*21+y)*env.sizes["struct rm"]);
+  return terrain===env.CORR || terrain===env.ICE || terrain===env.ROOM ? known??env.engr_at(x,y) : 0;
+ };
+ // canseeself plus the sensing checks in canspotself. Only extrinsic
+ // telepathy reveals the hero while sighted.
+ env.canSpotSelf=(swallowed, hidden)=>{
+   const base = env.display_address_you_uprops(env.u), size = env.sizes["struct prop"];
+   const prop = id => base + id * size;
+   const active = id => env.display_read_prop_intrinsic(prop(id)) || env.display_read_prop_extrinsic(prop(id));
+   const unblocked = id => active(id) && !env.display_read_prop_blocked(prop(id));
+   return Boolean(unblocked(env.BLINDED) || swallowed
+       || ((!unblocked(env.INVIS) || active(env.SEE_INVIS)) && !hidden)
+       || env.display_read_prop_extrinsic(prop(env.TELEPAT)) || active(env.DETECT_MONSTERS));
+ };
+ env.redrawMemory=(redraw, show)=>{
+   const reflect = env.extensionReflection, isok = env.isok;
+   const buffer = env.display_address_instance_globals_g_gbuf(env.gg), stride = env.sizes["gbuf_entry"];
+   /* Only monster glyphs can change appearance with location during this pass. */
+   const map = mapCells(env);
+   const size = env.sizes["struct rm"];
+   for (let x = 1; x < 80; x++) {
+       let cell = map + x * 21 * size;
+       for (let y = 0; y < 21; y++, cell += size) {
+           const glyph = memory().getInt32(cell,true); // struct rm starts with int glyph.
+           const shown = reflect?.(x,y,glyph) ?? glyph;
+           // After cls every destination is blank and every row is already dirty.
+           const source = redraw[shown];
+           if (!redraw.cleared || source === undefined) show(x, y, shown, redraw);
+           else if (isok(x,y) && source) services.heap().copyWithin(buffer + (y * 80 + x) * stride, source, source + stride);
+       }
+   }
+ };
+ env.rememberedTerrain=(lev, glyph, wasLit)=>{
+   const offset = env.GLYPH_CMAP_A_OFF - env.S_ndoor;
+   const corridor = glyph === offset + env.S_litcorr && env.display_read_rm_typ(lev) === env.CORR;
+   const room = glyph === offset + env.S_room && env.display_read_rm_typ(lev) === env.ROOM;
+   if (corridor || room) {
+       const level = env.display_address_dgn_topology_d_rogue_level(env.display_address_instance_globals_saved_d_dungeon_topology(env.svd));
+       const rogue = (env.display_read_d_level_dlevel(level) || env.display_read_d_level_dnum(level))
+           && env.on_level(env.display_address_you_uz(env.u), level);
+       if (rogue ? corridor || !wasLit : !wasLit || (env.display_read_flag_dark_room(env.flags) && env.display_read_instance_flags_wc_color(env.iflags))) {
+           return corridor ? offset + env.S_corr : rogue ? env.GLYPH_CMAP_STONE_OFF : offset + env.S_darkroom;
+       }
+   }
+   return glyph;
+ };
  env.heroDisplayGlyph=()=>heroDisplayGlyph(env);
  env.nativeNamespace=createNativeAddressNamespace(env);
  return env;
@@ -100,18 +149,6 @@ export function callDisplay(services,name,...args){
  }finally{state.services=previous;}
 }
 
-// canseeself plus the sensing checks in canspotself. Only extrinsic
-// telepathy reveals the hero while sighted.
-function canSpotSelf(C, swallowed, hidden) {
-    const base = C.display_address_you_uprops(C.u), size = C.sizes["struct prop"];
-    const prop = id => base + id * size;
-    const active = id => C.display_read_prop_intrinsic(prop(id)) || C.display_read_prop_extrinsic(prop(id));
-    const unblocked = id => active(id) && !C.display_read_prop_blocked(prop(id));
-    return Boolean(unblocked(C.BLINDED) || swallowed
-        || ((!unblocked(C.INVIS) || active(C.SEE_INVIS)) && !hidden)
-        || C.display_read_prop_extrinsic(prop(C.TELEPAT)) || active(C.DETECT_MONSTERS));
-}
-
 export function heroDisplayGlyph(C) {
     const steed = C.display_read_you_usteed(C.u);
     if (steed && C.nativeNamespace.mon_visible(steed))
@@ -135,36 +172,4 @@ export function heroDisplayGlyph(C) {
     return species + (female ? C.GLYPH_MON_FEM_OFF : C.GLYPH_MON_MALE_OFF);
 }
 
-function rememberedTerrain(C, lev, glyph, wasLit) {
-    const offset = C.GLYPH_CMAP_A_OFF - C.S_ndoor;
-    const corridor = glyph === offset + C.S_litcorr && C.display_read_rm_typ(lev) === C.CORR;
-    const room = glyph === offset + C.S_room && C.display_read_rm_typ(lev) === C.ROOM;
-    if (corridor || room) {
-        const level = C.display_address_dgn_topology_d_rogue_level(C.display_address_instance_globals_saved_d_dungeon_topology(C.svd));
-        const rogue = (C.display_read_d_level_dlevel(level) || C.display_read_d_level_dnum(level))
-            && C.on_level(C.display_address_you_uz(C.u), level);
-        if (rogue ? corridor || !wasLit : !wasLit || (C.display_read_flag_dark_room(C.flags) && C.display_read_instance_flags_wc_color(C.iflags))) {
-            return corridor ? offset + C.S_corr : rogue ? C.GLYPH_CMAP_STONE_OFF : offset + C.S_darkroom;
-        }
-    }
-    return glyph;
-}
-
-function redrawMemory(C, redraw, show_glyph) {
-    const reflect = C.extensionReflection, isok = C.isok;
-    const buffer = C.display_address_instance_globals_g_gbuf(C.gg), stride = C.sizes["gbuf_entry"];
-    /* Only monster glyphs can change appearance with location during this pass. */
-    const map = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));
-    const size = C.sizes["struct rm"];
-    for (let x = 1; x < 80; x++) {
-        let cell = map + x * 21 * size;
-        for (let y = 0; y < 21; y++, cell += size) {
-            const glyph = C.readInt32At(cell); // struct rm starts with int glyph.
-            const shown = reflect?.(x,y,glyph) ?? glyph;
-            // After cls every destination is blank and every row is already dirty.
-            const source = redraw[shown];
-            if (!redraw.cleared || source === undefined) show_glyph(x, y, shown, redraw);
-            else if (isok(x,y) && source) C.copy(buffer + (y * 80 + x) * stride, source, stride);
-        }
-    }
-}
+const mapCells = C => C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl));

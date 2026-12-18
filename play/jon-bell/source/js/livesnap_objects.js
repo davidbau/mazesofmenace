@@ -3,9 +3,9 @@
 // migrating objects use the same native bits for arrival. Decode type
 // fields before raw overrides so unusual native values survive a reload.
 import {
-    artifactKey, bitFlags, bitNames, bool, charCode, choice, constant, decode, derived, encode, fields,
-    fieldsOf, flag, historic, int, int64, maskBit, moduleKey, moduleObjectTypeByKey, monsterKey,
-    monsterRef, objChain, objectKey, objectRef, objectType, optionalText, orNull, prefixed, record,
+    artifactKey, bitFlags, setBitKeys, bool, charCode, choice, constant, decode, derived, encode, fields,
+    fieldsWithCodec, flag, numberedIdOrNull, int, int64, maskBit, moduleKey, moduleObjectTypeByKey, monsterKey,
+    monsterRef, objChain, objectKey, objectRef, objectType, optionalText, orNull, prefixedNumber, record,
     species, vocabulary, withFallback,
 } from './livesnap_codecs.js';
 import { levelAt, arrival, MONSTER, restoreMonster } from './livesnap_monsters.js';
@@ -18,7 +18,7 @@ const migrationFlags = bitFlags([
     ['doNotBreak', NH.MIGR_NOBREAK], ['doNotScatter', NH.MIGR_NOSCATTER],
     ['toSpecies', NH.MIGR_TO_SPECIES], ['leftovers', NH.MIGR_LEFTOVERS],
 ]);
-const migrationTraits = bitNames('migrationTrait');
+const migrationTraits = setBitKeys('migrationTrait');
 const migrationLevels = [
     ['destination', '', levelAt('ox', 'oy')],
     ['migrationOrigin', '', levelAt('omigr_from_dnum', 'omigr_from_dlevel')],
@@ -69,7 +69,7 @@ const corpseGender = ['gender', 'spe', {
 const SPECIES_GENDER = [['species', 'corpsenm', monsterKey], corpseGender];
 const speIs = value => ({ wireDefault: false, enc: spe => spe === value, dec: (wire, ctx, obj) => wire ? value : obj.spe | 0 });
 const spe1 = speIs(1);
-// Use the range minimum for a typed field outside 0..7. The comparison
+// Use the range minimum for a onlyForTrapTypes field outside 0..7. The comparison
 // in unmodeledState keeps the original spe, e.g. after a wizard wish.
 const boundedSpe = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: int.dec };
 const tinPreparation = vocabulary.tinPreparation;
@@ -97,7 +97,7 @@ export const OBJECT_STATE_FIELDS = {
     'corpse': SPECIES_GENDER, 'figurine': SPECIES_GENDER,
     'statue': [...SPECIES_GENDER, ['historic', 'spe', maskBit(CORPSTAT_HISTORIC), false]],
     'egg': [['species', 'corpsenm', species, null], ['laidByHero', 'spe', spe1], ['royalJellyUpgraded', 'spe', speIs(2)]],
-    'fruit': speRow('fruit', historic('fruit')),
+    'fruit': speRow('fruit', numberedIdOrNull('fruit')),
     'candy wrapper': speRow('wrapper', withFallback(vocabulary.candyWrapper, 'Apollo')),
     'towel': speRow('wetness', boundedSpe, 0), 'candelabrum': speRow('attachedCandles', boundedSpe, 0), 'stack variant': speRow('stackVariant', boundedSpe, 0),
     'magic lamp': speRow('djinniPresent', spe1), 'venom': speRow('createdByHero', spe1),
@@ -130,16 +130,16 @@ function decodeTypeFields(wire, ctx, obj) {
     else decode(OBJECT_STATE_FIELDS[stateKind], obj, wire, ctx);
 }
 /**
-* spe, usecount and corpsenm values the typed fields of this type cannot carry.
-* Decode the typed fields into a throwaway object to detect leftover values
+* spe, usecount and corpsenm values the onlyForTrapTypes fields of this type cannot carry.
+* Decode the onlyForTrapTypes fields into a throwaway object to detect leftover values
 * that must travel verbatim. Also retain active bits the condition codec left out.
 */
-function unmodeledState(obj, typed, condition, ctx) {
+function unmodeledState(obj, onlyForTrapTypes, condition, ctx) {
     const projected = { otyp: obj.otyp, usecount: 0 };
-    decodeTypeFields(typed, ctx, projected);
+    decodeTypeFields(onlyForTrapTypes, ctx, projected);
     const raw = {};
     const fields = ['spe', 'usecount'];
-    if (typed.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
+    if (onlyForTrapTypes.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
     for (const field of fields)
     if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
     if (obj.otrapped && !condition.hazardActive) raw.otrapped = 1;
@@ -161,7 +161,7 @@ const OBJECT_CONDITION = fields({
     broken: ["obroken", gatedCond(m => m.broken !== 'none', flag), false],
     hazardActive: ["otrapped", gatedCond(m => m.hazard !== 'none', flag), false]
 });
-const formerMonster = historic('monster');
+const formerMonster = numberedIdOrNull('monster');
 const OBJECT_EXTRA = [
     ['givenName', 'oextra.oname', optionalText, null],
     ['attachedMonster', 'oextra.omonst', {
@@ -183,8 +183,8 @@ const OBJECT_EXTRA = [
 const SADDLE = objectKey.dec('saddle');
 const onMap = obj => obj.where === NH.OBJ_FLOOR || obj.where === NH.OBJ_BURIED;
 
-export const OBJECT = fieldsOf(flag, {
-    id: ["o_id", prefixed('object')],
+export const OBJECT = fieldsWithCodec(flag, {
+    id: ["o_id", prefixedNumber('object')],
     placement: ["", placement],
     position: ["", { enc: obj => onMap(obj) ? [obj.ox, obj.oy] : null, dec: (wire, ctx, obj) => { if (wire) [obj.ox, obj.oy] = wire; } }, null],
     quantity: ["quan", int64],
@@ -229,9 +229,9 @@ export const object = {
     enc: (obj, ctx) => {
         const record = encode(OBJECT, obj, ctx);
         const { stateKind } = objectType(obj.otyp);
-        const typed = stateKind === 'tin' ? tin.enc(obj) : encode(OBJECT_STATE_FIELDS[stateKind], obj, ctx);
-        Object.assign(record, typed);
-        record.unmodeledState = unmodeledState(obj, typed, record.condition, ctx);
+        const onlyForTrapTypes = stateKind === 'tin' ? tin.enc(obj) : encode(OBJECT_STATE_FIELDS[stateKind], obj, ctx);
+        Object.assign(record, onlyForTrapTypes);
+        record.unmodeledState = unmodeledState(obj, onlyForTrapTypes, record.condition, ctx);
         return record;
     },
     dec: (wire, ctx, obj) => {

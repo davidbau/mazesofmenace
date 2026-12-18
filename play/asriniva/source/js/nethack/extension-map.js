@@ -1,5 +1,5 @@
 // Runtime map mutations use native terrain, obstruction, vision and display routines.
-import { enumIndex, enumKey, gameGlobals } from './livesnap-state.js';
+import { enumIndex, enumKey, inMap } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { setMapDescription } from './map-descriptions.js';
 
@@ -22,16 +22,13 @@ const terrainFlagBits = {
     fountain:{looted:1,warned:2}, sink:{pudding:1,dishwasher:2,ring:4}
 };
 
-function inBounds(x, y) {
-    return Number.isInteger(x) && x >= 1 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21;
-}
 function checkPosition(x, y) {
-    if (!inBounds(x, y)) throw TypeError('Invalid map coordinate');
+    if (!inMap(x, y)) throw TypeError('Invalid map coordinate');
 }
 
 export function extensionMap(env) {
-    const G = gameGlobals(env), level = G('svl').level, hero = G('u'), vision = G('gv');
-    const call = (name, ...args) => env.resolve(name)(...args);
+    const G = env.globals, level = G.svl.level, hero = G.u, vision = G.gv;
+    const call = env.invoke;
     const visibility = (x, y) => nativeStateFor(env).visibilityState.read(y, x);
     const heroAt = (x, y) => hero.ux === x && hero.uy === y;
 
@@ -39,12 +36,12 @@ export function extensionMap(env) {
         if (vision.vision_full_recalc) call('vision_recalc', 0);
     }
     function wallAt(x, y) {
-        if (!inBounds(x, y)) return false;
+        if (!inMap(x, y)) return false;
         const current = level.locations[x][y].typ;
         return current > stone && current <= lastWall;
     }
     function floatingAt(x, y) {
-        if (hero.uz.dnum !== G('svd').dungeon_topology.d_sokoban_dnum) return false;
+        if (hero.uz.dnum !== G.svd.dungeon_topology.d_sokoban_dnum) return false;
         const installed = env.extensions.installed;
         for (const [id, definition] of installed.definitions) {
             const current = definition.levels[definition.levels.length - hero.uz.dlevel];
@@ -88,7 +85,7 @@ export function extensionMap(env) {
         updateVision();
         const cell = visibility(x, y);
         if (level.locations[x][y].lit || (cell & TEMP_LIT)) return true;
-        const lights = G('gl').light_base;
+        const lights = G.gl.light_base;
         if (!lights || !env.extensionHeroSenses().blind) return false;
 
         // Blind vision computes COULD_SEE but skips the native light pass.
@@ -122,7 +119,7 @@ export function extensionMap(env) {
                 if (obj) call('map_object', obj, 1);
             }
         }
-        for (let trap = G('gf').ftrap; trap; trap = trap.ntrap) {
+        for (let trap = G.gf.ftrap; trap; trap = trap.ntrap) {
             if (trap.tx < x1 || trap.tx > x2 || trap.ty < y1 || trap.ty > y2) continue;
             trap.tseen = 1;
             call('map_trap', Number(trap), 1);

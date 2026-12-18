@@ -224,39 +224,38 @@ export function createExtensionCatalogue(modules = []) {
         },
         selectFromMenu(ids) {
             const selected = new Set(ids);
-            const inOrder = choices.map(idOf).filter(id => selected.has(id));
-            select([...inOrder.filter(id => !enabled.has(id)), ...inOrder.filter(id => enabled.has(id))]);
+            // A new selection wins conflicts. Stable sort keeps catalogue order within each group.
+            select(choices.map(idOf).filter(id => selected.has(id))
+                .sort((a,b) => enabled.has(a) - enabled.has(b)));
         }
     };
 }
 
 export function showExtensionMenu(environment, role) {
-    const catalogue = environment.extensions;
+    const {memory, extensions:catalogue} = environment;
     if (!catalogue?.choices.length) return false;
-    const { memory, ctypes } = environment;
     const shadow = environment.requireGlobal('nomux_buf');
     const screen = memory.HEAPU8.slice(shadow, shadow + 24 * 80 * 4);
-    const display = Number(memory.view.getBigUint64(environment.requireGlobal('ttyDisplay'), true));
-    const field = name => ctypes.locate('struct DisplayDesc', display, name).at;
-    const x = memory.view.getInt16(field('curx'), true), y = memory.view.getInt16(field('cury'), true);
+    const {ttyDisplay} = environment.start('wintty').environment.nativeContext;
+    const {curx, cury} = ttyDisplay;
     environment.resolve('term_clear_screen')();
     const win = role.create_nhwindow(role.NHW_MENU);
     role.start_menu(win, role.MENU_BEHAVE_STANDARD);
-    role.add_menu_str(win, 'Selected extensions are enabled for this game.');
-    role.add_menu_str(win, '');
+    const line = text => role.add_menu_str(win, text);
+    line('Selected extensions are enabled for this game.');
+    line('');
     const identifier = role.anythingLocal();
-    catalogue.choices.forEach((choice, i) => {
+    catalogue.choices.forEach(({name, id, description}, i) => {
         identifier.a_int = i + 1;
         role.add_menu(win, role.nulGlyphInfo(), identifier, i < 26 ? 97 + i : 0, 0,
-            role.ATR_NONE, role.NO_COLOR, choice.name, catalogue.isEnabled(choice.id) ? role.MENU_ITEMFLAGS_SELECTED : 0);
-        let description = choice.description;
+            role.ATR_NONE, role.NO_COLOR, name, catalogue.isEnabled(id) ? role.MENU_ITEMFLAGS_SELECTED : 0);
         while (description.length > 72) {
             const space = description.lastIndexOf(' ', 72);
             const end = space > 0 ? space : 72;
-            role.add_menu_str(win, '    ' + description.slice(0, end));
+            line('    ' + description.slice(0, end));
             description = description.slice(space > 0 ? end + 1 : end);
         }
-        if (description) role.add_menu_str(win, '    ' + description);
+        if (description) line('    ' + description);
     });
     role.end_menu(win, 'Enable which game extensions?');
     const selected = role.menuPointerLocal();
@@ -266,8 +265,7 @@ export function showExtensionMenu(environment, role) {
     if (selected.value) role.free(selected.value);
     role.destroy_nhwindow(win);
     memory.HEAPU8.set(screen, shadow);
-    memory.view.setInt16(field('curx'), x, true);
-    memory.view.setInt16(field('cury'), y, true);
+    Object.assign(ttyDisplay, {curx, cury});
     return true;
 }
 

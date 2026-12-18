@@ -627,28 +627,28 @@ export function mark_corpse_pairs(objchn) {
     const species = Array(invlet_basic + 1).fill(0), ilets = species.slice();
     // Leave unused slots distinct from either gender, including for species zero.
     const male = [];
-    for (let o = objchn; o; o = o.nobj) {
-        if (o.otyp !== _CORPSE_OTYP || !NH.ismnum(o.corpsenm)) continue;
-        const idx = puzzling_index(o.invlet);
-        if (idx < invlet_basic) {
-            species[idx] = o.corpsenm;
-            male[idx] = !!(o.spe & NH.CORPSTAT_MALE);
+    for (let obj = objchn; obj; obj = obj.nobj) {
+        if (obj.otyp !== _CORPSE_OTYP || !NH.ismnum(obj.corpsenm)) continue;
+        const slot = puzzling_index(obj.invlet);
+        if (slot < invlet_basic) {
+            species[slot] = obj.corpsenm;
+            male[slot] = !!(obj.spe & NH.CORPSTAT_MALE);
         }
     }
-    let cnt = 0;
+    let puzzlingPairs = 0;
     // Each pair needs at least one occupied slot. Compare through the
     // full alphabet on the right to keep the species-zero case above.
     for (let i = 0; i < male.length; ++i) {
         for (let k = i + 1; k < invlet_basic; ++k) {
             if (species[k] === species[i] && male[k] !== male[i]) {
-                ++cnt;
+                ++puzzlingPairs;
                 ilets[i] = ilets[k] = 1;
             }
         }
     }
     /* C's gp.puzzling_criteria == 411 is "puzzling_ilets is set" here */
-    (game.gp ||= {}).puzzling_ilets = cnt ? ilets : null;
-    return cnt;
+    (game.gp ||= {}).puzzling_ilets = puzzlingPairs ? ilets : null;
+    return puzzlingPairs;
 }
 
 /* C ref: invent.c:2637 fully_identify_obj(otmp) — the single port is

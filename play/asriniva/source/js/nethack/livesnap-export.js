@@ -9,7 +9,7 @@ import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
 import { levelAddress, readEntities } from './livesnap-entities.js';
-import { refId, snap, delayedShapeChanges,gameGlobals,readRng } from './livesnap-state.js';
+import { refId, snap,readRng } from './livesnap-state.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
@@ -20,7 +20,7 @@ const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
 const partRef=(id,format)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undefined) {
-    const {dnum,dlevel}=gameGlobals(env)('u').uz;
+    const {dnum,dlevel}=env.globals.u.uz;
     const identity=levelAddress(env,dnum,dlevel), {levelId}=identity;
     const level=readCurrentLevel(env,env.livesnapRuleset??defaultRuleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly,emptyEntityExtras});
     const descriptions=readMapDescriptions(env,levelId);
@@ -57,7 +57,7 @@ export function exportLivesnap(program,config,options) {
 
 export function serializeLivesnap(program,config,{inputSequence=0,screen,share}={}) {
     const emptyEntityExtras = [];
-    const env=program.environment,G=gameGlobals(env), f=G('flags');
+    const env=program.environment,G=env.globals, f=G.flags;
     const extensions={};
     function include(key,value) {
         if (value) extensions[key]=value;
@@ -77,17 +77,15 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
             memory.finalRestingPlaces=structuredClone(part.entities.cemetery);
         }
     }
-    const hero=transferHero(env),moves=String(G('svm').moves);
+    const hero=transferHero(env,undefined,data),moves=String(G.svm.moves);
     hero.inventory=data.inventory;
     hero.equipment=data.equipment;
-    const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G('svc').context.ident);
+    const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G.svc.context.ident);
     // Restoring a game file resets the pinned launch clock but retains the character's birthday.
-    const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G('urealtime');
+    const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G.urealtime;
     const instant=seconds=>new Date(Number(seconds)*1000).toISOString().replace('.000Z','Z');
     include(snap.originalBirth,born!==clock.start_timing && {birthDatetime:instant(born)});
-    const history=readHistory(env,extensions,screen);
-    const pending=program.commandState.turn.mvl_change;
-    if(pending)history.pendingDelayedShapeChange=delayedShapeChanges[pending];
+    const history=readHistory(env,extensions,screen,program.commandState.turn);
     const player=transferPlayer(env,G);
     player.gameSeed=String(config.seed);
     const presentation=readPresentation(env,history,screen);
@@ -98,10 +96,10 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(clock.realtime),
             birthDatetime:instant(clock.start_timing)},
-        identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G('svt').timer_id),
-            nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G('gh').hero_seq)}};
+        identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G.svt.timer_id),
+            nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G.gh.hero_seq)}};
     // Retain a preconfigured selection when only parser mode distinguishes Enter from Esc.
-    const options=G('go');
+    const options=G.go;
     const names=env.changedConfigOptions?.(ambiguous && !parsed && !options.opt_from_file ? ambiguous : undefined);
     if (names) {
         const actual=Boolean(env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]);

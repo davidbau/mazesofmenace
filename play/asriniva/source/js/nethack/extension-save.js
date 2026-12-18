@@ -21,7 +21,7 @@ export function attachExtensionSave(env, beforeSave) {
             part instanceof Error ? [id, null, part.message] : [id, part]);
         const inactive = frozen.length ? {frozen, queues:[...env.livesnapQueues]} : undefined;
         const levels = [];
-        const last = env.landmarks ? env.resolve('maxledgerno')() : 0;
+        const last = env.landmarks ? env.invoke('maxledgerno') : 0;
         for (let ledger = 1; ledger <= last; ledger++) {
             const levelId = 'level:' + ledger;
             const data = readMapDescriptions(env, levelId);

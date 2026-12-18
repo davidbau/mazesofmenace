@@ -495,7 +495,10 @@ export function done_in_by(mtmp, how) {
     /* C end.c:284; an extension species' `killer` is the whole name with KILLED_BY_AN */
     g.svk.killer.name = buf;
     const modKiller = ext.mon(mptr?.pmidx)?.killer;
-    if (modKiller) { g.svk.killer.name = modKiller; g.svk.killer.format = KILLED_BY_AN; }
+    if (modKiller) {
+        g.svk.killer.name = modKiller;
+        g.svk.killer.format = KILLED_BY_AN;
+    }
     /* C end.c:286-313 — multireasonbuf holds "m_id:reason" and multi_reason
      * points past the colon; when the killer caused the helplessness, cut the
      * reason at its first space ("paralyzed by a ghoul" -> "paralyzed"). */
@@ -1857,7 +1860,8 @@ const loneStashes = () => ext.stashes().map(({ obj }) => ({ ...obj, nobj: null }
 async function disclose(how, taken) {
     const g = game;
     let c = '\0';
-    if ((g.invent || ext.stashes().some(({ obj }) => obj.cobj)) && !done_stopprint()) {
+    const stashHoldsItems = ext.stashes().some(({ obj }) => obj.cobj);
+    if ((g.invent || stashHoldsItems) && !done_stopprint()) {
         const qbuf = taken
             ? `Do you want to see what you had when you ${(how === QUIT) ? 'quit' : 'died'}?`
             : 'Do you want your possessions identified?';
@@ -2344,9 +2348,9 @@ async function really_done(how) {
             }
         }
         {
+            const stashGold = ext.stashes().reduce((gold, { obj }) => gold + clong(contained_gold(obj, true)), 0n);
             const umoney = clong(clong(money_cnt(g.invent ?? null))
-                                 + clong(hidden_gold(true))
-                                 + ext.stashes().reduce((gold, { obj }) => gold + clong(contained_gold(obj, true)), 0n));
+                                 + clong(hidden_gold(true)) + stashGold);
             g._done_money = umoney;
             let tmp = clong(umoney - clong(g.u?.umoney0));
             if (tmp < 0n) tmp = 0n;

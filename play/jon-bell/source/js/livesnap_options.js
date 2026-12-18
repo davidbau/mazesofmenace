@@ -1,6 +1,6 @@
 // Player identity, time, counters, gameplay options and command bindings.
 import {
-    bool, choice, constant, derived, fields, fieldsOf, int, int64, listOf, mapEntries, members,
+    bool, choice, constant, derived, fields, fieldsWithCodec, int, int64, listOf, mapEntries, members,
     nativeText, orderedSet, record, text, trueByDefault, vocabulary, withDefault, withFallback,
 } from './livesnap_codecs.js';
 import { regcomp } from './posixregex.js';
@@ -33,7 +33,7 @@ export const TIME = fields({
     realTimeSeconds: ["urealtime.realtime", int64]
 });
 const preferredPet = choice([null, 'little dog', 'kitten', 'pony'], [undefined, 'd', 'c', 'h']);
-export const PLAYER = fieldsOf(nativeText, {
+export const PLAYER = fieldsWithCodec(nativeText, {
     name: "plname",
     role: ["flags.initrole", vocabulary.role],
     race: ["flags.initrace", vocabulary.race],
@@ -140,7 +140,7 @@ const commandAutocompletions = orderedSet({
     },
 }, '_livesnapAutocompleteOrder', row => row.command);
 
-export const GAMEPLAY_FLAGS = fieldsOf(bool, {
+export const GAMEPLAY_FLAGS = fieldsWithCodec(bool, {
     acoustics: ["flags.acoustics", trueByDefault],
     autoDig: "flags.autodig",
     autoQuiver: "flags.autoquiver",
@@ -166,7 +166,6 @@ export const GAMEPLAY_FLAGS = fieldsOf(bool, {
     pickupThrown: ["flags.pickup_thrown", trueByDefault],
     pushOldWeapon: "flags.pushweapon",
     quickFarsight: "flags.quick_farsight",
-    restOnSpace: "flags.rest_on_space",
     safePet: ["flags.safe_dog", trueByDefault],
     safeWait: ["flags.safe_wait", trueByDefault],
     armorStatus: "flags.armorstatus",
@@ -235,5 +234,6 @@ export const GAMEPLAY_FLAGS = fieldsOf(bool, {
     autopickupExceptions: ["apelist", listOf(record(AUTOPICKUP_EXCEPTION), { emptyAsNull: true }), []],
     messageRules: ["msgtypes", listOf(messageRule), []],
     commandBindings: ["", commandBindings, []],
-    commandAutocompletions: ["", commandAutocompletions, []]
+    commandAutocompletions: ["", commandAutocompletions, []],
+    restOnSpace: "flags.rest_on_space",
 });

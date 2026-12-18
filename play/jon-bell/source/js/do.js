@@ -2115,31 +2115,8 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
      * skipped, so purge_monsters survives the level change. */
     /* API.md Section 2, level.stashState — endgame retention (cant_go_back):
      * preserve each branch stash container on migrating_objs before non-endgame levels drop. */
-    if (newdungeon && In_endgame(newlevel)) {
-        for (const { obj, level, owner, field, current } of ext.stashes()) {
-            if (field === 'migrating_objs') continue;
-            const stop = (item) => {
-                obj_stop_timers(item);
-                if (!current && Array.isArray(owner?.timers))
-                    owner.timers = owner.timers.filter((t) => t.arg?.a_obj !== item && t.arg?.a_uint !== item.o_id);
-                item.timed = 0;
-                for (let c = item.cobj; c; c = c.nobj) stop(c);
-            };
-            stop(obj);
-            maybe_reset_pick(obj);
-            obj.no_charge = 0;
-            if (current) obj_extract_self(obj);
-            else {
-                // The inactive level is about to be discarded. Unlink
-                // the stash from its owner without touching the live grid.
-                extract_nobj(obj, owner, field);
-                obj.nexthere = null;
-            }
-            add_to_migration(obj);
-            Object.assign(obj, { ox: level.dnum, oy: level.dlevel, owornmask: NH.MIGR_RANDOM,
-                omigr_from_dnum: level.dnum, omigr_from_dlevel: level.dlevel });
-        }
-    }
+    if (newdungeon && In_endgame(newlevel))
+        migrate_stashes_to_endgame();
     await savelev(oldLedger, !!((newdungeon && In_endgame(newlevel)) || leavingTutorial));
     // C do.c:1658-1661: retain unreachable overview records for disclosure.
     if ((newdungeon && In_endgame(newlevel)) || leavingTutorial) {
@@ -2931,7 +2908,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     try { tty_repaint(-1); } finally { g._docrtMapAfterBot = false; }
     g._prevLevelFlushFrame = null;
     if (g._plineFlushFrames) {
-        g._plineFlushFrames = g._plineFlushFrames.filter(f => f.level === g.level);
+        g._plineFlushFrames = g._plineFlushFrames.filter(frame => frame.level === g.level);
         if (!g._plineFlushFrames.length) g._plineFlushFrames = null;
     }
     if (g.gt) g.gt.tmp_anything = null;
@@ -3226,6 +3203,32 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     if (!g.program_state?.gameover && !g._pendingDeath)
         await ext.hook('level_travel', { from: oldUz, new_level: newLevel,
             to: { dnum: u.uz.dnum, dlevel: u.uz.dlevel, x: u.ux, y: u.uy } });
+}
+
+function migrate_stashes_to_endgame() {
+    for (const { obj, level, owner, field, current } of ext.stashes()) {
+        if (field === 'migrating_objs') continue;
+        const stopTimers = (item) => {
+            obj_stop_timers(item);
+            if (!current && Array.isArray(owner?.timers))
+                owner.timers = owner.timers.filter((timer) => timer.arg?.a_obj !== item && timer.arg?.a_uint !== item.o_id);
+            item.timed = 0;
+            for (let child = item.cobj; child; child = child.nobj) stopTimers(child);
+        };
+        stopTimers(obj);
+        maybe_reset_pick(obj);
+        obj.no_charge = 0;
+        if (current) obj_extract_self(obj);
+        else {
+            // The inactive level is about to be discarded. Unlink
+            // the stash from its owner without touching the live grid.
+            extract_nobj(obj, owner, field);
+            obj.nexthere = null;
+        }
+        add_to_migration(obj);
+        Object.assign(obj, { ox: level.dnum, oy: level.dlevel, owornmask: NH.MIGR_RANDOM,
+            omigr_from_dnum: level.dnum, omigr_from_dlevel: level.dlevel });
+    }
 }
 
 /* give a message when entering a Gehennom level other than the Valley;

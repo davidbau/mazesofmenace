@@ -243,8 +243,7 @@ export async function getlev(lev, restoreFloor = null) {
     rest_rooms(g.level);
     restdamage_reverse(g.level, g.program_state?.reading_bonesfile
         ? (g.moves | 0) - (snap.omoves | 0) : 0);
-    const { stairs: stairsInSavedOrder, ftrap: trapsInSavedOrder } = snap;
-    g.stairs = stairsInSavedOrder;
+    g.stairs = snap.stairs;
     g.fmon = snap.fmon;
     restmonchn_data(g.fmon);
     for (let mon = g.fmon; mon; mon = mon.nmon)
@@ -260,7 +259,7 @@ export async function getlev(lev, restoreFloor = null) {
      * its objects' bypass bit cleared by restobjchn(). */
     restobjchn_clear_level_bypass(g.fmon, g.fobj, g.level?.buriedobjlist,
                                   g.billobjs, (g.moves | 0) - (snap.omoves | 0));
-    g.ftrap = trapsInSavedOrder;
+    g.ftrap = snap.ftrap;
     g.updest = snap.updest;
     g.dndest = snap.dndest;
     g.made_branch = snap.made_branch;
@@ -375,8 +374,7 @@ export async function getlev(lev, restoreFloor = null) {
             await hide_monst(mtmp);
     }
     await bubbles_rest_snapshot(snap.bubbles);
-    const zonesInSavedOrder = snap.exclusion_zones ?? [];
-    g.exclusion_zones = zonesInSavedOrder;
+    g.exclusion_zones = snap.exclusion_zones ?? [];
 
     /* C restore.c:1230-1291 — a bones level's stairs and portals are the dead
      * hero's; re-aim them at this game's dungeon. */
@@ -424,7 +422,7 @@ export async function getlev(lev, restoreFloor = null) {
             }
         }
     }
-    g.level_status.loading = 0, g.level_status.ready = 1;
+    Object.assign(g.level_status, { loading: 0, ready: 1 });
     g.program_state.in_getlev = 0;
 }
 
@@ -806,7 +804,7 @@ export async function dorecover(save) {
         rest_rooms(snap.level);
         /* its rest_engravings() stamps every engraving with the restored
          * svm.moves (engrave.c:1639), and restlevelfile() saves that back */
-        for (const ep of snap.engravings?.values() ?? []) ep.engr_time = g.moves;
+        for (const engr of snap.engravings?.values() ?? []) engr.engr_time = g.moves;
         /* that getlev()'s restobjchn reads (restore.c:281-282) clear this
          * snapshot's bypass bits before restlevelfile() writes it back */
         restobjchn_clear_level_bypass(snap.fmon, snap.fobj,
@@ -870,7 +868,7 @@ export async function dorecover(save) {
         await restore_cham(mon);
     }
     await bubbles_rest_snapshot(save.state.__bubbles);
-    g.level_status.loading = 0, g.level_status.ready = 1;
+    Object.assign(g.level_status, { loading: 0, ready: 1 });
     g.program_state.in_getlev = 0;
     g.program_state.something_worth_saving = 1;
     // C restore.c:905-908: initialize this process's graphics and rank width.

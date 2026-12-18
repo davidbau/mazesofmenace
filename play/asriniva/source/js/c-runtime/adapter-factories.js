@@ -725,7 +725,9 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
                 };
                 fieldViews.set(metadata, bucket);
             }
-            const { kind, index, f } = metadata, accessor = {
+            // A fixed record of addressable scalars can reuse cells even across nested calls.
+            const { kind, index, f } = metadata, accessor = name === services.directRecord
+                ? env.cell(services[addressName](kind, at, index), f.canonical) : {
                 get address() {
                     return convert(services[addressName](kind, at, index));
                 },

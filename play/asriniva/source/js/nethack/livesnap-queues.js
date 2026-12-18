@@ -1,4 +1,4 @@
-import { refId, entityLink, lookup, signed64, writeList, recordViews, snap, invalid, gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
+import { refId, entityLink, onMap, sameJson, lookup, signed64, writeList, snap, invalid,enumKey,enumIndex,enums } from './livesnap-state.js';
 import lightAbi from './light-abi.json' with { type: 'json' };
 
 const maxTimerId = 0xffffffffffffffffn;
@@ -52,22 +52,11 @@ export function validateQueues(parts, levels, currentLevel) {
     const aliases=global.extensions?.[snap.timerIds];
     const next=BigInt(global.identity.nextTimer);
     if(next<0n || next>maxTimerId)invalid('timer allocation counter');
-    // Bones keep the previous game’s timer IDs and do not advance this game’s allocation counter.
-    if(aliases!==undefined && (!aliases || typeof aliases!=='object' || Array.isArray(aliases)
-        || !Object.keys(aliases).length || Object.keys(aliases).some(id=>!remaining.has(id))))
-        invalid('timer identity aliases');
-    let candidate=maxTimerId;
+    const decoded=aliases===undefined ? undefined : [];
     for(const id of global.scheduler.timerQueue??[]){
         const timer=timers[id];
         if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxTimerId)
             invalid('timer identity or queue entry '+id);
-        if(aliases && Object.hasOwn(aliases,id)){
-            const native=aliases[id];
-            while(Object.hasOwn(timers,'timer:'+candidate) && !Object.hasOwn(aliases,'timer:'+candidate))candidate--;
-            if(id!=='timer:'+candidate-- || typeof native!=='string' || !Object.hasOwn(timers,native)
-                || Object.hasOwn(aliases,native) || remaining.has(native))
-                invalid('timer identity alias '+id);
-        }
         if(!signed64(timer.deadline))invalid('timer deadline for '+id);
         if(enums.timerAction.find(row=>row.key===timer.action)?.targetKind!==timer.kind)
             invalid('timer action for '+id);
@@ -79,12 +68,25 @@ export function validateQueues(parts, levels, currentLevel) {
             if(!object || object.placement.kind==='deleted')invalid('timer object for '+id);
             counts.set(object,(counts.get(object)??0)+1);
         }else{
+            if(!onMap(timer.target.position))invalid('timer position '+id);
             owner=parts[timer.target.level];
             if(!batches.has(timer.target.level))invalid('timer level for '+id);
         }
-        batch(owner,'timer').timers.push(aliases?.[id]?{...timer,id:aliases[id]}:timer);
+        const native=aliases?.[id];
+        if(native!==undefined && (typeof native!=='string' || !Object.hasOwn(timers,native)))
+            invalid('timer identity alias '+id);
+        const entry=native===undefined ? timer : {...timer,id:native};
+        decoded?.push(entry);
+        batch(owner,'timer').timers.push(entry);
     }
     if(remaining.size)invalid('timer missing from queue');
+    if(decoded){
+        // Re-encode in wire order, before splitting active and inactive queues for play.
+        const copy={entities:{},scheduler:{},extensions:{}};
+        collectTimers(copy,[{timers:decoded}]);
+        if(!sameJson(copy.extensions[snap.timerIds],aliases) ||
+            !sameJson(copy.scheduler.timerQueue,global.scheduler.timerQueue))invalid('timer identity aliases');
+    }
     const lights=new Map();
     for(const part of [global,...levels]){
         lights.set(part,new Set());
@@ -126,7 +128,7 @@ export function validateQueues(parts, levels, currentLevel) {
 // updating the current view. Copy its active rows and bounds, never pointers.
 export function undoLightState(env, saved) {
     const fields = [];
-    const G=gameGlobals(env), v=G('gv'), {view,buffer}=env.memory;
+    const G=env.globals, v=G.gv, {view,buffer}=env.memory;
     const first=view.getBigUint64(Number(v.viz_array),true);
     let i=0;
     // Pack the contiguous 80-byte rows in the same units as the light fields.
@@ -138,7 +140,7 @@ export function undoLightState(env, saved) {
     }
     if(saved)v.vision_full_recalc=saved[i++];
     else fields.push(v.vision_full_recalc);
-    for(let p=G('gl').light_base;p;p=p.next){
+    for(let p=G.gl.light_base;p;p=p.next){
         if(saved){p.x=saved[i++];p.y=saved[i++];p.flags=saved[i++];}
         else fields.push(p.x,p.y,p.flags);
     }
@@ -147,27 +149,22 @@ export function undoLightState(env, saved) {
 }
 
 export function readQueues(env,levelId,data,levelOnly) {
-    const G=gameGlobals(env),V=recordViews(env),timers=[],lights=[];
+    const G=env.globals,V=env.views,timers=[],lights=[];
     const objectId=ptr=>'object:'+V.record('struct obj',env.address(ptr)).o_id;
-    function owner(kind,id){
-        if(data.levelEntities[kind]?.[id])return levelId;
-        if(levelOnly||data.globalEntities[kind]?.[id])return '';
-        throw Error('Missing owner of '+id);
-    }
-    for(let p=G('gt').timer_base;p;p=p.next){
+    for(let p=G.gt.timer_base;p;p=p.next){
         const kind=enumKey('timerKind',p.kind), id='timer:'+p.tid;
         let target;
         if(kind==='level'){
             const packed=p.arg.a_long;
             target={level:levelId,position:[Number((packed>>16n)&65535n),Number(packed&65535n)]};
         } else {
-            const oid=objectId(p.arg.a_void),part=owner('objects',oid);
+            const oid=objectId(p.arg.a_void),part=data.owner('objects',oid);
             if(levelOnly&&!part)continue;
             target=entityLink('objects',oid,part);
         }
         timers.push({id,kind,deadline:String(p.timeout),action:enumKey('timerAction',p.func_index),target});
     }
-    for(let p=G('gl').light_base;p;p=p.next){
+    for(let p=G.gl.light_base;p;p=p.next){
         let kind,actor;
         if(p.type===1){
             kind='objects';
@@ -175,9 +172,9 @@ export function readQueues(env,levelId,data,levelOnly) {
         } else if(p.type===2){
             const mon=V.record('struct monst',env.address(p.id.a_void));
             kind='monsters';
-            if(mon.address!==G('gy').youmonst.address)actor='monster:'+mon.m_id;
+            if(mon.address!==G.gy.youmonst.address)actor='monster:'+mon.m_id;
         } else throw Error('Unsupported persistent light kind '+p.type);
-        const part=actor?owner(kind,actor):'',id='light:'+(actor??'hero');
+        const part=actor?data.owner(kind,actor):'',id='light:'+(actor??'hero');
         if(levelOnly&&!part)continue;
         const pool=part?data.levelEntities:data.globalEntities;
         (pool.lightSources??={})[id]={id,radius:p.range,...actor?{target:entityLink(kind,actor)}:{heroAttached:true}};
@@ -188,19 +185,19 @@ export function readQueues(env,levelId,data,levelOnly) {
 }
 
 export function installQueues(env,global,level,actors,{timers,lights}) {
-    const G=gameGlobals(env),views=recordViews(env);
-    G('gt').timer_base=writeList(views,'struct fe',timers,(p,t)=>{
+    const G=env.globals,views=env.views;
+    G.gt.timer_base=writeList(views,'struct fe',timers,(p,t)=>{
         p.tid=BigInt(t.id.slice(6));p.timeout=BigInt(t.deadline);p.kind=enumIndex('timerKind',t.kind);p.func_index=enumIndex('timerAction',t.action);
         if(t.kind==='level')p.arg.a_long=(BigInt(t.target.position[0])<<16n)|BigInt(t.target.position[1]);
         else {
             p.arg.a_void=lookup(actors.objects,refId(t.target)).address;
         }
     });
-    G('gl').light_base=writeList(views,'struct ls_t',lights,(p,ref)=>{
+    G.gl.light_base=writeList(views,'struct ls_t',lights,(p,ref)=>{
         const [scope,id]=ref.$ref.split('#/entities/lightSources/');
         const light=(scope?level:global).entities.lightSources[id];
         const mon=light.heroAttached||light.target.$ref.includes('/monsters/');
-        const actor=light.heroAttached?G('gy').youmonst:lookup(mon?actors.monsters:actors.objects,refId(light.target));
+        const actor=light.heroAttached?G.gy.youmonst:lookup(mon?actors.monsters:actors.objects,refId(light.target));
         p.type=mon?2:1;p.id.a_void=actor.address;p.range=light.radius;
         const coord=name=>env.ctypes.fieldAddress('struct ls_t',p.address,name);
         env.resolve(mon?'get_mon_location':'get_obj_location')(actor.address,coord('x'),coord('y'),0);

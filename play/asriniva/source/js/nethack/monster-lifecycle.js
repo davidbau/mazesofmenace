@@ -1,4 +1,3 @@
-import { gameGlobals } from './livesnap-state.js';
 import { queueMonsterTerrain, applyMonsterTerrain } from '../ported/monster-terrain.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 import { createNativeMonEntries } from './native/mon-entries.js';
@@ -159,7 +158,7 @@ export function enableMonsterLifecycle(environment, layouts) {
         }
         return context;
     };
-    const G = gameGlobals(environment), gp = G('gp'), gg = G('gg');
+    const G = environment.globals, gp = G.gp, gg = G.gg;
     // The tutorial backs up the hero and inventory, but pets stay live.
     nativeState.updateTutorialPet = (mon, replacement = 0) => {
         if (!gg.gmst_stored) return;

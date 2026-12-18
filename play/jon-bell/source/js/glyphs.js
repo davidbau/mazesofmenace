@@ -40,8 +40,8 @@ export const glyphmap = Array.from({ length: MAX_GLYPH }, () => ({
 // WIRE_PENDING: port-gen-clear_all_glyphmap_colors-001
 // Share settled maps; packed colors avoid retaining thousands of row objects
 // when C's deferred object-description shuffle changes a subset of glyphs.
-let m = null, dirty = true;
-export function dirty_glyphmap() { dirty = true; }
+let savedCustomizations = null, glyphmapDirty = true;
+export function dirty_glyphmap() { glyphmapDirty = true; }
 export function clear_all_glyphmap_colors() {
     dirty_glyphmap();
     for (let glyph = 0; glyph < MAX_GLYPH; ++glyph) {
@@ -448,7 +448,7 @@ function zero_symset_customization() {
 }
 
 
-let ids;
+let glyphIndexById;
 export function apply_customizations(which_set, docustomize) {
     if (!Array.isArray(gs.sym_customizations)) {
         gs.sym_customizations = Array.from({ length: NUM_GRAPHICS + 1 }, () =>
@@ -491,17 +491,18 @@ export function apply_customizations(which_set, docustomize) {
         }
     }
     // Named-set deviations apply after native definitions; p tags portable UTF8.
-    const f = game.iflags, s = gs.symset[which_set];
-    for (const r of game[which_set ? '_rogueCustomGlyphOverrides' : '_primaryCustomGlyphOverrides'] || []) {
-        if (r.symbolSet !== s.name) continue;
-        ids ||= new Map(glyphid_table().map((g, i) => [g.id?.toLowerCase(), i]));
-        const g = glyphmap[ids.get(r.glyph)];
+    const { iflags } = game, symset = gs.symset[which_set];
+    const overrides = game[which_set ? '_rogueCustomGlyphOverrides' : '_primaryCustomGlyphOverrides'] || [];
+    for (const override of overrides) {
+        if (override.symbolSet !== symset.name) continue;
+        glyphIndexById ||= new Map(glyphid_table().map((entry, index) => [entry.id?.toLowerCase(), index]));
+        const glyph = glyphmap[glyphIndexById.get(override.glyph)];
         at_least_one = true;
-        if (do_colors && f.customcolors && r.color)
-            set_map_customcolor(g, rgbstr_to_int32(r.color));
-        if (do_symbols && f.customsymbols && s.handling === H_UTF8 && r.codePoint) {
-            set_map_u(g, r.codePoint, String.fromCodePoint(r.codePoint));
-            g.u.p = 1;
+        if (do_colors && iflags.customcolors && override.color)
+            set_map_customcolor(glyph, rgbstr_to_int32(override.color));
+        if (do_symbols && iflags.customsymbols && symset.handling === H_UTF8 && override.codePoint) {
+            set_map_u(glyph, override.codePoint, String.fromCodePoint(override.codePoint));
+            glyph.u.p = 1;
         }
     }
     dirty_glyphmap();
@@ -652,26 +653,26 @@ export function mutable_customizations() {
 }
 stateRoot(() => {
     stateShared(gs.sym_customizations);
-    if (dirty) {
-        const c = Int32Array.from(glyphmap.flatMap(g => [g.customcolor, g.color256idx]));
-        const u = glyphmap.flatMap((g, i) => g.u ? [[i, { ...g.u }]] : []);
-        if (!c.every((c, i) => c === m?.c[i])
-            || JSON.stringify(u) !== JSON.stringify(m?.u))
-            m = { [IMMUTABLE]: true, c, u };
-        dirty = false;
+    if (glyphmapDirty) {
+        const colors = Int32Array.from(glyphmap.flatMap(glyph => [glyph.customcolor, glyph.color256idx]));
+        const unicode = glyphmap.flatMap((glyph, index) => glyph.u ? [[index, { ...glyph.u }]] : []);
+        if (!colors.every((color, i) => color === savedCustomizations?.colors[i])
+            || JSON.stringify(unicode) !== JSON.stringify(savedCustomizations?.unicode))
+            savedCustomizations = { [IMMUTABLE]: true, colors, unicode };
+        glyphmapDirty = false;
     }
-    return [m, colornag, glyphnag];
-}, ([s, cn, gn]) => {
-    colornag = cn; glyphnag = gn;
-    if (s === m && !dirty) return;
-    dirty = false;
-    glyphmap.forEach((g, i) => {
-        g.customcolor = s.c[2*i];
-        g.color256idx = s.c[2*i+1];
-        g.u = null;
+    return [savedCustomizations, colornag, glyphnag];
+}, ([saved, savedColornag, savedGlyphnag]) => {
+    colornag = savedColornag; glyphnag = savedGlyphnag;
+    if (saved === savedCustomizations && !glyphmapDirty) return;
+    glyphmapDirty = false;
+    glyphmap.forEach((glyph, index) => {
+        glyph.customcolor = saved.colors[2 * index];
+        glyph.color256idx = saved.colors[2 * index + 1];
+        glyph.u = null;
     });
-    for (const [i, u] of s.u) glyphmap[i].u = { ...u };
-    m = s;
+    for (const [index, unicode] of saved.unicode) glyphmap[index].u = { ...unicode };
+    savedCustomizations = saved;
 });
 function to_custom_symset_entry_callback(glyph, findwhat) {
     const idx = gs.symset_which_set | 0;

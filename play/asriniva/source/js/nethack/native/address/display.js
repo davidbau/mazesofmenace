@@ -439,7 +439,7 @@ function unmap_object(x,y)
  *
  * Internal to display.c, this is a #define for speed.
  */
-function map_location(x,y,show)
+function map_location(x,y,show, engraving = undefined)
 {
     x=C.i16(x);
     y=C.i16(y);
@@ -453,16 +453,11 @@ function map_location(x,y,show)
             map_object(obj,show);
         } else if(Number(!!(Number(!!(((trap=C.t_at(x,y)))&&C.i32(R147(trap))))&&Number(!((Number(!!(Number(!!((Number(!!(C.i32(C.is_pool(x,y))&&Number(!((R169(C.u)))))))||(Number(C.i32(C.display_read_rm_typ((C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl))+Number(x)*(C.sizes["struct rm"]*21))+Number(y)*C.sizes["struct rm"]))==C.LAVAPOOL))))||(Number(C.i32(C.display_read_rm_typ((C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl))+Number(x)*(C.sizes["struct rm"]*21))+Number(y)*C.sizes["struct rm"]))==C.LAVAWALL)))))))))) {
             map_trap(trap,show);
+        } else if ((ml_ep = C.floorEngraving(x, y, engraving)) && R28(ml_ep)
+            && !(C.is_pool(x, y) && !R169(C.u))) {
+            map_engraving(ml_ep,show);
         } else {
-            const cellSize = C.sizes["struct rm"];
-            const lev = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl))
-                + (x * 21 + y) * cellSize;
-            const terrain = C.display_read_rm_typ(lev);
-            if ((terrain === C.CORR || terrain === C.ICE || terrain === C.ROOM)
-                && (ml_ep = C.engr_at(x, y)) && R28(ml_ep)
-                && !(C.is_pool(x, y) && !R169(C.u)))
-                map_engraving(ml_ep, show);
-            else map_background(x, y, show);
+            map_background(x,y,show);
         }
         C.update_lastseentyp(x,y);
         if(Number(!!(Number(!!(show&&Number(!((Number(!!((Number(!!(C.display_read_prop_intrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||C.display_read_prop_extrinsic(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(C.display_read_prop_blocked(C.display_address_you_uprops(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))))))&&Number(((_ml_reg=C.visible_region_at(x,y)))!=0)))) C.show_region(_ml_reg,x,y);
@@ -786,7 +781,7 @@ function feel_location(x,y)
         }
     } else {
         if(Number(!!(Number(((ep=C.engr_at(x,y)))!=0)&&C.i32(C.engr_can_be_felt(ep))))) (W28(ep,C.u32(1)));
-        map_location(x, y, 1);
+        map_location(x, y, 1, ep);
         if((Number(C.global("uball").value!=0))) {
             /*
              * A ball or chain is only felt if it is first on the object
@@ -901,7 +896,7 @@ function newsym(x,y)
             /* update map information for <u.ux,u.uy> (remembered topology
                and object/known trap/terrain glyph) but only display it if
                hero can't see him/herself, then show self if appropriate */
-            map_location(x, y, Number(!see_self));
+            map_location(x, y, Number(!see_self), ep);
             if(see_self) show_glyph(x, y, C.heroDisplayGlyph());
         } else {
             let show=(C.i8(0));
@@ -913,7 +908,7 @@ function newsym(x,y)
                     /* if monster is in a physical trap, you see trap too */
                     if(Number(!!(Number(!!(Number(tt==C.BEAR_TRAP)||(Number(!!(Number((tt)==C.PIT)||Number((tt)==C.SPIKED_PIT))))))||Number(tt==C.WEB)))) (W147(trap,C.u32(1)));
                 }
-                map_location(x, y, show);
+                map_location(x, y, show, ep);
                 /* map under the monster */
                 /* also gets rid of any invisibility glyph */
                 display_monster(x,y,mon,(see_it?1:2),worm_tail);
@@ -922,7 +917,7 @@ function newsym(x,y)
             } else if((Number((C.display_read_rm_glyph(lev))==C.GLYPH_INVIS_OFF))) {
                 map_invisible(x,y);
             } else {
-                map_location(x, y, 1);
+                map_location(x, y, 1, ep);
                 /* map the location */
             }
         }

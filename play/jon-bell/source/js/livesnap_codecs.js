@@ -48,10 +48,10 @@ export function fields(declarations, decodeFirst = []) {
 
 // A table can share one scalar codec without repeating it in every row.
 // Strings are native paths; tuples still declare exceptions and wire defaults.
-export const fieldsOf = (codec, declarations, decodeFirst) => fields(
+export const fieldsWithCodec = (codec, declarations, decodeFirst) => fields(
     mapEntries(Object.entries(declarations), ([wire, row]) =>
         [wire, typeof row === 'string' ? [row, codec] : row]), decodeFirst);
-export const recordOf = (codec, declarations, make) => record(fieldsOf(codec, declarations), make);
+export const recordWithCodec = (codec, declarations, make) => record(fieldsWithCodec(codec, declarations), make);
 
 // Most rows name a direct field; avoid allocating a path array for each entity.
 function readPath(owner, path) {
@@ -163,7 +163,7 @@ export const coord = (x = 'x', y = 'y') => ({
 /** A {x, y} object of its own. */
 export const point = { enc: coord().enc, dec: wire => ({ x: wire[0], y: wire[1] }) };
 // For exclusive states, the first matching bit in declaration order wins.
-export const firstFlag = (bits, fallback) => ({
+export const firstSetBitName = (bits, fallback) => ({
     enc: mask => Object.keys(bits).find(name => mask & bits[name]) ?? fallback,
     dec: name => bits[name] ?? 0,
 });
@@ -190,7 +190,7 @@ export const countedList = (list, count, item, { setCount = false, pad = 0, empt
     },
 });
 /** A field on the row owner mirrored at a second path rooted at the game. */
-export const dualSync = (ownerPath, gamePath, codec) => ({
+export const syncedWithGame = (ownerPath, gamePath, codec) => ({
     enc: (owner, ctx) => codec.enc(readPath(owner, ownerPath) || readPath(ctx.game, gamePath), ctx),
     dec: (wire, ctx, owner) => { const value = codec.dec(wire, ctx); writePath(owner, ownerPath, value); writePath(ctx.game, gamePath, value); },
 });
@@ -401,7 +401,7 @@ export const objectSlot = {
     dec: wire => objectKey.toValue.get(wire) ?? looks.toValue.get(wire),
 };
 /** The keys of the set bits of a mask, in registry order. */
-export const bitNames = name => {
+export const setBitKeys = name => {
     const entries = [...vocabulary[name].toValue];
     return {
         enc: value => entries.filter(([, bit]) => value & bit).map(([key]) => key),
@@ -413,7 +413,7 @@ export const bitNames = name => {
 /** A dungeon's name in a record: a branch a module replaces keeps Sokoban's (FIELDS.md 4.1.1). */
 export const dungeonName = dnum => ext.branch() && dnum === game.sokoban_dnum ? 'Sokoban' : game.dungeons[dnum].dname;
 /** A numeric id formatted as "<prefix>:<n>". */
-export const prefixed = p => ({ enc: value => `${p}:${value}`, dec: wire => Number(wire.slice(p.length + 1)) });
+export const prefixedNumber = p => ({ enc: value => `${p}:${value}`, dec: wire => Number(wire.slice(p.length + 1)) });
 /** A coordinate-derived id "<prefix>:<x>:<y>" (discarded on decode; position holds x/y). */
 export const coordId = (p, x, y) => derived(owner => `${p}:${owner[x]}:${owner[y]}`);
 /** A d_level; a level that was never set (dlevel 0) is null. */
@@ -426,7 +426,7 @@ export function ledgerLevel(ledger) {
     return { dnum, dlevel: ledger - game.dungeons[dnum].ledger_start };
 }
 /** A plain "<kind>:<number>" identity. Zero means null. */
-export const historic = kind => orNull(prefixed(kind), 0);
+export const numberedIdOrNull = kind => orNull(prefixedNumber(kind), 0);
 /**
 * A JSON Pointer `$ref` to an object or monster record (FIELDS.md 0 & 3.1).
 * Export writes `#/entities/<kind>s/<id>` within the same part (`ctx.part`), or

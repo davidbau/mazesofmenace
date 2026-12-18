@@ -27,6 +27,10 @@ import { ext_configure, ExtensionError, captureState, applyState, resetState, st
 import { UndoHistory, historyRequested, clearHistoryRequest } from './js/undo.js';
 
 const ROWS = 24, COLS = 80, KIT_RUN_MIN = 5;
+// The canonical PRNG log entries an observation reports (README, `rng`). The
+// engine logs rn1 as its inner rn2, d(n,x) as one roll, and rne/rnl/rnz
+// after their inner draws; display-only draws (rn2_on_display_rng) are
+// never logged. Anything else in the log is a trace annotation.
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
 const CSI = /\x1b\[([\d;]*)(.)/y;
 const SGR_ATTR = { 1: 2, 4: 4, 7: 1 }; // bold, underline, inverse
@@ -223,7 +227,7 @@ class Session {
         this.display = this.nhGame._pendingDisplay = display;
         // Even an imported session starts with zero moves. Its first
         // command observation becomes point zero, with the saved options.
-        this.history = new UndoHistory(config.historyLimit);
+        this.history = new UndoHistory(config.historyLimit);   // 1..250 moves, default 100
         this.rngSeen = 0;
         this.ended = false;
     }
@@ -379,8 +383,11 @@ class Session {
     async step(key) {
         if (liveSession !== this) throw new Error('phase2-adapter: this session is closed');
         const { history } = this;
+        // Once the game reaches phase 'terminal', keys (^Z included) do nothing.
         if (this.ended || String(key) === '') return this.observe();
         const code = String(key).charCodeAt(0) & 0xff;
+        // ^Z (or ^Y with number_pad:-1) at a boundary, with any count typed
+        // before it, undoes without reaching the game.
         const undoMoves = history.rawUndoMoves(code);
         let observation;
         if (undoMoves) {
@@ -409,6 +416,8 @@ class Session {
         return record;
     }
 
+    // Leave no module-level state behind: the next createSession or
+    // importLivesnap in this process starts from the pristine game roots.
     async close() {
         if (liveSession !== this) return;
         liveSession = null;
@@ -439,6 +448,10 @@ async function openSession(config, context, record = null) {
 export const createSession = (config, context = {}) =>
     openSession(config, context);
 
+// Refuse an incompatible record before closing the live session: each of
+// its config.jsModules must be configured, in the same order and with the
+// same bytes (modules it leaves out stay listed but disabled), and its other
+// launch settings must match (config.historyLimit is never saved).
 export async function importLivesnap(record, config = record?.config, context = {}) {
     (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
     return openSession(config, context, record);

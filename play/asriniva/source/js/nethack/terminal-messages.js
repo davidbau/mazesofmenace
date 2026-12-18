@@ -115,9 +115,9 @@ export function enableTerminalMessages(environment, layouts) {
                 const converted = values.map((v, i) => args[i](v));
                 if (name === 'tty_yn_function' && environment.lineInputExhausted && !environment.promptAnswer && converted[1]) {
                     const choices = memory.readString(converted[1]);
-                    if (context.program_state.gameover && ['ynq', 'ynaq'].includes(choices)) answer = 'y';
-                    else if (converted[2] === 110 && choices === 'yn') answer = 'n';
-                    environment.promptAnswer = answer;
+                    if ((choices === 'yn' && converted[2] === 110) ||
+                        (context.program_state.gameover && ['ynq', 'ynaq', 'ynq\x1ba'].includes(choices)))
+                        environment.promptAnswer = answer = choices;
                 }
                 return result(policies[name](...converted));
             } finally {

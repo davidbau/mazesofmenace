@@ -1,12 +1,12 @@
 // Gameplay object operations use the same native instances as inventory and Livesnap.
 import { resolveBranchLevel } from './extension-travel.js';
-import { enums, objectTypes } from './livesnap-state.js';
+import { enums, objectTypes, inMap } from './livesnap-state.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
 export function extensionObjectActions(env, G, views, objectView, monsterView, ownedMonster) {
-    const call = (name,...args) => env.resolve(name)(...args);
+    const call = env.invoke;
     const literal = env.services.literal;
-    const level = G('svl').level;
+    const level = G.svl.level;
     const asObject = pointer => pointer && views.record('struct obj', Number(pointer));
 
     function findIn(list, id, field = 'o_id') {
@@ -23,11 +23,11 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         const floor=root.where===layouts.nhlobj.OBJ_FLOOR;
         const x=root.ox,y=root.oy;
         call('obj_extract_self',Number(obj));
-        if (obj.lamplit) G('gv').vision_full_recalc = 1;
+        if (obj.lamplit) G.gv.vision_full_recalc = 1;
         return () => { if(floor) call('newsym',x,y); };
     }
     function sendObject(owner,id,levelId) {
-        const dest=resolveBranchLevel(env,owner,levelId),u=G('u','struct you');
+        const dest=resolveBranchLevel(env,owner,levelId),u=G.u;
         if(dest.dnum===u.uz.dnum && dest.dlevel===u.uz.dlevel) return false;
         const obj=findIn(level.objlist,id);
         if(!obj || obj.owornmask) return false;
@@ -37,7 +37,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         redraw();
         return true;
     }
-    const accessibleObject = id => findIn(G('gi').invent,id) || findIn(level.objlist,id);
+    const accessibleObject = id => findIn(G.gi.invent,id) || findIn(level.objlist,id);
     function findObject(id) {
         const found = accessibleObject(id) || findIn(level.buriedobjlist,id);
         if (found) return found;
@@ -69,7 +69,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             }
             return false;
         }
-        if (moduleObjects(G('gi').invent) || moduleObjects(level.objlist) || moduleObjects(level.buriedobjlist)) return true;
+        if (moduleObjects(G.gi.invent) || moduleObjects(level.objlist) || moduleObjects(level.buriedobjlist)) return true;
         for (let m = level.monlist; m; m = m.nmon)
             if (moduleMonster(m) || moduleObjects(m.minvent)) return true;
         return false;
@@ -127,12 +127,12 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         return true;
     }
     function artifactInPlay(artifact) {
-        const gm = G('gm');
+        const gm = G.gm;
         const carries = list => findIn(list,artifact.cIndex,'oartifact');
-        if ([G('gi').invent,level.objlist,level.buriedobjlist,gm.migrating_objs].some(carries)) return true;
+        if ([G.gi.invent,level.objlist,level.buriedobjlist,gm.migrating_objs].some(carries)) return true;
         for (const head of [level.monlist,gm.migrating_mons,gm.mydogs])
             for (let m=head; m; m=m.nmon) if (carries(m.minvent)) return true;
-        const current = 'level:'+call('ledger_no',G('u','struct you').uz.address);
+        const current = 'level:'+call('ledger_no',G.u.uz.address);
         for (const [id,part] of env.livesnapLevels ?? [])
             if (id !== current && Object.values(part.entities?.objects ?? {}).some(o => o.artifact === artifact.key)) return true;
         return false;
@@ -168,7 +168,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         const definition=artifact && env.extensions.installed.type('artifact',artifact.key);
         if (id!==undefined && definition?.object!==spec.id) throw TypeError('Invalid object artifact');
         const onFloor=x!==undefined || y!==undefined;
-        if (onFloor && (!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20)) throw TypeError('Invalid object position');
+        if (onFloor && !inMap(x,y)) throw TypeError('Invalid object position');
         let obj=asObject(call('mksobj',type.cIndex,0,0));
         if (!obj) return null;
         if (artifact) {
@@ -194,15 +194,15 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
     function prepareMonster(owner, spec, x, y) {
         const type = typeof spec?.id === 'string' && env.extensionTypes?.find('monster','mod:'+spec.id);
         if (!type || !type.key.startsWith('mod:'+owner+':')) throw TypeError('Unknown monster '+spec?.id);
-        if (!Number.isInteger(x)||x<1||x>79||!Number.isInteger(y)||y<0||y>20) throw TypeError('Invalid monster position');
+        if (!inMap(x,y)) throw TypeError('Invalid monster position');
         if (spec.inventory !== undefined && !Array.isArray(spec.inventory)) throw TypeError('Invalid monster inventory');
         const inventory=Array.from(spec.inventory ?? [], item => {
             if (item?.artifact !== undefined) throw TypeError('Unexpected inventory artifact');
             return {item,index:objectType(owner,item).cIndex};
         });
-        return {key:type.key,index:type.cIndex,x,y,peaceful:spec.peaceful,tame:spec.tame,inventory};
+        return {index:type.cIndex,x,y,peaceful:spec.peaceful,tame:spec.tame,inventory};
     }
-    function createMonster({key,index,x,y,peaceful,tame,inventory}) {
+    function createMonster({index,x,y,peaceful,tame,inventory}) {
         const flags = layouts.makemon, data = env.requireGlobal('mons') + index * env.ctypes.size('struct permonst');
         const allowed = env.transport.scoped(() => {
             const size=env.ctypes.size('struct monst'), probe=env.transport.stackAlloc(size);
@@ -225,13 +225,12 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             configureObject(obj,item);
             call('mpickobj',ptr,Number(obj));
         }
-        env.extensions.installed.setEntityType('monster',mon.m_id,key);
         return monsterView(mon);
     }
     function markPrize(owner, id) {
         if (env.extensions.installed.definitions.get(owner)?.nativeRole !== 'sokoban') return false;
-        const tracking = G('svc').context.achieveo;
-        if (tracking.soko_prize_oid || Array.from(G('u','struct you').uachieved).includes(layouts.insight.ACH_SOKO_PRIZE))
+        const tracking = G.svc.context.achieveo;
+        if (tracking.soko_prize_oid || Array.from(G.u.uachieved).includes(layouts.insight.ACH_SOKO_PRIZE))
             return false;
         const obj = findObject(id);
         if (!obj) return false;

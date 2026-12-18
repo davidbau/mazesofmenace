@@ -1,4 +1,3 @@
-import { gameGlobals } from './livesnap-state.js';
 
 const callbacks=[
     ['commandBefore','cmd_before','tutorial command filter','tutorial_cmd_before'],
@@ -8,7 +7,7 @@ const callbacks=[
 ];
 
 export function transferCallbacks(env,saved) {
-    const L=gameGlobals(env)('gl').luacore, literal=env.services.literal;
+    const L=env.globals.gl.luacore, literal=env.services.literal;
     const call=(name,...args)=>env.resolve(name)(L,...args);
     const vars=env.peekLuaGlobal(L,'nh_lua_variables');
     if(!vars?.rawget || vars.metatable)throw Error('Expected NetHack Lua variables');

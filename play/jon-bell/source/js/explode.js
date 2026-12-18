@@ -872,8 +872,8 @@ export async function mon_explodes(mon, mattk) {
         s_suffix(monPmname((mon.mndx ?? mon.mnum) | 0, mon.female ? FEMALE : MALE))
         + ' explosion';
     if (recent_altform !== NH.NON_PM && is_shapeshifter_nc(mon.data)) {
-        const g = mon.female ? FEMALE : MALE;
-        game.svk.killer.name = `explosion of ${an(monPmname((mon.mndx ?? mon.mnum) | 0, g))} morphed into ${an(monPmname(recent_altform, g))}`;
+        const gender = mon.female ? FEMALE : MALE;
+        game.svk.killer.name = `explosion of ${an(monPmname((mon.mndx ?? mon.mnum) | 0, gender))} morphed into ${an(monPmname(recent_altform, gender))}`;
     }
     game.svk.killer.format = KILLED_BY_AN;
 

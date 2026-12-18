@@ -1,4 +1,4 @@
-import { message_started, pline_more, menu_count_digit, ext } from './play.js';
+import { message_started, pline_more, menu_count_digit, ext, NH } from './play.js';
 // @ts-nocheck
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
@@ -330,14 +330,15 @@ export function hilite_status_config_error(op) {
             for (const sf of hsubs) {
                 const nrm = x => x.replace(/[ \-_]/g, '');
                 if (attrnames.some(a => a.name && nrm(a.name) === nrm(sf))) continue;
-                const c = match_str2clr(sf, true);
-                if (c >= 16 || coloridx !== -1) {
-                    const e = c >= 16 ? ["Unknown color '%s'", sf.slice(0, 60), "bad color '%s'", `${c} ${coloridx}`]
-                        : ["bad color '%s'", `${c} ${coloridx}`];
-                    if (successes > 0) e.accepted = hsbuf.slice(0, i).join('/');
-                    return e;
+                const color = match_str2clr(sf, true);
+                const unknownColor = color >= NH.CLR_MAX;
+                if (unknownColor || coloridx !== -1) {
+                    const errors = unknownColor ? ["Unknown color '%s'", sf.slice(0, 60), "bad color '%s'", `${color} ${coloridx}`]
+                        : ["bad color '%s'", `${color} ${coloridx}`];
+                    if (successes > 0) errors.accepted = hsbuf.slice(0, i).join('/');
+                    return errors;
                 }
-                coloridx = c;
+                coloridx = color;
             }
             successes++;
             i += hasPair ? 2 : 1;
@@ -902,6 +903,8 @@ function wc_set_window_colors(op) {
     return true;
 }
 
+const OPTIONS_NEEDING_VALUE = ['align_message', 'align_status', 'tile_height', 'tile_width', 'crash_email',
+    'crash_name', 'soundlib', 'fruit', 'pettype', 'warnings', 'vary_msgcount', 'whatis_coord', 'whatis_filter'];
 // `only` implements a deferred rcfile_only_this_option reread, including CHOOSE.
 export function parseNethackrc(rc, only = null) {
     // C startup zeros gr.rfilter before reading any options. Keep the filter
@@ -1198,16 +1201,16 @@ export function parseNethackrc(rc, only = null) {
                         = menunegated ? (wincapNum.name === 'scroll_amount' ? 1 : 5) : c_atoi(menuval);
                 continue;
             }
-            if (!menunegated && !menuval && option_state().allopt.some(r =>
-                'align_message align_status tile_height tile_width crash_email crash_name soundlib fruit pettype warnings vary_msgcount whatis_coord whatis_filter'.split(' ').includes(r.name)
-                && ((menuname.length >= r.minmatch && r.name.startsWith(menuname)) || menuname === r.alias))) {
+            if (!menunegated && !menuval && option_state().allopt.some(option =>
+                OPTIONS_NEEDING_VALUE.includes(option.name)
+                && ((menuname.length >= option.minmatch && option.name.startsWith(menuname)) || menuname === option.alias))) {
                 config_error_add("Missing parameter for '%s'", menuopts); continue;
             }
             if (menunegated && menuval && ['tile_height', 'tile_width', 'msg_window'].includes(menuname)) {
                 config_error_add('The %s option may not both have a value and be negated.', menuname);
                 continue;
             }
-            if (!menuval && menuname === 'mouse_support' && menuopts.length > 13)
+            if (!menuval && menuname === 'mouse_support' && menuopts.length > 'mouse_support'.length)
                 config_error_add("Missing parameter for '%s'", menuopts);
             /* C options.c optfn_term_cols / optfn_term_rows (do_set): atol()
              * (LP64 long, saturating) and `ltmp <= 0L || ltmp >= (long)
@@ -1706,10 +1709,10 @@ export function parseNethackrc(rc, only = null) {
                     continue;
                 }
                 if (boolDef?.addr && boolDef.setwhere !== 'set_wiznofuz' && menuval) {
-                    const op = menuval.toLowerCase(), num = /^\d/.test(op) ? c_atoi(op) : NaN;
+                    const answer = menuval.toLowerCase(), number = /^\d/.test(answer) ? c_atoi(answer) : NaN;
                     if (menunegated) { config_error_add("Negated boolean '%s' should not have a parameter", boolDef.name); continue; }
-                    if (!boolDef.valok && !['true', 'yes', 'false', 'no'].some(w => w.startsWith(op))
-                        && op !== 'on' && op !== 'off' && num !== 0 && num !== 1) {
+                    if (!boolDef.valok && !['true', 'yes', 'false', 'no'].some(word => word.startsWith(answer))
+                        && answer !== 'on' && answer !== 'off' && number !== 0 && number !== 1) {
                         config_error_add("'%s' is not valid for a boolean", menuopts);
                         continue;
                     }
@@ -4530,32 +4533,34 @@ const perminv_modes = [
 /* C options.c:3115-3133 optfn_perminv_mode(get_val); `op` is null when
  * handler_perminv_mode() reports the mode it has just set. */
 export function perminv_mode_val(op) {
-    const fl = game.iflags, mode = fl.perminv_mode | 0;
-    let s = perminv_modes[mode][2];
-    if (mode && !fl.perm_invent && op)
-        s = (perminv_modes[mode][0] === 'in-use' ? s.replace(' currently', '') : s.replace(' inventory', ' invent')) + " ('perm_invent' is Off)";
-    return s;
+    const { iflags } = game, mode = iflags.perminv_mode | 0;
+    const [name, , description] = perminv_modes[mode];
+    if (!mode || iflags.perm_invent || !op) return description;
+    const shortened = name === 'in-use' ? description.replace(' currently', '') : description.replace(' inventory', ' invent');
+    return shortened + " ('perm_invent' is Off)";
 }
 
 /* C options.c:6033-6103 handler_perminv_mode. */
 async function handler_perminv_mode(preserveStatus = false) {
-    const fl = game.iflags, oldMode = fl.perminv_mode | 0, wasEnabled = !!fl.perm_invent;
-    const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
-    perminv_modes.forEach((mode, i) => {
-        if (!mode?.[1]) return;
-        const [name, , description] = mode;
-        m.add_menu(i + 1, name[0], ATR_NONE, (fl.menu_tab_sep ? name + '\t' : name.padEnd(11)) + description, false, i === oldMode, String(i));
+    const { iflags } = game, oldMode = iflags.perminv_mode | 0, wasEnabled = !!iflags.perm_invent;
+    const menu = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
+    perminv_modes.forEach((mode, index) => {
+        const [name, alias, description] = mode ?? [];
+        if (!alias) return;
+        const label = iflags.menu_tab_sep ? name + '\t' : name.padEnd(11);
+        menu.add_menu(index + 1, name[0], ATR_NONE, label + description, false, index === oldMode, String(index));
     });
-    m.end_menu('Choose permanent inventory mode:');
-    const { count, picks } = await m.select_menu(PICK_ONE);
+    menu.end_menu('Choose permanent inventory mode:');
+    const { count, picks } = await menu.select_menu(PICK_ONE);
     if (count < 0) return; /* ESC */
+    const pickedOtherThanOld = count > 1 && picks[0] - 1 === oldMode;
     const newMode = count > 0
-        ? (fl.perminv_mode = picks[count > 1 && picks[0] - 1 === oldMode ? 1 : 0] - 1)
+        ? (iflags.perminv_mode = picks[pickedOtherThanOld ? 1 : 0] - 1)
         : oldMode;
     await pline("'perminv_mode' %s '%s' (%s).", newMode !== oldMode ? 'changed to' : 'is still', perminv_modes[newMode][0], perminv_mode_val(null));
-    if (newMode && !wasEnabled) fl.perm_invent = can_set_perm_invent();
-    else if (!newMode && wasEnabled) fl.perm_invent = false;
-    if (newMode !== oldMode || !!fl.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
+    if (newMode && !wasEnabled) iflags.perm_invent = can_set_perm_invent();
+    else if (!newMode && wasEnabled) iflags.perm_invent = false;
+    if (newMode !== oldMode || !!iflags.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
 }
 
 /* C options.c:6123 handler_runmode. */

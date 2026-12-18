@@ -1,6 +1,6 @@
 // Original configured OPTIONS static data; JS is the initializer authority.
-export const optionsStaticInitializers = C => [
-    {name:"allopt_init", type:`struct allopt_t[${C.OPTCOUNT + 1}]`, size:(C.sizes["struct allopt_t"] * (C.OPTCOUNT + 1)), values:[[C.literal("windowtype"), C.u32(C.OptS_Advanced), 0, 16, C.opt_windowtype, C.u32(C.set_gameview), C.u32(C.CompOpt), C.u32(C.No), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("optfn_windowtype"), (0), C.literal("windowing system to use (should be specified first)"), 0, C.i8(C.Off), C.i8(C.No), C.i8(0), C.i8(0)],
+const defaults = C => [
+    {name:"allopt_init", type:"struct allopt_t[218]", size:(C.sizes["struct allopt_t"] * 218), values:[[C.literal("windowtype"), C.u32(C.OptS_Advanced), 0, 16, C.opt_windowtype, C.u32(C.set_gameview), C.u32(C.CompOpt), C.u32(C.No), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("optfn_windowtype"), (0), C.literal("windowing system to use (should be specified first)"), 0, C.i8(C.Off), C.i8(C.No), C.i8(0), C.i8(0)],
         [C.literal("playmode"), C.u32(C.OptS_Advanced), 0, 8, C.opt_playmode, C.u32(C.set_gameview), C.u32(C.CompOpt), C.u32(C.No), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("optfn_playmode"), (0), C.literal("normal play, non-scoring explore mode, or debug mode"), 0, C.i8(C.Off), C.i8(C.No), C.i8(0), C.i8(0)],
         [C.literal("name"), C.u32(C.OptS_Advanced), 0, 32, C.opt_name, C.u32(C.set_gameview), C.u32(C.CompOpt), C.u32(C.No), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("optfn_name"), (0), C.literal("your character's name (e.g., name:Merlin-W)"), 0, C.i8(C.Off), C.i8(C.No), C.i8(0), C.i8(0)],
         [C.literal("role"), C.u32(C.OptS_Advanced), 0, 32, C.opt_role, C.u32(C.set_gameview), C.u32(C.CompOpt), C.u32(C.Yes), C.u32(C.Yes), C.u32(C.Yes), C.u32(C.No), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("optfn_role"), C.literal("character"), C.literal("your starting role (e.g., Barbarian, Valkyrie)"), 0, C.i8(C.Off), C.i8(C.No), C.i8(0), C.i8(0)],
@@ -86,7 +86,7 @@ export const optionsStaticInitializers = C => [
         [C.literal("lit_corridor"), C.u32(C.OptS_Advanced), 0, 0, C.opt_lit_corridor, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_in), C.field(C.flags, "flag", "lit_corridor").address, C.functionAddress("optfn_boolean"), (0), C.literal("show dark corridors as lit if in sight"), 0, C.i8(C.Off), C.i8(0), C.i8(0), C.i8(0)],
         [C.literal("lootabc"), C.u32(C.OptS_Advanced), 0, 0, C.opt_lootabc, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_in), C.field(C.flags, "flag", "lootabc").address, C.functionAddress("optfn_boolean"), (0), C.literal("use a/b/c rather than o/i/c when looting"), 0, C.i8(C.Off), C.i8(0), C.i8(0), C.i8(0)],
         [C.literal("mail"), C.u32(C.OptS_Advanced), 0, 0, C.opt_mail, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_out), C.field(C.flags, "flag", "biff").address, C.functionAddress("optfn_boolean"), (0), C.literal("enable the mail daemon"), 0, C.i8(C.On), C.i8(0), C.i8(0), C.i8(0)],
-        [C.literal("map_mode"), C.u32(C.OptS_Advanced), 0, 20, C.opt_map_mode, C.u32(C.set_gameview), C.u32(C.CompOpt), C.u32(C.Yes), C.u32(C.Yes), C.u32(C.Yes), C.u32(C.No), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("optfn_map_mode"), (0), C.literal("map display mode under Windows"), 0, C.i8(C.Off), C.i8(C.No), C.i8(0), C.i8(0)],
+        [C.literal("map_mode"), C.u32(C.OptS_Advanced), 0, 20, C.opt_map_mode, C.u32(C.set_gameview), C.u32(C.CompOpt), C.u32(C.Yes), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("optfn_map_mode"), (0), C.literal("map display mode under Windows"), 0, C.i8(C.Off), C.i8(C.No), C.i8(0), C.i8(0)],
         [C.literal("mention_decor"), C.u32(C.OptS_Advanced), 0, 0, C.opt_mention_decor, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_in), C.field(C.flags, "flag", "mention_decor").address, C.functionAddress("optfn_boolean"), (0), C.literal("give feedback when walking over interesting features"), 0, C.i8(C.Off), C.i8(0), C.i8(0), C.i8(0)],
         [C.literal("mention_map"), C.u32(C.OptS_Advanced), 0, 0, C.opt_mention_map, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_in), C.field(C.a11y, "accessibility_data", "glyph_updates").address, C.functionAddress("optfn_boolean"), (0), C.literal("give feedback when interesting map locations change"), 0, C.i8(C.Off), C.i8(0), C.i8(0), C.i8(0)],
         [C.literal("mention_walls"), C.u32(C.OptS_Advanced), 0, 0, C.opt_mention_walls, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_in), C.field(C.flags, "flag", "mention_walls").address, C.functionAddress("optfn_boolean"), (0), C.literal("give feedback when walking into walls"), 0, C.i8(C.Off), C.i8(0), C.i8(0), C.i8(0)],
@@ -195,7 +195,6 @@ export const optionsStaticInitializers = C => [
         [C.literal("travel"), C.u32(C.OptS_Advanced), 0, 0, C.opt_travel, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_out), C.field(C.flags, "flag", "travelcmd").address, C.functionAddress("optfn_boolean"), (0), C.literal("enable traveling via mouse click"), 0, C.i8(C.On), C.i8(0), C.i8(0), C.i8(0)],
         [C.literal("travel_debug"), C.u32(C.OptS_Advanced), 0, 0, C.opt_travel_debug, C.u32(C.set_wizonly), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_out), C.field(C.iflags, "instance_flags", "trav_debug").address, C.functionAddress("optfn_boolean"), (0), 0, 0, C.i8(C.Off), C.i8(0), C.i8(0), C.i8(0)],
         [C.literal("tutorial"), C.u32(C.OptS_Advanced), 0, 0, C.opt_tutorial, C.u32(C.set_in_config), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_out), C.field(C.flags, "flag", "tutorial").address, C.functionAddress("optfn_boolean"), (0), C.literal("ask if you want the tutorial"), 0, C.i8(C.On), C.i8(0), C.i8(0), C.i8(0)],
-        ...("undoOptionAddress" in C ? [[C.literal("undo"), C.u32(C.OptS_Advanced), 0, 0, C.opt_undo, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_out), C.undoOptionAddress, C.functionAddress("optfn_boolean"), (0), C.literal("^Z, #undo and #redo take back moves"), 0, C.i8(C.On), C.i8(0), C.i8(0), C.i8(0)]] : []),
         [C.literal("use_darkgray"), C.u32(C.OptS_Advanced), 0, 0, C.opt_use_darkgray, C.u32(C.set_in_config), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_out), C.field(C.iflags, "instance_flags", "wc2_darkgray").address, C.functionAddress("optfn_boolean"), (0), C.literal("use bold black color instead of blue"), 0, C.i8(C.On), C.i8(0), C.i8(0), C.i8(0)],
         [C.literal("use_inverse"), C.u32(C.OptS_Advanced), 0, 0, C.opt_use_inverse, C.u32(C.set_in_game), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_out), C.field(C.iflags, "instance_flags", "wc_inverse").address, C.functionAddress("optfn_boolean"), (0), C.literal("display detected monsters in inverse"), 0, C.i8(C.On), C.i8(0), C.i8(0), C.i8(0)],
         [C.literal("use_truecolor"), C.u32(C.OptS_Advanced), 0, 0, C.opt_use_truecolor, C.u32(C.set_in_config), C.u32(C.BoolOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(C.opt_in), C.field(C.iflags, "instance_flags", "use_truecolor").address, C.functionAddress("optfn_boolean"), C.literal("use_truecolour"), 0, 0, C.i8(C.Off), C.i8(0), C.i8(0), C.i8(0)],
@@ -219,12 +218,12 @@ export const optionsStaticInitializers = C => [
         [C.literal("cond_"), C.u32(C.OptS_Advanced), 0, 0, C.pfx_cond_, C.u32(C.set_hidden), C.u32(C.CompOpt), C.u32(C.Yes), C.u32(C.No), C.u32(C.Yes), C.u32(C.Yes), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("pfxfn_cond_"), (0), C.literal("prefix for cond_ options"), C.literal("cond_"), C.i8(C.Off), C.i8(C.Yes), C.i8(0), C.i8(0)],
         [C.literal("font"), C.u32(C.OptS_Advanced), 0, 0, C.pfx_font, C.u32(C.set_hidden), C.u32(C.CompOpt), C.u32(C.Yes), C.u32(C.Yes), C.u32(C.Yes), C.u32(C.Yes), C.u32(0), C.i8(C.opt_in), 0, C.functionAddress("pfxfn_font"), (0), C.literal("prefix for font options"), C.literal("font"), C.i8(C.Off), C.i8(C.No), C.i8(0), C.i8(0)],
         [0, C.u32(C.OptS_Advanced), 0, 0, 0, C.u32(C.set_in_sysconf), C.u32(C.BoolOpt), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.No), C.u32(C.Term_False), C.i8(0), 0, 0, 0, 0, 0, C.i8(0), C.i8(0), C.i8(0), (C.i8(1))]]},
-    {name:"allopt", type:`struct allopt_t[${C.OPTCOUNT + 1}]`, size:(C.sizes["struct allopt_t"] * (C.OPTCOUNT + 1)), values:null},
+    {name:"allopt", type:"struct allopt_t[218]", size:(C.sizes["struct allopt_t"] * 218), values:null},
     {name:"empty_optstr", type:"char[1]", size:(1 * 1), values:[C.i8(0)]},
     {name:"duplicate", type:"signed char", size:1, values:null},
     {name:"using_alias", type:"signed char", size:1, values:null},
     {name:"give_opt_msg", type:"signed char", size:1, values:(C.i8(1))},
-    {name:"opt_set_in_config", type:`signed char[${C.OPTCOUNT}]`, size:C.OPTCOUNT, values:null},
+    {name:"opt_set_in_config", type:"signed char[217]", size:(1 * 217), values:null},
     {name:"roleoptvals", type:"char *[4][7]", size:((8 * 4) * 7), values:null},
     {name:"OptS_type", type:"char *[5]", size:(8 * 5), values:[C.literal("General"), C.literal("Behavior"), C.literal("Map"), C.literal("Status"), C.literal("Advanced")]},
     {name:"def_inv_order", type:"char[18]", size:(1 * 18), values:[C.i8(C.COIN_CLASS), C.i8(C.AMULET_CLASS), C.i8(C.WEAPON_CLASS), C.i8(C.ARMOR_CLASS), C.i8(C.FOOD_CLASS), C.i8(C.SCROLL_CLASS), C.i8(C.SPBOOK_CLASS), C.i8(C.POTION_CLASS), C.i8(C.RING_CLASS), C.i8(C.WAND_CLASS), C.i8(C.TOOL_CLASS), C.i8(C.GEM_CLASS), C.i8(C.ROCK_CLASS), C.i8(C.BALL_CLASS), C.i8(C.CHAIN_CLASS), C.i8(0)]},
@@ -406,3 +405,25 @@ export const optionsStaticInitializers = C => [
     {name:"fgp", type:"char **[4]", size:(8 * 4), values:[C.field((C.field(C.iflags, "instance_flags", "wcolors").address + Number(C.wcolor_menu) * C.sizes["struct windowcolors_struct"]), "windowcolors_struct", "fg").address, C.field((C.field(C.iflags, "instance_flags", "wcolors").address + Number(C.wcolor_message) * C.sizes["struct windowcolors_struct"]), "windowcolors_struct", "fg").address, C.field((C.field(C.iflags, "instance_flags", "wcolors").address + Number(C.wcolor_status) * C.sizes["struct windowcolors_struct"]), "windowcolors_struct", "fg").address, C.field((C.field(C.iflags, "instance_flags", "wcolors").address + Number(C.wcolor_text) * C.sizes["struct windowcolors_struct"]), "windowcolors_struct", "fg").address]},
     {name:"bgp", type:"char **[4]", size:(8 * 4), values:[C.field((C.field(C.iflags, "instance_flags", "wcolors").address + Number(C.wcolor_menu) * C.sizes["struct windowcolors_struct"]), "windowcolors_struct", "bg").address, C.field((C.field(C.iflags, "instance_flags", "wcolors").address + Number(C.wcolor_message) * C.sizes["struct windowcolors_struct"]), "windowcolors_struct", "bg").address, C.field((C.field(C.iflags, "instance_flags", "wcolors").address + Number(C.wcolor_status) * C.sizes["struct windowcolors_struct"]), "windowcolors_struct", "bg").address, C.field((C.field(C.iflags, "instance_flags", "wcolors").address + Number(C.wcolor_text) * C.sizes["struct windowcolors_struct"]), "windowcolors_struct", "bg").address]},
 ];
+
+export function optionsStaticInitializers(C) {
+    const rows=defaults(C), table=rows[0].values;
+    table.find(row=>row[4]===C.opt_map_mode)[9]=C.Yes;
+    if ("undoOptionAddress" in C) {
+        // Undo and travel are enabled, in-game Boolean options with the same policy.
+        const undo=table[C.opt_travel].slice();
+        undo[0]=C.literal("undo");
+        undo[4]=C.opt_undo;
+        undo[13]=C.undoOptionAddress;
+        undo[16]=C.literal("^Z, #undo and #redo take back moves");
+        table.splice(C.opt_undo,0,undo);
+        for (const row of [rows[0],rows[1]]) {
+            row.type=`struct allopt_t[${table.length}]`;
+            row.size=C.sizes["struct allopt_t"]*table.length;
+        }
+        const marks=rows.find(row=>row.name==="opt_set_in_config");
+        marks.type=`signed char[${C.OPTCOUNT}]`;
+        marks.size=C.OPTCOUNT;
+    }
+    return rows;
+}

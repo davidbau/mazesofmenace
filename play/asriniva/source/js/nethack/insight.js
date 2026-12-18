@@ -129,14 +129,7 @@ export function enableInsight(environment, layouts) {
         ]) local[name] = (...args) => resolve(name)(...boundary(args));
     const chronicle = nativeStateFor(environment).chronicle;
     if (chronicle) Object.defineProperty(local, 'chronicle', { value: chronicle });
-    const conduct = ctypes.fieldAddress('struct you', environment.requireGlobal('u'), 'uconduct');
-    const undoCount = ctypes.fieldAddress('struct u_conduct', conduct, 'reserved1');
-    const achievements = ctypes.fieldAddress('struct you', environment.requireGlobal('u'), 'uachieved');
-    Object.defineProperty(environment, 'undoConduct', {
-        get: () => ctypes.load('long', undoCount),
-        set: count => ctypes.store('long', undoCount, count)
-    });
-    Object.defineProperty(local, 'undoConduct', { get: () => environment.undoConduct });
+    Object.defineProperty(local, 'undoConduct', { get: () => environment.globals.u.uconduct.reserved1 });
     initializeInsight(local, L);
     // Original exported table aliases the initialized native backing; no second copy.
     environment.linkGlobal('vanqorders', storage[abi.publicStorage.vanqorders]);
@@ -149,7 +142,7 @@ export function enableInsight(environment, layouts) {
         'long' ? transport.long(value) : type === 'coordxy' ? transport.short(value) : transport.int(value);
     environment.register('insight', Object.fromEntries(names.map(name => [name, (...args) => {
         // NetHack stores one signed byte per achievement followed by zero.
-        if (name === 'count_achievements' && !args.length) return memory.strlen(achievements);
+        if (name === 'count_achievements' && !args.length) return memory.strlen(environment.globals.u.uachieved.address);
         const types = parameters(name),
             value = callInsight(local, L, name, ...args.map((arg, i) => {
                 if (!types[i]) throw new Error('Extra INSIGHT argument ' + name);

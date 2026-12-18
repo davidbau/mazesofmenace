@@ -241,9 +241,10 @@ export function nativeSpatialFor(environment, layouts) {
         engravings,
         regions,
         // A later cloud outside sight can block paths without triggering a new view.
+        // Expiration can recycle an address before the next view. Undo restores block identities.
         rememberClouds() {
             environment.viewClouds = svn.n_regions
-                ? gr.regions.filter(r => r.visible).map(r => r.address) : undefined;
+                ? gr.regions.filter(r => r.visible).map(r => memory.live.get(r.address)) : undefined;
         },
         t_at,
         region

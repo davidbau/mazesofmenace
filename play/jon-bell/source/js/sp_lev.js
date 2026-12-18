@@ -2855,15 +2855,13 @@ export async function lspo_object(...args) {
                     if (!row)
                         continue;
                     const [male, female, neutral] = row;
-                    const gflags = [CORPSTAT_MALE, CORPSTAT_FEMALE, 0];
-                    for (const j of [2, 0, 1]) {
-                        if (row[j] != null && !strcmpi(row[j], montype)) {
-                            if (gflags[j]) lflags |= gflags[j]; else tmpobj.spe = 0;
-                            pm = i;
-                            break;
-                        }
-                    }
-                    if (pm !== null) break;
+                    const named = nm => nm != null && !strcmpi(nm, montype);
+                    if (named(neutral)) tmpobj.spe = 0;
+                    else if (named(male)) lflags |= CORPSTAT_MALE;
+                    else if (named(female)) lflags |= CORPSTAT_FEMALE;
+                    else continue;
+                    pm = i;
+                    break;
                 }
             }
             if (pm !== null)
@@ -4101,13 +4099,12 @@ function flip_visuals(flp, minx, miny, maxx, maxy) {
     }
 }
 
+const isPaintField = k => typeof k === 'symbol' || k === 'gnew' || k === 'lastseentyp' || k.startsWith('disp_');
 function _flip_keep_gbuf_in_place(a, b) {
-    // Keep each paint field in place once, including fields present on only one cell.
-    const keys = Reflect.ownKeys(a);
+    const keys = Reflect.ownKeys(a).filter(isPaintField);
     for (const k of Reflect.ownKeys(b))
-        if (!Object.hasOwn(a, k)) keys.push(k);
+        if (isPaintField(k) && !keys.includes(k)) keys.push(k);
     for (const k of keys) {
-        if (typeof k !== 'symbol' && k !== 'gnew' && k !== 'lastseentyp' && !k.startsWith('disp_')) continue;
         const t = a[k];
         a[k] = b[k];
         b[k] = t;
@@ -4799,7 +4796,10 @@ async function loadLuaFile(name) {
         /* An extension module's level is built by its builder, run here in
          * place of the level's Lua script. */
         const build = ext.builder(name);
-        if (build) return await build(), true;
+        if (build) {
+            await build();
+            return true;
+        }
         return await nhl_loadlua(interp, name);
     } finally {
         await nhl_done(interp);
@@ -5235,11 +5235,12 @@ function spo_endroom(coder) {
 }
 
 export function spo_finish_room() {
-    const coder = game.gc.coder, room = coder.tmproomlist[coder.n_subroom - 1];
+    const coder = game.gc.coder;
+    const finishedRoom = coder.tmproomlist[coder.n_subroom - 1];
     spo_endroom(coder);
     // A nested callback must finish its own room, then its parent's callback
     // finishes the parent. One shared pending-room slot loses the outer room.
-    if (room) add_doors_to_room(room);
+    if (finishedRoom) add_doors_to_room(finishedRoom);
 }
 
 export function lspo_room(args) {
@@ -6691,8 +6692,7 @@ export function mapfrag_get(mf, x, y) {
     if (y < 0 || x < 0 || y > mf.hei - 1 || x > mf.wid - 1)
         return INVALID_TYPE;
     const row = mf.lines[y];
-    const shortRowPadding = ' ';
-    const ch = x < row.length ? row[x] : shortRowPadding;
+    const ch = x < row.length ? row[x] : ' ';
     return splev_chr2typ_mklev(ch);
 }
 

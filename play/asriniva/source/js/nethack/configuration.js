@@ -48,24 +48,11 @@ export function enableConfiguration(environment, layouts) {
     const group = enableAddressPort(environment, 'cfgfiles', {
         only,
         definition: { schema, layout: layouts.cfgfiles },
-        adapter: [cfgfiles, (services, layout, namespace) => {
-            const env = createCfgfilesEnvironment(services, layout, namespace, { varargs: 'values' });
-            const field = env.field;
-            let parser, cells;
-            env.field = (at, type, name) => {
-                if (type !== '_cnf_parser_state') return field(at, type, name);
-                // Nested file reads switch stack frames. Only addresses are reusable.
-                if (parser !== at) {
-                    parser = at;
-                    cells = Object.fromEntries(schema.schema[type].fields.map(f =>
-                        [f.name, env.cell(field(at, type, f.name).address, f.canonical)]));
-                }
-                return cells[name];
-            };
-            return env;
-        }, 'factory'],
+        adapter: [cfgfiles, (services, layout, namespace) => createCfgfilesEnvironment(services,
+            layout, namespace, { varargs: 'values' }), 'factory'],
         ctypes
     });
+    group.services.directRecord = '_cnf_parser_state';
     group.expose(['rcfile_only_this_option']);
     group.services.parseautocomplete = (name, enabled) => environment.resolve('parseautocomplete')(name, enabled);
     group.services.recordedUserConfigPath = () => environment.recordedUserConfigPath

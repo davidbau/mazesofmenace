@@ -1,4 +1,4 @@
-import { recordViews, gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
+import { enumKey, enumIndex } from './livesnap-state.js';
 import { getMapDescription, setMapDescription } from './map-descriptions.js';
 import { glyphNumber } from './livesnap-glyph.js';
 
@@ -26,8 +26,8 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         !Number.isInteger(step)||step<1||step>79||(Object.hasOwn(options,'animationWeights')&&(Object.hasOwn(options,'animationStep')||!Array.isArray(weights)||
         !weights.length||weights.length>80||![...weights].every(w=>Number.isInteger(w)&&w>=1&&w<=79))))
         throw TypeError('Invalid map animation');
-    const G=gameGlobals(env), V=recordViews(env), call=(name,...args)=>env.resolve(name)(...args);
-    const level=G('svl').level, u=G('u');
+    const G=env.globals, V=env.views, call=env.invoke;
+    const level=G.svl.level, u=G.u;
     function shownLandmark(x,y,glyph,landmark){
         if(!landmark)return null;
         const background=call('back_to_glyph',x,y);
@@ -59,11 +59,11 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         return ()=>['lx','ly','hx','hy'].forEach((k,i)=>{rect[prefix+k]=bounds[i];});
     };
     const planned=[];
-    for(let i=0;i<G('svn').nroom+G('gn').nsubroom;i++){
-        const room=i<G('svn').nroom?G('svr').rooms[i]:G('svr').rooms[41+i-G('svn').nroom];
+    for(let i=0;i<G.svn.nroom+G.gn.nsubroom;i++){
+        const room=i<G.svn.nroom?G.svr.rooms[i]:G.svr.rooms[41+i-G.svn.nroom];
         const update=area(room);if(!update)return {ok:false,reason:'split_room'};planned.push(update);
     }
-    for(const rect of [G('svu').updest,G('svd').dndest])for(const prefix of ['','n']){
+    for(const rect of [G.svu.updest,G.svd.dndest])for(const prefix of ['','n']){
         const update=area(rect,prefix);if(!update)return {ok:false,reason:'split_arrival'};planned.push(update);
     }
     const wormMoves=[];
@@ -81,7 +81,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         });
         if(!connected)return {ok:false,reason:'split_worm'};
     }
-    for(let trap=G('gf').ftrap;trap;trap=trap.ntrap){
+    for(let trap=G.gf.ftrap;trap;trap=trap.ntrap){
         const {tx,ty}=trap, [nx,ny]=shift(tx,ty);
         const staysWithTrap=(x,y)=>{
             const [px,py]=shift(x,y);
@@ -113,7 +113,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         if(nx-ox!==image.dx||ny-oy!==image.dy)return {ok:false,reason:'split_drawbridge'};
     }
     const runs=[];
-    for(let rect=G('sve').exclusion_zones;rect;rect=rect.next){
+    for(let rect=G.sve.exclusion_zones;rect;rect=rect.next){
         const rows=new Map();
         for(let y=rect.ly;y<=rect.hy;y++)for(let x=rect.lx;x<=rect.hx;x++){
             const [dx,dy]=shift(x,y);
@@ -189,25 +189,25 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         for(const [type,lx,hx,y] of runs.reverse()){
             const at=env.memory.calloc(1,env.ctypes.size('struct exclusion_zone'));
             const rect=V.record('struct exclusion_zone',at);
-            Object.assign(rect,{zonetype:type,lx,hx,ly:y,hy:y,next:G('sve').exclusion_zones});
-            G('sve').exclusion_zones=rect;
+            Object.assign(rect,{zonetype:type,lx,hx,ly:y,hy:y,next:G.sve.exclusion_zones});
+            G.sve.exclusion_zones=rect;
         }
     }
     for(let p=level.objlist;p;p=p.nobj)move(p,'ox','oy');
     for(let p=level.buriedobjlist;p;p=p.nobj)move(p,'ox','oy');
     for(let p=level.monlist;p;p=p.nmon)move(p,'mx','my');
-    for(let p=G('gf').ftrap;p;p=p.ntrap){
+    for(let p=G.gf.ftrap;p;p=p.ntrap){
         move(p,'tx','ty');
         const type=enumKey('trap',p.ttyp);
         if(type==='teleportation trap'||type==='rolling boulder trap')move(p.launch,'x','y');
         if(type==='rolling boulder trap')move(p.vl.v_launch2,'x','y');
     }
-    for(let p=G('gs').stairs;p;p=p.next)move(p,'sx','sy');
+    for(let p=G.gs.stairs;p;p=p.next)move(p,'sx','sy');
     for(let p=V.record('struct engr',env.transport.pointer(env.requireGlobal('head_engr')));p;p=p.nxt_engr)move(p,'engr_x','engr_y');
-    const doorCount=G('gd').doorindex, doors=G('svd').doors;
+    const doorCount=G.gd.doorindex, doors=G.svd.doors;
     for(let i=0;i<doorCount;i++)
         move(V.record('struct nhcoord',doors.address+i*env.ctypes.size('coord')),'x','y');
-    for(let p=G('gt').timer_base;p;p=p.next)if(enumKey('timerKind',p.kind)==='level'){
+    for(let p=G.gt.timer_base;p;p=p.next)if(enumKey('timerKind',p.kind)==='level'){
         const v=p.arg.a_long,[x,y]=shift(Number(v>>16n),Number(v&65535n));p.arg.a_long=(BigInt(x)<<16n)|BigInt(y);
     }
     const [hx,hy]=shift(u.ux,u.uy);

@@ -664,7 +664,8 @@ function HeroRecord(w) {
             totalRidingTurns: int64(u.urideturns) },
         punishment: {
             ball: ent(s.uball), chain: ent(s.uchain), feltMask: u.bc_felt,
-            displayOrder: s.uball && s.uchain ? displayOrder : [],
+            // C's u.bc_order as it stands: unpunish() leaves it stale.
+            displayOrder,
             ballUnderlyingGlyph: rememberedGlyph(u.bglyph),
             chainUnderlyingGlyph: rememberedGlyph(u.cglyph),
         },
@@ -1131,14 +1132,14 @@ function DungeonState(w) {
     const mapseen = new Map((state.svm?.mapseenchn ?? []).map((m) => [levelId(state, m.lev), m]));
     const info = state.svl?.level_info ?? [];
     const ledgers = new Set(parts);
-    for (const id of mapseen.keys()) ledgers.add(Number(id.slice(6)));
+    for (const id of mapseen.keys()) if (id) ledgers.add(Number(id.slice(6)));
     info.forEach((li, ledger) => { if (li && (li.flags & VISITED)) ledgers.add(ledger); });
     const generatedLevels = {};
     for (const ledger of [...ledgers].sort((a, b) => a - b)) {
         const id = `level:${ledger}`;
         generatedLevels[id] = {
             level: id,
-            address: LevelAddress(state, ledgerLevel(state, ledger)),
+            address: LevelAddress(state, ledger === w.currentLevel.ledger ? state.u.uz : ledgerLevel(state, ledger)),
             visited: Boolean(info[ledger]?.flags & VISITED),
             partExists: parts.has(ledger),
             annotation: mapseen.get(id)?.custom ?? null,   // mapseen.custom

@@ -1829,14 +1829,14 @@ export async function get_count(allowchars, inkey, maxcount, count, gc_flags) {
                 // is display bookkeeping, not an extra command-count value.
                 /* clear_nhwindow erases (and homes to) row 0 only when it holds
                  * something (toplin not EMPTY, wintty.c:1047-1057) */
-                const _row0Held = String(g._screen_output || '').split('\n')[0].replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim() !== '';
+                const toplineHeld = String(g._screen_output || '').split('\n')[0].replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim() !== '';
                 g._pending_message = '';
                 g._resultMessage = null;
                 g._topl_suppress_history = true;
-                const _hidden = msgtype_suppressed(qbuf);
+                const echoHidden = msgtype_suppressed(qbuf);
                 await pline(qbuf);
-                if (_hidden) {
-                    if (_row0Held) {
+                if (echoHidden) {
+                    if (toplineHeld) {
                         g._topl_sticky = null;
                         g._topl_empty_sticky = null;
                         await flush_screen(1);
@@ -6999,7 +6999,7 @@ async function readchar_core(cc) {
      * report phase 'prompt' (phase2-adapter.mjs observe()). */
     // _redrawClean is false after a change, true after docrt, then the settled
     // frame on a consecutive bare redraw. It is part of the snapshotted game.
-    g._redrawClean = sym === 18 && g.program_state.command_boundary && g._redrawClean
+    g._redrawClean = sym === C('r') && g.program_state.command_boundary && g._redrawClean
         && g._screen_output?.startsWith('\n')
         ? g._screen_output : false;
     g.program_state.command_boundary = false;
@@ -12059,11 +12059,11 @@ function loot_sort(items, mode) {
     const half = items.length >> 1;
     const left = loot_sort(items.slice(0, half), mode);
     const right = loot_sort(items.slice(half), mode);
-    let a = 0, b = 0;
+    let leftAt = 0, rightAt = 0;
     for (let i = 0; i < items.length; i++) {
-        const takeLeft = b === right.length
-            || (a < left.length && sortloot_cmp(left[a], right[b], mode) <= 0);
-        items[i] = takeLeft ? left[a++] : right[b++];
+        const takeLeft = rightAt === right.length
+            || (leftAt < left.length && sortloot_cmp(left[leftAt], right[rightAt], mode) <= 0);
+        items[i] = takeLeft ? left[leftAt++] : right[rightAt++];
     }
     return items;
 }
@@ -15353,9 +15353,11 @@ const NOT_MAP_SYMBOLS = 'self monster object invisible warning swallowed-interio
 async function _do_look_lookat(x, y) {
     const target = await native_lookat(x, y);
     const text = game.level.mapdesc?.[`${x},${y}`]?.text, loc = game.level.at(x, y);
-    const isNothing = target?.kind === 'nothing' && game.level.at(x, y)?.remembered_glyph?.cmap !== 20;
-    return !text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind) ? target
-        : { ...target, glyphDec: Display.map_landmark(loc, x, y, null, loc.disp_cmap)?.decgfx ?? target.glyphDec, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
+    const isNothing = target?.kind === 'nothing' && loc?.remembered_glyph?.cmap !== S_darkroom;
+    if (!text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind)) return target;
+    const landmark = Display.map_landmark(loc, x, y, null, loc.disp_cmap);
+    return { ...target, glyphDec: landmark?.decgfx ?? target.glyphDec,
+        firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
 }
 
 async function native_lookat(x, y) {

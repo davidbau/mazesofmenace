@@ -1,4 +1,4 @@
-import { snap, defs, portableText, textSpelling, encodeNativeText, gameGlobals } from './livesnap-state.js';
+import { snap, defs, portableText, textSpelling, encodeNativeText } from './livesnap-state.js';
 
 import { colornames, attrnames } from '../ported/coloratt.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
@@ -38,9 +38,9 @@ export function patternSpellings(rules,extensions,extension,field='pattern') {
 }
 
 export function transferMenuOptions(env, display, writing, extensions) {
-    const G=gameGlobals(env), flags=G('iflags');
-    const heading=flags.menu_headings, menu=G('gm');
-    const call=(name,...args)=>env.resolve(name)(...args);
+    const G=env.globals, flags=G.iflags;
+    const heading=flags.menu_headings, menu=G.gm;
+    const call=env.invoke;
     const numberOf=(names,name)=>{
         const value=names.indexOf(name);
         if(value<0)throw Error('Invalid menu style '+name);

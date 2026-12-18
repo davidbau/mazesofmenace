@@ -1,6 +1,6 @@
 import { defsyms } from '../ported/drawing.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { signed64, recordViews, snap, defs, scalars, invalidState, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { signed64, writeCString, snap, defs, scalars, invalidState, enumMask, maskKeys, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines, conditionRows, transferChoices } from './livesnap-options.js';
@@ -12,7 +12,6 @@ import { DEC_TO_UNICODE } from '../dec-graphics.js';
 
 const decBytes=new Map(Object.entries(DEC_TO_UNICODE).map(([byte,glyph])=>[glyph,byte]));
 const decRuns=new RegExp('(['+[...decBytes.keys()].join('')+']+)','u');
-const messageKinds=defs.historyState.properties.lastMessageKind.enum;
 const displayFlags=`useColor:!wc_color useInverse:!wc_inverse customColors:!customcolors customSymbols:!customsymbols
     hitPointBar:?wc2_hitpointbar persistentInventory:?perm_invent menuOverlay:!menu_overlay
     useMenuColor:?use_menu_color topScoresWindow:?toptenwin`;
@@ -23,7 +22,7 @@ const mapProperties=defs.mapWindowPresentation.properties;
 const warningDefaults=[48,49,50,51,52,53];
 const ambiguousText=/^(?:weapon|armor|terrain|dungeon-level|version)\/(?:always|changed|up|down|[^/]*\/.*)\/[^/]+$/i;
 function transferStatusOptions(env, display, writing, extensions) {
-    const G=gameGlobals(env), gc=G('gc');
+    const G=env.globals, gc=G.gc;
     if(writing)gc.condmenu_sortorder=Number(display.statusConditionSort==='ranking');
     else if(gc.condmenu_sortorder)display.statusConditionSort='ranking';
     const enabled=[];
@@ -34,7 +33,7 @@ function transferStatusOptions(env, display, writing, extensions) {
             const chosen=display.statusConditions?display.statusConditions.includes(key):!!row.opt;
             if(chosen!==!!row.enabled){
                 const choice=env.ctypes.locate('struct condtests_t',row.address,'choice').at;
-                env.resolve('condopt')(n,choice,Number(!chosen));
+                env.invoke('condopt', n,choice,Number(!chosen));
             }
         }else{
             if(row.enabled)enabled.push(key);
@@ -42,7 +41,7 @@ function transferStatusOptions(env, display, writing, extensions) {
         }
     }
     if(writing){
-        env.resolve('clear_status_hilites')();
+        env.invoke('clear_status_hilites');
         for(let n=0;n<gc.cond_hilites.length;n++)gc.cond_hilites[n]=0n;
         const rules=display.statusHighlightRules??[], spellings=patternSpellings(rules,extensions,snap.statusBytes,null);
         const literals=extensions?.[snap.statusLiterals]?.indices;
@@ -55,7 +54,7 @@ function transferStatusOptions(env, display, writing, extensions) {
             const group=/^condition\/([^/]+)\/([^/]+)$/.exec(text);
             const parts=group ? group[1].split('+').map(key=>'condition/'+key+'/'+group[2]) : [text];
             for(const part of parts)
-                if(!env.resolve('parse_status_hl1')(env.services.literal(part),literals?.includes(index)?3:2))throw Error('Invalid status highlight '+rule);
+                if(!env.invoke('parse_status_hl1', env.services.literal(part),literals?.includes(index)?3:2))throw Error('Invalid status highlight '+rule);
         }
     }else{
         if(changed)display.statusConditions=enabled;
@@ -69,7 +68,7 @@ function transferStatusOptions(env, display, writing, extensions) {
         const rules=display.statusHighlightRules;
         if(rules?.some(rule=>ambiguousText.test(rule))){
             let index=0;
-            for(const field of G('gb').blstats[0])
+            for(const field of G.gb.blstats[0])
                 for(let r=field.thresholds;r;r=r.next,index++)
                     if(r.behavior===layouts.botl.BL_TH_TEXTMATCH && ambiguousText.test(rules[index]))
                         (extensions[snap.statusLiterals]??={indices:[]}).indices.push(index);
@@ -78,7 +77,7 @@ function transferStatusOptions(env, display, writing, extensions) {
 }
 
 function tty(env) {
-    const V=recordViews(env), m=env.memory, addr=name=>env.requireGlobal(name);
+    const V=env.views, m=env.memory, addr=name=>env.requireGlobal(name);
     const pointer=p=>Number(m.view.getBigUint64(p,true));
     const id=m.view.getInt32(addr('WIN_MESSAGE'),true);
     const window=V.record('struct WinDesc',pointer(addr('wins')+id*8));
@@ -92,8 +91,8 @@ export function messageHistoryWriteSlot(env) {
 
 // g_pututf8 writes to the tty without updating the recorder's four-byte cell.
 export function captureUtf8Shadow(env) {
-    const G = gameGlobals(env);
-    if (G('gs').symset[G('gc').currentgraphics].handling !== layouts.wintty.H_UTF8) return;
+    const G = env.globals;
+    if (G.gs.symset[G.gc.currentgraphics].handling !== layouts.wintty.H_UTF8) return;
     const at = env.requireGlobal('nomux_buf');
     return env.memory.HEAPU8.slice(at, at + 24 * 80 * 4);
 }
@@ -131,7 +130,7 @@ function retainSelection(field, unselected) {
 }
 
 function captureStatusHighlights(env) {
-    const gb=gameGlobals(env)('gb'), fields=[];
+    const gb=env.globals.gb, fields=[];
     for (let index=0;index<layouts.botl.MAXBLSTATS;index++) {
         const field=gb.blstats[0][index], rule=field.hilite_rule;
         const temporary=rule && rule.behavior===layouts.botl.BL_TH_UPDOWN;
@@ -147,7 +146,7 @@ function captureStatusHighlights(env) {
 }
 
 function restoreStatusHighlights(env,G,saved) {
-    const gb=G('gb'), current=gb.blstats[G('gn').now_or_before_idx], update=env.resolve('tty_status_update');
+    const gb=G.gb, current=gb.blstats[G.gn.now_or_before_idx], update=env.resolve('tty_status_update');
     if (!signed64(saved?.moves) || !Array.isArray(saved.fields) || !saved.fields.length || saved.fields.length>layouts.botl.MAXBLSTATS)
         invalidState('status highlight timers');
     gb.bl_hilite_moves=BigInt(saved.moves);
@@ -170,7 +169,7 @@ function restoreStatusHighlights(env,G,saved) {
             field.chg=changed;
         }
         const field=current[index];
-        if (!G('gv').valset[index]) env.resolve('anything_to_s')(field.val,field.a.address,field.anytype);
+        if (!G.gv.valset[index]) env.invoke('anything_to_s', field.val,field.a.address,field.anytype);
         update(index,field.val,0,field.percent_value,color,0);
     }
     update(layouts.botl.BL_FLUSH,0,0,0,0,0);
@@ -188,7 +187,7 @@ function historySpelling(env,G,text,extension,line) {
             // pager.c lists the monster interior first when a map glyph doubles as a swallow symbol.
             const body=text.slice(9), terrain=body.replace(/^the interior of a monster or /,'');
             const first=terrain.split(/ or | \(|\n/,1)[0].replace(/^(?:an?|the) /,'');
-            const symbols=G('gs').showsyms, {S_sw_tl,S_sw_br}=layouts.pager;
+            const symbols=G.gs.showsyms, {S_sw_tl,S_sw_br}=layouts.pager;
             const interior=body!==terrain && Array.from(symbols).slice(S_sw_tl,S_sw_br+1);
             for(const [i,row] of defsyms.entries())if(first && first===row.explanation){
                 const ch=symbols[i];
@@ -199,24 +198,30 @@ function historySpelling(env,G,text,extension,line) {
         }
         if(symbol>=128 && symbol<=255)return String.fromCharCode(symbol)+encodeNativeText(text.slice(1));
     }
-    const raw=env.memory.readString(G('svp').plname.address), name=decodeNativeText(raw);
+    const raw=env.memory.readString(G.svp.plname.address), name=decodeNativeText(raw);
     if(name.endsWith('\uFFFD') && (text.includes(' '+name+', welcome to NetHack!')
         || (text.startsWith(name+' the ') && text.endsWith(' entered the dungeon'))))
         return bytes.replace(encodeNativeText(name),()=>raw);
     return bytes;
 }
 
-function transferHistoryFields(env,G,h,writing) {
+function transferHistoryFields(env,G,h,writing,turn) {
+    transferChoices(writing,defs.historyState.properties,h,[
+        [G.iflags,'lastMessageKind','last_msg'],
+        [env.enableUhitm().context,'nextCleaverSweepDirection','cleave_clockwise',[1,0]],
+        [turn,'pendingDelayedShapeChange','mvl_change']
+    ]);
+    scalars(G.gs,h,'simpleOptionsHelpEnabled:?simple_options_help',writing);
     scalars(env.enableMthrowu().context,h,'returningWeaponMessageCooldownMove:$do_not_annoy',writing,true);
     scalars(env.enableMonsterLifecycle().siegeMessageMove,h,'elementalSiegeMessageCooldownMove:$value',writing,true);
     scalars(env.lastCannibalismCheckMove,h,'lastCannibalismCheckMove:$value',writing,true);
-    scalars(G('ga'),h,'autoSelectHintWithoutConfirmationCount:A_first_hint autoSelectHintWithConfirmationCount:A_second_hint',writing,true);
-    scalars(G('iflags'),h,'lastMentionedDecor:prev_decor:terrain',writing,true);
-    scalars(G('gw'),h,'warningArtifactVisibleMonsterCount:warn_obj_cnt',writing,true);
+    scalars(G.ga,h,'autoSelectHintWithoutConfirmationCount:A_first_hint autoSelectHintWithConfirmationCount:A_second_hint',writing,true);
+    scalars(G.iflags,h,'lastMentionedDecor:prev_decor:terrain',writing,true);
+    scalars(G.gw,h,'warningArtifactVisibleMonsterCount:warn_obj_cnt',writing,true);
 }
 
-export function readHistory(env, extensions = {}, screen) {
-    const G=gameGlobals(env), owner=nativeStateFor(env), {window:w,pointer,display}=tty(env);
+export function readHistory(env, extensions = {}, screen, turn = {mvl_change:0}) {
+    const G=env.globals, owner=nativeStateFor(env), {window:w,pointer,display}=tty(env);
     const moves=owner.toplHistory.moves, capacity=Number(w.rows), cursor=Number(w.maxrow);
     function historyText(bytes, key, extension = snap.messageBytes) {
         const text=decodeNativeText(bytes);
@@ -238,40 +243,36 @@ export function readHistory(env, extensions = {}, screen) {
     }
     const out={messages,gameLog:owner.chronicle.map((entry,i)=>({
         move:String(entry.turn),text:historyText(entry.text,'gameLog:'+i),
-        ...(entry.flags && {attributes:enums.gameLogAttribute.filter(a=>BigInt(a.cValue)&entry.flags).map(a=>a.key)})
+        ...(entry.flags && {attributes:maskKeys('gameLogAttribute',Number(entry.flags))})
     }))};
     const wishes=readWishHistory(env);
     if(wishes.length)out.wishHistory=wishes.map((bytes,i)=>historyText(bytes,i,snap.wishBytes));
-    transferHistoryFields(env,G,out,false);
-    if(env.memory.HEAPU8[G('gl').lua_ver.address])out.versionInformationInitialized=true;
+    transferHistoryFields(env,G,out,false,turn);
+    if(env.memory.HEAPU8[G.gl.lua_ver.address])out.versionInformationInitialized=true;
     if(env.memory.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')])out.whatDoesIntroShown=true;
     if(oldest===cursor)out.oldestAtNextWrite=true;
     const recall=Number(w.maxcol), offset=recall<0 ? -recall : (cursor-recall+capacity)%capacity;
     if(offset)out.messageRecallOffset=Math.min(offset,messages.length);
-    const text=env.memory.readString(G('gt').toplines.address), {pending}=owner.toplHistory;
+    const text=env.memory.readString(G.gt.toplines.address), {pending}=owner.toplHistory;
     if(text)out.pendingMessage={text:historyText(text,'pendingMessage'),...pending?.move!=null&&{move:pending.move}};
     else if(pending?.text==='')out.pendingMessage=pending;
-    const prev=env.memory.readString(G('gp').prevmsg.address);
+    const prev=env.memory.readString(G.gp.prevmsg.address);
     if(prev)out.repeatSuppressionMessage=historyText(prev,'repeatSuppressionMessage');
-    const i=G('iflags');
-    if(i.last_msg)out.lastMessageKind=messageKinds[i.last_msg];
-    if(G('gl').last_hider)out.lastHidingMonster='monster:'+G('gl').last_hider;
-    if(G('gs').simple_options_help)out.simpleOptionsHelpEnabled=true;
-    if(env.enableUhitm().context.cleave_clockwise)out.nextCleaverSweepDirection='clockwise';
+    if(G.gl.last_hider)out.lastHidingMonster='monster:'+G.gl.last_hider;
     return out;
 }
 
 function captureMapTty(env, G, display, window, firstGlyph, stride) {
     let viewport=captureMapClip(env);
     const cells=[];
-    const utf8=G('gs').symset[G('gc').currentgraphics].handling===layouts.wintty.H_UTF8 &&
-        (G('tty_procs').wincap2 & BigInt(layouts.wintty.WC2_U_UTF8STR));
+    const utf8=G.gs.symset[G.gc.currentgraphics].handling===layouts.wintty.H_UTF8 &&
+        (G.tty_procs.wincap2 & BigInt(layouts.wintty.WC2_U_UTF8STR));
     {
-        const flags=G('iflags');
+        const flags=G.iflags;
         const petAttr=flags.wc_hilite_pet ? ([0,2,0,0,4,0,0,1][flags.wc2_petattr]??0) : 0;
         const view=env.memory.view, wins=env.requireGlobal('wins');
         const id=view.getInt32(env.requireGlobal('WIN_MAP'),true);
-        const {offx,offy}=recordViews(env).record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
+        const {offx,offy}=env.views.record('struct WinDesc',Number(view.getBigUint64(wins+id*8,true)));
         const {clipx,clipy,clipxmax,clipymax}=viewport??{clipx:0,clipy:0,clipxmax:80,clipymax:21};
         const L=layouts.wintty, unicode=L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_u;
         const shadow=env.requireGlobal('nomux_buf'), size=env.ctypes.size('nomux_cell');
@@ -293,7 +294,7 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
     // Preserve a stock save's omitted bounds at its load boundary. After input,
     // encode the actual viewport identically on uninterrupted and reloaded paths.
     if (viewport && env.implicitThreeLineClip && env.positionInputOffset?.()===0 && !cells.length) {
-        const initial=initialThreeLineClip(G('u').uy);
+        const initial=initialThreeLineClip(G.u.uy);
         if (clipBounds.every(key=>viewport[key]===initial[key])) viewport=undefined;
     }
     if (viewport || cells.length) return {...viewport&&{viewport},...cells.length&&{cells}};
@@ -303,7 +304,7 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
 function transferDrawn(env,G,drawn,firstGlyph,stride){
     const show=firstGlyph===undefined && env.resolve('show_glyph');
     const displayed=!show && env.ctypes.fieldAddress('struct glyphinfo',firstGlyph,'glyph');
-    const remembered=env.ctypes.fieldAddress('struct rm',G('svl').level.locations.address,'glyph');
+    const remembered=env.ctypes.fieldAddress('struct rm',G.svl.level.locations.address,'glyph');
     const size=env.ctypes.size('struct rm'), view=env.memory.view;
     let next=0;
     for(let y=0;y<21;y++)for(let x=1;x<80;x++){
@@ -326,8 +327,8 @@ function transferDrawn(env,G,drawn,firstGlyph,stride){
 }
 
 export function readPresentation(env,history,screen) {
-    const G=gameGlobals(env),{display,window}=tty(env);
-    const first=G('gg').gbuf[0][0].glyphinfo.address, stride=env.ctypes.size('gbuf_entry');
+    const G=env.globals,{display,window}=tty(env);
+    const first=G.gg.gbuf[0][0].glyphinfo.address, stride=env.ctypes.size('gbuf_entry');
     const drawnGlyphs=[];
     transferDrawn(env,G,drawnGlyphs,first,stride);
     const messageWindow={};
@@ -338,8 +339,8 @@ export function readPresentation(env,history,screen) {
             messageWindow.stagedMessages?.slice()??[];
         if(display.toplin===1 && messageWindow.currentMessages.length)messageWindow.requiresAcknowledgement=true;
     }
-    const displayOptions={},mapWindow={},i=G('iflags');
-    const warnings=warningDefaults.map((_,n)=>G('gw').warnsyms[n]);
+    const displayOptions={},mapWindow={},i=G.iflags;
+    const warnings=warningDefaults.map((_,n)=>G.gw.warnsyms[n]);
     if(warnings.some((value,n)=>value!==warningDefaults[n]))displayOptions.warningCodePoints=warnings;
     const extensions={};
     if (display.dismiss_more) extensions[snap.moreKey]={key:display.dismiss_more};
@@ -347,14 +348,14 @@ export function readPresentation(env,history,screen) {
     if (history.messages.length===capacity && cursor!==1%capacity)
         extensions[snap.recall]={messagesUntilWrap:(capacity-cursor)%capacity};
     transferDisplayFlags(env,i,displayOptions,mapWindow,false,extensions);
-    const idx=G('gn').now_or_before_idx;
-    const storedTime=G('flags').time?G('gb').blstats[idx][16].a.a_long:G('svm').moves;
-    const names=G('gs').symset;
+    const idx=G.gn.now_or_before_idx;
+    const storedTime=G.flags.time?G.gb.blstats[idx][16].a.a_long:G.svm.moves;
+    const names=G.gs.symset;
     if(names[0].name)displayOptions.primarySymbolSet=env.memory.readString(names[0].name);
     if(names[1].name)displayOptions.rogueSymbolSet=env.memory.readString(names[1].name);
     transferSymbolOptions(env,displayOptions,false);
     const highlights=displayOptions.statusHighlightTurns && captureStatusHighlights(env);
-    const power=G('gb').blstats[idx][layouts.botl.BL_ENE].rawval.a_int;
+    const power=G.gb.blstats[idx][layouts.botl.BL_ENE].rawval.a_int;
     const mapTty=captureMapTty(env,G,display,window,first,stride);
     if (!display.toplin) {
         const at=env.requireGlobal('nomux_buf'), bytes=env.memory.HEAPU8.subarray(at,at+80*4);
@@ -371,13 +372,13 @@ export function readPresentation(env,history,screen) {
     }
     if (mapTty) extensions[snap.ttyMap]=mapTty;
     if (highlights) extensions[snap.statusHighlights]=highlights;
-    const gold=G('gb').blstats[idx][layouts.botl.BL_GOLD].rawval.a_long;
-    if (gold!==env.resolve('money_cnt')(G('gi').invent?.address??0)) extensions[snap.displayedGold]={current:String(gold)};
-    if (power!==G('u').uen) extensions[snap.displayedPower]={current:power};
+    const gold=G.gb.blstats[idx][layouts.botl.BL_GOLD].rawval.a_long;
+    if (gold!==env.invoke('money_cnt', G.gi.invent?.address??0)) extensions[snap.displayedGold]={current:String(gold)};
+    if (power!==G.u.uen) extensions[snap.displayedPower]={current:power};
     return {format:'nethack-livesnap-presentation-1',schemaVersion:1,partId:'presentation',
         ...Object.keys(extensions).length && {extensions},
         terminal:{columns:display.cols,rows:display.rows},messageWindow,drawnGlyphs,displayOptions,
-        ...Object.keys(mapWindow).length&&{mapWindow},...storedTime!==G('svm').moves&&{statusTimeShown:String(storedTime)}};
+        ...Object.keys(mapWindow).length&&{mapWindow},...storedTime!==G.svm.moves&&{statusTimeShown:String(storedTime)}};
 }
 
 // Restore display preferences before identifying changes made through the options menu.
@@ -403,8 +404,8 @@ function transferDisplayFlags(env,i,d,map,writing,extensions){
     else if(i.hilite_delta)d.statusHighlightTurns=Number(i.hilite_delta);
 }
 
-export function writePresentation(env, presentation, global, writeSlot) {
-    const G=gameGlobals(env), owner=nativeStateFor(env), m=env.memory;
+export function writePresentation(env, presentation, global, writeSlot, turn) {
+    const G=env.globals, owner=nativeStateFor(env), m=env.memory;
     const {window:w,display,pointer}=tty(env), h=global.history;
     const extra=presentation?.extensions;
     if (extra && Object.hasOwn(extra,snap.moreKey)) {
@@ -420,9 +421,8 @@ export function writePresentation(env, presentation, global, writeSlot) {
         return raw ? String.fromCharCode(...raw) : historySpelling(env,G,text,extension,key==='pendingMessage'?visible:null);
     }
     writeWishHistory(env,(h.wishHistory??[]).map((text,i)=>historyBytes(text,i,snap.wishBytes)));
-    transferHistoryFields(env,G,h,true);
+    transferHistoryFields(env,G,h,true,turn);
     m.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')]=Number(h.whatDoesIntroShown ?? false);
-    env.enableUhitm().context.cleave_clockwise=Number(h.nextCleaverSweepDirection==='clockwise');
     const cap=Number(w.rows), ring=h.messages??[];
     if (!lines.length && presentation?.messageWindow?.requiresAcknowledgement)
         invalidState('acknowledgement without a visible message');
@@ -457,14 +457,12 @@ export function writePresentation(env, presentation, global, writeSlot) {
         if(writeSlot>=cap)throw Error('Message history write slot exceeds tty capacity');
         cursor=writeSlot;
     }
-    const i=G('iflags');
-    i.last_msg=messageKinds.indexOf(h.lastMessageKind??'none');
-    G('gl').last_hider=h.lastHidingMonster?Number(h.lastHidingMonster.slice(8)):0;
-    G('gs').simple_options_help=Number(!!h.simpleOptionsHelpEnabled);
+    const i=G.iflags;
+    G.gl.last_hider=h.lastHidingMonster?Number(h.lastHidingMonster.slice(8)):0;
     const d=presentation?.displayOptions??{};
-    (d.warningCodePoints??warningDefaults).forEach((value,n)=>{G('gw').warnsyms[n]=value;});
-    const call=(name,...args)=>env.resolve(name)(...args);
-    const rogue=G('svd').dungeon_topology.d_rogue_level, uz=G('u').uz;
+    (d.warningCodePoints??warningDefaults).forEach((value,n)=>{G.gw.warnsyms[n]=value;});
+    const call=env.invoke;
+    const rogue=G.svd.dungeon_topology.d_rogue_level, uz=G.u.uz;
     const activeSet=Number(!!(rogue.dnum || rogue.dlevel) && uz.dnum===rogue.dnum && uz.dlevel===rogue.dlevel);
     let symbolsChanged=false;
     for(const [slot,name] of [d.primarySymbolSet,d.rogueSymbolSet].entries()){
@@ -477,12 +475,12 @@ export function writePresentation(env, presentation, global, writeSlot) {
         }
         symbolsChanged=true;
     }
-    if(transferSymbolOptions(env,d,true) || symbolsChanged || G('gc').currentgraphics!==activeSet){
+    if(transferSymbolOptions(env,d,true) || symbolsChanged || G.gc.currentgraphics!==activeSet){
         call('assign_graphics',activeSet);
         call('check_gold_symbol');
     }
     // reglyph_darkroom also rewrites remembered tiles, which already came from the save.
-    const {S_darkroom,S_room,SYM_OFF_X,SYM_NOTHING}=layouts.symbols, symbols=G('gs').showsyms;
+    const {S_darkroom,S_room,SYM_OFF_X,SYM_NOTHING}=layouts.symbols, symbols=G.gs.showsyms;
     symbols[S_darkroom]=symbols[global.gameplayFlags.darkRoom && i.wc_color ? S_room : SYM_OFF_X+SYM_NOTHING];
     for(const [i,entry] of ring.entries()){
         const slot=h.oldestAtNextWrite&&i===0?cursor:(cursor+cap-ring.length+i)%cap;
@@ -495,17 +493,15 @@ export function writePresentation(env, presentation, global, writeSlot) {
     w.maxrow=BigInt(cursor);
     // A negative distance distinguishes the oldest entry at the write slot from the live line.
     w.maxcol=BigInt(h.oldestAtNextWrite && recall===ring.length ? -recall : (cursor-recall+cap)%cap);
-    for(const [buffer,key,text] of [[G('gt').toplines,'pendingMessage',h.pendingMessage?.text],
-        [G('gp').prevmsg,'repeatSuppressionMessage',h.repeatSuppressionMessage]]){
-        const bytes=historyBytes(text??'',key);
-        if(bytes.length>=buffer.length)throw Error('Message exceeds native buffer');
-        m.writeString(buffer.address,bytes);
+    for(const [buffer,key,text] of [[G.gt.toplines,'pendingMessage',h.pendingMessage?.text],
+        [G.gp.prevmsg,'repeatSuppressionMessage',h.repeatSuppressionMessage]]){
+        writeCString(m,buffer,historyBytes(text??'',key),key);
     }
     storage.pending=h.pendingMessage;
-    if(h.versionInformationInitialized)env.resolve('get_lua_version')();
+    if(h.versionInformationInitialized)env.invoke('get_lua_version');
     owner.chronicle.length=0;
     for(const [i,e] of (h.gameLog??[]).entries()){
-        const flags=(e.attributes??[]).reduce((bits,key)=>bits|BigInt(enums.gameLogAttribute.find(a=>a.key===key).cValue),0n);
+        const flags=BigInt(enumMask('gameLogAttribute',e.attributes));
         owner.chronicle.push({turn:BigInt(e.move),text:historyBytes(e.text,'gameLog:'+i),flags});
     }
     if(global.gameplayFlags.terrainStatus)call('classify_terrain');
@@ -525,7 +521,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
     }
     call('flush_screen',1);
     // A redraw can rotate the status buffers without calculating the percentage twice.
-    const stats=G('gb').blstats;
+    const stats=G.gb.blstats;
     for(const index of [layouts.botl.BL_HP,layouts.botl.BL_ENE,layouts.botl.BL_EXP]){
         const a=stats[0][index], b=stats[1][index];
         a.percent_value=b.percent_value=a.percent_value || b.percent_value;
@@ -535,7 +531,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
         env.restoreUtf8ShadowCell({cury:row,curx:col});
     if(presentation?.statusTimeShown!=null){
         if (!signed64(presentation.statusTimeShown)) invalidState('statusTimeShown outside native range');
-        const svm=G('svm'),gu=G('gu'),moves=svm.moves,update=gu.update_all;
+        const svm=G.svm,gu=G.gu,moves=svm.moves,update=gu.update_all;
         try {
             gu.update_all=1;svm.moves=BigInt(presentation.statusTimeShown);
             call('timebot');

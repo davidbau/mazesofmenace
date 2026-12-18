@@ -1011,8 +1011,7 @@ export async function newgame() {
                 standing = '';
             }
         }
-        if (!g._topl_win_stop)
-        if (standing !== '') await topl_more_page(standing, g.u?.uac ?? 0);
+        if (standing !== '' && !g._topl_win_stop) await topl_more_page(standing, g.u?.uac ?? 0);
     }
     g.disp = g.disp || { botl: 0, botlx: 0, time_botl: 0, toplin: 0, inmore: 0 };
     g.disp.botlx = 1;
@@ -1150,8 +1149,8 @@ export function faithful_input_redraw() {
     const g = game;
     /* A game resumed from a Livesnap stands at the prompt its record was taken at: this redraw is in the record. */
     if (g.program_state.resumed_at_prompt) return void (g.program_state.resumed_at_prompt = false);
-    const clean = g._redrawClean;
-    if (typeof clean === 'string' && !g.vision_full_recalc && !_fumble_hallucinating() && !g.ext?.enabled?.length)
+    const clean = g._redrawClean, settledScreenCached = typeof clean === 'string';
+    if (settledScreenCached && !g.vision_full_recalc && !_fumble_hallucinating() && !g.ext?.enabled?.length)
         return;
     if (!(g.context && g.context.mv) || Blind()) {
         if (_fumble_hallucinating()) {
@@ -3438,7 +3437,7 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, _learnBegunEar
         } else if (_occInsteadOfRhack) action = 'occupation';
     }
     if (action === 'command') {
-        g._undoCommand = [true, preMoveUz, _preRhackMsg, _learnBegunEarlier];
+        g._undoCommand = { resume: moveloop_command_faithful, args: [preMoveUz, _preRhackMsg, _learnBegunEarlier] };
         await rhack(0, resuming);
     }
     // C ref: allmain.c:608-609 — if (u.utotype) deferred_goto(); /* after rhack() */
@@ -5634,13 +5633,11 @@ export async function moveloop_core(resumeAfterRewind = false, cancelledExtcmd =
         throw over;
     }
     try {
-        // Both command paths save their locals in _undoCommand just
-        // before rhack, in parameter order with the path flag first.
-        // Resume at input, skipping the turn setup and
+        // Both command paths save their locals in _undoCommand just before
+        // rhack. Resume at input, skipping the turn setup and
         // deferred actions that already ran before the checkpoint.
         if (resumeAfterRewind) {
-            const [faithful, ...args] = game._undoCommand;
-            const resume = faithful ? moveloop_command_faithful : moveloop_command;
+            const { resume, args } = game._undoCommand;
             return await resume(...args, true);
         }
         if (await moveloop_core_impl(cancelledExtcmd)) return await moveloop_core_faithful();
@@ -5907,7 +5904,7 @@ async function moveloop_core_impl(cancelledExtcmd = false) {
 
 async function moveloop_command(preMoveUz, _preRhackMsg, resuming = false) {
     const g = game;
-    g._undoCommand = [false, preMoveUz, _preRhackMsg];
+    g._undoCommand = { resume: moveloop_command, args: [preMoveUz, _preRhackMsg] };
     await rhack(0, resuming);
     // C ref: tty_nhgetch — the C TTY layer clears the topline message at the
     // START of each nhgetch call (before reading the key), AFTER capturing the

@@ -1,15 +1,15 @@
 // The tutorial sequesters the original character until the return level change.
-import { recordViews, enumKey, gameGlobals } from './livesnap-state.js';
+import { enumKey } from './livesnap-state.js';
 import { transferHero } from './livesnap-hero.js';
 import { transferVitality, writeObjectDiscoveries } from './livesnap-world.js';
 import { equipmentFor } from './livesnap-validation.js';
 
 export function transferTutorialSuspension(env, saved, actors) {
-    const G=gameGlobals(env), gg=G('gg'), V=recordViews(env);
+    const G=env.globals, gg=G.gg, V=env.views;
     const writing=saved!==undefined;
     if (!writing && !gg.gmst_stored) return null;
     const wire=saved??{moves:String(gg.gmst_moves),objectDiscoveries:[],eggKnowledge:{},monsterVitality:{}};
-    const count=G('svd').disco.length, species=env.vitalityCount;
+    const count=G.svd.disco.length, species=env.vitalityCount;
     if (writing) {
         gg.gmst_stored=1;
         gg.gmst_moves=BigInt(wire.moves);
@@ -19,7 +19,7 @@ export function transferTutorialSuspension(env, saved, actors) {
     }
     const disco=V.array('short',env.address(gg.gmst_disco),count);
     if (writing) {
-        writeObjectDiscoveries(wire.objectDiscoveries,disco,G('svb').bases);
+        writeObjectDiscoveries(wire.objectDiscoveries,disco,G.svb.bases);
     } else {
         for(const id of disco) if(id) wire.objectDiscoveries.push(enumKey('object',id));
     }

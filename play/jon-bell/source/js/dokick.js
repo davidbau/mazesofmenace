@@ -1975,20 +1975,25 @@ export async function impact_drop(missile, x, y, dlev) {
 
     let isrock = (missile && missile.otyp === ROCK);
     let oct = 0, dct = 0;
-    for (let obj = obj_at(x, y), nextInPile; obj; obj = nextInPile) {
-        nextInPile = obj.nexthere;
-        if (obj === missile)
+    let obj = obj_at(x, y);
+    while (obj) {
+        let obj2 = obj.nexthere;
+        if (obj === missile) {
+            obj = obj2;
             continue;
-
+        }
+        /* number of objects in the pile */
         oct += obj.quan;
-        // Count an exploding bag in the pile, but skip its chance to fall through a hole.
-        const cannotFall = obj === u.uball || obj === u.uchain || obj.in_use;
-        if (cannotFall)
+        if (obj === u.uball || obj === u.uchain || obj.in_use) {
+            obj = obj2;
             continue;
+        }
         /* boulders can fall too, but rarely & never due to rocks */
         if ((isrock && obj.otyp === BOULDER)
-            || rn2(obj.otyp === BOULDER ? 30 : 3))
+            || rn2(obj.otyp === BOULDER ? 30 : 3)) {
+            obj = obj2;
             continue;
+        }
         obj_extract_self(obj);
 
         if (costly) {
@@ -2012,7 +2017,10 @@ export async function impact_drop(missile, x, y, dlev) {
         obj.oy = cc.y;
         obj.owornmask = toloc;
 
+        /* number of fallen objects */
         dct += obj.quan;
+
+        obj = obj2;
     }
 
     if (dct && cansee(x, y)) { /* at least one object fell */
@@ -2085,9 +2093,9 @@ export function down_gate(x, y) {
         g.gg.gate_str = "down the ladder";
         return MIGR_LADDER_UP;
     }
-    const trap = t_at(x, y);
-    if (trap && trap.tseen && is_hole(trap.ttyp)) {
-        g.gg.gate_str = (trap.ttyp === TRAPDOOR) ? "through the trap door" : "through the hole";
+    let ttmp = t_at(x, y);
+    if (ttmp && ttmp.tseen && is_hole(ttmp.ttyp)) {
+        g.gg.gate_str = (ttmp.ttyp === TRAPDOOR) ? "through the trap door" : "through the hole";
         return MIGR_RANDOM;
     }
     return MIGR_NOWHERE;

@@ -1,5 +1,5 @@
 // Native type catalogs share the allocation and record layouts used by gameplay.
-import { recordViews, enums, enumIndex, gameGlobals } from './livesnap-state.js';
+import { enums, enumIndex } from './livesnap-state.js';
 import { namedMapColor } from './map-descriptions.js';
 
 const attacks = { claw:1,bite:2,kick:3,butt:4,touch:5,sting:6,hug:7,spit:10,breath:12,gaze:15,tentacle:16,weapon:254 };
@@ -55,7 +55,7 @@ function modifyMonster(mon, spec) {
 export function installNativeTypes(env) {
     const installed=env.extensions?.installed, state=installed?.identities;
     if(!state?.modules.length || env.extensionTypes)return;
-    const views=recordViews(env), G=gameGlobals(env);
+    const views=env.views, G=env.globals;
     const groups={object:[],monster:[],artifact:[]}, names={}, types={};
     function record(global,kind,index){
         const base=env.requireGlobal(global), width=env.ctypes.size(kind);
@@ -101,8 +101,8 @@ export function installNativeTypes(env) {
                     if(color<0||color===8)throw Error('Invalid monster color '+spec.color);
                     mon.mcolor=number(color,0,15);
                 }
-                mon.difficulty=env.resolve('mstrength')(mon.address);
-                G('svm').mvitals[cIndex].mvflags=mon.geno&16;
+                mon.difficulty=env.invoke('mstrength', mon.address);
+                G.svm.mvitals[cIndex].mvflags=mon.geno&16;
             }else if(group==='object'){
                 if((prototype.class==='spellbook'&&prototype.key!=='novel')||['coin','iron ball','chain','venom'].includes(prototype.class))throw Error('Invalid object prototype '+spec.like);
                 if(spec.holds === false && !['large box','chest'].includes(prototype.key))
@@ -130,7 +130,7 @@ export function installNativeTypes(env) {
     }
     function monsterColor(x,y,glyphIndex){
         if(x<1||x>=80||y<0||y>=21)return;
-        const m=G('svl').level.monsters[x][y];
+        const m=G.svl.level.monsters[x][y];
         const row=m&&types.monster.get(m.mnum);
         if(!row||row.baseIndex!==glyphIndex||installed.type('monster',row.key).color===undefined ||
             env.extensionHeroSenses?.().hallucinating)return;

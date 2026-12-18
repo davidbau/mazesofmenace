@@ -9,8 +9,12 @@ export function signed64(value) {
         && String(BigInt.asIntN(64, BigInt(value))) === value;
 }
 
+export function inMap(x,y) {
+    return Number.isInteger(x) && x > 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21;
+}
+
 export function onMap(position) {
-    return position && position[0]>=1 && position[0]<80 && position[1]>=0 && position[1]<21;
+    return Array.isArray(position) && position.length === 2 && inMap(position[0],position[1]);
 }
 
 export function distinct(values) {
@@ -83,7 +87,14 @@ const enumTables = Object.fromEntries(Object.entries({
     byKey: new Map(rows.map(row => [row.key, row]))
 }]));
 export const objectTypes = enumTables.object;
-export const delayedShapeChanges = ['none', 'polymorph', 'lycanthropy'];
+
+// Registry order is canonical. These sets occupy at most 32 bits in native storage.
+export function enumMask(group, keys = []) {
+    return keys.reduce((mask,key)=>mask|enumIndex(group,key),0);
+}
+export function maskKeys(group, mask) {
+    return enums[group].filter(t=>mask&t.cValue).map(t=>t.key);
+}
 
 const utf8Decoder = new TextDecoder('utf-8', {ignoreBOM:true});
 const utf8Encoder = new TextEncoder();
@@ -107,6 +118,12 @@ export function decodeNativeText(bytes) {
 export function encodeNativeText(text) {
     if (!/[^\x00-\x7f]/.test(text)) return text;
     return Array.from(utf8Encoder.encode(text), b => String.fromCharCode(b)).join('');
+}
+
+// The input already contains native bytes, including any saved partial UTF-8 sequence.
+export function writeCString(memory, field, bytes, label = 'native string') {
+    if (bytes.includes('\0') || bytes.length >= field.length) invalidState(label);
+    memory.writeString(field.address, bytes);
 }
 
 // A launch spelling can already reproduce a truncated native UTF-8 string.
@@ -210,6 +227,18 @@ export function scalars(c, out, mapping, writing, omitZero = false) {
         else if (!omitZero || c[field]) out[key] = mode === '$' ? String(c[field]) : Number(c[field]);
     }
 }
+// Adjacent default-false flags, in order from the lowest named bit.
+// Import starts with any other packed fields. Export leaves those fields untouched.
+export function transferBits(writing,row,bits,mask,...keys) {
+    for (const key of keys) {
+        if (writing) {
+            if (row[key]) bits |= mask;
+        } else if (bits & mask) row[key] = true;
+        mask <<= 1;
+    }
+    return bits;
+}
+
 export function coord(writing, c, out, key, x='x', y='y') {
     if (writing) {
         writeNumber(c, x, out[key][0], key);
@@ -235,19 +264,7 @@ export function writeList(views, type, rows, fill, link='next') {
     return head;
 }
 
-// Globals whose C record tag differs from their symbol.
-const globalRecords = {
-    u:'you', flags:'flag', iflags:'instance_flags', a11y:'accessibility_data',
-    urealtime:'u_realtime', program_state:'sinfo', sysopt:'sysopt_s', tty_procs:'window_procs'
-};
-export function gameGlobals(environment) {
-    const views = createNativeRecordViews(environment), cache = new Map();
-    return (name, type) => {
-        if (!cache.has(name)) {
-            type ??= name.startsWith('sv') ? 'struct instance_globals_saved_'+name.slice(2)
-                : name.length===2 && name[0]==='g' ? 'struct instance_globals_'+name[1] : 'struct '+(globalRecords[name] ?? name);
-            cache.set(name, views.record(type,environment.requireGlobal(name)));
-        }
-        return cache.get(name);
-    };
+// Explicit record types remain available to low-level callers.
+export function gameGlobals(env) {
+    return (name, type) => type ? env.views.record(type, env.requireGlobal(name)) : env.globals[name];
 }

@@ -1,6 +1,6 @@
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
-import { roomIndex, writeList, recordViews, snap, engravingTypes, defs, scalars, coord, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, gameGlobals, nativeLevel } from './livesnap-state.js';
+import { roomIndex, writeList, writeCString, snap, engravingTypes, defs, scalars, coord, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, nativeLevel } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 
 const visibleTextKeys = ['actualText','rememberedText','pristineText'];
@@ -195,12 +195,11 @@ export function readCemetery(env,head,extensions,id){
 }
 
 export function writeCemetery(env,entries,extensions,id){
-    return writeList(recordViews(env),'struct cemetery',entries,(p,row,i)=>{
+    return writeList(env.views,'struct cemetery',entries,(p,row,i)=>{
         for(const [field,key] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
             const raw=extensions?.[snap.cemeteryBytes]?.[id+':'+i+':'+key];
             const bytes=raw ? String.fromCharCode(...raw) : encodeNativeText(row[key]);
-            if(bytes.length>=field.length)throw Error('Livesnap cemetery text exceeds its native field');
-            env.memory.writeString(field.address,bytes);
+            writeCString(env.memory,field,bytes,'cemetery text');
         }
         [p.frpx,p.frpy]=row.position;
         p.bonesknown=Number(!!row.known);
@@ -222,7 +221,7 @@ function transferTrapData(p,row,writing) {
 }
 
 export function writeLevelFeatures(env,wire) {
-    const G=gameGlobals(env),views=recordViews(env),level=G('svl').level;
+    const G=env.globals,views=env.views,level=G.svl.level;
     scalars(level.flags,wire.flags,levelFields,true);
     level.damagelist=writeList(views,'struct damage',wire.entities.shopDamage,(damage,row)=>{
         damage.when=BigInt(row.createdMove);
@@ -231,20 +230,20 @@ export function writeLevelFeatures(env,wire) {
         [damage.typ,damage.flags]=writeSavedTerrain(row.originalTerrain);
     });
     level.bonesinfo=writeCemetery(env,wire.entities.cemetery,wire.extensions,wire.levelId);
-    G('sve').exclusion_zones=writeList(views,'struct exclusion_zone',wire.exclusions,(p,row)=>{
+    G.sve.exclusion_zones=writeList(views,'struct exclusion_zone',wire.exclusions,(p,row)=>{
         p.zonetype=exclusionTypes.indexOf(row.type);
         if(p.zonetype<0)throw Error('Unknown exclusion '+row.type);
         rect(p,'',row.rectangle);
     });
-    G('gf').ftrap=writeList(views,'struct trap',wire.ordering.traps,(p,id)=>{
+    G.gf.ftrap=writeList(views,'struct trap',wire.ordering.traps,(p,id)=>{
         const row=wire.entities.traps[id];
         [p.tx,p.ty]=row.position;p.ttyp=enumIndex('trap',row.type);
         if(row.destinationLevel)[p.dst.dnum,p.dst.dlevel]=nativeLevel(env,row.destinationLevel);
         else if(row.type==='magic portal'){
             // A floating branch still carries its original depth for monster migration.
             const [d,n]=nativeLevel(env,wire.levelId);
-            for(let b=G('svb').branches;b;b=b.next)
-                if(b.end1.dnum===G('svn').n_dgns && b.end2.dnum===d && b.end2.dlevel===n)
+            for(let b=G.svb.branches;b;b=b.next)
+                if(b.end1.dnum===G.svn.n_dgns && b.end2.dnum===d && b.end2.dlevel===n)
                     [p.dst.dnum,p.dst.dlevel]=[b.end1.dnum,b.end1.dlevel];
         }
         transferTrapData(p,row,true);
@@ -273,9 +272,9 @@ export function writeLevelFeatures(env,wire) {
 }
 
 export function readCurrentLevel(env, ruleset, identity, inactive = false) {
-    const G=gameGlobals(env), V=recordViews(env);
-    const locations=G('svl'), level=locations.level, f=level.flags;
-    const g=G('gd'), gd=G('svd'), r=G('svr').rooms;
+    const G=env.globals, V=env.views;
+    const locations=G.svl, level=locations.level, f=level.flags;
+    const g=G.gd, gd=G.svd, r=G.svr.rooms;
     const flags={};
     scalars(f,flags,levelFields,false);
     const doors=Array.from({length:g.doorindex},(_,i)=>{
@@ -292,8 +291,8 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         if(c.resident)room.resident={$ref:'#/entities/monsters/monster:'+c.resident.m_id};
         rooms[id]=room;roomOrder.push(id);
     }
-    for(let i=0;i<G('svn').nroom;i++)addRoom(i);
-    for(let i=0;i<G('gn').nsubroom;i++)addRoom(41+i);
+    for(let i=0;i<G.svn.nroom;i++)addRoom(i);
+    for(let i=0;i<G.gn.nsubroom;i++)addRoom(41+i);
     const track=env.state('track');
     const slots=track.utrack.slice(0,-1).map(c=>[c.x,c.y]);
     const entities={},ordering={},extensions={};
@@ -313,13 +312,13 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         (ordering[list]??=[]).push(id);
         return row;
     }
-    for(let p=G('gf').ftrap;p;p=p.ntrap){
+    for(let p=G.gf.ftrap;p;p=p.ntrap){
         const trap=feature('trap',p.tx,p.ty),type=enumKey('trap',p.ttyp);
         trap.type=type;
         transferTrapData(p,trap,false);
         if (['level teleporter','magic portal','trap door','hole'].includes(type) && p.dst.dlevel>0
-            && p.dst.dnum>=0 && p.dst.dnum<G('svn').n_dgns)
-            trap.destinationLevel='level:'+env.resolve('ledger_no')(p.dst.address);
+            && p.dst.dnum>=0 && p.dst.dnum<G.svn.n_dgns)
+            trap.destinationLevel='level:'+env.invoke('ledger_no', p.dst.address);
     }
     const engrAddr=Number(env.memory.view.getBigUint64(env.requireGlobal('head_engr'),true));
     for(let p=V.record('struct engr',engrAddr);p;p=p.nxt_engr){
@@ -336,15 +335,15 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         }
         scalars(p,row,engravingFields,false);
     }
-    for(let p=G('gs').stairs;p;p=p.next){
+    for(let p=G.gs.stairs;p;p=p.next){
         const stair=feature('stair',p.sx,p.sy);
-        stair.destinationLevel='level:'+env.resolve('ledger_no')(p.tolev.address);
+        stair.destinationLevel='level:'+env.invoke('ledger_no', p.tolev.address);
         scalars(p,stair,stairFields,false);
     }
     const exclusions=[];
-    for(let p=G('sve').exclusion_zones;p;p=p.next)exclusions.push({type:exclusionTypes[p.zonetype],rectangle:rect(p)});
+    for(let p=G.sve.exclusion_zones;p;p=p.next)exclusions.push({type:exclusionTypes[p.zonetype],rectangle:rect(p)});
     const waterLevel = readBubbles(env,inactive);
-    const arrival = {upDestination:dest(G('svu').updest),downDestination:dest(gd.dndest)};
+    const arrival = {upDestination:dest(G.svu.updest),downDestination:dest(gd.dndest)};
     const defaults = env.importedArrivalDefaults?.get(identity.levelId);
     if (defaults) for (const [key,{area,exclusionArea}] of Object.entries(arrival)) {
         if (defaults[key] != null || Object.values(area).some(Boolean) || Object.values(exclusionArea).some(Boolean)) continue;
@@ -352,7 +351,7 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
         else delete arrival[key];
     }
     return {...waterLevel&&{waterLevel},...exclusions.length&&{exclusions},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,levelId:identity.levelId,partId:identity.levelId,
-        lastActiveMove:String(G('svm').moves),regionAllocationCapacity:inactive?G('svn').n_regions:G('gm').max_regions,flags,
+        lastActiveMove:String(G.svm.moves),regionAllocationCapacity:inactive?G.svn.n_regions:G.gm.max_regions,flags,
         arrival,
         map:transferMap(level,locations.lastseentyp),doors,rooms,roomOrder,entities,ordering,...Object.keys(extensions).length&&{extensions},
         heroTrack:{capacity:slots.length,count:track.utcnt,nextIndex:track.utpnt,slots},specialState:{kind:'none',data:{}}};

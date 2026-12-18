@@ -1527,10 +1527,10 @@ async function read_scroll(scroll) {
     const confused = !scroll._mail_confusion_override && (_Confusion() !== 0);
     scroll.in_use = true; /* C read.c:611 */
     /* C read.c:612-634 */
-    const isMod = !!ext.obj(scroll);
-    if (isMod || otyp !== SCR_BLANK_PAPER) {
+    const moduleScroll = !!ext.obj(scroll);
+    if (moduleScroll || otyp !== SCR_BLANK_PAPER) {
         const silently = !_can_chant();
-        const nodisappear = !isMod && (otyp === SCR_FIRE
+        const nodisappear = !moduleScroll && (otyp === SCR_FIRE
                              || (otyp === SCR_REMOVE_CURSE && !!scroll.cursed));
         if (_Blind())
             await pline(nodisappear
@@ -1554,12 +1554,12 @@ async function read_scroll(scroll) {
          * gk.known) else trycall.  gk.known is set TRUE by the seffects that
          * self-identify (light, magic mapping, confuse monster); doread resets
          * it to FALSE on entry (read.c:354). */
-        if (!ext.obj(scroll) && !_oc_name_known(otyp)) { /* a module type is always named */
+        if (!moduleScroll && !_oc_name_known(otyp)) { /* a module type is always named */
             if (g._gk_known) learnscroll(scroll);
             else await trycall(scroll);
         }
         scroll.in_use = false;
-        if (isMod || otyp !== SCR_BLANK_PAPER) await useup_cmd(scroll);
+        if (moduleScroll || otyp !== SCR_BLANK_PAPER) await useup_cmd(scroll);
     }
 }
 

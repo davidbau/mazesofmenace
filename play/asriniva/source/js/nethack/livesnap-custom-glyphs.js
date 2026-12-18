@@ -1,6 +1,5 @@
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { colors } from './livesnap-menu-options.js';
-import { gameGlobals } from './livesnap-state.js';
 
 const fields=['primaryCustomGlyphOverrides','rogueCustomGlyphOverrides'];
 const compare=(a,b)=>a<b?-1:a>b?1:0;
@@ -12,7 +11,7 @@ function replaceSlot(env,slot,value){
 }
 
 function nativeValues(env,slot){
-    const lists=gameGlobals(env)('gs').sym_customizations[slot],rows=new Map();
+    const lists=env.globals.gs.sym_customizations[slot],rows=new Map();
     for(const [kind,key] of [[2,'codePoint'],[3,'color']]){
         for(let node=lists[kind].details;node;node=node.next){
             const data=node.content, glyph=data.ccolor.glyphidx;
@@ -25,10 +24,10 @@ function nativeValues(env,slot){
 }
 
 function withGlyphNames(env,fn){
-    const had=env.resolve('glyphid_cache_status')();
-    if(!had)env.resolve('fill_glyphid_cache')();
+    const had=env.invoke('glyphid_cache_status');
+    if(!had)env.invoke('fill_glyphid_cache');
     try{return fn(env.enableGlyphs(layouts).services.glyphCache);}
-    finally{if(!had)env.resolve('free_glyphid_cache')();}
+    finally{if(!had)env.invoke('free_glyphid_cache');}
 }
 
 function savedColor(rgb){
@@ -55,7 +54,7 @@ function changes(env,slot,state){
 
 function apply(env,slot,base,rules){
     if(!rules.length)return;
-    const gs=gameGlobals(env)('gs'),previous=gs.symset_which_set;
+    const gs=env.globals.gs,previous=gs.symset_which_set;
     gs.symset_which_set=slot;
     try{
         withGlyphNames(env,cache=>{
@@ -65,7 +64,7 @@ function apply(env,slot,base,rules){
             try{
                 for(const {glyph,codePoint,color} of rules){
                     const spec='G_'+glyph.slice(2)+(codePoint?':U+'+codePoint.toString(16):'')+(color?'/'+color:'');
-                    if(!env.resolve('glyphrep_to_custom_map_entries')(env.services.literal(spec),0))
+                    if(!env.invoke('glyphrep_to_custom_map_entries', env.services.literal(spec),0))
                         throw Error('Invalid custom glyph '+glyph);
                 }
             }finally{delete cache.restoringBase;}
@@ -88,7 +87,7 @@ function activate(env,slot,name,base,pending){
 // group is selected, its overrides follow the native set's normal lifetime.
 export function loadedGlyphSet(env,slot){
     if(!env.phase2)return;
-    const p=gameGlobals(env)('gs').symset[slot].name;
+    const p=env.globals.gs.symset[slot].name;
     if(p)activate(env,slot,env.memory.readString(p),nativeValues(env,slot),
         env.customGlyphPreferences?.[slot]?.pending??new Map());
 }
@@ -99,7 +98,7 @@ function omitGlyphDefaults(env,section,rules,glyphs){
     const inspect={glyphs:[...byNumber.keys()],match(number,found){
         const base=byNumber.get(number);
         if(!base)return;
-        if(found.unicode_val)base.codePoint=env.resolve('unicode_val')(found.unicode_val);
+        if(found.unicode_val)base.codePoint=env.invoke('unicode_val', found.unicode_val);
         if(found.color)base.color=savedColor(Number(found.color));
     }};
     const glyphsModule=env.enableGlyphs(layouts);
@@ -144,7 +143,7 @@ function parseSavedGroups(env,rules,name){
 }
 
 export function transferCustomGlyphs(env,display,writing){
-    const gs=gameGlobals(env)('gs');
+    const gs=env.globals.gs;
     let changed=false;
     for(const [slot,field] of fields.entries()){
         const state=env.customGlyphPreferences?.[slot],p=gs.symset[slot].name;
@@ -161,11 +160,11 @@ export function transferCustomGlyphs(env,display,writing){
             // Remove startup overrides, including the Unicode or color half
             // of a combined entry, by asking the native loader for its base.
             replaceSlot(env,slot,{pending});
-            if(!env.resolve('load_symset')(env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
+            if(!env.invoke('load_symset', env.services.literal(name),slot))throw Error('Unknown symbol set '+name);
             changed=true;
         }else if(activate(env,slot,name,state?.base??new Map(),pending))changed=true;
     }
-    if(changed)env.resolve('apply_customizations')(gameGlobals(env)('gc').currentgraphics,
+    if(changed)env.invoke('apply_customizations', env.globals.gc.currentgraphics,
         layouts.glyphs.do_custom_colors|layouts.glyphs.do_custom_symbols);
     return changed;
 }

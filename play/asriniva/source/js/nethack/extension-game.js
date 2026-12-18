@@ -7,10 +7,9 @@ import { setMapDescription } from './map-descriptions.js';
 import { runtimeDes, runtimeMapBuilderApi, runtimeTrap } from './extension-build.js';
 import { extensionMap } from './extension-map.js';
 import { permuteRectangles } from './extension-permute.js';
-import { recordViews, sameJson, decodeNativeText, encodeNativeText, gameGlobals, enumKey, enumIndex } from './livesnap-state.js';
+import { sameJson, decodeNativeText, encodeNativeText, enumKey, enumIndex, inMap } from './livesnap-state.js';
 import { nativeStateFor } from './native/state-bridge.js';
 
-const inMap = (x,y) => Number.isInteger(x) && x > 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21;
 function chain(node, next) {
     const list = [];
     for (;node;node=node[next]) list.push(node);
@@ -18,12 +17,12 @@ function chain(node, next) {
 }
 
 export function extensionGame(env, scope = {}) {
-    const G = gameGlobals(env), V = recordViews(env);
-    const u = G('u'), level = G('svl').level;
+    const G = env.globals, V = env.views;
+    const u = G.u, level = G.svl.level;
     const floorGrid = level.objects.address, pointerSize = env.ctypes.size('struct obj *');
     const installed = () => env.extensions.installed;
     const text = p => p ? decodeNativeText(env.memory.readString(Number(p))) : null;
-    const call = (name,...args) => env.resolve(name)(...args);
+    const call = env.invoke;
     function table(name,type) {
         const base=env.requireGlobal(name), size=env.ctypes.size(type);
         return i=>V.record(type,base+i*size);
@@ -31,17 +30,17 @@ export function extensionGame(env, scope = {}) {
     const objectClass=table('objects','struct objclass'), descriptor=table('obj_descr','struct objdescr');
     const classSymbol=table('def_oc_syms','struct class_sym');
     function object(o) {
-        const key = env.extensionTypes ? env.extensionTypes.find('object',o.otyp)?.key : installed().entityType('object',o.o_id);
+        const key = env.extensionTypes?.find('object',o.otyp)?.key;
         const type = key && installed().type('object',key);
         const cls = objectClass(o.otyp), desc = descriptor(cls.oc_name_idx);
         const name = type?.name ?? (type ? type.id.split(':')[1].replaceAll('_',' ') : text(desc.oc_name));
         const symbol = classSymbol(o.oclass);
         return { oid:o.o_id, id:name, type:type?.id ?? name, quantity:Number(o.quan), class:String.fromCharCode(symbol.sym),
             material:type?.material ?? enumKey('material',cls.oc_material), called:text(o.oextra?.oname), eroded:o.oeroded,
-            artifact:(env.extensionTypes?.find('artifact',o.oartifact)?.key ?? installed().entityType('artifact',o.o_id))?.slice(4) ?? null, locked:!!o.olocked, broken:!!o.obroken };
+            artifact:env.extensionTypes?.find('artifact',o.oartifact)?.key.slice(4) ?? null, locked:!!o.olocked, broken:!!o.obroken };
     }
     function monsterKey(m) {
-        return env.extensionTypes ? env.extensionTypes.find('monster',m.data.pmidx)?.key : installed().entityType('monster',m.m_id);
+        return env.extensionTypes?.find('monster',m.data.pmidx)?.key;
     }
     function monster(m) {
         const id = monsterKey(m);
@@ -58,14 +57,14 @@ export function extensionGame(env, scope = {}) {
         const m=monByID(id);
         return m && monsterKey(m)?.startsWith('mod:'+owner+':') ? m : null;
     }
-    const currentBranch = () => u.uz.dnum === G('svd').dungeon_topology.d_sokoban_dnum
+    const currentBranch = () => u.uz.dnum === G.svd.dungeon_topology.d_sokoban_dnum
         ? [...installed().definitions.values()].find(def => def.nativeRole === 'sokoban') : undefined;
     const floorId = def => def?.levels[def.levels.length-u.uz.dlevel]?.id ?? null;
     env.extensionHeroPosition = () => ({x:u.ux, y:u.uy, level:floorId(currentBranch())});
     function hero(oid) {
-        const {dnum,dlevel} = u.uz, svd = G('svd'), topology = svd.dungeon_topology;
+        const {dnum,dlevel} = u.uz, svd = G.svd, topology = svd.dungeon_topology;
         const def = currentBranch();
-        const inventory = G('gi').invent;
+        const inventory = G.gi.invent;
         const name = text(svd.dungeons[dnum].dname.address);
         const sanctum = topology.d_sanctum_level;
         let zone = null;
@@ -74,17 +73,17 @@ export function extensionGame(env, scope = {}) {
         else if (call('In_W_tower',u.ux,u.uy,u.uz.address)) zone = 'wizard_tower';
         else if (dnum === topology.d_sokoban_dnum && !def) zone = 'sokoban';
         return {x:u.ux,y:u.uy,...env.extensionHeroSenses(),dex:call('acurr',3),cha:call('acurr',5),
-            female:!!G('flags').female,role:text(G('gu').urole.name.m),
+            female:!!G.flags.female,role:text(G.gu.urole.name.m),
             inventory:chain(inventory,'nobj').map(o=>({...object(o),lit:!!o.lamplit})),amulet:!!u.uhave.amulet,
             level:floorId(def),dungeon:name,
             place:`dungeon:${dnum}:${dlevel}`,zone, ...(oid!=null&&{carries:!!findIn(inventory,oid)})};
     }
     function refreshMovedLight(m) {
-        const lights = G('gl').light_base;
+        const lights = G.gl.light_base;
         if (lights && (chain(m.minvent,'nobj').some(item => item.lamplit)
             || chain(lights,'next').some(light => light.type === layouts.light.LS_MONSTER
                 && env.address(light.id.a_void) === Number(m))))
-            G('gv').vision_full_recalc = 1;
+            G.gv.vision_full_recalc = 1;
     }
     function moveMonster(id,x,y,step) {
         const m = monByID(id);
@@ -110,16 +109,13 @@ export function extensionGame(env, scope = {}) {
         refreshMovedLight(m);
         return true;
     }
-    const reflections = new Map();
+    let reflections = new Map();
     const actorAt = (x,y) => (u.ux===x && u.uy===y) || level.monsters[x][y];
     const occupied = (x,y) => actorAt(x,y) || level.objects[x][y];
-    function copyReflections(source, target = new Map()) {
-        for (const [key, entry] of source) target.set(key, entry.slice());
-        return target;
-    }
-    env.captureReflections = () => copyReflections(reflections);
+    // An empty checkpoint must not reconstruct mirrors from the module's current state.
+    env.captureReflections = () => reflections.size ? structuredClone(reflections) : null;
     function* declaredReflections() {
-        if (u.uz.dnum !== G('svd').dungeon_topology.d_sokoban_dnum) return;
+        if (u.uz.dnum !== G.svd.dungeon_topology.d_sokoban_dnum) return;
         for (const [id, definition] of installed().definitions) {
             const current = definition.levels[definition.levels.length-u.uz.dlevel];
             if (current?.reflectionState)
@@ -140,8 +136,8 @@ export function extensionGame(env, scope = {}) {
     };
     env.restoreReflections = (saved, backing) => {
         reflections.clear();
-        if (saved) {
-            copyReflections(saved, reflections);
+        if (saved !== undefined) {
+            if (saved) reflections = structuredClone(saved);
             return;
         }
         for (const [sx,sy,x,y] of declaredReflections()) {
@@ -172,12 +168,12 @@ export function extensionGame(env, scope = {}) {
         const m = level.monsters[sx][sy], o = level.objects[sx][sy];
         const self=u.ux===sx && u.uy===sy;
         if (self || m) {
-            const flags=G('flags'), polymorphed=u.umonnum!==u.umonster;
+            const flags=G.flags, polymorphed=u.umonnum!==u.umonster;
             const female=self?(polymorphed?u.mfemale:flags.female):m.female;
             let species;
             if(env.extensionHeroSenses().hallucinating)species=env.services.rn2_on_display_rng(layouts.mon.NUMMONS);
             else {
-                species=self?(polymorphed||!flags.showrace?u.umonnum:G('gu').urace.mnum):m.mnum;
+                species=self?(polymorphed||!flags.showrace?u.umonnum:G.gu.urace.mnum):m.mnum;
                 if(species>=layouts.mon.NUMMONS)species=env.extensionTypes?.find('monster',species)?.baseIndex ?? species;
             }
             return species+(female?layouts.mon.GLYPH_MON_FEM_OFF:layouts.mon.GLYPH_MON_MALE_OFF);
@@ -257,12 +253,12 @@ export function extensionGame(env, scope = {}) {
         monsterTransfer(owner,namespace,id,levelId,x,y) {
             if (!inMap(x,y)) return false;
             const current=ownedMonster(namespace,id);
-            const mon=current ?? chain(G('gm').migrating_mons,'nmon').find(m=>
+            const mon=current ?? chain(G.gm.migrating_mons,'nmon').find(m=>
                 m.m_id===id && monsterKey(m)?.startsWith('mod:'+namespace+':'));
             if (!mon) return false;
             const dest=resolvePlace(env,owner,levelId), exact=layouts.dog.MIGR_EXACT_XY;
             if (current) {
-                const ledger=G('svd').dungeons[dest.dnum].ledger_start+dest.dlevel;
+                const ledger=G.svd.dungeons[dest.dnum].ledger_start+dest.dlevel;
                 env.transport.scoped(()=>{
                     const cc=V.record('struct nhcoord',env.transport.stackAlloc(env.ctypes.size('struct nhcoord')));
                     cc.x=x; cc.y=y;
@@ -309,7 +305,7 @@ export function extensionGame(env, scope = {}) {
         teleport(x,y) {
             if (!arguments.length) {
                 let destination;
-                const {lx, ly, hx, hy, nlx, nly, nhx, nhy} = G('svu').updest;
+                const {lx, ly, hx, hy, nlx, nly, nhx, nhy} = G.svu.updest;
                 env.selectTeleportSquare=(tx,ty)=>{destination=[tx,ty];return true;};
                 try {
                     call('place_lregion', lx, ly, hx, hy, nlx, nly, nhx, nhy, layouts.sp_lev.LR_UPTELE, 0);
@@ -342,7 +338,7 @@ export function extensionGame(env, scope = {}) {
                 env.memory.view.getBigUint64(env.requireGlobal(name),true)===BigInt(Number(o))))return false;
             const {ox,oy}=o;
             call('obj_extract_self',Number(o));call('place_object',Number(o),x,y);
-            if (o.lamplit && (ox!==x || oy!==y)) G('gv').vision_full_recalc = 1;
+            if (o.lamplit && (ox!==x || oy!==y)) G.gv.vision_full_recalc = 1;
             call('newsym',ox,oy);call('newsym',x,y);
             return true;
         }
@@ -393,7 +389,7 @@ export function extensionGame(env, scope = {}) {
             if (oid != null || !journal || journal.opsForResume) return hero(oid);
             return copyHero(journal.hero ??= hero());
         },
-        moves:()=>Number(G('svm').moves),
+        moves:()=>Number(G.svm.moves),
         objects_at(x,y) {
             const head = inMap(x,y) && state.nativeArena.pointer(floorGrid + (21*x+y)*pointerSize);
             if (!head) return [];

@@ -1,7 +1,7 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { readCemetery, writeCemetery } from './livesnap-level.js';
-import { roomIndex, writeList, recordViews, snap, defs, distinct, nativeSpelling, portableText, scalars, gameGlobals, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
+import { roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 // Spell directions start at zero. Weapon strike bits share only the neutral slot.
@@ -27,7 +27,7 @@ export function writeObjectDiscoveries(keys = [], disco, classBases) {
 }
 
 export function transferVitality(environment,vitals,progress,knowledge,writing) {
-    const views=recordViews(environment), types=environment.extensionTypes?.groups;
+    const views=environment.views, types=environment.extensionTypes?.groups;
     for (const species of types ? [...enums.monster,...types.monster] : enums.monster) {
         const vital = vitals[species.cIndex];
         const entry = writing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key]={});
@@ -47,9 +47,9 @@ export function transferVitality(environment,vitals,progress,knowledge,writing) 
 
 export function transferWorld(environment, saved, extensions) {
     const { ctypes, memory, requireGlobal } = environment;
-    const views = recordViews(environment);
+    const views = environment.views;
     const writing = saved !== undefined;
-    const global = gameGlobals(environment);
+    const global = environment.globals;
     const world = saved ?? {
         knowledge: { objectTypeKnowledge:{}, objectDiscoveries:[], eggKnowledge:{}, levelOverview:{} },
         progress: { artifacts:{}, monsterVitality:{}, quest:{} },
@@ -68,13 +68,9 @@ export function transferWorld(environment, saved, extensions) {
         if (readChar(byte) !== key) invalidState('bones key');
         return byte;
     };
-    const storeText = (buffer, value) => {
-        const bytes = new TextEncoder().encode(value);
-        if (bytes.includes(0) || bytes.length >= buffer.length) throw Error('Livesnap string cannot fit its C field');
-        for (let i=0;i<=bytes.length;i++) buffer[i]=bytes[i]??0;
-    };
+    const storeText = (buffer, value) => writeCString(memory,buffer,encodeNativeText(value));
     const row = (type, base, index) => views.record(type, base + ctypes.size(type)*index);
-    const svd = global('svd'), svm = global('svm');
+    const svd = global.svd, svm = global.svm;
     const objects = requireGlobal('objects');
     const types=environment.extensionTypes?.groups;
     const allObjects=types ? [...objectSlots,...types.object] : objectSlots;
@@ -149,7 +145,7 @@ export function transferWorld(environment, saved, extensions) {
     }
     if (writing) {
         // Rebuild the class starts which o_init computes at new-game time.
-        const starts = global('svb').bases;
+        const starts = global.svb.bases;
         let previousClass = -1;
         const classCount=starts.length-2;
         for(const slot of objectSlots.slice(classCount)) {
@@ -159,7 +155,7 @@ export function transferWorld(environment, saved, extensions) {
         starts[classCount]=starts[classCount+1]=objectSlots.length;
         for(let cls=classCount-1;cls>=0;cls--)
             if(!starts[cls])starts[cls]=starts[cls+1];
-        environment.resolve('init_oclass_probs')();
+        environment.invoke('init_oclass_probs');
         // disco[] reserves one contiguous slice per class, even with empty slots.
         writeObjectDiscoveries(knowledge.objectDiscoveries,svd.disco,starts);
     } else for(let i=0;i<svd.disco.length;i++) {
@@ -184,12 +180,11 @@ export function transferWorld(environment, saved, extensions) {
         for(let i=0;i<discovery.length;i++)discovery[i]=i<order.length?typeIndex(environment,'artifact',order[i]):0;
     }else for(let i=0;i<discovery.length && discovery[i];i++)
         (progress.artifactDiscoveryOrder??=[]).push(typeKey(environment,'artifact',discovery[i]));
-    const killer=global('svk').killer, formats=defs.delayedKiller.properties.format.enum;
+    const killer=global.svk.killer, formats=defs.delayedKiller.properties.format.enum;
     function transferKiller(raw, entry, key) {
         if (writing) {
             const bytes=saved.extensions?.[snap.killerBytes]?.[key];
-            if(bytes)memory.writeString(raw.name.address,Uint8Array.from(bytes));
-            else storeText(raw.name,entry?.name??'');
+            writeCString(memory,raw.name,bytes ? String.fromCharCode(...bytes) : encodeNativeText(entry?.name??''));
             raw.format=formats.indexOf(entry?.format??formats[0]);
         } else return {name:portableName(snap.killerBytes,key,text(raw.name)),format:formats[raw.format]};
     }
@@ -202,7 +197,7 @@ export function transferWorld(environment, saved, extensions) {
         } else (progress.delayedKillers??=[]).push({...transferKiller(raw,undefined,entry-1),property:enumKey('property',raw.id)});
     });
 
-    const oracles=global('svo'), oracleState=global('go');
+    const oracles=global.svo, oracleState=global.go;
     const oracleCount=writing?(progress.remainingOracles?.length??0):Number(oracles.oracle_cnt);
     if (oracleCount && (writing || oracleState.oracle_flg>=0)) {
         const lines=new TextDecoder().decode(environment.filesystem.readFile('/nethack/oracles')).split('\n');
@@ -229,7 +224,7 @@ export function transferWorld(environment, saved, extensions) {
     } else if (writing) {
         oracles.oracle_loc=oracles.oracle_cnt=oracleState.oracle_flg=0;
     }
-    const q=global('svq').quest_status;
+    const q=global.svq.quest_status;
     scalars(q,progress.quest,`firstHomeReached:?first_start metLeader:?met_leader leaderAngry:?pissed_off questAssigned:?got_quest
         leaderKilled:?killed_leader firstLocateReached:?first_locate metIntermediary:?met_intermed
         finalQuestAssigned:?got_final metNemesis:?met_nemesis nemesisKilled:?killed_nemesis
@@ -239,10 +234,10 @@ export function transferWorld(environment, saved, extensions) {
         leaderGender:ldrgend:gender nemesisGender:nemgend:gender deityGender:godgend:gender`,writing);
     if(writing) q.leader_m_id=Number(progress.quest.leader?.split(':')[1]??0);
     else if(q.leader_m_id)progress.quest.leader='monster:'+q.leader_m_id;
-    const tune=global('svt').tune;
+    const tune=global.svt.tune;
     if(writing)storeText(tune,progress.castleTune); else progress.castleTune=text(tune);
-    const gf=global('gf');
-    const preferred=text(global('svp').pl_fruit);
+    const gf=global.gf;
+    const preferred=text(global.svp.pl_fruit);
     if(writing) {
         const launchNames=new Map(), spellings=saved.extensions?.[snap.fruitBytes];
         for(let fruit=gf.ffruit;fruit;fruit=fruit.nextf)launchNames.set(fruit.fid,text(fruit.fname));
@@ -250,16 +245,15 @@ export function transferWorld(environment, saved, extensions) {
         for(const fruit of [...(overlays.fruits ?? [])].reverse()){
             const rec=views.allocate('struct fruit');
             rec.fid=Number(fruit.id.slice(6));
-            if(fruit.name.includes('\0'))invalidState('fruit name');
             const original=fruit.id===saved.commandContext.currentFruit?preferred:launchNames.get(rec.fid);
             const fallback=nativeSpelling(fruit.name,original), override=spellings?.[fruit.id];
             const bytes=override ? String.fromCharCode(...override) : fallback;
-            if(bytes.length>=rec.fname.length || (override && bytes===fallback))invalidState('fruit name bytes');
-            memory.writeString(rec.fname.address,bytes);
+            if(override && bytes===fallback)invalidState('fruit name bytes');
+            writeCString(memory,rec.fname,bytes,'fruit name bytes');
             rec.nextf=gf.ffruit;gf.ffruit=rec;
         }
     } else {
-        const configured=environment.configuredFruit, current=global('svc').context.current_fruit;
+        const configured=environment.configuredFruit, current=global.svc.context.current_fruit;
         portableName(snap.fruitBytes,'preferred',preferred,configured?.bytes);
         for(let fruit=gf.ffruit;fruit;fruit=fruit.nextf) {
             const id='fruit:'+fruit.fid, original=fruit.fid===current ? preferred : id===configured?.id ? configured.bytes : undefined;
@@ -267,12 +261,12 @@ export function transferWorld(environment, saved, extensions) {
         }
     }
     const topology = svd.dungeon_topology;
-    const count = global('svn');
+    const count = global.svn;
     const dungeonFields=`entryLevelNumber:entry_lev reachedLevelNumber:dunlev_ureached levelCount:num_dunlevs
         ledgerStart:ledger_start depthStart:depth_start`;
     const dungeonFlags='?hellish mazeLike:?maze_like rogueLike:?rogue_like ?unconnected';
     const names = environment.dungeonKeys ?? [];
-    const info=global('svl').level_info;
+    const info=global.svl.level_info;
     if(writing) environment.levelAddresses=new Map();
     const ordered=writing && names.map(key=>dungeon.dungeons[key]);
     if(writing) count.n_dgns=ordered.length;
@@ -300,7 +294,7 @@ export function transferWorld(environment, saved, extensions) {
             if(!environment.dungeonKeys)names.push(wire.displayName);
             dungeon.dungeons[names[i]]=wire;
         }
-        const themes=global('gl').luathemes[i];
+        const themes=global.gl.luathemes[i];
         if(themes) {
             const align=environment.peekLuaGlobal(themes,'align');
             if(!align?.rawset)invalidState('themed room alignment table');
@@ -339,11 +333,11 @@ export function transferWorld(environment, saved, extensions) {
         if(writing)writeLevel(loc,dungeon.levelAnchors[key]);
         else if(readLevel(loc))dungeon.levelAnchors[key]=readLevel(loc);
     }
-    const inv=global('svi').inv_pos;
+    const inv=global.svi.inv_pos;
     if(writing)[inv.x,inv.y]=dungeon.invocationPosition??[0,0];
     else if(inv.x||inv.y)dungeon.invocationPosition=[inv.x,inv.y];
     // Initialize mkmaze's file statics before installing the saved traversal bit.
-    if(writing)environment.resolve('is_exclusion_zone')(0,-1,-1);
+    if(writing)environment.invoke('is_exclusion_zone', 0,-1,-1);
     const bubble=requireGlobal('mkmaze.up');
     if(writing)memory.HEAPU8[bubble]=Number(dungeon.planeBubbleTraversal==='forward');
     else dungeon.planeBubbleTraversal=memory.HEAPU8[bubble]?'forward':'reverse';
@@ -357,7 +351,7 @@ export function transferWorld(environment, saved, extensions) {
     }
     const branchTypes=defs.branchRecord.properties.type.enum;
     const branchPointers=new Map();
-    chain(global('svb'),'branches','struct branch',dungeon.branchOrder,(b,index)=>{
+    chain(global.svb,'branches','struct branch',dungeon.branchOrder,(b,index)=>{
         const id=writing?index:'branch:'+b.id;
         branchPointers.set(id,b);
         const wire=writing?dungeon.branches[id]:{id};
@@ -379,7 +373,7 @@ export function transferWorld(environment, saved, extensions) {
         if(!writing){dungeon.branches[id]=wire;dungeon.branchOrder.push(id);}
     });
     const installed=environment.extensions?.installed;
-    chain(global('svs'),'sp_levchn','struct s_level',dungeon.specialLevelOrder,(level,index)=>{
+    chain(global.svs,'sp_levchn','struct s_level',dungeon.specialLevelOrder,(level,index)=>{
         const id=writing?index:'special:'+index;
         const wire=writing?dungeon.specialLevels[id]:{flags:{}};
         if(writing){
@@ -445,7 +439,7 @@ export function transferWorld(environment, saved, extensions) {
         }
     });
     if(writing)return world;
-    const current=readLevel(global('u').uz);
+    const current=readLevel(global.u.uz);
     for(const name of names){
         const {ledgerStart,levelCount,depthStart}=dungeon.dungeons[name];
         for(let n=1;n<=levelCount;n++){
@@ -465,13 +459,13 @@ export function transferWorld(environment, saved, extensions) {
 // Player flags use alignment indices, unlike the signed alignment values on the hero.
 const pets = new Map([['kitten','c'],['little dog','d'],['pony','h']]);
 export function transferPlayer(env,G,saved) {
-    const flags=G('flags'), ident=G('svp'), pet=G('gp'), p=saved?.player ?? {};
+    const flags=G.flags, ident=G.svp, pet=G.gp, p=saved?.player ?? {};
     scalars(flags,p,'role:initrole:role race:initrace:race gender:female:gender initialGender:initgend:gender',saved);
     if(saved){
         flags.initalign=enums.alignment.find(a=>a.key===p.alignment).cIndex;
         flags.pantheon=enumIndex('pantheon',saved.gameplayFlags.selectedPantheon);
-        flags.moonphase=env.resolve('phase_of_the_moon')();
-        flags.friday13=env.resolve('friday_13th')();
+        flags.moonphase=env.invoke('phase_of_the_moon');
+        flags.friday13=env.invoke('friday_13th');
     } else p.alignment=enums.alignment.find(a=>a.cIndex===flags.initalign).key;
     function name(key,target,raw){
         const original=env.memory.readString(target.address);
@@ -484,18 +478,17 @@ export function transferPlayer(env,G,saved) {
             if(value===bytes) invalid('redundant fruit name bytes');
             bytes=value;
         }
-        if(bytes.length>=target.length) invalid('native string extent');
-        if(bytes!==original) env.memory.writeString(target.address,bytes);
+        if(bytes!==original) writeCString(env.memory,target,bytes);
     }
     name('name',ident.plname);
     name('fruitName',ident.pl_fruit,saved?.extensions?.[snap.fruitBytes]?.preferred);
-    name('dogName',G('gd').dogname);
-    name('catName',G('gc').catname);
-    name('horseName',G('gh').horsename);
+    name('dogName',G.gd.dogname);
+    name('catName',G.gc.catname);
+    name('horseName',G.gh.horsename);
     if(saved){
         const {leaderGender,nemesisGender}=saved.progress.quest;
-        env.resolve('role_init')({leader:enumIndex('gender',leaderGender),nemesis:enumIndex('gender',nemesisGender)});
-        env.resolve('hack_artifacts')();
+        env.invoke('role_init', {leader:enumIndex('gender',leaderGender),nemesis:enumIndex('gender',nemesisGender)});
+        env.invoke('hack_artifacts');
     }
     name('characterCode',ident.pl_character);
     if(!saved){

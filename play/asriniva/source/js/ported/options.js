@@ -5567,11 +5567,11 @@ export function determine_ambiguities()
     let needed = C.automatic("determine_ambiguities.needed", (4 * (C.OPTCOUNT + 1)));
     let p1;
     let p2;
-    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt(C.OPTCOUNT + 1))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
+    for (i = 0; i < C.OPTCOUNT; ++i) {
         (C.cell((needed + Number(i) * 4), "int").value = 0);
     }
-    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt(C.OPTCOUNT + 1))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
-        for ((j = 0); Number(j < C.i32((C.i32((C.u64((BigInt(C.OPTCOUNT + 1))))) - 1))); (() => {const old = j; j = C.i32((old + 1)); return j; })()) {
+    for (i = 0; i < C.OPTCOUNT; ++i) {
+        for (j = 0; j < C.OPTCOUNT; ++j) {
             if (Number(j == i)) continue;
             (p1 = C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "name").value);
             /* back to the start */
@@ -5588,7 +5588,7 @@ export function determine_ambiguities()
             if (Number(tmpneeded > C.cell((needed + Number(j) * 4), "int").value)) (C.cell((needed + Number(j) * 4), "int").value = tmpneeded);
         }
     }
-    for ((i = 0); Number(i < C.i32((C.i32((C.u64((BigInt(C.OPTCOUNT + 1))))) - 1))); (() => {const old = i; i = C.i32((old + 1)); return i; })()) {
+    for (i = 0; i < C.OPTCOUNT; ++i) {
         (len = C.i32(C.Strlen_(C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "name").value, (C.literal("determine_ambiguities")), 6732)));
         (C.field((C.staticAddress("allopt") + Number(i) * C.sizes["struct allopt_t"]), "allopt_t", "minmatch").value = ((Number(C.cell((needed + Number(i) * 4), "int").value < 3)) ? 3 : ((Number(C.cell((needed + Number(i) * 4), "int").value <= len)) ? C.cell((needed + Number(i) * 4), "int").value : len)));
     }

@@ -827,7 +827,8 @@ export async function picklock() {
         x.usedtime = 0; return 0;
     }
     /* C lock.c:138 — success path. */
-    pick_door(PICK_DONE[lock_action().split(' ')[0]]);
+    const [lockVerb] = lock_action().split(' ');
+    pick_door(PICK_DONE[lockVerb]);
     await pline(`You succeed in ${lock_action()}.`);
     if (x.door) {
         const door = g.level?.at?.(x.door.x, x.door.y) ?? null;

@@ -1,4 +1,6 @@
-// One point per settled command boundary, including the starting position.
+// Undo and redo history (phase2/UNDO.md). One point per settled command
+// boundary (phase 'command'), including the starting position: the first
+// prompt of a new game, or the restored boundary after importLivesnap.
 // UndoHistory pairs the parser checkpoint (frame) with the observed screen,
 // turn and key settings. Only a new move advances history and drops redo points.
 // The limit counts moves, so we retain up to limit + 1 points.
@@ -15,34 +17,44 @@
 // unknown extended command leaves no request and commits like any move.
 import { game } from './gstate.js';
 
-const CTRL_Y = 0x19, CTRL_Z = 0x1a;
-const DEFAULT_HISTORY_LIMIT = 100, MAX_HISTORY_LIMIT = 250;
+// config.historyLimit: how many moves stay behind the current point.
+const MIN_HISTORY_LIMIT = 1, DEFAULT_HISTORY_LIMIT = 100, MAX_HISTORY_LIMIT = 250;
 // OPTIONS=!undo turns off ^Z, bare #undo/#redo and their counts. History is still recorded.
 const undoEnabled = () => game.iflags.undo !== false;
+// ^Z undoes; with number_pad:-1, which swaps y and z, ^Y does and ^Z rushes.
+const CTRL_Y = 0x19, CTRL_Z = 0x1a;
+const currentUndoKey = () => !undoEnabled() ? null : game.Cmd.swap_yz ? CTRL_Y : CTRL_Z;
+
+// What the command just finished asks of history: a signed number of moves
+// (negative undoes, positive redoes, zero returns to the boundary), or a
+// cancelled extended-command prompt, which is not a move.
 const CANCEL = Symbol('cancel'), CANCEL_REPEAT = Symbol('cancel repeat');
-let request = null;
-// Only the argument after the verb counts. Leave an invalid or disabled
-// counted form intact for cmd.js to report as an unknown command.
-let argument = 1;
+let seekRequest = null;
+// #undo N / #redo N: one space, then decimal digits worth at least 1. Leave
+// an invalid or disabled counted form intact for cmd.js to report as an
+// unknown command; bare #undo and #redo mean 1.
+let seekCount = 1;
 export function parseSeekCount(line) {
-    argument = 1;
+    seekCount = 1;
     const match = /^(undo|redo) (\d+)$/i.exec(line);
     if (!match || !undoEnabled() || Number(match[2]) === 0) return line;
-    argument = Number(match[2]);
+    seekCount = Number(match[2]);
     return match[1];
 }
+// With undo off, bare #undo and #redo seek zero moves: not a move, and
+// the screen returns to how it was before '#'.
 export function requestSeek(func) {
-    const moves = undoEnabled() ? argument : 0;
-    request = func === 'doundo' ? -moves : moves;
-    argument = 1;
+    const moves = undoEnabled() ? seekCount : 0;
+    seekRequest = func === 'doundo' ? -moves : moves;
+    seekCount = 1;
 }
 // After e.g. 2#wait, Esc cancels just the repeated prompt. Suppress
 // callbacks for that prompt but commit the move that already spent a turn.
 export function cancelExtcmd() {
-    request = game._cmdRepeatNoKey ? CANCEL_REPEAT : CANCEL;
+    seekRequest = game._cmdRepeatNoKey ? CANCEL_REPEAT : CANCEL;
 }
-export const historyRequested = () => request !== null;
-export const clearHistoryRequest = () => { request = null; };
+export const historyRequested = () => seekRequest !== null;
+export const clearHistoryRequest = () => { seekRequest = null; };
 
 export class UndoHistory {
     points = [];
@@ -51,10 +63,12 @@ export class UndoHistory {
     keySent = false; // whether the current command has received a key
     live = true; // false until the adapter reinstalls the selected frame
     frame = null;
-    constructor(limit) {
-        limit ??= DEFAULT_HISTORY_LIMIT;
-        if (!Number.isInteger(limit)) throw new RangeError('historyLimit must be an integer');
-        this.maxPoints = 1 + Math.max(1, Math.min(MAX_HISTORY_LIMIT, limit));
+    constructor(historyLimit) {
+        historyLimit ??= DEFAULT_HISTORY_LIMIT;
+        if (!Number.isInteger(historyLimit)) throw new RangeError('historyLimit must be an integer');
+        const retainedMoves = Math.max(MIN_HISTORY_LIMIT, Math.min(MAX_HISTORY_LIMIT, historyLimit));
+        // The starting point plus one point per retained move.
+        this.maxPoints = retainedMoves + 1;
     }
     get atCommandBoundary() { return this.prefix === ''; }
     get point() { return this.points[this.cursor]; }
@@ -62,8 +76,8 @@ export class UndoHistory {
     get requestedSeek() {
         // With redo waiting, undo the prompt itself. Otherwise cancellation
         // replaces the current point, including a newly imported start.
-        if (request === CANCEL) return this.hasTail ? 0 : null;
-        return request === CANCEL_REPEAT ? null : request;
+        if (seekRequest === CANCEL) return this.hasTail ? 0 : null;
+        return seekRequest === CANCEL_REPEAT ? null : seekRequest;
     }
 
     // Match the raw prefix starting at the boundary. Once a non-count
@@ -95,10 +109,11 @@ export class UndoHistory {
     }
 
     // Once readKey parks, pair that checkpoint with the visible screen.
-    // A menu, count digit or More wait is still inside the same command.
+    // A menu, count digit or More wait is still inside the same command,
+    // and a game in phase 'terminal' can no longer undo or redo.
     settle(observation, storage) {
         if (observation.phase !== 'command') return observation;
-        const moves = this.requestedSeek, cancelled = request === CANCEL;
+        const moves = this.requestedSeek, cancelled = seekRequest === CANCEL;
         clearHistoryRequest();
         if (moves !== null) return this.seek(moves);
 
@@ -113,7 +128,7 @@ export class UndoHistory {
         const { screen, turn } = observation;
         this.points[this.cursor] = {
             screen, turn, frame: this.frame,
-            undoKey: !undoEnabled() ? null : game.Cmd.swap_yz ? CTRL_Y : CTRL_Z,
+            undoKey: currentUndoKey(),
             numberPad: game.Cmd.num_pad,
         };
         this.prefix = '';
@@ -133,7 +148,9 @@ export class UndoHistory {
         }
     }
 
-    // Undo (moves < 0) or redo (moves > 0) as far as history allows.
+    // Undo (moves < 0) or redo (moves > 0) as far as history allows, silently.
+    // The stored screen and turn come back as drawn; no gameplay runs, so
+    // there are no PRNG calls and no animation frames.
     seek(moves) {
         const last = this.points.length - 1;
         const next = Math.min(Math.max(this.cursor + moves, 0), last);

@@ -72,25 +72,25 @@ function validWaterName(entry) {
     return x1 >= 0 && x1 <= x2 && x2 < 80 && y1 >= 0 && y1 <= y2 && y2 < 21;
 }
 
-// Rebuilt callback installations can share these maps and restore each other's checkpoints.
+// Rebuilt callback installations can share module data and restore each other's checkpoints.
 const checkpointValues = new WeakSet();
 export function installExtensions(choices, namespaces, host, recordStateWrite, observeState) {
     const levelPrototypes = new Map();
     const hooks = new Map(), definitions = new Map(), builders = new Map(), notices = [];
-    let states = new Map();
     const types = { object: new Map(), monster: new Map(), artifact: new Map() };
-    let entities = { object: new Map(), monster: new Map(), artifact: new Map() };
+    let store = { data: Object.create(null) };
     const apis = new Map();
     function readState(id, key) {
-        const data = states.get(id);
+        const data = store.data[id];
         return Object.hasOwn(data, key) ? data[key] : undefined;
     }
     // Each value is already a private JSON copy. Detach the module's keys on its first write after capture.
     function writeState(id, key, value) {
-        const data = states.get(id), previous = data[key];
+        const data = store.data[id], previous = data[key];
         if (Object.hasOwn(data, key) && (Object.is(previous, value) ||
             (Array.isArray(value) && !value.length && Array.isArray(previous) && !previous.length))) return;
-        if (checkpointValues.has(data)) states.set(id, { ...data, [key]: value });
+        store.restore = undefined;
+        if (checkpointValues.has(data)) store.data[id] = { ...data, [key]: value };
         else data[key] = value;
     }
     const modules = [], objectTypes = [], monsterTypes = [], artifactTypes = [];
@@ -178,7 +178,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 builders.set(name + '.lua', {moduleId:id, level:{id:name, build}});
             }
         }
-        states.set(id, { __host_enabled: true });
+        store.data[id] = { __host_enabled: true };
         const api = Object.assign(Object.create(null), typeof host === 'function' ? host(id, namespace) : host, {
             state: {
                 get(key) {
@@ -219,28 +219,22 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         }
     }
     const identities = { modules, objectTypes, monsterTypes, artifactTypes };
-    const serializeState = () => JSON.stringify({ ...identities, moduleState: Object.fromEntries(states) });
+    const serializeState = () => JSON.stringify({ ...identities, moduleState: store.data });
     return {
         serializeState,
         definitions, builders, levelPrototypes, notices, apis, identities, readState, writeState,
-        shareCommandState(target) { target.useCommandState(states, entities); },
-        useCommandState(maps, labels) { states = maps; entities = labels; },
+        shareCommandState(target) { target.useCommandState(store); },
+        useCommandState(shared) { store = shared; },
         hasListeners: event => hooks.has(event),
         type(group, key) { return types[group]?.get(key); },
         baseKey(group, key) { return types[group]?.get(key)?.like; },
-        entityType(group, id) { return entities[group]?.get(String(id)); },
-        setEntityType(group, id, key) {
-            if (!types[group]?.has(key)) throw new TypeError('Unknown extension ' + group + ' ' + key);
-            if (checkpointValues.has(entities[group])) entities[group] = new Map(entities[group]);
-            entities[group].set(String(id), key);
-        },
         captureCommand() {
-            const saved = new Map(states), labels = {...entities};
-            for (const data of saved.values()) checkpointValues.add(data);
-            for (const map of Object.values(labels)) checkpointValues.add(map);
-            return () => {
-                for (const [id, value] of saved) states.set(id, value);
-                Object.assign(entities, labels);
+            // Repeated commands with no writes share the same restore function.
+            if (store.restore) return store.restore;
+            const target = store, data = {...store.data};
+            for (const value of Object.values(data)) checkpointValues.add(value);
+            return store.restore = function restore() {
+                Object.assign(target, {data:{...data}, restore});
             };
         },
         exportState() {
@@ -260,7 +254,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                     throw new TypeError(id + ': saved version ' + data.schema_version + ', installed ' + module.version);
                 validate(data, 4);
             }
-            for (const [id, data] of replacements) states.set(id, cloneValue(data));
+            store.restore = undefined;
+            for (const [id, data] of replacements) store.data[id] = cloneValue(data);
         },
         async dispatch(event, payload) {
             for (const listeners of hooks.get(event) ?? []) {

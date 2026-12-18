@@ -561,7 +561,7 @@ export function unmap_object(x, y)
  *
  * Internal to display.c, this is a #define for speed.
  */
-export function map_location(x, y, show)
+export function map_location(x, y, show, engraving = undefined)
 {
     x = C.i16(x);
     y = C.i16(y);
@@ -584,16 +584,11 @@ export function map_location(x, y, show)
             || (Number(C.i32(C.display_read_rm_typ((C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(x) * (C.sizes["struct rm"] * 21)) + Number(y) * C.sizes["struct rm"])) == C.LAVAPOOL))))
             || (Number(C.i32(C.display_read_rm_typ((C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl)) + Number(x) * (C.sizes["struct rm"] * 21)) + Number(y) * C.sizes["struct rm"])) == C.LAVAWALL)))))))))) {
             map_trap(trap, show);
+        } else if ((ml_ep = C.floorEngraving(x, y, engraving)) && C.field(ml_ep, "engr", "erevealed").value
+            && !(C.is_pool(x, y) && !C.field(C.u, "you", "uinwater").value)) {
+            map_engraving(ml_ep, show);
         } else {
-            const cellSize = C.sizes["struct rm"];
-            const lev = C.display_address_dlevel_t_locations(C.display_address_instance_globals_saved_l_level(C.svl))
-                + (x * 21 + y) * cellSize;
-            const terrain = C.display_read_rm_typ(lev);
-            if ((terrain === C.CORR || terrain === C.ICE || terrain === C.ROOM)
-                && (ml_ep = C.engr_at(x, y)) && C.field(ml_ep, "engr", "erevealed").value
-                && !(C.is_pool(x, y) && !C.field(C.u, "you", "uinwater").value))
-                map_engraving(ml_ep, show);
-            else map_background(x, y, show);
+            map_background(x, y, show);
         }
         C.update_lastseentyp(x, y);
         if (Number(!!(Number(!!(show
@@ -1071,7 +1066,7 @@ export function feel_location(x, y)
         }
     } else {
         if (Number(!!(Number(((ep = C.engr_at(x, y))) != 0) && C.i32(C.engr_can_be_felt(ep))))) (C.field(ep, "engr", "erevealed").value = C.u32(1));
-        map_location(x, y, 1);
+        map_location(x, y, 1, ep);
         if ((Number(C.global("uball").value != 0))) {
             /*
              * A ball or chain is only felt if it is first on the object
@@ -1259,7 +1254,7 @@ export function newsym(x, y)
             /* update map information for <u.ux,u.uy> (remembered topology
                and object/known trap/terrain glyph) but only display it if
                hero can't see him/herself, then show self if appropriate */
-            map_location(x, y, Number(!see_self));
+            map_location(x, y, Number(!see_self), ep);
             if (see_self) show_glyph(x, y, C.heroDisplayGlyph());
         } else {
             let show = (C.i8(0));
@@ -1297,7 +1292,7 @@ export function newsym(x, y)
                         || Number((tt) == C.SPIKED_PIT))))))
                         || Number(tt == C.WEB)))) (C.field(trap, "trap", "tseen").value = C.u32(1));
                 }
-                map_location(x, y, show);
+                map_location(x, y, show, ep);
                 /* map under the monster */
                 /* also gets rid of any invisibility glyph */
                 display_monster(x, y, mon, (see_it ? 1 : 2), worm_tail);
@@ -1312,7 +1307,7 @@ export function newsym(x, y)
             } else if ((Number((C.display_read_rm_glyph(lev)) == C.GLYPH_INVIS_OFF))) {
                 map_invisible(x, y);
             } else {
-                map_location(x, y, 1);
+                map_location(x, y, 1, ep);
                 /* map the location */
             }
         }

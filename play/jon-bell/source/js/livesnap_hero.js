@@ -1,8 +1,8 @@
 // Hero attributes, properties, polymorph, equipment and conduct.
 import {
-    bitFlags, bitNames, bool, choice, coord, countedList, decode, encode, fields, fieldsOf, firstFlag,
+    bitFlags, setBitKeys, bool, choice, coord, countedList, decode, encode, fields, fieldsWithCodec, firstSetBitName,
     flag, int, int64, levelId, mapEntries, monsterKey, monsterRef, objChain, objectKey, objectRef,
-    orderedSet, record, recordOf, roomString, same, species, vocabulary,
+    orderedSet, record, recordWithCodec, roomString, same, species, vocabulary,
 } from './livesnap_codecs.js';
 import { glyph as rememberedGlyph } from './livesnap_map_levels.js';
 import { appearance } from './livesnap_monsters.js';
@@ -63,7 +63,7 @@ const properties = {
 };
 
 // ── 5 Hero ─────────────────────────────────────────────────────────────────
-const mechanism = firstFlag({
+const mechanism = firstSetBitName({
     stairs: NH.UTOTYPE_ATSTAIRS, falling: NH.UTOTYPE_FALLING, portal: NH.UTOTYPE_PORTAL,
 }, 'ordinary');
 const transitionFlags = bitFlags([['removePortal', NH.UTOTYPE_RMPORTAL], ['deferred', NH.UTOTYPE_DEFERRED]]);
@@ -117,7 +117,7 @@ const BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
 // Every path is explicit and starts at the game or its hero record.
 // Conduct includes reserved1, the number of branches after Undo. The
 // timeline itself stays in the session even when this hero is suspended.
-export const HERO = fieldsOf(int, {
+export const HERO = fieldsWithCodec(int, {
     position: ["u", coord('ux', 'uy')],
     previousPosition: ["u", coord('ux0', 'uy0')],
     direction: ["u", record({
@@ -187,7 +187,7 @@ export const HERO = fieldsOf(int, {
         base: ["uluck", int],
         carriedBonus: ["moreluck", int]
     })],
-    combatBonuses: ["u", recordOf(int, {
+    combatBonuses: ["u", recordWithCodec(int, {
         toHit: "uhitinc",
         damage: "udaminc",
         armorClass: "uac",
@@ -195,7 +195,7 @@ export const HERO = fieldsOf(int, {
         spellProtectionRemaining: "usptime",
         spellProtectionInterval: "uspmtime"
     })],
-    prayer: ["u", recordOf(int, {
+    prayer: ["u", recordWithCodec(int, {
         godAnger: "ugangr",
         artifactGifts: "ugifts",
         blessing: "ublessed",
@@ -258,7 +258,7 @@ export const HERO = fieldsOf(int, {
         twoWeaponing: ["twoweap", flag]
     })],
     spells: ["spl_book", spells],
-    conduct: ["u.uconduct", recordOf(int, {
+    conduct: ["u.uconduct", recordWithCodec(int, {
         animalFood: "unvegetarian",
         animalProduct: "unvegan",
         food: "food",
@@ -278,7 +278,7 @@ export const HERO = fieldsOf(int, {
         reserved3: "reserved3",
         reserved4: "reserved4"
     })],
-    roleplay: ["u.uroleplay", recordOf(bool, {
+    roleplay: ["u.uroleplay", recordWithCodec(bool, {
         blind: "blind",
         nudist: "nudist",
         deaf: "deaf",
@@ -287,7 +287,7 @@ export const HERO = fieldsOf(int, {
         bonesFilesLoaded: ["numbones", int],
         rerollsUsed: ["numrerolls", int]
     })],
-    events: ["u.uevent", recordOf(flag, {
+    events: ["u.uevent", recordWithCodec(flag, {
         minorOracle: "minor_oracle",
         majorOracle: "major_oracle",
         readTribute: "read_tribute",
@@ -304,7 +304,7 @@ export const HERO = fieldsOf(int, {
         ascended: "ascended",
         amuletWish: "amulet_wish"
     })],
-    possessions: ["u.uhave", recordOf(flag, {
+    possessions: ["u.uhave", recordWithCodec(flag, {
         amulet: "amulet",
         bell: "bell",
         book: "book",
@@ -316,7 +316,7 @@ export const HERO = fieldsOf(int, {
     moneyAtStart: ["u.umoney0", int64],
     vaultTurns: "u.uinvault",
     sleepStartMove: ["u.usleep", int64],
-    sicknessKinds: ["u.usick_type", orderedSet(bitNames('sicknessKind'), '_livesnapSicknessOrder'), []],
+    sicknessKinds: ["u.usick_type", orderedSet(setBitKeys('sicknessKind'), '_livesnapSicknessOrder'), []],
     graveAriseSpecies: ["u.ugrave_arise", species, null],
     lycanthropeSpecies: ["u.ulycn", species, null],
     confuseMonsterCharges: "u.umconf",
