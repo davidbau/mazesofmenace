@@ -1,4 +1,3 @@
-import { descriptionDrawing } from './map-descriptions.js';
 import { createNativeWindowCallbacks } from './native/window-callbacks.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { createNativeRecordViews } from './native/record-views.js';
@@ -139,12 +138,11 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
             if (module === 'wintty') {
                 invoke.nativeState = owner;
                 invoke.nativeDirect = true;
-                if (name === 'tty_print_glyph') invoke.nativeGlyphFrame = (win, x, y, foreground, frame) => {
-                    const saved = services.stackSave();
-                    owner.enter();
-                    try { t.nativeContext.nativeNamespace.tty_print_glyph(win, x, y, foreground, 0, frame); }
-                    finally { owner.leave(); services.stackRestore(saved); }
-                };
+                // Display already owns a stack frame. The built-in glyph routine needs no stack storage.
+                // A replacement can allocate or throw, so invoke it through the normal cleanup path.
+                if (name === 'tty_print_glyph') invoke.nativeGlyphFrame = (win, x, y, foreground, frame) =>
+                    (owner.depth && t.nativeContext.nativeNamespace.tty_print_glyph === printGlyph ? printGlyph : invoke)
+                        (win, x, y, foreground, 0, frame);
             }
         }
         return environment.functionPointer(own && !Object.hasOwn(publicFunctions.functions, name) ? module +
@@ -204,7 +202,6 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
                 return environment.transport.scoped(() => callWintty(t, L, 'tty_askname', saved));
             };
         },
-        mapDescriptionGlyph: (x,y,glyph) => descriptionDrawing(environment,x,y,glyph),
         showExtensionMenu: () => environment.showExtensionMenu?.(),
         nativeOwner: owner,
         moduleKey: environment,
@@ -250,6 +247,7 @@ export function enableWindowSystem(environment, layouts, terminalOptions) {
     Object.defineProperty(t, 'nativeContext', {
         value: winttyState(t).environments.get(L).environment
     });
+    const printGlyph = t.nativeContext.nativeNamespace.tty_print_glyph;
     const ttyNames = Object.keys(abi.callbacks.wintty).filter(name => Object.hasOwn(publicFunctions.functions,
         name) && typeof tty[name] === 'function' && !environment.hasFunction(name));
     const ttyEntries = Object.fromEntries(ttyNames.map(name => {

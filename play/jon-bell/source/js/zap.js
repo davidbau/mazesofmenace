@@ -4314,6 +4314,7 @@ function _bhito_is_box(o) {
 }
 
 /* C zap.c:612-621 probe_objchain — reveal carried objects without RNG. */
+const TIN_OTYP = 296;
 function _zp_probe_objchain(head) {
     for (let obj = head; obj; obj = obj.nobj) {
         observe_object(obj);
@@ -4322,7 +4323,7 @@ function _zp_probe_objchain(head) {
             obj.lknown = 1;
             if (!(typ === LARGE_BOX_OTYP_ZP && (obj.spe | 0) === 1))
                 obj.cknown = 1;
-        } else if (typ === 296 || typ === EGG) {
+        } else if (typ === TIN_OTYP || typ === EGG) {
             obj.known = 1;
         }
     }

@@ -335,7 +335,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const fork = branchStart === nextKey;
         // Only a periodic check at the command prompt supplies the next key.
         if (exporting) {
-            if (replayPoints.length && (atTip() || nextKey >= replayPoints.at(-1).tip.end && !(knownSelection && !position))) return;
+            if (!atTip() && nextKey >= replayPoints.at(-1)?.tip.end && !(knownSelection && !position)) return;
             if ((!nextKey && !replayPoints.length) || !matchesBoundary(tip, lastRead)) return;
         } else {
             if (!nextKey || (!fork && !atTip())) return;
@@ -409,10 +409,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             // A verified fork may still cancel or Redo. Keep both sides until the branch commits.
             const retained = [point, ...replayPoints.filter(p => p.tip.end !== nextKey)]
                 .sort((a, b) => b.tip.end - a.tip.end);
-            // Prefer recent public exports. Periodic captures also cover the history floor.
+            // Space captures across history, including exports at the tip. Favor a requested rewind.
             while (retained.length > 7 || retainedSize(retained) > exportBudget) {
                 let drop = retained.length - 1;
-                if (!exporting && drop > 1 && retained[drop - 1].tip.end > history[0].end) {
+                if ((!exporting || atTip()) && drop > 1 && retained[drop - 1].tip.end > history[0].end) {
                     const gaps = retained.slice(2).map((p,i) => retained[i].tip.end - p.tip.end);
                     drop = gaps.lastIndexOf(Math.min(...gaps)) + 1;
                 }
@@ -426,11 +426,6 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         } catch {
             // Optional capture must leave a playable command eligible for ordinary replay.
         }
-    }
-    function trimCommands(end, redo) {
-        checkpoints.forEach((command, point) => {
-            if (point.end > end && !(redo && command.restore.keepForRedo(redo))) checkpoints.delete(point);
-        });
     }
     function nearest(end, commands = checkpoints) {
         let point;
@@ -519,7 +514,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             rebuildSave = false;
             lastRead = undefined;
         }
-        trimCommands(point.end, {});
+        // Future commands share one copy of this runtime's Lua reads for Redo.
+        const redo = {};
+        for (const [future, command] of checkpoints)
+            if (future.end > point.end) command.restore.keepForRedo(redo);
         for (let prior = point; opened && prior; prior = nearest(prior.end - 1)) {
             const checkpoint = checkpoints.get(prior);
             if (!checkpoint?.restore()) continue;
@@ -573,13 +571,18 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     function rememberEditor(text, delta) {
         if (!editorFrames?.length || editorFrames.length !== text.length - 1) return;
         const point = current();
-        // Undo and Redo can revisit the same point. Share its 32K screen text budget.
-        const size = editorFrames.reduce((n, frame) => n + frame.screen.length, 0);
-        if (size <= 32768) {
-            const prior = point.editor?.[0];
-            point.editor = [{text, frames: editorFrames, delta, size}];
-            if (prior && prior.text !== text && size + prior.size <= 32768) point.editor.push(prior);
+        // Count shared prompt frames only once, newest sequence first.
+        let remaining = 32768;
+        const seen = new Set();
+        function fits({frames}) {
+            for (const frame of frames) if (!seen.has(frame)) {
+                seen.add(frame);
+                remaining -= frame.screen.length;
+            }
+            return remaining >= 0;
         }
+        const entry = {text, frames:editorFrames, delta};
+        if (fits(entry)) point.editor = [entry, ...(point.editor ?? []).filter(e => e.text !== text && fits(e))];
     }
 
     const startsCount = (point, key) => point.options.numberPad ? key === 'n' : /^[0-9]$/.test(key);
@@ -1025,7 +1028,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 if (replayPoints[0]?.tip !== point) nextDeparture = branchStart;
                 for (const offset of conductMarks) if (offset >= branchStart) conductMarks.delete(offset);
                 conductMarks.add(branchStart);
-                trimCommands(branchStart);
+                for (const prior of checkpoints.keys())
+                    if (prior.end > branchStart) checkpoints.delete(prior);
                 while (!atTip()) forgetPoint(history.pop());
                 if (alternateRuntime && ((alternateRuntime.scope && alternateRuntime.scope !== moduleScope)
                     || !history.includes(alternateRuntime.point))) alternateRuntime = undefined;

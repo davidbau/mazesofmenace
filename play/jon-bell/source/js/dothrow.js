@@ -3400,7 +3400,7 @@ const passesRocks = ptr => !!ptr && !!((ptr.mflags1 | 0) & 0x00000008)
 
 const stoneMissile = obj => {
     const material = ext.material(obj);
-    return (material === 20 || material === 21) && (obj.oclass | 0) !== 4;
+    return (material === THIT_MAT_GEMSTONE || material === _MAT_MINERAL) && (obj.oclass | 0) !== 4;
 };
 
 /* objects.h otyps (values per js/oc_name_data.js); objclass.h SCROLL_CLASS. */

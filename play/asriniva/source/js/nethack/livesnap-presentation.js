@@ -6,7 +6,6 @@ import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines, conditionRows, transferChoices } from './livesnap-options.js';
 import { attrs, patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
 import { transferSymbolOptions } from './livesnap-symbol-options.js';
-import { descriptionDrawing } from './map-descriptions.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { DEC_TO_UNICODE } from '../dec-graphics.js';
 
@@ -236,10 +235,8 @@ export function readHistory(env, extensions = {}, screen, turn = {mvl_change:0})
         const slot=(cursor+i)%capacity, addr=env.transport.pointer(data+8*slot);
         if(!addr) continue;
         const move=moves[slot], text=historyText(env.memory.readString(addr),'messages:'+messages.length);
-        if(text || move!==undefined){
-            oldest??=slot;
-            messages.push({text,...move!=null&&{move}});
-        }
+        oldest??=slot;
+        messages.push({text,...move!=null&&{move}});
     }
     const out={messages,gameLog:owner.chronicle.map((entry,i)=>({
         move:String(entry.turn),text:historyText(entry.text,'gameLog:'+i),
@@ -285,7 +282,7 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
                 && !(view.getUint8(at+2)!==petAttr && (view.getUint32(glyph+L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_glyphflags,true)&L.MG_PET))) continue;
             const [ch,fg,attr,decgfx]=env.memory.HEAPU8.subarray(at,at+size);
             if (blankCell(ch,fg,attr)) continue;
-            if (descriptionDrawing(env,x,y,glyph)?.ch!=null) continue;
+            if (env.landmarks?.draw(x,y,glyph)?.ch!=null) continue;
             cells.push({row,col,ch:ch||32,fg,attr,decgfx});
         }
     }
@@ -427,21 +424,17 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
         invalidState('message history replacement flag');
     const {messageRecallOffset:recall=0}=h;
     if(!Number.isSafeInteger(recall)||recall<0||recall>ring.length)throw Error('Invalid message recall offset');
-    const storage=owner.toplHistory;
-    for(let slot=0;slot<cap;slot++){
-        const p=env.transport.pointer(Number(w.data)+8*slot);
-        if(p)m.view.setUint8(p,0);
-        // An imported empty string is still committed. Null means its move is unknown.
-        storage.moves[slot]=undefined;
-    }
+    // Ctrl-P tests the pointer, so only committed entries (even empty ones) get a slot.
+    const storage=owner.toplHistory, data=Number(w.data), lengths=Number(w.datlen);
+    storage.moves.length=0;
+    m.memset(data,0,8*cap);
+    m.memset(lengths,0,2*cap);
     // When the next write replaces the oldest entry, that entry sits at
     // the cursor followed by the unused slots, then the remaining history.
     // An insurance checkpoint fills the next slot without advancing it.
     // For a full ring, keep the newest entry at zero: combination recall
     // tests adjacency by subtraction without wrapping.
-    let cursor=ring.length;
-    if(ring.length===cap)cursor=1%cap;
-    else if(ring.length && h.oldestAtNextWrite)cursor--;
+    let cursor=ring.length===cap ? 1%cap : ring.length-Number(!!h.oldestAtNextWrite);
     if (Object.hasOwn(extra,snap.recall)) {
         const state=extra[snap.recall], wrap=state?.messagesUntilWrap;
         if (!Number.isInteger(wrap) || wrap<0 || wrap>=cap || ring.length!==cap || Object.keys(state).length!==1)
@@ -469,8 +462,8 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
         const slot=h.oldestAtNextWrite&&i===0?cursor:(cursor+cap-ring.length+i)%cap;
         const text=historyBytes(entry.text,'messages:'+i), bytes=text.length+1, addr=storage.slot(slot,bytes);
         m.writeString(addr,text);
-        env.transport.storePointer(Number(w.data)+8*slot,addr);
-        m.view.setInt16(Number(w.datlen)+2*slot,bytes,true);
+        env.transport.storePointer(data+8*slot,addr);
+        m.view.setInt16(lengths+2*slot,bytes,true);
         storage.moves[slot]=entry.move??null;
     }
     w.maxrow=BigInt(cursor);

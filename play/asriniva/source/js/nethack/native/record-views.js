@@ -179,8 +179,9 @@ export function createNativeRecordViews(environment) {
                     enumerable: true,
                     get() {
                         const cache = this[projectionCache];
-                        if (!(slot in cache)) cache[slot] = value(nested, this[storageAddress] +
-                            offset);
+                        // Only shared records carry a provider version. Arrays and private records stay cached.
+                        if (!(slot in cache) || (owner.enriched.get(cache[slot]) ?? Infinity) < owner.schemaVersion)
+                            cache[slot] = value(nested, this[storageAddress] + offset);
                         return cache[slot];
                     },
                     set(v) {

@@ -14,8 +14,8 @@ import { migrationTraits } from './livesnap_objects.js';
 import { HUNGER } from './livesnap_hero.js';
 
 function alignmentCache(state) {
-    const cached = Makemon.align_shift_cache();
-    return cached[0] === state.moves ? cached : [0, null];
+    const [cachedOnMove, cachedSpecialLevel] = Makemon.align_shift_cache();
+    return cachedOnMove === state.moves ? [cachedOnMove, cachedSpecialLevel] : [0, null];
 }
 // Prize fields share a prefix for the identity, native type and optional module id.
 // Castle uses the historical _old spelling for its identity.

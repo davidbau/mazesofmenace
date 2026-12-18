@@ -438,6 +438,7 @@ const entityRef = kind => ({
     enc: (value, ctx) => {
         if (!value) return null;
         const part = ctx.owners.get(value);
+        if (part === undefined) return null;    // freed with its level: C nulled the pointer (save.c:783-794)
         return { $ref: `${part === ctx.part ? '' : part}#/entities/${kind}s/${entityId(kind, value)}` };
     },
     dec: (wire, ctx) => wire === null ? null : ctx.resolveEntity(kind, wire.$ref.slice(wire.$ref.lastIndexOf('/') + 1)),

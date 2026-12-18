@@ -544,7 +544,12 @@ export async function newgame() {
         rows[rows.length - 1] = rows[rows.length - 1].replace(/AC:-?\d+/, `AC:${preInitAc}`);
         g._screen_output = rows.join('\n');
         g._rawCursorFrozen = [0, cur[1] + 1, 1];
-        await nhgetch();
+        /* wintty.c:3628-3629,778 tty_wait_synch() -> getret() -> xwaitforspace(" "):
+         * only Return, space or ESC continue (getline.c:239-254); another key rings the bell. */
+        for (;;) {
+            const wc = await nhgetch();
+            if (wc === 10 || wc === 13 || wc === 27 || wc === 32) break;
+        }
         /* wait_synch() leaves the raw_printf row physically on the terminal;
          * later windows (legacy quote) only erase from their own offx. */
         if (noReport) g._blank_below_window = true;
@@ -725,7 +730,8 @@ export async function newgame() {
          * flush_screen and putmesg, so it neither shows nor pages. */
         /* pline.c:282, topl.c:283: the last startup pline is gp.prevmsg, and the
          * top line it stands on was started on this move. */
-        const startupMsgs = ((noticeBeforePreamble || tutorialNoticeBeforePreamble || preambleAfterLook) ? [welcomeMsg] : [welcomeMsg, ...preambleMsgs])
+        const deferPreamble = noticeBeforePreamble || tutorialNoticeBeforePreamble || preambleAfterLook;
+        const startupMsgs = (deferPreamble ? [welcomeMsg] : [welcomeMsg, ...preambleMsgs])
             .filter(m => msgtype_type(m) !== 'hide');
         if (startupMsgs.length) {
             g._prevmsg = startupMsgs.at(-1);
@@ -1430,6 +1436,8 @@ export async function nh_timeout_wield_turn() {
 }
 async function faithful_moveloop_turn() {
     const g = game;
+    dobjsfree(); // C allmain.c:192, ahead of this call's world block
+    g._worldBlockCmdSeq = g._cmdSeq | 0;
     // C allmain.c:245 — u.umovement -= NORMAL_SPEED (time passed this key).
     g.u = g.u || {};
     g.u.umovement = ((g.u.umovement || 0) - NORMAL_SPEED) | 0;
@@ -4007,6 +4015,12 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, _learnBegunEar
         if (!tinInterrupted) {
             await _resume_wish_check(); // C allmain.c:200-201
             await faithful_moveloop_turn();
+            /* C allmain.c:453-471 — this call's redraw tail (hallucinating:
+             * see_monsters/see_objects/see_traps, DISPLAY-stream draws) runs
+             * BEFORE its vision_recalc(0), as in the engrave driver below; the
+             * next JS invocation resumes at rhack, past this tail. */
+            await faithful_input_redraw();
+            g._ff_input_tail_done = true;
             if (g.vision_full_recalc) {
                 vision_recalc(0);
                 g.vision_full_recalc = 0;
@@ -5410,6 +5424,10 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, _learnBegunEar
             await lookaround();
             // C allmain.c:515-526: repaint/pacing precedes the stopped-run test.
             await runmode_delay_output();
+            /* C allmain.c:584-588: a repeat lookaround stopped returns from this
+             * moveloop_core call; the next call's prefix (allmain.c:192) frees
+             * what this call's world block deleted before any key is read. */
+            if (!(g.multi | 0)) g._cmdSeq = (g._cmdSeq | 0) + 1;
         }
         // C ref: allmain.c:584-588 — if lookaround cleared multi the repeat is over;
         // C sets context.move=0 and returns BEFORE the line-594/599 body.  No domove
@@ -5451,6 +5469,7 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, _learnBegunEar
             // C ref: allmain.c:594 — domove() for the next hero step.  May itself
             // nomul(0) (hack.c run/walk-into-obstruction OR the arrival-tile door-stop
             // at hack.c:2949) → multi=0, ending it.
+            g._cmdSeq = (g._cmdSeq | 0) + 1;
             await domove(g.u.dx, g.u.dy);
             // Commit this step's result line onto the run's live topline now, in C's
             // generation order, before the NEXT iteration's world block plines are
@@ -5702,7 +5721,11 @@ async function moveloop_core_impl(cancelledExtcmd = false) {
     const g = game;
     // C allmain.c:187-190: customization processing precedes deferred frees.
     if (g.iflags.pending_customizations) maybe_shuffle_customizations();
-    dobjsfree();
+    /* C allmain.c:192 frees once per moveloop_core call, ahead of that call's
+     * world block.  When no command has run since the last world block (an
+     * eager turn, an interrupted run, an imported checkpoint) this is still
+     * that C call: what its world block deleted stays queued at the prompt. */
+    if (g._worldBlockCmdSeq !== (g._cmdSeq | 0)) dobjsfree();
     // C allmain.c:232-235 — clear object-chain bypass bits before the
     // per-turn world block, but only when a bypass was actually requested.
     // Eager turns and imported checkpoints resume the same native input tail.

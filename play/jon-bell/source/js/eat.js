@@ -1071,9 +1071,12 @@ export async function gethungry() {
     const slowDigestion = !!(u.uprops
         && u.uprops[SLOW_DIGESTION]
         && (u.uprops[SLOW_DIGESTION].intrinsic || u.uprops[SLOW_DIGESTION].extrinsic));
-    const heroMnumE = _heroMnum();
-    const heroEats = (heroMnumE < 0)
-        || _hero_carnivorous() || _hero_herbivorous() || _hero_metallivorous();
+    /* The diet is read from youmonst.data, which leaving the tutorial does not
+     * reset (nhlua.c:1752 copies `u` back but never calls set_uasmon), so a
+     * hero who polymorphed there keeps that form's diet afterwards. */
+    const formMnum = g.youmonst?.data?.pmidx ?? _heroMnum();
+    const heroEats = (formMnum < 0)
+        || _carnivorousE(formMnum) || _herbivorousE(formMnum) || _metallivorousE(formMnum);
     if (awarenessOk && heroEats && !slowDigestion) {
         u.uhunger = (u.uhunger | 0) - 1;
     }

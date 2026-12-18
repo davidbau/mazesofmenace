@@ -48,21 +48,26 @@ function resetModules() {
     listenersByEvent = {};
 }
 
-const stopOnAnswer = (...stopping) => (answer) => stopping.includes(answer);
+const NEVER_STOP           = () => false;
+const STOP_ON_FALSE        = answer => answer === false;
+const STOP_ON_TRUE         = answer => answer === true;
+const STOP_ON_NONEMPTY_STR = answer => typeof answer === 'string' && answer !== '';
 // cmd_before: false vetoes the command (0 turns); 'handled' replaces it (1 turn).
-const cmdBeforeVetoedOrHandled = (answer) => answer === false || answer === 'handled';
-const hookGroup = (names, rule = () => false) => fromEntries(names.split(' ').map((n) => [n, rule]));
+const CMD_BEFORE_STOP      = answer => answer === false || answer === 'handled';
+
+const ADMISSION_HOOKS   = 'cmd_before hero_step hero_kick hero_climb pick_lock '
+                        + 'monster_action monster_attack_hero attack_monster hero_attack_monster';
+const OBSERVATION_HOOKS = 'hero_bump pickup monster_killed level_leave level_travel end_turn';
+
+const hookGroup = (names, rule) => fromEntries(names.split(' ').map((n) => [n, rule]));
 const HOOK_STOP_RULES = {
-    // 1. Admission (first `false` stops; cmd_before also stops on 'handled')
-    cmd_before: cmdBeforeVetoedOrHandled,
-    ...hookGroup('hero_step hero_kick hero_climb pick_lock monster_action monster_attack_hero attack_monster hero_attack_monster', stopOnAnswer(false)),
-    // 2. Handled (first `true` stops; object_used loot/broken are observation-only)
-    ...hookGroup('monster_lifesave chat', stopOnAnswer(true)),
-    object_used: (answer, { how }) => how !== 'loot' && how !== 'broken' && stopOnAnswer(true, 'used_up')(answer),
-    // 3. Message replacement (first non-empty string stops)
-    door_message: (answer) => typeof answer === 'string' && answer !== '',
-    // 4. Observation-only (every listener runs)
-    ...hookGroup('hero_bump pickup monster_killed level_leave level_travel end_turn'),
+    ...hookGroup(ADMISSION_HOOKS, STOP_ON_FALSE),
+    cmd_before:   CMD_BEFORE_STOP,
+    ...hookGroup('monster_lifesave chat', STOP_ON_TRUE),
+    object_used:  (answer, { how }) =>
+        how !== 'loot' && how !== 'broken' && (answer === true || answer === 'used_up'),
+    door_message: STOP_ON_NONEMPTY_STR,
+    ...hookGroup(OBSERVATION_HOOKS, NEVER_STOP),
 };
 
 export function listen(mod, event, listener) {

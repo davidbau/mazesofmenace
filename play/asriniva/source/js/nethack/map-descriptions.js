@@ -1,4 +1,4 @@
-import * as snap from './livesnap-extensions.js';
+import { snap } from './livesnap-extensions.js';
 import { enums, inMap } from './livesnap-state.js';
 import { terrainSymbols } from './livesnap-symbol-options.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
@@ -10,19 +10,16 @@ const darkRoom=display.GLYPH_CMAP_A_OFF+display.S_darkroom-display.S_ndoor;
 function state(env) {
     if(!env.landmarks){
         const G=env.globals;
-        env.landmarks={levels:new Map(),colors:new Map(enums.color.map(c=>[c.key,c])),
+        env.landmarks={levels:new Map(),draw:descriptionDrawing.bind(null,env),colors:new Map(enums.color.map(c=>[c.key,c])),
             drawingPositions:new Uint8Array(80*21),hero:G.u,dungeons:G.svd.dungeons,
             symbolsShown:G.gs.showsyms};
     }
     return env.landmarks;
 }
 
-// A command checkpoint can retain these maps. Rows are replaced as whole records.
+// A checkpoint shares the directory. Copy an individual level only when editing it.
 function writableLevels(s) {
-    if (s.shared) {
-        s.levels = new Map([...s.levels].map(([id,rows]) => [id,new Map(rows)]));
-        s.shared = false;
-    }
+    if (s.shared === s.levels) s.levels = new Map(s.levels);
     return s.levels;
 }
 
@@ -41,32 +38,34 @@ function change(env,levelId,spec,replace,preserveColor){
     let color=spec.color;
     if(!inMap(x,y))throw TypeError('Invalid map-description position');
     const id=80*y+x;
-    const prev=s.levels.get(levelId)?.get(id);
+    let level=s.levels.get(levelId);
+    const prev=level?.get(id);
     if(!replace&&prev)throw TypeError('Duplicate map description');
     if(text===null&&replace){
         if(glyph!=null||color!=null)throw TypeError('Cleared map descriptions cannot have a glyph or color');
-        return !!prev && writableLevels(s).get(levelId).delete(id);
-    }
-    if(typeof text!=='string'||text.length<1||text.length>160||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
-    if(glyph!=null&&!(typeof glyph==='string'&&glyph.length===1&&/^[!-~]$/.test(glyph))){
-        if(typeof glyph!=='string'||!glyph.startsWith('S_'))throw TypeError('Invalid map glyph');
-        if(!terrainSymbols.has(glyph))throw TypeError('Unknown map symbol '+glyph);
-    }
-    if(color!=null){
-        let entry=s.colors.get(color);
-        if(!entry){
-            const index=namedMapColor(env,color);
-            entry=enums.color.find(c=>c.cIndex===index);
-            if(!entry)throw TypeError('Invalid map color '+color);
-            if(preserveColor)s.colors.set(color,entry);
+        if(!prev)return false;
+    }else{
+        if(typeof text!=='string'||text.length<1||text.length>160||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
+        if(glyph!=null&&!(typeof glyph==='string'&&glyph.length===1&&/^[!-~]$/.test(glyph))){
+            if(typeof glyph!=='string'||!glyph.startsWith('S_'))throw TypeError('Invalid map glyph');
+            if(!terrainSymbols.has(glyph))throw TypeError('Unknown map symbol '+glyph);
         }
-        if(!preserveColor)color=entry.key;
+        if(color!=null){
+            let entry=s.colors.get(color);
+            if(!entry){
+                const index=namedMapColor(env,color);
+                entry=enums.color.find(c=>c.cIndex===index);
+                if(!entry)throw TypeError('Invalid map color '+color);
+                if(preserveColor)s.colors.set(color,entry);
+            }
+            if(!preserveColor)color=entry.key;
+        }
+        if(prev?.text===text&&prev.glyph===(glyph??undefined)
+            && (preserveColor ? prev.color===(color??undefined) : s.colors.get(prev.color)===s.colors.get(color)))return false;
     }
-    if(prev?.text===text&&prev.glyph===(glyph??undefined)
-        && (preserveColor ? prev.color===(color??undefined) : s.colors.get(prev.color)===s.colors.get(color)))return false;
     const levels=writableLevels(s);
-    let level=levels.get(levelId);
-    if(!level){level=new Map();levels.set(levelId,level);}
+    if(!level || level===s.shared?.get(levelId))levels.set(levelId,level=new Map(level));
+    if(text===null)return level.delete(id);
     // A superset across levels and undo branches avoids a level lookup for most cells.
     if(glyph!=null||color!=null)s.drawingPositions[id]=1;
     level.set(id,{position:[x,y],text,...glyph!=null&&{glyph},...color!=null&&{color}});
@@ -90,12 +89,9 @@ export function getMapDescription(env,x,y) {
 export function captureMapDescriptions(env) {
     const saved = env.landmarks;
     const levels = saved?.levels;
-    if (saved) saved.shared = true;
+    if (saved) saved.shared = levels;
     return () => {
-        if (saved) {
-            saved.levels = levels;
-            saved.shared = true;
-        }
+        if (saved) saved.levels = saved.shared = levels;
         env.landmarks = saved;
     };
 }
@@ -119,7 +115,7 @@ export function installMapDescriptions(env,parts) {
     }
 }
 
-export function descriptionDrawing(env,x,y,glyphInfo){
+function descriptionDrawing(env,x,y,glyphInfo){
     const frame=env.extensionFrameLandmarks,position=80*y+x;
     const animated=frame?.has(position);
     const s=env.landmarks;

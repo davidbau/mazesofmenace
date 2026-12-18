@@ -825,7 +825,7 @@ const SCROLL_CLASS = 9, SCROLL_CLASS_OC = 9;
 
 /* C ref: tty set_cursor — write cursor position via game.nhDisplay. */
 function set_cursor(col, row) {
-    if (row) note_pline_cursor(false);
+    if (row !== 0) note_pline_cursor(false);
     const disp = game.nhDisplay;
     if (disp) {
         disp.cursorCol = col;

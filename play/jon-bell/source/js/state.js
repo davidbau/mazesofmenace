@@ -64,7 +64,7 @@ function startPass(live = false) {
         if ((game.levelStore && Map.prototype.get.call(game.levelStore, ledger)) !== entry
             || entry.level === game.level) thaw(entry);
     const copies = new Map();
-    copies._live = live;
+    copies._liveTree = live;
     for (const handle of [game.mockStorage, game.gl?.luacore, ...Object.values(game.gl?.luathemes ?? {})])
         if (handle) copies.set(handle, handle);
     return copies;
@@ -110,7 +110,8 @@ function thaw(entry) {
 // Only captures share scalar leaves. On restore, leafImages identifies
 // saved records and rows that need a shallow writable copy, with no
 // children to reconnect. Keep symbol keys and sparse row holes distinct.
-const scalar = v => v === null || typeof v !== 'object' || v[IMMUTABLE];
+const canCopyByReference = v => v === null || typeof v !== 'object' || v[IMMUTABLE];
+const INTERN_ARRAY_MIN = 16;
 const sameFields = (value, keys, image) => keys.length === image.keys.length
     && keys.every((k, i) => k === image.keys[i] && Object.is(value[k], image.copy[k]));
 
@@ -134,7 +135,7 @@ const byteView = v => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
 // level's object stands for its twin on restore or a stored-level copy.
 // When a normal capture finds such an object outside levelStore, thaw
 // the level so the two references will still share one copy.
-function cloneGraph(source, copies, { inPlace = [], useTwins = copies._live, elsewhere, detached = false, capture = false } = {}) {
+function cloneGraph(source, copies, { inPlace = [], useTwins = copies._liveTree, elsewhere, detached = false, capture = false } = {}) {
     // Queue each container for a second pass. A shallow copy already holds
     // the original references. Only empty Maps and Sets also need their source.
     const pending = [];
@@ -160,7 +161,7 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = copies._live, els
         } else if (leaf) {
             copy = Array.isArray(value) ? value.slice() : { ...value };
             leaves.set(copy, leaf);
-        } else if (capture && Array.isArray(value) && value.length >= 16 && value.every(scalar)) {
+        } else if (capture && Array.isArray(value) && value.length >= INTERN_ARRAY_MIN && value.every(canCopyByReference)) {
             if (previous && sameElements(value, previous, true)) copy = previous;
             else {
                 copy = value.slice();
@@ -181,7 +182,7 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = copies._live, els
                 } else {
                     copy = { ...value };
                     const keys = capture && Reflect.ownKeys(copy);
-                    if (!keys || !keys.every(k => scalar(copy[k]))) pending.push(copy);
+                    if (!keys || !keys.every(k => canCopyByReference(copy[k]))) pending.push(copy);
                     else if (previous && sameFields(copy, keys, previous)) copy = previous.copy;
                     else {
                         const image = { keys, copy };
@@ -203,7 +204,7 @@ function cloneGraph(source, copies, { inPlace = [], useTwins = copies._live, els
                             ? new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength))
                             : value.slice();
                         if (capture) leaves.set(value, copy);
-                        else if (copies._live) leaves.set(copy, value);
+                        else if (copies._liveTree) leaves.set(copy, value);
                     }
                 }
             }

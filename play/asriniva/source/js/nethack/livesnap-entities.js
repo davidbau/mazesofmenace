@@ -435,7 +435,7 @@ function monsterState(env, c, row, writing, chainKind='floor', commandContext) {
         c.m_id = remnant && row.id === 'monster:0' ? 0 : numericId(row.id,'monster');
         c.mnum = typeIndex(env,'monster',row.species);
         // get_mtraits supplies the species pointer when an object revives.
-        if (!remnant) c.data = env.requireGlobal('mons') + c.mnum * env.ctypes.size('struct permonst');
+        if (!remnant) c.data = env.speciesAddress(c.mnum);
         c.cham = row.originalShapechangerSpecies ? typeIndex(env,'monster',row.originalShapechangerSpecies) : -1;
         c.mspeed = index(speeds,row.speed); c.permspeed = index(speeds,row.intrinsicSpeed);
     } else {
@@ -714,33 +714,8 @@ export function writeEntities(env, saved, levelPart) {
     level.objlist = objectChain(levelPart.ordering.floorObjects,'floor',levelPart);
     level.buriedobjlist = objectChain(levelPart.ordering.buriedObjects,'buried',levelPart);
     const gm=globals.gm, steed=refId(global.hero.riding?.steed);
-    function monChain(ids,part,...placements){
-        return link(ids,monsters,(mon,id,head) => {
-            mon.nmon = head;
-            const row=part.entities.monsters?.[id];
-            if(!placements.includes(row?.placement))throw Error('Invalid monster owner '+id);
-            mon.minvent=objectChain(row.inventory,'monster-inventory',part,mon,id);
-            if(row.wielded)mon.mw=lookup(objects,refId(row.wielded));
-            if(id!==steed && row.placement==='floor')level.monsters[mon.mx][mon.my]=mon;
-            if(part===levelPart){
-                if(row.placement==='deleted')globals.iflags.purge_monsters++;
-                globals.gp.pending_terrain_effects|=Number(mon.mstate)&0x70000000;
-            }
-        });
-    }
-    // Rebuild the aggregate for this roster, including after staging inactive levels.
-    globals.gp.pending_terrain_effects=0;
-    level.monlist=monChain(levelPart.ordering.monsters,levelPart,'floor','limbo','detached','deleted');
-    const worms=levelPart.entities.worms??{},wormIds=levelPart.ordering.worms??[];
-    const tailed=Object.values(levelPart.entities.monsters??{}).filter(m=>m.wormState.kind==='level worm');
-    if(wormIds.length!==tailed.length || wormIds.length!==Object.keys(worms).length)
-        invalidState('worm ownership');
-    let previousSlot=0;
-    for(const id of wormIds){
-        const row=worms[id],slot=numericId(id,'worm'),mon=lookup(monsters,refId(row.monster));
-        if(slot<=previousSlot)invalidState('worm slot order');
-        previousSlot=slot;
-        if(row.id!==id || mon.wormno!==slot)invalidState('worm reference');
+    function restoreWorm(mon,row,onMap){
+        const slot=mon.wormno;
         env.withWormSegments(w=>{
             if(w.wtails[slot])throw Error('Duplicate Livesnap worm slot');
             let last;
@@ -753,8 +728,28 @@ export function writeEntities(env, saved, levelPart) {
             w.wheads[slot]=last;
             w.wgrowtime[slot]=BigInt(row.nextGrowthMove);
         });
-        env.invoke('place_wsegs', Number(mon),0);
+        // place_wsegs also rewrites the head helper. Off-map tails retain their saved coordinates.
+        if(onMap)env.invoke('place_wsegs', Number(mon),0);
     }
+    function monChain(ids,part,...placements){
+        return link(ids,monsters,(mon,id,head) => {
+            mon.nmon = head;
+            const row=part.entities.monsters?.[id];
+            if(!placements.includes(row?.placement))throw Error('Invalid monster owner '+id);
+            mon.minvent=objectChain(row.inventory,'monster-inventory',part,mon,id);
+            if(row.wielded)mon.mw=lookup(objects,refId(row.wielded));
+            const onMap=id!==steed && row.placement==='floor';
+            if(onMap)level.monsters[mon.mx][mon.my]=mon;
+            if(row.wormState.kind==='level worm')restoreWorm(mon,part.entities.worms[row.wormState.wormId],onMap);
+            if(part===levelPart){
+                if(row.placement==='deleted')globals.iflags.purge_monsters++;
+                globals.gp.pending_terrain_effects|=Number(mon.mstate)&0x70000000;
+            }
+        });
+    }
+    // Rebuild the aggregate for this roster, including after staging inactive levels.
+    globals.gp.pending_terrain_effects=0;
+    level.monlist=monChain(levelPart.ordering.monsters,levelPart,'floor','limbo','detached','deleted');
     gm.migrating_mons=monChain(global.ordering?.migratingMonsters,global,'migrating','limbo');
     gm.mydogs=monChain(global.ordering?.followersInTransit,global,'following');
     gm.migrating_objs=objectChain(global.ordering?.migratingObjects,'migrating',global);

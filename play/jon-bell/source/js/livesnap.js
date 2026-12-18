@@ -146,7 +146,7 @@ const pileChain = chain('object', 'nexthere');
 const { keys, values, entries, fromEntries, assign } = Object;
 const pick = (source, fields) => mapEntries(fields, key => [key, source[key]]);
 const definedFields = (source, fields) => pick(source, fields.filter(key => source[key] !== undefined));
-const keyed = records => mapEntries(records, record => [record.id, record]);
+const keyRecordsById = records => mapEntries(records, record => [record.id, record]);
 // All five documents use the same format version. Only some carry a ruleset.
 const header = kind => ({ format: `nethack-livesnap-${kind}-1`, schemaVersion: 1 });
 const partRef = part => ({ partId: part.partId, format: part.format });
@@ -201,18 +201,19 @@ function ownedEntities(ctx) {
 }
 const partLights = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
 
-// Traverse map columns in wire order. Level data includes column zero,
-// while tty paint starts at one. Both use the full map width for offsets.
-function forEachCell(grid, firstX, visit, afterRow) {
+const LEVEL_FIRST_X = 0;
+const TTY_FIRST_X = 1;
+const MAP_CELL_COUNT = NH.COLNO * NH.ROWNO;
+function forEachCell(grid, startX, visit, afterRow) {
     for (let y = 0; y < NH.ROWNO; y++) {
-        for (let x = firstX; x < NH.COLNO; x++)
+        for (let x = startX; x < NH.COLNO; x++)
             visit(grid[x][y], y * NH.COLNO + x, x, y);
         afterRow?.(y);
     }
 }
 
 const columnDefault = (field, group = 'mapColumns') => COLUMN_DEFAULTS[group][field];
-const sameRecord = (a, right) => JSON.stringify(a) === JSON.stringify(right);
+const jsonEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const bufferedGlyph = ctx => F.drawnDescriptor(Display.displayed_glyph_descriptor(ctx.loc), ctx);
 
 // A column covers the entire map (80 × 21 cells), one value per y * width + x.
@@ -221,10 +222,10 @@ const bufferedGlyph = ctx => F.drawnDescriptor(Display.displayed_glyph_descripto
 // decomposed fields have no independent source. Empty object and
 // objectColor columns both use null, even for a colored remembered glyph.
 function compressMapColumns(level, ctx) {
-    const mapColumn = value => Array(NH.COLNO * NH.ROWNO).fill(value);
+    const mapColumn = value => Array(MAP_CELL_COUNT).fill(value);
     const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
     const initial = field => field in COLUMN_DEFAULTS.mapColumns ? columnDefault(field) : false;
-    forEachCell(level.locations, 0, (loc, cellIndex) => {
+    forEachCell(level.locations, LEVEL_FIRST_X, (loc, cellIndex) => {
         const cell = F.mapCell.enc(loc);
         // Insertion order is the first row-major occurrence of each field.
         for (const f of keys(cell)) {
@@ -296,7 +297,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     // `ordering.piles` walks `levelObjects[x][y]` in row-major order via `pileChain` (`nexthere`),
     // independent of `ordering.floorObjects` (`objChain.enc(view.fobj)` along `nobj`).
     const piles = [];
-    forEachCell(level.levelObjects, 0, (pile, cellIndex, x, y) => {
+    forEachCell(level.levelObjects, LEVEL_FIRST_X, (pile, cellIndex, x, y) => {
         if (pile) piles.push({ at: [x, y], objects: pileChain.enc(pile) });
     });
     return {
@@ -307,10 +308,10 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         flags: encode(F.LEVEL_FLAGS, { ...level.flags, stasis_until: (level.flags.stasis_until ?? 0) + (view.stored ? view.omoves : 0) }, ctx),
         arrival: F.arrivalAreas.enc(view, ctx),
         map: compressMapColumns(level, ctx), doors: level.doors.slice(0, doorindex).map(point.enc),
-        rooms: keyed(roomRecords), roomOrder: ids(roomRecords),
+        rooms: keyRecordsById(roomRecords), roomOrder: ids(roomRecords),
         entities: {
             ...ownedEntities(ctx),
-            ...mapEntries(chains, ([name, rows]) => [name, keyed(rows)]),
+            ...mapEntries(chains, ([name, rows]) => [name, keyRecordsById(rows)]),
             cemetery: F.cemetery.enc(level.bonesinfo, ctx), shopDamage: F.shopDamage.enc(level.damagelist, ctx),
         },
         ordering: {
@@ -382,7 +383,7 @@ function generatedDungeonState(ctx) {
             themedRoomsAlignmentOrder: game._luathemes_loaded?.[dnum] ? game._themedAlign.map(n => THEME_ALIGNMENTS[n]) : null,
         }]),
         // C sorts a branch whose near end is not placed yet after all the others
-        branches: keyed(branchRecords),
+        branches: keyRecordsById(branchRecords),
         branchOrder: unchanged ? traversal
             : ids(branches.toSorted((a, entry) => (a.endpointA.kind === 'unplaced') - (entry.endpointA.kind === 'unplaced'))),
         specialLevels, specialLevelOrder: keys(specialLevels),
@@ -553,13 +554,12 @@ function staticOverlays() {
     };
 }
 
-/** 11.5: which of the four Lua callback tables hold their one tutorial handler. */
-const CALLBACKS = ['commandBefore', 'levelEnter', 'levelLeave', 'endTurn'];
-const tutorialHandler = name => enums[`${name}Handler`][0];
+const TUTORIAL_LUA_CALLBACKS = ['commandBefore', 'levelEnter', 'levelLeave', 'endTurn'];
+const firstTutorialHandler = name => enums[`${name}Handler`][0];
 const scriptState = () => ({
     kind: 'upstream-5.0.0',
     data: {
-        callbacks: mapEntries(CALLBACKS, (name, i) => [name, game.nhcb_counts?.[i] ? [tutorialHandler(name).key] : []]),
+        callbacks: mapEntries(TUTORIAL_LUA_CALLBACKS, (name, i) => [name, game.nhcb_counts?.[i] ? [firstTutorialHandler(name).key] : []]),
         tutorialTransitionAvailable: !!game.nhcore_call_available?.[NH.NHCORE_ENTER_TUTORIAL],
         questTextLoaded: quest_text_loaded(),
     },
@@ -578,7 +578,7 @@ function globalDocument(ctx) {
         progress: progressState(ctx), staticOverlays: staticOverlays(), scriptState: scriptState(), history: History.exportMessageHistory(ctx),
         entities: {
             ...ownedEntities(ctx),
-            timers: keyed(ctx.timers), lightSources: keyed(partLights(ctx)),
+            timers: keyRecordsById(ctx.timers), lightSources: keyRecordsById(partLights(ctx)),
         },
         ordering: {
             migratingMonsters: monChain.enc(game.migrating_mons), migratingObjects: objChain.enc(game.migrating_objs),
@@ -633,7 +633,7 @@ function presentationDocument(level, topline, history, ctx) {
     const painted = (game._inMovemonMore ? game._paintedSnapshot : Display.capture_painted_frame())?.cells;
     const drawnGlyphs = [], buffer = [], backdrops = [];
     const standing = game._toplEmptyAfterSuppress ? null : game._msg_history?.at(-1);
-    forEachCell(level.locations, 1, (loc, cellIndex, x, y) => {
+    forEachCell(level.locations, TTY_FIRST_X, (loc, cellIndex, x, y) => {
         const cell = { ...ctx, loc }, held = painted?.get(cellIndex);
         // An overlay can hide historical paint which neither glyph nor visible tty paint records.
         if (loc.disp_capture_cache?.backdrop) backdrops.push([cellIndex, loc.disp_capture_cache.backdrop]);
@@ -642,13 +642,13 @@ function presentationDocument(level, topline, history, ctx) {
         const drawn = held ? F.drawnDescriptor(held.glyph, cell)
             : (!painted || loc.disp_ch === ' ') ? buffered : { kind: 'unexplored' };
         // Retain raw buffer paint even without a redraw cache; a remembered ghost can have no character.
-        if (!sameRecord(buffered, drawn)) buffer.push({
+        if (!jsonEqual(buffered, drawn)) buffer.push({
             x, y, glyph: buffered,
             paint: bufferPaint(loc),
             ...loc.disp_cls === 'mon' && loc.disp_mon_pm == null
                 && { monster: [loc.disp_mon_kind, loc.disp_mon_female] },
         });
-        if (!sameRecord(drawn, F.glyph.enc(loc.remembered_glyph, cell)))
+        if (!jsonEqual(drawn, F.glyph.enc(loc.remembered_glyph, cell)))
             drawnGlyphs.push({ x, y, glyph: drawn });
     });
     const { _botlPaintedMoves: paintedMoves, _glyphColorSlot: colorSlot } = game;
@@ -701,11 +701,12 @@ function presentationDocument(level, topline, history, ctx) {
 // inventories. Inventory, tutorial and transit chains belong to global.
 // Used-up bill objects are also global, but their shopkeepers belong to
 // levels. Assign every owner before encoding any cross-part references.
+const defaultGameId = (seed, datetime) => `game:${seed}:${datetime}`;
 function exportContext(config, current) {
     const owners = new Map();
     const ctx = {
         game, part: 'global', owners, moduleMemory: [],
-        gameId: game._livesnapGameId ?? `game:${config.seed}:${config.datetime}`,
+        gameId: game._livesnapGameId ?? defaultGameId(config.seed, config.datetime),
     };
     const views = ctx.views = collectActiveAndStoredLevels(current);
     // Both chains own objects. Recurse through contents or a monster's
@@ -773,8 +774,9 @@ export function exportPortableSave(config, topline) {
     levels.sort((a, entry) => a.levelId < entry.levelId ? -1 : 1);
     parts.presentation = presentationDocument(game.level, topline, parts.global.history, { ...ctx, part: currentLevel, wallSet: wallSet(game.u.uz) });
     const moves = int64.enc(game.moves);
+    const BUNDLE_PROFILE_CONTINUOUS = 'continuous';
     const manifest = {
-        ...header('manifest'), profile: 'continuous', ruleset: RULESET,
+        ...header('manifest'), profile: BUNDLE_PROFILE_CONTINUOUS, ruleset: RULESET,
         gameId: ctx.gameId, generation: moves,
         checkpoint: { kind: 'top-level-command-boundary', moves, inputSequence: moves, turnSequence: moves },
         currentLevel, global: partRef(parts.global), levels,
@@ -865,6 +867,8 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
     const ruleset = record.game?.manifest?.ruleset;
     if (!global || ruleset?.name !== RULESET.name || ruleset.variant !== RULESET.variant
         || !['5.0.0', '5.0.1'].includes(ruleset.version)) refuse('unsupported ruleset');
+    const levelParts = [record.game.manifest.currentLevel, ...(record.game.manifest.levels ?? []).map(level => level.part?.partId)];
+    for (const partId of levelParts) if (!record.game.parts[partId]) refuse(`level part ${partId} is missing`);
     validatePortableWornMasks(record.game.parts, refuse);
     if (global.rng?.boundaryReseeding) refuse('boundary reseeding is not supported');
     // FIELDS.md 747-754, 3073-3079: compile saved rules before publishing a game.
@@ -886,8 +890,9 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
         if (!F.EXTCMDLIST.some(e => e.name === command) || commands.has(command)) refuse(`invalid autocomplete ${command}`);
         commands.add(command);
     }
-    const norm = c => ({ ...c, tzOffset: c?.tzOffset ?? 0 }), launch = norm(config), saved = norm(record.config);
-    for (const key of CONFIG_KEYS) if (saved[key] !== launch[key]) refuse(`launch setting ${key} differs from the record`);
+    const withDefaultTzOffset = config => ({ ...config, tzOffset: config?.tzOffset ?? 0 });
+    const launchConfig = withDefaultTzOffset(config), savedConfig = withDefaultTzOffset(record.config);
+    for (const key of CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
     const modules = record.config?.jsModules;
     if (Array.isArray(modules) && !modules.length) refuse('empty jsModules must be omitted');
     // Export includes only enabled modules. Match them as an ordered
@@ -1049,7 +1054,7 @@ function restoreLevelView(part, base) {
     const { ordering, entities } = part;
     const made = new Map(), room = id => made.get(id) ?? made.set(id, {}).get(id);
     const ctx = { ...base, part: part.partId, room }, level = new GameMap();
-    restoreMapMemoryAndDrawnGlyphs(level, part.map, null, ctx, 0);
+    restoreMapMemoryAndDrawnGlyphs(level, part.map, null, ctx, LEVEL_FIRST_X);
     const rooms = part.roomOrder.map(id => {
         const room = decode(F.ROOM, ctx.room(id), part.rooms[id], ctx);
         return Object.assign(room, { roomnoidx: Number(id.slice(5)) });
@@ -1264,6 +1269,7 @@ async function restoreAndActivateLevels({ currentLevel, levels }, parts, ctx) {
     game.level_info[current].flags &= ~NH.LFILE_EXISTS;   // do.c:1651: a level is filed when it is left
     for (const stored of views.values()) stored.level.flags.stasis_until -= stored.omoves;   // save.c:570
     clear_level_structures();
+    game.gx.xstart = game.gy.ystart = 0;    // mklev.c:1555 leaves the map origin zero; nhlobj.c:424 still reads it
     assign(game, pick(view, LEVEL_PIECES));
     assign(game._track, view.track);
     _engr_map.clear();
@@ -1288,9 +1294,9 @@ async function restoreSavedScriptCallbacks(global) {
     // 11.5: each registered callback is the tutorial's one Lua function for that event (dat/nhlib.lua)
     const script = global.scriptState.data;
     game.nhcore_call_available[NH.NHCORE_ENTER_TUTORIAL] = script.tutorialTransitionAvailable;
-    for (const [i, name] of CALLBACKS.entries()) {
+    for (const [i, name] of TUTORIAL_LUA_CALLBACKS.entries()) {
         const enabled = !!script.callbacks[name].length;
-        if (!!game.nhcb_counts[i] !== enabled) await Lua.nhl_callback(Lua.nhcb_name[i], tutorialHandler(name).luaFunction, !enabled);
+        if (!!game.nhcb_counts[i] !== enabled) await Lua.nhl_callback(Lua.nhcb_name[i], firstTutorialHandler(name).luaFunction, !enabled);
     }
     if (modules) ext.restore(modules.moduleState);
     game.context.move = 0;   // allmain.c:94 moveloop_preamble(): no time passes before the first command
@@ -1381,10 +1387,9 @@ function createPromptImportFinalizer(global, savedTty, reflections, ctx) {
         }
         if (reflections) game.ext.reflect = structuredClone(reflections);
         const pending = history.pendingMessage, len = game._msg_history.length, off = history.messageRecallOffset;
+        const PREVMSG_OLDEST_BEYOND_RING = -2;
         if (off) assign(game, {
-            // A partial ring holds its oldest copy outside _msg_history.
-            // Reserve -2 for that slot since -1 recalls a blank live line.
-            _prevmsg_next: pending && off === len ? -2 : len - Number(!!pending) - off,
+            _prevmsg_next: pending && off === len ? PREVMSG_OLDEST_BEYOND_RING : len - Number(!!pending) - off,
             _prevmsg_history_length: len, _prevmsg_combo: off,
             _prevmsg_emptyTopl: !pending, _prevmsg_cycleEmpty: !pending, _prevmsg_emptyLen: len,
         });
@@ -1446,10 +1451,12 @@ function restorePrivateTty(tty, history, historyLength, ctx) {
     });
     game._epyxPhys = tty.epyx && new Map(tty.epyx);
     const paint = new Map(tty.paint.map(([cellIndex, ...cell]) => [cellIndex, cell]));
-    forEachCell(game.level.locations, 1, (loc, cellIndex) => {
+    const NO_COLOR = 8;
+    const UNPAINTED_CELL = [' ', NO_COLOR, false, 0];
+    forEachCell(game.level.locations, TTY_FIRST_X, (loc, cellIndex) => {
         // Control glyphs keep their buffer identity and the physical paint beneath it.
         if (loc.disp_ch !== '\x01')
-            applyPaint(loc, paint.get(cellIndex) ?? [' ', 8 /* NO_COLOR */, false, 0]);
+            applyPaint(loc, paint.get(cellIndex) ?? UNPAINTED_CELL);
         loc.disp_capture_cell = null;
         Display._cache_paint(loc, null);
         const buffered = bufferedPaint.get(cellIndex);
@@ -1488,14 +1495,14 @@ function restorePrivateTty(tty, history, historyLength, ctx) {
 // window becomes the exporter's too: each square shows its entry, or else
 // its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
 // list keeps the redraw.  Also called by `restoreLevelView()` with `x0 = 0, drawnGlyphs = null`.
-function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, x0 = 1) {
-    if (x0 === 0) level._livesnapConstantColumns = mapEntries([['columns', columns, 'mapColumns'], ['memory', memory, 'cellMemoryColumns']],
+function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = TTY_FIRST_X) {
+    if (startX === LEVEL_FIRST_X) level._livesnapConstantColumns = mapEntries([['columns', columns, 'mapColumns'], ['memory', memory, 'cellMemoryColumns']],
         ([group, data, def]) => [group, keys(data).filter(f => f !== 'lastSeenTerrain'
-            && data[f].every(value => sameRecord(value, columnDefault(f, def))))]);
+            && data[f].every(value => jsonEqual(value, columnDefault(f, def))))]);
     const colEntries = entries(columns), drawn = drawnGlyphs && new Map(drawnGlyphs.map(e => [e.y * NH.COLNO + e.x, e.glyph]));
     // mapCell.dec consumes these scalars immediately; reuse the row across cells.
     const cell = { terrain: 'stone' };
-    forEachCell(level.locations, x0, (loc, cellIndex, x, y) => {
+    forEachCell(level.locations, startX, (loc, cellIndex, x, y) => {
         for (const [key, vals] of colEntries) cell[key] = vals[cellIndex];
         F.mapCell.dec(cell, ctx, loc);
         const rem = memory.rememberedGlyph?.[cellIndex] ?? { kind: 'unexplored' };
@@ -1512,7 +1519,7 @@ function showGlyph(x, y, desc) {
 }
 /** Draw one drawnGlyphs entry, unless the redraw has drawn just that already. */
 function drawGlyph(x, y, loc, wire, ctx, buffered = false) {
-    if (sameRecord(wire, bufferedGlyph({ ...ctx, loc }))) return;
+    if (jsonEqual(wire, bufferedGlyph({ ...ctx, loc }))) return;
     const mndx = wire.species && monsterKey.dec(wire.species);
     if (wire.kind === 'swallow') Display._show_swallow_sym(x, y, mapSymbol.dec(wire.symbol), mndx, mndx);
     // a module species has no glyph of its own: the redraw drew it as its module declares

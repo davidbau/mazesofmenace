@@ -105,6 +105,7 @@ export function enableOptions(environment, layouts) {
         p) : environment.address(p)));
     Object.assign(local, {
         moduleKey: environment,
+        directRecord: 'allopt_t',
         undoOptionAddress: undo,
         opt_undo: undoIndex,
         heap: () => memory.HEAPU8,
@@ -147,9 +148,8 @@ export function enableOptions(environment, layouts) {
         let names = windowOptions.get(table);
         if (!names) {
             names = new Set();
-            const layout = ctypes.record('struct wc_Opt');
-            for (let at = context.staticAddress(table);; at += layout.size) {
-                const pointer = Number(memory.view.getBigUint64(at + layout.fields.wc_name.offset, true));
+            for (let at = context.staticAddress(table);; at += context.sizes['struct wc_Opt']) {
+                const pointer = context.field(at, 'wc_Opt', 'wc_name').value;
                 if (!pointer) break;
                 names.add(memory.readString(pointer));
             }
@@ -159,6 +159,7 @@ export function enableOptions(environment, layouts) {
     };
     const optionTable = context.staticAddress('allopt'),
         optionLayout = ctypes.record('struct allopt_t');
+    const option = (i, field) => context.field(optionTable + i * optionLayout.size, 'allopt_t', field).value;
     environment.booleanOptionValues = () => {
         const {view, HEAPU8} = memory;
         let values = '';
@@ -286,7 +287,7 @@ export function enableOptions(environment, layouts) {
                         && !tutorialOption(name)
                         && !(i===L.opt_mention_decor && initial[i])
                         && !(i===L.opt_menucolors && flags.use_menu_color && environment.resolve('count_menucolors')())
-                        && memory.view.getInt32(optionTable+i*optionLayout.size+optionLayout.fields.setwhere.offset,true) === L.set_in_game)
+                        && option(i,'setwhere') === L.set_in_game)
                         (changes ??= {})[name] = true;
                     // @ announces its change without setting a config mark. After recall wraps,
                     // only infer a bulk boolean edit when the pickup class list stayed fixed.
@@ -306,10 +307,10 @@ export function enableOptions(environment, layouts) {
                 // all_options_strbuf skips OthrOpt marks and writes their contents separately.
                 environment.changedConfigOptions = repeated => optionNames.filter((name,i) =>
                     ((!initial[i] && !tutorialOption(name)) || name===repeated) && memory.HEAPU8[marks+i]
-                    && i!==L.pfx_cond_ && memory.view.getInt32(optionTable+i*optionLayout.size+optionLayout.fields.opttyp.offset,true)!==L.OthrOpt);
+                    && i!==L.pfx_cond_ && option(i,'opttyp')!==L.OthrOpt);
                 const go = G.go;
                 const initiallyFromFile = go.opt_from_file;
-                const usesParser = i => i === L.opt_pickup_types || !memory.HEAPU8[optionTable+i*optionLayout.size+optionLayout.fields.has_handler.offset];
+                const usesParser = i => i === L.opt_pickup_types || !option(i,'has_handler');
                 environment.missingOptionParse = (names,toggles) => initiallyFromFile && !go.opt_from_file
                     && !optionNames.some((name,i) => (names ? names.includes(name) : toggles?.[name]!=null) && usesParser(i));
                 environment.needsExplicitOptionMarks = toggles => toggles && optionNames.some((name,i) =>

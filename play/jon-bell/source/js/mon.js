@@ -4332,8 +4332,9 @@ export function adj_erinys(abuse) {
      * MONS row layout (js/makemon.js:1319 permonstTemplate): [1]=mlevel,
      * [2]=difficulty. */
     const erinysLevel = Math.min(7 + ab, 49);
+    const erinysDifficulty = Math.min(10 + Math.trunc(ab / 3), 25);
     pm[1] = erinysLevel;
-    pm[2] = Math.min(10 + Math.trunc(ab / 3), 25);
+    pm[2] = erinysDifficulty;
 
     /* C mon.c:5924-5964 mutates the permonst shared by every erinys.
      * permonstTemplate() copies scalar fields, so update existing instances

@@ -14,7 +14,7 @@ function transferDisclosure(bytes,policy,writing) {
         else policy[key]=policies[i];
     });
 }
-export const keypadDirections=[49,50,51,52,54,55,56,57];
+const keypadDirections=[49,50,51,52,54,55,56,57];
 function restoredLayoutOrder(keys,layout,spaceBound,viReset) {
     // Explicit number_pad:0 also resets vi. Each reset toggles the empty Space slot.
     const space=keys.indexOf(32);
@@ -37,7 +37,10 @@ const emptyDirection=(i,byte)=>(i.num_pad ? viDirections.includes(byte) : keypad
     || (i.num_pad || (i.num_pad_mode&1)) && northwestKeys.includes(byte)
     || (i.num_pad || !(i.num_pad_mode&1)) && zKeys.includes(byte);
 export const viDirections=[...'bhjklnu'].flatMap(ch=>[ch.charCodeAt(0),ch.toUpperCase().charCodeAt(0),ch.charCodeAt(0)&31]);
-export const directionBinding=byte=>byte===176 || viDirections.includes(byte) || keypadDirections.includes(byte&127) || yzKeys.includes(byte);
+// Only keypad directions have Meta backups. PC Meta-0 can be moved but
+// never has a direction backup, and Space has its own backup slot.
+export const backupKey=byte=>byte===32 || viDirections.includes(byte) || yzKeys.includes(byte) || keypadDirections.includes(byte&127);
+export const directionBinding=byte=>byte===176 || byte!==32 && backupKey(byte);
 // PC keypad mode replaces Meta-0. Vi directions can hide aliases and empty slots.
 // Keep edits that the visible binding and keypad default cannot reconstruct.
 function keypadHistory(env,byte,layout,command,original,moved){
@@ -208,12 +211,8 @@ export function commandLookup(env, exclude = 0) {
 
 // Read one native node per key in list order. Empty slots and explicit
 // bindings to a command's original key are hidden by the changed-key menu.
-function visitBindings(env, visit) {
-    for (let node = env.globals.gc.Cmd.cmdbinds; node; node = node.next) {
-        const byte = node.key;
-        const command = node.cmd;
-        visit(node, byte, env.address(command), node.userbind, node.param, command && command.key !== byte);
-    }
+function* bindingNodes(env) {
+    for (let node = env.globals.gc.Cmd.cmdbinds; node; node = node.next) yield node;
 }
 
 export function boundCommand(env, byte) {
@@ -238,9 +237,8 @@ export function undoKeyBindings(env, saved) {
     for (let at = backup; at < backup + 24 * 8; at += 8)
         state.push(index(pointer(at)));
     state.push(index(pointer(coveredSlot(env,32))));
-    visitBindings(env, (at,byte,command,explicit,param) => {
-        state.push(byte, index(command), explicit, param && env.memory.readString(param));
-    });
+    for (const {key,cmd,userbind,param} of bindingNodes(env))
+        state.push(key, index(cmd?.address), userbind, param && env.memory.readString(param));
     const bindings = JSON.stringify(state);
     if (!saved) return {base, space, bindings, changes: [...(env.commandBindingChanges ?? [])]};
     if (bindings !== saved.bindings) throw Error('Replay checkpoint changed command binding');
@@ -305,8 +303,8 @@ export function readOptions(env, extensions, toggles) {
                 ...swapped&&{swapped},...kind==='assignments' && change.moved && directionBinding(byte) && {moved:true}});
         };
         const active=new Map(), keys=[], present=new Uint8Array(256);
-        visitBindings(env,(at,byte,command,explicit,param,alias)=>{
-            const parameterized=command && (at.cmd.flags&16384);
+        for(const {key:byte,cmd,userbind:explicit,param} of bindingNodes(env)){
+            const command=cmd?.address??0, alias=cmd && cmd.key!==byte, parameterized=cmd?.flags&16384;
             present[byte]=1;
             // Match get_changed_key_binds without splitting a parameter at embedded newlines.
             if(explicit && alias){
@@ -315,14 +313,14 @@ export function readOptions(env, extensions, toggles) {
             }
             if(!command){
                 // Rebinding an empty Space slot keeps its position in the changed-key menu.
-                if(byte===32){keys.push(byte);return;}
+                if(byte===32){keys.push(byte);continue;}
                 // A later Y/Z or phone layout swap requires both nodes, even when one command is empty.
-                if(!extensions || !emptyDirection(i,byte))return;
+                if(!extensions || !emptyDirection(i,byte))continue;
                 remember('backups',byte,'nothing');
             }
             keys.push(byte);
             if(byte<128 || command)active.set(byte,{command,explicit,alias,param,parameterized});
-        });
+        }
         for(const {key:byte} of commandTable(env)){
             if(byte && !present[byte])addBinding(keyOf(byte),'nothing');
         }
@@ -376,7 +374,7 @@ export function readOptions(env, extensions, toggles) {
                 tracked.set(byte,{command:cmd});
         }
         // The live Y/Z command can differ from its last assignment after a layout swap.
-        for(const byte of [...northwestKeys,...zKeys])if(emptyDirection(i,byte)){
+        for(const byte of yzKeys)if(emptyDirection(i,byte)){
             const node=active.get(byte);
             if(node?.alias)tracked.set(byte,{command:node.command});
         }
@@ -525,36 +523,35 @@ function transferOptions(G,f,i,out,writing) {
 }
 
 // Existing command nodes keep their list position when C rebinds them.
-function restoreBindingOrder(env,cmd,bytes,includeHidden=false,stock,moved) {
+function restoreBindingOrder(env,bytes,includeHidden=false,stock,moved) {
     if(bytes.size<2)return;
     const nodes=[], indices=[], visible=new Map();
-    visitBindings(env,(p,byte,command,explicit,param,alias)=>{
+    for(const p of bindingNodes(env)){
+        const {key:byte,cmd,userbind}=p, command=cmd?.address, alias=cmd && cmd.key!==byte;
         if(moved?.delete(byte)){
             if(!command)throw Error('Invalid moved binding');
             const changes=env.commandBindingChanges??=new Map();
             const prior=changes.get(byte)??{original:command,command,layout:env.commandBindingLayout(byte)};
             changes.set(byte,{...prior,moved:true});
         }
-        if(stock?.has(byte)){
+        if(stock?.delete(byte)){
             if(!command || alias)throw Error('Invalid stock binding');
             p.userbind=1;
-            stock.delete(byte);
         }
-        if(bytes.has(byte) && (includeHidden || (explicit && alias))){
+        if(bytes.has(byte) && (includeHidden || (userbind && alias))){
             indices.push(nodes.length);
             visible.set(byte,p);
         }
         nodes.push(p);
-    });
+    }
     if(stock?.size)throw Error('Missing stock binding');
     if(moved?.size)throw Error('Missing moved binding');
-    const keys=[...bytes.keys()];
-    if(!includeHidden)keys.reverse(); // The changed-bindings menu traverses the list in reverse order.
-    const ordered=keys.filter(byte=>visible.has(byte)).map(byte=>visible.get(byte));
+    const ordered=[...bytes.keys()].map(byte=>visible.get(byte)).filter(Boolean);
+    if(!includeHidden)ordered.reverse(); // The changed-bindings menu traverses the list in reverse order.
     if(indices.every((index,i)=>nodes[index]===ordered[i]))return;
     indices.forEach((index,i)=>{nodes[index]=ordered[i];});
     nodes.forEach((p,i)=>{p.next=nodes[i+1]??0;});
-    cmd.cmdbinds=nodes[0];
+    env.globals.gc.Cmd.cmdbinds=nodes[0];
 }
 
 export function writeOptions(env,saved,extensions) {
@@ -654,10 +651,8 @@ export function writeOptions(env,saved,extensions) {
                     call('cmdbind_add',byte,cmd,0);
                     // A released Y/Z backup can outlive the explicit assignment that created it.
                     if(original===undefined){
-                        const swapped=Boolean(i.num_pad_mode&1);
-                        const wrongLayout=byte===32 ? f.rest_on_space : keypadDirections.includes(byte) ? i.num_pad : !i.num_pad &&
-                            (viDirections.includes(byte) || swapped!==northwestKeys.includes(byte));
-                        if(wrongLayout)throw Error('Invalid released layout default');
+                        if(byte===32 ? f.rest_on_space : !emptyDirection(i,byte))
+                            throw Error('Invalid released layout default');
                         // The same byte may still own a change hidden on its swapped partner.
                         if(!bindingState.covered?.some(c=>c.byte===byte))changes.delete(byte);
                         continue;
@@ -684,9 +679,9 @@ export function writeOptions(env,saved,extensions) {
             call('cmdbind_add',32,0,0);
             call('update_rest_on_space');
         }
-        if(order?.keys)restoreBindingOrder(env,G.gc.Cmd,new Set(order.keys),true,
+        if(order?.keys)restoreBindingOrder(env,new Set(order.keys),true,
             order.stock && new Set(order.stock),order.moved && new Set(order.moved));
-        restoreBindingOrder(env,G.gc.Cmd,bytes);
+        restoreBindingOrder(env,bytes);
         for(const {command,enabled} of saved.commandAutocompletions??[]){
             const flags=lookup(command)?.flags;
             // AUTOCOMP_ADJ marks commands whose current setting differs from the ruleset default.

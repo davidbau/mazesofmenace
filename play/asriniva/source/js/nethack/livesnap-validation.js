@@ -1,7 +1,8 @@
-import { emptyExtra, refId, entityLink, signed64, snap, entityNumber, onMap, distinct, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
+import { snap, optionalTtyExtensions } from './livesnap-extensions.js';
+import { emptyExtra, refId, entityLink, signed64, entityNumber, onMap, distinct, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
-import { directionBinding, viDirections, keypadDirections, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
+import { directionBinding, backupKey, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
 import { validateEngravingBytes } from './livesnap-level.js';
 import { pendingRegionTypes } from './livesnap-regions.js';
 import { isObject as object } from './extension-loader.js';
@@ -57,7 +58,6 @@ const flagOptions = new Map([
     [snap.mapOptions,['map options',['backgroundColors','pendingRedraw','pendingGlyphReset'],mapOptionFields]],
     [snap.wizardOptions,['wizard options',[],wizardOptionFields]]
 ]);
-const optionalTtyExtensions = [snap.statusLiterals, snap.moreKey, snap.recall, snap.overlapRow, snap.menuPatternBytes, snap.statusBytes, snap.inactiveRow, snap.statusHighlights, snap.displayedGold, snap.displayedPower, snap.ttyMap];
 const {objectWornMask, monsterAggregateFlags} = ruleset.bitsets;
 const objectMask = BigInt(objectWornMask.allowedMask);
 const maskFor = names => objectWornMask.flags.reduce((mask, flag) =>
@@ -91,7 +91,7 @@ function validateHero(hero, parts, travel) {
     const transition = hero.destinationType;
     const pending = transition.mechanism !== 'ordinary' || transition.removePortal || transition.deferred;
     if (Boolean(pending) !== (hero.destinationLevel != null)) invalid('hero transition destination');
-    if (Boolean(travel) !== (hero.travelTarget != null)) invalid('hero travel target');
+    if (travel ? !onMap(hero.travelTarget) : hero.travelTarget != null) invalid('hero travel target');
     if (Math.abs(hero.corridorTurnBias) > 2) invalid('corridor turn bias');
     const expected = equipmentFor(hero.inventory,objects);
     for (const slot of heroSlots.values())
@@ -264,30 +264,23 @@ export function documentChecks(global) {
     return lastModuleSchema.checks;
 }
 
-function validateBoundaryStreams(streams) {
-    if (!streams) return;
-    const levels = streams.levels ?? [];
-    for (let i = 1; i < levels.length; i++) {
-        const prev = levels[i-1], next = levels[i];
-        if (next.dungeonNumber < prev.dungeonNumber ||
-            (next.dungeonNumber === prev.dungeonNumber && next.levelNumber <= prev.levelNumber))
-            invalid('level-stream order');
-    }
-    const keyed = streams.keyed;
+function validateBoundaryStreams({levels, keyed} = {}) {
+    if (levels?.some(({dungeonNumber:d,levelNumber:n},i) => i && (d < levels[i-1].dungeonNumber ||
+        d === levels[i-1].dungeonNumber && n <= levels[i-1].levelNumber))) invalid('level-stream order');
     if (!keyed) return;
-    const events = defs.keyedEventStream.properties.key.enum;
-    if (keyed.keys.some((row,i) => row.key !== events[i]))
-        invalid('event-stream order');
-    for (const [rows,field] of [[keyed.counts,'label'], [keyed.labels,'label'], [keyed.monsters,'monsterId']])
-        if (rows?.some((row,i) => i > 0 && row[field] <= rows[i-1][field]))
-            invalid('keyed-stream order');
-    if (keyed.labels?.some(({label}) => !events.some(event => label.startsWith(event + '|'))))
+    const {keys, labels, counts, monsters} = keyed, events = defs.keyedEventStream.properties.key.enum;
+    if (keys.some((row,i) => row.key !== events[i])) invalid('event-stream order');
+    for (const [rows,field] of [[counts,'label'], [labels,'label'], [monsters,'monsterId']])
+        if (rows?.some((row,i) => i && row[field] <= rows[i-1][field])) invalid('keyed-stream order');
+    if (labels?.some(({label}) => !events.some(event => label.startsWith(event + '|'))))
         invalid('event-stream label');
 }
 
 export function validateReferences(manifest,parts) {
     const requirements=new Set(),ids=new Set();
-    const billed=new Set(parts.global.ordering.billObjects??[]);
+    const {global} = parts, {hero, commandContext:context, tutorial} = global;
+    const suspension = tutorial?.suspension, suspended = suspension?.hero;
+    const billed=new Set(global.ordering.billObjects??[]);
     function validateCemetery(entries) {
         for (const grave of entries ?? []) {
             if (!onMap(grave.position) || !/^\d{14}$/.test(grave.deathDatetime)
@@ -295,7 +288,6 @@ export function validateReferences(manifest,parts) {
                 invalid('cemetery entry');
         }
     }
-    const global = parts.global;
     const fruitIds = new Set();
     for (const {id} of global.staticOverlays.fruits ?? []) {
         const number = Number(id.slice(6));
@@ -306,20 +298,19 @@ export function validateReferences(manifest,parts) {
     function checkFruit(id) {
         if (id != null && !fruitIds.has(id)) throw TypeError('Unknown Livesnap fruit ' + id);
     }
-    checkFruit(global.commandContext.currentFruit);
-    checkFruit(global.hero.polymorph.appearance?.fruit);
-    checkFruit(global.tutorial?.suspension?.hero.polymorph.appearance?.fruit);
+    checkFruit(context.currentFruit);
+    checkFruit(hero.polymorph.appearance?.fruit);
+    checkFruit(suspended?.polymorph.appearance?.fruit);
     for (const memory of Object.values(global.knowledge.levelOverview ?? {})) validateCemetery(memory.finalRestingPlaces);
     validateBoundaryStreams(global.rng.boundaryReseeding);
-    validateHero(global.hero, parts, global.commandContext.travel);
-    const suspended = global.tutorial?.suspension?.hero;
+    validateHero(hero, parts, context.travel);
     if (suspended) {
         const level = parts[suspended.level];
         if (!level || level.identity.dungeon === global.dungeon.tutorialDungeon || !onMap(suspended.position))
             invalid('suspended hero location');
         validateHero(suspended, parts, false);
     }
-    const punishment = global.hero.punishment, attached = new Set();
+    const punishment = hero.punishment, attached = new Set();
     if (Boolean(punishment.ball) !== Boolean(punishment.chain)) throw TypeError('Incomplete Livesnap punishment');
     for (const [slot,type,bit] of [['ball','heavy iron ball',ballBit],['chain','iron chain',chainBit]]) {
         if (!punishment[slot]) continue;
@@ -332,9 +323,9 @@ export function validateReferences(manifest,parts) {
             invalid('punishment '+slot);
         attached.add(id);
     }
-    const target=parts.global.commandContext.rememberedTravelTarget;
+    const target=context.rememberedTravelTarget;
     if(target && !onMap(target))invalid('remembered travel target');
-    if(!onMap(parts.global.hero.position))invalid('hero position');
+    if(!onMap(hero.position))invalid('hero position');
     const overview=global.knowledge.levelOverview ?? {};
     function checkText(key,raw,part) {
         const label=textLabel(key);
@@ -386,7 +377,7 @@ export function validateReferences(manifest,parts) {
             return;
         }
         if (owner === manifest) invalid('manifest extension owner');
-        if (optionalTtyExtensions.includes(key)) {
+        if (optionalTtyExtensions.has(key)) {
             if (owner !== parts.presentation) invalid('tty presentation owner');
             return;
         }
@@ -439,14 +430,13 @@ export function validateReferences(manifest,parts) {
         if (globalText.has(key)) return checkText(key,state,global);
         if (key===snap.pendingRegions) return validatePendingRegions(state);
         if (key===snap.alignmentCache) {
-            const context=global.commandContext;
             check(closed(state, ['monsterAlignmentCacheMove'], ['monsterAlignmentCacheSpecialLevel'])
                 && typeof state.monsterAlignmentCacheMove === 'string' && /^[1-9][0-9]{0,18}$/.test(state.monsterAlignmentCacheMove)
                 && (!own(state, 'monsterAlignmentCacheSpecialLevel') || Object.values(global.dungeon.specialLevels ?? {})
                     .some(level => level.level === state.monsterAlignmentCacheSpecialLevel))
                 && !BigInt(context.monsterAlignmentCacheMove ?? 0) && !context.monsterAlignmentCacheSpecialLevel,
                 'tutorial alignment cache');
-            const cached = BigInt(state.monsterAlignmentCacheMove), move = BigInt(global.time.moves), suspension = global.tutorial?.suspension;
+            const cached = BigInt(state.monsterAlignmentCacheMove), move = BigInt(global.time.moves);
             check(cached <= 0x7fffffffffffffffn && cached !== move && (cached > move || (suspension && cached >= BigInt(suspension.moves))),
                 'unreachable tutorial alignment cache move');
             return;
@@ -510,7 +500,7 @@ export function validateReferences(manifest,parts) {
                     if(!r || !range(r.byte,1,255) || (i && rows[i-1].byte>=r.byte)
                         || typeof r.command!=='string')return false;
                     if(kind==='backups' || (kind==='released' && Object.keys(r).length===2))
-                        return Object.keys(r).length===2 && (keypadDirections.includes(kind==='backups' ? r.byte&127 : r.byte) || viDirections.includes(r.byte) || [25,26,32,89,90,121,122].includes(r.byte));
+                        return Object.keys(r).length===2 && backupKey(r.byte) && (kind==='backups' || r.byte<128);
                     return typeof r.original==='string' && layouts.includes(r.layout) && (Object.keys(r).length===4 ||
                         ((kind==='covered' && r.swapped===true || kind==='assignments' && directionBinding(r.byte) && r.moved===true) && Object.keys(r).length===5));
                 })) || state.covered?.some(c=>state.released?.some(r=>r.byte===c.byte && (!c.swapped || r.original!==undefined))))
@@ -587,6 +577,7 @@ export function validateReferences(manifest,parts) {
                 if(unlinked.size)throw TypeError('Incomplete Livesnap '+kind+' order in '+part);
             }
         }
+        let tails = 0;
         const occupied = new Set();
         function occupy(position,id,steed=false){
             if(!onMap(position))invalid('entity position '+id);
@@ -611,6 +602,7 @@ export function validateReferences(manifest,parts) {
                     (row.extra?.attachedMonster && (BigInt(row.extra.attachedMonster.wornMask) & ~monsterMask) !== 0n))
                     invalid('equipment mask for '+id);
                 if (kind === 'monsters') {
+                    if (row.wormState.kind==='level worm') tails++;
                     const wielded = refId(row.wielded), pack = row.inventory ?? [];
                     let armor = 0n;
                     for (const item of pack) {
@@ -629,7 +621,7 @@ export function validateReferences(manifest,parts) {
                 if(kind==='monsters' && doc.format==='nethack-livesnap-level-1'){
                     for(const entry of row.extra?.shopkeeper?.bill??[]){
                         if(!entry.usedUp)continue;
-                        const creditor=parts.global.entities.objects?.[entry.objectId]?.placement.shopkeeper?.$ref;
+                        const creditor=global.entities.objects?.[entry.objectId]?.placement.shopkeeper?.$ref;
                         if(!row.statuses?.shopkeeper || creditor!==part+'#/entities/monsters/'+id || !billed.delete(entry.objectId))
                             invalid('shop bill for '+entry.objectId);
                     }
@@ -639,15 +631,21 @@ export function validateReferences(manifest,parts) {
                     if(onLevel ? row.placement.level!==part || !onMap(row.position) : row.position!=null)
                         invalid('object placement for '+id);
                 }else if(row.placement==='floor' && (row.position || !row.statuses.vaultGuard)){
-                    occupy(row.position,id,parts.global.hero.riding?.steed?.$ref === part+'#/entities/monsters/'+id);
+                    occupy(row.position,id,hero.riding?.steed?.$ref === part+'#/entities/monsters/'+id);
                 }
                 if(ids.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
                 ids.add(id);
             }
         }
-        for(const [id,worm] of Object.entries(doc.entities?.worms??{})){
-            const owner = doc.entities.monsters?.[refId(worm.monster)];
-            if(owner?.wormState.wormId!==id)invalid('worm owner '+id);
+        const order=doc.ordering?.worms??[], worms=doc.entities?.worms??{};
+        if(order.length!==tails || Object.keys(worms).length!==tails)invalid('worm ownership');
+        let previous=0;
+        for(const id of order){
+            const slot=entityNumber(id,'worm'), worm=worms[id];
+            if(slot<=previous)invalid('worm slot order');
+            previous=slot;
+            const owner=doc.entities.monsters?.[refId(worm?.monster)];
+            if(worm?.id!==id || owner?.wormState.wormId!==id)invalid('worm owner '+id);
             if(!signed64(worm.nextGrowthMove))invalid('worm growth deadline '+id);
             if(owner.placement==='floor'){
                 const head = worm.segments.at(-1);

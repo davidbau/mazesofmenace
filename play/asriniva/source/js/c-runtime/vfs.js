@@ -3,8 +3,9 @@
  * typed null character device with actual discard/EOF/zero-seek behavior.
  * Explicit callback devices deliver real bytes and errors and reject seeks.
  * Core descriptors are numeric; .FS supplies the stream-object facade used by
- * the replay adapter and codec bridge. All bytes/inodes/descriptors/cwd belong
- * to one instance. Open descriptors retain inode identity after unlink/rename.
+ * the replay adapter and codec bridge. Each instance owns its inodes, descriptors
+ * and cwd. Only immutable launch assets may share bytes until first write.
+ * Open descriptors retain inode identity after unlink/rename.
  * No host filesystem, Node, Wasm, network or implicit global storage is used.
  *
  * Configured Emscripten/WASI errno and Linux-style O_* values are explicit.
@@ -619,7 +620,10 @@ export class CVFS {
         if (!integer(at + length) || at + length > this.maximumFileBytes) fail('EFBIG');
         const end = at + length,
             previousLength = node.bytes.length;
+        // A nonempty file without private capacity may still share its launch bytes.
         let backing = fileStorage.get(node) ?? node.bytes;
+        if (previousLength && end <= previousLength && !fileStorage.has(node))
+            node.bytes = backing = new Uint8Array(backing);
         if (end > backing.length) {
             const capacity = Math.min(this.maximumFileBytes, Math.max(end, 64, backing.length * 2));
             let replacement;
@@ -666,7 +670,11 @@ export class CVFS {
         if (options.canOwn) fail('ENOTSUP');
         const fd = this.open(path, options.flags ?? 'w', options.mode);
         try {
-            this.write(fd, data);
+            const {node} = this._descriptor(fd);
+            if (options.sharedAsset && options.flags === undefined && node.type === 'file' && data.length <= this.maximumFileBytes) {
+                node.bytes = data;
+                if (data.length) this._changed(node);
+            } else this.write(fd, data);
         } finally {
             this.close(fd);
         }

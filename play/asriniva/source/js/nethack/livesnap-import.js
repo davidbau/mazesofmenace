@@ -54,7 +54,9 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const { game } = record;
     check(closed(game, defs.bundle.required) &&
         game.format === 'nethack-livesnap-bundle-1' && game.schemaVersion === 1, 'game bundle');
-    const { manifest, parts } = game;
+    const { manifest } = game;
+    // Direct callers retain their input. The adapter already owns its copy.
+    const parts = ownedLevels ? game.parts : structuredClone(game.parts);
     check(object(parts), 'parts');
     const schema = documentChecks(parts.global), seen = new Set();
     if (!schema.manifest(manifest)) invalid('schema for manifest');
@@ -258,7 +260,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     validateReferences(manifest,parts);
     const emptyEntityExtras=global.extensions?.[snap.emptyExtras]?.entities;
     const queues=validateQueues(parts,levels,currentLevel);
-    return { config, queues, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, ownedLevels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport, displayedPower:power?.current };
+    return { config, queues, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport, displayedPower:power?.current };
 }
 
 function initializeRuntime(env, saved) {
@@ -301,8 +303,7 @@ function initializeRuntime(env, saved) {
 
 // Session-owned map documents are immutable. Both native arrays contain only scalar fields.
 const packedMaps = new WeakMap();
-function installMap(env, state, map, owned) {
-    if (!owned) return transferMap(state.level,state.lastseentyp,map);
+function installMap(env, state, map) {
     const tiles = state.level.locations.address, seen = state.lastseentyp.address;
     const heap = env.memory.HEAPU8, packed = packedMaps.get(map);
     if (packed) {
@@ -315,11 +316,11 @@ function installMap(env, state, map, owned) {
     packedMaps.set(map,{tiles:heap.slice(tiles,tiles + count * env.ctypes.size('struct rm')),seen:heap.slice(seen,seen + count)});
 }
 
-function installLevel(env, wire, actors, owned) {
+function installLevel(env, wire, actors) {
     const G = env.globals, V = env.views;
     writeBubbles(env,wire);
     const deferred = writeRegions(env,wire);
-    installMap(env,G.svl,wire.map,owned);
+    installMap(env,G.svl,wire.map);
     writeLevelFeatures(env,wire);
     for (const [target,source] of [[G.svu.updest,wire.arrival.upDestination],[G.svd.dndest,wire.arrival.downDestination]]) {
         rect(target,'',source?.area??{}); rect(target,'n',source?.exclusionArea??{});
@@ -427,7 +428,7 @@ function installInactiveLevels(env,saved) {
         const emptyEntityExtras=restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
         const batch=saved.queues.get(level.levelId);
         installQueues(env,saved.global,level,actors,batch);
-        installLevel(env,level,actors,saved.ownedLevels);
+        installLevel(env,level,actors);
         const file=env.invoke('create_levelfile', ledger,0);
         check(file,'cannot create inactive level file '+level.levelId);
         const nhfp=V.record('struct nh_file',env.address(file));
@@ -440,7 +441,7 @@ function installInactiveLevels(env,saved) {
             info.flags=flags;
         } finally { env.invoke('close_nhfile', file); }
         // Like restore_regions, inactive files retain counts but no spare slots.
-        const cached = saved.ownedLevels ? {...level,map:{...level.map}} : structuredClone(level);
+        const cached = {...level,map:{...level.map}};
         cached.regionAllocationCapacity = cached.ordering.regions?.length ?? 0;
         if (cached.regionAllocationCapacity) {
             const regions = structuredClone(cached.entities.regions);
@@ -496,7 +497,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     transferWorld(env,global);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,saved,currentLevel);
-    const deferred = installLevel(env,currentLevel,actors,saved.ownedLevels);
+    const deferred = installLevel(env,currentLevel,actors);
     transferHero(env,global.hero,actors);
     installQueues(env,global,currentLevel,actors,saved.queues.get(currentLevel.levelId));
     if (ext[snap.pendingRegions]) transferPendingRegions(env,G,ext[snap.pendingRegions]);
@@ -521,7 +522,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const monster=G.gy.youmonst;
     monster.m_id=1;
     monster.mnum=hero.umonnum;
-    monster.data=env.requireGlobal('mons')+hero.umonnum*env.ctypes.size('struct permonst');
+    monster.data=env.speciesAddress(hero.umonnum);
     monster.cham=hero.mcham;
     applyOptions(G.iflags,wizardOptionFields,saved.wizardFlags ?? ext[snap.wizardOptions]);
     env.invoke('reset_glyphmap', 2);
@@ -541,7 +542,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
                 for (let y=Math.max(0,r.ly); y<=Math.min(20,r.hy); y++)
                     env.invoke('block_point', x,y);
     }
-    installMap(env,G.svl,currentLevel.map,saved.ownedLevels);
+    installMap(env,G.svl,currentLevel.map);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;
     state.in_moveloop=1;
@@ -600,8 +601,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     }
     if (presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
-        const levelState = G.svl;
-        installMap(env,levelState,saved.currentLevel.map,saved.ownedLevels);
+        installMap(env,G.svl,saved.currentLevel.map);
         writeRng(env,global.rng);
     }
     const configured=ext[snap.configOptions];

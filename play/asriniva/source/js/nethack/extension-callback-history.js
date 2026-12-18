@@ -21,13 +21,48 @@ function stateValue(value) {
     return typeof value === 'string' ? ':' + value : value && typeof value === 'object' ? JSON.stringify(value) : value;
 }
 
+const queries = ('hero moves objects_at monsters monsterAt monster.current monster.inventory '
+    + 'map.getmap map.isLit rn2 displayRn2 markPrize').split(' ');
+
+const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
+
+// Creation accepts named types. Monster specs can also contain booleans and inventory records.
+function plainArguments(value, method, depth = 0) {
+    if (typeof value === 'string') return method !== 'map.permuteRectangles';
+    if (typeof value === 'boolean') return method === 'monster.create' || method === 'des.trap';
+    if (typeof value === 'number') return integer(value);
+    if (!value || typeof value !== 'object' || depth >= (method === 'monster.create' ? 4 : 3)) return false;
+    const array = Array.isArray(value);
+    if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
+    const keys = Reflect.ownKeys(value);
+    if (array && keys.length !== value.length + 1) return false;
+    return keys.every((key, i) => {
+        if (array && key === 'length') return true;
+        const field = Object.getOwnPropertyDescriptor(value, key);
+        return typeof key === 'string' && (!array || key === String(i)) && field.enumerable
+            && plainArguments(field.value, method, depth + 1);
+    });
+}
+
+const scalar = v => v === null || typeof v === 'string' || typeof v === 'boolean' || integer(v);
+
+export function argumentCheck(method) {
+    if (['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method))
+        return args => plainArguments(args, method);
+    return queries.includes(method) || recordedAsyncActions.includes(method) ? args => args.every(scalar) : null;
+}
+
 const squareArguments = [];
-export function callbackArguments(args) {
+export function callbackArguments(args, accepts) {
+    // Only recorded methods have a validator. A missing key forces native replay.
+    if (accepts === null) return;
+    // A pair of map coordinates already satisfies both argument rules.
     if (args.length === 2 && !('toJSON' in args)) {
         const x = args[0], y = args[1];
-        if (Number.isInteger(x) && x >= 0 && x < 80 && Number.isInteger(y) && y >= 0 && y < 21)
+        if (integer(x) && x >= 0 && x < 80 && integer(y) && y >= 0 && y < 21)
             return squareArguments[y * 80 + x] ??= JSON.stringify(args);
     }
+    if (accepts && !accepts(args)) return;
     return args.length ? JSON.stringify(args) : '';
 }
 

@@ -927,9 +927,9 @@ function _wall_glyph_offset() {
         : In_sokoban(uz) ? GLYPH_CMAP_SOKO_OFF : GLYPH_CMAP_MAIN_OFF;
 }
 const WALL_SETS = ['main', 'Mines', 'Gehennom', 'Fort Ludios', 'Sokoban'];
+const WALL_GLYPHS_PER_SET = 11;
 export function wall_glyph_set() {
-    // C display.h packs eleven wall symbols in each dungeon's glyph family.
-    return WALL_SETS[(_wall_glyph_offset() - GLYPH_CMAP_MAIN_OFF) / 11];
+    return WALL_SETS[(_wall_glyph_offset() - GLYPH_CMAP_MAIN_OFF) / WALL_GLYPHS_PER_SET];
 }
 function _wall_color(cmap = 1) {
     const offset = _wall_glyph_offset();
@@ -1170,7 +1170,7 @@ export function display_glyph_number(glyph, loc = null) {
         if (!Number.isInteger(cm) || cm < 0) return -1;
         if (cm === 0) return GLYPH_CMAP_STONE_OFF;
         if (cm >= 1 && cm <= 11) return (glyph?.wallSet
-            ? GLYPH_CMAP_MAIN_OFF + 11 * WALL_SETS.indexOf(glyph.wallSet)
+            ? GLYPH_CMAP_MAIN_OFF + WALL_GLYPHS_PER_SET * WALL_SETS.indexOf(glyph.wallSet)
             : _wall_glyph_offset()) + (cm - 1);
         if (cm >= 12 && cm <= 32) return GLYPH_CMAP_A_OFF + (cm - 12);
         if (cm === 33) return GLYPH_ALTAR_OFF + _altar_glyph_index(glyph, loc);
@@ -3234,7 +3234,8 @@ export function bw_terrain_inverse_at(loc) {
 }
 // Callers pass integer species indexes. Module species borrow a native
 // glyph and optionally override its color. Keep the human/gray defaults.
-const _mon_mlet = mndx => MON_MLET[ext.mon(mndx)?.like ?? mndx] ?? 53;
+const UNKNOWN_MLET = 53;
+const _mon_mlet = mndx => MON_MLET[ext.mon(mndx)?.like ?? mndx] ?? UNKNOWN_MLET;
 function _mon_mcolor(mndx, fallback = 7) {
     const type = ext.mon(mndx);
     return type?.mcolor ?? MON_MCOLOR[type?.like ?? mndx] ?? fallback;
@@ -3471,9 +3472,10 @@ export function menu_item_marker(item, page, showGlyph, styledText = '') {
  * the resistance message. */
 export const shield_symbols = Object.freeze(Array.from({ length: 3 },
     () => ['0', '#', '@', '#', '0', '#', '*']).flat());
+const SHIELD_FRAME_CMAPS = [4, 5, 6, 5, 4, 5, 7];
 
 export function show_shield_frame(x, y, frame) {
-    _pendingMonGlyph = GLYPH_CMAP_C_OFF + [4, 5, 6, 5, 4, 5, 7][frame % 7];
+    _pendingMonGlyph = GLYPH_CMAP_C_OFF + SHIELD_FRAME_CMAPS[frame % 7];
     show_glyph_cell(x, y, shield_symbols[frame], CLR_BRIGHT_BLUE,
                     false, 0, GLYPHCLS_CMAP);
 }
@@ -3736,6 +3738,10 @@ function show_mon_or_warn(x, y, ch, color, decgfx, attr, cls, warning = false, w
 // (x,y) over the terrain, and (when hero_memory) remember the map-location glyph
 // (object/trap/engraving/terrain) beneath, mirroring C's _map_location(x,y,FALSE).
 // not exercise the pet-vs-normal color distinction that pet_to_glyph adds).
+function pet_hilite_attr() {
+    const a = game.iflags?.wc2_petattr ?? 7;
+    return a === 7 ? 1 : a === 1 ? 2 : a === 4 ? 4 : 0;
+}
 function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detectedOnly = false) {
     const _apType = (mon.m_ap_type | 0) & M_AP_TYPMASK;
     const mon_mimic = _apType !== M_AP_NOTHING;
@@ -3839,10 +3845,8 @@ function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detect
             ? NO_COLOR : CLR_YELLOW;
     mcol = _monster_customcolor(mndx, !!mon.female,
         mon.mtame && !_hallu ? 'pet' : detectedOnly ? 'detected' : 'normal', mcol);
-    const _pa = game.iflags?.wc2_petattr ?? 7 /* ATR_INVERSE */;
     /* wc2_petattr holds C's ATR_* numbering (wintype.h); terminal.js's differ. */
-    const petAttr = (mon.mtame && !_hallu && game.iflags?.wc_hilite_pet)
-        ? (_pa === 7 ? 1 : _pa === 1 ? 2 : _pa === 4 ? 4 : 0) : 0;
+    const petAttr = (mon.mtame && !_hallu && game.iflags?.wc_hilite_pet) ? pet_hilite_attr() : 0;
     // C display_monster gives pets precedence over DETECTED; tty applies
     // use_inverse to a detection glyph even when pet highlighting is off.
     const detectedAttr = detectedOnly && !(mon.mtame && !_hallu)
@@ -3898,8 +3902,7 @@ export function show_detected_monster_glyph(x, y, mndx, mon, detected) {
     let attr = detected && game.iflags?.wc_inverse !== false
         ? 1 : _wizmgender_attr(mon.female);
     if (pet && game.iflags?.wc_hilite_pet) {
-        const pa = game.iflags.wc2_petattr ?? 7;
-        attr = pa === 7 ? 1 : pa === 1 ? 2 : pa === 4 ? 4 : 0;
+        attr = pet_hilite_attr();
     }
     _pendingMonGlyph = _monster_glyph_id(mndx, !!mon.female, detected ? 'detected' : pet ? 'pet' : 'normal');
     show_glyph_cell(x, y, monster_symbol(MON_MLET[mndx]), color, false, attr, GLYPHCLS_MON);
@@ -6028,9 +6031,8 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
                  * prints it; cells outside docorner retain their old paint.
                  * Pet highlighting takes precedence over inverse attributes. */
                 if (loc.disp_mon_kind === 'pet') {
-                    const _pa = game.iflags?.wc2_petattr ?? 7;
                     loc.disp_attr = game.iflags?.wc_hilite_pet
-                        ? (_pa === 7 ? 1 : _pa === 1 ? 2 : _pa === 4 ? 4 : 0)
+                        ? pet_hilite_attr()
                         : _wizmgender_attr(loc.disp_mon_female);
                 } else if (loc.disp_cls === GLYPHCLS_MON) {
                     loc.disp_attr = loc.disp_mon_kind === 'detected'
@@ -9801,6 +9803,7 @@ const ttyCursor = {
     hadTopline: false,  // message present when a flush last moved the cursor
 };
 stateRoot(ttyCursor);
+const CURSOR_VISIBLE = 1;
 export function note_pline_cursor(on = true) {
     ttyCursor.afterPline = on;
     ttyCursor.status = undefined;
@@ -9821,7 +9824,7 @@ export function anim_frame_info() {
     /* Clearing a message off the top line homes the cursor
      * (wintty.c tty_clear_nhwindow), where it stands likewise. */
     if (!text && !ttyCursor.status && (ttyCursor.afterPline || ttyCursor.hadTopline) && screen.startsWith('\n'))
-        return { screen, owed: 0, cursor: [0, 0, 1] };
+        return { screen, owed: 0, cursor: [0, 0, CURSOR_VISIBLE] };
     if (!text || text.endsWith('--More--'))
         return { screen, owed: 0, cursor: ttyCursor.status };
     const rows = screen.split('\n');
@@ -9916,14 +9919,14 @@ export function anim_frame_info() {
             escScreens.push({ screen: withTopl(forced ? '' : owner), more: 0,
                 // Later suppressed plines still flush_screen(1), moving the cursor off the owner.
                 cursor: forced || segs.length > 1
-                    ? [game.nhDisplay?.cursorCol ?? 0, game.nhDisplay?.cursorRow ?? 0, 1] : undefined });
+                    ? [game.nhDisplay?.cursorCol ?? 0, game.nhDisplay?.cursorRow ?? 0, CURSOR_VISIBLE] : undefined });
         if (!text) break;
     }
     /* A pline since the last print on the map left the tty cursor at the end
      * of its text (topl.c redotoplin); flush_screen(0) with nothing to print
      * does not move it (display.c:2343). */
     const cursor = ttyCursor.afterPline && _topl_visualLen(text) < TOPL_CO
-        ? [_topl_visualLen(text), 0, 1] : ttyCursor.status;
+        ? [_topl_visualLen(text), 0, CURSOR_VISIBLE] : ttyCursor.status;
     return { screen: withTopl(text), owed, escScreens, cursor };
 }
 /* The cells a one-row --More-- page left on row 0 when it was dismissed by
@@ -10483,8 +10486,9 @@ function _status_changed_end(prevRows, last) {
     return e;
 }
 const TTY_ROWS = 24;
+const STATUS_ROW_LAST = TTY_ROWS - 1;
 function set_status_cursor(column) {
-    ttyCursor.status = [column, TTY_ROWS - 1, 1];
+    ttyCursor.status = [column, STATUS_ROW_LAST, CURSOR_VISIBLE];
     ttyCursor.afterPline = false;
     return ttyCursor.status;
 }

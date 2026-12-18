@@ -1,5 +1,4 @@
 import { TERRAIN_FALLOUT_MASK } from '../ported/monster-terrain.js';
-import {createNativeRecordViews} from "./native/record-views.js";
 import { recordNativeRngCaller } from './native/rng-output.js';
 // Original RESTORE on shared records/files and native reference semantics.
 import abi from './restore-lifecycle-abi.json' with { type: 'json' };
@@ -78,20 +77,18 @@ export function enableRestoreLifecycle(environment, layouts) {
         const at = ctypes.locate('struct window_procs', environment.requireGlobal('windowprocs'), name).at;
         return functions.indirect(memory.view.getBigUint64(at, true), signature, ...boundary(args));
     }
-    const heroViews = createNativeRecordViews(environment);
-    const disguiseHero = () => heroViews.record("struct you", environment.requireGlobal("u"));
-    const heroMonster = () => heroViews.record("struct instance_globals_y", environment.requireGlobal("gy")).youmonst;
+    const { globals } = environment;
     Object.assign(local, {
         finishSavedExtensions: () => environment.finishSavedExtensions?.(),
         restoredRoleName() {
-            const hero = disguiseHero();
-            const names = heroViews.record('struct instance_globals_u', environment.requireGlobal('gu')).urole.name;
+            const hero = globals.u;
+            const names = globals.gu.urole.name;
             const female = hero.umonnum !== hero.umonster ? hero.mfemale
-                : heroViews.record('struct flag', environment.requireGlobal('flags')).female;
+                : globals.flags.female;
             return (female && names.f) || names.m;
         },
         restoreDisguise() {
-            const hero = disguiseHero(), mon = heroMonster();
+            const hero = globals.u, mon = globals.gy.youmonst;
             mon.m_ap_type = Number(hero.uspare1 & 255n);
             mon.mappearance = Number(hero.uspare1 >> 8n);
             hero.uspare1 = 0n;

@@ -1110,7 +1110,7 @@ export function obj_is_local(obj) {
     case OBJ_MINVENT:
         return mon_is_local(obj.ocarry);
     }
-    throw new Error('obj_is_local');
+    throw Object.assign(new Error('obj_is_local'), { nhPanic: true });
 }
 
 /* C ref: timeout.c:2603-2617 timer_is_local(timer_element *). */
@@ -1125,7 +1125,7 @@ function timer_is_local(timer) {
     case TIMER_MONSTER:
         return mon_is_local(timer.arg.a_monst);
     }
-    throw new Error('timer_is_local');
+    throw Object.assign(new Error('timer_is_local'), { nhPanic: true });
 }
 
 export function save_timers_level() {
@@ -1741,10 +1741,13 @@ export async function wiz_timeout_queue() {
     const lines = [`Current time = ${g.moves | 0}.`, '', 'Active timeout queue:', ''];
     lines.push(..._print_queue_lines(g.gt?.timer_base ?? null));
     let count = 0, longestlen = 0, specindx = 0;
+    /* C's one HDeaf is two words here; a drum, a faint or a magic trap times the flat one. */
+    const timeout_bits_for_prop = (p) => (p === DEAF ? Math.max(u.uprops[p].intrinsic & TIMEOUT, u.HDeaf & TIMEOUT)
+        : u.uprops[p].intrinsic | 0);
     for (let i = 0; ; ++i) {
         const [p, propname] = property_by_index(i);
         if (!propname) break;
-        const intrinsic = u.uprops[p].intrinsic | 0;
+        const intrinsic = timeout_bits_for_prop(p);
         if (intrinsic & TIMEOUT) {
             ++count;
             if (propname.length > longestlen) longestlen = propname.length;
@@ -1759,7 +1762,7 @@ export async function wiz_timeout_queue() {
         for (let i = 0; ; ++i) {
             const [p, propname] = property_by_index(i);
             if (!propname) break;
-            const intrinsic = u.uprops[p].intrinsic | 0;
+            const intrinsic = timeout_bits_for_prop(p);
             if (intrinsic & TIMEOUT) {
                 if (specindx > 0 && i >= specindx) {
                     lines.push(' -- settable via #wizintrinsic only --');

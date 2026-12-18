@@ -1567,8 +1567,9 @@ function uasmon_light(old_light) {
     if (old_light !== new_light) {
         if (old_light)
             del_light_source(LS_MONSTER, monst_to_any(youmonst));
+        const MIN_DETECTABLE_LIGHT_RADIUS = 2;
         if (new_light === 1)
-            ++new_light;
+            new_light = MIN_DETECTABLE_LIGHT_RADIUS;
         if (new_light)
             new_light_source(game.u.ux, game.u.uy, new_light, LS_MONSTER,
                              monst_to_any(youmonst));

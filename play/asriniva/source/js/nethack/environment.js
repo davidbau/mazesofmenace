@@ -539,6 +539,7 @@ export function createStandaloneEnvironment(options = {}) {
     const environment = {
         randomDevice: options.randomDevice ?? '/dev/random',
         extensionTableLengths,
+        speciesAddress: index => requireGlobal('mons') + index * ctypes.size('struct permonst'),
         vitalityCount: extensionTables.svm[2] + (counts.monster ?? 0),
         ...base,
         services,

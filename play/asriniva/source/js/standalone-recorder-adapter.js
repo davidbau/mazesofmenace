@@ -5,7 +5,7 @@ import { setStorageForTesting, vfsReadFile, vfsWriteFile } from './storage.js';
 import { recordingClockEpoch } from './wasm-replay-support.js';
 import { recordingProfile, profileSysconf } from './recording-profile.js';
 import { encodeNativeText } from './nethack/livesnap-state.js';
-import { filesUnder, sameFileBytes } from './nethack/game-files.js';
+import { filesUnder } from './nethack/game-files.js';
 import { loadGameAssets } from './nethack/game-assets.js';
 const STATE_PATH = '/teleport-standalone-state.json';
 let loadedData, segmentIndex = 0;
@@ -73,12 +73,8 @@ export async function prepareRecorderLaunch(input, profile, epoch, stdio, shareB
         }
     }
     const { createStandaloneProgram } = await import('./nethack/program.js');
-    // A config path can alias an asset. Compare the installed inode before sharing.
+    // A config path can alias an asset. Use the final installed bytes after path resolution.
     let baseline;
-    const original = (bytes, path) => {
-        const source = assets[path]?.bytes;
-        return sameFileBytes(source, bytes) ? source : bytes.slice();
-    };
     return (readKey, previous, preservePublishedSaveCursor = false, extensionTypeCounts) => {
         const program = createStandaloneProgram({
             layouts,
@@ -87,7 +83,7 @@ export async function prepareRecorderLaunch(input, profile, epoch, stdio, shareB
             assets: installed,
             directories: [profile.home, '/nethack/save'],
             runtime: {
-                extensionTypeCounts,
+                shareAssets: shareBaseline, extensionTypeCounts,
                 pointerPlaceholders: profile.phase2 === true,
                 libc: { consumeIncompleteHexPrefix: profile.phase2 === true },
                 regexDialect: profile.phase2 ? 'linux' : 'native',
@@ -107,7 +103,7 @@ export async function prepareRecorderLaunch(input, profile, epoch, stdio, shareB
         program.environment.phase2 = profile.phase2 === true;
         program.environment.recordedUserConfigPath = profile.configPath && encodeNativeText(profile.configPath);
         program.environment.filesystem.chdir('/nethack');
-        if (shareBaseline) baseline ??= filesUnder(program.environment.filesystem, '/nethack', {}, undefined, original);
+        if (shareBaseline) baseline ??= filesUnder(program.environment.filesystem, '/nethack', {}, undefined, bytes => bytes);
         else baseline = program.environment.fileBaseline();
         if (previous) {
             program.environment.restoreFiles(previous);

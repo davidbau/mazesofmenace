@@ -297,7 +297,7 @@ export async function explode(x, y, type, dam, olet, expltype) {
     let starting = true;
     let visible = false, any_shield = false;
     let uhurt = 0; /* 0=unhurt, 1=items damaged, 2=you and items damaged */
-    let str = null, unmorphed_str;
+    let str = null, altform_name;
     let mtmp, mdef = null;
     let adtyp;
     const explmask = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -374,11 +374,13 @@ export async function explode(x, y, type, dam, olet, expltype) {
     if (olet === MON_EXPLODE && !you_exploding) {
         str = String(game.svk?.killer?.name || '');
         /* "explosion of a chameleon morphed into a gas spore" */
-        unmorphed_str = /morphed into an? (.*)/.exec(str)?.[1];
-        do_hallu = _Halluc() && /'s explosion|s' explosion|explosion of an? /.test(str);
+        const altform = /morphed into an? (.*)/.exec(str);
+        altform_name = altform?.[1];
+        const isExplosionKiller = /'s explosion|s' explosion|explosion of an? /.test(str);
+        do_hallu = _Halluc() && isExplosionKiller;
     }
     /* the blast as messages name it; a morphed shapeshifter's by its final form */
-    const blast = () => unmorphed_str ? `${s_suffix(unmorphed_str)} explosion` : str;
+    const blast = () => altform_name ? `${s_suffix(altform_name)} explosion` : str;
     if (type === PHYS_EXPL_TYPE) {
         adtyp = AD_PHYS; /* C explode.c:304-307 — currently only gas spores */
     } else {

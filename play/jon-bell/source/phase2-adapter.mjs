@@ -24,8 +24,10 @@ import { DEC_TO_UNICODE } from './js/terminal.js';
 let livesnap;
 const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
 import { ext_configure, ExtensionError, captureState, applyState, resetState, stateRoot } from './js/runtime.js';
-import { UndoHistory, historyRequested, clearHistoryRequest } from './js/undo.js';
+import { UndoHistory, historyRequested, clearHistoryRequest, PHASE_COMMAND } from './js/undo.js';
 
+const PHASE_PROMPT = 'prompt';
+const PHASE_TERMINAL = 'terminal';
 const ROWS = 24, COLS = 80, KIT_RUN_MIN = 5;
 // The canonical PRNG log entries an observation reports (README, `rng`). The
 // engine logs rn1 as its inner rn2, d(n,x) as one roll, and rne/rnl/rnz
@@ -171,9 +173,11 @@ function journalUndoStorage(storage) {
     // Crossing a write swaps the file with its saved value. Crossing it again
     // redoes it, without running gameplay or retaining a second file copy.
     const swap = index => {
-        const entry = journal[index], key = entry[0], current = storage.getItem(key);
-        if (entry[1] === null) storage.removeItem(key);
-        else storage.setItem(key, entry[1]);
+        const entry = journal[index];
+        const [key, previous] = entry;
+        const current = storage.getItem(key);
+        if (previous === null) storage.removeItem(key);
+        else storage.setItem(key, previous);
         entry[1] = current;
     };
     return {
@@ -216,12 +220,14 @@ class Session {
         const display = new GameDisplay(null);
         // The game asks for every key here.  While it is being unwound the answer is
         // the one a replay that ran out of keys gets, which ends its call chain.
-        display.readKey = () => new Promise((resolve, reject) => {
+        const RESOLVE_LF_DURING_BOOTSTRAP = 10;
+        const readKeyOrAbortOnUnwind = () => new Promise((resolve, reject) => {
             if (this.unwinding) return reject(new Error(END_OF_INPUT));
-            if (this.building) return resolve(10);
+            if (this.building) return resolve(RESOLVE_LF_DURING_BOOTSTRAP);
             this.awaitedKey = { resolve, reject };
             this.parked();
         });
+        display.readKey = readKeyOrAbortOnUnwind;
         // C emits tty input boundaries even when the fuzzer supplies the answer.
         display.readFuzzerKey = display.readKey;
         this.display = this.nhGame._pendingDisplay = display;
@@ -256,9 +262,10 @@ class Session {
             else await moveloop_core(true);
             // The parser also enters here during a seek. Preserve the chosen
             // checkpoint until its first input wait has been restored.
-            game._captureUndo = () => {
+            const captureUndoCheckpoint = () => {
                 if (history.live) history.frame = { state: captureState(), onFirstPrompt: this.onFirstPrompt };
             };
+            game._captureUndo = captureUndoCheckpoint;
             for (;;) {
                 // Also guard the first command completed after a restore.
                 // #undo, #redo, and a cancelled '#' with a redo tail seek immediately
@@ -290,17 +297,21 @@ class Session {
         this.building = !!this.record;
         await this.nhGame.start();
         if (!this.record) return;
+        // The bootstrap game may restore and remove a save file that the exporting
+        // game still had. An import leaves the supplied storage as it was given.
+        if (this.storage?.position) { this.storage.seek(0); this.storage.discardRedo(); }
         const finishImport = await livesnap.importPortableSave(this.record);
         // Re-entry can repaint the map and status. Keep the supplied presentation
         // for an immediate re-export, with the pending message as displayed.
         // The first key sent to the engine releases these overrides.
-        const presentation = structuredClone(this.record.game.parts.presentation);
-        game._importedPresentation = presentation;
+        const importedPresentation = structuredClone(this.record.game.parts.presentation);
+        game._importedPresentation = importedPresentation;
         // Restored message rows are already displayed. They owe no new more().
-        game._topl_show_only = game._pending_message;
+        const alreadyDisplayedMessage = game._pending_message;
+        game._topl_show_only = alreadyDisplayedMessage;
         // restoreMessageHistory derives a nonempty line only from currentMessages.
-        if (game._pending_message)
-            presentation.messageWindow.currentMessages = [game._pending_message];
+        if (alreadyDisplayedMessage)
+            importedPresentation.messageWindow.currentMessages = [alreadyDisplayedMessage];
         this.nhGame._beforeChargen = this.record = null;
         this.onFirstPrompt = () => {
             game._prevLevelFlushFrame = null;
@@ -364,17 +375,24 @@ class Session {
         const { text, cursor } = this.trimCapture();
         const log = getRngLog();
         const rng = [];
+        const FILTERED_TRACE_MARKER = '^';
         // Deferred paging can run ahead of C's blocking more(). Report those
         // draws only after the page is dismissed (tty/topl.c:274).
-        const end = Math.max(this.rngSeen, Math.min(log.length, game._moreRngMark ?? log.length));
+        const deferredPagingBound = Math.min(log.length, game._moreRngMark ?? log.length);
+        const end = Math.max(this.rngSeen, deferredPagingBound);
         // Discard trace payloads after observation; keep canonical calls for direct readers.
         for (let i = this.rngSeen; i < end; i++) {
             if (RNG_CALL.test(log[i])) rng.push(log[i]);
-            else log[i] = '^';
+            else log[i] = FILTERED_TRACE_MARKER;
         }
         this.rngSeen = end;
-        const phase = this.ended ? 'terminal'
-            : game.program_state?.command_boundary ? 'command' : 'prompt';
+        // 'terminal' once nh_terminate() has fired (no further input).
+        // 'command'  while the parser is parked for the first key of a
+        //            new command (readchar_core clears command_boundary
+        //            as soon as it reads that key).
+        // 'prompt'   mid-command: menu, yn, count prompt, getlin, --More--.
+        const phase = this.ended ? PHASE_TERMINAL
+            : game.program_state?.command_boundary ? PHASE_COMMAND : PHASE_PROMPT;
         // Livesnap move counters can exceed the signed 32-bit range.
         const turn = Math.max(game._moreMoves ?? game.moves ?? 0, 0);
         return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };

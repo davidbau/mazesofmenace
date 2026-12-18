@@ -186,7 +186,7 @@ const isMapPair = (at) => Array.isArray(at) && at.length === 2 && at.every(Numbe
 // box-init rolls, while `game.ext.making` tells mkobj.js to stamp `obj.mod_id`
 // onto the new instance before quantity, spe, and BUC overrides are applied.
 const BUC = { blessed: Obj.bless, cursed: Obj.curse, async uncursed(obj) { await Obj.unbless(obj); await Obj.uncurse(obj); } };
-const whileMaking = (type, fn) => {
+const stampingModuleId = (type, fn) => {
     game.ext.making = type?.id;
     return fn().finally(() => { delete game.ext.making; });
 };
@@ -197,7 +197,7 @@ function objectOtyp({ id, buc }) {
 }
 async function makeObject(spec) {
     const { quantity, spe, buc } = spec, [otyp, type] = objectOtyp(spec);
-    const obj = await whileMaking(type, () => Obj.mksobj(otyp, false, false));
+    const obj = await stampingModuleId(type, () => Obj.mksobj(otyp, false, false));
     if (quantity !== undefined) obj.quan = quantity;
     if (spe !== undefined) obj.spe = spe;
     if (buc) await BUC[buc](obj);
@@ -209,8 +209,8 @@ async function makeObject(spec) {
 // api.consume() zeroes every origin bit while keeping `exists: 1` so wishes
 // still see the artifact as existing; api.createObject() recognizes `isKeptArtifact()`
 // so the owning module can recreate it later (e.g. egg <-> canary in Quendor).
-const CLEARED_ORIGINS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
-const isKeptArtifact = (record) => !!record?.exists && Object.keys(CLEARED_ORIGINS).every((bit) => !record[bit]);
+const KEPT_ARTIFACT_ORIGIN_BITS = { wish: 0, gift: 0, viadip: 0, named: 0, lvldef: 0, bones: 0, rndm: 0 };
+const isKeptArtifact = (record) => !!record?.exists && Object.keys(KEPT_ARTIFACT_ORIGIN_BITS).every((bit) => !record[bit]);
 
 assign(ext.views, { monster: monsterView, object: objectView });
 
@@ -532,7 +532,7 @@ function buildApi(mod) {
     };
     // Use up one of an object the hero carries unworn (wielded/quivered items
     // are unwielded by useup()), or on this level's floor, or inside a container
-    // in either place.  A consumed module artifact becomes "kept" (CLEARED_ORIGINS).
+    // in either place.  A consumed module artifact becomes "kept" (KEPT_ARTIFACT_ORIGIN_BITS).
     api.consume = async function consume(oid) {
         const held = findNested(game.invent, oid), found = held ?? findNested(game.fobj, oid);
         if (!found) return false;
@@ -548,7 +548,7 @@ function buildApi(mod) {
         } else if (!held) await Invent.useupf(obj, 1);
         else if (obj.owornmask & ~(NH.W_WEP | NH.W_SWAPWEP | NH.W_QUIVER)) return false;
         else await Invent.useup(obj);
-        if (artifact) assign(_artiexist()[artifact.index], CLEARED_ORIGINS);
+        if (artifact) assign(_artiexist()[artifact.index], KEPT_ARTIFACT_ORIGIN_BITS);
         return true;
     };
     api.setLock = async function setLock(oid, lock, known) {
@@ -784,7 +784,7 @@ function buildApi(mod) {
     // container frame is pushed, then spo_pop_container() closes it.
     api.des.object = async function object(spec) {
         const customType = ext.types.objects[spec?.id];
-        const made = await whileMaking(customType,
+        const made = await stampingModuleId(customType,
             () => designCall('object', withNativeId(spec, customType && OC_NAME[customType.like])));
         const view = made.obj && objectView(made.obj);
         try { if (typeof spec?.contents === 'function') await spec.contents(view); }
@@ -823,11 +823,11 @@ function buildApi(mod) {
     };
 
     api.selection = {};
-    api.selection.area = function area(...x1y1x2y2) {
+    api.selection.area = function area(x1, y1, x2, y2) {
         // Selection needs the absolute origin but no temporary des coder.
         const restore = beginRuntimeDesign(false);
         try {
-            const selection = SPLEV.l_selection_fillrect(...x1y1x2y2);
+            const selection = SPLEV.l_selection_fillrect(x1, y1, x2, y2);
             selections.add(selection);
             return selection;
         } finally {

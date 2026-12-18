@@ -9,7 +9,7 @@ import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
 import { levelAddress, readEntities } from './livesnap-entities.js';
-import { refId, snap,readRng } from './livesnap-state.js';
+import { refId, entityLink, snap, readRng } from './livesnap-state.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
@@ -68,9 +68,10 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     if (backing) (level.extensions??={})[snap.reflection] = backing;
     const parts=new Map(env.livesnapLevels);
     parts.set(levelId,level);
-    for(const part of parts.values())if(part instanceof Error)throw part;
+    const levels=[...parts.keys()].sort().map(id=>parts.get(id));
     const overviewFallbacks = [];
-    for(const part of parts.values()){
+    for(const part of levels){
+        if(part instanceof Error)throw part;
         const memory=world.knowledge.levelOverview[part.levelId];
         if(memory && part.entities.cemetery?.length && memory.finalRestingPlaces==null){
             overviewFallbacks.push(part.levelId);
@@ -136,7 +137,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
-    const batches=[queues,...[...parts.values()].filter(p=>p.levelId!==levelId)
+    const batches=[queues,...levels.filter(p=>p!==level)
         .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>env.livesnapQueues?.get(p.levelId)).filter(Boolean)];
     collectTimers(global,batches);
     for(const batch of batches){
@@ -153,42 +154,42 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
         currentLevel:levelId,global:partRef('global','global'),presentation:partRef('presentation','presentation'),
-        levels:[...parts.keys()].sort().map(levelId=>({
-            levelId,part:partRef(levelId,'level'),roomOrder:parts.get(levelId).roomOrder??[]}))};
+        levels:levels.map(({levelId,roomOrder=[]})=>({levelId,part:partRef(levelId,'level'),roomOrder}))};
     include(snap.modules,env.extensions?.exportState());
     include(snap.transfer,env.pendingExtensionTransfer && readPendingTransfer(env));
     include(snap.pendingRegions,transferPendingRegions(env,G));
     const requirements=new Set(), documents={};
     function collect(row) {
-        for(const key of Object.keys(row?.extensions??{}))requirements.add(key);
+        if(row?.extensions)for(const key of Object.keys(row.extensions))requirements.add(key);
     }
     // Replay can rebuild the cache in a different visit order.
-    const all=[global,...manifest.levels.map(l=>parts.get(l.levelId))];
+    const all=[global,...levels];
     for(const part of all){
         collect(part);
         let entities;
         for(const kind of ['objects','monsters','engravings','regions']){
             const rows=part.entities[kind];
-            for(let row of Object.values(rows??{})){
+            if(!rows)continue;
+            for(let row of Object.values(rows)){
                 if(kind==='objects')collect(row.extra.attachedMonster);
                 const ref=row.leashedMonster ?? row.attachment?.monster;
                 const id=refId(ref) ?? row.extensions?.[snap.absentMonster]?.monster;
                 if(id){
                     const owner=all.find(p=>p.entities.monsters?.[id]);
-                    const target=owner && (owner===part?'':owner.partId)+'#/entities/monsters/'+id;
+                    const monster=owner && entityLink('monsters',id,owner===part?'':owner.partId);
                     // The monster may have moved independently of a cached level.
-                    if(target!==ref?.$ref){
+                    if(monster?.$ref!==ref?.$ref){
                         entities??={...part.entities};
                         if(entities[kind]===rows)entities[kind]={...rows};
                         row=entities[kind][row.id]=structuredClone(row);
                         if(kind==='objects'){
-                            if(target)row.leashedMonster={$ref:target};
+                            if(monster)row.leashedMonster=monster;
                             else {
                                 delete row.leashedMonster;
                                 (row.unmodeledState??={}).corpsenm=Number(id.slice(8))|0;
                             }
-                        }else if(target){
-                            row.attachment={kind:'monster',monster:{$ref:target}};
+                        }else if(monster){
+                            row.attachment={kind:'monster',monster};
                             if(row.extensions){
                                 delete row.extensions[snap.absentMonster];
                                 if(!Object.keys(row.extensions).length)delete row.extensions;

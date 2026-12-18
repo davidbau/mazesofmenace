@@ -2902,7 +2902,7 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         if (Number(!!(Number(!!(Number(!!(Number(x <= C.clipx) || Number(y < C.clipy))) || Number(x >= C.clipxmax))) || Number(y >= C.clipymax)))) return;
     }
 /* get glyph ttychar, color, and special flags */
-    const landmark = C.mapDescriptionGlyph?.(x,y,glyphinfo);
+    const landmark = C.moduleKey?.landmarks?.draw(x,y,glyphinfo);
     ch = landmark?.ch ?? C.glyphChar(glyphinfo);
     color = (landmark?.color ?? C.glyphColor(glyphinfo)) >>> 0;
     special = C.glyphFlags(glyphinfo);

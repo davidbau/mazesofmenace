@@ -7,8 +7,7 @@ const visibleTextKeys = ['actualText','rememberedText','pristineText'];
 const recoverableTextKeys = ['recoverableText','recoverableRememberedText'];
 function engravingText(row, key) {
     if (row[key].includes('\0')) invalid('engraving text containing NUL');
-    const bytes = row.extensions?.[snap.engravingBytes]?.[key];
-    return bytes ? bytes.map(b => String.fromCharCode(b)).join('') : encodeNativeText(row[key]);
+    return encodeNativeText(row[key],row.extensions?.[snap.engravingBytes]?.[key]);
 }
 export function validateEngravingBytes(row) {
     const fields = row.extensions[snap.engravingBytes];
@@ -210,8 +209,7 @@ export function writeCemetery(env,entries,extensions,id){
     return writeList(env.views,'struct cemetery',entries,(p,row,i)=>{
         for(const [field,key] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
             const raw=extensions?.[snap.cemeteryBytes]?.[id+':'+i+':'+key];
-            const bytes=raw ? String.fromCharCode(...raw) : encodeNativeText(row[key]);
-            writeCString(env.memory,field,bytes,'cemetery text');
+            writeCString(env.memory,field,encodeNativeText(row[key],raw),'cemetery text');
         }
         [p.frpx,p.frpy]=row.position;
         p.bonesknown=Number(!!row.known);

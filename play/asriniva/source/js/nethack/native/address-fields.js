@@ -25,14 +25,15 @@ export function createNativeAddressFields(env, services, schema, decode, convert
         const writeRaw = plan ? plan.write : ((at, value) => services.write(kind, at, index,
             value));
         const addressRaw = plan ? plan.address : (at => services.address(kind, at, index));
-        const native = connected?.accessor(row, field),
+        const native = owner?.nativeArena && plan?.nativeRead && plan.nativeWrite ? undefined : connected?.accessor(row, field),
             pointer = field.canonical.includes('*');
         const read = plan && !field.bit && nativeScalars.has(field.canonical) ? readRaw : (at =>
             decode(field.canonical, readRaw(at)));
         // The native bit-field extractor already returns an unsigned 32-bit number.
-        const directRead = field.bit ? field.canonical === 'unsigned int' : nativeScalars.has(field.canonical);
-        readers[id] = owner?.nativeArena && plan?.nativeRead ? (directRead ? at => plan.nativeRead(baseOf(at))
-            : at => decode(field.canonical, plan.nativeRead(baseOf(at)))) : at => {
+        readers[id] = owner?.nativeArena && plan?.nativeRead ? (nativeScalars.has(field
+            .canonical) && (!field.bit || field.canonical === 'unsigned int')
+                ? at => plan.nativeRead(baseOf(at)) : at => decode(field
+                .canonical, plan.nativeRead(baseOf(at)))) : at => {
             at = convert(at?.address ?? at);
             const record = native?.(at);
             if (record) {

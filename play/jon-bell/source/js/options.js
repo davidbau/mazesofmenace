@@ -171,7 +171,7 @@ export function parse_end_disclose(val, negated, existing = END_DISCLOSE_DEFAULT
 export const PARANOID_CONFIRMATION_DEFAULT_BITS = 0x0020 | 0x0400 | 0x0800;
 const PARANOID_NONE_MASK = 0;
 /* C stores the full unsigned mask, including unused bits set by "all". */
-const PARANOID_ALL_MASK = -1;
+const PARANOID_ALL_MASK = ~0 >>> 0;
 
 /* C ref: options.c:128-182 the `paranoia[]` name table used by
  * optfn_paranoid_confirmation (do_set) and handler_paranoid_confirmation.

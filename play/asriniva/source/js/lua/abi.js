@@ -201,44 +201,6 @@ export function createLuaAbi(options = {}) {
         return callback;
     }
 
-    function saveTip(undo, handle, pointer, tip) {
-        const record = get(handle), {state} = record, {vm} = state, {heap} = vm;
-        const thread = heap.objects.get(vm.currentThread), tracker = heap.memoryTracker;
-        if (undo.length >= 1024 || !thread?.callinfo || !record.nativeFunctions.has(address(pointer))
-            || state.value(-1) !== vm.globals.rawget('show_getpos_tip')) return false;
-        const cycle = heap.cycle, start = vm.bytecodeInstructions;
-        // nh.text can grow the Lua call stack and allocate an ABI string.
-        // Native mirrors live in the ordinary command pages.
-        function snapshot() {
-            const maps = [record.strings, record.allocations, tracker.blocks, thread.blocks]
-                .map(map => [map, [...map]]);
-            const arrays = [state.stack, record.owned, thread.callinfo,
-                ...Array.from(record.debugTokens.values(), frame => frame.registers).filter(Array.isArray)]
-                .map(array => [array, array.slice()]);
-            const fields = [record, vm, tracker, heap.scheduler, thread].map(obj => [obj, {...obj}]);
-            return () => {
-                for (const [obj, values] of fields) Object.assign(obj, values);
-                for (const [map, entries] of maps) {
-                    map.clear();
-                    for (const [key,value] of entries) map.set(key,value);
-                }
-                for (const [array,values] of arrays) array.splice(0,array.length,...values);
-            };
-        }
-        const restore = snapshot();
-        tip.handle = handle;
-        tip.finish = () => {
-            // The bundled callback executes five instructions. Unexpected Lua
-            // execution or a collection requires ordinary replay.
-            if (heap.cycle !== cycle || vm.bytecodeInstructions !== start + 5) return false;
-            restore.redo = snapshot();
-            restore.identity = [restore];
-            undo.push(restore);
-            return true;
-        };
-        return true;
-    }
-
     function pushNativeClosure(record, pointer, count) {
         const state = record.state;
         pointer = address(pointer);
@@ -755,42 +717,77 @@ export function createLuaAbi(options = {}) {
         // normal rollback invalidation if it could run Lua or grow the stack.
         saveLookup(undo, handle, operation, a, b, tip) {
             if (tip?.finish) return tip.handle === handle;
-            if (tip && operation === 'lua_pushcclosure') {
-                return saveTip(undo, handle, a, tip);
-            }
             if (operation === 'lua_type' || operation === 'lua_gettop') return true;
             if (operation === 'lua_gc' && (typeof a === 'number' || typeof a === 'bigint')) {
                 const control = i32(a);
                 return control === LUA_GCCOUNT || control === LUA_GCCOUNTB;
             }
-            const global = operation === 'lua_getglobal';
-            if (!undo || undo.length >= 1024 || (!global && operation !== 'lua_getfield')) return false;
-            const index = global ? null : i32(a), state = states.get(Number(handle))?.state;
+            if (!undo || undo.length >= 1024) return false;
+            const record = states.get(Number(handle)), state = record?.state;
             if (!state || state.closed) return false;
-            const vm = state.vm, heap = vm.heap;
+            const vm = state.vm, heap = vm.heap, tracker = heap.memoryTracker;
+            const thread = heap.objects.get(vm.currentThread);
+            if (tip && operation === 'lua_pushcclosure') {
+                if (!thread?.callinfo || !record.nativeFunctions.has(address(a))
+                    || state.value(-1) !== vm.globals.rawget('show_getpos_tip')) return false;
+                const cycle = heap.cycle, start = vm.bytecodeInstructions;
+                // nh.text can grow the Lua call stack and allocate an ABI string.
+                // Native mirrors live in the ordinary command pages.
+                function snapshot() {
+                    const strings = new Map(record.strings), blocks = new Map(thread.blocks);
+                    const arrays = [state.stack, record.owned, thread.callinfo,
+                        ...Array.from(record.debugTokens.values(), frame => frame.registers).filter(Array.isArray)]
+                        .map(array => [array, array.slice()]);
+                    const fields = [record, vm, tracker, heap.scheduler, thread].map(obj => [obj, {...obj}]);
+                    return () => {
+                        for (const [obj, values] of fields) Object.assign(obj, values);
+                        record.strings = new Map(strings);
+                        // Redo can re-intern earlier keys with fresh allocation identities.
+                        // The tip only resizes this thread's stack and call frames.
+                        for (const map of [record.allocations, tracker.blocks]) {
+                            for (const {pointer} of thread.blocks.values()) map.delete(pointer);
+                            for (const {pointer,size} of blocks.values()) map.set(pointer,size);
+                        }
+                        thread.blocks.clear();
+                        for (const [key,block] of blocks) thread.blocks.set(key,block);
+                        for (const [array,values] of arrays) array.splice(0,array.length,...values);
+                    };
+                }
+                const restore = snapshot();
+                tip.handle = handle;
+                tip.finish = () => {
+                    // The bundled callback executes five instructions. Unexpected Lua
+                    // execution or a collection requires ordinary replay.
+                    if (heap.cycle !== cycle || vm.bytecodeInstructions !== start + 5) return false;
+                    undo.push({restore, redo:snapshot(), identity:[restore]});
+                    return true;
+                };
+                return true;
+            }
+            const global = operation === 'lua_getglobal';
+            if (!global && operation !== 'lua_getfield') return false;
+            const index = global ? null : i32(a);
             const table = global ? vm.globals : state.value(index);
             const key = cstring(global ? a : b);
             const top = state.stack.length;
             if (!(table instanceof LuaTable) || table.metatable || !key || key.length > 40
-                || top + 1 >= (heap.objects.get(vm.currentThread)?.stackSlots ?? 0) - 5) return false;
+                || top + 1 >= (thread?.stackSlots ?? 0) - 5) return false;
             const value = table.rawget(key);
             // Scalar values need no allocation. Short strings have a record
             // in the intern table but aren't keys in heap.objects.
             if ((isLuaString(value) || heap.collectable(value)) && !heap.records.has(value)) return false;
-            const interned = heap.strings.has(key), tracker = heap.memoryTracker;
+            const interned = heap.strings.has(key);
             if (!interned && (heap.strings.size >= heap.stringTableSize
                 || typeof heap.nativeStringStorage !== 'function' || !heap.nativeStringStorage(tracker.bytes)
                 || (tracker.memlimit && tracker.bytes > tracker.memlimit))) return false;
-            const undoLookup = () => {
-                state.stack.length = top;
-                if (!interned) heap.freeRecord(heap.records.get(key));
-            };
-            undoLookup.redo = global
-                ? () => state.lua_getglobal(key)
-                : () => state.lua_getfield(index, key);
-            // A null index denotes a global read. A field read retains its Lua stack index.
-            undoLookup.identity = [state, table, key, top, value, interned, index];
-            undo.push(undoLookup);
+            undo.push({
+                identity:[state, table, key, top, value, interned, index],
+                restore() {
+                    state.stack.length = top;
+                    if (!interned) heap.freeRecord(heap.records.get(key));
+                },
+                redo:global ? () => state.lua_getglobal(key) : () => state.lua_getfield(index, key)
+            });
             return true;
         },
         dispatch(hostServices, handle, operationPointer, a = 0n, b = 0n, c = 0n, d = 0n, e = 0n) {

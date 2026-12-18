@@ -38,6 +38,7 @@ export function enableCommands(environment, layouts) {
         environment));
     group.services.extensionBeforeCommand = pointer => environment.extensions?.installed &&
         environment.extensions.dispatch('cmd_before', environment.memory.readString(pointer));
+    group.services.directRecord = 'ext_func_tab';
     group.services.resumeCursor = (game, cursor, func, finish) => {
         // Extended commands leave the selected table entry for rhack to consume.
         // Only resume the matching top-level cursor, never a nested command.

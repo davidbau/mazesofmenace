@@ -87,6 +87,7 @@ export function show_obj_syms(hasHeaders = true) {
     const conditional = mode & MENU_OBJSYMS_CONDITIONAL;
     return (mode & (MENU_OBJSYMS_ENTRIES | MENU_OBJSYMS_CONDITIONAL)) && !(conditional && hasHeaders);
 }
+export const menu_heads_tagged = () => !!(game.iflags?.menuobjsyms & 1);
 
 /* C ref: include/wintty.h / include/winprocs.h */
 export const PICK_NONE = 0;

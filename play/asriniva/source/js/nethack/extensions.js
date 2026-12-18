@@ -1,5 +1,5 @@
 import { isObject } from './extension-loader.js';
-import { callbackArguments, callbackPlayback, recordedAsyncActions } from './extension-callback-history.js';
+import { callbackArguments, callbackPlayback, argumentCheck, recordedAsyncActions } from './extension-callback-history.js';
 import { replayBuilder } from './extension-build.js';
 import { extensionGame } from './extension-game.js';
 import { installExtensions } from './extension-state.js';
@@ -41,40 +41,6 @@ function readManifest(record) {
 
 // An installed module may retain either the API or an individual method.
 // Route both to the native game currently replaying this session.
-const recordedHosts = new Set(['hero', 'moves', 'objects_at', 'monsters', 'monsterAt', 'monster.current', 'monster.inventory', 'map.getmap', 'map.isLit', 'map.permuteRectangles', 'rn2', 'displayRn2', 'markPrize', ...recordedAsyncActions]);
-
-const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
-
-// Creation accepts named types. Monster specs can also contain booleans and inventory records.
-function plainArguments(value, method, depth = 0) {
-    if (typeof value === 'string') return method !== 'map.permuteRectangles';
-    if (typeof value === 'boolean') return method === 'monster.create' || method === 'des.trap';
-    if (typeof value === 'number') return integer(value);
-    if (!value || typeof value !== 'object' || depth >= (method === 'monster.create' ? 4 : 3)) return false;
-    const array = Array.isArray(value);
-    if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
-    const keys = Reflect.ownKeys(value);
-    if (array && keys.length !== value.length + 1) return false;
-    return keys.every((key, i) => {
-        if (array && key === 'length') return true;
-        const field = Object.getOwnPropertyDescriptor(value, key);
-        return typeof key === 'string' && (!array || key === String(i)) && field.enumerable
-            && plainArguments(field.value, method, depth + 1);
-    });
-}
-
-function argumentCheck(method) {
-    if (!recordedHosts.has(method)) return () => false;
-    if (['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method))
-        return args => plainArguments(args, method);
-    // The host validates each method. Replay only needs lossless argument keys.
-    return args => {
-        for (const arg of args)
-            if (arg !== null && typeof arg !== 'string' && typeof arg !== 'boolean' && !integer(arg)) return false;
-        return true;
-    };
-}
-
 function routeMethods(api, current, scope, id, prefix = '') {
     return Object.fromEntries(Object.entries(api).map(([name, value]) => {
         const method = prefix + name;
@@ -85,12 +51,11 @@ function routeMethods(api, current, scope, id, prefix = '') {
         return [name, (...args) => {
             const {playback, history} = scope;
             if (playback) {
-                if (!accepts(args)) playback.unsupported();
-                const result = playback.consume(id, method, callbackArguments(args));
+                const result = playback.consume(id, method, callbackArguments(args, accepts));
                 return asynchronous ? Promise.resolve(result) : result;
             }
             if (!history?.recording) return current()[name](...args);
-            const supported = accepts(args);
+            const supported = accepts?.(args);
             if (!supported) history.discard();
             const permutation = method === 'map.permuteRectangles' && history.recording;
             let result;

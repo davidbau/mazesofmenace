@@ -2092,10 +2092,10 @@ export function bimanual(otmp) {
 }
 /* C ref: obj.h:418-420 is_flimsy(otmp) — oc_material <= LEATHER(7) ||
  * otyp == RUBBER_HOSE. */
-const LEATHER_MAT_DW = 7;
+const MAT_LEATHER = 7;
 export function is_flimsy(otmp) {
     if (!otmp) return false;
-    return (ext.material(otmp) <= LEATHER_MAT_DW)
+    return (ext.material(otmp) <= MAT_LEATHER)
         || (otmp.otyp | 0) === RUBBER_HOSE_DW;
 }
 /* C ref: youprop.h:112 Glib — u.uprops[GLIB].intrinsic. */
@@ -4195,7 +4195,8 @@ async function menu_remarm(retry) {
         if (!any) continue;
         let name = OCLASS_NAME[oc] ?? '';
         // C pickup.c:1362-1364, invent.c:4825-4836: let_to_name with showsym.
-        if (g.iflags?.menuobjsyms & 1)
+        const MENUOBJSYMS_HEAD_BIT = 1;
+        if (g.iflags?.menuobjsyms & MENUOBJSYMS_HEAD_BIT)
             name += ' '.repeat(Math.max(0, 7 - name.length))
                 + `  ('${def_oc_syms_chars[oc]}')`;
         pushRow(`${String.fromCharCode(invlet++)} - ${name}`,

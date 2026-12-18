@@ -5525,7 +5525,7 @@ export function domouseaction()
 }
 
 /* gather typed digits into a number in *count; return the next non-digit */
-export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandInput, countInput, saved)
+export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandInput, counting, saved)
 {
     inkey = C.i8(inkey);
     maxcount = C.i64(maxcount);
@@ -5565,11 +5565,11 @@ export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandI
                have reset input_state; put that back to its previous value */
             (C.field(C.program_state, "sinfo", "input_state").value = save_input_state);
             // Only parse's top-level count has a persistent output address.
-            key = C.i32(countInput && !commandInput
-                ? countInput.readCount(readchar, () => get_count(allowchars, 0, maxcount, count, gc_flags,
-                    undefined, countInput, { cnt, save_input_state, backspaced }))
-                : readchar(commandInput));
-            commandInput = undefined;
+            key = C.i32(commandInput
+                ? commandInput.read(readchar, counting ? () => get_count(allowchars, 0, maxcount, count, gc_flags,
+                    commandInput, true, { cnt, save_input_state, backspaced }) : undefined)
+                : readchar());
+            counting = true;
         }
         if (C.digit(C.i8(key))) {
             let dgt = C.i64((C.i32((key - 48))));
@@ -5631,14 +5631,14 @@ export function parse(commandInput)
        is always reset to otherInp by readchar() */
     (C.field(C.program_state, "sinfo", "input_state").value = C.commandInp);
     if (Number(!!(Number(!(C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "num_pad").value))
-        || Number(((foo = C.i32(readchar(commandInput)))) == C.i32(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "spkeys").address + Number(C.NHKF_COUNT) * 1), "char").value))))) {
+        || Number(((foo = C.i32(commandInput ? commandInput.read(readchar) : readchar()))) == C.i32(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "spkeys").address + Number(C.NHKF_COUNT) * 1), "char").value))))) {
         /* if 'num_pad' is On then readchar() has just reset input_state;
            set it back to commandInp, so that get_count() supports 'altmeta';
            otherwise "n<count>ESC<character>" becomes "n<count>ESC" (with
            <character> not read from keyboard yet) rather than intended count
            and meta keystroke "n<count>M-<character>" */
         (C.field(C.program_state, "sinfo", "input_state").value = C.commandInp);
-        (foo = C.i32(get_count(0, C.i8(0), C.i64(32767), C.field(C.gc, "instance_globals_c", "command_count").address, C.u32(0), foo === undefined ? commandInput : undefined, commandInput)));
+        (foo = C.i32(get_count(0, C.i8(0), C.i64(32767), C.field(C.gc, "instance_globals_c", "command_count").address, C.u32(0), commandInput, foo !== undefined)));
     }
     (C.field(C.gl, "instance_globals_l", "last_command_count").value = C.field(C.gc, "instance_globals_c", "command_count").value);
     if (Number(foo == C.i32(C.cell((C.field(C.field(C.gc, "instance_globals_c", "Cmd").address, "cmd", "spkeys").address + Number(C.NHKF_ESC) * 1), "char").value))) {
@@ -5711,7 +5711,7 @@ export function end_of_input()
 }
 
 /* HANGUPHANDLING */
-export function readchar_core(x, y, mod, commandInput)
+export function readchar_core(x, y, mod)
 {
     let sym;
     readchar_done: {
@@ -5721,14 +5721,7 @@ export function readchar_core(x, y, mod, commandInput)
         }
         if (C.cell(C.cell(C.readchar_queue, "char *").value, "char").value) (sym = C.i32(C.cell(((C.cell(C.readchar_queue, "char *").value = C.ptr((C.cell(C.readchar_queue, "char *").value + Number(1)))) - Number(1)), "char").value));
  else if (C.field(C.gi, "instance_globals_i", "in_doagain").value) (sym = C.i32(pgetchar()));
-     else {
-            if (commandInput) commandInput.reading = true;
-            try {
-                (sym = C.callProc((C.field(C.windowprocs, "window_procs", "win_nh_poskey").value), "int (coordxy *, coordxy *, int *)", x, y, mod));
-            } finally {
-                if (commandInput) commandInput.reading = false;
-            }
-        }
+     else (sym = C.callProc((C.field(C.windowprocs, "window_procs", "win_nh_poskey").value), "int (coordxy *, coordxy *, int *)", x, y, mod));
         if (Number(sym == (C.i32((-1))))) {
             let cnt = 20;
             /*
@@ -5772,7 +5765,7 @@ export function readchar_core(x, y, mod, commandInput)
 }
 
 /* get a character */
-export function readchar(commandInput)
+export function readchar()
 {
     const stackFrame = C.stackSave();
     try {
@@ -5783,7 +5776,7 @@ export function readchar(commandInput)
     C.cell(yAddress, "short").value = C.field(C.u, "you", "uy").value;
     let modAddress = C.stackAlloc(4);
     C.cell(modAddress, "int").value = 0;
-    (ch = readchar_core(xAddress, yAddress, modAddress, commandInput));
+    (ch = readchar_core(xAddress, yAddress, modAddress));
     return ch;
     } finally {C.stackRestore(stackFrame); }
 }

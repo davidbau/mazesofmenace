@@ -304,7 +304,7 @@ export function writeContext(env, global, entities, presentation) {
     engr.type=engravingTypes.indexOf(e.type);
     if(s.warningTarget.species){
         c.warntype.speciesidx=typeIndex(env,'monster',s.warningTarget.species);
-        c.warntype.species=env.requireGlobal('mons')+c.warntype.speciesidx*env.ctypes.size('struct permonst');
+        c.warntype.species=env.speciesAddress(c.warntype.speciesidx);
     }else{c.warntype.species=0;c.warntype.speciesidx=-1;}
     const passages=s.novel.passageIndices??[];
     if(passages.length!==s.novel.passageCount || passages.length>c.novel.pasg.length)

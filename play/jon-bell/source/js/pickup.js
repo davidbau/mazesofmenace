@@ -35,7 +35,7 @@ import { _topl_stash_result, newsym, newsym_force, flush_screen, obj_to_glyph, m
 import { pline, Norep, You_see, You, Your, You_cant } from './pline.js';
 import { pline_with_more, build_window_screen, tty_window_offx, menu_search_case, menu_fullscreen_frame } from './com_pager.js';
 import { money_cnt } from './hack.js';
-import { menu_heading_text } from './tty_menu.js';
+import { menu_heading_text, menu_heads_tagged } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
 import { autokey, pick_lock, u_have_forceable_weapon } from './lock.js';
 import { getdir } from './cmd.js';
@@ -1419,7 +1419,7 @@ async function query_objlist(qstr, objchain, qflags, how, allow) {
             }
             if (!allow(obj)) continue;
             let heading = oclass !== null ? _QO_CLASS_NAME[oclass] : null;
-            if (heading && how !== PICK_NONE && (game.iflags?.menuobjsyms & 1))
+            if (heading && how !== PICK_NONE && menu_heads_tagged())
                 heading += ' '.repeat(Math.max(0, 7 - heading.length))
                     + `  ('${def_oc_syms_chars[oclass]}')`;
             const glyph = obj_to_glyph(obj); // includes map_glyphinfo(0,0,...)
@@ -2789,11 +2789,12 @@ export async function in_container(obj) {
     /* an extension's box that holds nothing takes nothing, and fits as any small object */
     const boxHoldsNothing = ext.obj(box)?.holds === false;
     const objIsBox = ext.obj(obj) ? ext.isBox(obj) && ext.obj(obj).holds !== false
-        : type === ICE_BOX_OTYP || type === 214 /* LARGE_BOX */ || type === 215 /* CHEST */;
+        : type === ICE_BOX_OTYP || type === LARGE_BOX_OTYP || type === CHEST_OTYP;
+    const STATUE_OTYP = 476, MZ_LARGE = 3;
     if (boxHoldsNothing || objIsBox
-        || type === 475 /* BOULDER */
-        || (type === 476 /* STATUE */
-            && (permonstTemplate(obj.corpsenm)?.msize ?? 0) >= 3 /* MZ_LARGE */)) {
+        || type === _BOULDER_OTYP
+        || (type === STATUE_OTYP
+            && (permonstTemplate(obj.corpsenm)?.msize ?? 0) >= MZ_LARGE)) {
         await pline(`You cannot fit ${the(xname(obj))} into ${the(xname(box))}.`);
         return 0;
     }

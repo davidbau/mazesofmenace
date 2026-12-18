@@ -1836,7 +1836,12 @@ export async function do_attack(mtmpOrX, y, kickOnly = false) {
             if (!hmd.already_killed) await xkilled(mtmp, XKILL_NOMSG);
             hmd.destroyed = true;
         } else if (hmd.destroyed) {
-            if (!hmd.already_killed) await xkilled(mtmp, XKILL_GIVEMSG);
+            if (!hmd.already_killed) {
+                /* C uhitm.c:1905-1909: a troll killed with Trollsbane leaves a corpse that cannot revive. */
+                if (troll_baned(mtmp, uwep)) (game.gm ||= {}).mkcorpstat_norevive = true;
+                await xkilled(mtmp, XKILL_GIVEMSG);
+                (game.gm ||= {}).mkcorpstat_norevive = false;
+            }
         } else {
             /* C uhitm.c:1911-1918 hmon_hitmon: confusing touch (melee is
              * always hand_to_hand).  nohandglow() is uhitm.c:6315-6337. */
@@ -7042,7 +7047,8 @@ async function _hmon_hitmon_misc_obj(hmd, mon, obj) {
             await setmangry(mon, true);
         }
         game.thrownobj = null;
-        hmd.obj_gone = obj.quan <= 1;
+        const lastOfStack = obj.quan <= 1;
+        hmd.obj_gone = lastOfStack;
         hmd.hittxt = true;
         hmd.get_dmg_bonus = false;
         hmd.dmg = 0;   /* C uhitm.c:1317 — the pie itself does NO damage */
@@ -7064,7 +7070,8 @@ async function _hmon_hitmon_misc_obj(hmd, mon, obj) {
             hmd.dmg = dmgval(obj, mon);
         }
         game.thrownobj = null;
-        hmd.obj_gone = obj.quan <= 1;
+        const lastOfStack = obj.quan <= 1;
+        hmd.obj_gone = lastOfStack;
         hmd.hittxt = true;
         hmd.get_dmg_bonus = false;
         return;

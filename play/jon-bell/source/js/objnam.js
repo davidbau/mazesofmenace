@@ -253,6 +253,7 @@ const SPE_IDENTIFY      = 397;
  * the LAST spellbook, not the first.  366 is SPE_DIG (svb.bases[SPBOOK]=366),
  * which made "spellbook of dig" render as bare "dig" below. */
 const SPE_NOVEL            = 408;
+export function isCoreNovel(o) { return (o.otyp | 0) === SPE_NOVEL && !o.mod_id; }
 const SPE_BOOK_OF_THE_DEAD = 409;
 const MUMMY_WRAPPING    = 138; /* C enum value */
 const ROBE              = 143; /* C enum value */

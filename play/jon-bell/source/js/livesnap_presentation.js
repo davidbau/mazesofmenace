@@ -102,7 +102,10 @@ export const DISPLAY_OPTIONS = fields({
     }, []],
     statusConditions: ["", orderedSet({
         enc: () => Options.CONDTESTS.filter((_, i) => Options.cond_enabled_arr()[i]).map(row => row[0]),
-        dec: (keys, ctx, state) => { state._condEnabled = Options.CONDTESTS.map(row => keys.includes(row[0])); },
+        dec: (keys, ctx, state) => {
+            state._condEnabled = Options.CONDTESTS.map(row => keys.includes(row[0]));
+            for (const [name] of Options.CONDTESTS) state.flags[`cond_${name}`] = keys.includes(name);    // the word the status line reads
+        },
     }, '_livesnapStatusConditionOrder'), ["blind","conf","deaf","iron","fly","foodPois","grab","hallucinat","lava","levitate","ride","slime","stone","strngl","stun","termIll"]],
     statusConditionSort: ["condmenu_sortorder", choice(["alphabetical","ranking"]), "alphabetical"],
     persistentInventory: ["iflags.perm_invent", bool, false],

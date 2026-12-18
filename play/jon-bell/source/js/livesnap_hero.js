@@ -112,7 +112,8 @@ const achievements = {
 // The experience system keeps both C longs as BigInts, including after resume.
 const experience = { enc: value => String(value ?? 0), dec: BigInt };
 // HP and energy use the same current, maximum and peak fields.
-const BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
+const BC_ORDER_UNUSED = [], BC_ORDER_BALL_FIRST = ['ball', 'chain'], BC_ORDER_CHAIN_FIRST = ['chain', 'ball'];
+const BC_ORDERS = [BC_ORDER_UNUSED, BC_ORDER_BALL_FIRST, BC_ORDER_CHAIN_FIRST];
 
 // Every path is explicit and starts at the game or its hero record.
 // Conduct includes reserved1, the number of branches after Undo. The

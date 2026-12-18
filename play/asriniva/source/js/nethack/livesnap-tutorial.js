@@ -1,7 +1,6 @@
 // The tutorial sequesters the original character until the return level change.
-import { enumKey } from './livesnap-state.js';
 import { transferHero } from './livesnap-hero.js';
-import { transferVitality, writeObjectDiscoveries } from './livesnap-world.js';
+import { transferVitality, transferDiscoveries } from './livesnap-world.js';
 import { equipmentFor } from './livesnap-validation.js';
 
 export function transferTutorialSuspension(env, saved, actors) {
@@ -18,11 +17,7 @@ export function transferTutorialSuspension(env, saved, actors) {
         gg.gmst_mvitals=env.memory.calloc(species,env.ctypes.size('struct mvitals'));
     }
     const disco=V.array('short',env.address(gg.gmst_disco),count);
-    if (writing) {
-        writeObjectDiscoveries(wire.objectDiscoveries,disco,G.svb.bases);
-    } else {
-        for(const id of disco) if(id) wire.objectDiscoveries.push(enumKey('object',id));
-    }
+    transferDiscoveries(wire.objectDiscoveries,disco,writing);
     const vitals=V.array('struct mvitals',env.address(gg.gmst_mvitals),species);
     transferVitality(env,vitals,wire,wire,writing);
     if(writing && (saved.hero.travelTarget || saved.hero.equipment.showBashingReminder ||

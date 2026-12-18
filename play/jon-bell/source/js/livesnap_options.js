@@ -74,7 +74,7 @@ const directionKeyLayout = {
     },
 };
 /** options.c:3021: pray, trap and swim are confirmed unless the rc says otherwise. */
-const PARANOID_DEFAULT = 0xc20;
+const NATIVE_PARANOID_DEFAULT = 0xc20;
 
 /** The four rule lists of an options file, each in the order the game tests it (newest rule first). */
 const pattern = {
@@ -207,7 +207,7 @@ export const GAMEPLAY_FLAGS = fieldsWithCodec(bool, {
     announceMonsterMovement: "a11y.mon_movement",
     announceMapChanges: "a11y.glyph_updates",
     statusUpdates: ["iflags.status_updates", trueByDefault, true],
-    paranoidConfirmations: ["flags.paranoia_bits", withDefault(int64, PARANOID_DEFAULT)],
+    paranoidConfirmations: ["flags.paranoia_bits", withDefault(int64, NATIVE_PARANOID_DEFAULT), "0"],
     versionComponents: ["flags.versinfo", withDefault(int64, 1)],
     autoUnlockActions: ["flags.autounlock", withDefault(int64, 2)],
     pileLimit: ["flags.pile_limit", withDefault(int, 5)],

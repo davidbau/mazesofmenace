@@ -32,7 +32,7 @@ import { build_window_screen, menu_search_case, tty_window_offx, menu_search_cor
 import { _topl_joins_committed, docorner_blank_utf8_captures, docrt, flush_screen, obj_to_glyph, status_r1_menu_docrt, use_last_flush_snapshot } from './display.js'; // relocate-fns
 import { nhgetch } from './input.js'; // relocate-fns
 import { doname_with_price, not_fully_identified } from './objnam.js'; // relocate-fns
-import { doname_for_list, puzzling_index } from './objnam.js';
+import { doname_for_list, isCoreNovel, puzzling_index } from './objnam.js';
 import { map_menu_cmd } from './options.js'; // relocate-fns
 import { set_cursor, topline_more_loop } from './read.js'; // relocate-fns
 import { menu_heading_text } from './tty_menu.js'; // relocate-fns
@@ -624,7 +624,7 @@ export { doname_for_list, menu_heading_text, show_obj_syms };
 /* C invent.c:2701 check_for_puzzling_nonmerge() — mark the puzzling items:
  * inventory letters whose corpses share a species but not a gender. */
 export function mark_corpse_pairs(objchn) {
-    const species = Array(invlet_basic + 1).fill(0), ilets = species.slice();
+    const species = Array(invlet_basic + 1).fill(0), puzzlingSlots = species.slice();
     // Leave unused slots distinct from either gender, including for species zero.
     const male = [];
     for (let obj = objchn; obj; obj = obj.nobj) {
@@ -642,12 +642,12 @@ export function mark_corpse_pairs(objchn) {
         for (let k = i + 1; k < invlet_basic; ++k) {
             if (species[k] === species[i] && male[k] !== male[i]) {
                 ++puzzlingPairs;
-                ilets[i] = ilets[k] = 1;
+                puzzlingSlots[i] = puzzlingSlots[k] = 1;
             }
         }
     }
     /* C's gp.puzzling_criteria == 411 is "puzzling_ilets is set" here */
-    (game.gp ||= {}).puzzling_ilets = puzzlingPairs ? ilets : null;
+    (game.gp ||= {}).puzzling_ilets = puzzlingPairs ? puzzlingSlots : null;
     return puzzlingPairs;
 }
 
@@ -1354,7 +1354,7 @@ export function perm_invent_toggled(negated) {
 
 export function u_have_novel() {
     for (let o = game.invent; o; o = o.nobj)
-        if (o.otyp === SPE_NOVEL_OTYP && !o.mod_id) return o;
+        if (isCoreNovel(o)) return o;
     return null;
 }
 
@@ -2434,7 +2434,8 @@ export async function dotypeinv() {
     for (const oc of carried) {
         /* C pickup.c:1362-1364: let_to_name(.., how != PICK_NONE && menu_head_objsym) */
         let cname = OCLASS_NAME[oc];
-        if (g.iflags?.menuobjsyms & 1)
+        const MENUOBJSYMS_HEAD_BIT = 1;
+        if (g.iflags?.menuobjsyms & MENUOBJSYMS_HEAD_BIT)
             cname += ' '.repeat(Math.max(0, 7 - cname.length)) + `  ('${def_oc_syms_chars[oc]}')`;
         windowLines.push(menucolor_row(`${String.fromCharCode(invlet++)} - ${cname}`));
     }

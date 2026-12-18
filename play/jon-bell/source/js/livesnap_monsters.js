@@ -228,9 +228,9 @@ const EXTRA = [
         ['minion', 'emin', MINION], ['pet', 'edog', PET], ['bones', 'ebones', BONES]]
         .map(([wire, field, table]) => [wire, `mextra.${field}`, orNull(record(table, Object)), null]),
 ];
-const TRANSIT_BITS = 0x1f0;
+const TRANSIT_FLAG_BITS = 16 | 32 | 64 | 128 | 256;
 
-// Placement and transit flags reconstruct the onlyForTrapTypes bits of mstate.
+// Placement and transit flags reconstruct the modeled bits of mstate.
 // A saved raw word supersedes both before the remaining rows interpret
 // mux/muy and mtrack as either a migration route or hero tracking data.
 export const MONSTER = fieldsWithCodec(int, {
@@ -329,8 +329,8 @@ export const MONSTER = fieldsWithCodec(int, {
     speciesLeftovers: ["migflags", { enc: value => !!(value & NH.MIGR_LEFTOVERS), dec: wire => wire ? NH.MIGR_LEFTOVERS : 0 }, false],
     unmodeledState: ["", {
         enc: (mon, ctx) => {
-            const onlyForTrapTypes = PLACEMENT_BITS[placementOf(mon, ctx)] | (mon.mstate & TRANSIT_BITS);
-            return (mon.mstate | 0) === onlyForTrapTypes ? {} : { mstate: mon.mstate };
+            const modeledStateBits = PLACEMENT_BITS[placementOf(mon, ctx)] | (mon.mstate & TRANSIT_FLAG_BITS);
+            return (mon.mstate | 0) === modeledStateBits ? {} : { mstate: mon.mstate };
         },
         dec: (wire, ctx, mon) => { mon.mstate = wire.mstate ?? mon.mstate; },
     }, {}],

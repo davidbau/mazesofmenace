@@ -4155,7 +4155,7 @@ function domouseaction()
 }
 
 /* gather typed digits into a number in *count; return the next non-digit */
-function get_count(allowchars,inkey,maxcount,count,gc_flags,commandInput,countInput,saved)
+function get_count(allowchars,inkey,maxcount,count,gc_flags,commandInput,counting,saved)
 {
     inkey=C.i8(inkey);
     maxcount=C.i64(maxcount);
@@ -4189,11 +4189,11 @@ function get_count(allowchars,inkey,maxcount,count,gc_flags,commandInput,countIn
                have reset input_state; put that back to its previous value */
             (W148(C.program_state,save_input_state));
             // Only parse's top-level count has a persistent output address.
-            key = C.i32(countInput && !commandInput
-                ? countInput.readCount(readchar, () => get_count(allowchars, 0, maxcount, count, gc_flags,
-                    undefined, countInput, { cnt, save_input_state, backspaced }))
-                : readchar(commandInput));
-            commandInput=undefined;
+            key = C.i32(commandInput
+                ? commandInput.read(readchar, counting ? () => get_count(allowchars, 0, maxcount, count, gc_flags,
+                    commandInput, true, { cnt, save_input_state, backspaced }) : undefined)
+                : readchar());
+            counting = true;
         }
         if(C.digit(C.i8(key))) {
             let dgt=C.i64((C.i32((key-48))));
@@ -4252,14 +4252,14 @@ function parse(commandInput)
     /* affects readchar() behavior for ESC iff 'altmeta' option is On;
        is always reset to otherInp by readchar() */
     (W148(C.program_state,C.commandInp));
-    if(Number(!!(Number(!(R21(A91(C.gc))))||Number(((foo=C.i32(readchar(commandInput))))==C.i32(RC0(A29(A91(C.gc))+Number(C.NHKF_COUNT)*1)))))) {
+    if(Number(!!(Number(!(R21(A91(C.gc))))||Number(((foo=C.i32(commandInput ? commandInput.read(readchar) : readchar())))==C.i32(RC0(A29(A91(C.gc))+Number(C.NHKF_COUNT)*1)))))) {
         /* if 'num_pad' is On then readchar() has just reset input_state;
            set it back to commandInp, so that get_count() supports 'altmeta';
            otherwise "n<count>ESC<character>" becomes "n<count>ESC" (with
            <character> not read from keyboard yet) rather than intended count
            and meta keystroke "n<count>M-<character>" */
         (W148(C.program_state,C.commandInp));
-        (foo=C.i32(get_count(0,C.i8(0),C.i64(32767),A95(C.gc),C.u32(0),foo === undefined ? commandInput : undefined,commandInput)));
+        (foo=C.i32(get_count(0,C.i8(0),C.i64(32767),A95(C.gc),C.u32(0),commandInput,foo !== undefined)));
     }
     (W101(C.gl,R95(C.gc)));
     if(Number(foo==C.i32(RC0(A29(A91(C.gc))+Number(C.NHKF_ESC)*1)))) {
@@ -4326,7 +4326,7 @@ function end_of_input()
 }
 
 /* HANGUPHANDLING */
-function readchar_core(x,y,mod,commandInput)
+function readchar_core(x,y,mod)
 {
     let sym;
     readchar_done: {
@@ -4336,14 +4336,7 @@ function readchar_core(x,y,mod,commandInput)
         }
         if(RC0(C.cell(C.readchar_queue,"char *").value)) (sym=C.i32(RC0((C.cell(C.readchar_queue,"char *").value=C.ptr((C.cell(C.readchar_queue,"char *").value+Number(1))))-Number(1))));
  else if(R98(C.gi)) (sym=C.i32(pgetchar()));
- else {
-            if (commandInput) commandInput.reading = true;
-            try {
-                (sym=NWC15(R170(C.windowprocs),x,y,mod));
-            } finally {
-                if (commandInput) commandInput.reading = false;
-            }
-        }
+ else (sym=NWC15(R170(C.windowprocs),x,y,mod));
         if(Number(sym==(C.i32((-1))))) {
             let cnt=20;
             /*
@@ -4385,14 +4378,14 @@ function readchar_core(x,y,mod,commandInput)
 }
 
 /* get a character */
-function readchar(commandInput)
+function readchar()
 {
     const stackFrame=C.stackSave();
     try {
     let ch;
     let xAddress=C.stackAlloc(2); WC3(xAddress,R177(C.u)); let yAddress=C.stackAlloc(2); WC3(yAddress,R178(C.u));
     let modAddress=C.stackAlloc(4); WC5(modAddress,0);
-    (ch=readchar_core(xAddress,yAddress,modAddress,commandInput));
+    (ch=readchar_core(xAddress,yAddress,modAddress));
     return ch;
     } finally {C.stackRestore(stackFrame); }
 }

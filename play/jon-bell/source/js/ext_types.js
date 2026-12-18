@@ -176,14 +176,15 @@ function monster_type(spec) {
 // made by naming (SPFX_NOGEN | SPFX_RESTR), with no powers.  `index` is the
 // 1-based oartifact slot (ARTILIST is 0-indexed, so length + 1 before push).
 function registerArtifact(mod, spec) {
-    const object = types.objects[spec.object];
-    if (!object?.mods.has(mod)) named({}, spec.object, 'object type of the module');
-    const type = { ...spec, object, index: ARTILIST.length + 1 };
-    if (!isPlain(spec.name) || !within(spec.cost, 0, 100000)
-        || ARTILIST.some((other) => other.name.toLowerCase() === spec.name.toLowerCase()))
-        type_error(spec.id);
-    ARTILIST.push({ name: spec.name, otyp: object.like, mod_id: object.id,
-        cost: BigInt(spec.cost ?? object.cost ?? OC_COST[object.like]) });
+    const { id, name, object: objectId, cost, identified } = spec;
+    const object = types.objects[objectId];
+    if (!object?.mods.has(mod)) named({}, objectId, 'object type of the module');
+    const type = { ...spec, identified: Boolean(identified), object, index: ARTILIST.length + 1 };
+    if (!isPlain(name) || !within(cost, 0, 100000)
+        || ARTILIST.some((other) => other.name.toLowerCase() === name.toLowerCase()))
+        type_error(id);
+    ARTILIST.push({ name, otyp: object.like, mod_id: object.id,
+        cost: BigInt(cost ?? object.cost ?? OC_COST[object.like]) });
     ARTI_NOGEN.add(type.index);
     return type;
 }

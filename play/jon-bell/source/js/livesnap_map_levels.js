@@ -508,8 +508,9 @@ export const MONSTER_VITALITY = fields({
     seenClose: ["seen_close", flag],
     photographed: ["photographed", flag]
 });
+const KILLER_FORMATS = ["killed by an", "killed by", "no prefix"];
 export const KILLER = fields({
-    format: ["format", choice(["killed by an","killed by","no prefix"])],
+    format: ["format", choice(KILLER_FORMATS)],
     name: ["name", nativeText]
 });
 export const delayedKillers = linked(record([['property', 'id', vocabulary.property], ...KILLER]));
@@ -588,20 +589,22 @@ const decodeBubbles = ({ bounds, bubbles, order }) => ({
     records: order.map(id => bubbles[id]).map(bubble => ({ x: bubble.origin[0], y: bubble.origin[1], ...bubble.velocity, bm: [bubble.width, bubble.height, ...bubble.rows] })),
 });
 const WATER_LEVEL_DEFAULT_BOUNDS = { lowX: 4, highX: 77, lowY: 2, highY: 19 };
+const NO_STEERING_BUBBLE = -1;
 export const waterLevel = {
     enc: (water, saved = null) => {
         const { xmin, ymin, xmax, ymax, records, hero } = saved || bubbles_state();
-        const id = i => `bubble:${i + 1}`;
+        const bubbleId = i => `bubble:${i + 1}`;
         const bounds = xmin != null && xmax != null
             ? { lowX: xmin + 1, highX: xmax - 1, lowY: ymin + 1, highY: ymax - 1 }
             : WATER_LEVEL_DEFAULT_BOUNDS;
+        const hasSteeringBubble = !saved && hero >= 0;
         return {
             kind: water ? 'water bubbles' : 'air clouds',
             bounds,
             // bm is C's bitmap: width, height, then one row of bits per line
-            bubbles: mapEntries(records, (bubble, i) => [id(i), { id: id(i), origin: [bubble.x, bubble.y], velocity: { dx: bubble.dx | 0, dy: bubble.dy | 0 },
+            bubbles: mapEntries(records, (bubble, i) => [bubbleId(i), { id: bubbleId(i), origin: [bubble.x, bubble.y], velocity: { dx: bubble.dx | 0, dy: bubble.dy | 0 },
                 width: bubble.bm[0], height: bubble.bm[1], rows: bubble.bm.slice(2, 2 + bubble.bm[1]) }]),
-            order: records.map((_, i) => id(i)), heroSteeringBubble: saved || hero < 0 ? null : id(hero),
+            order: records.map((_, i) => bubbleId(i)), heroSteeringBubble: hasSteeringBubble ? bubbleId(hero) : null,
         };
     },
     toSnapshot: decodeBubbles,

@@ -3010,7 +3010,7 @@ function splev_create_door_rng(room, ddMask, ddSecret) {
             const loc = game.level.at(x, y);
             if (loc) {
                 loc.typ = ddSecret ? SDOOR : DOOR;
-                loc.doormask = mask; // doormask is alias for loc.flags via game.js getter/setter
+                loc.doormask = mask & 0x1f; // rm.flags is a 5-bit field (rm.h:163): D_SECRET (0x20) is truncated away, as in sp_lev.js create_door
                 // lspo_room registers doors in scan order when the callback ends.
             }
             break;

@@ -69,7 +69,7 @@ const corpseGender = ['gender', 'spe', {
 const SPECIES_GENDER = [['species', 'corpsenm', monsterKey], corpseGender];
 const speIs = value => ({ wireDefault: false, enc: spe => spe === value, dec: (wire, ctx, obj) => wire ? value : obj.spe | 0 });
 const spe1 = speIs(1);
-// Use the range minimum for a onlyForTrapTypes field outside 0..7. The comparison
+// Use the range minimum for a typed field outside 0..7. The comparison
 // in unmodeledState keeps the original spe, e.g. after a wizard wish.
 const boundedSpe = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: int.dec };
 const tinPreparation = vocabulary.tinPreparation;
@@ -130,16 +130,16 @@ function decodeTypeFields(wire, ctx, obj) {
     else decode(OBJECT_STATE_FIELDS[stateKind], obj, wire, ctx);
 }
 /**
-* spe, usecount and corpsenm values the onlyForTrapTypes fields of this type cannot carry.
-* Decode the onlyForTrapTypes fields into a throwaway object to detect leftover values
+* spe, usecount and corpsenm values the typed fields of this type cannot carry.
+* Decode the typed fields into a throwaway object to detect leftover values
 * that must travel verbatim. Also retain active bits the condition codec left out.
 */
-function unmodeledState(obj, onlyForTrapTypes, condition, ctx) {
+function unmodeledState(obj, typedFields, condition, ctx) {
     const projected = { otyp: obj.otyp, usecount: 0 };
-    decodeTypeFields(onlyForTrapTypes, ctx, projected);
+    decodeTypeFields(typedFields, ctx, projected);
     const raw = {};
     const fields = ['spe', 'usecount'];
-    if (onlyForTrapTypes.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
+    if (typedFields.fromSink !== undefined && !migratingToSpecies(obj)) fields.push('corpsenm');
     for (const field of fields)
     if ((obj[field] | 0) !== (projected[field] | 0)) raw[field] = obj[field] | 0;
     if (obj.otrapped && !condition.hazardActive) raw.otrapped = 1;
@@ -229,9 +229,9 @@ export const object = {
     enc: (obj, ctx) => {
         const record = encode(OBJECT, obj, ctx);
         const { stateKind } = objectType(obj.otyp);
-        const onlyForTrapTypes = stateKind === 'tin' ? tin.enc(obj) : encode(OBJECT_STATE_FIELDS[stateKind], obj, ctx);
-        Object.assign(record, onlyForTrapTypes);
-        record.unmodeledState = unmodeledState(obj, onlyForTrapTypes, record.condition, ctx);
+        const typedFields = stateKind === 'tin' ? tin.enc(obj) : encode(OBJECT_STATE_FIELDS[stateKind], obj, ctx);
+        Object.assign(record, typedFields);
+        record.unmodeledState = unmodeledState(obj, typedFields, record.condition, ctx);
         return record;
     },
     dec: (wire, ctx, obj) => {

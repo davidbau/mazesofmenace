@@ -1,4 +1,3 @@
-import {createNativeRecordViews} from "./native/record-views.js";
 // Original SAVE policies on shared records, real files and serializer owners.
 import abi from './save-lifecycle-abi.json' with { type: 'json' };
 import publicFunctions from './public-functions.json' with { type: 'json' };
@@ -65,15 +64,13 @@ export function enableSaveLifecycle(environment, layouts) {
         const f = ctypes.locate('struct window_procs', environment.requireGlobal('windowprocs'), name);
         return functions.indirect(memory.view.getBigUint64(f.at, true), signature, ...boundary(args));
     }
-    const heroViews = createNativeRecordViews(environment);
-    const disguiseHero = () => heroViews.record("struct you", environment.requireGlobal("u"));
-    const heroMonster = () => heroViews.record("struct instance_globals_y", environment.requireGlobal("gy")).youmonst;
+    const { globals } = environment;
     Object.assign(local, {
         packDisguise() {
-            const mon = heroMonster();
-            disguiseHero().uspare1 = (BigInt(mon.mappearance) << 8n) | BigInt(mon.m_ap_type);
+            const mon = globals.gy.youmonst;
+            globals.u.uspare1 = (BigInt(mon.mappearance) << 8n) | BigInt(mon.m_ap_type);
         },
-        clearDisguiseSlot() { disguiseHero().uspare1 = 0n; },
+        clearDisguiseSlot() { globals.u.uspare1 = 0n; },
         moduleKey: environment,
         heap: () => memory.HEAPU8,
         literal: services.literal,
@@ -143,7 +140,7 @@ export function enableSaveLifecycle(environment, layouts) {
     context.captureSavedExtensions = path => environment.captureSavedExtensions?.(memory.readString(address(path)));
     context.commitSavedExtensions = (path, data) => environment.commitSavedExtensions?.(memory.readString(address(path)), data);
     context.REST_LEVELS = layouts.restore.REST_LEVELS;
-    context.svo = heroViews.record('struct instance_globals_saved_o',environment.requireGlobal('svo'));
+    context.svo = globals.svo;
     const owner = nativeStateFor(environment);
     if (owner.saveMapLocations) context.saveMapLocations = owner.saveMapLocations;
     if (owner.saveLastSeenTerrain) context.saveLastSeenTerrain = owner.saveLastSeenTerrain;

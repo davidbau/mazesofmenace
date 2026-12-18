@@ -956,6 +956,9 @@ async function fastforward_step_generic_turn() {
     } finally {
         if (_preInc) game.moves = (game.moves | 0) + 1;
     }
+    /* C allmain.c:216 — svc.context.mon_moving = FALSE once movemon() is over: the new-turn block
+     * (mcalcdistress, nh_timeout and its timers) runs with it clear.  The wield-turn caller set it. */
+    if (game._ff_nh_timeout_hook && game.context) game.context.mon_moving = false;
     /* C ref: allmain.c:274-281 mcalcmove loop: one rn2(12) per monster in fmon. */
     await fmon_mcalcmove();
     /* C ref: allmain.c:286-290 — makemon probability.

@@ -1,4 +1,4 @@
-import * as snap from './livesnap-extensions.js';
+import { snap } from './livesnap-extensions.js';
 import { installNativeTypes } from './extension-types.js';
 import { installPendingTransfer, readPendingTransfer } from './extension-travel.js';
 import { sameModule } from './extension-loader.js';

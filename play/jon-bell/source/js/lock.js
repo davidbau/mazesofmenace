@@ -279,7 +279,7 @@ export async function doopen_indir(x, y) {
             break;
         }
         set_msg_xy(cx, cy);   /* C lock.c:874 */
-        report(DOOR_STATE[loc.doormask] ?? 'is_locked');
+        report(DOOR_UNLOCKED_STATE[loc.doormask] ?? 'is_locked');
         await pline(`This door${mesg}.`);
         /* C lock.c:875-894 — the autounlock follow-up:
          *     if (locked && flags.autounlock) {
@@ -687,8 +687,8 @@ function _Role_if_rogue() {
  *   - else → "picking the lock" */
 // door_message: the action a door's state gives when it stops a command,
 // and what a finished lock_action() did.
-const DOOR_STATE = { [D_NODOOR]: 'is_doorway', [D_ISOPEN]: 'is_open', [D_BROKEN]: 'is_broken' };
-const PICK_DONE = { locking: 'locked', unlocking: 'unlocked', picking: 'picked' };
+const DOOR_UNLOCKED_STATE = { [D_NODOOR]: 'is_doorway', [D_ISOPEN]: 'is_open', [D_BROKEN]: 'is_broken' };
+const PICK_SUCCESS_BY_VERB = { locking: 'locked', unlocking: 'unlocked', picking: 'picked' };
 // Arm door_message for the next picklock() line when the lock is a door's.
 const pick_door = (action) => ext.door(game.xlock.door?.x, game.xlock.door?.y, action, 'lock');
 
@@ -777,7 +777,7 @@ export async function picklock() {
             x.usedtime = 0; return 0; /* C: you moved */
         }
         const mask = door.doormask | 0;
-        if (DOOR_STATE[mask]) pick_door(DOOR_STATE[mask]);
+        if (DOOR_UNLOCKED_STATE[mask]) pick_door(DOOR_UNLOCKED_STATE[mask]);
         if (mask === D_NODOOR) { await pline('This doorway has no door.'); x.usedtime = 0; return 0; }
         if (mask === D_ISOPEN) { await pline('You cannot lock an open door.'); x.usedtime = 0; return 0; }
         if (mask === D_BROKEN) { await pline('This door is broken.'); x.usedtime = 0; return 0; }
@@ -827,8 +827,8 @@ export async function picklock() {
         x.usedtime = 0; return 0;
     }
     /* C lock.c:138 — success path. */
-    const [lockVerb] = lock_action().split(' ');
-    pick_door(PICK_DONE[lockVerb]);
+    const [pickVerb] = lock_action().split(' ');
+    pick_door(PICK_SUCCESS_BY_VERB[pickVerb]);
     await pline(`You succeed in ${lock_action()}.`);
     if (x.door) {
         const door = g.level?.at?.(x.door.x, x.door.y) ?? null;
@@ -1385,7 +1385,7 @@ export async function pick_lock(pick, rx, ry, container) {
     }
     const mask = door.doormask | 0;
     /* C lock.c:594-603 — door state switch. */
-    if (DOOR_STATE[mask]) report(DOOR_STATE[mask]);
+    if (DOOR_UNLOCKED_STATE[mask]) report(DOOR_UNLOCKED_STATE[mask]);
     if (mask === D_NODOOR) { await pline('This doorway has no door.'); return PICKLOCK_LEARNED_SOMETHING; }
     if (mask === D_ISOPEN) { await pline('You cannot lock an open door.'); return PICKLOCK_LEARNED_SOMETHING; }
     if (mask === D_BROKEN) { await pline('This door is broken.'); return PICKLOCK_LEARNED_SOMETHING; }

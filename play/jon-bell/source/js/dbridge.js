@@ -25,8 +25,7 @@ import { PM_FIRE_ELEMENTAL, PM_LONG_WORM_TAIL, PM_SALAMANDER } from './pm.genera
 import { update_monster_region } from './region.js'; // relocate-fns
 import { rn2, rnd } from './rnd.js'; // relocate-fns
 import { place_monster } from './steed.js'; // relocate-fns
-import { enexto_out, teleds } from './teleport.js'; // relocate-fns
-import { rloc_to } from './teleport.js';
+import { enexto_out, rloc_to, teleds } from './teleport.js'; // relocate-fns
 import { deltrap, t_at } from './trap.js'; // relocate-fns
 import { m_at, mon_nam } from './uhitm.js';
 import { monkilled, xkilled } from './mon.js';
