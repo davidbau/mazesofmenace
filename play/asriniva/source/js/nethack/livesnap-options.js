@@ -3,7 +3,6 @@ import cmdAbi from './command-abi.json' with {type:'json'};
 import { recordViews, writeList, snap, defs, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, gameGlobals } from './livesnap-state.js';
 
 // Option names from optlist.h and their fields in struct instance_flags.
-const rulePatternExtensions = {autopickupExceptions:snap.pickupPattern, messageRules:snap.messagePattern};
 // Native bytes in the order of the version-1 disclosure choices.
 const disclosures=defs.disclosurePolicy.required;
 const policyKeys='-+yn#?', policies=defs.disclosurePolicy.properties.inventory.enum;
@@ -288,15 +287,7 @@ export function readOptions(env, extensions, toggles) {
     if(!f.nopick_dropped)out.pickupDropped=true;
     if(i.altmeta)out.combineMetaEscape=true;
     if(f.pickup_types[0])out.pickupClasses=classes(env,f.pickup_types);
-    function addRule(field,rule,action){
-        const rows=out[field]??=[];
-        const pattern=savePattern(env.memory.readString(rule.pattern),extensions,rulePatternExtensions[field],rows.length);
-        rows.push({pattern,action});
-    }
-    for(let rule=G('ga').apelist;rule;rule=rule.next)
-        addRule('autopickupExceptions',rule,rule.grab?'always pick up':'never pick up');
-    for(let rule=G('gp').plinemsg_types;rule;rule=rule.next)
-        addRule('messageRules',rule,messageActions[Math.abs(rule.msgtype)]);
+    transferRules(env,G,out,extensions);
     const addBinding=(key,bytes)=>{
         const rows=out.commandBindings??=[];
         rows.push({key,command:savePattern(bytes,extensions,snap.bindingBytes,rows.length)});
@@ -487,30 +478,31 @@ export function readOptions(env, extensions, toggles) {
     return out;
 }
 
+// Choices use schema order unless the native option stores a byte or a sparse code.
+export function transferChoices(writing,properties,row,fields) {
+    for(const [owner,key,field,encoding] of fields) {
+        const codes=typeof encoding==='string' ? Array.from(encoding,c=>c.charCodeAt(0)) : encoding;
+        const spec=properties[key], values=spec.enum??defs['enum_'+key].enum;
+        if(writing) {
+            const index=values.indexOf(row[key]??spec.default);
+            owner[field]=codes?.[index]??index;
+        } else {
+            const raw=owner[field], index=codes ? codes.indexOf(raw) : field==='lootabc' ? Number(!!raw) : raw;
+            if(values[index]!==spec.default)row[key]=values[index];
+        }
+    }
+}
+
 function transferOptions(G,f,i,out,writing) {
     transferDisclosure(f.end_disclose,out.disclosurePolicy,writing);
-    for(const [key,field,group=key] of [['pickupBurden','pickup_burden','burden'],['selectedPantheon','pantheon','pantheon'],
-        ['menuStyle','menu_style'],['runDisplayMode','runmode']]){
-        if(writing)f[field]=enumIndex(group,out[key]);
-        else out[key]=enumKey(group,f[field]);
-    }
-    // The native sort and menu settings use registry indices or single-byte codes.
-    for(const [owner,key,field,codes] of [
+    transferChoices(writing,choices,out,[
         [f,'vanquishedSort','vanq_sortmode'],[f,'lootLetterStyle','lootabc'],
         [f,'discoverySort','discosort','osca'],[f,'lootSort','sortloot','nlf'],
         [i,'menuInvertBehavior','menuinvertmode'],[i,'previousMessageDisplay','prevmsg_window','scfr']
-    ]){
-        const choice=choices[key], values=choice.enum??defs['enum_'+key].enum;
-        if(writing){
-            const index=values.indexOf(out[key]??choice.default);
-            owner[field]=codes?codes.charCodeAt(index):index;
-        }else{
-            const value=owner[field];
-            const index=codes?codes.indexOf(String.fromCharCode(value)):field==='lootabc'?Number(!!value):value;
-            if(values[index]!==choice.default)out[key]=values[index];
-        }
-    }
-    scalars(f,out,`paranoidConfirmations:$paranoia_bits versionComponents:$versinfo autoUnlockActions:$autounlock
+    ]);
+    scalars(f,out,`pickupBurden:pickup_burden:burden selectedPantheon:pantheon:pantheon
+        menuStyle:menu_style:menuStyle runDisplayMode:runmode:runDisplayMode
+        paranoidConfirmations:$paranoia_bits versionComponents:$versinfo autoUnlockActions:$autounlock
         pileLimit:pile_limit scoreListTop:end_top scoreListAround:end_around
         ?acoustics armorStatus:?armorstatus autoDig:?autodig autoQuiver:?autoquiver autoOpen:?autoopen
         ?beginner mailEnabled:?biff bonesEnabled:?bones confirmTameAttack:?confirm darkRoom:?dark_room
@@ -532,8 +524,6 @@ function transferOptions(G,f,i,out,writing) {
     scalars(G('a11y'),out,`accessibleMessages:?accessiblemsg announceMonsterSpots:?mon_notices
         announceMonsterMovement:?mon_movement announceMapChanges:?glyph_updates`,writing);
 }
-
-const messageActions=['show','suppress repeats','hide','stop for acknowledgement'];
 
 // Existing command nodes keep their list position when C rebinds them.
 function restoreBindingOrder(env,cmd,bytes,includeHidden=false,stock,moved) {
@@ -711,20 +701,35 @@ export function writeOptions(env,saved,extensions) {
             call('parseautocomplete',env.services.literal(command),Number(!!enabled));
         }
     }
-    const V=recordViews(env);
-    for(const [name,owner,field,type,release] of [
-            ['autopickupExceptions',G('ga'),'apelist','struct autopickup_exception','free_autopickup_exceptions'],
-            ['messageRules',G('gp'),'plinemsg_types','struct plinemsg_type','msgtype_free']]){
+    transferRules(env,G,saved,extensions,call);
+}
+
+// Import rebuilds the native lists in saved order. Export preserves pattern
+// bytes by the same row index, even for repeated expressions.
+function transferRules(env,G,options,extensions,call) {
+    for(const [name,owner,field,type,release,key,action,actions] of [
+        ['autopickupExceptions',G('ga'),'apelist','struct autopickup_exception','free_autopickup_exceptions',
+            snap.pickupPattern,'grab',['never pick up','always pick up']],
+        ['messageRules',G('gp'),'plinemsg_types','struct plinemsg_type','msgtype_free',
+            snap.messagePattern,'msgtype',['show','suppress repeats','hide','stop for acknowledgement']]
+    ]){
+        if(!call){
+            for(let node=owner[field];node;node=node.next){
+                const rows=options[name]??=[];
+                const pattern=savePattern(env.memory.readString(node.pattern),extensions,key,rows.length);
+                rows.push({pattern,action:actions[Math.abs(node[action])]});
+            }
+            continue;
+        }
         if(owner[field])call(release);
-        const rules=saved[name]??[], spellings=patternSpellings(rules,extensions,rulePatternExtensions[name]);
-        owner[field]=writeList(V,type,rules,(node,entry,index)=>{
+        const rules=options[name]??[], spellings=patternSpellings(rules,extensions,key);
+        owner[field]=writeList(recordViews(env),type,rules,(node,entry,index)=>{
             if(entry.pattern.includes('\0'))throw Error('Invalid '+name+' expression');
             const pattern=env.services.literal(spellings?.get(index)??encodeNativeText(entry.pattern));
             node.regex=call('regex_init');
             if(!call('regex_compile',pattern,env.address(node.regex)))throw Error('Invalid '+name+' expression');
             node.pattern=call('dupstr',pattern);
-            if(name==='autopickupExceptions')node.grab=Number(entry.action==='always pick up');
-            else node.msgtype=messageActions.indexOf(entry.action);
+            node[action]=actions.indexOf(entry.action);
         });
     }
 }

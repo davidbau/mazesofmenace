@@ -192,7 +192,6 @@ export { _COIN_CLASS, _is_cleric }; // relocate-fns
  */
 const LARGE_BOX = 214;
 const BAG_OF_HOLDING = 219;
-const BAG_IN_USE_DURING_EXPLOSION = 1;
 const BAG_OF_TRICKS = 220;
 
 /* Is there a container at x,y. Optional: return count of containers at x,y.
@@ -2473,7 +2472,7 @@ export async function mbag_item_gone(held, item, silent) {
 
 /* C pickup.c:2515-2533 do_boh_explosion() */
 export async function do_boh_explosion(boh, onFloor) {
-    boh.in_use = BAG_IN_USE_DURING_EXPLOSION;
+    boh.in_use = 1;
     for (let it = boh.cobj; it;) {
         const next = it.nobj;
         if (is_boh_item_gone()) {
@@ -2837,7 +2836,7 @@ export async function in_container(obj) {
         /* keep the bag where it is until it's used up below; things
            landing at the hero's feet can knock it down a hole, and a
            change of form can drop it if it's wielded */
-        box.in_use = BAG_IN_USE_DURING_EXPLOSION;
+        box.in_use = 1;
         if ((obj.otyp | 0) === BAG_OF_HOLDING_OTYP)
             await do_boh_explosion(obj, (obj.where | 0) === OBJ_FLOOR);
         await obfree(obj, null);
@@ -2847,14 +2846,12 @@ export async function in_container(obj) {
             box.no_charge = noCharge;
         }
         await do_boh_explosion(box, floorContainer);
-        if (!floorContainer) {
+        if (!floorContainer)
             await useup(box);
-        } else {
-            // The blast can move the hero away from the bag.
-            if ((box.where | 0) !== OBJ_FLOOR)
-                throw new Error('in_container: bag not found');
+        else if ((box.where | 0) === OBJ_FLOOR) // the blast can move the hero away from the bag
             await useupf(box, box.quan);
-        }
+        else
+            throw new Error('in_container: bag not found');
         await losehp(d(6, 6), 'magical explosion', KILLED_BY_AN);
         g.current_container = null;
     }
@@ -3294,7 +3291,7 @@ async function _tip_carried_contents(box, target) {
             livelog_printf(LL_ACHIEVE, 'just blew up %s bag of holding via tipping', game.flags?.female ? 'her' : 'his');
             await urgent_pline(`As ${await doname(obj)} ${otense(obj, 'tumble')} inside, you are blasted by a magical explosion!`);
             /* keep the bag until it's used up below */
-            target.in_use = BAG_IN_USE_DURING_EXPLOSION;
+            target.in_use = 1;
             if (obj.otyp === 219)
                 await do_boh_explosion(obj, !srcheld);
             await obfree(obj, null);

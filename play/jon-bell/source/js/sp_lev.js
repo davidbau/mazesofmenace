@@ -1063,15 +1063,6 @@ export function mapfrag_fromstr(str) {
     return mf;
 }
 
-// The map fragment (mf) can contain rows shorter than its declared width.
-export function mapfrag_get(fragment, x, y) {
-    if (y < 0 || x < 0 || y > fragment.hei - 1 || x > fragment.wid - 1)
-        return INVALID_TYPE;
-    const row = fragment.lines[y];
-    const shortRowPadding = ' ';
-    return splev_chr2typ_mklev(x < row.length ? row[x] : shortRowPadding);
-}
-
 export function create_des_coder() {
     if (!game.gc)
         game.gc = {};
@@ -6694,6 +6685,15 @@ export async function fill_special_room(croom) {
         default:
             break;
     }
+}
+
+export function mapfrag_get(mf, x, y) {
+    if (y < 0 || x < 0 || y > mf.hei - 1 || x > mf.wid - 1)
+        return INVALID_TYPE;
+    const row = mf.lines[y];
+    const shortRowPadding = ' ';
+    const ch = x < row.length ? row[x] : shortRowPadding;
+    return splev_chr2typ_mklev(ch);
 }
 
 // C ref: sp_lev.c:1090-1106 shared_with_room()

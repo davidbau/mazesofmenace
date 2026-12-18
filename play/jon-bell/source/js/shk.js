@@ -54,7 +54,7 @@ import { block_point } from './vision.js';
 import { newsym, map_invisible } from './display.js';
 import { weight } from './weight.js';
 import { trapname } from './trap.js';
-import { menu_heading_text } from './tty_menu.js';
+import { menu_heading_text } from './tty_menu.js'; // wintty.c:2688
 /* C ref: hack.c:4478 money_cnt — the single ported implementation lives in
  * js/com_pager.js; re-used here rather than the `return 0` stub this file
  * used to carry, which made every affordability test read as "hero is broke". */
@@ -242,8 +242,7 @@ function find_oid(id) {
 /* C shk.c:1121 bp_to_obj(bp) — the object a bill entry refers to. */
 function bp_to_obj(bp) {
     const id = bp.bo_id >>> 0;
-    if (bp.useup) return o_on(id, game.billobjs);
-    return find_oid(id);
+    return bp.useup ? o_on(id, game.billobjs) : find_oid(id);
 }
 
 /* C shk.c:4197 doinvbill(mode) — mode 0: count the used-up bill entries (so
@@ -1011,13 +1010,13 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
     do {
         if (purchase) {
             /* A partly used stack can have two bill lines. */
-            let purchaseTotal = 0;
-            for (let indx = 0; indx < ibillct; ++indx) {
-                if (ibill[indx].obj !== purchase) continue;
-                ibill[indx].queuedpay = true;
-                purchaseTotal += ibill[indx].cost;
+            const usedAndRemaining = ibill.slice(0, ibillct).filter((entry) => entry.obj === purchase);
+            let stackTotal = 0;
+            for (const entry of usedAndRemaining) {
+                entry.queuedpay = true;
+                stackTotal += entry.cost;
             }
-            if (await insufficient_funds(shkp, purchase, purchaseTotal))
+            if (await insufficient_funds(shkp, purchase, stackTotal))
                 return false;
             queuedpay = true;
             itemize = false;
@@ -2772,12 +2771,6 @@ export async function fix_shop_damage() {
 
 // Both doorway checks get a room number from in_rooms. shop_keeper
 // takes that number directly, while IS_SHOP expects a rooms[] index.
-function outsideShop(roomno) {
-    if (roomno < ROOMOFFSET) return true;
-    const roomIndex = roomno - ROOMOFFSET;
-    return !IS_SHOP(roomIndex);
-}
-
 /* C ref: shk.c:5826 block_entry — shopkeeper blocks broken-door entry? */
 export function block_entry(x, y) {
     const g = game;
@@ -2792,7 +2785,7 @@ export function block_entry(x, y) {
     /* x,y must be in a shop room */
     const shops = in_rooms(x, y, SHOPBASE);
     const roomno = shops.length > 0 ? shops[0] : 0;
-    if (outsideShop(roomno))
+    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET))
         return false;
 
     const shkp = shop_keeper(roomno);
@@ -2828,7 +2821,7 @@ export function block_door(x, y) {
 
     const shops = in_rooms(x, y, SHOPBASE);
     const roomno = shops.length > 0 ? shops[0] : 0;
-    if (outsideShop(roomno))
+    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET))
         return false;
 
     const loc = g.level?.locations?.[x]?.[y];
@@ -2858,9 +2851,9 @@ export function block_door(x, y) {
     return false;
 }
 
-export function IS_SHOP(roomIndex) {
+export function IS_SHOP(roomno) {
     const g = game;
-    const r = g.level?.rooms?.[roomIndex];
+    const r = g.level?.rooms?.[roomno];
     return r ? r.rtype >= SHOPBASE : false;
 }
 
@@ -4838,9 +4831,8 @@ export async function onbill(obj, shkp, silent) {
  * increase-only quote; a negative amount is the special exact-price form
  * used by bill_dummy_object() to preserve the pre-alteration cost. */
 export async function alter_cost(obj, amt) {
-    const nextBillingShopkeeperAfter = (shkp) => next_shkp(shkp.nmon, true);
     for (let shkp = next_shkp(game.fmon, true); shkp;
-         shkp = nextBillingShopkeeperAfter(shkp)) {
+         shkp = next_shkp(shkp.nmon, true)) {
         const bp = await onbill(obj, shkp, true);
         if (!bp)
             continue;
@@ -4868,14 +4860,12 @@ export function gem_learned(oindx) {
         for (let bi = 0; bi < (eshkp.billct | 0); ++bi) {
             const bp = eshkp.bill_p[bi];
             // Used-up items live on billobjs. Skip them and keep scanning the bill.
-            const item = find_oid(bp.bo_id >>> 0);
-            if (!item)
+            const obj = find_oid(bp.bo_id >>> 0);
+            if (!obj) /* shouldn't happen */
                 continue;
-            const matchesGem = (oindx | 0) !== STRANGE_OBJECT
-                ? (item.otyp | 0) === (oindx | 0)
-                : (item.oclass | 0) === GEM_CLASS_SHK;
-            if (matchesGem)
-                bp.price = get_cost(item, shkp);
+            if ((oindx | 0) !== STRANGE_OBJECT ? ((obj.otyp | 0) === (oindx | 0))
+                                  : ((obj.oclass | 0) === GEM_CLASS_SHK))
+                bp.price = get_cost(obj, shkp);
         }
     }
 }

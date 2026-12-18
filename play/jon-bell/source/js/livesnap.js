@@ -90,7 +90,13 @@ export function prepareSavedCharacterWithoutPrompts(record) {
     if (String(nativeText.enc(game.plname)) !== player.name) game.plname = nativeText.dec(player.name);
     game.flags.initalign = enums.alignment.findIndex(e => e.key === player.alignment);
     game.tutorial_set_in_config = true;
-    game.ext.enabled = ids(record.config.jsModules ?? []);
+    enableSavedModules(record.config.jsModules ?? []);
+}
+
+function enableSavedModules(savedModules) {
+    const enabledIds = new Set(ids(savedModules));
+    const installedModules = ext.list();
+    game.ext.enabled = installedModules.filter(module => enabledIds.has(module.id)).map(module => module.id);
 }
 
 import { NH, game, ext, types, idsOf as ids } from './runtime.js';
@@ -124,7 +130,7 @@ import * as Worm from './worm.js';
 import * as Region from './region.js';
 import * as Objects from './o_init.js';
 import * as F from './livesnap_fields.js';
-import { MODULES, bundleDefaults } from './livesnap_defaults.js';
+import { MODULES, COLUMN_DEFAULTS, bundleDefaults } from './livesnap_defaults.js';
 import * as History from './livesnap_history.js';
 
 const RULESET = registry.ruleset;
@@ -205,55 +211,6 @@ function forEachCell(grid, firstX, visit, afterRow) {
     }
 }
 
-const COLUMN_DEFAULTS = {
-    "mapColumns": {
-        "terrain": "stone",
-        "orientation": null,
-        "wallMode": null,
-        "wallNonDiggable": false,
-        "wallNonPassable": false,
-        "doorTrapped": false,
-        "sinkLootedPudding": false,
-        "sinkLootedDishwasher": false,
-        "sinkLootedRing": false,
-        "treeLooted": false,
-        "treeSwarmReleased": false,
-        "throneLooted": false,
-        "fountainLooted": false,
-        "fountainWarned": false,
-        "fountainBlessed": false,
-        "graveEmpty": false,
-        "graveDisturbed": false,
-        "altarShrine": false,
-        "altarSanctum": false,
-        "digDownAllowed": false,
-        "arborealSecretDoor": false,
-        "lit": false,
-        "wasLit": false,
-        "roomEdge": false,
-        "terrainTransitionResidue": 0,
-        "doorState": null,
-        "drawbridgeDirection": null,
-        "drawbridgeSubstrate": null,
-        "ladderDirection": null,
-        "iceOrigin": null,
-        "altarAlignment": null,
-        "seenDirections": 0,
-        "roomMembershipSearch": null,
-        "room": null
-    },
-    "cellMemoryColumns": {
-        "rememberedGlyph": {
-            "kind": "unexplored"
-        },
-        "background": "unexplored",
-        "object": null,
-        "objectColor": null,
-        "trap": null,
-        "invisibleMonster": false,
-        "lastSeenTerrain": "stone"
-    }
-};
 const columnDefault = (field, group = 'mapColumns') => COLUMN_DEFAULTS[group][field];
 const sameRecord = (a, right) => JSON.stringify(a) === JSON.stringify(right);
 const bufferedGlyph = ctx => F.drawnDescriptor(Display.displayed_glyph_descriptor(ctx.loc), ctx);
@@ -318,7 +275,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     // The sentinel after the 40 main slots puts the first subroom at room:41.
     const rooms = [...level.rooms.slice(0, level.nroom), ...(level._subrooms ?? []).slice(0, level._nsubroom | 0)];
     ctx.roomIds = new Map(rooms.map((record, i) => [record, `room:${i < level.nroom ? i : NH.SUBROOM_BASE + i - level.nroom}`]));
-    const roomRecords = rooms.map(record => ({ ...encode(F.ROOM, record, ctx), id: ctx.roomIds.get(record) }));
+    const roomRecords = rooms.map(record => ({ id: ctx.roomIds.get(record), ...encode(F.ROOM, record, ctx) }));
     const stairs = F.stairs.enc(view.stairs, ctx);
     const traps = members(view.ftrap, 'ntrap').map(t => encode(F.TRAP, t, ctx));
     // the port's engraving table is in creation order; C's chain has the newest first
@@ -472,13 +429,20 @@ function knowledgeState(ctx) {
         objectDiscoveries: discoveryOrder(game._disco),
         objectTypeKnowledge: fromEntries([
             ...enums.object.map(({ key, cIndex }) => [key, encode(F.OBJECT_KNOWLEDGE, objectRow(cIndex), ctx)]),
-            ...values(types.objects).map(moduleKey).map(key => [key, {
-                ...encode(F.OBJECT_KNOWLEDGE, objectRow(key), ctx), encountered: true, nameKnown: true,
-            }]),
+            ...values(types.objects).map(type => moduleObjectKnowledge(type, ctx)),
         ]),
         levelOverview: mapEntries(game._mapseen_entries ?? [], seen => overviewEntry(seen, ctx)),
         eggKnowledge: eggKnowledge(game.mvitals),
     };
+}
+
+function moduleObjectKnowledge(type, ctx) {
+    const key = moduleKey(type);
+    return [key, {
+        ...encode(F.OBJECT_KNOWLEDGE, objectRow(key), ctx),
+        encountered: true,
+        nameKnown: true,
+    }];
 }
 
 // Object classes are nonnegative integer indices, so values() visits
@@ -813,11 +777,12 @@ export function exportPortableSave(config, topline) {
         ...header('manifest'), profile: 'continuous', ruleset: RULESET,
         gameId: ctx.gameId, generation: moves,
         checkpoint: { kind: 'top-level-command-boundary', moves, inputSequence: moves, turnSequence: moves },
-        currentLevel, global: partRef(parts.global), presentation: partRef(parts.presentation), levels,
+        currentLevel, global: partRef(parts.global), levels,
         requirements: [
             ...values(parts).some(p => p.extensions?.[MAP_DESCRIPTIONS]) ? [MAP_DESCRIPTIONS] : [],
             ...keys(parts.global.extensions),
         ].sort(),
+        presentation: partRef(parts.presentation),
     };
     const record = {
         format: SESSION_FORMAT,
@@ -1036,10 +1001,8 @@ function restoreEntityRecords(part, ctx, parts) {
             && !ctx.global.tutorial.suspension?.hero.inventory.includes(id))
             (game.looseObjects ??= []).push(obj);
     }
-    for (const [id, rec] of entries(part.entities.monsters ?? {})) {
-        const mon = decode(F.MONSTER, ctx.resolveEntity('monster', id), rec, ctx);
-        mon.data = permonstTemplate(mon.mnum);
-    }
+    for (const [id, rec] of entries(part.entities.monsters ?? {}))
+        F.restoreMonster(rec, ctx, ctx.resolveEntity('monster', id));
 }
 
 // The invisible head helper is the last serialized segment. Reuse the

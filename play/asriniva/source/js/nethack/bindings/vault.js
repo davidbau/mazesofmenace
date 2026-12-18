@@ -11,14 +11,19 @@ export function createVaultEnvironment(services,L) {
     const field=(obj,key,at,kind)=>Object.defineProperty(obj,key,{get(){return view()['get'+kind](at(),true);},set(v){view()['set'+kind](at(),kind.startsWith('Big')?BigInt(v):Number(v),true);}});
     const sized=(obj,key,at,size,signed=true)=>{if(![1,2,4].includes(size))throw new Error('Review VAULT scalar '+key);field(obj,key,at,(signed?'Int':'Uint')+size*8);};
     const ptr=(obj,key,at,wrap)=>Object.defineProperty(obj,key,{get(){return wrap(pointer(at()));},set(v){view().setBigUint64(at(),raw(v),true);}});
-    const structure=(at,prefix,keys)=>{const obj={address:at};for(const key of keys)sized(obj,key,()=>at+L[prefix+'_'+key],L[prefix+'_'+key+'_size']);return obj;};
+    const structure=(at,prefix,keys)=>{
+        const obj={address:at};
+        for(const key of keys)sized(obj,key,()=>at+L[prefix+'_'+key],L[prefix+'_'+key+'_size']);
+        if(prefix==='mon')field(obj,'mstate',()=>at+mhitm.layout.mon_mstate,'BigInt64');
+        return obj;
+    };
     const indexed=(get,set)=>new Proxy({}, {get(obj,key){return typeof key==='string'&&/^-?\d+$/.test(key)?get(Number(key)):Reflect.get(obj,key);},set(obj,key,v){if(set&&typeof key==='string'&&/^-?\d+$/.test(key)){set(Number(key),v);return true;}return Reflect.set(obj,key,v);}});
     function level(v){return structure(address(v),'level',['dnum','dlevel']);}
     function fakecorr(v){const at=address(v),obj=structure(at,'fc',['fx','fy','ftyp']);sized(obj,'flags',()=>at+L.fc_flags,L.fc_flags_size,false);return obj;}
     function egd(v){const at=address(v);if(!at)return 0;const obj=structure(at,'egd',['fcbeg','fcend','vroom','gdx','gdy','ogx','ogy','warncnt','dropgoldcnt']);sized(obj,'parentmid',()=>at+L.egd_parentmid,L.egd_parentmid_size,false);Object.defineProperty(obj,'gdlevel',{get(){return level(at+L.egd_gdlevel);}});obj.fakecorr=indexed(i=>fakecorr(at+L.egd_fakecorr+i*L.fakecorrSize));for(const[i,key]of['gddone','witness'].entries())Object.defineProperty(obj,key,{get(){return services.egdBit(obj,i);},set(v){services.setEgdBit(obj,i,v);}});return obj;}
     function extra(v){const at=address(v);if(!at)return 0;const obj={address:at};ptr(obj,'egd',()=>at+L.extra_egd,egd);return obj;}
     function permonst(v){const at=address(v);if(!at)return 0;const obj={address:at};sized(obj,'msound',()=>at+L.pm_msound,L.pm_msound_size,false);return obj;}
-    function monster(v){const at=address(v);if(!at)return 0;const obj=structure(at,'mon',['mhp','mhpmax','mx','my','mux','muy','mtame','weapon_check']);field(obj,'mstate',()=>at+mhitm.layout.mon_mstate,'BigInt64');for(const key of['m_id','mappearance','m_ap_type'])sized(obj,key,()=>at+L['mon_'+key],L['mon_'+key+'_size'],false);ptr(obj,'nmon',()=>at+L.mon_nmon,monster);ptr(obj,'mextra',()=>at+L.mon_mextra,extra);ptr(obj,'data',()=>at+L.mon_data,permonst);ptr(obj,'mw',()=>at+L.mon_mw,object);ptr(obj,'minvent',()=>at+L.mon_minvent,object);for(const[i,key]of['isgd','mpeaceful','mcansee'].entries())Object.defineProperty(obj,key,{get(){return services.monsterBit(obj,i);},set(v){services.setMonsterBit(obj,i,v);}});return obj;}
+    function monster(v){const at=address(v);if(!at)return 0;const obj=structure(at,'mon',['mhp','mhpmax','mx','my','mux','muy','mtame','weapon_check']);for(const key of['m_id','mappearance','m_ap_type'])sized(obj,key,()=>at+L['mon_'+key],L['mon_'+key+'_size'],false);ptr(obj,'nmon',()=>at+L.mon_nmon,monster);ptr(obj,'mextra',()=>at+L.mon_mextra,extra);ptr(obj,'data',()=>at+L.mon_data,permonst);ptr(obj,'mw',()=>at+L.mon_mw,object);ptr(obj,'minvent',()=>at+L.mon_minvent,object);for(const[i,key]of['isgd','mpeaceful','mcansee'].entries())Object.defineProperty(obj,key,{get(){return services.monsterBit(obj,i);},set(v){services.setMonsterBit(obj,i,v);}});return obj;}
     function object(v){const at=address(v);if(!at)return 0;const obj=structure(at,'obj',['otyp','ox','oy','where']);ptr(obj,'nobj',()=>at+L.obj_nobj,object);ptr(obj,'cobj',()=>at+L.obj_cobj,object);field(obj,'quan',()=>at+L.obj_quan,'BigInt64');Object.defineProperty(obj,'cknown',{get(){return services.objectCknown(obj);}});return obj;}
     const trap=v=>address(v)?{address:address(v)}:0;
     const monsterPointer=v=>{const at=address(v),obj={address:at};ptr(obj,'value',()=>at,monster);return obj;};

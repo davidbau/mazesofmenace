@@ -5542,14 +5542,16 @@ export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandI
     /* control flags: GC_SAVEHIST, GC_ECHOFIRST */
     let qbuf = C.stackAlloc((1 * 128));
     let key;
-    let save_input_state = saved?.inputState ?? C.field(C.program_state, "sinfo", "input_state").value;
-    let cnt = saved?.count ?? 0n;
+    let save_input_state = C.field(C.program_state, "sinfo", "input_state").value;
+    let cnt = 0n;
     let first = (C.i32(inkey) ? C.i64((C.i32((C.i32(inkey) - 48)))) : 0n);
-    let backspaced = saved?.backspaced ?? C.i8(0);
-    let showzero = saved?.showzero ?? C.i8(1);
+    let backspaced = (C.i8(0));
+    let showzero = (C.i8(1));
     let historicmsg = C.i8(Number((C.u32((gc_flags & C.u32(1)))) != C.u32(0)));
     let conditionalmsg = C.i8(Number((C.u32((gc_flags & C.u32(2)))) != C.u32(0)));
     let echoalways = C.i8(Number((C.u32((gc_flags & C.u32(4)))) != C.u32(0)));
+    // Only the top-level count resumes. Its next digit sets showzero.
+    if (saved) ({ cnt, save_input_state, backspaced } = saved);
     /* should "Count: 123" go into message history? */
     /* put "Count: N" into mesg hist unless N is the same as the
                [first digit] value passed in via 'inkey' */
@@ -5568,7 +5570,7 @@ export function get_count(allowchars, inkey, maxcount, count, gc_flags, commandI
             // Only parse's top-level count has a persistent output address.
             key = C.i32(countInput && !commandInput
                 ? countInput.readCount(readchar, () => get_count(allowchars, 0, maxcount, count, gc_flags,
-                    undefined, countInput, { count: cnt, inputState: save_input_state, backspaced, showzero }))
+                    undefined, countInput, { cnt, save_input_state, backspaced }))
                 : readchar(commandInput));
             commandInput = undefined;
         }

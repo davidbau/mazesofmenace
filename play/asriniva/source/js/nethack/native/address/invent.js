@@ -5117,7 +5117,13 @@ const inventStaticInitializers = C => [
     {name:"loot_classify.def_srt_order",type:"char[18]",size:(1*18),values:[C.i8(C.COIN_CLASS),C.i8(C.AMULET_CLASS),C.i8(C.RING_CLASS),C.i8(C.WAND_CLASS),C.i8(C.POTION_CLASS),C.i8(C.SCROLL_CLASS),C.i8(C.SPBOOK_CLASS),C.i8(C.GEM_CLASS),C.i8(C.FOOD_CLASS),C.i8(C.TOOL_CLASS),C.i8(C.WEAPON_CLASS),C.i8(C.ARMOR_CLASS),C.i8(C.ROCK_CLASS),C.i8(C.BALL_CLASS),C.i8(C.CHAIN_CLASS),C.i8(0)]},
     {name:"loot_classify.armcat",type:"char[8]",size:(1*8),values:null},
     {name:"sortloot.zerosli",type:"struct sortloot_item",size:C.sizes["struct sortloot_item"],values:null},
-    {name:"currencies",type:"char *[21]",size:(8*21),values:[C.literal("Altarian Dollar"),C.literal("Ankh-Morpork Dollar"),C.literal("auric"),C.literal("buckazoid"),C.literal("cirbozoid"),C.literal("credit chit"),C.literal("cubit"),C.literal("Flainian Pobble Bead"),C.literal("fretzer"),C.literal("imperial credit"),C.literal("Hong Kong Luna Dollar"),C.literal("kongbuck"),C.literal("nanite"),C.literal("quatloo"),C.literal("simoleon"),C.literal("solari"),C.literal("spacebuck"),C.literal("sporebuck"),C.literal("Triganic Pu"),C.literal("woolong"),C.literal("zorkmid")]},
+    {name:"currencies", type:"char *[21]", size:(8 * 21), values:[
+        "Altarian Dollar", "Ankh-Morpork Dollar", "auric", "buckazoid", "cirbozoid",
+        "credit chit", "cubit", "Flainian Pobble Bead", "fretzer", "imperial credit",
+        "Hong Kong Luna Dollar", "kongbuck", "nanite", "quatloo", "simoleon",
+        "solari", "spacebuck", "sporebuck", "Triganic Pu", "woolong",
+        "zorkmid"
+    ].map(name => C.literal(name))},
     {name:"getobj.only_one",type:"char[29]",size:(1*29),values:C.literal("can only throw one at a time")},
     {name:"safeq_xprn_ctx",type:"struct xprnctx",size:C.sizes["struct xprnctx"],values:null},
     {name:"removeables",type:"char[6]",size:(1*6),values:[C.i8(C.ARMOR_CLASS),C.i8(C.WEAPON_CLASS),C.i8(C.RING_CLASS),C.i8(C.AMULET_CLASS),C.i8(C.TOOL_CLASS),C.i8(0)]},

@@ -721,17 +721,20 @@ export function createLuaAbi(options = {}) {
                 const control = i32(a);
                 return control === LUA_GCCOUNT || control === LUA_GCCOUNTB;
             }
-            if (!undo || undo.length >= 1024 || (operation !== 'lua_getglobal' && operation !== 'lua_getfield')) return false;
-            const state = states.get(Number(handle))?.state;
+            const global = operation === 'lua_getglobal';
+            if (!undo || undo.length >= 1024 || (!global && operation !== 'lua_getfield')) return false;
+            const index = global ? null : i32(a), state = states.get(Number(handle))?.state;
             if (!state || state.closed) return false;
             const vm = state.vm, heap = vm.heap;
-            const table = operation === 'lua_getglobal' ? vm.globals : state.value(i32(a));
-            const key = cstring(operation === 'lua_getglobal' ? a : b);
+            const table = global ? vm.globals : state.value(index);
+            const key = cstring(global ? a : b);
             const top = state.stack.length;
             if (!(table instanceof LuaTable) || table.metatable || !key || key.length > 40
                 || top + 1 >= (heap.objects.get(vm.currentThread)?.stackSlots ?? 0) - 5) return false;
             const value = table.rawget(key);
-            if (value !== null && !heap.objects.has(value)) return false;
+            // Scalar values need no allocation. Short strings have a record
+            // in the intern table but aren't keys in heap.objects.
+            if ((isLuaString(value) || heap.collectable(value)) && !heap.records.has(value)) return false;
             const interned = heap.strings.has(key), tracker = heap.memoryTracker;
             if (!interned && (heap.strings.size >= heap.stringTableSize
                 || typeof heap.nativeStringStorage !== 'function' || !heap.nativeStringStorage(tracker.bytes)
@@ -740,11 +743,11 @@ export function createLuaAbi(options = {}) {
                 state.stack.length = top;
                 if (!interned) heap.freeRecord(heap.records.get(key));
             };
-            undoLookup.redo = operation === 'lua_getglobal'
+            undoLookup.redo = global
                 ? () => state.lua_getglobal(key)
-                : () => state.lua_getfield(i32(a), key);
+                : () => state.lua_getfield(index, key);
             // A null index denotes a global read. A field read retains its Lua stack index.
-            undoLookup.identity = [state, table, key, top, value, interned, operation === 'lua_getglobal' ? null : i32(a)];
+            undoLookup.identity = [state, table, key, top, value, interned, index];
             undo.push(undoLookup);
             return true;
         },

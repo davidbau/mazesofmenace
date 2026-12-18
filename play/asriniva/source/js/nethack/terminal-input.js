@@ -85,15 +85,17 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
     };
     const state = createGetlineState(),
         context = createGetlineEnvironment(local, layouts.getline, state);
-    state.historyCommand = action => environment.onHistoryCommand?.(action, 1);
-    state.submitHistoryLine = (buffer, includeBare) => {
+    // Menu cancellation has no buffer. Both editor paths pass a mungspaces line.
+    state.submitHistoryLine = (buffer, resumed) => {
         if (!environment.onHistoryCommand) return false;
-        const match = /^(undo|redo)(?: (\d+))?$/i.exec(memory.readString(buffer));
-        if (!match) return false;
-        const count = match[2] === undefined ? 1 : Number(match[2]);
-        if (match[2] === undefined ? !includeBare : !count || !environment.undoOptions().enabled)
-            return false;
-        environment.onHistoryCommand(match[1].toLowerCase(), Math.min(count, Number.MAX_SAFE_INTEGER));
+        const line = buffer ? memory.readString(buffer) : '';
+        if (!line || line[0] === '\x1b') return environment.onHistoryCommand('cancel');
+        const [, action, digits] = /^(undo|redo)(?: (\d+))?$/i.exec(line) ?? [];
+        if (!action) return false;
+        const count = Number(digits ?? 1);
+        // Bare commands normally go through the command table.
+        if (!count || !(digits ? environment.undoOptions().enabled : resumed)) return false;
+        environment.onHistoryCommand(action.toLowerCase(), Math.min(count, Number.MAX_SAFE_INTEGER));
         return true;
     };
     // When a session parks at a read, the surrounding C stack unwinds.
@@ -117,9 +119,7 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
                                 // Navigation can finish at the retained editor, before rebuilding its caller.
                                 if (hook === getline.ext_cmd_getlin_hook) {
                                     context.mungspaces(buffer);
-                                    if (memory.HEAPU8[buffer] === 0 || memory.HEAPU8[buffer] === 27)
-                                        state.historyCommand('cancel');
-                                    else state.submitHistoryLine(buffer, true);
+                                    state.submitHistoryLine(buffer, true);
                                 }
                             }));
                         };

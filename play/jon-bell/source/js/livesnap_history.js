@@ -19,40 +19,31 @@ const nullableInt64 = orNull(int64, null);
 
 /** A C function-static the port keeps in a module, through that module's accessor. */
 const moduleStatic = (accessor, codec) => ({ enc: (state, ctx) => codec.enc(accessor(), ctx), dec: (wire, ctx) => { accessor(codec.dec(wire, ctx)); } });
-const gameLog = listOf(record(fields({
+const gameLog = listOf(record({
     move: ["turn", int64],
     text: ["text", nativeText],
-    attributes: ["flags", bitNames('gameLogAttribute')]
-})));
-
-const MAX_WISH_HISTORY_ENTRIES = 20;
-const wishHistoryCodec = {
-    enc: (list, ctx) => listOf(nativeText).enc((list ?? []).slice(0, MAX_WISH_HISTORY_ENTRIES), ctx),
-    dec: (wire, ctx) => {
-        if (wire.length > MAX_WISH_HISTORY_ENTRIES) throw new RangeError(`wishHistory exceeds ${MAX_WISH_HISTORY_ENTRIES} entries`);
-        return listOf(nativeText).dec(wire, ctx);
-    },
-};
+    attributes: ["flags", bitNames('gameLogAttribute'), []]
+}));
 
 /** The facts of 12.2 beside the message ring: one-time notices given, message cooldowns, and what the last message was about. */
-const HISTORY = fields({
-    repeatSuppressionMessage: ["_prevmsg", nativeText],
-    lastMessageKind: ["iflags.last_msg", withDefault(choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"]), 0)],
-    lastHidingMonster: ["l.last_hider", historic("monster")],
+export const HISTORY = fields({
+    repeatSuppressionMessage: ["_prevmsg", nativeText, ""],
+    lastMessageKind: ["iflags.last_msg", choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"]), "none"],
+    lastHidingMonster: ["l.last_hider", historic("monster"), null],
     whatDoesIntroShown: ["_whatdoes_once", bool],
-    versionInformationInitialized: ["", { enc: Lua.lua_version_known, dec: wire => { if (wire) Lua.get_lua_version(); } }],
+    versionInformationInitialized: ["", { enc: Lua.lua_version_known, dec: wire => { if (wire) Lua.get_lua_version(); } }, false],
     simpleOptionsHelpEnabled: ["simple_options_help", bool],
-    warningArtifactVisibleMonsterCount: ["warn_obj_cnt", int],
-    autoSelectHintWithoutConfirmationCount: ["ga.A_first_hint", int],
-    autoSelectHintWithConfirmationCount: ["ga.A_second_hint", int],
-    returningWeaponMessageCooldownMove: ["", moduleStatic(mtoss_annoy_move, int64)],
-    elementalSiegeMessageCooldownMove: ["", { enc: () => int64.enc(msgmv), dec: wire => set_msgmv(Number(wire)) }],
-    nextCleaverSweepDirection: ["", moduleStatic(cleave_clockwise, withDefault(choice(["clockwise","counterclockwise"], [true, false]), false))],
-    pendingDelayedShapeChange: ["mvl_change", withDefault(choice(["none","polymorph","lycanthropy"]), 0)],
-    lastCannibalismCheckMove: ["", moduleStatic(cannibal_check_move, int64)],
-    lastMentionedDecor: ["iflags.prev_decor", vocabulary.terrain],
-    gameLog: ["gamelog", gameLog],
-    wishHistory: ["", moduleStatic(wish_history_list, wishHistoryCodec)]
+    warningArtifactVisibleMonsterCount: ["warn_obj_cnt", int, 0],
+    autoSelectHintWithoutConfirmationCount: ["ga.A_first_hint", int, 0],
+    autoSelectHintWithConfirmationCount: ["ga.A_second_hint", int, 0],
+    returningWeaponMessageCooldownMove: ["", moduleStatic(mtoss_annoy_move, int64), "0"],
+    elementalSiegeMessageCooldownMove: ["", { enc: () => int64.enc(msgmv), dec: wire => set_msgmv(Number(wire)) }, "0"],
+    nextCleaverSweepDirection: ["", moduleStatic(cleave_clockwise, withDefault(choice(["clockwise","counterclockwise"], [true, false]), false)), "counterclockwise"],
+    pendingDelayedShapeChange: ["mvl_change", choice(["none","polymorph","lycanthropy"]), "none"],
+    lastCannibalismCheckMove: ["", moduleStatic(cannibal_check_move, int64), "0"],
+    lastMentionedDecor: ["iflags.prev_decor", vocabulary.terrain, "stone"],
+    gameLog: ["gamelog", gameLog, []],
+    wishHistory: ["", moduleStatic(wish_history_list, listOf(nativeText)), []]
 });
 
 /** 12.2: the ^P ring, gt.toplines (not yet in the ring) and the game log. */
@@ -102,8 +93,9 @@ export function exportMessageHistory(ctx) {
     : game.iflags.prevmsg_window === 'c' ? game._prevmsg_combo | 0
     : filed.length - game._prevmsg_next;
     return {
+        messages, pendingMessage: standing,
         messageRecallOffset: Math.max(0, Math.min(messages.length, offset)),
-        messages, pendingMessage: standing, oldestAtNextWrite: copied || full,
+        oldestAtNextWrite: copied || full,
         ...encode(HISTORY, game, ctx),
     };
 }

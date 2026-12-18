@@ -16,6 +16,9 @@
 import { game } from './gstate.js';
 
 const CTRL_Y = 0x19, CTRL_Z = 0x1a;
+const DEFAULT_HISTORY_LIMIT = 100, MAX_HISTORY_LIMIT = 250;
+// OPTIONS=!undo turns off ^Z, bare #undo/#redo and their counts. History is still recorded.
+const undoEnabled = () => game.iflags.undo !== false;
 const CANCEL = Symbol('cancel'), CANCEL_REPEAT = Symbol('cancel repeat');
 let request = null;
 // Only the argument after the verb counts. Leave an invalid or disabled
@@ -24,12 +27,12 @@ let argument = 1;
 export function parseSeekCount(line) {
     argument = 1;
     const match = /^(undo|redo) (\d+)$/i.exec(line);
-    if (!match || game.iflags.undo === false || Number(match[2]) === 0) return line;
+    if (!match || !undoEnabled() || Number(match[2]) === 0) return line;
     argument = Number(match[2]);
     return match[1];
 }
 export function requestSeek(func) {
-    const moves = game.iflags.undo === false ? 0 : argument;
+    const moves = undoEnabled() ? argument : 0;
     request = func === 'doundo' ? -moves : moves;
     argument = 1;
 }
@@ -49,9 +52,9 @@ export class UndoHistory {
     live = true; // false until the adapter reinstalls the selected frame
     frame = null;
     constructor(limit) {
-        limit ??= 100;
+        limit ??= DEFAULT_HISTORY_LIMIT;
         if (!Number.isInteger(limit)) throw new RangeError('historyLimit must be an integer');
-        this.maxPoints = 1 + Math.max(1, Math.min(250, limit));
+        this.maxPoints = 1 + Math.max(1, Math.min(MAX_HISTORY_LIMIT, limit));
     }
     get atCommandBoundary() { return this.prefix === ''; }
     get point() { return this.points[this.cursor]; }
@@ -82,10 +85,12 @@ export class UndoHistory {
         } else if (/\d/.test(key)) this.prefix = count + key;
     }
 
-    // Tentative until the next boundary. A seek restores the saved
-    // conduct along with the rest of the hero, even on a zero seek.
+    // The first key of a move made with redo points waiting branches history,
+    // so it counts the undo conduct before the game reads it. Tentative until
+    // the next boundary: a seek restores the saved conduct with the hero.
     beforeGameKey() {
-        if (!this.keySent && this.hasTail) game.u.uconduct.reserved1++;
+        const branchesHistory = !this.keySent && this.hasTail;
+        if (branchesHistory) game.u.uconduct.reserved1++;
         this.keySent = true;
     }
 
@@ -100,15 +105,7 @@ export class UndoHistory {
         // A cancellation at the tip replaces the point in place. Every other
         // command commits a move, even a free redraw or an unknown command.
         // Disabled Undo still records moves.
-        if (!cancelled) {
-            this.cursor++;
-            this.points.length = this.cursor;
-            storage?.discardRedo();
-            if (this.cursor === this.maxPoints) {
-                this.points.shift();
-                this.cursor--;
-            }
-        }
+        if (!cancelled) this.commitMove(storage);
 
         // The reached point owns its bindings. Undoing an options change
         // can disable seeking again. With number_pad -1, ^Y undoes and
@@ -116,7 +113,7 @@ export class UndoHistory {
         const { screen, turn } = observation;
         this.points[this.cursor] = {
             screen, turn, frame: this.frame,
-            undoKey: game.iflags.undo === false ? null : game.Cmd.swap_yz ? CTRL_Y : CTRL_Z,
+            undoKey: !undoEnabled() ? null : game.Cmd.swap_yz ? CTRL_Y : CTRL_Z,
             numberPad: game.Cmd.num_pad,
         };
         this.prefix = '';
@@ -124,6 +121,19 @@ export class UndoHistory {
         return observation;
     }
 
+    // A new move drops the redo tail, with the storage writes it made, and
+    // beyond the history limit the oldest point.
+    commitMove(storage) {
+        this.cursor++;
+        this.points.length = this.cursor;
+        storage?.discardRedo();
+        if (this.cursor === this.maxPoints) {
+            this.points.shift();
+            this.cursor--;
+        }
+    }
+
+    // Undo (moves < 0) or redo (moves > 0) as far as history allows.
     seek(moves) {
         const last = this.points.length - 1;
         const next = Math.min(Math.max(this.cursor + moves, 0), last);

@@ -1,9 +1,10 @@
 import { DEC_TO_UNICODE } from './dec-graphics.js';
 
+const blank = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
+
 // The recorder emits SGR, cursor-forward runs and DEC shift-in/shift-out.
 export function decodeFrame({ screen, cursor: [col, row] }) {
-    const cells = new Array(24);
-    for (let i = 0; i < 24; i++) cells[i] = new Array(80);
+    const cells = Array.from({ length: 24 }, () => Array(80).fill(blank));
     const tokens = /\x1b\[([\d;]*)([Cm])|[^\x1b]+|\x1b/gu;
     let x = 0, y = 0, color = 'default', attr = 0, dec = false;
     for (let match; (match = tokens.exec(screen));) {
@@ -28,14 +29,12 @@ export function decodeFrame({ screen, cursor: [col, row] }) {
             for (const ch of run) {
                 if (ch === '\n') { y++; x = 0; continue; }
                 if (ch === '\x0e' || ch === '\x0f') { dec = ch === '\x0e'; continue; }
-                if (y < 24 && x < 80) cells[y][x] = { ch: (dec && DEC_TO_UNICODE[ch]) || ch, color, attr };
+                if (y < 24 && x < 80 && (ch !== ' ' || attr || color !== 'default'))
+                    cells[y][x] = { ch: (dec && DEC_TO_UNICODE[ch]) || ch, color, attr };
                 x++;
             }
         }
     }
-    for (const line of cells)
-        for (let col = 0; col < 80; col++)
-            line[col] ??= { ch: ' ', color: 'default', attr: 0 };
     return { cells, cursor: { row, col, visible: true } };
 }
 

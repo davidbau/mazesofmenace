@@ -35,14 +35,23 @@ export const moduleObjectTypeByKey = key => Object.values(ext.types.objects).fin
 
 export const mapEntries = (items, transform) => Object.fromEntries(items.map(transform));
 
-// Each declaration supplies its wire name, native path and codec explicitly.
+// Each declaration supplies its wire name, native path, codec and optional
+// wire default. A wire default is omitted on export and restored before decode;
+// withDefault separately supplies a native value when the game has none.
 // decodeFirst restores discriminators before the fields that depend on them.
 export function fields(declarations, decodeFirst = []) {
-    const rows = Object.entries(declarations).map(([wire, [path, codec]]) => [wire, path, codec]);
+    const rows = Object.entries(declarations).map(([wire, [path, codec, wireDefault]]) => [wire, path, codec, wireDefault]);
     rows.decodeOrder = [...decodeFirst.map(name => rows.find(row => row[0] === name)),
         ...rows.filter(row => !decodeFirst.includes(row[0]))];
     return rows;
 }
+
+// A table can share one scalar codec without repeating it in every row.
+// Strings are native paths; tuples still declare exceptions and wire defaults.
+export const fieldsOf = (codec, declarations, decodeFirst) => fields(
+    mapEntries(Object.entries(declarations), ([wire, row]) =>
+        [wire, typeof row === 'string' ? [row, codec] : row]), decodeFirst);
+export const recordOf = (codec, declarations, make) => record(fieldsOf(codec, declarations), make);
 
 // Most rows name a direct field; avoid allocating a path array for each entity.
 function readPath(owner, path) {
@@ -102,10 +111,11 @@ export function decode(table, owner, wire, ctx) {
 
 // ── scalars ──────────────────────────────────────────────────────────────
 export const int = { enc: value => Number(value ?? 0), dec: value => value };
-/** A C bitfield or boolean the port keeps as 0 or 1 (its code compares them with numbers). */
-export const flag = { enc: value => !!value, dec: Number };
+/** Portable booleans default to false. A row can override that wire default.
+ * A C bitfield stays numeric on decode (native code compares it with 0 or 1). */
+export const flag = { wireDefault: false, enc: value => !!value, dec: Number };
 /** An option or flag the port keeps as true or false. */
-export const bool = { enc: value => !!value, dec: wire => wire };
+export const bool = { wireDefault: false, enc: value => !!value, dec: wire => wire };
 /** A JS string, already in the form used on the wire. */
 export const text = { enc: value => value ?? '', dec: value => value };
 /** A single ASCII code (0 when absent) encoded as a 0-or-1-character string. */
@@ -120,24 +130,31 @@ export const constant = value => derived(() => value);
 /** A null wire value decodes to the native sentinel. Omitting it
 *  leaves the field absent (decode skips undefined). */
 export const orNull = (codec, none) => ({
+    ...codec,
     enc: (value, ...args) => value == null || value === none ? null : codec.enc(value, ...args),
     dec: (wire, ...args) => wire === null ? none : codec.dec(wire, ...args),
 });
 export const optionalText = orNull(nativeText);
 /** `codec`, reading a field the port has not set yet as `initial`. */
-export const withDefault = (codec, initial) => ({ enc: (value, ...rest) => codec.enc(value ?? initial, ...rest), dec: codec.dec });
+export const withDefault = (codec, initial) => ({ ...codec, enc: (value, ...rest) => codec.enc(value ?? initial, ...rest) });
+export const trueByDefault = withDefault(bool, true);
 /** Keep the regular decoder, but substitute a wire value for unknown native codes. */
 export const withFallback = (codec, fallback) => ({ enc: value => codec.enc(value) ?? fallback, dec: codec.dec });
 // Autopickup keeps a null head for an empty list. Other fields keep an array.
 export const listOf = (codec, { emptyAsNull } = {}) => ({
+    item: codec,
     enc: (value, ctx, owner) => [...value ?? []].map(item => codec.enc(item, ctx, owner)),
     dec: (wire, ctx, owner) => emptyAsNull && !wire.length ? null : wire.map(item => codec.dec(item, ctx, owner)),
 });
 /** A nested record whose fields are `table` rows read from the same owner. */
-export const record = (table, make = null) => ({
-    enc: (owner, ctx) => encode(table, owner ?? {}, ctx),
-    dec: (wire, ctx, owner, target) => decode(table, make ? make() : target ?? {}, wire, ctx),
-});
+export function record(declarations, make = null) {
+    const table = Array.isArray(declarations) ? declarations : fields(declarations);
+    return {
+        table,
+        enc: (owner, ctx) => encode(table, owner ?? {}, ctx),
+        dec: (wire, ctx, owner, target) => decode(table, make ? make() : target ?? {}, wire, ctx),
+    };
+}
 /** A [x, y] pair kept in two fields of the owner. */
 export const coord = (x = 'x', y = 'y') => ({
     enc: owner => [owner?.[x] | 0, owner?.[y] | 0],
@@ -158,11 +175,13 @@ export const maskBit = (bit, whenSet = true) => ({
 });
 /** Named booleans packed into a mask. As with maskBit, keep bits from earlier rows. */
 export const bitFlags = pairs => ({
+    wireDefaults: Object.fromEntries(pairs.map(([key]) => [key, false])),
     enc: mask => mapEntries(pairs, ([key, bit]) => [key, !!(mask & bit)]),
     dec: (wire, ctx, owner, mask = 0) => pairs.reduce((bits, [key, bit]) => bits | (wire[key] && bit), mask),
 });
 /** A prefix-counted array (`owner[list].slice(0, owner[count])`), optionally setting count or padding on decode. */
 export const countedList = (list, count, item, { setCount = false, pad = 0, empty = null } = {}) => ({
+    item,
     enc: (owner, ctx) => (owner[list] ?? []).slice(0, owner[count] | 0).map(value => item.enc(value, ctx)),
     dec: (wire, ctx, owner) => {
         const items = wire.map(value => item.dec(value, ctx));
@@ -188,10 +207,7 @@ export function choice(keys, values = keys.map((_, i) => i), initial = values[0]
         keys, toKey, toValue,
     };
 }
-/**
-* A ruleset enum that the game's modules extend (FIELDS.md 4.1.1): an added
-* type is written "mod:<its content id>".  `added()` lists [port value, type].
-*/
+const numberedChoice = (keys, first, initial) => choice(keys, keys.map((_, i) => first + i), initial);
 export const vocabulary = {
     objectAppearance: choice([
         "scroll appearance: FOOBIE BLETCH", "scroll appearance: TEMOV", "scroll appearance: GARVEN DEH",
@@ -204,10 +220,10 @@ export const vocabulary = {
         "scroll appearance: XOR OTA", "scroll appearance: STRC PRST SKRZ KRK", "wand appearance: forked",
         "wand appearance: spiked", "wand appearance: jeweled",
     ], [344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 435, 436, 437], 0),
-    objectClass: choice([
+    objectClass: numberedChoice([
         "strange object", "weapon", "armor", "ring", "amulet", "tool", "food", "potion", "scroll", "spellbook",
         "wand", "coin", "gem", "rock", "iron ball", "chain", "venom",
-    ], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17], 0),
+    ], 1, 0),
     material: choice([
         "mysterious", "liquid", "wax", "organic", "flesh", "paper", "cloth", "leather", "wooden", "bone",
         "dragonhide", "iron", "metal", "copper", "silver", "gold", "platinum", "mithril", "plastic", "glass",
@@ -256,7 +272,7 @@ export const vocabulary = {
         "scroll shop", "potion shop", "weapon shop", "food shop", "ring shop", "wand shop", "tool shop",
         "book shop", "health food shop", "candle shop",
     ]),
-    property: choice([
+    property: numberedChoice([
         "fire resistance", "cold resistance", "sleep resistance", "disintegration resistance",
         "shock resistance", "poison resistance", "acid resistance", "stoning resistance", "drain resistance",
         "sickness resistance", "invulnerability", "magic resistance", "stunned", "confusion", "blindness",
@@ -270,11 +286,7 @@ export const vocabulary = {
         "half spell damage", "half physical damage", "hit point regeneration", "energy regeneration",
         "protection", "protection from shape changers", "polymorph", "polymorph control", "unchanging", "speed",
         "reflection", "free action", "fixed abilities", "life saving",
-    ], [
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
-        29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54,
-        55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
-    ], 0),
+    ], 1, 0),
     skill: choice([
         "no skill", "dagger", "knife", "axe", "pick-axe", "short sword", "broadsword", "long sword",
         "two-handed sword", "saber", "club", "mace", "morning star", "flail", "hammer", "quarterstaff",
@@ -315,10 +327,10 @@ export const vocabulary = {
         "rotten", "homemade", "soup", "french fried", "pickled", "boiled", "smoked", "dried", "deep fried",
         "szechuan", "broiled", "stir fried", "sauteed", "candied", "pureed",
     ]),
-    candyWrapper: choice([
+    candyWrapper: numberedChoice([
         "Apollo", "Moon Crunchy", "Snacky Cake", "Chocolate Nuggie", "The Small Bar", "Crispy Yum Yum",
         "Nilla Crunchie", "Berry Bar", "Choco Nummer", "Om-nom", "Fruity Oaty", "Wonka Bar",
-    ], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 0),
+    ], 1, 0),
     sicknessKind: choice(["food poisoning", "illness"], [1, 2], 0),
     handedness: choice(["left-handed", "right-handed"]),
     color: choice([
@@ -345,11 +357,7 @@ export const vocabulary = {
         "piercing, slashing, and whacking",
     ]),
     objectLossReason: choice(["none", "used", "destroyed", "stolen", "sold", "dropped", "migrated", "other"]),
-    pantheon: choice([
-        "archeologist", "barbarian", "caveman", "healer", "knight", "monk", "priest", "rogue", "ranger",
-        "samurai", "tourist", "valkyrie", "wizard",
-    ]),
-    achievement: choice([
+    achievement: numberedChoice([
         "acquired the Bell of Opening", "entered Gehennom", "acquired the Candelabrum of Invocation",
         "acquired the Book of the Dead", "performed the invocation", "acquired the Amulet of Yendor",
         "entered the end game", "entered the Astral Plane", "ascended", "acquired the Mines' End prize",
@@ -358,9 +366,12 @@ export const vocabulary = {
         "consulted the Oracle", "read a novel passage", "entered Sokoban", "entered the Big Room",
         "attained rank 2", "attained rank 3", "attained rank 4", "attained rank 5", "attained rank 6",
         "attained rank 7", "attained rank 8", "attained rank 9", "discovered the castle tune",
-    ], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31], 0),
+    ], 1, 0),
 };
 
+vocabulary.pantheon = vocabulary.role;
+
+/** A ruleset enum extended by modules as mod:<content id> keys. */
 function extended(kind, index) {
     const entries = enums[kind];
     const base = choice(entries.map(entry => entry.key), entries.map((entry, index) => entry.cValue ?? entry.cIndex ?? index), 0);
@@ -381,7 +392,7 @@ export const species = orNull(monsterKey, -1);
 export const terrain = vocabulary.terrain;
 export const mapSymbol = vocabulary.mapSymbol;
 /** C's AM_* mask (align.h Amask2align). */
-export const alignMask = choice(['lawful', 'neutral', 'chaotic', 'unaligned'], [4, 2, 1, 0], 0);
+export const alignMask = choice(vocabulary.alignment.keys, [4, 2, 1, 0], 0);
 /** Every slot of the object table: object types and appearance-only slots. */
 export const objectKey = choice(enums.object.map(entry => entry.key), enums.object.map(entry => entry.cIndex), 0);
 const looks = vocabulary.objectAppearance;
@@ -441,6 +452,7 @@ export function linkList(nodes, next = 'next') {
 }
 /** A linked list (its head) as an array of `codec` records. */
 export const linked = (codec, next = 'next') => ({
+    item: codec,
     enc: (head, ctx) => members(head, next).map(n => codec.enc(n, ctx)),
     dec: (wire, ctx) => linkList(wire.map(value => codec.dec(value, ctx)), next),
 });

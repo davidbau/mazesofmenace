@@ -983,8 +983,7 @@ async function maybe_destroy_item(obj, dmgtyp) {
                 setnotworn(obj);
         }
         /* C zap.c:5924-5926: if (obj == gc.current_wand) gc.current_wand = 0. */
-        const destroyingCurrentWand = obj === game.gc_current_wand;
-        if (destroyingCurrentWand)
+        if (obj === game.gc_current_wand)
             game.gc_current_wand = 0;
         /* C zap.c:5928-5933: useup(obj) cnt times. */
         for (let i = 0; i < cnt; i++)
@@ -1112,8 +1111,7 @@ async function maybe_destroy_item_elec(obj, dmgtyp) {
             else
                 setnotworn(obj);
         }
-        const destroyingCurrentWand = obj === game.gc_current_wand;
-        if (destroyingCurrentWand)
+        if (obj === game.gc_current_wand)
             game.gc_current_wand = 0;
         /* C zap.c:5928-5933: useup(obj) cnt times. */
         for (let i = 0; i < cnt; i++)
@@ -6307,8 +6305,7 @@ export async function dozap() {
      * instead of being freed.  RNG-free either way (useupall/update_inventory
      * are pure bookkeeping), so this cannot move the RNG-tape residual —
      * it is a screen/inventory-state fix, not an RNG one. */
-    const spentWand = obj && (obj.spe | 0) < 0;
-    if (spentWand) {
+    if (obj && (obj.spe | 0) < 0) {
         await pline(`${Tobjnam(obj, 'turn')} to dust.`);
         await useupall(obj); // C invent.c:1312: worn cleanup, freeinv, obfree.
         // Count actual deletions; obfree retains unpaid objects for billing.

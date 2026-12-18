@@ -304,6 +304,29 @@ const setSquare = (x, y, typ, flags, horizontal) => {
 };
 const mapdescKey = (x, y) => `${x},${y}`;
 
+// What api.state.set may store.  In a Livesnap global part a stored value
+// lives at depth 5: global -> extensions -> modules.v1 -> moduleState ->
+// <modId> -> <key>.
+const MAX_SAVE_NESTING_DEPTH = 256;
+const STATE_VALUE_NESTING_DEPTH = 5;
+const MAX_STRING_CODE_POINTS = 1048576;
+
+function unsavable(name) {
+    throw new TypeError(`api.state.set: a save cannot hold ${name}`);
+}
+
+// Walk a value as JSON holds it, with the key or member name it is kept under.
+function assertSavable(name, value, depth) {
+    if (name === '__proto__') unsavable(name);
+    if (depth > MAX_SAVE_NESTING_DEPTH) unsavable(name);
+    // Only a string over the limit in UTF-16 units can be over it in code points.
+    if (typeof value === 'string' && value.length > MAX_STRING_CODE_POINTS
+        && [...value].length > MAX_STRING_CODE_POINTS) unsavable(name);
+    if (name === 'constructor' && value && hasOwn(value, 'prototype')) unsavable(name);
+    if (value && typeof value === 'object')
+        for (const [memberName, member] of entries(value)) assertSavable(memberName, member, depth + 1);
+}
+
 // ── The public API (API.md Section 5) ─────────────────────────────────────
 // Every operation is assigned under the name and signature a module calls it
 // by: api.step(mid, x, y), api.monster.remove(mid, dropInventory),
@@ -333,8 +356,28 @@ function buildApi(mod) {
         const moduleState = game.ext.state[mod.id];
         return hasOwn(moduleState, key) ? ext.cloneData(moduleState[key]) : undefined;
     };
+    // api.state.set(key, value) stores a deep JSON clone of `value`, or throws:
+    // undefined is stored as null (api.state.get then answers null), a bare
+    // function or symbol is a SyntaxError, and anything a save cannot hold is
+    // a TypeError "api.state.set: ...".
     api.state.set = function set(key, value) {
-        game.ext.state[mod.id][key] = ext.storableStateValue(key, value);
+        const store = (storable) => { game.ext.state[mod.id][key] = storable; };
+        if (key === '__proto__' || typeof value === 'string') {
+            assertSavable(key, value, STATE_VALUE_NESTING_DEPTH);
+            return store(value);
+        }
+        if (value === undefined || value === null) return store(null);
+        if (typeof value === 'boolean') return store(value);
+        // JSON writes NaN and the infinities as null, and -0 as 0.
+        if (typeof value === 'number') return store(Number.isFinite(value) ? value || 0 : null);
+        // JSON.stringify throws a TypeError for a cycle or a BigInt, drops
+        // undefined members and turns array holes into null.
+        const json = JSON.stringify(value);
+        const isBareFunctionOrSymbol = json === undefined;
+        if (isBareFunctionOrSymbol) throw new SyntaxError('"undefined" is not valid JSON');
+        const jsonClone = JSON.parse(json);
+        assertSavable(key, jsonClone, STATE_VALUE_NESTING_DEPTH);
+        store(jsonClone);
     };
 
     api.moves = function moves() { return game.moves; };

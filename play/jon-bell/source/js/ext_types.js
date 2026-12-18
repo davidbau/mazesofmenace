@@ -78,8 +78,7 @@ function object_type(spec) {
     const like = find_objtype(spec.like, 0) || named({}, spec.like, 'object');
     const oclass = MKOBJ_OC_CLASS[like];
     const type = { ...spec, like, name: spec.name ?? default_name(spec.id) };
-    // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom;
-    // only "large box" / "chest" get box=true (gating Is_box/Is_container/holds).
+    // Disallow spellbooks other than "novel", plus coins, ball, chain, and venom.
     if ((oclass === NH.SPBOOK_CLASS && spec.like !== 'novel') || [NH.COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(oclass))
         invalid(`${spec.id} may not be like ${spec.like}`);
     // Is_box() and Is_container() answer `box` for this type; a type made like

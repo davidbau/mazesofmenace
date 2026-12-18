@@ -12,7 +12,7 @@ const nativeReturns = {"addtopl":"void","alloc":"long *","backsp":"void","bot":"
 const states = new WeakMap();
 export function createWinttyEnvironment(services,L,state){
     const C=Object.assign(Object.create(services),L);
-    const memo=fn=>{const values=new Map();return key=>{if(!values.has(key))values.set(key,fn(key));return values.get(key);};};
+    const memo=fn=>{const values=new Map();return key=>{let v=values.get(key);if(v===undefined)values.set(key,v=fn(key));return v;};};
     const clean=memo(t=>t.replace(/\b(?:const|volatile)\b/g,'').replace(/\s+/g,' ').trim());
     const canonical=memo(t=>{t=clean(t);const seen=new Set();while(schema.aliases[t]&&!seen.has(t)){seen.add(t);const enumKey='enum_signed_'+t.replace(/\W+/g,'_').replace(/^_|_$/g,'');t=t.startsWith('enum ')&&L[enumKey]!==undefined?(Number(L[enumKey])?'int':'unsigned int'):clean(schema.aliases[t]);}return t;});
     const key=memo(t=>canonical(t).replace(/\W+/g,'_').replace(/^_|_$/g,''));
@@ -53,7 +53,6 @@ export function createWinttyEnvironment(services,L,state){
     }
     function read(p,t){
         if(t==='char'||t==='const char')return dv().getInt8(address(p));
-        if(t==='short')return dv().getInt16(address(p),true);
         if(native && t==='char *')return native.nativeArena.pointer(address(p));
         t=canonical(t);const a=arrayType(t);
         if(a)return address(p);
@@ -66,10 +65,6 @@ export function createWinttyEnvironment(services,L,state){
         if(t==='char'&&typeof value==='number'){
             dv().setInt8(address(p),value);
             return value<<24>>24;
-        }
-        if(t==='short'&&typeof value==='number'){
-            dv().setInt16(address(p),value,true);
-            return value<<16>>16;
         }
         t=canonical(t);
         if(t.includes('(')){dv().setBigUint64(address(p),raw(value),true);return raw(value);}
@@ -116,8 +111,9 @@ export function createWinttyEnvironment(services,L,state){
     }
     C.ptrAdd=(p,count,t)=>{
         if (Number.isSafeInteger(p) && p >= 0 && Number.isSafeInteger(count)) {
-            const offset = count * size(t), at = p + offset;
-            if (Number.isSafeInteger(offset) && Number.isSafeInteger(at) && at >= 0) {
+            // With both endpoints in the safe nonnegative range, their difference fits too.
+            const at = p + count * size(t);
+            if (Number.isSafeInteger(at) && at >= 0) {
                 if (!at) return 0;
                 const type = canonical(t);
                 return schema.records[type] ? record(at,type) : at;

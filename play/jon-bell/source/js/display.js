@@ -2624,7 +2624,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
      * including the hand-modelled IBM/DEC sets and SYMBOLS overrides. */
     const rogueOverride = rogue_graphics() && (gs.symset?.[1]?.name
         || game.go?.ov_rogue_syms?.some(sym => sym !== 0));
-    // Extension slide frames pass resolved=true (arguments[14]) to skip remapping.
+    // Extension slide frames pass resolved=true to skip remapping.
     if (!resolved) {
     if (isWarning || cmapOverride || rogueOverride || ((generic_symset() || (!rogue_graphics()
         && (cls === GLYPHCLS_SWALLOW || cls === GLYPHCLS_UNEXPLORED
@@ -4517,7 +4517,7 @@ export function see_monsters() {
     for (let mon = game.fmon; mon; mon = mon.nmon) {
         if (_see_monsters_DEADMONSTER(mon) || NH.PARKEDMONSTER(mon))
             continue;
-        if ((mon.mstate | 0) & 0x100 /* MON_STILL_ARRIVING */)
+        if ((mon.mstate | 0) & 0x100 /* C monst.h: MON_STILL_ARRIVING */)
             continue;
         newsym(mon.mx, mon.my);
         if (mon.wormno)
@@ -8497,8 +8497,10 @@ export function _statusRows3(pinnedRow) {
      * row-3 layout again: its snapshot already holds that physical row. */
     if (pinnedRow != null) return [row1, row2, pinnedRow];
     const extras = _statusExtras(true);
-    if (extras.length || _painted_version_text())
-        return [row1, row2, _statusRow3(p, row1, row2, extras)];
+    if (extras.length || _painted_version_text()) {
+        const row3Order = ['desc', 'time', 'weapon', 'armor', 'terrain', 'conditions', 'version'];
+        return [row1, row2, _statusRow3(p, row1, row2, extras, row3Order)];
+    }
     /* With no equipment/terrain/version fields, retain the ordinary width
      * fitting after indenting the condition field. */
     const front = `${p.desc}${p.time}`;
@@ -8518,7 +8520,7 @@ function _shrinkConds(s, level) {
         s = s.replace(new RegExp(` ${names[0]}(?= |$)`), ` ${names[level]}`);
     return s;
 }
-function _statusRow3(p, row1, row2, extras) {
+function _statusRow3(p, row1, row2, extras, row3Order) {
     const seq = game._botlPaintSeq | 0;
     const st = game._st3 ||= { fields: {}, row: '', seq: -1 };
     const reset = st.seq !== seq && !!game.disp?.botlx;
@@ -8537,10 +8539,9 @@ function _statusRow3(p, row1, row2, extras) {
         if (fitLen(desc, conds) > 79)
             desc = desc.replace(/^(?:Dlvl|Tutorial):/, 'Dl:');
     }
-    const optional = (fieldId) => extras.filter(([id]) => id === fieldId);
-    const row3Fields = [['desc', desc], ['time', p.time],
-        ...optional('weapon'), ...optional('armor'), ...optional('terrain'),
-        ['conditions', conds], ...vers];
+    const shown = new Map([['desc', desc], ['time', p.time], ...extras,
+        ['conditions', conds], ...vers]);
+    const row3Fields = row3Order.filter((id) => shown.has(id)).map((id) => [id, shown.get(id)]);
     const signature = JSON.stringify([row1, row2, row3Fields]);
     if (signature === st.signature && !reset) { st.seq = seq; return st.row; }
     const force = reset || !st.signature;
@@ -8613,8 +8614,7 @@ function _statusRow3(p, row1, row2, extras) {
     }
     // Indented conditions can extend past the nominal end of the last field.
     // Erase stale characters when the painted part of the row shrinks.
-    if (!st.finalx || finalx < st.finalx)
-        row = row.slice(0, finalx);
+    if (!st.finalx || finalx < st.finalx) row = row.slice(0, finalx);
     st.finalx = finalx;
     st.seq = seq;
     st.signature = signature;
@@ -9007,8 +9007,8 @@ const _COND_SPELL = [
 let _fitMemo = null; /* repeated identical renders of one frame must not re-run the shrink state */
 stateRoot(() => [_dlvlField, _encSpace, _encCapLast, _fitMemo],
     saved => { [_dlvlField, _encSpace, _encCapLast, _fitMemo] = saved; });
-export function fit_status_line_width(s, width = 79) {
-    _fitTail = arguments[2] || '';
+export function fit_status_line_width(s, width = 79, tail = '') {
+    _fitTail = tail;
     /* wintty.c:4591-4626,4995: fitting belongs to a status paint. A deferred
      * more() can display an older paint after the next bot() has changed the
      * BL_CAP shrink blank; retain the fitted text with that paint's snapshot. */
@@ -10293,10 +10293,10 @@ function _buildScreenOutput() {
     output += _toplStr(game._pending_message || game._topl_sticky || '') + '\n';
     // Rows 1-21: map (rendered with DEC + ANSI, per-row SO/SI)
     /* wintty.c:3814 — with 3 status rows the map window loses its last row. */
+    const _rows3 = _threeStatusLines();
     /* `_map_blanked`: read_wizkit()'s raw_printf/wait_synch (files.c:2487) left
      * the physical terminal blank; only flushed glyph changes and docorner()
      * repaint cells until the next docrt. */
-    const _rows3 = _threeStatusLines();
     for (let y = 0; y < (_rows3 ? ROWNO - 1 : ROWNO); y++) {
         output += render_map_row(y) + '\n';
     }
@@ -17984,10 +17984,10 @@ export function redraw_map(cursor_on_u) {
 const S_sw_tl = 88, S_sw_tc = 89, S_sw_tr = 90, S_sw_ml = 91, S_sw_mr = 92,
     S_sw_bl = 93, S_sw_bc = 94, S_sw_br = 95;
 /* `shown` is the species whose glyph is drawn; a Livesnap import names the one its record holds. */
-function _show_swallow_sym(x, y, sym, mndx) {
+function _show_swallow_sym(x, y, sym, mndx, importedMndx) {
     if (!isok(x, y))
         return;
-    const shown = arguments[4] ?? (_hallucinating_dsp()
+    const shown = importedMndx ?? (_hallucinating_dsp()
         ? rn2_on_display_rng(MON_MCOLOR.length)
         : mndx);
     /* display.c:2866-2869: has_rogue_color -> NO_COLOR, else mon_color(offset >> 3) */

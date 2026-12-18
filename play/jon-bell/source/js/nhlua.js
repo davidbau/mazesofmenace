@@ -324,14 +324,20 @@ export function get_table_mapchr_opt(args, name, defval) {
 }
 
 export function get_table_boolean_opt(args, name, defval) {
-    const value = args.get(name);
-    if (value == null) return defval;
-    if (typeof value === 'boolean') return value ? 1 : 0;
-    if (value === 0 || value === 1) return value;
-    if (typeof value === 'string') {
-        const word = value.toLowerCase();
-        if (['true', 'yes'].includes(word)) return 1;
-        if (['false', 'no'].includes(word)) return 0;
+    const v = args.get(name);
+    if (v == null) return defval;
+    const t = typeof v;
+    if (t === 'boolean') return v ? 1 : 0;
+    if (t === 'number') {
+        const n = Number(v);
+        if (n === 0 || n === 1) return n;
+        throw new Error('Expected a boolean');
+    }
+    if (t === 'string') {
+        const s = String(v).toLowerCase();
+        if (s === 'true' || s === 'yes') return 1;
+        if (s === 'false' || s === 'no') return 0;
+        throw new Error('Expected a boolean');
     }
     throw new Error('Expected a boolean');
 }

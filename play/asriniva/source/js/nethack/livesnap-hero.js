@@ -1,12 +1,13 @@
-import { transferAppearance, typeIndex, typeKey } from './livesnap-entities.js';
+import { transferAppearance, index, label, typeIndex, typeKey } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
-import { roomIndex, recordViews, defs, distinct, coord, scalars, gameGlobals, writeNumber, invalidState, enums, enumKey, enumIndex, transferLevel } from './livesnap-state.js';
+import { refId, entityLink, lookup, roomIndex, recordViews, defs, distinct, coord, scalars, gameGlobals, writeNumber, invalidState, enums, enumKey, enumIndex, transferLevel } from './livesnap-state.js';
 
-const attributes = ['strength', 'intelligence', 'wisdom', 'dexterity', 'constitution', 'charisma'];
+// The pinned v1 schema lists these in native A_STR through A_CHA order.
+const attributes = defs.attributes.required;
 export const hungerCategories = defs.hungerState.properties.category.enum;
 const traps = defs.heroTrapState.properties.kind.enum;
 export function transferHero(environment, saved, entities, suspended) {
-    const { ctypes, memory, requireGlobal } = environment;
+    const { memory, requireGlobal } = environment;
     const views = recordViews(environment);
     const global = gameGlobals(environment);
     const u = suspended ? views.record('struct you',environment.address(suspended.gmst_ubak)) : global('u');
@@ -23,16 +24,13 @@ export function transferHero(environment, saved, entities, suspended) {
             for (let i=0;i<c.length;i++) writeNumber(c, i, out[key][i], key);
         } else out[key]=Array.from({length:c.length},(_,i)=>Number(c[i]));
     }
-    function choice(c,field,out,key,values) {
-        if (writing) {
-            const index = values.indexOf(out[key]);
-            if(index<0) throw Error('Unknown '+key+' '+out[key]);
-            c[field]=index;
-        } else out[key]=values[c[field]];
+    function choice(field,out,key,values) {
+        if(writing)u[field]=index(values,out[key]);
+        else out[key]=label(values,u[field]);
     }
-    function species(c,field,out,key,optional=false) {
-        if(writing)c[field]=out[key] ? typeIndex(environment,'monster',out[key]) : -1;
-        else if(!optional || c[field]>=0)out[key]=typeKey(environment,'monster',c[field]);
+    function species(field,out,key,optional=false) {
+        if(writing)u[field]=out[key] ? typeIndex(environment,'monster',out[key]) : -1;
+        else if(!optional || u[field]>=0)out[key]=typeKey(environment,'monster',u[field]);
     }
     function level(c,key) {
         transferLevel(environment,c,hero,key,writing);
@@ -63,29 +61,31 @@ export function transferHero(environment, saved, entities, suspended) {
     group('combatBonuses',u,'toHit:uhitinc damage:udaminc armorClass:uac spellProtection:uspellprot spellProtectionInterval:uspmtime spellProtectionRemaining:usptime');
     group('prayer',u,'blessing:ublessed blessingCooldown:ublesscnt godAnger:ugangr artifactGifts:ugifts demigodTurns:udg_cnt invulnerable:?uinvulnerable');
     const hs=group('hunger',u,'nutrition:uhunger');
-    choice(u,'uhs',hs,'category',hungerCategories);
+    choice('uhs',hs,'category',hungerCategories);
     const align=group('alignment',u.ualign,'record abuse');
     for(const [key,c,field] of [['type',u.ualign,'type'],['baseCurrent',u.ualignbase,0],['baseOriginal',u.ualignbase,1]]) {
         if(writing)c[field]=enumIndex('alignment',align[key]);else align[key]=enumKey('alignment',c[field]);
     }
-    choice(u,'uhandedness',hero,'handedness',['right-handed','left-handed']);
+    choice('uhandedness',hero,'handedness',['right-handed','left-handed']);
     group('roleplay',u.uroleplay,'blind:?blind nudist:?nudist deaf:?deaf pauper:?pauper rerollEnabled:?reroll bonesFilesLoaded:numbones rerollsUsed:numrerolls');
     group('conduct',u.uconduct,'animalFood:unvegetarian animalProduct:unvegan food gnostic weaponHits:weaphit kills:killer literate objectPolymorphs:polypiles selfPolymorphs:polyselfs wishes artifactWishes:wisharti historicElbereth:hf_reserved1 sokobanCheats:sokocheat petsObtained:pets reserved1 reserved2 reserved3 reserved4');
     group('events',u.uevent,'minorOracle:?minor_oracle majorOracle:?major_oracle readTribute:?read_tribute questCalled:?qcalled questExpelled:?qexpelled questCompleted:?qcompleted castleTuneKnowledge:uheard_tune openedCastleDrawbridge:?uopened_dbridge invoked:?invoked enteredGehennom:?gehennom_entered handOfElbereth:uhand_of_elbereth demigod:?udemigod vibratingSquare:?uvibrated ascended:?ascended amuletWish:?amulet_wish');
     group('possessions',u.uhave,'amulet:?amulet bell:?bell book:?book candelabrum:?menorah questArtifact:?questart');
     const pol=group('polymorph',u,'currentHp:mh maximumHp:mhmax remainingTurns:mtimedone');
-    species(u,'umonster',pol,'baseSpecies');species(u,'umonnum',pol,'currentSpecies');
-    species(u,'mcham',pol,'chameleonBaseSpecies',true);species(u,'ulycn',hero,'lycanthropeSpecies',true);
-    species(u,'ugrave_arise',hero,'graveAriseSpecies',true);
-    choice(u,'mfemale',pol,'savedHumanGender',['male','female']);
+    species('umonster',pol,'baseSpecies');species('umonnum',pol,'currentSpecies');
+    species('mcham',pol,'chameleonBaseSpecies',true);species('ulycn',hero,'lycanthropeSpecies',true);
+    species('ugrave_arise',hero,'graveAriseSpecies',true);
+    choice('mfemale',pol,'savedHumanGender',['male','female']);
     hero.attributes ??= {}; pol.savedHumanCurrentAttributes ??= {}; pol.savedHumanMaximumAttributes ??= {};
     for(const [i,key] of attributes.entries()){
         const values=hero.attributes[key] ??= {};
-        for(const [name,field] of Object.entries({current:'acurr',maximum:'amax',bonus:'abon',exercise:'aexe',temporary:'atemp',temporaryTimeout:'atime'})){
-            if(writing)writeNumber(u[field].a, i, values[name], name);else values[name]=u[field].a[i];
-        }
-        for(const [name,field] of [['savedHumanCurrentAttributes','macurr'],['savedHumanMaximumAttributes','mamax']]){
-            if(writing)writeNumber(u[field].a, i, pol[name][key], name);else pol[name][key]=u[field].a[i];
+        // The human backup transposes the wire keys, but uses the same native arrays.
+        for(const [row,name,field] of [
+            [values,'current','acurr'],[values,'maximum','amax'],[values,'bonus','abon'],
+            [values,'exercise','aexe'],[values,'temporary','atemp'],[values,'temporaryTimeout','atime'],
+            [pol.savedHumanCurrentAttributes,key,'macurr'],[pol.savedHumanMaximumAttributes,key,'mamax']]){
+            if(writing)writeNumber(u[field].a,i,row[name],name);
+            else row[name]=u[field].a[i];
         }
     }
     const properties=hero.properties ??= {};
@@ -105,7 +105,7 @@ export function transferHero(environment, saved, entities, suspended) {
         history.forEach((key, i) => u.skill_record[i] = enumIndex('skill', key));
     } else if(u.skills_advanced)skills.advancementHistory=Array.from({length:u.skills_advanced},(_,i)=>enumKey('skill',u.skill_record[i]));
     const t=group('trap',u,'remainingTurns:utrap');
-    if(!writing&&!u.utrap)t.kind='none';else choice(u,'utraptype',t,'kind',traps);
+    if(!writing&&!u.utrap)t.kind='none';else choice('utraptype',t,'kind',traps);
     group('riding',u,'gallopTurns:ugallop totalRidingTurns:$urideturns');
     group('swallowing',u,'active:?uswallow swallowedTurns:uswldtim');
     hero.rooms ??= {};
@@ -178,12 +178,9 @@ export function transferHero(environment, saved, entities, suspended) {
             // A suspended rider stays on the entry level, but the pony travels with the live hero.
             const part=suspended && key==='steed' ? 'level:'+environment.resolve('ledger_no')(global('u').uz.address)
                 : pool==='monsters'||node.where===1?hero.level:'';
-            target[key]={$ref:part+'#/entities/'+pool+'/'+id};
+            target[key]=entityLink(pool,id,part);
         }
-        if(!writing||!target[key])return 0;
-        const id=target[key].$ref.split('/').at(-1),resolved=entities?.[pool].get(id);
-        if(!resolved)throw Error('Missing hero reference '+id);
-        return resolved;
+        return writing && target[key] ? lookup(entities?.[pool],refId(target[key])) : 0;
     }
     for(const [target,key,field] of [[hero.riding,'steed','usteed'],[hero.swallowing,'stuckTo','ustuck']]){
         const node=entityRef(target,key,u[field],'monsters');

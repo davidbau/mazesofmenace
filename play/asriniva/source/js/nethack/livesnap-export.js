@@ -9,7 +9,7 @@ import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
 import { levelAddress, readEntities } from './livesnap-entities.js';
-import { snap, delayedShapeChanges,gameGlobals,readRng } from './livesnap-state.js';
+import { refId, snap, delayedShapeChanges,gameGlobals,readRng } from './livesnap-state.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
@@ -173,13 +173,13 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
             const rows=part.entities[kind];
             for(let row of Object.values(rows??{})){
                 if(kind==='objects')collect(row.extra.attachedMonster);
-                const ref=row.leashedMonster?.$ref ?? row.attachment?.monster?.$ref;
-                const id=ref?.split('/').at(-1) ?? row.extensions?.[snap.absentMonster]?.monster;
+                const ref=row.leashedMonster ?? row.attachment?.monster;
+                const id=refId(ref) ?? row.extensions?.[snap.absentMonster]?.monster;
                 if(id){
                     const owner=all.find(p=>p.entities.monsters?.[id]);
                     const target=owner && (owner===part?'':owner.partId)+'#/entities/monsters/'+id;
                     // The monster may have moved independently of a cached level.
-                    if(target!==ref){
+                    if(target!==ref?.$ref){
                         entities??={...part.entities};
                         if(entities[kind]===rows)entities[kind]={...rows};
                         row=entities[kind][row.id]=structuredClone(row);

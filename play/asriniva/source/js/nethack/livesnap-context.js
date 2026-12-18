@@ -1,6 +1,6 @@
 import { commandName, commandLookup } from './livesnap-options.js';
-import { snap, onMap, transferLevel, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumIndex, enumKey, enums, gameGlobals } from './livesnap-state.js';
-import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
+import { refId, entityLink, lookup, snap, onMap, transferLevel, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumKey, gameGlobals } from './livesnap-state.js';
+import { traitMask, traitKeys, nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
 
 function travelCursorFromHistory(context, history, env, move, presentation) {
@@ -75,13 +75,16 @@ function terrainDefaults(dungeon,level,G) {
 }
 
 const id=value=>value?Number(value.split(':').at(-1)):0;
+const contextGlobals={
+    gb:'lastBoulderPushMessageMove:$bldrpushtime',
+    gn:'lastMonsterCombatNoiseMove:$noisetime',
+    gw:'lastWarningWailMove:$wailmsg',
+    gf:'lastShopkeeperFollowMessageMove:$followmsg lastMonsterCombatNoiseWasFar:?far_noise',
+    gd:'lastMonsterCorpseDestroyed:?disintegested',
+    iflags:'deferredDecorPending:?defer_decor'
+};
 function transferContextFields(env,G,c,s,writing) {
-    scalars(G('gb'),s,'lastBoulderPushMessageMove:$bldrpushtime',writing);
-    scalars(G('gn'),s,'lastMonsterCombatNoiseMove:$noisetime',writing);
-    scalars(G('gw'),s,'lastWarningWailMove:$wailmsg',writing);
-    scalars(G('gf'),s,'lastShopkeeperFollowMessageMove:$followmsg lastMonsterCombatNoiseWasFar:?far_noise',writing);
-    scalars(G('gd'),s,'lastMonsterCorpseDestroyed:?disintegested',writing);
-    scalars(G('iflags'),s,'deferredDecorPending:?defer_decor',writing);
+    for(const [global,fields] of Object.entries(contextGlobals)) scalars(G(global),s,fields,writing);
     const b=G('gb');
     transferLevel(env,c.digging.level,s.digging,'level',writing);
     coord(writing,c.digging.pos,s.digging,'position');
@@ -96,11 +99,10 @@ function transferContextFields(env,G,c,s,writing) {
         if(writing)writeNumber(node,field,id(row[key]),key);
         else if(node[field])row[key]='object:'+node[field];
     }
-    for(const [node,field,key] of [[G('gd'),'did_nothing_flag','unsafeWaitWarningCount'],
-            [G('ga'),'already_found_flag','unsafeSearchWarningCount']]){
-        if(writing)writeNumber(node,field,s[key]??0,key);
-        else if(node[field])s[key]=node[field];
-    }
+    scalars(c,s,'runMode:run:commandRunMode',writing,true);
+    scalars(G('go'),s,'lastReportedBurden:oldcap:burden',writing,true);
+    scalars(G('gd'),s,'unsafeWaitWarningCount:did_nothing_flag',writing,true);
+    scalars(G('ga'),s,'unsafeSearchWarningCount:already_found_flag',writing,true);
     const a=c.achieveo, tracking=s.achievementTracking;
     scalars(a,tracking,'minetownReached:?minetn_reached',writing);
     for(const [key,field,type] of [['mines','mines_prize_oid','mines_prize_otyp'],['sokoban','soko_prize_oid','soko_prize_otyp'],
@@ -116,10 +118,10 @@ function transferContextFields(env,G,c,s,writing) {
         }
     }
     for(const [key,field] of [['objectTraits','obj'],['polymorphedTraits','polyd']]){
-        if(writing)c.warntype[field]=(s.warningTarget[key]??[]).reduce((mask,k)=>mask|BigInt(enumIndex('migrationTrait',k)),0n);
-        else{
-            const traits=enums.migrationTrait.filter(row=>c.warntype[field]&BigInt(row.cValue));
-            if(traits.length)s.warningTarget[key]=traits.map(row=>row.key);
+        if(writing)c.warntype[field]=BigInt(traitMask(s.warningTarget[key]));
+        else {
+            const traits=traitKeys(Number(BigInt.asUintN(32,c.warntype[field])));
+            if(traits.length)s.warningTarget[key]=traits;
         }
     }
     scalars(c,s,'wizardCount:no_of_wizards mysteriousForceCounter:mysteryforce randomizedEscapeIntroducer:rndencode warningLevel:warnlevel '
@@ -165,9 +167,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
         target.monsterAlignmentCacheMove=String(cached);
         if(selection.lev)target.monsterAlignmentCacheSpecialLevel='level:'+env.resolve('ledger_no')(selection.lev.dlevel.address);
     }
-    if(G('go').oldcap)out.lastReportedBurden=enumKey('burden',G('go').oldcap);
     if(env.savedMealHunger!==null)out.savedMealHungerCategory=hungerCategories[env.savedMealHunger];
-    if(c.run)out.runMode=enumKey('commandRunMode',c.run);
     if(c.current_fruit)out.currentFruit='fruit:'+c.current_fruit;
     if(c.startingpet_mid){
         out.startingPet='monster:'+c.startingpet_mid;
@@ -195,22 +195,17 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
         const group=kind+'s', id=kind+':'+(node?node[kind==='object'?'o_id':'m_id']:savedId);
         const scope=node ? (globalEntities?.[group]?.[id]?'':activeLevel)
             : env.livesnapLevels?.values().find(level=>level.levelId!==activeLevel && level.entities?.[group]?.[id])?.levelId;
-        if(scope!=null)row[field]={$ref:scope+'#/entities/'+group+'/'+id};
+        if(scope!=null)row[field]=entityLink(group,id,scope);
     }
     if(c.warntype.species)out.warningTarget.species=typeKey(env,'monster',c.warntype.speciesidx);
     if(c.novel.count)out.novel.passageIndices=Array.from(c.novel.pasg).slice(0,c.novel.count);
-    const queue=env.repeatCommandEntries()?.slice()??[];
-    for(let p=G('gc').command_queue[1];p;p=p.next)queue.push(p);
-    if(queue.length)out.repeatCommand=queue.map(p=>{
-        switch(p.typ){
-            case 0:return {kind:'key',character:String.fromCharCode(p.key&255)};
-            case 1:return {kind:'command',command:commandName(env,env.address(p.ec_entry))};
-            case 2:return {kind:'direction',direction:{dx:p.dirx,dy:p.diry,dz:p.dirz}};
-            case 3:return {kind:'user input'};
-            case 4:return {kind:'integer',value:p.intval};
-            default:throw Error('Unknown repeat command entry '+p.typ);
-        }
-    });
+    let queue=env.repeatCommandEntries();
+    // Peeking materializes the entire queue as native nodes until cmdq_clear.
+    if(!queue){
+        queue=[];
+        for(let p=G('gc').command_queue[1];p;p=p.next)queue.push(p);
+    }
+    if(queue.length)out.repeatCommand=queue.map(entry=>repeatEntry(env,entry));
     // Base level generation resets these flags. Live module callbacks can reuse them.
     if(env.extensions?.installed?.identities.modules.length){
         const initialized=Boolean(env.memory.HEAPU8[env.requireGlobal('sp_lev.splev_init_present')]);
@@ -246,12 +241,7 @@ export function writeContext(env, global, entities, presentation) {
         if(!level)throw Error('Missing special level for monster alignment cache');
         selection.lev=level;
     }
-    const resolve=(group,ref)=>{
-        if(!ref)return 0;
-        const key=ref.$ref.split('/').at(-1),node=entities?.[group]?.get(key);
-        if(!node)throw Error('Missing '+key+' while installing command context');
-        return node;
-    };
+    const resolve=(group,ref)=>ref ? lookup(entities?.[group],refId(ref)) : 0;
     function liveObject(ref){
         const obj=resolve('objects',ref);
         if(obj.where===9)throw Error('Deleted object in Livesnap command context');
@@ -276,7 +266,7 @@ export function writeContext(env, global, entities, presentation) {
     lock.magic_key=Number(!!attempt?.magicKey);
     lock.picktyp=attempt?.method.kind==='picking'?typeIndex(env,'object',attempt.method.tool):
         Number(attempt?.method.force==='blade');
-    c.move=1;c.run=enumIndex('commandRunMode',s.runMode??'none');
+    c.move=1;
     c.current_fruit=id(s.currentFruit);c.startingpet_mid=id(s.startingPet);
     c.startingpet_typ=s.startingPetSpecies?typeIndex(env,'monster',s.startingPetSpecies):-1;
     if(s.jingle.includes('\0'))invalidState('jingle');
@@ -288,7 +278,7 @@ export function writeContext(env, global, entities, presentation) {
     env.memory.writeString(c.takeoff.disrobing.address,s.takeoff.verb);
     restoreTarget(c.victual,'piece',s.meal.object);
     const engr=c.engraving, e=s.engraving;
-    const bytes=nativeTextBytes(global,snap.stylusBytes,'engraving command bytes',e.text,engr.text.length) ?? encodeNativeText(e.text);
+    const bytes=nativeTextBytes(global,snap.stylusBytes,e.text,engr.text.length) ?? encodeNativeText(e.text);
     if(bytes.length>=engr.text.length)throw Error('Livesnap engraving text exceeds its native field');
     if(bytes.includes('\0') || e.nextCharacterIndex>bytes.length)invalidState('engraving text or cursor');
     env.memory.writeString(engr.text.address,bytes);engr.nextc=e.text?engr.text.address+e.nextCharacterIndex:0;
@@ -325,23 +315,25 @@ export function writeContext(env, global, entities, presentation) {
         const hero=G('u');
         [hero.tx,hero.ty]=s.rememberedTravelTarget;
     }
-    G('go').oldcap=enumIndex('burden',s.lastReportedBurden??'unencumbered');
-    const call=(name,...args)=>env.resolve(name)(...args);
-    call('cmdq_clear',1);
-    const lookup=commandLookup(env);
-    for(const entry of s.repeatCommand??[]){
-        switch(entry.kind){
-        case 'key':call('cmdq_add_key',1,entry.character.charCodeAt(0));break;
-        case 'direction':call('cmdq_add_dir',1,entry.direction.dx,entry.direction.dy,entry.direction.dz);break;
-        case 'user input':call('cmdq_add_userinput',1);break;
-        case 'integer':call('cmdq_add_int',1,entry.value);break;
-        case 'command':{
-            const addr=lookup(entry.command)?.at;
-            if(!addr)throw Error('Unknown repeat command '+entry.command);
-            // "name" and "call" share a function, but cmd_before receives the entry's name.
-            env.repeatCommandEntries().push({typ:1,ec_entry:addr});break;
-        }
-        default:throw Error('Unknown repeat-command kind '+entry.kind);
-        }
+    env.resolve('cmdq_clear')(1);
+    const queue=env.repeatCommandEntries(), command=commandLookup(env);
+    for(const entry of s.repeatCommand??[])queue.push(repeatEntry(env,entry,command));
+}
+
+// Native CMDQ order. A lookup converts validated wire entries to the command
+// adapter's private queue. Preserve the exact alias even for shared functions.
+const repeatKinds=['key','command','direction','user input','integer'];
+function repeatEntry(env,entry,lookup) {
+    const typ=lookup?repeatKinds.indexOf(entry.kind):entry.typ, kind=repeatKinds[typ];
+    switch(kind){
+    case 'key':return lookup ? {typ,key:entry.character.charCodeAt(0)<<24>>24}
+        : {kind,character:String.fromCharCode(entry.key&255)};
+    case 'command':return lookup ? {typ,ec_entry:lookup(entry.command)?.at??invalidState('repeat command')}
+        : {kind,command:commandName(env,env.address(entry.ec_entry))};
+    case 'direction':return lookup ? {typ,dirx:entry.direction.dx,diry:entry.direction.dy,dirz:entry.direction.dz}
+        : {kind,direction:{dx:entry.dirx,dy:entry.diry,dz:entry.dirz}};
+    case 'user input':return lookup ? {typ} : {kind};
+    case 'integer':return lookup ? {typ,intval:entry.value} : {kind,value:entry.intval};
+    default:invalidState('repeat command kind');
     }
 }

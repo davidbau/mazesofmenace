@@ -1813,8 +1813,7 @@ async function u_catch_thrown_obj(otmp) {
         - ((_Role_if_mu(PM_MONK_MU) || _Role_if_mu(PM_ROGUE_MU)) ? 20 : 0);
     const SLT_ENCUMBER = 1; /* hack.h */
 
-    if (!Unaware())
-    if (!Blind_mu() && !Confusion_mu() && !Stunned_mu() && !Fumbling_mu()
+    if (!Unaware() && !Blind_mu() && !Confusion_mu() && !Stunned_mu() && !Fumbling_mu()
         && (otmp.oclass | 0) !== VENOM_CLASS_MU
         && !nohands_mu(_hero_permonst_mu()) && freehand()
         && calc_capacity(otmp.owt | 0) <= SLT_ENCUMBER

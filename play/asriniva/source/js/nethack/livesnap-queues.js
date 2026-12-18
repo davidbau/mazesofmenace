@@ -1,4 +1,4 @@
-import { signed64, writeList, recordViews, snap, invalid, gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
+import { refId, entityLink, lookup, signed64, writeList, recordViews, snap, invalid, gameGlobals,enumKey,enumIndex,enums } from './livesnap-state.js';
 import lightAbi from './light-abi.json' with { type: 'json' };
 
 const maxTimerId = 0xffffffffffffffffn;
@@ -154,7 +154,6 @@ export function readQueues(env,levelId,data,levelOnly) {
         if(levelOnly||data.globalEntities[kind]?.[id])return '';
         throw Error('Missing owner of '+id);
     }
-    const ref=(part,kind,id)=>({$ref:part+'#/entities/'+kind+'/'+id});
     for(let p=G('gt').timer_base;p;p=p.next){
         const kind=enumKey('timerKind',p.kind), id='timer:'+p.tid;
         let target;
@@ -164,7 +163,7 @@ export function readQueues(env,levelId,data,levelOnly) {
         } else {
             const oid=objectId(p.arg.a_void),part=owner('objects',oid);
             if(levelOnly&&!part)continue;
-            target=ref(part,'objects',oid);
+            target=entityLink('objects',oid,part);
         }
         timers.push({id,kind,deadline:String(p.timeout),action:enumKey('timerAction',p.func_index),target});
     }
@@ -181,9 +180,9 @@ export function readQueues(env,levelId,data,levelOnly) {
         const part=actor?owner(kind,actor):'',id='light:'+(actor??'hero');
         if(levelOnly&&!part)continue;
         const pool=part?data.levelEntities:data.globalEntities;
-        (pool.lightSources??={})[id]={id,radius:p.range,...actor?{target:ref('',kind,actor)}:{heroAttached:true}};
+        (pool.lightSources??={})[id]={id,radius:p.range,...actor?{target:entityLink(kind,actor)}:{heroAttached:true}};
         if(part)(data.levelOrdering.lightSources??=[]).push(id);
-        lights.push(ref(part,'lightSources',id));
+        lights.push(entityLink('lightSources',id,part));
     }
     return {timers,lights};
 }
@@ -194,17 +193,14 @@ export function installQueues(env,global,level,actors,{timers,lights}) {
         p.tid=BigInt(t.id.slice(6));p.timeout=BigInt(t.deadline);p.kind=enumIndex('timerKind',t.kind);p.func_index=enumIndex('timerAction',t.action);
         if(t.kind==='level')p.arg.a_long=(BigInt(t.target.position[0])<<16n)|BigInt(t.target.position[1]);
         else {
-            const obj=actors.objects.get(t.target.$ref.split('/').at(-1));
-            if(!obj)throw Error('Missing target of '+t.id);
-            p.arg.a_void=obj.address;
+            p.arg.a_void=lookup(actors.objects,refId(t.target)).address;
         }
     });
     G('gl').light_base=writeList(views,'struct ls_t',lights,(p,ref)=>{
         const [scope,id]=ref.$ref.split('#/entities/lightSources/');
         const light=(scope?level:global).entities.lightSources[id];
         const mon=light.heroAttached||light.target.$ref.includes('/monsters/');
-        const actor=light.heroAttached?G('gy').youmonst:(mon?actors.monsters:actors.objects).get(light.target.$ref.split('/').at(-1));
-        if(!actor)throw Error('Missing target for '+id);
+        const actor=light.heroAttached?G('gy').youmonst:lookup(mon?actors.monsters:actors.objects,refId(light.target));
         p.type=mon?2:1;p.id.a_void=actor.address;p.range=light.radius;
         const coord=name=>env.ctypes.fieldAddress('struct ls_t',p.address,name);
         env.resolve(mon?'get_mon_location':'get_obj_location')(actor.address,coord('x'),coord('y'),0);

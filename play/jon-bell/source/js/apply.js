@@ -82,8 +82,8 @@ import { obj_extract_self as _objExtractSelf_useupf, bill_dummy_object, costly_a
 import { MKOBJ_OC_COLOR } from './mkobj_data.js'; // relocate-fns
 import { MKOBJ_OC_MAGIC, MKOBJ_OC_MATERIAL, MKOBJ_OC_SKILL } from './mkobj_erosion_meta.js'; // relocate-fns
 import { mkundead } from './mkroom.js'; // relocate-fns
-import { killed, see_monster_closeup, set_ustuck, wake_nearto, wakeup } from './mon.js';
-import * as Mon from './mon.js'; // relocate-fns
+import { killed, see_monster_closeup, set_ustuck, wake_nearto, wakeup } from './mon.js'; // relocate-fns
+import * as Mon from './mon.js';
 import { can_blow as can_blow_real, can_blnd, poly_when_stoned } from './mondata.js'; // relocate-fns
 import { accessible, closed_door, monflee } from './monmove.js'; // relocate-fns
 import { observe_object } from './o_init.js'; // relocate-fns

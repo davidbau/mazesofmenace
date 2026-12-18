@@ -1,9 +1,9 @@
 import { defsyms } from '../ported/drawing.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { signed64, recordViews, snap, defs, scalars, invalidState, enumKey, enumIndex, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { signed64, recordViews, snap, defs, scalars, invalidState, enums, gameGlobals, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
-import { optionLines, conditionRows } from './livesnap-options.js';
+import { optionLines, conditionRows, transferChoices } from './livesnap-options.js';
 import { attrs, patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
 import { prepareSymbolSet, transferSymbolOptions } from './livesnap-symbol-options.js';
 import { descriptionDrawing } from './map-descriptions.js';
@@ -206,24 +206,13 @@ function historySpelling(env,G,text,extension,line) {
     return bytes;
 }
 
-function transferHistoryCounters(env,G,h,writing) {
-    const hints=G('ga');
-    for(const [key,owner,field='value'] of [
-        ['returningWeaponMessageCooldownMove',env.enableMthrowu().context,'do_not_annoy'],
-        ['elementalSiegeMessageCooldownMove',env.enableMonsterLifecycle().siegeMessageMove],
-        ['lastCannibalismCheckMove',env.lastCannibalismCheckMove]
-    ]) {
-        if(writing)owner[field]=BigInt(h[key]??0);
-        else if(owner[field])h[key]=String(owner[field]);
-    }
-    for(const [key,owner,field] of [
-        ['autoSelectHintWithoutConfirmationCount',hints,'A_first_hint'],
-        ['autoSelectHintWithConfirmationCount',hints,'A_second_hint'],
-        ['warningArtifactVisibleMonsterCount',G('gw'),'warn_obj_cnt']
-    ]) {
-        if(writing)owner[field]=h[key]??0;
-        else if(owner[field])h[key]=owner[field];
-    }
+function transferHistoryFields(env,G,h,writing) {
+    scalars(env.enableMthrowu().context,h,'returningWeaponMessageCooldownMove:$do_not_annoy',writing,true);
+    scalars(env.enableMonsterLifecycle().siegeMessageMove,h,'elementalSiegeMessageCooldownMove:$value',writing,true);
+    scalars(env.lastCannibalismCheckMove,h,'lastCannibalismCheckMove:$value',writing,true);
+    scalars(G('ga'),h,'autoSelectHintWithoutConfirmationCount:A_first_hint autoSelectHintWithConfirmationCount:A_second_hint',writing,true);
+    scalars(G('iflags'),h,'lastMentionedDecor:prev_decor:terrain',writing,true);
+    scalars(G('gw'),h,'warningArtifactVisibleMonsterCount:warn_obj_cnt',writing,true);
 }
 
 export function readHistory(env, extensions = {}, screen) {
@@ -253,7 +242,7 @@ export function readHistory(env, extensions = {}, screen) {
     }))};
     const wishes=readWishHistory(env);
     if(wishes.length)out.wishHistory=wishes.map((bytes,i)=>historyText(bytes,i,snap.wishBytes));
-    transferHistoryCounters(env,G,out,false);
+    transferHistoryFields(env,G,out,false);
     if(env.memory.HEAPU8[G('gl').lua_ver.address])out.versionInformationInitialized=true;
     if(env.memory.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')])out.whatDoesIntroShown=true;
     if(oldest===cursor)out.oldestAtNextWrite=true;
@@ -266,7 +255,6 @@ export function readHistory(env, extensions = {}, screen) {
     if(prev)out.repeatSuppressionMessage=historyText(prev,'repeatSuppressionMessage');
     const i=G('iflags');
     if(i.last_msg)out.lastMessageKind=messageKinds[i.last_msg];
-    if(i.prev_decor)out.lastMentionedDecor=enumKey('terrain',i.prev_decor);
     if(G('gl').last_hider)out.lastHidingMonster='monster:'+G('gl').last_hider;
     if(G('gs').simple_options_help)out.simpleOptionsHelpEnabled=true;
     if(env.enableUhitm().context.cleave_clockwise)out.nextCleaverSweepDirection='clockwise';
@@ -400,20 +388,15 @@ export function writeDisplayFlags(env,i,presentation) {
 function transferDisplayFlags(env,i,d,map,writing,extensions){
     scalars(i,d,displayFlags,writing);
     scalars(i,map,mapFlags,writing);
-    function choice(row,key,field,codes){
-        const spec=(row===d?displayProperties:mapProperties)[key];
-        if(writing)i[field]=codes[spec.enum.indexOf(row[key]??spec.default)];
-        else {
-            const value=spec.enum[codes.indexOf(i[field])];
-            if(value!==spec.default)row[key]=value;
-        }
-    }
-    choice(d,'persistentInventoryMode','perminv_mode',[0,1,2,5,6,8]);
-    choice(d,'statusLines','wc2_statuslines',[2,3]);
-    choice(map,'coordinateDisplay','getpos_coords',[110,109,99,102,115]); // n m c f s
-    choice(map,'locationFilter','getloc_filter',[0,1,2]);
-    if(writing)i.wc2_petattr=attrs.indexOf(map.petHighlightAttribute??'inverse');
-    else if(i.wc2_petattr!==7)map.petHighlightAttribute=attrs[i.wc2_petattr];
+    transferChoices(writing,displayProperties,d,[
+        [i,'persistentInventoryMode','perminv_mode',[0,1,2,5,6,8]],
+        [i,'statusLines','wc2_statuslines',[2,3]]
+    ]);
+    transferChoices(writing,mapProperties,map,[
+        [i,'coordinateDisplay','getpos_coords','nmcfs'],
+        [i,'locationFilter','getloc_filter'],
+        [i,'petHighlightAttribute','wc2_petattr',mapProperties.petHighlightAttribute.enum.map(name=>attrs.indexOf(name))]
+    ]);
     transferStatusOptions(env,d,writing,extensions);
     transferMenuOptions(env,d,writing,extensions);
     if(writing)i.hilite_delta=BigInt(d.statusHighlightTurns??0);
@@ -437,7 +420,7 @@ export function writePresentation(env, presentation, global, writeSlot) {
         return raw ? String.fromCharCode(...raw) : historySpelling(env,G,text,extension,key==='pendingMessage'?visible:null);
     }
     writeWishHistory(env,(h.wishHistory??[]).map((text,i)=>historyBytes(text,i,snap.wishBytes)));
-    transferHistoryCounters(env,G,h,true);
+    transferHistoryFields(env,G,h,true);
     m.HEAPU8[env.requireGlobal('pager.whatDoesIntroShown')]=Number(h.whatDoesIntroShown ?? false);
     env.enableUhitm().context.cleave_clockwise=Number(h.nextCleaverSweepDirection==='clockwise');
     const cap=Number(w.rows), ring=h.messages??[];
@@ -476,7 +459,6 @@ export function writePresentation(env, presentation, global, writeSlot) {
     }
     const i=G('iflags');
     i.last_msg=messageKinds.indexOf(h.lastMessageKind??'none');
-    i.prev_decor=enumIndex('terrain',h.lastMentionedDecor??'stone');
     G('gl').last_hider=h.lastHidingMonster?Number(h.lastHidingMonster.slice(8)):0;
     G('gs').simple_options_help=Number(!!h.simpleOptionsHelpEnabled);
     const d=presentation?.displayOptions??{};

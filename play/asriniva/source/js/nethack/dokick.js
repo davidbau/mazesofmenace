@@ -46,6 +46,7 @@ export function enableDokick(environment, layouts) {
         size: transport.ulong
     };
     const local = Object.create(services);
+    local.extensionMonster = index => environment.extensionTypes?.find('monster', index);
     validateServiceCoercions('DOKICK', abi.calls, publicFunctions.functions, coerce);
     for (const [name, row] of Object.entries(abi.calls)) {
         const ret = row.prototype.slice(0, row.prototype.indexOf('(')).trim();

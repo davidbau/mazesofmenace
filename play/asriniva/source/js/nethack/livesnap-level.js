@@ -1,6 +1,6 @@
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
-import { roomIndex, writeList, recordViews, snap, engravingTypes, defs, scalars, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, gameGlobals, nativeLevel } from './livesnap-state.js';
+import { roomIndex, writeList, recordViews, snap, engravingTypes, defs, scalars, coord, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, gameGlobals, nativeLevel } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 
 const visibleTextKeys = ['actualText','rememberedText','pristineText'];
@@ -101,16 +101,14 @@ export function writeSavedTerrain(state){
 
 const orientedTerrain=typ=>(typ>=1&&typ<=12)||typ===14||typ===19||typ===22||typ===23||typ===34;
 
-const mapColumns=grid=>Array.from({length:80},(_,x)=>grid[x]);
-
 const unexplored=glyphRecord(-1),unexploredNumber=glyphNumber(unexplored);
 
 // Supply a wire map to restore it. Without one, export the native cells.
-export function transferMap(level,lastSeen,map) {
+export function transferMap(level,seen,map) {
     const width=80,height=21,count=width*height;
     const {columns,memory}=map??{columns:{},memory:{}};
     const keys=map&&Object.keys(columns).filter(key=>terrainFields.has(key));
-    const tiles=mapColumns(level.locations),seen=mapColumns(lastSeen);
+    const tiles=level.locations;
     let i=0;
     const val=(key,zero)=>columns[key]?.[i]??zero;
     function column(key,value,zero,group=columns){
@@ -209,6 +207,20 @@ export function writeCemetery(env,entries,extensions,id){
     });
 }
 
+// The native launch union has a different meaning for each trap kind.
+function transferTrapData(p,row,writing) {
+    scalars(p,row,trapFields,writing);
+    const {type}=row;
+    if(type==='teleportation trap'){
+        if(writing && !row.destinationPosition)p.launch.x=p.launch.y=-1;
+        else if(writing || p.launch.x>=0)coord(writing,p.launch,row,'destinationPosition');
+    } else if(type==='rolling boulder trap'){
+        coord(writing,p.launch,row,'launchPosition');
+        coord(writing,p.vl.v_launch2,row,'secondaryLaunchPosition');
+    } else if(type==='pit'||type==='spiked pit')scalars(p.vl,row,'adjacentPitMask:v_conjoined',writing,true);
+    else if(type==='squeaky board')scalars(p.vl,row,'noteIndex:v_tnote',writing,true);
+}
+
 export function writeLevelFeatures(env,wire) {
     const G=gameGlobals(env),views=recordViews(env),level=G('svl').level;
     scalars(level.flags,wire.flags,levelFields,true);
@@ -227,7 +239,6 @@ export function writeLevelFeatures(env,wire) {
     G('gf').ftrap=writeList(views,'struct trap',wire.ordering.traps,(p,id)=>{
         const row=wire.entities.traps[id];
         [p.tx,p.ty]=row.position;p.ttyp=enumIndex('trap',row.type);
-        scalars(p,row,trapFields,true);
         if(row.destinationLevel)[p.dst.dnum,p.dst.dlevel]=nativeLevel(env,row.destinationLevel);
         else if(row.type==='magic portal'){
             // A floating branch still carries its original depth for monster migration.
@@ -236,13 +247,7 @@ export function writeLevelFeatures(env,wire) {
                 if(b.end1.dnum===G('svn').n_dgns && b.end2.dnum===d && b.end2.dlevel===n)
                     [p.dst.dnum,p.dst.dlevel]=[b.end1.dnum,b.end1.dlevel];
         }
-        if(row.type==='teleportation trap')[p.launch.x,p.launch.y]=row.destinationPosition??[-1,-1];
-        if(row.type==='rolling boulder trap'){
-            [p.launch.x,p.launch.y]=row.launchPosition;
-            [p.vl.v_launch2.x,p.vl.v_launch2.y]=row.secondaryLaunchPosition;
-        }
-        if(row.adjacentPitMask)p.vl.v_conjoined=row.adjacentPitMask;
-        if(row.noteIndex)p.vl.v_tnote=row.noteIndex;
+        transferTrapData(p,row,true);
     },'ntrap');
     let head=0;
     for(const id of (wire.ordering.engravings??[]).toReversed()){
@@ -300,27 +305,26 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
             originalTerrain:readSavedTerrain(p.typ,p.flags),
         });
     }
+    // The three position-keyed feature lists use native traversal order.
+    function feature(kind,x,y) {
+        const id=kind+':'+x+':'+y, list=kind+'s';
+        const row={id,position:[x,y]};
+        (entities[list]??={})[id]=row;
+        (ordering[list]??=[]).push(id);
+        return row;
+    }
     for(let p=G('gf').ftrap;p;p=p.ntrap){
-        const id='trap:'+p.tx+':'+p.ty,type=enumKey('trap',p.ttyp);
-        const trap={id,position:[p.tx,p.ty],type};
-        scalars(p,trap,trapFields,false);
+        const trap=feature('trap',p.tx,p.ty),type=enumKey('trap',p.ttyp);
+        trap.type=type;
+        transferTrapData(p,trap,false);
         if (['level teleporter','magic portal','trap door','hole'].includes(type) && p.dst.dlevel>0
             && p.dst.dnum>=0 && p.dst.dnum<G('svn').n_dgns)
             trap.destinationLevel='level:'+env.resolve('ledger_no')(p.dst.address);
-        if(type==='teleportation trap'&&p.launch.x>=0)trap.destinationPosition=[p.launch.x,p.launch.y];
-        if(type==='rolling boulder trap'){
-            trap.launchPosition=[p.launch.x,p.launch.y];
-            trap.secondaryLaunchPosition=[p.vl.v_launch2.x,p.vl.v_launch2.y];
-        }
-        if((type==='pit'||type==='spiked pit')&&p.vl.v_conjoined)trap.adjacentPitMask=p.vl.v_conjoined;
-        if(type==='squeaky board'&&p.vl.v_tnote)trap.noteIndex=p.vl.v_tnote;
-        (entities.traps??={})[id]=trap;
-        (ordering.traps??=[]).push(id);
     }
     const engrAddr=Number(env.memory.view.getBigUint64(env.requireGlobal('head_engr'),true));
     for(let p=V.record('struct engr',engrAddr);p;p=p.nxt_engr){
-        const id='engraving:'+p.engr_x+':'+p.engr_y;
-        const row={id,position:[p.engr_x,p.engr_y],type:engravingTypes[p.engr_type]};
+        const row=feature('engraving',p.engr_x,p.engr_y);
+        row.type=engravingTypes[p.engr_type];
         const base=p.address+env.ctypes.size('struct engr');
         for(const [i,key] of visibleTextKeys.entries()){
             const raw=env.memory.readString(p.engr_txt[i]);
@@ -331,15 +335,11 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
             }
         }
         scalars(p,row,engravingFields,false);
-        (entities.engravings??={})[id]=row;
-        (ordering.engravings??=[]).push(id);
     }
     for(let p=G('gs').stairs;p;p=p.next){
-        const id='stair:'+p.sx+':'+p.sy;
-        const stair={id,position:[p.sx,p.sy],destinationLevel:'level:'+env.resolve('ledger_no')(p.tolev.address)};
+        const stair=feature('stair',p.sx,p.sy);
+        stair.destinationLevel='level:'+env.resolve('ledger_no')(p.tolev.address);
         scalars(p,stair,stairFields,false);
-        (entities.stairs??={})[id]=stair;
-        (ordering.stairs??=[]).push(id);
     }
     const exclusions=[];
     for(let p=G('sve').exclusion_zones;p;p=p.next)exclusions.push({type:exclusionTypes[p.zonetype],rectangle:rect(p)});

@@ -208,7 +208,7 @@ import { t_at, fill_pit, deltrap, maketrap } from './trap.js';
 import { goodpos } from './teleport.js';
 import { mon_knows_traps, mon_learns_traps } from './mondata.js';
 import { m_carrying, linedup } from './mthrowu.js';
-import { extract_from_minvent, update_mon_extrinsics } from './worn.js';
+import { mon_adjust_speed, m_dowear, extract_from_minvent, update_mon_extrinsics as update_mon_extrinsics_md } from './worn.js';
 /* prop.h-adjacent: trap.c's ALL_TRAPS sentinel for mon_learns_traps (const.js:2270). */
 import { ALL_TRAPS } from './const.js';
 import { thiefdead } from './steal.js';
@@ -6202,14 +6202,14 @@ export async function mdrop_obj_md(mon, obj, verbosely) {
         await pline_mon(mon, "%s drops %s.", Monnam(mon), obj_name);
     /* C steal.c:837-843.  obj_no_longer_held(obj) is done by place_object(),
      * as C's own comment at steal.c:834 says. */
-    const consumedByFloorEffects = await flooreffects(obj, omx, omy, "fall");
-    if (!consumedByFloorEffects) {
+    const _floorConsumed = await flooreffects(obj, omx, omy, "fall");
+    if (!_floorConsumed) {
         await place_object(obj, omx, omy);
         await stackobj(obj);
     }
     // Remove worn effects even when lava has already burned up the item.
     if ((mon.mhp | 0) >= 1 && unwornmask)
-        await update_mon_extrinsics(mon, obj, false, true);
+        await update_mon_extrinsics_md(mon, obj, false, true);
 }
 
 /* C steal.c:874-899 relobj(mtmp, show, is_pet) — "release the objects the

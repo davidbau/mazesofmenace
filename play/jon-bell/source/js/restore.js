@@ -295,10 +295,10 @@ export async function getlev(lev, restoreFloor = null) {
     }
 
     const elapsed = (g.moves | 0) - (snap.omoves | 0);
-    const ghostly = !!(g.program_state?.reading_bonesfile);
 
     /* C restore.c:1176-1195: clear the worm occupancy grid, then place
      * segments from the chains restored for this level. */
+    const ghostly = !!(g.program_state?.reading_bonesfile);
     /* C restore.c:1177-1180 — the grid clear, ahead of the fmon loop. */
     worm_seg_clear_level();
     const grid = new Map();
@@ -548,11 +548,10 @@ async function restgamestate(state) {
      * restgamestate rebuilds cham and data.
      * Clear in place so restored light-source references retain its identity. */
     game.youmonst ||= {};
-    for (const field of Object.keys(game.youmonst)) {
-        const isMimicDisguise = field === 'm_ap_type' || field === 'mappearance';
-        if (!isMimicDisguise)
-            delete game.youmonst[field];
-    }
+    const mimicDisguise = ['m_ap_type', 'mappearance'];
+    for (const k of Object.keys(game.youmonst))
+        if (!mimicDisguise.includes(k))
+            delete game.youmonst[k];
     game.youmonst.cham = game.u.mcham;
     /* C restore.c:615-617: the saved birthday is local date text (save.c:288)
      * and mktime() re-reads it with the recording moment's tm_isdst (patch 001

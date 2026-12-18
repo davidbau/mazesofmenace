@@ -4,9 +4,11 @@
 // Each path starts at game; command state, the lock attempt and repeat
 // queue name their native owners explicitly.
 import * as Makemon from './makemon.js';
-import { bool, choice, constant, countedList, derived, dualSync, fields, flag, historic, int, int64,
-    levelId, linked, moduleObjectTypeByKey, monsterKey, monsterRef, nativeText, objectKey, objectRef,
-    orNull, orderedSet, point, record, same, species, text, vocabulary, withDefault,
+import {
+    bool, choice, constant, countedList, derived, dualSync, fieldsOf, flag, historic, int,
+    int64, levelId, linked, moduleObjectTypeByKey, monsterKey, monsterRef, nativeText, objectKey,
+    objectRef, orNull, orderedSet, point, record, recordOf, same, species, text, vocabulary,
+    withDefault,
 } from './livesnap_codecs.js';
 import { migrationTraits } from './livesnap_objects.js';
 import { HUNGER } from './livesnap_hero.js';
@@ -30,24 +32,15 @@ function prizeType(prefix, oid = prefix + '_oid') {
     };
 }
 /** lock.c xlock; picktyp is the unlocking tool's object type, or for #force 0 (a blunt weapon) or 1 (a blade). */
-const MAX_LOCK_ATTEMPT_USED_TURNS = 50;
-const lockAttemptUsedTurns = {
-    enc: value => value | 0,
-    dec: wire => {
-        const turns = int.dec(wire);
-        if (turns < 0 || turns > MAX_LOCK_ATTEMPT_USED_TURNS) throw new RangeError(`lockAttempt.usedTurns out of range 0..${MAX_LOCK_ATTEMPT_USED_TURNS}`);
-        return turns;
-    },
-};
 const lockAttempt = {
     enc: (xlock, ctx) => !xlock || !(xlock.box || xlock.door || xlock.usedtime) ? null : {
-        usedTurns: lockAttemptUsedTurns.enc(xlock.usedtime), successChance: xlock.chance | 0, magicKey: !!xlock.magic_key,
+        usedTurns: xlock.usedtime | 0, successChance: xlock.chance | 0, magicKey: !!xlock.magic_key,
         method: xlock.picktyp > 1 ? { kind: 'picking', tool: objectKey.enc(xlock.picktyp) }
         : { kind: 'forcing', force: xlock.picktyp ? 'blade' : 'blunt' },
         box: objectRef.enc(xlock.box, ctx), door: xlock.door ? point.enc(xlock.door) : null,
     },
     dec: (wire, ctx) => wire && {
-        usedtime: lockAttemptUsedTurns.dec(wire.usedTurns), chance: wire.successChance, magic_key: wire.magicKey,
+        usedtime: wire.usedTurns, chance: wire.successChance, magic_key: wire.magicKey,
         picktyp: wire.method.tool ? objectKey.dec(wire.method.tool) : Number(wire.method.force === 'blade'),
         box: objectRef.dec(wire.box ?? (wire.target?.kind === 'box' ? wire.target.object : null), ctx),
         door: (wire.door ?? (wire.target?.kind === 'door' ? wire.target.position : null)) && point.dec(wire.door ?? wire.target.position),
@@ -70,17 +63,12 @@ const repeatEntry = {
         intval: value, next: null,
     }),
 };
-const TIPS_SHOWN_ALLOWED_MASK = 15;
 const tipsShown = {
-    enc: tips => String(((tips ?? []).reduce((mask, shown, tip) => mask | (shown && 1 << tip), 0)) & TIPS_SHOWN_ALLOWED_MASK),
-    dec: wire => {
-        const bits = Number(wire);
-        if (bits & ~TIPS_SHOWN_ALLOWED_MASK) throw new RangeError(`tipsShown exceeds allowed mask ${TIPS_SHOWN_ALLOWED_MASK}`);
-        return Array.from({ length: 4 }, (_, tip) => !!(bits & 1 << tip));
-    },
+    enc: tips => String((tips ?? []).reduce((mask, shown, tip) => mask | (shown && 1 << tip), 0)),
+    dec: wire => Array.from({ length: 4 }, (_, tip) => !!(Number(wire) & 1 << tip)),
 };
 // Warning masks are native bitsets, but their portable ordered sets retain supplied order.
-const warningTraits = field => [field, orderedSet(migrationTraits, `_livesnapTraitOrder.${field}`)];
+const warningTraits = field => [field, orderedSet(migrationTraits, `_livesnapTraitOrder.${field}`), []];
 // A free end_turn hook can leave a transfer pending. The kit extension
 // carries the landing. Our private extensions retain its before/after text
 // and the fallback message clock for later paging. That clock is independent
@@ -94,12 +82,12 @@ export const resumableCommandWork = state => state.u.utotype || state.context.re
     || state.context.victual?.piece || state.context.tin?.tin || state.context.spbook?.book
     || state.xlock?.usedtime || state.context.takeoff?.mask
     || (state.context.digging?.effort && state.context.digging.level?.dlevel > 0);
-export const COMMAND_CONTEXT = fields({
+export const COMMAND_CONTEXT = fieldsOf(flag, {
     wizardCount: ["context.no_of_wizards", int],
-    runMode: ["context.run", vocabulary.commandRunMode],
-    startingPet: ["context.startingpet_mid", historic("monster")],
-    startingPetSpecies: ["context.startingpet_typ", species],
-    currentFruit: ["svc.context.current_fruit", historic('fruit')],
+    runMode: ["context.run", vocabulary.commandRunMode, "none"],
+    startingPet: ["context.startingpet_mid", historic("monster"), null],
+    startingPetSpecies: ["context.startingpet_typ", species, null],
+    currentFruit: ["svc.context.current_fruit", historic('fruit'), null],
     mysteriousForceCounter: ["context.mysteryforce", int],
     randomizedEscapeIntroducer: ["context.rndencode", int],
     warningLevel: ["context.warnlevel", int],
@@ -110,44 +98,44 @@ export const COMMAND_CONTEXT = fields({
     makeObjectTrapWarningCount: ["mkot_trap_warn_count", int],
     tipsShown: ["context.tips", tipsShown],
     jingle: ["context.jingle", text],
-    lockAttempt: ["xlock", lockAttempt],
-    digging: ["context.digging", record(fields({
+    lockAttempt: ["xlock", lockAttempt, null],
+    digging: ["context.digging", recordOf(flag, {
         effort: ["effort", int],
-        level: ["level", { enc: lev => lev?.dlevel > 0 ? levelId.enc(lev) : null, dec: levelId.dec }],
+        level: ["level", { enc: lev => lev?.dlevel > 0 ? levelId.enc(lev) : null, dec: levelId.dec }, null],
         position: ["pos", point],
         lastDigMove: ["lastdigtime", int64],
-        down: ["down", flag],
-        chewing: ["chew", flag],
-        warned: ["warned", flag],
-        quiet: ["quiet", flag]
-    }))],
-    tin: ["context.tin", record(fields({
-        object: ["tin", objectRef],
+        down: "down",
+        chewing: "chew",
+        warned: "warned",
+        quiet: "quiet"
+    })],
+    tin: ["context.tin", record({
+        object: ["tin", objectRef, null],
         usedTurns: ["usedtime", int],
         requiredTurns: ["reqtime", int]
-    }))],
-    spellbook: ["context.spbook", record(fields({
-        object: ["book", objectRef],
+    })],
+    spellbook: ["context.spbook", record({
+        object: ["book", objectRef, null],
         remainingDelay: ["delay", int]
-    }))],
-    takeoff: ["context.takeoff", record(fields({
+    })],
+    takeoff: ["context.takeoff", record({
         remainingMask: ["mask", int64],
         currentMask: ["what", int64],
         remainingDelay: ["delay", int],
         cancelledPuttingOn: ["cancelled_don", flag],
         verb: ["disrobing", text]
-    }))],
-    meal: ["context.victual", record(fields({
-        object: ["piece", objectRef],
+    })],
+    meal: ["context.victual", recordOf(flag, {
+        object: ["piece", objectRef, null],
         usedTurns: ["usedtime", int],
         requiredTurns: ["reqtime", int],
         nutritionPerTurnCode: ["nmod", int],
-        couldChoke: ["canchoke", flag],
-        fullWarningGiven: ["fullwarn", flag],
-        eating: ["eating", flag],
-        resetAtTurnEnd: ["doreset", flag]
-    }))],
-    engraving: ["context.engraving", record(fields({
+        couldChoke: "canchoke",
+        fullWarningGiven: "fullwarn",
+        eating: "eating",
+        resetAtTurnEnd: "doreset"
+    })],
+    engraving: ["context.engraving", record({
         text: ["text", nativeText],
         nextCharacterIndex: ["nextc", { enc: value => typeof value === 'number' ? value : 0, dec: wire => wire }],
         stylus: ["stylus", {
@@ -155,50 +143,50 @@ export const COMMAND_CONTEXT = fields({
             enc: (value, ctx) => value?.hands ? null : objectRef.enc(value, ctx),
             dec: (wire, ctx, eng) => (!wire && eng.text) || wire?.$ref === '#/entities/objects/object:0'
                 ? { hands: true } : objectRef.dec(wire, ctx),
-        }],
+        }, null],
         type: ["type", choice(["none","dust","engraving","burn","mark","blood","headstone"])],
         position: ["pos", point],
         actionCount: ["actionct", int]
-    }))],
-    warningTarget: ["context.warntype", record(fields({
+    })],
+    warningTarget: ["context.warntype", record({
         objectTraits: warningTraits('obj'),
         polymorphedTraits: warningTraits('polyd'),
         species: ["", {
             enc: wire => wire.species ? monsterKey.enc(wire.speciesidx) : null,
             dec: (wire, ctx, warn) => { warn.speciesidx = species.dec(wire); warn.species = wire ? Makemon.permonstTemplate(warn.speciesidx) : null; },
-        }]
-    }))],
-    polearm: ["svc.context.polearm", record(fields({
-        lastTarget: ["hitmon", monsterRef]
-    }))],
-    splitObjects: ["context.objsplit", record(fields({
-        parent: ["parent_oid", historic("object")],
-        child: ["child_oid", historic("object")]
-    }))],
-    tribute: ["context.tribute", record(fields({
+        }, null]
+    })],
+    polearm: ["svc.context.polearm", record({
+        lastTarget: ["hitmon", monsterRef, null]
+    })],
+    splitObjects: ["context.objsplit", record({
+        parent: ["parent_oid", historic("object"), null],
+        child: ["child_oid", historic("object"), null]
+    })],
+    tribute: ["context.tribute", record({
         enabled: ["enabled", bool],
         bookStocked: ["bookstock", flag],
         deathNoticed: ["Deathnotice", flag]
-    }))],
-    novel: ["context.novel", record(fields({
-        object: ["id", historic("object")],
+    })],
+    novel: ["context.novel", record({
+        object: ["id", historic("object"), null],
         passageCount: ["count", int],
-        passageIndices: ["", countedList('pasg', 'count', same)]
-    }))],
-    achievementTracking: ["context.achieveo", record(fields({
-        minesPrize: ["mines_prize_oid", historic("object")],
-        sokobanPrize: ["soko_prize_oid", historic("object")],
-        castlePrize: ["castle_prize_old", historic("object")],
-        minesPrizeType: ["", prizeType('mines_prize')],
-        sokobanPrizeType: ["", prizeType('soko_prize')],
-        castlePrizeType: ["", prizeType('castle_prize', 'castle_prize_old')],
-        minetownReached: ["", dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', { enc: Boolean, dec: Boolean })]
-    }))],
-    lifeLists: ["context.lifelist", record(fields({
+        passageIndices: ["", countedList('pasg', 'count', same), []]
+    })],
+    achievementTracking: ["context.achieveo", record({
+        minesPrize: ["mines_prize_oid", historic("object"), null],
+        sokobanPrize: ["soko_prize_oid", historic("object"), null],
+        castlePrize: ["castle_prize_old", historic("object"), null],
+        minesPrizeType: ["", prizeType('mines_prize'), null],
+        sokobanPrizeType: ["", prizeType('soko_prize'), null],
+        castlePrizeType: ["", prizeType('castle_prize', 'castle_prize_old'), null],
+        minetownReached: ["", dualSync('minetn_reached', 'svc.context.achieveo.minetn_reached', { enc: Boolean, dec: Boolean }), false]
+    })],
+    lifeLists: ["context.lifelist", record({
         seenUpClose: ["total_seen_upclose", int64],
         photographed: ["total_photographed", int64]
-    }))],
-    repeatCommand: ["gc.command_queue.1", linked(repeatEntry)],
+    })],
+    repeatCommand: ["gc.command_queue.1", linked(repeatEntry), []],
     extensions: ["", {
         enc: state => ({
             // Paging the next command can still file a line using this fallback clock.
@@ -214,37 +202,37 @@ export const COMMAND_CONTEXT = fields({
             state._dfr_pre_msg = nativeText.dec(wire?.[GOTO_MESSAGES]?.before);
             state._dfr_post_msg = nativeText.dec(wire?.[GOTO_MESSAGES]?.after);
         },
-    }],
-    lastPushedBoulder: ["_bldrpush_oid", historic("object")],
+    }, {}],
+    lastPushedBoulder: ["_bldrpush_oid", historic("object"), null],
     lastBoulderPushMessageMove: ["_bldrpushtime", int64],
     lastMonsterCombatNoiseMove: ["noisetime", int64],
-    lastMonsterCombatNoiseWasFar: ["far_noise", flag],
+    lastMonsterCombatNoiseWasFar: "far_noise",
     lastWarningWailMove: ["wailmsg", int64],
     lastShopkeeperFollowMessageMove: ["followmsg", int64],
-    lastShopkeeperPickComplaintMove: ["_pickmovetime", int64],
-    deferredDecorPending: ["gd.decor_fumble_override", flag],
-    monsterAlignmentCacheMove: ["", derived(state => int64.enc(alignmentCache(state)[0]))],
-    monsterAlignmentCacheSpecialLevel: ["", derived(state => levelId.enc(alignmentCache(state)[1]?.dlevel))],
-    lastReportedBurden: ["u._oldcap", vocabulary.burden],
-    inventoryLetterCursor: ["_lastinvnr", int],
-    rememberedTravelTarget: ["iflags.travelcc", { enc: cc => cc && cc.x > 0 ? point.enc(cc) : null, dec: wire => wire ? point.dec(wire) : { x: 0, y: 0 } }],
-    unsafeWaitWarningCount: ["gd.did_nothing_flag", int],
-    unsafeSearchWarningCount: ["ga.already_found_flag", int],
-    lastHitPosition: ["", dualSync('gb.bhitpos', 'bhitpos', point)],
-    lastMonsterCorpseDestroyed: ["gd.disintegested", flag],
+    lastShopkeeperPickComplaintMove: ["_pickmovetime", int64, "0"],
+    deferredDecorPending: "gd.decor_fumble_override",
+    monsterAlignmentCacheMove: ["", derived(state => int64.enc(alignmentCache(state)[0])), "0"],
+    monsterAlignmentCacheSpecialLevel: ["", derived(state => levelId.enc(alignmentCache(state)[1]?.dlevel)), null],
+    lastReportedBurden: ["u._oldcap", vocabulary.burden, "unencumbered"],
+    inventoryLetterCursor: ["_lastinvnr", int, 51],
+    rememberedTravelTarget: ["iflags.travelcc", { enc: cc => cc && cc.x > 0 ? point.enc(cc) : null, dec: wire => wire ? point.dec(wire) : { x: 0, y: 0 } }, null],
+    unsafeWaitWarningCount: ["gd.did_nothing_flag", int, 0],
+    unsafeSearchWarningCount: ["ga.already_found_flag", int, 0],
+    lastHitPosition: ["", dualSync('gb.bhitpos', 'bhitpos', point), [0,0]],
+    lastMonsterCorpseDestroyed: "gd.disintegested",
     savedMealHungerCategory: ["", {
         enc: state => state._saved_hs ? HUNGER.enc(state._save_hs | 0) : null,
         dec: (wire, ctx, state) => { state._saved_hs = wire !== null; state._save_hs = wire === null ? 0 : HUNGER.dec(wire); },
-    }],
-    travel: ["context.travel", flag],
-    firstTravelStep: ["context.travel1", flag],
-    forceFight: ["context.forcefight", flag],
-    suppressPickup: ["context.nopick", flag],
-    madeAmulet: ["", dualSync('svc.context.made_amulet', 'context.made_amulet', bool)],
+    }, null],
+    travel: "context.travel",
+    firstTravelStep: "context.travel1",
+    forceFight: "context.forcefight",
+    suppressPickup: "context.nopick",
+    madeAmulet: ["", dualSync('svc.context.made_amulet', 'context.made_amulet', bool), false],
     monstersMoving: ["context.mon_moving", bool],
-    heroMovesThisCycle: ["", constant(true)],
-    movementInProgress: ["context.mv", flag],
-    objectBypassesPresent: ["", dualSync('context.bypasses', 'svc.context.bypasses', flag)],
+    heroMovesThisCycle: ["", constant(true), false],
+    movementInProgress: "context.mv",
+    objectBypassesPresent: ["", dualSync('context.bypasses', 'svc.context.bypasses', flag), false],
     doorOpenedThisMonsterTurn: ["context.door_opened", bool],
-    resumeWish: ["context.resume_wish", flag]
+    resumeWish: "context.resume_wish"
 });

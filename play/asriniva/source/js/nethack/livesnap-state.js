@@ -17,6 +17,22 @@ export function distinct(values) {
     return new Set(values).size === values.length;
 }
 
+// Scope and directory are validated before resolving native identities.
+export function refId(ref) {
+    const path = ref?.$ref;
+    return path?.slice(path.lastIndexOf('/') + 1);
+}
+
+export function entityLink(group, id, part = '') {
+    return {$ref: part + '#/entities/' + group + '/' + id};
+}
+
+export function lookup(registry, id) {
+    const node = registry?.get(id);
+    if (!node) throw Error('Dangling Livesnap entity ' + id);
+    return node;
+}
+
 // Native object and monster IDs are positive unsigned integers. A zero
 // remnant ID is handled separately by the attached-monster reader.
 export function entityNumber(id, kind) {
@@ -106,6 +122,9 @@ export function portableText(raw, store, original) {
     return text;
 }
 
+// Native text extensions spell their diagnostic labels in their wire keys.
+export const textLabel = key => key.split('.').at(-1).replaceAll('-', ' ');
+
 export function textSpelling(bytes, text, limit = Infinity, fallback) {
     if (!Array.isArray(bytes) || !bytes.length || bytes.length >= limit) return;
     for (const b of bytes) if (!Number.isInteger(b) || b < 1 || b > 255) return;
@@ -163,29 +182,32 @@ export function writeRng(environment, saved) {
 }
 
 // Static wire key -> native field mappings. ? and ! mark flags defaulting to false and true, $ a decimal
-// string. Omit the wire key and colon when the two names are identical.
+// string. Omit the wire key and colon when the two names are identical. A third component names a ruleset enum.
 const mappings = new Map();
 export function scalarFields(mapping) {
     if (!mappings.has(mapping)) {
         mappings.set(mapping, mapping.split(/\s+/).map(pair => {
-            const [key, field = key] = pair.split(':');
+            const [key, field = key, group] = pair.split(':');
             const mode = field[0];
             const name = mode === '?' || mode === '!' || mode === '$' ? field.slice(1) : field;
-            return [key === field ? name : key, name, mode];
+            return [key === field ? name : key, name, mode, group];
         }));
     }
     return mappings.get(mapping);
 }
 
-export function scalars(c, out, mapping, writing) {
-    for (const [key, field, mode] of scalarFields(mapping)) {
+export function scalars(c, out, mapping, writing, omitZero = false) {
+    for (const [key, field, mode, group] of scalarFields(mapping)) {
         if (!(field in c)) throw Error('Missing NetHack field ' + field);
-        if (mode === '?' || mode === '!') {
+        if (group) {
+            if (writing) c[field] = omitZero && out[key] == null ? 0 : enumIndex(group, out[key]);
+            else if (!omitZero || c[field]) out[key] = enumKey(group, c[field]);
+        } else if (mode === '?' || mode === '!') {
             const fallback = mode === '!';
             if (writing) c[field] = Number(out[key] ?? fallback);
             else if (Boolean(c[field]) !== fallback) out[key] = !fallback;
         } else if (writing) writeNumber(c, field, out[key] ?? 0, key);
-        else out[key] = mode === '$' ? String(c[field]) : Number(c[field]);
+        else if (!omitZero || c[field]) out[key] = mode === '$' ? String(c[field]) : Number(c[field]);
     }
 }
 export function coord(writing, c, out, key, x='x', y='y') {

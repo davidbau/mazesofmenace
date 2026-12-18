@@ -240,6 +240,11 @@ export function nativeSpatialFor(environment, layouts) {
         terrain,
         engravings,
         regions,
+        // A later cloud outside sight can block paths without triggering a new view.
+        rememberClouds() {
+            environment.viewClouds = svn.n_regions
+                ? gr.regions.filter(r => r.visible).map(r => r.address) : undefined;
+        },
         t_at,
         region
     };

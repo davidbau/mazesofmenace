@@ -7,7 +7,7 @@ import { transferPendingRegions, writeRegions } from './livesnap-regions.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
-import { signed64, writeList, recordViews, snap, onMap, distinct, ruleset, scalars, invalid, sameJson, delayedShapeChanges, enumIndex, gameGlobals, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
+import { refId, defs, signed64, writeList, recordViews, snap, onMap, distinct, ruleset, scalars, invalid, sameJson, delayedShapeChanges, enumIndex, gameGlobals, writeRng, reservedLuaStream, nativeLevel } from './livesnap-state.js';
 import { rect, roomFields, stairFields, writeLevelFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { initialThreeLineClip, restoreUtf8Shadow, writeDisplayFlags, writePresentation } from './livesnap-presentation.js';
@@ -51,7 +51,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     check(closed(record.settings, ['historyEnabled']) &&
         typeof record.settings.historyEnabled === 'boolean', 'history setting');
     const { game } = record;
-    check(closed(game, ['format','schemaVersion','manifest','parts']) &&
+    check(closed(game, defs.bundle.required) &&
         game.format === 'nethack-livesnap-bundle-1' && game.schemaVersion === 1, 'game bundle');
     const { manifest, parts } = game;
     check(object(parts), 'parts');
@@ -144,8 +144,11 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     }
     // A stale alignment cache is ignored, never installed as a native counter.
     for (const row of [commandContext, history])
-        for (const [key,value] of Object.entries(row))
+        for (const [key,value] of Object.entries(row)) {
             if (key.endsWith('Move') && key !== 'monsterAlignmentCacheMove') checkTurn(value, key);
+            if (key.endsWith('Count') && !(key === 'wizardCount' ? range(value,0,0xffffffff) : int32(value)))
+                invalid(key+' outside native range');
+        }
     checkTurn(time.moves);
     checkTurn(global.tutorial?.suspension?.moves);
     checkTurn(identity.heroSequence);
@@ -245,10 +248,6 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         const mask = BigInt(options[field]);
         check(mask >= 0n && mask <= 0xffffffffn, field);
     }
-    for (const field of ['autoSelectHintWithoutConfirmationCount','autoSelectHintWithConfirmationCount','warningArtifactVisibleMonsterCount'])
-        check((history[field] ?? 0) <= 2147483647, field);
-    for (const field of ['unsafeWaitWarningCount', 'unsafeSearchWarningCount'])
-        check((commandContext[field] ?? 0) <= 2147483647, field);
     for (const entry of commandContext.repeatCommand ?? []) {
         if (entry.kind === 'key') check(entry.character.codePointAt(0) <= 255, 'repeat command key');
         if (entry.kind === 'integer') check(int32(entry.value), 'repeat command integer');
@@ -316,7 +315,7 @@ function installMap(env, state, map, owned) {
 function installLevel(env, wire, actors, owned) {
     const G = gameGlobals(env), V = recordViews(env);
     writeBubbles(env,wire);
-    writeRegions(env,wire);
+    const deferred = writeRegions(env,wire);
     installMap(env,G('svl'),wire.map,owned);
     writeLevelFeatures(env,wire);
     for (const [target,source] of [[G('svu').updest,wire.arrival.upDestination],[G('svd').dndest,wire.arrival.downDestination]]) {
@@ -343,7 +342,7 @@ function installLevel(env, wire, actors, owned) {
         scalars(c,room,roomFields,true);
         c.rtype=enumIndex('roomType',room.type); c.orig_rtype=enumIndex('roomType',room.originalType);
         if (room.fillingMode==='level flags only') c.needfill=2;
-        if (room.resident) c.resident=actors.monsters.get(room.resident.$ref.split('/').pop());
+        if (room.resident) c.resident=actors.monsters.get(refId(room.resident));
         c.nsubrooms=(room.subrooms ?? []).length;
         (room.subrooms ?? []).forEach((child,n)=>{
             const index=Number(child.slice(5));
@@ -370,6 +369,7 @@ function installLevel(env, wire, actors, owned) {
     const track=env.state('track');
     track.utcnt=wire.heroTrack.count; track.utpnt=wire.heroTrack.nextIndex;
     wire.heroTrack.slots.forEach(([x,y],i)=>{track.utrack[i].x=x;track.utrack[i].y=y;});
+    return deferred;
 }
 
 function installScripts(env, global) {
@@ -503,7 +503,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     transferWorld(env,global);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,saved,currentLevel);
-    installLevel(env,currentLevel,actors,saved.ownedLevels);
+    const deferred = installLevel(env,currentLevel,actors,saved.ownedLevels);
     transferHero(env,global.hero,actors);
     installQueues(env,global,currentLevel,actors,saved.queues.get(currentLevel.levelId));
     if (ext[snap.pendingRegions]) transferPendingRegions(env,G,ext[snap.pendingRegions]);
@@ -533,6 +533,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     applyOptions(G('iflags'),wizardOptionFields,saved.wizardFlags ?? ext[snap.wizardOptions]);
     env.resolve('reset_glyphmap')(2);
     env.resolve('max_rank_sz')();
+    // Rebuild the last view, then install later blockers without redrawing it.
     env.resolve('vision_reset')();
     // Derive line of sight without revealing terrain, actors or engravings.
     const notices=G('a11y');
@@ -540,6 +541,13 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     notices.mon_notices_blocked++;
     try { env.resolve('vision_recalc')(0); }
     finally { notices.mon_notices_blocked--; state.restoring=0; }
+    for (const cloud of deferred) {
+        cloud.visible = 1;
+        for (const r of cloud.rects)
+            for (let x=Math.max(1,r.lx); x<=Math.min(79,r.hx); x++)
+                for (let y=Math.max(0,r.ly); y<=Math.min(20,r.hy); y++)
+                    env.resolve('block_point')(x,y);
+    }
     installMap(env,G('svl'),currentLevel.map,saved.ownedLevels);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;

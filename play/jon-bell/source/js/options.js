@@ -4533,7 +4533,7 @@ export function perminv_mode_val(op) {
     const fl = game.iflags, mode = fl.perminv_mode | 0;
     let s = perminv_modes[mode][2];
     if (mode && !fl.perm_invent && op)
-        s = (mode === 8 ? s.replace(' currently', '') : s.replace(' inventory', ' invent')) + " ('perm_invent' is Off)";
+        s = (perminv_modes[mode][0] === 'in-use' ? s.replace(' currently', '') : s.replace(' inventory', ' invent')) + " ('perm_invent' is Off)";
     return s;
 }
 
@@ -4558,8 +4558,9 @@ async function handler_perminv_mode(preserveStatus = false) {
     if (newMode !== oldMode || !!fl.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
 }
 
-const runmodes = ['teleport', 'run', 'walk', 'crawl'];
 /* C options.c:6123 handler_runmode. */
+const runmodes = ['teleport', 'run', 'walk', 'crawl'];
+
 export async function handler_runmode(preserveStatus = false) {
     const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
     runmodes.forEach((n, i) => m.add_menu(i + 1, n[0], ATR_NONE, n, false, false));

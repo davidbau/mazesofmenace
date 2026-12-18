@@ -35,8 +35,8 @@ import { doname_with_price, not_fully_identified } from './objnam.js'; // reloca
 import { doname_for_list, puzzling_index } from './objnam.js';
 import { map_menu_cmd } from './options.js'; // relocate-fns
 import { set_cursor, topline_more_loop } from './read.js'; // relocate-fns
-import { menu_heading_text } from './tty_menu.js';
-import { show_obj_syms } from './tty_menu.js'; // relocate-fns
+import { menu_heading_text } from './tty_menu.js'; // relocate-fns
+import { show_obj_syms } from './tty_menu.js';
 import { getObjFromGetobj, instapetrify as instapetrify_eat } from './cmd.js'; // relocate-fns
 import { body_part } from './polyself.js';
 import { HAND } from './const.js'; // relocate-fns

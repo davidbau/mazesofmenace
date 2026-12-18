@@ -853,11 +853,8 @@ async function can_do_extcmd(extcmd) {
     /* The extension modules' cmd_before listeners.  Either answer skips the
      * native command: false vetoes it and no time passes; 'handled' takes its
      * place and the callers spend one turn (ECMD_TIME). */
-    const cmdBeforeAnswer = await ext_hook('cmd_before', extcmd.name);
-    const vetoedSpendingNoTurn = cmdBeforeAnswer === false;
-    const handledSpendingOneTurn = cmdBeforeAnswer === 'handled';
-    if (vetoedSpendingNoTurn) return false;
-    if (handledSpendingOneTurn) return 'handled';
+    const hookAnswer = await ext_hook('cmd_before', extcmd.name);
+    if (hookAnswer === false || hookAnswer === 'handled') return hookAnswer;
     if (!wizard() && (ecflags & WIZMODECMD_F)) {
         await pline(`Unavailable command '${extcmd.name}'.`);
         return false;
@@ -12745,7 +12742,7 @@ function _rhack_cmd_move(res) {
 // The shared rhack owns prefix/repeat control and the common ECMD tail.
 // Legacy callee adapters below still need paired return/state migrations.
 /* C insight.c:3145 doborn(): "died born" table of monster creation/death counts. */
-async function showWizbornTotals() {
+async function doborn_cmd() {
     const g = game;
     const pad = (n, w) => String(n).padStart(w);
     const fmt = (died, born, c, name) => `${pad(died, 4)} ${pad(born, 4)} ${c} ${name.padEnd(30)}`;
@@ -14010,7 +14007,7 @@ async function dispatch_command(command, outcome = {}, queued = false) {
         return true;
     case "doborn": {
         /* C insight.c:3145 doborn() — #wizborn, an NHW_TEXT window, no turn. */
-        outcome.value = await showWizbornTotals();
+        outcome.value = await doborn_cmd();
         g.context.move = 0;
     }
         return true;

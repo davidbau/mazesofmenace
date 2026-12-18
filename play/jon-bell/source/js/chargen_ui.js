@@ -1726,7 +1726,6 @@ function fillRest(screens, cursors, total) {
 // ══════════════════════════════════════════════════════════════════════════
 
 const K_BS = 8, K_LF = 10, K_CR = 13, K_ESC = 27, K_DEL = 127;
-
 /* C cmd.c:3225 key2txt (hacklib.c:532 visctrl for the rest). */
 function _yn_key2txt(c) {
     if (c === 32) return '<space>';
@@ -2258,21 +2257,6 @@ export async function playChargen(ctx) {
         }
     }
 
-    function filterPages() {
-        menuBackground.fill(''); // C tty_display_nhwindow:1927: full-screen menu
-        const items = buildFilterMenuItems();
-        // end_menu() prepends a blank and the prompt, in that order, so the
-        // prompt is item 0 and the blank is item 1 (wintty.c:2680-2689 adding
-        // onto the head of the already-reversed list).
-        const all = [{ text: filterPrompt(), prompt: true, selectable: false },
-                     { text: '', selectable: false },
-                     ...items];
-        // wintty.c:2693 — lmax = min(52, ttyDisplay->rows - 1); npages rounds up.
-        const LMAX = Math.min(52, 24 - 1);
-        const npages = Math.ceil(all.length / LMAX);
-        return { all, LMAX, npages };
-    }
-
     // C ref: wintty.c:1700-1730 MENU_SEARCH + getline.c — tty_getlin over
     // the live page; only rows the prompt reaches change.
     async function searchPickAny(frame, cancel = '\x1b') {
@@ -2306,7 +2290,17 @@ export async function playChargen(ctx) {
     // entry was picked (role.c:2769), which is what tells the race/gender/
     // alignment callers to restart at RS_ROLE.  Draws no RNG.
     async function resetRoleFiltering() {
-        const { all, LMAX, npages } = filterPages();
+        menuBackground.fill(''); // C tty_display_nhwindow:1927: full-screen menu
+        const items = buildFilterMenuItems();
+        // end_menu() prepends a blank and the prompt, in that order, so the
+        // prompt is item 0 and the blank is item 1 (wintty.c:2680-2689 adding
+        // onto the head of the already-reversed list).
+        const all = [{ text: filterPrompt(), prompt: true, selectable: false },
+                     { text: '', selectable: false },
+                     ...items];
+        // wintty.c:2693 — lmax = min(52, ttyDisplay->rows - 1); npages rounds up.
+        const LMAX = Math.min(52, 24 - 1);
+        const npages = Math.ceil(all.length / LMAX);
         let page = 0, needDraw = true, cancelled = false, row0Blank = false;
         let counting = false, count = 0, resetCount = true;
         // wintty.c:1111 toggle_menu_curr + set_item_state's '+'/'#' mark

@@ -1564,12 +1564,11 @@ const POLY_LOW_CTRL = 0x08;
 function uasmon_light(old_light) {
     const youmonst = game.youmonst;
     let new_light = emits_light(youmonst.data);
-
     if (old_light !== new_light) {
         if (old_light)
             del_light_source(LS_MONSTER, monst_to_any(youmonst));
         if (new_light === 1)
-            new_light = 2; /* otherwise it's undetectable */
+            ++new_light;
         if (new_light)
             new_light_source(game.u.ux, game.u.uy, new_light, LS_MONSTER,
                              monst_to_any(youmonst));

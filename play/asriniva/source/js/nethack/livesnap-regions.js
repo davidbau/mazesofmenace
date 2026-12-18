@@ -1,9 +1,8 @@
 // Persistent NetHack 5 regions are gas clouds. Keep their native table and roster order.
-import { recordViews, snap, entityNumber, invalidState, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { refId, entityLink, recordViews, snap, entityNumber, invalidState, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 const monsterId = id => 'monster:' + id;
 const monsterNumber = id => entityNumber(id,'monster') || invalidState('gas cloud monster ID');
-const monsterRef = id => ({$ref:'#/entities/monsters/' + monsterId(id)});
 const messages = [['enterMessage','enter_msg'],['leaveMessage','leave_msg']];
 const rectangle = r => ({lowX:r.lx, lowY:r.ly, highX:r.hx, highY:r.hy});
 
@@ -16,7 +15,7 @@ export function readRegions(env, entities, ordering, inactive) {
         const damage = cloud.arg.a_int;
         const region = {id, kind:'gas cloud', rectangles:cloud.rects.map(rectangle),
             attachment:cloud.attach_2_u ? {kind:'hero'} : cloud.attach_2_m ?
-                {kind:'monster', monster:monsterRef(cloud.attach_2_m)} : {kind:'none'},
+                {kind:'monster', monster:entityLink('monsters',monsterId(cloud.attach_2_m))} : {kind:'none'},
             displaySymbol:damage ? 'poison cloud' : 'cloud', damage,
             monsterRosterCapacity:inactive ? cloud.n_monst : cloud.max_monst};
         for (const [key,field] of messages)
@@ -24,7 +23,11 @@ export function readRegions(env, entities, ordering, inactive) {
         if (cloud.ttl !== -1n) region.expirationMove = String(r.svm.moves + cloud.ttl);
         if (cloud.player_flags & r.REG_HERO_INSIDE) region.heroInside = true;
         if (!(cloud.player_flags & r.REG_NOT_HEROS)) region.blamedOnHero = true;
-        if (cloud.visible) region.visible = true;
+        if (cloud.visible) {
+            region.visible = true;
+            if (!inactive && !env.viewClouds?.includes(cloud.address))
+                region.extensions = {[snap.pendingCloud]:{pending:true}};
+        }
         if (cloud.n_monst) region.monstersInside = cloud.monsters.slice(0,cloud.n_monst).map(monsterId);
         (entities.regions ??= {})[id] = region;
         (ordering.regions ??= []).push(id);
@@ -39,6 +42,7 @@ export function writeRegions(env, level) {
     r.gm.max_regions = capacity;
     r.gr.regions = capacity ? env.memory.calloc(capacity, r.pointerSize) : 0;
     r.svn.n_regions = ids.length;
+    const deferred = [];
     for (const [i,id] of ids.entries()) {
         const row = level.entities.regions[id];
         if (id !== 'region:' + (i+1) || row?.id !== id ||
@@ -57,7 +61,7 @@ export function writeRegions(env, level) {
         const cloud = r.region(env.resolve('create_region')(address,n));
         env.services.free(address);
         cloud.attach_2_u = Number(row.attachment.kind === 'hero');
-        const target = row.attachment.monster?.$ref.split('/').at(-1) ?? row.extensions?.[snap.absentMonster]?.monster;
+        const target = refId(row.attachment.monster) ?? row.extensions?.[snap.absentMonster]?.monster;
         if (target != null) cloud.attach_2_m = monsterNumber(target);
         for (const [key,field] of messages) if (row[key]!=null) {
             if (row[key].includes('\0')) throw Error('Unrepresentable Livesnap gas cloud message');
@@ -77,10 +81,12 @@ export function writeRegions(env, level) {
         if (cloud.max_monst) cloud.monsters = env.memory.calloc(cloud.max_monst, r.unsignedSize);
         for (const [j,mon] of roster.entries()) cloud.monsters[j] = monsterNumber(mon);
         cloud.arg.a_int = row.damage;
-        cloud.visible = Number(!!row.visible);
+        if (row.extensions?.[snap.pendingCloud]) deferred.push(cloud);
+        else cloud.visible = Number(!!row.visible);
         cloud.glyph = r.cmap_to_glyph(row.damage ? r.S_poisoncloud : r.S_cloud);
         r.gr.regions[i] = cloud;
     }
+    return deferred;
 }
 
 // Native lr_types order (dungeon.h). Coordinates have already been made absolute by levregion_add.

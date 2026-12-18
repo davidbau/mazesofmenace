@@ -126,19 +126,22 @@ export const artifact = (obj) => obj?.oartifact ? types.artifactsByIndex[obj.oar
 export function material(obj) {
     return (ext_obj(obj)?.material ?? MKOBJ_OC_MATERIAL[obj.otyp | 0]) | 0;
 }
-// obj.h Is_box() and Is_container() for any object: a module type made like
-// "large box" or "chest" has box=true; one made like "sack" (e.g. Quendor's
-// folded raft) has box=false so it is NOT treated as a container despite
-// sharing SACK's otyp (API.md Section 2, "Types made like a native one").
+// obj.h Is_box() and Is_container() for any object.  A module type answers
+// with its `box` alone (ext_types.js: true only when made like "large box" or
+// "chest"), so one made like "sack" is not a container despite SACK's otyp
+// (API.md Section 2, "Types made like a native one").  A native object has no
+// module type and its otyp decides.
 const LARGE_BOX = 214, CHEST = 215, BAG_OF_TRICKS = 220;
 const isNativeBox = (obj) => obj.otyp === LARGE_BOX || obj.otyp === CHEST;
 const isNativeContainer = (obj) => obj.otyp >= LARGE_BOX && obj.otyp <= BAG_OF_TRICKS;
-// For a module type the answer is its `box` alone: true when made like
-// "large box" or "chest", false when made like "sack" or anything else.
-// A native object has no module type (undefined) and its otyp decides.
-const isCustomContainer = (obj) => ext_obj(obj)?.box;
-export const Is_box = (obj) => isCustomContainer(obj) ?? isNativeBox(obj);
-export const Is_container = (obj) => isCustomContainer(obj) ?? isNativeContainer(obj);
+export function Is_box(obj) {
+    const moduleType = ext_obj(obj);
+    return moduleType ? moduleType.box : isNativeBox(obj);
+}
+export function Is_container(obj) {
+    const moduleType = ext_obj(obj);
+    return moduleType ? moduleType.box : isNativeContainer(obj);
+}
 
 // Weight of one uneaten item before quantity, contents or special-case adjustments.
 export const unit_weight = (obj) => ext_obj(obj)?.weight ?? (OC_WEIGHT[obj.otyp | 0] | 0);
@@ -381,13 +384,19 @@ export function builder(file) {
     }
 }
 
-// Sokoban climbs upward from its entry (levels[0] at dlevel = n)
-// to the top (levels[n-1] at dlevel = 1). Level ids are unique.
+// The branch climbs from its entry level: of n levels, definition.levels[0]
+// is the entry at dungeon level n and levels[n - 1] the top at dungeon level
+// 1.  A level's ledger number, the N of its save id `level:N`, is its
+// dungeon's ledger_start plus its dungeon level.
+const dlevelOfBranchLevel = (levels, index) => levels.length - index;
+const branchLevelAt = (levels, dlevel) => levels[levels.length - dlevel];
+const ledgerNumber = (dnum, dlevel) => game.dungeons[dnum].ledger_start + dlevel;
+
 function here() {
     const levels = branchLevels();
     if (!levels) return;
     const { dnum, dlevel } = game.u.uz;
-    if (dnum === game.sokoban_dnum) return levels[levels.length - dlevel];
+    if (dnum === game.sokoban_dnum) return branchLevelAt(levels, dlevel);
 }
 
 export const level_id = () => here()?.id || null;
@@ -420,10 +429,10 @@ export const conducts = () => (branchMod?.definition.conducts ?? [])
 export function stashes() {
     const result = [], levels = branchLevels() ?? [], dnum = game.sokoban_dnum;
     for (const [i, level] of levels.entries()) {
-        const oid = branch_state(level.stashState), dlevel = levels.length - i;
+        const oid = branch_state(level.stashState), dlevel = dlevelOfBranchLevel(levels, i);
         if (!Number.isSafeInteger(oid) || oid < 1) continue;
         const current = game.u.uz.dnum === dnum && game.u.uz.dlevel === dlevel;
-        const owner = current ? game : game.levelStore?.get(game.dungeons[dnum].ledger_start + dlevel);
+        const owner = current ? game : game.levelStore?.get(ledgerNumber(dnum, dlevel));
         for (const [root, field] of [[owner, 'fobj'], [owner?.level, 'buriedobjlist'], [game, 'migrating_objs']])
             for (let obj = root?.[field]; obj; obj = obj.nobj)
                 if (obj.o_id === oid && Is_container(obj)
@@ -435,7 +444,7 @@ export function stashes() {
 // Whether the branch level at dungeon level `dlevel` is solved: its completionState is true.
 export function level_solved(dlevel) {
     const levels = branchLevels();
-    return levels && branch_state(levels[levels.length - dlevel]?.completionState) === true;
+    return levels && branch_state(branchLevelAt(levels, dlevel)?.completionState) === true;
 }
 
 // A special level's name in the wizard's level lists and the overview.
@@ -443,14 +452,19 @@ export const level_name = (id) =>
     branchLevels()?.find((level) => level.id === id)?.displayName ?? id;
 
 // dat/dungeon.lua as the game reads it: with a replacement branch, Sokoban's
-// entry lists that branch's levels, entry level first, and nothing else
-// (API.md, "Replacing Sokoban during dungeon setup").  Omitting `nlevels`
-// drops native Sokoban's rnd(2) variant roll; omitting `bonetag` disables bones.
+// entry lists that branch's levels and nothing else (API.md, "Replacing
+// Sokoban during dungeon setup"), in the order of the game's special-level
+// chain: by dungeon level, so the top level comes first and the entry level,
+// definition.levels[0], last.  Omitting `nlevels` drops native Sokoban's
+// rnd(2) variant roll; omitting `bonetag` disables bones.
 export function dungeon_table(table) {
     const levels = branchLevels();
-    return !levels ? table : table.map((dungeon) => (dungeon.name !== 'Sokoban' ? dungeon : {
+    if (!levels) return table;
+    const placed = levels.map((level, index) => ({ name: level.id, base: dlevelOfBranchLevel(levels, index) }));
+    const topLevelFirst = placed.toSorted((a, b) => a.base - b.base);
+    return table.map((dungeon) => (dungeon.name !== 'Sokoban' ? dungeon : {
         name: 'Sokoban', base: levels.length, alignment: 'neutral', flags: ['mazelike'], entry: -1, branches: [],
-        levels: levels.map((level, index) => ({ name: level.id, base: levels.length - index })),
+        levels: topLevelFirst,
     }));
 }
 
@@ -458,7 +472,8 @@ export function dungeon_table(table) {
 export const notices = () => loaded.flatMap((mod) => mod.notices ?? [])
     .map(({ title, text }) => ({ text: title, lines: text.replace(/\n$/, '').split('\n') }));
 
-// Persistent Extension state (api.state.get and api.state.set in ext_api.js).
+// Persistent Extension state (api.state.get and api.state.set in ext_api.js,
+// which also decides what a value may be).
 // The host creates each map before install. Livesnap replaces the installed
 // maps and Undo restores them with game.
 
@@ -478,54 +493,6 @@ export function cloneData(v) {
     const copy = { ...v };
     for (const k of keys(copy)) copy[k] = cloneData(copy[k]);
     return copy;
-}
-
-// In a Livesnap global part, a stored value lives at depth 5:
-// global -> extensions -> modules.v1 -> moduleState -> <modId> -> <key>.
-const MAX_SAVE_NESTING_DEPTH = 256;
-const STATE_VALUE_NESTING_DEPTH = 5;
-const MAX_STRING_CODE_POINTS = 1048576;
-
-function unsavable(name) {
-    throw new TypeError(`api.state.set: a save cannot hold ${name}`);
-}
-
-// Walk a value as JSON holds it, with the key or member name it is kept under.
-function assertSavable(name, value, depth) {
-    if (name === '__proto__') unsavable(name);
-    if (depth > MAX_SAVE_NESTING_DEPTH) unsavable(name);
-    // Only a string over the limit in UTF-16 units can be over it in code points.
-    if (typeof value === 'string' && value.length > MAX_STRING_CODE_POINTS
-        && [...value].length > MAX_STRING_CODE_POINTS) unsavable(name);
-    if (name === 'constructor' && value && hasOwn(value, 'prototype')) unsavable(name);
-    if (value && typeof value === 'object')
-        for (const [memberName, member] of entries(value)) assertSavable(memberName, member, depth + 1);
-}
-
-// What api.state.set(key, value) stores: a deep JSON clone of `value`, or a
-// throw.  undefined is stored as null; a bare function or symbol is a
-// SyntaxError; anything a save cannot hold is a TypeError "api.state.set: ...".
-export function storableStateValue(key, value) {
-    if (key === '__proto__' || typeof value === 'string') {
-        assertSavable(key, value, STATE_VALUE_NESTING_DEPTH);
-        return value;
-    }
-    // JSON has no undefined: api.state.set(key, undefined) stores null.
-    if (value === undefined || value === null) return null;
-    if (typeof value === 'boolean') return value;
-    // JSON writes NaN and the infinities as null, and -0 as 0.
-    if (typeof value === 'number') return Number.isFinite(value) ? value || 0 : null;
-    // JSON.stringify throws a TypeError for a cycle or a BigInt, and drops
-    // undefined members and turns array holes into null.
-    const json = JSON.stringify(value);
-    // A bare function or symbol (typeof value === 'function' || typeof value
-    // === 'symbol') has no JSON text at all: stringify answers undefined, and
-    // the store throws the SyntaxError that JSON.parse(undefined) would.
-    const isBareFunctionOrSymbol = json === undefined;
-    if (isBareFunctionOrSymbol) throw new SyntaxError('"undefined" is not valid JSON');
-    const jsonClone = JSON.parse(json);
-    assertSavable(key, jsonClone, STATE_VALUE_NESTING_DEPTH);
-    return jsonClone;
 }
 
 // ── Hooks (API.md Section 3, "Event Hooks") ───────────────────────────────

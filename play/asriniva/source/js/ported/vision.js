@@ -476,6 +476,7 @@ export function vision_recalc(control)
      * recalculate them here.
      */
 
+    C.nativeState?.spatial?.rememberClouds();
     /* Get the unused could see, row min, and row max arrays. */
     get_unused_cs(C.reference(() => next_array, value => next_array = value), C.reference(() => next_rmin, value => next_rmin = value), C.reference(() => next_rmax, value => next_rmax = value));
 

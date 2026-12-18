@@ -2499,11 +2499,7 @@ export async function m_move(mtmp, after) {
          * messages before continuing the move. */
         /* C monmove.c:2051 remove_monster(omx, omy): clears the grid cell, which
          * with two monsters stacked on <omx,omy> is the OTHER one's slot. */
-        {
-            const gridmon = m_at(omx, omy);
-            if (!gridmon) await impossible('no monster to remove');
-            else gridmon._mapRemoved = true;
-        }
+        { const _gridmon = m_at(omx, omy); if (_gridmon) _gridmon._mapRemoved = true; else await impossible('no monster to remove'); }
         place_monster(mtmp, nix, niy);
         if (_topline_more_pending()) await flush_pending_messages();
         await msg_mon_movement(mtmp, omx, omy);

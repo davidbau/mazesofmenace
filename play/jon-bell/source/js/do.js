@@ -4056,8 +4056,7 @@ export function obj_no_longer_held(obj) {
     // Keep the usual path synchronous; billing can wait for a shopkeeper's
     // message. Contents still finish before their parent (C do.c:897-901).
     const finish = () => {
-        const revertCrysknife = obj.otyp === CRYSKNIFE && (!obj.oerodeproof || !rn2(10));
-        if (revertCrysknife) {
+        if (obj.otyp === CRYSKNIFE && (!obj.oerodeproof || !rn2(10))) {
             const revert = () => {
                 obj.otyp = WORM_TOOTH;
                 obj.oerodeproof = 0;

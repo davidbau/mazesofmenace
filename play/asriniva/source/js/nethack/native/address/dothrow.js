@@ -1640,20 +1640,23 @@ function throwit(obj,wep_mask,twoweap,oldslot)
                     redrawTarget();
                 } else {
                     let dmg=C.local("int",((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("dothrow.c",1730,"throwit"),C.rn2(2))):C.rn2(2))));
+                    const hit = !!dmg.value;
+                    const armMessage = (msg, name = C.simpleonames(obj.value)) =>
+                        C.variadic(53, C.literal(msg), name, C.body_part(C.ARM));
                     if (tethered_weapon) {
                         restoreSlot();
                         redrawTarget();
                     }
-                    if(Number(!(dmg.value))) {
+                    if (!hit) {
                         if (tethered_weapon) {
-                            C.variadic(53, C.literal("Your tethered %s snaps back but the tether slips from your %s."), C.simpleonames(obj.value), C.body_part(C.ARM));
+                            armMessage("Your tethered %s snaps back but the tether slips from your %s.");
                         } else {
                             C.variadic(52,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("%s lands %s your %s."):C.literal("%s back to you, landing %s your %s.")),((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?R6(C.c_common_strings):C.Tobjnam(obj.value,C.literal("return"))),((Number(!!((Number(!!(R133(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.LEVITATION)*C.sizes["struct prop"]))))))?C.literal("beneath"):C.literal("at")),C.makeplural(C.body_part(C.FOOT)));
                         }
                     } else {
                         (dmg.value=C.i32(dmg.value+((C.i32(C.rng_log_enabled())?((C.nativeRngCaller("dothrow.c",1739,"throwit"),C.rnd(3))):C.rnd(3)))));
                         if (tethered_weapon) {
-                            C.variadic(53, C.literal("Your tethered %s returns and hits your %s!"), C.simpleonames(obj.value), C.body_part(C.ARM));
+                            armMessage("Your tethered %s returns and hits your %s!");
                         } else {
                             C.variadic(53,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("%s your %s!"):C.literal("%s back toward you, hitting your %s!")),C.Tobjnam(obj.value,((Number(!!((Number(!!(R133(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))&&Number(!(R132(A161(C.u)+Number(C.BLINDED)*C.sizes["struct prop"]))))))?C.literal("hit"):C.literal("fly"))),C.body_part(C.ARM));
                         }
@@ -1661,8 +1664,8 @@ function throwit(obj,wep_mask,twoweap,oldslot)
                         C.losehp(((((Number(!!(R133(A161(C.u)+Number(C.HALF_PHDAM)*C.sizes["struct prop"])||R131(A161(C.u)+Number(C.HALF_PHDAM)*C.sizes["struct prop"])))))?(C.i32(Math.trunc(((C.i32(((dmg.value)+1)))/2)))):(dmg.value))),C.killer_xname(obj.value),C.i8(1));
                     }
                     if (tethered_weapon) {
-                        if (dmg.value)
-                            C.variadic(53, C.literal("The %s tether comes off your %s."), C.s_suffix(C.simpleonames(obj.value)), C.body_part(C.ARM));
+                        if (hit)
+                            armMessage("The %s tether comes off your %s.", C.s_suffix(C.simpleonames(obj.value)));
                     } else {
                         if(R168(C.u)) {
                             swallowit(obj.value);

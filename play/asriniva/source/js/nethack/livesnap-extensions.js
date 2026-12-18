@@ -30,6 +30,7 @@ export const
     objectBytes = key('object-name-bytes'),
     overlapRow = key('tty-overlapping-status-row'),
     overviewFallback = key('overview-cemetery-fallback'),
+    pendingCloud = key('pending-cloud-occlusion'),
     pendingRegions = key('pending-level-regions'),
     pickupPattern = key('pickup-pattern-bytes'),
     promptKey = key('extended-prompt-key'),

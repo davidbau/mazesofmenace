@@ -336,7 +336,7 @@ export function tty_get_ext_cmd()
 
     if (C.iflags.extmenu) {
         const index = C.extcmd_via_menu();
-        if (index < 0) C.getlineState.historyCommand?.('cancel');
+        if (index < 0) C.getlineState.submitHistoryLine?.();
         return index;
     }
 
@@ -353,10 +353,7 @@ export function tty_get_ext_cmd()
                       !C.gi.in_doagain ? ext_cmd_getlin_hook : no_hook);
     C.mungspaces(buf);
 
-    if (C.getlineState.submitHistoryLine?.(buf, false)) return -1;
-    if (C.HEAP8[buf] == 0 || C.HEAP8[buf] == 27)
-        C.getlineState.historyCommand?.('cancel');
-
+    if (C.getlineState.submitHistoryLine?.(buf)) return -1;
     nmatches = (C.HEAP8[buf] == 0 || C.HEAP8[buf] == 27) ? -1
               : C.extcmds_match(buf, C.ECM_IGNOREAC | C.ECM_EXACTMATCH, ecmatches);
     if (nmatches != 1) {

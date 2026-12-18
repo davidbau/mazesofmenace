@@ -41,10 +41,6 @@ function restoreHeapRange(memory, start, pages) {
     }
 }
 
-function copyFreeList(ranges) {
-    return ranges.map(({address, capacity}) => ({address, capacity}));
-}
-
 function copyRngState(state, env, restore) {
     const cache = env.commandBatches ??= new WeakMap();
     const rnglist = state.rnglist.map(stream => {
@@ -93,18 +89,22 @@ export function captureCommand(program) {
     const capitalizedNames = {...env.capitalizedMonsterNames};
     const restoreExtension = env.extensions?.captureCommand?.();
     const restoreDescriptions = restoreExtension && captureMapDescriptions(env);
-    const bindingChanges = env.commandBindingChanges?.size ? [...env.commandBindingChanges] : undefined;
-    function field(object, key) {
-        const value = object[key];
-        return () => { object[key] = value; };
+    const owner = nativeStateFor(env);
+    function field(object, key, copy = value => value) {
+        const saved = copy(object[key]);
+        return () => { object[key] = copy(saved); };
     }
     const resets = [
+        field(owner.repeatCommands, 'entries', entries => entries?.slice() ?? null),
+        field(owner.toplHistory, 'moves', moves => moves.slice()),
+        field(owner.toplHistory, 'pending'),
+        field(env, 'commandBindingChanges', changes => changes?.size ? new Map(changes) : undefined),
         captureWishHistory(env),
         field(env.enableMthrowu().context, 'do_not_annoy'),
         field(env.enableMonsterLifecycle().siegeMessageMove, 'value'),
         field(env.lastCannibalismCheckMove, 'value'),
+        field(env, 'viewClouds'),
         field(env, 'savedMealHunger'),
-        () => { env.commandBindingChanges = bindingChanges && new Map(bindingChanges); },
         env.captureRegexHandles(), env.captureGetpos(), env.captureHiliteMenu(),
         field(env, 'customGlyphPreferences'), restoreDescriptions, restoreExtension
     ];
@@ -112,21 +112,22 @@ export function captureCommand(program) {
     const overflow = arena.overflow, end = memory.end;
     const before = captureHeapRange(memory, 0, arena.base, memory.commandPages?.before);
     const after = captureHeapRange(memory, arena.base + arena.capacity, end, memory.commandPages?.after);
-    const pages = memory.commandPages = { before, after };
     const previous = memory.commandAllocationChanges;
     const { live } = previous && !previous.added.size && !previous.resized.size
         ? previous : trackAllocations(memory);
-    const free = copyFreeList(memory.available);
+    const restoreFree = field(memory, 'available', ranges => ranges.map(range => ({ ...range })));
     const rng = env.state('rnd'), randomState = copyRngState(rng, env);
-    const owner = nativeStateFor(env);
-    // Repeat entries are read-only. Peeking materializes mutable nodes in the heap.
-    const repeat = owner.repeatCommands.entries?.slice(), messages = { ...owner.plineState };
-    const history = owner.toplHistory, moves = history.moves.slice(), pending = history.pending;
+    const messages = { ...owner.plineState };
     const { movement, turn, worms } = program.commandState;
-    // The segment nodes are in the heap; their roots and growth clocks belong to WORM.
-    // Keep array identities for native bindings. A long game log can exceed the argument limit.
+    // pline appends a fresh object per event. A shared event identifies its whole
+    // prefix, even after branching. Worm slots can change independently.
     const arrays = [owner.chronicle, worms.wheads, worms.wtails, worms.growtimeValues];
-    const copies = arrays.map(array => array.slice());
+    const copies = arrays.map((array, i) => {
+        const prior = memory.commandPages?.copies[i];
+        return prior?.length === array.length && (i ? array.every((v,j) => v === prior[j])
+            : array.at(-1) === prior.at(-1)) ? prior : array.slice();
+    });
+    const pages = memory.commandPages = { before, after, copies };
     const movementState = { ...movement, spotloc: { ...movement.spotloc } }, turnState = { ...turn };
     const restoreStack = env.transport.captureStackChunks();
     const restoreStdio = program.stdio.commandCheckpoint();
@@ -198,18 +199,18 @@ export function captureCommand(program) {
             }
             trackAllocations(memory, live);
         }
-        memory.available = copyFreeList(free);
+        restoreFree();
         Object.assign(rng, copyRngState(randomState, env, true));
         Object.assign(owner.plineState, messages);
-        owner.repeatCommands.entries = repeat?.slice() ?? null;
-        history.moves = moves.slice();
-        history.pending = pending;
         Object.assign(movement, movementState, { spotloc: { ...movementState.spotloc } });
         Object.assign(turn, turnState);
         owner.chronicle.length = copies[0].length;
         arrays.forEach((array, i) => {
             const saved = copies[i];
-            for (let j = 0; j < saved.length; j++) array[j] = saved[j];
+            for (let j = saved.length - 1; j >= 0; j--) {
+                if (!i && array[j] === saved[j]) break;
+                array[j] = saved[j];
+            }
         });
         restoreStdio();
         restoreErrno();

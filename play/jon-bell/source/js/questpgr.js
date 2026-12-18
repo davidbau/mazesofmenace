@@ -31,7 +31,7 @@ import { makesingular, makeplural as _makeplural, an as _an, An as _An } from '.
 import { rank_of } from './botl.js';
 import { putmsghistory } from './display.js';
 import { roles as ROLES } from './roles.js';
-import { nhlib_com_pager_rng } from './nhlib.js';
+import { nhlib_com_pager_rng as init_quest_pager_once } from './nhlib.js';
 import { rn2 } from './rnd.js';
 import { QUEST_CUSS_TEXT } from './mcastu.js';
 import { MS_GUARDIAN, impossible_objnam } from './objnam.js'; // relocate-fns
@@ -4013,7 +4013,7 @@ async function com_pager_core(section, msgid, showerror, rawtext) {
      * the first quest text pays this: normally newgame()'s legacy com_pager
      * (js/fastforward.js, js/allmain.js), else the first call here — even when
      * this section has no such msgid (C reads the table only afterwards). */
-    nhlib_com_pager_rng();
+    init_quest_pager_once();
     /* C questpgr.c:494-498 */
     if (typeof QUESTTEXT === 'undefined') {
         if (showerror) _impossible('com_pager: quest.lua not found.');

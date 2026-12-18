@@ -16,19 +16,25 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             if (nested) return nested;
         }
     }
+    // Pickup can merge and free the object. Save its original tile before removal.
+    function extract(obj) {
+        let root=obj;
+        while(root.where===layouts.nhlobj.OBJ_CONTAINED) root=root.v.v_ocontainer;
+        const floor=root.where===layouts.nhlobj.OBJ_FLOOR;
+        const x=root.ox,y=root.oy;
+        call('obj_extract_self',Number(obj));
+        if (obj.lamplit) G('gv').vision_full_recalc = 1;
+        return () => { if(floor) call('newsym',x,y); };
+    }
     function sendObject(owner,id,levelId) {
         const dest=resolveBranchLevel(env,owner,levelId),u=G('u','struct you');
         if(dest.dnum===u.uz.dnum && dest.dlevel===u.uz.dlevel) return false;
         const obj=findIn(level.objlist,id);
         if(!obj || obj.owornmask) return false;
-        let outer=obj;
-        while(outer.where===layouts.nhlobj.OBJ_CONTAINED) outer=outer.v.v_ocontainer;
-        const x=outer.ox,y=outer.oy;
-        call('obj_extract_self',Number(obj));
-        if (obj.lamplit) G('gv').vision_full_recalc = 1;
+        const redraw=extract(obj);
         call('add_to_migration',Number(obj));
         obj.ox=dest.dnum;obj.oy=dest.dlevel;obj.owornmask=1024n; // MIGR_RANDOM | MIGR_NOBREAK
-        call('newsym',x,y);
+        redraw();
         return true;
     }
     const accessibleObject = id => findIn(G('gi').invent,id) || findIn(level.objlist,id);
@@ -77,14 +83,9 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (!m) return false;
         const obj=accessibleObject(id);
         if (!obj || obj.owornmask) return false;
-        let root=obj;
-        while(root.where===layouts.nhlobj.OBJ_CONTAINED) root=root.v.v_ocontainer;
-        const floor=root.where===layouts.nhlobj.OBJ_FLOOR;
-        const x=root.ox,y=root.oy;
-        call('obj_extract_self',Number(obj));
-        if (obj.lamplit) G('gv').vision_full_recalc = 1;
+        const redraw=extract(obj);
         call('mpickobj',Number(m),Number(obj));
-        if(floor) call('newsym',x,y);
+        redraw();
         return true;
     }
     function monsterStow(owner,mid,id,boxId) {
@@ -100,8 +101,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if (moduleType) {
             if (!env.extensionBox(box.otyp) || env.extensions.installed.type('object',moduleType.key).holds===false) return false;
         } else if (box.otyp<layouts.nhlobj.LARGE_BOX || box.otyp>=layouts.nhlobj.BAG_OF_TRICKS) return false;
-        call('obj_extract_self',Number(obj));
-        if (obj.lamplit) G('gv').vision_full_recalc = 1;
+        extract(obj);
         call('add_to_container',Number(box),Number(obj));
         call('container_weight',Number(box));
         call('newsym',m.mx,m.my);

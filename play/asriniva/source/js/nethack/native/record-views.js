@@ -58,6 +58,11 @@ export function createNativeRecordViews(environment) {
         return row;
     }
 
+    function extensionLength(type, base) {
+        const ext = environment.extensionTableLengths?.get(base);
+        return ext?.type === type ? ext.length : undefined;
+    }
+
     function value(type, p) {
         type = ctypes.canonical(type);
         p = address(p);
@@ -97,13 +102,13 @@ export function createNativeRecordViews(environment) {
                     for (let i = 0; i < length; i++) yield read(i);
                 }
             };
-            const extension = environment.extensionTableLengths?.get(p);
             const out = createArrayView(target, {
-                length: extension?.type === child ? Math.max(length, extension.length) : length,
+                length: Math.max(length, extensionLength(child, p) ?? 0),
                 allowLeadingZeroes: true,
-                // Object catalogs are mostly used by address. Project their rows on demand.
-                propertyCount: aggregate && child !== 'struct objclass' && child !== 'struct objdescr' ? length : undefined,
-                cacheReads: aggregate,
+                // Keep fixed accessors for small arrays and map columns. Larger catalogs use indexed reads.
+                propertyCount: aggregate && length <= 80 ? length : undefined,
+                // Nested arrays have stable addresses. Their records still refresh late providers.
+                cacheReads: child.includes('['),
                 read,
                 write: (i, v) => {
                     const at = p + i * stride;
@@ -334,8 +339,9 @@ export function createNativeRecordViews(environment) {
         viewDefinitions.set(out, row);
         if (!Object.hasOwn(out, storageAddress)) Object.defineProperty(out, storageAddress, { value: at });
         const recordShape = shape(row);
-        if (recordShape.slots && !Object.hasOwn(out, projectionCache)) Object.defineProperty(out, projectionCache, {
-            value: []
+        // Even slotless rows need the game-local key before their game-specific accessors.
+        if (!Object.hasOwn(out, projectionCache)) Object.defineProperty(out, projectionCache, {
+            value: recordShape.slots ? [] : null
         });
         if (!Object.hasOwn(out, Symbol.toPrimitive) && !Object.hasOwn(out, 'valueOf')) Object.defineProperty(
             out, Symbol.toPrimitive, { value: nativeStorageAddress });
@@ -357,16 +363,14 @@ export function createNativeRecordViews(environment) {
     // Native adapters share fixed record tables within a game. The extension
     // reservation can add rows before the entries themselves are populated.
     function table(type, base, stride, length, addressed = false) {
-        const extension = environment.extensionTableLengths?.get(base);
-        if (extension?.type === type) length = extension.length;
+        length = extensionLength(type, base) ?? length;
         const key = [type, base, stride, length, addressed].join(':');
         if (arrays.has(key)) return arrays.get(key);
         const out = Array(length);
         if (addressed) Object.defineProperty(out, 'address', { value: base });
         for (let i = 0; i < length; i++) {
-            let row;
             Object.defineProperty(out, i, { enumerable: true, configurable: true,
-                get: () => row ??= record(type, base + i * stride) });
+                get: () => record(type, base + i * stride) });
         }
         arrays.set(key, out);
         return out;

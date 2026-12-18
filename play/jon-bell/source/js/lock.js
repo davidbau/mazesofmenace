@@ -744,12 +744,17 @@ function carried(o) {
  */
 export function maybe_reset_pick(container) {
     const x = game.xlock || {};
-    const changingLevels = container === null || container === undefined;
-    if (changingLevels) {
-        if (!x.box || !carried(x.box))
+
+    if (container !== null && container !== undefined) {
+        /* container is non-NULL: reset only if it matches the current target */
+        if (container === x.box) {
             reset_pick();
-    } else if (container === x.box) {
-        reset_pick();
+        }
+    } else {
+        /* container is NULL: reset if not carrying gx.xlock.box (lock.c:283). */
+        if (!x.box || !carried(x.box)) {
+            reset_pick();
+        }
     }
 }
 
@@ -1091,19 +1096,19 @@ export async function doforce() {
 
     x.box = null;
     const lvlObjs = g.level?.levelObjects;
-    for (let box = lvlObjs?.[u.ux | 0]?.[u.uy | 0] ?? null; box; box = box.nexthere) {
-        if (!_Is_box(box)) continue;
-        if (box.obroken || !box.olocked) {
+    for (let otmp = lvlObjs?.[u.ux | 0]?.[u.uy | 0] ?? null; otmp; otmp = otmp.nexthere) {
+        if (!_Is_box(otmp)) continue;
+        if (otmp.obroken || !otmp.olocked) {
             /* C lock.c:719 — already broken/unlocked. */
-            box.lknown = 0;
-            await There(`is ${await doname(box)} here, but its lock is already ${box.obroken ? 'broken' : 'unlocked'}.`);
-            box.lknown = 1;
+            otmp.lknown = 0;
+            await There(`is ${await doname(otmp)} here, but its lock is already ${otmp.obroken ? 'broken' : 'unlocked'}.`);
+            otmp.lknown = 1;
             continue;
         }
         /* C lock.c:729-730 — format the full name before learning the lock. */
         const qbuf = await safe_qbuf('', 'There is ', ' here; force its lock?',
-                                     box, doname, ansimpleoname, 'a box');
-        box.lknown = 1;
+                                     otmp, doname, ansimpleoname, 'a box');
+        otmp.lknown = 1;
         const c = await _ynq(qbuf);
         if (c === 'q') return ECMD_OK;
         if (c === 'n') continue;
@@ -1119,13 +1124,12 @@ export async function doforce() {
         _topl_stash_result();
         g._forceMsgs = [];
         g._forceMsgBotls = [];
-        const noDoorLeftFromEarlierAttempt = null;
-        Object.assign(x, {
-            box,
-            door: noDoorLeftFromEarlierAttempt,
-            chance: (WEAPON_WLDAM[uwep.otyp | 0] | 0) * 2,
-            picktyp, magic_key: false, usedtime: 0,
-        });
+        x.box = otmp;
+        x.door = null;
+        x.chance = (WEAPON_WLDAM[uwep.otyp | 0] | 0) * 2; /* objects[uwep].oc_wldam * 2 */
+        x.picktyp = picktyp;
+        x.magic_key = false;
+        x.usedtime = 0;
         break;
     }
 

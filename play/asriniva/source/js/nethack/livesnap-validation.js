@@ -1,4 +1,4 @@
-import { signed64, snap, entityNumber, onMap, distinct, ruleset, defs, textSpelling, invalid, sameJson } from './livesnap-state.js';
+import { refId, entityLink, signed64, snap, entityNumber, onMap, distinct, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, viDirections, keypadDirections, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
@@ -46,12 +46,8 @@ function validateMapDescriptions(data) {
 }
 
 const supported = new Set(Object.values(snap));
-const textLabels = new Map([
-    [snap.fruitBytes,'fruit name bytes'], [snap.wishBytes,'wish history bytes'],
-    [snap.killerBytes,'killer name bytes'], [snap.messageBytes,'message history bytes'],
-    [snap.annotationBytes,'level annotation bytes'], [snap.typeBytes,'object type name bytes'],
-    [snap.cemeteryBytes,'cemetery text bytes']
-]);
+const globalText = new Set([snap.fruitBytes, snap.wishBytes, snap.killerBytes,
+    snap.messageBytes, snap.annotationBytes, snap.typeBytes]);
 const flagOptions = new Map([
     [snap.configOptions,['configured options',['names'],{parsed:true,initial:true,messages:true}]],
     [snap.terrain,['terrain placement flags',['initialized','icedPools']]],
@@ -114,7 +110,7 @@ export function equipmentFor(inventory,objects) {
         if (!slot) invalid('hero equipment mask for '+id);
         if (used & mask) throw TypeError('Competing Livesnap hero equipment for '+slot);
         used |= mask;
-        equipment[slot] = {$ref:'#/entities/objects/'+id};
+        equipment[slot] = entityLink('objects',id);
     }
     return equipment;
 }
@@ -138,7 +134,7 @@ const objectFields=new Set([
 // Version 1 only marks arrays of strings and flat override records unique.
 // Serialize records in schema field order so input key order does not matter.
 function uniqueItems(item) {
-    const fields=defs[item.$ref?.split('/').at(-1)]?.properties;
+    const fields=defs[refId(item)]?.properties;
     if(!fields)return distinct;
     const keys=Object.keys(fields);
     return rows=>distinct(rows.map(row=>JSON.stringify(row,keys)));
@@ -171,7 +167,7 @@ function compile(additions = {}) {
     }
     function validator(node) {
         if(node.$ref){
-            const check=validator(defs[node.$ref.split('/').at(-1)]);
+            const check=validator(defs[refId(node)]);
             const kinds=node['x-livesnap-targetKinds'];
             if(kinds)return value=>check(value) && kinds.includes(value.$ref.split('/')[2]);
             const historical=node['x-livesnap-historicalKind'];
@@ -343,7 +339,7 @@ export function validateReferences(manifest,parts) {
         if(timer.kind==='level' && !onMap(timer.target.position))invalid('timer position '+timer.id);
     const overview=global.knowledge.levelOverview ?? {};
     function checkText(key,raw,part) {
-        const label=textLabels.get(key);
+        const label=textLabel(key);
         check(object(raw) && Object.keys(raw).length, label);
         const fruit=key===snap.fruitBytes;
         for (const [id,bytes] of Object.entries(raw)) {
@@ -399,6 +395,9 @@ export function validateReferences(manifest,parts) {
         requirements.add(key);
         const entities=part.entities;
         switch (key) {
+        case snap.pendingCloud:
+            return check(part === parts[manifest.currentLevel] && entities?.regions?.[owner.id] === owner
+                && owner.visible && closed(state,['pending']) && state.pending === true, 'pending cloud');
         case snap.absentMonster: {
             const id=state?.monster;
             if (entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
@@ -413,7 +412,7 @@ export function validateReferences(manifest,parts) {
         case snap.saddleHistory:
         case snap.objectBytes:
             if (entities?.objects?.[owner.id]!==owner)
-                invalid(key===snap.saddleHistory?'saddle carrier history owner':'object name bytes owner');
+                invalid(textLabel(key)+' owner');
             return;
         case snap.customerBytes:
         case snap.monsterBytes:
@@ -439,7 +438,7 @@ export function validateReferences(manifest,parts) {
         checkGlobal(key,state);
     }
     function checkGlobal(key,state) {
-        if (textLabels.has(key)) return checkText(key,state,global);
+        if (globalText.has(key)) return checkText(key,state,global);
         if (key===snap.pendingRegions) return validatePendingRegions(state);
         if (key===snap.alignmentCache) {
             const context=global.commandContext;
@@ -617,7 +616,7 @@ export function validateReferences(manifest,parts) {
                     (row.extra?.attachedMonster && (BigInt(row.extra.attachedMonster.wornMask) & ~monsterMask) !== 0n))
                     invalid('equipment mask for '+id);
                 if (kind === 'monsters') {
-                    const wielded = row.wielded?.$ref.split('/').at(-1), pack = row.inventory ?? [];
+                    const wielded = refId(row.wielded), pack = row.inventory ?? [];
                     let armor = 0n;
                     for (const item of pack) {
                         const object = doc.entities.objects?.[item];
@@ -652,7 +651,7 @@ export function validateReferences(manifest,parts) {
             }
         }
         for(const [id,worm] of Object.entries(doc.entities?.worms??{})){
-            const owner = doc.entities.monsters?.[worm.monster.$ref.split('/').at(-1)];
+            const owner = doc.entities.monsters?.[refId(worm.monster)];
             if(owner?.wormState.wormId!==id)invalid('worm owner '+id);
             if(!signed64(worm.nextGrowthMove))invalid('worm growth deadline '+id);
             if(owner.placement==='floor'){
