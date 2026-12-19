@@ -1,4 +1,3 @@
-import { withDoorMessage } from '../ported/door-trap.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 import { nativeStateFor } from './native/state-bridge.js';
 // Original LOCK policies on one native context and live GX occupation state.
@@ -18,9 +17,6 @@ export function enableLock(environment, layouts) {
         services.literal(v) : address(v), resolve = n => environment.hasFunction(n) ? environment.resolve(n) :
         typeof services[n] === 'function' ? services[n] : environment.resolve(n), local = Object.create(
             services);
-    local.magicDoorMessage = (x, y, action, print) => withDoorMessage(environment, x, y, 'magic', action, print);
-    local.lockActionText = ptr => memory.readString(address(ptr));
-    local.extensionDoorMessage = (...args) => environment.extensionDoorMessage?.(...args);
     local.extensionPickLock = (tool,box,x,y) => environment.extensionPickLock?.(address(tool),address(box),x,y);
     local.moduleArtifact = index => environment.extensionTypes?.find('artifact', index);
     local.notifyBroken = obj => environment.extensionUseObject?.(text(obj), 'broken');

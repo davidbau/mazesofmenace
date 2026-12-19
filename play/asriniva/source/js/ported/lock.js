@@ -4,7 +4,7 @@
 /* NetHack may be freely redistributed.  See license for details. */
 
 import { C } from '../c-runtime/context.js';
-import { triggerDoorTrap } from './door-trap.js';
+import { triggerDoorTrap, withDoorMessage } from './door-trap.js';
 
 /* occupation callbacks */
 
@@ -57,14 +57,11 @@ export function lock_action()
         return actions[3];
 }
 
-function lockAttemptMessage(action, format) {
-    const activity = lock_action();
-    if (C.gx.xlock.door && C.lockActionText) {
-        doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", action,
-            "You " + format.replace("%s", C.lockActionText(activity)));
-    } else {
-        C.You(format, activity);
-    }
+function lockAttemptMessage(action, format, ...args) {
+    const print = () => C.You(format, ...args);
+    if (C.gx.xlock.door)
+        doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", action, print);
+    else print();
 }
 
 /* try to open/close a lock */
@@ -79,21 +76,15 @@ export function picklock()
         if (!C.samePtr(C.gx.xlock.door, C.levl[C.u.ux + C.u.dx][C.u.uy + C.u.dy])) {
             return ((C.gx.xlock.usedtime = 0)); /* you moved */
         }
-        switch (C.gx.xlock.door.doormask) {
-        case C.D_NODOOR:
-            doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", "is_doorway", "This doorway has no door.");
-            return ((C.gx.xlock.usedtime = 0));
-        case C.D_ISOPEN:
-            doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", "is_open", "You cannot lock an open door.");
-            return ((C.gx.xlock.usedtime = 0));
-        case C.D_BROKEN:
-            doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", "is_broken", "This door is broken.");
+        const state = doorState(C.gx.xlock.door.doormask);
+        if (state) {
+            doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", state);
             return ((C.gx.xlock.usedtime = 0));
         }
     }
 
     if (C.gx.xlock.usedtime++ >= 50 || C.nohands(C.gy.youmonst.data)) {
-        lockAttemptMessage("gave_up", "give up your attempt at %s.");
+        lockAttemptMessage("gave_up", "give up your attempt at %s.", lock_action());
         C.exercise(C.A_DEX, 1); /* even if you don't succeed */
         return ((C.gx.xlock.usedtime = 0));
     }
@@ -128,15 +119,11 @@ export function picklock()
                 what = (C.gx.xlock.box.otyp == C.CHEST) ? "chest" : "box";
                 alreadyunlocked = !C.gx.xlock.box.olocked;
             }
-            if (C.gx.xlock.door)
-                doorMessage(C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", "disarmed",
-                    `You succeed in disarming the trap.  The door is still ${alreadyunlocked ? "un" : ""}locked.`);
-            else
-                C.You("succeed in disarming the trap.  The %s is still %slocked.",
-                    what, alreadyunlocked ? "un" : "");
+            lockAttemptMessage("disarmed", "succeed in disarming the trap.  The %s is still %slocked.",
+                what, alreadyunlocked ? "un" : "");
             C.exercise(C.A_WIS, 1);
         } else {
-            lockAttemptMessage("stopped", "stop %s.");
+            lockAttemptMessage("stopped", "stop %s.", lock_action());
             C.exercise(C.A_WIS, 0);
         }
         return ((C.gx.xlock.usedtime = 0));
@@ -144,7 +131,7 @@ export function picklock()
 
     const locking = C.gx.xlock.door && !(C.gx.xlock.door.doormask & C.D_LOCKED);
     const action = locking ? "locked" : C.gx.xlock.picktyp == C.SKELETON_KEY ? "unlocked" : "picked";
-    lockAttemptMessage(action, "succeed in %s.");
+    lockAttemptMessage(action, "succeed in %s.", lock_action());
     if (C.gx.xlock.door) {
         if (C.gx.xlock.door.doormask & C.D_TRAPPED) {
             triggerDoorTrap(C, C.u.ux + C.u.dx, C.u.uy + C.u.dy, "lock", C.FINGER);
@@ -597,20 +584,14 @@ export function pick_lock(pick, rx, ry, container)
             if (C.is_drawbridge_wall(cc.x, cc.y) >= 0)
                 C.You("%s no lock on the drawbridge.", C.Blind ? "feel" : "see");
             else
-                doorMessage(cc.x, cc.y, "lock", "no_door", C.Blind ? "You feel no door there." : "You see no door there.");
+                doorMessage(cc.x, cc.y, "lock", "no_door");
             return res;
         }
-        switch (door.doormask) {
-        case C.D_NODOOR:
-            doorMessage(cc.x, cc.y, "lock", "is_doorway", "This doorway has no door.");
+        const state = doorState(door.doormask);
+        if (state) {
+            doorMessage(cc.x, cc.y, "lock", state);
             return PICKLOCK_LEARNED_SOMETHING;
-        case C.D_ISOPEN:
-            doorMessage(cc.x, cc.y, "lock", "is_open", "You cannot lock an open door.");
-            return PICKLOCK_LEARNED_SOMETHING;
-        case C.D_BROKEN:
-            doorMessage(cc.x, cc.y, "lock", "is_broken", "This door is broken.");
-            return PICKLOCK_LEARNED_SOMETHING;
-        default:
+        } else {
             if ((C.flags.autounlock & C.AUTOUNLOCK_UNTRAP) != 0
                 && C.could_untrap(0, 0)
                 && (c = C.ynq("Check this door for a trap?")) != 'n'.charCodeAt(0)) {
@@ -622,7 +603,7 @@ export function pick_lock(pick, rx, ry, container)
             }
             /* credit cards are only good for unlocking */
             if (picktyp == C.CREDIT_CARD && !(door.doormask & C.D_LOCKED)) {
-                doorMessage(cc.x, cc.y, "lock", "card_refused", "You can't lock a door with a credit card.");
+                doorMessage(cc.x, cc.y, "lock", "card_refused", () => C.You_cant("lock a door with a credit card."));
                 return PICKLOCK_LEARNED_SOMETHING;
             }
 
@@ -783,9 +764,25 @@ export function doopen()
     return doopen_indir(0, 0);
 }
 
-function doorMessage(x, y, command, action, message) {
-    const replacement = 'extensionDoorMessage' in C && C.extensionDoorMessage(x, y, command, action, message);
-    C.pline("%s", replacement || message);
+function doorState(mask) {
+    switch (mask) {
+    case C.D_NODOOR: return "is_doorway";
+    case C.D_ISOPEN: return "is_open";
+    case C.D_BROKEN: return "is_broken";
+    }
+}
+
+function doorMessage(x, y, command, action, print) {
+    return withDoorMessage('moduleKey' in C && C.moduleKey, x, y, command, action, print ?? (() => {
+        switch (action) {
+        case "no_door": return C.You("%s no door there.", C.Blind ? "feel" : "see");
+        case "is_doorway": return C.pline("This doorway has no door.");
+        case "is_broken": return C.pline("This door is broken.");
+        case "is_open": return command === "open" ? C.pline("This door is already open.") : C.You("cannot lock an open door.");
+        case "is_locked": return C.pline("This door is locked.");
+        case "resisted": return C.pline_The("door resists!");
+        }
+    }));
 }
 
 /* try to open a door in direction u.dx/u.dy */
@@ -862,36 +859,15 @@ export function doopen_indir(x, y)
             C.pline("%s like something lootable over there.",
                   C.Blind ? "Feels" : "Seems");
         else
-            doorMessage(cc.x, cc.y, "open", "no_door", C.Blind ? "You feel no door there." : "You see no door there.");
+            doorMessage(cc.x, cc.y, "open", "no_door");
         return res;
     }
 
     if (!(door.doormask & C.D_CLOSED)) {
-        let mesg, action;
-        let locked = 0;
-
-        switch (door.doormask) {
-        case C.D_BROKEN:
-            mesg = " is broken";
-            action = "is_broken";
-            break;
-        case C.D_NODOOR:
-            mesg = "way has no door";
-            action = "is_doorway";
-            break;
-        case C.D_ISOPEN:
-            mesg = " is already open";
-            action = "is_open";
-            break;
-        default:
-            mesg = " is locked";
-            action = "is_locked";
-            locked = 1;
-            break;
-        }
+        const state = doorState(door.doormask);
         C.set_msg_xy(cc.x, cc.y);
-        doorMessage(cc.x, cc.y, "open", action, `This door${mesg}.`);
-        if (locked && C.flags.autounlock) {
+        doorMessage(cc.x, cc.y, "open", state ?? "is_locked");
+        if (!state && C.flags.autounlock) {
             let unlocktool;
 
             C.u.dz = 0; /* should already be 0 since hero moved toward door */
@@ -914,14 +890,14 @@ export function doopen_indir(x, y)
     }
 
     if (C.verysmall(C.gy.youmonst.data)) {
-        doorMessage(cc.x, cc.y, "open", "too_small", "You're too small to pull the door open.");
+        doorMessage(cc.x, cc.y, "open", "too_small", () => C.pline("You're too small to pull the door open."));
         return res;
     }
 
     /* door is known to be CLOSED */
     if (C.rnl(20, 904, "doopen_indir") < Math.trunc(C.int(C.ACURRSTR + C.ACURR(C.A_DEX) + C.ACURR(C.A_CON)) / 3)) {
         C.set_msg_xy(cc.x, cc.y);
-        doorMessage(cc.x, cc.y, "open", "opened", "The door opens.");
+        doorMessage(cc.x, cc.y, "open", "opened", () => C.pline_The("door opens."));
         if (door.doormask & C.D_TRAPPED) {
             triggerDoorTrap(C, cc.x, cc.y, "open", C.FINGER);
             door.doormask = C.D_NODOOR;
@@ -934,7 +910,7 @@ export function doopen_indir(x, y)
     } else {
         C.exercise(C.A_STR, 1);
         C.set_msg_xy(cc.x, cc.y);
-        doorMessage(cc.x, cc.y, "open", "resisted", "The door resists!");
+        doorMessage(cc.x, cc.y, "open", "resisted");
     }
 
     return C.ECMD_TIME;
@@ -1038,38 +1014,38 @@ export function doclose()
     }
 
     if (door.doormask == C.D_NODOOR) {
-        doorMessage(x, y, "close", "is_doorway", "This doorway has no door.");
+        doorMessage(x, y, "close", "is_doorway");
         return res;
     } else if (obstructed(x, y, 0)) {
         return res;
     } else if (door.doormask == C.D_BROKEN) {
-        doorMessage(x, y, "close", "is_broken", "This door is broken.");
+        doorMessage(x, y, "close", "is_broken");
         return res;
     } else if (door.doormask & (C.D_CLOSED | C.D_LOCKED)) {
-        doorMessage(x, y, "close", "is_closed", "This door is already closed.");
+        doorMessage(x, y, "close", "is_closed", () => C.pline("This door is already closed."));
         return res;
     }
 
     if (door.doormask == C.D_ISOPEN) {
         if (C.verysmall(C.gy.youmonst.data) && !C.u.usteed) {
-            doorMessage(x, y, "close", "too_small", "You're too small to push the door closed.");
+            doorMessage(x, y, "close", "too_small", () => C.pline("You're too small to push the door closed."));
             return res;
         }
         if (C.u.usteed
             || C.rn2(25, 1039, "doclose") < Math.trunc(C.int(C.ACURRSTR + C.ACURR(C.A_DEX) + C.ACURR(C.A_CON)) / 3)) {
-            doorMessage(x, y, "close", "closed", "The door closes.");
+            doorMessage(x, y, "close", "closed", () => C.pline_The("door closes."));
             door.doormask = C.D_CLOSED;
             C.feel_newsym(x, y); /* the hero knows she closed it */
             C.block_point(x, y); /* vision:  no longer see there */
         } else {
             C.exercise(C.A_STR, 1);
-            doorMessage(x, y, "close", "resisted", "The door resists!");
+            doorMessage(x, y, "close", "resisted");
         }
     }
 
     return C.ECMD_TIME;
     }
-    doorMessage(x, y, "close", "no_door", C.Blind ? "You feel no door there." : "You see no door there.");
+    doorMessage(x, y, "close", "no_door");
     return res;
 }
 
@@ -1126,7 +1102,7 @@ export function doorlock(otmp, x, y)
 {
     y = C.coordxy(y);
     x = C.coordxy(x);
-    const printDoor = (action, print) => 'magicDoorMessage' in C ? C.magicDoorMessage(x, y, action, print) : print();
+    const printDoor = (action, print) => doorMessage(x, y, "magic", action, print);
     let door = C.levl[x][y];
     let res = 1;
     let loudness = 0;

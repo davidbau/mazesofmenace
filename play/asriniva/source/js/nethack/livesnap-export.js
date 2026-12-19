@@ -3,7 +3,6 @@ import { readPendingTransfer } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
 import { transferCallbacks } from './livesnap-callbacks.js';
-import { readMapDescriptions } from './map-descriptions.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
@@ -23,8 +22,6 @@ function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undef
     const {dnum,dlevel}=env.globals.u.uz;
     const identity=levelAddress(env,dnum,dlevel), {levelId}=identity;
     const level=readCurrentLevel(env,env.livesnapRuleset??defaultRuleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly,emptyEntityExtras});
-    const descriptions=readMapDescriptions(env,levelId);
-    if(descriptions)(level.extensions??={})[snap.descriptions]=descriptions;
     const queues=readQueues(env,levelId,data,levelOnly);
     Object.assign(level.entities,data.levelEntities);
     Object.assign(level.ordering,data.levelOrdering);

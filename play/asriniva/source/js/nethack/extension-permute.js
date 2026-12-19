@@ -1,9 +1,7 @@
 import { enumKey, enumIndex } from './livesnap-state.js';
-import { getMapDescription, setMapDescription } from './map-descriptions.js';
-import { glyphNumber } from './livesnap-glyph.js';
+import { getMapDescription, setMapDescription, ground, shownLandmark } from './map-descriptions.js';
 
-const ground = name => glyphNumber({kind:'terrain',symbol:name});
-const stone = ground('solid stone'), darkRoom = ground('dark part of a room'), roomFloor = ground('floor of a room');
+const stone = ground('solid stone');
 const openGround = new Set(['solid stone','floor of a room','dark corridor','lit corridor','dark part of a room'].map(ground));
 const inside=(r,x,y)=>x>=r.x&&x<r.x+r.width&&y>=r.y&&y<r.y+r.height;
 
@@ -28,11 +26,6 @@ export function permuteRectangles(env,rectangles,order,options={}) {
         throw TypeError('Invalid map animation');
     const G=env.globals, V=env.views, call=env.invoke;
     const level=G.svl.level, u=G.u;
-    function shownLandmark(x,y,glyph,landmark){
-        if(!landmark)return null;
-        const background=call('back_to_glyph',x,y);
-        return glyph===background || (glyph===darkRoom && background===roomFloor) ? landmark : null;
-    }
     const images=rectangles.map((r,i)=>{
         const dest=rectangles[order[i]-1], cells=[];
         for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -40,7 +33,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
             const landmark=getMapDescription(env,sx,sy);
             cells.push({x,y, bytes:env.memory.HEAPU8.slice(tile.address,tile.address+env.ctypes.size('struct rm')),
                 objects:level.objects[sx][sy],monster:level.monsters[sx][sy],
-                terrain:tile.typ,glyph,landmark,shown:shownLandmark(sx,sy,glyph,landmark)});
+                terrain:tile.typ,glyph,landmark,shown:shownLandmark(env,sx,sy,glyph,landmark)});
         }
         return {...r,cells,destination:order[i]-1,dx:dest.x-r.x,dy:dest.y-r.y,hero:inside(r,u.ux,u.uy)};
     });
@@ -159,7 +152,7 @@ export function permuteRectangles(env,rectangles,order,options={}) {
                     }
                     else if(x>0&&x<80&&y>=0&&y<21){
                         const glyph=level.locations[x][y].glyph;
-                        paint(x,y,glyph,shownLandmark(x,y,glyph,getMapDescription(env,x,y)));
+                        paint(x,y,glyph,shownLandmark(env,x,y,glyph,getMapDescription(env,x,y)));
                     }
                 }
                 previous=[];

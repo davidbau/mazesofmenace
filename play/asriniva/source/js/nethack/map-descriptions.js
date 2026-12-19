@@ -1,11 +1,16 @@
 import { snap } from './livesnap-extensions.js';
 import { enums, inMap } from './livesnap-state.js';
 import { terrainSymbols } from './livesnap-symbol-options.js';
-import layouts from '../wasm/tu-layouts.json' with {type:'json'};
+import { glyphNumber } from './livesnap-glyph.js';
 
-const display=layouts.detect;
-const room=display.GLYPH_CMAP_A_OFF+display.S_room-display.S_ndoor;
-const darkRoom=display.GLYPH_CMAP_A_OFF+display.S_darkroom-display.S_ndoor;
+export const ground = symbol => glyphNumber({kind:'terrain',symbol});
+const room=ground('floor of a room'), darkRoom=ground('dark part of a room');
+
+export function shownLandmark(env,x,y,glyph,row) {
+    if(!row)return null;
+    const bg=env.resolve('back_to_glyph')(x,y);
+    return glyph===bg || (glyph===darkRoom && bg===room) ? row : null;
+}
 
 function state(env) {
     if(!env.landmarks){
@@ -33,6 +38,12 @@ export function namedMapColor(env,color) {
     return env.resolve('match_str2clr')(env.services.literal(color),1);
 }
 
+export function validateDescription({text,glyph}) {
+    if(typeof text!=='string'||!text.length||text.length>160||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
+    if(glyph==null || typeof glyph==='string' && (/^[!-~]$/.test(glyph)||terrainSymbols.has(glyph)))return;
+    throw TypeError(typeof glyph==='string' && glyph.startsWith('S_')?'Unknown map symbol '+glyph:'Invalid map glyph');
+}
+
 function change(env,levelId,spec,replace,preserveColor){
     const {x,y,text,glyph}=spec,s=state(env);
     let color=spec.color;
@@ -45,11 +56,7 @@ function change(env,levelId,spec,replace,preserveColor){
         if(glyph!=null||color!=null)throw TypeError('Cleared map descriptions cannot have a glyph or color');
         if(!prev)return false;
     }else{
-        if(typeof text!=='string'||text.length<1||text.length>160||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
-        if(glyph!=null&&!(typeof glyph==='string'&&glyph.length===1&&/^[!-~]$/.test(glyph))){
-            if(typeof glyph!=='string'||!glyph.startsWith('S_'))throw TypeError('Invalid map glyph');
-            if(!terrainSymbols.has(glyph))throw TypeError('Unknown map symbol '+glyph);
-        }
+        validateDescription(spec);
         if(color!=null){
             let entry=s.colors.get(color);
             if(!entry){
@@ -103,7 +110,8 @@ export function forgetMapDescriptions(env,levelId) {
 
 export function readMapDescriptions(env,levelId) {
     const rows=env.landmarks?.levels.get(levelId);
-    if(rows?.size)return {descriptions:structuredClone([...rows.entries()].sort(([a],[b])=>a-b).map(([,row])=>row))};
+    // Edits replace whole rows. Only the ordering array is private to each save.
+    if(rows?.size)return {[snap.descriptions]:{descriptions:[...rows.values()].sort(({position:a},{position:b})=>a[1]-b[1]||a[0]-b[0])}};
 }
 
 export function installMapDescriptions(env,parts) {
@@ -124,8 +132,7 @@ function descriptionDrawing(env,x,y,glyphInfo){
     if(!row||(!row.glyph&&!row.color))return;
     if(!animated){
         const glyph=typeof glyphInfo==='number'?env.memory.view.getInt32(glyphInfo,true):glyphInfo.glyph;
-        const bg=env.resolve('back_to_glyph')(x,y);
-        if(glyph!==bg&&!(glyph===darkRoom&&bg===room))return;
+        if(!shownLandmark(env,x,y,glyph,row))return;
     }
     const out={};
     if(row.glyph)out.ch=row.glyph.length===1?row.glyph.charCodeAt(0):s.symbolsShown[terrainSymbols.get(row.glyph)];

@@ -109,7 +109,8 @@ import { permonstTemplate, align_shift_cache } from './makemon.js';
 import { clear_level_structures, _engr_map, _gm_migrating } from './mklev.js';
 import * as Vision from './vision.js';
 import * as Display from './display.js';
-import { assign_graphics } from './symbols.js';
+import { assign_graphics, LOADSYMS } from './symbols.js';
+import { colornames } from './coloratt.js';
 import { reset_customsymbols } from './utf8map.js';
 import * as Glyphs from './glyphs.js';
 import { worn } from './worn.js';
@@ -928,6 +929,80 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
             codes.add(code);
         }
     }
+    validatePortableSemantics(record, global, presentation, refuse);
+}
+
+// FIELDS.md 442, 955-961, 1725-1738, 1935-1944, 2350-2360, 2995-3005, 3035-3044.
+function validatePortableSemantics(record, global, presentation, refuse) {
+    const parts = record.game.parts, cur = record.game.manifest.currentLevel;
+    const tutD = global.dungeon?.tutorialDungeon;
+    if ((global.tutorial?.suspension != null) !== (tutD != null && parts[cur]?.identity?.dungeon === tutD))
+        refuse('contradictory-authority: tutorial suspension mismatch');
+    const kindFor = new Map(registry.enums.timerAction.map(a => [a.key, a.targetKind]));
+    const levelIds = record.game.manifest.levels.map(l => l.levelId);
+    for (const part of [global, ...levelIds.map(id => parts[id])])
+        for (const t of values(part?.entities?.timers ?? {})) {
+            if (t.kind !== 'level' && t.kind !== 'object') refuse(`unsupported timer kind ${t.kind}`);
+            if (kindFor.get(t.action) !== t.kind) refuse(`timer action ${t.action} invalid for ${t.kind}`);
+        }
+    const owner = ref => ref?.$ref?.split('#')[0] || 'global';
+    const resolve = (kind, ref) => parts[owner(ref)]?.entities?.[kind]?.[ref?.$ref?.split('/')?.at(-1)];
+    const billIds = new Set(global.ordering?.billObjects ?? []);
+    for (const [id, obj] of entries(global.entities?.objects ?? {})) {
+        if (obj.placement?.kind !== 'shop-bill' && !billIds.has(id)) continue;
+        if (!levelIds.includes(owner(obj.placement?.shopkeeper))
+            || resolve('monsters', obj.placement?.shopkeeper)?.extra?.shopkeeper == null)
+            refuse('invalid shop-bill shopkeeper');
+    }
+    for (const [hero, active] of [[global.hero, true], [global.tutorial?.suspension?.hero, false]])
+        for (const slot of ['ball', 'chain']) {
+            const ref = hero?.punishment?.[slot];
+            if (!ref) continue;
+            if (active && owner(ref) !== 'global' && owner(ref) !== cur) refuse(`punishment ${slot} on inactive level`);
+            if (slot === 'chain' && resolve('objects', ref)?.placement?.kind === 'hero-inventory')
+                refuse('punishment chain cannot be hero-inventory');
+        }
+    const canonSyms = new Set(LOADSYMS.filter(s => s.range !== NH.SYM_CONTROL).map(s => s.name));
+    const DO = presentation?.displayOptions;
+    for (const arr of [DO?.primarySymbolOverrides, DO?.rogueSymbolOverrides]) {
+        const seen = new Set();
+        for (const { symbol } of arr ?? []) {
+            if (!canonSyms.has(symbol) || seen.has(symbol)) refuse(`invalid symbol override ${symbol}`);
+            seen.add(symbol);
+        }
+    }
+    for (const arr of [DO?.primaryCustomGlyphOverrides, DO?.rogueCustomGlyphOverrides]) {
+        const seen = new Set();
+        for (const { symbolSet, glyph } of arr ?? []) {
+            const key = `${symbolSet}\0${glyph}`;
+            if (seen.has(key)) refuse(`duplicate custom glyph override ${symbolSet}/${glyph}`);
+            seen.add(key);
+        }
+    }
+    if (global.extensions?.[MAP_DESCRIPTIONS] || presentation?.extensions?.[MAP_DESCRIPTIONS])
+        refuse(`${MAP_DESCRIPTIONS} on non-level part`);
+    let anyMD = false;
+    for (const id of levelIds) {
+        const ext = parts[id]?.extensions?.[MAP_DESCRIPTIONS];
+        if (!ext) continue;
+        anyMD = true;
+        if (!Array.isArray(ext.descriptions) || !ext.descriptions.length) refuse(`${MAP_DESCRIPTIONS} empty`);
+        let px = -1, py = -1;
+        for (const d of ext.descriptions) {
+            const [x, y] = d.position ?? [];
+            if (!Number.isInteger(x) || !Number.isInteger(y) || x < 1 || x > 79 || y < 0 || y > 20
+                || y < py || (y === py && x <= px)) refuse(`${MAP_DESCRIPTIONS} bad position`);
+            px = x; py = y;
+            if (typeof d.text !== 'string' || !/^[^\0\r\n]{1,160}$/.test(d.text)) refuse(`${MAP_DESCRIPTIONS} bad text`);
+            if ('glyph' in d && !(typeof d.glyph === 'string' && (/^[!-~]$/.test(d.glyph)
+                || LOADSYMS.some(s => s.range === NH.SYM_PCHAR && s.name === d.glyph))))
+                refuse(`${MAP_DESCRIPTIONS} bad glyph`);
+            if ('color' in d && (typeof d.color !== 'string' || !colornames.some(c => c.name === d.color)))
+                refuse(`${MAP_DESCRIPTIONS} bad color`);
+        }
+    }
+    if (anyMD !== (record.game.manifest.requirements ?? []).includes(MAP_DESCRIPTIONS))
+        refuse(`${MAP_DESCRIPTIONS} requirement mismatch`);
 }
 
 // A worn slot or linked list can reference a record we have yet to decode.

@@ -107,7 +107,7 @@ export function connectNativeAddressState(env, services) {
                 .test(field.canonical))) return;
         let lastAt, lastRecord, lastVersion = -1;
         return at => {
-            if (at === lastAt && (lastRecord || lastVersion === owner.schemaVersion)) return lastRecord;
+            if (at === lastAt && lastVersion === owner.schemaVersion) return lastRecord;
             lastAt = at;
             lastVersion = owner.schemaVersion;
             lastRecord = undefined;

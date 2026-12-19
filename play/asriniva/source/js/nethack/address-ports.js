@@ -38,7 +38,6 @@ import {createDetectEnvironment} from './bindings/detect.js';
 import * as spLev from '../ported/sp_lev.js';
 import {callSpLev} from './bindings/sp_lev.js';
 import {C, withCEnvironment} from '../c-runtime/context.js';
-const publicFunctionNames = Object.keys(publicFunctions.functions);
 const ports={mklev:[mklev,callMklev],mkmaze:[mkmaze,callMkmaze],pickup:[pickup,callPickup],shk:[shk,callShk],invent:[invent,callInvent],dothrow:[dothrow,callDothrow],display:[display,callDisplay],dungeon:[dungeon,callDungeon],
     mkobj:[mkobj,createMkobjEnvironment,'factory'],muse:[muse,createMuseEnvironment,'factory'],pray:[pray,createPrayEnvironment,'factory'],detect:[detect,createDetectEnvironment,'factory'],sp_lev:[spLev,(s,l,n,...a)=>callSpLev(s,l,spLev,n,...a),'layout']};
 export function enableAddressPort(environment,name,{only,definition:providedDefinition,adapter:providedAdapter,ctypes:providedTypes,backingAddresses={},nativeRuntime=false}={}) {
@@ -58,63 +57,67 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         bind:key=>bind(key),
     });
     const local=binding.services,keys=binding.layout,resolve=binding.resolve;
+    const env=environment;
+    // Keep callbacks as methods for native state synchronization. The three
+    // exposed properties use live getters, including while a builder runs.
+    const forward=(key,source=key)=>{local[key]=(...args)=>env[source]?.(...args);};
+    const expose=key=>Object.defineProperty(local,key,{get:()=>env[key]});
     if(name==='dothrow') {
+        local.simpleonames = obj => env.resolve('simpleonames')(obj);
         local.moduleProjectileHit = mon => nativeState.extensionAttackMonster?.(mon,'projectile',false);
     }
     if(name==='detect') {
+        local.heroDisplayGlyph = () => env.heroDisplayGlyph();
         local.beginObjectDetection = () => {
-            if (!environment.extensionTypes?.groups.object.length) return;
-            const previous = environment.detectedObjectTypes;
-            environment.detectedObjectTypes = new Map();
-            return () => { environment.detectedObjectTypes = previous; };
+            if (!env.extensionTypes?.groups.object.length) return;
+            const previous = env.detectedObjectTypes;
+            env.detectedObjectTypes = new Map();
+            return () => { env.detectedObjectTypes = previous; };
         };
         const mapObject = local.map_object;
         local.map_object = (ptr, show) => {
-            if (environment.detectedObjectTypes && show) {
-                const obj = nativeState.nativeRecords.record('struct obj',environment.address(ptr));
-                environment.detectedObjectTypes.set(`${obj.ox},${obj.oy}`, obj.otyp);
+            if (env.detectedObjectTypes && show) {
+                const obj = nativeState.nativeRecords.record('struct obj',env.address(ptr));
+                env.detectedObjectTypes.set(`${obj.ox},${obj.oy}`, obj.otyp);
             }
             return mapObject(ptr,show);
         };
     }
-    if(name==='mkmaze') Object.defineProperty(local,'selectTeleportSquare',{get:()=>environment.selectTeleportSquare});
-    if(name==='invent' || name==='pickup') local.corpseMenuNames = head => environment.corpseMenuNames(head);
-    if(name==='mkobj') Object.defineProperty(local,'builderInventoryMerge',{get:()=>environment.builderInventoryMerge});
-    if(name==='mkobj') local.extensionMonster = index => environment.extensionTypes?.find('monster',index);
+    if(name==='mkmaze') expose('selectTeleportSquare');
+    if(name==='invent' || name==='pickup') forward('corpseMenuNames');
+    if(name==='mkobj') {
+        expose('builderInventoryMerge');
+        local.extensionMonster = index => env.extensionTypes?.find('monster',index);
+    }
     if(name==='pickup') {
-        local.extensionObjectType = index => environment.extensionObjectType?.(index);
-        local.notifyPickup = (ptr,count) => environment.extensionPickup?.(ptr,count);
-        local.notifyContainer = (ptr,how) => environment.extensionUseObject?.(ptr,how);
+        forward('extensionObjectType');
+        forward('notifyPickup', 'extensionPickup');
+        forward('notifyContainer', 'extensionUseObject');
     }
     if(name==='sp_lev') {
-        local.extensionTypeIndex=(group,p)=>p&&environment.extensionTypes?.find(group,environment.memory.readString(p))?.cIndex;
-        local.builderEntity = (kind,ptr) => environment.builderEntity?.(kind,ptr);
+        local.extensionTypeIndex=(group,p)=>p&&env.extensionTypes?.find(group,env.memory.readString(p))?.cIndex;
+        forward('builderEntity');
         // Ported callbacks use the current C scope after the builder returns.
-        // Native callbacks already close over their own environment.
+        // Native callbacks already close over their own env.
         local.deferBuilderClose = function (close, ...args) {
             if (this === C) close = withCEnvironment.bind(null, C, close);
-            return environment.deferBuilderClose?.(close, ...args);
+            return env.deferBuilderClose?.(close, ...args);
         };
     }
-    if(['display','pickup','shk','invent','dothrow'].includes(name))local.objectGlyph = obj => environment.objectGlyph(obj);
-    if (name === 'dothrow') local.simpleonames = obj => environment.resolve('simpleonames')(obj);
+    if(['display','pickup','shk','invent','dothrow'].includes(name))local.objectGlyph = obj => env.objectGlyph(obj);
     if (name === 'shk') {
         local.glyphInfoSize = ctypes.size('struct glyphinfo');
-        local.map_glyphinfo = (...args) => environment.resolve('map_glyphinfo')(...args);
+        local.map_glyphinfo = (...args) => env.resolve('map_glyphinfo')(...args);
     }
-    if(name==='detect')local.heroDisplayGlyph = () => environment.heroDisplayGlyph();
     if(name==='display' || name==='detect')
-        local.extensionGlyphIndex=(group,index)=>environment.extensionTypes?.find(group,index)?.baseIndex ?? index;
+        local.extensionGlyphIndex=(group,index)=>env.extensionTypes?.find(group,index)?.baseIndex ?? index;
     if(name==='display'){
-        environment.heroDisplayGlyph = () => initializeDisplay(local).heroDisplayGlyph();
-        local.isVaultGuard = mon => ctypes.getField('struct monst', environment.address(mon), 'isgd', 'unsigned int');
-        Object.defineProperty(local,'extensionReflection',{get:()=>environment.extensionReflection});
-        local.refreshReflections = () => environment.refreshReflections?.();
-        if(environment.extensionTableLengths.has(environment.requireGlobal('mons')))local.extensionMonsterColor=(x,y,glyphIndex)=>{
-            const types=environment.extensionTypes;
-            if(!types)return undefined;
-            return types.monsterColor(x,y,glyphIndex);
-        };
+        env.heroDisplayGlyph = () => initializeDisplay(local).heroDisplayGlyph();
+        local.isVaultGuard = mon => ctypes.getField('struct monst', env.address(mon), 'isgd', 'unsigned int');
+        expose('extensionReflection');
+        forward('refreshReflections');
+        if(env.extensionTableLengths.has(env.requireGlobal('mons')))local.extensionMonsterColor=(x,y,glyphIndex)=>
+            env.extensionTypes?.monsterColor(x,y,glyphIndex);
     }
     if(nativeMode&&name==='display')local.nativeEnvironment=environment;
     if(nativeMode&&name==='display')connectNativeDisplayWindows(environment,local,schema);
@@ -187,9 +190,8 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     const wrappers=Object.fromEntries(Object.entries(namespace).filter(([key,fn])=>typeof fn==='function'&&(!only||only.includes(key))&&!/StaticInitializers$/.test(key)&&(!schema.functionTypes||Object.hasOwn(schema.functionTypes,key))).map(([key])=>[key,bind(key)]));
     environment.register(name,wrappers,local);
     for(const[key,call]of Object.entries(wrappers))nativeState.functions.set(key,call);
-    // Built-in module exports are fixed across engine rebuilds. Callbacks belong to this engine.
-    const names = providedAdapter ? publicFunctionNames : (pair.publicNames ??= publicFunctionNames.filter(fn => typeof namespace[fn] === 'function'));
-    environment.deferFunctions(name,Object.fromEntries(names.filter(fn=>typeof namespace[fn]==='function'&&!Object.hasOwn(wrappers,fn)).map(fn=>[fn,bind(fn)])));
+    // Only the module's other public functions can become deferred calls.
+    environment.deferFunctions(name,Object.fromEntries(Object.keys(namespace).filter(fn=>Object.hasOwn(publicFunctions.functions,fn)&&typeof namespace[fn]==='function'&&!Object.hasOwn(wrappers,fn)).map(fn=>[fn,bind(fn)])));
     return{
         services:local,layout:keys,nativeExecution:execution,
         expose:names=>{for(const key of names)if(typeof namespace[key]!=='function')throw new Error('Unknown '+name+' export '+key);const extra=Object.fromEntries(names.map(key=>[key,bind(key)]));environment.extend(name,extra);for(const[key,call]of Object.entries(extra))nativeState.functions.set(key,call);},

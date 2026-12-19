@@ -4,9 +4,11 @@ export class NativeStateBridge {
  constructor() { this.sharedTypes=new Set(['struct you','struct prop','struct d_level','struct u_roleplay','struct u_conduct','struct monst','struct permonst','struct obj','struct rm','struct nhcoord','struct attack','struct mfndposdata','struct mextra','struct edog','struct eshk','struct epri','struct emin','struct egd','struct ebones','struct trap','struct engr']);this.providers=[];this.schemaVersion=0;this.enriched=new WeakMap();this.depth=0; this.epoch=0; this.dirty=new Set();this.aliasVersions=new Map();this.pendingAliases=new Map(); this.fields=0; this.hits=0; this.boundaries=0; }
  registerSchemas(provider) {this.providers.push(provider);this.schemaVersion++;}
  enrich(record,type,address) {
-  if(this.enriched.get(record)===this.schemaVersion)return;
+  // A cached record needs only the providers registered since its last read.
+  let i=this.enriched.get(record)??0;
+  if(i===this.schemaVersion)return;
   this.enriched.set(record,this.schemaVersion);
-  for(const provider of this.providers)provider.get(type)?.(address);
+  for(;i<this.schemaVersion;i++)this.providers[i].get(type)?.(address);
  }
  // A key identifies one complete physical field with compatible storage width.
  // Distinct packed members must not share it; overlapping unions stay live.

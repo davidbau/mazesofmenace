@@ -1,12 +1,12 @@
 #!/bin/bash
 # c/build.sh — Compile NetHack (C + Lua) to plain JavaScript.
 #
-# Pipeline: the game's C (c/nethack, below) and ours (c/*.c) → emcc
+# Pipeline: the game's C (vendor/nethack, below) and ours (c/*.c) → emcc
 # (clang → WebAssembly) → wasm2js (WebAssembly → JavaScript).  The
 # output wasm2js/nethack-c.js is an ES module with no WebAssembly at run
 # time: the wasm is translated to asm.js-style JavaScript.
 #
-# c/nethack is the Phase II reference NetHack (f08b2abe, NetHack 5.0.1
+# vendor/nethack is the Phase II reference NetHack (f08b2abe, NetHack 5.0.1
 # work-in-progress) as this build compiles it: with the contest recorder's
 # patches (nethack-c/patches) and our JavaScript-build changes, each marked
 # #ifdef __EMSCRIPTEN__, applied; its include/config.h writes save files
@@ -17,8 +17,9 @@
 #
 # The game's other data files (the encyclopedia, rumors, help texts, the
 # empty score files and c/sysconf) are built into the JavaScript as its
-# install directory /nh.  The Lua is not: js/engine.js writes c/nethack/dat
-# into /nh before a game starts, so it is not carried twice.
+# install directory /nh.  The Lua is not: js/engine.js writes
+# vendor/nethack/dat into /nh before a game starts, so it is not carried
+# twice.
 #
 # Because the C is the recorder's own C, the PRNG stream, the screen
 # capture (nomux shadow buffer) and every game rule come out the same
@@ -65,20 +66,24 @@ echo "[1] source tree: $T"
 rm -rf "$T"
 mkdir -p "$T"
 rsync -a --exclude='.git' --exclude='*.o' --exclude='*.a' "$UPSTREAM/" "$T/"
-rsync -a "$ROOT/c/nethack/" "$T/"
+rsync -a "$ROOT/vendor/nethack/" "$T/"
 fi
 cp "$ROOT/c/jsglue.c" "$T/src/jsglue.c"   # always fresh, even in link mode
 rm -f "$B/obj/nh/jsglue.o"
-# the extension host (phase2/extensions/API.md), also ours
-cp "$ROOT/c/ext.c" "$T/src/ext.c"
-cp "$ROOT/c/ext.h" "$T/include/ext.h"
-rm -f "$B/obj/nh/ext.o"
-# Livesnap portable saves (phase2/state/FIELDS.md): export, import, and the
-# ruleset keys generated from the kit's registry (c/gen-livesnap-tables.mjs)
-for f in livesnap.c livesnap-import.c livesnap-tables.c; do
+# the extension host (phase2/extensions/API.md), also ours, and Livesnap
+# portable saves (phase2/state/FIELDS.md): export, import, and the ruleset
+# keys generated from the kit's registry (c/gen-livesnap-tables.mjs).  Each
+# of ext.c, livesnap.c and livesnap-import.c is one translation unit that
+# includes its parts, one per topic, from the directory of the same name.
+for f in ext.c livesnap.c livesnap-import.c livesnap-tables.c; do
     cp "$ROOT/c/$f" "$T/src/$f"
     rm -f "$B/obj/nh/${f%.c}.o"
 done
+for d in ext livesnap-export livesnap-import; do
+    rm -rf "$T/src/$d"
+    cp -R "$ROOT/c/$d" "$T/src/$d"
+done
+cp "$ROOT/c/ext.h" "$T/include/ext.h"
 cp "$ROOT/c/livesnap-tables.h" "$T/include/livesnap-tables.h"
 cp "$ROOT/c/livesnap.h" "$T/include/livesnap.h"
 [ "$MODE" = prepare ] && exit 0
@@ -163,7 +168,7 @@ for f in "$DATADIR"/*; do
     # skip the binaries and the state the recorder harness clears before a
     # session (scripts/record-session.mjs clearStaleState; it keeps *.lua)
     case "$name" in
-        *.lua) continue ;;   # read from c/nethack/dat by js/engine.js
+        *.lua) continue ;;   # read from vendor/nethack/dat by js/engine.js
         nethack|recover|record|xlogfile|logfile|livelog|paniclog|perm) continue ;;
         alock.*|block.*|bon*|*.0|*wizard*|*recorder*|*agent*) continue ;;
     esac

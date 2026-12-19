@@ -97,13 +97,13 @@ export function canonicalRngCalls(text) {
 // ── The game's Lua files ──
 //
 // The level and dungeon Lua the game loads from its install directory.
-// They are the game's own source, in c/nethack/dat (listed in files.json),
-// so the compiled engine does not carry a second copy: they are read once
-// (from disk under Node, over HTTP in a browser) and written into each
-// game's directory before it starts.  The engine has the other data files
-// (encyclopedia, rumors, help texts) built in (c/build.sh).
+// They are the game's own source, in vendor/nethack/dat (listed in
+// files.json), so the compiled engine does not carry a second copy: they are
+// read once (from disk under Node, over HTTP in a browser) and written into
+// each game's directory before it starts.  The engine has the other data
+// files (encyclopedia, rumors, help texts) built in (c/build.sh).
 
-const DATA_DIR = new URL('../c/nethack/dat/', import.meta.url);
+const DATA_DIR = new URL('../vendor/nethack/dat/', import.meta.url);
 let dataFiles = null;
 
 // A file: URL is a checkout on disk (Node); anything else is fetched, even

@@ -1,3 +1,4 @@
+import { readMapDescriptions } from './map-descriptions.js';
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
 import { roomIndex, writeList, writeCString, snap, engravingTypes, defs, scalars, coord, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, nativeLevel } from './livesnap-state.js';
@@ -9,18 +10,22 @@ function engravingText(row, key) {
     if (row[key].includes('\0')) invalid('engraving text containing NUL');
     return encodeNativeText(row[key],row.extensions?.[snap.engravingBytes]?.[key]);
 }
-export function validateEngravingBytes(row) {
-    const fields = row.extensions[snap.engravingBytes];
-    if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length)
-        invalid('engraving text bytes');
-    for (const [key,bytes] of Object.entries(fields)) {
-        if ((!visibleTextKeys.includes(key) && !recoverableTextKeys.includes(key)) || typeof row[key] !== 'string'
-            || !textSpelling(bytes,row[key]))
+export function engravingLines(row) {
+    const fields = row.extensions?.[snap.engravingBytes];
+    if (fields !== undefined) {
+        if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length)
             invalid('engraving text bytes');
+        for (const [key,bytes] of Object.entries(fields))
+            if ((!visibleTextKeys.includes(key) && !recoverableTextKeys.includes(key))
+                || typeof row[key] !== 'string' || !textSpelling(bytes,row[key]))
+                invalid('engraving text bytes');
     }
-    for (const [i,key] of recoverableTextKeys.entries())
-        if (row[key]!=null && !engravingText(row,key).endsWith(engravingText(row,visibleTextKeys[i])))
-            throw TypeError('Invalid recoverable engraving text '+row.id);
+    return visibleTextKeys.map((key,i)=>{
+        const visible=engravingText(row,key), full=recoverableTextKeys[i];
+        const text=full && row[full]!=null ? engravingText(row,full) : visible;
+        if (!text.endsWith(visible)) invalid('recoverable engraving text '+row.id);
+        return {text,offset:text.length-visible.length};
+    });
 }
 function recordEngravingText(row,key,raw) {
     row[key]=portableText(raw, bytes => ((row.extensions??={})[snap.engravingBytes]??={})[key]=bytes);
@@ -79,7 +84,7 @@ function writeTerrainFlags(typ,val,keys){
         const value=val(key);
         if(value==null||value===false)continue;
         if(key==='doorState'&&typ!==23&&(typ!==14||value!=='locked'))
-            throw TypeError('Invalid door state for Livesnap terrain');
+            invalid('terrain door state');
         const field=fields.get(key);
         if(!field)invalid('terrain field '+key);
         flags|=field.group===undefined?field.mask:field.group?enumIndex(field.group,value):value;
@@ -137,15 +142,15 @@ export function transferMap(level,seen,map) {
         tile.typ=typ;
         const orientation=val('orientation'),blessed=val('fountainBlessed'),disturbed=val('graveDisturbed');
         if((!orientation&&oriented)||(orientation&&special)||(orientation==='vertical'&&!oriented)
-            ||(blessed&&typ!==28)||(disturbed&&typ!==31))throw TypeError('Invalid orientation for Livesnap terrain');
+            ||(blessed&&typ!==28)||(disturbed&&typ!==31))invalid('terrain orientation');
         tile.horizontal=Number(!!(orientation==='horizontal'||blessed||disturbed));
         tile.flags=writeTerrainFlags(typ,val,keys);
-        if(val(typ===14?'digDownAllowed':'arborealSecretDoor'))throw TypeError('Invalid digging flag for Livesnap terrain');
+        if(val(typ===14?'digDownAllowed':'arborealSecretDoor'))invalid('terrain digging flag');
         tile.candig=Number(val(dig,false));
         tile.lit=Number(val('lit',false));tile.waslit=Number(val('wasLit',false));
         tile.seenv=val('seenDirections',0);tile.edge=Number(val('roomEdge',false));
         const room=val('room'),search=val('roomMembershipSearch');
-        if(room&&search)throw TypeError('Conflicting Livesnap room membership');
+        if(room&&search)invalid('conflicting room membership');
         tile.roomno=room?roomIndex(room,61,'tile room ID')+3:search?enumIndex('roomMembershipSearch',search):0;
         seen[x][y]=enumIndex('terrain',memory.lastSeenTerrain?.[i]??'stone');
         const glyph=memory.rememberedGlyph?.[i];
@@ -261,20 +266,17 @@ export function writeLevelFeatures(env,wire) {
     let head=0;
     for(const id of (wire.ordering.engravings??[]).toReversed()){
         const row=wire.entities.engravings[id];
-        const visible=visibleTextKeys.map(key=>engravingText(row,key));
-        const recoverable=[row.recoverableText==null?visible[0]:engravingText(row,'recoverableText'),
-            row.recoverableRememberedText==null?visible[1]:engravingText(row,'recoverableRememberedText'),visible[2]];
-        const size=Math.max(...recoverable.map(v=>v.length))+1;
+        const lines=engravingLines(row);
+        const size=Math.max(...lines.map(line=>line.text.length))+1;
         const p=views.allocate('struct engr',3*size),base=p.address+env.ctypes.size('struct engr');
         p.engr_alloc=3*size;p.engr_szeach=size;
         [p.engr_x,p.engr_y]=row.position;
         p.engr_type=engravingTypes.indexOf(row.type);
         scalars(p,row,engravingFields,true);
-        for(const [i,text] of recoverable.entries()){
-            if(!text.endsWith(visible[i]))throw Error('Invalid recoverable engraving text '+id);
+        for(const [i,{text,offset}] of lines.entries()){
             const at=base+i*size;
             env.memory.writeString(at,text);
-            p.engr_txt[i]=at+text.length-visible[i].length;
+            p.engr_txt[i]=at+offset;
         }
         p.nxt_engr=head;head=p;
     }
@@ -303,7 +305,7 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     for(let i=0;i<G.gn.nsubroom;i++)addRoom(41+i);
     const track=env.state('track');
     const slots=track.utrack.slice(0,-1).map(c=>[c.x,c.y]);
-    const entities={},ordering={},extensions={};
+    const entities={},ordering={},extensions=readMapDescriptions(env,identity.levelId)??{};
     readRegions(env,entities,ordering,inactive);
     if(level.bonesinfo)entities.cemetery=readCemetery(env,level.bonesinfo,extensions,identity.levelId);
     for(let p=level.damagelist;p;p=p.next){

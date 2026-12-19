@@ -1,4 +1,3 @@
-import { snap } from './livesnap-extensions.js';
 import { installNativeTypes } from './extension-types.js';
 import { installPendingTransfer, readPendingTransfer } from './extension-travel.js';
 import { sameModule } from './extension-loader.js';
@@ -21,12 +20,11 @@ export function attachExtensionSave(env, beforeSave) {
             part instanceof Error ? [id, null, part.message] : [id, part]);
         const inactive = frozen.length ? {frozen, queues:[...env.livesnapQueues]} : undefined;
         const levels = [];
-        const last = env.landmarks ? env.invoke('maxledgerno') : 0;
-        for (let ledger = 1; ledger <= last; ledger++) {
-            const levelId = 'level:' + ledger;
-            const data = readMapDescriptions(env, levelId);
-            if (data) levels.push({levelId, extensions:{[snap.descriptions]:data}});
+        for (const levelId of env.landmarks?.levels.keys() ?? []) {
+            const extensions = readMapDescriptions(env, levelId);
+            if (extensions) levels.push({levelId, extensions});
         }
+        levels.sort((a,b)=>Number(a.levelId.slice(6))-Number(b.levelId.slice(6)));
         if (!state) return levels.length ? {levels, ...inactive} : inactive;
         return {modules:env.extensions.enabledConfig(), state, levels, ...inactive,
             ...(env.departedStashes?.size && {stashes:[...env.departedStashes]}),

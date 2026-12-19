@@ -21,6 +21,17 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
     }
     function publishFunction(module,name){
         if(name in services)return;
+        // An inherited read shares the service. An override belongs to its receiver.
+        function install(target,value) {
+            Object.defineProperty(target,name,{value,writable:true,enumerable:true,configurable:true});
+            return value;
+        }
+        Object.defineProperty(services,name,{enumerable:true,configurable:true,
+            get(){return install(services,makeFunction(module,name));},
+            set(value){install(this,value);}
+        });
+    }
+    function makeFunction(module,name){
         const entry=modules.get(module),invoke=(...args)=>invokeEntry(entry,module,name,args),prototype=prototypes[name];
         Object.defineProperty(invoke,'nativeEntry',{get(){const fn=entry.namespace[name];return fn?.nativeDirect?fn:undefined;}});
         if(prototype)Object.defineProperty(invoke,'address',{get(){
@@ -28,7 +39,7 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
             const code=t=>{t=ctypes.canonical(t);if(t.includes('*')||t.includes('['))return'p';if(t==='void')return'v';if(t==='...')throw new Error('Variadic C callback address requires an explicit ABI '+name);if(t==='double')return'd';if(t==='float')return'f';if(t.startsWith('struct ')||t.startsWith('union ')||ctypes.isRecord?.(t))throw new Error('C aggregate callback address requires an explicit ABI '+name);const width=ctypes.size(t);if(![1,2,4,8].includes(width))throw new Error('C extended scalar callback address requires an explicit ABI '+name);return width===8?'j':'i';};
             return functionPointer(name,[parsed.result,...parsed.parameters].map(code).join(''));
         }});
-        services[name]=invoke;
+        return invoke;
     }
     function deferFunctions(module,namespace){for(const [name,callback]of Object.entries(namespace)){const candidates=deferredFunctions.get(name)??new Map();candidates.set(module,callback);deferredFunctions.set(name,candidates);}}
     function resolve(name){

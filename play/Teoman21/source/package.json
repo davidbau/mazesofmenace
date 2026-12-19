@@ -15,16 +15,19 @@
   "phase2": {
     "sources": [
       "c/build.sh",
+      "c/ext",
       "c/ext.c",
       "c/ext.h",
       "c/gen-livesnap-tables.mjs",
       "c/jsglue.c",
+      "c/livesnap-export",
+      "c/livesnap-import",
       "c/livesnap-import.c",
       "c/livesnap-tables.h",
       "c/livesnap.c",
       "c/livesnap.h",
-      "c/nethack",
       "js",
+      "vendor/nethack",
       "wasm2js"
     ]
   }
