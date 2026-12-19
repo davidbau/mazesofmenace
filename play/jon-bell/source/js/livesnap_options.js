@@ -18,7 +18,7 @@ export { EXTCMDLIST, Commands, txt2key };
 export const IDENTITY = fields({
     nextEntity: ["context.ident", int64],
     nextTimer: ["svt.timer_id", withDefault(int64, 1)],
-    nextLightSource: ["context.ident", int64],
+    nextLightSource: ["context.ident", { ...int64, dec: (wire, ctx, state) => Math.max(state.context.ident, int64.dec(wire)) }],
     nextDungeonBranch: ["context.branch_id", {
         enc: (allocated, ctx, state) => String(allocated ?? state._dungeon_branches.length),
         dec: int64.dec,
@@ -106,13 +106,27 @@ const messageRule = record({
 const commandBindings = {
     enc: state => {
         const list = members(state.Cmd.cmdbinds), keys = new Set(list.map(binding => binding.key));
+        const { Cmd, _command_binding_statics: saved } = state, flags = EXTCMDLIST.map(e => e.flags);
+        let defaults;
+        try {
+            state.Cmd = {};
+            delete state._command_binding_statics;
+            Commands.reset_commands(true);
+            Commands.reset_commands(false);
+            defaults = new Map(members(state.Cmd.cmdbinds).map(b => [b.key, b]));
+        } finally {
+            state.Cmd = Cmd;
+            if (saved === undefined) delete state._command_binding_statics;
+            else state._command_binding_statics = saved;
+            EXTCMDLIST.forEach((e, i) => { e.flags = flags[i]; });
+        }
         // Runtime tables have no record of the supplied override sequence.
         const order = state._livesnapCommandBindingOrder ?? [];
         const rank = key => order.includes(key) ? order.indexOf(key) : 256 + key;
         return [
-            ...list.filter(binding => binding.userbind && binding.cmd && binding.cmd.key !== binding.key)
+            ...list.filter(b => b.cmd && (b.cmd !== defaults.get(b.key)?.cmd || b.param !== defaults.get(b.key)?.param))
                 .map(binding => [binding.key, binding.cmd.name + (binding.cmd.flags & 0x4000 ? `(${binding.param})` : '')]),
-            ...EXTCMDLIST.filter(ec => ec.key && !keys.has(ec.key)).map(ec => [ec.key, 'nothing']),
+            ...[...defaults.keys()].filter(key => !keys.has(key)).map(key => [key, 'nothing']),
             ...Commands.spkeys_binds.filter(binding => binding.name && state.Cmd.spkeys[binding.nhkf] !== binding.key)
                 .map(binding => [state.Cmd.spkeys[binding.nhkf], binding.name]),
         ].sort((a, entry) => rank(a[0]) - rank(entry[0])).map(([key, command]) => ({ key: Commands.key2txt(key), command }));

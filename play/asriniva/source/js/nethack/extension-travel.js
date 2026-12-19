@@ -1,4 +1,4 @@
-import { decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { onMap, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 export function resolveBranchLevel(env, owner, id) {
     const definition = env.extensions.installed.definitions.get(owner);
@@ -18,8 +18,7 @@ export function resolvePlace(env, owner, id) {
 }
 
 function checkLanding(at) {
-    if (at !== undefined && !(Array.isArray(at) && at.length === 2 && at.every(Number.isInteger) &&
-        at[0] >= 1 && at[0] < 80 && at[1] >= 0 && at[1] < 21)) throw TypeError('Invalid transfer landing');
+    if (at !== undefined && !onMap(at)) throw TypeError('Invalid transfer landing');
 }
 
 const sameLevel = (a,b) => a.dnum === b.dnum && a.dlevel === b.dlevel;

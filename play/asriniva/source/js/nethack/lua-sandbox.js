@@ -137,20 +137,23 @@ export function enableLuaSandbox(environment, layouts) {
         if (environment.hasFunction('free_questpager')) environment.resolve('free_questpager')();
     };
     const policies = createNativeNhlua(env);
-    const core = policies.l_nhcore_call;
-    policies.l_nhcore_call = index => {
-        // NHCORE_GETPOS_TIP displays constant text from the bundled nhcore.lua.
-        if (index !== 4 || !environment.luaLookupUndo) return core(index);
-        const tip = environment.luaTip = {};
-        let complete;
-        try {
-            core(index);
-            complete = tip.finish?.();
-        } finally {
-            environment.luaTip = undefined;
-            if (!complete) environment.invalidateCommandRetry?.();
-        }
-    };
+    // The bundled map tip and checkpoint serializer have bounded Lua effects.
+    for (const name of ['l_nhcore_call','save_luadata']) {
+        const call=policies[name], saving=name==='save_luadata';
+        policies[name]=arg=>{
+            if ((!saving && arg!==4) || !environment.luaLookupUndo) return call(arg);
+            const tip=environment.luaTip={saving};
+            let complete;
+            try {
+                const result=call(arg);
+                complete=tip.finish?.();
+                return result;
+            } finally {
+                environment.luaTip=undefined;
+                if(!complete)environment.invalidateCommandRetry?.();
+            }
+        };
+    }
     const ordinaryLoad = policies.load_lua;
     policies.load_lua = (name, sandbox) => {
         const installed = environment.extensions?.installed;

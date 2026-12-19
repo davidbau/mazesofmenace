@@ -97,9 +97,9 @@ export function installNativeTypes(env) {
                 for(let i=0;i<mon.pmnames.length;i++)mon.pmnames[i]=ptr;
                 modifyMonster(mon,spec);
                 if(spec.color!==undefined){
-                    const color=namedMapColor(env,spec.color);
-                    if(color<0||color===8)throw Error('Invalid monster color '+spec.color);
-                    mon.mcolor=number(color,0,15);
+                    const color=namedMapColor(spec.color)?.cIndex;
+                    if(color==null||color===8)throw Error('Invalid monster color '+spec.color);
+                    mon.mcolor=color;
                 }
                 mon.difficulty=env.invoke('mstrength', mon.address);
                 G.svm.mvitals[cIndex].mvflags=mon.geno&16;

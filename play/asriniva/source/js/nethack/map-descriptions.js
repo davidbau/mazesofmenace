@@ -1,3 +1,4 @@
+import { colornames } from '../ported/coloratt.js';
 import { snap } from './livesnap-extensions.js';
 import { enums, inMap } from './livesnap-state.js';
 import { terrainSymbols } from './livesnap-symbol-options.js';
@@ -15,7 +16,7 @@ export function shownLandmark(env,x,y,glyph,row) {
 function state(env) {
     if(!env.landmarks){
         const G=env.globals;
-        env.landmarks={levels:new Map(),draw:descriptionDrawing.bind(null,env),colors:new Map(enums.color.map(c=>[c.key,c])),
+        env.landmarks={levels:new Map(),draw:descriptionDrawing.bind(null,env),
             drawingPositions:new Uint8Array(80*21),hero:G.u,dungeons:G.svd.dungeons,
             symbolsShown:G.gs.showsyms};
     }
@@ -33,15 +34,24 @@ function currentLevel(s){
     return 'level:'+(s.dungeons[z.dnum].ledger_start+z.dlevel);
 }
 
-export function namedMapColor(env,color) {
-    if(typeof color!=='string' || /^\d|\0/.test(color))return -1;
-    return env.resolve('match_str2clr')(env.services.literal(color),1);
+// Match the names and aliases accepted by match_str2clr, without its numeric fallback.
+const key = name => name.toLowerCase().replace(/[ _-]/g,'');
+const colors = new Map();
+for(const {name,color} of colornames)
+    if(name)colors.set(key(name),enums.color.find(c=>c.cToken===color));
+
+export function namedMapColor(name) {
+    if(typeof name==='string' && /^[a-zA-Z _-]+$/.test(name))return colors.get(key(name));
 }
 
-export function validateDescription({text,glyph}) {
+export function validateDescription({text,glyph,color}) {
     if(typeof text!=='string'||!text.length||text.length>160||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
-    if(glyph==null || typeof glyph==='string' && (/^[!-~]$/.test(glyph)||terrainSymbols.has(glyph)))return;
-    throw TypeError(typeof glyph==='string' && glyph.startsWith('S_')?'Unknown map symbol '+glyph:'Invalid map glyph');
+    if(glyph!=null && !(typeof glyph==='string' && (/^[!-~]$/.test(glyph)||terrainSymbols.has(glyph))))
+        throw TypeError(typeof glyph==='string' && glyph.startsWith('S_')?'Unknown map symbol '+glyph:'Invalid map glyph');
+    if(color==null)return;
+    const entry=namedMapColor(color);
+    if(!entry)throw TypeError('Invalid map color '+color);
+    return entry;
 }
 
 function change(env,levelId,spec,replace,preserveColor){
@@ -56,19 +66,10 @@ function change(env,levelId,spec,replace,preserveColor){
         if(glyph!=null||color!=null)throw TypeError('Cleared map descriptions cannot have a glyph or color');
         if(!prev)return false;
     }else{
-        validateDescription(spec);
-        if(color!=null){
-            let entry=s.colors.get(color);
-            if(!entry){
-                const index=namedMapColor(env,color);
-                entry=enums.color.find(c=>c.cIndex===index);
-                if(!entry)throw TypeError('Invalid map color '+color);
-                if(preserveColor)s.colors.set(color,entry);
-            }
-            if(!preserveColor)color=entry.key;
-        }
+        const entry=validateDescription(spec);
+        if(!preserveColor)color=entry?.key;
         if(prev?.text===text&&prev.glyph===(glyph??undefined)
-            && (preserveColor ? prev.color===(color??undefined) : s.colors.get(prev.color)===s.colors.get(color)))return false;
+            && (preserveColor ? prev.color===(color??undefined) : namedMapColor(prev.color)===entry))return false;
     }
     const levels=writableLevels(s);
     if(!level || level===s.shared?.get(levelId))levels.set(levelId,level=new Map(level));
@@ -136,6 +137,6 @@ function descriptionDrawing(env,x,y,glyphInfo){
     }
     const out={};
     if(row.glyph)out.ch=row.glyph.length===1?row.glyph.charCodeAt(0):s.symbolsShown[terrainSymbols.get(row.glyph)];
-    if(row.color)out.color=s.colors.get(row.color).cIndex;
+    if(row.color)out.color=namedMapColor(row.color).cIndex;
     return out;
 }

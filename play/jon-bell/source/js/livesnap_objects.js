@@ -123,11 +123,13 @@ const savedObjectType = {
 const migratingToSpecies = obj => obj.where === NH.OBJ_MIGRATING && (obj.owornmask & NH.MIGR_TO_SPECIES);
 function decodeTypeFields(wire, ctx, obj) {
     const { stateKind, key } = objectType(obj.otyp);
-    if (!migratingToSpecies(obj))
+    const traits = migratingToSpecies(obj) ? obj.corpsenm : null;
+    if (traits === null)
     obj.corpsenm = obj.globby ? monsterKey.dec(key.slice(8))
     : ['boulder', 'loadstone'].includes(key) ? 0 : -1;
     if (stateKind === 'tin') tin.dec(wire, ctx, obj);
     else decode(OBJECT_STATE_FIELDS[stateKind], obj, wire, ctx);
+    if (traits !== null) obj.corpsenm = traits;
 }
 /**
 * spe, usecount and corpsenm values the typed fields of this type cannot carry.
@@ -229,7 +231,8 @@ export const object = {
     enc: (obj, ctx) => {
         const record = encode(OBJECT, obj, ctx);
         const { stateKind } = objectType(obj.otyp);
-        const typedFields = stateKind === 'tin' ? tin.enc(obj) : encode(OBJECT_STATE_FIELDS[stateKind], obj, ctx);
+        const typed = migratingToSpecies(obj) ? { ...obj, corpsenm: -1 } : obj;
+        const typedFields = stateKind === 'tin' ? tin.enc(typed) : encode(OBJECT_STATE_FIELDS[stateKind], typed, ctx);
         Object.assign(record, typedFields);
         record.unmodeledState = unmodeledState(obj, typedFields, record.condition, ctx);
         return record;

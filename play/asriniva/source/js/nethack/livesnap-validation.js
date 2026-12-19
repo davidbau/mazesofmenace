@@ -6,7 +6,7 @@ import { emptyExtra, refId, entityLink, signed64, entityNumber, onMap, distinct,
 import { directionBinding, backupKey, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
 import { engravingLines } from './livesnap-level.js';
 import { pendingRegionTypes } from './livesnap-regions.js';
-import { isObject as object } from './extension-loader.js';
+import { closed, isObject as object } from './extension-loader.js';
 
 const own = Object.hasOwn;
 export const range = (n,min,max) => Number.isInteger(n) && n >= min && n <= max;
@@ -14,11 +14,6 @@ export const coordxy = n => range(n,-32768,32767);
 export function check(test, message) {
     if (!test) throw new TypeError('Invalid Livesnap: ' + message);
 }
-export function closed(value, required, optional = []) {
-    return object(value) && required.every(key => own(value, key)) &&
-        Object.keys(value).every(key => required.includes(key) || optional.includes(key));
-}
-
 const nonempty = rows => Array.isArray(rows) && rows.length;
 function validatePendingRegions(saved) {
     check(closed(saved,['regions']) &&
@@ -39,9 +34,7 @@ function validateMapDescriptions(data) {
     let previous = -1;
     for (const row of data.descriptions) {
         check(closed(row, ['position','text'], ['glyph','color']) &&
-            onMap(row.position) &&
-            (!own(row, 'glyph') || row.glyph != null) &&
-            (!own(row, 'color') || typeof row.color === 'string'), 'map description row');
+            onMap(row.position) && Object.values(row).every(v=>v!=null), 'map description row');
         validateDescription(row);
         const [x,y] = row.position, index = y * 80 + x;
         check(index > previous, 'map description position or order');

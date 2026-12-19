@@ -818,8 +818,30 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         // Directory changes invalidate checkpoints, but sibling writes leave the options inode usable.
         if (optionsEntry.object?.type === 'file' && (optionsPath.startsWith('/home/') || optionsPath.startsWith('/nethack/')) && optionsEntry.object.bytes.length <= maxUndoOptionsBytes)
             env.undoOptionsFile = {node:optionsEntry.object};
+        env.captureLevels = () => {
+            const files = [];
+            for (const node of env.filesystem.root.children.get('nethack').children.values()) {
+                const path = '/nethack/' + node.name;
+                if (node.type === 'file' && path !== optionsPath && !shouldPersistGameFile(path))
+                    files.push([node,node.bytes,node.mtime,node.ctime]);
+            }
+            const maps = ['livesnapLevels','livesnapQueues','departedStashes'].map(key => [key,env[key] && new Map(env[key])]);
+            return function restore() {
+                if (env.restoreLevels === restore) return;
+                for (const [node,bytes,mtime,ctime] of files) if (node.bytes !== bytes) {
+                    env.filesystem.restoreFileBytes(node,bytes);
+                    Object.assign(node,{mtime,ctime});
+                }
+                for (const [key,map] of maps) env[key] = map && new Map(map);
+                env.restoreLevels = restore;
+            };
+        };
         env.filesystem.onChange = path => {
             if (path === '/rng.log') return;
+            // Existing level and lock files are truncated on rewrite. Directory
+            // changes and other files still invalidate native checkpoints.
+            env.restoreLevels = undefined;
+            if (path !== optionsPath && !shouldPersistGameFile(path)) return;
             const rc = env.undoOptionsFile;
             if (path === optionsPath && rc && rc.node.bytes.length <= maxUndoOptionsBytes && env.filesystem.FS.analyzePath(path).object === rc.node) {
                 retry = undefined;

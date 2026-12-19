@@ -1,5 +1,5 @@
 import { withLuaSource } from './extension-dungeon.js';
-import { sameModule, isObject as object } from './extension-loader.js';
+import { closed, sameModule, isObject as object } from './extension-loader.js';
 import { installPendingTransfer } from './extension-travel.js';
 import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
 import { transferTutorialSuspension } from './livesnap-tutorial.js';
@@ -15,7 +15,7 @@ import { blankCell, initialThreeLineClip, restoreUtf8Shadow, transferDisplayFlag
 import { menuToggles, writeCrashOptions, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
-import { check, closed, range, coordxy, documentChecks, validateReferences } from './livesnap-validation.js';
+import { check, range, coordxy, documentChecks, validateReferences } from './livesnap-validation.js';
 import { installQueues, validateQueues } from './livesnap-queues.js';
 import { writeEntities } from './livesnap-entities.js';
 

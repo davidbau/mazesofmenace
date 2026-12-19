@@ -109,8 +109,7 @@ import { permonstTemplate, align_shift_cache } from './makemon.js';
 import { clear_level_structures, _engr_map, _gm_migrating } from './mklev.js';
 import * as Vision from './vision.js';
 import * as Display from './display.js';
-import { assign_graphics, LOADSYMS } from './symbols.js';
-import { colornames } from './coloratt.js';
+import { assign_graphics } from './symbols.js';
 import { reset_customsymbols } from './utf8map.js';
 import * as Glyphs from './glyphs.js';
 import { worn } from './worn.js';
@@ -139,8 +138,6 @@ const SESSION_FORMAT = 'mazes-phase2-session-3';
 const CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
 /** The two kit extensions (FIELDS.md 4.1.1): a game's modules, a level's farlook descriptions. */
 const MAP_DESCRIPTIONS = 'ai.mazesofmenace.phase2.map-descriptions.v1';
-// Wizard switches have no core schema fields; preserve enabled switches for our own saves.
-const WIZARD_OPTIONS = 'org.mazesofmenace.wizard-options.v1';
 const pileChain = chain('object', 'nexthere');
 // Portable dictionaries follow JavaScript's own property order. Maps and
 // linked lists have independent traversal orders, recorded separately.
@@ -481,7 +478,10 @@ function tutorialSuspensionState(ctx) {
     let suspension = null;
     if (gg.gmst_stored) {
         const parked = suspendedRealGame(), inv = members(parked.invent, 'nobj');
-        for (const [mask, slot] of worn) parked.u[slot] = inv.find(owner => owner.owornmask & mask) ?? null;
+        const isEmbeddedSkin = o => (o.owornmask & (NH.W_ARM | NH.I_SPECIAL)) === (NH.W_ARM | NH.I_SPECIAL);
+        parked.u.uskin = inv.find(isEmbeddedSkin) ?? null;
+        for (const [mask, slot] of worn)
+            parked.u[slot] = inv.find(o => (o.owornmask & mask) && !(slot === 'uarm' && isEmbeddedSkin(o))) ?? null;
         suspension = { moves: int64.enc(gg.gmst_moves), hero: encode(F.HERO, parked, { ...ctx, game: parked }),
             objectDiscoveries: discoveryOrder(gg.gmst_disco), monsterVitality: vitality.enc(gg.gmst_mvitals, ctx),
             eggKnowledge: eggKnowledge(gg.gmst_mvitals) };
@@ -587,11 +587,7 @@ function globalDocument(ctx) {
             lightSources: ctx.lights.map(l => ({ $ref: `${l.part === 'global' ? '' : l.part}#/entities/lightSources/${l.record.id}` })),
         },
         scheduler: { timerQueue: ids(ctx.timers) },
-        extensions: { ...modulesExtension(),
-            ...(game.iflags.debug_hunger || game.iflags.debug_mongen) && { [WIZARD_OPTIONS]: {
-                noHunger: !!game.iflags.debug_hunger, noMonsterGeneration: !!game.iflags.debug_mongen,
-            } },
-        },
+        extensions: { ...modulesExtension() },
     };
 }
 
@@ -669,6 +665,11 @@ function presentationDocument(level, topline, history, ctx) {
             // Slot names give import order, not the last applied colour state.
             ...colorSlot != null && colorSlot !== (game.gs.symset[1].name ? 1 : 0)
                 && { colorSlot },
+            // Wizard no-hunger / no-monster-generation have no schema field;
+            // carry them in the private tty part for our own reload.
+            ...(game.iflags.debug_hunger || game.iflags.debug_mongen) && { wizardOptions: {
+                noHunger: !!game.iflags.debug_hunger, noMonsterGeneration: !!game.iflags.debug_mongen,
+            } },
             // Tutorial exit rewinds moves, making an older alignment cache live again.
             ...game.gg.gmst_stored && { tutorialAlignment: [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`] },
             ...visionClear.length && { visionClear },
@@ -929,80 +930,6 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
             codes.add(code);
         }
     }
-    validatePortableSemantics(record, global, presentation, refuse);
-}
-
-// FIELDS.md 442, 955-961, 1725-1738, 1935-1944, 2350-2360, 2995-3005, 3035-3044.
-function validatePortableSemantics(record, global, presentation, refuse) {
-    const parts = record.game.parts, cur = record.game.manifest.currentLevel;
-    const tutD = global.dungeon?.tutorialDungeon;
-    if ((global.tutorial?.suspension != null) !== (tutD != null && parts[cur]?.identity?.dungeon === tutD))
-        refuse('contradictory-authority: tutorial suspension mismatch');
-    const kindFor = new Map(registry.enums.timerAction.map(a => [a.key, a.targetKind]));
-    const levelIds = record.game.manifest.levels.map(l => l.levelId);
-    for (const part of [global, ...levelIds.map(id => parts[id])])
-        for (const t of values(part?.entities?.timers ?? {})) {
-            if (t.kind !== 'level' && t.kind !== 'object') refuse(`unsupported timer kind ${t.kind}`);
-            if (kindFor.get(t.action) !== t.kind) refuse(`timer action ${t.action} invalid for ${t.kind}`);
-        }
-    const owner = ref => ref?.$ref?.split('#')[0] || 'global';
-    const resolve = (kind, ref) => parts[owner(ref)]?.entities?.[kind]?.[ref?.$ref?.split('/')?.at(-1)];
-    const billIds = new Set(global.ordering?.billObjects ?? []);
-    for (const [id, obj] of entries(global.entities?.objects ?? {})) {
-        if (obj.placement?.kind !== 'shop-bill' && !billIds.has(id)) continue;
-        if (!levelIds.includes(owner(obj.placement?.shopkeeper))
-            || resolve('monsters', obj.placement?.shopkeeper)?.extra?.shopkeeper == null)
-            refuse('invalid shop-bill shopkeeper');
-    }
-    for (const [hero, active] of [[global.hero, true], [global.tutorial?.suspension?.hero, false]])
-        for (const slot of ['ball', 'chain']) {
-            const ref = hero?.punishment?.[slot];
-            if (!ref) continue;
-            if (active && owner(ref) !== 'global' && owner(ref) !== cur) refuse(`punishment ${slot} on inactive level`);
-            if (slot === 'chain' && resolve('objects', ref)?.placement?.kind === 'hero-inventory')
-                refuse('punishment chain cannot be hero-inventory');
-        }
-    const canonSyms = new Set(LOADSYMS.filter(s => s.range !== NH.SYM_CONTROL).map(s => s.name));
-    const DO = presentation?.displayOptions;
-    for (const arr of [DO?.primarySymbolOverrides, DO?.rogueSymbolOverrides]) {
-        const seen = new Set();
-        for (const { symbol } of arr ?? []) {
-            if (!canonSyms.has(symbol) || seen.has(symbol)) refuse(`invalid symbol override ${symbol}`);
-            seen.add(symbol);
-        }
-    }
-    for (const arr of [DO?.primaryCustomGlyphOverrides, DO?.rogueCustomGlyphOverrides]) {
-        const seen = new Set();
-        for (const { symbolSet, glyph } of arr ?? []) {
-            const key = `${symbolSet}\0${glyph}`;
-            if (seen.has(key)) refuse(`duplicate custom glyph override ${symbolSet}/${glyph}`);
-            seen.add(key);
-        }
-    }
-    if (global.extensions?.[MAP_DESCRIPTIONS] || presentation?.extensions?.[MAP_DESCRIPTIONS])
-        refuse(`${MAP_DESCRIPTIONS} on non-level part`);
-    let anyMD = false;
-    for (const id of levelIds) {
-        const ext = parts[id]?.extensions?.[MAP_DESCRIPTIONS];
-        if (!ext) continue;
-        anyMD = true;
-        if (!Array.isArray(ext.descriptions) || !ext.descriptions.length) refuse(`${MAP_DESCRIPTIONS} empty`);
-        let px = -1, py = -1;
-        for (const d of ext.descriptions) {
-            const [x, y] = d.position ?? [];
-            if (!Number.isInteger(x) || !Number.isInteger(y) || x < 1 || x > 79 || y < 0 || y > 20
-                || y < py || (y === py && x <= px)) refuse(`${MAP_DESCRIPTIONS} bad position`);
-            px = x; py = y;
-            if (typeof d.text !== 'string' || !/^[^\0\r\n]{1,160}$/.test(d.text)) refuse(`${MAP_DESCRIPTIONS} bad text`);
-            if ('glyph' in d && !(typeof d.glyph === 'string' && (/^[!-~]$/.test(d.glyph)
-                || LOADSYMS.some(s => s.range === NH.SYM_PCHAR && s.name === d.glyph))))
-                refuse(`${MAP_DESCRIPTIONS} bad glyph`);
-            if ('color' in d && (typeof d.color !== 'string' || !colornames.some(c => c.name === d.color)))
-                refuse(`${MAP_DESCRIPTIONS} bad color`);
-        }
-    }
-    if (anyMD !== (record.game.manifest.requirements ?? []).includes(MAP_DESCRIPTIONS))
-        refuse(`${MAP_DESCRIPTIONS} requirement mismatch`);
 }
 
 // A worn slot or linked list can reference a record we have yet to decode.
@@ -1105,19 +1032,14 @@ function importWorms(part) {
 function restoreMonsterOccupancy(fmon) {
     const grid = new Map();
     for (const mon of members(fmon, 'nmon')) {
-        if (mon.mstate & (NH.MON_LIMBO | NH.MON_DETACH)) {
+        if (mon === game.u.usteed || mon.mstate & (NH.MON_LIMBO | NH.MON_DETACH)) {
             mon._mapRemoved = true;
             continue;
         }
         const cellIndex = (mon.mx | 0) * 256 + (mon.my | 0);
         const previousOccupant = grid.get(cellIndex);
         if (previousOccupant) previousOccupant._mapRemoved = true;
-        if (mon === game.u.usteed) {
-            mon._mapRemoved = true;
-            grid.delete(cellIndex);
-        } else {
-            grid.set(cellIndex, mon);
-        }
+        grid.set(cellIndex, mon);
     }
 }
 
@@ -1275,7 +1197,7 @@ function validateLoadedModuleIdentity(modules) {
 }
 
 function restoreGlobalGameState(record, { gameId }, global, savedTty, ctx) {
-    const { commandContext: commands, extensions } = global;
+    const { commandContext: commands } = global;
     game._livesnapGameId = gameId;
     game.iflags.undo = record.settings?.historyEnabled !== false;
     restoreDungeonMetadata(ctx);
@@ -1289,7 +1211,7 @@ function restoreGlobalGameState(record, { gameId }, global, savedTty, ctx) {
     // to preserve any post-polymorph sex-change name.
     role_init();   // restore.c rebuilds the role/race and borrowed pantheon from the saved flags
     game.pl_character = global.player.characterCode;
-    const wiz = extensions?.[WIZARD_OPTIONS];
+    const wiz = savedTty?.wizardOptions;
     if (wiz) assign(iflags, { debug_hunger: wiz.noHunger, debug_mongen: wiz.noMonsterGeneration });
     // zap.c makewish defers only after getlin reports a gone terminal.
     if (game.context.resume_wish) iflags.term_gone = 1;
@@ -1659,5 +1581,6 @@ function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceD
     }
     classTotals.fill(0);
     probabilities.forEach((prob, otyp) => { classTotals[MKOBJ_OC_CLASS[otyp]] += prob; });
-    Objects.setWandDirection(F.ZAP_DIRECTIONS.indexOf(objectDefinitions['wand of nothing'].directionBehavior));
+    const wandDirection = objectDefinitions['wand of nothing'].directionBehavior;
+    if (wandDirection !== 'none') Objects.setWandDirection(F.ZAP_DIRECTIONS.indexOf(wandDirection));
 }

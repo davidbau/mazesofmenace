@@ -138,13 +138,13 @@ export const COMMAND_CONTEXT = fieldsWithCodec(flag, {
     engraving: ["context.engraving", record({
         text: ["text", nativeText],
         nextCharacterIndex: ["nextc", { enc: value => typeof value === 'number' ? value : 0, dec: wire => wire }],
+        type: ["type", choice(["none","dust","engraving","burn","mark","blood","headstone"])],
         stylus: ["stylus", {
             // C's hands_obj has no entity ID. Keep reading the old object:0 sentinel.
             enc: (value, ctx) => value?.hands ? null : objectRef.enc(value, ctx),
-            dec: (wire, ctx, eng) => (!wire && eng.text) || wire?.$ref === '#/entities/objects/object:0'
+            dec: (wire, ctx, eng) => (!wire && (eng.text || eng.type)) || wire?.$ref === '#/entities/objects/object:0'
                 ? { hands: true } : objectRef.dec(wire, ctx),
         }, null],
-        type: ["type", choice(["none","dust","engraving","burn","mark","blood","headstone"])],
         position: ["pos", point],
         actionCount: ["actionct", int]
     })],

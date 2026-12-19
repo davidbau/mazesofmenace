@@ -93,7 +93,7 @@ export function createNativeRecordViews(environment) {
                 memory.bounds(at, 8);
                 const raw = arena.pointer(at);
                 return pointerRecord ? record(pointee, raw) : raw;
-            } : i => value(child, p + i * stride);
+            } : isRecord(child) ? i => record(child, p + i * stride) : i => value(child, p + i * stride);
             const target = {
                 address: p,
                 length,
@@ -275,11 +275,11 @@ export function createNativeRecordViews(environment) {
         // Only aggregate and pointer fields need projection slots.
         const slots = { next: 0 };
         const fields = Object.entries(row.fields).map(([name, field]) => {
-            const declared = field.ctype.replace(new RegExp('\\s+' + name + '$'), ''), scalar = ctypes.abiType(declared);
+            const scalar = ctypes.abiType(field.ctype.replace(new RegExp('\\s+' + name + '$'), ''));
             return {
                 name,
                 field,
-                shared: sharedDescriptor(field, slots, declared, scalar),
+                shared: sharedDescriptor(field, slots, field.ctype, scalar),
                 counted: field.bits === undefined && !field.record && !scalar.includes('[') && !
                     isRecord(scalar) && scalar !== 'float' && scalar !== 'double'
             };

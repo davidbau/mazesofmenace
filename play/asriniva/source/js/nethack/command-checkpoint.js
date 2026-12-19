@@ -94,6 +94,7 @@ export function captureCommand(program) {
         field(owner.toplHistory, 'pending'),
         field(env, 'commandBindingChanges', changes => changes?.size ? new Map(changes) : undefined),
         captureWishHistory(env),
+        env.restoreLevels ??= env.captureLevels?.(),
         field(env.enableMthrowu().context, 'do_not_annoy'),
         field(env.enableMonsterLifecycle().siegeMessageMove, 'value'),
         field(env.lastCannibalismCheckMove, 'value'),

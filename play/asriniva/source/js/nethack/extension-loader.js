@@ -6,6 +6,11 @@ export function isObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export function closed(value, required, optional = []) {
+    return isObject(value) && required.every(key => Object.hasOwn(value, key)) &&
+        Object.keys(value).every(key => required.includes(key) || optional.includes(key));
+}
+
 export function sameModule(installed, saved) {
     if (!installed || installed.id !== saved.id || installed.entry !== saved.entry ||
         !isObject(installed.files) || !isObject(saved.files)) return false;

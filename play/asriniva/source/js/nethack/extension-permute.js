@@ -1,3 +1,4 @@
+import { closed } from './extension-loader.js';
 import { enumKey, enumIndex } from './livesnap-state.js';
 import { getMapDescription, setMapDescription, ground, shownLandmark } from './map-descriptions.js';
 
@@ -7,7 +8,7 @@ const inside=(r,x,y)=>x>=r.x&&x<r.x+r.width&&y>=r.y&&y<r.y+r.height;
 
 export function permuteRectangles(env,rectangles,order,options={}) {
     if(!Array.isArray(rectangles)||!rectangles.length||!Array.isArray(order)||order.length!==rectangles.length||
-        new Set(order).size!==order.length||!order.every(i=>Number.isInteger(i)&&i>=1&&i<=order.length))
+        new Set(order).size!==order.length||![...order].every(i=>Number.isInteger(i)&&i>=1&&i<=order.length))
         throw TypeError('Invalid rectangle permutation');
     const {width,height}=rectangles[0], positions=new Set();
     for(const r of rectangles){
@@ -18,10 +19,9 @@ export function permuteRectangles(env,rectangles,order,options={}) {
             const key=80*y+x;if(positions.has(key))throw TypeError('Overlapping map rectangles');positions.add(key);
         }
     }
-    if(!options||typeof options!=='object'||Array.isArray(options))throw TypeError('Invalid map animation');
+    if(!closed(options,[],['animationWeights','animationStep']))throw TypeError('Invalid map animation');
     const {animationWeights:weights,animationStep:step=1}=options;
-    if(Object.keys(options).some(k=>!['animationWeights','animationStep'].includes(k))||
-        !Number.isInteger(step)||step<1||step>79||(Object.hasOwn(options,'animationWeights')&&(Object.hasOwn(options,'animationStep')||!Array.isArray(weights)||
+    if(!Number.isInteger(step)||step<1||step>79||(Object.hasOwn(options,'animationWeights')&&(Object.hasOwn(options,'animationStep')||!Array.isArray(weights)||
         !weights.length||weights.length>80||![...weights].every(w=>Number.isInteger(w)&&w>=1&&w<=79))))
         throw TypeError('Invalid map animation');
     const G=env.globals, V=env.views, call=env.invoke;

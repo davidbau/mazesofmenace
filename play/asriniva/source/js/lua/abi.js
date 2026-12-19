@@ -5,6 +5,7 @@
 import { luaAuxError } from './aux-error.js';
 import { openLuaIO } from './io-library.js';
 import { createLuaCState } from './lapi.js';
+import { GC } from './gc-scheduler.js';
 import { LUA_GCCOUNT, LUA_GCCOUNTB } from './lgc.js';
 import {
     LuaError,
@@ -729,11 +730,13 @@ export function createLuaAbi(options = {}) {
             const thread = heap.objects.get(vm.currentThread);
             if (tip && operation === 'lua_pushcclosure') {
                 if (!thread?.callinfo || !record.nativeFunctions.has(address(a))
-                    || state.value(-1) !== vm.globals.rawget('show_getpos_tip')) return false;
+                    || state.value(-1) !== vm.globals.rawget(tip.saving?'get_variables_string':'show_getpos_tip')) return false;
                 const cycle = heap.cycle, start = vm.bytecodeInstructions;
                 // nh.text can grow the Lua call stack and allocate an ABI string.
                 // Native mirrors live in the ordinary command pages.
-                function snapshot() {
+                const head=heap.lists.allgc, added=[];
+                if(tip.saving && heap.scheduler.state!==GC.PAUSE)return false;
+                function snapshot(redo=false) {
                     const strings = new Map(record.strings), blocks = new Map(thread.blocks);
                     const arrays = [state.stack, record.owned, thread.callinfo,
                         ...Array.from(record.debugTokens.values(), frame => frame.registers).filter(Array.isArray)]
@@ -742,6 +745,20 @@ export function createLuaAbi(options = {}) {
                     return () => {
                         for (const [obj, values] of fields) Object.assign(obj, values);
                         record.strings = new Map(strings);
+                        // Reattach to the live list, since earlier key reads can
+                        // have created fresh intern records during Redo.
+                        if(added.length){
+                            const tail=added.at(-1);
+                            if(redo)tail.next=heap.lists.allgc;
+                            heap.lists.allgc=redo?added[0]:tail.next;
+                            for(const obj of added){
+                                const {pointer,size}=obj.blocks.get('header');
+                                for(const map of [heap.objects,heap.records])
+                                    if(redo)map.set(obj.value,obj);else map.delete(obj.value);
+                                for(const map of [tracker.blocks,record.allocations])
+                                    if(redo)map.set(pointer,size);else map.delete(pointer);
+                            }
+                        }
                         // Redo can re-intern earlier keys with fresh allocation identities.
                         // The tip only resizes this thread's stack and call frames.
                         for (const map of [record.allocations, tracker.blocks]) {
@@ -756,10 +773,19 @@ export function createLuaAbi(options = {}) {
                 const restore = snapshot();
                 tip.handle = handle;
                 tip.finish = () => {
-                    // The bundled callback executes five instructions. Unexpected Lua
-                    // execution or a collection requires ordinary replay.
-                    if (heap.cycle !== cycle || vm.bytecodeInstructions !== start + 5) return false;
-                    undo.push({restore, redo:snapshot(), identity:[restore]});
+                    // Only the empty variables table follows this path in nhcore.lua.
+                    if (heap.cycle!==cycle || vm.bytecodeInstructions-start!==(tip.saving?29:5))return false;
+                    if(tip.saving){
+                        if(heap.scheduler.state!==GC.PAUSE)return false;
+                        let node=heap.lists.allgc;
+                        for(const kind of ['closure','table']){
+                            if(node?.kind!==kind || node.blocks.size!==1 || !node.blocks.has('header'))return false;
+                            added.push(node);
+                            node=node.next;
+                        }
+                        if(node!==head)return false;
+                    }
+                    undo.push({restore, redo:snapshot(true), identity:[restore]});
                     return true;
                 };
                 return true;

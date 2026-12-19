@@ -22,13 +22,9 @@ export function createLinker({memory,transport,functions,services,ctypes,prototy
     function publishFunction(module,name){
         if(name in services)return;
         // An inherited read shares the service. An override belongs to its receiver.
-        function install(target,value) {
-            Object.defineProperty(target,name,{value,writable:true,enumerable:true,configurable:true});
-            return value;
-        }
         Object.defineProperty(services,name,{enumerable:true,configurable:true,
-            get(){return install(services,makeFunction(module,name));},
-            set(value){install(this,value);}
+            get(){return services[name]=makeFunction(module,name);},
+            set(value){Object.defineProperty(this,name,{value,writable:true,enumerable:true,configurable:true});}
         });
     }
     function makeFunction(module,name){

@@ -33,6 +33,7 @@ export const levelAt = (dungeon, level, codec = levelAddress) => ({
 // ── 6 Monster ──────────────────────────────────────────────────────────────
 const PLACEMENT_BITS = { floor: 0, following: 0, migrating: NH.MON_MIGRATING, limbo: NH.MON_LIMBO | NH.MON_MIGRATING, detached: NH.MON_DETACH, deleted: NH.MON_DETACH };
 const transit = bitFlags([["bubbleMoving", 16], ["endgameFree", 32], ["endgameMigrating", 64], ["obliterate", 128], ["stillArriving", 256]]);
+const carriedWorn = mon => { let m = 0; for (let o = mon.minvent; o; o = o.nobj) m |= o.owornmask; return m; };
 const placementOf = (mon, ctx) => mon.mstate & NH.MON_LIMBO ? 'limbo'
 : mon.mstate & NH.MON_MIGRATING ? 'migrating'
 : mon.mstate & NH.MON_DETACH ? (mon.mhp > 0 ? 'detached' : 'deleted')
@@ -303,7 +304,8 @@ export const MONSTER = fieldsWithCodec(int, {
     appearance: ["", appearance],
     inventory: ["minvent", objChain, []],
     wielded: ["mw", objectRef, null],
-    wornMask: ["misc_worn_check", { enc: mask => int64.enc(mask & ~NH.I_SPECIAL), dec: Number }],
+    /* A statue trap's model dies with its pack emptied by hand (trap.c:404-413): only carried bits are an aggregate. */
+    wornMask: ["misc_worn_check", { enc: (mask, ctx, mon) => int64.enc(mask & ~NH.I_SPECIAL & (mon.mhp > 0 ? -1 : carriedWorn(mon))), dec: Number }],
     weaponPreference: ["weapon_check", vocabulary.weaponCheck],
     wormState: ["wormno", {
         // keepdogs also parks the segment count in wormno until mon_arrive.

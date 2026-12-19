@@ -1,4 +1,4 @@
-import { isObject } from './extension-loader.js';
+import { closed, isObject } from './extension-loader.js';
 import { callbackArguments, callbackPlayback, argumentCheck, recordedAsyncActions } from './extension-callback-history.js';
 import { replayBuilder } from './extension-build.js';
 import { extensionGame } from './extension-game.js';
@@ -10,7 +10,7 @@ const sourcePath = /^(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]*\.mjs$/;
 
 function readManifest(record) {
     const fail = rule => { throw new TypeError(`Extension ${record?.id ?? '(unnamed)'}: ${rule}`); };
-    if (!isObject(record) || Object.keys(record).sort().join(' ') !== 'entry files id')
+    if (!closed(record, ['id','entry','files']))
         fail('expected id, entry and files');
     if (!moduleId.test(record.id) || typeof record.id !== 'string') fail('invalid module id');
     if (!isObject(record.files) || !Object.hasOwn(record.files, 'module.json')) fail('missing module.json');
@@ -23,12 +23,8 @@ function readManifest(record) {
         fail('missing JavaScript entry');
     let manifest;
     try { manifest = JSON.parse(record.files['module.json']); } catch { fail('invalid module.json'); }
-    if (!isObject(manifest)) fail('expected manifest object');
-    const required = ['id', 'entry', 'name', 'description', 'version', 'defaultEnabled'];
-    for (const key of required) if (!Object.hasOwn(manifest, key)) fail('missing ' + key);
-    for (const key of Object.keys(manifest)) {
-        if (![...required, 'replaces', 'adds'].includes(key)) fail('unexpected ' + key);
-    }
+    if (!closed(manifest, ['id','entry','name','description','version','defaultEnabled'], ['replaces','adds']))
+        fail('invalid manifest fields');
     if (manifest.id !== record.id || manifest.entry !== record.entry) fail('id or entry disagrees with record');
     if (!Number.isSafeInteger(manifest.version) || manifest.version < 1) fail('invalid version');
     if (typeof manifest.name !== 'string' || !/^[ -~]{1,60}$/.test(manifest.name)) fail('invalid name');
