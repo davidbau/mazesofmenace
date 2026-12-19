@@ -5652,7 +5652,7 @@ export async function moveloop_core(resumeAfterRewind = false, cancelledExtcmd =
         throw over;
     }
     try {
-        // Both command paths save their locals in _undoCommand just before
+        // The faithful command path saves its locals in _undoCommand just before
         // rhack. Resume at input, skipping the turn setup and
         // deferred actions that already ran before the checkpoint.
         if (resumeAfterRewind) {
@@ -5922,13 +5922,7 @@ async function moveloop_core_impl(cancelledExtcmd = false) {
     // Read and execute one command
     // The message channel before the command ran — see the clear below.
     const _preRhackMsg = g._pending_message || '';
-    return await moveloop_command(preMoveUz, _preRhackMsg);
-}
-
-async function moveloop_command(preMoveUz, _preRhackMsg, resuming = false) {
-    const g = game;
-    g._undoCommand = { resume: moveloop_command, args: [preMoveUz, _preRhackMsg] };
-    await rhack(0, resuming);
+    await rhack(0);
     // C ref: tty_nhgetch — the C TTY layer clears the topline message at the
     // START of each nhgetch call (before reading the key), AFTER capturing the
     // current screen state.  This means a pline message set during a move=0
@@ -6275,12 +6269,12 @@ export async function maybe_generate_rnd_mon() {
             : 70;
     if (!rn2(modulus)) {
         // C allmain.c:240 precedes moves++ at :245, even on a folded wield turn.
-        const preInc = !!game._ff_moves_preinc;
-        if (preInc) --game.moves;
+        const movesWerePreincremented = !!game._ff_moves_preinc;
+        if (movesWerePreincremented) --game.moves;
         try {
             await makemon(null, 0, 0, NO_MM_FLAGS);
         } finally {
-            if (preInc) ++game.moves;
+            if (movesWerePreincremented) ++game.moves;
         }
     }
 }

@@ -2471,8 +2471,10 @@ export async function mbag_item_gone(held, item, silent) {
 }
 
 /* C pickup.c:2515-2533 do_boh_explosion() */
+const PROTECT_EXPLODING_BAG_OVER_HOLE = 1;
+const explodeBagOfHoldingContents = do_boh_explosion;
 export async function do_boh_explosion(boh, onFloor) {
-    boh.in_use = 1;
+    boh.in_use = PROTECT_EXPLODING_BAG_OVER_HOLE;
     for (let it = boh.cobj; it;) {
         const next = it.nobj;
         if (is_boh_item_gone()) {
@@ -2838,22 +2840,25 @@ export async function in_container(obj) {
         /* keep the bag where it is until it's used up below; things
            landing at the hero's feet can knock it down a hole, and a
            change of form can drop it if it's wielded */
-        box.in_use = 1;
+        box.in_use = PROTECT_EXPLODING_BAG_OVER_HOLE;
         if ((obj.otyp | 0) === BAG_OF_HOLDING_OTYP)
-            await do_boh_explosion(obj, (obj.where | 0) === OBJ_FLOOR);
+            await explodeBagOfHoldingContents(obj, (obj.where | 0) === OBJ_FLOOR);
         await obfree(obj, null);
         if (floorContainer && costly_spot(box.ox, box.oy)) {
             const noCharge = box.no_charge;
             await addtobill(box, false, false, false);
             box.no_charge = noCharge;
         }
-        await do_boh_explosion(box, floorContainer);
+        await explodeBagOfHoldingContents(box, floorContainer);
         if (!floorContainer)
             await useup(box);
-        else if ((box.where | 0) === OBJ_FLOOR) // the blast can move the hero away from the bag
-            await useupf(box, box.quan);
-        else
-            throw new Error('in_container: bag not found');
+        else {
+            const bagLeftOnFloorAfterExplosion = (box.where | 0) === OBJ_FLOOR;
+            if (bagLeftOnFloorAfterExplosion)
+                await useupf(box, box.quan);
+            else
+                throw new Error('in_container: bag not found');
+        }
         await losehp(d(6, 6), 'magical explosion', KILLED_BY_AN);
         g.current_container = null;
     }

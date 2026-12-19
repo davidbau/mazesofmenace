@@ -7160,8 +7160,9 @@ const PM_SAMURAI_CC = () => _cc_role_mnum('samurai');
 
 export function check_caitiff(mtmp) {
     /* if (u.ualign.record <= -10) return */
+    const CHIVALRY_IGNORED_AT_OR_BELOW_RECORD = -10;
     const rec = (game.u?.ualign?.record ?? 0) | 0;
-    if (rec <= -10)
+    if (rec <= CHIVALRY_IGNORED_AT_OR_BELOW_RECORD)
         return;
 
     /* Role_if(PM_KNIGHT) — PM_KNIGHT = 342 */
@@ -7170,12 +7171,12 @@ export function check_caitiff(mtmp) {
      * game.urole with `mnum`, so the role test was permanently 0-vs-335 and
      * both arms were dead even before the wrong PM_ literals below. */
     const malenum = (game.urole?.mnum ?? -1) | 0;
+    const isHelplessOrFleeing = mon => helpless(mon) || (mon.mflee && !mon.mavenge);
 
     if (malenum === PM_KNIGHT_CC()
-        && ((game.u?.ualign?.type ?? 0) | 0) === 1 /* A_LAWFUL */
+        && ((game.u?.ualign?.type ?? 0) | 0) === A_LAWFUL
         && !is_undead(mtmp.data)
-        && (helpless(mtmp)
-            || (mtmp.mflee && !mtmp.mavenge))) {
+        && isHelplessOrFleeing(mtmp)) {
         You("caitiff!");
         adjalign(-1);
     } else if (malenum === PM_SAMURAI_CC() && mtmp.mpeaceful) {

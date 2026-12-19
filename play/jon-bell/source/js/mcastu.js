@@ -216,9 +216,10 @@ function mon_data_mc(mtmp) {
 // Full delivery is shared with questpgr.js; cuss() calls com_pager("angel_cuss")
 // and com_pager("demon_cuss"), whose entries are plain string ARRAYS, and for
 // an array-form entry com_pager_core consumes exactly ONE game rn2 to pick the
-// line (questpgr.c:566 `nelems = rn2(nelems) + 1`).  Before that draw, the
-// first quest text of the process creates the cached Lua interpreter, whose
-// nhlib.lua spends rn2(3), rn2(2) (js/nhlib.js nhlib_com_pager_rng). The
+// line (questpgr.c:566 `nelems = rn2(nelems) + 1`).  Before that draw,
+// com_pager_core creates a FRESH Lua state (questpgr.c:487) and nhl_init()
+// loads nhlib.lua.  Its top-level `shuffle(align)` spends rn2(3), rn2(2) on
+// the game RNG.  Model those two leaves before selecting the array entry. The
 // tables are copied verbatim from nethack-c/dat/quest.lua so nelems is exact,
 // and delivery is by pline. The two conversions used by angel_cuss (%D/%p)
 // are expanded below; these are the exact questpgr.c convert_arg cases

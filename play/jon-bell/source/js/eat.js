@@ -2570,8 +2570,9 @@ async function _fprefx(otmp) {
          * macOS apple joke out on every host (patch 008).
          * Hallucination uses the same one-draw distribution as C. */
         if (_eat_Hallucination()) {
-            const x = rnd(100);
-            await _emit_eat_pline(`${x <= 75 ? 'Segmentation fault' : x <= 99 ? 'Bus error' : "Yo' mama"} -- core dumped.`);
+            const d100 = rnd(100);
+            const crashName = d100 <= 75 ? 'Segmentation fault' : d100 <= 99 ? 'Bus error' : "Yo' mama";
+            await _emit_eat_pline(`${crashName} -- core dumped.`);
         } else {
             await _emit_eat_pline('Core dumped.');
         }

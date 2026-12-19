@@ -13,9 +13,10 @@ import {
 import { migrationTraits } from './livesnap_objects.js';
 import { HUNGER } from './livesnap_hero.js';
 
-function alignmentCache(state) {
+const STALE_ALIGN_SHIFT_CACHE = [0, null];
+function alignShiftCacheForThisMove(state) {
     const [cachedOnMove, cachedSpecialLevel] = Makemon.align_shift_cache();
-    return cachedOnMove === state.moves ? [cachedOnMove, cachedSpecialLevel] : [0, null];
+    return cachedOnMove === state.moves ? [cachedOnMove, cachedSpecialLevel] : STALE_ALIGN_SHIFT_CACHE;
 }
 // Prize fields share a prefix for the identity, native type and optional module id.
 // Castle uses the historical _old spelling for its identity.
@@ -211,8 +212,8 @@ export const COMMAND_CONTEXT = fieldsWithCodec(flag, {
     lastShopkeeperFollowMessageMove: ["followmsg", int64],
     lastShopkeeperPickComplaintMove: ["_pickmovetime", int64, "0"],
     deferredDecorPending: "gd.decor_fumble_override",
-    monsterAlignmentCacheMove: ["", derived(state => int64.enc(alignmentCache(state)[0])), "0"],
-    monsterAlignmentCacheSpecialLevel: ["", derived(state => levelId.enc(alignmentCache(state)[1]?.dlevel)), null],
+    monsterAlignmentCacheMove: ["", derived(state => int64.enc(alignShiftCacheForThisMove(state)[0])), "0"],
+    monsterAlignmentCacheSpecialLevel: ["", derived(state => levelId.enc(alignShiftCacheForThisMove(state)[1]?.dlevel)), null],
     lastReportedBurden: ["u._oldcap", vocabulary.burden, "unencumbered"],
     inventoryLetterCursor: ["_lastinvnr", int, 51],
     rememberedTravelTarget: ["iflags.travelcc", { enc: cc => cc && cc.x > 0 ? point.enc(cc) : null, dec: wire => wire ? point.dec(wire) : { x: 0, y: 0 } }, null],

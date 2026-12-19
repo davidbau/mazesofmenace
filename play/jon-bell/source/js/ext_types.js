@@ -73,6 +73,15 @@ const G_UNIQ = 0x1000, G_NOGEN = 0x0200, G_GENO = 0x0020, G_NOCORPSE = 0x0010;
 const M1_FLY = 0x1, M1_BREATHLESS = 0x400, M1_DIET = 0xe0000000;
 const DIET = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
 const LEVEL = 1, DIFFICULTY = 2, GENO = 3, ALIGNMENT = 4, RESISTS = 5, FLAGS1 = 6, SPEED = 9;
+const isPlain = isString(/^[ -9;-~]{1,40}$/);   // 1 to 40 printable characters, no ':'
+const SPEC_RANGES = {
+    object: [['weight', 0, 30000], ['cost', 0, 30000]],
+    artifact: [['cost', 0, 100000]],
+    monster: [['level', 0, 49], ['speed', 0, 60], ['ac', -40, 10],
+        ['magic_resistance', 0, 100], ['alignment', -20, 20], ['weight', 0, 30000], ['nutrition', 0, 30000]],
+};
+const inSpecRanges = (spec, kind) => SPEC_RANGES[kind].every(([field, low, high]) =>
+    spec[field] === undefined || intRange(spec[field], low, high));
 
 function object_type(spec) {
     const like = find_objtype(spec.like, 0) || named({}, spec.like, 'object');
@@ -83,9 +92,8 @@ function object_type(spec) {
         invalid(`${spec.id} may not be like ${spec.like}`);
     // Is_box() and Is_container() answer `box` for this type; a type made like
     // "sack", "bag of holding" or any other template is not a container.
-    const isMadeLikeBox = spec.like === 'large box' || spec.like === 'chest';
-    type.box = isMadeLikeBox;
-    if (!within(spec.weight, 0, 30000) || !within(spec.cost, 0, 30000) || !isPlain(type.name)
+    type.box = spec.like === 'large box' || spec.like === 'chest';
+    if (!inSpecRanges(spec, 'object') || !isPlain(type.name)
         || OC_NAME.includes(type.name) || Object.values(types.objects).some((other) => other.name === type.name)
         || (spec.holds === false && !type.box)
         || (spec.fixed !== undefined && !isString(/^[ -~]{1,80}$/)(spec.fixed)))
@@ -98,27 +106,23 @@ function object_type(spec) {
 // `type` is the finished spec and `like` is the native template's mndx.
 // Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
 // for every gender; has_weap_atk is derived from the overridden `mattk`.
-const col = (table, field) => [table, (type, like) => type[field] ?? table[like]];
+const monsterColumn = (table, field) => [table, (type, like) => type[field] ?? table[like]];
 const MONSTER_COLUMNS = [
     [MONS, (t) => t.row],
-    col(MONS_AC, 'ac'),
-    col(MONS_MR, 'magic_resistance'),
-    col(MONS_MSIZE),
-    col(MONS_MCONVEYS),
+    monsterColumn(MONS_AC, 'ac'),
+    monsterColumn(MONS_MR, 'magic_resistance'),
+    monsterColumn(MONS_MSIZE),
+    monsterColumn(MONS_MCONVEYS),
     [MONS_MATTK, (t) => t.mattk],
     [MON_HAS_WEAP_ATK, (t) => Number(t.mattk.some((a) => a.aatyp === ATTACK_TYPE.weapon))],
-    col(MONS_MSOUND, 'sound'),
+    monsterColumn(MONS_MSOUND, 'sound'),
     [MONS_PMNAMES, (t) => [null, null, t.name]],
     [corpsePack.names, (t) => t.name],
-    col(corpsePack.cwt, 'weight'),
-    col(corpsePack.cnutrit, 'nutrition'),
+    monsterColumn(corpsePack.cwt, 'weight'),
+    monsterColumn(corpsePack.cnutrit, 'nutrition'),
 ];
-const isPlain = isString(/^[ -9;-~]{1,40}$/);   // 1 to 40 printable characters, no ':'
-const within = (value, low, high) => value === undefined || intRange(value, low, high);
-const MONSTER_RANGES = [['level', 0, 49], ['speed', 0, 60], ['ac', -40, 10],
-    ['magic_resistance', 0, 100], ['alignment', -20, 20], ['weight', 0, 30000], ['nutrition', 0, 30000]];
 const type_error = id => invalid(`${id} has a field out of range or a name in use`);
-const canonical = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
+const canonicalSpecJson = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
     ? Object.fromEntries(Object.entries(x).sort()) : x));
 const named = (table, word, what) => {
     if (!(word in table)) invalid(`no ${what} "${word}"`);
@@ -136,17 +140,16 @@ function monster_type(spec) {
     const row = [...(MONS[like] ?? named({}, spec.like, 'monster'))];
     const type = { ...spec, like, name: spec.name ?? default_name(spec.id), row };
     if (row[GENO] & G_UNIQ) invalid(`${spec.id} is like a unique monster`);
-    if (!MONSTER_RANGES.every(([field, low, high]) => within(spec[field], low, high))
+    if (!inSpecRanges(spec, 'monster')
         || !isPlain(type.name) || (spec.killer !== undefined && !isPlain(spec.killer))
         || MONS_PMNAMES.some((names) => names.includes(type.name)))
         type_error(spec.id);
     for (const [field, index] of [['level', LEVEL], ['speed', SPEED], ['alignment', ALIGNMENT]])
         row[index] = spec[field] ?? row[index];
     row[GENO] = (row[GENO] & ~G_GENO) | G_NOGEN;
-    const set = (index, bit, on) => { if (on !== undefined) row[index] = (on ? row[index] | bit : row[index] & ~bit) >>> 0; };
-    set(GENO, G_NOCORPSE, spec.no_corpse);
-    set(FLAGS1, M1_FLY, spec.flying);
-    set(FLAGS1, M1_BREATHLESS, spec.breathless);
+    for (const [index, bit, on] of [[GENO, G_NOCORPSE, spec.no_corpse],
+        [FLAGS1, M1_FLY, spec.flying], [FLAGS1, M1_BREATHLESS, spec.breathless]])
+        if (on !== undefined) row[index] = (on ? row[index] | bit : row[index] & ~bit) >>> 0;
     if (spec.diet !== undefined) row[FLAGS1] = ((row[FLAGS1] & ~M1_DIET) | named(DIET, spec.diet, 'diet')) >>> 0;
     const { resistances, attacks } = spec;
     if (resistances !== undefined) {
@@ -180,7 +183,7 @@ function registerArtifact(mod, spec) {
     const object = types.objects[objectId];
     if (!object?.mods.has(mod)) named({}, objectId, 'object type of the module');
     const type = { ...spec, identified: Boolean(identified), object, index: ARTILIST.length + 1 };
-    if (!isPlain(name) || !within(cost, 0, 100000)
+    if (!isPlain(name) || !inSpecRanges(spec, 'artifact')
         || ARTILIST.some((other) => other.name.toLowerCase() === name.toLowerCase()))
         type_error(id);
     ARTILIST.push({ name, otyp: object.like, mod_id: object.id,
@@ -201,7 +204,7 @@ export function ext_build_types(loaded) {
         const addAll = (specs, find, create) => {
             for (const spec of specs) {
                 if (!String(spec.id).startsWith(`${namespace}:`)) invalid(`${spec.id} outside ${namespace}`);
-                const text = canonical(spec), existing = find(spec.id);
+                const text = canonicalSpecJson(spec), existing = find(spec.id);
                 if (existing) {
                     if (existing.specText !== text) invalid(`${spec.id} conflicts across modules`);
                     existing.mods.add(mod.id);
@@ -224,7 +227,7 @@ export function ext_build_types(loaded) {
 }
 
 // Back to NetHack's own species, for the next game of this process.
-export function ext_forget_types() {
+function ext_forget_types() {
     for (const [table] of MONSTER_COLUMNS) table.length = NUMMONS;
     while (ARTILIST.length > NROFARTIFACTS) ARTI_NOGEN.delete(ARTILIST.length), ARTILIST.pop();
     Object.assign(types, emptyTypes());

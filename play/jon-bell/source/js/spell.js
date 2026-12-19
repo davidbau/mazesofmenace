@@ -950,7 +950,8 @@ export async function learn() {
     const book = sp.book;
 
     // book_disappears can clear the spellbook without interrupting the occupation.
-    if (!book) {
+    const studiedBookDestroyed = !book;
+    if (studiedBookDestroyed) {
         sp.delay = 0;
         sp.o_id = 0;
         return 0;

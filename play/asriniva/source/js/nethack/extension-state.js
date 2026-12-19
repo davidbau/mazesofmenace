@@ -1,4 +1,4 @@
-import { sameJson } from './livesnap-state.js';
+import { sameJson, fitsText } from './livesnap-state.js';
 import assets from './game-assets-manifest.json' with {type:'json'};
 
 // Native names from dungeon.lua, including prototypes with numbered variants.
@@ -22,27 +22,25 @@ function cloneStateValue(value) {
     if (typeof value === 'string' || typeof value === 'boolean') return value;
     // JSON invokes getters and toJSON before the replacer. Bound that traversal
     // even when the engine uses a recursive serializer for these objects.
-    const depths = new WeakMap();
+    const ancestors = [];
     const text = JSON.stringify(value, function (key, child) {
         if (child && typeof child === 'object') {
-            const depth = (depths.get(this) ?? 4) + 1;
-            if (depth > 256) throw new TypeError('Extension state exceeds 256 levels');
-            depths.set(child, depth);
+            while (ancestors.length && ancestors.at(-1) !== this) ancestors.pop();
+            checkDepth(ancestors.push(child) + 4);
         }
         return child;
     });
     return text === '[]' ? [] : JSON.parse(text);
 }
 
-function validate(value, depth) {
+function checkDepth(depth) {
     if (depth > 256) throw new TypeError('Extension state exceeds 256 levels');
-    if (typeof value === 'string' && value.length > 1048576) {
-        let points = 0;
-        for (let i = 0; i < value.length; i++) {
-            if (++points > 1048576) throw new TypeError('Extension state string too long');
-            if (value.codePointAt(i) > 0xffff) i++;
-        }
-    }
+}
+
+function validate(value, depth) {
+    checkDepth(depth);
+    if (typeof value === 'string' && !fitsText(value, 1048576))
+        throw new TypeError('Extension state string too long');
     if (value === null || typeof value !== 'object') return;
     for (const key of Object.keys(value)) validateMember(key, value[key], depth);
 }

@@ -18,11 +18,11 @@ import { rn2, rn2_on_display_rng } from './rnd.js';
 import { pline } from './pline.js';
 import * as Makemon from './makemon.js';
 import { relobj, mpickobj } from './steal.js';
-import { mongone, minliquid } from './mon.js';
+import { mongone as removeMonsterWithInventoryResistanceRng, minliquid } from './mon.js';
 import * as Cmd from './cmd.js';
 import { m_at } from './uhitm.js';
-import { goodpos, rloc_to, teleds } from './teleport.js';
-import { place_monster } from './steed.js';
+import { goodpos, rloc_to as relocateWithApparentPositionRng, teleds as teleportHeroWithRng } from './teleport.js';
+import { place_monster as placeMonsterWithoutWakingOrRng } from './steed.js';
 import { In_W_tower_wz as In_W_tower } from './dochug.js';
 import * as Obj from './mkobj.js';
 import * as Invent from './invent.js';
@@ -32,8 +32,8 @@ import { _artiexist, The, aobjnam, OC_NAME } from './objnam.js';
 import { obfree } from './shk.js';
 import { place_lregion, set_levltyp } from './mkmaze.js';
 import { _obstructed_stub as obstructed } from './lock.js';
-import { liquid_flow_ } from './dig.js';
-import * as Dog from './dog.js';
+import { liquid_flow_ as floodSquareWithWaterEffectsRng } from './dig.js';
+import { tamedog, migrate_to_level as migrateMonsterExactZeroRng } from './dog.js';
 import { dunlevs_in_dungeon, ledger_no, on_level } from './dungeon.js';
 import { canspotmon, Hallucination, newsym, native_newsym, show_reflection, display_glyph_number, restore_command_topline } from './display.js';
 import { LOADSYMS } from './symbols.js';
@@ -45,6 +45,7 @@ import { t_at } from './trap.js';
 import { premap_detect } from './detect.js';
 import { levltyp } from './wizcmds.js';
 import * as SPLEV from './sp_lev.js';
+import { l_selection_fillrect as fillInclusiveOriginRelativeSelection } from './sp_lev.js';
 import { LuaTable } from './lua/interp.js';
 import { check_mapchr } from './nhlua.js';
 import { def_oc_syms_chars } from './drawing.js';
@@ -58,7 +59,6 @@ function objectView(obj) {
     const customType = ext.obj(obj);
     // Only an artifact a module defined: one of NetHack's own artifacts
     // (Excalibur, ...) has `artifact: null`, like an ordinary object.
-    const moduleArtifact = ext.artifact(obj);
     const nativeName = OC_NAME[obj.otyp];
     return {
         oid: obj.o_id,
@@ -69,7 +69,7 @@ function objectView(obj) {
         material: MATERIAL_NAMES[ext.material(obj)],
         called: frameTextUtf8(obj.oextra?.oname) ?? null,
         eroded: obj.oeroded | 0,
-        artifact: moduleArtifact?.id ?? null,
+        artifact: ext.artifact(obj)?.id ?? null,
         locked: !!obj.olocked,
         broken: !!obj.obroken,
     };
@@ -91,7 +91,7 @@ function monsterView(mon) {
 }
 
 const { assign, entries, hasOwn, fromEntries } = Object;
-const check = (ok, msg) => { if (!ok) throw new TypeError(msg); };
+const throwTypeErrorUnless = (ok, msg) => { if (!ok) throw new TypeError(msg); };
 // Native text buffers hold one UTF-8 byte per JS character.
 // One extra UTF-16 unit keeps a surrogate pair at the byte limit intact.
 const nativeText = (text, limit = Infinity) => Array.from(
@@ -105,7 +105,7 @@ const liveMonster = (mid) => liveMonsters().find((m) => m.m_id === mid);
 const isOwnSpecies = (mod, mon) => ext.mon(mon?.mnum)?.mods.has(mod.id);
 const canMoveMonster = (mon) => mon && !mon.wormno && !mon.mtrapped && mon !== game.u.usteed && mon !== game.u.ustuck;
 const onMap = (x, y) => {
-    check(isMapPair([x, y]), `(${x}, ${y}) off map`);
+    throwTypeErrorUnless(isMapPair([x, y]), `(${x}, ${y}) off map`);
     return game.level.at(x, y);
 };
 
@@ -115,7 +115,7 @@ const MAPCHR = fromEntries([...' |SHP}TLF+#{.'].map((ch) => [check_mapchr(ch), c
 const mapchr = (typ) => MAPCHR[typ] ?? (typ >= NH.HWALL && typ <= NH.DBWALL ? '-' : 'x');
 // The flags table of nhl_getmap, by terrain: each name with its bit of the
 // square's flags (stairs and ladders report their stairway instead).
-const TERRAIN_FLAGS = {
+const getmapFlagBits = {
     [NH.DOOR]: { broken: NH.D_BROKEN, isopen: NH.D_ISOPEN, closed: NH.D_CLOSED, locked: NH.D_LOCKED, trapped: NH.D_TRAPPED },
     [NH.ALTAR]: { shrine: 8 }, [NH.THRONE]: { looted: 1 }, [NH.TREE]: { looted: 1, swarm: 2 },
     [NH.FOUNTAIN]: { looted: 1, warned: 2 }, [NH.SINK]: { pudding: 1, dishwasher: 2, ring: 4 },
@@ -124,19 +124,19 @@ const TERRAIN_FLAGS = {
 // Terrain edits accept these tiles. Structures may also replace doors and bars.
 const EDITABLE_TERRAIN = [NH.STONE, NH.ROOM, NH.CORR, NH.POOL, NH.MOAT, NH.VWALL, NH.HWALL];
 const isWater = typ => typ === NH.POOL || typ === NH.MOAT;
-const TERRAIN = { floor: NH.ROOM, pool: NH.POOL, moat: NH.MOAT };
+const setTerrainKinds = { floor: NH.ROOM, pool: NH.POOL, moat: NH.MOAT };
 function mapKind(table, kind) {
-    check(typeof kind === 'string' && hasOwn(table, kind), `bad kind "${kind}"`);
+    throwTypeErrorUnless(typeof kind === 'string' && hasOwn(table, kind), `bad kind "${kind}"`);
     return table[kind];
 }
 
 // api.map.setStructure's kinds: the terrain type and door state of each.
-const STRUCTURES = { 'vertical wall': [NH.VWALL, 0], 'horizontal wall': [NH.HWALL, 0], 'iron bars': [NH.IRONBARS, 0],
+const setStructureKinds = { 'vertical wall': [NH.VWALL, 0], 'horizontal wall': [NH.HWALL, 0], 'iron bars': [NH.IRONBARS, 0],
     'secret door': [NH.SDOOR, 0], 'closed door': [NH.DOOR, NH.D_CLOSED], 'locked door': [NH.DOOR, NH.D_LOCKED],
     'open door': [NH.DOOR, NH.D_ISOPEN] };
 
 // api.setLock's states.
-const LOCKS = ['locked', 'unlocked', 'broken'];
+const setLockStates = ['locked', 'unlocked', 'broken'];
 
 // The zone of api.hero(): the special part of the dungeon the hero is in.
 function heroZone() {
@@ -176,7 +176,7 @@ function levelNamed(mod, id, branchOnly) {
     const [, dnum, dlevel] = (!branchOnly && /^dungeon:(\d+):(\d+)$/.exec(id)) || [];
     const level = at >= 0 ? { dnum: game.sokoban_dnum, dlevel: levels.length - at }
         : { dnum: Number(dnum), dlevel: Number(dlevel) };
-    check(level.dlevel >= 1 && level.dlevel <= dunlevs_in_dungeon(level), `no level "${id}"`);
+    throwTypeErrorUnless(level.dlevel >= 1 && level.dlevel <= dunlevs_in_dungeon(level), `no level "${id}"`);
     return level;
 }
 const isMapPair = (at) => Array.isArray(at) && at.length === 2 && at.every(Number.isInteger) && NH.isok(...at);
@@ -192,7 +192,7 @@ const stampingModuleId = (type, fn) => {
 };
 function objectOtyp({ id, buc }) {
     const type = ext.types.objects[id], otyp = type ? type.like : SPLEV.find_objtype(id, 0);
-    check(otyp && (buc === undefined || BUC[buc]), `bad object "${id}"`);
+    throwTypeErrorUnless(otyp && (buc === undefined || BUC[buc]), `bad object "${id}"`);
     return [otyp, type];
 }
 async function makeObject(spec) {
@@ -289,10 +289,10 @@ const PLAIN_DES_FUNCTIONS = 'door engraving exclusion feature ladder level_flags
 
 // A map description as a level keeps it: { text, glyph?, color? }, or a throw.
 function mapDescription(text, color, glyph) {
-    check(ext.isString(/^[^\0\r\n]{1,160}$/)(text), 'bad text');
-    check(glyph == null || (typeof glyph === 'string' && (/^[!-~]$/.test(glyph)
+    throwTypeErrorUnless(ext.isString(/^[^\0\r\n]{1,160}$/)(text), 'bad text');
+    throwTypeErrorUnless(glyph == null || (typeof glyph === 'string' && (/^[!-~]$/.test(glyph)
         || LOADSYMS.some((s) => s.range === NH.SYM_PCHAR && s.name === glyph))), 'bad glyph');
-    check(color == null || (typeof color === 'string'
+    throwTypeErrorUnless(color == null || (typeof color === 'string'
         && colornames.some((c) => c.name === color)), 'bad color');
     return { text, ...(glyph != null && { glyph }), ...(color != null && { color }) };
 }
@@ -307,8 +307,8 @@ const mapdescKey = (x, y) => `${x},${y}`;
 // What api.state.set may store.  In a Livesnap global part a stored value
 // lives at depth 5: global -> extensions -> modules.v1 -> moduleState ->
 // <modId> -> <key>.
-const MAX_SAVE_NESTING_DEPTH = 256;
-const STATE_VALUE_NESTING_DEPTH = 5;
+const MAX_DEPTH_FROM_GLOBAL_PART = 256;
+const STATE_VALUE_DEPTH_IN_GLOBAL_PART = 5;
 const MAX_STRING_CODE_POINTS = 1048576;
 
 function unsavable(name) {
@@ -318,7 +318,7 @@ function unsavable(name) {
 // Walk a value as JSON holds it, with the key or member name it is kept under.
 function assertSavable(name, value, depth) {
     if (name === '__proto__') unsavable(name);
-    if (depth > MAX_SAVE_NESTING_DEPTH) unsavable(name);
+    if (depth > MAX_DEPTH_FROM_GLOBAL_PART) unsavable(name);
     // Only a string over the limit in UTF-16 units can be over it in code points.
     if (typeof value === 'string' && value.length > MAX_STRING_CODE_POINTS
         && [...value].length > MAX_STRING_CODE_POINTS) unsavable(name);
@@ -363,7 +363,7 @@ function buildApi(mod) {
     api.state.set = function set(key, value) {
         const store = (storable) => { game.ext.state[mod.id][key] = storable; };
         if (key === '__proto__' || typeof value === 'string') {
-            assertSavable(key, value, STATE_VALUE_NESTING_DEPTH);
+            assertSavable(key, value, STATE_VALUE_DEPTH_IN_GLOBAL_PART);
             return store(value);
         }
         if (value === undefined || value === null) return store(null);
@@ -373,10 +373,9 @@ function buildApi(mod) {
         // JSON.stringify throws a TypeError for a cycle or a BigInt, drops
         // undefined members and turns array holes into null.
         const json = JSON.stringify(value);
-        const isBareFunctionOrSymbol = json === undefined;
-        if (isBareFunctionOrSymbol) throw new SyntaxError('"undefined" is not valid JSON');
+        if (json === undefined) throw new SyntaxError('"undefined" is not valid JSON');
         const jsonClone = JSON.parse(json);
-        assertSavable(key, jsonClone, STATE_VALUE_NESTING_DEPTH);
+        assertSavable(key, jsonClone, STATE_VALUE_DEPTH_IN_GLOBAL_PART);
         store(jsonClone);
     };
 
@@ -420,8 +419,7 @@ function buildApi(mod) {
     // game.fobj lists the newest floor object first.
     api.objects_at = function objects_at(x, y) {
         const newestPlacedFirst = objChain(game.fobj).filter(obj => obj.ox === x && obj.oy === y);
-        const oldestPlacedFirst = newestPlacedFirst.reverse();
-        return oldestPlacedFirst.map(objectView);
+        return newestPlacedFirst.reverse().map(objectView);
     };
 
     // One step toward (x, y), 0 RNG: scan the neighbours in row-major order
@@ -441,7 +439,7 @@ function buildApi(mod) {
         }
         if (!best) return false;
         const old = [mon.mx, mon.my];
-        place_monster(mon, ...best);
+        placeMonsterWithoutWakingOrRng(mon, ...best);
         newsym(...old);
         newsym(...best);
         return true;
@@ -451,7 +449,7 @@ function buildApi(mod) {
         const mon = liveMonster(mid);
         if (!canMoveMonster(mon) || NH.u_at(x, y) || (x === mon.mx && y === mon.my)
             || !isMapPair([x, y]) || !goodpos(x, y, mon, 0)) return false;
-        await rloc_to(mon, x, y);
+        await relocateWithApparentPositionRng(mon, x, y);
         return true;
     };
     api.moveObject = async function moveObject(oid, x, y) {
@@ -483,21 +481,22 @@ function buildApi(mod) {
             const typ = onMap(x, y).typ;
             if ((!NH.ACCESSIBLE(typ) && !(isWater(typ) && ext.float_at(x, y))) || m_at(x, y)) return false;
         }
-        await teleds(x, y, 0);
+        await teleportHeroWithRng(x, y, 0);
         return true;
     };
     // The hero goes to another level at the end of the command, as a level
     // teleport takes him; deferred_goto() (do.js) lands him on `at`.
     api.transfer = async function transfer(levelId, message, at) {
         const level = levelNamed(mod, levelId);
-        check(!on_level(level, game.u.uz) && typeof message === 'string' && (at === undefined || isMapPair(at)), 'bad transfer');
+        throwTypeErrorUnless(!on_level(level, game.u.uz) && typeof message === 'string' && (at === undefined || isMapPair(at)), 'bad transfer');
         if (game.ext.transfer) return false;
         game.ext.transfer = { at: at ?? null };
         Cmd.schedule_goto(level, 0, null, message ? nativeText(message) : null);
         return true;
     };
     api.passage = function passage(text) {
-        check(ext.isString(/^[ -~\n]{0,65536}$/)(text), 'bad passage');
+        const printableAsciiPassage = ext.isString(/^[ -~\n]{0,65536}$/);
+        throwTypeErrorUnless(printableAsciiPassage(text), 'bad passage');
         // A command's result is still on the tty when end_turn opens a window.
         restore_command_topline();
         return Cmd.dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(line => ext.wrap_text(line)));
@@ -506,7 +505,7 @@ function buildApi(mod) {
     api.createObject = async function createObject(spec, x, y) {
         if (x !== undefined) onMap(x, y);
         const artifact = ext.types.artifacts[spec.artifact];
-        check(spec.artifact === undefined || artifact?.object.id === spec.id, `bad artifact "${spec.artifact}"`);
+        throwTypeErrorUnless(spec.artifact === undefined || artifact?.object.id === spec.id, `bad artifact "${spec.artifact}"`);
         // API.md Section 5: allocate via mksobj() BEFORE checking exist_artifact
         // so o_id still advances when an already-existing artifact returns null.
         let obj = await makeObject(spec);
@@ -552,7 +551,7 @@ function buildApi(mod) {
         return true;
     };
     api.setLock = async function setLock(oid, lock, known) {
-        check(LOCKS.includes(lock) && [undefined, null, true, false].includes(known), `bad lock "${lock}"`);
+        throwTypeErrorUnless(setLockStates.includes(lock) && [undefined, null, true, false].includes(known), `bad lock "${lock}"`);
         const obj = levelObject(oid)?.obj, type = ext.obj(obj);
         if (!type?.box || !type.mods.has(mod.id)) return false;
         obj.olocked = Number(lock === 'locked');
@@ -594,16 +593,16 @@ function buildApi(mod) {
     // so blocked squares return null with 0 RNG; tamedog() runs before inventory.
     api.monster.create = async function create({ id, peaceful, tame, inventory = [] }, x, y) {
         const mndx = monster_named(id)?.mndx;
-        check(ext.mon(mndx)?.mods.has(mod.id), `bad monster ${id}`);
+        throwTypeErrorUnless(ext.mon(mndx)?.mods.has(mod.id), `bad monster ${id}`);
         onMap(x, y);
-        check(Array.isArray(inventory), 'bad monster inventory');
+        throwTypeErrorUnless(Array.isArray(inventory), 'bad monster inventory');
         for (const spec of inventory) objectOtyp(spec);
         if (!goodpos(x, y, { data: Makemon.permonstTemplate(mndx), mnum: mndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
             NH.GP_AVOID_MONPOS)) return null;
         const mon = await Makemon.makemon(mndx, x, y, NH.NO_MINVENT | NH.MM_NOMSG | (peaceful === false ? NH.MM_ANGRY : 0));
         if (!mon) return null;
         if (tame === true) {
-            if (!await Dog.tamedog(mon, null, false)) { await mongone(mon); return null; }
+            if (!await tamedog(mon, null, false)) { await removeMonsterWithInventoryResistanceRng(mon); return null; }
         } else if (peaceful === true) {
             mon.mpeaceful = 1;
             Makemon.set_malign(mon);
@@ -644,7 +643,7 @@ function buildApi(mod) {
         const level = levelNamed(mod, levelId), mon = ownedMonster(mid);
         const migrating = chain(game.migrating_mons, 'nmon').find((m) => m.m_id === mid && isOwnSpecies(mod, m));
         if (!isMapPair([x, y]) || !(mon ?? migrating)) return false;
-        if (mon) await Dog.migrate_to_level(mon, ledger_no(level), NH.MIGR_EXACT_XY, { x, y });
+        if (mon) await migrateMonsterExactZeroRng(mon, ledger_no(level), NH.MIGR_EXACT_XY, { x, y });
         else assign(migrating, { mux: level.dnum, muy: level.dlevel,
             mtrack: [{ x: NH.MIGR_EXACT_XY, y: migrating.mtrack[0].y }, { x, y }, ...migrating.mtrack.slice(2)] });
         return true;
@@ -674,14 +673,14 @@ function buildApi(mod) {
         const mon = ownedMonster(mid);
         if (!mon) return false;
         if (dropInventory === true) await relobj(mon, 1, false);
-        await mongone(mon);
+        await removeMonsterWithInventoryResistanceRng(mon);
         return true;
     };
 
     api.map = {};
     api.map.getmap = function getmap(x, y) {
         const loc = onMap(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
-        for (const [k, bit] of entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
+        for (const [k, bit] of entries(getmapFlagBits[typ] ?? {})) flags[k] = !!(bits & bit);
         if (typ === NH.DOOR) flags.nodoor = bits === NH.D_NODOOR;
         const stair = (typ === NH.STAIRS || typ === NH.LADDER) && Makemon.stairway_at(x, y);
         if (stair) flags.up = !!stair.up;
@@ -700,7 +699,7 @@ function buildApi(mod) {
     // descriptions during a slide and shifts their keys on commit).
     api.map.setDescription = async function setDescription(x, y, text, color, glyph) {
         onMap(x, y);
-        check(text !== null || (color == null && glyph == null), 'bad clear');
+        throwTypeErrorUnless(text !== null || (color == null && glyph == null), 'bad clear');
         const all = (game.level.mapdesc ??= {}), key = mapdescKey(x, y);
         const next = text === null ? undefined : mapDescription(text, color, glyph);
         if (['text', 'glyph', 'color'].every((field) => all[key]?.[field] === next?.[field])) return false;
@@ -714,7 +713,7 @@ function buildApi(mod) {
     // opening a door) a square the hero or anything else obstructs.
     api.map.setStructure = async function setStructure(x, y, kind) {
         const loc = onMap(x, y);
-        const [typ, doormask] = mapKind(STRUCTURES, kind);
+        const [typ, doormask] = mapKind(setStructureKinds, kind);
         const occupied = !!m_at(x, y) || !!game.level.levelObjects[x]?.[y];
         const here = NH.u_at(x, y);
         if (![...EDITABLE_TERRAIN, NH.SDOOR, NH.DOOR, NH.IRONBARS].includes(loc.typ)
@@ -732,7 +731,7 @@ function buildApi(mod) {
     api.map.reveal = async function reveal(x1, y1, x2, y2) {
         onMap(x1, y1);
         onMap(x2, y2);
-        check(x1 <= x2 && y1 <= y2, 'bad rect');
+        throwTypeErrorUnless(x1 <= x2 && y1 <= y2, 'bad rect');
         premap_detect([x1, y1, x2, y2]);
         for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++)
             if (cansee(x, y) || NH.u_at(x, y)) newsym(x, y);
@@ -741,11 +740,11 @@ function buildApi(mod) {
     // operation that can draw from the gameplay PRNG: NetHack's own water
     // handling runs for whoever and whatever is there.
     api.map.setTerrain = async function setTerrain(x, y, kind) {
-        const loc = onMap(x, y), typ = mapKind(TERRAIN, kind);
+        const loc = onMap(x, y), typ = mapKind(setTerrainKinds, kind);
         if (!EDITABLE_TERRAIN.includes(loc.typ) || loc.typ === typ) return false;
         setSquare(x, y, typ, 0, 0);
         game.vision_full_recalc = 1;
-        if (typ !== NH.ROOM) await liquid_flow_(x, y, typ, t_at(x, y), null);
+        if (typ !== NH.ROOM) await floodSquareWithWaterEffectsRng(x, y, typ, t_at(x, y), null);
         else if (NH.u_at(x, y)) await Cmd.pooleffects(false);
         else if (m_at(x, y)) await minliquid(m_at(x, y));
         vision_recalc(0);
@@ -827,7 +826,7 @@ function buildApi(mod) {
         // Selection needs the absolute origin but no temporary des coder.
         const restore = beginRuntimeDesign(false);
         try {
-            const selection = SPLEV.l_selection_fillrect(x1, y1, x2, y2);
+            const selection = fillInclusiveOriginRelativeSelection(x1, y1, x2, y2);
             selections.add(selection);
             return selection;
         } finally {
@@ -853,9 +852,6 @@ function apiNames(members, prefix = '') {
 }
 const PROVIDED_NAMES = new Set(apiNames(buildApi({})));
 
-// Whether `name` is an operation, or a group of operations (api.map).
-export const ext_provides = (name) => PROVIDED_NAMES.has(name);
-
 function missingApi(id, path) {
     throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`);
 }
@@ -865,21 +861,21 @@ function missingApi(id, path) {
 // actual name when code reads it.
 const API_GROUPS = 'des|map|monster|selection|state';
 export function check_api_uses({ id, files }) {
-    const check = (key, group) => {
+    const requireProvided = (key, group) => {
         const name = group ? `${group}.${key}` : key;
-        if (!ext_provides(name)) missingApi(id, `api.${name}`);
+        if (!PROVIDED_NAMES.has(name)) missingApi(id, `api.${name}`);
     };
     for (const [path, src] of entries(files)) {
         if (path === 'module.json' || typeof src !== 'string') continue;
         const matches = pattern => src.matchAll(new RegExp(pattern.replaceAll('$G', API_GROUPS), 'g'));
-        for (const [, name] of matches('\\bapi\\.((?:(?:$G)\\.)?\\w+)')) check(name);
-        for (const [, grp, key] of matches('\\bapi(?:\\.($G))?\\[[\'"](\\w+)[\'"]\\]')) check(key, grp);
+        for (const [, name] of matches('\\bapi\\.((?:(?:$G)\\.)?\\w+)')) requireProvided(name);
+        for (const [, grp, key] of matches('\\bapi(?:\\.($G))?\\[[\'"](\\w+)[\'"]\\]')) requireProvided(key, grp);
         for (const [, list, grp] of matches('\\{([^{}]*)\\}\\s*=\\s*api(?:\\.($G))?(?![.\\w])'))
             for (const item of list.split(',')) {
                 const key = item.trim().split(/[:=\s]/)[0];
-                if (/^\w+$/.test(key)) check(key, grp);
+                if (/^\w+$/.test(key)) requireProvided(key, grp);
             }
         for (const [, alias, grp] of matches('\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*api(?:\\.($G))?(?![.\\w])'))
-            for (const [, op] of matches(`\\b${alias}\\.((?:(?:$G)\\.)?\\w+)`)) check(op, grp);
+            for (const [, op] of matches(`\\b${alias}\\.((?:(?:$G)\\.)?\\w+)`)) requireProvided(op, grp);
     }
 }

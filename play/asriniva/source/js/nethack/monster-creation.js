@@ -56,7 +56,8 @@ export function enableMonsterCreation(environment, layouts, selection) {
             // Shared-state getters/setters must remain live and must never receive them.
             if (descriptor && (descriptor.get || descriptor.set || descriptor.writable === false))
                 continue;
-            Object.defineProperty(local, key, { value: layout[key], writable: true, configurable: true });
+            const value = layout[key];
+            Object.defineProperty(local, key, { value, writable: true, configurable: true });
         }
         return Object.setPrototypeOf(local, env);
     };

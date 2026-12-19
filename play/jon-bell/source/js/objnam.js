@@ -3805,8 +3805,9 @@ export function obj_is_pname(obj) {
         return false;
     if (!game.program_state.gameover && !game.iflags.override_ID) {
         /* an extension's `identified` artifact needs neither its curse status nor its lock known */
-        if (not_fully_identified(!ext.artifact(obj)?.identified ? obj
-            : { ...obj, bknown: 1, lknown: ext.isBox(obj) ? 1 : obj.lknown }))
+        const identifiedArtifactNeedsNoCurseOrLock = ext.artifact(obj)?.identified
+            ? { ...obj, bknown: 1, lknown: ext.isBox(obj) ? 1 : obj.lknown } : obj;
+        if (not_fully_identified(identifiedArtifactNeedsNoCurseOrLock))
             return false;
     }
     return true;

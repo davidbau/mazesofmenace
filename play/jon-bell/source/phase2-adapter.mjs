@@ -2,18 +2,6 @@
 // predecessor, starts NetHack and returns the first observation. Each step
 // supplies one key and waits for the next readKey or termination. A prompt
 // can be part of a command, so history records only settled command boundaries.
-//
-// Undo uses two views of that boundary. cmd.js captures the engine just
-// before input housekeeping. Once readKey parks, the adapter pairs that
-// frame with the screen the player saw. Seeking reports the stored screen
-// with no draws or animation. To continue, unwind the suspended stack before
-// replacing its objects, then resume only the parser's input path.
-//
-// Livesnap crosses sessions. Validate launch compatibility before closing
-// the old one, bootstrap the saved character and enabled extensions, then
-// decode the bundle over that game. The first prompt finishes the import
-// and starts a fresh history. Export serializes the current boundary alone.
-// See js/livesnap.js for the wire format and js/ext_host.js for module state.
 
 let NethackGame, moveloop_core, getRngLog;
 import { game } from './js/gstate.js';
@@ -29,174 +17,115 @@ import { UndoHistory, historyRequested, clearHistoryRequest, PHASE_COMMAND } fro
 const PHASE_PROMPT = 'prompt';
 const PHASE_TERMINAL = 'terminal';
 const ROWS = 24, COLS = 80, KIT_RUN_MIN = 5;
-// The canonical PRNG log entries an observation reports (README, `rng`). The
-// engine logs rn1 as its inner rn2, d(n,x) as one roll, and rne/rnl/rnz
-// after their inner draws; display-only draws (rn2_on_display_rng) are
-// never logged. Anything else in the log is a trace annotation.
-const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
-const CSI = /\x1b\[([\d;]*)(.)/y;
-const SGR_ATTR = { 1: 2, 4: 4, 7: 1 }; // bold, underline, inverse
-// Pack the 16 ANSI colours and the default in the same numeric slot
-// for both the per-row state and the cell cache. Expose 'default' on output.
-const DEFAULT_COLOR = 16;
-const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
-
-// The port keeps the terminal as text: rows separated by '\n', SGR colour and
-// attribute changes, ESC[nC to skip columns, and SO/SI around DECgraphics bytes.
-// Decoded screens are immutable, so observations and history can share their rows.
-const BLANK_ROW = Object.freeze(Array(COLS).fill(BLANK_CELL));
-let decodedText, decodedScreen;
-const rowCache = Array(ROWS);
-
-// Animation frames repeatedly paint the same immutable glyph/style combinations.
-const cellCache = new Map();
-function styledCell(ch, color, attr) {
-    if (ch === ' ' && color === DEFAULT_COLOR && !attr) return BLANK_CELL;
-    const key = ch.codePointAt(0) * 256 + color * 8 + attr;
-    let cell = cellCache.get(key);
-    if (!cell) {
-        if (cellCache.size === 4096) cellCache.clear();
-        if (color === DEFAULT_COLOR) color = 'default';
-        cellCache.set(key, cell = Object.freeze({ ch, color, attr }));
-    }
-    return cell;
-}
-
-function decodeRow(line, input) {
-    if (!line) return { line, input, cells: BLANK_ROW, out: input };
-    let color = input >>> 4;
-    let attr = (input >>> 1) & 7, graphics = (input & 1) !== 0;
-    const text = frameTextUtf8(line);
-    const cells = Array(COLS).fill(BLANK_CELL);
-    let col = 0;
-    for (let i = 0; i < text.length; i++) {
-        const c = text.codePointAt(i);
-        if (c === 0x0e || c === 0x0f) {
-            graphics = c === 0x0e;
-            continue;
-        }
-        if (c === 0x1b) {
-            CSI.lastIndex = i;
-            const match = CSI.exec(text);
-            if (match) {
-                const [, params, final] = match;
-                if (final === 'C') {
-                    // The recorder writes five or more blanks as one skip, keeping their
-                    // colour and attributes; a shorter skip passes over unpainted cells.
-                    const end = Math.min(col + (Number(params) || 1), COLS);
-                    if (end - col >= KIT_RUN_MIN) cells.fill(styledCell(' ', color, attr), col, end);
-                    col = end;
-                }
-                else if (final === 'm') for (const s of params.split(';')) {
-                    const code = Number(s); // An empty SGR parameter also means reset.
-                    if (!code) { color = DEFAULT_COLOR; attr = 0; }
-                    else if (code === 39) color = DEFAULT_COLOR;
-                    else if (code >= 30 && code <= 37) color = code - 30;
-                    else if (code >= 90 && code <= 97) color = code - 82;
-                    else attr |= SGR_ATTR[code] ?? 0;
-                }
-                i = CSI.lastIndex - 1;
-                continue;
-            }
-            // An incomplete escape occupies one cell like any other byte.
-        }
-        let shown = text[i];
-        if (c > 0xffff) shown += text[++i];
-        else if (graphics && c < 0x80) shown = DEC_TO_UNICODE[shown] ?? shown;
-        if (col < COLS) cells[col] = styledCell(shown, color, attr);
-        col++;
-    }
-    return { line, input, cells: Object.freeze(cells), out: (color << 4) | (attr << 1) | graphics };
-}
-
-// Attribute and graphics state can cross a newline. A cached row must
-// match both its text and the state left by the preceding row.
-function decodeCells(text) {
-    const lines = text.split('\n'), cells = Array(ROWS);
-    let state = DEFAULT_COLOR << 4;
-    for (let r = 0; r < ROWS; r++) {
-        const line = lines[r] ?? '';
-        let row = rowCache[r];
-        if (row?.line !== line || row.input !== state) {
-            row = decodeRow(line, state);
-            rowCache[r] = row;
-        }
-        cells[r] = row.cells;
-        state = row.out;
-    }
-    return Object.freeze(cells);
-}
-
-function decodeScreen(text, cursor) {
-    // The cursor can move without changing the grid, even beyond the last row.
-    const row = cursor?.[1] | 0, col = cursor?.[0] | 0;
-    const cached = text === decodedText ? decodedScreen : null;
-    if (!cached || cached.cursor.row !== row || cached.cursor.col !== col) {
-        const cells = cached?.cells ?? decodeCells(text);
-        decodedScreen = Object.freeze({ cells, cursor: Object.freeze({ row, col, visible: true }) });
-        decodedText = text;
-    }
-    return decodedScreen;
-}
-
-// The message the port's replay path uses, and tolerates, when its keys run out.
-const END_OF_INPUT = 'Input queue empty';
-
-
 let liveSession = null;
 
-// Two things outside `game` change as a game is played and go back with it: what
-// NethackGame carries from one terminal capture to the next, and the host's
-// storage, kept as the position in its reversible write journal.
-stateRoot(() => liveSession && {
-    nhg: liveSession.nhGame._nhgetchCount,
-    rng: liveSession.nhGame._lastRngIdx,
-    writes: liveSession.storage?.position ?? 0,
-}, saved => {
-    if (!saved || !liveSession) return;
-    liveSession.nhGame._nhgetchCount = saved.nhg;
-    liveSession.nhGame._lastRngIdx = saved.rng;
-    liveSession.storage?.seek(saved.writes);
-});
+export const createSession = (config, context = {}) =>
+    openSession(config, context);
 
-// Each checkpoint stores just the write position. Keep the values on both
-// sides of that position available until a new write or command branches.
-function journalUndoStorage(storage) {
-    const journal = [];
-    let position = 0;
-    const write = method => (key, ...args) => {
-        const previous = storage.getItem(key);
-        storage[method](key, ...args);
-        journal.length = position;
-        position = journal.push([key, previous]);
-    };
-    // Crossing a write swaps the file with its saved value. Crossing it again
-    // redoes it, without running gameplay or retaining a second file copy.
-    const swap = index => {
-        const entry = journal[index];
-        const [key, previous] = entry;
-        const current = storage.getItem(key);
-        if (previous === null) storage.removeItem(key);
-        else storage.setItem(key, previous);
-        entry[1] = current;
-    };
-    return {
-        getItem: key => storage.getItem(key),
-        setItem: write('setItem'),
-        removeItem: write('removeItem'),
-        key: index => storage.key(index),
-        get length() { return storage.length; },
-        get position() { return position; },
-        discardRedo() { journal.length = position; },
-        clearJournal() { journal.length = 0; },
-        seek(target) {
-            while (position > target) swap(--position);
-            while (position < target) swap(position++);
-        },
-    };
+// Refuse an incompatible record before closing the live session: each of
+// its config.jsModules must be configured, in the same order and with the
+// same bytes (modules it leaves out stay listed but disabled), and its other
+// launch settings must match (config.historyLimit is never saved).
+export async function importLivesnap(record, config = record?.config, context = {}) {
+    (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
+    return openSession(config, context, record);
+}
+
+async function openSession(config, context, record = null) {
+    ({ NethackGame, moveloop_core, getRngLog } = await import('./js/jsmain.js'));
+    await liveSession?.close();   // the port holds one game per module graph
+    const session = liveSession = new Session(config, context.storage, record);
+    await session.advance();
+    // Fresh games can report a terminal screen for a port failure. An
+    // import must complete before we can expose the saved game.
+    if (record ? session.crash : session.crash instanceof ExtensionError) throw session.crash;
+    return { session, observation: session.history.settle(session.observe(), session.storage) };
 }
 
 class Session {
+    observe() {
+        const animationFrames = this.nhGame._animByStep.flatMap(frames =>
+            frames.map(({ screen, cursor }) => decodeScreen(screen, cursor)));
+        const { text, cursor } = this.trimCapture();
+        const log = getRngLog();
+        const rng = [];
+        const FILTERED_TRACE_MARKER = '^';
+        // Deferred paging can run ahead of C's blocking more(). Report those
+        // draws only after the page is dismissed (tty/topl.c:274).
+        const deferredPagingBound = Math.min(log.length, game._moreRngMark ?? log.length);
+        const end = Math.max(this.rngSeen, deferredPagingBound);
+        // Discard trace payloads after observation; keep canonical calls for direct readers.
+        for (let i = this.rngSeen; i < end; i++) {
+            if (GAMEPLAY_RNG_CALL.test(log[i])) rng.push(log[i]);
+            else log[i] = FILTERED_TRACE_MARKER;
+        }
+        this.rngSeen = end;
+        // 'terminal' once nh_terminate() has fired (no further input).
+        // 'command'  while the parser is parked for the first key of a
+        //            new command (readchar_core clears command_boundary
+        //            as soon as it reads that key).
+        // 'prompt'   mid-command: menu, yn, count prompt, getlin, --More--.
+        const awaitingFirstKeyOfCommand = game.program_state?.command_boundary;
+        const phase = this.ended ? PHASE_TERMINAL
+            : awaitingFirstKeyOfCommand ? PHASE_COMMAND : PHASE_PROMPT;
+        // Livesnap move counters can exceed the signed 32-bit range.
+        const turn = Math.max(game._moreMoves ?? game.moves ?? 0, 0);
+        return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
+    }
+
+    async step(key) {
+        if (liveSession !== this) throw new Error('phase2-adapter: this session is closed');
+        const { history } = this;
+        // Once the game reaches phase 'terminal', keys (^Z included) do nothing.
+        if (this.ended || String(key) === '') return this.observe();
+        const code = String(key).charCodeAt(0) & 0xff;
+        // ^Z (or ^Y with number_pad:-1) at a boundary, with any count typed
+        // before it, undoes without reaching the game.
+        const undoMoves = history.rawUndoMoves(code);
+        let observation;
+        if (undoMoves) {
+            observation = history.seek(-undoMoves);
+        } else {
+            // The first key delivered to the game ends immediate re-export.
+            if (game._importedPresentation?.messageWindow) game._topl_show_only = null;
+            game._importedPresentation = null;
+            history.beforeGameKey();
+            await this.advance(code);
+            observation = history.settle(this.observe(), this.storage);
+        }
+        // Both raw and extended seeks finish here. Restore before returning
+        // so the next step or export always starts with a live parser.
+        if (!history.live) await this.restoreCheckpoint();
+        return observation;
+    }
+
+    async exportLivesnap() {
+        // Export reads the selected point without committing it or discarding redo.
+        if (!this.history.atCommandBoundary) throw new Error('phase2-adapter: not at a command boundary');
+        const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
+        const record = (await loadLivesnap()).exportPortableSave(this.config, topLine);
+        if (game._importedPresentation)
+            record.game.parts.presentation = structuredClone(game._importedPresentation);
+        return record;
+    }
+
+    // Leave no module-level state behind: the next createSession or
+    // importLivesnap in this process starts from the pristine game roots.
+    async close() {
+        if (liveSession !== this) return;
+        liveSession = null;
+        await this.unwindParser();
+        this.history.points.length = 0;
+        this.history.frame = null;
+        this.storage?.clearJournal();
+        this.config = this.record = null;
+        clearHistoryRequest();
+        resetState();
+        this.nhGame = this.display = this.storage = this.awaitedKey = this.onFirstPrompt = null;
+        // End the microtask chain so pending garbage collection can finish between games.
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
+
     // With a Livesnap `record`, the game is first built as a new game of the
     // record's character, acknowledging its own startup messages with Enter, and
     // then overwritten from the record (js/livesnap.js importPortableSave).
@@ -369,108 +298,143 @@ class Session {
         this.history.live = true;
     }
 
-    observe() {
-        const animationFrames = this.nhGame._animByStep.flatMap(frames =>
-            frames.map(({ screen, cursor }) => decodeScreen(screen, cursor)));
-        const { text, cursor } = this.trimCapture();
-        const log = getRngLog();
-        const rng = [];
-        const FILTERED_TRACE_MARKER = '^';
-        // Deferred paging can run ahead of C's blocking more(). Report those
-        // draws only after the page is dismissed (tty/topl.c:274).
-        const deferredPagingBound = Math.min(log.length, game._moreRngMark ?? log.length);
-        const end = Math.max(this.rngSeen, deferredPagingBound);
-        // Discard trace payloads after observation; keep canonical calls for direct readers.
-        for (let i = this.rngSeen; i < end; i++) {
-            if (RNG_CALL.test(log[i])) rng.push(log[i]);
-            else log[i] = FILTERED_TRACE_MARKER;
-        }
-        this.rngSeen = end;
-        // 'terminal' once nh_terminate() has fired (no further input).
-        // 'command'  while the parser is parked for the first key of a
-        //            new command (readchar_core clears command_boundary
-        //            as soon as it reads that key).
-        // 'prompt'   mid-command: menu, yn, count prompt, getlin, --More--.
-        const phase = this.ended ? PHASE_TERMINAL
-            : game.program_state?.command_boundary ? PHASE_COMMAND : PHASE_PROMPT;
-        // Livesnap move counters can exceed the signed 32-bit range.
-        const turn = Math.max(game._moreMoves ?? game.moves ?? 0, 0);
-        return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
-    }
-
-    async step(key) {
-        if (liveSession !== this) throw new Error('phase2-adapter: this session is closed');
-        const { history } = this;
-        // Once the game reaches phase 'terminal', keys (^Z included) do nothing.
-        if (this.ended || String(key) === '') return this.observe();
-        const code = String(key).charCodeAt(0) & 0xff;
-        // ^Z (or ^Y with number_pad:-1) at a boundary, with any count typed
-        // before it, undoes without reaching the game.
-        const undoMoves = history.rawUndoMoves(code);
-        let observation;
-        if (undoMoves) {
-            observation = history.seek(-undoMoves);
-        } else {
-            // The first key delivered to the game ends immediate re-export.
-            if (game._importedPresentation?.messageWindow) game._topl_show_only = null;
-            game._importedPresentation = null;
-            history.beforeGameKey();
-            await this.advance(code);
-            observation = history.settle(this.observe(), this.storage);
-        }
-        // Both raw and extended seeks finish here. Restore before returning
-        // so the next step or export always starts with a live parser.
-        if (!history.live) await this.restoreCheckpoint();
-        return observation;
-    }
-
-    async exportLivesnap() {
-        // Export reads the selected point without committing it or discarding redo.
-        if (!this.history.atCommandBoundary) throw new Error('phase2-adapter: not at a command boundary');
-        const topLine = this.history.point.screen.cells[0].map(cell => cell.ch).join('').trimEnd();
-        const record = (await loadLivesnap()).exportPortableSave(this.config, topLine);
-        if (game._importedPresentation)
-            record.game.parts.presentation = structuredClone(game._importedPresentation);
-        return record;
-    }
-
-    // Leave no module-level state behind: the next createSession or
-    // importLivesnap in this process starts from the pristine game roots.
-    async close() {
-        if (liveSession !== this) return;
-        liveSession = null;
-        await this.unwindParser();
-        this.history.points.length = 0;
-        this.history.frame = null;
-        this.storage?.clearJournal();
-        this.config = this.record = null;
-        clearHistoryRequest();
-        resetState();
-        this.nhGame = this.display = this.storage = this.awaitedKey = this.onFirstPrompt = null;
-        // End the microtask chain so pending garbage collection can finish between games.
-        await new Promise(resolve => setTimeout(resolve, 0));
-    }
 }
 
-async function openSession(config, context, record = null) {
-    ({ NethackGame, moveloop_core, getRngLog } = await import('./js/jsmain.js'));
-    await liveSession?.close();   // the port holds one game per module graph
-    const session = liveSession = new Session(config, context.storage, record);
-    await session.advance();
-    // Fresh games can report a terminal screen for a port failure. An
-    // import must complete before we can expose the saved game.
-    if (record ? session.crash : session.crash instanceof ExtensionError) throw session.crash;
-    return { session, observation: session.history.settle(session.observe(), session.storage) };
+// The canonical PRNG log entries an observation reports (README, `rng`). The
+// engine logs rn1 as its inner rn2, d(n,x) as one roll, and rne/rnl/rnz
+// after their inner draws; display-only draws (rn2_on_display_rng) are
+// never logged. Anything else in the log is a trace annotation.
+const GAMEPLAY_RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
+const CSI = /\x1b\[([\d;]*)(.)/y;
+const SGR_ATTR = { 1: 2, 4: 4, 7: 1 }; // bold, underline, inverse
+// Carry the 16 ANSI colours and the default in the per-row style state.
+// Expose the default colour as 'default' on output.
+const DEFAULT_COLOR = 16;
+const BLANK_CELL = Object.freeze({ ch: ' ', color: 'default', attr: 0 });
+
+// The port keeps the terminal as text: rows separated by '\n', SGR colour and
+// attribute changes, ESC[nC to skip columns, and SO/SI around DECgraphics bytes.
+// Decoded screens are immutable, so observations and history can share their rows.
+const BLANK_ROW = Object.freeze(Array(COLS).fill(BLANK_CELL));
+function styledCell(ch, color, attr) {
+    if (ch === ' ' && color === DEFAULT_COLOR && !attr) return BLANK_CELL;
+    if (color === DEFAULT_COLOR) color = 'default';
+    return Object.freeze({ ch, color, attr });
 }
 
-export const createSession = (config, context = {}) =>
-    openSession(config, context);
+const STYLE_COLOR_SHIFT = 4, STYLE_ATTR_SHIFT = 1, STYLE_ATTR_MASK = 7, STYLE_GRAPHICS_BIT = 1;
+function decodeRow(line, input) {
+    if (!line) return { cells: BLANK_ROW, out: input };
+    let color = input >>> STYLE_COLOR_SHIFT;
+    let attr = (input >>> STYLE_ATTR_SHIFT) & STYLE_ATTR_MASK, graphics = (input & STYLE_GRAPHICS_BIT) !== 0;
+    const text = frameTextUtf8(line);
+    const cells = Array(COLS).fill(BLANK_CELL);
+    let col = 0;
+    for (let i = 0; i < text.length; i++) {
+        const codePoint = text.codePointAt(i);
+        if (codePoint === 0x0e || codePoint === 0x0f) {
+            graphics = codePoint === 0x0e;
+            continue;
+        }
+        if (codePoint === 0x1b) {
+            CSI.lastIndex = i;
+            const match = CSI.exec(text);
+            if (match) {
+                const [, params, final] = match;
+                if (final === 'C') {
+                    // The recorder writes five or more blanks as one skip, keeping their
+                    // colour and attributes; a shorter skip passes over unpainted cells.
+                    const end = Math.min(col + (Number(params) || 1), COLS);
+                    if (end - col >= KIT_RUN_MIN) cells.fill(styledCell(' ', color, attr), col, end);
+                    col = end;
+                }
+                else if (final === 'm') for (const sgrParameter of params.split(';')) {
+                    const code = Number(sgrParameter); // An empty SGR parameter also means reset.
+                    if (!code) { color = DEFAULT_COLOR; attr = 0; }
+                    else if (code === 39) color = DEFAULT_COLOR;
+                    else if (code >= 30 && code <= 37) color = code - 30;
+                    else if (code >= 90 && code <= 97) color = code - 82;
+                    else attr |= SGR_ATTR[code] ?? 0;
+                }
+                i = CSI.lastIndex - 1;
+                continue;
+            }
+            // An incomplete escape occupies one cell like any other byte.
+        }
+        let shown = text[i];
+        if (codePoint > 0xffff) shown += text[++i];
+        else if (graphics && codePoint < 0x80) shown = DEC_TO_UNICODE[shown] ?? shown;
+        if (col < COLS) cells[col] = styledCell(shown, color, attr);
+        col++;
+    }
+    return { cells: Object.freeze(cells), out: (color << STYLE_COLOR_SHIFT) | (attr << STYLE_ATTR_SHIFT) | graphics };
+}
 
-// Refuse an incompatible record before closing the live session: each of
-// its config.jsModules must be configured, in the same order and with the
-// same bytes (modules it leaves out stay listed but disabled), and its other
-// launch settings must match (config.historyLimit is never saved).
-export async function importLivesnap(record, config = record?.config, context = {}) {
-    (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
-    return openSession(config, context, record);
+// Attribute and graphics state can cross a newline.
+function decodeScreen(text, cursor) {
+    const lines = text.split('\n'), cells = Array(ROWS);
+    let state = DEFAULT_COLOR << STYLE_COLOR_SHIFT;
+    for (let r = 0; r < ROWS; r++) {
+        const row = decodeRow(lines[r] ?? '', state);
+        cells[r] = row.cells;
+        state = row.out;
+    }
+    // The cursor can move without changing the grid, even beyond the last row.
+    const row = cursor?.[1] | 0, col = cursor?.[0] | 0;
+    return Object.freeze({ cells: Object.freeze(cells), cursor: Object.freeze({ row, col, visible: true }) });
+}
+
+// The message the port's replay path uses, and tolerates, when its keys run out.
+const END_OF_INPUT = 'Input queue empty';
+
+
+// Two things outside `game` change as a game is played and go back with it: what
+// NethackGame carries from one terminal capture to the next, and the host's
+// storage, kept as the position in its reversible write journal.
+stateRoot(() => liveSession && {
+    nhg: liveSession.nhGame._nhgetchCount,
+    rng: liveSession.nhGame._lastRngIdx,
+    writes: liveSession.storage?.position ?? 0,
+}, saved => {
+    if (!saved || !liveSession) return;
+    liveSession.nhGame._nhgetchCount = saved.nhg;
+    liveSession.nhGame._lastRngIdx = saved.rng;
+    liveSession.storage?.seek(saved.writes);
+});
+
+// Each checkpoint stores just the write position. Keep the values on both
+// sides of that position available until a new write or command branches.
+function journalUndoStorage(storage) {
+    const journal = [];
+    let position = 0;
+    const write = method => (key, ...args) => {
+        const previous = storage.getItem(key);
+        storage[method](key, ...args);
+        journal.length = position;
+        position = journal.push([key, previous]);
+    };
+    // Crossing a write swaps the file with its saved value. Crossing it again
+    // redoes it, without running gameplay or retaining a second file copy.
+    const swap = index => {
+        const entry = journal[index];
+        const [key, previous] = entry;
+        const current = storage.getItem(key);
+        if (previous === null) storage.removeItem(key);
+        else storage.setItem(key, previous);
+        entry[1] = current;
+    };
+    return {
+        getItem: key => storage.getItem(key),
+        setItem: write('setItem'),
+        removeItem: write('removeItem'),
+        key: index => storage.key(index),
+        get length() { return storage.length; },
+        get position() { return position; },
+        discardRedo() { journal.length = position; },
+        clearJournal() { journal.length = 0; },
+        seek(target) {
+            while (position > target) swap(--position);
+            while (position < target) swap(position++);
+        },
+    };
 }

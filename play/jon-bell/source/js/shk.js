@@ -1010,13 +1010,13 @@ async function pay_billed_items(shkp, ibillct, ibill, stashed_gold, paidBox, pur
     do {
         if (purchase) {
             /* A partly used stack can have two bill lines. */
-            const purchaseEntries = ibill.slice(0, ibillct).filter((entry) => entry.obj === purchase);
-            let stackTotal = 0;
-            for (const entry of purchaseEntries) {
+            const applicableBillEntries = ibill.slice(0, ibillct).filter((entry) => entry.obj === purchase);
+            let fullPriceOfPurchase = 0;
+            for (const entry of applicableBillEntries) {
                 entry.queuedpay = true;
-                stackTotal += entry.cost;
+                fullPriceOfPurchase += entry.cost;
             }
-            if (await insufficient_funds(shkp, purchase, stackTotal))
+            if (await insufficient_funds(shkp, purchase, fullPriceOfPurchase))
                 return false;
             queuedpay = true;
             itemize = false;
@@ -1968,7 +1968,8 @@ export async function stolen_value(obj, x, y, peaceful, silent) {
         if (Has_contents(obj)) {
             // Only inventory counts as carried. A detached container (OBJ_FREE)
             // still contributes its gold to the value of the theft.
-            const ininv = (obj.where | 0) === OBJ_INVENT;
+            const inTransitOffPerson = (obj.where | 0) === OBJ_FREE;
+            const ininv = (obj.where | 0) === OBJ_INVENT && !inTransitOffPerson;
             value += (await stolen_container(obj, shkp, 0, ininv));
             if (!ininv) gvalue += contained_gold(obj, true);
         }
@@ -2784,7 +2785,8 @@ export function block_entry(x, y) {
     /* x,y must be in a shop room */
     const shops = in_rooms(x, y, SHOPBASE);
     const roomno = shops.length > 0 ? shops[0] : 0;
-    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET))
+    const shopIndex = roomno - ROOMOFFSET;
+    if (shopIndex < 0 || !IS_SHOP(shopIndex))
         return false;
 
     const shkp = shop_keeper(roomno);
@@ -2820,7 +2822,8 @@ export function block_door(x, y) {
 
     const shops = in_rooms(x, y, SHOPBASE);
     const roomno = shops.length > 0 ? shops[0] : 0;
-    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET))
+    const shopIndex = roomno - ROOMOFFSET;
+    if (shopIndex < 0 || !IS_SHOP(shopIndex))
         return false;
 
     const loc = g.level?.locations?.[x]?.[y];
@@ -4860,7 +4863,8 @@ export function gem_learned(oindx) {
             const bp = eshkp.bill_p[bi];
             // Used-up items live on billobjs. Skip them and keep scanning the bill.
             const obj = find_oid(bp.bo_id >>> 0);
-            if (!obj) /* shouldn't happen */
+            const skippedUsedUp = !obj;
+            if (skippedUsedUp) /* shouldn't happen */
                 continue;
             if ((oindx | 0) !== STRANGE_OBJECT ? ((obj.otyp | 0) === (oindx | 0))
                                   : ((obj.oclass | 0) === GEM_CLASS_SHK))

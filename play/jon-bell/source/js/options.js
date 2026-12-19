@@ -28,7 +28,7 @@ import { def_char_to_objclass } from './drawing.js';
 import { regcomp, regex_error_desc } from './posixregex.js';
 import { DOSET_BOOLS } from './doset_data.js';
 import { optfn_menustyle_set } from './menustyle.js';
-import { option_state, writable_option_state } from './options_runtime.js';
+import { option_state } from './options_runtime.js';
 import { optfn_suppress_alert_set } from './feature_alert.js';
 import { optfn_number_pad_set, set_misc_menu_command } from './cmd_config.js';
 import { parseautocomplete } from './cmd.js';
@@ -929,7 +929,7 @@ export function parseNethackrc(rc, only = null) {
      * parseoptions() call clears after it has recursed on the rest of the
      * line, so complain_about_duplicate() prints " (via alias: %s)" only for
      * an element that was itself matched through an alias. */
-    let currentOptionUsedAlias = false;
+    let optionSpecifiedViaAlias = false;
     const viaAlias = (opts) => {
         const allopt = option_state().allopt;
         for (const r of allopt) {
@@ -938,14 +938,14 @@ export function parseNethackrc(rc, only = null) {
         }
         return allopt.some(r => r.alias && match_optname(opts, r.alias, r.alias.length, true));
     };
-    const compoundDuplicate = (name, alias = '') => {
+    const compoundDuplicate = (name, duplicateWarningAlias = '') => {
         if (lineDupDone) return;
         lineDupDone = true;
         lineIsDup = compoundSeen.has(name);
-        if (!alias && currentOptionUsedAlias)
-            alias = option_state().allopt.find(r => r.name === name)?.alias ?? '(null)';
+        if (!duplicateWarningAlias && optionSpecifiedViaAlias)
+            duplicateWarningAlias = option_state().allopt.find(r => r.name === name)?.alias ?? '(null)';
         if (compoundSeen.has(name))
-            config_error_add('compound option specified multiple times: %s%s', name, alias ? ` (via alias: ${alias})` : '');
+            config_error_add('compound option specified multiple times: %s%s', name, duplicateWarningAlias ? ` (via alias: ${duplicateWarningAlias})` : '');
         compoundSeen.add(name);
     };
     const result = {
@@ -1090,7 +1090,7 @@ export function parseNethackrc(rc, only = null) {
         // parseoptions() handles the suffix recursively before the first
         // entry. Across RC lines, the ordinary file order is retained.
         for (const optText of optMatch[1].split(',').reverse()) {
-            currentOptionUsedAlias = false;   /* options.c:521: reset after the recursion */
+            optionSpecifiedViaAlias = false;   /* options.c:521: reset after the recursion */
             /* C cfgfiles.c read_config_file -> parseoptions(): the option text is
              * the FILE's bytes, so every handler below (and every config_error_add
              * quoting a value: "Unknown role 'caf\xc3\xa9'", a packorder class per
@@ -1119,11 +1119,11 @@ export function parseNethackrc(rc, only = null) {
             let menuname = (menusep < 0 ? menuopts : menuopts.slice(0, menusep)).replace(C_SPACE_EDGES, '').toLowerCase();
             if (only && !(menuname.length >= 3 && only.startsWith(menuname))) continue;
             const menuval = menusep < 0 ? '' : menuopts.slice(menusep + 1);
-            if (viaAlias(menuopts)) currentOptionUsedAlias = true;   /* C options.c:610 */
+            if (viaAlias(menuopts)) optionSpecifiedViaAlias = true;   /* C options.c:610 */
             const compoundAlias = option_state().allopt.find(r => r.type === 'C'
                 && r.alias === menuname && r.name !== 'paranoid_confirmation');
             if (compoundAlias) menuname = compoundAlias.name;
-            const boolAlias = currentOptionUsedAlias && OPTION_DEFINITIONS.find(d => d.type === 'B'
+            const boolAlias = optionSpecifiedViaAlias && OPTION_DEFINITIONS.find(d => d.type === 'B'
                 && d.name !== 'female' && d.alias && match_optname(menuopts, d.alias, d.alias.length, true));
             if (boolAlias) menuname = boolAlias.name;
             /* C options.c:620-628: duplicate_opt_detection() + complain_about_duplicate()
@@ -1265,7 +1265,7 @@ export function parseNethackrc(rc, only = null) {
             }
             if (menuname.length >= 3 && ('female'.startsWith(menuname) || 'male'.startsWith(menuname))) {
                 if (bool_dup_seen.has('female'))
-                    config_error_add(`boolean option specified multiple times: female${('male'.startsWith(menuname) || currentOptionUsedAlias) ? ' (via alias: male)' : ''}`);
+                    config_error_add(`boolean option specified multiple times: female${('male'.startsWith(menuname) || optionSpecifiedViaAlias) ? ' (via alias: male)' : ''}`);
                 bool_dup_seen.add('female');
                 let isFemale = 'female'.startsWith(menuname) ? !menunegated : menunegated;
                 const op = menuval.toLowerCase();
@@ -2088,9 +2088,9 @@ export function parseNethackrc(rc, only = null) {
                     }
                 }
                 else if (key === 'statuslines') {
-                    const itmp = negated ? 2 : (val ? (c_atoi(val) || 0) : 0);
-                    if (itmp >= 2 && itmp <= 3)
-                        result.iflags.wc2_statuslines = itmp;
+                    const statusLineCount = negated ? 2 : (val ? (c_atoi(val) || 0) : 0);
+                    if (statusLineCount >= 2 && statusLineCount <= 3)
+                        result.iflags.wc2_statuslines = statusLineCount;
                 }
                 else if (key === 'windowcolors') {
                     if (!val)
@@ -2982,7 +2982,7 @@ const PAGES = [
 // displayed value is game.flags[flag] if defined, else its default.
 let simpleStorage;
 // Exact menu names and defaults are also used by the Livesnap option codecs.
-export function getSimpleStorage() {
+function getSimpleStorage() {
     return simpleStorage ??= new Map(DOSET_BOOLS.map((r) => [r.name, r]));
 }
 
@@ -5319,7 +5319,7 @@ async function option_error(message) {
 }
 
 export function reset_duplicate_opt_detection() {
-    for (const row of writable_option_state().allopt) row.dupdetected = 0;
+    for (const row of option_state().allopt) row.dupdetected = 0;
 }
 
 function duplicate_opt_detection(optidx) {
@@ -5341,7 +5341,7 @@ async function complain_about_duplicate(optidx) {
 // options.c:489. Keep the recursive order and even C's early-return
 // in_parseoptions leak on bad negation: caller-visible state is part of parity.
 export async function parseoptions(opts, tinitial, tfrom_file) {
-    const state = writable_option_state(), allopt = state.allopt, go = game.go;
+    const state = option_state(), allopt = state.allopt, go = game.go;
     let got_match = false, pfx_match = false, matchidx = -1, optresult = optn_err;
     let retval = true;
     state.duplicate = 0;
@@ -5670,7 +5670,8 @@ export function txt2key(txt) {
     if (txt === '<space>') return 32;
     if (txt === '<esc>') return 27;
     // Accept the same Delete spelling that key2txt writes in a BIND line.
-    if (txt === '<del>') return 127;
+    const DEL_KEY_CODE = 127;
+    if (txt === '<del>') return DEL_KEY_CODE;
     if (txt[0] === '\\') return at(escapes(txt.slice(0, 127)), 0); // QBUFSZ - 1
     if (highc(at(txt, 0)) === 77) {
         txt = txt.slice(1);

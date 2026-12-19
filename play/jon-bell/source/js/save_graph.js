@@ -2,8 +2,7 @@
 // identities are edges in the file, never references into a running game.
 import { GameMap, makeLocation, newobj } from './game.js';
 
-const locationDefaults = makeLocation();
-const rmProto = Object.getPrototypeOf(locationDefaults);
+const rmProto = Object.getPrototypeOf(makeLocation());
 const objProto = Object.getPrototypeOf(newobj());
 
 const prototypes = new Map([
@@ -18,7 +17,7 @@ const typedArrays = new Map([
 ].map(ctor => [ctor.name, ctor]));
 
 export function encode_save_graph(root) {
-    const ids = new Map(), keyIds = new Map(), nodes = [];
+    const ids = new Map(), nodes = [];
     function edge(value) {
         if (value === undefined) return { special: 'undefined' };
         if (typeof value === 'bigint') return { bigint: String(value) };
@@ -62,14 +61,11 @@ export function encode_save_graph(root) {
             if (node.type === 'view' && /^(0|[1-9][0-9]*)$/.test(key)) continue;
             const descriptor = Object.getOwnPropertyDescriptor(value, key);
             if (!('value' in descriptor)) throw new TypeError(`Save accessor: ${key}`);
-            if (node.type === 'location' && Object.hasOwn(locationDefaults, key)
-                && Object.is(descriptor.value, locationDefaults[key])) continue;
-            if (!keyIds.has(key)) keyIds.set(key, keyIds.size);
-            node.props.push(keyIds.get(key), edge(descriptor.value));
+            node.props.push([key, edge(descriptor.value)]);
         }
         nodes.push(JSON.stringify(node));
     }
-    return `{"version":2,"entry":${JSON.stringify(entry)},"nodes":[${nodes.join(',')}],"keys":${JSON.stringify([...keyIds.keys()])}}`;
+    return `{"version":1,"entry":${JSON.stringify(entry)},"nodes":[${nodes.join(',')}]}`;
 }
 
 export function decode_save_graph(body) {

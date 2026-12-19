@@ -881,7 +881,8 @@ export async function mon_arrive(mtmp, when) {
             await rloc_to(mtmp, u.ux | 0, u.uy | 0);
         else
             await mnexto(mtmp, RLOC_NOMSG);
-        if (mtmp.mx) /* mnexto() might have put it in limbo */
+        const placedOnMap = !!mtmp.mx; /* mnexto() might have put it in limbo */
+        if (placedOnMap)
             await restore_cham(mtmp);
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return;

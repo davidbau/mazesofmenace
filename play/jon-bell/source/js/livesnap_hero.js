@@ -13,14 +13,13 @@ import { MAXSPELL } from './spell.js';
 /** Base/bonus/temporary/parked arrays use status order; exercise uses C order. */
 // Display index -> C exercise index (this permutation is its own inverse).
 const EXERCISE_INDEX = [0, 3, 4, 1, 2, 5];
-const ATTRIBUTE_WIRE_ORDER = EXERCISE_INDEX;
 const ATTRIBUTE_NAMES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
 const ATTRIBUTE_PARTS = Object.entries({
     current: 'acurr', maximum: 'amax', bonus: 'abon',
     exercise: 'aexe', temporary: 'atemp', temporaryTimeout: 'atime',
 });
 const attributes = {
-    enc: u => mapEntries(ATTRIBUTE_WIRE_ORDER, i =>
+    enc: u => mapEntries(EXERCISE_INDEX, i =>
     [ATTRIBUTE_NAMES[i], mapEntries(ATTRIBUTE_PARTS, ([part, field]) => [part, u[field]?.a[field === 'aexe' ? EXERCISE_INDEX[i] : i] ?? 0])]),
     dec: (wire, ctx, state, u) => ATTRIBUTE_PARTS.forEach(([part, field]) => {
         u[field] = { a: ATTRIBUTE_NAMES.map((_, i) => wire[ATTRIBUTE_NAMES[field === 'aexe' ? EXERCISE_INDEX[i] : i]][part]) };
@@ -28,7 +27,7 @@ const attributes = {
 };
 /** One C `struct attribs` (the values parked while polymorphed). */
 const attributeSet = {
-    enc: value => mapEntries(ATTRIBUTE_WIRE_ORDER, i => [ATTRIBUTE_NAMES[i], value?.a[i] ?? 0]),
+    enc: value => mapEntries(EXERCISE_INDEX, i => [ATTRIBUTE_NAMES[i], value?.a[i] ?? 0]),
     dec: wire => ({ a: ATTRIBUTE_NAMES.map(name => wire[name]) }),
 };
 
@@ -40,20 +39,19 @@ const readSlot = (table, row, ctx) => row ? decode(table, {}, row, ctx)
 // ── 3.4 Properties: u.uprops[] keyed by every ruleset property ─────────────
 const PROPERTY_SLOTS = [...vocabulary.property.toValue];
 const SKILL_SLOTS = [...vocabulary.skill.toValue];
-const PROPERTY = fields({
-    intrinsic: ["intrinsic", int64],
-    extrinsic: ["extrinsic", int64],
-    blocked: ["blocked", int64]
+const PROPERTY = fieldsWithCodec(int64, {
+    intrinsic: "intrinsic",
+    extrinsic: "extrinsic",
+    blocked: "blocked"
 });
 /** C's one HDeaf is two words in the port: u.uprops[NH.DEAF].intrinsic and the flat u.HDeaf its timeout counts down. */
 const properties = {
     enc: (u, ctx) => {
-        const properties = {};
-        for (let prop = 1; prop <= 68; prop++)
-            properties[vocabulary.property.enc(prop)] = encode(PROPERTY, u.uprops[prop], ctx);
-        const deaf = u.uprops[NH.DEAF]?.intrinsic;
-        properties[vocabulary.property.enc(NH.DEAF)].intrinsic = int64.enc(
-            ((deaf | u.HDeaf) & ~NH.TIMEOUT) | Math.max(deaf & NH.TIMEOUT, u.HDeaf & NH.TIMEOUT));
+        const properties = mapEntries(PROPERTY_SLOTS, ([key, index]) => [key, encode(PROPERTY, u.uprops[index], ctx)]);
+        const deafIntrinsic = u.uprops[NH.DEAF]?.intrinsic;
+        const deafnessSources = (deafIntrinsic | u.HDeaf) & ~NH.TIMEOUT;
+        const deafnessTimeout = Math.max(deafIntrinsic & NH.TIMEOUT, u.HDeaf & NH.TIMEOUT);
+        properties[vocabulary.property.enc(NH.DEAF)].intrinsic = int64.enc(deafnessSources | deafnessTimeout);
         return properties;
     },
     dec: (wire, ctx, state, u) => {
@@ -72,16 +70,16 @@ const levelTransition = {
     enc: mask => ({ mechanism: mechanism.enc(mask), ...transitionFlags.enc(mask) }),
     dec: wire => (typeof wire.mechanism === 'string' && mechanism.dec(wire.mechanism)) | transitionFlags.dec(wire),
 };
-const TRAP_KINDS = ["none", "bear trap", "pit", "web", "lava", "embedded in floor", "buried ball"];
+const HERO_TRAP_KINDS = ["none", "bear trap", "pit", "web", "lava", "embedded in floor", "buried ball"];
 const heroTrap = {
-    enc: u => ({ kind: u.utrap ? TRAP_KINDS[u.utraptype | 0] : 'none', remainingTurns: u.utrap ?? 0 }),
-    dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = Math.max(TRAP_KINDS.indexOf(wire.kind), 0); },
+    enc: u => ({ kind: u.utrap ? HERO_TRAP_KINDS[u.utraptype | 0] : 'none', remainingTurns: u.utrap ?? 0 }),
+    dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = Math.max(HERO_TRAP_KINDS.indexOf(wire.kind), 0); },
 };
 const HUNGER = choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"]);
-const SKILL = fields({
-    current: ["skill", int],
-    maximum: ["max_skill", int],
-    advance: ["advance", int]
+const SKILL = fieldsWithCodec(int, {
+    current: "skill",
+    maximum: "max_skill",
+    advance: "advance"
 });
 const skillMap = {
     enc: (skills, ctx) => mapEntries(SKILL_SLOTS, ([key, index]) => [key, encode(SKILL, skills?.[index] ?? {}, ctx)]),
@@ -112,8 +110,7 @@ const achievements = {
 // The experience system keeps both C longs as BigInts, including after resume.
 const experience = { enc: value => String(value ?? 0), dec: BigInt };
 // HP and energy use the same current, maximum and peak fields.
-const BC_ORDER_UNUSED = [], BC_ORDER_BALL_FIRST = ['ball', 'chain'], BC_ORDER_CHAIN_FIRST = ['chain', 'ball'];
-const BC_ORDERS = [BC_ORDER_UNUSED, BC_ORDER_BALL_FIRST, BC_ORDER_CHAIN_FIRST];
+const BC_ORDERS = [[], ['ball', 'chain'], ['chain', 'ball']];
 
 // Every path is explicit and starts at the game or its hero record.
 // Conduct includes reserved1, the number of branches after Undo. The
@@ -121,10 +118,10 @@ const BC_ORDERS = [BC_ORDER_UNUSED, BC_ORDER_BALL_FIRST, BC_ORDER_CHAIN_FIRST];
 export const HERO = fieldsWithCodec(int, {
     position: ["u", coord('ux', 'uy')],
     previousPosition: ["u", coord('ux0', 'uy0')],
-    direction: ["u", record({
-        dx: ["dx", int],
-        dy: ["dy", int],
-        dz: ["dz", int]
+    direction: ["u", recordWithCodec(int, {
+        dx: "dx",
+        dy: "dy",
+        dz: "dz"
     })],
     travelTarget: ["", { enc: state => state.context.travel ? [state.u.tx | 0, state.u.ty | 0] : null, dec: (wire, ctx, state) => { if (wire) [state.u.tx, state.u.ty] = wire; } }, null],
     level: ["u.uz", levelId],
@@ -144,15 +141,15 @@ export const HERO = fieldsWithCodec(int, {
         levelHpGains: ["uhpinc", same],
         levelEnergyGains: ["ueninc", same]
     })],
-    health: ["u", record({
-        current: ["uhp", int],
-        maximum: ["uhpmax", int],
-        peakMaximum: ["uhppeak", int]
+    health: ["u", recordWithCodec(int, {
+        current: "uhp",
+        maximum: "uhpmax",
+        peakMaximum: "uhppeak"
     })],
-    energy: ["u", record({
-        current: ["uen", int],
-        maximum: ["uenmax", int],
-        peakMaximum: ["uenpeak", int]
+    energy: ["u", recordWithCodec(int, {
+        current: "uen",
+        maximum: "uenmax",
+        peakMaximum: "uenpeak"
     })],
     polymorph: ["", record({
         baseSpecies: ["u.umonster", monsterKey],
@@ -168,10 +165,10 @@ export const HERO = fieldsWithCodec(int, {
     })],
     attributes: ["u", attributes],
     properties: ["u", properties],
-    visionRanges: ["u", record({
-        night: ["nv_range", int],
-        xray: ["xray_range", int],
-        unblindTelepathy: ["unblind_telepat_range", int]
+    visionRanges: ["u", recordWithCodec(int, {
+        night: "nv_range",
+        xray: "xray_range",
+        unblindTelepathy: "unblind_telepat_range"
     })],
     hunger: ["u", record({
         nutrition: ["uhunger", int],
@@ -184,9 +181,9 @@ export const HERO = fieldsWithCodec(int, {
         baseOriginal: ["ualignbase.1", vocabulary.alignment],
         baseCurrent: ["ualignbase.0", vocabulary.alignment]
     })],
-    luck: ["u", record({
-        base: ["uluck", int],
-        carriedBonus: ["moreluck", int]
+    luck: ["u", recordWithCodec(int, {
+        base: "uluck",
+        carriedBonus: "moreluck"
     })],
     combatBonuses: ["u", recordWithCodec(int, {
         toHit: "uhitinc",

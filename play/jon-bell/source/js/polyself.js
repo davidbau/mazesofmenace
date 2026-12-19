@@ -880,7 +880,7 @@ async function break_armor() {
     const g = game;
     const u = g.u;
     const uptr = g.youmonst.data;
-    const nestedFormChange = trackHeroForm();
+    const strippingFormNoLongerCurrent = trackHeroForm();
 
     if (breakarm(uptr)) {
         let otmp = u.uarm;
@@ -976,7 +976,7 @@ async function break_armor() {
         }
         /* C polyself.c:1306-1315: drop_weapon() can end an invoked levitation
          * and revert the form; every test below asks about the lost 'uptr'. */
-        if (nestedFormChange()) return;
+        if (strippingFormNoLongerCurrent()) return;
         otmp = u.uarms;
         if (otmp) {
             await pline('You can no longer hold your shield!');
@@ -992,7 +992,7 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
-    if (nestedFormChange()) return;
+    if (strippingFormNoLongerCurrent()) return;
     if (_nohands(uptr) || _verysmall(uptr) || _slithy(uptr) || (uptr.mlet | 0) === S_CENTAUR) {
         const otmp = u.uarmf;
         if (otmp) {
@@ -1006,7 +1006,7 @@ async function break_armor() {
         }
     }
     /* eyewear shouldn't stay worn without a head to wear it on */
-    if (nestedFormChange()) return; /* Boots_off() -> spoteffects() is another re-entrant boundary */
+    if (strippingFormNoLongerCurrent()) return; /* Boots_off() -> spoteffects() is another re-entrant boundary */
     if (u.ublindf && !_has_head(uptr)) {
         const eyewearObj = u.ublindf;
         let eyewear = simpleonames(eyewearObj);

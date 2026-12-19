@@ -3,7 +3,6 @@
 // Authored JS control flow; options_data.js contains only declarative C data.
 // Compound handlers and the explicitly named missing display dependencies are
 // NOT silently accepted. They remain failures until their actual ports land.
-import { stateShared, IMMUTABLE } from './state.js';
 import { game } from './gstate.js';
 import { OPTION_DEFINITIONS } from './options_data.js';
 import { ECMD_OK, ECMD_FAIL, PRIMARYSET, STONE, WC_PERM_INVENT } from './const.js';
@@ -31,19 +30,9 @@ export function option_state() {
             minmatch: 0, dupdetected: 0, disregarded: false, set_in_config: false}));
         game.options_runtime = {allopt, duplicate: 0, using_alias: false, give_opt_msg: true};
         determine_ambiguities(allopt);
-        // Share the initial metadata with Undo. The parser and duplicate
-        // reset take writable rows before changing counters or config flags.
-        stateShared(allopt);
     }
     game.go ||= {};
     return game.options_runtime;
-}
-
-export function writable_option_state() {
-    const state = option_state();
-    if (state.allopt[IMMUTABLE])
-        state.allopt = state.allopt.map(row => ({ ...row }));
-    return state;
 }
 
 export function option_value(row) {

@@ -837,7 +837,8 @@ const gbymax = () => _wl_ymax - 1;
  * and movebubbles()'s `static boolean up`.  The list and bounds are saved by
  * bubbles_save_snapshot()/bubbles_rest_snapshot(); `up` is process state and
  * is reset only at the fresh-process boundary in jsmain. */
-let _bbubbles = null, _ebubbles = null, _wportal = null, _bubbles_up = false;
+const INITIAL_BUBBLES_FORWARD = false;
+let _bbubbles = null, _ebubbles = null, _wportal = null, _bubbles_up = INITIAL_BUBBLES_FORWARD;
 /** mkmaze.c movebubbles()'s static `up`; with an argument, sets it (a Livesnap import). */
 export function bubbles_up(up = _bubbles_up) { return (_bubbles_up = up); }
 /* C mkmaze.c:1530 — `static struct bubble *hero_bubble`, the bubble the hero is

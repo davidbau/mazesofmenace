@@ -451,8 +451,8 @@ export async function bot() {
         game._statusUpdateAll = false; // botl.c:1679, after the enabled paint
         game._statusHilitesResetNow = false;
         if (_threeStatusLines() && !_flush_screen_in_progress()) {
-            const previous = String(game._screen_output || '').split('\n');
-            if (previous.length === 24) Display.status_cursor_after_bot(previous,
+            const rowsBeforeStatuslines3Refresh = String(game._screen_output || '').split('\n');
+            if (rowsBeforeStatuslines3Refresh.length === 24) Display.status_cursor_after_bot(rowsBeforeStatuslines3Refresh,
                 _statusRows3().map(row => _status_sgr(row)), game.disp.botlx);
         }
     }

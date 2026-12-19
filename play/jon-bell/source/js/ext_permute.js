@@ -21,24 +21,24 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
     check_arguments(rectangles, order, options);
     const { level, u } = game;
-    const moves = rectangles.map((r, i) => [
+    const displacements = rectangles.map((r, i) => [
         rectangles[order[i] - 1].x - r.x,
         rectangles[order[i] - 1].y - r.y,
     ]);
-    const index = new Map(rectangles.flatMap((r, i) => cells(r).map(sq => [String(sq), moves[i]])));
-    const displacement = sq => index.get(String(sq)) ?? [0, 0];
+    const displacementByCell = new Map(rectangles.flatMap((r, i) => cells(r).map(sq => [String(sq), displacements[i]])));
+    const displacement = sq => displacementByCell.get(String(sq)) ?? [0, 0];
     const shift = sq => add_xy(sq, displacement(sq));
     // Different rectangles can carry parts of one structure by the same displacement.
     for (const [reason, squares] of structures()) {
         if (new Set(squares.map(sq => String(displacement(sq)))).size > 1)
             return { ok: false, reason };
     }
-    await animateRectangles(rectangles, moves, animationOffsets(moves, options));
+    await animateRectangles(rectangles, displacements, animationOffsets(displacements, options));
     Vision.vision_recalc(2);
     // Read the entire source grid first. Writing one square at a time
     // would overwrite a later source in the same cycle.
     const parseSquare = key => key.split(',').map(Number);
-    const moved = [...index.keys()].map(parseSquare);
+    const moved = [...displacementByCell.keys()].map(parseSquare);
     // Remembered `lastseentyp` belongs to the map coordinate, not the sliding cell.
     const lastSeen = moved.map(([x, y]) => level.locations[x][y].lastseentyp);
     for (const grid of [level.locations, level.levelObjects]) {
@@ -57,7 +57,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     for (const worm of mons)
         if (worm.wormno) Worm.shift_worm_segs(worm, ...displacement([worm.mx, worm.my]));
     relocate(mons, 'mx', 'my');
-    const carriesHero = index.has(`${u.ux},${u.uy}`);
+    const carriesHero = displacementByCell.has(`${u.ux},${u.uy}`);
     relocate([u], 'ux', 'uy');
     if (carriesHero) [u.ux0, u.uy0] = [u.ux, u.uy];      // carried, not walked: no square behind
     relocate(traps, 'tx', 'ty');
@@ -73,11 +73,9 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     }
     for (const area of [...(level.rooms ?? []).filter((r) => r?.hx >= 0), game.updest, game.dndest]) {
         if (!area?.lx) continue;
-        relocate([area], 'lx', 'ly');
-        relocate([area], 'hx', 'hy');
-        if (area.nlx) {
-            relocate([area], 'nlx', 'nly');
-            relocate([area], 'nhx', 'nhy');
+        for (const prefix of area.nlx ? ['', 'n'] : ['']) {
+            relocate([area], prefix + 'lx', prefix + 'ly');
+            relocate([area], prefix + 'hx', prefix + 'hy');
         }
     }
     // Re-key the whole engraving chain in its original order, without random relocation
@@ -104,7 +102,7 @@ export async function permute_rectangles(rectangles, order, options = {}) {
 
 // How far each rectangle has travelled after each frame: [[dx, dy] per
 // rectangle] per frame, the last frame being the whole way.
-function animationOffsets(moves, { animationStep, animationWeights }) {
+function animationOffsets(displacements, { animationStep, animationWeights }) {
     const sign = Math.sign, abs = Math.abs;
     if (animationWeights) {
         const totalWeight = animationWeights.reduce((sum, weight) => sum + weight, 0);
@@ -112,13 +110,13 @@ function animationOffsets(moves, { animationStep, animationWeights }) {
         return animationWeights.map((weight) => {
             cumulativeWeight += weight;
             // Integer round-half-up of |d| * P_k / T (API.md Section 5 formula).
-            return moves.map(move => move.map(d =>
+            return displacements.map(move => move.map(d =>
                 sign(d) * Math.floor((abs(d) * cumulativeWeight * 2 + totalWeight) / (2 * totalWeight))));
         });
     }
-    const frames = Math.ceil(Math.max(0, ...moves.flat().map(abs)) / animationStep);
+    const frames = Math.ceil(Math.max(0, ...displacements.flat().map(abs)) / animationStep);
     return Array.from({ length: frames }, (unused, k) =>
-        moves.map((move) => move.map((d) => sign(d) * Math.min(abs(d), (k + 1) * animationStep))));
+        displacements.map((move) => move.map((d) => sign(d) * Math.min(abs(d), (k + 1) * animationStep))));
 }
 
 const OPEN_GROUND = [Display.S_STONE_C, Display.S_ROOM_C, Display.S_DARKROOM_C, Display.S_CORR_C, Display.S_LITCORR_C];
@@ -186,11 +184,10 @@ const BLANK = { ch: ' ', cls: Display.GLYPHCLS_CMAP, cmap: Display.S_STONE_C };
 
 // Show the slide.  An image is what a moving rectangle displays now; it is
 // drawn unchanged at each step of the way, in the paint order API.md gives.
-async function animateRectangles(rectangles, moves, offsets) {
-    const drawable = ({ from, move }) => (move[0] || move[1]) && from.some(([x, y]) => game.level.at(x, y).typ !== NH.STONE);
+async function animateRectangles(rectangles, displacements, offsets) {
     const images = rectangles.map((r, index) => ({
-        index, from: cells(r), move: moves[index], drawn: [0, 0],
-    })).filter(drawable);
+        index, from: cells(r), move: displacements[index], drawn: [0, 0],
+    })).filter(({ from, move }) => (move[0] || move[1]) && from.some(([x, y]) => game.level.at(x, y).typ !== NH.STONE));
     if (!images.length) {
         // No pre-animation flush. Leave the command's line for the final cls().
         Display.restore_command_topline();

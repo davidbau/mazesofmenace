@@ -195,7 +195,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         env.runExtensionBoundary = (key, execute, replay) => {
             if (pendingSpaces.length) {
                 const paused = new DeferredCallback();
-                if (key === 'event:end_turn' && pendingSpaces[0].kind === 'inventory') paused.deferEndTurn = true;
+                if (key === 'event:end_turn' && pendingSpaces[0].group === 'inventory') paused.deferEndTurn = true;
                 if (key === 'event:level_travel' && branchStart === null && !extensionCalls[extensionIndex] && !moduleScope.entries[extensionIndex]) {
                     paused.canResumeArrival = true;
                     paused.invoke = () => env.runExtensionBoundary(key, execute, replay);
@@ -653,13 +653,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             phase = 'prompt';
             if (storage) files ??= snapshotFiles();
             if (wait.page) env.pendingTextPage = wait.page;
-            const kind = inventory ? 'inventory' : base && wait !== disclosureAnswer && (wait.message ? 'message' : wait.previewKey === '\n' ? 'menu' : null);
-            // A player may skip arrival messages but read a travel prompt. Keep
-            // separate hints by the first input of the command that opened them.
-            const group = kind === 'message' ? keys[current()?.end] ?? kind : kind;
+            // The same command can prompt several times, with different dismissal keys.
+            const group = inventory ? 'inventory' : wait.message ? (keys[current()?.end] ?? '') + pendingSpaces.length
+                : base && wait !== disclosureAnswer && wait.previewKey === '\n' ? 'menu' : null;
             const predicted = dismissals[group] ?? wait.previewKey;
-            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, choices, read:boundary, kind, group, predicted,
-                endgameMenu: kind === 'menu' && !!env.globals.program_state.gameover });
+            pendingSpaces.push({ observation: observationAtBoundary(true), files, wait, choices, read:boundary, group, predicted,
+                endgameMenu: group === 'menu' && !!env.globals.program_state.gameover });
             phase = 'terminal';
             keys += predicted;
         }
@@ -1095,7 +1094,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 if (phase === 'command') cancelled = false;
                 const tip = current();
                 if (pendingSpaces.length) {
-                    const {wait, choices, kind, group, predicted, read, observation, endgameMenu} = pendingSpaces[0];
+                    const {wait, choices, group, predicted, read, observation, endgameMenu} = pendingSpaces[0];
                     const offset = keys.length - pendingSpaces.length, code = recorderKey(key.charCodeAt(0));
                     const stays = (key === '>' && wait.nextPageStays) || (key === '.' && wait.selectAllStays);
                     if (stays || wait.rejects?.(code, choices)) {
@@ -1107,8 +1106,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     const response = String.fromCharCode(code);
                     if (wait === disclosureAnswer && 'ynYN \n'.includes(response))
                         disclosureAnswer.previewKey = response;
-                    if (kind && (code === 10 || code === 27 || code === 32))
-                        dismissals[group] = code === 27 || kind === 'inventory' ? response : undefined;
+                    if (group && '\n\x1b '.includes(response))
+                        dismissals[group] = code === 27 || group === 'inventory' ? response : undefined;
                     const defaultPrediction = predicted === wait.previewKey;
                     // The unobserved cancellation flag belonged to a now-destroyed
                     // read-only window. Preserve the actual tty response and input tape.
@@ -1150,7 +1149,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         phase = pendingPhase;
                         return observationAtBoundary();
                     }
-                    if ((page || kind === 'inventory' || kind === 'message' || wait === decline) && retryOffset <= offset && rewindCommand(true)) {
+                    if ((page || group === 'inventory' || wait.message || wait === decline) && retryOffset <= offset && rewindCommand(true)) {
                         keys = keys.slice(0,offset) + key;
                         pendingSpaces.length = 0;
                         pendingPhase = undefined;
@@ -1159,7 +1158,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                         return advance(true);
                     }
                     if (replayPoints.length && atTip()
-                        && (!knownSelection || wait === disclosureAnswer || kind === 'message' || endgameMenu))
+                        && (!knownSelection || wait === disclosureAnswer || wait.message || endgameMenu))
                         discardedPrompt = { ...read, offset };
                     discardPending();
                     phase = 'prompt';

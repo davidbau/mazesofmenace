@@ -31,8 +31,8 @@ const PASS_THROUGH_TO_GAME = undefined;
 const BARE_UNDO_IS_ONE_MOVE = 1;
 function currentUndoKey() {
     if (!undoEnabled()) return null;
-    const numberPadSwapsYZ = Boolean(game.Cmd.swap_yz);
-    return numberPadSwapsYZ ? CTRL_Y_KEY : CTRL_Z_KEY;
+    const number_padMinusOneKeepsCtrlZRush = Boolean(game.Cmd.swap_yz);
+    return number_padMinusOneKeepsCtrlZRush ? CTRL_Y_KEY : CTRL_Z_KEY;
 }
 
 // What the command just finished asks of history: a signed number of moves
@@ -81,13 +81,13 @@ const seekObservation = (turn, screen) =>
 //   null  -> past the boundary; later keys belong to the command
 //   ''    -> at the boundary; next key may start a count or be the undo key
 //   '87' / 'n' / 'n3' -> count digits ('n' prefix under number_pad)
-const PAST_BOUNDARY = null;
-const AT_BOUNDARY = '';
+const MID_COMMAND_KEYS_GO_TO_GAME = null;
+const AT_COMMAND_BOUNDARY = '';
 
 export class UndoHistory {
     points = [];
     cursor = -1;
-    countBuf = PAST_BOUNDARY;
+    countBuf = MID_COMMAND_KEYS_GO_TO_GAME;
     keySent = false;        // whether the current command has received a key
     live = true;            // false until the adapter reinstalls the selected frame
     frame = null;
@@ -98,7 +98,7 @@ export class UndoHistory {
         const START_POINT = 1;
         this.maxPoints = clampHistoryLimit(historyLimit) + START_POINT;
     }
-    get atCommandBoundary() { return this.countBuf === AT_BOUNDARY; }
+    get atCommandBoundary() { return this.countBuf === AT_COMMAND_BOUNDARY; }
     get point() { return this.points[this.cursor]; }
     get hasTail() { return this.cursor < this.points.length - 1; }
 
@@ -116,24 +116,25 @@ export class UndoHistory {
     // Read one raw key the adapter is about to deliver. While countBuf is
     // at or past the boundary the key may still be a count digit or the
     // undo key; once a non-count key reaches the game, countBuf stays
-    // PAST_BOUNDARY until the next settled boundary. (So 'F' followed by
+    // MID_COMMAND_KEYS_GO_TO_GAME until the next settled boundary. (So 'F' followed by
     // ^Z passes ^Z through to the game rather than triggering undo.)
     rawUndoMoves(code) {
-        const digits = this.countBuf;
-        this.countBuf = PAST_BOUNDARY;
-        if (digits === PAST_BOUNDARY) return PASS_THROUGH_TO_GAME;
+        const countSoFar = this.countBuf;
+        this.countBuf = MID_COMMAND_KEYS_GO_TO_GAME;
+        if (countSoFar === MID_COMMAND_KEYS_GO_TO_GAME) return PASS_THROUGH_TO_GAME;
         const { undoKey, numberPad } = this.point;
         if (code === undoKey) {
-            const typedDigits = numberPad ? digits.slice(1) : digits;
+            const typedDigits = numberPad ? countSoFar.slice(1) : countSoFar;
             if (!typedDigits) return BARE_UNDO_IS_ONE_MOVE;
             const count = Number(typedDigits);
             return count > 0 ? count : PASS_THROUGH_TO_GAME;
         }
         const nextKeyChar = String.fromCharCode(code);
         const NUMPAD_COUNT_PREFIX = 'n';
-        if (numberPad && !digits) {
+        if (numberPad && !countSoFar) {
             if (nextKeyChar === NUMPAD_COUNT_PREFIX) this.countBuf = NUMPAD_COUNT_PREFIX;
-        } else if (/\d/.test(nextKeyChar)) this.countBuf = digits + nextKeyChar;
+        } else if (/\d/.test(nextKeyChar)) this.countBuf = countSoFar + nextKeyChar;
+        return PASS_THROUGH_TO_GAME;
     }
 
     // The first key of a move made with redo points waiting branches
@@ -152,7 +153,7 @@ export class UndoHistory {
     // and a game in phase 'terminal' can no longer undo or redo.
     settle(observation, storage) {
         if (observation.phase !== PHASE_COMMAND) return observation;
-        const cancelled = seekRequest === CANCEL_EXTCMD_PROMPT;
+        const cancelledExtcmdNotAMove = seekRequest === CANCEL_EXTCMD_PROMPT;
         const moves = this.requestedSeek;
         clearHistoryRequest();
         if (moves !== null) return this.seek(moves);
@@ -160,7 +161,7 @@ export class UndoHistory {
         // A cancellation at the tip replaces the point in place. Every
         // other command commits a move, even a free redraw or an unknown
         // command. Disabled Undo still records moves.
-        if (!cancelled) this.commitMove(storage);
+        if (!cancelledExtcmdNotAMove) this.commitMove(storage);
 
         // The reached point owns its bindings. Undoing an options change
         // can disable seeking again. With number_pad -1, ^Y undoes and
@@ -171,7 +172,7 @@ export class UndoHistory {
             undoKey: currentUndoKey(),
             numberPad: game.Cmd.num_pad,
         };
-        this.countBuf = AT_BOUNDARY;
+        this.countBuf = AT_COMMAND_BOUNDARY;
         this.keySent = false;
         return observation;
     }
@@ -198,7 +199,7 @@ export class UndoHistory {
         // Even a clamped seek must discard count digits, the # prompt and
         // any tentative undo conduct already applied on the first key.
         if (this.keySent || next !== this.cursor) this.live = false;
-        this.countBuf = AT_BOUNDARY;
+        this.countBuf = AT_COMMAND_BOUNDARY;
         this.keySent = false;
         this.cursor = next;
         const { turn, screen } = this.point;

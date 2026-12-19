@@ -253,7 +253,7 @@ export async function createLevelLuaState() {
          * zeroing hilite_delta and with it every hilite_status rule). */
         const defaults = parseNethackrc('');
         const fresh = (live, dflt) => Object.fromEntries(Object.entries(live || {})
-            .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(dflt?.[key])));
+            .filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(dflt?.[k])));
         const pflags = fresh(parsed.flags, defaults.flags);
         const piflags = fresh(parsed.iflags, defaults.iflags);
         if (Object.keys(pflags).length) {

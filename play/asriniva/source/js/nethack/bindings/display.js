@@ -96,12 +96,11 @@ export function createDisplayEnvironment(services){
    const reflect = env.extensionReflection, isok = env.isok;
    const buffer = env.display_address_instance_globals_g_gbuf(env.gg), stride = env.sizes["gbuf_entry"];
    /* Only monster glyphs can change appearance with location during this pass. */
-   const map = mapCells(env);
    const size = env.sizes["struct rm"];
+   let cell = mapCells(env) + 21 * size;
    for (let x = 1; x < 80; x++) {
-       let cell = map + x * 21 * size;
        for (let y = 0; y < 21; y++, cell += size) {
-           const glyph = memory().getInt32(cell,true); // struct rm starts with int glyph.
+           const glyph = env.display_read_rm_glyph(cell);
            const shown = reflect?.(x,y,glyph) ?? glyph;
            // After cls every destination is blank and every row is already dirty.
            const source = redraw[shown];

@@ -1,6 +1,6 @@
 import { validateDescription } from './map-descriptions.js';
 import { snap, optionalTtyExtensions } from './livesnap-extensions.js';
-import { emptyExtra, refId, entityLink, signed64, entityNumber, onMap, distinct, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
+import { emptyExtra, refId, entityLink, signed64, entityNumber, onMap, distinct, fitsText, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, backupKey, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
@@ -195,10 +195,7 @@ function compile(additions = {}) {
             tags.set(node,allowed);
             tests.push(v=>allowed.has(v));
         }
-        if(node.anyOf){
-            const branches=node.anyOf.map(validator);
-            tests.push(v=>branches.some(test=>test(v)));
-        }
+        if(node.anyOf)tests.push(node.anyOf.map(validator).reduce((a,b)=>v=>a(v)||b(v)));
         if(node.oneOf){
             const choices=node.oneOf, branches=choices.map(validator);
             const oneMatch=v=>branches.reduce((count,test)=>count+Number(test(v)),0)===1;
@@ -221,10 +218,9 @@ function compile(additions = {}) {
         const decimalMax=node['x-livesnap-maximum'];
         if(decimalMax!==undefined)tests.push(v=>v.length<decimalMax.length ||
             (v.length===decimalMax.length && v<=decimalMax));
-        if(minLength!==undefined || maxLength!==undefined)tests.push(v=>{
-            const length=[...v].length;
-            return length>=(minLength??0) && length<=(maxLength??Infinity);
-        });
+        // All version 1 string minima are one, independent of UTF-16 width.
+        if(minLength)tests.push(v=>!!v.length);
+        if(maxLength)tests.push(v=>fitsText(v,maxLength));
         if(node.properties||node.additionalProperties!==undefined||node.required||node.propertyNames){
             const props=new Map(Object.entries(node.properties??{}).map(([k,s])=>[k,validator(s)]));
             const extra=typeof node.additionalProperties==='object'?validator(node.additionalProperties):()=>node.additionalProperties!==false;

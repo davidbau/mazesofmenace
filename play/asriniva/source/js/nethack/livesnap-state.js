@@ -24,6 +24,12 @@ export function onMap(position) {
     return Array.isArray(position) && position.length === 2 && inMap(position[0],position[1]);
 }
 
+export function fitsText(text, max) {
+    if (text.length > max)
+        for (const _ of text) if (--max < 0) return false;
+    return true;
+}
+
 export function distinct(values) {
     return new Set(values).size === values.length;
 }

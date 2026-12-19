@@ -1495,9 +1495,9 @@ export function blank_novel(obj) {
 
 /* dozap() tracks the zapped wand through gc.current_wand, which
    dealloc_obj() clears when the wand is used up */
-function track_zapped_wand(obj) {
-    const zapping = obj === game.gc_current_wand;
-    return () => zapping && !game.gc_current_wand;
+function trackCurrentWandConsumption(obj) {
+    const wasCurrentWand = obj === game.gc_current_wand;
+    return () => wasCurrentWand && !game.gc_current_wand;
 }
 const is_extension_wand = obj => obj?.mod_id && (obj.oclass | 0) === WAND_CLASS;
 
@@ -1506,7 +1506,7 @@ export async function zapyourself(obj, ordinary) {
         return 0;
     const otyp = obj.otyp | 0;
     let learn_it = false;
-    const wandUsedUp = track_zapped_wand(obj);
+    const wandUsedUp = trackCurrentWandConsumption(obj);
     let damage = 0;
     let orig_dmg = 0;
     switch (otyp) {
@@ -5392,7 +5392,7 @@ export async function weffects(obj) {
     const otyp = obj ? (obj.otyp | 0) : 0;
     g._oc_name_known = g._oc_name_known || {};
     const was_unkn = !g._oc_name_known[otyp];
-    const wandUsedUp = track_zapped_wand(obj);
+    const wandUsedUp = trackCurrentWandConsumption(obj);
     exercise(A_WIS, true);
     /* C zap.c:3429: disclose stays FALSE unless a branch sets it (steed or the
      * directional RAY/spell else-branch); IMMEDIATE and NODIR do NOT disclose. */
@@ -5453,7 +5453,7 @@ async function _bhit_zapped_wand(ddx, ddy, range, obj) {
     const g = game, u = g.u;
     let x = u.ux | 0, y = u.uy | 0;
     let shopdoor = false; /* C zap.c:3839 */
-    const wandUsedUp = track_zapped_wand(obj);
+    const wandUsedUp = trackCurrentWandConsumption(obj);
     g.bhitpos = (g.gb ||= {}).bhitpos = { x, y }; // one C impact position, shared by both port spellings
     while (range-- > 0) {
         x = g.bhitpos.x + ddx; y = g.bhitpos.y + ddy;
@@ -5575,7 +5575,7 @@ const _WAND_PM_KNIGHT = 335;
  *   return ret; -- ret is always 0 for the arms that call this helper. */
 export async function _bhitm_wand_epilogue(mtmp, helpful_gesture, reveal_invis, learn_it, obj) {
     const g = game;
-    const wandUsedUp = track_zapped_wand(obj);
+    const wandUsedUp = trackCurrentWandConsumption(obj);
     if (!DEADMONSTER(mtmp)) {
         await wakeup_attack(mtmp, !helpful_gesture);
         await m_respond(mtmp);
