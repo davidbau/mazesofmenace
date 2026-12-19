@@ -435,15 +435,12 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
     }
     // A level-file write can invalidate every checkpoint in the active game.
     // Keep one other runtime with its own files, Lua state and module host bindings.
-    function retainRuntime(end) {
-        const point = opened && nearest(end);
+    function retainRuntime() {
+        const point = opened && nearest(Infinity);
         if (!point) return;
-        const command = checkpoints.get(point), {extensionIndex} = command;
-        // A second rewind can land just before the editor used to Redo.
-        const previous = nearest(point.end - 1);
-        const commands = new Map([[point, command]]);
-        if (previous) commands.set(previous, checkpoints.get(previous));
-        return {opened, point, commands, ...knownSelection && {extensionIndex, scope:moduleScope,
+        const {extensionIndex} = checkpoints.get(point);
+        // Keep earlier commands for partial Redo across this level boundary.
+        return {opened, point, commands:checkpoints, ...knownSelection && {extensionIndex, scope:moduleScope,
             hosts:moduleScope.hosts, recordStateWrite:moduleScope.recordStateWrite, last:lastCall(extensionIndex)}};
     }
 
@@ -500,7 +497,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const switchRuntime = knownSelection ? resumeModule && (candidate === point
             || (nearer && candidate.end >= (replayPointForInput()?.tip.end ?? 0))) : nearer;
         if (switchRuntime) {
-            alternateRuntime = retainRuntime(origin.end);
+            alternateRuntime = retainRuntime();
             if (alternateRuntime && alternate.navigationOnly) alternateRuntime.navigationOnly = true;
             opened = alternate.opened;
             if (resumeModule) {
@@ -536,7 +533,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             else if (tip || !knownSelection) {
                 // Another Base rewind must not evict the exact full-Redo checkpoint.
                 if (tip || alternate?.point !== history.at(-1))
-                    alternateRuntime = retainRuntime(origin.end) ?? alternate;
+                    alternateRuntime = retainRuntime() ?? alternate;
                 checkpoints = new Map();
             }
             discardRuntime();
@@ -1073,8 +1070,9 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                     const expired = history.shift();
                     forgetPoint(expired);
                     // Base can skip captures. Keep the last expired checkpoint to replay to the floor.
-                    if (checkpoints.has(expired)) for (const prior of checkpoints.keys())
-                        if (prior.end < expired.end) checkpoints.delete(prior);
+                    for (const commands of [checkpoints, alternateRuntime?.commands])
+                        if (commands?.has(expired)) for (const prior of commands.keys())
+                            if (prior.end < expired.end) commands.delete(prior);
                 }
                 position = history.length - 1;
             }

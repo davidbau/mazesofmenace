@@ -230,15 +230,15 @@ function movementKeys(env) {
 // Check the actual commands and parameters too before continuing private replay.
 export function undoKeyBindings(env, saved) {
     const base = env.requireGlobal('extcmdlist'), space = env.requireGlobal('cmd.update_rest_on_space.restonspace');
-    const commandSize = env.ctypes.size('struct ext_func_tab');
-    const index = p => !p ? 0 : p === space ? 1 : 2 + (p - base) / commandSize;
+    // Keep null and the standalone Space command distinct from every relative address.
+    const offset = p => !p ? null : p === space ? true : p - base;
     const backup = env.requireGlobal('cmd.reset_commands.back_dir_cmd'), {pointer} = env.transport;
     const state = [env.globals.gc.Cmd.extcmd_char, ...movementKeys(env)];
     for (let at = backup; at < backup + 24 * 8; at += 8)
-        state.push(index(pointer(at)));
-    state.push(index(pointer(coveredSlot(env,32))));
+        state.push(offset(pointer(at)));
+    state.push(offset(pointer(coveredSlot(env,32))));
     for (const {key,cmd,userbind,param} of bindingNodes(env))
-        state.push(key, index(cmd?.address), userbind, param && env.memory.readString(param));
+        state.push(key, offset(cmd?.address), userbind, param && env.memory.readString(param));
     const bindings = JSON.stringify(state);
     if (!saved) return {base, space, bindings, changes: [...(env.commandBindingChanges ?? [])]};
     if (bindings !== saved.bindings) throw Error('Replay checkpoint changed command binding');

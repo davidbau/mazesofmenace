@@ -1,7 +1,7 @@
 // Original GETPOS cursor policies and callbacks, with one cached private state.
 import abi from './getpos-abi.json' with { type: 'json' };
 import { getposGlyphHeaders, getposMonGlyph, getposObjGlyph } from './getpos-header-functions.js';
-import * as source from '../ported/getpos.js';
+import source from '../ported/getpos.js';
 import { createGetposEnvironment } from './bindings/getpos.js';
 import { createNativeGetpos } from './native/getpos.js';
 import { nativeStateFor } from './native/state-bridge.js';

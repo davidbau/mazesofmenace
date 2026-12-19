@@ -4,7 +4,7 @@ import {createNativeAddressNamespace} from '../native/address/invent.js';
 import * as CAdapter from '../../c-runtime/adapter-factories.js';
 import * as Crt from '../../c-runtime/adapter-memory.js';
 // Native memory views, header ABI and per-Module backing for INVENT JS bodies.
-import * as invent from '../../ported/invent.js';
+import invent from '../../ported/invent.js';
 import records from '../records.json' with {type:'json'};
 import layouts from '../../wasm/tu-layouts.json' with {type:'json'};
 import {withCEnvironment} from '../../c-runtime/context.js';

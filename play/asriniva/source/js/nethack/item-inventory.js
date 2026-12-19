@@ -1,6 +1,6 @@
 // Existing item generation and inventory functions on one JS-owned heap.
 import * as artifact from '../ported/artifact.js';
-import { erosion_matters, rnd_class } from '../ported/objnam.js';
+import objnam from '../ported/objnam.js';
 import { safe_oname } from '../ported/do_name.js';
 import { stone_luck, set_moreluck } from '../ported/attrib.js';
 import { enableSpell } from './spell.js';
@@ -8,6 +8,7 @@ import { food_disappears } from '../ported/eat.js';
 import { obj_sheds_light } from '../ported/light.js';
 import { maybe_reset_pick } from '../ported/lock.js';
 import { createRecordViews } from './record-views.js';
+const { erosion_matters, rnd_class } = objnam;
 export function enableItemInventory(environment, layouts) {
     const { services, transport, ctypes } = environment, views = createRecordViews(environment);
     for (const [name, type] of [

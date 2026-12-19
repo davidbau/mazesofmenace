@@ -489,18 +489,15 @@ export function createScalarTypes() {
         'unsigned long long': 'u64'
     };
 }
-const immutableFieldMetadata = new WeakMap();
 export function createImmutableFieldMetadata(schema) {
     const rows = new Map(Object.entries(schema.schema).map(([name, row], kind) => [name, new Map(row.fields
         .map((field, index) => [field.name, Object.freeze({ kind, index, canonical: field.canonical })]))]));
     const views = new Map(Array.from(rows, ([name, fields]) => [name, Object.freeze({
         get: key => fields.get(key)
     })]));
-    const facade = Object.freeze({
+    return Object.freeze({
         get: name => views.get(name)
     });
-    immutableFieldMetadata.set(facade, rows);
-    return facade;
 }
 
 // Cache only the schema slot. Reentrant calls can supply a different address.
@@ -508,13 +505,14 @@ export function localStatics(services, schema, ptr, unit, initialize) {
     const slots = new Map();
     return (owner, name, value) => {
         const key = owner + '.' + name;
-        let index = slots.get(key);
-        if (index !== undefined) return ptr(services.global(schema.globals.length + index));
-        index = schema.backings.findIndex(row => row.name === key);
+        const saved = slots.get(key);
+        const index = saved ?? schema.backings.findIndex(row => row.name === key);
         if (index < 0) throw Error('Review ' + unit + ' local static ' + key);
         const at = ptr(services.global(schema.globals.length + index));
-        initialize(at, schema.backings[index], value);
-        slots.set(key, index);
+        if (saved === undefined) {
+            initialize(at, schema.backings[index], value);
+            slots.set(key, index);
+        }
         return at;
     };
 }
@@ -614,96 +612,48 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
     if (cached) {
         const fieldAccessors = new Map(),
             fieldBases = new WeakMap();
-        const ownedMetadata = immutableFieldMetadata.get(fieldMetadata);
-        if (ownedMetadata) {
-            const selectors = new Map(Array.from(ownedMetadata, ([name, fields]) => [name, new Map(Array.from(
-                fields, ([field, metadata]) => [field, { metadata, bucket: null }]))]));
-            env.field = (at, name, field) => {
-                const selector = selectors.get(name)?.get(field);
-                if (!selector) throw Error(errors[2] + name + '.' + field);
-                at = ptr(at);
-                let bucket = selector.bucket;
-                if (bucket) {
-                    if (bucket.last.at === at) return bucket.last.accessor;
-                    if (at !== 0 && bucket.entries.has(at)) {
-                        const entry = bucket.entries.get(at);
-                        bucket.last = entry;
-                        return entry.accessor;
-                    }
-                } else {
-                    const { kind, index, canonical } = selector.metadata;
-                    const prototype = {
-                        get address() {
-                            return ptr(services.address(kind, fieldBases.get(this), index));
-                        },
-                        get value() {
-                            return decode(canonical, services.read(kind, fieldBases.get(this),
-                                index));
-                        },
-                        set value(v) {
-                            services.write(kind, fieldBases.get(this), index, BigInt.asUintN(64,
-                                BigInt(v)));
-                        }
-                    };
-                    bucket = {
-                        entries: new Map(),
-                        prototype,
-                        last: null
-                    };
-                    selector.bucket = bucket;
+        env.field = (at, name, field) => {
+            const metadata = fieldMetadata.get(name)?.get(field);
+            if (!metadata) throw Error(errors[2] + name + '.' + field);
+            at = ptr(at);
+            let bucket = fieldAccessors.get(metadata);
+            if (bucket) {
+                if (bucket.last.at === at) return bucket.last.accessor;
+                if (at !== 0 && bucket.entries.has(at)) {
+                    const entry = bucket.entries.get(at);
+                    bucket.last = entry;
+                    return entry.accessor;
                 }
-                const accessor = Object.create(bucket.prototype);
-                fieldBases.set(accessor, at);
-                const entry = { at, accessor };
-                bucket.last = entry;
-                bucket.entries.set(at, entry);
-                if (bucket.entries.size > 128) bucket.entries.delete(bucket.entries.keys().next().value);
-                return accessor;
-            };
-        } else {
-            env.field = (at, name, field) => {
-                const metadata = fieldMetadata.get(name)?.get(field);
-                if (!metadata) throw Error(errors[2] + name + '.' + field);
-                at = ptr(at);
-                let bucket = fieldAccessors.get(metadata);
-                if (bucket) {
-                    if (bucket.last.at === at) return bucket.last.accessor;
-                    if (at !== 0 && bucket.entries.has(at)) {
-                        const entry = bucket.entries.get(at);
-                        bucket.last = entry;
-                        return entry.accessor;
+            } else {
+                const { kind, index, canonical } = metadata;
+                const prototype = {
+                    get address() {
+                        return ptr(services.address(kind, fieldBases.get(this), index));
+                    },
+                    get value() {
+                        return decode(canonical, services.read(kind, fieldBases.get(this),
+                            index));
+                    },
+                    set value(v) {
+                        services.write(kind, fieldBases.get(this), index, BigInt.asUintN(64,
+                            BigInt(v)));
                     }
-                } else {
-                    const { kind, index, canonical } = metadata;
-                    const prototype = {
-                        get address() {
-                            return ptr(services.address(kind, fieldBases.get(this), index));
-                        },
-                        get value() {
-                            return decode(canonical, services.read(kind, fieldBases.get(this),
-                                index));
-                        },
-                        set value(v) {
-                            services.write(kind, fieldBases.get(this), index, BigInt.asUintN(64,
-                                BigInt(v)));
-                        }
-                    };
-                    bucket = {
-                        entries: new Map(),
-                        prototype,
-                        last: null
-                    };
-                    fieldAccessors.set(metadata, bucket);
-                }
-                const accessor = Object.create(bucket.prototype);
-                fieldBases.set(accessor, at);
-                const entry = { at, accessor };
-                bucket.last = entry;
-                bucket.entries.set(at, entry);
-                if (bucket.entries.size > 128) bucket.entries.delete(bucket.entries.keys().next().value);
-                return accessor;
-            };
-        }
+                };
+                bucket = {
+                    entries: new Map(),
+                    prototype,
+                    last: null
+                };
+                fieldAccessors.set(metadata, bucket);
+            }
+            const accessor = Object.create(bucket.prototype);
+            fieldBases.set(accessor, at);
+            const entry = { at, accessor };
+            bucket.last = entry;
+            bucket.entries.set(at, entry);
+            if (bucket.entries.size > 128) bucket.entries.delete(bucket.entries.keys().next().value);
+            return accessor;
+        };
     } else {
         kinds = Object.keys(schema.schema);
         const convert = addressCells ? address : ptr,

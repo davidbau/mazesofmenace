@@ -99,16 +99,15 @@ export function createCallbackHistory() {
             // matching run as [exclusive end, offset]. For frequent shifts, index
             // the sample once for this comparison so unrelated scans stay linear.
             const changes = [];
-            let offset = 0, positions, misses = 0;
+            let offset = 0, misses = 0;
             for (let i = 0; i < calls.length;) {
                 if (calls[i] !== sample[i + offset]) {
-                    if (++misses === 8) {
-                        positions = new Map();
-                        // Keep the first occurrence, as indexOf does, for repeated squares.
-                        for (let j = sample.length; j--;) positions.set(sample[j], j);
-                    }
-                    const match = positions ? positions.get(calls[i]) : sample.indexOf(calls[i]);
-                    if (match >= 0) offset = match - i;
+                    // Scratch positions on interned calls can outlive a scan. Verify identity
+                    // before using one. Index backwards to match indexOf on repeats.
+                    if (++misses === 8)
+                        for (let j = sample.length; j--;) sample[j].position = j;
+                    const match = misses < 8 ? sample.indexOf(calls[i]) : calls[i].position;
+                    if (sample[match] === calls[i]) offset = match - i;
                 }
                 const start = i;
                 while (i < calls.length && calls[i] === sample[i + offset]) i++;

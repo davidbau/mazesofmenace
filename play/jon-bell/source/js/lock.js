@@ -1131,6 +1131,7 @@ export async function doforce() {
         forgetInterruptedForcelockDoor(x);
         x.chance = (WEAPON_WLDAM[uwep.otyp | 0] | 0) * 2; /* objects[uwep].oc_wldam * 2 */
         x.picktyp = picktyp;
+        x.pickmod = null;
         x.magic_key = false;
         x.usedtime = 0;
         break;
@@ -1219,6 +1220,7 @@ export async function pick_lock(pick, rx, ry, container) {
         }
         const action = lock_action();
         await pline(`You resume your attempt at ${action}.`);
+        x.pickmod = pick?.mod_id;
         x.magic_key = is_magic_key_hero(pick);
         set_occupation(picklock, action, 0);
         return PICKLOCK_DID_SOMETHING;
@@ -1330,6 +1332,7 @@ export async function pick_lock(pick, rx, ry, container) {
             x.box = otmp;
             forgetInterruptedForcelockDoor(x);
             x.picktyp = picktyp;
+            x.pickmod = pick?.mod_id;
             x.chance = successChance;
             x.usedtime = 0;
             x.magic_key = is_magic_key_hero(pick);
@@ -1434,6 +1437,7 @@ export async function pick_lock(pick, rx, ry, container) {
     x.box = null;
     x.door = { x: cx, y: cy };
     x.picktyp = picktyp;
+    x.pickmod = pick?.mod_id;
     x.chance = successChance;
     /* C lock.c:651 — gx.xlock.magic_key = is_magic_key(&gy.youmonst, pick);
      * picklock() reads it to decide whether a trapped lock is DETECTED

@@ -4,7 +4,7 @@ import { createNativeRecordViews } from './native/record-views.js';
 // Source naming and artifact bookkeeping on the existing inventory heap.
 import languageAbi from './object-language-abi.json' with { type: 'json' };
 import { callObjnam, objnamState } from './bindings/objnam.js';
-import * as objnam from '../ported/objnam.js';
+import objnam from '../ported/objnam.js';
 import publicFunctions from './public-functions.json' with { type: 'json' };
 import * as artifact from '../ported/artifact.js';
 import { oname, noveltitle, sir_Terry_novels } from '../ported/do_name.js';

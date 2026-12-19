@@ -4,7 +4,7 @@ import {createNativeAddressNamespace} from '../native/address/dungeon.js';
 import * as CAdapter from '../../c-runtime/adapter-factories.js';
 import * as Crt from '../../c-runtime/adapter-memory.js';
 // Native memory views, header ABI and per-Module backing for DUNGEON JS bodies.
-import * as dungeon from '../../ported/dungeon.js';
+import dungeon from '../../ported/dungeon.js';
 import {withCEnvironment} from '../../c-runtime/context.js';
 const states=new WeakMap();
 // Zero-based name arguments at the DUNGEON formatting sites in the ABI below.

@@ -16,6 +16,7 @@ import { Commands, EXTCMDLIST, GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME, compileRu
 import { COMMAND_CONTEXT, PENDING_TOPLINE_MOVE, resumableCommandWork } from './livesnap_command_context.js';
 import { DISPLAY_OPTIONS, MAP_WINDOW } from './livesnap_presentation.js';
 import { MODULES, COLUMN_DEFAULTS, bundleDefaults } from './livesnap_defaults.js';
+import { validatePortableSave, validateModuleTypes } from './livesnap_validate.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
 import {
     TTY_EXTENSION, presentationDocument, redrawWithoutLearning, restoreSplitText, restorePrivateTty, paintWithoutTerrainAnnouncements,
@@ -93,14 +94,8 @@ export function exportPortableSave(config, topline) {
 // Preflight runs before the adapter closes the current session.
 export function validatePortableSaveBeforeSessionClose(record, config) {
     const refuse = why => { throw new Error(`livesnap: ${why}`); };
-    if (record?.format !== SESSION_FORMAT) refuse(`not a ${SESSION_FORMAT} record`);
-    const { global, presentation } = record.game?.parts ?? {};
-    const ruleset = record.game?.manifest?.ruleset;
-    if (!global || ruleset?.name !== RULESET.name || ruleset.variant !== RULESET.variant
-        || !['5.0.0', '5.0.1'].includes(ruleset.version)) refuse('unsupported ruleset');
-    const levelParts = [record.game.manifest.currentLevel, ...(record.game.manifest.levels ?? []).map(level => level.part?.partId)];
-    for (const partId of levelParts) if (!record.game.parts[partId]) refuse(`level part ${partId} is missing`);
-    validatePortableWornMasks(record.game.parts, refuse);
+    validatePortableSave(record);
+    const { global, presentation } = record.game.parts;
     if (global.rng?.boundaryReseeding) refuse('boundary reseeding is not supported');
     validatePortableSettings(record, config, global, presentation, refuse);
 }
@@ -119,6 +114,7 @@ export async function importPortableSave(record) {
         owner[key] = Object.assign(new String(owner[key]), { bytes });
     }
     const modules = extensions?.[MODULES];
+    validateModuleTypes(modules, modulesExtension()[MODULES]);
     const saved = modules?.modules ?? [], loaded = moduleIdentities();
     // Check the identity fields in launch order, regardless of JSON property order.
     if (saved.length !== loaded.length || saved.some((mod, i) =>
@@ -831,42 +827,6 @@ function exportContext(config, current) {
 // importPortableSave() after it; the adapter then enters the game loop, which stops
 // at the command prompt the record was taken at.
 
-/** FIELDS.md 1984-1997: equipment references and worn masks have one authority. */
-function validatePortableWornMasks(parts, refuse) {
-    const rules = registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
-    const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
-    const mask = object => BigInt(object?.wornMask ?? 0);
-    const objectAt = (ref, part) => parts[refPart(ref, part)]?.entities?.objects?.[ref?.$ref?.split('/').at(-1)];
-    const checkSlots = (slots, definitions, inventory, part) => {
-        for (const [slot, names] of entries(definitions)) {
-            const required = bits(names), object = objectAt(slots?.[slot], part);
-            if (slots?.[slot] && (!object || (mask(object) & required) !== required)) refuse(`invalid worn slot ${slot}`);
-            for (const other of inventory) {
-                if (slot === 'armor' && (mask(other) & flags.get('embedded skin'))) continue;
-                if (other !== object && (mask(other) & flags.get(names.at(-1)))) refuse(`competing worn slot ${slot}`);
-            }
-        }
-    };
-    const { global } = parts;
-    // Active and suspended hero inventories both order global objects.
-    for (const hero of [global.hero, global.tutorial?.suspension?.hero].filter(Boolean)) {
-        const inventory = (hero.inventory ?? []).map(id => global.entities.objects[id]);
-        checkSlots(hero.equipment, rules.heroEquipmentSlots, inventory, 'global');
-        checkSlots(hero.punishment, rules.punishmentSlots, inventory, 'global');
-    }
-    const aggregateMask = bits(rules.monsterAggregateFlags);
-    for (const [part, body] of entries(parts)) {
-        for (const object of values(body.entities?.objects ?? {}))
-            if (mask(object) & ~BigInt(rules.objectWornMask.allowedMask)) refuse('unknown worn bit');
-        for (const monster of values(body.entities?.monsters ?? {})) {
-            const inventory = (monster.inventory ?? []).map(id => body.entities.objects[id]);
-            checkSlots({ primaryWeapon: monster.wielded }, { primaryWeapon: ['primary weapon'] }, inventory, part);
-            if (mask(monster) !== inventory.reduce((m, object) => m | (mask(object) & aggregateMask), 0n))
-                refuse('monster worn aggregate differs');
-        }
-    }
-}
-
 // A worn slot or linked list can reference a record we have yet to decode.
 // Allocate once on first mention, then fill that same object when its part
 // arrives. All paths to a given id must still alias after import.
@@ -1146,7 +1106,6 @@ function validatePortableSettings(record, config, global, presentation, refuse) 
     const launchConfig = withDefaultTzOffset(config), savedConfig = withDefaultTzOffset(record.config);
     for (const key of PORTABLE_LAUNCH_CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
     const modules = record.config?.jsModules;
-    if (Array.isArray(modules) && !modules.length) refuse('empty jsModules must be omitted');
     // Export includes only enabled modules. Match them as an ordered
     // subsequence of the launch listing, allowing extra disabled modules.
     // Sort file entries within a module, preserving the source text exactly.
@@ -1156,12 +1115,6 @@ function validatePortableSettings(record, config, global, presentation, refuse) 
     for (const mod of modules ?? []) {
         searchFrom = configuredModuleFingerprints.indexOf(moduleSourceFingerprint(mod), searchFrom) + 1;
         if (!searchFrom) refuse(`module ${mod.id} is not configured as the record has it`);
-    }
-    const modExt = global.extensions?.[MODULES];
-    if (modExt) {
-        const modIds = new Set(ids(modExt.modules ?? []));
-        if (!modIds.size) refuse('modules extension cannot be empty');
-        for (const id of keys(modExt.moduleState ?? {})) if (!modIds.has(id)) refuse(`moduleState names unlisted module ${id}`);
     }
     const nextLight = Number(global.identity?.nextLightSource ?? 0);
     for (const { $ref } of global.ordering?.lightSources ?? []) {

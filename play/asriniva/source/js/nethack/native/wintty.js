@@ -1584,7 +1584,6 @@ function process_text_window(window, cw) {
     let i;
     let n;
     let attr;
-    let linestart;
     let cp;
     for (((n = 0), (i = 0)); Number(C.long(i) < (cw).maxrow); ((i = C.int((i + 1))), C.int((i - 1)))) {
         do {
@@ -1611,46 +1610,36 @@ function process_text_window(window, cw) {
         }
         tty_curs(window, 1, ((n = C.int((n + 1))), C.int((n - 1))));
         C.cl_end();
-        if (C.deref(C.ptrAdd((cw).data, i, "char *"), "char *")) {
-            (attr = C.int((C.deref(C.ptrAdd(C.deref(C.ptrAdd((cw).data, i, "char *"), "char *"), 0, "char"), "char") - 1)));
-            if ((cw).offx) {
+        const line = C.deref(C.ptrAdd(cw.data, i, "char *"), "char *");
+        if (line) {
+            attr = C.deref(line, "char") - 1;
+            if (cw.offx) {
                 C.putchar(32);
                 C.nomux_putch(32);
-                C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, false, "short");
+                C.ttyDisplay.curx++;
             }
             C.term_start_attr(attr);
-            for (((cp = C.ptrAdd(C.deref(C.ptrAdd((cw).data, i, "char *"), "char *"), 1, "char")), (linestart = C.TRUE)); Number(!!(C.deref(cp, "char") && Number(C.int(C.bump(C.fieldRef(C.ttyDisplay, "curx"), 1, false, "short")) < C.int((C.ttyDisplay).cols)))); ((cp = C.ptrAdd(cp, 1, "char")), C.ptrAdd(cp, -1, "char"))) {
+            const first = C.ptrAdd(line, 1, "char");
+            for (cp = first; C.deref(cp, "char"); cp = C.ptrAdd(cp, 1, "char")) {
+                const display = C.ttyDisplay;
+                display.curx++;
+                if (display.curx >= display.cols) break;
+                const ch = C.deref(cp, "char");
 /* message recall for msg_window:full/combination/reverse
                    might have output from '/' in it (see redotoplin()) */
-                if (linestart) {
-                    if ((Number(C.uint((C.deref(C.ptrAdd((C.gs).symset, (C.gc).currentgraphics, "struct symsetentry"), "struct symsetentry")).handling) == C.uint((C.H_UTF8))))) {
+                if (cp === first) {
 /* FIXME: what is actually in that line? is it the \GNNNNNNNN or UTF-8? */
-                        g_putch(C.deref(cp, "char"));
-                    }
-                    else if (Number((C.int((C.deref(cp, "char") & 128))) != 0)) {
-                        g_putch(C.deref(cp, "char"));
-                        end_glyphout();
-                    }
-                    else {
-                        C.putchar(C.deref(cp, "char"));
-{
-                            let svx = (C.ttyDisplay).curx;
-                            C.bump(C.fieldRef(C.ttyDisplay, "curx"), -1, true, "short");
-                            C.nomux_putch(C.deref(cp, "char"));
-                            ((C.ttyDisplay).curx = C.short(svx));
-                        }
-                    }
-                    (linestart = C.FALSE);
-                }
-                else {
-                    C.putchar(C.deref(cp, "char"));
-{
-                        let svx = (C.ttyDisplay).curx;
-                        C.bump(C.fieldRef(C.ttyDisplay, "curx"), -1, true, "short");
-                        C.nomux_putch(C.deref(cp, "char"));
-                        ((C.ttyDisplay).curx = C.short(svx));
+                    const utf8 = C.currentGraphicsHandling() === C.H_UTF8;
+                    if (utf8 || (ch & 128)) {
+                        g_putch(ch);
+                        if (!utf8) end_glyphout();
+                        continue;
                     }
                 }
+                C.putchar(ch);
+                display.curx--;
+                C.nomux_putch(ch);
+                display.curx++;
             }
             C.term_end_attr(attr);
         }
@@ -2916,8 +2905,7 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         C.putchar(C.char(32));
         C.backsp();
     }
-    const useColor = C.iflags.use_color;
-    if (useColor) {
+    if ((C.iflags).use_color) {
         display.colorflags = C.NH_BASIC_COLOR;
         const previous = display.color;
         if (previous !== C.NO_COLOR && previous !== color) C.term_end_color();
@@ -2946,19 +2934,16 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
        (tried bold for ice but it didn't look very good; inverse is easier
        to see although the Valkyrie quest ends up being hard on the eyes) */
     let backgroundColor;
-    if (useColor && (frameColor !== undefined || bkglyphinfo)
+    if (C.iflags.use_color && (frameColor !== undefined || bkglyphinfo)
         && (backgroundColor = frameColor ?? C.glyphFrameColor(bkglyphinfo)) !== C.NO_COLOR) {
-        display.framecolor = backgroundColor;
+        C.ttyDisplay.framecolor = backgroundColor;
         C.term_start_bgcolor(C.int(backgroundColor));
     }
-    else if ((special & C.MG_PET) && C.iflags.hilite_pet) {
+    else if (Number(!!(Number((C.uint((special & C.MG_PET))) != C.uint(0)) && (C.iflags).hilite_pet))) {
         C.term_start_attr((C.iflags).wc2_petattr);
         (petattr = C.TRUE);
     }
-    else if (special && (((special & C.MG_OBJPILE) && C.iflags.hilite_pile)
-        || ((special & C.MG_FEMALE) && C.flags.debug && C.iflags.wizmgender)
-        || (special & (C.MG_DETECT | C.MG_BW_LAVA | C.MG_BW_ICE | C.MG_BW_SINK | C.MG_BW_ENGR)))
-        && C.iflags.use_inverse) {
+    else if (Number(!!((Number(!!(Number(!!((Number(!!(Number((C.uint((special & C.MG_OBJPILE))) != C.uint(0)) && (C.iflags).hilite_pile))) || (Number(!!(Number(!!(Number((C.uint((special & C.MG_FEMALE))) != C.uint(0)) && (C.flags).debug)) && (C.iflags).wizmgender))))) || (Number((C.uint((special & C.uint((C.int((C.int((C.int((C.int((C.MG_DETECT | C.MG_BW_LAVA)) | C.MG_BW_ICE)) | C.MG_BW_SINK)) | C.MG_BW_ENGR))))))) != C.uint(0)))))) && (C.iflags).use_inverse))) {
         C.term_start_attr(C.ATR_INVERSE);
         (inverse_on = C.TRUE);
     }
@@ -2973,15 +2958,15 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
 /* print the character */
     if (inverse_on) C.term_end_attr(C.ATR_INVERSE);
     else if (petattr) C.term_end_attr((C.iflags).wc2_petattr);
-    if (useColor) {
+    if ((C.iflags).use_color) {
 /* turn off color as well, turning off ATR_INVERSE may have done
           this already and if so, we won't know the current state unless
           we do it explicitly */
-        if (display.color !== C.NO_COLOR || display.framecolor !== C.NO_COLOR) {
+        if (Number(!!(Number((C.ttyDisplay).color != C.NO_COLOR) || Number((C.ttyDisplay).framecolor != C.NO_COLOR)))) {
             C.term_end_color();
-            display.color = display.framecolor = C.NO_COLOR;
+            ((C.ttyDisplay).color = ((C.ttyDisplay).framecolor = C.NO_COLOR));
         }
-        if (display.colorflags !== C.NH_BASIC_COLOR) C.term_end_extracolor();
+        if (Number((C.ttyDisplay).colorflags != C.NH_BASIC_COLOR)) C.term_end_extracolor();
     }
     ;
 /* one character over */
