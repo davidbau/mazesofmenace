@@ -1,7 +1,7 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { readCemetery, writeCemetery } from './livesnap-level.js';
-import { roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
+import { entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, nativeLevel } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 // o_init skips one generic slot per class plus slot zero. The stock
@@ -483,6 +483,10 @@ export function transferPlayer(env,G,saved) {
     name('catName',G.gc.catname);
     name('horseName',G.gh.horsename);
     if(saved){
+        // Monster names on every level can refer back to the starting pet.
+        const {startingPet,startingPetSpecies}=saved.commandContext;
+        G.svc.context.startingpet_mid=entityNumber(startingPet,'monster');
+        G.svc.context.startingpet_typ=startingPetSpecies?typeIndex(env,'monster',startingPetSpecies):-1;
         const {leaderGender,nemesisGender}=saved.progress.quest;
         env.invoke('role_init', {leader:enumIndex('gender',leaderGender),nemesis:enumIndex('gender',nemesisGender)});
         env.invoke('hack_artifacts');

@@ -263,10 +263,10 @@ export async function outoracle(special, delphi) {
     }
     if (g.oracle_cnt <= 1 && !special)
         return; /*(shouldn't happen)*/
-    const oracle_idx = special ? 0 : rnd(g.oracle_cnt - 1);
-    const rec = g.oracle_loc[oracle_idx];
+    const consultedOracleIndex = special ? 0 : rnd(g.oracle_cnt - 1);
+    const rec = g.oracle_loc[consultedOracleIndex];
     if (!special) /* move offset of very last one into this slot */
-        g.oracle_loc[oracle_idx] = g.oracle_loc[--g.oracle_cnt];
+        g.oracle_loc[consultedOracleIndex] = g.oracle_loc[--g.oracle_cnt];
 
     const lines = [];
     if (delphi)

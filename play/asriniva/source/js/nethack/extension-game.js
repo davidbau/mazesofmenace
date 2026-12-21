@@ -351,7 +351,10 @@ export function extensionGame(env, scope = {}) {
         try {
             let result;
             for (const op of journal) {
-                try { result = ops[op.name](...op.args); }
+                // State writes replace private JSON values. Keep mutable game
+                // arguments separate from the saved journal, even on prompt retry.
+                const args = op.name === 'stateWrite' ? op.args : structuredClone(op.args);
+                try { result = ops[op.name](...args); }
                 catch (error) {
                     if (!op.failed || env.isExtensionSuspension?.(error)) throw error;
                 }

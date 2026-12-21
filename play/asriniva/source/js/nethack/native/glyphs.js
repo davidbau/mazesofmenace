@@ -189,7 +189,7 @@ function glyph_find_core(id, findwhat, inspect)
     let glyph;
     let do_callback, end_find = C.FALSE;
 
-    if (parse_id(id, findwhat)) {
+    if (C.callLocal(parse_id, id, findwhat)) {
         if (findwhat.findtype == C.find_glyph) {
             C.callFindCallback(inspect?.match ?? findwhat.callback, findwhat.val, findwhat);
         } else {
@@ -262,7 +262,7 @@ function fill_glyphid_cache()
         const find = C.glyphsState.glyphcache_find;
         C.copyFind(find, C.zero_find);
         find.restype = C.res_fill_cache;
-        if (!parse_id(0, find, true)) free_glyphid_cache();
+        if (!C.callLocal(parse_id, 0, find, true)) free_glyphid_cache();
         else C.glyphCache.remember();
         return;
     }
@@ -274,7 +274,7 @@ function fill_glyphid_cache()
         C.glyphsState.glyphcache_find.findtype = C.find_nothing;
         C.glyphsState.glyphcache_find.reserved = C.glyphsState.glyphid_cache;
         C.glyphsState.glyphcache_find.restype = C.res_fill_cache;
-        reslt = parse_id(0, C.glyphsState.glyphcache_find);
+        reslt = C.callLocal(parse_id, 0, C.glyphsState.glyphcache_find);
         if (!reslt) {
             free_glyphid_cache();
             C.glyphsState.glyphid_cache = 0;
@@ -357,7 +357,7 @@ function add_glyph_to_cache(glyphnum, id)
     }
     let hash = glyph_hash(id);
     let hash1 = (BigInt(hash) & (C.glyphsState.glyphid_cache_size - 1n));
-    let hash2 = 
+    let hash2 =
             ((BigInt(hash >>> C.glyphsState.glyphid_cache_lsize) & (C.glyphsState.glyphid_cache_size - 1n)) | 1n);
     let i = hash1;
 
@@ -390,7 +390,7 @@ function find_glyph_in_cache(id)
     }
     let hash = glyph_hash(id);
     let hash1 = (BigInt(hash) & (C.glyphsState.glyphid_cache_size - 1n));
-    let hash2 = 
+    let hash2 =
             ((BigInt(hash >>> C.glyphsState.glyphid_cache_lsize) & (C.glyphsState.glyphid_cache_size - 1n)) | 1n);
     let i = hash1;
 
@@ -481,7 +481,7 @@ function match_glyph(buf)
         There could be an R-G-B color attached too.
         Let's get a copy to work with. */
     C.Snprintf("match_glyph", 465, workbuf, C.BUFSZ, "%s", buf); /* get a copy */
-    return glyphrep(workbuf);
+    return C.callLocal(glyphrep, workbuf);
 }
 
 function glyphrep(op)
@@ -491,7 +491,7 @@ function glyphrep(op)
     if (!glyphid_cache_status())
         reslt = 1;      /* for debugger use only; no cache available */
     C.nhUse(reslt);
-    reslt = glyphrep_to_custom_map_entries(op, glyph);
+    reslt = C.callLocal(glyphrep_to_custom_map_entries, op, glyph);
     if (reslt)
         return 1;
     return 0;
@@ -801,7 +801,7 @@ function dump_all_glyphids(fp)
     dump_glyphid_find.findtype = C.find_nothing;
     dump_glyphid_find.reserved = fp;
     dump_glyphid_find.restype = C.res_dump_glyphids;
-    parse_id(0, dump_glyphid_find);
+    C.callLocal(parse_id, 0, dump_glyphid_find);
 }
 
 function wizcustom_glyphids(win)

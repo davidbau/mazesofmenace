@@ -3,7 +3,7 @@ import { createNativeCommandFunctions } from './native/command-functions.js';
 // Original CMD adapter on measured standalone records and command tables.
 import abi from './command-abi.json' with { type: 'json' };
 import publicFunctions from './public-functions.json' with { type: 'json' };
-import * as cmd from '../ported/cmd.js';
+import cmd from '../ported/cmd.js';
 import { createNativeCommandWindowDispatch } from './native/command-window-callbacks.js';
 import { nativeStateFor } from './native/state-bridge.js';
 import { callCmd } from './bindings/cmd.js';

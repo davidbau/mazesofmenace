@@ -4435,7 +4435,8 @@ function _xname_arm(obj, c, bufptr = null) {
         break;
     case SPBOOK_CLASS:
         if (typ === SPE_NOVEL) { /* 3.6 tribute */
-            if (!c.dknown)
+            const unseenNovel = !c.dknown;
+            if (unseenNovel)
                 buf = 'book';
             else if (c.nn)
                 buf = c.actualn;

@@ -288,8 +288,7 @@ export function writeContext(env, global, entities, presentation) {
     }
     transferTargets(env,G,c,s,global.hero.level,entities,true);
     c.move=1;
-    c.current_fruit=id(s.currentFruit);c.startingpet_mid=id(s.startingPet);
-    c.startingpet_typ=s.startingPetSpecies?typeIndex(env,'monster',s.startingPetSpecies):-1;
+    c.current_fruit=id(s.currentFruit);
     writeCString(env.memory,c.jingle,s.jingle,'jingle');
     if (c.spbook.delay > 0) invalidState('positive spellbook delay');
     if (!['', 'disrobing', 'disarming'].includes(s.takeoff.verb)) invalidState('takeoff verb');

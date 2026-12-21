@@ -30,7 +30,7 @@ import { A_CON, PICK_ONE, is_pool_or_lava, is_pool, CQ_CANNED, CQ_REPEAT, CMDQ_K
 import { objects } from './mkobj.js';
 import { Known_wwalking, Known_lwalking } from './zap.js';
 import { pending_glyph_cursor, cls_flush_messages, m_at, vobj_at, covers_objects, object_glyph, trap_glyph, flush_screen, newsym, pline, update_topl, topl_more, display_nhwindow_message, wrap_topl, topl_rows, y_n, docrt, show_glyph_cell, terrain_background_glyph, getpos_is_feature_sym, getpos_find_feature, is_cmap_engraving_at, engraving_glyph, bg_attr, feel_location, canspotself, mimic_object_glyph, furniture_mimic_glyph, obj_is_generic, remember_topl, note_topl, Hallucination_u, remembered_glyph_otyp, terrain_glyph, displayed_doormask, You_feel, note_dec_prefix_msg, nh_delay_output } from './display.js';
-import { putstr_message } from './display.js';
+import { putstr_message, remembered_cell } from './display.js';
 import { do_screen_description, look_at_object, look_at_monster, decode_mixed, set_pager_deps, lookat, self_seen_suffix, trap_description, glyph_prefix_is_symset_meta } from './pager.js';
 import { mhidden_description } from './pager.js';
 import { MHID_PREFIX, MHID_ARTICLE, MHID_REGION } from './const.js';
@@ -54,7 +54,7 @@ import { monster_by_pmidx, pmname_of_pmidx } from './makemon.js';
 import { amorphous_flag, is_whirly, M1_SLITHY, throws_rocks_flag } from './monflags_data.js';
 import { roles, races } from './role.js';
 import { DATABASE_ENTRIES } from './data_base_data.js';
-import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE, CLR_BRIGHT_GREEN } from './terminal.js';
+import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
 import { scrolltele } from './read.js';
 import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
          POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
@@ -1812,7 +1812,7 @@ function terrain_description(x, y, full = false) {
     // A remembered base-element glyph (mkmaze.js setup_waterlevel()/movebubbles())
     // is what glyph_at() reports whatever the terrain under it is now.
     const rcm = loc.remembered_glyph?.cmap;
-    if (loc.disp_ch === ' ' && loc.typ !== AIR && rcm !== S_air) {
+    if (loc.disp_ch === ' ' && loc.typ !== AIR && rcm !== S_air && !(loc.typ === DOOR && loc.seenv)) {
         if ((loc.typ === ROOM || loc.typ === CORR) && loc.remembered_glyph == null)
             return 'unexplored area';
         /* the remembered glyph is S_darkroom (explanation "dark part of a
@@ -2491,9 +2491,11 @@ function gloc_remembers_door(loc, x, y) {
 }
 // A remembered dark room square (rg.darkroom) also draws as a blank, but its
 // glyph is S_darkroom, which getpos.c is_cmap_room() accepts for GLOC_EXPLORE.
-function gloc_remembers_stone(loc) {
+// Under a blank symset a remembered door also draws ' ', but its glyph is a door.
+function gloc_remembers_stone(loc, x, y) {
     const rg = loc.remembered_glyph;
-    return !!rg && rg.ch === ' ' && !rg.darkroom && !rg.objotyp && !rg.hallucotyp;
+    return !!rg && rg.ch === ' ' && !rg.darkroom && !rg.objotyp && !rg.hallucotyp
+        && !(loc.typ === DOOR && gloc_remembers_door(loc, x, y));
 }
 export function gather_locs_interesting(x, y, gloc, validfn, detectMode = false) {
     // C ref: getpos.c:444 — the '"'/travel filters restrict the scan before any
@@ -2575,7 +2577,7 @@ export function gather_locs_interesting(x, y, gloc, validfn, detectMode = false)
     // DISPLAYED glyph.  back_to_glyph() shows a drawbridge as S_?cdbridge on its
     // DBWALL portcullis and S_?odbridge on DRAWBRIDGE_DOWN; the DRAWBRIDGE_UP
     // span itself displays the water/ice/lava/room beneath it.
-    const stoneGlyph = !terrainFull && gloc_remembers_stone(loc);
+    const stoneGlyph = !terrainFull && gloc_remembers_stone(loc, x, y);
     // #terrain without TER_OBJ: a remembered object/'I' glyph is browsed as the
     // background of lastseentyp[][] (or the seen trap), not as the object.
     const strip = !terrainFull ? gloc_terrain_strip(x, y, loc) : null;
@@ -4019,7 +4021,15 @@ function look_prefix_char(loc) {
 // byte-valued code point each).  redotoplin() sends a high first byte of a
 // putmixed() line through g_putch(): `cell` is what the capture shows there.
 function look_pick_description(x, y) {
+    // API.md §4 map_description farlook
+    const loc = game.level.at(x, y), d = game.level.mapDescriptions, k = `${x},${y}`, t = d?.[k], was = { ...loc };
+    if (t && loc.disp_ch === remembered_cell(loc.glyph, x, y)?.ch) {
+        d[k] = { text: t.text };
+        ({ ch: loc.disp_ch, decgfx: loc.disp_decgfx } = remembered_cell(loc.glyph, x, y) ?? {});
+    }
     const r = look_pick_description_raw(x, y);
+    if (t) d[k] = t;
+    Object.assign(loc, was);
     if (!r.text) return r;
     const utf8 = utf8_marker_bytes(r.text[0]), raw = utf8 ?? glyph_prefix_is_symset_meta(x, y);
     r.cell = !utf8 && raw ? r.text[0] : null;
@@ -4885,10 +4895,6 @@ async function look_engrs(nearby) {
                 full = full.replace('(engraving with ', '');
                 full = full.replace('(engraving ', 'engraving ');
             }
-            // C: putmixed() -> decode_mixed() drops a lone backslash of the
-            // engraved text (the obscuring glyph appended below is decoded
-            // separately, by encglyph's own escape).
-            full = decode_mixed(full);
             // Determine whether the engraving glyph is what is actually shown,
             // or something covers it.  The hero (drawn as an overlay, not in the
             // map memory) covers when standing on the cell; otherwise the map
@@ -4921,12 +4927,11 @@ async function look_engrs(nearby) {
                                   : 'Seen or remembered engravings on this level:');
                 lines.push('    '); // Qt fixed-width separator (renders blank)
             }
-            const prefix2 = `${look_coord_prefix(x, y, look_cmode(), false)}${symCh} `;
-            /* C's cut uses its buffer lengths: "%8s  " (10) + encglyph (10,
-               a 10-character "\G........" escape) + ' ' (1), plus the 24 of
-               ", obscured by \G........" when covered */
-            const keep = Math.max(0, BUFSZ - 1 - 21 - (obsc ? 24 : 0));
-            lines.push(prefix2 + full.slice(0, keep) + obsc);
+            // pager.c look_engrs() clips before putmixed() decodes escapes.
+            // Reserve encglyph plus a space (11) and any ", obscured by " + encglyph (24).
+            const coords = look_coord_prefix(x, y, look_cmode(), false);
+            const keep = BUFSZ - 1 - coords.length - 11 - (obsc ? 24 : 0);
+            lines.push(coords + symCh + ' ' + decode_mixed(full.slice(0, keep) + obsc));
         }
     }
     if (count)

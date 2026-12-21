@@ -1,7 +1,7 @@
 import { readMapDescriptions } from './map-descriptions.js';
 import { readBubbles } from './livesnap-bubbles.js';
 import { readRegions } from './livesnap-regions.js';
-import { roomIndex, writeList, writeCString, snap, engravingTypes, defs, scalars, coord, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, nativeLevel } from './livesnap-state.js';
+import { roomIndex, refId, writeList, writeCString, snap, engravingTypes, defs, scalars, coord, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, nativeLevel } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 
 const visibleTextKeys = ['actualText','rememberedText','pristineText'];
@@ -38,18 +38,20 @@ for(const {cIndex:typ} of enums.terrain){
     // A missing group denotes a bit. Null denotes a raw number.
     function add(key,mask,group,optional=false){
         terrainFields.add(key);
-        fields.set(key,{mask,group,optional});
+        const field={mask,group,optional};
+        fields.set(key,field);
         used|=mask;
-        if(group!==undefined&&!optional)required.push(key);
+        if(group!==undefined&&!optional)required.push([key,field]);
     }
-    const wall=typ>=1&&typ<=12;
+    const wall=typ>=1&&typ<=12, door=typ===23||typ===14;
     if(wall||typ===14)add('wallMode',7,null);
     if(typ===0||wall||typ===13||typ===22){add('wallNonDiggable',8);add('wallNonPassable',16);}
-    if(typ===23||typ===14){
+    if(door){
         add('doorState',typ===14?8:15,'doorMask',typ===14);
         add('doorTrapped',16);
     }
-    if(typ===19||typ===34){
+    const bridge=typ===19||typ===34;
+    if(bridge){
         add('drawbridgeDirection',3,'drawbridgeDirection');
         add('drawbridgeSubstrate',28,'drawbridgeSubstrate');
     }
@@ -61,24 +63,26 @@ for(const {cIndex:typ} of enums.terrain){
     if(typ===27)add('ladderDirection',3,'ladderDirection',true);
     if(typ===33)add('iceOrigin',24,'iceOrigin',true);
     if(typ===32){add('altarAlignment',7,'alignmentMask');add('altarShrine',8);add('altarSanctum',16);}
-    formats[typ]={fields,required,used};
+    formats[typ]={fields,required,used,
+        oriented:wall||bridge||door||typ===22};
 }
 
 function readTerrainFlags(typ,flags,column){
-    const {fields,used}=formats[typ];
-    for(const [key,{mask,group,optional}] of fields){
+    const {fields,required,used}=formats[typ];
+    // At zero only required fields can differ from the column defaults.
+    for(const [key,{mask,group,optional}] of flags?fields:required){
         const n=flags&mask;
         if(group===undefined)column(key,!!n,false);
         else if(n||!optional)column(key,group?enumKey(group,n):n,null);
     }
-    column('terrainTransitionResidue',flags&~used,0);
+    if(flags)column('terrainTransitionResidue',flags&~used,0);
 }
 
 function writeTerrainFlags(typ,val,keys){
     const {fields,required,used}=formats[typ];
     let flags=val('terrainTransitionResidue',0);
     if(flags&used)throw TypeError('Terrain transition residue overlaps named terrain flags');
-    for(const key of required)
+    for(const [key] of required)
         if(val(key)==null)throw TypeError('Missing Livesnap '+key);
     for(const key of keys){
         const value=val(key);
@@ -103,8 +107,6 @@ export function writeSavedTerrain(state){
     return [typ,writeTerrainFlags(typ,(key,zero)=>state[key]??zero,terrainFields)];
 }
 
-const orientedTerrain=typ=>(typ>=1&&typ<=12)||typ===14||typ===19||typ===22||typ===23||typ===34;
-
 const unexplored=glyphRecord(-1),unexploredNumber=glyphNumber(unexplored);
 
 // Supply a wire map to restore it. Without one, export the native cells.
@@ -122,7 +124,7 @@ export function transferMap(level,seen,map) {
         const tile=tiles[x][y],typ=map?enumIndex('terrain',val('terrain','stone')):tile.typ;
         const dig=typ===14?'arborealSecretDoor':'digDownAllowed';
         const special=typ===28?'fountainBlessed':typ===31?'graveDisturbed':null;
-        const oriented=orientedTerrain(typ);
+        const {oriented}=formats[typ];
         if(!map){
             column('terrain',enumKey('terrain',typ),'stone');
             if(special)column(special,!!tile.horizontal,false);
@@ -143,12 +145,12 @@ export function transferMap(level,seen,map) {
         const orientation=val('orientation'),blessed=val('fountainBlessed'),disturbed=val('graveDisturbed');
         if((!orientation&&oriented)||(orientation&&special)||(orientation==='vertical'&&!oriented)
             ||(blessed&&typ!==28)||(disturbed&&typ!==31))invalid('terrain orientation');
-        tile.horizontal=Number(!!(orientation==='horizontal'||blessed||disturbed));
+        tile.horizontal=orientation==='horizontal'||blessed||disturbed?1:0;
         tile.flags=writeTerrainFlags(typ,val,keys);
         if(val(typ===14?'digDownAllowed':'arborealSecretDoor'))invalid('terrain digging flag');
-        tile.candig=Number(val(dig,false));
-        tile.lit=Number(val('lit',false));tile.waslit=Number(val('wasLit',false));
-        tile.seenv=val('seenDirections',0);tile.edge=Number(val('roomEdge',false));
+        tile.candig=val(dig)?1:0;
+        tile.lit=val('lit')?1:0;tile.waslit=val('wasLit')?1:0;
+        tile.seenv=val('seenDirections',0);tile.edge=val('roomEdge')?1:0;
         const room=val('room'),search=val('roomMembershipSearch');
         if(room&&search)invalid('conflicting room membership');
         tile.roomno=room?roomIndex(room,61,'tile room ID')+3:search?enumIndex('roomMembershipSearch',search):0;
@@ -169,11 +171,11 @@ const levelFields=`fountainCount:nfountains sinkCount:nsinks temperature stasisU
     ?fumaroles ?stormy`;
 const trapFields='type:ttyp:trap seen:?tseen triggeredOnce:?once madeByHero:?madeby_u';
 const engravingFields='completionMove:$engr_time guardsObjects:?guardobjects wipeproof:?nowipeout read:?eread revealed:?erevealed';
-export const stairFields='?up ladder:?isladder traversedByHero:?u_traversed';
-export const roomFields=`type:rtype:roomType originalType:orig_rtype:roomType roomNumberIndex:roomnoidx firstDoorIndex:fdoor doorCount:doorct
+const stairFields='?up ladder:?isladder traversedByHero:?u_traversed';
+const roomFields=`type:rtype:roomType originalType:orig_rtype:roomType roomNumberIndex:roomnoidx firstDoorIndex:fdoor doorCount:doorct
     lit:?rlit needsFilling:?needfill needsJoining:?needjoining ?irregular`;
 
-export function transferDoors(env,doors) {
+function transferDoors(env,doors) {
     const {svd,gd}=env.globals, size=env.ctypes.size('coord');
     if(doors){
         gd.doorindex=svd.doors_alloc=doors.length;
@@ -235,7 +237,46 @@ function transferTrapData(p,row,writing) {
     else if(type==='squeaky board')scalars(p.vl,row,'noteIndex:v_tnote',writing,true);
 }
 
-export function writeLevelFeatures(env,wire) {
+function transferTrack(env,wire){
+    const t=env.state('track'),capacity=t.utrack.length-1;
+    const row=wire??{capacity};
+    scalars(t,row,'count:utcnt nextIndex:utpnt',!!wire);
+    if(!wire)row.slots=[];
+    for(let i=0;i<capacity;i++)coord(!!wire,t.utrack[i],row.slots,i);
+    return row;
+}
+
+function transferRooms(env,wire,actors){
+    const {svr:{rooms:r},svn,gn}=env.globals;
+    const {rooms={},roomOrder=[]}=wire??{};
+    if(wire){
+        const first=roomOrder.indexOf('room:41');
+        svn.nroom=first<0?roomOrder.length:first;
+        gn.nsubroom=roomOrder.length-svn.nroom;
+        r[svn.nroom].hx=r[41+gn.nsubroom].hx=-1;
+    }
+    for(let i=0;i<svn.nroom+gn.nsubroom;i++){
+        const index=i<svn.nroom?i:41+i-svn.nroom,c=r[index],id='room:'+index;
+        const room=wire?rooms[id]:rooms[id]={id,bounds:rect(c)};
+        if(wire){
+            rect(c,'',room.bounds);
+            if(room.resident)c.resident=actors.monsters.get(refId(room.resident));
+            c.nsubrooms=room.subrooms?.length??0;
+            room.subrooms?.forEach((child,n)=>{c.sbrooms[n]=r[Number(child.slice(5))];});
+        }else{
+            roomOrder.push(id);
+            if(c.needfill===2)room.fillingMode='level flags only';
+            if(c.nsubrooms)room.subrooms=Array.from({length:c.nsubrooms},(_,n)=>
+                'room:'+((c.sbrooms[n].address-r.address)/env.ctypes.size('struct mkroom')));
+            if(c.resident)room.resident={$ref:'#/entities/monsters/monster:'+c.resident.m_id};
+        }
+        scalars(c,room,roomFields,!!wire);
+        if(wire&&room.fillingMode)c.needfill=2;
+    }
+    return {rooms,roomOrder};
+}
+
+export function writeLevelFeatures(env,wire,actors) {
     const G=env.globals,views=env.views,level=G.svl.level;
     scalars(level.flags,wire.flags,levelFields,true);
     level.damagelist=writeList(views,'struct damage',wire.entities.shopDamage,(damage,row)=>{
@@ -281,30 +322,23 @@ export function writeLevelFeatures(env,wire) {
         p.nxt_engr=head;head=p;
     }
     env.transport.storePointer(env.requireGlobal('head_engr'),env.address(head));
+    transferDoors(env,wire.doors??[]);
+    transferRooms(env,wire,actors);
+    transferTrack(env,wire.heroTrack);
+    G.gs.stairs=writeList(views,'struct stairway',wire.ordering.stairs,(p,id)=>{
+        const row=wire.entities.stairs[id];
+        [p.sx,p.sy]=row.position;
+        scalars(p,row,stairFields,true);
+        [p.tolev.dnum,p.tolev.dlevel]=nativeLevel(env,row.destinationLevel);
+    });
 }
 
 export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     const G=env.globals, V=env.views;
     const locations=G.svl, level=locations.level, f=level.flags;
-    const gd=G.svd, r=G.svr.rooms;
-    const flags={};
+    const gd=G.svd, flags={};
     scalars(f,flags,levelFields,false);
     const doors=transferDoors(env);
-    const rooms={},roomOrder=[];
-    function addRoom(index){
-        const c=r[index],id='room:'+index;
-        const room={id,bounds:rect(c)};
-        scalars(c,room,roomFields,false);
-        if(c.needfill===2)room.fillingMode='level flags only';
-        if(c.nsubrooms)room.subrooms=Array.from({length:c.nsubrooms},(_,n)=>
-            'room:'+((c.sbrooms[n].address-r.address)/env.ctypes.size('struct mkroom')));
-        if(c.resident)room.resident={$ref:'#/entities/monsters/monster:'+c.resident.m_id};
-        rooms[id]=room;roomOrder.push(id);
-    }
-    for(let i=0;i<G.svn.nroom;i++)addRoom(i);
-    for(let i=0;i<G.gn.nsubroom;i++)addRoom(41+i);
-    const track=env.state('track');
-    const slots=track.utrack.slice(0,-1).map(c=>[c.x,c.y]);
     const entities={},ordering={},extensions=readMapDescriptions(env,identity.levelId)??{};
     readRegions(env,entities,ordering,inactive);
     if(level.bonesinfo)entities.cemetery=readCemetery(env,level.bonesinfo,extensions,identity.levelId);
@@ -362,6 +396,6 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     return {...waterLevel&&{waterLevel},...exclusions.length&&{exclusions},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,levelId:identity.levelId,partId:identity.levelId,
         lastActiveMove:String(G.svm.moves),regionAllocationCapacity:inactive?G.svn.n_regions:G.gm.max_regions,flags,
         arrival,
-        map:transferMap(level,locations.lastseentyp),doors,rooms,roomOrder,entities,ordering,...Object.keys(extensions).length&&{extensions},
-        heroTrack:{capacity:slots.length,count:track.utcnt,nextIndex:track.utpnt,slots},specialState:{kind:'none',data:{}}};
+        map:transferMap(level,locations.lastseentyp),doors,...transferRooms(env),entities,ordering,...Object.keys(extensions).length&&{extensions},
+        heroTrack:transferTrack(env),specialState:{kind:'none',data:{}}};
 }

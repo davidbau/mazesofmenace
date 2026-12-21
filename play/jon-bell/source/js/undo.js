@@ -49,8 +49,10 @@ let seekCount = 1;
 export function parseSeekCount(line) {
     seekCount = 1;
     const match = /^(undo|redo) (\d+)$/i.exec(line);
-    if (!match || !undoEnabled() || Number(match[2]) === 0) return line;
-    seekCount = Number(match[2]);
+    if (!match || !undoEnabled()) return line;
+    const positiveMoveCount = Number(match[2]);
+    if (positiveMoveCount === 0) return line;
+    seekCount = positiveMoveCount;
     return match[1];
 }
 
@@ -74,7 +76,7 @@ export const historyRequested = () => seekRequest !== null;
 export const clearHistoryRequest = () => { seekRequest = null; };
 
 export const PHASE_COMMAND = 'command';
-const seekObservation = (turn, screen) =>
+const undoRedoObservation = (turn, screen) =>
     ({ phase: PHASE_COMMAND, turn, screen, rng: [], animationFrames: [] });
 
 // countBuf: the count digits typed since the last command boundary.
@@ -108,7 +110,10 @@ export class UndoHistory {
     //   CANCEL without a tail    -> replace the current point in place
     //   CANCEL_REPEAT            -> keep the already-committed move
     get requestedSeek() {
-        if (seekRequest === CANCEL_EXTCMD_PROMPT) return this.hasTail ? 0 : null;
+        if (seekRequest === CANCEL_EXTCMD_PROMPT) {
+            const hasRedoTail = this.hasTail;
+            return hasRedoTail ? 0 : null;
+        }
         if (seekRequest === CANCEL_EXTCMD_PROMPT_DURING_REPEAT) return null;
         return seekRequest;
     }
@@ -153,7 +158,7 @@ export class UndoHistory {
     // and a game in phase 'terminal' can no longer undo or redo.
     settle(observation, storage) {
         if (observation.phase !== PHASE_COMMAND) return observation;
-        const cancelledExtcmdNotAMove = seekRequest === CANCEL_EXTCMD_PROMPT;
+        const cancelAtHistoryTip = seekRequest === CANCEL_EXTCMD_PROMPT && !this.hasTail;
         const moves = this.requestedSeek;
         clearHistoryRequest();
         if (moves !== null) return this.seek(moves);
@@ -161,7 +166,7 @@ export class UndoHistory {
         // A cancellation at the tip replaces the point in place. Every
         // other command commits a move, even a free redraw or an unknown
         // command. Disabled Undo still records moves.
-        if (!cancelledExtcmdNotAMove) this.commitMove(storage);
+        if (!cancelAtHistoryTip) this.commitMove(storage);
 
         // The reached point owns its bindings. Undoing an options change
         // can disable seeking again. With number_pad -1, ^Y undoes and
@@ -194,15 +199,15 @@ export class UndoHistory {
     // The stored screen and turn come back as drawn; no gameplay runs, so
     // there are no PRNG calls and no animation frames.
     seek(moves) {
-        const last = this.points.length - 1;
-        const next = Math.min(Math.max(this.cursor + moves, 0), last);
+        const lastRetainedPoint = this.points.length - 1;
+        const clampedCursor = Math.min(Math.max(this.cursor + moves, 0), lastRetainedPoint);
         // Even a clamped seek must discard count digits, the # prompt and
         // any tentative undo conduct already applied on the first key.
-        if (this.keySent || next !== this.cursor) this.live = false;
+        if (this.keySent || clampedCursor !== this.cursor) this.live = false;
         this.countBuf = AT_COMMAND_BOUNDARY;
         this.keySent = false;
-        this.cursor = next;
+        this.cursor = clampedCursor;
         const { turn, screen } = this.point;
-        return seekObservation(turn, screen);
+        return undoRedoObservation(turn, screen);
     }
 }

@@ -4,6 +4,7 @@
 // The deferred callback in livesnap.js restores the recall cursor after
 // that first input wait, when the final history length is known.
 import { game } from './gstate.js';
+import * as NH from './const.js';
 import { setBitKeys, bool, choice, decode, encode, fields, numberedIdOrNull, int, int64, listOf, nativeText,
     orNull, record, vocabulary, withDefault,
 } from './livesnap_codecs.js';
@@ -28,7 +29,11 @@ const gameLog = listOf(record({
 /** The facts of 12.2 beside the message ring: one-time notices given, message cooldowns, and what the last message was about. */
 export const HISTORY = fields({
     repeatSuppressionMessage: ["_prevmsg", nativeText, ""],
-    lastMessageKind: ["iflags.last_msg", choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"]), "none"],
+    lastMessageKind: ["iflags.last_msg", choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"], [
+        NH.PLNMSG_UNKNOWN, NH.PLNMSG_ONE_ITEM_HERE, NH.PLNMSG_TOWER_OF_FLAME, NH.PLNMSG_CAUGHT_IN_EXPLOSION,
+        NH.PLNMSG_ENVELOPED_IN_GAS, NH.PLNMSG_OBJ_GLOWS, NH.PLNMSG_OBJNAM_ONLY, NH.PLNMSG_OK_DONT_DIE,
+        NH.PLNMSG_BACK_ON_GROUND, NH.PLNMSG_GROWL, NH.PLNMSG_HIDE_UNDER, NH.PLNMSG_MON_TAKES_OFF_ITEM, 12,
+    ]), "none"],
     lastHidingMonster: ["l.last_hider", numberedIdOrNull("monster"), null],
     whatDoesIntroShown: ["_whatdoes_once", bool],
     versionInformationInitialized: ["", { enc: Lua.lua_version_known, dec: wire => { if (wire) Lua.get_lua_version(); } }, false],

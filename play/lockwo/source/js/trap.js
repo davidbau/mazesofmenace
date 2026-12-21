@@ -13,7 +13,7 @@ import { level_difficulty } from './dungeon.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { sokoName } from './extension-branch.js';
 import { cant_squeeze_thru_hero, set_msg_xy } from './hack.js';
-import { s_suffix, upstart } from './hacklib.js';
+import { s_suffix, upstart, is_in_usignarr } from './hacklib.js';
 import { rn2, rnl, rn1, rnd, d } from './rng.js';
 import { newsym, pline, m_at, update_topl, urgent_topl, topl_more, impossible, canseemon_shared, Hallucination_u,
          feel_location, feel_newsym, docrt, under_water, You_feel, You_see, You_hear, set_msg_mon, have_warning, update_lastseentyp, hold_botl_hp,
@@ -77,7 +77,7 @@ import {
 } from './const.js';
 import {
     objects, mksobj, weight, place_object, BOULDER, STATUE as STATUE_OTYP, CORPSE,
-    LARGE_BOX, CHEST,
+    is_lockbox_otyp as Is_box_otyp, /* obj.h Is_box() */
     mkcorpstat, add_to_container, ROCK, ARROW,
     WEAPON_CLASS, ARMOR_CLASS, SCROLL_CLASS, POTION_CLASS, SPBOOK_CLASS,
     POT_WATER, POT_OIL, COIN_CLASS, GEM_CLASS, LOADSTONE, LEASH, uncurse, blessorcurse,
@@ -3088,8 +3088,6 @@ async function trapeffect_fire_trap(trap, _trflags) {
 
 // C ref: hack.h MAXULEV — the highest experience level.
 const MAXULEV = 30;
-// C ref: obj.h Is_box(otmp).
-function Is_box_otyp(otyp) { return otyp === LARGE_BOX || otyp === CHEST || !!objects[otyp]?.mod_box; }
 // C ref: mondata.h mindless(ptr).
 function mindless_pm(ptr) { return mindless_flag(ptr); }
 // C ref: mon.h helpless(mon) — can't act this turn.
@@ -5144,10 +5142,6 @@ function lava_burnable(obj) {
         || obj?.oclass === POTION_CLASS;
 }
 
-function lava_protected(oid, protect_oid) {
-    return protect_oid?.includes(oid);
-}
-
 async function mark_lava_inventory() {
     const protect_oid = [];
     for (const obj of inventoryArray()) {
@@ -5220,7 +5214,7 @@ export async function lava_effects() {
         game._in_lava_effects = true; // (see below)
         try {
             await Boots_off();
-            if (!lava_protected(armf.o_id, protect_oid)) useup(armf);
+            if (!is_in_usignarr(armf.o_id, protect_oid)) useup(armf);
         } finally {
             if (oldInLava === undefined) delete game._in_lava_effects;
             else game._in_lava_effects = oldInLava;
@@ -5259,7 +5253,7 @@ export async function lava_effects() {
             let list = [...inventoryArray()];
             for (let i = 0; i < list.length; i++) {
                 const obj = list[i];
-                if (lava_protected(obj.o_id, protect_oid)) {
+                if (is_in_usignarr(obj.o_id, protect_oid)) {
                     obj.in_use = 1;
                     continue;
                 }
@@ -5414,7 +5408,7 @@ function surface_liquid_word() { return hliquid('water'); }
 export async function pooleffects(newspot) {
     const u = game.u;
     if (is_pool(u.ux,u.uy) && game.extensions?.branch
-        && (await import('./extensions.js')).waterSupport(u.ux,u.uy)) {
+        && (await import('./extensions.js')).extension_water_support_at(u.ux,u.uy)) {
         await (await import('./do.js')).set_uinwater(0);
         return false;
     }

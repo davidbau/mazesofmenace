@@ -1739,6 +1739,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_objglyph = undefined;
     if (loc.disp_reflection != null) loc.disp_reflection = undefined;
     loc.disp_hallucobj = 0;
+    loc.disp_pet = false;
     loc.disp_region = false;
     loc.disp_swallow = undefined;
     loc.disp_glyph_color = newColor;
@@ -2123,7 +2124,6 @@ export function background_glyph(loc, x, y) {
         if (Hallucination_u()) {
             const og = (obj.otyp === STATUE_OTYP)
                 ? halluc_statue_glyph() : random_obj_glyph();
-            if (obj_is_piletop(obj)) og.pile = true;
             if (obj.otyp === STATUE_OTYP && game.level?.flags?.hero_memory)
                 og.mem = random_obj_glyph();
             og.objotyp = 0;             /* remember_bg(): an OBJECT glyph (random one) */
@@ -2824,6 +2824,7 @@ function display_sensed_monster(x, y, mon, see_it) {
         : ((!see_it && game.flags?.use_inverse !== false) ? ATR_INVERSE : 0)
             || female_attr(mg.female);
     show_glyph_cell(x, y, mg.ch, mg.color, mg.dec, petAttr);
+    if (loc) loc.disp_pet = !!(game.flags?.hilite_pet && mon.mtame && !Hallucination_u() && M_AP_TYPE(mon) === M_AP_NOTHING);
     if (loc) loc.disp_monster = detect_monsters || mimic_sensed(mon) || !mimics_an_object(mon);
     if (M_AP_TYPE(mon) === M_AP_NOTHING || mimic_sensed(mon)) mon.meverseen = 1;
 }
@@ -2832,7 +2833,7 @@ function display_sensed_monster(x, y, mon, see_it) {
 // buffer here is the live display cell, so the old-glyph test is made around
 // newsym_core() and the announcement is queued (newsym() is synchronous; the
 // queue drains before the next topline message or key read, as notice_mon's).
-const DISP_FIELDS = ['disp_ch', 'disp_color', 'disp_decgfx', 'disp_attr', 'disp_dark',
+const DISP_FIELDS = ['disp_pet', 'disp_ch', 'disp_color', 'disp_decgfx', 'disp_attr', 'disp_dark',
                      'disp_monster', 'disp_warning', 'disp_hstatue', 'disp_trap', 'disp_objotyp',
                      'disp_hallucobj', 'disp_region', 'disp_objglyph', 'disp_reflection'];
 function snapDisp(loc) {
@@ -3123,6 +3124,7 @@ function newsym_core(x, y) {
                              && !(mon.mtame && !Hallucination_u())
                              && game.flags?.use_inverse !== false) ? ATR_INVERSE : 0;
             show_glyph_cell(x, y, mg.ch, mg.color, mg.dec, petAttr || detAttr);
+            loc.disp_pet = !!(game.flags?.hilite_pet && mon.mtame && !Hallucination_u() && M_AP_TYPE(mon) === M_AP_NOTHING);
             loc.disp_monster = detected || mimic_sensed(mon) || !mimics_an_object(mon);
             /* display_monster() M_AP_OBJECT arm: map_object() shows the disguise,
                an object glyph in gbuf even when hero_memory (no remembering) is off */
@@ -3282,7 +3284,7 @@ export function unmap_object(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return;
     const trap = game.level?.traps?.find((t) => t.tx === x && t.ty === y);
-    let g = null, glyph = cmap_to_glyph(S_stone);
+    let g, glyph = cmap_to_glyph(S_stone);
     if (trap && trap.tseen && !covers_objects(loc)) {
         g = trap_glyph(trap);
         glyph = trap_to_glyph(trap);
@@ -3335,6 +3337,14 @@ export async function docrt() {
 
 async function docrt_live() {
     if (!game.level) return;
+    /* show_glyph() compares glyphflags, not the attribute: a changed petattr
+       leaves an unchanged pet cell as it was drawn */
+    const pets = [];
+    for (let x = 1; x < COLNO; x++)
+        for (let y = 0; y < ROWNO; y++) {
+            const l = game.level.at(x, y);
+            if (l?.disp_pet) pets.push([l, l.disp_ch, l.disp_attr]);
+        }
     // C ref: display.c:1747 docrt_flags -> cls(), and cls() (display.c:2196)
     // opens with `display_nhwindow(WIN_MESSAGE, FALSE)` — pending toplines are
     // flushed (with their --More--) BEFORE the map is cleared and repainted.
@@ -3412,6 +3422,10 @@ async function docrt_live() {
     // C ref: display.c docrt -> see_monsters(), whose tail newsym()s the hero's
     // own square (which honours canspotself()).
     await see_monsters();
+    // A petattr of none also turns hilite_pet off (options.c handler_petattr()),
+    // but the cell still holds the same MG_PET glyph, so C leaves it as drawn.
+    for (const [l, ch, attr] of pets)
+        if ((l.disp_pet || game.iflags?.wc2_petattr === 0) && l.disp_ch === ch) l.disp_attr = attr;
 }
 
 // C ref: role.c races[].mnum — PM_HUMAN, PM_ELF, PM_DWARF, PM_GNOME, PM_ORC,
@@ -4594,7 +4608,7 @@ function new_status_window() {
     game._statusFinalx = null;
     game._statusSnap = null;
     game._statusSnapLevel = null;
-    game.botlx = true;
+    game.botlx = game._statusUpdateAll = game._engineUpdateAll = true;
     if (game._ttyStatus) game._ttyStatus.win = null;
 }
 
@@ -5558,20 +5572,6 @@ export function remember_topl() {
     h.maxcol = h.maxrow = (h.maxrow + 1) % h.rows;
 }
 
-// C ref: do.c:1386 save_currentstate() (INSURANCE) -> savestateinlock() ->
-// savegamestate() -> save_msghistory() -> getmsghistory(TRUE) ->
-// msghistory_snapshot() -> remember_topl() with program_state.in_checkpoint.
-// Of the checkpoint's file writes, only that copy of the top line into the
-// ^P ring is game state.  savestateinlock() saves the game state only when
-// flags.ins_chkpt is on (save.c:440).
-export function checkpoint_msghistory() {
-    const ps = (game.program_state ??= {});
-    if (ps.in_checkpoint || !(game.flags?.ins_chkpt ?? true)) return;
-    ps.in_checkpoint = 1;
-    remember_topl();
-    ps.in_checkpoint = 0;
-}
-
 // C ref: topl.c:553 `static char **snapshot_mesgs` and msghistory_snapshot() —
 // copy the ring into a sequential oldest-first array.  A passive snapshot
 // (save) locks the ring so later remember_topl() calls cannot clobber what the
@@ -5913,7 +5913,8 @@ export function wrap_topl(msg) {
 // gt.toplines keeps only the word-wrap newlines, so history uses wrap_topl().
 export function topl_rows(msg) {
     const rows = [];
-    for (const ln of wrap_topl(msg)) {
+    const lines = wrap_topl(msg);
+    for (const ln of msg?.includes('\n') ? lines.flatMap(s => s.split('\n')) : lines) {
         if (ln.length < CO) { rows.push(ln); continue; }
         for (let i = 0; i < ln.length; i += CO - 1) rows.push(ln.slice(i, i + CO - 1));
     }
@@ -6323,7 +6324,7 @@ async function update_topl_core(bp, ctx) {
     // `notdied` is only ASSIGNED when all three conditions ahead of the strncmp
     // hold, so every "You die" special case is gated on the same three.
     const dieTestReached = (game._toplin === TOPLIN_NEED_MORE || game._winStop)
-        && wrap_topl(hiddenCur).length === 1
+        && hiddenCur && wrap_topl(hiddenCur).length === 1
         && n0 + hiddenCur.length + 3 < CO - 8;
     const isDeathMsg = dieTestReached && bp.startsWith('You die');
     const deathClearsStop = game._winStop && isDeathMsg;
@@ -6355,8 +6356,10 @@ async function update_topl_core(bp, ctx) {
     }
     // A line put there by pline() is equally unacknowledged (toplin ==
     // TOPLINE_NEED_MORE in C); see pline() for why that is tracked by text.
+    // topl.c update_topl(): show_topl() draws no-history text without
+    // setting gt.toplines. Page that text instead of appending to it.
     const softPending = !!cur && game._toplinSoft === cur;
-    if ((game._toplin === TOPLIN_NEED_MORE || softPending)
+    if ((game._toplin === TOPLIN_NEED_MORE || softPending) && hiddenCur
         && n0 + cur.length + 3 < CO - 8
         && !bp.startsWith('You die')) {
         note_topl_cells(cur + '  ' + bp, cur.length + 2);
@@ -6377,7 +6380,7 @@ async function update_topl_core(bp, ctx) {
     // C ref: topl.c update_topl():273 — `notdied` is ASSIGNED INSIDE the append
     // test above, so it stays non-zero whenever an earlier term short-circuits;
     // only a "You die" line that reached the strncmp makes it 0.
-    const notdied = !((game._toplin === TOPLIN_NEED_MORE || softPending)
+    const notdied = !((game._toplin === TOPLIN_NEED_MORE || softPending) && hiddenCur
                       && n0 + cur.length + 3 < CO - 8
                       && bp.startsWith('You die'));
     // A soft pline is just as unacknowledged as a hard topline in C.  The
@@ -8487,7 +8490,7 @@ function corr_showsym(name) {
 // C ref: display.c:2979 reset_glyphmap() — S_litcorr is drawn CLR_WHITE (instead
 // of defsyms' CLR_GRAY, which emits no colour) only when its symbol is S_corr's;
 // otherwise the two symbols themselves tell lit from dark corridor.
-export function litcorr_shares_corr_sym() {
+function litcorr_shares_corr_sym() {
     return corr_showsym('S_litcorr') === corr_showsym('S_corr');
 }
 

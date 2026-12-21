@@ -7,6 +7,7 @@ import { assign_graphics } from './symbols.js';
 import { reset_customsymbols } from './utf8map.js';
 import { _engr_map } from './mklev.js';
 import { align_shift_cache } from './makemon.js';
+import { des_coder_state } from './sp_lev.js';
 import { ledger_no } from './dungeon.js';
 import { encode, int64, nativeText, monsterKey, mapSymbol, mapEntries, definedFields, forEachCell, jsonEqual } from './livesnap_codecs.js';
 import { glyph, drawnDescriptor } from './livesnap_map_levels.js';
@@ -15,6 +16,8 @@ import { MAP_WINDOW, DISPLAY_OPTIONS } from './livesnap_presentation.js';
 const { entries, values, assign } = Object;
 const TTY_FIRST_X = 1;
 const TTY_FIELDS = '_messageStarts _msg_semantics _ckptToplSlot _ckptToplHistoryLength _ckptToplMove _blTemp bl_hilite_moves _blTimeBank _blPctSlots _blExpPercent _blOldGoldSym _blRndencodeNew _goldLabelCache _statusFieldColors _hpbarPlain _hpbarTitleHl _statusHiliteHeld _statusHeldUhs _statusHeldRow _ttyDismissMore _status1Whole _status1FinalX _ttyClipY _ttyClipYmax _redrawClean'.split(' ');
+// Raw-print mode reports a cursor independently of the tty window's cursor.
+TTY_FIELDS.push('_rawCursorFrozen');
 // These two caches index the port's unbounded history. Wire indices are
 // relative to its end because importing retains only the configured ring.
 function ttyField(key, value, offset) {
@@ -22,7 +25,8 @@ function ttyField(key, value, offset) {
     if (key === '_msg_semantics') return mapEntries(entries(value), ([i, t]) => [Number(i) + offset, t]);
     return value;
 }
-const TTY_OPTIONS = '_blTerrain sounds getloc_travelmode'.split(' ');
+// EOF defers wishes; wizard polymorph control and tab-separated menus also persist.
+const TTY_OPTIONS = '_blTerrain terrain_typ sounds getloc_travelmode term_gone monpolycontrol menu_tab_sep'.split(' ');
 // A cell can have three different glyphs. The level stores what the hero
 // remembers. Presentation records what is visible as differences from that
 // memory. Our tty extension keeps the pending buffer where it differs from
@@ -60,11 +64,7 @@ export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tt
     // Replay the incremental grid's exceptions before deriving visibility.
     for (const [x, y, clear] of visionClear) (clear ? Vision.unblock_point : Vision.block_point)(x, y);
     if (visionPointers) Vision.restoreVisionPointerState(visionPointers);
-    // Polymorphed hero after human-form self-genocide has uhp == -1; let docrt paint live status.
-    const polyDead = (u.uhp | 0) === -1 && (u.umonnum | 0) !== (u.umonster | 0);
-    if (polyDead) u.uhp = 0;
     await Display.docrt();
-    if (polyDead) { await Display.bot(); game.u.uhp = -1; }
     for (const [owner, dknown] of discovery) owner.dknown = dknown;
     for (const [e, wasRevealed] of engravings) e.erevealed = wasRevealed;
     restoreKnowledge(ctx);
@@ -91,8 +91,11 @@ export function presentationDocument(level, topline, history, ctx) {
         const buffered = bufferedGlyph(cell);
         const drawn = held ? drawnDescriptor(held.glyph, cell)
             : (!painted || loc.disp_ch === ' ') ? buffered : { kind: 'unexplored' };
-        // Retain raw buffer paint even without a redraw cache; a remembered ghost can have no character.
-        if (!jsonEqual(buffered, drawn)) buffer.push({
+        // Equal glyphs can still have different paint: row_refresh can erase
+        // a custom unexplored character while leaving it in the glyph buffer.
+        // A remembered ghost can have no character even without a redraw cache.
+        if (!jsonEqual(buffered, drawn) || (painted && loc.disp_ch != null
+            && !jsonEqual(bufferPaint(loc), [held?.ch ?? ' ', held?.color ?? 8, held?.dec ?? false, held?.attr ?? 0]))) buffer.push({
             x, y, glyph: buffered,
             paint: bufferPaint(loc),
             ...loc.disp_cls === 'mon' && loc.disp_mon_pm == null
@@ -115,6 +118,9 @@ export function presentationDocument(level, topline, history, ctx) {
         // A glyph can still occupy nul_gbuf's literal blank, or have paint from an earlier
         // symset/colour option. Glyph identity alone cannot describe these tty cells.
         extensions: { [TTY_EXTENSION]: structuredClone({
+            statusFit: Display.status_fit_state(), generator: des_coder_state(),
+            // Status row one's erased tail must stay blank until the map repaints it.
+            r1clean: [...game._r1clean ?? []],
             // Slot names give import order, not the last applied colour state.
             ...colorSlot != null && colorSlot !== (game.gs.symset[1].name ? 1 : 0)
                 && { colorSlot },
@@ -187,6 +193,9 @@ export function restoreSplitText(parts) {
 }
 
 export function restorePrivateTty(tty, history, historyLength, ctx) {
+    if (tty.generator) des_coder_state(tty.generator);
+    if (tty.statusFit) Display.status_fit_state(tty.statusFit);
+    game._r1clean = new Map(tty.r1clean ?? []);
     // Esc can leave the pending line outside the port's array. Its queued
     // start still belongs to that line, not to a later identical pline.
     if (tty.unfiled && history.pendingMessage) {

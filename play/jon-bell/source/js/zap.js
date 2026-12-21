@@ -1930,7 +1930,8 @@ export async function zapyourself(obj, ordinary) {
             /* C zap.c:2999-3001: impossible */
             break;
     }
-    if (learn_it && !wandUsedUp())
+    const identifySurvivingWand = learn_it && !wandUsedUp();
+    if (identifySurvivingWand)
         learnwand(obj);
     return damage;
 }

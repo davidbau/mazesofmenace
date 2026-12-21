@@ -6,7 +6,7 @@ import * as CAdapter from '../../c-runtime/adapter-factories.js';
 import {applyRecordAliases,createFieldAliases,applyPrototypeAliases} from '../header-aliases.js';
 import * as Crt from '../../c-runtime/adapter-memory.js';
 // Native typed storage, header expansions and startup initializer transport only.
-import * as core from '../../ported/botl.js';
+import core from '../../ported/botl.js';
 import * as data from '../../ported/botl-data.js';
 import {withCEnvironment} from '../../c-runtime/context.js';
 const instances=new WeakMap();
@@ -258,6 +258,7 @@ env.objnum_to_glyph=(onum)=>((env.int) (onum) + env.GLYPH_OBJ_OFF);
 env.strcmpi=(a,b)=>env.strncmpi((a), (b), -1);
     env.Strcpy=services.strcpy;env.Strcat=services.strcat;env.Strlen=services.Strlen_;
     env.windowprocsStatusInit=()=>services.status_init();env.windowprocsStatusFinish=()=>services.status_finish();
+    if (!('branchDisplayName' in env)) env.branchDisplayName=undefined;
     if(services.nativeOwner){installNativeIntegerCasts(env);env.nativeState=services.nativeOwner;env.nativeNamespace=createNativeBotl(env);for(const name of callbackNames)env[name]=env.nativeNamespace[name];}
     return env;
 }

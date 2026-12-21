@@ -731,7 +731,8 @@ function m_harmless_trap_mv(mtmp, ttmp) {
      * mresists is MONS row column 5; sleep resistance is bit 0x04. */
     const resistsSleep = (mndx >= 0 && mndx < _MONS_MV.length)
         && (((_MONS_MV[mndx][5] | 0) & 0x04) !== 0);
-    if (!In_sokoban(game.u?.uz) && floor_trigger_mv(ttyp) && isFlyer)
+    /* C trap.c:1112 — `!Sokoban`: the level's rules flag (rm.h:538), not the dungeon. */
+    if (!(game.level?.flags?.sokoban_rules ?? game.sokoban) && floor_trigger_mv(ttyp) && isFlyer)
         return true;
     switch (ttyp) {
         case T_ARROW_MV: case T_DART_MV: case T_ROCK_MV: case T_SQKY_MV:

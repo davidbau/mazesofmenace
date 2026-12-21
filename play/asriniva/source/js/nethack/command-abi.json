@@ -8717,10 +8717,10 @@
   },
   "sourceSha256": {
     "scripts/export-standalone-command-abi.py": "8918b06e67842e414b16d4dea0c5001d6c73f59ebe39bc245b68ab32298f154e",
-    "js/nethack/commands.js": "17433f9c158ff7ae96b0a29d00e0d32732b903c2cd494333258cf2d760604bb0",
+    "js/nethack/commands.js": "f591337df9f33c75bd383ca4381e2dd41b04b6092ecbbe28ffca470079c769e1",
     "nethack-c/wasm/tu-libraries/cmd.js": "822d5692a45556341f7c3ce26338dbe265db6f39c20002c302c4d962afe7e559",
-    "js/nethack/bindings/cmd.js": "eb724b354c3eccddd8a4bac46c6bcf4dcff94446c5a3d433c6b66bed7e677739",
-    "js/ported/cmd.js": "0bf8023396de31c2678b5c2f55fe13a136a8ff1bc4a7bf4c9b4fb31539707ea0",
+    "js/nethack/bindings/cmd.js": "71dfe35d405b81c4938baff36176f6dfc8c144136627b177c959662187eff389",
+    "js/ported/cmd.js": "d7dd0ad0eb5ba0c3231746002990ebedcb3e05e88289aa57e459697f0df091a6",
     "nethack-c/wasm/compile-defines.json": "da6efbc3c955b8f4a019ae063eda7222293d7b076725a5029edccd68a3af77c2"
   },
   "referenceHeaderSha256": {

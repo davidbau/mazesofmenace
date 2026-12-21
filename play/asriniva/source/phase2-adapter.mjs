@@ -5,9 +5,8 @@ import { captureCommand } from './js/nethack/command-checkpoint.js';
 import { CExit } from './js/nethack/functions.js';
 import { canonicalRng, decodeFrame } from './js/phase2-observation.js';
 import { enableLevelCapture, serializeLivesnap } from './js/nethack/livesnap-export.js';
-import { captureMapClip, captureUtf8Shadow, messageHistoryWriteSlot } from './js/nethack/livesnap-presentation.js';
-import { undoLightState } from './js/nethack/livesnap-queues.js';
-import { boundCommand, undoKeyBindings, readWizardOptions } from './js/nethack/livesnap-options.js';
+import { undoVisualState } from './js/nethack/livesnap-queues.js';
+import { boundCommand, undoKeyBindings } from './js/nethack/livesnap-options.js';
 import { snap } from './js/nethack/livesnap-state.js';
 
 import { createCallbackHistory, canReplayEffect } from './js/nethack/extension-callback-history.js';
@@ -260,18 +259,14 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 suspend(Promise.resolve());
             }
             moduleScope.entries[index] = entry;
-            if (Object.hasOwn(entry, 'value')) {
-                // State writes install private JSON values. The module only receives copies on read.
-                const stateOnly = key.startsWith('event:') && entry.value.ops.every(op => op.name === 'stateWrite');
-                return replay(stateOnly ? entry.value : structuredClone(entry.value));
-            }
+            if (Object.hasOwn(entry, 'value')) return replay(entry.value);
             // Reserve the parent slot first. A native effect can call another
             // listener and suspend before this listener has completed.
             // A flat listener that completed in this native game already applied
             // these effects. A resumed prompt or nested listener requires replay.
             const canResume = allowed => () => first && activeEnv() === env
                 && extensionIndex === index + 1 && entry.value?.ops.every(op => !op.failed && allowed(op.name));
-            suspend(Promise.resolve(execute(entry, callbackHistory)).then(value => { entry.value = structuredClone(value); }),
+            suspend(Promise.resolve(execute(entry, callbackHistory)).then(value => { entry.value = value; }),
                 key === 'event:end_turn' && canResume(name => resumableEndTurnActions.has(name)),
                 key === 'event:level_travel' && canResume(name => name === 'stateWrite'), key);
         };
@@ -379,11 +374,10 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const disk = tip.files ?? snapshotFiles();
             // The public copy was parsed from this private, immutable boundary.
             const snapshot = exporting ?? exportedPoints.get(tip) ?? capturePoint(tip);
-            const utf8Shadow = captureUtf8Shadow(env);
-            const keyBindings = undoKeyBindings(env), lightState = undoLightState(env);
+            const keyBindings = undoKeyBindings(env), visualState = undoVisualState(env);
             // Each tracked binding retains a key, two command addresses, its layout and JS entry storage.
             const bindingSize = keyBindings.bindings.length + 16 + 96 * keyBindings.changes.length;
-            const booleanOptions = env.booleanOptionValues(), size = snapshot.size + disk.length + (optionsFile?.byteLength ?? 0) + bindingSize + lightState.byteLength + (utf8Shadow?.byteLength ?? 0) + booleanOptions.length;
+            const booleanOptions = env.booleanOptionValues(), size = snapshot.size + disk.length + (optionsFile?.byteLength ?? 0) + bindingSize + visualState.byteLength + booleanOptions.length;
             if (size > exportBudget) return;
             if (snapshot.text.includes('\uFFFD')) {
                 // Only inactive levels and config are shared. Strip the byte-preserving
@@ -395,16 +389,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 delete presentation?.messageWindow?.stagedMessages;
                 if (JSON.stringify(game).includes('\uFFFD')) return;
             }
-            // Keep private saves serialized until a rewind actually uses them.
-            const extras = {messageWriteSlot:messageHistoryWriteSlot(env), utf8Shadow, mapClip:captureMapClip(env),
-                implicitThreeLineClip:!!env.implicitThreeLineClip, wizardFlags:readWizardOptions(env)};
             // Public saves canonicalize this host marker even if the module changed it.
             const markers = (knownSelection?.selected ?? []).map(({id}) => [id, structuredClone(store.readState(id, '__host_enabled'))]);
-            const {opt_need_redraw, opt_need_glyph_reset} = env.globals.go;
-            const point = {...snapshot, extras, size, disk, optionsFile, tip,
-                pendingVisuals:{opt_need_redraw, opt_need_glyph_reset},
+            const point = {...snapshot, size, disk, optionsFile, tip,
                 markers,
-                keyBindings, lightState, booleanOptions,
+                keyBindings, visualState, booleanOptions,
                 reflections:env.captureReflections?.(), extensionIndex, last:lastCall()};
             // A verified fork may still cancel or Redo. Keep both sides until the branch commits.
             const retained = [point, ...replayPoints.filter(p => p.tip.end !== nextKey)]
@@ -494,8 +483,8 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             && alternate.last === lastCall(alternate.extensionIndex);
         const candidate = alternate && nearest(point.end, alternate.commands);
         const nearer = candidate && (nearest(point.end)?.end ?? -1) < candidate.end;
-        const switchRuntime = knownSelection ? resumeModule && (candidate === point
-            || (nearer && candidate.end >= (replayPointForInput()?.tip.end ?? 0))) : nearer;
+        // preferReplayPoint weighs portable saves after choosing the nearest live command.
+        const switchRuntime = knownSelection ? resumeModule && (candidate === point || nearer) : nearer;
         if (switchRuntime) {
             alternateRuntime = retainRuntime();
             if (alternateRuntime && alternate.navigationOnly) alternateRuntime.navigationOnly = true;
@@ -813,9 +802,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         const maxUndoOptionsBytes = 64 * 1024;
         // Directory changes invalidate checkpoints, but sibling writes leave the options inode usable.
         if (optionsEntry.object?.type === 'file' && (optionsPath.startsWith('/home/') || optionsPath.startsWith('/nethack/')) && optionsEntry.object.bytes.length <= maxUndoOptionsBytes)
-            env.undoOptionsFile = {node:optionsEntry.object};
+            env.undoOptionsFile = optionsEntry.object;
         env.captureLevels = () => {
-            const files = [];
+            const files = [], rc = env.undoOptionsFile, changed = env.changedOptionsFile;
+            // Level rewrites truncate first. The options file can be overwritten in place.
+            if (rc) files.push([rc,rc.bytes.slice(),rc.mtime,rc.ctime]);
             for (const node of env.filesystem.root.children.get('nethack').children.values()) {
                 const path = '/nethack/' + node.name;
                 if (node.type === 'file' && path !== optionsPath && !shouldPersistGameFile(path))
@@ -824,6 +815,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             const maps = ['livesnapLevels','livesnapQueues','departedStashes'].map(key => [key,env[key] && new Map(env[key])]);
             return function restore() {
                 if (env.restoreLevels === restore) return;
+                env.changedOptionsFile = changed;
                 for (const [node,bytes,mtime,ctime] of files) if (node.bytes !== bytes) {
                     env.filesystem.restoreFileBytes(node,bytes);
                     Object.assign(node,{mtime,ctime});
@@ -839,12 +831,11 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
             env.restoreLevels = undefined;
             if (path !== optionsPath && !shouldPersistGameFile(path)) return;
             const rc = env.undoOptionsFile;
-            if (path === optionsPath && rc && rc.node.bytes.length <= maxUndoOptionsBytes && env.filesystem.FS.analyzePath(path).object === rc.node) {
+            if (path === optionsPath && rc && rc.bytes.length <= maxUndoOptionsBytes && env.filesystem.FS.analyzePath(path).object === rc)
                 retry = undefined;
-                if (rc.bytes) env.undoOptionsFile = {node:rc.node};
-            } else {
+            else {
                 invalidateRetry();
-                if (path === optionsPath || (rc && path === optionsEntry.parentPath && env.filesystem.FS.analyzePath(optionsPath).object !== rc.node))
+                if (path === optionsPath || (rc && path === optionsEntry.parentPath && env.filesystem.FS.analyzePath(optionsPath).object !== rc))
                     env.undoOptionsFile = undefined;
             }
             if (path === optionsPath && (!path.startsWith('/nethack/') || !shouldPersistGameFile(path)))
@@ -869,7 +860,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 restoringReplayPoint = true;
                 const record = readPoint(savedPoint, true);
                 const parts = validateLivesnap(record, config, {ownedLevels:true, privateLevelSchemas});
-                const frame = restoreLivesnap(opened.program, Object.assign(parts, savedPoint.extras), record);
+                const frame = restoreLivesnap(opened.program, parts, record);
                 restoringReplayPoint = false;
                 if (env.booleanOptionValues() !== savedPoint.booleanOptions || !sameFrame(frame, tip.frame))
                     throw Error('Replay checkpoint changed options or display');
@@ -881,8 +872,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
                 // Startup reads the launch configuration before the saved options file is reinstated.
                 if (optionsFile) env.filesystem.writeFile(optionsPath, optionsFile);
                 undoKeyBindings(env, savedPoint.keyBindings);
-                undoLightState(env, savedPoint.lightState);
-                Object.assign(env.globals.go, savedPoint.pendingVisuals);
+                undoVisualState(env, savedPoint.visualState);
                 files = disk;
                 env.state('rnd').rng_call_count = tip.rng;
                 for (const [id, value] of markers)

@@ -2,7 +2,7 @@ import { withCEnvironment } from '../../c-runtime/context.js';
 import { glyphHeaders } from '../glyph-header-functions.js';
 // One native glyph context and stable record graph per game/provider.
 import abi from '../glyph-abi.json' with { type: 'json' };
-import * as original from '../../ported/glyphs.js';
+import original from '../../ported/glyphs.js';
 import { createNativeGlyphs } from './glyphs.js';
 const raw = v => BigInt(v?.address ?? v ?? 0),
     address = v => {
@@ -286,6 +286,9 @@ export function createNativeGlyphsBridge(layout) {
             if (!header) throw Error('Missing native glyph header ' + name);
             env[name] = glyph => header(Number(glyph) | 0);
         });
+        // The portable adapter owns a stack frame per local call. Native
+        // glyph operations already run in the caller's frame.
+        env.callLocal = (fn, ...args) => fn(...args);
         native = createNativeGlyphs(env);
         context = {
             env,

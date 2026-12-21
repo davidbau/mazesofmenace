@@ -15,9 +15,9 @@ export function canReplayEffect(op) {
     return !op.failed && (replayable.has(op.name) || replayable.has('map.' + op.name));
 }
 
-// Module state is already a private JSON copy. Keep scalar types, and
-// distinguish literal strings from serialized objects and arrays.
-function stateValue(value) {
+// State is already JSON and getmap builds records from native integers,
+// strings and booleans. Distinguish literal strings from serialized objects.
+function jsonKey(value) {
     return typeof value === 'string' ? ':' + value : value && typeof value === 'object' ? JSON.stringify(value) : value;
 }
 
@@ -180,20 +180,18 @@ export function createCallbackHistory() {
             const tile = method === 'map.getmap' && value?.flags;
             const scan = tile || method === 'objects_at';
             let text, inventory;
-            if (method === 'get' || method === 'set') text = stateValue(value);
+            if (tile || method === 'get' || method === 'set') text = jsonKey(value);
             else if (scan && Array.isArray(value) && !value.length && !('toJSON' in value)) text = '[]';
             else if (method === 'hero') {
                 inventory = JSON.stringify(value.inventory);
                 text = JSON.stringify({...value, inventory:null});
             } else if (value !== undefined) {
-                // A JSON replay must preserve every own property and number.
-                let safe = true;
+                // For other host results, abort recording if JSON would change a field.
                 text = JSON.stringify(value, (name, field) => {
                     if (field === undefined || typeof field === 'number'
-                        && (!Number.isFinite(field) || Object.is(field, -0))) safe = false;
+                        && (!Number.isFinite(field) || Object.is(field, -0))) throw new TypeError();
                     return field;
                 });
-                if (!safe) return discard();
             }
             // Group map queries by result and hero views by pack. A hero key is
             // empty or a complete JSON argument array followed by the view object.
@@ -244,7 +242,7 @@ export function callbackPlayback() {
             if (method === 'map.getmap' && text?.flags) return copyTile(text);
             if (method === 'get' || method === 'set') {
                 // State values are already private JSON copies.
-                if (stateValue(value) !== text) unsupported();
+                if (jsonKey(value) !== text) unsupported();
                 return;
             }
             const result = text && JSON.parse(text);

@@ -2,7 +2,7 @@
 import abi from './glyph-abi.json' with { type: 'json' };
 import { glyphHeaders } from './glyph-header-functions.js';
 import publicFunctions from './public-functions.json' with { type: 'json' };
-import * as glyphs from '../ported/glyphs.js';
+import glyphs from '../ported/glyphs.js';
 import { monsdump } from '../ported/earlyarg.js';
 import { createNativeGlyphsBridge } from './native/glyph-state.js';
 import { nativeStateFor } from './native/state-bridge.js';

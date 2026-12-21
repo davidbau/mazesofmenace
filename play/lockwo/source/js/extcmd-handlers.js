@@ -113,7 +113,7 @@ import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
 import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
-import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked, pickup_state } from './pickup.js';
+import { safe_qbuf, mon_beside, loot_mon, reverse_loot, observe_quantum_cat, boh_loss, set_loot_reset_justpicked, pickup_state } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
 import { history_command, request_history, undo_enabled } from './undo.js';
@@ -2848,10 +2848,9 @@ async function pick_lock_box(pick, box) {
     } else if (autounlock & 2) { // AUTOUNLOCK_APPLY_KEY
         if (c !== undefined) game._yn_need_more = false; // the answered 'n' is not a pending message
         c = 'q';
-        if (pick) {
-            // C ref: lock.c:560 yname(pick) -- "your lock pick", "your credit card named Fido".
-            c = await y_n(`Unlock it with ${yname(pick)}?`, 'ynq\x1b', 'q');
-        }
+        if (pick)
+            c = await y_n(safe_qbuf('Unlock it with ', '?', pick, yname, ysimple_name, 'that'),
+                          'ynq\x1b', 'q');
         if (c !== 'y')
             return 0; // PICKLOCK_DID_NOTHING (c == 'q'/'n'/ESC)
     } else {

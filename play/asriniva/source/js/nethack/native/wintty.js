@@ -2952,7 +2952,6 @@ function tty_print_glyph(window, x, y, glyphinfo, bkglyphinfo, frameColor = unde
         && (C.tty_procs.wincap2 & C.WC2_U_UTF8STR) && (utf8 = C.glyphUtf8(glyphinfo))) {
 /* we have a sequence to do */
         g_pututf8(utf8);
-        C.moduleKey?.restoreUtf8ShadowCell?.(display);
     }
     else g_putch(ch);
 /* print the character */

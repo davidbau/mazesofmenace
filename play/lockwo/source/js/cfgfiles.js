@@ -167,7 +167,6 @@ export const sysopt = {
     dumplogfile: null,          /* #ifdef DUMPLOG — off (config.h:669) */
     env_dbgfl: 0,
     maxplayers: 0,
-    maxrerollrate: 0,
     seduce: 1,                  /* compiled in, so default on */
     check_save_uid: 1,
     check_plname: 0,
@@ -717,7 +716,7 @@ export function disregard_this_config_statement(statement_idx) {
 }
 
 // C ref: cfgfiles.c:1994..2005.
-export function clear_ignore_errors_on_unmatched() {
+function clear_ignore_errors_on_unmatch() {
     ignore_errors_on_unmatched = false;
 }
 
@@ -1065,7 +1064,7 @@ export function rcfile_interface_options(result) {
     unported('options.c heed_all_options()');
     unported('options.c disregard_this_option(opt_windowtype)');
     unported('options.c disregard_this_option(opt_soundlib)');
-    clear_ignore_errors_on_unmatched();
+    clear_ignore_errors_on_unmatch();
     ignore_statement_errors = false;
 }
 

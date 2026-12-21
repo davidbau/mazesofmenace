@@ -36,14 +36,13 @@ function prizeType(prefix, oid = prefix + '_oid') {
 const lockAttempt = {
     enc: (xlock, ctx) => !xlock || !(xlock.box || xlock.door || xlock.usedtime) ? null : {
         usedTurns: xlock.usedtime | 0, successChance: xlock.chance | 0, magicKey: !!xlock.magic_key,
-        method: xlock.picktyp > 1 ? { kind: 'picking', tool: xlock.pickmod ? `mod:${xlock.pickmod}` : objectKey.enc(xlock.picktyp) }
+        method: xlock.picktyp > 1 ? { kind: 'picking', tool: objectKey.enc(xlock.picktyp) }
         : { kind: 'forcing', force: xlock.picktyp ? 'blade' : 'blunt' },
         box: objectRef.enc(xlock.box, ctx), door: xlock.door ? point.enc(xlock.door) : null,
     },
     dec: (wire, ctx) => wire && {
         usedtime: wire.usedTurns, chance: wire.successChance, magic_key: wire.magicKey,
-        picktyp: wire.method.tool ? moduleObjectTypeByKey(wire.method.tool)?.like ?? objectKey.dec(wire.method.tool) : Number(wire.method.force === 'blade'),
-        pickmod: moduleObjectTypeByKey(wire.method.tool)?.id,
+        picktyp: wire.method.tool ? objectKey.dec(wire.method.tool) : Number(wire.method.force === 'blade'),
         box: objectRef.dec(wire.box ?? (wire.target?.kind === 'box' ? wire.target.object : null), ctx),
         door: (wire.door ?? (wire.target?.kind === 'door' ? wire.target.position : null)) && point.dec(wire.door ?? wire.target.position),
     },

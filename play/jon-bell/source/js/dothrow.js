@@ -52,7 +52,7 @@ import { helpless, s_suffix, wakeup_attack } from './mhitm.js';
 import { Some_Monnam, x_monnam } from './do_name.js';
 import { seemimic } from './mon.js';
 import { hmon, passive_obj, shade_miss } from './uhitm.js';
-import { check_caitiff } from './uhitm.js';
+import { check_caitiff as checkKnightSamuraiConduct } from './uhitm.js';
 import { hits_bars_mu } from './mhitu.js';
 import { is_crackable as is_crackable_bo } from './mklev.js';
 import { add_to_minv, is_flammable, place_object } from './mkobj.js';
@@ -1020,7 +1020,7 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                             makeplural_objnam(body_part(FOOT)));
                     }
                 } else {
-                    let dmg = 1 + rnd(3);
+                    let returnDamage = 1 + rnd(3);
                     if (_tetheredAklys)
                         await pline('Your tethered %s returns and hits your %s!',
                             simpleonames(_landedObj), body_part(ARM));
@@ -1029,8 +1029,8 @@ export async function throwit(obj, wep_mask, twoweap, oldslot, st = null) {
                             _objnam_Tobjnam(_landedObj, _blindNow ? 'hit' : 'fly'),
                             body_part(ARM));
                     if (_landedObj.oartifact)
-                        dmg = (await artifact_hit(null, null, _landedObj, dmg, 0)).dmg;
-                    await losehp(flooreffects_Maybe_Half_Phys(dmg), killer_xname(_landedObj), KILLED_BY);
+                        returnDamage = (await artifact_hit(null, null, _landedObj, returnDamage, 0)).dmg;
+                    await losehp(flooreffects_Maybe_Half_Phys(returnDamage), killer_xname(_landedObj), KILLED_BY);
                     if (_tetheredAklys)
                         await pline('The %s tether comes off your %s.',
                             s_suffix(simpleonames(_landedObj)), body_part(ARM));
@@ -1771,7 +1771,7 @@ export async function thitmonst(mon, obj) {
     /* C:2147 — THE to-hit roll. */
     dieroll = rnd(20);
 
-    check_caitiff(mon);
+    checkKnightSamuraiConduct(mon);
 
     if ((obj.oclass | 0) === OCLASS_WEAPON || is_weptool(obj)
         || (obj.oclass | 0) === OCLASS_GEM) {

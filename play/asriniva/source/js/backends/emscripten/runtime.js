@@ -21,7 +21,7 @@ import { callZap, initializeZap, zapState } from '../../nethack/bindings/zap.js'
 
 import { callDisplay, initializeDisplay } from '../../nethack/bindings/display.js';
 import { callInvent } from '../../nethack/bindings/invent.js';
-import * as cmd from '../../ported/cmd.js';
+import cmd from '../../ported/cmd.js';
 import { callCmd, initializeCmd } from '../../nethack/bindings/cmd.js';
 import { callNhlua } from '../../nethack/bindings/nhlua.js';
 import { callMkobj } from '../../ported/mkobj-dispatch.js';

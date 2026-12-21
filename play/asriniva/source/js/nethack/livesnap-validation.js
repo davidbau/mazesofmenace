@@ -373,6 +373,11 @@ export function validateReferences(manifest,parts) {
             if (owner !== parts.presentation) invalid('tty presentation owner');
             return;
         }
+        // Older saves required these display settings on the global document.
+        if (owner===parts.presentation && (key===snap.mapOptions || key===snap.ttyOptions)) {
+            if (own(global.extensions??{},key)) invalid('duplicate display option');
+            return checkGlobal(key,state);
+        }
         requirements.add(key);
         const entities=part.entities;
         switch (key) {

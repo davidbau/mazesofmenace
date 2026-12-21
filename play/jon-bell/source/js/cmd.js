@@ -771,7 +771,8 @@ function extcmd_candidates(wizard) {
             continue;
         if (!wizard && (flags & WIZMODECMD_F))
             continue;
-        if (!(flags & AUTOCOMPLETE_F))
+        const autocompletes = !!(flags & AUTOCOMPLETE_F);
+        if (!autocompletes)
             continue;
         out.push(e.name);
     }
@@ -843,6 +844,7 @@ function reset_cmd_vars(reset_cmdq) {
         cmdq_clear(CQ_REPEAT);
     }
 }
+export { can_do_extcmd };
 async function can_do_extcmd(extcmd) {
     // History requests run no gameplay and cannot be vetoed or handled by hooks.
     if (extcmd.func === 'doundo' || extcmd.func === 'doredo') return true;
@@ -933,8 +935,9 @@ async function extcmd_via_menu() {
         for (let k = 0; k < EXTCMDLIST.length; k++) {
             const efp = EXTCMDLIST[k];
             const flags = efp.flags | 0;
+            const includedInExtmenu = !!(flags & AUTOCOMPLETE_F);
             if ((flags & (CMD_NOT_AVAILABLE_F | INTERNALCMD_F))
-                || !(flags & AUTOCOMPLETE_F)
+                || !includedInExtmenu
                 || (!wizard && (flags & WIZMODECMD_F)))
                 continue;
             if (!matchlevel || efp.name.startsWith(cbuf.slice(0, matchlevel))) {
@@ -14339,10 +14342,10 @@ export async function rhack(key, resuming = false) {
                         g._topl_suppress_history = saved;
                     }
                 } else {
-                    const up = tlist.key === 60 || tlist.func === 'doup';
-                    const down = tlist.key === 62 || tlist.func === 'dodown';
+                    const isUpCommand = tlist.key === 60 || tlist.func === 'doup';
+                    const isDownCommand = tlist.key === 62 || tlist.func === 'dodown';
                     await pline("The '%s' prefix should be followed by a movement command%s.",
-                        which, up || down ? ' other than up or down' : '');
+                        which, isUpCommand || isDownCommand ? ' other than up or down' : '');
                 }
                 res = ECMD_FAIL;
                 prefix_seen = null;

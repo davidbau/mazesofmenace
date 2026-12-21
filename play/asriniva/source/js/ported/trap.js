@@ -1,4 +1,4 @@
-import {findObjectOnChain} from "./object-chain.js";
+import {findObjectOnChain, objectId, resumeInventory, isBoxType, isDamageContainer, isWaterproofContainer} from "./object-chain.js";
 // Source-faithful configured TRAP policy; typed C ABI/memory helpers are injected.
 
 import { C } from "../c-runtime/context.js";
@@ -3035,7 +3035,7 @@ export function trapeffect_landmine(mtmp, trap, trflags)
             C.callLocal(steedintrap, trap, C.cast({"pointer":"struct obj"}, 0));
             C.write(C.data("trapeffect_landmine__recursive_mine"), "i8", (C.cast("i8", 0)));
             (saddle = C.cast({"pointer":"struct obj"}, C.api(732, C.constant("SADDLE"), C.read(C.field(C.global("u"), "you", "ux"), "i16"), C.read(C.field(C.global("u"), "you", "uy"), "i16"))));
-            if (saddle) saddleId = C.read(C.field(saddle, "obj", "o_id"), "u32");
+            saddleId = objectId(C, saddle);
             C.api(737, 131072n, (C.binary("i32", "+", ((C.truth(C.cast("i32", C.api(733))) ? ((C.api(734, C.literal("trap.c"), 2581, (C.literal("trapeffect_landmine"))), C.api(735, 35))) : C.api(736, 35))), (41))));
             C.api(742, 262144n, (C.binary("i32", "+", ((C.truth(C.cast("i32", C.api(738))) ? ((C.api(739, C.literal("trap.c"), 2582, (C.literal("trapeffect_landmine"))), C.api(740, 35))) : C.api(741, 35))), (41))));
             C.api(743, C.constant("A_DEX"), (C.cast("i8", 0)));
@@ -5397,7 +5397,7 @@ export function fire_damage(obj, force, x, y)
     /* object might light in a controlled manner */
     if (C.truth(C.api(1242, obj)))
         return (C.cast("i8", 0));
-    if (isDamageContainer(C.read(C.field(obj, "obj", "otyp"), "i16")) || C.read(C.field(obj, "obj", "otyp"), "i16") === C.constant("STATUE"))
+    if (isDamageContainer(C, C.read(C.field(obj, "obj", "otyp"), "i16")) || C.read(C.field(obj, "obj", "otyp"), "i16") === C.constant("STATUE"))
     {
         switch (C.cast("i32", C.read(C.field(obj, "obj", "otyp"), "i16")))
         {
@@ -5734,7 +5734,7 @@ export function water_damage(obj, ostr, force)
         return 1;
     }
     else
-    if (isDamageContainer(type) && (!isWaterproofContainer(type)
+    if (isDamageContainer(C, type) && (!isWaterproofContainer(C, type)
         || (C.bit(C.field(obj, "obj", "cursed"), 0, 1) && !((C.truth(C.cast("i32", C.api(1310))) ? ((C.api(1311, C.literal("trap.c"), 4752, (C.literal("water_damage"))), C.api(1312, 3))) : C.api(1313, 3))))))
     {
         if (C.truth(in_invent))
@@ -5749,7 +5749,7 @@ export function water_damage(obj, ostr, force)
     }
     else
     /* contents were damaged */
-    if (isWaterproofContainer(type))
+    if (isWaterproofContainer(C, type))
     {
         if (C.truth(Number(C.truth(Number(C.truth(C.cast("i32", in_invent))
             && C.truth(Number(!C.truth((Number(C.truth((Number(C.truth(C.read(C.field(C.offset(C.field(C.global("u"), "you", "uprops"), C.constant("BLINDED"), 24), "prop", "intrinsic"), "i64"))
@@ -7103,18 +7103,6 @@ export function disarm_box(box, force, confused)
     }
 }
 
-function isDamageContainer(type) {
-    return (type >= C.constant("LARGE_BOX") && type <= C.constant("BAG_OF_TRICKS")) || !!C.extensionBox?.(type);
-}
-
-function isWaterproofContainer(type) {
-    return type === C.constant("OILSKIN_SACK") || type === C.constant("ICE_BOX") || isBoxType(type);
-}
-
-function isBoxType(type) {
-    return type === C.constant("LARGE_BOX") || type === C.constant("CHEST") || !!C.extensionBox?.(type);
-}
-
 function knownSafeBox(box) {
     return C.bit(C.field(box, "obj", "tknown"), 6, 1) && !C.bit(C.field(box, "obj", "otrapped"), 7, 1);
 }
@@ -7221,7 +7209,7 @@ export function untrap(force, rx, ry, container)
     if (C.truth(here))
     /* are there are one or more containers here? */
         for ((otmp = C.cast({"pointer":"struct obj"}, C.read(C.offset(C.offset(C.field(C.field(C.global("svl"), "instance_globals_saved_l", "level"), "anonymous_473_9", "objects"), x, 168), y, 8), {"pointer":"struct obj"}))); C.truth(otmp); (otmp = C.cast({"pointer":"struct obj"}, C.read(C.field(C.field(otmp, "obj", "v"), "vptrs", "v_nexthere"), {"pointer":"struct obj"}))))
-            if (isBoxType(C.read(C.field(otmp, "obj", "otyp"), "i16")))
+            if (isBoxType(C, C.read(C.field(otmp, "obj", "otyp"), "i16")))
             {
                 if (knownSafeBox(otmp)) continue;
                 if (C.truth(Number((boxcnt = C.cast("i32", C.binary("i32", "+", boxcnt, 1))) > 1)))
@@ -7337,7 +7325,7 @@ export function untrap(force, rx, ry, container)
                continue on to door handling if they are all declined */
             for ((otmp = C.cast({"pointer":"struct obj"}, C.read(C.offset(C.offset(C.field(C.field(C.global("svl"), "instance_globals_saved_l", "level"), "anonymous_473_9", "objects"), x, 168), y, 8), {"pointer":"struct obj"}))); C.truth(otmp); (otmp = C.cast({"pointer":"struct obj"}, C.read(C.field(C.field(otmp, "obj", "v"), "vptrs", "v_nexthere"), {"pointer":"struct obj"}))))
             {
-                if (!isBoxType(C.read(C.field(otmp, "obj", "otyp"), "i16")))
+                if (!isBoxType(C, C.read(C.field(otmp, "obj", "otyp"), "i16")))
                     continue;
                 if (knownSafeBox(otmp)) continue;
                 if (C.truth(Number(C.truth(C.cast("i32", C.bit(C.field(otmp, "obj", "tknown"), 6, 1)))
@@ -8404,7 +8392,7 @@ export function lava_effects()
                 else
                 if (C.truth(C.bit(C.field(obj, "obj", "in_use"), 2, 1)))
                 {
-                    const nextId = obj2 ? C.read(C.field(obj2, "obj", "o_id"), "u32") : 0;
+                    const nextId = objectId(C, obj2);
                     if (C.truth(C.read(C.field(obj, "obj", "owornmask"), "i64")))
                     {
                         if (C.truth(usurvive))
@@ -8416,10 +8404,7 @@ export function lava_effects()
                     }
                     C.api(1938, obj);
                     (burncount = C.cast("i32", C.binary("i32", "+", burncount, 1)));
-                    if (nextId) {
-                        const inventory = C.read(C.field(C.global("gi"), "instance_globals_i", "invent"), {"pointer":"struct obj"});
-                        if (!findObjectOnChain(C, nextId, inventory)) obj2 = inventory;
-                    }
+                    obj2 = resumeInventory(C, obj2, nextId);
                 }
             }
             if (C.truth(Number(C.truth(C.cast("i32", usurvive)) && C.truth(Number(burncount > burnmesgcount)))))

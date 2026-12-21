@@ -79,38 +79,10 @@ function transferStatusOptions(env, display, writing, extensions) {
 const messageWindowOf=t=>t.windowAt(t.WIN_MESSAGE);
 const rowText=row=>row.map(cell=>cell.ch).join('').replace(/ +$/,'');
 
-export function messageHistoryWriteSlot(env) {
-    return Number(messageWindowOf(tty(env)).maxrow);
-}
-
-// g_pututf8 writes to the tty without updating the recorder's four-byte cell.
-export function captureUtf8Shadow(env) {
-    const G = env.globals;
-    if (G.gs.symset[G.gc.currentgraphics].handling !== wintty.H_UTF8) return;
-    const at = env.requireGlobal('nomux_buf');
-    return env.memory.HEAPU8.slice(at, at + 24 * 80 * 4);
-}
-
 const clipBounds = ['clipx','clipy','clipxmax','clipymax'];
 export function initialThreeLineClip(heroY) {
     const clipy=Number(heroY>=19);
     return {clipx:0,clipy,clipxmax:80,clipymax:clipy+20};
-}
-
-export function captureMapClip(env) {
-    const t=tty(env);
-    if (t.clipping) return Object.fromEntries(clipBounds.map(name=>[name,t[name]]));
-}
-
-export function restoreUtf8Shadow(env, bytes, cells) {
-    const sparse = !bytes && new Map(cells.map(({row,col,ch,fg,attr,decgfx}) => [row*80+col,[ch,fg,attr,decgfx]]));
-    const at = env.requireGlobal('nomux_buf');
-    return ({curx, cury}) => {
-        if (curx < 0 || curx >= 80 || cury < 0 || cury >= 24) return;
-        const offset = (cury * 80 + curx) * 4;
-        const cell = bytes ? bytes.subarray(offset, offset + 4) : sparse.get(cury*80+curx);
-        if (cell) env.memory.HEAPU8.set(cell, at + offset);
-    };
 }
 
 const overlapOffset=21*80*4;
@@ -260,14 +232,15 @@ export function readHistory(env, extensions = {}, screen, turn = {mvl_change:0})
 }
 
 function captureMapTty(env, G, display, window, firstGlyph, stride) {
-    let viewport=captureMapClip(env);
+    const t=tty(env);
+    let viewport=t.clipping ? Object.fromEntries(clipBounds.map(name=>[name,t[name]])) : undefined;
     const cells=[];
     const utf8=G.gs.symset[G.gc.currentgraphics].handling===wintty.H_UTF8 &&
         (G.tty_procs.wincap2 & BigInt(wintty.WC2_U_UTF8STR));
     {
         const flags=G.iflags;
         const petAttr=flags.wc_hilite_pet ? ([0,2,0,0,4,0,0,1][flags.wc2_petattr]??0) : 0;
-        const view=env.memory.view, t=tty(env), {offx,offy}=t.windowAt(t.WIN_MAP);
+        const view=env.memory.view, {offx,offy}=t.windowAt(t.WIN_MAP);
         const {clipx,clipy,clipxmax,clipymax}=viewport??{clipx:0,clipy:0,clipxmax:80,clipymax:21};
         const L=wintty, unicode=L.offset_struct_glyphinfo_gm+L.offset_struct_glyph_map_entry_u;
         const shadow=env.requireGlobal('nomux_buf'), size=env.ctypes.size('nomux_cell');
@@ -396,7 +369,7 @@ export function transferDisplayFlags(env,i,presentation,writing){
     else if(i.hilite_delta)d.statusHighlightTurns=Number(i.hilite_delta);
 }
 
-export function writePresentation(env, presentation, global, writeSlot, turn) {
+export function writePresentation(env, presentation, global, turn) {
     const G=env.globals, owner=nativeStateFor(env), m=env.memory;
     const t=tty(env), w=messageWindowOf(t), display=t.ttyDisplay, h=global.history;
     const {extensions:extra={}, messageWindow={}, statusTimeShown, displayOptions:d={}, drawnGlyphs:drawn}=presentation??{};
@@ -440,10 +413,6 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
         if (!Number.isInteger(wrap) || wrap<0 || wrap>=cap || ring.length!==cap || Object.keys(state).length!==1)
             invalidState('combination message recall');
         cursor=(cap-wrap)%cap;
-    }
-    if(writeSlot!==undefined){
-        if(writeSlot>=cap)throw Error('Message history write slot exceeds tty capacity');
-        cursor=writeSlot;
     }
     const i=G.iflags;
     G.gl.last_hider=h.lastHidingMonster?Number(h.lastHidingMonster.slice(8)):0;
@@ -502,8 +471,9 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
         a.percent_value=b.percent_value=a.percent_value || b.percent_value;
     }
     // Restore visible map cells before message and status rows can cover them.
-    for (const {row,col} of extra[snap.ttyMap]?.cells??[])
-        env.restoreUtf8ShadowCell({cury:row,curx:col});
+    const shadow=env.requireGlobal('nomux_buf');
+    for (const {row,col,ch,fg,attr,decgfx} of extra[snap.ttyMap]?.cells??[])
+        m.HEAPU8.set([ch,fg,attr,decgfx],shadow+4*(row*80+col));
     if(statusTimeShown!=null){
         if (!signed64(statusTimeShown)) invalidState('statusTimeShown outside native range');
         const svm=G.svm,gu=G.gu,moves=svm.moves,update=gu.update_all;
@@ -533,7 +503,7 @@ export function writePresentation(env, presentation, global, writeSlot, turn) {
     display.toplin=!lines.length?0:messageWindow.requiresAcknowledgement?1:2;
     call('curs_on_u');
     const row=extra[snap.inactiveRow];
-    if(row)m.HEAPU8.set(row.bytes,env.requireGlobal('nomux_buf'));
+    if(row)m.HEAPU8.set(row.bytes,shadow);
     const overlap=extra[snap.overlapRow];
-    if(overlap)m.HEAPU8.set(overlap.bytes,env.requireGlobal('nomux_buf')+overlapOffset);
+    if(overlap)m.HEAPU8.set(overlap.bytes,shadow+overlapOffset);
 }

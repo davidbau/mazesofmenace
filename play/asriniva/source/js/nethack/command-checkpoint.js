@@ -7,11 +7,10 @@ import { captureMapDescriptions } from './map-descriptions.js';
 // Keep untouched spans together. Bisect changed spans at 1 KiB boundaries.
 function captureHeapRange(memory, start, end, previous) {
     const heap = memory.HEAPU8, pages = [];
-    const words = typeof Buffer === 'undefined' && new Uint32Array(memory.buffer, 0, end / 4);
     function same(page) {
-        if (!words) return !Buffer.prototype.compare.call(heap, page, 0, page.length, start, start + page.length);
-        const saved = new Uint32Array(page.buffer, page.byteOffset, page.length / 4);
-        for (let i = 0; i < saved.length; i++) if (words[start / 4 + i] !== saved[i]) return false;
+        if (typeof Buffer !== 'undefined')
+            return !Buffer.prototype.compare.call(heap, page, 0, page.length, start, start + page.length);
+        for (let i = 0; i < page.length; i++) if (heap[start + i] !== page[i]) return false;
         return true;
     }
     function capture(page) {
@@ -121,7 +120,9 @@ export function captureCommand(program) {
         const prior = memory.commandPages?.copies[i];
         if (prior?.length !== array.length || (!i && array.at(-1) !== prior.at(-1))) return array.slice();
         // Message slots may be sparse and can change anywhere in the ring.
-        if (i) for (let j = 0; j < array.length; j++) if (array[j] !== prior[j]) return array.slice();
+        if (i) for (let j = 0; j < array.length; j++) {
+            if (array[j] !== prior[j] || (j in array) !== (j in prior)) return array.slice();
+        }
         return prior;
     });
     const pages = memory.commandPages = { before, after, copies };
@@ -132,12 +133,11 @@ export function captureCommand(program) {
         ({ fd, stream, position: stream.position,
             rngBytes: stream.node.name === 'rng.log' && stream.node.bytes.length ? stream.node.bytes.slice() : null }));
     const cwd = filesystem.currentPath;
-    const rc = env.undoOptionsFile, changedOptionsFile = env.changedOptionsFile;
-    if (rc && !rc.bytes) rc.bytes = rc.node.bytes.slice();
+    const rc = env.undoOptionsFile;
 
     const restore = (discardReadFile = false) => {
         if (arena.overflow !== overflow || filesystem.currentPath !== cwd
-            || (rc && rc.node !== env.undoOptionsFile?.node)
+            || (rc && rc !== env.undoOptionsFile)
             || descriptors.some(({fd, stream}) => filesystem.descriptors.get(fd) !== stream)) return false;
         let readFd;
         if (descriptors.length !== filesystem.descriptors.size) {
@@ -157,11 +157,6 @@ export function captureCommand(program) {
             }
         }
         if (!restoreStack()) return false;
-        if (rc && rc !== env.undoOptionsFile) {
-            filesystem.restoreFileBytes(rc.node, rc.bytes);
-            env.undoOptionsFile = rc;
-            env.changedOptionsFile = changedOptionsFile;
-        }
         if (compareReads) for (let i = 0; i < overlap; i++) luaReads[i] = retainedReads[i];
         if (readFd !== undefined) filesystem.close(readFd);
         while (luaReads.length > readCount) luaReads.pop().restore();
@@ -201,7 +196,8 @@ export function captureCommand(program) {
             if (Array.isArray(array)) array.length = saved.length;
             for (let j = saved.length - 1; j >= 0; j--) {
                 if (!i && array[j] === saved[j]) break;
-                array[j] = saved[j];
+                if (j in saved) array[j] = saved[j];
+                else delete array[j];
             }
         });
         for (const { stream, position, rngBytes } of descriptors) {

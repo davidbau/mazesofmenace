@@ -18,11 +18,11 @@ import { rn2, rn2_on_display_rng } from './rnd.js';
 import { pline } from './pline.js';
 import * as Makemon from './makemon.js';
 import { relobj, mpickobj } from './steal.js';
-import { mongone as removeMonsterWithInventoryResistanceRng, minliquid } from './mon.js';
+import { mongone as removeWithInventoryResistancePRNG, minliquid } from './mon.js';
 import * as Cmd from './cmd.js';
 import { m_at } from './uhitm.js';
-import { goodpos, rloc_to as relocateWithApparentPositionRng, teleds as teleportHeroWithRng } from './teleport.js';
-import { place_monster as placeMonsterWithoutWakingOrRng } from './steed.js';
+import { goodpos, rloc_to as relocateWithSetApparxyPRNG, teleds as teleportHeroWithPRNG } from './teleport.js';
+import { place_monster as placeMonsterWithoutWakingOrPRNG } from './steed.js';
 import { In_W_tower_wz as In_W_tower } from './dochug.js';
 import * as Obj from './mkobj.js';
 import * as Invent from './invent.js';
@@ -32,8 +32,8 @@ import { _artiexist, The, aobjnam, OC_NAME } from './objnam.js';
 import { obfree } from './shk.js';
 import { place_lregion, set_levltyp } from './mkmaze.js';
 import { _obstructed_stub as obstructed } from './lock.js';
-import { liquid_flow_ as floodSquareWithWaterEffectsRng } from './dig.js';
-import { tamedog, migrate_to_level as migrateMonsterExactZeroRng } from './dog.js';
+import { liquid_flow_ as floodSquareWithWaterEffectsPRNG } from './dig.js';
+import { tamedog, migrate_to_level as migrateMonsterExactZeroPRNG } from './dog.js';
 import { dunlevs_in_dungeon, ledger_no, on_level } from './dungeon.js';
 import { canspotmon, Hallucination, newsym, native_newsym, show_reflection, display_glyph_number, restore_command_topline } from './display.js';
 import { LOADSYMS } from './symbols.js';
@@ -59,7 +59,7 @@ function objectView(obj) {
     const customType = ext.obj(obj);
     // Only an artifact a module defined: one of NetHack's own artifacts
     // (Excalibur, ...) has `artifact: null`, like an ordinary object.
-    const nativeName = OC_NAME[obj.otyp];
+    const nativeName = OC_NAME[obj.otyp], moduleArtifact = ext.artifact(obj);
     return {
         oid: obj.o_id,
         id: customType?.name ?? nativeName,
@@ -69,7 +69,7 @@ function objectView(obj) {
         material: MATERIAL_NAMES[ext.material(obj)],
         called: frameTextUtf8(obj.oextra?.oname) ?? null,
         eroded: obj.oeroded | 0,
-        artifact: ext.artifact(obj)?.id ?? null,
+        artifact: moduleArtifact?.id ?? null,
         locked: !!obj.olocked,
         broken: !!obj.obroken,
     };
@@ -104,7 +104,7 @@ const liveMonster = (mid) => liveMonsters().find((m) => m.m_id === mid);
 // Whether a monster is of a species the module `mod` defined.
 const isOwnSpecies = (mod, mon) => ext.mon(mon?.mnum)?.mods.has(mod.id);
 const canMoveMonster = (mon) => mon && !mon.wormno && !mon.mtrapped && mon !== game.u.usteed && mon !== game.u.ustuck;
-const onMap = (x, y) => {
+const mapSquareOrThrowTypeError = (x, y) => {
     throwTypeErrorUnless(isMapPair([x, y]), `(${x}, ${y}) off map`);
     return game.level.at(x, y);
 };
@@ -176,7 +176,9 @@ function levelNamed(mod, id, branchOnly) {
     const [, dnum, dlevel] = (!branchOnly && /^dungeon:(\d+):(\d+)$/.exec(id)) || [];
     const level = at >= 0 ? { dnum: game.sokoban_dnum, dlevel: levels.length - at }
         : { dnum: Number(dnum), dlevel: Number(dlevel) };
-    throwTypeErrorUnless(level.dlevel >= 1 && level.dlevel <= dunlevs_in_dungeon(level), `no level "${id}"`);
+    throwTypeErrorUnless(Number.isSafeInteger(level.dnum) && level.dnum >= 0 && level.dnum < (game._n_dgns ?? game.dungeons.length)
+        && Number.isSafeInteger(level.dlevel) && level.dlevel >= 1
+        && level.dlevel <= dunlevs_in_dungeon(level), `no level "${id}"`);
     return level;
 }
 const isMapPair = (at) => Array.isArray(at) && at.length === 2 && at.every(Number.isInteger) && NH.isok(...at);
@@ -388,7 +390,8 @@ function buildApi(mod) {
     api.yn = function yn(question) {
         restore_command_topline();
         // Modules ask again on repeat. Skip reading and recording queued replies.
-        return Cmd.yn_function(nativeText(question), 'yn', 'n', false);
+        const useQueuedReplies = false;
+        return Cmd.yn_function(nativeText(question), 'yn', 'n', useQueuedReplies);
     };
     api.hero = function hero(oid) {
         const { u } = game;
@@ -439,7 +442,7 @@ function buildApi(mod) {
         }
         if (!best) return false;
         const old = [mon.mx, mon.my];
-        placeMonsterWithoutWakingOrRng(mon, ...best);
+        placeMonsterWithoutWakingOrPRNG(mon, ...best);
         newsym(...old);
         newsym(...best);
         return true;
@@ -449,7 +452,7 @@ function buildApi(mod) {
         const mon = liveMonster(mid);
         if (!canMoveMonster(mon) || NH.u_at(x, y) || (x === mon.mx && y === mon.my)
             || !isMapPair([x, y]) || !goodpos(x, y, mon, 0)) return false;
-        await relocateWithApparentPositionRng(mon, x, y);
+        await relocateWithSetApparxyPRNG(mon, x, y);
         return true;
     };
     api.moveObject = async function moveObject(oid, x, y) {
@@ -478,10 +481,10 @@ function buildApi(mod) {
             [u.ux, u.uy] = from;
             if (!placed) return false;
         } else {
-            const typ = onMap(x, y).typ;
+            const typ = mapSquareOrThrowTypeError(x, y).typ;
             if ((!NH.ACCESSIBLE(typ) && !(isWater(typ) && ext.float_at(x, y))) || m_at(x, y)) return false;
         }
-        await teleportHeroWithRng(x, y, 0);
+        await teleportHeroWithPRNG(x, y, 0);
         return true;
     };
     // The hero goes to another level at the end of the command, as a level
@@ -503,7 +506,7 @@ function buildApi(mod) {
     };
 
     api.createObject = async function createObject(spec, x, y) {
-        if (x !== undefined) onMap(x, y);
+        if (x !== undefined) mapSquareOrThrowTypeError(x, y);
         const artifact = ext.types.artifacts[spec.artifact];
         throwTypeErrorUnless(spec.artifact === undefined || artifact?.object.id === spec.id, `bad artifact "${spec.artifact}"`);
         // API.md Section 5: allocate via mksobj() BEFORE checking exist_artifact
@@ -551,7 +554,8 @@ function buildApi(mod) {
         return true;
     };
     api.setLock = async function setLock(oid, lock, known) {
-        throwTypeErrorUnless(setLockStates.includes(lock) && [undefined, null, true, false].includes(known), `bad lock "${lock}"`);
+        if (!setLockStates.includes(lock) || ![undefined, null, true, false].includes(known))
+            throw new TypeError(`bad lock "${lock}"`);
         const obj = levelObject(oid)?.obj, type = ext.obj(obj);
         if (!type?.box || !type.mods.has(mod.id)) return false;
         obj.olocked = Number(lock === 'locked');
@@ -594,7 +598,7 @@ function buildApi(mod) {
     api.monster.create = async function create({ id, peaceful, tame, inventory = [] }, x, y) {
         const mndx = monster_named(id)?.mndx;
         throwTypeErrorUnless(ext.mon(mndx)?.mods.has(mod.id), `bad monster ${id}`);
-        onMap(x, y);
+        mapSquareOrThrowTypeError(x, y);
         throwTypeErrorUnless(Array.isArray(inventory), 'bad monster inventory');
         for (const spec of inventory) objectOtyp(spec);
         if (!goodpos(x, y, { data: Makemon.permonstTemplate(mndx), mnum: mndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
@@ -602,7 +606,7 @@ function buildApi(mod) {
         const mon = await Makemon.makemon(mndx, x, y, NH.NO_MINVENT | NH.MM_NOMSG | (peaceful === false ? NH.MM_ANGRY : 0));
         if (!mon) return null;
         if (tame === true) {
-            if (!await tamedog(mon, null, false)) { await removeMonsterWithInventoryResistanceRng(mon); return null; }
+            if (!await tamedog(mon, null, false)) { await removeWithInventoryResistancePRNG(mon); return null; }
         } else if (peaceful === true) {
             mon.mpeaceful = 1;
             Makemon.set_malign(mon);
@@ -643,7 +647,7 @@ function buildApi(mod) {
         const level = levelNamed(mod, levelId), mon = ownedMonster(mid);
         const migrating = chain(game.migrating_mons, 'nmon').find((m) => m.m_id === mid && isOwnSpecies(mod, m));
         if (!isMapPair([x, y]) || !(mon ?? migrating)) return false;
-        if (mon) await migrateMonsterExactZeroRng(mon, ledger_no(level), NH.MIGR_EXACT_XY, { x, y });
+        if (mon) await migrateMonsterExactZeroPRNG(mon, ledger_no(level), NH.MIGR_EXACT_XY, { x, y });
         else assign(migrating, { mux: level.dnum, muy: level.dlevel,
             mtrack: [{ x: NH.MIGR_EXACT_XY, y: migrating.mtrack[0].y }, { x, y }, ...migrating.mtrack.slice(2)] });
         return true;
@@ -673,13 +677,13 @@ function buildApi(mod) {
         const mon = ownedMonster(mid);
         if (!mon) return false;
         if (dropInventory === true) await relobj(mon, 1, false);
-        await removeMonsterWithInventoryResistanceRng(mon);
+        await removeWithInventoryResistancePRNG(mon);
         return true;
     };
 
     api.map = {};
     api.map.getmap = function getmap(x, y) {
-        const loc = onMap(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
+        const loc = mapSquareOrThrowTypeError(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
         for (const [k, bit] of entries(getmapFlagBits[typ] ?? {})) flags[k] = !!(bits & bit);
         if (typ === NH.DOOR) flags.nodoor = bits === NH.D_NODOOR;
         const stair = (typ === NH.STAIRS || typ === NH.LADDER) && Makemon.stairway_at(x, y);
@@ -691,14 +695,14 @@ function buildApi(mod) {
             edge: !!loc.edge, candig: !!loc.candig, has_trap: !!t_at(x, y), flags,
         };
     };
-    api.map.isLit = function isLit(x, y) { return !!onMap(x, y).lit || !!(game.viz_array[y][x] & NH.TEMP_LIT); };
+    api.map.isLit = function isLit(x, y) { return !!mapSquareOrThrowTypeError(x, y).lit || !!(game.viz_array[y][x] & NH.TEMP_LIT); };
     // Set, replace, or clear (text === null) the farlook/landmark description
     // of absolute (x, y) in game.level.mapdesc["x,y"], then redraw (0 RNG).
     // Readers: display.js show_glyph_cell()/map_landmark() (glyph and color),
     // cmd.js _do_look_lookat() (farlook text), and ext_permute.js (hides the
     // descriptions during a slide and shifts their keys on commit).
     api.map.setDescription = async function setDescription(x, y, text, color, glyph) {
-        onMap(x, y);
+        mapSquareOrThrowTypeError(x, y);
         throwTypeErrorUnless(text !== null || (color == null && glyph == null), 'bad clear');
         const all = (game.level.mapdesc ??= {}), key = mapdescKey(x, y);
         const next = text === null ? undefined : mapDescription(text, color, glyph);
@@ -712,7 +716,7 @@ function buildApi(mod) {
     // that holds anything, a square already of this kind, and (unless
     // opening a door) a square the hero or anything else obstructs.
     api.map.setStructure = async function setStructure(x, y, kind) {
-        const loc = onMap(x, y);
+        const loc = mapSquareOrThrowTypeError(x, y);
         const [typ, doormask] = mapKind(setStructureKinds, kind);
         const occupied = !!m_at(x, y) || !!game.level.levelObjects[x]?.[y];
         const here = NH.u_at(x, y);
@@ -723,14 +727,14 @@ function buildApi(mod) {
         const wall = (dx, dy) => NH.isok(x + dx, y + dy) && NH.IS_WALL(game.level.at(x + dx, y + dy).typ);
         setSquare(x, y, typ, doormask, typ === NH.HWALL
             || ((typ === NH.DOOR || typ === NH.SDOOR) && (wall(-1, 0) || wall(1, 0)) && !(wall(0, -1) && wall(0, 1))));
-        vision_recalc(0);
+        await vision_recalc(0);
         newsym(x, y);
         return true;
     };
     // Map a rectangle into the hero's memory, as premap_detect() maps a level.
     api.map.reveal = async function reveal(x1, y1, x2, y2) {
-        onMap(x1, y1);
-        onMap(x2, y2);
+        mapSquareOrThrowTypeError(x1, y1);
+        mapSquareOrThrowTypeError(x2, y2);
         throwTypeErrorUnless(x1 <= x2 && y1 <= y2, 'bad rect');
         premap_detect([x1, y1, x2, y2]);
         for (let x = x1; x <= x2; x++) for (let y = y1; y <= y2; y++)
@@ -740,20 +744,20 @@ function buildApi(mod) {
     // operation that can draw from the gameplay PRNG: NetHack's own water
     // handling runs for whoever and whatever is there.
     api.map.setTerrain = async function setTerrain(x, y, kind) {
-        const loc = onMap(x, y), typ = mapKind(setTerrainKinds, kind);
+        const loc = mapSquareOrThrowTypeError(x, y), typ = mapKind(setTerrainKinds, kind);
         if (!EDITABLE_TERRAIN.includes(loc.typ) || loc.typ === typ) return false;
         setSquare(x, y, typ, 0, 0);
         game.vision_full_recalc = 1;
-        if (typ !== NH.ROOM) await floodSquareWithWaterEffectsRng(x, y, typ, t_at(x, y), null);
+        if (typ !== NH.ROOM) await floodSquareWithWaterEffectsPRNG(x, y, typ, t_at(x, y), null);
         else if (NH.u_at(x, y)) await Cmd.pooleffects(false);
         else if (m_at(x, y)) await minliquid(m_at(x, y));
-        vision_recalc(0);
+        await vision_recalc(0);
         newsym(x, y);
         return true;
     };
     api.map.canSee = async function canSee(x, y) {
-        onMap(x, y);
-        if (game.vision_full_recalc) vision_recalc(0);
+        mapSquareOrThrowTypeError(x, y);
+        if (game.vision_full_recalc) await vision_recalc(0);
         return !!cansee(x, y);
     };
     // A reflection overlay: the target square shows whoever or whatever is on
@@ -761,8 +765,8 @@ function buildApi(mod) {
     // do.js goto_level() clears the overlays right after the `level_leave`
     // hooks; ext_host.js restore() rebuilds them from `level.reflectionState`.
     api.map.reflect = async function reflect(sourceX, sourceY, targetX, targetY) {
-        onMap(sourceX, sourceY);
-        onMap(targetX, targetY);
+        mapSquareOrThrowTypeError(sourceX, sourceY);
+        mapSquareOrThrowTypeError(targetX, targetY);
         game.ext.reflect[`${targetX},${targetY}`] = [sourceX, sourceY];
         const occupied = show_reflection(targetX, targetY, [sourceX, sourceY]);
         // The overlay was already checked; an empty source needs only the base.
@@ -771,7 +775,7 @@ function buildApi(mod) {
     };
     api.map.permuteRectangles = function permuteRectangles(rectangles, order, options) { return permute_rectangles(rectangles, order, options); };
     api.map.unreflect = async function unreflect(targetX, targetY) {
-        onMap(targetX, targetY);
+        mapSquareOrThrowTypeError(targetX, targetY);
         delete game.ext.reflect[`${targetX},${targetY}`];
         native_newsym(targetX, targetY);
         return true;
@@ -815,7 +819,7 @@ function buildApi(mod) {
     api.des.map_description = function map_description({ x, y, text, glyph, color }) {
         x += inBuilder() ? game.gx.xstart : 0;
         y += inBuilder() ? game.gy.ystart : 0;
-        onMap(x, y);
+        mapSquareOrThrowTypeError(x, y);
         const key = mapdescKey(x, y);
         if ((game.level.mapdesc ??= {})[key]) throw new Error(`map_description: ${key} exists`);
         game.level.mapdesc[key] = mapDescription(text, color, glyph);
@@ -845,37 +849,49 @@ function buildApi(mod) {
 
 export const ext_api = buildApi;
 
-// Every name a module may read: "step", "map", "map.reveal", ...
-function apiNames(members, prefix = '') {
-    return entries(members).flatMap(([name, member]) => (typeof member === 'function'
-        ? [prefix + name] : [prefix + name, ...apiNames(member, `${prefix}${name}.`)]));
-}
-const PROVIDED_NAMES = new Set(apiNames(buildApi({})));
-
 function missingApi(id, path) {
     throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`);
 }
 
-// Catch recognizable API references before install, including simple aliases.
-// A computed property can escape this scan. The guards in buildApi check the
-// actual name when code reads it.
-const API_GROUPS = 'des|map|monster|selection|state';
+// Catch recognizable references before install; dynamic names still use the API proxies.
+function lexApi(src) {
+    const token = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;
+    const stack = [], parens = [], out = [];
+    let prev = '', depth = 0, i = 0;
+    while (i < src.length) {
+        token.lastIndex = i;
+        let t = token.exec(src)[0];
+        if (t === '`' || t === '}' && stack.at(-1) === depth) {
+            // Consume template text up to its next expression or closing backtick.
+            t = /^[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/.exec(src.slice(i))[0];
+            if (t[0] === '}') stack.pop();
+            if (t.endsWith('${')) stack.push(depth);
+        } else if (t === '/' && (!/[\w$'")\]]$/.test(prev)
+            || /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/.test(prev)))
+            t = /^\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/.exec(src.slice(i))?.[0] || t;
+        i += t.length;
+        if (/^\s|^\/[/*]/.test(t)) continue;
+        if (t.length > 1 && !/^\w|^['"]\w+['"]$/.test(t)) t = t.endsWith('${') ? ';' : '0';
+        if (t === '{') depth++;
+        if (t === '}') depth--;
+        if (t === '(') parens.push(/^(if|while|for|with|switch|catch)$/.test(prev));
+        prev = t === ')' && parens.pop() ? ';' : t;
+        out.push(t);
+    }
+    return out;
+}
 export function check_api_uses({ id, files }) {
-    const requireProvided = (key, group) => {
-        const name = group ? `${group}.${key}` : key;
-        if (!PROVIDED_NAMES.has(name)) missingApi(id, `api.${name}`);
-    };
+    const provided = buildApi({ id });
     for (const [path, src] of entries(files)) {
         if (path === 'module.json' || typeof src !== 'string') continue;
-        const matches = pattern => src.matchAll(new RegExp(pattern.replaceAll('$G', API_GROUPS), 'g'));
-        for (const [, name] of matches('\\bapi\\.((?:(?:$G)\\.)?\\w+)')) requireProvided(name);
-        for (const [, grp, key] of matches('\\bapi(?:\\.($G))?\\[[\'"](\\w+)[\'"]\\]')) requireProvided(key, grp);
-        for (const [, list, grp] of matches('\\{([^{}]*)\\}\\s*=\\s*api(?:\\.($G))?(?![.\\w])'))
-            for (const item of list.split(',')) {
-                const key = item.trim().split(/[:=\s]/)[0];
-                if (/^\w+$/.test(key)) requireProvided(key, grp);
-            }
-        for (const [, alias, grp] of matches('\\b(?:const|let|var)\\s+(\\w+)\\s*=\\s*api(?:\\.($G))?(?![.\\w])'))
-            for (const [, op] of matches(`\\b${alias}\\.((?:(?:$G)\\.)?\\w+)`)) requireProvided(op, grp);
+        let code = lexApi(src).join(' ').replace(/\s*([.\[\]])\s*/g, '$1')
+            .replace(/\[['"](\w+)['"]\]/g, '.$1');
+        for (const [, alias, group] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g))
+            code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${group}`);
+        for (const [, list, group] of code.matchAll(/\{([^{}]*)\}\s*=\s*api((?:\.\w+)*)(?!\w)/g))
+            code += ' ' + list.split(',').map(item => `api${group}.${item.trim().split(/[:=\s]/)[0]}`).join(' ');
+        // Use the same property guards as runtime reads, stopping at API functions.
+        for (const [, name] of code.matchAll(/\bapi\.(\w[\w.]*)/g))
+            name.split('.').reduce((value, key) => typeof value === 'function' ? value : value[key], provided);
     }
 }

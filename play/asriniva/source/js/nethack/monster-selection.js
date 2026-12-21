@@ -7,7 +7,7 @@ import * as makemon from '../ported/makemon.js';
 import privateAbi from './makemon-private-abi.json' with { type: 'json' };
 import { zombie_form, undead_to_corpse, can_be_hatched, dead_species } from '../ported/mon.js';
 import { grownups, little_to_big, big_to_little } from '../ported/mondata.js';
-import { obj_no_longer_held } from '../ported/do.js';
+import actions from '../ported/do.js';
 import { set_tin_variety, tin_variety, tintxts } from '../ported/eat.js';
 import { assign_candy_wrapper } from '../ported/read.js';
 import { createRecordViews } from './record-views.js';
@@ -92,7 +92,7 @@ export function enableMonsterSelection(environment, layouts) {
         held.rngSource(line, caller);
         return services.rn2(n);
     };
-    environment.register('object-held-state', { obj_no_longer_held }, held, {
+    environment.register('object-held-state', { obj_no_longer_held: actions.obj_no_longer_held }, held, {
         prepareArgs: (_fn, args) => [record('struct obj', args[0])]
     });
     const food = base(layouts.eat, 'eat.c');

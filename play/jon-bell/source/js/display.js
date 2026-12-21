@@ -3550,12 +3550,12 @@ export async function flash_glyph_at(x, y, glyph, repeatcount) {
  * including for pets and mimics, with one display draw while hallucinating.
  * colorMon is the monster at the destination when reflecting elsewhere. */
 export function mon_to_glyph(mon, colorMon = mon) {
-    const hallu = _hallucinating_dsp(), raw = mon.data?.pmidx ?? mon.mnum ?? mon.mndx;
-    const modType = hallu ? undefined : ext.mon(raw);
-    const mndx = hallu ? random_monster() : (modType ? modType.like : raw);
-    const colorType = !hallu && ext.mon(colorMon?.data?.pmidx ?? colorMon?.mnum ?? colorMon?.mndx);
+    const hallucinating = _hallucinating_dsp(), raw = mon.data?.pmidx ?? mon.mnum ?? mon.mndx;
+    const modType = hallucinating ? undefined : ext.mon(raw);
+    const mndx = hallucinating ? random_monster() : (modType ? modType.like : raw);
+    const moduleMonsterColor = !hallucinating && ext.mon(colorMon?.data?.pmidx ?? colorMon?.mnum ?? colorMon?.mndx);
     const color = rogue_ibm_color() ? (mon.female ? NO_COLOR : CLR_YELLOW)
-        : ((colorType?.like === mndx ? colorType.mcolor : undefined) ?? MON_MCOLOR[mndx]);
+        : ((moduleMonsterColor?.like === mndx ? moduleMonsterColor.mcolor : undefined) ?? MON_MCOLOR[mndx]);
     return { ch: monster_symbol(MON_MLET[mndx]), color, decgfx: false,
              cls: GLYPHCLS_MON, attr: _wizmgender_attr(mon.female),
              glyph: mndx + (mon.female ? GLYPH_MON_FEM_OFF : GLYPH_MON_MALE_OFF) };
@@ -3788,7 +3788,8 @@ function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detect
             const _g = cmap_to_glyph_disp(_sym);
             if (_g) {
                 loc.remembered_glyph = { ch: _g.ch, color: _g.color, bwspec: _g.bwspec,
-                                         decgfx: _g.dec, cls: GLYPHCLS_CMAP, cmap: _sym };
+                                         decgfx: _g.dec, cls: GLYPHCLS_CMAP, cmap: _sym,
+                                         ...(_sym === S_ALTAR_C && { altarAlign: AM_NEUTRAL }) };
                 if (!sensed) {
                     show_glyph_cell(x, y, _g.ch, _g.color, _g.dec,
                                     _glyph_attr(loc.remembered_glyph),
@@ -4150,7 +4151,8 @@ export function show_reflection(x, y, [sx, sy]) {
         cell = { ch: hg.ch, color: rogue_ibm_color() ? (fem ? NO_COLOR : CLR_YELLOW) : hg.color, decgfx: false,
             cls: GLYPHCLS_MON, attr: _wizmgender_attr(fem), glyph: _monster_glyph_id(hg.mndx, fem, 'normal') };
     } else if (isHero || mon) {
-        cell = mon_to_glyph(mon || { ...game.youmonst, female: fem }, u_at(x, y) ? null : _m_at(x, y));
+        const isHeroSquare = u_at(x, y);
+        cell = mon_to_glyph(mon || { ...game.youmonst, female: fem }, isHeroSquare ? null : _m_at(x, y));
     } else if (obj) cell = _obj_to_glyph(obj);
     if (cell) {
         // Carry the selected identity into gbuf without rerolling hallucinations.
@@ -8988,6 +8990,13 @@ const _COND_SPELL = [
 let _fitMemo = null; /* repeated identical renders of one frame must not re-run the shrink state */
 stateRoot(() => [_dlvlField, _encSpace, _encCapLast, _fitMemo],
     saved => { [_dlvlField, _encSpace, _encCapLast, _fitMemo] = saved; });
+// Livesnap keeps tty shrink history; frame numbers are relative to the checkpoint.
+export function status_fit_state(saved) {
+    if (saved) {
+        [_dlvlField, _encSpace, _encCapLast, _fitMemo] = saved;
+        if (_dlvlField) _dlvlField.at += game._ff_last_input_frame | 0;
+    } else return [_dlvlField && { ..._dlvlField, at: _dlvlField.at - (game._ff_last_input_frame | 0) }, _encSpace, _encCapLast, _fitMemo];
+}
 export function fit_status_line_width(s, width = 79, tail = '') {
     _fitTail = tail;
     /* wintty.c:4591-4626,4995: fitting belongs to a status paint. A deferred

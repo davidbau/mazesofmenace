@@ -295,7 +295,7 @@ async function _expl_engulfer_msg(adtyp, olet) {
 export async function explode(x, y, type, dam, olet, expltype) {
     let i, j, damu = dam;
     let starting = true;
-    let visible = false, any_shield = false;
+    let blastVisibleToHero = false, any_shield = false;
     let uhurt = 0; /* 0=unhurt, 1=items damaged, 2=you and items damaged */
     let str = null, morphedFormName;
     let mtmp, mdef = null;
@@ -453,12 +453,12 @@ export async function explode(x, y, type, dam, olet, expltype) {
             else if (!mtmp)
                 unmap_invisible(xx, yy);
             if (cansee(xx, yy))
-                visible = true;
+                blastVisibleToHero = true;
             if ((explmask[i][j] & (EXPL_MON | EXPL_HERO)) !== 0)
                 any_shield = true;
         }
 
-    if (visible) {
+    if (blastVisibleToHero) {
         /* C explode.c:381-393 — start the explosion.  The DISP_BEAM run records
            every covered square and the DISP_END below newsym()s each one back;
            that erase pass is what repaints the exploded monster's square before

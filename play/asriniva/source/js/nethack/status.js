@@ -6,7 +6,7 @@ import { compileNativeFieldPlans } from './native/address-fields.js';
 import abi from './status-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
 import { createCTypes } from './c-types.js';
-import * as botl from '../ported/botl.js';
+import botl from '../ported/botl.js';
 import { initializeBotl, callBotl } from './bindings/botl.js';
 import windowAbi from './window-abi.json' with { type: 'json' };
 const descriptorScalar = d => d.t ? {

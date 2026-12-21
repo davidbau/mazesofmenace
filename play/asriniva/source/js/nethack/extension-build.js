@@ -2,6 +2,11 @@ import { setMapDescription } from './map-descriptions.js';
 
 const desNames = ['door','engraving','exclusion','feature','ladder','level_flags','level_init','levregion',
     'map','map_description','monster','non_diggable','non_passwall','object','region','stair','teleport_region','terrain','trap'];
+const entityMethod = name => name === 'object' || name === 'monster';
+// Gameplay installs the three callback methods after the simple des operations.
+// Trap and map descriptions have their own runtime actions.
+const placements = ['object','monster','region'];
+const runtimeNames = desNames.filter(name => name !== 'trap' && name !== 'map_description' && !placements.includes(name)).concat(placements);
 const selections = new WeakMap();
 function luaArgument(value) {
     if (selections.has(value)) return '(...)';
@@ -46,11 +51,18 @@ function roomView(env,ptr,getTypeName) {
         lit:!!r.rlit, irregular:!!r.irregular, needjoining:!!r.needjoining, type:env.memory.readString(getTypeName())};
 }
 
-function qualifyEntity(installed,name,values,label = name) {
-    if (!values[0]?.id?.includes(':')) return;
-    const type = 'mod:' + values[0].id;
-    if (!installed.baseKey(name,type)) throw Error(label + ': unknown ' + type);
-    values[0] = {...values[0],id:type};
+function prepareContents(installed,name,values,label = name) {
+    if (!placements.includes(name)) return;
+    if (entityMethod(name) && values[0]?.id?.includes(':')) {
+        const type = 'mod:' + values[0].id;
+        if (!installed.baseKey(name,type)) throw Error(label + ': unknown ' + type);
+        values[0] = {...values[0],id:type};
+    }
+    const field = name === 'monster' ? 'inventory' : 'contents';
+    const callback = values[0]?.[field];
+    if (typeof callback !== 'function') return;
+    values[0] = {...values[0],[field]:true};
+    return callback;
 }
 
 function placeWithContents(env,L,op,label,onClose) {
@@ -65,7 +77,7 @@ function placeWithContents(env,L,op,label,onClose) {
         close = release;
         return true;
     };
-    try { executeLua(env,L,op.source,label); }
+    try { executeLua(env,L,op.source,label,op); }
     finally { env.builderInventoryMerge = priorMerge; env.builderEntity = priorEntity; env.deferBuilderClose = priorClose; }
     if (op.hasContents) onClose(close);
     if (op.name === 'region') return room;
@@ -91,25 +103,16 @@ export function runtimeDes(env,G,op) {
         env.services.memset(coder,0,size);
         try {
             [gc.coder,gx.xstart,gx.xsize,gy.ystart,gy.ysize] = [coder,0,80,0,21];
-            if (op.name === 'object' || op.name === 'monster') {
-                let close = false;
-                const entity = placeWithContents(env,L,op,op.name,release => { close = !!release; });
-                return {entity,close};
-            }
-            if (op.hasContents) {
-                let created;
-                const prior = env.deferBuilderClose;
-                env.deferBuilderClose = (_,ptr,getTypeName) => {
-                    if (!ptr) return false;
-                    created = {index:G.svn.nroom-1, room:roomView(env,ptr,getTypeName)};
-                    // The temporary coder ends here. Register doors after JS has placed the contents.
-                    return true;
-                };
-                try { executeLua(env,L,op.source,op.name,op); }
-                finally { env.deferBuilderClose = prior; }
-                return created;
-            }
-            return executeLua(env,L,op.source,op.name,op);
+            if (!entityMethod(op.name) && !op.hasContents)
+                return executeLua(env,L,op.source,op.name,op);
+            // This coder expires before a JS callback can finish. Journal a portable
+            // close operation so a prompt retry also registers the completed room's doors.
+            let close;
+            const entity = placeWithContents(env,L,op,op.name,release => {
+                if (release) close = op.name === 'region'
+                    ? {name:'finishRegion',index:G.svn.nroom-1} : {name:'finishEntity',kind:op.name};
+            });
+            return {entity,close};
         } finally {
             [gc.coder,gx.xstart,gx.xsize,gy.ystart,gy.ysize] = saved;
         }
@@ -129,35 +132,22 @@ function makeArea(bounds,apply) {
 }
 
 export function runtimeMapBuilderApi(apply,env) {
-    const place = name => async (...values) => {
-        qualifyEntity(env.extensions.installed,name,values);
-        const field = name === 'monster' ? 'inventory' : 'contents', callback = values[0]?.[field];
-        const hasContents = typeof callback === 'function';
-        if (hasContents) values[0] = {...values[0],[field]:true};
-        const {entity,close} = await apply({...desOperation(name,values),hasContents});
-        try {
-            if (hasContents && entity) await callback(entity);
-            return entity;
-        } finally {
-            if (close) await apply({name:'finishEntity',kind:name});
-        }
-    };
-    return {
-        des:{...Object.fromEntries(['door','engraving','exclusion','feature','ladder','level_flags','level_init','levregion','map','non_diggable','non_passwall','stair','teleport_region','terrain'].map(name=>
-            [name,async (...values)=>apply(desOperation(name,values))])),
-            object:place('object'), monster:place('monster'),
-            async region(...values) {
-                const callback = values[0]?.contents;
-                if (typeof callback !== 'function') return apply(desOperation('region',values));
-                values[0] = {...values[0],contents:true};
-                const created = await apply({...desOperation('region',values),hasContents:true});
-                if (created) {
-                    try { await callback(created.room); }
-                    finally { await apply({name:'finishRegion',index:created.index}); }
-                }
-            }},
-        area:(...bounds)=>makeArea(bounds,apply)
-    };
+    const des = {};
+    for (const name of runtimeNames) {
+        des[name] = async (...values) => {
+            const callback = prepareContents(env.extensions.installed,name,values);
+            const op = desOperation(name,values);
+            if (!callback && !entityMethod(name)) return apply(op);
+            const {entity,close} = await apply({...op,hasContents:!!callback});
+            try {
+                if (callback && entity) await callback(entity);
+                if (name !== 'region') return entity;
+            } finally {
+                if (close) await apply(close);
+            }
+        };
+    }
+    return {des,area:(...bounds)=>makeArea(bounds,apply)};
 }
 
 export function runtimeTrap(env,G,...args) {
@@ -186,7 +176,7 @@ export function buildExtensionLevel(env, L, filename, installed, moduleId, level
             setMapDescription(env,{x:x + (room?.lx ?? G.gx.xstart), y:y + (room?.ly ?? G.gy.ystart), ...rest});
             return;
         }
-        if (op.name !== 'object' && op.name !== 'monster' && !op.hasContents) return executeLua(env,L,op.source,filename,op);
+        if (!entityMethod(op.name) && !op.hasContents) return executeLua(env,L,op.source,filename,op);
         return placeWithContents(env,L,op,filename,close => closeContents.push(close));
     }
     async function execute(entry, history) {
@@ -205,7 +195,8 @@ export function buildExtensionLevel(env, L, filename, installed, moduleId, level
                 } catch (error) { history?.discard(); throw error; }
             });
         } finally { history?.end(entry); }
-        return {ops,state:installed.exportState()};
+        // As with gameplay effects, retain private arguments for later replay.
+        return {ops:structuredClone(ops),state:installed.exportState()};
     }
     function replay(entry) {
         for (const op of entry.ops) apply(op);
@@ -221,11 +212,8 @@ function runBuilder(filename, installed, moduleId, level, record) {
             const {x, y, ...rest} = values[0];
             return record({name, spec:{x, y, text:rest.text, glyph:rest.glyph, color:rest.color}});
         }
-        if (name === 'object' || name === 'monster') qualifyEntity(installed,name,values,filename);
-        const field = name === 'object' || name === 'region' ? 'contents' : name === 'monster' ? 'inventory' : undefined;
-        const callback = field && values[0]?.[field];
-        if (typeof callback !== 'function') return record(desOperation(name,values));
-        values[0] = {...values[0],[field]:true};
+        const callback = prepareContents(installed,name,values,filename);
+        if (!callback) return record(desOperation(name,values));
         const entity = record({...desOperation(name,values),hasContents:true});
         return (async () => {
             try {

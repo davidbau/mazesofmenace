@@ -37,7 +37,6 @@ import * as sys from '../ported/sys.js';
 import { enableAddressPort } from './address-ports.js';
 import { enableSerialization } from './serialization.js';
 import { createNativeTrackBindings } from './native/track-state.js';
-import { isok } from '../ported/cmd.js';
 import { createLibraryBindings } from '../c-runtime/library-bindings.js';
 import { filesUnder, captureGameFiles, restoreGameFiles } from './game-files.js';
 import { shouldPersistGameFile } from '../wasm-replay-support.js';

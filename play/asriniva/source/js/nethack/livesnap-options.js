@@ -140,6 +140,10 @@ export function menuToggles(env,{commandContext,history}) {
     if (repeat?.length===1 && repeat[0].command==='options') messages=true;
     // Closing a menu clears redraw requests even if no option changed.
     if (!toggles && repeat?.some(({command})=>command==='options'||command==='optionsfull')) toggles={};
+    if (toggles) {
+        display.backgroundColors=toggles.bgcolors;
+        display.pendingRedraw=display.pendingGlyphReset=false;
+    }
     return {toggles,messages,parsed,ambiguous,display};
 }
 
@@ -150,14 +154,14 @@ export function conditionRows(env,botl) {
 }
 
 export const mapOptionFields = {
-    guiColor:'wc2_guicolor', wrapText:'wc2_wraptext', asciiMap:'wc_ascii_map', tiledMap:'wc_tiled_map'
+    backgroundColors:'bgcolors', guiColor:'wc2_guicolor', wrapText:'wc2_wraptext', asciiMap:'wc_ascii_map', tiledMap:'wc_tiled_map'
 };
 function booleanOptions(flags,fields) {
     return Object.fromEntries(Object.entries(fields).map(([name,field]) => [name,Boolean(flags[field])]));
 }
 export function readMapOptionState(env) {
     const G=env.globals, options=G.go, flags=G.iflags;
-    return {backgroundColors:Boolean(flags.bgcolors), ...booleanOptions(flags,mapOptionFields),
+    return {...booleanOptions(flags,mapOptionFields),
         pendingRedraw:Boolean(options.opt_need_redraw), pendingGlyphReset:Boolean(options.opt_need_glyph_reset)};
 }
 export const wizardOptionFields = Object.fromEntries(scalarFields(`debug_hunger debug_mongen debug_overwrite_stairs

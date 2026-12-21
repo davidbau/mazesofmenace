@@ -51,12 +51,12 @@ export function stateShared(...objects) {
 //   - mockStorage is owned by the host and rolled back via phase2-adapter.mjs's journal
 //   - luacore / luathemes are Lua VMs whose closures bind their environment and cannot
 //     be graph-cloned (Lua gameplay state lives in `game` / nhlua.js stateRoots).
-function startPass(live = false) {
+function startPass(restoringWritableState = false) {
     for (const [entry, { ledger }] of immutableSnapshots)
         if ((game.levelStore && Map.prototype.get.call(game.levelStore, ledger)) !== entry
             || entry.level === game.level) prepareLevelForCopyOnWrite(entry);
     const copies = new Map();
-    copies._liveTree = live;
+    copies._liveTree = restoringWritableState;
     for (const handle of [game.mockStorage, game.gl?.luacore, ...Object.values(game.gl?.luathemes ?? {})])
         if (handle) copies.set(handle, handle);
     return copies;

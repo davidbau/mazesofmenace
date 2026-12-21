@@ -88,15 +88,8 @@ const AUTOPICKUP_EXCEPTION = fields({
     pattern: ["", pattern],
     action: ["grab", choice(["always pick up","never pick up"], [true, false])]
 });
-// Preserve the existing interpretation of saved tty rules. If that parser
-// rejects a rule, try the GNU syntax accepted at launch (e.g. x{256}).
-// Preflight and installation must agree, including on invalid patterns.
-export const compileRulePattern = (p, ctx) => {
-    if (!ctx.referenceGnuErePatterns && p) {
-        try { return regcomp(p, false); } catch {}
-    }
-    return regcomp(p);
-};
+// Launch, preflight and restore all use GNU ERE, independent of tty state.
+export const compileRulePattern = p => regcomp(p);
 // Reserve the native type and regex slots in their original order.
 const messageRule = record({
     pattern: ["", pattern],

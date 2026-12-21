@@ -856,6 +856,7 @@ export async function doquit() {
             u.usleep = 0;
         }
         if (abandon_tutorial) {
+            await (await import('./options.js')).rcfile_mention_decor();
             const { schedule_goto } = await import('./do.js');
             const { UTOTYPE_ATSTAIRS } = await import('./const.js');
             schedule_goto(u.ucamefrom, UTOTYPE_ATSTAIRS, 'Resuming regular play.', null);
@@ -1748,7 +1749,7 @@ import {
 import { Is_container as is_container_otyp } from './mkobj.js';
 
 // hack.h:484-495 death codes end.js did not already name.
-const CHOKING = 1, POISONING = 2, STARVING = 3, DROWNING = 4, BURNING = 5;
+const CHOKING = 1, STARVING = 3, BURNING = 5;
 const STONING = 8, TURNED_SLIME = 9, TRICKED = 12;
 // hack.h:602-604 killer.format.
 const KILLED_BY_AN = 0, KILLED_BY = 1, NO_KILLER_PREFIX = 2;

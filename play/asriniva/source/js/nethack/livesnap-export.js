@@ -12,7 +12,7 @@ import { refId, entityLink, snap, readRng } from './livesnap-state.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
-import { menuToggles, readCrashOptions, readMapOptionState, readOptions, readWizardOptions, mapOptionFields } from './livesnap-options.js';
+import { menuToggles, readCrashOptions, readMapOptionState, readOptions, readWizardOptions } from './livesnap-options.js';
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
 const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
@@ -115,20 +115,14 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     }
     overrides(snap.crashOptions,readCrashOptions,env.configuredCrashOptions);
     if (f.debug) overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
+    // Only the terminal consumes these settings. Menu confirmations can expire.
     if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
-        extensions[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
-    if(env.configuredMapOptions){
+        (presentation.extensions??={})[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
+    const initial=env.configuredMapOptions;
+    if(initial){
         const state=readMapOptionState(env);
-        const initial=env.configuredMapOptions;
-        // Omit flags recoverable from the launch config and retained toggle messages.
-        for (const name of Object.keys(mapOptionFields))
-            if (state[name]===(display[name] ?? initial[name])) delete state[name];
-        // Both option menus clear redraw requests before use. Only a bound toggle can consume them first.
-        const pending=state.pendingRedraw || state.pendingGlyphReset;
-        if (Object.keys(state).length>3 || state.backgroundColors!==(toggles?.bgcolors ?? initial.backgroundColors)
-            || (toggles ? pending : (pending || extensions[snap.covered]
-                || global.gameplayFlags.commandBindings?.some(b=>b.command.startsWith('toggle(')))
-                && Object.keys(state).some(k=>state[k]!==initial[k]))) extensions[snap.mapOptions]=state;
+        if (Object.keys(state).some(name=>state[name] !== (display[name] ?? initial[name])))
+            (presentation.extensions??={})[snap.mapOptions]=state;
     }
     include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks.sort()});
     const suspension=transferTutorialSuspension(env,undefined,data);

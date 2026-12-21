@@ -4258,7 +4258,8 @@ export async function trapeffect_hole_mon(mtmp, trap, trflags) {
     const u = game.u;
     const in_sight = canseemon(mtmp) || (mtmp === u?.usteed);
     const forcetrap = ((trflags & FORCETRAP) !== 0);
-    const sokoban = In_sokoban(u?.uz);
+    /* C trap.c:2031 — `Sokoban` is svl.level.flags.sokoban_rules (rm.h:538). */
+    const sokoban = !!(game.level?.flags?.sokoban_rules ?? game.sokoban);
     const inescapable = (forcetrap || (sokoban && !trap.madeby_u));
 
     if (!Can_fall_thru(u?.uz)) {
@@ -5167,7 +5168,8 @@ export async function mintrap(mtmp, mintrapflags) {
         }
         if (mtmp === game.u?.usteed) {
             ; /* true when called from dotrap, inescapable is not an option */
-        } else if (In_sokoban(game.u?.uz) && (is_pit(tt) || is_hole(tt)) && !trap.madeby_u) {
+        } else if ((game.level?.flags?.sokoban_rules ?? game.sokoban) /* C trap.c:3805 `Sokoban` */
+                   && (is_pit(tt) || is_hole(tt)) && !trap.madeby_u) {
             ; /* nothing here, the trap effects will handle messaging */
         } else if (!forcetrap) {
             if (floor_trigger(tt) && check_in_air(mtmp, mintrapflags)) {

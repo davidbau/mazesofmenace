@@ -28,7 +28,8 @@ export const createSession = (config, context = {}) =>
 // launch settings must match (config.historyLimit is never saved).
 export async function importLivesnap(record, config = record?.config, context = {}) {
     (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
-    return openSession(config, context, record);
+    const { session, observation } = await openSession(config, context, record);
+    return { session, observation: { ...observation, rng: [], animationFrames: [] } };
 }
 
 async function openSession(config, context, record = null) {
@@ -247,6 +248,8 @@ class Session {
             const screen = finishImport();
             const screens = this.nhGame._screens;
             if (screen !== undefined) screens[screens.length - 1] = screen.replace(/[\x80-\xff]/g, '\x1b[1C');
+            if (game._rawCursorFrozen)
+                this.nhGame._cursors[this.nhGame._cursors.length - 1] = game._rawCursorFrozen.slice();
             this.rngSeen = getRngLog().length;
         };
         this.building = false;

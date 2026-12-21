@@ -10,7 +10,7 @@ export function createNativeBotl(C){
 
 function get_strength_str()
 {
-    
+
 const buf = C.staticBuffer("get_strength_str_buf", 32);
     let st = C.ACURR(C.A_STR);
 
@@ -38,7 +38,7 @@ function check_gold_symbol()
 
 function do_statusline1()
 {
-    
+
 const newbot1 = C.staticBuffer("do_statusline1_newbot1", C.BUFSZ);
     let nb;
     let i, j;
@@ -921,33 +921,33 @@ function bot_via_windowport()
     if (C.condtests[C.bl_woundedl].enabled) C.condtests[C.bl_woundedl].test = (C.Wounded_legs) ? 1 : 0;
 
     if (C.gm.multi < 0) {
-        {                                                        
-    let clear_cache = 0, refresh_cache = 0;     
-                                                            
-    if (C.gm.multi < 0) {                                     
-        if (C.gn.nomovemsg || C.gm.multi_reason) {              
-            if (C.cache_nomovemsg != C.gn.nomovemsg)            
-                refresh_cache = 1;                       
-            if (C.cache_multi_reason != C.gm.multi_reason)      
-                refresh_cache = 1;                       
-        } else {                                            
-            clear_cache = 1;                             
-        }                                                   
-    } else {                                                
-        clear_cache = 1;                                 
-    }                                                       
-    if (clear_cache) {                                      
-        C.cache_nomovemsg =  0;                 
-        C.cache_multi_reason =  0;              
-    }                                                       
-    if (refresh_cache) {                                    
-        C.cache_nomovemsg = C.gn.nomovemsg;                     
-        C.cache_multi_reason = C.gm.multi_reason;               
-    }                                                       
-    if (clear_cache || refresh_cache) {                     
-        C.cache_reslt[0] = C.cache_avail[0] = 0;            
-        C.cache_reslt[1] = C.cache_avail[1] = 0;            
-    }                                                       
+        {
+    let clear_cache = 0, refresh_cache = 0;
+
+    if (C.gm.multi < 0) {
+        if (C.gn.nomovemsg || C.gm.multi_reason) {
+            if (C.cache_nomovemsg != C.gn.nomovemsg)
+                refresh_cache = 1;
+            if (C.cache_multi_reason != C.gm.multi_reason)
+                refresh_cache = 1;
+        } else {
+            clear_cache = 1;
+        }
+    } else {
+        clear_cache = 1;
+    }
+    if (clear_cache) {
+        C.cache_nomovemsg =  0;
+        C.cache_multi_reason =  0;
+    }
+    if (refresh_cache) {
+        C.cache_nomovemsg = C.gn.nomovemsg;
+        C.cache_multi_reason = C.gm.multi_reason;
+    }
+    if (clear_cache || refresh_cache) {
+        C.cache_reslt[0] = C.cache_avail[0] = 0;
+        C.cache_reslt[1] = C.cache_avail[1] = 0;
+    }
 }
         if ((+!!((+!!(C.condtests[C.bl_unconsc].enabled
             && C.cache_nomovemsg)) && !C.cache_avail[0]))) {
@@ -2325,7 +2325,7 @@ function has_ltgt_percentnumber(str)
 function splitsubfields(str, sfarr, maxsf)
 {
 const MAX_SUBFIELDS = 16;
-    
+
 const subfields = C.staticPointerArray("splitsubfields_subfields", MAX_SUBFIELDS);
     let st = C.charPointer(0);
     let sf = 0;
@@ -2770,7 +2770,7 @@ function query_conditions()
 
 function conditionbitmask2str(ul)
 {
-    
+
 const buf = C.staticBuffer("conditionbitmask2str_buf", C.BUFSZ);
     let i;
     let first = 1;
@@ -3198,7 +3198,7 @@ function status_hilite_linestr_gather()
 
 function status_hilite2str(hl)
 {
-    
+
 const buf = C.staticBuffer("status_hilite2str_buf", C.BUFSZ);
     let clr = C.NO_COLOR, attr = C.ATR_NONE;
     const behavebuf = C.charArray(C.BUFSZ, "status_hilite2str:automatic:0");

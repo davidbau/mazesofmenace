@@ -35,7 +35,8 @@ export function createCmdEnvironment(services,layout,namespace) {
         if(dispatch?.owner===services.nativeOwner&&typeof dispatch?.bind==='function')return dispatch.bind(field,prototype);
         return (fn,...args)=>services['call'+i](fn,...args);
     };
-    if(services.nativeOwner){env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
+    env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
+    if(services.nativeOwner){
         const commandFunctions=services.nativeCommandFunctions;
         if(commandFunctions?.owner===services.nativeOwner&&typeof commandFunctions?.view==='function'){
             let index=0;for(const [kind,row]of Object.entries(schema.schema))for(const field of row.fields){
@@ -44,7 +45,7 @@ export function createCmdEnvironment(services,layout,namespace) {
                 }index++;
             }
         }
-        env.nativeNamespace=createNativeAddressNamespace(env);}
+        env.nativeNamespace=createNativeAddressNamespace(env,namespace);}
     return env;
 }
 // Runtime scope only: no source CMD algorithm or data.

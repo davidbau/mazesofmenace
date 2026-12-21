@@ -68,6 +68,46 @@ const HOOK_STOP_RULES = {
     ...hookGroup(OBSERVATION_HOOKS, () => false),
 };
 
+// Import and install the enabled modules, in listing order, once the
+// selection is final.  Nothing here draws a random number.  A module that
+// cannot be loaded refuses the game.
+export async function load() {
+    resetModules();
+    for (const id of game.ext.enabled)
+        if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
+    for (const listed of enabled()) {
+        try {
+            const { ext_api, check_api_uses } = await import('./ext_api.js');
+            check_api_uses(listed);
+            const mod = { ...await import(module_entry_url(listed.files, listed.entry)), ...listed, listeners: {} };
+            if (typeof mod.install !== 'function') invalid('no install(api)');
+            if (mod.definition) check_definition(mod);
+            for (const [name, build] of entries(mod.levels ?? {}))
+                if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
+            // Seed state and push to `loaded` before install(api) so install can
+            // call api.state.set() and api.on() synchronously.
+            game.ext.state[mod.id] = { __host_enabled: true };
+            loaded.push(mod);
+            if (!branchMod && mod.definition) branchMod = mod;
+            mod.api = ext_api(mod);
+            mod.install(mod.api);
+            if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
+            for (const { title, text } of mod.notices ?? [])
+                if (!MODULE_JSON.name(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
+                    invalid(`bad notice "${title}"`);
+        } catch (error) {
+            throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
+        }
+    }
+    // Build all custom types once every enabled module's install(api) has run
+    // (API.md Section 2); if no modules loaded after a prior modded game, reset.
+    if (loaded.length || typesBuilt) {
+        const { ext_build_types } = await import('./ext_types.js');
+        try { ext_build_types(loaded); } catch (error) { throw new ExtensionError(`extension: ${error.message}`); }
+        typesBuilt = loaded.length > 0;
+    }
+}
+
 export function listen(mod, event, listener) {
     if (!HOOK_STOP_RULES[event] || typeof listener !== 'function') throw new TypeError(`api.on: no event ${event}`);
     (mod.listeners[event] ??= []).push(listener);
@@ -290,46 +330,6 @@ function module_entry_url(files, entry) {
     if (key !== cachedModule?.key)
         cachedModule = { key, url: module_url(files, entry) };
     return cachedModule.url;
-}
-
-// Import and install the enabled modules, in listing order, once the
-// selection is final.  Nothing here draws a random number.  A module that
-// cannot be loaded refuses the game.
-export async function load() {
-    resetModules();
-    for (const id of game.ext.enabled)
-        if (!find_listed(id)) throw new ExtensionError(`extension ${id}: not configured`);
-    for (const listed of enabled()) {
-        try {
-            const { ext_api, check_api_uses } = await import('./ext_api.js');
-            check_api_uses(listed);
-            const mod = { ...await import(module_entry_url(listed.files, listed.entry)), ...listed, listeners: {} };
-            if (typeof mod.install !== 'function') invalid('no install(api)');
-            if (mod.definition) check_definition(mod);
-            for (const [name, build] of entries(mod.levels ?? {}))
-                if (!/^[\w-]{1,31}$/.test(name) || typeof build !== 'function') invalid(`bad level "${name}"`);
-            // Seed state and push to `loaded` before install(api) so install can
-            // call api.state.set() and api.on() synchronously.
-            game.ext.state[mod.id] = { __host_enabled: true };
-            loaded.push(mod);
-            if (!branchMod && mod.definition) branchMod = mod;
-            mod.api = ext_api(mod);
-            mod.install(mod.api);
-            if (mod.notices !== undefined && !isArray(mod.notices)) invalid('bad notices');
-            for (const { title, text } of mod.notices ?? [])
-                if (!MODULE_JSON.name(title) || !isString(/^([ -~]{0,79}(\n|$))*$/)(text))
-                    invalid(`bad notice "${title}"`);
-        } catch (error) {
-            throw error instanceof ExtensionError ? error : new ExtensionError(`extension ${listed.id}: ${error.message}`);
-        }
-    }
-    // Build all custom types once every enabled module's install(api) has run
-    // (API.md Section 2); if no modules loaded after a prior modded game, reset.
-    if (loaded.length || typesBuilt) {
-        const { ext_build_types } = await import('./ext_types.js');
-        try { ext_build_types(loaded); } catch (error) { throw new ExtensionError(`extension: ${error.message}`); }
-        typesBuilt = loaded.length > 0;
-    }
 }
 
 // ── The replaced branch ───────────────────────────────────────────────────

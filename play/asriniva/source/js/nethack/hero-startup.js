@@ -45,7 +45,8 @@ import { hidden_gold } from '../ported/vault.js';
 import { hu_stat } from '../ported/eat.js';
 import { enableEating } from './eat.js';
 import { upgradeArtifact } from './artifact.js';
-import { max_rank_sz } from '../ported/botl.js';
+import botl from '../ported/botl.js';
+const { max_rank_sz } = botl;
 import { init_artifacts, hack_artifacts } from '../ported/artifact.js';
 export function enableHeroStartup(environment, layouts, creation, inventory) {
     const { services, ctypes, memory, transport } = environment, { views, context } = creation;

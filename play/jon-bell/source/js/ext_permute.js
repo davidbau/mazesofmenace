@@ -17,6 +17,31 @@ import { _engr_map, refile_engr_at } from './mklev.js';
 
 export { chain };
 
+// The structures that must move as one: each as the list of its squares.
+// Expand bounds here so the same split check covers boxes and linked entities.
+function* structures() {
+    const { level } = game;
+    for (const room of level.rooms ?? [])
+        if (room?.hx >= 0) yield ['split_room', box_cells(room)];
+    for (const region of [game.updest, game.dndest]) {
+        if (region?.lx) yield ['split_arrival', box_cells(region)];
+        if (region?.nlx) yield ['split_arrival', box_cells(region, 'n')];
+    }
+    for (const trap of level.traps ?? []) {
+        const ends = trapEndpoints(trap);
+        if (ends.length) yield ['split_trap', [[trap.tx, trap.ty], ...ends.map((end) => [end.x, end.y])]];
+        const joined = [0, 1, 2, 3, 4, 5, 6, 7].filter((dir) => NH.is_pit(trap.ttyp) && (trap.conjoined & (1 << dir)));
+        if (joined.length) yield ['split_pit', [[trap.tx, trap.ty], ...joined.map((dir) => [trap.tx + NH.xdir[dir], trap.ty + NH.ydir[dir]])]];
+    }
+    for (const worm of chain(game.fmon, 'nmon'))
+        if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...Worm.worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
+    for (let x = 1; x < NH.COLNO; x++) for (let y = 0; y < NH.ROWNO; y++) {
+        const loc = level.at(x, y);
+        if (NH.IS_DRAWBRIDGE(loc.typ))
+            yield ['split_drawbridge', [[x, y], add_xy([x, y], PORTCULLIS[loc.drawbridgemask & NH.DB_DIR])]];
+    }
+}
+
 export async function permute_rectangles(rectangles, order, options = {}) {
     if (!Object.keys(options).length) options = { animationStep: 1 };
     check_arguments(rectangles, order, options);
@@ -145,30 +170,6 @@ function check_arguments(rectangles, order, options) {
 
 const trapEndpoints = t => [t.launch, t.launch2, t.teledest].filter(end => end?.x > 0);
 
-// The structures that must move as one: each as the list of its squares.
-// Expand bounds here so the same split check covers boxes and linked entities.
-function* structures() {
-    const { level } = game;
-    for (const room of level.rooms ?? [])
-        if (room?.hx >= 0) yield ['split_room', box_cells(room)];
-    for (const region of [game.updest, game.dndest]) {
-        if (region?.lx) yield ['split_arrival', box_cells(region)];
-        if (region?.nlx) yield ['split_arrival', box_cells(region, 'n')];
-    }
-    for (const trap of level.traps ?? []) {
-        const ends = trapEndpoints(trap);
-        if (ends.length) yield ['split_trap', [[trap.tx, trap.ty], ...ends.map((end) => [end.x, end.y])]];
-        const joined = [0, 1, 2, 3, 4, 5, 6, 7].filter((dir) => NH.is_pit(trap.ttyp) && (trap.conjoined & (1 << dir)));
-        if (joined.length) yield ['split_pit', [[trap.tx, trap.ty], ...joined.map((dir) => [trap.tx + NH.xdir[dir], trap.ty + NH.ydir[dir]])]];
-    }
-    for (const worm of chain(game.fmon, 'nmon'))
-        if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...Worm.worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
-    for (let x = 1; x < NH.COLNO; x++) for (let y = 0; y < NH.ROWNO; y++) {
-        const loc = level.at(x, y);
-        if (NH.IS_DRAWBRIDGE(loc.typ))
-            yield ['split_drawbridge', [[x, y], add_xy([x, y], PORTCULLIS[loc.drawbridgemask & NH.DB_DIR])]];
-    }
-}
 // Where a drawbridge's portcullis stands, by the bridge's direction (DB_NORTH, DB_SOUTH, DB_EAST, DB_WEST).
 const PORTCULLIS = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 // The displayed cell of a square, as show_glyph_cell() takes it back.

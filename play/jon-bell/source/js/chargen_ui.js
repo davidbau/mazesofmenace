@@ -81,7 +81,8 @@ const COPYRIGHT_BANNER_B = 'By Stichting Mathematisch Centrum and M. Stephenson.
 const COPYRIGHT_BANNER_C = `Version 5.0.1-0 ${PORT_ID} Work-in-progress, built May  2 2026 12:00:00.`;
 const COPYRIGHT_BANNER_D = 'See license for details.';
 
-const SHALL_I_PICK_PROMPT = "Shall I pick character's race, role, gender and alignment for you? [ynaq]";
+const PICK_CHARACTER_CHOICES = '[ynaq]';
+const SHALL_I_PICK_PROMPT = `Shall I pick character's race, role, gender and alignment for you? ${PICK_CHARACTER_CHOICES}`;
 
 const BANNER_INDENT = 9;
 const ASKNAME_ROW = 12;
@@ -348,7 +349,7 @@ function buildPickPrompt(st) {
     root += root.endsWith('s') && !root.endsWith('Priest/Priestess') ? "'" : "'s";
     const attrs = Object.keys(missing).filter(key => missing[key]);
     const tail = attrs.length > 1 ? attrs.slice(0, -1).join(', ') + ' and ' + attrs.at(-1) : attrs.join('');
-    return root + (tail ? ' ' + tail : '') + ' for you? [ynaq]';
+    return root + (tail ? ' ' + tail : '') + ' for you? ' + PICK_CHARACTER_CHOICES;
 }
 
 // Askname frame at row R (used for askname re-prompt after 'a' in confirm
@@ -1814,7 +1815,7 @@ export async function playChargen(ctx) {
      * false, showing nothing, when no module is configured.  Tty PICK_ANY bulk
      * selection, search, menu bindings and counts use the native menu semantics;
      * changed selection marks inherit the item's menucolor (tty set_item_state). */
-    const K_SELECTOR = '?'.charCodeAt(0);
+    const EXTENSIONS_SELECTOR_KEY = '?'.charCodeAt(0);
     async function extSelector() {
         const items = ext.list().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
             letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
@@ -1873,7 +1874,7 @@ export async function playChargen(ctx) {
             const f = frameFor(ct, echoHigh, tryct > 1);
             const key = await read(tryct > 1 ? withAsknameRetryLine(f.screen, f.cursor[1], background) : f.screen,
                                    f.cursor);
-            if (key === K_SELECTOR && !ct && await extSelector()) continue;
+            if (key === EXTENSIONS_SELECTOR_KEY && !ct && await extSelector()) continue;
             if (key === K_LF || key === K_CR || key === K_ESC) {
                 if (key === K_ESC) ct = '';
                 // C: `while (ct == 0)` re-prompts on an empty name.
@@ -1952,7 +1953,7 @@ export async function playChargen(ctx) {
             /* topl.c:534-537 clean_up: gt.toplines = prompt + key2txt(q)
              * (cmd.c:3225), so <enter>/<space>/^P are spelled out. */
             if (key !== K_ESC) putmsghistory(prompt + ' ' + _yn_key2txt(key), false);
-            if (key === K_SELECTOR && await extSelector()) continue;
+            if (key === EXTENSIONS_SELECTOR_KEY && await extSelector()) continue;
             if (key === K_ESC || a === 'q') return quit();
             if (a === ' ' || a === '\n' || a === '\r') a = 'y';
             else if (a === '@' || a === '*') a = 'a';

@@ -7,7 +7,7 @@
 // M(c)=0x80|c); 0 means "no default binding".  `desc` is ef_desc and `flags` is
 // the ef_flags word (bit values from include/func_tab.h).
 const IFBURIED = 1, GENERALCMD = 8;
-const NO_AUTOCOMPLETE = 0;
+const AUTOCOMPLETE = 2, NO_AUTOCOMPLETE_OR_EXTMENU = 0;
 export const EXTCMDLIST = [
     { key: 35, name: "#", desc: "enter and perform an extended command", func: "doextcmd", flags: 137 },
     { key: 191, name: "?", desc: "list all extended commands", func: "doextlist", flags: 139 },
@@ -72,14 +72,14 @@ export const EXTCMDLIST = [
     { key: 0, name: "quit", desc: "exit without saving current game", func: "done2", flags: 43 },
     { key: 81, name: "quiver", desc: "select ammunition for quiver", func: "dowieldquiver", flags: 0 },
     { key: 114, name: "read", desc: "read a scroll or spellbook", func: "doread", flags: 0 },
-    { key: 0, name: "redo", desc: "take back an undo", func: "doredo", flags: IFBURIED | GENERALCMD | NO_AUTOCOMPLETE },
+    { key: 0, name: "redo", desc: "take back an undo", func: "doredo", flags: IFBURIED | GENERALCMD | NO_AUTOCOMPLETE_OR_EXTMENU },
     { key: 18, name: "redraw", desc: "redraw screen", func: "doredraw", flags: 4105 },
     { key: 82, name: "remove", desc: "remove an accessory (ring, amulet, etc)", func: "doremring", flags: 0 },
     { key: 1, name: "repeat", desc: "repeat a previous command", func: "do_repeat", flags: 9 },
     { key: 109, name: "reqmenu", desc: "prefix: request menu or modify command", func: "do_reqmenu", flags: 512 },
     { key: 31, name: "retravel", desc: "travel to previously selected travel location", func: "dotravel_target", flags: 0 },
-    { key: 210, name: "ride", desc: "mount or dismount a saddled steed", func: "doride", flags: 2 },
-    { key: 242, name: "rub", desc: "rub a lamp or a stone", func: "dorub", flags: 2 },
+    { key: 210, name: "ride", desc: "mount or dismount a saddled steed", func: "doride", flags: AUTOCOMPLETE },
+    { key: 242, name: "rub", desc: "rub a lamp or a stone", func: "dorub", flags: AUTOCOMPLETE },
     { key: 71, name: "run", desc: "prefix: run until something interesting is seen", func: "do_run", flags: 512 },
     { key: 103, name: "rush", desc: "prefix: rush until something interesting is seen", func: "do_rush", flags: 512 },
     { key: 83, name: "save", desc: "save the game and exit", func: "dosave", flags: 41 },
@@ -111,8 +111,8 @@ export const EXTCMDLIST = [
     { key: 95, name: "travel", desc: "travel to a specific location on the map", func: "dotravel", flags: 128 },
     { key: 244, name: "turn", desc: "turn undead away", func: "doturn", flags: 3 },
     { key: 88, name: "twoweapon", desc: "toggle two-weapon combat", func: "dotwoweapon", flags: 0 },
-    { key: 0, name: "undo", desc: "take back the last move", func: "doundo", flags: IFBURIED | GENERALCMD | NO_AUTOCOMPLETE },
-    { key: 245, name: "untrap", desc: "untrap something", func: "dountrap", flags: 2 },
+    { key: 0, name: "undo", desc: "take back the last move", func: "doundo", flags: IFBURIED | GENERALCMD | NO_AUTOCOMPLETE_OR_EXTMENU },
+    { key: 245, name: "untrap", desc: "untrap something", func: "dountrap", flags: AUTOCOMPLETE },
     { key: 60, name: "up", desc: "go up a staircase", func: "doup", flags: 128 },
     { key: 214, name: "vanquished", desc: "list vanquished monsters", func: "dovanquished", flags: 139 },
     { key: 246, name: "version", desc: "list compile time options for this version of NetHack", func: "doextversion", flags: 11 },

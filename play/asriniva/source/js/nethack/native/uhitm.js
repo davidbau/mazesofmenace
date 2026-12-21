@@ -632,7 +632,7 @@ function hitum_cleave(target, uattk)
        are non-consecutive, hero will sometimes start a series of attacks
        with a backswing--that doesn't impact actual play, just spoils the
        simulation attempt a bit */
-    
+
      let i;
     const save_bhitpos = C.localRecord("struct nhcoord");
      let save_notonhead;
@@ -1627,9 +1627,9 @@ function hmon_hitmon_msg_silver(hmd, mon, obj)
     /* note: s_suffix returns a modifiable buffer */
     if (!C.noncorporeal(hmd.mdat) && !C.amorphous(hmd.mdat))
         whom = C.strcat(C.s_suffix(whom), " flesh");
-    
+
     C.pline(fmt, whom);
-    
+
 }
 
 
@@ -1655,9 +1655,9 @@ function hmon_hitmon_msg_lightobj(hmd, mon, obj)
     /* note: s_suffix returns a modifiable buffer */
     if (!C.noncorporeal(hmd.mdat) && !C.amorphous(hmd.mdat))
         whom = C.strcat(C.s_suffix(whom), " flesh");
-    
+
     C.pline(fmt, whom);
-    
+
 }
 
 /*
@@ -3751,7 +3751,7 @@ function mhitm_ad_deth(magr, mattk, mdef, mhm)
                 mhm.damage = 0;
                 return;
             }
-            
+
             /*FALLTHRU*/
         default: /* case 16: ... case 5: */
             C.You_feel("your life force draining away...");
@@ -5411,17 +5411,17 @@ function hmonas(mon)
         case C.AT_CLAW:
             if (C.uwep && !C.cantwield(C.gy.youmonst.data) && !weapon_used)
                 { attack_case = C.AT_WEAP; continue attack_dispatch; }
-            
+
             /*FALLTHRU*/
         case C.AT_TUCH:
             if (C.uwep && C.gy.youmonst.data.mlet == C.S_LICH && !weapon_used)
                 { attack_case = C.AT_WEAP; continue attack_dispatch; }
-            
+
             /*FALLTHRU*/
         case C.AT_KICK:
             if (mattk.aatyp == C.AT_KICK && C.mtrapped_in_pit(C.gy.youmonst))
                 continue attack_loop;
-            
+
             /*FALLTHRU*/
         case C.AT_BITE:
         case C.AT_STNG:
@@ -5663,7 +5663,7 @@ function hmonas(mon)
                  || C.gy.youmonst.data.mlet == C.S_ORC
                  || C.gy.youmonst.data.mlet == C.S_GNOME) && !weapon_used)
                 { attack_case = C.AT_WEAP; continue attack_dispatch; }
-            
+
             /*FALLTHRU*/
 
         case C.AT_NONE:
@@ -6043,7 +6043,7 @@ function passive_obj(mon, obj, mattk)
             }
             break;
         }
-        
+
         /* FALLTHRU */
     default:
         break;
