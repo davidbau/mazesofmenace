@@ -1,7 +1,7 @@
 import { readMapDescriptions } from './map-descriptions.js';
 import { readBubbles } from './livesnap-bubbles.js';
-import { readRegions } from './livesnap-regions.js';
-import { roomIndex, refId, writeList, writeCString, snap, engravingTypes, defs, scalars, coord, writeNumber, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, nativeLevel } from './livesnap-state.js';
+import { rect, readRegions } from './livesnap-regions.js';
+import { roomIndex, refId, writeList, writeCString, snap, engravingTypes, defs, scalars, coord, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, levelId, transferLevel, nativeLevel } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 
 const visibleTextKeys = ['actualText','rememberedText','pristineText'];
@@ -187,14 +187,6 @@ function transferDoors(env,doors) {
     return rows;
 }
 
-export function rect(c,prefix='',source){
-    const row={};
-    for(const [key,field] of [['lowX','lx'],['lowY','ly'],['highX','hx'],['highY','hy']]){
-        if(source)writeNumber(c,prefix+field,source[key]??0,'rectangle coordinate');
-        else row[key]=c[prefix+field];
-    }
-    return row;
-}
 const dest=c=>({area:rect(c),exclusionArea:rect(c,'n')});
 
 const exclusionTypes=defs.exclusionZone.properties.type.enum;
@@ -273,7 +265,7 @@ function transferRooms(env,wire,actors){
         scalars(c,room,roomFields,!!wire);
         if(wire&&room.fillingMode)c.needfill=2;
     }
-    return {rooms,roomOrder};
+    if(roomOrder.length)return {rooms,roomOrder};
 }
 
 export function writeLevelFeatures(env,wire,actors) {
@@ -338,7 +330,6 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     const locations=G.svl, level=locations.level, f=level.flags;
     const gd=G.svd, flags={};
     scalars(f,flags,levelFields,false);
-    const doors=transferDoors(env);
     const entities={},ordering={},extensions=readMapDescriptions(env,identity.levelId)??{};
     readRegions(env,entities,ordering,inactive);
     if(level.bonesinfo)entities.cemetery=readCemetery(env,level.bonesinfo,extensions,identity.levelId);
@@ -359,9 +350,8 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     for(let p=G.gf.ftrap;p;p=p.ntrap){
         const trap=feature('trap',p.tx,p.ty);
         transferTrapData(p,trap,false);
-        if (['level teleporter','magic portal','trap door','hole'].includes(trap.type) && p.dst.dlevel>0
-            && p.dst.dnum>=0 && p.dst.dnum<G.svn.n_dgns)
-            trap.destinationLevel='level:'+env.invoke('ledger_no', p.dst.address);
+        if (['level teleporter','magic portal','trap door','hole'].includes(trap.type))
+            transferLevel(env,p.dst,trap,'destinationLevel',false);
     }
     const engrAddr=Number(env.memory.view.getBigUint64(env.requireGlobal('head_engr'),true));
     for(let p=V.record('struct engr',engrAddr);p;p=p.nxt_engr){
@@ -380,7 +370,7 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     }
     for(let p=G.gs.stairs;p;p=p.next){
         const stair=feature('stair',p.sx,p.sy);
-        stair.destinationLevel='level:'+env.invoke('ledger_no', p.tolev.address);
+        stair.destinationLevel=levelId(env,p.tolev);
         scalars(p,stair,stairFields,false);
     }
     const exclusions=[];
@@ -396,6 +386,6 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     return {...waterLevel&&{waterLevel},...exclusions.length&&{exclusions},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,levelId:identity.levelId,partId:identity.levelId,
         lastActiveMove:String(G.svm.moves),regionAllocationCapacity:inactive?G.svn.n_regions:G.gm.max_regions,flags,
         arrival,
-        map:transferMap(level,locations.lastseentyp),doors,...transferRooms(env),entities,ordering,...Object.keys(extensions).length&&{extensions},
+        map:transferMap(level,locations.lastseentyp),...G.gd.doorindex&&{doors:transferDoors(env)},...transferRooms(env),entities,ordering,...Object.keys(extensions).length&&{extensions},
         heroTrack:transferTrack(env),specialState:{kind:'none',data:{}}};
 }

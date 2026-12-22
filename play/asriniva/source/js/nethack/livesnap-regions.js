@@ -1,12 +1,18 @@
 // Persistent NetHack 5 regions are gas clouds. Keep their native table and roster order.
-import { refId, entityLink, snap, entityNumber, invalidState, decodeNativeText, encodeNativeText } from './livesnap-state.js';
+import { writeNumber, refId, entityLink, snap, entityNumber, invalidState, decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 const monsterId = id => 'monster:' + id;
 const monsterNumber = id => entityNumber(id,'monster') || invalidState('gas cloud monster ID');
 const cloudSymbol = damage => damage ? 'poison cloud' : 'cloud';
 const messages = [['enterMessage','enter_msg'],['leaveMessage','leave_msg']];
-const rectangle = r => ({lowX:r.lx, lowY:r.ly, highX:r.hx, highY:r.hy});
-
+export function rect(c,prefix='',source,label='rectangle coordinate'){
+    const row={};
+    for(const [key,field] of [['lowX','lx'],['lowY','ly'],['highX','hx'],['highY','hy']]){
+        if(source)writeNumber(c,prefix+field,source[key]??0,label);
+        else row[key]=c[prefix+field];
+    }
+    return row;
+}
 export function readRegions(env, entities, ordering, inactive) {
     const r = env.enableRegion().context;
     for (let i = 0; i < r.svn.n_regions; i++) {
@@ -14,7 +20,7 @@ export function readRegions(env, entities, ordering, inactive) {
         if (cloud.inside_f !== r.INSIDE_GAS_CLOUD || cloud.expire_f !== r.EXPIRE_GAS_CLOUD)
             throw Error('Unsupported Livesnap region callback');
         const damage = cloud.arg.a_int;
-        const region = {id, kind:'gas cloud', rectangles:cloud.rects.map(rectangle),
+        const region = {id, kind:'gas cloud', rectangles:cloud.rects.map(r=>rect(r)),
             attachment:cloud.attach_2_u ? {kind:'hero'} : cloud.attach_2_m ?
                 {kind:'monster', monster:entityLink('monsters',monsterId(cloud.attach_2_m))} : {kind:'none'},
             displaySymbol:cloudSymbol(damage), damage,
@@ -48,8 +54,7 @@ export function writeRegions(env, level) {
         const row = level.entities.regions[id], rects = row?.rectangles;
         if (id !== 'region:' + (i+1) || row?.id !== id ||
             row.displaySymbol !== cloudSymbol(row.damage) || row.damage > 0x7fffffff ||
-            rects.length > 0x7fff || rects.some(q =>
-                Object.values(q).some(value => value < -32768 || value > 32767)))
+            rects.length > 0x7fff)
             invalidState('gas cloud');
         const n = rects.length, roster = row.monstersInside ?? [];
         const rosterCapacity = row.monsterRosterCapacity ?? roster.length;
@@ -57,8 +62,7 @@ export function writeRegions(env, level) {
             invalidState('region roster capacity');
         const address = env.memory.calloc(n, r.rectSize);
         const rectangles = r.rectArray(address, n);
-        for (const [j,q] of rects.entries())
-            Object.assign(rectangles[j], {lx:q.lowX, ly:q.lowY, hx:q.highX, hy:q.highY});
+        rects.forEach((q,j)=>rect(rectangles[j],'',q,'gas cloud coordinate'));
         const cloud = r.region(env.invoke('create_region', address,n));
         env.services.free(address);
         cloud.attach_2_u = Number(row.attachment.kind === 'hero');

@@ -143,23 +143,37 @@ function validArrayItems(values, check) {
     }
     return true;
 }
+// Native turn counters are signed longs. Other int64 fields can hold
+// unsigned identities or masks. Summary metadata never enters the engine.
+const turnLabels={
+    move:'turn counter',moves:'turn counter',heroSequence:'turn counter',lastActiveMove:'turn counter',
+    deadline:'timer deadline',stasisUntilMove:'level stasis deadline',nextGrowthMove:'worm growth deadline',
+    completionMove:'engraving completion move',createdMove:'shop damage',repairCost:'shop damage',
+    statusTimeShown:'statusTimeShown'
+};
 function compile(additions = {}) {
     const cache=new WeakMap(), tags=new WeakMap();
-    const registries=new Map();
-    for (const [group,fields] of Object.entries({
-        object:['staticOverlays.objectDefinitions','knowledgeState.objectTypeKnowledge'],
-        objectAppearance:['staticOverlays.appearanceDefinitions'],
-        artifact:['progressState.artifacts'],
-        monster:['progressState.monsterVitality','knowledgeState.eggKnowledge','tutorialSuspension.monsterVitality','tutorialSuspension.eggKnowledge']
-    })) {
-        const node=defs['enum_'+group];
-        const keys=new Set(node.enum);
+    // In v1 each complete ruleset table has a distinct entry schema, even
+    // when both the active and suspended hero use the same table.
+    const registry={
+        propertyState:'property',skillEntry:'skill',monsterVitality:'monster',artifactState:'artifact',
+        objectDefinitionOverlay:'object',objectTypeKnowledge:'object',appearanceDefinitionOverlay:'objectAppearance'
+    };
+    for(const group of new Set(Object.values(registry))){
+        const node=defs['enum_'+group], keys=new Set(node.enum);
         for(const {key} of additions[group]??[])keys.add(key);
         tags.set(node,keys);
-        for (const path of fields) {
-            const [owner,field]=path.split('.');
-            registries.set(defs[owner].properties[field],{keys,complete:field!=='eggKnowledge'});
-        }
+    }
+    function property(node,key,field) {
+        const test=validator(field);
+        // A stale alignment cache is ignored on restore.
+        const count=(node===defs.commandContextState || node===defs.historyState) && key.endsWith('Count');
+        const turn=key.endsWith('Move') && field.$ref==='#/$defs/int64' && key!=='monsterAlignmentCacheMove';
+        const label=turnLabels[key] ?? (count || turn ? key : null);
+        if(!label || node===defs.manifestSummary || node===defs.levelSummary)return test;
+        const fits=count ? (key==='wizardCount' ? n=>n>>>0===n : n=>(n|0)===n)
+            : v=>v==null || v.length<19 || signed64(v);
+        return value=>test(value) && (fits(value) || invalid(label+' outside native range'));
     }
     function validator(node) {
         if(node.$ref){
@@ -221,20 +235,23 @@ function compile(additions = {}) {
         // All version 1 string minima are one, independent of UTF-16 width.
         if(minLength)tests.push(v=>!!v.length);
         if(maxLength)tests.push(v=>fitsText(v,maxLength));
-        if(node.properties||node.additionalProperties!==undefined||node.required||node.propertyNames){
-            const props=new Map(Object.entries(node.properties??{}).map(([k,s])=>[k,validator(s)]));
-            const extra=typeof node.additionalProperties==='object'?validator(node.additionalProperties):()=>node.additionalProperties!==false;
-            const registry=registries.get(node), allowed=node.propertyNames && validator(node.propertyNames);
+        const extra=node.additionalProperties;
+        if(node.properties||extra!==undefined||node.required){
+            const props=new Map(Object.entries(node.properties??{}).map(([k,s])=>[k,property(node,k,s)]));
+            const fallback=typeof extra==='object'?validator(extra):()=>extra!==false;
+            // Egg knowledge is the only boolean-valued map. False entries may be omitted.
+            const sparse=extra?.type==='boolean', group=sparse?'monster':registry[refId(extra)];
+            const keys=group && tags.get(defs['enum_'+group]);
             const required=node.required??[];
             tests.push(v=>{
                 if(!type && !object(v))return true;
                 for(const key of required)if(!own(v,key))return false;
                 let count=0;
                 for(const key in v)if(own(v,key)){
-                    if(registry && !registry.keys.has(key) || allowed && !allowed(key) || !(props.get(key)??extra)(v[key]))return false;
+                    if(keys && !keys.has(key) || !(props.get(key)??fallback)(v[key]))return false;
                     count++;
                 }
-                return !registry?.complete || count===registry.keys.size;
+                return !keys || sparse || count===keys.size;
             });
         }
         check=tests.length===1 ? tests[0] : v=>{
@@ -272,7 +289,9 @@ export function validateReferences(manifest,parts) {
     const requirements=new Set(),ids=new Set();
     const {global} = parts, {hero, commandContext:context, tutorial} = global;
     const suspension = tutorial?.suspension, suspended = suspension?.hero;
-    const billed=new Set(global.ordering.billObjects??[]);
+    // Retain the wire order when resolving creditors, independent of level iteration order.
+    const bills=global.ordering.billObjects??[], billed=new Map(bills.map(id=>[id,null]));
+    if(billed.size!==bills.length)invalid('repeated shop bill object');
     function validateCemetery(entries) {
         for (const grave of entries ?? []) {
             if (!onMap(grave.position) || !/^\d{14}$/.test(grave.deathDatetime)
@@ -451,10 +470,9 @@ export function validateReferences(manifest,parts) {
                 }
             } else for (const id of ids) {
                 const graves = parts[id]?.entities?.cemetery, places = overview[id]?.finalRestingPlaces;
-                check(typeof id === 'string' && Array.isArray(graves) && places?.length === graves.length &&
-                    graves.every((g,i) => g.who === places[i].who && g.deathReason === places[i].deathReason &&
-                        g.deathDatetime === places[i].deathDatetime && !!g.known === !!places[i].known &&
-                        g.position.every((n,j) => n === places[i].position[j])), 'overview cemetery fallback');
+                const grave = ({known=false,...rest}) => ({known,...rest});
+                check(typeof id === 'string' && Array.isArray(graves) &&
+                    sameJson(graves.map(grave), places?.map(grave)), 'overview cemetery fallback');
             }
             return;
         }
@@ -487,7 +505,7 @@ export function validateReferences(manifest,parts) {
             const compact=missing && Object.keys(state).length===1;
             if(!Array.isArray(keys) || !compact && !closed(state,['keys'],['stock','moved','missing'])
                 || [stock,moved,missing].some(list=>list!==undefined && (!nonempty(list) || !distinct(list) || list.some(key=>!keys.includes(key))))
-                || keys.length<(compact?1:2) || keys.length>255 || !distinct(keys)
+                || keys.length<(compact||stock||moved?1:2) || keys.length>255 || !distinct(keys)
                 || keys.some(key=>!range(key,1,255)))
                 invalid('binding order');
         } else if (key===snap.covered) {
@@ -549,8 +567,6 @@ export function validateReferences(manifest,parts) {
             validateCemetery(doc.entities.cemetery);
             for(const damage of doc.entities.shopDamage??[]){
                 if(!onMap(damage.position))invalid('shop damage position in '+part);
-                if(!signed64(damage.createdMove) || !signed64(damage.repairCost))
-                    throw TypeError('Livesnap shop damage outside native range in '+part);
             }
             let lastPile = -1;
             for (const {at} of doc.ordering.piles ?? []) {
@@ -564,10 +580,7 @@ export function validateReferences(manifest,parts) {
                     const row=rows[id];
                     if(!unlinked.delete(id) || row.id!==id || !onMap(row.position) || id!==prefix+':'+row.position.join(':'))
                         invalid(kind+' entry '+id+' in '+part);
-                    if(kind==='engravings') {
-                        if(!signed64(row.completionMove)) invalid('engraving completion move outside native range in '+part);
-                        engravingLines(row);
-                    }
+                    if(kind==='engravings')engravingLines(row);
                     if(kind==='traps' && ((row.destinationLevel!=null && !['hole','trap door','level teleporter','magic portal'].includes(row.type))
                         || (row.destinationPosition && !onMap(row.destinationPosition))
                         || (row.type==='rolling boulder trap' && (!onMap(row.launchPosition) || !onMap(row.secondaryLaunchPosition)))))
@@ -621,11 +634,13 @@ export function validateReferences(manifest,parts) {
                     for(const entry of row.extra?.shopkeeper?.bill??[]){
                         if(!entry.usedUp)continue;
                         const creditor=global.entities.objects?.[entry.objectId]?.placement.shopkeeper?.$ref;
-                        if(!row.statuses?.shopkeeper || creditor!==part+'#/entities/monsters/'+id || !billed.delete(entry.objectId))
+                        if(!row.statuses?.shopkeeper || creditor!==part+'#/entities/monsters/'+id || billed.get(entry.objectId)!==null)
                             invalid('shop bill for '+entry.objectId);
+                        billed.set(entry.objectId,doc);
                     }
                 }
                 if(kind==='objects'){
+                    if(row.placement.kind==='shop-bill' && !billed.has(id))invalid('unlisted shop bill '+id);
                     const onLevel=row.placement.kind==='floor' || row.placement.kind==='buried';
                     if(onLevel ? row.placement.level!==part || !onMap(row.position) : row.position!=null)
                         invalid('object placement for '+id);
@@ -645,7 +660,6 @@ export function validateReferences(manifest,parts) {
             previous=slot;
             const owner=doc.entities.monsters?.[refId(worm?.monster)];
             if(worm?.id!==id || owner?.wormState.wormId!==id)invalid('worm owner '+id);
-            if(!signed64(worm.nextGrowthMove))invalid('worm growth deadline '+id);
             if(owner.placement==='floor'){
                 const head = worm.segments.at(-1);
                 if(!onMap(head) || !sameJson(head,owner.position))
@@ -655,7 +669,7 @@ export function validateReferences(manifest,parts) {
         }
         visit(part,'',doc);
     }
-    if(billed.size)throw TypeError('Missing Livesnap shop bill for '+billed.values().next().value);
     if(!sameJson([...requirements].sort(),manifest.requirements??[]))
         throw TypeError('Livesnap extension requirements do not match parts');
+    return billed;
 }

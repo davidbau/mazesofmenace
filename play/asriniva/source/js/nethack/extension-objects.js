@@ -1,6 +1,6 @@
 // Gameplay object operations use the same native instances as inventory and Livesnap.
 import { resolveBranchLevel } from './extension-travel.js';
-import { enums, objectTypes, inMap } from './livesnap-state.js';
+import { enums, objectTypes, inMap, levelId } from './livesnap-state.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
 export function extensionObjectActions(env, G, views, objectView, monsterView, ownedMonster) {
@@ -132,7 +132,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         if ([G.gi.invent,level.objlist,level.buriedobjlist,gm.migrating_objs].some(carries)) return true;
         for (const head of [level.monlist,gm.migrating_mons,gm.mydogs])
             for (let m=head; m; m=m.nmon) if (carries(m.minvent)) return true;
-        const current = 'level:'+call('ledger_no',G.u.uz.address);
+        const current = levelId(env);
         for (const [id,part] of env.livesnapLevels ?? [])
             if (id !== current && Object.values(part.entities?.objects ?? {}).some(o => o.artifact === artifact.key)) return true;
         return false;

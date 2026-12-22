@@ -1,9 +1,8 @@
-import { tty, snap, defs, portableText, textSpelling, encodeNativeText } from './livesnap-state.js';
+import { snap, portableText, textSpelling, encodeNativeText } from './livesnap-state.js';
 
 import { colornames, attrnames } from '../ported/coloratt.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
-const objectSymbols=defs.displayOptionsPresentation.properties.menuObjectSymbols.enum;
 // The first nameless entry separates the canonical names from the option parser's aliases.
 function canonicalNames(rows,field) {
     const names=[];
@@ -39,7 +38,7 @@ export function patternSpellings(rules,extensions,extension,field='pattern') {
 
 export function transferMenuOptions(env, display, writing, extensions) {
     const G=env.globals, flags=G.iflags;
-    const heading=flags.menu_headings, menu=G.gm;
+    const menu=G.gm;
     const call=env.invoke;
     const numberOf=(names,name)=>{
         const value=names.indexOf(name);
@@ -47,10 +46,6 @@ export function transferMenuOptions(env, display, writing, extensions) {
         return value;
     };
     if(!writing){
-        if(flags.menuobjsyms!==4)display.menuObjectSymbols=objectSymbols[flags.menuobjsyms];
-        const color=colors[heading.color], attribute=attrs[heading.attr];
-        if(color!=='no color')display.menuHeadingColor=color;
-        if(attribute!=='inverse')display.menuHeadingAttribute=attribute;
         const rules=[];
         for(let rule=menu.menu_colorings;rule;rule=rule.next){
             const attr=rule.attr?'&'+attrs[rule.attr]:'';
@@ -60,17 +55,8 @@ export function transferMenuOptions(env, display, writing, extensions) {
             ({pattern:savePattern(bytes,extensions,snap.menuPatternBytes,index),colorSpec}));
         return;
     }
-    const symbols=numberOf(objectSymbols,display.menuObjectSymbols??'entries without headers');
-    flags.menuobjsyms=symbols;
-    flags.menu_head_objsym=Number(!!(symbols&1));
-    flags.use_menu_glyphs=Number(!!(symbols&6));
-    const color=numberOf(colors,display.menuHeadingColor??'no color');
-    const attr=numberOf(attrs,display.menuHeadingAttribute??'inverse');
-    if(heading.color!==color || heading.attr!==attr){
-        heading.color=color;
-        heading.attr=attr;
-        call('adjust_menu_promptstyle',tty(env).WIN_INVEN,heading.address);
-    }
+    flags.menu_head_objsym=Number(!!(flags.menuobjsyms&1));
+    flags.use_menu_glyphs=Number(!!(flags.menuobjsyms&6));
     // free_menu_coloring also destroys the separate color-selection menu's rules.
     while(menu.menu_colorings)call('free_one_menu_coloring',0);
     const rules=display.menuColorRules??[], spellings=patternSpellings(rules,extensions,snap.menuPatternBytes);

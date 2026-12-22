@@ -1,4 +1,4 @@
-import { refId, entityLink, onMap, sameJson, lookup, signed64, writeList, snap, invalid,enumKey,enumIndex,enums } from './livesnap-state.js';
+import { refId, entityLink, onMap, sameJson, lookup, writeList, snap, invalid,enumKey,enumIndex,enums } from './livesnap-state.js';
 import lightAbi from './light-abi.json' with { type: 'json' };
 
 const maxTimerId = 0xffffffffffffffffn;
@@ -22,7 +22,7 @@ export function collectTimers(global,batches) {
 
 // A level file has its own lists. Global targets share the current level's
 // lists, in wire order even when deadlines or native timer IDs coincide.
-export function validateQueues(parts, levels, currentLevel) {
+export function validateQueues(parts, levels, currentLevel, billed) {
     const {global}=parts;
     const batches=new Map(levels.map(level=>[level.levelId,{timers:[],lights:[],billObjects:[],billRecords:{}}]));
     let previousLedger=0;
@@ -36,17 +36,14 @@ export function validateQueues(parts, levels, currentLevel) {
     const timers=global.entities.timers??{};
     const remaining=new Set(Object.keys(timers)), counts=new Map();
     // Bill objects have global IDs but travel with their shopkeeper's level file.
-    const billed=new Map(), active=batches.get(currentLevel);
-    function assign(id,target){
-        if(billed.has(id))invalid('repeated shop bill object '+id);
-        billed.set(id,target);
-        for(const child of global.entities.objects[id].contents??[])assign(child,target);
+    for(const [id,part] of billed){
+        if(!part)invalid('missing shop bill for '+id);
+        batch(part,'shop bill').billObjects.push(id);
     }
-    for(const id of global.ordering.billObjects??[]){
-        const level=global.entities.objects[id].placement.shopkeeper.$ref.split('#')[0];
-        const target=batch(parts[level],'shop bill');
-        target.billObjects.push(id);
-        assign(id,target);
+    // Iterate appended children too, without recursing through nested containers.
+    for(const [id,part] of billed)for(const child of global.entities.objects[id].contents??[]){
+        if(billed.has(child))invalid('repeated shop bill object '+child);
+        billed.set(child,part);
     }
     previousLedger=0;
     const aliases=global.extensions?.[snap.timerIds];
@@ -57,7 +54,6 @@ export function validateQueues(parts, levels, currentLevel) {
         const timer=timers[id];
         if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxTimerId)
             invalid('timer identity or queue entry '+id);
-        if(!signed64(timer.deadline))invalid('timer deadline for '+id);
         if(enums.timerAction.find(row=>row.key===timer.action)?.targetKind!==timer.kind)
             invalid('timer action for '+id);
         let owner;
@@ -93,7 +89,7 @@ export function validateQueues(parts, levels, currentLevel) {
         for(const object of Object.values(part.entities.objects??{})){
             if((object.timersAttached??0)!==(counts.get(object)??0))
                 invalid('timer count for '+object.id);
-            if(part===global)(billed.get(object.id)??active).billRecords[object.id]=object;
+            if(part===global)batches.get(billed.get(object.id)?.levelId??currentLevel).billRecords[object.id]=object;
         }
     }
     previousLedger=0;
@@ -150,7 +146,7 @@ export function undoVisualState(env, saved) {
     if(i!==saved.length)throw Error('Undo checkpoint light count changed');
 }
 
-export function readQueues(env,levelId,data,levelOnly) {
+export function readQueues(env,{levelId,entities,ordering},data,levelOnly) {
     const G=env.globals,V=env.views,timers=[],lights=[];
     const objectId=ptr=>'object:'+V.record('struct obj',env.address(ptr)).o_id;
     for(let p=G.gt.timer_base;p;p=p.next){
@@ -178,9 +174,9 @@ export function readQueues(env,levelId,data,levelOnly) {
         } else throw Error('Unsupported persistent light kind '+p.type);
         const part=actor?data.owner(kind,actor):'',id='light:'+(actor??'hero');
         if(levelOnly&&!part)continue;
-        const pool=part?data.levelEntities:data.globalEntities;
+        const pool=part?entities:data.globalEntities;
         (pool.lightSources??={})[id]={id,radius:p.range,...actor?{target:entityLink(kind,actor)}:{heroAttached:true}};
-        if(part)(data.levelOrdering.lightSources??=[]).push(id);
+        if(part)(ordering.lightSources??=[]).push(id);
         lights.push(entityLink('lightSources',id,part));
     }
     return {timers,lights};

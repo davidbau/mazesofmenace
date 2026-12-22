@@ -863,7 +863,8 @@ export async function dodrink() {
         }
     }
     otmp.in_use = true;
-    if (objdescr_is(otmp, 'milky')
+    // Module potions have no unidentified description or bottle occupant.
+    if (!otmp.mod_id && objdescr_is(otmp, 'milky')
         && !(_mvflags(PM_GHOST) & G_GONE)
         && !rn2(POTION_OCCUPANT_CHANCE(_mborn(PM_GHOST)))) {
         await ghost_from_bottle();
@@ -871,7 +872,7 @@ export async function dodrink() {
         if (g._pending_message)
             _topl_stash_result();
         return ECMD_TIME;
-    } else if (objdescr_is(otmp, 'smoky')
+    } else if (!otmp.mod_id && objdescr_is(otmp, 'smoky')
                && !(_mvflags(PM_DJINNI) & G_GONE)
                && !rn2(POTION_OCCUPANT_CHANCE(_mborn(PM_DJINNI)))) {
         await djinni_from_bottle(otmp);
@@ -3466,7 +3467,7 @@ async function peffect_polymorph(otmp) {
 }
 
 export async function peffects(otmp) {
-    switch (otmp.otyp) {
+    switch (otmp.mod_id ? -1 : otmp.otyp) {
     case POT_RESTORE_ABILITY:
     case SPE_RESTORE_ABILITY:
         await peffect_restore_ability(otmp);

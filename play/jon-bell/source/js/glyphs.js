@@ -7,7 +7,7 @@ import { config_error_add } from './cfgfiles.js';
 import { gs, H_UTF8, SYM_PCHAR, SYM_OC, SYM_MON } from './const.js';
 import { glyphid_table, glyph_is_monster, glyph_to_mon, glyph_is_object, glyph_to_obj, glyph_to_explosion, NUM_OBJECTS, MON_MLET, GLYPH_OBJ_OFF, GLYPH_OBJ_PILETOP_OFF } from './display.js';
 import { LOADSYMS, customize_s_glyph_utf8, apply_pending_s_utf8 } from './symbols.js';
-import { rgbstr_to_int32 } from './coloratt.js';
+import { rgbstr_to_int32, clr2colorname } from './coloratt.js';
 import { set_map_u, unicode_val, add_custom_urep_entry } from './utf8map.js'; // relocate-fns
 import { PRIMARYSET } from './const.js'; // relocate-fns
 import { primary_showsym } from './symbols.js'; // relocate-fns
@@ -163,7 +163,14 @@ export function purge_all_custom_entries() {
  * linked-list nodes and their payloads are still live object references; the
  * C traversal is mirrored by severing each node's payload/link before
  * dropping the list. */
-export function purge_custom_entries(which_set) {
+export function purge_custom_entries(which_set, retain = true) {
+    if (retain && which_set < NUM_GRAPHICS) {
+        const rows = custom_glyph_overrides(which_set);
+        if (rows.length) {
+            stateShared(rows);
+            game[custom_glyph_field(which_set)] = rows;
+        } else delete game[custom_glyph_field(which_set)];
+    }
     mutable_customizations();
     const set = which_set | 0;
     if (!Array.isArray(gs.sym_customizations)
@@ -448,7 +455,65 @@ function zero_symset_customization() {
 }
 
 
-let glyphIndexById;
+export const custom_glyph_field = slot => slot ? '_rogueCustomGlyphOverrides' : '_primaryCustomGlyphOverrides';
+const glyphDefaults = new Map();
+let glyphDefinitions;
+const glyphColor = color => color & nonzero_black
+    ? clr2colorname(color & ~nonzero_black) : '#' + color.toString(16).padStart(6, '0');
+
+function custom_glyph_values(slot) {
+    const rows = new Map();
+    for (const chain of gs.sym_customizations?.[slot] ?? []) {
+        for (let detail = chain.details; detail; detail = detail.next) {
+            const { urep, ccolor } = detail.content;
+            const index = (urep ?? ccolor)?.glyphidx;
+            if (index === undefined) continue;
+            const row = rows.get(index) ?? { symbolSet: chain.customization_name };
+            if (urep) row.codePoint = urep.u.utf32ch;
+            if (ccolor) row.color = glyphColor(ccolor.nhcolor);
+            rows.set(index, row);
+        }
+    }
+    return rows;
+}
+
+// The parser has just installed dat/symbols, before player deviations.
+export function remember_glyph_defaults(slot) {
+    glyphDefinitions ||= glyphid_table(true);
+    const name = gs.symset[slot].name;
+    glyphDefaults.set(`${slot}:${name}`, {
+        rows: custom_glyph_values(slot),
+        symbols: (slot ? game.gr.rogue_syms : game.gp.primary_syms).slice(),
+    });
+    for (const row of game[custom_glyph_field(slot)] ?? []) {
+        if (row.symbolSet !== name) continue;
+        const unicode = row.codePoint ? `U+${row.codePoint.toString(16)}` : '';
+        glyphrep_to_custom_map_entries(`G_${row.glyph.slice(2)}:${unicode}/${row.color ?? ''}`, { value: 0 });
+    }
+}
+
+export function custom_glyph_overrides(slot) {
+    const key = row => `${row.symbolSet}:${row.glyph}`;
+    const rows = new Map((game[custom_glyph_field(slot)] ?? []).map(row => [key(row), { ...row }]));
+    for (const [index, value] of custom_glyph_values(slot)) {
+        const definition = glyphDefinitions?.[index];
+        const defaults = glyphDefaults.get(`${slot}:${value.symbolSet}`);
+        if (!definition?.id || !defaults) continue;
+        const glyph = definition.id.toLowerCase();
+        const row = rows.get(key({ ...value, glyph })) ?? { symbolSet: value.symbolSet, glyph };
+        const baseline = defaults.rows.get(index) ?? {};
+        for (const field of ['codePoint', 'color']) {
+            if (value[field] === undefined) continue;
+            const fallback = field === 'codePoint' ? defaults.symbols[definition.symidx] : clr2colorname(definition.color);
+            if (value[field] === (baseline[field] ?? fallback)) delete row[field];
+            else row[field] = value[field];
+        }
+        rows.set(key(row), row);
+    }
+    return [...rows.keys()].sort().map(key => rows.get(key))
+        .filter(row => row.codePoint !== undefined || row.color !== undefined);
+}
+
 export function apply_customizations(which_set, docustomize) {
     if (!Array.isArray(gs.sym_customizations)) {
         gs.sym_customizations = Array.from({ length: NUM_GRAPHICS + 1 }, () =>
@@ -488,21 +553,6 @@ export function apply_customizations(which_set, docustomize) {
                 }
                 details = details.next;
             }
-        }
-    }
-    // Named-set deviations apply after native definitions; p tags portable UTF8.
-    const { iflags } = game, symset = gs.symset[which_set];
-    const overrides = game[which_set ? '_rogueCustomGlyphOverrides' : '_primaryCustomGlyphOverrides'] || [];
-    for (const override of overrides) {
-        if (override.symbolSet !== symset.name) continue;
-        glyphIndexById ||= new Map(glyphid_table().map((entry, index) => [entry.id?.toLowerCase(), index]));
-        const glyph = glyphmap[glyphIndexById.get(override.glyph)];
-        at_least_one = true;
-        if (do_colors && iflags.customcolors && override.color)
-            set_map_customcolor(glyph, rgbstr_to_int32(override.color));
-        if (do_symbols && iflags.customsymbols && symset.handling === H_UTF8 && override.codePoint) {
-            set_map_u(glyph, override.codePoint, String.fromCodePoint(override.codePoint));
-            glyph.u.p = 1;
         }
     }
     dirty_glyphmap();

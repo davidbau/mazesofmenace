@@ -4,7 +4,7 @@ import { tty, signed64, writeCString, snap, defs, scalars, invalidState, enumMas
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines, conditionRows, transferChoices } from './livesnap-options.js';
-import { attrs, patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
+import { attrs, colors, patternSpellings, savePattern, transferMenuOptions } from './livesnap-menu-options.js';
 import { transferSymbolOptions } from './livesnap-symbol-options.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { DEC_TO_UNICODE } from '../dec-graphics.js';
@@ -19,12 +19,12 @@ const mapFlags=`highlightPets:?wc_hilite_pet highlightObjectPiles:?hilite_pile
     useLocationMenus:?getloc_usemenu skipSimilarTerrain:?getloc_moveskip`;
 const displayProperties=defs.displayOptionsPresentation.properties;
 const mapProperties=defs.mapWindowPresentation.properties;
-const warningDefaults=[48,49,50,51,52,53];
+const warningDefaults=displayProperties.warningCodePoints.default;
+const attrCodes=displayProperties.menuHeadingAttribute.enum.map(name=>attrs.indexOf(name));
+const colorCodes=displayProperties.menuHeadingColor.enum.map(name=>colors.indexOf(name));
 const ambiguousText=/^(?:weapon|armor|terrain|dungeon-level|version)\/(?:always|changed|up|down|[^/]*\/.*)\/[^/]+$/i;
 function transferStatusOptions(env, display, writing, extensions) {
     const G=env.globals, gc=G.gc;
-    if(writing)gc.condmenu_sortorder=Number(display.statusConditionSort==='ranking');
-    else if(gc.condmenu_sortorder)display.statusConditionSort='ranking';
     const enabled=[];
     let changed=false;
     for(const [n,row] of conditionRows(env,botl).entries()){
@@ -354,16 +354,23 @@ export function transferDisplayFlags(env,i,presentation,writing){
     if(i.customcolors!==customcolors)env.invoke('reset_customcolors');
     if(i.customsymbols!==customsymbols)env.invoke('reset_customsymbols');
     scalars(i,map,mapFlags,writing);
+    const heading=i.menu_headings, {color,attr}=heading;
     transferChoices(writing,displayProperties,d,[
+        [env.globals.gc,'statusConditionSort','condmenu_sortorder'],
+        [i,'menuObjectSymbols','menuobjsyms'],
+        [heading,'menuHeadingColor','color',colorCodes],
+        [heading,'menuHeadingAttribute','attr',attrCodes],
         [i,'persistentInventoryMode','perminv_mode',[0,1,2,5,6,8]],
         [i,'statusLines','wc2_statuslines',[2,3]]
     ]);
     transferChoices(writing,mapProperties,map,[
         [i,'coordinateDisplay','getpos_coords','nmcfs'],
         [i,'locationFilter','getloc_filter'],
-        [i,'petHighlightAttribute','wc2_petattr',mapProperties.petHighlightAttribute.enum.map(name=>attrs.indexOf(name))]
+        [i,'petHighlightAttribute','wc2_petattr',attrCodes]
     ]);
     transferStatusOptions(env,d,writing,extensions);
+    if(writing && (heading.color!==color || heading.attr!==attr))
+        env.invoke('adjust_menu_promptstyle',tty(env).WIN_INVEN,heading.address);
     transferMenuOptions(env,d,writing,extensions);
     if(writing)i.hilite_delta=BigInt(d.statusHighlightTurns??0);
     else if(i.hilite_delta)d.statusHighlightTurns=Number(i.hilite_delta);
@@ -475,7 +482,6 @@ export function writePresentation(env, presentation, global, turn) {
     for (const {row,col,ch,fg,attr,decgfx} of extra[snap.ttyMap]?.cells??[])
         m.HEAPU8.set([ch,fg,attr,decgfx],shadow+4*(row*80+col));
     if(statusTimeShown!=null){
-        if (!signed64(statusTimeShown)) invalidState('statusTimeShown outside native range');
         const svm=G.svm,gu=G.gu,moves=svm.moves,update=gu.update_all;
         try {
             gu.update_all=1;svm.moves=BigInt(statusTimeShown);

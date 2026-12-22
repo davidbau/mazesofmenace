@@ -768,11 +768,10 @@ export function nomux_reset_raw_mode()
         C.state.rawModeResetPending = true;
         return;
     }
-    if (C.moduleKey?.phase2 && C.nomux_raw_active) {
-        C.state.lastRawCol = C.nomux_raw_col;
-        C.state.lastRawRow = C.nomux_raw_row;
-    }
     C.nomux_raw_active = C.int(0);
+    // Keep the teardown cursor in the checkpointed globals until the
+    // next raw screen starts. A live tty still owns its own cursor.
+    if (C.moduleKey?.phase2) return;
     C.nomux_raw_row = C.int(0);
     C.nomux_raw_col = C.int(0);
 }
@@ -854,13 +853,13 @@ export function nomux_raw_emit_eol()
 /* NOMUX_CAPTURE */
 export function nomux_get_cursor(cx, cy)
 {
-    if (C.nomux_raw_active) {
+    if (C.nomux_raw_active || (C.moduleKey?.phase2 && !C.ttyDisplay)) {
         (cx).value = C.int(C.nomux_raw_col);
         (cy).value = C.int(C.nomux_raw_row);
         return;
     }
-    (cx).value = C.int(C.ttyDisplay ? C.ttyDisplay.curx : (C.state.lastRawCol ?? 0));
-    (cy).value = C.int(C.ttyDisplay ? C.ttyDisplay.cury : (C.state.lastRawRow ?? 0));
+    (cx).value = C.int(C.ttyDisplay ? C.ttyDisplay.curx : 0);
+    (cy).value = C.int(C.ttyDisplay ? C.ttyDisplay.cury : 0);
 }
 
 export function xputs(s)

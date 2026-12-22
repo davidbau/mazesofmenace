@@ -302,34 +302,112 @@ export function selector_accept(ids) {
 // via `new URL(specifier, "module:/" + path)` normalizes `./` and `../` while
 // MODULE_PATH + `files[target]` confine imports strictly to the module tree
 // (forbidding bare specifiers, dynamic `import()`, and cycles, which data: URLs
-// cannot represent).  Equal text yields equal URLs, so Node's ESM cache shares
-// one module instance across games in this process without retaining 4.5 MB/run.
-const IMPORT_FROM = /^[ \t]*(?:import|export)\b[^'"`;]*?\bfrom\s*(['"])(.+?)\1|^[ \t]*import\s*(['"])(.+?)\3/gm;
-function module_url(files, path, urls = new Map(), importers = []) {
+// cannot represent). A launch nonce gives every file fresh lexical bindings;
+// the per-launch URL map preserves shared dependencies, including diamonds.
+let launchId = 0, cachedModule;
+function module_entry_url(files, entry) {
+    const sorted = entries(files).sort();
+    const totalBytes = sorted.reduce((sum, [, text]) => sum + (typeof text === 'string' ? text.length : 0), 0);
+    // Reuse a large stateless module tree (e.g. Quendor) to avoid retaining ~10 MiB/launch
+    // in Node's ESM cache, while giving small or stateful modules fresh per-launch bindings.
+    if (totalBytes > 65536) {
+        const key = JSON.stringify([entry, sorted]);
+        if (key === cachedModule?.key) return cachedModule.url;
+        const stateful = sorted.some(([p, src]) => p.endsWith('.mjs')
+            && lexJS(src).some(t => t.depth === 0 && (t.text === 'let' || t.text === 'var')));
+        if (!stateful) {
+            cachedModule = { key, url: module_url(files, entry, ++launchId) };
+            return cachedModule.url;
+        }
+    }
+    return module_url(files, entry, ++launchId);
+}
+function module_url(files, path, launch, urls = new Map(), importers = []) {
     if (urls.has(path)) return urls.get(path);
     if (importers.includes(path)) invalid(`${path} imports itself`);
-    if (/\bimport\s*\(/.test(files[path])) invalid(`${path} uses import()`);
-    const source = files[path].replace(IMPORT_FROM, (statement, q1, from, q2, bare) => {
-        const specifier = from ?? bare;
+    let source = files[path];
+    const tokens = lexJS(source);
+    // Work backwards so each string span keeps its original offsets.
+    for (let i = tokens.length - 1; i >= 0; i--) {
+        const { text } = tokens[i];
+        if (!['import', 'export'].includes(text) || tokens[i - 1]?.text === '.') continue;
+        let j = i + 1;
+        const at = () => tokens[j]?.text;
+        // An empty import() method is legal; import expressions require an argument.
+        if (at() === '(' && tokens[j + 1]?.text === ')' && tokens[j + 2]?.text === '{') continue;
+        if (text === 'import' && at() === '(') invalid(`${path} uses import()`);
+        if (text === 'export' && !['{', '*'].includes(at())) continue;
+        if (!/^['"]/.test(at())) {
+            if (text === 'import' && /^[\w$]+$/.test(at())) j++;
+            if (at() === ',') j++;
+            if (at() === '*') {
+                j++;
+                if (at() === 'as') j += 2;
+            } else if (at() === '{') {
+                while (j < tokens.length && at() !== '}') j++;
+                j++;
+            }
+            if (at() !== 'from') continue;
+            j++;
+        }
+        if (!/^['"]/.test(at())) continue;
+        const { text: literal, start, end: stop } = tokens[j];
+        // The lexer supplies one quoted literal; parse its JS escape sequences.
+        const specifier = Function(`return ${literal}`)();
         const target = specifier.startsWith('.') && new URL(specifier, `module:/${path}`).pathname.slice(1);
         if (!MODULE_PATH.test(target) || typeof files[target] !== 'string')
             invalid(`${path} imports ${specifier}, which is not a file of the module`);
-        return statement.replace(specifier, module_url(files, target, urls, [...importers, path]));
-    });
-    // Keep spaces literal: repeated encoding of nested URLs otherwise balloons.
-    urls.set(path, 'data:text/javascript,' + encodeURI(source).replace(/%20/g, ' ')
-        .replace(/[#?']/g, c => '%' + c.charCodeAt(0).toString(16)));
+        source = source.slice(0, start) + JSON.stringify(module_url(files, target, launch, urls, [...importers, path])) + source.slice(stop);
+    }
+    // Quoted specifiers use double quotes, so apostrophes and spaces can stay
+    // literal instead of expanding at each level of the nested URLs.
+    urls.set(path, 'data:text/javascript,' + encodeURI(source + `\n/*${launch}:${path}*/`).replace(/%20/g, ' ')
+        .replace(/[#?]/g, c => '%' + c.charCodeAt(0).toString(16)));
     return urls.get(path);
 }
 
-// Keep one compiled module tree across launches, keyed by its exact source bytes.
-// Rebuilding nested data URLs otherwise allocates several MiB on every reload.
-let cachedModule;
-function module_entry_url(files, entry) {
-    const key = JSON.stringify([entry, entries(files).sort()]);
-    if (key !== cachedModule?.key)
-        cachedModule = { key, url: module_url(files, entry) };
-    return cachedModule.url;
+// Shared lexical scan: retain literal spans for import rewriting, while skipping
+// comments and visiting expressions inside arbitrarily nested templates.
+export function lexJS(src) {
+    const token = /\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|=>|\+\+|--|\s+|./gy;
+    const stack = [], parens = [], braces = [], functions = [], out = [];
+    let prev = '', depth = 0, i = 0;
+    while (i < src.length) {
+        token.lastIndex = i;
+        let t = token.exec(src)[0];
+        if (t === '`' || t === '}' && stack.at(-1) === depth) {
+            // Consume template text up to its next expression or closing backtick.
+            t = /^[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/.exec(src.slice(i))[0];
+            if (t[0] === '}') stack.pop();
+            if (t.endsWith('${')) stack.push(depth);
+        } else if (t === '/' && (!/[\w$'")\]]$/.test(prev)
+            || /^(return|throw|case|delete|void|typeof|yield|await|in|instanceof|new|of|else|do)$/.test(prev)))
+            t = /^\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/.exec(src.slice(i))?.[0] || t;
+        const start = i;
+        i += t.length;
+        if (/^\s|^\/[/*]/.test(t)) continue;
+        const text = t;
+        if (t.length > 1 && !/^\w|^=>|^['"]\w+['"]$/.test(t)) t = t.endsWith('${') ? ';' : '0';
+        out.push({ text, start, end: i, value: t, depth });
+        if (/^(function|class)$/.test(t) && prev !== '.') {
+            const before = prev === 'async' ? out.at(-3)?.text : prev;
+            functions.push({ depth, parens: parens.length, block: /^(|;|\{|export|default|else)$/.test(before) });
+        }
+        if (t === ':' && /^(function|class)$/.test(prev)) functions.pop();
+        if (t === '{') {
+            const fn = functions.at(-1);
+            braces.push(fn?.depth === depth && fn.parens === parens.length ? functions.pop().block
+                : !/^(=|=>|\(|\[|,|:|return|yield)$/.test(prev));
+            depth++;
+        }
+        if (t === '}') {
+            depth--;
+            t = braces.pop() ? ';' : '0';
+        }
+        if (t === '(') parens.push(/^(if|while|for|with|switch|catch)$/.test(prev));
+        prev = text.endsWith('${') ? '=' : prev === '.' ? '0' : t === ')' && parens.pop() ? ';' : t;
+    }
+    return out;
 }
 
 // ── The replaced branch ───────────────────────────────────────────────────

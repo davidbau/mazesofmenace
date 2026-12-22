@@ -785,7 +785,7 @@ export function createLuaAbi(options = {}) {
                         }
                         if(node!==head)return false;
                     }
-                    undo.push({restore, redo:snapshot(true), identity:[restore]});
+                    undo.push({previous:undo.at(-1), restore, redo:snapshot(true), identity:[restore]});
                     return true;
                 };
                 return true;
@@ -807,7 +807,7 @@ export function createLuaAbi(options = {}) {
                 || typeof heap.nativeStringStorage !== 'function' || !heap.nativeStringStorage(tracker.bytes)
                 || (tracker.memlimit && tracker.bytes > tracker.memlimit))) return false;
             undo.push({
-                identity:[state, table, key, top, value, interned, index],
+                previous:undo.at(-1), identity:[state, table, key, top, value, interned, index],
                 restore() {
                     state.stack.length = top;
                     if (!interned) heap.freeRecord(heap.records.get(key));

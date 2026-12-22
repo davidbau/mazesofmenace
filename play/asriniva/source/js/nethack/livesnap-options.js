@@ -291,16 +291,13 @@ export function readOptions(env, extensions, toggles) {
     if(i.altmeta)out.combineMetaEscape=true;
     if(f.pickup_types[0])out.pickupClasses=classes(env,f.pickup_types);
     transferRules(env,G,out,extensions);
-    const addBinding=(key,bytes)=>{
-        const rows=out.commandBindings??=[];
-        rows.push({key,command:savePattern(bytes,extensions,snap.bindingBytes,rows.length)});
-    };
     const {alternateCommandBindings:alternates,commandBindingChanges:edits,commandBindingLayout:layoutFor}=env;
     if(alternates?.size || edits?.size || env.invoke('count_bind_keys'))env.transport.scoped(()=>{
         const buf=env.transport.stackAlloc(128);
         const {pointer}=env.transport;
         const nameOf=cmd=>cmd ? commandName(env,cmd) : 'nothing';
-        const keyOf=byte=>env.memory.readString(Number(env.invoke('key2txt', byte,buf)));
+        // Keep the first visible command for each byte in native traversal order.
+        const bindings=new Map();
         const remember=(kind,byte,command,change={},swapped=false)=>{
             const state=extensions[snap.covered]??={};
             (state[kind]??=[]).push({byte,command,...change.original!==undefined&&{original:nameOf(change.original),layout:change.layout},
@@ -312,7 +309,7 @@ export function readOptions(env, extensions, toggles) {
             present[byte]=1;
             // Match get_changed_key_binds without splitting a parameter at embedded newlines.
             if(explicit && alias){
-                addBinding(keyOf(byte),nameOf(command)+(parameterized
+                bindings.set(byte,nameOf(command)+(parameterized
                     ? '('+(param ? env.memory.readString(param) : '(null)')+')' : ''));
             }
             if(!command){
@@ -326,9 +323,10 @@ export function readOptions(env, extensions, toggles) {
             if(byte<128 || command)active.set(byte,{command,explicit,alias,param,parameterized});
         }
         for(const {key:byte} of commandTable(env)){
-            if(byte && !present[byte])addBinding(keyOf(byte),'nothing');
+            if(byte && !present[byte])bindings.set(byte,'nothing');
         }
-        const changes=[...(edits??[])].sort(([a],[b])=>a-b);
+        const sorted=entries=>[...entries].sort(([a],[b])=>a-b);
+        const changes=sorted(edits??[]);
         const tracked=new Map(changes);
         // Space already has its live binding and rest_on_space backup. Only explicit removal needs tracking.
         if(tracked.get(32)?.command)tracked.delete(32);
@@ -384,7 +382,7 @@ export function readOptions(env, extensions, toggles) {
         }
         for(const [byte] of alternates??[])
             if(!active.has(byte))tracked.set(byte,{});
-        for(const [byte,change] of [...tracked].sort(([a],[b])=>a-b)){
+        for(const [byte,change] of sorted(tracked)){
             const {command:cmd,explicit,alias,param,parameterized}=active.get(byte)??{};
             let command='nothing';
             if(cmd){
@@ -412,10 +410,12 @@ export function readOptions(env, extensions, toggles) {
             } else if(!zKeys.includes(byte) && !alternates?.has(byte) && !(byte===32 && f.rest_on_space)
                 && !(i.num_pad ? keypadDirections.includes(byte&127) || (byte===176 && (i.num_pad_mode&1))
                     : viDirections.includes(byte) || !(i.num_pad_mode&1) && northwestKeys.includes(byte)))continue;
-            const key=keyOf(byte);
-            if(!out.commandBindings?.some(binding=>binding.key===key))
-                addBinding(key,command);
+            if(!bindings.has(byte))bindings.set(byte,command);
         }
+        if(bindings.size)out.commandBindings=Array.from(bindings,([byte,text],index)=>({
+            key:env.memory.readString(Number(env.invoke('key2txt',byte,buf))),
+            command:savePattern(text,extensions,snap.bindingBytes,index)
+        }));
         // Rebinding the visible key on import can attribute a swapped assignment to its partner.
         if(extensions){
             const affected=new Set();
@@ -466,7 +466,7 @@ export function readOptions(env, extensions, toggles) {
                 if(assigned && !alias)stock.push(key);
             }
             // Rebinding an ordinary key after removing it moves it ahead of stock keys.
-            if(active.size>1 && (extensions[snap.covered] || stock.length || moved.length || needsOrder || restoredLayoutOrder(keys,out.directionKeyLayout,active.has(32),env.configuredViReset)))
+            if(stock.length || moved.length || active.size>1 && (extensions[snap.covered] || needsOrder || restoredLayoutOrder(keys,out.directionKeyLayout,active.has(32),env.configuredViReset)))
                 extensions[snap.bindingOrder]={keys,...stock.length&&{stock},...moved.length&&{moved}};
             if(missing.length)(extensions[snap.bindingOrder]??={}).missing=missing;
         }
@@ -527,33 +527,29 @@ function transferOptions(G,f,i,out,writing) {
 }
 
 // Existing command nodes keep their list position when C rebinds them.
-function restoreBindingOrder(env,bytes,includeHidden=false,stock,moved) {
-    if(bytes.size<2)return;
-    const nodes=[], indices=[], visible=new Map();
-    for(const p of bindingNodes(env)){
-        const {key:byte,cmd,userbind}=p, command=cmd?.address, alias=cmd && cmd.key!==byte;
-        if(moved?.delete(byte)){
-            if(!command)throw Error('Invalid moved binding');
-            const changes=env.commandBindingChanges??=new Map();
-            const prior=changes.get(byte)??{original:command,command,layout:env.commandBindingLayout(byte)};
-            changes.set(byte,{...prior,moved:true});
-        }
-        if(stock?.delete(byte)){
-            if(!command || alias)throw Error('Invalid stock binding');
-            p.userbind=1;
-        }
-        if(bytes.has(byte) && (includeHidden || (userbind && alias))){
-            indices.push(nodes.length);
-            visible.set(byte,p);
-        }
-        nodes.push(p);
+function restoreBindingOrder(env,bytes,order) {
+    if(!order && bytes.size<2)return;
+    const nodes=[...bindingNodes(env)], visible=new Map();
+    for(const p of nodes)
+        if(bytes.has(p.key) && (order || p.userbind && p.cmd && p.cmd.key!==p.key))visible.set(p.key,p);
+    for(const key of order?.stock??[]){
+        const node=visible.get(key);
+        if(node?.cmd?.key!==key)throw Error('Invalid stock binding');
+        node.userbind=1;
     }
-    if(stock?.size)throw Error('Missing stock binding');
-    if(moved?.size)throw Error('Missing moved binding');
-    const ordered=[...bytes.keys()].map(byte=>visible.get(byte)).filter(Boolean);
-    if(!includeHidden)ordered.reverse(); // The changed-bindings menu traverses the list in reverse order.
-    if(indices.every((index,i)=>nodes[index]===ordered[i]))return;
-    indices.forEach((index,i)=>{nodes[index]=ordered[i];});
+    for(const key of order?.moved??[]){
+        const command=visible.get(key)?.cmd?.address;
+        if(!command)throw Error('Invalid moved binding');
+        const changes=env.commandBindingChanges??=new Map();
+        const prior=changes.get(key)??{original:command,command,layout:env.commandBindingLayout(key)};
+        changes.set(key,{...prior,moved:true});
+    }
+    const ordered=Array.from(bytes.keys(),key=>visible.get(key)).filter(Boolean);
+    if(!order)ordered.reverse(); // The changed-bindings menu traverses the list in reverse order.
+    const current=visible.values();
+    if(ordered.every(p=>p===current.next().value))return;
+    let index=0;
+    for(const [i,node] of nodes.entries())if(visible.has(node.key))nodes[i]=ordered[index++];
     nodes.forEach((p,i)=>{p.next=nodes[i+1]??0;});
     env.globals.gc.Cmd.cmdbinds=nodes[0];
 }
@@ -597,12 +593,13 @@ export function writeOptions(env,saved,extensions) {
         for(let index=bindings.length-1;index>=0;index--){
             const {key,command}=bindings[index], original=spellings?.get(index);
             const bytesToBind=original??encodeNativeText(command);
-            const byte=key===' '?32:key==='M- '?160:call('txt2key',env.services.literal(key));
+            // txt2key trims trailing spaces, turning an incomplete control key into a literal caret.
+            const byte=/^(?:[ -~]|(?:M-)?\^[!-~]|M-[ -~]|<(?:space|enter|esc|del)>)$/.test(key)
+                && (key===' '?32:key==='M- '?160:call('txt2key',env.services.literal(key)));
             const match=/^([^()]+)(?:\(([\s\S]+)\))?$/.exec(command);
             const flags=lookup(match?.[1])?.flags;
             const param=match?.[2] && bytesToBind.slice(match[1].length+1,-1);
-            if(!/^(?:[ -~]|(?:M-)?\^[ -~]|M-[ -~]|<(?:space|enter|esc|del)>)$/.test(key)
-                || !byte || bytes.has(byte) || (command!=='nothing' && (flags===undefined
+            if(!byte || bytes.has(byte) || (command!=='nothing' && (flags===undefined
                     || Boolean(flags&16384)!==Boolean(param) || param?.includes('\0')
                     || (param?.length>30 && (original!==undefined || decodeNativeText(param.slice(0,30))!==match[2]))))
                 || !call('bind_key',byte,env.services.literal(bytesToBind),1))throw Error('Invalid command binding '+key);
@@ -683,8 +680,7 @@ export function writeOptions(env,saved,extensions) {
             call('cmdbind_add',32,0,0);
             call('update_rest_on_space');
         }
-        if(order?.keys)restoreBindingOrder(env,new Set(order.keys),true,
-            order.stock && new Set(order.stock),order.moved && new Set(order.moved));
+        if(order?.keys)restoreBindingOrder(env,new Set(order.keys),order);
         restoreBindingOrder(env,bytes);
         for(const {command,enabled} of saved.commandAutocompletions??[]){
             const flags=lookup(command)?.flags;

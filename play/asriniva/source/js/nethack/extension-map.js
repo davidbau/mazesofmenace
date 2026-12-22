@@ -26,7 +26,7 @@ function checkPosition(x, y) {
     if (!inMap(x, y)) throw TypeError('Invalid map coordinate');
 }
 
-export function extensionMap(env) {
+export function extensionMap(env,levelState) {
     const G = env.globals, level = G.svl.level, hero = G.u, vision = G.gv;
     const call = env.invoke;
     const visibility = (x, y) => nativeStateFor(env).visibilityState.read(y, x);
@@ -41,12 +41,7 @@ export function extensionMap(env) {
         return current > stone && current <= lastWall;
     }
     function floatingAt(x, y) {
-        if (hero.uz.dnum !== G.svd.dungeon_topology.d_sokoban_dnum) return false;
-        const installed = env.extensions.installed;
-        for (const [id, definition] of installed.definitions) {
-            const current = definition.levels[definition.levels.length - hero.uz.dlevel];
-            if (!current?.floatState) continue;
-            const pair = installed.readState(id, current.floatState);
+        for (const pair of levelState('floatState')) {
             if (Array.isArray(pair) && pair.length === 2 && pair[0] === x && pair[1] === y)
                 return true;
         }

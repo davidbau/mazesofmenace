@@ -18,15 +18,17 @@ import { readHistory,readPresentation } from './livesnap-presentation.js';
 const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
 const partRef=(id,format)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
-function collectLevel(env, levelOnly, emptyEntityExtras = levelOnly ? [] : undefined) {
+function collectLevel(env, levelOnly, emptyEntityExtras = []) {
     const {dnum,dlevel}=env.globals.u.uz;
     const identity=levelAddress(env,dnum,dlevel), {levelId}=identity;
-    const level=readCurrentLevel(env,env.livesnapRuleset??defaultRuleset,identity,levelOnly), data=readEntities(env,levelId,{levelOnly,emptyEntityExtras});
-    const queues=readQueues(env,levelId,data,levelOnly);
-    Object.assign(level.entities,data.levelEntities);
-    Object.assign(level.ordering,data.levelOrdering);
-    if(levelOnly && emptyEntityExtras.length)queues.emptyEntityExtras=emptyEntityExtras;
-    if(levelOnly)Object.assign(queues,{billObjects:data.billObjects,billRecords:data.billRecords});
+    const level=readCurrentLevel(env,env.livesnapRuleset??defaultRuleset,identity,levelOnly);
+    const data=readEntities(env,levelId,{levelOnly,emptyEntityExtras,levelEntities:level.entities,levelOrdering:level.ordering});
+    const queues=readQueues(env,level,data,levelOnly);
+    if(levelOnly){
+        if(emptyEntityExtras.length)queues.emptyEntityExtras=emptyEntityExtras;
+        queues.billObjects=data.globalOrdering.billObjects??[];
+        queues.billRecords=data.globalEntities.objects??{};
+    }
     return {level,data,queues};
 }
 

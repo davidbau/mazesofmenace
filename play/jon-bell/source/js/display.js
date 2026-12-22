@@ -18289,7 +18289,7 @@ export function recorder_time_from_yyyymmddhhmmss(buf) {
  * customized glyphs, not just the symbols used on the current level.  The map
  * renderer resolves glyphs on demand rather than keeping C's glyphmap array;
  * build the same identities here for the diagnostic window. */
-export function glyphid_table() {
+export function glyphid_table(defaultColors = false) {
     const nm = MON_MLET.length, no = MKOBJ_OC_CLASS.length;
     /* monsdump[].nm is the enum's bareword, not the gendered monster name. */
     /* v5 monsters.h renamed these enum entries; pm.generated.js retains the
@@ -18345,7 +18345,8 @@ export function glyphid_table() {
              * position of S_<class> in loadsyms, not to objects[i].oc_class. */
             const customidx = i < 17 ? SYM_OFFSETS.O + i + 1 : null;
             const u = customidx !== null ? primary_unicode_symbol(customidx) : 0;
-            add(prefix + name, symidx, game._objColors?.[i] ?? MKOBJ_OC_COLOR[i], u, customidx);
+            const color = defaultColors ? MKOBJ_OC_COLOR[i] : game._objColors?.[i] ?? MKOBJ_OC_COLOR[i];
+            add(prefix + name, symidx, color, u, customidx);
             if (skip || name == null) glyphs[glyphs.length - 1].id = null;
         }
     };

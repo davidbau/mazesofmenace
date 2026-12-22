@@ -8,6 +8,7 @@ import { compileRulePattern } from './livesnap_options.js';
 import * as Options from './options.js';
 import { status_hilite_linestr_gather } from './botl.js';
 import { stateShared } from './state.js';
+import { custom_glyph_field, custom_glyph_overrides, purge_custom_entries } from './glyphs.js';
 
 const portableSymbolSet = slot => ({
     enc: state => state.gs.symset[slot].name ?? null,
@@ -19,16 +20,28 @@ const portableSymbolSet = slot => ({
         if (!slot) state._symsetLoaded = name;
     },
 });
-// Carry imported glyph records verbatim. Replace these immutable values on import
-// so history can share them without copying every row at each command boundary.
-const customGlyphOverrides = field => ({
-    enc: state => state[field]?.map(row => ({ ...row })),
+const customGlyphOverrides = slot => ({
+    enc: () => custom_glyph_overrides(slot),
     dec: (rows, ctx, state) => {
+        const field = custom_glyph_field(slot), name = state.gs.symset[slot].name;
+        if (!rows?.length && !custom_glyph_overrides(slot).length) {
+            delete state[field];
+            return;
+        }
+        // Discard bootstrap glyph options; the portable rows are authoritative.
+        purge_custom_entries(slot, false);
+        delete state[field];
         if (rows?.length) {
             const copy = rows.map(row => ({ ...row }));
             stateShared(copy);
             state[field] = copy;
-        } else delete state[field];
+        }
+        const names = new Set((rows ?? []).map(row => row.symbolSet));
+        names.delete(name);
+        for (const symbolSet of [...names, name]) {
+            if (symbolSet) Symbols.load_symset(symbolSet, slot);
+            else { Symbols.clear_symsetentry(slot, true); (slot ? Symbols.init_rogue_symbols : Symbols.init_primary_symbols)(); }
+        }
     },
 });
 const BOULDER_IDX = Symbols.SYM_OFFSETS.X + SYM_BOULDER, BOULDER_DEFAULT = 96;
@@ -88,8 +101,8 @@ export const DISPLAY_OPTIONS = fields({
     primarySymbolOverrides: ["", symbolOverrides('ov_primary_syms', Symbols.init_ov_primary_symbols), []],
     rogueSymbolOverrides: ["", symbolOverrides('ov_rogue_syms', Symbols.init_ov_rogue_symbols), []],
     warningCodePoints: ["", { enc: state => (state.gw?.warnsyms ?? DEF_WARN).slice(0, DEF_WARN.length), dec: (wire, ctx, state) => { (state.gw ??= {}).warnsyms = wire.slice(); } }, [48,49,50,51,52,53]],
-    primaryCustomGlyphOverrides: ["", customGlyphOverrides('_primaryCustomGlyphOverrides'), []],
-    rogueCustomGlyphOverrides: ["", customGlyphOverrides('_rogueCustomGlyphOverrides'), []],
+    primaryCustomGlyphOverrides: ["", customGlyphOverrides(0), []],
+    rogueCustomGlyphOverrides: ["", customGlyphOverrides(1), []],
     hitPointBar: ["iflags.wc2_hitpointbar", bool, false],
     statusLines: ["iflags.wc2_statuslines", choice(["two","three"], [2, 3]), "two"],
     statusHighlightTurns: ["iflags.hilite_delta", int, 0],

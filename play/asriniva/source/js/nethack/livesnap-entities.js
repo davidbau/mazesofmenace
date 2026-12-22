@@ -537,10 +537,10 @@ export function restoreStashTree(env, rows, root) {
     return restore(root);
 }
 
-export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,emptyEntityExtras}={}) {
+export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,emptyEntityExtras,levelEntities={},levelOrdering={}}={}) {
     const globals = env.globals, views = env.views;
-    const level = globals.svl.level, globalEntities = {}, levelEntities = {}, equipment = {};
-    const globalOrdering = {}, levelOrdering = {};
+    const level = globals.svl.level, globalEntities = {}, equipment = {};
+    const globalOrdering = {};
     const seenObjects = new Set();
     const stylus = !levelOnly && globals.svc.context.engraving.stylus?.address;
     const trap = !levelOnly && globals.gt.trapinfo;
@@ -620,21 +620,17 @@ export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,
     }
     if(levelEntities.worms)
         levelOrdering.worms=Object.keys(levelEntities.worms).sort((a,b)=>numericId(a,'worm')-numericId(b,'worm'));
-    const billed=new Map(),billEntities={};
+    const billed=new Map();
     for(const mon of Object.values(levelEntities.monsters??{}))
         for(const entry of mon.extra.shopkeeper?.bill??[])if(entry.usedUp)billed.set(entry.objectId,mon.id);
     const billObjects=objects(globals.gb.billobjs,obj=>{
         const keeper=billed.get(objId(obj));
         if(!keeper)throw Error('Missing shopkeeper for '+objId(obj));
         return {kind:'shop-bill',shopkeeper:entityLink('monsters',keeper,levelId)};
-    },billEntities);
+    },globalEntities);
+    if(billObjects.length)globalOrdering.billObjects=billObjects;
     // obfree can transfer a merged object's ID to the surviving stack.
     if (!levelOnly) objects(globals.go.objs_deleted,{kind:'deleted'},globalEntities);
-    const billRecords=billEntities.objects??{};
-    if(billObjects.length&&!levelOnly){
-        Object.assign(globalEntities.objects??={},billRecords);
-        globalOrdering.billObjects=billObjects;
-    }
     const pileCells = new Set();
     for (const id of levelOrdering.floorObjects ?? []) {
         const [x,y] = levelEntities.objects[id].position;
@@ -650,7 +646,7 @@ export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,
         if(levelOnly||globalEntities[kind]?.[id])return '';
         throw Error('Missing owner of '+id);
     }
-    return {owner,inventory,suspendedInventory,equipment,globalEntities,globalOrdering,levelEntities,levelOrdering,billObjects,billRecords,engravingStylus,trapSetting};
+    return {owner,inventory,suspendedInventory,equipment,globalEntities,globalOrdering,engravingStylus,trapSetting};
 
 }
 

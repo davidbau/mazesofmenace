@@ -60,7 +60,7 @@ export function createNativeRecordViews(environment) {
 
     function extensionLength(type, base) {
         const ext = environment.extensionTableLengths?.get(base);
-        return ext?.type === type ? ext.length : undefined;
+        if (ext && ext.type === (isRecord(type) ? definition(type).type : type)) return ext.length;
     }
 
     function value(type, p) {

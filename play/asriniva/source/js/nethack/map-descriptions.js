@@ -1,6 +1,6 @@
 import { colornames } from '../ported/coloratt.js';
 import { snap } from './livesnap-extensions.js';
-import { enums, inMap } from './livesnap-state.js';
+import { enums, inMap, levelId } from './livesnap-state.js';
 import { terrainSymbols } from './livesnap-symbol-options.js';
 import { glyphNumber } from './livesnap-glyph.js';
 
@@ -17,7 +17,7 @@ function state(env) {
     if(!env.landmarks){
         const G=env.globals;
         env.landmarks={levels:new Map(),draw:descriptionDrawing.bind(null,env),
-            drawingPositions:new Uint8Array(80*21),hero:G.u,dungeons:G.svd.dungeons,
+            drawingPositions:new Uint8Array(80*21),
             symbolsShown:G.gs.showsyms};
     }
     return env.landmarks;
@@ -27,11 +27,6 @@ function state(env) {
 function writableLevels(s) {
     if (s.shared === s.levels) s.levels = new Map(s.levels);
     return s.levels;
-}
-
-function currentLevel(s){
-    const z=s.hero.uz;
-    return 'level:'+(s.dungeons[z.dnum].ledger_start+z.dlevel);
 }
 
 // Match the names and aliases accepted by match_str2clr, without its numeric fallback.
@@ -82,7 +77,7 @@ function change(env,levelId,spec,replace,preserveColor){
 
 export function setMapDescription(env,spec,{replace=false,refresh=false}={}) {
     // A replacement without a repaint moves an existing row during a permutation.
-    const changed=change(env,currentLevel(state(env)),spec,replace,replace&&!refresh);
+    const changed=change(env,levelId(env),spec,replace,replace&&!refresh);
     // The logical drawn glyph is unchanged. Repaint even when the display
     // buffer sees the same glyph, without rerolling a hallucinated actor.
     if(changed&&refresh)env.resolve('row_refresh')(spec.x,spec.x,spec.y);
@@ -90,8 +85,7 @@ export function setMapDescription(env,spec,{replace=false,refresh=false}={}) {
 }
 
 export function getMapDescription(env,x,y) {
-    const s=env.landmarks;
-    return s?.levels.get(currentLevel(s))?.get(y*80+x);
+    if(inMap(x,y))return env.landmarks?.levels.get(levelId(env))?.get(y*80+x);
 }
 
 export function captureMapDescriptions(env) {
@@ -129,7 +123,7 @@ function descriptionDrawing(env,x,y,glyphInfo){
     const animated=frame?.has(position);
     const s=env.landmarks;
     if(!s||(!animated&&!s.drawingPositions[position]))return;
-    const row=animated?frame.get(position):s.levels.get(currentLevel(s))?.get(position);
+    const row=animated?frame.get(position):getMapDescription(env,x,y);
     if(!row||(!row.glyph&&!row.color))return;
     if(!animated){
         const glyph=typeof glyphInfo==='number'?env.memory.view.getInt32(glyphInfo,true):glyphInfo.glyph;

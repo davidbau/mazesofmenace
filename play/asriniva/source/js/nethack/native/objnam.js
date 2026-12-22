@@ -180,15 +180,17 @@ function obj_typename(otyp) {
 
 /* less verbose result than obj_typename(); either the actual name
    or the description (but not both); user-assigned name is ignored */
+const objectClass = id => C.deref(C.ptrAdd(C.objects, id, "struct objclass"), "struct objclass");
+
 function simple_typename(otyp) {
     otyp = C.argument(otyp, "int");
     let bufp;
     let pp;
-    let save_uname = (C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass")).oc_uname;
-    ((C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass")).oc_uname = 0);
+    const type = objectClass(otyp), name = type.oc_uname;
 /* suppress any name given by user */
-    (bufp = C.callLocal(obj_typename, otyp));
-    ((C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass")).oc_uname = save_uname);
+    type.oc_uname = 0;
+    try { bufp = C.callLocal(obj_typename, otyp); }
+    finally { type.oc_uname = name; }
     if (C.ptrCompare(((pp = C.strstri(bufp, C.literal(" (")))), 0, "!=")) C.store(pp, "char", C.char(0));
 /* strip the appended description */
     return bufp;
@@ -197,19 +199,20 @@ function simple_typename(otyp) {
 /* typename for debugging feedback where data involved might be suspect */
 function safe_typename(otyp) {
     otyp = C.argument(otyp, "int");
-    let save_nameknown;
     let res = 0;
-    if (Number(!!(Number(!!(Number(otyp < C.STRANGE_OBJECT) || Number(otyp >= C.NUM_OBJECTS + (C.extensionObjectCount?.() ?? 0)))) || Number(!(((C.deref(C.ptrAdd(C.obj_descr, ((C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass"))).oc_name_idx, "struct objdescr"), "struct objdescr")).oc_name)))))) {
+    const valid = otyp >= C.STRANGE_OBJECT && otyp < C.NUM_OBJECTS + (C.extensionObjectCount?.() ?? 0);
+    const type = valid && objectClass(otyp);
+    if (!type || !C.deref(C.ptrAdd(C.obj_descr, type.oc_name_idx, "struct objdescr"), "struct objdescr").oc_name) {
         (res = nextobuf());
         C.sprintf(res, C.literal("glorkum[%d]"), otyp, "i");
         C.impossible(C.literal("safe_typename: %s"), res, "p");
     }
     else {
 /* force it to be treated as fully discovered */
-        (save_nameknown = (C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass")).oc_name_known);
-        ((C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass")).oc_name_known = C.uint(1));
-        (res = simple_typename(otyp));
-        ((C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass")).oc_name_known = save_nameknown);
+        const known = type.oc_name_known;
+        type.oc_name_known = 1;
+        try { res = simple_typename(otyp); }
+        finally { type.oc_name_known = known; }
     }
     return res;
 }
@@ -1052,6 +1055,11 @@ function erosion_matters(obj) {
 
 /* [not used anywhere yet] */
 /* core of doname() */
+// A module box keeps its lock even when it cannot hold contents.
+const boxType = type => type === C.LARGE_BOX || type === C.CHEST ||
+    (type >= C.NUM_OBJECTS && C.extensionBoxSpec?.(type));
+const containerType = type => type === C.STATUE || (type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS);
+
 function doname_base(obj, doname_flags) /* object to format */
 /* special case requests */
 {
@@ -1135,9 +1143,12 @@ function doname_base(obj, doname_flags) /* object to format */
 /* default prefix */
         C.strcpy(prefix, C.literal("a "));
     }
-    const moduleBox = obj.otyp >= C.NUM_OBJECTS && C.extensionBoxSpec?.(obj.otyp);
+    const type = obj.otyp, box = boxType(type);
+    const charged = type === C.BAG_OF_TRICKS || type === C.HORN_OF_PLENTY;
 /* "empty" goes at the beginning, but item count goes at the end */
-    if ((moduleBox && moduleBox.holds !== false && cknown && !C.ptrCompare(obj.cobj, 0, "!=")) || Number(!!(cknown && ((((Number(!!(Number((obj).otyp == C.BAG_OF_TRICKS) || Number((obj).otyp == C.HORN_OF_PLENTY))))) ? (Number(!!(Number((obj).spe == 0) && Number(!(known))))) : (Number(!!((Number(!!((Number(!!(Number(((obj)).otyp >= C.LARGE_BOX) && Number(((obj)).otyp <= C.BAG_OF_TRICKS)))) || Number((obj).otyp == C.STATUE)))) && Number(!((C.ptrCompare(((obj)).cobj, 0, "!=")))))))))))) /* bag of tricks: include "empty" prefix if it's known to
+    if (cknown && (charged ? obj.spe === 0 && !known
+        : (containerType(type) || (box && box.holds !== false)) && !C.ptrCompare(obj.cobj, 0, "!=")))
+    /* bag of tricks: include "empty" prefix if it's known to
            be empty but its precise number of charges isn't known
            (when that is known, suffix of "(n:0)" will be appended,
            making the prefix be redundant; note that 'known' flag
@@ -1170,8 +1181,8 @@ function doname_base(obj, doname_flags) /* object to format */
        yield "a non-trapped large box"? (not "an untrapped large box");
        TODO: this should be ``(Is_box(obj) || obj->otyp == TIN) && ...''
        but at present there's no way to set obj->tknown for tins */
-    if ((moduleBox && obj.otrapped && obj.tknown && obj.dknown) || Number(!!(Number(!!(Number(!!((Number(!!(Number(((obj)).otyp == C.LARGE_BOX) || Number(((obj)).otyp == C.CHEST)))) && C.int((obj).otrapped))) && C.int((obj).tknown))) && C.int((obj).dknown)))) C.strcat(prefix, C.literal("trapped "));
-    if ((moduleBox && lknown) || Number(!!(lknown && (Number(!!(Number(((obj)).otyp == C.LARGE_BOX) || Number(((obj)).otyp == C.CHEST))))))) {
+    if (box && obj.otrapped && obj.tknown && obj.dknown) C.strcat(prefix, C.literal("trapped "));
+    if (box && lknown) {
         if ((obj).obroken) /* 3.6.0 used "unlockable" here but that could be misunderstood
                to mean "capable of being unlocked" rather than the intended
                "not capable of being locked" */
@@ -1663,9 +1674,7 @@ function not_fully_identified(otmp) {
     if (Number(!!(Number(!!(Number(!!(Number(!((otmp).known)) || Number(!((otmp).dknown)))) || (Number(!!(Number(!((otmp).bknown)) && Number((otmp).otyp != C.SCR_MAIL)))))) || Number(!((C.deref(C.ptrAdd(C.objects, (otmp).otyp, "struct objclass"), "struct objclass")).oc_name_known))))) return (C.char(1));
     if (!otmp.cknown || !otmp.lknown) {
         const type = otmp.otyp;
-        const box = type === C.LARGE_BOX || type === C.CHEST || (type >= C.NUM_OBJECTS && C.extensionBoxSpec?.(type));
-        const container = type >= C.LARGE_BOX && type <= C.BAG_OF_TRICKS;
-        if (box || (!otmp.cknown && (container || type === C.STATUE))) return C.char(1);
+        if (boxType(type) || (!otmp.cknown && containerType(type))) return C.char(1);
     }
     if (Number(!!((otmp).oartifact && C.undiscovered_artifact(C.short((otmp).oartifact))))) return (C.char(1));
 /* otmp->rknown is the only item of interest if we reach here */
@@ -4855,7 +4864,7 @@ function readobjnam(bp, no_wish) {
         (((d).otmp).age = 1n);
     }
 /* and [un]trapped */
-    const box = d.otmp.otyp === C.LARGE_BOX || d.otmp.otyp === C.CHEST || C.extensionBoxSpec?.(d.otmp.otyp);
+    const box = boxType(d.otmp.otyp);
     if (d.trapped && (box || d.typ === C.TIN)) d.otmp.otrapped = Number(d.trapped === 1);
 /* empty for containers rather than for tins */
     if (Number((d).contents == C.TIN_EMPTY)) {

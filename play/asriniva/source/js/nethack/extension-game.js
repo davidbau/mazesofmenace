@@ -59,7 +59,15 @@ export function extensionGame(env, scope = {}) {
         return m && monsterKey(m)?.startsWith('mod:'+owner+':') ? m : null;
     }
     const currentBranch = () => replacementBranch(env, u.uz.dnum);
-    const floorId = def => def?.levels[def.levels.length-u.uz.dlevel]?.id ?? null;
+    const floor = def => def?.levels[def.levels.length-u.uz.dlevel];
+    const floorId = def => floor(def)?.id ?? null;
+    function* levelState(field) {
+        if (u.uz.dnum !== G.svd.dungeon_topology.d_sokoban_dnum) return;
+        for (const [id,def] of installed().definitions) {
+            const key = floor(def)?.[field];
+            if (key) yield installed().readState(id,key);
+        }
+    }
     env.extensionHeroPosition = () => ({x:u.ux, y:u.uy, level:floorId(currentBranch())});
     function hero(oid) {
         const {dnum,dlevel} = u.uz, svd = G.svd, topology = svd.dungeon_topology;
@@ -114,20 +122,26 @@ export function extensionGame(env, scope = {}) {
     const occupied = (x,y) => actorAt(x,y) || level.objects[x][y];
     // An empty checkpoint must not reconstruct mirrors from the module's current state.
     env.captureReflections = () => reflections.size ? structuredClone(reflections) : null;
-    function* declaredReflections() {
-        if (u.uz.dnum !== G.svd.dungeon_topology.d_sokoban_dnum) return;
-        for (const [id, definition] of installed().definitions) {
-            const current = definition.levels[definition.levels.length-u.uz.dlevel];
-            if (current?.reflectionState)
-                yield* installed().readState(id, current.reflectionState) ?? [];
+    function* mirrorRows(rows,width) {
+        if (!Array.isArray(rows)) throw TypeError('Invalid reflection list');
+        for (const row of rows) {
+            if (!Array.isArray(row) || row.length !== width) throw TypeError('Invalid reflection tuple');
+            yield [reflectionKey(...row),row];
         }
+    }
+    function* declaredReflections() {
+        for (const rows of levelState('reflectionState')) yield* mirrorRows(rows??[],4);
+    }
+    function reflectionKey(sx,sy,x,y) {
+        if (!inMap(sx,sy) || !inMap(x,y)) throw TypeError('Invalid reflection coordinates');
+        return y*80+x;
     }
     const usesMapMemory = (x,y) => !actorAt(x,y) || env.extensionHeroSenses().hallucinating;
     env.readReflectionBacking = () => {
         if (!reflections.size) return;
         const rows = new Map();
-        for (const [sx,sy,x,y] of declaredReflections()) {
-            const key = y*80+x, entry = reflections.get(key);
+        for (const [key,[sx,sy,x,y]] of declaredReflections()) {
+            const entry = reflections.get(key);
             if (entry?.[0] === sx && entry[1] === sy && occupied(sx,sy) && usesMapMemory(x,y)
                 && entry[2] !== undefined && entry[2] !== level.locations[x][y].glyph)
                 rows.set(key, [sx,sy,x,y,glyphRecord(entry[2])]);
@@ -135,26 +149,20 @@ export function extensionGame(env, scope = {}) {
         if (rows.size) return [...rows.values()];
     };
     env.restoreReflections = (saved, backing) => {
-        reflections.clear();
-        if (saved !== undefined) {
-            if (saved) reflections = structuredClone(saved);
-            return;
-        }
-        for (const [sx,sy,x,y] of declaredReflections()) {
-            let underlying = call('glyph_at',x,y);
-            if (occupied(sx,sy)) {
-                underlying = usesMapMemory(x,y) ? level.locations[x][y].glyph : undefined;
-            }
-            reflections.set(y*80+x,[sx,sy,underlying]);
+        if (saved) reflections = structuredClone(saved);
+        else reflections.clear();
+        if (saved !== undefined) return;
+        for (const [key,[sx,sy,x,y]] of declaredReflections()) {
+            const underlying = !occupied(sx,sy) ? call('glyph_at',x,y)
+                : usesMapMemory(x,y) ? level.locations[x][y].glyph : undefined;
+            reflections.set(key,[sx,sy,underlying]);
         }
         if (backing === undefined) return;
         const seen = new Set();
-        if (!Array.isArray(backing) || !backing.length)
-            throw TypeError('Invalid reflection backing');
-        for (const row of backing) {
-            if (!Array.isArray(row) || row.length !== 5) throw TypeError('Invalid reflection backing row');
-            const [sx,sy,x,y,glyph] = row, key = y*80+x, entry = reflections.get(key);
-            if (!inMap(sx,sy) || !inMap(x,y) || entry?.[0] !== sx || entry[1] !== sy
+        if (!backing?.length) throw TypeError('Invalid reflection backing');
+        for (const [key,[sx,sy,,,glyph]] of mirrorRows(backing,5)) {
+            const entry = reflections.get(key);
+            if (entry?.[0] !== sx || entry[1] !== sy
                 || seen.has(key) || !occupied(sx,sy) || entry[2] === undefined)
                 throw TypeError('Invalid reflection backing coordinates');
             const number = glyphNumber(glyph);
@@ -205,8 +213,7 @@ export function extensionGame(env, scope = {}) {
         for (const [key,entry] of reflections) drawReflection(key%80,Math.floor(key/80),entry);
     };
     function reflect(sx,sy,x,y) {
-        if (!inMap(sx,sy)||!inMap(x,y)) throw TypeError('Invalid reflection coordinates');
-        const key = y*80+x, previous = reflections.get(key);
+        const key = reflectionKey(sx,sy,x,y), previous = reflections.get(key);
         const entry = [sx,sy,previous ? previous[2] : call('glyph_at',x,y)];
         reflections.set(key,entry);
         drawReflection(x,y,entry);
@@ -228,7 +235,7 @@ export function extensionGame(env, scope = {}) {
         return lines;
     }
     const {findIn,prepareMonster,...objectActions} = extensionObjectActions(env,G,V,object,monster,ownedMonster);
-    const {floatingAt,isLit,getmap,canSee,...mapActions}=extensionMap(env);
+    const {floatingAt,isLit,getmap,canSee,...mapActions}=extensionMap(env,levelState);
     const ops = {
         runtimeDes:op=>runtimeDes(env,G,op),
         trap:(...args)=>runtimeTrap(env,G,...args),
@@ -431,6 +438,8 @@ export function extensionGame(env, scope = {}) {
                 history?.resume(entry);
                 journal.effect.resolve(value);
             } else {
+                // Native views are needed only for the first invocation, never for journal replay.
+                if (typeof payload === 'function') payload = payload();
                 journal = {ops:[], boundary:Promise.withResolvers()};
                 if (entry) suspended.set(entry,journal);
                 journals.push(journal);
@@ -452,18 +461,14 @@ export function extensionGame(env, scope = {}) {
         return result;
     }
     const liveMonster = m => V.record('struct monst',env.address(m));
-    env.extensionPickup = (ptr,count) => {
-        if (installed()?.hasListeners('pickup'))
-            dispatch('pickup',{...object(V.record('struct obj',ptr)),quantity:Number(count)});
-    };
-    env.extensionChat = ptr => installed()?.hasListeners('chat') && dispatch('chat',monster(liveMonster(ptr)))===true;
-    env.extensionDoorMessage = (x,y,command,action,message) => installed()?.hasListeners('door_message')
-        && dispatch('door_message',{x,y,level:floorId(currentBranch()),command,action,message});
-    env.extensionPickLock = (tool,box,x,y) => {
-        if(!installed()?.hasListeners('pick_lock')) return;
-        const view=ptr=>object(V.record('struct obj',ptr));
-        return dispatch('pick_lock',{tool:tool?view(tool):null,target:box?'box':'door',x,y,...box&&{object:view(box)}});
-    };
+    const objectView = ptr => object(V.record('struct obj',ptr));
+    const monsterView = ptr => monster(liveMonster(ptr));
+    env.extensionPickup = (ptr,count) => dispatch('pickup',()=>({...objectView(ptr),quantity:Number(count)}));
+    env.extensionChat = ptr => dispatch('chat',()=>monsterView(ptr)) === true;
+    env.extensionDoorMessage = (x,y,command,action,message) => dispatch('door_message',
+        ()=>({x,y,level:floorId(currentBranch()),command,action,message}));
+    env.extensionPickLock = (tool,box,x,y) => dispatch('pick_lock',
+        ()=>({tool:tool?objectView(tool):null,target:box?'box':'door',x,y,...box&&{object:objectView(box)}}));
     const state = nativeStateFor(env);
     state.extensionMonsterTurn = (target,run,offMap) => {
         if (!installed()?.hasListeners('monster_action')) return run(target);
@@ -477,9 +482,10 @@ export function extensionGame(env, scope = {}) {
     };
     state.extensionAttackMonster = (target,kind,heroAttack=true) => {
         const m = liveMonster(target);
-        if (installed()?.hasListeners('attack_monster') && monsterKey(m)
-            && dispatch('attack_monster',{...monster(m),kind}) === false) return false;
-        if (heroAttack && installed()?.hasListeners('hero_attack_monster')) return dispatch('hero_attack_monster',{...monster(m),kind});
+        const view = () => ({...monster(m),kind});
+        if (monsterKey(m)
+            && dispatch('attack_monster',view) === false) return false;
+        if (heroAttack) return dispatch('hero_attack_monster',view);
     };
     env.extensionModuleAttack = (target,kind) => state.extensionAttackMonster(env.address(target),kind,false);
     state.extensionMonsterAttackHero = (target,slot) => {
@@ -489,12 +495,8 @@ export function extensionGame(env, scope = {}) {
         const allowed=dispatch('monster_attack_hero',{...monster(m),slot});
         return m.mhp<=0 ? 'dead' : allowed;
     };
-    state.extensionMonsterKilled = (target,how) => {
-        if (installed()?.hasListeners('monster_killed'))
-            dispatch('monster_killed',{...monster(liveMonster(target)),how});
-    };
-    state.extensionMonsterLifesave = target => installed()?.hasListeners('monster_lifesave')
-        && dispatch('monster_lifesave',monster(liveMonster(target)));
+    state.extensionMonsterKilled = (target,how) => dispatch('monster_killed',()=>({...monsterView(target),how}));
+    state.extensionMonsterLifesave = target => dispatch('monster_lifesave',()=>monsterView(target));
     function captureCommand() {
         const saved = env.captureReflections(), restore = installed()?.captureCommand();
         // Scheduling copies the landing square. Arrival clears the whole request.
@@ -512,14 +514,14 @@ export function extensionGame(env, scope = {}) {
     state.extensionObjectType = env.extensionObjectType = moduleObject;
     env.extensionBox = index => ['large box','chest'].includes(moduleObject(index)?.like);
     env.builderEntityView = (kind,ptr) => kind === 'object'
-        ? object(V.record('struct obj',ptr)) : monster(V.record('struct monst',ptr));
+        ? objectView(ptr) : monsterView(ptr);
     env.extensionInvokable = index => !!moduleObject(index)?.invokable;
     env.extensionUseObject = (ptr, how) => {
         if (!installed()?.hasListeners('object_used') && !env.extensionTypes?.groups.object.length) return;
         const obj = V.record('struct obj', ptr), spec = moduleObject(obj.otyp);
         if (how === 'loot' && (obj.where === 0 || obj.where === 9)) return; // OBJ_FREE / OBJ_DELETED
         if (how !== 'apply' && (!spec || (how === 'invoke' && !spec.invokable))) return;
-        const result = dispatch('object_used', {...object(obj), how});
+        const result = dispatch('object_used', ()=>({...object(obj), how}));
         if (result === true || result === 'used_up') return result;
         if (!spec) return;
         return how === 'apply' && ['large box','chest'].includes(spec.like) ? 'box' : false;

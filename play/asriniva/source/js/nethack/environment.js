@@ -205,21 +205,21 @@ export function createStandaloneEnvironment(options = {}) {
     const extensionTableLengths = new Map();
     const counts = options.extensionTypeCounts ?? {};
     const extensionTables = {
-        'objects.0': ['object', 'struct objdescr', 482],
-        'objects.1': ['object', 'struct objclass', 482],
-        'monst.0': ['monster', 'struct permonst', 384],
-        svm: ['monster', 'struct mvitals', 383, 16],
-        artilist: ['artifact', 'struct artifact', 35],
-        artiexist: ['artifact', 'struct arti_info', 34],
+        'objects.0': ['object', 'objdescr', 482],
+        'objects.1': ['object', 'objclass', 482],
+        'monst.0': ['monster', 'permonst', 384],
+        svm: ['monster', 'mvitals', 383, 16],
+        artilist: ['artifact', 'artifact', 35],
+        artiexist: ['artifact', 'arti_info', 34],
         artidisco: ['artifact', 'short', 33]
     };
     function allocateGlobal(name, bytes) {
         // Only named catalogs grow. The C iteration bounds and all other
         // allocations retain their measured lengths.
         const entry = extensionTables[name];
-        if (!entry || !counts[entry[0]]) return allocateFixedGlobal(name, bytes);
+        const count = entry && counts[entry[0]];
+        if (!count) return allocateFixedGlobal(name, bytes);
         const [group, type, length, offset = 0] = entry;
-        const count = counts[group];
         // artiexist has one slot per ID including zero. artilist also has a terminator.
         const remaining = group === 'artifact' ? 128 - extensionTables.artiexist[2] : 32767 - length;
         if (!Number.isSafeInteger(count) || count < 0 || count > remaining)
@@ -773,13 +773,12 @@ export function createStandaloneEnvironment(options = {}) {
     // Record views read live memory even when Undo restores a different heap image.
     const views = environment.views = createNativeRecordViews(environment);
     const globals = environment.globals = Object.create(null);
-    function expose(name, tag) {
-        const type = 'struct ' + tag;
+    function expose(name, type) {
         let value;
         Object.defineProperty(globals, name, { get() {
             // Shared records can acquire new providers after the first access.
-            if (type === 'struct you') return views.record(type, requireGlobal(name));
-            return value ??= views.record(type, requireGlobal(name));
+            if (!value || type === 'you') value = views.record(type, requireGlobal(name));
+            return value;
         } });
     }
     for (const {name} of declStorage.globals) {

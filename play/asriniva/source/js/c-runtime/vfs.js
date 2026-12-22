@@ -278,7 +278,7 @@ export class CVFS {
     }
     _changed(node) {
         node.mtime = node.ctime = this._now();
-        this.onChange?.(this._path(node));
+        this.onChange?.(this._path(node), node);
     }
     _permissions(node, requested) {
         if (this.ignorePermissions) return;
@@ -587,9 +587,13 @@ export class CVFS {
         if (position === undefined) stream.position += count;
         return count;
     }
-    restoreFileBytes(node, bytes) {
-        node.bytes = bytes.slice();
+    // Detach private write capacity on both capture and restore. The next write
+    // then copies shared bytes, just as for an immutable launch asset.
+    checkpointFile(node, saved) {
         fileStorage.delete(node);
+        if (saved) return Object.assign(node, saved);
+        const {bytes, mtime, ctime} = node;
+        return {bytes, mtime, ctime};
     }
     write(fd, buffer, offset = 0, length = buffer.length - offset, position) {
         this._range(buffer, offset, length, position);
@@ -678,11 +682,6 @@ export class CVFS {
         } finally {
             this.close(fd);
         }
-    }
-    snapshotFile(path) {
-        const node = this._lookup(path);
-        if (node.type !== 'file') fail('EINVAL', path);
-        return node.bytes.slice();
     }
     readFile(path, options = {}) {
         if (!['binary', 'utf8'].includes(options.encoding ?? 'binary')) fail('ENOTSUP');

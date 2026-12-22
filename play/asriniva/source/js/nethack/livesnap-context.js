@@ -1,5 +1,5 @@
 import { commandName, commandLookup } from './livesnap-options.js';
-import { refId, entityLink, lookup, writeCString, snap, onMap, transferLevel, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumKey, enumMask, maskKeys } from './livesnap-state.js';
+import { refId, entityLink, lookup, writeCString, snap, onMap, levelId, transferLevel, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumKey, enumMask, maskKeys } from './livesnap-state.js';
 import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
 
@@ -220,7 +220,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
     if(initiator!==env.promptKey())extensions[snap.promptKey]={byte:initiator};
     const c=G.svc.context, text=p=>env.memory.readString(Number(p.address??p));
     const engr=c.engraving;
-    const activeLevel='level:'+env.invoke('ledger_no', G.u.uz.address);
+    const activeLevel=levelId(env);
     const engravingText = text(engr.text);
     const out={jingle:text(c.jingle),heroMovesThisCycle:true,
         digging:{},tin:{},spellbook:{},meal:{},takeoff:{verb:text(c.takeoff.disrobing)},
@@ -239,7 +239,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
     if(cached>0n && (cached>=move || (G.gg.gmst_stored && cached>=G.gg.gmst_moves))){
         const target=cached===move ? out : (extensions[snap.alignmentCache]={});
         target.monsterAlignmentCacheMove=String(cached);
-        if(selection.lev)target.monsterAlignmentCacheSpecialLevel='level:'+env.invoke('ledger_no', selection.lev.dlevel.address);
+        if(selection.lev)target.monsterAlignmentCacheSpecialLevel=levelId(env,selection.lev.dlevel);
     }
     if(env.savedMealHunger!==null)out.savedMealHungerCategory=hungerCategories[env.savedMealHunger];
     if(c.current_fruit)out.currentFruit='fruit:'+c.current_fruit;
@@ -282,7 +282,7 @@ export function writeContext(env, global, entities, presentation) {
     selection.lev=0;
     if(selection.oldmoves && cache.monsterAlignmentCacheSpecialLevel){
         let level=G.svs.sp_levchn;
-        while(level && 'level:'+env.invoke('ledger_no', level.dlevel.address)!==cache.monsterAlignmentCacheSpecialLevel)level=level.next;
+        while(level && levelId(env,level.dlevel)!==cache.monsterAlignmentCacheSpecialLevel)level=level.next;
         if(!level)throw Error('Missing special level for monster alignment cache');
         selection.lev=level;
     }

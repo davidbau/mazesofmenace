@@ -51,7 +51,7 @@ function trackAllocations(memory, live) {
     if (!live) {
         // Share only a matching prefix in Map order. Reused addresses can have new blocks.
         const tail = [];
-        let base = memory.commandAllocationBase ?? [], n = 0;
+        let base = memory.commandPages?.base ?? [], n = 0;
         memory.live.forEach((block, address) => {
             if (!tail.length && base[n] === address && base[n + 1] === block && base[n + 2] === block.size)
                 n += 3;
@@ -60,7 +60,6 @@ function trackAllocations(memory, live) {
         if (n < base.length) base = base.slice(0, n);
         // Start a new base when most records differ. Older checkpoints keep their arrays.
         live = n < tail.length ? [base.concat(tail)] : [base, tail];
-        memory.commandAllocationBase = live[0];
     }
     return memory.commandAllocationChanges = { live, added: new Set(), resized: new Map() };
 }
@@ -74,7 +73,6 @@ export function captureCommand(program) {
     const staticCount = statics.length;
     const luaReads = env.luaLookupUndo ??= [];
     const readCount = luaReads.length, lastRead = luaReads.at(-1);
-    let retainedReads;
     const restoreExtension = env.extensions?.captureCommand?.();
     const owner = nativeStateFor(env);
     function field(object, key, copy = value => value) {
@@ -125,17 +123,17 @@ export function captureCommand(program) {
         }
         return prior;
     });
-    const pages = memory.commandPages = { before, after, copies };
+    const pages = memory.commandPages = { before, after, copies, base:live[0] };
     const restoreStack = env.transport.captureStackChunks();
     resets.push(program.stdio.commandCheckpoint());
     // A later branch can replace the log with different bytes of the same length.
     const descriptors = [...filesystem.descriptors].map(([fd, stream]) =>
         ({ fd, stream, position: stream.position,
-            rngBytes: stream.node.name === 'rng.log' && stream.node.bytes.length ? stream.node.bytes.slice() : null }));
+            log: stream.node.name === 'rng.log' && filesystem.checkpointFile(stream.node) }));
     const cwd = filesystem.currentPath;
     const rc = env.undoOptionsFile;
 
-    const restore = (discardReadFile = false) => {
+    return (discardReadFile = false) => {
         if (arena.overflow !== overflow || filesystem.currentPath !== cwd
             || (rc && rc !== env.undoOptionsFile)
             || descriptors.some(({fd, stream}) => filesystem.descriptors.get(fd) !== stream)) return false;
@@ -146,24 +144,21 @@ export function captureCommand(program) {
             if (stream.node.type !== 'file' || (stream.flags & 3) !== 0) return false;
             readFd = fd;
         }
-        // Replaying to the redo editor can recreate the same raw reads with new closures.
-        const compareReads = luaReads[readCount - 1] !== lastRead;
-        const overlap = Math.min(readCount, luaReads.length);
-        if (compareReads) {
-            if (!retainedReads) return false;
-            for (let i = 0; i < overlap; i++) {
-                const live = luaReads[i], saved = retainedReads[i];
-                if (live !== saved && live.identity.some((field,j) => field !== saved.identity[j])) return false;
-            }
+        // Each read retains its own prefix. Validate recreated reads before
+        // changing the stack, stopping at the first shared node.
+        let first = readCount, pending;
+        for (let read = lastRead; read && read !== luaReads[first - 1]; read = read.previous) {
+            const live = luaReads[--first];
+            if (live && live.identity.some((field,j) => field !== read.identity[j])) return false;
+            (pending ??= []).push(read);
         }
         if (!restoreStack()) return false;
-        if (compareReads) for (let i = 0; i < overlap; i++) luaReads[i] = retainedReads[i];
         if (readFd !== undefined) filesystem.close(readFd);
         while (luaReads.length > readCount) luaReads.pop().restore();
-        while (luaReads.length < readCount) {
-            const lookup = retainedReads[luaReads.length];
-            lookup.redo();
-            luaReads.push(lookup);
+        while (pending?.length) {
+            const read = pending.pop();
+            if (first === luaReads.length) read.redo();
+            luaReads[first++] = read;
         }
         restoreHeapRange(memory, 0, before);
         restoreHeapRange(memory, arena.base + arena.capacity, after);
@@ -200,19 +195,12 @@ export function captureCommand(program) {
                 else delete array[j];
             }
         });
-        for (const { stream, position, rngBytes } of descriptors) {
+        for (const { stream, position, log } of descriptors) {
             stream.position = position;
-            if (rngBytes) filesystem.restoreFileBytes(stream.node, rngBytes);
-            else if (stream.node.name === 'rng.log') stream.node.bytes = stream.node.bytes.subarray(0, 0);
+            if (log) filesystem.checkpointFile(stream.node, log);
         }
         // A pending editor belongs to the abandoned command.
         env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;
         return true;
     };
-    // One rewind visits checkpoints from one runtime. Each uses only its own prefix.
-    restore.keepForRedo = (redo = {}) => {
-        if (readCount && luaReads[readCount - 1] === lastRead) retainedReads ??= redo.reads ??= luaReads.slice();
-        return true;
-    };
-    return restore;
 }

@@ -67,7 +67,7 @@ const identifier = /^[A-Za-z_]\w*$/;
 let previousTrees = [];
 
 async function compileTree(record, parsed, entryNames) {
-    const files = new Map(), dependencies = new Map(), entryPath = record.entry;
+    const files = new Map(), entryPath = record.entry;
     for (const [path, imports, exports] of parsed) {
         const source = record.files[path];
         if (/\\u|\b(?:arguments|eval|__dependencies)\b/.test(source)) return;
@@ -78,9 +78,7 @@ async function compileTree(record, parsed, entryNames) {
             const target = resolvePath(path, n);
             const props = match[1].trim().replace(/,\s*$/, '').split(',').map(s => s.trim().split(/\s+as\s+/));
             if (props.some(pair => pair.length > 2 || !pair.every(name => identifier.test(name)))) return;
-            const requested = dependencies.get(target) ?? new Set();
-            for (const [name] of props) requested.add(name);
-            dependencies.set(target, requested);
+            for (const [name] of props) files.get(target).names.add(name);
             bindings.push('const {' + props.map(pair => pair.join(':')).join(',') + '}=__dependencies[' + deps.length + '];');
             deps.push(target);
             edits.push([ss, se, ';']);
@@ -107,13 +105,13 @@ async function compileTree(record, parsed, entryNames) {
             const used = new RegExp('\\b(?:' + declarations.map(d => d.n).join('|') + ')\\b', 'g');
             proof = '(function(){' + rewrite([...edits, ...renames]).replace(used, 'eval') + '\n});';
         }
-        files.set(path, {deps, bindings, body:rewrite(edits), proof});
+        files.set(path, {deps, bindings, body:rewrite(edits), proof, names:new Set()});
     }
     const factories = [];
     for (const [path, file] of files) {
         const {bindings, body, proof} = file;
         files.set(path, {deps:file.deps, index:factories.length});
-        const names = path === entryPath ? entryNames : [...dependencies.get(path) ?? []];
+        const names = path === entryPath ? entryNames : [...file.names];
         if (!names.every(name => identifier.test(name))) return;
         factories.push('function(__dependencies){' + bindings.join('\n') + '\n' + body
             + '\nreturn {' + names.join(',') + '};\n' + proof + '\n}');
@@ -149,27 +147,25 @@ async function compileTree(record, parsed, entryNames) {
 }
 
 export async function buildExtensionImports(records) {
-    const result = new Map(), current = [];
-    for (const record of records) {
-        let tree = previousTrees.find(prior => sameModule(record, prior));
-        let namespace;
-        // Only a second load needs factories. The first uses the native module graph.
-        if (tree?.plan) {
-            tree.instantiate = await compileTree(tree, ...tree.plan);
+    // Snapshot the entire configuration before yielding to the first import.
+    const current = Array.from(records, r => previousTrees.find(t => sameModule(r, t))
+        ?? {id:r.id, entry:r.entry, files:{...r.files}});
+    previousTrees = [...new Set([...current, ...previousTrees])].slice(0, Math.max(8, current.length));
+    const result = new Map();
+    for (const tree of current) {
+        // Share only the parse plan and factory, never a game namespace.
+        if (tree.plan) {
+            tree.factory = tree.plan.then(plan => plan && compileTree(tree, ...plan));
             tree.plan = null;
         }
-        if (tree?.instantiate) namespace = await Promise.resolve().then(tree.instantiate);
+        const create = tree.factory && await tree.factory;
+        if (create) result.set(tree.id, create());
         else {
-            const parsed = [], firstLoad = !tree;
-            tree ??= {id:record.id, entry:record.entry, files:{...record.files}};
-            namespace = await import(entryURL(tree, parsed));
-            if (firstLoad) tree.plan = Object.prototype.toString.call(namespace) === '[object Module]'
-                && [parsed, Object.keys(namespace)];
+            const parsed = [], loading = import(entryURL(tree, parsed));
+            if (!tree.factory) tree.plan = loading.then(ns => Object.prototype.toString.call(ns) === '[object Module]'
+                && [parsed, Object.keys(ns)], () => false);
+            result.set(tree.id, await loading);
         }
-        current.push(tree);
-        result.set(tree.id, namespace);
     }
-    // Alternating saves can return to earlier source trees. Keep factories, never game instances.
-    previousTrees = [...new Set([...current, ...previousTrees])].slice(0, Math.max(8, current.length));
     return result;
 }
