@@ -1,15 +1,17 @@
-import { transferAppearance, typeIndex, typeKey } from './livesnap-entities.js';
+import { transferAppearance, index, label, typeIndex, typeKey } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { transferSlots, refId, entityLink, lookup, roomIndex, defs, distinct, coord, transferBits, scalars, writeNumber, invalidState, enums, enumKey, enumIndex, transferLevel } from './livesnap-state.js';
 
 // The pinned v1 schema lists these in native A_STR through A_CHA order.
 const attributes = defs.attributes.required;
+export const hungerCategories = defs.hungerState.properties.category.enum;
+const traps = defs.heroTrapState.properties.kind.enum;
 export function transferHero(environment, saved, entities, suspended) {
     const views = environment.views;
     const global = environment.globals;
     const u = suspended ? views.record('struct you',environment.address(suspended.gmst_ubak)) : global.u;
     const writing = saved !== undefined;
-    const hero = saved ?? (suspended ? {} : entities.hero);
+    const hero = saved ?? {};
     function group(key, c, mapping) {
         const out = hero[key] ??= {};
         scalars(c, out, mapping, writing);
@@ -20,6 +22,10 @@ export function transferHero(environment, saved, entities, suspended) {
             if (out[key].length !== c.length) invalidState('hero '+key+' length');
             for (let i=0;i<c.length;i++) writeNumber(c, i, out[key][i], key);
         } else out[key]=Array.from({length:c.length},(_,i)=>Number(c[i]));
+    }
+    function choice(field,out,key,values) {
+        if(writing)u[field]=index(values,out[key]);
+        else out[key]=label(values,u[field]);
     }
     function species(field,out,key,optional=false) {
         if(writing)u[field]=out[key] ? typeIndex(environment,'monster',out[key]) : -1;
@@ -42,7 +48,7 @@ export function transferHero(environment, saved, entities, suspended) {
         transition.mechanism=enumKey('arrivalMask',bits & 15);
         if(bits&~55) throw Error('Invalid hero transition '+bits);
     }
-    scalars(u,hero,'handedness:uhandedness:hands corridorTurnBias:last_str_turn movementPoints:umovement mortality:umortality moneyAtStart:$umoney0 vaultTurns:uinvault sleepStartMove:$usleep confuseMonsterCharges:umconf creamBlindnessTurns:ucreamed lastCleansedMove:$ucleansed moved:?umoved inWater:?uinwater buried:?uburied undetected:?uundetected canSenseUnsafeFood:?uedibility',writing);
+    scalars(u,hero,'corridorTurnBias:last_str_turn movementPoints:umovement mortality:umortality moneyAtStart:$umoney0 vaultTurns:uinvault sleepStartMove:$usleep confuseMonsterCharges:umconf creamBlindnessTurns:ucreamed lastCleansedMove:$ucleansed moved:?umoved inWater:?uinwater buried:?uburied undetected:?uundetected canSenseUnsafeFood:?uedibility',writing);
     group('direction',u,'dx dy dz');
     group('health',u,'current:uhp maximum:uhpmax peakMaximum:uhppeak');
     group('energy',u,'current:uen maximum:uenmax peakMaximum:uenpeak');
@@ -52,20 +58,23 @@ export function transferHero(environment, saved, entities, suspended) {
     group('luck',u,'base:uluck carriedBonus:moreluck');
     group('combatBonuses',u,'toHit:uhitinc damage:udaminc armorClass:uac spellProtection:uspellprot spellProtectionInterval:uspmtime spellProtectionRemaining:usptime');
     group('prayer',u,'blessing:ublessed blessingCooldown:ublesscnt godAnger:ugangr artifactGifts:ugifts demigodTurns:udg_cnt invulnerable:?uinvulnerable');
-    group('hunger',u,'nutrition:uhunger category:uhs:hunger');
+    const hs=group('hunger',u,'nutrition:uhunger');
+    choice('uhs',hs,'category',hungerCategories);
     const align=group('alignment',u.ualign,'record abuse type:type:alignment');
     for(const [i,key] of ['baseCurrent','baseOriginal'].entries()){
         if(writing)u.ualignbase[i]=enumIndex('alignment',align[key]);
         else align[key]=enumKey('alignment',u.ualignbase[i]);
     }
+    choice('uhandedness',hero,'handedness',['right-handed','left-handed']);
     group('roleplay',u.uroleplay,'?blind ?nudist ?deaf ?pauper rerollEnabled:?reroll bonesFilesLoaded:numbones rerollsUsed:numrerolls');
     group('conduct',u.uconduct,'animalFood:unvegetarian animalProduct:unvegan food gnostic weaponHits:weaphit kills:killer literate objectPolymorphs:polypiles selfPolymorphs:polyselfs wishes artifactWishes:wisharti historicElbereth:hf_reserved1 sokobanCheats:sokocheat petsObtained:pets reserved1 reserved2 reserved3 reserved4');
     group('events',u.uevent,'?minorOracle ?majorOracle ?readTribute questCalled:?qcalled questExpelled:?qexpelled questCompleted:?qcompleted castleTuneKnowledge:uheard_tune openedCastleDrawbridge:?uopened_dbridge ?invoked enteredGehennom:?gehennom_entered handOfElbereth:uhand_of_elbereth demigod:?udemigod vibratingSquare:?uvibrated ?ascended ?amuletWish');
     group('possessions',u.uhave,'?amulet ?bell ?book candelabrum:?menorah questArtifact:?questart');
-    const pol=group('polymorph',u,'savedHumanGender:mfemale:human currentHp:mh maximumHp:mhmax remainingTurns:mtimedone');
+    const pol=group('polymorph',u,'currentHp:mh maximumHp:mhmax remainingTurns:mtimedone');
     species('umonster',pol,'baseSpecies');species('umonnum',pol,'currentSpecies');
     species('mcham',pol,'chameleonBaseSpecies',true);species('ulycn',hero,'lycanthropeSpecies',true);
     species('ugrave_arise',hero,'graveAriseSpecies',true);
+    choice('mfemale',pol,'savedHumanGender',['male','female']);
     hero.attributes ??= {}; pol.savedHumanCurrentAttributes ??= {}; pol.savedHumanMaximumAttributes ??= {};
     for(const [i,key] of attributes.entries()){
         const values=hero.attributes[key] ??= {};
@@ -91,7 +100,7 @@ export function transferHero(environment, saved, entities, suspended) {
         history.forEach((key, i) => u.skill_record[i] = enumIndex('skill', key));
     } else if(u.skills_advanced)skills.advancementHistory=Array.from({length:u.skills_advanced},(_,i)=>enumKey('skill',u.skill_record[i]));
     const t=group('trap',u,'remainingTurns:utrap');
-    if(!writing&&!u.utrap)t.kind='none';else scalars(u,t,'kind:utraptype:heroTrap',writing);
+    if(!writing&&!u.utrap)t.kind='none';else choice('utraptype',t,'kind',traps);
     group('riding',u,'gallopTurns:ugallop totalRidingTurns:$urideturns');
     group('swallowing',u,'active:?uswallow swallowedTurns:uswldtim');
     hero.rooms ??= {};
@@ -127,21 +136,45 @@ export function transferHero(environment, saved, entities, suspended) {
         const achievement=enumKey('achievement',Math.abs(signed));
         return achievement.startsWith('attained rank ') ? {achievement,gender:signed<0?'female':'male'} : {achievement};
     },'achievement list');
-    for(const [target,key,field] of [[hero.riding,'steed','usteed'],[hero.swallowing,'stuckTo','ustuck']]){
-        if(writing)u[field]=target[key] ? lookup(entities.monsters,refId(target[key])) : 0;
-        else if(u[field]){
-            const id='monster:'+u[field].m_id;
-            target[key]=entityLink('monsters',id,entities.owner('monsters',id));
+    const l=global.svl.level;
+    function entityRef(target,key,node,pool) {
+        if(writing)return target[key] ? lookup(entities[pool],refId(target[key])) : 0;
+        if(node){
+            const id=pool==='monsters'?'monster:'+node.m_id:'object:'+node.o_id;
+            target[key]=entityLink(pool,id,entities.owner(pool,id));
         }
+        return node;
+    }
+    for(const [target,key,field] of [[hero.riding,'steed','usteed'],[hero.swallowing,'stuckTo','ustuck']]){
+        const node=entityRef(target,key,u[field],'monsters');
+        if(writing)u[field]=node;
     }
     // setworn tracks rings without a named property in slot zero, outside the save table.
     if (writing) for (const key of ['leftRing','rightRing']) {
-        const ring = hero.equipment[key] && lookup(entities.objects,refId(hero.equipment[key]));
+        const ring = entityRef(hero.equipment,key,0,'objects');
         if (ring && !views.advance(global.objects,ring.otyp).oc_oprop)
             u.uprops[0].extrinsic |= ring.owornmask;
     }
-    // BCPOS_DIFFER is zero, BCPOS_CHAIN is one and BCPOS_BALL is two.
-    if(writing && !suspended)u.bc_order=1+(punishment.displayOrder??[]).indexOf('ball');
+    if(suspended) return hero; // Equipment comes from the sequestered inventory's worn masks.
+    const pieces={};
+    for(const [key,name] of [['ball','uball'],['chain','uchain']]){
+        const at=environment.requireGlobal(name);
+        const node=writing?0:views.record('struct obj',environment.transport.pointer(at));
+        pieces[key]=entityRef(punishment,key,node,'objects');
+        if(writing)environment.transport.storePointer(at,environment.address(pieces[key]));
+    }
+    const order=[];
+    if(pieces.ball&&pieces.chain&&pieces.ball.where===1&&pieces.chain.where===1&&
+            pieces.ball.ox===pieces.chain.ox&&pieces.ball.oy===pieces.chain.oy){
+        for(let p=l.objects[pieces.ball.ox][pieces.ball.oy];p;p=p.v.v_nexthere)
+            if(p.o_id===pieces.ball.o_id||p.o_id===pieces.chain.o_id)order.unshift(p.o_id===pieces.ball.o_id?'ball':'chain');
+    }
+    if(writing){
+        const savedOrder=punishment.displayOrder??[];
+        if(order.length===1 || savedOrder.length!==order.length || savedOrder.some((piece,i)=>piece!==order[i]))
+            throw Error('Inconsistent Livesnap punishment display order');
+        u.bc_order=order.length===0?0:order[1]==='chain'?1:2;
+    } else if(order.length) punishment.displayOrder=order;
     return hero;
 }
 

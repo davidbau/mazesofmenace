@@ -8,21 +8,21 @@ import { rect, transferPendingRegions, writeRegions } from './livesnap-regions.j
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
-import { tty, defs, signed64, snap, onMap, distinct, ruleset, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel, invalidState } from './livesnap-state.js';
-import { transferFeatures, transferMap } from './livesnap-level.js';
+import { tty, defs, snap, onMap, distinct, ruleset, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel, invalidState } from './livesnap-state.js';
+import { writeLevelFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { ttyValue, blankCell, initialThreeLineClip, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
+import { blankCell, initialThreeLineClip, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
 import { menuToggles, writeCrashOptions, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
-import { check, range, documentChecks, validateReferences } from './livesnap-validation.js';
+import { check, range, coordxy, documentChecks, validateReferences } from './livesnap-validation.js';
 import { installQueues, validateQueues } from './livesnap-queues.js';
 import { writeEntities } from './livesnap-entities.js';
 
 // Validate the portable envelope before allocating a game or opening a file.
 const own = Object.hasOwn;
 const int32 = n => range(n,-2147483648,2147483647);
-export function validateLivesnap(record, config = record?.config, {ownedLevels = false, replay = false} = {}) {
+export function validateLivesnap(record, config = record?.config, {ownedLevels = false, privateLevelSchemas} = {}) {
     check(closed(record, ['format', 'config', 'settings', 'game']) &&
         record.format === 'mazes-phase2-session-3', 'session envelope');
     const saved = record.config;
@@ -58,14 +58,19 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     // Direct callers retain their input. The adapter already owns its copy.
     const parts = ownedLevels ? game.parts : structuredClone(game.parts);
     check(object(parts), 'parts');
-    const schema = documentChecks(parts.global,replay), seen = new Set();
+    const schema = documentChecks(parts.global), seen = new Set();
     if (!schema.manifest(manifest)) invalid('schema for manifest');
     function part(ref, id, validate) {
         const value = parts[id];
         check(ref.partId === id && own(parts, id) && !seen.has(id) &&
             value?.partId === id && value.format === ref.format, 'part ' + id);
         seen.add(id);
-        if (!validate(value)) invalid('schema for ' + id);
+        // Only private replay checkpoints can reuse a previously validated level.
+        const cache = validate === schema.levelDocument ? privateLevelSchemas : undefined;
+        if (cache?.get(value) !== validate) {
+            if (!validate(value)) invalid('schema for ' + id);
+            cache?.set(value, validate);
+        }
         return value;
     }
     const global = part(manifest.global, 'global', schema.globalDocument);
@@ -79,6 +84,8 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         check(level.levelId === levelId && level.identity?.levelId === levelId &&
             sameJson(roomOrder,level.roomOrder ?? []),
             'level identity or room order ' + levelId);
+        for (const column of [...Object.values(level.map.columns), ...Object.values(level.map.memory)])
+            check(column.length === 1680, 'level column length');
         return level;
     });
     check(global.partId !== currentLevel && seen.has(currentLevel), 'missing current level');
@@ -102,26 +109,33 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             const {cells}=mapTty;
             check(Array.isArray(cells) && cells.length && cells.length<=80*21, 'tty map cells');
             let previous=-1;
-            for (const cell of cells) {
-                const {row,col,ch,fg,attr,decgfx}=cell??{}, at=row*80+col;
-                check(closed(cell,['row','col','ch','fg','attr','decgfx']) && range(row,1,21) && range(col,0,79)
-                    && range(ch,32,255) && range(fg,0,15) && range(attr,0,7) && range(decgfx,0,1)
-                    && !blankCell(ch,fg,attr) && at>previous, 'tty map cell');
-                previous=at;
+            for (const c of cells) {
+                check(closed(c,['row','col','ch','fg','attr','decgfx']) && range(c.row,1,21) && range(c.col,0,79) &&
+                    range(c.ch,32,255) && range(c.fg,0,15) && range(c.attr,0,7) && range(c.decgfx,0,1) &&
+                    !blankCell(c.ch,c.fg,c.attr) && c.row*80+c.col>previous, 'tty map cell');
+                previous=c.row*80+c.col;
             }
         }
     }
-    for(const key of [snap.inactiveRow,snap.overlapRow]){
-        const bytes=ttyValue(extra[key],'bytes'), overlap=key===snap.overlapRow;
-        if(bytes!==undefined)check(Array.isArray(bytes) && range(bytes.length,overlap?320:4,320)
-            && bytes.length%4===0 && [...bytes].every((n,i)=>range(n,0,[255,15,7,1][i%4])
-                && (i%4 || !n || n>=32))
-            && (overlap ? presentation.displayOptions?.statusLines==='three' && !mapTty?.viewport
-                : !presentation.messageWindow.currentMessages?.length && !blankCell(...bytes.slice(-4))),
-            overlap?'overlapping tty status row':'inactive tty message row');
+    function validTtyRow(row) {
+        return closed(row,['bytes']) && Array.isArray(row.bytes) && row.bytes.length>0 && row.bytes.length<=320
+            && row.bytes.length%4===0 && row.bytes.every((n,i)=>range(n,0,[255,15,7,1][i%4])
+                && (i%4!==0 || n===0 || n>=32));
     }
-    const displayedPower=ttyValue(extra[snap.displayedPower],'current');
-    if(displayedPower!==undefined)check(int32(displayedPower) && displayedPower!==global.hero.energy.current,'displayed power');
+    const row=extra[snap.inactiveRow];
+    if(row!==undefined){
+        const bytes=row?.bytes;
+        check(validTtyRow(row) && !presentation.messageWindow.currentMessages?.length
+            && !blankCell(bytes.at(-4),bytes.at(-3),bytes.at(-2)), 'inactive tty message row');
+    }
+    const overlap=extra[snap.overlapRow];
+    if(overlap!==undefined)
+        check(validTtyRow(overlap) && overlap.bytes.length===320 && presentation.displayOptions?.statusLines==='three'
+            && !mapTty?.viewport, 'overlapping tty status row');
+    const power=extra[snap.displayedPower];
+    if (power!==undefined)
+        check(closed(power,['current']) && int32(power.current) &&
+            power.current!==global.hero.energy.current, 'displayed power');
     const {castleTune, remainingOracles = [], immediateKiller} = global.progress;
     check(castleTune === '' || /^[A-G]{5}$/.test(castleTune), 'castle tune');
     check(!remainingOracles.length || (remainingOracles[0] === 'scornful oracle' &&
@@ -179,6 +193,8 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         const {capacity,count,nextIndex,slots} = level.heroTrack;
         check(capacity === 100 && slots.length === capacity && count <= capacity && nextIndex <= capacity,
             'hero track bounds');
+        for (const [name,points] of [['hero track',slots],['door',level.doors??[]]])
+            check(points.every(([x,y]) => coordxy(x) && coordxy(y)), name+' coordinate outside native range');
         // The native cursor can point one past the final slot until the next move wraps it.
         for (let i = 0; i < capacity - count; i++) {
             const [x,y] = slots[(nextIndex + i) % capacity];
@@ -221,9 +237,18 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         check(endpointA.position == null && endpointB.position == null, 'dungeon branch endpoint position');
     check(specialLevelOrder.length === Object.keys(specialLevels).length && specialLevelOrder.every((id,i) =>
         id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
+    for (const level of Object.values(specialLevels))
+        check(level.variantCount <= 255, 'special level variant count');
     const {startingPet, startingPetSpecies, tipsShown} = commandContext;
     check((startingPet == null) === (startingPetSpecies == null), 'incomplete starting pet');
     check((BigInt(tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
+    const options = global.gameplayFlags;
+    for (const field of ['pileLimit','scoreListTop','scoreListAround'])
+        check(int32(options[field]), field);
+    for (const field of ['paranoidConfirmations','versionComponents','autoUnlockActions']) {
+        const mask = BigInt(options[field]);
+        check(mask >= 0n && mask <= 0xffffffffn, field);
+    }
     for (const entry of commandContext.repeatCommand ?? []) {
         if (entry.kind === 'key') check(entry.character.codePointAt(0) <= 255, 'repeat command key');
         if (entry.kind === 'integer') check(int32(entry.value), 'repeat command integer');
@@ -232,7 +257,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const billed=validateReferences(manifest,parts);
     const emptyEntityExtras=global.extensions?.[snap.emptyExtras]?.entities;
     const queues=validateQueues(parts,levels,currentLevel,billed);
-    return { config, queues, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport, displayedPower };
+    return { config, queues, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport, displayedPower:power?.current };
 }
 
 function initializeRuntime(env, saved) {
@@ -269,14 +294,30 @@ function initializeRuntime(env, saved) {
     });
     env.invoke('vision_init');
     env.invoke('init_sound_disp_gamewindows');
+    check(G.iflags.msg_history===messageHistoryLimit, 'messageHistoryLimit');
+}
+
+// Session-owned map documents are immutable. Both native arrays contain only scalar fields.
+const packedMaps = new WeakMap();
+function installMap(env, state, map) {
+    const tiles = state.level.locations.address, seen = state.lastseentyp.address;
+    const heap = env.memory.HEAPU8, packed = packedMaps.get(map);
+    if (packed) {
+        heap.set(packed.tiles,tiles);
+        heap.set(packed.seen,seen);
+        return;
+    }
+    transferMap(state.level,state.lastseentyp,map);
+    const count = map.width * map.height;
+    packedMaps.set(map,{tiles:heap.slice(tiles,tiles + count * env.ctypes.size('struct rm')),seen:heap.slice(seen,seen + count)});
 }
 
 function installLevel(env, wire, actors) {
     const G = env.globals;
     writeBubbles(env,wire);
     const deferred = writeRegions(env,wire);
-    transferMap(env,wire.map);
-    transferFeatures(env,wire,actors);
+    installMap(env,G.svl,wire.map);
+    writeLevelFeatures(env,wire,actors);
     for (const [target,source] of [[G.svu.updest,wire.arrival.upDestination],[G.svd.dndest,wire.arrival.downDestination]]) {
         rect(target,'',source?.area??{}); rect(target,'n',source?.exclusionArea??{});
         if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
@@ -334,6 +375,7 @@ function installInactiveLevels(env,saved) {
     const G=env.globals,u=G.u,V=env.views;
     env.importedArrivalDefaults=new Map();
     env.livesnapLevels=new Map();
+    env.livesnapQueues=new Map();
     for (const level of saved.levels) {
         if (level===saved.currentLevel) continue;
         const ledger=level.identity.ledger;
@@ -366,7 +408,8 @@ function installInactiveLevels(env,saved) {
         // Only these two memory columns survive NetHack 5.0 level files.
         const {rememberedGlyph,lastSeenTerrain:seen} = cached.map.memory;
         cached.map.memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
-        env.livesnapLevels.set(level.levelId,{level:cached,queues:{...batch,emptyEntityExtras}});
+        env.livesnapLevels.set(level.levelId,cached);
+        env.livesnapQueues.set(level.levelId,{...batch,emptyEntityExtras});
     }
     G.svm.moves=BigInt(saved.global.time.moves);
 }
@@ -385,6 +428,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const ext=global.extensions??{},moduleState=ext[snap.modules];
     const ids=saved.enabledModules;
     if (!resumeModuleLoad) {
+        check(Boolean(global.tutorial?.suspension)===(currentLevel.identity.dungeon===global.dungeon.tutorialDungeon),'tutorial suspension and current dungeon');
         initializeRuntime(env,saved);
         installMapDescriptions(env,saved.levels);
         env.livesnapGameId=global.identity.gameId;
@@ -454,7 +498,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
                 for (let y=Math.max(0,r.ly); y<=Math.min(20,r.hy); y++)
                     env.invoke('block_point', x,y);
     }
-    transferMap(env,currentLevel.map);
+    installMap(env,G.svl,currentLevel.map);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;
     state.in_moveloop=1;
@@ -492,11 +536,11 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const notices = G.a11y;
     const hero = saved.displayedPower === undefined ? null : G.u;
     const gold=presentation?.extensions?.[snap.displayedGold];
-    if(gold!==undefined){
-        const value=gold?.current;
-        if(!closed(gold,['current']) || !signed64(value) || BigInt(value)<0n
-            || BigInt(value)===env.invoke('money_cnt',G.gi.invent?.address??0))invalidState('displayed gold');
-        env.restoringStatusGold=BigInt(value);
+    if (gold!==undefined) {
+        if (typeof gold?.current!=='string' || Object.keys(gold).length!==1 || !/^(0|[1-9]\d{0,18})$/.test(gold.current)
+            || BigInt(gold.current)>0x7fffffffffffffffn || BigInt(gold.current)===env.invoke('money_cnt', G.gi.invent?.address??0))
+            invalidState('displayed gold');
+        env.restoringStatusGold=BigInt(gold.current);
     }
     notices.mon_notices_blocked++;
     try {
@@ -509,7 +553,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     }
     if (presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
-        transferMap(env,saved.currentLevel.map);
+        installMap(env,G.svl,saved.currentLevel.map);
         writeRng(env,global.rng);
     }
     const configured=ext[snap.configOptions];

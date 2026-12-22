@@ -44,18 +44,15 @@ function entryURL({ files, entry, id }, parsed) {
         if (!Object.hasOwn(files, path)) throw Error(id + ': missing import ' + path);
         if (active.has(path)) throw Error(id + ': cyclic import at ' + path);
         active.add(path);
-        const source = files[path];
+        let source = files[path];
         const [imports, exports] = parse(source, path);
-        // Visit siblings in source order so postorder also gives static evaluation order.
-        let code = '', cursor = 0;
-        for (const { s, e, d, n } of imports) {
+        for (const { s, e, d, n } of imports.slice().reverse()) {
             if (d === -2) continue; // import.meta is local to the evaluated module.
             const target = visit(resolvePath(path, n));
-            code += source.slice(cursor, s) + (d === -1 ? target : JSON.stringify(target));
-            cursor = e;
+            source = source.slice(0, s) + (d === -1 ? target : JSON.stringify(target)) + source.slice(e);
         }
         // Fresh module scope for every game, including a restored game.
-        const url = moduleURL(code + source.slice(cursor)) + '#' + serial + '/' + id + '/' + path;
+        const url = moduleURL(source) + '#' + serial + '/' + id + '/' + path;
         active.delete(path);
         urls.set(path, url);
         parsed.push([path, imports, exports]);
@@ -70,21 +67,21 @@ const identifier = /^[A-Za-z_]\w*$/;
 let previousTrees = [];
 
 async function compileTree(record, parsed, entryNames) {
-    const files = new Map();
+    const files = new Map(), entryPath = record.entry;
     for (const [path, imports, exports] of parsed) {
         const source = record.files[path];
         if (/\\u|\b(?:arguments|eval|__dependencies)\b/.test(source)) return;
-        const bindings = [], edits = [], declarations = [];
+        const deps = [], bindings = [], edits = [], declarations = [];
         for (const { ss, se, d, n, a } of imports) {
-            const match = /^import\s*(?:\{([\s\w,]*)\}\s*from\s*)?['"]/.exec(source.slice(ss, se));
+            const match = /^import\s*\{([\s\w,]*)\}\s*from\s*['"]/.exec(source.slice(ss, se));
             if (d !== -1 || a >= 0 || !match) return;
-            edits.push([ss, se, ';']);
-            if (!match[1]?.trim()) continue; // Side effects still run in the ordered factory pass.
-            const target = files.get(resolvePath(path, n));
+            const target = resolvePath(path, n);
             const props = match[1].trim().replace(/,\s*$/, '').split(',').map(s => s.trim().split(/\s+as\s+/));
             if (props.some(pair => pair.length > 2 || !pair.every(name => identifier.test(name)))) return;
-            for (const [name] of props) target.names.add(name);
-            bindings.push('const {' + props.map(pair => pair.join(':')).join(',') + '}=__dependencies[' + target.index + '];');
+            for (const [name] of props) files.get(target).names.add(name);
+            bindings.push('const {' + props.map(pair => pair.join(':')).join(',') + '}=__dependencies[' + deps.length + '];');
+            deps.push(target);
+            edits.push([ss, se, ';']);
         }
         for (const { s, e, n } of exports) {
             const match = /\bexport\s+((?:async\s+)?function\s+|const\s+)$/.exec(source.slice(0, s));
@@ -108,11 +105,13 @@ async function compileTree(record, parsed, entryNames) {
             const used = new RegExp('\\b(?:' + declarations.map(d => d.n).join('|') + ')\\b', 'g');
             proof = '(function(){' + rewrite([...edits, ...renames]).replace(used, 'eval') + '\n});';
         }
-        files.set(path, {index:files.size, bindings, body:rewrite(edits), proof, names:new Set()});
+        files.set(path, {deps, bindings, body:rewrite(edits), proof, names:new Set()});
     }
     const factories = [];
-    for (const [path, {bindings, body, proof, names:requested}] of files) {
-        const names = path === record.entry ? entryNames : [...requested];
+    for (const [path, file] of files) {
+        const {bindings, body, proof} = file;
+        files.set(path, {deps:file.deps, index:factories.length});
+        const names = path === entryPath ? entryNames : [...file.names];
         if (!names.every(name => identifier.test(name))) return;
         factories.push('function(__dependencies){' + bindings.join('\n') + '\n' + body
             + '\nreturn {' + names.join(',') + '};\n' + proof + '\n}');
@@ -125,9 +124,15 @@ async function compileTree(record, parsed, entryNames) {
         throw error;
     }
     return () => {
-        const values = [];
-        for (const factory of compiled) values.push(factory(values));
-        const entry = values.at(-1), namespace = Object.create(null);
+        const values = new Map();
+        function evaluate(path) {
+            if (!values.has(path)) {
+                const {deps, index} = files.get(path), factory = compiled[index];
+                values.set(path, factory(deps.map(evaluate)));
+            }
+            return values.get(path);
+        }
+        const entry = evaluate(entryPath), namespace = Object.create(null);
         for (const name of entryNames)
             Object.defineProperty(namespace, name, {value:entry[name], enumerable:true, writable:true});
         Object.defineProperty(namespace, Symbol.toStringTag, {value:'Module'});

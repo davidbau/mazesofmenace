@@ -16,7 +16,7 @@ import { menuToggles, readCrashOptions, readMapOptionState, readOptions, readWiz
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
 const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
-const partRef=(id,format=id)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
+const partRef=(id,format)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly, emptyEntityExtras = []) {
     const {dnum,dlevel}=env.globals.u.uz;
@@ -34,26 +34,27 @@ function collectLevel(env, levelOnly, emptyEntityExtras = []) {
 
 export function enableLevelCapture(env) {
     env.livesnapLevels=new Map();
+    env.livesnapQueues=new Map();
     env.captureDepartingLevel=ledger=>{
         const id='level:'+ledger;
         try {
             const {level,queues}=collectLevel(env,true);
+            env.livesnapQueues.set(id,queues);
             if(level.levelId!==id)throw Error('Departure ledger differs from active level');
-            env.livesnapLevels.set(id,{level,queues});
-            return true;
+            env.livesnapLevels.set(id,level);
         } catch(error) {
             // Capture must never interrupt a real level transition. Surface any
             // unsupported state when the caller asks to exchange the game.
-            env.livesnapLevels.set(id,{level:error});
+            env.livesnapLevels.set(id,error);
         }
     };
 }
 
-export function exportLivesnap(...args) {
-    return JSON.parse(JSON.stringify(buildLivesnap(...args)));
+export function exportLivesnap(program,config,options) {
+    return JSON.parse(serializeLivesnap(program,config,options));
 }
 
-export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
+export function serializeLivesnap(program,config,{inputSequence=0,screen,share}={}) {
     const emptyEntityExtras = [];
     const env=program.environment,G=env.globals, f=G.flags;
     const extensions={};
@@ -64,10 +65,9 @@ export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
     const {ruleset}=level;
     const backing = env.readReflectionBacking?.();
     if (backing) (level.extensions??={})[snap.reflection] = backing;
-    // A revisited level can still have a departure image in the cache.
     const parts=new Map(env.livesnapLevels);
-    parts.set(levelId,{level,queues});
-    const levels=[...parts.keys()].sort().map(id=>parts.get(id).level);
+    parts.set(levelId,level);
+    const levels=[...parts.keys()].sort().map(id=>parts.get(id));
     const overviewFallbacks = [];
     for(const part of levels){
         if(part instanceof Error)throw part;
@@ -78,6 +78,8 @@ export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
         }
     }
     const hero=transferHero(env,undefined,data),moves=String(G.svm.moves);
+    hero.inventory=data.inventory;
+    hero.equipment=data.equipment;
     const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G.svc.context.ident);
     // Restoring a game file resets the pinned launch clock but retains the character's birthday.
     const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G.urealtime;
@@ -89,7 +91,7 @@ export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
     const presentation=readPresentation(env,history,screen);
     const commandContext=readContext(env,extensions,history,world.dungeon,data.globalEntities,presentation);
     const {toggles,messages,parsed,ambiguous,display}=menuToggles(env,{commandContext,history});
-    const global={...partRef('global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
+    const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(clock.realtime),
@@ -108,27 +110,28 @@ export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
         if (retain || missing || initial) extensions[snap.configOptions]={names,
             ...changed && {messages:actual}, ...missing && {parsed:true}, ...initial && {initial:Boolean(options.opt_initial)}};
     }
-    // Global options carry just the changes. Each display extension is a complete group.
-    function overrides(key,read,initial,changes,displayGroup) {
+    function overrides(key,read,initial,changes) {
         if (!initial) return;
-        const state=read(env);
-        const entries=Object.entries(state).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
-        if(!entries.length)return;
-        if(displayGroup)(presentation.extensions??={})[key]=state;
-        else extensions[key]=Object.fromEntries(entries);
+        const entries=Object.entries(read(env)).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
+        include(key,entries.length && Object.fromEntries(entries));
     }
     overrides(snap.crashOptions,readCrashOptions,env.configuredCrashOptions);
-    if(f.debug)overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
-    if(env.configuredNullPadding!==undefined)
-        overrides(snap.ttyOptions,()=>({nullPadding:Boolean(f.null)}),{nullPadding:toggles?.null??env.configuredNullPadding},null,true);
-    overrides(snap.mapOptions,readMapOptionState,env.configuredMapOptions,display,true);
-    include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks});
+    if (f.debug) overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
+    // Only the terminal consumes these settings. Menu confirmations can expire.
+    if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
+        (presentation.extensions??={})[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
+    const initial=env.configuredMapOptions;
+    if(initial){
+        const state=readMapOptionState(env);
+        if (Object.keys(state).some(name=>state[name] !== (display[name] ?? initial[name])))
+            (presentation.extensions??={})[snap.mapOptions]=state;
+    }
+    include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks.sort()});
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
-    // Manifest order is lexical, native queue batches follow numeric ledger order.
     const batches=[queues,...levels.filter(p=>p!==level)
-        .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>parts.get(p.levelId).queues)];
+        .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>env.livesnapQueues?.get(p.levelId)).filter(Boolean)];
     collectTimers(global,batches);
     for(const batch of batches){
         if(batch.emptyEntityExtras)for(const id of batch.emptyEntityExtras)emptyEntityExtras.push(id);
@@ -143,7 +146,7 @@ export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
     if (data.engravingStylus) commandContext.engraving.stylus = data.engravingStylus;
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
-        currentLevel:levelId,global:partRef('global'),presentation:partRef('presentation'),
+        currentLevel:levelId,global:partRef('global','global'),presentation:partRef('presentation','presentation'),
         levels:levels.map(({levelId,roomOrder=[]})=>({levelId,part:partRef(levelId,'level'),roomOrder}))};
     include(snap.modules,env.extensions?.exportState());
     include(snap.transfer,env.pendingExtensionTransfer && readPendingTransfer(env));
@@ -193,7 +196,8 @@ export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
                 collect(row);
             }
         }
-        documents[part.partId]=entities?{...part,entities}:part;
+        const doc=entities?{...part,entities}:part;
+        documents[part.partId]=share && part!==global && part!==level ? share(part.partId,doc) : doc;
     }
     if(requirements.size)manifest.requirements=[...requirements].sort();
     const {seed,datetime,nethackrc,tzOffset,unix_username,configfile_path}=config;
@@ -201,6 +205,6 @@ export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
     const modules=env.extensions?.enabledConfig();
     if(modules?.length)launch.jsModules=modules;
     documents.presentation=presentation;
-    return {format:'mazes-phase2-session-3',config:launch,settings:{historyEnabled:env.undoOptions().enabled},
-        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:documents}};
+    return JSON.stringify({format:'mazes-phase2-session-3',config:share ? share('config',launch) : launch,settings:{historyEnabled:env.undoOptions().enabled},
+        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:documents}});
 }

@@ -1,6 +1,6 @@
 import { createNativeMessageFilter } from './native/message-filter.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { yzKeys, zKeys, metaYZ, conditionRows, autocompletions, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
+import { yzKeys, zKeys, directionBinding, conditionRows, autocompletions, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
 // Unchanged OPTIONS adapter owns its initializer tables and option policies.
 import abi from './options-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
@@ -192,7 +192,7 @@ export function enableOptions(environment, layouts) {
         if (key === 32) return 'space';
         const ascii = key & 127;
         // Meta-Ctrl-Y, Meta-Y and Meta-y swap with Z but are never keypad directions.
-        if (cmd.num_pad && !zKeys.includes(key) && !metaYZ(key)) {
+        if (cmd.num_pad && !zKeys.includes(key) && directionBinding(key)) {
             if (key === 176 && cmd.pcHack_compat) return 'pc meta-0';
             if (cmd.phone_layout && '123789'.includes(String.fromCharCode(ascii))) return 'phone digit';
             return 'keypad';

@@ -1,17 +1,14 @@
-export function rngArgument(bytes) {
-    let text = '';
-    for (let i = 0; i < bytes.length && bytes[i]; i++) text += String.fromCharCode(bytes[i]);
-    return text;
-}
-
 // Native logger values only. Generator state, draw order and FILE operations
 // remain in their original owners; numeric pointers keep live byte reads.
 export function createNativeRngOutput({memory,stdio,libc,snprintf:legacySnprintf,fprintf:legacyFprintf,ownedOutput=stdio,ownedFormat=libc.format}){
  const printf=stdio.fprintf,puts=stdio.fputs,format=libc.format;
  const integer=value=>String(typeof value==='number'&&Number.isInteger(value)?value|0:Number(BigInt.asIntN(32,BigInt(value))));
  const text=value=>{
-  if(value instanceof Uint8Array)return rngArgument(value);
-  if(typeof value==='bigint')value=Number(value);
+  if(value instanceof Uint8Array){
+   let result='';
+   for(let i=0;i<value.length && value[i];i++)result+=String.fromCharCode(value[i]);
+   return result;
+  }
   if(value===0)return '(null)';
   if(typeof value==='string'){const end=value.indexOf('\0');return end<0?value:value.slice(0,end);}
   return memory.readString(value);

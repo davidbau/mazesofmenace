@@ -1,17 +1,16 @@
-import { MAX_NUM_WORMS } from '../const.js';
 import { validateDescription } from './map-descriptions.js';
 import { snap, optionalTtyExtensions } from './livesnap-extensions.js';
-import { emptyExtra, punishmentOrder, refId, entityLink, signed64, entityNumber, onMap, distinct, fitsText, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
+import { emptyExtra, refId, entityLink, signed64, entityNumber, onMap, distinct, fitsText, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, backupKey, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
-import { engravingLines, destinationTraps } from './livesnap-level.js';
+import { engravingLines } from './livesnap-level.js';
 import { pendingRegionTypes } from './livesnap-regions.js';
 import { closed, isObject as object } from './extension-loader.js';
 
 const own = Object.hasOwn;
 export const range = (n,min,max) => Number.isInteger(n) && n >= min && n <= max;
-const coordxy = n => range(n,-32768,32767);
+export const coordxy = n => range(n,-32768,32767);
 export function check(test, message) {
     if (!test) throw new TypeError('Invalid Livesnap: ' + message);
 }
@@ -67,15 +66,7 @@ const weaponBit = maskFor(['primary weapon']), monsterMask = maskFor(monsterAggr
 const equipmentMask = heroMask | monsterMask;
 
 function validateHero(hero, parts, travel) {
-    const {global}=parts, suspended=hero!==global.hero;
-    if (suspended) {
-        const level=parts[hero.level], {appearance}=hero.polymorph, {ball,chain,displayOrder}=hero.punishment;
-        if (!level || level.identity.dungeon===global.dungeon.tutorialDungeon || !onMap(hero.position))
-            invalid('suspended hero location');
-        // The backup has no active disguise, bashing reminder or ball and chain slots.
-        if (hero.equipment.showBashingReminder || appearance.kind!=='self' || appearance.descriptionKnown
-            || ball || chain || displayOrder?.length) invalid('suspended hero context');
-    } else if (!onMap(hero.position)) invalid('hero position');
+    const {objects} = parts.global.entities;
     const {active, stuckTo} = hero.swallowing, steed = hero.riding.steed;
     if ((hero.trap.remainingTurns === 0) !== (hero.trap.kind === 'none')) invalid('hero trap duration');
     if (active && !stuckTo) invalid('missing swallower');
@@ -85,8 +76,8 @@ function validateHero(hero, parts, travel) {
     if (sharedSquare) {
         const [level,id] = sharedSquare.$ref.split('#/entities/monsters/');
         const monster = parts[level]?.entities.monsters?.[id];
-        const travelingSteed = steed && suspended;
-        if (level !== (travelingSteed ? global.hero.level : hero.level) || monster?.placement !== 'floor'
+        const travelingSteed = steed && hero !== parts.global.hero;
+        if (level !== (travelingSteed ? parts.global.hero.level : hero.level) || monster?.placement !== 'floor'
             || (!travelingSteed && !sameJson(monster.position,hero.position)))
             invalid(active ? 'swallower placement' : 'steed placement');
     }
@@ -98,7 +89,7 @@ function validateHero(hero, parts, travel) {
     if (Boolean(pending) !== (hero.destinationLevel != null)) invalid('hero transition destination');
     if (travel ? !onMap(hero.travelTarget) : hero.travelTarget != null) invalid('hero travel target');
     if (Math.abs(hero.corridorTurnBias) > 2) invalid('corridor turn bias');
-    const expected = equipmentFor(hero.inventory,global.entities.objects);
+    const expected = equipmentFor(hero.inventory,objects);
     for (const slot of heroSlots.values())
         if (hero.equipment[slot]?.$ref !== expected[slot]?.$ref) invalid('hero equipment for '+slot);
 }
@@ -113,7 +104,7 @@ export function equipmentFor(inventory,objects) {
         if (!mask) continue;
         const slot = heroSlots.get(mask);
         if (!slot) invalid('hero equipment mask for '+id);
-        if (used & mask) invalid('hero equipment for '+slot,'Competing');
+        if (used & mask) throw TypeError('Competing Livesnap hero equipment for '+slot);
         used |= mask;
         equipment[slot] = entityLink('objects',id);
     }
@@ -136,6 +127,22 @@ const objectFields=new Set([
     ...defs.monsterAppearance.oneOf.filter(c=>c.properties.kind.const==='object').map(c=>c.properties.value),
     defs.lockAttemptMethod.oneOf[0].properties.tool
 ]);
+// Version 1 only marks arrays of strings and flat override records unique.
+// Serialize records in schema field order so input key order does not matter.
+function uniqueItems(item) {
+    const fields=defs[refId(item)]?.properties;
+    if(!fields)return distinct;
+    const keys=Object.keys(fields);
+    return rows=>distinct(rows.map(row=>JSON.stringify(row,keys)));
+}
+function validArrayItems(values, check) {
+    let previous;
+    for (const value of values) {
+        if (value === undefined || (value !== previous && !check(value))) return false;
+        previous = value;
+    }
+    return true;
+}
 // Native turn counters are signed longs. Other int64 fields can hold
 // unsigned identities or masks. Summary metadata never enters the engine.
 const turnLabels={
@@ -144,7 +151,7 @@ const turnLabels={
     completionMove:'engraving completion move',createdMove:'shop damage',repairCost:'shop damage',
     statusTimeShown:'statusTimeShown'
 };
-function compile(replay, additions = {}) {
+function compile(additions = {}) {
     const cache=new WeakMap(), tags=new WeakMap();
     // In v1 each complete ruleset table has a distinct entry schema, even
     // when both the active and suspended hero use the same table.
@@ -159,18 +166,6 @@ function compile(replay, additions = {}) {
     }
     function property(node,key,field) {
         const test=validator(field);
-        // In v1 the three gameplay int64 strings are unsigned flag words.
-        // The tty clamps history capacity when it creates the message window.
-        if(node===defs.gameplayFlags){
-            if(field.$ref==='#/$defs/int64')return v=>test(v) && range(Number(v),0,0xffffffff);
-            if(key==='messageHistoryLimit')return v=>range(v,20,128);
-            if(field.type==='integer')return v=>test(v) && (v|0)===v;
-        }
-        // All v1 coordinate arrays (tracks, doors and worm segments) use
-        // signed coordxy, including the off-map points of detached worms.
-        if(field.items?.$ref==='#/$defs/coord')
-            return v=>test(v) && (v.every(p=>p.every(coordxy)) ||
-                invalid((key==='slots'?'hero track':key)+' coordinate outside native range'));
         // A stale alignment cache is ignored on restore.
         const count=(node===defs.commandContextState || node===defs.historyState) && key.endsWith('Count');
         const turn=key.endsWith('Move') && field.$ref==='#/$defs/int64' && key!=='monsterAlignmentCacheMove';
@@ -186,37 +181,26 @@ function compile(replay, additions = {}) {
             const kinds=node['x-livesnap-targetKinds'];
             if(kinds)return value=>check(value) && kinds.includes(value.$ref.split('/')[2]);
             const historical=node['x-livesnap-historicalKind'];
-            return historical ? value=>!!entityNumber(value,historical.slice(0,-1)) : check;
+            if(historical){
+                const kind=historical.slice(0,-1);
+                return value=>!!entityNumber(value,kind);
+            }
+            return check;
         }
         if(cache.has(node))return cache.get(node);
         // Recursive schemas (notably JSON extension values) resolve through this closure.
-        let validate;
-        cache.set(node,value=>validate(value));
+        let check;
+        const match=value=>check(value);
+        cache.set(node,match);
         const tests=[];
         // Version 1 uses single types. Every integer has both bounds and
         // the only number schema is an unrestricted module JSON value.
         const {type,minimum,maximum,minLength,maxLength}=node;
         if(type==='integer')tests.push(v=>range(v,minimum,maximum));
         else if(type==='array'){
-            // Every v1 map column covers the complete 80 by 21 grid.
-            if(own(node,'x-livesnap-columnDefault'))tests.push(v=>v?.length===1680 || invalid('level column length'));
-            const item=validator(node.items);
-            // Unique v1 arrays contain strings or flat records. Compare records in schema order.
-            const fields=node.uniqueItems && defs[refId(node.items)]?.properties;
-            const keys=fields && Object.keys(fields);
-            tests.push(v=>{
-                if(!Array.isArray(v) || v.length<(node.minItems??0) || v.length>(node.maxItems??Infinity)
-                    || Object.keys(v).length!==v.length)return false;
-                // Iterate holes too. A named property can hide one in the key count.
-                const unique=node.uniqueItems && new Set();
-                let previous;
-                for(const value of v){
-                    if(value===undefined || (value!==previous && !item(value)))return false;
-                    if(unique)unique.add(keys ? JSON.stringify(value,keys) : value);
-                    previous=value;
-                }
-                return !unique || unique.size===v.length;
-            });
+            const item=validator(node.items), unique=node.uniqueItems && uniqueItems(node.items);
+            tests.push(v=>Array.isArray(v) && v.length>=(node.minItems??0) && v.length<=(node.maxItems??Infinity) &&
+                Object.keys(v).length===v.length && validArrayItems(v,item) && (!unique || unique(v)));
         }else if(type)tests.push(primitives[type]);
         if(node.enum || own(node,'const')){
             const allowed=tags.get(node)??new Set(node.enum??[node.const]);
@@ -245,9 +229,9 @@ function compile(replay, additions = {}) {
         if(node.allOf)tests.push(...node.allOf.map(validator));
         if(node.if){const cond=validator(node.if),then=validator(node.then);tests.push(v=>!cond(v)||then(v));}
         if(node.pattern){const re=new RegExp(node.pattern,'u');tests.push(v=>re.test(v));}
-        const limit=node['x-livesnap-maximum'];
-        if(limit!==undefined)tests.push(v=>v.length<limit.length ||
-            (v.length===limit.length && v<=limit));
+        const decimalMax=node['x-livesnap-maximum'];
+        if(decimalMax!==undefined)tests.push(v=>v.length<decimalMax.length ||
+            (v.length===decimalMax.length && v<=decimalMax));
         // All version 1 string minima are one, independent of UTF-16 width.
         if(minLength)tests.push(v=>!!v.length);
         if(maxLength)tests.push(v=>fitsText(v,maxLength));
@@ -270,30 +254,23 @@ function compile(replay, additions = {}) {
                 return !keys || sparse || count===keys.size;
             });
         }
-        // Scope successful checks to this schema and to immutable private replay documents.
-        const seen=replay && [defs.levelDocument,defs.map,defs.staticOverlays,
-            defs.knowledgeState,defs.progressState,defs.dungeonState,defs.rngState].includes(node)
-            ? new WeakSet() : null;
-        validate=tests.length===1 ? tests[0] : v=>{
-            if(seen?.has(v))return true;
+        check=tests.length===1 ? tests[0] : v=>{
             for(const test of tests)if(!test(v))return false;
-            seen?.add(v);
             return true;
         };
-        cache.set(node,validate);
-        return validate;
+        cache.set(node,check);
+        return check;
     }
     return Object.fromEntries(['manifest','globalDocument','levelDocument','presentationDocument'].map(key=>[key,validator(defs[key])]));
 }
-const ordinary={}, privateReplay={};
-export function documentChecks(global,replay=false) {
-    const cache=replay ? privateReplay : ordinary;
+let standard, lastModuleSchema;
+export function documentChecks(global) {
     const modules=global?.extensions?.[snap.modules];
-    if (!modules) return cache.standard??=compile(replay);
+    if (!modules) return standard??=compile();
     const types={object:modules.objectTypes,monster:modules.monsterTypes,artifact:modules.artifactTypes};
     const key=JSON.stringify(types);
-    if (cache.key!==key) Object.assign(cache,{key,checks:compile(replay,types)});
-    return cache.checks;
+    if (lastModuleSchema?.key!==key) lastModuleSchema={key,checks:compile(types)};
+    return lastModuleSchema.checks;
 }
 
 function validateBoundaryStreams({levels, keyed} = {}) {
@@ -308,57 +285,10 @@ function validateBoundaryStreams({levels, keyed} = {}) {
         invalid('event-stream label');
 }
 
-// Check ownership before allocating any native lists. Only reachable containers
-// contribute children, so a detached cycle cannot account for its own members.
-function validateChains({entities,ordering,hero,tutorial},billed) {
-    const {monsters={},objects={}}=entities, linked=new Set();
-    function claim(id) {
-        if(linked.has(id))invalid('duplicate owner for '+id);
-        linked.add(id);
-    }
-    function chain(ids,kind,parent) {
-        for(const id of ids??[]) {
-            const p=objects[id]?.placement;
-            if(p?.kind!==kind || (parent && refId(p.container??p.monster)!==parent))
-                invalid('object owner '+id);
-            claim(id);
-            // Children of a used-up bill item travel with its shopkeeper.
-            if(billed?.has(parent))billed.set(id,billed.get(parent));
-        }
-    }
-    function roster(ids,...placements) {
-        for(const id of ids??[]) {
-            const row=monsters[id];
-            if(!placements.includes(row?.placement))throw Error('Invalid monster owner '+id);
-            claim(id);
-            chain(row.inventory,'monster-inventory',id);
-        }
-    }
-    if(hero) {
-        roster(ordering.migratingMonsters,'migrating','limbo');
-        roster(ordering.followersInTransit,'following');
-        chain(hero.inventory,'hero-inventory');
-        chain(tutorial?.suspension?.hero.inventory,'free');
-        chain(ordering.migratingObjects,'migrating');
-        chain(ordering.billObjects,'shop-bill');
-        for(const {id,placement} of Object.values(objects))
-            if(placement.kind==='deleted' || placement.kind==='free')linked.add(id);
-    } else {
-        roster(ordering.monsters,'floor','limbo','detached','deleted');
-        chain(ordering.floorObjects,'floor');
-        chain(ordering.buriedObjects,'buried');
-    }
-    for(const id of linked)chain(objects[id]?.contents,'contained',id);
-    if(linked.size!==Object.keys(objects).length+Object.keys(monsters).length)
-        invalid('unlinked object or monster');
-}
-
 export function validateReferences(manifest,parts) {
-    const requirements=new Set(),entitiesById=new Map();
+    const requirements=new Set(),ids=new Set();
     const {global} = parts, {hero, commandContext:context, tutorial} = global;
     const suspension = tutorial?.suspension, suspended = suspension?.hero;
-    const current=parts[manifest.currentLevel];
-    check(!!suspension===(current.identity.dungeon===global.dungeon.tutorialDungeon),'tutorial suspension and current dungeon');
     // Retain the wire order when resolving creditors, independent of level iteration order.
     const bills=global.ordering.billObjects??[], billed=new Map(bills.map(id=>[id,null]));
     if(billed.size!==bills.length)invalid('repeated shop bill object');
@@ -369,44 +299,45 @@ export function validateReferences(manifest,parts) {
                 invalid('cemetery entry');
         }
     }
-    const fruits = new Set();
+    const fruitIds = new Set();
     for (const {id} of global.staticOverlays.fruits ?? []) {
-        if (!range(entityNumber(id,'fruit'),1,127) || fruits.has(id)) invalid('fruit identity ' + id);
-        fruits.add(id);
+        const number = Number(id.slice(6));
+        if (!range(number,1,127) || id !== 'fruit:' + number || fruitIds.has(id))
+            invalid('fruit identity ' + id);
+        fruitIds.add(id);
     }
-    function checkFruit(id, spe) {
-        if (id == null) return;
-        if (!fruits.has(id)) invalid('fruit ' + id,'Unknown');
-        if (spe != null) {
-            const raw = 'fruit:' + spe;
-            if (id !== (fruits.has(raw) ? raw : context.currentFruit)) invalid('fruit spe');
-        }
+    function checkFruit(id) {
+        if (id != null && !fruitIds.has(id)) throw TypeError('Unknown Livesnap fruit ' + id);
     }
     checkFruit(context.currentFruit);
     checkFruit(hero.polymorph.appearance?.fruit);
     checkFruit(suspended?.polymorph.appearance?.fruit);
-    const overview=global.knowledge.levelOverview ?? {};
-    for (const memory of Object.values(overview)) validateCemetery(memory.finalRestingPlaces);
+    for (const memory of Object.values(global.knowledge.levelOverview ?? {})) validateCemetery(memory.finalRestingPlaces);
     validateBoundaryStreams(global.rng.boundaryReseeding);
     validateHero(hero, parts, context.travel);
-    if (suspended) validateHero(suspended, parts, false);
+    if (suspended) {
+        const level = parts[suspended.level];
+        if (!level || level.identity.dungeon === global.dungeon.tutorialDungeon || !onMap(suspended.position))
+            invalid('suspended hero location');
+        validateHero(suspended, parts, false);
+    }
     const punishment = hero.punishment, attached = new Set();
-    if (Boolean(punishment.ball) !== Boolean(punishment.chain)) invalid('punishment','Incomplete');
+    if (Boolean(punishment.ball) !== Boolean(punishment.chain)) throw TypeError('Incomplete Livesnap punishment');
     for (const [slot,type,bit] of [['ball','heavy iron ball',ballBit],['chain','iron chain',chainBit]]) {
         if (!punishment[slot]) continue;
         const [scope,id] = punishment[slot].$ref.split('#/entities/objects/');
         const part = scope || 'global', piece = parts[part]?.entities?.objects?.[id];
         const placement = piece?.placement.kind;
         const validOwner = part === 'global' ? placement === 'free' || (slot === 'ball' && placement === 'hero-inventory')
-            : part === current.levelId && placement === 'floor';
+            : part === manifest.currentLevel && placement === 'floor' && piece.placement.level === part;
         if (!validOwner || piece.type !== type || (BigInt(piece.wornMask) & punishmentMask) !== bit)
             invalid('punishment '+slot);
         attached.add(id);
     }
-    if(!sameJson(punishment.displayOrder??[],punishmentOrder(punishment,current.ordering.piles)??[]))
-        invalid('punishment display order');
     const target=context.rememberedTravelTarget;
     if(target && !onMap(target))invalid('remembered travel target');
+    if(!onMap(hero.position))invalid('hero position');
+    const overview=global.knowledge.levelOverview ?? {};
     function checkText(key,raw,part) {
         const label=textLabel(key);
         check(object(raw) && Object.keys(raw).length, label);
@@ -470,13 +401,13 @@ export function validateReferences(manifest,parts) {
         const entities=part.entities;
         switch (key) {
         case snap.pendingCloud:
-            return check(part === current && entities?.regions?.[owner.id] === owner
+            return check(part === parts[manifest.currentLevel] && entities?.regions?.[owner.id] === owner
                 && owner.visible && closed(state,['pending']) && state.pending === true, 'pending cloud');
         case snap.absentMonster: {
             const id=state?.monster;
             if (entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
                 || !entityNumber(id,'monster')
-                || Object.keys(state).length!==1 || entitiesById.has(id))
+                || Object.keys(state).length!==1 || Object.values(parts).some(p=>p.entities?.monsters?.[id]))
                 invalid('absent region monster');
             return;
         }
@@ -496,7 +427,7 @@ export function validateReferences(manifest,parts) {
                 invalid('monster name bytes owner');
             return;
         case snap.reflection:
-            if (owner!==current || !global.extensions?.[snap.modules])
+            if (owner!==parts[manifest.currentLevel] || !global.extensions?.[snap.modules])
                 invalid('reflection backing owner');
             return;
         case snap.descriptions:
@@ -532,8 +463,10 @@ export function validateReferences(manifest,parts) {
                 extras?'empty entity extras':'overview cemetery levels');
             if (extras) {
                 for (const id of ids) {
-                    const row=entitiesById.get(id);
-                    check(row && emptyExtra(row),'empty extra owner');
+                    check(typeof id === 'string' && /^(object|monster):(0|[1-9][0-9]*)$/.test(id), 'empty extra identity');
+                    const [kind, number] = id.split(':');
+                    const row = Object.values(parts).find(p => p.entities?.[kind+'s']?.[id])?.entities[kind+'s'][id];
+                    check(Number(number) <= 0xffffffff && row && emptyExtra(row), 'empty extra owner');
                 }
             } else for (const id of ids) {
                 const graves = parts[id]?.entities?.cemetery, places = overview[id]?.finalRestingPlaces;
@@ -562,7 +495,7 @@ export function validateReferences(manifest,parts) {
                 invalid('extended command prompt key');
         } else if (key===snap.trapSetting) {
             const id=state?.object;
-            const tool=global.entities.objects?.[id] ?? current.entities.objects?.[id];
+            const tool=global.entities.objects?.[id] ?? parts[manifest.currentLevel].entities.objects?.[id];
             if (typeof id!=='string' || (tool?.type!=='beartrap' && tool?.type!=='land mine')
                 || !onMap(state.position) || !range(state.remainingTurns,0,14) || typeof state.forceBungle!=='boolean'
                 || Object.keys(state).length!==4)
@@ -623,30 +556,24 @@ export function validateReferences(manifest,parts) {
             const [scope,kind,id]=value.$ref.split(/#\/entities\/|\//);
             if(scope===part)invalid('same-part reference '+value.$ref);
             if(!own(parts[scope||part]?.entities?.[kind]??{},id))
-                invalid('reference '+value.$ref+' in '+part,'Unresolved');
+                throw TypeError('Unresolved Livesnap reference '+value.$ref+' in '+part);
             return;
         }
         for(const name in value)if(own(value,name))visit(part,name,value[name],value);
     }
     for (const [key,state] of Object.entries(manifest.extensions??{})) checkExtension(key,state,manifest,manifest);
     for(const [part,doc] of Object.entries(parts)){
-        if(doc.levelId){
+        if(doc.format==='nethack-livesnap-level-1'){
             validateCemetery(doc.entities.cemetery);
             for(const damage of doc.entities.shopDamage??[]){
                 if(!onMap(damage.position))invalid('shop damage position in '+part);
             }
-            // The same floor objects appear once in each of two independent orders.
-            const {floorObjects = []} = doc.ordering, floor = new Set(floorObjects);
-            if (floor.size !== floorObjects.length) invalid('duplicate floor object');
             let lastPile = -1;
-            for (const {at,objects=[]} of doc.ordering.piles ?? []) {
+            for (const {at} of doc.ordering.piles ?? []) {
                 const cell = 80 * at[1] + at[0];
                 if (!onMap(at) || cell <= lastPile) invalid('pile order in '+part);
                 lastPile = cell;
-                for (const id of objects)
-                    if (!floor.delete(id) || !sameJson(doc.entities.objects?.[id]?.position,at)) invalid('pile entry '+id);
             }
-            if (floor.size) invalid('missing pile entry');
             for(const [kind,prefix] of [['traps','trap'],['engravings','engraving'],['stairs','stair']]){
                 const rows=doc.entities[kind]??{}, unlinked=new Set(Object.keys(rows));
                 for(const id of doc.ordering[kind]??[]){
@@ -654,12 +581,12 @@ export function validateReferences(manifest,parts) {
                     if(!unlinked.delete(id) || row.id!==id || !onMap(row.position) || id!==prefix+':'+row.position.join(':'))
                         invalid(kind+' entry '+id+' in '+part);
                     if(kind==='engravings')engravingLines(row);
-                    if(kind==='traps' && ((row.destinationLevel!=null && !destinationTraps.includes(row.type))
+                    if(kind==='traps' && ((row.destinationLevel!=null && !['hole','trap door','level teleporter','magic portal'].includes(row.type))
                         || (row.destinationPosition && !onMap(row.destinationPosition))
                         || (row.type==='rolling boulder trap' && (!onMap(row.launchPosition) || !onMap(row.secondaryLaunchPosition)))))
                         invalid('trap destination '+id+' in '+part);
                 }
-                if(unlinked.size)invalid(kind+' order in '+part,'Incomplete');
+                if(unlinked.size)throw TypeError('Incomplete Livesnap '+kind+' order in '+part);
             }
         }
         let tails = 0;
@@ -668,69 +595,68 @@ export function validateReferences(manifest,parts) {
             if(!onMap(position))invalid('entity position '+id);
             if(steed)return;
             const cell = position[1]*80 + position[0];
-            if(occupied.has(cell))invalid('monster position '+id,'Duplicate');
+            if(occupied.has(cell))throw TypeError('Duplicate Livesnap monster position '+id);
             occupied.add(cell);
         }
         for(const kind of ['objects','monsters']){
-            const singular=kind.slice(0,-1);
             for(const [id,row] of Object.entries(doc.entities?.[kind]??{})){
-                if(row.id!==id || !entityNumber(id,singular))throw Error('Invalid '+singular+' identity '+id);
-                checkFruit(row.fruit ?? row.appearance?.fruit, row.fruit && row.unmodeledState?.spe);
+                if(row.id!==id)throw Error('Invalid '+kind.slice(0,-1)+' identity '+id);
+                checkFruit(row.fruit ?? row.appearance?.fruit);
                 checkFruit(row.extra?.attachedMonster?.appearance?.fruit);
                 const worn = BigInt(row.wornMask), allowed = kind === 'objects' ? objectMask : monsterMask;
+                if (kind === 'objects' && (worn & equipmentMask)
+                    && !['hero-inventory','monster-inventory'].includes(row.placement.kind)
+                    && !(row.placement.kind==='free' && suspended?.inventory?.includes(id)))
+                    throw TypeError('Uncarried Livesnap equipment '+id);
+                if (kind === 'objects' && (worn & punishmentMask) && !attached.has(id))
+                    throw TypeError('Unattached Livesnap punishment object '+id);
                 if ((worn & ~allowed) !== 0n ||
                     (row.extra?.attachedMonster && (BigInt(row.extra.attachedMonster.wornMask) & ~monsterMask) !== 0n))
                     invalid('equipment mask for '+id);
                 if (kind === 'monsters') {
-                    const worm = row.wormState;
-                    if (worm.wormId) tails++;
-                    if (worm.segmentCount >= MAX_NUM_WORMS) invalid('detached worm length');
+                    if (row.wormState.kind==='level worm') tails++;
                     const wielded = refId(row.wielded), pack = row.inventory ?? [];
                     let armor = 0n;
                     for (const item of pack) {
                         const object = doc.entities.objects?.[item];
-                        if (!object) invalid('inventory object '+item,'Missing');
+                        if (!object) throw TypeError('Missing Livesnap inventory object '+item);
                         const mask = BigInt(object.wornMask);
                         if (Boolean(mask & weaponBit) !== (item === wielded))
                             invalid('wielded weapon for '+id);
                         const slots = mask & equipmentMask;
-                        if ((slots & ~(monsterMask | weaponBit)) || (slots & (slots - 1n)) || (armor & mask)) invalid('monster equipment for '+id,'Competing');
+                        if ((slots & ~(monsterMask | weaponBit)) || (slots & (slots - 1n)) || (armor & mask)) throw TypeError('Competing Livesnap monster equipment for '+id);
                         armor |= mask & monsterMask;
                     }
                     if ((wielded && !pack.includes(wielded)) || armor !== worn)
                         invalid('monster equipment for '+id);
-                    if (doc.levelId) for(const entry of row.extra?.shopkeeper?.bill??[]){
+                }
+                if(kind==='monsters' && doc.format==='nethack-livesnap-level-1'){
+                    for(const entry of row.extra?.shopkeeper?.bill??[]){
                         if(!entry.usedUp)continue;
                         const creditor=global.entities.objects?.[entry.objectId]?.placement.shopkeeper?.$ref;
                         if(!row.statuses?.shopkeeper || creditor!==part+'#/entities/monsters/'+id || billed.get(entry.objectId)!==null)
                             invalid('shop bill for '+entry.objectId);
                         billed.set(entry.objectId,doc);
                     }
-                    if(row.placement==='floor' && (row.position || !row.statuses.vaultGuard))
-                        occupy(row.position,id,hero.riding?.steed?.$ref === part+'#/entities/monsters/'+id);
-                }else{
-                    if ((worn & equipmentMask)
-                        && !['hero-inventory','monster-inventory'].includes(row.placement.kind)
-                        && !(row.placement.kind==='free' && suspended?.inventory?.includes(id)))
-                        invalid('equipment '+id,'Uncarried');
-                    if ((worn & punishmentMask) && !attached.has(id))
-                        invalid('punishment object '+id,'Unattached');
+                }
+                if(kind==='objects'){
                     if(row.placement.kind==='shop-bill' && !billed.has(id))invalid('unlisted shop bill '+id);
                     const onLevel=row.placement.kind==='floor' || row.placement.kind==='buried';
                     if(onLevel ? row.placement.level!==part || !onMap(row.position) : row.position!=null)
                         invalid('object placement for '+id);
+                }else if(row.placement==='floor' && (row.position || !row.statuses.vaultGuard)){
+                    occupy(row.position,id,hero.riding?.steed?.$ref === part+'#/entities/monsters/'+id);
                 }
-                if(entitiesById.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
-                entitiesById.set(id,row);
+                if(ids.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
+                ids.add(id);
             }
         }
-        if(doc.levelId)validateChains(doc);
         const order=doc.ordering?.worms??[], worms=doc.entities?.worms??{};
         if(order.length!==tails || Object.keys(worms).length!==tails)invalid('worm ownership');
         let previous=0;
         for(const id of order){
             const slot=entityNumber(id,'worm'), worm=worms[id];
-            if(slot<=previous || slot>=MAX_NUM_WORMS)invalid('worm slot order or range');
+            if(slot<=previous)invalid('worm slot order');
             previous=slot;
             const owner=doc.entities.monsters?.[refId(worm?.monster)];
             if(worm?.id!==id || owner?.wormState.wormId!==id)invalid('worm owner '+id);
@@ -741,11 +667,8 @@ export function validateReferences(manifest,parts) {
                 for(let i=0;i<worm.segments.length-1;i++)occupy(worm.segments[i],id);
             }
         }
+        visit(part,'',doc);
     }
-    // All shopkeepers are known now, independent of part order.
-    validateChains(global,billed);
-    // An extension may name an entity in a later part, regardless of JSON key order.
-    for(const part of Object.keys(parts))visit(part,'',parts[part]);
     if(!sameJson([...requirements].sort(),manifest.requirements??[]))
         throw TypeError('Livesnap extension requirements do not match parts');
     return billed;

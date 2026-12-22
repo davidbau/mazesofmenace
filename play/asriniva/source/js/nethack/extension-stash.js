@@ -56,7 +56,7 @@ function resolveStashes(env, forDisclosure = false) {
         const active=u.uz.dnum===dest.dnum && u.uz.dlevel===dest.dlevel;
         if (active) box=currentBox(env,level,id);
         else {
-            const rows=env.livesnapLevels?.get(levelId)?.level.entities?.objects ?? env.departedStashes?.get(levelId);
+            const rows=env.livesnapLevels?.get(levelId)?.entities?.objects ?? env.departedStashes?.get(levelId);
             const row=rows?.['object:'+id];
             if (!row || !['floor','buried'].includes(row.placement.kind)) continue;
             if (!isContainer(env,row.type)) continue;

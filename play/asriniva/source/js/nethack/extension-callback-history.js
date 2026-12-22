@@ -21,8 +21,8 @@ function jsonKey(value) {
     return typeof value === 'string' ? ':' + value : value && typeof value === 'object' ? JSON.stringify(value) : value;
 }
 
-const queries = new Set(['hero', 'moves', 'objects_at', 'monsters', 'monsterAt', 'monster.current',
-    'monster.inventory', 'map.getmap', 'map.isLit', 'rn2', 'displayRn2', 'markPrize', ...recordedAsyncActions]);
+const queries = ('hero moves objects_at monsters monsterAt monster.current monster.inventory '
+    + 'map.getmap map.isLit rn2 displayRn2 markPrize').split(' ');
 
 const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
 
@@ -49,7 +49,7 @@ const scalar = v => v === null || typeof v === 'string' || typeof v === 'boolean
 export function argumentCheck(method) {
     if (['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method))
         return args => plainArguments(args, method);
-    return queries.has(method) ? args => args.every(scalar) : null;
+    return queries.includes(method) || recordedAsyncActions.includes(method) ? args => args.every(scalar) : null;
 }
 
 const squareArguments = [];
@@ -88,42 +88,47 @@ export function createCallbackHistory() {
     function shareScan({key, callback}) {
         const {calls} = callback, size = calls.length * 8;
         if (calls.length < 16 || typeof key !== 'string') return size;
-        const scans = samples[key] ??= [];
-        const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
-        nextScan: for (const {sample, variants} of scans) {
-            if (same(calls, sample)) {
+        const scans = samples[key] ?? [];
+        // State reads and writes often vary at the ends. A matching middle
+        // call only selects the first candidate. Verify every shared run below.
+        const mid = calls.length >> 1;
+        const first = scans.findIndex(sample => sample[mid] === calls[mid]);
+        if (first > 0) scans.unshift(...scans.splice(first, 1));
+        nextScan: for (const sample of scans) {
+            // A conditional query can shift the rest of a scan. Store each
+            // matching run as [exclusive end, offset]. For frequent shifts, index
+            // the sample once for this comparison so unrelated scans stay linear.
+            const changes = [];
+            let offset = 0, misses = 0;
+            for (let i = 0; i < calls.length;) {
+                if (calls[i] !== sample[i + offset]) {
+                    // Scratch positions on interned calls can outlive a scan. Verify identity
+                    // before using one. Index backwards to match indexOf on repeats.
+                    if (++misses === 8)
+                        for (let j = sample.length; j--;) sample[j].position = j;
+                    const match = misses < 8 ? sample.indexOf(calls[i]) : calls[i].position;
+                    if (sample[match] === calls[i]) offset = match - i;
+                }
+                const start = i;
+                while (i < calls.length && calls[i] === sample[i + offset]) i++;
+                if (i > start) changes.push(i, offset);
+                else changes.push(calls[i++]);
+                if (changes.length > calls.length / 5) continue nextScan;
+            }
+            if (changes.length === 2 && changes[0] === sample.length) {
                 callback.calls = sample;
                 return 0;
             }
-            // Positions are scratch hints. Other samples may share these calls.
-            for (let i = sample.length; i--;) sample[i].position = i;
-            // Positive ends copy aligned calls. Negative ends carry a following offset
-            // for shifted runs, such as a scan interrupted by a conditional query.
-            const changes = [];
-            let offset = 0;
-            for (let i = 0; i < calls.length;) {
-                const call = calls[i];
-                if (call !== sample[i + offset] && sample[call.position] === call)
-                    offset = call.position - i;
-                const start = i;
-                while (i < calls.length && calls[i] === sample[i + offset]) i++;
-                if (i === start) changes.push(calls[i++]);
-                else if (offset) changes.push(-i, offset);
-                else changes.push(i);
-                if (changes.length > calls.length / 4) continue nextScan;
-            }
+            callback.calls = changes;
             callback.shared = sample;
-            // Offsets are relative to this sample. Never share them across samples.
-            const prior = variants.find(v => same(changes, v));
-            callback.calls = prior ?? changes;
-            if (prior) return 40;
-            // Bound lookup time even for scans that change every turn. An evicted
-            // list stays valid for callbacks already referring to it.
-            if (variants.push(changes) > 128) variants.shift();
-            return changes.length * 8 + 48; // Include the reference in variants.
+            return changes.length * 8 + 40;
         }
-        if (scans.unshift({sample:calls, variants:[]}) > 16) scans.pop();
-        return size + 80 + (scans.length === 1 ? 256 + 2 * key.length : 0);
+        const slot = scans.length ? 0 : 256 + 2 * key.length;
+        if (bytes + size + slot > limit) return size;
+        if (scans.length === 16) scans.pop();
+        scans.unshift(calls);
+        samples[key] = scans;
+        return size + slot;
     }
     function discard() {
         delete active?.callback;
@@ -226,12 +231,13 @@ export function callbackPlayback() {
             let call = calls[cursor];
             if (typeof call === 'number') {
                 const end = call;
-                call = shared[end < 0 ? index + calls[cursor + 1] : index];
-                if (Math.abs(end) === index + 1) cursor += end < 0 ? 2 : 1;
+                call = shared[index + calls[cursor + 1]];
+                if (end === index + 1) cursor += 2;
             } else cursor++;
             index++;
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
             const text = call.text;
+            if (text === '[]' && !call.promised && method === 'objects_at') return [];
             if (method === 'hero') return copyHero(text);
             if (method === 'map.getmap' && text?.flags) return copyTile(text);
             if (method === 'get' || method === 'set') {
@@ -239,7 +245,7 @@ export function callbackPlayback() {
                 if (jsonKey(value) !== text) unsupported();
                 return;
             }
-            const result = text === '[]' ? [] : text && JSON.parse(text);
+            const result = text && JSON.parse(text);
             return call.promised ? Promise.resolve(result) : result;
         },
         finish() { if (invalid || cursor !== calls.length) unsupported(); }

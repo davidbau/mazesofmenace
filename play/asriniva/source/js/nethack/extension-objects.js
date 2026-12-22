@@ -133,7 +133,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         for (const head of [level.monlist,gm.migrating_mons,gm.mydogs])
             for (let m=head; m; m=m.nmon) if (carries(m.minvent)) return true;
         const current = levelId(env);
-        for (const [id,{level:part}] of env.livesnapLevels ?? [])
+        for (const [id,part] of env.livesnapLevels ?? [])
             if (id !== current && Object.values(part.entities?.objects ?? {}).some(o => o.artifact === artifact.key)) return true;
         return false;
     }

@@ -5,23 +5,24 @@ import { captureWishHistory } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
 // Keep untouched spans together. Bisect changed spans at 1 KiB boundaries.
-function captureHeapRange(heap, start, end, previous) {
-    const pages = [];
-    function capture(page) {
-        const stop = start + page.length;
-        let changed;
+function captureHeapRange(memory, start, end, previous) {
+    const heap = memory.HEAPU8, pages = [];
+    function same(page) {
         if (typeof Buffer !== 'undefined')
-            changed = Buffer.prototype.compare.call(heap, page, 0, page.length, start, stop);
-        else for (let i = start; i < stop && !changed; i++) changed = heap[i] !== page[i-start];
-        if (!changed) pages.push(page);
-        else if (page.length <= 1024) pages.push(heap.slice(start, stop));
+            return !Buffer.prototype.compare.call(heap, page, 0, page.length, start, start + page.length);
+        for (let i = 0; i < page.length; i++) if (heap[start + i] !== page[i]) return false;
+        return true;
+    }
+    function capture(page) {
+        if (same(page)) pages.push(page);
+        else if (page.length <= 1024) pages.push(heap.slice(start, start + page.length));
         else {
             const mid = Math.ceil(page.length / 2048) * 1024;
             capture(page.subarray(0, mid));
             capture(page.subarray(mid));
             return;
         }
-        start = stop;
+        start += page.length;
     }
     // The arena stays fixed. Only a restore can shrink memory.end, and it
     // reinstates the corresponding pages at the same time.
@@ -30,7 +31,8 @@ function captureHeapRange(heap, start, end, previous) {
     return pages;
 }
 
-function restoreHeapRange(heap, start, pages) {
+function restoreHeapRange(memory, start, pages) {
+    const heap = memory.HEAPU8;
     for (const page of pages) {
         heap.set(page, start);
         start += page.length;
@@ -38,10 +40,11 @@ function restoreHeapRange(heap, start, pages) {
 }
 
 function copyRngState(state) {
-    return {...state, rnglist:state.rnglist.map(stream => {
+    const rnglist = state.rnglist.map(stream => {
         stream.rng_state.shared = true;
         return {...stream, rng_state:{...stream.rng_state}};
-    })};
+    });
+    return {...state, rnglist};
 }
 
 function trackAllocations(memory, live) {
@@ -49,14 +52,14 @@ function trackAllocations(memory, live) {
         // Share only a matching prefix in Map order. Reused addresses can have new blocks.
         const tail = [];
         let base = memory.commandPages?.base ?? [], n = 0;
-        // A block keeps its address for life. Its size can change in place.
-        for (const block of memory.live.values()) {
-            if (!tail.length && base[n] === block && base[n + 1] === block.size) n += 2;
-            else tail.push(block, block.size);
-        }
+        memory.live.forEach((block, address) => {
+            if (!tail.length && base[n] === address && base[n + 1] === block && base[n + 2] === block.size)
+                n += 3;
+            else tail.push(address, block, block.size);
+        });
         if (n < base.length) base = base.slice(0, n);
-        // Rebase when more than a third is new, so later checkpoints can share that suffix too.
-        live = n < 2 * tail.length ? [n ? base.concat(tail) : tail] : [base, tail];
+        // Start a new base when most records differ. Older checkpoints keep their arrays.
+        live = n < tail.length ? [base.concat(tail)] : [base, tail];
     }
     return memory.commandAllocationChanges = { live, added: new Set(), resized: new Map() };
 }
@@ -101,19 +104,18 @@ export function captureCommand(program) {
     );
     const arena = env.transport.commandLiteralArena();
     const overflow = arena.overflow, end = memory.end;
-    const heap = memory.HEAPU8, last = memory.commandPages;
-    const before = captureHeapRange(heap, 0, arena.base, last?.before);
-    const after = captureHeapRange(heap, arena.base + arena.capacity, end, last?.after);
+    const before = captureHeapRange(memory, 0, arena.base, memory.commandPages?.before);
+    const after = captureHeapRange(memory, arena.base + arena.capacity, end, memory.commandPages?.after);
     const previous = memory.commandAllocationChanges;
     const { live } = previous && !previous.added.size && !previous.resized.size
         ? previous : trackAllocations(memory);
-    const ranges = memory.savedRanges = memory.available;
+    const restoreFree = field(memory, 'available', ranges => ranges.map(range => ({ ...range })));
     const rng = env.state('rnd'), randomState = copyRngState(rng);
     // pline appends a fresh object per event. A shared event identifies its whole
     // prefix, even after branching. Worm slots can change independently.
     const arrays = [owner.chronicle, worms.wheads, worms.wtails, worms.growtimeValues, owner.toplHistory.moves];
     const copies = arrays.map((array, i) => {
-        const prior = last?.copies[i];
+        const prior = memory.commandPages?.copies[i];
         if (prior?.length !== array.length || (!i && array.at(-1) !== prior.at(-1))) return array.slice();
         // Message slots may be sparse and can change anywhere in the ring.
         if (i) for (let j = 0; j < array.length; j++) {
@@ -158,35 +160,31 @@ export function captureCommand(program) {
             if (first === luaReads.length) read.redo();
             luaReads[first++] = read;
         }
-        const heap = memory.HEAPU8;
-        restoreHeapRange(heap, 0, before);
-        restoreHeapRange(heap, arena.base + arena.capacity, after);
+        restoreHeapRange(memory, 0, before);
+        restoreHeapRange(memory, arena.base + arena.capacity, after);
         memory.commandPages = pages;
-        heap.fill(0, end, memory.end);
+        memory.HEAPU8.fill(0, end, memory.end);
         memory.end = end;
         for (let i = staticCount; i < statics.length; i++) {
             const [at, bytes] = statics[i];
-            heap.set(bytes, at);
+            memory.HEAPU8.set(bytes, at);
         }
         for (const reset of resets) reset?.();
-        const changes = memory.commandAllocationChanges, prior = changes?.live;
-        if (prior?.[0] === live[0]) {
+        const changes = memory.commandAllocationChanges;
+        if (changes?.live === live) {
             for (const address of changes.added) memory.live.delete(address);
             for (const [block, size] of changes.resized) block.size = size;
             changes.added.clear();
             changes.resized.clear();
-            // The shared prefix is already in Map order. Replace only the suffix.
-            if (prior !== live) for (let i=0; i<prior[1]?.length; i+=2) memory.live.delete(prior[1][i].address);
-        } else memory.live = new Map();
-        if (prior !== live) {
-            for (const part of live) if (part !== prior?.[0]) for (let i = 0; i < part.length; i += 2) {
-                const block = part[i];
-                memory.live.set(block.address, block);
-                block.size = part[i + 1];
+        } else {
+            memory.live = new Map();
+            for (const part of live) for (let i = 0; i < part.length; i += 3) {
+                memory.live.set(part[i], part[i + 1]);
+                part[i + 1].size = part[i + 2];
             }
             trackAllocations(memory, live);
         }
-        memory.available = memory.savedRanges = ranges;
+        restoreFree();
         Object.assign(rng, copyRngState(randomState));
         arrays.forEach((array, i) => {
             const saved = copies[i];

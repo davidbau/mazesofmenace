@@ -12,14 +12,16 @@ const nativeReturns = {"addtopl":"void","alloc":"long *","backsp":"void","bot":"
 const states = new WeakMap();
 export function createWinttyEnvironment(services,L,state){
     const C=Object.assign(Object.create(services),L);
-    const memo=fn=>{const values=new Map();return key=>{if(!values.has(key))values.set(key,fn(key));return values.get(key);};};
+    const memo=fn=>{const values=new Map();return key=>{let v=values.get(key);if(v===undefined)values.set(key,v=fn(key));return v;};};
     const clean=memo(t=>t.replace(/\b(?:const|volatile)\b/g,'').replace(/\s+/g,' ').trim());
     const canonical=memo(t=>{t=clean(t);const seen=new Set();while(schema.aliases[t]&&!seen.has(t)){seen.add(t);const enumKey='enum_signed_'+t.replace(/\W+/g,'_').replace(/^_|_$/g,'');t=t.startsWith('enum ')&&L[enumKey]!==undefined?(Number(L[enumKey])?'int':'unsigned int'):clean(schema.aliases[t]);}return t;});
     const key=memo(t=>canonical(t).replace(/\W+/g,'_').replace(/^_|_$/g,''));
     const native=services.nativeOwner?.nativeArena?services.nativeOwner:undefined,nativeRecords=native?.nativeRecords;
     const fixed=services.nativeFixedProvider===true,aliased=new WeakSet();
+    const nativeTypes=new Map(Object.keys(schema.records).map(type=>[canonical(type).replace(/^(struct |union )/,''),canonical(type)]));
+    const recordType=o=>nativeRecords?nativeTypes.get(nativeRecords.kindOf(o))??o.nativeType:o.nativeType;
     let dataView;
-    const dv=()=>{if(native?.nativeArena)return native.nativeArena.view;const buffer=services.heap().buffer;if(dataView?.buffer!==buffer)dataView=new DataView(buffer);return dataView;};
+    const dv=()=>{if(native?.nativeArena)return native.nativeArena.memory.view;const buffer=services.heap().buffer;if(dataView?.buffer!==buffer)dataView=new DataView(buffer);return dataView;};
     const raw=v=>CAdapter.unsignedPointer(v);
     const address=v=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?(v===0?0:v):Number(raw(typeof v==='string'?services.literal(v):v));
     const isTable=v=>!!v&&typeof v==='object'&&!!v.table;
@@ -130,14 +132,13 @@ export function createWinttyEnvironment(services,L,state){
     C.deref=(p,t)=>t.includes('(')&&!t.includes('(*')?raw(p):isTable(p)?p.table[p.index]:read(p,t);
     C.store=(p,t,v)=>{if(isTable(p)){p.table[p.index]=v;return v;}return write(p,t,v);};
     C.reference=(p,t)=>({address:address(p),get value(){return C.deref(p,t);},set value(v){C.store(p,t,v);}});
-    // WINTTY increments scalar fields and one int array element. The record
-    // setter handles native width, including signed short cursor wraparound.
-    C.fieldRef=(object,key)=>({object,key});
-    C.bump=(ref,delta,post)=>{
-        const {object=ref,key='value'}=ref, old=object[key];
-        object[key]=old+(typeof old==='bigint'?BigInt(delta):delta);
-        return post?old:object[key];
+    C.fieldRef=(o,f)=>{
+        f=schema.fieldAliases[recordType(o)]?.[f]??f;
+        const d=schema.records[recordType(o)]?.[f];
+        if(d&&!d.bit){const p=address(o)+Number(L['offset_'+key(recordType(o))+'_'+f]);return schema.records[canonical(d.type)]?record(p,d.type):arrayType(d.type)?p:C.reference(p,d.type);}
+        return {get value(){return o[f];},set value(v){o[f]=v;}};
     };
+    C.bump=(ref,delta,post,t)=>{const old=ref.value;ref.value=t.includes('*')?C.ptrAdd(old,delta,t.slice(0,t.lastIndexOf('*'))):typeof old==='bigint'?old+BigInt(delta):old+delta;return post?old:ref.value;};
     C.truth=v=>isTable(v)?true:typeof v==='object'&&v!==null?'address'in v?raw(v)!==0n:true:!!v;
     C.castPointer=(p,t)=>{
         if(isTable(p))return p;

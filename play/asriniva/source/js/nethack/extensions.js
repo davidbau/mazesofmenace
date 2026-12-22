@@ -135,7 +135,7 @@ export function createExtensionCatalogue(modules = []) {
         },
         async reconstruct(scope, namespaces, entries, initial) {
             const playback = callbackPlayback();
-            const fresh = {entries, namespaces, hosts: scope.hosts,
+            const fresh = {selection: scope.selection, entries, namespaces, hosts: scope.hosts,
                 playback, history: scope.history};
             const store = installSessionScope(fresh, activeModules(), namespaces);
             if (initial) store.restoreState(initial);
