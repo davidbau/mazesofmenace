@@ -109,12 +109,26 @@ export function writeSavedTerrain(state){
 
 const unexplored=glyphRecord(-1),unexploredNumber=glyphNumber(unexplored);
 
-// Supply a wire map to restore it. Without one, export the native cells.
-export function transferMap(level,seen,map) {
+// Session-owned maps are immutable. The two scalar arrays determine all wire columns.
+// Cache imports by private document and just the latest export by environment.
+const packedMaps=new WeakMap();
+export function transferMap(env,map) {
     const width=80,height=21,count=width*height;
-    const {columns,memory}=map??{columns:{},memory:{}};
+    const {level:{locations:tiles},lastseentyp:seen}=env.globals.svl;
+    const bytes=({address},size=1)=>env.memory.HEAPU8.subarray(address,address+count*size);
+    const cells=bytes(tiles,env.ctypes.size('struct rm')), trail=bytes(seen);
+    const packed=packedMaps.get(map??env);
+    if(packed){
+        if(map){
+            cells.set(packed.cells);
+            trail.set(packed.trail);
+            return;
+        }
+        if(equal(cells,packed.cells) && equal(trail,packed.trail))return packed.map;
+    }
+    const wire=map??{width,height,cellOrder:'row-major-yx',columns:{},memory:{}};
+    const {columns,memory}=wire;
     const keys=map&&Object.keys(columns).filter(key=>terrainFields.has(key));
-    const tiles=level.locations;
     let i=0;
     const val=(key,zero)=>columns[key]?.[i]??zero;
     function column(key,value,zero,group=columns){
@@ -143,7 +157,8 @@ export function transferMap(level,seen,map) {
         }
         tile.typ=typ;
         const orientation=val('orientation'),blessed=val('fountainBlessed'),disturbed=val('graveDisturbed');
-        if((!orientation&&oriented)||(orientation&&special)||(orientation==='vertical'&&!oriented)
+        // Horizontal can also be a retained hint on non-oriented terrain.
+        if((orientation==='horizontal' ? special : !!orientation!==oriented)
             ||(blessed&&typ!==28)||(disturbed&&typ!==31))invalid('terrain orientation');
         tile.horizontal=orientation==='horizontal'||blessed||disturbed?1:0;
         tile.flags=writeTerrainFlags(typ,val,keys);
@@ -158,7 +173,12 @@ export function transferMap(level,seen,map) {
         const glyph=memory.rememberedGlyph?.[i];
         tile.glyph=glyph==null?unexploredNumber:glyphNumber(glyph);
     }
-    if(!map)return {width,height,cellOrder:'row-major-yx',columns,memory};
+    packedMaps.set(map??env,{map:wire,cells:cells.slice(),trail:trail.slice()});
+    return wire;
+}
+function equal(a,b){
+    for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
+    return true;
 }
 
 const levelFields=`fountainCount:nfountains sinkCount:nsinks temperature stasisUntilMove:$stasis_until
@@ -192,27 +212,29 @@ const dest=c=>({area:rect(c),exclusionArea:rect(c,'n')});
 
 const exclusionTypes=defs.exclusionZone.properties.type.enum;
 
-export function readCemetery(env,head,extensions,id){
-    const entries=[];
-    for(let p=head;p;p=p.next){
-        const row={deathDatetime:env.memory.readString(p.when.address),position:[p.frpx,p.frpy],...(p.bonesknown&&{known:true})};
-        for(const [key,field] of [['who',p.who],['deathReason',p.how]]){
-            const raw=env.memory.readString(field.address);
-            row[key]=portableText(raw, bytes => (extensions[snap.cemeteryBytes]??={})[id+':'+entries.length+':'+key]=bytes);
-        }
+// Native lists and wire arrays both start at the head. Use the wire index
+// even on reverse allocation so byte overrides stay attached to their row.
+function transferList(env,writing,owner,field,type,rows,key,transfer){
+    if(writing)owner[field]=writeList(env.views,type,rows[key],transfer);
+    else for(let p=owner[field];p;p=p.next){
+        const entries=rows[key]??=[], row={};
+        transfer(p,row,entries.length);
         entries.push(row);
     }
-    return entries;
 }
 
-export function writeCemetery(env,entries,extensions,id){
-    return writeList(env.views,'struct cemetery',entries,(p,row,i)=>{
-        for(const [field,key] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
-            const raw=extensions?.[snap.cemeteryBytes]?.[id+':'+i+':'+key];
-            writeCString(env.memory,field,encodeNativeText(row[key],raw),'cemetery text');
+export function transferCemetery(env,writing,owner,field,rows,key,extensions,id){
+    transferList(env,writing,owner,field,'struct cemetery',rows,key,(p,row,i)=>{
+        const prefix=id+':'+i+':';
+        for(const [buf,name] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
+            if(writing){
+                const raw=extensions?.[snap.cemeteryBytes]?.[prefix+name];
+                writeCString(env.memory,buf,encodeNativeText(row[name],raw),'cemetery text');
+            }else row[name]=portableText(env.memory.readString(buf.address),
+                bytes => (extensions[snap.cemeteryBytes]??={})[prefix+name]=bytes);
         }
-        [p.frpx,p.frpy]=row.position;
-        p.bonesknown=Number(!!row.known);
+        coord(writing,p,row,'position','frpx','frpy');
+        scalars(p,row,'known:?bonesknown',writing);
     });
 }
 
@@ -275,23 +297,14 @@ export function transferFeatures(env,wire,actors){
     const {levelId,entities,ordering,extensions,flags}=wire,writing=!!actors;
     const {globals:G,views,memory}=env,level=G.svl.level;
     scalars(level.flags,flags,levelFields,writing);
-    function list(owner,field,type,rows,key,transfer){
-        if(writing)owner[field]=writeList(views,type,rows[key],transfer);
-        else for(let p=owner[field];p;p=p.next){
-            const row={};
-            transfer(p,row);
-            (rows[key]??=[]).push(row);
-        }
-    }
-    list(level,'damagelist','struct damage',entities,'shopDamage',(p,row)=>{
+    transferList(env,writing,level,'damagelist','struct damage',entities,'shopDamage',(p,row)=>{
         scalars(p,row,'createdMove:$when repairCost:$cost',writing);
         coord(writing,p.place,row,'position');
         if(writing)[p.typ,p.flags]=writeSavedTerrain(row.originalTerrain);
         else row.originalTerrain=readSavedTerrain(p.typ,p.flags);
     });
-    if(writing)level.bonesinfo=writeCemetery(env,entities.cemetery,extensions,levelId);
-    else if(level.bonesinfo)entities.cemetery=readCemetery(env,level.bonesinfo,extensions,levelId);
-    list(G.sve,'exclusion_zones','struct exclusion_zone',wire,'exclusions',(p,row)=>{
+    transferCemetery(env,writing,level,'bonesinfo',entities,'cemetery',extensions,levelId);
+    transferList(env,writing,G.sve,'exclusion_zones','struct exclusion_zone',wire,'exclusions',(p,row)=>{
         if(writing){
             p.zonetype=exclusionTypes.indexOf(row.type);
             rect(p,'',row.rectangle);
@@ -383,7 +396,7 @@ export function transferFeatures(env,wire,actors){
 }
 
 export function readCurrentLevel(env, ruleset, identity, inactive = false) {
-    const G=env.globals, locations=G.svl;
+    const G=env.globals;
     const {levelId}=identity,extensions=readMapDescriptions(env,levelId)??{};
     const wire={levelId,flags:{},entities:{},ordering:{},extensions};
     readRegions(env,wire.entities,wire.ordering,inactive);
@@ -399,5 +412,5 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     }
     return {...wire,...waterLevel&&{waterLevel},format:'nethack-livesnap-level-1',schemaVersion:1,ruleset,identity,partId:levelId,
         lastActiveMove:String(G.svm.moves),regionAllocationCapacity:inactive?G.svn.n_regions:G.gm.max_regions,
-        arrival,map:transferMap(locations.level,locations.lastseentyp),specialState:{kind:'none',data:{}}};
+        arrival,map:transferMap(env),specialState:{kind:'none',data:{}}};
 }

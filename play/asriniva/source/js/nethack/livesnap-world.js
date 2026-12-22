@@ -1,6 +1,7 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
+import { replacementBranch } from './extension-dungeon.js';
 import { typeIndex, typeKey } from './livesnap-entities.js';
-import { readCemetery, writeCemetery } from './livesnap-level.js';
+import { transferCemetery } from './livesnap-level.js';
 import { transferSlots, entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
@@ -87,10 +88,12 @@ export function transferWorld(environment, saved, extensions) {
         else if (item[field]) row[key]=portableName(extension,id,text(item[field]));
     }
     const readChar = n => n ? String.fromCharCode(n & 255) : '';
-    const bonesByte = key => {
-        const byte = key.charCodeAt(0) || 0;
-        if (readChar(byte) !== key) invalidState('bones key');
-        return byte;
+    const bones = (row,wire) => {
+        if (!writing) wire.bonesKey=readChar(row.boneid);
+        else {
+            row.boneid=wire.bonesKey.charCodeAt(0)||0;
+            if (readChar(row.boneid)!==wire.bonesKey) invalidState('bones key');
+        }
     };
     const storeText = (buffer, value) => writeCString(memory,buffer,encodeNativeText(value));
     const row = (type, base, index) => views.record(type, base + ctypes.size(type)*index);
@@ -120,24 +123,21 @@ export function transferWorld(environment, saved, extensions) {
             if (!appearance || source === slot.key || (overlay.unidentifiedDescription ?? null) !== appearancePhrase(appearance))
                 invalidState('appearance for '+slot.key);
             obj.oc_descr_idx = appearance.cIndex;
-            if (named) {
-                obj.oc_prob = overlay.generationProbability;
-                if (obj.oc_prob !== overlay.generationProbability) invalidState('generation weight for '+slot.key);
-                // Early v1 used "none" for both zero and NODIR.
-                const dir = spell && overlay.directionBehavior==='none' && obj.oc_dir<=1
-                    ? obj.oc_dir : directions.indexOf(overlay.directionBehavior);
-                if(dir<0)invalidState('direction for '+slot.key);
-                obj.oc_dir = dir;
-            }
         } else {
             const source = allObjects[obj.oc_descr_idx];
             // Module types inherit a prototype but have no unidentified appearance.
             const desc = appearancePhrase(source);
             if (desc) overlay.unidentifiedDescription = desc;
             if (source !== slot) overlay.descriptionSource = source.key;
-            if (named) {
-                overlay.generationProbability = obj.oc_prob;
-                overlay.directionBehavior = directions[obj.oc_dir];
+        }
+        if (named) {
+            scalars(obj,overlay,'generationProbability:oc_prob',writing);
+            // Early v1 used "none" for both zero and NODIR.
+            if (!writing) overlay.directionBehavior = directions[obj.oc_dir];
+            else if (!(spell && overlay.directionBehavior==='none' && obj.oc_dir<=1)) {
+                const dir = directions.indexOf(overlay.directionBehavior);
+                if(dir<0)invalidState('direction for '+slot.key);
+                obj.oc_dir = dir;
             }
         }
         scalars(obj,overlay,'color:oc_color:color material:oc_material:material tough:?oc_tough',writing);
@@ -228,7 +228,7 @@ export function transferWorld(environment, saved, extensions) {
         ?offeredArtifact receivedThanks:?got_thanks leaderDead:?leader_is_dead
         readinessRejections:not_ready goalVisits:made_goal
         leaderGender:ldrgend:gender nemesisGender:nemgend:gender deityGender:godgend:gender`,writing);
-    if(writing) q.leader_m_id=Number(progress.quest.leader?.split(':')[1]??0);
+    if(writing) q.leader_m_id=entityNumber(progress.quest.leader,'monster');
     else if(q.leader_m_id)progress.quest.leader='monster:'+q.leader_m_id;
     const tune=global.svt.tune;
     if(writing)storeText(tune,progress.castleTune); else progress.castleTune=text(tune);
@@ -279,7 +279,7 @@ export function transferWorld(environment, saved, extensions) {
         for(const [key,field] of [['displayName','dname'],['prototype','proto'],['fillLevel','fill_lvl'],['themedRooms','themerms']]){
             if(writing)storeText(d[field],wire[key]); else wire[key]=decodeNativeText(text(d[field]));
         }
-        if(writing)d.boneid=bonesByte(wire.bonesKey); else wire.bonesKey=readChar(d.boneid);
+        bones(d,wire);
         if(!writing){
             if(!environment.dungeonKeys)names.push(wire.displayName);
             dungeon.dungeons[names[i]]=wire;
@@ -353,31 +353,34 @@ export function transferWorld(environment, saved, extensions) {
         if(!writing){dungeon.branches[id]=wire;dungeon.branchOrder.push(id);}
     });
     const installed=environment.extensions?.installed;
+    const floors=writing && replacementBranch(environment)?.levels.slice();
     chain(global.svs,'sp_levchn','struct s_level',dungeon.specialLevelOrder,(level,index)=>{
         const id=writing?index:'special:'+index;
         const wire=writing?dungeon.specialLevels[id]:{flags:{}};
         transferLevel(environment,level.dlevel,wire,'level',writing);
         if(writing){
             let key=wire.key;
-            if(key.length===15 && level.dlevel.dnum===topology.d_sokoban_dnum && installed?.levelPrototypes.size){
-                // Older exports truncated long IDs at 15 bytes. The branch depth disambiguates shared prefixes.
-                for(const def of installed.definitions.values()){
-                    const declared=def.levels[def.levels.length-level.dlevel.dlevel]?.id;
-                    if(declared?.startsWith(key))key=declared;
-                }
+            if(floors && level.dlevel.dnum===topology.d_sokoban_dnum){
+                // writeList visits the last floor first. Older saves kept only 15 bytes.
+                const depth=floors.length, declared=floors.shift()?.id;
+                if(level.dlevel.dlevel!==depth || wire.variantCount || !declared ||
+                    (key!==declared && key!==declared.slice(0,15))) invalidState('module level '+id);
+                key=declared;
             }
             storeText(level.proto,installed?.levelPrototypes.get(key) ?? key);
-            level.boneid=bonesByte(wire.bonesKey);level.rndlevs=wire.variantCount;
         }
         else {
             const proto=decodeNativeText(text(level.proto));
             wire.key=installed?.builders.get(proto+'.lua')?.level.id ?? proto;
-            wire.bonesKey=readChar(level.boneid);wire.variantCount=level.rndlevs;
         }
+        bones(level,wire);
+        scalars(level,wire,'variantCount:rndlevs',writing);
         scalars(level.flags,wire.flags,'?town '+dungeonFlags,writing);
         scalars(level.flags,wire,'alignment:align:alignmentMask',writing);
         if(!writing){dungeon.specialLevels[id]=wire;dungeon.specialLevelOrder.push(id);}
     });
+
+    if(floors?.length)invalidState('module level count');
 
     const featureFields=`altars:naltar fountains:nfount graves:ngrave ice lava shops:nshop sinks:nsink temples:ntemple
         thrones:nthrone trees:ntree water`;
@@ -391,14 +394,12 @@ export function transferWorld(environment, saved, extensions) {
         const wire=writing?knowledge.levelOverview[id]:{level:id,features:{},flags:{}};
         scalars(item.feat,wire.features,featureFields,writing);scalars(item.flags,wire.flags,memoryFlags,writing);
         const altar=[null,'chaotic','neutral','lawful'];
+        if(writing && saved.extensions?.[snap.overviewFallback]?.levels.includes(id))item.final_resting_place=0;
+        else transferCemetery(environment,writing,item,'final_resting_place',wire,'finalRestingPlaces',saved?.extensions??extensions,id);
         if(writing){
             transferLevel(environment,item.lev,wire,'level',true);
-            item.final_resting_place=saved.extensions?.[snap.overviewFallback]?.levels.includes(id)?0:writeCemetery(environment,wire.finalRestingPlaces,saved.extensions,id);
             item.br=branchPointers.get(wire.knownBranch)??0;
-        } else {
-            if(item.final_resting_place)wire.finalRestingPlaces=readCemetery(environment,item.final_resting_place,extensions,id);
-            if(item.br)wire.knownBranch='branch:'+item.br.id;
-        }
+        }else if(item.br)wire.knownBranch='branch:'+item.br.id;
         transferName(item,'custom',wire,'customName',snap.annotationBytes,id);
         if(writing){
             item.custom_lth=item.custom ? memory.strlen(Number(item.custom)) : 0;

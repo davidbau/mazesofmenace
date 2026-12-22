@@ -40,6 +40,7 @@ export function enableLevelCapture(env) {
             const {level,queues}=collectLevel(env,true);
             if(level.levelId!==id)throw Error('Departure ledger differs from active level');
             env.livesnapLevels.set(id,{level,queues});
+            return true;
         } catch(error) {
             // Capture must never interrupt a real level transition. Surface any
             // unsupported state when the caller asks to exchange the game.
@@ -48,11 +49,11 @@ export function enableLevelCapture(env) {
     };
 }
 
-export function exportLivesnap(program,config,options) {
-    return JSON.parse(serializeLivesnap(program,config,options));
+export function exportLivesnap(...args) {
+    return JSON.parse(JSON.stringify(buildLivesnap(...args)));
 }
 
-export function serializeLivesnap(program,config,{inputSequence=0,screen,share}={}) {
+export function buildLivesnap(program,config,{inputSequence=0,screen}={}) {
     const emptyEntityExtras = [];
     const env=program.environment,G=env.globals, f=G.flags;
     const extensions={};
@@ -107,22 +108,20 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         if (retain || missing || initial) extensions[snap.configOptions]={names,
             ...changed && {messages:actual}, ...missing && {parsed:true}, ...initial && {initial:Boolean(options.opt_initial)}};
     }
-    function overrides(key,read,initial,changes) {
+    // Global options carry just the changes. Each display extension is a complete group.
+    function overrides(key,read,initial,changes,displayGroup) {
         if (!initial) return;
-        const entries=Object.entries(read(env)).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
-        include(key,entries.length && Object.fromEntries(entries));
+        const state=read(env);
+        const entries=Object.entries(state).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
+        if(!entries.length)return;
+        if(displayGroup)(presentation.extensions??={})[key]=state;
+        else extensions[key]=Object.fromEntries(entries);
     }
     overrides(snap.crashOptions,readCrashOptions,env.configuredCrashOptions);
-    if (f.debug) overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
-    // Only the terminal consumes these settings. Menu confirmations can expire.
-    if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
-        (presentation.extensions??={})[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
-    const initial=env.configuredMapOptions;
-    if(initial){
-        const state=readMapOptionState(env);
-        if (Object.keys(state).some(name=>state[name] !== (display[name] ?? initial[name])))
-            (presentation.extensions??={})[snap.mapOptions]=state;
-    }
+    if(f.debug)overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
+    if(env.configuredNullPadding!==undefined)
+        overrides(snap.ttyOptions,()=>({nullPadding:Boolean(f.null)}),{nullPadding:toggles?.null??env.configuredNullPadding},null,true);
+    overrides(snap.mapOptions,readMapOptionState,env.configuredMapOptions,display,true);
     include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks});
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
@@ -194,9 +193,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
                 collect(row);
             }
         }
-        const doc=entities?{...part,entities}:part;
-        const field=part===global?'staticOverlays':part===level?'map':null;
-        documents[part.partId]=share ? share(part.partId,doc,field) : doc;
+        documents[part.partId]=entities?{...part,entities}:part;
     }
     if(requirements.size)manifest.requirements=[...requirements].sort();
     const {seed,datetime,nethackrc,tzOffset,unix_username,configfile_path}=config;
@@ -204,6 +201,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const modules=env.extensions?.enabledConfig();
     if(modules?.length)launch.jsModules=modules;
     documents.presentation=presentation;
-    return JSON.stringify({format:'mazes-phase2-session-3',config:share ? share('config',launch) : launch,settings:{historyEnabled:env.undoOptions().enabled},
-        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:documents}});
+    return {format:'mazes-phase2-session-3',config:launch,settings:{historyEnabled:env.undoOptions().enabled},
+        game:{format:'nethack-livesnap-bundle-1',schemaVersion:1,manifest,parts:documents}};
 }

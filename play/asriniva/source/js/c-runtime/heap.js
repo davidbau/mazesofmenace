@@ -97,7 +97,7 @@ export class CMemory {
             this.end += capacity;
         }
         this.commandAllocationChanges?.added.add(address);
-        this.live.set(address, { size, capacity });
+        this.live.set(address, { address, size, capacity });
         return address;
     }
     calloc(count, size) {

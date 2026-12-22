@@ -64,11 +64,8 @@ export function enableDoLifecycle(environment, layouts) {
     local.savelev = (file, ledger) => {
         if (environment.captureDepartingLevel || environment.extensions?.installed) {
             const mode = ctypes.getField('struct nh_file', address(file), 'mode', 'int');
-            if ((mode & 6) === 6) {
-                if (environment.captureDepartingLevel) environment.captureDepartingLevel(Number(ledger));
-                if (!environment.livesnapLevels?.get('level:'+ledger)?.level.entities)
-                    captureStashes(environment,Number(ledger));
-            }
+            if ((mode & 6) === 6 && !environment.captureDepartingLevel?.(Number(ledger)))
+                captureStashes(environment,Number(ledger));
         }
         return resolve('savelev')(address(file), ledger);
     };

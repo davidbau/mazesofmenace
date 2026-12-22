@@ -20,8 +20,6 @@ export function transferTutorialSuspension(env, saved, actors) {
     transferDiscoveries(wire.objectDiscoveries,disco,writing);
     const vitals=V.array('struct mvitals',env.address(gg.gmst_mvitals),species);
     transferVitality(env,vitals,wire,wire,writing);
-    if(writing && (saved.hero.travelTarget || saved.hero.equipment.showBashingReminder ||
-        saved.hero.polymorph.appearance.kind!=='self')) throw Error('Invalid suspended hero context');
     const hero=transferHero(env,saved?.hero,actors,gg);
     if (!writing) {
         hero.inventory=actors.suspendedInventory;

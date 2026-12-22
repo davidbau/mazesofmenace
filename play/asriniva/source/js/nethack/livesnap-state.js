@@ -1,4 +1,3 @@
-import { createNativeRecordViews } from "./native/record-views.js";
 import schema from '../../phase2/state/livesnap.schema.json' with { type: 'json' };
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { isaac64_init } from '../isaac64.js';
@@ -75,8 +74,8 @@ export function roomIndex(id, count, label) {
     return i;
 }
 
-export function invalid(reason) {
-    throw TypeError('Invalid Livesnap ' + reason);
+export function invalid(reason, kind='Invalid') {
+    throw TypeError(kind + ' Livesnap ' + reason);
 }
 
 export function invalidState(reason) {
@@ -95,7 +94,7 @@ export function sameJson(a, b) {
 // The version-1 schema also supplies choices whose order matches native indices.
 export const defs = schema.$defs;
 export const engravingTypes = defs.engravingContext.properties.type.enum;
-export { ruleset, createNativeRecordViews as recordViews };
+export { ruleset };
 export { snap } from './livesnap-extensions.js';
 export const enums = ruleset.enums;
 // Terrain, dungeon and transition masks use zero followed by one bit per choice.
@@ -321,9 +320,4 @@ export function writeList(views, type, rows, fill, link='next') {
         head=node;
     }
     return head;
-}
-
-// Explicit record types remain available to low-level callers.
-export function gameGlobals(env) {
-    return (name, type) => type ? env.views.record(type, env.requireGlobal(name)) : env.globals[name];
 }

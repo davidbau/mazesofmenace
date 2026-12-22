@@ -105,29 +105,24 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
         const prompt = environment.libc.strdup(text(query));
         const buffer = memory.malloc(context.BUFSZ);
         const editor = edit(prompt, buffer, hook);
-        function advance() {
-            while (true) {
-                let key;
-                try {
-                    key = context.pgetchar();
-                } catch (error) {
-                    if (error === environment.lineInputExhausted) {
-                        environment.resumeLineInput = () => {
-                            environment.resumeLineInput = undefined;
-                            return transport.scoped(() => withCEnvironment(context, () => {
-                                advance();
-                                // Navigation can finish at the retained editor, before rebuilding its caller.
-                                if (hook === getline.ext_cmd_getlin_hook) {
-                                    context.mungspaces(buffer);
-                                    state.submitHistoryLine(buffer, true);
-                                }
-                            }));
-                        };
-                        environment.resumeLineInput.extendedCommand = hook === getline.ext_cmd_getlin_hook;
-                    }
+        // A resumed extended command can navigate before rebuilding its caller.
+        function resume() {
+            environment.resumeLineInput = undefined;
+            return transport.scoped(withCEnvironment, context, advance, true);
+        }
+        resume.extendedCommand = hook === getline.ext_cmd_getlin_hook;
+        function advance(resumed) {
+            let key;
+            do {
+                try { key = context.pgetchar(); }
+                catch (error) {
+                    if (error === environment.lineInputExhausted) environment.resumeLineInput = resume;
                     throw error;
                 }
-                if (editor.next(key).done) return;
+            } while (!editor.next(key).done);
+            if (resumed && resume.extendedCommand) {
+                context.mungspaces(buffer);
+                state.submitHistoryLine(buffer, true);
             }
         }
         editor.next();
@@ -201,7 +196,7 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
                 const saved = allowed ? memory.readString(allowed) : null;
                 environment.resumeMoreInput = () => {
                     environment.resumeMoreInput = undefined;
-                    return transport.scoped(() => waitForSpace(saved ?? 0));
+                    return transport.scoped(waitForSpace, saved ?? 0);
                 };
             }
             throw error;

@@ -51,12 +51,14 @@ export function restoreGameFiles(filesystem, state) {
 
 export function captureGameFiles(filesystem, baseline, shouldPersist) {
     if (typeof shouldPersist !== 'function') throw new TypeError('Game-file persistence policy is required');
-    const files = {};
-    const after = filesUnder(filesystem, '/nethack', {}, shouldPersist, (bytes, path) => {
+    const after = filesUnder(filesystem, '/nethack', {}, shouldPersist, bytes => bytes);
+    const state = { files: {}, deleted: Object.keys(baseline).filter(path => !(path in after)) };
+    for (const [path, data] of Object.entries(after)) {
+        // Skipped files still prevent a false deletion. Shared assets need no scan.
+        if (data === null || baseline[path] === data) continue;
         const original = baseline[path];
-        if (original === bytes) return;
-        if (original?.length !== bytes.length || bytes.some((byte, i) => byte !== original[i]))
-            files[path] = encodeFileBytes(bytes);
-    });
-    return { files, deleted: Object.keys(baseline).filter(path => !(path in after)) };
+        if (!original || original.length !== data.length || data.some((byte, i) => byte !== original[i]))
+            state.files[path] = encodeFileBytes(data);
+    }
+    return state;
 }

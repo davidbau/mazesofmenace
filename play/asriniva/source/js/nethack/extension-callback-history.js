@@ -21,8 +21,8 @@ function jsonKey(value) {
     return typeof value === 'string' ? ':' + value : value && typeof value === 'object' ? JSON.stringify(value) : value;
 }
 
-const queries = ('hero moves objects_at monsters monsterAt monster.current monster.inventory '
-    + 'map.getmap map.isLit rn2 displayRn2 markPrize').split(' ');
+const queries = new Set(['hero', 'moves', 'objects_at', 'monsters', 'monsterAt', 'monster.current',
+    'monster.inventory', 'map.getmap', 'map.isLit', 'rn2', 'displayRn2', 'markPrize', ...recordedAsyncActions]);
 
 const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
 
@@ -49,7 +49,7 @@ const scalar = v => v === null || typeof v === 'string' || typeof v === 'boolean
 export function argumentCheck(method) {
     if (['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method))
         return args => plainArguments(args, method);
-    return queries.includes(method) || recordedAsyncActions.includes(method) ? args => args.every(scalar) : null;
+    return queries.has(method) ? args => args.every(scalar) : null;
 }
 
 const squareArguments = [];
@@ -97,7 +97,8 @@ export function createCallbackHistory() {
             }
             // Positions are scratch hints. Other samples may share these calls.
             for (let i = sample.length; i--;) sample[i].position = i;
-            // Record changed calls directly and unchanged runs as [exclusive end, offset].
+            // Positive ends copy aligned calls. Negative ends carry a following offset
+            // for shifted runs, such as a scan interrupted by a conditional query.
             const changes = [];
             let offset = 0;
             for (let i = 0; i < calls.length;) {
@@ -106,26 +107,22 @@ export function createCallbackHistory() {
                     offset = call.position - i;
                 const start = i;
                 while (i < calls.length && calls[i] === sample[i + offset]) i++;
-                if (i > start) changes.push(i, offset);
-                else changes.push(calls[i++]);
+                if (i === start) changes.push(calls[i++]);
+                else if (offset) changes.push(-i, offset);
+                else changes.push(i);
                 if (changes.length > calls.length / 4) continue nextScan;
             }
             callback.shared = sample;
             // Offsets are relative to this sample. Never share them across samples.
             const prior = variants.find(v => same(changes, v));
-            if (prior) {
-                callback.calls = prior;
-                return 40;
-            }
-            callback.calls = changes;
+            callback.calls = prior ?? changes;
+            if (prior) return 40;
             // Bound lookup time even for scans that change every turn. An evicted
             // list stays valid for callbacks already referring to it.
-            if (variants.length === 128) variants.shift();
-            variants.push(changes);
+            if (variants.push(changes) > 128) variants.shift();
             return changes.length * 8 + 48; // Include the reference in variants.
         }
-        if (scans.length === 16) scans.pop();
-        scans.unshift({sample:calls, variants:[]});
+        if (scans.unshift({sample:calls, variants:[]}) > 16) scans.pop();
         return size + 80 + (scans.length === 1 ? 256 + 2 * key.length : 0);
     }
     function discard() {
@@ -229,13 +226,12 @@ export function callbackPlayback() {
             let call = calls[cursor];
             if (typeof call === 'number') {
                 const end = call;
-                call = shared[index + calls[cursor + 1]];
-                if (end === index + 1) cursor += 2;
+                call = shared[end < 0 ? index + calls[cursor + 1] : index];
+                if (Math.abs(end) === index + 1) cursor += end < 0 ? 2 : 1;
             } else cursor++;
             index++;
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
             const text = call.text;
-            if (text === '[]' && !call.promised && method === 'objects_at') return [];
             if (method === 'hero') return copyHero(text);
             if (method === 'map.getmap' && text?.flags) return copyTile(text);
             if (method === 'get' || method === 'set') {
@@ -243,7 +239,7 @@ export function callbackPlayback() {
                 if (jsonKey(value) !== text) unsupported();
                 return;
             }
-            const result = text && JSON.parse(text);
+            const result = text === '[]' ? [] : text && JSON.parse(text);
             return call.promised ? Promise.resolve(result) : result;
         },
         finish() { if (invalid || cursor !== calls.length) unsupported(); }

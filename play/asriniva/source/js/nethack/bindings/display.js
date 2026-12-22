@@ -67,7 +67,7 @@ export function createDisplayEnvironment(services){
   mapWindowIdentifier.nativeAddress=true;
   Object.defineProperty(env,'mapWindowIdentifier',{value:mapWindowIdentifier});
   const frame=ctypes.fieldAddress('struct win_settings',env.display_address_instance_globals_w_wsettings(envOwner.requireGlobal('gw')),'map_frame_color');
-  Object.defineProperty(env,'mapFrameColor',{get:()=>arena.Uint32[frame/4]});
+  env.mapFrame={arena,index:frame/4};
  }
  env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
  installNativeDisplayValues(env,services,schema,decode);
