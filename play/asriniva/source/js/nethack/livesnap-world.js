@@ -439,13 +439,16 @@ export function transferWorld(environment, saved, extensions) {
 const pets = new Map([['kitten','c'],['little dog','d'],['pony','h']]);
 export function transferPlayer(env,G,saved) {
     const flags=G.flags, ident=G.svp, pet=G.gp, p=saved?.player ?? {};
-    scalars(flags,p,'role:initrole:role race:initrace:race gender:female:gender initialGender:initgend:gender',saved);
+    scalars(flags,p,'role:initrole:role race:initrace:race gender:female:gender initialGender:initgend:gender alignment:initalign:startAlignment',saved);
     if(saved){
-        flags.initalign=enums.alignment.find(a=>a.key===p.alignment).cIndex;
+        // role_init rerolls invalid starting choices. Current gender can change during play.
+        const {initrole:role,initrace:race,initgend,initalign}=flags;
+        if (!env.invoke('validrace',role,race) || !env.invoke('validgend',role,race,initgend)
+            || !env.invoke('validalign',role,race,initalign)) invalid('starting character');
         flags.pantheon=enumIndex('pantheon',saved.gameplayFlags.selectedPantheon);
         flags.moonphase=env.invoke('phase_of_the_moon');
         flags.friday13=env.invoke('friday_13th');
-    } else p.alignment=enums.alignment.find(a=>a.cIndex===flags.initalign).key;
+    }
     function name(key,target,raw){
         const original=env.memory.readString(target.address);
         if(!saved){ p[key]=decodeNativeText(original); return; }

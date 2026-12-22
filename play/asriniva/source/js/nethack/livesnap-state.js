@@ -40,6 +40,16 @@ export function refId(ref) {
     return path?.slice(path.lastIndexOf('/') + 1);
 }
 
+// A floor pile lists the top first. Punishment display order starts at the bottom.
+export function punishmentOrder({ball,chain}, piles) {
+    if (!ball || !chain) return;
+    const a=refId(ball), b=refId(chain);
+    for (const {objects=[]} of piles ?? []) {
+        const i=objects.indexOf(a), j=objects.indexOf(b);
+        if (i>=0 && j>=0) return i<j ? ['chain','ball'] : ['ball','chain'];
+    }
+}
+
 export function entityLink(group, id, part = '') {
     return {$ref: part + '#/entities/' + group + '/' + id};
 }
@@ -90,8 +100,18 @@ export { snap } from './livesnap-extensions.js';
 export const enums = ruleset.enums;
 // Terrain, dungeon and transition masks use zero followed by one bit per choice.
 const masks = (...keys) => keys.map((key,i) => ({key, cValue:i ? 2 ** (i-1) : 0}));
+// These wire enums either lack native codes or include states absent in NetHack.
+const indexed = (...keys) => keys.map((key,cIndex) => ({key,cIndex}));
 const enumTables = Object.fromEntries(Object.entries({
     ...enums,
+    // Character selection uses the index, while gameplay uses the signed alignment value.
+    startAlignment: enums.alignment.map(({key,cIndex}) => ({key,cIndex})),
+    speed: indexed('normal','slowed','fast'),
+    lossReason: indexed('none','other','dropped','stolen','destroyed'),
+    hands: indexed('right-handed','left-handed'),
+    human: indexed('male','female'),
+    hunger: indexed(...defs.hungerState.properties.category.enum),
+    heroTrap: indexed(...defs.heroTrapState.properties.kind.enum),
     alignmentMask: masks('unaligned','chaotic','neutral','lawful'),
     arrivalMask: masks('ordinary','stairs','falling','portal'),
     doorMask: masks('doorway','broken','open','closed','locked')
@@ -181,8 +201,9 @@ export function enumKey(group, index) {
 
 export function enumIndex(group, key) {
     const row = enumTables[group].byKey.get(key);
-    if (!row) throw Error(`Unknown ${group} key ${key}`);
-    return row.cValue ?? row.cIndex;
+    const code = row?.cValue ?? row?.cIndex;
+    if (code == null) throw Error(`Unknown ${group} key ${key}`);
+    return code;
 }
 
 function encodeStream(ctx) {

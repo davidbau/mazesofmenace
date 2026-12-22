@@ -66,7 +66,7 @@ export function enableDoLifecycle(environment, layouts) {
             const mode = ctypes.getField('struct nh_file', address(file), 'mode', 'int');
             if ((mode & 6) === 6) {
                 if (environment.captureDepartingLevel) environment.captureDepartingLevel(Number(ledger));
-                if (!environment.livesnapLevels?.get('level:'+ledger)?.entities)
+                if (!environment.livesnapLevels?.get('level:'+ledger)?.level.entities)
                     captureStashes(environment,Number(ledger));
             }
         }
@@ -76,7 +76,6 @@ export function enableDoLifecycle(environment, layouts) {
         const result = resolve('delete_levelfile')(ledger);
         const levelId='level:'+Number(ledger);
         environment.livesnapLevels?.delete(levelId);
-        environment.livesnapQueues?.delete(levelId);
         environment.departedStashes?.delete(levelId);
         forgetMapDescriptions(environment,levelId);
         return result;

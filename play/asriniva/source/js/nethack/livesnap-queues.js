@@ -36,14 +36,10 @@ export function validateQueues(parts, levels, currentLevel, billed) {
     const timers=global.entities.timers??{};
     const remaining=new Set(Object.keys(timers)), counts=new Map();
     // Bill objects have global IDs but travel with their shopkeeper's level file.
-    for(const [id,part] of billed){
+    for(const id of global.ordering.billObjects??[]){
+        const part=billed.get(id);
         if(!part)invalid('missing shop bill for '+id);
         batch(part,'shop bill').billObjects.push(id);
-    }
-    // Iterate appended children too, without recursing through nested containers.
-    for(const [id,part] of billed)for(const child of global.entities.objects[id].contents??[]){
-        if(billed.has(child))invalid('repeated shop bill object '+child);
-        billed.set(child,part);
     }
     previousLedger=0;
     const aliases=global.extensions?.[snap.timerIds];

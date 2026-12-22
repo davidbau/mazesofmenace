@@ -9,20 +9,20 @@ import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
 import { tty, defs, snap, onMap, distinct, ruleset, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel, invalidState } from './livesnap-state.js';
-import { writeLevelFeatures, transferMap } from './livesnap-level.js';
+import { transferFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { blankCell, initialThreeLineClip, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
 import { menuToggles, writeCrashOptions, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
-import { check, range, coordxy, documentChecks, validateReferences } from './livesnap-validation.js';
+import { check, range, documentChecks, validateReferences } from './livesnap-validation.js';
 import { installQueues, validateQueues } from './livesnap-queues.js';
 import { writeEntities } from './livesnap-entities.js';
 
 // Validate the portable envelope before allocating a game or opening a file.
 const own = Object.hasOwn;
 const int32 = n => range(n,-2147483648,2147483647);
-export function validateLivesnap(record, config = record?.config, {ownedLevels = false, privateLevelSchemas} = {}) {
+export function validateLivesnap(record, config = record?.config, {ownedLevels = false, replay = false} = {}) {
     check(closed(record, ['format', 'config', 'settings', 'game']) &&
         record.format === 'mazes-phase2-session-3', 'session envelope');
     const saved = record.config;
@@ -58,19 +58,14 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     // Direct callers retain their input. The adapter already owns its copy.
     const parts = ownedLevels ? game.parts : structuredClone(game.parts);
     check(object(parts), 'parts');
-    const schema = documentChecks(parts.global), seen = new Set();
+    const schema = documentChecks(parts.global,replay), seen = new Set();
     if (!schema.manifest(manifest)) invalid('schema for manifest');
     function part(ref, id, validate) {
         const value = parts[id];
         check(ref.partId === id && own(parts, id) && !seen.has(id) &&
             value?.partId === id && value.format === ref.format, 'part ' + id);
         seen.add(id);
-        // Only private replay checkpoints can reuse a previously validated level.
-        const cache = validate === schema.levelDocument ? privateLevelSchemas : undefined;
-        if (cache?.get(value) !== validate) {
-            if (!validate(value)) invalid('schema for ' + id);
-            cache?.set(value, validate);
-        }
+        if (!validate(value)) invalid('schema for ' + id);
         return value;
     }
     const global = part(manifest.global, 'global', schema.globalDocument);
@@ -84,8 +79,6 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         check(level.levelId === levelId && level.identity?.levelId === levelId &&
             sameJson(roomOrder,level.roomOrder ?? []),
             'level identity or room order ' + levelId);
-        for (const column of [...Object.values(level.map.columns), ...Object.values(level.map.memory)])
-            check(column.length === 1680, 'level column length');
         return level;
     });
     check(global.partId !== currentLevel && seen.has(currentLevel), 'missing current level');
@@ -118,8 +111,9 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         }
     }
     function validTtyRow(row) {
-        return closed(row,['bytes']) && Array.isArray(row.bytes) && row.bytes.length>0 && row.bytes.length<=320
-            && row.bytes.length%4===0 && row.bytes.every((n,i)=>range(n,0,[255,15,7,1][i%4])
+        const bytes=row?.bytes;
+        return closed(row,['bytes']) && Array.isArray(bytes) && range(bytes.length,4,320)
+            && bytes.length%4===0 && [...bytes].every((n,i)=>range(n,0,[255,15,7,1][i%4])
                 && (i%4!==0 || n===0 || n>=32));
     }
     const row=extra[snap.inactiveRow];
@@ -193,8 +187,6 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         const {capacity,count,nextIndex,slots} = level.heroTrack;
         check(capacity === 100 && slots.length === capacity && count <= capacity && nextIndex <= capacity,
             'hero track bounds');
-        for (const [name,points] of [['hero track',slots],['door',level.doors??[]]])
-            check(points.every(([x,y]) => coordxy(x) && coordxy(y)), name+' coordinate outside native range');
         // The native cursor can point one past the final slot until the next move wraps it.
         for (let i = 0; i < capacity - count; i++) {
             const [x,y] = slots[(nextIndex + i) % capacity];
@@ -236,19 +228,10 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     for (const {endpointA,endpointB} of Object.values(branches))
         check(endpointA.position == null && endpointB.position == null, 'dungeon branch endpoint position');
     check(specialLevelOrder.length === Object.keys(specialLevels).length && specialLevelOrder.every((id,i) =>
-        id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
-    for (const level of Object.values(specialLevels))
-        check(level.variantCount <= 255, 'special level variant count');
+        id === 'special:'+(i+1) && specialLevels[id]?.variantCount <= 255), 'special level directory');
     const {startingPet, startingPetSpecies, tipsShown} = commandContext;
     check((startingPet == null) === (startingPetSpecies == null), 'incomplete starting pet');
     check((BigInt(tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
-    const options = global.gameplayFlags;
-    for (const field of ['pileLimit','scoreListTop','scoreListAround'])
-        check(int32(options[field]), field);
-    for (const field of ['paranoidConfirmations','versionComponents','autoUnlockActions']) {
-        const mask = BigInt(options[field]);
-        check(mask >= 0n && mask <= 0xffffffffn, field);
-    }
     for (const entry of commandContext.repeatCommand ?? []) {
         if (entry.kind === 'key') check(entry.character.codePointAt(0) <= 255, 'repeat command key');
         if (entry.kind === 'integer') check(int32(entry.value), 'repeat command integer');
@@ -294,7 +277,6 @@ function initializeRuntime(env, saved) {
     });
     env.invoke('vision_init');
     env.invoke('init_sound_disp_gamewindows');
-    check(G.iflags.msg_history===messageHistoryLimit, 'messageHistoryLimit');
 }
 
 // Session-owned map documents are immutable. Both native arrays contain only scalar fields.
@@ -317,7 +299,7 @@ function installLevel(env, wire, actors) {
     writeBubbles(env,wire);
     const deferred = writeRegions(env,wire);
     installMap(env,G.svl,wire.map);
-    writeLevelFeatures(env,wire,actors);
+    transferFeatures(env,wire,actors);
     for (const [target,source] of [[G.svu.updest,wire.arrival.upDestination],[G.svd.dndest,wire.arrival.downDestination]]) {
         rect(target,'',source?.area??{}); rect(target,'n',source?.exclusionArea??{});
         if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
@@ -375,7 +357,6 @@ function installInactiveLevels(env,saved) {
     const G=env.globals,u=G.u,V=env.views;
     env.importedArrivalDefaults=new Map();
     env.livesnapLevels=new Map();
-    env.livesnapQueues=new Map();
     for (const level of saved.levels) {
         if (level===saved.currentLevel) continue;
         const ledger=level.identity.ledger;
@@ -408,8 +389,7 @@ function installInactiveLevels(env,saved) {
         // Only these two memory columns survive NetHack 5.0 level files.
         const {rememberedGlyph,lastSeenTerrain:seen} = cached.map.memory;
         cached.map.memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
-        env.livesnapLevels.set(level.levelId,cached);
-        env.livesnapQueues.set(level.levelId,{...batch,emptyEntityExtras});
+        env.livesnapLevels.set(level.levelId,{level:cached,queues:{...batch,emptyEntityExtras}});
     }
     G.svm.moves=BigInt(saved.global.time.moves);
 }

@@ -235,11 +235,37 @@ function missingApi(id, path) {
 }
 
 // Catch recognizable references before install; dynamic names still use the API proxies.
+function lexApi(src) {
+    const token = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;
+    const stack = [], parens = [], out = [];
+    let prev = '', depth = 0, i = 0;
+    while (i < src.length) {
+        token.lastIndex = i;
+        let t = token.exec(src)[0];
+        if (t === '`' || t === '}' && stack.at(-1) === depth) {
+            // Consume template text up to its next expression or closing backtick.
+            t = /^[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/.exec(src.slice(i))[0];
+            if (t[0] === '}') stack.pop();
+            if (t.endsWith('${')) stack.push(depth);
+        } else if (t === '/' && (!/[\w$'")\]]$/.test(prev)
+            || /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/.test(prev)))
+            t = /^\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/.exec(src.slice(i))?.[0] || t;
+        i += t.length;
+        if (/^\s|^\/[/*]/.test(t)) continue;
+        if (t.length > 1 && !/^\w|^['"]\w+['"]$/.test(t)) t = t.endsWith('${') ? ';' : '0';
+        if (t === '{') depth++;
+        if (t === '}') depth--;
+        if (t === '(') parens.push(/^(if|while|for|with|switch|catch)$/.test(prev));
+        prev = t === ')' && parens.pop() ? ';' : t;
+        out.push(t);
+    }
+    return out;
+}
 export function check_api_uses({ id, files }) {
     const provided = buildApi({ id });
     for (const [path, src] of entries(files)) {
         if (path === 'module.json' || typeof src !== 'string') continue;
-        let code = ext.lexJS(src).map(({ value }) => value).join(' ').replace(/\s*([.\[\]])\s*/g, '$1')
+        let code = lexApi(src).join(' ').replace(/\s*([.\[\]])\s*/g, '$1')
             .replace(/\[['"](\w+)['"]\]/g, '.$1');
         for (const [, alias, group] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g))
             code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${group}`);

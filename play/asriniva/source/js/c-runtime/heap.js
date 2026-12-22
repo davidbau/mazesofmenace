@@ -13,20 +13,19 @@ function insertFreeRange(previous,released,privateList){
     if(address>=previous[length-1].address)index=length;
     else if(address<previous[0].address)index=0;
     else{let low=0,high=length;while(low<high){const mid=Math.floor((low+high)/2);if(previous[mid].address<=address)low=mid+1;else high=mid;}index=low;}
-    const left=index?previous[index-1]:null,right=index<length?previous[index]:null;
+    if(index===length)previous.push(released);else if(index===0)previous.unshift(released);else previous.splice(index,0,released);
+    const left=index?previous[index-1]:null,right=index<length?previous[index+1]:null;
     const joinsLeft=Boolean(left&&left.address+left.capacity===address),joinsRight=Boolean(right&&address+released.capacity===right.address);
     const survivor=joinsLeft?left:released;
     if(joinsLeft)survivor.capacity+=released.capacity;
     if(joinsRight)survivor.capacity+=right.capacity;
+    const removed=Number(joinsLeft)+Number(joinsRight);
     if(privateList){
-        if(!joinsLeft)previous.splice(index,Number(joinsRight),released);
-        else if(joinsRight)previous.splice(index,1);
+        if(removed)previous.splice(index+(joinsLeft?0:1),removed);
         return previous;
     }
-    if(index===length)previous.push(released);else if(index===0)previous.unshift(released);else previous.splice(index,0,released);
-    const removed=Number(joinsLeft)+Number(joinsRight);
     if(previous.length-removed===1)return[survivor];
-    return removed ? previous.toSpliced(index + (joinsLeft ? 0 : 1), removed) : previous.slice();
+    const merged=previous.slice();if(removed){const at=index+(joinsLeft?0:1);merged.copyWithin(at,at+removed);merged.length-=removed;}return merged;
 }
 
 export class CMemory {
@@ -76,13 +75,19 @@ export class CMemory {
         if(this._growListeners)for(const listener of this._growListeners)listener();
         return true;
     }
+    // A command can keep the same ranges until the first split, removal or merge.
+    writableRanges() {
+        if (this.available === this.savedRanges)
+            this.available = this.available.map(range => ({ ...range }));
+        return this.available;
+    }
     malloc(size) {
         if (!Number.isSafeInteger(size) || size < 0 || size > this.maximumBytes) return 0;
         const capacity = aligned(Math.max(size, 1));
         const index = this.available.findIndex(block => block.capacity >= capacity);
         let address;
         if (index >= 0) {
-            const block = this.available[index];
+            const block = this.writableRanges()[index];
             address = block.address;
             if (block.capacity === capacity) this.available.splice(index, 1);
             else { block.address += capacity; block.capacity -= capacity; }
@@ -111,9 +116,9 @@ export class CMemory {
         if (this.commandAllocationChanges?.added.delete(address) === false)
             this.commandAllocationChanges = undefined;
         this.live.delete(address);
-        const previous=this.available,released={address,capacity:block.capacity};
+        const previous=this.writableRanges(),released={address,capacity:block.capacity};
         if(!previous.length){previous.push(released);this.available=[released];return;}
-        this.available=insertFreeRange(previous,released,this.privateFreeList);
+        this.available=insertFreeRange(previous,released,this.savedRanges);
     }
 
     realloc(address, size) {

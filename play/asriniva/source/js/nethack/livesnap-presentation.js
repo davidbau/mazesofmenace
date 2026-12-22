@@ -58,15 +58,11 @@ function transferStatusOptions(env, display, writing, extensions) {
         }
     }else{
         if(changed)display.statusConditions=enabled;
-        const prefix='OPTIONS=hilite_status: ';
-        for(const line of optionLines(env,'count_status_hilites','all_options_statushilites')){
-            if(!line.startsWith(prefix))throw Error('Unexpected status highlight '+line);
-            const rules=display.statusHighlightRules??=[];
-            rules.push(savePattern(line.slice(prefix.length),extensions,snap.statusBytes,rules.length));
-        }
         // Match status_hilite_linestr_gather order. Grouped conditions follow all field rules.
-        const rules=display.statusHighlightRules;
-        if(rules?.some(rule=>ambiguousText.test(rule))){
+        const rules=optionLines(env,'count_status_hilites','all_options_statushilites','OPTIONS=hilite_status: ')
+            .map((line,i)=>savePattern(line,extensions,snap.statusBytes,i));
+        if(rules.length)display.statusHighlightRules=rules;
+        if(rules.some(rule=>ambiguousText.test(rule))){
             let index=0;
             for(const field of G.gb.blstats[0])
                 for(let r=field.thresholds;r;r=r.next,index++)
@@ -94,24 +90,25 @@ export function blankCell(ch,fg,attr) {
 
 // A menu edit can leave a matching rule pending until the next field update.
 // A redraw can also select a different percentage rule after a temporary one.
-function retainSelection(field, unselected) {
-    for (let r=field.thresholds;r;r=r.next)
-        if (r.behavior!==botl.BL_TH_UPDOWN) return unselected || !!field.thresholds.next;
-    return false;
+function highlightRules(field) {
+    const rules=[];
+    for (let r=field.thresholds;r;r=r.next) rules.push(r);
+    return rules;
+}
+
+function retainSelection(rules,rule) {
+    return rule?.behavior===botl.BL_TH_UPDOWN
+        || (!rule || rules.length>1) && rules.some(r=>r.behavior!==botl.BL_TH_UPDOWN);
 }
 
 function captureStatusHighlights(env) {
     const gb=env.globals.gb, fields=[];
     for (let index=0;index<botl.MAXBLSTATS;index++) {
         const field=gb.blstats[0][index], rule=field.hilite_rule;
-        const temporary=rule && rule.behavior===botl.BL_TH_UPDOWN;
-        if (temporary || retainSelection(field,!rule)) {
-            // The parser uses LT_VALUE for rules without a comparison, the menu leaves zero.
-            const relation=rule && (rule.behavior===botl.BL_TH_ALWAYS_HILITE
-                || rule.behavior===botl.BL_TH_CRITICALHP) ? botl.LT_VALUE : rule?.rel ?? null;
-            fields.push({index, relation, color:rule ? rule.coloridx : botl.NO_COLOR,
-                ...!temporary && {behavior:rule ? rule.behavior : null}, time:String(field.time), changed:field.chg});
-        }
+        const rules=highlightRules(field);
+        // Equal colors and comparisons can refer to different thresholds.
+        if (retainSelection(rules,rule))
+            fields.push({index,selected:rules.findIndex(r=>r.address===rule?.address),time:String(field.time),changed:field.chg});
     }
     if (fields.length) return {moves:fields.some(f=>f.time!=='0') ? String(gb.bl_hilite_moves) : '0',fields};
 }
@@ -122,26 +119,27 @@ function restoreStatusHighlights(env,G,saved) {
         invalidState('status highlight timers');
     gb.bl_hilite_moves=BigInt(saved.moves);
     let previous=-1;
-    for (const {index,relation,color,time,changed,behavior=botl.BL_TH_UPDOWN} of saved.fields) {
+    for (const {index,selected,relation,color,time,changed,behavior=botl.BL_TH_UPDOWN} of saved.fields) {
         if (!Number.isInteger(index) || index<=previous || index>=botl.MAXBLSTATS || !signed64(time) || (changed!==0 && changed!==1))
             invalidState('status highlight field');
         previous=index;
-        const source=gb.blstats[0][index];
-        if (behavior!==botl.BL_TH_UPDOWN && !retainSelection(source,behavior===null)) throw Error('Unexpected status highlight selection');
-        let rule=source.thresholds;
-        while (rule && !(rule.behavior===behavior && rule.rel===relation && rule.coloridx===color))
-            rule=rule.next;
-        if (!rule && !(behavior===null && relation===null && color===botl.NO_COLOR))
-            throw Error('Missing status highlight rule');
+        const rules=highlightRules(gb.blstats[0][index]);
+        // Older snapshots identified the first match by its visible properties.
+        const rule=selected===undefined
+            ? rules.find(r=>r.behavior===behavior && r.rel===relation && r.coloridx===color)
+            : Number.isInteger(selected) && rules[selected];
+        if (!retainSelection(rules,rule) || !rule && !(selected===-1
+            || selected===undefined && behavior===null && relation===null && color===botl.NO_COLOR))
+            invalidState('status highlight rule');
         for (const bank of [0,1]) {
             const field=gb.blstats[bank][index];
-            field.hilite_rule=rule;
+            field.hilite_rule=rule||0;
             field.time=BigInt(time);
             field.chg=changed;
         }
         const field=current[index];
         if (!G.gv.valset[index]) env.invoke('anything_to_s', field.val,field.a.address,field.anytype);
-        update(index,field.val,0,field.percent_value,color,0);
+        update(index,field.val,0,field.percent_value,rule?.coloridx??botl.NO_COLOR,0);
     }
     update(botl.BL_FLUSH,0,0,0,0,0);
 }
@@ -269,14 +267,16 @@ function captureMapTty(env, G, display, window, firstGlyph, stride) {
 }
 
 // Walk the saved differences and the native map in the same row-major order.
-function transferDrawn(env,G,drawn,firstGlyph,stride){
-    const show=firstGlyph===undefined && env.resolve('show_glyph');
-    const displayed=!show && env.ctypes.fieldAddress('struct glyphinfo',firstGlyph,'glyph');
-    const remembered=env.ctypes.fieldAddress('struct rm',G.svl.level.locations.address,'glyph');
-    const size=env.ctypes.size('struct rm'), view=env.memory.view;
+function transferDrawn(env,G,drawn,first,stride){
+    const show=!first && env.resolve('show_glyph');
+    const {ctypes,memory:{view}}=env;
+    const base=ctypes.fieldAddress('struct rm',G.svl.level.locations.address,'glyph');
+    const size=ctypes.size('struct rm');
+    // The saved frame is already composed. Reuse non-monster appearances only for this pass.
+    const redraw={__proto__:null};
     let next=0;
     for(let y=0;y<21;y++)for(let x=1;x<80;x++){
-        const tile=view.getInt32(remembered+(x*21+y)*size,true);
+        const tile=view.getInt32(base+(x*21+y)*size,true);
         if(show){
             const entry=drawn[next];
             let glyph=tile;
@@ -285,9 +285,9 @@ function transferDrawn(env,G,drawn,firstGlyph,stride){
                 if(glyph===tile)invalidState('redundant drawn glyph');
                 next++;
             }
-            show(x,y,glyph);
+            show(x,y,glyph,redraw);
         }else{
-            const glyph=view.getInt32(displayed+(y*80+x)*stride,true);
+            const glyph=view.getInt32(first+(y*80+x)*stride+wintty.offset_struct_glyphinfo_glyph,true);
             if(glyph!==tile)drawn.push({x,y,glyph:glyphRecord(glyph)});
         }
     }

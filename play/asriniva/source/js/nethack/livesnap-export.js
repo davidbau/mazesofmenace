@@ -16,7 +16,7 @@ import { menuToggles, readCrashOptions, readMapOptionState, readOptions, readWiz
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
 const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
-const partRef=(id,format)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
+const partRef=(id,format=id)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly, emptyEntityExtras = []) {
     const {dnum,dlevel}=env.globals.u.uz;
@@ -34,18 +34,16 @@ function collectLevel(env, levelOnly, emptyEntityExtras = []) {
 
 export function enableLevelCapture(env) {
     env.livesnapLevels=new Map();
-    env.livesnapQueues=new Map();
     env.captureDepartingLevel=ledger=>{
         const id='level:'+ledger;
         try {
             const {level,queues}=collectLevel(env,true);
-            env.livesnapQueues.set(id,queues);
             if(level.levelId!==id)throw Error('Departure ledger differs from active level');
-            env.livesnapLevels.set(id,level);
+            env.livesnapLevels.set(id,{level,queues});
         } catch(error) {
             // Capture must never interrupt a real level transition. Surface any
             // unsupported state when the caller asks to exchange the game.
-            env.livesnapLevels.set(id,error);
+            env.livesnapLevels.set(id,{level:error});
         }
     };
 }
@@ -65,9 +63,10 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const {ruleset}=level;
     const backing = env.readReflectionBacking?.();
     if (backing) (level.extensions??={})[snap.reflection] = backing;
+    // A revisited level can still have a departure image in the cache.
     const parts=new Map(env.livesnapLevels);
-    parts.set(levelId,level);
-    const levels=[...parts.keys()].sort().map(id=>parts.get(id));
+    parts.set(levelId,{level,queues});
+    const levels=[...parts.keys()].sort().map(id=>parts.get(id).level);
     const overviewFallbacks = [];
     for(const part of levels){
         if(part instanceof Error)throw part;
@@ -78,8 +77,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         }
     }
     const hero=transferHero(env,undefined,data),moves=String(G.svm.moves);
-    hero.inventory=data.inventory;
-    hero.equipment=data.equipment;
     const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G.svc.context.ident);
     // Restoring a game file resets the pinned launch clock but retains the character's birthday.
     const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G.urealtime;
@@ -91,7 +88,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     const presentation=readPresentation(env,history,screen);
     const commandContext=readContext(env,extensions,history,world.dungeon,data.globalEntities,presentation);
     const {toggles,messages,parsed,ambiguous,display}=menuToggles(env,{commandContext,history});
-    const global={...partRef('global','global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
+    const global={...partRef('global'),schemaVersion:1,ruleset,...world,hero,entities:data.globalEntities,ordering:data.globalOrdering,
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(clock.realtime),
@@ -126,12 +123,13 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         if (Object.keys(state).some(name=>state[name] !== (display[name] ?? initial[name])))
             (presentation.extensions??={})[snap.mapOptions]=state;
     }
-    include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks.sort()});
+    include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks});
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
+    // Manifest order is lexical, native queue batches follow numeric ledger order.
     const batches=[queues,...levels.filter(p=>p!==level)
-        .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>env.livesnapQueues?.get(p.levelId)).filter(Boolean)];
+        .sort((a,b)=>a.identity.ledger-b.identity.ledger).map(p=>parts.get(p.levelId).queues)];
     collectTimers(global,batches);
     for(const batch of batches){
         if(batch.emptyEntityExtras)for(const id of batch.emptyEntityExtras)emptyEntityExtras.push(id);
@@ -146,7 +144,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     if (data.engravingStylus) commandContext.engraving.stylus = data.engravingStylus;
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
-        currentLevel:levelId,global:partRef('global','global'),presentation:partRef('presentation','presentation'),
+        currentLevel:levelId,global:partRef('global'),presentation:partRef('presentation'),
         levels:levels.map(({levelId,roomOrder=[]})=>({levelId,part:partRef(levelId,'level'),roomOrder}))};
     include(snap.modules,env.extensions?.exportState());
     include(snap.transfer,env.pendingExtensionTransfer && readPendingTransfer(env));
@@ -197,7 +195,8 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
             }
         }
         const doc=entities?{...part,entities}:part;
-        documents[part.partId]=share && part!==global && part!==level ? share(part.partId,doc) : doc;
+        const field=part===global?'staticOverlays':part===level?'map':null;
+        documents[part.partId]=share ? share(part.partId,doc,field) : doc;
     }
     if(requirements.size)manifest.requirements=[...requirements].sort();
     const {seed,datetime,nethackrc,tzOffset,unix_username,configfile_path}=config;

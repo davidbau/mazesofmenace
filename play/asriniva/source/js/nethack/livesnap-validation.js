@@ -1,16 +1,16 @@
 import { validateDescription } from './map-descriptions.js';
 import { snap, optionalTtyExtensions } from './livesnap-extensions.js';
-import { emptyExtra, refId, entityLink, signed64, entityNumber, onMap, distinct, fitsText, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
+import { emptyExtra, punishmentOrder, refId, entityLink, signed64, entityNumber, onMap, distinct, fitsText, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, backupKey, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
-import { engravingLines } from './livesnap-level.js';
+import { engravingLines, destinationTraps } from './livesnap-level.js';
 import { pendingRegionTypes } from './livesnap-regions.js';
 import { closed, isObject as object } from './extension-loader.js';
 
 const own = Object.hasOwn;
 export const range = (n,min,max) => Number.isInteger(n) && n >= min && n <= max;
-export const coordxy = n => range(n,-32768,32767);
+const coordxy = n => range(n,-32768,32767);
 export function check(test, message) {
     if (!test) throw new TypeError('Invalid Livesnap: ' + message);
 }
@@ -151,7 +151,7 @@ const turnLabels={
     completionMove:'engraving completion move',createdMove:'shop damage',repairCost:'shop damage',
     statusTimeShown:'statusTimeShown'
 };
-function compile(additions = {}) {
+function compile(replay, additions = {}) {
     const cache=new WeakMap(), tags=new WeakMap();
     // In v1 each complete ruleset table has a distinct entry schema, even
     // when both the active and suspended hero use the same table.
@@ -166,6 +166,18 @@ function compile(additions = {}) {
     }
     function property(node,key,field) {
         const test=validator(field);
+        // In v1 the three gameplay int64 strings are unsigned flag words.
+        // The tty clamps history capacity when it creates the message window.
+        if(node===defs.gameplayFlags){
+            if(field.$ref==='#/$defs/int64')return v=>test(v) && range(Number(v),0,0xffffffff);
+            if(key==='messageHistoryLimit')return v=>range(v,20,128);
+            if(field.type==='integer')return v=>test(v) && (v|0)===v;
+        }
+        // All v1 coordinate arrays (tracks, doors and worm segments) use
+        // signed coordxy, including the off-map points of detached worms.
+        if(field.items?.$ref==='#/$defs/coord')
+            return v=>test(v) && (v.every(p=>p.every(coordxy)) ||
+                invalid((key==='slots'?'hero track':key)+' coordinate outside native range'));
         // A stale alignment cache is ignored on restore.
         const count=(node===defs.commandContextState || node===defs.historyState) && key.endsWith('Count');
         const turn=key.endsWith('Move') && field.$ref==='#/$defs/int64' && key!=='monsterAlignmentCacheMove';
@@ -181,23 +193,20 @@ function compile(additions = {}) {
             const kinds=node['x-livesnap-targetKinds'];
             if(kinds)return value=>check(value) && kinds.includes(value.$ref.split('/')[2]);
             const historical=node['x-livesnap-historicalKind'];
-            if(historical){
-                const kind=historical.slice(0,-1);
-                return value=>!!entityNumber(value,kind);
-            }
-            return check;
+            return historical ? value=>!!entityNumber(value,historical.slice(0,-1)) : check;
         }
         if(cache.has(node))return cache.get(node);
         // Recursive schemas (notably JSON extension values) resolve through this closure.
-        let check;
-        const match=value=>check(value);
-        cache.set(node,match);
+        let validate;
+        cache.set(node,value=>validate(value));
         const tests=[];
         // Version 1 uses single types. Every integer has both bounds and
         // the only number schema is an unrestricted module JSON value.
         const {type,minimum,maximum,minLength,maxLength}=node;
         if(type==='integer')tests.push(v=>range(v,minimum,maximum));
         else if(type==='array'){
+            // Every v1 map column covers the complete 80 by 21 grid.
+            if(own(node,'x-livesnap-columnDefault'))tests.push(v=>v?.length===1680 || invalid('level column length'));
             const item=validator(node.items), unique=node.uniqueItems && uniqueItems(node.items);
             tests.push(v=>Array.isArray(v) && v.length>=(node.minItems??0) && v.length<=(node.maxItems??Infinity) &&
                 Object.keys(v).length===v.length && validArrayItems(v,item) && (!unique || unique(v)));
@@ -229,9 +238,9 @@ function compile(additions = {}) {
         if(node.allOf)tests.push(...node.allOf.map(validator));
         if(node.if){const cond=validator(node.if),then=validator(node.then);tests.push(v=>!cond(v)||then(v));}
         if(node.pattern){const re=new RegExp(node.pattern,'u');tests.push(v=>re.test(v));}
-        const decimalMax=node['x-livesnap-maximum'];
-        if(decimalMax!==undefined)tests.push(v=>v.length<decimalMax.length ||
-            (v.length===decimalMax.length && v<=decimalMax));
+        const limit=node['x-livesnap-maximum'];
+        if(limit!==undefined)tests.push(v=>v.length<limit.length ||
+            (v.length===limit.length && v<=limit));
         // All version 1 string minima are one, independent of UTF-16 width.
         if(minLength)tests.push(v=>!!v.length);
         if(maxLength)tests.push(v=>fitsText(v,maxLength));
@@ -254,23 +263,29 @@ function compile(additions = {}) {
                 return !keys || sparse || count===keys.size;
             });
         }
-        check=tests.length===1 ? tests[0] : v=>{
+        // Scope successful checks to this schema and to immutable private replay documents.
+        const seen=replay && [defs.levelDocument,defs.map,defs.staticOverlays].includes(node)
+            ? new WeakSet() : null;
+        validate=tests.length===1 ? tests[0] : v=>{
+            if(seen?.has(v))return true;
             for(const test of tests)if(!test(v))return false;
+            seen?.add(v);
             return true;
         };
-        cache.set(node,check);
-        return check;
+        cache.set(node,validate);
+        return validate;
     }
     return Object.fromEntries(['manifest','globalDocument','levelDocument','presentationDocument'].map(key=>[key,validator(defs[key])]));
 }
-let standard, lastModuleSchema;
-export function documentChecks(global) {
+const ordinary={}, privateReplay={};
+export function documentChecks(global,replay=false) {
+    const cache=replay ? privateReplay : ordinary;
     const modules=global?.extensions?.[snap.modules];
-    if (!modules) return standard??=compile();
+    if (!modules) return cache.standard??=compile(replay);
     const types={object:modules.objectTypes,monster:modules.monsterTypes,artifact:modules.artifactTypes};
     const key=JSON.stringify(types);
-    if (lastModuleSchema?.key!==key) lastModuleSchema={key,checks:compile(types)};
-    return lastModuleSchema.checks;
+    if (cache.key!==key) Object.assign(cache,{key,checks:compile(replay,types)});
+    return cache.checks;
 }
 
 function validateBoundaryStreams({levels, keyed} = {}) {
@@ -285,8 +300,53 @@ function validateBoundaryStreams({levels, keyed} = {}) {
         invalid('event-stream label');
 }
 
+// Check ownership before allocating any native lists. Only reachable containers
+// contribute children, so a detached cycle cannot account for its own members.
+function validateChains({entities,ordering,hero,tutorial},billed) {
+    const {monsters={},objects={}}=entities, linked=new Set();
+    function claim(id) {
+        if(linked.has(id))invalid('duplicate owner for '+id);
+        linked.add(id);
+    }
+    function chain(ids,kind,parent) {
+        for(const id of ids??[]) {
+            const p=objects[id]?.placement;
+            if(p?.kind!==kind || (parent && refId(p.container??p.monster)!==parent))
+                invalid('object owner '+id);
+            claim(id);
+            // Children of a used-up bill item travel with its shopkeeper.
+            if(billed?.has(parent))billed.set(id,billed.get(parent));
+        }
+    }
+    function roster(ids,...placements) {
+        for(const id of ids??[]) {
+            const row=monsters[id];
+            if(!placements.includes(row?.placement))throw Error('Invalid monster owner '+id);
+            claim(id);
+            chain(row.inventory,'monster-inventory',id);
+        }
+    }
+    if(hero) {
+        roster(ordering.migratingMonsters,'migrating','limbo');
+        roster(ordering.followersInTransit,'following');
+        chain(hero.inventory,'hero-inventory');
+        chain(tutorial?.suspension?.hero.inventory,'free');
+        chain(ordering.migratingObjects,'migrating');
+        chain(ordering.billObjects,'shop-bill');
+        for(const {id,placement} of Object.values(objects))
+            if(placement.kind==='deleted' || placement.kind==='free')linked.add(id);
+    } else {
+        roster(ordering.monsters,'floor','limbo','detached','deleted');
+        chain(ordering.floorObjects,'floor');
+        chain(ordering.buriedObjects,'buried');
+    }
+    for(const id of linked)chain(objects[id]?.contents,'contained',id);
+    if(linked.size!==Object.keys(objects).length+Object.keys(monsters).length)
+        invalid('unlinked object or monster');
+}
+
 export function validateReferences(manifest,parts) {
-    const requirements=new Set(),ids=new Set();
+    const requirements=new Set(),entitiesById=new Map();
     const {global} = parts, {hero, commandContext:context, tutorial} = global;
     const suspension = tutorial?.suspension, suspended = suspension?.hero;
     // Retain the wire order when resolving creditors, independent of level iteration order.
@@ -334,6 +394,8 @@ export function validateReferences(manifest,parts) {
             invalid('punishment '+slot);
         attached.add(id);
     }
+    if(!sameJson(punishment.displayOrder??[],punishmentOrder(punishment,parts[manifest.currentLevel].ordering.piles)??[]))
+        invalid('punishment display order');
     const target=context.rememberedTravelTarget;
     if(target && !onMap(target))invalid('remembered travel target');
     if(!onMap(hero.position))invalid('hero position');
@@ -407,7 +469,7 @@ export function validateReferences(manifest,parts) {
             const id=state?.monster;
             if (entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
                 || !entityNumber(id,'monster')
-                || Object.keys(state).length!==1 || Object.values(parts).some(p=>p.entities?.monsters?.[id]))
+                || Object.keys(state).length!==1 || entitiesById.has(id))
                 invalid('absent region monster');
             return;
         }
@@ -463,10 +525,8 @@ export function validateReferences(manifest,parts) {
                 extras?'empty entity extras':'overview cemetery levels');
             if (extras) {
                 for (const id of ids) {
-                    check(typeof id === 'string' && /^(object|monster):(0|[1-9][0-9]*)$/.test(id), 'empty extra identity');
-                    const [kind, number] = id.split(':');
-                    const row = Object.values(parts).find(p => p.entities?.[kind+'s']?.[id])?.entities[kind+'s'][id];
-                    check(Number(number) <= 0xffffffff && row && emptyExtra(row), 'empty extra owner');
+                    const row=entitiesById.get(id);
+                    check(row && emptyExtra(row),'empty extra owner');
                 }
             } else for (const id of ids) {
                 const graves = parts[id]?.entities?.cemetery, places = overview[id]?.finalRestingPlaces;
@@ -568,12 +628,18 @@ export function validateReferences(manifest,parts) {
             for(const damage of doc.entities.shopDamage??[]){
                 if(!onMap(damage.position))invalid('shop damage position in '+part);
             }
+            // The same floor objects appear once in each of two independent orders.
+            const {floorObjects = []} = doc.ordering, floor = new Set(floorObjects);
+            if (floor.size !== floorObjects.length) invalid('duplicate floor object');
             let lastPile = -1;
-            for (const {at} of doc.ordering.piles ?? []) {
+            for (const {at,objects=[]} of doc.ordering.piles ?? []) {
                 const cell = 80 * at[1] + at[0];
                 if (!onMap(at) || cell <= lastPile) invalid('pile order in '+part);
                 lastPile = cell;
+                for (const id of objects)
+                    if (!floor.delete(id) || !sameJson(doc.entities.objects?.[id]?.position,at)) invalid('pile entry '+id);
             }
+            if (floor.size) invalid('missing pile entry');
             for(const [kind,prefix] of [['traps','trap'],['engravings','engraving'],['stairs','stair']]){
                 const rows=doc.entities[kind]??{}, unlinked=new Set(Object.keys(rows));
                 for(const id of doc.ordering[kind]??[]){
@@ -581,7 +647,7 @@ export function validateReferences(manifest,parts) {
                     if(!unlinked.delete(id) || row.id!==id || !onMap(row.position) || id!==prefix+':'+row.position.join(':'))
                         invalid(kind+' entry '+id+' in '+part);
                     if(kind==='engravings')engravingLines(row);
-                    if(kind==='traps' && ((row.destinationLevel!=null && !['hole','trap door','level teleporter','magic portal'].includes(row.type))
+                    if(kind==='traps' && ((row.destinationLevel!=null && !destinationTraps.includes(row.type))
                         || (row.destinationPosition && !onMap(row.destinationPosition))
                         || (row.type==='rolling boulder trap' && (!onMap(row.launchPosition) || !onMap(row.secondaryLaunchPosition)))))
                         invalid('trap destination '+id+' in '+part);
@@ -599,8 +665,9 @@ export function validateReferences(manifest,parts) {
             occupied.add(cell);
         }
         for(const kind of ['objects','monsters']){
+            const singular=kind.slice(0,-1);
             for(const [id,row] of Object.entries(doc.entities?.[kind]??{})){
-                if(row.id!==id)throw Error('Invalid '+kind.slice(0,-1)+' identity '+id);
+                if(row.id!==id || !entityNumber(id,singular))throw Error('Invalid '+singular+' identity '+id);
                 checkFruit(row.fruit ?? row.appearance?.fruit);
                 checkFruit(row.extra?.attachedMonster?.appearance?.fruit);
                 const worn = BigInt(row.wornMask), allowed = kind === 'objects' ? objectMask : monsterMask;
@@ -647,10 +714,11 @@ export function validateReferences(manifest,parts) {
                 }else if(row.placement==='floor' && (row.position || !row.statuses.vaultGuard)){
                     occupy(row.position,id,hero.riding?.steed?.$ref === part+'#/entities/monsters/'+id);
                 }
-                if(ids.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
-                ids.add(id);
+                if(entitiesById.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
+                entitiesById.set(id,row);
             }
         }
+        if(doc.levelId)validateChains(doc);
         const order=doc.ordering?.worms??[], worms=doc.entities?.worms??{};
         if(order.length!==tails || Object.keys(worms).length!==tails)invalid('worm ownership');
         let previous=0;
@@ -667,8 +735,11 @@ export function validateReferences(manifest,parts) {
                 for(let i=0;i<worm.segments.length-1;i++)occupy(worm.segments[i],id);
             }
         }
-        visit(part,'',doc);
     }
+    // All shopkeepers are known now, independent of part order.
+    validateChains(global,billed);
+    // An extension may name an entity in a later part, regardless of JSON key order.
+    for(const part of Object.keys(parts))visit(part,'',parts[part]);
     if(!sameJson([...requirements].sort(),manifest.requirements??[]))
         throw TypeError('Livesnap extension requirements do not match parts');
     return billed;

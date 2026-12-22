@@ -88,47 +88,45 @@ export function createCallbackHistory() {
     function shareScan({key, callback}) {
         const {calls} = callback, size = calls.length * 8;
         if (calls.length < 16 || typeof key !== 'string') return size;
-        const scans = samples[key] ?? [];
-        // State reads and writes often vary at the ends. A matching middle
-        // call only selects the first candidate. Verify every shared run below.
-        const mid = calls.length >> 1;
-        const first = scans.findIndex(sample => sample[mid] === calls[mid]);
-        if (first > 0) scans.unshift(...scans.splice(first, 1));
-        nextScan: for (const sample of scans) {
-            // A conditional query can shift the rest of a scan. Store each
-            // matching run as [exclusive end, offset]. For frequent shifts, index
-            // the sample once for this comparison so unrelated scans stay linear.
+        const scans = samples[key] ??= [];
+        const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+        nextScan: for (const {sample, variants} of scans) {
+            if (same(calls, sample)) {
+                callback.calls = sample;
+                return 0;
+            }
+            // Positions are scratch hints. Other samples may share these calls.
+            for (let i = sample.length; i--;) sample[i].position = i;
+            // Record changed calls directly and unchanged runs as [exclusive end, offset].
             const changes = [];
-            let offset = 0, misses = 0;
+            let offset = 0;
             for (let i = 0; i < calls.length;) {
-                if (calls[i] !== sample[i + offset]) {
-                    // Scratch positions on interned calls can outlive a scan. Verify identity
-                    // before using one. Index backwards to match indexOf on repeats.
-                    if (++misses === 8)
-                        for (let j = sample.length; j--;) sample[j].position = j;
-                    const match = misses < 8 ? sample.indexOf(calls[i]) : calls[i].position;
-                    if (sample[match] === calls[i]) offset = match - i;
-                }
+                const call = calls[i];
+                if (call !== sample[i + offset] && sample[call.position] === call)
+                    offset = call.position - i;
                 const start = i;
                 while (i < calls.length && calls[i] === sample[i + offset]) i++;
                 if (i > start) changes.push(i, offset);
                 else changes.push(calls[i++]);
-                if (changes.length > calls.length / 5) continue nextScan;
+                if (changes.length > calls.length / 4) continue nextScan;
             }
-            if (changes.length === 2 && changes[0] === sample.length) {
-                callback.calls = sample;
-                return 0;
+            callback.shared = sample;
+            // Offsets are relative to this sample. Never share them across samples.
+            const prior = variants.find(v => same(changes, v));
+            if (prior) {
+                callback.calls = prior;
+                return 40;
             }
             callback.calls = changes;
-            callback.shared = sample;
-            return changes.length * 8 + 40;
+            // Bound lookup time even for scans that change every turn. An evicted
+            // list stays valid for callbacks already referring to it.
+            if (variants.length === 128) variants.shift();
+            variants.push(changes);
+            return changes.length * 8 + 48; // Include the reference in variants.
         }
-        const slot = scans.length ? 0 : 256 + 2 * key.length;
-        if (bytes + size + slot > limit) return size;
         if (scans.length === 16) scans.pop();
-        scans.unshift(calls);
-        samples[key] = scans;
-        return size + slot;
+        scans.unshift({sample:calls, variants:[]});
+        return size + 80 + (scans.length === 1 ? 256 + 2 * key.length : 0);
     }
     function discard() {
         delete active?.callback;

@@ -109,7 +109,7 @@ export function captureCommand(program) {
     const previous = memory.commandAllocationChanges;
     const { live } = previous && !previous.added.size && !previous.resized.size
         ? previous : trackAllocations(memory);
-    const restoreFree = field(memory, 'available', ranges => ranges.map(range => ({ ...range })));
+    const ranges = memory.savedRanges = memory.available;
     const rng = env.state('rnd'), randomState = copyRngState(rng);
     // pline appends a fresh object per event. A shared event identifies its whole
     // prefix, even after branching. Worm slots can change independently.
@@ -184,7 +184,7 @@ export function captureCommand(program) {
             }
             trackAllocations(memory, live);
         }
-        restoreFree();
+        memory.available = memory.savedRanges = ranges;
         Object.assign(rng, copyRngState(randomState));
         arrays.forEach((array, i) => {
             const saved = copies[i];

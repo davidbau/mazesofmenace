@@ -1,6 +1,6 @@
 import { createNativeMessageFilter } from './native/message-filter.js';
 import { nativeStateFor } from './native/state-bridge.js';
-import { yzKeys, zKeys, metaYZ, conditionRows, optionLines, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
+import { yzKeys, zKeys, metaYZ, conditionRows, autocompletions, readCrashOptions, readMapOptionState, readWizardOptions } from './livesnap-options.js';
 // Unchanged OPTIONS adapter owns its initializer tables and option policies.
 import abi from './options-abi.json' with { type: 'json' };
 import records from './records.json' with { type: 'json' };
@@ -271,11 +271,10 @@ export function enableOptions(environment, layouts) {
         const initialValues = env.booleanOptionValues();
         const configured = menu(pad), duration = flags.hilite_delta;
         const conditions = conditionRows(env,layouts.botl);
-        const completions = () => optionLines(env,'count_autocompletions','all_options_autocomplete');
-        const configuredCompletions = completions();
+        const configuredCompletions = autocompletions(env);
         // Undo rc overrides before the saved command list replaces them, even when empty.
         if (env.restoringConfig) for (const line of configuredCompletions)
-            env.resolve('parseautocomplete')(services.literal(line.slice('AUTOCOMPLETE='.length)),0);
+            env.resolve('parseautocomplete')(services.literal(line),0);
         const enabled = conditions.map(row => row.enabled);
         env.statusDurationReset = () => duration !== 3n && flags.hilite_delta === 3n;
         // tut-1.lua sets these via nh.parse_config before the player can open a menu.
@@ -309,7 +308,7 @@ export function enableOptions(environment, layouts) {
             if (changes?.petattr) delete changes.hilite_pet;
             // These menu edits clear redraw requests without setting a scalar option mark.
             if (!changes && (flags.hilite_delta !== duration || conditions.some((row,i) => row.enabled !== enabled[i])
-                || completions().join() !== configuredCompletions.join())) return {};
+                || autocompletions(env).join() !== configuredCompletions.join())) return {};
             return changes;
         };
         // all_options_strbuf skips OthrOpt marks and writes their contents separately.
