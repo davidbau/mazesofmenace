@@ -416,6 +416,9 @@ function awaiting(){
 }
 fetch("/leaderboard/phase2/data.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null).then(board=>{
   if(!board||!Array.isArray(board.teams)){awaiting();return;}
+  // A team that has not entered (nothing submitted: no correctness run, no code delta) is left off the board; it
+  // appears once it submits.
+  board.teams=board.teams.filter(t=>!(t.correctness?.status==="ineligible"&&t.codeDelta?.status==="pending"));
   let rank=0;
   const rows=board.teams.map((t,i)=>{if(t.rankEligible&&t.composite!==board.teams[i-1]?.composite)rank=i+1;return row(t,rank,board.maximumScore);}).join("");
   document.getElementById("meta").replaceChildren(lastRunTime(board.generatedAt), ` · Kit ${board.kit?.version??"—"}`);
