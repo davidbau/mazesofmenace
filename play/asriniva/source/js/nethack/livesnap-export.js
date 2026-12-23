@@ -8,21 +8,20 @@ import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
 import { levelAddress, readEntities } from './livesnap-entities.js';
-import { refId, entityLink, snap, readRng } from './livesnap-state.js';
+import { ruleset, refId, entityLink, snap, readRng } from './livesnap-state.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
 import { menuToggles, readCrashOptions, readMapOptionState, readOptions, readWizardOptions } from './livesnap-options.js';
 import { readHistory,readPresentation } from './livesnap-presentation.js';
 
-const defaultRuleset={name:'NetHack',variant:'upstream',version:'5.0.0'};
 const partRef=(id,format=id)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly) {
     const emptyEntityExtras = [];
     const {dnum,dlevel}=env.globals.u.uz;
     const identity=levelAddress(env,dnum,dlevel), {levelId}=identity;
-    const level=readCurrentLevel(env,env.livesnapRuleset??defaultRuleset,identity,levelOnly);
+    const level=readCurrentLevel(env,env.livesnapRuleset??ruleset.ruleset,identity,levelOnly);
     const data=readEntities(env,levelId,{levelOnly,emptyEntityExtras,levelEntities:level.entities,levelOrdering:level.ordering});
     const queues=readQueues(env,level,data,levelOnly);
     if(emptyEntityExtras.length)queues.emptyEntityExtras=emptyEntityExtras;
@@ -106,22 +105,20 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         if (retain || missing || initial) extensions[snap.configOptions]={names,
             ...changed && {messages:actual}, ...missing && {parsed:true}, ...initial && {initial:Boolean(options.opt_initial)}};
     }
-    function overrides(key,read,initial,changes) {
+    function overrides(key,read,initial,changes,full=false) {
         if (!initial) return;
-        const entries=Object.entries(read(env)).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
-        include(key,entries.length && Object.fromEntries(entries));
+        const state=read(env), entries=Object.entries(state).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
+        if(entries.length){
+            if(full)(presentation.extensions??={})[key]=state;
+            else extensions[key]=Object.fromEntries(entries);
+        }
     }
     overrides(snap.crashOptions,readCrashOptions,env.configuredCrashOptions);
     if (f.debug) overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
     // Only the terminal consumes these settings. Menu confirmations can expire.
     if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
         (presentation.extensions??={})[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
-    const initial=env.configuredMapOptions;
-    if(initial){
-        const state=readMapOptionState(env);
-        if (Object.keys(state).some(name=>state[name] !== (display[name] ?? initial[name])))
-            (presentation.extensions??={})[snap.mapOptions]=state;
-    }
+    overrides(snap.mapOptions,readMapOptionState,env.configuredMapOptions,display,true);
     include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks});
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
@@ -149,7 +146,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     include(snap.pendingRegions,transferPendingRegions(env,G));
     const requirements=new Set(), documents={};
     function collect(row) {
-        if(row?.extensions)for(const key of Object.keys(row.extensions))requirements.add(key);
+        for(const key in row?.extensions)requirements.add(key);
     }
     // Replay can rebuild the cache in a different visit order.
     const all=[global,...levels];
@@ -160,10 +157,12 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
             const rows=part.entities[kind];
             const object=kind==='objects';
             for(let row of Object.values(rows??{})){
-                const raw=row.type==='leash' && row.unmodeledState?.corpsenm;
+                const raw=object && row.unmodeledState?.corpsenm;
+                // Module leashes initialize corpsenm to -1, unlike stock leashes.
+                const leash=raw && (row.type==='leash' || raw!==-1 && env.extensions?.installed?.baseKey('object',row.type)==='leash');
                 if(object)collect(row.extra.attachedMonster);
                 const ref=row.leashedMonster ?? row.attachment?.monster;
-                const id=refId(ref) ?? (object ? raw && 'monster:'+(raw>>>0) : row.extensions?.[snap.absentMonster]?.monster);
+                const id=refId(ref) ?? (object ? leash && 'monster:'+(raw>>>0) : row.extensions?.[snap.absentMonster]?.monster);
                 if(id){
                     const owner=all.find(p=>p.entities.monsters?.[id]);
                     const monster=owner && entityLink('monsters',id,owner===part?'':owner.partId);

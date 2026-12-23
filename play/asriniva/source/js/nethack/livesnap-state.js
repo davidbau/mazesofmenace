@@ -232,6 +232,31 @@ export function writeRng(env, {core,display,boundaryReseeding}) {
     }
 }
 
+// Native names follow the pinned v1 property order. A dash reserves a
+// separately handled value. Variants share only their common fields.
+export function schemaFields(name, fields, numbers = true) {
+    const {properties, oneOf} = defs[name];
+    const names = fields.match(/\S+/g) ?? [], groups = {};
+    let i = 0;
+    for (const [key, spec] of Object.entries(properties ?? oneOf[0].properties)) {
+        let mode;
+        if (spec.type === 'boolean') mode = spec.default ? '!' : '?';
+        else if (numbers && spec.type === 'integer') mode = '';
+        else if (numbers && spec.$ref === '#/$defs/int64') mode = '$';
+        else continue;
+        if (oneOf && !oneOf.every(row => Object.hasOwn(row.properties,key))) continue;
+        const native = names[i++];
+        if (!native || native === '-') continue;
+        const [field, owner = 'main'] = native.split('.').reverse();
+        (groups[owner] ??= []).push(key + ':' + mode + field);
+    }
+    if (i !== names.length) throw Error('Review fields for ' + name);
+    for (const owner in groups) groups[owner] = groups[owner].join(' ');
+    return groups;
+}
+export const flagFields = (name, fields) => schemaFields(name, fields, false);
+export const recordFields = (name, fields) => schemaFields(name, fields).main;
+
 // Static wire key -> native field mappings. ? and ! mark flags defaulting to false and true, $ a decimal
 // string. A lone wire key maps camelCase to snake_case. A third component names a ruleset enum.
 const mappings = new Map();

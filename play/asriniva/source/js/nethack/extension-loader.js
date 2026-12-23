@@ -1,6 +1,5 @@
 // Resolve ES module requests in supplied trees, without the host filesystem.
 import { parse } from '../vendor/es-module-lexer/lexer.js';
-import { encodeFileBytes } from './game-files.js';
 
 export function isObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -14,9 +13,10 @@ export function closed(value, required, optional = []) {
 export function sameModule(installed, saved) {
     if (!installed || installed.id !== saved.id || installed.entry !== saved.entry ||
         !isObject(installed.files) || !isObject(saved.files)) return false;
-    return Object.keys(installed.files).length === Object.keys(saved.files).length &&
-        Object.keys(saved.files).every(name => Object.hasOwn(installed.files, name) &&
-            typeof saved.files[name] === 'string' && installed.files[name] === saved.files[name]);
+    const files = Object.entries(saved.files);
+    return files.length === Object.keys(installed.files).length &&
+        files.every(([name,text]) => typeof text === 'string' && Object.hasOwn(installed.files,name)
+            && installed.files[name] === text);
 }
 
 let instance = 0;
@@ -34,16 +34,20 @@ function resolvePath(from, request) {
 }
 
 function moduleURL(source) {
-    return 'data:text/javascript;base64,' + encodeFileBytes(new TextEncoder().encode(source));
+    // A child URL also appears inside its parent's JS string literal. Escape both
+    // quote styles and backslashes, plus URL delimiters, escapes and controls.
+    return 'data:text/javascript,' + source.toWellFormed().replace(/[\x00-\x1f"'#%?\\]/g,
+        c => '%' + c.charCodeAt(0).toString(16).padStart(2,'0'));
 }
 
 function entryURL({ files, entry, id }, parsed) {
-    const serial = ++instance, active = new Set(), urls = new Map();
+    const serial = ++instance, urls = new Map();
     function visit(path) {
-        if (urls.has(path)) return urls.get(path);
+        const cached = urls.get(path);
+        if (cached) return cached;
+        if (cached === null) throw Error(id + ': cyclic import at ' + path);
         if (!Object.hasOwn(files, path)) throw Error(id + ': missing import ' + path);
-        if (active.has(path)) throw Error(id + ': cyclic import at ' + path);
-        active.add(path);
+        urls.set(path, null);
         const source = files[path];
         const [imports, exports] = parse(source, path);
         // Visit siblings in source order so postorder also gives static evaluation order.
@@ -56,7 +60,6 @@ function entryURL({ files, entry, id }, parsed) {
         }
         // Fresh module scope for every game, including a restored game.
         const url = moduleURL(code + source.slice(cursor)) + '#' + serial + '/' + id + '/' + path;
-        active.delete(path);
         urls.set(path, url);
         parsed.push([path, imports, exports]);
         return url;

@@ -154,23 +154,33 @@ export function enableLuaSandbox(environment, layouts) {
             }
         };
     }
-    const ordinaryLoad = policies.load_lua;
     policies.load_lua = (name, sandbox) => {
         const installed = environment.extensions?.installed;
-        if (installed) {
-            const filename = memory.readString(environment.address(name));
-            const declared = installed.builders.get(filename);
-            const builder = filename.startsWith('@floor') && declared
-                ? installed.builders.get(declared.level.id + '.lua') : declared;
-            if (builder) {
-                const L = policies.nhl_init(sandbox);
-                if (!L) throw Error('Could not initialize Lua for ' + filename);
-                const result = buildExtensionLevel(environment, L, builder.level.id + '.lua', installed, builder.moduleId, builder.level);
-                policies.nhl_done(L);
-                return result ? 1 : 0;
-            }
+        const filename = installed && memory.readString(environment.address(name));
+        const declared = installed?.builders.get(filename);
+        const builder = declared && filename.startsWith('@floor')
+            ? installed.builders.get(declared.level.id + '.lua') : declared;
+        // load_lua always owns a private state, including ordinary special levels.
+        let L, pending;
+        function close() {
+            try {
+                if (!L) environment.invalidateCommandRetry?.();
+                environment.invoke('nhl_done', L || 0);
+            } finally { environment.levelLua = undefined; }
         }
-        return ordinaryLoad(name, sandbox);
+        environment.levelLua = 0;
+        try {
+            L = policies.nhl_init(sandbox);
+            if (!builder) return L ? policies.nhl_loadlua(L, name) : 0;
+            if (!L) throw Error('Could not initialize Lua for ' + filename);
+            return buildExtensionLevel(environment, L, builder.level.id + '.lua', installed, builder.moduleId, builder.level) ? 1 : 0;
+        } catch (error) {
+            if (environment.isExtensionSuspension?.(error) && error?.ready) {
+                error.ready = error.ready.finally(close);
+                pending = true;
+            }
+            throw error;
+        } finally { if (!pending) close(); }
     };
     const convert = (type, value) => typeof type === 'object' ? (typeof value === 'string' && type.pointer ===
         'char' ? services.literal(value) : environment.address(value)) : value;

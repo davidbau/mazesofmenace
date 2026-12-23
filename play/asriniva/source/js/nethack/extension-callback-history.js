@@ -50,17 +50,17 @@ export function argumentDepth(method) {
     return queries.has(method) ? 0 : null;
 }
 
-const squareArguments = [];
+// In-bounds integer pairs have a unique numeric key. All other encodings are strings.
 export function callbackArguments(args, depth) {
     if (depth === null) return;
     if (!args.length) return '';
-    if (args.length === 2 && !('toJSON' in args)) {
-        const x = args[0], y = args[1];
-        if (integer(x) && x >= 0 && x < 80 && integer(y) && y >= 0 && y < 21)
-            return squareArguments[y * 80 + x] ??= JSON.stringify(args);
-    }
     // Builders have already validated and normalized their operations.
     if (depth === undefined) return JSON.stringify(args);
+    if (args.length === 2) {
+        const x = args[0], y = args[1];
+        if (integer(x) && x >= 0 && x < 80 && integer(y) && y >= 0 && y < 21)
+            return y * 80 + x;
+    }
     const parts = args.map(v => encode(v, depth));
     if (!parts.includes(undefined)) return '[' + parts + ']';
 }
@@ -167,7 +167,7 @@ export function createCallbackHistory() {
             if (typeof value?.then === 'function') return discard();
             try {
                 if (Array.isArray(key)) key = callbackArguments(key, method === 'build' ? undefined : argumentDepth(method));
-                if (typeof key !== 'string') return discard();
+                if (typeof key !== 'string' && !integer(key)) return discard();
                 // Native map views have scalar fields and one flat flag record.
                 const tile = method === 'map.getmap' && value?.flags;
                 const scan = tile || squareQueries.includes(method);
@@ -198,7 +198,7 @@ export function createCallbackHistory() {
                         : inventory.length * 2 + (1 + value.inventory.length) * 256;
                     // A scan bucket shares the owner, method and answer across coordinates.
                     if (!charge(pack + (bucket.size ? 112 : tile ? 824 : 312)
-                        + 2 * (key.length + (scan && bucket.size ? 0 : id.length + method.length + (text?.length ?? 0))))) return;
+                        + 2 * ((key.length ?? 0) + (scan && bucket.size ? 0 : id.length + method.length + (text?.length ?? 0))))) return;
                     if (scan) text = bucket.answer ??= tile ? copyTile(value) : text;
                     if (inventory) text = {...value, inventory:bucket.inventory ??= copyHero(value).inventory};
                     bucket.set(index, call = {id, method, key, text, promised, position:0});

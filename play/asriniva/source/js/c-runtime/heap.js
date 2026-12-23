@@ -16,7 +16,9 @@ function insertFreeRange(previous,released,privateList){
     if(index===length)previous.push(released);else if(index===0)previous.unshift(released);else previous.splice(index,0,released);
     const left=index?previous[index-1]:null,right=index<length?previous[index+1]:null;
     const joinsLeft=Boolean(left&&left.address+left.capacity===address),joinsRight=Boolean(right&&address+released.capacity===right.address);
-    const survivor=joinsLeft?left:released;
+    // Checkpointed heaps share range objects with prior commands.
+    if (privateList && joinsLeft) previous[index-1] = {...left};
+    const survivor = joinsLeft ? previous[index-1] : released;
     if(joinsLeft)survivor.capacity+=released.capacity;
     if(joinsRight)survivor.capacity+=right.capacity;
     const removed=Number(joinsLeft)+Number(joinsRight);
@@ -83,13 +85,14 @@ export class CMemory {
             const block = this.available[index];
             address = block.address;
             if (block.capacity === capacity) this.available.splice(index, 1);
+            else if (this.commandPages) this.available[index] = {address: address + capacity, capacity: block.capacity - capacity};
             else { block.address += capacity; block.capacity -= capacity; }
         } else {
             address = this.end;
             if (!this.grow(address + capacity)) return 0;
             this.end += capacity;
         }
-        this.commandAllocationChanges?.added.add(address);
+        this.allocationLog?.added.add(address);
         this.live.set(address, { size, capacity });
         return address;
     }
@@ -106,12 +109,12 @@ export class CMemory {
         const block = this.live.get(address);
         if (!block) throw new RangeError('Invalid or repeated C memory free');
         // Restoring a deleted original entry also requires its original Map order.
-        if (this.commandAllocationChanges?.added.delete(address) === false)
-            this.commandAllocationChanges = undefined;
+        if (this.allocationLog?.added.delete(address) === false)
+            this.allocationLog = undefined;
         this.live.delete(address);
         const previous=this.available,released={address,capacity:block.capacity};
         if(!previous.length){previous.push(released);this.available=[released];return;}
-        this.available=insertFreeRange(previous,released,this.privateFreeList);
+        this.available=insertFreeRange(previous,released,this.commandPages);
     }
 
     realloc(address, size) {
@@ -122,7 +125,7 @@ export class CMemory {
         if (size === 0) { this.free(address); return 0; }
         if (size === block.size) return address;
         if (size <= block.capacity) {
-            const changes = this.commandAllocationChanges;
+            const changes = this.allocationLog;
             if (changes && !changes.added.has(address) && !changes.resized.has(block))
                 changes.resized.set(block, block.size);
             block.size = size;

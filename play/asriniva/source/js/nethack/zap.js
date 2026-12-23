@@ -20,23 +20,16 @@ for (const [kind, names] of Object.entries({
 const rayMagic = ['magic-missile', 'fire', 'cold', 'sleep', 'death', 'lightning', 'poison-gas', 'acid'];
 
 
-export function captureWishHistory(env) {
-    const state = owners.get(env).state;
-    const ring = state.wish_history.table, cursor = state.wish_history_idx, pointers = ring.slice();
-    return () => {
-        ring.splice(0, ring.length, ...pointers);
-        state.wish_history_idx = cursor;
-    };
-}
+export const wishState = env => owners.get(env).state;
 
 export function readWishHistory(env) {
-    const state = owners.get(env).state, ring = state.wish_history.table;
+    const state = wishState(env), ring = state.wish_history.table;
     const cursor = state.wish_history_idx;
     return ring.slice(cursor).concat(ring.slice(0, cursor)).filter(Boolean).map(p => env.memory.readString(p));
 }
 
 export function writeWishHistory(env, wishes) {
-    const state = owners.get(env).state, ring = state.wish_history.table;
+    const state = wishState(env), ring = state.wish_history.table;
     for (let i = 0; i < ring.length; i++) {
         if (ring[i]) env.memory.free(ring[i]);
         ring[i] = i < wishes.length ? env.memory.cstring(wishes[i]) : 0;

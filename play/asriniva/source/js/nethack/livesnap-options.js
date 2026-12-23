@@ -1,5 +1,5 @@
 import { patternSpellings, savePattern } from './livesnap-menu-options.js';
-import { transferList, snap, defs, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, invalid, invalidState } from './livesnap-state.js';
+import { transferList, snap, defs, schemaFields, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, invalid, invalidState } from './livesnap-state.js';
 
 // Option names from optlist.h and their fields in struct instance_flags.
 // Native bytes in the order of the version-1 disclosure choices.
@@ -390,7 +390,7 @@ export function readOptions(env, extensions, toggles) {
                     remember('assignments',byte,nameOf(change.command),change);
 
             const stock=[], moved=[], missing=[];
-            let passedExisting=keys[0]===32 && !active.has(32), needsOrder=false;
+            let passedExisting=false, needsOrder=false;
             for(const [key,{assigned,alias,argument}] of active){
                 const change=tracked.get(key);
                 if(assigned && argument===null)missing.push(key);
@@ -429,6 +429,20 @@ export function transferChoices(writing,properties,row,fields) {
     }
 }
 
+// i selects instance flags, a selects accessibility. pickupDropped is inverted.
+const optionFields = schemaFields('gameplayFlags', `acoustics autodig autoquiver autoopen beginner biff
+    bones confirm debug explore help tips
+    tutorial ignintr ins_chkpt invlet_constant mention_decor mention_walls
+    nap - pickup pickup_stolen pickup_thrown pushweapon
+    quick_farsight rest_on_space safe_dog safe_wait armorstatus dark_room
+    goldX implicit_uncursed lit_corridor end_own showexp showscore
+    showvers silent sortpack sparkle standout terrainstatus
+    time tombstone verbose weaponstatus showrace travelcmd
+    made_fruit i.cmdassist i.fireassist i.autodescribe a.accessiblemsg i.altmeta
+    i.wc_eight_bit_input i.extmenu i.force_invmenu i.herecmd_menu i.query_menu i.wc_popup_dialog
+    i.showdamage i.pricequotes a.mon_notices a.mon_movement a.glyph_updates i.status_updates
+    paranoia_bits versinfo autounlock pile_limit end_top end_around i.msg_history`);
+
 function transferOptions(G,f,i,out,writing) {
     transferDisclosure(f.end_disclose,out.disclosurePolicy,writing);
     transferChoices(writing,choices,out,[
@@ -437,28 +451,9 @@ function transferOptions(G,f,i,out,writing) {
         [i,'menuInvertBehavior','menuinvertmode'],[i,'previousMessageDisplay','prevmsg_window','scfr']
     ]);
     scalars(f,out,`pickupBurden:pickup_burden:burden selectedPantheon:pantheon:pantheon
-        menuStyle:menu_style:menuStyle runDisplayMode:runmode:runDisplayMode
-        paranoidConfirmations:$paranoia_bits versionComponents:$versinfo autoUnlockActions:$autounlock
-        pileLimit scoreListTop:end_top scoreListAround:end_around
-        ?acoustics armorStatus:?armorstatus autoDig:?autodig autoQuiver:?autoquiver autoOpen:?autoopen
-        ?beginner mailEnabled:?biff bonesEnabled:?bones confirmTameAttack:?confirm ?darkRoom
-        debugMode:?debug showOwnScores:?end_own exploreMode:?explore goldUsesUnknownClass:?goldX
-        helpEnabled:?help tipsEnabled:?tips tutorialEnabled:?tutorial ignoreInterrupts:?ignintr
-        ?implicitUncursed insuranceCheckpoint:?ins_chkpt
-        constantInventoryLetters:?invlet_constant ?litCorridor ?mentionDecor
-        ?mentionWalls timedDelay:?nap ?pickup ?pickupStolen
-        ?pickupThrown pushOldWeapon:?pushweapon ?quickFarsight
-        ?restOnSpace safePet:?safe_dog ?safeWait showExperience:?showexp
-        showScore:?showscore showVersion:?showvers silentBell:?silent sortInventory:?sortpack
-        sparkleEffects:?sparkle standoutMore:?standout terrainStatus:?terrainstatus showTime:?time
-        ?tombstone verboseCombat:?verbose weaponStatus:?weaponstatus showHeroAsRace:?showrace
-        travelCommandEnabled:?travelcmd fruitCreated:?made_fruit`,writing);
-    scalars(i,out,`messageHistoryLimit:msg_history !statusUpdates commandAssistance:?cmdassist fireAssist:?fireassist autoDescribe:?autodescribe
-        combineMetaEscape:?altmeta eightBitInput:?wc_eight_bit_input inventorySelectionMenus:?force_invmenu
-        locationCommandMenu:?herecmd_menu queryMenus:?query_menu popupDialogs:?wc_popup_dialog
-        showDamageMessages:?showdamage showPriceQuotes:?pricequotes extendedCommandMenu:?extmenu`,writing);
-    scalars(G.a11y,out,`accessibleMessages:?accessiblemsg announceMonsterSpots:?mon_notices
-        announceMonsterMovement:?mon_movement announceMapChanges:?glyph_updates`,writing);
+        menuStyle:menu_style:menuStyle runDisplayMode:runmode:runDisplayMode ` + optionFields.main,writing);
+    scalars(i,out,optionFields.i,writing);
+    scalars(G.a11y,out,optionFields.a,writing);
 }
 
 function badOption(reason) { throw Error('Invalid '+reason); }
@@ -614,12 +609,11 @@ export function writeOptions(env,saved,extensions) {
         // A layout reset can leave an empty Space node that would capture the next rebind.
         // Without an explicit order, a saved empty Space could only have been first.
         const head=G.gc.Cmd.cmdbinds, space=boundCommand(env,32);
-        if(!f.rest_on_space && !bytes.has(32) && (keys ? !keys.includes(32)
-            : space===null && head.key!==32))
+        if(keys && !keys.includes(32) && !f.rest_on_space && !bytes.has(32))
             call('bind_key',32,literal('nothing'),0);
         if(keys?.includes(32) && !f.rest_on_space && space===undefined)call('cmdbind_add',32,0,0);
-        // Without a saved order, the option's Wait precedes aliases added during import.
-        if(f.rest_on_space && !keys && !bytes.has(32) && space==='wait' && head.key!==32){
+        // A layout reset puts the empty Space slot or the option's Wait before new aliases.
+        if(!keys && !bytes.has(32) && space===(f.rest_on_space?'wait':null) && head.key!==32){
             call('cmdbind_add',32,0,0);
             call('update_rest_on_space');
         }

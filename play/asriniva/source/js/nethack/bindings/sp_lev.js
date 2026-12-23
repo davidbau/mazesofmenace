@@ -21,8 +21,8 @@ export function createSpLevEnvironment(services,layout,namespace) {
     env.functionPointer=name=>{const fn=services.functionPointers[name];if(!fn)throw Error('Review SP_LEV function pointer '+name);return ptr(fn());};
     schema.backings.forEach((row,i)=>{if(!row.name.includes('.')){const at=ptr(services.global(schema.globals.length+i));Object.defineProperty(env,row.name,{value:at});if(!(services.referenceData&&schema.publicData.includes(row.name)))fill(at,row.type,namespace.initializers[row.name](env));}});
     env.staticData = CAdapter.localStatics(services,schema,ptr,'SP_LEV',(at,row,value) => {
-        services.beginStatic?.();
         fill(at,row.type,value());
+        services.initializedStatic?.(at,typeSize(row.type));
     });
     env.variadic=(site,...args)=>{const entry=schema.variadics[site];if(!entry||entry.site!==site)throw Error('Review SP_LEV varargs site');return services['var'+site](...args);};
     env.callProc=(fn,prototype,...args)=>{const i=schema.callbackTypes.indexOf(prototype);if(i<0)throw Error("Review SP_LEV callback prototype "+prototype);return services["call"+i](fn,...args);};

@@ -66,11 +66,8 @@ export function createStdio(memory, filesystem, libc, {
 } = {}) {
     if (readStdin !== undefined && typeof readStdin !== 'function') throw new TypeError(
         'Expected synchronous readStdin callback');
-    const files = new Map(),
-        output = [
-            [],
-            []
-        ],
+    const files = new Map();
+    let output = [[], []],
         closedStandard = new Set(),
         standardFlags = [0, O_WRONLY | O_CREAT, O_WRONLY | O_CREAT];
     let inputOffset = 0,
@@ -633,25 +630,20 @@ export function createStdio(memory, filesystem, libc, {
         ftell: p => operation(p, f => BigInt(seekDescriptor(f.fd, 0, f.append && f.writeEnd ? 2 : 1) - f
             .readEnd + f.readPos - f.unget.length + f.writeEnd), -1n, false),
         commandCheckpoint() {
-            const entries = [...files].map(([p, f]) => [p, f, { ...f, unget: f.unget.slice() }]);
-            const savedOutput = output.map(parts => parts.length ? parts.slice() : null);
-            const initialOffset = inputOffset, initialSequence = temporarySequence;
-            const initialFlags = standardFlags.slice(), closed = [...closedStandard];
+            // Only the pushback queues are mutable inside FILE records.
+            const copy = f => ({...f, unget:f.unget.slice()});
+            const streams = Array.from(files, ([p,f]) => [p,f,copy(f)]);
+            const saved = output.map(parts => parts.slice());
+            const closed = [...closedStandard], flags = standardFlags.slice();
+            const offset = inputOffset, sequence = temporarySequence;
             return () => {
                 files.clear();
-                for (const [p, f, data] of entries) {
-                    Object.assign(f, data, { unget: data.unget.slice() });
-                    files.set(p, f);
-                }
-                savedOutput.forEach((parts, i) => {
-                    if (parts) output[i] = parts.slice();
-                    else output[i].length = 0;
-                });
-                inputOffset = initialOffset;
-                temporarySequence = initialSequence;
-                standardFlags.splice(0, standardFlags.length, ...initialFlags);
-                closedStandard.clear();
-                for (const fd of closed) closedStandard.add(fd);
+                for(const [p,f,data] of streams) files.set(p,Object.assign(f,copy(data)));
+                output = saved.map(parts => parts.slice());
+                closedStandard = new Set(closed);
+                standardFlags = flags.slice();
+                inputOffset = offset;
+                temporarySequence = sequence;
             };
         },
         captured(fd) {

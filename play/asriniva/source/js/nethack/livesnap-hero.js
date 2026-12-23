@@ -1,7 +1,19 @@
 import { transferAppearance, index, label, typeIndex, typeKey } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
-import { transferSlots, refId, entityLink, lookup, roomIndex, defs, distinct, coord, transferBits, scalars, writeNumber, invalidState, enums, enumKey, enumIndex, transferLevel } from './livesnap-state.js';
+import { transferSlots, refId, entityLink, lookup, roomIndex, defs, distinct, coord, transferBits, flagFields, recordFields, scalars, writeNumber, invalidState, enums, enumKey, enumIndex, transferLevel } from './livesnap-state.js';
 
+const heroFields = recordFields('hero', `umoved last_str_turn umovement umortality umoney0 uinvault usleep umconf ucreamed
+    uinwater uedibility ucleansed uburied uundetected`);
+const experienceFields = recordFields('heroExperience', `ulevel ulevelmax ulevelpeak uexp urexp`);
+const combatFields = recordFields('combatBonuses', `uhitinc udaminc uac uspellprot usptime uspmtime`);
+const prayerFields = recordFields('prayerState', `ugangr ugifts ublessed ublesscnt uinvulnerable udg_cnt`);
+const roleplayFields = recordFields('roleplayState', `blind nudist deaf pauper reroll numbones numrerolls`);
+const conductFields = recordFields('conductState', `unvegetarian unvegan food gnostic weaphit killer literate polypiles polyselfs wishes
+    wisharti hf_reserved1 sokocheat pets reserved1 reserved2 reserved3 reserved4`);
+
+const eventFields = flagFields('heroEventState', `minor_oracle major_oracle read_tribute qcalled qexpelled qcompleted
+    uopened_dbridge invoked gehennom_entered udemigod uvibrated ascended
+    amulet_wish`).main;
 // The pinned v1 schema lists these in native A_STR through A_CHA order.
 const attributes = defs.attributes.required;
 export const hungerCategories = defs.hungerState.properties.category.enum;
@@ -48,16 +60,16 @@ export function transferHero(environment, saved, entities, suspended) {
         transition.mechanism=enumKey('arrivalMask',bits & 15);
         if(bits&~55) throw Error('Invalid hero transition '+bits);
     }
-    scalars(u,hero,'corridorTurnBias:last_str_turn movementPoints:umovement mortality:umortality moneyAtStart:$umoney0 vaultTurns:uinvault sleepStartMove:$usleep confuseMonsterCharges:umconf creamBlindnessTurns:ucreamed lastCleansedMove:$ucleansed moved:?umoved inWater:?uinwater buried:?uburied undetected:?uundetected canSenseUnsafeFood:?uedibility',writing);
+    scalars(u,hero,heroFields,writing);
     group('direction',u,'dx dy dz');
     group('health',u,'current:uhp maximum:uhpmax peakMaximum:uhppeak');
     group('energy',u,'current:uen maximum:uenmax peakMaximum:uenpeak');
-    const xp=group('experience',u,'currentLevel:ulevel highestRecoverableLevel:ulevelmax highestLevelEver:ulevelpeak experiencePoints:$uexp scoreExperience:$urexp');
+    const xp=group('experience',u,experienceFields);
     list(u.uhpinc,xp,'levelHpGains');list(u.ueninc,xp,'levelEnergyGains');
     group('visionRanges',u,'night:nv_range xray:xray_range unblindTelepathy:unblind_telepat_range');
     group('luck',u,'base:uluck carriedBonus:moreluck');
-    group('combatBonuses',u,'toHit:uhitinc damage:udaminc armorClass:uac spellProtection:uspellprot spellProtectionInterval:uspmtime spellProtectionRemaining:usptime');
-    group('prayer',u,'blessing:ublessed blessingCooldown:ublesscnt godAnger:ugangr artifactGifts:ugifts demigodTurns:udg_cnt invulnerable:?uinvulnerable');
+    group('combatBonuses',u,combatFields);
+    group('prayer',u,prayerFields);
     const hs=group('hunger',u,'nutrition:uhunger');
     choice('uhs',hs,'category',hungerCategories);
     const align=group('alignment',u.ualign,'record abuse type:type:alignment');
@@ -66,9 +78,9 @@ export function transferHero(environment, saved, entities, suspended) {
         else align[key]=enumKey('alignment',u.ualignbase[i]);
     }
     choice('uhandedness',hero,'handedness',['right-handed','left-handed']);
-    group('roleplay',u.uroleplay,'?blind ?nudist ?deaf ?pauper rerollEnabled:?reroll bonesFilesLoaded:numbones rerollsUsed:numrerolls');
-    group('conduct',u.uconduct,'animalFood:unvegetarian animalProduct:unvegan food gnostic weaponHits:weaphit kills:killer literate objectPolymorphs:polypiles selfPolymorphs:polyselfs wishes artifactWishes:wisharti historicElbereth:hf_reserved1 sokobanCheats:sokocheat petsObtained:pets reserved1 reserved2 reserved3 reserved4');
-    group('events',u.uevent,'?minorOracle ?majorOracle ?readTribute questCalled:?qcalled questExpelled:?qexpelled questCompleted:?qcompleted castleTuneKnowledge:uheard_tune openedCastleDrawbridge:?uopened_dbridge ?invoked enteredGehennom:?gehennom_entered handOfElbereth:uhand_of_elbereth demigod:?udemigod vibratingSquare:?uvibrated ?ascended ?amuletWish');
+    group('roleplay',u.uroleplay,roleplayFields);
+    group('conduct',u.uconduct,conductFields);
+    group('events',u.uevent,eventFields + ' castleTuneKnowledge:uheard_tune handOfElbereth:uhand_of_elbereth');
     group('possessions',u.uhave,'?amulet ?bell ?book candelabrum:?menorah questArtifact:?questart');
     const pol=group('polymorph',u,'currentHp:mh maximumHp:mhmax remainingTurns:mtimedone');
     species('umonster',pol,'baseSpecies');species('umonnum',pol,'currentSpecies');

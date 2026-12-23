@@ -1,7 +1,21 @@
 import { commandName } from './livesnap-options.js';
-import { refId, entityLink, lookup, writeCString, snap, onMap, levelId, transferLevel, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumKey, enumMask, maskKeys } from './livesnap-state.js';
+import { refId, entityLink, lookup, writeCString, snap, onMap, levelId, transferLevel, engravingTypes, schemaFields, recordFields, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumKey, enumMask, maskKeys } from './livesnap-state.js';
 import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
+
+// Scalar fields in each command record follow the pinned v1 order.
+// Engraving's cursor is a pointer offset, transferred separately.
+const commandRecords = Object.entries({
+    digging:'effort lastdigtime down chew warned quiet',
+    tin:'usedtime reqtime',
+    meal:'usedtime reqtime nmod canchoke fullwarn eating doreset',
+    spellbook:'delay',
+    takeoff:'mask what delay cancelled_don',
+    engraving:'- actionct',
+    tribute:'enabled bookstock Deathnotice',
+    lifeLists:'total_seen_upclose total_photographed'
+}).map(([key,fields])=>[key,({meal:'victual',spellbook:'spbook',lifeLists:'lifelist'})[key]??key,
+    recordFields(key+'Context',fields)]);
 
 function travelCursorFromHistory(context, history, env, move, presentation) {
     if (context.travel || context.rememberedTravelTarget || context.runMode==='automatic travel') return false;
@@ -11,20 +25,29 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
     const pending=history.pendingMessage, travel=repeat?.[0]?.command==='travel';
     const question='Where do you want to travel to?', answer='You are already here.';
     const hidden=text=>env.invoke('msgtype_type', env.services.literal(text),0)===2;
-    const autoDescribe=travel && env.globals.iflags.autodescribe;
+    const G=env.globals, u=G.u;
+    const autoDescribe=travel && G.iflags.autodescribe;
+    // A blocked step can reset the previous position but retains a direction.
+    const stationary=()=>!u.dx && !u.dy && u.ux===u.ux0 && u.uy===u.uy0;
     if (travel && hidden(answer) && hidden(question)) {
         // Moving the cursor replaces the top line even if an earlier trip cleared the pending message.
-        const G=env.globals, u=G.u;
         if (autoDescribe) {
             if (!presentation) return !!pending;
             const line=presentation.messageWindow.currentMessages?.at(-1)?.trimEnd();
-            // getpos.c can append map, screen or compass coordinates to self_lookat.
-            const label=(presentation.mapWindow?.coordinateDisplay??'none')==='none' ? line
-                : line?.replace(/ (?:<\d+,\d+>|\[\d+,\d+\]|\(here\))$/, '');
-            return !line || label.endsWith(' called '+env.memory.readString(G.svp.plname.address));
+            if (!line || line.endsWith(' (here)')) return true;
+            // Invisible heroes can see terrain instead of their name. Map and
+            // screen coordinates alone can also match after a successful step.
+            if (!pending && stationary() && !line.endsWith(' (no travel path)')) return true;
+            // self_lookat appends mounting, concealment and trap descriptions.
+            const name=' called '+env.memory.readString(G.svp.plname.address);
+            const label=line.replace(/ (?:<\d+,\d+>|\[\d+,\d+\])$/, '');
+            return label.endsWith(name) || label.includes(name+', ');
         }
         if (pending && (pending.move===String(move) || (u.ux===u.ux0 && u.uy===u.uy0))) return true;
     }
+    // Ctrl-A restores the travel command on Escape. The prompt clears even
+    // when a hidden question leaves the previous confirmation in history.
+    if (autoDescribe && presentation && !presentation.messageWindow.currentMessages?.length) return false;
     let confirmation;
     for (let i=messages.length; i>=0; --i) {
         const message=i===messages.length ? pending : messages[i];
@@ -32,8 +55,6 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
         if (travel && message?.move!=null && message.move!==String(move)) break;
         if (message?.text.startsWith(question)) {
             if (!confirmation && repeat?.length && hidden(answer)) {
-                // Ctrl-A restores the travel command even on Escape, which clears the prompt.
-                if (autoDescribe && presentation && !presentation.messageWindow.currentMessages?.length) return false;
                 // A later command can replace travel in the repeat queue. settrack
                 // records the destination before the move counter advances.
                 const age=Number(BigInt(move)-BigInt(message.move??move));
@@ -42,12 +63,7 @@ function travelCursorFromHistory(context, history, env, move, presentation) {
                 if (next?.move===message.move && /^(Pardon me, |You move right into )/.test(next.text)) return false;
                 const {utrack,utcnt,utpnt}=env.state('track'), size=utrack.length-1;
                 if (age>utcnt || age===size) return true;
-                if (age===utcnt) {
-                    // A blocked final step resets the previous position but retains
-                    // a direction. Picking the starting square sets no direction.
-                    const u=env.globals.u;
-                    return !u.dx && !u.dy && u.ux===u.ux0 && u.uy===u.uy0;
-                }
+                if (age===utcnt) return stationary();
                 const at=(utpnt+size-age)%size, before=utrack[(at+size-1)%size], after=utrack[at];
                 return before.x===after.x && before.y===after.y;
             }
@@ -101,14 +117,11 @@ function transferTerrain(env,G,dungeon,level,extensions,writing) {
 }
 
 const id=value=>value?Number(value.split(':').at(-1)):0;
-const contextGlobals={
-    gb:'lastBoulderPushMessageMove:$bldrpushtime',
-    gn:'lastMonsterCombatNoiseMove:$noisetime',
-    gw:'lastWarningWailMove:$wailmsg',
-    gf:'lastShopkeeperFollowMessageMove:$followmsg lastMonsterCombatNoiseWasFar:?far_noise',
-    gd:'lastMonsterCorpseDestroyed:?disintegested',
-    iflags:'deferredDecorPending:?defer_decor'
-};
+const {main:contextFields, ...contextGlobals} = schemaFields('commandContextState', `no_of_wizards mysteryforce rndencode warnlevel next_attrib_check seer_turn
+    snickersnee_turn stethoscope_seq gm.mkot_trap_warn_count tips gb.bldrpushtime
+    gn.noisetime gf.far_noise gw.wailmsg gf.followmsg - iflags.defer_decor - - - -
+    gd.disintegested travel travel1 forcefight nopick made_amulet mon_moving - mv
+    bypasses door_opened resume_wish`);
 function transferContextFields(env,G,c,s,writing) {
     for(const [global,fields] of Object.entries(contextGlobals)) scalars(G[global],s,fields,writing);
     const b=G.gb;
@@ -150,20 +163,8 @@ function transferContextFields(env,G,c,s,writing) {
             if(traits.length)s.warningTarget[key]=traits;
         }
     }
-    scalars(c,s,'wizardCount:no_of_wizards mysteriousForceCounter:mysteryforce randomizedEscapeIntroducer:rndencode warningLevel:warnlevel '
-        + 'nextAttributeCheckMove:$next_attrib_check nextClairvoyanceMove:$seer_turn lastSnickersneeMove:$snickersnee_turn lastStethoscopeMove:$stethoscope_seq tipsShown:$tips '
-        + '?travel firstTravelStep:?travel1 forceFight:?forcefight suppressPickup:?nopick ?madeAmulet monstersMoving:?mon_moving '
-        + 'movementInProgress:?mv objectBypassesPresent:?bypasses doorOpenedThisMonsterTurn:?door_opened ?resumeWish',writing);
-    scalars(G.gm,s,'makeObjectTrapWarningCount:mkot_trap_warn_count',writing);
-    scalars(c.digging,s.digging,'effort lastDigMove:$lastdigtime ?down chewing:?chew ?warned ?quiet',writing);
-    const turns='usedTurns:usedtime requiredTurns:reqtime';
-    scalars(c.tin,s.tin,turns,writing);
-    scalars(c.victual,s.meal,turns+' nutritionPerTurnCode:nmod couldChoke:?canchoke fullWarningGiven:?fullwarn ?eating resetAtTurnEnd:?doreset',writing);
-    scalars(c.spbook,s.spellbook,'remainingDelay:delay',writing);
-    scalars(c.takeoff,s.takeoff,'remainingMask:$mask currentMask:$what remainingDelay:delay cancelledPuttingOn:?cancelled_don',writing);
-    scalars(c.engraving,s.engraving,'actionCount:actionct',writing);
-    scalars(c.tribute,s.tribute,'?enabled bookStocked:?bookstock deathNoticed:?Deathnotice',writing);
-    scalars(c.lifelist,s.lifeLists,'seenUpClose:$total_seen_upclose photographed:$total_photographed',writing);
+    scalars(c,s,contextFields,writing);
+    for(const [key,field,mapping] of commandRecords) scalars(c[field],s[key],mapping,writing);
 }
 
 // A command can retain an ID while its target is on another level.

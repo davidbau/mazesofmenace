@@ -1,8 +1,16 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { transferCemetery } from './livesnap-level.js';
-import { transferList, transferSlots, entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel } from './livesnap-state.js';
+import { transferList, transferSlots, entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, flagFields, recordFields, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel } from './livesnap-state.js';
 
+const overviewFields = recordFields('levelMemoryFeatures', `nfount nsink naltar nthrone ngrave ntree water lava ice nshop ntemple`);
+
+const memoryFlags = flagFields('levelMemoryFlags', `notreachable forgot knownbones oracle sokosolved bigroom
+    castle castletune valley msanctum ludios roguelevel
+    quest_summons questing vibrating_square`).main;
+const questFields = flagFields('questState', `first_start met_leader pissed_off got_quest killed_leader first_locate
+    met_intermed got_final met_nemesis killed_nemesis in_battle cheater
+    touched_artifact offered_artifact got_thanks leader_is_dead`).main;
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 // o_init skips one generic slot per class plus slot zero. The stock
 // discovery ranges stop before module types and end with two sentinels.
@@ -37,15 +45,15 @@ export function transferDiscoveries(keys = [], disco, writing) {
     }
 }
 
-export function transferVitality(environment,vitals,progress,knowledge,writing) {
-    const types=environment.extensionTypes?.groups;
+export function transferVitality(env,vitals,progress,knowledge,writing) {
+    const types=env.extensionTypes?.groups;
     for (const species of types ? [...enums.monster,...types.monster] : enums.monster) {
         const vital = vitals[species.cIndex];
         const entry = writing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key]={});
         scalars(vital,entry,'born died ?seenClose ?photographed',writing);
         if (writing) {
             if (species.baseIndex != null && entry.genocided) invalidState('genocide of '+species.key);
-            const geno = environment.ctypes.getField('struct permonst',environment.speciesAddress(species.cIndex),'geno','unsigned short');
+            const geno = env.ctypes.getField('struct permonst',env.speciesAddress(species.cIndex),'geno','unsigned short');
             vital.mvflags = (geno&16)|(entry.extinct?1:0)|(entry.genocided?18:0)|(knowledge.eggKnowledge?.[species.key]?8:0);
         }
         else {
@@ -64,11 +72,11 @@ function fruitSpelling(name,original,raw,reject=invalidState) {
     return bytes;
 }
 
-export function transferWorld(environment, saved, extensions) {
-    const { ctypes, memory, requireGlobal } = environment;
-    const views = environment.views;
+export function transferWorld(env, saved, extensions) {
+    const { ctypes, memory, requireGlobal } = env;
+    const views = env.views;
     const writing = saved !== undefined;
-    const global = environment.globals;
+    const global = env.globals;
     const world = saved ?? {
         knowledge: { objectTypeKnowledge:{}, objectDiscoveries:[], eggKnowledge:{}, levelOverview:{} },
         progress: { artifacts:{}, monsterVitality:{}, quest:{} },
@@ -96,7 +104,7 @@ export function transferWorld(environment, saved, extensions) {
     const row = (type, base, index) => views.record(type, base + ctypes.size(type)*index);
     const svd = global.svd, svm = global.svm;
     const objects = requireGlobal('objects');
-    const types=environment.extensionTypes?.groups;
+    const types=env.extensionTypes?.groups;
     const allObjects=types ? [...objectSlots,...types.object] : objectSlots;
     for (const slot of allObjects) {
         const obj = row('struct objclass', objects, slot.cIndex);
@@ -109,7 +117,7 @@ export function transferWorld(environment, saved, extensions) {
         if (writing) {
             const source = overlay.descriptionSource;
             if (slot.baseIndex != null) {
-                const {material} = environment.extensions.installed.type('object',slot.key);
+                const {material} = env.extensions.installed.type('object',slot.key);
                 if (overlay.generationProbability !== 0 || source != null || overlay.unidentifiedDescription != null
                     || (material != null && overlay.material !== material)
                     || (slot.class === 'wand' && !['non-directional','none'].includes(overlay.directionBehavior)))
@@ -167,10 +175,10 @@ export function transferWorld(environment, saved, extensions) {
     if (writing) {
         const starts = global.svb.bases;
         for(let i=0;i<bases.length;i++)starts[i]=bases[i];
-        environment.invoke('init_oclass_probs');
+        env.invoke('init_oclass_probs');
     }
     transferDiscoveries(knowledge.objectDiscoveries,svd.disco,writing);
-    transferVitality(environment,svm.mvitals,progress,knowledge,writing);
+    transferVitality(env,svm.mvitals,progress,knowledge,writing);
     const origins='?gift ?wish ?named viaDip:?viadip levelDefined:?lvldef ?bones randomlyGenerated:?rndm';
     const artifactFlags='?exists ?found '+origins, originKeys=scalarFields(origins).map(([key])=>key);
     const artifacts=types ? [...enums.artifact,...types.artifact] : enums.artifact;
@@ -184,7 +192,7 @@ export function transferWorld(environment, saved, extensions) {
     const discovery=views.array('short',requireGlobal('artidisco'),artifacts.length);
     if(writing && !distinct(progress.artifactDiscoveryOrder??[])) invalidState('artifact discovery order');
     transferSlots(writing,discovery,progress,'artifactDiscoveryOrder',
-        key=>typeIndex(environment,'artifact',key), id=>typeKey(environment,'artifact',id));
+        key=>typeIndex(env,'artifact',key), id=>typeKey(env,'artifact',id));
     const killer=global.svk.killer, formats=defs.delayedKiller.properties.format.enum;
     function transferKiller(raw, entry, key) {
         if (writing) {
@@ -195,7 +203,7 @@ export function transferWorld(environment, saved, extensions) {
     }
     if (writing) transferKiller(killer,progress.immediateKiller,'immediate');
     else if (killer.name[0]) progress.immediateKiller=transferKiller(killer,undefined,'immediate');
-    transferList(environment,writing,killer,'next','struct kinfo',progress,'delayedKillers',(raw,entry,index)=>{
+    transferList(env,writing,killer,'next','struct kinfo',progress,'delayedKillers',(raw,entry,index)=>{
         if (writing) {
             transferKiller(raw,entry,index);
             raw.id=enumIndex('property',entry.property);
@@ -205,7 +213,7 @@ export function transferWorld(environment, saved, extensions) {
     const oracles=global.svo, oracleState=global.go;
     const oracleCount=writing?(progress.remainingOracles?.length??0):Number(oracles.oracle_cnt);
     if (oracleCount && (writing || oracleState.oracle_flg>=0)) {
-        const lines=new TextDecoder().decode(environment.filesystem.readFile('/nethack/oracles')).split('\n');
+        const lines=new TextDecoder().decode(env.filesystem.readFile('/nethack/oracles')).split('\n');
         const offsets=lines.slice(2,2+Number(lines[1])).map(line=>BigInt(parseInt(line,16)));
         const keys=offsets.map((_,i)=>i?'oracle '+i:'scornful oracle');
         if (writing) {
@@ -221,23 +229,18 @@ export function transferWorld(environment, saved, extensions) {
         oracles.oracle_loc=oracles.oracle_cnt=oracleState.oracle_flg=0;
     }
     const q=global.svq.quest_status;
-    scalars(q,progress.quest,`firstHomeReached:?first_start ?metLeader leaderAngry:?pissed_off questAssigned:?got_quest
-        leaderKilled:?killed_leader firstLocateReached:?first_locate metIntermediary:?met_intermed
-        finalQuestAssigned:?got_final ?metNemesis nemesisKilled:?killed_nemesis
-        fightingNemesis:?in_battle cheatingDetected:?cheater ?touchedArtifact
-        ?offeredArtifact receivedThanks:?got_thanks leaderDead:?leader_is_dead
-        readinessRejections:not_ready goalVisits:made_goal
+    scalars(q,progress.quest,questFields + ` readinessRejections:not_ready goalVisits:made_goal
         leaderGender:ldrgend:gender nemesisGender:nemgend:gender deityGender:godgend:gender`,writing);
     if(writing) q.leader_m_id=Number(progress.quest.leader?.split(':')[1]??0);
     else if(q.leader_m_id)progress.quest.leader='monster:'+q.leader_m_id;
     const tune=global.svt.tune;
     if(writing)storeText(tune,progress.castleTune); else progress.castleTune=text(tune);
-    const gf=global.gf, preferred=text(global.svp.pl_fruit), configured=environment.configuredFruit;
+    const gf=global.gf, preferred=text(global.svp.pl_fruit), configured=env.configuredFruit;
     const launchNames=new Map();
     if(writing){
         for(let p=gf.ffruit;p;p=p.nextf)launchNames.set(p.fid,text(p.fname));
     }else portableName(snap.fruitBytes,'preferred',preferred,configured?.bytes);
-    transferList(environment,writing,gf,'ffruit','struct fruit',overlays,'fruits',(p,fruit)=>{
+    transferList(env,writing,gf,'ffruit','struct fruit',overlays,'fruits',(p,fruit)=>{
         if(writing){
             p.fid=Number(fruit.id.slice(6));
             const original=fruit.id===saved.commandContext.currentFruit?preferred:launchNames.get(p.fid);
@@ -253,7 +256,7 @@ export function transferWorld(environment, saved, extensions) {
     const dungeonFields=`entryLevelNumber:entry_lev reachedLevelNumber:dunlev_ureached levelCount:num_dunlevs
         ledgerStart depthStart`;
     const dungeonFlags='?hellish ?mazeLike ?rogueLike ?unconnected';
-    const names = environment.dungeonKeys ?? [];
+    const names = env.dungeonKeys ?? [];
     if(writing) count.n_dgns=names.length;
     for(let i=0;i<count.n_dgns;i++){
         const d=svd.dungeons[i], wire=writing ? dungeon.dungeons[names[i]] : {};
@@ -263,12 +266,12 @@ export function transferWorld(environment, saved, extensions) {
         }
         if(writing)d.boneid=bonesByte(wire.bonesKey); else wire.bonesKey=readChar(d.boneid);
         if(!writing){
-            if(!environment.dungeonKeys)names.push(wire.displayName);
+            if(!env.dungeonKeys)names.push(wire.displayName);
             dungeon.dungeons[names[i]]=wire;
         }
         const themes=global.gl.luathemes[i];
         if(themes) {
-            const align=environment.peekLuaGlobal(themes,'align');
+            const align=env.peekLuaGlobal(themes,'align');
             if(!align?.rawset)invalidState('themed room alignment table');
             const names={law:'lawful',neutral:'neutral',chaos:'chaotic'};
             if(writing){
@@ -282,7 +285,7 @@ export function transferWorld(environment, saved, extensions) {
     }
     // Imports need addresses before assigning anchors. Exports need the complete overview.
     function transferLedgers(){
-        const current=writing ? world.hero.level : levelId(environment);
+        const current=writing ? world.hero.level : levelId(env);
         const generated=dungeon.generatedLevels, info=global.svl.level_info;
         for(const [i,name] of names.entries()){
             const {ledgerStart,levelCount,depthStart}=dungeon.dungeons[name];
@@ -290,7 +293,7 @@ export function transferWorld(environment, saved, extensions) {
                 const ledger=ledgerStart+n, id='level:'+ledger, item=info[ledger];
                 if(writing){
                     const level=generated[id];
-                    environment.levelAddresses.set(id,[i,n]);
+                    env.levelAddresses.set(id,[i,n]);
                     item.flags=(level?.visited?1:0)|(level?.partExists && id!==current?4:0);
                 }else if(item.flags&5 || id===current || knowledge.levelOverview[id]){
                     const wire=generated[id]={level:id,address:{levelId:id,ledger,dungeon:name,depth:depthStart+n-1}};
@@ -303,7 +306,7 @@ export function transferWorld(environment, saved, extensions) {
         }
     }
     if(writing){
-        environment.levelAddresses=new Map();
+        env.levelAddresses=new Map();
         transferLedgers();
     }else dungeon.mainDungeon=names[0];
     for(const name of ['tower','mines','sokoban','quest','tutorial']){
@@ -319,12 +322,12 @@ export function transferWorld(environment, saved, extensions) {
         fakeWizardPortal:portal sanctum earthPlane:earth waterPlane:water firePlane:fire airPlane:air
         astralPlane:astral questHome:qstart questLocate:qlocate questGoal:nemesis knox minesEnd:mineend sokobanEnd:sokoend`;
     for(const [key,field] of scalarFields(anchors))
-        transferLevel(environment,topology['d_'+field+'_level'],dungeon.levelAnchors,key,writing);
+        transferLevel(env,topology['d_'+field+'_level'],dungeon.levelAnchors,key,writing);
     const inv=global.svi.inv_pos;
     if(writing)[inv.x,inv.y]=dungeon.invocationPosition??[0,0];
     else if(inv.x||inv.y)dungeon.invocationPosition=[inv.x,inv.y];
     // Initialize mkmaze's file statics before installing the saved traversal bit.
-    if(writing)environment.invoke('is_exclusion_zone', 0,-1,-1);
+    if(writing)env.invoke('is_exclusion_zone', 0,-1,-1);
     const bubble=requireGlobal('mkmaze.up');
     if(writing)memory.HEAPU8[bubble]=Number(dungeon.planeBubbleTraversal==='forward');
     else dungeon.planeBubbleTraversal=memory.HEAPU8[bubble]?'forward':'reverse';
@@ -354,16 +357,16 @@ export function transferWorld(environment, saved, extensions) {
                         loc.dlevel=svd.dungeons[knox.dnum].depth_start+knox.dlevel-svd.dungeons[0].depth_start;
                     }
                 }
-                else transferLevel(environment,loc,wire[key],'level',true);
-            }else wire[key]=loc.dnum>=names.length?{kind:'unplaced'}:{kind:'level',level:levelId(environment,loc)};
+                else transferLevel(env,loc,wire[key],'level',true);
+            }else wire[key]=loc.dnum>=names.length?{kind:'unplaced'}:{kind:'level',level:levelId(env,loc)};
         }
         if(!writing){dungeon.branches[id]=wire;dungeon.branchOrder.push(id);}
     });
-    const installed=environment.extensions?.installed;
+    const installed=env.extensions?.installed;
     chain(global.svs,'sp_levchn','struct s_level',dungeon.specialLevelOrder,(level,index)=>{
         const id=writing?index:'special:'+index;
         const wire=writing?dungeon.specialLevels[id]:{flags:{}};
-        transferLevel(environment,level.dlevel,wire,'level',writing);
+        transferLevel(env,level.dlevel,wire,'level',writing);
         if(writing){
             let key=wire.key;
             if(key.length===15 && level.dlevel.dnum===topology.d_sokoban_dnum && installed?.levelPrototypes.size){
@@ -386,22 +389,16 @@ export function transferWorld(environment, saved, extensions) {
         if(!writing){dungeon.specialLevels[id]=wire;dungeon.specialLevelOrder.push(id);}
     });
 
-    const featureFields=`altars:naltar fountains:nfount graves:ngrave ice lava shops:nshop sinks:nsink temples:ntemple
-        thrones:nthrone trees:ntree water`;
-    const memoryFlags=`notReachable:?notreachable forgotten:?forgot knownBones:?knownbones ?oracle
-        sokobanSolved:?sokosolved bigRoom:?bigroom ?castle castleTuneKnown:?castletune ?valley
-        sanctum:?msanctum ?ludios rogueLevel:?roguelevel ?questSummons ?questing
-        ?vibratingSquare`;
     const overviewOrder=Object.keys(knowledge.levelOverview ?? {}).sort((a,b)=>Number(a.slice(6))-Number(b.slice(6)));
     chain(svm,'mapseenchn','struct mapseen',overviewOrder,(item,index)=>{
-        const id=writing?index:levelId(environment,item.lev);
+        const id=writing?index:levelId(env,item.lev);
         const wire=writing?knowledge.levelOverview[id]:{level:id,features:{},flags:{}};
-        scalars(item.feat,wire.features,featureFields,writing);scalars(item.flags,wire.flags,memoryFlags,writing);
+        scalars(item.feat,wire.features,overviewFields,writing);scalars(item.flags,wire.flags,memoryFlags,writing);
         const altar=[null,'chaotic','neutral','lawful'];
         if(writing && saved.extensions?.[snap.overviewFallback]?.levels.includes(id))item.final_resting_place=0;
-        else transferCemetery(environment,writing,item,'final_resting_place',wire,'finalRestingPlaces',saved?.extensions??extensions,id);
+        else transferCemetery(env,writing,item,'final_resting_place',wire,'finalRestingPlaces',saved?.extensions??extensions,id);
         if(writing){
-            transferLevel(environment,item.lev,wire,'level',true);
+            transferLevel(env,item.lev,wire,'level',true);
             item.br=branchPointers.get(wire.knownBranch)??0;
         }else if(item.br)wire.knownBranch='branch:'+item.br.id;
         transferName(item,'custom',wire,'customName',snap.annotationBytes,id);
