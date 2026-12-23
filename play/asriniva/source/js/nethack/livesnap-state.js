@@ -227,7 +227,7 @@ export function writeRng(env, {core,display,boundaryReseeding}) {
         const {accumulator,lastResult,counter,remaining,memory,results} = stream;
         Object.assign(env.state('rnd').rnglist[i].rng_state, {
             a:word(accumulator), b:word(lastResult), c:word(counter), n:remaining,
-            m:memory.map(word), r:results.map(word), shared:false
+            m:memory.map(word), r:results.map(word)
         });
     }
 }

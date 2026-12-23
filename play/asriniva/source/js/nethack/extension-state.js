@@ -57,11 +57,13 @@ function validateMember(key, child, depth) {
 const admissions = new Set(['cmd_before','hero_step','hero_kick','hero_climb','pick_lock','monster_action',
     'monster_attack_hero','attack_monster','hero_attack_monster']);
 const handled = new Set(['chat','monster_lifesave']);
-const notifications = new Set(['hero_bump','pickup','monster_killed','level_leave','level_travel','end_turn']);
-const branchFields = new Set(['id','nativeRole','displayName','rulesName','conducts','direction','levels']);
-const levelFields = new Set(['id','displayName','completionState','waterNames','stashState','floatState','reflectionState','build']);
-const branchId = /^[a-z][a-z0-9-]{1,31}$/;
-const displayName = value => typeof value === 'string' && /^[ -~]{1,40}$/.test(value);
+const events = new Set([...admissions,...handled,'door_message','object_used','hero_bump','pickup','monster_killed','level_leave','level_travel','end_turn']);
+
+const fieldsOnly = (row, keys) => Object.keys(row).every(key => keys.includes(key));
+const branchId = id => typeof id === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(id);
+export function printable(value, max = 40, min = 1) {
+    return typeof value === 'string' && value.length >= min && value.length <= max && !/[^ -~]/.test(value);
+}
 
 function validWaterName(entry) {
     if (typeof entry?.name !== 'string' || !/^[a-z][a-z ]{0,29}$/.test(entry.name)) return false;
@@ -93,26 +95,25 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         if (checkpointValues.has(data)) store.data[id] = { ...data, [key]: value };
         else data[key] = value;
     }
-    const modules = [], objectTypes = [], monsterTypes = [], artifactTypes = [];
-    const owners = new Set(), segments = /^[a-z][a-z0-9_]{1,31}$/;
+    const modules = [], identities = { modules, objectTypes:[], monsterTypes:[], artifactTypes:[] };
+    const owners = new Set(), segment = id => typeof id === 'string' && /^[a-z][a-z0-9_]{1,31}$/.test(id);
     for (const [moduleIndex, { id, version, replaces }] of choices.entries()) {
         function fail(reason) { throw new TypeError(id + ': ' + reason); }
         const ns = namespaces.get(id);
         if (typeof ns?.install !== 'function') fail('missing install(api)');
         const namespace = ns.content?.namespace ?? null;
-        if (namespace !== null && (typeof namespace !== 'string' || !segments.test(namespace) || owners.has(namespace)))
+        if (namespace !== null && (!segment(namespace) || owners.has(namespace)))
             fail('invalid or duplicate namespace');
         if (namespace !== null) owners.add(namespace);
         modules.push({id, version, namespace});
-        for (const [kind, records] of [['objects',objectTypes],['monsters',monsterTypes],['artifacts',artifactTypes]]) {
-            const registry = types[kind.slice(0,-1)];
-            for (const type of ns.content?.[kind] ?? []) {
+        for (const [kind, registry] of Object.entries(types)) {
+            for (const type of ns.content?.[kind + 's'] ?? []) {
                 const key = 'mod:' + type.id;
                 const [prefix, name, extra] = typeof type.id === 'string' ? type.id.split(':') : [];
-                if (prefix !== namespace || !segments.test(name ?? '') || extra !== undefined || registry.has(key))
-                    fail('invalid or duplicate ' + kind + ' id ' + type.id);
+                if (prefix !== namespace || !segment(name) || extra !== undefined || registry.has(key))
+                    fail('invalid or duplicate ' + kind + 's id ' + type.id);
                 registry.set(key, {...type});
-                records.push({ key, ...(kind !== 'artifacts' && { like: type.like }) });
+                identities[kind + 'Types'].push({ key, ...(kind !== 'artifact' && { like: type.like }) });
             }
         }
         const definition = ns.definition;
@@ -121,14 +122,14 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         if (definition !== undefined) {
             const { nativeRole, direction, levels, conducts, rulesName } = definition ?? {};
             if (nativeRole !== 'sokoban' || direction !== 'up' || !Array.isArray(levels) || !levels.length || levels.length > 5
-                || Object.keys(definition).some(key => !branchFields.has(key))
-                || typeof definition.id !== 'string' || !branchId.test(definition.id)
-                || !displayName(definition.displayName) || (rulesName !== undefined && !displayName(rulesName)))
+                || !fieldsOnly(definition, ['id','nativeRole','displayName','rulesName','conducts','direction','levels'])
+                || !branchId(definition.id)
+                || !printable(definition.displayName) || (rulesName !== undefined && !printable(rulesName)))
                 fail('invalid Sokoban definition');
             const ids = new Set();
             const progressKeys = new Set();
             function registerKey(key, field, used = progressKeys) {
-                if (typeof key !== 'string' || !segments.test(key) || used.has(key))
+                if (!segment(key) || used.has(key))
                     fail('invalid or duplicate ' + field);
                 used.add(key);
             }
@@ -136,14 +137,15 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 if (!Array.isArray(conducts) || conducts.length > 4) fail('invalid conducts');
                 for (const conduct of conducts) {
                     registerKey(conduct?.state, 'conduct state');
-                    if (typeof conduct.text !== 'string' || !/^[ -~]{1,60}$/.test(conduct.text))
+                    if (!printable(conduct.text,60))
                         fail('invalid conduct text');
                 }
             }
             const stateKeys = {floatState:new Set(), reflectionState:new Set(), stashState:new Set()};
             for (const level of levels) {
-                if (Object.keys(level).some(key => !levelFields.has(key)) || typeof level.id !== 'string' || !branchId.test(level.id)
-                    || (level.displayName !== undefined && !displayName(level.displayName))
+                if (!fieldsOnly(level, ['id','displayName','completionState','waterNames','stashState','floatState','reflectionState','build'])
+                    || !branchId(level.id)
+                    || (level.displayName !== undefined && !printable(level.displayName))
                     || ids.has(level.id) || nativeLevels.has(level.id) || typeof level.build !== 'function')
                     fail('invalid level ' + level.id);
                 ids.add(level.id);
@@ -196,8 +198,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             },
             on(event, callback) {
                 observeState?.(id, 'on', event);
-                if (typeof callback !== 'function' || !(admissions.has(event) || notifications.has(event)
-                    || handled.has(event) || event === 'door_message' || event === 'object_used'))
+                if (typeof callback !== 'function' || !events.has(event))
                     fail('invalid event registration ' + event);
                 if (!hooks.has(event)) hooks.set(event, choices.map(() => []));
                 hooks.get(event)[moduleIndex].push(callback);
@@ -208,15 +209,13 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         if (ns.notices !== undefined) {
             if (!Array.isArray(ns.notices)) fail('invalid notices');
             for (const notice of ns.notices) {
-                if (typeof notice?.title !== 'string' || notice.title.length < 1 || notice.title.length > 60
-                    || /[^ -~]/.test(notice.title) || typeof notice.text !== 'string'
-                    || notice.text.split('\n').some(line => line.length > 79 || /[^ -~]/.test(line)))
+                if (!printable(notice?.title,60) || typeof notice.text !== 'string'
+                    || notice.text.split('\n').some(line => !printable(line,79,0)))
                     fail('invalid license notice');
                 notices.push({title: notice.title, text: notice.text});
             }
         }
     }
-    const identities = { modules, objectTypes, monsterTypes, artifactTypes };
     const serializeState = () => JSON.stringify({ ...identities, moduleState: store.data });
     return {
         serializeState,

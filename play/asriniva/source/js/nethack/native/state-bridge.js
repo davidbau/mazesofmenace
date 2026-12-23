@@ -46,3 +46,12 @@ export function nativeStateFor(moduleKey) {
  if(!state){state=new NativeStateBridge();state.records=new Map();state.functions=new Map();games.set(moduleKey,state);}
  return state;
 }
+
+// These counters live outside the native heap. Undo and LiveSnap need the same owners.
+export function messageTimers(env) {
+    return env.messageTimers ??= {
+        weapon:env.enableMthrowu().context,
+        siege:env.enableMonsterLifecycle().siegeMessageMove,
+        cannibal:env.lastCannibalismCheckMove
+    };
+}

@@ -120,16 +120,19 @@ export function extensionGame(env, scope = {}) {
     const actorAt = (x,y) => (u.ux===x && u.uy===y) || level.monsters[x][y];
     const occupied = (x,y) => actorAt(x,y) || level.objects[x][y];
     // An empty checkpoint must not reconstruct mirrors from the module's current state.
-    env.captureReflections = () => reflections.size ? structuredClone(reflections) : null;
-    function* mirrorRows(rows,width) {
-        if (!Array.isArray(rows)) throw TypeError('Invalid reflection list');
-        for (const row of rows) {
-            if (!Array.isArray(row) || row.length !== width) throw TypeError('Invalid reflection tuple');
-            yield [reflectionKey(...row),row];
+    // Only the backing glyph of each scalar tuple can change after a checkpoint.
+    const copyMirrors = rows => new Map(Array.from(rows, ([key,row]) => [key,row.slice()]));
+    env.captureReflections = () => reflections.size ? copyMirrors(reflections) : null;
+    function* mirrorRows(backing) {
+        const declared = backing === undefined;
+        for (const rows of declared ? levelState('reflectionState') : [backing]) {
+            if (declared && rows == null) continue;
+            if (!Array.isArray(rows) || (!declared && !rows.length)) throw TypeError('Invalid reflection backing');
+            for (const row of rows) {
+                if (!Array.isArray(row) || row.length !== (declared ? 4 : 5)) throw TypeError('Invalid reflection tuple');
+                yield [reflectionKey(...row),row];
+            }
         }
-    }
-    function* declaredReflections() {
-        for (const rows of levelState('reflectionState')) yield* mirrorRows(rows??[],4);
     }
     function reflectionKey(sx,sy,x,y) {
         if (!inMap(sx,sy) || !inMap(x,y)) throw TypeError('Invalid reflection coordinates');
@@ -139,27 +142,25 @@ export function extensionGame(env, scope = {}) {
     env.readReflectionBacking = () => {
         if (!reflections.size) return;
         const rows = new Map();
-        for (const [key,[sx,sy,x,y]] of declaredReflections()) {
-            const entry = reflections.get(key);
-            if (entry?.[0] === sx && entry[1] === sy && occupied(sx,sy) && usesMapMemory(x,y)
-                && entry[2] !== undefined && entry[2] !== level.locations[x][y].glyph)
-                rows.set(key, [sx,sy,x,y,glyphRecord(entry[2])]);
+        for (const [key,[sx,sy,x,y]] of mirrorRows()) {
+            const [a,b,glyph] = reflections.get(key) ?? [];
+            if (a === sx && b === sy && occupied(sx,sy) && usesMapMemory(x,y)
+                && glyph !== undefined && glyph !== level.locations[x][y].glyph)
+                rows.set(key, [sx,sy,x,y,glyphRecord(glyph)]);
         }
         if (rows.size) return [...rows.values()];
     };
     env.restoreReflections = (saved, backing) => {
-        if (saved) reflections = structuredClone(saved);
-        else reflections.clear();
+        reflections = saved ? copyMirrors(saved) : new Map();
         if (saved !== undefined) return;
-        for (const [key,[sx,sy,x,y]] of declaredReflections()) {
+        for (const [key,[sx,sy,x,y]] of mirrorRows()) {
             const underlying = !occupied(sx,sy) ? call('glyph_at',x,y)
                 : usesMapMemory(x,y) ? level.locations[x][y].glyph : undefined;
             reflections.set(key,[sx,sy,underlying]);
         }
         if (backing === undefined) return;
         const seen = new Set();
-        if (!backing?.length) throw TypeError('Invalid reflection backing');
-        for (const [key,[sx,sy,,,glyph]] of mirrorRows(backing,5)) {
+        for (const [key,[sx,sy,,,glyph]] of mirrorRows(backing)) {
             const entry = reflections.get(key);
             if (entry?.[0] !== sx || entry[1] !== sy
                 || seen.has(key) || !occupied(sx,sy) || entry[2] === undefined)
@@ -175,15 +176,15 @@ export function extensionGame(env, scope = {}) {
         const m = level.monsters[sx][sy], o = level.objects[sx][sy];
         const self=u.ux===sx && u.uy===sy;
         if (self || m) {
-            const flags=G.flags, polymorphed=u.umonnum!==u.umonster;
+            const mon=layouts.mon, flags=G.flags, polymorphed=u.umonnum!==u.umonster;
             const female=self?(polymorphed?u.mfemale:flags.female):m.female;
             let species;
-            if(env.extensionHeroSenses().hallucinating)species=env.services.rn2_on_display_rng(layouts.mon.NUMMONS);
+            if(env.extensionHeroSenses().hallucinating)species=env.services.rn2_on_display_rng(mon.NUMMONS);
             else {
                 species=self?(polymorphed||!flags.showrace?u.umonnum:G.gu.urace.mnum):m.mnum;
-                if(species>=layouts.mon.NUMMONS)species=env.extensionTypes?.find('monster',species)?.baseIndex ?? species;
+                if(species>=mon.NUMMONS)species=env.extensionTypes?.find('monster',species)?.baseIndex ?? species;
             }
-            return species+(female?layouts.mon.GLYPH_MON_FEM_OFF:layouts.mon.GLYPH_MON_MALE_OFF);
+            return species+(female?mon.GLYPH_MON_FEM_OFF:mon.GLYPH_MON_MALE_OFF);
         }
         if (o) return env.objectGlyph(Number(o));
     }
@@ -299,8 +300,7 @@ export function extensionGame(env, scope = {}) {
             return true;
         },
         unreflect(x,y) {
-            if (!inMap(x,y)) throw TypeError('Invalid reflection coordinates');
-            reflections.delete(y*80+x);
+            reflections.delete(reflectionKey(x,y,x,y));
             call('newsym',x,y);
             return true;
         },

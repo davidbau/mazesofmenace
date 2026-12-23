@@ -58,16 +58,14 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
     });
     const local=binding.services,keys=binding.layout,resolve=binding.resolve;
     const env=environment;
-    // Keep callbacks as methods for native state synchronization. The three
-    // exposed properties use live getters, including while a builder runs.
-    const forward=(key,source=key)=>{local[key]=(...args)=>env[source]?.(...args);};
-    const expose=key=>Object.defineProperty(local,key,{get:()=>env[key]});
+    // Resolve hooks on each access. A builder can install or replace them mid-game.
+    const expose=(key,source=key)=>Object.defineProperty(local,key,{get:()=>env[source]});
     if(name==='dothrow') {
         local.simpleonames = obj => env.resolve('simpleonames')(obj);
         local.moduleProjectileHit = mon => nativeState.extensionAttackMonster?.(mon,'projectile',false);
     }
     if(name==='detect') {
-        local.heroDisplayGlyph = () => env.heroDisplayGlyph();
+        expose('heroDisplayGlyph');
         local.beginObjectDetection = () => {
             if (!env.extensionTypes?.groups.object.length) return;
             const previous = env.detectedObjectTypes;
@@ -84,19 +82,19 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         };
     }
     if(name==='mkmaze') expose('selectTeleportSquare');
-    if(name==='invent' || name==='pickup') forward('corpseMenuNames');
+    if(name==='invent' || name==='pickup') expose('corpseMenuNames');
     if(name==='mkobj') {
         expose('builderInventoryMerge');
         local.extensionMonster = index => env.extensionTypes?.find('monster',index);
     }
     if(name==='pickup') {
-        forward('extensionObjectType');
-        forward('notifyPickup', 'extensionPickup');
-        forward('notifyContainer', 'extensionUseObject');
+        expose('extensionObjectType');
+        expose('notifyPickup', 'extensionPickup');
+        expose('notifyContainer', 'extensionUseObject');
     }
     if(name==='sp_lev') {
         local.extensionTypeIndex=(group,p)=>p&&env.extensionTypes?.find(group,env.memory.readString(p))?.cIndex;
-        forward('builderEntity');
+        expose('builderEntity');
         // Ported callbacks use the current C scope after the builder returns.
         // Native callbacks already close over their own env.
         local.deferBuilderClose = function (close, ...args) {
@@ -104,7 +102,7 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
             return env.deferBuilderClose?.(close, ...args);
         };
     }
-    if(['display','pickup','shk','invent','dothrow'].includes(name))local.objectGlyph = obj => env.objectGlyph(obj);
+    if(['display','pickup','shk','invent','dothrow'].includes(name))expose('objectGlyph');
     if (name === 'shk') {
         local.glyphInfoSize = ctypes.size('struct glyphinfo');
         local.map_glyphinfo = (...args) => env.resolve('map_glyphinfo')(...args);
@@ -115,14 +113,15 @@ export function enableAddressPort(environment,name,{only,definition:providedDefi
         env.heroDisplayGlyph = () => initializeDisplay(local).heroDisplayGlyph();
         local.isVaultGuard = mon => ctypes.getField('struct monst', env.address(mon), 'isgd', 'unsigned int');
         expose('extensionReflection');
-        forward('refreshReflections');
+        expose('refreshReflections');
         if(env.extensionTableLengths.has(env.requireGlobal('mons')))local.extensionMonsterColor=(x,y,glyphIndex)=>
             env.extensionTypes?.monsterColor(x,y,glyphIndex);
     }
     if(nativeMode&&name==='display')local.nativeEnvironment=environment;
     if(nativeMode&&name==='display')connectNativeDisplayWindows(environment,local,schema);
     if(nativeMode&&name==='dungeon')connectNativeDungeonWindows(environment,local,schema);
-    local.nativeFieldPlans=compileNativeFieldPlans(environment,schema,ctypes);
+    // The portable bridges use the measured read/write transport directly.
+    if(nativeMode)local.nativeFieldPlans=compileNativeFieldPlans(environment,schema,ctypes);
     if(nativeMode)local.nativeAddressRngCaller=(provider,file,line,caller)=>recordNativeRngCaller(provider===local?services:provider,file,line,caller);
     if(nativeMode){local.nativeFixedProvider=true;local.nativeOwner=nativeState;local.nativeModuleName=name;local.stackSave=()=>nativeState.depth?undefined:transport.stackSave();local.stackRestore=saved=>{if(saved!==undefined)transport.stackRestore(saved);};}
     const execution={ready:false,namespace:null,context:null,scope:null};

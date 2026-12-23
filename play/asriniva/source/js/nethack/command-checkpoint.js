@@ -1,36 +1,42 @@
 // One private command start. Portable saves and undo history have separate lifetimes.
-import { nativeStateFor } from './native/state-bridge.js';
+import { nativeStateFor, messageTimers } from './native/state-bridge.js';
 
 import { wishState } from './zap.js';
 import { captureMapDescriptions } from './map-descriptions.js';
 
 // Keep untouched spans together. Bisect changed spans at 384-byte boundaries.
-function captureHeapRange(memory, start, end, previous) {
+function captureHeapRange(memory, start, end, previous = []) {
+    // The heap only grows between restores. Restoring also reinstalls its page lists.
+    if (start === end) return previous;
     // Every prior span contributes at least one page. Splits and new bytes append more.
-    const pages = Array(previous?.length ?? 0), heap = memory.HEAPU8;
+    const pages = Array(previous.length), heap = memory.HEAPU8;
     let i = 0;
     function capture(page) {
         const n = page.length;
-        if (memory.matches(start, page)) pages[i++] = page;
-        else if (n <= 384) pages[i++] = heap.slice(start, start + n);
-        else {
-            const mid = Math.ceil(n / 768) * 384;
-            capture(page.subarray(0, mid));
-            return capture(page.subarray(mid));
+        if (!memory.matches(start, page)) {
+            if (n > 384) {
+                const mid = Math.ceil(n / 768) * 384;
+                capture(page.subarray(0, mid));
+                return capture(page.subarray(mid));
+            }
+            page = heap.slice(start, start + n);
         }
+        pages[i++] = page;
         start += n;
     }
-    previous?.forEach(capture);
+    previous.forEach(capture);
     if (start < end) pages[i] = heap.slice(start, end);
     return pages;
 }
 
-function copyRngState(state) {
-    const rnglist = state.rnglist.map(stream => {
-        stream.rng_state.shared = true;
-        return {...stream, rng_state:{...stream.rng_state}};
-    });
-    return {...state, rnglist};
+// Only checkpoints can share unchanged words. Live draws refill arrays in place,
+// so a restore deliberately supplies no prior state and gets fresh arrays.
+function copyRngState(state, prior) {
+    return {...state, rnglist:state.rnglist.map((stream, i) => {
+        const current = stream.rng_state, last = prior?.rnglist[i].rng_state;
+        return {...stream, rng_state:{...current,
+            m:snapshot(current.m, last?.m), r:snapshot(current.r, last?.r)}};
+    })};
 }
 
 function trackAllocations(memory, live) {
@@ -54,14 +60,21 @@ function trackAllocations(memory, live) {
 }
 
 // Mutable containers need a fresh copy on every restore. Other fields retain identity.
-function field(object, key, copy) {
+const identity = value => value;
+function field(object, key, copy = identity) {
     const saved = copy(object[key]);
     return () => { object[key] = copy(saved); };
 }
-function save(object, ...keys) {
-    const saved = keys.length ? {} : {...object};
-    for (const key of keys) saved[key] = object[key];
-    return Object.assign.bind(null, object, saved);
+
+// Only the append-only chronicle can identify its prefix by the final entry.
+// Preserve holes in message and wish rings even when the value is undefined.
+function snapshot(array, prior, chronicle) {
+    if (array.length !== prior?.length) return array.slice();
+    for (let i = array.length - 1; i >= 0; i--) {
+        if (array[i] !== prior[i] || (i in array) !== (i in prior)) return array.slice();
+        if (chronicle) break;
+    }
+    return prior;
 }
 
 export function captureCommand(program) {
@@ -75,20 +88,21 @@ export function captureCommand(program) {
     const readCount = luaReads.length, lastRead = luaReads.at(-1);
     const restoreExtension = env.extensions?.captureCommand?.();
     const owner = nativeStateFor(env), wishes = wishState(env), cursor = wishes.wish_history_idx;
+    const timers = messageTimers(env);
     const { movement, turn, worms } = program.commandState;
     // Movement owns a mutable coordinate pair. Save its fields as well as the reference.
     const resets = [env.capitalizedMonsterNames, owner.plineState, movement, movement.spotloc, turn, env.state('rect')]
-        .map(state => state && save(state));
+        .map(state => state && Object.assign.bind(null, state, {...state}));
     resets.push(
         field(owner.repeatCommands, 'entries', entries => entries?.slice() ?? null),
-        save(owner.toplHistory, 'pending'),
+        field(owner.toplHistory, 'pending'),
         field(env, 'commandBindingChanges', changes => changes?.size ? new Map(changes) : undefined),
         env.restoreLevels ??= env.captureLevels?.(),
-        save(env.enableMthrowu().context, 'do_not_annoy'),
-        save(env.enableMonsterLifecycle().siegeMessageMove, 'value'),
-        save(env.lastCannibalismCheckMove, 'value'),
-        save(env.libc, 'errno'),
-        save(env, 'engravingStylusAllocation', 'viewClouds', 'savedMealHunger', 'customGlyphPreferences'),
+        field(timers.weapon, 'do_not_annoy'),
+        field(timers.siege, 'value'),
+        field(timers.cannibal, 'value'),
+        field(env.libc, 'errno'),
+        ...['engravingStylusAllocation', 'viewClouds', 'savedMealHunger', 'customGlyphPreferences'].map(key => field(env, key)),
         env.captureRegexHandles(), env.captureGetpos(), env.captureHiliteMenu(),
         restoreExtension && captureMapDescriptions(env), restoreExtension
     );
@@ -97,24 +111,15 @@ export function captureCommand(program) {
     const last = memory.commandPages;
     const before = captureHeapRange(memory, 0, arena.base, last?.before);
     const after = captureHeapRange(memory, tail, end, last?.after);
-    const previous = memory.allocationLog;
-    const { live } = previous && !previous.added.size && !previous.resized.size
-        ? previous : trackAllocations(memory);
-    const rng = env.state('rnd'), randomState = copyRngState(rng);
-    // pline appends a fresh object per event. A shared event identifies its whole
-    // prefix, even after branching. Worm slots can change independently.
+    const log = memory.allocationLog;
+    const { live } = log && !log.added.size && !log.resized.size ? log : trackAllocations(memory);
+    const rng = env.state('rnd'), randomState = copyRngState(rng, last?.randomState);
     const arrays = [owner.chronicle, worms.wheads, worms.wtails, worms.growtimeValues, wishes.wish_history.table, owner.toplHistory.moves];
-    const copies = arrays.map((array, i) => {
-        const prior = last?.copies[i];
-        if (prior?.length !== array.length || (!i && array.at(-1) !== prior.at(-1))) return array.slice();
-        // Message and wish rings can wrap to the same cursor with changed slots.
-        if (i) for (let j = 0; j < array.length; j++) {
-            if (array[j] !== prior[j] || (j in array) !== (j in prior)) return array.slice();
-        }
-        return prior;
-    });
-    // The allocator replaces split and merged ranges while command pages exist.
-    const pages = memory.commandPages = { before, after, copies, free:memory.available.slice(), base:live[0] };
+    // Splits and merges replace range objects. Only saved lists share storage.
+    const pages = memory.commandPages = {
+        before, after, randomState, base:live[0], free:snapshot(memory.available, last?.free),
+        copies:arrays.map((array, i) => snapshot(array, last?.copies[i], !i))
+    };
     const restoreStack = env.transport.captureStackChunks();
     resets.push(program.stdio.commandCheckpoint());
     // A later branch can replace the log with different bytes of the same length.
@@ -128,12 +133,11 @@ export function captureCommand(program) {
         if (arena.overflow !== overflow || fs.currentPath !== cwd
             || (rc && rc !== env.undoOptionsFile)
             || streams.some(([fd, stream]) => descriptors.get(fd) !== stream)) return false;
-        let readFd;
+        let extra;
         if (streams.length !== descriptors.size) {
             if (!discardReadFile || descriptors.size !== streams.length + 1) return false;
-            const [fd, stream] = descriptors.entries().find(([fd]) => !streams.some(([key]) => key === fd));
-            if (stream.node.type !== 'file' || (stream.flags & 3) !== 0) return false;
-            readFd = fd;
+            extra = descriptors.entries().find(([fd]) => !streams.some(([key]) => key === fd));
+            if (extra[1].node.type !== 'file' || (extra[1].flags & 3)) return false;
         }
         // Each read retains its own prefix. Validate recreated reads before
         // changing the stack, stopping at the first shared node.
@@ -144,7 +148,7 @@ export function captureCommand(program) {
             (pending ??= []).push(read);
         }
         if (!restoreStack()) return false;
-        if (readFd !== undefined) fs.close(readFd);
+        if (extra) fs.close(extra[0]);
         while (luaReads.length > readCount) luaReads.pop().restore();
         while (pending?.length) {
             const read = pending.pop();
@@ -153,12 +157,13 @@ export function captureCommand(program) {
         }
         const heap = memory.HEAPU8;
         // Leave the fixed literal arena between the two ranges intact.
+        let at = 0;
         for (const range of [before, after]) {
-            let at = range === before ? 0 : tail;
             for (const page of range) {
                 heap.set(page, at);
                 at += page.length;
             }
+            at = tail;
         }
         memory.commandPages = pages;
         heap.fill(0, end, memory.end);
@@ -190,7 +195,7 @@ export function captureCommand(program) {
         Object.assign(rng, copyRngState(randomState));
         wishes.wish_history_idx = cursor;
         arrays.forEach((array, i) => {
-            const saved = copies[i];
+            const saved = pages.copies[i];
             if (Array.isArray(array)) array.length = saved.length;
             for (let j = saved.length - 1; j >= 0; j--) {
                 if (!i && array[j] === saved[j]) break;

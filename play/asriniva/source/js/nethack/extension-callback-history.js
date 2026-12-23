@@ -18,15 +18,17 @@ const queries = new Set([...squareQueries, 'hero', 'moves', 'monsters', 'monster
 
 const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
 
+const {stringify} = JSON;
+
 // Preserve simple results directly. JSON quotes distinguish strings from
 // serialized records and arrays when comparing saved module state.
 const scalar = v => v == null || typeof v === 'boolean' || integer(v);
-const jsonKey = value => scalar(value) ? value : JSON.stringify(value);
+const jsonKey = value => scalar(value) ? value : stringify(value);
 
 // Encode only plain data. Bare undefined cannot collide with a quoted
 // string or with a missing field. Never invoke accessors to form a key.
 function encode(value, depth) {
-    if (scalar(value) || typeof value === 'string') return JSON.stringify(value) ?? 'undefined';
+    if (scalar(value) || typeof value === 'string') return stringify(value) ?? 'undefined';
     if (!depth || typeof value !== 'object') return;
     const array = Array.isArray(value);
     if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return;
@@ -39,7 +41,7 @@ function encode(value, depth) {
         if (!field.enumerable || !('value' in field)) return;
         const text = encode(field.value, depth - 1);
         if (text === undefined) return;
-        parts.push(array ? text : JSON.stringify(key) + ':' + text);
+        parts.push(array ? text : stringify(key) + ':' + text);
     }
     return array ? '[' + parts + ']' : '{' + parts + '}';
 }
@@ -55,16 +57,17 @@ export function callbackArguments(args, depth) {
     if (depth === null) return;
     if (!args.length) return '';
     // Builders have already validated and normalized their operations.
-    if (depth === undefined) return JSON.stringify(args);
+    if (depth === undefined) return stringify(args);
     if (args.length === 2) {
-        const x = args[0], y = args[1];
+        const [x, y] = args;
         if (integer(x) && x >= 0 && x < 80 && integer(y) && y >= 0 && y < 21)
             return y * 80 + x;
     }
-    const parts = args.map(v => encode(v, depth));
-    if (!parts.includes(undefined)) return '[' + parts + ']';
+    // The outer list consumes one level before the method-specific depth.
+    return encode(args, depth + 1);
 }
 
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 const copyTile = view => ({...view, flags:{...view.flags}});
 
 // Hero fields are scalars except for the array of flat item views.
@@ -77,66 +80,76 @@ export function copyHero(view) {
 // a fresh installation can reconstruct those variables without running NetHack.
 export function createCallbackHistory() {
     const dictionary = () => Object.create(null);
-    let bytes = 0, active, paused, previous = dictionary(), samples = dictionary();
+    let pool = [], bytes = 0, active, paused, previous = dictionary(), samples = dictionary();
     const limit = 4 * 1024 * 1024;
     function charge(size) {
         if ((bytes += size) <= limit) return true;
-        previous = samples = undefined;
+        pool = previous = samples = undefined;
         discard();
     }
     function shareScan({key, callback}) {
-        const {calls} = callback, size = calls.length * 8;
-        if (calls.length < 16 || typeof key !== 'string') return size;
+        const {calls} = callback, n = calls.length;
+        if (n < 16 || typeof key !== 'string') return n * 8;
         const scans = samples[key] ??= [];
-        const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
         nextScan: for (const {sample, variants} of scans) {
             if (same(calls, sample)) {
                 callback.calls = sample;
                 return 0;
             }
             // Positions are scratch hints. Other samples may share these calls.
-            for (let i = sample.length; i--;) sample[i].position = i;
-            // Positive ends copy aligned calls. Negative ends carry a following offset
-            // for shifted runs, such as a scan interrupted by a conditional query.
+            for (let i = sample.length; i--;) pool[sample[i]].position = i;
+            // Nonnegative slots are direct calls. A negative exclusive end
+            // and an offset copy a run from the shared scan.
             const changes = [];
             let offset = 0;
-            for (let i = 0; i < calls.length;) {
-                const call = calls[i];
-                if (call !== sample[i + offset] && sample[call.position] === call)
-                    offset = call.position - i;
+            for (let i = 0; i < n;) {
+                const call = calls[i], at = pool[call].position;
+                if (call !== sample[i + offset] && sample[at] === call)
+                    offset = at - i;
                 const start = i;
-                while (i < calls.length && calls[i] === sample[i + offset]) i++;
-                if (i === start) changes.push(calls[i++]);
-                else if (offset) changes.push(-i, offset);
-                else changes.push(i);
-                if (changes.length > calls.length / 4) continue nextScan;
+                while (i < n && calls[i] === sample[i + offset]) i++;
+                // A single matching query costs less than a shifted run.
+                if (i <= start + 1) {
+                    changes.push(call);
+                    i = start + 1;
+                }
+                else changes.push(-i, offset);
+                if (changes.length > n / 2) continue nextScan;
             }
             callback.shared = sample;
             // Offsets are relative to this sample. Never share them across samples.
             const prior = variants.find(v => same(changes, v));
-            callback.calls = prior ?? changes;
+            callback.calls = prior ?? Int32Array.from(changes);
             if (prior) return 40;
             // Bound lookup time even for scans that change every turn. An evicted
             // list stays valid for callbacks already referring to it.
-            if (variants.push(changes) > 128) variants.shift();
-            return changes.length * 8 + 48; // Include the reference in variants.
+            if (variants.push(callback.calls) > 128) variants.shift();
+            return callback.calls.byteLength + 224; // Include the reference in variants.
         }
-        if (scans.unshift({sample:calls, variants:[]}) > 16) scans.pop();
-        return size + 80 + (scans.length === 1 ? 256 + 2 * key.length : 0);
+        // At least 120 bytes per distinct call bounds every ID below 35,000.
+        callback.calls = Uint16Array.from(calls);
+        if (scans.unshift({sample:callback.calls, variants:[]}) > 16) scans.pop();
+        return callback.calls.byteLength + 256 + (scans[1] ? 0 : 256 + 2 * key.length);
     }
     function discard() {
         delete active?.callback;
-        active = undefined;
-        paused = false;
+        active = paused = undefined;
     }
     return {
         // Keep reusable map scans until the discarded charge exceeds free space.
         // Redo can also return to a larger prefix after a cache reset.
-        resumeBudget(prior) {
+        resumeBudget(journal) {
             if (active) return;
-            const retained = prior?.callback.bytes ?? 0;
+            const prior = journal.at(-1)?.callback, retained = prior?.bytes ?? 0;
             if (retained <= bytes && bytes - retained <= limit - bytes) return;
+            // A saved prefix must not pin calls from a discarded branch.
+            // Redo entries outside this journal still need the original table.
+            if (prior && prior.used < prior.pool.length) {
+                const prefix = prior.pool.slice(0, prior.used);
+                for (const {callback} of journal) if (callback?.pool === prior.pool) callback.pool = prefix;
+            }
             bytes = retained;
+            pool = [];
             previous = dictionary();
             samples = dictionary();
         },
@@ -144,18 +157,18 @@ export function createCallbackHistory() {
             if (active) return discard();
             if (entry.callback === false || bytes > limit) return;
             let size;
-            try { size = typeof payload === 'string' ? payload.length : JSON.stringify(payload)?.length ?? 0; }
+            try { size = typeof payload === 'string' ? payload.length : stringify(payload)?.length ?? 0; }
             catch { return; }
-            if (charge(96 + 2 * size)) {
-                entry.callback = {payload: structuredClone(payload), calls: []};
+            if (charge(112 + 2 * size)) {
+                entry.callback = {pool, payload: structuredClone(payload), calls: []};
                 active = entry;
             }
         },
         end(entry) {
             if (active === entry && charge(shareScan(entry))) {
                 entry.callback.bytes = bytes;
-                active = undefined;
-                paused = false;
+                entry.callback.used = pool.length;
+                active = paused = undefined;
             }
         },
         pause() { paused = !!active; },
@@ -175,12 +188,12 @@ export function createCallbackHistory() {
                 // Floor scans usually return an empty array. Its wire form is constant.
                 if (tile || method === 'get' || method === 'set') text = jsonKey(value);
                 else if (method === 'hero') {
-                    inventory = JSON.stringify(value.inventory);
-                    text = JSON.stringify({...value, inventory:null});
+                    inventory = stringify(value.inventory);
+                    text = stringify({...value, inventory:null});
                 } else if (Array.isArray(value) && !value.length) text = '[]';
                 else if (!scalar(value)) {
                     // For other host results, abort recording if JSON would change a field.
-                    text = JSON.stringify(value, (name, field) => {
+                    text = stringify(value, (name, field) => {
                         if (field === undefined || typeof field === 'number'
                             && (!Number.isFinite(field) || Object.is(field, -0))) throw new TypeError();
                         return field;
@@ -192,41 +205,43 @@ export function createCallbackHistory() {
                 const index = inventory ? key + text : scan ? key : text;
                 const table = (previous[id] ??= dictionary())[method] ??= dictionary();
                 const bucket = table[group] ??= new Map();
-                let call = bucket.get(index);
-                if (!call || call.promised !== promised) {
+                let slot = bucket.get(index);
+                if (slot === undefined || pool[slot].promised !== promised) {
                     const pack = !inventory ? 0 : bucket.size ? 256
                         : inventory.length * 2 + (1 + value.inventory.length) * 256;
                     // A scan bucket shares the owner, method and answer across coordinates.
-                    if (!charge(pack + (bucket.size ? 112 : tile ? 824 : 312)
+                    if (!charge(pack + (bucket.size ? 120 : tile ? 832 : 320)
                         + 2 * ((key.length ?? 0) + (scan && bucket.size ? 0 : id.length + method.length + (text?.length ?? 0))))) return;
                     if (scan) text = bucket.answer ??= tile ? copyTile(value) : text;
                     if (inventory) text = {...value, inventory:bucket.inventory ??= copyHero(value).inventory};
-                    bucket.set(index, call = {id, method, key, text, promised, position:0});
+                    bucket.set(index, slot = pool.length);
+                    pool.push({id, method, key, text, promised, position:0});
                 }
                 // Bound scratch space independently. Only retained runs count after sharing.
-                if (active.callback.calls.push(call) > limit / 8) discard();
+                if (active.callback.calls.push(slot) > limit / 8) discard();
             } catch { discard(); }
         }
     };
 }
 
 export function callbackPlayback() {
-    let calls = [], index = 0, cursor = 0, invalid, shared;
+    let calls = [], index = 0, cursor = 0, invalid, shared, pool;
     const unsupported = () => {
         invalid = true;
         throw Error('Callback requires native replay');
     };
     return {
         unsupported,
-        start(entry) { ({calls, shared} = entry.callback); index = cursor = 0; },
+        start(entry) { ({calls, shared, pool} = entry.callback); index = cursor = 0; },
         consume(id, method, key, value) {
-            let call = calls[cursor];
-            if (typeof call === 'number') {
-                const end = call;
-                call = shared[end < 0 ? index + calls[cursor + 1] : index];
-                if (Math.abs(end) === index + 1) cursor += end < 0 ? 2 : 1;
+            let slot = calls[cursor];
+            if (slot < 0) {
+                const end = -slot;
+                slot = shared[index + calls[cursor + 1]];
+                if (index + 1 === end) cursor += 2;
             } else cursor++;
             index++;
+            const call = pool?.[slot];
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
             let {text, promised} = call;
             if (method === 'get' || method === 'set') {

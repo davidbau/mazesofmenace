@@ -73,7 +73,7 @@ export function createNativeRecordViews(environment) {
             const child = match[1] + match[3],
                 length = Number(match[2]),
                 stride = ctypes.size(child),
-                aggregate = child.includes('[') || isRecord(child),
+                aggregate = child.includes('[') && length <= 80,
                 kind = scalars[ctypes.abiType(child)],
                 pointer = child.endsWith('*'),
                 pointee = pointer ? child.slice(0, -1).trim() : undefined,
@@ -105,10 +105,10 @@ export function createNativeRecordViews(environment) {
             const out = createArrayView(target, {
                 length: Math.max(length, extensionLength(child, p) ?? 0),
                 allowLeadingZeroes: true,
-                // Keep fixed accessors for small arrays and map columns. Larger catalogs use indexed reads.
-                propertyCount: aggregate && length <= 80 ? length : undefined,
-                // Nested arrays have stable addresses. Their records still refresh late providers.
-                cacheReads: child.includes('['),
+                // Cache only nested arrays. Fetch records through the indexed reader
+                // so late field providers still run after a restore.
+                propertyCount: aggregate ? length : undefined,
+                cacheReads: aggregate,
                 read,
                 write: (i, v) => {
                     const at = p + i * stride;

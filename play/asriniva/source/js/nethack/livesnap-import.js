@@ -22,7 +22,7 @@ import { writeEntities } from './livesnap-entities.js';
 // Validate the portable envelope before allocating a game or opening a file.
 const own = Object.hasOwn;
 const int32 = n => range(n,-2147483648,2147483647);
-export function validateLivesnap(record, config = record?.config, {ownedLevels = false, privateLevelSchemas} = {}) {
+export function validateLivesnap(record, config = record?.config, {ownedLevels = false, documents} = {}) {
     check(closed(record, ['format', 'config', 'settings', 'game']) &&
         record.format === 'mazes-phase2-session-3', 'session envelope');
     const saved = record.config;
@@ -66,10 +66,10 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             value?.partId === id && value.format === ref.format, 'part ' + id);
         seen.add(id);
         // Only private replay checkpoints can reuse a previously validated level.
-        const cache = validate === schema.levelDocument ? privateLevelSchemas : undefined;
-        if (cache?.get(value) !== validate) {
+        const cache = validate === schema.levelDocument && documents?.get(value);
+        if (cache?.schema !== validate) {
             if (!validate(value)) invalid('schema for ' + id);
-            cache?.set(value, validate);
+            if (cache) cache.schema = validate;
         }
         return value;
     }
@@ -250,7 +250,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const billed=validateReferences(manifest,parts);
     const extras=global.extensions?.[snap.emptyExtras]?.entities;
     const queues=validateQueues(parts,levels,currentLevel,billed);
-    return { config, queues, dungeonKeys, enabledModules:[...enabledIds], emptyEntityExtras:extras && new Set(extras), global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport };
+    return { config, queues, documents, dungeonKeys, enabledModules:[...enabledIds], emptyEntityExtras:extras && new Set(extras), global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport };
 }
 
 function initializeRuntime(env, saved) {
@@ -358,17 +358,17 @@ function installInactiveLevels(env,saved) {
             env.invoke('savelev', file,ledger);
             info.flags=flags;
         } finally { env.invoke('close_nhfile', file); }
-        // Like restore_regions, inactive files retain counts but no spare slots.
-        const cached = {...level,map:{...level.map}};
-        cached.regionAllocationCapacity = cached.ordering.regions?.length ?? 0;
-        if (cached.regionAllocationCapacity) {
-            const regions = structuredClone(cached.entities.regions);
-            for (const row of Object.values(regions)) row.monsterRosterCapacity = row.monstersInside?.length ?? 0;
-            cached.entities = {...cached.entities,regions};
+        // Private checkpoints already store level-file counts and memory columns.
+        // Keep the parsed document identity so later exports reuse its JSON.
+        let cached = level;
+        if (!saved.documents?.has(level)) {
+            const {rememberedGlyph,lastSeenTerrain:seen} = level.map.memory;
+            const memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
+            const regions = structuredClone(level.entities.regions);
+            for (const row of Object.values(regions ?? {})) row.monsterRosterCapacity = row.monstersInside?.length ?? 0;
+            cached = {...level, map:{...level.map,memory}, entities:{...level.entities,regions},
+                regionAllocationCapacity:level.ordering.regions?.length ?? 0};
         }
-        // Only these two memory columns survive NetHack 5.0 level files.
-        const {rememberedGlyph,lastSeenTerrain:seen} = cached.map.memory;
-        cached.map.memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
         env.livesnapLevels.set(level.levelId,{level:cached,queues:{...batch,emptyEntityExtras:actors.emptyEntityExtras}});
     }
     G.svm.moves=BigInt(saved.global.time.moves);

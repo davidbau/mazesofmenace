@@ -1,5 +1,5 @@
 import { defsyms } from '../ported/drawing.js';
-import { nativeStateFor } from './native/state-bridge.js';
+import { nativeStateFor, messageTimers } from './native/state-bridge.js';
 import { tty, signed64, writeCString, snap, defs, schemaFields, flagFields, scalars, invalidState, enumMask, maskKeys, decodeNativeText, encodeNativeText, invalid } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
@@ -184,13 +184,10 @@ function transferHistoryFields(env,G,h,writing,turn) {
         [env.enableUhitm().context,'nextCleaverSweepDirection','cleave_clockwise',[1,0]],
         [turn,'pendingDelayedShapeChange','mvl_change']
     ]);
-    scalars(G.gs,h,historyFields.gs,writing);
-    scalars(env.enableMthrowu().context,h,historyFields.weapon,writing,true);
-    scalars(env.enableMonsterLifecycle().siegeMessageMove,h,historyFields.siege,writing,true);
-    scalars(env.lastCannibalismCheckMove,h,historyFields.cannibal,writing,true);
-    scalars(G.ga,h,historyFields.ga,writing,true);
+    const timers=messageTimers(env);
+    for(const [key,mapping] of Object.entries(historyFields))
+        scalars(timers[key]??G[key],h,mapping,writing,key!=='gs');
     scalars(G.iflags,h,'lastMentionedDecor:prev_decor:terrain',writing,true);
-    scalars(G.gw,h,historyFields.gw,writing,true);
 }
 
 export function readHistory(env, extensions = {}, screen, turn = {mvl_change:0}) {

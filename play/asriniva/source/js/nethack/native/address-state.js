@@ -11,7 +11,8 @@ const heapViews = /^HEAP(?:U?8|U?16|U?32|64|U64|F32|F64)$/;
 export function connectNativeAddressState(env, services) {
     const owner = services.nativeOwner;
     if (!owner) return;
-    const wrappers = new Map();
+    // Builders replace temporary callbacks after each placement.
+    const wrappers = new WeakMap();
     const wrap = fn => {
         if (fn.nativeState === owner || fn.nativeStateIndependent) return fn;
         let call = wrappers.get(fn);

@@ -2,7 +2,7 @@ import { closed, isObject } from './extension-loader.js';
 import { callbackArguments, callbackPlayback, argumentDepth, recordedAsyncActions } from './extension-callback-history.js';
 import { replayBuilder } from './extension-build.js';
 import { extensionGame } from './extension-game.js';
-import { installExtensions } from './extension-state.js';
+import { installExtensions, printable } from './extension-state.js';
 export { buildExtensionImports } from './extension-loader.js';
 
 const moduleId = /^[a-z][a-z0-9_-]{1,31}$/;
@@ -27,8 +27,8 @@ function readManifest(record) {
         fail('invalid manifest fields');
     if (manifest.id !== record.id || manifest.entry !== record.entry) fail('id or entry disagrees with record');
     if (!Number.isSafeInteger(manifest.version) || manifest.version < 1) fail('invalid version');
-    if (typeof manifest.name !== 'string' || !/^[ -~]{1,60}$/.test(manifest.name)) fail('invalid name');
-    if (typeof manifest.description !== 'string' || !/^[ -~]{0,160}$/.test(manifest.description)) fail('invalid description');
+    if (!printable(manifest.name,60)) fail('invalid name');
+    if (!printable(manifest.description,160,0)) fail('invalid description');
     if (typeof manifest.defaultEnabled !== 'boolean') fail('invalid defaultEnabled');
     if (Object.hasOwn(manifest, 'adds')) fail('unsupported added branch ' + manifest.adds);
     if (Object.hasOwn(manifest, 'replaces') && manifest.replaces !== 'sokoban') fail('unsupported branch ' + manifest.replaces);
