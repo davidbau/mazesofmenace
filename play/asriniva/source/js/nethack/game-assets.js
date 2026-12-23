@@ -13,12 +13,21 @@ export function loadGameAssets() {
         if (edits) {
             const source = new TextDecoder('utf-8', {fatal: true}).decode(bytes);
             // Edits refer to UTF-16 offsets in the unmodified text.
+            function invalid(start) {
+                throw Error('Invalid asset edit at ' + entry.path + ':' + start);
+            }
             let cursor = 0, result = '';
-            for (const [start, remove, text] of edits) {
-                if (!Number.isInteger(start) || !Number.isInteger(remove) || typeof text !== 'string'
+            for (const [start, remove, ...parts] of edits) {
+                if (!Number.isInteger(start) || !Number.isInteger(remove) || !parts.length
                     || start < cursor || remove < 0 || start + remove > source.length)
-                    throw Error('Invalid asset edit at ' + entry.path + ':' + start);
-                result += source.slice(cursor, start) + text;
+                    invalid(start);
+                result += source.slice(cursor, start);
+                // Integers select shared Lua fragments. All other text is literal.
+                for (const part of parts) {
+                    const text = Number.isInteger(part) ? updates.$fragments?.[part] : part;
+                    if (typeof text !== 'string') invalid(start);
+                    result += text;
+                }
                 cursor = start + remove;
             }
             bytes = new TextEncoder().encode(result + source.slice(cursor));

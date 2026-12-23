@@ -686,11 +686,20 @@ export function writeEntities(env, saved, levelPart) {
     const suspended=tutorial?.suspension?.hero.inventory;
     const globals = env.globals, views = env.views, level = globals.svl.level;
     const monsters = new Map(), objects = new Map(), deleted = [];
+    // Erasing a name leaves an allocation counted by #stats. Record just the
+    // IDs restored on this level so later saves can reuse its inactive file.
+    let emptyEntityExtras;
+    function restoreExtra(id, owner, field) {
+        if (!saved.emptyEntityExtras?.has(id)) return;
+        if (!owner[field]) owner[field] = env.invoke('new' + field);
+        if (!active) (emptyEntityExtras ??= []).push(id);
+    }
     for (const part of [{objects:billRecords,monsters:entities?.monsters},levelPart.entities]) {
         for (const [id,row] of Object.entries(part.objects ?? {})) {
             const obj = restoreObject(env,row);
             const prizes = source.commandContext?.achievementTracking;
             if (id === prizes?.sokobanPrize || id === prizes?.minesPrize) obj.nomerge = 1;
+            restoreExtra(id,obj,'oextra');
             objects.set(id,obj);
             if (row.placement.kind === 'deleted') deleted.push(id);
             if (row.placement.kind === 'free' && !suspended?.includes(id))
@@ -698,18 +707,18 @@ export function writeEntities(env, saved, levelPart) {
         }
         for (const [id,row] of Object.entries(part.monsters ?? {})) {
             const mon = views.allocate('struct monst');
-            monsterState(env,mon,row,true,row.placement); monsters.set(id,mon);
+            monsterState(env,mon,row,true,row.placement);
+            restoreExtra(id,mon,'mextra');
+            monsters.set(id,mon);
         }
     }
     // Ownership was validated on the wire. Piles use a second, independent link.
     function link(ids,registry,assign) {
-        let head=0;
-        for(const id of (ids??[]).toReversed()) {
+        return ids?.reduceRight((next,id)=>{
             const node=lookup(registry,id);
-            assign(node,head,id);
-            head=node;
-        }
-        return head;
+            assign(node,next,id);
+            return node;
+        },0)??0;
     }
     function chain(ids,field,parent) {
         return link(ids,objects,(obj,next)=>{
@@ -773,5 +782,5 @@ export function writeEntities(env, saved, levelPart) {
         env.transport.storePointer(env.requireGlobal(name), id ? env.address(lookup(objects,id)) : 0);
     }
     globals.gu.unweapon = Number(!!hero.equipment.showBashingReminder);
-    return {objects,monsters};
+    return {objects,monsters,emptyEntityExtras};
 }

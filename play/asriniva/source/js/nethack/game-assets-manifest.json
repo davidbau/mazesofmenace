@@ -947,7 +947,7 @@
   "fileCount": 157,
   "totalBytes": 1538042,
   "bundleSha256": "6efb6155a2861536bc335e3be7a80c2b00148725f0cd304789d2827bc8ad68ba",
-  "updatesSha256": "b7fe7e072ced5b943348421ea55827c0ca7415ef342126890b62c617b8f4dd74",
+  "updatesSha256": "40a06ed349d78bc266b0fe43ffa18574666b4a1341fdc6e6562f1520a2c36f25",
   "provenance": {
     "source": "Sealed prepared Phase I assets with the Phase II resource updates. The file manifest describes the loaded bytes.",
     "upstream": "16ff59115315917b93185d026aeefea06db9b0f4",
@@ -958,9 +958,9 @@
     },
     "referenceReceiptSha256": "f26b2573081243163c7c7fe77a985115fe6cfc036dedeecd9c9d852c2dbd4d58",
     "preparedPristineDifferencesSha256": "0c5ecda6f3dcc297239cf8ede9fc1dc40d9c456c13588851115cf8c1abe09acd",
-    "exporterSha256": "fa6d61a814753c6a2790809a63a94f31be6fb4a76dd87c8fedf09d309d2ffa94",
+    "exporterSha256": "afb902c4f099399a773ae410ed44c628de54d0fd50d3bd0532c66e7cc27337b4",
     "originalCBuilderSha256": "e213ad0460e54ce445958cafff2e3fe4668bfe45002b9e3b4136c562706d2998",
-    "loaderSha256": "1f5ef8cdf59a23cc23a0fdb2f811ee69c473fdf20d08070b7ce5851abcd515cf",
+    "loaderSha256": "b0ecddd573604346cdecdc048aca1a18e3adbe10d668d9ed4d40d2a67d5558bd",
     "phase2": "Text changes from the f08b2abe3 recorder install; nhcore.lua and nhlib.lua retain their prepared Phase I header lines."
   },
   "licenses": {

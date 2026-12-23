@@ -44,8 +44,3 @@ export function decodeFrame({ screen, cursor: [col, row] }) {
     }
     return { cells, cursor: { row, col, visible: true } };
 }
-
-export function canonicalRng(rawLogText) {
-    const calls = /^(?:\d+[ \t]+)?((?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\))[ \t]*=[ \t]*(-?\d+)(?=\s|$)/gm;
-    return Array.from(rawLogText.matchAll(calls), ([, call, result]) => call + '=' + result);
-}

@@ -84,8 +84,6 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         check(level.levelId === levelId && level.identity?.levelId === levelId &&
             sameJson(roomOrder,level.roomOrder ?? []),
             'level identity or room order ' + levelId);
-        for (const column of [...Object.values(level.map.columns), ...Object.values(level.map.memory)])
-            check(column.length === 1680, 'level column length');
         return level;
     });
     check(global.partId !== currentLevel && seen.has(currentLevel), 'missing current level');
@@ -250,9 +248,9 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         if (entry.kind === 'direction') check(Object.values(entry.direction).every(n => range(n,-128,127)), 'repeat command direction');
     }
     const billed=validateReferences(manifest,parts);
-    const emptyEntityExtras=global.extensions?.[snap.emptyExtras]?.entities;
+    const extras=global.extensions?.[snap.emptyExtras]?.entities;
     const queues=validateQueues(parts,levels,currentLevel,billed);
-    return { config, queues, dungeonKeys, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport };
+    return { config, queues, dungeonKeys, enabledModules:[...enabledIds], emptyEntityExtras:extras && new Set(extras), global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport };
 }
 
 function initializeRuntime(env, saved) {
@@ -336,17 +334,6 @@ function installScripts(env, {global,levels,dungeonKeys}) {
     });
 }
 
-// Removing a name leaves the native extra allocated and counted by #stats.
-function restoreEmptyEntityExtras(env, actors, ids) {
-    return ids?.filter(id => {
-        const monster=id.startsWith('monster:');
-        const owner=(monster ? actors.monsters : actors.objects).get(id);
-        const field=monster ? 'mextra' : 'oextra';
-        if(owner && !owner[field])owner[field]=env.invoke('new'+field);
-        return !!owner;
-    });
-}
-
 function installInactiveLevels(env,saved) {
     const G=env.globals,u=G.u,V=env.views;
     env.importedArrivalDefaults=new Map();
@@ -357,7 +344,6 @@ function installInactiveLevels(env,saved) {
         [u.uz.dnum,u.uz.dlevel]=nativeLevel(env,level.levelId);
         G.svm.moves=BigInt(level.lastActiveMove);
         const actors=writeEntities(env,saved,level);
-        const emptyEntityExtras=restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
         const batch=saved.queues.get(level.levelId);
         installQueues(env,actors,batch);
         installLevel(env,level,actors);
@@ -383,7 +369,7 @@ function installInactiveLevels(env,saved) {
         // Only these two memory columns survive NetHack 5.0 level files.
         const {rememberedGlyph,lastSeenTerrain:seen} = cached.map.memory;
         cached.map.memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
-        env.livesnapLevels.set(level.levelId,{level:cached,queues:{...batch,emptyEntityExtras}});
+        env.livesnapLevels.set(level.levelId,{level:cached,queues:{...batch,emptyEntityExtras:actors.emptyEntityExtras}});
     }
     G.svm.moves=BigInt(saved.global.time.moves);
 }
@@ -484,10 +470,9 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const env=program.environment;
     const actors=installLivesnapCore(program,saved,resumeModuleLoad);
     env.livesnapRuleset=structuredClone(record.game.manifest.ruleset);
-    restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
     if(saved.mapClip)Object.assign(tty(env),{clipping:1},saved.mapClip);
     const {global,presentation}=saved, {extensions:ext={},gameplayFlags}=global, G=env.globals;
-    writeOptions(env,gameplayFlags,ext);
+    const command=writeOptions(env,gameplayFlags,ext);
     const flags=G.iflags;
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     transferDisplayFlags(env,flags,presentation,true);
@@ -505,7 +490,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     if(ext[snap.crashOptions])writeCrashOptions(env,ext[snap.crashOptions]);
     const padding=visual(snap.ttyOptions)?.nullPadding ?? toggles?.null;
     if(padding!=null)G.flags.null=Number(padding);
-    writeContext(env,global,actors,presentation);
+    writeContext(env,global,actors,presentation,command);
     delete env.levelAddresses;
     const notices=G.a11y;
     const {[snap.displayedPower]:power,[snap.displayedGold]:gold}=presentation?.extensions??{};

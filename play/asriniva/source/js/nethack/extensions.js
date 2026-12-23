@@ -52,16 +52,17 @@ function routeMethods(api, current, scope, id, prefix = '') {
             if (waits && result instanceof Promise) result = await result;
             if (history.recording === callback) {
                 if (creates || typeof result === 'boolean' || result === undefined || name === 'yn' && typeof result === 'string')
-                    history.host(id,method,key,result);
+                    history.note(id,method,key,result);
                 else history.discard();
             }
             return result;
         }
         return [name, (...args) => {
             const {playback, history} = scope;
-            const callback = history?.recording;
+            // Playback owns the call until reconstruction finishes. The live journal can be paused.
+            const callback = playback || history?.recording;
             // Take the key before the host can suspend or mutate its arguments.
-            const key = (playback || callback) && callbackArguments(args, depth);
+            const key = callback && callbackArguments(args, depth);
             if (playback) {
                 const result = playback.consume(id, method, key);
                 return asynchronous ? Promise.resolve(result) : result;
@@ -75,9 +76,9 @@ function routeMethods(api, current, scope, id, prefix = '') {
             // An animated permutation can suspend to acknowledge the previous message.
             if (method === 'map.permuteRectangles' && result instanceof Promise) {
                 result.then(value => {
-                    if (history.recording === callback) history.host(id, method, key, value, true);
+                    if (history.recording === callback) history.note(id, method, key, value, true);
                 }, () => {});
-            } else history.host(id, method, key, result);
+            } else history.note(id, method, key, result);
             return result;
         }];
     }));

@@ -74,12 +74,11 @@ export function enableCommands(environment, layouts) {
         // In either case the new binding may be out of stock order until removed.
         const moved = command && (prior?.moved || (!previous && original)
             || (!active && environment.alternateCommandBindings?.has(key)));
-        // A Y/Z or keypad layout change can leave a custom command as the original binding.
-        // A cleared Z key still overrides its stock command on reload after a Y/Z swap.
-        if (original !== command || moved || (!command && zKeys.includes(key))
-            || (layout === 'keypad' && viDirections.includes(key) && command !== (environment.alternateCommandBindings?.get(key) ?? 0))
-            || (command && layoutKeys.includes(key)
-                && commandAt(environment, command).key !== key))
+        // Layout swaps include Meta aliases. Classify the base key, but
+        // compare the actual byte to the command's stock binding.
+        if (original !== command || moved
+            || (command ? layoutKeys.includes(key & 127) && commandAt(environment, command).key !== key : zKeys.includes(key))
+            || (layout === 'keypad' && viDirections.includes(key) && command !== (environment.alternateCommandBindings?.get(key) ?? 0)))
             changes.set(key, {original, command, layout, ...(moved && {moved:true})});
         else changes.delete(key);
     };

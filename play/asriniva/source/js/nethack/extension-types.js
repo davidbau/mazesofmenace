@@ -85,6 +85,7 @@ export function installNativeTypes(env) {
             const spec=installed.type(group,key), cIndex=first+groups[group].length;
             const name=group!=='artifact' && spec.name===undefined ? spec.id.split(':')[1].replaceAll('_',' ') : spec.name;
             if(!validName(name)||names[group].has(name.toLowerCase())||nativeNames.has(name.toLowerCase())||genderNames.has(name.toLowerCase()))throw Error('Invalid extension name '+name);
+            spec.name=name;
             const ptr=env.services.literal(name);
             const prototype=group!=='artifact' && ((group==='monster' && nativeNames.get(spec.like.toLowerCase()))
                 || enums[group].find(item=>item.key.toLowerCase()===spec.like.toLowerCase()));

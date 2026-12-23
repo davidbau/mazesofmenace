@@ -1,26 +1,42 @@
 {
+  "$fragments": [
+    "\", female=0, peaceful=1, keep_default_invent=false})\n",
+    ", keep_default_invent=false})\n",
+    "des.exclusion({ type = \"monster-generation\", region = {",
+    " $NHDT-Header: NetHack 5.0 ",
+    "if percent(10) then\n",
+    "des.object({id=\"statue\", montype=\"wumpus\", x=",
+    "\tdes.monster({id=\"",
+    "des.monster({ id = \"dwarf\", peaceful = 1})\n",
+    ", historic=1, contents=0})\n",
+    "\", peaceful = 1})\n",
+    "......................",
+    "\tdes.monster({ id = \"",
+    "des.terrain({ selection = ",
+    "if percent(50) then\n"
+  ],
   "Mon-loca.lua": [
-    [2, 122, " $NHDT-Header: NetHack 5.0 Mon-loca.lua 2026/06/20_22:34:29 NetHack-5.0:1.7 $"],
+    [2, 122, 3, "Mon-loca.lua 2026/06/20_22:34:29 NetHack-5.0:1.7 $"],
     [309, 20, "mines\", fg = \".\", smoothed = true, joined = true, lit = 1, walled = true"],
-    [362, 1807, ", \"noflip\");\n\nlocal floor = selection.match(\".\"):grow();\ndes.terrain({ selection = floor, typ = \".\", lit = 1 });\ndes.terrain({ selection = selection.rect(00,00,78,20), typ = \" \" });"],
+    [362, 1807, ", \"noflip\");\n\nlocal floor = selection.match(\".\"):grow();\n", 12, "floor, typ = \".\", lit = 1 });\n", 12, "selection.rect(00,00,78,20), typ = \" \" });"],
     [2227, 1, "8"],
-    [2241, 0, "des.non_diggable(selection.area(00,00,75,20))\n\n\n\nlocal formations = {\n\n-- wu wei\n[[\n......................xxxx\n..L............L...L....xx\n..LLLLLLLLL.....L..L.....x\n.L.L.L.L.L....LLLLLLLLL..x\n...L.L.L.L........L...L...\n.LLLLLLLLLLL.....LLLLLLL..\n...L.L.L.L.......L.....L..\n...L.L.L.L......LLLLLLLLL.\n..LLLLLLLLL....L........L.\n..............L.L.L.L.L.L.\n..L.L..L..L.....L.L.L...L.\n.L...L..L..L...L..L....LL.\n..........................\n]],\n\n[[\n..........................\n.LLLLL.L...........LLLLL..\n...L...LLLLL.......L......\n...L...L..L....LLLLLLLLLL.\n..L..L.L..L....L...L....L.\n.LLLL.L.L.L....L.LLLLLL...\n...L....L.L....L...L...L..\n...L.....L.....L...LLLL...\n.LLLLL...L.....L.L.L.L.L..\n...L....L.L....L.LLL.LLL..\n...LLL..L.L...L....L.L....\n.LLL...L...L..L.LLLLLLLLL.\n..........................\n]],\n\n};\n\ndes.map({ halign = \"center\", valign = \"center\",\n          map = formations[math.random(#formations)], lit = 1,\n          contents = function() end });\n\nif (percent(75)) then\n   des.replace_terrain({ selection = selection.negate(), fromterrain =\"L\", toterrain = \"P\" });\nend\n\ndes.wallify();\n\n"],
+    [2241, 0, "des.non_diggable(selection.area(00,00,75,20))\n\n\n\nlocal formations = {\n\n-- wu wei\n[[\n", 10, "xxxx\n..L............L...L....xx\n..LLLLLLLLL.....L..L.....x\n.L.L.L.L.L....LLLLLLLLL..x\n...L.L.L.L........L...L...\n.LLLLLLLLLLL.....LLLLLLL..\n...L.L.L.L.......L.....L..\n...L.L.L.L......LLLLLLLLL.\n..LLLLLLLLL....L........L.\n..............L.L.L.L.L.L.\n..L.L..L..L.....L.L.L...L.\n.L...L..L..L...L..L....LL.\n", 10, "....\n]],\n\n[[\n", 10, "....\n.LLLLL.L...........LLLLL..\n...L...LLLLL.......L......\n...L...L..L....LLLLLLLLLL.\n..L..L.L..L....L...L....L.\n.LLLL.L.L.L....L.LLLLLL...\n...L....L.L....L...L...L..\n...L.....L.....L...LLLL...\n.LLLLL...L.....L.L.L.L.L..\n...L....L.L....L.LLL.LLL..\n...LLL..L.L...L....L.L....\n.LLL...L...L..L.LLLLLLLLL.\n", 10, "....\n]],\n\n};\n\ndes.map({ halign = \"center\", valign = \"center\",\n          map = formations[math.random(#formations)], lit = 1,\n          contents = function() end });\n\nif (percent(75)) then\n   des.replace_terrain({ selection = selection.negate(), fromterrain =\"L\", toterrain = \"P\" });\nend\n\ndes.wallify();\n\n"],
     [2285, 68, ""]
   ],
   "Tou-fila.lua": [
-    [2, 123, " $NHDT-Header: NetHack 5.0 Tou-fila.lua 2026/06/20_22:34:34 NetHack-5.0:1.6"],
-    [980, 0, "-- Ankh-Morpork citizens\ndes.monster({ id = \"dwarf\", peaceful = 1})\nif percent(50) then\n\tdes.monster({ id = \"dwarf\", peaceful = 1})\n\tdes.monster({ id = \"dwarf\", peaceful = 1})\nend;\nif percent(50) then\n\tdes.monster({ id = \"rock troll\", peaceful = 1})\n\tdes.monster({ id = \"rock troll\", peaceful = 1})\nend;\n"]
+    [2, 123, 3, "Tou-fila.lua 2026/06/20_22:34:34 NetHack-5.0:1.6"],
+    [980, 0, "-- Ankh-Morpork citizens\n", 7, 13, "\t", 7, "\t", 7, "end;\n", 13, 11, "rock troll", 9, 11, "rock troll", 9, "end;\n"]
   ],
   "Tou-loca.lua": [
-    [2, 123, " $NHDT-Header: NetHack 5.0 Tou-loca.lua 2026/11/02_21:05:17 NetHack-5.0:1.11"],
-    [6147, 0, "-- Selection of Discworld NPCs\nif percent(10) then\n\tdes.monster({id=\"wizard\", name=\"Rincewind\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"barbarian\", name=\"Cohen\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"barbarian\", name=\"Hrun\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"wizard\", name=\"Ridcully\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"wizard\", name=\"the Bursar\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"cleric\", name=\"Mightily Oats\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"watch captain\", name=\"Vimes\", female=0, peaceful=1})\nend\nif percent(10) then\n\tdes.monster({id=\"dwarf\", name=\"Cheery\", female=1, peaceful=1, keep_default_invent=false}) -- no pick-axe\nend\nif percent(10) then\n\tdes.monster({id=\"clay golem\", name=\"Dorfl\", female=0, peaceful=1, keep_default_invent=false})\nend\nif percent(10) then\n\tdes.monster({id=\"clay golem\", name=\"Gladys\", female=1, peaceful=1, keep_default_invent=false})\nend\n\n\n\n\n"]
+    [2, 123, 3, "Tou-loca.lua 2026/11/02_21:05:17 NetHack-5.0:1.11"],
+    [6147, 0, "-- Selection of Discworld NPCs\n", 4, 6, "wizard\", name=\"Rincewind", 0, "end\n", 4, 6, "barbarian\", name=\"Cohen", 0, "end\n", 4, 6, "barbarian\", name=\"Hrun", 0, "end\n", 4, 6, "wizard\", name=\"Ridcully", 0, "end\n", 4, 6, "wizard\", name=\"the Bursar", 0, "end\n", 4, 6, "cleric\", name=\"Mightily Oats", 0, "end\n", 4, 6, "watch captain\", name=\"Vimes\", female=0, peaceful=1})\nend\n", 4, 6, "dwarf\", name=\"Cheery\", female=1, peaceful=1, keep_default_invent=false}) -- no pick-axe\nend\n", 4, 6, "clay golem\", name=\"Dorfl", 0, "end\n", 4, 6, "clay golem\", name=\"Gladys\", female=1, peaceful=1", 1, "end\n\n\n\n\n"]
   ],
   "Tou-strt.lua": [
-    [2, 123, " $NHDT-Header: NetHack 5.0 Tou-strt.lua 2026/06/20_22:34:35 NetHack-5.0:1.9"],
+    [2, 123, 3, "Tou-strt.lua 2026/06/20_22:34:35 NetHack-5.0:1.9"],
     [1207, 4, "...."],
     [1361, 4, "...."],
     [4555, 50, "{id=\"watchman\", x=35, y=08, name=\"Sergeant Colon\", female=0})\ndes.monster({id=\"watchman\", x=36, y=08, name=\"Corporal Nobbs\", female=0}"],
-    [4780, 0, "-- a few more Discworld NPCs for flavour\ndes.monster({id=\"barbarian\", peaceful=1, name=\"Bravd\", female=0, keep_default_invent=false})\ndes.monster({id=\"rogue\", peaceful=1, name=\"the Weasel\", female=0, keep_default_invent=false})\ndes.monster({id=\"werewolf\", peaceful=1, name=\"Angua\", female=1})\ndes.monster({id=\"rock troll\", peaceful=1, name=\"Detritus\", female=0})\n-- the Brass Bridge is lined with statues of 'hippos'\ndes.object({id=\"statue\", montype=\"wumpus\", x=34,y=8, historic=1, contents=0})\ndes.object({id=\"statue\", montype=\"wumpus\", x=37,y=8, historic=1, contents=0})\ndes.object({id=\"statue\", montype=\"wumpus\", x=34,y=10, historic=1, contents=0})\ndes.object({id=\"statue\", montype=\"wumpus\", x=37,y=10, historic=1, contents=0})\n"]
+    [4780, 0, "-- a few more Discworld NPCs for flavour\ndes.monster({id=\"barbarian\", peaceful=1, name=\"Bravd\", female=0", 1, "des.monster({id=\"rogue\", peaceful=1, name=\"the Weasel\", female=0", 1, "des.monster({id=\"werewolf\", peaceful=1, name=\"Angua\", female=1})\ndes.monster({id=\"rock troll\", peaceful=1, name=\"Detritus\", female=0})\n-- the Brass Bridge is lined with statues of 'hippos'\n", 5, "34,y=8", 8, 5, "37,y=8", 8, 5, "34,y=10", 8, 5, "37,y=10", 8]
   ],
   "data": [
     [19565, 1, "0"],
@@ -30,11 +46,11 @@
     [17640, 1, ""]
   ],
   "knox.lua": [
-    [2, 116, " $NHDT-Header: NetHack 5.0 knox.lua 2026/10/13_22:05:24 NetHack-5.0:1.9"],
-    [3591, 0, "\n--  Monsters are not allowed to spawn in the vault and treasuries\ndes.exclusion({ type = \"monster-generation\", region = {21,08,35,11} })\ndes.exclusion({ type = \"monster-generation\", region = {19,06,21,06} })\ndes.exclusion({ type = \"monster-generation\", region = {19,13,21,13} })\ndes.exclusion({ type = \"monster-generation\", region = {46,06,48,06} })\ndes.exclusion({ type = \"monster-generation\", region = {46,13,48,13} })\n\n"]
+    [2, 116, 3, "knox.lua 2026/10/13_22:05:24 NetHack-5.0:1.9"],
+    [3591, 0, "\n--  Monsters are not allowed to spawn in the vault and treasuries\n", 2, "21,08,35,11} })\n", 2, "19,06,21,06} })\n", 2, "19,13,21,13} })\n", 2, "46,06,48,06} })\n", 2, "46,13,48,13} })\n\n"]
   ],
   "medusa-1.lua": [
-    [2, 122, " $NHDT-Header: NetHack 5.0 medusa-1.lua 2026/10/05_16:04:29 NetHack-5.0:1.10"],
+    [2, 122, 3, "medusa-1.lua 2026/10/05_16:04:29 NetHack-5.0:1.10"],
     [4386, 1, "3"]
   ],
   "nhcore.lua": [
@@ -66,7 +82,7 @@
     [804, 15, "s 5.0.0 through\n    5.0.1"]
   ],
   "quest.lua": [
-    [2, 113, " $NHDT-Header: NetHack 5.0 quest.lua 2026/11/02_21:05:17 NetHack-5.0:1.23"],
+    [2, 113, 3, "quest.lua 2026/11/02_21:05:17 NetHack-5.0:1.23"],
     [103555, 598, "es, you've become a great %c since I last saw you.\n\n\"Sadly, things haven't been going so well here in %H.  A new\n%nt was appointed, and he hosted a dinner to meet other civic\nleaders.  At the door, one of his henchmen offered to look after my wallet.\n\n\"I know what you're thinking:  'How kind!'  But it turns out that even in the\nThieves' Guild, there are people you can't trust.  My wallet contained -- you\nknow the Royal Mint has been trialing credit cards, so we won't have to carry\nbags of gold around?  Most of the prototypes haven't worked, and are only\ngood for picking locks.  This one, %o, is\none of a kind.  As the highest spending and most often mugged resident of\n%H, it was entrusted to me.  But when I got my wallet back,\nthe Card was missing.  I appealed to the Patrician, and he said the matter\nfell under the doctrine of _detectores custodes_.\n\n\"We believe %n has the Card, and that he's holed himself\nup in %i.  With the power of\n%o, the Thieves are bolder than ever.\nCitizens are frightened, and tourism is down.  We need somebody to find\ntheir way into %i and recover the Card before there\nare no %cp left!\n\n\"So, %p, are you ready for a little Detour?"],
     [104307, 283, "Oh, %p, you haven't stayed true to the %a path.  You know\n%d doesn't like it when you stray.  You can't possibly go after\n%n like this!\n\n\"Get back to the Dungeon.  Work on yourself.  Come back when you're truly\n%a, and we'll talk"],
     [104719, 210, "%pC, you're still only %ra.  I don't think you're\nprepared to take on %n yet.\n\n\"Carry on with your Tour.  Explore.  Take photos.  Learn things.  Come back\nwhen you're a %R, and you might stand a chance.\n%nC will still be here when you're ready for him"],
@@ -120,7 +136,7 @@
     [112795, 1, " yet?"]
   ],
   "themerms.lua": [
-    [2, 118, " $NHDT-Header: NetHack 5.0 themerms.lua 2026/06/20_22:34:49 NetHack-5.0:1.47 $"],
+    [2, 118, 3, "themerms.lua 2026/06/20_22:34:49 NetHack-5.0:1.47 $"],
     [9726, 0, "\n   {\n      name = \"Meat\",\n      contents = function(rm)\n         local meats = { \"meatball\", \"meatball\", \"meat ring\",\n                         \"meat stick\", \"enormous meatball\" };\n         local i = d(5, 5);\n         while (i > 0) do\n            local meatidx = math.random(#meats);\n            des.object({ id = meats[meatidx] });\n            i = i - meatidx;\n         end\n         if (nh.level_difficulty() > 8 and percent(75)) then\n            des.monster({ id = \"flesh golem\", waiting = true });\n         end\n      end,\n   },\n\n"],
     [22776, 14, "locked = false"]
   ],

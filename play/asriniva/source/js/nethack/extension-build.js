@@ -188,7 +188,7 @@ export function buildExtensionLevel(env, L, filename, installed, moduleId, level
                 try {
                     const value = apply(op);
                     if (history?.recording) {
-                        if (canRecordBuilderOp(op)) history.host(moduleId, 'build', [op], value);
+                        if (canRecordBuilderOp(op)) history.note(moduleId, 'build', [op], value);
                         else history.discard();
                     }
                     return value;

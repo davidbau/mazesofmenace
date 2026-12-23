@@ -31,10 +31,9 @@ export function extensionGame(env, scope = {}) {
     const objectClass=table('objects','struct objclass'), descriptor=table('obj_descr','struct objdescr');
     const classSymbol=table('def_oc_syms','struct class_sym');
     function object(o) {
-        const key = env.extensionTypes?.find('object',o.otyp)?.key;
-        const type = key && installed().type('object',key);
+        const type = moduleObject(o.otyp);
         const cls = objectClass(o.otyp), desc = descriptor(cls.oc_name_idx);
-        const name = type?.name ?? (type ? type.id.split(':')[1].replaceAll('_',' ') : text(desc.oc_name));
+        const name = type?.name ?? text(desc.oc_name);
         const symbol = classSymbol(o.oclass);
         return { oid:o.o_id, id:name, type:type?.id ?? name, quantity:Number(o.quan), class:String.fromCharCode(symbol.sym),
             material:type?.material ?? enumKey('material',cls.oc_material), called:text(o.oextra?.oname), eroded:o.oeroded,
@@ -46,7 +45,7 @@ export function extensionGame(env, scope = {}) {
     function monster(m) {
         const id = monsterKey(m);
         const type = id && installed().type('monster',id);
-        const name = type?.name ?? (type ? type.id.split(':')[1].replaceAll('_',' ') : text(m.data.pmnames[0] || m.data.pmnames[2]));
+        const name = type?.name ?? text(m.data.pmnames[0] || m.data.pmnames[2]);
         return { mid:m.m_id,name,type:type?.id ?? name,called:text(m.mextra?.mgivenname),
             x:m.mx,y:m.my,peaceful:!!m.mpeaceful,tame:!!m.mtame };
     }
@@ -93,7 +92,7 @@ export function extensionGame(env, scope = {}) {
                 && env.address(light.id.a_void) === Number(m))))
             G.gv.vision_full_recalc = 1;
     }
-    function moveMonster(id,x,y,step) {
+    function moveMonster(step,id,x,y) {
         const m = monByID(id);
         if (!m || !inMap(x,y) || m.wormno || m.mtrapped || Number(u.usteed)===Number(m) || Number(u.ustuck)===Number(m)) return false;
         const ox = m.mx, oy = m.my;
@@ -234,7 +233,7 @@ export function extensionGame(env, scope = {}) {
         }
         return lines;
     }
-    const {findIn,prepareMonster,...objectActions} = extensionObjectActions(env,G,V,object,monster,ownedMonster);
+    const {findIn,prepareMonster,take,stow,...objectActions} = extensionObjectActions(env,G,V,object,monster);
     const {floatingAt,isLit,getmap,canSee,...mapActions}=extensionMap(env,levelState);
     const ops = {
         runtimeDes:op=>runtimeDes(env,G,op),
@@ -280,33 +279,6 @@ export function extensionGame(env, scope = {}) {
             return true;
         },
         ...objectActions,
-        monsterName(owner,id,name) {
-            const m=ownedMonster(owner,id);
-            if(!m || typeof name!=='string' || !name) return false;
-            call('christen_monst',Number(m),env.services.literal(encodeNativeText(name)));
-            call('newsym',m.mx,m.my);
-            return true;
-        },
-        monsterAnger(owner,id) {
-            const m=ownedMonster(owner,id);
-            if(!m || m.mtame || !m.mpeaceful) return false;
-            m.mpeaceful=0;
-            call('set_malign',Number(m));
-            return true;
-        },
-        monsterFlee(owner,id,turns) {
-            const m=ownedMonster(owner,id);
-            if(!m || !Number.isInteger(turns) || turns<1 || turns>127) return false;
-            call('monflee',Number(m),turns,1,0);
-            return true;
-        },
-        monsterRemove(owner,id,drop) {
-            const m=ownedMonster(owner,id);
-            if(!m) return false;
-            if(drop===true) call('relobj',Number(m),1,0);
-            call('mongone',Number(m));
-            return true;
-        },
         reflect,
         hurtle(dx,dy,distance) { call('hurtle',dx,dy,distance,0); },
         teleport(x,y) {
@@ -336,7 +308,7 @@ export function extensionGame(env, scope = {}) {
         rn2:n=>env.services.rn2(n),displayRn2:n=>env.services.rn2_on_display_rng(n),
         yn:question=>String.fromCharCode(call('yn_function',env.services.literal(encodeNativeText(question)),env.services.literal('yn'),110,0)),
         pline(message) { call('pline',env.services.literal('%s'),env.services.literal(encodeNativeText(message))); },
-        step:(...args)=>moveMonster(...args,true),shove:(...args)=>moveMonster(...args,false),
+        step:moveMonster.bind(null,true), shove:moveMonster.bind(null,false),
         moveObject(id,x,y) {
             let o = level.objlist;
             while (o && o.o_id !== id) o = o.nobj;
@@ -350,6 +322,39 @@ export function extensionGame(env, scope = {}) {
             return true;
         }
     };
+    const monsterActions = {
+        take, stow,
+        name(m,name) {
+            if(typeof name!=='string' || !name) return false;
+            call('christen_monst',Number(m),env.services.literal(encodeNativeText(name)));
+            call('newsym',m.mx,m.my);
+            return true;
+        },
+        anger(m) {
+            if(m.mtame || !m.mpeaceful) return false;
+            m.mpeaceful=0;
+            call('set_malign',Number(m));
+            return true;
+        },
+        flee(m,turns) {
+            if(!Number.isInteger(turns) || turns<1 || turns>127) return false;
+            call('monflee',Number(m),turns,1,0);
+            return true;
+        },
+        remove(m,drop) {
+            if(drop===true) call('relobj',Number(m),1,0);
+            call('mongone',Number(m));
+            return true;
+        },
+    };
+    // Journal the namespace and ID. Resolve the live monster in the runtime
+    // executing the action, including when Undo replays a callback.
+    for (const name of monsterEffects) {
+        ops['monster.' + name] = (owner,id,...args) => {
+            const m = ownedMonster(owner,id);
+            return m ? monsterActions[name](m,...args) : false;
+        };
+    }
     const journals = scope.journals ??= [], suspended = scope.suspended ??= new WeakMap();
     const history = scope.history;
     function replayEffects(journal) {
@@ -544,8 +549,8 @@ export function extensionGame(env, scope = {}) {
             sendObject:effect('sendObject').bind(null,owner),
             markPrize:id=>effect('markPrize')(owner,id)
         };
-        for (const [name, op] of Object.entries(monsterEffects))
-            actions.monster[name] = effect(op).bind(null,namespace);
+        for (const name of monsterEffects)
+            actions.monster[name] = effect('monster.' + name).bind(null,namespace);
         return actions;
     }
     function recordStateWrite(id, key, value) {

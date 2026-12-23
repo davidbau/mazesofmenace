@@ -1,4 +1,4 @@
-import { commandName, commandLookup } from './livesnap-options.js';
+import { commandName } from './livesnap-options.js';
 import { refId, entityLink, lookup, writeCString, snap, onMap, levelId, transferLevel, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumKey, enumMask, maskKeys } from './livesnap-state.js';
 import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
@@ -264,7 +264,7 @@ export function readContext(env, extensions = {}, history, dungeon, globalEntiti
     return out;
 }
 
-export function writeContext(env, global, entities, presentation) {
+export function writeContext(env, global, entities, presentation, command) {
     const {commandContext:s,history,extensions={}}=global;
     const G=env.globals,c=G.svc.context;
     G.gc.Cmd.extcmd_char=extensions[snap.promptKey]?.byte??env.promptKey();
@@ -329,7 +329,7 @@ export function writeContext(env, global, entities, presentation) {
         [hero.tx,hero.ty]=s.rememberedTravelTarget;
     }
     env.invoke('cmdq_clear', 1);
-    const queue=env.repeatCommandEntries(), command=commandLookup(env);
+    const queue=env.repeatCommandEntries();
     for(const entry of s.repeatCommand??[])queue.push(repeatEntry(env,entry,command));
 }
 
@@ -341,7 +341,7 @@ function repeatEntry(env,entry,lookup) {
     switch(kind){
     case 'key':return lookup ? {typ,key:entry.character.charCodeAt(0)<<24>>24}
         : {kind,character:String.fromCharCode(entry.key&255)};
-    case 'command':return lookup ? {typ,ec_entry:lookup(entry.command)?.at??invalidState('repeat command')}
+    case 'command':return lookup ? {typ,ec_entry:lookup(entry.command)?.address??invalidState('repeat command')}
         : {kind,command:commandName(env,env.address(entry.ec_entry))};
     case 'direction':return lookup ? {typ,dirx:entry.direction.dx,diry:entry.direction.dy,dirz:entry.direction.dz}
         : {kind,direction:{dx:entry.dirx,dy:entry.diry,dz:entry.dirz}};

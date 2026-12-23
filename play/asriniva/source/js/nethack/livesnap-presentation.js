@@ -9,7 +9,10 @@ import { transferSymbolOptions } from './livesnap-symbol-options.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 import { DEC_TO_UNICODE } from '../dec-graphics.js';
 
-const {botl,wintty}=layouts;
+const {botl,wintty,pager}=layouts;
+// add_cmap_descr shortens liquid names and distinguishes pools from water walls.
+const liquids=new Map([['pool',pager.S_pool],['pool of water',pager.S_pool],['lava',pager.S_lava],
+    ['wall of water',pager.S_water],['limitless water',pager.S_water]]);
 const decBytes=new Map(Object.entries(DEC_TO_UNICODE).map(([byte,glyph])=>[glyph,byte]));
 const decRuns=new RegExp('(['+[...decBytes.keys()].join('')+']+)','u');
 const displayFlags=`useColor:!wc_color useInverse:!wc_inverse customColors:!customcolors customSymbols:!customsymbols
@@ -155,9 +158,9 @@ function historySpelling(env,G,text,extension,line) {
             // pager.c lists the monster interior first when a map glyph doubles as a swallow symbol.
             const body=text.slice(9), terrain=body.replace(/^the interior of a monster or /,'');
             const first=terrain.split(/ or | \(|\n/,1)[0].replace(/^(?:an?|the) /,'');
-            const symbols=G.gs.showsyms, {S_sw_tl,S_sw_br}=layouts.pager;
-            const interior=body!==terrain && Array.from(symbols).slice(S_sw_tl,S_sw_br+1);
-            for(const [i,row] of defsyms.entries())if(first && first===row.explanation){
+            const symbols=G.gs.showsyms, liquid=liquids.get(first);
+            const interior=body!==terrain && Array.from(symbols).slice(pager.S_sw_tl,pager.S_sw_br+1);
+            for(const [i,row] of defsyms.entries())if(first && (i===liquid || first===row.explanation)){
                 const ch=symbols[i];
                 if(interior && !interior.includes(ch))continue;
                 if(symbol!=null && symbol!==ch)return bytes;

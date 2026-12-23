@@ -72,7 +72,7 @@ function save(object, ...keys) {
 }
 
 export function captureCommand(program) {
-    const env = program.environment, { memory, filesystem } = env;
+    const env = program.environment, { memory, filesystem:fs } = env;
     // The first monster move can initialize the trap-note buffer after a portable import.
     env.prepareTrapState();
     const statics = memory.commandStatics ??= [];
@@ -126,20 +126,20 @@ export function captureCommand(program) {
     const restoreStack = env.transport.captureStackChunks();
     resets.push(program.stdio.commandCheckpoint());
     // A later branch can replace the log with different bytes of the same length.
-    const descriptors = [...filesystem.descriptors].map(([fd, stream]) =>
-        ({ fd, stream, position: stream.position,
-            log: stream.node.name === 'rng.log' && filesystem.checkpointFile(stream.node) }));
-    const cwd = filesystem.currentPath;
-    const rc = env.undoOptionsFile;
+    const streams = Array.from(fs.descriptors, ([fd, stream]) =>
+        ({ fd, stream, position:stream.position,
+            log: stream.node.name === 'rng.log' && fs.checkpointFile(stream.node) }));
+    const cwd = fs.currentPath, rc = env.undoOptionsFile;
 
     return (discardReadFile = false) => {
-        if (arena.overflow !== overflow || filesystem.currentPath !== cwd
+        const {descriptors} = fs;
+        if (arena.overflow !== overflow || fs.currentPath !== cwd
             || (rc && rc !== env.undoOptionsFile)
-            || descriptors.some(({fd, stream}) => filesystem.descriptors.get(fd) !== stream)) return false;
+            || streams.some(({fd, stream}) => descriptors.get(fd) !== stream)) return false;
         let readFd;
-        if (descriptors.length !== filesystem.descriptors.size) {
-            if (!discardReadFile || filesystem.descriptors.size !== descriptors.length + 1) return false;
-            const [fd, stream] = [...filesystem.descriptors].find(([fd]) => !descriptors.some(saved => saved.fd === fd));
+        if (streams.length !== descriptors.size) {
+            if (!discardReadFile || descriptors.size !== streams.length + 1) return false;
+            const [fd, stream] = descriptors.entries().find(([fd]) => !streams.some(saved => saved.fd === fd));
             if (stream.node.type !== 'file' || (stream.flags & 3) !== 0) return false;
             readFd = fd;
         }
@@ -152,7 +152,7 @@ export function captureCommand(program) {
             (pending ??= []).push(read);
         }
         if (!restoreStack()) return false;
-        if (readFd !== undefined) filesystem.close(readFd);
+        if (readFd !== undefined) fs.close(readFd);
         while (luaReads.length > readCount) luaReads.pop().restore();
         while (pending?.length) {
             const read = pending.pop();
@@ -170,15 +170,18 @@ export function captureCommand(program) {
             heap.set(bytes, at);
         }
         for (const reset of resets) reset?.();
-        const changes = memory.commandAllocationChanges;
-        if (changes?.live === live) {
-            for (const address of changes.added) memory.live.delete(address);
-            for (const [block, size] of changes.resized) block.size = size;
-            changes.added.clear();
-            changes.resized.clear();
-        } else {
-            memory.live = new Map();
-            for (const part of live) for (let i = 0; i < part.length; i += 2) {
+        const {live:prior, added, resized} = memory.commandAllocationChanges ?? {};
+        if (prior?.[0] === live[0]) {
+            for (const address of added) memory.live.delete(address);
+            for (const [block, size] of resized) block.size = size;
+            added.clear();
+            resized.clear();
+            // The common prefix is in Map order. Replace only the old suffix.
+            if (prior !== live) for (let i = 0; i < prior[1]?.length; i += 2)
+                memory.live.delete(prior[1][i].address);
+        } else memory.live = new Map();
+        if (prior !== live) {
+            for (const part of live) if (part !== prior?.[0]) for (let i = 0; i < part.length; i += 2) {
                 const block = part[i];
                 memory.live.set(block.address, block);
                 block.size = part[i + 1];
@@ -196,9 +199,9 @@ export function captureCommand(program) {
                 else delete array[j];
             }
         });
-        for (const { stream, position, log } of descriptors) {
+        for (const { stream, position, log } of streams) {
             stream.position = position;
-            if (log) filesystem.checkpointFile(stream.node, log);
+            if (log) fs.checkpointFile(stream.node, log);
         }
         // A pending editor belongs to the abandoned command.
         env.resumeMoreInput = env.resumeCountInput = env.resumeLineInput = env.resumePositionInput = undefined;

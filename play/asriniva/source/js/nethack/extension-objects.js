@@ -4,7 +4,7 @@ import { enums, objectTypes, inMap, levelId } from './livesnap-state.js';
 import { objectTree, speciesObjects } from './livesnap-entities.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
-export function extensionObjectActions(env, G, views, objectView, monsterView, ownedMonster) {
+export function extensionObjectActions(env, G, views, objectView, monsterView) {
     const call = env.invoke;
     const literal = env.services.literal;
     const level = G.svl.level;
@@ -75,9 +75,7 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
     function artifactState(index) {
         return views.record('struct arti_info',env.requireGlobal('artiexist') + env.ctypes.size('struct arti_info') * index);
     }
-    function monsterTake(owner,mid,id) {
-        const m=ownedMonster(owner,mid);
-        if (!m) return false;
+    function take(m,id) {
         const obj=accessibleObject(id);
         if (!obj || obj.owornmask) return false;
         const redraw=extract(obj);
@@ -85,9 +83,8 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         redraw();
         return true;
     }
-    function monsterStow(owner,mid,id,boxId) {
-        const m=ownedMonster(owner,mid);
-        if(!m || id===boxId) return false;
+    function stow(m,id,boxId) {
+        if(id===boxId) return false;
         let obj,box;
         for(let item=m.minvent;item;item=item.nobj){
             if(item.o_id===id)obj=item;
@@ -243,5 +240,5 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         else if (obj.where===layouts.nhlobj.OBJ_FLOOR) call('newsym',obj.ox,obj.oy);
         return true;
     }
-    return {findIn,sendObject,createObject,prepareMonster,createMonster,setLock,consume,markPrize,monsterTake,monsterStow};
+    return {findIn,sendObject,createObject,prepareMonster,createMonster,setLock,consume,markPrize,take,stow};
 }

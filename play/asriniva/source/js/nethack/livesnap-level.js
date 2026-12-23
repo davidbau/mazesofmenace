@@ -316,17 +316,13 @@ export function transferFeatures(env,wire,actors){
     // Engravings allocate their own variable-size node after encoding all three strings.
     function chain(kind,type,head,link,x,y,transfer){
         const list=kind+'s';
-        if(writing){
-            head=0;
-            for(const id of (ordering[list]??[]).toReversed()){
-                const row=entities[list][id];
-                const node=transfer(type && views.allocate(type),row);
-                [node[x],node[y]]=row.position;
-                node[link]=head;
-                head=node;
-            }
-            return head;
-        }
+        if(writing)return ordering[list]?.reduceRight((next,id)=>{
+            const row=entities[list][id];
+            const node=transfer(type && views.allocate(type),row);
+            [node[x],node[y]]=row.position;
+            node[link]=next;
+            return node;
+        },0)??0;
         for(let p=head;p;p=p[link]){
             const position=[p[x],p[y]],id=kind+':'+position.join(':');
             const row={id,position};

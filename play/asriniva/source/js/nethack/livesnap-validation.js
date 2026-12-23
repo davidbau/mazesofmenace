@@ -213,7 +213,10 @@ function compile(additions = {}) {
         if(type==='integer')tests.push(v=>range(v,minimum,maximum));
         else if(type==='array'){
             const item=validator(node.items), unique=node.uniqueItems && uniqueItems(node.items);
-            tests.push(v=>Array.isArray(v) && v.length>=(node.minItems??0) && v.length<=(node.maxItems??Infinity) &&
+            // All v1 map and cell-memory columns cover the entire 80 by 21 grid.
+            const column=own(node,'x-livesnap-columnDefault');
+            tests.push(v=>Array.isArray(v) && (column ? v.length===1680 || invalid('level column length')
+                : range(v.length,node.minItems??0,node.maxItems??Infinity)) &&
                 Object.keys(v).length===v.length && validArrayItems(v,item) && (!unique || unique(v)));
         }else if(type)tests.push(primitives[type]);
         if(node.enum || own(node,'const')){
@@ -345,6 +348,7 @@ function validateChains({entities,ordering,hero,tutorial},billed) {
 }
 
 export function validateReferences(manifest,parts) {
+    const current=parts[manifest.currentLevel];
     const requirements=new Set(), records=new Map(), remnants=new Set();
     const {global} = parts, {hero, commandContext:context, tutorial} = global;
     const suspension = tutorial?.suspension, suspended = suspension?.hero;
@@ -395,7 +399,7 @@ export function validateReferences(manifest,parts) {
             invalid('punishment '+slot);
         attached.add(id);
     }
-    if(!sameJson(punishment.displayOrder??[],punishmentOrder(punishment,parts[manifest.currentLevel].ordering.piles)??[]))
+    if(!sameJson(punishment.displayOrder??[],punishmentOrder(punishment,current.ordering.piles)??[]))
         invalid('punishment display order');
     const target=context.rememberedTravelTarget;
     if(target && !onMap(target))invalid('remembered travel target');
@@ -461,43 +465,39 @@ export function validateReferences(manifest,parts) {
             return checkGlobal(key,state);
         }
         requirements.add(key);
-        const entities=part.entities;
+        const level=owner===part && owner.format==='nethack-livesnap-level-1';
+        const owns=kind=>part.entities?.[kind]?.[owner.id]===owner;
         switch (key) {
         case snap.pendingCloud:
-            return check(part === parts[manifest.currentLevel] && entities?.regions?.[owner.id] === owner
+            return check(part === current && owns('regions')
                 && owner.visible && closed(state,['pending']) && state.pending === true, 'pending cloud');
         case snap.absentMonster: {
             const id=state?.monster;
-            if (entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
+            if (!owns('regions') || owner.attachment.kind!=='none'
                 || !entityNumber(id,'monster')
                 || Object.keys(state).length!==1 || records.has(id))
                 invalid('absent region monster');
             return;
         }
         case snap.engravingBytes:
-            if (entities?.engravings?.[owner.id]!==owner) invalid('engraving text bytes owner');
-            return;
         case snap.saddleHistory:
         case snap.objectBytes:
-            if (entities?.objects?.[owner.id]!==owner)
-                invalid(textLabel(key)+' owner');
+            if (!owns(key===snap.engravingBytes?'engravings':'objects')) invalid(textLabel(key)+' owner');
             return;
         case snap.customerBytes:
         case snap.monsterBytes:
             if (key===snap.customerBytes && !owner.extra?.shopkeeper) invalid('shop customer name bytes owner');
-            if (entities?.monsters?.[owner.id]!==owner
-                && !remnants.has(owner))
-                invalid('monster name bytes owner');
+            if (!owns('monsters') && !remnants.has(owner)) invalid('monster name bytes owner');
             return;
         case snap.reflection:
-            if (owner!==parts[manifest.currentLevel] || !global.extensions?.[snap.modules])
+            if (owner!==current || !global.extensions?.[snap.modules])
                 invalid('reflection backing owner');
             return;
         case snap.descriptions:
-            check(owner===part && owner.format==='nethack-livesnap-level-1','map descriptions extension owner');
+            check(level,'map descriptions extension owner');
             return validateMapDescriptions(state);
         case snap.cemeteryBytes:
-            if (owner!==global && (owner!==part || owner.format!=='nethack-livesnap-level-1'))
+            if (owner!==global && !level)
                 invalid('cemetery text bytes owner');
             return checkText(key,state,part);
         }
@@ -556,7 +556,7 @@ export function validateReferences(manifest,parts) {
                 invalid('extended command prompt key');
         } else if (key===snap.trapSetting) {
             const id=state?.object;
-            const tool=global.entities.objects?.[id] ?? parts[manifest.currentLevel].entities.objects?.[id];
+            const tool=global.entities.objects?.[id] ?? current.entities.objects?.[id];
             if (typeof id!=='string' || (tool?.type!=='beartrap' && tool?.type!=='land mine')
                 || !onMap(state.position) || !range(state.remainingTurns,0,14) || typeof state.forceBungle!=='boolean'
                 || Object.keys(state).length!==4)
@@ -600,6 +600,12 @@ export function validateReferences(manifest,parts) {
         }
         // The validated v1 level map has no entity references or extension bags.
         if(key==='map' && owner===parts[part])return;
+        // Raw leash IDs preserve absent pets. A live target requires a checked reference.
+        if(key==='unmodeledState'){
+            if(owner.type==='leash' && !owner.leashedMonster && records.has('monster:'+(value.corpsenm>>>0)))
+                invalid('unlinked leash target');
+            return;
+        }
         if(key==='extensions'){
             for (const [name,state] of Object.entries(value)) checkExtension(name,state,owner,parts[part]);
             return; // Extension payloads own their internal identifiers.

@@ -1,24 +1,15 @@
 // These monster actions bind only the owner's namespace before the supplied arguments.
-export const monsterEffects = {
-    name:'monsterName', anger:'monsterAnger', flee:'monsterFlee',
-    take:'monsterTake', stow:'monsterStow', remove:'monsterRemove'
-};
+export const monsterEffects = ['name','anger','flee','take','stow','remove'];
 
 export const recordedAsyncActions = ['step', 'shove', 'hurtle', 'moveObject', 'transfer', 'sendObject', 'consume', 'createObject', 'setLock', 'teleport', 'pline', 'yn', 'passage', 'map.reflect', 'map.unreflect',
     'map.canSee', 'map.setDescription', 'map.setStructure', 'map.setTerrain', 'map.reveal', 'des.trap', 'monster.transfer', 'monster.create',
-    ...Object.keys(monsterEffects).map(name => 'monster.' + name)];
+    ...monsterEffects.map(name => 'monster.' + name)];
 
 const replayable = new Set(['stateWrite','rn2','displayRn2','permuteRectangles','markPrize','trap','map_description',
-    'monsterTransfer', 'createMonster', ...Object.values(monsterEffects), ...recordedAsyncActions]);
+    'monsterTransfer', 'createMonster', ...recordedAsyncActions]);
 
 export function canReplayEffect(op) {
     return !op.failed && (replayable.has(op.name) || replayable.has('map.' + op.name));
-}
-
-// State is already JSON and getmap builds records from native integers,
-// strings and booleans. Distinguish literal strings from serialized objects.
-function jsonKey(value) {
-    return typeof value === 'string' ? ':' + value : value && typeof value === 'object' ? JSON.stringify(value) : value;
 }
 
 const squareQueries = ['objects_at', 'monsterAt', 'map.isLit', 'map.canSee'];
@@ -27,13 +18,15 @@ const queries = new Set([...squareQueries, 'hero', 'moves', 'monsters', 'monster
 
 const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
 
-const scalar = v => v === null || typeof v === 'string' || typeof v === 'boolean' || integer(v);
+// Preserve simple results directly. JSON quotes distinguish strings from
+// serialized records and arrays when comparing saved module state.
+const scalar = v => v == null || typeof v === 'boolean' || integer(v);
+const jsonKey = value => scalar(value) ? value : JSON.stringify(value);
 
 // Encode only plain data. Bare undefined cannot collide with a quoted
 // string or with a missing field. Never invoke accessors to form a key.
 function encode(value, depth) {
-    if (value === undefined) return 'undefined';
-    if (scalar(value)) return JSON.stringify(value);
+    if (scalar(value) || typeof value === 'string') return JSON.stringify(value) ?? 'undefined';
     if (!depth || typeof value !== 'object') return;
     const array = Array.isArray(value);
     if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return;
@@ -68,7 +61,6 @@ export function callbackArguments(args, depth) {
     }
     // Builders have already validated and normalized their operations.
     if (depth === undefined) return JSON.stringify(args);
-    if (!depth && args.every(scalar)) return JSON.stringify(args);
     const parts = args.map(v => encode(v, depth));
     if (!parts.includes(undefined)) return '[' + parts + ']';
 }
@@ -160,70 +152,66 @@ export function createCallbackHistory() {
             }
         },
         end(entry) {
-            if (active !== entry || !charge(shareScan(entry))) return;
-            entry.callback.bytes = bytes;
-            active = undefined;
-            paused = false;
+            if (active === entry && charge(shareScan(entry))) {
+                entry.callback.bytes = bytes;
+                active = undefined;
+                paused = false;
+            }
         },
         pause() { paused = !!active; },
         resume(entry) { if (entry === active) paused = false; },
         discard,
         get recording() { return !paused && active?.callback; },
-        host(id, method, args, value, promised) {
+        note(id, method, key, value, promised) {
             if (!active || paused) return;
             if (typeof value?.then === 'function') return discard();
             try {
-                const key = Array.isArray(args) ? callbackArguments(args, method === 'build' ? undefined : argumentDepth(method)) : args;
-                this.note(id, method, key, value, promised);
-            }
-            catch { discard(); }
-        },
-        note(id, method, key, value, promised) {
-            if (!active || paused) return;
-            if (typeof key !== 'string') return discard();
-            // Native map views have scalar fields and one flat flag record.
-            const tile = method === 'map.getmap' && value?.flags;
-            const scan = tile || squareQueries.includes(method);
-            let text, inventory;
-            if (tile || method === 'get' || method === 'set') text = jsonKey(value);
-            else if (method === 'hero') {
-                inventory = JSON.stringify(value.inventory);
-                text = JSON.stringify({...value, inventory:null});
-            } else if (value !== undefined) {
-                // For other host results, abort recording if JSON would change a field.
-                text = JSON.stringify(value, scalar(value) ? null : (name, field) => {
-                    if (field === undefined || typeof field === 'number'
-                        && (!Number.isFinite(field) || Object.is(field, -0))) throw new TypeError();
-                    return field;
-                });
-            }
-            // Group map queries by result and hero views by pack. A hero key is
-            // empty or a complete JSON argument array followed by the view object.
-            const group = inventory ?? (scan ? text : key);
-            const index = inventory ? key + text : scan ? key : text;
-            const table = (previous[id] ??= dictionary())[method] ??= dictionary();
-            const bucket = table[group] ??= new Map();
-            let call = bucket.get(index);
-            if (!call || call.promised !== promised) {
-                const pack = inventory && !bucket.size ? inventory.length * 2 + value.inventory.length * 256 : 0;
-                // The first eight-byte reference is now counted with the completed list.
-                if (!charge(pack + (bucket.size ? 92 : tile ? 804 : 292) + (inventory ? 256 : 0)
-                    + 2 * (id.length + method.length + key.length + (tile && bucket.size ? 0 : text?.length ?? 0)))) return;
-                if (tile) text = bucket.tile ??= copyTile(value);
-                if (inventory) {
-                    bucket.inventory ??= copyHero(value).inventory;
-                    text = {...value, inventory:bucket.inventory};
+                if (Array.isArray(key)) key = callbackArguments(key, method === 'build' ? undefined : argumentDepth(method));
+                if (typeof key !== 'string') return discard();
+                // Native map views have scalar fields and one flat flag record.
+                const tile = method === 'map.getmap' && value?.flags;
+                const scan = tile || squareQueries.includes(method);
+                let text = value, inventory;
+                // Floor scans usually return an empty array. Its wire form is constant.
+                if (tile || method === 'get' || method === 'set') text = jsonKey(value);
+                else if (method === 'hero') {
+                    inventory = JSON.stringify(value.inventory);
+                    text = JSON.stringify({...value, inventory:null});
+                } else if (Array.isArray(value) && !value.length) text = '[]';
+                else if (!scalar(value)) {
+                    // For other host results, abort recording if JSON would change a field.
+                    text = JSON.stringify(value, (name, field) => {
+                        if (field === undefined || typeof field === 'number'
+                            && (!Number.isFinite(field) || Object.is(field, -0))) throw new TypeError();
+                        return field;
+                    });
                 }
-                bucket.set(index, call = {id, method, key, text, promised});
-            }
-            // Bound scratch space independently. Only retained runs count after sharing.
-            if (active.callback.calls.push(call) > limit / 8) discard();
+                // Group map queries by result and hero views by pack. A hero key is
+                // empty or a complete JSON argument array followed by the view object.
+                const group = inventory ?? (scan ? text : key);
+                const index = inventory ? key + text : scan ? key : text;
+                const table = (previous[id] ??= dictionary())[method] ??= dictionary();
+                const bucket = table[group] ??= new Map();
+                let call = bucket.get(index);
+                if (!call || call.promised !== promised) {
+                    const pack = !inventory ? 0 : bucket.size ? 256
+                        : inventory.length * 2 + (1 + value.inventory.length) * 256;
+                    // A scan bucket shares the owner, method and answer across coordinates.
+                    if (!charge(pack + (bucket.size ? 112 : tile ? 824 : 312)
+                        + 2 * (key.length + (scan && bucket.size ? 0 : id.length + method.length + (text?.length ?? 0))))) return;
+                    if (scan) text = bucket.answer ??= tile ? copyTile(value) : text;
+                    if (inventory) text = {...value, inventory:bucket.inventory ??= copyHero(value).inventory};
+                    bucket.set(index, call = {id, method, key, text, promised, position:0});
+                }
+                // Bound scratch space independently. Only retained runs count after sharing.
+                if (active.callback.calls.push(call) > limit / 8) discard();
+            } catch { discard(); }
         }
     };
 }
 
 export function callbackPlayback() {
-    let calls = [], index = 0, cursor = 0, invalid = false, shared;
+    let calls = [], index = 0, cursor = 0, invalid, shared;
     const unsupported = () => {
         invalid = true;
         throw Error('Callback requires native replay');
@@ -240,16 +228,18 @@ export function callbackPlayback() {
             } else cursor++;
             index++;
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
-            const text = call.text;
-            if (method === 'hero') return copyHero(text);
-            if (method === 'map.getmap' && text?.flags) return copyTile(text);
+            let {text, promised} = call;
             if (method === 'get' || method === 'set') {
                 // State values are already private JSON copies.
                 if (jsonKey(value) !== text) unsupported();
                 return;
             }
-            const result = text && JSON.parse(text);
-            return call.promised ? Promise.resolve(result) : result;
+            // Empty floor scans need a fresh array per query. State comparisons must run first.
+            if (text === '[]' && !promised) return [];
+            if (method === 'hero') return copyHero(text);
+            if (method === 'map.getmap' && text?.flags) return copyTile(text);
+            if (typeof text === 'string') text = JSON.parse(text);
+            return promised ? Promise.resolve(text) : text;
         },
         finish() { if (invalid || cursor !== calls.length) unsupported(); }
     };
