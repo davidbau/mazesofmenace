@@ -1,10 +1,11 @@
+import { MAX_NUM_WORMS } from '../const.js';
 import { validateDescription } from './map-descriptions.js';
 import { snap, optionalTtyExtensions } from './livesnap-extensions.js';
-import { emptyExtra, refId, entityLink, signed64, entityNumber, onMap, distinct, fitsText, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
+import { emptyExtra, punishmentOrder, refId, entityLink, signed64, entityNumber, onMap, distinct, fitsText, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
 import { directionBinding, backupKey, wizardOptionFields, mapOptionFields } from './livesnap-options.js';
-import { engravingLines } from './livesnap-level.js';
+import { engravingLines, destinationTraps } from './livesnap-level.js';
 import { pendingRegionTypes } from './livesnap-regions.js';
 import { closed, isObject as object } from './extension-loader.js';
 
@@ -166,6 +167,19 @@ function compile(additions = {}) {
     }
     function property(node,key,field) {
         const test=validator(field);
+        // Conversion to a native mask would otherwise silently reorder these arrays.
+        if(key==='migrationTraits' || field===defs.gameLogEntry.properties.attributes){
+            const order=defs[refId(field.items)].enum;
+            return v=>test(v) && (v.every((k,i)=>!i || order.indexOf(v[i-1])<order.indexOf(k))
+                || invalid(key==='migrationTraits'?'migration traits':'game log attributes'));
+        }
+        // In v1 the three gameplay int64 strings are unsigned flag words.
+        // The tty clamps history capacity when it creates the message window.
+        if(node===defs.gameplayFlags){
+            if(field.$ref==='#/$defs/int64')return v=>test(v) && range(Number(v),0,0xffffffff);
+            if(key==='messageHistoryLimit')return v=>range(v,20,128);
+            if(field.type==='integer')return v=>test(v) && (v|0)===v;
+        }
         // A stale alignment cache is ignored on restore.
         const count=(node===defs.commandContextState || node===defs.historyState) && key.endsWith('Count');
         const turn=key.endsWith('Move') && field.$ref==='#/$defs/int64' && key!=='monsterAlignmentCacheMove';
@@ -285,8 +299,53 @@ function validateBoundaryStreams({levels, keyed} = {}) {
         invalid('event-stream label');
 }
 
+// Check ownership before allocating any native lists. Only reachable containers
+// contribute children, so a detached cycle cannot account for its own members.
+function validateChains({entities,ordering,hero,tutorial},billed) {
+    const {monsters={},objects={}}=entities, linked=new Set();
+    function claim(id) {
+        if(linked.has(id))invalid('duplicate owner for '+id);
+        linked.add(id);
+    }
+    function chain(ids,kind,parent) {
+        for(const id of ids??[]) {
+            const p=objects[id]?.placement;
+            if(p?.kind!==kind || (parent && refId(p.container??p.monster)!==parent))
+                invalid('object owner '+id);
+            claim(id);
+            // Children of a used-up bill item travel with its shopkeeper.
+            if(billed?.has(parent))billed.set(id,billed.get(parent));
+        }
+    }
+    function roster(ids,...placements) {
+        for(const id of ids??[]) {
+            const row=monsters[id];
+            if(!placements.includes(row?.placement))throw Error('Invalid monster owner '+id);
+            claim(id);
+            chain(row.inventory,'monster-inventory',id);
+        }
+    }
+    if(hero) {
+        roster(ordering.migratingMonsters,'migrating','limbo');
+        roster(ordering.followersInTransit,'following');
+        chain(hero.inventory,'hero-inventory');
+        chain(tutorial?.suspension?.hero.inventory,'free');
+        chain(ordering.migratingObjects,'migrating');
+        chain(ordering.billObjects,'shop-bill');
+        for(const {id,placement} of Object.values(objects))
+            if(placement.kind==='deleted' || placement.kind==='free')linked.add(id);
+    } else {
+        roster(ordering.monsters,'floor','limbo','detached','deleted');
+        chain(ordering.floorObjects,'floor');
+        chain(ordering.buriedObjects,'buried');
+    }
+    for(const id of linked)chain(objects[id]?.contents,'contained',id);
+    if(linked.size!==Object.keys(objects).length+Object.keys(monsters).length)
+        invalid('unlinked object or monster');
+}
+
 export function validateReferences(manifest,parts) {
-    const requirements=new Set(),ids=new Set();
+    const requirements=new Set(), records=new Map(), remnants=new Set();
     const {global} = parts, {hero, commandContext:context, tutorial} = global;
     const suspension = tutorial?.suspension, suspended = suspension?.hero;
     // Retain the wire order when resolving creditors, independent of level iteration order.
@@ -306,8 +365,10 @@ export function validateReferences(manifest,parts) {
             invalid('fruit identity ' + id);
         fruitIds.add(id);
     }
-    function checkFruit(id) {
+    function checkFruit(id,raw) {
         if (id != null && !fruitIds.has(id)) throw TypeError('Unknown Livesnap fruit ' + id);
+        if (id && raw!=null && id!==(fruitIds.has('fruit:'+raw) ? 'fruit:'+raw : context.currentFruit))
+            invalid('object residue spe');
     }
     checkFruit(context.currentFruit);
     checkFruit(hero.polymorph.appearance?.fruit);
@@ -334,6 +395,8 @@ export function validateReferences(manifest,parts) {
             invalid('punishment '+slot);
         attached.add(id);
     }
+    if(!sameJson(punishment.displayOrder??[],punishmentOrder(punishment,parts[manifest.currentLevel].ordering.piles)??[]))
+        invalid('punishment display order');
     const target=context.rememberedTravelTarget;
     if(target && !onMap(target))invalid('remembered travel target');
     if(!onMap(hero.position))invalid('hero position');
@@ -407,7 +470,7 @@ export function validateReferences(manifest,parts) {
             const id=state?.monster;
             if (entities?.regions?.[owner.id]!==owner || owner.attachment.kind!=='none'
                 || !entityNumber(id,'monster')
-                || Object.keys(state).length!==1 || Object.values(parts).some(p=>p.entities?.monsters?.[id]))
+                || Object.keys(state).length!==1 || records.has(id))
                 invalid('absent region monster');
             return;
         }
@@ -423,7 +486,7 @@ export function validateReferences(manifest,parts) {
         case snap.monsterBytes:
             if (key===snap.customerBytes && !owner.extra?.shopkeeper) invalid('shop customer name bytes owner');
             if (entities?.monsters?.[owner.id]!==owner
-                && !Object.values(entities?.objects??{}).some(obj=>obj.extra.attachedMonster===owner))
+                && !remnants.has(owner))
                 invalid('monster name bytes owner');
             return;
         case snap.reflection:
@@ -463,10 +526,8 @@ export function validateReferences(manifest,parts) {
                 extras?'empty entity extras':'overview cemetery levels');
             if (extras) {
                 for (const id of ids) {
-                    check(typeof id === 'string' && /^(object|monster):(0|[1-9][0-9]*)$/.test(id), 'empty extra identity');
-                    const [kind, number] = id.split(':');
-                    const row = Object.values(parts).find(p => p.entities?.[kind+'s']?.[id])?.entities[kind+'s'][id];
-                    check(Number(number) <= 0xffffffff && row && emptyExtra(row), 'empty extra owner');
+                    const row=records.get(id);
+                    check(row && emptyExtra(row),'empty extra owner');
                 }
             } else for (const id of ids) {
                 const graves = parts[id]?.entities?.cemetery, places = overview[id]?.finalRestingPlaces;
@@ -563,17 +624,23 @@ export function validateReferences(manifest,parts) {
     }
     for (const [key,state] of Object.entries(manifest.extensions??{})) checkExtension(key,state,manifest,manifest);
     for(const [part,doc] of Object.entries(parts)){
-        if(doc.format==='nethack-livesnap-level-1'){
+        if(doc.levelId){
             validateCemetery(doc.entities.cemetery);
             for(const damage of doc.entities.shopDamage??[]){
                 if(!onMap(damage.position))invalid('shop damage position in '+part);
             }
+            // The same floor objects appear once in each of two independent orders.
+            const {floorObjects = []} = doc.ordering, floor = new Set(floorObjects);
+            if (floor.size !== floorObjects.length) invalid('duplicate floor object');
             let lastPile = -1;
-            for (const {at} of doc.ordering.piles ?? []) {
+            for (const {at,objects=[]} of doc.ordering.piles ?? []) {
                 const cell = 80 * at[1] + at[0];
                 if (!onMap(at) || cell <= lastPile) invalid('pile order in '+part);
                 lastPile = cell;
+                for (const id of objects)
+                    if (!floor.delete(id) || !sameJson(doc.entities.objects?.[id]?.position,at)) invalid('pile entry '+id);
             }
+            if (floor.size) invalid('missing pile entry');
             for(const [kind,prefix] of [['traps','trap'],['engravings','engraving'],['stairs','stair']]){
                 const rows=doc.entities[kind]??{}, unlinked=new Set(Object.keys(rows));
                 for(const id of doc.ordering[kind]??[]){
@@ -581,7 +648,7 @@ export function validateReferences(manifest,parts) {
                     if(!unlinked.delete(id) || row.id!==id || !onMap(row.position) || id!==prefix+':'+row.position.join(':'))
                         invalid(kind+' entry '+id+' in '+part);
                     if(kind==='engravings')engravingLines(row);
-                    if(kind==='traps' && ((row.destinationLevel!=null && !['hole','trap door','level teleporter','magic portal'].includes(row.type))
+                    if(kind==='traps' && ((row.destinationLevel!=null && !destinationTraps.includes(row.type))
                         || (row.destinationPosition && !onMap(row.destinationPosition))
                         || (row.type==='rolling boulder trap' && (!onMap(row.launchPosition) || !onMap(row.secondaryLaunchPosition)))))
                         invalid('trap destination '+id+' in '+part);
@@ -599,22 +666,23 @@ export function validateReferences(manifest,parts) {
             occupied.add(cell);
         }
         for(const kind of ['objects','monsters']){
+            const singular=kind.slice(0,-1);
             for(const [id,row] of Object.entries(doc.entities?.[kind]??{})){
-                if(row.id!==id)throw Error('Invalid '+kind.slice(0,-1)+' identity '+id);
-                checkFruit(row.fruit ?? row.appearance?.fruit);
-                checkFruit(row.extra?.attachedMonster?.appearance?.fruit);
+                if(row.id!==id || !entityNumber(id,singular))throw Error('Invalid '+singular+' identity '+id);
+                checkFruit(row.fruit ?? row.appearance?.fruit, row.unmodeledState?.spe);
+                const remnant=row.extra?.attachedMonster;
+                // Bones can share monster:0. Only the nested record itself owns its name bytes.
+                if(remnant){
+                    remnants.add(remnant);
+                    checkFruit(remnant.appearance?.fruit);
+                }
                 const worn = BigInt(row.wornMask), allowed = kind === 'objects' ? objectMask : monsterMask;
-                if (kind === 'objects' && (worn & equipmentMask)
-                    && !['hero-inventory','monster-inventory'].includes(row.placement.kind)
-                    && !(row.placement.kind==='free' && suspended?.inventory?.includes(id)))
-                    throw TypeError('Uncarried Livesnap equipment '+id);
-                if (kind === 'objects' && (worn & punishmentMask) && !attached.has(id))
-                    throw TypeError('Unattached Livesnap punishment object '+id);
-                if ((worn & ~allowed) !== 0n ||
-                    (row.extra?.attachedMonster && (BigInt(row.extra.attachedMonster.wornMask) & ~monsterMask) !== 0n))
+                if ((worn & ~allowed) || (remnant && (BigInt(remnant.wornMask) & ~monsterMask)))
                     invalid('equipment mask for '+id);
                 if (kind === 'monsters') {
-                    if (row.wormState.kind==='level worm') tails++;
+                    const worm = row.wormState;
+                    if (worm.wormId) tails++;
+                    if (worm.segmentCount >= MAX_NUM_WORMS) invalid('detached worm length');
                     const wielded = refId(row.wielded), pack = row.inventory ?? [];
                     let armor = 0n;
                     for (const item of pack) {
@@ -629,34 +697,43 @@ export function validateReferences(manifest,parts) {
                     }
                     if ((wielded && !pack.includes(wielded)) || armor !== worn)
                         invalid('monster equipment for '+id);
-                }
-                if(kind==='monsters' && doc.format==='nethack-livesnap-level-1'){
-                    for(const entry of row.extra?.shopkeeper?.bill??[]){
+                    if (doc.levelId) for(const entry of row.extra?.shopkeeper?.bill??[]){
                         if(!entry.usedUp)continue;
                         const creditor=global.entities.objects?.[entry.objectId]?.placement.shopkeeper?.$ref;
                         if(!row.statuses?.shopkeeper || creditor!==part+'#/entities/monsters/'+id || billed.get(entry.objectId)!==null)
                             invalid('shop bill for '+entry.objectId);
                         billed.set(entry.objectId,doc);
                     }
-                }
-                if(kind==='objects'){
-                    if(row.placement.kind==='shop-bill' && !billed.has(id))invalid('unlisted shop bill '+id);
-                    const onLevel=row.placement.kind==='floor' || row.placement.kind==='buried';
-                    if(onLevel ? row.placement.level!==part || !onMap(row.position) : row.position!=null)
+                    if(row.placement==='floor' && (row.position || !row.statuses.vaultGuard))
+                        occupy(row.position,id,hero.riding?.steed?.$ref === part+'#/entities/monsters/'+id);
+                }else{
+                    const {kind,level,toSpecies,migrationTraits}=row.placement;
+                    if(kind==='migrating'){
+                        if(worn)invalid('migrating object has equipment bits');
+                        if(!!toSpecies!==!!migrationTraits?.length)
+                            invalid('migration traits');
+                    }
+                    if ((worn & equipmentMask) && !['hero-inventory','monster-inventory'].includes(kind)
+                        && !(kind==='free' && suspended?.inventory?.includes(id)))
+                        throw TypeError('Uncarried Livesnap equipment '+id);
+                    if ((worn & punishmentMask) && !attached.has(id))
+                        throw TypeError('Unattached Livesnap punishment object '+id);
+                    if(kind==='shop-bill' && !billed.has(id))invalid('unlisted shop bill '+id);
+                    const onLevel=kind==='floor' || kind==='buried';
+                    if(onLevel ? level!==part || !onMap(row.position) : row.position!=null)
                         invalid('object placement for '+id);
-                }else if(row.placement==='floor' && (row.position || !row.statuses.vaultGuard)){
-                    occupy(row.position,id,hero.riding?.steed?.$ref === part+'#/entities/monsters/'+id);
                 }
-                if(ids.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
-                ids.add(id);
+                if(records.has(id))throw TypeError('Livesnap identity appears in multiple parts: '+id);
+                records.set(id,row);
             }
         }
+        if(doc.levelId)validateChains(doc);
         const order=doc.ordering?.worms??[], worms=doc.entities?.worms??{};
         if(order.length!==tails || Object.keys(worms).length!==tails)invalid('worm ownership');
         let previous=0;
         for(const id of order){
             const slot=entityNumber(id,'worm'), worm=worms[id];
-            if(slot<=previous)invalid('worm slot order');
+            if(slot<=previous || slot>=MAX_NUM_WORMS)invalid('worm slot order or range');
             previous=slot;
             const owner=doc.entities.monsters?.[refId(worm?.monster)];
             if(worm?.id!==id || owner?.wormState.wormId!==id)invalid('worm owner '+id);
@@ -667,8 +744,10 @@ export function validateReferences(manifest,parts) {
                 for(let i=0;i<worm.segments.length-1;i++)occupy(worm.segments[i],id);
             }
         }
-        visit(part,'',doc);
     }
+    // Extension owners can be in a later document.
+    for(const part of Object.keys(parts))visit(part,'',parts[part]);
+    validateChains(global,billed);
     if(!sameJson([...requirements].sort(),manifest.requirements??[]))
         throw TypeError('Livesnap extension requirements do not match parts');
     return billed;

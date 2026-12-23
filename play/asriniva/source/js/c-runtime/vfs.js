@@ -276,9 +276,9 @@ export class CVFS {
             requestedName: name
         };
     }
-    _changed(node) {
+    _changed(node, created) {
         node.mtime = node.ctime = this._now();
-        this.onChange?.(this._path(node), node);
+        this.onChange?.(this._path(node), node, created);
     }
     _permissions(node, requested) {
         if (this.ignorePermissions) return;
@@ -501,7 +501,7 @@ export class CVFS {
                 this._permissions(parent, 'wx');
                 node = this._node('file', mode, parent, name);
                 parent.children.set(name, node);
-                this._changed(parent);
+                this._changed(parent, node);
                 created = true;
             }
         }

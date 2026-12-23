@@ -199,11 +199,7 @@ export function enableOptions(environment, layouts) {
         }
         return cmd.swap_yz && yzKeys.includes(ascii) ? 'vi swapped y/z' : 'vi';
     };
-    environment.undoOptions = () => ({
-        enabled: Boolean(memory.HEAPU8[undo]),
-        numberPad: Boolean(cmd.num_pad),
-        swapYZ: Boolean(cmd.swap_yz)
-    });
+    environment.undoEnabled = () => Boolean(memory.HEAPU8[undo]);
     const filterContext = {
         ptr: value => typeof value === 'string' ? value : context.ptr(value),
         i8: context.i8,

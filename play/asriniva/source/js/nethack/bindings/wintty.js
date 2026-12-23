@@ -46,9 +46,8 @@ export function createWinttyEnvironment(services,L,state){
     function ptr(p,t){
         if(isNativeValueReference(p)){if(canonical(t)!==p.type)throw Error('Native WINTTY record type mismatch');return p.object();}
         if(isTable(p))return p;
-        const a=arrayType(t);t=canonical(t);
+        t=canonical(t);
         if(!raw(p))return 0;
-        if(a)return address(p);
         return schema.records[t]?record(p,t):raw(p)>9007199254740991n?raw(p):address(p);
     }
     function read(p,t){
@@ -110,14 +109,10 @@ export function createWinttyEnvironment(services,L,state){
         }
     }
     C.ptrAdd=(p,count,t)=>{
-        if (Number.isSafeInteger(p) && p >= 0 && Number.isSafeInteger(count)) {
-            // With both endpoints in the safe nonnegative range, their difference fits too.
-            const at = p + count * size(t);
-            if (Number.isSafeInteger(at) && at >= 0) {
-                if (!at) return 0;
-                const type = canonical(t);
-                return schema.records[type] ? record(at,type) : at;
-            }
+        if (Number.isSafeInteger(p) && p>=0 && Number.isSafeInteger(count)) {
+            const at=p+count*size(t);
+            // record canonicalizes the type for either binding. Null uses ptr below.
+            if (at>0 && Number.isSafeInteger(at)) return schema.records[canonical(t)] ? record(at,t) : at;
         }
         count=BigInt(count);if(isTable(p))return tablePointer(p.table,p.index+Number(count),p.type);
         const at=BigInt.asUintN(64,raw(p)+count*BigInt(size(t)));

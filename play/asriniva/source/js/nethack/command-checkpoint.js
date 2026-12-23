@@ -6,16 +6,10 @@ import { captureMapDescriptions } from './map-descriptions.js';
 
 // Keep untouched spans together. Bisect changed spans at 1 KiB boundaries.
 function captureHeapRange(memory, start, end, previous) {
-    const heap = memory.HEAPU8, pages = [];
-    function same(page) {
-        if (typeof Buffer !== 'undefined')
-            return !Buffer.prototype.compare.call(heap, page, 0, page.length, start, start + page.length);
-        for (let i = 0; i < page.length; i++) if (heap[start + i] !== page[i]) return false;
-        return true;
-    }
+    const pages = [];
     function capture(page) {
-        if (same(page)) pages.push(page);
-        else if (page.length <= 1024) pages.push(heap.slice(start, start + page.length));
+        if (memory.matches(start,page)) pages.push(page);
+        else if (page.length <= 1024) pages.push(memory.HEAPU8.slice(start, start + page.length));
         else {
             const mid = Math.ceil(page.length / 2048) * 1024;
             capture(page.subarray(0, mid));
@@ -27,12 +21,11 @@ function captureHeapRange(memory, start, end, previous) {
     // The arena stays fixed. Only a restore can shrink memory.end, and it
     // reinstates the corresponding pages at the same time.
     previous?.forEach(capture);
-    if (start < end) pages.push(heap.slice(start, end));
+    if (start < end) pages.push(memory.HEAPU8.slice(start, end));
     return pages;
 }
 
-function restoreHeapRange(memory, start, pages) {
-    const heap = memory.HEAPU8;
+function restoreHeapRange(heap, start, pages) {
     for (const page of pages) {
         heap.set(page, start);
         start += page.length;
@@ -52,16 +45,30 @@ function trackAllocations(memory, live) {
         // Share only a matching prefix in Map order. Reused addresses can have new blocks.
         const tail = [];
         let base = memory.commandPages?.base ?? [], n = 0;
+        // A block keeps its address for life. Its size can change in place.
         memory.live.forEach((block, address) => {
-            if (!tail.length && base[n] === address && base[n + 1] === block && base[n + 2] === block.size)
-                n += 3;
-            else tail.push(address, block, block.size);
+            if (!tail.length && base[n] === block && base[n + 1] === block.size) n += 2;
+            else {
+                block.address ??= address;
+                tail.push(block, block.size);
+            }
         });
         if (n < base.length) base = base.slice(0, n);
-        // Start a new base when most records differ. Older checkpoints keep their arrays.
-        live = n < tail.length ? [base.concat(tail)] : [base, tail];
+        // Rebase when more than a third is new, so later checkpoints can share that suffix too.
+        live = n < 2 * tail.length ? [n ? base.concat(tail) : tail] : [base, tail];
     }
     return memory.commandAllocationChanges = { live, added: new Set(), resized: new Map() };
+}
+
+// Mutable containers need a fresh copy on every restore. Other fields retain identity.
+function field(object, key, copy) {
+    const saved = copy(object[key]);
+    return () => { object[key] = copy(saved); };
+}
+function save(object, ...keys) {
+    const saved = keys.length ? {} : {...object};
+    for (const key of keys) saved[key] = object[key];
+    return Object.assign.bind(null, object, saved);
 }
 
 export function captureCommand(program) {
@@ -75,37 +82,29 @@ export function captureCommand(program) {
     const readCount = luaReads.length, lastRead = luaReads.at(-1);
     const restoreExtension = env.extensions?.captureCommand?.();
     const owner = nativeStateFor(env);
-    function field(object, key, copy = value => value) {
-        const saved = copy(object[key]);
-        return () => { object[key] = copy(saved); };
-    }
     const { movement, turn, worms } = program.commandState;
     // Movement owns a mutable coordinate pair. Save its fields as well as the reference.
-    const states = [env.capitalizedMonsterNames, owner.plineState, movement, movement.spotloc, turn];
-    const resets = states.filter(Boolean).map(state => {
-        const saved = { ...state };
-        return () => Object.assign(state, saved);
-    });
+    const resets = [env.capitalizedMonsterNames, owner.plineState, movement, movement.spotloc, turn]
+        .map(state => state && save(state));
     resets.push(
         field(owner.repeatCommands, 'entries', entries => entries?.slice() ?? null),
-        field(owner.toplHistory, 'pending'),
+        save(owner.toplHistory, 'pending'),
         field(env, 'commandBindingChanges', changes => changes?.size ? new Map(changes) : undefined),
         captureWishHistory(env),
         env.restoreLevels ??= env.captureLevels?.(),
-        field(env.enableMthrowu().context, 'do_not_annoy'),
-        field(env.enableMonsterLifecycle().siegeMessageMove, 'value'),
-        field(env.lastCannibalismCheckMove, 'value'),
-        field(env.libc, 'errno'),
-        field(env, 'engravingStylusAllocation'),
-        field(env, 'viewClouds'),
-        field(env, 'savedMealHunger'),
+        save(env.enableMthrowu().context, 'do_not_annoy'),
+        save(env.enableMonsterLifecycle().siegeMessageMove, 'value'),
+        save(env.lastCannibalismCheckMove, 'value'),
+        save(env.libc, 'errno'),
+        save(env, 'engravingStylusAllocation', 'viewClouds', 'savedMealHunger', 'customGlyphPreferences'),
         env.captureRegexHandles(), env.captureGetpos(), env.captureHiliteMenu(),
-        field(env, 'customGlyphPreferences'), restoreExtension && captureMapDescriptions(env), restoreExtension
+        restoreExtension && captureMapDescriptions(env), restoreExtension
     );
     const arena = env.transport.commandLiteralArena();
-    const overflow = arena.overflow, end = memory.end;
-    const before = captureHeapRange(memory, 0, arena.base, memory.commandPages?.before);
-    const after = captureHeapRange(memory, arena.base + arena.capacity, end, memory.commandPages?.after);
+    const overflow = arena.overflow, end = memory.end, tail = arena.base + arena.capacity;
+    const last = memory.commandPages;
+    const before = captureHeapRange(memory, 0, arena.base, last?.before);
+    const after = captureHeapRange(memory, tail, end, last?.after);
     const previous = memory.commandAllocationChanges;
     const { live } = previous && !previous.added.size && !previous.resized.size
         ? previous : trackAllocations(memory);
@@ -115,7 +114,7 @@ export function captureCommand(program) {
     // prefix, even after branching. Worm slots can change independently.
     const arrays = [owner.chronicle, worms.wheads, worms.wtails, worms.growtimeValues, owner.toplHistory.moves];
     const copies = arrays.map((array, i) => {
-        const prior = memory.commandPages?.copies[i];
+        const prior = last?.copies[i];
         if (prior?.length !== array.length || (!i && array.at(-1) !== prior.at(-1))) return array.slice();
         // Message slots may be sparse and can change anywhere in the ring.
         if (i) for (let j = 0; j < array.length; j++) {
@@ -160,14 +159,15 @@ export function captureCommand(program) {
             if (first === luaReads.length) read.redo();
             luaReads[first++] = read;
         }
-        restoreHeapRange(memory, 0, before);
-        restoreHeapRange(memory, arena.base + arena.capacity, after);
+        const heap = memory.HEAPU8;
+        restoreHeapRange(heap, 0, before);
+        restoreHeapRange(heap, tail, after);
         memory.commandPages = pages;
-        memory.HEAPU8.fill(0, end, memory.end);
+        heap.fill(0, end, memory.end);
         memory.end = end;
         for (let i = staticCount; i < statics.length; i++) {
             const [at, bytes] = statics[i];
-            memory.HEAPU8.set(bytes, at);
+            heap.set(bytes, at);
         }
         for (const reset of resets) reset?.();
         const changes = memory.commandAllocationChanges;
@@ -178,9 +178,10 @@ export function captureCommand(program) {
             changes.resized.clear();
         } else {
             memory.live = new Map();
-            for (const part of live) for (let i = 0; i < part.length; i += 3) {
-                memory.live.set(part[i], part[i + 1]);
-                part[i + 1].size = part[i + 2];
+            for (const part of live) for (let i = 0; i < part.length; i += 2) {
+                const block = part[i];
+                memory.live.set(block.address, block);
+                block.size = part[i + 1];
             }
             trackAllocations(memory, live);
         }

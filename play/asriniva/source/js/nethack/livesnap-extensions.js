@@ -1,65 +1,30 @@
-// Keep optional presentation keys with their owner. Other supported extensions
-// have to appear in the manifest requirements when used.
-function names(fields) {
-    for (const key of Object.keys(fields)) fields[key] = 'org.nethack.' + fields[key];
-    return fields;
+// Each wire suffix gives its camelCase key unless followed by an explicit alias.
+function names(list) {
+    return Object.fromEntries(list.split(/\s+/).map(item => {
+        const [suffix, key = suffix.replace(/-(.)/g, (_, c) => c.toUpperCase())] = item.split(':');
+        return [key, 'org.nethack.' + suffix];
+    }));
 }
-const presentation = names({
-    displayedGold: 'tty-displayed-gold',
-    displayedPower: 'tty-displayed-power',
-    inactiveRow: 'tty-inactive-message-row',
-    menuPatternBytes: 'menu-pattern-bytes',
-    moreKey: 'tty-more-key',
-    overlapRow: 'tty-overlapping-status-row',
-    recall: 'tty-combination-recall',
-    statusBytes: 'status-rule-bytes',
-    statusHighlights: 'tty-status-highlights',
-    statusLiterals: 'status-literals',
-    ttyMap: 'tty-map',
-});
+const presentation = names(`tty-displayed-gold:displayedGold tty-displayed-power:displayedPower
+tty-inactive-message-row:inactiveRow menu-pattern-bytes tty-more-key:moreKey
+tty-overlapping-status-row:overlapRow tty-combination-recall:recall status-rule-bytes:statusBytes
+tty-status-highlights:statusHighlights status-literals tty-map`);
 export const optionalTtyExtensions = new Set(Object.values(presentation));
+// Other supported extensions must appear in the manifest requirements when used.
 export const snap = Object.freeze({
     ...presentation,
-    ...names({
-        absentMonster: 'absent-region-monster',
-        alignmentCache: 'tutorial-alignment-cache',
-        annotationBytes: 'level-annotation-bytes',
-        originalBirth: 'original-birth',
-        bindingBytes: 'binding-bytes',
-        bindingOrder: 'binding-order',
-        cemeteryBytes: 'cemetery-text-bytes',
-        configOptions: 'config-options',
-        covered: 'covered-bindings',
-        crashOptions: 'crash-options',
-        customerBytes: 'shop-customer-name-bytes',
-        emptyExtras: 'empty-entity-extras',
-        engravingBytes: 'engraving-text-bytes',
-        fruitBytes: 'fruit-name-bytes',
-        killerBytes: 'killer-name-bytes',
-        mapOptions: 'map-options',
-        messageBytes: 'message-history-bytes',
-        messagePattern: 'message-pattern-bytes',
-        monsterBytes: 'monster-name-bytes',
-        objectBytes: 'object-name-bytes',
-        overviewFallback: 'overview-cemetery-fallback',
-        pendingCloud: 'pending-cloud-occlusion',
-        pendingRegions: 'pending-level-regions',
-        pickupPattern: 'pickup-pattern-bytes',
-        promptKey: 'extended-prompt-key',
-        reflection: 'reflection-backing-glyphs',
-        saddleHistory: 'saddle-carrier-history',
-        soundOption: 'sound-option',
-        stylusBytes: 'engraving-command-bytes',
-        terrain: 'terrain-placement',
-        timerIds: 'timer-identities',
-        transfer: 'pending-hero-transfer',
-        trapSetting: 'trap-setting',
-        travelCursor: 'travel-cursor',
-        ttyOptions: 'tty-options',
-        typeBytes: 'object-type-name-bytes',
-        wishBytes: 'wish-history-bytes',
-        wizardOptions: 'wizard-options',
-    }),
+    ...names(`absent-region-monster:absentMonster tutorial-alignment-cache:alignmentCache
+level-annotation-bytes:annotationBytes original-birth binding-bytes binding-order
+cemetery-text-bytes:cemeteryBytes config-options covered-bindings:covered crash-options
+shop-customer-name-bytes:customerBytes empty-entity-extras:emptyExtras engraving-text-bytes:engravingBytes
+fruit-name-bytes:fruitBytes killer-name-bytes:killerBytes map-options message-history-bytes:messageBytes
+message-pattern-bytes:messagePattern monster-name-bytes:monsterBytes object-name-bytes:objectBytes
+overview-cemetery-fallback:overviewFallback pending-cloud-occlusion:pendingCloud
+pending-level-regions:pendingRegions pickup-pattern-bytes:pickupPattern extended-prompt-key:promptKey
+reflection-backing-glyphs:reflection saddle-carrier-history:saddleHistory sound-option
+engraving-command-bytes:stylusBytes terrain-placement:terrain timer-identities:timerIds
+pending-hero-transfer:transfer trap-setting travel-cursor tty-options object-type-name-bytes:typeBytes
+wish-history-bytes:wishBytes wizard-options`),
     descriptions: 'ai.mazesofmenace.phase2.map-descriptions.v1',
     modules: 'ai.mazesofmenace.phase2.modules.v1'
 });

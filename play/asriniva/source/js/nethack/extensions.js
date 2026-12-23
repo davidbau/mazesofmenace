@@ -1,5 +1,5 @@
 import { closed, isObject } from './extension-loader.js';
-import { callbackArguments, callbackPlayback, argumentCheck, recordedAsyncActions } from './extension-callback-history.js';
+import { callbackArguments, callbackPlayback, argumentDepth, recordedAsyncActions } from './extension-callback-history.js';
 import { replayBuilder } from './extension-build.js';
 import { extensionGame } from './extension-game.js';
 import { installExtensions } from './extension-state.js';
@@ -43,27 +43,41 @@ function routeMethods(api, current, scope, id, prefix = '') {
         if (typeof value !== 'function')
             return [name, routeMethods(value, () => current()[name], scope, id, method + '.')];
         const asynchronous = recordedAsyncActions.includes(method);
-        const accepts = argumentCheck(method);
+        const depth = argumentDepth(method);
+        const creates = method === 'monster.create' || method === 'createObject';
+        const waits = creates || ['yn','pline','passage','hurtle'].includes(name);
+        async function action(args, history, callback, key) {
+            let result = current()[name](...args);
+            if (!callback) return result;
+            if (waits && result instanceof Promise) result = await result;
+            if (history.recording === callback) {
+                if (creates || typeof result === 'boolean' || result === undefined || name === 'yn' && typeof result === 'string')
+                    history.host(id,method,key,result);
+                else history.discard();
+            }
+            return result;
+        }
         return [name, (...args) => {
             const {playback, history} = scope;
+            const callback = history?.recording;
+            // Take the key before the host can suspend or mutate its arguments.
+            const key = (playback || callback) && callbackArguments(args, depth);
             if (playback) {
-                const result = playback.consume(id, method, callbackArguments(args, accepts));
+                const result = playback.consume(id, method, key);
                 return asynchronous ? Promise.resolve(result) : result;
             }
-            if (!history?.recording) return current()[name](...args);
-            const supported = accepts?.(args);
-            if (!supported) history.discard();
-            const permutation = method === 'map.permuteRectangles' && history.recording;
+            if (callback && key === undefined) history.discard();
+            if (asynchronous && (history || method !== 'monster.create')) return action(args,history,callback,key);
+            if (!callback) return current()[name](...args);
             let result;
             try { result = current()[name](...args); }
             catch (error) { history.discard(); throw error; }
             // An animated permutation can suspend to acknowledge the previous message.
-            if (permutation && result instanceof Promise) {
-                const original = structuredClone(args);
+            if (method === 'map.permuteRectangles' && result instanceof Promise) {
                 result.then(value => {
-                    if (history.recording === permutation) history.host(id, method, original, value, true);
+                    if (history.recording === callback) history.host(id, method, key, value, true);
                 }, () => {});
-            } else if (supported && !asynchronous) history.host(id, method, args, result);
+            } else history.host(id, method, key, result);
             return result;
         }];
     }));
@@ -122,7 +136,10 @@ export function createExtensionCatalogue(modules = []) {
         install(namespaces, environment, scope) {
             if (environment.memory) game = extensionGame(environment,scope);
             const modules = activeModules();
-            if (!scope) installed = installExtensions(modules,namespaces,game?.apiFor,game?.recordStateWrite);
+            if (!scope) installed = installExtensions(modules,namespaces,game && ((id,namespace) => {
+                const api = game.apiFor(id,namespace);
+                return routeMethods(api,()=>api,{},id);
+            }),game?.recordStateWrite);
             else {
                 scope.recordStateWrite = game.recordStateWrite;
                 scope.hosts = new Map(modules.map(({id}) => [id,game.apiFor(id,namespaces.get(id).content?.namespace ?? null)]));
@@ -135,7 +152,7 @@ export function createExtensionCatalogue(modules = []) {
         },
         async reconstruct(scope, namespaces, entries, initial) {
             const playback = callbackPlayback();
-            const fresh = {selection: scope.selection, entries, namespaces, hosts: scope.hosts,
+            const fresh = {entries, namespaces, hosts: scope.hosts,
                 playback, history: scope.history};
             const store = installSessionScope(fresh, activeModules(), namespaces);
             if (initial) store.restoreState(initial);

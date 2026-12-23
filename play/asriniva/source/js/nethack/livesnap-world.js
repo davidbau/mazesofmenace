@@ -1,7 +1,7 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { typeIndex, typeKey } from './livesnap-entities.js';
-import { readCemetery, writeCemetery } from './livesnap-level.js';
-import { transferSlots, entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel } from './livesnap-state.js';
+import { transferCemetery } from './livesnap-level.js';
+import { transferList, transferSlots, entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel } from './livesnap-state.js';
 
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 // o_init skips one generic slot per class plus slot zero. The stock
@@ -195,11 +195,11 @@ export function transferWorld(environment, saved, extensions) {
     }
     if (writing) transferKiller(killer,progress.immediateKiller,'immediate');
     else if (killer.name[0]) progress.immediateKiller=transferKiller(killer,undefined,'immediate');
-    chain(killer,'next','struct kinfo',progress.delayedKillers,(raw,entry,index)=>{
+    transferList(environment,writing,killer,'next','struct kinfo',progress,'delayedKillers',(raw,entry,index)=>{
         if (writing) {
             transferKiller(raw,entry,index);
             raw.id=enumIndex('property',entry.property);
-        } else (progress.delayedKillers??=[]).push({...transferKiller(raw,undefined,entry-1),property:enumKey('property',raw.id)});
+        } else Object.assign(entry,transferKiller(raw,null,index),{property:enumKey('property',raw.id)});
     });
 
     const oracles=global.svo, oracleState=global.go;
@@ -232,49 +232,31 @@ export function transferWorld(environment, saved, extensions) {
     else if(q.leader_m_id)progress.quest.leader='monster:'+q.leader_m_id;
     const tune=global.svt.tune;
     if(writing)storeText(tune,progress.castleTune); else progress.castleTune=text(tune);
-    const gf=global.gf;
-    const preferred=text(global.svp.pl_fruit);
-    if(writing) {
-        const launchNames=new Map(), spellings=saved.extensions?.[snap.fruitBytes];
-        for(let fruit=gf.ffruit;fruit;fruit=fruit.nextf)launchNames.set(fruit.fid,text(fruit.fname));
-        gf.ffruit=writeList(views,'struct fruit',overlays.fruits,(rec,fruit)=>{
-            rec.fid=Number(fruit.id.slice(6));
-            const original=fruit.id===saved.commandContext.currentFruit?preferred:launchNames.get(rec.fid);
-            writeCString(memory,rec.fname,fruitSpelling(fruit.name,original,spellings?.[fruit.id]),'fruit name bytes');
-        },'nextf');
-    } else {
-        const configured=environment.configuredFruit, current=global.svc.context.current_fruit;
-        portableName(snap.fruitBytes,'preferred',preferred,configured?.bytes);
-        for(let fruit=gf.ffruit;fruit;fruit=fruit.nextf) {
-            const id='fruit:'+fruit.fid, original=fruit.fid===current ? preferred : id===configured?.id ? configured.bytes : undefined;
-            overlays.fruits.push({id,name:portableName(snap.fruitBytes,id,text(fruit.fname),original)});
+    const gf=global.gf, preferred=text(global.svp.pl_fruit), configured=environment.configuredFruit;
+    const launchNames=new Map();
+    if(writing){
+        for(let p=gf.ffruit;p;p=p.nextf)launchNames.set(p.fid,text(p.fname));
+    }else portableName(snap.fruitBytes,'preferred',preferred,configured?.bytes);
+    transferList(environment,writing,gf,'ffruit','struct fruit',overlays,'fruits',(p,fruit)=>{
+        if(writing){
+            p.fid=Number(fruit.id.slice(6));
+            const original=fruit.id===saved.commandContext.currentFruit?preferred:launchNames.get(p.fid);
+            writeCString(memory,p.fname,fruitSpelling(fruit.name,original,saved.extensions?.[snap.fruitBytes]?.[fruit.id]),'fruit name bytes');
+        }else{
+            const id=fruit.id='fruit:'+p.fid;
+            const original=p.fid===global.svc.context.current_fruit ? preferred : id===configured?.id ? configured.bytes : undefined;
+            fruit.name=portableName(snap.fruitBytes,id,text(p.fname),original);
         }
-    }
+    },'nextf');
     const topology = svd.dungeon_topology;
     const count = global.svn;
     const dungeonFields=`entryLevelNumber:entry_lev reachedLevelNumber:dunlev_ureached levelCount:num_dunlevs
         ledgerStart depthStart`;
     const dungeonFlags='?hellish ?mazeLike ?rogueLike ?unconnected';
     const names = environment.dungeonKeys ?? [];
-    const info=global.svl.level_info;
-    if(writing) environment.levelAddresses=new Map();
-    const ordered=writing && names.map(key=>dungeon.dungeons[key]);
-    if(writing) count.n_dgns=ordered.length;
+    if(writing) count.n_dgns=names.length;
     for(let i=0;i<count.n_dgns;i++){
-        const d=svd.dungeons[i], wire=writing ? ordered[i] : {};
-        if(writing){
-            const {levelCount,entryLevelNumber,reachedLevelNumber,ledgerStart,depthStart}=wire;
-            const previous=ordered[i-1];
-            if(levelCount<1 || levelCount>32 || entryLevelNumber<1 || entryLevelNumber>levelCount ||
-                reachedLevelNumber<0 || reachedLevelNumber>levelCount || depthStart!==(depthStart|0) ||
-                ledgerStart!==(previous ? previous.ledgerStart+previous.levelCount : 0))
-                invalid('dungeon bounds for '+wire.displayName);
-            for(let n=1;n<=levelCount;n++){
-                const ledger=ledgerStart+n, id='level:'+ledger, level=dungeon.generatedLevels[id];
-                environment.levelAddresses.set(id,[i,n]);
-                info[ledger].flags=(level?.visited?1:0)|(level?.partExists&&id!==world.hero.level?4:0);
-            }
-        }
+        const d=svd.dungeons[i], wire=writing ? dungeon.dungeons[names[i]] : {};
         scalars(d,wire,dungeonFields,writing); scalars(d.flags,wire,dungeonFlags+' alignment:align:alignmentMask',writing);
         for(const [key,field] of [['displayName','dname'],['prototype','proto'],['fillLevel','fill_lvl'],['themedRooms','themerms']]){
             if(writing)storeText(d[field],wire[key]); else wire[key]=decodeNativeText(text(d[field]));
@@ -298,7 +280,32 @@ export function transferWorld(environment, saved, extensions) {
             }
         }
     }
-    if(!writing)dungeon.mainDungeon=names[0];
+    // Imports need addresses before assigning anchors. Exports need the complete overview.
+    function transferLedgers(){
+        const current=writing ? world.hero.level : levelId(environment);
+        const generated=dungeon.generatedLevels, info=global.svl.level_info;
+        for(const [i,name] of names.entries()){
+            const {ledgerStart,levelCount,depthStart}=dungeon.dungeons[name];
+            for(let n=1;n<=levelCount;n++){
+                const ledger=ledgerStart+n, id='level:'+ledger, item=info[ledger];
+                if(writing){
+                    const level=generated[id];
+                    environment.levelAddresses.set(id,[i,n]);
+                    item.flags=(level?.visited?1:0)|(level?.partExists && id!==current?4:0);
+                }else if(item.flags&5 || id===current || knowledge.levelOverview[id]){
+                    const wire=generated[id]={level:id,address:{levelId:id,ledger,dungeon:name,depth:depthStart+n-1}};
+                    if(item.flags&1)wire.visited=true;
+                    if(item.flags&4 || id===current)wire.partExists=true;
+                    const note=knowledge.levelOverview[id]?.customName;
+                    if(note!=null)wire.annotation=note;
+                }
+            }
+        }
+    }
+    if(writing){
+        environment.levelAddresses=new Map();
+        transferLedgers();
+    }else dungeon.mainDungeon=names[0];
     for(const name of ['tower','mines','sokoban','quest','tutorial']){
         if(writing){
             const index=names.indexOf(dungeon[name+'Dungeon']);
@@ -344,7 +351,7 @@ export function transferWorld(environment, saved, extensions) {
                     // Floating Knox keeps its original main-dungeon level for named level teleport.
                     if(key==='endpointA' && wire.endpointB.kind==='level' && wire.endpointB.level===dungeon.levelAnchors.knox){
                         const knox=topology.d_knox_level;
-                        loc.dlevel=svd.dungeons[knox.dnum].depth_start+knox.dlevel-ordered[0].depthStart;
+                        loc.dlevel=svd.dungeons[knox.dnum].depth_start+knox.dlevel-svd.dungeons[0].depth_start;
                     }
                 }
                 else transferLevel(environment,loc,wire[key],'level',true);
@@ -391,14 +398,12 @@ export function transferWorld(environment, saved, extensions) {
         const wire=writing?knowledge.levelOverview[id]:{level:id,features:{},flags:{}};
         scalars(item.feat,wire.features,featureFields,writing);scalars(item.flags,wire.flags,memoryFlags,writing);
         const altar=[null,'chaotic','neutral','lawful'];
+        if(writing && saved.extensions?.[snap.overviewFallback]?.levels.includes(id))item.final_resting_place=0;
+        else transferCemetery(environment,writing,item,'final_resting_place',wire,'finalRestingPlaces',saved?.extensions??extensions,id);
         if(writing){
             transferLevel(environment,item.lev,wire,'level',true);
-            item.final_resting_place=saved.extensions?.[snap.overviewFallback]?.levels.includes(id)?0:writeCemetery(environment,wire.finalRestingPlaces,saved.extensions,id);
             item.br=branchPointers.get(wire.knownBranch)??0;
-        } else {
-            if(item.final_resting_place)wire.finalRestingPlaces=readCemetery(environment,item.final_resting_place,extensions,id);
-            if(item.br)wire.knownBranch='branch:'+item.br.id;
-        }
+        }else if(item.br)wire.knownBranch='branch:'+item.br.id;
         transferName(item,'custom',wire,'customName',snap.annotationBytes,id);
         if(writing){
             item.custom_lth=item.custom ? memory.strlen(Number(item.custom)) : 0;
@@ -417,21 +422,7 @@ export function transferWorld(environment, saved, extensions) {
             knowledge.levelOverview[id]=wire;
         }
     });
-    if(writing)return world;
-    const current=levelId(environment);
-    for(const name of names){
-        const {ledgerStart,levelCount,depthStart}=dungeon.dungeons[name];
-        for(let n=1;n<=levelCount;n++){
-            const ledger=ledgerStart+n, id='level:'+ledger, item=info[ledger];
-            if(item.flags&5||id===current||knowledge.levelOverview[id]){
-                const wire={level:id,address:{levelId:id,ledger,dungeon:name,depth:depthStart+n-1}};
-                if(item.flags&1)wire.visited=true;
-                if(item.flags&4||id===current)wire.partExists=true;
-                if(knowledge.levelOverview[id]?.customName!=null)wire.annotation=knowledge.levelOverview[id].customName;
-                dungeon.generatedLevels[id]=wire;
-            }
-        }
-    }
+    if(!writing)transferLedgers();
     return world;
 }
 

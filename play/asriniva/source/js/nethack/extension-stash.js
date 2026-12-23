@@ -1,12 +1,12 @@
 // End-of-game stashes are selected by the module's current state and branch level.
 import { enumIndex } from './livesnap-state.js';
-import { readEntities, restoreStashTree } from './livesnap-entities.js';
+import { objectTree, readEntities, restoreStashTree } from './livesnap-entities.js';
 import { resolveBranchLevel } from './extension-travel.js';
 
 const firstBox = enumIndex('object','large box'), lastBox = enumIndex('object','bag of tricks');
-function declarations(env, requireId = true) {
-    const installed = env.extensions?.installed, rows = [];
-    if (!installed) return rows;
+function* declarations(env, requireId = true) {
+    const installed = env.extensions?.installed;
+    if (!installed) return;
     const g = env.globals;
     for (const [owner, definition] of installed.definitions) {
         for (const level of definition.levels ?? []) {
@@ -15,10 +15,9 @@ function declarations(env, requireId = true) {
             if (requireId && (!Number.isSafeInteger(id) || id < 1)) continue;
             const dest = resolveBranchLevel(env,owner,level.id);
             const ledger = g.svd.dungeons[dest.dnum].ledger_start + dest.dlevel;
-            rows.push({id,dest,levelId:'level:'+ledger});
+            yield {id,dest,levelId:'level:'+ledger};
         }
     }
-    return rows;
 }
 function isContainer(env, type) {
     const variant = env.extensionTypes?.find('object',type);
@@ -30,13 +29,8 @@ function find(env, list, id) {
     for (let obj=list; obj; obj=obj.nobj)
         if (obj.o_id===id && isContainer(env,obj.otyp)) return obj;
 }
-function currentBox(env, level, id) {
-    return find(env,level.objlist,id) || find(env,level.buriedobjlist,id);
-}
-
 // Standalone games can leave an active level without a portable snapshot.
 export function captureStashes(env, ledger) {
-    if (!env.extensions?.installed) return;
     const levelId = 'level:'+ledger;
     if (!declarations(env, false).some(stash => stash.levelId === levelId)) return;
     const {levelEntities} = readEntities(env, levelId, {stashFilter:obj => isContainer(env,obj.otyp)});
@@ -50,32 +44,30 @@ function resolveStashes(env, forDisclosure = false) {
         const {id,dest,levelId}=stash;
         let box=includeRetained && find(env,G.gm.migrating_objs,id);
         if (box && box.ox===dest.dnum && box.oy===dest.dlevel) {
-            result.push({...stash,box});
+            result.push({box});
             continue;
         }
         const active=u.uz.dnum===dest.dnum && u.uz.dlevel===dest.dlevel;
-        if (active) box=currentBox(env,level,id);
+        if (active) box=find(env,level.objlist,id) || find(env,level.buriedobjlist,id);
         else {
-            const rows=env.livesnapLevels?.get(levelId)?.entities?.objects ?? env.departedStashes?.get(levelId);
+            const rows=env.livesnapLevels?.get(levelId)?.level.entities?.objects ?? env.departedStashes?.get(levelId);
             const row=rows?.['object:'+id];
             if (!row || !['floor','buried'].includes(row.placement.kind)) continue;
             if (!isContainer(env,row.type)) continue;
             box=restoreStashTree(env,rows,row);
         }
-        if (box) result.push({...stash,box,active});
+        if (box) result.push({box,dest,active});
     }
     return result;
-}
-function stopTimers(env, obj, active) {
-    if (active && obj.timed) env.invoke('obj_stop_timers', Number(obj));
-    obj.timed=0;
-    for (let sub=obj.cobj;sub;sub=sub.nobj) stopTimers(env,sub,active);
 }
 export function retainEndgameStashes(env) {
     // discard_migrations examines each migrating object once after this transfer.
     const retained = env.retainedStashIds = new Set();
     for (const {box,active,dest} of resolveStashes(env)) {
-        stopTimers(env,box,active);
+        for(const [obj] of objectTree(box)){
+            if(active && obj.timed)env.invoke('obj_stop_timers',Number(obj));
+            obj.timed=0;
+        }
         env.invoke('maybe_reset_pick', Number(box));
         if (active) env.invoke('obj_extract_self', Number(box));
         else box.where=0; // reconstructed from an inactive level, unattached

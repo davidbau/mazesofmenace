@@ -94,7 +94,7 @@ export function enableTerminalInput(environment, layouts, { readKey } = {}) {
         if (!action) return false;
         const count = Number(digits ?? 1);
         // Bare commands normally go through the command table.
-        if (!count || !(digits ? environment.undoOptions().enabled : resumed)) return false;
+        if (!count || !(digits ? environment.undoEnabled() : resumed)) return false;
         environment.onHistoryCommand(action.toLowerCase(), Math.min(count, Number.MAX_SAFE_INTEGER));
         return true;
     };

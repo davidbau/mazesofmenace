@@ -26,7 +26,7 @@ function insertFreeRange(previous,released,privateList){
     if(index===length)previous.push(released);else if(index===0)previous.unshift(released);else previous.splice(index,0,released);
     const removed=Number(joinsLeft)+Number(joinsRight);
     if(previous.length-removed===1)return[survivor];
-    return removed ? previous.toSpliced(index + (joinsLeft ? 0 : 1), removed) : previous.slice();
+    const merged=previous.slice();if(removed){const at=index+(joinsLeft?0:1);merged.copyWithin(at,at+removed);merged.length-=removed;}return merged;
 }
 
 export class CMemory {
@@ -148,6 +148,14 @@ export class CMemory {
         this.bounds(destination, length);
         this.HEAPU8.fill(byte & 255, destination, destination + length);
         return destination;
+    }
+    // Check a saved span against the live heap, including address zero.
+    matches(at, bytes) {
+        const heap = this.HEAPU8, n = bytes.length;
+        if (typeof Buffer !== 'undefined')
+            return !Buffer.prototype.compare.call(heap, bytes, 0, n, at, at + n);
+        for (let i = 0; i < n; i++) if (heap[at + i] !== bytes[i]) return false;
+        return true;
     }
     memcmp(left, right, length) {
         if (!length) return 0;

@@ -1,6 +1,7 @@
 // Gameplay object operations use the same native instances as inventory and Livesnap.
 import { resolveBranchLevel } from './extension-travel.js';
 import { enums, objectTypes, inMap, levelId } from './livesnap-state.js';
+import { objectTree, speciesObjects } from './livesnap-entities.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
 export function extensionObjectActions(env, G, views, objectView, monsterView, ownedMonster) {
@@ -9,13 +10,24 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
     const level = G.svl.level;
     const asObject = pointer => pointer && views.record('struct obj', Number(pointer));
 
-    function findIn(list, id, field = 'o_id') {
-        for (let obj=list; obj; obj=obj.nobj) {
-            if (obj[field] === id) return obj;
-            const nested = obj.cobj && findIn(obj.cobj,id,field);
-            if (nested) return nested;
-        }
+    function* contents(list) {
+        for(let root=list;root;root=root.nobj)
+            for(const [obj] of objectTree(root))yield obj;
     }
+    function* possessions(transit=false) {
+        yield* contents(G.gi.invent);
+        yield* contents(level.objlist);
+        yield* contents(level.buriedobjlist);
+        const heads=[level.monlist];
+        if(transit){
+            yield* contents(G.gm.migrating_objs);
+            heads.push(G.gm.migrating_mons,G.gm.mydogs);
+        }
+        for(const head of heads)
+            for(let m=head;m;m=m.nmon)yield* contents(m.minvent);
+    }
+    const findIn=(list,id)=>contents(list).find(obj=>obj.o_id===id);
+    const findObject=id=>possessions().find(obj=>obj.o_id===id);
     // Pickup can merge and free the object. Save its original tile before removal.
     function extract(obj) {
         let root=obj;
@@ -38,20 +50,12 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         return true;
     }
     const accessibleObject = id => findIn(G.gi.invent,id) || findIn(level.objlist,id);
-    function findObject(id) {
-        const found = accessibleObject(id) || findIn(level.buriedobjlist,id);
-        if (found) return found;
-        for (let m=level.monlist; m; m=m.nmon) {
-            const carried = findIn(m.minvent,id);
-            if (carried) return carried;
-        }
-    }
     env.levelHasModuleTypes = () => {
         const types = env.extensionTypes;
         if (!types) return false;
         function remnantSpecies(otyp,species) {
             return types.find('monster',species)
-                && ['corpse','statue','figurine','egg','tin'].includes(objectTypes.byIndex.get(otyp)?.stateKind);
+                && speciesObjects.includes(objectTypes.byIndex.get(otyp)?.stateKind);
         }
         function moduleMonster(mon) {
             if (!mon) return false;
@@ -61,17 +65,10 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
             return kind===layouts.mon.M_AP_OBJECT && (types.find('object',mon.mappearance)
                 || remnantSpecies(mon.mappearance,mon.mextra?.mcorpsenm));
         }
-        function moduleObjects(list) {
-            for (let obj = list; obj; obj = obj.nobj) {
-                if (types.find('object', obj.otyp) || moduleMonster(obj.oextra?.omonst)) return true;
-                if (remnantSpecies(obj.otyp,obj.corpsenm)) return true;
-                if (obj.cobj && moduleObjects(obj.cobj)) return true;
-            }
-            return false;
-        }
-        if (moduleObjects(G.gi.invent) || moduleObjects(level.objlist) || moduleObjects(level.buriedobjlist)) return true;
-        for (let m = level.monlist; m; m = m.nmon)
-            if (moduleMonster(m) || moduleObjects(m.minvent)) return true;
+        for(const obj of possessions())
+            if(types.find('object',obj.otyp) || moduleMonster(obj.oextra?.omonst)
+                || remnantSpecies(obj.otyp,obj.corpsenm))return true;
+        for(let m=level.monlist;m;m=m.nmon)if(moduleMonster(m))return true;
         return false;
     };
     const originFlags = ['gift','wish','named','viadip','lvldef','bones','rndm'];
@@ -127,13 +124,9 @@ export function extensionObjectActions(env, G, views, objectView, monsterView, o
         return true;
     }
     function artifactInPlay(artifact) {
-        const gm = G.gm;
-        const carries = list => findIn(list,artifact.cIndex,'oartifact');
-        if ([G.gi.invent,level.objlist,level.buriedobjlist,gm.migrating_objs].some(carries)) return true;
-        for (const head of [level.monlist,gm.migrating_mons,gm.mydogs])
-            for (let m=head; m; m=m.nmon) if (carries(m.minvent)) return true;
+        if(possessions(true).some(obj=>obj.oartifact===artifact.cIndex))return true;
         const current = levelId(env);
-        for (const [id,part] of env.livesnapLevels ?? [])
+        for (const [id,{level:part}] of env.livesnapLevels ?? [])
             if (id !== current && Object.values(part.entities?.objects ?? {}).some(o => o.artifact === artifact.key)) return true;
         return false;
     }

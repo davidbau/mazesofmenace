@@ -11,7 +11,7 @@ export function transferHero(environment, saved, entities, suspended) {
     const global = environment.globals;
     const u = suspended ? views.record('struct you',environment.address(suspended.gmst_ubak)) : global.u;
     const writing = saved !== undefined;
-    const hero = saved ?? {};
+    const hero = saved ?? (suspended ? {} : entities.hero);
     function group(key, c, mapping) {
         const out = hero[key] ??= {};
         scalars(c, out, mapping, writing);
@@ -136,45 +136,21 @@ export function transferHero(environment, saved, entities, suspended) {
         const achievement=enumKey('achievement',Math.abs(signed));
         return achievement.startsWith('attained rank ') ? {achievement,gender:signed<0?'female':'male'} : {achievement};
     },'achievement list');
-    const l=global.svl.level;
-    function entityRef(target,key,node,pool) {
-        if(writing)return target[key] ? lookup(entities[pool],refId(target[key])) : 0;
-        if(node){
-            const id=pool==='monsters'?'monster:'+node.m_id:'object:'+node.o_id;
-            target[key]=entityLink(pool,id,entities.owner(pool,id));
-        }
-        return node;
-    }
     for(const [target,key,field] of [[hero.riding,'steed','usteed'],[hero.swallowing,'stuckTo','ustuck']]){
-        const node=entityRef(target,key,u[field],'monsters');
-        if(writing)u[field]=node;
+        if(writing)u[field]=target[key] ? lookup(entities.monsters,refId(target[key])) : 0;
+        else if(u[field]){
+            const id='monster:'+u[field].m_id;
+            target[key]=entityLink('monsters',id,entities.owner('monsters',id));
+        }
     }
     // setworn tracks rings without a named property in slot zero, outside the save table.
     if (writing) for (const key of ['leftRing','rightRing']) {
-        const ring = entityRef(hero.equipment,key,0,'objects');
+        const ring = hero.equipment[key] && lookup(entities.objects,refId(hero.equipment[key]));
         if (ring && !views.advance(global.objects,ring.otyp).oc_oprop)
             u.uprops[0].extrinsic |= ring.owornmask;
     }
-    if(suspended) return hero; // Equipment comes from the sequestered inventory's worn masks.
-    const pieces={};
-    for(const [key,name] of [['ball','uball'],['chain','uchain']]){
-        const at=environment.requireGlobal(name);
-        const node=writing?0:views.record('struct obj',environment.transport.pointer(at));
-        pieces[key]=entityRef(punishment,key,node,'objects');
-        if(writing)environment.transport.storePointer(at,environment.address(pieces[key]));
-    }
-    const order=[];
-    if(pieces.ball&&pieces.chain&&pieces.ball.where===1&&pieces.chain.where===1&&
-            pieces.ball.ox===pieces.chain.ox&&pieces.ball.oy===pieces.chain.oy){
-        for(let p=l.objects[pieces.ball.ox][pieces.ball.oy];p;p=p.v.v_nexthere)
-            if(p.o_id===pieces.ball.o_id||p.o_id===pieces.chain.o_id)order.unshift(p.o_id===pieces.ball.o_id?'ball':'chain');
-    }
-    if(writing){
-        const savedOrder=punishment.displayOrder??[];
-        if(order.length===1 || savedOrder.length!==order.length || savedOrder.some((piece,i)=>piece!==order[i]))
-            throw Error('Inconsistent Livesnap punishment display order');
-        u.bc_order=order.length===0?0:order[1]==='chain'?1:2;
-    } else if(order.length) punishment.displayOrder=order;
+    // BCPOS_DIFFER is zero, BCPOS_CHAIN is one and BCPOS_BALL is two.
+    if(writing && !suspended)u.bc_order=1+(punishment.displayOrder??[]).indexOf('ball');
     return hero;
 }
 

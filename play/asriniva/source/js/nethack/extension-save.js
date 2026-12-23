@@ -1,3 +1,4 @@
+import { levelId } from './livesnap-state.js';
 import { installNativeTypes } from './extension-types.js';
 import { installPendingTransfer, readPendingTransfer } from './extension-travel.js';
 import { sameModule } from './extension-loader.js';
@@ -16,9 +17,17 @@ export function attachExtensionSave(env, beforeSave) {
     env.captureSavedExtensions = () => {
         beforeSave?.();
         const state = env.extensions?.exportState();
-        const frozen = Array.from(env.livesnapLevels ?? [], ([id, part]) =>
-            part instanceof Error ? [id, null, part.message] : [id, part]);
-        const inactive = frozen.length ? {frozen, queues:[...env.livesnapQueues]} : undefined;
+        const frozen = [], queues = [], current = levelId(env);
+        for (const [id,{level,queues:batch}] of env.livesnapLevels ?? []) {
+            // The native save already contains the live version of a revisited level.
+            if (id === current) continue;
+            if (level instanceof Error) frozen.push([id,null,level.message]);
+            else {
+                frozen.push([id,level]);
+                queues.push([id,batch]);
+            }
+        }
+        const inactive = frozen.length ? {frozen,queues} : undefined;
         const levels = [];
         for (const levelId of env.landmarks?.levels.keys() ?? []) {
             const extensions = readMapDescriptions(env, levelId);
@@ -67,8 +76,9 @@ export function attachExtensionSave(env, beforeSave) {
         if (!restoring) return;
         if (restoring.levels) installMapDescriptions(env, restoring.levels);
         if (restoring.frozen) {
-            env.livesnapLevels = new Map(restoring.frozen.map(([id, part, error]) => [id, part ?? new Error(error)]));
-            env.livesnapQueues = new Map(restoring.queues);
+            const queues = new Map(restoring.queues);
+            env.livesnapLevels = new Map(restoring.frozen.map(([id,part,error]) =>
+                [id,{level:part ?? new Error(error), queues:queues.get(id)}]));
         }
         if (restoring.stashes) env.departedStashes = new Map(restoring.stashes);
         if (restoring.transfer) installPendingTransfer(env, restoring.transfer);

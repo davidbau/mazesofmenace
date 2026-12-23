@@ -8,7 +8,7 @@ export const recordedAsyncActions = ['step', 'shove', 'hurtle', 'moveObject', 't
     'map.canSee', 'map.setDescription', 'map.setStructure', 'map.setTerrain', 'map.reveal', 'des.trap', 'monster.transfer', 'monster.create',
     ...Object.keys(monsterEffects).map(name => 'monster.' + name)];
 
-const replayable = new Set(['stateWrite','rn2','displayRn2','permuteRectangles','markPrize','trap',
+const replayable = new Set(['stateWrite','rn2','displayRn2','permuteRectangles','markPrize','trap','map_description',
     'monsterTransfer', 'createMonster', ...Object.values(monsterEffects), ...recordedAsyncActions]);
 
 export function canReplayEffect(op) {
@@ -21,49 +21,56 @@ function jsonKey(value) {
     return typeof value === 'string' ? ':' + value : value && typeof value === 'object' ? JSON.stringify(value) : value;
 }
 
-const queries = ('hero moves objects_at monsters monsterAt monster.current monster.inventory '
-    + 'map.getmap map.isLit rn2 displayRn2 markPrize').split(' ');
+const squareQueries = ['objects_at', 'monsterAt', 'map.isLit', 'map.canSee'];
+const queries = new Set([...squareQueries, 'hero', 'moves', 'monsters', 'monster.current',
+    'monster.inventory', 'map.getmap', 'rn2', 'displayRn2', 'markPrize', ...recordedAsyncActions]);
 
 const integer = n => Number.isSafeInteger(n) && !Object.is(n, -0);
 
-// Creation accepts named types. Monster specs can also contain booleans and inventory records.
-function plainArguments(value, method, depth = 0) {
-    if (typeof value === 'string') return method !== 'map.permuteRectangles';
-    if (typeof value === 'boolean') return method === 'monster.create' || method === 'des.trap';
-    if (typeof value === 'number') return integer(value);
-    if (!value || typeof value !== 'object' || depth >= (method === 'monster.create' ? 4 : 3)) return false;
-    const array = Array.isArray(value);
-    if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return false;
-    const keys = Reflect.ownKeys(value);
-    if (array && keys.length !== value.length + 1) return false;
-    return keys.every((key, i) => {
-        if (array && key === 'length') return true;
-        const field = Object.getOwnPropertyDescriptor(value, key);
-        return typeof key === 'string' && (!array || key === String(i)) && field.enumerable
-            && plainArguments(field.value, method, depth + 1);
-    });
-}
-
 const scalar = v => v === null || typeof v === 'string' || typeof v === 'boolean' || integer(v);
 
-export function argumentCheck(method) {
-    if (['map.permuteRectangles', 'createObject', 'transfer', 'monster.create', 'des.trap'].includes(method))
-        return args => plainArguments(args, method);
-    return queries.includes(method) || recordedAsyncActions.includes(method) ? args => args.every(scalar) : null;
+// Encode only plain data. Bare undefined cannot collide with a quoted
+// string or with a missing field. Never invoke accessors to form a key.
+function encode(value, depth) {
+    if (value === undefined) return 'undefined';
+    if (scalar(value)) return JSON.stringify(value);
+    if (!depth || typeof value !== 'object') return;
+    const array = Array.isArray(value);
+    if (Object.getPrototypeOf(value) !== (array ? Array.prototype : Object.prototype)) return;
+    const keys = Reflect.ownKeys(value), parts = [];
+    if (array && keys.length !== value.length + 1) return;
+    for (const key of keys) {
+        if (array && key === 'length') continue;
+        if (typeof key !== 'string' || array && key !== String(parts.length)) return;
+        const field = Object.getOwnPropertyDescriptor(value, key);
+        if (!field.enumerable || !('value' in field)) return;
+        const text = encode(field.value, depth - 1);
+        if (text === undefined) return;
+        parts.push(array ? text : JSON.stringify(key) + ':' + text);
+    }
+    return array ? '[' + parts + ']' : '{' + parts + '}';
+}
+
+export function argumentDepth(method) {
+    if (method === 'monster.create') return 3;
+    if (['map.permuteRectangles','createObject','transfer','des.trap','des.map_description'].includes(method)) return 2;
+    return queries.has(method) ? 0 : null;
 }
 
 const squareArguments = [];
-export function callbackArguments(args, accepts) {
-    // Only recorded methods have a validator. A missing key forces native replay.
-    if (accepts === null) return;
-    // A pair of map coordinates already satisfies both argument rules.
+export function callbackArguments(args, depth) {
+    if (depth === null) return;
+    if (!args.length) return '';
     if (args.length === 2 && !('toJSON' in args)) {
         const x = args[0], y = args[1];
         if (integer(x) && x >= 0 && x < 80 && integer(y) && y >= 0 && y < 21)
             return squareArguments[y * 80 + x] ??= JSON.stringify(args);
     }
-    if (accepts && !accepts(args)) return;
-    return args.length ? JSON.stringify(args) : '';
+    // Builders have already validated and normalized their operations.
+    if (depth === undefined) return JSON.stringify(args);
+    if (!depth && args.every(scalar)) return JSON.stringify(args);
+    const parts = args.map(v => encode(v, depth));
+    if (!parts.includes(undefined)) return '[' + parts + ']';
 }
 
 const copyTile = view => ({...view, flags:{...view.flags}});
@@ -88,47 +95,42 @@ export function createCallbackHistory() {
     function shareScan({key, callback}) {
         const {calls} = callback, size = calls.length * 8;
         if (calls.length < 16 || typeof key !== 'string') return size;
-        const scans = samples[key] ?? [];
-        // State reads and writes often vary at the ends. A matching middle
-        // call only selects the first candidate. Verify every shared run below.
-        const mid = calls.length >> 1;
-        const first = scans.findIndex(sample => sample[mid] === calls[mid]);
-        if (first > 0) scans.unshift(...scans.splice(first, 1));
-        nextScan: for (const sample of scans) {
-            // A conditional query can shift the rest of a scan. Store each
-            // matching run as [exclusive end, offset]. For frequent shifts, index
-            // the sample once for this comparison so unrelated scans stay linear.
-            const changes = [];
-            let offset = 0, misses = 0;
-            for (let i = 0; i < calls.length;) {
-                if (calls[i] !== sample[i + offset]) {
-                    // Scratch positions on interned calls can outlive a scan. Verify identity
-                    // before using one. Index backwards to match indexOf on repeats.
-                    if (++misses === 8)
-                        for (let j = sample.length; j--;) sample[j].position = j;
-                    const match = misses < 8 ? sample.indexOf(calls[i]) : calls[i].position;
-                    if (sample[match] === calls[i]) offset = match - i;
-                }
-                const start = i;
-                while (i < calls.length && calls[i] === sample[i + offset]) i++;
-                if (i > start) changes.push(i, offset);
-                else changes.push(calls[i++]);
-                if (changes.length > calls.length / 5) continue nextScan;
-            }
-            if (changes.length === 2 && changes[0] === sample.length) {
+        const scans = samples[key] ??= [];
+        const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+        nextScan: for (const {sample, variants} of scans) {
+            if (same(calls, sample)) {
                 callback.calls = sample;
                 return 0;
             }
-            callback.calls = changes;
+            // Positions are scratch hints. Other samples may share these calls.
+            for (let i = sample.length; i--;) sample[i].position = i;
+            // Positive ends copy aligned calls. Negative ends carry a following offset
+            // for shifted runs, such as a scan interrupted by a conditional query.
+            const changes = [];
+            let offset = 0;
+            for (let i = 0; i < calls.length;) {
+                const call = calls[i];
+                if (call !== sample[i + offset] && sample[call.position] === call)
+                    offset = call.position - i;
+                const start = i;
+                while (i < calls.length && calls[i] === sample[i + offset]) i++;
+                if (i === start) changes.push(calls[i++]);
+                else if (offset) changes.push(-i, offset);
+                else changes.push(i);
+                if (changes.length > calls.length / 4) continue nextScan;
+            }
             callback.shared = sample;
-            return changes.length * 8 + 40;
+            // Offsets are relative to this sample. Never share them across samples.
+            const prior = variants.find(v => same(changes, v));
+            callback.calls = prior ?? changes;
+            if (prior) return 40;
+            // Bound lookup time even for scans that change every turn. An evicted
+            // list stays valid for callbacks already referring to it.
+            if (variants.push(changes) > 128) variants.shift();
+            return changes.length * 8 + 48; // Include the reference in variants.
         }
-        const slot = scans.length ? 0 : 256 + 2 * key.length;
-        if (bytes + size + slot > limit) return size;
-        if (scans.length === 16) scans.pop();
-        scans.unshift(calls);
-        samples[key] = scans;
-        return size + slot;
+        if (scans.unshift({sample:calls, variants:[]}) > 16) scans.pop();
+        return size + 80 + (scans.length === 1 ? 256 + 2 * key.length : 0);
     }
     function discard() {
         delete active?.callback;
@@ -170,7 +172,10 @@ export function createCallbackHistory() {
         host(id, method, args, value, promised) {
             if (!active || paused) return;
             if (typeof value?.then === 'function') return discard();
-            try { this.note(id, method, callbackArguments(args), value, promised); }
+            try {
+                const key = Array.isArray(args) ? callbackArguments(args, method === 'build' ? undefined : argumentDepth(method)) : args;
+                this.note(id, method, key, value, promised);
+            }
             catch { discard(); }
         },
         note(id, method, key, value, promised) {
@@ -178,16 +183,15 @@ export function createCallbackHistory() {
             if (typeof key !== 'string') return discard();
             // Native map views have scalar fields and one flat flag record.
             const tile = method === 'map.getmap' && value?.flags;
-            const scan = tile || method === 'objects_at';
+            const scan = tile || squareQueries.includes(method);
             let text, inventory;
             if (tile || method === 'get' || method === 'set') text = jsonKey(value);
-            else if (scan && Array.isArray(value) && !value.length && !('toJSON' in value)) text = '[]';
             else if (method === 'hero') {
                 inventory = JSON.stringify(value.inventory);
                 text = JSON.stringify({...value, inventory:null});
             } else if (value !== undefined) {
                 // For other host results, abort recording if JSON would change a field.
-                text = JSON.stringify(value, (name, field) => {
+                text = JSON.stringify(value, scalar(value) ? null : (name, field) => {
                     if (field === undefined || typeof field === 'number'
                         && (!Number.isFinite(field) || Object.is(field, -0))) throw new TypeError();
                     return field;
@@ -231,13 +235,12 @@ export function callbackPlayback() {
             let call = calls[cursor];
             if (typeof call === 'number') {
                 const end = call;
-                call = shared[index + calls[cursor + 1]];
-                if (end === index + 1) cursor += 2;
+                call = shared[end < 0 ? index + calls[cursor + 1] : index];
+                if (Math.abs(end) === index + 1) cursor += end < 0 ? 2 : 1;
             } else cursor++;
             index++;
             if (!call || call.id !== id || call.method !== method || call.key !== key) unsupported();
             const text = call.text;
-            if (text === '[]' && !call.promised && method === 'objects_at') return [];
             if (method === 'hero') return copyHero(text);
             if (method === 'map.getmap' && text?.flags) return copyTile(text);
             if (method === 'get' || method === 'set') {

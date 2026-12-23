@@ -8,8 +8,8 @@ import { rect, transferPendingRegions, writeRegions } from './livesnap-regions.j
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
-import { tty, defs, snap, onMap, distinct, ruleset, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel, invalidState } from './livesnap-state.js';
-import { writeLevelFeatures, transferMap } from './livesnap-level.js';
+import { tty, defs, snap, signed64, onMap, distinct, ruleset, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel, invalidState } from './livesnap-state.js';
+import { transferFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { blankCell, initialThreeLineClip, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
 import { menuToggles, writeCrashOptions, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
@@ -154,7 +154,18 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         && local.toJSON()?.replace(/\D/g, '') === saved.datetime + '000', 'birth datetime');
     check(time.elapsedSimulationSeconds === '0' && time.realTimeSeconds === '0', 'pinned clock counters');
     const generated = dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
-    check(dungeon.dungeons[dungeon.mainDungeon]?.ledgerStart === 0, 'inconsistent main dungeon');
+    // Dungeon IDs follow the ledger, independent of member order and display labels.
+    const {dungeons,mainDungeon}=dungeon;
+    const dungeonKeys=Object.keys(dungeons).sort((a,b)=>dungeons[a].ledgerStart-dungeons[b].ledgerStart);
+    check(dungeonKeys[0]===mainDungeon,'inconsistent main dungeon');
+    let ledger=0;
+    for(const key of dungeonKeys){
+        const d=dungeons[key], n=d.levelCount;
+        check(defs.enum_dungeon.enum.includes(key),'unknown dungeon '+key);
+        check(d.ledgerStart===ledger && range(n,1,32) && range(d.entryLevelNumber,1,n)
+            && range(d.reachedLevelNumber,0,n) && int32(d.depthStart),'dungeon bounds for '+key);
+        ledger+=n;
+    }
     const invocation = dungeon.invocationPosition;
     if (invocation) check(onMap(invocation), 'invocation position outside the map');
     for (const level of levels) {
@@ -218,13 +229,6 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
             (row.visited || row.partExists || own(overview,id)) &&
             (row.annotation ?? null) === (overview[id]?.customName ?? null), 'inconsistent generated level ' + id);
     }
-    for (const {placement,wornMask} of Object.values(global.entities?.objects ?? {})) {
-        if (placement.kind !== 'migrating') continue;
-        check(wornMask === '0', 'migrating object has equipment bits');
-        const traits = placement.migrationTraits ?? [];
-        check(!!placement.toSpecies === (traits.length > 0) && traits.every((key,i) =>
-            i === 0 || enumIndex('migrationTrait',key) > enumIndex('migrationTrait',traits[i-1])), 'migration traits');
-    }
     const {nextEntity, nextLightSource, nextDungeonBranch} = identity;
     check(BigInt(nextEntity) > 0n && BigInt(nextEntity) <= 0xffffffffn, 'entity allocation counter');
     check(nextLightSource === nextEntity, 'light allocation counter');
@@ -236,19 +240,10 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     for (const {endpointA,endpointB} of Object.values(branches))
         check(endpointA.position == null && endpointB.position == null, 'dungeon branch endpoint position');
     check(specialLevelOrder.length === Object.keys(specialLevels).length && specialLevelOrder.every((id,i) =>
-        id === 'special:'+(i+1) && own(specialLevels,id)), 'special level directory');
-    for (const level of Object.values(specialLevels))
-        check(level.variantCount <= 255, 'special level variant count');
+        id === 'special:'+(i+1) && specialLevels[id]?.variantCount <= 255), 'special level directory');
     const {startingPet, startingPetSpecies, tipsShown} = commandContext;
     check((startingPet == null) === (startingPetSpecies == null), 'incomplete starting pet');
     check((BigInt(tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
-    const options = global.gameplayFlags;
-    for (const field of ['pileLimit','scoreListTop','scoreListAround'])
-        check(int32(options[field]), field);
-    for (const field of ['paranoidConfirmations','versionComponents','autoUnlockActions']) {
-        const mask = BigInt(options[field]);
-        check(mask >= 0n && mask <= 0xffffffffn, field);
-    }
     for (const entry of commandContext.repeatCommand ?? []) {
         if (entry.kind === 'key') check(entry.character.codePointAt(0) <= 255, 'repeat command key');
         if (entry.kind === 'integer') check(int32(entry.value), 'repeat command integer');
@@ -257,7 +252,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const billed=validateReferences(manifest,parts);
     const emptyEntityExtras=global.extensions?.[snap.emptyExtras]?.entities;
     const queues=validateQueues(parts,levels,currentLevel,billed);
-    return { config, queues, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport, displayedPower:power?.current };
+    return { config, queues, dungeonKeys, enabledModules:[...enabledIds], emptyEntityExtras, global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport };
 }
 
 function initializeRuntime(env, saved) {
@@ -294,30 +289,14 @@ function initializeRuntime(env, saved) {
     });
     env.invoke('vision_init');
     env.invoke('init_sound_disp_gamewindows');
-    check(G.iflags.msg_history===messageHistoryLimit, 'messageHistoryLimit');
-}
-
-// Session-owned map documents are immutable. Both native arrays contain only scalar fields.
-const packedMaps = new WeakMap();
-function installMap(env, state, map) {
-    const tiles = state.level.locations.address, seen = state.lastseentyp.address;
-    const heap = env.memory.HEAPU8, packed = packedMaps.get(map);
-    if (packed) {
-        heap.set(packed.tiles,tiles);
-        heap.set(packed.seen,seen);
-        return;
-    }
-    transferMap(state.level,state.lastseentyp,map);
-    const count = map.width * map.height;
-    packedMaps.set(map,{tiles:heap.slice(tiles,tiles + count * env.ctypes.size('struct rm')),seen:heap.slice(seen,seen + count)});
 }
 
 function installLevel(env, wire, actors) {
     const G = env.globals;
     writeBubbles(env,wire);
     const deferred = writeRegions(env,wire);
-    installMap(env,G.svl,wire.map);
-    writeLevelFeatures(env,wire,actors);
+    transferMap(env,wire.map);
+    transferFeatures(env,wire,actors);
     for (const [target,source] of [[G.svu.updest,wire.arrival.upDestination],[G.svd.dndest,wire.arrival.downDestination]]) {
         rect(target,'',source?.area??{}); rect(target,'n',source?.exclusionArea??{});
         if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
@@ -325,7 +304,7 @@ function installLevel(env, wire, actors) {
     return deferred;
 }
 
-function installScripts(env, {global,levels}) {
+function installScripts(env, {global,levels,dungeonKeys}) {
     const {services,transport,globals}=env;
     // Persistent script caches already have an alignment order.
     withLuaSource(env,'nhlib',source=>{
@@ -339,12 +318,9 @@ function installScripts(env, {global,levels}) {
         const {questTextLoaded}=global.scriptState.data;
         if (questTextLoaded)
             check(env.invoke('load_questtext', 0),'quest text unavailable');
-        // Display names can differ from the stable keys used in level addresses.
-        const {dungeons}=global.dungeon;
-        env.dungeonKeys=Object.keys(dungeons).sort((a,b)=>dungeons[a].ledgerStart-dungeons[b].ledgerStart);
-        env.dungeonKeys.forEach((key,i)=>{
-            check(defs.enum_dungeon.enum.includes(key),'unknown dungeon '+key);
-            const d=dungeons[key];
+        env.dungeonKeys=dungeonKeys;
+        dungeonKeys.forEach((key,i)=>{
+            const d=global.dungeon.dungeons[key];
             if (!d.themedRoomsAlignmentOrder) return;
             transport.scoped(()=>{
                 const sbi=transport.stackAlloc(16);
@@ -375,7 +351,6 @@ function installInactiveLevels(env,saved) {
     const G=env.globals,u=G.u,V=env.views;
     env.importedArrivalDefaults=new Map();
     env.livesnapLevels=new Map();
-    env.livesnapQueues=new Map();
     for (const level of saved.levels) {
         if (level===saved.currentLevel) continue;
         const ledger=level.identity.ledger;
@@ -384,7 +359,7 @@ function installInactiveLevels(env,saved) {
         const actors=writeEntities(env,saved,level);
         const emptyEntityExtras=restoreEmptyEntityExtras(env,actors,saved.emptyEntityExtras);
         const batch=saved.queues.get(level.levelId);
-        installQueues(env,saved.global,level,actors,batch);
+        installQueues(env,actors,batch);
         installLevel(env,level,actors);
         const file=env.invoke('create_levelfile', ledger,0);
         check(file,'cannot create inactive level file '+level.levelId);
@@ -408,8 +383,7 @@ function installInactiveLevels(env,saved) {
         // Only these two memory columns survive NetHack 5.0 level files.
         const {rememberedGlyph,lastSeenTerrain:seen} = cached.map.memory;
         cached.map.memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
-        env.livesnapLevels.set(level.levelId,cached);
-        env.livesnapQueues.set(level.levelId,{...batch,emptyEntityExtras});
+        env.livesnapLevels.set(level.levelId,{level:cached,queues:{...batch,emptyEntityExtras}});
     }
     G.svm.moves=BigInt(saved.global.time.moves);
 }
@@ -456,7 +430,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const actors=writeEntities(env,saved,currentLevel);
     const deferred = installLevel(env,currentLevel,actors);
     transferHero(env,global.hero,actors);
-    installQueues(env,global,currentLevel,actors,saved.queues.get(currentLevel.levelId));
+    installQueues(env,actors,saved.queues.get(currentLevel.levelId));
     if (ext[snap.pendingRegions]) transferPendingRegions(env,G,ext[snap.pendingRegions]);
     if (ext[snap.transfer]) {
         check(global.hero.destinationType.deferred && global.hero.destinationLevel, 'pending hero transfer destination');
@@ -498,7 +472,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
                 for (let y=Math.max(0,r.ly); y<=Math.min(20,r.hy); y++)
                     env.invoke('block_point', x,y);
     }
-    installMap(env,G.svl,currentLevel.map);
+    transferMap(env,currentLevel.map);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;
     state.in_moveloop=1;
@@ -533,27 +507,25 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     if(padding!=null)G.flags.null=Number(padding);
     writeContext(env,global,actors,presentation);
     delete env.levelAddresses;
-    const notices = G.a11y;
-    const hero = saved.displayedPower === undefined ? null : G.u;
-    const gold=presentation?.extensions?.[snap.displayedGold];
+    const notices=G.a11y;
+    const {[snap.displayedPower]:power,[snap.displayedGold]:gold}=presentation?.extensions??{};
     if (gold!==undefined) {
-        if (typeof gold?.current!=='string' || Object.keys(gold).length!==1 || !/^(0|[1-9]\d{0,18})$/.test(gold.current)
-            || BigInt(gold.current)>0x7fffffffffffffffn || BigInt(gold.current)===env.invoke('money_cnt', G.gi.invent?.address??0))
-            invalidState('displayed gold');
-        env.restoringStatusGold=BigInt(gold.current);
+        const amount=closed(gold,['current']) && signed64(gold.current) ? BigInt(gold.current) : -1n;
+        if (amount<0n || amount===env.invoke('money_cnt', G.gi.invent?.address??0)) invalidState('displayed gold');
+        env.restoringStatusGold=amount;
     }
     notices.mon_notices_blocked++;
     try {
-        if (hero) hero.uen = saved.displayedPower;
+        if (power) G.u.uen=power.current;
         writePresentation(env,presentation,global,program.commandState.turn);
     } finally {
         delete env.restoringStatusGold;
-        if (hero) hero.uen = global.hero.energy.current;
+        if (power) G.u.uen=global.hero.energy.current;
         notices.mon_notices_blocked--;
     }
     if (presentation?.drawnGlyphs == null) {
         // A full redraw can remember hallucinated objects and advance display RNG.
-        installMap(env,G.svl,saved.currentLevel.map);
+        transferMap(env,saved.currentLevel.map);
         writeRng(env,global.rng);
     }
     const configured=ext[snap.configOptions];

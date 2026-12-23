@@ -377,47 +377,29 @@ function compileNfa(root, linux) {
     if (states.length >= MAX_STATES) fail(REG_ESPACE);
     states.push(state); return states.length - 1;
   };
-  const noAssertions = [0];
-  const empty = () => ({ nullable: true, empty: noAssertions, first: [], last: [] });
+  const empty = () => ({ nullable: true, empty: 0, first: [], last: [] });
   function connect(left, right) {
     for (const from of left) for (const to of right) {
       if (++transitions > MAX_STATES) fail(REG_ESPACE);
       states[from.id].out.push({ id: to.id, assertions: from.assertions | to.assertions });
     }
   }
-  // A weaker set of requirements already accepts every boundary a stricter
-  // one accepts. Keep only distinct, nonredundant paths through an empty match.
-  function minimal(masks) {
-    if (masks.includes(0)) return noAssertions;
-    const unique = [...new Set(masks)];
-    return unique.filter(m => !unique.some(n => n !== m && (m & n) === n));
-  }
-  function withAssertions(positions, masks) {
-    if (masks.length === 1) return masks[0] === 0 ? positions :
-      positions.map(p => ({ id: p.id, assertions: p.assertions | masks[0] }));
-    const byPosition = new Map();
-    for (const {id, assertions} of positions) {
-      if (!byPosition.has(id)) byPosition.set(id, new Set());
-      for (const mask of masks) byPosition.get(id).add(assertions | mask);
-    }
-    return [...byPosition].flatMap(([id, paths]) => minimal([...paths]).map(assertions => ({ id, assertions })));
-  }
+  const withAssertions = (positions, assertions) => !assertions ? positions :
+    positions.map(p => ({ id: p.id, assertions: p.assertions | assertions }));
   function concat(left, right) {
     connect(left.last, right.first);
-    const nullable = left.nullable && right.nullable;
-    return { nullable, empty: nullable ? minimal(left.empty.flatMap(a => right.empty.map(b => a | b))) : noAssertions,
+    return { nullable: left.nullable && right.nullable, empty: left.empty | right.empty,
       first: left.nullable ? [...withAssertions(right.first, left.empty), ...left.first] : left.first,
       last: right.nullable ? [...withAssertions(left.last, right.empty), ...right.last] : right.last };
   }
   function union(left, right) {
-    return { nullable: left.nullable || right.nullable,
-      empty: linux && left.nullable && right.nullable ? minimal([...left.empty, ...right.empty]) : left.nullable ? left.empty : right.empty,
+    return { nullable: left.nullable || right.nullable, empty: linux && left.nullable && right.nullable
+        ? left.empty & right.empty : left.nullable ? left.empty : right.empty,
       first: [...left.first, ...right.first], last: [...left.last, ...right.last] };
   }
   function iteration(child, min, max) {
     if (max < 0) connect(child.last, child.first);
-    return { ...child, nullable: min === 0 || child.nullable,
-      empty: child.nullable && !(linux && min === 0) ? child.empty : noAssertions };
+    return { ...child, nullable: min === 0 || child.nullable, empty: child.nullable && !(linux && min === 0) ? child.empty : 0 };
   }
   function characterRepetition(child, min, max) {
     // Each count follows the same chain. Link its allowed endpoints to the
@@ -432,7 +414,7 @@ function compileNfa(root, linux) {
     }
     const last = max < 0 ? [positions.at(-1)] : positions.slice(Math.max(1, min) - 1);
     if (max < 0) connect(last, last);
-    return { nullable: min === 0, empty: noAssertions, first: positions.slice(0, 1), last };
+    return { nullable: min === 0, empty: 0, first: positions.slice(0, 1), last };
   }
   function emit(node) {
     const cached = zeroWidth.get(node);
@@ -446,10 +428,10 @@ function compileNfa(root, linux) {
   function emitUncached(node) {
     switch (node.kind) {
       case 'empty': return empty();
-      case 'assert': return { ...empty(), empty: [ASSERTIONS[node.assertion]] };
+      case 'assert': return { ...empty(), empty: ASSERTIONS[node.assertion] };
       case 'char': {
         const id = add({ ...node, out: [] }), position = { id, assertions: 0 };
-        return { nullable: false, empty: noAssertions, first: [position], last: [position] };
+        return { nullable: false, empty: 0, first: [position], last: [position] };
       }
       case 'capture': return emit(node.child);
       case 'concat': return node.parts.map(emit).reduce(concat);
@@ -482,11 +464,9 @@ function compileNfa(root, linux) {
   }
   const body = emit(root), final = add({ kind: 'match', out: [] });
   const finalPosition = { id: final, assertions: 0 };
-  const result = concat(body, { nullable: false, empty: noAssertions, first: [finalPosition], last: [finalPosition] });
+  const result = concat(body, { nullable: false, empty: 0, first: [finalPosition], last: [finalPosition] });
   return { states, initial: result.first, final, linux };
 }
-
-const ASSERTIONS = { bol: 1, eol: 2, bow: 16, eow: 32, wb: 64, nwb: 128, linuxWb: 256, linuxNwb: 512, start: 1024, end: 2048 };
 
 /** Compile configured ERE bytes. Returns {status, handle, error}; handle is
  * opaque and null on failure. Compilation never retains caller byte storage. */
@@ -507,33 +487,36 @@ export function compilePosixRegex(pattern, flags = REG_EXTENDED | REG_NOSUB, nat
   }
 }
 
-function assertionMatches(name, pos, bytes, flags) {
-  const before = pos ? codeUnit(bytes[pos - 1]) : 0;
-  const after = pos < bytes.length ? codeUnit(bytes[pos]) : 0;
-  switch (name) {
-    case 'bol': return pos === 0 && !(flags & REG_NOTBOL);
-    case 'eol': return pos === bytes.length && !(flags & REG_NOTEOL);
-    case 'start': return pos === 0;
-    case 'end': return pos === bytes.length;
-    case 'linuxWb': return word(before) !== word(after);
-    case 'linuxNwb': return word(before) === word(after);
-    case 'bow': return !word(before) && word(after);
-    case 'eow': return word(before) && !word(after);
-    // musl's extension treats start/end as boundaries independently of word
-    // character classification. This differs from JS's built-in \b/\B.
-    case 'wb': return pos === 0 || pos === bytes.length || word(before) !== word(after);
-    case 'nwb': return pos !== 0 && pos !== bytes.length && word(before) === word(after);
-    default: return false;
+// Each side of a cursor has five relevant cases: an edge with or without
+// its anchor, a nonword, a word or a consumed Linux newline. Each assertion
+// forbids a subset of the 25 pairs. Concatenation excludes either subset
+// (OR), while alternative Linux empty paths exclude their intersection (AND).
+function boundaries(stride) {
+  let edge = 0, line = 0, word = 0;
+  for (let i = 0; i < 25; ++i) {
+    const value = Math.floor(i / stride) % 5;
+    if (value <= 1) edge |= 1 << i;
+    if (value === 0 || value === 4) line |= 1 << i;
+    if (value === 3) word |= 1 << i;
   }
+  return {edge, line, word};
+}
+const left = boundaries(5), right = boundaries(1);
+const change = left.word ^ right.word, boundary = left.edge | right.edge | change;
+const ASSERTIONS = {
+  start:~left.edge, end:~right.edge, bol:~left.line, eol:~right.line,
+  bow:left.word | ~right.word, eow:~left.word | right.word,
+  linuxWb:~change, linuxNwb:change, wb:~boundary, nwb:boundary
+};
+function side(byte, suppressed, consumed) {
+  if (byte === undefined) return suppressed ? 1 : 0;
+  return consumed && byte === 10 ? 4 : word(byte) ? 3 : 2;
 }
 function assertionsMatch(mask, pos, bytes, flags, afterLinuxByte, beforeLinuxByte) {
   if (!mask) return true;
-  // glibc recognizes the line boundary when the transition consumes the newline.
-  if (afterLinuxByte && bytes[pos - 1] === 10) mask &= ~ASSERTIONS.bol;
-  if (beforeLinuxByte && bytes[pos] === 10) mask &= ~ASSERTIONS.eol;
-  for (const name in ASSERTIONS)
-    if ((mask & ASSERTIONS[name]) && !assertionMatches(name, pos, bytes, flags)) return false;
-  return true;
+  const left = side(bytes[pos-1], flags & REG_NOTBOL, afterLinuxByte);
+  const right = side(bytes[pos], flags & REG_NOTEOL, beforeLinuxByte);
+  return !(mask & (1 << (5*left+right)));
 }
 function characterMatches(state, c) {
   let result = state.ranges.some(([lo, hi]) => c >= lo && c <= hi)
@@ -583,16 +566,19 @@ function matchBackreferences(root, bytes, flags, emptyGroups, emptyBoundary = fa
     return node?.kind === 'repeat' && (allowRange || (node.min === 0 && node.max === 1))
         && node.child.kind === 'char' ? node : null;
   }
-  function addSplits(ends, split, repeat) {
-    const first = split + (repeat?.min ?? 0);
-    const limit = repeat?.max === -1 ? bytes.length : Math.min(bytes.length, split + (repeat?.max ?? 0));
-    for (; split <= limit; split++) {
-      if (split >= first) {
-        // An unbounded repeat already visited here covers its entire matching suffix.
-        if (repeat?.max === -1 && ends.has(split)) break;
-        ends.add(split);
+  // Ordinary paths retain captures. A shared terminal run needs only the offsets.
+  function extend(ends, pos, repeat, captures) {
+    const first = pos + (repeat?.min ?? 0);
+    const limit = repeat?.max === -1 ? bytes.length : Math.min(bytes.length, pos + (repeat?.max ?? 0));
+    for (; pos <= limit; ++pos) {
+      if (pos >= first) {
+        if (captures) add(ends, pos, captures);
+        else {
+          if (repeat?.max === -1 && ends.has(pos)) break;
+          ends.add(pos);
+        }
       }
-      if (split === limit || !characterMatches(repeat.child, codeUnit(bytes[split]))) break;
+      if (pos === limit || !characterMatches(repeat.child, codeUnit(bytes[pos]))) break;
     }
   }
   // For a nullable Linux expression, trailing references can use different
@@ -604,37 +590,32 @@ function matchBackreferences(root, bytes, flags, emptyGroups, emptyBoundary = fa
         part.kind === 'reference' ? emptyGroups & (1 << part.group) : part.min === 0)) {
       for (const state of states.values()) if (state.pos === initialPos) return initialPos;
     }
-    let splits = new Map();
-    const first = 2 * parts[startIndex].group, second = 2 * parts[lastIndex].group;
-    const between = charRepeat(parts[startIndex + 1], true);
-    for (const {pos, captures} of states.values()) {
-      const start = captures[first], end = captures[first + 1];
-      if (!matchesSpan(start, end, pos)) continue;
-      if (!splits.has(pos)) splits.set(pos, new Set());
-      const split = pos + end - start;
-      addSplits(splits.get(pos), split, between);
-    }
-    for (let i = startIndex + (between ? 2 : 1); i < lastIndex; i++) {
-      const group = 2 * parts[i].group, repeat = charRepeat(parts[i + 1], true), next = new Map();
+    // Share reachable offsets only among paths with the same run origin.
+    let splits;
+    for (let i = startIndex; i < lastIndex; ++i) {
+      const group = 2 * parts[i].group, next = new Map();
+      const repeat = charRepeat(parts[i + 1], true);
       for (const {pos, captures} of states.values()) {
-        const offsets = splits.get(pos);
-        if (!offsets) continue;
         const lo = captures[group], hi = captures[group + 1];
+        const offsets = splits ? splits.get(pos) : [pos];
+        if (!offsets) continue;
         for (const at of offsets) {
           if (!matchesSpan(lo, hi, at)) continue;
           if (!next.has(pos)) next.set(pos, new Set());
-          const split = at + hi - lo;
-          addSplits(next.get(pos), split, repeat);
+          extend(next.get(pos), at + hi - lo, repeat);
         }
       }
+      if (!next.size) return -1;
       splits = next;
-      if (repeat) i++;
+      if (repeat) ++i;
     }
+    const group = 2 * parts[lastIndex].group;
     for (const {pos, captures} of states.values()) {
-      const start = captures[second], end = captures[second + 1];
+      const start = captures[group], end = captures[group + 1], offsets = splits.get(pos);
+      if (!offsets) continue;
       for (let limit = bytes.length; limit >= earliestEnd; limit--) {
         const split = limit - (end - start);
-        if (splits.get(pos)?.has(split) && matchesSpan(start, end, split)) return limit;
+        if (offsets.has(split) && matchesSpan(start, end, split)) return limit;
       }
     }
     return -1;
@@ -685,6 +666,12 @@ function matchBackreferences(root, bytes, flags, emptyGroups, emptyBoundary = fa
       for (const part of node.parts)
         for (const [key, state] of advance(part, states, earliestEnd, repeated)) next.set(key, state);
     } else if (node.kind === 'repeat') {
+      // A character run from one cursor preserves every capture and visits each end once.
+      if (node.child.kind === 'char' && states.size === 1) {
+        const {pos, captures} = states.values().next().value;
+        extend(next, pos, node, captures);
+        return next;
+      }
       if (!repeated && (node.min > 1 || (node.min === 0 && node.max > 1))) {
         let body = node.child;
         while (body.kind === 'capture') body = body.child;
@@ -735,7 +722,7 @@ function matchBackreferences(root, bytes, flags, emptyGroups, emptyBoundary = fa
         case 'assert':
           // A word boundary can consume zero bytes even when an empty subject has no word.
           if ((emptyBoundary && ['linuxWb','bow','eow'].includes(node.assertion))
-              || assertionMatches(node.assertion, pos, bytes, flags)) next.set(key, state);
+              || assertionsMatch(ASSERTIONS[node.assertion], pos, bytes, flags)) next.set(key, state);
           break;
         case 'char':
           if (pos < bytes.length && characterMatches(node, codeUnit(bytes[pos]))) add(next, pos + 1, captures);

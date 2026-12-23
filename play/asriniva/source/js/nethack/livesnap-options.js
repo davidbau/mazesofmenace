@@ -1,5 +1,5 @@
 import { patternSpellings, savePattern } from './livesnap-menu-options.js';
-import { writeList, snap, defs, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, invalid, invalidState } from './livesnap-state.js';
+import { transferList, snap, defs, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, invalid, invalidState } from './livesnap-state.js';
 
 // Option names from optlist.h and their fields in struct instance_flags.
 // Native bytes in the order of the version-1 disclosure choices.
@@ -281,7 +281,6 @@ export function readOptions(env, extensions, toggles) {
     if(i.num_pad)out.directionKeyLayout=layouts[i.num_pad_mode&3];
     else if(i.num_pad_mode&1)out.directionKeyLayout='vi with y-z swap';
     if(!f.nopick_dropped)out.pickupDropped=true;
-    if(i.altmeta)out.combineMetaEscape=true;
     if(f.pickup_types[0])out.pickupClasses=classes(env,f.pickup_types);
     transferRules(env,G,out,extensions);
     const {alternateCommandBindings:alternates,commandBindingChanges:edits,commandBindingLayout:layoutFor}=env;
@@ -471,7 +470,7 @@ function transferOptions(G,f,i,out,writing) {
         ?tombstone verboseCombat:?verbose weaponStatus:?weaponstatus showHeroAsRace:?showrace
         travelCommandEnabled:?travelcmd fruitCreated:?made_fruit`,writing);
     scalars(i,out,`messageHistoryLimit:msg_history !statusUpdates commandAssistance:?cmdassist fireAssist:?fireassist autoDescribe:?autodescribe
-        eightBitInput:?wc_eight_bit_input inventorySelectionMenus:?force_invmenu
+        combineMetaEscape:?altmeta eightBitInput:?wc_eight_bit_input inventorySelectionMenus:?force_invmenu
         locationCommandMenu:?herecmd_menu queryMenus:?query_menu popupDialogs:?wc_popup_dialog
         showDamageMessages:?showdamage showPriceQuotes:?pricequotes extendedCommandMenu:?extmenu`,writing);
     scalars(G.a11y,out,`accessibleMessages:?accessiblemsg announceMonsterSpots:?mon_notices
@@ -527,7 +526,6 @@ export function writeOptions(env,saved,extensions) {
     const layout=layouts.indexOf(saved.directionKeyLayout);
     i.num_pad=Number(layout>=0);i.num_pad_mode=layout>=0?layout:Number(saved.directionKeyLayout==='vi with y-z swap');
     f.nopick_dropped=Number(!saved.pickupDropped);
-    if('altmeta' in i)i.altmeta=Number(!!saved.combineMetaEscape);
     const call=env.invoke;
     const bindingState=extensions?.[snap.covered];
     const order=extensions?.[snap.bindingOrder];
@@ -649,17 +647,14 @@ function transferRules(env,G,options,extensions,call) {
         ['messageRules',G.gp,'plinemsg_types','struct plinemsg_type','msgtype_free',
             snap.messagePattern,'msgtype',['show','suppress repeats','hide','stop for acknowledgement']]
     ]){
-        if(!call){
-            for(let node=owner[field];node;node=node.next){
-                const rows=options[name]??=[];
-                const pattern=savePattern(env.memory.readString(node.pattern),extensions,key,rows.length);
-                rows.push({pattern,action:actions[Math.abs(node[action])]});
+        if(call && owner[field])call(release);
+        const spellings=call && patternSpellings(options[name]??[],extensions,key);
+        transferList(env,call,owner,field,type,options,name,(node,entry,index)=>{
+            if(!call){
+                entry.pattern=savePattern(env.memory.readString(node.pattern),extensions,key,index);
+                entry.action=actions[Math.abs(node[action])];
+                return;
             }
-            continue;
-        }
-        if(owner[field])call(release);
-        const rules=options[name]??[], spellings=patternSpellings(rules,extensions,key);
-        owner[field]=writeList(env.views,type,rules,(node,entry,index)=>{
             if(entry.pattern.includes('\0'))throw Error('Invalid '+name+' expression');
             const pattern=env.services.literal(spellings?.get(index)??encodeNativeText(entry.pattern));
             node.regex=call('regex_init');

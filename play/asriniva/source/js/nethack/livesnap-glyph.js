@@ -63,7 +63,6 @@ export function glyphRecord(number) {
     return record;
 }
 export function glyphNumber(record) {
-    if(record.kind==='unexplored' && Object.keys(record).length===1)return c.GLYPH_UNEXPLORED_OFF;
     const number=numbers.get(signature(record));
     if(number===undefined)throw Error('Unsupported remembered glyph '+JSON.stringify(record));
     return number;

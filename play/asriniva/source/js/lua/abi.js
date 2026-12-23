@@ -734,7 +734,7 @@ export function createLuaAbi(options = {}) {
                 const cycle = heap.cycle, start = vm.bytecodeInstructions;
                 // nh.text can grow the Lua call stack and allocate an ABI string.
                 // Native mirrors live in the ordinary command pages.
-                const head=heap.lists.allgc, added=[];
+                const head=heap.lists.allgc, added=[], tableSize=heap.stringTableSize;
                 if(tip.saving && heap.scheduler.state!==GC.PAUSE)return false;
                 function snapshot(redo=false) {
                     const strings = new Map(record.strings), blocks = new Map(thread.blocks);
@@ -751,12 +751,21 @@ export function createLuaAbi(options = {}) {
                             const tail=added.at(-1);
                             if(redo)tail.next=heap.lists.allgc;
                             heap.lists.allgc=redo?added[0]:tail.next;
+                            const update=(map,key,value)=>redo?map.set(key,value):map.delete(key);
                             for(const obj of added){
-                                const {pointer,size}=obj.blocks.get('header');
-                                for(const map of [heap.objects,heap.records])
-                                    if(redo)map.set(obj.value,obj);else map.delete(obj.value);
-                                for(const map of [tracker.blocks,record.allocations])
-                                    if(redo)map.set(pointer,size);else map.delete(pointer);
+                                const {value,kind,blocks}=obj;
+                                const string=kind==='shortstring';
+                                const {pointer,size}=blocks.get(string?'string':'header');
+                                update(heap.records,value,obj);
+                                update(tracker.blocks,pointer,size);
+                                if(string){
+                                    update(heap.strings,value,blocks);
+                                    if(redo)tracker.logicalBlocks.add(pointer);
+                                    else tracker.logicalBlocks.delete(pointer);
+                                }else{
+                                    update(heap.objects,value,obj);
+                                    update(record.allocations,pointer,size);
+                                }
                             }
                         }
                         // Redo can re-intern earlier keys with fresh allocation identities.
@@ -776,8 +785,15 @@ export function createLuaAbi(options = {}) {
                     // Only the empty variables table follows this path in nhcore.lua.
                     if (heap.cycle!==cycle || vm.bytecodeInstructions-start!==(tip.saving?29:5))return false;
                     if(tip.saving){
-                        if(heap.scheduler.state!==GC.PAUSE)return false;
+                        // The first serialization can intern its short result strings.
+                        // A resized directory or physical allocation still requires replay.
+                        if(heap.scheduler.state!==GC.PAUSE || heap.stringTableSize!==tableSize)return false;
                         let node=heap.lists.allgc;
+                        while(node?.kind==='shortstring'){
+                            if(!tracker.logicalBlocks.has(node.blocks.get('string')?.pointer))return false;
+                            added.push(node);
+                            node=node.next;
+                        }
                         for(const kind of ['closure','table']){
                             if(node?.kind!==kind || node.blocks.size!==1 || !node.blocks.has('header'))return false;
                             added.push(node);

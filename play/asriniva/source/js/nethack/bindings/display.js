@@ -67,7 +67,7 @@ export function createDisplayEnvironment(services){
   mapWindowIdentifier.nativeAddress=true;
   Object.defineProperty(env,'mapWindowIdentifier',{value:mapWindowIdentifier});
   const frame=ctypes.fieldAddress('struct win_settings',env.display_address_instance_globals_w_wsettings(envOwner.requireGlobal('gw')),'map_frame_color');
-  Object.defineProperty(env,'mapFrameColor',{get:()=>arena.Uint32[frame/4]});
+  env.mapFrame={arena,index:frame/4};
  }
  env.nativeFields=createNativeAddressFields(env,services,schema,decode,ptr);
  installNativeDisplayValues(env,services,schema,decode);
@@ -93,20 +93,18 @@ export function createDisplayEnvironment(services){
        || env.display_read_prop_extrinsic(prop(env.TELEPAT)) || active(env.DETECT_MONSTERS));
  };
  env.redrawMemory=(redraw, show)=>{
-   const reflect = env.extensionReflection, isok = env.isok;
+   const {extensionReflection:reflect, isok} = env;
    const buffer = env.display_address_instance_globals_g_gbuf(env.gg), stride = env.sizes["gbuf_entry"];
-   /* Only monster glyphs can change appearance with location during this pass. */
+   // The first member of struct rm is a signed int glyph. Read the live view
+   // for each cell because a callback can grow memory or change the map.
    const size = env.sizes["struct rm"];
    let cell = mapCells(env) + 21 * size;
-   for (let x = 1; x < 80; x++) {
-       for (let y = 0; y < 21; y++, cell += size) {
-           const glyph = env.display_read_rm_glyph(cell);
-           const shown = reflect?.(x,y,glyph) ?? glyph;
-           // After cls every destination is blank and every row is already dirty.
-           const source = redraw[shown];
-           if (!redraw.cleared || source === undefined) show(x, y, shown, redraw);
-           else if (isok(x,y) && source) services.heap().copyWithin(buffer + (y * 80 + x) * stride, source, source + stride);
-       }
+   for (let x = 1; x < 80; x++) for (let y = 0; y < 21; y++, cell += size) {
+       let glyph = arena?.Int32[cell/4] ?? env.readInt32At(cell);
+       glyph = reflect?.(x,y,glyph) ?? glyph;
+       const source = redraw[glyph];
+       if (!redraw.cleared || source === undefined) show(x, y, glyph, redraw);
+       else if (isok(x,y) && source) services.heap().copyWithin(buffer + (y*80+x)*stride, source, source+stride);
    }
  };
  env.rememberedTerrain=(lev, glyph, wasLit)=>{

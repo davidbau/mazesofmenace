@@ -40,6 +40,16 @@ export function refId(ref) {
     return path?.slice(path.lastIndexOf('/') + 1);
 }
 
+// A floor pile lists the top first. Punishment display order starts at the bottom.
+export function punishmentOrder({ball,chain}, piles) {
+    if (!ball || !chain) return;
+    const a=refId(ball), b=refId(chain);
+    for (const {objects=[]} of piles ?? []) {
+        const i=objects.indexOf(a), j=objects.indexOf(b);
+        if (i>=0 && j>=0) return i<j ? ['chain','ball'] : ['ball','chain'];
+    }
+}
+
 export function entityLink(group, id, part = '') {
     return {$ref: part + '#/entities/' + group + '/' + id};
 }
@@ -305,4 +315,15 @@ export function writeList(views, type, rows, fill, link='next') {
 // Explicit record types remain available to low-level callers.
 export function gameGlobals(env) {
     return (name, type) => type ? env.views.record(type, env.requireGlobal(name)) : env.globals[name];
+}
+
+// Native lists and wire arrays both start at the head. Use the wire index
+// even on reverse allocation so byte overrides stay attached to their row.
+export function transferList(env,writing,owner,field,type,rows,key,transfer,link='next'){
+    if(writing)owner[field]=writeList(env.views,type,rows[key],transfer,link);
+    else for(let p=owner[field];p;p=p[link]){
+        const entries=rows[key]??=[], row={};
+        transfer(p,row,entries.length);
+        entries.push(row);
+    }
 }

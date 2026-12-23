@@ -11,9 +11,11 @@ for (const {path} of assets.files) {
     if (variant && nativeLevels.has(variant[1])) nativeLevels.add(path.slice(0, -4));
 }
 
+const emptyArray = value => Array.isArray(value) && !value.length;
+
 function cloneValue(value) {
-    if (Array.isArray(value) && !value.length) return [];
-    return JSON.parse(JSON.stringify(value));
+    if (!value || typeof value !== 'object') return value;
+    return emptyArray(value) ? [] : JSON.parse(JSON.stringify(value));
 }
 
 function cloneStateValue(value) {
@@ -86,7 +88,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
     function writeState(id, key, value) {
         const data = store.data[id], previous = data[key];
         if (Object.hasOwn(data, key) && (Object.is(previous, value) ||
-            (Array.isArray(value) && !value.length && Array.isArray(previous) && !previous.length))) return;
+            (emptyArray(value) && emptyArray(previous)))) return;
         store.restore = undefined;
         if (checkpointValues.has(data)) store.data[id] = { ...data, [key]: value };
         else data[key] = value;
@@ -94,47 +96,48 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
     const modules = [], objectTypes = [], monsterTypes = [], artifactTypes = [];
     const owners = new Set(), segments = /^[a-z][a-z0-9_]{1,31}$/;
     for (const [moduleIndex, { id, version, replaces }] of choices.entries()) {
+        function fail(reason) { throw new TypeError(id + ': ' + reason); }
         const ns = namespaces.get(id);
-        if (typeof ns?.install !== 'function') throw new TypeError(id + ': missing install(api)');
+        if (typeof ns?.install !== 'function') fail('missing install(api)');
         const namespace = ns.content?.namespace ?? null;
         if (namespace !== null && (typeof namespace !== 'string' || !segments.test(namespace) || owners.has(namespace)))
-            throw new TypeError(id + ': invalid or duplicate namespace');
+            fail('invalid or duplicate namespace');
         if (namespace !== null) owners.add(namespace);
         modules.push({id, version, namespace});
         for (const [kind, records] of [['objects',objectTypes],['monsters',monsterTypes],['artifacts',artifactTypes]]) {
+            const registry = types[kind.slice(0,-1)];
             for (const type of ns.content?.[kind] ?? []) {
+                const key = 'mod:' + type.id;
                 const [prefix, name, extra] = typeof type.id === 'string' ? type.id.split(':') : [];
-                if (prefix !== namespace || !segments.test(name ?? '') || extra !== undefined ||
-                    records.some(record => record.key === 'mod:' + type.id))
-                    throw new TypeError(id + ': invalid or duplicate ' + kind + ' id ' + type.id);
-                types[{objects:'object',monsters:'monster',artifacts:'artifact'}[kind]].set('mod:' + type.id, {...type});
-                records.push({ key: 'mod:' + type.id, ...(kind !== 'artifacts' && { like: type.like }) });
+                if (prefix !== namespace || !segments.test(name ?? '') || extra !== undefined || registry.has(key))
+                    fail('invalid or duplicate ' + kind + ' id ' + type.id);
+                registry.set(key, {...type});
+                records.push({ key, ...(kind !== 'artifacts' && { like: type.like }) });
             }
         }
-        if (replaces && ns.definition?.nativeRole !== replaces)
-            throw new TypeError(id + ': definition does not match replaces');
-        if (ns.definition !== undefined) {
-            if (!ns.definition || Object.keys(ns.definition).some(key => !branchFields.has(key))
-                || typeof ns.definition.id !== 'string' || !branchId.test(ns.definition.id)
-                || !displayName(ns.definition.displayName) || (ns.definition.rulesName !== undefined && !displayName(ns.definition.rulesName)))
-                throw TypeError(id + ': invalid Sokoban definition');
-            const { nativeRole, direction, levels } = ns.definition;
-            if (nativeRole !== 'sokoban' || direction !== 'up' || !Array.isArray(levels) || levels.length < 1 || levels.length > 5)
-                throw new TypeError(id + ': invalid Sokoban definition');
+        const definition = ns.definition;
+        if (replaces && definition?.nativeRole !== replaces)
+            fail('definition does not match replaces');
+        if (definition !== undefined) {
+            const { nativeRole, direction, levels, conducts, rulesName } = definition ?? {};
+            if (nativeRole !== 'sokoban' || direction !== 'up' || !Array.isArray(levels) || !levels.length || levels.length > 5
+                || Object.keys(definition).some(key => !branchFields.has(key))
+                || typeof definition.id !== 'string' || !branchId.test(definition.id)
+                || !displayName(definition.displayName) || (rulesName !== undefined && !displayName(rulesName)))
+                fail('invalid Sokoban definition');
             const ids = new Set();
             const progressKeys = new Set();
-            function registerProgressKey(key, field) {
-                if (typeof key !== 'string' || !segments.test(key) || progressKeys.has(key))
-                    throw TypeError(id + ': invalid or duplicate ' + field);
-                progressKeys.add(key);
+            function registerKey(key, field, used = progressKeys) {
+                if (typeof key !== 'string' || !segments.test(key) || used.has(key))
+                    fail('invalid or duplicate ' + field);
+                used.add(key);
             }
-            if (ns.definition.conducts !== undefined) {
-                const conducts = ns.definition.conducts;
-                if (!Array.isArray(conducts) || conducts.length > 4) throw TypeError(id + ': invalid conducts');
+            if (conducts !== undefined) {
+                if (!Array.isArray(conducts) || conducts.length > 4) fail('invalid conducts');
                 for (const conduct of conducts) {
-                    registerProgressKey(conduct?.state, 'conduct state');
+                    registerKey(conduct?.state, 'conduct state');
                     if (typeof conduct.text !== 'string' || !/^[ -~]{1,60}$/.test(conduct.text))
-                        throw TypeError(id + ': invalid conduct text');
+                        fail('invalid conduct text');
                 }
             }
             const stateKeys = {floatState:new Set(), reflectionState:new Set(), stashState:new Set()};
@@ -142,20 +145,17 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 if (Object.keys(level).some(key => !levelFields.has(key)) || typeof level.id !== 'string' || !branchId.test(level.id)
                     || (level.displayName !== undefined && !displayName(level.displayName))
                     || ids.has(level.id) || nativeLevels.has(level.id) || typeof level.build !== 'function')
-                    throw new TypeError(id + ': invalid level ' + level.id);
+                    fail('invalid level ' + level.id);
                 ids.add(level.id);
                 if (level.waterNames !== undefined && (!Array.isArray(level.waterNames) || !level.waterNames.length
-                    || !Array.from(level.waterNames).every(validWaterName))) throw TypeError(id + ': invalid waterNames for ' + level.id);
-                registerProgressKey(level.completionState, 'completionState');
+                    || !Array.from(level.waterNames).every(validWaterName))) fail('invalid waterNames for ' + level.id);
+                registerKey(level.completionState, 'completionState');
                 for (const [field, used] of Object.entries(stateKeys)) {
                     const key = level[field];
-                    if (key === undefined) continue;
-                    if (typeof key !== 'string' || !segments.test(key) || used.has(key))
-                        throw TypeError(id + ': invalid or duplicate ' + field + ' for ' + level.id);
-                    used.add(key);
+                    if (key !== undefined) registerKey(key, field + ' for ' + level.id, used);
                 }
             }
-            definitions.set(id, ns.definition);
+            definitions.set(id, definition);
             for (const [index,level] of levels.entries()) {
                 const builder={moduleId:id, level};
                 builders.set(level.id + '.lua', builder);
@@ -169,10 +169,10 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         }
         if (ns.levels !== undefined) {
             if (!ns.levels || typeof ns.levels !== 'object' || Array.isArray(ns.levels))
-                throw TypeError(id + ': invalid levels export');
+                fail('invalid levels export');
             for (const [name, build] of Object.entries(ns.levels)) {
                 if (!/^[A-Za-z0-9_-]{1,31}$/.test(name) || typeof build !== 'function')
-                    throw TypeError(id + ': invalid special level ' + name);
+                    fail('invalid special level ' + name);
                 builders.set(name + '.lua', {moduleId:id, level:{id:name, build}});
             }
         }
@@ -180,8 +180,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         const api = Object.assign(Object.create(null), typeof host === 'function' ? host(id, namespace) : host, {
             state: {
                 get(key) {
-                    const stored = readState(id, key);
-                    const value = stored !== null && typeof stored === 'object' ? cloneValue(stored) : stored;
+                    key = String(key);
+                    const value = cloneValue(readState(id, key));
                     observeState?.(id, 'get', key, value);
                     return value;
                 },
@@ -198,7 +198,7 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 observeState?.(id, 'on', event);
                 if (typeof callback !== 'function' || !(admissions.has(event) || notifications.has(event)
                     || handled.has(event) || event === 'door_message' || event === 'object_used'))
-                    throw new TypeError(id + ': invalid event registration ' + event);
+                    fail('invalid event registration ' + event);
                 if (!hooks.has(event)) hooks.set(event, choices.map(() => []));
                 hooks.get(event)[moduleIndex].push(callback);
             }
@@ -206,12 +206,12 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         apis.set(id, api);
         ns.install(api);
         if (ns.notices !== undefined) {
-            if (!Array.isArray(ns.notices)) throw TypeError(id + ': invalid notices');
+            if (!Array.isArray(ns.notices)) fail('invalid notices');
             for (const notice of ns.notices) {
                 if (typeof notice?.title !== 'string' || notice.title.length < 1 || notice.title.length > 60
                     || /[^ -~]/.test(notice.title) || typeof notice.text !== 'string'
                     || notice.text.split('\n').some(line => line.length > 79 || /[^ -~]/.test(line)))
-                    throw TypeError(id + ': invalid license notice');
+                    fail('invalid license notice');
                 notices.push({title: notice.title, text: notice.text});
             }
         }

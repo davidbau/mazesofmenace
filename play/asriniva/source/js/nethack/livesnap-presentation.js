@@ -24,11 +24,11 @@ const attrCodes=displayProperties.menuHeadingAttribute.enum.map(name=>attrs.inde
 const colorCodes=displayProperties.menuHeadingColor.enum.map(name=>colors.indexOf(name));
 const ambiguousText=/^(?:weapon|armor|terrain|dungeon-level|version)\/(?:always|changed|up|down|[^/]*\/.*)\/[^/]+$/i;
 function transferStatusOptions(env, display, writing, extensions) {
-    const G=env.globals, gc=G.gc;
-    const enabled=[];
-    let changed=false;
+    const {gb,gc}=env.globals;
+    // The v1 schema lists the 30 condtests entries in native order.
+    const names=displayProperties.statusConditions.items.enum, enabled=[];
     for(const [n,row] of conditionRows(env,botl).entries()){
-        const key=env.memory.readString(row.useroption);
+        const key=names[n];
         if(writing){
             const chosen=display.statusConditions?display.statusConditions.includes(key):!!row.opt;
             if(chosen!==!!row.enabled){
@@ -37,7 +37,7 @@ function transferStatusOptions(env, display, writing, extensions) {
             }
         }else{
             if(row.enabled)enabled.push(key);
-            if(!!row.enabled!==!!row.opt)changed=true;
+            if(!!row.enabled!==!!row.opt)display.statusConditions=enabled;
         }
     }
     if(writing){
@@ -57,14 +57,13 @@ function transferStatusOptions(env, display, writing, extensions) {
                 if(!env.invoke('parse_status_hl1', env.services.literal(part),literals?.includes(index)?3:2))throw Error('Invalid status highlight '+rule);
         }
     }else{
-        if(changed)display.statusConditions=enabled;
         // Match status_hilite_linestr_gather order. Grouped conditions follow all field rules.
         const rules=optionLines(env,'count_status_hilites','all_options_statushilites','OPTIONS=hilite_status: ')
             .map((line,i)=>savePattern(line,extensions,snap.statusBytes,i));
         if(rules.length)display.statusHighlightRules=rules;
         if(rules.some(rule=>ambiguousText.test(rule))){
             let index=0;
-            for(const field of G.gb.blstats[0])
+            for(const field of gb.blstats[0])
                 for(let r=field.thresholds;r;r=r.next,index++)
                     if(r.behavior===botl.BL_TH_TEXTMATCH && ambiguousText.test(rules[index]))
                         (extensions[snap.statusLiterals]??={indices:[]}).indices.push(index);
@@ -101,8 +100,8 @@ function retainSelection(rules,rule) {
         || (!rule || rules.length>1) && rules.some(r=>r.behavior!==botl.BL_TH_UPDOWN);
 }
 
-function captureStatusHighlights(env) {
-    const gb=env.globals.gb, fields=[];
+function captureStatusHighlights(gb,extensions) {
+    const fields=[];
     for (let index=0;index<botl.MAXBLSTATS;index++) {
         const field=gb.blstats[0][index], rule=field.hilite_rule;
         const rules=highlightRules(field);
@@ -110,12 +109,12 @@ function captureStatusHighlights(env) {
         if (retainSelection(rules,rule))
             fields.push({index,selected:rules.findIndex(r=>r.address===rule?.address),time:String(field.time),changed:field.chg});
     }
-    if (fields.length) return {moves:fields.some(f=>f.time!=='0') ? String(gb.bl_hilite_moves) : '0',fields};
+    if (fields.length) extensions[snap.statusHighlights]={moves:fields.some(f=>f.time!=='0') ? String(gb.bl_hilite_moves) : '0',fields};
 }
 
 function restoreStatusHighlights(env,G,saved) {
     const gb=G.gb, current=gb.blstats[G.gn.now_or_before_idx], update=env.resolve('tty_status_update');
-    if (!signed64(saved?.moves) || !Array.isArray(saved.fields) || !saved.fields.length || saved.fields.length>botl.MAXBLSTATS)
+    if (!G.iflags.hilite_delta || !signed64(saved?.moves) || !Array.isArray(saved.fields) || !saved.fields.length || saved.fields.length>botl.MAXBLSTATS)
         invalidState('status highlight timers');
     gb.bl_hilite_moves=BigInt(saved.moves);
     let previous=-1;
@@ -314,11 +313,10 @@ export function readPresentation(env,history,screen) {
     if (history.messages.length===capacity && cursor!==1%capacity)
         extensions[snap.recall]={messagesUntilWrap:(capacity-cursor)%capacity};
     transferDisplayFlags(env,i,{displayOptions,mapWindow,extensions},false);
-    const idx=G.gn.now_or_before_idx;
-    const storedTime=G.flags.time?G.gb.blstats[idx][16].a.a_long:G.svm.moves;
+    const status=G.gb.blstats[G.gn.now_or_before_idx];
+    const storedTime=G.flags.time?status[botl.BL_TIME].a.a_long:G.svm.moves;
     transferSymbolOptions(env,displayOptions,false);
-    const highlights=displayOptions.statusHighlightTurns && captureStatusHighlights(env);
-    const power=G.gb.blstats[idx][botl.BL_ENE].rawval.a_int;
+    const power=status[botl.BL_ENE].rawval.a_int;
     const mapTty=captureMapTty(env,G,display,window,first,stride);
     if (!display.toplin) {
         const at=env.requireGlobal('nomux_buf'), bytes=env.memory.HEAPU8.subarray(at,at+80*4);
@@ -334,8 +332,8 @@ export function readPresentation(env,history,screen) {
         extensions[snap.overlapRow]={bytes:Array.from(env.memory.HEAPU8.subarray(at,at+320))};
     }
     if (mapTty) extensions[snap.ttyMap]=mapTty;
-    if (highlights) extensions[snap.statusHighlights]=highlights;
-    const gold=G.gb.blstats[idx][botl.BL_GOLD].rawval.a_long;
+    if(displayOptions.statusHighlightTurns && displayOptions.statusHighlightRules)captureStatusHighlights(G.gb,extensions);
+    const gold=status[botl.BL_GOLD].rawval.a_long;
     if (gold!==env.invoke('money_cnt', G.gi.invent?.address??0)) extensions[snap.displayedGold]={current:String(gold)};
     if (power!==G.u.uen) extensions[snap.displayedPower]={current:power};
     return {format:'nethack-livesnap-presentation-1',schemaVersion:1,partId:'presentation',
