@@ -3,7 +3,6 @@
 // Visibility, incremental blocking, sensing, and area callbacks from vision.c.
 import { game } from './gstate.js';
 import stateRoot from './state.js';
-import { TT_PIT } from './const.js';
 import { Is_airlevel } from './const.js';
 import { is_pool } from './look.js';
 import { is_moat } from './dbridge.js';
@@ -136,7 +135,7 @@ export function restoreVisionPointerState({ left, right }) {
 function staleSightGeometry() {
     const u = game.u;
     if (Blind() || u.uswallow || u.uinwater || Is_rogue_level(u.uz)
-        || (u.utrap && u.utraptype === TT_PIT)) return false;
+        || (u.utrap && u.utraptype === 2)) return false;
     const rows = Array.from({ length: ROWNO }, () => new Uint8Array(COLNO));
     const min = new Int16Array(ROWNO).fill(COLNO - 1), max = new Int16Array(ROWNO).fill(1);
     const names = ['vis_start_col', 'vis_start_row', 'cs_rows', 'cs_left', 'cs_right',
@@ -159,7 +158,7 @@ export function captureStaleVisionState() {
     const displaced = game.cs_rows === game.viz_array
         && (game.vis_start_col !== u.ux || game.vis_start_row !== u.uy);
     const blind = Blind();
-    const staleLighting = () => game.level.locations.some((column, x) => column.some((loc, y) => {
+    if (!displaced && !staleSightGeometry() && !game.level.locations.some((column, x) => column.some((loc, y) => {
         const bits = game.viz_array[y][x];
         // A fresh blind view never contains IN_SIGHT. A stale one still
         // needs to repaint those squares when vision_recalc runs.
@@ -167,8 +166,7 @@ export function captureStaleVisionState() {
         return !IS_WALL(loc.typ) && loc.typ !== DOOR && loc.typ !== SDOOR
             && Math.max(Math.abs(x - u.ux), Math.abs(y - u.uy)) > range
             && (bits & COULD_SEE) && !!(bits & IN_SIGHT) !== !!(loc.lit || (bits & TEMP_LIT));
-    }));
-    if (!displaced && !staleSightGeometry() && !staleLighting()) return undefined;
+    }))) return undefined;
     return { ...displaced && { origin: [game.vis_start_col, game.vis_start_row] },
         rows: game.viz_array.map(row => Array.from(row)), min: Array.from(game._viz_rmin),
         max: Array.from(game._viz_rmax), dirty: game.vision_full_recalc };

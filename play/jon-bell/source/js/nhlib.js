@@ -628,12 +628,12 @@ export function nhlib_fill_teleportation_hub_rng(roomCells, roomLx) {
 /* C questpgr.c:30 questlua, :489-503 — com_pager_core() creates its Lua
  * interpreter on the first quest/cuss/legacy text of a process and keeps it,
  * so only that first call loads nhlib.lua. */
-let pagerInitialized = false;
+let questlua = false;
 /** Whether the quest-text interpreter exists (a Livesnap's questTextLoaded); with an argument, sets it. */
-export const quest_text_loaded = stateValue((loaded = pagerInitialized) => (pagerInitialized = loaded));
+export const quest_text_loaded = stateValue((loaded = questlua) => (questlua = loaded));
 export function nhlib_com_pager_rng() {
-    if (pagerInitialized) return;
-    pagerInitialized = true;
+    if (questlua) return;
+    questlua = true;
     // C questpgr.c:491 nhl_init(): this cached interpreter leaves in_lua set.
     game.iflags.in_lua = true;
     nhlib_load_toplevel_rng();

@@ -73,7 +73,7 @@ import { callEngrave } from '../../nethack/bindings/engrave.js';
 import { initializeRole, callRole } from '../../nethack/bindings/role.js';
 import { callMthrowu } from '../../nethack/bindings/mthrowu.js';
 import { callMhitm } from '../../nethack/bindings/mhitm.js';
-import getpos from '../../ported/getpos.js';
+import getpos from '../../nethack/native-bound/getpos.js';
 import { createGetposEnvironment } from '../../nethack/bindings/getpos.js';
 import { createAllmainBridge } from '../../nethack/bindings/allmain.js';
 import * as save from '../../ported/save.js';

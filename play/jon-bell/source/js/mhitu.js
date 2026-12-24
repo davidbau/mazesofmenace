@@ -780,7 +780,7 @@ export async function gazemu(mtmp, mattk) {
 
 
 /* monattk.h attack/damage-type constants (those not already in scope above). */
-const AT_NONE = 0;
+const AT_NONE_ = 0;
 const AT_CLAW_ = 1;
 const AT_BITE_ = 2;
 const AT_KICK_ = 3;
@@ -839,7 +839,7 @@ function mon_mattk(mndx, i) {
     const row = mon_mattk_raw(mndx);
     if (!row) return null;
     const a = (i < row.length) ? row[i] : null;
-    if (!a || (a[0] === AT_NONE && a[1] === 0 && a[2] === 0 && a[3] === 0))
+    if (!a || (a[0] === AT_NONE_ && a[1] === 0 && a[2] === 0 && a[3] === 0))
         return null;
     return { aatyp: a[0] | 0, adtyp: a[1] | 0, damn: a[2] | 0, damd: a[3] | 0 };
 }
@@ -3112,10 +3112,10 @@ async function passiveum(olduasmonMndx, mtmp, mattk) {
         if (i >= NATTK)
             return M_ATTK_HIT;
         const a = (row && i < row.length) ? row[i] : null;
-        const aatyp = a ? (a.aatyp | 0) : AT_NONE;
-        if (aatyp === AT_NONE || aatyp === AT_BOOM_)
+        const aatyp = a ? (a.aatyp | 0) : AT_NONE_;
+        if (aatyp === AT_NONE_ || aatyp === AT_BOOM_)
             oldu_mattk = a ? { aatyp, adtyp: a.adtyp | 0, damn: a.damn | 0, damd: a.damd | 0 }
-                           : { aatyp: AT_NONE, adtyp: AD_PHYS_UM, damn: 0, damd: 0 };
+                           : { aatyp: AT_NONE_, adtyp: AD_PHYS_UM, damn: 0, damd: 0 };
     }
 
     /* C:2457-2462 */
@@ -3950,7 +3950,8 @@ async function gulpmu(mtmp, mattk) {
     const mndx = (mtmp.mnum ?? mtmp.mndx ?? -1) | 0;
     /* C mhitu.c:1292 — evaluated at declaration, BEFORE the !u.uswallow test. */
     let tmp = d((mattk.damn | 0), (mattk.damd | 0));
-    let physical_damage = false, totalDigestionIgnoresArmorClass = false;
+    let physical_damage = false;
+    let total_digestion = false;
 
     if (!(u.uswallow | 0)) { /* swallows you */
         const omx = mtmp.mx | 0, omy = mtmp.my | 0;
@@ -4074,7 +4075,7 @@ async function gulpmu(mtmp, mattk) {
             u.uswldtim = 0;
             tmp = 0;
         } else if ((u.uswldtim | 0) === 0) {
-            totalDigestionIgnoresArmorClass = true;
+            total_digestion = true;
             await pline(`${Monnam(mtmp)} totally digests you!`);
             tmp = u.uhp | 0;
             if (_half_phys_prop_mu())
@@ -4210,7 +4211,7 @@ async function gulpmu(mtmp, mattk) {
 
     if (physical_damage) {
         /* C mhitu.c:1548-1554 — same damage reduction for AC as in hitmu. */
-        const armorClassReducesDamage = (u.uac | 0) < 0 && !totalDigestionIgnoresArmorClass;
+        const armorClassReducesDamage = (u.uac | 0) < 0 && !total_digestion;
         if (armorClassReducesDamage)
             tmp -= rnd(-(u.uac | 0));
         if (tmp < 0)
@@ -4304,7 +4305,7 @@ export function getmattk(magr, udefend, mdef, indx, prev_result) {
     const mndx = (magr.mndx ?? magr.mnum ?? magr.data?.pmidx ?? -1) | 0;
     const raw = mon_mattk_raw(mndx)
         || magr.data?.mattk?.map(a => [a.aatyp, a.adtyp, a.damn, a.damd]);
-    const a = raw?.[indx] || [AT_NONE, AD_PHYS_, 0, 0];
+    const a = raw?.[indx] || [AT_NONE_, AD_PHYS_, 0, 0];
     const attk = { aatyp: a[0] | 0, adtyp: a[1] | 0, damn: a[2] | 0, damd: a[3] | 0 };
     /* C:317 `struct obj *weap = (magr == &youmonst) ? uwep : MON_WEP(magr);` */
     const magr_is_hero = is_youmonst_mu(magr);
@@ -4789,7 +4790,7 @@ export async function mattacku(mtmp) {
             || (game.s.skipdrin && mattk.aatyp === AT_TENT_
                 && mattk.adtyp === AD_DRIN_))
             continue;
-        if (mattk.aatyp !== AT_NONE) { /* monster_attack_hero (mhitu.c:791) */
+        if (mattk.aatyp !== AT_NONE_) { /* monster_attack_hero (mhitu.c:791) */
             const monsterAttackRefusedByModule = await ext.own_monster_hook('monster_attack_hero', mtmp, { slot: i + 1 }) === false;
             if (DEADMONSTER(mtmp)) return 1;
             if (monsterAttackRefusedByModule) continue;

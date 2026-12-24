@@ -38,7 +38,7 @@ import { dealloc_obj } from './mkobj.js';
 import { wipeout_text } from './engrave.js'; // relocate-fns
 import { OC_NAME } from './oc_name_data.js';
 import { discover_object, undiscover_object } from './o_init.js'; // relocate-fns
-import { CXN_NORMAL, Ysimple_name2, simpleonames as _ia_simpleonames, an, getObjDescr, isCoreNovel, xname_flags } from './objnam.js';
+import { CXN_NORMAL, Ysimple_name2, simpleonames as _ia_simpleonames, an, getObjDescr, xname_flags } from './objnam.js';
 import { artifact_name as artifact_name_exported, exist_artifact } from './artifact.js';
 import { pline, There } from './pline.js'; // relocate-fns
 import { NUMMONS, PM_DEATH, PM_FAMINE, PM_GHOST, PM_JUIBLEX, PM_PESTILENCE } from './pm.generated.js'; // relocate-fns
@@ -458,7 +458,7 @@ async function namefloorobj() {
 export function name_ok(obj) {
     if (!obj || (obj.oclass | 0) === COIN_CLASS)
         return GETOBJ_EXCLUDE;
-    if (!obj.dknown || (obj.oartifact | 0) || isCoreNovel(obj))
+    if (!obj.dknown || (obj.oartifact | 0) || ((obj.otyp | 0) === SPE_NOVEL && !obj.mod_id))
         return GETOBJ_DOWNPLAY;
     return GETOBJ_SUGGEST;
 }
@@ -578,7 +578,7 @@ async function _alreadynamed(mtmp, monnambuf, usrbuf) {
 }
 
 async function do_oname(obj) {
-    if (isCoreNovel(obj)) {
+    if ((obj.otyp | 0) === SPE_NOVEL && !obj.mod_id) {
         /* C do_name.c:298 — novels already carry their published title and
          * cannot be renamed.  Ysimple_name2 suppresses the novel title. */
         await pline('%s already has a published name.', Ysimple_name2(obj));
@@ -1271,9 +1271,8 @@ export function noit_Monnam(mtmp) {
 
 /* C do_name.c:1062, 1100 — noit_Monnam() with "The" in place of "Your" */
 export function noit_or_your_Monnam(mtmp) {
-    const hideSaddleIfNamed = xm_has_mgivenname(mtmp) ? SUPPRESS_SADDLE : 0;
     return xm_highc_first(x_monnam(mtmp, ARTICLE_THE, null,
-        SUPPRESS_IT | hideSaddleIfNamed,
+        xm_has_mgivenname(mtmp) ? (SUPPRESS_SADDLE | SUPPRESS_IT) : SUPPRESS_IT,
         false));
 }
 

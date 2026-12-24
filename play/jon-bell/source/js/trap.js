@@ -1796,8 +1796,7 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
 
     let dist = distmin(x1, y1, x2, y2);
     let x = x1, y = y1;
-    const gb = g.gb ||= {};
-    const bhitpos = g.bhitpos = (gb.bhitpos ||= { x: 0, y: 0 });
+    const bhitpos = g.bhitpos = ((g.gb ||= {}).bhitpos ||= { x: 0, y: 0 });
     bhitpos.x = x1; bhitpos.y = y1;
     const dx = Math.sign(x2 - x1) | 0;
     const dy = Math.sign(y2 - y1) | 0;
@@ -4427,8 +4426,7 @@ async function trapeffect_landmine_u(trap, trflags) {
     await losehp(Maybe_Half_Phys_lo(damage), 'land mine', KILLED_BY_AN);
     await blow_up_landmine(trap);
     /* the blast can throw the saddle into lava, where it burns up */
-    const saddleOnFloor = saddle && o_on(saddle.o_id, game.fobj);
-    if (steed_mid && saddleOnFloor && !u.usteed)
+    if (steed_mid && saddle && !u.usteed && o_on(saddle.o_id, game.fobj))
         await keep_saddle_with_steedcorpse(steed_mid, game.fobj, saddle);
     newsym(u.ux | 0, u.uy | 0); /* update trap symbol */
     /* fall recursively into the pit... */
@@ -5491,14 +5489,14 @@ export async function water_damage(obj, ostr, force) {
             return ER_NOTHING;
         if (in_invent)
             await pline(`Your ${ostr} ${vtense(ostr, 'fade')}.`);
-        const wasModuleBook = !!obj.mod_id;
+        const hadMod = !!obj.mod_id;
         obj.otyp = _SPE_BLANK_PAPER_OTYP;
         delete obj.mod_id; /* a module book that fades is NetHack's blank paper */
         /* C obj.h aliases spestudied to usecount, including after a restore. */
         if (obj.spestudied)
             obj.spestudied = rn2(obj.spestudied | 0);
         obj.dknown = 0;
-        if (otyp === _SPE_NOVEL_OTYP && !wasModuleBook) blank_novel(obj);
+        if (otyp === _SPE_NOVEL_OTYP && !hadMod) blank_novel(obj);
         if (in_invent) update_inventory();
         return ER_DAMAGED;
     } else if ((obj.oclass | 0) === _WD_POTION_CLASS) {

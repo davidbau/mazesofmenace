@@ -1,4 +1,4 @@
-import { message_started, pline_more, menu_count_digit, ext, NH } from './play.js';
+import { message_started, pline_more, menu_count_digit, ext } from './play.js';
 // @ts-nocheck
 // options.js — Parse .nethackrc options.
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
@@ -171,7 +171,7 @@ export function parse_end_disclose(val, negated, existing = END_DISCLOSE_DEFAULT
 export const PARANOID_CONFIRMATION_DEFAULT_BITS = 0x0020 | 0x0400 | 0x0800;
 const PARANOID_NONE_MASK = 0;
 /* C stores the full unsigned mask, including unused bits set by "all". */
-const PARANOID_ALL_MASK = ~0 >>> 0;
+const PARANOID_ALL_MASK = -1;
 
 /* C ref: options.c:128-182 the `paranoia[]` name table used by
  * optfn_paranoid_confirmation (do_set) and handler_paranoid_confirmation.
@@ -330,15 +330,14 @@ export function hilite_status_config_error(op) {
             for (const sf of hsubs) {
                 const nrm = x => x.replace(/[ \-_]/g, '');
                 if (attrnames.some(a => a.name && nrm(a.name) === nrm(sf))) continue;
-                const color = match_str2clr(sf, true);
-                const unknownColor = color >= NH.CLR_MAX;
-                if (unknownColor || coloridx !== -1) {
-                    const errors = unknownColor ? ["Unknown color '%s'", sf.slice(0, 60), "bad color '%s'", `${color} ${coloridx}`]
-                        : ["bad color '%s'", `${color} ${coloridx}`];
-                    if (successes > 0) errors.accepted = hsbuf.slice(0, i).join('/');
-                    return errors;
+                const c = match_str2clr(sf, true);
+                if (c >= 16 || coloridx !== -1) {
+                    const e = c >= 16 ? ["Unknown color '%s'", sf.slice(0, 60), "bad color '%s'", `${c} ${coloridx}`]
+                        : ["bad color '%s'", `${c} ${coloridx}`];
+                    if (successes > 0) e.accepted = hsbuf.slice(0, i).join('/');
+                    return e;
                 }
-                coloridx = color;
+                coloridx = c;
             }
             successes++;
             i += hasPair ? 2 : 1;
@@ -903,8 +902,6 @@ function wc_set_window_colors(op) {
     return true;
 }
 
-const OPTIONS_NEEDING_VALUE = ['align_message', 'align_status', 'tile_height', 'tile_width', 'crash_email',
-    'crash_name', 'soundlib', 'fruit', 'pettype', 'warnings', 'vary_msgcount', 'whatis_coord', 'whatis_filter'];
 // `only` implements a deferred rcfile_only_this_option reread, including CHOOSE.
 export function parseNethackrc(rc, only = null) {
     // C startup zeros gr.rfilter before reading any options. Keep the filter
@@ -929,7 +926,7 @@ export function parseNethackrc(rc, only = null) {
      * parseoptions() call clears after it has recursed on the rest of the
      * line, so complain_about_duplicate() prints " (via alias: %s)" only for
      * an element that was itself matched through an alias. */
-    let optionSpecifiedViaAlias = false;
+    let lineAliasSticky = false;
     const viaAlias = (opts) => {
         const allopt = option_state().allopt;
         for (const r of allopt) {
@@ -938,14 +935,14 @@ export function parseNethackrc(rc, only = null) {
         }
         return allopt.some(r => r.alias && match_optname(opts, r.alias, r.alias.length, true));
     };
-    const compoundDuplicate = (name, duplicateWarningAlias = '') => {
+    const compoundDuplicate = (name, alias = '') => {
         if (lineDupDone) return;
         lineDupDone = true;
         lineIsDup = compoundSeen.has(name);
-        if (!duplicateWarningAlias && optionSpecifiedViaAlias)
-            duplicateWarningAlias = option_state().allopt.find(r => r.name === name)?.alias ?? '(null)';
+        if (!alias && lineAliasSticky)
+            alias = option_state().allopt.find(r => r.name === name)?.alias ?? '(null)';
         if (compoundSeen.has(name))
-            config_error_add('compound option specified multiple times: %s%s', name, duplicateWarningAlias ? ` (via alias: ${duplicateWarningAlias})` : '');
+            config_error_add('compound option specified multiple times: %s%s', name, alias ? ` (via alias: ${alias})` : '');
         compoundSeen.add(name);
     };
     const result = {
@@ -1090,7 +1087,7 @@ export function parseNethackrc(rc, only = null) {
         // parseoptions() handles the suffix recursively before the first
         // entry. Across RC lines, the ordinary file order is retained.
         for (const optText of optMatch[1].split(',').reverse()) {
-            optionSpecifiedViaAlias = false;   /* options.c:521: reset after the recursion */
+            lineAliasSticky = false;   /* options.c:521: reset after the recursion */
             /* C cfgfiles.c read_config_file -> parseoptions(): the option text is
              * the FILE's bytes, so every handler below (and every config_error_add
              * quoting a value: "Unknown role 'caf\xc3\xa9'", a packorder class per
@@ -1119,11 +1116,11 @@ export function parseNethackrc(rc, only = null) {
             let menuname = (menusep < 0 ? menuopts : menuopts.slice(0, menusep)).replace(C_SPACE_EDGES, '').toLowerCase();
             if (only && !(menuname.length >= 3 && only.startsWith(menuname))) continue;
             const menuval = menusep < 0 ? '' : menuopts.slice(menusep + 1);
-            if (viaAlias(menuopts)) optionSpecifiedViaAlias = true;   /* C options.c:610 */
+            if (viaAlias(menuopts)) lineAliasSticky = true;   /* C options.c:610 */
             const compoundAlias = option_state().allopt.find(r => r.type === 'C'
                 && r.alias === menuname && r.name !== 'paranoid_confirmation');
             if (compoundAlias) menuname = compoundAlias.name;
-            const boolAlias = optionSpecifiedViaAlias && OPTION_DEFINITIONS.find(d => d.type === 'B'
+            const boolAlias = lineAliasSticky && OPTION_DEFINITIONS.find(d => d.type === 'B'
                 && d.name !== 'female' && d.alias && match_optname(menuopts, d.alias, d.alias.length, true));
             if (boolAlias) menuname = boolAlias.name;
             /* C options.c:620-628: duplicate_opt_detection() + complain_about_duplicate()
@@ -1201,16 +1198,16 @@ export function parseNethackrc(rc, only = null) {
                         = menunegated ? (wincapNum.name === 'scroll_amount' ? 1 : 5) : c_atoi(menuval);
                 continue;
             }
-            if (!menunegated && !menuval && option_state().allopt.some(option =>
-                OPTIONS_NEEDING_VALUE.includes(option.name)
-                && ((menuname.length >= option.minmatch && option.name.startsWith(menuname)) || menuname === option.alias))) {
+            if (!menunegated && !menuval && option_state().allopt.some(r =>
+                'align_message align_status tile_height tile_width crash_email crash_name soundlib fruit pettype warnings vary_msgcount whatis_coord whatis_filter'.split(' ').includes(r.name)
+                && ((menuname.length >= r.minmatch && r.name.startsWith(menuname)) || menuname === r.alias))) {
                 config_error_add("Missing parameter for '%s'", menuopts); continue;
             }
             if (menunegated && menuval && ['tile_height', 'tile_width', 'msg_window'].includes(menuname)) {
                 config_error_add('The %s option may not both have a value and be negated.', menuname);
                 continue;
             }
-            if (!menuval && menuname === 'mouse_support' && menuopts.length > 'mouse_support'.length)
+            if (!menuval && menuname === 'mouse_support' && menuopts.length > 13)
                 config_error_add("Missing parameter for '%s'", menuopts);
             /* C options.c optfn_term_cols / optfn_term_rows (do_set): atol()
              * (LP64 long, saturating) and `ltmp <= 0L || ltmp >= (long)
@@ -1265,7 +1262,7 @@ export function parseNethackrc(rc, only = null) {
             }
             if (menuname.length >= 3 && ('female'.startsWith(menuname) || 'male'.startsWith(menuname))) {
                 if (bool_dup_seen.has('female'))
-                    config_error_add(`boolean option specified multiple times: female${('male'.startsWith(menuname) || optionSpecifiedViaAlias) ? ' (via alias: male)' : ''}`);
+                    config_error_add(`boolean option specified multiple times: female${('male'.startsWith(menuname) || lineAliasSticky) ? ' (via alias: male)' : ''}`);
                 bool_dup_seen.add('female');
                 let isFemale = 'female'.startsWith(menuname) ? !menunegated : menunegated;
                 const op = menuval.toLowerCase();
@@ -1709,10 +1706,10 @@ export function parseNethackrc(rc, only = null) {
                     continue;
                 }
                 if (boolDef?.addr && boolDef.setwhere !== 'set_wiznofuz' && menuval) {
-                    const answer = menuval.toLowerCase(), number = /^\d/.test(answer) ? c_atoi(answer) : NaN;
+                    const op = menuval.toLowerCase(), num = /^\d/.test(op) ? c_atoi(op) : NaN;
                     if (menunegated) { config_error_add("Negated boolean '%s' should not have a parameter", boolDef.name); continue; }
-                    if (!boolDef.valok && !['true', 'yes', 'false', 'no'].some(word => word.startsWith(answer))
-                        && answer !== 'on' && answer !== 'off' && number !== 0 && number !== 1) {
+                    if (!boolDef.valok && !['true', 'yes', 'false', 'no'].some(w => w.startsWith(op))
+                        && op !== 'on' && op !== 'off' && num !== 0 && num !== 1) {
                         config_error_add("'%s' is not valid for a boolean", menuopts);
                         continue;
                     }
@@ -2088,9 +2085,9 @@ export function parseNethackrc(rc, only = null) {
                     }
                 }
                 else if (key === 'statuslines') {
-                    const statusLineCount = negated ? 2 : (val ? (c_atoi(val) || 0) : 0);
-                    if (statusLineCount >= 2 && statusLineCount <= 3)
-                        result.iflags.wc2_statuslines = statusLineCount;
+                    const itmp = negated ? 2 : (val ? (c_atoi(val) || 0) : 0);
+                    if (itmp >= 2 && itmp <= 3)
+                        result.iflags.wc2_statuslines = itmp;
                 }
                 else if (key === 'windowcolors') {
                     if (!val)
@@ -4533,34 +4530,32 @@ const perminv_modes = [
 /* C options.c:3115-3133 optfn_perminv_mode(get_val); `op` is null when
  * handler_perminv_mode() reports the mode it has just set. */
 export function perminv_mode_val(op) {
-    const { iflags } = game, mode = iflags.perminv_mode | 0;
-    const [name, , description] = perminv_modes[mode];
-    if (!mode || iflags.perm_invent || !op) return description;
-    const shortened = name === 'in-use' ? description.replace(' currently', '') : description.replace(' inventory', ' invent');
-    return shortened + " ('perm_invent' is Off)";
+    const fl = game.iflags, mode = fl.perminv_mode | 0;
+    let s = perminv_modes[mode][2];
+    if (mode && !fl.perm_invent && op)
+        s = (mode === 8 ? s.replace(' currently', '') : s.replace(' inventory', ' invent')) + " ('perm_invent' is Off)";
+    return s;
 }
 
 /* C options.c:6033-6103 handler_perminv_mode. */
 async function handler_perminv_mode(preserveStatus = false) {
-    const { iflags } = game, oldMode = iflags.perminv_mode | 0, wasEnabled = !!iflags.perm_invent;
-    const menu = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
-    perminv_modes.forEach((mode, index) => {
-        const [name, alias, description] = mode ?? [];
-        if (!alias) return;
-        const label = iflags.menu_tab_sep ? name + '\t' : name.padEnd(11);
-        menu.add_menu(index + 1, name[0], ATR_NONE, label + description, false, index === oldMode, String(index));
+    const fl = game.iflags, oldMode = fl.perminv_mode | 0, wasEnabled = !!fl.perm_invent;
+    const m = new TtyMenu({ overlay: true, statusClipCol: preserveStatus ? undefined : 0 });
+    perminv_modes.forEach((mode, i) => {
+        if (!mode?.[1]) return;
+        const [name, , description] = mode;
+        m.add_menu(i + 1, name[0], ATR_NONE, (fl.menu_tab_sep ? name + '\t' : name.padEnd(11)) + description, false, i === oldMode, String(i));
     });
-    menu.end_menu('Choose permanent inventory mode:');
-    const { count, picks } = await menu.select_menu(PICK_ONE);
+    m.end_menu('Choose permanent inventory mode:');
+    const { count, picks } = await m.select_menu(PICK_ONE);
     if (count < 0) return; /* ESC */
-    const pickedOtherThanOld = count > 1 && picks[0] - 1 === oldMode;
     const newMode = count > 0
-        ? (iflags.perminv_mode = picks[pickedOtherThanOld ? 1 : 0] - 1)
+        ? (fl.perminv_mode = picks[count > 1 && picks[0] - 1 === oldMode ? 1 : 0] - 1)
         : oldMode;
     await pline("'perminv_mode' %s '%s' (%s).", newMode !== oldMode ? 'changed to' : 'is still', perminv_modes[newMode][0], perminv_mode_val(null));
-    if (newMode && !wasEnabled) iflags.perm_invent = can_set_perm_invent();
-    else if (!newMode && wasEnabled) iflags.perm_invent = false;
-    if (newMode !== oldMode || !!iflags.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
+    if (newMode && !wasEnabled) fl.perm_invent = can_set_perm_invent();
+    else if (!newMode && wasEnabled) fl.perm_invent = false;
+    if (newMode !== oldMode || !!fl.perm_invent !== wasEnabled) game.go.opt_need_redraw = true;
 }
 
 /* C options.c:6123 handler_runmode. */
@@ -5670,8 +5665,7 @@ export function txt2key(txt) {
     if (txt === '<space>') return 32;
     if (txt === '<esc>') return 27;
     // Accept the same Delete spelling that key2txt writes in a BIND line.
-    const DEL_KEY_CODE = 127;
-    if (txt === '<del>') return DEL_KEY_CODE;
+    if (txt === '<del>') return 127;
     if (txt[0] === '\\') return at(escapes(txt.slice(0, 127)), 0); // QBUFSZ - 1
     if (highc(at(txt, 0)) === 77) {
         txt = txt.slice(1);
@@ -5764,16 +5758,16 @@ export function parsebindings(bindings) {
     bind = bindings.indexOf(':');
     if (bind < 0) return false;
     const command = trimspaces(bindings.slice(bind + 1));
-    const keyText = bindings.slice(0, bind);
+    bindings = bindings.slice(0, bind);
     const mousebtn_names = ['mouse1', 'mouse2'];
     for (let i = 0; i < mousebtn_names.length; i++) {
-        if (keyText !== mousebtn_names[i]) continue;
+        if (bindings !== mousebtn_names[i]) continue;
         if (!bind_mousebtn(i + 1, command)) config_error_add('Error binding mouse button %i', i + 1);
         else return ret;
     }
-    const key = txt2key(keyText);
+    const key = txt2key(bindings);
     if (!key) {
-        config_error_add("Unknown key binding key '%s'", keyText);
+        config_error_add("Unknown key binding key '%s'", bindings);
         return false;
     }
     if (bind_specialkey(key, command)) return ret;

@@ -88,8 +88,7 @@ import { dist2, s_suffix, upstart } from './hacklib.js';
 import { couldsee as couldsee_vision, clear_path, do_clear_area, cansee, recalc_block_point } from './vision.js';
 import { gettrack, hastrack } from './track.js';
 import { t_at } from './trap.js';
-import { find_mac as find_mac_mon, extract_from_minvent as extract_from_minvent_tp,
-    extract_from_minvent as stripWornExtrinsicsAndExtract } from './worn.js';
+import { find_mac as find_mac_mon, extract_from_minvent as extract_from_minvent_tp } from './worn.js';
 import { pushRngLogEntry } from './rng.js';
 import { obj_stop_timers, obj_split_timers, end_burn } from './timeout.js';
 import { IS_ROOM, OBJ_FREE, OBJ_DELETED, OBJ_MINVENT, OBJ_FLOOR, W_WEP, W_ARMS, W_SADDLE, SHOPBASE, IRONBARS, IS_OBSTRUCTED, IS_TREE, ERODE_NONE, ERODE_CORRODE, ERODE_RUST, ERODE_BURN, EF_GREASE, EF_VERBOSE, PASSES_WALLS } from './const.js';
@@ -1064,10 +1063,9 @@ export async function dog_eat(mtmp, obj, x, y, devour) {
             && ((_MONS[_mndx][6] | 0) & M1_TUNNEL) !== 0; /* tunnels() */
         if (_tunnels)
             await pline_mon(mtmp, `${noit_Monnam(mtmp)} digs in.`);
-        else if (devour)
-            await pline_mon(mtmp, `${noit_or_your_Monnam(mtmp)} devours ${objName}.`);
         else
-            await pline_mon(mtmp, `${noit_Monnam(mtmp)} eats ${objName}.`);
+            await pline_mon(mtmp, `${devour ? noit_or_your_Monnam(mtmp) : noit_Monnam(mtmp)
+                } ${devour ? 'devours' : 'eats'} ${objName}.`);
     } else if (seeobj) {
         const objName = await dog_obj_name(obj);
         await pline(`It ${devour ? 'devours' : 'eats'} ${objName}.`);
@@ -2384,7 +2382,7 @@ async function mhitm_ad_sedu_mm(magr, mdef, mhm) {
     if (obj) {
         let onambuf = '';
         const buf = Monnam_dm(magr);
-        await stripWornExtrinsicsAndExtract(mdef, obj, true, false);
+        await extract_from_minvent_tp(mdef, obj, true, false);
         if (game.v?.vis)
             onambuf = await doname(obj);
         await add_to_minv_real(magr, obj);

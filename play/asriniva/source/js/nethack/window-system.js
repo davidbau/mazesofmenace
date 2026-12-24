@@ -7,7 +7,7 @@ import records from './records.json' with { type: 'json' };
 import { createCTypes } from './c-types.js';
 import abi from './window-abi.json' with { type: 'json' };
 import publicFunctions from './public-functions.json' with { type: 'json' };
-import tty from '../ported/wintty.js';
+import tty from './native-bound/wintty.js';
 import { initializeWintty, callWintty, winttyState } from './bindings/wintty.js';
 import * as windows from '../ported/windows.js';
 import { initializeWindows, callWindows } from './bindings/windows.js';

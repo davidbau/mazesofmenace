@@ -395,28 +395,21 @@ export function get_table_mapchr(args, name) {
 
 // The tutorial's sole removable global event has one semantic completion flag.
 export function tutorial_hunger_completed(completed) {
-    const HUNGER_EVENT = 1;
     const events = game.gl?.luacore?.getGlobal('tutorial_turn')?.env?.get('tutorial_events');
-    if (completed) events?.set(HUNGER_EVENT, null);
-    return !!events && events.get(HUNGER_EVENT) === null;
+    if (completed) events?.set(1, null);
+    return !!events && events.get(1) === null;
 }
 
 // Snapshot mutable luacore tables (luacore itself is shared outside cloneGraph):
 // nh_lua_variables holds registered callbacks (_CB_*) and persistent Lua vars;
 // tutorial_events holds the tutorial's removable hunger event.
-function snapLuaTable(t) {
-    if (!(t instanceof LuaTable)) return null;
-    return [...t.entries()].map(([k, v]) => [k, v instanceof LuaTable ? snapLuaTable(v) : v]);
-}
+const snapLuaTable = (t) => t instanceof LuaTable ? [...t.entries()].map(([k, v]) => [k, v instanceof LuaTable ? snapLuaTable(v) : v]) : null;
 function restoreLuaTable(t, saved) {
     if (!(t instanceof LuaTable) || !saved) return;
     for (const [k] of [...t.entries()]) t.set(k, null);
     for (const [k, v] of saved) {
-        if (Array.isArray(v)) {
-            const sub = new LuaTable();
-            restoreLuaTable(sub, v);
-            t.set(k, sub);
-        } else t.set(k, v);
+        if (Array.isArray(v)) { const sub = new LuaTable(); restoreLuaTable(sub, v); t.set(k, sub); }
+        else t.set(k, v);
     }
 }
 const LUA_ROOTS = ['nh_lua_variables', 'tutorial_events'];

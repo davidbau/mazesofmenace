@@ -1071,7 +1071,8 @@ export async function use_container_impl(cobjRef, held, more_containers) {
     g.abort_looting = false;
     g.gs ||= {};
     g.gs.sellobj_first = true;
-    let used = ECMD_OK, inspected = false;
+    let used = ECMD_OK;
+    let inspected = false;
 
     if (!(await u_handsy()))
         return ECMD_OK;

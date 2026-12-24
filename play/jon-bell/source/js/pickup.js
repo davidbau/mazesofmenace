@@ -35,7 +35,7 @@ import { _topl_stash_result, newsym, newsym_force, flush_screen, obj_to_glyph, m
 import { pline, Norep, You_see, You, Your, You_cant } from './pline.js';
 import { pline_with_more, build_window_screen, tty_window_offx, menu_search_case, menu_fullscreen_frame } from './com_pager.js';
 import { money_cnt } from './hack.js';
-import { menu_heading_text, menu_heads_tagged } from './tty_menu.js';
+import { menu_heading_text } from './tty_menu.js';
 import { menucolor_text } from './coloratt.js';
 import { autokey, pick_lock, u_have_forceable_weapon } from './lock.js';
 import { getdir } from './cmd.js';
@@ -1419,7 +1419,7 @@ async function query_objlist(qstr, objchain, qflags, how, allow) {
             }
             if (!allow(obj)) continue;
             let heading = oclass !== null ? _QO_CLASS_NAME[oclass] : null;
-            if (heading && how !== PICK_NONE && menu_heads_tagged())
+            if (heading && how !== PICK_NONE && (game.iflags?.menuobjsyms & 1))
                 heading += ' '.repeat(Math.max(0, 7 - heading.length))
                     + `  ('${def_oc_syms_chars[oclass]}')`;
             const glyph = obj_to_glyph(obj); // includes map_glyphinfo(0,0,...)
@@ -2056,9 +2056,9 @@ export async function query_classes(action, objs, here, menu_on_demand) {
                         if (action === 'pick up') {
                             // C pickup's 28-byte array overflows into these flags at
                             // offsets 30/31 in the Linux recorder; each append writes a NUL too.
-                            const classCount = r.oclasses.length;
-                            if (classCount >= 30) r.one_at_a_time = classCount > 30;
-                            if (classCount >= 31) r.everything = classCount > 31;
+                            const n = r.oclasses.length;
+                            if (n >= 30) r.one_at_a_time = n > 30;
+                            if (n >= 31) r.everything = n > 31;
                         }
                     } else {
                         if (where === null)
@@ -2471,10 +2471,8 @@ export async function mbag_item_gone(held, item, silent) {
 }
 
 /* C pickup.c:2515-2533 do_boh_explosion() */
-const PROTECT_EXPLODING_BAG_OVER_HOLE = 1;
-const explodeBagOfHoldingContents = do_boh_explosion;
 export async function do_boh_explosion(boh, onFloor) {
-    boh.in_use = PROTECT_EXPLODING_BAG_OVER_HOLE;
+    boh.in_use = 1;
     for (let it = boh.cobj; it;) {
         const next = it.nobj;
         if (is_boh_item_gone()) {
@@ -2789,14 +2787,12 @@ export async function in_container(obj) {
     /* C:2617-2622 — boxes, boulders and big statues do not fit. */
     const type = obj.otyp | 0;
     /* an extension's box that holds nothing takes nothing, and fits as any small object */
-    const boxHoldsNothing = ext.obj(box)?.holds === false;
-    const objIsBox = ext.obj(obj) ? ext.isBox(obj) && ext.obj(obj).holds !== false
-        : type === ICE_BOX_OTYP || type === LARGE_BOX_OTYP || type === CHEST_OTYP;
-    const STATUE_OTYP = 476, MZ_LARGE = 3;
-    if (boxHoldsNothing || objIsBox
-        || type === _BOULDER_OTYP
-        || (type === STATUE_OTYP
-            && (permonstTemplate(obj.corpsenm)?.msize ?? 0) >= MZ_LARGE)) {
+    if (ext.obj(box)?.holds === false
+        || (ext.obj(obj) ? ext.isBox(obj) && ext.obj(obj).holds !== false
+            : type === ICE_BOX_OTYP || type === 214 /* LARGE_BOX */ || type === 215 /* CHEST */)
+        || type === 475 /* BOULDER */
+        || (type === 476 /* STATUE */
+            && (permonstTemplate(obj.corpsenm)?.msize ?? 0) >= 3 /* MZ_LARGE */)) {
         await pline(`You cannot fit ${the(xname(obj))} into ${the(xname(box))}.`);
         return 0;
     }
@@ -2840,25 +2836,22 @@ export async function in_container(obj) {
         /* keep the bag where it is until it's used up below; things
            landing at the hero's feet can knock it down a hole, and a
            change of form can drop it if it's wielded */
-        box.in_use = PROTECT_EXPLODING_BAG_OVER_HOLE;
+        box.in_use = 1;
         if ((obj.otyp | 0) === BAG_OF_HOLDING_OTYP)
-            await explodeBagOfHoldingContents(obj, (obj.where | 0) === OBJ_FLOOR);
+            await do_boh_explosion(obj, (obj.where | 0) === OBJ_FLOOR);
         await obfree(obj, null);
         if (floorContainer && costly_spot(box.ox, box.oy)) {
             const noCharge = box.no_charge;
             await addtobill(box, false, false, false);
             box.no_charge = noCharge;
         }
-        await explodeBagOfHoldingContents(box, floorContainer);
+        await do_boh_explosion(box, floorContainer);
         if (!floorContainer)
             await useup(box);
-        else {
-            const bagLeftOnFloorAfterExplosion = (box.where | 0) === OBJ_FLOOR;
-            if (bagLeftOnFloorAfterExplosion)
-                await useupf(box, box.quan);
-            else
-                throw new Error('in_container: bag not found');
-        }
+        else if ((box.where | 0) === OBJ_FLOOR) // the blast can move the hero away from the bag
+            await useupf(box, box.quan);
+        else
+            throw new Error('in_container: bag not found');
         await losehp(d(6, 6), 'magical explosion', KILLED_BY_AN);
         g.current_container = null;
     }
@@ -3051,7 +3044,7 @@ function tip_target_candidate(box, otmp) {
     /* bag of tricks passes the Is_container() test, only include it if it
        isn't known to be a bag of tricks */
     return otmp !== box && Is_container(otmp) && ext.obj(otmp)?.holds !== false
-        && !(typ === BAG_OF_TRICKS && otmp.dknown && game._oc_name_known?.[typ]);
+        && !(typ === 220 && otmp.dknown && game._oc_name_known?.[typ]);
 }
 
 // Both the prompt and menu only need to know whether the floor is the

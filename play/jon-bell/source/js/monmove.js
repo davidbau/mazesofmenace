@@ -3144,10 +3144,7 @@ export async function dochugw(mtmp, chug) {
     const owned = chug && ext.mon(mtmp.mnum);
     const replaced = owned && await ext.monster_hook('monster_action', mtmp, { phase: 'before' }) === false;
     /* a monster its "before" listener let die or leave has had its turn (dochug() returns 1) */
-    const goneBeforeTurn = owned && (mtmp.mhp < 1 || mon_offmap(mtmp));
-    let rd = 0;
-    if (chug && !replaced)
-        rd = goneBeforeTurn ? 1 : await dochug(mtmp);
+    const rd = !chug || replaced ? 0 : owned && (mtmp.mhp < 1 || mon_offmap(mtmp)) ? 1 : await dochug(mtmp);
     if (owned && !replaced && mtmp.mhp > 0 && !mon_offmap(mtmp))
         await ext.monster_hook('monster_action', mtmp, { phase: 'after' });
 

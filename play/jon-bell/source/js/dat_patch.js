@@ -8,8 +8,8 @@
 // lines before it.  /$/ appends to the file.  Lua comments and blank lines of
 // the C files are left out.
 
-const luaMons = (rows, pct) => rows.map(([id, name, female, keepInvent]) =>
-    `${pct ? `if percent(${pct}) then ` : ''}des.monster({id="${id}",name="${name}",female=${female},peaceful=1${keepInvent ? '' : ',keep_default_invent=false'}})${pct ? ' end' : ''}`).join('\n');
+const luaMons = (rows, pct) => rows.map(([id, name, female, keep]) =>
+    `${pct ? `if percent(${pct}) then ` : ''}des.monster({id="${id}",name="${name}",female=${female},peaceful=1${keep ? '' : ',keep_default_invent=false'}})${pct ? ' end' : ''}`).join('\n');
 
 const LUA_EVENT_CALLBACKS_IN_NAME_ORDER = ['   for k, v in pairs(nh_lua_variables[cbname]) do',
     'local names={}; $& names[#names+1]=k; end; table.sort(names); for _,k in ipairs(names) do'];

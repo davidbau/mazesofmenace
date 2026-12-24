@@ -1,5 +1,5 @@
 // Private terminal continuation: visible glyphs, pending paint, overlays and native bytes.
-import { NH, game, ext } from './runtime.js';
+import { NH, game } from './runtime.js';
 import * as Display from './display.js';
 import * as Vision from './vision.js';
 import * as Glyphs from './glyphs.js';
@@ -294,8 +294,6 @@ export function drawGlyph(x, y, loc, wire, ctx, buffered = false) {
     if (jsonEqual(wire, bufferedGlyph({ ...ctx, loc }))) return;
     const mndx = wire.species && monsterKey.dec(wire.species);
     if (wire.kind === 'swallow') Display._show_swallow_sym(x, y, mapSymbol.dec(wire.symbol), mndx, mndx);
-    // a module species has no glyph of its own: the redraw drew it as its module declares
-    else if (wire.kind === 'monster' && ext.mon(mndx) && !buffered) return;
     else {
         showGlyph(x, y, glyph.dec(wire, ctx));
         if (wire.kind === 'monster') {

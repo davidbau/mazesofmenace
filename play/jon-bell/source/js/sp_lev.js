@@ -78,7 +78,7 @@ import { m_dowear } from './worn.js';
 import { pick_vibrasquare_location, place_lregion } from './mkmaze.js';
 import { mergable } from './invent.js';
 import { on_level, describe_level_buf } from './dungeon.js';
-import { isCoreNovel, simpleonames } from './objnam.js';
+import { simpleonames } from './objnam.js';
 import { m_at } from './uhitm.js';
 import { monmightthrowwep } from './weapon.js';
 import { christen_monst } from './mhitm.js';
@@ -2581,7 +2581,7 @@ async function create_object(o, croom) {
      * the Discworld title table and store the matching novel index. */
     if (named) {
         otmp = await oname(otmp, o.name, ONAME_LEVEL_DEF);
-        if (isCoreNovel(otmp)) {
+        if (otmp.otyp === SPE_NOVEL_OTYP && !otmp.mod_id) {
             const idx = { value: otmp.novelidx ?? otmp.corpsenm ?? -1 };
             const canonical = lookup_novel(o.name, idx);
             if (canonical != null) {

@@ -2,7 +2,7 @@ import { withCEnvironment } from '../../c-runtime/context.js';
 import { glyphHeaders } from '../glyph-header-functions.js';
 // One native glyph context and stable record graph per game/provider.
 import abi from '../glyph-abi.json' with { type: 'json' };
-import original from '../../ported/glyphs.js';
+import original from '../native-bound/glyphs.js';
 import { createNativeGlyphs } from './glyphs.js';
 const raw = v => BigInt(v?.address ?? v ?? 0),
     address = v => {

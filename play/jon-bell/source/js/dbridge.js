@@ -25,7 +25,8 @@ import { PM_FIRE_ELEMENTAL, PM_LONG_WORM_TAIL, PM_SALAMANDER } from './pm.genera
 import { update_monster_region } from './region.js'; // relocate-fns
 import { rn2, rnd } from './rnd.js'; // relocate-fns
 import { place_monster } from './steed.js'; // relocate-fns
-import { enexto_out, rloc_to as relocateWormHeadAndTail, teleds } from './teleport.js'; // relocate-fns
+import { enexto_out, teleds } from './teleport.js'; // relocate-fns
+import { rloc_to } from './teleport.js';
 import { deltrap, t_at } from './trap.js'; // relocate-fns
 import { m_at, mon_nam } from './uhitm.js';
 import { monkilled, xkilled } from './mon.js';
@@ -583,13 +584,12 @@ async function db_do_entity(etmp) {
     }
     if (relocates && !db_e_at(newx, newy)) {
         const isWormTail = etmp.edata.pmidx === PM_LONG_WORM_TAIL;
-        const movingWormHead = !isWormTail && etmp.emon.wormno;
         if (db_is_u(etmp)) {
             game.u.ux = newx; game.u.uy = newy;
         } else if (!isWormTail) {
             // Only the head can move the worm. rloc_to places the tail too.
-            if (movingWormHead) {
-                await relocateWormHeadAndTail(etmp.emon, newx, newy);
+            if (etmp.emon.wormno) {
+                await rloc_to(etmp.emon, newx, newy);
             } else {
                 place_monster(etmp.emon, newx, newy);
                 update_monster_region(etmp.emon);

@@ -1,55 +1,47 @@
 // Monster identity, placement, migration, disguise and extra records.
-import {
-    idNum, alignMask, bitFlags, bool, choice, constant, coord, countedList, decode, dungeonName, encode,
-    fields, fieldsWithCodec, flag, numberedIdOrNull, int, int64, levelId, mapSymbol, maskBit, moduleObjectTypeByKey,
-    monsterKey, nativeText, objChain, objectKey, objectRef, optionalText, orNull, point, prefixedNumber,
-    record, recordWithCodec, roomId, species, vocabulary,
-} from './livesnap_codecs.js';
+import * as C from './livesnap_codecs.js';
 import { savedTerrain } from './livesnap_map_levels.js';
 import { depth, ledger_no } from './dungeon.js';
 import { NH, game, stateRoot } from './runtime.js';
 import { permonstTemplate } from './makemon.js';
 
 export const levelAddress = {
-    enc: value => value?.dlevel ? { levelId: levelId.enc(value), dungeon: dungeonName(value.dnum), depth: depth(value), ledger: ledger_no(value) } : null,
-    dec: wire => levelId.dec(wire?.levelId ?? null),
+    enc: value => value?.dlevel ? { levelId: C.levelId.enc(value), dungeon: C.dungeonName(value.dnum), depth: depth(value), ledger: ledger_no(value) } : null,
+    dec: wire => C.levelId.dec(wire?.levelId ?? null),
 };
-const arrival = vocabulary.arrivalMode;
+const arrival = C.vocabulary.arrivalMode;
+const monsterSpeed = C.choice(C.vocabulary.monsterSpeed.keys, [1, 0, 2], 0);
 const carriedWorn = mon => { let m = 0; for (let o = mon.minvent; o; o = o.nobj) m |= o.owornmask; return m; };
-const transit = bitFlags([["bubbleMoving", 16], ["endgameFree", 32], ["endgameMigrating", 64], ["obliterate", 128], ["stillArriving", 256]]);
+const transit = C.bitFlags([["bubbleMoving", 16], ["endgameFree", 32], ["endgameMigrating", 64], ["obliterate", 128], ["stillArriving", 256]]);
 export const appearance = monsterAppearanceCodec();
 const { VAULT_GUARD, PRIEST, SHOPKEEPER, MINION, PET, BONES } = monsterExtraTables();
 const EXTRA = [
-    ['givenName', 'mextra.mgivenname', optionalText, null],
+    ['givenName', 'mextra.mgivenname', C.optionalText, null],
     ...[['vaultGuard', 'egd', VAULT_GUARD], ['priest', 'epri', PRIEST], ['shopkeeper', 'eshk', SHOPKEEPER],
         ['minion', 'emin', MINION], ['pet', 'edog', PET], ['bones', 'ebones', BONES]]
-        .map(([wire, field, table]) => [wire, `mextra.${field}`, orNull(record(table, Object)), null]),
+        .map(([wire, field, table]) => [wire, `mextra.${field}`, C.orNull(C.record(table, Object)), null]),
 ];
+const whenMigrating = fn => C.derived((mon, ctx) => hasMigrationRoute(mon) ? fn(mon, ctx) : undefined);
 
-// Placement and transit flags reconstruct the modeled bits of mstate.
-// A saved raw word supersedes both before the remaining rows interpret
-// mux/muy and mtrack as either a migration route or hero tracking data.
-export const MONSTER = fieldsWithCodec(int, {
-    id: ["m_id", prefixedNumber('monster')],
-    species: ["mnum", monsterKey],
-    originalShapechangerSpecies: ["cham", species, null],
+// Stateful fields (mstate, misc_worn_check, and the migrating vs on-level split
+// on mux/muy/mtrack) are encoded in wire order here and restored explicitly in
+// restoreMonster() below.
+export const MONSTER = C.fieldsOf(C.int, {
+    id: ["m_id", C.prefixed('monster')],
+    species: ["mnum", C.monsterKey],
+    originalShapechangerSpecies: ["cham", C.species, null],
     position: ["", { enc: mon => mon.mx || mon.my ? [mon.mx, mon.my] : null, dec: (wire, ctx, mon) => { [mon.mx, mon.my] = wire ?? [0, 0]; } }, null],
-    believedHeroPosition: ["", {
-        enc: mon => hasMigrationRoute(mon) ? [0, 0] : [mon.mux | 0, mon.muy | 0],
-        dec: (wire, ctx, mon) => {
-            if (wire !== undefined && !hasMigrationRoute(mon)) [mon.mux, mon.muy] = wire;
-        },
-    }],
-    track: ["mtrack", monsterTrackCodec(), []],
-    goal: ["mgoal", point],
+    believedHeroPosition: ["", C.derived(mon => hasMigrationRoute(mon) ? [0, 0] : [mon.mux | 0, mon.muy | 0])],
+    track: ["", C.derived(mon => hasMigrationRoute(mon) ? [] : trackSlots((_, i) => C.point.enc(mon.mtrack?.[i]))), []],
+    goal: ["mgoal", C.point],
     hitPoints: "mhp",
     maximumHitPoints: "mhpmax",
     level: "m_lev",
     alignmentValue: "malign",
-    movement: "movement",
-    speed: ["mspeed", choice(vocabulary.monsterSpeed.keys, [1, 0, 2], 0)],
-    intrinsicSpeed: ["permspeed", choice(vocabulary.monsterSpeed.keys, [1, 0, 2], 0)],
-    lastMove: ["mlstmv", int64],
+    movement: true,
+    speed: ["mspeed", monsterSpeed],
+    intrinsicSpeed: ["permspeed", monsterSpeed],
+    lastMove: ["mlstmv", C.int64],
     specialCooldown: "mspec_used",
     eatingTurns: "meating",
     tameness: "mtame",
@@ -57,13 +49,13 @@ export const MONSTER = fieldsWithCodec(int, {
     blindTurns: "mblinded",
     frozenTurns: "mfrozen",
     strategy: ["mstrategy", { enc: value => String(value < 0 ? value >>> 0 : value ?? 0), dec: Number }],
-    trapKnowledge: ["mtrapseen", { enc: mask => mask === ~0 ? '-1' : int64.enc(mask), dec: int64.dec }],
-    transitState: ["mstate", transit],
-    intrinsicResistances: ["mintrinsics", int64],
-    extrinsicResistances: ["mextrinsics", int64],
-    observedHeroResistances: ["seen_resistance", int64],
-    statuses: ["", recordWithCodec(flag, {
-        female: "female",
+    trapKnowledge: ["mtrapseen", { enc: mask => mask === ~0 ? '-1' : C.int64.enc(mask), dec: C.int64.dec }],
+    transitState: ["", C.derived(mon => transit.enc(mon.mstate))],
+    intrinsicResistances: ["mintrinsics", C.int64],
+    extrinsicResistances: ["mextrinsics", C.int64],
+    observedHeroResistances: ["seen_resistance", C.int64],
+    statuses: ["", C.recordOf(C.flag, {
+        female: true,
         invisible: "minvis",
         invisibilityBlocked: "invis_blkd",
         intrinsicallyInvisible: "perminvis",
@@ -91,51 +83,63 @@ export const MONSTER = fieldsWithCodec(int, {
         everSeen: "meverseen",
         currentlySpotted: "mspotted",
         wandExperienced: "mwandexp",
-        generatedWithLevel: "mgenmklev"
+        generatedWithLevel: "mgenmklev",
     })],
     appearance: ["", appearance],
-    inventory: ["minvent", objChain, []],
-    wielded: ["mw", objectRef, null],
+    inventory: ["minvent", C.objChain, []],
+    wielded: ["mw", C.objectRef, null],
     /* A statue trap's model dies with its pack emptied by hand (trap.c:404-413): only carried bits are an aggregate. */
-    wornMask: ["misc_worn_check", { enc: (mask, ctx, mon) => int64.enc(mask & ~NH.I_SPECIAL & (mon.mhp > 0 ? -1 : carriedWorn(mon))), dec: Number }],
-    weaponPreference: ["weapon_check", vocabulary.weaponCheck],
+    wornMask: ["", C.derived(mon => C.int64.enc(mon.misc_worn_check & ~NH.I_SPECIAL & (mon.mhp > 0 ? -1 : carriedWorn(mon))))],
+    weaponPreference: ["weapon_check", C.vocabulary.weaponCheck],
     wormState: ["wormno", {
         // keepdogs also parks the segment count in wormno until mon_arrive.
         enc: (n, ctx, mon) => (hasMigrationRoute(mon) || ctx.following.has(mon)) && (n || mon.emptyDetachedTail)
             ? { kind: 'detached segments', segmentCount: n }
-        : n ? { kind: 'level worm', wormId: `worm:${n}` } : { kind: 'none' },
+            : n ? { kind: 'level worm', wormId: `worm:${n}` } : { kind: 'none' },
         dec: (wire, ctx, mon) => {
             if (wire.segmentCount === 0) mon.emptyDetachedTail = true;
-            return wire.segmentCount ?? idNum(wire.wormId ?? 'worm:0');
+            return wire.segmentCount ?? C.idNum(wire.wormId ?? 'worm:0');
         },
     }],
     extra: ["", {
-        table: EXTRA,
-        enc: (mon, ctx) => encode(EXTRA, mon, { ...ctx, monsterId: `monster:${mon.m_id}` }),
-        dec: record(EXTRA).dec,
+        enc: (mon, ctx) => C.encode(EXTRA, mon, { ...ctx, monsterId: `monster:${mon.m_id}` }),
+        dec: C.record(EXTRA).dec,
     }],
-    placement: ["", { enc: placementOf, dec: (wire, ctx, mon) => { mon.mstate = PLACEMENT_BITS[wire]; } }],
-    destinationLevel: ["", migrationOnly(levelAt('mux', 'muy', levelId))],
-    arrivalMode: ["mtrack.0.x", migrationOnly(arrival)],
-    preferredPosition: ["mtrack.1", migrationOnly(point)],
-    originLevel: ["mtrack.2", migrationOnly(levelAt('x', 'y'))],
-    gearRecheckPending: ["misc_worn_check", maskBit(NH.I_SPECIAL), false],
+    placement: ["", C.derived(placementOf)],
+    destinationLevel: ["", whenMigrating(mon => C.levelId.enc({ dnum: mon.mux, dlevel: mon.muy }))],
+    arrivalMode: ["", whenMigrating(mon => arrival.enc(mon.mtrack?.[0]?.x))],
+    preferredPosition: ["", whenMigrating(mon => C.point.enc(mon.mtrack?.[1]))],
+    originLevel: ["", whenMigrating(mon => levelAddress.enc({ dnum: mon.mtrack?.[2]?.x, dlevel: mon.mtrack?.[2]?.y }))],
+    gearRecheckPending: ["", C.derived(mon => !!(mon.misc_worn_check & NH.I_SPECIAL)), false],
     speciesLeftovers: ["migflags", { enc: value => !!(value & NH.MIGR_LEFTOVERS), dec: wire => wire ? NH.MIGR_LEFTOVERS : 0 }, false],
-    unmodeledState: ["", {
-        enc: (mon, ctx) => {
-            const modeledStateBits = PLACEMENT_BITS[placementOf(mon, ctx)] | (mon.mstate & TRANSIT_FLAG_BITS);
-            return (mon.mstate | 0) === modeledStateBits ? {} : { mstate: mon.mstate };
-        },
-        dec: (wire, ctx, mon) => { mon.mstate = wire.mstate ?? mon.mstate; },
-    }, {}],
-    arrivingFromDeeperLevel: ["mtrack.0.y", migrationOnly(maskBit(1)), false],
-    originWasWizardTower: ["mtrack.0.y", migrationOnly(maskBit(2)), false],
-}, ['placement', 'transitState', 'unmodeledState']);
+    unmodeledState: ["", C.derived((mon, ctx) => {
+        const modeledStateBits = PLACEMENT_BITS[placementOf(mon, ctx)] | (mon.mstate & TRANSIT_FLAG_BITS);
+        return (mon.mstate | 0) === modeledStateBits ? {} : { mstate: mon.mstate };
+    }), {}],
+    arrivingFromDeeperLevel: ["", whenMigrating(mon => !!(mon.mtrack?.[0]?.y & 1)), false],
+    originWasWizardTower: ["", whenMigrating(mon => !!(mon.mtrack?.[0]?.y & 2)), false],
+});
 
 export const MONSTER_SHELL = { nmon: null, minvent: null, mw: null, mextra: null, mtrack: null };
 
 export function restoreMonster(wire, ctx, mon = { ...MONSTER_SHELL }) {
-    decode(MONSTER, mon, wire, ctx);
+    mon.mstate = wire.unmodeledState.mstate ?? (PLACEMENT_BITS[wire.placement] | transit.dec(wire.transitState));
+    C.decode(MONSTER, mon, wire, ctx);
+    mon.misc_worn_check = Number(wire.wornMask) | (wire.gearRecheckPending ? NH.I_SPECIAL : 0);
+    if (hasMigrationRoute(mon)) {
+        mon.mtrack = trackSlots(() => ({ x: 0, y: 0 }));
+        if (wire.destinationLevel !== undefined) ({ dnum: mon.mux, dlevel: mon.muy } = C.levelId.dec(wire.destinationLevel));
+        if (wire.arrivalMode !== undefined) mon.mtrack[0].x = arrival.dec(wire.arrivalMode);
+        mon.mtrack[0].y = (wire.arrivingFromDeeperLevel ? 1 : 0) | (wire.originWasWizardTower ? 2 : 0);
+        if (wire.preferredPosition !== undefined) mon.mtrack[1] = C.point.dec(wire.preferredPosition);
+        if (wire.originLevel !== undefined) {
+            const origin = levelAddress.dec(wire.originLevel);
+            mon.mtrack[2] = { x: origin.dnum, y: origin.dlevel };
+        }
+    } else {
+        if (wire.believedHeroPosition !== undefined) [mon.mux, mon.muy] = wire.believedHeroPosition;
+        if (wire.track !== undefined) mon.mtrack = wire.track.map(C.point.dec);
+    }
     mon.data = permonstTemplate(mon.mnum);
     return mon;
 }
@@ -159,25 +163,10 @@ function placementOf(mon, ctx) {
         : ctx.following?.has(mon) ? 'following' : 'floor';
 }
 const hasMigrationRoute = mon => !!(mon.mstate & NH.MON_MIGRATING);
-function migrationOnly(codec) {
-    return {
-        enc: (value, ctx, mon) => hasMigrationRoute(mon) ? codec.enc(value, ctx, mon) : undefined,
-        dec: (wire, ctx, mon, target) => wire !== undefined && hasMigrationRoute(mon)
-            ? codec.dec(wire, ctx, mon, target) : undefined,
-    };
-}
-/**
-* Fields a migrating monster keeps in mux/muy and mtrack[] (dog.c:921-935):
-*   - On-level (`!hasMigrationRoute`): `believedHeroPosition` reads/writes `mux`/`muy`; `track` encodes all `MTSZ = 4` `mtrack` slots.
-*   - Migrating (`hasMigrationRoute`): `believedHeroPosition` emits `[0, 0]`, `track` emits `[]` (initing 4 `{x:0,y:0}` slots on decode),
-*     while the route uses `mux`/`muy` for `destinationLevel` and `mtrack[0..2]` for `arrivalMode`, flags, `preferredPosition`, `originLevel`.
-*/
-
 const trackSlots = fill => Array.from({ length: NH.MTSZ }, fill);
-// The native track has four slots even when only a shorter trail was recorded.
 
 const APPEARANCE_KINDS = ['self', 'map feature', 'object', 'monster'];
-const APPEARANCE_VALUES = [constant(null), mapSymbol, objectKey, monsterKey];
+const APPEARANCE_VALUES = [C.constant(null), C.mapSymbol, C.objectKey, C.monsterKey];
 const SPECIES_OBJECTS = ['corpse', 'statue', 'figurine', 'egg', 'tin'];
 // Module objects share a native otyp. Keep their disguise identity separately,
 // but invalidate it on native appearance writes, including same-otyp writes.
@@ -208,39 +197,30 @@ const TRANSIT_FLAG_BITS = 16 | 32 | 64 | 128 | 256;
 
 export { arrival };
 
-function monsterTrackCodec() {
-    return {
-        enc: (trail, ctx, mon) => hasMigrationRoute(mon) ? [] : trackSlots((_, i) => point.enc(trail?.[i])),
-        dec: (wire, ctx, mon) => {
-            if (wire !== undefined) return hasMigrationRoute(mon) ? trackSlots(() => ({ x: 0, y: 0 })) : wire.map(point.dec);
-        },
-};
-}
-
 /** m_ap_type, mappearance and the associated species/fruit/altar detail. */
 function monsterAppearanceCodec() {
     return {
-        wireDefaults: (wire, templateKey) => ({
+        wireDefaults: wire => ({
             descriptionKnown: false,
-            ...wire.kind === 'object' && SPECIES_OBJECTS.includes(templateKey(wire.value)) && { objectSpecies: null },
+            ...wire.kind === 'object' && SPECIES_OBJECTS.includes(wire.value) && { objectSpecies: null },
         }),
         enc: mon => {
             const kind = mon.m_ap_type & NH.M_AP_TYPMASK, detail = mon.mextra?.mcorpsenm;
             const value = (kind === 2 && moduleAppearances().find(e => e.mon === mon)?.key)
                 || APPEARANCE_VALUES[kind].enc(mon.mappearance);
-            const detailType = kind === 2 ? objectKey.enc(mon.mappearance) : value;
+            const detailType = kind === 2 ? C.objectKey.enc(mon.mappearance) : value;
             return {
                 kind: APPEARANCE_KINDS[kind], value, descriptionKnown: !!(mon.m_ap_type & NH.M_AP_F_DKNOWN),
-                ...detailType === 'altar' && { altarAlignment: alignMask.enc(detail) },
+                ...detailType === 'altar' && { altarAlignment: C.alignMask.enc(detail) },
                 ...detailType === 'slime mold' && { fruit: `fruit:${detail}` },
-                ...SPECIES_OBJECTS.includes(detailType) && { objectSpecies: species.enc(detail) },
+                ...SPECIES_OBJECTS.includes(detailType) && { objectSpecies: C.species.enc(detail) },
             };
         },
         // The row targets the monster itself, including game.youmonst for a polymorphed hero.
         dec: ({ kind: name, value, descriptionKnown, altarAlignment, fruit, objectSpecies }, ctx, owner, mon) => {
             const kind = APPEARANCE_KINDS.indexOf(name);
             mon.m_ap_type = kind | (descriptionKnown && NH.M_AP_F_DKNOWN);
-            const type = kind === 2 && moduleObjectTypeByKey(value);
+            const type = kind === 2 && C.moduleObjectTypeByKey(value);
             mon.mappearance = type ? type.like : APPEARANCE_VALUES[kind].dec(value) ?? 0;
             if (type) {
                 const entries = (game.ext.mimicAppearances ??= []);
@@ -252,107 +232,107 @@ function monsterAppearanceCodec() {
                 }
                 entry.key = value;
             }
-            const detail = altarAlignment !== undefined ? alignMask.dec(altarAlignment)
-            : fruit ? idNum(fruit) : objectSpecies !== undefined ? species.dec(objectSpecies) : null;
+            const detail = altarAlignment !== undefined ? C.alignMask.dec(altarAlignment)
+                : fruit ? C.idNum(fruit) : objectSpecies !== undefined ? C.species.dec(objectSpecies) : null;
             if (detail !== null) (mon.mextra ??= {}).mcorpsenm = detail;
         },
-};
+    };
 }
 
 function monsterExtraTables() {
     // Parent identity comes from the enclosing record, never a stale native cookie.
-    const parentMonster = ['parentmid', { enc: (id, ctx) => ctx.monsterId, dec: prefixedNumber('monster').dec }];
-    const PET = fieldsWithCodec(int, {
+    const parentMonster = ['parentmid', { enc: (id, ctx) => ctx.monsterId, dec: C.prefixed('monster').dec }];
+    const PET = C.fieldsOf(C.int, {
         parentMonster,
-        lastDropMove: ["droptime", int64],
+        lastDropMove: ["droptime", C.int64],
         lastDropDistance: "dropdist",
-        apport: "apport",
-        lastWhistleMove: ["whistletime", int64],
-        hungryAtMove: ["hungrytime", int64],
-        previousGoal: ["ogoal", point],
-        abuse: "abuse",
-        revivals: "revivals",
+        apport: true,
+        lastWhistleMove: ["whistletime", C.int64],
+        hungryAtMove: ["hungrytime", C.int64],
+        previousGoal: ["ogoal", C.point],
+        abuse: true,
+        revivals: true,
         maximumHpPenalty: "mhpmax_penalty",
-        heroTriedToKill: ["killed_by_u", flag]
+        heroTriedToKill: ["killed_by_u", C.flag],
     });
-    const MINION = fields({
+    const MINION = C.fields({
         parentMonster,
-        alignment: ["min_align", vocabulary.alignment],
-        renegade: ["renegade", flag]
+        alignment: ["min_align", C.vocabulary.alignment],
+        renegade: C.flag,
     });
-    const PRIEST = fieldsWithCodec(int64, {
+    const PRIEST = C.fieldsOf(C.int64, {
         parentMonster,
-        shrineAlignment: ["shralign", vocabulary.alignment],
-        shrineRoom: ["shroom", roomId()],
-        shrinePosition: ["shrpos", point],
-        shrineLevel: ["shrlevel", levelId],
-        cheapskateCount: ["cheapskate_count", int],
+        shrineAlignment: ["shralign", C.vocabulary.alignment],
+        shrineRoom: ["shroom", C.roomId()],
+        shrinePosition: ["shrpos", C.point],
+        shrineLevel: ["shrlevel", C.levelId],
+        cheapskateCount: ["cheapskate_count", C.int],
         lastIntoneMove: "intone_time",
         lastEnterMove: "enter_time",
         lastHostileMove: "hostile_time",
-        lastPeacefulMove: "peaceful_time"
+        lastPeacefulMove: "peaceful_time",
     });
-    const BILL_ENTRY = fields({
-        objectId: ["bo_id", numberedIdOrNull('object')],
-        usedUp: ["useup", flag],
-        unitPrice: ["price", int64],
-        usedQuantity: ["bquan", int64]
+    const BILL_ENTRY = C.fields({
+        objectId: ["bo_id", C.idOrNull('object')],
+        usedUp: ["useup", C.flag],
+        unitPrice: ["price", C.int64],
+        usedQuantity: ["bquan", C.int64],
     });
     /** eshk.bill_p is C's (struct bill_x *) -1000 while occupancy must be rechecked. */
     const BILL_RECHECK = -1000;
-    const SHOPKEEPER = fieldsWithCodec(int64, {
+    const SHOPKEEPER = C.fieldsOf(C.int64, {
         parentMonster,
-        robbed: "robbed",
-        credit: "credit",
-        debit: "debit",
-        loan: "loan",
-        shopType: ["shoptype", vocabulary.roomType],
-        shopRoom: ["shoproom", roomId()],
-        following: ["following", bool],
-        surcharge: ["surcharge", bool],
-        dismissKops: ["dismiss_kops", bool],
-        homePosition: ["shk", point],
-        doorPosition: ["shd", point],
-        shopLevel: ["shoplevel", levelId],
-        bill: ["", countedList('bill', 'billct', record(BILL_ENTRY), { setCount: true }), []],
+        robbed: true,
+        credit: true,
+        debit: true,
+        loan: true,
+        shopType: ["shoptype", C.vocabulary.roomType],
+        shopRoom: ["shoproom", C.roomId()],
+        following: C.bool,
+        surcharge: C.bool,
+        dismissKops: ["dismiss_kops", C.bool],
+        homePosition: ["shk", C.point],
+        doorPosition: ["shd", C.point],
+        shopLevel: ["shoplevel", C.levelId],
+        bill: ["", C.countedList('bill', 'billct', C.record(BILL_ENTRY), { setCount: true }), []],
         occupancyRecheckPending: ["bill_p", { enc: value => value === BILL_RECHECK, dec: (wire, ctx, eshk) => wire ? BILL_RECHECK : eshk.bill }, false],
-        breakSequence: ["break_seq", int],
-        sequenceWasPeaceful: ["seq_peaceful", flag],
-        visitCount: ["visitct", int],
-        customerName: ["customer", nativeText],
-        shopkeeperName: ["shknam", nativeText]
+        breakSequence: ["break_seq", C.int],
+        sequenceWasPeaceful: ["seq_peaceful", C.flag],
+        visitCount: ["visitct", C.int],
+        customerName: ["customer", C.nativeText],
+        shopkeeperName: ["shknam", C.nativeText],
     });
-    const BONES = fields({
+    const BONES = C.fields({
         parentMonster,
-        role: ["role", vocabulary.role],
-        race: ["race", vocabulary.race],
-        oldAlignment: ["oldalign", record({
-            type: ["type", vocabulary.alignment],
-            record: ["record", int],
-            abuse: ["abuse", int]
+        role: C.vocabulary.role,
+        race: C.vocabulary.race,
+        oldAlignment: ["oldalign", C.record({
+            type: C.vocabulary.alignment,
+            record: C.int,
+            abuse: C.int,
         })],
-        experienceLevelAtDeath: ["deathlevel", int],
-        luck: ["luck", int],
-        species: ["mnum", monsterKey],
-        female: ["female", flag],
-        demigod: ["demigod", flag],
-        crowned: ["crowned", flag]
+        experienceLevelAtDeath: ["deathlevel", C.int],
+        luck: C.int,
+        species: ["mnum", C.monsterKey],
+        female: C.flag,
+        demigod: C.flag,
+        crowned: C.flag,
     });
     /** A fake-corridor cell: where it is and the terrain and flags the guard will put back. */
-    const fakeCorridorCell = record([['position', '', coord('fx', 'fy')], ['state', '', savedTerrain('ftyp')]]);
-    const VAULT_GUARD = fieldsWithCodec(int, {
+    const fakeCorridorCell = C.record([['position', '', C.coord('fx', 'fy')], ['state', '', savedTerrain('ftyp')]]);
+    const VAULT_GUARD = C.fieldsOf(C.int, {
         parentMonster,
         restoreCursor: "fcbeg",
         constructedLength: "fcend",
-        vaultRoom: ["vroom", roomId(0)],
-        goal: ["", coord('gdx', 'gdy')],
-        previousPosition: ["", coord('ogx', 'ogy')],
-        homeLevel: ["gdlevel", levelId],
+        vaultRoom: ["vroom", C.roomId(0)],
+        goal: ["", C.coord('gdx', 'gdy')],
+        previousPosition: ["", C.coord('ogx', 'ogy')],
+        homeLevel: ["gdlevel", C.levelId],
         warningCount: "warncnt",
         dropGoldDemandCount: "dropgoldcnt",
-        released: ["gddone", flag],
-        witnessFlags: ["witness", int64],
-        fakeCorridor: ["", countedList('fakecorr', 'fcend', fakeCorridorCell, { pad: NH.FCSIZ, empty: () => ({ fx: 0, fy: 0, ftyp: 0, flags: 0 }) }), []]
+        released: ["gddone", C.flag],
+        witnessFlags: ["witness", C.int64],
+        fakeCorridor: ["", C.countedList('fakecorr', 'fcend', fakeCorridorCell, { pad: NH.FCSIZ, empty: () => ({ fx: 0, fy: 0, ftyp: 0, flags: 0 }) }), []],
     });
     return { VAULT_GUARD, PRIEST, SHOPKEEPER, MINION, PET, BONES };
 }

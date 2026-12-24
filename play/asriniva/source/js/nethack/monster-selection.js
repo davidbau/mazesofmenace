@@ -7,7 +7,7 @@ import * as makemon from '../ported/makemon.js';
 import privateAbi from './makemon-private-abi.json' with { type: 'json' };
 import { zombie_form, undead_to_corpse, can_be_hatched, dead_species } from '../ported/mon.js';
 import { grownups, little_to_big, big_to_little } from '../ported/mondata.js';
-import actions from '../ported/do.js';
+import actions from './native-bound/do.js';
 import { set_tin_variety, tin_variety, tintxts } from '../ported/eat.js';
 import { assign_candy_wrapper } from '../ported/read.js';
 import { createRecordViews } from './record-views.js';

@@ -4,10 +4,7 @@
 // The deferred callback in livesnap.js restores the recall cursor after
 // that first input wait, when the final history length is known.
 import { game } from './gstate.js';
-import * as NH from './const.js';
-import { setBitKeys, bool, choice, decode, encode, fields, numberedIdOrNull, int, int64, listOf, nativeText,
-    orNull, record, vocabulary, withDefault,
-} from './livesnap_codecs.js';
+import * as C from './livesnap_codecs.js';
 import * as Display from './display.js';
 import { cannibal_check_move } from './eat.js';
 import { mtoss_annoy_move } from './mthrowu.js';
@@ -16,39 +13,35 @@ import { wish_history_list } from './zap.js';
 import * as Lua from './nhlua.js';
 import { msgmv, set_msgmv } from './mon.js';
 
-const nullableInt64 = orNull(int64, null);
+const nullableInt64 = C.orNull(C.int64, null);
 
 /** A C function-static the port keeps in a module, through that module's accessor. */
 const moduleVariable = (accessor, codec) => ({ enc: (state, ctx) => codec.enc(accessor(), ctx), dec: (wire, ctx) => { accessor(codec.dec(wire, ctx)); } });
-const gameLog = listOf(record({
-    move: ["turn", int64],
-    text: ["text", nativeText],
-    attributes: ["flags", setBitKeys('gameLogAttribute'), []]
+const gameLog = C.listOf(C.record({
+    move: ["turn", C.int64],
+    text: C.nativeText,
+    attributes: ["flags", C.bitNames('gameLogAttribute'), []],
 }));
 
 /** The facts of 12.2 beside the message ring: one-time notices given, message cooldowns, and what the last message was about. */
-export const HISTORY = fields({
-    repeatSuppressionMessage: ["_prevmsg", nativeText, ""],
-    lastMessageKind: ["iflags.last_msg", choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"], [
-        NH.PLNMSG_UNKNOWN, NH.PLNMSG_ONE_ITEM_HERE, NH.PLNMSG_TOWER_OF_FLAME, NH.PLNMSG_CAUGHT_IN_EXPLOSION,
-        NH.PLNMSG_ENVELOPED_IN_GAS, NH.PLNMSG_OBJ_GLOWS, NH.PLNMSG_OBJNAM_ONLY, NH.PLNMSG_OK_DONT_DIE,
-        NH.PLNMSG_BACK_ON_GROUND, NH.PLNMSG_GROWL, NH.PLNMSG_HIDE_UNDER, NH.PLNMSG_MON_TAKES_OFF_ITEM, 12,
-    ]), "none"],
-    lastHidingMonster: ["l.last_hider", numberedIdOrNull("monster"), null],
-    whatDoesIntroShown: ["_whatdoes_once", bool],
+export const HISTORY = C.fields({
+    repeatSuppressionMessage: ["_prevmsg", C.nativeText, ""],
+    lastMessageKind: ["iflags.last_msg", C.choice(["none","one item here","tower of flame","caught in explosion","enveloped in gas","object glows","object name only","okay do not die","back on ground","growl","hide under","monster removes item","not a specific message"]), "none"],
+    lastHidingMonster: ["l.last_hider", C.idOrNull("monster"), null],
+    whatDoesIntroShown: ["_whatdoes_once", C.bool],
     versionInformationInitialized: ["", { enc: Lua.lua_version_known, dec: wire => { if (wire) Lua.get_lua_version(); } }, false],
-    simpleOptionsHelpEnabled: ["simple_options_help", bool],
-    warningArtifactVisibleMonsterCount: ["warn_obj_cnt", int, 0],
-    autoSelectHintWithoutConfirmationCount: ["ga.A_first_hint", int, 0],
-    autoSelectHintWithConfirmationCount: ["ga.A_second_hint", int, 0],
-    returningWeaponMessageCooldownMove: ["", moduleVariable(mtoss_annoy_move, int64), "0"],
-    elementalSiegeMessageCooldownMove: ["", { enc: () => int64.enc(msgmv), dec: wire => set_msgmv(Number(wire)) }, "0"],
-    nextCleaverSweepDirection: ["", moduleVariable(cleave_clockwise, withDefault(choice(["clockwise","counterclockwise"], [true, false]), false)), "counterclockwise"],
-    pendingDelayedShapeChange: ["mvl_change", choice(["none","polymorph","lycanthropy"]), "none"],
-    lastCannibalismCheckMove: ["", moduleVariable(cannibal_check_move, int64), "0"],
-    lastMentionedDecor: ["iflags.prev_decor", vocabulary.terrain, "stone"],
+    simpleOptionsHelpEnabled: ["simple_options_help", C.bool],
+    warningArtifactVisibleMonsterCount: ["warn_obj_cnt", C.int, 0],
+    autoSelectHintWithoutConfirmationCount: ["ga.A_first_hint", C.int, 0],
+    autoSelectHintWithConfirmationCount: ["ga.A_second_hint", C.int, 0],
+    returningWeaponMessageCooldownMove: ["", moduleVariable(mtoss_annoy_move, C.int64), "0"],
+    elementalSiegeMessageCooldownMove: ["", { enc: () => C.int64.enc(msgmv), dec: wire => set_msgmv(Number(wire)) }, "0"],
+    nextCleaverSweepDirection: ["", moduleVariable(cleave_clockwise, C.withDefault(C.choice(["clockwise","counterclockwise"], [true, false]), false)), "counterclockwise"],
+    pendingDelayedShapeChange: ["mvl_change", C.choice(["none","polymorph","lycanthropy"]), "none"],
+    lastCannibalismCheckMove: ["", moduleVariable(cannibal_check_move, C.int64), "0"],
+    lastMentionedDecor: ["iflags.prev_decor", C.vocabulary.terrain, "stone"],
     gameLog: ["gamelog", gameLog, []],
-    wishHistory: ["", moduleVariable(wish_history_list, listOf(nativeText)), []]
+    wishHistory: ["", moduleVariable(wish_history_list, C.listOf(C.nativeText)), []],
 });
 
 /** 12.2: the ^P ring, gt.toplines (not yet in the ring) and the game log. */
@@ -67,10 +60,10 @@ function recallText(text, semantic = text, unwrapped = game._getlin_hist?.has(te
         }
         wire = [...rows, wire].join('\n');
     }
-    wire = nativeText.enc(wire);
+    wire = C.nativeText.enc(wire);
     return String(wire) === text ? wire : Object.assign(new String(wire), { bytes: text });
 }
-const decodeLine = line => ({ ...line, text: nativeText.dec(line.text) });
+const decodeLine = line => ({ ...line, text: C.nativeText.dec(line.text) });
 const messageEntry = (text, move, semantic) => ({ text: recallText(text, semantic), move: nullableInt64.enc(move) });
 
 // A suppressed line may still be waiting to enter history. Put it last
@@ -101,7 +94,7 @@ export function exportMessageHistory(ctx) {
         messages, pendingMessage,
         messageRecallOffset: Math.max(0, Math.min(messages.length, offset)),
         oldestAtNextWrite: checkpointCopied || ringFull,
-        ...encode(HISTORY, game, ctx),
+        ...C.encode(HISTORY, game, ctx),
     };
 }
 
@@ -126,7 +119,7 @@ export function restoreMessageHistory(history, messageWindow, checkpointDisplace
     const longLines = new Set([...checkpointCopied ? [savedMessages[0]] : [], ...lines].map(l => l.text).filter(t => t.length >= 80));
     const unwrap = s => {
         const flat = s.replace(/\n/g, ' ');
-        return !longLines.has(flat) && String(recallText(flat, flat, false)) === String(nativeText.enc(s)) ? flat : s;
+        return !longLines.has(flat) && String(recallText(flat, flat, false)) === String(C.nativeText.enc(s)) ? flat : s;
     };
     Object.assign(game, {
         _ckptToplSlot: checkpointCopied ? unwrap(savedMessages[0].text) : null,
@@ -141,5 +134,5 @@ export function restoreMessageHistory(history, messageWindow, checkpointDisplace
         _topl_history_recall: shown && pendingMessage ? shown : null,
         _msg_ring_imported: savedMessages.length >= Math.max(game.iflags.msg_history | 0, 20),
     });
-    decode(HISTORY, game, history, {});
+    C.decode(HISTORY, game, history, {});
 }

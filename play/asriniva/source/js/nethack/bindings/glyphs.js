@@ -1,7 +1,7 @@
 import * as CAdapter from '../../c-runtime/adapter-factories.js';
 import {createNativeMondata} from '../native/mondata.js';
 import layouts from '../../wasm/tu-layouts.json' with {type:'json'};
-import glyphs from '../../ported/glyphs.js';
+import glyphs from '../native-bound/glyphs.js';
 import {withCEnvironment} from '../../c-runtime/context.js';
 const fields={"find": ["findtype", "val", "loadsyms_offset", "loadsyms_count", "extraval", "color", "unicode_val", "callback", "restype", "reserved"], "cache": ["glyphnum", "id"], "detail": ["next", "content.urep.glyphidx", "content.urep.u.utf32ch", "content.urep.u.utf8str", "content.ccolor.glyphidx", "content.ccolor.nhcolor", "content.sym.symparse", "content.sym.val"], "map": ["customcolor", "color256idx", "u"], "unicode": ["utf32ch", "utf8str"], "custom": ["customization_name", "count", "custtype", "details", "details_end"], "symset": ["name", "handling"], "object": ["oc_descr_idx"], "symparse": ["range", "idx", "name"], "enum": ["val", "nm"], "descr": ["oc_name", "oc_descr"], "monster": ["mlet"]};
 const pointers={"find.extraval": "pointer", "find.unicode_val": "pointer", "find.callback": "callback", "find.reserved": "pointer", "cache.id": "pointer", "detail.next": "detail", "detail.content.urep.u.utf8str": "pointer", "detail.content.sym.symparse": "pointer", "map.u": "unicode", "unicode.utf8str": "pointer", "custom.customization_name": "pointer", "custom.details": "detail", "custom.details_end": "detail", "symset.name": "pointer", "symparse.name": "pointer", "enum.nm": "pointer", "descr.oc_name": "pointer", "descr.oc_descr": "pointer"};

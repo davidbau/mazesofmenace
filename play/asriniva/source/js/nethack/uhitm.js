@@ -4,7 +4,7 @@ import { createNativeRecordViews } from './native/record-views.js';
 import { createNativeAbiCaster, installNativeDependency } from './native/execution.js';
 // Whole original UHITM factory; record identity and private backing stay shared.
 import abi from './uhitm-abi.json' with { type: 'json' };
-import source from '../ported/uhitm.js';
+import source from './native-bound/uhitm.js';
 import { createUhitmEnvironment } from './bindings/uhitm.js';
 const owners = new WeakMap();
 export function enableUhitm(environment, layouts) {

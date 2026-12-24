@@ -1,4 +1,3 @@
-import { CANDELABRUM_OF_INVOCATION, BELL_OF_OPENING } from './objclass_ranges.js';
 import { message_started, NH, ext, stateValue } from './play.js';
 // @ts-nocheck
 // eat.ts — Hunger and digestion.
@@ -565,9 +564,7 @@ function nonfood_nutrition(otmp) {
     switch (otmp.oclass) {
     case 4: return 15; // RING
     case 5: return typ === FAKE_AMULET_OF_YENDOR ? 1 : 20;
-    case 6: // TOOL
-        if (otmp.mod_id) return ext.unit_weight(otmp);
-        return typ === CANDELABRUM_OF_INVOCATION ? 200 : typ === BELL_OF_OPENING ? 50 : ext.unit_weight(otmp);
+    case 6: return (!otmp.mod_id && typ === 262) ? 200 : (!otmp.mod_id && typ === 263) ? 50 : ext.unit_weight(otmp);
     case 8: return 10; // POTION
     case 9: return 6; // SCROLL
     case 10: return 20; // SPBOOK
@@ -2570,9 +2567,8 @@ async function _fprefx(otmp) {
          * macOS apple joke out on every host (patch 008).
          * Hallucination uses the same one-draw distribution as C. */
         if (_eat_Hallucination()) {
-            const d100 = rnd(100);
-            const crashName = d100 <= 75 ? 'Segmentation fault' : d100 <= 99 ? 'Bus error' : "Yo' mama";
-            await _emit_eat_pline(`${crashName} -- core dumped.`);
+            const x = rnd(100);
+            await _emit_eat_pline(`${x <= 75 ? 'Segmentation fault' : x <= 99 ? 'Bus error' : "Yo' mama"} -- core dumped.`);
         } else {
             await _emit_eat_pline('Core dumped.');
         }

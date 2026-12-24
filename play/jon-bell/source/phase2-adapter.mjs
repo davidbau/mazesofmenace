@@ -12,10 +12,8 @@ import { DEC_TO_UNICODE } from './js/terminal.js';
 let livesnap;
 const loadLivesnap = async () => livesnap ??= await import('./js/livesnap.js');
 import { ext_configure, ExtensionError, captureState, applyState, resetState, stateRoot } from './js/runtime.js';
-import { UndoHistory, historyRequested, clearHistoryRequest, PHASE_COMMAND } from './js/undo.js';
+import { UndoHistory, historyRequested, clearHistoryRequest } from './js/undo.js';
 
-const PHASE_PROMPT = 'prompt';
-const PHASE_TERMINAL = 'terminal';
 const ROWS = 24, COLS = 80, KIT_RUN_MIN = 5;
 let liveSession = null;
 
@@ -26,7 +24,8 @@ export const createSession = (config, context = {}) =>
 // its config.jsModules must be configured, in the same order and with the
 // same bytes (modules it leaves out stay listed but disabled), and its other
 // launch settings must match (config.historyLimit is never saved).
-export async function importLivesnap(record, config = record?.config, context = {}) {
+export async function importLivesnap(record, config, context = {}) {
+    config ??= record?.config;
     (await loadLivesnap()).validatePortableSaveBeforeSessionClose(record, config);
     const { session, observation } = await openSession(config, context, record);
     return { session, observation: { ...observation, rng: [], animationFrames: [] } };
@@ -50,15 +49,13 @@ class Session {
         const { text, cursor } = this.trimCapture();
         const log = getRngLog();
         const rng = [];
-        const FILTERED_TRACE_MARKER = '^';
         // Deferred paging can run ahead of C's blocking more(). Report those
         // draws only after the page is dismissed (tty/topl.c:274).
-        const deferredPagingBound = Math.min(log.length, game._moreRngMark ?? log.length);
-        const end = Math.max(this.rngSeen, deferredPagingBound);
+        const end = Math.max(this.rngSeen, Math.min(log.length, game._moreRngMark ?? log.length));
         // Discard trace payloads after observation; keep canonical calls for direct readers.
         for (let i = this.rngSeen; i < end; i++) {
             if (GAMEPLAY_RNG_CALL.test(log[i])) rng.push(log[i]);
-            else log[i] = FILTERED_TRACE_MARKER;
+            else log[i] = '^';
         }
         this.rngSeen = end;
         // 'terminal' once nh_terminate() has fired (no further input).
@@ -66,9 +63,8 @@ class Session {
         //            new command (readchar_core clears command_boundary
         //            as soon as it reads that key).
         // 'prompt'   mid-command: menu, yn, count prompt, getlin, --More--.
-        const awaitingFirstKeyOfCommand = game.program_state?.command_boundary;
-        const phase = this.ended ? PHASE_TERMINAL
-            : awaitingFirstKeyOfCommand ? PHASE_COMMAND : PHASE_PROMPT;
+        const phase = this.ended ? 'terminal'
+            : game.program_state?.command_boundary ? 'command' : 'prompt';
         // Livesnap move counters can exceed the signed 32-bit range.
         const turn = Math.max(game._moreMoves ?? game.moves ?? 0, 0);
         return { phase, turn, screen: decodeScreen(text, cursor), rng, animationFrames };
@@ -150,14 +146,12 @@ class Session {
         const display = new GameDisplay(null);
         // The game asks for every key here.  While it is being unwound the answer is
         // the one a replay that ran out of keys gets, which ends its call chain.
-        const RESOLVE_LF_DURING_BOOTSTRAP = 10;
-        const readKeyOrAbortOnUnwind = () => new Promise((resolve, reject) => {
+        display.readKey = () => new Promise((resolve, reject) => {
             if (this.unwinding) return reject(new Error(END_OF_INPUT));
-            if (this.building) return resolve(RESOLVE_LF_DURING_BOOTSTRAP);
+            if (this.building) return resolve(10);
             this.awaitedKey = { resolve, reject };
             this.parked();
         });
-        display.readKey = readKeyOrAbortOnUnwind;
         // C emits tty input boundaries even when the fuzzer supplies the answer.
         display.readFuzzerKey = display.readKey;
         this.display = this.nhGame._pendingDisplay = display;
@@ -192,10 +186,9 @@ class Session {
             else await moveloop_core(true);
             // The parser also enters here during a seek. Preserve the chosen
             // checkpoint until its first input wait has been restored.
-            const captureUndoCheckpoint = () => {
+            game._captureUndo = () => {
                 if (history.live) history.frame = { state: captureState(), onFirstPrompt: this.onFirstPrompt };
             };
-            game._captureUndo = captureUndoCheckpoint;
             for (;;) {
                 // Also guard the first command completed after a restore.
                 // #undo, #redo, and a cancelled '#' with a redo tail seek immediately
@@ -234,14 +227,13 @@ class Session {
         // Re-entry can repaint the map and status. Keep the supplied presentation
         // for an immediate re-export, with the pending message as displayed.
         // The first key sent to the engine releases these overrides.
-        const importedPresentation = structuredClone(this.record.game.parts.presentation);
-        game._importedPresentation = importedPresentation;
+        const presentation = structuredClone(this.record.game.parts.presentation);
+        game._importedPresentation = presentation;
         // Restored message rows are already displayed. They owe no new more().
-        const alreadyDisplayedMessage = game._pending_message;
-        game._topl_show_only = alreadyDisplayedMessage;
+        game._topl_show_only = game._pending_message;
         // restoreMessageHistory derives a nonempty line only from currentMessages.
-        if (alreadyDisplayedMessage)
-            importedPresentation.messageWindow.currentMessages = [alreadyDisplayedMessage];
+        if (game._pending_message)
+            presentation.messageWindow.currentMessages = [game._pending_message];
         this.nhGame._beforeChargen = this.record = null;
         this.onFirstPrompt = () => {
             game._prevLevelFlushFrame = null;
@@ -349,8 +341,8 @@ function decodeRow(line, style) {
                     if (end - col >= KIT_RUN_MIN) cells.fill(styledCell(' ', color, attr), col, end);
                     col = end;
                 }
-                else if (final === 'm') for (const sgrParameter of params.split(';')) {
-                    const code = Number(sgrParameter); // An empty SGR parameter also means reset.
+                else if (final === 'm') for (const part of params.split(';')) {
+                    const code = Number(part); // An empty SGR parameter also means reset.
                     if (!code) { color = DEFAULT_COLOR; attr = 0; }
                     else if (code === 39) color = DEFAULT_COLOR;
                     else if (code >= 30 && code <= 37) color = code - 30;

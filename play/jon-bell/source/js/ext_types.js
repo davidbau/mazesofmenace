@@ -92,7 +92,7 @@ function object_type(spec) {
         invalid(`${spec.id} may not be like ${spec.like}`);
     // Is_box() and Is_container() answer `box` for this type; a type made like
     // "sack", "bag of holding" or any other template is not a container.
-    type.box = spec.like === 'large box' || spec.like === 'chest';
+    type.box = ['large box', 'chest'].includes(spec.like);
     if (!inSpecRanges(spec, 'object') || !isPlain(type.name)
         || OC_NAME.includes(type.name) || Object.values(types.objects).some((other) => other.name === type.name)
         || (spec.holds === false && !type.box)
@@ -106,23 +106,23 @@ function object_type(spec) {
 // `type` is the finished spec and `like` is the native template's mndx.
 // Note: pmnames uses [female, neutral, default] so monPmname() returns `name`
 // for every gender; has_weap_atk is derived from the overridden `mattk`.
-const monsterColumn = (table, field) => [table, (type, like) => type[field] ?? table[like]];
+const column = (table, field) => [table, (type, like) => type[field] ?? table[like]];
 const MONSTER_COLUMNS = [
-    [MONS, (t) => t.row],
-    monsterColumn(MONS_AC, 'ac'),
-    monsterColumn(MONS_MR, 'magic_resistance'),
-    monsterColumn(MONS_MSIZE),
-    monsterColumn(MONS_MCONVEYS),
-    [MONS_MATTK, (t) => t.mattk],
-    [MON_HAS_WEAP_ATK, (t) => Number(t.mattk.some((a) => a.aatyp === ATTACK_TYPE.weapon))],
-    monsterColumn(MONS_MSOUND, 'sound'),
-    [MONS_PMNAMES, (t) => [null, null, t.name]],
-    [corpsePack.names, (t) => t.name],
-    monsterColumn(corpsePack.cwt, 'weight'),
-    monsterColumn(corpsePack.cnutrit, 'nutrition'),
+    [MONS, t => t.row],
+    column(MONS_AC, 'ac'),
+    column(MONS_MR, 'magic_resistance'),
+    column(MONS_MSIZE),
+    column(MONS_MCONVEYS),
+    [MONS_MATTK, t => t.mattk],
+    [MON_HAS_WEAP_ATK, t => Number(t.mattk.some(a => a.aatyp === ATTACK_TYPE.weapon))],
+    column(MONS_MSOUND, 'sound'),
+    [MONS_PMNAMES, t => [null, null, t.name]],
+    [corpsePack.names, t => t.name],
+    column(corpsePack.cwt, 'weight'),
+    column(corpsePack.cnutrit, 'nutrition'),
 ];
 const type_error = id => invalid(`${id} has a field out of range or a name in use`);
-const canonicalSpecJson = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
+const canonicalJson = v => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x)
     ? Object.fromEntries(Object.entries(x).sort()) : x));
 const named = (table, word, what) => {
     if (!(word in table)) invalid(`no ${what} "${word}"`);
@@ -204,7 +204,7 @@ export function ext_build_types(loaded) {
         const addAll = (specs, find, create) => {
             for (const spec of specs) {
                 if (!String(spec.id).startsWith(`${namespace}:`)) invalid(`${spec.id} outside ${namespace}`);
-                const text = canonicalSpecJson(spec), existing = find(spec.id);
+                const text = canonicalJson(spec), existing = find(spec.id);
                 if (existing) {
                     if (existing.specText !== text) invalid(`${spec.id} conflicts across modules`);
                     existing.mods.add(mod.id);

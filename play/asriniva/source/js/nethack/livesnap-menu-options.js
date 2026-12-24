@@ -1,4 +1,4 @@
-import { snap, portableText, textSpelling, encodeNativeText } from './livesnap-state.js';
+import { decodeNativeText, encodeNativeText } from './livesnap-state.js';
 
 import { colornames, attrnames } from '../ported/coloratt.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
@@ -15,55 +15,27 @@ function canonicalNames(rows,field) {
 export const colors=canonicalNames(colornames,'color');
 export const attrs=canonicalNames(attrnames,'attr');
 
-export function savePattern(bytes,extensions,extension,index) {
-    return portableText(bytes, raw => {
-        if (extensions) (extensions[extension]??={})[index]=raw;
-    });
-}
-
-export function patternSpellings(rules,extensions,extension,field='pattern') {
-    if(!extensions || !Object.hasOwn(extensions,extension))return;
-    const spellings=new Map();
-    const raw=extensions[extension];
-    if(!raw || typeof raw!=='object' || Array.isArray(raw) || !Object.keys(raw).length)
-        throw Error('Invalid rule pattern bytes');
-    for(const [key,bytes] of Object.entries(raw)){
-        const entry=/^(0|[1-9][0-9]*)$/.test(key) && rules[key];
-        const text=entry && textSpelling(bytes,field===null ? entry : entry[field]);
-        if(!text)throw Error('Invalid rule pattern bytes');
-        spellings.set(Number(key),text);
-    }
-    return spellings;
-}
-
-export function transferMenuOptions(env, display, writing, extensions) {
+export function transferMenuOptions(env, display, writing) {
     const G=env.globals, flags=G.iflags;
     const menu=G.gm;
     const call=env.invoke;
-    const numberOf=(names,name)=>{
-        const value=names.indexOf(name);
-        if(value<0)throw Error('Invalid menu style '+name);
-        return value;
-    };
     if(!writing){
         const rules=[];
         for(let rule=menu.menu_colorings;rule;rule=rule.next){
             const attr=rule.attr?'&'+attrs[rule.attr]:'';
             rules.push({bytes:env.memory.readString(rule.origstr),colorSpec:colors[rule.color]+attr});
         }
-        if(rules.length)display.menuColorRules=rules.reverse().map(({bytes,colorSpec},index)=>
-            ({pattern:savePattern(bytes,extensions,snap.menuPatternBytes,index),colorSpec}));
+        if(rules.length)display.menuColorRules=rules.reverse().map(({bytes,colorSpec})=>
+            ({pattern:decodeNativeText(bytes),colorSpec}));
         return;
     }
     flags.menu_head_objsym=Number(!!(flags.menuobjsyms&1));
     flags.use_menu_glyphs=Number(!!(flags.menuobjsyms&6));
     // free_menu_coloring also destroys the separate color-selection menu's rules.
     while(menu.menu_colorings)call('free_one_menu_coloring',0);
-    const rules=display.menuColorRules??[], spellings=patternSpellings(rules,extensions,snap.menuPatternBytes);
-    for(const [index,{pattern,colorSpec}] of rules.entries()){
-        const [colorName,attribute='none',extra]=colorSpec.split('&');
-        if(extra!==undefined || pattern.includes('\0') || !call('add_menu_coloring_parsed',env.services.literal(spellings?.get(index)??encodeNativeText(pattern)),
-            numberOf(colors,colorName),numberOf(attrs,attribute)))throw Error('Invalid menu color rule '+pattern);
+    for(const {pattern,colorSpec} of display.menuColorRules??[]){
+        const [colorName,attribute='none']=colorSpec.split('&');
+        call('add_menu_coloring_parsed',env.services.literal(encodeNativeText(pattern)),colors.indexOf(colorName),attrs.indexOf(attribute));
     }
     // The native parser enables coloring when it adds a rule.
     flags.use_menu_color=Number(!!display.useMenuColor);

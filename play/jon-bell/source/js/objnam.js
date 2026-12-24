@@ -253,7 +253,6 @@ const SPE_IDENTIFY      = 397;
  * the LAST spellbook, not the first.  366 is SPE_DIG (svb.bases[SPBOOK]=366),
  * which made "spellbook of dig" render as bare "dig" below. */
 const SPE_NOVEL            = 408;
-export function isCoreNovel(o) { return (o.otyp | 0) === SPE_NOVEL && !o.mod_id; }
 const SPE_BOOK_OF_THE_DEAD = 409;
 const MUMMY_WRAPPING    = 138; /* C enum value */
 const ROBE              = 143; /* C enum value */
@@ -3805,9 +3804,8 @@ export function obj_is_pname(obj) {
         return false;
     if (!game.program_state.gameover && !game.iflags.override_ID) {
         /* an extension's `identified` artifact needs neither its curse status nor its lock known */
-        const identifiedArtifactNeedsNoCurseOrLock = ext.artifact(obj)?.identified
-            ? { ...obj, bknown: 1, lknown: ext.isBox(obj) ? 1 : obj.lknown } : obj;
-        if (not_fully_identified(identifiedArtifactNeedsNoCurseOrLock))
+        if (not_fully_identified(!ext.artifact(obj)?.identified ? obj
+            : { ...obj, bknown: 1, lknown: ext.isBox(obj) ? 1 : obj.lknown }))
             return false;
     }
     return true;
@@ -4435,8 +4433,7 @@ function _xname_arm(obj, c, bufptr = null) {
         break;
     case SPBOOK_CLASS:
         if (typ === SPE_NOVEL) { /* 3.6 tribute */
-            const unseenNovel = !c.dknown;
-            if (unseenNovel)
+            if (!c.dknown)
                 buf = 'book';
             else if (c.nn)
                 buf = c.actualn;

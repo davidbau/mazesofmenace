@@ -7048,8 +7048,7 @@ async function _hmon_hitmon_misc_obj(hmd, mon, obj) {
             await setmangry(mon, true);
         }
         game.thrownobj = null;
-        const lastOfStack = obj.quan <= 1;
-        hmd.obj_gone = lastOfStack;
+        hmd.obj_gone = obj.quan <= 1;
         hmd.hittxt = true;
         hmd.get_dmg_bonus = false;
         hmd.dmg = 0;   /* C uhitm.c:1317 — the pie itself does NO damage */
@@ -7071,8 +7070,7 @@ async function _hmon_hitmon_misc_obj(hmd, mon, obj) {
             hmd.dmg = dmgval(obj, mon);
         }
         game.thrownobj = null;
-        const lastOfStack = obj.quan <= 1;
-        hmd.obj_gone = lastOfStack;
+        hmd.obj_gone = obj.quan <= 1;
         hmd.hittxt = true;
         hmd.get_dmg_bonus = false;
         return;
@@ -7161,9 +7159,8 @@ const PM_SAMURAI_CC = () => _cc_role_mnum('samurai');
 
 export function check_caitiff(mtmp) {
     /* if (u.ualign.record <= -10) return */
-    const CHIVALRY_IGNORED_AT_OR_BELOW_RECORD = -10;
     const rec = (game.u?.ualign?.record ?? 0) | 0;
-    if (rec <= CHIVALRY_IGNORED_AT_OR_BELOW_RECORD)
+    if (rec <= -10)
         return;
 
     /* Role_if(PM_KNIGHT) — PM_KNIGHT = 342 */
@@ -7172,12 +7169,12 @@ export function check_caitiff(mtmp) {
      * game.urole with `mnum`, so the role test was permanently 0-vs-335 and
      * both arms were dead even before the wrong PM_ literals below. */
     const malenum = (game.urole?.mnum ?? -1) | 0;
-    const isHelplessOrFleeing = mon => helpless(mon) || (mon.mflee && !mon.mavenge);
 
     if (malenum === PM_KNIGHT_CC()
-        && ((game.u?.ualign?.type ?? 0) | 0) === A_LAWFUL
+        && ((game.u?.ualign?.type ?? 0) | 0) === 1 /* A_LAWFUL */
         && !is_undead(mtmp.data)
-        && isHelplessOrFleeing(mtmp)) {
+        && (helpless(mtmp)
+            || (mtmp.mflee && !mtmp.mavenge))) {
         You("caitiff!");
         adjalign(-1);
     } else if (malenum === PM_SAMURAI_CC() && mtmp.mpeaceful) {

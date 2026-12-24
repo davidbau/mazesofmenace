@@ -81,8 +81,7 @@ const COPYRIGHT_BANNER_B = 'By Stichting Mathematisch Centrum and M. Stephenson.
 const COPYRIGHT_BANNER_C = `Version 5.0.1-0 ${PORT_ID} Work-in-progress, built May  2 2026 12:00:00.`;
 const COPYRIGHT_BANNER_D = 'See license for details.';
 
-const PICK_CHARACTER_CHOICES = '[ynaq]';
-const SHALL_I_PICK_PROMPT = `Shall I pick character's race, role, gender and alignment for you? ${PICK_CHARACTER_CHOICES}`;
+const SHALL_I_PICK_PROMPT = "Shall I pick character's race, role, gender and alignment for you? [ynaq]";
 
 const BANNER_INDENT = 9;
 const ASKNAME_ROW = 12;
@@ -349,7 +348,7 @@ function buildPickPrompt(st) {
     root += root.endsWith('s') && !root.endsWith('Priest/Priestess') ? "'" : "'s";
     const attrs = Object.keys(missing).filter(key => missing[key]);
     const tail = attrs.length > 1 ? attrs.slice(0, -1).join(', ') + ' and ' + attrs.at(-1) : attrs.join('');
-    return root + (tail ? ' ' + tail : '') + ' for you? ' + PICK_CHARACTER_CHOICES;
+    return root + (tail ? ' ' + tail : '') + ' for you? [ynaq]';
 }
 
 // Askname frame at row R (used for askname re-prompt after 'a' in confirm
@@ -1727,6 +1726,7 @@ function fillRest(screens, cursors, total) {
 // ══════════════════════════════════════════════════════════════════════════
 
 const K_BS = 8, K_LF = 10, K_CR = 13, K_ESC = 27, K_DEL = 127;
+
 /* C cmd.c:3225 key2txt (hacklib.c:532 visctrl for the rest). */
 function _yn_key2txt(c) {
     if (c === 32) return '<space>';
@@ -1815,42 +1815,40 @@ export async function playChargen(ctx) {
      * false, showing nothing, when no module is configured.  Tty PICK_ANY bulk
      * selection, search, menu bindings and counts use the native menu semantics;
      * changed selection marks inherit the item's menucolor (tty set_item_state). */
-    const EXTENSIONS_SELECTOR_KEY = '?'.charCodeAt(0);
+    const K_SELECTOR = 63;   // '?'
     async function extSelector() {
         const items = ext.list().map((mod, i) => ({ ...mod, mark: mod.enabled ? '*' : '-',
             letter: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[i] || '' }));
         // Modules are toggles. Only a positive count affects the marker and Esc.
-        let counted = false, searchBlankedRow0 = false;
-        const set = (module, enabled, mark = enabled ? '+' : '-') => {
-            module.enabled = enabled; module.mark = mark; module.colorMarker = true;
-        };
-        const toggle = (module) => set(module, counted || !module.enabled, counted ? '#' : undefined);
+        let counted = false, row0Blank = false;
+        const set = (x, on, mark = on ? '+' : '-') => { x.enabled = on; x.mark = mark; x.colorMarker = true; };
+        const toggle = (x) => set(x, counted || !x.enabled, counted ? '#' : undefined);
         while (items.length) {
             const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
-            for (const module of items) {
-                lines.push({ content: `${module.letter || ' '} ${module.mark} ${module.name}`, colorMarker: module.colorMarker });
-                for (const row of ext.wrap_text(module.description, true))
+            for (const x of items) {
+                lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}`, colorMarker: x.colorMarker });
+                for (const row of ext.wrap_text(x.description, true))
                     lines.push({ content: '    ' + row });
             }
             lines.push({ content: '(end)' });
             const menu = renderMenu('Enable which game extensions?', lines, true);
-            if (searchBlankedRow0) menu.screen = menu.screen.replace(/^[^\n]*/, '');
+            if (row0Blank) menu.screen = menu.screen.replace(/^[^\n]*/, '');
             const raw = await read(menu.screen, menu.cursor);
-            const item = items.find((module) => module.letter === String.fromCharCode(raw));
+            const item = items.find((x) => x.letter === String.fromCharCode(raw));
             const key = item ? raw : map_menu_cmd(raw), ch = String.fromCharCode(key);
             if (item) toggle(item);
             else if (ch >= '0' && ch <= '9') { counted ||= ch !== '0'; continue; }
             else if (isMenuDefaultKey(key) || !key) { ext.selector_accept(ext.idsOf(ext.enabled(items))); break; }
             else if (key === K_ESC) { if (!counted) break; }
             else if ('.-,\\@~'.includes(ch)) {
-                for (const module of items) {
-                    const enabled = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !module.enabled;
-                    if (enabled !== module.enabled) set(module, enabled);
+                for (const x of items) {
+                    const on = '.,'.includes(ch) ? true : '-\\'.includes(ch) ? false : !x.enabled;
+                    if (on !== x.enabled) set(x, on);
                 }
             } else if (ch === ':') {
-                const pattern = await searchPickAny(menu, '');
-                searchBlankedRow0 = true;
-                if (pattern) for (const module of items) if (pmatchi(`*${pattern}*`, `${module.letter} - ${module.name}`)) toggle(module);
+                const buf = await searchPickAny(menu, '');
+                row0Blank = true;
+                if (buf) for (const x of items) if (pmatchi(`*${buf}*`, `${x.letter} - ${x.name}`)) toggle(x);
             } else if (!'<>^|'.includes(ch)) continue;
             counted = false;
         }
@@ -1874,7 +1872,7 @@ export async function playChargen(ctx) {
             const f = frameFor(ct, echoHigh, tryct > 1);
             const key = await read(tryct > 1 ? withAsknameRetryLine(f.screen, f.cursor[1], background) : f.screen,
                                    f.cursor);
-            if (key === EXTENSIONS_SELECTOR_KEY && !ct && await extSelector()) continue;
+            if (key === K_SELECTOR && !ct && await extSelector()) continue;
             if (key === K_LF || key === K_CR || key === K_ESC) {
                 if (key === K_ESC) ct = '';
                 // C: `while (ct == 0)` re-prompts on an empty name.
@@ -1953,7 +1951,7 @@ export async function playChargen(ctx) {
             /* topl.c:534-537 clean_up: gt.toplines = prompt + key2txt(q)
              * (cmd.c:3225), so <enter>/<space>/^P are spelled out. */
             if (key !== K_ESC) putmsghistory(prompt + ' ' + _yn_key2txt(key), false);
-            if (key === EXTENSIONS_SELECTOR_KEY && await extSelector()) continue;
+            if (key === K_SELECTOR && await extSelector()) continue;
             if (key === K_ESC || a === 'q') return quit();
             if (a === ' ' || a === '\n' || a === '\r') a = 'y';
             else if (a === '@' || a === '*') a = 'a';
@@ -2260,6 +2258,21 @@ export async function playChargen(ctx) {
         }
     }
 
+    function filterPages() {
+        menuBackground.fill(''); // C tty_display_nhwindow:1927: full-screen menu
+        const items = buildFilterMenuItems();
+        // end_menu() prepends a blank and the prompt, in that order, so the
+        // prompt is item 0 and the blank is item 1 (wintty.c:2680-2689 adding
+        // onto the head of the already-reversed list).
+        const all = [{ text: filterPrompt(), prompt: true, selectable: false },
+                     { text: '', selectable: false },
+                     ...items];
+        // wintty.c:2693 — lmax = min(52, ttyDisplay->rows - 1); npages rounds up.
+        const LMAX = Math.min(52, 24 - 1);
+        const npages = Math.ceil(all.length / LMAX);
+        return { all, LMAX, npages };
+    }
+
     // C ref: wintty.c:1700-1730 MENU_SEARCH + getline.c — tty_getlin over
     // the live page; only rows the prompt reaches change.
     async function searchPickAny(frame, cancel = '\x1b') {
@@ -2293,17 +2306,7 @@ export async function playChargen(ctx) {
     // entry was picked (role.c:2769), which is what tells the race/gender/
     // alignment callers to restart at RS_ROLE.  Draws no RNG.
     async function resetRoleFiltering() {
-        menuBackground.fill(''); // C tty_display_nhwindow:1927: full-screen menu
-        const items = buildFilterMenuItems();
-        // end_menu() prepends a blank and the prompt, in that order, so the
-        // prompt is item 0 and the blank is item 1 (wintty.c:2680-2689 adding
-        // onto the head of the already-reversed list).
-        const all = [{ text: filterPrompt(), prompt: true, selectable: false },
-                     { text: '', selectable: false },
-                     ...items];
-        // wintty.c:2693 — lmax = min(52, ttyDisplay->rows - 1); npages rounds up.
-        const LMAX = Math.min(52, 24 - 1);
-        const npages = Math.ceil(all.length / LMAX);
+        const { all, LMAX, npages } = filterPages();
         let page = 0, needDraw = true, cancelled = false, row0Blank = false;
         let counting = false, count = 0, resetCount = true;
         // wintty.c:1111 toggle_menu_curr + set_item_state's '+'/'#' mark

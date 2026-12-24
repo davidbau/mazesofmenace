@@ -1,499 +1,453 @@
-// World tables which remain mutable after NetHack initializes its ruleset.
+// World tables which remain mutable after NetHack initializes its ruleset: object class
+// overlays and knowledge, artifacts, killers, oracles, quest, fruits, dungeons,
+// branches, special levels and the level overview (FIELDS.md sections 11.1-11.4).
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { transferCemetery } from './livesnap-level.js';
-import { transferList, transferSlots, entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel } from './livesnap-state.js';
+import { record, slots } from './livesnap-codec.js';
+import {
+    transferList, writeList, entityNumber, defs, nativeSpelling, enums, objectTypes, enumKey,
+    enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel
+} from './livesnap-state.js';
 
-const overviewFields = `fountains:nfount
-    sinks:nsink
-    altars:naltar
-    thrones:nthrone
-    graves:ngrave
-    trees:ntree
-    water:water
-    lava:lava
-    ice:ice
-    shops:nshop
-    temples:ntemple`;
+// struct mapseen: what the hero remembers of each visited level.
+const overviewFields = {numbers: {fountains:'nfount', sinks:'nsink', altars:'naltar', thrones:'nthrone', graves:'ngrave',
+    trees:'ntree', water:'water', lava:'lava', ice:'ice', shops:'nshop', temples:'ntemple'}};
+const memoryFlags = {flags: {notReachable:'notreachable', forgotten:'forgot', knownBones:'knownbones', oracle:'oracle',
+    sokobanSolved:'sokosolved', bigRoom:'bigroom', castle:'castle', castleTuneKnown:'castletune', valley:'valley',
+    sanctum:'msanctum', ludios:'ludios', rogueLevel:'roguelevel', questSummons:'quest_summons', questing:'questing',
+    vibratingSquare:'vibrating_square'}};
+const roomMemoryFields = {flags: {seen:'seen', untended:'untended'}};
+// struct q_score quest_status.
+const questFields = {
+    numbers: {readinessRejections:'not_ready', goalVisits:'made_goal'},
+    flags: {firstHomeReached:'first_start', metLeader:'met_leader', leaderAngry:'pissed_off', questAssigned:'got_quest',
+        leaderKilled:'killed_leader', firstLocateReached:'first_locate', metIntermediary:'met_intermed',
+        finalQuestAssigned:'got_final', metNemesis:'met_nemesis', nemesisKilled:'killed_nemesis', fightingNemesis:'in_battle',
+        cheatingDetected:'cheater', touchedArtifact:'touched_artifact', offeredArtifact:'offered_artifact',
+        receivedThanks:'got_thanks', leaderDead:'leader_is_dead'},
+    choices: {leaderGender:['ldrgend', 'gender'], nemesisGender:['nemgend', 'gender'], deityGender:['godgend', 'gender']}
+};
+// struct arti_info: existence and the origin of each artifact.
+const artifactFields = {flags: {exists:'exists', found:'found', gift:'gift', wish:'wish', named:'named', viaDip:'viadip',
+    levelDefined:'lvldef', bones:'bones', randomlyGenerated:'rndm'}};
+const objectClassFields = {flags: {tough:'oc_tough'}, choices: {color:['oc_color', 'color'], material:['oc_material', 'material']}};
+const objectKnowledgeFields = {flags: {nameKnown:'oc_name_known', encountered:'oc_encountered'}};
+const dungeonFields = {numbers: {entryLevelNumber:'entry_lev', reachedLevelNumber:'dunlev_ureached', levelCount:'num_dunlevs',
+    ledgerStart:'ledger_start', depthStart:'depth_start'}};
+const levelFlags = {hellish:'hellish', mazeLike:'maze_like', rogueLike:'rogue_like', unconnected:'unconnected'};
+const alignmentMask = {choices: {alignment:['align', 'alignmentMask']}};
+// dungeon_topology d_<field>_level for each wire level anchor.
+const levelAnchors = {oracle:'oracle', bigRoom:'bigroom', rogueLevel:'rogue', medusa:'medusa', castle:'stronghold',
+    valley:'valley', wizardTower1:'wiz1', wizardTower2:'wiz2', wizardTower3:'wiz3', juiblex:'juiblex', orcus:'orcus',
+    baalzebub:'baalzebub', asmodeus:'asmodeus', fakeWizardPortal:'portal', sanctum:'sanctum', earthPlane:'earth',
+    waterPlane:'water', firePlane:'fire', airPlane:'air', astralPlane:'astral', questHome:'qstart', questLocate:'qlocate',
+    questGoal:'nemesis', knox:'knox', minesEnd:'mineend', sokobanEnd:'sokoend'};
 
-const memoryFlags = `notReachable:?notreachable
-    forgotten:?forgot
-    knownBones:?knownbones
-    oracle:?oracle
-    sokobanSolved:?sokosolved
-    bigRoom:?bigroom
-    castle:?castle
-    castleTuneKnown:?castletune
-    valley:?valley
-    sanctum:?msanctum
-    ludios:?ludios
-    rogueLevel:?roguelevel
-    questSummons:?quest_summons
-    questing:?questing
-    vibratingSquare:?vibrating_square`;
-const questFields = `firstHomeReached:?first_start
-    metLeader:?met_leader
-    leaderAngry:?pissed_off
-    questAssigned:?got_quest
-    leaderKilled:?killed_leader
-    firstLocateReached:?first_locate
-    metIntermediary:?met_intermed
-    finalQuestAssigned:?got_final
-    metNemesis:?met_nemesis
-    nemesisKilled:?killed_nemesis
-    fightingNemesis:?in_battle
-    cheatingDetected:?cheater
-    touchedArtifact:?touched_artifact
-    offeredArtifact:?offered_artifact
-    receivedThanks:?got_thanks
-    leaderDead:?leader_is_dead`;
-const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
+const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a, b) => a.cIndex - b.cIndex);
 // o_init skips one generic slot per class plus slot zero. The stock
 // discovery ranges stop before module types and end with two sentinels.
 const classCount = enums.objectClass.length + 1, bases = [];
 for (const slot of objectSlots.slice(classCount))
-    bases[enumIndex('objectClass',slot.class)] ??= slot.cIndex;
-for (let i=classCount+1; i>=0; i--) bases[i] ??= bases[i+1] ?? objectSlots.length;
+    bases[enumIndex('objectClass', slot.class)] ??= slot.cIndex;
+for (let i = classCount + 1; i >= 0; i--) bases[i] ??= bases[i + 1] ?? objectSlots.length;
 
 // Spell directions start at zero. Weapon strike bits share only the neutral slot.
-const directionKeys=defs.enum_objectDirection.enum;
-const spellDirections=directionKeys.slice(1,5), weaponDirections=[directionKeys[0],...directionKeys.slice(5)];
+const directionKeys = defs.enum_objectDirection.enum;
+const spellDirections = directionKeys.slice(1, 5), weaponDirections = [directionKeys[0], ...directionKeys.slice(5)];
 
 function appearancePhrase(slot) {
     return slot.baseIndex == null ? (slot.defaultAppearance ?? slot.description) || null : null;
 }
 
+// svd.disco lists discovered types in class blocks, each in discovery order.
 export function transferDiscoveries(keys = [], disco, writing) {
     if (!writing) {
-        for (const id of disco) if (id) keys.push(enumKey('object',id));
+        for (const id of disco) if (id) keys.push(enumKey('object', id));
         return;
     }
     const next = bases.slice();
-    let previous = -1;
-    if (!distinct(keys)) throw Error('Duplicate Livesnap object discovery');
-    for (let i=0;i<disco.length;i++) disco[i]=0;
+    for (let i = 0; i < disco.length; i++) disco[i] = 0;
     for (const key of keys) {
-        const id = enumIndex('object',key);
-        const cls = bases.findLastIndex(start => start <= id);
-        if (cls < 0 || cls < previous) invalidState('object discovery '+key);
-        disco[next[cls]++] = id;
-        previous = cls;
+        const id = enumIndex('object', key);
+        disco[next[bases.findLastIndex(start => start <= id)]++] = id;
     }
 }
 
-export function transferVitality(env,vitals,progress,knowledge,writing) {
-    const types=env.extensionTypes?.groups;
-    for (const species of types ? [...enums.monster,...types.monster] : enums.monster) {
+// mvflags: G_EXTINCT 1, G_GENOD 2 (with G_GENO 16 when genocided), MV_KNOWS_EGG 8.
+export function transferVitality(env, vitals, progress, knowledge, writing) {
+    const types = env.extensionTypes?.groups;
+    for (const species of types ? [...enums.monster, ...types.monster] : enums.monster) {
         const vital = vitals[species.cIndex];
-        const entry = writing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key]={});
-        scalars(vital,entry,'born died ?seenClose ?photographed',writing);
+        const entry = writing ? progress.monsterVitality[species.key] : (progress.monsterVitality[species.key] = {});
+        record(vital, entry, {numbers: {born:'born', died:'died'}, flags: {seenClose:'seen_close', photographed:'photographed'}}, writing);
         if (writing) {
-            if (species.baseIndex != null && entry.genocided) invalidState('genocide of '+species.key);
-            const geno = env.ctypes.getField('struct permonst',env.speciesAddress(species.cIndex),'geno','unsigned short');
-            vital.mvflags = (geno&16)|(entry.extinct?1:0)|(entry.genocided?18:0)|(knowledge.eggKnowledge?.[species.key]?8:0);
-        }
-        else {
-            if(vital.mvflags&1)entry.extinct=true;
-            if(vital.mvflags&2)entry.genocided=true;
-            if(vital.mvflags&8)knowledge.eggKnowledge[species.key]=true;
+            const geno = env.ctypes.getField('struct permonst', env.speciesAddress(species.cIndex), 'geno', 'unsigned short');
+            vital.mvflags = (geno & 16) | (entry.extinct ? 1 : 0) | (entry.genocided ? 18 : 0) | (knowledge.eggKnowledge?.[species.key] ? 8 : 0);
+        } else {
+            if (vital.mvflags & 1) entry.extinct = true;
+            if (vital.mvflags & 2) entry.genocided = true;
+            if (vital.mvflags & 8) knowledge.eggKnowledge[species.key] = true;
         }
     }
 }
 
-function fruitSpelling(name,original,raw,reject=invalidState) {
-    const fallback=nativeSpelling(name,original);
-    if (!raw) return fallback;
-    const bytes=encodeNativeText(name,raw);
-    if (bytes===fallback) reject('redundant fruit name bytes');
-    return bytes;
-}
-
-export function transferWorld(env, saved, extensions) {
-    const { ctypes, memory, requireGlobal } = env;
-    const views = env.views;
+export function transferWorld(env, saved) {
+    const {ctypes, memory, requireGlobal, views, globals:global} = env;
     const writing = saved !== undefined;
-    const global = env.globals;
     const world = saved ?? {
-        knowledge: { objectTypeKnowledge:{}, objectDiscoveries:[], eggKnowledge:{}, levelOverview:{} },
-        progress: { artifacts:{}, monsterVitality:{}, quest:{} },
-        staticOverlays: { objectDefinitions:{}, appearanceDefinitions:{}, fruits:[] },
-        dungeon: { dungeons:{}, branches:{}, branchOrder:[], specialLevels:{}, specialLevelOrder:[],
-            generatedLevels:{}, levelAnchors:{} }
+        knowledge: {objectTypeKnowledge:{}, objectDiscoveries:[], eggKnowledge:{}, levelOverview:{}},
+        progress: {artifacts:{}, monsterVitality:{}, quest:{}},
+        staticOverlays: {objectDefinitions:{}, appearanceDefinitions:{}, fruits:[]},
+        dungeon: {dungeons:{}, branches:{}, branchOrder:[], specialLevels:{}, specialLevelOrder:[],
+            generatedLevels:{}, levelAnchors:{}}
     };
-    const {knowledge, progress, staticOverlays: overlays, dungeon} = world;
+    const {knowledge, progress, staticOverlays:overlays, dungeon} = world;
     const text = p => p ? memory.readString(Number(p.address ?? p)) : '';
-    function portableName(extension,key,bytes,original) {
-        return portableText(bytes, raw => (extensions[extension] ??= {})[key]=raw, original);
-    }
+    const storeText = (buffer, value) => memory.writeString(buffer.address, encodeNativeText(value));
     // An empty C string still has an address. Only null means no name.
-    function transferName(item,field,row,key,extension,id) {
-        if (writing) item[field]=row[key]==null ? 0 : memory.cstring(encodeNativeText(row[key],saved.extensions?.[extension]?.[id]));
-        else if (item[field]) row[key]=portableName(extension,id,text(item[field]));
+    function transferName(item, field, row, key) {
+        if (writing) item[field] = row[key] == null ? 0 : memory.cstring(encodeNativeText(row[key]));
+        else if (item[field]) row[key] = decodeNativeText(text(item[field]));
     }
     const readChar = n => n ? String.fromCharCode(n & 255) : '';
-    const bonesByte = key => {
-        const byte = key.charCodeAt(0) || 0;
-        if (readChar(byte) !== key) invalidState('bones key');
-        return byte;
-    };
-    const storeText = (buffer, value) => writeCString(memory,buffer,encodeNativeText(value));
-    const row = (type, base, index) => views.record(type, base + ctypes.size(type)*index);
-    const svd = global.svd, svm = global.svm;
+    const row = (type, base, index) => views.record(type, base + ctypes.size(type) * index);
+    const {svd, svm} = global;
     const objects = requireGlobal('objects');
-    const types=env.extensionTypes?.groups;
-    const allObjects=types ? [...objectSlots,...types.object] : objectSlots;
+    const types = env.extensionTypes?.groups;
+    const allObjects = types ? [...objectSlots, ...types.object] : objectSlots;
+
+    // struct objclass: per-type definition overlays and the hero's knowledge of each type.
     for (const slot of allObjects) {
         const obj = row('struct objclass', objects, slot.cIndex);
         const named = slot.stateKind;
-        const table = named ? overlays.objectDefinitions : overlays.appearanceDefinitions;
-        const overlay = writing ? table[slot.key] : (table[slot.key] = {});
-        const spell = slot.class==='wand' || slot.class==='spellbook';
-        const weapon = ['weapon','iron ball','chain'].includes(slot.class) || (slot.class==='tool' && obj.oc_skill!==0);
+        const overlay = (named ? overlays.objectDefinitions : overlays.appearanceDefinitions)[slot.key] ??= {};
+        const spell = slot.class === 'wand' || slot.class === 'spellbook';
+        const weapon = ['weapon', 'iron ball', 'chain'].includes(slot.class) || (slot.class === 'tool' && obj.oc_skill !== 0);
         const directions = spell ? spellDirections : weapon ? weaponDirections : ['none'];
         if (writing) {
             const source = overlay.descriptionSource;
-            if (slot.baseIndex != null) {
-                const {material} = env.extensions.installed.type('object',slot.key);
-                if (overlay.generationProbability !== 0 || source != null || overlay.unidentifiedDescription != null
-                    || (material != null && overlay.material !== material)
-                    || (slot.class === 'wand' && !['non-directional','none'].includes(overlay.directionBehavior)))
-                    invalidState('added object definition for '+slot.key);
-            }
             obj.oc_name_idx = slot.cIndex;
-            const appearance = source != null ? objectTypes.byKey.get(source) ?? allObjects.find(o=>o.key===source) : slot;
-            if (!appearance || source === slot.key || (overlay.unidentifiedDescription ?? null) !== appearancePhrase(appearance))
-                invalidState('appearance for '+slot.key);
-            obj.oc_descr_idx = appearance.cIndex;
+            obj.oc_descr_idx = (source != null ? objectTypes.byKey.get(source) ?? allObjects.find(o => o.key === source) : slot).cIndex;
             if (named) {
                 obj.oc_prob = overlay.generationProbability;
-                if (obj.oc_prob !== overlay.generationProbability) invalidState('generation weight for '+slot.key);
                 // Early v1 used "none" for both zero and NODIR.
-                const dir = spell && overlay.directionBehavior==='none' && obj.oc_dir<=1
+                obj.oc_dir = spell && overlay.directionBehavior === 'none' && obj.oc_dir <= 1
                     ? obj.oc_dir : directions.indexOf(overlay.directionBehavior);
-                if(dir<0)invalidState('direction for '+slot.key);
-                obj.oc_dir = dir;
             }
         } else {
             const source = allObjects[obj.oc_descr_idx];
             // Module types inherit a prototype but have no unidentified appearance.
-            const desc = appearancePhrase(source);
-            if (desc) overlay.unidentifiedDescription = desc;
+            const description = appearancePhrase(source);
+            if (description) overlay.unidentifiedDescription = description;
             if (source !== slot) overlay.descriptionSource = source.key;
             if (named) {
                 overlay.generationProbability = obj.oc_prob;
                 overlay.directionBehavior = directions[obj.oc_dir];
             }
         }
-        scalars(obj,overlay,'color:oc_color:color material:oc_material:material tough:?oc_tough',writing);
+        record(obj, overlay, objectClassFields, writing);
         if (!named) continue;
-        const known = writing ? knowledge.objectTypeKnowledge[slot.key] : (knowledge.objectTypeKnowledge[slot.key]={});
-        if (writing && slot.baseIndex != null && !(known.encountered && known.nameKnown))
-            invalidState('added object knowledge for '+slot.key);
-        scalars(obj,known,'nameKnown:?oc_name_known encountered:?oc_encountered',writing);
-        if (writing && known.userName?.includes('\0')) invalidState('object type name');
-        transferName(obj,'oc_uname',known,'userName',snap.typeBytes,slot.key);
-        for (const kind of ['buy','sell']) {
-            const min = 'oc_'+kind+'_minseen', max = 'oc_'+kind+'_maxseen';
-            const low = kind+'PriceMinimumSeen', high = kind+'PriceMaximumSeen';
+        const known = knowledge.objectTypeKnowledge[slot.key] ??= {};
+        record(obj, known, objectKnowledgeFields, writing);
+        transferName(obj, 'oc_uname', known, 'userName');
+        // Seen price bounds start empty (minimum above maximum).
+        for (const kind of ['buy', 'sell']) {
+            const min = 'oc_' + kind + '_minseen', max = 'oc_' + kind + '_maxseen';
+            const low = kind + 'PriceMinimumSeen', high = kind + 'PriceMaximumSeen';
             if (writing) {
-                const minimum = BigInt(known[low] ?? '18446744073709551615');
-                const maximum = BigInt(known[high] ?? 0);
-                if ((known[low] == null) !== (known[high] == null)
-                    || (known[low] != null && (minimum < 0n || minimum > maximum || BigInt.asUintN(64,maximum) !== maximum)))
-                    invalidState(kind+' price bounds for '+slot.key);
-                obj[min]=minimum;
-                obj[max]=maximum;
-            } else if (obj[min]<=obj[max]) {
-                known[low]=String(obj[min]); known[high]=String(obj[max]);
+                obj[min] = BigInt(known[low] ?? '18446744073709551615');
+                obj[max] = BigInt(known[high] ?? 0);
+            } else if (obj[min] <= obj[max]) {
+                known[low] = String(obj[min]);
+                known[high] = String(obj[max]);
             }
         }
     }
     if (writing) {
         const starts = global.svb.bases;
-        for(let i=0;i<bases.length;i++)starts[i]=bases[i];
+        for (let i = 0; i < bases.length; i++) starts[i] = bases[i];
         env.invoke('init_oclass_probs');
     }
-    transferDiscoveries(knowledge.objectDiscoveries,svd.disco,writing);
-    transferVitality(env,svm.mvitals,progress,knowledge,writing);
-    const origins='?gift ?wish ?named viaDip:?viadip levelDefined:?lvldef ?bones randomlyGenerated:?rndm';
-    const artifactFlags='?exists ?found '+origins, originKeys=scalarFields(origins).map(([key])=>key);
-    const artifacts=types ? [...enums.artifact,...types.artifact] : enums.artifact;
-    const artBase=requireGlobal('artiexist');
-    for(const art of artifacts) {
-        const info=row('struct arti_info',artBase,art.cIndex);
-        const wire=writing?progress.artifacts[art.key]:(progress.artifacts[art.key]={});
-        if (writing && originKeys.filter(key=>wire[key]).length>1) throw Error('Conflicting Livesnap artifact origins for '+art.key);
-        scalars(info,wire,artifactFlags,writing);
-    }
-    const discovery=views.array('short',requireGlobal('artidisco'),artifacts.length);
-    if(writing && !distinct(progress.artifactDiscoveryOrder??[])) invalidState('artifact discovery order');
-    transferSlots(writing,discovery,progress,'artifactDiscoveryOrder',
-        key=>typeIndex(env,'artifact',key), id=>typeKey(env,'artifact',id));
-    const killer=global.svk.killer, formats=defs.delayedKiller.properties.format.enum;
-    function transferKiller(raw, entry, key) {
+    transferDiscoveries(knowledge.objectDiscoveries, svd.disco, writing);
+    transferVitality(env, svm.mvitals, progress, knowledge, writing);
+
+    const artifacts = types ? [...enums.artifact, ...types.artifact] : enums.artifact;
+    const artiexist = requireGlobal('artiexist');
+    for (const art of artifacts)
+        record(row('struct arti_info', artiexist, art.cIndex), progress.artifacts[art.key] ??= {}, artifactFields, writing);
+    slots(writing, views.array('short', requireGlobal('artidisco'), artifacts.length), progress, 'artifactDiscoveryOrder',
+        key => typeIndex(env, 'artifact', key), id => typeKey(env, 'artifact', id));
+
+    // svk.killer: the immediate killer, then the delayed killers by property.
+    const killer = global.svk.killer, formats = defs.delayedKiller.properties.format.enum;
+    function transferKiller(raw, entry) {
         if (writing) {
-            const bytes=saved.extensions?.[snap.killerBytes]?.[key];
-            writeCString(memory,raw.name,encodeNativeText(entry?.name??'',bytes));
-            raw.format=formats.indexOf(entry?.format??formats[0]);
-        } else return {name:portableName(snap.killerBytes,key,text(raw.name)),format:formats[raw.format]};
+            memory.writeString(raw.name.address, encodeNativeText(entry?.name ?? ''));
+            raw.format = formats.indexOf(entry?.format ?? formats[0]);
+        } else return {name:decodeNativeText(text(raw.name)), format:formats[raw.format]};
     }
-    if (writing) transferKiller(killer,progress.immediateKiller,'immediate');
-    else if (killer.name[0]) progress.immediateKiller=transferKiller(killer,undefined,'immediate');
-    transferList(env,writing,killer,'next','struct kinfo',progress,'delayedKillers',(raw,entry,index)=>{
+    if (writing) transferKiller(killer, progress.immediateKiller);
+    else if (killer.name[0]) progress.immediateKiller = transferKiller(killer);
+    transferList(env, writing, killer, 'next', 'struct kinfo', progress, 'delayedKillers', (raw, entry) => {
         if (writing) {
-            transferKiller(raw,entry,index);
-            raw.id=enumIndex('property',entry.property);
-        } else Object.assign(entry,transferKiller(raw,null,index),{property:enumKey('property',raw.id)});
+            transferKiller(raw, entry);
+            raw.id = enumIndex('property', entry.property);
+        } else Object.assign(entry, transferKiller(raw), {property:enumKey('property', raw.id)});
     });
 
-    const oracles=global.svo, oracleState=global.go;
-    const oracleCount=writing?(progress.remainingOracles?.length??0):Number(oracles.oracle_cnt);
-    if (oracleCount && (writing || oracleState.oracle_flg>=0)) {
-        const lines=new TextDecoder().decode(env.filesystem.readFile('/nethack/oracles')).split('\n');
-        const offsets=lines.slice(2,2+Number(lines[1])).map(line=>BigInt(parseInt(line,16)));
-        const keys=offsets.map((_,i)=>i?'oracle '+i:'scornful oracle');
+    // Remaining oracle consultations: offsets into dat/oracles, named by position.
+    const oracles = global.svo, oracleState = global.go;
+    const oracleCount = writing ? (progress.remainingOracles?.length ?? 0) : Number(oracles.oracle_cnt);
+    if (oracleCount && (writing || oracleState.oracle_flg >= 0)) {
+        const lines = new TextDecoder().decode(env.filesystem.readFile('/nethack/oracles')).split('\n');
+        const offsets = lines.slice(2, 2 + Number(lines[1])).map(line => BigInt(parseInt(line, 16)));
+        const keys = offsets.map((_, i) => i ? 'oracle ' + i : 'scornful oracle');
         if (writing) {
-            oracles.oracle_loc=memory.calloc(oracleCount,8);
-            oracles.oracle_cnt=oracleCount;
-            oracleState.oracle_flg=1;
+            oracles.oracle_loc = memory.calloc(oracleCount, 8);
+            oracles.oracle_cnt = oracleCount;
+            oracleState.oracle_flg = 1;
         }
-        const slots=views.array('unsigned long',Number(oracles.oracle_loc),oracleCount);
-        transferSlots(writing,slots,progress,'remainingOracles',
-            key=>offsets[keys.indexOf(key)]??invalidState('oracle'),
-            offset=>keys[offsets.indexOf(offset)]??invalidState('oracle offset'));
-    } else if (writing) {
-        oracles.oracle_loc=oracles.oracle_cnt=oracleState.oracle_flg=0;
-    }
-    const q=global.svq.quest_status;
-    scalars(q,progress.quest,questFields + ` readinessRejections:not_ready goalVisits:made_goal
-        leaderGender:ldrgend:gender nemesisGender:nemgend:gender deityGender:godgend:gender`,writing);
-    if(writing) q.leader_m_id=Number(progress.quest.leader?.split(':')[1]??0);
-    else if(q.leader_m_id)progress.quest.leader='monster:'+q.leader_m_id;
-    const tune=global.svt.tune;
-    if(writing)storeText(tune,progress.castleTune); else progress.castleTune=text(tune);
-    const gf=global.gf, preferred=text(global.svp.pl_fruit), configured=env.configuredFruit;
-    const launchNames=new Map();
-    if(writing){
-        for(let p=gf.ffruit;p;p=p.nextf)launchNames.set(p.fid,text(p.fname));
-    }else portableName(snap.fruitBytes,'preferred',preferred,configured?.bytes);
-    transferList(env,writing,gf,'ffruit','struct fruit',overlays,'fruits',(p,fruit)=>{
-        if(writing){
-            p.fid=Number(fruit.id.slice(6));
-            const original=fruit.id===saved.commandContext.currentFruit?preferred:launchNames.get(p.fid);
-            writeCString(memory,p.fname,fruitSpelling(fruit.name,original,saved.extensions?.[snap.fruitBytes]?.[fruit.id]),'fruit name bytes');
-        }else{
-            const id=fruit.id='fruit:'+p.fid;
-            const original=p.fid===global.svc.context.current_fruit ? preferred : id===configured?.id ? configured.bytes : undefined;
-            fruit.name=portableName(snap.fruitBytes,id,text(p.fname),original);
-        }
-    },'nextf');
-    const topology = svd.dungeon_topology;
-    const count = global.svn;
-    const dungeonFields=`entryLevelNumber:entry_lev reachedLevelNumber:dunlev_ureached levelCount:num_dunlevs
-        ledgerStart depthStart`;
-    const dungeonFlags='?hellish ?mazeLike ?rogueLike ?unconnected';
-    const names = env.dungeonKeys ?? [];
-    if(writing) count.n_dgns=names.length;
-    for(let i=0;i<count.n_dgns;i++){
-        const d=svd.dungeons[i], wire=writing ? dungeon.dungeons[names[i]] : {};
-        scalars(d,wire,dungeonFields,writing); scalars(d.flags,wire,dungeonFlags+' alignment:align:alignmentMask',writing);
-        for(const [key,field] of [['displayName','dname'],['prototype','proto'],['fillLevel','fill_lvl'],['themedRooms','themerms']]){
-            if(writing)storeText(d[field],wire[key]); else wire[key]=decodeNativeText(text(d[field]));
-        }
-        if(writing)d.boneid=bonesByte(wire.bonesKey); else wire.bonesKey=readChar(d.boneid);
-        if(!writing){
-            if(!env.dungeonKeys)names.push(wire.displayName);
-            dungeon.dungeons[names[i]]=wire;
-        }
-        const themes=global.gl.luathemes[i];
-        if(themes) {
-            const align=env.peekLuaGlobal(themes,'align');
-            if(!align?.rawset)invalidState('themed room alignment table');
-            const names={law:'lawful',neutral:'neutral',chaos:'chaotic'};
-            if(writing){
-                wire.themedRoomsAlignmentOrder.forEach((name,k)=>{
-                    align.rawset(BigInt(k+1),Object.keys(names).find(word=>names[word]===name));
-                });
-            }else{
-                wire.themedRoomsAlignmentOrder=[1n,2n,3n].map(index=>names[align.values.get(index)]);
-            }
-        }
-    }
-    // Imports need addresses before assigning anchors. Exports need the complete overview.
-    function transferLedgers(){
-        const current=writing ? world.hero.level : levelId(env);
-        const generated=dungeon.generatedLevels, info=global.svl.level_info;
-        for(const [i,name] of names.entries()){
-            const {ledgerStart,levelCount,depthStart}=dungeon.dungeons[name];
-            for(let n=1;n<=levelCount;n++){
-                const ledger=ledgerStart+n, id='level:'+ledger, item=info[ledger];
-                if(writing){
-                    const level=generated[id];
-                    env.levelAddresses.set(id,[i,n]);
-                    item.flags=(level?.visited?1:0)|(level?.partExists && id!==current?4:0);
-                }else if(item.flags&5 || id===current || knowledge.levelOverview[id]){
-                    const wire=generated[id]={level:id,address:{levelId:id,ledger,dungeon:name,depth:depthStart+n-1}};
-                    if(item.flags&1)wire.visited=true;
-                    if(item.flags&4 || id===current)wire.partExists=true;
-                    const note=knowledge.levelOverview[id]?.customName;
-                    if(note!=null)wire.annotation=note;
-                }
-            }
-        }
-    }
-    if(writing){
-        env.levelAddresses=new Map();
-        transferLedgers();
-    }else dungeon.mainDungeon=names[0];
-    for(const name of ['tower','mines','sokoban','quest','tutorial']){
-        if(writing){
-            const index=names.indexOf(dungeon[name+'Dungeon']);
-            if(index<0)invalidState(name+' dungeon');
-            topology['d_'+name+'_dnum']=index;
-        }
-        else dungeon[name+'Dungeon']=names[topology['d_'+name+'_dnum']];
-    }
-    const anchors=`oracle bigRoom:bigroom rogueLevel:rogue medusa castle:stronghold valley
-        wizardTower1:wiz1 wizardTower2:wiz2 wizardTower3:wiz3 juiblex orcus baalzebub asmodeus
-        fakeWizardPortal:portal sanctum earthPlane:earth waterPlane:water firePlane:fire airPlane:air
-        astralPlane:astral questHome:qstart questLocate:qlocate questGoal:nemesis knox minesEnd:mineend sokobanEnd:sokoend`;
-    for(const [key,field] of scalarFields(anchors))
-        transferLevel(env,topology['d_'+field+'_level'],dungeon.levelAnchors,key,writing);
-    const inv=global.svi.inv_pos;
-    if(writing)[inv.x,inv.y]=dungeon.invocationPosition??[0,0];
-    else if(inv.x||inv.y)dungeon.invocationPosition=[inv.x,inv.y];
-    // Initialize mkmaze's file statics before installing the saved traversal bit.
-    if(writing)env.invoke('is_exclusion_zone', 0,-1,-1);
-    const bubble=requireGlobal('mkmaze.up');
-    if(writing)memory.HEAPU8[bubble]=Number(dungeon.planeBubbleTraversal==='forward');
-    else dungeon.planeBubbleTraversal=memory.HEAPU8[bubble]?'forward':'reverse';
+        slots(writing, views.array('unsigned long', Number(oracles.oracle_loc), oracleCount), progress, 'remainingOracles',
+            key => offsets[keys.indexOf(key)], offset => keys[offsets.indexOf(offset)]);
+    } else if (writing) oracles.oracle_loc = oracles.oracle_cnt = oracleState.oracle_flg = 0;
 
-    function chain(group,field,type,ids,transfer){
-        if(writing)group[field]=writeList(views,type,ids,transfer);
-        else {
-            let index=0;
-            for(let item=group[field];item;item=item.next)transfer(item,++index);
-        }
-    }
-    const branchTypes=defs.branchRecord.properties.type.enum;
-    const branchPointers=new Map();
-    chain(global.svb,'branches','struct branch',dungeon.branchOrder,(b,index)=>{
-        const id=writing?index:'branch:'+b.id;
-        branchPointers.set(id,b);
-        const wire=writing?dungeon.branches[id]:{id};
-        if(writing){b.id=Number(id.slice(7));b.type=branchTypes.indexOf(wire.type);b.end1_up=Number(wire.endOrientation==='endpoint A upward');}
-        else {wire.type=branchTypes[b.type];wire.endOrientation=b.end1_up?'endpoint A upward':'endpoint B upward';}
-        for(const [key,loc] of [['endpointA',b.end1],['endpointB',b.end2]]){
-            if(writing){
-                if(wire[key].kind==='unplaced'){
-                    loc.dnum=names.length;loc.dlevel=0;
-                    // Floating Knox keeps its original main-dungeon level for named level teleport.
-                    if(key==='endpointA' && wire.endpointB.kind==='level' && wire.endpointB.level===dungeon.levelAnchors.knox){
-                        const knox=topology.d_knox_level;
-                        loc.dlevel=svd.dungeons[knox.dnum].depth_start+knox.dlevel-svd.dungeons[0].depth_start;
-                    }
-                }
-                else transferLevel(env,loc,wire[key],'level',true);
-            }else wire[key]=loc.dnum>=names.length?{kind:'unplaced'}:{kind:'level',level:levelId(env,loc)};
-        }
-        if(!writing){dungeon.branches[id]=wire;dungeon.branchOrder.push(id);}
-    });
-    const installed=env.extensions?.installed;
-    chain(global.svs,'sp_levchn','struct s_level',dungeon.specialLevelOrder,(level,index)=>{
-        const id=writing?index:'special:'+index;
-        const wire=writing?dungeon.specialLevels[id]:{flags:{}};
-        transferLevel(env,level.dlevel,wire,'level',writing);
-        if(writing){
-            let key=wire.key;
-            if(key.length===15 && level.dlevel.dnum===topology.d_sokoban_dnum && installed?.levelPrototypes.size){
-                // Older exports truncated long IDs at 15 bytes. The branch depth disambiguates shared prefixes.
-                for(const def of installed.definitions.values()){
-                    const declared=def.levels[def.levels.length-level.dlevel.dlevel]?.id;
-                    if(declared?.startsWith(key))key=declared;
-                }
-            }
-            storeText(level.proto,installed?.levelPrototypes.get(key) ?? key);
-            level.boneid=bonesByte(wire.bonesKey);level.rndlevs=wire.variantCount;
-        }
-        else {
-            const proto=decodeNativeText(text(level.proto));
-            wire.key=installed?.builders.get(proto+'.lua')?.level.id ?? proto;
-            wire.bonesKey=readChar(level.boneid);wire.variantCount=level.rndlevs;
-        }
-        scalars(level.flags,wire.flags,'?town '+dungeonFlags,writing);
-        scalars(level.flags,wire,'alignment:align:alignmentMask',writing);
-        if(!writing){dungeon.specialLevels[id]=wire;dungeon.specialLevelOrder.push(id);}
-    });
+    const quest = global.svq.quest_status;
+    record(quest, progress.quest, questFields, writing);
+    if (writing) quest.leader_m_id = Number(progress.quest.leader?.split(':')[1] ?? 0);
+    else if (quest.leader_m_id) progress.quest.leader = 'monster:' + quest.leader_m_id;
+    if (writing) storeText(global.svt.tune, progress.castleTune);
+    else progress.castleTune = text(global.svt.tune);
 
-    const overviewOrder=Object.keys(knowledge.levelOverview ?? {}).sort((a,b)=>Number(a.slice(6))-Number(b.slice(6)));
-    chain(svm,'mapseenchn','struct mapseen',overviewOrder,(item,index)=>{
-        const id=writing?index:levelId(env,item.lev);
-        const wire=writing?knowledge.levelOverview[id]:{level:id,features:{},flags:{}};
-        scalars(item.feat,wire.features,overviewFields,writing);scalars(item.flags,wire.flags,memoryFlags,writing);
-        const altar=[null,'chaotic','neutral','lawful'];
-        transferCemetery(env,writing,item,'final_resting_place',wire,'finalRestingPlaces',saved?.extensions??extensions,id);
-        if(writing){
-            transferLevel(env,item.lev,wire,'level',true);
-            item.br=branchPointers.get(wire.knownBranch)??0;
-        }else if(item.br)wire.knownBranch='branch:'+item.br.id;
-        transferName(item,'custom',wire,'customName',snap.annotationBytes,id);
-        if(writing){
-            item.custom_lth=item.custom ? memory.strlen(Number(item.custom)) : 0;
-            item.feat.msalign=altar.indexOf(wire.features.altarAlignment??null);
-            item.feat.shoptype=wire.features.shopType==='untended'?13:wire.features.shopType?enumIndex('roomType',wire.features.shopType):0;
-            for(const room of wire.rooms??[]){
-                const slot=roomIndex(room.room,item.msrooms.length,'overview room slot');
-                scalars(item.msrooms[slot],room,'?seen ?untended',true);
-            }
+    // A fruit named at launch keeps its option bytes, even when they are truncated UTF-8.
+    const gf = global.gf, preferred = text(global.svp.pl_fruit), launchNames = new Map();
+    if (writing) for (let p = gf.ffruit; p; p = p.nextf) launchNames.set(p.fid, text(p.fname));
+    transferList(env, writing, gf, 'ffruit', 'struct fruit', overlays, 'fruits', (p, fruit) => {
+        if (writing) {
+            p.fid = Number(fruit.id.slice(6));
+            const original = fruit.id === saved.commandContext.currentFruit ? preferred : launchNames.get(p.fid);
+            memory.writeString(p.fname.address, nativeSpelling(fruit.name, original));
         } else {
-            if(item.feat.msalign)wire.features.altarAlignment=altar[item.feat.msalign];
-            if(item.feat.shoptype)wire.features.shopType=item.feat.shoptype===13?'untended':enumKey('roomType',item.feat.shoptype);
-            for(let i=0;i<item.msrooms.length;i++)if(item.msrooms[i].seen||item.msrooms[i].untended){
-                const room={room:'room:'+i};scalars(item.msrooms[i],room,'?seen ?untended',false);(wire.rooms??=[]).push(room);
+            fruit.id = 'fruit:' + p.fid;
+            fruit.name = decodeNativeText(text(p.fname));
+        }
+    }, 'nextf');
+
+    // svd.dungeons, keyed on the wire by dungeon name.
+    const topology = svd.dungeon_topology, count = global.svn;
+    const names = env.dungeonKeys ?? [];
+    if (writing) count.n_dgns = names.length;
+    for (let i = 0; i < count.n_dgns; i++) {
+        const d = svd.dungeons[i], wire = writing ? dungeon.dungeons[names[i]] : {};
+        record(d, wire, dungeonFields, writing);
+        record(d.flags, wire, {flags:levelFlags, ...alignmentMask}, writing);
+        for (const [key, field] of [['displayName', 'dname'], ['prototype', 'proto'], ['fillLevel', 'fill_lvl'], ['themedRooms', 'themerms']]) {
+            if (writing) storeText(d[field], wire[key]);
+            else wire[key] = decodeNativeText(text(d[field]));
+        }
+        if (writing) d.boneid = wire.bonesKey.charCodeAt(0) || 0;
+        else {
+            wire.bonesKey = readChar(d.boneid);
+            if (!env.dungeonKeys) names.push(wire.displayName);
+            dungeon.dungeons[names[i]] = wire;
+        }
+        // The themed-room Lua table gives the order in which alignments are tried.
+        const themes = global.gl.luathemes[i];
+        if (themes) {
+            const align = env.peekLuaGlobal(themes, 'align');
+            const words = {law:'lawful', neutral:'neutral', chaos:'chaotic'};
+            if (writing) wire.themedRoomsAlignmentOrder.forEach((name, k) =>
+                align.rawset(BigInt(k + 1), Object.keys(words).find(word => words[word] === name)));
+            else wire.themedRoomsAlignmentOrder = [1n, 2n, 3n].map(index => words[align.values.get(index)]);
+        }
+    }
+    // level_info flags: LFILE_EXISTS 4, VISITED 1. Imports need addresses before
+    // assigning anchors. Exports need the complete overview.
+    function transferLedgers() {
+        const current = writing ? world.hero.level : levelId(env);
+        const generated = dungeon.generatedLevels, info = global.svl.level_info;
+        for (const [i, name] of names.entries()) {
+            const {ledgerStart, levelCount, depthStart} = dungeon.dungeons[name];
+            for (let n = 1; n <= levelCount; n++) {
+                const ledger = ledgerStart + n, id = 'level:' + ledger, item = info[ledger];
+                if (writing) {
+                    const level = generated[id];
+                    env.levelAddresses.set(id, [i, n]);
+                    item.flags = (level?.visited ? 1 : 0) | (level?.partExists && id !== current ? 4 : 0);
+                } else if (item.flags & 5 || id === current || knowledge.levelOverview[id]) {
+                    const wire = generated[id] = {level:id, address:{levelId:id, ledger, dungeon:name, depth:depthStart + n - 1}};
+                    if (item.flags & 1) wire.visited = true;
+                    if (item.flags & 4 || id === current) wire.partExists = true;
+                    const note = knowledge.levelOverview[id]?.customName;
+                    if (note != null) wire.annotation = note;
+                }
             }
-            knowledge.levelOverview[id]=wire;
+        }
+    }
+    if (writing) {
+        env.levelAddresses = new Map();
+        transferLedgers();
+    } else dungeon.mainDungeon = names[0];
+    for (const name of ['tower', 'mines', 'sokoban', 'quest', 'tutorial']) {
+        if (writing) topology['d_' + name + '_dnum'] = names.indexOf(dungeon[name + 'Dungeon']);
+        else dungeon[name + 'Dungeon'] = names[topology['d_' + name + '_dnum']];
+    }
+    for (const [key, field] of Object.entries(levelAnchors))
+        transferLevel(env, topology['d_' + field + '_level'], dungeon.levelAnchors, key, writing);
+    const inv = global.svi.inv_pos;
+    if (writing) [inv.x, inv.y] = dungeon.invocationPosition ?? [0, 0];
+    else if (inv.x || inv.y) dungeon.invocationPosition = [inv.x, inv.y];
+    // Initialize mkmaze's file statics before installing the saved traversal bit.
+    if (writing) env.invoke('is_exclusion_zone', 0, -1, -1);
+    const bubble = requireGlobal('mkmaze.up');
+    if (writing) memory.HEAPU8[bubble] = Number(dungeon.planeBubbleTraversal === 'forward');
+    else dungeon.planeBubbleTraversal = memory.HEAPU8[bubble] ? 'forward' : 'reverse';
+
+    // Native linked lists in wire order. Export numbers the items from one.
+    function chain(group, field, type, ids, transfer) {
+        if (writing) group[field] = writeList(views, type, ids, transfer);
+        else {
+            let index = 0;
+            for (let item = group[field]; item; item = item.next) transfer(item, ++index);
+        }
+    }
+    const branchTypes = defs.branchRecord.properties.type.enum;
+    const branchPointers = new Map();
+    chain(global.svb, 'branches', 'struct branch', dungeon.branchOrder, (b, index) => {
+        const id = writing ? index : 'branch:' + b.id;
+        branchPointers.set(id, b);
+        const wire = writing ? dungeon.branches[id] : {id};
+        if (writing) {
+            b.id = Number(id.slice(7));
+            b.type = branchTypes.indexOf(wire.type);
+            b.end1_up = Number(wire.endOrientation === 'endpoint A upward');
+        } else {
+            wire.type = branchTypes[b.type];
+            wire.endOrientation = b.end1_up ? 'endpoint A upward' : 'endpoint B upward';
+        }
+        for (const [key, loc] of [['endpointA', b.end1], ['endpointB', b.end2]]) {
+            if (!writing) wire[key] = loc.dnum >= names.length ? {kind:'unplaced'} : {kind:'level', level:levelId(env, loc)};
+            else if (wire[key].kind !== 'unplaced') transferLevel(env, loc, wire[key], 'level', true);
+            else {
+                loc.dnum = names.length;
+                loc.dlevel = 0;
+                // Floating Knox keeps its original main-dungeon level for named level teleport.
+                if (key === 'endpointA' && wire.endpointB.kind === 'level' && wire.endpointB.level === dungeon.levelAnchors.knox) {
+                    const knox = topology.d_knox_level;
+                    loc.dlevel = svd.dungeons[knox.dnum].depth_start + knox.dlevel - svd.dungeons[0].depth_start;
+                }
+            }
+        }
+        if (!writing) {
+            dungeon.branches[id] = wire;
+            dungeon.branchOrder.push(id);
         }
     });
-    if(!writing)transferLedgers();
+    const installed = env.extensions?.installed;
+    chain(global.svs, 'sp_levchn', 'struct s_level', dungeon.specialLevelOrder, (level, index) => {
+        const id = writing ? index : 'special:' + index;
+        const wire = writing ? dungeon.specialLevels[id] : {flags:{}};
+        transferLevel(env, level.dlevel, wire, 'level', writing);
+        if (writing) {
+            let key = wire.key;
+            if (key.length === 15 && level.dlevel.dnum === topology.d_sokoban_dnum && installed?.levelPrototypes.size) {
+                // Older exports truncated long IDs at 15 bytes. The branch depth disambiguates shared prefixes.
+                for (const def of installed.definitions.values()) {
+                    const declared = def.levels[def.levels.length - level.dlevel.dlevel]?.id;
+                    if (declared?.startsWith(key)) key = declared;
+                }
+            }
+            storeText(level.proto, installed?.levelPrototypes.get(key) ?? key);
+            level.boneid = wire.bonesKey.charCodeAt(0) || 0;
+            level.rndlevs = wire.variantCount;
+        } else {
+            const proto = decodeNativeText(text(level.proto));
+            wire.key = installed?.builders.get(proto + '.lua')?.level.id ?? proto;
+            wire.bonesKey = readChar(level.boneid);
+            wire.variantCount = level.rndlevs;
+        }
+        record(level.flags, wire.flags, {flags: {town:'town', ...levelFlags}}, writing);
+        record(level.flags, wire, alignmentMask, writing);
+        if (!writing) {
+            dungeon.specialLevels[id] = wire;
+            dungeon.specialLevelOrder.push(id);
+        }
+    });
+
+    // svm.mapseenchn, in ledger order.
+    const overviewOrder = Object.keys(knowledge.levelOverview ?? {}).sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)));
+    const altarAlignments = [null, 'chaotic', 'neutral', 'lawful'];
+    chain(svm, 'mapseenchn', 'struct mapseen', overviewOrder, (item, index) => {
+        const id = writing ? index : levelId(env, item.lev);
+        const wire = writing ? knowledge.levelOverview[id] : {level:id, features:{}, flags:{}};
+        record(item.feat, wire.features, overviewFields, writing);
+        record(item.flags, wire.flags, memoryFlags, writing);
+        transferCemetery(env, writing, item, 'final_resting_place', wire, 'finalRestingPlaces', saved?.extensions ?? {}, id);
+        if (writing) {
+            transferLevel(env, item.lev, wire, 'level', true);
+            item.br = branchPointers.get(wire.knownBranch) ?? 0;
+        } else if (item.br) wire.knownBranch = 'branch:' + item.br.id;
+        transferName(item, 'custom', wire, 'customName');
+        // shoptype 13 is an untended shop.
+        if (writing) {
+            item.custom_lth = item.custom ? memory.strlen(Number(item.custom)) : 0;
+            item.feat.msalign = altarAlignments.indexOf(wire.features.altarAlignment ?? null);
+            item.feat.shoptype = wire.features.shopType === 'untended' ? 13 : wire.features.shopType ? enumIndex('roomType', wire.features.shopType) : 0;
+            for (const room of wire.rooms ?? []) record(item.msrooms[Number(room.room.slice(5))], room, roomMemoryFields, true);
+        } else {
+            if (item.feat.msalign) wire.features.altarAlignment = altarAlignments[item.feat.msalign];
+            if (item.feat.shoptype) wire.features.shopType = item.feat.shoptype === 13 ? 'untended' : enumKey('roomType', item.feat.shoptype);
+            for (let i = 0; i < item.msrooms.length; i++) if (item.msrooms[i].seen || item.msrooms[i].untended) {
+                const room = {room:'room:' + i};
+                record(item.msrooms[i], room, roomMemoryFields, false);
+                (wire.rooms ??= []).push(room);
+            }
+            knowledge.levelOverview[id] = wire;
+        }
+    });
+    if (!writing) transferLedgers();
     return world;
 }
 
-// Player flags use alignment indices, unlike the signed alignment values on the hero.
-const pets = new Map([['kitten','c'],['little dog','d'],['pony','h']]);
-export function transferPlayer(env,G,saved) {
-    const flags=G.flags, ident=G.svp, pet=G.gp, p=saved?.player ?? {};
-    scalars(flags,p,'role:initrole:role race:initrace:race gender:female:gender initialGender:initgend:gender',saved);
-    if(saved){
-        flags.initalign=enums.alignment.find(a=>a.key===p.alignment).cIndex;
-        flags.pantheon=enumIndex('pantheon',saved.gameplayFlags.selectedPantheon);
-        flags.moonphase=env.invoke('phase_of_the_moon');
-        flags.friday13=env.invoke('friday_13th');
-    } else p.alignment=enums.alignment.find(a=>a.cIndex===flags.initalign).key;
-    function name(key,target,raw){
-        const original=env.memory.readString(target.address);
-        if(!saved){ p[key]=decodeNativeText(original); return; }
-        if(p[key].includes('\0')) invalid('player identity string contains NUL');
-        // Preserve truncated UTF-8 from startup unless the save supplies a different spelling.
-        const bytes=fruitSpelling(p[key],original,raw,invalid);
-        if(bytes!==original) writeCString(env.memory,target,bytes);
+// The PlayerIdentity record. Player flags use alignment indices, unlike the
+// signed alignment values on the hero.
+const pets = new Map([['kitten', 'c'], ['little dog', 'd'], ['pony', 'h']]);
+const playerFields = {choices: {role:['initrole', 'role'], race:['initrace', 'race'], gender:['female', 'gender'], initialGender:['initgend', 'gender']}};
+export function transferPlayer(env, G, saved) {
+    const flags = G.flags, ident = G.svp, pet = G.gp, p = saved?.player ?? {};
+    record(flags, p, playerFields, saved);
+    if (saved) {
+        flags.initalign = enums.alignment.find(a => a.key === p.alignment).cIndex;
+        flags.pantheon = enumIndex('pantheon', saved.gameplayFlags.selectedPantheon);
+        flags.moonphase = env.invoke('phase_of_the_moon');
+        flags.friday13 = env.invoke('friday_13th');
+    } else p.alignment = enums.alignment.find(a => a.cIndex === flags.initalign).key;
+    // Startup bytes survive when they decode to the saved name, even as truncated UTF-8.
+    function name(key, target) {
+        const original = env.memory.readString(target.address);
+        if (!saved) p[key] = decodeNativeText(original);
+        else {
+            const bytes = nativeSpelling(p[key], original);
+            if (bytes !== original) env.memory.writeString(target.address, bytes);
+        }
     }
-    name('name',ident.plname);
-    name('fruitName',ident.pl_fruit,saved?.extensions?.[snap.fruitBytes]?.preferred);
-    name('dogName',G.gd.dogname);
-    name('catName',G.gc.catname);
-    name('horseName',G.gh.horsename);
-    if(saved){
+    name('name', ident.plname);
+    name('fruitName', ident.pl_fruit);
+    name('dogName', G.gd.dogname);
+    name('catName', G.gc.catname);
+    name('horseName', G.gh.horsename);
+    if (saved) {
         // Monster names on every level can refer back to the starting pet.
-        const {startingPet,startingPetSpecies}=saved.commandContext;
-        G.svc.context.startingpet_mid=entityNumber(startingPet,'monster');
-        G.svc.context.startingpet_typ=startingPetSpecies?typeIndex(env,'monster',startingPetSpecies):-1;
-        const {leaderGender,nemesisGender}=saved.progress.quest;
-        env.invoke('role_init', {leader:enumIndex('gender',leaderGender),nemesis:enumIndex('gender',nemesisGender)});
+        const {startingPet, startingPetSpecies} = saved.commandContext;
+        G.svc.context.startingpet_mid = entityNumber(startingPet, 'monster');
+        G.svc.context.startingpet_typ = startingPetSpecies ? typeIndex(env, 'monster', startingPetSpecies) : -1;
+        const {leaderGender, nemesisGender} = saved.progress.quest;
+        env.invoke('role_init', {leader:enumIndex('gender', leaderGender), nemesis:enumIndex('gender', nemesisGender)});
         env.invoke('hack_artifacts');
     }
-    name('characterCode',ident.pl_character);
-    if(!saved){
-        for(const [key,code] of pets) if(code.charCodeAt(0)===pet.preferred_pet) p.preferredPet=key;
-    } else if(p.preferredPet) pet.preferred_pet=pets.get(p.preferredPet)?.charCodeAt(0) ?? invalid('preferred pet');
-    else if(pet.preferred_pet!=='n'.charCodeAt(0)) pet.preferred_pet=0;
+    name('characterCode', ident.pl_character);
+    if (!saved) {
+        for (const [key, code] of pets) if (code.charCodeAt(0) === pet.preferred_pet) p.preferredPet = key;
+    } else if (p.preferredPet) pet.preferred_pet = pets.get(p.preferredPet).charCodeAt(0);
+    else if (pet.preferred_pet !== 'n'.charCodeAt(0)) pet.preferred_pet = 0;
     return p;
 }

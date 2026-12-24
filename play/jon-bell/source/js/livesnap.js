@@ -1,26 +1,19 @@
-import {
-    encode, decode, members, linkList, enums, registry, int64, nativeText, optionalText, ledgerLevel, dungeonName, point,
-    chain, objChain, monChain, monsterRef, entityId, objectType, objectSlot, objectKey, monsterKey, artifactKey, moduleKey,
-    terrain, vocabulary, mapEntries, idNum, refPart, cellXY, pick, definedFields, jsonEqual, forEachCell,
-} from './livesnap_codecs.js';
+import * as C from './livesnap_codecs.js';
 import { HERO } from './livesnap_hero.js';
 import { object } from './livesnap_objects.js';
 import { MONSTER, MONSTER_SHELL, levelAddress, restoreMonster } from './livesnap_monsters.js';
 import {
     ARTIFACT, BRANCH, DUNGEON, DUNGEON_NUMBERS, ENGRAVING, HERO_TRACK, KILLER, LEVEL_ANCHORS, LEVEL_FLAGS, LEVEL_MEMORY,
-    LEVEL_MEMORY_FLAGS, MONSTER_VITALITY, OBJECT_KNOWLEDGE, QUEST, ROOM, SPECIAL_LEVEL, TIMER, TRAP, TRAP_SHELL, ZAP_DIRECTIONS,
-    arrivalAreas, cemetery, delayedKillers, exclusions, fruits, glyph, lightSource, mapCell, objectDirection, region, shopDamage,
-    stairs as stairChain, waterLevel,
+    LEVEL_MEMORY_FLAGS, MONSTER_VITALITY, QUEST, SPECIAL_LEVEL, TIMER, TRAP, TRAP_SHELL, ZAP_DIRECTIONS,
+    arrivalAreas, cemetery, delayedKillers, exclusions, fruits, glyph, lightSource, mapCell, objectDirection,
+    objectTypeKnowledge, region, levelRoom, shopDamage, stairs as stairChain, waterLevel,
 } from './livesnap_map_levels.js';
 import { Commands, EXTCMDLIST, GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME, compileRulePattern, txt2key } from './livesnap_options.js';
 import { COMMAND_CONTEXT, PENDING_TOPLINE_MOVE, resumableCommandWork } from './livesnap_command_context.js';
-import { DISPLAY_OPTIONS, MAP_WINDOW } from './livesnap_presentation.js';
+import { DISPLAY_OPTIONS, MAP_WINDOW, symbolNames } from './livesnap_presentation.js';
 import { MODULES, COLUMN_DEFAULTS, bundleDefaults } from './livesnap_defaults.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
-import {
-    TTY_EXTENSION, presentationDocument, redrawWithoutLearning, restoreSplitText, restorePrivateTty, paintWithoutTerrainAnnouncements,
-    drawGlyph, showStatusTime, preserveNativeText,
-} from './livesnap_tty.js';
+import * as Tty from './livesnap_tty.js';
 import { NH, game, ext, types, idsOf as ids } from './runtime.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
@@ -37,17 +30,18 @@ import { oracle_keys } from './rumors.js';
 import * as Lua from './nhlua.js';
 import { OC_DESCR } from './oc_descr_data.js';
 import { OC_DIR, MKOBJ_OC_CLASS, MKOBJ_OC_COLOR, MKOBJ_OC_OPROP } from './nhlobj.js';
-import { bubbles_up as planeBubbleTraversalIsForward } from './mkmaze.js';
+import { bubbles_up } from './mkmaze.js';
 import { quest_text_loaded } from './nhlib.js';
 import { light_chain, lights_rest_snapshot } from './light.js';
 import * as Worm from './worm.js';
 import * as Region from './region.js';
 import * as Objects from './o_init.js';
 
+const { encode, decode, members, int64, nativeText, mapEntries, idNum } = C;
 // A settled command boundary becomes a portable bundle; Undo remains owned by the session.
-const RULESET = registry.ruleset;
+const RULESET = C.registry.ruleset;
 const SESSION_FORMAT = 'mazes-phase2-session-3';
-const portableConfigKeysWithoutHistoryLimit = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
+const CONFIG_KEYS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
 const MAP_DESCRIPTIONS = 'ai.mazesofmenace.phase2.map-descriptions.v1';
 
 // Export owns entities first, writes parts in traversal order, then omits wire defaults.
@@ -62,11 +56,10 @@ export function exportPortableSave(config, topline) {
     // FIELDS.md 2.1: manifest.levels MUST be sorted lexicographically by levelId
     // ("level:10" before "level:2"), distinct from the numeric batch order above.
     levels.sort((a, entry) => a.levelId < entry.levelId ? -1 : 1);
-    parts.presentation = presentationDocument(game.level, topline, parts.global.history, { ...ctx, part: currentLevel, wallSet: wallSet(game.u.uz) });
+    parts.presentation = Tty.presentationDocument(game.level, topline, parts.global.history, { ...ctx, part: currentLevel, wallSet: wallSet(game.u.uz) });
     const moves = int64.enc(game.moves);
-    const BUNDLE_PROFILE_CONTINUOUS = 'continuous';
     const manifest = {
-        ...header('manifest'), profile: BUNDLE_PROFILE_CONTINUOUS, ruleset: RULESET,
+        ...header('manifest'), profile: 'continuous', ruleset: RULESET,
         gameId: ctx.gameId, generation: moves,
         checkpoint: { kind: 'top-level-command-boundary', moves, inputSequence: moves, turnSequence: moves },
         currentLevel, global: partRef(parts.global), levels,
@@ -80,13 +73,13 @@ export function exportPortableSave(config, topline) {
     const record = {
         format: SESSION_FORMAT,
         config: {
-            tzOffset: 0, ...definedFields(config, portableConfigKeysWithoutHistoryLimit),
+            tzOffset: 0, ...C.definedFields(withLaunchDefaults(config), CONFIG_KEYS),
             ...ext.loaded().length && { jsModules: config.jsModules.filter(m => game.ext.enabled.includes(m.id)) },
         },
         settings: { historyEnabled: game.iflags.undo !== false },
         game: { ...header('bundle'), manifest, parts },
     };
-    preserveNativeText(record.game);
+    Tty.preserveNativeText(record.game);
     record.game = bundleDefaults(record.game, 'omit');
     return record;
 }
@@ -106,10 +99,10 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
     validatePortableSettings(record, config, global, presentation, refuse);
 }
 
+const withLaunchDefaults = config => ({ ...config, tzOffset: config?.tzOffset ?? 0, nethackrc: config?.nethackrc ?? '' });
 function validateLaunchConfig(record, config, refuse) {
-    const withDefaultTzOffset = config => ({ ...config, tzOffset: config?.tzOffset ?? 0 });
-    const launchConfig = withDefaultTzOffset(config), savedConfig = withDefaultTzOffset(record.config);
-    for (const key of portableConfigKeysWithoutHistoryLimit) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
+    const launchConfig = withLaunchDefaults(config), savedConfig = withLaunchDefaults(record.config);
+    for (const key of CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
 }
 
 // Decode over the bootstrap game; finish RNG, recall and tty state at its first prompt.
@@ -118,9 +111,9 @@ export async function importPortableSave(record) {
     const { currentLevel, levels, gameId } = manifest;
     const { global, presentation } = parts;
     const { commandContext: commands, extensions, history, ordering } = global;
-    const savedTty = presentation?.extensions?.[TTY_EXTENSION];
+    const savedTty = presentation?.extensions?.[Tty.TTY_EXTENSION];
     // Restore byte strings before the field codecs see their Unicode values.
-    if (!savedTty) restoreSplitText(parts);
+    if (!savedTty) Tty.restoreSplitText(parts);
     for (const [path, bytes] of savedTty?.nativeText ?? []) {
         const key = path.at(-1), owner = path.slice(0, -1).reduce((value, fieldKey) => value[fieldKey], { manifest, parts });
         owner[key] = Object.assign(new String(owner[key]), { bytes });
@@ -158,10 +151,10 @@ export async function importPortableSave(record) {
         ?? [commands.monsterAlignmentCacheMove, commands.monsterAlignmentCacheSpecialLevel];
     align_shift_cache([Number(cachedOn), game._sp_levchn.find(lev => special && `level:${ledger_no(lev.dlevel)}` === special) ?? null]);
     for (const part of values(parts)) if (part.entities) restoreEntityRecords(part, ctx, parts);
-    game.migrating_mons = monChain.dec(ordering.migratingMonsters, ctx);
+    game.migrating_mons = C.monChain.dec(ordering.migratingMonsters, ctx);
     // The ordering array alone restores the follower chain. Placement marks followers on export.
-    game.mydogs = monChain.dec(ordering.followersInTransit, ctx);
-    _gm_migrating().migrating_objs = objChain.dec(ordering.migratingObjects, ctx);
+    game.mydogs = C.monChain.dec(ordering.followersInTransit, ctx);
+    _gm_migrating().migrating_objs = C.objChain.dec(ordering.migratingObjects, ctx);
     // The port reads punishment through both the global and hero worn-slot views.
     game.uball = u.uball; game.uchain = u.uchain;
     // worn.c:setworn tracks worn items with oc_oprop == 0 in u.uprops[0].extrinsic.
@@ -199,7 +192,7 @@ export async function importPortableSave(record) {
     for (const stored of views.values()) stored.level.flags.stasis_until -= stored.omoves;   // save.c:570
     clear_level_structures();
     game.gx.xstart = game.gy.ystart = 0;    // mklev.c:1555 leaves the map origin zero; nhlobj.c:424 still reads it
-    assign(game, pick(view, LEVEL_PIECES));
+    assign(game, C.pick(view, LEVEL_PIECES));
     assign(game._track, view.track);
     _engr_map.clear();
     for (const [cellIndex, engr] of view.engravings) _engr_map.set(cellIndex, engr);
@@ -246,7 +239,7 @@ export async function importPortableSave(record) {
     // the top line's and the status lines' own bookkeeping (display.js, botl.js) is still the newly built game's
     for (const key of keys(game)) if (/^_(topl|prevmsg|more|botl|bl[A-Z]|status)/.test(key)) delete game[key];
 
-    await redrawWithoutLearning(ctx, activeMons, colors, symbols, savedTty, importKnowledge);
+    await Tty.redrawWithoutLearning(ctx, activeMons, colors, symbols, savedTty, importKnowledge);
     // Supplied drawn glyphs already resolve reflections, including
     // hallucinations. Suspend live overlays through the first input paint
     // to avoid resolving the same reflection twice.
@@ -254,17 +247,17 @@ export async function importPortableSave(record) {
     if (reflections) game.ext.reflect = {};
     // Keep terrain announcements suppressed for both the saved glyphs
     // and the later restoration of the private buffer.
-    paintWithoutTerrainAnnouncements(() => restoreMapMemoryAndDrawnGlyphs(game.level, activePart.map,
+    Tty.paintWithoutTerrainAnnouncements(() => restoreMapMemoryAndDrawnGlyphs(game.level, activePart.map,
         drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) }));
     const heroCell = game.level.at(game.u.ux, game.u.uy), heroMemory = heroCell?.remembered_glyph;
     // Public object glyphs name the prototype; own saves retain module memory separately.
     for (const [part, cellIndex, id] of savedTty?.moduleMemory ?? []) {
         const level = part === currentLevel ? game.level : game.levelStore.get(idNum(part))?.level;
-        const [x, y] = cellXY(cellIndex);
+        const [x, y] = C.cellXY(cellIndex);
         const loc = level?.locations[x]?.[y];
         if (loc?.remembered_glyph) loc.remembered_glyph.mod_id = id;
     }
-    if (statusTimeShown != null) await showStatusTime(Number(statusTimeShown));
+    if (statusTimeShown != null) await Tty.showStatusTime(Number(statusTimeShown));
 
     restoreMessageHistory(history, messageWindow, savedTty?.checkpointDisplaced);
     const repeat = commands.repeatCommand[0]?.command;
@@ -289,21 +282,20 @@ export async function importPortableSave(record) {
     // Undo can revisit this boundary, so each call needs fresh mutable data.
     return function finishImportAtPrompt() {
         if (game._pendingDeleted) {
-            game.objs_deleted = linkList(game._pendingDeleted, 'nobj');
+            game.objs_deleted = C.linkList(game._pendingDeleted, 'nobj');
             delete game._pendingDeleted;
         }
         if (reflections) game.ext.reflect = structuredClone(reflections);
         // An underwater redraw leaves vision pending; its look re-rolls a hallucinated memory here.
         if (heroCell) heroCell.remembered_glyph = heroMemory;
         const pending = history.pendingMessage, len = game._msg_history.length, off = history.messageRecallOffset;
-        const PREVMSG_OLDEST_BEYOND_RING = -2;
         if (off) assign(game, {
-            _prevmsg_next: pending && off === len ? PREVMSG_OLDEST_BEYOND_RING : len - Number(!!pending) - off,
+            _prevmsg_next: pending && off === len ? -2 : len - Number(!!pending) - off,
             _prevmsg_history_length: len, _prevmsg_combo: off,
             _prevmsg_emptyTopl: !pending, _prevmsg_cycleEmpty: !pending, _prevmsg_emptyLen: len,
         });
         restorePrngStreams(global.rng);
-        if (savedTty) return restorePrivateTty(structuredClone(savedTty), history, len, ctx);
+        if (savedTty) return Tty.restorePrivateTty(structuredClone(savedTty), history, len, ctx);
 
         // Portable-only import keeps the redraw. It populated just one
         // status bank. Seed both so the next HP or Pw drop compares correctly.
@@ -331,13 +323,13 @@ export function prepareSavedCharacterWithoutPrompts(record) {
     decode(PLAYER.filter(([name]) => ['role', 'race', 'initialGender'].includes(name)), game, player, { game });
     // Keep matching launch bytes in case the 31-byte limit split a UTF-8 character.
     if (String(nativeText.enc(game.plname)) !== player.name) game.plname = nativeText.dec(player.name);
-    game.flags.initalign = enums.alignment.findIndex(e => e.key === player.alignment);
+    game.flags.initalign = C.enums.alignment.findIndex(e => e.key === player.alignment);
     game.tutorial_set_in_config = true;
     const enabledIds = new Set(ids(record.config.jsModules ?? []));
     game.ext.enabled = ext.list().filter(module => enabledIds.has(module.id)).map(module => module.id);
 }
 
-const pileChain = chain('object', 'nexthere');
+const pileChain = C.chain('object', 'nexthere');
 // Portable dictionaries follow JavaScript's own property order. Maps and
 // linked lists have independent traversal orders, recorded separately.
 const { keys, values, entries, fromEntries, assign } = Object;
@@ -375,7 +367,7 @@ const LEVEL_PIECES = ['level', 'stairs', 'fmon', 'fobj', 'ftrap', 'updest', 'dnd
 function collectActiveAndStoredLevels(current) {
     const views = new Map([...game.levelStore ?? []].map(([ledger, view]) => [ledger, { ...view, stored: true }]));
     views.set(current, {
-        ...pick(game, LEVEL_PIECES), omoves: game.moves, track: game._track, engravings: _engr_map,
+        ...C.pick(game, LEVEL_PIECES), omoves: game.moves, track: game._track, engravings: _engr_map,
         worms: Worm.worms_save_snapshot(), regions: { ...Region.regions_save_snapshot(), current: true },
         timers: members(game.gt?.timer_base), light_sources: members(light_chain()),
     });
@@ -389,7 +381,7 @@ function collectActiveAndStoredLevels(current) {
 function ownedEntities(ctx) {
     const rows = (field, kind, encodeRow) => mapEntries(
         [...ctx.owners].filter(([entity, part]) => part === ctx.part && field in entity),
-        ([entity]) => [entityId(kind, entity), encodeRow(entity, ctx)]);
+        ([entity]) => [C.entityId(kind, entity), encodeRow(entity, ctx)]);
     return {
         monsters: rows('m_id', 'monster', m => encode(MONSTER, m, ctx)),
         objects: rows('o_id', 'object', object.enc),
@@ -412,7 +404,7 @@ function compressMapColumns(level, ctx) {
     const mapColumn = value => Array(MAP_CELL_COUNT).fill(value);
     const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
     const initial = field => field in COLUMN_DEFAULTS.mapColumns ? columnDefault(field) : false;
-    forEachCell(level.locations, LEVEL_FIRST_X, (loc, cellIndex) => {
+    C.forEachCell(level.locations, LEVEL_FIRST_X, (loc, cellIndex) => {
         const cell = mapCell.enc(loc);
         // Insertion order is the first row-major occurrence of each field.
         for (const f of keys(cell)) {
@@ -422,7 +414,7 @@ function compressMapColumns(level, ctx) {
         glyphCtx.loc = loc;
         if (game._epyxPhys && loc.remembered_glyph?.mod_id) ctx.moduleMemory.push([ctx.part, cellIndex, loc.remembered_glyph.mod_id]);
         rememberedGlyph.push(glyph.enc(loc.remembered_glyph, glyphCtx));
-        lastSeenTerrain.push(terrain.enc(loc.lastseentyp));
+        lastSeenTerrain.push(C.terrain.enc(loc.lastseentyp));
     });
     function hasNonDefaultCell(field, column) {
         const defaultValue = initial(field);
@@ -455,7 +447,7 @@ const levelWorm = mon => !(mon.mstate & NH.MON_MIGRATING) && mon.wormno;
 // through different pointers. Preserve exclusion rectangles as filed,
 // including the row runs a previous permutation may have produced.
 function exportLevelEntitiesAndOrdering(ledger, view, base) {
-    const part = `level:${ledger}`, uz = ledgerLevel(ledger), { level } = view;
+    const part = `level:${ledger}`, uz = C.ledgerLevel(ledger), { level } = view;
     // C getlev() reconstructs a stored level's doorindex from its last main room.
     const lastRoom = level.rooms[level.nroom - 1], doorindex = view.stored
         ? (lastRoom?.fdoor | 0) + (lastRoom?.doorct | 0) : level.doorindex;
@@ -463,7 +455,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     // The sentinel after the 40 main slots puts the first subroom at room:41.
     const rooms = [...level.rooms.slice(0, level.nroom), ...(level._subrooms ?? []).slice(0, level._nsubroom | 0)];
     ctx.roomIds = new Map(rooms.map((record, i) => [record, `room:${i < level.nroom ? i : NH.SUBROOM_BASE + i - level.nroom}`]));
-    const roomRecords = rooms.map(record => ({ id: ctx.roomIds.get(record), ...encode(ROOM, record, ctx) }));
+    const roomRecords = rooms.map(record => ({ id: ctx.roomIds.get(record), ...levelRoom.enc(record, ctx) }));
     const stairs = stairChain.enc(view.stairs, ctx);
     const traps = members(view.ftrap, 'ntrap').map(t => encode(TRAP, t, ctx));
     // the port's engraving table is in creation order; C's chain has the newest first
@@ -472,7 +464,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         return encode(ENGRAVING, { ...engr, engr_x, engr_y }, ctx);
     });
     const worms = (view.worms?.wtails ?? []).flatMap((tail, n) => tail ? [{
-        id: `worm:${n}`, monster: monsterRef.enc(members(view.fmon, 'nmon').find(m => levelWorm(m) === n), ctx),
+        id: `worm:${n}`, monster: C.monsterRef.enc(members(view.fmon, 'nmon').find(m => levelWorm(m) === n), ctx),
         segments: members(tail, 'nseg').map(seg => [seg.wx, seg.wy]), nextGrowthMove: int64.enc(view.worms.wgrowtime[n]),
     }] : []);
     const live = view.regions?.regions?.slice(0, view.regions.n_regions) ?? [];
@@ -484,7 +476,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     // `ordering.piles` walks `levelObjects[x][y]` in row-major order via `pileChain` (`nexthere`),
     // independent of `ordering.floorObjects` (`objChain.enc(view.fobj)` along `nobj`).
     const piles = [];
-    forEachCell(level.levelObjects, LEVEL_FIRST_X, (pile, cellIndex, x, y) => {
+    C.forEachCell(level.levelObjects, LEVEL_FIRST_X, (pile, cellIndex, x, y) => {
         if (pile) piles.push({ at: [x, y], objects: pileChain.enc(pile) });
     });
     return {
@@ -494,7 +486,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
         // save.c:570: a stored level keeps stasis_until relative to the move it was left on
         flags: encode(LEVEL_FLAGS, { ...level.flags, stasis_until: (level.flags.stasis_until ?? 0) + (view.stored ? view.omoves : 0) }, ctx),
         arrival: arrivalAreas.enc(view, ctx),
-        map: compressMapColumns(level, ctx), doors: level.doors.slice(0, doorindex).map(point.enc),
+        map: compressMapColumns(level, ctx), doors: level.doors.slice(0, doorindex).map(C.point.enc),
         rooms: keyRecordsById(roomRecords), roomOrder: ids(roomRecords),
         entities: {
             ...ownedEntities(ctx),
@@ -502,8 +494,8 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
             cemetery: cemetery.enc(level.bonesinfo, ctx), shopDamage: shopDamage.enc(level.damagelist, ctx),
         },
         ordering: {
-            monsters: monChain.enc(view.fmon), floorObjects: objChain.enc(view.fobj),
-            buriedObjects: objChain.enc(level.buriedobjlist), piles,
+            monsters: C.monChain.enc(view.fmon), floorObjects: C.objChain.enc(view.fobj),
+            buriedObjects: C.objChain.enc(level.buriedobjlist), piles,
             ...mapEntries(chains, ([name, rows]) => [name, ids(rows)]),
         },
         exclusions: exclusions.enc(view.exclusion_zones, ctx),
@@ -528,31 +520,20 @@ function mapDescriptions(level) {
 const moduleIdentities = () => ext.loaded().map(({ id, version, content }) =>
     ({ id, version, namespace: content?.namespace ?? null }));
 function modulesExtension() {
-    const typeList = (table, like) => values(table).map(t => ({ key: moduleKey(t), ...like && { like: like.enc(t.like) } }));
+    const typeList = (table, like) => values(table).map(t => ({ key: C.moduleKey(t), ...like && { like: like.enc(t.like) } }));
     const modules = moduleIdentities();
     return modules.length ? { [MODULES]: {
         modules,
         moduleState: structuredClone(game.ext.state),
-        objectTypes: typeList(types.objects, objectKey), monsterTypes: typeList(types.monsters, monsterKey),
+        objectTypes: typeList(types.objects, C.objectKey), monsterTypes: typeList(types.monsters, C.monsterKey),
         artifactTypes: typeList(types.artifacts),
     } } : {};
 }
 
 // ── 11 dungeon, knowledge, progress, overlays ──────────────────────────────
 /** The port keeps a level's #annotate text in game._level_custom["dnum:dlevel"] (dungeon.js). */
-const annotationKey = ledger => values(ledgerLevel(ledger)).join(':');
+const annotationKey = ledger => values(C.ledgerLevel(ledger)).join(':');
 const THEME_ALIGNMENTS = { law: 'lawful', neutral: 'neutral', chaos: 'chaotic' };
-// Export counterpart of `restoreDungeonMetadata()` (and `exportKnowledgeState()`, which merges `_mapseen_entries`,
-// `_mapseen_features`, `_level_msrooms`, and `OVERVIEW_FLAGS` into `levelOverview`):
-//   - Export: keys `dungeons` by `dungeonName(dnum)` (keeping 'Sokoban' for a replaced branch),
-//     emits `themedRoomsAlignmentOrder` when `_luathemes_loaded[dnum]`, sorts unplaced-endpoint branches
-//     after placed ones in `branchOrder`, unions views + VISITED + `_mapseen_entries` into
-//     `generatedLevels` with `_level_custom` annotations, and exports `planeBubbleTraversal` via `planeBubbleTraversalIsForward()`.
-//   - Import (`restoreDungeonMetadata()`): decodes `DUNGEON`, `_luathemes_loaded`/`_themedAlign`, `_dungeon_branches`
-//     (and relinks `seen.br` into `_dungeon_branches`), `_sp_levchn`, `LEVEL_ANCHORS`, `DUNGEON_NUMBERS`,
-//     `planeBubbleTraversalIsForward(planeBubbleTraversal === 'forward')`, rebuilds `game.level_info` with
-//     `(level.visited && VISITED) | (level.partExists && LFILE_EXISTS)` (then `importPortableSave()` clears
-//     `LFILE_EXISTS` on current level), and populates `game._level_custom` from non-null annotations.
 function exportDungeonState(ctx) {
     const branches = game._dungeon_branches.map(right => encode(BRANCH, right, ctx));
     // The dictionary's insertion order can differ from the traversal order (floating branches).
@@ -564,7 +545,7 @@ function exportDungeonState(ctx) {
         ...keys(game.level_info ?? {}).filter(l => game.level_info[l].flags & NH.VISITED).map(Number),
         ...(game._mapseen_entries ?? []).map(ledger_no)]);
     return {
-        dungeons: mapEntries(game.dungeons, (d, dnum) => [dungeonName(dnum), {
+        dungeons: mapEntries(game.dungeons, (d, dnum) => [C.dungeonName(dnum), {
             ...encode(DUNGEON, d, ctx),
             // nhlib.lua's shuffled align[], once makerooms() has loaded this dungeon's themed rooms
             themedRoomsAlignmentOrder: game._luathemes_loaded?.[dnum] ? game._themedAlign.map(n => THEME_ALIGNMENTS[n]) : null,
@@ -575,18 +556,16 @@ function exportDungeonState(ctx) {
             : ids(branches.toSorted((a, entry) => (a.endpointA.kind === 'unplaced') - (entry.endpointA.kind === 'unplaced'))),
         specialLevels, specialLevelOrder: keys(specialLevels),
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
-            level: `level:${ledger}`, address: levelAddress.enc(ledgerLevel(ledger), ctx),
+            level: `level:${ledger}`, address: levelAddress.enc(C.ledgerLevel(ledger), ctx),
             visited: !!(game.level_info?.[ledger]?.flags & NH.VISITED), partExists: ctx.views.has(ledger),
-            annotation: optionalText.enc(game._level_custom?.[annotationKey(ledger)]),
+            annotation: C.optionalText.enc(game._level_custom?.[annotationKey(ledger)]),
         }]),
         ...encode(DUNGEON_NUMBERS, game, ctx), levelAnchors: encode(LEVEL_ANCHORS, game, ctx),
-        planeBubbleTraversal: planeBubbleTraversalIsForward() ? 'forward' : 'reverse',
-        invocationPosition: game.svi?.inv_pos?.x ? point.enc(game.svi.inv_pos) : null,
+        planeBubbleTraversal: bubbles_up() ? 'forward' : 'reverse',
+        invocationPosition: game.svi?.inv_pos?.x ? C.point.enc(game.svi.inv_pos) : null,
     };
 }
 
-/** The game's per-type columns (_oc_name_known[otyp], ...) read as one row for `otyp`. */
-const objectRow = otyp => new Proxy(game, { get: (state, col) => state[col]?.[otyp] });
 // The port keeps mapseen's flags (all LEVEL_MEMORY_FLAGS except `oracle`) in `_level_<table>` maps.
 const tableNames = { unreachable: 'notreachable', sokosolved: 'soko_solved' };
 const OVERVIEW_FLAGS = LEVEL_MEMORY_FLAGS.filter(([, flag]) => flag !== 'oracle')
@@ -606,20 +585,15 @@ function overviewEntry(seen, ctx) {
         final_resting_place: seen.final_resting_place ?? ctx.views.get(ledger)?.level?.bonesinfo,
     }, ctx)];
 }
-// Export counterpart of `importKnowledge()` (`objectDiscoveries`: `discoveryOrder()` flattens `_disco`
-// in ascending numeric `oclass` order -> `discoveries()` regroups by `MKOBJ_OC_CLASS[otyp]`;
-// `objectTypeKnowledge`: `objectRow(cIndex)` is a `new Proxy(game, { get: (g, col) => g[col]?.[cIndex] })`
-// reading per-type columns + `{ encountered: true, nameKnown: true }` for `types.objects`;
-// `eggKnowledge`) and `restoreDungeonMetadata()` (`levelOverview` via `overviewEntry()`).
 function exportKnowledgeState(ctx) {
     return {
         // o_init.c disco[]: discoveries grouped by class, in discovery order within a class
         objectDiscoveries: discoveryOrder(game._disco),
         objectTypeKnowledge: fromEntries([
-            ...enums.object.map(({ key, cIndex }) => [key, encode(OBJECT_KNOWLEDGE, objectRow(cIndex), ctx)]),
+            ...C.enums.object.map(({ key, cIndex }) => [key, objectTypeKnowledge.enc(cIndex)]),
             ...values(types.objects).map(type => {
-                const key = moduleKey(type);
-                return [key, { ...encode(OBJECT_KNOWLEDGE, objectRow(key), ctx), encountered: true, nameKnown: true }];
+                const key = C.moduleKey(type);
+                return [key, { ...objectTypeKnowledge.enc(key), encountered: true, nameKnown: true }];
             }),
         ]),
         levelOverview: mapEntries(game._mapseen_entries ?? [], seen => overviewEntry(seen, ctx)),
@@ -629,10 +603,10 @@ function exportKnowledgeState(ctx) {
 
 // Object classes are nonnegative integer indices, so values() visits
 // them in numeric order even when a higher class was discovered first.
-const discoveryOrder = disco => values(disco ?? {}).flatMap(list => list.filter(Boolean).map(objectKey.enc));
+const discoveryOrder = disco => values(disco ?? {}).flatMap(list => list.filter(Boolean).map(C.objectKey.enc));
 function discoveries(discovered) {
     const disco = {};
-    for (const otyp of discovered.map(objectKey.dec)) (disco[MKOBJ_OC_CLASS[otyp]] ??= []).push(otyp);
+    for (const otyp of discovered.map(C.objectKey.dec)) (disco[MKOBJ_OC_CLASS[otyp]] ??= []).push(otyp);
     return disco;
 }
 // Export every native and module key in registry order. Native progress
@@ -650,9 +624,9 @@ const progressTable = (types, fields) => ({
         return table;
     },
 });
-const artifacts = progressTable(artifactKey, ARTIFACT);
-const vitality = progressTable(monsterKey, MONSTER_VITALITY);
-const eggKnowledge = vitals => mapEntries(monsterKey.all().filter(([, mndx]) => vitals?.[mndx]?.mvflags & NH.MV_KNOWS_EGG), ([key]) => [key, true]);
+const artifacts = progressTable(C.artifactKey, ARTIFACT);
+const vitality = progressTable(C.monsterKey, MONSTER_VITALITY);
+const eggKnowledge = vitals => mapEntries(C.monsterKey.all().filter(([, mndx]) => vitals?.[mndx]?.mvflags & NH.MV_KNOWS_EGG), ([key]) => [key, true]);
 /** The suspended ordinary game shares the active game's entity registry. */
 const suspendedRealGame = () => ({ ...game, u: copy_you(game.gg.gmst_ubak ?? game.u), invent: game.gg.gmst_invent,
     spl_book: game.gg.gmst_spl_book, context: { travel: false }, unweapon: false, youmonst: { cham: -1 } });
@@ -687,7 +661,7 @@ function exportProgressState(ctx) {
     return {
         quest: encode(QUEST, game.quest_status, ctx),
         artifacts: artifacts.enc(game._artiexist, ctx),
-        artifactDiscoveryOrder: (game.artidisco ?? []).filter(Boolean).map(artifactKey.enc),
+        artifactDiscoveryOrder: (game.artidisco ?? []).filter(Boolean).map(C.artifactKey.enc),
         monsterVitality: vitality.enc(game.mvitals, ctx), remainingOracles: oracle_keys(), castleTune: game._tune ?? '',
         immediateKiller: killer?.name ? encode(KILLER, killer, ctx) : null,
         delayedKillers: delayedKillers.enc(killer?.next, ctx),
@@ -697,8 +671,8 @@ function exportProgressState(ctx) {
 // o_init keeps these three tables live across shuffles and restores.
 // Read the wand direction separately, since that scalar changes on each reset.
 const { materials, probabilities, classTotals } = Objects.object_runtime_save_snapshot();
-const colorKey = vocabulary.color, materialKey = vocabulary.material;
-const WAN_NOTHING = objectKey.dec('wand of nothing'), ZAP_CLASSES = ['wand', 'spellbook'];
+const colorKey = C.vocabulary.color, materialKey = C.vocabulary.material;
+const WAN_NOTHING = C.objectKey.dec('wand of nothing'), ZAP_CLASSES = ['wand', 'spellbook'];
 /** The mutable part of one object-table slot (o_init.c shuffles and gem probabilities). */
 function objectDefinition({ cIndex, class: oclass }) {
     const shown = game._objDescrIdx?.[cIndex] ?? cIndex;
@@ -708,30 +682,25 @@ function objectDefinition({ cIndex, class: oclass }) {
         material: materialKey.enc(materials[cIndex]),
         tough: Objects.object_tough(cIndex), generationProbability: probabilities[cIndex],
         directionBehavior: objectDirection.enc(cIndex === WAN_NOTHING && Objects.isWanNothingNodir() ? 1 : OC_DIR[cIndex], ZAP_CLASSES.includes(oclass)),
-        descriptionSource: shown === cIndex ? null : objectSlot.enc(shown),
+        descriptionSource: shown === cIndex ? null : C.objectSlot.enc(shown),
     };
 }
-// Export counterpart of `restoreObjectDefinitionsAndAppearances()` (which restores materials, probabilities,
-// `_objDescrIdx`/`_objDescriptions`/`_objColors`/`_objMaterials`/`_objTough`, recomputes
-// classTotals, and calls `setWandDirection()` in js/o_init.js).
-// `appearanceDefinitions` encodes `enums.objectAppearance` via `objectDefinition(e)`
-// omitting `generationProbability` and `directionBehavior`.
 function exportStaticOverlays() {
     return {
         fruits: fruits.enc(game.ffruit),
         objectDefinitions: fromEntries([
-            ...enums.object.map(e => [e.key, objectDefinition(e)]),
+            ...C.enums.object.map(e => [e.key, objectDefinition(e)]),
             // 4.1.1: a module type is its `like` type's slot with its own material, never generated
             ...values(types.objects).map(type => {
-                const like = objectType(type.like);
-                return [moduleKey(type), {
+                const like = C.objectType(type.like);
+                return [C.moduleKey(type), {
                     ...objectDefinition(like), unidentifiedDescription: null, descriptionSource: null, generationProbability: 0,
                     ...like.class === 'wand' && { directionBehavior: 'non-directional' },
                     ...type.material !== undefined && { material: materialKey.enc(type.material) },
                 }];
             }),
         ]),
-        appearanceDefinitions: mapEntries(enums.objectAppearance, e => {
+        appearanceDefinitions: mapEntries(C.enums.objectAppearance, e => {
             const { generationProbability, directionBehavior, ...overlay } = objectDefinition(e);
             return [e.key, overlay];
         }),
@@ -769,8 +738,8 @@ function exportGlobalDocument(ctx) {
             timers: keyRecordsById(ctx.timers), lightSources: keyRecordsById(partLights(ctx)),
         },
         ordering: {
-            migratingMonsters: monChain.enc(game.migrating_mons), migratingObjects: objChain.enc(game.migrating_objs),
-            billObjects: ctx.billObjects, followersInTransit: monChain.enc(game.mydogs),
+            migratingMonsters: C.monChain.enc(game.migrating_mons), migratingObjects: C.objChain.enc(game.migrating_objs),
+            billObjects: ctx.billObjects, followersInTransit: C.monChain.enc(game.mydogs),
             lightSources: ctx.lights.map(l => ({ $ref: `${l.part === 'global' ? '' : l.part}#/entities/lightSources/${l.record.id}` })),
         },
         scheduler: { timerQueue: ids(ctx.timers) },
@@ -825,7 +794,7 @@ function exportContext(config, current) {
     // Bills, timers and lights use the same traversal. The manifest
     // has a separate ordering rule and never determines these queues.
     const batches = [...views].sort(([a], [b]) => (b === current) - (a === current) || a - b);
-    ctx.billObjects = batches.flatMap(([, view]) => objChain.enc(view.billobjs));
+    ctx.billObjects = batches.flatMap(([, view]) => C.objChain.enc(view.billobjs));
     ctx.timerLevels = new Map(batches.flatMap(([ledger, view]) =>
         (view.timers ?? []).map(timer => [timer, `level:${ledger}`])));
     ctx.timers = [...ctx.timerLevels.keys()].map(t => encode(TIMER, t, ctx));
@@ -845,10 +814,10 @@ function exportContext(config, current) {
 
 /** FIELDS.md 1984-1997: equipment references and worn masks have one authority. */
 function validatePortableWornMasks(parts, refuse) {
-    const rules = registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
+    const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
     const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
     const mask = object => BigInt(object?.wornMask ?? 0);
-    const objectAt = (ref, part) => parts[refPart(ref, part)]?.entities?.objects?.[ref?.$ref?.split('/').at(-1)];
+    const objectAt = (ref, part) => parts[C.refPart(ref, part)]?.entities?.objects?.[ref?.$ref?.split('/').at(-1)];
     const checkSlots = (slots, definitions, inventory, part) => {
         for (const [slot, names] of entries(definitions)) {
             const required = bits(names), object = objectAt(slots?.[slot], part);
@@ -902,7 +871,7 @@ function restoreDungeonMetadata(ctx) {
     const loaded = {};
     let themed;
     game.dungeons.forEach((rec, dnum) => {
-        const saved = dungeon.dungeons[dungeonName(dnum)];
+        const saved = dungeon.dungeons[C.dungeonName(dnum)];
         decode(DUNGEON, rec, saved, ctx);
         const order = saved.themedRoomsAlignmentOrder;
         if (order) {
@@ -918,8 +887,8 @@ function restoreDungeonMetadata(ctx) {
     game._sp_levchn = dungeon.specialLevelOrder.map(id => decode(SPECIAL_LEVEL, { flags: {} }, dungeon.specialLevels[id], ctx));
     decode(LEVEL_ANCHORS, game, dungeon.levelAnchors, ctx);
     decode(DUNGEON_NUMBERS, game, dungeon, ctx);
-    (game.svi ??= {}).inv_pos = dungeon.invocationPosition ? point.dec(dungeon.invocationPosition) : { x: 0, y: 0 };
-    planeBubbleTraversalIsForward(dungeon.planeBubbleTraversal === 'forward');
+    (game.svi ??= {}).inv_pos = dungeon.invocationPosition ? C.point.dec(dungeon.invocationPosition) : { x: 0, y: 0 };
+    bubbles_up(dungeon.planeBubbleTraversal === 'forward');
     quest_text_loaded(ctx.global.scriptState.data.questTextLoaded);
     const genLevels = values(dungeon.generatedLevels);
     game.level_info = mapEntries(genLevels, l => [l.address.ledger, { flags: (l.visited && NH.VISITED) | (l.partExists && NH.LFILE_EXISTS) }]);
@@ -967,7 +936,7 @@ function importWorms(part) {
     for (const { id, segments, nextGrowthMove } of values(part.entities.worms)) {
         const n = idNum(id);
         const nodes = segments.map(([wx, wy]) => ({ wx, wy }));
-        wtails[n] = linkList(nodes, 'nseg');
+        wtails[n] = C.linkList(nodes, 'nseg');
         wheads[n] = nodes.at(-1) ?? null;
         wgrowtime[n] = Number(nextGrowthMove);
     }
@@ -1000,7 +969,7 @@ function restoreLevelView(part, base) {
     const ctx = { ...base, part: part.partId, room }, level = new GameMap();
     restoreMapMemoryAndDrawnGlyphs(level, part.map, null, ctx, LEVEL_FIRST_X);
     const rooms = part.roomOrder.map(id => assign(
-        decode(ROOM, ctx.room(id), part.rooms[id], ctx), { roomnoidx: idNum(id) }));
+        levelRoom.dec(part.rooms[id], ctx, ctx.room(id)), { roomnoidx: idNum(id) }));
     const firstSubroom = rooms.findIndex(room => room.roomnoidx >= NH.SUBROOM_BASE);
     level.nroom = firstSubroom < 0 ? rooms.length : firstSubroom;
     level.rooms = [...rooms.slice(0, level.nroom), { hx: -1 }];
@@ -1012,31 +981,31 @@ function restoreLevelView(part, base) {
     if (described) level.mapdesc = mapEntries(described, ({ position, ...desc }) => [String(position), desc]);
     level.bonesinfo = cemetery.dec(entities.cemetery, ctx);
     level.damagelist = shopDamage.dec(entities.shopDamage, ctx);
-    level.doors = part.doors.map(point.dec);
+    level.doors = part.doors.map(C.point.dec);
     level.doorindex = level.doors.length;
     decode(LEVEL_FLAGS, level.flags, part.flags, ctx);
     for (const { at: [x, y], objects } of ordering.piles) level.levelObjects[x][y] = pileChain.dec(objects, ctx);
-    level.buriedobjlist = objChain.dec(ordering.buriedObjects, ctx);
+    level.buriedobjlist = C.objChain.dec(ordering.buriedObjects, ctx);
     // Entity dictionaries have no traversal semantics. Rebuild each
     // chain in the sequence given by its corresponding ordering array.
     const ordered = (name, read = row => row) => ordering[name].map(id => read(entities[name][id]));
     const traps = ordered('traps', row => decode(TRAP, TRAP_SHELL(), row, ctx));
-    const ftrap = linkList(traps, 'ntrap');
+    const ftrap = C.linkList(traps, 'ntrap');
     level.traps = traps.toReversed();   // the port's array is in creation order, the chain newest first
     const stairs = stairChain.dec(ordered('stairs'), ctx);
-    const fmon = monChain.dec(ordering.monsters, ctx);
+    const fmon = C.monChain.dec(ordering.monsters, ctx);
     restoreMonsterOccupancy(fmon);
     const omoves = Number(part.lastActiveMove);
     const regionList = ordered('regions', row => region.dec(row, { ...ctx, lastActive: omoves }));
     return {
-        level, omoves, stairs, fmon, fobj: objChain.dec(ordering.floorObjects, ctx), ftrap,
+        level, omoves, stairs, fmon, fobj: C.objChain.dec(ordering.floorObjects, ctx), ftrap,
         exclusion_zones: exclusions.dec(part.exclusions, ctx),
         engravings: new Map(ordered('engravings', row => decode(ENGRAVING, { off: 0, remembered_off: 0 }, row, ctx))
             .reverse().map(e => [`${e.engr_x},${e.engr_y}`, e])),
         worms: importWorms(part), bubbles: part.waterLevel ? waterLevel.toSnapshot(part.waterLevel) : null, timers: [], light_sources: [],
         regions: { regions: regionList, n_regions: regionList.length, max_regions: part.regionAllocationCapacity ?? regionList.length },
         // the bill objects whose shopkeeper lives here, in the global order (10.2)
-        billobjs: objChain.dec(ctx.global.ordering.billObjects.filter(id =>
+        billobjs: C.objChain.dec(ctx.global.ordering.billObjects.filter(id =>
             ctx.global.entities.objects[id].placement.shopkeeper.$ref.startsWith(`${part.partId}#`)), ctx),
         ...arrivalAreas.dec(part.arrival, ctx),
         track: decode(HERO_TRACK.slice(1), {}, part.heroTrack, ctx),
@@ -1059,10 +1028,10 @@ function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
         batchOf(rec.target.level ?? ctx.owners.get(timer.arg.a_obj)).timers.push(timer);
     }
     for (const ref of global.ordering.lightSources) {
-        const part = refPart(ref), id = ref.$ref.split('/').at(-1);
+        const part = C.refPart(ref), id = ref.$ref.split('/').at(-1);
         batchOf(part).light_sources.push(lightSource.dec(parts[part].entities.lightSources[id], ctx));
     }
-    (game.gt ??= {}).timer_base = linkList(active.timers);
+    (game.gt ??= {}).timer_base = C.linkList(active.timers);
     lights_rest_snapshot({ global: active.light_sources.reverse(), local: [] });   // it prepends each in turn
 }
 
@@ -1075,33 +1044,31 @@ function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
 function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = TTY_FIRST_X) {
     if (startX === LEVEL_FIRST_X) level._livesnapConstantColumns = mapEntries([['columns', columns, 'mapColumns'], ['memory', memory, 'cellMemoryColumns']],
         ([group, data, def]) => [group, keys(data).filter(f => f !== 'lastSeenTerrain'
-            && data[f].every(value => jsonEqual(value, columnDefault(f, def))))]);
+            && data[f].every(value => C.jsonEqual(value, columnDefault(f, def))))]);
     const colEntries = entries(columns), drawn = drawnGlyphs && new Map(drawnGlyphs.map(e => [e.y * NH.COLNO + e.x, e.glyph]));
     // mapCell.dec consumes these scalars immediately; reuse the row across cells.
     const cell = { terrain: 'stone' };
-    forEachCell(level.locations, startX, (loc, cellIndex, x, y) => {
+    C.forEachCell(level.locations, startX, (loc, cellIndex, x, y) => {
         for (const [key, vals] of colEntries) cell[key] = vals[cellIndex];
         mapCell.dec(cell, ctx, loc);
         const rem = memory.rememberedGlyph?.[cellIndex] ?? { kind: 'unexplored' };
         loc.remembered_glyph = glyph.dec(rem, ctx);
-        loc.lastseentyp = terrain.dec(memory.lastSeenTerrain?.[cellIndex] ?? 'stone');
-        if (drawn) drawGlyph(x, y, loc, drawn.get(cellIndex) ?? rem, ctx);
+        loc.lastseentyp = C.terrain.dec(memory.lastSeenTerrain?.[cellIndex] ?? 'stone');
+        if (drawn) Tty.drawGlyph(x, y, loc, drawn.get(cellIndex) ?? rem, ctx);
     });
 }
 
 function importKnowledge(ctx) {
     const { knowledge, progress, staticOverlays } = ctx.global;
-    for (const [, col] of OBJECT_KNOWLEDGE) game[col] = {};
-    for (const { key, cIndex = key } of [...enums.object, ...values(types.objects).map(t => ({ key: moduleKey(t) }))]) {
-        if (!knowledge.objectTypeKnowledge[key]) continue;
-        const row = decode(OBJECT_KNOWLEDGE, {}, knowledge.objectTypeKnowledge[key], ctx);
-        for (const [col, val] of entries(row)) if (val != null) game[col][cIndex] = val;
+    game._oc_name_known = {}; game._oc_encountered = {}; game._oc_uname = {}; game._oc_price_seen = {};
+    for (const { key, cIndex = key } of [...C.enums.object, ...values(types.objects).map(t => ({ key: C.moduleKey(t) }))]) {
+        if (knowledge.objectTypeKnowledge[key]) objectTypeKnowledge.dec(knowledge.objectTypeKnowledge[key], cIndex);
     }
     restoreObjectDefinitionsAndAppearances(staticOverlays);
     game._disco = discoveries(knowledge.objectDiscoveries);
     game.quest_status = decode(QUEST, game.quest_status, progress.quest, ctx);
     game._tune = progress.castleTune;
-    game.artidisco = progress.artifactDiscoveryOrder.map(artifactKey.dec);
+    game.artidisco = progress.artifactDiscoveryOrder.map(C.artifactKey.dec);
     oracle_keys(progress.remainingOracles);
     // end.c save_killers: immediate attribution and the ordered delayed chain are independent.
     (game.svk ??= {}).killer = {
@@ -1114,9 +1081,9 @@ function importKnowledge(ctx) {
 
 /** 11.4: the shuffled appearances, materials and probabilities of the object table. */
 function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceDefinitions }) {
-    for (const { key, cIndex } of [...enums.object, ...enums.objectAppearance]) {
+    for (const { key, cIndex } of [...C.enums.object, ...C.enums.objectAppearance]) {
         const slot = objectDefinitions[key] ?? appearanceDefinitions[key];
-        const shown = slot.descriptionSource ? objectSlot.dec(slot.descriptionSource) : cIndex;
+        const shown = slot.descriptionSource ? C.objectSlot.dec(slot.descriptionSource) : cIndex;
         materials[cIndex] = materialKey.dec(slot.material);
         probabilities[cIndex] = slot.generationProbability ?? 0;
         // the port keeps appearance columns only for the ranges o_init.c shuffles
@@ -1137,9 +1104,10 @@ function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceD
 function validatePortableSettings(record, config, global, presentation, refuse) {
     // FIELDS.md 747-754, 3073-3079: compile saved rules before publishing a game.
     const flags = global.gameplayFlags;
-    for (const rules of [flags?.autopickupExceptions, flags?.messageRules,
-        presentation?.displayOptions?.menuColorRules])
-        for (const { pattern } of rules ?? []) compileRulePattern(nativeText.dec(pattern));
+    const { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] } = presentation?.displayOptions ?? {};
+    for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
+        for (const { pattern } of rules ?? []) compileRulePattern(C.nativeText.dec(pattern));
+    for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);
     // FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
     const boundKeys = new Set();
     for (const { key, command } of flags.commandBindings ?? []) {
@@ -1178,6 +1146,14 @@ function validatePortableSettings(record, config, global, presentation, refuse) 
         const modIds = new Set(ids(modExt.modules ?? []));
         if (!modIds.size) refuse('modules extension cannot be empty');
         for (const id of keys(modExt.moduleState ?? {})) if (!modIds.has(id)) refuse(`moduleState names unlisted module ${id}`);
+        const configured = (config?.jsModules ?? []).map(mod => JSON.parse(mod.files['module.json']));
+        for (const { id, version } of modExt.modules) {
+            // Each match uses up the listing before it, so the saved order must agree.
+            while (configured[0] && configured[0].id !== id) configured.shift();
+            if (configured.shift()?.version !== version) refuse('saved module identity or order differs');
+            const { schema_version = version } = modExt.moduleState?.[id] ?? {};
+            if (schema_version !== version) throw new TypeError(`extension ${id}: version ${schema_version} != ${version}`);
+        }
     }
     const nextLight = Number(global.identity?.nextLightSource ?? 0);
     for (const { $ref } of global.ordering?.lightSources ?? []) {

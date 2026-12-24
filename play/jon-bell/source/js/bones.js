@@ -938,12 +938,10 @@ export function can_make_bones() {
                 return false;
     }
     if (ext.loaded().length) {
-        const hasModObj = (chain) => {
-            for (let obj = chain; obj; obj = obj.nobj)
-                if (ext.obj(obj) || ext.artifact(obj) || ext.mon(obj.corpsenm) || hasModObj(obj.cobj)) return true;
+        const hasModObj = (c) => {
+            for (let o = c; o; o = o.nobj) if (ext.obj(o) || ext.artifact(o) || ext.mon(o.corpsenm) || hasModObj(o.cobj)) return true;
         };
-        for (let mtmp = g.fmon; mtmp; mtmp = mtmp.nmon)
-            if (ext.mon(mtmp.mnum) || hasModObj(mtmp.minvent)) return false;
+        for (let m = g.fmon; m; m = m.nmon) if (ext.mon(m.mnum) || hasModObj(m.minvent)) return false;
         if ([g.invent, g.fobj, g.level?.buriedobjlist, g.billobjs].some(hasModObj)) return false;
     }
     const udepth = depth(u.uz);

@@ -1,13 +1,6 @@
-import { createNativeRecordViews } from "./native/record-views.js";
 import schema from '../../phase2/state/livesnap.schema.json' with { type: 'json' };
 import ruleset from '../../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { isaac64_init } from '../isaac64.js';
-
-// Signed native turns and prices use canonical decimal strings on the wire.
-export function signed64(value) {
-    return typeof value === 'string' && value.length <= 20 && /^(0|-?[1-9]\d*)$/.test(value)
-        && String(BigInt.asIntN(64, BigInt(value))) === value;
-}
 
 export const tty=env=>env.start('wintty').environment.nativeContext;
 
@@ -63,12 +56,8 @@ export function entityNumber(id, kind) {
     return Number.isInteger(n) && n > 0 && n <= 0xffffffff && id === kind + ':' + n ? n : 0;
 }
 
-// Membership strings and overview slots can outlive the room they named.
-export function roomIndex(id, count, label) {
-    const i = Number(id?.slice(5));
-    if (!Number.isInteger(i) || i < 0 || i >= count || id !== 'room:' + i) invalid(label);
-    return i;
-}
+// A wire room ID 'room:N' names native room index N.
+export const roomIndex = id => Number(id.slice(5));
 
 export function invalid(reason) {
     throw TypeError('Invalid Livesnap ' + reason);
@@ -90,7 +79,7 @@ export function sameJson(a, b) {
 // The version-1 schema also supplies choices whose order matches native indices.
 export const defs = schema.$defs;
 export const engravingTypes = defs.engravingContext.properties.type.enum;
-export { ruleset, createNativeRecordViews as recordViews };
+export { ruleset };
 export { snap } from './livesnap-extensions.js';
 export const enums = ruleset.enums;
 // Terrain, dungeon and transition masks use zero followed by one bit per choice.
@@ -142,14 +131,12 @@ export function decodeNativeText(bytes) {
     return utf8Decoder.decode(Uint8Array.from(bytes, c => c.charCodeAt(0)));
 }
 
-// Validated byte overrides can include a partial UTF-8 sequence, even in a long engraving.
-export function encodeNativeText(text, bytes) {
-    if (bytes) return bytes.map(b=>String.fromCharCode(b)).join('');
+export function encodeNativeText(text) {
     if (!/[^\x00-\x7f]/.test(text)) return text;
     return Array.from(utf8Encoder.encode(text), b => String.fromCharCode(b)).join('');
 }
 
-// The input already contains native bytes, including any saved partial UTF-8 sequence.
+// The input already contains native bytes, including any truncated launch UTF-8 sequence.
 export function writeCString(memory, field, bytes, label = 'native string') {
     if (bytes.includes('\0') || bytes.length >= field.length) invalidState(label);
     memory.writeString(field.address, bytes);
@@ -158,24 +145,6 @@ export function writeCString(memory, field, bytes, label = 'native string') {
 // A launch spelling can already reproduce a truncated native UTF-8 string.
 export function nativeSpelling(name, original) {
     return original !== undefined && decodeNativeText(original) === name ? original : encodeNativeText(name);
-}
-
-// Preserve bytes only when the decoded text loses the original spelling.
-export function portableText(raw, store, original) {
-    const text = decodeNativeText(raw);
-    if (text.includes('\uFFFD') && raw !== nativeSpelling(text,original))
-        store(Array.from(raw,c=>c.charCodeAt(0)));
-    return text;
-}
-
-// Native text extensions spell their diagnostic labels in their wire keys.
-export const textLabel = key => key.split('.').at(-1).replaceAll('-', ' ');
-
-export function textSpelling(bytes, text, limit = Infinity, fallback) {
-    if (!Array.isArray(bytes) || !bytes.length || bytes.length >= limit) return;
-    for (const b of bytes) if (!Number.isInteger(b) || b < 1 || b > 255) return;
-    const raw = encodeNativeText(text,bytes);
-    if (decodeNativeText(raw) === text && raw !== (fallback ?? encodeNativeText(text))) return raw;
 }
 
 export function enumKey(group, index) {
@@ -224,75 +193,6 @@ export function writeRng(env, {core,display,boundaryReseeding}) {
             a:word(accumulator), b:word(lastResult), c:word(counter), n:remaining,
             m:memory.map(word), r:results.map(word)
         });
-    }
-}
-
-
-// Static wire key -> native field mappings. ? and ! mark flags defaulting to false and true, $ a decimal
-// string. A lone wire key maps camelCase to snake_case. A third component names a ruleset enum.
-const mappings = new Map();
-export function scalarFields(mapping) {
-    if (!mappings.has(mapping)) {
-        mappings.set(mapping, mapping.split(/\s+/).map(pair => {
-            const [key, field = key, group] = pair.split(':');
-            const mode = field[0];
-            const name = mode === '?' || mode === '!' || mode === '$' ? field.slice(1) : field;
-            if (pair === key) return [name, name.replace(/[A-Z]/g, c => '_' + c.toLowerCase()), mode, group];
-            return [key, name, mode, group];
-        }));
-    }
-    return mappings.get(mapping);
-}
-
-export function scalars(c, out, mapping, writing, omitZero = false) {
-    for (const [key, field, mode, group] of scalarFields(mapping)) {
-        if (!(field in c)) throw Error('Missing NetHack field ' + field);
-        if (group) {
-            if (writing) c[field] = omitZero && out[key] == null ? 0 : enumIndex(group, out[key]);
-            else if (!omitZero || c[field]) out[key] = enumKey(group, c[field]);
-        } else if (mode === '?' || mode === '!') {
-            const fallback = mode === '!';
-            if (writing) c[field] = Number(out[key] ?? fallback);
-            else if (Boolean(c[field]) !== fallback) out[key] = !fallback;
-        } else if (writing) writeNumber(c, field, out[key] ?? 0, key);
-        else if (!omitZero || c[field]) out[key] = mode === '$' ? String(c[field]) : Number(c[field]);
-    }
-}
-// Adjacent default-false flags, in order from the lowest named bit.
-// Import starts with any other packed fields. Export leaves those fields untouched.
-export function transferBits(writing,row,bits,mask,...keys) {
-    for (const key of keys) {
-        if (writing) {
-            if (row[key]) bits |= mask;
-        } else if (bits & mask) row[key] = true;
-        mask <<= 1;
-    }
-    return bits;
-}
-
-export function coord(writing, c, out, key, x='x', y='y') {
-    if (writing) {
-        writeNumber(c, x, out[key][0], key);
-        writeNumber(c, y, out[key][1], key);
-    } else out[key] = [c[x], c[y]];
-}
-
-export function writeNumber(c, field, value, key, reject = invalidState) {
-    c[field] = typeof c[field] === 'bigint' ? BigInt(value) : Number(value);
-    if (typeof value === 'string' ? BigInt(c[field]) !== BigInt(value) : Number(c[field]) !== value)
-        reject(key + ' outside native range');
-}
-
-// Native lists with zero padding. Room memberships and achievements need
-// a terminator. Counted arrays and full discovery tables can use every slot.
-export function transferSlots(writing, slots, row, key, encode, decode, terminated) {
-    if (writing) {
-        const entries = row[key] ?? [];
-        if (entries.length > slots.length || (terminated && entries.length === slots.length)) invalidState(terminated || key+' length');
-        for (let i=0; i<slots.length; i++) slots[i] = i<entries.length ? encode(entries[i]) : 0;
-    } else for (const value of slots) {
-        if (!value) break;
-        (row[key] ??= []).push(decode(value));
     }
 }
 

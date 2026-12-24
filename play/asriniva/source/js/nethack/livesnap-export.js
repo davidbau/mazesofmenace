@@ -1,8 +1,6 @@
-import { transferPendingRegions } from './livesnap-regions.js';
-import { readPendingTransfer } from './extension-travel.js';
-import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
-import { transferTutorialSuspension } from './livesnap-tutorial.js';
-import { transferCallbacks } from './livesnap-callbacks.js';
+import {
+    transferTutorialSuspension, transferTutorialWarning, transferCallbacks
+} from './livesnap-tutorial.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { questTextLoaded } from './bindings/questpgr.js';
 import { transferHero } from './livesnap-hero.js';
@@ -13,8 +11,8 @@ import { registeredExtensions } from './livesnap-extensions.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
-import { menuToggles, readCrashOptions, readMapOptionState, readOptions, readWizardOptions } from './livesnap-options.js';
-import { readHistory,readPresentation } from './livesnap-presentation.js';
+import { menuToggles, readMapOptionState, readOptions } from './livesnap-options.js';
+import { readHistory, readPresentation } from './livesnap-presentation.js';
 
 const partRef=(id,format=id)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
@@ -55,68 +53,40 @@ export function exportLivesnap(program,config,options) {
 export function serializeLivesnap(program,config,{inputSequence=0,screen,share}={}) {
     const env=program.environment,G=env.globals, f=G.flags;
     const extensions={};
-    function include(key,value) {
-        if (value) extensions[key]=value;
-    }
-    const {level,data,queues}=collectLevel(env,false),{levelId,ruleset}=level, world=transferWorld(env,undefined,extensions);
-    const backing = env.readReflectionBacking?.();
-    if (backing) (level.extensions??={})[snap.reflection] = backing;
+    const {level,data,queues}=collectLevel(env,false),{levelId,ruleset}=level, world=transferWorld(env);
     const parts=new Map(env.livesnapLevels).set(levelId,{level,queues});
     const levels=[...parts.keys()].sort().map(id=>parts.get(id).level);
     for(const part of levels){
         if(part instanceof Error)throw part;
         const memory=world.knowledge.levelOverview[part.levelId];
-        if(memory && part.entities.cemetery?.length && memory.finalRestingPlaces==null){
+        if(memory && part.entities.cemetery?.length && memory.finalRestingPlaces==null)
             memory.finalRestingPlaces=structuredClone(part.entities.cemetery);
-            const bytes=part.extensions?.[snap.cemeteryBytes];
-            if(bytes)Object.assign(extensions[snap.cemeteryBytes]??={},structuredClone(bytes));
-        }
     }
     const hero=transferHero(env,undefined,data),moves=String(G.svm.moves);
     const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G.svc.context.ident);
     // Restoring a game file resets the pinned launch clock but retains the character's birthday.
     const ubirthday=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G.urealtime;
     const instant=seconds=>new Date(Number(seconds)*1000).toISOString().replace('.000Z','Z');
-    const history=readHistory(env,extensions,screen,program.commandState.turn);
+    const history=readHistory(env,program.commandState.turn);
     const player=transferPlayer(env,G);
     player.gameSeed=String(config.seed);
     const presentation=readPresentation(env,history,screen);
     const {globalEntities:entities,globalOrdering:ordering}=data;
-    const commandContext=readContext(env,extensions,history,world.dungeon,entities,presentation);
-    const {toggles,messages,parsed,ambiguous,display}=menuToggles(env,{commandContext,history});
+    const commandContext=readContext(env,entities);
+    const {toggles,display}=menuToggles(env,{commandContext,history});
     const global={...partRef('global'),schemaVersion:1,ruleset,...world,hero,entities,ordering,
-        player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
+        player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(clock.realtime),
             birthDatetime:instant(ubirthday)},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G.svt.timer_id),
             nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G.gh.hero_seq)}};
-    // Retain a preconfigured selection when only parser mode distinguishes Enter from Esc.
-    const options=G.go;
-    const names=env.changedConfigOptions?.(ambiguous && !parsed && !options.opt_from_file ? ambiguous : undefined);
-    if (names) {
-        const actual=Boolean(env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]);
-        const changed=actual!==messages || env.needsExplicitOptionMarks(toggles);
-        const retain=changed || names.some(name=>toggles?.[name]==null);
-        const missing=!parsed && env.missingOptionParse(retain ? names : undefined,toggles);
-        const initial=options.opt_initial!==options.opt_from_file;
-        if (retain || missing || initial) extensions[snap.configOptions]={names,
-            ...changed && {messages:actual}, ...missing && {parsed:true}, ...initial && {initial:Boolean(options.opt_initial)}};
-    }
-    function overrides(key,read,initial,changes,full=false) {
-        if (!initial) return;
-        const state=read(env), entries=Object.entries(state).filter(([name,value])=>value!==(changes?.[name] ?? initial[name]));
-        if(entries.length){
-            if(full)(presentation.extensions??={})[key]=state;
-            else extensions[key]=Object.fromEntries(entries);
-        }
-    }
-    overrides(snap.crashOptions,readCrashOptions,env.configuredCrashOptions);
-    if (f.debug) overrides(snap.wizardOptions,readWizardOptions,env.configuredWizardOptions,toggles);
     // Only the terminal consumes these settings. Menu confirmations can expire.
     if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
         (presentation.extensions??={})[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
-    overrides(snap.mapOptions,readMapOptionState,env.configuredMapOptions,display,true);
+    const configuredMap=env.configuredMapOptions, mapOptions=configuredMap && readMapOptionState(env);
+    if (mapOptions && Object.entries(mapOptions).some(([name,value])=>value!==(display?.[name] ?? configuredMap[name])))
+        (presentation.extensions??={})[snap.mapOptions]=mapOptions;
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
@@ -130,15 +100,13 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         }
         if(batch.lights.length)(ordering.lightSources??=[]).push(...batch.lights);
     }
-    include(snap.trapSetting,data.trapSetting);
     if (data.engravingStylus) commandContext.engraving.stylus = data.engravingStylus;
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
         generation:String(BigInt(inputSequence)+1n),checkpoint:{kind:'top-level-command-boundary',moves,turnSequence:moves,inputSequence:String(inputSequence)},
         currentLevel:levelId,global:partRef('global'),presentation:partRef('presentation'),
         levels:levels.map(({levelId,roomOrder=[]})=>({levelId,part:partRef(levelId,'level'),roomOrder}))};
-    include(snap.modules,env.extensions?.exportState());
-    include(snap.transfer,env.pendingExtensionTransfer && readPendingTransfer(env));
-    include(snap.pendingRegions,transferPendingRegions(env,G));
+    const modules=env.extensions?.exportState();
+    if(modules)extensions[snap.modules]=modules;
     const requirements=new Set(), documents={};
     function collect(row) {
         for(const key in row?.extensions)if(!registeredExtensions.has(key))requirements.add(key);
@@ -157,7 +125,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
                 const leash=raw && (row.type==='leash' || raw!==-1 && env.extensions?.installed?.baseKey('object',row.type)==='leash');
                 if(object)collect(row.extra.attachedMonster);
                 const ref=row.leashedMonster ?? row.attachment?.monster;
-                const id=refId(ref) ?? (object ? leash && 'monster:'+(raw>>>0) : row.extensions?.[snap.absentMonster]?.monster);
+                const id=refId(ref) ?? (leash && 'monster:'+(raw>>>0));
                 if(id){
                     const owner=all.find(p=>p.entities.monsters?.[id]);
                     const monster=owner && entityLink('monsters',id,owner===part?'':owner.partId);
@@ -166,14 +134,14 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
                         entities??={...part.entities};
                         if(entities[kind]===rows)entities[kind]={...rows};
                         row=entities[kind][row.id]=structuredClone(row);
-                        const bag=object?'unmodeledState':'extensions', key=object?'corpsenm':snap.absentMonster;
-                        if(!monster)(row[bag]??={})[key]=object?Number(id.slice(8))|0:{monster:id};
-                        else if(row[bag]){
-                            delete row[bag][key];
-                            if(!Object.keys(row[bag]).length)delete row[bag];
-                        }
-                        if(object)row.leashedMonster=monster; // JSON omits missing targets
-                        else row.attachment=monster?{kind:'monster',monster}:{kind:'none'};
+                        if(object){
+                            if(!monster)(row.unmodeledState??={}).corpsenm=Number(id.slice(8))|0;
+                            else if(row.unmodeledState){
+                                delete row.unmodeledState.corpsenm;
+                                if(!Object.keys(row.unmodeledState).length)delete row.unmodeledState;
+                            }
+                            row.leashedMonster=monster; // JSON omits missing targets
+                        }else row.attachment=monster?{kind:'monster',monster}:{kind:'none'};
                     }
                 }
                 collect(row);

@@ -384,8 +384,7 @@ export async function ff_movemon_one_pass() {
         }
         /* C mon.c:1228-1240 movemon_singlemon: a vault guard parked at <0,0>
          * (not migrating) gets gd_move once per turn and is never dochug'd. */
-        const parkedVaultGuard = m.isgd && !m.mx && !((m.mstate | 0) & MON_MIGRATING);
-        if (parkedVaultGuard) {
+        if (m.isgd && !m.mx && !((m.mstate | 0) & MON_MIGRATING)) {
             if ((game.moves | 0) > (m.mlstmv | 0)) {
                 await gd_move(m);
                 m.mlstmv = game.moves | 0;

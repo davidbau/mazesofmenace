@@ -1,7 +1,10 @@
 import { readMapDescriptions } from './map-descriptions.js';
-import { readBubbles } from './livesnap-bubbles.js';
-import { rect, readRegions } from './livesnap-regions.js';
-import { sameJson, roomIndex, refId, transferList, writeCString, snap, engravingTypes, defs, scalars, coord, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, transferLevel, nativeLevel } from './livesnap-state.js';
+import { rect, readBubbles, readRegions } from './livesnap-regions.js';
+import { record, coord } from './livesnap-codec.js';
+import {
+    sameJson, roomIndex, refId, transferList, writeCString, engravingTypes, defs, decodeNativeText,
+    encodeNativeText, enums, enumIndex, enumKey, transferLevel, nativeLevel
+} from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 
 const engravingFieldsByLine = [
@@ -11,25 +14,11 @@ const engravingFieldsByLine = [
 ];
 
 function engravingLines(row) {
-    const fields=row.extensions?.[snap.engravingBytes];
-    let used=0;
-    function bytes(key) {
-        const text=row[key];
-        if(text.includes('\0'))invalid('engraving text containing NUL');
-        if(!Object.hasOwn(fields??{},key))return encodeNativeText(text);
-        used++;
-        return textSpelling(fields[key],text)??invalid('engraving text bytes');
-    }
-    const lines=engravingFieldsByLine.map(([key,full])=>{
+    const bytes=key=>encodeNativeText(row[key]);
+    return engravingFieldsByLine.map(([key,full])=>{
         const visible=bytes(key), text=full && row[full]!=null ? bytes(full) : visible;
-        if(!text.endsWith(visible))invalid('recoverable engraving text '+row.id);
         return {text,offset:text.length-visible.length};
     });
-    if(fields!==undefined && (!used || used!==Object.keys(fields).length))invalid('engraving text bytes');
-    return lines;
-}
-function recordEngravingText(row,key,raw) {
-    row[key]=portableText(raw, bytes => ((row.extensions??={})[snap.engravingBytes]??={})[key]=bytes);
 }
 
 const terrainType=key=>enumIndex('terrain',key);
@@ -94,18 +83,12 @@ function readTerrainFlags(typ,flags,column){
 }
 
 function writeTerrainFlags(typ,val,keys){
-    const {fields,required,used}=formats[typ];
+    const {fields}=formats[typ];
     let flags=val('terrainTransitionResidue',0);
-    if(flags&used)throw TypeError('Terrain transition residue overlaps named terrain flags');
-    for(const [key] of required)
-        if(val(key)==null)throw TypeError('Missing Livesnap '+key);
     for(const key of keys){
         const value=val(key);
         if(value==null||value===false)continue;
-        if(key==='doorState'&&typ!==DOOR&&(typ!==SDOOR||value!=='locked'))
-            invalid('terrain door state');
         const field=fields.get(key);
-        if(!field)invalid('terrain field '+key);
         flags|=field.group===undefined?field.mask:field.group?enumIndex(field.group,value):value;
     }
     return flags;
@@ -180,14 +163,10 @@ export function transferMap(env,map) {
         }
         tile.typ=typ;
         const orientation=val('orientation'),blessed=val('fountainBlessed'),disturbed=val('graveDisturbed');
-        if((!orientation&&oriented)||(orientation&&special)||(orientation==='vertical'&&!oriented)
-            ||(blessed&&typ!==FOUNTAIN)||(disturbed&&typ!==GRAVE))invalid('terrain orientation');
         tile.horizontal=orientation==='horizontal'||blessed||disturbed?1:0;
         tile.flags=writeTerrainFlags(typ,val,keys);
-        if(val(dig[1-secret]))invalid('terrain digging flag');
         const room=val('room'),search=val('roomMembershipSearch');
-        if(room&&search)invalid('conflicting room membership');
-        tile.roomno=room?roomIndex(room,61,'tile room ID')+3:search?enumIndex('roomMembershipSearch',search):0;
+        tile.roomno=room?roomIndex(room)+3:search?enumIndex('roomMembershipSearch',search):0;
         heap.HEAP8[b+x*height+y]=enumIndex('terrain',memory.lastSeenTerrain?.[i]??'stone');
         // Preserve aliases and explicit defaults on inactive levels. Public exports
         // parse fresh copies of the immutable descriptors shared here.
@@ -204,54 +183,25 @@ export function transferMap(env,map) {
     return wire;
 }
 
-const levelFields=`fountainCount:nfountains
-    sinkCount:nsinks
-    temperature:temperature
-    stasisUntilMove:$stasis_until
-    hasShop:?has_shop
-    hasVault:?has_vault
-    hasZoo:?has_zoo
-    hasCourt:?has_court
-    hasMorgue:?has_morgue
-    hasBeehive:?has_beehive
-    hasBarracks:?has_barracks
-    hasTemple:?has_temple
-    hasSwamp:?has_swamp
-    noTeleport:?noteleport
-    hardFloor:?hardfloor
-    noMagicMapping:?nommap
-    heroMemory:?hero_memory
-    shortSightedMonsters:?shortsighted
-    graveyard:?graveyard
-    sokobanRules:?sokoban_rules
-    maze:?is_maze_lev
-    cavernous:?is_cavernous_lev
-    arboreal:?arboreal
-    hasTown:?has_town
-    wizardBones:?wizard_bones
-    corridorMaze:?corrmaze
-    randomMonsterGeneration:?rndmongen
-    deathDrops:?deathdrops
-    noAutoSearch:?noautosearch
-    fumaroles:?fumaroles
-    stormy:?stormy`;
+const levelFields={numbers: {fountainCount:'nfountains', sinkCount:'nsinks', temperature:'temperature'},
+    int64: {stasisUntilMove:'stasis_until'},
+    flags: {hasShop:'has_shop', hasVault:'has_vault', hasZoo:'has_zoo', hasCourt:'has_court',
+        hasMorgue:'has_morgue', hasBeehive:'has_beehive', hasBarracks:'has_barracks', hasTemple:'has_temple',
+        hasSwamp:'has_swamp', noTeleport:'noteleport', hardFloor:'hardfloor', noMagicMapping:'nommap',
+        heroMemory:'hero_memory', shortSightedMonsters:'shortsighted', graveyard:'graveyard',
+        sokobanRules:'sokoban_rules', maze:'is_maze_lev', cavernous:'is_cavernous_lev', arboreal:'arboreal',
+        hasTown:'has_town', wizardBones:'wizard_bones', corridorMaze:'corrmaze',
+        randomMonsterGeneration:'rndmongen', deathDrops:'deathdrops', noAutoSearch:'noautosearch',
+        fumaroles:'fumaroles', stormy:'stormy'}};
 const destinationTraps=['level teleporter','magic portal','trap door','hole'];
-const trapFields='type:ttyp:trap seen:?tseen triggeredOnce:?once madeByHero:?madeby_u';
-const engravingFields=`completionMove:$engr_time
-    guardsObjects:?guardobjects
-    wipeproof:?nowipeout
-    read:?eread
-    revealed:?erevealed`;
-const stairFields='?up ladder:?isladder traversedByHero:?u_traversed';
-const roomFields=`lit:?rlit
-    needsFilling:?needfill
-    needsJoining:?needjoining
-    firstDoorIndex:fdoor
-    doorCount:doorct
-    irregular:?irregular
-    roomNumberIndex:roomnoidx
-    type:rtype:roomType
-    originalType:orig_rtype:roomType`;
+const trapFields={flags: {seen:'tseen', triggeredOnce:'once', madeByHero:'madeby_u'},
+    choices: {type:['ttyp', 'trap']}};
+const engravingFields={int64: {completionMove:'engr_time'},
+    flags: {guardsObjects:'guardobjects', wipeproof:'nowipeout', read:'eread', revealed:'erevealed'}};
+const stairFields={flags: {up:'up', ladder:'isladder', traversedByHero:'u_traversed'}};
+const roomFields={numbers: {firstDoorIndex:'fdoor', doorCount:'doorct', roomNumberIndex:'roomnoidx'},
+    flags: {lit:'rlit', needsFilling:'needfill', needsJoining:'needjoining', irregular:'irregular'},
+    choices: {type:['rtype', 'roomType'], originalType:['orig_rtype', 'roomType']}};
 
 export function* levelDoors(env,doors) {
     const {svd,gd}=env.globals, size=env.ctypes.size('coord');
@@ -266,18 +216,14 @@ const dest=c=>({area:rect(c),exclusionArea:rect(c,'n')});
 
 const exclusionTypes=defs.exclusionZone.properties.type.enum;
 
-export function transferCemetery(env,writing,owner,field,rows,key,extensions,id){
-    transferList(env,writing,owner,field,'struct cemetery',rows,key,(p,row,i)=>{
-        const prefix=id+':'+i+':';
+export function transferCemetery(env,writing,owner,field,rows,key){
+    transferList(env,writing,owner,field,'struct cemetery',rows,key,(p,row)=>{
         for(const [buf,name] of [[p.who,'who'],[p.how,'deathReason'],[p.when,'deathDatetime']]){
-            if(writing){
-                const raw=extensions?.[snap.cemeteryBytes]?.[prefix+name];
-                writeCString(env.memory,buf,encodeNativeText(row[name],raw),'cemetery text');
-            }else row[name]=portableText(env.memory.readString(buf.address),
-                bytes => (extensions[snap.cemeteryBytes]??={})[prefix+name]=bytes);
+            if(writing)writeCString(env.memory,buf,encodeNativeText(row[name]),'cemetery text');
+            else row[name]=decodeNativeText(env.memory.readString(buf.address));
         }
         coord(writing,p,row,'position','frpx','frpy');
-        scalars(p,row,'known:?bonesknown',writing);
+        record(p,row,{flags: {known:'bonesknown'}},writing);
     });
 }
 
@@ -311,7 +257,7 @@ function transferRooms(env,wire,actors){
                 'room:'+((c.sbrooms[n].address-r.address)/env.ctypes.size('struct mkroom')));
             if(c.resident)room.resident={$ref:'#/entities/monsters/monster:'+c.resident.m_id};
         }
-        scalars(c,room,roomFields,!!actors);
+        record(c,room,roomFields,!!actors);
         if(actors&&room.fillingMode)c.needfill=2;
     }
     if(!actors && roomOrder.length)Object.assign(wire,{rooms,roomOrder});
@@ -320,16 +266,16 @@ function transferRooms(env,wire,actors){
 // The wire arrays and native chains both start at the head. Import in reverse
 // so that prepending a node keeps the saved traversal order.
 export function transferFeatures(env,wire,actors){
-    const {levelId,entities,ordering,extensions,flags}=wire,writing=!!actors;
+    const {levelId,entities,ordering,flags}=wire,writing=!!actors;
     const {globals:G,views,memory}=env,level=G.svl.level;
-    scalars(level.flags,flags,levelFields,writing);
+    record(level.flags,flags,levelFields,writing);
     transferList(env,writing,level,'damagelist','struct damage',entities,'shopDamage',(p,row)=>{
-        scalars(p,row,'createdMove:$when repairCost:$cost',writing);
+        record(p,row,{int64: {createdMove:'when', repairCost:'cost'}},writing);
         coord(writing,p.place,row,'position');
         if(writing)[p.typ,p.flags]=writeSavedTerrain(row.originalTerrain);
         else row.originalTerrain=readSavedTerrain(p.typ,p.flags);
     });
-    transferCemetery(env,writing,level,'bonesinfo',entities,'cemetery',extensions,levelId);
+    transferCemetery(env,writing,level,'bonesinfo',entities,'cemetery');
     transferList(env,writing,G.sve,'exclusion_zones','struct exclusion_zone',wire,'exclusions',(p,row)=>{
         if(writing){
             p.zonetype=exclusionTypes.indexOf(row.type);
@@ -359,7 +305,7 @@ export function transferFeatures(env,wire,actors){
     }
     const traps=chain('trap','struct trap',G.gf.ftrap,'ntrap','tx','ty',(p,row)=>{
         // The launch union depends on the trap type.
-        scalars(p,row,trapFields,writing);
+        record(p,row,trapFields,writing);
         const {type}=row;
         if(type==='teleportation trap'){
             if(writing && !row.destinationPosition)p.launch.x=p.launch.y=-1;
@@ -367,8 +313,8 @@ export function transferFeatures(env,wire,actors){
         } else if(type==='rolling boulder trap'){
             coord(writing,p.launch,row,'launchPosition');
             coord(writing,p.vl.v_launch2,row,'secondaryLaunchPosition');
-        } else if(type==='pit'||type==='spiked pit')scalars(p.vl,row,'adjacentPitMask:v_conjoined',writing,true);
-        else if(type==='squeaky board')scalars(p.vl,row,'noteIndex:v_tnote',writing,true);
+        } else if(type==='pit'||type==='spiked pit')record(p.vl,row,{numbers: {adjacentPitMask:'v_conjoined'}},writing,true);
+        else if(type==='squeaky board')record(p.vl,row,{numbers: {noteIndex:'v_tnote'}},writing,true);
         if(destinationTraps.includes(type))
             transferLevel(env,p.dst,row,'destinationLevel',writing);
         if(writing && type==='magic portal' && !row.destinationLevel){
@@ -395,7 +341,7 @@ export function transferFeatures(env,wire,actors){
             p.engr_alloc=3*size;p.engr_szeach=size;
             p.engr_type=engravingTypes.indexOf(row.type);
         }else row.type=engravingTypes[p.engr_type];
-        scalars(p,row,engravingFields,writing);
+        record(p,row,engravingFields,writing);
         const base=p.address+env.ctypes.size(type);
         for(const [i,[key,full]] of engravingFieldsByLine.entries()){
             const at=base+i*p.engr_szeach;
@@ -404,10 +350,10 @@ export function transferFeatures(env,wire,actors){
                 p.engr_txt[i]=at+lines[i].offset;
             }else{
                 const raw=memory.readString(p.engr_txt[i]);
-                recordEngravingText(row,key,raw);
+                row[key]=decodeNativeText(raw);
                 if(full && at!==p.engr_txt[i]){
                     const whole=memory.readString(at);
-                    if(whole!==raw)recordEngravingText(row,full,whole);
+                    if(whole!==raw)row[full]=decodeNativeText(whole);
                 }
             }
         }
@@ -422,10 +368,10 @@ export function transferFeatures(env,wire,actors){
     transferRooms(env,wire,actors);
     const track=env.state('track'),capacity=track.utrack.length-1;
     if(!writing)wire.heroTrack={capacity,slots:[]};
-    scalars(track,wire.heroTrack,'count:utcnt nextIndex:utpnt',writing);
+    record(track,wire.heroTrack,{numbers: {count:'utcnt', nextIndex:'utpnt'}},writing);
     for(let j=0;j<capacity;j++)coord(writing,track.utrack[j],wire.heroTrack.slots,j);
     const stairs=chain('stair','struct stairway',G.gs.stairs,'next','sx','sy',(p,row)=>{
-        scalars(p,row,stairFields,writing);
+        record(p,row,stairFields,writing);
         transferLevel(env,p.tolev,row,'destinationLevel',writing);
         return p;
     });

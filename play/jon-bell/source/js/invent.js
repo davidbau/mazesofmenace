@@ -32,11 +32,11 @@ import { build_window_screen, menu_search_case, tty_window_offx, menu_search_cor
 import { _topl_joins_committed, docorner_blank_utf8_captures, docrt, flush_screen, obj_to_glyph, status_r1_menu_docrt, use_last_flush_snapshot } from './display.js'; // relocate-fns
 import { nhgetch } from './input.js'; // relocate-fns
 import { doname_with_price, not_fully_identified } from './objnam.js'; // relocate-fns
-import { doname_for_list, isCoreNovel, puzzling_index } from './objnam.js';
+import { doname_for_list, puzzling_index } from './objnam.js';
 import { map_menu_cmd } from './options.js'; // relocate-fns
 import { set_cursor, topline_more_loop } from './read.js'; // relocate-fns
-import { menu_heading_text } from './tty_menu.js'; // relocate-fns
-import { show_obj_syms } from './tty_menu.js';
+import { menu_heading_text } from './tty_menu.js';
+import { show_obj_syms } from './tty_menu.js'; // relocate-fns
 import { getObjFromGetobj, instapetrify as instapetrify_eat } from './cmd.js'; // relocate-fns
 import { body_part } from './polyself.js';
 import { HAND } from './const.js'; // relocate-fns
@@ -624,31 +624,31 @@ export { doname_for_list, menu_heading_text, show_obj_syms };
 /* C invent.c:2701 check_for_puzzling_nonmerge() — mark the puzzling items:
  * inventory letters whose corpses share a species but not a gender. */
 export function mark_corpse_pairs(objchn) {
-    const species = Array(invlet_basic + 1).fill(0), puzzlingSlots = species.slice();
+    const species = Array(invlet_basic + 1).fill(0), ilets = species.slice();
     // Leave unused slots distinct from either gender, including for species zero.
     const male = [];
-    for (let obj = objchn; obj; obj = obj.nobj) {
-        if (obj.otyp !== _CORPSE_OTYP || !NH.ismnum(obj.corpsenm)) continue;
-        const slot = puzzling_index(obj.invlet);
-        if (slot < invlet_basic) {
-            species[slot] = obj.corpsenm;
-            male[slot] = !!(obj.spe & NH.CORPSTAT_MALE);
+    for (let o = objchn; o; o = o.nobj) {
+        if (o.otyp !== _CORPSE_OTYP || !NH.ismnum(o.corpsenm)) continue;
+        const idx = puzzling_index(o.invlet);
+        if (idx < invlet_basic) {
+            species[idx] = o.corpsenm;
+            male[idx] = !!(o.spe & NH.CORPSTAT_MALE);
         }
     }
-    let puzzlingPairs = 0;
+    let cnt = 0;
     // Each pair needs at least one occupied slot. Compare through the
     // full alphabet on the right to keep the species-zero case above.
     for (let i = 0; i < male.length; ++i) {
         for (let k = i + 1; k < invlet_basic; ++k) {
             if (species[k] === species[i] && male[k] !== male[i]) {
-                ++puzzlingPairs;
-                puzzlingSlots[i] = puzzlingSlots[k] = 1;
+                ++cnt;
+                ilets[i] = ilets[k] = 1;
             }
         }
     }
     /* C's gp.puzzling_criteria == 411 is "puzzling_ilets is set" here */
-    (game.gp ||= {}).puzzling_ilets = puzzlingPairs ? puzzlingSlots : null;
-    return puzzlingPairs;
+    (game.gp ||= {}).puzzling_ilets = cnt ? ilets : null;
+    return cnt;
 }
 
 /* C ref: invent.c:2637 fully_identify_obj(otmp) — the single port is
@@ -1354,7 +1354,7 @@ export function perm_invent_toggled(negated) {
 
 export function u_have_novel() {
     for (let o = game.invent; o; o = o.nobj)
-        if (isCoreNovel(o)) return o;
+        if (o.otyp === SPE_NOVEL_OTYP && !o.mod_id) return o;
     return null;
 }
 
@@ -2434,8 +2434,7 @@ export async function dotypeinv() {
     for (const oc of carried) {
         /* C pickup.c:1362-1364: let_to_name(.., how != PICK_NONE && menu_head_objsym) */
         let cname = OCLASS_NAME[oc];
-        const MENUOBJSYMS_HEAD_BIT = 1;
-        if (g.iflags?.menuobjsyms & MENUOBJSYMS_HEAD_BIT)
+        if (g.iflags?.menuobjsyms & 1)
             cname += ' '.repeat(Math.max(0, 7 - cname.length)) + `  ('${def_oc_syms_chars[oc]}')`;
         windowLines.push(menucolor_row(`${String.fromCharCode(invlet++)} - ${cname}`));
     }

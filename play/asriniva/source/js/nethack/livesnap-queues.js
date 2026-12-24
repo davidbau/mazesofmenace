@@ -1,4 +1,4 @@
-import { refId, entityLink, lookup, writeList, snap, enumKey, enumIndex } from './livesnap-state.js';
+import { refId, entityLink, lookup, writeList, enumKey, enumIndex } from './livesnap-state.js';
 
 const maxTimerId = 0xffffffffffffffffn;
 
@@ -12,7 +12,6 @@ export function collectTimers(global,batches) {
             // Reserve even the native IDs on floors that have not been written yet.
             reserved??=new Set(batches.flatMap(batch=>batch.timers.map(t=>t.id)));
             do { id='timer:'+candidate--; } while(reserved.has(id));
-            (global.extensions[snap.timerIds]??={})[id]=timer.id;
         }
         directory[id]=id===timer.id?timer:{...timer,id};
         (global.scheduler.timerQueue??=[]).push(id);
@@ -41,12 +40,12 @@ export function queueBatches(parts, levels, currentLevel) {
     for (const id of global.ordering.billObjects ?? []) batchFor(billed.get(id)).billObjects.push(id);
     for (const object of Object.values(objects))
         batches.get(billed.get(object.id)?.levelId ?? currentLevel).billRecords[object.id] = object;
-    const timers = global.entities.timers ?? {}, aliases = global.extensions?.[snap.timerIds];
+    const timers = global.entities.timers ?? {};
     for (const id of global.scheduler.timerQueue ?? []) {
-        const timer = timers[id], native = aliases?.[id];
+        const timer = timers[id];
         const owner = timer.kind === 'object' ? parts[timer.target.$ref.split('#/entities/objects/')[0] || 'global']
             : parts[timer.target.level];
-        batchFor(owner).timers.push(native === undefined ? timer : {...timer, id:native});
+        batchFor(owner).timers.push(timer);
     }
     for (const ref of global.ordering.lightSources ?? []) {
         const [scope, id] = ref.$ref.split('#/entities/lightSources/'), part = parts[scope || 'global'];
@@ -56,34 +55,6 @@ export function queueBatches(parts, levels, currentLevel) {
         queue.sources.push(part.entities.lightSources[id]);
     }
     return batches;
-}
-
-// Private Undo only. A cloud outside sight can change the blockers without
-// updating the current view. Copy its active rows and bounds, never pointers.
-export function undoVisualState(env, saved) {
-    const {gv:v,gl}=env.globals, {view,buffer}=env.memory, lights=[];
-    for(let p=gl.light_base;p;p=p.next)lights.push(p);
-    // One short per two visibility cells, two bounds per row and one redraw flag.
-    const size=21*(80/2+2)+1+3*lights.length, fields=saved??new Int16Array(size);
-    if(fields.length!==size)throw Error('Undo checkpoint light count changed');
-    const first=view.getBigUint64(Number(v.viz_array),true);
-    let i=0;
-    // Pack the contiguous 80-byte rows in the same units as the light fields.
-    for(const [address,n] of [[first,80*21/2],[v.viz_rmin,21],[v.viz_rmax,21]]){
-        const part=new Int16Array(buffer,Number(address),n);
-        if(saved)part.set(saved.subarray(i,i+n));
-        else fields.set(part,i);
-        i+=n;
-    }
-    function field(node,key){
-        if(saved)node[key]=saved[i++];
-        else fields[i++]=node[key];
-    }
-    field(v,'vision_full_recalc');
-    for(const p of lights){
-        field(p,'x');field(p,'y');field(p,'flags');
-    }
-    if(!saved)return fields;
 }
 
 export function readQueues(env,{levelId,entities,ordering},data,levelOnly) {

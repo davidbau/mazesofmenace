@@ -1,27 +1,29 @@
 import { withLuaSource } from './extension-dungeon.js';
 import { closed, sameModule, isObject as object } from './extension-loader.js';
-import { installPendingTransfer } from './extension-travel.js';
-import { transferTutorialWarning } from './livesnap-tutorial-warning.js';
-import { transferTutorialSuspension } from './livesnap-tutorial.js';
-import { writeBubbles } from './livesnap-bubbles.js';
-import { rect, transferPendingRegions, writeRegions } from './livesnap-regions.js';
-import { transferCallbacks } from './livesnap-callbacks.js';
+import {
+    transferTutorialSuspension, transferTutorialWarning, transferCallbacks
+} from './livesnap-tutorial.js';
+import { rect, writeBubbles, writeRegions } from './livesnap-regions.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
 import { tty, defs, snap, invalid, writeRng, nativeLevel } from './livesnap-state.js';
 import { transferFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
 import { initialThreeLineClip, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
-import { menuToggles, writeCrashOptions, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
+import { menuToggles, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
-import { check, documentChecks, supportedExtensions } from './livesnap-validation.js';
 import { installQueues, queueBatches } from './livesnap-queues.js';
 import { writeEntities } from './livesnap-entities.js';
 
+function check(test, message) {
+    if (!test) throw new TypeError('Invalid Livesnap: ' + message);
+}
+const supportedExtensions = new Set(Object.values(snap));
+
 // Validate the portable envelope before allocating a game or opening a file.
 const own = Object.hasOwn;
-export function validateLivesnap(record, config = record?.config, {ownedLevels = false, documents} = {}) {
+export function validateLivesnap(record, config = record?.config, {ownedLevels = false} = {}) {
     check(closed(record, ['format', 'config', 'settings', 'game']) &&
         record.format === 'mazes-phase2-session-3', 'session envelope');
     const saved = record.config;
@@ -57,24 +59,17 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     // Direct callers retain their input. The adapter already owns its copy.
     const parts = ownedLevels ? game.parts : structuredClone(game.parts);
     check(object(parts), 'parts');
-    const schema = documentChecks(parts.global);
-    if (!schema.manifest(manifest)) invalid('schema for manifest');
-    function part(ref, id, validate) {
-        const value = parts[id];
-        check(ref.partId === id && value?.partId === id && value.format === ref.format, 'part ' + id);
-        // Only private replay checkpoints can reuse a previously validated level.
-        const cache = validate === schema.levelDocument && documents?.get(value);
-        if (cache?.schema !== validate) {
-            if (!validate(value)) invalid('schema for ' + id);
-            if (cache) cache.schema = validate;
-        }
+    check(object(manifest) && object(manifest.global) && Array.isArray(manifest.levels), 'manifest');
+    function part(ref, id, kind = id) {
+        const value = parts[id], format = 'nethack-livesnap-' + kind + '-1';
+        check(object(ref) && ref.partId === id && ref.format === format && object(value) && value.partId === id && value.format === format, 'part ' + id);
         return value;
     }
-    const global = part(manifest.global, 'global', schema.globalDocument);
-    const levels = manifest.levels.map(({ levelId, part: ref }) => part(ref, levelId, schema.levelDocument));
-    const presentation = own(manifest, 'presentation')
-        ? part(manifest.presentation, 'presentation', schema.presentationDocument) : undefined;
+    const global = part(manifest.global, 'global');
+    const levels = manifest.levels.map(({ levelId, part: ref }) => part(ref, levelId, 'level'));
+    const presentation = own(manifest, 'presentation') ? part(manifest.presentation, 'presentation') : undefined;
     // Other ports' extensions are opaque unless the manifest requires them (FIELDS.md 4.1.1).
+    check(!own(manifest, 'requirements') || Array.isArray(manifest.requirements), 'manifest requirements');
     for (const key of manifest.requirements ?? [])
         if (!supportedExtensions.has(key)) invalid('unsupported extension ' + key);
     // Dungeon numbers follow the ledger, independent of member order.
@@ -82,7 +77,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     const dungeonKeys = Object.keys(dungeons).sort((a,b) => dungeons[a].ledgerStart - dungeons[b].ledgerStart);
     const {currentLevel} = manifest;
     const queues = queueBatches(parts, levels, currentLevel);
-    return { config, queues, documents, dungeonKeys, enabledModules:[...enabledIds], global, levels,
+    return { config, queues, dungeonKeys, enabledModules:[...enabledIds], global, levels,
         currentLevel: parts[currentLevel], presentation, mapClip:presentation?.extensions?.[snap.ttyMap]?.viewport };
 }
 
@@ -125,14 +120,13 @@ function initializeRuntime(env, saved) {
 function installLevel(env, wire, actors) {
     const G = env.globals;
     writeBubbles(env,wire);
-    const deferred = writeRegions(env,wire);
+    writeRegions(env,wire);
     transferMap(env,wire.map);
     transferFeatures(env,wire,actors);
     for (const [target,source] of [[G.svu.updest,wire.arrival.upDestination],[G.svd.dndest,wire.arrival.downDestination]]) {
         rect(target,'',source?.area??{}); rect(target,'n',source?.exclusionArea??{});
         if (source == null) env.importedArrivalDefaults.set(wire.levelId,wire.arrival);
     }
-    return deferred;
 }
 
 function installScripts(env, {global,levels,dungeonKeys}) {
@@ -191,17 +185,12 @@ function installInactiveLevels(env,saved) {
             env.invoke('savelev', file,ledger);
             info.flags=flags;
         } finally { env.invoke('close_nhfile', file); }
-        // Private checkpoints already store level-file counts and memory columns.
-        // Keep the parsed document identity so later exports reuse its JSON.
-        let cached = level;
-        if (!saved.documents?.has(level)) {
-            const {rememberedGlyph,lastSeenTerrain:seen} = level.map.memory;
-            const memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
-            const regions = structuredClone(level.entities.regions);
-            for (const row of Object.values(regions ?? {})) row.monsterRosterCapacity = row.monstersInside?.length ?? 0;
-            cached = {...level, map:{...level.map,memory}, entities:{...level.entities,regions},
-                regionAllocationCapacity:level.ordering.regions?.length ?? 0};
-        }
+        const {rememberedGlyph,lastSeenTerrain:seen} = level.map.memory;
+        const memory = {rememberedGlyph,lastSeenTerrain:seen?.includes(null) ? seen.map(t => t ?? 'stone') : seen};
+        const regions = structuredClone(level.entities.regions);
+        for (const row of Object.values(regions ?? {})) row.monsterRosterCapacity = row.monstersInside?.length ?? 0;
+        const cached = {...level, map:{...level.map,memory}, entities:{...level.entities,regions},
+            regionAllocationCapacity:level.ordering.regions?.length ?? 0};
         env.livesnapLevels.set(level.levelId,{level:cached,queues:batch});
     }
     G.svm.moves=BigInt(saved.global.time.moves);
@@ -216,7 +205,7 @@ function applyOptions(flags,fields,values,fallback) {
 }
 
 // Install independent parts before reconnecting pointers owned by them.
-export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
+function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const env=program.environment, {global,currentLevel}=saved;
     const ext=global.extensions??{},moduleState=ext[snap.modules];
     const ids=saved.enabledModules;
@@ -245,11 +234,9 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     transferWorld(env,global);
     installInactiveLevels(env,saved);
     const actors=writeEntities(env,saved,currentLevel);
-    const deferred = installLevel(env,currentLevel,actors);
+    installLevel(env,currentLevel,actors);
     transferHero(env,global.hero,actors);
     installQueues(env,actors,saved.queues.get(currentLevel.levelId));
-    if (ext[snap.pendingRegions]) transferPendingRegions(env,G,ext[snap.pendingRegions]);
-    if (ext[snap.transfer]) installPendingTransfer(env, ext[snap.transfer]);
     if(global.tutorial?.suspension)transferTutorialSuspension(env,global.tutorial.suspension,actors);
     const hero=G.u;
     env.invoke('adj_erinys', hero.ualign.abuse);
@@ -279,13 +266,6 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     notices.mon_notices_blocked++;
     try { env.invoke('vision_recalc', 0); }
     finally { notices.mon_notices_blocked--; state.restoring=0; }
-    for (const cloud of deferred) {
-        cloud.visible = 1;
-        for (const r of cloud.rects)
-            for (let x=Math.max(1,r.lx); x<=Math.min(79,r.hx); x++)
-                for (let y=Math.max(0,r.ly); y<=Math.min(20,r.hy); y++)
-                    env.invoke('block_point', x,y);
-    }
     transferMap(env,currentLevel.map);
     state.something_worth_saving=1;
     state.beyond_savefile_load=1;
@@ -299,24 +279,22 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     const actors=installLivesnapCore(program,saved,resumeModuleLoad);
     env.livesnapRuleset=structuredClone(record.game.manifest.ruleset);
     if(saved.mapClip)Object.assign(tty(env),{clipping:1},saved.mapClip);
-    const {global,presentation}=saved, {extensions:ext={},gameplayFlags}=global, G=env.globals;
-    const command=writeOptions(env,gameplayFlags,ext);
+    const {global,presentation}=saved, {gameplayFlags}=global, G=env.globals;
+    const command=writeOptions(env,gameplayFlags);
     const flags=G.iflags;
     env.memory.HEAPU8[env.requireGlobal('options.undo')]=Number(record.settings.historyEnabled);
     transferDisplayFlags(env,flags,presentation,true);
     const {toggles,messages,parsed,display}=menuToggles(env,global);
-    const visual=key=>presentation?.extensions?.[key] ?? ext[key];
-    const map=visual(snap.mapOptions);
+    const visual=presentation?.extensions ?? {};
+    const map=visual[snap.mapOptions];
     applyOptions(flags,mapOptionFields,map,display);
     if (toggles || map) {
         G.go.opt_need_redraw=Number(!!map?.pendingRedraw);
         G.go.opt_need_glyph_reset=Number(!!map?.pendingGlyphReset);
     }
-    if(toggles?.sounds!=null && !ext[snap.soundOption])flags.sounds=Number(toggles.sounds);
-    if(gameplayFlags.debugMode)
-        applyOptions(flags,wizardOptionFields,ext[snap.wizardOptions],toggles);
-    if(ext[snap.crashOptions])writeCrashOptions(env,ext[snap.crashOptions]);
-    const padding=visual(snap.ttyOptions)?.nullPadding ?? toggles?.null;
+    if(toggles?.sounds!=null)flags.sounds=Number(toggles.sounds);
+    if(gameplayFlags.debugMode)applyOptions(flags,wizardOptionFields,undefined,toggles);
+    const padding=visual[snap.ttyOptions]?.nullPadding ?? toggles?.null;
     if(padding!=null)G.flags.null=Number(padding);
     writeContext(env,global,actors,presentation,command);
     delete env.levelAddresses;
@@ -337,11 +315,9 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
         transferMap(env,saved.currentLevel.map);
         writeRng(env,global.rng);
     }
-    const configured=ext[snap.configOptions];
-    env.restoreConfigOptions(configured?.names, toggles, parsed || configured?.parsed, presentation?.displayOptions?.statusConditions);
-    if (configured?.initial!==undefined) G.go.opt_initial=Number(configured.initial);
-    env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]=Number(configured?.messages ?? messages);
+    env.restoreConfigOptions(undefined, toggles, parsed, presentation?.displayOptions?.statusConditions);
+    env.memory.HEAPU8[env.requireGlobal('options.give_opt_msg')]=Number(messages);
     env.invoke('nomux_capture_write_input_boundary');
-    if (saved.enabledModules.length) env.restoreReflections(undefined,saved.currentLevel.extensions?.[snap.reflection]);
+    if (saved.enabledModules.length) env.restoreReflections();
     return program.terminal.frames.at(-1);
 }

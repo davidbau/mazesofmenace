@@ -6,7 +6,7 @@ import * as CAdapter from '../../c-runtime/adapter-factories.js';
 import {applyRecordAliases,createFieldAliases,applyPrototypeAliases} from '../header-aliases.js';
 import * as Crt from '../../c-runtime/adapter-memory.js';
 // Native typed storage, header expansions and startup initializer transport only.
-import core from '../../ported/botl.js';
+import core from '../native-bound/botl.js';
 import * as data from '../../ported/botl-data.js';
 import {withCEnvironment} from '../../c-runtime/context.js';
 const instances=new WeakMap();

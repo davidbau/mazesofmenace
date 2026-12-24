@@ -913,9 +913,9 @@ export function engravings_list() {
  * wholesale.  clear_level_structures() below still clears _engr_map on the
  * NEW-level path (mklev), which is the same net effect as C's save-then-build.
  * Both are RNG-free. */
-export function engr_text_prefix(ep, offsetField) {
-    const count = ep[offsetField] | 0;
-    return (ep[offsetField + '_prefix'] ?? '').padEnd(count, ' ').slice(0, count);
+export function engr_text_prefix(ep, offset) {
+    const count = ep[offset] | 0;
+    return (ep[offset + '_prefix'] ?? '').padEnd(count, ' ').slice(0, count);
 }
 
 export function engr_reset_text_pointers() {
@@ -1160,7 +1160,7 @@ async function makelevel() {
     await makelevel_postprocess();
     // C mklev.c:1422: applies to special, maze and ordinary levels alike.
     await nh_callback_run(NHCB_LVL_ENTER);
-    Object.assign(game.level_status, { making: 0, ready: 1 });
+    game.level_status.making = 0, game.level_status.ready = 1;
 }
 
 async function makelevel_generate() {
@@ -2147,14 +2147,13 @@ const MASSACRE_MONNAMES = [
 /* C sp_lev.c lspo_object — the montype name scan: the monster index and the
  * CORPSTAT gender flag of a gender-specific name. */
 function massacre_montype(name) {
-    const [MALE, FEMALE, NEUTRAL] = [0, 1, 2]; // pmnames[] slots
-    const genderFlag = [CORPSTAT_MALE, CORPSTAT_FEMALE, 0];
+    const flags = [CORPSTAT_MALE, CORPSTAT_FEMALE, 0];
     for (let i = 0; i < MONS_PMNAMES_ROWS.length; i++) {
         const row = MONS_PMNAMES_ROWS[i];
         if (!row)
             continue;
-        for (const slot of [NEUTRAL, MALE, FEMALE])
-            if (row[slot]?.toLowerCase() === name) return [i, genderFlag[slot]];
+        for (const j of [2, 0, 1])
+            if (row[j]?.toLowerCase() === name) return [i, flags[j]];
     }
     return [NON_PM, 0];
 }
@@ -2168,7 +2167,7 @@ async function themeroom_fill_massacre(croom) {
     for (let i = 0; i < ncorpses; i++) {
         if (nhlib_percent(10))
             idx = nhlib_math_random_two_arg(1, MASSACRE_MONNAMES.length);
-        const [mnum, genderFlag] = massacre_montype(MASSACRE_MONNAMES[idx - 1]);
+        const [mnum, lflags] = massacre_montype(MASSACRE_MONNAMES[idx - 1]);
         /* C sp_lev.c create_object:2202 — get_location_coord(DRY, croom,
          * random), i.e. one somexy(croom). */
         const pos = { x: 0, y: 0 };
@@ -2185,7 +2184,7 @@ async function themeroom_fill_massacre(croom) {
         /* lspo_object — spe is 0 for a neutral name, else the name's gender
          * flag; create_object assigns it because spe != -127. */
         if (otmp)
-            otmp.spe = genderFlag;
+            otmp.spe = lflags;
         /* create_object:2422-2423 — `if (!(o->containment & SP_OBJ_CONTENT))
          * stackobj(otmp);`.  Two massacre corpses of the same species landing on
          * one square merge into one stack in C, so the pet's dog_goal() scan
@@ -2703,20 +2702,18 @@ async function themeroom_fill_rng(aroom, difficulty) {
             /* themerms.lua "Meat" fill; des.object / des.monster place into coder->croom. */
             const meats = ['meatball', 'meatball', 'meat ring', 'meat stick', 'enormous meatball'];
             create_des_coder();
-            const coder = game.gc.coder, outerRoom = coder.croom;
+            const coder = game.gc.coder, outer = coder.croom;
             coder.croom = aroom;
-            let meatLeft = 0; // themerms.lua: d(5, 5), spent by each pick's index
-            for (let d = 0; d < 5; d++) meatLeft += nhlib_math_random_two_arg(1, 5);
-            while (meatLeft > 0) {
-                const choice = 1 + rn2(meats.length);
-                await lspo_object(meats[choice - 1]);
-                meatLeft -= choice;
+            let i = 0;
+            for (let d = 0; d < 5; d++) i += nhlib_math_random_two_arg(1, 5);
+            while (i > 0) {
+                const idx = 1 + rn2(meats.length);
+                await lspo_object(meats[idx - 1]);
+                i -= idx;
             }
-            if (difficulty > 8 && nhlib_percent(75)) {
-                const golem = { id: 'flesh golem', waiting: true };
-                await lspo_monster({ type: 'table', get: key => golem[key] ?? null });
-            }
-            coder.croom = outerRoom;
+            if (difficulty > 8 && nhlib_percent(75))
+                await lspo_monster({ type: 'table', get: k => ({ id: 'flesh golem', waiting: true })[k] ?? null });
+            coder.croom = outer;
         }
     }
 }

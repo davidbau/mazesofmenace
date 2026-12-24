@@ -1,6 +1,6 @@
 // Existing item generation and inventory functions on one JS-owned heap.
 import * as artifact from '../ported/artifact.js';
-import objnam from '../ported/objnam.js';
+import objnam from './native-bound/objnam.js';
 import { safe_oname } from '../ported/do_name.js';
 import { stone_luck, set_moreluck } from '../ported/attrib.js';
 import { enableSpell } from './spell.js';

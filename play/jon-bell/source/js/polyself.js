@@ -880,7 +880,7 @@ async function break_armor() {
     const g = game;
     const u = g.u;
     const uptr = g.youmonst.data;
-    const strippingFormNoLongerCurrent = trackHeroForm();
+    const nestedFormChange = trackHeroForm();
 
     if (breakarm(uptr)) {
         let otmp = u.uarm;
@@ -976,7 +976,7 @@ async function break_armor() {
         }
         /* C polyself.c:1306-1315: drop_weapon() can end an invoked levitation
          * and revert the form; every test below asks about the lost 'uptr'. */
-        if (strippingFormNoLongerCurrent()) return;
+        if (nestedFormChange()) return;
         otmp = u.uarms;
         if (otmp) {
             await pline('You can no longer hold your shield!');
@@ -992,7 +992,7 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
-    if (strippingFormNoLongerCurrent()) return;
+    if (nestedFormChange()) return;
     if (_nohands(uptr) || _verysmall(uptr) || _slithy(uptr) || (uptr.mlet | 0) === S_CENTAUR) {
         const otmp = u.uarmf;
         if (otmp) {
@@ -1006,7 +1006,7 @@ async function break_armor() {
         }
     }
     /* eyewear shouldn't stay worn without a head to wear it on */
-    if (strippingFormNoLongerCurrent()) return; /* Boots_off() -> spoteffects() is another re-entrant boundary */
+    if (nestedFormChange()) return; /* Boots_off() -> spoteffects() is another re-entrant boundary */
     if (u.ublindf && !_has_head(uptr)) {
         const eyewearObj = u.ublindf;
         let eyewear = simpleonames(eyewearObj);
@@ -1567,9 +1567,8 @@ function uasmon_light(old_light) {
     if (old_light !== new_light) {
         if (old_light)
             del_light_source(LS_MONSTER, monst_to_any(youmonst));
-        const MIN_DETECTABLE_LIGHT_RADIUS = 2;
         if (new_light === 1)
-            new_light = MIN_DETECTABLE_LIGHT_RADIUS;
+            ++new_light;
         if (new_light)
             new_light_source(game.u.ux, game.u.uy, new_light, LS_MONSTER,
                              monst_to_any(youmonst));
@@ -1964,8 +1963,9 @@ export async function polyself(psflags) {
     // sex_change_ok and all target selection.  The current JS rehumanize body
     // performs the state and display work itself; returning preserves that
     // control flow and, crucially, avoids drawing RNG for a second transform.
-    if (directRevert)
+    if (directRevert) {
         return;
+    }
 
     // C polyself.c:698-706 — random "ordinary" monster pick loop (only if no form yet).
     if (mntmp < LOW_PM) {

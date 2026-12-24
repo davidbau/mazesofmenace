@@ -730,8 +730,7 @@ export async function newgame() {
          * flush_screen and putmesg, so it neither shows nor pages. */
         /* pline.c:282, topl.c:283: the last startup pline is gp.prevmsg, and the
          * top line it stands on was started on this move. */
-        const deferPreamble = noticeBeforePreamble || tutorialNoticeBeforePreamble || preambleAfterLook;
-        const startupMsgs = (deferPreamble ? [welcomeMsg] : [welcomeMsg, ...preambleMsgs])
+        const startupMsgs = ((noticeBeforePreamble || tutorialNoticeBeforePreamble || preambleAfterLook) ? [welcomeMsg] : [welcomeMsg, ...preambleMsgs])
             .filter(m => msgtype_type(m) !== 'hide');
         if (startupMsgs.length) {
             g._prevmsg = startupMsgs.at(-1);
@@ -1017,7 +1016,8 @@ export async function newgame() {
                 standing = '';
             }
         }
-        if (standing !== '' && !g._topl_win_stop) await topl_more_page(standing, g.u?.uac ?? 0);
+        if (!g._topl_win_stop)
+        if (standing !== '') await topl_more_page(standing, g.u?.uac ?? 0);
     }
     g.disp = g.disp || { botl: 0, botlx: 0, time_botl: 0, toplin: 0, inmore: 0 };
     g.disp.botlx = 1;
@@ -1155,8 +1155,8 @@ export function faithful_input_redraw() {
     const g = game;
     /* A game resumed from a Livesnap stands at the prompt its record was taken at: this redraw is in the record. */
     if (g.program_state.resumed_at_prompt) return void (g.program_state.resumed_at_prompt = false);
-    const clean = g._redrawClean, settledScreenCached = typeof clean === 'string';
-    if (settledScreenCached && !g.vision_full_recalc && !_fumble_hallucinating() && !g.ext?.enabled?.length)
+    const clean = g._redrawClean;
+    if (typeof clean === 'string' && !g.vision_full_recalc && !_fumble_hallucinating() && !g.ext?.enabled?.length)
         return;
     if (!(g.context && g.context.mv) || Blind()) {
         if (_fumble_hallucinating()) {
@@ -4776,7 +4776,8 @@ async function moveloop_command_faithful(preMoveUz, _preRhackMsg, _learnBegunEar
                 const frame = g._eatPreEffectFrame;
                 let committed = segs[0];
                 let committedEnd = committed.length;
-                let ownerAfterEsc = false, stoppedTopline;
+                let ownerAfterEsc = false;
+                let stoppedTopline;
                 for (const seg of segs.slice(1)) {
                     /* topl.c:257-300: the owner of an ESC'd more() turned WIN_STOP
                      * live, so every later pline of this rhack is swallowed. */
@@ -6270,12 +6271,12 @@ export async function maybe_generate_rnd_mon() {
             : 70;
     if (!rn2(modulus)) {
         // C allmain.c:240 precedes moves++ at :245, even on a folded wield turn.
-        const movesWerePreincremented = !!game._ff_moves_preinc;
-        if (movesWerePreincremented) --game.moves;
+        const preInc = !!game._ff_moves_preinc;
+        if (preInc) --game.moves;
         try {
             await makemon(null, 0, 0, NO_MM_FLAGS);
         } finally {
-            if (movesWerePreincremented) ++game.moves;
+            if (preInc) ++game.moves;
         }
     }
 }

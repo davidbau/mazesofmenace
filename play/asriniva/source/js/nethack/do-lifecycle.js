@@ -8,7 +8,7 @@ import { compileNativeFieldPlans } from './native/address-fields.js';
 // Shared record/file/callback transport for unchanged DO lifecycle policies.
 import abi from './do-lifecycle-abi.json' with { type: 'json' };
 import publicFunctions from './public-functions.json' with { type: 'json' };
-import source from '../ported/do.js';
+import source from './native-bound/do.js';
 import { callDo } from './bindings/do.js';
 
 const descriptorScalar = d => d.t ? {

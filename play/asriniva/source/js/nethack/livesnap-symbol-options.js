@@ -46,14 +46,7 @@ export function transferSymbolOptions(env,display,writing){
         if(writing){
             const desired=new Uint8Array(L.SYM_MAX);
             if(display.boulderCodePoint!=null && display.boulderCodePoint!==96)desired[boulder]=display.boulderCodePoint;
-            const seen=new Set();
-            for(const {symbol,codePoint} of display[field]??[]){
-                const index=symbolNames.indexOf(symbol);
-                if(index<0 || seen.has(symbol))
-                    throw Error('Invalid or duplicate symbol override '+symbol);
-                desired[index]=codePoint;
-                seen.add(symbol);
-            }
+            for(const {symbol,codePoint} of display[field]??[])desired[symbolNames.indexOf(symbol)]=codePoint;
             for(let n=0;n<L.SYM_MAX;n++)if(table[n]!==desired[n]){
                 table[n]=desired[n];
                 changed=true;
