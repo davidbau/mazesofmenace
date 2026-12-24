@@ -95,7 +95,7 @@ export function initialThreeLineClip(heroY) {
 const overlapOffset=21*80*4;
 
 // Empty cells and plain spaces with a default foreground leave no visible mark.
-export function blankCell(ch,fg,attr) {
+function blankCell(ch,fg,attr) {
     return (!ch || ch===32) && (!fg || fg===7) && !attr;
 }
 

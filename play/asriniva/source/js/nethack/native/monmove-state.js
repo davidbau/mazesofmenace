@@ -3,6 +3,7 @@ import abi from '../monmove-abi.json' with {type:'json'};
 import {createNativeMonsterMovement} from './monster-movement.js';
 import {createNativeLocalReference,isNativeLocalReference} from './local-reference.js';
 import {nativeStateFor} from './state-bridge.js';
+import { MON_OFF_MAP_BITS } from '../../ported/monster-terrain.js';
 export function createNativeMonmoveState(services,layout){
  const environment=services.nativeEnvironment,{memory,transport:t,ctypes}=environment,state=nativeStateFor(environment),arena=state.nativeArena,views=state.nativeRecords;
  for(const[k,n]of Object.entries({pointerSize:8,intSize:4,longSize:8,coordxySize:2,booleanSize:1}))if(layout[k]!==n)throw Error('Review native MONMOVE ABI '+k);
@@ -35,7 +36,7 @@ export function createNativeMonmoveState(services,layout){
   rn1:(n,b,line,caller)=>int(services.rn2(n,line,caller)+b),
   verbalize1:p=>services.verbalize('%s',p),
   MON_WEP:m=>m.mw,DEADMONSTER:m=>m.mhp<1,M_AP_TYPE:m=>m.m_ap_type&layout.M_AP_TYPMASK,monsndx:p=>p.pmidx,
-  helpless:m=>Boolean(m.msleeping||!m.mcanmove),mon_offmap:m=>m.mstate!==BigInt(layout.MON_FLOOR),
+  helpless:m=>Boolean(m.msleeping||!m.mcanmove),mon_offmap:m=>(BigInt(m.mstate)&MON_OFF_MAP_BITS)!==0n,
   u_at:(x,y)=>x===u.ux&&y===u.uy,engulfing_u:m=>Boolean(u.uswallow&&samePtr(u.ustuck,m)),
   cansee:(x,y)=>((state.visibilityState?state.visibilityState.read(y,x):view().getUint8(pointer(pointer(global(5)+layout.gv_viz_array)+y*8)+x))&layout.IN_SIGHT)!==0,
   couldsee:(x,y)=>((state.visibilityState?state.visibilityState.read(y,x):view().getUint8(pointer(pointer(global(5)+layout.gv_viz_array)+y*8)+x))&layout.COULD_SEE)!==0,

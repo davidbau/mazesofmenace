@@ -9,6 +9,7 @@ import { enableLevelCapture, serializeLivesnap } from './js/nethack/livesnap-exp
 import { undoVisualState } from './js/nethack/livesnap-queues.js';
 import { boundCommand, undoKeyBindings } from './js/nethack/livesnap-options.js';
 import { snap } from './js/nethack/livesnap-state.js';
+import { stripPrivateExtensions } from './js/nethack/livesnap-extensions.js';
 
 import { createCallbackHistory, canReplayEffect } from './js/nethack/extension-callback-history.js';
 import { attachExtensionSave } from './js/nethack/extension-save.js';
@@ -19,7 +20,11 @@ import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.
 // memory during the first launch. Keeping its initial size leaves that
 // headroom under the judge's process memory limit at no measured cost in play.
 const fixedYoungGeneration = '--semi-space-growth-factor=1';
-if (globalThis.process?.versions?.node) (await import('node:v8')).setFlagsFromString(fixedYoungGeneration);
+if (globalThis.process?.versions?.node) (await import('node:v8')).setFlagsFromString(fixedYoungGeneration + ' --expose-gc');
+// A closed game leaves hundreds of MiB of garbage and freed V8 pages
+// resident until a much later collection. The judge runs sessions one
+// after another in one process, so close collects and returns them.
+const releaseMemory = globalThis.process?.versions?.node && (await import('node:vm')).runInNewContext('globalThis.gc');
 
 // initoptions runs before any saved or module types are installed. Only
 // pointer-free built-in glyph names survive the runtime that computed them.
@@ -36,20 +41,27 @@ export function createSession(config, context) {
     return openSession(structuredClone(config), context);
 }
 
+// Tests and tools can read the full record, including port-private extensions.
+export const fullExport = Symbol('full Livesnap export');
+
 // Keep the public methods outside the game scope. A caller can retain
 // any of them after close without keeping the game or its history alive.
 function sessionHandle(game) {
+    const full = () => game ? game.exportLivesnap() : Promise.reject(Error('Livesnap requires a command boundary'));
     return {
         step(key) {
             if (!game) throw Error('NetHack session has ended');
             return game.step(key);
         },
         exportLivesnap() {
-            return game ? game.exportLivesnap() : Promise.reject(Error('Livesnap requires a command boundary'));
+            return full().then(stripPrivateExtensions);
         },
+        [fullExport]: full,
         close() {
-            game?.close();
+            if (!game) return;
+            game.close();
             game = undefined;
+            releaseMemory?.({type: 'major', execution: 'sync', flavor: 'last-resort'});
         }
     };
 }

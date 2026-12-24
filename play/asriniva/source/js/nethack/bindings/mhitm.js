@@ -3,6 +3,7 @@ import * as CAdapter from '../../c-runtime/adapter-factories.js';
 // Native field/pointer ABI and original header macros only; combat is mhitm.js.
 import * as mhitm from '../../ported/mhitm.js';
 import { withCEnvironment } from '../../c-runtime/context.js';
+import { MON_OFF_MAP_BITS } from '../../ported/monster-terrain.js';
 export function createMhitmEnvironment(services,L) {
  const native=services.nativeOwner,canonical=(type,at)=>native?.nativeArena&&native.nativeRecords?native.nativeRecords.record(type,at):undefined,globals=new Map();
  const address=value=>Number(value?.address??value??0),raw=value=>CAdapter.unsignedPointer(value);
@@ -44,7 +45,7 @@ export function createMhitmEnvironment(services,L) {
  env.canspotmon=mon=>Number(Boolean(services.canseemon(mon)||services.sensemon(mon)));
  env.mdistu=mon=>services.dist2(mon.mx,mon.my,env.u.ux,env.u.uy);
  env.mhis=mon=>pointer(global(16)+services.pronoun_gender(mon,L.PRONOUN_HALLU)*L.genderSize+L.gender_his);
- env.M_AP_TYPE=mon=>mon.m_ap_type&L.M_AP_TYPMASK;env.MON_WEP=mon=>mon.mw;env.DEADMONSTER=mon=>Number(mon.mhp<1);env.helpless=mon=>Number(Boolean(mon.msleeping||!mon.mcanmove));env.engulfing_u=mon=>Number(Boolean(env.u.uswallow&&raw(env.u.ustuck)===raw(mon)));env.mon_offmap=mon=>Number(mon.mstate!==BigInt(L.MON_FLOOR));env.monsndx=pm=>pm.pmidx;env.ismnum=idx=>Number(idx>=L.LOW_PM&&idx<L.NUMMONS);
+ env.M_AP_TYPE=mon=>mon.m_ap_type&L.M_AP_TYPMASK;env.MON_WEP=mon=>mon.mw;env.DEADMONSTER=mon=>Number(mon.mhp<1);env.helpless=mon=>Number(Boolean(mon.msleeping||!mon.mcanmove));env.engulfing_u=mon=>Number(Boolean(env.u.uswallow&&raw(env.u.ustuck)===raw(mon)));env.mon_offmap=mon=>Number((BigInt(mon.mstate)&MON_OFF_MAP_BITS)!==0n);env.monsndx=pm=>pm.pmidx;env.ismnum=idx=>Number(idx>=L.LOW_PM&&idx<L.NUMMONS);
  for(const[name,field,mask]of [['unsolid','mflags1','M1_UNSOLID'],['amorphous','mflags1','M1_AMORPHOUS'],['passes_walls','mflags1','M1_WALLWALK'],['can_teleport','mflags1','M1_TPORT'],['perceives','mflags1','M1_SEE_INVIS'],['is_elf','mflags2','M2_ELF'],['is_orc','mflags2','M2_ORC']])env[name]=pm=>Number(Boolean(pm[field]&BigInt(L[mask])));
  env.haseyes=pm=>Number(!(pm.mflags1&BigInt(L.M1_NOEYES)));env.noncorporeal=pm=>Number(pm.mlet===L.S_GHOST);
  const oneOf=(pm,names)=>names.some(name=>raw(pm)===raw(env.mons[L[name]]));

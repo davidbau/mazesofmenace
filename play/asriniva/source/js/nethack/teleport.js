@@ -1,3 +1,4 @@
+import { MON_OFF_MAP_BITS } from '../ported/monster-terrain.js';
 import { recordNativeRngCaller } from './native/rng-output.js';
 import {
     genders as sourceGenders
@@ -119,7 +120,7 @@ export function enableTeleport(environment, layouts, creation) {
             environment.requireGlobal('mons') + i * L.permonstSize)),
         m_next2u: p => Number(helpers.distu(field('struct monst', p, 'mx'), field('struct monst', p,
             'my')) <= 2),
-        mon_offmap: p => Number(field('struct monst', p, 'mstate') !== 0),
+        mon_offmap: p => Number((BigInt(field('struct monst', p, 'mstate')) & MON_OFF_MAP_BITS) !== 0n),
         u_at: (x, y) => Number(x === u().ux && y === u().uy),
         uhis: () => field('struct Gender', environment.requireGlobal('genders') + (full('struct flag',
                 environment.requireGlobal('flags')).female ? 1 : 0) * ctypes.size('struct Gender'),

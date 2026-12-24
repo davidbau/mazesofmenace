@@ -10,7 +10,7 @@ const engravingFieldsByLine = [
     ['pristineText']
 ];
 
-export function engravingLines(row) {
+function engravingLines(row) {
     const fields=row.extensions?.[snap.engravingBytes];
     let used=0;
     function bytes(key) {
@@ -235,7 +235,7 @@ const levelFields=`fountainCount:nfountains
     noAutoSearch:?noautosearch
     fumaroles:?fumaroles
     stormy:?stormy`;
-export const destinationTraps=['level teleporter','magic portal','trap door','hole'];
+const destinationTraps=['level teleporter','magic portal','trap door','hole'];
 const trapFields='type:ttyp:trap seen:?tseen triggeredOnce:?once madeByHero:?madeby_u';
 const engravingFields=`completionMove:$engr_time
     guardsObjects:?guardobjects

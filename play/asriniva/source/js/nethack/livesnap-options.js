@@ -37,7 +37,7 @@ const emptyDirection=(directions,byte)=>byte!==32 && backupKey(byte) && !directi
 export const viDirections=[...'bhjklnu'].flatMap(ch=>[ch.charCodeAt(0),ch.toUpperCase().charCodeAt(0),ch.charCodeAt(0)&31]);
 // Only keypad directions have Meta backups. PC Meta-0 can be moved but
 // never has a direction backup, and Space has its own backup slot.
-export const backupKey=byte=>byte===32 || viDirections.includes(byte) || yzKeys.includes(byte) || keypadDirections.includes(byte&127);
+const backupKey=byte=>byte===32 || viDirections.includes(byte) || yzKeys.includes(byte) || keypadDirections.includes(byte&127);
 export const directionBinding=byte=>byte===176 || byte!==32 && backupKey(byte);
 const orderedKey=(keys,key,cmd)=>cmd || key===32 || emptyDirection(keys,key);
 const movable=byte=>byte!==32 && !metaYZ(byte);
@@ -542,7 +542,8 @@ function restoreBindingOrder(env,bytes,order) {
         changes.set(key,{...prior,moved:true});
     }
     const ordered=Array.from(order?.keys??bytes.keys(),key=>visible.get(key)).filter(Boolean);
-    if(order && (ordered.length!==visible.size || ordered.length!==order.keys.length))invalid('binding order');
+    // A repeated node would close the native list into a cycle.
+    if(order && (new Set(ordered).size!==visible.size || ordered.length!==order.keys.length))invalid('binding order');
     // Menu order is reversed. Consume from the end while relinking from the tail.
     if(!order)ordered.reverse();
     let next=0;

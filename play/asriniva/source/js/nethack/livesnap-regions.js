@@ -95,7 +95,7 @@ export function writeRegions(env, level) {
 }
 
 // Native lr_types order (dungeon.h). Coordinates have already been made absolute by levregion_add.
-export const pendingRegionTypes = ['stair-down','stair-up','portal','branch','teleport','teleport-up','teleport-down'];
+const pendingRegionTypes = ['stair-down','stair-up','portal','branch','teleport','teleport-up','teleport-down'];
 const corners = ['x1','y1','x2','y2'];
 
 export function transferPendingRegions(env,G,saved) {

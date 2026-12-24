@@ -8,20 +8,19 @@ import { rect, transferPendingRegions, writeRegions } from './livesnap-regions.j
 import { transferCallbacks } from './livesnap-callbacks.js';
 import { installNativeTypes } from './extension-types.js';
 import { installMapDescriptions } from './map-descriptions.js';
-import { tty, defs, snap, signed64, onMap, distinct, ruleset, invalid, sameJson, enumIndex, writeRng, reservedLuaStream, nativeLevel, invalidState } from './livesnap-state.js';
+import { tty, defs, snap, invalid, writeRng, nativeLevel } from './livesnap-state.js';
 import { transferFeatures, transferMap } from './livesnap-level.js';
 import { transferHero } from './livesnap-hero.js';
-import { blankCell, initialThreeLineClip, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
+import { initialThreeLineClip, transferDisplayFlags, writePresentation } from './livesnap-presentation.js';
 import { menuToggles, writeCrashOptions, wizardOptionFields, writeOptions, mapOptionFields } from './livesnap-options.js';
 import { writeContext } from './livesnap-context.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
-import { check, range, coordxy, documentChecks, validateReferences } from './livesnap-validation.js';
-import { installQueues, validateQueues } from './livesnap-queues.js';
+import { check, documentChecks, supportedExtensions } from './livesnap-validation.js';
+import { installQueues, queueBatches } from './livesnap-queues.js';
 import { writeEntities } from './livesnap-entities.js';
 
 // Validate the portable envelope before allocating a game or opening a file.
 const own = Object.hasOwn;
-const int32 = n => range(n,-2147483648,2147483647);
 export function validateLivesnap(record, config = record?.config, {ownedLevels = false, documents} = {}) {
     check(closed(record, ['format', 'config', 'settings', 'game']) &&
         record.format === 'mazes-phase2-session-3', 'session envelope');
@@ -58,13 +57,11 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
     // Direct callers retain their input. The adapter already owns its copy.
     const parts = ownedLevels ? game.parts : structuredClone(game.parts);
     check(object(parts), 'parts');
-    const schema = documentChecks(parts.global), seen = new Set();
+    const schema = documentChecks(parts.global);
     if (!schema.manifest(manifest)) invalid('schema for manifest');
     function part(ref, id, validate) {
         const value = parts[id];
-        check(ref.partId === id && own(parts, id) && !seen.has(id) &&
-            value?.partId === id && value.format === ref.format, 'part ' + id);
-        seen.add(id);
+        check(ref.partId === id && value?.partId === id && value.format === ref.format, 'part ' + id);
         // Only private replay checkpoints can reuse a previously validated level.
         const cache = validate === schema.levelDocument && documents?.get(value);
         if (cache?.schema !== validate) {
@@ -74,181 +71,19 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         return value;
     }
     const global = part(manifest.global, 'global', schema.globalDocument);
-    const {identity, time, dungeon, commandContext} = global;
-    const {currentLevel} = manifest;
-    check(identity.gameId === manifest.gameId && time.moves === manifest.checkpoint.moves &&
-        global.hero?.level === currentLevel, 'inconsistent game identity, move or current level');
-    const levels = manifest.levels.map(({ levelId, part: ref, roomOrder = [] }, i) => {
-        check(!i || manifest.levels[i-1].levelId < levelId, 'manifest level order');
-        const level = part(ref, levelId, schema.levelDocument);
-        check(level.levelId === levelId && level.identity?.levelId === levelId &&
-            sameJson(roomOrder,level.roomOrder ?? []),
-            'level identity or room order ' + levelId);
-        return level;
-    });
-    check(global.partId !== currentLevel && seen.has(currentLevel), 'missing current level');
+    const levels = manifest.levels.map(({ levelId, part: ref }) => part(ref, levelId, schema.levelDocument));
     const presentation = own(manifest, 'presentation')
         ? part(manifest.presentation, 'presentation', schema.presentationDocument) : undefined;
-    check(Object.keys(parts).length === seen.size, 'unlisted parts');
-    const rulesetWithDefaults = value => ({tableDigests:{}, ...value});
-    const manifestRuleset = rulesetWithDefaults(manifest.ruleset);
-    for (const part of [global, ...levels])
-        check(sameJson(rulesetWithDefaults(part.ruleset), manifestRuleset), 'ruleset mismatch for ' + part.partId);
-    const extra=presentation?.extensions??{};
-    const mapTty=extra[snap.ttyMap];
-    if (mapTty!==undefined) {
-        check(closed(mapTty,[],['viewport','cells']) && Object.keys(mapTty).length, 'tty map');
-        if (own(mapTty,'viewport')) {
-            const v=mapTty.viewport;
-            check(closed(v,['clipx','clipy','clipxmax','clipymax']) && range(v.clipx,0,78) &&
-                range(v.clipxmax,v.clipx+2,80) && range(v.clipy,0,20) && range(v.clipymax,v.clipy+1,21), 'tty map viewport');
-        }
-        if (own(mapTty,'cells')) {
-            const {cells}=mapTty;
-            check(Array.isArray(cells) && cells.length && cells.length<=80*21, 'tty map cells');
-            let previous=-1;
-            for (const c of cells) {
-                check(closed(c,['row','col','ch','fg','attr','decgfx']) && range(c.row,1,21) && range(c.col,0,79) &&
-                    range(c.ch,32,255) && range(c.fg,0,15) && range(c.attr,0,7) && range(c.decgfx,0,1) &&
-                    !blankCell(c.ch,c.fg,c.attr) && c.row*80+c.col>previous, 'tty map cell');
-                previous=c.row*80+c.col;
-            }
-        }
-    }
-    function validTtyRow(row) {
-        return closed(row,['bytes']) && Array.isArray(row.bytes) && row.bytes.length>0 && row.bytes.length<=320
-            && row.bytes.length%4===0 && row.bytes.every((n,i)=>range(n,0,[255,15,7,1][i%4])
-                && (i%4!==0 || n===0 || n>=32));
-    }
-    const row=extra[snap.inactiveRow];
-    if(row!==undefined){
-        const bytes=row?.bytes;
-        check(validTtyRow(row) && !presentation.messageWindow.currentMessages?.length
-            && !blankCell(bytes.at(-4),bytes.at(-3),bytes.at(-2)), 'inactive tty message row');
-    }
-    const overlap=extra[snap.overlapRow];
-    if(overlap!==undefined)
-        check(validTtyRow(overlap) && overlap.bytes.length===320 && presentation.displayOptions?.statusLines==='three'
-            && !mapTty?.viewport, 'overlapping tty status row');
-    const power=extra[snap.displayedPower];
-    if (power!==undefined)
-        check(closed(power,['current']) && int32(power.current) &&
-            power.current!==global.hero.energy.current, 'displayed power');
-    const {castleTune, remainingOracles = [], immediateKiller} = global.progress;
-    check(castleTune === '' || /^[A-G]{5}$/.test(castleTune), 'castle tune');
-    check(!remainingOracles.length || (remainingOracles[0] === 'scornful oracle' &&
-        distinct(remainingOracles)), 'remaining oracle order');
-    check(immediateKiller?.name !== '', 'empty immediate killer');
-    check(global.player.gameSeed === String(saved.seed), 'player game seed');
-    check(sameJson(global.rng.lua,reservedLuaStream(saved.seed)), 'reserved Lua RNG stream');
-    check(parts[currentLevel].lastActiveMove === time.moves, 'current level last active move');
-    const birth = time.birthDatetime, original = global.extensions?.[snap.originalBirth];
-    const canonical = value => typeof value==='string' && value.length===20 &&
-        new Date(value).toJSON()===value.replace('Z','.000Z');
-    if (original!==undefined) check(closed(original,['birthDatetime']) &&
-        canonical(original.birthDatetime) && original.birthDatetime!==birth, 'original birth datetime');
-    check(canonical(birth), 'birth datetime');
-    check(time.elapsedSimulationSeconds === '0' && time.realTimeSeconds === '0', 'pinned clock counters');
-    const generated = dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
-    // Dungeon IDs follow the ledger, independent of member order and display labels.
-    const {dungeons,mainDungeon}=dungeon;
-    const dungeonKeys=Object.keys(dungeons).sort((a,b)=>dungeons[a].ledgerStart-dungeons[b].ledgerStart);
-    check(dungeonKeys[0]===mainDungeon,'inconsistent main dungeon');
-    let ledger=0;
-    for(const key of dungeonKeys){
-        const d=dungeons[key], n=d.levelCount;
-        check(defs.enum_dungeon.enum.includes(key),'unknown dungeon '+key);
-        check(d.ledgerStart===ledger && range(n,1,32) && range(d.entryLevelNumber,1,n)
-            && range(d.reachedLevelNumber,0,n) && int32(d.depthStart),'dungeon bounds for '+key);
-        ledger+=n;
-    }
-    const invocation = dungeon.invocationPosition;
-    if (invocation) check(onMap(invocation), 'invocation position outside the map');
-    for (const level of levels) {
-        check(BigInt(level.lastActiveMove) <= BigInt(time.moves), 'level last active move is in the future');
-        check(level.levelId === currentLevel || level.waterLevel?.heroSteeringBubble == null,
-            'steering bubble on an inactive level');
-        check(!level.map.columns.room?.some(id => id !== null && !own(level.rooms ?? {}, id)),
-            'unresolved tile room ID');
-        const {rooms={},roomOrder=[]}=level;
-        check(roomOrder.length===Object.keys(rooms).length,'room directory');
-        const reached=new Set();
-        let index=0;
-        for(const id of roomOrder){
-            if(index<=40 && id==='room:41')index=41;
-            const room=rooms[id];
-            check(room?.id===id && index!==40 && index<81 && id==='room:'+index,'room directory '+id);
-            if(index++<41)reached.add(id);
-            check(!room.fillingMode || room.needsFilling,'room filling mode '+id);
-            if (room.resident) check(room.resident.$ref.startsWith('#'), 'nonlocal room resident');
-            check(room.roomNumberIndex <= 127 && room.doorCount <= 127 && room.firstDoorIndex <= 0x7fffffff,
-                'room field outside native range');
-            check((room.subrooms?.length ?? 0) <= 24, 'room subroom list');
-        }
-        // save_room recursively follows children starting from the main rooms.
-        for(const id of reached) for(const child of rooms[id].subrooms??[]){
-            check(own(rooms,child) && !reached.has(child),'room subroom list');
-            reached.add(child);
-        }
-        check(reached.size===roomOrder.length,'room subroom detached');
-        const {fountainCount, sinkCount, temperature} = level.flags;
-        check(fountainCount <= 255 && sinkCount <= 255 && range(temperature,-128,127),
-            'level flags outside native byte range');
-        const memory = level.map.memory;
-        check(!memory.objectColor?.some((color, i) => color !== null && memory.object?.[i] == null),
-            'remembered object color without an object');
-        const {capacity,count,nextIndex,slots} = level.heroTrack;
-        check(capacity === 100 && slots.length === capacity && count <= capacity && nextIndex <= capacity,
-            'hero track bounds');
-        for (const [name,points] of [['hero track',slots],['door',level.doors??[]]])
-            check(points.every(([x,y]) => coordxy(x) && coordxy(y)), name+' coordinate outside native range');
-        // The native cursor can point one past the final slot until the next move wraps it.
-        for (let i = 0; i < capacity - count; i++) {
-            const [x,y] = slots[(nextIndex + i) % capacity];
-            check(x === 0 && y === 0, 'unused hero track slot');
-        }
-        check(generated[level.levelId]?.partExists, 'missing generated level ' + level.levelId);
-    }
-    for (const [id, row] of Object.entries(overview)) {
-        check(own(generated,id) && row.level === id, 'inconsistent overview level ' + id);
-        if (row.rooms) check(distinct(row.rooms.map(r => r.room)), 'duplicate overview room slot');
-        check(!row.customName?.includes('\0'), 'level annotation contains NUL');
-        check(row.features.altarAlignment !== 'unaligned', 'overview altar alignment');
-        const shop = row.features.shopType;
-        check(shop == null || shop === 'untended' || enumIndex('roomType',shop) >= enumIndex('roomType','shop base'),
-            'overview shop type');
-        if (row.knownBranch != null)
-            check(dungeon.branches?.[row.knownBranch]?.endpointA?.level === id, 'inconsistent overview branch ' + id);
-    }
-    for (const [id,row] of Object.entries(generated)) {
-        check(id === row.level && id === row.address.levelId && !!row.partExists === own(parts,id) &&
-            (row.visited || row.partExists || own(overview,id)) &&
-            (row.annotation ?? null) === (overview[id]?.customName ?? null), 'inconsistent generated level ' + id);
-    }
-    const {nextEntity, nextLightSource, nextDungeonBranch} = identity;
-    check(BigInt(nextEntity) > 0n && BigInt(nextEntity) <= 0xffffffffn, 'entity allocation counter');
-    check(nextLightSource === nextEntity, 'light allocation counter');
-    const {branches = {}, branchOrder = [], specialLevels = {}, specialLevelOrder = []} = dungeon;
-    const branchCount = Object.keys(branches).length;
-    check(BigInt(nextDungeonBranch) === BigInt(branchCount), 'dungeon branch counter');
-    check(branchOrder.length === branchCount && branchOrder.every((id,i) =>
-        branches[id]?.id === id && own(branches,'branch:'+i)), 'dungeon branch directory');
-    for (const {endpointA,endpointB} of Object.values(branches))
-        check(endpointA.position == null && endpointB.position == null, 'dungeon branch endpoint position');
-    check(specialLevelOrder.length === Object.keys(specialLevels).length && specialLevelOrder.every((id,i) =>
-        id === 'special:'+(i+1) && specialLevels[id]?.variantCount <= 255), 'special level directory');
-    const {startingPet, startingPetSpecies, tipsShown} = commandContext;
-    check((startingPet == null) === (startingPetSpecies == null), 'incomplete starting pet');
-    check((BigInt(tipsShown) & ~BigInt(ruleset.bitsets.tipsShown.allowedMask)) === 0n, 'unknown tutorial tip bits');
-    for (const entry of commandContext.repeatCommand ?? []) {
-        if (entry.kind === 'key') check(entry.character.codePointAt(0) <= 255, 'repeat command key');
-        if (entry.kind === 'integer') check(int32(entry.value), 'repeat command integer');
-        if (entry.kind === 'direction') check(Object.values(entry.direction).every(n => range(n,-128,127)), 'repeat command direction');
-    }
-    const billed=validateReferences(manifest,parts);
-    const extras=global.extensions?.[snap.emptyExtras]?.entities;
-    const queues=validateQueues(parts,levels,currentLevel,billed);
-    return { config, queues, documents, dungeonKeys, enabledModules:[...enabledIds], emptyEntityExtras:extras && new Set(extras), global, levels, currentLevel: parts[currentLevel], presentation, mapClip:mapTty?.viewport };
+    // Other ports' extensions are opaque unless the manifest requires them (FIELDS.md 4.1.1).
+    for (const key of manifest.requirements ?? [])
+        if (!supportedExtensions.has(key)) invalid('unsupported extension ' + key);
+    // Dungeon numbers follow the ledger, independent of member order.
+    const {dungeons} = global.dungeon;
+    const dungeonKeys = Object.keys(dungeons).sort((a,b) => dungeons[a].ledgerStart - dungeons[b].ledgerStart);
+    const {currentLevel} = manifest;
+    const queues = queueBatches(parts, levels, currentLevel);
+    return { config, queues, documents, dungeonKeys, enabledModules:[...enabledIds], global, levels,
+        currentLevel: parts[currentLevel], presentation, mapClip:presentation?.extensions?.[snap.ttyMap]?.viewport };
 }
 
 function initializeRuntime(env, saved) {
@@ -367,7 +202,7 @@ function installInactiveLevels(env,saved) {
             cached = {...level, map:{...level.map,memory}, entities:{...level.entities,regions},
                 regionAllocationCapacity:level.ordering.regions?.length ?? 0};
         }
-        env.livesnapLevels.set(level.levelId,{level:cached,queues:{...batch,emptyEntityExtras:actors.emptyEntityExtras}});
+        env.livesnapLevels.set(level.levelId,{level:cached,queues:batch});
     }
     G.svm.moves=BigInt(saved.global.time.moves);
 }
@@ -386,11 +221,9 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     const ext=global.extensions??{},moduleState=ext[snap.modules];
     const ids=saved.enabledModules;
     if (!resumeModuleLoad) {
-        check(Boolean(global.tutorial?.suspension)===(currentLevel.identity.dungeon===global.dungeon.tutorialDungeon),'tutorial suspension and current dungeon');
         initializeRuntime(env,saved);
         installMapDescriptions(env,saved.levels);
         env.livesnapGameId=global.identity.gameId;
-        check(Boolean(ids.length)===Boolean(moduleState),'enabled module state');
         env.extensions?.selectFromMenu(ids);
     }
     if(ids.length){
@@ -401,7 +234,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     }
     const G=env.globals;
     transferPlayer(env,G,global);
-    env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse((ext[snap.originalBirth]??global.time).birthDatetime)/1000),true);
+    env.memory.view.setBigInt64(env.requireGlobal('ubirthday'),BigInt(Date.parse(global.time.birthDatetime)/1000),true);
     G.svm.moves = BigInt(global.time.moves);
     G.svc.context.ident = Number(global.identity.nextEntity);
     G.svh.hackpid=env.services.getpid();
@@ -416,10 +249,7 @@ export function installLivesnapCore(program, saved, resumeModuleLoad = false) {
     transferHero(env,global.hero,actors);
     installQueues(env,actors,saved.queues.get(currentLevel.levelId));
     if (ext[snap.pendingRegions]) transferPendingRegions(env,G,ext[snap.pendingRegions]);
-    if (ext[snap.transfer]) {
-        check(global.hero.destinationType.deferred && global.hero.destinationLevel, 'pending hero transfer destination');
-        installPendingTransfer(env, ext[snap.transfer]);
-    }
+    if (ext[snap.transfer]) installPendingTransfer(env, ext[snap.transfer]);
     if(global.tutorial?.suspension)transferTutorialSuspension(env,global.tutorial.suspension,actors);
     const hero=G.u;
     env.invoke('adj_erinys', hero.ualign.abuse);
@@ -492,11 +322,7 @@ export function restoreLivesnap(program,saved,record,resumeModuleLoad=false) {
     delete env.levelAddresses;
     const notices=G.a11y;
     const {[snap.displayedPower]:power,[snap.displayedGold]:gold}=presentation?.extensions??{};
-    if (gold!==undefined) {
-        const amount=closed(gold,['current']) && signed64(gold.current) ? BigInt(gold.current) : -1n;
-        if (amount<0n || amount===env.invoke('money_cnt', G.gi.invent?.address??0)) invalidState('displayed gold');
-        env.restoringStatusGold=amount;
-    }
+    if (gold!==undefined) env.restoringStatusGold=BigInt(gold.current);
     notices.mon_notices_blocked++;
     try {
         if (power) G.u.uen=power.current;

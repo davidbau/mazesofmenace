@@ -430,8 +430,7 @@ export function transferWorld(env, saved, extensions) {
         const wire=writing?knowledge.levelOverview[id]:{level:id,features:{},flags:{}};
         scalars(item.feat,wire.features,overviewFields,writing);scalars(item.flags,wire.flags,memoryFlags,writing);
         const altar=[null,'chaotic','neutral','lawful'];
-        if(writing && saved.extensions?.[snap.overviewFallback]?.levels.includes(id))item.final_resting_place=0;
-        else transferCemetery(env,writing,item,'final_resting_place',wire,'finalRestingPlaces',saved?.extensions??extensions,id);
+        transferCemetery(env,writing,item,'final_resting_place',wire,'finalRestingPlaces',saved?.extensions??extensions,id);
         if(writing){
             transferLevel(env,item.lev,wire,'level',true);
             item.br=branchPointers.get(wire.knownBranch)??0;

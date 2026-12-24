@@ -1,5 +1,5 @@
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
-import { emptyExtra, punishmentOrder, refId, entityLink, lookup, roomIndex, writeCString, snap, nativeSpelling, portableText, textLabel, textSpelling, coord, transferBits, writeNumber, scalars, entityNumber, invalidState, enums, enumMask, maskKeys, objectTypes, enumIndex, enumKey, decodeNativeText, nativeLevel, transferLevel, invalid } from './livesnap-state.js';
+import { punishmentOrder, refId, entityLink, lookup, roomIndex, writeCString, snap, nativeSpelling, portableText, textLabel, textSpelling, coord, transferBits, writeNumber, scalars, entityNumber, invalidState, enums, enumMask, maskKeys, objectTypes, enumIndex, enumKey, decodeNativeText, nativeLevel, transferLevel, invalid } from './livesnap-state.js';
 
 const guardFields = `restoreCursor:fcbeg
     constructedLength:fcend
@@ -655,7 +655,7 @@ export function restoreStashTree(env, rows, root) {
     return box;
 }
 
-export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,emptyEntityExtras,levelEntities={},levelOrdering={}}={}) {
+export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,levelEntities={},levelOrdering={}}={}) {
     const {globals,views}=env, {gm}=globals;
     const level = globals.svl.level, globalEntities = {}, equipment = {}, punishment = {};
     const globalOrdering = {};
@@ -685,8 +685,6 @@ export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,
                 if (where.kind === 'floor') cells[80*row.position[1]+row.position[0]] = row.position;
                 if (obj.address === trapAddress && (row.type === 'beartrap' || row.type === 'land mine'))
                     trapSetting = {object:id,position:[trap.tx,trap.ty],remainingTurns:trap.time_needed,forceBungle:!!trap.force_bungle};
-                const extra = emptyEntityExtras && obj.oextra;
-                if (extra && !extra.oname && !extra.omonst && !extra.omailcmd && !extra.omid) emptyEntityExtras.push(id);
                 if(obj.cobj)row.contents=[];
             }
         }
@@ -730,8 +728,6 @@ export function readEntities(env, levelId, {stashFilter,levelOnly=!!stashFilter,
             if(levelOnly && globals.iflags.purge_monsters && mon.mhp<1 && !mon.isgd)continue;
             const row={};
             monsterState(env,mon,row,false,placement);
-            if (emptyEntityExtras && mon.mextra && emptyExtra(row))
-                emptyEntityExtras.push(row.id);
             (entities.monsters??={})[row.id]=row;
             if(row.wormState.kind==='level worm'){
                 const id=row.wormState.wormId,slot=mon.wormno;
@@ -780,20 +776,11 @@ export function writeEntities(env, saved, levelPart) {
     const suspended=tutorial?.suspension?.hero.inventory;
     const globals = env.globals, views = env.views, level = globals.svl.level;
     const monsters = new Map(), objects = new Map(), deleted = [];
-    // Erasing a name leaves an allocation counted by #stats. Record just the
-    // IDs restored on this level so later saves can reuse its inactive file.
-    let emptyEntityExtras;
-    function restoreExtra(id, owner, field) {
-        if (!saved.emptyEntityExtras?.has(id)) return;
-        if (!owner[field]) owner[field] = env.invoke('new' + field);
-        if (!active) (emptyEntityExtras ??= []).push(id);
-    }
     for (const part of [{objects:billRecords,monsters:entities?.monsters},levelPart.entities]) {
         for (const [id,row] of Object.entries(part.objects ?? {})) {
             const obj = restoreObject(env,row);
             const prizes = source.commandContext?.achievementTracking;
             if (id === prizes?.sokobanPrize || id === prizes?.minesPrize) obj.nomerge = 1;
-            restoreExtra(id,obj,'oextra');
             objects.set(id,obj);
             if (row.placement.kind === 'deleted') deleted.push(id);
             if (row.placement.kind === 'free' && !suspended?.includes(id))
@@ -802,7 +789,6 @@ export function writeEntities(env, saved, levelPart) {
         for (const [id,row] of Object.entries(part.monsters ?? {})) {
             const mon = views.allocate('struct monst');
             monsterState(env,mon,row,true,row.placement);
-            restoreExtra(id,mon,'mextra');
             monsters.set(id,mon);
         }
     }
@@ -876,5 +862,5 @@ export function writeEntities(env, saved, levelPart) {
         env.transport.storePointer(env.requireGlobal(name), id ? env.address(lookup(objects,id)) : 0);
     }
     globals.gu.unweapon = Number(!!hero.equipment.showBashingReminder);
-    return {objects,monsters,emptyEntityExtras};
+    return {objects,monsters};
 }

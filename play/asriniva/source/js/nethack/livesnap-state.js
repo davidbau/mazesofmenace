@@ -9,11 +9,6 @@ export function signed64(value) {
         && String(BigInt.asIntN(64, BigInt(value))) === value;
 }
 
-// Only active disguise details require storage. Ignore stale native appearance data.
-export function emptyExtra({extra,appearance:a}) {
-    return Object.values(extra).every(v=>v==null) && a?.fruit==null && a?.altarAlignment==null && a?.objectSpecies==null;
-}
-
 export const tty=env=>env.start('wintty').environment.nativeContext;
 
 export function inMap(x,y) {
@@ -204,7 +199,7 @@ function encodeStream(ctx) {
 
 // Lua draws from core. Its reserved stream is fixed by the seed (FIELDS 4.4).
 let luaSeed, luaStream;
-export function reservedLuaStream(seed) {
+function reservedLuaStream(seed) {
     if (seed !== luaSeed || !luaStream) {
         const bytes = new Uint8Array(8);
         new DataView(bytes.buffer).setBigUint64(0, BigInt(seed), true);

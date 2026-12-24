@@ -1,5 +1,4 @@
-import { refId, entityLink, onMap, sameJson, lookup, writeList, snap, invalid,enumKey,enumIndex,enums } from './livesnap-state.js';
-import lightAbi from './light-abi.json' with { type: 'json' };
+import { refId, entityLink, lookup, writeList, snap, enumKey, enumIndex } from './livesnap-state.js';
 
 const maxTimerId = 0xffffffffffffffffn;
 
@@ -20,101 +19,41 @@ export function collectTimers(global,batches) {
     }
 }
 
+// A used-up bill item, and anything inside it, travels in its shopkeeper's level file.
+function shopBillLevels(objects, levels) {
+    const billed = new Map();
+    for (const level of levels)
+        for (const monster of Object.values(level.entities.monsters ?? {}))
+            for (const entry of monster.extra?.shopkeeper?.bill ?? [])
+                if (entry.usedUp) billed.set(entry.objectId, level);
+    for (const [id, level] of billed)
+        for (const child of objects[id]?.contents ?? []) billed.set(child, level);
+    return billed;
+}
+
 // A level file has its own lists. Global targets share the current level's
 // lists, in wire order even when deadlines or native timer IDs coincide.
-export function validateQueues(parts, levels, currentLevel, billed) {
-    const {global}=parts;
-    const batches=new Map(levels.map(level=>[level.levelId,{timers:[],lights:[],sources:[],billObjects:[],billRecords:{}}]));
-    let previousLedger=0;
-    function batch(part,kind) {
-        const id=part===global ? currentLevel : part.levelId;
-        const ledger=id===currentLevel ? 0 : part.identity.ledger;
-        if(ledger<previousLedger)invalid(kind+' batch order');
-        previousLedger=ledger;
-        return batches.get(id);
+export function queueBatches(parts, levels, currentLevel) {
+    const {global} = parts, objects = global.entities.objects ?? {};
+    const batches = new Map(levels.map(level => [level.levelId, {timers:[],lights:[],sources:[],billObjects:[],billRecords:{}}]));
+    const batchFor = part => batches.get(part === global ? currentLevel : part.levelId);
+    const billed = shopBillLevels(objects, levels);
+    for (const id of global.ordering.billObjects ?? []) batchFor(billed.get(id)).billObjects.push(id);
+    for (const object of Object.values(objects))
+        batches.get(billed.get(object.id)?.levelId ?? currentLevel).billRecords[object.id] = object;
+    const timers = global.entities.timers ?? {}, aliases = global.extensions?.[snap.timerIds];
+    for (const id of global.scheduler.timerQueue ?? []) {
+        const timer = timers[id], native = aliases?.[id];
+        const owner = timer.kind === 'object' ? parts[timer.target.$ref.split('#/entities/objects/')[0] || 'global']
+            : parts[timer.target.level];
+        batchFor(owner).timers.push(native === undefined ? timer : {...timer, id:native});
     }
-    const timers=global.entities.timers??{};
-    const remaining=new Set(Object.keys(timers)), counts=new Map();
-    // Bill objects have global IDs but travel with their shopkeeper's level file.
-    for(const id of global.ordering.billObjects??[]){
-        const part=billed.get(id);
-        if(!part)invalid('missing shop bill for '+id);
-        batch(part,'shop bill').billObjects.push(id);
-    }
-    previousLedger=0;
-    const aliases=global.extensions?.[snap.timerIds];
-    const next=BigInt(global.identity.nextTimer);
-    if(next<0n || next>maxTimerId)invalid('timer allocation counter');
-    const decoded=aliases===undefined ? undefined : [];
-    for(const id of global.scheduler.timerQueue??[]){
-        const timer=timers[id];
-        if(!remaining.delete(id) || timer.id!==id || !/^timer:(0|[1-9]\d*)$/.test(id) || BigInt(id.slice(6))>maxTimerId)
-            invalid('timer identity or queue entry '+id);
-        if(enums.timerAction.find(row=>row.key===timer.action)?.targetKind!==timer.kind)
-            invalid('timer action for '+id);
-        let owner;
-        if(timer.kind==='object'){
-            const [scope,objectId]=timer.target.$ref?.split('#/entities/objects/')??[];
-            owner=parts[scope||'global'];
-            const object=owner?.entities.objects?.[objectId];
-            if(!object || object.placement.kind==='deleted')invalid('timer object for '+id);
-            counts.set(object,(counts.get(object)??0)+1);
-        }else{
-            if(!onMap(timer.target.position))invalid('timer position '+id);
-            owner=parts[timer.target.level];
-            if(!batches.has(timer.target.level))invalid('timer level for '+id);
-        }
-        const native=aliases?.[id];
-        if(native!==undefined && (typeof native!=='string' || !Object.hasOwn(timers,native)))
-            invalid('timer identity alias '+id);
-        const entry=native===undefined ? timer : {...timer,id:native};
-        decoded?.push(entry);
-        batch(owner,'timer').timers.push(entry);
-    }
-    if(remaining.size)invalid('timer missing from queue');
-    if(decoded){
-        // Re-encode in wire order, before splitting active and inactive queues for play.
-        const copy={entities:{},scheduler:{},extensions:{}};
-        collectTimers(copy,[{timers:decoded}]);
-        if(!sameJson(copy.extensions[snap.timerIds],aliases) ||
-            !sameJson(copy.scheduler.timerQueue,global.scheduler.timerQueue))invalid('timer identity aliases');
-    }
-    const lights=new Map();
-    for(const part of [global,...levels]){
-        lights.set(part,new Set());
-        for(const object of Object.values(part.entities.objects??{})){
-            if((object.timersAttached??0)!==(counts.get(object)??0))
-                invalid('timer count for '+object.id);
-            if(part===global)batches.get(billed.get(object.id)?.levelId??currentLevel).billRecords[object.id]=object;
-        }
-    }
-    previousLedger=0;
-    for(const ref of global.ordering.lightSources??[]){
-        const [scope,id]=ref.$ref.split('#/entities/lightSources/');
-        const part=parts[scope||'global'], light=part?.entities.lightSources?.[id];
-        const seen=lights.get(part);
-        if(!light || light.id!==id || seen.has(id))
-            invalid('light directory entry '+ref.$ref);
-        if(light.radius>lightAbi.layout.MAX_RADIUS)invalid('light radius for '+id);
-        if(part!==global && part.ordering.lightSources?.[seen.size]!==id)invalid('local light order');
-        seen.add(id);
-        if(light.heroAttached){
-            if(part!==global || light.target || id!=='light:hero')invalid('hero light '+id);
-        }else{
-            const [owner,kind,target]=light.target?.$ref.split(/#\/entities\/|\//)??[];
-            if((owner||part.partId)!==part.partId || !['objects','monsters'].includes(kind) || id!=='light:'+target
-                || (kind==='objects' && part.entities.objects?.[target]?.placement.kind==='deleted'))
-                invalid('light target for '+id);
-        }
+    for (const ref of global.ordering.lightSources ?? []) {
+        const [scope, id] = ref.$ref.split('#/entities/lightSources/'), part = parts[scope || 'global'];
         // Inactive floors keep wire references for export. Installation needs the resolved records.
-        const queue=batch(part,'light');
+        const queue = batchFor(part);
         queue.lights.push(ref);
-        queue.sources.push(light);
-    }
-    for(const [part,seen] of lights){
-        if(Object.keys(part.entities.lightSources??{}).length!==seen.size ||
-            (part!==global && (part.ordering.lightSources?.length??0)!==seen.size))
-            invalid('light directory membership');
+        queue.sources.push(part.entities.lightSources[id]);
     }
     return batches;
 }
