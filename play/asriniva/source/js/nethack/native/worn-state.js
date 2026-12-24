@@ -35,7 +35,9 @@ export function createNativeWornState(environment, layouts, services, namespace,
         })) roots[name] = views.record('struct ' + type, environment.requireGlobal(name));
     const { u, gy, gi, gu, flags, iflags, disp, svc, svl, gm, gb, go } = roots;
 
-    const { table } = views;
+    const { table
+    }
+    = views;
     const objects = table('struct objclass', global(1), layout.objectClassSize, layouts.o_init.NUM_OBJECTS),
         mons = table('struct permonst', global(2), layout.permonstSize, layouts.makemon.NUMMONS);
     const props = table('struct prop', u.address + layout.u_uprops, layout.propSize, u.uprops.length),

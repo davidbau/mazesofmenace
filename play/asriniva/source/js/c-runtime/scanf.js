@@ -159,7 +159,8 @@ export function scanFormatted(memory, libc, reader, format, outputs, {
                     back(c);
                     if (!darwin) return assigned;
                     // Both return zero. Darwin leaves the x unread, glibc consumes it.
-                    if (!libc.consumeIncompleteHexPrefix) back(prefix);
+                    if (!libc.consumeIncompleteHexPrefix)
+                    back(prefix);
                     c = -1;
                 } else {
                     base = 16;

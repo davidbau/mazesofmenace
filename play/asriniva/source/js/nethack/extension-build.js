@@ -8,6 +8,8 @@ const entityMethod = name => name === 'object' || name === 'monster';
 const placements = ['object','monster','region'];
 const runtimeNames = desNames.filter(name => name !== 'trap' && name !== 'map_description' && !placements.includes(name)).concat(placements);
 const selections = new WeakMap();
+const MAP_COLUMNS = 80, MAP_ROWS = 21;
+const LEVEL_ENTRY_PREFIX = 'level:';
 function luaArgument(value) {
     if (selections.has(value)) return '(...)';
     if (typeof value === 'string')
@@ -102,7 +104,7 @@ export function runtimeDes(env,G,op) {
         const size = env.ctypes.size('struct sp_coder'), coder = env.transport.stackAlloc(size);
         env.services.memset(coder,0,size);
         try {
-            [gc.coder,gx.xstart,gx.xsize,gy.ystart,gy.ysize] = [coder,0,80,0,21];
+            [gc.coder,gx.xstart,gx.xsize,gy.ystart,gy.ysize] = [coder,0,MAP_COLUMNS,0,MAP_ROWS];
             if (!entityMethod(op.name) && !op.hasContents)
                 return executeLua(env,L,op.source,op.name,op);
             // This coder expires before a JS callback can finish. Journal a portable
@@ -154,13 +156,14 @@ export function runtimeTrap(env,G,...args) {
     const call = env.invoke;
     const [spec,x,y] = args;
     const pos = Array.isArray(x) ? x : spec?.coord ?? (spec && typeof spec === 'object' ? [spec.x,spec.y] : [x,y]);
-    const before = new Map();
-    for (let t=G.gf.ftrap; t; t=t.ntrap) before.set(Number(t),[t.ttyp,t.tseen]);
+    const trapsBefore = new Map();
+    for (let trap = G.gf.ftrap; trap; trap = trap.ntrap) trapsBefore.set(Number(trap), [trap.ttyp, trap.tseen]);
     runtimeDes(env,G,desOperation('trap',args));
-    for (let t=G.gf.ftrap; t; t=t.ntrap) {
-        const previous = before.get(Number(t));
-        if (!previous || t.ttyp!==previous[0] || t.tseen!==previous[1] || (t.tx===pos[0] && t.ty===pos[1]))
-            call('newsym',t.tx,t.ty);
+    // Redraw every new or changed trap, and the requested square.
+    for (let trap = G.gf.ftrap; trap; trap = trap.ntrap) {
+        const previous = trapsBefore.get(Number(trap));
+        const changed = !previous || trap.ttyp !== previous[0] || trap.tseen !== previous[1];
+        if (changed || (trap.tx === pos[0] && trap.ty === pos[1])) call('newsym', trap.tx, trap.ty);
     }
 }
 
@@ -203,7 +206,7 @@ export function buildExtensionLevel(env, L, filename, installed, moduleId, level
         installed.restoreState(entry.state, {builderReplay:true});
         return true;
     }
-    return env.runExtensionBoundary('level:' + level.id, execute, replay);
+    return env.runExtensionBoundary(LEVEL_ENTRY_PREFIX + level.id, execute, replay);
 }
 
 function runBuilder(filename, installed, moduleId, level, record) {
@@ -237,7 +240,7 @@ function canRecordBuilderOp(op) {
 }
 
 export async function replayBuilder(installed, entry, playback) {
-    const filename = entry.key.slice(6) + '.lua', builder = installed.builders.get(filename);
+    const filename = entry.key.slice(LEVEL_ENTRY_PREFIX.length) + '.lua', builder = installed.builders.get(filename);
     if (!builder) playback.unsupported();
     await runBuilder(filename, installed, builder.moduleId, builder.level, op => {
         if (!canRecordBuilderOp(op)) playback.unsupported();

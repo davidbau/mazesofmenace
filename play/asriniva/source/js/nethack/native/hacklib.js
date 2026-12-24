@@ -890,7 +890,8 @@ function nh_snprintf(func, line, str, size, fmt, ...ap)
     n = C.vsnprintf(str, size, fmt, ap);
     C.va_end(ap);
     if (n < 0 || C.size_t(n) >= size) { /* is there a problem? */
-        if (size > 0n) C.storeChar(C.ptrAdd(str, C.size_t(size - 1n)), '\0'.charCodeAt(0)); /* make sure it is nul terminated */
+        if (size > 0n)
+        C.storeChar(C.ptrAdd(str, C.size_t(size - 1n)), '\0'.charCodeAt(0)); /* make sure it is nul terminated */
     }
 }
 

@@ -721,6 +721,8 @@ function nomux_clear_to_eol(row,col)
 function nomux_putch(ch, fg, display = C.ttyDisplay)
 {
     ch=C.int(ch);
+    // The Phase II reference recorder is built for aarch64 Linux, where plain char is unsigned.
+    if (C.moduleKey?.phase2 && ch < 0) ch += 256;
     if (!display || ch < 32) return;
     const row = display.cury;
     const col = display.curx;
@@ -1557,7 +1559,8 @@ function term_end_raw_bold()
 function term_end_color()
 {
     
-    if (!C.shadowColorsOnly) xputs(C.nh_HE);
+    if (!C.shadowColorsOnly)
+    xputs(C.nh_HE);
                     
     nomux_end_fg();
     nomux_end_attr();

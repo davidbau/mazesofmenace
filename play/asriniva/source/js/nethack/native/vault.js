@@ -158,7 +158,8 @@ function parkguard(grd)
         C.remove_monster(grd.mx, grd.my);
         C.newsym(grd.mx, grd.my);
     }
-    if (!C.samePtr(C.m_at(0, 0), grd)) {
+    if (!C.samePtr(C.m_at(0, 0), grd))
+    {
         grd.mstate &= ~0x70000000n; /* TERRAIN_FALLOUT_MASK */
         grd.mstate |= 0x200n; /* MON_PARKED */
         C.place_monster(grd, 0, 0);

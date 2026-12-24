@@ -351,11 +351,6 @@ export function food_disappears(obj)
     if (C.samePtr(obj, C.svc.context.victual.piece))
         C.copyStruct(C.svc.context.victual, C.zero_victual, C.victualSize); /* victual.piece = 0, .o_id = 0 */
 
-    if (C.samePtr(obj, C.svc.context.tin.tin)) {
-        C.svc.context.tin.tin = 0;
-        C.svc.context.tin.o_id = 0;
-    }
-
     if (obj.timed)
         C.obj_stop_timers(obj);
 }
@@ -681,7 +676,7 @@ export function eat_brains(
     }
 
     if (((((give_nutrit && magr.mtame) ? 1 : 0) && !magr.isminion) ? 1 : 0)) {
-        C.EDOG(magr).hungrytime += C.long(C.rnd(60, 749, "eat_brains"));
+        C.EDOG(magr).hungrytime += C.rnd(60, 749, "eat_brains");
         (magr.mconf = 0);
     }
 
@@ -2108,6 +2103,12 @@ export function fprefx(otmp)
                   C.singular(otmp, C.xname));
         } else if ((((((otmp.otyp == C.APPLE) && otmp.cursed) ? 1 : 0) && !C.Sleep_resistance) ? 1 : 0)) {
             ; /* skip core joke; feedback deferred til fpostfx() */
+
+        /* KMH -- Why should Unix have all the fun?
+           We check MACOS before UNIX to get the Apple-specific apple
+           message; the '#if UNIX' code will still kick in for pear. */
+        } else if ((otmp.otyp == C.APPLE)) {
+            C.pline("Delicious!  Must be a Macintosh!");
 
         } else if ((((otmp.otyp == C.APPLE) || (otmp.otyp == C.PEAR)) ? 1 : 0)) {
             if (!C.Hallucination) {

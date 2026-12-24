@@ -426,7 +426,6 @@ export function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, lev)
     /* then a deterministic one */
     for ((x = lx); Number(C.i32(x) <= C.i32(hx)); ((x = C.i16((x + 1))) - 1)) for ((y = ly); Number(C.i32(y) <= C.i32(hy)); ((y = C.i16((y + 1))) - 1)) if (put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, (C.i8(1)), lev)) return;
 
-    if (C.selectTeleportSquare) rtype = C.LR_TELE;
     C.variadic(4, C.literal("Couldn't place lregion type %d!"), C.i32(rtype));
 }
 
@@ -472,7 +471,8 @@ export function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev)
                             if (Number(!(C.rloc(mtmp, C.u32(4))))) C.m_into_limbo(mtmp);
                         } else return (C.i8(0));
                     }
-        if (!C.selectTeleportSquare?.(x,y)) C.u_on_newpos(x, y);
+        if (!C.selectTeleportSquare?.(x,y))
+        C.u_on_newpos(x, y);
         break;
         case (C.LR_PORTAL):
             mkportal(x, y, C.field(lev, "d_level", "dnum").value, C.field(lev, "d_level", "dlevel").value);

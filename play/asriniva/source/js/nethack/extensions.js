@@ -7,6 +7,11 @@ export { buildExtensionImports } from './extension-loader.js';
 
 const moduleId = /^[a-z][a-z0-9_-]{1,31}$/;
 const sourcePath = /^(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]*\.mjs$/;
+const MAX_NAME_LENGTH = 60;
+const MAX_DESCRIPTION_LENGTH = 160;
+const SELECTOR_DESCRIPTION_WIDTH = 72;
+const SELECTOR_ACCELERATORS = 26;
+const SCREEN_CELL_BYTES = 24 * 80 * 4;
 
 function readManifest(record) {
     const fail = rule => { throw new TypeError(`Extension ${record?.id ?? '(unnamed)'}: ${rule}`); };
@@ -27,8 +32,8 @@ function readManifest(record) {
         fail('invalid manifest fields');
     if (manifest.id !== record.id || manifest.entry !== record.entry) fail('id or entry disagrees with record');
     if (!Number.isSafeInteger(manifest.version) || manifest.version < 1) fail('invalid version');
-    if (!printable(manifest.name,60)) fail('invalid name');
-    if (!printable(manifest.description,160,0)) fail('invalid description');
+    if (!printable(manifest.name, MAX_NAME_LENGTH)) fail('invalid name');
+    if (!printable(manifest.description, MAX_DESCRIPTION_LENGTH, 0)) fail('invalid description');
     if (typeof manifest.defaultEnabled !== 'boolean') fail('invalid defaultEnabled');
     if (Object.hasOwn(manifest, 'adds')) fail('unsupported added branch ' + manifest.adds);
     if (Object.hasOwn(manifest, 'replaces') && manifest.replaces !== 'sokoban') fail('unsupported branch ' + manifest.replaces);
@@ -214,7 +219,7 @@ export function showExtensionMenu(environment, role) {
     const {memory, extensions:catalogue} = environment;
     if (!catalogue?.choices.length) return false;
     const shadow = environment.requireGlobal('nomux_buf');
-    const screen = memory.HEAPU8.slice(shadow, shadow + 24 * 80 * 4);
+    const savedScreen = memory.HEAPU8.slice(shadow, shadow + SCREEN_CELL_BYTES);
     const {ttyDisplay} = environment.start('wintty').environment.nativeContext;
     const {curx, cury} = ttyDisplay;
     environment.resolve('term_clear_screen')();
@@ -224,26 +229,32 @@ export function showExtensionMenu(environment, role) {
     line('Selected extensions are enabled for this game.');
     line('');
     const identifier = role.anythingLocal();
-    catalogue.choices.forEach(({name, id, description}, i) => {
-        identifier.a_int = i + 1;
-        role.add_menu(win, role.nulGlyphInfo(), identifier, i < 26 ? 97 + i : 0, 0,
-            role.ATR_NONE, role.NO_COLOR, name, catalogue.isEnabled(id) ? role.MENU_ITEMFLAGS_SELECTED : 0);
-        while (description.length > 72) {
-            const space = description.lastIndexOf(' ', 72);
-            const end = space > 0 ? space : 72;
-            line('    ' + description.slice(0, end));
-            description = description.slice(space > 0 ? end + 1 : end);
+    catalogue.choices.forEach(({name, id, description}, index) => {
+        identifier.a_int = index + 1;
+        const accelerator = index < SELECTOR_ACCELERATORS ? 'a'.charCodeAt(0) + index : 0;
+        const itemFlags = catalogue.isEnabled(id) ? role.MENU_ITEMFLAGS_SELECTED : 0;
+        role.add_menu(win, role.nulGlyphInfo(), identifier, accelerator, 0,
+            role.ATR_NONE, role.NO_COLOR, name, itemFlags);
+        let remaining = description;
+        while (remaining.length > SELECTOR_DESCRIPTION_WIDTH) {
+            const space = remaining.lastIndexOf(' ', SELECTOR_DESCRIPTION_WIDTH);
+            const end = space > 0 ? space : SELECTOR_DESCRIPTION_WIDTH;
+            line('    ' + remaining.slice(0, end));
+            remaining = remaining.slice(space > 0 ? end + 1 : end);
         }
-        if (description) line('    ' + description);
+        if (remaining) line('    ' + remaining);
     });
     role.end_menu(win, 'Enable which game extensions?');
-    const selected = role.menuPointerLocal();
-    const count = role.select_menu(win, role.PICK_ANY, selected);
-    if (count >= 0) catalogue.selectFromMenu(Array.from({ length: count },
-        (_, i) => catalogue.choices[selected.value[i].item.a_int - 1].id));
-    if (selected.value) role.free(selected.value);
+    const picks = role.menuPointerLocal();
+    const pickedCount = role.select_menu(win, role.PICK_ANY, picks);
+    if (pickedCount >= 0) {
+        const pickedIds = Array.from({ length: pickedCount },
+            (_, i) => catalogue.choices[picks.value[i].item.a_int - 1].id);
+        catalogue.selectFromMenu(pickedIds);
+    }
+    if (picks.value) role.free(picks.value);
     role.destroy_nhwindow(win);
-    memory.HEAPU8.set(screen, shadow);
+    memory.HEAPU8.set(savedScreen, shadow);
     Object.assign(ttyDisplay, {curx, cury});
     return true;
 }

@@ -459,7 +459,8 @@ export function com_pager_core(section, msgid, showerror, rawtext)
     if (skip_pager(1))
         return 0;
     L = load_questtext(showerror);
-    if (!L) break compagerdone;
+    if (!L)
+        break compagerdone;
     C.lua_settop(L, 0);
     C.lua_getglobal(L, "questtext");
     if (!C.lua_istable(L, -1)) {

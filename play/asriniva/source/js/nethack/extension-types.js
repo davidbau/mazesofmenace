@@ -8,6 +8,28 @@ const damage = {physical:0,magic_missile:1,fire:2,cold:3,sleep:4,shock:6,poison:
     drain_dexterity:30,drain_constitution:31,disease:33,decay:34,hallucinate:36,corrode:42};
 const sound = ['silent','bark','mew','roar',undefined,'growl','squeak','squawk','chirp','hiss','buzz','grunt','neigh','moo','wail'];
 const resist = ['fire','cold','sleep','disintegration','shock','poison','acid','stone'];
+const G_UNIQ = 0x1000, G_NOGEN = 0x200, G_GENO = 0x20, G_NOCORPSE = 0x10;
+const M1_FLY = 0x1n, M1_BREATHLESS = 0x400n;
+const M1_DIET_MASK = 0xe0000000n;
+const dietFlags = {none: 0n, carnivore: 0x20000000n, herbivore: 0x40000000n, omnivore: 0x60000000n,
+    metal: 0x80000000n};
+const monsterBounds = [
+    ['level', 'mlevel', 0, 49],
+    ['speed', 'mmove', 0, 60],
+    ['ac', 'ac', -40, 10],
+    ['magic_resistance', 'mr', 0, 100],
+    ['alignment', 'maligntyp', -20, 20],
+    ['weight', 'cwt', 0, 30000],
+    ['nutrition', 'cnutrit', 0, 30000],
+];
+const MAX_TYPE_WEIGHT = 30000, MAX_TYPE_COST = 30000, MAX_ARTIFACT_COST = 100000;
+const MAX_ATTACK_DICE = 100;
+const MAX_FIXED_MESSAGE_LENGTH = 80;
+// Module types are appended after NetHack's own tables: NUM_OBJECTS, NUMMONS and NROFARTIFACTS + 1.
+const FIRST_MODULE_INDEX = {object: 481, monster: 383, artifact: 34};
+const NO_COLOR = 8, NODIR = 1, A_NONE = -128;
+const SPFX_NOGEN = 0x1n, SPFX_RESTR = 0x2n;
+const MAP_COLUMNS = 80, MAP_ROWS = 21;
 function number(value, min, max) {
     if (!Number.isInteger(value) || value < min || value > max) throw Error('Invalid extension type value ' + value);
     return value;
@@ -16,20 +38,20 @@ function indexOf(items, value) { return number(items.indexOf(value),0,items.leng
 function validName(name) { return typeof name==='string' && /^[ -~]{1,40}$/.test(name) && !name.includes(':'); }
 function modifyMonster(mon, spec) {
     if(spec.killer!==undefined && !validName(spec.killer))throw Error('Invalid monster killer name');
-    for (const [key,field,min,max] of [['level','mlevel',0,49],['speed','mmove',0,60],['ac','ac',-40,10],
-        ['magic_resistance','mr',0,100],['alignment','maligntyp',-20,20],['weight','cwt',0,30000],
-        ['nutrition','cnutrit',0,30000]]) if (spec[key] !== undefined) mon[field]=number(spec[key],min,max);
-    if(mon.geno & 0x1000)throw Error('Unique monster prototype ' + spec.like);
-    mon.geno = (mon.geno & ~32) | 512;
-    if(spec.no_corpse!==undefined)mon.geno = spec.no_corpse ? mon.geno|16 : mon.geno&~16;
+    for (const [key, field, min, max] of monsterBounds)
+        if (spec[key] !== undefined) mon[field] = number(spec[key], min, max);
+    if (mon.geno & G_UNIQ) throw Error('Unique monster prototype ' + spec.like);
+    // Module monsters are never randomly generated and cannot be genocided.
+    mon.geno = (mon.geno & ~G_GENO) | G_NOGEN;
+    if (spec.no_corpse !== undefined)
+        mon.geno = spec.no_corpse ? mon.geno | G_NOCORPSE : mon.geno & ~G_NOCORPSE;
 
-    if(spec.sound!==undefined)mon.msound=indexOf(sound,spec.sound);
-    for(const [key,bit] of [['flying',1n],['breathless',1024n]])
-        if(spec[key]!==undefined) mon.mflags1=spec[key]?mon.mflags1|bit:mon.mflags1&~bit;
-    if(spec.diet!==undefined){
-        const bits = {none:0n,carnivore:0x20000000n,herbivore:0x40000000n,omnivore:0x60000000n,metal:0x80000000n};
-        if(typeof spec.diet!=='string' || !Object.hasOwn(bits,spec.diet))throw Error('Invalid monster diet');
-        mon.mflags1=(mon.mflags1 & ~0xe0000000n) | bits[spec.diet];
+    if (spec.sound !== undefined) mon.msound = indexOf(sound, spec.sound);
+    for (const [key, flag] of [['flying', M1_FLY], ['breathless', M1_BREATHLESS]])
+        if (spec[key] !== undefined) mon.mflags1 = spec[key] ? mon.mflags1 | flag : mon.mflags1 & ~flag;
+    if (spec.diet !== undefined) {
+        if (typeof spec.diet !== 'string' || !Object.hasOwn(dietFlags, spec.diet)) throw Error('Invalid monster diet');
+        mon.mflags1 = (mon.mflags1 & ~M1_DIET_MASK) | dietFlags[spec.diet];
     }
     if(spec.resistances!==undefined){
         if(!Array.isArray(spec.resistances))throw Error('Invalid monster resistance list');
@@ -41,14 +63,19 @@ function modifyMonster(mon, spec) {
     if(spec.attacks!==undefined){
         if(!Array.isArray(spec.attacks))throw Error('Invalid monster attack list');
         number(spec.attacks.length,0,mon.mattk.length);
-        for(let i=0;i<mon.mattk.length;i++){
-            const a=spec.attacks[i];
-            if(i<spec.attacks.length && (!a || typeof a!=='object' || Array.isArray(a)))throw Error('Invalid monster attack record');
-            if(a && (typeof a.type!=='string' || (a.damage!==undefined && typeof a.damage!=='string')))
+        for (let slot = 0; slot < mon.mattk.length; slot++) {
+            const attack = spec.attacks[slot];
+            const isRecord = attack && typeof attack === 'object' && !Array.isArray(attack);
+            if (slot < spec.attacks.length && !isRecord) throw Error('Invalid monster attack record');
+            if (attack && (typeof attack.type !== 'string'
+                || (attack.damage !== undefined && typeof attack.damage !== 'string')))
                 throw Error('Invalid monster attack type or damage');
-            Object.assign(mon.mattk[i],{aatyp:a?number(attacks[a.type],0,255):0,
-                adtyp:a?number(damage[a.damage??'physical'],0,255):0,
-                damn:a?number(a.dice,0,100):0,damd:a?number(a.sides,0,100):0});
+            Object.assign(mon.mattk[slot], {
+                aatyp: attack ? number(attacks[attack.type], 0, 255) : 0,
+                adtyp: attack ? number(damage[attack.damage ?? 'physical'], 0, 255) : 0,
+                damn: attack ? number(attack.dice, 0, MAX_ATTACK_DICE) : 0,
+                damd: attack ? number(attack.sides, 0, MAX_ATTACK_DICE) : 0,
+            });
         }
     }
 }
@@ -62,7 +89,9 @@ export function installNativeTypes(env) {
         if(!env.extensionTableLengths.has(base) || index>=env.extensionTableLengths.get(base).length)throw Error('Extension table capacity ' + global);
         return views.record(kind,base+index*width);
     }
-    for(const [group,identities,first] of [['object',state.objectTypes,481],['monster',state.monsterTypes,383],['artifact',state.artifactTypes,34]]){
+    const declaredGroups = [['object', state.objectTypes], ['monster', state.monsterTypes], ['artifact', state.artifactTypes]];
+    for (const [group, identities] of declaredGroups) {
+        const first = FIRST_MODULE_INDEX[group];
         names[group]=new Map();
         types[group]=new Map();
         if(!identities.length)continue;
@@ -99,38 +128,47 @@ export function installNativeTypes(env) {
                 modifyMonster(mon,spec);
                 if(spec.color!==undefined){
                     const color=namedMapColor(spec.color)?.cIndex;
-                    if(color==null||color===8)throw Error('Invalid monster color '+spec.color);
+                    if (color == null || color === NO_COLOR) throw Error('Invalid monster color ' + spec.color);
                     mon.mcolor=color;
                 }
                 mon.difficulty=env.invoke('mstrength', mon.address);
-                G.svm.mvitals[cIndex].mvflags=mon.geno&16;
+                G.svm.mvitals[cIndex].mvflags = mon.geno & G_NOCORPSE;
             }else if(group==='object'){
                 if((prototype.class==='spellbook'&&prototype.key!=='novel')||['coin','iron ball','chain','venom'].includes(prototype.class))throw Error('Invalid object prototype '+spec.like);
                 if(spec.holds === false && !['large box','chest'].includes(prototype.key))
                     throw Error('Only a box can declare holds: false');
                 if(spec.fixed !== undefined && (typeof spec.fixed !== 'string' || !spec.fixed.length ||
-                    spec.fixed.length > 80 || /[^ -~]/.test(spec.fixed))) throw Error('Invalid fixed object message');
+                    spec.fixed.length > MAX_FIXED_MESSAGE_LENGTH || /[^ -~]/.test(spec.fixed))) throw Error('Invalid fixed object message');
                 const obj=record('objects','struct objclass',cIndex);
                 env.memory.memcpy(obj.address,record('objects','struct objclass',prototype.cIndex).address,env.ctypes.size('struct objclass'));
                 Object.assign(obj,{oc_name_idx:cIndex,oc_descr_idx:cIndex,oc_uname:0,oc_name_known:1,oc_encountered:1,oc_prob:0,oc_unique:0});
-                if(spec.weight!==undefined)obj.oc_weight=number(spec.weight,0,30000);
-                if(spec.cost!==undefined)obj.oc_cost=number(spec.cost,0,30000);
-                if(spec.material!==undefined)obj.oc_material=enumIndex('material',spec.material);
-                if(prototype.class==='wand')obj.oc_dir=1;
+                if (spec.weight !== undefined) obj.oc_weight = number(spec.weight, 0, MAX_TYPE_WEIGHT);
+                if (spec.cost !== undefined) obj.oc_cost = number(spec.cost, 0, MAX_TYPE_COST);
+                if (spec.material !== undefined) obj.oc_material = enumIndex('material', spec.material);
+                if (prototype.class === 'wand') obj.oc_dir = NODIR;
                 Object.assign(record('obj_descr','struct objdescr',cIndex),{oc_name:ptr,oc_descr:0});
             }else{
                 const object=types.object.get('mod:'+spec.object);
                 if(!object || spec.object.split(':')[0] !== spec.id.split(':')[0])throw Error('Unknown artifact object '+spec.object);
                 const cls=record('objects','struct objclass',object.cIndex);
-                Object.assign(record('artilist','struct artifact',cIndex),{otyp:object.cIndex,name:ptr,spfx:3n,alignment:-128,
-                    role:-1,race:-1,cost:BigInt(number(spec.cost===undefined ? cls.oc_cost : spec.cost,0,100000))});
+                const artifact = record('artilist', 'struct artifact', cIndex);
+                const cost = number(spec.cost === undefined ? cls.oc_cost : spec.cost, 0, MAX_ARTIFACT_COST);
+                Object.assign(artifact, {
+                    otyp: object.cIndex,
+                    name: ptr,
+                    spfx: SPFX_NOGEN | SPFX_RESTR,
+                    alignment: A_NONE,
+                    role: -1,
+                    race: -1,
+                    cost: BigInt(cost),
+                });
             }
             const row={...prototype,key,cIndex,baseIndex:prototype?.cIndex,name};
             groups[group].push(row); types[group].set(key,row).set(cIndex,row); names[group].set(name.toLowerCase(),row);
         }
     }
     function monsterColor(x,y,glyphIndex){
-        if(x<1||x>=80||y<0||y>=21)return;
+        if (x < 1 || x >= MAP_COLUMNS || y < 0 || y >= MAP_ROWS) return;
         const m=G.svl.level.monsters[x][y];
         const row=m&&types.monster.get(m.mnum);
         if(!row||row.baseIndex!==glyphIndex||installed.type('monster',row.key).color===undefined ||

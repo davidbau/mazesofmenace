@@ -174,7 +174,8 @@ function remember_topl()
     let idx = C.int(cw.maxrow);
     let len = C.uint(C.strlen(C.gt.toplines) + C.long(1));
 
-    if (cw.flags & C.WIN_LOCKHISTORY) return;
+    if (cw.flags & C.WIN_LOCKHISTORY)
+        return;
     // An empty pending line expires without taking a history slot.
     C.historyStorage?.commitLine(len > 1 ? idx : null, C.program_state.in_checkpoint);
     if (len === 1) return;
@@ -261,7 +262,8 @@ function update_topl(bp)
     /* But messages like "You die..." deserve their own line */
     n0 = C.int(C.strlen(bp));
     if ((C.ttyDisplay.toplin == C.TOPLINE_NEED_MORE || skip)
-        && cw.cury == 0 && C.byte(C.gt.toplines).value
+        && cw.cury == 0
+        && C.byte(C.gt.toplines).value
         && n0 + C.int(C.strlen(C.gt.toplines)) + 3 < C.CO - 8 /* room for --More-- */
         && (notdied = C.int(C.strncmp(bp, "You die", 7))) != 0) {
         C.Strcat(C.gt.toplines, "  ");
@@ -281,7 +283,7 @@ function update_topl(bp)
     remember_topl();
     C.historyStorage?.startLine();
     C.strncpy(C.gt.toplines, bp, C.TBUFSZ);
-    C.byte(C.gt.toplines + C.TBUFSZ - 1).value = 0;
+    C.byte(C.gt.toplines+C.TBUFSZ-1).value = 0;
 
     for (tl = C.gt.toplines; n0 >= C.CO; ) {
         otl = tl;
@@ -405,7 +407,7 @@ function tty_yn_function(query, resp, def)
         if ((rb = C.strchr(respbuf, 27)) != 0)
             C.byte(rb).value = 0;
         C.strncpy(prompt, query, C.QBUFSZ - 1);
-        C.byte(prompt + (C.QBUFSZ - 1)).value = 0;
+        C.byte(prompt+(C.QBUFSZ - 1)).value = 0;
         C.Sprintf(C.eos(prompt), " [%s]", respbuf);
         if (def)
             C.Sprintf(C.eos(prompt), " (%c)", def);
@@ -476,9 +478,9 @@ function tty_yn_function(query, resp, def)
             let value = C.long(0);
 
             addtopl(C.text("#")), n_len++;
-            C.byte(digit_string + (1)).value = 0;
+            C.byte(digit_string+(1)).value = 0;
             if (q != 35) {
-                C.byte(digit_string + (0)).value = q;
+                C.byte(digit_string+(0)).value = q;
                 addtopl(C.text(digit_string)), n_len++;
                 value = C.long(q - 48);
                 q = C.char(35);
@@ -494,7 +496,7 @@ function tty_yn_function(query, resp, def)
                     value = C.long(C.AppendLongDigit(value, dgt));
                     if (value < 0)
                         break; /* overflow: try again */
-                    C.byte(digit_string + (0)).value = z;
+                    C.byte(digit_string+(0)).value = z;
                     addtopl(C.text(digit_string)), n_len++;
                 } else if (z == 121 || C.strchr(C.quitchars, z)) {
                     if (z == 27)

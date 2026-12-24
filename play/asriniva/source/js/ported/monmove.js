@@ -26,23 +26,19 @@ export function msg_mon_movement(mtmp, omx, omy)
     }
 }
 
-function monsterDoorMessage(mon, action, print) {
-    return 'monsterDoorMessage' in C ? C.monsterDoorMessage(mon, action, print) : print();
-}
-
 /* monster has triggered trapped door lock or was present when it got
    triggered remotely (at door spot, door hit by zap);
    returns True if mtmp dies */
 export function mb_trapped(mtmp, canseeit)
 {
     canseeit = C.char(C.boolean(canseeit));
-    if (C.flags.verbose) monsterDoorMessage(mtmp, "exploded", () => {
+    if (C.flags.verbose) {
         if (C.bool(canseeit && !C.Unaware))
             C.pline_mon(mtmp, "KABOOM!!  You see a door explode.");
         else if (!C.Deaf)
             C.You_hear("a %s explosion.",
                      (C.mdistu(mtmp) > 7 * 7) ? "distant" : "nearby");
-    });
+    }
     C.wake_nearto(mtmp.mx, mtmp.my, 7 * 7);
     mtmp.mstun = 1;
     mtmp.mhp -= C.rnd(15, 65, "mb_trapped");
@@ -660,12 +656,6 @@ export function m_postmove_effect(mtmp)
  * code. --KAA
  */
 export function dochug(mtmp)
-{
-    const turn = C.nativeState?.extensionMonsterTurn;
-    return turn ? turn(mtmp,monsterTurn,C.mon_offmap) : monsterTurn(mtmp);
-}
-
-function monsterTurn(mtmp)
 {
     let mdat;
     let status = C.int(C.MMOVE_NOTHING);
@@ -1503,9 +1493,9 @@ export function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_u
             if (C.bool((here.doormask & (C.D_LOCKED | C.D_CLOSED)) != 0
                 && C.amorphous(ptr))) {
                 if (C.bool(C.flags.verbose && C.canseemon(mtmp)))
-                    monsterDoorMessage(mtmp, "oozed", () => C.pline_mon(mtmp, "%s %s under the door.", C.YMonnam(mtmp),
+                    C.pline_mon(mtmp, "%s %s under the door.", C.YMonnam(mtmp),
                               (C.bool(C.samePtr(ptr, C.mons[C.PM_FOG_CLOUD])
-                               || ptr.mlet == C.S_LIGHT)) ? "flows" : "oozes"));
+                               || ptr.mlet == C.S_LIGHT)) ? "flows" : "oozes");
             } else if (C.bool((here.doormask & C.D_LOCKED) != 0 && can_unlock)) {
                 /* like the vampshift hack, there are sequencing
                    issues when the monster is moved to the door's spot
@@ -1520,7 +1510,7 @@ export function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_u
                     if (mb_trapped(mtmp, canseeit))
                         return C.MMOVE_DIED;
                 } else {
-                    if (C.flags.verbose) monsterDoorMessage(mtmp, "unlocked", () => {
+                    if (C.flags.verbose) {
                         if (C.bool(canseeit && C.canspotmon(mtmp))) {
                             C.pline_mon(mtmp, "%s unlocks and opens a door.",
                                   C.Monnam(mtmp));
@@ -1529,7 +1519,7 @@ export function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_u
                         } else if (!C.Deaf) {
                             C.You_hear("a door unlock and open.");
                         }
-                    });
+                    }
                 }
             } else if (C.bool(here.doormask == C.D_CLOSED && can_open)) {
                 here.doormask = !btrapped ? C.D_ISOPEN : C.D_NODOOR;
@@ -1541,7 +1531,7 @@ export function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_u
                     if (mb_trapped(mtmp, canseeit))
                         return C.MMOVE_DIED;
                 } else {
-                    if (C.flags.verbose) monsterDoorMessage(mtmp, "opened", () => {
+                    if (C.flags.verbose) {
                         if (C.bool(canseeit && C.canspotmon(mtmp))) {
                             C.pline_mon(mtmp, "%s opens a door.", C.Monnam(mtmp));
                         } else if (canseeit) {
@@ -1549,7 +1539,7 @@ export function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_u
                         } else if (!C.Deaf) {
                             C.You_hear("a door open.");
                         }
-                    });
+                    }
                 }
             } else if ((here.doormask & (C.D_LOCKED | C.D_CLOSED)) != 0) {
                 /* mfndpos guarantees this must be a doorbuster */
@@ -1568,7 +1558,7 @@ export function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_u
                     if (mb_trapped(mtmp, canseeit))
                         return C.MMOVE_DIED;
                 } else {
-                    if (C.flags.verbose) monsterDoorMessage(mtmp, "crashed_open", () => {
+                    if (C.flags.verbose) {
                         if (C.bool(canseeit && C.canspotmon(mtmp))) {
                             C.pline_mon(mtmp, "%s smashes down a door.",
                                       C.Monnam(mtmp));
@@ -1577,7 +1567,7 @@ export function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_u
                         } else if (!C.Deaf) {
                             C.You_hear("a door crash open.");
                         }
-                    });
+                    }
                 }
                 /* if it's a shop door, schedule repair */
                 if (C.loadChar(C.in_rooms(mtmp.mx, mtmp.my, C.SHOPBASE)))
@@ -1615,7 +1605,7 @@ export function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_u
             C.u.uy0 = C.u.uy;
             C.u_on_newpos(mtmp.mx, mtmp.my);
             C.swallowed(0);
-        } else if (mtmp.mx) {
+        } else {
             C.newsym(mtmp.mx, mtmp.my);
         }
     } /* mmoved==MMOVE_MOVED */

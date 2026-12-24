@@ -334,7 +334,8 @@ export function tty_get_ext_cmd()
     let no_hook = 0;
     let extcmd_char = C.stackAlloc(2);
 
-    if (C.iflags.extmenu) {
+    if (C.iflags.extmenu)
+    {
         const index = C.extcmd_via_menu();
         if (index < 0) C.getlineState.submitHistoryLine?.();
         return index;

@@ -621,10 +621,7 @@ export function make_corpse(mtmp, corpseflags)
         C.free_mgivenname(mtmp);
         C.newsym(x, y);
         return obj.value;
-    case C.NUMMONS:
-        if (mndx <= C.HIGH_PM) break default_1; /* first registered module species */
-        break;
-    case C.NON_PM: case C.LEAVESTATUE: /* never use as index */
+    case C.NON_PM: case C.LEAVESTATUE: case C.NUMMONS: /* never use as index */
         break;
 
     default:
@@ -971,19 +968,14 @@ export function movemon_singlemon(mtmp)
             C.gd_move(mtmp);
             (mtmp.mlstmv = C.long(C.svm.moves));
         }
-        mtmp.movement = 0;
         return C.char(0);
     }
-    if (C.DEADMONSTER(mtmp)) {
-        mtmp.movement = 0;
+    if (C.DEADMONSTER(mtmp))
         return C.char(0);
-    }
 
     /* monster isn't on this map anymore */
-    if (C.mon_offmap(mtmp)) {
-        mtmp.movement = 0;
+    if (C.mon_offmap(mtmp))
         return C.char(0);
-    }
 
     C.m_everyturn_effect(mtmp);
 
@@ -1137,7 +1129,6 @@ export function m_consume_obj(mtmp, otmp)
     } else if (C.samePtr(otmp, C.uchain)) {
         C.unpunish(); /* frees uchain */
     } else {
-        const pyroEgg = otmp.otyp === C.EGG && otmp.corpsenm === C.PM_PYROLISK;
         let deadmimic, slimer;
         let poly, grow, heal, eyes, mstone, vis = C.int(C.canseemon(mtmp));
         let corpsenm = (C.int(((otmp.otyp == C.CORPSE) ? otmp.corpsenm : C.NON_PM)));
@@ -1178,7 +1169,7 @@ export function m_consume_obj(mtmp, otmp)
             C.mcureblindness(mtmp, C.canseemon(mtmp));
         if (((ispet && deadmimic) ? 1 : 0))
             C.quickmimic(mtmp);
-        if (pyroEgg)
+        if ((((otmp.otyp == C.EGG) && (corpsenm == C.PM_PYROLISK)) ? 1 : 0))
             C.explode(mtmp.mx, mtmp.my, -11, C.d(3, 6, 1449, "m_consume_obj"), 0, C.EXPL_FIERY);
         if ((corpsenm != C.NON_PM))
             C.callLocal(mon_givit, mtmp, C.mons[corpsenm]);
@@ -1283,7 +1274,7 @@ export function meatobj(mtmp)
         /* avoid special items; once hero picks them up, they'll cease
            being special, becoming eligible for engulf and devore if
            dropped again */
-        if (C.is_mines_prize(otmp) || C.is_soko_prize(otmp) || C.nativeState?.extensionObjectType?.(otmp.otyp)?.fixed)
+        if (((C.is_mines_prize(otmp) || C.is_soko_prize(otmp)) ? 1 : 0))
             continue;
 
         /* touch sensitive items */
@@ -1347,7 +1338,7 @@ export function meatobj(mtmp)
 
         /* lastly, edible items; yum! */
         } else {
-            const pyroEgg = otmp.otyp === C.EGG && otmp.corpsenm === C.PM_PYROLISK;
+            /* devour */
             ++count;
             if (C.cansee(mtmp.mx, mtmp.my)) {
                 /* (see above; distant_name() sometimes has side-effects */
@@ -1367,7 +1358,6 @@ export function meatobj(mtmp)
             (ptr = mtmp.data);
             if (!C.samePtr(ptr, original_ptr))
                 return C.int((!ptr ? 2 : 1));
-            if (pyroEgg) otmp2 = 0;
         }
 
         /* Engulf & devour is instant, so don't set meating */
@@ -1721,8 +1711,6 @@ export function can_carry(mtmp, otmp)
 
     if (C.notake(mdat))
         return C.int(0); /* can't carry anything */
-    if (C.nativeState?.extensionObjectType?.(otyp)?.fixed)
-        return 0;
 
     if (!can_touch_safely(mtmp, otmp))
         return C.int(0);
@@ -2276,7 +2264,6 @@ export function replmon(mtmp, mtmp2)
     (C.fmon = mtmp2);
     if (C.samePtr(C.u.ustuck, mtmp))
         set_ustuck(mtmp2);
-    C.nativeState?.updateTutorialPet?.(mtmp, mtmp2);
     if (C.samePtr(C.u.usteed, mtmp))
         (C.u.usteed = mtmp2);
     if (mtmp2.isshk)
@@ -2513,7 +2500,6 @@ export function m_detach(mtmp, mptr, /* reflects mtmp->data _prior_ to mtmp's de
         C.iflags.purge_monsters++;
     }
 
-    C.nativeState?.updateTutorialPet?.(mtmp);
     /* hero is thrown from his steed when it dies or gets genocided */
     if (C.samePtr(mtmp, C.u.usteed))
         C.dismount_steed(C.DISMOUNT_GENERIC);
@@ -2555,13 +2541,6 @@ export function lifesaved_monster(mtmp)
 {
     let surviver;
     let lifesave = mlifesaver(mtmp);
-    if (!lifesave && C.nativeState?.extensionMonsterLifesave?.(mtmp) === true) {
-        mtmp.mcanmove = 1;
-        mtmp.mfrozen = 0;
-        mtmp.mhpmax = Math.max(10, mtmp.mhpmax);
-        mtmp.mhp = mtmp.mhpmax;
-        return;
-    }
 
     if (lifesave) {
         /* not canseemon; amulets are on the head, so you don't want
@@ -3123,7 +3102,6 @@ export function monkilled(mdef, fltxt, how)
         if (rxt)
             C.pline("May %s %s in peace.", C.noit_mon_nam(mdef), rxt);
     }
-    C.nativeState?.extensionMonsterKilled?.(mdef,'other');
     return;
 }
 
@@ -3442,7 +3420,6 @@ export function xkilled(mtmp, xkill_flags)
 
     /* malign was already adjusted for u.ualign.type and randomization */
     C.adjalign(mtmp.malign);
-    C.nativeState?.extensionMonsterKilled?.(mtmp,'hero');
 
     return;
 }
@@ -3633,9 +3610,10 @@ export function elemental_clog(mon)
 
         /* last resort - migrate mon to the next plane */
         } else if (!C.Is_astralevel(C.u.uz)) {
-            const dest = C.levelLocal(C.u.uz);
+            const dest = C.levelLocal();
             let target_lev;
 
+            (dest = C.u.uz);
             dest.dlevel--;
             (target_lev = C.coordxy(C.ledger_no(dest)));
             (mon.mstate = C.long(C.long(C.long(mon.mstate) | C.long(C.MON_ENDGAME_MIGR))));
@@ -3669,10 +3647,8 @@ export function mnexto(mtmp, rlocflags)
     if (C.iflags.mon_telecontrol) {
         const savemm = C.coordLocal(mm);
 
-        if (!C.control_mon_tele(mtmp, mm, rlocflags, 0)) {
-            mm.x = savemm.x;
-            mm.y = savemm.y;
-        }
+        if (!C.control_mon_tele(mtmp, mm, rlocflags, 0))
+            (mm = savemm);
     }
 
     C.rloc_to_flag(mtmp, mm.x, mm.y, rlocflags);
@@ -4123,7 +4099,6 @@ export function normal_shape(mon)
         let mcan = C.uint(mon.mcan);
 
         C.callLocal(newcham, mon, C.mons[mcham], C.NC_SHOW_MSG);
-        if (C.DEADMONSTER(mon)) return;
         (mon.cham = C.coordxy(C.NON_PM));
         /* newcham() may uncancel a polymorphing monster; override that */
         if (mcan)
@@ -5144,8 +5119,6 @@ export function newcham(mtmp, mdat, ncflags)
     if (!(C.long((C.long(mtmp.misc_worn_check) & C.long(C.W_ARMG)))))
         C.mselftouch(mtmp, "No longer petrify-resistant, ",
                    !C.svc.context.mon_moving);
-    if (C.DEADMONSTER(mtmp)) return 1;
-    C.queueMonsterTerrain(mtmp);
     check_gear_next_turn(mtmp);
 
     /* This ought to re-test can_carry() on each item in the inventory
@@ -5605,7 +5578,7 @@ export function adj_erinys(abuse)
     }
 
     /* also adjust level and difficulty */
-    pm.mlevel = Math.min((7 + C.u.ualign.abuse) >>> 0, 49);
+    (pm.mlevel = C.char(((C.uint((7) + (C.u.ualign.abuse)) < 50) ? C.uint((7) + (C.u.ualign.abuse)) : 50)));
     (pm.difficulty = C.uchar(((C.uint((10) + (C.uint((C.u.ualign.abuse) / (3)))) < 25) ? C.uint((10) + (C.uint((C.u.ualign.abuse) / (3)))) : 25)));
 }
 

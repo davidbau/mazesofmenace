@@ -1516,7 +1516,8 @@ function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs, can_tunnel, can_unlock, 
             if (C.bool((here.doormask & (C.D_LOCKED | C.D_CLOSED)) != 0
                 && C.amorphous(ptr))) {
                 if (C.bool(C.flags.verbose && C.canseemon(mtmp)))
-                    monsterDoorMessage(mtmp, "oozed", () => C.pline_mon(mtmp, "%s %s under the door.", C.YMonnam(mtmp),
+                    monsterDoorMessage(mtmp, "oozed", () =>
+                    C.pline_mon(mtmp, "%s %s under the door.", C.YMonnam(mtmp),
                               (C.bool(C.samePtr(ptr, C.mons[C.PM_FOG_CLOUD])
                                || ptr.mlet == C.S_LIGHT)) ? "flows" : "oozes"));
             } else if (C.bool((here.doormask & C.D_LOCKED) != 0 && can_unlock)) {

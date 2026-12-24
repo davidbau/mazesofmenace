@@ -370,8 +370,7 @@ obj=Q0(obj);
         } else if (mtmp.mappearance) {
             let what = "thing";
             let use_plural = 0;
-            const dummyobj = C.localRecord("struct obj");
-            let odummy;
+            const dummyobj = C.localRecord("struct obj"); let odummy;
 
             switch (C.M_AP_TYPE(mtmp)) {
             case C.M_AP_OBJECT:
@@ -411,7 +410,7 @@ obj=Q0(obj);
             C.map_invisible(rx, ry);
         return res.value;
     }
-    if (C.unmap_invisible(rx, ry))
+    if (C.unmap_invisible(rx,ry))
         C.pline_The("invisible monster must have moved.");
 
     lev = C.levl[rx][ry];
@@ -1437,8 +1436,7 @@ otmp=Q0(otmp);
     if ((candle || otmp.otyp == C.CANDELABRUM_OF_INVOCATION)
         && otmp.lamplit) {
         let buf = C.stackAlloc(256);
-        const x = C.localScalar("short");
-        const y = C.localScalar("short");
+        const x = C.localScalar("short"); const y = C.localScalar("short");
         let many = candle ? (otmp.quan > 1n) : (otmp.spe > 1);
 
         C.get_obj_location(otmp, x, y, 0);
@@ -1459,8 +1457,7 @@ otmp=Q0(otmp);
 function snuff_lit(obj)
 {
 obj=Q0(obj);
-    const x = C.localScalar("short");
-    const y = C.localScalar("short");
+    const x = C.localScalar("short"); const y = C.localScalar("short");
 
     if (obj.lamplit) {
         if (obj.otyp == C.OIL_LAMP || obj.otyp == C.MAGIC_LAMP
@@ -1505,8 +1502,7 @@ obj=Q0(obj);
                    /* don't assume that lit lantern has been swallowed;
                       a nymph might have stolen it or picked it up */
                    && ((mtmp = obj.ocarry), C.humanoid(mtmp.data))) {
-            const x = C.localScalar("short");
-            const y = C.localScalar("short");
+            const x = C.localScalar("short"); const y = C.localScalar("short");
 
             useeit = Number(Boolean(C.get_obj_location(obj, x, y, 0) && C.cansee(x.value, y.value)));
             uhearit = Number(Boolean(C.couldsee(x.value, y.value) && C.distu(x.value, y.value) < 5 * 5));
@@ -1543,8 +1539,7 @@ obj=Q0(obj);
 function catch_lit(obj)
 {
 obj=Q0(obj);
-    const x = C.localScalar("short");
-    const y = C.localScalar("short");
+    const x = C.localScalar("short"); const y = C.localScalar("short");
 
     if (!obj.lamplit && C.ignitable(obj) && C.get_obj_location(obj, x, y, 0)) {
         if (((obj.otyp == C.MAGIC_LAMP /* spe==0 => no djinni inside */
@@ -1889,8 +1884,7 @@ x=Q1(x);y=Q1(y);magic=Q6(magic);showmsg=Q4(showmsg);
            passage through doorways: horizontal, vertical, or diagonal;
            since knight's jump and other irregular directions are
            possible, we flatten those out to simplify door checks */
-        let diag;
-        const traj = C.localScalar("int");
+        let diag; const traj = C.localScalar("int");
         let dx = x - C.u.ux, dy = y - C.u.uy,
                 ax = C.abs(dx), ay = C.abs(dy);
 
@@ -2043,8 +2037,7 @@ magic=Q6(magic);
     } else {
         const uc = C.localRecord("struct nhcoord");
         let side;
-        const range = C.localScalar("int");
-        let  temp;
+        const range = C.localScalar("int"); let  temp;
         let wastrapped = 0;
 
         if (C.u.utrap) {
@@ -2938,7 +2931,7 @@ obj=Q0(obj);
         return C.ECMD_OK;
     }
     if (!C.getdir(0))
-        return (res | C.ECMD_CANCEL);
+        return (res|C.ECMD_CANCEL);
 
     if (C.u.uswallow) {
         mtmp = C.u.ustuck;
@@ -3238,9 +3231,7 @@ function find_poleable_mon(pos)
 {
 pos=Q5(pos);
     let mtmp;
-    const mpos = C.localRecord("struct nhcoord");
-    mpos.x = 0;
-    mpos.y = 0; /* no candidate location yet */
+    const mpos = C.localRecord("struct nhcoord"); mpos.x = 0; mpos.y = 0; /* no candidate location yet */
     let impaired;
     let x, y, lo_x, hi_x, lo_y, hi_y, rt;
     let glyph;
@@ -3347,8 +3338,7 @@ min_range=Q2(min_range);max_range=Q2(max_range);
 function could_pole_mon()
 {
 
-    const min_range = C.localScalar("int");
-    const max_range = C.localScalar("int");
+    const min_range = C.localScalar("int"); const max_range = C.localScalar("int");
     const cc = C.localRecord("struct nhcoord");
     let hitm = C.svc.context.polearm.hitmon;
 
@@ -3386,10 +3376,7 @@ function use_pole(obj, autohit)
 {
 obj=Q0(obj);autohit=Q4(autohit);
     const thump = "Thump!  Your blow bounces harmlessly off the %s.";
-    let res = C.ECMD_OK;
-    const max_range = C.localScalar("int");
-    const min_range = C.localScalar("int");
-    let  glyph;
+    let res = C.ECMD_OK; const max_range = C.localScalar("int"); const min_range = C.localScalar("int"); let  glyph;
     const cc = C.localRecord("struct nhcoord");
     let mtmp;
     let hitm = C.svc.context.polearm.hitmon;
@@ -3862,7 +3849,7 @@ x=Q1(x);y=Q1(y);
 
     while (C.is_pool_or_lava(x, y) && (otmp = C.sobj_at(C.BOULDER, x, y)) != 0) {
         C.obj_extract_self(otmp);
-        C.boulder_hits_pool(otmp, x, y, 0);
+        C.boulder_hits_pool(otmp, x,y, 0);
     }
 }
 

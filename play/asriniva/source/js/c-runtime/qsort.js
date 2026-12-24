@@ -16,6 +16,42 @@
  * IN THE SOFTWARE.
  * Minor changes by Rich Felker for integration in musl, 2011-04-27.
  */
+// glibc msort_with_tmp: sort the lower half (count / 2), then the upper half,
+// then merge, taking from the lower run while compare(lower, upper) <= 0.
+// Comparators with side effects, such as sortloot's loot_classify, observe
+// elements in this order.
+export function glibcMergeSort(memory, base, count, width, compare) {
+    base = Number(base);
+    count = Number(count);
+    width = Number(width);
+    if (![base, count, width].every(Number.isSafeInteger) || base < 0 || count < 0 || width < 0 || !Number
+        .isSafeInteger(count * width)) throw new RangeError('Invalid qsort range');
+    if (count < 2 || !width) return;
+    memory.bounds(base, count * width);
+    const element = index => memory.HEAPU8.slice(base + index * width, base + (index + 1) * width);
+    const scratch = memory.HEAPU8.slice(base, base + count * width);
+    const order = Array.from({length: count}, (_, index) => index);
+    function mergeSort(first, length) {
+        if (length < 2) return;
+        const lowerLength = Math.floor(length / 2);
+        mergeSort(first, lowerLength);
+        mergeSort(first + lowerLength, length - lowerLength);
+        const merged = [];
+        let lower = first, upper = first + lowerLength;
+        const lowerEnd = upper, upperEnd = first + length;
+        while (lower < lowerEnd && upper < upperEnd) {
+            if (compare(base + order[lower] * width, base + order[upper] * width) <= 0) merged.push(order[lower++]);
+            else merged.push(order[upper++]);
+        }
+        while (lower < lowerEnd) merged.push(order[lower++]);
+        while (upper < upperEnd) merged.push(order[upper++]);
+        order.splice(first, length, ...merged);
+    }
+    mergeSort(0, count);
+    order.forEach((index, slot) => scratch.set(element(index), slot * width));
+    memory.HEAPU8.set(scratch, base);
+}
+
 // Byte-pointer smoothsort transport from the pinned SDK's musl qsort.c.
 // The two size_t words are represented by a single 128-bit unsigned BigInt.
 export function muslQsort(memory, base, count, width, compare) {

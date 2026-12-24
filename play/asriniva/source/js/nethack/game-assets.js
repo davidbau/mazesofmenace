@@ -17,18 +17,12 @@ export function loadGameAssets() {
                 throw Error('Invalid asset edit at ' + entry.path + ':' + start);
             }
             let cursor = 0, result = '';
-            for (const [start, remove, ...parts] of edits) {
-                if (!Number.isInteger(start) || !Number.isInteger(remove) || !parts.length
-                    || start < cursor || remove < 0 || start + remove > source.length)
-                    invalid(start);
-                result += source.slice(cursor, start);
-                // Integers select shared Lua fragments. All other text is literal.
-                for (const part of parts) {
-                    const text = Number.isInteger(part) ? updates.$fragments?.[part] : part;
-                    if (typeof text !== 'string') invalid(start);
-                    result += text;
-                }
-                cursor = start + remove;
+            for (const {at, old: replaced, new: replacement} of edits) {
+                if (!Number.isInteger(at) || at < cursor || typeof replaced !== 'string' || typeof replacement !== 'string'
+                    || source.slice(at, at + replaced.length) !== replaced)
+                    invalid(at);
+                result += source.slice(cursor, at) + replacement;
+                cursor = at + replaced.length;
             }
             bytes = new TextEncoder().encode(result + source.slice(cursor));
         }

@@ -1,21 +1,36 @@
 import { commandName } from './livesnap-options.js';
-import { refId, entityLink, lookup, writeCString, snap, onMap, levelId, transferLevel, engravingTypes, schemaFields, recordFields, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumKey, enumMask, maskKeys } from './livesnap-state.js';
+import { refId, entityLink, lookup, writeCString, snap, onMap, levelId, transferLevel, engravingTypes, scalars, coord, writeNumber, invalidState, portableText, encodeNativeText, enumKey, enumMask, maskKeys } from './livesnap-state.js';
 import { nativeTextBytes, typeIndex, typeKey } from './livesnap-entities.js';
 import { hungerCategories } from './livesnap-hero.js';
 
-// Scalar fields in each command record follow the pinned v1 order.
-// Engraving's cursor is a pointer offset, transferred separately.
-const commandRecords = Object.entries({
-    digging:'effort lastdigtime down chew warned quiet',
-    tin:'usedtime reqtime',
-    meal:'usedtime reqtime nmod canchoke fullwarn eating doreset',
-    spellbook:'delay',
-    takeoff:'mask what delay cancelled_don',
-    engraving:'- actionct',
-    tribute:'enabled bookstock Deathnotice',
-    lifeLists:'total_seen_upclose total_photographed'
-}).map(([key,fields])=>[key,({meal:'victual',spellbook:'spbook',lifeLists:'lifelist'})[key]??key,
-    recordFields(key+'Context',fields)]);
+const commandRecords = [
+    ['digging', 'digging', `effort:effort
+        lastDigMove:$lastdigtime
+        down:?down
+        chewing:?chew
+        warned:?warned
+        quiet:?quiet`],
+    ['tin', 'tin', `usedTurns:usedtime
+        requiredTurns:reqtime`],
+    ['meal', 'victual', `usedTurns:usedtime
+        requiredTurns:reqtime
+        nutritionPerTurnCode:nmod
+        couldChoke:?canchoke
+        fullWarningGiven:?fullwarn
+        eating:?eating
+        resetAtTurnEnd:?doreset`],
+    ['spellbook', 'spbook', `remainingDelay:delay`],
+    ['takeoff', 'takeoff', `remainingMask:$mask
+        currentMask:$what
+        remainingDelay:delay
+        cancelledPuttingOn:?cancelled_don`],
+    ['engraving', 'engraving', `actionCount:actionct`],
+    ['tribute', 'tribute', `enabled:?enabled
+        bookStocked:?bookstock
+        deathNoticed:?Deathnotice`],
+    ['lifeLists', 'lifelist', `seenUpClose:$total_seen_upclose
+        photographed:$total_photographed`]
+];
 
 function travelCursorFromHistory(context, history, env, move, presentation) {
     if (context.travel || context.rememberedTravelTarget || context.runMode==='automatic travel') return false;
@@ -126,11 +141,35 @@ function transferTerrain(env,G,dungeon,level,extensions,writing) {
 }
 
 const id=value=>value?Number(value.split(':').at(-1)):0;
-const {main:contextFields, ...contextGlobals} = schemaFields('commandContextState', `no_of_wizards mysteryforce rndencode warnlevel next_attrib_check seer_turn
-    snickersnee_turn stethoscope_seq gm.mkot_trap_warn_count tips gb.bldrpushtime
-    gn.noisetime gf.far_noise gw.wailmsg gf.followmsg - iflags.defer_decor - - - -
-    gd.disintegested travel travel1 forcefight nopick made_amulet mon_moving - mv
-    bypasses door_opened resume_wish`);
+const {main:contextFields, ...contextGlobals} = {
+    main: `wizardCount:no_of_wizards
+        mysteriousForceCounter:mysteryforce
+        randomizedEscapeIntroducer:rndencode
+        warningLevel:warnlevel
+        nextAttributeCheckMove:$next_attrib_check
+        nextClairvoyanceMove:$seer_turn
+        lastSnickersneeMove:$snickersnee_turn
+        lastStethoscopeMove:$stethoscope_seq
+        tipsShown:$tips
+        travel:?travel
+        firstTravelStep:?travel1
+        forceFight:?forcefight
+        suppressPickup:?nopick
+        madeAmulet:?made_amulet
+        monstersMoving:?mon_moving
+        movementInProgress:?mv
+        objectBypassesPresent:?bypasses
+        doorOpenedThisMonsterTurn:?door_opened
+        resumeWish:?resume_wish`,
+    gm: `makeObjectTrapWarningCount:mkot_trap_warn_count`,
+    gb: `lastBoulderPushMessageMove:$bldrpushtime`,
+    gn: `lastMonsterCombatNoiseMove:$noisetime`,
+    gf: `lastMonsterCombatNoiseWasFar:?far_noise
+        lastShopkeeperFollowMessageMove:$followmsg`,
+    gw: `lastWarningWailMove:$wailmsg`,
+    iflags: `deferredDecorPending:?defer_decor`,
+    gd: `lastMonsterCorpseDestroyed:?disintegested`
+};
 function transferContextFields(env,G,c,s,writing) {
     for(const [global,fields] of Object.entries(contextGlobals)) scalars(G[global],s,fields,writing);
     const at=env.requireGlobal('shk.pick_pick.pickmovetime');

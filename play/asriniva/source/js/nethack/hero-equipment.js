@@ -63,7 +63,8 @@ export function enableHeroEquipment(environment, layouts, hero) {
         });
     }
     const nativeOwner = nativeStateFor(environment);
-    const views = createNativeRecordViews(environment);
+    const views =
+    createNativeRecordViews(environment);
     const weaponCells = ['uleft', 'uright', 'uwep', 'uswapwep'].map(environment.requireGlobal);
     const W = layouts.weapon,
         ws = locals.weapon,

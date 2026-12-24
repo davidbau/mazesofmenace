@@ -1,6 +1,6 @@
 import { defsyms } from '../ported/drawing.js';
 import { nativeStateFor, messageTimers } from './native/state-bridge.js';
-import { tty, signed64, writeCString, snap, defs, schemaFields, flagFields, scalars, invalidState, enumMask, maskKeys, decodeNativeText, encodeNativeText, invalid } from './livesnap-state.js';
+import { tty, signed64, writeCString, snap, defs, scalars, invalidState, enumMask, maskKeys, decodeNativeText, encodeNativeText, invalid } from './livesnap-state.js';
 import { readWishHistory, writeWishHistory } from './zap.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 import { optionLines, conditionRows, transferChoices } from './livesnap-options.js';
@@ -16,9 +16,19 @@ const liquids=new Map([['pool',pager.S_pool],['pool of water',pager.S_pool],['la
 const decBytes=new Map(Object.entries(DEC_TO_UNICODE).map(([byte,glyph])=>[glyph,byte]));
 const decRuns=new RegExp('(['+[...decBytes.keys()].join('')+']+)','u');
 // The schema defaults color, inverse, custom colors and symbols, and menu overlay to true.
-const displayFlags=flagFields('displayOptionsPresentation', `wc_color wc_inverse customcolors customsymbols wc2_hitpointbar perm_invent
-    menu_overlay use_menu_color toptenwin`).main;
-const mapFlags=flagFields('mapWindowPresentation','wc_hilite_pet hilite_pile getloc_usemenu getloc_moveskip').main;
+const displayFlags=`useColor:!wc_color
+    useInverse:!wc_inverse
+    customColors:!customcolors
+    customSymbols:!customsymbols
+    hitPointBar:?wc2_hitpointbar
+    persistentInventory:?perm_invent
+    menuOverlay:!menu_overlay
+    useMenuColor:?use_menu_color
+    topScoresWindow:?toptenwin`;
+const mapFlags=`highlightPets:?wc_hilite_pet
+    highlightObjectPiles:?hilite_pile
+    useLocationMenus:?getloc_usemenu
+    skipSimilarTerrain:?getloc_moveskip`;
 const displayProperties=defs.displayOptionsPresentation.properties;
 const mapProperties=defs.mapWindowPresentation.properties;
 const warningDefaults=displayProperties.warningCodePoints.default;
@@ -176,8 +186,15 @@ function historySpelling(env,G,text,extension,line) {
 }
 
 // The recall cursor, ring position, pager and Lua flags need their own restore logic.
-const historyFields=schemaFields('historyState', `- - - - gs.simple_options_help gw.warn_obj_cnt
-    ga.A_first_hint ga.A_second_hint weapon.do_not_annoy siege.value cannibal.value`);
+const historyFields={
+    gs: `simpleOptionsHelpEnabled:?simple_options_help`,
+    gw: `warningArtifactVisibleMonsterCount:warn_obj_cnt`,
+    ga: `autoSelectHintWithoutConfirmationCount:A_first_hint
+        autoSelectHintWithConfirmationCount:A_second_hint`,
+    weapon: `returningWeaponMessageCooldownMove:$do_not_annoy`,
+    siege: `elementalSiegeMessageCooldownMove:$value`,
+    cannibal: `lastCannibalismCheckMove:$value`
+};
 function transferHistoryFields(env,G,h,writing,turn) {
     transferChoices(writing,defs.historyState.properties,h,[
         [G.iflags,'lastMessageKind','last_msg'],

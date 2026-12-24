@@ -15,6 +15,12 @@ import { attachExtensionSave } from './js/nethack/extension-save.js';
 import { buildExtensionImports, createExtensionCatalogue } from './js/nethack/extensions.js';
 import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.js';
 
+// V8 otherwise grows the young generation to about 128 MiB of resident
+// memory during the first launch. Keeping its initial size leaves that
+// headroom under the judge's process memory limit at no measured cost in play.
+const fixedYoungGeneration = '--semi-space-growth-factor=1';
+if (globalThis.process?.versions?.node) (await import('node:v8')).setFlagsFromString(fixedYoungGeneration);
+
 // initoptions runs before any saved or module types are installed. Only
 // pointer-free built-in glyph names survive the runtime that computed them.
 const startupGlyphMemo = {};

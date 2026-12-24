@@ -338,7 +338,7 @@ export function use_stethoscope(obj)
     }
     if ((mtmp = C.m_at(rx, ry)) != 0) {
         let mnm = C.x_monnam(mtmp, C.ARTICLE_A, 0,
-                                   C.SUPPRESS_IT | C.SUPPRESS_INVISIBLE | 0x10 /* SUPPRESS_MAPPEARANCE */, 0);
+                                   C.SUPPRESS_IT | C.SUPPRESS_INVISIBLE, 0);
 
         /* gb.bhitpos needed by mstatusline() iff mtmp is a long worm */
         C.gb.bhitpos.x = rx, C.gb.bhitpos.y = ry;
@@ -3395,6 +3395,7 @@ export function use_pole(obj, autohit)
             return C.ECMD_FAIL;
         }
 
+        C.check_caitiff(mtmp);
         C.gn.notonhead = (Number(Boolean(C.gb.bhitpos.x != mtmp.mx || C.gb.bhitpos.y != mtmp.my)));
 
         /* Snickersnee allows one free hit from a distance per turn */
@@ -3663,7 +3664,7 @@ export function use_grapple(obj)
         const selected = C.localScalar("menu_item *");
         let clr = C.NO_COLOR;
 
-        C.copyRecord(any, C.cg.zeroany); /* set all bits to zero */
+        any = C.cg.zeroany; /* set all bits to zero */
         any.a_int = 1; /* use index+1 (can't use 0) as identifier */
         C.start_menu(tmpwin, C.MENU_BEHAVE_STANDARD);
         any.a_int++;
@@ -3681,7 +3682,7 @@ export function use_grapple(obj)
         tohit = (C.rngSource(3799, 66), C.rn2(4));
         if (C.select_menu(tmpwin, C.PICK_ONE, selected) > 0
             && (C.rngSource(3801, 66), C.rn2(C.P_SKILL(typ) > C.P_SKILLED ? 20 : 2)))
-            tohit = C.record("struct mi", selected.value).item.a_int - 1;
+            tohit = selected.value[0].item.a_int - 1;
         C.free(selected.value);
         C.destroy_nhwindow(tmpwin);
     }
@@ -3726,6 +3727,7 @@ export function use_grapple(obj)
             C.flags.confirm = 0;
             C.attack_checks(mtmp, C.uwep);
             C.flags.confirm = save_confirm;
+            C.check_caitiff(mtmp);
             C.thitmonst(mtmp, C.uwep);
             return C.ECMD_TIME;
         }
@@ -4107,17 +4109,6 @@ export function doapply()
     if (!C.retouch_object(obj, 0))
         return C.ECMD_TIME; /* evading your grasp costs a turn; just be
                              grateful that you don't drop it as well */
-
-    const handled = C.useExtensionObject?.(obj.value);
-    if (handled === true || handled === 'used_up') {
-        if (handled === 'used_up') C.useup(obj.value);
-        return C.ECMD_TIME;
-    }
-    if (handled === 'box') return C.use_container(obj, 1, 0);
-    if (handled === false) {
-        C.pline("Sorry, I don't know how to use that.");
-        return C.ECMD_OK;
-    }
 
     if (obj.value.oclass == C.WAND_CLASS)
         return C.callLocal(do_break_wand, obj.value);

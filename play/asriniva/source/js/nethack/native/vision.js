@@ -93,7 +93,7 @@ const circle_start = [
 
 function get_viz_clear(x, y)
 {
-    if (C.isok(x, y) && !C.viz_clear[y][x])
+    if (C.isok(x,y) && !C.viz_clear[y][x])
         return 1;
     return 0;
 }
@@ -258,7 +258,7 @@ function vision_reset()
 function get_unused_cs(rows, rmin, rmax)
 {
     let row;
-    let nrmin, nrmax;
+    let nrmin,nrmax;
 
     if (C.samePointer(C.gv.viz_array, C.cs_rows0)) {
         rows.value = C.cs_rows1;
@@ -679,7 +679,8 @@ function vision_recalc(control)
         start = C.min(C.gv.viz_rmin[row], next_rmin[row]);
         stop = C.max(C.gv.viz_rmax[row], next_rmax[row]);
         const angles = C.seenv_matrix[dy + 1];
-        for (col = start; col <= stop; ++col) {
+        for (col = start; col <= stop;
+        ++col) {
             const angle = 1 + Math.sign(col - ux);
             lev = C.levl[col][row];
             not_in_sight: {
@@ -779,7 +780,7 @@ function vision_recalc(control)
                     if (col != 0)
                     /*
                      */
-                        C.newsym(col, row);
+                    C.newsym(col, row);
                 }
             }
 
@@ -1198,7 +1199,7 @@ function clear_path(col1, row1, col2, row2)
                 let k, err, x, y, dxs, dys;
                 x = (col1);
                 y = (row1);
-                dx = (col2) - x;
+                dx = (col2) -x;
                 dy = y - (row2);
                 result = 0;
                 dxs = dx << 1;
@@ -1235,8 +1236,8 @@ function clear_path(col1, row1, col2, row2)
                 let k, err, x, y, dxs, dys;
                 x = (col1);
                 y = (row1);
-                dx = (col2) - x;
-                dy = (row2) - y;
+                dx = (col2) -x;
+                dy = (row2) -y;
                 result = 0;
                 dxs = dx << 1;
                 dys = dy << 1;
@@ -1314,7 +1315,7 @@ function clear_path(col1, row1, col2, row2)
                 x = (col1);
                 y = (row1);
                 dx = x - (col2);
-                dy = (row2) - y;
+                dy = (row2) -y;
                 result = 0;
                 dxs = dx << 1;
                 dys = dy << 1;
@@ -1462,7 +1463,7 @@ function right_side(row, left, right_mark, limits)
                         let k, err, x, y, dxs, dys;
                         x = (C.start_col);
                         y = (C.start_row);
-                        dx = (left) - x;
+                        dx = (left) -x;
                         dy = y - (row);
                         result = 0;
                         dxs = dx << 1;
@@ -1499,8 +1500,8 @@ function right_side(row, left, right_mark, limits)
                         let k, err, x, y, dxs, dys;
                         x = (C.start_col);
                         y = (C.start_row);
-                        dx = (left) - x;
-                        dy = (row) - y;
+                        dx = (left) -x;
+                        dy = (row) -y;
                         result = 0;
                         dxs = dx << 1;
                         dys = dy << 1;
@@ -1586,7 +1587,7 @@ function right_side(row, left, right_mark, limits)
                         let k, err, x, y, dxs, dys;
                         x = (C.start_col);
                         y = (C.start_row);
-                        dx = (right) - x;
+                        dx = (right) -x;
                         dy = y - (row);
                         result = 0;
                         dxs = dx << 1;
@@ -1623,8 +1624,8 @@ function right_side(row, left, right_mark, limits)
                         let k, err, x, y, dxs, dys;
                         x = (C.start_col);
                         y = (C.start_row);
-                        dx = (right) - x;
-                        dy = (row) - y;
+                        dx = (right) -x;
+                        dy = (row) -y;
                         result = 0;
                         dxs = dx << 1;
                         dys = dy << 1;
@@ -1802,7 +1803,7 @@ function left_side(row, left_mark, right, limits)
                         x = (C.start_col);
                         y = (C.start_row);
                         dx = x - (right);
-                        dy = (row) - y;
+                        dy = (row) -y;
                         result = 0;
                         dxs = dx << 1;
                         dys = dy << 1;
@@ -1904,7 +1905,7 @@ function left_side(row, left_mark, right, limits)
                         x = (C.start_col);
                         y = (C.start_row);
                         dx = x - (left);
-                        dy = (row) - y;
+                        dy = (row) -y;
                         result = 0;
                         dxs = dx << 1;
                         dys = dy << 1;

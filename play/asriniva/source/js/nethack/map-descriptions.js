@@ -4,6 +4,9 @@ import { enums, inMap, levelId } from './livesnap-state.js';
 import { terrainSymbols } from './livesnap-symbol-options.js';
 import { glyphNumber } from './livesnap-glyph.js';
 
+const MAP_COLUMNS = 80, MAP_ROWS = 21;
+const MAX_DESCRIPTION_LENGTH = 160;
+const squareIndex = (x, y) => MAP_COLUMNS * y + x;
 export const ground = symbol => glyphNumber({kind:'terrain',symbol});
 const room=ground('floor of a room'), darkRoom=ground('dark part of a room');
 
@@ -13,20 +16,20 @@ export function shownLandmark(env,x,y,glyph,row) {
     return glyph===bg || (glyph===darkRoom && bg===room) ? row : null;
 }
 
-function state(env) {
+function landmarkStore(env) {
     if(!env.landmarks){
         const G=env.globals;
         env.landmarks={levels:new Map(),draw:descriptionDrawing.bind(null,env),
-            drawingPositions:new Uint8Array(80*21),
+            drawingPositions:new Uint8Array(MAP_COLUMNS * MAP_ROWS),
             symbolsShown:G.gs.showsyms};
     }
     return env.landmarks;
 }
 
 // A checkpoint shares the directory. Copy an individual level only when editing it.
-function writableLevels(s) {
-    if (s.shared === s.levels) s.levels = new Map(s.levels);
-    return s.levels;
+function writableLevels(landmarks) {
+    if (landmarks.shared === landmarks.levels) landmarks.levels = new Map(landmarks.levels);
+    return landmarks.levels;
 }
 
 // Match the names and aliases accepted by match_str2clr, without its numeric fallback.
@@ -40,7 +43,7 @@ export function namedMapColor(name) {
 }
 
 export function validateDescription({text,glyph,color}) {
-    if(typeof text!=='string'||!text.length||text.length>160||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
+    if(typeof text!=='string'||!text.length||text.length>MAX_DESCRIPTION_LENGTH||/[\0\r\n]/.test(text))throw TypeError('Invalid map description text');
     if(glyph!=null && !(typeof glyph==='string' && (/^[!-~]$/.test(glyph)||terrainSymbols.has(glyph))))
         throw TypeError(typeof glyph==='string' && glyph.startsWith('S_')?'Unknown map symbol '+glyph:'Invalid map glyph');
     if(color==null)return;
@@ -49,12 +52,12 @@ export function validateDescription({text,glyph,color}) {
     return entry;
 }
 
-function change(env,levelId,spec,replace,preserveColor){
-    const {x,y,text,glyph}=spec,s=state(env);
+function changeMapDescription(env,levelId,spec,replace,preserveColor){
+    const {x,y,text,glyph}=spec,landmarks=landmarkStore(env);
     let color=spec.color;
     if(!inMap(x,y))throw TypeError('Invalid map-description position');
-    const id=80*y+x;
-    let level=s.levels.get(levelId);
+    const id=squareIndex(x,y);
+    let level=landmarks.levels.get(levelId);
     const prev=level?.get(id);
     if(!replace&&prev)throw TypeError('Duplicate map description');
     if(text===null&&replace){
@@ -66,18 +69,18 @@ function change(env,levelId,spec,replace,preserveColor){
         if(prev?.text===text&&prev.glyph===(glyph??undefined)
             && (preserveColor ? prev.color===(color??undefined) : namedMapColor(prev.color)===entry))return false;
     }
-    const levels=writableLevels(s);
-    if(!level || level===s.shared?.get(levelId))levels.set(levelId,level=new Map(level));
+    const levels=writableLevels(landmarks);
+    if(!level || level===landmarks.shared?.get(levelId))levels.set(levelId,level=new Map(level));
     if(text===null)return level.delete(id);
     // A superset across levels and undo branches avoids a level lookup for most cells.
-    if(glyph!=null||color!=null)s.drawingPositions[id]=1;
+    if(glyph!=null||color!=null)landmarks.drawingPositions[id]=1;
     level.set(id,{position:[x,y],text,...glyph!=null&&{glyph},...color!=null&&{color}});
     return true;
 }
 
 export function setMapDescription(env,spec,{replace=false,refresh=false}={}) {
     // A replacement without a repaint moves an existing row during a permutation.
-    const changed=change(env,levelId(env),spec,replace,replace&&!refresh);
+    const changed=changeMapDescription(env,levelId(env),spec,replace,replace&&!refresh);
     // The logical drawn glyph is unchanged. Repaint even when the display
     // buffer sees the same glyph, without rerolling a hallucinated actor.
     if(changed&&refresh)env.resolve('row_refresh')(spec.x,spec.x,spec.y);
@@ -85,7 +88,7 @@ export function setMapDescription(env,spec,{replace=false,refresh=false}={}) {
 }
 
 export function getMapDescription(env,x,y) {
-    if(inMap(x,y))return env.landmarks?.levels.get(levelId(env))?.get(y*80+x);
+    if(inMap(x,y))return env.landmarks?.levels.get(levelId(env))?.get(squareIndex(x,y));
 }
 
 export function captureMapDescriptions(env) {
@@ -99,8 +102,8 @@ export function captureMapDescriptions(env) {
 }
 
 export function forgetMapDescriptions(env,levelId) {
-    const s=env.landmarks;
-    if(s?.levels.has(levelId))writableLevels(s).delete(levelId);
+    const landmarks=env.landmarks;
+    if(landmarks?.levels.has(levelId))writableLevels(landmarks).delete(levelId);
 }
 
 export function readMapDescriptions(env,levelId) {
@@ -114,15 +117,15 @@ export function installMapDescriptions(env,parts) {
         const data=part.extensions?.[snap.descriptions];
         if(!data)continue;
         forgetMapDescriptions(env,part.levelId);
-        for(const {position:[x,y],...row} of data.descriptions)change(env,part.levelId,{x,y,...row},false,true);
+        for(const {position:[x,y],...row} of data.descriptions)changeMapDescription(env,part.levelId,{x,y,...row},false,true);
     }
 }
 
 function descriptionDrawing(env,x,y,glyphInfo){
-    const frame=env.extensionFrameLandmarks,position=80*y+x;
+    const frame=env.extensionFrameLandmarks,position=squareIndex(x,y);
     const animated=frame?.has(position);
-    const s=env.landmarks;
-    if(!s||(!animated&&!s.drawingPositions[position]))return;
+    const landmarks=env.landmarks;
+    if(!landmarks||(!animated&&!landmarks.drawingPositions[position]))return;
     const row=animated?frame.get(position):getMapDescription(env,x,y);
     if(!row||(!row.glyph&&!row.color))return;
     if(!animated){
@@ -130,7 +133,9 @@ function descriptionDrawing(env,x,y,glyphInfo){
         if(!shownLandmark(env,x,y,glyph,row))return;
     }
     const out={};
-    if(row.glyph)out.ch=row.glyph.length===1?row.glyph.charCodeAt(0):s.symbolsShown[terrainSymbols.get(row.glyph)];
+    // A named map symbol also carries its cmap index for encoded glyph text.
+    if(row.glyph?.length===1)out.ch=row.glyph.charCodeAt(0);
+    else if(row.glyph)out.ch=landmarks.symbolsShown[out.symbol=terrainSymbols.get(row.glyph)];
     if(row.color)out.color=namedMapColor(row.color).cIndex;
     return out;
 }

@@ -1033,7 +1033,7 @@ export function test_move(ux, uy, dx, dy, mode)
                 } else if (Number(Boolean(C.Passes_walls && !C.callLocal(may_passwall, x, y)
                            && C.In_sokoban(C.u.uz)))) {
                     /* soko restriction stays even after puzzle is solved */
-                    C.pline_The((C.branchAdjective?.() ?? "Sokoban") + " walls resist your ability.");
+                    C.pline_The("Sokoban walls resist your ability.");
                 } else if (C.flags.mention_walls) {
                     let buf = C.localArray("char", [256]);
                     let glyph = C.int(C.back_to_glyph(x, y));
@@ -1265,8 +1265,6 @@ export function findtravelpath(mode)
     }
     found: {
     if (Number(Boolean(C.u.tx != C.u.ux || C.u.ty != C.u.uy))) {
-        const stepX = Array.from({length: C.N_DIRS}, (_, dir) => C.xdir[C.dirs_ord[dir]]);
-        const stepY = Array.from({length: C.N_DIRS}, (_, dir) => C.ydir[C.dirs_ord[dir]]);
         let travel = C.localArray("coordxy", [80, 21]);
         let travelstepx = C.localArray("coordxy", [2, 1680]);
         let travelstepy = C.localArray("coordxy", [2, 1680]);
@@ -1312,8 +1310,8 @@ export function findtravelpath(mode)
                 let alreadyrepeated = C.char(C.FALSE);
 
                 for (dir = C.int(0); dir < dirmax; ++dir) {
-                    let nx = C.short(x + stepX[dir]);
-                    let ny = C.short(y + stepY[dir]);
+                    let nx = C.short(x + C.xdir[C.dirs_ord[dir]]);
+                    let ny = C.short(y + C.ydir[C.dirs_ord[dir]]);
 
                     /*
                      * When guessing and trying to travel as close as possible
@@ -1705,7 +1703,7 @@ export function notice_mon(mtmp)
             C.set_msg_xy(mtmp.mx, mtmp.my);
             C.You("%s %s.", C.canseemon(mtmp) ? "see" : "notice",
                 C.x_monnam(mtmp,
-                     (mtmp.mtame && !C.Hallucination) ? C.ARTICLE_YOUR
+                     mtmp.mtame ? C.ARTICLE_YOUR
                      : (Number(Boolean(!C.has_mgivenname(mtmp)
                         && !C.type_is_pname(mtmp.data)))) ? C.ARTICLE_A
                      : C.ARTICLE_NONE,
@@ -2845,24 +2843,15 @@ export function domove_core()
         }
 
         if (!C.callLocal(test_move, C.u.ux, C.u.uy, x - C.u.ux, y - C.u.uy, C.DO_MOVE)) {
-            const transferred = C.extensionMove?.('hero_bump', x, y);
-            if (!C.svc.context.door_opened && !transferred) {
+            if (!C.svc.context.door_opened) {
                 C.svc.context.move = C.char(0);
                 C.callLocal(nomul, 0);
             }
             return;
         }
 
-        const fromX = C.u.ux, fromY = C.u.uy;
-        if (C.extensionMove?.('hero_step', x, y) === false) {
-            C.svc.context.move = 0;
-            C.callLocal(nomul, 0);
-            return;
-        }
-        if (C.u.ux !== fromX || C.u.uy !== fromY)
-            return; // The listener has already moved the hero and handled arrival.
         /* Is it dangerous to swim in water or lava? */
-        if (!C.extensionWaterSupport?.(x,y) && C.callLocal(swim_move_danger, x, y)) {
+        if (C.callLocal(swim_move_danger, x, y)) {
             C.svc.context.move = C.char(0);
             C.callLocal(nomul, 0);
             return;
@@ -2937,7 +2926,6 @@ export function domove_core()
                 /* could skip this since we're about to call u_on_newpos() */
                 if (C.u.usteed)
                     C.u.usteed.mx = C.short(C.u.ux), C.u.usteed.my = C.short(C.u.uy);
-                C.callLocal(nomul, 0);
             }
         }
     }  /* mtmp != NULL */
@@ -3228,10 +3216,6 @@ export function set_uinwater(in_out)
 export function pooleffects(newspot)
 {
     newspot = C.char(newspot);
-    if (C.extensionWaterSupport?.(C.u.ux,C.u.uy)) {
-        if (C.u.uinwater) C.callLocal(set_uinwater, 0);
-        return C.char(C.FALSE);
-    }
     /* check for leaving water */
     if (C.u.uinwater) {
         let still_inwater = C.char(C.FALSE); /* assume we're getting out */
@@ -4402,7 +4386,7 @@ export function weight_cap()
        confer are enabled at the start rather than the end; that
        causes message sequencing issues for boots of levitation
        so defer their encumbrance benefit until they're fully worn */
-    if ((save_ELev & C.long(C.W_ARMF)) && C.pointerEqual(C.ga.afternmv, C.Boots_on)) {
+    if (Number(Boolean(C.pointerEqual(C.ga.afternmv, C.Boots_on) && (C.long((C.long(C.ELevitation)) & (C.long(C.W_ARMF)))) != 0n))) {
         C.ELevitation = C.long(C.long(C.long(C.ELevitation) & C.long(~C.W_ARMF)));
         C.float_vs_flight(); /* in case Levitation is blocking Flying */
     }

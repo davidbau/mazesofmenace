@@ -184,7 +184,8 @@ export function enableOptions(environment, layouts) {
         optionLayout.size, value, true);
     const names = S.names.filter(name => !S.private.includes(name) && typeof options[name] === 'function' && !
         environment.hasFunction(name));
-    const nativeOwner = nativeStateFor(environment), G = environment.globals;
+    const nativeOwner = nativeStateFor(environment),
+    G = environment.globals;
     const gp = G.gp, flags = G.iflags;
     const cmd = G.gc.Cmd;
     // Identify only the layout switches which affect this key in reset_commands.

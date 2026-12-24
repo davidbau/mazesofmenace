@@ -29,13 +29,6 @@ export function tty_doprev_message()
         } else if (C.iflags.prevmsg_window == 99) { /* combination */
             do {
                 C.morc = 0;
-                // Imported recall of the entry at the write slot.
-                if (cw.maxcol == -1n) {
-                    cw.maxcol = cw.maxrow;
-                    C.ttyDisplay.dismiss_more = C.C(112);
-                    C.callLocal(redotoplin, cw.data[cw.maxrow]);
-                    continue;
-                }
                 if (cw.maxcol == cw.maxrow) {
                     C.ttyDisplay.dismiss_more = C.C(112); /* ^P ok at --More-- */
                     C.callLocal(redotoplin, C.gt.toplines);
@@ -97,12 +90,6 @@ export function tty_doprev_message()
         C.ttyDisplay.dismiss_more = C.C(112); /* <ctrl/P> allowed at --More-- */
         do {
             C.morc = 0;
-            // Imported recall of the entry at the write slot.
-            if (cw.maxcol < 0) {
-                cw.maxcol = cw.maxrow;
-                C.callLocal(redotoplin, cw.data[cw.maxrow]);
-                continue;
-            }
             if (cw.maxcol == cw.maxrow)
                 C.callLocal(redotoplin, C.gt.toplines);
             else if (cw.data[cw.maxcol])
@@ -172,10 +159,8 @@ export function remember_topl()
     let idx = C.int(cw.maxrow);
     let len = C.uint(C.strlen(C.gt.toplines) + C.long(1));
 
-    if (cw.flags & C.WIN_LOCKHISTORY) return;
-    // An empty pending line expires without taking a history slot.
-    C.historyStorage?.commitLine(len > 1 ? idx : null, C.program_state.in_checkpoint);
-    if (len === 1) return;
+    if ((cw.flags & C.WIN_LOCKHISTORY) || !C.byte(C.gt.toplines).value)
+        return;
 
     if (len > C.uint(cw.datlen[idx])) {
         if (cw.data[idx])
@@ -259,7 +244,7 @@ export function update_topl(bp)
     /* But messages like "You die..." deserve their own line */
     n0 = C.int(C.strlen(bp));
     if ((C.ttyDisplay.toplin == C.TOPLINE_NEED_MORE || skip)
-        && cw.cury == 0 && C.byte(C.gt.toplines).value
+        && cw.cury == 0
         && n0 + C.int(C.strlen(C.gt.toplines)) + 3 < C.CO - 8 /* room for --More-- */
         && (notdied = C.int(C.strncmp(bp, "You die", 7))) != 0) {
         C.Strcat(C.gt.toplines, "  ");
@@ -277,7 +262,6 @@ export function update_topl(bp)
         }
     }
     C.callLocal(remember_topl);
-    C.historyStorage?.startLine();
     C.strncpy(C.gt.toplines, bp, C.TBUFSZ);
     C.byte(C.gt.toplines + C.TBUFSZ - 1).value = 0;
 

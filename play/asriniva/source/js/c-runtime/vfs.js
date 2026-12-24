@@ -678,7 +678,8 @@ export class CVFS {
             if (options.sharedAsset && options.flags === undefined && node.type === 'file' && data.length <= this.maximumFileBytes) {
                 node.bytes = data;
                 if (data.length) this._changed(node);
-            } else this.write(fd, data);
+            } else
+            this.write(fd, data);
         } finally {
             this.close(fd);
         }

@@ -771,7 +771,8 @@ export function createStandaloneEnvironment(options = {}) {
     nativeStateFor(environment).nativeArena = new NativeTypedState(memory);
     // Resolve lazily because catalogs and DECL storage are linked during startup.
     // Record views read live memory even when Undo restores a different heap image.
-    const views = environment.views = createNativeRecordViews(environment);
+    const views = environment.views =
+    createNativeRecordViews(environment);
     const globals = environment.globals = Object.create(null);
     function expose(name, type) {
         let value;

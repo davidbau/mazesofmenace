@@ -35,13 +35,23 @@ function cloneStateValue(value) {
     return text === '[]' ? [] : JSON.parse(text);
 }
 
+const MAX_STATE_DEPTH = 256;
+const MAX_STATE_STRING_BYTES = 1048576;
+const MAX_BRANCH_LEVELS = 5;
+const MAX_CONDUCTS = 4;
+const MAX_TITLE_LENGTH = 60;
+const MAX_NOTICE_LINE_LENGTH = 79;
+// s_level.proto holds 14 characters and a terminator.
+const MAX_LEVEL_PROTOTYPE_LENGTH = 14;
+const MAP_COLUMNS = 80, MAP_ROWS = 21;
+
 function checkDepth(depth) {
-    if (depth > 256) throw new TypeError('Extension state exceeds 256 levels');
+    if (depth > MAX_STATE_DEPTH) throw new TypeError('Extension state exceeds 256 levels');
 }
 
 function validate(value, depth) {
     checkDepth(depth);
-    if (typeof value === 'string' && !fitsText(value, 1048576))
+    if (typeof value === 'string' && !fitsText(value, MAX_STATE_STRING_BYTES))
         throw new TypeError('Extension state string too long');
     if (value === null || typeof value !== 'object') return;
     for (const key of Object.keys(value)) validateMember(key, value[key], depth);
@@ -54,10 +64,24 @@ function validateMember(key, child, depth) {
     validate(child, depth + 1);
 }
 
-const admissions = new Set(['cmd_before','hero_step','hero_kick','hero_climb','pick_lock','monster_action',
+// API.md section 3: each hook ends its listener loop by one of four rules.
+const firstFalseStops = new Set(['cmd_before','hero_step','hero_kick','hero_climb','pick_lock','monster_action',
     'monster_attack_hero','attack_monster','hero_attack_monster']);
-const handled = new Set(['chat','monster_lifesave']);
-const events = new Set([...admissions,...handled,'door_message','object_used','hero_bump','pickup','monster_killed','level_leave','level_travel','end_turn']);
+const firstTrueStops = new Set(['chat','monster_lifesave']);
+const firstStringStops = new Set(['door_message']);
+const everyListenerRuns = new Set(['hero_bump','pickup','monster_killed','level_leave','level_travel','end_turn']);
+const objectUsedStoppingHows = ['apply','dip','invoke','read'];
+const events = new Set([...firstFalseStops,...firstTrueStops,...firstStringStops,'object_used',...everyListenerRuns]);
+
+function stopsListenerLoop(event, payload, result) {
+    if (firstFalseStops.has(event) && result === false) return true;
+    if (event === 'cmd_before' && result === 'handled') return true;
+    if (firstTrueStops.has(event) && result === true) return true;
+    if (firstStringStops.has(event) && typeof result === 'string' && result) return true;
+    if (event === 'object_used' && objectUsedStoppingHows.includes(payload?.how))
+        return result === true || result === 'used_up';
+    return false;
+}
 
 const fieldsOnly = (row, keys) => Object.keys(row).every(key => keys.includes(key));
 const branchId = id => typeof id === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(id);
@@ -71,7 +95,7 @@ function validWaterName(entry) {
     if (area === undefined) return true;
     if (!Array.isArray(area) || area.length !== 4 || !area.every(Number.isInteger)) return false;
     const [x1,y1,x2,y2] = area;
-    return x1 >= 0 && x1 <= x2 && x2 < 80 && y1 >= 0 && y1 <= y2 && y2 < 21;
+    return x1 >= 0 && x1 <= x2 && x2 < MAP_COLUMNS && y1 >= 0 && y1 <= y2 && y2 < MAP_ROWS;
 }
 
 // Rebuilt callback installations can share module data and restore each other's checkpoints.
@@ -121,7 +145,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             fail('definition does not match replaces');
         if (definition !== undefined) {
             const { nativeRole, direction, levels, conducts, rulesName } = definition ?? {};
-            if (nativeRole !== 'sokoban' || direction !== 'up' || !Array.isArray(levels) || !levels.length || levels.length > 5
+            if (nativeRole !== 'sokoban' || direction !== 'up' || !Array.isArray(levels) || !levels.length
+                || levels.length > MAX_BRANCH_LEVELS
                 || !fieldsOnly(definition, ['id','nativeRole','displayName','rulesName','conducts','direction','levels'])
                 || !branchId(definition.id)
                 || !printable(definition.displayName) || (rulesName !== undefined && !printable(rulesName)))
@@ -134,10 +159,10 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
                 used.add(key);
             }
             if (conducts !== undefined) {
-                if (!Array.isArray(conducts) || conducts.length > 4) fail('invalid conducts');
+                if (!Array.isArray(conducts) || conducts.length > MAX_CONDUCTS) fail('invalid conducts');
                 for (const conduct of conducts) {
                     registerKey(conduct?.state, 'conduct state');
-                    if (!printable(conduct.text,60))
+                    if (!printable(conduct.text, MAX_TITLE_LENGTH))
                         fail('invalid conduct text');
                 }
             }
@@ -161,9 +186,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             for (const [index,level] of levels.entries()) {
                 const builder={moduleId:id, level};
                 builders.set(level.id + '.lua', builder);
-                if (level.id.length >= 15) {
-                    // s_level.proto has room for 14 characters and a terminator.
-                    const prototype='@floor'+index;
+                if (level.id.length > MAX_LEVEL_PROTOTYPE_LENGTH) {
+                    const prototype = '@floor' + index;
                     levelPrototypes.set(level.id,prototype);
                     builders.set(prototype+'.lua',builder);
                 }
@@ -209,8 +233,8 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
         if (ns.notices !== undefined) {
             if (!Array.isArray(ns.notices)) fail('invalid notices');
             for (const notice of ns.notices) {
-                if (!printable(notice?.title,60) || typeof notice.text !== 'string'
-                    || notice.text.split('\n').some(line => !printable(line,79,0)))
+                if (!printable(notice?.title, MAX_TITLE_LENGTH) || typeof notice.text !== 'string'
+                    || notice.text.split('\n').some(line => !printable(line, MAX_NOTICE_LINE_LENGTH, 0)))
                     fail('invalid license notice');
                 notices.push({title: notice.title, text: notice.text});
             }
@@ -255,14 +279,15 @@ export function installExtensions(choices, namespaces, host, recordStateWrite, o
             for (const [id, data] of replacements) store.data[id] = cloneValue(data);
         },
         async dispatch(event, payload) {
-            for (const listeners of hooks.get(event) ?? []) {
-                for (const handler of listeners) {
-                    const result = await handler(typeof payload === 'string' ? payload
-                        : event === 'end_turn' ? {...payload} : structuredClone(payload));
-                    if ((admissions.has(event) && result === false) || (event === 'cmd_before' && result === 'handled')
-                        || (handled.has(event) && result === true) || (event === 'door_message' && typeof result === 'string' && result)
-                        || (event === 'object_used' && ['apply','dip','invoke','read'].includes(payload?.how)
-                            && (result === true || result === 'used_up'))) return result;
+            for (const moduleListeners of hooks.get(event) ?? []) {
+                for (const listener of moduleListeners) {
+                    // Every listener receives its own copy of the payload.
+                    let payloadCopy;
+                    if (typeof payload === 'string') payloadCopy = payload;
+                    else if (event === 'end_turn') payloadCopy = {...payload};
+                    else payloadCopy = structuredClone(payload);
+                    const result = await listener(payloadCopy);
+                    if (stopsListenerLoop(event, payload, result)) return result;
                 }
             }
         }

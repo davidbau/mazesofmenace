@@ -242,8 +242,10 @@ export function bannerc_string(outbuf, bufsz, build_date)
 
 export function build_savebones_compat_string()
 {
-    C.Strcpy(C.save_bones_compat_buf, "save and bones files accepted from versions 5.0.0 through ");
-    C.Sprintf(C.eos(C.save_bones_compat_buf), "%d.%d.%d", C.VERSION_MAJOR, C.VERSION_MINOR, C.PATCHLEVEL);
+    C.Strcpy(C.save_bones_compat_buf,
+    "save and bones files accepted from versions 5.0.0 through ");
+    C.Sprintf(C.eos(C.save_bones_compat_buf), "%d.%d.%d",
+                C.VERSION_MAJOR, C.VERSION_MINOR, C.PATCHLEVEL);
 }
 
 export const build_opts_initial = [

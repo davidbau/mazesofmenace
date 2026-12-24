@@ -70,7 +70,9 @@ export function createNativeDogState(environment, layouts, services, owner) {
         program_state
     } = roots;
 
-    const { table } = views;
+    const { table
+    }
+    = views;
     const mons = table('struct permonst', global(22), layout.pmSize, layout.NUMMONS + 1),
         objects = table('struct objclass', global(23), ctypes.size('struct objclass'), layout.NUM_OBJECTS),
         props = table('struct prop', global(0) + layout.u_uprops, layout.propSize, u.uprops.length),

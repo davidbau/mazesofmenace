@@ -2410,7 +2410,8 @@ export function record_achievement(achidx)
     } else {
         const branch = achidx === C.ACH_SOKO && C.branchDisclosure?.()?.name;
         C.livelog_printf(C.achieve_msg[absidx].llflag, "%s",
-                       branch ? "entered " + branch : C.achieve_msg[absidx].msg);
+                       branch ? "entered " + branch :
+                       C.achieve_msg[absidx].msg);
     }
 }
 
@@ -3112,7 +3113,6 @@ export function doborn()
 
     C.putstr(datawin, 0, "");
     C.Sprintf(buf, fmt, ndied, nborn, 32, "");
-    C.putstr(datawin, 0, buf);
 
     C.display_nhwindow(datawin, 0);
     C.destroy_nhwindow(datawin);

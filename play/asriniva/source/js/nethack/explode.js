@@ -127,7 +127,7 @@ export function enableExplode(environment, layouts) {
                     return Number(read('struct you', u(), 'umonnum') !== read('struct you', u(),
                         'umonster'));
                 case 11:
-                    return ctypes.load('int', global('gu.urole.mnum'));
+                    return ctypes.load('short', global('gu.urole.mnum'));
                 case 12:
                     return read('struct you', u(), 'uswallow');
                 case 13:

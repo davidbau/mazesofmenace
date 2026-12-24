@@ -706,7 +706,8 @@ export function createScalarAdapter(services, layout, schema, ptr, options) {
                 }
             }, entry = { at, accessor };
             // Keep repeated table scans from evicting the whole cache. Reserve one slot for last.
-            if (bucket.entries.size < 127) bucket.entries.set(at, entry);
+            if (bucket.entries.size < 127)
+            bucket.entries.set(at, entry);
             bucket.last = entry;
             return accessor;
         };

@@ -28,3 +28,5 @@ wish-history-bytes:wishBytes wizard-options`),
     descriptions: 'ai.mazesofmenace.phase2.map-descriptions.v1',
     modules: 'ai.mazesofmenace.phase2.modules.v1'
 });
+// FIELDS.md defines these record extensions itself, so manifest.requirements omits them.
+export const registeredExtensions = new Set([snap.saddleHistory]);

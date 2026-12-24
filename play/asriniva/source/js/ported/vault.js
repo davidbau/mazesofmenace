@@ -127,7 +127,6 @@ export function restfakecorr(grd)
     /* it seems you left the corridor - let the guard disappear */
     if (clear_fcorr(grd, C.FALSE)) {
         grd.isgd = 0; /* dmonsfree() should delete this mon */
-        grd.mstate &= ~0x200n; /* MON_PARKED */
         C.mongone(grd);
     }
 }
@@ -143,11 +142,8 @@ export function parkguard(grd)
         C.remove_monster(grd.mx, grd.my);
         C.newsym(grd.mx, grd.my);
     }
-    if (!C.samePtr(C.m_at(0, 0), grd)) {
-        grd.mstate &= ~0x70000000n; /* TERRAIN_FALLOUT_MASK */
-        grd.mstate |= 0x200n; /* MON_PARKED */
+    if (!C.samePtr(C.m_at(0, 0), grd))
         C.place_monster(grd, 0, 0);
-    }
     /* [grd->mx,my just got set to 0,0 by place_monster(), so this
        just sets EGD(grd)->ogx,ogy to 0,0 too; is that what we want?] */
     grd.mextra.egd.ogx = grd.mx;
@@ -959,7 +955,7 @@ export function gd_move(grd)
                 gd_letknow(grd);
                 return -1;
             } else {
-                if (!C.Deaf && C.distu(grd.mx, grd.my) <= 100) {
+                if (!C.Deaf) {
                     C.SetVoice(grd, 0, 80, 0);
                     C.verbalize("Well, begone.");
                 }

@@ -1,7 +1,7 @@
 import { readMapDescriptions } from './map-descriptions.js';
 import { readBubbles } from './livesnap-bubbles.js';
 import { rect, readRegions } from './livesnap-regions.js';
-import { sameJson, roomIndex, refId, transferList, writeCString, snap, engravingTypes, defs, recordFields, scalars, coord, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, transferLevel, nativeLevel } from './livesnap-state.js';
+import { sameJson, roomIndex, refId, transferList, writeCString, snap, engravingTypes, defs, scalars, coord, invalid, portableText, textSpelling, encodeNativeText, enums, enumIndex, enumKey, transferLevel, nativeLevel } from './livesnap-state.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
 
 const engravingFieldsByLine = [
@@ -32,6 +32,16 @@ function recordEngravingText(row,key,raw) {
     row[key]=portableText(raw, bytes => ((row.extensions??={})[snap.engravingBytes]??={})[key]=bytes);
 }
 
+const terrainType=key=>enumIndex('terrain',key);
+const STONE=terrainType('stone'), VWALL=terrainType('vertical wall'), DBWALL=terrainType('drawbridge wall'),
+    TREE=terrainType('tree'), SDOOR=terrainType('secret door'), DRAWBRIDGE_UP=terrainType('drawbridge up'),
+    IRONBARS=terrainType('iron bars'), DOOR=terrainType('door'), LADDER=terrainType('ladder'),
+    FOUNTAIN=terrainType('fountain'), THRONE=terrainType('throne'), SINK=terrainType('sink'),
+    GRAVE=terrainType('grave'), ALTAR=terrainType('altar'), ICE=terrainType('ice'),
+    DRAWBRIDGE_DOWN=terrainType('drawbridge down');
+const WM_MASK=7, W_NONDIGGABLE=8, D_LOCKED=8, DOOR_STATE_MASK=15, D_TRAPPED=16, DB_DIR=3, DB_UNDER=28,
+    F_LOOTED=1, S_LPUDDING=1, T_LOOTED=1, LA_UP_DOWN=3, ICED_POOL_MOAT=24, AM_MASK=7, AM_SHRINE=8;
+
 const terrainFields=new Set(), formats=[];
 for(const {cIndex:typ} of enums.terrain){
     const fields=new Map(),required=[];
@@ -48,28 +58,28 @@ for(const {cIndex:typ} of enums.terrain){
         for(const key of keys){add(key,mask);mask<<=1;}
     }
     const choice=(key,mask,optional)=>add(key,mask,key,optional);
-    const wall=typ>=1&&typ<=12, door=typ===23||typ===14;
-    if(wall||typ===14)add('wallMode',7,null);
-    if(typ===0||wall||typ===13||typ===22)bits(8,'wallNonDiggable','wallNonPassable');
+    const wall=typ>=VWALL&&typ<=DBWALL, door=typ===DOOR||typ===SDOOR;
+    if(wall||typ===SDOOR)add('wallMode',WM_MASK,null);
+    if(typ===STONE||wall||typ===TREE||typ===IRONBARS)bits(W_NONDIGGABLE,'wallNonDiggable','wallNonPassable');
     if(door){
-        add('doorState',typ===14?8:15,'doorMask',typ===14);
-        add('doorTrapped',16);
+        add('doorState',typ===SDOOR?D_LOCKED:DOOR_STATE_MASK,'doorMask',typ===SDOOR);
+        add('doorTrapped',D_TRAPPED);
     }
-    const bridge=typ===19||typ===34;
+    const bridge=typ===DRAWBRIDGE_UP||typ===DRAWBRIDGE_DOWN;
     if(bridge){
-        choice('drawbridgeDirection',3);
-        choice('drawbridgeSubstrate',28);
+        choice('drawbridgeDirection',DB_DIR);
+        choice('drawbridgeSubstrate',DB_UNDER);
     }
-    if(typ===28)bits(1,'fountainLooted','fountainWarned');
-    if(typ===30)bits(1,'sinkLootedPudding','sinkLootedDishwasher','sinkLootedRing');
-    if(typ===13)bits(1,'treeLooted','treeSwarmReleased');
-    if(typ===29)add('throneLooted',1);
-    if(typ===31)add('graveEmpty',1);
-    if(typ===27)choice('ladderDirection',3,true);
-    if(typ===33)choice('iceOrigin',24,true);
-    if(typ===32){add('altarAlignment',7,'alignmentMask');bits(8,'altarShrine','altarSanctum');}
+    if(typ===FOUNTAIN)bits(F_LOOTED,'fountainLooted','fountainWarned');
+    if(typ===SINK)bits(S_LPUDDING,'sinkLootedPudding','sinkLootedDishwasher','sinkLootedRing');
+    if(typ===TREE)bits(T_LOOTED,'treeLooted','treeSwarmReleased');
+    if(typ===THRONE)add('throneLooted',T_LOOTED);
+    if(typ===GRAVE)add('graveEmpty',1);
+    if(typ===LADDER)choice('ladderDirection',LA_UP_DOWN,true);
+    if(typ===ICE)choice('iceOrigin',ICED_POOL_MOAT,true);
+    if(typ===ALTAR){add('altarAlignment',AM_MASK,'alignmentMask');bits(AM_SHRINE,'altarShrine','altarSanctum');}
     formats[typ]={fields,required,used,
-        oriented:wall||bridge||door||typ===22};
+        oriented:wall||bridge||door||typ===IRONBARS};
 }
 
 function readTerrainFlags(typ,flags,column){
@@ -92,7 +102,7 @@ function writeTerrainFlags(typ,val,keys){
     for(const key of keys){
         const value=val(key);
         if(value==null||value===false)continue;
-        if(key==='doorState'&&typ!==23&&(typ!==14||value!=='locked'))
+        if(key==='doorState'&&typ!==DOOR&&(typ!==SDOOR||value!=='locked'))
             invalid('terrain door state');
         const field=fields.get(key);
         if(!field)invalid('terrain field '+key);
@@ -145,8 +155,8 @@ export function transferMap(env,map) {
     for(let y=0;y<height;y++)for(let x=0;x<width;x++,i++){
         tile=tiles[x][y];
         const typ=map?enumIndex('terrain',val('terrain','stone')):tile.typ;
-        const secret=+(typ===14);
-        const special=typ===28?'fountainBlessed':typ===31?'graveDisturbed':null;
+        const secret=+(typ===SDOOR);
+        const special=typ===FOUNTAIN?'fountainBlessed':typ===GRAVE?'graveDisturbed':null;
         const {oriented}=formats[typ];
         if(!map){
             column('terrain',enumKey('terrain',typ),'stone');
@@ -171,7 +181,7 @@ export function transferMap(env,map) {
         tile.typ=typ;
         const orientation=val('orientation'),blessed=val('fountainBlessed'),disturbed=val('graveDisturbed');
         if((!orientation&&oriented)||(orientation&&special)||(orientation==='vertical'&&!oriented)
-            ||(blessed&&typ!==28)||(disturbed&&typ!==31))invalid('terrain orientation');
+            ||(blessed&&typ!==FOUNTAIN)||(disturbed&&typ!==GRAVE))invalid('terrain orientation');
         tile.horizontal=orientation==='horizontal'||blessed||disturbed?1:0;
         tile.flags=writeTerrainFlags(typ,val,keys);
         if(val(dig[1-secret]))invalid('terrain digging flag');
@@ -194,17 +204,54 @@ export function transferMap(env,map) {
     return wire;
 }
 
-const levelFields=recordFields('levelFlags', `nfountains nsinks temperature stasis_until
-    has_shop has_vault has_zoo has_court has_morgue has_beehive
-    has_barracks has_temple has_swamp noteleport hardfloor nommap
-    hero_memory shortsighted graveyard sokoban_rules is_maze_lev is_cavernous_lev
-    arboreal has_town wizard_bones corrmaze rndmongen deathdrops
-    noautosearch fumaroles stormy`);
+const levelFields=`fountainCount:nfountains
+    sinkCount:nsinks
+    temperature:temperature
+    stasisUntilMove:$stasis_until
+    hasShop:?has_shop
+    hasVault:?has_vault
+    hasZoo:?has_zoo
+    hasCourt:?has_court
+    hasMorgue:?has_morgue
+    hasBeehive:?has_beehive
+    hasBarracks:?has_barracks
+    hasTemple:?has_temple
+    hasSwamp:?has_swamp
+    noTeleport:?noteleport
+    hardFloor:?hardfloor
+    noMagicMapping:?nommap
+    heroMemory:?hero_memory
+    shortSightedMonsters:?shortsighted
+    graveyard:?graveyard
+    sokobanRules:?sokoban_rules
+    maze:?is_maze_lev
+    cavernous:?is_cavernous_lev
+    arboreal:?arboreal
+    hasTown:?has_town
+    wizardBones:?wizard_bones
+    corridorMaze:?corrmaze
+    randomMonsterGeneration:?rndmongen
+    deathDrops:?deathdrops
+    noAutoSearch:?noautosearch
+    fumaroles:?fumaroles
+    stormy:?stormy`;
 export const destinationTraps=['level teleporter','magic portal','trap door','hole'];
 const trapFields='type:ttyp:trap seen:?tseen triggeredOnce:?once madeByHero:?madeby_u';
-const engravingFields=recordFields('engraving', `engr_time guardobjects nowipeout eread erevealed`);
+const engravingFields=`completionMove:$engr_time
+    guardsObjects:?guardobjects
+    wipeproof:?nowipeout
+    read:?eread
+    revealed:?erevealed`;
 const stairFields='?up ladder:?isladder traversedByHero:?u_traversed';
-const roomFields=recordFields('room', `rlit needfill needjoining fdoor doorct irregular roomnoidx`) + ' type:rtype:roomType originalType:orig_rtype:roomType';
+const roomFields=`lit:?rlit
+    needsFilling:?needfill
+    needsJoining:?needjoining
+    firstDoorIndex:fdoor
+    doorCount:doorct
+    irregular:?irregular
+    roomNumberIndex:roomnoidx
+    type:rtype:roomType
+    originalType:orig_rtype:roomType`;
 
 export function* levelDoors(env,doors) {
     const {svd,gd}=env.globals, size=env.ctypes.size('coord');
@@ -391,6 +438,8 @@ export function readCurrentLevel(env, ruleset, identity, inactive = false) {
     const wire={levelId,flags:{},entities:{},ordering:{},extensions};
     readRegions(env,wire.entities,wire.ordering,inactive);
     transferFeatures(env,wire);
+    // rest_rooms clears every room resident when a level file is read back.
+    if(inactive)for(const room of Object.values(wire.rooms??{}))delete room.resident;
     if(!Object.keys(extensions).length)delete wire.extensions;
     const waterLevel = readBubbles(env,inactive);
     const arrival = {upDestination:dest(G.svu.updest),downDestination:dest(G.svd.dndest)};

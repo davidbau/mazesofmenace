@@ -449,7 +449,8 @@ function mon_arrive(mtmp, when)
        getlev() when returning to a previously visited level and by the
        special level code for monsters specified in the level, but needed
        here for monsters migrating to a newly created level */
-    if (C.samePtr(mtmp, C.u.usteed)) {
+    if (C.samePtr(mtmp, C.u.usteed))
+    {
         C.restore_cham(mtmp);
         mtmp.mstate &= ~C.MON_STILL_ARRIVING;
         return;

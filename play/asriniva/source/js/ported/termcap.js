@@ -604,17 +604,19 @@ export function nomux_clear_to_eol(row, col)
     }
 }
 
-export function nomux_putch(ch, fg, display = C.ttyDisplay)
+export function nomux_putch(ch)
 {
     ch = C.int(ch);
-    if (!display || ch < 32) return;
-    const row = display.cury;
-    const col = display.curx;
+    let row;
+    let col;
+    if (Number(Boolean(!C.ttyDisplay || ch < 32))) return;
+    row = C.int(C.ttyDisplay.cury);
+    col = C.int(C.ttyDisplay.curx);
     if (Number(Boolean(row >= 0 && row < 24 && col >= 0 && col < 80))) {
         const cells = C.nomuxScreenViews().bytes;
         const at = (row * 80 + col) * 4;
         cells[at] = ch;
-        cells[at + 1] = fg ?? C.nomux_fg_cur;
+        cells[at + 1] = C.nomux_fg_cur;
         cells[at + 2] = C.nomux_attr_cur;
         cells[at + 3] = C.nomux_decgfx_cur;
     }
@@ -769,9 +771,6 @@ export function nomux_reset_raw_mode()
         return;
     }
     C.nomux_raw_active = C.int(0);
-    // Keep the teardown cursor in the checkpointed globals until the
-    // next raw screen starts. A live tty still owns its own cursor.
-    if (C.moduleKey?.phase2) return;
     C.nomux_raw_row = C.int(0);
     C.nomux_raw_col = C.int(0);
 }
@@ -853,7 +852,7 @@ export function nomux_raw_emit_eol()
 /* NOMUX_CAPTURE */
 export function nomux_get_cursor(cx, cy)
 {
-    if (C.nomux_raw_active || (C.moduleKey?.phase2 && !C.ttyDisplay)) {
+    if (C.nomux_raw_active) {
         (cx).value = C.int(C.nomux_raw_col);
         (cy).value = C.int(C.nomux_raw_row);
         return;
@@ -900,7 +899,6 @@ export function term_clear_screen()
 
         C.callLocal(nomux_clear_screen,);
 
-        if (C.moduleKey?.phase2) C.callLocal(nomux_reset_raw_mode);
         C.erase_tty_screen();
     }
 }
@@ -1410,7 +1408,7 @@ export function term_end_raw_bold()
 
 export function term_end_color()
 {
-    if (!C.shadowColorsOnly) C.callLocal(xputs, C.nh_HE);
+    C.callLocal(xputs, C.nh_HE);
 
     C.callLocal(nomux_end_fg,);
     C.callLocal(nomux_end_attr,);
@@ -1421,14 +1419,11 @@ export function term_start_color(color)
     color = C.int(color);
 
     C.callLocal(nomux_set_fg, color);
-    if (C.shadowColorsOnly) return;
 
     if (color == C.NO_COLOR)
         C.callLocal(xputs, C.nh_HE); /* inline term_end_color() */
-    else if (color < C.CLR_MAX) {
-        const hilite = C.colorHilite(color);
-        if (hilite && C.HEAP8[hilite]) C.callLocal(xputs, hilite);
-    }
+    else if (Number(Boolean(color < C.CLR_MAX && C.hilites[color] && C.HEAP8[C.charPointer(C.hilites[color])])))
+        C.callLocal(xputs, C.hilites[color]);
 }
 
 /* hide or show cursor */

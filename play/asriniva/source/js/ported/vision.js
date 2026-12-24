@@ -274,8 +274,10 @@ export function get_unused_cs(rows, rmin, rmax)
     C.memset(rows.value[0], 0,
                   C.ROWNO * C.COLNO * C.seenVSize); /* see nothing */
     for (row = 0; row < C.ROWNO; row++) { /* set row min & max */
-        nrmin[row] = C.COLNO - 1;
-        nrmax[row] = 1;
+        nrmin[0] = C.COLNO - 1;
+        nrmin = C.advance(nrmin, 1);
+        nrmax[0] = 1;
+        nrmax = C.advance(nrmax, 1);
     }
 }
 
@@ -465,6 +467,7 @@ export function vision_recalc(control)
     let col;  /* inner loop counter */
     let lev; /* pointer to current pos */
     let flev;   /* pointer to position in "front" of current pos */
+    let sv;   /* ptr to seen angle bits */
     let oldseenv;      /* previous seenv value */
 
     C.gv.vision_full_recalc = 0; /* reset flag */
@@ -476,7 +479,6 @@ export function vision_recalc(control)
      * recalculate them here.
      */
 
-    C.nativeState?.spatial?.rememberClouds();
     /* Get the unused could see, row min, and row max arrays. */
     get_unused_cs(C.reference(() => next_array, value => next_array = value), C.reference(() => next_rmin, value => next_rmin = value), C.reference(() => next_rmax, value => next_rmax = value));
 
@@ -664,8 +666,7 @@ export function vision_recalc(control)
      *      Even so, that is not entirely correct.  But it seems close
      *      enough for now.
      */
-    // The three columns of seenv_matrix correspond to left, center and right of the hero.
-    const ux = C.u.ux;
+    C.colbump[C.u.ux] = C.colbump[C.u.ux + 1] = 1;
     for (row = 0; row < C.ROWNO; row++) {
         dy = C.u.uy - row;
         dy = C.sign(dy);
@@ -675,10 +676,12 @@ export function vision_recalc(control)
         /* Find the min and max positions on the row. */
         start = C.min(C.gv.viz_rmin[row], next_rmin[row]);
         stop = C.max(C.gv.viz_rmax[row], next_rmax[row]);
-        const angles = C.seenv_matrix[dy + 1];
-        for (col = start; col <= stop; ++col) {
-            const angle = 1 + Math.sign(col - ux);
-            lev = C.levl[col][row];
+        lev = C.levl[start][row];
+
+        sv = C.element(C.seenv_matrix[dy + 1], start < C.u.ux ? 0 : (start > C.u.ux ? 2 : 1));
+
+        for (col = start; col <= stop;
+             lev = C.advance(lev, C.ROWNO), sv = C.advance(sv, C.colbump[++col])) {
             not_in_sight: {
             sight: {
             if (next_row[col] & C.IN_SIGHT) {
@@ -687,7 +690,7 @@ export function vision_recalc(control)
                  */
                 oldseenv = lev.seenv;
                 lev.seenv |=
-                    angles[angle]; /* update seen angle */
+                    sv.value; /* update seen angle */
 
                 /* Update pos if previously not in sight or new angle. */
                 if (!(old_row[col] & C.IN_SIGHT) || oldseenv != lev.seenv)
@@ -714,7 +717,7 @@ export function vision_recalc(control)
                         next_row[col] |= C.IN_SIGHT; /* we see it */
 
                         oldseenv = lev.seenv;
-                        lev.seenv |= angles[angle];
+                        lev.seenv |= sv.value;
 
                         /* Update pos if previously not in sight or new
                          * angle.*/
@@ -728,7 +731,7 @@ export function vision_recalc(control)
                     next_row[col] |= C.IN_SIGHT; /* we see it */
 
                     oldseenv = lev.seenv;
-                    lev.seenv |= angles[angle];
+                    lev.seenv |= sv.value;
 
                     /* Update pos if previously not in sight or new angle. */
                     if (!(old_row[col] & C.IN_SIGHT) || oldseenv != lev.seenv)
@@ -782,6 +785,7 @@ export function vision_recalc(control)
 
         } /* end for col . . */
     }     /* end for row . .  */
+    C.colbump[C.u.ux] = C.colbump[C.u.ux + 1] = 0;
     }
     /* This newsym() caused a crash delivering msg about failure to open
      * dungeon file init_dungeons() -> panic() -> done(11) ->

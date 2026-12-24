@@ -54,11 +54,7 @@ export function attacktype_fordmg(ptr, atyp, dtyp)
 export function attacktype(ptr, atyp)
 {
     atyp = C.int(atyp);
-    // The predicate needs only the unsigned type byte of each entry.
-    const first = ptr.address + C.pm_mattk + C.atk_aatyp;
-    for (let i = 0; i < C.NATTK; i++)
-        if ((C.loadChar(first + i * C.attackSize) & 255) === atyp) return 1;
-    return 0;
+    return attacktype_fordmg(ptr, atyp, C.AD_ANY) ? 1 : 0;
 }
 
 /* returns True if monster doesn't attack, False if it does */
@@ -892,12 +888,6 @@ export function name_to_monplus(in_str, remainder_p, gender_name_var)
 
     slen = C.strlen(str);
     term = C.ptrAdd(str, slen);
-    const moduleType = C.extensionMonsterName?.(str);
-    if (moduleType !== undefined) {
-        if (remainder_p) remainder_p.value = C.ptrAdd(in_str, C.strlen(in_str));
-        if (gender_name_var && gender_name_var.value === -1) gender_name_var.value = C.NEUTRAL;
-        return moduleType;
-    }
 
     if ((s = C.strstri(str, "vortices")) != 0)
         C.Strcpy(s + 4, "ex");
@@ -1006,15 +996,15 @@ export function name_to_monplus(in_str, remainder_p, gender_name_var)
     }
 
     for (len.value = 0, i = C.LOW_PM; i < C.NUMMONS; i++) {
-      const speciesNames = C.mons[i].pmnames;
       for (mgend = C.MALE; mgend < C.NUM_MGENDERS; mgend++) {
-        const name = speciesNames[mgend];
-        if (!name)
+        let m_i_len;
+
+        if (!C.mons[i].pmnames[mgend])
             continue;
 
-        const m_i_len = C.strlen(name);
+        m_i_len = C.strlen(C.mons[i].pmnames[mgend]);
         if (m_i_len > C.size_t(len.value)
-            && !C.strncmpi(name, str, C.int(m_i_len))) {
+            && !C.strncmpi(C.mons[i].pmnames[mgend], str, C.int(m_i_len))) {
             if (m_i_len == slen) {
                 mntmp = i;
                 len.value = C.int(m_i_len);

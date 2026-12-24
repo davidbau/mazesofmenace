@@ -1,16 +1,51 @@
 // World tables which remain mutable after NetHack initializes its ruleset.
 import { typeIndex, typeKey } from './livesnap-entities.js';
 import { transferCemetery } from './livesnap-level.js';
-import { transferList, transferSlots, entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, flagFields, recordFields, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel } from './livesnap-state.js';
+import { transferList, transferSlots, entityNumber, roomIndex, writeList, writeCString, snap, defs, distinct, nativeSpelling, portableText, scalars, scalarFields, invalid, invalidState, enums, objectTypes, enumKey, enumIndex, decodeNativeText, encodeNativeText, levelId, transferLevel } from './livesnap-state.js';
 
-const overviewFields = recordFields('levelMemoryFeatures', `nfount nsink naltar nthrone ngrave ntree water lava ice nshop ntemple`);
+const overviewFields = `fountains:nfount
+    sinks:nsink
+    altars:naltar
+    thrones:nthrone
+    graves:ngrave
+    trees:ntree
+    water:water
+    lava:lava
+    ice:ice
+    shops:nshop
+    temples:ntemple`;
 
-const memoryFlags = flagFields('levelMemoryFlags', `notreachable forgot knownbones oracle sokosolved bigroom
-    castle castletune valley msanctum ludios roguelevel
-    quest_summons questing vibrating_square`).main;
-const questFields = flagFields('questState', `first_start met_leader pissed_off got_quest killed_leader first_locate
-    met_intermed got_final met_nemesis killed_nemesis in_battle cheater
-    touched_artifact offered_artifact got_thanks leader_is_dead`).main;
+const memoryFlags = `notReachable:?notreachable
+    forgotten:?forgot
+    knownBones:?knownbones
+    oracle:?oracle
+    sokobanSolved:?sokosolved
+    bigRoom:?bigroom
+    castle:?castle
+    castleTuneKnown:?castletune
+    valley:?valley
+    sanctum:?msanctum
+    ludios:?ludios
+    rogueLevel:?roguelevel
+    questSummons:?quest_summons
+    questing:?questing
+    vibratingSquare:?vibrating_square`;
+const questFields = `firstHomeReached:?first_start
+    metLeader:?met_leader
+    leaderAngry:?pissed_off
+    questAssigned:?got_quest
+    leaderKilled:?killed_leader
+    firstLocateReached:?first_locate
+    metIntermediary:?met_intermed
+    finalQuestAssigned:?got_final
+    metNemesis:?met_nemesis
+    nemesisKilled:?killed_nemesis
+    fightingNemesis:?in_battle
+    cheatingDetected:?cheater
+    touchedArtifact:?touched_artifact
+    offeredArtifact:?offered_artifact
+    receivedThanks:?got_thanks
+    leaderDead:?leader_is_dead`;
 const objectSlots = [...enums.object, ...enums.objectAppearance].sort((a,b) => a.cIndex-b.cIndex);
 // o_init skips one generic slot per class plus slot zero. The stock
 // discovery ranges stop before module types and end with two sentinels.

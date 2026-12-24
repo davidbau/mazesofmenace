@@ -125,7 +125,8 @@ export function nativeEngraveFor(environment, layouts) {
     context.bindNamespace(policies);
 
     function call(n, row, args, nativeValues = false) {
-        const saved = state.depth ? undefined : transport.stackSave();
+        const
+            saved = state.depth ? undefined : transport.stackSave();
         state.enter();
         try {
             args = args.map((v, i) => {

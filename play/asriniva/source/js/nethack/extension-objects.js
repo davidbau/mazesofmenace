@@ -4,6 +4,11 @@ import { enums, objectTypes, inMap, levelId } from './livesnap-state.js';
 import { objectTree, speciesObjects } from './livesnap-entities.js';
 import layouts from '../wasm/tu-layouts.json' with {type:'json'};
 
+// owornmask doubles as the migration flags of a migrating object.
+const MIGR_RANDOM_NOBREAK = 1024n;
+const W_WEP = 0x100n, W_QUIVER = 0x200n, W_SWAPWEP = 0x400n;
+const MIN_ENCHANTMENT = -128, MAX_ENCHANTMENT = 127;
+
 export function extensionObjectActions(env, G, views, objectView, monsterView) {
     const call = env.invoke;
     const literal = env.services.literal;
@@ -45,7 +50,9 @@ export function extensionObjectActions(env, G, views, objectView, monsterView) {
         if(!obj || obj.owornmask) return false;
         const redraw=extract(obj);
         call('add_to_migration',Number(obj));
-        obj.ox=dest.dnum;obj.oy=dest.dlevel;obj.owornmask=1024n; // MIGR_RANDOM | MIGR_NOBREAK
+        obj.ox = dest.dnum;
+        obj.oy = dest.dlevel;
+        obj.owornmask = MIGR_RANDOM_NOBREAK;
         redraw();
         return true;
     }
@@ -75,20 +82,22 @@ export function extensionObjectActions(env, G, views, objectView, monsterView) {
     function artifactState(index) {
         return views.record('struct arti_info',env.requireGlobal('artiexist') + env.ctypes.size('struct arti_info') * index);
     }
-    function take(m,id) {
-        const obj=accessibleObject(id);
+    // api.monster.take: the monster picks up an object from the hero's pack or the floor.
+    function take(mon, id) {
+        const obj = accessibleObject(id);
         if (!obj || obj.owornmask) return false;
-        const redraw=extract(obj);
-        call('mpickobj',Number(m),Number(obj));
+        const redraw = extract(obj);
+        call('mpickobj', Number(mon), Number(obj));
         redraw();
         return true;
     }
-    function stow(m,id,boxId) {
-        if(id===boxId) return false;
-        let obj,box;
-        for(let item=m.minvent;item;item=item.nobj){
-            if(item.o_id===id)obj=item;
-            if(item.o_id===boxId)box=item;
+    // api.monster.stow: the monster puts one of its objects into a box it carries.
+    function stow(mon, id, boxId) {
+        if (id === boxId) return false;
+        let obj, box;
+        for (let item = mon.minvent; item; item = item.nobj) {
+            if (item.o_id === id) obj = item;
+            if (item.o_id === boxId) box = item;
         }
         if(!box || !obj || obj.owornmask) return false;
         const moduleType=env.extensionTypes?.find('object',box.otyp);
@@ -98,14 +107,14 @@ export function extensionObjectActions(env, G, views, objectView, monsterView) {
         extract(obj);
         call('add_to_container',Number(box),Number(obj));
         call('container_weight',Number(box));
-        call('newsym',m.mx,m.my);
+        call('newsym', mon.mx, mon.my);
         return true;
     }
     function consume(id) {
         const obj=accessibleObject(id);
         if (!obj) return false;
         const carried=obj.where===layouts.nhlobj.OBJ_INVENT;
-        const weaponSlots=0x700n; // W_WEP | W_QUIVER | W_SWAPWEP
+        const weaponSlots = W_WEP | W_QUIVER | W_SWAPWEP;
         if (carried && (obj.owornmask & ~weaponSlots)) return false;
         const artifact=obj.quan===1n && env.extensionTypes?.find('artifact',obj.oartifact);
         const info=artifact && artifactState(artifact.cIndex);
@@ -141,9 +150,13 @@ export function extensionObjectActions(env, G, views, objectView, monsterView) {
             });
         }
         if (!type || (spec.id.includes(':') && !spec.id.startsWith(owner+':'))) throw TypeError('Unknown object '+spec.id);
-        if (spec.quantity!==undefined && (!Number.isSafeInteger(spec.quantity)||spec.quantity<1)) throw TypeError('Invalid object quantity');
-        if (spec.spe!==undefined && (!Number.isInteger(spec.spe)||spec.spe < -128||spec.spe>127)) throw TypeError('Invalid object enchantment');
-        if (spec.buc!==undefined && (typeof spec.buc!=='string' || !Object.hasOwn(blessing,spec.buc))) throw TypeError('Invalid object blessing');
+        const { quantity, spe, buc } = spec;
+        if (quantity !== undefined && (!Number.isSafeInteger(quantity) || quantity < 1))
+            throw TypeError('Invalid object quantity');
+        if (spe !== undefined && (!Number.isInteger(spe) || spe < MIN_ENCHANTMENT || spe > MAX_ENCHANTMENT))
+            throw TypeError('Invalid object enchantment');
+        if (buc !== undefined && (typeof buc !== 'string' || !Object.hasOwn(blessing, buc)))
+            throw TypeError('Invalid object blessing');
         return type;
     }
     function configureObject(obj, spec) {
@@ -232,9 +245,13 @@ export function extensionObjectActions(env, G, views, objectView, monsterView) {
     function setLock(owner, id, lock, known) {
         if (!['locked','unlocked','broken'].includes(lock) || (known!=null && typeof known!=='boolean'))
             throw TypeError('Invalid box lock');
-        const obj=findObject(id), type=obj && env.extensionTypes?.find('object',obj.otyp);
-        if (!type || !type.key.startsWith('mod:'+owner+':') || !['large box','chest'].includes(objectTypes.byIndex.get(type.baseIndex)?.key)) return false;
-        obj.olocked=Number(lock==='locked'); obj.obroken=Number(lock==='broken');
+        const obj = findObject(id);
+        const type = obj && env.extensionTypes?.find('object', obj.otyp);
+        if (!type || !type.key.startsWith('mod:' + owner + ':')) return false;
+        const baseKey = objectTypes.byIndex.get(type.baseIndex)?.key;
+        if (!['large box','chest'].includes(baseKey)) return false;
+        obj.olocked = Number(lock === 'locked');
+        obj.obroken = Number(lock === 'broken');
         if (known!=null) obj.lknown=Number(known);
         if (obj.where===layouts.nhlobj.OBJ_INVENT) call('update_inventory');
         else if (obj.where===layouts.nhlobj.OBJ_FLOOR) call('newsym',obj.ox,obj.oy);

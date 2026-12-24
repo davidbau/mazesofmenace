@@ -1835,7 +1835,8 @@ export function wiz_custom()
 
         win = C.create_nhwindow(C.NHW_MENU);
         C.start_menu(win, C.MENU_BEHAVE_STANDARD);
-        C.add_menu_heading(win, C.menuTabSeparated() ? 'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8' :
+        C.add_menu_heading(win,
+        C.menuTabSeparated() ? 'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8' :
                          '    glyph  glyph identifier                        '
                          + '     sym   clr customcolor unicode utf8');
         C.Sprintf(bufa, '%s: colorcount=%ld %s', wizcustom,

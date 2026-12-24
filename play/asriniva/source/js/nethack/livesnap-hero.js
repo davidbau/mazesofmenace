@@ -1,26 +1,114 @@
 import { transferAppearance, index, label, typeIndex, typeKey } from './livesnap-entities.js';
 import { glyphRecord, glyphNumber } from './livesnap-glyph.js';
-import { transferSlots, refId, entityLink, lookup, roomIndex, defs, distinct, coord, transferBits, recordFields, scalars, writeNumber, invalidState, enums, enumKey, enumIndex, transferLevel } from './livesnap-state.js';
+import { transferSlots, refId, entityLink, lookup, roomIndex, defs, distinct, coord, transferBits, scalars, writeNumber, invalidState, enums, enumKey, enumIndex, transferLevel } from './livesnap-state.js';
 
-const heroFields = recordFields('hero', `umoved last_str_turn umovement umortality umoney0 uinvault usleep umconf ucreamed
-    uinwater uedibility ucleansed uburied uundetected`);
-// Resolve wire fields once from the v1 hero schema. Five groups have their own native record.
-const groups = Object.entries({
-    direction:'dx dy dz', health:'uhp uhpmax uhppeak', energy:'uen uenmax uenpeak',
-    experience:'ulevel ulevelmax ulevelpeak uexp urexp',
-    visionRanges:'nv_range xray_range unblind_telepat_range', luck:'uluck moreluck',
-    combatBonuses:'uhitinc udaminc uac uspellprot usptime uspmtime',
-    prayer:'ugangr ugifts ublessed ublesscnt uinvulnerable udg_cnt',
-    hunger:'uhunger', alignment:'record abuse', roleplay:'blind nudist deaf pauper reroll numbones numrerolls',
-    conduct:`unvegetarian unvegan food gnostic weaphit killer literate polypiles polyselfs wishes
-        wisharti hf_reserved1 sokocheat pets reserved1 reserved2 reserved3 reserved4`,
-    events:`minor_oracle major_oracle read_tribute qcalled qexpelled qcompleted uheard_tune
-        uopened_dbridge invoked gehennom_entered uhand_of_elbereth udemigod uvibrated ascended amulet_wish`,
-    possessions:'amulet bell book menorah questart', polymorph:'mh mhmax mtimedone',
-    skills:'weapon_slots skills_advanced twoweap', trap:'utrap', riding:'ugallop urideturns',
-    swallowing:'uswallow uswldtim', punishment:'bc_felt'
-}).map(([key, fields]) => [key, ({alignment:'ualign',roleplay:'uroleplay',conduct:'uconduct',
-    events:'uevent',possessions:'uhave'})[key], recordFields(refId(defs.hero.properties[key]),fields)]);
+const heroFields = `moved:?umoved
+    corridorTurnBias:last_str_turn
+    movementPoints:umovement
+    mortality:umortality
+    moneyAtStart:$umoney0
+    vaultTurns:uinvault
+    sleepStartMove:$usleep
+    confuseMonsterCharges:umconf
+    creamBlindnessTurns:ucreamed
+    inWater:?uinwater
+    canSenseUnsafeFood:?uedibility
+    lastCleansedMove:$ucleansed
+    buried:?uburied
+    undetected:?uundetected`;
+const groups = [
+    ['direction', undefined, `dx:dx
+        dy:dy
+        dz:dz`],
+    ['health', undefined, `current:uhp
+        maximum:uhpmax
+        peakMaximum:uhppeak`],
+    ['energy', undefined, `current:uen
+        maximum:uenmax
+        peakMaximum:uenpeak`],
+    ['experience', undefined, `currentLevel:ulevel
+        highestRecoverableLevel:ulevelmax
+        highestLevelEver:ulevelpeak
+        experiencePoints:$uexp
+        scoreExperience:$urexp`],
+    ['visionRanges', undefined, `night:nv_range
+        xray:xray_range
+        unblindTelepathy:unblind_telepat_range`],
+    ['luck', undefined, `base:uluck
+        carriedBonus:moreluck`],
+    ['combatBonuses', undefined, `toHit:uhitinc
+        damage:udaminc
+        armorClass:uac
+        spellProtection:uspellprot
+        spellProtectionRemaining:usptime
+        spellProtectionInterval:uspmtime`],
+    ['prayer', undefined, `godAnger:ugangr
+        artifactGifts:ugifts
+        blessing:ublessed
+        blessingCooldown:ublesscnt
+        invulnerable:?uinvulnerable
+        demigodTurns:udg_cnt`],
+    ['hunger', undefined, `nutrition:uhunger`],
+    ['alignment', 'ualign', `record:record
+        abuse:abuse`],
+    ['roleplay', 'uroleplay', `blind:?blind
+        nudist:?nudist
+        deaf:?deaf
+        pauper:?pauper
+        rerollEnabled:?reroll
+        bonesFilesLoaded:numbones
+        rerollsUsed:numrerolls`],
+    ['conduct', 'uconduct', `animalFood:unvegetarian
+        animalProduct:unvegan
+        food:food
+        gnostic:gnostic
+        weaponHits:weaphit
+        kills:killer
+        literate:literate
+        objectPolymorphs:polypiles
+        selfPolymorphs:polyselfs
+        wishes:wishes
+        artifactWishes:wisharti
+        historicElbereth:hf_reserved1
+        sokobanCheats:sokocheat
+        petsObtained:pets
+        reserved1:reserved1
+        reserved2:reserved2
+        reserved3:reserved3
+        reserved4:reserved4`],
+    ['events', 'uevent', `minorOracle:?minor_oracle
+        majorOracle:?major_oracle
+        readTribute:?read_tribute
+        questCalled:?qcalled
+        questExpelled:?qexpelled
+        questCompleted:?qcompleted
+        castleTuneKnowledge:uheard_tune
+        openedCastleDrawbridge:?uopened_dbridge
+        invoked:?invoked
+        enteredGehennom:?gehennom_entered
+        handOfElbereth:uhand_of_elbereth
+        demigod:?udemigod
+        vibratingSquare:?uvibrated
+        ascended:?ascended
+        amuletWish:?amulet_wish`],
+    ['possessions', 'uhave', `amulet:?amulet
+        bell:?bell
+        book:?book
+        candelabrum:?menorah
+        questArtifact:?questart`],
+    ['polymorph', undefined, `currentHp:mh
+        maximumHp:mhmax
+        remainingTurns:mtimedone`],
+    ['skills', undefined, `slots:weapon_slots
+        advances:skills_advanced
+        twoWeaponing:?twoweap`],
+    ['trap', undefined, `remainingTurns:utrap`],
+    ['riding', undefined, `gallopTurns:ugallop
+        totalRidingTurns:$urideturns`],
+    ['swallowing', undefined, `active:?uswallow
+        swallowedTurns:uswldtim`],
+    ['punishment', undefined, `feltMask:bc_felt`]
+];
 
 // The pinned v1 schema lists these in native A_STR through A_CHA order.
 const attributes = defs.attributes.required;

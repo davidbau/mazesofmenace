@@ -734,7 +734,8 @@ export function match_sym(buf, p = symbolDelimiter(buf))
         if (p > buf && C.loadChar(p + (-1)) == (' ').charCodeAt(0))
             p--;
         len = C.int(p - buf);
-    } else len = C.strlen(buf);
+    }
+    else len = C.strlen(buf);
     if (Object.hasOwn(C, "symbolNameAt")) {
         const name = C.symbolNameAt(buf, len);
         const entry = C.findSymbolName(name);

@@ -754,11 +754,6 @@ export function mattacku(mtmp)
                 && mattk.adtyp == C.AD_DRIN))
             continue;
 
-        if (mattk.aatyp !== C.AT_NONE) {
-            const result=C.nativeState?.extensionMonsterAttackHero?.(mtmp,i+1);
-            if (result === 'dead') return 1;
-            if (result === false) continue;
-        }
         switch (mattk.aatyp) {
         case C.AT_CLAW: /* "hand to hand" attacks */
         case C.AT_KICK:
@@ -1257,7 +1252,7 @@ export function gulpmu(mtmp, mattk)
     let tim_tmp;
     let otmp2, nextobj;
     let i;
-    let physical_damage = 0, totalDigestion = false;
+    let physical_damage = 0;
 
     if (!C.u.uswallow) { /* swallows you */
         let omx = monsterX(C, mtmp), omy = monsterY(C, mtmp);
@@ -1387,7 +1382,6 @@ export function gulpmu(mtmp, mattk)
             C.u.uswldtim = 0;
             tmp = 0;
         } else if (C.u.uswldtim == 0) {
-            totalDigestion = true;
             C.pline("%s totally digests you!", C.Monnam(mtmp));
             tmp = C.u.uhp;
             if (C.Half_physical_damage)
@@ -1513,7 +1507,7 @@ export function gulpmu(mtmp, mattk)
 
     if (physical_damage) {
         /* same damage reduction for AC as in hitmu */
-        if (C.u.uac < 0 && !totalDigestion)
+        if (C.u.uac < 0)
             tmp -= C.rnd(() => (-C.u.uac), 28);
         if (tmp < 0)
             tmp = 1;

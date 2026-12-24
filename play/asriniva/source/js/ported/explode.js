@@ -1059,7 +1059,8 @@ export function mon_explodes(mon, mattk)
         C.Sprintf(C.svk.killer.name, "explosion of %s morphed into %s",
                 C.an(C.pmname(mon.data, C.Mgender(mon))), C.an(C.pmname(recentForm, C.Mgender(mon))));
     } else {
-        C.Sprintf(C.svk.killer.name, "%s explosion", C.s_suffix(C.pmname(mon.data, C.Mgender(mon))));
+        C.Sprintf(C.svk.killer.name, "%s explosion",
+            C.s_suffix(C.pmname(mon.data, C.Mgender(mon))));
     }
     C.svk.killer.format = C.KILLED_BY_AN;
 

@@ -8,7 +8,8 @@ const owners = new WeakMap();
 export function enableDoName(environment, layouts) {
     if (owners.has(environment)) return owners.get(environment);
     const nativeOwner = nativeStateFor(environment);
-    const views = createNativeRecordViews(environment);
+    const views =
+    createNativeRecordViews(environment);
     const {
         services: S,
         ctypes,

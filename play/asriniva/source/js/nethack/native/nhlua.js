@@ -2518,7 +2518,8 @@ function get_lua_version()
 {
     // NetHack reports the Lua header constants from the configured reference build.
     const version = fieldAt110(C.global("gl"));
-    if (!C.read(version, "i8")) {
+    if (!C.read(version, "i8"))
+                {
         C.api(478, version, C.literal("5.5.1"));
         C.api(479, fieldAt111(C.global("gl")), C.literal("Lua 5.5.1  Copyright (C) 1994-2026 Lua.org, PUC-Rio"));
     }

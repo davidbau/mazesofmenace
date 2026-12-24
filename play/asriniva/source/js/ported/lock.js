@@ -1164,7 +1164,9 @@ export function doorlock(otmp, x, y)
         /* & trap doors, but is it ever OK for anything else? */
         if (C.t_at(x, y)) {
             /* maketrap() clears doormask, so it should be NODOOR */
-            printDoor("dissipated", () => C.pline("%s springs up in the doorway, but %s.", dustcloud, quickly_dissipates));
+            printDoor("dissipated", () =>
+            C.pline("%s springs up in the doorway, but %s.", dustcloud,
+            quickly_dissipates));
             return 0;
         }
 
@@ -1223,8 +1225,10 @@ export function doorlock(otmp, x, y)
                             printDoor("exploded", () => C.pline("KABOOM!!  You see a door explode."));
                         } else if (!C.Deaf) {
                             // C.Soundeffect(se_explosion, 75);
-                            printDoor("exploded", () => C.You_hear("a %s explosion.",
-                                (C.distu(x, y) > 7 * 7) ? "distant" : "nearby"));
+                            printDoor("exploded", () =>
+                            C.You_hear("a %s explosion.",
+                                     (C.distu(x, y) > 7 * 7) ? "distant"
+                                : "nearby"));
                         }
                     }
                 }
@@ -1254,7 +1258,8 @@ export function doorlock(otmp, x, y)
         C.impossible("magic (%d) attempted on door.", otmp.otyp);
         break;
     }
-    if (msg && C.cansee(x, y)) {
+    if (msg && C.cansee(x, y))
+    {
         const opening = otmp.otyp == C.WAN_OPENING || otmp.otyp == C.SPE_KNOCK;
         printDoor(opening ? "unlocked" : "locked", () => C.pline1(msg));
     }

@@ -108,7 +108,8 @@ export function createStandaloneProgram({
     env.enableDoLifecycle(layouts);
     env.enableSaveLifecycle(layouts);
     env.enableLevelPersistence(layouts);
-    const worms = env.enableWorms(layouts);
+    const worms =
+    env.enableWorms(layouts);
     env.enableRuntimeInfo(layouts);
     env.enableReport(layouts);
     const turn = env.enableTurnLoop(layouts);

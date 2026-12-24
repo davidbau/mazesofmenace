@@ -316,7 +316,8 @@ export function itemactions(otmp)
         ia_addmenu(win, IA_APPLY_OBJ, 'a'.charCodeAt(0), "Use this tool to pick a lock");
     else if (otmp.otyp == C.TINNING_KIT)
         ia_addmenu(win, IA_APPLY_OBJ, 'a'.charCodeAt(0), "Use this kit to tin a corpse");
-    else if (otmp.otyp == C.LEASH) {
+    else if (otmp.otyp == C.LEASH)
+    {
         const pet = C.leashedPetName?.(otmp);
         ia_addmenu(win, IA_APPLY_OBJ, 'a'.charCodeAt(0),
                    pet ? "Detach this leash from " + pet :

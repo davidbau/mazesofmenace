@@ -1,5 +1,5 @@
 import { patternSpellings, savePattern } from './livesnap-menu-options.js';
-import { transferList, snap, defs, schemaFields, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, invalid, invalidState } from './livesnap-state.js';
+import { transferList, snap, defs, scalars, scalarFields, decodeNativeText, encodeNativeText, enumKey, enumIndex, invalid, invalidState } from './livesnap-state.js';
 
 // Option names from optlist.h and their fields in struct instance_flags.
 // Native bytes in the order of the version-1 disclosure choices.
@@ -430,18 +430,80 @@ export function transferChoices(writing,properties,row,fields) {
 }
 
 // i selects instance flags, a selects accessibility. pickupDropped is inverted.
-const optionFields = schemaFields('gameplayFlags', `acoustics autodig autoquiver autoopen beginner biff
-    bones confirm debug explore help tips
-    tutorial ignintr ins_chkpt invlet_constant mention_decor mention_walls
-    nap - pickup pickup_stolen pickup_thrown pushweapon
-    quick_farsight rest_on_space safe_dog safe_wait armorstatus dark_room
-    goldX implicit_uncursed lit_corridor end_own showexp showscore
-    showvers silent sortpack sparkle standout terrainstatus
-    time tombstone verbose weaponstatus showrace travelcmd
-    made_fruit i.cmdassist i.fireassist i.autodescribe a.accessiblemsg i.altmeta
-    i.wc_eight_bit_input i.extmenu i.force_invmenu i.herecmd_menu i.query_menu i.wc_popup_dialog
-    i.showdamage i.pricequotes a.mon_notices a.mon_movement a.glyph_updates i.status_updates
-    paranoia_bits versinfo autounlock pile_limit end_top end_around i.msg_history`);
+const optionFields = {
+    main: `acoustics:?acoustics
+        autoDig:?autodig
+        autoQuiver:?autoquiver
+        autoOpen:?autoopen
+        beginner:?beginner
+        mailEnabled:?biff
+        bonesEnabled:?bones
+        confirmTameAttack:?confirm
+        debugMode:?debug
+        exploreMode:?explore
+        helpEnabled:?help
+        tipsEnabled:?tips
+        tutorialEnabled:?tutorial
+        ignoreInterrupts:?ignintr
+        insuranceCheckpoint:?ins_chkpt
+        constantInventoryLetters:?invlet_constant
+        mentionDecor:?mention_decor
+        mentionWalls:?mention_walls
+        timedDelay:?nap
+        pickup:?pickup
+        pickupStolen:?pickup_stolen
+        pickupThrown:?pickup_thrown
+        pushOldWeapon:?pushweapon
+        quickFarsight:?quick_farsight
+        restOnSpace:?rest_on_space
+        safePet:?safe_dog
+        safeWait:?safe_wait
+        armorStatus:?armorstatus
+        darkRoom:?dark_room
+        goldUsesUnknownClass:?goldX
+        implicitUncursed:?implicit_uncursed
+        litCorridor:?lit_corridor
+        showOwnScores:?end_own
+        showExperience:?showexp
+        showScore:?showscore
+        showVersion:?showvers
+        silentBell:?silent
+        sortInventory:?sortpack
+        sparkleEffects:?sparkle
+        standoutMore:?standout
+        terrainStatus:?terrainstatus
+        showTime:?time
+        tombstone:?tombstone
+        verboseCombat:?verbose
+        weaponStatus:?weaponstatus
+        showHeroAsRace:?showrace
+        travelCommandEnabled:?travelcmd
+        fruitCreated:?made_fruit
+        paranoidConfirmations:$paranoia_bits
+        versionComponents:$versinfo
+        autoUnlockActions:$autounlock
+        pileLimit:pile_limit
+        scoreListTop:end_top
+        scoreListAround:end_around`,
+    i: `commandAssistance:?cmdassist
+        fireAssist:?fireassist
+        autoDescribe:?autodescribe
+        combineMetaEscape:?altmeta
+        eightBitInput:?wc_eight_bit_input
+        extendedCommandMenu:?extmenu
+        inventorySelectionMenus:?force_invmenu
+        locationCommandMenu:?herecmd_menu
+        queryMenus:?query_menu
+        popupDialogs:?wc_popup_dialog
+        showDamageMessages:?showdamage
+        showPriceQuotes:?pricequotes
+        statusUpdates:!status_updates
+        messageHistoryLimit:msg_history`,
+    a: `accessibleMessages:?accessiblemsg
+        announceMonsterSpots:?mon_notices
+        announceMonsterMovement:?mon_movement
+        announceMapChanges:?glyph_updates`
+};
 
 function transferOptions(G,f,i,out,writing) {
     transferDisclosure(f.end_disclose,out.disclosurePolicy,writing);

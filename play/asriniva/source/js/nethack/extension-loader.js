@@ -19,6 +19,9 @@ export function sameModule(installed, saved) {
             && installed.files[name] === text);
 }
 
+// es-module-lexer import records: {s, e} span the specifier, d is the kind.
+const STATIC_IMPORT = -1, IMPORT_META = -2;
+
 let instance = 0;
 function resolvePath(from, request) {
     if (typeof request !== 'string' || !/^\.\.?\/[A-Za-z0-9_./-]*\.mjs$/.test(request))
@@ -52,11 +55,12 @@ function entryURL({ files, entry, id }, parsed) {
         const [imports, exports] = parse(source, path);
         // Visit siblings in source order so postorder also gives static evaluation order.
         let code = '', cursor = 0;
-        for (const { s, e, d, n } of imports) {
-            if (d === -2) continue; // import.meta is local to the evaluated module.
-            const target = visit(resolvePath(path, n));
-            code += source.slice(cursor, s) + (d === -1 ? target : JSON.stringify(target));
-            cursor = e;
+        for (const { s: specifierStart, e: specifierEnd, d: kind, n: specifier } of imports) {
+            if (kind === IMPORT_META) continue; // import.meta is local to the evaluated module.
+            const target = visit(resolvePath(path, specifier));
+            const replacement = kind === STATIC_IMPORT ? target : JSON.stringify(target);
+            code += source.slice(cursor, specifierStart) + replacement;
+            cursor = specifierEnd;
         }
         // Fresh module scope for every game, including a restored game.
         const url = moduleURL(code + source.slice(cursor)) + '#' + serial + '/' + id + '/' + path;
@@ -78,22 +82,23 @@ async function compileTree(record, parsed, entryNames) {
         const source = record.files[path];
         if (/\\u|\b(?:arguments|eval|__dependencies)\b/.test(source)) return;
         const bindings = [], edits = [], declarations = [];
-        for (const { ss, se, d, n, a } of imports) {
-            const match = /^import\s*(?:\{([\s\w,]*)\}\s*from\s*)?['"]/.exec(source.slice(ss, se));
-            if (d !== -1 || a >= 0 || !match) return;
-            edits.push([ss, se, ';']);
+        for (const { ss: statementStart, se: statementEnd, d: kind, n: specifier, a: assertion } of imports) {
+            const statement = source.slice(statementStart, statementEnd);
+            const match = /^import\s*(?:\{([\s\w,]*)\}\s*from\s*)?['"]/.exec(statement);
+            if (kind !== STATIC_IMPORT || assertion >= 0 || !match) return;
+            edits.push([statementStart, statementEnd, ';']);
             if (!match[1]?.trim()) continue; // Side effects still run in the ordered factory pass.
-            const target = files.get(resolvePath(path, n));
+            const target = files.get(resolvePath(path, specifier));
             const props = match[1].trim().replace(/,\s*$/, '').split(',').map(s => s.trim().split(/\s+as\s+/));
             if (props.some(pair => pair.length > 2 || !pair.every(name => identifier.test(name)))) return;
             for (const [name] of props) target.names.add(name);
             bindings.push('const {' + props.map(pair => pair.join(':')).join(',') + '}=__dependencies[' + target.index + '];');
         }
-        for (const { s, e, n } of exports) {
-            const match = /\bexport\s+((?:async\s+)?function\s+|const\s+)$/.exec(source.slice(0, s));
-            if (!match || !identifier.test(n) || n === 'then') return;
-            edits.push([match.index, s, match[1]]);
-            if (match[1].includes('function')) declarations.push({s, e, n});
+        for (const { s: nameStart, e: nameEnd, n: exportedName } of exports) {
+            const match = /\bexport\s+((?:async\s+)?function\s+|const\s+)$/.exec(source.slice(0, nameStart));
+            if (!match || !identifier.test(exportedName) || exportedName === 'then') return;
+            edits.push([match.index, nameStart, match[1]]);
+            if (match[1].includes('function')) declarations.push({s: nameStart, e: nameEnd, n: exportedName});
         }
         function rewrite(changes) {
             let result = source;

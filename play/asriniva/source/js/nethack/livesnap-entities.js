@@ -1,10 +1,29 @@
 import { readSavedTerrain, writeSavedTerrain } from './livesnap-level.js';
-import { emptyExtra, punishmentOrder, refId, entityLink, lookup, roomIndex, writeCString, snap, nativeSpelling, portableText, textLabel, textSpelling, coord, transferBits, writeNumber, flagFields, recordFields, scalars, entityNumber, invalidState, enums, enumMask, maskKeys, objectTypes, enumIndex, enumKey, decodeNativeText, nativeLevel, transferLevel, invalid } from './livesnap-state.js';
+import { emptyExtra, punishmentOrder, refId, entityLink, lookup, roomIndex, writeCString, snap, nativeSpelling, portableText, textLabel, textSpelling, coord, transferBits, writeNumber, scalars, entityNumber, invalidState, enums, enumMask, maskKeys, objectTypes, enumIndex, enumKey, decodeNativeText, nativeLevel, transferLevel, invalid } from './livesnap-state.js';
 
-const guardFields = recordFields('vaultGuardExtra', `fcbeg fcend warncnt dropgoldcnt gddone witness`);
-const priestFields = recordFields('priestExtra', `cheapskate_count intone_time enter_time hostile_time peaceful_time`) + ' shrineAlignment:shralign:alignment';
-const shopFields = recordFields('shopkeeperExtra', `robbed credit debit loan following surcharge dismiss_kops - break_seq seq_peaceful
-    visitct`) + ' shopType:shoptype:roomType';
+const guardFields = `restoreCursor:fcbeg
+    constructedLength:fcend
+    warningCount:warncnt
+    dropGoldDemandCount:dropgoldcnt
+    released:?gddone
+    witnessFlags:$witness`;
+const priestFields = `cheapskateCount:cheapskate_count
+    lastIntoneMove:$intone_time
+    lastEnterMove:$enter_time
+    lastHostileMove:$hostile_time
+    lastPeacefulMove:$peaceful_time
+    shrineAlignment:shralign:alignment`;
+const shopFields = `robbed:$robbed
+    credit:$credit
+    debit:$debit
+    loan:$loan
+    following:?following
+    surcharge:?surcharge
+    dismissKops:?dismiss_kops
+    breakSequence:break_seq
+    sequenceWasPeaceful:?seq_peaceful
+    visitCount:visitct
+    shopType:shoptype:roomType`;
 
 const losses = ['none', 'other', 'dropped', 'stolen', 'destroyed'];
 const speeds = ['normal', 'slowed', 'fast'];
@@ -14,19 +33,92 @@ const equipmentSlots = {
     helmet:'uarmh', shield:'uarms', gloves:'uarmg', boots:'uarmf', shirt:'uarmu', amulet:'uamul',
     leftRing:'uleft', rightRing:'uright', facewear:'ublindf', skin:'uskin', ball:'uball', chain:'uchain'
 };
-const objectFields = recordFields('object', `quan owt age owornmask - oeaten timed blessed cursed known dknown bknown rknown cknown
-    lknown tknown unpaid no_charge lamplit greased globby pickup_prev ghostly`);
-const monBools = flagFields('monsterStatuses', `female minvis invis_blkd perminvis mcan mburied
-    mundetected mcansee mrevived mcloned mavenge mflee
-    msleeping mstun mcanmove mconf mpeaceful mtrapped
-    mleashed isshk isminion isgd ispriest iswiz
-    mtemplit meverseen mspotted mwandexp mgenmklev`).main;
-const monsterFields = recordFields('monster', `mhp mhpmax m_lev malign movement mlstmv mspec_used meating mtame mfleetim mblinded
-    mfrozen mstrategy mtrapseen mintrinsics mextrinsics seen_resistance
-    misc_worn_check - -`) + ' weaponPreference:weapon_check:weaponCheck';
-const petFields = recordFields('petExtra', `droptime dropdist apport whistletime hungrytime abuse revivals mhpmax_penalty
-    killed_by_u`);
-const conditionFields = recordFields('objectCondition', `oeroded oeroded2 oerodeproof recharged - olocked obroken otrapped`);
+const objectFields = `quantity:$quan
+    weight:owt
+    age:$age
+    wornMask:$owornmask
+    nutritionRemaining:oeaten
+    timersAttached:timed
+    blessed:?blessed
+    cursed:?cursed
+    knownExact:?known
+    knownDescription:?dknown
+    knownBuc:?bknown
+    knownErosionProof:?rknown
+    knownContents:?cknown
+    knownLock:?lknown
+    knownTrap:?tknown
+    unpaid:?unpaid
+    noCharge:?no_charge
+    lit:?lamplit
+    greased:?greased
+    globby:?globby
+    pickedUpPreviously:?pickup_prev
+    ghostly:?ghostly`;
+const monBools = `female:?female
+    invisible:?minvis
+    invisibilityBlocked:?invis_blkd
+    intrinsicallyInvisible:?perminvis
+    cancelled:?mcan
+    buried:?mburied
+    undetected:?mundetected
+    canSee:?mcansee
+    revived:?mrevived
+    cloned:?mcloned
+    vengeful:?mavenge
+    fleeing:?mflee
+    sleeping:?msleeping
+    stunned:?mstun
+    canMove:?mcanmove
+    confused:?mconf
+    peaceful:?mpeaceful
+    trapped:?mtrapped
+    leashed:?mleashed
+    shopkeeper:?isshk
+    minion:?isminion
+    vaultGuard:?isgd
+    priest:?ispriest
+    wizard:?iswiz
+    temporarilyLit:?mtemplit
+    everSeen:?meverseen
+    currentlySpotted:?mspotted
+    wandExperienced:?mwandexp
+    generatedWithLevel:?mgenmklev`;
+const monsterFields = `hitPoints:mhp
+    maximumHitPoints:mhpmax
+    level:m_lev
+    alignmentValue:malign
+    movement:movement
+    lastMove:$mlstmv
+    specialCooldown:mspec_used
+    eatingTurns:meating
+    tameness:mtame
+    fleeTurns:mfleetim
+    blindTurns:mblinded
+    frozenTurns:mfrozen
+    strategy:$mstrategy
+    trapKnowledge:$mtrapseen
+    intrinsicResistances:$mintrinsics
+    extrinsicResistances:$mextrinsics
+    observedHeroResistances:$seen_resistance
+    wornMask:$misc_worn_check
+    weaponPreference:weapon_check:weaponCheck`;
+const petFields = `lastDropMove:$droptime
+    lastDropDistance:dropdist
+    apport:apport
+    lastWhistleMove:$whistletime
+    hungryAtMove:$hungrytime
+    abuse:abuse
+    revivals:revivals
+    maximumHpPenalty:mhpmax_penalty
+    heroTriedToKill:?killed_by_u`;
+const conditionFields = `primaryDamage:oeroded
+    secondaryDamage:oeroded2
+    damageProof:?oerodeproof
+    rechargeCount:recharged
+    locked:?olocked
+    broken:?obroken
+    hazardActive:?otrapped`;
 const where = ['free','floor','contained','hero-inventory','monster-inventory','migrating','buried','shop-bill',null,'deleted'];
 const equipmentRef = id => entityLink('objects',id);
 const objId = node => 'object:' + node.o_id;
@@ -64,9 +156,11 @@ export function levelAddress(env,dnum,dlevel){
     const d=env.globals.svd.dungeons[dnum],ledger=d.ledger_start+dlevel;
     return {levelId:'level:'+ledger,ledger,depth:d.depth_start+dlevel-1,dungeon:env.dungeonKeys?.[dnum]??env.memory.readString(d.dname.address)};
 }
+const MIGR_NOBREAK=1024, MIGR_ARRIVAL_MASK=MIGR_NOBREAK-1, MIGR_LEFTOVERS=8192n;
+const MON_OFFMAP=1, MON_DETACH=2, MON_MIGRATING=4, MON_LIMBO=8, MON_BUBBLEMOVE=16, MON_TRANSIT_FLAGS=0x1f0;
 function migrateObject(env,c,p,writing){
     const bits=transferBits(writing,p,writing?enumIndex('migrationArrival',p.arrival):Number(c.owornmask),
-        1024,'doNotBreak','doNotScatter','toSpecies','leftovers');
+        MIGR_NOBREAK,'doNotBreak','doNotScatter','toSpecies','leftovers');
     if(writing){
         [c.ox,c.oy]=p.destination?nativeLevel(env,p.destination.levelId):[0,0];
         [c.omigr_from_dnum,c.omigr_from_dlevel]=nativeLevel(env,p.migrationOrigin.levelId);
@@ -75,7 +169,7 @@ function migrateObject(env,c,p,writing){
     }else{
         if(c.oy)p.destination=levelAddress(env,c.ox,c.oy);else p.destination=null;
         p.migrationOrigin=levelAddress(env,c.omigr_from_dnum,c.omigr_from_dlevel);
-        p.arrival=enumKey('migrationArrival',bits&1023);
+        p.arrival=enumKey('migrationArrival',bits&MIGR_ARRIVAL_MASK);
         if(p.toSpecies)p.migrationTraits=maskKeys('migrationTrait',c.corpsenm);
     }
 }
@@ -426,10 +520,10 @@ export function transferAppearance(env,c,a,writing){
 // Allocation identity survives Undo but cannot alias a later occupant of the address.
 const emptyTails = new WeakSet();
 function monsterPlacement(chain, state, hp) {
-    if (state & 8) return 'limbo';
+    if (state & MON_LIMBO) return 'limbo';
     if (chain === 'following' || chain === 'migrating') return chain;
-    if (state & 2) return hp <= 0 ? 'deleted' : 'detached';
-    return state & 1 ? 'detached' : 'floor';
+    if (state & MON_DETACH) return hp <= 0 ? 'deleted' : 'detached';
+    return state & MON_OFFMAP ? 'detached' : 'floor';
 }
 function monsterState(env, c, row, writing, chainKind='floor') {
     const remnant = chainKind === 'remnant';
@@ -453,28 +547,29 @@ function monsterState(env, c, row, writing, chainKind='floor') {
     if(writing ? row.position : c.mx || c.my) coord(writing,c,row,'position','mx','my');
     coord(writing,c.mgoal,row,'goal');
     // Migration reuses mux/muy and mtrack. Only one interpretation can survive a reload.
-    const placementBits={floor:0,following:0,detached:1,deleted:2,migrating:4,limbo:12}[row.placement];
-    const migrating=!!(placementBits&4);
+    const placementBits={floor:0,following:0,detached:MON_OFFMAP,deleted:MON_DETACH,migrating:MON_MIGRATING,
+        limbo:MON_LIMBO|MON_MIGRATING}[row.placement];
+    const migrating=!!(placementBits&MON_MIGRATING);
     state=transferBits(writing,row.transitState,writing?placementBits:state,
-        16,'bubbleMoving','endgameFree','endgameMigrating','obliterate','stillArriving');
+        MON_BUBBLEMOVE,'bubbleMoving','endgameFree','endgameMigrating','obliterate','stillArriving');
     if(writing){
         const residue=row.unmodeledState, raw=residue?.mstate??state;
         // monst.h reserves bits 0..9 and the three terrain-effect bits.
         if (residue && (Object.keys(residue).some(key=>key!=='mstate') || (raw & 0x700003ff)!==raw
-            || ((raw^state)&0x1f0))) unsupported('monster state bits');
+            || ((raw^state)&MON_TRANSIT_FLAGS))) unsupported('monster state bits');
         // The chain can hide a missing MON_MIGRATING or a spurious detach.
         // MON_OFFMAP can legitimately survive displacement into limbo.
-        if (Boolean(raw & 4) !== migrating || (migrating && (raw & 2))
+        if (Boolean(raw & MON_MIGRATING) !== migrating || (migrating && (raw & MON_DETACH))
             || ((raw & 0x200) && !row.statuses.vaultGuard)
             || monsterPlacement(chainKind, raw, row.hitPoints) !== row.placement)
             unsupported('monster placement conflicts with state bits');
         c.mstate=BigInt(raw);
-        c.migflags=row.speciesLeftovers?8192n:0n;
+        c.migflags=row.speciesLeftovers?MIGR_LEFTOVERS:0n;
     }else{
         // A living detached monster may have MON_DETACH instead of MON_OFFMAP, or both.
-        if((state & ~0x1f0) !== placementBits)
+        if((state & ~MON_TRANSIT_FLAGS) !== placementBits)
             row.unmodeledState={mstate:state};
-        if(c.migflags&8192n)row.speciesLeftovers=true;
+        if(c.migflags&MIGR_LEFTOVERS)row.speciesLeftovers=true;
     }
     const track=c.mtrack;
     if(migrating){

@@ -2,7 +2,7 @@
 // conversions fail explicitly, rather than reporting a successful assignment.
 import { createErrnoStrings } from './errno.js';
 import { address } from './memory.js';
-import { muslQsort } from './qsort.js';
+import { glibcMergeSort } from './qsort.js';
 import { scanFormatted } from './scanf.js';
 export function createStandaloneLibc(memory, libc, transport, functions) {
     const errnoAt = memory.calloc(1, 4);
@@ -49,7 +49,7 @@ export function createStandaloneLibc(memory, libc, transport, functions) {
         difftime: (end, start) => Number(BigInt.asIntN(64, transport.long(end) - transport.long(start))),
         __errno_location: () => errnoAt,
         sscanf,
-        qsort: (base, n, size, cmp) => muslQsort(memory, address(base), n, size, (a, b) => typeof cmp ===
+        qsort: (base, n, size, cmp) => glibcMergeSort(memory, address(base), n, size, (a, b) => typeof cmp ===
             'function' ? cmp(a, b) : functions.indirect(cmp, 'ipp', a, b)),
         vsnprintf: (out, n, format, args) => {
             if (!Array.isArray(args)) throw new TypeError('Standalone varargs require a value packet');

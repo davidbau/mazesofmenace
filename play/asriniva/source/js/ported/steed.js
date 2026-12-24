@@ -887,7 +887,7 @@ export function place_monster(mon, x, y)
     C.storeChar(buf, 0);
     /* normal map bounds are <1..COLNO-1,0..ROWNO-1> but sometimes
        vault guards (either living or dead) are parked at <0,0> */
-    if (!C.isok(x, y) && !(mon.mstate & 0x200n) && !(mon.isgd && !mon.mx)) {
+    if (!C.isok(x, y) && (x != 0 || y != 0 || !mon.isgd)) {
         C.describe_level(buf, 0);
         C.impossible("trying to place %s at <%d,%d> mstate:%lx on %s",
                    C.minimal_monnam(mon, 1), x, y, mon.mstate, buf);
@@ -911,8 +911,7 @@ export function place_monster(mon, x, y)
     }
     mon.mx = x, mon.my = y;
     C.svl.level.monsters[x][y] = mon;
-    // Vault guards parked at <0,0> leave the playable map.
-    mon.mstate &= ~0x27fn /* MON_OFF_MAP_BITS */;
+    mon.mstate = C.MON_FLOOR;
 }
 
 /*steed.c*/

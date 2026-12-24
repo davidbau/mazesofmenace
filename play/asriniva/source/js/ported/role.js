@@ -2126,7 +2126,8 @@ export function role_init(savedQuestGenders)
     /* Strip the role letter out of the player name.
      * This is included for backwards compatibility.
      */
-    if (!savedQuestGenders) plnamesuffix();
+    if (!savedQuestGenders)
+    plnamesuffix();
 
     /* Check for a valid role.  Try flags.initrole first. */
     if (!validrole(C.flags.initrole)) {
@@ -2174,7 +2175,8 @@ export function role_init(savedQuestGenders)
         pm.maligntyp = alignmnt * 3;
         /* if gender is random, we choose it now instead of waiting
            until the leader monster is created */
-        C.svq.quest_status.ldrgend = savedQuestGenders ? savedQuestGenders.leader :
+        C.svq.quest_status.ldrgend =
+        savedQuestGenders ? savedQuestGenders.leader :
             C.is_neuter(pm) ? 2 : C.is_female(pm) ? 1 : C.is_male(pm)
                                                         ? 0
                                                         : (C.rn2(100, 2039, "role_init") < 50);

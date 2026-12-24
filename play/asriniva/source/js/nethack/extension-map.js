@@ -8,10 +8,12 @@ const stone = type('stone'), room = type('room'), pool = type('pool'), moat = ty
 const vwall = type('vertical wall'), hwall = type('horizontal wall'), lastWall = type('drawbridge wall');
 const door = type('door'), secret = type('secret door'), bars = type('iron bars');
 const convertible = new Set([stone, room, type('corridor'), pool, moat, vwall, hwall]);
+const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8, D_TRAPPED = 16;
+const MAP_COLUMNS = 80, MAP_ROWS = 21;
 const structures = new Map([
-    ['vertical wall', [vwall, 0]], ['horizontal wall', [hwall, 0]], ['iron bars', [bars, 0]],
-    ['secret door', [secret, 0]], ['closed door', [door, 4]], ['locked door', [door, 8]],
-    ['open door', [door, 2]]
+    ['vertical wall', [vwall, D_NODOOR]], ['horizontal wall', [hwall, D_NODOOR]], ['iron bars', [bars, D_NODOOR]],
+    ['secret door', [secret, D_NODOOR]], ['closed door', [door, D_CLOSED]], ['locked door', [door, D_LOCKED]],
+    ['open door', [door, D_ISOPEN]]
 ]);
 const terrain = new Map([['floor', [room]], ['pool', [pool]], ['moat', [moat]]]);
 const boulder = enumIndex('object', 'boulder');
@@ -57,8 +59,17 @@ export function extensionMap(env,levelState) {
         const tile = level.locations[x][y], typ = tile.typ, flags = {};
         const typ_name = enumKey('terrain',typ);
         const mapchr = mapCharacters[typ] ??= String.fromCharCode(call('splev_typ2chr',typ));
-        if (typ_name==='door') Object.assign(flags,{nodoor:!tile.flags,broken:!!(tile.flags&1),
-            isopen:!!(tile.flags&2),closed:!!(tile.flags&4),locked:!!(tile.flags&8),trapped:!!(tile.flags&16)});
+        if (typ_name === 'door') {
+            const doorState = tile.flags;
+            Object.assign(flags, {
+                nodoor: !doorState,
+                broken: !!(doorState & D_BROKEN),
+                isopen: !!(doorState & D_ISOPEN),
+                closed: !!(doorState & D_CLOSED),
+                locked: !!(doorState & D_LOCKED),
+                trapped: !!(doorState & D_TRAPPED),
+            });
+        }
         else if (typ_name==='stairs' || typ_name==='ladder') {
             const stair = call('stairway_at',x,y);
             if (stair) flags.up = !!env.ctypes.getField('struct stairway',Number(stair),'up','boolean');
@@ -83,7 +94,7 @@ export function extensionMap(env,levelState) {
         if (!lights || !env.extensionHeroSenses().blind) return false;
 
         // Blind vision computes COULD_SEE but skips the native light pass.
-        const rows = Array.from({length:21}, () => new Uint8Array(80));
+        const rows = Array.from({length: MAP_ROWS}, () => new Uint8Array(MAP_COLUMNS));
         rows[y][x] = cell;
         const saved = [];
         for (let light = lights; light; light = light.next)

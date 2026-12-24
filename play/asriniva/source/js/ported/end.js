@@ -74,7 +74,8 @@ export function done2()
             C.u.usleep = 0;
         }
 
-        if (abandon_tutorial) {
+        if (abandon_tutorial)
+        {
             C.readTutorialDecor?.();
             C.schedule_goto(C.u.ucamefrom, C.UTOTYPE_ATSTAIRS,
                           "Resuming regular play.", 0);
@@ -1287,7 +1288,8 @@ export function really_done(how)
                 C.u.urexp, C.plur(C.u.urexp));
         C.dump_forward_putstr(endwin, 0, pbuf, C.program_state.stopprint);
 
-        if (!C.program_state.stopprint) {
+        if (!C.program_state.stopprint)
+        {
             C.callLocal(artifact_score, C.gi.invent, 0, endwin); /* list artifacts */
             withEndStashes(box => C.callLocal(artifact_score,box,0,endwin));
         }

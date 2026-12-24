@@ -242,7 +242,8 @@ export function object_from_map(glyph, x, y, obj_p)
     if (mtmp && C.is_obj_mappear(mtmp, (glyphotyp >>> 0))) {
         otmp = 0;
         mimic_obj = C.TRUE;
-    } else {
+    } else
+    {
         mtmp = 0;
         const type = C.moduleFloorType?.(x, y, glyphotyp);
         if (type !== undefined && !C.Hallucination && C.cansee(x, y) && C.glyph_is_object(glyph)
@@ -1202,7 +1203,17 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch, for_
         /* Convert glyph at selected position to a symbol for use below. */
         C.map_glyphinfo(cc.x, cc.y, glyph, 0, glyphinfo);
         sym = glyphinfo.ttychar;
-        C.Sprintf(prefix, "%s        ", C.encglyph(glyphinfo.glyph));
+        /* A map_description glyph drawn over the square is the symbol looked at. */
+        const landmark = C.moduleKey?.landmarks?.draw(cc.x, cc.y, glyphinfo);
+        if (landmark?.ch != null) {
+            sym = landmark.ch;
+            if (landmark.symbol != null)
+                C.Sprintf(prefix, "%s        ", C.encglyph(C.cmap_to_glyph(landmark.symbol)));
+            else
+                C.Sprintf(prefix, "%c        ", sym);
+        } else {
+            C.Sprintf(prefix, "%s        ", C.encglyph(glyphinfo.glyph));
+        }
     } else
         C.Sprintf(prefix, "%c        ", sym);
 
@@ -1836,7 +1847,9 @@ export function do_look(mode, click_cc)
                 else
                     C.pline("Pick %s.", C.what_is_a_location);
 
-                try { ans = C.getpos(cc, quick, C.what_is_a_location); }
+                try {
+                ans = C.getpos(cc, quick, C.what_is_a_location);
+                }
                 catch (error) {
                     if (error?.travelCursor) {
                         error.travelCursor.look = quick ? "doquickwhatis" : "dowhatis";
@@ -2136,7 +2149,8 @@ export function look_engrs(nearby)
                 ++count;
             } else {
                 /* engraving or grave covered by object(s) */
-                C.Sprintf(obscured, ", obscured by %s", C.encglyph(glyph));
+                C.Sprintf(obscured,
+                         ", obscured by %s", C.encglyph(glyph));
                 glyph = is_headstone ? C.cmap_to_glyph(C.S_grave)
                                      : C.engraving_to_glyph(e);
                 ++count;
@@ -2626,7 +2640,8 @@ export function dohelp()
     if (n > 0) {
         sel = selected.value[0].item.a_int - 1;
         C.free(selected.value);
-        if (sel < help_menu_items.length) C.callHelp(C.functionAddress(help_menu_items[sel].f));
+        if (sel < help_menu_items.length)
+        C.callHelp(C.functionAddress(help_menu_items[sel].f));
         else {
             const lines = notices[sel - help_menu_items.length].text.split("\n");
             if (lines.at(-1) === "") lines.pop();

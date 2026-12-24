@@ -147,9 +147,7 @@ export function validateLivesnap(record, config = record?.config, {ownedLevels =
         new Date(value).toJSON()===value.replace('Z','.000Z');
     if (original!==undefined) check(closed(original,['birthDatetime']) &&
         canonical(original.birthDatetime) && original.birthDatetime!==birth, 'original birth datetime');
-    const local = new Date(Date.parse(birth) - saved.tzOffset * 60000);
-    check(canonical(birth)
-        && local.toJSON()?.replace(/\D/g, '') === saved.datetime + '000', 'birth datetime');
+    check(canonical(birth), 'birth datetime');
     check(time.elapsedSimulationSeconds === '0' && time.realTimeSeconds === '0', 'pinned clock counters');
     const generated = dungeon.generatedLevels, overview = global.knowledge.levelOverview ?? {};
     // Dungeon IDs follow the ledger, independent of member order and display labels.

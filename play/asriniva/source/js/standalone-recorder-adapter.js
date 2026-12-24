@@ -142,7 +142,39 @@ export async function runSegment(input, {
         key: i => input.storage.key(i)
     } : null;
     setStorageForTesting(storage);
-    const previous = vfsReadFile(STATE_PATH);
+    const previous = vfsReadFile(STATE_PATH),
+        { assets, layouts } = await data(),
+        env = {
+            NETHACKDIR: '/nethack',
+            HACKDIR: '/nethack',
+            HOME: profile.home,
+            USER: 'root',
+            LOGNAME: 'root',
+            TERM: 'xterm-256color',
+            TERMINFO: '/nethack/terminfo',
+            LINES: '24',
+            COLUMNS: '80',
+            TZ: profile.timeZone,
+            NETHACK_NO_DELAY: '1',
+            NOMUX_MARKERS: '1',
+            NETHACK_RAW_KEYS: '1',
+            NETHACK_SEED: String(input.seed ?? 0),
+            NETHACK_FIXED_DATETIME: input.datetime || '20000110090000',
+            NETHACK_RECORDING_EPOCH: String(epoch),
+            NETHACK_RNGLOG: '/rng.log'
+        };
+    const installed = {
+        ...assets,
+        [profile.home + '/.nethackrc']: {
+            bytes: new TextEncoder().encode(input.nethackrc ?? ''),
+            mode: 0o666
+        },
+        '/nethack/sysconf': {
+            bytes: new TextEncoder().encode(profileSysconf(new TextDecoder().decode(assets[
+                '/nethack/sysconf'].bytes), profile)),
+            mode: 0o666
+        }
+    };
     const names = ['WebAssembly', 'fetch', 'Worker', 'WebSocket', 'XMLHttpRequest'],
         isolatedWorker = nodeHost && process.argv.some(a => a.startsWith('--worker-session=')),
         saved = isolatedWorker ? null : names.map(name => Object.getOwnPropertyDescriptor(globalThis,
@@ -168,14 +200,42 @@ export async function runSegment(input, {
             configurable: true,
             value: name === 'WebAssembly' ? new Proxy({}, { get: deny }) : deny
         });
-        const { CExit } = await import('./nethack/functions.js');
-        const launch = await prepareRecorderLaunch(input, profile, epoch);
-        const opened = launch(() => {
-            if (keyIndex >= moves.length) throw exhausted;
-            return recorderKey(moves.charCodeAt(keyIndex++));
-        }, previous, preservePublishedSaveCursor);
-        const { baseline, name } = opened;
-        program = opened.program;
+        const [{ createStandaloneProgram }, { CExit }] = await Promise.all([import('./nethack/program.js'), import('./nethack/functions.js')]);
+        program = createStandaloneProgram({
+            layouts,
+            terminalOptions: { preservePublishedSaveCursor },
+            assets: installed,
+            directories: [profile.home, '/nethack/save'],
+            runtime: {
+                filesystem: { caseInsensitive: true },
+                now: () => epoch * 1000,
+                timeZone: profile.timeZone,
+                initialBytes: 1024,
+                maximumBytes: 128 * 1024 * 1024,
+                environment: env
+            },
+            readKey() {
+                if (keyIndex >= moves.length) throw exhausted;
+                const key = moves.charCodeAt(keyIndex++);
+                // The native recorder translates an actual CR before writing one Latin-1 byte.
+                return key === 13 ? 10 : key & 0xff;
+            }
+        });
+        program.environment.filesystem.chdir('/nethack');
+        const baseline = program.environment.fileBaseline();
+        if (previous) program.environment.restoreFiles(previous);
+        let name = '';
+        // Match the recorder's -u selection from OPTIONS lines, including an empty first name.
+        for (const rawLine of (input.nethackrc ?? '').split('\n')) {
+            const line = rawLine.trim();
+            if (!/^OPTIONS ?=/i.test(line)) continue;
+            const option = line.slice(line.indexOf('=') + 1).split(',')
+                .map(value => value.trim()).find(value => /^name:/i.test(value));
+            if (option !== undefined) {
+                name = option.slice(5).trim();
+                break;
+            }
+        }
         try {
             const status = program.run(['-u', name], { programName: 'nethack' });
             if (status) throw Error('Standalone recorder exited with status ' + status);

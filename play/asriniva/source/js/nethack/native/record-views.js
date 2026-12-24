@@ -145,7 +145,8 @@ export function createNativeRecordViews(environment) {
     }
 
     function sharedDescriptor(field, slots, declared, scalar) {
-        const offset = field.offset;
+        const
+            offset = field.offset;
         let result;
         if (field.bits !== undefined && field.shift + field.bits <= 32) {
             const bytes = Math.ceil((field.shift + field.bits) / 8),
@@ -181,7 +182,8 @@ export function createNativeRecordViews(environment) {
                         const cache = this[projectionCache];
                         // Only shared records carry a provider version. Arrays and private records stay cached.
                         if (!(slot in cache) || (owner.enriched.get(cache[slot]) ?? Infinity) < owner.schemaVersion)
-                            cache[slot] = value(nested, this[storageAddress] + offset);
+                            cache[slot] = value(nested, this[storageAddress] +
+                            offset);
                         return cache[slot];
                     },
                     set(v) {

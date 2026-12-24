@@ -9,6 +9,7 @@ import { transferHero } from './livesnap-hero.js';
 import { readCurrentLevel } from './livesnap-level.js';
 import { levelAddress, readEntities } from './livesnap-entities.js';
 import { ruleset, refId, entityLink, snap, readRng } from './livesnap-state.js';
+import { registeredExtensions } from './livesnap-extensions.js';
 import { transferPlayer, transferWorld } from './livesnap-world.js';
 import { collectTimers, readQueues } from './livesnap-queues.js';
 import { readContext } from './livesnap-context.js';
@@ -18,13 +19,11 @@ import { readHistory,readPresentation } from './livesnap-presentation.js';
 const partRef=(id,format=id)=>({partId:id,format:'nethack-livesnap-'+format+'-1'});
 
 function collectLevel(env, levelOnly) {
-    const emptyEntityExtras = [];
     const {dnum,dlevel}=env.globals.u.uz;
     const identity=levelAddress(env,dnum,dlevel), {levelId}=identity;
     const level=readCurrentLevel(env,env.livesnapRuleset??ruleset.ruleset,identity,levelOnly);
-    const data=readEntities(env,levelId,{levelOnly,emptyEntityExtras,levelEntities:level.entities,levelOrdering:level.ordering});
+    const data=readEntities(env,levelId,{levelOnly,levelEntities:level.entities,levelOrdering:level.ordering});
     const queues=readQueues(env,level,data,levelOnly);
-    if(emptyEntityExtras.length)queues.emptyEntityExtras=emptyEntityExtras;
     if(levelOnly){
         queues.billObjects=data.globalOrdering.billObjects??[];
         queues.billRecords=data.globalEntities.objects??{};
@@ -64,21 +63,20 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     if (backing) (level.extensions??={})[snap.reflection] = backing;
     const parts=new Map(env.livesnapLevels).set(levelId,{level,queues});
     const levels=[...parts.keys()].sort().map(id=>parts.get(id).level);
-    const overviewFallbacks = [];
     for(const part of levels){
         if(part instanceof Error)throw part;
         const memory=world.knowledge.levelOverview[part.levelId];
         if(memory && part.entities.cemetery?.length && memory.finalRestingPlaces==null){
-            overviewFallbacks.push(part.levelId);
             memory.finalRestingPlaces=structuredClone(part.entities.cemetery);
+            const bytes=part.extensions?.[snap.cemeteryBytes];
+            if(bytes)Object.assign(extensions[snap.cemeteryBytes]??={},structuredClone(bytes));
         }
     }
     const hero=transferHero(env,undefined,data),moves=String(G.svm.moves);
     const gameId=env.livesnapGameId??'game:'+config.seed, nextEntity=String(G.svc.context.ident);
     // Restoring a game file resets the pinned launch clock but retains the character's birthday.
-    const born=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G.urealtime;
+    const ubirthday=env.memory.view.getBigInt64(env.requireGlobal('ubirthday'),true), clock=G.urealtime;
     const instant=seconds=>new Date(Number(seconds)*1000).toISOString().replace('.000Z','Z');
-    include(snap.originalBirth,born!==clock.start_timing && {birthDatetime:instant(born)});
     const history=readHistory(env,extensions,screen,program.commandState.turn);
     const player=transferPlayer(env,G);
     player.gameSeed=String(config.seed);
@@ -90,7 +88,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         player,rng:readRng(env,config.seed),history,gameplayFlags:readOptions(env,extensions,toggles),commandContext,scheduler:{},
         scriptState:{kind:'upstream-5.0.0',data:{...transferCallbacks(env),...questTextLoaded(env,layouts.questpgr)&&{questTextLoaded:true}}},
         extensions,time:{moves,turnSequence:moves,elapsedSimulationSeconds:'0',realTimeSeconds:String(clock.realtime),
-            birthDatetime:instant(clock.start_timing)},
+            birthDatetime:instant(ubirthday)},
         identity:{gameId,nextEntity,nextLightSource:nextEntity,nextTimer:String(G.svt.timer_id),
             nextDungeonBranch:String(Object.keys(world.dungeon.branches).length),heroSequence:String(G.gh.hero_seq)}};
     // Retain a preconfigured selection when only parser mode distinguishes Enter from Esc.
@@ -119,7 +117,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     if (env.configuredNullPadding !== undefined && Boolean(f.null) !== (toggles?.null ?? env.configuredNullPadding))
         (presentation.extensions??={})[snap.ttyOptions] = {nullPadding:Boolean(f.null)};
     overrides(snap.mapOptions,readMapOptionState,env.configuredMapOptions,display,true);
-    include(snap.overviewFallback,overviewFallbacks.length && {levels:overviewFallbacks});
     const suspension=transferTutorialSuspension(env,undefined,data);
     const hungerWarningCompleted=transferTutorialWarning(env);
     if(suspension || hungerWarningCompleted)global.tutorial={hungerWarningCompleted,suspension};
@@ -133,8 +130,6 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
         }
         if(batch.lights.length)(ordering.lightSources??=[]).push(...batch.lights);
     }
-    const emptyEntityExtras=batches.flatMap(batch=>batch.emptyEntityExtras??[]);
-    include(snap.emptyExtras,emptyEntityExtras.length && {entities:emptyEntityExtras.sort()});
     include(snap.trapSetting,data.trapSetting);
     if (data.engravingStylus) commandContext.engraving.stylus = data.engravingStylus;
     const manifest={format:'nethack-livesnap-manifest-1',schemaVersion:1,profile:'continuous',ruleset,gameId,
@@ -146,7 +141,7 @@ export function serializeLivesnap(program,config,{inputSequence=0,screen,share}=
     include(snap.pendingRegions,transferPendingRegions(env,G));
     const requirements=new Set(), documents={};
     function collect(row) {
-        for(const key in row?.extensions)requirements.add(key);
+        for(const key in row?.extensions)if(!registeredExtensions.has(key))requirements.add(key);
     }
     // Replay can rebuild the cache in a different visit order.
     const all=[global,...levels];

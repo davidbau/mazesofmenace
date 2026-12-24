@@ -1,6 +1,6 @@
 import { MAX_NUM_WORMS } from '../const.js';
 import { validateDescription } from './map-descriptions.js';
-import { snap, optionalTtyExtensions } from './livesnap-extensions.js';
+import { snap, optionalTtyExtensions, registeredExtensions } from './livesnap-extensions.js';
 import { emptyExtra, punishmentOrder, refId, entityLink, signed64, entityNumber, onMap, distinct, fitsText, ruleset, defs, textLabel, textSpelling, invalid, sameJson } from './livesnap-state.js';
 // Compile the assertions actually used by the version-1 interchange schema.
 // The supplied module catalogue extends object and monster enums by base type.
@@ -451,7 +451,8 @@ export function validateReferences(manifest,parts) {
     }
     function checkExtension(key,state,owner,part) {
         if (!supported.has(key)) {
-            if (owner !== manifest || manifest.requirements?.includes(key)) invalid('unsupported extension ' + key);
+            // Port-specific extensions not listed as requirements are opaque and ignored.
+            if (manifest.requirements?.includes(key)) invalid('unsupported extension ' + key);
             return;
         }
         if (owner === manifest) invalid('manifest extension owner');
@@ -464,7 +465,7 @@ export function validateReferences(manifest,parts) {
             if (own(global.extensions??{},key)) invalid('duplicate display option');
             return checkGlobal(key,state);
         }
-        requirements.add(key);
+        if (!registeredExtensions.has(key)) requirements.add(key);
         const level=owner===part && owner.format==='nethack-livesnap-level-1';
         const owns=kind=>part.entities?.[kind]?.[owner.id]===owner;
         switch (key) {
@@ -754,7 +755,8 @@ export function validateReferences(manifest,parts) {
     // Extension owners can be in a later document.
     for(const part of Object.keys(parts))visit(part,'',parts[part]);
     validateChains(global,billed);
-    if(!sameJson([...requirements].sort(),manifest.requirements??[]))
+    const listed=(manifest.requirements??[]).filter(key=>!registeredExtensions.has(key));
+    if(!sameJson([...requirements].sort(),listed))
         throw TypeError('Livesnap extension requirements do not match parts');
     return billed;
 }

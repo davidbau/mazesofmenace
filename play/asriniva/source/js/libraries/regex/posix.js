@@ -216,7 +216,8 @@ class Parser {
           if (first.equivalent && (this.linux || this.peek())) fail(REG_ERANGE);
           if (!this.peek()) fail(this.native ? REG_EBRACK : REG_ERANGE);
           // A range must end in a character or a collating element.
-          if (this.native && this.peek() === 91 && (this.peek(1) === 58 || this.peek(1) === 61)) {
+          if (this.native && this.peek() === 91 && (this.peek(1) === 58 || this.peek(1) === 61))
+          {
             if (this.linux) this.checkLinuxBracketName(this.peek(1));
             fail(REG_ERANGE);
           }
@@ -513,7 +514,8 @@ function side(byte, suppressed, consumed) {
   return consumed && byte === 10 ? 4 : word(byte) ? 3 : 2;
 }
 function assertionsMatch(mask, pos, bytes, flags, afterLinuxByte, beforeLinuxByte) {
-  if (!mask) return true;
+  if (!mask)
+  return true;
   const left = side(bytes[pos-1], flags & REG_NOTBOL, afterLinuxByte);
   const right = side(bytes[pos], flags & REG_NOTEOL, beforeLinuxByte);
   return !(mask & (1 << (5*left+right)));
