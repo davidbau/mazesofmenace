@@ -706,9 +706,7 @@ stateRoot(() => {
     if (glyphmapDirty) {
         const colors = Int32Array.from(glyphmap.flatMap(glyph => [glyph.customcolor, glyph.color256idx]));
         const unicode = glyphmap.flatMap((glyph, index) => glyph.u ? [[index, { ...glyph.u }]] : []);
-        if (!colors.every((color, i) => color === savedCustomizations?.colors[i])
-            || JSON.stringify(unicode) !== JSON.stringify(savedCustomizations?.unicode))
-            savedCustomizations = { [IMMUTABLE]: true, colors, unicode };
+        savedCustomizations = { [IMMUTABLE]: true, colors, unicode };
         glyphmapDirty = false;
     }
     return [savedCustomizations, colornag, glyphnag];

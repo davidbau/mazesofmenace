@@ -6,7 +6,7 @@
 //
 // History images share immutable tables and unchanged map cells (GameMap[CLONE]).
 // Restoring creates writable live copies. The level store gets a separate pass so we know which inactive levels have
-// references from outside. Independent ones can stay shared until read.
+// references from outside. Independent ones become immutable images, shared until read.
 // copyGraph takes a detached copy for saves that need their own buffers.
 
 import { game } from './gstate.js';
@@ -46,43 +46,29 @@ export function stateShared(...objects) {
     }
 }
 
-// Unshare stored entries that have been replaced or re-entered, and return the
-// per-pass copy map seeded with host/Lua handles that must never be cloned:
+// Return a per-pass copy map seeded with host/Lua handles that must never be cloned:
 //   - mockStorage is owned by the host and rolled back via phase2-adapter.mjs's journal
 //   - luacore / luathemes are Lua VMs whose closures bind their environment and cannot
 //     be graph-cloned (Lua gameplay state lives in `game` / nhlua.js stateRoots).
-function startPass(restoringWritableState = false) {
-    for (const [entry, { ledger }] of immutableSnapshots)
-        if ((game.levelStore && Map.prototype.get.call(game.levelStore, ledger)) !== entry
-            || entry.level === game.level) prepareLevelForCopyOnWrite(entry);
+function startPass() {
     const copies = new Map();
-    copies._liveTree = restoringWritableState;
     for (const handle of [game.mockStorage, game.gl?.luacore, ...Object.values(game.gl?.luathemes ?? {})])
         if (handle) copies.set(handle, handle);
     return copies;
 }
 
 // A level the hero has left lies unchanged in game.levelStore until the hero
-// returns, unless the rest of the game still refers into it. An independent
-// level is copied once and shared across snapshots. sharedLevelCopies pairs
-// each live object with its snapshot copy in both directions.
-const sharedLevelCopies = new WeakMap();   // object -> { other, entry }
-const immutableSnapshots = new Map();     // levelStore entry -> { ledger, objects }
-const inactiveLevelSnapshots = new WeakSet();
-
-// Inactive levels are independent checkpoint images. Copy one before exposing it
-// to game code; all Map reads that expose values go through get(). Capturing
-// history uses raw entries so it can retain images without materializing them.
-// Only captureState adds to inactiveLevelSnapshots. A normal set() writes a live
-// entry, so replacing or deleting a level also ends its deferred restore.
+// returns. captureState replaces it with an immutable image that history can
+// share. Copy an image before exposing it to game code; all Map reads that
+// expose values go through get(). Capturing history uses the raw entries so
+// it can retain images without materializing them.
 class CopyOnWriteLevels extends Map {
     get(key) {
-        let entry = super.get(key);
-        if (inactiveLevelSnapshots.has(entry)) {
-            entry = cloneGraph(entry, startPass(true));
-            super.set(key, entry);
-        }
-        return entry;
+        const entry = super.get(key);
+        if (!entry?.[IMMUTABLE]) return entry;
+        const writable = cloneGraph({ ...entry }, startPass());
+        this.set(key, writable);
+        return writable;
     }
     *entries() { for (const key of super.keys()) yield [key, this.get(key)]; }
     *values() { for (const key of super.keys()) yield this.get(key); }
@@ -90,23 +76,11 @@ class CopyOnWriteLevels extends Map {
     forEach(fn, receiver) { for (const [key, value] of this) fn.call(receiver, value, key, this); }
 }
 
-// Remove shared pairings; the graph copier will now make writable copies.
-function prepareLevelForCopyOnWrite(entry) {
-    for (const object of immutableSnapshots.get(entry).objects) {
-        sharedLevelCopies.delete(sharedLevelCopies.get(object).other);
-        sharedLevelCopies.delete(object);
-    }
-    immutableSnapshots.delete(entry);
-}
-
 // Copy an object graph iteratively (avoiding recursion depth limits on long
 // monster/object/worm chains), keeping aliasing and prototypes.  `copies` maps
 // objects that already have a counterpart; of those, the `inPlace` ones are
-// refilled from their original; `elsewhere` looks up the rest. An inactive
-// level can reuse its paired live or snapshot copy. If capture finds an
-// outside reference into that level, unshare it so both references are
-// copied together and keep their identity.
-function cloneGraph(source, copies, { inPlace = [], reuseSharedLevelCopies = copies._liveTree, elsewhere, detached = false } = {}) {
+// refilled from their original; `elsewhere` looks up the rest.
+function cloneGraph(source, copies, { inPlace = [], elsewhere, detached = false } = {}) {
     // Queue each container for a second pass. A shallow copy already holds
     // the original references. Only empty Maps and Sets also need their source.
     const pending = [];
@@ -115,13 +89,6 @@ function cloneGraph(source, copies, { inPlace = [], reuseSharedLevelCopies = cop
         if (!needsCopy(value) || (!detached && shared.size && shared.has(value))) return value;
         let copy = copies.get(value) ?? elsewhere?.(value);
         if (copy !== undefined) return copy;
-        if (!detached && immutableSnapshots.size) {
-            const pair = sharedLevelCopies.get(value);
-            if (pair) {
-                if (reuseSharedLevelCopies) return pair.other;
-                prepareLevelForCopyOnWrite(pair.entry);
-            }
-        }
         const clone = value[CLONE];
         if (clone) {
             copy = clone(value, copies, copyOf, detached);
@@ -209,64 +176,48 @@ export function immutableCopy(value) {
 }
 
 export function captureState() {
-    // Display owns this Map and copies it before writing. Imported paint
-    // can contain mutable records, which still need the normal graph walk.
-    const phys = game._epyxPhys;
-    if (phys && !phys[IMMUTABLE] && phys.values().every(cell => cell?.[IMMUTABLE]))
-        phys[IMMUTABLE] = true;
     const copies = startPass();
     // Pre-register an empty replacement Map for `levelStore` so the main pass
     // does not walk stored levels; copy them afterwards, once
     // `copies` contains every object reachable from the active game and roots.
-    const store = game.levelStore;
+    const store = game.levelStore &&= new CopyOnWriteLevels(rawEntries(game.levelStore));
     const images = store && new Map();
     if (store) copies.set(store, images);
     const snapshot = cloneGraph({ game, roots: roots.map(r => r.get()) }, copies);
-
-    // Copy a stored level for a snapshot whose other objects are in `copies`, and
-    // freeze the level if none of those objects is part of it.
-    // `known !== object` excludes self-mapped shared handles (mockStorage/Lua VMs);
-    // any other hit in `copies` means live state outside levelStore aliases into
-    // this level, so it must join `copies` instead of being shared.
-    if (store) for (const [ledger, entry] of Map.prototype.entries.call(store)) {
-        let copy = entry;
-        if (!inactiveLevelSnapshots.has(entry)) {
-            if (immutableSnapshots.has(entry)) copy = sharedLevelCopies.get(entry).other;
-            else {
-                const own = new Map();
-                let aliased = false;
-                copy = cloneGraph(entry, own, {
-                    reuseSharedLevelCopies: true,
-                    elsewhere(object) {
-                        const known = copies.get(object);
-                        aliased ||= known !== undefined && known !== object;
-                        return known;
-                    },
-                });
-                for (const [object, other] of own) {
-                    if (aliased) copies.set(object, other);
-                    // Bidirectional pairing: live->copy lets future captures reuse `other`,
-                    // copy->live lets applyState() with reuseSharedLevelCopies reuse the untouched live entry.
-                    else sharedLevelCopies.set(object, { other, entry }).set(other, { other: object, entry });
-                }
-                if (!aliased) {
-                    immutableSnapshots.set(entry, { ledger, objects: [...own.keys()] });
-                    inactiveLevelSnapshots.add(copy);
-                }
-            }
-        }
-        images.set(ledger, copy);
-    }
+    for (const [ledger, entry] of rawEntries(store))
+        images.set(ledger, entry[IMMUTABLE] ? entry : captureStoredLevel(ledger, entry, copies));
     return snapshot;
 }
 
+const rawEntries = levels => levels ? Map.prototype.entries.call(levels) : [];
+
+// Copy a stored level for a snapshot whose other objects are in `copies`. If none
+// of those objects is part of the level, the copy also becomes its live image.
+function captureStoredLevel(ledger, entry, copies) {
+    const own = new Map();
+    let aliased = false;
+    const image = cloneGraph(entry, own, {
+        // `known !== object` excludes self-mapped shared handles (mockStorage/Lua VMs);
+        // any other hit in `copies` means live state outside levelStore aliases into
+        // this level, so it must join `copies` instead of being shared.
+        elsewhere(object) {
+            const known = copies.get(object);
+            aliased ||= known !== undefined && known !== object;
+            return known;
+        },
+    });
+    if (aliased) for (const [object, copy] of own) copies.set(object, copy);
+    else {
+        stateShared(image);
+        game.levelStore.set(ledger, image);
+    }
+    return image;
+}
+
 export function applyState(snapshot) {
-    const copies = startPass(true);
+    const copies = startPass();
     const stored = snapshot.game.levelStore, levels = stored && new CopyOnWriteLevels();
     if (stored) copies.set(stored, levels);
-    // Reuse the dying live level's Location grid in place (new GameMap identity
-    // still resets display caches, without allocating 1,680 Location copies).
-    copies._reuseLocs = game.level?.locations;
     // Refill the exported `game` singleton and setter-less container roots in place
     // so every module holding a direct reference sees the restored contents.
     const inPlace = [snapshot.game];
@@ -278,19 +229,13 @@ export function applyState(snapshot) {
         inPlace.push(image);
     });
     const state = cloneGraph(snapshot, copies, { inPlace });
-    // Reuse an untouched live level, defer an independent image, or copy
-    // through the same map as the active game to preserve outside aliases.
-    for (const [ledger, entry] of stored ?? []) {
-        const live = sharedLevelCopies.get(entry)?.other;
-        if (immutableSnapshots.has(live)) levels.set(ledger, live);
-        else levels.set(ledger, inactiveLevelSnapshots.has(entry) ? entry : cloneGraph(entry, copies));
-    }
+    // Defer an independent image, or copy an aliased level through the same map
+    // as the active game to preserve outside references.
+    for (const [ledger, entry] of stored ?? []) levels.set(ledger, cloneGraph(entry, copies));
     roots.forEach((root, i) => root.set?.(state.roots[i]));
-    startPass(); // release obsolete shared pairs without materializing stored images
 }
 
 export function resetState() {
     initialSessionState ??= captureState();
-    for (const entry of immutableSnapshots.keys()) prepareLevelForCopyOnWrite(entry);
     applyState(initialSessionState);
 }

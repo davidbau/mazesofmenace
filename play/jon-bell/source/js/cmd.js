@@ -6527,6 +6527,7 @@ export async function getObjFromGetobj(word, okfn, ctrlflags) {
         // Pending HP changes have not yet repainted the physical status line.
         // topl.c:390: more() precedes the prompt's custompline/flush_screen.
         await force_more_lone_frame(g._pending_message);
+    remember_stopped_toplines();
     g._topl_win_stop = false;
     g._topl_win_stop_armed = false;
     const savedPromptEcho = g._topl_prompt_echo;

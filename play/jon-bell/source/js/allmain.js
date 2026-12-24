@@ -2039,8 +2039,9 @@ async function eat_occupation_turn() {
              * pline).  It is not a new pline: re-adding it replaced the hidden
              * buffer and filed a duplicated ^P entry. */
             const _standingOwner = _fromPreEat && _preEatSeen === 1 && !prior
-                && g._topl_win_stop_buf != null && hidden.startsWith(part);
-            if (!_standingOwner) {
+                && g._topl_win_stop_buf != null;
+            if (_standingOwner) g._topl_history_recall = part;
+            else {
                 const _fitsHidden = hidden.length + 2 + part.length < 71;
                 g._topl_win_stop_buf = _fitsHidden ? `${hidden}  ${part}` : part;
                 g._topl_win_stop_owned = true;

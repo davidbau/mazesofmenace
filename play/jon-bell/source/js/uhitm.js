@@ -5983,6 +5983,7 @@ export function start_engulf(mdef) {
         tmp_at(DISP_ALWAYS, {
             ch: monster_symbol(MON_MLET[mndx]), color: MON_MCOLOR[mndx],
             cls: GLYPHCLS_MON, attr: _wizmgender_attr(game.youmonst?.female),
+            glyph: mndx + (game.youmonst?.female ? MON_MLET.length : 0),
         });
         tmp_at(mdef.mx, mdef.my);
     }

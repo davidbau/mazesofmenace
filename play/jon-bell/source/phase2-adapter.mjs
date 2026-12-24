@@ -325,11 +325,9 @@ function styledCell(ch, color, attr) {
     return Object.freeze({ ch, color, attr });
 }
 
-const STYLE_COLOR_SHIFT = 4, STYLE_ATTR_SHIFT = 1, STYLE_ATTR_MASK = 7, STYLE_GRAPHICS_BIT = 1;
-function decodeRow(line, input) {
-    if (!line) return { cells: BLANK_ROW, out: input };
-    let color = input >>> STYLE_COLOR_SHIFT;
-    let attr = (input >>> STYLE_ATTR_SHIFT) & STYLE_ATTR_MASK, graphics = (input & STYLE_GRAPHICS_BIT) !== 0;
+function decodeRow(line, style) {
+    if (!line) return { cells: BLANK_ROW, style };
+    let { color, attr, graphics } = style;
     const text = frameTextUtf8(line);
     const cells = Array(COLS).fill(BLANK_CELL);
     let col = 0;
@@ -370,17 +368,17 @@ function decodeRow(line, input) {
         if (col < COLS) cells[col] = styledCell(shown, color, attr);
         col++;
     }
-    return { cells: Object.freeze(cells), out: (color << STYLE_COLOR_SHIFT) | (attr << STYLE_ATTR_SHIFT) | graphics };
+    return { cells: Object.freeze(cells), style: { color, attr, graphics } };
 }
 
 // Attribute and graphics state can cross a newline.
 function decodeScreen(text, cursor) {
     const lines = text.split('\n'), cells = Array(ROWS);
-    let state = DEFAULT_COLOR << STYLE_COLOR_SHIFT;
+    let style = { color: DEFAULT_COLOR, attr: 0, graphics: false };
     for (let r = 0; r < ROWS; r++) {
-        const row = decodeRow(lines[r] ?? '', state);
+        const row = decodeRow(lines[r] ?? '', style);
         cells[r] = row.cells;
-        state = row.out;
+        style = row.style;
     }
     // The cursor can move without changing the grid, even beyond the last row.
     const row = cursor?.[1] | 0, col = cursor?.[0] | 0;

@@ -450,16 +450,11 @@ export async function doclose() {
         if (_blind_stub()) {
             /* C lock.c:998-1004 — feel_location; a changed glyph or
              * lastseentyp means "learned something" → ECMD_TIME. */
-            const _fl = door;
-            const _rg = _fl ? _fl.remembered_glyph : null;
-            /* cls is a JS-side representation tag (absent on glyphs stored before
-             * the first feel_location); C compares only the glyph int. */
-            const _og = _rg ? `${_rg.ch}|${_rg.color}|${_rg.decgfx}` : '';
-            const _ot = update_mapseen_for(x, y);
+            const oldglyph = display_glyph_number(door?.remembered_glyph, door);
+            const oldtyp = update_mapseen_for(x, y);
             feel_location(x, y);
-            const _ng0 = _fl ? _fl.remembered_glyph : null;
-            const _ng = _ng0 ? `${_ng0.ch}|${_ng0.color}|${_ng0.decgfx}` : '';
-            if (_ng !== _og || (_fl ? (_fl.lastseentyp | 0) : 0) !== _ot)
+            if (display_glyph_number(door?.remembered_glyph, door) !== oldglyph
+                || (door?.lastseentyp | 0) !== oldtyp)
                 res = ECMD_TIME;
         }
     }
@@ -580,7 +575,6 @@ async function _ynq(query) {
     if (cq && cq.typ !== CMDQ_USER_INPUT) {
         if (cq.typ !== CMDQ_KEY) { cmdq_clear(CQ_CANNED); return 'q'; }
         const r = String.fromCharCode(cq.key & 255);
-        if (!g.gi?.in_doagain) cmdq_add_key(CQ_REPEAT, cq.key);
         return 'ynq'.includes(r) ? r : 'q';
     }
     /* C cmd.c:5538 — query_menu answers the query with a PICK_ONE menu

@@ -134,8 +134,8 @@ const STATUE = objectKey.dec('statue'), CORPSE = objectKey.dec('corpse');
 const sex = female => female ? 'female' : 'male';
 // Preserve supplied generic arms and explicit module identities. Newly
 // drawn module objects still use their prototype's glyph (§4.1.1, API §2).
-const objectDetail = state => state.savedDetail ?? (state.otyp === STATUE && state.corpsenm >= 0 ? { kind: 'statue', species: monsterKey.enc(state.corpsenm), gender: sex(state.female) }
-: state.otyp === CORPSE && state.corpsenm >= 0 ? { kind: 'corpse', species: monsterKey.enc(state.corpsenm) }
+const objectDetail = state => state.savedDetail ?? (state.otyp === STATUE && state.corpsenm != null && state.corpsenm >= 0 ? { kind: 'statue', species: monsterKey.enc(state.corpsenm), gender: sex(state.female) }
+: state.otyp === CORPSE && state.corpsenm != null && state.corpsenm >= 0 ? { kind: 'corpse', species: monsterKey.enc(state.corpsenm) }
 : state.otyp > 0 && state.otyp < FIRST_OBJECT ? { kind: 'object class', objectClass: objectType(state.otyp).class }
 : objectKey.toKey.has(state.otyp) ? { kind: 'object', object: objectKey.enc(state.otyp) }
 : { kind: 'appearance', appearance: objectSlot.enc(state.otyp) });
@@ -330,7 +330,7 @@ const endpoint = {
 const floatingEndpoint = {
     ...endpoint,
     enc: (branch, ctx) => branch.end1_floating ? { kind: 'unplaced' } : endpoint.enc(branch.end1, ctx),
-    dec: (wire, ctx, branch) => { branch.end1 = endpoint.dec(wire); branch.end1_floating = wire.kind === 'unplaced'; },
+    dec: (wire, ctx, branch) => { branch.end1_floating = wire.kind === 'unplaced'; branch.end1 = branch.end1_floating ? { dnum: 0, dlevel: 18 } : endpoint.dec(wire); },
 };
 export const BRANCH = fields({
     id: ["id", prefixedNumber('branch')],

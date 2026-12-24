@@ -4342,9 +4342,10 @@ export function adj_erinys(abuse) {
      * fresh pointers into mons[]; restored saves also copy the attack array. */
     const heads = [game.fmon, game.migrating_mons, game.mydogs,
                    game.youmonst, game.u?.usteed, game.u?.ustuck];
+    for (const snap of game.levelStore?.values() ?? [])
+        heads.push(snap.fmon);
     const seen = new Set();
-    const adjust = head => {
-        let adjusted = false;
+    for (const head of heads) {
         for (let mon = head; mon && !seen.has(mon); mon = mon.nmon) {
             seen.add(mon);
             const data = mon.data;
@@ -4352,15 +4353,8 @@ export function adj_erinys(abuse) {
             data.mflags1 = pm[6] >>> 0;
             data.mlevel = pm[1];
             data.mattk = mattk;
-            adjusted = true;
         }
-        return adjusted;
-    };
-    heads.forEach(adjust);
-    /* A stored level that changes is stored anew: js/state.js takes an entry
-     * that stays in game.levelStore to be unchanged. */
-    for (const [ledger, snap] of game.levelStore ?? [])
-        if (adjust(snap.fmon)) game.levelStore.set(ledger, { ...snap });
+    }
 }
 // adj_erinys mutates the species row and the individual attacks. The
 // attack array itself is shared by all the monsters of this species,

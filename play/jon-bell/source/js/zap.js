@@ -6276,13 +6276,7 @@ export async function dozap() {
         obj = g.gc_current_wand;
         g.gc_current_wand = 0;
         if (damage !== 0) {
-            if (!game.svk) game.svk = {};
-            if (!game.svk.killer)
-                game.svk.killer = { id: 0, format: 0, name: '', next: null };
-            game.svk.killer.name = selfZapCause;
-            game.svk.killer.format = NO_KILLER_PREFIX_ZAP;
-            await losehp(_zap_Maybe_Half_Phys(damage), game.svk.killer.name,
-                NO_KILLER_PREFIX_ZAP);
+            await losehp(_zap_Maybe_Half_Phys(damage), selfZapCause, NO_KILLER_PREFIX_ZAP);
         }
     }
     else {

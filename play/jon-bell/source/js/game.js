@@ -213,9 +213,11 @@ export class GameMap {
         return this.locations[x]?.[y] || null;
     }
 }
-// Snapshots share unchanged cells; restoring always writes into the live grid.
-// Weak keys let discarded maps and their last snapshot leave with the history.
-const capturedMaps = new WeakMap();
+// Snapshots share unchanged cells. A live map and its latest snapshot name each
+// other's grid here: a capture reuses the cells of the previous snapshot, and a
+// restore reuses the cells of the live map it replaces. Weak keys let discarded
+// maps and their last snapshot leave with the history.
+const counterpartGrids = new WeakMap();
 // Compile fixed property reads once, avoiding a dynamic lookup per field/cell.
 const sameLocation = Function('a', 'b', 'return b && ' + LOCATION_FIELDS
     .map(key => `a.${key} === b.${key}`).join(' && '));
@@ -223,29 +225,12 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
     const copy = { __proto__: GameMap.prototype, ...src };
     if (detached) return copy;
     copies.set(src, copy);
-    const locs = src.locations;
-    if (locs) {
-        const reuse = copies._reuseLocs;
-        const canReuse = reuse && reuse.length === locs.length && reuse[0]?.length === locs[0]?.length;
-        const previous = !copies._live && capturedMaps.get(src);
-        const out = canReuse ? reuse : Array(locs.length);
-        if (canReuse) copies._reuseLocs = null;
-        for (let x = 0; x < locs.length; x++) {
-            const col = locs[x], dst = canReuse ? out[x] : (out[x] = Array(col.length));
-            for (let y = 0; y < col.length; y++) {
-                if (canReuse) copyLocation(dst[y], col[y]);
-                else {
-                    const old = previous?.[x]?.[y];
-                    dst[y] = sameLocation(col[y], old) ? old : new Location(col[y]);
-                }
-            }
-        }
-        copy.locations = out;
-        // Restored maps seed their next capture from the immutable source.
-        if (canReuse || copies._live) capturedMaps.set(copy, locs);
-        else capturedMaps.set(src, out);
-    }
-    for (const k of Object.keys(copy))
-        if (k !== 'locations') copy[k] = copyOf(copy[k]);
+    const counterpart = counterpartGrids.get(src);
+    const locations = src.locations.map((column, x) => column.map((cell, y) => {
+        const reusable = counterpart?.[x][y];
+        return sameLocation(cell, reusable) ? reusable : new Location(cell);
+    }));
+    counterpartGrids.set(src, locations).set(copy, src.locations);
+    for (const k of Object.keys(copy)) copy[k] = k === 'locations' ? locations : copyOf(copy[k]);
     return copy;
 };

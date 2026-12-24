@@ -177,14 +177,8 @@ export function material(obj) {
 const LARGE_BOX = 214, CHEST = 215, BAG_OF_TRICKS = 220;
 const isNativeBox = (obj) => obj.otyp === LARGE_BOX || obj.otyp === CHEST;
 const isNativeContainer = (obj) => obj.otyp >= LARGE_BOX && obj.otyp <= BAG_OF_TRICKS;
-export function Is_box(obj) {
-    const moduleType = ext_obj(obj);
-    return moduleType ? moduleType.box : isNativeBox(obj);
-}
-export function Is_container(obj) {
-    const moduleType = ext_obj(obj);
-    return moduleType ? moduleType.box : isNativeContainer(obj);
-}
+export const Is_box = (obj) => ext_obj(obj)?.box ?? isNativeBox(obj);
+export const Is_container = (obj) => ext_obj(obj)?.box ?? isNativeContainer(obj);
 
 // Weight of one uneaten item before quantity, contents or special-case adjustments.
 export const unit_weight = (obj) => ext_obj(obj)?.weight ?? (OC_WEIGHT[obj.otyp | 0] | 0);
@@ -474,16 +468,7 @@ export const notices = () => loaded.flatMap((mod) => mod.notices ?? [])
 // Persistent Extension state (api.state.get and api.state.set in ext_api.js,
 // which also decides what a value may be).
 // The host creates each map before install. Livesnap replaces the installed
-// maps and Undo restores them with game.
-
-function replaceInstalledState(loaded, moduleState) {
-    for (const { id, version } of loaded) {
-        const saved = moduleState[id];
-        if ('schema_version' in saved && saved.schema_version !== version)
-            throw new TypeError(`extension ${id}: version ${saved.schema_version} != ${version}`);
-        game.ext.state[id] = cloneData(saved);
-    }
-}
+// maps (restore() below) and Undo restores them with game.
 
 // Reads and event payloads already contain data values.
 export function cloneData(v) {
@@ -560,7 +545,12 @@ export const reflections = () => (!loaded.length ? []
 // merging), and the active level's transient reflection overlays are rebuilt
 // directly from its `reflectionState` ([sx, sy, tx, ty] -> "tx,ty": [sx, sy]).
 export function restore(moduleState) {
-    replaceInstalledState(loaded, moduleState);
+    for (const { id, version } of loaded) {
+        const saved = moduleState[id];
+        if ('schema_version' in saved && saved.schema_version !== version)
+            throw new TypeError(`extension ${id}: version ${saved.schema_version} != ${version}`);
+        game.ext.state[id] = cloneData(saved);
+    }
     const targets = branch_state(here()?.reflectionState);
     game.ext.reflect = fromEntries((isArray(targets) ? targets : [])
         .map(([sx, sy, tx, ty]) => [`${tx},${ty}`, [sx, sy]]));

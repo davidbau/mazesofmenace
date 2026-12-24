@@ -314,7 +314,7 @@ export const HERO = fieldsWithCodec(int, {
     moneyAtStart: ["u.umoney0", int64],
     vaultTurns: "u.uinvault",
     sleepStartMove: ["u.usleep", int64],
-    sicknessKinds: ["u.usick_type", orderedSet(setBitKeys('sicknessKind'), '_livesnapSicknessOrder'), []],
+    sicknessKinds: ["u.usick_type", setBitKeys('sicknessKind'), []],
     graveAriseSpecies: ["u.ugrave_arise", species, null],
     lycanthropeSpecies: ["u.ulycn", species, null],
     confuseMonsterCharges: "u.umconf",

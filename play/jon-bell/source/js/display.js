@@ -3532,6 +3532,10 @@ export async function flash_glyph_at(x, y, glyph, repeatcount) {
         if (i & 1) {
             _show_remembered_glyph(x, y, background);
         } else {
+            if (glyph.cls === GLYPHCLS_MON && Number.isInteger(glyph.glyph))
+                _pendingMonGlyph = glyph.glyph;
+            if (glyph.cls === GLYPHCLS_OBJ && glyph.otyp === STATUE)
+                _pendingObjFemale = !!glyph.female;
             show_glyph_cell(x, y, glyph.ch, glyph.color, !!(glyph.decgfx ?? glyph.dec),
                             _glyph_attr(glyph), glyph.cls ?? GLYPHCLS_CMAP, !!glyph.isWarning,
                             glyph.otyp, glyph.corpsenm, glyph.ttyp, glyph.cmap, !!glyph.objpile, glyph.warningLevel);
@@ -5790,7 +5794,7 @@ function _map_paint_cache(level) {
 export function invalidate_map_row(y) {
     game._redrawClean = false;
     const cache = game.level && _MAP_PAINT_CACHE.get(game.level);
-    if (cache) { cache.versions[y]++; }
+    if (cache) cache.versions[y]++;
 }
 /** Semantic glyph identity retained with each immutable physical map cell. */
 export function displayed_glyph_descriptor(loc) {
@@ -5995,7 +5999,7 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
             }
             if (loc?.disp_capture_cell || loc?.disp_cls === GLYPHCLS_UNEXPLORED)
                 loc.disp_capture_cell = _EMPTY_CAPTURE_CELL;
-            if (game._epyxPhys) _writable_physical_cells().delete(key);
+            game._epyxPhys?.delete(y * COLNO + x);
             /* row_refresh prints this part of gbuf even without a flush. */
             if (loc) {
                 /* wintty.c:3926-3936 tty_print_glyph applies pet, female and
@@ -6024,7 +6028,7 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
                 loc.disp_flushed_cell = _fc;
                 loc.disp_flush_epoch = _flush_epoch;
                 if (_fc.ch !== ROGUE_HERO_CH && _needs_epyx_phys())
-                    _writable_physical_cells().set(key, _fc);
+                    (game._epyxPhys ??= new Map()).set(key, _fc);
                 /* While delay_flushing holds a cls()ed terminal blank (goto_level,
                  * do.c:1720-1841), row_refresh still prints gbuf onto the rows it
                  * covers (display.c:2172-2185): a hero killed by drag_down's
@@ -6078,19 +6082,13 @@ function _snapCellAt(x, y, trackEpyx = _needs_epyx_phys()) {
      * here previously, even when no control-byte hero has appeared. */
     return trackEpyx ? _track_physical_cell(x, y, cell) : cell;
 }
-// Undo can share the physical map until a write actually changes it.
-function _writable_physical_cells() {
-    const phys = game._epyxPhys;
-    if (!phys || phys[IMMUTABLE]) game._epyxPhys = new Map(phys);
-    return game._epyxPhys;
-}
 function _track_physical_cell(x, y, cell) {
     const phys = (game._epyxPhys ??= new Map());
     const key = y * COLNO + x;
     if (cell.ch === ROGUE_HERO_CH)
         return phys.get(key) ?? { ch: ' ', color: NO_COLOR, dec: false, attr: 0 };
     if (phys.get(key) !== cell) {
-        _writable_physical_cells().set(key, cell);
+        phys.set(key, cell);
         const row = _SERIALIZED_MAP_ROWS.get(game)?.[y];
         if (row) row.live = false;
     }
@@ -14483,7 +14481,7 @@ async function _flush_screen_body(mode, repaint = true) {
                  * incoming owner was drawn (skip sampled before more()); each
                  * later message either joins the buffer (:266-272) or
                  * replaces it, filing the old one (:280/:290). */
-                if (_rel > 0 && pageHasIncomingOwner) {
+                if (_rel > 0) {
                     const _js = remainderJoins || [];
                     let _buf = null;
                     for (let _i = 0; _i <= _js.length; _i++) {
@@ -17657,6 +17655,8 @@ function _boom_glyph_cell(glyph) {
  * show_glyph note): objects pass a resolved cell, zap/boom glyphs are numbers. */
 function _tmp_show(x, y, glyph) {
     if (glyph && typeof glyph === 'object' && glyph.ch !== undefined) {
+        if (glyph.cls === GLYPHCLS_MON && Number.isInteger(glyph.glyph))
+            _pendingMonGlyph = glyph.glyph;
         show_glyph_cell(x, y, glyph.ch, glyph.color, glyph.decgfx,
                         _glyph_attr(glyph), glyph.cls, !!glyph.isWarning, glyph.otyp,
                         glyph.corpsenm, glyph.ttyp, null, glyph.objpile, glyph.warningLevel);

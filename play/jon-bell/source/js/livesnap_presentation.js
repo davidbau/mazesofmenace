@@ -10,13 +10,15 @@ import { status_hilite_linestr_gather } from './botl.js';
 import { stateShared } from './state.js';
 import { custom_glyph_field, custom_glyph_overrides, purge_custom_entries } from './glyphs.js';
 
+function selectSymbolSet(name, slot) {
+    if (name) return Symbols.load_symset(name, slot);
+    Symbols.clear_symsetentry(slot, true);
+    (slot ? Symbols.init_rogue_symbols : Symbols.init_primary_symbols)();
+}
 const portableSymbolSet = slot => ({
     enc: state => state.gs.symset[slot].name ?? null,
     dec: (name, ctx, state) => {
-        if ((state.gs.symset[slot].name ?? null) !== name) {
-            if (name) Symbols.load_symset(name, slot);
-            else { Symbols.clear_symsetentry(slot, true); (slot ? Symbols.init_rogue_symbols : Symbols.init_primary_symbols)(); }
-        }
+        if ((state.gs.symset[slot].name ?? null) !== name) selectSymbolSet(name, slot);
         if (!slot) state._symsetLoaded = name;
     },
 });
@@ -38,10 +40,7 @@ const customGlyphOverrides = slot => ({
         }
         const names = new Set((rows ?? []).map(row => row.symbolSet));
         names.delete(name);
-        for (const symbolSet of [...names, name]) {
-            if (symbolSet) Symbols.load_symset(symbolSet, slot);
-            else { Symbols.clear_symsetentry(slot, true); (slot ? Symbols.init_rogue_symbols : Symbols.init_primary_symbols)(); }
-        }
+        for (const symbolSet of [...names, name]) selectSymbolSet(symbolSet, slot);
     },
 });
 const BOULDER_IDX = Symbols.SYM_OFFSETS.X + SYM_BOULDER, BOULDER_DEFAULT = 96;

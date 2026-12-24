@@ -256,6 +256,7 @@ export async function importPortableSave(record) {
     // and the later restoration of the private buffer.
     paintWithoutTerrainAnnouncements(() => restoreMapMemoryAndDrawnGlyphs(game.level, activePart.map,
         drawnGlyphs, { ...ctx, wallSet: wallSet(game.u.uz) }));
+    const heroCell = game.level.at(game.u.ux, game.u.uy), heroMemory = heroCell?.remembered_glyph;
     // Public object glyphs name the prototype; own saves retain module memory separately.
     for (const [part, cellIndex, id] of savedTty?.moduleMemory ?? []) {
         const level = part === currentLevel ? game.level : game.levelStore.get(idNum(part))?.level;
@@ -292,6 +293,8 @@ export async function importPortableSave(record) {
             delete game._pendingDeleted;
         }
         if (reflections) game.ext.reflect = structuredClone(reflections);
+        // An underwater redraw leaves vision pending; its look re-rolls a hallucinated memory here.
+        if (heroCell) heroCell.remembered_glyph = heroMemory;
         const pending = history.pendingMessage, len = game._msg_history.length, off = history.messageRecallOffset;
         const PREVMSG_OLDEST_BEYOND_RING = -2;
         if (off) assign(game, {
@@ -1138,7 +1141,14 @@ function validatePortableSettings(record, config, global, presentation, refuse) 
         presentation?.displayOptions?.menuColorRules])
         for (const { pattern } of rules ?? []) compileRulePattern(nativeText.dec(pattern));
     // FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
-    for (const { command } of flags?.commandBindings ?? []) {
+    const boundKeys = new Set();
+    for (const { key, command } of flags.commandBindings ?? []) {
+        const code = txt2key(key);
+        // Portable spellings can alias one byte (^J and <enter>, for example).
+        if (!/^(?:(?:M-)?(?:[ -~]|\^[!-~])|<(?:space|enter|esc|del)>)$/.test(key)
+            || !code || boundKeys.has(code))
+            refuse('invalid or duplicate command binding key');
+        boundKeys.add(code);
         if (command === 'nothing' || Commands.spkeys_binds.some(binding => binding.name === command)) continue;
         const match = /^([^()]+)(?:\((.+)\))?$/.exec(command);
         const entry = EXTCMDLIST.find(e => e.name === match?.[1] && !(e.flags & NH.INTERNALCMD));
@@ -1173,17 +1183,5 @@ function validatePortableSettings(record, config, global, presentation, refuse) 
     for (const { $ref } of global.ordering?.lightSources ?? []) {
         const m = /\/light:(\d+)$/.exec($ref);
         if (m && Number(m[1]) >= nextLight) refuse('nextLightSource not above live light');
-    }
-    const bindings = flags.commandBindings;
-    if (bindings?.length) {
-        const codes = new Set();
-        for (const { key } of bindings) {
-            const code = txt2key(key);
-            // Portable spellings can alias one byte (^J and <enter>, for example).
-            if (!/^(?:(?:M-)?(?:[ -~]|\^[!-~])|<(?:space|enter|esc|del)>)$/.test(key)
-                || !code || codes.has(code))
-                refuse('invalid or duplicate command binding key');
-            codes.add(code);
-        }
     }
 }
