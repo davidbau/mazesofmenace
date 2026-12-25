@@ -34,7 +34,7 @@ import { u_wipe_engr } from "./engrave.js";
  * declaration called only at runtime, so this cycle resolves. */
 import { stop_occupation, interrupt_multi } from "./allmain.js";
 import { nomul } from './hack.js';
-import { night, phase_of_the_moon, friday_13th } from './calendar.js';
+import { night } from './calendar.js';
 import { pooleffects_breathless, body_part, cmdq_clear } from "./cmd.js";
 import { check_leash } from './apply.js';
 import { obj_here } from './invent.js';
@@ -281,17 +281,7 @@ export async function fastforward_post_mklev(initrole = -1) {
      * (next_ident via fake objects), so with mention_map rndencode is deferred
      * to allmain.js newgame(), after that look-around. */
     game.context = game.context || {};
-    /* C ref: allmain.c:57-68 — moveloop_preamble's moon/Friday-13th plines run BEFORE
-     * rnd(9000)/rnd(30); a --More-- raised by one blocks ahead of both draws. */
-    const preambleMoonMsg = phase_of_the_moon() === 0 || phase_of_the_moon() === 4 || friday_13th();
-    if (game.a11y?.glyph_updates || game.flags?.mention_map || game.u?.uroleplay?.reroll || preambleMoonMsg
-        || game.flags?.legacy !== false) { /* com_pager("legacy") blocks on a key before the draws (allmain.c:911 vs 72) */
-        /* reroll: newgame()'s reroll_menu loop (allmain.c:820) also runs before
-         * moveloop_preamble, so rndencode follows the last reroll. */
-        game._ff_preamble_rng_deferred = true;
-    } else {
-        game.context.rndencode = rnd(9000); // allmain.c:72
-    }
+    game._ff_preamble_rng_deferred = true;
     /* C ref: allmain.c:849 moveloop_preamble — svc.context.tribute.enabled = TRUE.
      * Unconditionally enable 3.6 tribute so stock_room fires rnd(stockcount) for
      * the specialspot before the item-placement loop (C shknam.c:768-778). */

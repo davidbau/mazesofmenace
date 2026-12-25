@@ -5,6 +5,47 @@ import * as C from './livesnap_codecs.js';
 import { levelAt, arrival, MONSTER, restoreMonster } from './livesnap_monsters.js';
 import { NH, ext } from './runtime.js';
 
+function conditionWhen(appliesToType, codec) {
+    return { enc: (value, ctx, obj) => !!value && appliesToType(C.objectType(obj.otyp).conditionSemantics), dec: codec.dec };
+}
+// Hazard, damage and lock bits belong to condition only when the type
+// gives them that meaning. Otherwise they survive in unmodeledState.
+const condition = C.record({
+    primaryDamage: ["oeroded", C.int],
+    secondaryDamage: ["oeroded2", C.int],
+    damageProof: ["oerodeproof", C.flag],
+    rechargeCount: ["recharged", C.int],
+    onIce: ["", C.derived(obj => C.objectType(obj.otyp).conditionSemantics.recharge === 'on ice' && !!obj.recharged), false],
+    locked: ["olocked", conditionWhen(semantics => semantics.broken === 'broken lock', C.bool), false],
+    broken: ["obroken", conditionWhen(semantics => semantics.broken !== 'none', C.flag), false],
+    hazardActive: ["otrapped", conditionWhen(semantics => semantics.hazard !== 'none', C.flag), false],
+});
+
+const formerMonster = C.idOrNull('monster');
+// A glob uses oextra.omid for its billing weight; other objects store a historical monster id.
+const objectExtra = {
+    wireDefaults: { givenName: null, attachedMonster: null, associatedIdentity: null, billingWeight: null },
+    enc: (obj, ctx) => {
+        const extra = obj.oextra;
+        return {
+            givenName: C.optionalText.enc(extra?.oname),
+            attachedMonster: extra?.omonst ? C.encode(MONSTER, extra.omonst, ctx) : null,
+            associatedIdentity: obj.globby ? null : formerMonster.enc(extra?.omid),
+            billingWeight: obj.globby ? extra?.omid || null : null,
+        };
+    },
+    dec: (wire, ctx, obj) => {
+        const extra = {
+            oname: C.optionalText.dec(wire.givenName),
+            omonst: wire.attachedMonster ? restoreMonster(wire.attachedMonster, ctx) : undefined,
+            omid: obj.globby ? wire.billingWeight || undefined
+                : wire.associatedIdentity ? formerMonster.dec(wire.associatedIdentity) : undefined,
+        };
+        for (const [field, value] of Object.entries(extra))
+            if (value !== undefined) (obj.oextra ??= {})[field] = value;
+    },
+};
+
 export const OBJECT = C.fieldsOf(C.flag, {
     id: ["o_id", C.prefixed('object')],
     placement: ["", {
@@ -21,7 +62,7 @@ export const OBJECT = C.fieldsOf(C.flag, {
     propertiesMask: ["", C.constant('0')],
     nutritionRemaining: ["oeaten", C.int],
     timersAttached: ["timed", C.int],
-    condition: ["", C.record(objectConditionFields())],
+    condition: ["", condition],
     blessed: C.bool,
     cursed: C.bool,
     knownExact: "known",
@@ -41,7 +82,7 @@ export const OBJECT = C.fieldsOf(C.flag, {
     lossReason: ["how_lost", C.choice(C.vocabulary.objectLossReason.keys, [0, 5, 4, 3, 6, 2, 7, 1], 0)],
     nameSource: ["", C.derived(obj => obj.oextra?.oname == null ? 'none' : obj.oartifact ? 'artifact' : obj.ghostly ? 'bones' : 'player')],
     contents: ["cobj", C.objChain, []],
-    extra: ["", objectExtraCodec()],
+    extra: ["", objectExtra],
     extensions: ["", C.derived(obj => obj.otyp === SADDLE && obj.where !== NH.OBJ_MIGRATING && obj.corpsenm > 0
         ? { [SADDLE_HISTORY]: { formerCarrier: `monster:${obj.corpsenm}` } } : {}), {}],
     type: ["", C.derived(obj => C.moduleKey(ext.obj(obj)) ?? C.objectKey.enc(obj.otyp))],
@@ -75,9 +116,10 @@ export const object = {
 
 const PLACEMENT_KINDS = ['free', 'floor', 'contained', 'hero-inventory', 'monster-inventory', 'migrating',
     'buried', 'shop-bill', 'free', 'deleted'];
+const MIGR_NOBREAK = 1024, MIGR_NOSCATTER = 2048, MIGR_TO_SPECIES = 4096, MIGR_LEFTOVERS = 8192;
 const migrationFlags = C.bitFlags([
-    ['doNotBreak', NH.MIGR_NOBREAK], ['doNotScatter', NH.MIGR_NOSCATTER],
-    ['toSpecies', NH.MIGR_TO_SPECIES], ['leftovers', NH.MIGR_LEFTOVERS],
+    ['doNotBreak', MIGR_NOBREAK], ['doNotScatter', MIGR_NOSCATTER],
+    ['toSpecies', MIGR_TO_SPECIES], ['leftovers', MIGR_LEFTOVERS],
 ]);
 export const migrationTraits = C.bitNames('migrationTrait');
 const migrationLevels = [
@@ -88,17 +130,19 @@ const migrationLevels = [
 // spe, corpsenm and usecount for that object type.
 const SPINACH = 1;
 // Corpse and statue spe codes in registry order (male, female, neuter, unspecified).
-const gender = C.choice(C.vocabulary.gender.keys, [2, 1, 3, 0], 0);
+const CORPSTAT_RANDOM = 0, CORPSTAT_FEMALE = 1, CORPSTAT_MALE = 2, CORPSTAT_NEUTER = 3;
+const CORPSTAT_GENDER = 3, CORPSTAT_HISTORIC = 4;
+const gender = C.choice(C.vocabulary.gender.keys,
+    [CORPSTAT_MALE, CORPSTAT_FEMALE, CORPSTAT_NEUTER, CORPSTAT_RANDOM], 0);
 const corpseGender = ['gender', 'spe', {
-    enc: spe => gender.enc(spe & NH.CORPSTAT_GENDER),
+    enc: spe => gender.enc(spe & CORPSTAT_GENDER),
     dec: (wire, ctx, obj, spe) => spe | gender.dec(wire),
 }, 'unspecified'];
 const SPECIES_GENDER = [['species', 'corpsenm', C.monsterKey], corpseGender];
 const speIs = value => ({ wireDefault: false, enc: spe => spe === value, dec: (wire, ctx, obj) => wire ? value : obj.spe | 0 });
-const speEqualsOne = speIs(1);
 // Use the range minimum for a typed field outside 0..7. The comparison
 // in unmodeledState keeps the original spe, e.g. after a wizard wish.
-const speInRange0To7 = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: C.int.dec };
+const zeroOutside0To7 = { enc: spe => spe >= 0 && spe <= 7 ? spe : 0, dec: C.int.dec };
 const tinPreparation = C.vocabulary.tinPreparation;
 /** eat.c/objnam.c: spe 1 is spinach, a negative spe -(variety + 1), corpsenm the species. */
 const tin = {
@@ -115,24 +159,23 @@ const tin = {
         obj.spe = wire.tinContents === 'spinach' ? SPINACH : wire.preparation ? -tinPreparation.dec(wire.preparation) - 1 : 0;
     },
 };
-const speRow = (wire, codec = C.int, wireDefault) => [[wire, 'spe', codec, wireDefault]];
-const speEnum = (wire, keys) => speRow(wire, C.withFallback(C.choice(keys), keys[0]), keys[0]);
+const speEnum = (wire, keys) => [[wire, 'spe', C.withFallback(C.choice(keys), keys[0]), keys[0]]];
 const OBJECT_STATE_FIELDS = {
     'none': [],
     'tin': [],
-    'enchantment': speRow('enchantment', C.int, 0),
-    'charges': speRow('charges', C.int, 0),
+    'enchantment': [['enchantment', 'spe', C.int, 0]],
+    'charges': [['charges', 'spe', C.int, 0]],
     'corpse': SPECIES_GENDER,
     'figurine': SPECIES_GENDER,
-    'statue': [...SPECIES_GENDER, ['historic', 'spe', C.maskBit(NH.CORPSTAT_HISTORIC), false]],
-    'egg': [['species', 'corpsenm', C.species, null], ['laidByHero', 'spe', speEqualsOne], ['royalJellyUpgraded', 'spe', speIs(2)]],
-    'fruit': speRow('fruit', C.idOrNull('fruit')),
-    'candy wrapper': speRow('wrapper', C.withFallback(C.vocabulary.candyWrapper, 'Apollo')),
-    'towel': speRow('wetness', speInRange0To7, 0),
-    'candelabrum': speRow('attachedCandles', speInRange0To7, 0),
-    'stack variant': speRow('stackVariant', speInRange0To7, 0),
-    'magic lamp': speRow('djinniPresent', speEqualsOne),
-    'venom': speRow('createdByHero', speEqualsOne),
+    'statue': [...SPECIES_GENDER, ['historic', 'spe', C.maskBit(CORPSTAT_HISTORIC), false]],
+    'egg': [['species', 'corpsenm', C.species, null], ['laidByHero', 'spe', speIs(1)], ['royalJellyUpgraded', 'spe', speIs(2)]],
+    'fruit': [['fruit', 'spe', C.idOrNull('fruit')]],
+    'candy wrapper': [['wrapper', 'spe', C.withFallback(C.vocabulary.candyWrapper, 'Apollo')]],
+    'towel': [['wetness', 'spe', zeroOutside0To7, 0]],
+    'candelabrum': [['attachedCandles', 'spe', zeroOutside0To7, 0]],
+    'stack variant': [['stackVariant', 'spe', zeroOutside0To7, 0]],
+    'magic lamp': [['djinniPresent', 'spe', speIs(1)]],
+    'venom': [['createdByHero', 'spe', speIs(1)]],
     'special container': speEnum('specialContents', ["ordinary", "Schrodinger's cat", "royal coffers"]),
     'scare monster scroll': speEnum('pickupState', ["untouched", "picked up"]),
     'mail scroll': speEnum('provenance', ["normal", "bones or wish", "written"]),
@@ -143,15 +186,15 @@ const OBJECT_STATE_FIELDS = {
     'potion origin': [['fromSink', 'corpsenm', { enc: value => value === 1, dec: Number }, false]],
     'spellbook study': [['studyCount', 'usecount', C.int, 0]],
     'novel': [['novelIndex', 'corpsenm', C.int, 0], ['studyCount', 'usecount', C.int, 0]],
-    'light origin': speRow('transformedFromSpecialLight', { enc: spe => spe !== 1, dec: wire => wire ? 0 : 1 }, false),
+    'light origin': [['transformedFromSpecialLight', 'spe', { enc: spe => spe !== 1, dec: wire => wire ? 0 : 1 }, false]],
 };
 
-const migratingToSpecies = obj => obj.where === NH.OBJ_MIGRATING && (obj.owornmask & NH.MIGR_TO_SPECIES);
+const migratingToSpecies = obj => obj.where === NH.OBJ_MIGRATING && (obj.owornmask & MIGR_TO_SPECIES);
 function decodeTypeFields(wire, ctx, obj) {
     const { stateKind, key } = C.objectType(obj.otyp);
     const traits = migratingToSpecies(obj) ? obj.corpsenm : null;
     if (traits === null)
-        obj.corpsenm = obj.globby ? C.monsterKey.dec(key.slice(8))
+        obj.corpsenm = obj.globby ? C.monsterKey.dec(key.slice('glob of '.length))
             : ['boulder', 'loadstone'].includes(key) ? 0 : -1;
     if (stateKind === 'tin') tin.dec(wire, ctx, obj);
     else C.decode(OBJECT_STATE_FIELDS[stateKind], obj, wire, ctx);
@@ -175,11 +218,6 @@ function unmodeledState(obj, typedFields, condition, ctx) {
     if (obj.bypass) raw.bypass = 1;
     return raw;
 }
-function conditionWhen(appliesToType, codec) {
-    return { enc: (value, ctx, obj) => !!value && appliesToType(C.objectType(obj.otyp).conditionSemantics), dec: codec.dec };
-}
-
-const formerMonster = C.idOrNull('monster');
 const SADDLE = C.objectKey.dec('saddle');
 const onMap = obj => obj.where === NH.OBJ_FLOOR || obj.where === NH.OBJ_BURIED;
 const SADDLE_HISTORY = 'org.nethack.saddle-carrier-history';
@@ -198,8 +236,8 @@ function encodeObjectPlacement(obj, ctx) {
             return {
                 kind,
                 ...C.encode(migrationLevels, obj, ctx),
-                arrival: arrival.enc(obj.owornmask & (NH.MIGR_NOBREAK - 1)), ...migrationFlags.enc(obj.owornmask),
-                migrationTraits: obj.owornmask & NH.MIGR_TO_SPECIES ? migrationTraits.enc(obj.corpsenm) : [],
+                arrival: arrival.enc(obj.owornmask & (MIGR_NOBREAK - 1)), ...migrationFlags.enc(obj.owornmask),
+                migrationTraits: obj.owornmask & MIGR_TO_SPECIES ? migrationTraits.enc(obj.corpsenm) : [],
             };
         default: return { kind };
     }
@@ -215,42 +253,3 @@ function decodeObjectPlacement(wire, ctx, obj) {
     if (wire.toSpecies) obj.corpsenm = migrationTraits.dec(wire.migrationTraits);
 }
 
-// Hazard, damage and lock bits belong to condition only when the type
-// gives them that meaning. Otherwise they survive in unmodeledState.
-function objectConditionFields() {
-    return C.fields({
-        primaryDamage: ["oeroded", C.int],
-        secondaryDamage: ["oeroded2", C.int],
-        damageProof: ["oerodeproof", C.flag],
-        rechargeCount: ["recharged", C.int],
-        onIce: ["", C.derived(obj => C.objectType(obj.otyp).conditionSemantics.recharge === 'on ice' && !!obj.recharged), false],
-        locked: ["olocked", conditionWhen(semantics => semantics.broken === 'broken lock', C.bool), false],
-        broken: ["obroken", conditionWhen(semantics => semantics.broken !== 'none', C.flag), false],
-        hazardActive: ["otrapped", conditionWhen(semantics => semantics.hazard !== 'none', C.flag), false],
-    });
-}
-
-// A glob uses oextra.omid for its billing weight; other objects store a historical monster id.
-function objectExtraCodec() {
-    return {
-        wireDefaults: { givenName: null, attachedMonster: null, associatedIdentity: null, billingWeight: null },
-        enc: (obj, ctx) => {
-            const extra = obj.oextra;
-            return {
-                givenName: C.optionalText.enc(extra?.oname),
-                attachedMonster: extra?.omonst ? C.encode(MONSTER, extra.omonst, ctx) : null,
-                associatedIdentity: obj.globby ? null : formerMonster.enc(extra?.omid),
-                billingWeight: obj.globby ? extra?.omid || null : null,
-            };
-        },
-        dec: (wire, ctx, obj) => {
-            const oname = C.optionalText.dec(wire.givenName);
-            const omonst = wire.attachedMonster ? restoreMonster(wire.attachedMonster, ctx) : undefined;
-            const omid = obj.globby ? (wire.billingWeight || undefined)
-                : (wire.associatedIdentity ? formerMonster.dec(wire.associatedIdentity) : undefined);
-            if (oname !== undefined) (obj.oextra ??= {}).oname = oname;
-            if (omonst !== undefined) (obj.oextra ??= {}).omonst = omonst;
-            if (omid !== undefined) (obj.oextra ??= {}).omid = omid;
-        },
-    };
-}

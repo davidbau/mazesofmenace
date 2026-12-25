@@ -4,7 +4,6 @@ import * as Makemon from './makemon.js';
 import { minliquid } from './mon.js';
 import * as Cmd from './cmd.js';
 import { m_at } from './uhitm.js';
-import { OC_NAME } from './objnam.js';
 import { set_levltyp } from './mkmaze.js';
 import { _obstructed_stub as obstructed } from './lock.js';
 import { liquid_flow_ } from './dig.js';
@@ -28,19 +27,17 @@ const { assign, entries, hasOwn, fromEntries } = Object;
 export const checkType = (ok, msg) => {
     if (!ok) throw new TypeError(msg);
 };
-export const nativeText = (text, limit = Infinity) => Array.from(
-    new TextEncoder().encode(typeof text === 'string' ? text.slice(0, limit + 1) : text).subarray(0, limit),
-    byte => String.fromCharCode(byte)
-).join('');
+export const nativeText = text => Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join('');
 export const isMapPair = at => Array.isArray(at) && at.length === 2 && at.every(Number.isInteger) && NH.isok(...at);
-export const square = (x, y) => {
+export const checkSquare = (x, y) => {
     checkType(isMapPair([x, y]), `(${x}, ${y}) off map`);
     return game.level.at(x, y);
 };
 export const isWater = typ => typ === NH.POOL || typ === NH.MOAT;
 // Native glyphs and flags; unsupported glyphs retain nhl_getmap's fallback.
-const MAPCHR = fromEntries([...' |SHP}TLF+#{.'].map(ch => [check_mapchr(ch), ch]));
-const mapchr = typ => MAPCHR[typ] ?? (typ >= NH.HWALL && typ <= NH.DBWALL ? '-' : 'x');
+const MAPCHR_BY_TYP = fromEntries([...' |SHP}TLF+#{.\\KACIWZ'].map(ch => [check_mapchr(ch), ch]));
+const UNSUPPORTED_MAPCHR = 'x';
+const mapchr = typ => MAPCHR_BY_TYP[typ] ?? (typ >= NH.HWALL && typ <= NH.DBWALL ? '-' : UNSUPPORTED_MAPCHR);
 const TERRAIN_FLAGS = {
     [NH.DOOR]: { broken: NH.D_BROKEN, isopen: NH.D_ISOPEN, closed: NH.D_CLOSED, locked: NH.D_LOCKED, trapped: NH.D_TRAPPED },
     [NH.ALTAR]: { shrine: 8 },
@@ -62,12 +59,12 @@ const STRUCTURES = {
 };
 const PLAIN_DES_FUNCTIONS = 'door engraving exclusion feature ladder level_flags level_init levregion map non_diggable non_passwall region stair teleport_region terrain'.split(' ');
 
-function mapKind(table, kind) {
+function checkKind(table, kind) {
     checkType(typeof kind === 'string' && hasOwn(table, kind), `bad kind "${kind}"`);
     return table[kind];
 }
 
-function mapDescription(text, color, glyph) {
+function checkDescription(text, color, glyph) {
     checkType(ext.isString(/^[^\0\r\n]{1,160}$/)(text), 'bad text');
     checkType(glyph == null || (typeof glyph === 'string' && (/^[!-~]$/.test(glyph) || LOADSYMS.some(s => s.range === NH.SYM_PCHAR && s.name === glyph))), 'bad glyph');
     checkType(color == null || (typeof color === 'string' && colornames.some(c => c.name === color)), 'bad color');
@@ -77,7 +74,7 @@ function mapDescription(text, color, glyph) {
 export function buildMapApi() {
     const map = {
         getmap(x, y) {
-            const loc = square(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
+            const loc = checkSquare(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
             for (const [k, bit] of entries(TERRAIN_FLAGS[typ] ?? {})) flags[k] = !!(bits & bit);
             if (typ === NH.DOOR) flags.nodoor = bits === NH.D_NODOOR;
             const stair = (typ === NH.STAIRS || typ === NH.LADDER) && Makemon.stairway_at(x, y);
@@ -99,13 +96,13 @@ export function buildMapApi() {
             };
         },
         isLit(x, y) {
-            return !!square(x, y).lit || !!(game.viz_array[y][x] & NH.TEMP_LIT);
+            return !!checkSquare(x, y).lit || !!(game.viz_array[y][x] & NH.TEMP_LIT);
         },
         async setDescription(x, y, text, color, glyph) {
-            square(x, y);
+            checkSquare(x, y);
             checkType(text !== null || (color == null && glyph == null), 'bad clear');
             const all = (game.level.mapdesc ??= {}), key = mapdescKey(x, y);
-            const next = text === null ? undefined : mapDescription(text, color, glyph);
+            const next = text === null ? undefined : checkDescription(text, color, glyph);
             if (['text', 'glyph', 'color'].every(field => all[key]?.[field] === next?.[field])) return false;
             if (next) all[key] = next;
             else delete all[key];
@@ -113,8 +110,8 @@ export function buildMapApi() {
             return true;
         },
         async setStructure(x, y, kind) {
-            const loc = square(x, y);
-            const [typ, doormask] = mapKind(STRUCTURES, kind);
+            const loc = checkSquare(x, y);
+            const [typ, doormask] = checkKind(STRUCTURES, kind);
             const occupied = !!m_at(x, y) || !!game.level.levelObjects[x]?.[y];
             const here = NH.u_at(x, y);
             if (![...EDITABLE_TERRAIN, NH.SDOOR, NH.DOOR, NH.IRONBARS].includes(loc.typ)
@@ -130,8 +127,8 @@ export function buildMapApi() {
             return true;
         },
         async reveal(x1, y1, x2, y2) {
-            square(x1, y1);
-            square(x2, y2);
+            checkSquare(x1, y1);
+            checkSquare(x2, y2);
             checkType(x1 <= x2 && y1 <= y2, 'bad rect');
             premap_detect([x1, y1, x2, y2]);
             for (let x = x1; x <= x2; x++) {
@@ -141,7 +138,7 @@ export function buildMapApi() {
             }
         },
         async setTerrain(x, y, kind) {
-            const loc = square(x, y), typ = mapKind(TERRAIN, kind);
+            const loc = checkSquare(x, y), typ = checkKind(TERRAIN, kind);
             if (!EDITABLE_TERRAIN.includes(loc.typ) || loc.typ === typ) return false;
             setSquare(x, y, typ, 0, 0);
             game.vision_full_recalc = 1;
@@ -153,13 +150,13 @@ export function buildMapApi() {
             return true;
         },
         async canSee(x, y) {
-            square(x, y);
+            checkSquare(x, y);
             if (game.vision_full_recalc) await vision_recalc(0);
             return !!cansee(x, y);
         },
         async reflect(sourceX, sourceY, targetX, targetY) {
-            square(sourceX, sourceY);
-            square(targetX, targetY);
+            checkSquare(sourceX, sourceY);
+            checkSquare(targetX, targetY);
             game.ext.reflect[`${targetX},${targetY}`] = [sourceX, sourceY];
             const occupied = show_reflection(targetX, targetY, [sourceX, sourceY]);
             if (!occupied) native_newsym(targetX, targetY);
@@ -167,7 +164,7 @@ export function buildMapApi() {
         },
         permuteRectangles: permute_rectangles,
         async unreflect(targetX, targetY) {
-            square(targetX, targetY);
+            checkSquare(targetX, targetY);
             delete game.ext.reflect[`${targetX},${targetY}`];
             native_newsym(targetX, targetY);
             return true;
@@ -175,10 +172,10 @@ export function buildMapApi() {
     };
     const des = {
         ...fromEntries(PLAIN_DES_FUNCTIONS.map(name => [name, (...args) => designCall(name, ...args)])),
-        async object(spec) {
-            const customType = ext.types.objects[spec?.id];
+        async object(...args) {
+            const [spec] = args, customType = ext.types.objects[spec?.id ?? spec];
             const made = await stampType(customType,
-                () => designCall('object', withNativeId(spec, customType && OC_NAME[customType.like])));
+                () => designCall('object', ...withNativeId(args, customType?.likeName)));
             const view = made.obj && objectView(made.obj);
             try {
                 if (typeof spec?.contents === 'function') await spec.contents(view);
@@ -187,8 +184,8 @@ export function buildMapApi() {
             }
             return view;
         },
-        async monster(spec) {
-            const made = await designCall('monster', withNativeId(spec, monster_named(spec?.id)?.name));
+        async monster(...args) {
+            const [spec] = args, made = await designCall('monster', ...withNativeId(args, monster_named(spec?.id ?? spec)?.name));
             const view = made.mtmp && monsterView(made.mtmp);
             if (made.hasCustomInvent && typeof spec?.inventory === 'function') {
                 try {
@@ -199,10 +196,10 @@ export function buildMapApi() {
             }
             return view;
         },
-        async trap(spec) {
-            const building = inBuilder(), at = spec?.coord ?? [spec?.x, spec?.y];
+        async trap(spec, ...xy) {
+            const building = inBuilder(), at = typeof spec === 'string' ? xy.flat() : spec?.coord ?? [spec?.x, spec?.y];
             const before = !building && !isMapPair(at) && new Map(listNodes(game.ftrap, 'ntrap').map(t => [t, t.vl]));
-            await designCall('trap', spec);
+            await designCall('trap', ...(spec === undefined ? [] : [spec, ...xy]));
             if (!building) {
                 if (!before) {
                     newsym(...at);
@@ -216,10 +213,10 @@ export function buildMapApi() {
         map_description({ x, y, text, glyph, color }) {
             x += inBuilder() ? game.gx.xstart : 0;
             y += inBuilder() ? game.gy.ystart : 0;
-            square(x, y);
+            checkSquare(x, y);
             const key = mapdescKey(x, y);
             if ((game.level.mapdesc ??= {})[key]) throw new Error(`map_description: ${key} exists`);
-            game.level.mapdesc[key] = mapDescription(text, color, glyph);
+            game.level.mapdesc[key] = checkDescription(text, color, glyph);
         },
     };
     const selection = {
@@ -295,7 +292,9 @@ function beginRuntimeDesign(createCoder = true) {
 async function designCall(name, ...args) {
     const restore = beginRuntimeDesign();
     try {
-        const result = await SPLEV[`lspo_${name}`](...args.map(designValue));
+        let result = SPLEV[`lspo_${name}`](...args.map(designValue));
+        // A synchronous builder closes its coder before the next un-awaited call.
+        if (result?.then) result = await result;
         if (name === 'region' && result?.needsContentsCall) {
             const r = result.troom;
             try {
@@ -319,4 +318,5 @@ async function designCall(name, ...args) {
     }
 }
 
-const withNativeId = (spec, name) => (name === undefined ? spec : { ...spec, id: name });
+const withNativeId = (args, name) => (name === undefined ? args
+    : [typeof args[0] === 'string' ? name : { ...args[0], id: name }, ...args.slice(1)]);

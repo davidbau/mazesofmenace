@@ -4112,7 +4112,7 @@ function flip_visuals(flp, minx, miny, maxx, maxy) {
                     || rgcls === GLYPHCLS_ENGR)) {
                 const tg = terrain_glyph(lev, x, y);
                 lev.remembered_glyph = { ch: tg.ch, color: tg.color,
-                                         decgfx: tg.dec, cls: GLYPHCLS_CMAP, wallSymbol: tg.wallSymbol };
+                                         decgfx: tg.dec, cls: GLYPHCLS_CMAP, cmap: tg.cmap, wallSymbol: tg.wallSymbol };
             }
         }
     }

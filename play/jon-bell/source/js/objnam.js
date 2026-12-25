@@ -3805,7 +3805,7 @@ export function obj_is_pname(obj) {
     if (!game.program_state.gameover && !game.iflags.override_ID) {
         /* an extension's `identified` artifact needs neither its curse status nor its lock known */
         if (not_fully_identified(!ext.artifact(obj)?.identified ? obj
-            : { ...obj, bknown: 1, lknown: ext.isBox(obj) ? 1 : obj.lknown }))
+            : { ...obj, bknown: 1, lknown: ext.Is_box(obj) ? 1 : obj.lknown }))
             return false;
     }
     return true;
@@ -4061,8 +4061,8 @@ export function not_fully_identified(otmp) {
     if (!otmp.known || !otmp.dknown || (!otmp.bknown && otyp !== SCR_MAIL_OTYP) || !nn)
         return true;
     /* C: (!cknown && (Is_container || STATUE)) || (!lknown && Is_box) */
-    if ((!otmp.cknown && (ext.isContainer(otmp) || otyp === STATUE))
-        || (!otmp.lknown && ext.isBox(otmp)))
+    if ((!otmp.cknown && (ext.Is_container(otmp) || otyp === STATUE))
+        || (!otmp.lknown && ext.Is_box(otmp)))
         return true;
     /* C invent.c: oartifact && undiscovered_artifact(oartifact) (artifact.c:1131);
      * game.artidisco is the discovery list (js/cmd.js discover_artifact). */
@@ -4821,7 +4821,7 @@ async function doname_base(obj, doname_flags) {
     if (cknown
         && ((otyp === BAG_OF_TRICKS || otyp === HORN_OF_PLENTY)
             ? ((obj.spe | 0) === 0 && !known)
-            : ((ext.isContainer(obj) || otyp === STATUE) && !has_contents && ext.obj(obj)?.holds !== false)))
+            : ((ext.Is_container(obj) || otyp === STATUE) && !has_contents && ext.obj(obj)?.holds !== false)))
         prefix += 'empty ';
 
     /* C:1321-1348 — the BUC word. */

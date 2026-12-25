@@ -11,14 +11,14 @@ import {
 import { GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME } from './livesnap_options.js';
 import { COMMAND_CONTEXT, resumableCommandWork } from './livesnap_command_context.js';
 import { DISPLAY_OPTIONS, MAP_WINDOW, symbolNames } from './livesnap_presentation.js';
-import { MODULES, COLUMN_DEFAULTS, bundleDefaults } from './livesnap_defaults.js';
+import { MODULES, allDefaultColumnsPresentInImport, bundleDefaults, columnDefault } from './livesnap_defaults.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
 import * as Tty from './livesnap_tty.js';
 import { spkeys_binds } from './cmd.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import { txt2key } from './options.js';
 import { regcomp } from './posixregex.js';
-import { NH, game, ext, types, idsOf as ids } from './runtime.js';
+import { NH, game, listNodes, ext, types, idsOf as ids } from './runtime.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
 import { PM_MONK } from './pm.generated.js';
@@ -41,7 +41,7 @@ import * as Worm from './worm.js';
 import * as Region from './region.js';
 import * as Objects from './o_init.js';
 
-const { encode, decode, members, int64, nativeText, mapEntries, idNum } = C;
+const { encode, decode, int64, nativeText, mapEntries, idNum } = C;
 // A settled command boundary becomes a portable bundle; Undo remains owned by the session.
 const RULESET = C.registry.ruleset;
 const SESSION_FORMAT = 'mazes-phase2-session-3';
@@ -88,9 +88,10 @@ export function exportPortableSave(config, topline) {
     return record;
 }
 
+const refuse = why => { throw new Error(`livesnap: ${why}`); };
+
 // Preflight runs before the adapter closes the current session.
 export function validatePortableSaveBeforeSessionClose(record, config) {
-    const refuse = why => { throw new Error(`livesnap: ${why}`); };
     if (record?.format !== SESSION_FORMAT) refuse(`not a ${SESSION_FORMAT} record`);
     const { global, presentation } = record.game?.parts ?? {};
     const ruleset = record.game?.manifest?.ruleset;
@@ -98,13 +99,23 @@ export function validatePortableSaveBeforeSessionClose(record, config) {
         || !['5.0.0', '5.0.1'].includes(ruleset.version)) refuse('unsupported ruleset');
     const levelParts = [record.game.manifest.currentLevel, ...(record.game.manifest.levels ?? []).map(level => level.part?.partId)];
     for (const partId of levelParts) if (!record.game.parts[partId]) refuse(`level part ${partId} is missing`);
-    validatePortableWornMasks(record.game.parts, refuse);
+    validatePortableWornMasks(record.game.parts);
+    for (const id of global.ordering?.billObjects ?? []) {
+        const shopkeeper = entityAt(record.game.parts, global.entities.objects[id]?.placement.shopkeeper);
+        if (!shopkeeper?.extra.shopkeeper) refuse(`bill object ${id} has no shopkeeper`);
+    }
     if (global.rng?.boundaryReseeding) refuse('boundary reseeding is not supported');
-    validatePortableSettings(record, config, global, presentation, refuse);
+    const flags = global.gameplayFlags;
+    validateRulesAndSymbols(flags, presentation?.displayOptions ?? {});
+    validateCommandBindings(flags.commandBindings ?? []);
+    validateCommandAutocompletions(flags.commandAutocompletions ?? []);
+    validateLaunchConfig(record, config);
+    validateModules(record.config?.jsModules, global.extensions?.[MODULES], config?.jsModules ?? []);
+    validateLightSourceIds(global);
 }
 
 const withLaunchDefaults = config => ({ ...config, tzOffset: config?.tzOffset ?? 0, nethackrc: config?.nethackrc ?? '' });
-function validateLaunchConfig(record, config, refuse) {
+function validateLaunchConfig(record, config) {
     const launchConfig = withLaunchDefaults(config), savedConfig = withLaunchDefaults(record.config);
     for (const key of CONFIG_KEYS) if (savedConfig[key] !== launchConfig[key]) refuse(`launch setting ${key} differs from the record`);
 }
@@ -127,7 +138,7 @@ export async function importPortableSave(record) {
     // Check the identity fields in launch order, regardless of JSON property order.
     if (saved.length !== loaded.length || saved.some((mod, i) =>
         keys(loaded[i]).some(key => mod[key] !== loaded[i][key])))
-        throw new Error('livesnap: saved module identity or order differs');
+        refuse('saved module identity or order differs');
     const ctx = importContext(global);
 
     // Restore global state and fill shared entity shells before relinking levels.
@@ -146,8 +157,6 @@ export async function importPortableSave(record) {
     // to preserve any post-polymorph sex-change name.
     role_init();   // restore.c rebuilds the role/race and borrowed pantheon from the saved flags
     game.pl_character = global.player.characterCode;
-    const wiz = savedTty?.wizardOptions;
-    if (wiz) assign(iflags, { debug_hunger: wiz.noHunger, debug_mongen: wiz.noMonsterGeneration });
     // zap.c makewish defers only after getlin reports a gone terminal.
     if (game.context.resume_wish) iflags.term_gone = 1;
     adj_erinys(u.ualign.abuse);
@@ -204,7 +213,7 @@ export async function importPortableSave(record) {
     if (activePart.waterLevel) waterLevel.dec(activePart.waterLevel);
     Worm.worms_rest_snapshot(view.worms);
     Region.regions_rest_snapshot(view.regions, 0, true);
-    const activeMons = members(game.fmon, 'nmon');
+    const activeMons = listNodes(game.fmon, 'nmon');
     for (const mon of activeMons) if (levelWorm(mon)) await Worm.place_wsegs(mon, null);
     iflags.purge_monsters = activeMons.filter(m => (m.mstate & NH.MON_DETACH) && m.mhp <= 0).length;
     game.pending_terrain_effects = activeMons.reduce((mask, m) => mask | (m.mstate & (NH.nonflyer_vs_liquid | NH.candrown_vs_liquid)), 0);
@@ -216,7 +225,8 @@ export async function importPortableSave(record) {
     // Restore Lua callbacks and presentation options before redrawing.
     // 11.5: each registered callback is the tutorial's one Lua function for that event (dat/nhlib.lua)
     const script = global.scriptState.data;
-    game.nhcore_call_available[NH.NHCORE_ENTER_TUTORIAL] = script.tutorialTransitionAvailable;
+    game.nhcore_call_available[NH.NHCORE_ENTER_TUTORIAL] = game.nhcore_call_available[NH.NHCORE_LEAVE_TUTORIAL]
+        = script.tutorialTransitionAvailable;
     for (const [i, [name, , luaFunction]] of TUTORIAL_LUA_CALLBACKS.entries()) {
         const enabled = !!script.callbacks[name].length;
         if (!!game.nhcb_counts[i] !== enabled) await Lua.nhl_callback(Lua.nhcb_name[i], luaFunction, !enabled);
@@ -298,7 +308,8 @@ export async function importPortableSave(record) {
             _prevmsg_history_length: len, _prevmsg_combo: off,
             _prevmsg_emptyTopl: !pending, _prevmsg_cycleEmpty: !pending, _prevmsg_emptyLen: len,
         });
-        restorePrngStreams(global.rng);
+        game.coreCtx = restoreIsaac64Stream(global.rng.core);
+        game.dispCtx = restoreIsaac64Stream(global.rng.display);
         if (savedTty) return Tty.restorePrivateTty(structuredClone(savedTty), history, len, ctx);
 
         // Portable-only import keeps the redraw. It populated just one
@@ -316,11 +327,6 @@ function exportPortablePrngStreams() {
     };
 }
 
-function restorePrngStreams(streams) {
-    game.coreCtx = restoreIsaac64Stream(streams.core);
-    game.dispCtx = restoreIsaac64Stream(streams.display);
-}
-
 /** Make newgame() build the record's character without asking anything. */
 export function prepareSavedCharacterWithoutPrompts(record) {
     const { player } = record.game.parts.global;
@@ -329,8 +335,8 @@ export function prepareSavedCharacterWithoutPrompts(record) {
     if (String(nativeText.enc(game.plname)) !== player.name) game.plname = nativeText.dec(player.name);
     game.flags.initalign = C.enums.alignment.findIndex(e => e.key === player.alignment);
     game.tutorial_set_in_config = true;
-    const enabledIds = new Set(ids(record.config.jsModules ?? []));
-    game.ext.enabled = ext.list().filter(module => enabledIds.has(module.id)).map(module => module.id);
+    const savedIds = ids(record.config.jsModules ?? []);
+    game.ext.enabled = ids(ext.list()).filter(id => savedIds.includes(id));
 }
 
 const pileChain = C.chain('object', 'nexthere');
@@ -373,7 +379,7 @@ function collectActiveAndStoredLevels(current) {
     views.set(current, {
         ...C.pick(game, LEVEL_PIECES), omoves: game.moves, track: game._track, engravings: _engr_map,
         worms: Worm.worms_save_snapshot(), regions: { ...Region.regions_save_snapshot(), current: true },
-        timers: members(game.gt?.timer_base), light_sources: members(light_chain()),
+        timers: listNodes(game.gt?.timer_base), light_sources: listNodes(light_chain()),
     });
     if (!game._livesnapLevelOrder) return views;
     game._livesnapLevelOrder = [...new Set([...game._livesnapLevelOrder, ...views.keys()])].filter(l => views.has(l));
@@ -394,9 +400,6 @@ function ownedEntities(ctx) {
 const partLights = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
 
 const LEVEL_FIRST_X = 0;
-const MAP_CELL_COUNT = NH.COLNO * NH.ROWNO;
-
-const columnDefault = (field, group = 'mapColumns') => COLUMN_DEFAULTS[group][field];
 
 // A column covers the entire map (80 × 21 cells), one value per y * width + x.
 // Compress whole columns only. Default cells inside a present column stay.
@@ -404,7 +407,7 @@ const columnDefault = (field, group = 'mapColumns') => COLUMN_DEFAULTS[group][fi
 // decomposed fields have no independent source. Empty object and
 // objectColor columns both use null, even for a colored remembered glyph.
 function compressMapColumns(level, ctx) {
-    const mapColumn = value => Array(MAP_CELL_COUNT).fill(value);
+    const mapColumn = value => Array(NH.COLNO * NH.ROWNO).fill(value);
     const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
     C.forEachCell(level.locations, LEVEL_FIRST_X, (loc, cellIndex) => {
         const cell = mapCell.enc(loc);
@@ -423,15 +426,15 @@ function compressMapColumns(level, ctx) {
         return column.some(value => value !== defaultValue);
     }
     const columns = fromEntries(entries(allColumns).filter(([f, col]) => hasNonDefaultCell(f, col)));
-    // Keep supplied constant-column shape while deriving values from live cells.
-    const supplied = level._livesnapConstantColumns;
-    for (const f of supplied?.columns ?? []) columns[f] ??= mapColumn(columnDefault(f));
+    // Export these columns again even while every live cell holds the default.
+    const presentInImport = level._livesnapDefaultColumnsPresentInImport;
+    for (const f of presentInImport?.columns ?? []) columns[f] ??= mapColumn(columnDefault(f));
     return {
         width: NH.COLNO, height: NH.ROWNO, cellOrder: 'row-major-yx', columns,
         memory: {
-            ...mapEntries((supplied?.memory ?? []).filter(f => f !== 'rememberedGlyph'),
+            ...mapEntries((presentInImport?.memory ?? []).filter(f => f !== 'rememberedGlyph'),
                 f => [f, mapColumn(columnDefault(f, 'cellMemoryColumns'))]),
-            ...(rememberedGlyph.some(s => s.kind !== 'unexplored') || supplied?.memory.includes('rememberedGlyph')) && { rememberedGlyph },
+            ...(rememberedGlyph.some(s => s.kind !== 'unexplored') || presentInImport?.memory.includes('rememberedGlyph')) && { rememberedGlyph },
             ...hasNonDefaultCell('terrain', lastSeenTerrain) && { lastSeenTerrain },
         },
     };
@@ -459,15 +462,15 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
     ctx.roomIds = new Map(rooms.map((record, i) => [record, `room:${i < level.nroom ? i : NH.SUBROOM_BASE + i - level.nroom}`]));
     const roomRecords = rooms.map(record => ({ id: ctx.roomIds.get(record), ...levelRoom.enc(record, ctx) }));
     const stairs = stairChain.enc(view.stairs, ctx);
-    const traps = members(view.ftrap, 'ntrap').map(t => encode(TRAP, t, ctx));
+    const traps = listNodes(view.ftrap, 'ntrap').map(t => encode(TRAP, t, ctx));
     // the port's engraving table is in creation order; C's chain has the newest first
     const engravings = [...view.engravings ?? []].reverse().map(([positionKey, engr]) => {
         const [engr_x, engr_y] = positionKey.split(',').map(Number);
         return encode(ENGRAVING, { ...engr, engr_x, engr_y }, ctx);
     });
     const worms = (view.worms?.wtails ?? []).flatMap((tail, n) => tail ? [{
-        id: `worm:${n}`, monster: C.monsterRef.enc(members(view.fmon, 'nmon').find(m => levelWorm(m) === n), ctx),
-        segments: members(tail, 'nseg').map(seg => [seg.wx, seg.wy]), nextGrowthMove: int64.enc(view.worms.wgrowtime[n]),
+        id: `worm:${n}`, monster: C.monsterRef.enc(listNodes(view.fmon, 'nmon').find(m => levelWorm(m) === n), ctx),
+        segments: listNodes(tail, 'nseg').map(seg => [seg.wx, seg.wy]), nextGrowthMove: int64.enc(view.worms.wgrowtime[n]),
     }] : []);
     const live = view.regions?.regions?.slice(0, view.regions.n_regions) ?? [];
     const regions = live.map((reg, i) => ({ id: `region:${i + 1}`,
@@ -534,7 +537,7 @@ function modulesExtension() {
 
 // ── 11 dungeon, knowledge, progress, overlays ──────────────────────────────
 /** The port keeps a level's #annotate text in game._level_custom["dnum:dlevel"] (dungeon.js). */
-const annotationKey = ledger => values(C.ledgerLevel(ledger)).join(':');
+const levelKey = ({ dnum, dlevel }) => `${dnum}:${dlevel}`;
 const THEME_ALIGNMENTS = { law: 'lawful', neutral: 'neutral', chaos: 'chaotic' };
 function exportDungeonState(ctx) {
     const branches = game._dungeon_branches.map(right => encode(BRANCH, right, ctx));
@@ -560,7 +563,7 @@ function exportDungeonState(ctx) {
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: levelAddress.enc(C.ledgerLevel(ledger), ctx),
             visited: !!(game.level_info?.[ledger]?.flags & NH.VISITED), partExists: ctx.views.has(ledger),
-            annotation: C.optionalText.enc(game._level_custom?.[annotationKey(ledger)]),
+            annotation: C.optionalText.enc(game._level_custom?.[levelKey(C.ledgerLevel(ledger))]),
         }]),
         ...encode(DUNGEON_NUMBERS, game, ctx), levelAnchors: encode(LEVEL_ANCHORS, game, ctx),
         planeBubbleTraversal: bubbles_up() ? 'forward' : 'reverse',
@@ -574,7 +577,7 @@ const OVERVIEW_FLAGS = LEVEL_MEMORY_FLAGS.filter(([, flag]) => flag !== 'oracle'
     .map(([, flag]) => [flag, '_level_' + (tableNames[flag] ?? flag)]);
 function overviewEntry(seen, ctx) {
     const ledger = ledger_no(seen);
-    const key = `${seen.dnum}:${seen.dlevel}`, feat = game._mapseen_features?.[key] ?? seen.feat ?? {};
+    const key = levelKey(seen), feat = game._mapseen_features?.[key] ?? seen.feat ?? {};
     const flags = { ...seen.flags, oracle: feat.oracle };
     for (const [flag, table] of OVERVIEW_FLAGS)
         flags[flag] = game[table]?.[key] ?? seen.flags?.[flag];
@@ -636,7 +639,7 @@ function exportTutorialState(ctx) {
     const gg = game.gg;
     let suspension = null;
     if (gg.gmst_stored) {
-        const parked = suspendedRealGame(), inv = members(parked.invent, 'nobj');
+        const parked = suspendedRealGame(), inv = listNodes(parked.invent, 'nobj');
         const isEmbeddedSkin = o => (o.owornmask & (NH.W_ARM | NH.I_SPECIAL)) === (NH.W_ARM | NH.I_SPECIAL);
         parked.u.uskin = inv.find(isEmbeddedSkin) ?? null;
         for (const [mask, slot] of worn)
@@ -753,18 +756,17 @@ function exportGlobalDocument(ctx) {
 // inventories. Inventory, tutorial and transit chains belong to global.
 // Used-up bill objects are also global, but their shopkeepers belong to
 // levels. Assign every owner before encoding any cross-part references.
-const defaultGameId = (seed, datetime) => `game:${seed}:${datetime}`;
 function exportContext(config, current) {
     const owners = new Map();
     const ctx = {
         game, part: 'global', owners, moduleMemory: [],
-        gameId: game._livesnapGameId ?? defaultGameId(config.seed, config.datetime),
+        gameId: game._livesnapGameId ?? `game:${config.seed}:${config.datetime}`,
     };
     const views = ctx.views = collectActiveAndStoredLevels(current);
     // Both chains own objects. Recurse through contents or a monster's
     // inventory immediately so the registry retains depth-first order.
     function own(part, head, next = 'nobj') {
-        for (const entity of members(head, next)) {
+        for (const entity of listNodes(head, next)) {
             owners.set(entity, part);
             own(part, next === 'nmon' ? entity.minvent : entity.cobj);
         }
@@ -773,7 +775,7 @@ function exportContext(config, current) {
     // During the tutorial gmst_invent orders the suspended real hero's free objects.
     for (const head of [game.invent, game.gg.gmst_invent, game.migrating_objs]) own('global', head);
     for (const head of [game.migrating_mons, game.mydogs]) own('global', head, 'nmon');
-    ctx.following = new Set(members(game.mydogs, 'nmon'));
+    ctx.following = new Set(listNodes(game.mydogs, 'nmon'));
     for (const [ledger, view] of views) {
         const part = `level:${ledger}`;
         own(part, view.fmon, 'nmon');
@@ -800,7 +802,8 @@ function exportContext(config, current) {
     ctx.timerLevels = new Map(batches.flatMap(([ledger, view]) =>
         (view.timers ?? []).map(timer => [timer, `level:${ledger}`])));
     ctx.timers = [...ctx.timerLevels.keys()].map(t => encode(TIMER, t, ctx));
-    ctx.lights = batches.flatMap(([, view]) => view.light_sources ?? []).map(light => {
+    const isLiveLight = ({ id }) => owners.has(id.a_obj ?? id.a_monst) || id.a_monst === game.youmonst;
+    ctx.lights = batches.flatMap(([, view]) => view.light_sources ?? []).filter(isLiveLight).map(light => {
         const part = owners.get(light.id.a_obj ?? light.id.a_monst) ?? 'global';
         return { part, record: lightSource.enc(light, { ...ctx, part }) };
     });
@@ -814,15 +817,20 @@ function exportContext(config, current) {
 // importPortableSave() after it; the adapter then enters the game loop, which stops
 // at the command prompt the record was taken at.
 
+/** The entity a $ref in `part` names, or undefined. */
+function entityAt(parts, ref, part = 'global') {
+    const [kind, id] = ref?.$ref.split('/').slice(-2) ?? [];
+    return parts[C.refPart(ref, part)]?.entities[kind]?.[id];
+}
+
 /** FIELDS.md 1984-1997: equipment references and worn masks have one authority. */
-function validatePortableWornMasks(parts, refuse) {
+function validatePortableWornMasks(parts) {
     const rules = C.registry.bitsets, flags = new Map(rules.objectWornMask.flags.map(f => [f.key, BigInt(f.value)]));
     const bits = names => names.reduce((m, name) => m | flags.get(name), 0n);
     const mask = object => BigInt(object?.wornMask ?? 0);
-    const objectAt = (ref, part) => parts[C.refPart(ref, part)]?.entities?.objects?.[ref?.$ref?.split('/').at(-1)];
     const checkSlots = (slots, definitions, inventory, part) => {
         for (const [slot, names] of entries(definitions)) {
-            const required = bits(names), object = objectAt(slots?.[slot], part);
+            const required = bits(names), object = entityAt(parts, slots?.[slot], part);
             if (slots?.[slot] && (!object || (mask(object) & required) !== required)) refuse(`invalid worn slot ${slot}`);
             for (const other of inventory) {
                 if (slot === 'armor' && (mask(other) & flags.get('embedded skin'))) continue;
@@ -870,19 +878,15 @@ function restoreDungeonMetadata(ctx) {
     const { dungeon, knowledge } = ctx.global;
     // Each dungeon tracks whether its themes are loaded. The first
     // loaded dungeon supplies the alignment order shared by all of them.
-    const loaded = {};
-    let themed;
+    let themedAlignments;
+    game._luathemes_loaded = {};
     game.dungeons.forEach((rec, dnum) => {
         const saved = dungeon.dungeons[C.dungeonName(dnum)];
         decode(DUNGEON, rec, saved, ctx);
-        const order = saved.themedRoomsAlignmentOrder;
-        if (order) {
-            loaded[dnum] = true;
-            themed ??= order;
-        }
+        if (saved.themedRoomsAlignmentOrder) game._luathemes_loaded[dnum] = true;
+        themedAlignments ??= saved.themedRoomsAlignmentOrder;
     });
-    game._luathemes_loaded = loaded;
-    if (themed) game._themedAlign = themed.map(n => keys(THEME_ALIGNMENTS).find(lua => THEME_ALIGNMENTS[lua] === n));
+    if (themedAlignments) game._themedAlign = themedAlignments.map(n => keys(THEME_ALIGNMENTS).find(lua => THEME_ALIGNMENTS[lua] === n));
     game._dungeon_branches = dungeon.branchOrder.map(id => decode(BRANCH, {}, dungeon.branches[id], ctx));
     game._livesnapBranchKeys = keys(dungeon.branches);
     game._livesnapBranchTraversal = dungeon.branchOrder.join();
@@ -900,14 +904,13 @@ function restoreDungeonMetadata(ctx) {
     game._mapseen_entries = values(knowledge.levelOverview).map(mem => {
         const seen = decode(LEVEL_MEMORY, { feat: {}, flags: {} }, mem, ctx);
         if (seen.br) seen.br = game._dungeon_branches.find(entry => entry.id === seen.br.id);
-        const key = `${seen.lev.dnum}:${seen.lev.dlevel}`;
-        const { oracle, castle, castletune, ludios } = seen.flags;
-        game._mapseen_features[key] = { ...seen.feat, oracle, castle, castletune, ludios };
+        const key = levelKey(seen.lev);
+        game._mapseen_features[key] = { ...seen.feat, ...C.pick(seen.flags, ['oracle', 'castle', 'castletune', 'ludios']) };
         game._level_msrooms[key] = seen.msrooms;
         for (const [flag, table] of OVERVIEW_FLAGS) game[table][key] = seen.flags[flag];
         return assign(seen, seen.lev);
     });
-    game._level_custom = mapEntries(genLevels.filter(l => l.annotation != null), l => [annotationKey(l.address.ledger), nativeText.dec(l.annotation)]);
+    game._level_custom = mapEntries(genLevels.filter(l => l.annotation != null), l => [levelKey(C.ledgerLevel(l.address.ledger)), nativeText.dec(l.annotation)]);
 }
 
 function restoreEntityRecords(part, ctx, parts) {
@@ -949,7 +952,7 @@ function importWorms(part) {
 // in that chain without occupying a map square.
 function restoreMonsterOccupancy(fmon) {
     const grid = new Map();
-    for (const mon of members(fmon, 'nmon')) {
+    for (const mon of listNodes(fmon, 'nmon')) {
         if (mon === game.u.usteed || mon.mstate & (NH.MON_LIMBO | NH.MON_DETACH)) {
             mon._mapRemoved = true;
             continue;
@@ -970,6 +973,10 @@ function restoreLevelView(part, base) {
     const made = new Map(), room = id => made.get(id) ?? made.set(id, {}).get(id);
     const ctx = { ...base, part: part.partId, room }, level = new GameMap();
     restoreMapMemoryAndDrawnGlyphs(level, part.map, null, ctx, LEVEL_FIRST_X);
+    level._livesnapDefaultColumnsPresentInImport = {
+        columns: allDefaultColumnsPresentInImport(part.map.columns, 'mapColumns'),
+        memory: allDefaultColumnsPresentInImport(part.map.memory, 'cellMemoryColumns'),
+    };
     const rooms = part.roomOrder.map(id => assign(
         levelRoom.dec(part.rooms[id], ctx, ctx.room(id)), { roomnoidx: idNum(id) }));
     const firstSubroom = rooms.findIndex(room => room.roomnoidx >= NH.SUBROOM_BASE);
@@ -1006,9 +1013,12 @@ function restoreLevelView(part, base) {
             .reverse().map(e => [`${e.engr_x},${e.engr_y}`, e])),
         worms: importWorms(part), bubbles: part.waterLevel ? waterLevel.toSnapshot(part.waterLevel) : null, timers: [], light_sources: [],
         regions: { regions: regionList, n_regions: regionList.length, max_regions: part.regionAllocationCapacity ?? regionList.length },
-        // the bill objects whose shopkeeper lives here, in the global order (10.2)
-        billobjs: C.objChain.dec(ctx.global.ordering.billObjects.filter(id =>
-            ctx.global.entities.objects[id].placement.shopkeeper.$ref.startsWith(`${part.partId}#`)), ctx),
+        // The bill objects whose shopkeeper lives here, in the global order (10.2).
+        // One in transit left its bill on the level in play.
+        billobjs: C.objChain.dec(ctx.global.ordering.billObjects.filter(id => {
+            const owner = C.refPart(ctx.global.entities.objects[id].placement.shopkeeper);
+            return part.partId === (owner === 'global' ? ctx.global.hero.level : owner);
+        }), ctx),
         ...arrivalAreas.dec(part.arrival, ctx),
         track: decode(HERO_TRACK.slice(1), {}, part.heroTrack, ctx),
     };
@@ -1044,9 +1054,6 @@ function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
 // its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
 // list keeps the redraw.  Also called by `restoreLevelView()` with `x0 = 0, drawnGlyphs = null`.
 function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = Tty.TTY_FIRST_X) {
-    if (startX === LEVEL_FIRST_X) level._livesnapConstantColumns = mapEntries([['columns', columns, 'mapColumns'], ['memory', memory, 'cellMemoryColumns']],
-        ([group, data, def]) => [group, keys(data).filter(f => f !== 'lastSeenTerrain'
-            && data[f].every(value => C.jsonEqual(value, columnDefault(f, def))))]);
     const colEntries = entries(columns), drawn = drawnGlyphs && new Map(drawnGlyphs.map(e => [e.y * NH.COLNO + e.x, e.glyph]));
     // mapCell.dec consumes these scalars immediately; reuse the row across cells.
     const cell = { terrain: 'stone' };
@@ -1103,16 +1110,21 @@ function restoreObjectDefinitionsAndAppearances({ objectDefinitions, appearanceD
     if (wandDirection !== 'none') Objects.setWandDirection(ZAP_DIRECTIONS.indexOf(wandDirection));
 }
 
-function validatePortableSettings(record, config, global, presentation, refuse) {
-    // FIELDS.md 747-754, 3073-3079: compile saved rules before publishing a game.
-    const flags = global.gameplayFlags;
-    const { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] } = presentation?.displayOptions ?? {};
+// FIELDS.md 747-754, 3073-3079: compile saved rules before publishing a game.
+function validateRulesAndSymbols(flags, { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] }) {
     for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
         for (const { pattern } of rules ?? []) regcomp(C.nativeText.dec(pattern));
     for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);
-    // FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
+}
+
+// cmd.js bind_key() keeps only this much of a parameter.
+const MAX_COMMAND_PARAMETER_LENGTH = 30;
+const CMD_PARAM = 0x4000;
+
+// FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
+function validateCommandBindings(bindings) {
     const boundKeys = new Set();
-    for (const { key, command } of flags.commandBindings ?? []) {
+    for (const { key, command } of bindings) {
         const code = txt2key(key);
         // Portable spellings can alias one byte (^J and <enter>, for example).
         if (!/^(?:(?:M-)?(?:[ -~]|\^[!-~])|<(?:space|enter|esc|del)>)$/.test(key)
@@ -1120,46 +1132,51 @@ function validatePortableSettings(record, config, global, presentation, refuse) 
             refuse('invalid or duplicate command binding key');
         boundKeys.add(code);
         if (command === 'nothing' || spkeys_binds.some(binding => binding.name === command)) continue;
-        const match = /^([^()]+)(?:\((.+)\))?$/.exec(command);
-        const entry = EXTCMDLIST.find(e => e.name === match?.[1] && !(e.flags & NH.INTERNALCMD));
-        if (!entry || !!(entry.flags & NH.CMD_PARAM) !== (match[2] !== undefined) || (match[2]?.length ?? 0) > 30)
+        const [, name, parameter] = /^([^()]+)(?:\((.+)\))?$/.exec(command) ?? [];
+        const entry = EXTCMDLIST.find(e => e.name === name && !(e.flags & NH.INTERNALCMD));
+        if (!entry || (!(entry.flags & CMD_PARAM) && parameter !== undefined) || parameter?.length > MAX_COMMAND_PARAMETER_LENGTH)
             refuse(`invalid command binding ${command}`);
     }
+}
+
+function validateCommandAutocompletions(autocompletions) {
     const commands = new Set();
-    for (const { command } of flags?.commandAutocompletions ?? []) {
+    for (const { command } of autocompletions) {
         if (!EXTCMDLIST.some(e => e.name === command) || commands.has(command)) refuse(`invalid autocomplete ${command}`);
         commands.add(command);
     }
-    validateLaunchConfig(record, config, refuse);
-    const modules = record.config?.jsModules;
-    if (Array.isArray(modules) && !modules.length) refuse('empty jsModules must be omitted');
+}
+
+function validateModules(savedSources, savedState, launchModules) {
+    if (Array.isArray(savedSources) && !savedSources.length) refuse('empty jsModules must be omitted');
     // Export includes only enabled modules. Match them as an ordered
     // subsequence of the launch listing, allowing extra disabled modules.
     // Sort file entries within a module, preserving the source text exactly.
     const moduleSourceFingerprint = ({ id, entry, files }) => JSON.stringify([id, entry, entries(files ?? {}).sort()]);
-    const configuredModuleFingerprints = (config?.jsModules ?? []).map(moduleSourceFingerprint);
+    const launchSources = launchModules.map(moduleSourceFingerprint);
     let searchFrom = 0;
-    for (const mod of modules ?? []) {
-        searchFrom = configuredModuleFingerprints.indexOf(moduleSourceFingerprint(mod), searchFrom) + 1;
+    for (const mod of savedSources ?? []) {
+        searchFrom = launchSources.indexOf(moduleSourceFingerprint(mod), searchFrom) + 1;
         if (!searchFrom) refuse(`module ${mod.id} is not configured as the record has it`);
     }
-    const modExt = global.extensions?.[MODULES];
-    if (modExt) {
-        const modIds = new Set(ids(modExt.modules ?? []));
-        if (!modIds.size) refuse('modules extension cannot be empty');
-        for (const id of keys(modExt.moduleState ?? {})) if (!modIds.has(id)) refuse(`moduleState names unlisted module ${id}`);
-        const configured = (config?.jsModules ?? []).map(mod => JSON.parse(mod.files['module.json']));
-        for (const { id, version } of modExt.modules) {
-            // Each match uses up the listing before it, so the saved order must agree.
-            while (configured[0] && configured[0].id !== id) configured.shift();
-            if (configured.shift()?.version !== version) refuse('saved module identity or order differs');
-            const { schema_version = version } = modExt.moduleState?.[id] ?? {};
-            if (schema_version !== version) throw new TypeError(`extension ${id}: version ${schema_version} != ${version}`);
-        }
+    if (!savedState) return;
+    const savedIds = new Set(ids(savedState.modules ?? []));
+    if (!savedIds.size) refuse('modules extension cannot be empty');
+    for (const id of keys(savedState.moduleState ?? {})) if (!savedIds.has(id)) refuse(`moduleState names unlisted module ${id}`);
+    const configured = launchModules.map(mod => JSON.parse(mod.files['module.json']));
+    for (const { id, version } of savedState.modules) {
+        // Each match uses up the listing before it, so the saved order must agree.
+        while (configured[0] && configured[0].id !== id) configured.shift();
+        if (configured.shift()?.version !== version) refuse('saved module identity or order differs');
+        const { schema_version = version } = savedState.moduleState?.[id] ?? {};
+        if (schema_version !== version) throw new TypeError(`extension ${id}: version ${schema_version} != ${version}`);
     }
+}
+
+function validateLightSourceIds(global) {
     const nextLight = Number(global.identity?.nextLightSource ?? 0);
     for (const { $ref } of global.ordering?.lightSources ?? []) {
-        const m = /\/light:(\d+)$/.exec($ref);
-        if (m && Number(m[1]) >= nextLight) refuse('nextLightSource not above live light');
+        const lightNumber = /\/light:(\d+)$/.exec($ref)?.[1];
+        if (Number(lightNumber) >= nextLight) refuse('nextLightSource not above live light');
     }
 }

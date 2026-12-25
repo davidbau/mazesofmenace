@@ -378,8 +378,6 @@ async function shkinit(shp, shpIndx, sroom) {
     eshkp.shoplevel = { dnum: game.u.uz.dnum, dlevel: game.u.uz.dlevel };
     eshkp.shoptype = sroom.rtype;
     eshkp.shd = doors[sh] ? { x: doors[sh].x, y: doors[sh].y } : { x: 0, y: 0 };
-    eshkp.shk_x = sx;
-    eshkp.shk_y = sy;
     eshkp.shk = { x: sx, y: sy };
     eshkp.robbed = 0;
     eshkp.credit = 0;

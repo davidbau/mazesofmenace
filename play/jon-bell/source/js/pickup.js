@@ -2788,7 +2788,7 @@ export async function in_container(obj) {
     const type = obj.otyp | 0;
     /* an extension's box that holds nothing takes nothing, and fits as any small object */
     if (ext.obj(box)?.holds === false
-        || (ext.obj(obj) ? ext.isBox(obj) && ext.obj(obj).holds !== false
+        || (ext.obj(obj) ? ext.Is_box(obj) && ext.obj(obj).holds !== false
             : type === ICE_BOX_OTYP || type === 214 /* LARGE_BOX */ || type === 215 /* CHEST */)
         || type === 475 /* BOULDER */
         || (type === 476 /* STATUE */

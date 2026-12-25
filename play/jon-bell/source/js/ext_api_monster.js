@@ -12,14 +12,14 @@ import { tamedog, migrate_to_level } from './dog.js';
 import { ledger_no } from './dungeon.js';
 import { newsym } from './display.js';
 import { monster_named } from './ext_types.js';
-import { objectView, objChain, objectOtyp, makeObject, findNested, extractObject, levelNamed } from './ext_api.js';
-import { square, isMapPair, nativeText, checkType } from './ext_api_map.js';
+import { objectView, objChain, checkObjectSpec, makeObject, findNested, extractObject, levelNamed } from './ext_api.js';
+import { checkSquare, isMapPair, nativeText, checkType } from './ext_api_map.js';
 
 const { assign } = Object;
 
 export function monsterView(mon) {
     const speciesIndex = mon.mnum ?? mon.mndx;
-    const nativeName = Makemon.monPmname(speciesIndex, 0);
+    const nativeName = Makemon.monPmname(speciesIndex, NH.MALE);
     return {
         mid: mon.m_id,
         name: nativeName,
@@ -56,9 +56,9 @@ export function buildMonsterApi(mod) {
         async create({ id, peaceful, tame, inventory = [] }, x, y) {
             const mndx = monster_named(id)?.mndx;
             checkType(ext.mon(mndx)?.mods.has(mod.id), `bad monster ${id}`);
-            square(x, y);
+            checkSquare(x, y);
             checkType(Array.isArray(inventory), 'bad monster inventory');
-            for (const spec of inventory) objectOtyp(spec);
+            for (const spec of inventory) checkObjectSpec(spec);
             if (!goodpos(x, y, { data: Makemon.permonstTemplate(mndx), mnum: mndx, m_id: 0, wormno: 0, mx: 0, my: 0, minvent: null },
                 NH.GP_AVOID_MONPOS)) return null;
             const mon = await Makemon.makemon(mndx, x, y, NH.NO_MINVENT | NH.MM_NOMSG | (peaceful === false ? NH.MM_ANGRY : 0));
@@ -95,7 +95,7 @@ export function buildMonsterApi(mod) {
             if (!mon) return false;
             const pack = objChain(mon.minvent);
             const obj = pack.find(o => o.o_id === oid), box = pack.find(o => o.o_id === containerOid);
-            if (!obj || !box || obj === box || obj.owornmask || !ext.isContainer(box) || OC_NAME[box.otyp] === 'bag of tricks'
+            if (!obj || !box || obj === box || obj.owornmask || !ext.Is_container(box) || OC_NAME[box.otyp] === 'bag of tricks'
                 || ext.obj(box)?.holds === false) return false;
             Obj.obj_extract_self(obj);
             await Obj.add_to_container(box, obj);
@@ -122,11 +122,11 @@ export function buildMonsterApi(mod) {
         inventory(mid) {
             return objChain(ownedMonster(mid)?.minvent).map(objectView);
         },
-        // Names use at most 63 native UTF-8 bytes; redraw after renaming.
+        // christen_monst cuts the UTF-8 name to PL_PSIZ - 1 bytes; redraw after renaming.
         async name(mid, text) {
             const mon = ownedMonster(mid);
             if (!mon || !text) return false;
-            christen_monst(mon, nativeText(text, 63));
+            christen_monst(mon, nativeText(text));
             newsym(mon.mx, mon.my);
             return true;
         },

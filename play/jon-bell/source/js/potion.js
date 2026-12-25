@@ -1,4 +1,4 @@
-import { material as _oc_material_dip, ext_obj } from './ext.js';
+import ext, { material as _oc_material_dip } from './ext.js';
 // @ts-nocheck
 // potion.js — Potion subsystem + fountain interactions.
 // C ref: nethack-c/src/potion.c, nethack-c/src/fountain.c
@@ -2152,7 +2152,7 @@ export async function dodip() {
     const obj = await getObjFromGetobj('dip', at_here ? dip_hands_ok : dip_ok, GETOBJ_PROMPT);
     if (!obj) return ECMD_CANCEL;
     if (await inaccessible_equipment(obj, 'dip', false)) return ECMD_OK;
-    if (ext_obj(obj) && await ext_object_used(obj, 'dip')) return ECMD_TIME; /* potion.c:2285 */
+    if (ext.obj(obj) && await ext_object_used(obj, 'dip')) return ECMD_TIME; /* potion.c:2285 */
     drink_ok_extra = 0;
 
     const is_hands = !!obj.hands;

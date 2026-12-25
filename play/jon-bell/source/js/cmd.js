@@ -1,5 +1,5 @@
 import {
-    Display, material, ext_hook, ext_obj, object_hook,
+    Display, ext, material, object_hook,
     Is_box, Is_container, stateRoot, stateShared,
 } from './play.js';
 // Phase II command-loop, undo, and extension hooks (README.md, UNDO.md, API.md):
@@ -12,7 +12,7 @@ import {
 //   - Extension hooks: can_do_extcmd() dispatches `cmd_before` ('handled' = 1 turn, false = veto);
 //     _pickup_lift_list() dispatches `pickup`; _do_look_lookat() supplies mapdesc text
 //     for farlook, including unambiguous symbols, traps and engravings; _drop_doname()/doname_body()/_weapon_prinv_line() suppress "empty " when
-//     `ext_obj(obj)?.holds === false` and use `Is_box`/`Is_container`.
+//     `ext.obj(obj)?.holds === false` and use `Is_box`/`Is_container`.
 import { _IA_EXPENSIVE_CAMERA_OTYP } from './const.js';
 import * as Undo from './undo.js';
 import { encumber_msg } from './pickup.js';
@@ -853,7 +853,7 @@ async function can_do_extcmd(extcmd) {
         return false;
     /* The extension modules' cmd_before listeners: false vetoes the command,
      * 'handled' takes its place for one turn. */
-    const answer = await ext_hook('cmd_before', extcmd.name);
+    const answer = await ext.hook('cmd_before', extcmd.name);
     if (answer !== undefined) return answer;
     if (!wizard() && (ecflags & WIZMODECMD_F)) {
         await pline(`Unavailable command '${extcmd.name}'.`);
@@ -1457,7 +1457,7 @@ async function tty_get_ext_cmd_inner() {
      * resolved and before it is quoted in the "unknown extended command"
      * message. */
     buf = mungspaces(buf);
-    const match = extcmd_exact_match(Undo.parseSeekCount(buf));
+    const match = extcmd_exact_match(Undo.commandWithoutSeekCount(buf));
     if (match) return EXTCMDLIST.indexOf(match);
     if (buf === '') return -1;
     await pline(`#${buf.slice(0, 60)}: unknown extended command.`);
@@ -1914,6 +1914,7 @@ async function parse(starts_command, resuming = false) {
     if (g.multi) g.multi--;
     g.cmd_key = foo;
     g._pending_message = '';
+    g._pickupEncMorePending = null; /* its line is off the topline now */
     /* C parse() clear_nhwindow(WIN_MESSAGE): a non-EMPTY topline is erased
      * (wintty.c tty_clear_nhwindow).  tty_nhgetch's reset (js/input.js) does
      * this normally; the fuzzer's readchar never reaches it. */
@@ -2250,7 +2251,7 @@ function inventory_special_choice(lets, want_reply) {
 // The "empty" prefix also applies to hollow statues. A module can
 // explicitly disable storage on a type based on a native container.
 function empty_container(obj, isStatue) {
-    return (Is_container(obj) || isStatue) && !obj.cobj && ext_obj(obj)?.holds !== false;
+    return (Is_container(obj) || isStatue) && !obj.cobj && ext.obj(obj)?.holds !== false;
 }
 
 // C ref: invent.c:2986 display_inventory(lets, want_reply) → dispinv_with_action's
@@ -3399,7 +3400,7 @@ async function flooreffects_fire_damage(obj, force, x, y) {
         return false;
 
     if (Is_container(obj) || otyp === _LD_STATUE) {
-        switch (ext_obj(obj) ? 0 : otyp) { /* a module box is neither chest nor large box */
+        switch (ext.obj(obj) ? 0 : otyp) { /* a module box is neither chest nor large box */
         case _LD_STATUE:
         case _LD_ICE_BOX:
             return false; /* Immune */
@@ -15365,9 +15366,11 @@ const NOT_MAP_SYMBOLS = 'self monster object invisible warning swallowed-interio
 async function _do_look_lookat(x, y) {
     const target = await native_lookat(x, y);
     const text = game.level.mapdesc?.[`${x},${y}`]?.text, loc = game.level.at(x, y);
-    const isNothing = target?.kind === 'nothing' && game.level.at(x, y)?.remembered_glyph?.cmap !== 20;
-    return !text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind) ? target
-        : { ...target, glyphDec: Display.map_landmark(loc, x, y, null, loc.disp_cmap)?.decgfx ?? target.glyphDec, firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
+    const isNothing = target?.kind === 'nothing' && loc?.remembered_glyph?.cmap !== 20;
+    if (!text || !target || isNothing || NOT_MAP_SYMBOLS.includes(target.kind)) return target;
+    const landmark = Display.map_landmark(loc, x, y, null, loc.disp_cmap);
+    return { ...target, glyphDec: landmark?.decgfx ?? target.glyphDec,
+        firstmatch: text, lookedFirstmatch: text, dbaseEntry: null, dbaseEntries: [] };
 }
 
 async function native_lookat(x, y) {
@@ -18411,19 +18414,19 @@ export async function untrap_at(rx = 0, ry = 0, container = null, forceArg = fal
         const confused = !!(_uprop_active('CONFUSION') || _uprop_active('HALLUC'));
         for (let o = container || (boxcnt ? game.level.levelObjects[tx][ty] : null); o; o = o.nexthere) {
             if (!Is_box(o)) continue;
-            if (!container && o.tknown && !o.otrapped) continue;
+            if (!container && o.tknown && !o.otrapped) continue; // so a known box asked about here is trapped
             const q = container ? null : (o.tknown && o.dknown) ? 'Disarm this ' + await xname(o)
                 : 'There is ' + await doname(o) + ' here.  Check it for traps?';
             const ans = container ? 'y' : await _ynq_cmd(q);
             if (ans === 'q') return ECMD_OK;
             if (ans === 'y') {
                 /* C trap.c:5821-5844 untrap_box */
-                if (!container && o.tknown && o.otrapped && o.dknown) {
+                if (!container && o.tknown && o.dknown) {
                     await _disarm_box(o, force, confused);
                 } else if (o.tknown && !o.otrapped) {
                     await pline(`You know ${the(xname(o))} is not trapped.`);
                 } else if ((o.otrapped && (force || (!confused && rn2(31 - (u.ulevel | 0)) < 10)))
-                           || (o.tknown && o.otrapped) || (!force && confused && !rn2(3))) {
+                           || o.tknown || (!force && confused && !rn2(3))) {
                     await pline(o.tknown && o.dknown ? `There's a trap on ${the(xname(o))}.` : `You find a trap on ${the(xname(o))}!`);
                     o.tknown = 1;
                     observe_object(o);
@@ -19403,26 +19406,15 @@ async function pooleffects_lava_destroy_inventory(usurvive = false, bootsBurned 
     g._lavaBurnCount = count;
     if (usurvive && count > burnmesgcount) {
         g._lavaSummaryEmitted = true;
-        /* C topl.c update_topl:262-266 — a message that does not fit beside the
-           pending topline raises its more() BEFORE it is drawn; an ESC there
-           sets WIN_STOP, which the urgent_pline("You burn to a crisp...") that
-           follows in lava_effects wipes.  The 63-char summary never fits
-           beside the burst line, so page that line now. */
         const other = count - burnmesgcount;
         const prefix = burnmesgcount > 0
             ? (other === 1 ? 'Another' : 'Other')
             : (count === 1 ? 'An' : 'Some');
         const summary = `${prefix} item${other === 1 ? '' : 's'} in your inventory `
             + `${other === 1 ? 'has' : 'have'} been destroyed.`;
-        const _pend = String(g._pending_message || '');
-        /* pline.c:266-272 recalculates vision (a destroyed lit lamp's
-           del_light_source set vision_full_recalc) before putmesg() raises
-           the more(), so the frozen --More-- frame already shows the hero. */
-        if (_pend && g.vision_full_recalc)
-            vision_recalc(0);
-        if (_pend && summary.length + _pend.length + 3 >= 80 - 8)
-            await force_more(_pend);
         await pline(summary);
+        if (_topline_more_pending())
+            await flush_screen(1, false);
     }
 }
 

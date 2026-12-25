@@ -3,35 +3,64 @@ import { NH, game } from './runtime.js';
 import * as Display from './display.js';
 import * as Vision from './vision.js';
 import * as Glyphs from './glyphs.js';
+import { NO_COLOR } from './terminal.js';
 import { assign_graphics } from './symbols.js';
 import { reset_customsymbols } from './utf8map.js';
 import { _engr_map } from './mklev.js';
-import { align_shift_cache } from './makemon.js';
+import { align_shift_cache, mongen_order_state } from './makemon.js';
 import { des_coder_state } from './sp_lev.js';
 import { ledger_no } from './dungeon.js';
-import { encode, int64, nativeText, monsterKey, mapSymbol, mapEntries, definedFields, forEachCell, jsonEqual } from './livesnap_codecs.js';
+import { encode, int64, nativeText, monsterKey, mapSymbol, mapEntries, pick, definedFields, forEachCell, jsonEqual } from './livesnap_codecs.js';
 import { glyph, drawnDescriptor } from './livesnap_map_levels.js';
 import { MAP_WINDOW, DISPLAY_OPTIONS } from './livesnap_presentation.js';
 import { resumableCommandWork } from './livesnap_command_context.js';
 
-const { entries, values, assign } = Object;
+const { entries, assign } = Object;
 export const TTY_FIRST_X = 1;
-// _rawCursorFrozen: raw-print mode reports a cursor independently of the tty window's cursor.
-const TTY_FIELDS = '_messageStarts _msg_semantics _ckptToplSlot _ckptToplHistoryLength _ckptToplMove _blTemp bl_hilite_moves _blTimeBank _blPctSlots _blExpPercent _blOldGoldSym _blRndencodeNew _goldLabelCache _statusFieldColors _hpbarPlain _hpbarTitleHl _statusHiliteHeld _statusHeldUhs _statusHeldRow _ttyDismissMore _status1Whole _status1FinalX _ttyClipY _ttyClipYmax _redrawClean _rawCursorFrozen'.split(' ');
+const TTY_FIELDS = [
+    '_messageStarts', '_msg_semantics', '_ckptToplSlot', '_ckptToplHistoryLength', '_ckptToplMove',
+    'bl_hilite_moves', '_goldLabelCache', '_hpbarPlain', '_hpbarTitleHl', '_ttyDismissMore',
+    '_ttyClipY', '_ttyClipYmax', '_redrawClean', '_rawCursorFrozen', '_lastPaintedBotl',
+    '_timeBotlFrozenMoves', '_st3', '_map_blanked', 'nhrect', 'n_rects', 'rect_cnt', 'nomovemsg',
+];
+const isStatusCacheField = key => key.startsWith('_botl')
+    || key.startsWith('_status')
+    || (key.startsWith('_bl') && key[3] >= 'A' && key[3] <= 'Z');
+const ttyFieldNames = () => [...TTY_FIELDS, ...Object.keys(game).filter(isStatusCacheField)];
+const encodePrivateValue = value => JSON.parse(JSON.stringify(value, (_, entry) => (
+    typeof entry === 'bigint' ? { $big: String(entry) }
+    : entry instanceof Map ? { $map: [...entry] }
+    : entry instanceof Set ? { $set: [...entry] }
+    : entry
+)));
+const decodePrivateValue = value => JSON.parse(JSON.stringify(value), (_, entry) => (
+    entry?.$big ? BigInt(entry.$big)
+    : entry?.$map ? new Map(entry.$map)
+    : entry?.$set ? new Set(entry.$set)
+    : entry
+));
 // These two caches index the port's unbounded history. Wire indices are
 // relative to its end because importing retains only the configured ring.
-function ttyField(key, value, offset) {
-    if (key === '_ckptToplHistoryLength') return value + offset;
-    if (key === '_msg_semantics') return mapEntries(entries(value), ([i, t]) => [Number(i) + offset, t]);
+function shiftHistoryIndexes(field, value, shift) {
+    if (field === '_ckptToplHistoryLength') return value + shift;
+    if (field === '_msg_semantics') return mapEntries(entries(value), ([index, text]) => [Number(index) + shift, text]);
     return value;
 }
-// EOF defers wishes; wizard polymorph control and tab-separated menus also persist.
-const TTY_OPTIONS = '_blTerrain terrain_typ sounds getloc_travelmode term_gone monpolycontrol menu_tab_sep'.split(' ');
+// EOF defers wishes. The wizard-only options have no schema field, but our own reload keeps them.
+const TTY_OPTIONS = [
+    '_blTerrain', 'terrain_typ', 'sounds', 'getloc_travelmode', 'term_gone', 'monpolycontrol',
+    'mon_polycontrol', 'mon_telecontrol', 'menu_tab_sep', 'debug_hunger', 'debug_mongen',
+    'bgcolors', 'wc_ascii_map', 'wc_tiled_map', 'wc2_guicolor', 'wc2_wraptext',
+    'idlecheckpoint', 'debug_overwrite_stairs', 'sanity_check', 'trav_debug', 'wizmgender', 'wizweight',
+];
+const CRASH_OPTIONS = ['crash_name', 'crash_email', 'crash_urlmax'];
 // A cell can have three different glyphs. The level stores what the hero
 // remembers. Presentation records what is visible as differences from that
 // memory. Our tty extension keeps the pending buffer where it differs from
 // the visible glyph, plus actual paint and any backdrop under an overlay.
 const bufferPaint = loc => [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr];
+const cellPaint = cell => [cell.ch, cell.color, cell.dec, cell.attr];
+const UNPAINTED_CELL = [' ', NO_COLOR, false, 0];
 function applyPaint(loc, paint) {
     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint;
 }
@@ -44,12 +73,15 @@ const bufferedGlyph = ctx => drawnDescriptor(Display.displayed_glyph_descriptor(
 
 export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tty, restoreKnowledge) {
     const { visionClear = [], visionPointers, colorSlot } = tty ?? {};
-    // Redraw rebuilds visibility, but notice_all_mons must not rewrite the saved spotting history.
-    const spotting = activeMons.map(m => [m, m.mspotted, m.meverseen]);
-    const discovery = [...ctx.made.values()].filter(owner => 'o_id' in owner).map(owner => [owner, owner.dknown]);
-    const engravings = [..._engr_map.values()].map(e => [e, e.erevealed]);
     const { u, iflags } = game;
-    const { bc_felt } = u;
+    // Redraw rebuilds visibility, but must not rewrite what the save says the hero has noticed.
+    const noticed = (owners, ...fields) => owners.map(owner => [owner, pick(owner, fields)]);
+    const saved = [
+        ...noticed(activeMons, 'mspotted', 'meverseen'),
+        ...noticed([...ctx.made.values()].filter(owner => 'o_id' in owner), 'dknown'),
+        ...noticed([..._engr_map.values()], 'erevealed'),
+        ...noticed([u], 'bc_felt'),
+    ];
     // restore.c selects Rogue graphics; do.c's level-change check derives the gold fallback.
     assign_graphics(NH.Is_rogue_level(u.uz) ? 1 : 0);
     // Reapplying an unchanged set would erase its installed branch wall colors.
@@ -65,11 +97,14 @@ export async function redrawWithoutLearning(ctx, activeMons, colors, symbols, tt
     for (const [x, y, clear] of visionClear) (clear ? Vision.unblock_point : Vision.block_point)(x, y);
     if (visionPointers) Vision.restoreVisionPointerState(visionPointers);
     await Display.docrt();
-    for (const [owner, dknown] of discovery) owner.dknown = dknown;
-    for (const [e, wasRevealed] of engravings) e.erevealed = wasRevealed;
+    for (const [owner, fields] of saved) assign(owner, fields);
     restoreKnowledge(ctx);
-    for (const [m, mspotted, meverseen] of spotting) assign(m, { mspotted, meverseen });
-    game.u.bc_felt = bc_felt;
+    // bot() declines while u.uhp is -1, but a hero polymorphed over a dead base form still shows the status.
+    if (u.uhp === -1 && !tty?.screen.endsWith('\n')) {
+        u.uhp = 1;
+        await Display.bot();
+        u.uhp = -1;
+    }
 }
 
 export function presentationDocument(level, topline, history, ctx) {
@@ -86,7 +121,7 @@ export function presentationDocument(level, topline, history, ctx) {
         if (x < TTY_FIRST_X) return;
         const cell = { ...ctx, loc }, held = painted?.get(cellIndex);
         // An overlay can hide historical paint which neither glyph nor visible tty paint records.
-        if (loc.disp_capture_cache?.backdrop) backdrops.push([cellIndex, loc.disp_capture_cache.backdrop]);
+        if (loc.disp_backdrop) backdrops.push([cellIndex, loc.disp_backdrop]);
         // A blank stone glyph still has an identity for look and travel, even though it paints no cell.
         const buffered = bufferedGlyph(cell);
         const drawn = held ? drawnDescriptor(held.glyph, cell)
@@ -95,7 +130,7 @@ export function presentationDocument(level, topline, history, ctx) {
         // a custom unexplored character while leaving it in the glyph buffer.
         // A remembered ghost can have no character even without a redraw cache.
         if (!jsonEqual(buffered, drawn) || (painted && loc.disp_ch != null
-            && !jsonEqual(bufferPaint(loc), [held?.ch ?? ' ', held?.color ?? 8, held?.dec ?? false, held?.attr ?? 0]))) buffer.push({
+            && !jsonEqual(bufferPaint(loc), held ? cellPaint(held) : UNPAINTED_CELL))) buffer.push({
             x, y, glyph: buffered,
             paint: bufferPaint(loc),
             ...loc.disp_cls === 'mon' && loc.disp_mon_pm == null
@@ -118,17 +153,12 @@ export function presentationDocument(level, topline, history, ctx) {
         // A glyph can still occupy nul_gbuf's literal blank, or have paint from an earlier
         // symset/colour option. Glyph identity alone cannot describe these tty cells.
         extensions: { [TTY_EXTENSION]: structuredClone({
-            statusFit: Display.status_fit_state(), generator: des_coder_state(),
+            statusFit: Display.status_fit_state(), generator: des_coder_state(), mongenOrder: mongen_order_state(),
             // Status row one's erased tail must stay blank until the map repaints it.
             r1clean: [...game._r1clean ?? []],
             // Slot names give import order, not the last applied colour state.
             ...colorSlot != null && colorSlot !== (game.gs.symset[1].name ? 1 : 0)
                 && { colorSlot },
-            // Wizard no-hunger / no-monster-generation have no schema field;
-            // carry them in the private tty part for our own reload.
-            ...(game.iflags.debug_hunger || game.iflags.debug_mongen) && { wizardOptions: {
-                noHunger: !!game.iflags.debug_hunger, noMonsterGeneration: !!game.iflags.debug_mongen,
-            } },
             // Tutorial exit rewinds moves, making an older alignment cache live again.
             ...game.gg.gmst_stored && { tutorialAlignment: [alignmentMove, alignmentLevel && `level:${ledger_no(alignmentLevel.dlevel)}`] },
             ...visionClear.length && { visionClear },
@@ -137,19 +167,22 @@ export function presentationDocument(level, topline, history, ctx) {
             ...NH.Is_airlevel(game.u.uz) && { visionPointers: { left: vision.left, right: vision.right } },
             screen: game._screen_output, unwrappedMessages: [...game._getlin_hist ?? []],
             ...game._topl_unfiled && { unfiled: true },
+            ...game.gd.domove_attempting && { runPrefix: game.gd.domove_attempting },
             ...ctx.checkpointDisplaced !== undefined && { checkpointDisplaced: ctx.checkpointDisplaced },
             // Combination ^P opens its window one key earlier at ring wrap.
             ...game.iflags.prevmsg_window === 'c' && !game._msg_ring_imported
                 && history.messages.length === game.iflags.msg_history
                 && { comboLength: game._msg_history.length + (game._comboSkipped || 0) },
             // A consecutive redraw reuses its settled paint; losing this cache advances the status banks again.
-            fields: mapEntries(TTY_FIELDS.filter(key => game[key] !== undefined && (key !== '_redrawClean' || game[key])), key => [key, ttyField(key, game[key], -game._msg_history.length)]),
+            fields: encodePrivateValue(mapEntries(
+                ttyFieldNames().filter(key => game[key] !== undefined && (key !== '_redrawClean' || game[key])),
+                key => [key, shiftHistoryIndexes(key, game[key], -game._msg_history.length)],
+            )),
             options: definedFields(game.iflags, TTY_OPTIONS),
-            // Per-field changes already request the next paint. Retain a lone
-            // text/condition notification after unhilite has started running.
-            ...game._blChg && game.bl_hilite_moves != null
-                && !values(game._blTemp ?? {}).some(h => h.chg) && { statusChanged: true },
-            paint: [...painted ?? []].map(([cellIndex, c]) => [cellIndex, c.ch, c.color, c.dec, c.attr]), buffer,
+            crash: definedFields(game.gc, CRASH_OPTIONS),
+            // A new symbol set changes this only at the next check_gold_symbol().
+            ...game.iflags.invis_goldsym && { goldLabelFallback: true },
+            paint: [...painted ?? []].map(([cellIndex, cell]) => [cellIndex, ...cellPaint(cell)]), buffer,
             epyx: game._epyxPhys ? [...game._epyxPhys] : null,
             ...backdrops.length && { backdrops },
             ...ctx.moduleMemory.length && { moduleMemory: ctx.moduleMemory },
@@ -160,42 +193,62 @@ export function presentationDocument(level, topline, history, ctx) {
     };
 }
 
+/** Match worn engraving text to its original bytes. Wear turns one byte at a time into ASCII. */
+function alignWornText(text, original) {
+    if (!text) return '';
+    const { enc, dec } = nativeText;
+    const char = String.fromCodePoint(text.codePointAt(0)), rest = text.slice(char.length);
+    // One U+FFFD can stand for up to three bytes of a cut character.
+    const choices = char === '\uFFFD' ? [1, 2, 3].map(length => original.slice(0, length)) : [dec(char)];
+    for (const bytes of choices) {
+        const fits = [...bytes].every((byte, i) => byte === original[i]
+            || (original[i] > '\x7f' ? byte === '?' || byte === ' ' : i < original.length && byte <= '\x7f'));
+        if (!fits || String(enc(bytes)) !== char) continue;
+        const tail = alignWornText(rest, original.slice(bytes.length));
+        if (tail !== null) return bytes + tail;
+    }
+    return null;
+}
+
 export function restoreSplitText(parts) {
-    const { player, history } = parts.global, { name } = player;
+    const { player, history, hero, commandContext: { engraving: writing } } = parts.global, { name } = player;
     const { messages, pendingMessage, gameLog: [entry] } = history;
     const lines = [...messages, pendingMessage].filter(Boolean);
     const { enc, dec } = nativeText, { plname } = game, launch = enc(plname);
     const repair = (line, from, to) => { line.text = enc(dec(line.text).replace(from, () => to)); };
-    if (name.endsWith('\uFFFD') && String(launch) === name && dec(name).length > plname.length) {
+    if (String(launch) === name && dec(name) !== plname) {
         // Only the entry log and greeting identify copies of the launch name.
         player.name = launch;
         if (entry?.text.startsWith(name + ' the ')) repair(entry, dec(name), plname);
         for (const line of lines)
             if (line.move != null && line.text.includes(name + ', welcome ')) repair(line, dec(name), plname);
     }
-    // Wear can replace one byte of a two-byte character with '?' or a space.
-    // The surviving byte must still line up with its pristine offset.
+    // An interrupted engraving can end inside a character whose remaining bytes are still to be written.
+    const unfinished = parts[hero.level].entities.engravings[`engraving:${writing.position.join(':')}`];
+    const written = dec(writing.text).slice(0, writing.nextCharacterIndex), writtenText = String(enc(written));
+    if (writtenText.endsWith('\uFFFD') && unfinished?.pristineText.endsWith(writtenText))
+        unfinished.pristineText = enc(dec(unfinished.pristineText.slice(0, -writtenText.length)) + written);
     for (const e of Object.values(parts).flatMap(p => Object.values(p.entities?.engravings ?? {}))) {
-        if (e.recoverableText || e.recoverableRememberedText || /[\u0800-\uffff]/.test(e.pristineText)) continue;
-        for (const field of ['actualText', 'rememberedText']) {
-            const text = e[field];
-            if (!text.includes('\uFFFD')) continue;
-            const original = dec(e.pristineText), expanded = dec(text);
-            if (expanded.length <= original.length || expanded.length > original.length + 2) continue;
-            const bytes = expanded.replace(dec('\uFFFD'), (_, i) => original[i]);
-            if ([...bytes].some((c, i) => c !== original[i] && c !== '?' && c !== ' ')) continue;
-            const restored = enc(bytes);
-            if (String(restored) !== text) continue;
-            e[field] = restored;
+        const original = dec(e.pristineText);
+        for (const [visible, recoverable] of [['actualText', 'recoverableText'], ['rememberedText', 'recoverableRememberedText']]) {
+            const text = e[visible], stored = e[recoverable] ?? text;
+            const bytes = text.includes('\uFFFD') ? alignWornText(stored, original) : null;
+            if (bytes === null || String(enc(bytes)) !== stored) continue;
+            // Only erased leading spaces separate the stored text from its visible suffix.
+            const shown = bytes.slice(stored.length - text.length);
+            if (e[recoverable] !== undefined) e[recoverable] = enc(bytes);
+            e[visible] = enc(shown);
             for (const line of lines)
                 if (line.text.includes('You read: "' + text + '"') || line.text.includes('You feel the words: "' + text + '"'))
-                    repair(line, expanded, bytes);
+                    repair(line, dec(text), shown);
         }
     }
 }
 
 export function restorePrivateTty(tty, history, historyLength, ctx) {
     if (tty.generator) des_coder_state(tty.generator);
+    mongen_order_state(tty.mongenOrder);
+    game.gd.domove_attempting = tty.runPrefix ?? 0;
     if (tty.statusFit) Display.status_fit_state(tty.statusFit);
     game._r1clean = new Map(tty.r1clean ?? []);
     // Esc can leave the pending line outside the port's array. Its queued
@@ -212,17 +265,18 @@ export function restorePrivateTty(tty, history, historyLength, ctx) {
     Vision.restoreStaleVisionState(tty.staleVision);
     game._getlin_hist = new Set(tty.unwrappedMessages ?? []);
     for (const [target, fields, src] of [
-        [game, TTY_FIELDS, tty.fields],
+        [game, ttyFieldNames(), {}],
+        [game, Object.keys(tty.fields), decodePrivateValue(tty.fields)],
         [game.iflags, TTY_OPTIONS, tty.options],
+        [game.gc, CRASH_OPTIONS, tty.crash ?? {}],
     ]) {
         for (const key of fields) {
-            if (key in src) target[key] = ttyField(key, src[key], historyLength);
+            if (key in src) target[key] = shiftHistoryIndexes(key, src[key], historyLength);
             else delete target[key];
         }
     }
-    // Restored field changes request their own paint; docrt's initial
-    // notification belongs only to games before their first unhilite turn.
-    game._blChg = !!tty.statusChanged || tty.fields.bl_hilite_moves == null;
+    game.iflags.invis_goldsym = !!tty.goldLabelFallback;
+    if (game._lastFlushFrame) game._lastFlushFrame.botlSeq = game._botlPaintSeq;
     game._r1wipe = convertRowOneWipe(tty.r1wipe, true) ?? null;
     // Painted glyphs can differ from the buffer after a menu as well as a cached redraw.
     const painted = Display.capture_painted_frame()?.cells;
@@ -244,14 +298,12 @@ export function restorePrivateTty(tty, history, historyLength, ctx) {
     game._epyxPhys = tty.epyx && new Map(tty.epyx);
     const backdrops = new Map(tty.backdrops ?? []);
     const paint = new Map(tty.paint.map(([cellIndex, ...cell]) => [cellIndex, cell]));
-    const NO_COLOR = 8;
-    const UNPAINTED_CELL = [' ', NO_COLOR, false, 0];
     forEachCell(game.level.locations, TTY_FIRST_X, (loc, cellIndex) => {
         // Control glyphs keep their buffer identity and the physical paint beneath it.
         if (loc.disp_ch !== '\x01')
             applyPaint(loc, paint.get(cellIndex) ?? UNPAINTED_CELL);
         loc.disp_capture_cell = null;
-        Display._cache_paint(loc, null);
+        loc.disp_capture_cache = null;
         const buffered = bufferedPaint.get(cellIndex);
         // Retain physical descriptors, including erased blanks and dormant Rogue colours.
         const physical = game._epyxPhys?.get(cellIndex), glyph = physical?.glyph;
@@ -272,7 +324,7 @@ export function restorePrivateTty(tty, history, historyLength, ctx) {
                 ch: loc.disp_ch, color: loc.disp_color, dec: loc.disp_decgfx, attr: loc.disp_attr };
             applyPaint(loc, buffered);
         }
-        if (backdrops.has(cellIndex)) loc.disp_capture_cache = { cell: null, backdrop: backdrops.get(cellIndex) };
+        if (backdrops.has(cellIndex)) loc.disp_backdrop = backdrops.get(cellIndex);
     }, Display.invalidate_map_row);
     // Restoring map paint invalidates the redraw cache; reinstall its boundary value last.
     game._redrawClean = tty.fields._redrawClean ?? false;

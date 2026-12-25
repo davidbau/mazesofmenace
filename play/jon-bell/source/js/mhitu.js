@@ -2099,8 +2099,8 @@ async function mhitm_ad_sedu_u(magr, mattk, mhm) {
             await rloc(magr, RLOC_MSG_MU);
         if (is_animal_mu(magr.data) && buf.s) {
             if (canseemon_mu(magr))
-                await pline(`${Monnam(magr)} tries to ${
-                    locomotion(magr.data, 'run')} away with ${buf.s}.`);
+                await pline_mon(magr, '%s tries to %s away with %s.',
+                    Monnam(magr), locomotion(magr.data, 'run'), buf.s);
         }
         await monflee(magr, 0, false, false);
         mhm.hitflags = M_ATTK_AGR_DONE;

@@ -476,6 +476,11 @@ let alignShiftLev = null;
 stateRoot(() => [mongenOrder, mclassMaxf, alignShiftOldmoves, alignShiftLev], saved => {
     [mongenOrder, mclassMaxf, alignShiftOldmoves, alignShiftLev] = saved;
 });
+export function mongen_order_state(saved) {
+    if (saved === undefined) return mongenOrder && MONS[PM_ERINYS][2] > 10 ? [mongenOrder, mclassMaxf] : !!mongenOrder;
+    if (saved === true) initMongenOrder();
+    else [mongenOrder, mclassMaxf] = saved || [null, null];
+}
 /* align_shift()'s cache as [oldmoves, lev], for a Livesnap record; given such a pair, it becomes the cache. */
 export function align_shift_cache(saved) {
     if (saved) [alignShiftOldmoves, alignShiftLev] = saved;

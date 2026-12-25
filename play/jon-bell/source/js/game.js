@@ -149,7 +149,7 @@ function defaultLocation() {
     for (const field of `glyph_color glyph_ch glyph_decgfx glyphmap_color cls cmap
         warning_level mon_pm mon_kind mon_female obj_corpsenm obj_otyp obj_pile obj_female obj_mod_id
         trap_type ttychar framed nul_gbuf gnew_epoch unmapped flush_epoch forced_epoch
-        flushed_cell capture_cell capture_cache swallow_sym`.split(/\s+/))
+        flushed_cell capture_cell capture_cache backdrop swallow_sym`.split(/\s+/))
         loc['disp_' + field] = undefined;
     loc.lastseentyp = undefined;
     return loc;
@@ -226,10 +226,12 @@ GameMap.prototype[CLONE] = (src, copies, copyOf, detached) => {
     if (detached) return copy;
     copies.set(src, copy);
     const counterpart = counterpartGrids.get(src);
-    const locations = src.locations.map((column, x) => column.map((cell, y) => {
-        const reusable = counterpart?.[x][y];
-        return sameLocation(cell, reusable) ? reusable : new Location(cell);
-    }));
+    const locations = src.locations.map((column, x) => {
+        const reusable = counterpart?.[x];
+        const unchanged = (cell, y) => sameLocation(cell, reusable?.[y]);
+        return column.every(unchanged) ? reusable
+            : column.map((cell, y) => unchanged(cell, y) ? reusable[y] : new Location(cell));
+    });
     counterpartGrids.set(src, locations).set(copy, src.locations);
     for (const k of Object.keys(copy)) copy[k] = k === 'locations' ? locations : copyOf(copy[k]);
     return copy;

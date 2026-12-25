@@ -25,7 +25,7 @@ const portableSymbolSet = slot => ({
 const customGlyphOverrides = slot => ({
     enc: () => custom_glyph_overrides(slot),
     dec: (rows, ctx, state) => {
-        const field = custom_glyph_field(slot), name = state.gs.symset[slot].name;
+        const field = custom_glyph_field(slot), selectedSet = state.gs.symset[slot].name;
         if (!rows?.length && !custom_glyph_overrides(slot).length) {
             delete state[field];
             return;
@@ -38,9 +38,9 @@ const customGlyphOverrides = slot => ({
             stateShared(copy);
             state[field] = copy;
         }
-        const names = new Set((rows ?? []).map(row => row.symbolSet));
-        names.delete(name);
-        for (const symbolSet of [...names, name]) selectSymbolSet(symbolSet, slot);
+        const otherSets = new Set((rows ?? []).map(row => row.symbolSet));
+        otherSets.delete(selectedSet);
+        for (const symbolSet of [...otherSets, selectedSet]) selectSymbolSet(symbolSet, slot);
     },
 });
 const BOULDER_IDX = Symbols.SYM_OFFSETS.X + SYM_BOULDER, BOULDER_DEFAULT = 96;

@@ -157,12 +157,8 @@ export function captureStaleVisionState() {
     // Ignore off-center area callbacks which don't fill the active buffer.
     const displaced = game.cs_rows === game.viz_array
         && (game.vis_start_col !== u.ux || game.vis_start_row !== u.uy);
-    const blind = Blind();
-    if (!displaced && !staleSightGeometry() && !game.level.locations.some((column, x) => column.some((loc, y) => {
+    if (!Blind() && !displaced && !staleSightGeometry() && !game.level.locations.some((column, x) => column.some((loc, y) => {
         const bits = game.viz_array[y][x];
-        // A fresh blind view never contains IN_SIGHT. A stale one still
-        // needs to repaint those squares when vision_recalc runs.
-        if (blind) return bits & IN_SIGHT;
         return !IS_WALL(loc.typ) && loc.typ !== DOOR && loc.typ !== SDOOR
             && Math.max(Math.abs(x - u.ux), Math.abs(y - u.uy)) > range
             && (bits & COULD_SEE) && !!(bits & IN_SIGHT) !== !!(loc.lit || (bits & TEMP_LIT));

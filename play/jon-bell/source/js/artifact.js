@@ -378,7 +378,7 @@ async function invoke_blinding_ray(obj) {
     return ECMD_TIME;
 }
 
-export async function arti_invoke(obj) {
+export async function arti_invoke(obj, paid = false) {
     if (!obj) {
         await real_impossible('arti_invoke without obj');
         return ECMD_OK;
@@ -401,7 +401,7 @@ export async function arti_invoke(obj) {
     }
 
     if (inv_prop > ARTI_LAST_PROP) {
-        if (!await arti_invoke_cost(obj)) /* artifact.c:2159 */
+        if (!paid && !await arti_invoke_cost(obj)) /* artifact.c:2159 */
             return ECMD_TIME;
         if (inv_prop === ARTI_TAMING) /* artifact.c:2155 case TAMING */
             return await invoke_taming(obj);
@@ -648,6 +648,7 @@ export async function doinvoke() {
      * the status line already showing the post-losehp HP — same contract as
      * dowield's ready_weapon above (js/wizcmds.js sets the carried message). */
     const _blastMsg = game._touch_artifact_blast_msg;
+    let paid = false;
     if (_blastMsg) {
         game._touch_artifact_blast_msg = null;
         if (!touched) {
@@ -657,6 +658,9 @@ export async function doinvoke() {
             return ECMD_TIME;
         }
         const _invProp = ARTI_INV_PROP[obj.oartifact | 0] | 0;
+        /* artifact.c:2125 rolls the cost before any output can page the blast */
+        paid = _invProp > ARTI_LAST_PROP && (obj.age | 0) <= (game.moves | 0);
+        if (paid) await arti_invoke_cost(obj);
         if (_invProp === ARTI_CREATE_PORTAL
             && (game.dungeons || []).filter((dg, i) => dg.dunlev_ureached
                 && i !== game.tutorial_dnum).length <= 1) {
@@ -673,7 +677,7 @@ export async function doinvoke() {
             await pline(_blastMsg);
         } else if ((obj.oartifact | 0) && _invProp > ARTI_LAST_PROP
             && _invProp !== ARTI_HEALING && _invProp !== ARTI_ENERGY_BOOST
-            && !((obj.age | 0) > (game.moves | 0))) {
+            && paid) {
             const _uhpAfter = game.u.uhp, _mhAfter = game.u.mh;
             game.u.uhp = _uhpBefore; game.u.mh = _mhBefore; /* losehp drains u.mh while polymorphed (hack.c:4268) */
             try { await pline_more(_blastMsg); } finally { game.u.uhp = _uhpAfter; game.u.mh = _mhAfter; }
@@ -697,7 +701,7 @@ export async function doinvoke() {
             /* artifact.c:2137 pline1(nothing_happens) is the next output: tty
              * update_topl joins it with the blast line instead of paging. */
             await pline(_blastMsg);
-        } else if (_invProp === ARTI_ENERGY_BOOST && !((obj.age | 0) > (game.moves | 0))) {
+        } else if (_invProp === ARTI_ENERGY_BOOST && paid) {
             /* artifact.c:1829 invoke_energy_boost() raises u.uen, then its
              * You_feel("re-energized.") flush_screen repaints bot() before
              * more()ing the blast line: the --More-- shows the POST-boost Pw. */
@@ -732,7 +736,7 @@ export async function doinvoke() {
         return ECMD_TIME;
     }
 
-    return await arti_invoke(obj);
+    return await arti_invoke(obj, paid);
 }
 
 /* C artifact.c:515-522 spec_ability(struct obj *otmp, unsigned long abil)

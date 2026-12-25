@@ -1209,7 +1209,7 @@ function searches_for_item_mv(mon, obj) {
                    && mndx !== PM_KI_RIN_MV;
         if (typ === FROST_HORN_MV || typ === FIRE_HORN_MV)
             return (obj.spe | 0) > 0 && can_blow(mon);
-        if (ext.isContainer(obj)
+        if (ext.Is_container(obj)
             && !((typ === BAG_OF_HOLDING_MV || typ === BAG_OF_TRICKS_MV)
                  && (obj.cursed | 0)) /* Is_mbag && cursed */
             && !(obj.olocked | 0))
@@ -1717,7 +1717,7 @@ async function postmov_door(mtmp, _didseeit_pm, _mf1_ct, can_tunnel_mv) {
                         if (!deaf)
                             await You_hear('a door unlock and open.');
                     }
-                    ext.door();
+                    ext.clear_door();
                 }
                 if (_topline_more_pending() && _more_never_dismissed())
                     await flush_pending_messages();
@@ -1816,7 +1816,7 @@ async function postmov_door(mtmp, _didseeit_pm, _mf1_ct, can_tunnel_mv) {
                                || game.u?.uprops?.[DEAF]?.extrinsic
                                || game.u?.uroleplay?.deaf))
                         await You_hear('a door crash open.');
-                    ext.door();
+                    ext.clear_door();
                 }
                 if (in_rooms(mtmp.mx | 0, mtmp.my | 0, SHOPBASE_MV).length)
                     add_damage(mtmp.mx | 0, mtmp.my | 0, 0);
@@ -3630,7 +3630,7 @@ export async function mb_trapped(mtmp, canseeit) {
             await pline_mon(mtmp, "KABOOM!!  You see a door explode.");
         else if (!_dig_deaf())
             await You_hear(`a ${(mdistu_dig(mtmp) > 7 * 7) ? 'distant' : 'nearby'} explosion.`);
-        ext.door();
+        ext.clear_door();
     }
     wake_nearto(mtmp.mx, mtmp.my, 7 * 7);
     mtmp.mstun = 1;

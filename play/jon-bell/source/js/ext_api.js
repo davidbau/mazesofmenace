@@ -1,5 +1,5 @@
 // Extension API: hero, movement, objects, state; map/design and monster domains below.
-import { buildMapApi, square, isMapPair, isWater, nativeText, checkType } from './ext_api_map.js';
+import { buildMapApi, checkSquare, isMapPair, isWater, nativeText, checkType } from './ext_api_map.js';
 import { buildMonsterApi, monsterView, liveMonsters, liveMonster, canMoveMonster } from './ext_api_monster.js';
 import { NH, ext, game, listNodes } from './runtime.js';
 import { frameTextUtf8 } from './frame_utf8.js';
@@ -86,7 +86,7 @@ export function ext_api(mod) {
     const guardApi = (path, members) => new Proxy(members, {
         get(target, name) {
             if (hasOwn(target, name)) return target[name];
-            if (typeof name === 'string' && name !== 'then') missingApi(mod.id, `${path}.${name}`);
+            if (typeof name === 'string' && name !== 'then') refuseUnknownApi(mod.id, `${path}.${name}`);
         },
     });
     const { map, des, selection } = buildMapApi();
@@ -127,7 +127,7 @@ export function ext_api(mod) {
                 role: game.urole.name.m,
                 inventory: objChain(game.invent).map(obj => ({ ...objectView(obj), lit: !!obj.lamplit })),
                 amulet: !!u.uhave?.amulet,
-                dungeon: game.dungeons[u.uz.dnum].dname,
+                dungeon: u.uz.dnum === game.sokoban_dnum ? 'Sokoban' : game.dungeons[u.uz.dnum].dname,
                 level: ext.level_id(),
                 place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`,
                 zone: heroZone(),
@@ -199,7 +199,7 @@ export function ext_api(mod) {
                 [u.ux, u.uy] = from;
                 if (!placed) return false;
             } else {
-                const typ = square(x, y).typ;
+                const typ = checkSquare(x, y).typ;
                 if ((!NH.ACCESSIBLE(typ) && !(isWater(typ) && ext.float_at(x, y))) || m_at(x, y))
                     return false;
             }
@@ -217,10 +217,10 @@ export function ext_api(mod) {
         passage(text) {
             checkType(ext.isString(/^[ -~\n]{0,65536}$/)(text), 'bad passage');
             restore_command_topline();
-            return Cmd.dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(line => ext.wrap_text(line)));
+            return Cmd.dbase_display_window(text.replace(/\n$/, '').split('\n').flatMap(ext.wrap_passage));
         },
         async createObject(spec, x, y) {
-            if (x !== undefined) square(x, y);
+            if (x !== undefined) checkSquare(x, y);
             const artifact = ext.types.artifacts[spec.artifact];
             checkType(spec.artifact === undefined || artifact?.object.id === spec.id, `bad artifact "${spec.artifact}"`);
             let obj = await makeObject(spec);
@@ -316,9 +316,10 @@ export const stampType = (type, fn) => {
 };
 
 // Validate object id and BUC before creating an object or checking monster placement.
-export function objectOtyp({ id, buc }) {
+export function checkObjectSpec({ id, buc, quantity = 1, spe = 0 }) {
     const type = ext.types.objects[id], otyp = type ? type.like : SPLEV.find_objtype(id, 0);
-    checkType(otyp && (buc === undefined || BUC[buc]), `bad object "${id}"`);
+    checkType(otyp && (buc === undefined || hasOwn(BUC, buc)), `bad object "${id}"`);
+    checkType(quantity > 0 && Number.isInteger(quantity) && Number.isInteger(spe), 'bad quantity or spe');
     return [otyp, type];
 }
 
@@ -327,7 +328,7 @@ export function objectOtyp({ id, buc }) {
 // rolls. game.ext.making stamps mod_id before quantity, spe and BUC overrides;
 // the final weight includes those overrides.
 export async function makeObject(spec) {
-    const { quantity, spe, buc } = spec, [otyp, type] = objectOtyp(spec);
+    const { quantity, spe, buc } = spec, [otyp, type] = checkObjectSpec(spec);
     const obj = await stampType(type, () => Obj.mksobj(otyp, false, false));
     if (quantity !== undefined) obj.quan = quantity;
     if (spe !== undefined) obj.spe = spe;
@@ -384,50 +385,79 @@ export function extractObject({ obj, within }) {
     reweigh(within);
 }
 
-function missingApi(id, path) {
+function refuseUnknownApi(id, path) {
     throw new ext.ExtensionError(`extension ${id}: it uses ${path}, which this host does not provide`);
 }
 
 // Catch recognizable references before install; dynamic names still use the API proxies.
-function lexApi(src) {
-    const token = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;
-    const stack = [], parens = [], out = [];
-    let prev = '', depth = 0, i = 0;
-    while (i < src.length) {
-        token.lastIndex = i;
-        let t = token.exec(src)[0];
-        if (t === '`' || t === '}' && stack.at(-1) === depth) {
-            // Consume template text up to its next expression or closing backtick.
-            t = /^[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/.exec(src.slice(i))[0];
-            if (t[0] === '}') stack.pop();
-            if (t.endsWith('${')) stack.push(depth);
-        } else if (t === '/' && (!/[\w$'")\]]$/.test(prev)
-            || /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/.test(prev)))
-            t = /^\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/.exec(src.slice(i))?.[0] || t;
-        i += t.length;
-        if (/^\s|^\/[/*]/.test(t)) continue;
-        if (t.length > 1 && !/^\w|^['"]\w+['"]$/.test(t)) t = t.endsWith('${') ? ';' : '0';
-        if (t === '{') depth++;
-        if (t === '}') depth--;
-        if (t === '(') parens.push(/^(if|while|for|with|switch|catch)$/.test(prev));
-        prev = t === ')' && parens.pop() ? ';' : t;
-        out.push(t);
-    }
-    return out;
+const SOURCE_TOKEN = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(['"])(?:\\[\s\S]|(?!\1)[^\\])*\1|[\w$]+|\+\+|--|\s+|./gy;
+const TEMPLATE_TEXT = /[`}](?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
+const REGEX_LITERAL = /\/(?:\\[^\r\n]|\[(?:\\.|[^\]\\])*\]|[^/\\[\r\n])+\/[a-z]*/y;
+const REGEX_KEYWORD = /^(return|throw|case|delete|void|typeof|yield|await|in|of|else|do)$/;
+const CONDITION_KEYWORD = /^(if|while|for|with|switch|catch)$/;
+const OPERAND = '0', BOUNDARY = ';';
+
+function matchAt(pattern, source, index) {
+    pattern.lastIndex = index;
+    return pattern.exec(source)?.[0];
 }
 
-export function check_api_uses({ id, files }) {
-    const provided = ext_api({ id });
-    for (const [path, src] of entries(files)) {
-        if (path === 'module.json' || typeof src !== 'string') continue;
-        let code = lexApi(src).join(' ').replace(/\s*([.\[\]])\s*/g, '$1')
+// Keep words, quoted words and punctuation. Other literals become a placeholder,
+// so an "api." inside text, a template or a comment is never taken for code.
+function codeTokens(source) {
+    const tokens = [], templateDepths = [], conditionParens = [];
+    let previous = '', braceDepth = 0, index = 0;
+    while (index < source.length) {
+        let token = matchAt(SOURCE_TOKEN, source, index);
+        // A slash after an operand divides; anywhere else it starts a regular expression.
+        const startsRegex = token === '/' && (!/[\w$'")\]]$/.test(previous) || REGEX_KEYWORD.test(previous));
+        const resumesTemplate = token === '}' && templateDepths.at(-1) === braceDepth;
+        if (token === '`' || resumesTemplate) {
+            token = matchAt(TEMPLATE_TEXT, source, index);
+            if (resumesTemplate) templateDepths.pop();
+            if (token.endsWith('${')) templateDepths.push(braceDepth);
+        } else if (startsRegex) token = matchAt(REGEX_LITERAL, source, index) ?? token;
+        index += token.length;
+
+        const isSpaceOrComment = /^\s|^\/[/*]/.test(token);
+        if (isSpaceOrComment) continue;
+        const isWord = /^\w|^['"]\w+['"]$/.test(token);
+        if (token.length > 1 && !isWord) token = token.endsWith('${') ? BOUNDARY : OPERAND;
+
+        if (token === '{') braceDepth++;
+        if (token === '}') braceDepth--;
+        if (token === '(') conditionParens.push(CONDITION_KEYWORD.test(previous));
+        previous = token === ')' && conditionParens.pop() ? BOUNDARY : token;
+        tokens.push(token);
+    }
+    return tokens;
+}
+
+// const m = api.map; m.at()  ->  const m = api.map; api.map.at()
+function expandApiAliases(code) {
+    for (const [, alias, members] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g))
+        code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${members}`);
+    return code;
+}
+
+// const { at } = api.map  ->  the same code followed by api.map.at
+function expandDestructuring(code) {
+    for (const [, names, members] of code.matchAll(/\{([^{}]*)\}\s*=\s*api((?:\.\w+)*)(?!\w)/g))
+        code += ' ' + names.split(',').map(item => `api${members}.${item.trim().split(/[:=\s]/)[0]}`).join(' ');
+    return code;
+}
+
+export function refuseUnknownApisInSource({ id, files }) {
+    const api = ext_api({ id });
+    for (const [path, source] of entries(files)) {
+        if (path === 'module.json' || typeof source !== 'string') continue;
+        // api['map'] . at  ->  api.map.at
+        const dottedCode = codeTokens(source).join(' ').replace(/\s*([.\[\]])\s*/g, '$1')
             .replace(/\[['"](\w+)['"]\]/g, '.$1');
-        for (const [, alias, group] of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*api((?:\.\w+)*)(?!\w)/g))
-            code = code.replace(new RegExp(`(?<!\\.)\\b${alias}(?=\\.)`, 'g'), `api${group}`);
-        for (const [, list, group] of code.matchAll(/\{([^{}]*)\}\s*=\s*api((?:\.\w+)*)(?!\w)/g))
-            code += ' ' + list.split(',').map(item => `api${group}.${item.trim().split(/[:=\s]/)[0]}`).join(' ');
+        if (/(?<!\.)\bimport \(/.test(dottedCode)) ext.invalid(`${path} uses import()`);
+        const code = expandDestructuring(expandApiAliases(dottedCode));
         // Use the same property guards as runtime reads, stopping at API functions.
-        for (const [, name] of code.matchAll(/\bapi\.(\w[\w.]*)/g))
-            name.split('.').reduce((value, key) => typeof value === 'function' ? value : value[key], provided);
+        for (const [, memberPath] of code.matchAll(/\bapi\.(\w[\w.]*)/g))
+            memberPath.split('.').reduce((member, name) => typeof member === 'function' ? member : member[name], api);
     }
 }

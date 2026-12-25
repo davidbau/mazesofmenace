@@ -13,7 +13,7 @@
 
 import registry from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import { frameTextUtf8 } from './frame_utf8.js';
-import { NH, game, listNodes as members, ext } from './runtime.js';
+import { NH, game, listNodes, ext } from './runtime.js';
 import { ledger_no } from './dungeon.js';
 
 export { registry };
@@ -25,7 +25,9 @@ export const nativeText = {
         const bytes = value ?? '', wire = frameTextUtf8(bytes);
         return wire === bytes ? wire : Object.assign(new String(wire), { bytes });
     },
-    dec: wire => wire?.bytes ?? String.fromCharCode(...new TextEncoder().encode(wire ?? '')),
+    // U+FFFD usually stood for one invalid byte. Keep its C length with a lone continuation byte.
+    dec: wire => wire?.bytes
+        ?? String.fromCharCode(...new TextEncoder().encode(wire ?? '')).replaceAll('\xef\xbf\xbd', '\xbf'),
 };
 
 /** Registry data for a native object type or a module's native template.
@@ -63,11 +65,11 @@ export function fields(declarations, prefix = '') {
 // A table can share one scalar codec (and optional wire default) without repeating it:
 // `true` uses the wire key as the native path; strings name another path;
 // tuples or bare codecs override the shared codec.
-export const fieldsOf = (codec, declarations, prefix = '', wireDefault = codec.wireDefault) => fields(
+export const fieldsOf = (codec, declarations, prefix, wireDefault) => fields(
     mapEntries(Object.entries(declarations), ([wire, spec]) =>
         [wire, spec === true ? [wire, codec, wireDefault] : typeof spec === 'string' ? [spec, codec, wireDefault] : spec]),
     prefix);
-export const recordOf = (codec, declarations, prefix = '', wireDefault) => record(fieldsOf(codec, declarations, prefix, wireDefault));
+export const recordOf = (codec, declarations, prefix, wireDefault) => record(fieldsOf(codec, declarations, prefix, wireDefault));
 
 // Most rows name a direct field; avoid allocating a path array for each entity.
 function readPath(owner, path) {
@@ -191,11 +193,11 @@ export const bitFlags = pairs => ({
     dec: (wire, ctx, owner, mask = 0) => pairs.reduce((bits, [key, bit]) => bits | (wire[key] && bit), mask),
 });
 /** A prefix-counted array (`owner[list].slice(0, owner[count])`), optionally setting count or padding on decode. */
-export const countedList = (list, count, item, { setCount = false, pad = 0, empty = null } = {}) => ({
+export const countedList = (list, count, item, { setCount = false, liveLength = 0, empty = null } = {}) => ({
     enc: (owner, ctx) => (owner[list] ?? []).slice(0, owner[count] | 0).map(value => item.enc(value, ctx)),
     dec: (wire, ctx, owner) => {
         const items = wire.map(value => item.dec(value, ctx));
-        owner[list] = pad ? Array.from({ length: pad }, (_, i) => items[i] ?? empty()) : items;
+        owner[list] = liveLength ? Array.from({ length: liveLength }, (_, i) => items[i] ?? empty()) : items;
         if (setCount) owner[count] = items.length;
     },
 });
@@ -295,7 +297,6 @@ const entityRef = kind => ({
 });
 export const objectRef = entityRef('object'), monsterRef = entityRef('monster');
 export const entityId = (kind, e) => `${kind}:${kind === 'object' ? e.o_id : e.m_id}`;
-export { members };
 /** Link an array of nodes in place via `next` and return its head (or null if empty). */
 export function linkList(nodes, next = 'next') {
     nodes.forEach((n, i) => { n[next] = nodes[i + 1] ?? null; });
@@ -303,7 +304,7 @@ export function linkList(nodes, next = 'next') {
 }
 /** A linked list (its head) as an array of `codec` records. */
 export const linked = (codec, next = 'next') => ({
-    enc: (head, ctx) => members(head, next).map(n => codec.enc(n, ctx)),
+    enc: (head, ctx) => listNodes(head, next).map(n => codec.enc(n, ctx)),
     dec: (wire, ctx) => linkList(wire.map(value => codec.dec(value, ctx)), next),
 });
 /** A chain of entities (nobj, nmon, ...) as an array of ids, head first. */
@@ -312,12 +313,13 @@ export const chain = (kind, next) => linked({
     dec: (id, ctx) => ctx.resolveEntity(kind, id),
 }, next);
 export const objChain = chain('object', 'nobj'), monChain = chain('monster', 'nmon');
-/** A room number biased by C's ROOMOFFSET, or an unbiased one. */
-export const roomId = (offset = 3) => ({ enc: value => `room:${value - offset}`, dec: wire => idNum(wire) + offset });
+/** A native room number, biased by ROOMOFFSET, as an unbiased room id. */
+export const ROOMOFFSET = 3;
+export const roomNumber = { enc: value => `room:${value - ROOMOFFSET}`, dec: wire => idNum(wire) + ROOMOFFSET };
 /** urooms-style strings: one character per room, code = room number + ROOMOFFSET. */
 export const roomString = {
-    enc: value => [...(value ?? '')].map(ch => `room:${ch.charCodeAt(0) - 3}`),
-    dec: wire => wire.map(id => String.fromCharCode(idNum(id) + 3)).join(''),
+    enc: value => [...(value ?? '')].map(ch => roomNumber.enc(ch.charCodeAt(0))),
+    dec: wire => wire.map(id => String.fromCharCode(roomNumber.dec(id))).join(''),
 };
 
 // ── static wire vocabularies ─────────────────────────────────────────────

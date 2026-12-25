@@ -1670,7 +1670,7 @@ export async function doorlock(otmp, x, y) {
                             const d2 = ((x - u.ux) ** 2) + ((y - u.uy) ** 2);
                             await You_hear(`a ${(d2 > 7 * 7) ? 'distant' : 'nearby'} explosion.`);
                         }
-                        ext.door();
+                        ext.clear_door();
                     }
                 }
                 break;
@@ -1686,7 +1686,7 @@ export async function doorlock(otmp, x, y) {
                     await pline_The("door crashes open!"); /* lock.c:1241 */
                 else if (!_lock_Deaf())
                     await You_hear('a crashing sound.');
-                ext.door();
+                ext.clear_door();
             }
             if (game.vision_full_recalc) vision_recalc(0); // C lock.c:1248-1249
             loudness = 20;

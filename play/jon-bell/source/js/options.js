@@ -903,6 +903,8 @@ function wc_set_window_colors(op) {
 }
 
 // `only` implements a deferred rcfile_only_this_option reread, including CHOOSE.
+// Options without a handler below whose optfn rejects a missing value.
+const VALUE_REQUIRED = 'align_message align_status tile_height tile_width crash_email crash_name soundlib fruit pettype warnings vary_msgcount whatis_coord whatis_filter'.split(' ');
 export function parseNethackrc(rc, only = null) {
     // C startup zeros gr.rfilter before reading any options. Keep the filter
     // available to both role_init and the played character-selection menu.
@@ -1198,10 +1200,11 @@ export function parseNethackrc(rc, only = null) {
                         = menunegated ? (wincapNum.name === 'scroll_amount' ? 1 : 5) : c_atoi(menuval);
                 continue;
             }
-            if (!menunegated && !menuval && option_state().allopt.some(r =>
-                'align_message align_status tile_height tile_width crash_email crash_name soundlib fruit pettype warnings vary_msgcount whatis_coord whatis_filter'.split(' ').includes(r.name)
-                && ((menuname.length >= r.minmatch && r.name.startsWith(menuname)) || menuname === r.alias))) {
-                config_error_add("Missing parameter for '%s'", menuopts); continue;
+            const genericCompound = compoundAlias ?? option_state().allopt.find(r => r.type === 'C'
+                && match_optname(menuopts, r.name, r.minmatch, true));
+            if (!menunegated && !menuval && VALUE_REQUIRED.includes(genericCompound?.name)) {
+                config_error_add("Missing parameter for '%s'", menuopts);
+                continue;
             }
             if (menunegated && menuval && ['tile_height', 'tile_width', 'msg_window'].includes(menuname)) {
                 config_error_add('The %s option may not both have a value and be negated.', menuname);
@@ -1835,8 +1838,6 @@ export function parseNethackrc(rc, only = null) {
             let negated = menunegated;
             let stripped = menuopts;
             // A bare compound still runs its setter with an empty value.
-            const genericCompound = compoundAlias ?? option_state().allopt.find(r => r.type === 'C'
-                && match_optname(menuopts, r.name, r.minmatch, true));
             if (genericCompound && menusep < 0) stripped += ':';
             // C options.c:5192-5244 optfn_boolean: parameters select the
             // boolean value; storage still uses the option's native address.

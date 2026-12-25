@@ -1,4 +1,4 @@
-import { Display, NH, ext } from './play.js';
+import { Display, NH, ext, stateRoot } from './play.js';
 // invent.js — C ref: invent.c.
 import { nh_qsort } from './nhsort.js';
 import { obj_extract_self_general } from './cmd.js';
@@ -1634,6 +1634,7 @@ export async function dopramulet() {
 
 const INUSE_HEADERS = ['', 'Miscellaneous', 'Worn Armor',
                        'Wielded/Readied Weapons', 'Accessories'];
+stateRoot(INUSE_HEADERS);
 
 /* C ref: invent.c:4698 tool_being_used(obj). */
 function tool_being_used(obj) {
@@ -2011,7 +2012,7 @@ async function cinv_doname(obj) {
     /* doname() includes "trapped" when the trap status is known; only
        insert it here when doname() couldn't, to avoid "trapped trapped" */
     if (obj.otrapped
-        && !(ext.isBox(obj) && obj.tknown && obj.dknown)
+        && !(ext.Is_box(obj) && obj.tknown && obj.dknown)
         && result.length + 'trapped '.length + 1 <= QBUFSZ_CMD) {
         const lower = result.toLowerCase();
         const p = lower.indexOf(' locked'), q = lower.indexOf(' unlocked');

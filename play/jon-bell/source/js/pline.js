@@ -240,7 +240,7 @@ export function You_feel(line, ...args) {
 export function You_hear(line, ...args) {
     const unaware = Unaware();
     if ((_live_deaf() && !unaware) || !(game.flags?.acoustics ?? true)) {
-        ext.door();
+        ext.clear_door();
         return Promise.resolve();
     }
     const prefix = game.u?.uinwater ? 'You barely hear '

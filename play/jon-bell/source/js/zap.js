@@ -3055,7 +3055,7 @@ export async function zap_over_floor(x, y, type, shopdamage, ignoremon, explodin
             } else if (hear_txt) {
                 await You_hear(hear_txt);
             }
-            ext.door();
+            ext.clear_door();
             if (picking_at(x, y)) {
                 await stop_occupation();
                 reset_pick();

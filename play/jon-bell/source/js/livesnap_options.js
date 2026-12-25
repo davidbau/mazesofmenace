@@ -1,12 +1,10 @@
 // Player identity, time, counters, gameplay options and command bindings.
 import * as C from './livesnap_codecs.js';
+import { listNodes } from './runtime.js';
 import { regcomp } from './posixregex.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import * as Commands from './cmd.js';
 import { txt2key } from './options.js';
-import {
-    AUTOCOMPLETE, AUTOCOMP_ADJ, AUTOUNLOCK_APPLY_KEY, CMD_PARAM, PARANOID_PRAY, PARANOID_SWIM, PARANOID_TRAP,
-} from './const.js';
 import { def_oc_syms_chars } from './drawing.js';
 
 // ── 4.2-4.5 identity, time, player ─────────────────────────────────────────
@@ -55,11 +53,6 @@ const disclosurePolicy = {
     enc: letters => C.mapEntries(DISCLOSURES, (topic, i) => [topic, DISCLOSE.enc(letters === 'none' ? '-' : letters?.[i] ?? 'n')]),
     dec: wire => DISCLOSURES.map(topic => DISCLOSE.dec(wire[topic])).join(''),
 };
-/** flags.suppress_alert packs (major << 24) | (minor << 16) | (patch << 8). */
-const suppressAlert = {
-    enc: value => value ? `${value >>> 24}.${(value >> 16) & 0xff}.${(value >> 8) & 0xff}` : '',
-    dec: wire => wire ? wire.split('.').reduce((packed, part, i) => packed | (part << (24 - 8 * i)), 0) : 0,
-};
 const KEY_LAYOUTS = ["vi", "vi with y-z swap", "numeric keypad", "numeric keypad with pc compatibility", "phone keypad", "phone keypad with pc compatibility"];
 /** number_pad:-1,0 are the two vi layouts; 1..4 the keypad ones. */
 const directionKeyLayout = {
@@ -71,6 +64,8 @@ const directionKeyLayout = {
     },
 };
 /** options.c:3021: pray, trap and swim are confirmed unless the rc says otherwise. */
+const PARANOID_PRAY = 0x20, PARANOID_SWIM = 0x400, PARANOID_TRAP = 0x800;
+const AUTOUNLOCK_APPLY_KEY = 2;
 const PARANOID_DEFAULT = PARANOID_PRAY | PARANOID_SWIM | PARANOID_TRAP;
 
 /** The four rule lists of an options file, each in the order the game tests it (newest rule first). */
@@ -91,48 +86,52 @@ const messageRule = C.record({
     pattern: ["", pattern],
     action: ["type", C.choice(["show","hide","stop for acknowledgement","suppress repeats"], ['show', 'hide', 'stop', 'norep'])],
 }, () => ({ type: null, regex: null }));
+/** Rebuild the command table from the ruleset defaults, directionKeyLayout and restOnSpace. */
+const AUTOCOMPLETE = 2, AUTOCOMP_ADJ = 0x2000;
+function loadDefaultBindings(state) {
+    delete state._command_binding_statics;
+    Commands.reset_commands(true);
+    Commands.reset_commands(false);
+}
 /** BIND lines: non-default bindings and unbound default keys (cmd.c:2257), by key. */
-const commandBindings = {
+const commandBindings = C.orderedSet({
     enc: state => {
-        const list = C.members(state.Cmd.cmdbinds), keys = new Set(list.map(binding => binding.key));
+        const list = listNodes(state.Cmd.cmdbinds), keys = new Set(list.map(binding => binding.key));
         const { Cmd, _command_binding_statics: saved } = state, flags = EXTCMDLIST.map(e => e.flags);
         let defaults;
         try {
             state.Cmd = {};
-            delete state._command_binding_statics;
-            Commands.reset_commands(true);
-            Commands.reset_commands(false);
-            defaults = new Map(C.members(state.Cmd.cmdbinds).map(b => [b.key, b]));
+            loadDefaultBindings(state);
+            defaults = new Map(listNodes(state.Cmd.cmdbinds).map(b => [b.key, b]));
         } finally {
             state.Cmd = Cmd;
             if (saved === undefined) delete state._command_binding_statics;
             else state._command_binding_statics = saved;
             EXTCMDLIST.forEach((e, i) => { e.flags = flags[i]; });
         }
-        // Runtime tables have no record of the supplied override sequence.
-        const order = state._livesnapCommandBindingOrder ?? [];
-        const rank = key => order.includes(key) ? order.indexOf(key) : 256 + key;
         return [
             ...list.filter(b => b.cmd && (b.cmd !== defaults.get(b.key)?.cmd || b.param !== defaults.get(b.key)?.param))
-                .map(binding => [binding.key, binding.cmd.name + (binding.cmd.flags & CMD_PARAM ? `(${binding.param})` : '')]),
+                .map(binding => [binding.key, binding.cmd.name + (binding.param ? `(${binding.param})` : '')]),
             ...[...defaults.keys()].filter(key => !keys.has(key)).map(key => [key, 'nothing']),
             ...Commands.spkeys_binds.filter(binding => binding.name && state.Cmd.spkeys[binding.nhkf] !== binding.key)
                 .map(binding => [state.Cmd.spkeys[binding.nhkf], binding.name]),
-        ].sort(([a], [b]) => rank(a) - rank(b)).map(([key, command]) => ({ key: Commands.key2txt(key), command }));
+        ].sort(([a], [b]) => a - b).map(([key, command]) => ({ key: Commands.key2txt(key), command }));
     },
     dec: (wire, ctx, state) => {
-        // derivations.json: rebuild command table cleanly from ruleset defaults + directionKeyLayout + restOnSpace first
+        const launchKeys = listNodes(state.Cmd.cmdbinds).map(binding => binding.key);
         state.Cmd.cmdbinds = null;
-        delete state._command_binding_statics;
-        Commands.reset_commands(true);
-        Commands.reset_commands(false);
-        state._livesnapCommandBindingOrder = wire.map(({ key, command }) => {
+        loadDefaultBindings(state);
+        for (const { key, command } of wire) {
             const byte = txt2key(key);
-            if (!Commands.bind_specialkey(byte, command)) Commands.bind_key(byte, command, true);
-            return byte;
-        });
+            // update_rest_on_space() rebinds <space> last, no longer as a user binding.
+            if (!Commands.bind_specialkey(byte, command)) Commands.bind_key(byte, command, key !== '<space>');
+        }
+        // The options file already gave its keys their places in C's list. Later bindings stay at the head.
+        const place = binding => launchKeys.indexOf(binding.key);
+        state.Cmd.cmdbinds = C.linkList(listNodes(state.Cmd.cmdbinds).sort((a, b) => place(a) - place(b)));
+        state._config_errors = [];
     },
-};
+}, '_livesnapCommandBindingOrder', row => txt2key(row.key));
 /** AUTOCOMPLETE lines: the extended commands whose autocompletion is not the default (cmd.js parseautocomplete). */
 const commandAutocompletions = C.orderedSet({
     enc: () => EXTCMDLIST.filter(command => command.flags & AUTOCOMP_ADJ)
@@ -232,7 +231,14 @@ export const GAMEPLAY_FLAGS = [
         pickupBurden: ["pickup_burden", C.withDefault(C.vocabulary.burden, 2)],
         vanquishedSort: ["vanq_sortmode", C.vocabulary.vanquishedSort],
         selectedPantheon: ["pantheon", C.vocabulary.pantheon],
-        suppressAlertsBefore: ["suppress_alert", suppressAlert],
+        suppressAlertsBefore: ["suppress_alert", {
+            enc: value => value ? `${value >>> 24}.${(value >> 16) & 0xff}.${(value >> 8) & 0xff}` : '',
+            dec: wire => {
+                if (!wire) return 0;
+                const [major, minor, patch] = wire.split('.');
+                return (major << 24) | (minor << 16) | (patch << 8);
+            },
+        }],
         discoverySort: ["discosort", C.withDefault(C.choice(C.vocabulary.discoverySort.keys, [...'osca'], 0), 'o')],
         lootSort: ["sortloot", C.choice(C.vocabulary.lootSort.keys, [...'nlf'], 0)],
         inventoryClassOrder: ["inv_order", C.listOf(objectClass)],

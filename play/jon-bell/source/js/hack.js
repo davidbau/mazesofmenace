@@ -710,8 +710,7 @@ export function calc_capacity(xtra_wt) {
         return UNENCUMBERED;
     if (wc <= 1)
         return OVERLOADED;
-    // The host caps this positive ratio without signed product overflow.
-    const cap = Math.trunc(wt * 2 / wc) + 1;
+    const cap = Math.trunc(Math.imul(wt, 2) / wc) + 1;
     return Math.min(cap, OVERLOADED);
 }
 

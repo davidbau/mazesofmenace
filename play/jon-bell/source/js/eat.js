@@ -4476,7 +4476,12 @@ export async function cpostfx(pm) {
             /* The eat occupation's committed flavor line is still gt.toplines when
              * cpostfx plines (allmain.c:498 calls eatfood with it live); fold it in
              * ahead of done_eating's text so update_topl pages in C's order. */
+            /* topl.c:257-300: under an earlier ESC's WIN_STOP that line stays drawn
+             * and done_eating's text only joins the hidden gt.toplines. */
+            const _hiddenDone = game._topl_win_stop ? game._resultMessage : null;
+            if (_hiddenDone) game._resultMessage = null;
             restore_occupation_topline();
+            if (_hiddenDone) await pline(_hiddenDone);
             /* gt.toplines still holds the occupation's fprefx text; C's pline of
              * done_eating's line (eat.c:556) paged it (topl.c:257-274) before this
              * arm runs.  Replay the two plines in C's order over it. */

@@ -22,17 +22,18 @@ const MIN_HISTORY_LIMIT = 1, DEFAULT_HISTORY_LIMIT = 100, MAX_HISTORY_LIMIT = 25
 
 // OPTIONS=!undo disables ^Z, bare #undo/#redo and their counts. History is
 // still recorded, so re-enabling later resumes seeking from that point.
-const undoEnabled = () => game.iflags.undo !== false;
+const undoCommandsEnabled = () => game.iflags.undo !== false;
 
 // ^Z undoes by default. OPTIONS=number_pad:-1 swaps the y and z keys, so the
 // bindings also swap: ^Y undoes and ^Z passes through as rush.
 const CTRL_Y_KEY = 0x19, CTRL_Z_KEY = 0x1a;
 const PASS_THROUGH_TO_GAME = undefined;
 const BARE_UNDO_IS_ONE_MOVE = 1;
+const PLAIN_COUNT = /^\d+$/, NUMBER_PAD_COUNT = /^n\d*$/;
 function currentUndoKey() {
-    if (!undoEnabled()) return null;
-    const number_padMinusOneKeepsCtrlZRush = Boolean(game.Cmd.swap_yz);
-    return number_padMinusOneKeepsCtrlZRush ? CTRL_Y_KEY : CTRL_Z_KEY;
+    if (!undoCommandsEnabled()) return null;
+    const number_padMinusOneSwapsYZ = Boolean(game.Cmd.swap_yz);
+    return number_padMinusOneSwapsYZ ? CTRL_Y_KEY : CTRL_Z_KEY;
 }
 
 // What the command just finished asks of history: a signed number of moves
@@ -46,10 +47,10 @@ let seekRequest = null;
 // the line, leaving the bare name for dispatch. Invalid or disabled counts
 // stay intact for cmd.js to report as an unknown extended command.
 let seekCount = 1;
-export function parseSeekCount(line) {
+export function commandWithoutSeekCount(line) {
     seekCount = 1;
     const match = /^(undo|redo) (\d+)$/i.exec(line);
-    if (!match || !undoEnabled()) return line;
+    if (!match || !undoCommandsEnabled()) return line;
     const positiveMoveCount = Number(match[2]);
     if (positiveMoveCount === 0) return line;
     seekCount = positiveMoveCount;
@@ -60,7 +61,7 @@ export function parseSeekCount(line) {
 // With Undo disabled, bare #undo and #redo seek zero moves: not a move,
 // and the screen returns to how it was before '#'.
 export function requestSeek(func) {
-    const moves = undoEnabled() ? seekCount : 0;
+    const moves = undoCommandsEnabled() ? seekCount : 0;
     seekRequest = func === 'doundo' ? -moves : moves;
     seekCount = 1;
 }
@@ -125,21 +126,17 @@ export class UndoHistory {
     // ^Z passes ^Z through to the game rather than triggering undo.)
     rawUndoMoves(code) {
         const countSoFar = this.countBuf;
-        this.countBuf = MID_COMMAND_KEYS_GO_TO_GAME;
         if (countSoFar === MID_COMMAND_KEYS_GO_TO_GAME) return PASS_THROUGH_TO_GAME;
         const { undoKey, numberPad } = this.point;
-        if (code === undoKey) {
-            const typedDigits = numberPad ? countSoFar.slice(1) : countSoFar;
-            if (!typedDigits) return BARE_UNDO_IS_ONE_MOVE;
-            const count = Number(typedDigits);
-            return count > 0 ? count : PASS_THROUGH_TO_GAME;
-        }
-        const nextKeyChar = String.fromCharCode(code);
-        const NUMPAD_COUNT_PREFIX = 'n';
-        if (numberPad && !countSoFar) {
-            if (nextKeyChar === NUMPAD_COUNT_PREFIX) this.countBuf = NUMPAD_COUNT_PREFIX;
-        } else if (/\d/.test(nextKeyChar)) this.countBuf = countSoFar + nextKeyChar;
-        return PASS_THROUGH_TO_GAME;
+        const countWithKey = countSoFar + String.fromCharCode(code);
+        const continuesCount = (numberPad ? NUMBER_PAD_COUNT : PLAIN_COUNT).test(countWithKey);
+        this.countBuf = continuesCount ? countWithKey : MID_COMMAND_KEYS_GO_TO_GAME;
+        if (code !== undoKey) return PASS_THROUGH_TO_GAME;
+
+        const typedDigits = countSoFar.replace('n', '');
+        if (!typedDigits) return BARE_UNDO_IS_ONE_MOVE;
+        const count = Number(typedDigits);
+        return count > 0 ? count : PASS_THROUGH_TO_GAME;
     }
 
     // The first key of a move made with redo points waiting branches
@@ -185,14 +182,18 @@ export class UndoHistory {
     // A new move drops the redo tail, with the storage writes it made, and
     // beyond the history limit the oldest point.
     commitMove(storage) {
+        this.discardRedoPoints(storage);
         this.cursor++;
-        this.points.length = this.cursor;
-        storage?.discardRedo();
         const overLimit = this.cursor === this.maxPoints;
         if (overLimit) {
             this.points.shift();
             this.cursor--;
         }
+    }
+
+    discardRedoPoints(storage) {
+        this.points.length = this.cursor + 1;
+        storage?.discardRedo();
     }
 
     // Undo (moves < 0) or redo (moves > 0) as far as history allows, silently.

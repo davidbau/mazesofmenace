@@ -324,7 +324,8 @@ export async function drinkfountain() {
                 await exercise(A_CON, false);
                 {
                     let buc_changed = false;
-                    for (let otmp = g.invent; otmp; otmp = otmp.nobj) {
+                    for (let otmp = g.invent, next; otmp; otmp = next) {
+                        next = otmp.nobj; /* curse() can drop a second weapon */
                         /* C fountain.c:331 — obj->oclass != COIN_CLASS && !obj->cursed
                          * && !rn2(5): already-cursed objects short-circuit
                          * BEFORE the rn2(5) draw. */

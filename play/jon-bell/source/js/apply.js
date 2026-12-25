@@ -3047,7 +3047,7 @@ export async function doapply() {
                     /* pline.c:246-262: a MSGTYPE hide/norep rule applies too. */
                     if (g._pending_message || msgtype_suppressed(plainMsg)) await pline('%s', plainMsg);
                     else g._pending_message = plainMsg;
-                    if (plainMsg.length >= 80) await flush_screen(1);
+                    if (g._pending_message.length >= TOPL_LIMIT) await flush_screen(1); /* topl.c:274 */
                 }
             } else if (_standEsc) {
                 /* ESC at the standing page's more() set WIN_STOP (topl.c:232-235):
@@ -3341,6 +3341,7 @@ export async function doapply() {
              * see_traps, display-rng draws) runs BEFORE the canned doapply reaches
              * getdir; the --More-- frame below then already shows the new glyphs. */
             await faithful_input_redraw();
+            await g._mentionMapPending;
             // This is a second command; its return must reach rhack's turn/reset tail.
             const admitted = await can_do_extcmd(_cannedSurvived.ec_entry);
             if (!admitted) return ECMD_CANCEL;

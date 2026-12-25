@@ -138,10 +138,9 @@ export function rn2_on_display_rng(x) {
 export function rn2(x) {
     // C rnd.c:97-103: the WIP guard returns zero without drawing from ISAAC.
     // Its blocking impossible() message is emitted by async callers.
+    if (x <= 0) return 0;
     let val;
-    if (x <= 0) {
-        val = 0;
-    } else if (_rngResultTape !== null) {
+    if (_rngResultTape !== null) {
         // Result-tape: popped value is the C-side rn2(x) return,
         // already in [0, x-1]. If popped >= x, JS is calling rn2 with
         // a different N than C did at this step (Cardinal Rule 2

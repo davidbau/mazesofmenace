@@ -1827,7 +1827,7 @@ export async function playChargen(ctx) {
             const lines = [{}, { content: 'Selected extensions are enabled for this game.' }, {}];
             for (const x of items) {
                 lines.push({ content: `${x.letter || ' '} ${x.mark} ${x.name}`, colorMarker: x.colorMarker });
-                for (const row of ext.wrap_text(x.description, true))
+                for (const row of ext.wrap_description(x.description))
                     lines.push({ content: '    ' + row });
             }
             lines.push({ content: '(end)' });

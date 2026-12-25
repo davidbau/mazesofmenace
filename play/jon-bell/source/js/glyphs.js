@@ -41,7 +41,7 @@ export const glyphmap = Array.from({ length: MAX_GLYPH }, () => ({
 // WIRE_PENDING: port-gen-clear_all_glyphmap_colors-001
 // Share settled maps; packed colors avoid retaining thousands of row objects
 // when C's deferred object-description shuffle changes a subset of glyphs.
-let m = null, dirty = true;
+let glyphmapImage = null, dirty = true;
 export function dirty_glyphmap() { dirty = true; }
 export function clear_all_glyphmap_colors() {
     dirty_glyphmap();
@@ -705,23 +705,23 @@ export function mutable_customizations() {
 stateRoot(() => {
     stateShared(gs.sym_customizations);
     if (dirty) {
-        const c = Int32Array.from(glyphmap.flatMap(g => [g.customcolor, g.color256idx]));
-        const u = glyphmap.flatMap((g, i) => g.u ? [[i, { ...g.u }]] : []);
-        m = { [IMMUTABLE]: true, c, u };
+        const colors = Int32Array.from(glyphmap.flatMap(g => [g.customcolor, g.color256idx]));
+        const unicode = glyphmap.flatMap((g, i) => g.u ? [[i, { ...g.u }]] : []);
+        glyphmapImage = { [IMMUTABLE]: true, colors, unicode };
         dirty = false;
     }
-    return [m, colornag, glyphnag];
-}, ([s, cn, gn]) => {
-    colornag = cn; glyphnag = gn;
-    if (s === m && !dirty) return;
+    return [glyphmapImage, colornag, glyphnag];
+}, ([image, ...nags]) => {
+    [colornag, glyphnag] = nags;
+    if (image === glyphmapImage && !dirty) return;
     dirty = false;
     glyphmap.forEach((g, i) => {
-        g.customcolor = s.c[2 * i];
-        g.color256idx = s.c[2 * i + 1];
+        g.customcolor = image.colors[2 * i];
+        g.color256idx = image.colors[2 * i + 1];
         g.u = null;
     });
-    for (const [i, u] of s.u) glyphmap[i].u = { ...u };
-    m = s;
+    for (const [i, u] of image.unicode) glyphmap[i].u = { ...u };
+    glyphmapImage = image;
 });
 function to_custom_symset_entry_callback(glyph, findwhat) {
     const idx = gs.symset_which_set | 0;

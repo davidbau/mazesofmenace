@@ -2494,6 +2494,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
                 const _botSeq0 = g._botlPaintSeq | 0;
                 try {
                     await _gl_selftouch('Falling, you');
+                    await flush_pending_messages(); /* a life-saving page precedes losedogs() */
                     if ((g._botlPaintSeq | 0) !== _botSeq0 && _oldPaint && g._lastPaintedBotl)
                         Object.assign(_oldPaint, { botl: g._lastPaintedBotl, dnum: g._lastPaintedBotl.dnum, dlevel: g._lastPaintedBotl.dlevel });
                 } finally {

@@ -1779,9 +1779,9 @@ export async function mtele_trap(mtmp, trap, in_sight) {
 
         if (in_sight) {
             if (canseemon(mtmp))
-                pline(`${monname} seems disoriented.`);
+                await pline(`${monname} seems disoriented.`);
             else
-                pline(`${monname} suddenly disappears!`);
+                await pline(`${monname} suddenly disappears!`);
             seetrap(trap);
         }
     }

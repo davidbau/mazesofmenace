@@ -6,25 +6,25 @@ import * as NH from './const.js';
 import { MAXSPELL } from './spell.js';
 
 // ── 3.3 Attributes: six parallel arrays indexed A_STR..A_CHA ───────────────
-/** Base/bonus/temporary/parked arrays use status order; exercise uses C order. */
-// Display index -> C exercise index (this permutation is its own inverse).
-const EXERCISE_INDEX = [0, 3, 4, 1, 2, 5];
-const ATTRIBUTE_NAMES = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
-const ATTRIBUTE_PARTS = Object.entries({
-    current: 'acurr', maximum: 'amax', bonus: 'abon',
-    exercise: 'aexe', temporary: 'atemp', temporaryTimeout: 'atime',
-});
+// The port indexes its attribute arrays in status-line order, except that
+// exercise keeps C's A_STR..A_CHA order. The wire lists attributes in C order.
+const STATUS_ORDER = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
+const C_ORDER = ["strength", "intelligence", "wisdom", "dexterity", "constitution", "charisma"];
+const ATTRIBUTE_ARRAYS = [
+    ['current', 'acurr', STATUS_ORDER], ['maximum', 'amax', STATUS_ORDER], ['bonus', 'abon', STATUS_ORDER],
+    ['exercise', 'aexe', C_ORDER], ['temporary', 'atemp', STATUS_ORDER], ['temporaryTimeout', 'atime', STATUS_ORDER],
+];
 const attributes = {
-    enc: u => C.mapEntries(EXERCISE_INDEX, i =>
-        [ATTRIBUTE_NAMES[i], C.mapEntries(ATTRIBUTE_PARTS, ([part, field]) => [part, u[field]?.a[field === 'aexe' ? EXERCISE_INDEX[i] : i] ?? 0])]),
-    dec: (wire, ctx, state, u) => ATTRIBUTE_PARTS.forEach(([part, field]) => {
-        u[field] = { a: ATTRIBUTE_NAMES.map((_, i) => wire[ATTRIBUTE_NAMES[field === 'aexe' ? EXERCISE_INDEX[i] : i]][part]) };
+    enc: u => C.mapEntries(C_ORDER, name => [name,
+        C.mapEntries(ATTRIBUTE_ARRAYS, ([part, field, order]) => [part, u[field]?.a[order.indexOf(name)] ?? 0])]),
+    dec: (wire, ctx, state, u) => ATTRIBUTE_ARRAYS.forEach(([part, field, order]) => {
+        u[field] = { a: order.map(name => wire[name][part]) };
     }),
 };
 /** One C `struct attribs` (the values parked while polymorphed). */
 const attributeSet = {
-    enc: value => C.mapEntries(EXERCISE_INDEX, i => [ATTRIBUTE_NAMES[i], value?.a[i] ?? 0]),
-    dec: wire => ({ a: ATTRIBUTE_NAMES.map(name => wire[name]) }),
+    enc: value => C.mapEntries(C_ORDER, name => [name, value?.a[STATUS_ORDER.indexOf(name)] ?? 0]),
+    dec: wire => ({ a: STATUS_ORDER.map(name => wire[name]) }),
 };
 
 // Properties, skills and spells have flat, zero-initialized native slots.
@@ -53,10 +53,11 @@ const properties = {
 };
 
 // ── 5 Hero ─────────────────────────────────────────────────────────────────
+const UTOTYPE_ATSTAIRS = 1, UTOTYPE_FALLING = 2, UTOTYPE_PORTAL = 4, UTOTYPE_RMPORTAL = 0x10, UTOTYPE_DEFERRED = 0x20;
 const mechanism = C.firstFlag({
-    stairs: NH.UTOTYPE_ATSTAIRS, falling: NH.UTOTYPE_FALLING, portal: NH.UTOTYPE_PORTAL,
+    stairs: UTOTYPE_ATSTAIRS, falling: UTOTYPE_FALLING, portal: UTOTYPE_PORTAL,
 }, 'ordinary');
-const transitionFlags = C.bitFlags([['removePortal', NH.UTOTYPE_RMPORTAL], ['deferred', NH.UTOTYPE_DEFERRED]]);
+const transitionFlags = C.bitFlags([['removePortal', UTOTYPE_RMPORTAL], ['deferred', UTOTYPE_DEFERRED]]);
 const levelTransition = {
     wireDefaults: transitionFlags.wireDefaults,
     enc: mask => ({ mechanism: mechanism.enc(mask), ...transitionFlags.enc(mask) }),
@@ -87,9 +88,10 @@ const spells = {
 };
 /** u.uachieved[]: a negative entry is a rank title earned while female. */
 const achievementKey = C.vocabulary.achievement;
+const ACH_RNK1 = 23, ACH_RNK8 = 30;
 const achievements = {
     enc: list => (list ?? []).filter(Boolean).map(code => {
-        const rank = Math.abs(code) >= NH.ACH_RNK1 && Math.abs(code) <= NH.ACH_RNK8;
+        const rank = Math.abs(code) >= ACH_RNK1 && Math.abs(code) <= ACH_RNK8;
         return { achievement: achievementKey.enc(Math.abs(code)), gender: rank ? (code < 0 ? 'female' : 'male') : null };
     }),
     dec: wire => wire.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
