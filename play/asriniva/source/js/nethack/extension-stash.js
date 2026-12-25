@@ -3,6 +3,7 @@ import { enumIndex } from './livesnap-state.js';
 import { objectTree, readEntities, restoreStashTree } from './livesnap-entities.js';
 import { resolveBranchLevel } from './extension-travel.js';
 
+const OBJ_FREE = 0, MIGR_RANDOM = 0n;
 const firstBox = enumIndex('object','large box'), lastBox = enumIndex('object','bag of tricks');
 function* declarations(env, requireId = true) {
     const installed = env.extensions?.installed;
@@ -70,12 +71,12 @@ export function retainEndgameStashes(env) {
         }
         env.invoke('maybe_reset_pick', Number(box));
         if (active) env.invoke('obj_extract_self', Number(box));
-        else box.where=0; // reconstructed from an inactive level, unattached
+        else box.where=OBJ_FREE; // reconstructed from an inactive level, unattached
         box.no_charge=0;
         env.invoke('add_to_migration', Number(box));
         box.ox=box.omigr_from_dnum=dest.dnum;
         box.oy=box.omigr_from_dlevel=dest.dlevel;
-        box.owornmask=0n; // MIGR_RANDOM
+        box.owornmask=MIGR_RANDOM;
         retained.add(box.o_id);
     }
 }

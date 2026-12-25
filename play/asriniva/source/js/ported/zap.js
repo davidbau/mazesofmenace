@@ -1,5 +1,6 @@
 import { containerType } from './container.js';
 import { C } from '../c-runtime/context.js';
+const currentWandUsedUp = zapsCurrentWand => zapsCurrentWand && !C.gc.current_wand;
 
 /* NetHack 5.0	zap.c	$NHDT-Date: 1770949988 2026/02/12 18:33:08 $  $NHDT-Branch: NetHack-3.7 $:$NHDT-Revision: 1.584 $ */
 /* Copyright (c) Stichting Mathematisch Centrum, Amsterdam, 1985. */
@@ -117,7 +118,7 @@ export function bhitm(mtmp, otmp) {
     const learn_it = C.scalarLocal("boolean", (C.char(0)));
     let dbldam = C.char(Number(!!((Number(((C.gu).urole).mnum == (C.PM_KNIGHT))) && C.int(((C.u).uhave).questart))));
     let skilled_spell;
-    const tracked = C.ptrCompare(otmp, C.gc.current_wand, "==");
+    const zapsCurrentWand = C.ptrCompare(otmp, C.gc.current_wand, "==");
     let helpful_gesture = (C.char(0));
     let dmg;
     let otyp = (otmp).otyp;
@@ -524,7 +525,7 @@ export function bhitm(mtmp, otmp) {
     }
 /* if effect was observable then discover the wand type provided
        that the wand itself has been seen */
-    if (learn_it.value && !(tracked && !C.gc.current_wand)) learnwand(otmp);
+    if (learn_it.value && !currentWandUsedUp(zapsCurrentWand)) learnwand(otmp);
     return ret;
 }
 
@@ -2622,7 +2623,7 @@ export function zapyourself(obj, ordinary) {
     obj = C.argument(obj, "struct obj *");
     ordinary = C.argument(ordinary, "boolean");
     const learn_it = C.scalarLocal("boolean", (C.char(0)));
-    const tracked = C.ptrCompare(obj, C.gc.current_wand, "==");
+    const zapsCurrentWand = C.ptrCompare(obj, C.gc.current_wand, "==");
     let damage = 0;
     let orig_dmg = 0;
 /* for passing to destroy_items() */
@@ -2938,7 +2939,7 @@ export function zapyourself(obj, ordinary) {
     }
 /* if effect was observable then discover the wand type provided
        that the wand itself has been seen */
-    if (learn_it.value && !(tracked && !C.gc.current_wand)) learnwand(obj);
+    if (learn_it.value && !currentWandUsedUp(zapsCurrentWand)) learnwand(obj);
     return damage;
 }
 
@@ -3391,7 +3392,7 @@ export function weffects(obj) {
     obj = C.scalarLocal("struct obj *", C.argument(obj, "struct obj *"));
     let otyp = (obj.value).otyp;
     let disclose = (C.char(0));
-    const tracked = C.ptrCompare(obj.value, C.gc.current_wand, "==");
+    const zapsCurrentWand = C.ptrCompare(obj.value, C.gc.current_wand, "==");
     let was_unkn = C.char(Number(!((C.deref(C.ptrAdd(C.objects, otyp, "struct objclass"), "struct objclass")).oc_name_known)));
     C.exercise(C.A_WIS, (C.char(1)));
     if (Number(!!(Number(!!(Number(!!(Number(!!(Number(!!((C.u).usteed
@@ -3431,7 +3432,7 @@ export function weffects(obj) {
             else C.impossible(C.literal("weffects: unexpected spell or wand"), "");
         (disclose = (C.char(1)));
     }
-    if (disclose && !(tracked && !C.gc.current_wand)) {
+    if (disclose && !currentWandUsedUp(zapsCurrentWand)) {
         learnwand(obj.value);
         if (was_unkn) C.more_experienced(0, 10);
     }
@@ -3807,7 +3808,7 @@ export function bhit(ddx, ddy, range, weapon, fhitm, fhito, pobj) /* direction a
     let point_blank = (C.char(1));
     let in_skip = (C.char(0));
     let allow_skip = (C.char(0));
-    const tracked = weapon === C.ZAPPED_WAND && C.ptrCompare(obj, C.gc.current_wand, "==");
+    const zapsCurrentWand = weapon === C.ZAPPED_WAND && C.ptrCompare(obj, C.gc.current_wand, "==");
     let tethered_weapon = (C.char(0));
     const skiprange_start = C.scalarLocal("int", 0);
     const skiprange_end = C.scalarLocal("int", 0);
@@ -4034,7 +4035,7 @@ export function bhit(ddx, ddy, range, weapon, fhitm, fhito, pobj) /* direction a
                     (result = mtmp);
                     break bhit_done;
                 }
-                if (tracked && !C.gc.current_wand) {
+                if (currentWandUsedUp(zapsCurrentWand)) {
                     C.store(pobj, "struct obj *", 0);
                     break;
                 }

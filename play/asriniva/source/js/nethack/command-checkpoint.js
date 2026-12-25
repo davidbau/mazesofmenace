@@ -86,6 +86,7 @@ export function captureCommand(program) {
     const staticCount = statics.length;
     const luaReads = env.luaLookupUndo ??= [];
     const readCount = luaReads.length, lastRead = luaReads.at(-1);
+    luaReads.savedStates = undefined;
     const restoreExtension = env.extensions?.captureCommand?.();
     const owner = nativeStateFor(env), wishes = wishState(env), cursor = wishes.wish_history_idx;
     const timers = messageTimers(env);
@@ -140,16 +141,19 @@ export function captureCommand(program) {
             if (extra[1].node.type !== 'file' || (extra[1].flags & 3)) return false;
         }
         // Each read retains its own prefix. Validate recreated reads before
-        // changing the stack, stopping at the first shared node.
+        // changing the stack, stopping at the first shared node. A copied
+        // state can only be restored, never replayed.
+        if (luaReads.slice(readCount).some(read => !read.restore)) return false;
         let first = readCount, pending;
         for (let read = lastRead; read && read !== luaReads[first - 1]; read = read.previous) {
             const live = luaReads[--first];
-            if (live && live.identity.some((field,j) => field !== read.identity[j])) return false;
+            if (live ? live.identity.some((field,j) => field !== read.identity[j]) : !read.redo) return false;
             (pending ??= []).push(read);
         }
         if (!restoreStack()) return false;
         if (extra) fs.close(extra[0]);
         while (luaReads.length > readCount) luaReads.pop().restore();
+        luaReads.savedStates = undefined;
         while (pending?.length) {
             const read = pending.pop();
             if (first === luaReads.length) read.redo();

@@ -13,9 +13,13 @@ import { attachExtensionSave } from './js/nethack/extension-save.js';
 import { buildExtensionImports, createExtensionCatalogue } from './js/nethack/extensions.js';
 import { validateLivesnap, restoreLivesnap } from './js/nethack/livesnap-import.js';
 
-// Optimize V8 for a compact resident heap across sessions (cutting peak RSS
-// by 158-302 MiB on Node 25.6) and release freed pages after each close().
-if (globalThis.process?.versions?.node) (await import('node:v8')).setFlagsFromString('--optimize-for-size --expose-gc');
+// V8 otherwise grows the young generation to about 128 MiB of resident
+// memory during the first launch. Keeping its initial size leaves that
+// headroom under the judge's process memory limit. A closed game leaves
+// hundreds of MiB of garbage and freed V8 pages resident until a much later
+// collection, and the judge runs sessions one after another in one process,
+// so close collects and returns them.
+if (globalThis.process?.versions?.node) (await import('node:v8')).setFlagsFromString('--semi-space-growth-factor=1 --expose-gc');
 const releaseMemory = globalThis.process?.versions?.node && (await import('node:vm')).runInNewContext('globalThis.gc');
 
 // initoptions runs before any saved or module types are installed. Only
@@ -617,11 +621,7 @@ async function openSession(config, { storage } = {}, checkpoint, saved) {
         // A provisional branch can need its own redo runtime. Drop the extra module tip before launching another game.
         if (spareGame?.navigationOnly || (spareGame?.scope && redoRuntime?.opened && spareGame.opened !== redoRuntime.opened))
             spareGame = undefined;
-        const replaced = runtimes.size > 0;
         discardRuntime();
-        // Each startup prompt relaunches the game. Collect the discarded launch first,
-        // but not last-resort, which would shrink the young generation.
-        if (replaced && position < 0) releaseMemory?.({type: 'major', execution: 'sync'});
         checkedRead = undefined;
         invalidateRetry();
         const point = current();

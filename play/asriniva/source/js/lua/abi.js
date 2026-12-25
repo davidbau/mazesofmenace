@@ -28,6 +28,7 @@ import { LuaMemoryError } from './debug.js';
 import { openDebugLibrary, installLuaDebugNames } from './debug-library.js';
 import { createBaseIOFunctions } from './base-io.js';
 import { luaSortEntropy } from './table-sort.js';
+import { captureObjectGraph } from './object-graph.js';
 import { openLuaOS } from './os-library.js';
 import { createLuaOSServices } from './os-abi.js';
 
@@ -713,6 +714,25 @@ export function createLuaAbi(options = {}) {
         peekGlobal(handle, name) {
             const globals = get(handle).state.vm.globals;
             if (!globals.metatable) return globals.values.get(name);
+        },
+        // Any other call can run Lua. Copy the state's JS objects once per
+        // command so its checkpoint stays restorable, unless an unfinished
+        // collection keeps work lists in closures. Later calls in the same
+        // command need no undo records of their own.
+        saveState(undo, handle, operation, a, b) {
+            const record = states.get(Number(handle));
+            if (record && undo.savedStates?.has(record)) return true;
+            if (this.saveLookup(undo, handle, operation, a, b)) return true;
+            if (!record || undo.length >= 1024 || record.state.closed || record.state.vm.heap.scheduler.state !== GC.PAUSE) return false;
+            const restore = captureObjectGraph(record);
+            if (!restore) return false;
+            (undo.savedStates ??= new Set()).add(record);
+            // Keep two copies per state. Older checkpoints fall back to replay.
+            let kept = 0;
+            for (let i = undo.length - 1; i >= 0; i--)
+                if (undo[i].record === record && undo[i].restore && ++kept > 1) undo[i].restore = undefined;
+            undo.push({previous:undo.at(-1), identity:[restore], record, restore});
+            return true;
         },
         // A raw table read can push a value and intern one short key. Defer to
         // normal rollback invalidation if it could run Lua or grow the stack.

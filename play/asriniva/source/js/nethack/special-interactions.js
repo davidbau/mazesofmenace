@@ -478,7 +478,8 @@ export function enableSpecialInteractions(environment, layouts, {
         if (port === 'iactions') local.leashedPetName = obj => {
             const id = ctypes.getField('struct obj', obj.address, 'corpsenm', 'int');
             if (!id) return null;
-            const pet = call('find_mid', id, 1); // FM_FMON
+            const FM_FMON = 1;
+            const pet = call('find_mid', id, FM_FMON);
             if (!pet) throw Error("Can't find leash's monster");
             return environment.memory.readString(address(call('some_mon_nam', pet)));
         };

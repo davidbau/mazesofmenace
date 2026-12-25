@@ -581,7 +581,6 @@ function overviewEntry(seen, ctx) {
     const flags = { ...seen.flags, oracle: feat.oracle };
     for (const [flag, table] of OVERVIEW_FLAGS)
         flags[flag] = game[table]?.[key] ?? seen.flags?.[flag];
-    if (NH.In_sokoban(seen)) flags.sokosolved = ext.level_solved(seen.dlevel) ?? flags.sokosolved;
     return [`level:${ledger}`, encode(LEVEL_MEMORY, {
         // The mapseen entry already has the dnum and dlevel needed by the level codec.
         ...seen, lev: seen, feat, flags,

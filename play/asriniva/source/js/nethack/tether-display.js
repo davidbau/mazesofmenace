@@ -1,9 +1,10 @@
 // tmp_at owns this path. Store the reference's shown_on_map bit in the sign
 // of the saved row so the existing native record and its checkpoints suffice.
+const TMP_AT_MAX_GLYPHS = 160, IN_SIGHT = 2;
 export function installTetherDisplay(C) {
     const visible = (x, y) => {
         const rows = C.display_read_instance_globals_v_viz_array(C.gv);
-        return Boolean(C.readUint8At(C.readPointerAt(rows + y * 8) + x) & 2);
+        return Boolean(C.readUint8At(C.readPointerAt(rows + y * 8) + x) & IN_SIGHT);
     };
     const point = (id, i) => C.display_address_tmp_glyph_saved(id) + i * C.sizes['struct nhcoord'];
     const writeY = (at, y) => { C.field(at, 'nhcoord', 'y').value = y; };
@@ -13,7 +14,7 @@ export function installTetherDisplay(C) {
     };
     C.advanceTether = (id, x, y, glyph, show, tether, flush) => {
         const count = C.field(id, 'tmp_glyph', 'sidx');
-        if (count.value >= 160) return; // TMP_AT_MAX_GLYPHS
+        if (count.value >= TMP_AT_MAX_GLYPHS) return;
         let draw = true;
         if (count.value) {
             const prev = point(id, count.value - 1), py = row(prev);

@@ -324,6 +324,17 @@ export function writeContext(env, global, entities, presentation, command) {
     writeTerrain(env,globals,global.dungeon,global.hero.level);
     iFlags.getloc_travelmode=Number(travelCursorFromHistory(wire,history,env,global.time.moves,presentation));
     [iFlags.travelcc.x,iFlags.travelcc.y]=wire.rememberedTravelTarget??[0,0];
+    // Pets avoid the last kicked square until a later command takes time,
+    // and every such command replaces the kick in the repeat queue.
+    const kicked=globals.gk.kickedloc, [kick,aim]=wire.repeatCommand??[];
+    kicked.x=kicked.y=0;
+    if(kick?.command==='kick' && aim){
+        const hero=globals.u, {dx,dy,dz}=hero;
+        if(aim.kind==='direction'){hero.dx=aim.direction.dx;hero.dy=aim.direction.dy;}
+        else if(aim.kind!=='key' || !env.invoke('movecmd',aim.character.charCodeAt(0)<<24>>24,0))hero.dx=hero.dy=0;
+        if(hero.dx||hero.dy){kicked.x=hero.ux+hero.dx;kicked.y=hero.uy+hero.dy;}
+        hero.dx=dx;hero.dy=dy;hero.dz=dz;
+    }
     // #retravel checks travelcc but pathfinds with the hero's target.
     if(!wire.travel && wire.rememberedTravelTarget){
         const hero=globals.u;

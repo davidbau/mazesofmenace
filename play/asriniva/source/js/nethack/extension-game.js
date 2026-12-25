@@ -17,6 +17,7 @@ const A_DEX = 3, A_CHA = 5;
 const PASSAGE_MAX_BYTES = 65536;
 const PASSAGE_LINE_WIDTH = 76;
 const MAX_FLEE_TURNS = 127;
+const OBJ_FREE = 0, OBJ_DELETED = 9;
 
 function linkedList(head, nextField) {
     const list = [];
@@ -593,7 +594,7 @@ export function extensionGame(env, scope = {}) {
     env.extensionUseObject = (ptr, how) => {
         if (!installed()?.hasListeners('object_used') && !env.extensionTypes?.groups.object.length) return;
         const obj = views.record('struct obj', ptr), spec = moduleObject(obj.otyp);
-        if (how === 'loot' && (obj.where === 0 || obj.where === 9)) return; // OBJ_FREE / OBJ_DELETED
+        if (how === 'loot' && (obj.where === OBJ_FREE || obj.where === OBJ_DELETED)) return;
         if (how !== 'apply' && (!spec || (how === 'invoke' && !spec.invokable))) return;
         const result = dispatch('object_used', ()=>({...objectViewOf(obj), how}));
         if (result === true || result === 'used_up') return result;

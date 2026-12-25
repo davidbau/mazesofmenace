@@ -19102,8 +19102,8 @@ export function recalc_mapseen_rooms() {
      * for historical overview rows.  C's `Sokoban` is the level's rules flag,
      * not merely membership in the Sokoban dungeon. */
     const sokoFlags = (game._level_soko_solved = game._level_soko_solved || {});
-    sokoFlags[`${u.uz.dnum | 0}:${u.uz.dlevel | 0}`] = !!(In_sokoban(u.uz)
-        && !g.level?.flags?.sokoban_rules);
+    sokoFlags[`${u.uz.dnum | 0}:${u.uz.dlevel | 0}`] = In_sokoban(u.uz)
+        && (ext.level_solved(u.uz.dlevel) ?? !g.level?.flags?.sokoban_rules);
     /* C dungeon.c:3122-3129 — this is a mapseen flag, so retain it by
      * level for later overview rows; recalc clears it after quest completion,
      * expulsion, or leader death. */

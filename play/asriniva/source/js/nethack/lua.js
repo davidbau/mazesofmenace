@@ -128,7 +128,8 @@ export function createStandaloneLua(environment, options = {}) {
     function checkLookup(L,operation,a,b) {
         // No active command checkpoint needs to undo this lookup after invalidation.
         if (environment.levelLua === Number(L) && (L || operation === 'lua_newstate')) return;
-        if (!environment.luaLookupUndo || runtime.saveLookup(environment.luaLookupUndo,L,operation,a,b,environment.luaTip)) return;
+        const undo = environment.luaLookupUndo, tip = environment.luaTip;
+        if (!undo || (tip ? runtime.saveLookup(undo,L,operation,a,b,tip) : runtime.saveState(undo,L,operation,a,b))) return;
         environment.invalidateCommandRetry?.();
     }
 
