@@ -4,10 +4,10 @@ import { regcomp } from './posixregex.js';
 import { EXTCMDLIST } from './cmd_extcmd_data.js';
 import * as Commands from './cmd.js';
 import { txt2key } from './options.js';
+import {
+    AUTOCOMPLETE, AUTOCOMP_ADJ, AUTOUNLOCK_APPLY_KEY, CMD_PARAM, PARANOID_PRAY, PARANOID_SWIM, PARANOID_TRAP,
+} from './const.js';
 import { def_oc_syms_chars } from './drawing.js';
-
-// The import checks use the same command tables and parsers as the codecs.
-export { EXTCMDLIST, Commands, txt2key };
 
 // ── 4.2-4.5 identity, time, player ─────────────────────────────────────────
 // Note: `identity.gameId` is added by js/livesnap.js `globalDocument()` from `ctx.gameId`
@@ -52,8 +52,8 @@ const DISCLOSE = C.choice(["never","always","prompt yes","prompt no","always cho
 /** flags.end_disclose: one character each for C's disclosure_options "iavgco"; 'none' is all '-'. */
 const DISCLOSURES = ["inventory", "attributes", "vanquished", "genocided", "conduct", "overview"];
 const disclosurePolicy = {
-    enc: p => C.mapEntries(DISCLOSURES, (wire, i) => [wire, DISCLOSE.enc(p === 'none' ? '-' : p?.[i] ?? 'n')]),
-    dec: wireValue => DISCLOSURES.map(wire => DISCLOSE.dec(wireValue[wire])).join(''),
+    enc: letters => C.mapEntries(DISCLOSURES, (topic, i) => [topic, DISCLOSE.enc(letters === 'none' ? '-' : letters?.[i] ?? 'n')]),
+    dec: wire => DISCLOSURES.map(topic => DISCLOSE.dec(wire[topic])).join(''),
 };
 /** flags.suppress_alert packs (major << 24) | (minor << 16) | (patch << 8). */
 const suppressAlert = {
@@ -71,22 +71,21 @@ const directionKeyLayout = {
     },
 };
 /** options.c:3021: pray, trap and swim are confirmed unless the rc says otherwise. */
-const NATIVE_PARANOID_DEFAULT = 0xc20;
+const PARANOID_DEFAULT = PARANOID_PRAY | PARANOID_SWIM | PARANOID_TRAP;
 
 /** The four rule lists of an options file, each in the order the game tests it (newest rule first). */
+// Launch, preflight and restore all use GNU ERE, independent of tty state.
 const pattern = {
     enc: rule => C.nativeText.enc(rule.pattern),
     dec: (wire, ctx, rule) => {
         rule.pattern = C.nativeText.dec(wire);
-        rule.regex = compileRulePattern(rule.pattern, ctx);
+        rule.regex = regcomp(rule.pattern);
     },
 };
 const AUTOPICKUP_EXCEPTION = C.fields({
     pattern: ["", pattern],
     action: ["grab", C.choice(["always pick up","never pick up"], [true, false])],
 });
-// Launch, preflight and restore all use GNU ERE, independent of tty state.
-export const compileRulePattern = p => regcomp(p);
 // Reserve the native type and regex slots in their original order.
 const messageRule = C.record({
     pattern: ["", pattern],
@@ -115,11 +114,11 @@ const commandBindings = {
         const rank = key => order.includes(key) ? order.indexOf(key) : 256 + key;
         return [
             ...list.filter(b => b.cmd && (b.cmd !== defaults.get(b.key)?.cmd || b.param !== defaults.get(b.key)?.param))
-                .map(binding => [binding.key, binding.cmd.name + (binding.cmd.flags & 0x4000 ? `(${binding.param})` : '')]),
+                .map(binding => [binding.key, binding.cmd.name + (binding.cmd.flags & CMD_PARAM ? `(${binding.param})` : '')]),
             ...[...defaults.keys()].filter(key => !keys.has(key)).map(key => [key, 'nothing']),
             ...Commands.spkeys_binds.filter(binding => binding.name && state.Cmd.spkeys[binding.nhkf] !== binding.key)
                 .map(binding => [state.Cmd.spkeys[binding.nhkf], binding.name]),
-        ].sort((a, entry) => rank(a[0]) - rank(entry[0])).map(([key, command]) => ({ key: Commands.key2txt(key), command }));
+        ].sort(([a], [b]) => rank(a) - rank(b)).map(([key, command]) => ({ key: Commands.key2txt(key), command }));
     },
     dec: (wire, ctx, state) => {
         // derivations.json: rebuild command table cleanly from ruleset defaults + directionKeyLayout + restOnSpace first
@@ -135,7 +134,6 @@ const commandBindings = {
     },
 };
 /** AUTOCOMPLETE lines: the extended commands whose autocompletion is not the default (cmd.js parseautocomplete). */
-const AUTOCOMPLETE = 0x0002, AUTOCOMP_ADJ = 0x2000;
 const commandAutocompletions = C.orderedSet({
     enc: () => EXTCMDLIST.filter(command => command.flags & AUTOCOMP_ADJ)
         .map(({ name, flags }) => ({ command: name, enabled: !!(flags & AUTOCOMPLETE) })),
@@ -222,9 +220,9 @@ export const GAMEPLAY_FLAGS = [
     }, 'a11y'),
     ['statusUpdates', 'iflags.status_updates', C.trueByDefault, true],
     ...C.fields({
-        paranoidConfirmations: ["paranoia_bits", C.withDefault(C.int64, NATIVE_PARANOID_DEFAULT)],
+        paranoidConfirmations: ["paranoia_bits", C.withDefault(C.int64, PARANOID_DEFAULT)],
         versionComponents: ["versinfo", C.withDefault(C.int64, 1)],
-        autoUnlockActions: ["autounlock", C.withDefault(C.int64, 2)],
+        autoUnlockActions: ["autounlock", C.withDefault(C.int64, AUTOUNLOCK_APPLY_KEY)],
         pileLimit: ["pile_limit", C.withDefault(C.int, 5)],
         scoreListTop: ["end_top", C.withDefault(C.int, 3)],
         scoreListAround: ["end_around", C.withDefault(C.int, 2)],

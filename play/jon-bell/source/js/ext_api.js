@@ -1,7 +1,7 @@
 // Extension API: hero, movement, objects, state; map/design and monster domains below.
 import { buildMapApi, square, isMapPair, isWater, nativeText, checkType } from './ext_api_map.js';
 import { buildMonsterApi, monsterView, liveMonsters, liveMonster, canMoveMonster } from './ext_api_monster.js';
-import { NH, ext, game } from './runtime.js';
+import { NH, ext, game, listNodes } from './runtime.js';
 import { frameTextUtf8 } from './frame_utf8.js';
 import { rn2, rn2_on_display_rng } from './rnd.js';
 import { pline } from './pline.js';
@@ -25,7 +25,6 @@ import { dist2 } from './hacklib.js';
 import * as SPLEV from './sp_lev.js';
 import { def_oc_syms_chars } from './drawing.js';
 import { MATERIAL_NAMES } from './ext_types.js';
-import { chain } from './ext_permute.js';
 
 const { assign, entries, hasOwn } = Object;
 const LOCK_STATES = ['locked', 'unlocked', 'broken'];
@@ -43,7 +42,7 @@ const MAX_SAVE_DEPTH = 256;
 const STATE_DEPTH = 5;
 const MAX_STRING_POINTS = 1048576;
 
-function objectView(obj) {
+export function objectView(obj) {
     const customType = ext.obj(obj);
     const nativeName = OC_NAME[obj.otyp], moduleArtifact = ext.artifact(obj);
     return {
@@ -71,7 +70,7 @@ function heroZone() {
         : NH.In_sokoban(uz) && !ext.branch() ? 'sokoban' : null;
 }
 
-function levelNamed(mod, id, branchOnly) {
+export function levelNamed(mod, id, branchOnly) {
     const levels = mod.definition?.levels ?? [], at = levels.findIndex(l => l.id === id);
     const [, dnum, dlevel] = (!branchOnly && /^dungeon:(\d+):(\d+)$/.exec(id)) || [];
     const level = at >= 0 ? { dnum: game.sokoban_dnum, dlevel: levels.length - at }
@@ -83,15 +82,15 @@ function levelNamed(mod, id, branchOnly) {
 }
 
 // Each operation closes over mod and stays usable when passed as a bare function.
-function buildApi(mod) {
+export function ext_api(mod) {
     const guardApi = (path, members) => new Proxy(members, {
         get(target, name) {
             if (hasOwn(target, name)) return target[name];
             if (typeof name === 'string' && name !== 'then') missingApi(mod.id, `${path}.${name}`);
         },
     });
-    const { map, des, selection } = buildMapApi(mod, { objectView, monsterView, stampType });
-    const monster = buildMonsterApi(mod, { objectView, objChain, objectOtyp, makeObject, findNested, extractObject, levelNamed });
+    const { map, des, selection } = buildMapApi();
+    const monster = buildMonsterApi(mod);
     return guardApi('api', {
         on(event, listener) {
             return ext.listen(mod, event, listener);
@@ -102,19 +101,9 @@ function buildApi(mod) {
                 return hasOwn(moduleState, key) ? ext.cloneData(moduleState[key]) : undefined;
             },
             set(key, value) {
-                const store = storable => { game.ext.state[mod.id][key] = storable; };
-                if (key === '__proto__' || typeof value === 'string') {
-                    assertSavable(key, value, STATE_DEPTH);
-                    return store(value);
-                }
-                if (value === undefined || value === null) return store(null);
-                if (typeof value === 'boolean') return store(value);
-                if (typeof value === 'number') return store(Number.isFinite(value) ? value || 0 : null);
-                const json = JSON.stringify(value);
-                if (json === undefined) throw new SyntaxError('"undefined" is not valid JSON');
-                const jsonClone = JSON.parse(json);
+                const jsonClone = JSON.parse(JSON.stringify(value ?? null));
                 assertSavable(key, jsonClone, STATE_DEPTH);
-                store(jsonClone);
+                game.ext.state[mod.id][key] = jsonClone;
             },
         }),
         moves: () => game.moves,
@@ -315,20 +304,19 @@ function buildApi(mod) {
     });
 }
 
-export const ext_api = buildApi;
 
 // Object construction skips random BUC/enchant/container rolls; types stamp mod_id.
 // Native object chains retain the engine order; floor queries reverse it for placement order.
-const objChain = first => chain(first, 'nobj');
+export const objChain = first => listNodes(first, 'nobj');
 
 // Stamp module ownership before creation and always clear the transient marker.
-const stampType = (type, fn) => {
+export const stampType = (type, fn) => {
     game.ext.making = type?.id;
     return fn().finally(() => { delete game.ext.making; });
 };
 
 // Validate object id and BUC before creating an object or checking monster placement.
-function objectOtyp({ id, buc }) {
+export function objectOtyp({ id, buc }) {
     const type = ext.types.objects[id], otyp = type ? type.like : SPLEV.find_objtype(id, 0);
     checkType(otyp && (buc === undefined || BUC[buc]), `bad object "${id}"`);
     return [otyp, type];
@@ -338,7 +326,7 @@ function objectOtyp({ id, buc }) {
 // sp_lev's lookup. mksobj(otyp, FALSE, FALSE) skips random BUC/enchant/box-init
 // rolls. game.ext.making stamps mod_id before quantity, spe and BUC overrides;
 // the final weight includes those overrides.
-async function makeObject(spec) {
+export async function makeObject(spec) {
     const { quantity, spe, buc } = spec, [otyp, type] = objectOtyp(spec);
     const obj = await stampType(type, () => Obj.mksobj(otyp, false, false));
     if (quantity !== undefined) obj.quan = quantity;
@@ -370,7 +358,7 @@ function assertSavable(name, value, depth) {
 // Search containers outermost first; extraction reweighs them innermost first.
 // Object `oid` in the chain `first` or inside a container of it: { obj,
 // within }, `within` being the containers that hold it, outermost first.
-function findNested(first, oid, within = []) {
+export function findNested(first, oid, within = []) {
     for (const obj of objChain(first)) {
         if (obj.o_id === oid) return { obj, within };
         const found = findNested(obj.cobj, oid, [...within, obj]);
@@ -390,7 +378,7 @@ function reweigh(within) {
 
 // Take a located object out of whatever holds it; recompute enclosing
 // containers' weights innermost-first so outer containers see updated `owt`.
-function extractObject({ obj, within }) {
+export function extractObject({ obj, within }) {
     if (obj.where === NH.OBJ_INVENT) Invent.freeinv(obj);
     else Obj.obj_extract_self(obj);
     reweigh(within);
@@ -429,7 +417,7 @@ function lexApi(src) {
 }
 
 export function check_api_uses({ id, files }) {
-    const provided = buildApi({ id });
+    const provided = ext_api({ id });
     for (const [path, src] of entries(files)) {
         if (path === 'module.json' || typeof src !== 'string') continue;
         let code = lexApi(src).join(' ').replace(/\s*([.\[\]])\s*/g, '$1')

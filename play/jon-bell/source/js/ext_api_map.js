@@ -1,5 +1,5 @@
 // Map terrain, vision, descriptions, runtime design and selections (API.md Section 5).
-import { NH, ext, game } from './runtime.js';
+import { NH, ext, game, listNodes } from './runtime.js';
 import * as Makemon from './makemon.js';
 import { minliquid } from './mon.js';
 import * as Cmd from './cmd.js';
@@ -20,7 +20,9 @@ import { l_selection_fillrect } from './sp_lev.js';
 import { LuaTable } from './lua/interp.js';
 import { check_mapchr } from './nhlua.js';
 import { monster_named } from './ext_types.js';
-import { permute_rectangles, chain } from './ext_permute.js';
+import { permute_rectangles } from './ext_permute.js';
+import { objectView, stampType } from './ext_api.js';
+import { monsterView } from './ext_api_monster.js';
 
 const { assign, entries, hasOwn, fromEntries } = Object;
 export const checkType = (ok, msg) => {
@@ -72,7 +74,7 @@ function mapDescription(text, color, glyph) {
     return { text, ...(glyph != null && { glyph }), ...(color != null && { color }) };
 }
 
-export function buildMapApi(mod, { objectView, monsterView, stampType }) {
+export function buildMapApi() {
     const map = {
         getmap(x, y) {
             const loc = square(x, y), typ = loc.typ, bits = loc.flags | 0, flags = {};
@@ -199,13 +201,13 @@ export function buildMapApi(mod, { objectView, monsterView, stampType }) {
         },
         async trap(spec) {
             const building = inBuilder(), at = spec?.coord ?? [spec?.x, spec?.y];
-            const before = !building && !isMapPair(at) && new Map(chain(game.ftrap, 'ntrap').map(t => [t, t.vl]));
+            const before = !building && !isMapPair(at) && new Map(listNodes(game.ftrap, 'ntrap').map(t => [t, t.vl]));
             await designCall('trap', spec);
             if (!building) {
                 if (!before) {
                     newsym(...at);
                 } else {
-                    for (const t of chain(game.ftrap, 'ntrap')) {
+                    for (const t of listNodes(game.ftrap, 'ntrap')) {
                         if (!before.has(t) || before.get(t) !== t.vl) newsym(t.tx, t.ty);
                     }
                 }

@@ -1388,7 +1388,7 @@ async function _yn_prompt(query, choices, defchoice, opts = {}) {
             let row = 0;
             if (!opts.retainFrame) {
                 g._pending_message = qbuf;
-                await flush_screen(1);
+                await flush_screen(1, true, false);
                 [, row] = topl_park_cursor(g.nhDisplay, qbuf + ' ');
             }
             const savedHistory = g._topl_suppress_history;
@@ -1426,7 +1426,7 @@ async function _yn_prompt(query, choices, defchoice, opts = {}) {
              * key arrives. */
             if (!doprev) {
                 g._pending_message = qbuf;
-                await flush_screen(1);
+                await flush_screen(1, true, false);
                 const d = g.nhDisplay;
                 if (d) topl_park_cursor(d, qbuf + ' ');
             }

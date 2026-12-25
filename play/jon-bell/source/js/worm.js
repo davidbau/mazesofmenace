@@ -414,12 +414,11 @@ export async function worm_move(worm) {
     wheads[wnum] = new_seg; /* move the end pointer */
 
     // A zero deadline in a new or restored worm schedules its first growth here.
-    const nextGrowthMove = wgrowtime[wnum];
-    if (nextGrowthMove <= (game.moves | 0)) {
+    if (wgrowtime[wnum] <= (game.moves | 0)) {
         let wsegs = count_wsegs(worm);
 
         /* first set up for the next time to grow */
-        if (!nextGrowthMove) {
+        if (!wgrowtime[wnum]) {
             /* new worm; usually grow a tail segment on its next turn */
             wgrowtime[wnum] = (game.moves | 0) + rnd(5);
         } else {

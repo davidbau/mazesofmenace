@@ -44,7 +44,7 @@ export const OBJECT = C.fieldsOf(C.flag, {
     extra: ["", objectExtraCodec()],
     extensions: ["", C.derived(obj => obj.otyp === SADDLE && obj.where !== NH.OBJ_MIGRATING && obj.corpsenm > 0
         ? { [SADDLE_HISTORY]: { formerCarrier: `monster:${obj.corpsenm}` } } : {}), {}],
-    type: ["", C.derived(encodeObjectType)],
+    type: ["", C.derived(obj => C.moduleKey(ext.obj(obj)) ?? C.objectKey.enc(obj.otyp))],
 });
 
 // Type fields come last on the wire. On import, type and placement run first
@@ -60,7 +60,9 @@ export const object = {
         return record;
     },
     dec: (wire, ctx, obj) => {
-        decodeObjectType(wire.type, obj);
+        const moduleType = C.moduleObjectTypeByKey(wire.type);
+        obj.otyp = moduleType ? moduleType.like : C.objectKey.dec(wire.type);
+        if (moduleType) obj.mod_id = moduleType.id;
         decodeObjectPlacement(wire.placement, ctx, obj);
         if (wire.placement.kind !== 'migrating') obj.owornmask = Number(wire.wornMask);
         C.decode(OBJECT, obj, wire, ctx);
@@ -77,18 +79,18 @@ const migrationFlags = C.bitFlags([
     ['doNotBreak', NH.MIGR_NOBREAK], ['doNotScatter', NH.MIGR_NOSCATTER],
     ['toSpecies', NH.MIGR_TO_SPECIES], ['leftovers', NH.MIGR_LEFTOVERS],
 ]);
-const migrationTraits = C.bitNames('migrationTrait');
+export const migrationTraits = C.bitNames('migrationTrait');
 const migrationLevels = [
     ['destination', '', levelAt('ox', 'oy')],
     ['migrationOrigin', '', levelAt('omigr_from_dnum', 'omigr_from_dlevel')],
 ];
 // Type-conditioned state: the registry's stateKind names the rows that read
 // spe, corpsenm and usecount for that object type.
-const CORPSTAT_GENDER = 3, CORPSTAT_HISTORIC = 4, SPINACH = 1;
+const SPINACH = 1;
 // Corpse and statue spe codes in registry order (male, female, neuter, unspecified).
 const gender = C.choice(C.vocabulary.gender.keys, [2, 1, 3, 0], 0);
 const corpseGender = ['gender', 'spe', {
-    enc: spe => gender.enc(spe & CORPSTAT_GENDER),
+    enc: spe => gender.enc(spe & NH.CORPSTAT_GENDER),
     dec: (wire, ctx, obj, spe) => spe | gender.dec(wire),
 }, 'unspecified'];
 const SPECIES_GENDER = [['species', 'corpsenm', C.monsterKey], corpseGender];
@@ -116,15 +118,24 @@ const tin = {
 const speRow = (wire, codec = C.int, wireDefault) => [[wire, 'spe', codec, wireDefault]];
 const speEnum = (wire, keys) => speRow(wire, C.withFallback(C.choice(keys), keys[0]), keys[0]);
 const OBJECT_STATE_FIELDS = {
-    'none': [], 'tin': [], 'enchantment': speRow('enchantment', C.int, 0), 'charges': speRow('charges', C.int, 0),
-    'corpse': SPECIES_GENDER, 'figurine': SPECIES_GENDER,
-    'statue': [...SPECIES_GENDER, ['historic', 'spe', C.maskBit(CORPSTAT_HISTORIC), false]],
+    'none': [],
+    'tin': [],
+    'enchantment': speRow('enchantment', C.int, 0),
+    'charges': speRow('charges', C.int, 0),
+    'corpse': SPECIES_GENDER,
+    'figurine': SPECIES_GENDER,
+    'statue': [...SPECIES_GENDER, ['historic', 'spe', C.maskBit(NH.CORPSTAT_HISTORIC), false]],
     'egg': [['species', 'corpsenm', C.species, null], ['laidByHero', 'spe', speEqualsOne], ['royalJellyUpgraded', 'spe', speIs(2)]],
     'fruit': speRow('fruit', C.idOrNull('fruit')),
     'candy wrapper': speRow('wrapper', C.withFallback(C.vocabulary.candyWrapper, 'Apollo')),
-    'towel': speRow('wetness', speInRange0To7, 0), 'candelabrum': speRow('attachedCandles', speInRange0To7, 0), 'stack variant': speRow('stackVariant', speInRange0To7, 0),
-    'magic lamp': speRow('djinniPresent', speEqualsOne), 'venom': speRow('createdByHero', speEqualsOne),
-    'special container': speEnum('specialContents', ["ordinary", "Schrodinger's cat", "royal coffers"]), 'scare monster scroll': speEnum('pickupState', ["untouched", "picked up"]), 'mail scroll': speEnum('provenance', ["normal", "bones or wish", "written"]),
+    'towel': speRow('wetness', speInRange0To7, 0),
+    'candelabrum': speRow('attachedCandles', speInRange0To7, 0),
+    'stack variant': speRow('stackVariant', speInRange0To7, 0),
+    'magic lamp': speRow('djinniPresent', speEqualsOne),
+    'venom': speRow('createdByHero', speEqualsOne),
+    'special container': speEnum('specialContents', ["ordinary", "Schrodinger's cat", "royal coffers"]),
+    'scare monster scroll': speEnum('pickupState', ["untouched", "picked up"]),
+    'mail scroll': speEnum('provenance', ["normal", "bones or wish", "written"]),
     'leash': [['leashedMonster', 'corpsenm', {
         enc: (mid, ctx) => mid > 0 ? C.monsterRef.enc(ctx.monsters.get(mid), ctx) : null,
         dec: wire => wire ? C.idNum(wire.$ref) : 0,
@@ -173,8 +184,6 @@ const SADDLE = C.objectKey.dec('saddle');
 const onMap = obj => obj.where === NH.OBJ_FLOOR || obj.where === NH.OBJ_BURIED;
 const SADDLE_HISTORY = 'org.nethack.saddle-carrier-history';
 
-export { migrationTraits };
-
 /** Where an object is: obj.where plus whichever owner pointer goes with it. */
 function encodeObjectPlacement(obj, ctx) {
     const kind = PLACEMENT_KINDS[obj.where];
@@ -204,17 +213,6 @@ function decodeObjectPlacement(wire, ctx, obj) {
     C.decode(migrationLevels, obj, wire, ctx);
     obj.owornmask = arrival.dec(wire.arrival) | migrationFlags.dec(wire);
     if (wire.toSpecies) obj.corpsenm = migrationTraits.dec(wire.migrationTraits);
-}
-
-/** An object's type: its otyp, or the module type it names in mod_id (4.1.1). */
-function encodeObjectType(obj) {
-    return C.moduleKey(ext.obj(obj)) ?? C.objectKey.enc(obj.otyp);
-}
-
-function decodeObjectType(wire, obj) {
-    const type = C.moduleObjectTypeByKey(wire);
-    obj.otyp = type ? type.like : C.objectKey.dec(wire);
-    if (type) obj.mod_id = type.id;
 }
 
 // Hazard, damage and lock bits belong to condition only when the type

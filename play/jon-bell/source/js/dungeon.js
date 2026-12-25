@@ -781,17 +781,12 @@ export function On_W_tower_level(uz) {
     if (!uz)
         return false;
     const g = game;
-    return matchesFloor(uz, g.wiz1_level)
-        || matchesFloor(uz, g.wiz2_level)
-        || matchesFloor(uz, g.wiz3_level);
-}
-
-// dungeon.h Lcheck requires an assigned floor. A missing floor or the
-// (0, 0) placeholder never matches, even during dungeon initialization.
-function matchesFloor(uz, lv) {
-    if (lv && ((lv.dlevel | 0) || (lv.dnum | 0))
-        && (lv.dnum | 0) === (uz.dnum | 0) && (lv.dlevel | 0) === (uz.dlevel | 0))
-        return true;
+    for (const lv of [g.wiz1_level, g.wiz2_level, g.wiz3_level]) {
+        /* C ref: dungeon.h:110-126 Lcheck(uz, &wizN_level) = Lassigned(lv) && on_level(uz, lv). */
+        if (lv && ((lv.dlevel | 0) || (lv.dnum | 0))
+            && (lv.dnum | 0) === (uz.dnum | 0) && (lv.dlevel | 0) === (uz.dlevel | 0))
+            return true;
+    }
     return false;
 }
 
@@ -865,7 +860,8 @@ export function Can_rise_up(x, y, uz) {
     /* C dungeon.c:1675 — stairway_find_special_dir(FALSE) */
     const stway = stairway_find_special_dir(false);
     const wiz1 = game.wiz1_level;
-    const isWiz1 = uz && matchesFloor(uz, wiz1);
+    const isWiz1 = !!(wiz1 && uz && ((wiz1.dlevel | 0) || (wiz1.dnum | 0))
+        && (uz.dnum | 0) === (wiz1.dnum | 0) && (uz.dlevel | 0) === (wiz1.dlevel | 0));
     if (!uz || In_endgame(uz) || In_sokoban(uz)
         || (isWiz1 && In_W_tower_wz(x, y, uz)))
         return false;

@@ -88,7 +88,7 @@ export const orderedSet = (codec, path, key = value => value) => ({
         const saved = readPath(owner, path) ?? [];
         const rows = codec.enc(value, saved);
         const order = [...saved, ...rows.map(key)];
-        return rows.sort((a, right) => order.indexOf(key(a)) - order.indexOf(key(right)));
+        return rows.sort((a, b) => order.indexOf(key(a)) - order.indexOf(key(b)));
     },
     dec: (rows, ctx, owner) => {
         const value = codec.dec(rows, ctx, owner);
@@ -252,10 +252,10 @@ export const objectSlot = {
 };
 /** The keys of the set bits of a mask, in registry order. */
 export const bitNames = name => {
-    const entries = [...vocabulary[name].toValue];
+    const bits = vocabulary[name];
     return {
-        enc: value => entries.filter(([, bit]) => value & bit).map(([key]) => key),
-        dec: wire => wire.reduce((m, fieldKey) => m | entries.find(([key]) => key === fieldKey)[1], 0),
+        enc: value => [...bits.toValue].filter(([, bit]) => value & bit).map(([key]) => key),
+        dec: wire => wire.reduce((mask, key) => mask | bits.dec(key), 0),
     };
 };
 

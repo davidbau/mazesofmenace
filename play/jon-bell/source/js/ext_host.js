@@ -555,6 +555,6 @@ export function restore(moduleState) {
 
 // Gameplay qualifies these names with the ext namespace.
 export {
-    types as ext_types, ext_obj as obj, ext_mon as mon, ext_hook as hook,
+    ext_obj as obj, ext_mon as mon, ext_hook as hook,
     Is_box as isBox, Is_container as isContainer, ext_loaded as loaded,
 };

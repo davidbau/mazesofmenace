@@ -1516,7 +1516,6 @@ export function parseNethackrc(rc, only = null) {
             // build has no TTY_PERM_INVENT, so modes 5/6 (+grid) are absent.
             const perminv = option_state().allopt.find(r => r.name === 'perminv_mode');
             if (menuname.length >= perminv.minmatch && perminv.name.startsWith(menuname)) {
-                const PERMINV_NONE = 0;
                 if (menunegated && menuval) {
                     config_error_add('The perminv_mode option may not both have a value and be negated.');
                 } else if (menuval) {
@@ -1526,10 +1525,10 @@ export function parseNethackrc(rc, only = null) {
                         && (names.some(n => n.startsWith(op)) || op[0] === String(i)));
                     if (mode < 0)
                         config_error_add("Unknown %s parameter '%s'", 'perminv_mode', menuval);
-                    result.iflags.perminv_mode = mode < 0 ? PERMINV_NONE : mode;
-                    result.iflags.perm_invent = mode > PERMINV_NONE;
+                    result.iflags.perminv_mode = mode < 0 ? 0 : mode;
+                    result.iflags.perm_invent = mode > 0;
                 } else if (menunegated) {
-                    result.iflags.perminv_mode = PERMINV_NONE;
+                    result.iflags.perminv_mode = 0;
                     result.iflags.perm_invent = false;
                 } else {
                     config_error_add("Missing parameter for '%s'", menuopts);

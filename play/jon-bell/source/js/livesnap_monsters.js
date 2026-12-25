@@ -9,10 +9,13 @@ export const levelAddress = {
     enc: value => value?.dlevel ? { levelId: C.levelId.enc(value), dungeon: C.dungeonName(value.dnum), depth: depth(value), ledger: ledger_no(value) } : null,
     dec: wire => C.levelId.dec(wire?.levelId ?? null),
 };
-const arrival = C.vocabulary.arrivalMode;
+export const arrival = C.vocabulary.arrivalMode;
 const monsterSpeed = C.choice(C.vocabulary.monsterSpeed.keys, [1, 0, 2], 0);
-const carriedWorn = mon => { let m = 0; for (let o = mon.minvent; o; o = o.nobj) m |= o.owornmask; return m; };
-const transit = C.bitFlags([["bubbleMoving", 16], ["endgameFree", 32], ["endgameMigrating", 64], ["obliterate", 128], ["stillArriving", 256]]);
+const carriedWorn = mon => C.members(mon.minvent, 'nobj').reduce((mask, obj) => mask | obj.owornmask, 0);
+const transit = C.bitFlags([
+    ["bubbleMoving", NH.MON_BUBBLEMOVE], ["endgameFree", NH.MON_ENDGAME_FREE], ["endgameMigrating", NH.MON_ENDGAME_MIGR],
+    ["obliterate", NH.MON_OBLITERATE], ["stillArriving", NH.MON_STILL_ARRIVING],
+]);
 export const appearance = monsterAppearanceCodec();
 const { VAULT_GUARD, PRIEST, SHOPKEEPER, MINION, PET, BONES } = monsterExtraTables();
 const EXTRA = [
@@ -113,7 +116,7 @@ export const MONSTER = C.fieldsOf(C.int, {
     gearRecheckPending: ["", C.derived(mon => !!(mon.misc_worn_check & NH.I_SPECIAL)), false],
     speciesLeftovers: ["migflags", { enc: value => !!(value & NH.MIGR_LEFTOVERS), dec: wire => wire ? NH.MIGR_LEFTOVERS : 0 }, false],
     unmodeledState: ["", C.derived((mon, ctx) => {
-        const modeledStateBits = PLACEMENT_BITS[placementOf(mon, ctx)] | (mon.mstate & TRANSIT_FLAG_BITS);
+        const modeledStateBits = PLACEMENT_BITS[placementOf(mon, ctx)] | transit.dec(transit.enc(mon.mstate));
         return (mon.mstate | 0) === modeledStateBits ? {} : { mstate: mon.mstate };
     }), {}],
     arrivingFromDeeperLevel: ["", whenMigrating(mon => !!(mon.mtrack?.[0]?.y & 1)), false],
@@ -181,7 +184,7 @@ function bindModuleAppearance(entry) {
             enumerable: true, configurable: true,
             get() { return entry[field]; },
             set(value) {
-                if (field === 'mappearance' || (value & NH.M_AP_TYPMASK) !== 2) entry.key = null;
+                if (field === 'mappearance' || (value & NH.M_AP_TYPMASK) !== NH.M_AP_OBJECT) entry.key = null;
                 entry[field] = value;
             },
         });
@@ -193,9 +196,6 @@ stateRoot(() => {
     entries.forEach(bindModuleAppearance);
     return entries;
 }, (entries = []) => entries.forEach(bindModuleAppearance));
-const TRANSIT_FLAG_BITS = 16 | 32 | 64 | 128 | 256;
-
-export { arrival };
 
 /** m_ap_type, mappearance and the associated species/fruit/altar detail. */
 function monsterAppearanceCodec() {
@@ -206,9 +206,9 @@ function monsterAppearanceCodec() {
         }),
         enc: mon => {
             const kind = mon.m_ap_type & NH.M_AP_TYPMASK, detail = mon.mextra?.mcorpsenm;
-            const value = (kind === 2 && moduleAppearances().find(e => e.mon === mon)?.key)
+            const value = (kind === NH.M_AP_OBJECT && moduleAppearances().find(e => e.mon === mon)?.key)
                 || APPEARANCE_VALUES[kind].enc(mon.mappearance);
-            const detailType = kind === 2 ? C.objectKey.enc(mon.mappearance) : value;
+            const detailType = kind === NH.M_AP_OBJECT ? C.objectKey.enc(mon.mappearance) : value;
             return {
                 kind: APPEARANCE_KINDS[kind], value, descriptionKnown: !!(mon.m_ap_type & NH.M_AP_F_DKNOWN),
                 ...detailType === 'altar' && { altarAlignment: C.alignMask.enc(detail) },
@@ -220,7 +220,7 @@ function monsterAppearanceCodec() {
         dec: ({ kind: name, value, descriptionKnown, altarAlignment, fruit, objectSpecies }, ctx, owner, mon) => {
             const kind = APPEARANCE_KINDS.indexOf(name);
             mon.m_ap_type = kind | (descriptionKnown && NH.M_AP_F_DKNOWN);
-            const type = kind === 2 && C.moduleObjectTypeByKey(value);
+            const type = kind === NH.M_AP_OBJECT && C.moduleObjectTypeByKey(value);
             mon.mappearance = type ? type.like : APPEARANCE_VALUES[kind].dec(value) ?? 0;
             if (type) {
                 const entries = (game.ext.mimicAppearances ??= []);

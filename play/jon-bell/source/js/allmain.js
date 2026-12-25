@@ -2787,7 +2787,7 @@ async function moveloop_status_paint() {
 // DISPLAY-ONLY: no RNG, no state mutation.
 function _status_paint_flushed() {
     // C allmain.c:475/478: curs_on_u() follows either status update.
-    tty_repaint(1);
+    tty_repaint(1, true);
     if (game._fireSwapPending && game._fireSwapPreFrame)
         game._fireSwapPreFrame = null;
 }
@@ -3341,7 +3341,7 @@ async function moveloop_core_faithful() {
     // A getobj more() in that command still sees the last physical paint.
     const repeatCmd = !g.occupation && (g.multi | 0) > 0;
     await flush_screen(1, (g.occupation !== eatfood || (g.multi | 0) < 0)
-                       && !cannedCmd && !repeatCmd);
+                       && !cannedCmd && !repeatCmd, false);
     const preMoveUz = g.u && g.u.uz
         ? { dnum: g.u.uz.dnum, dlevel: g.u.uz.dlevel }
         : null;

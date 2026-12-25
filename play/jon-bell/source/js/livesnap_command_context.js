@@ -35,11 +35,16 @@ const lockAttempt = {
             : { kind: 'forcing', force: xlock.picktyp ? 'blade' : 'blunt' },
         box: C.objectRef.enc(xlock.box, ctx), door: xlock.door ? C.point.enc(xlock.door) : null,
     },
-    dec: (wire, ctx) => wire && {
-        usedtime: wire.usedTurns, chance: wire.successChance, magic_key: wire.magicKey,
-        picktyp: wire.method.tool ? C.objectKey.dec(wire.method.tool) : Number(wire.method.force === 'blade'),
-        box: C.objectRef.dec(wire.box ?? (wire.target?.kind === 'box' ? wire.target.object : null), ctx),
-        door: (wire.door ?? (wire.target?.kind === 'door' ? wire.target.position : null)) && C.point.dec(wire.door ?? wire.target.position),
+    dec: (wire, ctx) => {
+        if (!wire) return wire;
+        const { method, target } = wire;
+        const box = wire.box ?? (target?.kind === 'box' ? target.object : null);
+        const door = wire.door ?? (target?.kind === 'door' ? target.position : null);
+        return {
+            usedtime: wire.usedTurns, chance: wire.successChance, magic_key: wire.magicKey,
+            picktyp: method.tool ? C.objectKey.dec(method.tool) : Number(method.force === 'blade'),
+            box: C.objectRef.dec(box, ctx), door: door && C.point.dec(door),
+        };
     },
 };
 const REPEAT_KINDS = ["key", "command", "direction", "user input", "integer"];
@@ -65,14 +70,10 @@ const tipsShown = {
 };
 // Warning masks are native bitsets, but their portable ordered sets retain supplied order.
 const warningTraits = field => [field, C.orderedSet(migrationTraits, `_livesnapTraitOrder.${field}`), []];
-// A free end_turn hook can leave a transfer pending. The kit extension
-// carries the landing. Our private extensions retain its before/after text
-// and the fallback message clock for later paging. That clock is independent
-// of the standing message. importPortableSave reinstates it after message
-// recall, which would otherwise overwrite it.
+// A free end_turn hook can leave a transfer pending; the kit extension carries
+// its landing. Its messages and the fallback message clock have no portable
+// field, so livesnap_tty.js keeps them outside the compared record.
 const TRANSFER_LANDING = 'ai.mazesofmenace.phase2.transfer-landing';
-const GOTO_MESSAGES = 'org.mazesofmenace.deferred-goto-messages.v1';
-export const PENDING_TOPLINE_MOVE = 'org.mazesofmenace.pending-topline-move.v1';
 // Resumable work uses a null default for its independent fallback message clock.
 export const resumableCommandWork = state => state.u.utotype || state.context.resume_wish
     || state.context.victual?.piece || state.context.tin?.tin || state.context.spbook?.book
@@ -153,7 +154,7 @@ export const COMMAND_CONTEXT = [
             objectTraits: warningTraits('obj'),
             polymorphedTraits: warningTraits('polyd'),
             species: ["", {
-                enc: wire => wire.species ? C.monsterKey.enc(wire.speciesidx) : null,
+                enc: warn => warn.species ? C.monsterKey.enc(warn.speciesidx) : null,
                 dec: (wire, ctx, warn) => { warn.speciesidx = C.species.dec(wire); warn.species = wire ? Makemon.permonstTemplate(warn.speciesidx) : null; },
             }, null],
         })],
@@ -191,20 +192,8 @@ export const COMMAND_CONTEXT = [
     ...C.fieldsOf(C.flag, {
         repeatCommand: ["gc.command_queue.1", C.linked(repeatEntry), []],
         extensions: ["", {
-            enc: state => ({
-                // Paging the next command can still file a line using this fallback clock.
-                ...(resumableCommandWork(state) && state._topl_move != null)
-                    && { [PENDING_TOPLINE_MOVE]: C.int64.enc(state._topl_move) },
-                ...state.ext?.transfer && { [TRANSFER_LANDING]: structuredClone(state.ext.transfer) },
-                ...state.u.utotype && (state._dfr_pre_msg || state._dfr_post_msg) && {
-                    [GOTO_MESSAGES]: { before: C.nativeText.enc(state._dfr_pre_msg), after: C.nativeText.enc(state._dfr_post_msg) },
-                },
-            }),
-            dec: (wire, ctx, state) => {
-                if (wire?.[TRANSFER_LANDING]) state.ext.transfer = structuredClone(wire[TRANSFER_LANDING]);
-                state._dfr_pre_msg = C.nativeText.dec(wire?.[GOTO_MESSAGES]?.before);
-                state._dfr_post_msg = C.nativeText.dec(wire?.[GOTO_MESSAGES]?.after);
-            },
+            enc: state => state.ext?.transfer ? { [TRANSFER_LANDING]: structuredClone(state.ext.transfer) } : {},
+            dec: (wire, ctx, state) => { if (wire?.[TRANSFER_LANDING]) state.ext.transfer = structuredClone(wire[TRANSFER_LANDING]); },
         }, {}],
         lastPushedBoulder: ["_bldrpush_oid", C.idOrNull("object"), null],
         lastBoulderPushMessageMove: ["_bldrpushtime", C.int64],

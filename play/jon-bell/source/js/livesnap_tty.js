@@ -12,12 +12,12 @@ import { ledger_no } from './dungeon.js';
 import { encode, int64, nativeText, monsterKey, mapSymbol, mapEntries, definedFields, forEachCell, jsonEqual } from './livesnap_codecs.js';
 import { glyph, drawnDescriptor } from './livesnap_map_levels.js';
 import { MAP_WINDOW, DISPLAY_OPTIONS } from './livesnap_presentation.js';
+import { resumableCommandWork } from './livesnap_command_context.js';
 
 const { entries, values, assign } = Object;
-const TTY_FIRST_X = 1;
-const TTY_FIELDS = '_messageStarts _msg_semantics _ckptToplSlot _ckptToplHistoryLength _ckptToplMove _blTemp bl_hilite_moves _blTimeBank _blPctSlots _blExpPercent _blOldGoldSym _blRndencodeNew _goldLabelCache _statusFieldColors _hpbarPlain _hpbarTitleHl _statusHiliteHeld _statusHeldUhs _statusHeldRow _ttyDismissMore _status1Whole _status1FinalX _ttyClipY _ttyClipYmax _redrawClean'.split(' ');
-// Raw-print mode reports a cursor independently of the tty window's cursor.
-TTY_FIELDS.push('_rawCursorFrozen');
+export const TTY_FIRST_X = 1;
+// _rawCursorFrozen: raw-print mode reports a cursor independently of the tty window's cursor.
+const TTY_FIELDS = '_messageStarts _msg_semantics _ckptToplSlot _ckptToplHistoryLength _ckptToplMove _blTemp bl_hilite_moves _blTimeBank _blPctSlots _blExpPercent _blOldGoldSym _blRndencodeNew _goldLabelCache _statusFieldColors _hpbarPlain _hpbarTitleHl _statusHiliteHeld _statusHeldUhs _statusHeldRow _ttyDismissMore _status1Whole _status1FinalX _ttyClipY _ttyClipYmax _redrawClean _rawCursorFrozen'.split(' ');
 // These two caches index the port's unbounded history. Wire indices are
 // relative to its end because importing retains only the configured ring.
 function ttyField(key, value, offset) {
@@ -36,9 +36,9 @@ function applyPaint(loc, paint) {
     [loc.disp_ch, loc.disp_color, loc.disp_decgfx, loc.disp_attr] = paint;
 }
 export const TTY_EXTENSION = 'org.mazesofmenace.tty.v1';
-const r1WipeWire = (wire, dec) => wire && {
-    ...wire, lvl: dec ? game.level : undefined,
-    ...mapEntries(['cell', 'over', 'overDel'].filter(key => wire[key]), key => [key, dec ? new Map(wire[key]) : [...wire[key]]]),
+const convertRowOneWipe = (wipe, restoring) => wipe && {
+    ...wipe, lvl: restoring ? game.level : undefined,
+    ...mapEntries(['cell', 'over', 'overDel'].filter(key => wipe[key]), key => [key, restoring ? new Map(wipe[key]) : [...wipe[key]]]),
 };
 const bufferedGlyph = ctx => drawnDescriptor(Display.displayed_glyph_descriptor(ctx.loc), ctx);
 
@@ -153,7 +153,9 @@ export function presentationDocument(level, topline, history, ctx) {
             epyx: game._epyxPhys ? [...game._epyxPhys] : null,
             ...backdrops.length && { backdrops },
             ...ctx.moduleMemory.length && { moduleMemory: ctx.moduleMemory },
-            ...game._r1wipe && { r1wipe: r1WipeWire(game._r1wipe) },
+            ...game._r1wipe && { r1wipe: convertRowOneWipe(game._r1wipe) },
+            ...game._topl_move != null && resumableCommandWork(game) && { pendingToplineMove: game._topl_move },
+            ...(game._dfr_pre_msg || game._dfr_post_msg) && { gotoMessages: [game._dfr_pre_msg ?? null, game._dfr_post_msg ?? null] },
         }) },
     };
 }
@@ -221,7 +223,7 @@ export function restorePrivateTty(tty, history, historyLength, ctx) {
     // Restored field changes request their own paint; docrt's initial
     // notification belongs only to games before their first unhilite turn.
     game._blChg = !!tty.statusChanged || tty.fields.bl_hilite_moves == null;
-    game._r1wipe = r1WipeWire(tty.r1wipe, true) ?? null;
+    game._r1wipe = convertRowOneWipe(tty.r1wipe, true) ?? null;
     // Painted glyphs can differ from the buffer after a menu as well as a cached redraw.
     const painted = Display.capture_painted_frame()?.cells;
     const bufferedPaint = new Map();

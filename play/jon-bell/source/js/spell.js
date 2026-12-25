@@ -283,7 +283,6 @@ const spe_GoingStale =  2; // still castable but nearly forgotten
 
 // C ref: nethack-c/src/spell.c:17 #define KEEN
 const KEEN = 20000;
-const TURNS_PER_PERCENT = KEEN / 100;
 
 // ── Attribute constants ──────────────────────────────────────────────────────
 // C ref: nethack-c/include/attrib.h
@@ -1301,7 +1300,7 @@ function spellretention(spellSlot) {
     if (!sb) return '';
     const turnsleft = sb.sp_know | 0;
     if (turnsleft < 1) return '(gone)';            /* "(gone)" — spell expired */
-    if (turnsleft >= KEEN) return '100%'; /* full retention */
+    if (turnsleft >= 20000 /* KEEN */) return '100%'; /* full retention */
     /*
      * C ref: spell.c:2311-2334.  Retention is shown as a range of percentages
      * of time left until memory expires; range precision depends on the hero's
@@ -1321,7 +1320,7 @@ function spellretention(spellSlot) {
     /* percent = (turnsleft-1)/(KEEN/100) + 1, rounded up to the high end of
      * this skill's interval; range printed as "(percent-accuracy+1)%-percent%".
      * KEEN/100 = 200. */
-    let percent = Math.trunc((turnsleft - 1) / TURNS_PER_PERCENT) + 1;
+    let percent = Math.trunc((turnsleft - 1) / 200) + 1;
     const accuracy = (skill === P_EXPERT) ? 2
                    : (skill === P_SKILLED) ? 5
                      : (skill === P_BASIC) ? 10
@@ -2431,11 +2430,11 @@ export async function book_cursed(book) {
  * C ref: spell.c:367-373 book_disappears()
  * @param {object} obj - the spellbook object that is disappearing
  */
-export function book_disappears(spellbook) {
+export function book_disappears(obj) {
     const g = game;
     g.context = g.context || {};
     const sp = g.context.spbook = g.context.spbook || { book: null, o_id: 0, delay: 0 };
-    if (spellbook === sp.book) {
+    if (obj === sp.book) {
         sp.book = null;
         sp.o_id = 0;
     }

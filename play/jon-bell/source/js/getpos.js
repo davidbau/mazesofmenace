@@ -1,5 +1,5 @@
 // Cursor targeting helpers from NetHack 5.0 getpos.c.
-import { tty_cliparound, map_curs_row, msgtype_suppressed } from './display.js';
+import { refresh_reflections, tty_cliparound, map_curs_row, msgtype_suppressed } from './display.js';
 import { docrt_flags, docrtRefresh } from './display.js';
 import { GPCOORDS_COMFULL, GPCOORDS_COMPASS, GPCOORDS_MAP, GPCOORDS_SCREEN, TIP_GETPOS, _GETPOS_VIEW_FILTERS, _GLOC_DESCR, _GLOC_DOOR, _GLOC_EXPLORE, _GLOC_FILTERTXT, _GLOC_INTERESTING, _GLOC_MONS, _GLOC_OBJS, _NUM_GLOCS, _QUITCHARS, _WHAT_IS_A_LOCATION, _autodescribe_firstmatch, _gather_locs, _getpos_menu, _getpos_symbol_search, _glyph_ident, _levlAt, cmd_from_func, cmdq_add_key, cmdq_clear, cmdq_pop, create_nhwindow, destroy_nhwindow, display_nhwindow, do_run, do_rush, movecmd, putstr, readchar_poskey, redraw_cmd, spkey_of, xytodir } from './cmd.js';
 import { findtravelpath, handle_tip } from './hack.js'; // relocate-fns
@@ -738,6 +738,7 @@ export async function getpos(ccp, force, goal) {
         if (handled) {
             /* C ref: getpos.c:1143-1149 `nxtc:` — gg.getposx/y = cx/cy;
              * curs(WIN_MAP, cx, cy); flush_screen(0). */
+            refresh_reflections();
             if (menuStatusEnd) set_cursor(menuStatusEnd[0], menuStatusEnd[1]);
             else tty_cliparound(cx, cy), set_cursor(cx - 1, map_curs_row(cy));
             menuStatusEnd = null;

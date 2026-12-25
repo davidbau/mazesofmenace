@@ -2,20 +2,26 @@
 // bundle first so a module key selects its native template's union arm.
 // Only properties marked x-livesnap-default can disappear on export.
 // Import fills absent defaults before any field codec reads the record.
+import { TERRAIN_DEFAULTS } from './livesnap_map_levels.js';
 import schema from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 export const MODULES = 'ai.mazesofmenace.phase2.modules.v1';
 const schemaDefs = schema.$defs;
 
-const defaultsFor = (value, fields) => Object.fromEntries(fields.split(' ').map(field => [field, value]));
 export const COLUMN_DEFAULTS = {
     mapColumns: {
         terrain: "stone",
-        ...defaultsFor(null, "orientation wallMode"),
-        ...defaultsFor(false, "wallNonDiggable wallNonPassable doorTrapped sinkLootedPudding sinkLootedDishwasher sinkLootedRing treeLooted treeSwarmReleased throneLooted fountainLooted fountainWarned fountainBlessed graveEmpty graveDisturbed altarShrine altarSanctum digDownAllowed arborealSecretDoor lit wasLit roomEdge"),
-        terrainTransitionResidue: 0,
-        ...defaultsFor(null, "doorState drawbridgeDirection drawbridgeSubstrate ladderDirection iceOrigin altarAlignment"),
+        ...TERRAIN_DEFAULTS,
+        orientation: null,
+        fountainBlessed: false,
+        graveDisturbed: false,
+        digDownAllowed: false,
+        arborealSecretDoor: false,
+        lit: false,
+        wasLit: false,
         seenDirections: 0,
-        ...defaultsFor(null, "roomMembershipSearch room"),
+        roomMembershipSearch: null,
+        room: null,
+        roomEdge: false,
     },
     cellMemoryColumns: {
         rememberedGlyph: { kind: "unexplored" },

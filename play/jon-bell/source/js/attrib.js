@@ -45,8 +45,6 @@ const A_DEX = 3;
 const A_CON = 4;
 const A_CHA = 5;
 import { A_MAX } from './const.js';
-import { MAXULEV as NEWHP_MAXULEV, newLevelGains } from './const.js';
-export { newLevelGains };
 /* u.acurr.a[] and u.amax.a[] are stored in DISPLAY order by init_attr()
  * in u_init.js: [St=0, Dx=1, Co=2, In=3, Wi=4, Ch=5].  Every function
  * that accesses those arrays via a C constant (A_STR=0 … A_CHA=5) must
@@ -235,7 +233,7 @@ const ROLE_INITRECORD = [
     0, // 11 Val
     0, // 12 Wiz
 ];
-
+const NEWHP_MAXULEV = 30; /* C global.h MAXULEV */
 /* C attrib.c:1080 newhp(void) — role/race hit-point advancement, called at
  * hero init (u.ulevel==0) and on every level gain (u.ulevel>0). Role/race
  * data is looked up by flags.initrole/initrace, mirroring the gu.urole /
@@ -294,7 +292,8 @@ export function newhp() {
     if ((u.ulevel | 0) < NEWHP_MAXULEV) {
         /* C attrib.c:1131: remember increment; future level drain could
          * take it away again. */
-        u.uhpinc ||= newLevelGains();
+        if (!u.uhpinc)
+            u.uhpinc = new Array(NEWHP_MAXULEV).fill(0);
         u.uhpinc[u.ulevel | 0] = hp;
     } else {
         /* C attrib.c:1133-1139: after level 30, throttle hit point gains

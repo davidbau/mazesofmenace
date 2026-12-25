@@ -8,14 +8,13 @@
 // This keeps overlapping paths independent of the final occupancy and
 // leaves Undo and Livesnap with an ordinary, fully relocated level.
 
-import { NH, game, listNodes as chain, intRange, exactKeys } from './runtime.js';
+import { NH, game, listNodes, intRange, exactKeys } from './runtime.js';
 import * as Worm from './worm.js';
 import * as Display from './display.js';
 import * as Vision from './vision.js';
 import { fix_wall_spines } from './mkmaze.js';
 import { _engr_map, refile_engr_at } from './mklev.js';
 
-export { chain };
 
 // The structures that must move as one: each as the list of its squares.
 // Expand bounds here so the same split check covers boxes and linked entities.
@@ -33,7 +32,7 @@ function* structures() {
         const joined = [0, 1, 2, 3, 4, 5, 6, 7].filter((dir) => NH.is_pit(trap.ttyp) && (trap.conjoined & (1 << dir)));
         if (joined.length) yield ['split_pit', [[trap.tx, trap.ty], ...joined.map((dir) => [trap.tx + NH.xdir[dir], trap.ty + NH.ydir[dir]])]];
     }
-    for (const worm of chain(game.fmon, 'nmon'))
+    for (const worm of listNodes(game.fmon, 'nmon'))
         if (worm.wormno) yield ['split_worm', [[worm.mx, worm.my], ...Worm.worm_tail_cells(worm).map((seg) => [seg.wx, seg.wy])]];
     for (let x = 1; x < NH.COLNO; x++) for (let y = 0; y < NH.ROWNO; y++) {
         const loc = level.at(x, y);
@@ -77,8 +76,8 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     const relocate = (things, xKey = 'x', yKey = 'y') => {
         for (const thing of things) [thing[xKey], thing[yKey]] = shift([thing[xKey], thing[yKey]]);
     };
-    relocate([...chain(game.fobj, 'nobj'), ...chain(level.buriedobjlist, 'nobj')], 'ox', 'oy');
-    const mons = chain(game.fmon, 'nmon'), traps = level.traps ?? [];
+    relocate([...listNodes(game.fobj, 'nobj'), ...listNodes(level.buriedobjlist, 'nobj')], 'ox', 'oy');
+    const mons = listNodes(game.fmon, 'nmon'), traps = level.traps ?? [];
     for (const worm of mons)
         if (worm.wormno) Worm.shift_worm_segs(worm, ...moveOf([worm.mx, worm.my]));
     relocate(mons, 'mx', 'my');
@@ -88,9 +87,9 @@ export async function permute_rectangles(rectangles, order, options = {}) {
     relocate(traps, 'tx', 'ty');
     // Deduplicate trap endpoint objects via Set so aliased records shift once.
     relocate(new Set(traps.flatMap(trapEndpoints)));
-    relocate(chain(game.stairs, 'next'), 'sx', 'sy');
+    relocate(listNodes(game.stairs, 'next'), 'sx', 'sy');
     relocate(level.doors ?? []);
-    for (const timer of chain(game.gt?.timer_base, 'next')) {
+    for (const timer of listNodes(game.gt?.timer_base, 'next')) {
         if (timer.kind !== NH.TIMER_LEVEL || timer.func_index !== NH.MELT_ICE_AWAY) continue;
         // MELT_ICE_AWAY packs (x, y) into a_long as (x << 16) | y.
         const [x, y] = shift([timer.arg.a_long >> 16, timer.arg.a_long & 0xffff]);

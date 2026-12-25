@@ -745,9 +745,6 @@ export const PL_NSIZ_PLUS = (PL_NSIZ + 4 * (1 + 3) + 1);
 export const MAXSTAIRS = 1;
 export const ALIGNWEIGHT = 4;
 export const MAXULEV = 30;
-// Level drain needs the increments at their original indices. Livesnap
-// carries both full arrays, including unused zero slots, at every level.
-export const newLevelGains = () => Array(MAXULEV).fill(0);
 
 export const MHPMAX = 500;
 export const MAX_MSG_HISTORY = 128;

@@ -8,12 +8,16 @@ import {
     arrivalAreas, cemetery, delayedKillers, exclusions, fruits, glyph, lightSource, mapCell, objectDirection,
     objectTypeKnowledge, region, levelRoom, shopDamage, stairs as stairChain, waterLevel,
 } from './livesnap_map_levels.js';
-import { Commands, EXTCMDLIST, GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME, compileRulePattern, txt2key } from './livesnap_options.js';
-import { COMMAND_CONTEXT, PENDING_TOPLINE_MOVE, resumableCommandWork } from './livesnap_command_context.js';
+import { GAMEPLAY_FLAGS, IDENTITY, PLAYER, TIME } from './livesnap_options.js';
+import { COMMAND_CONTEXT, resumableCommandWork } from './livesnap_command_context.js';
 import { DISPLAY_OPTIONS, MAP_WINDOW, symbolNames } from './livesnap_presentation.js';
 import { MODULES, COLUMN_DEFAULTS, bundleDefaults } from './livesnap_defaults.js';
 import { exportMessageHistory, restoreMessageHistory } from './livesnap_history.js';
 import * as Tty from './livesnap_tty.js';
+import { spkeys_binds } from './cmd.js';
+import { EXTCMDLIST } from './cmd_extcmd_data.js';
+import { txt2key } from './options.js';
+import { regcomp } from './posixregex.js';
 import { NH, game, ext, types, idsOf as ids } from './runtime.js';
 import { ledger_no, In_hell } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
@@ -55,7 +59,7 @@ export function exportPortableSave(config, topline) {
     }
     // FIELDS.md 2.1: manifest.levels MUST be sorted lexicographically by levelId
     // ("level:10" before "level:2"), distinct from the numeric batch order above.
-    levels.sort((a, entry) => a.levelId < entry.levelId ? -1 : 1);
+    levels.sort((a, b) => a.levelId < b.levelId ? -1 : 1);
     parts.presentation = Tty.presentationDocument(game.level, topline, parts.global.history, { ...ctx, part: currentLevel, wallSet: wallSet(game.u.uz) });
     const moves = int64.enc(game.moves);
     const manifest = {
@@ -161,7 +165,7 @@ export async function importPortableSave(record) {
     u.uprops[0] = { intrinsic: 0, extrinsic: 0, blocked: 0 };
     for (const [mask, slot] of worn) {
         const owner = u[slot];
-        if (owner && (mask & ~(NH.W_SWAPWEP | NH.W_QUIVER)) && !MKOBJ_OC_OPROP[owner.otyp] && (mask !== NH.W_WEP || owner.oclass === 2 || is_weptool(owner)))
+        if (owner && (mask & ~(NH.W_SWAPWEP | NH.W_QUIVER)) && !MKOBJ_OC_OPROP[owner.otyp] && (mask !== NH.W_WEP || owner.oclass === NH.WEAPON_CLASS || is_weptool(owner)))
             u.uprops[0].extrinsic |= mask;
     }
     // derivations.json rebuilds on import: `adj_erinys`, `align_shift_cache`, `tux_penalty` (Monk
@@ -195,7 +199,7 @@ export async function importPortableSave(record) {
     assign(game, C.pick(view, LEVEL_PIECES));
     assign(game._track, view.track);
     _engr_map.clear();
-    for (const [cellIndex, engr] of view.engravings) _engr_map.set(cellIndex, engr);
+    for (const [positionKey, engr] of view.engravings) _engr_map.set(positionKey, engr);
     const activePart = parts[currentLevel];
     if (activePart.waterLevel) waterLevel.dec(activePart.waterLevel);
     Worm.worms_rest_snapshot(view.worms);
@@ -273,10 +277,10 @@ export async function importPortableSave(record) {
     if (repeat === 'clicklook'
         && !NH.Upolyd(game.u) && Display.glyph_matches_hero_at(ux, uy))
         game.clicklook_cc = { x: ux + dx, y: uy + dy };
-    const pendingToplineMove = commands.extensions?.[PENDING_TOPLINE_MOVE];
+    const { pendingToplineMove = null, gotoMessages = [] } = savedTty ?? {};
     // A standing message's move is not the resumable action's fallback clock.
-    if (pendingToplineMove !== undefined || resumableCommandWork(game))
-        game._topl_move = pendingToplineMove == null ? null : Number(pendingToplineMove);
+    if (resumableCommandWork(game)) game._topl_move = pendingToplineMove;
+    [game._dfr_pre_msg, game._dfr_post_msg] = gotoMessages;
     // Input housekeeping can file the standing message and draw again.
     // Wait for it before setting recall offsets, RNG streams and tty paint.
     // Undo can revisit this boundary, so each call needs fresh mutable data.
@@ -344,7 +348,7 @@ const GLOBAL_TABLES = [
 ];
 
 // ── export ─────────────────────────────────────────────────────────────────
-const hex64 = wire => wire.toString(16).padStart(16, '0'), u64 = h => BigInt(`0x${h}`);
+const hex64 = word => word.toString(16).padStart(16, '0'), u64 = h => BigInt(`0x${h}`);
 const exportIsaac64Stream = c => ({
     algorithm: 'isaac64', algorithmVersion: 1, wordEncoding: 'u64-lower-hex-16',
     accumulator: hex64(c.a), lastResult: hex64(c.b), counter: hex64(c.c),
@@ -390,7 +394,6 @@ function ownedEntities(ctx) {
 const partLights = ctx => ctx.lights.filter(l => l.part === ctx.part).map(l => l.record);
 
 const LEVEL_FIRST_X = 0;
-const TTY_FIRST_X = 1;
 const MAP_CELL_COUNT = NH.COLNO * NH.ROWNO;
 
 const columnDefault = (field, group = 'mapColumns') => COLUMN_DEFAULTS[group][field];
@@ -403,12 +406,11 @@ const columnDefault = (field, group = 'mapColumns') => COLUMN_DEFAULTS[group][fi
 function compressMapColumns(level, ctx) {
     const mapColumn = value => Array(MAP_CELL_COUNT).fill(value);
     const allColumns = {}, rememberedGlyph = [], lastSeenTerrain = [], glyphCtx = { ...ctx };
-    const initial = field => field in COLUMN_DEFAULTS.mapColumns ? columnDefault(field) : false;
     C.forEachCell(level.locations, LEVEL_FIRST_X, (loc, cellIndex) => {
         const cell = mapCell.enc(loc);
         // Insertion order is the first row-major occurrence of each field.
         for (const f of keys(cell)) {
-            const col = allColumns[f] ??= mapColumn(initial(f));
+            const col = allColumns[f] ??= mapColumn(columnDefault(f));
             col[cellIndex] = cell[f];
         }
         glyphCtx.loc = loc;
@@ -417,13 +419,13 @@ function compressMapColumns(level, ctx) {
         lastSeenTerrain.push(C.terrain.enc(loc.lastseentyp));
     });
     function hasNonDefaultCell(field, column) {
-        const defaultValue = initial(field);
+        const defaultValue = columnDefault(field);
         return column.some(value => value !== defaultValue);
     }
     const columns = fromEntries(entries(allColumns).filter(([f, col]) => hasNonDefaultCell(f, col)));
     // Keep supplied constant-column shape while deriving values from live cells.
     const supplied = level._livesnapConstantColumns;
-    for (const f of supplied?.columns ?? []) columns[f] ??= mapColumn(initial(f));
+    for (const f of supplied?.columns ?? []) columns[f] ??= mapColumn(columnDefault(f));
     return {
         width: NH.COLNO, height: NH.ROWNO, cellOrder: 'row-major-yx', columns,
         memory: {
@@ -511,7 +513,7 @@ function exportLevelEntitiesAndOrdering(ledger, view, base) {
 function mapDescriptions(level) {
     const descriptions = entries(level.mapdesc ?? {})
         .map(([positionKey, d]) => ({ position: positionKey.split(',').map(Number), ...d }))
-        .sort((a, entry) => a.position[1] - entry.position[1] || a.position[0] - entry.position[0]);
+        .sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
     return descriptions.length ? { [MAP_DESCRIPTIONS]: { descriptions } } : {};
 }
 
@@ -553,7 +555,7 @@ function exportDungeonState(ctx) {
         // C sorts a branch whose near end is not placed yet after all the others
         branches: keyRecordsById(branchRecords),
         branchOrder: unchanged ? traversal
-            : ids(branches.toSorted((a, entry) => (a.endpointA.kind === 'unplaced') - (entry.endpointA.kind === 'unplaced'))),
+            : ids(branches.toSorted((a, b) => (a.endpointA.kind === 'unplaced') - (b.endpointA.kind === 'unplaced'))),
         specialLevels, specialLevelOrder: keys(specialLevels),
         generatedLevels: mapEntries([...generated], ledger => [`level:${ledger}`, {
             level: `level:${ledger}`, address: levelAddress.enc(C.ledgerLevel(ledger), ctx),
@@ -1041,7 +1043,7 @@ function restoreTimerQueueAndLightSourceOrder(parts, views, currentPart, ctx) {
 // window becomes the exporter's too: each square shows its entry, or else
 // its remembered glyph (FIELDS.md, "Drawn glyphs"); a record without the
 // list keeps the redraw.  Also called by `restoreLevelView()` with `x0 = 0, drawnGlyphs = null`.
-function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = TTY_FIRST_X) {
+function restoreMapMemoryAndDrawnGlyphs(level, { memory, columns }, drawnGlyphs, ctx, startX = Tty.TTY_FIRST_X) {
     if (startX === LEVEL_FIRST_X) level._livesnapConstantColumns = mapEntries([['columns', columns, 'mapColumns'], ['memory', memory, 'cellMemoryColumns']],
         ([group, data, def]) => [group, keys(data).filter(f => f !== 'lastSeenTerrain'
             && data[f].every(value => C.jsonEqual(value, columnDefault(f, def))))]);
@@ -1106,7 +1108,7 @@ function validatePortableSettings(record, config, global, presentation, refuse) 
     const flags = global.gameplayFlags;
     const { menuColorRules, primarySymbolOverrides = [], rogueSymbolOverrides = [] } = presentation?.displayOptions ?? {};
     for (const rules of [flags?.autopickupExceptions, flags?.messageRules, menuColorRules])
-        for (const { pattern } of rules ?? []) compileRulePattern(C.nativeText.dec(pattern));
+        for (const { pattern } of rules ?? []) regcomp(C.nativeText.dec(pattern));
     for (const { symbol } of [...primarySymbolOverrides, ...rogueSymbolOverrides]) symbolNames.dec(symbol);
     // FIELDS.md 760-773: bindings and autocomplete overrides name real commands.
     const boundKeys = new Set();
@@ -1117,7 +1119,7 @@ function validatePortableSettings(record, config, global, presentation, refuse) 
             || !code || boundKeys.has(code))
             refuse('invalid or duplicate command binding key');
         boundKeys.add(code);
-        if (command === 'nothing' || Commands.spkeys_binds.some(binding => binding.name === command)) continue;
+        if (command === 'nothing' || spkeys_binds.some(binding => binding.name === command)) continue;
         const match = /^([^()]+)(?:\((.+)\))?$/.exec(command);
         const entry = EXTCMDLIST.find(e => e.name === match?.[1] && !(e.flags & NH.INTERNALCMD));
         if (!entry || !!(entry.flags & NH.CMD_PARAM) !== (match[2] !== undefined) || (match[2]?.length ?? 0) > 30)

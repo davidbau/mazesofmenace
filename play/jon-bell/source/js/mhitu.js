@@ -4211,8 +4211,7 @@ async function gulpmu(mtmp, mattk) {
 
     if (physical_damage) {
         /* C mhitu.c:1548-1554 — same damage reduction for AC as in hitmu. */
-        const armorClassReducesDamage = (u.uac | 0) < 0 && !total_digestion;
-        if (armorClassReducesDamage)
+        if ((u.uac | 0) < 0 && !total_digestion)
             tmp -= rnd(-(u.uac | 0));
         if (tmp < 0)
             tmp = 1;

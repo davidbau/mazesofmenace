@@ -1,5 +1,5 @@
 // Owned-species operations and copied monster views (API.md Section 5).
-import { NH, ext, game } from './runtime.js';
+import { NH, ext, game, listNodes } from './runtime.js';
 import { frameTextUtf8 } from './frame_utf8.js';
 import * as Makemon from './makemon.js';
 import { relobj, mpickobj } from './steal.js';
@@ -12,7 +12,7 @@ import { tamedog, migrate_to_level } from './dog.js';
 import { ledger_no } from './dungeon.js';
 import { newsym } from './display.js';
 import { monster_named } from './ext_types.js';
-import { chain } from './ext_permute.js';
+import { objectView, objChain, objectOtyp, makeObject, findNested, extractObject, levelNamed } from './ext_api.js';
 import { square, isMapPair, nativeText, checkType } from './ext_api_map.js';
 
 const { assign } = Object;
@@ -32,7 +32,7 @@ export function monsterView(mon) {
     };
 }
 
-export const liveMonsters = () => chain(game.fmon, 'nmon').filter(m => m.mhp > 0);
+export const liveMonsters = () => listNodes(game.fmon, 'nmon').filter(m => m.mhp > 0);
 export const liveMonster = mid => liveMonsters().find(m => m.m_id === mid);
 
 // Only the module's own species may use monster.*; movement also checks trapping.
@@ -40,7 +40,7 @@ export const liveMonster = mid => liveMonsters().find(m => m.m_id === mid);
 const isOwnSpecies = (mod, mon) => ext.mon(mon?.mnum)?.mods.has(mod.id);
 export const canMoveMonster = mon => mon && !mon.wormno && !mon.mtrapped && mon !== game.u.usteed && mon !== game.u.ustuck;
 
-export function buildMonsterApi(mod, { objectView, objChain, objectOtyp, makeObject, findNested, extractObject, levelNamed }) {
+export function buildMonsterApi(mod) {
     const ownedMonster = mid => {
         const mon = liveMonster(mid);
         return isOwnSpecies(mod, mon) ? mon : undefined;
@@ -108,7 +108,7 @@ export function buildMonsterApi(mod, { objectView, objChain, objectOtyp, makeObj
         // slot (mtrack[0].x = MIGR_EXACT_XY, mtrack[1] = { x, y }) in place.
         async transfer(mid, levelId, x, y) {
             const level = levelNamed(mod, levelId), mon = ownedMonster(mid);
-            const migrating = chain(game.migrating_mons, 'nmon').find(m => m.m_id === mid && isOwnSpecies(mod, m));
+            const migrating = listNodes(game.migrating_mons, 'nmon').find(m => m.m_id === mid && isOwnSpecies(mod, m));
             if (!isMapPair([x, y]) || !(mon ?? migrating)) return false;
             if (mon) await migrate_to_level(mon, ledger_no(level), NH.MIGR_EXACT_XY, { x, y });
             else assign(migrating, {

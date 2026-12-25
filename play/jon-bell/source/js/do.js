@@ -2157,8 +2157,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
                 if (snap) {
                     // Unreachable overview maps are read-only. Detach them before
                     // sharing, so undo can still reactivate the original level.
-                    const seen = immutableCopy(snap.level);
-                    (g._mapseen_levels ||= new Map()).set(n, seen);
+                    (g._mapseen_levels ||= new Map()).set(n, immutableCopy(snap.level));
                 }
                 g.levelStore?.delete(n);
             }
@@ -2928,7 +2927,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     /* flush_screen(-1)'s bot() runs BEFORE the gnew loop (display.c:2236-2250),
      * which reprints docrt's whole map, y=20 included, over the BL_RESET row. */
     g._docrtMapAfterBot = true;
-    try { tty_repaint(-1); } finally { g._docrtMapAfterBot = false; }
+    try { tty_repaint(-1, true); } finally { g._docrtMapAfterBot = false; }
     g._prevLevelFlushFrame = null;
     if (g._plineFlushFrames) {
         g._plineFlushFrames = g._plineFlushFrames.filter(f => f.level === g.level);

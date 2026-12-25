@@ -3731,10 +3731,6 @@ function show_mon_or_warn(x, y, ch, color, decgfx, attr, cls, warning = false, w
 // (x,y) over the terrain, and (when hero_memory) remember the map-location glyph
 // (object/trap/engraving/terrain) beneath, mirroring C's _map_location(x,y,FALSE).
 // not exercise the pet-vs-normal color distinction that pet_to_glyph adds).
-function pet_hilite_attr() {
-    const a = game.iflags?.wc2_petattr ?? 7;
-    return a === 7 ? 1 : a === 1 ? 2 : a === 4 ? 4 : 0;
-}
 function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detectedOnly = false) {
     const _apType = (mon.m_ap_type | 0) & M_AP_TYPMASK;
     const mon_mimic = _apType !== M_AP_NOTHING;
@@ -3840,7 +3836,9 @@ function _render_monster_glyph(x, y, mon, loc, tg, map_memory, worm_tail, detect
     mcol = _monster_customcolor(mndx, !!mon.female,
         mon.mtame && !_hallu ? 'pet' : detectedOnly ? 'detected' : 'normal', mcol);
     /* wc2_petattr holds C's ATR_* numbering (wintype.h); terminal.js's differ. */
-    const petAttr = (mon.mtame && !_hallu && game.iflags?.wc_hilite_pet) ? pet_hilite_attr() : 0;
+    const _pa = game.iflags?.wc2_petattr ?? 7; /* ATR_INVERSE */
+    const petAttr = (mon.mtame && !_hallu && game.iflags?.wc_hilite_pet)
+        ? (_pa === 7 ? 1 : _pa === 1 ? 2 : _pa === 4 ? 4 : 0) : 0;
     // C display_monster gives pets precedence over DETECTED; tty applies
     // use_inverse to a detection glyph even when pet highlighting is off.
     const detectedAttr = detectedOnly && !(mon.mtame && !_hallu)
@@ -3896,7 +3894,8 @@ export function show_detected_monster_glyph(x, y, mndx, mon, detected) {
     let attr = detected && game.iflags?.wc_inverse !== false
         ? 1 : _wizmgender_attr(mon.female);
     if (pet && game.iflags?.wc_hilite_pet) {
-        attr = pet_hilite_attr();
+        const pa = game.iflags.wc2_petattr ?? 7;
+        attr = pa === 7 ? 1 : pa === 1 ? 2 : pa === 4 ? 4 : 0;
     }
     _pendingMonGlyph = _monster_glyph_id(mndx, !!mon.female, detected ? 'detected' : pet ? 'pet' : 'normal');
     show_glyph_cell(x, y, monster_symbol(MON_MLET[mndx]), color, false, attr, GLYPHCLS_MON);
@@ -5996,8 +5995,9 @@ export function docorner_blank_utf8_captures(xmin, ymax) {
                  * prints it; cells outside docorner retain their old paint.
                  * Pet highlighting takes precedence over inverse attributes. */
                 if (loc.disp_mon_kind === 'pet') {
+                    const _pa = game.iflags?.wc2_petattr ?? 7;
                     loc.disp_attr = game.iflags?.wc_hilite_pet
-                        ? pet_hilite_attr()
+                        ? (_pa === 7 ? 1 : _pa === 1 ? 2 : _pa === 4 ? 4 : 0)
                         : _wizmgender_attr(loc.disp_mon_female);
                 } else if (loc.disp_cls === GLYPHCLS_MON) {
                     loc.disp_attr = loc.disp_mon_kind === 'detected'
@@ -6120,8 +6120,8 @@ export function render_map_row(y, xlo = 1, xhi = COLNO - 1, noGap = false) {
     const petAttrVal = (game.iflags?.wc_hilite_pet ? (game.iflags?.wc2_petattr ?? 7) : 0);
     // A live row already recorded its physical cells. Row refresh invalidates
     // the version, individual writes invalidate live, and clears replace the Map.
-    const live = !(game._inMovemonMore && game._paintedSnapshot) && !game._map_blanked
-        && !game._levelgenPaintFreeze && !game._physBlankToDocrt;
+    const live = !(game._inMovemonMore && game._paintedSnapshot)
+        && !game._levelgenPaintFreeze && !game._physBlankToDocrt && !game._map_blanked;
     const version = game.level ? _map_paint_cache(game.level).versions[y] : -1;
     const sameMode = cache.rogueMap === rogueMap && cache.rogueColor === rogueColor
         && cache.decAllowed === decAllowed && cache.heroColor === heroColor
@@ -7235,10 +7235,9 @@ function _status_hp_crit_rule_active(cur, max, dir = 0) {
 /* Locate BL_WEAPON / BL_ARMOR / BL_TERRAIN / BL_VERS on a rendered status row
  * (row 3 in 3-line layout, row 2 in 2-line layout).  Walks backward from the
  * end of the row so a condition word like "Stone" never shadows terrain "Stone". */
-const _escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function _locate_extra_tfields(row) {
     const plain = String(row).replace(/\x1b\[(\d+)C/g, (_, n) => ' '.repeat(+n)).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
-    const dlm = new RegExp(`^(\\S.*?)(?= +${_escRe(gold_status_char())}:)`).exec(plain);
+    const dlm = new RegExp(`^(\\S.*?)(?= +${gold_status_char().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:)`).exec(plain);
     let desc = '';
     let from = -1;
     if (dlm && !_threeStatusLines()) {
@@ -7275,10 +7274,6 @@ function _locate_extra_tfields(row) {
     found.reverse();
     return { dlm, desc, plain, extras: found };
 }
-function status_label_match(label, row) {
-    const re = new RegExp(`(?:^| )(${_escRe(label)}\\S*)`);
-    return re.exec(row);
-}
 function _status_field_hilites(row) {
     /* C botl.c:1525-1544,1575-1582: a field re-sent only because its
      * temporary rule expired (reset, chg 0) gets pc 0, so get_hilite()
@@ -7308,7 +7303,7 @@ function _status_field_hilites(row) {
         const maxLabel = { 'hitpoints-max': 'HP:', 'power-max': 'Pw:', experience: 'Xp:' }[fname];
         const label = maxLabel ?? labels[fname];
         if (!label) continue;
-        const fm = status_label_match(label, row);
+        const fm = new RegExp(`(?:^| )(${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\S*)`).exec(row);
         if (!fm) continue;
         let text = fm[1];
         let start = fm.index + fm[0].length - text.length;
@@ -7412,7 +7407,7 @@ function _status_field_hilites(row) {
     const result = new Map();
     const fieldLabels = { ...labels, 'hitpoints-max': 'HP:', 'power-max': 'Pw:', experience: 'Xp:' };
     for (const [field, label] of Object.entries(fieldLabels)) {
-        const fm = status_label_match(label, row);
+        const fm = new RegExp(`(?:^| )(${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\S*)`).exec(row);
         if (!fm) continue;
         let text = fm[1], start = fm.index + fm[0].length - text.length;
         /* botl.c:715-726: maxima and experience points are delivered
@@ -8504,12 +8499,13 @@ function _statusRow3(p, row1, row2, extras) {
         if (fitLen(desc, conds) > 79)
             desc = desc.replace(/^(?:Dlvl|Tutorial):/, 'Dl:');
     }
-    const row3Fields = [['desc', desc], ['time', p.time], ...extras, ['conditions', conds], ...vers];
-    const signature = JSON.stringify([row1, row2, row3Fields]);
+    const fields = [['desc', desc], ['time', p.time], ...extras,
+        ['conditions', conds], ...vers];
+    const signature = JSON.stringify([row1, row2, fields]);
     if (signature === st.signature && !reset) { st.seq = seq; return st.row; }
     const force = reset || !st.signature;
     let col = 0, updateRight = false;
-    const measured = row3Fields.map(([id, text]) => {
+    const measured = fields.map(([id, text]) => {
         const prev = st.fields[id];
         let redraw = false;
         if (!prev || col + text.length !== prev.x + prev.text.length)
@@ -14084,7 +14080,7 @@ function flush_screen_point(mode) {
     try { _flush_screen_repaint(mode); }
     finally { _flush_screen_flushing--; }
 }
-export async function flush_screen(mode, repaint = true) {
+export async function flush_screen(mode, repaint = true, reflect = true) {
     // pline.c:283-284 blocks inside MSGTYP_STOP before its caller resumes.
     // Synchronous callers (e.g. adjattrib) can leave that pline in flight;
     // finish its more() and clear before flushing or reading the next command.
@@ -14116,14 +14112,15 @@ export async function flush_screen(mode, repaint = true) {
         // An empty message window has no paging work or deferred page effects.
         if (!game._pending_message && !game._topl_force_breaks?.length
             && !game._movemonPageFrames?.length && ENV.FF_TOPL_TRACE !== '1') {
-            if (repaint) _flush_screen_repaint(mode);
+            if (repaint) _flush_screen_repaint(mode, reflect);
             return;
         }
-        return await _flush_screen_body(mode, repaint);
+        return await _flush_screen_body(mode, repaint, reflect);
     } finally { _flush_screen_flushing--; }
 }
-export function tty_repaint(mode) {
-    _flush_screen_repaint(mode);
+// Echoed input reaches the terminal without a flush_screen() in C.
+export function tty_repaint(mode, reflect = false) {
+    _flush_screen_repaint(mode, reflect);
 }
 export function pline_flush_point() {
     if (!(game && game.u && game.u.ux) || suppress_map_output()
@@ -14142,7 +14139,7 @@ export function pline_flush_point() {
     if (game._fireSwapPending && game._fireSwapPreFrame)
         game._fireSwapPreFrame = game._lastFlushFrame;
 }
-async function _flush_screen_body(mode, repaint = true) {
+async function _flush_screen_body(mode, repaint, reflect) {
     if (typeof process !== 'undefined' && ENV?.FF_TOPL_TRACE === '1') {
         const line = String(game._pending_message || '');
         const joins = _topl_joins_for(line);
@@ -14654,7 +14651,7 @@ async function _flush_screen_body(mode, repaint = true) {
     // A deferred update_topl drain need not be a C flush_screen call.  In
     // particular, allmain.c's occupation return does not repaint the map
     // unless its guarded bot()/timebot() called curs_on_u() first.
-    if (repaint) _flush_screen_repaint(mode);
+    if (repaint) _flush_screen_repaint(mode, reflect);
 }
 
 // A cached redraw also needs both the message line and status lines settled.
@@ -14663,7 +14660,15 @@ export function text_is_clean() {
     return !game._pending_message && !game._topl_sticky && !disp?.botl && !disp?.botlx && !disp?.time_botl;
 }
 
-function _flush_screen_repaint(mode) {
+/* Reflection overlays follow what their source squares hold at each of C's
+ * flush_screen() calls (API.md, reflect). A hallucinated one draws from the
+ * display PRNG every time, so a repaint which C does not make must pass reflect
+ * as false, and a flush which this port folds into a later one calls this alone. */
+export function refresh_reflections() {
+    for (const [target, source] of ext.reflections())
+        if (!show_reflection(...target, source)) native_newsym(...target);
+}
+function _flush_screen_repaint(mode, reflect = true) {
     // A settled consecutive redraw has no new glyphs or status to deliver.
     if (mode === 1 && typeof game._redrawClean === 'string'
         && !_forced_gnew && text_is_clean()) {
@@ -14690,9 +14695,7 @@ function _flush_screen_repaint(mode) {
         _last_flush_status_end = null;
         return;
     }
-    /* Reflection overlays follow what their source squares hold now. */
-    for (const [target, source] of ext.reflections())
-        if (!show_reflection(...target, source)) native_newsym(...target);
+    if (reflect) refresh_reflections();
     _flush_ran_bot = false;
     let _mapPrinted = false;
     /* A text-window dismissal only prints docrt's map after bot() if no
@@ -18273,10 +18276,9 @@ export function recorder_localtime(t) {
     const end = Date.UTC(y, em, _sunday_of_month(y, em, en), 6) / 1000;   /* 2:00 EDT */
     // C calendar.c:41 localtime(): New York used LMT (UTC-4:56:02)
     // until 1883-11-18 17:00 UTC, without daylight saving time.
-    const fixed = session_tz_seconds();
-    const offset = fixed !== null ? -fixed : t < Date.UTC(1883, 10, 18, 17) / 1000
+    const offset = t < Date.UTC(1883, 10, 18, 17) / 1000
         ? -17762 : ((t >= start && t < end) ? -4 : -5) * 3600;
-    const d = new Date((t + offset) * 1000);
+    const d = new Date((t - (session_tz_seconds() ?? -offset)) * 1000);
     const yr = d.getUTCFullYear(), mon = d.getUTCMonth(), mday = d.getUTCDate();
     return { tm_year: yr - 1900, tm_mon: mon, tm_mday: mday,
              tm_hour: d.getUTCHours(), tm_min: d.getUTCMinutes(), tm_sec: d.getUTCSeconds(),

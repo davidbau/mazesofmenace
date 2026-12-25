@@ -4,7 +4,7 @@ import { SYM_BOULDER } from './const.js';
 import { bool, choice, fieldsOf, int, nativeText, orderedSet, withDefault, trueByDefault,
 } from './livesnap_codecs.js';
 import * as Colors from './coloratt.js';
-import { compileRulePattern } from './livesnap_options.js';
+import { regcomp } from './posixregex.js';
 import * as Options from './options.js';
 import { status_hilite_linestr_gather } from './botl.js';
 import { stateShared } from './state.js';
@@ -136,14 +136,14 @@ export const DISPLAY_OPTIONS = [
                     const ca = {};
                     if (!Colors.color_attr_parse_str(ca, colorSpec)) throw new Error(`livesnap: invalid menuColorRule ${colorSpec}`);
                     const p = nativeText.dec(pattern);
-                    return { match: compileRulePattern(p, ctx), color: ca.color, attr: ca.attr, origstr: p };
+                    return { match: regcomp(p), color: ca.color, attr: ca.attr, origstr: p };
                 }) : null;
             },
         }, []],
         topScoresWindow: "toptenwin",
     }, 'iflags'),
 ];
-const COORD_DISPLAY = withDefault(choice(["none","map","compass","full compass","screen"], [...'nmcfs']), "n");
+const COORD_DISPLAY = choice(["none","map","compass","full compass","screen"], [...'nmcfs']);
 export const MAP_WINDOW = fieldsOf(bool, {
     highlightPets: "wc_hilite_pet",
     highlightObjectPiles: "hilite_pile",

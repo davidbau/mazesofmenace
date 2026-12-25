@@ -67,7 +67,7 @@ const heroTrap = {
     enc: u => ({ kind: u.utrap ? HERO_TRAP_KINDS[u.utraptype | 0] : 'none', remainingTurns: u.utrap ?? 0 }),
     dec: (wire, ctx, state, u) => { u.utrap = wire.remainingTurns; u.utraptype = Math.max(HERO_TRAP_KINDS.indexOf(wire.kind), 0); },
 };
-const HUNGER = C.choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"]);
+export const HUNGER = C.choice(["satiated","not hungry","hungry","weak","fainting","fainted","starved"]);
 const SKILL = C.fieldsOf(C.int, { current: "skill", maximum: "max_skill", advance: true });
 const skillMap = {
     enc: (skills, ctx) => C.mapEntries(SKILL_SLOTS, ([key, index]) => [key, C.encode(SKILL, skills?.[index] ?? {}, ctx)]),
@@ -89,7 +89,7 @@ const spells = {
 const achievementKey = C.vocabulary.achievement;
 const achievements = {
     enc: list => (list ?? []).filter(Boolean).map(code => {
-        const rank = Math.abs(code) >= 23 && Math.abs(code) <= 30;
+        const rank = Math.abs(code) >= NH.ACH_RNK1 && Math.abs(code) <= NH.ACH_RNK8;
         return { achievement: achievementKey.enc(Math.abs(code)), gender: rank ? (code < 0 ? 'female' : 'male') : null };
     }),
     dec: wire => wire.map(({ achievement, gender: sex }) => achievementKey.dec(achievement) * (sex === 'female' ? -1 : 1)),
@@ -198,7 +198,7 @@ export const HERO = [
             ball: ["uball", C.objectRef, null],
             chain: ["uchain", C.objectRef, null],
             feltMask: ["bc_felt", C.int],
-            displayOrder: ["bc_order", { enc: owner => BC_ORDERS[owner | 0], dec: wire => BC_ORDERS.findIndex(n => n[0] === wire[0]) }, []],
+            displayOrder: ["bc_order", { enc: order => BC_ORDERS[order | 0], dec: wire => BC_ORDERS.findIndex(n => n[0] === wire[0]) }, []],
             ballUnderlyingGlyph: ["bglyph", rememberedGlyph],
             chainUnderlyingGlyph: ["cglyph", rememberedGlyph],
         })],
@@ -304,5 +304,3 @@ export const HERO = [
         handedness: ["uhandedness", C.choice(C.vocabulary.handedness.keys, [1, 0], 0)],
     }, 'u'),
 ];
-
-export { HUNGER };

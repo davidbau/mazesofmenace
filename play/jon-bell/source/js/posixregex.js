@@ -33,7 +33,7 @@ export class RegexError extends Error {
     }
 }
 
-const BSD_DUPMAX = 255; /* RE_DUP_MAX */
+const DUPMAX = 32767; /* glibc RE_DUP_MAX */
 
 /* C-locale ctype for the [:class:] table (BSD cclass.h) */
 const isdigit = (c) => c >= 48 && c <= 57;
@@ -86,14 +86,13 @@ const GNU_ESCAPES = {
 
 /* posixregex.c uses REG_EXTENDED | REG_NOSUB. The Linux recorder uses
  * GNU matching semantics; keep diagnostic wording independent of that choice. */
-export function regcomp(s, glibc = true) {
+export function regcomp(s) {
     s = String(s);
     let next = 0;
     let groups = 0;
     // Group numbers index these flags; a backreference requires a closed group.
     const closedGroups = [];
     const end = s.length;
-    const DUPMAX = glibc ? 32767 : BSD_DUPMAX;
     const MORE = () => next < end;
     const MORE2 = () => next + 1 < end;
     const PEEK = () => s.charCodeAt(next);
@@ -200,17 +199,6 @@ export function regcomp(s, glibc = true) {
 
     /* regcomp.c p_bracket */
     function p_bracket() {
-        /* Dept of Truly Sickening Special-Case Kludges */
-        if (!glibc) {
-            if (next + 5 < end && s.startsWith('[:<:]]', next)) {
-                next += 6;
-                return `(?<!${WORD})(?=${WORD})`; /* OBOW */
-            }
-            if (next + 5 < end && s.startsWith('[:>:]]', next)) {
-                next += 6;
-                return `(?<=${WORD})(?!${WORD})`; /* OEOW */
-            }
-        }
         const cs = new Set();
         const invert = EAT('^');
         if (SEETWO(']', '-') && next + 2 < end && s[next + 2] !== ']') {
@@ -247,7 +235,7 @@ export function regcomp(s, glibc = true) {
             atom = SEE(')') ? '' : p_ere(')');
             REQUIRE(EAT(')'), REG_EPAREN);
             closedGroups[group] = true;
-            atom = glibc ? `(${atom})` : `(?:${atom})`;
+            atom = `(${atom})`;
             break;
         }
         case '^': atom = '^'; wascaret = true; break;
@@ -259,15 +247,9 @@ export function regcomp(s, glibc = true) {
         case '.': atom = '[\\s\\S]'; break;
         case '[':
             atom = p_bracket();
-            /* a word boundary cannot be repeated: [[:<:]]+ -> 13 on the Mac */
-            if (atom.startsWith('(?<')) wascaret = true;
             break;
         case '\\': {
             REQUIRE(MORE(), REG_EESCAPE);
-            if (!glibc) {
-                atom = lit(GETNEXT());
-                break;
-            }
             const ch = s[next++];
             if (/[1-9]/.test(ch)) {
                 REQUIRE(closedGroups[+ch], REG_ESUBREG);
@@ -286,30 +268,24 @@ export function regcomp(s, glibc = true) {
         }
 
         // GNU accepts nested repetitions and an omitted lower bound in {,3}.
-        // BSD rejects a second repetition before looking inside its bounds.
-        let repeated = false;
         while (MORE()) {
             const r = s[next];
-            const bounded = r === '{' && (isdigit(PEEK2()) || glibc && s[next + 1] === ',');
+            const bounded = r === '{' && (isdigit(PEEK2()) || s[next + 1] === ',');
             if (!bounded && !'*+?'.includes(r)) break;
-            REQUIRE(glibc || !repeated, REG_BADRPT);
             next++;
             const bound = bounded ? p_bound() : r;
             REQUIRE(!wascaret, REG_BADRPT);
             atom = `(?:${atom})${bound}`;
-            repeated = true;
         }
         return atom;
     }
 
-    /* regcomp.c p_ere: alternatives of nonempty concatenations */
+    /* regcomp.c p_ere: alternatives of concatenations, which GNU lets be empty */
     function p_ere(stop) {
         const alts = [];
         for (;;) {
             let conc = '';
-            const here = next;
             while (MORE() && !SEE('|') && !SEE(stop)) conc += p_ere_exp();
-            REQUIRE(glibc || next !== here, REG_EMPTY); /* require nonempty */
             alts.push(conc);
             if (!EAT('|')) break;
         }
